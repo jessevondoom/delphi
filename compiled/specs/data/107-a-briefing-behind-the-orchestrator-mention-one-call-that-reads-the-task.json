@@ -169,12 +169,84 @@
       "line": 271,
       "number": "10.8",
       "title": "Reviews"
+    },
+    {
+      "level": 2,
+      "line": 286,
+      "number": "11",
+      "title": "Amendment 107-A3 (operator, 2026-12-12): open inquiry, a done contract by kind, and abstract, don't withhold"
+    },
+    {
+      "level": 3,
+      "line": 302,
+      "number": "11.1",
+      "title": "Found (one host session, 2026-12-12, and the code on `main`)"
+    },
+    {
+      "level": 3,
+      "line": 321,
+      "number": "11.2",
+      "title": "The change in the briefing (A3-K1)"
+    },
+    {
+      "level": 3,
+      "line": 401,
+      "number": "11.3",
+      "title": "Abstract, don't withhold (the personal-premise rule)"
+    },
+    {
+      "level": 3,
+      "line": 447,
+      "number": "11.4",
+      "title": "The skill `open-inquiry` (A3-S1)"
+    },
+    {
+      "level": 3,
+      "line": 571,
+      "number": "11.5",
+      "title": "Authority"
+    },
+    {
+      "level": 3,
+      "line": 581,
+      "number": "11.6",
+      "title": "Acceptance criteria"
+    },
+    {
+      "level": 3,
+      "line": 668,
+      "number": "11.7",
+      "title": "Slices"
+    },
+    {
+      "level": 3,
+      "line": 684,
+      "number": "11.8",
+      "title": "Decisions for the operator"
+    },
+    {
+      "level": 3,
+      "line": 699,
+      "number": "11.9",
+      "title": "Simpler alternative considered"
+    },
+    {
+      "level": 3,
+      "line": 707,
+      "number": "11.10",
+      "title": "Not verified"
+    },
+    {
+      "level": 3,
+      "line": 721,
+      "number": "11.11",
+      "title": "Reviews of 107-A3"
     }
   ],
   "schema_version": 1,
   "source": {
     "path": "specs/107-a-briefing-behind-the-orchestrator-mention-one-call-that-reads-the-task.md",
-    "sha256": "dcf71ab6ccc956cad4ed9e129c835f771719accf717ff426797ae9f5d98a3ad0"
+    "sha256": "c858e8d04e9e19c12ead4b0e31038e7c858df6d90d852d774edc7c8f40587700"
   },
   "source_status_at_hash": {
     "line": {
@@ -187,7 +259,7 @@
       },
       "text": "status: approved   # by the operator, 2026-11-13, in a host session (\"approve all your plans and suggestions and go\"). The approval was given to the plan this spec carries out (workstream 3: route the orchestrator mention to `request_help`, make `consult_orchestrator` read the task, fix the skill text) BEFORE this text was written; the operator has not read the text. Section 8 (2026-11-16) is an amendment written from the operator's words of that day; it takes effect when the operator merges its pull request."
     },
-    "sha256": "dcf71ab6ccc956cad4ed9e129c835f771719accf717ff426797ae9f5d98a3ad0",
+    "sha256": "c858e8d04e9e19c12ead4b0e31038e7c858df6d90d852d774edc7c8f40587700",
     "word": "approved"
   },
   "spec": {
@@ -202,10 +274,10 @@
   "summary": {
     "kind": "quote",
     "span": {
-      "end": 2943,
+      "end": 3089,
       "end_line": 31,
       "line": 26,
-      "start": 2109
+      "start": 2255
     },
     "text": "| # | Observation (code on `main`, 2026-11-13) |\n| :-- | :-- |\n| E-1 | `consult_orchestrator` checks the task's length and otherwise ignores it. Its level comes from two enums, its pointers are `AGENTS.md`, `specs/` and the first three specs in listing order, and its constraints name this repository's Rust gates for every project. A report with no code was told to convene five roles and run `cargo test`. |\n| E-2 | Neither shipped skill mentions `consult_orchestrator`; 077 routes `@delphi` to it. |\n| E-3 | An orchestrator working in a host must make five calls (`specs_status`, `route`, `search_project`, `search_memory`, `delphi_roster`) to learn what one call could tell it. |\n| E-4 | A model answers as the orchestrator only through `request_help`, which the skill presents as help for when work leaves the host's expertise. |"
   }

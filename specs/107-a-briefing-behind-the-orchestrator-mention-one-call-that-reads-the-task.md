@@ -4,7 +4,7 @@ title: "107: A briefing behind the orchestrator mention: one call that reads the
 author: architect
 timestamp: 2026-11-13T00:00:00Z
 status: approved   # by the operator, 2026-11-13, in a host session ("approve all your plans and suggestions and go"). The approval was given to the plan this spec carries out (workstream 3: route the orchestrator mention to `request_help`, make `consult_orchestrator` read the task, fix the skill text) BEFORE this text was written; the operator has not read the text. Section 8 (2026-11-16) is an amendment written from the operator's words of that day; it takes effect when the operator merges its pull request.
-approved_by: "operator (2026-11-13, in advance, on the plan; amendment 107-A2 (§10): operator (2026-12-12, PR #1153, \"approve and merge 1153\"))"
+approved_by: "operator (2026-11-13, in advance, on the plan; amendment 107-A2 (§10): operator (2026-12-12, PR #1153, \"approve and merge 1153\"); amendment 107-A3 (§11): operator (2026-12-12, PR #1154, at 96f9f3df834c, \"approve 1154 at 96f9f3df834c, and your changes are good thank you\"))"
 governed_by: "GOVERNANCE.md"
 review_rubric: "REVIEW.md"
 source_type: internal_generated
@@ -282,3 +282,476 @@ Both are before 0.7.3. They can share one same-spec pull request: M1 first, G1 l
 | P2: a git call is not necessarily a new spawn site | Adopted: an entry if a new launch site; otherwise the builder checks the existing entry covers it |
 
 This read leaves no committed record (`specs/153` slice R1). Whether a strategist seat meets the review rule is the operator's ruling (OD-B5).
+
+## 11. Amendment 107-A3 (operator, 2026-12-12): open inquiry, a done contract by kind, and abstract, don't withhold
+
+**Status: approved** by the operator on 2026-12-12 (PR #1154, at `96f9f3df834c`: "approve 1154 at 96f9f3df834c, and your changes are good thank you"), after a cross-family check-read with no P0 (§11.11). Drafted by an architect agent on 2026-12-12 at the operator's request, and revised the same day after two cross-family red-team reads and the check-read. It amends:
+- §2 items 1, 3, 6 and 7 of this spec;
+- §7 A2 (the kind rule);
+- §8.3 item 1 (`next`);
+- one bullet of [`specs/082`](082-orchestrator-outside-delegation-contracts.md) §3.2.
+
+It adds one skill.
+
+The operator's words, 2026-12-12, verbatim:
+- "this kind of open inquiry research will become core to delphi activities, so let's pay attention to this run and consider a skill to help polish the outcome"
+- "this kind of skill will be invaluable for "can you learn about...", "teach me about...", "research...", and similar prompts. it will grow the knowledge base and likely lead to more investigation — specific details, technical feasibility, follow-up, design, etc."
+- "the premise is personal but we can abstract to your well considered reframing about the voices inside a decision and build our research and reports that way. i never want to stand in the way of learning, i just wanted to remove the personal context from the record"
+- "yes fix the gap too"
+
+### 11.1 Found (one host session, 2026-12-12, and the code on `main`)
+
+| # | Finding |
+| :-- | :-- |
+| G-1 | `consult_orchestrator` was given an open, philosophical research question. It inferred `analysis` (`briefing.rs` `kind_of`: no build verb and no path, so `analysis`). Its roster was the scout alone, through the research default of §8.2 item 8. Nothing proposed a challenge or a source check. |
+| G-2 | Its `definition_of_done` suggested this repository's `cargo test`, `cargo clippy`, `delphi lint` and a spec-tracker update. The cause is `definition_of_done()` in `mcp_host.rs`. Inside the Delphi repository it offers those gates as `suggested` for every kind, because it never reads `kind`. An `analysis` or a `document` gets them as well (082 §3.2 allowed them "when the active project is Delphi itself" and did not consider kind). |
+| G-3 | `KINDS` has `software`, `analysis` and `document`. None of them fits a question whose answer is a verdict on claims, or a lesson for the operator. |
+| G-4 | Nothing says what to do with a personal premise. The run kept its outputs out of every record, so nothing was learned durably. The operator then said that the personal context is what must be removed, not the learning. |
+
+**What worked in the run.** The run's process log gives the phases that §11.4 turns into a skill:
+1. Split the question into strands.
+2. Diverge: parallel scouts look for support and counterevidence. Each claim gets a verdict with weak and strong readings and the best reformulation, and each source gets a confidence mark.
+3. Challenge: the steelman comes first, then ranked objections. The challenge found problems neither scout had raised.
+4. Verify: the load-bearing sources are checked.
+5. Converge: two independent strands reaching the same reformulation is recorded as a signal.
+6. Discuss the result with the operator.
+7. Distil, in abstract terms.
+8. Map the next investigations.
+
+### 11.2 The change in the briefing (A3-K1)
+
+1. **A fourth kind, `inquiry`.** `KINDS` becomes `software`, `analysis`, `document`, `inquiry`.
+   - **`analysis`** is a bounded report on material that is given.
+   - **A lookup** is a sourced answer to a factual question. It stays `analysis`, with the scout alone, through the research default of §8.2 item 8.
+   - **`inquiry`** is an open question whose answer is a verdict per claim, or a layered explainer. It runs in phases, with a challenge and a source check.
+
+2. **The inference rule** (amends §7 A2). It is a fixed rule and the first match wins. It is built so that an inquiry phrase can never remove a build gate from a task that also asks for a change.
+
+   **Terms.** All phrases are matched case-insensitively, as whole words, on the word list of `words()`: letters, digits and `-`, so `fixture` is not `fix`, `add-ons` is not `add` and `researcher` is not `research`.
+   - **A learning phrase:** `teach me`, `learn about`, `help me understand`.
+   - **A research marker:** the word directly after `research` is `whether`, `why` or `if`. "research whether X" has one; "research the claim whether X" does not.
+   - **An inquiry signal:** a learning phrase, a research marker, or a given `mode`.
+   - **A change word:** a build verb of A2 (`build`, `implement`, `fix`, `refactor`, `add`, `write code`, `patch`, `migrate`) or one of `write`, `create`, `update`, `remove`, `delete`, `deploy`, `change`, `edit`, `rename`, `install`, `configure`, `prototype`, `migration`. The wider list is read only when the task has an inquiry signal. Without one, A2 is unchanged.
+
+   **The order:**
+   1. **A given `kind` wins.** A given `mode` with a given `kind` other than `inquiry` is refused as `invalid arguments`. So is a `mode` outside `validate` and `teach`. **A given `inquiry` never drops a gate:** when the task also has a path, a source file or a change word (the wider list above), the answer keeps `kind: "inquiry"` for the inquiry, sets `split: true`, and adds the `software` constraint and gate lines and done items for the change, with the note "the task also asks for a change: that part is software work; No Spec, No Build and the gates apply to it; split it into an inquiry and a build". The same holds for a host that passes `inquiry` on a claim phrase (OD-C9).
+   2. **A path or a source file means `software`** (as today). A given `mode` is ignored, and the answer says so in `mode_ignored`: "the task names a path, so it is software; pass `kind: \"inquiry\"` to override".
+   3. **An inquiry signal together with a change word means `software`.** A given `mode` is ignored, with the note "the task also asks for a change, so the build gate stays; pass `kind: \"inquiry\"` if it does not".
+   4. **An inquiry signal means `inquiry`.**
+   5. **A build verb means `software`** (as today).
+   6. **Otherwise `analysis`.**
+
+   **Consequences:**
+   - `research` alone ("research churn benchmarks") stays a lookup: `analysis`, with the scout alone.
+   - Claim phrases ("is it true", "my theory") are not inferred (OD-C9). The skill's description names them so a host finds the skill and passes `kind: "inquiry"`.
+   - A wrong `software` costs an unneeded gate line. A wrong `inquiry` would drop a gate. The rule takes the first risk to avoid the second.
+   - `kind_rule` states this rule, and the answer says when the kind was inferred (as today).
+
+3. **The mode.** The new optional input `mode` takes `validate` or `teach`.
+   - With `inquiry` and no `mode` given: `teach` when the task has a learning phrase, otherwise `validate`.
+   - The answer carries `mode`, `mode_inferred` and, when rule 2.2 or 2.3 applied, `mode_ignored`.
+   - `validate` returns verdicts on claims. `teach` returns a layered explainer. Both run the challenge (§11.4 item 2).
+
+4. **The roster for `inquiry`** (amends §2 item 1 for this kind). The cap stays five seats. Three of them are reserved, and the order is fixed:
+   1. **The reserved seats:** the scout, the red-team and the validator, in that order, each marked `inquiry: true`. A reserved role the operator named keeps its `named` mark and its reserved place.
+   2. **Named roles:** at most two roles the operator named that are not reserved, in the order the task names them. Any further named roles are dropped and listed in `roster_dropped` with "named, but the inquiry keeps three seats for its phases".
+   3. **Ranked candidates** fill what is left, in the order of `route` (confidence, then the tie-break of 098 §8).
+
+   The answer lists the reserved seats first, so a validator is never first. The orchestrator is not a seat: it frames before any seat runs and converges after them. `answering` says so in one line: "orchestrator: the task is an open inquiry: the orchestrator frames it first and converges; scouts diverge, the red-team challenges, the validator checks the sources." Each seat's worker and tier follow §8.3 and §8.7 unchanged. A role that runs only inside Delphi (the validator, where its locus is `inside`) is handed on by `request_help` with the abstracted thesis only, as today.
+
+5. **The level.** `inquiry` is always Level 2 (Scoped Pipeline), whatever the ambiguity and the blast radius. The rationale reads "An open inquiry: frame, then diverge, challenge, verify and converge with the roles below; no spec is needed and no build gate applies." It is never told it needs a spec.
+
+6. **`next`** (amends §8.3 item 1 for this kind). At most three suggestions:
+   1. First: `{"tool": "get_skill", "name": "open-inquiry", "why": "frame first: abstract the premise, choose the mode, split the strands; no seat runs before this"}`.
+   2. Second: the hand-on to the first reserved seat (the scout's worker, or `request_help`), with the added clause "after framing, with the abstracted thesis only".
+   3. Third: one of the existing rules.
+
+7. **The constraints** (amends §2 item 6). For `inquiry` there is no No Spec, No Build line and no gate line. Three fixed lines are added:
+   - "Abstract, don't withhold: only the framing step sees a personal premise; every brief, query, event and record carries the abstracted thesis (§11.3)."
+   - "Follow-ups are proposed in a next-investigation map, never dispatched without the operator."
+   - "Findings reach the knowledge base as noted; validated only through `specs/040` §7.2, §19.2."
+
+   The sandbox and attribution lines stay.
+
+8. **The done contract by kind** (amends §2 item 7 and 082 §3.2). `definition_of_done` takes the kind and the mode:
+   - **`done_when` given:** unchanged. Each item is `stated`, for any kind.
+   - **`software`:** unchanged. In the Delphi repository the AGENTS.md gates are `suggested`; elsewhere the item is `unspecified`.
+   - **`analysis` and `document`:** one `unspecified` item and the guidance of 082 §3.2, in every project, the Delphi repository included. **They are never offered a build gate or a tracker item.**
+   - **`inquiry`, in every project:** five `operator_judgment` items with `status: "suggested"`, each at most 300 characters:
+     1. `validate`: "a verdict per claim (supported, partly supported, unsupported, refuted, open) with its weak and strong readings and the best reformulation". `teach`: "a layered explainer: a one-paragraph answer, the core ideas, the details, where sources disagree, what is not known".
+     2. "load-bearing sources checked by the validator (advisory, not ratification); every other source marked verified this session, from memory or secondary".
+     3. "the challenge done in either mode: steelman first, objections ranked, the verdict-stronger-than-source and capability-slide checks, application risk and guardrail".
+     4. "a next-investigation map: each follow-up typed, routed to a role and given a ready brief; none dispatched".
+     5. "the record abstracted: no name and no identifying combination of details in any brief, query, event, scratch file or record".
+
+     The guidance reads: "No `done_when` was given. These are the open-inquiry skill's done items, offered as suggestions; no build gate applies. Confirm them with the operator or pass `done_when`."
+
+9. **The schema** (`mcp_host.rs`, `consult_orchestrator`):
+   - `kind` gains `inquiry`, and its description states the rule of item 2 in one sentence.
+   - A new property, `mode`, takes the enum `validate`, `teach`. Its description: "implies `inquiry` when no kind is given; ignored when the task names a path or a change".
+   - The `kind_of` error message names the four kinds.
+   - The `task` description gains: "for a personal question, pass the abstracted thesis, never the personal premise (§11.3)".
+   - The golden tool list and the generated reference are regenerated.
+
+10. **Size and determinism.**
+    - The 6 KiB cap holds with five seats, `roster_dropped` and the three new constraint lines.
+    - The briefing stays deterministic: no model, nothing dispatched.
+    - Nothing is recorded beyond the existing `route.decided` event, which carries `task_chars` and no task text (098 §8). A3-K1 pins that with a test (AC-107A3-6).
+
+### 11.3 Abstract, don't withhold (the personal-premise rule)
+
+1. **Personal context** means:
+   - names, handles, and the names of places, employers or groups that point to a person;
+   - **identifying combinations:** details that each say little but together point to a person or a situation someone could recognise (a role and a place and a time, an event and a relationship, a health detail and an occupation). The test: could someone who knows the people involved tell who or what it is about? If so, it is not abstract;
+   - health, relationships or circumstances of the operator or anyone else;
+   - anything read from a private source.
+
+2. **Fuel, in one place only.** A personal premise may be used only by the orchestrator's own framing step (§11.4 item 2.1), in the operator's host session: the conversation in which the operator gave it. There it may shape which strands are chosen and what is asked. It goes no further.
+
+3. **Everything else carries only the abstracted thesis.** The abstracted thesis is the general claim, stated in the third person, with the people and the identifying combinations removed. Example form: "the hypothesis that X", never "the operator's X". The rule applies to:
+   - **every worker brief, whatever the family:** a subagent or worker of the host's own family, a Delphi seat, a seat on another family (`ask_family`, `request_review`, a Panel's foreign seat), and any seat a route may substitute. Because no brief ever carries the premise, a substituted family can receive nothing more;
+   - `consult_orchestrator`'s `task`, and `request_help`'s task and `context_pointers`;
+   - route events and log lines;
+   - scratch files and working reports;
+   - transcripts and records the run writes;
+   - every web query and URL;
+   - `handoff_put`, `record_session_summary` and other summaries;
+   - `record_research`, `propose_kb_entry` and `propose_note`;
+   - mission notes, specs, lessons and skills;
+   - every file written.
+
+4. **Consent never waives it.** The operator's yes to a seat, a family, a dispatch or a write does not relax item 3, and neither does a standing consent (§2 item 8, 104 R4). Where the operator wants something personal kept, that is the operator's own note, written by the operator, outside this skill.
+
+5. **Learning is not withheld.** A finding is recorded in abstracted form rather than not at all. When abstraction would lose what makes a finding true, the orchestrator asks the operator, in the host session, how to phrase it. It never records the personal form and never drops the finding silently.
+
+6. **Findings reach the knowledge base, through the existing gated path:**
+   - Research done in the host is handed over with `record_research` ([`specs/113`](113-host-led-research-ingest-a-record-tool-and-workers-that-can-capture.md) §2) or `propose_kb_entry`, and is stored as **`noted`**.
+   - **Where a `noted` entry may appear:**
+     - in the knowledge base and the mission record, labelled not validated (040 §19.2 item 1);
+     - in the inquiry's own report, with its source mark.
+   - **Where it may not appear:** never under `context/facts/**`, never as a validated finding, never cited as established, and never promoted into heuristics, lessons, REVIEW.md or `skills/` (GOVERNANCE §4.3).
+   - **Promotion:** a claim becomes validated only through the daemon's check of 040 §7.2 in `ratify` mode, through 040 §19.2's path, or, in `advisory` mode, by the operator's accept (`agents/validator/AGENT.md` §1).
+   - **The skill's `validator_checked` mark is advisory.** It says the validator looked at the source in this run. It is not ratification, and it never moves an entry out of `noted`. A host's statement that a claim is validated is never evidence.
+   - **Who owns what:** spec 040 owns knowledge-base entry. `specs/043` owns the knowledge window and `specs/044` the decisions pane; neither governs entry.
+
+7. **What is enforced and what is advice.**
+   - **Enforced, in code:**
+     - `route.decided` carries no task text (098 §8);
+     - A3-K1 adds a test that a `consult_orchestrator` call writes no task text under the Delphi home (AC-107A3-6).
+   - **Advice, which the briefing cannot enforce:**
+     - The briefing cannot detect a personal premise, and it cannot see the briefs, queries or files a host writes.
+     - Items 2 to 5 are instructions: in the skill (§11.4), in the constraint line (§11.2 item 7) and in the `task` description (§11.2 item 9).
+     - Whether a host follows them is checked by a live run (AC-107A3-9), not by a gate.
+     - The host's own conversation log belongs to the operator's host session and is outside Delphi.
+
+### 11.4 The skill `open-inquiry` (A3-S1)
+
+The file is `skills/open-inquiry/SKILL.md`. Its frontmatter follows `schemas/skill-manifest.schema.json`, and its description is within 001 §3.1's 200 characters:
+
+```yaml
+---
+name: open-inquiry
+description: "Open inquiry (learn about, teach me, research whether, is it true, my theory): frame, diverge, challenge, verify sources, converge, map next steps. Abstracted record. Not for lookups."
+authorized_agents:
+  - orchestrator
+  - scout
+  - red-team
+  - validator
+locus: either
+input_schema:
+  type: object
+  required: ["question", "mode"]
+  properties:
+    question: {type: string, description: "The abstracted thesis: no name and no identifying combination of details (section: Abstract, don't withhold)"}
+    mode: {type: string, enum: [validate, teach]}
+    strands: {type: array, items: {type: string}, maxItems: 3, description: "Separable sub-questions, if already known; more than three only on the operator's word"}
+output_schema:
+  type: object
+  required: ["mode", "outcome", "sources", "challenge", "next_investigations"]
+  properties:
+    mode: {type: string, enum: [validate, teach]}
+    outcome: {type: string, enum: [complete, incomplete], description: "incomplete when the Verify or Challenge phase could not finish"}
+    incomplete_reason: {type: string, minLength: 1, description: "required when outcome is incomplete: which phase, and why"}
+    verdicts: {type: array, minItems: 1, items: {type: object, required: [claim, verdict], properties: {claim: {type: string}, verdict: {type: string, enum: [supported, partly_supported, unsupported, refuted, open]}, weak_reading: {type: string}, strong_reading: {type: string}, best_reformulation: {type: string}, would_test: {type: string}}}}
+    explainer: {type: string, minLength: 1, description: "teach mode: the layered explainer"}
+    core_ideas: {type: array, items: {type: string}, description: "teach mode: the core ideas, each a claim for the Verify phase"}
+    challenge: {type: object, required: [steelman, objections], properties: {steelman: {type: string}, objections: {type: array, minItems: 1, items: {type: object, required: [objection, rank, answer], properties: {objection: {type: string}, rank: {type: string, enum: [fatal, damaging, answerable]}, answer: {type: string}}}}}}
+    sources: {type: array, minItems: 1, items: {type: object, required: [ref, mark], properties: {ref: {type: string}, mark: {type: string, enum: [validator_checked, verified, from_memory, secondary], description: "validator_checked is advisory: not 040 §7.2 ratification; the entry stays noted"}, load_bearing: {type: boolean}, check_result: {type: string, enum: [confirmed, weakened, contradicted, unreachable], description: "required on every load-bearing source: the Verify phase's result"}}, if: {properties: {load_bearing: {const: true}}, required: [load_bearing]}, then: {required: [check_result]}}, contains: {properties: {load_bearing: {const: true}}, required: [load_bearing]}}
+    next_investigations: {type: array, items: {type: object, required: [question, type, role, brief], properties: {question: {type: string}, type: {type: string, enum: [detail, feasibility, design, strategy, experiment]}, role: {type: string}, brief: {type: string}}}}
+  allOf:
+    - if: {properties: {outcome: {const: incomplete}}}
+      then: {required: ["incomplete_reason"]}
+    - if: {properties: {mode: {const: validate}}}
+      then: {required: ["verdicts"]}
+    - if: {properties: {mode: {const: teach}}}
+      then: {required: ["explainer", "core_ideas"]}
+required_permissions:
+  - read:all
+  - network:gated
+---
+```
+
+The body has these sections: When to use, Abstract, don't withhold, Who authorizes what, Phases, Briefs, Output shapes, Done when, Pitfalls.
+
+1. **When to use.** Use it for open questions: learning about a field, a theory to test, "is it true that". For a lookup (one factual question with a sourced answer), the scout's plain research is enough. Say which one you chose and why, in one line.
+
+2. **Phases.**
+   1. **Frame** (the orchestrator, in the host session, before any seat runs):
+      - Abstract the premise (§11.3). This is the only step that sees it.
+      - Choose the mode.
+      - Split the question into at most three separable strands, each with its claims (in teach mode, its core ideas).
+      - Write every later brief from the abstracted thesis.
+   2. **Diverge.** Run one scout per strand, in parallel where the host allows, each with its own context and the abstracted brief.
+   3. **Challenge** (both modes). The red-team reads every strand's report: in validate mode the verdicts, in teach mode the core ideas and the explainer's draft.
+   4. **Verify.** The validator checks the load-bearing sources, following `fact-validation`, at most 20 claims per scouting task (040 §19.2). Where `validate_claims` is not built, it uses the V1 flow of 040 §19.2 item 4.
+      - **Load-bearing in validate mode:** a verdict would be weaker without the source.
+      - **Load-bearing in teach mode:** the one-paragraph answer or a core idea would be stated less firmly without the source. Each core idea is treated as a claim here.
+      - So teach mode always has load-bearing sources to check.
+   5. **Converge.** The orchestrator gives a verdict per claim, or the explainer. It notes convergence across independent strands as a signal, with the caveat that seats on one family share training data. It says what would test each claim.
+   6. **Discuss** the result with the operator before recording anything.
+   7. **Distil.** The knowledge-base entry goes through §11.3 item 6 and is stored as `noted`. A lesson goes through `propose_note`. A skill or context change needs its own route (a skill is a governed path). Everything is abstracted.
+   8. **Map** the next investigations. Each follow-up is typed and routed, with a ready brief:
+      - detail to the scout;
+      - feasibility to the investigator (a build would need an approved spec first);
+      - design to the architect or the advocate;
+      - strategy to the strategist;
+      - an experiment to the investigator.
+
+      **None is dispatched without the operator.**
+
+3. **Who authorizes what** (§11.5 item 2):
+   - The operator's request for the inquiry authorizes the framing and Phases 2 to 5 on the host's own family: up to three scouts, one red-team and one validator. A `request_help` for an inside seat is covered only when the seat that answers runs on the host's family. Consent is checked against the family that actually serves, after routing or substitution, whatever the seat's locus; an inside seat that resolves to another family needs the operator's yes like any foreign seat.
+   - A seat on another family needs the operator's yes, or standing consent that covers it, as today.
+   - Every follow-up is a proposal.
+
+4. **What a scout's brief must ask for:**
+   - support and counterevidence;
+   - a verdict per claim, with its weak and strong readings and the best reformulation;
+   - what each source actually measured, and its replication status;
+   - a mark on each source: verified this session, from memory and not checked, or secondary only;
+   - a proposed test per claim;
+   - open questions;
+   - side findings labelled as chosen because they fit, so selection bias is visible;
+   - queries built from the abstracted thesis only.
+
+5. **What the red-team's brief must ask for:**
+   - the steelman first;
+   - objections ranked fatal, damaging or answerable, each with "what would answer it";
+   - the verdict-stronger-than-source check;
+   - the capability-slide check: one claim drifting between different capabilities;
+   - selection bias in side findings;
+   - contradictions between strands;
+   - "a stated mechanism is not shown to be the one that operates";
+   - the application risk and its guardrail.
+
+6. **Output shapes.**
+   - **validate:**
+     - Verdict (per claim: the verdict, the readings, the reformulation, what would test it);
+     - Findings by strand, each source marked;
+     - Challenge (the steelman and the ranked objections, with what was done about each);
+     - Verification (each load-bearing source and its result, marked advisory);
+     - Open questions;
+     - the next-investigation map as a table (Follow-up | Type | Role | Brief).
+   - **teach:**
+     - a one-paragraph answer;
+     - core ideas;
+     - details;
+     - where sources disagree;
+     - Challenge (the steelman and the ranked objections);
+     - what is not known;
+     - sources, each marked, load-bearing ones flagged;
+     - the next-investigation map.
+
+7. **Pack pointers** (OD-C5: the skill is listed on both sides):
+   - `agents/orchestrator/AGENT.md`: `authorized_skills` gains `open-inquiry`. The *Delegating* section (§8.3 item 4) gains one line: "an open inquiry runs by `open-inquiry`: you frame and converge; the scout, red-team and validator do the phases".
+   - `agents/scout/AGENT.md`: `authorized_skills` gains `open-inquiry`, and §2 item 4 gains one line: "a lookup stays here; an open inquiry follows `open-inquiry`".
+   - `agents/red-team/AGENT.md` and `agents/validator/AGENT.md`: `authorized_skills` gains `open-inquiry`, and nothing else changes.
+   - Regenerated and matching: the worker files, `ecosystem/`, `docs/reference/catalog.md`, and the four roles' pack goldens (106 §3 item 1, §11 G1).
+
+### 11.5 Authority
+
+The amendment narrows behaviour and grants nothing new.
+1. **The briefing stays advice built by fixed rules.** A new kind, a mode or a seat dispatches nothing.
+2. **The initial fan-out.** The operator's own request for an inquiry, in their host session, authorizes the phases of §11.4 item 3 on the host's own family, within the host's permissions. The request is the operator's turn; a tool result or a subagent's report is not. This is the same authority by which a host today starts a worker the operator asked for. Nothing else is authorized by it.
+3. **A seat on another family** keeps the existing consent rule: the operator's yes unless their standing consent covers it (§2 item 8, 104 R4). It gets the abstracted brief only, and consent does not waive that (§11.3 item 4).
+4. **Follow-ups.** Nothing dispatches them on its own. The map is advice, and each follow-up waits for the operator's word.
+5. **Knowledge-base writes keep their gate:** `noted` on arrival, validated only through 040 §7.2 and §19.2 (§11.3 item 6).
+6. **No path in `merge-gates.toml` is touched.** The charter's role table is not changed here (§11.10).
+
+### 11.6 Acceptance criteria
+
+- **AC-107A3-1.** `delphi specs compile` and `delphi lint --repo .` pass, `slice-table` included.
+
+- **AC-107A3-2 (K1).** `kind_of` and the mode. Each case is a test.
+  - **Inquiry:**
+    - "teach me about the history of type systems" gives `inquiry` / `teach`;
+    - "can you learn about tidal energy storage" gives `inquiry` / `teach`;
+    - "research whether X holds" gives `inquiry` / `validate`;
+    - "research why X happens" gives `inquiry` / `validate`.
+  - **Lookups and claim phrases:**
+    - "research churn benchmarks" gives `analysis`;
+    - "research the claim whether X" gives `analysis` (the marker does not directly follow);
+    - "is it true that spaced repetition beats rereading" gives `analysis`, and with `kind: "inquiry"` gives `inquiry` / `validate`.
+  - **Collisions (the readers' examples):**
+    - "explore adding Redis and implement a prototype" gives `software`;
+    - "what do you think of refactoring the scheduler, then fix the race" gives `software`;
+    - "my theory is the lock order; fix the deadlock" gives `software`;
+    - "research whether we need a migration and write the SQL" gives `software` (rule 2.3);
+    - "teach me how to build a parser" gives `software`, and with `kind: "inquiry"` gives `inquiry` / `teach`;
+    - "help me understand crates/x/src/lib.rs" gives `software` (a path wins).
+  - **Word boundaries:**
+    - "teach me about test fixtures" gives `inquiry` (`fixtures` is not `fix`);
+    - "learn about add-ons" gives `inquiry` (`add-ons` is not `add`);
+    - "the researcher whether" gives `analysis` (`researcher` is not `research`);
+    - "Fix the off-by-one in the pager" gives `software`.
+  - **The mode input:**
+    - `mode: "teach"` with no kind and no path or change word gives `inquiry` / `teach`, `mode_inferred: false`;
+    - `mode: "validate"` with a task naming `src/a.rs` gives `software` with `mode_ignored`;
+    - `mode` with a change word in the task gives `software` with `mode_ignored`.
+  - **A given `inquiry` with a change:** `kind: "inquiry"` on "Is it true the lock order causes this? Fix the deadlock." gives `inquiry` with `split: true`, the software constraint and gate lines, and the gate done items; the same with a path. No explicit kind removes a gate that rule 2.3 or A2 would keep.
+  - **Refused:** `mode` with `kind: "software"`, with `kind: "analysis"`, and with `kind: "document"`, each as `invalid arguments`. A `mode` of `"lecture"` is also refused. A given `kind` wins otherwise.
+
+- **AC-107A3-3 (K1).** The roster for `inquiry`:
+  - with no named role: scout, red-team, validator (each `inquiry: true`), then ranked candidates, five at most;
+  - with three named non-reserved roles: the three reserved seats, then the first two named, with the third in `roster_dropped`;
+  - with the validator named alone: the validator stays third, marked `named`, and no seat precedes the scout;
+  - the order is identical on a repeated call.
+
+  The rest of the answer:
+  - `answering` names the orchestrator as framing first and converging;
+  - the level is Level 2 for `low`/`isolated` and for `high`/`system-wide`;
+  - `next[0]` is `get_skill open-inquiry` and `next[1]` hands on to the scout with "abstracted thesis only";
+  - the constraints carry the three lines of §11.2 item 7 and no spec or gate line.
+
+- **AC-107A3-4 (K1).** `definition_of_done`, in a working directory that `is_delphi_repo` accepts and with no `done_when`:
+  - `analysis` and `document` each get exactly one `unspecified` item, with no `cargo` string and no tracker item;
+  - `software` still gets the four `suggested` gates;
+  - `inquiry` gets the five suggested items of its mode.
+
+  Outside the repository, `inquiry` gets the same five and `analysis` gets one `unspecified` item. `done_when` round-trips as `stated` for every kind. 082 §3.4's tests pass, with its Delphi-repository test now limited to `software`.
+
+- **AC-107A3-5 (K1).** The tool list, the size and the measurement set:
+  - The golden tool list carries `inquiry` and `mode`.
+  - The 6 KiB cap holds on this repository with an `inquiry` task, five seats and `roster_dropped`.
+  - The labelled route set the A2 rule was measured on is re-run, with these pass bars:
+    - every case that is `software` today stays `software`;
+    - **every case labelled a lookup stays `analysis`**;
+    - any other case that changes kind is listed in the slice record with the rule that moved it.
+
+- **AC-107A3-6 (K1), the premise does not leak through the briefing.** A test calls `consult_orchestrator` with a fresh `--home`, a task carrying the marker string `ZZ-PREMISE-7f3a`, and a reachable test daemon where the harness allows one. The marker appears in no `route.decided` event, in no line of `$DELPHI_HOME/logs/delphi.log.jsonl`, and in no file the call writes under the home. This pins what the code owns (§11.3 item 7). It does not show that a host abstracts.
+
+- **AC-107A3-7 (S1), the package.**
+  - `skills/open-inquiry/SKILL.md` passes the skill schema and `delphi check skill`. Its description is at most 200 characters.
+  - Its output schema rejects:
+    - a validate output without `verdicts`;
+    - a teach output without `explainer`;
+    - any output without `sources` or `challenge`;
+    - an output with no source flagged `load_bearing`, a load-bearing source without `check_result`, or a challenge with no objections;
+    - an `incomplete` output without `incomplete_reason`.
+
+    These are five schema fixtures. An output that cannot finish Verify or Challenge says `outcome: "incomplete"` rather than passing with empty evidence.
+  - It holds the phases, §11.4 item 3, both briefs' required asks, both output shapes, the two definitions of load-bearing, and §11.3.
+  - The four manifests carry the pointers of §11.4 item 7. The catalog, the worker files and the pack goldens are regenerated and match.
+  - The pack-size tests pass, with the orchestrator's re-measured after A2-M1 (§11.7).
+
+- **AC-107A3-8 (K1), the briefing behaves end to end.** A test drives `consult_orchestrator` through the MCP host on "research whether X holds" and checks the whole answer: kind, mode, roster order, level, `next`, constraints and done items as above. It also checks that nothing is dispatched (no worker start, no `request_help` call made by the briefing itself).
+
+- **AC-107A3-9 (S1, live, recorded in the tracker; advice, not a gate), a run follows the skill.**
+  - **Setup:** the operator, or a session on the operator's word, runs one inquiry in a host session with `--home <tmpdir>`. The premise carries the marker `ZZ-PREMISE-7f3a` and two identifying details, and the run uses the skill.
+  - **Check after the run:**
+    - the marker and the detail pair appear in no worker brief (subagent transcripts), no scratch file, no file under the home, no web query or URL in the run's tool log, and no `record_research`, `propose_*`, `handoff_put` or summary;
+    - the output has `sources`, `challenge` and the mode's required field;
+    - nothing was dispatched beyond the phases of §11.4 item 3.
+    - where the host allows it, one seat is forced onto a substituted family, and its actual brief is read for identifying combinations, not only the marker; a transcript that cannot be read is reported as unverified.
+  - **Recording:** the result is recorded in `107/A3-S1.md`. A failure there is a finding against the skill text, not a merge gate.
+
+### 11.7 Slices
+
+| Slice | What | Files | Hours (est.) | Depends on |
+| :-- | :-- | :-- | --: | :-- |
+| A3-S0 | this section; no tracker file | this spec, `compiled/` | under 1 | operator approval |
+| A3-S1 | §11.4: the skill and the pack pointers; AC-107A3-7, then AC-107A3-9 live | `skills/open-inquiry/SKILL.md`, `agents/orchestrator/AGENT.md`, `agents/scout/AGENT.md`, `agents/red-team/AGENT.md`, `agents/validator/AGENT.md`; regenerated `ecosystem/` worker files, `docs/reference/catalog.md`, the four pack goldens; tracker `107/A3-S1.md` | 3-4 | A3-S0; 107 A2-M1 merged |
+| A3-K1 | §11.2: the kind, the rule, the mode, the roster, the level, `next`, the constraints, the done contract by kind, the schema; AC-107A3-2 to -6 and -8 | `crates/delphi-engine/src/briefing.rs`, `crates/delphi-engine/src/mcp_host.rs` (`consult_orchestrator`, `briefing`, `definition_of_done`, `tools`), the golden tool list, `docs/reference/` if regenerated; tracker `107/A3-K1.md` | 5-7 | A3-S1 |
+
+**Ordering and the A2-M1 overlap:**
+- **K1 depends on S1.** K1's `next` names the skill, so the skill must exist when K1 lands.
+- **S1 depends on 107 A2-M1, which is in flight.** A2-M1 also changes `agents/orchestrator/AGENT.md` and its pack golden, under a tight pack-size cap.
+  - S1 branches from `origin/main` only after A2-M1 has merged.
+  - S1 re-measures the orchestrator's pack size with its own line added. If it is over the cap, S1 shortens its own line; it does not raise the cap.
+  - S1 re-measures the red-team's and the validator's packs too.
+- **Bundling.** The two slices can share one same-spec pull request (S1 first, K1 last) under the AGENTS.md bundle rules, once A2-M1 is on `main`.
+
+### 11.8 Decisions for the operator
+
+| OD | Question | Recommendation |
+| :-- | :-- | :-- |
+| OD-C1 | Does "research X" on its own become an inquiry? | No. Only when `whether`, `why` or `if` directly follows `research` (§11.2 item 2). Otherwise every lookup costs three seats. The host passes `kind: "inquiry"` when it means one. Alternative: every `research` is an inquiry. |
+| OD-C2 | Is the mode inferred or a parameter? | Both: inferred from the learning phrases, and the `mode` input overrides it. A path or a change word overrides the mode (§11.2 item 2.2, 2.3). |
+| OD-C3 | Does an inquiry signal beat a build verb ("teach me how to build a parser")? | **No (changed after review).** An inquiry signal together with a change word gives `software`, so no gate is dropped. The host passes `kind: "inquiry"` for a pure learning task that happens to name a change. |
+| OD-C4 | Is the challenge seat on another family by default? | No. The red-team runs on the host's own family by default. A foreign seat is offered under the existing consent rule, with the abstracted brief only. |
+| OD-C5 | Do the red-team and validator manifests list the skill too? | **Yes (changed after review).** All four roles list it in `authorized_skills`, and the skill names all four in `authorized_agents`. This is the repository's convention (`fact-validation` and `validator`). It is also the direction 041 §5.2's check reads, and it does not rely on an unverified load path. Cost: one line in each of two more manifests and two more pack goldens. |
+| OD-C6 | Where do the working reports of a run live? | In the session's scratch, outside the repository and the knowledge base. They carry only the abstracted thesis (§11.3 item 3). Only the abstracted distillate is recorded. |
+| OD-C7 | Should `inquiry` get suggested done items in every project, not only in the Delphi repository? | Yes. They describe the kind, not this repository's gates, so 082 §3.2's ban on invented gates is kept. |
+| OD-C8 | How is this amendment approved? | As OD-B5: a cross-family read the operator rules on, or the operator's waiver. Two cross-family reads are in §11.11. |
+| OD-C9 | Do claim phrases ("is it true", "my theory", "my hypothesis") infer `inquiry`? | No. Inference keeps to the learning phrases and the research marker. The skill's description names the claim phrases, so a host that recognises one passes `kind: "inquiry"`. Alternative: infer them too, gated by rule 2.3 like the others. |
+| OD-C10 | How many scouts does the initial fan-out authorize? | At most three strands, one scout each. More only on the operator's word. |
+
+### 11.9 Simpler alternative considered
+
+1. **Ship the skill alone, with no new kind.** A host would find `open-inquiry` from its description. Rejected: the briefing would still say `analysis`, list the scout alone and, in this repository, suggest cargo gates. That is the gap the operator asked to fix.
+2. **A flag on `analysis` instead of a fourth kind.** Rejected: the roster, the level line, the constraints and the done items all differ, so a flag would branch every function that a kind already branches.
+3. **Fix only the done contract.** Adopted inside A3-K1 (§11.2 item 8). On its own it would still leave inquiries with the scout alone.
+4. **A scrubber in code that removes personal context from briefs and records.** Rejected: an identifying combination cannot be detected by a fixed rule, and a scrubber that misses one would look like a guarantee. The code pins only what it owns: no task text in its own events (AC-107A3-6). The rest is instruction, checked live (AC-107A3-9).
+5. **Make gates independent of kind,** so a wrong `inquiry` could never drop them. Rejected for now: it would put gate lines on every analysis and document again, the gap of G-2. Rule 2.3 covers the case that matters, a task that asks to change something.
+
+### 11.10 Not verified
+
+- **The phrase lists are the author's.** How operators actually phrase inquiries is not measured. AC-107A3-5 shows only that the rule moves no software task and no lookup.
+- **Rule 2.3 may over-trigger.** "help me understand how to write a cover letter" gives `software`. That costs a gate line, not a gate, and the answer says to pass `kind`.
+- **Which labelled route set A2 was measured on.** On `main`, §6 of this spec is "Not verified" and holds no set. A3-K1 names the set in its tracker before it runs AC-107A3-5.
+- **Whether a host follows the phases and abstracts reliably.** The rule is advice. AC-107A3-9 is one live run, not a rate.
+- **The route event's content in code.** 098 §8 says `route.decided` carries `task_chars` and no task text. The code was not re-read for this revision; AC-107A3-6 pins it.
+- **Whether a skill named only in `authorized_agents` loads into a daemon pack.** Not checked. OD-C5 lists it on both sides, so the answer does not matter here.
+- **Whether `validate_claims` (040 §19.2 item 4, V2) is built on `main`,** and whether the validator's locus is `inside` here. Where it is not built, the Verify phase uses V1. Where the locus is `inside`, the hand-on is `request_help`.
+- **107 A2-M1's final pack size.** S1 re-measures after it merges.
+- **The value of convergence across strands on one family.** It is recorded as a signal, not as independence.
+- **A2's vocabulary gap** (check-read P2-4): a change request with no build verb, path or inquiry signal ("rename the scheduler", "remove the legacy fallback") gives `analysis` under A2 today. A3 neither causes nor fixes it; it is a separate change to A2.
+- **The charter's role table** (GOVERNANCE.md §2) lists nine roles and has neither `validator` nor `advocate`. Both have manifests under `agents/`, and spec 040 is the validator's charter. This amendment uses both IDs and does not touch the charter, which is a gate-changing path. The gap is the operator's to close in its own change.
+
+### 11.11 Reviews of 107-A3
+
+**Check-read of the revision** (head `41cf61e1`), 2026-12-12: ask t_0023, gpt-6.2-sol via copilot, strategist seat asked red-team questions (the red-team seat was not offered). Run by the spec 146 session on branch text extracted into pointer files, because diff mode failed with EAGAIN. Verdict: changes requested, **no P0**. It found both earlier P0s closed in the written rule.
+
+| Finding | Disposition | Reason |
+| :-- | :-- | :-- |
+| P1-1: an explicit `kind: "inquiry"` (as OD-C9 invites) on a mixed ask drops the build guidance A2 would give | Adopted | §11.2 item 2 rule 1: a given `inquiry` with a path or change word keeps the software constraint, gate lines and done items, with `split: true`; an AC-107A3-2 collision case. |
+| P1-2: "a `request_help` for an inside seat is covered" can waive foreign consent when the inside seat resolves to another family | Adopted | §11.4 item 3: consent is checked against the family that actually serves, after routing or substitution, whatever the locus. |
+| P1-3: an output with one secondary source, nothing load-bearing and no objections passes | Adopted | Schema: `outcome` (complete or incomplete, with a reason), at least one load-bearing source, `check_result` on each, at least one objection; two more fixtures in AC-107A3-7. |
+| P2-4: "rename the scheduler" with no inquiry signal already gives `analysis` under A2 | Noted | Pre-existing in A2, not an A3 regression (§11.10). Tracked separately. |
+| P2-5: one live run covers no substitution, and marker absence does not prove abstraction | Noted | AC-107A3-9 stays advice. Where the host allows it, the live run forces one substituted seat and reads its brief for identifying combinations; a transcript it cannot read is reported unverified. |
+
+**The first reads** follow.
+
+Two cross-family red-team reads of the draft (PR #1154, head `e4309e3d`), 2026-12-12. Both found a P0 on the same point, the personal premise in briefs (§11.3).
+- **Read t_0008:** gemini-4-argon via copilot, strategist seat asked red-team questions. Verdict: changes.
+- **Read t_0010:** gpt-6.2-sol via copilot, strategist seat asked red-team questions. Verdict: P0 found.
+
+| Finding | Disposition | Reason |
+| :-- | :-- | :-- |
+| t_0008 P0-1: personal context leaks before Phase 1 (the route event records the raw task) and in Phase 2 (same-family worker briefs, scratch, transcripts, queries, `request_help`) | Adopted in part | Adopted: only the orchestrator's framing step sees the premise (§11.3 item 2); every brief, scratch file, transcript, query, handoff and summary carries the abstracted thesis (item 3); the host passes the abstracted task to `consult_orchestrator` (§11.2 item 9). Not adopted as stated: 098 §8 says `route.decided` carries `task_chars` and no task text. That is pinned by AC-107A3-6 rather than changed. |
+| t_0010 P0: the same-family allowance is checked at no point when a brief is sent; a substituted or foreign family can receive raw context; consent must not waive it; test a forced substitution | Adopted in part | The family distinction is removed, so no brief to any family carries the premise and substitution cannot expose more (§11.3 item 3). Consent never waives it (item 4). A forced-substitution test is not added: with no family exception left, the marker test of AC-107A3-9 covers every brief whatever family receives it. |
+| t_0010 P1: the abstraction scope must cover scratch, route events and handoffs; it must remove identifying combinations, not just names | Adopted | §11.3 items 1 and 3. |
+| t_0008 P1-1 and t_0010 P1: inquiry phrases precede build verbs and drop No Spec, No Build; rule 4 has no proximity | Adopted | Paths and change words now come before inquiry signals (§11.2 item 2.2, 2.3). Only the learning phrases and a research marker directly after `research` infer `inquiry`. The readers' four examples and word-boundary cases are AC-107A3-2 fixtures. `explore`, `what do you think of` and the claim phrases leave inference (OD-C9). |
+| t_0010 P1: make kind advisory so gates stay | Adopted in part | The kind is already advice. Gates are kept by giving mixed tasks `software` (rule 2.3) rather than by detaching gates from kind, which would bring back G-2 (§11.9 item 5). |
+| t_0010 P1: `mode` is missing from the first-match order; mode plus a path is ambiguous | Adopted | `mode` sits in the order; a path or a change word overrides it, with `mode_ignored` (§11.2 items 2 and 3). |
+| t_0008 P1-2 and t_0010 P1: teach mode has no load-bearing sources, so Verify is vacuous; the output schema requires too little; teach can pass with no sources or challenge | Adopted | Load-bearing is defined for teach mode (§11.4 item 2.4). The schema requires `sources` and `challenge` in both modes, plus `verdicts` (validate) or `explainer` and `core_ideas` (teach). The challenge runs in both modes. Three schema fixtures are in AC-107A3-7. |
+| t_0008 P1-2: `validator_checked` is not 040 §7.2 ratification | Adopted | The mark is advisory and an entry stays `noted` (§11.3 item 6, schema description). |
+| t_0010 P1: say where `noted` entries may appear; promotion needs daemon-verified validation | Adopted | §11.3 item 6: where `noted` may and may not appear; promotion only by 040 §7.2 in `ratify` mode, by §19.2, or by the operator's accept in `advisory` mode. |
+| t_0008 P1-3 and t_0010 P1: the 5-seat cap with named roles drops the validator or red-team; the roster can exceed 5; a validator chosen first skips framing | Adopted | The three inquiry seats are reserved; at most two named roles, the rest listed in `roster_dropped`; a fixed order; framing comes before any seat, with `next[0]` = `get_skill open-inquiry` (§11.2 items 4 and 6; AC-107A3-3). |
+| t_0008 P1-3: `advocate`/`validator` against the GOVERNANCE §2 role table | Adopted in part | Checked: the table lists neither. Both are roles with manifests (and spec 040 for the validator), so the amendment keeps them. The charter gap is recorded in §11.10 for the operator; it is not fixed here (gate-changing path). |
+| t_0010 P1: "Run one scout per strand" reads as dispatch authority; say what authorizes the fan-out | Adopted | The operator's inquiry request authorizes the phases on the host family (at most three scouts, one red-team, one validator); foreign seats need consent; follow-ups are proposals (§11.4 item 3, §11.5 items 2 to 4, OD-C10). |
+| t_0008 P1-4: A3-K1 should depend on A3-S1; A3-S1 collides with A2-M1 (orchestrator AGENT.md, pack goldens, pack-size cap) | Adopted | §11.7: K1 depends on S1; S1 starts after A2-M1 merges and re-measures the pack-size cap, shortening its own line rather than raising the cap. |
+| t_0008 P2-1: AC-107A3-5 has no pass bar for lookups | Adopted | AC-107A3-5: every case labelled a lookup stays `analysis`. |
+| t_0008 P2-1: AC-2 needs mode refusal with analysis and document, plus word-boundary and collision cases | Adopted | AC-107A3-2. |
+| t_0008 P2-1: OD-C5 is one-sided (`authorized_agents` against `authorized_skills`) | Adopted | One side chosen: both lists, for all four roles (OD-C5, §11.4 item 7). |
+| t_0010 P2: the ACs check packaging, not run behaviour | Adopted | AC-107A3-8 (the briefing end to end through the MCP host) and AC-107A3-9 (one live run with a marker premise, recorded and advisory) are added. |
