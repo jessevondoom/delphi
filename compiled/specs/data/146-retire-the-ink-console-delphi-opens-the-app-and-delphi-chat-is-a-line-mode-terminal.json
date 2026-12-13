@@ -358,31 +358,31 @@
     },
     {
       "level": 3,
-      "line": 1036,
+      "line": 1045,
       "number": "17.2",
       "title": "R1 also fixes chat's stale hints"
     },
     {
       "level": 3,
-      "line": 1040,
+      "line": 1049,
       "number": "17.3",
       "title": "Slices"
     },
     {
       "level": 3,
-      "line": 1051,
+      "line": 1060,
       "number": "17.4",
       "title": "Acceptance criteria"
     },
     {
       "level": 3,
-      "line": 1067,
+      "line": 1083,
       "number": "17.5",
       "title": "Options considered"
     },
     {
       "level": 3,
-      "line": 1073,
+      "line": 1089,
       "number": "17.6",
       "title": "Review"
     }
@@ -390,7 +390,7 @@
   "schema_version": 1,
   "source": {
     "path": "specs/146-retire-the-ink-console-delphi-opens-the-app-and-delphi-chat-is-a-line-mode-terminal.md",
-    "sha256": "50d2b56c797e7688fbf2cba26d9a5c195acd3449a7d3833978481deebbd983b3"
+    "sha256": "6384eb21de5f0413d79a4302678d4a1695ca55e3808d12aca9dbee8319c13723"
   },
   "source_status_at_hash": {
     "line": {
@@ -403,7 +403,7 @@
       },
       "text": "status: approved"
     },
-    "sha256": "50d2b56c797e7688fbf2cba26d9a5c195acd3449a7d3833978481deebbd983b3",
+    "sha256": "6384eb21de5f0413d79a4302678d4a1695ca55e3808d12aca9dbee8319c13723",
     "word": "approved"
   },
   "spec": {

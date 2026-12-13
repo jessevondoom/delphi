@@ -1016,26 +1016,35 @@ The ledger gains rows 67 to 71 when this is approved.
    - The console's `/mcp on|off` calls `mcp.set`, which edits `[mcp] enabled` in `config.toml` (`crates/delphi-engine/src/host_rpc.rs` ~166-178). Today nothing else sets it except a hand edit.
    - Row 45 keeps `delphi connectors` and `delphi mcp --check`. The switch becomes row 67.
 2. **Row 67** (`/mcp on|off`): terminal, slice G1.
-   - `delphi mcp --enable on|off` calls `mcp.set` through the daemon, or edits `[mcp] enabled` under the registry lock when no daemon runs. It prints the new state.
+   - `delphi mcp --enable on|off` calls `mcp.set` through the daemon only, which keeps the console's checks: it is refused inside an agent seat, as `mcp.set` is.
+   - With no daemon, or on any connection error, it changes nothing. It says how to start the daemon, or that `[mcp] enabled` can be edited by hand. It fails closed and never writes `config.toml` itself.
+   - It prints the new state the daemon reports.
    - `delphi mcp --check` is unchanged.
 3. **Row 68** (refresh a cached search page, the console's `r` in `ui/src/pages.ts` ~270): terminal, slice G2.
-   - `delphi pages search <query> --refresh` asks `pages.refresh` for that query instead of serving the cached page.
+   - `delphi pages search <query> --refresh` asks `pages.refresh` for that query instead of serving the cached page. It is the same daemon method the console used, with the same authorization, outbound policy, budget and workspace scope; the flag adds no other path.
+   - A refused or failed refresh leaves the cache as it was, and the output never labels a stale page as refreshed.
    - Without `--refresh`, nothing changes.
 4. **Row 69** (allow every seen amber card at once, the console's `a` after a confirm, `ui/src/inbox.ts` ~108-113): dropped.
    - This matches row 66, whose bulk answers 146-A1 dropped.
-   - Chat and the app answer one card at a time.
+   - Chat and the app answer one card at a time. Each card shows its exact action, scope and expiry, and keeps its deny and timeout behaviour (rows 18 and 19). Provisional allows stay reviewable where they were (row 22, at a terminal).
+   - What is lost is the shortcut only, which made blind approval easier.
 5. **Row 70** (the `answer.accepted` learning signal): app, slice G3.
    - The console sends `answer.accept` when the operator pins or exports a reply (`ui/src/app.tsx` ~190, ~317, ~334). Its handler is the only writer of `answer.accepted` (`service.rs` ~5709-5724), which `learn.rs` reads (~789).
-   - The app's `app.notes_pin` and `app.export` (138b P4a) append the same `answer.accepted` event, with the same fields and the same once-per-answer rule, so that role learning keeps its signal after R1.
-   - Nothing new is granted. The app methods already hold the act; this adds only the event they record.
+   - The app's `app.notes_pin` and `app.export` (138b P4a, merged in #1071) append the same `answer.accepted` event, with the same fields, so that role learning keeps its signal after R1.
+   - **Who and what.** The daemon appends it only after the pin or export succeeded, bound to the shown answer, on the paired app socket under the `control` key. It derives the answer's id, mission and author from the bound target, never from the request.
+   - **Once per answer.** The key is (mission, answer id). A pin followed by an export, a retry, or two concurrent calls append one event in all.
+   - **A failed event write** does not undo the pin or export. It is written to the error log with the answer's id.
+   - **What it is not.** The event is a learning signal, as the console's was. It is not ratification, it raises no taint and no trust, and `learn.rs` weighs it exactly as before. Nothing new is granted: the app methods already hold the act.
 6. **Row 71** (spec 102's first-run history notice, item 7, "in the console"): chat, slice G4.
-   - The console calls `history.notice` once after a yes (`ui/src/app.tsx` ~202). After R1, `delphi chat` calls it on attach, and prints the notice once, under the same once-only rule.
+   - The console calls `history.notice` once after a yes (`ui/src/app.tsx` ~202). After R1, `delphi chat` shows it on attach.
+   - **Who can consume it.** Only an attach that passes the shared gate (154 §4.4: stdin and stdout are a terminal, not inside an agent seat or a host's shell) shows it. The notice is marked shown only after it was written to that terminal.
+   - An attach that fails the gate, or a chat that ends before the write, leaves it unshown. Two concurrent attaches may both show it: a repeat is preferred to a loss.
    - The app may show it too; that is not required here.
    - This keeps spec 102 item 7 true once the console is gone. "The console" in that item reads as "the terminal console, `delphi chat`".
 
 ### 17.2 R1 also fixes chat's stale hints
 
-`NOT_IN_CHAT` (`crates/delphi/src/chat.rs` ~298-308) sends `/pin`, `/notes`, `/follow` and `/resume-host` to `delphi chat --full-screen`, which R1 deletes. Its `/export` hint names `delphi sessions --full`, which prints and does not export. R1 rewrites each hint to name the app screen or the terminal command that does the act (rows 31, 37, 38, 44 and 48). A test holds each hint to a real command or app screen.
+`NOT_IN_CHAT` (`crates/delphi/src/chat.rs` ~298-308) sends `/pin`, `/notes`, `/follow` and `/resume-host` to `delphi chat --full-screen`, which R1 deletes. Its `/export` hint names `delphi sessions --full`, which prints and does not export. R1 rewrites each hint to name the app screen or the terminal command that does the act (rows 31, 37, 38, 44 and 48). A test parses each hint's command against the `CMDS` table (as 154 AC-D1c does) and holds each app screen name to a screen that exists.
 
 ### 17.3 Slices
 
@@ -1043,7 +1052,7 @@ The ledger gains rows 67 to 71 when this is approved.
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
 | G1 | AC-A6-1 | `crates/delphi/src/main.rs` (`CMDS`), the `mcp` command's module, generated `docs/reference/` | 120 | 1-2 | none | none |
 | G2 | AC-A6-2 | `crates/delphi/src/pages_cmd.rs`, generated `docs/reference/` | 80 | 1 | none | none |
-| G3 | AC-A6-3 | `crates/delphi-engine/src/service.rs` (the P4a pin and export handlers), their tests | 120 | 1-2 | none | none |
+| G3 | AC-A6-3 | `crates/delphi-engine/src/service.rs` (the P4a pin and export handlers), their tests | 150 | 2 | 138b P4a (merged) | none |
 | G4 | AC-A6-4 | `crates/delphi/src/chat.rs` (attach), its tests | 80 | 1 | none | none |
 
 They may go in one same-spec bundle. Four slices take the cross-family review (AGENTS.md). G3 is the riskiest, since it touches learning input, so it goes last. R1 waits on all four, and §12.3's list gains them.
@@ -1051,17 +1060,24 @@ They may go in one same-spec bundle. Four slices take the cross-family review (A
 ### 17.4 Acceptance criteria
 
 - **AC-A6-1.**
-  - `delphi mcp --enable off` then `on`, on a scratch home with and without a daemon, sets `[mcp] enabled` and prints the state.
+  - `delphi mcp --enable off` then `on`, with a daemon, sets `[mcp] enabled` and prints the state.
+  - Without a daemon, or with a connection error, `config.toml` is byte for byte unchanged and the message names the cures.
   - A value other than `on` or `off` is refused.
   - Inside an agent seat it is refused, as `mcp.set` is.
 - **AC-A6-2.**
   - With a fake page cache, `delphi pages search q --refresh` calls `pages.refresh` for `q` and not `pages.search`. Without the flag, the cached page is served.
+  - A refused `pages.refresh` leaves the cache unchanged, and the output does not say "refreshed".
 - **AC-A6-3.**
-  - A pin through `app.notes_pin` and an export through `app.export` each append exactly one `answer.accepted` event per answer, with the console's fields. A second pin of the same answer appends none.
+  - A pin through `app.notes_pin` and an export through `app.export` append exactly one `answer.accepted` event per answer in all, with the console's fields derived from the bound target.
+  - Pin then export, a retry, and two concurrent pins each leave one event.
+  - A failed event write leaves the pin done and an error-log entry.
+  - The event changes no taint, trust or ratified state.
   - `learn.rs`'s reader counts both.
   - A refused pin (unbound, private without `private`) appends nothing.
 - **AC-A6-4.**
-  - On a home where the history question was answered yes and the notice was never shown, the first `delphi chat` attach prints the notice and marks it shown. The second prints nothing.
+  - On a home where the history question was answered yes and the notice was never shown, the first gated `delphi chat` attach prints the notice and marks it shown. The second prints nothing.
+  - An attach failing the gate (no terminal, an agent seat marker) neither prints nor marks.
+  - A write failure leaves it unmarked.
   - A home with history off prints nothing.
 
 ### 17.5 Options considered
@@ -1072,5 +1088,14 @@ They may go in one same-spec bundle. Four slices take the cross-family review (A
 
 ### 17.6 Review
 
-A cross-family red-team read is owed before approval.
+A cross-family red-team read (t_0008, openai gpt-6.2-sol, 2026-12-13) found **no P0** and returned `verdict: changes`. Each finding is answered in §17.1 and §17.4:
+
+| Finding | Answer |
+| :-- | :-- |
+| P1: G1's offline write bypasses the daemon's checks | Daemon only; fails closed with no daemon or a connection error; refused in an agent seat |
+| P1: G3, pinning is not operator acceptance; once-key; a failed write | Appended after a bound, successful pin or export under `control`; ids from the target; key (mission, answer id); no taint, trust or ratification effect; failures logged |
+| P1: G4, an attach could consume the notice unseen | Only a gated attach shows it; marked after the write; a repeat is preferred to a loss |
+| P1: G2 must keep network and cache limits | The same daemon method and policy; a refusal leaves the cache and the label honest |
+| P2: row 69, per-card answers must keep action, scope and expiry | Stated, with rows 18, 19 and 22 |
+| P2: hints must reach a working command | The hint test parses against `CMDS`; G3's dependency on P4a is named |
 
