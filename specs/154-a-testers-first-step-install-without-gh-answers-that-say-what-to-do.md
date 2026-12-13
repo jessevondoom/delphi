@@ -194,14 +194,18 @@ Setup then says one line and asks once, default no:
 
 A yes calls `bridge_cmd::run_for(&CLAUDE, …)` **in this process**, with setup's own `Ui` and `Env`, `from_flags: false`, and the claude test (`bridge_test`, made `pub(crate)`). That runs the bridge's own notice, hidden token input, test call, ratification and keychain store, as `delphi bridge setup claude` does. Nothing new is granted: the default is no, the operator makes the token, and the bridge flow still asks the operator to ratify. A no, or a gate that does not allow asking, prints ``Later: delphi bridge setup claude``. A no, a failed test call or a declined ratification leaves the config file and the credential store unchanged.
 
-**Ratify first (erratum E1, §15).** At a terminal, `bridge_cmd::run_for` asks for ratification **before** it stores or writes anything, in this order: (1) token, (2) test call, (3) the change shown, (4) the operator's yes, (5) the keychain store, (6) the config write, (7) the ratification applied.
+**Ratify first (erratum E1, §15).** At a terminal, `bridge_cmd::run_for` asks for ratification **before** it stores or writes anything, in this order: (1) token, (2) test call, (3) the change shown, (4) the operator's yes, (5) the re-check under the locks, (6) the keychain store, (7) the config write, (8) the ratification applied.
 
-- **Step 3** computes the exact bytes the write would produce, from a fresh read under the registry locks, and shows them as a diff against the ratified copy of `config.toml`.
-- **Step 7** applies the ratification only if the live file's `blake3` equals the hash of the bytes shown in step 3 (bind what was shown, 138b). If they differ, nothing is ratified and the change stays a pending proposal, and the flow says so.
-- **On a no at step 4**, nothing is stored and nothing is written.
-- **If step 6 or 7 fails** after step 5 stored the token, the flow removes the keychain entry it made (`Env::secret_delete`), unless an entry existed before the flow began, which it leaves as it was. The message says exactly what is left.
-- **If `config.toml` already differs from its ratified copy** when the flow starts (another change is pending), the flow does not ratify in-flow. On a yes it stores and writes, then leaves both changes pending for `/ratify`. It says so before asking.
-- **Without a terminal** (`from_flags`), the flow is unchanged: it tests, writes the reference and does not ratify.
+- **Nothing before the yes.** Steps 1-4 write nothing: no folder, no file, no proposal, no temp file, no keychain call beyond the read in step 5. A missing `config.toml` is read as empty bytes in memory. A no, an end of input or Ctrl-C at step 4 leaves the home exactly as it was.
+- **Step 3: one buffer.** Step 3 reads `config.toml` (`B_before`, hash `H_before`) and the ratified copy's hash (`H_rat`). It builds `B_after` once with `toml_edit`, from which both the shown diff and `H_after` are computed; the write in step 7 writes those same bytes, never a re-serialisation. The diff is shown against the ratified copy, with control, bidi and other `Cf` characters escaped, as `/ratify` shows them.
+- **Another change pending: refuse.** If `H_before` is not the ratified copy's hash when the flow starts, another change is pending. The flow says so, names `/ratify`, stores nothing and writes nothing. It never ratifies, or writes past, bytes the operator was not shown.
+- **Step 5: under the registry locks.** After the yes, the flow takes the registry locks that every `config.toml` and `/ratify` writer takes. It re-reads both hashes, and if either `config.toml` is no longer `H_before` or the ratified copy is no longer `H_rat`, it stops, before any keychain call, and says nothing was stored or written. The locks are held through step 8. No lock is held across the prompt.
+- **Steps 6-8.**
+  - Step 6 first reads any entry already under the CLI's account, held in zeroised memory, then stores the new token.
+  - Step 7 writes `B_after` to a `0600` temp file in the same folder, `fsync`s it, and `rename`s it over `config.toml`.
+  - Step 8 applies the ratification with the pinned `H_after` (the hash computed before the prompt, never a fresh re-hash).
+- **A failure after step 6** (the write or the apply) puts the keychain back as it was: the earlier entry is restored if there was one, and the new one is deleted only if there was none (`Env::secret_delete`). The message says exactly what is left.
+- **Without a terminal** (`from_flags`): unchanged. It takes a reference (`keychain:`, `env:`, `command:`), never a token on the command line; it tests, writes the reference and does not ratify.
 
 The order applies to `delphi bridge setup claude|copilot` as well, since setup calls the same function. This amends `specs/143` §2.9 (steps 3-5).
 
@@ -305,10 +309,12 @@ Each slice is claimed with `delphi forge claim 154 <slice>`. No gate-changing pa
 12. **AC-S2d (the bridge actually serves research, offline).** With a harness-only Claude config plus a ratified `[bridge.claude]` credential in a fake credential store, the shared `single_call_server` returns the bridged `claude` for role `scout` and for role `writer`, and the doctor prints no `7 model-access` line. Without the credential, both return `None`.
 13. **AC-S1a.** With the scripted `Ui`, the gate allowing, and a harness-only Claude config: one y/N, default no. "no" prints the "Later:" line. "yes" runs the bridge flow, so the test sees the token prompt and the test call.
 14. **AC-S1b.** After "no", after "yes" followed by a failed test call, and after "yes" followed by a declined ratification, the config file's bytes and the fake credential store are unchanged. The ratification question comes before any `secret_set` call and any config write (the fake records the order).
-14a. **AC-S1c (erratum E1).**
-    - A config write that fails after the store leaves the fake credential store as it was before the flow; a pre-existing entry is untouched.
-    - A live file changed between the diff shown and the apply is not ratified and stays pending.
-    - A flow started with another pending `config.toml` change does not ratify in-flow and says so before asking.
+14a. **AC-S1c (erratum E1).** With the scripted `Ui` and the recording fake `Env` (the test changes files from inside the `Ui`'s answer, just before it returns yes):
+    - A no, an end of input, or Ctrl-C at the question leaves the home's file tree, including whether `config.toml` exists, byte for byte as before, with zero `secret_*` calls.
+    - A `config.toml` or ratified copy changed between the diff shown and the yes stops before any `secret_*` call, with both files unchanged.
+    - A flow started with another pending `config.toml` change refuses before the question and writes nothing.
+    - A config write that fails after the store restores the earlier keychain entry when there was one, and deletes the new one only when there was none.
+    - The ratification applied carries `H_after` as computed before the question.
     - The `from_flags` path's bytes and outcome are unchanged from before the erratum.
 15. **AC-H1a.** The `connect` row's synopsis names every host in `host_install::FILE_HOSTS` plus `claude-code` and `copilot`, and the line `delphi connect agy --statusline`. A test reads both.
 16. **AC-H1b.** `cli_markdown()` and `man_page()` do not contain "opens the console". Both name the desktop app and `delphi chat`. `cargo test -p delphi --test docs` passes on the regenerated files.
@@ -440,11 +446,22 @@ The operator chose the remedy on 2026-12-13: "go with your recommendation for th
 S1 goes in its own PR. Nothing else in the spec changes.
 
 **Failure modes:**
-- A crash between steps 5 and 6 leaves a keychain entry no config names. That is harmless: the entry is unreferenced, and running the flow again overwrites it. It is named in the flow's message, and the next run says so.
-- The diff shown and the bytes written could differ. Step 7's hash binding prevents ratifying bytes the operator did not see.
+- A crash between steps 6 and 7 leaves the new token under the account while `config.toml` is unchanged. This is harmless if no reference named the account before. If one did, the token behind it changed without a ratification. The next run says so, and `doctor`'s bridge test shows whether it works.
+- The diff shown and the bytes written could differ. They cannot: one buffer, the pinned `H_after`, and the re-check under the locks.
 
 **Not verified:**
 - Whether the real macOS keychain's delete behaves like the fake's. The keychain entry's prior-existence check uses the same lookup the reference resolver uses.
 
-**Review:** a cross-family red-team read is owed before approval.
+**Review.** Read t_0001 (gemini-4-carbon-medium, 2026-12-13) returned `verdict: changes`. Its pointer did not resolve, so it read the question rather than the text, and a second read of this text is owed. Each finding is answered in §4.2:
+
+| Finding | Answer |
+| :-- | :-- |
+| P0: the excerpt could not be read | Re-read owed |
+| P0: another pending change could be ratified unseen | The flow refuses when another change is pending |
+| P0: TOCTOU between the diff, the write and the ratification | Re-check under the registry locks; one buffer; temp, `fsync`, `rename`; pinned `H_after` |
+| P1: the rollback could delete an earlier token | The earlier entry is read first and restored |
+| P1: `from_flags` could launder edits or take a token in argv | Unchanged and never ratifies; a reference only |
+| P1: writes before the question survive a no | Nothing is written before the yes; a missing file is read as empty bytes |
+| P2: the shown text and the hashed bytes could differ; control characters | One `toml_edit` buffer; `Cf` escaped |
+| P2: the criteria need test seams | AC-S1c names the scripted `Ui` and the recording fake `Env` |
 
