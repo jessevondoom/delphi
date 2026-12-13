@@ -1,0 +1,2976 @@
+<!doctype html>
+<html lang="en" data-theme="dark" data-reduce-motion="false" data-cold-start="false">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Delphi Control — App Evolution Prototype v2 (2026-12-13)</title>
+  <style>
+    :root {
+      --bg: #1a1816;
+      --side: #141210;
+      --panel: #24211e;
+      --inset: #121010;
+      --field-bg: #100f0d;
+      --field-border: #453f39;
+      --field-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.45);
+      --hover: #1f1c19;
+      --line: #38332e;
+      --text: #ece8e3;
+      --muted: #a39c93;
+      --dim: #7a736b;
+      --live: #22c55e;
+      --red: #ef4444;
+      --amber: #f59e0b;
+      --blue: #38bdf8;
+      --badge-bg: #2a2622;
+      --shadow: 0 24px 64px rgba(0, 0, 0, 0.55);
+      --frame-bg: #0f0e0d;
+      --font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", "Segoe UI", sans-serif;
+      --mono: ui-monospace, "SF Mono", Menlo, Monaco, monospace;
+      /* Role colors (dark mode) */
+      --r-orch: #a855f7;
+      --r-arch: #38bdf8;
+      --r-red: #ef4444;
+      --r-build: #f59e0b;
+      --r-strat: #14b8a6;
+      --r-scout: #facc15;
+      --r-inv: #e2e8f0;
+      --r-msg: #84cc16;
+      --r-val: #22c55e;
+      --r-writ: #60a5fa;
+      --r-admin: #94a3b8;
+      --r-asst: #f472b6;
+      --r-adv: #fb923c;
+    }
+
+    html[data-theme="light"] {
+      --bg: #f7f5f2;
+      --side: #efece7;
+      --panel: #ffffff;
+      --inset: #efece7;
+      --field-bg: #ebe7e0;
+      --field-border: #cbc4b9;
+      --field-shadow: inset 0 1px 2px rgba(28, 25, 23, 0.08);
+      --hover: #e7e3dc;
+      --line: #ded9d1;
+      --text: #1c1917;
+      --muted: #5c564f;
+      --dim: #787169;
+      --live: #15803d;
+      --red: #dc2626;
+      --amber: #b45309;
+      --blue: #0369a1;
+      --badge-bg: #e4dfd7;
+      --shadow: 0 24px 64px rgba(28, 25, 23, 0.14);
+      --frame-bg: #e7e3dc;
+      /* WCAG AA darkened role colors for light surfaces */
+      --r-orch: #7e22ce;
+      --r-arch: #0369a1;
+      --r-red: #b91c1c;
+      --r-build: #b45309;
+      --r-strat: #0f766e;
+      --r-scout: #854d0e;
+      --r-inv: #475569;
+      --r-msg: #3f6212;
+      --r-val: #15803d;
+      --r-writ: #1d4ed8;
+      --r-admin: #475569;
+      --r-asst: #be185d;
+      --r-adv: #c2410c;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: var(--font);
+      background: var(--frame-bg);
+      color: var(--text);
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 18px;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    /* Reduce motion: both OS preference and explicit prototype toggle */
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after {
+        animation-duration: 0.001ms !important;
+        animation-iteration-count: 1 !important;
+        transition-duration: 0.001ms !important;
+      }
+      .live-council-dot { opacity: 1 !important; }
+      .working-dots span { opacity: 0.72 !important; transform: none !important; }
+    }
+    html[data-reduce-motion="true"] *,
+    html[data-reduce-motion="true"] *::before,
+    html[data-reduce-motion="true"] *::after {
+      animation-duration: 0.001ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.001ms !important;
+    }
+    html[data-reduce-motion="true"] .live-council-dot { opacity: 1 !important; }
+    html[data-reduce-motion="true"] .working-dots span { opacity: 0.72 !important; transform: none !important; }
+
+    .preview-bar {
+      width: min(1340px, 100%);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      margin-bottom: 10px;
+      font-size: 12px;
+      color: var(--muted);
+      flex-wrap: wrap;
+    }
+    .preview-actions { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+    .preview-btn {
+      background: var(--side);
+      color: var(--text);
+      border: 1px solid var(--line);
+      border-radius: 6px;
+      padding: 5px 10px;
+      font-size: 12px;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+    .preview-btn:hover { background: var(--hover); }
+    .preview-btn.active { border-color: var(--blue); color: var(--blue); }
+
+    /* Window */
+    .window {
+      width: min(1340px, 100%);
+      height: min(830px, 87vh);
+      background: var(--bg);
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      box-shadow: var(--shadow);
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      position: relative;
+    }
+
+    /* Unified 52px Top Bar */
+    .topbar {
+      height: 52px;
+      flex: 0 0 52px;
+      background: var(--side);
+      border-bottom: 1px solid var(--line);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 16px;
+      user-select: none;
+      gap: 12px;
+    }
+    .topbar-left { display: flex; align-items: center; gap: 12px; min-width: 0; }
+    .traffic { display: flex; align-items: center; gap: 8px; margin-right: 4px; flex-shrink: 0; }
+    .traffic span { width: 12px; height: 12px; border-radius: 50%; display: inline-block; }
+    .traffic .r { background: #ff5f57; }
+    .traffic .y { background: #febc2e; }
+    .traffic .g { background: #28c840; }
+
+    .icon-btn {
+      height: 28px; min-width: 28px; padding: 0 6px; border: none; background: transparent; color: var(--muted);
+      border-radius: 6px; display: inline-flex; align-items: center; justify-content: center; gap: 6px; cursor: pointer;
+    }
+    .icon-btn:hover { background: var(--hover); color: var(--text); }
+    .collapsed-badge {
+      display: none;
+      font-size: 11px; font-weight: 600; color: var(--text); background: var(--badge-bg);
+      border: 1px solid var(--line); padding: 1px 6px; border-radius: 999px;
+    }
+    .sidebar-collapsed-flag .collapsed-badge { display: inline-flex; }
+
+    .brand { display: flex; align-items: center; gap: 10px; flex-shrink: 0; }
+    .dots { display: flex; align-items: center; gap: 4px; }
+    .dots span { width: 11px; height: 11px; border-radius: 3.5px; display: inline-block; }
+    .wordmark { font-size: 14.5px; font-weight: 600; letter-spacing: -0.01em; color: var(--text); }
+
+    .topbar-right { display: flex; align-items: center; gap: 10px; position: relative; flex-shrink: 0; }
+
+    /* Delta 2: Workspace switcher shrinks to width of name */
+    .ws-btn {
+      width: auto;
+      max-width: 240px;
+      height: 30px;
+      padding: 0 10px;
+      background: var(--panel);
+      border: 1px solid var(--line);
+      border-radius: 7px;
+      color: var(--text);
+      font-family: var(--font);
+      font-size: 13px;
+      font-weight: 500;
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+    .ws-btn:hover { border-color: var(--muted); }
+    .ws-menu {
+      position: absolute; top: 38px; right: 110px; min-width: 250px; background: var(--panel);
+      border: 1px solid var(--line); border-radius: 9px; padding: 4px;
+      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.32); display: none; z-index: 40;
+    }
+    .ws-menu.open { display: block; }
+    .ws-opt {
+      width: 100%; text-align: left; background: transparent; border: none; color: var(--text);
+      padding: 7px 10px; border-radius: 6px; font-size: 13px; cursor: pointer;
+      display: flex; align-items: center; justify-content: space-between; gap: 10px;
+      white-space: nowrap;
+    }
+    .ws-opt:hover { background: var(--hover); }
+    .ws-opt-left { display: flex; align-items: center; gap: 8px; }
+    .kbd-hint { font-family: var(--mono); font-size: 11px; color: var(--dim); }
+
+    /* Delta 2: Connection status dot + "Connected" + popover */
+    .conn-btn {
+      height: 30px;
+      padding: 0 10px;
+      background: transparent;
+      border: 1px solid var(--line);
+      border-radius: 7px;
+      color: var(--text);
+      font-family: var(--font);
+      font-size: 12.5px;
+      font-weight: 500;
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+    .conn-btn:hover { background: var(--hover); border-color: var(--muted); }
+    .live-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--live); flex: 0 0 8px; }
+    .live-dot.amber { background: var(--amber); }
+
+    .conn-popover {
+      position: absolute; top: 38px; right: 0; width: 270px; background: var(--panel);
+      border: 1px solid var(--line); border-radius: 9px; padding: 12px 14px;
+      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.34); display: none; z-index: 40;
+      font-size: 12.5px;
+    }
+    .conn-popover.open { display: block; }
+    .conn-kv { display: flex; justify-content: space-between; gap: 12px; padding: 5px 0; border-bottom: 1px solid var(--line); }
+    .conn-kv:last-of-type { border-bottom: none; }
+    .conn-kv span:first-child { color: var(--muted); }
+
+    /* Body & Sidebar */
+    .body { flex: 1; display: flex; min-height: 0; }
+    .sidebar {
+      width: 204px; flex: 0 0 204px; background: var(--side);
+      border-right: 1px solid var(--line); display: flex; flex-direction: column;
+      justify-content: space-between; padding: 14px 10px 10px;
+      transition: width 150ms ease, padding 150ms ease;
+    }
+    .sidebar.collapsed { width: 0; flex: 0 0 0; padding: 0; border-right: none; overflow: hidden; }
+    .nav-groups { display: flex; flex-direction: column; gap: 16px; overflow-y: auto; }
+    .group-label {
+      font-size: 10.5px; font-weight: 600; letter-spacing: 0.07em; color: var(--dim); padding: 0 10px 5px;
+    }
+    .nav-item {
+      width: 100%; height: 32px; padding: 0 10px; border: 1px solid transparent;
+      background: transparent; color: var(--muted); border-radius: 7px;
+      font-family: var(--font); font-size: 13px; font-weight: 500;
+      display: flex; align-items: center; justify-content: space-between; cursor: pointer; text-align: left;
+      white-space: nowrap;
+    }
+    .nav-item:hover { background: var(--hover); color: var(--text); }
+    .nav-item.active { background: var(--panel); border-color: var(--line); color: var(--text); }
+    .nav-left { display: flex; align-items: center; gap: 9px; }
+    .nav-icon { width: 15px; height: 15px; opacity: 0.85; flex: 0 0 15px; }
+    .badge {
+      font-size: 11px; font-weight: 600; color: var(--muted); background: var(--badge-bg);
+      padding: 1px 7px; border-radius: 999px;
+    }
+    .live-council-dot {
+      width: 7px; height: 7px; border-radius: 50%; background: var(--live);
+      animation: council-fade 2.4s ease-in-out infinite alternate;
+    }
+    @keyframes council-fade {
+      from { opacity: 1; }
+      to { opacity: 0.35; }
+    }
+    .sidebar-footer { border-top: 1px solid var(--line); padding-top: 8px; margin-top: 8px; }
+
+    /* Main Content Stage */
+    .canvas {
+      flex: 1; background: var(--bg); min-width: 0; display: flex; flex-direction: column; overflow: hidden;
+    }
+    .view { display: none; flex: 1; flex-direction: column; min-height: 0; }
+    .view.active { display: flex; }
+
+    /* Shared primitives */
+    .view-head {
+      padding: 14px 24px 12px;
+      border-bottom: 1px solid var(--line);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 14px;
+      flex-shrink: 0;
+      flex-wrap: wrap;
+    }
+    .view-title { font-size: 16px; font-weight: 600; letter-spacing: -0.01em; }
+    .view-sub { font-size: 12.5px; color: var(--muted); margin-top: 2px; }
+    .scroll-col { flex: 1; overflow-y: auto; padding: 20px 26px; }
+    .narrow-col { max-width: 860px; margin: 0 auto; width: 100%; }
+
+    /* Delta 5: Native-looking segmented controls */
+    .segmented {
+      display: inline-flex;
+      align-items: center;
+      width: fit-content;
+      justify-self: start;
+      background: var(--inset);
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      padding: 2px;
+      gap: 2px;
+      flex-wrap: wrap;
+    }
+    .seg-btn {
+      padding: 4px 10px;
+      border-radius: 6px;
+      border: 1px solid transparent;
+      background: transparent;
+      color: var(--muted);
+      font-family: var(--font);
+      font-size: 12px;
+      font-weight: 500;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+    .seg-btn:hover { color: var(--text); }
+    .seg-btn.active {
+      background: var(--panel);
+      color: var(--text);
+      border-color: var(--line);
+      box-shadow: 0 1px 2px rgba(0, 0, 0, 0.16);
+    }
+
+    .pills { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+    .pill {
+      padding: 5px 11px; border-radius: 7px; border: 1px solid var(--line);
+      background: transparent; color: var(--muted); font-size: 12.5px; font-weight: 500; cursor: pointer;
+      white-space: nowrap;
+    }
+    .pill.active { background: var(--panel); color: var(--text); border-color: var(--muted); }
+    .pill.quiet { border-color: transparent; background: var(--hover); }
+
+    .btn {
+      padding: 6px 13px; border-radius: 7px; border: 1px solid var(--line);
+      background: var(--panel); color: var(--text); font-family: var(--font); font-size: 12.5px; font-weight: 500;
+      cursor: pointer; white-space: nowrap;
+    }
+    .btn:hover:not(:disabled) { border-color: var(--muted); }
+    .btn:disabled { opacity: 0.45; cursor: not-allowed; }
+    .btn.danger { border-color: rgba(239, 68, 68, 0.45); color: var(--red); }
+    .btn.primary { background: var(--text); color: var(--bg); border-color: var(--text); }
+    .btn.good { border-color: rgba(34, 197, 94, 0.45); color: var(--live); }
+    .btn.sm { padding: 4px 9px; font-size: 12px; }
+
+    .card {
+      background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px;
+    }
+    .tag {
+      display: inline-flex; align-items: center; gap: 5px; font-size: 11px; font-weight: 600;
+      padding: 2px 8px; border-radius: 999px; border: 1px solid var(--line); color: var(--muted);
+      white-space: nowrap;
+    }
+    .tag.red { color: var(--red); border-color: rgba(239,68,68,0.4); background: rgba(239,68,68,0.08); }
+    .tag.amber { color: var(--amber); border-color: rgba(245,158,11,0.4); background: rgba(245,158,11,0.08); }
+    .tag.green { color: var(--live); border-color: rgba(34,197,94,0.4); background: rgba(34,197,94,0.08); }
+    .tag.blue { color: var(--blue); border-color: rgba(56,189,248,0.4); background: rgba(56,189,248,0.08); }
+
+    /* Badge-only avatars (outside Chat) & Face chips (Chat only) */
+    .role-badge {
+      display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; font-weight: 600;
+      white-space: nowrap;
+    }
+    .role-chip {
+      display: inline-flex; align-items: center; gap: 7px; font-size: 13px; font-weight: 600;
+      letter-spacing: -0.01em; line-height: 1.25; white-space: nowrap;
+    }
+    .glyph { font-family: var(--mono); font-size: 11.5px; opacity: 0.9; }
+    .face {
+      font-family: var(--mono); font-size: 10.5px; padding: 2px 7px; border-radius: 5px;
+      font-weight: 700; color: #141210; line-height: 1.3; letter-spacing: 0.02em;
+      display: inline-flex; align-items: center; justify-content: center;
+    }
+    .who-orch { color: var(--r-orch); } .bg-orch { background: #a855f7; }
+    .who-arch { color: var(--r-arch); } .bg-arch { background: #38bdf8; }
+    .who-red  { color: var(--r-red); }  .bg-red  { background: #ef4444; }
+    .who-build{ color: var(--r-build);} .bg-build{ background: #f59e0b; }
+    .who-strat{ color: var(--r-strat);} .bg-strat{ background: #14b8a6; }
+    .who-scout{ color: var(--r-scout);} .bg-scout{ background: #facc15; }
+    .who-inv  { color: var(--r-inv); }  .bg-inv  { background: #e2e8f0; }
+    .who-msg  { color: var(--r-msg); }  .bg-msg  { background: #84cc16; }
+    .who-writ { color: var(--r-writ); } .bg-writ { background: #60a5fa; }
+    .who-val  { color: var(--r-val); }  .bg-val  { background: #4ade80; }
+    .who-admin{ color: var(--r-admin);} .bg-admin{ background: #cbd5e1; }
+    .who-asst { color: var(--r-asst); } .bg-asst { background: #f472b6; }
+    .who-adv  { color: var(--r-adv); }  .bg-adv  { background: #fb923c; }
+
+    .mono-box {
+      font-family: var(--mono); font-size: 12.5px; background: var(--inset);
+      border: 1px solid var(--line); border-radius: 8px; padding: 11px 13px;
+      color: var(--text); overflow-x: auto;
+    }
+    .rel-time { font-size: 11.5px; color: var(--dim); }
+    .quiet-placeholder {
+      padding: 10px 14px; border-radius: 8px; border: 1px dashed var(--line);
+      background: var(--inset); color: var(--dim); font-size: 12.5px;
+    }
+    html[data-cold-start="false"] .cold-only { display: none !important; }
+    html[data-cold-start="true"] .live-only { display: none !important; }
+
+    /* 1. Chat */
+    .chat-wrap { flex: 1; display: flex; min-height: 0; }
+    .chat-main { flex: 1; display: flex; flex-direction: column; min-width: 0; }
+    .chat-stream {
+      flex: 1; overflow-y: auto; padding: 20px 28px; display: flex; flex-direction: column; gap: 14px;
+    }
+    /* Delta 9: Short threads anchor to bottom */
+    .chat-stream-inner {
+      margin-top: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+    .msg { max-width: 74%; display: flex; flex-direction: column; align-self: flex-start; position: relative; }
+    .msg.me { align-self: flex-end; align-items: flex-end; }
+    .msg-head { display: flex; align-items: center; gap: 8px; margin-bottom: 5px; }
+    .msg.me .msg-head { flex-direction: row-reverse; }
+    .msg-role { font-size: 11.5px; color: var(--dim); font-weight: 500; }
+    .msg-bubble-row { display: flex; align-items: flex-start; gap: 6px; max-width: 100%; }
+    .msg-bubble {
+      font-size: 14px; line-height: 1.55; color: var(--text);
+      background: var(--panel); border: 1px solid var(--line);
+      border-radius: 14px 14px 14px 4px; padding: 10px 14px;
+    }
+    .msg-bubble.working-bubble {
+      width: fit-content; min-width: 0; padding: 9px 13px; display: inline-flex; align-items: center;
+    }
+    .reply-body pre {
+      margin-top: 8px; padding: 8px 10px; border-radius: 7px; background: var(--inset);
+      border: 1px solid var(--line); font-family: var(--mono); font-size: 12px; overflow-x: auto;
+    }
+    .reply-body ul { padding-left: 18px; margin-top: 6px; }
+    .reply-body li { margin-bottom: 3px; }
+    .msg.me .msg-bubble {
+      background: var(--text); color: var(--bg); border-color: var(--text);
+      border-radius: 14px 14px 4px 14px;
+    }
+    .msg-bubble.clamped .reply-body {
+      display: -webkit-box;
+      -webkit-line-clamp: 4;
+      -webkit-box-orient: vertical;
+      overflow: hidden;
+    }
+    .show-more-btn {
+      margin-top: 6px; background: transparent; border: none; color: var(--blue);
+      font-size: 12px; font-weight: 500; cursor: pointer; padding: 0;
+    }
+    .delivered-note { font-size: 11px; color: var(--dim); margin-top: 4px; }
+    .msg-more-wrap { position: relative; flex-shrink: 0; }
+    .msg-more-btn {
+      width: 24px; height: 24px; border-radius: 6px; border: 1px solid transparent;
+      background: transparent; color: var(--dim); cursor: pointer; font-size: 14px;
+      display: inline-flex; align-items: center; justify-content: center;
+    }
+    .msg-more-btn:hover { background: var(--hover); color: var(--text); border-color: var(--line); }
+    .msg-menu {
+      position: absolute; top: 28px; left: 0; min-width: 156px; background: var(--panel);
+      border: 1px solid var(--line); border-radius: 8px; padding: 4px;
+      box-shadow: 0 10px 28px rgba(0, 0, 0, 0.32); display: none; z-index: 30;
+    }
+    .msg-menu.open { display: block; }
+    .msg-menu button {
+      width: 100%; text-align: left; background: transparent; border: none; color: var(--text);
+      padding: 6px 9px; border-radius: 5px; font-size: 12.5px; cursor: pointer;
+    }
+    .msg-menu button:hover { background: var(--hover); }
+
+    /* Working dots */
+    .working-dots { display: inline-flex; align-items: center; gap: 4px; padding: 4px 2px; }
+    .working-dots span {
+      width: 6px; height: 6px; border-radius: 50%; background: var(--muted);
+      animation: dot-pulse 1.1s infinite ease-in-out;
+    }
+    .working-dots span:nth-child(2) { animation-delay: 0.18s; }
+    .working-dots span:nth-child(3) { animation-delay: 0.36s; }
+    @keyframes dot-pulse {
+      0%, 80%, 100% { opacity: 0.3; transform: translateY(0); }
+      40% { opacity: 1; transform: translateY(-2px); }
+    }
+
+    /* Relay & inline daemon card */
+    .relay-card {
+      background: var(--inset); border: 1px solid var(--line); border-radius: 10px;
+      padding: 10px 13px; font-size: 13px;
+    }
+    .daemon-card-inline {
+      margin-top: 8px; background: var(--panel); border: 1px solid rgba(239, 68, 68, 0.4);
+      border-radius: 9px; padding: 10px 12px;
+    }
+
+    .tool-fold {
+      display: inline-flex; align-items: center; gap: 6px; margin-top: 6px;
+      padding: 3px 10px; border-radius: 6px; background: var(--hover); border: 1px solid var(--line);
+      font-size: 12px; color: var(--muted); cursor: pointer; align-self: flex-start;
+    }
+    .tool-details {
+      display: none; margin-top: 6px; padding: 8px 12px; border-radius: 8px;
+      background: var(--inset); border: 1px solid var(--line); font-family: var(--mono);
+      font-size: 11.5px; color: var(--muted); line-height: 1.6;
+    }
+    .tool-details.open { display: block; }
+
+    /* Composer & @autocomplete */
+    .composer-wrap { padding: 12px 28px 16px; border-top: 1px solid var(--line); background: var(--bg); position: relative; }
+    .composer {
+      background: var(--panel); border: 1px solid var(--line); border-radius: 10px;
+      padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; position: relative;
+    }
+    .composer textarea {
+      width: 100%; background: transparent; border: none; outline: none; resize: none;
+      color: var(--text); font-family: var(--font); font-size: 13.5px; min-height: 36px;
+    }
+    .composer-bar { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .mention-menu {
+      position: absolute; bottom: calc(100% + 6px); left: 12px; width: 290px;
+      background: var(--panel); border: 1px solid var(--line); border-radius: 9px; padding: 4px;
+      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.34); display: none; z-index: 35; max-height: 220px; overflow-y: auto;
+    }
+    .mention-menu.open { display: block; }
+    .mention-opt {
+      width: 100%; text-align: left; background: transparent; border: none; color: var(--text);
+      padding: 6px 9px; border-radius: 6px; font-size: 12.5px; cursor: pointer;
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    }
+    .mention-opt:hover, .mention-opt.selected { background: var(--hover); }
+
+    /* Split Inbox (Decisions) */
+    .split { flex: 1; display: flex; min-height: 0; }
+    .split-list {
+      width: 330px; flex: 0 0 330px; border-right: 1px solid var(--line);
+      overflow-y: auto; padding: 10px; display: flex; flex-direction: column; gap: 6px;
+    }
+    .split-row {
+      padding: 11px 12px; border-radius: 8px; border: 1px solid transparent; cursor: pointer;
+    }
+    .split-row:hover { background: var(--hover); }
+    .split-row.active { background: var(--panel); border-color: var(--line); }
+    .split-row.answered { opacity: 0.62; }
+    .split-detail { flex: 1; overflow-y: auto; padding: 24px 28px; }
+    .snooze-wrap { position: relative; display: inline-block; }
+    .snooze-menu {
+      position: absolute; bottom: calc(100% + 6px); right: 0; min-width: 160px;
+      background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 4px;
+      box-shadow: 0 10px 28px rgba(0, 0, 0, 0.32); display: none; z-index: 30;
+    }
+    .snooze-menu.open { display: block; }
+    .snooze-menu button {
+      width: 100%; text-align: left; background: transparent; border: none; color: var(--text);
+      padding: 6px 9px; border-radius: 5px; font-size: 12.5px; cursor: pointer;
+    }
+    .snooze-menu button:hover { background: var(--hover); }
+
+    /* Sub-views */
+    .council-sub, .library-sub, .team-sub, .output-sub, .settings-tab { display: none; }
+    .council-sub.active, .library-sub.active, .team-sub.active, .output-sub.active, .settings-tab.active { display: block; }
+
+    /* Councils */
+    .seat-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin-bottom: 18px; }
+    .team-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+    .kv { display: grid; grid-template-columns: 180px 1fr; gap: 10px 16px; font-size: 13px; align-items: center; }
+
+    /* Sheet / Modal */
+    .sheet-backdrop {
+      position: absolute; inset: 0; background: rgba(0, 0, 0, 0.55);
+      display: none; align-items: center; justify-content: center; z-index: 50; padding: 20px;
+    }
+    .sheet-backdrop.open { display: flex; }
+    .sheet {
+      width: min(560px, 100%); background: var(--panel); border: 1px solid var(--line);
+      border-radius: 12px; padding: 20px 22px; box-shadow: var(--shadow);
+      max-height: 90%; overflow-y: auto;
+    }
+
+    /* Library (Wikipedia + library science) */
+    .search-wrap { position: relative; display: flex; align-items: center; }
+    .search-wrap svg { position: absolute; left: 11px; width: 14px; height: 14px; color: var(--dim); pointer-events: none; }
+    .search-input {
+      background: var(--field-bg); border: 1px solid var(--field-border); border-radius: 9px;
+      box-shadow: var(--field-shadow); color: var(--text); font-family: var(--font); outline: none;
+    }
+    .search-input:focus { border-color: var(--blue); box-shadow: var(--field-shadow), 0 0 0 3px rgba(56, 189, 248, 0.16); }
+    .front-search { width: 100%; padding: 10px 14px 10px 34px; font-size: 13.5px; }
+    .head-search { width: 200px; padding: 5px 10px 5px 30px; font-size: 12.5px; border-radius: 8px; }
+
+    .breadcrumbs { display: flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--muted); flex-wrap: wrap; }
+    .crumb-btn {
+      background: transparent; border: none; padding: 2px 5px; border-radius: 5px;
+      color: var(--muted); font-size: 12.5px; font-family: var(--font); cursor: pointer;
+    }
+    .crumb-btn:hover { color: var(--text); background: var(--hover); }
+    .crumb-btn.current { color: var(--text); font-weight: 500; cursor: default; }
+
+    .wiki-grid { display: grid; grid-template-columns: minmax(0, 1fr) 250px; gap: 26px; align-items: start; }
+    .wiki-infobox {
+      background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 14px;
+      font-size: 12.5px;
+    }
+    .wiki-infobox-title { font-size: 11px; font-weight: 600; letter-spacing: 0.06em; color: var(--dim); margin-bottom: 10px; }
+    .wiki-kv { display: flex; justify-content: space-between; gap: 10px; padding: 6px 0; border-top: 1px solid var(--line); }
+    .wiki-kv span:first-child { color: var(--muted); }
+    .wiki-article p { font-size: 14.5px; line-height: 1.7; color: var(--text); margin-bottom: 12px; }
+    .wiki-article h2 {
+      font-size: 16px; font-weight: 600; margin: 20px 0 8px; padding-bottom: 5px; border-bottom: 1px solid var(--line);
+    }
+    .wiki-article ul { padding-left: 20px; margin-bottom: 14px; }
+    .wiki-article li { font-size: 14px; line-height: 1.65; margin-bottom: 6px; }
+
+    .inapp-link {
+      color: var(--blue); text-decoration: underline; text-decoration-style: dashed;
+      text-decoration-color: rgba(56, 189, 248, 0.45); text-underline-offset: 3px;
+      cursor: pointer; font-weight: 500; width: fit-content;
+    }
+    .inapp-link:hover { text-decoration-style: solid; }
+    .red-link {
+      color: var(--red); text-decoration: underline; text-decoration-style: dashed;
+      text-decoration-color: rgba(239, 68, 68, 0.55); text-underline-offset: 3px;
+      cursor: pointer; font-weight: 500; width: fit-content;
+    }
+    .red-link:hover { text-decoration-style: solid; }
+    .cite {
+      font-size: 11px; color: var(--blue); vertical-align: super; cursor: pointer;
+      text-decoration: none; font-weight: 600; margin-left: 1px;
+    }
+    .cite-needed {
+      font-size: 11px; color: var(--amber); vertical-align: super; font-style: italic;
+      border-bottom: 1px dotted var(--amber); cursor: help; margin-left: 2px;
+    }
+
+    /* Hover preview tooltip */
+    .hover-preview {
+      position: fixed; z-index: 100; width: 290px; background: var(--panel);
+      border: 1px solid var(--line); border-radius: 9px; padding: 10px 12px;
+      box-shadow: 0 14px 36px rgba(0, 0, 0, 0.38); font-size: 12.5px; line-height: 1.5;
+      color: var(--text); pointer-events: none; display: none;
+    }
+    .hover-preview.open { display: block; }
+
+    /* History timeline */
+    .timeline-chapter { margin-bottom: 24px; }
+    .chapter-head {
+      display: flex; align-items: center; justify-content: space-between; gap: 10px;
+      margin-bottom: 12px; padding-bottom: 6px; border-bottom: 1px solid var(--line);
+    }
+    .timeline-rail {
+      border-left: 2px solid var(--line); margin-left: 10px; padding-left: 18px;
+      display: flex; flex-direction: column; gap: 12px;
+    }
+    .moment { position: relative; }
+    .moment::before {
+      content: ""; position: absolute; left: -24px; top: 14px; width: 10px; height: 10px;
+      border-radius: 50%; background: var(--panel); border: 2px solid var(--muted);
+    }
+    .moment.milestone::before { border-color: var(--live); background: var(--live); }
+    .moment.handoff::before { border-color: var(--blue); background: var(--blue); }
+
+    /* Settings & Diff */
+    .cap-table {
+      width: 100%; border-collapse: collapse; background: var(--panel); border: 1px solid var(--line);
+      border-radius: 10px; overflow: hidden; margin-bottom: 18px; font-size: 13px;
+    }
+    .cap-table th {
+      text-align: left; font-size: 11px; font-weight: 600; letter-spacing: 0.05em; color: var(--dim);
+      padding: 10px 12px; border-bottom: 1px solid var(--line); background: var(--hover);
+    }
+    .cap-table td { padding: 10px 12px; border-bottom: 1px solid var(--line); vertical-align: middle; }
+    .cap-table tr:last-child td { border-bottom: none; }
+    .diff-box {
+      font-family: var(--mono); font-size: 12px; line-height: 1.6;
+      background: var(--inset); border: 1px solid var(--line); border-radius: 8px;
+      padding: 10px 12px; white-space: pre-wrap; margin: 10px 0;
+    }
+    .diff-del { color: var(--red); }
+    .diff-add { color: var(--live); }
+    .red-banner {
+      background: rgba(239, 68, 68, 0.12); border: 1px solid rgba(239, 68, 68, 0.45);
+      color: var(--red); border-radius: 8px; padding: 9px 12px; font-size: 12.5px; font-weight: 600;
+      margin-bottom: 10px;
+    }
+    .notebook-area {
+      width: 100%; min-height: 78px; background: var(--field-bg); border: 1px solid var(--field-border);
+      box-shadow: var(--field-shadow); border-radius: 8px; padding: 10px 12px; color: var(--text);
+      font-family: var(--font); font-size: 13px; line-height: 1.5; resize: vertical; outline: none;
+    }
+    .field-num {
+      background: var(--field-bg); border: 1px solid var(--field-border); box-shadow: var(--field-shadow);
+      border-radius: 7px; padding: 5px 9px; color: var(--text); font-family: var(--mono);
+      font-size: 12.5px; width: 96px; outline: none;
+    }
+    .skill-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+    .skill-card {
+      background: var(--panel); border: 1px solid var(--line); border-radius: 9px; padding: 12px 14px;
+      text-align: left; cursor: pointer; color: var(--text); font-family: var(--font);
+      display: flex; flex-direction: column; gap: 6px;
+    }
+    .skill-card:hover { border-color: var(--muted); background: var(--hover); }
+    .skill-pill {
+      display: inline-flex; align-items: center; gap: 5px; padding: 3px 9px; border-radius: 6px;
+      background: var(--inset); border: 1px solid var(--line); color: var(--text);
+      font-family: var(--mono); font-size: 11.5px; cursor: pointer;
+    }
+    .skill-pill:hover { border-color: var(--muted); background: var(--hover); }
+    .teach-box {
+      display: none; background: var(--panel); border: 1px solid var(--line); border-radius: 10px;
+      padding: 14px 16px; margin-bottom: 14px;
+    }
+    .teach-box.open { display: block; }
+  </style>
+</head>
+<body>
+  <div class="preview-bar">
+    <span>Delphi Control — App Evolution Prototype v2 (2026-12-13 Review)</span>
+    <div class="preview-actions">
+      <button class="preview-btn" id="toggle-theme">Switch to Light Mode</button>
+      <button class="preview-btn" id="toggle-cold">Simulate Cold Start</button>
+      <button class="preview-btn" id="toggle-motion">Reduce Motion: Off</button>
+      <button class="preview-btn" id="toggle-side-preview">Toggle Sidebar</button>
+    </div>
+  </div>
+
+  <div class="window" id="app-window">
+    <header class="topbar">
+      <div class="topbar-left">
+        <div class="traffic" aria-hidden="true"><span class="r"></span><span class="y"></span><span class="g"></span></div>
+        <button class="icon-btn" id="sidebar-btn" title="Toggle sidebar" aria-label="Toggle sidebar">
+          <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.35">
+            <rect x="1.75" y="2.5" width="12.5" height="11" rx="2" /><line x1="6" y1="2.5" x2="6" y2="13.5" />
+          </svg>
+          <span class="collapsed-badge" id="collapsed-decisions-badge">4</span>
+        </button>
+        <div class="brand">
+          <div class="dots" aria-hidden="true">
+            <span style="background:#a855f7"></span><span style="background:#38bdf8"></span>
+            <span style="background:#14b8a6"></span><span style="background:#eab308"></span>
+            <span style="background:#ef4444"></span><span style="background:#f59e0b"></span>
+          </div>
+          <span class="wordmark">delphi</span>
+        </div>
+      </div>
+
+      <div class="topbar-right">
+        <button class="ws-btn" id="ws-btn" aria-haspopup="true" aria-expanded="false">
+          <span class="live-dot" id="ws-active-dot"></span>
+          <span id="ws-name">delphi</span>
+          <svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.5">
+            <path d="M3 4.5L6 7.5L9 4.5" stroke-linecap="round" stroke-linejoin="round" />
+          </svg>
+        </button>
+        <div class="ws-menu" id="ws-menu">
+          <button class="ws-opt" data-ws="delphi"><span class="ws-opt-left"><span class="live-dot"></span>delphi</span><span class="kbd-hint">⌘1</span></button>
+          <button class="ws-opt" data-ws="acme-platform-backend"><span class="ws-opt-left"><span class="live-dot"></span>acme-platform-backend</span><span class="kbd-hint">⌘2</span></button>
+          <button class="ws-opt" data-ws="research-sandbox"><span class="ws-opt-left"><span class="live-dot amber"></span>research-sandbox</span><span class="kbd-hint">⌘3</span></button>
+        </div>
+
+        <button class="conn-btn" id="conn-btn" aria-haspopup="true" aria-expanded="false">
+          <span class="live-dot" id="conn-dot"></span>
+          <span id="conn-label">Connected</span>
+        </button>
+        <div class="conn-popover" id="conn-popover">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+            <strong style="font-size:13px;">Daemon connection</strong>
+            <button class="btn sm" id="conn-refresh-btn">Refresh</button>
+          </div>
+          <div class="conn-kv"><span>Status</span><span id="conn-pop-status">Connected</span></div>
+          <div class="conn-kv"><span>Pairing ID</span><span style="font-family:var(--mono);">pair-7f3a…9c12</span></div>
+          <div class="conn-kv"><span>Daemon</span><span style="font-family:var(--mono);">delphi 0.7.0</span></div>
+          <div class="conn-kv"><span>Workspace</span><span id="conn-pop-ws" style="font-family:var(--mono);">delphi</span></div>
+        </div>
+      </div>
+    </header>
+
+    <div class="body">
+      <aside class="sidebar" id="sidebar">
+        <div class="nav-groups">
+          <div>
+            <div class="group-label">NOW</div>
+            <button class="nav-item active" data-view="chat"><span class="nav-left"><svg class="nav-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M2.5 3.5h11v7.5h-6l-3 2.2v-2.2h-2z" stroke-linejoin="round"/></svg>Chat</span></button>
+            <button class="nav-item" data-view="decisions"><span class="nav-left"><svg class="nav-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><circle cx="8" cy="8" r="5.5"/><path d="M5.6 8.1l1.7 1.7 3.3-3.5" stroke-linecap="round" stroke-linejoin="round"/></svg>Decisions</span><span class="badge" id="sidebar-decisions-badge">4</span></button>
+            <button class="nav-item" data-view="councils" title="1 council in session" aria-label="Councils, 1 council in session"><span class="nav-left"><svg class="nav-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><circle cx="5.5" cy="5.5" r="2"/><circle cx="10.8" cy="6.2" r="1.7"/><path d="M2.3 12.5c.4-2 1.8-3 3.2-3s2.8 1 3.2 3M9.2 12.5c.3-1.4 1.3-2.2 2.4-2.2s2 .8 2.2 2.2" stroke-linecap="round"/></svg>Councils</span><span class="live-council-dot" aria-hidden="true"></span></button>
+          </div>
+          <div>
+            <div class="group-label">KNOWLEDGE</div>
+            <button class="nav-item" data-view="library"><span class="nav-left"><svg class="nav-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M3 3h4.5c.3 0 .5.2.5.5v9.5l-1-.5H3V3zM13 3H8.5c-.3 0-.5.2-.5.5v9.5l1-.5H13V3z" stroke-linejoin="round"/></svg>Library</span></button>
+            <button class="nav-item" data-view="output"><span class="nav-left"><svg class="nav-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="2.5" y="3" width="11" height="2.6" rx="0.6"/><path d="M3.5 5.6v7.4h9V5.6M6.5 8.5h3" stroke-linecap="round"/></svg>Work Output</span></button>
+          </div>
+          <div>
+            <div class="group-label">ARCHIVE &amp; TEAM</div>
+            <button class="nav-item" data-view="history"><span class="nav-left"><svg class="nav-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M3 8a5 5 0 1 0 1.4-3.5M3 2.8v2.4h2.4" stroke-linecap="round" stroke-linejoin="round"/><path d="M8 5.2v3l2 1.2" stroke-linecap="round"/></svg>History</span></button>
+            <button class="nav-item" data-view="team"><span class="nav-left"><svg class="nav-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><circle cx="6.2" cy="5.5" r="2.2"/><path d="M2.5 13c.5-2.2 2-3.3 3.7-3.3s3.2 1.1 3.7 3.3M11.5 6.5v3M10 8h3" stroke-linecap="round"/></svg>Agents &amp; Skills</span></button>
+          </div>
+        </div>
+        <div class="sidebar-footer">
+          <button class="nav-item" data-view="settings"><span class="nav-left"><svg class="nav-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><circle cx="8" cy="8" r="2.2"/><path d="M8 2.2v1.3M8 12.5v1.3M2.2 8h1.3M12.5 8h1.3M3.9 3.9l.9.9M11.2 11.2l.9.9M12.1 3.9l-.9.9M4.8 11.2l-.9.9" stroke-linecap="round"/></svg>Settings</span></button>
+        </div>
+      </aside>
+
+      <main class="canvas">
+        <!-- 1. CHAT -->
+        <section class="view active" id="view-chat">
+          <div class="view-head">
+            <div>
+              <div class="view-title">Chat</div>
+              <div class="view-sub">#2026-12-13-session</div>
+            </div>
+            <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+              <div class="segmented" id="chat-filter-seg" role="tablist" aria-label="Chat filter">
+                <button class="seg-btn active" data-chat-filter="replies">Replies only</button>
+                <button class="seg-btn" data-chat-filter="all">All activity</button>
+                <button class="seg-btn" data-chat-filter="tools">Tool calls</button>
+                <button class="seg-btn" data-chat-filter="changes">Recorded changes</button>
+                <button class="seg-btn" data-chat-filter="relays">All relays</button>
+              </div>
+              <button class="btn sm" id="play-engagement-btn">Play engagement demo</button>
+              <button class="btn sm" id="stop-all-btn">Stop all</button>
+            </div>
+          </div>
+
+          <div class="chat-wrap">
+            <div class="chat-main">
+              <div class="chat-stream" id="chat-stream">
+                <div class="chat-stream-inner" id="chat-stream-inner">
+                  <div class="msg me" data-kind="reply">
+                    <div class="msg-head">
+                      <span class="msg-role">You</span><span class="rel-time">8m ago</span>
+                    </div>
+                    <div class="msg-bubble">Review the app’s Chat and Decisions screens against our 138a-A2 notes.</div>
+                    <div class="delivered-note">Delivered</div>
+                  </div>
+
+                  <div class="msg" data-kind="reply">
+                    <div class="msg-head">
+                      <span class="role-chip"><span class="face bg-orch">•─•</span><span class="who-orch">Athena</span></span>
+                      <span class="msg-role">orchestrator</span><span class="rel-time">7m ago</span>
+                    </div>
+                    <div class="msg-bubble-row">
+                      <div class="msg-bubble clamped">
+                        <div class="reply-body">
+                          <p><strong>Markdown summary</strong> — reviewing <code>specs/138a</code> and the current Chat and Decisions components:</p>
+                          <ul>
+                            <li>Remove the <strong>To:</strong> field entirely; use <code>@</code> mention autocomplete.</li>
+                            <li>Anchor short threads to the bottom of the stream.</li>
+                            <li>Render every reply once as formatted text, never raw Markdown.</li>
+                          </ul>
+                        </div>
+                        <button class="show-more-btn">Show more</button>
+                      </div>
+                      <div class="msg-more-wrap">
+                        <button class="msg-more-btn" aria-label="Reply actions">⋯</button>
+                        <div class="msg-menu">
+                          <button data-reply-act="pin">Pin to notebook</button>
+                          <button data-reply-act="save">Save</button>
+                          <button data-reply-act="copy">Copy</button>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div class="msg" data-kind="tool">
+                    <div class="msg-head">
+                      <span class="role-chip"><span class="face bg-arch">•o•</span><span class="who-arch">Daedalus</span></span>
+                      <span class="msg-role">architect</span><span class="rel-time">5m ago</span>
+                    </div>
+                    <div class="msg-bubble-row">
+                      <div class="msg-bubble">
+                        <div class="reply-body">
+                          <strong>Markdown + code/tool</strong> — audited <code>app/src/Chat.tsx</code>:
+                          <pre><code>// Replace To: field with @mention trigger
+if (/@([a-z0-9_-]*)$/i.test(input)) openMentionMenu();</code></pre>
+                        </div>
+                      </div>
+                      <div class="msg-more-wrap">
+                        <button class="msg-more-btn" aria-label="Reply actions">⋯</button>
+                        <div class="msg-menu">
+                          <button data-reply-act="pin">Pin to notebook</button>
+                          <button data-reply-act="save">Save</button>
+                          <button data-reply-act="copy">Copy</button>
+                        </div>
+                      </div>
+                    </div>
+                    <button class="tool-fold" data-toggle-fold="fold-1">4 tool calls · Show details ▸</button>
+                    <div class="tool-details" id="fold-1">
+                      read specs/138a-the-app-control-plane.md (lines 1-140)<br/>
+                      read app/src/Chat.tsx (lines 42-118)<br/>
+                      grep "@mention" app/src/<br/>
+                      read specs/151-app-control-evolution.md (lines 138-210)
+                    </div>
+                  </div>
+
+                  <div class="msg" data-kind="change">
+                    <div class="msg-head">
+                      <span class="role-chip"><span class="face bg-build">•=•</span><span class="who-build">Hephaestus</span></span>
+                      <span class="msg-role">builder</span><span class="rel-time">4m ago</span>
+                    </div>
+                    <div class="msg-bubble-row">
+                      <div class="msg-bubble">
+                        <div class="reply-body">Recorded change: updated <code>specs/assets/151-app-control-evolution/app-evolution-prototype-v2.html</code> with all 25 review deltas.</div>
+                      </div>
+                      <div class="msg-more-wrap">
+                        <button class="msg-more-btn" aria-label="Reply actions">⋯</button>
+                        <div class="msg-menu">
+                          <button data-reply-act="pin">Pin to notebook</button>
+                          <button data-reply-act="save">Save</button>
+                          <button data-reply-act="copy">Copy</button>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+
+                  <!-- Delta 11: 3 example relays from Hermes -->
+                  <div class="msg" data-kind="relay">
+                    <div class="msg-head">
+                      <span class="role-chip"><span class="face bg-msg">•w•</span><span class="who-msg">Hermes</span></span>
+                      <span class="msg-role">messenger · relay</span><span class="rel-time">3m ago</span>
+                    </div>
+                    <div class="relay-card">
+                      <div>Hephaestus needs you in the Claude Code thread <strong>'working with bears'</strong>.</div>
+                      <div class="daemon-card-inline live-only" id="inline-relay-card">
+                        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
+                          <span class="tag red">DAEMON CARD · MERGE GATE</span>
+                          <span class="rel-time">expires in 4m</span>
+                        </div>
+                        <div style="font-size:13px;font-weight:600;margin-bottom:4px;">Merge PR #1185 into main</div>
+                        <div style="font-size:12px;color:var(--muted);margin-bottom:8px;">If you allow: PR #1185 merges on main. If you deny: merge is cancelled.</div>
+                        <div style="display:flex;gap:8px;">
+                          <button class="btn sm danger" data-inline-card="deny">Deny</button>
+                          <button class="btn sm primary" data-inline-card="allow">Allow</button>
+                        </div>
+                      </div>
+                      <div class="quiet-placeholder cold-only" style="margin-top:8px;">Private: loads when connected</div>
+                    </div>
+                  </div>
+
+                  <div class="msg" data-kind="relay">
+                    <div class="msg-head">
+                      <span class="role-chip"><span class="face bg-msg">•w•</span><span class="who-msg">Hermes</span></span>
+                      <span class="msg-role">messenger · relay</span><span class="rel-time">2m ago</span>
+                    </div>
+                    <div class="relay-card">
+                      Finished: <code>claude-code</code> thread <strong>'spec-006-lessons'</strong> — PR #1182 merged cleanly.
+                    </div>
+                  </div>
+
+                  <div class="msg" data-kind="relay">
+                    <div class="msg-head">
+                      <span class="role-chip"><span class="face bg-msg">•w•</span><span class="who-msg">Hermes</span></span>
+                      <span class="msg-role">messenger · digest</span><span class="rel-time">1m ago</span>
+                    </div>
+                    <div class="relay-card">
+                      Session digest (<code>claude-code</code> · <strong>docs-cleanup</strong>): Asked to align CLI reference · Did 3 doc updates · Left open: none.
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Delta 6: Composer has NO "To" field, typing @ opens autocomplete -->
+              <div class="composer-wrap">
+                <div class="composer">
+                  <div class="mention-menu" id="mention-menu" role="listbox" aria-label="Mention agent"></div>
+                  <textarea id="chat-input" placeholder="Message the team… type @ for an agent (Enter sends, Shift+Enter newline)"></textarea>
+                  <div class="composer-bar">
+                    <span class="rel-time">Type <code>@</code> to mention an agent · <button class="inapp-link" id="open-council-from-chat" style="border:none;background:none;font-size:12px;padding:0;">Open Council with excerpt</button></span>
+                    <button class="btn primary" id="chat-send">Send</button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- 2. DECISIONS -->
+        <section class="view" id="view-decisions">
+          <div class="view-head">
+            <div>
+              <div class="view-title">Decisions</div>
+              <div class="view-sub">Keyboard inbox · ↑↓ move, one key per answer</div>
+            </div>
+            <div style="display:flex;align-items:center;gap:10px;">
+              <div class="segmented" id="decisions-filter-seg">
+                <button class="seg-btn active" data-df="all">All</button>
+                <button class="seg-btn" data-df="approval">Approvals</button>
+                <button class="seg-btn" data-df="ratify">Ratify</button>
+                <button class="seg-btn" data-df="digest">Digest</button>
+                <button class="seg-btn" data-df="lesson">Lessons</button>
+              </div>
+              <button class="btn sm" id="reset-decisions-btn">Reset inbox</button>
+            </div>
+          </div>
+          <div class="split">
+            <div class="split-list" id="decisions-list"></div>
+            <div class="split-detail" id="decisions-detail"></div>
+          </div>
+        </section>
+
+        <!-- 3. COUNCILS -->
+        <section class="view" id="view-councils">
+          <div class="view-head">
+            <div>
+              <div class="view-title">Councils</div>
+              <div class="view-sub">Every Council across missions · Blind Round 1, Cross-Examination Round 2, Ruling</div>
+            </div>
+            <div style="display:flex;align-items:center;gap:10px;">
+              <div class="segmented" id="councils-nav-seg">
+                <button class="seg-btn active" data-csub="csub-list">All Councils</button>
+                <button class="seg-btn" data-csub="csub-running">Running (1)</button>
+                <button class="seg-btn" data-csub="csub-ruling">Ruling Card</button>
+              </div>
+              <button class="btn primary sm" id="new-council-btn">New Council</button>
+            </div>
+          </div>
+
+          <div class="scroll-col">
+            <!-- Front page: list across missions -->
+            <div class="narrow-col council-sub active" id="csub-list">
+              <div style="display:flex;flex-direction:column;gap:10px;" id="councils-front-list">
+                <div class="card" style="cursor:pointer;" data-open-csub="csub-running">
+                  <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
+                    <span class="tag green">running · Round 2</span>
+                    <span class="rel-time">Mission: app-control-evolution · started 2m ago</span>
+                  </div>
+                  <div style="font-size:14.5px;font-weight:600;margin-bottom:4px;">Should Library red links pre-estimate token cost before starting Scout?</div>
+                  <div class="rel-time">Seats: ⟦•o•⟧ Daedalus · ⟦¬_¬⟧ Ares · ⟦•u•⟧ Odysseus · Click to watch live</div>
+                </div>
+
+                <div class="card" style="cursor:pointer;" data-open-csub="csub-ruling">
+                  <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
+                    <span class="tag amber">awaiting your choice</span>
+                    <span class="rel-time">Mission: app-control-evolution · 18m ago</span>
+                  </div>
+                  <div style="font-size:14.5px;font-weight:600;margin-bottom:4px;">Fold Missions and Handoffs into History, or keep them as top-level tabs?</div>
+                  <div class="rel-time">Recommendation: Fold both into History as chapters and moments · 1 minority report</div>
+                </div>
+
+                <div class="card">
+                  <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
+                    <span class="tag">ruled · Chosen in claude-code at 09:14</span>
+                    <span class="rel-time">Mission: spec-006-lessons · yesterday</span>
+                  </div>
+                  <div style="font-size:14.5px;font-weight:600;margin-bottom:4px;">Scope of lessons across projects vs per-workspace?</div>
+                  <div style="font-size:13px;color:var(--muted);">Ruling: Store global lessons with explicit project tags; keep project-local overrides opt-in.</div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Running Council -->
+            <div class="narrow-col council-sub" id="csub-running">
+              <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;">
+                <div>
+                  <span class="tag green">Round 2 · Cross-Examination</span>
+                  <h2 style="font-size:17px;margin-top:6px;">Should Library red links pre-estimate token cost before starting Scout?</h2>
+                </div>
+                <button class="btn sm" data-open-csub="csub-list">← All Councils</button>
+              </div>
+              <div class="seat-grid">
+                <div class="card">
+                  <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+                    <span class="role-badge who-arch"><span class="glyph">⟦•o•⟧</span>Daedalus</span>
+                    <span class="working-dots" aria-label="Daedalus is working"><span></span><span></span><span></span></span>
+                  </div>
+                  <div style="font-size:12.5px;color:var(--muted);">Comparing red-link estimate UX with New Council sheet.</div>
+                </div>
+                <div class="card">
+                  <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+                    <span class="role-badge who-red"><span class="glyph">⟦¬_¬⟧</span>Ares</span>
+                    <span class="working-dots" aria-label="Ares is working"><span></span><span></span><span></span></span>
+                  </div>
+                  <div style="font-size:12.5px;color:var(--muted);">Checking if stale cache estimates mislead on large topics.</div>
+                </div>
+                <div class="card">
+                  <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+                    <span class="role-badge who-strat"><span class="glyph">⟦•u•⟧</span>Odysseus</span>
+                    <span class="tag green">Round 2 ready</span>
+                  </div>
+                  <div style="font-size:12.5px;color:var(--muted);">Finished cross-exam; recommending bounded range (~10k–16k).</div>
+                </div>
+              </div>
+              <div class="card">
+                <div style="font-size:11.5px;font-weight:600;letter-spacing:0.05em;color:var(--dim);margin-bottom:6px;">ROUNDS</div>
+                <div style="font-size:13px;color:var(--muted);">✓ Round 1 (Blind stances) · 3 of 3 submitted</div>
+                <div style="font-size:13px;color:var(--text);margin-top:4px;">● Round 2 (Cross-examination) · 1 of 3 submitted</div>
+              </div>
+            </div>
+
+            <!-- Ruling Card -->
+            <div class="narrow-col council-sub" id="csub-ruling">
+              <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;">
+                <div>
+                  <span class="tag amber">Awaiting your choice</span>
+                  <h2 style="font-size:17px;margin-top:6px;">Fold Missions and Handoffs into History, or keep them as top-level tabs?</h2>
+                </div>
+                <button class="btn sm" data-open-csub="csub-list">← All Councils</button>
+              </div>
+
+              <div class="card" style="margin-bottom:12px;">
+                <div style="font-size:11px;font-weight:600;letter-spacing:0.06em;color:var(--dim);margin-bottom:6px;">RECOMMENDATION</div>
+                <div style="font-size:14.5px;font-weight:600;margin-bottom:8px;">Option A: Fold Missions into History chapters and Handoffs into History moments.</div>
+                <div style="display:flex;flex-direction:column;gap:6px;font-size:13px;color:var(--muted);">
+                  <div><span class="role-badge who-arch"><span class="glyph">⟦•o•⟧</span>Daedalus</span> — Reduces sidebar from 10 to 8 items while keeping Resume on handoff moments.</div>
+                  <div><span class="role-badge who-strat"><span class="glyph">⟦•u•⟧</span>Odysseus</span> — Matches how operators recall work: by mission chapter on one timeline.</div>
+                  <div><span class="role-badge who-red"><span class="glyph">⟦¬_¬⟧</span>Ares</span> — Dissents (see minority report): worried Resume action could be buried in busy weeks.</div>
+                </div>
+              </div>
+
+              <div class="card" style="margin-bottom:12px;border-color:rgba(239,68,68,0.35);">
+                <div style="font-size:11px;font-weight:600;letter-spacing:0.06em;color:var(--red);margin-bottom:6px;">MINORITY REPORT (VERBATIM · ARES)</div>
+                <div style="font-size:13px;color:var(--text);line-height:1.55;">
+                  "During high-churn weeks, a handoff moment interleaved with 40 tool milestones is easy to miss unless History pins open handoffs at the top of the active chapter."
+                </div>
+              </div>
+
+              <div class="card" style="margin-bottom:12px;">
+                <div style="font-size:12.5px;color:var(--muted);margin-bottom:6px;"><strong>If you choose Option A (Fold):</strong> Missions and Handoffs leave the sidebar; open handoffs pin at the top of History.</div>
+                <div style="font-size:12.5px;color:var(--muted);margin-bottom:12px;"><strong>If you choose Option B (Keep tabs):</strong> Sidebar keeps 10 items; History stays a flat log.</div>
+                <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;" id="ruling-choice-bar">
+                  <button class="btn primary" data-choose-ruling="Option A (Fold into History)">Choose Option A</button>
+                  <button class="btn" data-choose-ruling="Option B (Keep separate tabs)">Choose Option B</button>
+                  <span class="rel-time" id="ruling-chosen-note"></span>
+                </div>
+              </div>
+
+              <details class="card">
+                <summary style="cursor:pointer;font-size:13px;font-weight:600;">Read the deliberation (Round 1 &amp; Round 2)</summary>
+                <div style="margin-top:10px;font-size:13px;color:var(--muted);line-height:1.6;">
+                  <p><strong>Round 1 · Daedalus:</strong> Sidebar groups read cleaner with Library + Work Output under Knowledge and History + Agents &amp; Skills under Archive &amp; Team.</p>
+                  <p style="margin-top:6px;"><strong>Round 2 · Ares:</strong> Accepted folding if open handoffs carry a visible Resume action and stay pinned in the active chapter.</p>
+                </div>
+              </details>
+            </div>
+          </div>
+        </section>
+
+        <!-- 4. LIBRARY (was Research) -->
+        <section class="view" id="view-library">
+          <div class="view-head">
+            <div>
+              <div class="view-title">Library</div>
+              <div class="view-sub">A library for human operators · Encyclopedic pages, cataloged sources, and subject trees</div>
+            </div>
+            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+              <div class="segmented" id="library-scope-seg">
+                <button class="seg-btn active" data-lscope="this">This workspace</button>
+                <button class="seg-btn" data-lscope="all">All workspaces</button>
+              </div>
+              <div class="segmented" id="library-nav-seg">
+                <button class="seg-btn active" data-lsub="lsub-main">Main Page</button>
+                <button class="seg-btn" data-lsub="lsub-article">Article</button>
+                <button class="seg-btn" data-lsub="lsub-sources">Sources</button>
+                <button class="seg-btn" data-lsub="lsub-subjects">Subjects</button>
+                <button class="seg-btn" data-lsub="lsub-shelves">Reading Lists</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="scroll-col">
+            <!-- Library Main Page -->
+            <div class="narrow-col library-sub active" id="lsub-main" style="max-width:920px;">
+              <div style="display:flex;gap:10px;margin-bottom:16px;align-items:center;">
+                <div class="search-wrap" style="flex:1;">
+                  <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5L14 14" stroke-linecap="round"/></svg>
+                  <input class="search-input front-search" id="lib-search-input" placeholder="Search Library articles, sources, authorities, or subjects…" />
+                </div>
+                <button class="btn" id="surprise-me-btn">Surprise me</button>
+              </div>
+
+              <!-- Delta 21: Export refusal one-liner -->
+              <div class="card" style="display:flex;justify-content:space-between;align-items:center;margin-bottom:16px;padding:10px 14px;" id="export-refusal-bar">
+                <span style="font-size:12.5px;color:var(--amber);">Can't export: 9 sources have no privacy label · <button class="inapp-link" id="label-sources-btn" style="border:none;background:none;padding:0;font-size:12.5px;">Label them</button></span>
+                <button class="btn sm" id="export-lib-btn">Export Library</button>
+              </div>
+
+              <div id="lib-search-empty" class="card" style="display:none;margin-bottom:16px;">
+                <strong>The knowledge base had nothing on this yet.</strong>
+                <span class="rel-time" style="margin-left:8px;">Try another term or <button class="red-link" data-redlink="Unindexed Topic" style="border:none;background:none;padding:0;">Research this</button>.</span>
+              </div>
+
+              <div style="display:grid;grid-template-columns:1.2fr 1fr;gap:14px;margin-bottom:14px;">
+                <div class="card">
+                  <div style="font-size:11px;font-weight:600;letter-spacing:0.06em;color:var(--dim);margin-bottom:8px;">FEATURED PAGE</div>
+                  <h3 style="font-size:15.5px;font-weight:700;margin-bottom:6px;"><a class="inapp-link lib-link" style="font-weight:700;" data-article="control-plane" data-preview="How the desktop app communicates with the workspace daemon.">App Control Plane &amp; Pairing</a></h3>
+                  <p style="font-size:13px;color:var(--muted);line-height:1.55;">How the desktop app connects to one daemon per workspace, caches state for cold start, and routes short @mention replies.</p>
+                </div>
+                <div class="card">
+                  <div style="font-size:11px;font-weight:600;letter-spacing:0.06em;color:var(--dim);margin-bottom:8px;">DID YOU KNOW</div>
+                  <ul style="padding-left:16px;font-size:13px;color:var(--muted);line-height:1.6;">
+                    <li>…that a <a class="inapp-link lib-link" data-article="trust-gates" data-preview="Why local confirmation dialogs never count as a security boundary.">local confirmation dialog</a> never counts as a security boundary under GOVERNANCE §5.13?</li>
+                    <li>…that <a class="red-link" data-redlink="Cross-Workspace Citation Graph" data-preview="Topic has no page yet — click to estimate Scout research cost.">Cross-Workspace Citation Graph</a> has no page yet?</li>
+                  </ul>
+                </div>
+              </div>
+
+              <div style="display:grid;grid-template-columns:repeat(3, minmax(0, 1fr));gap:12px;">
+                <div class="card">
+                  <div style="font-size:11px;font-weight:600;letter-spacing:0.06em;color:var(--dim);margin-bottom:8px;">RECENTLY ANSWERED</div>
+                  <div style="display:flex;flex-direction:column;align-items:flex-start;gap:7px;font-size:13px;line-height:1.45;">
+                    <a class="inapp-link lib-link" data-article="control-plane" data-preview="Desktop app control plane architecture and cold start caching.">App Control Plane &amp; Pairing</a>
+                    <a class="inapp-link lib-link" data-article="trust-gates" data-preview="Red action gates and why local prompts cannot defend.">Trust Gates &amp; Authority</a>
+                    <a class="inapp-link lib-link" data-article="failed-build" data-preview="Example of a page whose build failed, falling back to newest answer.">Failed Page Build Fallback</a>
+                  </div>
+                </div>
+                <div class="card">
+                  <div style="font-size:11px;font-weight:600;letter-spacing:0.06em;color:var(--dim);margin-bottom:8px;">NEW SOURCES</div>
+                  <div style="display:flex;flex-direction:column;align-items:flex-start;gap:7px;font-size:12.5px;line-height:1.45;font-family:var(--mono);">
+                    <a class="inapp-link" data-open-source="src-138a" data-preview="Spec 138a: App control plane, answering cards, and live status.">specs/138a-app-control.md</a>
+                    <a class="inapp-link" data-open-source="src-097" data-preview="Spec 097: Encyclopedia search pages and reputable expansion.">specs/097-encyclopedia.md</a>
+                    <a class="inapp-link" data-open-source="src-gov" data-preview="GOVERNANCE.md §5.13: Destructive action gates.">GOVERNANCE.md §5.13</a>
+                  </div>
+                </div>
+                <div class="card">
+                  <div style="font-size:11px;font-weight:600;letter-spacing:0.06em;color:var(--dim);margin-bottom:8px;">OPEN QUESTIONS</div>
+                  <div style="display:flex;flex-direction:column;align-items:flex-start;gap:7px;font-size:13px;line-height:1.45;">
+                    <a class="red-link" data-redlink="Daemon Cold-Start Cache Eviction" data-preview="No page yet — click to see token estimate and start research.">Daemon Cold-Start Cache Eviction</a>
+                    <a class="red-link" data-redlink="Cross-Session Relay Retention" data-preview="No page yet — click to see token estimate and start research.">Cross-Session Relay Retention</a>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Library Article -->
+            <div class="narrow-col library-sub" id="lsub-article" style="max-width:920px;">
+              <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;flex-wrap:wrap;gap:8px;">
+                <div class="breadcrumbs" id="article-breadcrumbs">
+                  <button class="crumb-btn" data-open-lsub="lsub-main">Library</button>
+                  <span class="crumb-sep">›</span>
+                  <span class="crumb-btn current" id="article-crumb-title">App Control Plane &amp; Pairing</span>
+                </div>
+                <div style="display:flex;align-items:center;gap:8px;">
+                  <span class="tag green" id="article-trust-pill" title="Verified against specs/138a and specs/151 on Dec 12 by Horkos">Checked by Horkos</span>
+                  <button class="pill quiet" id="article-refresh-pill" title="Source spec updated since last build">Out of date · Refresh</button>
+                  <button class="btn sm" id="article-details-btn">Details</button>
+                </div>
+              </div>
+
+              <div class="card" id="article-details-box" style="display:none;margin-bottom:14px;font-size:12.5px;color:var(--muted);">
+                Source count: 3 · Last built: Dec 12 · Author role: <code>writer</code> (Apollo) · Validator: <code>validator</code> (Horkos)
+              </div>
+
+              <div id="article-body-area"></div>
+            </div>
+
+            <!-- Library Sources & Authority -->
+            <div class="narrow-col library-sub" id="lsub-sources" style="max-width:920px;">
+              <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;flex-wrap:wrap;gap:8px;">
+                <strong style="font-size:14px;">Source Catalog &amp; Authority Cards</strong>
+                <div class="segmented" id="source-facet-seg">
+                  <button class="seg-btn active" data-sfacet="all">All</button>
+                  <button class="seg-btn" data-sfacet="spec">Spec</button>
+                  <button class="seg-btn" data-sfacet="governance">Governance</button>
+                  <button class="seg-btn" data-sfacet="checked">Checked</button>
+                </div>
+              </div>
+              <div id="sources-catalog-list" style="display:flex;flex-direction:column;gap:12px;"></div>
+            </div>
+
+            <!-- Library Subjects & Facets -->
+            <div class="narrow-col library-sub" id="lsub-subjects" style="max-width:920px;">
+              <div style="display:grid;grid-template-columns:1fr 1fr;gap:14px;">
+                <div class="card">
+                  <div style="font-size:11px;font-weight:600;letter-spacing:0.06em;color:var(--dim);margin-bottom:8px;">SUBJECT HEADINGS (SKOS TREE)</div>
+                  <div style="font-size:13.5px;line-height:1.8;">
+                    <div><strong>Desktop Control Plane</strong></div>
+                    <div style="padding-left:14px;color:var(--muted);">Broader: <a class="inapp-link lib-link" data-article="trust-gates" data-preview="Operator interfaces and authority boundaries.">Human-Agent Interfaces</a></div>
+                    <div style="padding-left:14px;">Narrower: <a class="inapp-link lib-link" data-article="control-plane" data-preview="Daemon pairing, cold start cache, and chat routing.">App Control Plane &amp; Pairing</a></div>
+                    <div style="padding-left:14px;color:var(--muted);">Related: <a class="red-link" data-redlink="Cross-Session Relay Retention" data-preview="No page yet — click to estimate research.">Cross-Session Relay Retention</a></div>
+                  </div>
+                </div>
+                <div class="card">
+                  <div style="font-size:11px;font-weight:600;letter-spacing:0.06em;color:var(--dim);margin-bottom:8px;">FACETED FILTERS</div>
+                  <div style="display:flex;flex-direction:column;gap:8px;font-size:12.5px;">
+                    <div><span style="color:var(--muted);">Subject:</span> <span class="tag">Control Plane</span> <span class="tag">Governance</span></div>
+                    <div><span style="color:var(--muted);">Source type:</span> <span class="tag">Spec</span> <span class="tag">Charter</span> <span class="tag">Research</span></div>
+                    <div><span style="color:var(--muted);">Trust:</span> <span class="tag green">Checked</span> <span class="tag amber">Not yet fact-checked</span></div>
+                    <div><span style="color:var(--muted);">Author / Authority:</span> <a class="inapp-link" data-open-authority="daedalus" data-preview="Authority page for Daedalus (architect).">Daedalus</a> · <a class="inapp-link" data-open-authority="horkos" data-preview="Authority page for Horkos (validator).">Horkos</a></div>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Library Reading Lists -->
+            <div class="narrow-col library-sub" id="lsub-shelves" style="max-width:920px;">
+              <div style="display:grid;grid-template-columns:1fr 1fr;gap:14px;">
+                <div class="card">
+                  <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+                    <strong>Shelf: App Architecture</strong>
+                    <span class="tag">2 pages</span>
+                  </div>
+                  <div style="display:flex;flex-direction:column;gap:6px;font-size:13px;">
+                    <a class="inapp-link lib-link" data-article="control-plane" data-preview="Desktop app control plane and pairing.">App Control Plane &amp; Pairing</a>
+                    <a class="inapp-link lib-link" data-article="failed-build" data-preview="Fallback display when page compilation fails.">Failed Page Build Fallback</a>
+                  </div>
+                </div>
+                <div class="card">
+                  <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+                    <strong>Shelf: Trust &amp; Governance</strong>
+                    <span class="tag">1 page</span>
+                  </div>
+                  <div style="display:flex;flex-direction:column;gap:6px;font-size:13px;">
+                    <a class="inapp-link lib-link" data-article="trust-gates" data-preview="Destructive action gates and GOVERNANCE §5.13.">Trust Gates &amp; Authority</a>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- 5. WORK OUTPUT -->
+        <section class="view" id="view-output">
+          <div class="view-head">
+            <div>
+              <div class="view-title">Work Output</div>
+              <div class="view-sub">Deliverables only: docs, reports, one-pagers, decks, HTML artifacts, designs, images, and specs</div>
+            </div>
+            <div class="segmented" id="output-nav-seg">
+              <button class="seg-btn active" data-osub="osub-deliverables">Deliverables</button>
+              <button class="seg-btn" data-osub="osub-specs">Specs by Area</button>
+              <button class="seg-btn" data-osub="osub-allspecs">All Specs</button>
+            </div>
+          </div>
+          <div class="scroll-col">
+            <div class="narrow-col output-sub active" id="osub-deliverables" style="max-width:920px;">
+              <div style="display:grid;grid-template-columns:repeat(2, minmax(0, 1fr));gap:14px;">
+                <div class="card">
+                  <svg viewBox="0 0 360 110" width="100%" height="110" style="border-radius:7px;border:1px solid var(--line);background:var(--inset);margin-bottom:10px;display:block;">
+                    <rect x="16" y="14" width="110" height="82" rx="6" fill="var(--side)" stroke="var(--line)"/>
+                    <rect x="26" y="24" width="52" height="7" rx="3" fill="var(--blue)"/>
+                    <rect x="26" y="38" width="84" height="6" rx="2" fill="var(--line)"/>
+                    <rect x="26" y="50" width="70" height="6" rx="2" fill="var(--line)"/>
+                    <rect x="140" y="14" width="204" height="82" rx="6" fill="var(--panel)" stroke="var(--line)"/>
+                    <rect x="154" y="26" width="90" height="9" rx="3" fill="var(--text)" opacity="0.8"/>
+                    <rect x="154" y="44" width="170" height="6" rx="2" fill="var(--muted)" opacity="0.4"/>
+                    <rect x="154" y="56" width="145" height="6" rx="2" fill="var(--muted)" opacity="0.4"/>
+                  </svg>
+                  <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;">
+                    <strong>App Evolution Prototype v2</strong>
+                    <span class="tag blue">HTML artifact</span>
+                  </div>
+                  <div class="rel-time" style="margin-bottom:6px;">
+                    Made for: <a class="inapp-link" data-jump-history="moment-v2">Asked for on Dec 13: 'produce v2 of Delphi's interactive app prototype…'</a>
+                  </div>
+                  <span class="tag">via antigravity</span>
+                </div>
+
+                <div class="card">
+                  <div style="background:var(--inset);border:1px solid var(--line);border-radius:7px;padding:12px 14px;margin-bottom:10px;font-size:12.5px;color:var(--muted);line-height:1.5;height:110px;overflow:hidden;">
+                    <strong style="color:var(--text);display:block;margin-bottom:4px;">One-Pager: Cold-Start Cache Architecture</strong>
+                    Cached state renders immediately on launch; private rows stay behind a quiet placeholder until daemon pairing completes…
+                  </div>
+                  <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;">
+                    <strong>Cold-Start Cache One-Pager</strong>
+                    <span class="tag">One-pager</span>
+                  </div>
+                  <div class="rel-time" style="margin-bottom:6px;">
+                    Made for: <a class="inapp-link" data-jump-history="moment-onepager">Asked for on Dec 10: 'a one-pager on cold-start cache…'</a>
+                  </div>
+                  <span class="tag">via claude-code</span>
+                </div>
+              </div>
+            </div>
+
+            <div class="narrow-col output-sub" id="osub-specs" style="max-width:920px;">
+              <div style="display:grid;grid-template-columns:repeat(2, minmax(0, 1fr));gap:12px;">
+                <div class="card">
+                  <div style="font-size:11px;font-weight:600;letter-spacing:0.06em;color:var(--dim);margin-bottom:8px;">APP</div>
+                  <div style="display:flex;justify-content:space-between;padding:4px 0;"><span>138a: App Control Plane</span><span class="tag green">approved</span></div>
+                  <div style="display:flex;justify-content:space-between;padding:4px 0;"><span>138b: Console Parity &amp; Cards</span><span class="tag green">approved</span></div>
+                  <div style="display:flex;justify-content:space-between;padding:4px 0;"><span>151: App Control Evolution</span><span class="tag green">approved</span></div>
+                </div>
+                <div class="card">
+                  <div style="font-size:11px;font-weight:600;letter-spacing:0.06em;color:var(--dim);margin-bottom:8px;">DAEMON &amp; KNOWLEDGE</div>
+                  <div style="display:flex;justify-content:space-between;padding:4px 0;"><span>136: One Daemon per Workspace</span><span class="tag green">approved</span></div>
+                  <div style="display:flex;justify-content:space-between;padding:4px 0;"><span>097: Encyclopedia Search Pages</span><span class="tag green">approved</span></div>
+                  <div style="display:flex;justify-content:space-between;padding:4px 0;"><span>154: Library Facets (proposal)</span><span class="tag amber">draft</span></div>
+                </div>
+              </div>
+            </div>
+
+            <div class="narrow-col output-sub" id="osub-allspecs" style="max-width:920px;">
+              <div class="card" style="display:flex;flex-direction:column;gap:8px;font-size:13px;">
+                <div style="display:flex;justify-content:space-between;"><span><code>specs/097-encyclopedia-search-pages.md</code></span><span class="tag green">approved</span></div>
+                <div style="display:flex;justify-content:space-between;"><span><code>specs/136-one-daemon-per-workspace.md</code></span><span class="tag green">approved</span></div>
+                <div style="display:flex;justify-content:space-between;"><span><code>specs/138a-the-app-control-plane.md</code></span><span class="tag green">approved</span></div>
+                <div style="display:flex;justify-content:space-between;"><span><code>specs/138b-the-app-control-plane-cut-2.md</code></span><span class="tag green">approved</span></div>
+                <div style="display:flex;justify-content:space-between;"><span><code>specs/151-app-control-evolution.md</code></span><span class="tag green">approved</span></div>
+                <div style="display:flex;justify-content:space-between;"><span><code>specs/154-library-facets.md</code></span><span class="tag amber">draft</span></div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- 6. HISTORY (includes Missions & Handoffs) -->
+        <section class="view" id="view-history">
+          <div class="view-head">
+            <div>
+              <div class="view-title">History</div>
+              <div class="view-sub">All 7 records verified · Missions, milestones, sessions, and handoffs on one timeline</div>
+            </div>
+            <div class="segmented" id="history-zoom-seg">
+              <button class="seg-btn active" data-hzoom="day">Day</button>
+              <button class="seg-btn" data-hzoom="week">Week</button>
+              <button class="seg-btn" data-hzoom="month">Month</button>
+            </div>
+          </div>
+          <div class="scroll-col">
+            <div class="narrow-col" id="history-timeline">
+              <!-- Chapter 1 (Mission) -->
+              <div class="timeline-chapter">
+                <div class="chapter-head">
+                  <div>
+                    <span class="tag green">ACTIVE CHAPTER · MISSION</span>
+                    <strong style="font-size:15px;margin-left:8px;">App Control Evolution (Spec 151)</strong>
+                  </div>
+                  <span class="rel-time">Started 3 days ago</span>
+                </div>
+                <div class="timeline-rail">
+                  <div class="card moment handoff" id="moment-handoff">
+                    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
+                      <div><span class="tag blue">HANDOFF</span> <strong style="font-size:13.5px;margin-left:6px;">claude-code → app session</strong></div>
+                      <span class="rel-time">20m ago</span>
+                    </div>
+                    <div style="font-size:13px;color:var(--muted);margin-bottom:8px;">
+                      <div><strong>Asked:</strong> Align prototype v2 with the 25 review deltas</div>
+                      <div><strong>Did:</strong> Audited 138a, 151-A1, and GOVERNANCE §5.13</div>
+                      <div><strong>Left open:</strong> Verify cold-start placeholders and reduced motion</div>
+                    </div>
+                    <div style="display:flex;gap:8px;align-items:center;">
+                      <button class="btn primary sm" id="resume-handoff-btn">Resume</button>
+                      <button class="btn sm" data-rewind="handoff">Rewind to here</button>
+                      <button class="btn sm" data-toggle-details="hd-1">Details</button>
+                    </div>
+                    <div class="tool-details" id="hd-1">handoff_id: hf-20261213-01 · target_agent: orchestrator</div>
+                  </div>
+
+                  <div class="card moment milestone" id="moment-v2">
+                    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;">
+                      <div><span class="tag green">DELIVERABLE MADE</span> <strong style="font-size:13.5px;margin-left:6px;">App Evolution Prototype v2</strong></div>
+                      <span class="rel-time">12m ago</span>
+                    </div>
+                    <details style="margin-top:4px;font-size:12.5px;color:var(--muted);">
+                      <summary style="cursor:pointer;">Operator prompt (folded)</summary>
+                      <div style="margin-top:4px;padding:6px 8px;background:var(--inset);border-radius:6px;">"produce v2 of Delphi's interactive app prototype reflecting the operator's 2026-12-13 app review."</div>
+                    </details>
+                    <div style="display:flex;gap:8px;margin-top:8px;">
+                      <button class="btn sm" data-rewind="v2-prototype">Rewind to here</button>
+                      <button class="btn sm" data-toggle-details="hd-2">Details</button>
+                    </div>
+                    <div class="tool-details" id="hd-2">record: 7f2a…b104 · signed: ed25519</div>
+                  </div>
+
+                  <div class="card moment milestone">
+                    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;">
+                      <div><span class="tag">COUNCIL RULING</span> <strong style="font-size:13.5px;margin-left:6px;">Scope of lessons across projects</strong></div>
+                      <span class="rel-time">yesterday</span>
+                    </div>
+                    <div class="rel-time">Chosen in claude-code at 09:14 · PR #1182 merged</div>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Chapter 2 -->
+              <div class="timeline-chapter" data-zoom-min="week">
+                <div class="chapter-head">
+                  <div>
+                    <span class="tag">CHAPTER · SPEC BUILD</span>
+                    <strong style="font-size:15px;margin-left:8px;">Cold-Start Cache &amp; Decisions Inbox</strong>
+                  </div>
+                  <span class="rel-time">Dec 10</span>
+                </div>
+                <div class="timeline-rail">
+                  <div class="card moment milestone" id="moment-onepager">
+                    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;">
+                      <div><span class="tag green">SPEC APPROVED</span> <strong style="font-size:13.5px;margin-left:6px;">Amendment 151-A1 approved</strong></div>
+                      <span class="rel-time">3 days ago</span>
+                    </div>
+                    <div class="rel-time">One-pager deliverable created · 4 decisions answered</div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- 7. AGENTS & SKILLS -->
+        <section class="view" id="view-team">
+          <div class="view-head">
+            <div>
+              <div class="view-title">Agents &amp; Skills</div>
+              <div class="view-sub">Live agents, recently used skills, and full directory</div>
+            </div>
+            <div class="segmented" id="team-nav-seg">
+              <button class="seg-btn active" data-tsub="tsub-overview">Live &amp; Recent</button>
+              <button class="seg-btn" data-tsub="tsub-agents">Agents</button>
+              <button class="seg-btn" data-tsub="tsub-skills">Skills</button>
+            </div>
+          </div>
+          <div class="scroll-col">
+            <!-- Main page: Live agents + Recently used skills -->
+            <div class="narrow-col team-sub active" id="tsub-overview" style="max-width:920px;">
+              <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+                <div style="font-size:11px;font-weight:600;letter-spacing:0.06em;color:var(--dim);">WORKING NOW (AGENTS)</div>
+                <button class="inapp-link" data-open-tsub="tsub-agents" style="border:none;background:none;padding:0;font-size:12px;">All agents →</button>
+              </div>
+              <div class="team-grid" style="margin-bottom:22px;">
+                <div class="card" style="cursor:pointer;" data-open-agent="orchestrator">
+                  <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
+                    <span class="role-badge who-orch"><span class="glyph">⟦•─•⟧</span>Athena</span>
+                    <span class="tag green">Working</span>
+                  </div>
+                  <div class="rel-time" style="margin-bottom:4px;">orchestrator</div>
+                  <div style="font-size:12.5px;color:var(--text);">Reviewing the app’s Chat screen</div>
+                </div>
+                <div class="card" style="cursor:pointer;" data-open-agent="architect">
+                  <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
+                    <span class="role-badge who-arch"><span class="glyph">⟦•o•⟧</span>Daedalus</span>
+                    <span class="tag green">Working</span>
+                  </div>
+                  <div class="rel-time" style="margin-bottom:4px;">architect</div>
+                  <div style="font-size:12.5px;color:var(--text);">Auditing @mention autocomplete in Chat</div>
+                </div>
+                <div class="card" style="cursor:pointer;" data-open-agent="scout">
+                  <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
+                    <span class="role-badge who-scout"><span class="glyph">⟦•••⟧</span>Argos</span>
+                    <span class="tag green">Working</span>
+                  </div>
+                  <div class="rel-time" style="margin-bottom:4px;">scout</div>
+                  <div style="font-size:12.5px;color:var(--text);">Indexing Library source headings</div>
+                </div>
+              </div>
+
+              <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+                <div style="font-size:11px;font-weight:600;letter-spacing:0.06em;color:var(--dim);">RECENTLY USED (SKILLS)</div>
+                <button class="inapp-link" data-open-tsub="tsub-skills" style="border:none;background:none;padding:0;font-size:12px;">All skills →</button>
+              </div>
+              <div class="skill-grid">
+                <button class="skill-card" data-open-skill="council">
+                  <div style="display:flex;justify-content:space-between;width:100%;">
+                    <strong>delphi-council</strong><span class="tag green">18m ago</span>
+                  </div>
+                  <div class="rel-time">Two-round blind deliberation with verbatim minority report.</div>
+                </button>
+                <button class="skill-card" data-open-skill="encyclopedia">
+                  <div style="display:flex;justify-content:space-between;width:100%;">
+                    <strong>encyclopedia-synthesis</strong><span class="tag">2h ago</span>
+                  </div>
+                  <div class="rel-time">Synthesizes Library pages with inline citations and infoboxes.</div>
+                </button>
+              </div>
+            </div>
+
+            <!-- All Agents -->
+            <div class="narrow-col team-sub" id="tsub-agents" style="max-width:920px;">
+              <div style="font-size:11px;font-weight:600;letter-spacing:0.06em;color:var(--dim);margin-bottom:8px;">ALL AGENTS (WORKING NOW &amp; AVAILABLE)</div>
+              <div class="team-grid">
+                <div class="card" style="cursor:pointer;" data-open-agent="orchestrator">
+                  <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
+                    <span class="role-badge who-orch"><span class="glyph">⟦•─•⟧</span>Athena</span>
+                    <span class="tag green">Working</span>
+                  </div>
+                  <div class="rel-time">orchestrator · Reviewing the app’s Chat screen</div>
+                </div>
+                <div class="card" style="cursor:pointer;" data-open-agent="architect">
+                  <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
+                    <span class="role-badge who-arch"><span class="glyph">⟦•o•⟧</span>Daedalus</span>
+                    <span class="tag green">Working</span>
+                  </div>
+                  <div class="rel-time">architect · Auditing @mention autocomplete in Chat</div>
+                </div>
+                <div class="card" style="cursor:pointer;" data-open-agent="scout">
+                  <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
+                    <span class="role-badge who-scout"><span class="glyph">⟦•••⟧</span>Argos</span>
+                    <span class="tag green">Working</span>
+                  </div>
+                  <div class="rel-time">scout · Indexing Library source headings</div>
+                </div>
+                <div class="card" style="cursor:pointer;" data-open-agent="red-team">
+                  <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
+                    <span class="role-badge who-red"><span class="glyph">⟦¬_¬⟧</span>Ares</span>
+                    <span class="tag">Available</span>
+                  </div>
+                  <div class="rel-time">red-team · Adversarial critic &amp; threat modeler</div>
+                </div>
+                <div class="card" style="cursor:pointer;" data-open-agent="builder">
+                  <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
+                    <span class="role-badge who-build"><span class="glyph">⟦•=•⟧</span>Hephaestus</span>
+                    <span class="tag">Available</span>
+                  </div>
+                  <div class="rel-time">builder · Lead engineer &amp; verification</div>
+                </div>
+                <div class="card" style="cursor:pointer;" data-open-agent="validator">
+                  <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
+                    <span class="role-badge who-val"><span class="glyph">⟦¬_•⟧</span>Horkos</span>
+                    <span class="tag">Available</span>
+                  </div>
+                  <div class="rel-time">validator · Fact-checker &amp; source gatekeeper</div>
+                </div>
+                <div class="card" style="cursor:pointer;" data-open-agent="writer">
+                  <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
+                    <span class="role-badge who-writ"><span class="glyph">⟦•_•⟧</span>Apollo</span>
+                    <span class="tag">Available</span>
+                  </div>
+                  <div class="rel-time">writer · Documentation &amp; Library synthesis</div>
+                </div>
+                <div class="card" style="cursor:pointer;" data-open-agent="strategist">
+                  <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
+                    <span class="role-badge who-strat"><span class="glyph">⟦•u•⟧</span>Odysseus</span>
+                    <span class="tag">Available</span>
+                  </div>
+                  <div class="rel-time">strategist · Long-horizon sequencer &amp; scope</div>
+                </div>
+                <div class="card" style="cursor:pointer;" data-open-agent="messenger">
+                  <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
+                    <span class="role-badge who-msg"><span class="glyph">⟦•w•⟧</span>Hermes</span>
+                    <span class="tag">Available</span>
+                  </div>
+                  <div class="rel-time">messenger · Cross-session relay &amp; digests</div>
+                </div>
+              </div>
+            </div>
+
+            <!-- All Skills -->
+            <div class="narrow-col team-sub" id="tsub-skills" style="max-width:920px;">
+              <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;flex-wrap:wrap;gap:8px;">
+                <div style="font-size:11px;font-weight:600;letter-spacing:0.06em;color:var(--dim);">ALL SKILLS</div>
+                <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+                  <div class="segmented" id="skills-source-seg">
+                    <button class="seg-btn active" data-ssrc="all">All</button>
+                    <button class="seg-btn" data-ssrc="core">Core</button>
+                    <button class="seg-btn" data-ssrc="local">Local install</button>
+                    <button class="seg-btn" data-ssrc="org">Org provided</button>
+                  </div>
+                  <div class="segmented" id="skills-kind-seg">
+                    <button class="seg-btn active" data-skind="all">All formats</button>
+                    <button class="seg-btn" data-skind="md">Markdown-only</button>
+                    <button class="seg-btn" data-skind="tools">Markdown + code/tool</button>
+                  </div>
+                </div>
+              </div>
+              <div class="skill-grid" id="all-skills-grid"></div>
+            </div>
+
+            <!-- Agent Detail Page -->
+            <div class="narrow-col team-sub" id="tsub-agent" style="max-width:860px;">
+              <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;gap:10px;flex-wrap:wrap;">
+                <div id="agent-page-title"></div>
+                <div style="display:flex;gap:8px;align-items:center;">
+                  <button class="btn primary sm" id="open-teach-btn">Teach Lesson</button>
+                  <button class="btn danger sm" id="quarantine-agent-btn">Quarantine</button>
+                  <button class="btn sm" id="agent-back-btn">← Back</button>
+                </div>
+              </div>
+
+              <div class="teach-box" id="teach-box">
+                <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+                  <span class="role-badge who-orch"><span class="glyph">⟦•─•⟧</span>Athena <span class="rel-time" style="font-weight:400;">· lesson promotion</span></span>
+                  <span class="tag blue" id="teach-status">Routes via Athena</span>
+                </div>
+                <div class="rel-time" style="margin-bottom:8px;">
+                  Teaching prompts go to <strong>Athena</strong> first to apply the Rule of 25, check for contradictions, and offer sibling-role expansion.
+                </div>
+                <textarea class="notebook-area" id="teach-input" style="min-height:62px;margin-bottom:10px;" placeholder="Write the lesson or guardrail to teach…"></textarea>
+                <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
+                  <div style="display:flex;gap:10px;align-items:center;font-size:12px;color:var(--muted);flex-wrap:wrap;">
+                    <span>Also apply to:</span>
+                    <label style="display:inline-flex;align-items:center;gap:4px;cursor:pointer;"><input type="checkbox" checked /> <span id="teach-primary-label">This agent</span></label>
+                    <label style="display:inline-flex;align-items:center;gap:4px;cursor:pointer;"><input type="checkbox" /> Daedalus (architect)</label>
+                  </div>
+                  <button class="btn primary sm" id="send-teach-btn">Send to Athena</button>
+                </div>
+              </div>
+
+              <div id="agent-page-body"></div>
+            </div>
+
+            <!-- Skill Detail Page -->
+            <div class="narrow-col team-sub" id="tsub-skill-detail" style="max-width:860px;">
+              <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;">
+                <strong style="font-size:16px;" id="skill-page-title"></strong>
+                <button class="btn sm" id="skill-back-btn">← Back</button>
+              </div>
+              <div id="skill-page-body"></div>
+            </div>
+          </div>
+        </section>
+
+        <!-- 8. SETTINGS -->
+        <section class="view" id="view-settings">
+          <div class="view-head">
+            <div>
+              <div class="view-title">Settings</div>
+              <div class="view-sub">Edit and ratify in place · Charter edits open a draft pull request</div>
+            </div>
+            <div class="segmented" id="settings-tabs-seg">
+              <button class="seg-btn active" data-stab="stab-connectors">Connectors &amp; CLIs</button>
+              <button class="seg-btn" data-stab="stab-routing">Routing &amp; Policy</button>
+              <button class="seg-btn" data-stab="stab-charter">Charter &amp; Authority</button>
+              <button class="seg-btn" data-stab="stab-workspace">Appearance</button>
+            </div>
+          </div>
+          <div class="scroll-col">
+            <!-- Tab 1: Connectors & CLIs + Terminal-only grants/pairing -->
+            <div class="narrow-col settings-tab active" id="stab-connectors" style="max-width:920px;">
+              <table class="cap-table">
+                <thead>
+                  <tr><th>CLI / Endpoint</th><th>Host</th><th>Seat</th><th>Bridged</th><th>Status</th></tr>
+                </thead>
+                <tbody>
+                  <tr><td><strong>claude</strong></td><td>✓</td><td>✓</td><td>✓</td><td><span class="tag green">Connected</span></td></tr>
+                  <tr><td><strong>agy</strong></td><td>✓</td><td>✓</td><td>—</td><td><span class="tag green">Connected</span></td></tr>
+                  <tr><td><strong>codex</strong></td><td>✓</td><td>✓</td><td>—</td><td><span class="tag">Detected</span></td></tr>
+                  <tr><td><strong>gemini-api</strong></td><td>—</td><td>✓</td><td>✓</td><td><span class="tag green">Healthy</span></td></tr>
+                </tbody>
+              </table>
+              <div class="card">
+                <div style="font-size:11px;font-weight:600;letter-spacing:0.06em;color:var(--dim);margin-bottom:8px;">GRANTS &amp; PAIRING (TERMINAL ONLY)</div>
+                <div style="display:flex;flex-direction:column;gap:8px;font-size:12.5px;">
+                  <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;">
+                    <code>delphi pair --client app</code>
+                    <button class="btn sm" data-copy-cmd="delphi pair --client app">Copy</button>
+                  </div>
+                  <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;">
+                    <code>delphi grant app --scope control</code>
+                    <button class="btn sm" data-copy-cmd="delphi grant app --scope control">Copy</button>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Tab 2: Routing & Policy (Edit and ratify in place) -->
+            <div class="narrow-col settings-tab" id="stab-routing" style="max-width:920px;">
+              <div class="card" style="margin-bottom:14px;">
+                <div class="kv">
+                  <span>Assignment mode</span>
+                  <div class="segmented" id="cfg-assign-seg">
+                    <button class="seg-btn active" data-cfg-key="assignment" data-cfg-val="static">static</button>
+                    <button class="seg-btn" data-cfg-key="assignment" data-cfg-val="discovered">discovered</button>
+                  </div>
+                  <span>Mission budget (USD)</span>
+                  <div><input class="field-num" id="cfg-usd-input" type="number" step="0.5" value="5.0" /></div>
+                </div>
+              </div>
+              <div class="card" id="routing-diff-card" style="display:none;">
+                <div style="font-size:13px;font-weight:600;margin-bottom:4px;">Daemon diff preview</div>
+                <div class="rel-time" id="routing-effect-line">What changes if you apply this: updates [routing] in config.toml.</div>
+                <div class="diff-box" id="routing-diff-box"></div>
+                <div style="display:flex;gap:8px;justify-content:flex-end;">
+                  <button class="btn sm" id="routing-discard-btn">Discard</button>
+                  <button class="btn primary sm" id="routing-apply-btn">Apply</button>
+                </div>
+              </div>
+            </div>
+
+            <!-- Tab 3: Charter & Authority-widening (Delta 25: 500 ms guard, no extra dialog, Red banner) -->
+            <div class="narrow-col settings-tab" id="stab-charter" style="max-width:920px;">
+              <div class="card" style="margin-bottom:14px;">
+                <div style="font-size:13.5px;font-weight:600;margin-bottom:10px;">Authority-widening &amp; Charter keys</div>
+                <div class="kv">
+                  <span>Harness sandbox</span>
+                  <div class="segmented" id="cfg-sandbox-seg">
+                    <button class="seg-btn active" data-widen="sandbox" data-val="strict">strict (default)</button>
+                    <button class="seg-btn" data-widen="sandbox" data-val="network-allow">allow-network (widens)</button>
+                  </div>
+                  <span>GOVERNANCE.md §5.4</span>
+                  <button class="btn sm" id="edit-charter-btn">Edit charter rule</button>
+                </div>
+              </div>
+
+              <div class="card" id="widen-diff-card" style="display:none;">
+                <div class="red-banner">Widens what agents can reach</div>
+                <div style="font-size:13px;font-weight:600;margin-bottom:4px;" id="widen-title">Full unshortened diff</div>
+                <div class="rel-time" id="widen-effect">What changes if you apply this: widens harness reach; single click applies with 500 ms guard (no extra dialog).</div>
+                <div class="diff-box" id="widen-diff-box"></div>
+                <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;">
+                  <span class="rel-time" id="charter-pr-note"></span>
+                  <div style="display:flex;gap:8px;">
+                    <button class="btn sm" id="widen-cancel-btn">Cancel</button>
+                    <button class="btn danger sm" id="widen-apply-btn">Apply</button>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Tab 4: Appearance -->
+            <div class="narrow-col settings-tab" id="stab-workspace" style="max-width:920px;">
+              <div class="card">
+                <div class="kv">
+                  <span>Appearance</span>
+                  <div class="segmented" id="settings-theme-seg">
+                    <button class="seg-btn active" data-theme-pick="dark">Dark</button>
+                    <button class="seg-btn" data-theme-pick="light">Light</button>
+                  </div>
+                  <span>Reduce motion</span>
+                  <div class="segmented" id="settings-motion-seg">
+                    <button class="seg-btn active" data-motion-pick="false">Off</button>
+                    <button class="seg-btn" data-motion-pick="true">On</button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+      </main>
+    </div>
+
+    <!-- New Council Sheet (Delta 15) -->
+    <div class="sheet-backdrop" id="council-sheet-backdrop" role="dialog" aria-modal="true" aria-label="New Council">
+      <div class="sheet">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;">
+          <strong style="font-size:15.5px;">New Council</strong>
+          <button class="btn sm" id="close-council-sheet">Close</button>
+        </div>
+        <div id="sheet-excerpt-box" class="card" style="display:none;margin-bottom:12px;background:var(--inset);padding:10px 12px;">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;">
+            <span class="tag blue">Attached Chat Excerpt</span>
+            <button class="btn sm" id="remove-excerpt-btn">Remove</button>
+          </div>
+          <div class="rel-time">"Remove the recipient field entirely, keep short threads anchored to the bottom, and render every reply once."</div>
+        </div>
+        <textarea class="notebook-area" id="council-question-input" placeholder="Ask a question for the Council to deliberate…"></textarea>
+        <div style="margin:12px 0;">
+          <div style="font-size:11px;font-weight:600;letter-spacing:0.06em;color:var(--dim);margin-bottom:6px;">SEATS</div>
+          <div id="sheet-seats-row" style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;"></div>
+        </div>
+        <div class="kv" style="grid-template-columns:120px 1fr;margin-bottom:14px;">
+          <span>Format</span>
+          <div class="segmented" id="sheet-format-seg">
+            <button class="seg-btn active" data-val="Council">Council</button>
+            <button class="seg-btn" data-val="Panel">Panel</button>
+          </div>
+          <span>Depth</span>
+          <div class="segmented" id="sheet-tier-seg">
+            <button class="seg-btn" data-tier="Quicker">Quicker</button>
+            <button class="seg-btn active" data-tier="Usual">Usual</button>
+            <button class="seg-btn" data-tier="Deeper">Deeper</button>
+          </div>
+        </div>
+        <div style="display:flex;justify-content:space-between;align-items:center;">
+          <span class="rel-time" id="sheet-token-est">Estimated: ~18k–26k tokens</span>
+          <button class="btn primary" id="sheet-start-btn" disabled>Start</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Hover preview floating card (Delta 19) -->
+    <div class="hover-preview" id="hover-preview"></div>
+  </div>
+
+  <script>
+    (function () {
+      const html = document.documentElement;
+
+      // Preview bar controls
+      document.getElementById('toggle-theme').addEventListener('click', () => {
+        const next = html.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
+        setTheme(next);
+      });
+      function setTheme(t) {
+        html.setAttribute('data-theme', t);
+        document.getElementById('toggle-theme').textContent = t === 'dark' ? 'Switch to Light Mode' : 'Switch to Dark Mode';
+        document.querySelectorAll('#settings-theme-seg .seg-btn').forEach(b => b.classList.toggle('active', b.dataset.themePick === t));
+      }
+
+      document.getElementById('toggle-cold').addEventListener('click', (e) => {
+        const cold = html.getAttribute('data-cold-start') === 'true';
+        const next = !cold;
+        html.setAttribute('data-cold-start', String(next));
+        e.target.classList.toggle('active', next);
+        e.target.textContent = next ? 'Cold Start (Cached)' : 'Simulate Cold Start';
+        document.getElementById('conn-dot').classList.toggle('amber', next);
+        document.getElementById('conn-label').textContent = next ? 'Cached' : 'Connected';
+        document.getElementById('conn-pop-status').textContent = next ? 'Cached (connecting…)' : 'Connected';
+      });
+
+      function setReduceMotion(on) {
+        html.setAttribute('data-reduce-motion', String(on));
+        const btn = document.getElementById('toggle-motion');
+        btn.classList.toggle('active', on);
+        btn.textContent = on ? 'Reduce Motion: On' : 'Reduce Motion: Off';
+        document.querySelectorAll('#settings-motion-seg .seg-btn').forEach(b => b.classList.toggle('active', b.dataset.motionPick === String(on)));
+      }
+      document.getElementById('toggle-motion').addEventListener('click', () => {
+        setReduceMotion(html.getAttribute('data-reduce-motion') !== 'true');
+      });
+
+      // Sidebar toggle
+      const sidebar = document.getElementById('sidebar');
+      const appWindow = document.getElementById('app-window');
+      function toggleSidebar() {
+        sidebar.classList.toggle('collapsed');
+        appWindow.classList.toggle('sidebar-collapsed-flag', sidebar.classList.contains('collapsed'));
+      }
+      document.getElementById('sidebar-btn').addEventListener('click', toggleSidebar);
+      document.getElementById('toggle-side-preview').addEventListener('click', toggleSidebar);
+
+      // Workspace switcher & Connection popover (Delta 2)
+      const wsBtn = document.getElementById('ws-btn');
+      const wsMenu = document.getElementById('ws-menu');
+      const connBtn = document.getElementById('conn-btn');
+      const connPopover = document.getElementById('conn-popover');
+
+      wsBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        connPopover.classList.remove('open');
+        wsMenu.classList.toggle('open');
+      });
+      connBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        wsMenu.classList.remove('open');
+        connPopover.classList.toggle('open');
+      });
+      document.querySelectorAll('.ws-opt').forEach(opt => {
+        opt.addEventListener('click', () => {
+          const ws = opt.dataset.ws;
+          document.getElementById('ws-name').textContent = ws;
+          document.getElementById('conn-pop-ws').textContent = ws;
+          wsMenu.classList.remove('open');
+        });
+      });
+      document.getElementById('conn-refresh-btn').addEventListener('click', () => {
+        const lbl = document.getElementById('conn-label');
+        const st = document.getElementById('conn-pop-status');
+        lbl.textContent = 'Updating…';
+        st.textContent = 'Updating…';
+        setTimeout(() => {
+          const isCold = html.getAttribute('data-cold-start') === 'true';
+          lbl.textContent = isCold ? 'Cached' : 'Connected';
+          st.textContent = isCold ? 'Cached (connecting…)' : 'Connected';
+        }, 700);
+      });
+      document.addEventListener('click', () => {
+        wsMenu.classList.remove('open');
+        connPopover.classList.remove('open');
+        document.querySelectorAll('.msg-menu.open, .snooze-menu.open').forEach(m => m.classList.remove('open'));
+      });
+
+      // Primary navigation
+      function switchView(viewName) {
+        document.querySelectorAll('.nav-item').forEach(n => n.classList.toggle('active', n.dataset.view === viewName));
+        document.querySelectorAll('.view').forEach(v => v.classList.toggle('active', v.id === 'view-' + viewName));
+      }
+      document.querySelectorAll('.nav-item[data-view]').forEach(btn => {
+        btn.addEventListener('click', () => switchView(btn.dataset.view));
+      });
+
+      // Segmented helper
+      function bindSegmented(containerId, cb) {
+        const el = document.getElementById(containerId);
+        if (!el) return;
+        el.querySelectorAll('.seg-btn').forEach(btn => {
+          btn.addEventListener('click', () => {
+            el.querySelectorAll('.seg-btn').forEach(b => b.classList.remove('active'));
+            btn.classList.add('active');
+            if (cb) cb(btn);
+          });
+        });
+      }
+
+      // CHAT: Filter segmented control (Delta 10)
+      bindSegmented('chat-filter-seg', (btn) => {
+        const f = btn.dataset.chatFilter;
+        document.querySelectorAll('#chat-stream-inner .msg').forEach(m => {
+          const k = m.dataset.kind;
+          const show = f === 'all' || (f === 'replies' && k === 'reply') || (f === 'tools' && k === 'tool') || (f === 'changes' && k === 'change') || (f === 'relays' && k === 'relay');
+          m.style.display = show ? 'flex' : 'none';
+        });
+      });
+
+      // CHAT: Show more, ⋯ menu, tool fold, inline daemon card
+      document.getElementById('chat-stream').addEventListener('click', (e) => {
+        const sm = e.target.closest('.show-more-btn');
+        if (sm) {
+          const b = sm.closest('.msg-bubble');
+          b.classList.toggle('clamped');
+          sm.textContent = b.classList.contains('clamped') ? 'Show more' : 'Show less';
+        }
+        const mb = e.target.closest('.msg-more-btn');
+        if (mb) {
+          e.stopPropagation();
+          const menu = mb.nextElementSibling;
+          document.querySelectorAll('.msg-menu.open').forEach(m => { if (m !== menu) m.classList.remove('open'); });
+          menu.classList.toggle('open');
+        }
+        const act = e.target.closest('[data-reply-act]');
+        if (act) {
+          const orig = act.textContent;
+          act.textContent = orig === 'Copy' ? 'Copied ✓' : orig === 'Save' ? 'Saved ✓' : 'Pinned ✓';
+          setTimeout(() => { act.textContent = orig; act.closest('.msg-menu').classList.remove('open'); }, 600);
+        }
+        const fold = e.target.closest('[data-toggle-fold]');
+        if (fold) {
+          document.getElementById(fold.dataset.toggleFold).classList.toggle('open');
+        }
+        const ic = e.target.closest('[data-inline-card]');
+        if (ic) {
+          const box = document.getElementById('inline-relay-card');
+          box.innerHTML = `<div style="font-size:12.5px;color:var(--muted);">Card answered: <strong>${ic.dataset.inlineCard === 'allow' ? 'Allowed' : 'Denied'}</strong></div>`;
+        }
+      });
+
+      // CHAT: @mention autocomplete (Delta 6)
+      const AGENTS = [
+        { id: 'athena', badge: '⟦•─•⟧', name: 'Athena', role: 'orchestrator' },
+        { id: 'daedalus', badge: '⟦•o•⟧', name: 'Daedalus', role: 'architect' },
+        { id: 'ares', badge: '⟦¬_¬⟧', name: 'Ares', role: 'red-team' },
+        { id: 'hephaestus', badge: '⟦•=•⟧', name: 'Hephaestus', role: 'builder' },
+        { id: 'argos', badge: '⟦•••⟧', name: 'Argos', role: 'scout' },
+        { id: 'horkos', badge: '⟦¬_•⟧', name: 'Horkos', role: 'validator' },
+        { id: 'apollo', badge: '⟦•_•⟧', name: 'Apollo', role: 'writer' }
+      ];
+      const chatInput = document.getElementById('chat-input');
+      const mentionMenu = document.getElementById('mention-menu');
+
+      function renderMentions(q) {
+        const list = AGENTS.filter(a => a.id.includes(q.toLowerCase()) || a.role.includes(q.toLowerCase()));
+        if (!list.length) { mentionMenu.classList.remove('open'); return; }
+        mentionMenu.innerHTML = list.map((a, i) => `
+          <button class="mention-opt ${i === 0 ? 'selected' : ''}" data-mention="${a.id}">
+            <span><span class="glyph">${a.badge}</span> <strong>${a.name}</strong></span>
+            <span class="rel-time">${a.role}</span>
+          </button>
+        `).join('');
+        mentionMenu.classList.add('open');
+      }
+      chatInput.addEventListener('input', () => {
+        const m = chatInput.value.match(/@([a-zA-Z0-9_-]*)$/);
+        if (m) renderMentions(m[1]);
+        else mentionMenu.classList.remove('open');
+      });
+      mentionMenu.addEventListener('click', (e) => {
+        const opt = e.target.closest('.mention-opt');
+        if (!opt) return;
+        chatInput.value = chatInput.value.replace(/@([a-zA-Z0-9_-]*)$/, '@' + opt.dataset.mention + ' ');
+        mentionMenu.classList.remove('open');
+        chatInput.focus();
+      });
+
+      function appendUserBubble(text) {
+        const inner = document.getElementById('chat-stream-inner');
+        const msg = document.createElement('div');
+        msg.className = 'msg me';
+        msg.dataset.kind = 'reply';
+        msg.innerHTML = `<div class="msg-head"><span class="msg-role">You</span><span class="rel-time">just now</span></div><div class="msg-bubble"></div><div class="delivered-note">Delivered</div>`;
+        msg.querySelector('.msg-bubble').textContent = text;
+        inner.appendChild(msg);
+        document.getElementById('chat-stream').scrollTop = document.getElementById('chat-stream').scrollHeight;
+      }
+
+      document.getElementById('chat-send').addEventListener('click', () => {
+        const v = chatInput.value.trim();
+        if (!v) return;
+        chatInput.value = '';
+        mentionMenu.classList.remove('open');
+        appendUserBubble(v);
+      });
+      chatInput.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' && !e.shiftKey) {
+          e.preventDefault();
+          document.getElementById('chat-send').click();
+        }
+      });
+
+      // CHAT: Playable Engagement Sequence (Delta 7)
+      let demoRunning = false;
+      document.getElementById('play-engagement-btn').addEventListener('click', () => {
+        if (demoRunning) return;
+        demoRunning = true;
+        const inner = document.getElementById('chat-stream-inner');
+        const stream = document.getElementById('chat-stream');
+        appendUserBubble('@daedalus Check if Work.tsx matches 138a-A2.');
+
+        const delay = 300 + Math.floor(Math.random() * 1200);
+        setTimeout(() => {
+          const b1 = document.createElement('div');
+          b1.className = 'msg';
+          b1.dataset.kind = 'reply';
+          b1.innerHTML = `
+            <div class="msg-head"><span class="role-chip"><span class="face bg-arch">•o•</span><span class="who-arch">Daedalus</span></span><span class="msg-role">architect</span><span class="rel-time">Demo (30 s compressed to ~4 s)</span></div>
+            <div class="msg-bubble working-bubble"><span class="working-dots" aria-label="Daedalus is working"><span></span><span></span><span></span></span></div>`;
+          inner.appendChild(b1);
+          stream.scrollTop = stream.scrollHeight;
+
+          setTimeout(() => {
+            const bubble1 = b1.querySelector('.msg-bubble');
+            bubble1.classList.remove('working-bubble');
+            bubble1.textContent = 'Reading specs/138a and Work.tsx; 4 tool calls so far';
+            const b2 = document.createElement('div');
+            b2.className = 'msg';
+            b2.dataset.kind = 'reply';
+            b2.innerHTML = `
+              <div class="msg-head"><span class="role-chip"><span class="face bg-arch">•o•</span><span class="who-arch">Daedalus</span></span><span class="msg-role">architect</span></div>
+              <div class="msg-bubble working-bubble"><span class="working-dots" aria-label="Daedalus is working"><span></span><span></span><span></span></span></div>`;
+            inner.appendChild(b2);
+            stream.scrollTop = stream.scrollHeight;
+
+            setTimeout(() => {
+              bubble1.textContent = 'Comparing Chat.tsx against 138a-A2; 7 tool calls so far';
+              setTimeout(() => {
+                const bubble2 = b2.querySelector('.msg-bubble');
+                bubble2.classList.remove('working-bubble');
+                bubble2.innerHTML = 'Checked <code>Work.tsx</code> and <code>specs/138a</code> §13: no recipient field remains, and short threads anchor cleanly to the bottom.';
+                stream.scrollTop = stream.scrollHeight;
+                demoRunning = false;
+              }, 1100);
+            }, 1300);
+          }, 2200);
+        }, delay);
+      });
+
+      document.getElementById('stop-all-btn').addEventListener('click', (e) => {
+        e.target.textContent = 'Stopped';
+        setTimeout(() => { e.target.textContent = 'Stop all'; }, 1200);
+      });
+
+      // DECISIONS: Keyboard inbox (Deltas 12-14)
+      const INITIAL_DECISIONS = [
+        {
+          id: 'd1', kind: 'approval', label: 'Merge PR #1185 into main',
+          agent: 'Athena (orchestrator)', session: 'claude-code · working with bears',
+          accept: 'PR #1185 merges into main and the branch closes.',
+          decline: 'Merge is cancelled and the branch stays open.',
+          cmd: 'delphi merge 1185 --operator-said "merge 1185"',
+          status: null
+        },
+        {
+          id: 'd1b', kind: 'ratify', label: 'Ratify: Proposed rule for builder [L-BLD-012]',
+          agent: 'Athena (orchestrator)', session: null,
+          accept: 'Ratifies the rule into builder memory (/ratify).',
+          decline: 'Rejects the proposed rule.',
+          status: null
+        },
+        {
+          id: 'd1c', kind: 'ratify', label: 'Ratify: Config routing update ([routing].assignment)',
+          agent: 'Daedalus (architect)', session: null,
+          accept: 'Applies assignment = "discovered" to config.toml.',
+          decline: 'Keeps assignment = "static".',
+          status: null
+        },
+        {
+          id: 'd2', kind: 'digest', label: 'Digest: claim review on specs/138a cold-start',
+          agent: 'Horkos (validator)', session: null,
+          accept: 'Marks the cold-start cache claim as verified in Library.',
+          decline: 'Drops the claim review from this digest.',
+          status: null
+        },
+        {
+          id: 'd3', kind: 'lesson', label: 'Lesson: AGY PreToolUse fails open on timeout',
+          agent: 'Artemis (investigator)', session: 'agy · prototype-v2',
+          accept: 'Keeps this lesson in workspace memory.',
+          decline: 'Drops the proposed lesson.',
+          status: null
+        },
+        {
+          id: 'd4', kind: 'staged', label: 'Staged learn notes (2 notes)',
+          agent: 'Athena (orchestrator)', session: null,
+          accept: 'Keeps both staged learn notes.',
+          decline: 'Leaves staged notes unratified.',
+          notes: [
+            { id: 'n1', text: 'Segmented controls replace loose pill rows across all 8 views.', status: null },
+            { id: 'n2', text: 'Never draw a local confirmation as a security boundary.', status: null }
+          ],
+          status: null
+        }
+      ];
+      let decisions = JSON.parse(JSON.stringify(INITIAL_DECISIONS));
+      let activeDecId = 'd1';
+      let decFilter = 'all';
+
+      function updateBadges() {
+        const openCount = decisions.filter(d => !d.status).length;
+        document.getElementById('sidebar-decisions-badge').textContent = openCount;
+        document.getElementById('collapsed-decisions-badge').textContent = openCount;
+      }
+
+      function renderDecisions() {
+        updateBadges();
+        const filtered = decisions.filter(d => decFilter === 'all' || d.kind === decFilter || (decFilter === 'lesson' && d.kind === 'staged'));
+        const listEl = document.getElementById('decisions-list');
+        const detailEl = document.getElementById('decisions-detail');
+        const openItems = filtered.filter(d => !d.status);
+
+        if (!filtered.length || (!openItems.length && decFilter !== 'all')) {
+          listEl.innerHTML = '';
+          detailEl.innerHTML = `<div class="card" style="text-align:center;padding:36px;"><strong>Nothing needs you</strong><div class="rel-time" style="margin-top:6px;">All items in this view are answered.</div></div>`;
+          return;
+        }
+        if (!filtered.some(d => d.id === activeDecId)) activeDecId = filtered[0].id;
+
+        listEl.innerHTML = filtered.map(d => `
+          <div class="split-row ${d.id === activeDecId ? 'active' : ''} ${d.status ? 'answered' : ''}" data-dec-id="${d.id}">
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:3px;">
+              <span class="tag ${d.kind === 'approval' ? 'red' : d.kind === 'ratify' ? 'green' : d.kind === 'lesson' || d.kind === 'staged' ? 'amber' : 'blue'}">${d.kind}</span>
+              <span class="rel-time">${d.status ? d.status : 'open'}</span>
+            </div>
+            <div style="font-size:13px;font-weight:600;">${d.label}</div>
+            <div class="rel-time" style="margin-top:2px;">${d.agent}</div>
+          </div>
+        `).join('');
+
+        const cur = decisions.find(d => d.id === activeDecId);
+        if (!cur) return;
+
+        if (html.getAttribute('data-cold-start') === 'true' && cur.session) {
+          detailEl.innerHTML = `<div class="quiet-placeholder">Private: loads when connected</div>`;
+          return;
+        }
+
+        let controls = '';
+        if (cur.status) {
+          controls = `<div class="card" style="background:var(--inset);">Result: <strong>${cur.status}</strong></div>`;
+        } else if (cur.kind === 'approval') {
+          controls = `
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
+              <button class="btn danger" data-dec-act="Denied">Deny (D)</button>
+              <button class="btn primary" data-dec-act="Approved">Allow (A)</button>
+            </div>`;
+        } else if (cur.kind === 'ratify') {
+          controls = `
+            <div style="display:flex;gap:8px;align-items:center;">
+              <button class="btn primary" data-dec-act="Ratified">Ratify (A)</button>
+              <button class="btn" data-dec-act="Rejected">Reject (D)</button>
+              <button class="btn" data-dec-act="Deferred">Defer (Z)</button>
+            </div>`;
+        } else if (cur.kind === 'digest') {
+          controls = `
+            <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+              <button class="btn primary" data-dec-act="Accepted">Accept (A)</button>
+              <button class="btn" id="digest-edit-btn">Edit (E)</button>
+              <button class="btn" data-dec-act="Dropped">Drop (D)</button>
+              <div class="snooze-wrap">
+                <button class="btn" id="defer-btn">Defer (Z) ▾</button>
+                <div class="snooze-menu" id="snooze-menu">
+                  <button data-dec-act="Deferred · Later today">Later today</button>
+                  <button data-dec-act="Deferred · Tomorrow">Tomorrow</button>
+                  <button data-dec-act="Deferred · Until I'm back">Until I'm back</button>
+                </div>
+              </div>
+            </div>
+            <div id="digest-edit-area" style="display:none;margin-top:10px;">
+              <textarea class="notebook-area" id="digest-edit-text">${cur.label}</textarea>
+              <button class="btn primary sm" style="margin-top:6px;" data-dec-act="Edited &amp; Accepted">Save &amp; Accept</button>
+            </div>`;
+        } else if (cur.kind === 'lesson') {
+          controls = `
+            <div style="display:flex;gap:8px;">
+              <button class="btn primary" data-dec-act="Kept">Keep (A)</button>
+              <button class="btn" data-dec-act="Dropped">Drop (D)</button>
+              <button class="btn" data-dec-act="Marked">Mark (M)</button>
+            </div>`;
+        } else if (cur.kind === 'staged') {
+          controls = `
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+              <strong style="font-size:13px;">Staged notes</strong>
+              <button class="btn primary sm" id="keep-all-notes-btn">Keep all (A)</button>
+            </div>
+            <div style="display:flex;flex-direction:column;gap:8px;">
+              ${cur.notes.map(n => `
+                <div class="card" style="padding:10px 12px;display:flex;justify-content:space-between;align-items:center;gap:10px;">
+                  <span style="font-size:13px;">${n.text}</span>
+                  ${n.status ? `<span class="tag green">${n.status}</span>` : `
+                    <div style="display:flex;gap:6px;">
+                      <button class="btn sm" data-note-id="${n.id}" data-note-act="Kept">Keep</button>
+                      <button class="btn sm" data-note-id="${n.id}" data-note-act="Dropped">Drop</button>
+                      <button class="btn sm" data-note-id="${n.id}" data-note-act="Marked">Mark</button>
+                    </div>`}
+                </div>
+              `).join('')}
+            </div>`;
+        }
+
+        detailEl.innerHTML = `
+          ${cur.session ? `<div style="margin-bottom:10px;"><span class="tag">via ${cur.session}</span></div>` : ''}
+          <div class="rel-time" style="margin-bottom:4px;">${cur.agent} proposes:</div>
+          <h2 style="font-size:18px;margin-bottom:14px;">${cur.label}</h2>
+          <div class="card" style="margin-bottom:16px;font-size:13px;line-height:1.6;">
+            <div><strong>If you accept:</strong> ${cur.accept}</div>
+            <div style="margin-top:6px;"><strong>If you don't:</strong> ${cur.decline}</div>
+          </div>
+          ${cur.cmd ? `<div class="mono-box" style="display:flex;justify-content:space-between;align-items:center;margin-bottom:16px;"><span>${cur.cmd}</span><button class="btn sm" data-copy-cmd="${cur.cmd}">Copy</button></div>` : ''}
+          ${controls}
+        `;
+      }
+
+      function answerCurrentDecision(status) {
+        const cur = decisions.find(d => d.id === activeDecId);
+        if (!cur || cur.status) return;
+        cur.status = status;
+        const next = decisions.find(d => !d.status);
+        if (next) activeDecId = next.id;
+        renderDecisions();
+      }
+
+      document.getElementById('decisions-list').addEventListener('click', (e) => {
+        const row = e.target.closest('[data-dec-id]');
+        if (row) { activeDecId = row.dataset.decId; renderDecisions(); }
+      });
+      document.getElementById('decisions-detail').addEventListener('click', (e) => {
+        const act = e.target.closest('[data-dec-act]');
+        if (act) answerCurrentDecision(act.dataset.decAct);
+        if (e.target.id === 'digest-edit-btn') document.getElementById('digest-edit-area').style.display = 'block';
+        if (e.target.id === 'defer-btn') { e.stopPropagation(); document.getElementById('snooze-menu').classList.toggle('open'); }
+        if (e.target.id === 'keep-all-notes-btn') {
+          const cur = decisions.find(d => d.id === activeDecId);
+          cur.notes.forEach(n => n.status = 'Kept');
+          answerCurrentDecision('Kept all');
+        }
+        const nBtn = e.target.closest('[data-note-act]');
+        if (nBtn) {
+          const cur = decisions.find(d => d.id === activeDecId);
+          const note = cur.notes.find(n => n.id === nBtn.dataset.noteId);
+          note.status = nBtn.dataset.noteAct;
+          if (cur.notes.every(n => n.status)) answerCurrentDecision('Reviewed');
+          else renderDecisions();
+        }
+      });
+      bindSegmented('decisions-filter-seg', (btn) => { decFilter = btn.dataset.df; renderDecisions(); });
+      document.getElementById('reset-decisions-btn').addEventListener('click', () => {
+        decisions = JSON.parse(JSON.stringify(INITIAL_DECISIONS));
+        activeDecId = 'd1';
+        renderDecisions();
+      });
+
+      // Keyboard navigation in Decisions
+      document.addEventListener('keydown', (e) => {
+        if (!document.getElementById('view-decisions').classList.contains('active')) return;
+        if (['INPUT', 'TEXTAREA'].includes(document.activeElement.tagName)) return;
+        const idx = decisions.findIndex(d => d.id === activeDecId);
+        if (e.key === 'ArrowDown' && idx < decisions.length - 1) { e.preventDefault(); activeDecId = decisions[idx + 1].id; renderDecisions(); }
+        if (e.key === 'ArrowUp' && idx > 0) { e.preventDefault(); activeDecId = decisions[idx - 1].id; renderDecisions(); }
+        if (e.key.toLowerCase() === 'a') answerCurrentDecision('Accepted');
+        if (e.key.toLowerCase() === 'd') answerCurrentDecision('Dropped');
+        if (e.key.toLowerCase() === 'm') answerCurrentDecision('Marked');
+      });
+      renderDecisions();
+
+      // COUNCILS (Deltas 15-16)
+      function openCouncilSub(id) {
+        document.querySelectorAll('.council-sub').forEach(s => s.classList.toggle('active', s.id === id));
+        document.querySelectorAll('#councils-nav-seg .seg-btn').forEach(b => b.classList.toggle('active', b.dataset.csub === id));
+      }
+      bindSegmented('councils-nav-seg', (btn) => openCouncilSub(btn.dataset.csub));
+      document.querySelectorAll('[data-open-csub]').forEach(el => {
+        el.addEventListener('click', () => openCouncilSub(el.dataset.openCsub));
+      });
+      document.querySelectorAll('[data-choose-ruling]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          document.getElementById('ruling-chosen-note').textContent = 'Chosen: ' + btn.dataset.chooseRuling;
+        });
+      });
+
+      // New Council sheet
+      let sheetSeats = ['architect', 'red-team', 'strategist'];
+      let sheetTier = 'Usual';
+      const sheetBackdrop = document.getElementById('council-sheet-backdrop');
+      function renderSheetSeats() {
+        const row = document.getElementById('sheet-seats-row');
+        row.innerHTML = sheetSeats.map(r => {
+          const a = AGENTS.find(x => x.role === r) || { badge: '⟦•─•⟧', name: r };
+          return `<span class="tag">${a.badge} ${a.name} (${r}) <button data-rm-seat="${r}" style="border:none;background:none;color:inherit;cursor:pointer;margin-left:3px;">×</button></span>`;
+        }).join('') + `<button class="btn sm" id="add-seat-btn">+ Add seat</button>`;
+        const mult = sheetTier === 'Quicker' ? 5 : sheetTier === 'Deeper' ? 12 : 8;
+        document.getElementById('sheet-token-est').textContent = `Estimated: ~${sheetSeats.length * mult}k–${sheetSeats.length * (mult + 3)}k tokens`;
+      }
+      function openCouncilSheet(withExcerpt) {
+        document.getElementById('sheet-excerpt-box').style.display = withExcerpt ? 'block' : 'none';
+        renderSheetSeats();
+        sheetBackdrop.classList.add('open');
+      }
+      document.getElementById('new-council-btn').addEventListener('click', () => openCouncilSheet(false));
+      document.getElementById('open-council-from-chat').addEventListener('click', () => openCouncilSheet(true));
+      document.getElementById('close-council-sheet').addEventListener('click', () => sheetBackdrop.classList.remove('open'));
+      document.getElementById('remove-excerpt-btn').addEventListener('click', () => {
+        document.getElementById('sheet-excerpt-box').style.display = 'none';
+      });
+      document.getElementById('council-question-input').addEventListener('input', (e) => {
+        document.getElementById('sheet-start-btn').disabled = !e.target.value.trim();
+      });
+      document.getElementById('sheet-seats-row').addEventListener('click', (e) => {
+        const rm = e.target.closest('[data-rm-seat]');
+        if (rm && sheetSeats.length > 1) { sheetSeats = sheetSeats.filter(s => s !== rm.dataset.rmSeat); renderSheetSeats(); }
+        if (e.target.id === 'add-seat-btn') {
+          const next = ['builder', 'validator', 'investigator'].find(r => !sheetSeats.includes(r));
+          if (next) { sheetSeats.push(next); renderSheetSeats(); }
+        }
+      });
+      bindSegmented('sheet-format-seg');
+      bindSegmented('sheet-tier-seg', (btn) => { sheetTier = btn.dataset.tier; renderSheetSeats(); });
+      document.getElementById('sheet-start-btn').addEventListener('click', () => {
+        sheetBackdrop.classList.remove('open');
+        openCouncilSub('csub-running');
+      });
+
+      // LIBRARY (Deltas 17-21)
+      const ARTICLES = {
+        'control-plane': {
+          title: 'App Control Plane & Pairing',
+          trust: 'Checked by Horkos',
+          trustClass: 'green',
+          trustReason: 'Verified against specs/138a and specs/151 on Dec 12 by Horkos',
+          lead: 'The desktop app pairs with one daemon per workspace, renders cached state immediately on cold start, and routes short @mention turns.',
+          infobox: [ ['Group', 'Control Plane'], ['Specs', '138a, 138b, 151'], ['Sources', '3 cataloged'], ['Shelf', 'App Architecture'] ],
+          sections: [
+            { h: 'Cold start and private rows', p: 'On launch, the app paints cached public rows right away instead of blocking on a daemon wait screen. Rows belonging to host sessions show a quiet placeholder until pairing completes.<a class="cite" data-preview="Spec 138a §14: app cache and private placeholders.">[1]</a>' },
+            { h: 'Contested points', p: '<strong>Validator-recorded:</strong> Whether the sidebar badge counts open Decisions only or includes staged learn notes.<a class="cite" data-preview="Spec 151 §9.2: Decisions badge counts waiting items.">[2]</a> <span class="tag amber">possible disagreement</span> Model suggestion: Some summaries group staged learn notes as a single row.' }
+          ],
+          categories: ['Control Plane', 'Desktop App', 'Cold Start']
+        },
+        'trust-gates': {
+          title: 'Trust Gates & Authority',
+          trust: 'Checked by Horkos',
+          trustClass: 'green',
+          trustReason: 'Matches GOVERNANCE.md §5.13',
+          lead: 'Against a process that already holds the operator’s own OS reach, a local confirmation confirms intent rather than defends; no local dialog may pose as a security boundary.',
+          infobox: [ ['Group', 'Governance'], ['Charter', 'GOVERNANCE.md §5.13'], ['Sources', '2 cataloged'], ['Shelf', 'Trust & Governance'] ],
+          sections: [
+            { h: 'Authority-widening edits', p: 'Editing harness sandbox or charter keys shows the full unshortened diff with a red banner and a 500 ms click guard, with no extra confirmation dialog.<span class="cite-needed" title="Citation needed: add link to Settings diff slice">[citation needed]</span>' }
+          ],
+          categories: ['Governance', 'Authority']
+        },
+        'failed-build': {
+          title: 'Failed Page Build Fallback',
+          trust: 'Not yet fact-checked',
+          trustClass: 'amber',
+          trustReason: 'Page compilation failed; showing newest research answer directly',
+          failed: true,
+          lead: 'Newest research answer: When encyclopedia compilation fails, the Library displays the latest raw research answer clearly marked as not yet fact-checked with a quiet Rebuild page action.',
+          infobox: [ ['Status', 'Build fallback'], ['Sources', '1 unverified'], ['Shelf', 'App Architecture'] ],
+          sections: [],
+          categories: ['Library', 'Resilience']
+        }
+      };
+
+      let currentArticleId = 'control-plane';
+      function openLibrarySub(id) {
+        document.querySelectorAll('.library-sub').forEach(s => s.classList.toggle('active', s.id === id));
+        document.querySelectorAll('#library-nav-seg .seg-btn').forEach(b => b.classList.toggle('active', b.dataset.lsub === id));
+      }
+      bindSegmented('library-nav-seg', (btn) => openLibrarySub(btn.dataset.lsub));
+      bindSegmented('library-scope-seg');
+
+      function renderArticle(id) {
+        currentArticleId = id;
+        const a = ARTICLES[id] || ARTICLES['control-plane'];
+        document.getElementById('article-crumb-title').textContent = a.title;
+        const pill = document.getElementById('article-trust-pill');
+        pill.textContent = a.trust;
+        pill.className = 'tag ' + a.trustClass;
+        pill.title = a.trustReason;
+
+        document.getElementById('article-body-area').innerHTML = `
+          <div class="wiki-grid">
+            <div class="wiki-article">
+              <h1 style="font-size:22px;margin-bottom:10px;">${a.title}</h1>
+              ${a.failed ? `<div class="card" style="margin-bottom:14px;display:flex;justify-content:space-between;align-items:center;"><span class="rel-time">Page build failed — showing newest research answer.</span><button class="btn sm" id="rebuild-page-btn">Rebuild page</button></div>` : ''}
+              <p>${a.lead}</p>
+              ${a.sections.map(s => `<h2>${s.h}</h2><p>${s.p}</p>`).join('')}
+              <h2>See also</h2>
+              <ul>
+                <li><a class="inapp-link lib-link" data-article="trust-gates" data-preview="Destructive action gates and GOVERNANCE §5.13.">Trust Gates &amp; Authority</a></li>
+                <li><a class="red-link" data-redlink="Cross-Session Relay Retention" data-preview="Topic has no page yet — click to estimate research.">Cross-Session Relay Retention</a></li>
+              </ul>
+              <div style="margin-top:14px;display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
+                <span class="rel-time">Categories:</span>
+                ${a.categories.map(c => `<span class="tag">${c}</span>`).join('')}
+              </div>
+              <div class="card" style="margin-top:16px;padding:10px 14px;">
+                <div style="font-size:11px;font-weight:600;letter-spacing:0.06em;color:var(--dim);margin-bottom:6px;">NEARBY ON THE SHELF</div>
+                <div style="display:flex;gap:14px;flex-wrap:wrap;font-size:12.5px;">
+                  <a class="inapp-link lib-link" data-article="control-plane" data-preview="Control plane & pairing.">App Control Plane &amp; Pairing</a>
+                  <a class="inapp-link lib-link" data-article="trust-gates" data-preview="Trust gates & authority.">Trust Gates &amp; Authority</a>
+                  <a class="inapp-link lib-link" data-article="failed-build" data-preview="Fallback when page build fails.">Failed Page Build Fallback</a>
+                </div>
+              </div>
+            </div>
+            <aside class="wiki-infobox">
+              <div class="wiki-infobox-title">KEY FACTS</div>
+              ${a.infobox.map(([k, v]) => `<div class="wiki-kv"><span>${k}</span><strong>${v}</strong></div>`).join('')}
+            </aside>
+          </div>`;
+        openLibrarySub('lsub-article');
+      }
+      renderArticle('control-plane');
+      openLibrarySub('lsub-main');
+
+      document.getElementById('article-details-btn').addEventListener('click', () => {
+        const b = document.getElementById('article-details-box');
+        b.style.display = b.style.display === 'none' ? 'block' : 'none';
+      });
+      document.getElementById('article-refresh-pill').addEventListener('click', (e) => {
+        e.target.textContent = 'Refreshed ✓';
+        setTimeout(() => { e.target.textContent = 'Out of date · Refresh'; }, 1200);
+      });
+      document.getElementById('surprise-me-btn').addEventListener('click', () => {
+        const keys = Object.keys(ARTICLES);
+        renderArticle(keys[Math.floor(Math.random() * keys.length)]);
+      });
+      document.getElementById('lib-search-input').addEventListener('input', (e) => {
+        const q = e.target.value.trim().toLowerCase();
+        document.getElementById('lib-search-empty').style.display = (q && !'control plane trust gates failed'.includes(q)) ? 'block' : 'none';
+      });
+      document.getElementById('label-sources-btn').addEventListener('click', () => {
+        document.getElementById('export-refusal-bar').innerHTML = `<span style="font-size:12.5px;color:var(--live);">All 9 sources labeled · Ready to export</span><button class="btn sm">Export Library</button>`;
+      });
+
+      // Sources catalog
+      const SOURCES = [
+        { id: 'src-138a', kind: 'spec', title: 'specs/138a-the-app-control-plane.md', authors: 'Daedalus (architect)', date: '2026-11-21', trust: 'Checked', abs: 'Defines app pairing, card answering, and cold-start cache.' },
+        { id: 'src-097', kind: 'spec', title: 'specs/097-encyclopedia-search-pages.md', authors: 'Apollo (writer)', date: '2026-11-18', trust: 'Checked', abs: 'Wikipedia-style synthesis and inline media rules.' },
+        { id: 'src-gov', kind: 'governance', title: 'GOVERNANCE.md §5.13', authors: 'Charter', date: '2026-10-23', trust: 'Checked', abs: 'No local confirmation may pose as a defence against operator-reach processes.' }
+      ];
+      function renderSources(facet) {
+        const list = SOURCES.filter(s => facet === 'all' || s.kind === facet || (facet === 'checked' && s.trust === 'Checked'));
+        document.getElementById('sources-catalog-list').innerHTML = list.map(s => `
+          <div class="card">
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;">
+              <strong>${s.title}</strong><span class="tag green">${s.trust}</span>
+            </div>
+            <div class="rel-time" style="margin-bottom:6px;">Author: ${s.authors} · Date: ${s.date}</div>
+            <div style="font-size:13px;color:var(--muted);margin-bottom:6px;">${s.abs}</div>
+            <div class="rel-time">Cited by: <a class="inapp-link lib-link" data-article="control-plane" data-preview="App Control Plane & Pairing">App Control Plane &amp; Pairing</a> · Cites: specs/120</div>
+          </div>
+        `).join('');
+      }
+      renderSources('all');
+      bindSegmented('source-facet-seg', (btn) => renderSources(btn.dataset.sfacet));
+
+      // Library click delegation (links, red links, hover previews)
+      document.addEventListener('click', (e) => {
+        const link = e.target.closest('.lib-link');
+        if (link) { e.preventDefault(); renderArticle(link.dataset.article); }
+        const srcLink = e.target.closest('[data-open-source]');
+        if (srcLink) { e.preventDefault(); openLibrarySub('lsub-sources'); }
+        const crumb = e.target.closest('[data-open-lsub]');
+        if (crumb) openLibrarySub(crumb.dataset.openLsub);
+        const red = e.target.closest('.red-link');
+        if (red) {
+          e.preventDefault();
+          const topic = red.dataset.redlink || 'Topic';
+          if (confirm(`"${topic}" has no page yet.\nEstimated research cost: ~12k tokens (Argos + Horkos).\n\nStart research?`)) {
+            alert(`Queued Scout research for "${topic}".`);
+          }
+        }
+        if (e.target.id === 'rebuild-page-btn') {
+          e.target.textContent = 'Rebuilding…';
+          setTimeout(() => { e.target.textContent = 'Rebuilt ✓'; }, 700);
+        }
+      });
+
+      const hoverBox = document.getElementById('hover-preview');
+      document.addEventListener('mouseover', (e) => {
+        const target = e.target.closest('[data-preview]');
+        if (!target) return;
+        hoverBox.textContent = target.dataset.preview;
+        const rect = target.getBoundingClientRect();
+        hoverBox.style.left = Math.min(rect.left, window.innerWidth - 310) + 'px';
+        hoverBox.style.top = (rect.bottom + 6) + 'px';
+        hoverBox.classList.add('open');
+      });
+      document.addEventListener('mouseout', (e) => {
+        if (e.target.closest('[data-preview]')) hoverBox.classList.remove('open');
+      });
+
+      // WORK OUTPUT (Delta 22)
+      bindSegmented('output-nav-seg', (btn) => {
+        document.querySelectorAll('.output-sub').forEach(s => s.classList.toggle('active', s.id === btn.dataset.osub));
+      });
+      document.querySelectorAll('[data-jump-history]').forEach(link => {
+        link.addEventListener('click', (e) => {
+          e.preventDefault();
+          switchView('history');
+          const m = document.getElementById(link.dataset.jumpHistory);
+          if (m) m.scrollIntoView({ behavior: 'auto', block: 'center' });
+        });
+      });
+
+      // HISTORY (Delta 23)
+      bindSegmented('history-zoom-seg', (btn) => {
+        const z = btn.dataset.hzoom;
+        document.querySelectorAll('[data-zoom-min]').forEach(ch => {
+          ch.style.display = z === 'day' ? 'none' : 'block';
+        });
+      });
+      document.getElementById('history-timeline').addEventListener('click', (e) => {
+        const det = e.target.closest('[data-toggle-details]');
+        if (det) document.getElementById(det.dataset.toggleDetails).classList.toggle('open');
+        const rw = e.target.closest('[data-rewind]');
+        if (rw) { rw.textContent = 'Rewound ✓'; setTimeout(() => { rw.textContent = 'Rewind to here'; }, 1200); }
+        if (e.target.id === 'resume-handoff-btn') { e.target.textContent = 'Resumed ✓'; }
+      });
+
+      // AGENTS & SKILLS (Delta 24 + v1 Teach / Lesson Review / Skill+Tool Summaries)
+      const AGENT_PAGES = {
+        orchestrator: {
+          badge: '⟦•─•⟧', name: 'Athena', role: 'orchestrator', cls: 'who-orch',
+          persona: 'Coordinating lead who delegates, keeps specs honest, and summarizes decisions without inventing facts.',
+          doing: 'Reviewing the app’s Chat screen',
+          skills: ['council', 'org-release-checklist'],
+          tools: ['delphi route', 'council_open', 'handoff_put'],
+          lessons: [
+            { title: 'Keep short threads anchored to the bottom.', state: 'Ratified', note: 'Verified in Chat layout.' },
+            { title: 'Decisions inbox answers one item per keystroke.', state: 'Open · Proposed', note: 'Pending ratification in Decisions.' }
+          ],
+          details: 'tier: primary · turn_budget: 30 · write_scopes: missions/**, memory/lessons/** · tools: delphi route, council_open, handoff_put'
+        },
+        scout: {
+          badge: '⟦•••⟧', name: 'Argos', role: 'scout', cls: 'who-scout',
+          persona: 'Broad discovery and literature scout who gathers candidate sources and tracks open questions.',
+          doing: 'Indexing Library source headings',
+          health: '9 of 15 runs found nothing at arxiv.org this month',
+          skills: ['repo-cartography', 'encyclopedia'],
+          tools: ['search_kb', 'capture_source', 'web_search'],
+          lessons: [
+            { title: 'Prefer primary spec sections before secondary summaries.', state: 'Ratified', note: 'Reduces drift in Library articles.' },
+            { title: 'Capture gated pages via capture_source before quoting.', state: 'Open · Proposed', note: 'Keeps claims anchored to exact text.' }
+          ],
+          details: 'tier: fast · turn_budget: 12 · write_scopes: library/sources · tools: search_kb, capture_source, web_search'
+        },
+        architect: {
+          badge: '⟦•o•⟧', name: 'Daedalus', role: 'architect', cls: 'who-arch',
+          persona: 'Systems architect and spec author focused on clean boundaries and minimal UI chrome.',
+          doing: 'Auditing @mention autocomplete in Chat',
+          skills: ['spec-authoring', 'repo-cartography', 'council'],
+          tools: ['read_file', 'ast_search', 'delphi specs compile'],
+          lessons: [
+            { title: 'Native segmented controls clarify filter bars.', state: 'Ratified', note: 'Keep width: fit-content inside grids.' }
+          ],
+          details: 'tier: primary · turn_budget: 20 · write_scopes: specs/** · tools: read_file, ast_search, delphi specs compile'
+        },
+        'red-team': {
+          badge: '⟦¬_¬⟧', name: 'Ares', role: 'red-team', cls: 'who-red',
+          persona: 'Adversarial critic and threat modeler who probes authority boundaries and failure modes.',
+          doing: 'Available for Council or PR review',
+          skills: ['threat-model', 'council'],
+          tools: ['delphi lint', 'cargo test'],
+          lessons: [
+            { title: 'Never let a local confirmation pose as a security boundary.', state: 'Ratified', note: 'GOVERNANCE §5.13.' }
+          ],
+          details: 'tier: primary · turn_budget: 20 · write_scopes: missions/**/reviews/** · tools: delphi lint, cargo test'
+        },
+        builder: {
+          badge: '⟦•=•⟧', name: 'Hephaestus', role: 'builder', cls: 'who-build',
+          persona: 'Lead engineer and verification specialist implementing approved specs and running gates.',
+          doing: 'Available for slice builds',
+          skills: ['local-visual-audit', 'org-release-checklist'],
+          tools: ['cargo test', 'cargo clippy', 'delphi lint'],
+          lessons: [
+            { title: 'Run cargo test, clippy, and delphi lint before committing.', state: 'Ratified', note: 'Required gate.' }
+          ],
+          details: 'tier: primary · turn_budget: 30 · write_scopes: crates/**, app/** · tools: cargo test, cargo clippy, delphi lint'
+        },
+        validator: {
+          badge: '⟦¬_•⟧', name: 'Horkos', role: 'validator', cls: 'who-val',
+          persona: 'Fact-checker and source gatekeeper verifying Library claims against primary evidence.',
+          doing: 'Available for claim verification',
+          skills: ['encyclopedia'],
+          tools: ['kb_retrieve', 'delphi specs show'],
+          lessons: [
+            { title: 'Mark unverified fallback answers clearly as Not yet fact-checked.', state: 'Ratified', note: 'Library resilience.' }
+          ],
+          details: 'tier: standard · turn_budget: 15 · write_scopes: library/claims · tools: kb_retrieve, delphi specs show'
+        }
+      };
+      let lastTeamTab = 'tsub-overview';
+      let currentAgentKey = 'orchestrator';
+      function openTeamSub(id) {
+        if (['tsub-overview', 'tsub-agents', 'tsub-skills'].includes(id)) lastTeamTab = id;
+        document.querySelectorAll('.team-sub').forEach(s => s.classList.toggle('active', s.id === id));
+        document.querySelectorAll('#team-nav-seg .seg-btn').forEach(b => b.classList.toggle('active', b.dataset.tsub === (['tsub-agent', 'tsub-skill-detail'].includes(id) ? lastTeamTab : id)));
+      }
+      bindSegmented('team-nav-seg', (btn) => openTeamSub(btn.dataset.tsub));
+      document.querySelectorAll('[data-open-tsub]').forEach(b => b.addEventListener('click', () => openTeamSub(b.dataset.openTsub)));
+      document.getElementById('agent-back-btn').addEventListener('click', () => openTeamSub(lastTeamTab));
+      document.getElementById('skill-back-btn').addEventListener('click', () => openTeamSub(lastTeamTab));
+
+      function renderAgentPage(roleKey) {
+        currentAgentKey = roleKey;
+        const a = AGENT_PAGES[roleKey] || {
+          badge: '⟦•─•⟧', name: roleKey, role: roleKey, cls: 'who-orch',
+          persona: 'Specialist Delphi role.', doing: 'Available',
+          skills: ['council'], tools: ['read_file'],
+          lessons: [{ title: 'Follows GOVERNANCE.md and approved specs.', state: 'Ratified', note: 'Baseline rule.' }],
+          details: 'tier: standard · turn_budget: 16'
+        };
+        document.getElementById('teach-primary-label').textContent = `${a.name} (${a.role})`;
+        document.getElementById('teach-box').classList.remove('open');
+        document.getElementById('agent-page-title').innerHTML = `<span class="role-badge ${a.cls}" style="font-size:16px;"><span class="glyph">${a.badge}</span>${a.name}</span> <span class="rel-time">(${a.role})</span>`;
+        document.getElementById('agent-page-body').innerHTML = `
+          <div class="card" style="margin-bottom:12px;">
+            <div style="font-size:11px;font-weight:600;letter-spacing:0.06em;color:var(--dim);margin-bottom:6px;">WHO THEY ARE</div>
+            <div style="font-size:14px;line-height:1.55;">${a.persona}</div>
+          </div>
+          <div class="card" style="margin-bottom:12px;">
+            <div style="font-size:11px;font-weight:600;letter-spacing:0.06em;color:var(--dim);margin-bottom:6px;">WHAT THEY'RE DOING</div>
+            <div style="font-size:13.5px;">${a.doing}</div>
+            ${a.health ? `<div class="tag amber" style="margin-top:8px;">${a.health}</div>` : ''}
+          </div>
+          <div class="card" style="margin-bottom:12px;">
+            <div style="font-size:11px;font-weight:600;letter-spacing:0.06em;color:var(--dim);margin-bottom:8px;">SKILLS &amp; TOOL SUMMARY</div>
+            <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px;">
+              ${a.skills.map(sk => {
+                const s = SKILLS[sk];
+                return s ? `<button class="skill-pill" data-open-skill="${sk}">${s.name} <span class="rel-time">· ${s.kind === 'tools' ? 'md+tool' : 'md'}</span></button>` : '';
+              }).join('')}
+            </div>
+            <div class="rel-time">Tools: <code>${a.tools.join('</code>, <code>')}</code></div>
+          </div>
+          <div class="card" style="margin-bottom:12px;">
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+              <div style="font-size:11px;font-weight:600;letter-spacing:0.06em;color:var(--dim);">WHAT THEY'VE LEARNED (REVIEW LESSONS)</div>
+              <span class="rel-time">${a.lessons.length} lessons</span>
+            </div>
+            <div style="display:flex;flex-direction:column;gap:8px;">
+              ${a.lessons.map((l, idx) => `
+                <div style="padding:8px 10px;border-radius:7px;background:var(--inset);border:1px solid var(--line);display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;">
+                  <div>
+                    <div style="font-size:13px;font-weight:500;">${l.title}</div>
+                    <div class="rel-time">${l.note}</div>
+                  </div>
+                  <div style="display:flex;align-items:center;gap:6px;">
+                    <span class="tag ${l.state.startsWith('Ratified') ? 'green' : 'amber'}">${l.state}</span>
+                    ${l.state.startsWith('Open') ? `
+                      <button class="btn sm" data-lesson-act="Ratified" data-lesson-idx="${idx}">Keep</button>
+                      <button class="btn sm" data-lesson-act="Dropped" data-lesson-idx="${idx}">Drop</button>
+                      <button class="btn sm" data-lesson-act="Marked" data-lesson-idx="${idx}">Mark</button>
+                    ` : ''}
+                  </div>
+                </div>
+              `).join('')}
+            </div>
+          </div>
+          <details class="card">
+            <summary style="cursor:pointer;font-size:13px;font-weight:600;">Details (tier, budget, write scopes, tools)</summary>
+            <div class="mono-box" style="margin-top:8px;">${a.details}</div>
+          </details>`;
+        openTeamSub('tsub-agent');
+      }
+      document.querySelectorAll('[data-open-agent]').forEach(c => c.addEventListener('click', () => renderAgentPage(c.dataset.openAgent)));
+
+      document.getElementById('open-teach-btn').addEventListener('click', () => {
+        document.getElementById('teach-box').classList.toggle('open');
+      });
+      document.getElementById('quarantine-agent-btn').addEventListener('click', (e) => {
+        e.target.textContent = e.target.textContent === 'Quarantine' ? 'Quarantined ✓' : 'Quarantine';
+      });
+      document.getElementById('send-teach-btn').addEventListener('click', () => {
+        const txt = document.getElementById('teach-input').value.trim();
+        if (!txt) return;
+        const a = AGENT_PAGES[currentAgentKey];
+        if (a) {
+          a.lessons.unshift({ title: txt, state: 'Open · Proposed', note: 'Staged via Athena for review.' });
+          document.getElementById('teach-input').value = '';
+          renderAgentPage(currentAgentKey);
+        }
+      });
+      document.getElementById('agent-page-body').addEventListener('click', (e) => {
+        const lbtn = e.target.closest('[data-lesson-act]');
+        if (!lbtn) return;
+        const a = AGENT_PAGES[currentAgentKey];
+        const idx = Number(lbtn.dataset.lessonIdx);
+        if (!a || !a.lessons[idx]) return;
+        if (lbtn.dataset.lessonAct === 'Dropped') a.lessons.splice(idx, 1);
+        else a.lessons[idx].state = lbtn.dataset.lessonAct;
+        renderAgentPage(currentAgentKey);
+      });
+
+      const SKILLS = {
+        council: {
+          name: 'delphi-council', source: 'core', sourceLabel: 'Core', kind: 'tools',
+          tools: ['council_open', 'council_submit', 'council_choose'],
+          desc: 'Runs a two-round blind deliberation across selected roles and produces a ruling card with verbatim minority report.',
+          roles: 'orchestrator, architect, red-team, strategist', last: '18m ago', usage: '14 runs this month',
+          markdown: `# delphi-council\n\n## Purpose\nRun a two-round blind deliberation across 3–5 seats on distinct model families.\n\n## Steps\n1. Frame the question and attach optional thread context.\n2. Round 1 (Blind): each seat submits an independent stance.\n3. Round 2 (Cross-examination): seats respond to peers; any dissent becomes a verbatim minority report.\n4. Present one Ruling Card with "If you choose X" consequences.`
+        },
+        encyclopedia: {
+          name: 'encyclopedia-synthesis', source: 'core', sourceLabel: 'Core', kind: 'md',
+          tools: [],
+          desc: 'Builds Wikipedia-style Library articles with lead answer, infobox, inline citations, and See also links.',
+          roles: 'writer, validator, scout', last: '2h ago', usage: '9 runs this month',
+          markdown: `# encyclopedia-synthesis\n\n## Purpose\nSynthesize Library pages for human operators from cataloged sources.\n\n## Rules\n- Lead paragraph answers the question directly.\n- Include an infobox of key facts and inline citations.\n- Mark unsupported claims with [citation needed].\n- Never elevate a generated page into a primary source.`
+        },
+        'spec-authoring': {
+          name: 'spec-authoring', source: 'core', sourceLabel: 'Core', kind: 'tools',
+          tools: ['delphi specs compile', 'delphi specs show', 'templates/spec-skeleton.md'],
+          desc: 'Authors structured specifications with slice tables, authority boundaries, and acceptance gates.',
+          roles: 'architect, strategist', last: 'yesterday', usage: '6 runs this month',
+          markdown: `# spec-authoring\n\n## Purpose\nDraft modular specs with numbered sections, slice tables, and verifiable acceptance criteria.\n\n## Checklist\n- Include Simpler Alternative Considered.\n- Define authority boundaries and non-goals.\n- Compile with \`delphi specs compile\` before requesting red-team review.`
+        },
+        'threat-model': {
+          name: 'threat-modeling', source: 'core', sourceLabel: 'Core', kind: 'md',
+          tools: [],
+          desc: 'Audits new code paths and UI flows for authority widening, taint laundering, and sandbox escapes.',
+          roles: 'red-team', last: '3 days ago', usage: '4 runs this month',
+          markdown: `# threat-modeling\n\n## Purpose\nEnumerate trust boundaries, attacker capabilities, and mitigations before code lands.\n\n## Invariants\n- Never let a local confirmation pose as a security boundary (GOVERNANCE §5.13).\n- Untrusted input never raises its own trust level.`
+        },
+        'repo-cartography': {
+          name: 'repo-cartography', source: 'core', sourceLabel: 'Core', kind: 'tools',
+          tools: ['ast_search', 'tree', 'grep'],
+          desc: 'Maps crate boundaries, entry points, and module ownership across large repositories.',
+          roles: 'scout, architect', last: '4 days ago', usage: '11 runs this month',
+          markdown: `# repo-cartography\n\n## Purpose\nMap an unfamiliar repository under 300 lines: entry points, module boundaries, and build/test commands.\n\n## Output\nReturn pointer maps (\`path#Lx-Ly\`), never raw file dumps.`
+        },
+        'local-visual-audit': {
+          name: 'local-visual-audit', source: 'local', sourceLabel: 'Local install', kind: 'tools',
+          tools: ['node check_v2.mjs', 'headless chrome'],
+          desc: 'Captures headless browser screenshots and checks reduced-motion rules locally.',
+          roles: 'builder, advocate', last: '10m ago', usage: '3 runs this month',
+          markdown: `# local-visual-audit\n\n## Purpose\nVerify every view renders offline in headless Chrome with zero console errors and reduced-motion stillness.`
+        },
+        'local-notes-sync': {
+          name: 'local-notes-sync', source: 'local', sourceLabel: 'Local install', kind: 'md',
+          tools: [],
+          desc: 'Syncs pinned notebook excerpts into local workspace markdown.',
+          roles: 'assistant', last: '5 days ago', usage: '2 runs this month',
+          markdown: `# local-notes-sync\n\n## Purpose\nAppend pinned Chat excerpts into the active mission notebook without altering source quotes.`
+        },
+        'org-release-checklist': {
+          name: 'org-release-checklist', source: 'org', sourceLabel: 'Org provided', kind: 'tools',
+          tools: ['gh pr', 'delphi lint'],
+          desc: 'Checks org-wide release criteria, changelog entries, and PR gate labels.',
+          roles: 'orchestrator, builder', last: '2 days ago', usage: '5 runs this month',
+          markdown: `# org-release-checklist\n\n## Purpose\nVerify \`cargo test --workspace --locked\`, \`cargo clippy\`, and \`delphi lint --repo .\` before opening or updating a PR.`
+        }
+      };
+      let skillSourceFilter = 'all';
+      let skillKindFilter = 'all';
+      function openSkillDetail(key) {
+        const s = SKILLS[key];
+        if (!s) return;
+        document.getElementById('skill-page-title').textContent = s.name;
+        document.getElementById('skill-page-body').innerHTML = `
+          <div class="card" style="margin-bottom:12px;">
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;gap:8px;flex-wrap:wrap;">
+              <div style="font-size:11px;font-weight:600;letter-spacing:0.06em;color:var(--dim);">SUMMARY</div>
+              <div style="display:flex;gap:6px;">
+                <span class="tag">${s.sourceLabel}</span>
+                <span class="tag ${s.kind === 'tools' ? 'blue' : ''}">${s.kind === 'tools' ? 'Markdown + code/tool' : 'Markdown-only'}</span>
+              </div>
+            </div>
+            <div style="font-size:14px;line-height:1.55;margin-bottom:8px;">${s.desc}</div>
+            <div class="rel-time">Roles: <strong>${s.roles}</strong> · Last used: ${s.last} · ${s.usage}</div>
+          </div>
+          <div class="card" style="margin-bottom:12px;">
+            <div style="font-size:11px;font-weight:600;letter-spacing:0.06em;color:var(--dim);margin-bottom:8px;">TOOLS</div>
+            ${s.tools.length
+              ? `<div style="display:flex;gap:6px;flex-wrap:wrap;">${s.tools.map(t => `<span class="tag blue" style="font-family:var(--mono);">${t}</span>`).join('')}</div>`
+              : `<div class="rel-time">None (Markdown-only skill)</div>`}
+          </div>
+          <div class="card">
+            <div style="font-size:11px;font-weight:600;letter-spacing:0.06em;color:var(--dim);margin-bottom:8px;">SKILL.MD (FULL MARKDOWN)</div>
+            <div class="mono-box" style="white-space:pre-wrap;line-height:1.6;">${s.markdown.replace(/</g, '&lt;')}</div>
+          </div>`;
+        openTeamSub('tsub-skill-detail');
+      }
+      function renderAllSkills() {
+        const grid = document.getElementById('all-skills-grid');
+        if (!grid) return;
+        const keys = Object.keys(SKILLS).filter(k =>
+          (skillSourceFilter === 'all' || SKILLS[k].source === skillSourceFilter) &&
+          (skillKindFilter === 'all' || SKILLS[k].kind === skillKindFilter)
+        );
+        grid.innerHTML = keys.map(k => {
+          const s = SKILLS[k];
+          return `
+            <button class="skill-card" data-open-skill="${k}">
+              <div style="display:flex;justify-content:space-between;align-items:center;width:100%;gap:8px;flex-wrap:wrap;">
+                <strong>${s.name}</strong>
+                <div style="display:flex;align-items:center;gap:6px;">
+                  <span class="tag">${s.sourceLabel}</span>
+                  <span class="tag ${s.kind === 'tools' ? 'blue' : ''}">${s.kind === 'tools' ? 'Markdown + code/tool' : 'Markdown-only'}</span>
+                  <span class="rel-time">${s.last}</span>
+                </div>
+              </div>
+              <div class="rel-time">${s.desc}</div>
+            </button>`;
+        }).join('');
+      }
+      renderAllSkills();
+      bindSegmented('skills-source-seg', (btn) => { skillSourceFilter = btn.dataset.ssrc; renderAllSkills(); });
+      bindSegmented('skills-kind-seg', (btn) => { skillKindFilter = btn.dataset.skind; renderAllSkills(); });
+      document.getElementById('view-team').addEventListener('click', (e) => {
+        const sk = e.target.closest('[data-open-skill]');
+        if (sk) openSkillDetail(sk.dataset.openSkill);
+      });
+      openTeamSub('tsub-overview');
+
+      // SETTINGS (Delta 25)
+      bindSegmented('settings-tabs-seg', (btn) => {
+        document.querySelectorAll('.settings-tab').forEach(t => t.classList.toggle('active', t.id === btn.dataset.stab));
+      });
+      bindSegmented('settings-theme-seg', (btn) => setTheme(btn.dataset.themePick));
+      bindSegmented('settings-motion-seg', (btn) => setReduceMotion(btn.dataset.motionPick === 'true'));
+
+      // Routing diff in place
+      function showRoutingDiff(lineDel, lineAdd) {
+        document.getElementById('routing-diff-card').style.display = 'block';
+        document.getElementById('routing-diff-box').innerHTML = `<span class="diff-del">- ${lineDel}</span>\n<span class="diff-add">+ ${lineAdd}</span>`;
+      }
+      bindSegmented('cfg-assign-seg', (btn) => showRoutingDiff('assignment = "static"', `assignment = "${btn.dataset.cfgVal}"`));
+      document.getElementById('cfg-usd-input').addEventListener('change', (e) => showRoutingDiff('mission_usd = 5.0', `mission_usd = ${e.target.value}`));
+      document.getElementById('routing-discard-btn').addEventListener('click', () => { document.getElementById('routing-diff-card').style.display = 'none'; });
+      document.getElementById('routing-apply-btn').addEventListener('click', () => {
+        document.getElementById('routing-effect-line').textContent = 'Applied to config.toml ✓';
+      });
+
+      // Authority-widening & Charter diff with 500 ms click guard, no default focus, single click Apply
+      let guardTimer = null;
+      function openWidenDiff(title, diffHtml, isCharter) {
+        const card = document.getElementById('widen-diff-card');
+        const applyBtn = document.getElementById('widen-apply-btn');
+        document.getElementById('widen-title').textContent = title;
+        document.getElementById('widen-diff-box').innerHTML = diffHtml;
+        document.getElementById('charter-pr-note').textContent = isCharter ? 'Apply opens a draft pull request' : '';
+        card.style.display = 'block';
+        applyBtn.disabled = true;
+        applyBtn.textContent = 'Apply (guard…)';
+        if (document.activeElement) document.activeElement.blur();
+        clearTimeout(guardTimer);
+        guardTimer = setTimeout(() => {
+          applyBtn.disabled = false;
+          applyBtn.textContent = 'Apply';
+        }, 500);
+      }
+      bindSegmented('cfg-sandbox-seg', (btn) => {
+        if (btn.dataset.val === 'network-allow') {
+          openWidenDiff('Full unshortened diff: [harness].sandbox', `<span class="diff-del">- sandbox = "strict"</span>\n<span class="diff-add">+ sandbox = "network-allow"</span>`, false);
+        } else {
+          document.getElementById('widen-diff-card').style.display = 'none';
+        }
+      });
+      document.getElementById('edit-charter-btn').addEventListener('click', () => {
+        openWidenDiff('Full unshortened diff: GOVERNANCE.md §5.4', `<span class="diff-del">- timeout_action = "deny"</span>\n<span class="diff-add">+ timeout_action = "deny" # clarified wording</span>`, true);
+      });
+      document.getElementById('widen-cancel-btn').addEventListener('click', () => { document.getElementById('widen-diff-card').style.display = 'none'; });
+      document.getElementById('widen-apply-btn').addEventListener('click', (e) => {
+        e.target.textContent = document.getElementById('charter-pr-note').textContent ? 'Draft PR opened ✓' : 'Applied ✓';
+      });
+
+      // Copy buttons
+      document.addEventListener('click', (e) => {
+        const cp = e.target.closest('[data-copy-cmd]');
+        if (!cp) return;
+        if (navigator.clipboard) navigator.clipboard.writeText(cp.dataset.copyCmd).catch(() => {});
+        const orig = cp.textContent;
+        cp.textContent = 'Copied ✓';
+        setTimeout(() => { cp.textContent = orig; }, 900);
+      });
+    })();
+  </script>
+</body>
+</html>
