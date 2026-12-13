@@ -83,8 +83,18 @@ impl HostLink {
     /// [`Failure::Unreachable`] before the method's request is written (nothing was sent), [`Failure::NoAnswer`] once the write has
     /// begun (it may have been). The host gets [`failure_answer`]; the raw error goes to the error log only. An error the daemon itself
     /// answered with is passed on as its message, as before.
+    ///
+    /// At most [`ATTEMPTS`] attempts in all, [`RETRY_PAUSES`] apart, and only after [`Failure::Unreachable`], that is before any byte
+    /// of the method's request was written (`specs/154` §5.2): those stages start no job. Once the write has begun nothing is retried.
     pub fn call_within(&self, method: &str, args: &Value, wait: Duration) -> Result<Value, String> {
-        self.attempt(method, args, wait).map_err(|e| match e {
+        let mut tries = 1;
+        let mut result = self.attempt(method, args, wait);
+        while matches!(result, Err(CallError::Failed(Failure::Unreachable, ..))) && tries < ATTEMPTS {
+            std::thread::sleep(RETRY_PAUSES[tries - 1]);
+            tries += 1;
+            result = self.attempt(method, args, wait);
+        }
+        result.map_err(|e| match e {
             CallError::Answered(message) => message,
             CallError::Failed(f, phase, detail) => {
                 if f != Failure::NotRunning {
@@ -102,9 +112,10 @@ impl HostLink {
             CallError::Failed(f, "connect", e.to_string())
         })?;
         let before = |e: ClientError| CallError::Failed(Failure::Unreachable, "handshake", e.to_string());
-        c.set_read_timeout(Some(wait)).map_err(|e| before(e.into()))?;
+        c.set_read_timeout(Some(wait.min(PRE_WRITE_WAIT))).map_err(|e| before(e.into()))?;
         let token = c.issue_token(Scope::Host).map_err(before)?;
         c.hello(&token).map_err(before)?;
+        c.set_read_timeout(Some(wait)).map_err(|e| before(e.into()))?;
         let mut p = args.as_object().cloned().unwrap_or_default();
         p.insert("session".into(), json!(self.session));
         p.insert("tool".into(), json!(*self.tool.lock().unwrap()));
@@ -116,6 +127,16 @@ impl HostLink {
         })
     }
 }
+
+/// How many times [`HostLink::call_within`] tries a call whose failure came before the method's request was written (`specs/154` §5.2).
+pub const ATTEMPTS: usize = 3;
+/// The pauses before the second and the third attempt.
+const RETRY_PAUSES: [Duration; 2] = [Duration::from_millis(250), Duration::from_secs(1)];
+/// The read timeout of the stages before the write (`auth.issue`, `hello`), so three attempts cannot stack three long waits.
+const PRE_WRITE_WAIT: Duration = Duration::from_secs(5);
+
+/// The methods whose first call starts work the host learns the id of only from the answer (`specs/154` §5.2).
+const ASK_METHODS: [&str; 2] = ["host.ask_family", "host.review"];
 
 /// Why one call failed: the daemon's own error message, or a [`Failure`] with its stage and the raw error (for the log only).
 enum CallError {
@@ -181,6 +202,10 @@ pub fn failure_text(f: Failure, method: &str, workspace: &str, wait: Duration) -
         Failure::Unreachable => (
             "Delphi seems to be running, but it did not accept the connection. Nothing was sent.".to_string(),
             format!("Ask the operator to run `delphi daemon status` in a terminal; if it says stopped, `{}`.", start_command(workspace)),
+        ),
+        Failure::NoAnswer if ASK_METHODS.contains(&method) => (
+            format!("Delphi did not answer within {} seconds. It may still be preparing this question and may start it and spend tokens on it; nothing here can stop it without its id.", wait.as_secs()),
+            "Do not ask again yet: a second ask may start a second set of jobs. Tell the operator; they can run `delphi status` in a terminal to see what is running.".to_string(),
         ),
         Failure::NoAnswer => {
             let text = format!("Delphi did not answer within {} seconds. It may have received this request.", wait.as_secs());
@@ -343,8 +368,12 @@ mod tests {
         for m in READ_ONLY_METHODS {
             assert_eq!(failure_text(Failure::NoAnswer, m, "w", w).1, "Try once more; if it keeps happening, ask the operator to run `delphi status`.", "{m}");
         }
-        for m in ["host.propose_note", "host.ask_family", "host.review", "host.request_council", "host.cancel_job", "host.handoff_put", "host.something_new"] {
+        for m in ["host.propose_note", "host.request_council", "host.cancel_job", "host.handoff_put", "host.something_new"] {
             assert!(failure_text(Failure::NoAnswer, m, "w", w).1.starts_with("Do not send this again: Delphi may already be acting on it."), "{m}");
+        }
+        // The ask's own, stricter `next` (`specs/154` §5.2, A1).
+        for m in ["host.ask_family", "host.review"] {
+            assert!(failure_text(Failure::NoAnswer, m, "w", w).1.starts_with("Do not ask again yet: a second ask may start a second set of jobs."), "{m}");
         }
     }
 
@@ -363,5 +392,86 @@ mod tests {
                 }
             }
         }
+    }
+
+    // ---- specs/154 A1: a retry only before the request is written ----
+
+    use std::io::{BufReader, Write};
+    use std::os::unix::net::UnixStream;
+
+    /// AC-A1b: a call is retried only before the method's write, at most three attempts in all; a failure once the write began is
+    /// never retried, and the ask's own `no_answer` text reaches the host with no `os error`.
+    #[test]
+    fn ac_a1b_only_a_failure_before_the_write_is_retried_and_at_most_three_times() {
+        let ask = |sock: &Path, wait: Duration| HostLink::at(sock.to_path_buf(), Path::new("/x")).call_within("host.ask_family", &json!({"question": "q"}), wait);
+        let drop_in_hello = |r: &mut BufReader<UnixStream>, w: &mut UnixStream| {
+            answer(r, w, json!({"token": "t"}));
+            let mut l = String::new();
+            let _ = r.read_line(&mut l);
+        };
+
+        let (_d, sock, seen) = fake_peer(move |i, mut r, mut w, got| {
+            if i < 2 {
+                return drop_in_hello(&mut r, &mut w);
+            }
+            handshake(&mut r, &mut w);
+            let mut line = String::new();
+            let _ = r.read_line(&mut line);
+            got.extend_from_slice(line.as_bytes());
+            let id = serde_json::from_str::<Value>(&line).unwrap()["id"].clone();
+            let _ = writeln!(w, "{}", json!({"jsonrpc": "2.0", "id": id, "result": {"ask_id": "t_0001", "status": "working"}}));
+        });
+        assert_eq!(ask(&sock, Duration::from_secs(5)).unwrap()["ask_id"], "t_0001", "the third attempt succeeds");
+        std::thread::sleep(Duration::from_millis(50));
+        assert_eq!((seen.connections(), seen.requests()), (3, 1));
+
+        let (_d, sock, seen) = fake_peer(move |_, mut r, mut w, _| drop_in_hello(&mut r, &mut w));
+        json_line(&ask(&sock, Duration::from_secs(5)).unwrap_err(), "daemon_unreachable", "no");
+        std::thread::sleep(Duration::from_millis(50));
+        assert_eq!((seen.connections(), seen.requests()), (ATTEMPTS, 0), "exactly three attempts, and no method request arrived");
+
+        let (_d, sock, seen) = fake_peer(|_, mut r, mut w, got| {
+            handshake(&mut r, &mut w);
+            let mut b = [0u8; 10];
+            if r.read_exact(&mut b).is_ok() {
+                got.extend_from_slice(&b);
+            }
+        });
+        let e = ask(&sock, Duration::from_secs(5)).unwrap_err();
+        let v = json_line(&e, "daemon_no_answer", "maybe");
+        assert_eq!(v["text"], "Delphi did not answer within 5 seconds. It may still be preparing this question and may start it and spend tokens on it; nothing here can stop it without its id.");
+        assert_eq!(v["next"], "Do not ask again yet: a second ask may start a second set of jobs. Tell the operator; they can run `delphi status` in a terminal to see what is running.");
+        std::thread::sleep(Duration::from_millis(50));
+        assert_eq!((seen.connections(), seen.requests()), (1, 1), "one partial request, no second connection");
+
+        let (_d, sock, seen) = fake_peer(|_, mut r, mut w, got| {
+            handshake(&mut r, &mut w);
+            let _ = r.read_until(b'\n', got);
+            let mut rest = Vec::new();
+            let _ = r.read_to_end(&mut rest);
+        });
+        json_line(&ask(&sock, Duration::from_secs(1)).unwrap_err(), "daemon_no_answer", "maybe");
+        std::thread::sleep(Duration::from_millis(50));
+        assert_eq!((seen.connections(), seen.requests()), (1, 1), "exactly one request, counted at the peer");
+        assert!(String::from_utf8_lossy(&seen.0.lock().unwrap()[0]).contains("\"host.ask_family\""));
+    }
+
+    /// AC-A1b (pre-write wait): a peer that never answers `hello` costs at most the short pre-write wait per attempt, not the call's
+    /// own long wait, and the review's first call gets the ask's text too.
+    #[test]
+    fn ac_a1b_the_stages_before_the_write_use_the_short_wait() {
+        let (_d, sock, seen) = fake_peer(|_, mut r, mut w, _| {
+            answer(&mut r, &mut w, json!({"token": "t"}));
+            let mut rest = Vec::new();
+            let _ = r.read_to_end(&mut rest);
+        });
+        let t0 = std::time::Instant::now();
+        let link = HostLink::at(sock, Path::new("/x"));
+        json_line(&link.call_within("host.review", &json!({}), Duration::from_secs(80)).unwrap_err(), "daemon_unreachable", "no");
+        let took = t0.elapsed();
+        assert!(took < Duration::from_secs(25), "three short waits and two pauses, not three 80 s waits: {took:?}");
+        std::thread::sleep(Duration::from_millis(50));
+        assert_eq!((seen.connections(), seen.requests()), (ATTEMPTS, 0));
+        assert!(failure_text(Failure::NoAnswer, "host.review", "", Duration::from_secs(80)).0.contains("may still be preparing this question"));
     }
 }

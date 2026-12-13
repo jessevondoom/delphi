@@ -40,8 +40,9 @@ const SLOW_WAIT: Duration = Duration::from_secs(80);
 /// first reports an error to the host while the daemon carries on, and for a foreign seat goes on spending.
 fn socket_wait(method: &str) -> Duration {
     match method {
-        // Spec 104 §2, §12 A1: `host.ask_family` hands back its id at once (the quick wait); `host.ask_result` may hold 25 s.
-        "host.ask_result" | "host.request_help" | "host.help_result" | "host.council_result" | "host.research_result" | "host.council_brief" | "host.council_status" | "host.record_research" | "host.capture_source" | "host.request_research" => SLOW_WAIT,
+        // `host.ask_result` may hold 25 s. `host.ask_family` and `host.review` read and batch the diff before they hand back the id
+        // (`specs/154` §5.1), so the socket must outlast that work.
+        "host.ask_family" | "host.review" | "host.ask_result" | "host.request_help" | "host.help_result" | "host.council_result" | "host.research_result" | "host.council_brief" | "host.council_status" | "host.record_research" | "host.capture_source" | "host.request_research" => SLOW_WAIT,
         _ => QUICK_WAIT,
     }
 }
@@ -2050,14 +2051,15 @@ mod tests {
     }
 
     /// `specs/098` §6.2, `specs/089` P7: the socket outlasts the daemon's own wait for every method that waits there. The daemon's
-    /// waits are 45 s (a help request) and 25 s (a Panel brief or status, a result read with `wait`, `ask_result`). `ask_family` hands
-    /// back its id at once (`specs/104` §12 A1), so it takes the quick wait.
+    /// waits are 45 s (a help request) and 25 s (a Panel brief or status, a result read with `wait`, `ask_result`). `specs/154`
+    /// AC-A1a: `ask_family` and `review` take the slow wait too, since the daemon reads and batches the diff before the id exists.
     #[test]
     fn the_socket_outlasts_the_daemons_own_wait_for_every_method_that_waits() {
-        for m in ["host.ask_result", "host.request_help", "host.help_result", "host.council_result", "host.research_result", "host.council_brief", "host.council_status", "host.record_research", "host.capture_source"] {
+        assert_eq!((socket_wait("host.ask_family"), socket_wait("host.review")), (SLOW_WAIT, SLOW_WAIT), "AC-A1a");
+        for m in ["host.ask_family", "host.review", "host.ask_result", "host.request_help", "host.help_result", "host.council_result", "host.research_result", "host.council_brief", "host.council_status", "host.record_research", "host.capture_source"] {
             assert!(socket_wait(m) > Duration::from_secs(45), "{m}");
         }
-        for m in ["host.ask_family", "host.review", "host.propose_note", "host.council_open", "host.council_submit", "host.request_council", "host.cancel_job"] {
+        for m in ["host.propose_note", "host.council_open", "host.council_submit", "host.request_council", "host.cancel_job"] {
             assert_eq!(socket_wait(m), QUICK_WAIT, "{m}");
         }
     }
