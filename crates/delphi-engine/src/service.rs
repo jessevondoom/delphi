@@ -7244,7 +7244,7 @@ impl Extension for ServiceExt {
             }
             // `specs/138b` §2.2 P3 item 4: an app session's state reads show the mission the app reopened.
             let params = svc.app_scoped(&method, params, ctx.scope);
-            Some(match method.as_str() {
+            let out = match method.as_str() {
                 "mission.open" => match need_console(&ctx) {
                     Err(e) => Err(e),
                     Ok(()) => svc.mission_at(params["mission_id"].as_str(), params["cwd"].as_str()).await.inspect(|m| { let (svc, m) = (svc.clone(), m.clone()); tokio::spawn(async move { svc.research_nudge(&m).await }); }).map(|m| json!({"mission_id": m.id, "budget": EngineService::budget_json(&m), "mode": svc.engine.broker.mode().as_str(), "recovery": svc.recovery_json(&m.id)})),
@@ -7313,10 +7313,7 @@ impl Extension for ServiceExt {
                 "projects.list" => svc.projects_list(ctx).await,
                 "history.view" => svc.history_view(params, ctx).await,
                 // `specs/138b` §2.2 P1: the app's owed list (`read`) and the mission notebook (`private`), the app scope's alone.
-                "app.owed_list" => {
-                    let out = svc.app_owed_list(params, ctx).await;
-                    svc.app_cache_flags(ctx.scope, out).await
-                }
+                "app.owed_list" => svc.app_owed_list(params, ctx).await,
                 "app.connect_status" => svc.app_connect_status(params, ctx).await,
                 "app.connect_plan" => svc.app_connect_plan(params, ctx).await,
                 "app.notes_get" => svc.app_notes_get(params, ctx).await,
@@ -7399,14 +7396,8 @@ impl Extension for ServiceExt {
                 "kb.get" => svc.kb_get(params).await,
                 "kb.open" => svc.kb_open(params, ctx).await,
                 "kb.allows" => svc.kb_allows(params, ctx).await,
-                "observe.snapshot" => {
-                    let out = svc.observe_snapshot(params, ctx.scope).await;
-                    svc.app_cache_flags(ctx.scope, out).await
-                }
-                "observe.state" => {
-                    let out = svc.observe_state(params, ctx.scope).await;
-                    svc.app_cache_flags(ctx.scope, out).await
-                }
+                "observe.snapshot" => svc.observe_snapshot(params, ctx.scope).await,
+                "observe.state" => svc.observe_state(params, ctx.scope).await,
                 "kb.index" => svc.kb_index(ctx).await,
                 "xenia.quarantine" => svc.xenia_quarantine(params, ctx).await,
                 "xenia.status" => svc.xenia_status(params, ctx).await,
@@ -7414,16 +7405,10 @@ impl Extension for ServiceExt {
                 "xenia.attest.decide" => svc.xenia_attest_decide(params, ctx).await,
                 "xenia.admin.prepare" => svc.xenia_admin_prepare(params, ctx).await,
                 "xenia.admin.decide" => svc.xenia_admin_decide(params, ctx).await,
-                "approval.list" => {
-                    let out = Ok(svc.pending_json_for(ctx.scope));
-                    svc.app_cache_flags(ctx.scope, out).await
-                }
+                "approval.list" => Ok(svc.pending_json_for(ctx.scope)),
                 "approval.resolve" => svc.approval_resolve(params, ctx),
                 "approval.relay_resolve" => svc.approval_relay_resolve(params, ctx),
-                "usage.get" => {
-                    let out = svc.usage_get(params).await;
-                    svc.app_cache_flags(ctx.scope, out).await
-                }
+                "usage.get" => svc.usage_get(params).await,
                 "models.get" => svc.models_get(),
                 "budget.get" => svc.mission(params["mission_id"].as_str()).await.map(|m| EngineService::budget_json(&m)),
                 "budget.set" => svc.budget_set(params, ctx).await,
@@ -7439,10 +7424,7 @@ impl Extension for ServiceExt {
                     svc.engine.broker.set_mode(mode);
                     Ok(json!({"mode": mode.as_str()}))
                 })(),
-                "session.snapshot" => {
-                    let out = svc.snapshot(params, ctx.scope).await;
-                    svc.app_cache_flags(ctx.scope, out).await
-                }
+                "session.snapshot" => svc.snapshot(params, ctx.scope).await,
                 "org.view" => svc.org_view(&ctx),
                 "org.action" => svc.org_action(params, ctx).await,
                 "org.trust" => svc.org_trust(params, ctx).await,
@@ -7460,7 +7442,9 @@ impl Extension for ServiceExt {
                 "retro.withdraw" => svc.retro_withdraw(params, ctx).await,
                 "ratify.reject" => svc.ratify_change(params, ctx, true).await,
                 _ => return None,
-            })
+            };
+            // `specs/138a` §14.2 item 2 (slice K2): the app's replies to the narrator-scope reads it caches carry each row's private flag.
+            Some(if crate::app_cache::FLAGGED_READS.contains(&method.as_str()) { svc.app_cache_flags(ctx.scope, out).await } else { out })
         })
     }
 }
@@ -14038,7 +14022,7 @@ mod tests {
         }
         for i in items {
             let keys: Vec<&str> = i.as_object().unwrap().keys().map(String::as_str).collect();
-            assert_eq!(keys, ["age_secs", "at", "count", "id", "kind", "label"], "{i}");
+            assert_eq!(keys, ["age_secs", "at", "cache_private", "count", "id", "kind", "label"], "{i}");
         }
         assert_eq!(f.model.requests().len(), before, "reading the list called no model");
         assert!(svc.briefs.lock().unwrap().inflight.is_empty(), "and started no brief");

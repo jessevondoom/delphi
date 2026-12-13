@@ -221,8 +221,8 @@ fn labelled(m: &serde_json::Map<String, Value>) -> bool {
 /// Flag the rows of a narrator-scope reply the app caches (§14.2 item 2; slice K2): every object below the top with words, or naming a
 /// task or a card, gets
 /// `cache_private`, true when its text came from a task (or session) holding the private-read mark of `specs/103` §4.1 (by the task it or
-/// a row around it names, with the task's recorded ancestors and its session, [`crate::private_read::task_scope`]; a card by
-/// [`crate::private_read::card_withheld`]), when it names no task and any task of `mission` holds the mark ([`Marks::session`]), or when it
+/// a row around it names, with the task's recorded ancestors and its session, [`crate::private_read::task_scope`], asked under the
+/// mission and under any mission as the relay asks of a card), when it names no task and any task of `mission` holds the mark ([`Marks::session`]), or when it
 /// carries a private label. A mark record that cannot be read is a mark (fail closed). Non-text fields stay, so the app still draws the
 /// structure; a private row's fields below it are not flagged again. The top level's own fields with words are listed in
 /// `cache_private_keys` when private, since they belong to no row. Reads only.
@@ -251,12 +251,13 @@ fn walk(ws: &Path, mission: Option<&str>, session: bool, v: &mut Value, task: Op
             let task = m.get("task_id").and_then(Value::as_str).filter(|t| !t.is_empty()).map(str::to_string).or(task);
             // A row with words, or one that names a task or a card (its ids are a private row's daemon ids when it is private).
             if m.iter().any(|(k, x)| words(k, x)) || m.contains_key("task_id") || m.contains_key("approval_id") {
-                let card = m.get("approval_id").and_then(Value::as_str).is_some_and(|id| crate::private_read::card_withheld(ws, id, task.as_deref().unwrap_or("")));
+                // The task's mark under this mission and, as a card that names no mission is asked on the relay, under any mission.
+                let held = |mission: Option<&str>, t: &str| !crate::private_read::stream_text_can_go(&crate::private_read::task_scope(ws, mission, t).state);
                 let by_task = match &task {
-                    Some(t) => !crate::private_read::stream_text_can_go(&crate::private_read::task_scope(ws, mission, t).state),
+                    Some(t) => held(mission, t) || held(None, t),
                     None => session,
                 };
-                let private = labelled(m) || card || by_task;
+                let private = labelled(m) || by_task;
                 m.insert("cache_private".into(), json!(private));
                 if private {
                     return;

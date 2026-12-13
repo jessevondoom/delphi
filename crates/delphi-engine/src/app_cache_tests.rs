@@ -187,7 +187,7 @@ fn spec_138a_ac_23_a_session_is_marked_by_its_tasks_and_by_a_record_that_cannot_
 }
 
 /// `specs/138a` AC-21 (slice K2): a card of `approval.list` raised by a private-read task is flagged private by the relay's own test
-/// (`private_read::card_withheld`); a card of another task is not; and a card with words and no task is held by the session's mark.
+/// (`private_read::task_scope`, as the relay asks of a card); a card of another task is not; and a card with words and no task is held by the session's mark.
 #[test]
 fn spec_138a_ac_21_approval_cards_of_a_private_read_task_are_flagged() {
     let d = tempfile::tempdir().unwrap();
