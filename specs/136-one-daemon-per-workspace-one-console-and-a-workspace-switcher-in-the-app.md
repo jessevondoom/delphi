@@ -550,7 +550,7 @@ These are not edits to §3.2; S2 meets them, and its pull request shows where.
 
 ## 13. Amendment 136-A2 (2026-12-13): the seat is a console's only
 
-**Status: approved** by the operator on 2026-12-13 (PR #1187), in their words: "1186 and 1187 are approved, merge them." The design's cross-family read (t_0001) is folded into 138a-A2; a read of this text was attempted and did not run (a socket timeout), so the approval stands on the operator's words. Asked for by the operator on 2026-12-13 in a live review of the app with the architect; written by the architect in the host session that holds the operator's turn. Spec 136 keeps its approval, and so does §12. It is the other half of `specs/138a` amendment 138a-A2 (§13 there), which removes the seat from the app. The operator's words: "the "drive/release" and general overall connectivity introduces a lot of friction and not a lot of gain [...] a user generally wouldn't think that when they have a half dozen sessions or threads in claude code all talking to delphi that they'd need exclusivity because they're suddenly working in an app." Under `specs/153` it needs a cross-family read before approval; the design's read (t_0001, 2026-12-13, verdict *changes*) is folded into 138a-A2 §13.9.
+**Status: approved** by the operator on 2026-12-13 (PR #1187), in their words: "1186 and 1187 are approved, merge them." The design's cross-family read (t_0001) is folded into `specs/138a` §13; a read of this text was attempted and did not run (a socket timeout), so the approval stands on the operator's words. Asked for by the operator on 2026-12-13 in a live review of the app with the architect; written by the architect in the host session that holds the operator's turn. Spec 136 keeps its approval, and so does §12. It is the other half of the amendment in `specs/138a` §13, which removes the seat from the app. The operator's words: "the "drive/release" and general overall connectivity introduces a lot of friction and not a lot of gain [...] a user generally wouldn't think that when they have a half dozen sessions or threads in claude code all talking to delphi that they'd need exclusivity because they're suddenly working in an app." Under `specs/153` it needs a cross-family read before approval; the design's read (t_0001, 2026-12-13, verdict *changes*) is folded into `specs/138a` §13.9.
 
 ### 13.1 The change
 
@@ -558,15 +558,15 @@ These are not edits to §3.2; S2 meets them, and its pull request shows where.
 
 1. **Only console instances hold or contend for the seat.** 136-A1 F3 (§3.2 item 2) applies to the app socket for every key, as first written: a `hello` on the app socket carrying `driver` or `take` is refused `driver_not_allowed`, `control` or not. The change 138a §2.5 made to F3 is withdrawn.
 2. **AC-20(a) returns** to refusing `driver` on the app socket, for every key.
-3. **F4's seat-required list (§12.2 item 1, `seat::SEAT_ONLY` and `seat::FENCED`)** holds no `app.*` method. App turns are ordered per mission by 138a-A2 §13.2 item 2, not by the seat's generation.
+3. **F4's seat-required list (§12.2 item 1, `seat::SEAT_ONLY` and `seat::FENCED`)** holds no `app.*` method. App turns are ordered per mission by `specs/138a` §13 §13.2 item 2, not by the seat's generation.
 4. **§3.2 item 4 and item 5** no longer name the app as a holder or a taker: a console refused because "the desktop app is driving" cannot happen, and the app has no "Take over".
-5. **A console holding the seat does not refuse the app**, and the app never makes a console use `--take`. A turn the app sends while a console drives is shown on that console as one line (138a-A2 §13.2 item 4).
+5. **A console holding the seat does not refuse the app**, and the app never makes a console use `--take`. A turn the app sends while a console drives is shown on that console as one line (`specs/138a` §13 §13.2 item 4).
 
 Nothing else in §3.2 changes. A console keeps the seat against other consoles until spec 146 retires the full-screen console; whether `delphi chat` keeps a seat is left to spec 146.
 
 ### 13.2 Authority
 
-136-A2 adds no authority. It removes a coordination rule from one client (the app) and restores a refusal (F3) for it. The app's turns keep every check `task.submit` has, and their order is kept by 138a-A2.
+136-A2 adds no authority. It removes a coordination rule from one client (the app) and restores a refusal (F3) for it. The app's turns keep every check `task.submit` has, and their order is kept by `specs/138a` §13.
 
 ### 13.3 Acceptance criteria and slice
 

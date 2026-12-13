@@ -222,7 +222,7 @@
   "schema_version": 1,
   "source": {
     "path": "specs/136-one-daemon-per-workspace-one-console-and-a-workspace-switcher-in-the-app.md",
-    "sha256": "b5b1423fd55cc639ea17d42cb327f31a32a4fca27c5bfc49010a40b1ffee5956"
+    "sha256": "7ac36ecf6c88432795395d538191cd2b6f8258d86b8c479fa54cc6f7f6290f33"
   },
   "source_status_at_hash": {
     "line": {
@@ -235,7 +235,7 @@
       },
       "text": "status: approved   # by the operator on 2026-12-01: \"yes both 137 ans 136 are approved\"; the Council review on the record (t_0005) followed, and its changes are applied in §10"
     },
-    "sha256": "b5b1423fd55cc639ea17d42cb327f31a32a4fca27c5bfc49010a40b1ffee5956",
+    "sha256": "7ac36ecf6c88432795395d538191cd2b6f8258d86b8c479fa54cc6f7f6290f33",
     "word": "approved"
   },
   "spec": {
