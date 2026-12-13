@@ -70,6 +70,11 @@
       "type": "string",
       "minLength": 1
     },
+    "source_mission": {
+      "type": "string",
+      "minLength": 1,
+      "description": "The provenance key (spec 001 section 5) the frontmatter check requires; the same value as mission."
+    },
     "session_id": {
       "type": "string",
       "minLength": 1
