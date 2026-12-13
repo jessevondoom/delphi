@@ -343,12 +343,54 @@
       "line": 999,
       "number": "16.4",
       "title": "Review"
+    },
+    {
+      "level": 2,
+      "line": 1003,
+      "number": "17",
+      "title": "Amendment 146-A6 (draft, 2026-12-13): five console acts the checklist missed"
+    },
+    {
+      "level": 3,
+      "line": 1010,
+      "number": "17.1",
+      "title": "The corrections"
+    },
+    {
+      "level": 3,
+      "line": 1036,
+      "number": "17.2",
+      "title": "R1 also fixes chat's stale hints"
+    },
+    {
+      "level": 3,
+      "line": 1040,
+      "number": "17.3",
+      "title": "Slices"
+    },
+    {
+      "level": 3,
+      "line": 1051,
+      "number": "17.4",
+      "title": "Acceptance criteria"
+    },
+    {
+      "level": 3,
+      "line": 1067,
+      "number": "17.5",
+      "title": "Options considered"
+    },
+    {
+      "level": 3,
+      "line": 1073,
+      "number": "17.6",
+      "title": "Review"
     }
   ],
   "schema_version": 1,
   "source": {
     "path": "specs/146-retire-the-ink-console-delphi-opens-the-app-and-delphi-chat-is-a-line-mode-terminal.md",
-    "sha256": "b5acc75f61efe3bf7f0995d40c56280d7816bc2dab5c16e8d524da55fbdea9a8"
+    "sha256": "50d2b56c797e7688fbf2cba26d9a5c195acd3449a7d3833978481deebbd983b3"
   },
   "source_status_at_hash": {
     "line": {
@@ -361,7 +403,7 @@
       },
       "text": "status: approved"
     },
-    "sha256": "b5acc75f61efe3bf7f0995d40c56280d7816bc2dab5c16e8d524da55fbdea9a8",
+    "sha256": "50d2b56c797e7688fbf2cba26d9a5c195acd3449a7d3833978481deebbd983b3",
     "word": "approved"
   },
   "spec": {

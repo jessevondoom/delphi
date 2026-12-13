@@ -999,3 +999,78 @@ The operator approved it and asked for red-team passes. It is read in the same c
 ### 16.4 Review
 
 A cross-family red-team read of this text with 138b-A7 (ask `t_0012`, 2026-12-12) found no P0 in it. Its P2 on row 12 is answered in §16.1 item 1: the exception is explicit and scoped, and the test must show the whole reply. Rows 40 and 53 stay open until P8 and P9 merge with their tests.
+
+## 17. Amendment 146-A6 (draft, 2026-12-13): five console acts the checklist missed
+
+**Status: draft.**
+- **Source.** A coverage audit of `ui/src` against the terminal and the app, run by the investigator on 2026-12-13 at main (finding `is-every-operator-action-of-the-ink-console-ui-covered-by-th`), found five acts that §5.1 and the ledger do not list.
+- **The operator's rulings,** 2026-12-13: "merge 1197 and follow your recommendation". The recommendation was to build four and drop one, as below.
+- **Scope.** As in §12 to §16, sections 1 to 11 are not edited: where they differ, this section's text governs.
+
+### 17.1 The corrections
+
+The ledger gains rows 67 to 71 when this is approved.
+
+1. **Row 45 is corrected.**
+   - It counts `/mcp` as covered by `delphi mcp --check`, but that only reads the host's plugin state.
+   - The console's `/mcp on|off` calls `mcp.set`, which edits `[mcp] enabled` in `config.toml` (`crates/delphi-engine/src/host_rpc.rs` ~166-178). Today nothing else sets it except a hand edit.
+   - Row 45 keeps `delphi connectors` and `delphi mcp --check`. The switch becomes row 67.
+2. **Row 67** (`/mcp on|off`): terminal, slice G1.
+   - `delphi mcp --enable on|off` calls `mcp.set` through the daemon, or edits `[mcp] enabled` under the registry lock when no daemon runs. It prints the new state.
+   - `delphi mcp --check` is unchanged.
+3. **Row 68** (refresh a cached search page, the console's `r` in `ui/src/pages.ts` ~270): terminal, slice G2.
+   - `delphi pages search <query> --refresh` asks `pages.refresh` for that query instead of serving the cached page.
+   - Without `--refresh`, nothing changes.
+4. **Row 69** (allow every seen amber card at once, the console's `a` after a confirm, `ui/src/inbox.ts` ~108-113): dropped.
+   - This matches row 66, whose bulk answers 146-A1 dropped.
+   - Chat and the app answer one card at a time.
+5. **Row 70** (the `answer.accepted` learning signal): app, slice G3.
+   - The console sends `answer.accept` when the operator pins or exports a reply (`ui/src/app.tsx` ~190, ~317, ~334). Its handler is the only writer of `answer.accepted` (`service.rs` ~5709-5724), which `learn.rs` reads (~789).
+   - The app's `app.notes_pin` and `app.export` (138b P4a) append the same `answer.accepted` event, with the same fields and the same once-per-answer rule, so that role learning keeps its signal after R1.
+   - Nothing new is granted. The app methods already hold the act; this adds only the event they record.
+6. **Row 71** (spec 102's first-run history notice, item 7, "in the console"): chat, slice G4.
+   - The console calls `history.notice` once after a yes (`ui/src/app.tsx` ~202). After R1, `delphi chat` calls it on attach, and prints the notice once, under the same once-only rule.
+   - The app may show it too; that is not required here.
+   - This keeps spec 102 item 7 true once the console is gone. "The console" in that item reads as "the terminal console, `delphi chat`".
+
+### 17.2 R1 also fixes chat's stale hints
+
+`NOT_IN_CHAT` (`crates/delphi/src/chat.rs` ~298-308) sends `/pin`, `/notes`, `/follow` and `/resume-host` to `delphi chat --full-screen`, which R1 deletes. Its `/export` hint names `delphi sessions --full`, which prints and does not export. R1 rewrites each hint to name the app screen or the terminal command that does the act (rows 31, 37, 38, 44 and 48). A test holds each hint to a real command or app screen.
+
+### 17.3 Slices
+
+| Slice | Criteria closed | Files | Lines (est.) | Hours | Depends on | Blocked by |
+| :-- | :-- | :-- | :-- | :-- | :-- | :-- |
+| G1 | AC-A6-1 | `crates/delphi/src/main.rs` (`CMDS`), the `mcp` command's module, generated `docs/reference/` | 120 | 1-2 | none | none |
+| G2 | AC-A6-2 | `crates/delphi/src/pages_cmd.rs`, generated `docs/reference/` | 80 | 1 | none | none |
+| G3 | AC-A6-3 | `crates/delphi-engine/src/service.rs` (the P4a pin and export handlers), their tests | 120 | 1-2 | none | none |
+| G4 | AC-A6-4 | `crates/delphi/src/chat.rs` (attach), its tests | 80 | 1 | none | none |
+
+They may go in one same-spec bundle. Four slices take the cross-family review (AGENTS.md). G3 is the riskiest, since it touches learning input, so it goes last. R1 waits on all four, and §12.3's list gains them.
+
+### 17.4 Acceptance criteria
+
+- **AC-A6-1.**
+  - `delphi mcp --enable off` then `on`, on a scratch home with and without a daemon, sets `[mcp] enabled` and prints the state.
+  - A value other than `on` or `off` is refused.
+  - Inside an agent seat it is refused, as `mcp.set` is.
+- **AC-A6-2.**
+  - With a fake page cache, `delphi pages search q --refresh` calls `pages.refresh` for `q` and not `pages.search`. Without the flag, the cached page is served.
+- **AC-A6-3.**
+  - A pin through `app.notes_pin` and an export through `app.export` each append exactly one `answer.accepted` event per answer, with the console's fields. A second pin of the same answer appends none.
+  - `learn.rs`'s reader counts both.
+  - A refused pin (unbound, private without `private`) appends nothing.
+- **AC-A6-4.**
+  - On a home where the history question was answered yes and the notice was never shown, the first `delphi chat` attach prints the notice and marks it shown. The second prints nothing.
+  - A home with history off prints nothing.
+
+### 17.5 Options considered
+
+- **Build all five.** Bulk allow would add a bulk answer path to chat or the app, which 146-A1 declined for row 66, and a wider act for one keystroke. Rejected.
+- **Drop all five, with hand edits as the fallback.** It would lose the learning signal silently (row 70) and break spec 102 item 7 (row 71). Rejected.
+- **Chosen: build four small terminal or event paths, and drop bulk allow.**
+
+### 17.6 Review
+
+A cross-family red-team read is owed before approval.
+
