@@ -28,159 +28,171 @@
     },
     {
       "level": 2,
-      "line": 53,
+      "line": 54,
       "number": "2",
-      "title": "Fix 1: install without `gh`"
+      "title": "Fix 1: install without `gh`, and never run what is not checked"
     },
     {
       "level": 3,
-      "line": 55,
+      "line": 56,
       "number": "2.1",
       "title": "Behaviour"
     },
     {
       "level": 3,
-      "line": 92,
+      "line": 97,
       "number": "2.2",
       "title": "What the tester reads (plain words; the exact strings are fixed by tests)"
     },
     {
       "level": 3,
-      "line": 112,
+      "line": 119,
       "number": "2.3",
       "title": "The trust question"
     },
     {
       "level": 2,
-      "line": 131,
+      "line": 135,
       "number": "3",
       "title": "Fix 2: answers that say what to do when the daemon cannot be reached"
     },
     {
       "level": 3,
-      "line": 133,
+      "line": 137,
       "number": "3.1",
-      "title": "Three cases, told apart"
+      "title": "Cases, told apart by stage"
     },
     {
       "level": 3,
-      "line": 143,
+      "line": 149,
       "number": "3.2",
       "title": "The shape"
     },
     {
       "level": 3,
-      "line": 158,
+      "line": 166,
       "number": "3.3",
       "title": "The authority line"
     },
     {
       "level": 2,
-      "line": 162,
+      "line": 170,
       "number": "4",
       "title": "Fix 3: a Claude-subscription-only setup that can research"
     },
     {
       "level": 3,
-      "line": 164,
+      "line": 172,
       "number": "4.1",
       "title": "Detection (one function, shared)"
     },
     {
       "level": 3,
-      "line": 173,
+      "line": 181,
       "number": "4.2",
       "title": "`delphi setup` offers the bridge"
     },
     {
       "level": 3,
-      "line": 189,
+      "line": 192,
       "number": "4.3",
       "title": "`delphi doctor` says it in one line"
     },
     {
+      "level": 3,
+      "line": 205,
+      "number": "4.4",
+      "title": "One gate for all three entry points"
+    },
+    {
       "level": 2,
-      "line": 202,
+      "line": 215,
       "number": "5",
       "title": "Fix 4: `ask_family` and `request_review` time out, and spend unseen"
     },
     {
       "level": 3,
-      "line": 204,
+      "line": 217,
       "number": "5.1",
       "title": "The right wait"
     },
     {
       "level": 3,
-      "line": 208,
+      "line": 221,
       "number": "5.2",
-      "title": "A bounded retry, only where a retry starts nothing"
+      "title": "A retry only before the request is written"
     },
     {
       "level": 3,
-      "line": 219,
+      "line": 232,
       "number": "5.3",
       "title": "What stays open"
     },
     {
       "level": 2,
-      "line": 223,
+      "line": 236,
       "number": "6",
       "title": "Fix 5: help texts that point the right way"
     },
     {
       "level": 2,
-      "line": 233,
+      "line": 246,
       "number": "7",
       "title": "Where this lives"
     },
     {
       "level": 2,
-      "line": 244,
+      "line": 258,
       "number": "8",
       "title": "Slices"
     },
     {
       "level": 2,
-      "line": 262,
+      "line": 276,
       "number": "9",
       "title": "Acceptance criteria"
     },
     {
       "level": 2,
-      "line": 288,
+      "line": 306,
       "number": "10",
       "title": "Open decisions"
     },
     {
       "level": 2,
-      "line": 308,
+      "line": 326,
       "number": "11",
-      "title": "Simpler alternative considered"
+      "title": "Simpler alternatives considered"
     },
     {
       "level": 2,
-      "line": 317,
+      "line": 337,
       "number": "12",
       "title": "Failure modes considered"
     },
     {
       "level": 2,
-      "line": 327,
+      "line": 350,
       "number": "13",
       "title": "Not verified"
     },
     {
       "level": 2,
-      "line": 345,
+      "line": 371,
       "number": "14",
       "title": "Review"
+    },
+    {
+      "level": 3,
+      "line": 373,
+      "number": "14.1",
+      "title": "Read t_0024 (2026-12-12)"
     }
   ],
   "schema_version": 1,
   "source": {
     "path": "specs/154-a-testers-first-step-install-without-gh-answers-that-say-what-to-do.md",
-    "sha256": "31f48f98fdb042a2f13123bffd4185f8e6fd36da4ef68dd969fa556470700aa7"
+    "sha256": "b314847c35ff8a740c87a93d83f03247b710a197e6412bc4b406ecd2fe5cf2c9"
   },
   "source_status_at_hash": {
     "line": {
@@ -193,7 +205,7 @@
       },
       "text": "status: draft"
     },
-    "sha256": "31f48f98fdb042a2f13123bffd4185f8e6fd36da4ef68dd969fa556470700aa7",
+    "sha256": "b314847c35ff8a740c87a93d83f03247b710a197e6412bc4b406ecd2fe5cf2c9",
     "word": "draft"
   },
   "spec": {
@@ -208,10 +220,10 @@
   "summary": {
     "kind": "quote",
     "span": {
-      "end": 1380,
+      "end": 1646,
       "end_line": 19,
       "line": 19,
-      "start": 1030
+      "start": 1296
     },
     "text": "The operator is about to invite more testers. Three code paths stop a new tester at the first step, a fourth costs them tokens without saying so, and five help texts point them the wrong way. This spec fixes those and nothing else. Making the desktop app the main interface is planned separately (specs 137, 138a/b, 146) and is not part of this spec."
   }
