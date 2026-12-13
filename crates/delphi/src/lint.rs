@@ -2509,14 +2509,14 @@ mod tests {
         assert!(any(&f, "row 22: `138b` is not a status"), "{f:?}");
     }
 
-    /// The statuses come from the spec's own text: the real spec 146 has rows 1 to 66, with the words of section 5.1 as §12.2 and
-    /// 146-A2 amend them; and the ledger in this repository passes the check.
+    /// The statuses come from the spec's own text: the real spec 146 has rows 1 to 71 (146-A6 §17.1 adds 67 to 71), with the words of
+    /// section 5.1 as §12.2 and 146-A2 amend them; and the ledger in this repository passes the check.
     #[test]
     fn spec_146_the_rows_and_their_statuses_are_read_from_the_spec_and_the_ledger_passes() {
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
         let path = fs::read_dir(root.join("specs")).unwrap().flatten().map(|e| e.path()).find(|p| p.file_name().unwrap().to_string_lossy().starts_with("146-")).unwrap();
         let spec = parity_spec(&fs::read_to_string(path).unwrap()).unwrap();
-        assert_eq!(spec.allowed.keys().copied().collect::<Vec<_>>(), (1..=66).collect::<Vec<_>>());
+        assert_eq!(spec.allowed.keys().copied().collect::<Vec<_>>(), (1..=71).collect::<Vec<_>>());
         let is = |n: u32, k: Kind| spec.allowed[&n].contains(&k);
         assert!(is(7, Kind::Terminal) && is(11, Kind::Terminal), "146-A2 keeps rows 7 and 11 at a terminal");
         assert!(!is(8, Kind::Terminal) && is(8, Kind::Gap), "row 8's terminal fallback is not its status");
@@ -2530,6 +2530,8 @@ mod tests {
         }
         assert_eq!(spec.allowed[&59], [Kind::Dropped].into());
         assert!(is(66, Kind::Dropped) && is(66, Kind::B138));
+        // 146-A6 §17.1: rows 67 and 68 at a terminal, 69 dropped, 70 in the app, 71 in chat.
+        assert!(is(67, Kind::Terminal) && is(68, Kind::Terminal) && is(69, Kind::Dropped) && is(70, Kind::App) && is(71, Kind::Chat), "{:?}", (67..=71).map(|n| &spec.allowed[&n]).collect::<Vec<_>>());
         assert_eq!(spec.rehearsal, [19, 33, 36, 39, 46, 51].into());
         assert_eq!(spec.live, [1, 2, 4, 5, 6, 14, 18, 42, 57].into());
         assert!(spec.halt.contains(&3) && spec.halt.contains(&43) && !spec.halt.contains(&19));

@@ -183,7 +183,7 @@ impl Pty {
         }
         let dup = |fd| unsafe { Stdio::from(OwnedFd::from_raw_fd(libc::dup(fd))) };
         let mut cmd = Command::new(DELPHI);
-        for k in ["SSH_CONNECTION", "SSH_CLIENT", "SSH_TTY", "DELPHI_SEAT", "DELPHI_BRIDGE_SOCKET", "DELPHI_BRIDGE_TOKEN", "DELPHI_APP"] {
+        for k in ["SSH_CONNECTION", "SSH_CLIENT", "SSH_TTY", "DELPHI_SEAT", "DELPHI_BRIDGE_SOCKET", "DELPHI_BRIDGE_TOKEN", "DELPHI_APP", "CLAUDECODE"] {
             cmd.env_remove(k);
         }
         cmd.args(args).env("DELPHI_E2E_KEY", KEY).env("TERM", "xterm-256color").env("DELPHI_NO_WINDOWS", "1").env_remove("NO_COLOR").env_remove("DELPHI_REDUCE_MOTION").env_remove("DELPHI_UI");
@@ -1298,4 +1298,40 @@ fn spec_146_t1_fix_a_long_reply_is_cut_saved_whole_and_more_prints_the_rest() {
     let saved = std::fs::read_to_string(dir.join("replies/t_0001.md")).unwrap();
     assert!(saved.contains("reply line 01") && saved.contains("reply line 30"), "saved whole:\n{saved}");
     let _ = on_a_terminal(&e.home, &["daemon", "stop", "--workspace", "line"]);
+}
+
+// ── Spec 146 §17 (146-A6) ────────────────────────────────────────────────────
+
+/// `[mcp] enabled` as `config.toml` says it now.
+fn mcp_enabled(ws: &Path) -> Option<bool> {
+    let text = std::fs::read_to_string(ws.join("config.toml")).unwrap();
+    toml::from_str::<toml::Table>(&text).unwrap().get("mcp").and_then(|m| m.get("enabled")).and_then(|v| v.as_bool())
+}
+
+/// AC-A6-1 (G1, row 67): `delphi mcp --enable off` then `on`, with a daemon, sets `[mcp] enabled` through `mcp.set` and prints the state
+/// the daemon reports; with the daemon stopped, `config.toml` is byte for byte unchanged and the message names the cures.
+#[test]
+fn spec_146_ac_a6_1_mcp_enable_sets_the_switch_through_the_daemon_and_fails_closed_without_one() {
+    let e = setup(vec![reply_text("unused")], 60);
+    let (code, out) = on_a_terminal(&e.home, &["daemon", "start", "--workspace", "line"]);
+    assert_eq!(code, 0, "{out}");
+    let (code, out) = on_a_terminal(&e.home, &["mcp", "--enable", "off", "--workspace", "line"]);
+    assert_eq!(code, 0, "{out}");
+    assert!(out.contains("host tools are off ([mcp] enabled = false"), "{out}");
+    assert_eq!(mcp_enabled(&e.ws), Some(false));
+    let (code, out) = on_a_terminal(&e.home, &["mcp", "--enable", "on", "--workspace", "line"]);
+    assert_eq!(code, 0, "{out}");
+    assert!(out.contains("host tools are on ([mcp] enabled = true"), "{out}");
+    assert_eq!(mcp_enabled(&e.ws), Some(true));
+    let (code, out) = on_a_terminal(&e.home, &["mcp", "--enable", "maybe", "--workspace", "line"]);
+    assert_eq!(code, 2, "{out}");
+    let (code, _) = on_a_terminal(&e.home, &["daemon", "stop", "--workspace", "line"]);
+    assert_eq!(code, 0);
+    let before = std::fs::read(e.ws.join("config.toml")).unwrap();
+    let (code, out) = on_a_terminal(&e.home, &["mcp", "--enable", "off", "--workspace", "line"]);
+    assert_eq!(code, 1, "{out}");
+    assert!(out.contains("Nothing was changed") && out.contains("delphi daemon start") && out.contains("[mcp] enabled"), "{out}");
+    assert_eq!(std::fs::read(e.ws.join("config.toml")).unwrap(), before, "config.toml is byte for byte unchanged");
+    let (code, out) = on_a_terminal(&e.home, &["daemon", "status", "--workspace", "line"]);
+    assert!(code == 0 && out.contains("not running"), "no daemon was started:\n{out}");
 }
