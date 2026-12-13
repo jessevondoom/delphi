@@ -45,11 +45,16 @@ pub mod app_research;
 pub mod app_settings;
 #[path = "app_update.rs"]
 pub mod app_update;
+/// `specs/138a` §13.2 item 2 (slice D3): the app's turns, ordered per mission without the driver seat.
+#[path = "app_turns.rs"]
+pub mod app_turns;
 
 struct Running {
     target: String,
     prompt: String,
     started: Instant,
+    /// The mission the task runs in (`specs/138a` §13.2 item 5: an app cancels one mission's tasks).
+    mission: String,
 }
 
 pub struct EngineService {
@@ -3577,7 +3582,7 @@ impl EngineService {
             let (engine, running, m2, rec2, tid2) = (self.engine.clone(), self.running.clone(), m.clone(), rec.clone(), tid.clone());
             let target = rec.tasks.get(tid).map(|t| t.target.clone()).unwrap_or_default();
             let prompt = rec.tasks.get(tid).map(|t| t.prompt.chars().take(120).collect::<String>()).unwrap_or_default();
-            running.lock().unwrap().insert(tid.clone(), Running { target, prompt, started: Instant::now() });
+            running.lock().unwrap().insert(tid.clone(), Running { target, prompt, started: Instant::now(), mission: m.id.clone() });
             let h = tokio::spawn(async move {
                 if let Err(e) = engine.resume_task(&m2, &rec2, &tid2).await {
                     elog_task_failed(&m2.id, &tid2, &e);
@@ -3667,7 +3672,7 @@ impl EngineService {
         if let Some(timer_id) = timer {
             let _ = crate::private_read::link_woken_task(&self.engine.ws.dir, timer_id, &crate::private_read::task_key(&m.id, &task_id));
         }
-        self.running.lock().unwrap().insert(task_id.clone(), Running { target: target.to_string(), prompt: prompt.chars().take(120).collect(), started: Instant::now() });
+        self.running.lock().unwrap().insert(task_id.clone(), Running { target: target.to_string(), prompt: prompt.chars().take(120).collect(), started: Instant::now(), mission: m.id.clone() });
         let (engine, running, tid, m, target, prompt) = (self.engine.clone(), self.running.clone(), task_id.clone(), m.clone(), target.to_string(), prompt.to_string());
         let h = tokio::spawn(async move {
             let run = match ceiling {
@@ -4258,12 +4263,41 @@ impl EngineService {
     /// `app.task_cancel` (`specs/138a` §2.3 item 1): the console's `task.cancel`, for one task or every running task of this daemon, with
     /// `by` on each `task.cancelled`. Unlike the console's, a task id this daemon is not running is refused, not passed over. No seat.
     pub(crate) async fn task_cancel_by(&self, task: Option<&str>, by: &str) -> RpcOutcome {
-        let m = self.mission(None).await?;
-        let wanted: Vec<String> = match task {
-            Some(t) if !self.running.lock().unwrap().contains_key(t) => return Err(err(code::NOT_FOUND, "no task of that id is running in this daemon")),
-            Some(t) => vec![t.to_string()],
-            None => self.running.lock().unwrap().keys().cloned().collect(),
+        let wanted: Vec<(String, String)> = {
+            let running = self.running.lock().unwrap();
+            match task {
+                Some(t) => match running.get(t) {
+                    Some(r) => vec![(t.to_string(), r.mission.clone())],
+                    None => return Err(err(code::NOT_FOUND, "no task of that id is running in this daemon")),
+                },
+                None => running.iter().map(|(t, r)| (t.clone(), r.mission.clone())).collect(),
+            }
         };
+        // Each task's `task.cancelled` goes to its own mission's log.
+        let mut done = Vec::new();
+        let mut missions: Vec<String> = wanted.iter().map(|(_, m)| m.clone()).collect();
+        missions.sort();
+        missions.dedup();
+        for mission in missions {
+            let m = self.mission(Some(&mission)).await?;
+            let ids = wanted.iter().filter(|(_, mm)| *mm == mission).map(|(t, _)| t.clone()).collect();
+            if let Some(list) = self.cancel_running(&m, ids, Some(by)).await?["cancelled"].as_array() {
+                done.extend(list.iter().cloned());
+            }
+        }
+        Ok(json!({"cancelled": done}))
+    }
+
+    /// `app.task_cancel {mission}` (`specs/138a` §13.2 item 5): every task of that mission this daemon runs, and no other mission's.
+    pub(crate) async fn mission_cancel_by(&self, mission: &str, by: &str) -> RpcOutcome {
+        if !valid_mission_id(mission) {
+            return Err(err(code::INVALID_PARAMS, "`mission` is a mission's id: lowercase letters, digits and `-`"));
+        }
+        let wanted: Vec<String> = self.running.lock().unwrap().iter().filter(|(_, r)| r.mission == mission).map(|(t, _)| t.clone()).collect();
+        if wanted.is_empty() {
+            return Ok(json!({"cancelled": []}));
+        }
+        let m = self.mission(Some(mission)).await?;
         self.cancel_running(&m, wanted, Some(by)).await
     }
 
@@ -4303,7 +4337,7 @@ impl EngineService {
             // Refused before anything starts: the mode runs work ahead of the operator's review and needs the sandbox.
             self.engine.mark_optimistic(&task_id).map_err(|e| err(code::INVALID_PARAMS, e))?;
         }
-        self.running.lock().unwrap().insert(task_id.clone(), Running { target: "builder".into(), prompt: prompt.chars().take(120).collect(), started: Instant::now() });
+        self.running.lock().unwrap().insert(task_id.clone(), Running { target: "builder".into(), prompt: prompt.chars().take(120).collect(), started: Instant::now(), mission: m.id.clone() });
         let (engine, running, tid, mid) = (self.engine.clone(), self.running.clone(), task_id.clone(), m.id.clone());
         let h = tokio::spawn(async move {
             if let Err(e) = engine.run_build(&m, tid.clone(), &prompt).await {
@@ -4704,8 +4738,8 @@ impl EngineService {
     /// `pages.versions {slug}` (`specs/117` §3). Reads only.
     async fn pages_versions(&self, p: Value, ctx: CallContext) -> RpcOutcome {
         need_reader(ctx.scope)?;
-        let (home, _, _) = self.reader_paths();
-        blocking_read(move || crate::encyclopedia::pages_versions(&home, &p)).await
+        let (home, ws, _) = self.reader_paths();
+        blocking_read(move || crate::encyclopedia::pages_versions(&home, &ws, &p)).await
     }
 
     /// `pages.links {slug}` (`specs/117` §3): what links here, from the link table. Reads only.
@@ -4740,8 +4774,8 @@ impl EngineService {
     /// `library.claim {id}` (`specs/117` §3). Reads only.
     async fn library_claim(&self, p: Value, ctx: CallContext) -> RpcOutcome {
         need_reader(ctx.scope)?;
-        let (home, _, _) = self.reader_paths();
-        blocking_read(move || crate::encyclopedia::library_claim(&home, &p)).await
+        let (home, ws, _) = self.reader_paths();
+        blocking_read(move || crate::encyclopedia::library_claim(&home, &ws, &p)).await
     }
 
     /// `memory.roles` (`specs/117` §3). Reads only.
@@ -5247,7 +5281,7 @@ impl EngineService {
         if !events.iter().any(|e| e.kind == "worktree.created" && e.task_id.as_deref() == Some(task_id.as_str())) {
             return Err(err(code::NOT_FOUND, format!("{} has no kept branch in this mission", task_id)));
         }
-        self.running.lock().unwrap().insert(task_id.clone(), Running { target: "builder".into(), prompt: format!("merge {}", task_id), started: Instant::now() });
+        self.running.lock().unwrap().insert(task_id.clone(), Running { target: "builder".into(), prompt: format!("merge {}", task_id), started: Instant::now(), mission: m.id.clone() });
         let (engine, running, tid) = (self.engine.clone(), self.running.clone(), task_id.clone());
         let mm = m.clone();
         let h = tokio::spawn(async move {
@@ -5284,7 +5318,7 @@ impl EngineService {
     /// `app.council_start` (`specs/138b` §2.2 P2 item 3), which checks its own narrower parameters first.
     pub(crate) fn council_start_in(&self, m: Arc<MissionState>, proposition: String, opts: crate::council::CouncilOpts) -> RpcOutcome {
         let task_id = m.next_task_id();
-        self.running.lock().unwrap().insert(task_id.clone(), Running { target: "council".into(), prompt: proposition.chars().take(120).collect(), started: Instant::now() });
+        self.running.lock().unwrap().insert(task_id.clone(), Running { target: "council".into(), prompt: proposition.chars().take(120).collect(), started: Instant::now(), mission: m.id.clone() });
         let (engine, running, tid, mid) = (self.engine.clone(), self.running.clone(), task_id.clone(), m.id.clone());
         let h = tokio::spawn(async move {
             if let Err(e) = engine.run_council(&m, tid.clone(), &proposition, opts).await {
@@ -5317,7 +5351,7 @@ impl EngineService {
             return Err(err(code::INVALID_PARAMS, "the writer role is not dispatchable"));
         }
         let task_id = m.next_task_id();
-        self.running.lock().unwrap().insert(task_id.clone(), Running { target: "writer".into(), prompt: "distill knowledge for a bundle".into(), started: Instant::now() });
+        self.running.lock().unwrap().insert(task_id.clone(), Running { target: "writer".into(), prompt: "distill knowledge for a bundle".into(), started: Instant::now(), mission: m.id.clone() });
         let (engine, running, tid, mid) = (self.engine.clone(), self.running.clone(), task_id.clone(), m.id.clone());
         let h = tokio::spawn(async move {
             if let Err(e) = engine.run_distill(&m, tid.clone(), &req).await {
@@ -5546,6 +5580,8 @@ impl EngineService {
         v["pending_proposals"] = json!(crate::ratify::list(&self.engine.ws.home, &self.engine.ws.dir).len());
         v["providers"] = json!(self.providers());
         v["pace_mode"] = json!(self.engine.pace.lock().unwrap().as_str());
+        // `specs/138a` §14.2 item 3: the app wipes its cache of this workspace when its cached epoch is behind this one (or this is null).
+        v["forget_epoch"] = crate::app_cache::served(&self.engine.ws.home, &self.engine.ws.dir);
         Ok(v)
     }
 
@@ -6890,7 +6926,7 @@ impl EngineService {
             for (i, st) in steps.iter().enumerate() {
                 let tid = m.next_task_id();
                 let prompt = crate::council_next::step_prompt(n, &path, decision.as_deref(), i + 1, k, st);
-                svc.running.lock().unwrap().insert(tid.clone(), Running { target: st.role.clone(), prompt: prompt.chars().take(120).collect(), started: Instant::now() });
+                svc.running.lock().unwrap().insert(tid.clone(), Running { target: st.role.clone(), prompt: prompt.chars().take(120).collect(), started: Instant::now(), mission: m.id.clone() });
                 let (engine, m2, t2, role) = (svc.engine.clone(), m.clone(), tid.clone(), st.role.clone());
                 let inner = tokio::spawn(async move { engine.run_task_with_id(&m2, t2, &role, &prompt).await });
                 svc.aborts.lock().unwrap().insert(tid.clone(), inner.abort_handle());
@@ -7391,6 +7427,11 @@ impl Extension for ServiceExt {
         })
     }
 }
+
+/// `specs/138a` §14.2 (slice K1): the forget epoch `observe.state` serves, through the service.
+#[cfg(test)]
+#[path = "app_cache_service_tests.rs"]
+mod app_cache_service_tests;
 
 #[cfg(test)]
 mod tests {
@@ -16118,7 +16159,7 @@ mod tests {
 
     /// A task this daemon runs, as `task.submit` enters one.
     fn running_task(svc: &EngineService, id: &str) {
-        svc.running.lock().unwrap().insert(id.to_string(), Running { target: "builder".into(), prompt: "x".into(), started: Instant::now() });
+        svc.running.lock().unwrap().insert(id.to_string(), Running { target: "builder".into(), prompt: "x".into(), started: Instant::now(), mission: svc.default_mission.clone() });
     }
 
     /// AC-7: `app.task_cancel` with a task id cancels that task and writes `task.cancelled` with `by: app:<key name>`; with `all` it cancels
@@ -16179,59 +16220,206 @@ mod tests {
         assert_eq!(recs[3], json!({"name": APP_KEY, "request": stop["request"], "method": "app.daemon_stop", "ids": {}, "state": "done"}));
     }
 
-    // ── `specs/138a` D1: the `control` grant's driving side ─────────────────────────────────────────────────────────────────────
+    // ── `specs/138a` D3: the app's turns, without the driver seat (§13.2) ─────────────────────────────────────────────────────────
 
-    /// AC-11: `app.task_submit` starts the same task as the console's `task.submit`, with the same checks (an interactive role, not
-    /// quarantined, 1 to 20,000 characters) and `by: app:<key name>` on its `task.created`; it takes `target` and `prompt` and nothing
-    /// else, needs `control`, and its `app.request` names the role, never the prompt. The fence (no seat, a lost seat, a take racing the
-    /// commit) is the server's, before and around this call: `tests/app_socket.rs::spec_138a_ac_10_*`.
+    /// A fresh `turn_id` for test turn `n`.
+    fn tid(n: u64) -> String {
+        format!("{n:032x}")
+    }
+
+    /// Wait until `mission` has at least `n` events of `kind`.
+    async fn mission_events(svc: &EngineService, mission: &str, kind: &str, n: usize) -> Vec<EventEnvelope> {
+        let deadline = Instant::now() + crate::testkit::LIVENESS;
+        loop {
+            let m = svc.mission(Some(mission)).await.unwrap();
+            let got: Vec<EventEnvelope> = m.replay().unwrap().into_iter().filter(|e| e.kind == kind).collect();
+            if got.len() >= n {
+                return got;
+            }
+            assert!(Instant::now() < deadline, "{mission}: {} of {n} `{kind}` events", got.len());
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    }
+
+    /// `specs/138a` AC-11: `app.task_submit` starts the same task as the console's `task.submit`, with the same checks (an interactive role,
+    /// not quarantined, 1 to 20,000 characters) and `by: app:<key name>` on its `task.created`; it takes only `mission`, `prompt`,
+    /// `expected_seq`, `turn_id` and `target`; an unknown, host or held mission is refused and none is made; it needs `control` and no
+    /// seat; its `app.request` names the mission and the turn, never the prompt. A refused turn commits nothing (`app_seq` stays).
     #[tokio::test(flavor = "multi_thread")]
-    async fn spec_138a_ac_11_app_task_submit_has_the_console_checks_and_is_fenced() {
+    async fn spec_138a_ac_11_app_task_submit_has_the_console_checks() {
         let f = setup(vec![], 5.0, |s| {
-            s.interactive_agents = vec!["orchestrator".into()];
+            s.interactive_agents = vec!["orchestrator".into(), "builder".into()];
             s.forbidden_agents = vec!["builder".into()];
         });
-        let svc = EngineService::new(f.engine.clone(), "m1");
+        let svc = EngineService::new(f.engine.clone(), &f.m.id);
         svc.adopt(f.m.clone());
+        let mid = f.m.id.clone();
         let submit = |p: Value| {
             let svc = svc.clone();
             async move { svc.app_act(APP_KEY, "app.task_submit", p).await.expect("a control method") }
         };
+        let turn = |prompt: &str, n: u64, seq: u64| json!({"mission": mid, "prompt": prompt, "expected_seq": seq, "turn_id": tid(n)});
         app_key_holds(&f, &["read", "request", "answer"]);
-        assert_eq!(submit(json!({"target": "orchestrator", "prompt": "Hello"})).await.unwrap_err().code, code::FORBIDDEN, "`answer` is not `control`");
+        assert_eq!(submit(turn("Hello", 1, 0)).await.unwrap_err().code, code::FORBIDDEN, "`answer` is not `control`");
         app_key_holds(&f, &["control"]);
         let long = "x".repeat(20_001);
-        for (target, prompt, why) in [("scout", "Hello", "not an interactive role"), ("builder", "Hello", "is quarantined"), ("orchestrator", "   ", "1 to 20,000"), ("orchestrator", long.as_str(), "1 to 20,000")] {
-            let e = submit(json!({"target": target, "prompt": prompt})).await.unwrap_err();
-            assert!(e.code == code::INVALID_PARAMS && e.message.contains(why), "{target}: {}", e.message);
+        for (target, prompt, why) in [(Some("scout"), "Hello", "not an interactive role"), (Some("builder"), "Hello", "is quarantined"), (None, "   ", "1 to 20,000"), (None, long.as_str(), "1 to 20,000")] {
+            let mut p = turn(prompt, 2, 0);
+            if let Some(t) = target {
+                p["target"] = json!(t);
+            }
+            let e = submit(p).await.unwrap_err();
+            assert!(e.code == code::INVALID_PARAMS && e.message.contains(why), "{target:?}: {}", e.message);
         }
-        for bad in [json!({"target": "orchestrator"}), json!({"prompt": "Hello"}), json!({"target": 1, "prompt": "Hello"}), json!({"target": "orchestrator", "prompt": "Hello", "mission_id": "m9"}), json!({"target": "orchestrator", "prompt": "Hello", "unattended": true})] {
+        let ws = f.engine.ws.dir.clone();
+        for (id, stamp) in [("m-held", Some("held:abcd")), ("host-abcdef0123456789", None)] {
+            let d = delphi_core::sessions::dir(&ws, id);
+            std::fs::create_dir_all(d.join("events")).unwrap();
+            if let Some(s) = stamp {
+                std::fs::write(d.join("scope"), s).unwrap();
+            }
+        }
+        for (mission, c) in [("m-nowhere", code::NOT_FOUND), ("host-abcdef0123456789", code::NOT_FOUND), ("m-held", code::FORBIDDEN), ("BAD id", code::INVALID_PARAMS)] {
+            assert_eq!(submit(json!({"mission": mission, "prompt": "Hello", "expected_seq": 0, "turn_id": tid(3)})).await.unwrap_err().code, c, "{mission}");
+        }
+        assert!(!delphi_core::sessions::dir(&ws, "m-nowhere").exists(), "no mission is made by asking");
+        for bad in [
+            json!({"mission": mid, "prompt": "Hello", "expected_seq": 0}),
+            json!({"mission": mid, "prompt": "Hello", "turn_id": tid(4)}),
+            json!({"mission": mid, "expected_seq": 0, "turn_id": tid(4)}),
+            json!({"mission": mid, "prompt": "Hello", "expected_seq": "0", "turn_id": tid(4)}),
+            json!({"mission": mid, "prompt": "Hello", "expected_seq": 0, "turn_id": "ABC"}),
+            json!({"mission": mid, "prompt": "Hello", "expected_seq": 0, "turn_id": tid(4), "target": 1}),
+            json!({"mission": mid, "prompt": "Hello", "expected_seq": 0, "turn_id": tid(4), "mission_id": "m9"}),
+            json!({"mission": mid, "prompt": "Hello", "expected_seq": 0, "turn_id": tid(4), "unattended": true}),
+        ] {
             assert_eq!(submit(bad.clone()).await.unwrap_err().code, code::INVALID_PARAMS, "{bad}");
         }
-        assert!(events_of(&f, "task.created").is_empty(), "nothing refused started a task");
-        let ok = submit(json!({"target": "orchestrator", "prompt": "SECRET-TYPED-PROMPT"})).await.unwrap();
+        assert!(events_of(&f, "task.created").is_empty() && events_of(&f, "turn.accepted").is_empty(), "nothing refused started a task");
+        let ok = submit(turn("SECRET-TYPED-PROMPT", 5, 0)).await.unwrap();
+        assert_eq!((ok["seq"].as_u64(), ok["turn_id"].as_str(), ok["mission_id"].as_str()), (Some(1), Some(tid(5).as_str()), Some(mid.as_str())), "{ok}");
         let task = ok["task_id"].as_str().unwrap().to_string();
         let console = svc.task_submit(json!({"target": "orchestrator", "prompt": "Hello from the console"}), CallContext { scope: Scope::Console, client_id: 1 }).await.unwrap();
-        let deadline = Instant::now() + Duration::from_secs(30);
-        let created = loop {
-            let created = events_of(&f, "task.created");
-            if created.len() >= 2 {
-                break created;
-            }
-            assert!(Instant::now() < deadline, "the tasks never started: {created:?}");
-            tokio::time::sleep(Duration::from_millis(20)).await;
-        };
+        let created = mission_events(&svc, &mid, "task.created", 2).await;
         let of = |id: &str| created.iter().find(|e| e.task_id.as_deref() == Some(id)).unwrap().payload.clone();
         let app = of(&task);
         assert_eq!((app["by"].as_str(), app["source"].as_str(), app["prompt"].as_str(), app["target"].as_str()), (Some("app:app-0a1b2c"), Some("operator"), Some("SECRET-TYPED-PROMPT"), Some("orchestrator")));
         assert!(of(console["task_id"].as_str().unwrap()).get("by").is_none(), "the console's turn is unchanged");
-        assert!(f.engine.task_by.lock().unwrap().is_empty(), "the mark does not outlive the task's start");
         let recs: Vec<Value> = events_of(&f, "app.request").into_iter().map(|e| e.payload).collect();
-        assert_eq!(recs.last().unwrap(), &json!({"name": APP_KEY, "request": ok["request"], "method": "app.task_submit", "ids": {"target": "orchestrator"}, "state": "done"}));
+        assert_eq!(recs.last().unwrap(), &json!({"name": APP_KEY, "request": ok["request"], "method": "app.task_submit", "ids": {"mission_id": mid, "turn_id": tid(5)}, "state": "done"}));
         assert!(recs.iter().all(|r| !r.to_string().contains("SECRET")), "no typed text in the record");
-        // `app.seat_release` is checked and recorded here; the server frees the seat after this answer.
-        assert!(svc.app_act(APP_KEY, "app.seat_release", json!({})).await.unwrap().is_ok());
-        assert_eq!(svc.app_act(APP_KEY, "app.seat_release", json!({"all": true})).await.unwrap().unwrap_err().code, code::INVALID_PARAMS, "it takes nothing");
+        // `app.seat_release` is gone: not a method the engine answers for the app.
+        assert!(svc.app_act(APP_KEY, "app.seat_release", json!({})).await.is_none_or(|r| r.is_err()));
+    }
+
+    /// `specs/138a` AC-17 (the engine's half; the socket's is `tests/app_socket.rs`): two senders racing with the same `expected_seq` on
+    /// one mission commit exactly one, the other refused `thread_seq_mismatch {current_seq}` (100 runs); a repeated `turn_id` returns the
+    /// first answer and starts nothing; `app_seq` and the committed ids are on disk, so a restart continues them; turns to two missions
+    /// and a console turn each run as their own task in their own mission's log; two builder turns are two tasks (a builder's worktree is
+    /// its task's, `exec.rs` `worktree_for`).
+    #[tokio::test(flavor = "multi_thread")]
+    async fn spec_138a_ac_17_order_retry_restart_and_missions() {
+        let f = setup(vec![], 5.0, |_| {});
+        let svc = EngineService::new(f.engine.clone(), &f.m.id);
+        svc.adopt(f.m.clone());
+        app_key_holds(&f, &["control"]);
+        let mid = f.m.id.clone();
+        let mut seq = 0u64;
+        for run in 0..100u64 {
+            let p = |n: u64| json!({"mission": mid, "prompt": format!("turn {run}"), "expected_seq": seq, "turn_id": tid(1000 + run * 2 + n)});
+            let (a, b) = (svc.clone(), svc.clone());
+            let (pa, pb) = (p(0), p(1));
+            let ta = tokio::spawn(async move { a.app_act(APP_KEY, "app.task_submit", pa).await.unwrap() });
+            let tb = tokio::spawn(async move { b.app_act(APP_KEY, "app.task_submit", pb).await.unwrap() });
+            let (ra, rb) = (ta.await.unwrap(), tb.await.unwrap());
+            let (won, lost) = match (&ra, &rb) {
+                (Ok(w), Err(l)) | (Err(l), Ok(w)) => (w.clone(), l.clone()),
+                other => panic!("run {run}: exactly one commits: {other:?}"),
+            };
+            seq += 1;
+            assert_eq!(won["seq"].as_u64(), Some(seq), "run {run}");
+            assert_eq!((lost.code, lost.data.as_ref().map(|d| (d["reason"].clone(), d["current_seq"].clone()))), (code::THREAD_SEQ_MISMATCH, Some((json!("thread_seq_mismatch"), json!(seq)))), "run {run}");
+        }
+        let accepted = mission_events(&svc, &mid, "turn.accepted", 100).await;
+        assert_eq!(accepted.len(), 100, "one accepted turn per run");
+        // A retry after a lost reply: the same answer, nothing started.
+        let first = svc.app_act(APP_KEY, "app.task_submit", json!({"mission": mid, "prompt": "once", "expected_seq": seq, "turn_id": tid(7)})).await.unwrap().unwrap();
+        let again = svc.app_act(APP_KEY, "app.task_submit", json!({"mission": mid, "prompt": "once", "expected_seq": seq, "turn_id": tid(7)})).await.unwrap().unwrap();
+        let strip = |mut v: Value| {
+            v.as_object_mut().unwrap().remove("request");
+            v
+        };
+        assert_eq!(strip(again), strip(first.clone()), "the earlier answer, unchanged");
+        seq += 1;
+        assert_eq!(mission_events(&svc, &mid, "turn.accepted", 101).await.len(), 101, "the retry started nothing");
+        // A restart: the sequence and the committed ids live in the mission's folder only (the service keeps no copy but the lock), so a
+        // daemon that starts again reads them as they were; the lock map is emptied here as a restart empties it.
+        let on_disk = app_turns::TurnState::load(&f.m.dir).unwrap();
+        assert_eq!((on_disk.seq, on_disk.committed.len()), (seq, 101));
+        svc.app_asked.lock().unwrap().turn_locks.clear();
+        let stale = svc.app_act(APP_KEY, "app.task_submit", json!({"mission": mid, "prompt": "x", "expected_seq": 0, "turn_id": tid(8)})).await.unwrap().unwrap_err();
+        assert_eq!(stale.data.unwrap()["current_seq"], json!(seq), "app_seq continues");
+        let next = svc.app_act(APP_KEY, "app.task_submit", json!({"mission": mid, "prompt": "x", "expected_seq": seq, "turn_id": tid(8)})).await.unwrap().unwrap();
+        assert_eq!(next["seq"].as_u64(), Some(seq + 1));
+        // Two missions and a console turn at once, each its own task in its own mission's log; each mission has its own sequence.
+        std::fs::create_dir_all(delphi_core::sessions::dir(&f.engine.ws.dir, "m-other").join("events")).unwrap();
+        let (a, b, c) = (svc.clone(), svc.clone(), svc.clone());
+        let mid2 = mid.clone();
+        let (r1, r2, r3) = tokio::join!(
+            async move { a.app_act(APP_KEY, "app.task_submit", json!({"mission": "m-other", "prompt": "@builder one", "expected_seq": 0, "turn_id": tid(9)})).await.unwrap() },
+            async move { b.app_act(APP_KEY, "app.task_submit", json!({"mission": mid2, "prompt": "@builder two", "expected_seq": seq + 1, "turn_id": tid(10)})).await.unwrap() },
+            async move { c.task_submit(json!({"target": "orchestrator", "prompt": "console"}), CallContext { scope: Scope::Console, client_id: 1 }).await }
+        );
+        let (r1, r2, _r3) = (r1.unwrap(), r2.unwrap(), r3.unwrap());
+        assert_eq!((r1["mission_id"].as_str(), r1["seq"].as_u64(), r2["seq"].as_u64()), (Some("m-other"), Some(1), Some(seq + 2)));
+        let other = mission_events(&svc, "m-other", "task.created", 1).await;
+        assert_eq!((other.len(), other[0].task_id.as_deref(), other[0].payload["target"].as_str()), (1, r1["task_id"].as_str(), Some("builder")));
+        let here = mission_events(&svc, &mid, "task.created", 104).await;
+        assert!(here.iter().any(|e| e.task_id.as_deref() == r2["task_id"].as_str() && e.payload["target"] == "builder"));
+        assert!(here.iter().all(|e| e.task_id.as_deref() != Some("") ), "every task has its id");
+        let builders: Vec<&str> = here.iter().filter(|e| e.payload["target"] == "builder").filter_map(|e| e.task_id.as_deref()).collect();
+        let next_builder = svc.app_act(APP_KEY, "app.task_submit", json!({"mission": mid, "prompt": "@builder three", "expected_seq": seq + 2, "turn_id": tid(11)})).await.unwrap().unwrap();
+        assert!(!builders.contains(&next_builder["task_id"].as_str().unwrap()), "two builder turns are two tasks, so two worktrees");
+    }
+
+    /// `specs/138a` §13.2 item 4, AC-20 (daemon): `turn.accepted {mission, task_id, turn_id, seq, by}` and `turn.routed {mission, task_id,
+    /// role, how}` carry no prompt text; a mention routes (`how: mention`), no mention goes to the orchestrator (`how: default`), an explicit
+    /// target is taken as named. §13.2 item 5: `app.task_cancel {mission}` cancels that mission's tasks only.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn spec_138a_ac_20_turn_events_carry_no_prompt_and_cancel_by_mission() {
+        let f = setup(vec![], 5.0, |_| {});
+        let svc = EngineService::new(f.engine.clone(), &f.m.id);
+        svc.adopt(f.m.clone());
+        app_key_holds(&f, &["control"]);
+        let mid = f.m.id.clone();
+        let names = crate::research_host::display_name(&f.engine.ws.dir, &f.engine.ws.home, "architect");
+        let cases = [(format!("SECRET-ONE @{names}, look"), None, "architect", "mention"), ("SECRET-TWO no one named".to_string(), None, "orchestrator", "default"), ("SECRET-THREE".to_string(), Some("writer"), "writer", "mention")];
+        for (i, (prompt, target, role, how)) in cases.iter().enumerate() {
+            let mut p = json!({"mission": mid, "prompt": prompt, "expected_seq": i, "turn_id": tid(i as u64 + 1)});
+            if let Some(t) = target {
+                p["target"] = json!(t);
+            }
+            let r = svc.app_act(APP_KEY, "app.task_submit", p).await.unwrap().unwrap();
+            let task = r["task_id"].as_str().unwrap();
+            let acc = events_of(&f, "turn.accepted").into_iter().find(|e| e.task_id.as_deref() == Some(task)).unwrap();
+            let rt = events_of(&f, "turn.routed").into_iter().find(|e| e.task_id.as_deref() == Some(task)).unwrap();
+            assert_eq!(acc.payload, json!({"mission": mid, "task_id": task, "turn_id": tid(i as u64 + 1), "seq": i + 1, "by": "app:app-0a1b2c"}));
+            assert_eq!(rt.payload, json!({"mission": mid, "task_id": task, "role": role, "how": how}), "{prompt}");
+        }
+        assert!(events_of(&f, "turn.accepted").iter().chain(events_of(&f, "turn.routed").iter()).all(|e| !e.payload.to_string().contains("SECRET")), "no prompt text");
+        // Cancel by mission: only that mission's running tasks.
+        std::fs::create_dir_all(delphi_core::sessions::dir(&f.engine.ws.dir, "m-other").join("events")).unwrap();
+        let other = svc.mission(Some("m-other")).await.unwrap();
+        let mine = svc.mission(Some(&mid)).await.unwrap();
+        for (m, t) in [(&mine, "t_9001"), (&other, "t_9002")] {
+            svc.running.lock().unwrap().insert(t.to_string(), Running { target: "builder".into(), prompt: "x".into(), started: Instant::now(), mission: m.id.clone() });
+        }
+        let r = svc.app_act(APP_KEY, "app.task_cancel", json!({"mission": "m-other"})).await.unwrap().unwrap();
+        assert_eq!(r["cancelled"], json!(["t_9002"]));
+        assert!(svc.running.lock().unwrap().contains_key("t_9001"), "another mission's task runs on");
+        let cancelled: Vec<EventEnvelope> = other.replay().unwrap().into_iter().filter(|e| e.kind == "task.cancelled").collect();
+        assert_eq!((cancelled.len(), cancelled[0].payload["by"].as_str()), (1, Some("app:app-0a1b2c")), "written to its own mission's log");
+        assert_eq!(svc.app_act(APP_KEY, "app.task_cancel", json!({"mission": "m-other", "all": true})).await.unwrap().unwrap_err().code, code::INVALID_PARAMS, "one form at a time");
     }
 
     /// `specs/120` AC-7: `app.research_continue` with a parameter its table does not list is refused and starts nothing; the run it
@@ -16709,11 +16897,11 @@ mod tests {
         assert!(events_of(&f, "app.refused").iter().any(|e| e.payload["name"] == json!(name)), "a refusal that named the key says so");
     }
 
-    /// `specs/138b` §18.2 P9 item 1 (AC-2), through the daemon's real app socket and the real engine: a new question (`topic`), an expansion
-    /// (`follows`) and a continue are each refused `driver_seat_required` without the seat, and none reaches the engine; with the seat claimed
-    /// and then taken by a console before the call, the call is refused `driver_seat_lost` and starts nothing. A cancel needs no seat.
+    /// `specs/138b` §18.2 P9 item 1, as `specs/138a` §13.2 items 1 and 3 (AC-10) changed it, through the daemon's real app socket and the
+    /// real engine: an app hello claiming the seat is refused `driver_not_allowed`; a new question (`topic`), an expansion (`follows`), a
+    /// continue and a cancel are each answered without the seat, and are never refused for want of it, while a console holds it too.
     #[tokio::test(flavor = "multi_thread")]
-    async fn spec_138b_p9_research_questions_need_the_seat_on_the_real_app_socket_and_a_take_first_starts_nothing() {
+    async fn spec_138a_ac_10_research_questions_need_no_seat_on_the_real_app_socket() {
         use delphi_core::app_keys::test_sign;
         let f = setup(vec![], 5.0, |_| {});
         let s = serve_app(&f).await;
@@ -16738,44 +16926,33 @@ mod tests {
                 if let Some(d) = driver {
                     p["driver"] = d;
                 }
-                let hello = app.call("app.hello", p).unwrap();
+                let hello = app.call("app.hello", p);
                 (app, hello)
             };
-            let forms = [("app.research_ask", json!({"topic": "why do tides lag?"})), ("app.research_ask", json!({"question": "and in winter?", "follows": "tides-0123abcd"})), ("app.research_continue", json!({"topic_id": "tides-0123abcd"}))];
+            let claimed = rpc_code(open(Some(json!({"instance": "a".repeat(32)}))).1);
+            // A console holds the seat (the hello `chat::connect` sends, spelled out): the app is not refused for it.
+            let mut holder = Client::connect(&sock).unwrap();
+            holder.set_read_timeout(Some(Duration::from_secs(10))).unwrap();
+            holder.call("hello", json!({"protocol_version": delphi_core::proto::PROTOCOL_MAJOR, "binary_version": env!("CARGO_PKG_VERSION"), "token": token, "driver": {"instance": "c".repeat(32), "role": "command", "tty": "ttys00c"}})).unwrap();
             let (mut reader, hello) = open(None);
+            let hello = hello.unwrap();
             assert!(hello["methods"].as_array().unwrap().iter().any(|m| m == "research_ask.topic"), "{hello}");
-            let mut out: Vec<Option<i64>> = forms.iter().map(|(m, p)| rpc_code(reader.call(m, p.clone()))).collect();
-            // A cancel needs no seat: it reaches the engine and is refused there for want of a run.
-            out.push(rpc_code(reader.call("app.research_cancel", json!({"run_id": "r-c1a2b-0"}))));
-            let (mut driving, hello) = open(Some(json!({"instance": "a".repeat(32)})));
-            assert!(hello["seat"]["generation"].as_u64().is_some(), "the claim was granted: {hello}");
-            let mut taker = Client::connect(&sock).unwrap();
-            taker.set_read_timeout(Some(Duration::from_secs(10))).unwrap();
-            // A console's claim with `take` (the hello `chat::connect` sends; spelled out so only the console's code sends `driver`, AC-8).
-            taker.call("hello", json!({"protocol_version": delphi_core::proto::PROTOCOL_MAJOR, "binary_version": env!("CARGO_PKG_VERSION"), "token": token, "driver": {"instance": "c".repeat(32), "role": "command", "tty": "ttys00c", "take": true}})).unwrap();
-            let _ = driving.set_read_timeout(Some(Duration::from_secs(10)));
-            // Each answer is a refusal or the take's close; a read that times out is neither, and fails the test.
-            out.extend(forms.iter().map(|(m, p)| match driving.call(m, p.clone()) {
+            let forms = [("app.research_ask", json!({"topic": "why do tides lag?"})), ("app.research_ask", json!({"question": "and in winter?", "follows": "tides-0123abcd"})), ("app.research_continue", json!({"topic_id": "tides-0123abcd"})), ("app.research_cancel", json!({"run_id": "r-c1a2b-0"}))];
+            let mut out = vec![claimed];
+            out.extend(forms.iter().map(|(m, p)| match reader.call(m, p.clone()) {
                 Err(ClientError::Rpc { code, .. }) => Some(code),
-                Err(ClientError::Closed) => Some(0),
-                Err(ClientError::Io(e)) if matches!(e.kind(), std::io::ErrorKind::BrokenPipe | std::io::ErrorKind::ConnectionReset | std::io::ErrorKind::UnexpectedEof | std::io::ErrorKind::NotConnected) => Some(0),
-                Err(ClientError::Io(e)) => panic!("{m}: no answer and no close ({:?}: {e}); a timeout is not a refusal", e.kind()),
-                Ok(v) => panic!("{m} was answered after the take: {v}"),
+                Ok(_) => None,
+                Err(e) => panic!("{m}: no answer ({e})"),
             }));
+            drop(holder);
             out
         })
         .await;
-        let seat_required = Some(delphi_core::proto::code::DRIVER_SEAT_REQUIRED);
-        assert_eq!(&codes[..3], &[seat_required; 3], "each form refused without the seat");
-        assert_eq!(codes[3], Some(code::NOT_FOUND), "the cancel was answered by the engine, with no seat");
-        // After the take the old seat connection is refused `driver_seat_lost`, or closed by the take (0): never answered, never left
-        // silent. (A take between admission and commit, synchronised, is `tests/app_socket.rs`
-        // `spec_138b_ac_2_a_take_between_call_and_commit_fails_each_seat_method`: the real engine has no point to hold a request at.)
-        for c in &codes[4..] {
-            assert!(matches!(c, Some(x) if *x == delphi_core::proto::code::DRIVER_SEAT_LOST || *x == 0), "{codes:?}");
+        assert_eq!(codes[0], Some(code::DRIVER_NOT_ALLOWED), "the app may not claim the seat");
+        for c in &codes[1..] {
+            assert!(!matches!(c, Some(x) if [code::DRIVER_SEAT_REQUIRED, code::DRIVER_SEAT_LOST, code::DRIVER_SEAT_HELD].contains(x)), "{codes:?}");
         }
-        let started: Vec<String> = f.m.replay().unwrap().into_iter().filter(|e| e.kind.starts_with("research") || (e.kind == "app.request" && e.payload["method"] != "app.research_cancel")).map(|e| e.kind).collect();
-        assert!(started.is_empty(), "nothing started: {started:?}");
+        assert_eq!(codes[4], Some(code::NOT_FOUND), "the cancel was answered by the engine, with no seat");
     }
 
     /// `specs/138b` §18.2 P8 (row 40), through the daemon's real app socket: `app.settings_get` answers a key holding `read` alone, and one
@@ -17021,7 +17198,7 @@ mod tests {
         // The accept-all card: `app.digest_review`, its own choices (leave, or reject one claim); never accept.
         let card = owed["items"].as_array().unwrap().iter().find(|i| i["label"] == "digest: vetted claims to accept").unwrap()["id"].as_str().unwrap().to_string();
         let got = app_get(&svc, &card).await.unwrap();
-        assert_eq!((got["decision"]["kind"].as_str(), got["answer"]["method"].as_str(), got["answer"]["seat"].as_bool()), (Some("accept_all"), Some("app.digest_review"), Some(true)), "{got}");
+        assert_eq!((got["decision"]["kind"].as_str(), got["answer"]["method"].as_str(), got["answer"]["seat"].as_bool()), (Some("accept_all"), Some("app.digest_review"), Some(false)), "{got}");
         let hash = got["decision"]["payload_blake3"].as_str().unwrap().to_string();
         let accept = app_do(&svc, "app.digest_review", p(&card, "accept", &hash)).await.unwrap_err();
         assert_eq!(accept.message, app_decisions::ACCEPT_ALL_REFUSED, "accepting is the terminal's, and the app is told fixed words");

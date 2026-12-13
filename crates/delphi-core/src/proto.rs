@@ -86,6 +86,9 @@ pub mod code {
     pub const DRIVER_SEAT_LOST: i64 = -32011;
     pub const DRIVER_NOT_ALLOWED: i64 = -32012;
     pub const DRIVER_SEAT_REQUIRED: i64 = -32013;
+    /// An app turn whose `expected_seq` is not its mission's app turn sequence (`specs/138a` §13.2 item 2): `data` is
+    /// `{reason: "thread_seq_mismatch", current_seq}`.
+    pub const THREAD_SEQ_MISMATCH: i64 = -32014;
     pub const INTERNAL: i64 = -32603;
 }
 

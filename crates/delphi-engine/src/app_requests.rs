@@ -93,6 +93,8 @@ pub struct Tally {
     pub(crate) mission: Option<String>,
     /// The missions whose restart banner the operator answered "Leave paused" (`app.recovery_pause`); in memory, as the plan is.
     pub(crate) recovery_paused: std::collections::HashSet<String>,
+    /// The exclusive lock of each mission's app turns (`specs/138a` §13.2 item 2), made on a mission's first app turn.
+    pub(crate) turn_locks: HashMap<String, Arc<tokio::sync::Mutex<()>>>,
     /// Tests: where a request waits, once, for the test to let it go on (`"admitted"`: counted and entered, before the second look at
     /// the key's record; `"checked"`: after it, before any work starts).
     #[cfg(test)]
@@ -404,10 +406,10 @@ impl EngineService {
             // A raised `source` card (`specs/098` §20.10) names its mission and, with `trust`, the kind; a broker card takes neither.
             // A `fetch_request` card (`specs/098` §20.10 D1b) takes `selected`, the ticked items' indices, with `approve`.
             "app.approval_resolve" => &["approval_id", "workspace", "payload_blake3", "decision", "reason", "mission_id", "kind", "selected"],
-            // `specs/138a` §2.3: one task by its id, or every running task of the attached workspace.
-            "app.task_cancel" => &["task_id", "all"],
-            // `specs/138a` §2.5 item 5: the role and the operator's typed text, and nothing else (AC-11).
-            "app.task_submit" => &["target", "prompt"],
+            // `specs/138a` §2.3: one task by its id, or every running task of the attached workspace; §13.2 item 5: a mission's tasks.
+            "app.task_cancel" => &["task_id", "all", "mission"],
+            // `specs/138a` §13.2 item 2: the mission, the operator's typed text, the order and the turn's id, and a role; nothing else (AC-11).
+            "app.task_submit" => &["mission", "prompt", "expected_seq", "turn_id", "target"],
             // `specs/138b` §2.2 P2: ids, the daemon's hash, a choice id and what the operator typed; a Council's typed proposition and a
             // tier; an option by its number. Never a label, a title or any text the app drew.
             "app.decision_resolve" => &["mission_id", "id", "choice_id", "payload_blake3", "conditions"],
@@ -462,23 +464,17 @@ impl EngineService {
                 }
                 (ids, self.resolve_card(params, by))
             }
-            "app.task_cancel" => match (&params["task_id"], &params["all"]) {
-                (Value::String(t), Value::Null) => (json!({"task_id": t}), self.task_cancel_by(Some(t), by).await),
-                (Value::Null, Value::Bool(true)) => (json!({"all": true}), self.task_cancel_by(None, by).await),
-                _ => bad("`app.task_cancel` takes a `task_id`, or `all: true`"),
+            "app.task_cancel" => match (&params["task_id"], &params["all"], &params["mission"]) {
+                (Value::String(t), Value::Null, Value::Null) => (json!({"task_id": t}), self.task_cancel_by(Some(t), by).await),
+                (Value::Null, Value::Bool(true), Value::Null) => (json!({"all": true}), self.task_cancel_by(None, by).await),
+                (Value::Null, Value::Null, Value::String(m)) => (json!({"mission_id": m.chars().take(64).collect::<String>()}), self.mission_cancel_by(m, by).await),
+                _ => bad("`app.task_cancel` takes a `task_id`, `all: true`, or a `mission`"),
             },
             // The server shuts down after this answer (`Daemon::app_act`); here the grant is read and the record written, nothing more.
             "app.daemon_stop" => (json!({}), Ok(json!({"shutting_down": true}))),
-            // `specs/138a` §2.5 item 5: the console's `task.submit`, with its checks, `by` the key. The server has already checked the
-            // seat and holds its fence until this returns. The record names the role, never the prompt.
-            "app.task_submit" => match (&params["target"], &params["prompt"]) {
-                // The record keeps at most 64 characters of the role's name: it is an id, and a long one is refused by the checks anyway.
-                // The turn goes to the app's mission (`specs/138b` §2.2 P3 item 4), which the daemon holds; the window never names it.
-                (Value::String(target), Value::String(_)) => (json!({"target": target.chars().take(64).collect::<String>()}), self.task_submit_by(&json!({"target": target, "prompt": params["prompt"], "mission_id": self.app_mission()}), Some(by)).await),
-                _ => bad("`app.task_submit` takes a `target` role and a `prompt`, both strings"),
-            },
-            // §2.5 item 6: the server frees the seat after this answer; here the grant is read and the record written.
-            "app.seat_release" => (json!({}), Ok(json!({}))),
+            // `specs/138a` §13.2 item 2: the console's `task.submit`, with its checks, `by` the key, ordered by the mission's own lock and
+            // sequence (no seat). The record names the mission and the turn's id, never the prompt.
+            "app.task_submit" => self.app_turn_submit(params, by).await,
             // `specs/138b` §2.2 P2 items 1-2: the console's answers, `by` the key; the record names the decision and the choice, never
             // the typed note.
             "app.decision_resolve" | "app.digest_answer" | "app.digest_review" => {

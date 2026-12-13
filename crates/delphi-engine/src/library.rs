@@ -563,6 +563,10 @@ impl Library {
         if self.quiet {
             return;
         }
+        // `specs/138a` §14.2 item 3: a forget, a redaction or a retention cut of the library raises the app cache's forget epoch.
+        if let Some(why) = crate::app_cache::library_event(event, &data) {
+            crate::app_cache::raise_or_log(&self.root, why);
+        }
         let line = json!({"ts": delphi_core::time::now_rfc3339(), "event": event, "data": data});
         if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(self.root.join("log.jsonl")) {
             let _ = writeln!(f, "{}", line);

@@ -322,6 +322,20 @@ pub enum Start {
     Started(Started),
 }
 
+thread_local! {
+    static LAUNCHES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// How many daemon starts this thread has begun, through either launch path (the one starter and spec 092's granted start). A
+/// counting seam for tests that must show a code path starts nothing (`specs/154` AC-D1d); it counts attempts, not successes.
+pub fn launches_on_this_thread() -> usize {
+    LAUNCHES.with(|c| c.get())
+}
+
+fn count_launch() {
+    LAUNCHES.with(|c| c.set(c.get() + 1));
+}
+
 /// The one starter (`specs/137` §4.2): start this workspace's daemon unless one answers, with the backend this platform and home
 /// call for ([`crate::starter::choose`]). Launchers are serialized by the start lock; the attempt is ready when the daemon's presence
 /// file and its answer carry the attempt id; a failed attempt removes only its own job and handoff file, and the error names the
@@ -337,6 +351,7 @@ pub fn start_with(opts: &SpawnOptions, launcher: &[(String, String)], want: Want
 
 /// [`start_with`], with the console's claim on the driver seat (`specs/136` §3.2 item 1) sent in the secret's `hello`.
 fn start_inner(opts: &SpawnOptions, launcher: &[(String, String)], want: Want, backend: Backend, tools: &crate::starter::Tools, driver: Option<&Value>) -> Result<Start, ClientError> {
+    count_launch();
     let l = layout(opts.home, opts.workspace)?;
     ensure_run_dir(&l.run_dir)?;
     if Client::connect(&l.sock).is_ok() {
@@ -549,6 +564,7 @@ fn wait_ready(l: &Layout, id: &str, secret: &str, want: Want, job: &mut Job, dea
 /// Spec 092's direct path, for an operator-authorized run only: a NEW daemon that holds `grant`, never one that is running. The
 /// launcher takes the workspace lock and passes the locked descriptor, the readiness pipe and the grant pipe across `exec`.
 fn spawn_granted(opts: &SpawnOptions, grant: &[u8]) -> Result<Attached, ClientError> {
+    count_launch();
     let l = layout(opts.home, opts.workspace)?;
     ensure_run_dir(&l.run_dir)?;
 

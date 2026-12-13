@@ -1086,6 +1086,9 @@ pub struct Renderer {
     replies: Option<(PathBuf, String)>,
     /// The lines `/more` prints, set when a cut reply finishes.
     more: Option<Vec<String>>,
+    /// App turns by task id (`specs/138a` §13.2 item 4): `None` once `turn.accepted` was seen and its role is not yet known, `Some(role)`
+    /// once `turn.routed` came first. The line is printed when both are in, and the entry dropped.
+    app_turns: HashMap<String, Option<String>>,
 }
 
 /// Two spaces at the left of every non-empty line.
@@ -1107,7 +1110,7 @@ fn brief(args: &Value) -> String {
 
 impl Renderer {
     pub fn new(names: HashMap<String, String>) -> Renderer {
-        Renderer { names, spans: HashMap::new(), streamed: HashSet::new(), last_span: None, council: false, quiet: HashSet::new(), printed: HashMap::new(), held: Default::default(), replies: None, more: None }
+        Renderer { names, spans: HashMap::new(), streamed: HashSet::new(), last_span: None, council: false, quiet: HashSet::new(), printed: HashMap::new(), held: Default::default(), replies: None, more: None, app_turns: HashMap::new() }
     }
 
     /// Save a cut reply whole under `ws_dir`'s mission `mission` (`missions/<mission>/replies/<task>.md`).
@@ -1155,6 +1158,24 @@ impl Renderer {
         });
         self.more = Some(rest);
         format!("\n… {} more line{} · {}/more prints them\n", n, if n == 1 { "" } else { "s" }, saved.unwrap_or_default())
+    }
+
+    /// `app sent a turn to <name>`, once both `turn.accepted` and `turn.routed` of one task are in (either may come first).
+    fn app_turn(&mut self, kind: &str, p: &Value) -> Option<String> {
+        let task = p["task_id"].as_str()?.to_string();
+        let role = match (kind, self.app_turns.remove(&task)) {
+            ("turn.accepted", Some(Some(role))) => role,
+            ("turn.routed", Some(None)) => p["role"].as_str()?.to_string(),
+            ("turn.accepted", _) => {
+                self.app_turns.insert(task, None);
+                return None;
+            }
+            (_, _) => {
+                self.app_turns.insert(task, Some(p["role"].as_str()?.to_string()));
+                return None;
+            }
+        };
+        Some(format!("\n  app sent a turn to {}\n", flat(&self.name(&role), 64)))
     }
 
     fn name(&self, role: &str) -> String {
@@ -1286,6 +1307,9 @@ impl Renderer {
             "endpoint.reauth_required" => Some(format!("\n  ! re-authenticate {} (e.g. `aws sso login`), then run the task again\n", p["endpoint_id"].as_str().unwrap_or("?"))),
             "turn.interrupted" => Some("\n  ! the stream was interrupted; retrying the turn\n".to_string()),
             "messenger.delivered" => self.relay(p),
+            // A turn the app sent is never invisible to a console that is driving (`specs/138a` §13.2 item 4): one line, once its role is
+            // known. Neither event carries the prompt.
+            "turn.accepted" | "turn.routed" => self.app_turn(e["type"].as_str().unwrap_or(""), p),
             "task.cancelled" => Some("\n■ stopped\n".to_string()),
             "task.failed" => Some(format!("\n! {} needs you\n{}\n", e["task_id"].as_str().unwrap_or("task"), indent(&crate::escalation::classify(p["error"].as_str().unwrap_or("")).body()))),
             "task.output" => {
@@ -2828,6 +2852,21 @@ mod tests {
 
     fn card_of(tier: &str, at: Instant) -> Card {
         Card::from_event(&json!({"approval_id": "ap_7", "workspace": "ws_1", "payload_blake3": "b3-of-the-payload", "tier": tier, "tool": "run_command", "pattern": "run_command sh", "similar_allowed": true, "session_allowed": true, "payload": {"preview": "rm -rf build"}}), at)
+    }
+
+    /// `specs/138a` §13.2 item 4 (AC-10's console side): a turn the app sent is one line on an attached console, `app sent a turn to
+    /// <name>`, whichever of `turn.accepted` and `turn.routed` comes first, once; nothing of the prompt is in either.
+    #[test]
+    fn spec_138a_ac_10_an_app_turn_is_one_line_on_the_console() {
+        let mut r = Renderer::new(names());
+        let accepted = json!({"type": "turn.accepted", "task_id": "t_0004", "payload": {"mission": "m1", "task_id": "t_0004", "turn_id": "a".repeat(32), "seq": 1, "by": "app:app-0a1b2c"}});
+        let routed = json!({"type": "turn.routed", "task_id": "t_0004", "payload": {"mission": "m1", "task_id": "t_0004", "role": "orchestrator", "how": "default"}});
+        assert_eq!(r.event(&accepted), None);
+        assert_eq!(r.event(&routed).as_deref(), Some("\n  app sent a turn to Athena\n"));
+        assert_eq!(r.event(&routed), None, "once");
+        let routed2 = json!({"type": "turn.routed", "payload": {"task_id": "t_0005", "role": "architect", "how": "mention"}});
+        assert_eq!(r.event(&routed2), None);
+        assert_eq!(r.event(&json!({"type": "turn.accepted", "payload": {"task_id": "t_0005"}})).as_deref(), Some("\n  app sent a turn to Daedalus\n"), "routed first");
     }
 
     /// Spec 146 AC-1: everything line mode prints passes `say`'s cleaning, so a card, its prompt, streamed text and event lines carry
