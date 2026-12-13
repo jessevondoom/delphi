@@ -15,7 +15,7 @@ const USAGE: &str = "usage:
   delphi pages show <topic words...> [--draft <file>] [--style apa|mla|chicago|plain] [--home <dir>]
   delphi pages check <file> [--home <dir>]
   delphi pages dispute <claim> --note <what is wrong> [--home <dir>]
-  delphi pages search <question words...> [--internal | --external] [--json] [--home <dir>]
+  delphi pages search <question words...> [--internal | --external] [--refresh] [--json] [--home <dir>]
   delphi pages expand <question words...> [--json] [--home <dir>]
   delphi pages list [--json] [--home <dir>]
   delphi pages pin|unpin <key> [--home <dir>]
@@ -78,7 +78,39 @@ fn emit(home: &Path, markdown: &str, out: &mut dyn std::io::Write) -> Result<(),
     out.write_all(markdown.as_bytes()).map_err(|e| e.to_string())
 }
 
-fn search(home: &Path, ws_dir: &Path, query: &str, external: Option<bool>, as_json: bool) -> i32 {
+/// The daemon method `delphi pages search` asks (`specs/146` §17.1 item 3, row 68): `pages.refresh` with `--refresh`, the method the
+/// console's `r` used, under the same authorization, outbound policy, budget and workspace scope; `pages.search` without it.
+fn search_method(refresh: bool) -> &'static str {
+    if refresh { "pages.refresh" } else { "pages.search" }
+}
+
+/// Ask `call` (the daemon) for the page of `query`, by [`search_method`].
+fn ask_page(call: &mut dyn FnMut(&str, serde_json::Value) -> Result<serde_json::Value, String>, query: &str, external: Option<bool>, refresh: bool) -> Result<serde_json::Value, String> {
+    call(search_method(refresh), json!({"query": query, "external": external}))
+}
+
+/// What is printed for an answer that is not `--json`: the exit code, the page, and the lines for standard error. A page is called
+/// refreshed only when `--refresh` was asked and the daemon says it was not served from the cache; a refused or failed refresh says
+/// it was not refreshed and never shows a page.
+fn answer_lines(r: &Result<serde_json::Value, String>, refresh: bool) -> (i32, Option<String>, Vec<String>) {
+    match r {
+        Ok(v) => {
+            let mut err: Vec<String> = v["notes"].as_array().into_iter().flatten().filter_map(|n| n.as_str().map(String::from)).collect();
+            let label = match (v["cached"] == true, refresh) {
+                (true, true) => " · cached (not refreshed)",
+                (true, false) => " · cached",
+                (false, true) => " · refreshed",
+                (false, false) => "",
+            };
+            err.push(format!("{} · {}{}", v["path"].as_str().unwrap_or(""), v["outcome"].as_str().unwrap_or(""), label));
+            (if v["outcome"] == "claims_only" { 1 } else { 0 }, Some(v["markdown"].as_str().unwrap_or("").to_string()), err)
+        }
+        Err(e) if refresh => (1, None, vec![format!("delphi pages search --refresh: not refreshed: {}", e)]),
+        Err(e) => (1, None, vec![format!("delphi pages search: {}", e)]),
+    }
+}
+
+fn search(home: &Path, ws_dir: &Path, query: &str, external: Option<bool>, as_json: bool, refresh: bool) -> i32 {
     use delphi_core::spawn::{connect_or_spawn, SpawnOptions};
     let Some(exe) = crate::chat::daemon_exe() else {
         eprintln!("delphi pages search: cannot locate this program to start the daemon");
@@ -91,29 +123,26 @@ fn search(home: &Path, ws_dir: &Path, query: &str, external: Option<bool>, as_js
             return 4;
         }
     };
-    let r = attached.client.call("pages.search", json!({"query": query, "external": external}));
+    let r = ask_page(&mut |method, params| attached.client.call(method, params).map_err(|e| e.to_string()), query, external, refresh);
     if attached.spawned {
         let _ = attached.client.call("daemon.shutdown", json!({}));
     }
-    match r {
-        Ok(v) if !printable(home, Some(ws_dir), v["markdown"].as_str().unwrap_or("")) => 1,
+    match &r {
+        Ok(v) if !printable(home, Some(ws_dir), v["markdown"].as_str().unwrap_or("")) => return 1,
         Ok(v) if as_json => {
             println!("{}", v);
-            0
+            return 0;
         }
-        Ok(v) => {
-            print!("{}", v["markdown"].as_str().unwrap_or(""));
-            for n in v["notes"].as_array().into_iter().flatten().filter_map(|n| n.as_str()) {
-                eprintln!("{}", n);
-            }
-            eprintln!("{} · {}{}", v["path"].as_str().unwrap_or(""), v["outcome"].as_str().unwrap_or(""), if v["cached"] == true { " · cached" } else { "" });
-            if v["outcome"] == "claims_only" { 1 } else { 0 }
-        }
-        Err(e) => {
-            eprintln!("delphi pages search: {}", e);
-            1
-        }
+        _ => {}
     }
+    let (code, page, err) = answer_lines(&r, refresh);
+    if let Some(page) = page {
+        print!("{}", page);
+    }
+    for l in err {
+        eprintln!("{}", l);
+    }
+    code
 }
 
 fn expand(home: &Path, ws_dir: &Path, query: &str, as_json: bool) -> i32 {
@@ -538,7 +567,7 @@ pub fn cli(args: &[String], home: &Path, ws_dir: Option<&Path>) -> i32 {
             }
             let Some(ws) = ws_dir else { return 4 };
             let mode = if external { Some(true) } else if internal { Some(false) } else { None };
-            search(home, ws, &pos.iter().map(|s| s.as_str()).collect::<Vec<_>>().join(" "), mode, rest.iter().any(|a| a == "--json"))
+            search(home, ws, &pos.iter().map(|s| s.as_str()).collect::<Vec<_>>().join(" "), mode, rest.iter().any(|a| a == "--json"), rest.iter().any(|a| a == "--refresh"))
         }
         Some("expand") if !pos.is_empty() => {
             let Some(ws) = ws_dir else { return 4 };
@@ -751,6 +780,70 @@ pub fn cli(args: &[String], home: &Path, ws_dir: Option<&Path>) -> i32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A daemon with a page cache, for `delphi pages search` (`specs/146` AC-A6-2): `pages.search` serves the cached page, `pages.refresh`
+    /// replaces it unless it is refused, and every method asked is recorded.
+    struct FakeDaemon {
+        cache: std::collections::BTreeMap<String, String>,
+        asked: Vec<(String, serde_json::Value)>,
+        refuse_refresh: bool,
+    }
+
+    impl FakeDaemon {
+        fn with(query: &str, page: &str, refuse_refresh: bool) -> FakeDaemon {
+            FakeDaemon { cache: [(query.to_string(), page.to_string())].into(), asked: Vec::new(), refuse_refresh }
+        }
+
+        fn call(&mut self, method: &str, params: serde_json::Value) -> Result<serde_json::Value, String> {
+            self.asked.push((method.to_string(), params.clone()));
+            let q = params["query"].as_str().unwrap_or("").to_string();
+            match method {
+                "pages.search" => Ok(json!({"markdown": self.cache.get(&q).cloned().unwrap_or_default(), "path": "p.md", "outcome": "page", "cached": true, "notes": []})),
+                "pages.refresh" if self.refuse_refresh => Err("the daily budget for pages is spent".into()),
+                "pages.refresh" => {
+                    self.cache.insert(q.clone(), format!("# {q} (fresh)\n"));
+                    Ok(json!({"markdown": self.cache[&q], "path": "p.md", "outcome": "page", "cached": false, "notes": []}))
+                }
+                _ => Err("unknown method".into()),
+            }
+        }
+    }
+
+    #[test]
+    fn spec_146_ac_a6_2_refresh_asks_pages_refresh_for_the_query_and_never_pages_search() {
+        let mut d = FakeDaemon::with("q", "# q (cached)\n", false);
+        let r = ask_page(&mut |m, p| d.call(m, p), "q", None, true);
+        assert_eq!(d.asked.iter().map(|(m, p)| (m.as_str(), p["query"].as_str())).collect::<Vec<_>>(), vec![("pages.refresh", Some("q"))]);
+        let (code, page, err) = answer_lines(&r, true);
+        assert_eq!((code, page.as_deref()), (0, Some("# q (fresh)\n")));
+        assert!(err.last().unwrap().ends_with(" · refreshed"), "{err:?}");
+    }
+
+    #[test]
+    fn spec_146_ac_a6_2_without_the_flag_the_cached_page_is_served() {
+        let mut d = FakeDaemon::with("q", "# q (cached)\n", false);
+        let r = ask_page(&mut |m, p| d.call(m, p), "q", Some(false), false);
+        assert_eq!(d.asked.len(), 1);
+        assert_eq!((d.asked[0].0.as_str(), &d.asked[0].1), ("pages.search", &json!({"query": "q", "external": false})));
+        let (code, page, err) = answer_lines(&r, false);
+        assert_eq!((code, page.as_deref()), (0, Some("# q (cached)\n")));
+        assert!(err.last().unwrap().ends_with(" · cached") && !err.iter().any(|l| l.contains("refreshed")), "{err:?}");
+    }
+
+    #[test]
+    fn spec_146_ac_a6_2_a_refused_refresh_leaves_the_cache_and_never_says_refreshed() {
+        let mut d = FakeDaemon::with("q", "# q (cached)\n", true);
+        let r = ask_page(&mut |m, p| d.call(m, p), "q", None, true);
+        assert_eq!(d.cache["q"], "# q (cached)\n", "the cache is as it was");
+        let (code, page, err) = answer_lines(&r, true);
+        assert_eq!((code, page), (1, None), "no page is shown for a refused refresh");
+        let all = err.join("\n");
+        assert!(all.contains("not refreshed") && all.contains("budget") && !all.replace("not refreshed", "").contains("refreshed"), "{all}");
+        // A page the daemon still served from its cache is never labelled refreshed either.
+        let cached = Ok(json!({"markdown": "# q (cached)\n", "path": "p.md", "outcome": "page", "cached": true}));
+        let (_, _, err) = answer_lines(&cached, true);
+        assert!(err.last().unwrap().ends_with("cached (not refreshed)"), "{err:?}");
+    }
 
     /// A held source written as the library keeps one (`specs/142` §2.5 item 2): its record with the `text_held` mark and its text.
     pub(crate) fn held_source(home: &Path, id: &str, text: &str) {
