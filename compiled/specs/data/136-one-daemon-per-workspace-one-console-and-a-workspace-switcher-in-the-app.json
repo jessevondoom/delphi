@@ -187,12 +187,42 @@
       "line": 547,
       "number": "12.3",
       "title": "Authority"
+    },
+    {
+      "level": 2,
+      "line": 551,
+      "number": "13",
+      "title": "Amendment 136-A2 (2026-12-13): the seat is a console's only"
+    },
+    {
+      "level": 3,
+      "line": 555,
+      "number": "13.1",
+      "title": "The change"
+    },
+    {
+      "level": 3,
+      "line": 567,
+      "number": "13.2",
+      "title": "Authority"
+    },
+    {
+      "level": 3,
+      "line": 571,
+      "number": "13.3",
+      "title": "Acceptance criteria and slice"
+    },
+    {
+      "level": 3,
+      "line": 575,
+      "number": "13.4",
+      "title": "Options considered"
     }
   ],
   "schema_version": 1,
   "source": {
     "path": "specs/136-one-daemon-per-workspace-one-console-and-a-workspace-switcher-in-the-app.md",
-    "sha256": "3c0c72bf5e3943bfbefffd377bc4c9d43fe72e45b75a5944c737fc7c5c5a3709"
+    "sha256": "7ac36ecf6c88432795395d538191cd2b6f8258d86b8c479fa54cc6f7f6290f33"
   },
   "source_status_at_hash": {
     "line": {
@@ -205,7 +235,7 @@
       },
       "text": "status: approved   # by the operator on 2026-12-01: \"yes both 137 ans 136 are approved\"; the Council review on the record (t_0005) followed, and its changes are applied in §10"
     },
-    "sha256": "3c0c72bf5e3943bfbefffd377bc4c9d43fe72e45b75a5944c737fc7c5c5a3709",
+    "sha256": "7ac36ecf6c88432795395d538191cd2b6f8258d86b8c479fa54cc6f7f6290f33",
     "word": "approved"
   },
   "spec": {
@@ -220,10 +250,10 @@
   "summary": {
     "kind": "quote",
     "span": {
-      "end": 4619,
+      "end": 4720,
       "end_line": 38,
       "line": 38,
-      "start": 4217
+      "start": 4318
     },
     "text": "A workspace has exactly one daemon and at most one driving console. A second of either stops with a clear message instead of racing the first. With that guarantee the desktop app can treat the workspace as the thing the operator picks: the title row shows its name beside the connection dot, and clicking the name lists every workspace in the home, running or not. Picking a running one attaches to it."
   }
