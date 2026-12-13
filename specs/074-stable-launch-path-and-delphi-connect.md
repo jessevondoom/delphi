@@ -4,7 +4,7 @@ title: "074: A stable launch path for host plugins, and `delphi connect`"
 author: architect
 timestamp: 2026-11-04T02:10:00Z
 status: approved   # by the operator, 2026-11-04 ("approve 074"), after a Council (3 seats, 2 rounds, all APPROVE-WITH-AMENDMENTS, amendments folded in): approves L0, L1 and C1. C2 was gated on the recorded GitHub-source proof (requirement 7), recorded in §8 on 2026-11-04, and is built; C3 stays gated on its own proof and a Council re-review. Amended 2026-11-14 (§10, "do all 4. make any needed spec adjustments."): approves S1, U1, U2 and R1, on a summary and without a Council. Amended 2026-11-15 (§11, "plesse do make it configurable. on the install side too not the repo side. we want to support forks."): approves F1, unreviewed. Amended 2026-12-12 (§12, PR #1141, "1141 is approved, run a red team to ensure no p0s, and merge 1141 after red team is satisfied"): approves U3a, U3b, U3c and U3d, subject to a cross-family red-team read with no P0 open.
-approved_by: operator (2026-11-04; §10 on 2026-11-14; §12 on 2026-12-12)
+approved_by: "operator (2026-11-04; §10 on 2026-11-14; §12 on 2026-12-12; §13 on 2026-12-13, PR #1176, at 5f4a7742f231, \"approve 1176 at 5f4a7742f231\")"
 source_type: internal_generated
 confidence: low
 source_mission: 2026-10-23-foundational-design
@@ -332,7 +332,7 @@ A second read, by Delphi's red-team role (a host seat of the author's family, Cl
 
 ## 13. Amendment (2026-12-13): Homebrew's `admin`-group folders on macOS
 
-**Status: draft.** The operator's words, 2026-12-13: "make the fix as part of 074", about `delphi connect copilot --update` refusing because "/usr/local/Caskroom is writable by group or others". This answers the decision §10 left open (the C1 finding above: "The rule was not loosened: that needs its own Council decision").
+**Status: approved** (operator, 2026-12-13, at 5f4a7742f231). The operator's words, 2026-12-13: "make the fix as part of 074", about `delphi connect copilot --update` refusing because "/usr/local/Caskroom is writable by group or others". This answers the decision §10 left open (the C1 finding above: "The rule was not loosened: that needs its own Council decision").
 
 ### 13.1 Found
 
