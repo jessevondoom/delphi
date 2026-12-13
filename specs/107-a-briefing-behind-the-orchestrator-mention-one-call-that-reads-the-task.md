@@ -4,7 +4,7 @@ title: "107: A briefing behind the orchestrator mention: one call that reads the
 author: architect
 timestamp: 2026-11-13T00:00:00Z
 status: approved   # by the operator, 2026-11-13, in a host session ("approve all your plans and suggestions and go"). The approval was given to the plan this spec carries out (workstream 3: route the orchestrator mention to `request_help`, make `consult_orchestrator` read the task, fix the skill text) BEFORE this text was written; the operator has not read the text. Section 8 (2026-11-16) is an amendment written from the operator's words of that day; it takes effect when the operator merges its pull request.
-approved_by: "operator (2026-11-13, in advance, on the plan; amendment 107-A2 (§10): operator (2026-12-12, PR #1153, \"approve and merge 1153\"))"
+approved_by: "operator (2026-11-13, in advance, on the plan; amendment 107-A2 (§10): operator (2026-12-12, PR #1153, \"approve and merge 1153\"); amendment 107-A3 (§11): operator (2026-12-12, PR #1154, at 96f9f3df834c, \"approve 1154 at 96f9f3df834c, and your changes are good thank you\"))"
 governed_by: "GOVERNANCE.md"
 review_rubric: "REVIEW.md"
 source_type: internal_generated
@@ -285,7 +285,7 @@ This read leaves no committed record (`specs/153` slice R1). Whether a strategis
 
 ## 11. Amendment 107-A3 (operator, 2026-12-12): open inquiry, a done contract by kind, and abstract, don't withhold
 
-**Status: draft.** Drafted by an architect agent on 2026-12-12 at the operator's request. Revised the same day after two cross-family red-team reads (§11.11). It takes effect only when the operator approves it. It amends:
+**Status: approved** by the operator on 2026-12-12 (PR #1154, at `96f9f3df834c`: "approve 1154 at 96f9f3df834c, and your changes are good thank you"), after a cross-family check-read with no P0 (§11.11). Drafted by an architect agent on 2026-12-12 at the operator's request, and revised the same day after two cross-family red-team reads and the check-read. It amends:
 - §2 items 1, 3, 6 and 7 of this spec;
 - §7 A2 (the kind rule);
 - §8.3 item 1 (`next`);
