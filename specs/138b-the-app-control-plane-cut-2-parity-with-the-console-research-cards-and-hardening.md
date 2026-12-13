@@ -4,7 +4,7 @@ title: "138b: The app control plane, cut 2: parity with the console, research ca
 author: architect
 timestamp: "2026-12-05T00:00:00Z"
 status: approved
-approved_by: operator (2026-12-05)   # "B, keep private, approve 138b" (B is the private offer defaulting to yes at terminal pairing on a proven setup; keep private is the grant's name)
+approved_by: "operator (2026-12-05); amendment 138b-A8 (§19): operator (2026-12-13)"   # "B, keep private, approve 138b" (B is the private offer defaulting to yes at terminal pairing on a proven setup; keep private is the grant's name); 138b-A8: "i approve 138b-A8, merge 1192"
 reviewed_by: []   # Council t_0013 (2026-12-05; architect on claude, strategist on openai, red-team abstained) read the first draft; its record is committed as missions/2026-12-03-app-control-plane-138a/councils/002-council-review-of-spec-138b.md and its changes are folded in. A red-team seat then read the full text at ded0c990 ("do not approve", two P0s) and its findings are folded in (section 11). Neither is cited here: the Council record predates the independence line, and the red-team read is a single seat.
 governed_by: "GOVERNANCE.md"
 review_rubric: "REVIEW.md"
@@ -878,9 +878,9 @@ A re-read (ask `t_0013`) found **no P0**. Its P1s are answered here:
 
 Its P2s on clause-specific edits and on row 12's test are answered in the same table and in the 146 amendment of pull request #1140.
 
-## 19. Amendment 138b-A8 (draft, 2026-12-13): the screen pass from the operator's app review, and ratification in the app
+## 19. Amendment 138b-A8 (2026-12-13): the screen pass from the operator's app review, and ratification in the app
 
-**Status: draft.** Written by the architect in the host session that holds the operator's turn, from a live, screen-by-screen review of the app with the operator on 2026-12-13. Under `specs/153` it needs a cross-family `red-team` read before approval; reads of the design (t_0001 to t_0003) are folded in (§19.13), and a read of this text is recorded there. The operator's words that this section rests on, verbatim (role IDs in brackets where the operator used a theme name, REV-ARCH-05):
+**Status: approved** by the operator on 2026-12-13 (PR #1192), in their words: "i approve 138b-A8, merge 1192". They answered a question that asked for approval of this section as summarized with the recommendations of OD-A8-1 to OD-A8-3 accepted (§19.15). The cross-family read of this text (t_0005, `request_review`) had not returned when they approved; the approval stands on the operator's words, and the read is folded in as an erratum if it reports. R1 to R4 still wait for the charter amendment to GOVERNANCE §5.7 (§19.9). Written by the architect in the host session that holds the operator's turn, from a live, screen-by-screen review of the app with the operator on 2026-12-13. Under `specs/153` it needs a cross-family `red-team` read before approval; reads of the design (t_0001 to t_0003) are folded in (§19.13), and a read of this text is recorded there. The operator's words that this section rests on, verbatim (role IDs in brackets where the operator used a theme name, REV-ARCH-05):
 
 1. On ratification: "ratification should happen in the app too once trust is established"; "last change for this round is getting ratification working in the settings"; Settings is edit and ratify in place, holding back only grants and pairing ("nothing else").
 2. On Decisions: "make the decision clear, concise [...] what's true if we move forward and what's true if we don't. the controls [...] right there in the app and outcome should be clear".
@@ -1019,7 +1019,7 @@ Gate paths: V1, R1, V5 and V4 change `app_grants.toml` and merge at a terminal (
 
 ### 19.13 Review
 
-To be completed by the cross-family read of this text (below). The design's reads, all by `ask_family`, `red-team` seat, gemini-4-carbon-medium, 2026-12-13, verdict **changes**, are folded in: from t_0002, no daemon dialog and the same click for Red changes (P0-1); the grant never given at pairing and the doctor warning (P0-3); stating plainly that no in-app step is a boundary against a process with the operator's reach (P0-2); uniform Red treatment of hooks, harness keys, relay allowlists and manifests (P0-2); proposals kept apart from in-place edits, no raw secrets, `command` and `base_url` as Red (P1); gate-path files never edited in place in Delphi's own repository (P1); the hash's fields (P1); named `app.*` methods through §2.1 item 6's dispatch, placed in 138b (P2). From t_0003: only daemon-minted cards act in Chat (P0-3).
+The cross-family read of this text, t_0005 (`request_review`, `red-team` seat), had not returned when the operator approved; `ask_family` in diff mode failed at once (os error 35). Its findings, if it reports, are folded in as an erratum. The design's reads, all by `ask_family`, `red-team` seat, gemini-4-carbon-medium, 2026-12-13, verdict **changes**, are folded in: from t_0002, no daemon dialog and the same click for Red changes (P0-1); the grant never given at pairing and the doctor warning (P0-3); stating plainly that no in-app step is a boundary against a process with the operator's reach (P0-2); uniform Red treatment of hooks, harness keys, relay allowlists and manifests (P0-2); proposals kept apart from in-place edits, no raw secrets, `command` and `base_url` as Red (P1); gate-path files never edited in place in Delphi's own repository (P1); the hash's fields (P1); named `app.*` methods through §2.1 item 6's dispatch, placed in 138b (P2). From t_0003: only daemon-minted cards act in Chat (P0-3).
 
 ### 19.14 Options considered
 
