@@ -457,6 +457,7 @@ impl Project {
         Ok(json!({
             "initialized": is_initialized,
             "registered": is_registered,
+            "workspace": self.ws_dir.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default(),
             "working_directory": cwd.display().to_string(),
             "scaffold_recommended": !is_initialized,
             "suggested_command": "delphi project init",
