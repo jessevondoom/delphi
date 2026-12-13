@@ -1,6 +1,6 @@
 # Delphi
 
-> A multi-agent working environment for research, strategy and product work, with software built spec-first. One Rust executable, with a desktop app (macOS) and a terminal console: thirteen specialist roles work together and argue in Councils, keep memory and context between sessions, run in the console and inside other agent tools over MCP (Claude Code, Copilot CLI, Codex, Antigravity, Gemini CLI), grow a local knowledge base whose claims carry sources and a status, and ask the operator before anything leaves the sandbox. Pre-1.0; macOS and Linux.
+> A multi-agent working environment for research, strategy and product work, with software built spec-first. One Rust executable plus a full-screen console: thirteen specialist roles work together and argue in Councils, keep memory and context between sessions, run in the console and inside other agent tools over MCP (Claude Code, Copilot CLI, Codex), grow a local knowledge base whose claims carry sources and a status, and ask the operator before anything leaves the sandbox. Pre-1.0; macOS and Linux.
 
 Start with the README, then the guides. The specs are the design and say, in a `status` line, whether the operator has approved each.
 
@@ -8,12 +8,12 @@ Start with the README, then the guides. The specs are the design and say, in a `
 
 - [README](README.md): what it is, why it exists, how agents work together, memory and context, environments, the knowledge base, install, quick start, limitations
 - [Thesis](docs/thesis.md): why Delphi exists (research and strategy with shared, trusted knowledge), the claim, and how to judge a change
-- [Getting started](docs/getting-started.md): install, run `delphi`, connect Claude Code, a first research question; the daemon; updating
+- [Getting started](docs/getting-started.md): install, first session, first build
 - [Model access](docs/guides/model-access.md): endpoints, subscriptions, failover, local fallback
 - [Builds and Councils](docs/guides/builds-and-councils.md): the build ladder, gates, optimistic builds, Councils
 - [Headless runs and CI](docs/guides/headless-and-ci.md): `delphi run`, card policies, exit codes
 - [Away mode](docs/guides/away-mode.md): the email/Telegram relay, timers, hooks
-- [Using Delphi from other tools](docs/guides/using-delphi-from-other-tools.md): `delphi connect` and `delphi mcp` for Claude Code, Copilot, Codex, agy, Gemini CLI
+- [Using Delphi from other tools](docs/guides/using-delphi-from-other-tools.md): `delphi mcp` for Claude Code, Copilot, Codex, agy
 - [Ecosystem files](ecosystem/README.md): the generated Claude Code plugin and marketplace (`.claude-plugin/marketplace.json`); `delphi docs ecosystem --check`
 - [Org bundles](docs/guides/org-bundles.md): share knowledge, skills and goals; Claude Code plugin interchange
 - [Building a bundle with an operator](docs/guides/building-a-bundle.md): START HERE to build a bundle interactively: what to read, the interview, where each answer goes, where to stop
