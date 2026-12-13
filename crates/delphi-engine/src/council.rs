@@ -42,6 +42,13 @@ pub struct Assignment {
     pub notes: Vec<String>,
 }
 
+/// A `council.*` event payload with the operator's home folder written as `~` in every string (`specs/123` §18.2 item 2): seats
+/// cite files as `file:///Users/<name>/...`, and the event log keeps no username. Secrets are masked by the log itself.
+fn homeless(mut payload: Value) -> Value {
+    delphi_core::home_path::redact_value(&mut payload);
+    payload
+}
+
 /// Give each role a model family. `preferred` is the family the access config gives the role, `available`
 /// the families that have an allowed endpoint, `tier_of` a role's default tier, and `author_family` the
 /// family that drafted the material under review, if the operator said.
@@ -1669,7 +1676,7 @@ impl Engine {
     #[allow(clippy::too_many_arguments)]
     pub async fn panel_released(self: &Arc<Self>, m: &Arc<MissionState>, task_id: &str, proposition: &str, stances: &BTreeMap<String, Stance>, models: &BTreeMap<String, String>, foreign: &[(String, String)], blind: &str, claims: (Option<bool>, Option<&str>), brief_hashes: &BTreeMap<String, String>, host: (Option<String>, Option<u32>, Option<String>), relay: &Value) -> Result<(), EngineError> {
         let emit = |kind: &str, payload: Value| {
-            let mut e = EventEnvelope::new(&m.id, kind, payload);
+            let mut e = EventEnvelope::new(&m.id, kind, homeless(payload));
             e.task_id = Some(task_id.to_string());
             e
         };
@@ -1724,7 +1731,7 @@ impl Engine {
             let mut p = json!({"round": 2, "role": role, "cause": st.cause.map(Round2Cause::name), "kept": st.kept, "readable": c.is_some(), "declined": round2_text.get(role).is_some_and(|t| crate::refusal::declines(t).is_some()), "recommendation": c.as_ref().map(|c| c.recommendation.label()), "concur": c.as_ref().and_then(|c| c.concur), "findings": c.as_ref().map(|c| c.findings.iter().map(|(s, t)| json!({"severity": s, "title": t})).collect::<Vec<_>>()).unwrap_or_default(), "text": round2_text.get(role).map(|t| self.secrets.redact(t)), "brief_hash": panel.brief_hash(role, 2), "format_retries": panel.format_retries(role), "submission": panel.submission(2, role), "trailer": trailer_json(round2_text.get(role))});
             let shapeless = stances.get(role).and_then(Stance::text).is_some_and(|t| !crate::refusal::round1_parsed(t));
             merge_into(&mut p, heard_fields(round2_not_heard(round2_text.get(role).map(String::as_str), c.is_some()), shapeless));
-            let mut e = EventEnvelope::new(&m.id, "council.critique", p);
+            let mut e = EventEnvelope::new(&m.id, "council.critique", homeless(p));
             e.task_id = Some(task_id.clone());
             m.append(e).await?;
         }
@@ -1771,7 +1778,7 @@ impl Engine {
 
     async fn council_flow(self: &Arc<Self>, m: &Arc<MissionState>, task_id: &str, proposition: &str, opts: &CouncilOpts) -> Result<(Status, String), EngineError> {
         let emit = |kind: &str, payload: Value| {
-            let mut e = EventEnvelope::new(&m.id, kind, payload);
+            let mut e = EventEnvelope::new(&m.id, kind, homeless(payload));
             e.task_id = Some(task_id.to_string());
             e
         };
@@ -1889,7 +1896,7 @@ impl Engine {
                 Stance::Said(t) => ("answered", t.clone()),
                 Stance::Abstained(w) => ("abstained", w.clone()),
             };
-            let mut p = json!({"round": 1, "role": role, "status": status, "text": text, "parsed": s.text().map(crate::refusal::round1_parsed), "declined": s.text().is_some_and(|t| crate::refusal::declines(t).is_some())});
+            let mut p = json!({"round": 1, "role": role, "status": status, "text": self.secrets.redact(&text), "parsed": s.text().map(crate::refusal::round1_parsed), "declined": s.text().is_some_and(|t| crate::refusal::declines(t).is_some())});
             merge_into(&mut p, heard_fields(round1_not_heard(s), false));
             m.append(emit("council.stance", p)).await?;
         }
@@ -1972,7 +1979,7 @@ impl Engine {
         }
         for (role, c) in &round2 {
             let st = round2_standing(round2_text.get(role).map(String::as_str));
-            let mut p = json!({"round": 2, "role": role, "cause": st.cause.map(Round2Cause::name), "kept": st.kept, "repair": repair.get(role).copied(), "readable": c.is_some(), "declined": round2_text.get(role).is_some_and(|t| crate::refusal::declines(t).is_some()), "recommendation": c.as_ref().map(|c| c.recommendation.label()), "concur": c.as_ref().and_then(|c| c.concur), "findings": c.as_ref().map(|c| c.findings.iter().map(|(s, t)| json!({"severity": s, "title": t})).collect::<Vec<_>>()).unwrap_or_default(), "text": round2_text.get(role), "trailer": trailer_json(round2_text.get(role))});
+            let mut p = json!({"round": 2, "role": role, "cause": st.cause.map(Round2Cause::name), "kept": st.kept, "repair": repair.get(role).copied(), "readable": c.is_some(), "declined": round2_text.get(role).is_some_and(|t| crate::refusal::declines(t).is_some()), "recommendation": c.as_ref().map(|c| c.recommendation.label()), "concur": c.as_ref().and_then(|c| c.concur), "findings": c.as_ref().map(|c| c.findings.iter().map(|(s, t)| json!({"severity": s, "title": t})).collect::<Vec<_>>()).unwrap_or_default(), "text": round2_text.get(role).map(|t| self.secrets.redact(t)), "trailer": trailer_json(round2_text.get(role))});
             let shapeless = stances.get(role).and_then(Stance::text).is_some_and(|t| !crate::refusal::round1_parsed(t));
             merge_into(&mut p, heard_fields(round2_not_heard(round2_text.get(role).map(String::as_str), c.is_some()), shapeless));
             m.append(emit("council.critique", p)).await?;
@@ -2001,7 +2008,7 @@ impl Engine {
     #[allow(clippy::too_many_arguments)]
     pub(crate) async fn conclude(&self, m: &Arc<MissionState>, task_id: &str, proposition: &str, plan: &Assignment, stances: &BTreeMap<String, Stance>, round2: &Round2, round2_text: &BTreeMap<String, String>, decision: &Decision, lens_plan: Option<&LensPlan>, front: &str, mut synthesis: String) -> Result<(Status, String), EngineError> {
         let emit = |kind: &str, payload: Value| {
-            let mut e = EventEnvelope::new(&m.id, kind, payload);
+            let mut e = EventEnvelope::new(&m.id, kind, homeless(payload));
             e.task_id = Some(task_id.to_string());
             e
         };
@@ -2025,7 +2032,7 @@ impl Engine {
         let dir = m.dir.join("councils");
         std::fs::create_dir_all(&dir).map_err(|e| EngineError::Invalid(e.to_string()))?;
         let rel = format!("missions/{}/councils/{}", m.id, artifact_name(n, &slug));
-        std::fs::write(dir.join(artifact_name(n, &slug)), self.secrets.redact(&doc)).map_err(|e| EngineError::Invalid(e.to_string()))?;
+        std::fs::write(dir.join(artifact_name(n, &slug)), delphi_core::home_path::redact(&self.secrets.redact(&doc))).map_err(|e| EngineError::Invalid(e.to_string()))?;
         m.append(emit("council.verdict", json!({"venue": if front.lines().any(|l| l == "venue: panel") { "panel" } else { "daemon" }, "n": n, "decision": follow.decision, "steps": crate::council_next::steps_json(&follow.steps), "from_findings": follow.from_findings, "path": rel, "escalated": decision.escalation, "homogeneous": plan.homogeneous, "unresolved": decision.unresolved.iter().map(|(s, r, t)| json!({"severity": s, "seat": r, "title": t})).collect::<Vec<_>>(), "options": decision.options.iter().map(|(l, s)| json!({"label": l, "seats": s})).collect::<Vec<_>>(), "claims": stances.iter().filter_map(|(r, s)| s.text().map(|t| json!({"seat": r, "claim": crate::learn::first_sentence(t)}))).collect::<Vec<_>>()}))).await?;
         // `specs/123` §8: an escalated host Council or Panel reaches the decisions pane.
         crate::council_decision::raise_for_host(m, task_id).await?;
@@ -2995,6 +3002,49 @@ pub(crate) mod tests {
         assert!(f.model.requests().iter().all(|r| r.endpoint_id == "direct"), "nothing was sent to the exhausted family");
         // The critics sit on a different tier from the author instead (`[H-008]`).
         assert!(started["seats"].as_array().unwrap().iter().any(|s| s["role"] == "red-team" && s["tier"].is_string()), "{}", started["seats"]);
+    }
+
+    /// Spec 123 §18 (AC-18-1, AC-18-3, AC-18-4): seats that cite files under the operator's home folder leave no home path in the
+    /// record or in the `council.*` events: `<home>/x`, `file://<home>/x` and `<home>` alone read `~/x`, `~/x` and `~`, a name that
+    /// merely starts with the home string is untouched, and the doctor's REV-SEC-05 pattern finds nothing in the record.
+    #[tokio::test]
+    async fn a_council_record_and_its_events_carry_no_home_folder() {
+        let home = delphi_core::home_path::operator_home().expect("HOME is set for the test");
+        let cites = format!("see {home}/x and file://{home}/x, from {home} and {home}2 too");
+        let f = crate::testkit::setup(vec![], 50.0, |_| {});
+        two_families(&f);
+        let c = cites.clone();
+        f.model.respond_with(move |body| {
+            let t = body.to_string();
+            if t.contains("COUNCIL, ROUND 1") {
+                Step::text(&format!("OPTION: queue\n{c}"))
+            } else if t.contains("COUNCIL, ROUND 2") {
+                Step::text(&format!("{c}\nRECOMMENDATION: PROCEED\nCONCUR: yes\nROUND 2 COMPLETE"))
+            } else {
+                Step::text(&format!("The Council recommends the queue; {c}."))
+            }
+        });
+        let out = f.engine.run_council(&f.m, f.m.next_task_id(), "Should the retry queue be a table or a file?", CouncilOpts::default()).await.unwrap();
+        assert_eq!(out.status, Status::Done, "{}", out.text);
+        let clean = "see ~/x and ~/x, from ~ and ";
+        let files: Vec<_> = std::fs::read_dir(f.m.dir.join("councils")).unwrap().flatten().collect();
+        let doc = std::fs::read_to_string(files[0].path()).unwrap();
+        assert!(doc.contains(&format!("{clean}{home}2 too")), "{doc}");
+        assert!(!doc.replace(&format!("{home}2 "), "").contains(&home), "{doc}");
+        // AC-18-4: the doctor's `abs-paths` pattern (`crates/delphi/src/lint.rs`, REV-SEC-05).
+        let rev_sec_05 = regex::Regex::new(r"/(Users|home)/[A-Za-z0-9._-]+/").unwrap();
+        assert!(!rev_sec_05.is_match(&doc), "{doc}");
+        // AC-18-3: both rounds' events, and the verdict's claims.
+        for kind in ["council.stance", "council.critique", "council.verdict"] {
+            let evs = events_of(&f, kind);
+            assert!(!evs.is_empty(), "{kind}");
+            for e in evs {
+                let p = e.payload.to_string();
+                assert!(!p.replace(&format!("{home}2 "), "").contains(&home) && !rev_sec_05.is_match(&p), "{kind}: {p}");
+            }
+        }
+        assert!(events_of(&f, "council.stance").iter().all(|e| e.payload["text"].as_str().unwrap().contains(clean)));
+        assert!(events_of(&f, "council.critique").iter().all(|e| e.payload["text"].as_str().unwrap().contains(clean)));
     }
 
     #[tokio::test]
