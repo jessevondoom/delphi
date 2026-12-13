@@ -4,7 +4,7 @@ title: "138b: The app control plane, cut 2: parity with the console, research ca
 author: architect
 timestamp: "2026-12-05T00:00:00Z"
 status: approved
-approved_by: "operator (2026-12-05); amendment 138b-A8 (§19): operator (2026-12-13)"   # "B, keep private, approve 138b" (B is the private offer defaulting to yes at terminal pairing on a proven setup; keep private is the grant's name); 138b-A8: "i approve 138b-A8, merge 1192"
+approved_by: "operator (2026-12-05); amendment 138b-A8 (§19) and erratum E1 (§19.16): operator (2026-12-13)"   # "B, keep private, approve 138b" (B is the private offer defaulting to yes at terminal pairing on a proven setup; keep private is the grant's name); 138b-A8: "i approve 138b-A8, merge 1192"; 138b-A8-E1: "1200 is approved and merge 138b arratum PRs as ready"
 reviewed_by: []   # Council t_0013 (2026-12-05; architect on claude, strategist on openai, red-team abstained) read the first draft; its record is committed as missions/2026-12-03-app-control-plane-138a/councils/002-council-review-of-spec-138b.md and its changes are folded in. A red-team seat then read the full text at ded0c990 ("do not approve", two P0s) and its findings are folded in (section 11). Neither is cited here: the Council record predates the independence line, and the red-team read is a single seat.
 governed_by: "GOVERNANCE.md"
 review_rubric: "REVIEW.md"
@@ -1037,9 +1037,9 @@ Simpler alternative considered: ratification only at a terminal; rejected above.
 - **OD-A8-2: the scout's failure notes.** Recommendation: show them aggregated as health (V6) and stop recording a fetch failure as a lesson in the learning pipeline, in a separate amendment of `specs/006`.
 - **OD-A8-3: "Until I'm back".** Recommendation: it ends at the operator's next turn in any client (the app, a console or a host session).
 
-### 19.16 Erratum 138b-A8-E1 (draft, 2026-12-13): §19.9 matches GOVERNANCE §5.7 v0.10
+### 19.16 Erratum 138b-A8-E1 (2026-12-13): §19.9 matches GOVERNANCE §5.7 v0.10
 
-**Status: draft.** Written by the architect after the cross-family read of the charter amendment (t_0009, Gemini, verdict *changes*) changed GOVERNANCE §5.7's text, which the operator approved on 2026-12-13 ("keep the three as decided, approve 1195"). This erratum makes §19.9 say what that text says; it adds no authority.
+**Status: approved** by the operator on 2026-12-13 (PR #1200): "1200 is approved and merge 138b arratum PRs as ready". Written by the architect after the cross-family read of the charter amendment (t_0009, Gemini, verdict *changes*) changed GOVERNANCE §5.7's text, which the operator approved on 2026-12-13 ("keep the three as decided, approve 1195"). This erratum makes §19.9 say what that text says; it adds no authority.
 
 1. **§19.9 item 3, `RED_TARGETS`** also holds the relay's step-up setting (`[relay] step_up`) and every file of a skill (its scripts included), and any governed file the list does not name is treated as Red.
 2. **§19.9 item 1:** a `ratify` method that arrives from a connection not on this machine as the operator's own OS user is refused (GOVERNANCE §5.4, §5.7); an app ratification, a grant and its removal are each written to the daemon's audit log; a preview is used once; a `/retro` batch is applied whole or not at all; operator `deny` hooks (GOVERNANCE §5.11) run before `app.ratify_apply` as before `/ratify`.

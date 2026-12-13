@@ -408,13 +408,13 @@
       "level": 3,
       "line": 1040,
       "number": "19.16",
-      "title": "Erratum 138b-A8-E1 (draft, 2026-12-13): §19.9 matches GOVERNANCE §5.7 v0.10"
+      "title": "Erratum 138b-A8-E1 (2026-12-13): §19.9 matches GOVERNANCE §5.7 v0.10"
     }
   ],
   "schema_version": 1,
   "source": {
     "path": "specs/138b-the-app-control-plane-cut-2-parity-with-the-console-research-cards-and-hardening.md",
-    "sha256": "31dcdd137c0162df074a55db569143ea4bff3e9791e595346a1e3d9b52296fc1"
+    "sha256": "b823ce46cd4992744a327a430a3db092caeed935f7be770b8f40e580aace736a"
   },
   "source_status_at_hash": {
     "line": {
@@ -427,7 +427,7 @@
       },
       "text": "status: approved"
     },
-    "sha256": "31dcdd137c0162df074a55db569143ea4bff3e9791e595346a1e3d9b52296fc1",
+    "sha256": "b823ce46cd4992744a327a430a3db092caeed935f7be770b8f40e580aace736a",
     "word": "approved"
   },
   "spec": {
@@ -442,10 +442,10 @@
   "summary": {
     "kind": "quote",
     "span": {
-      "end": 6324,
+      "end": 6417,
       "end_line": 33,
       "line": 33,
-      "start": 5851
+      "start": 5944
     },
     "text": "The operator's goal is unchanged from 138a (2026-11-21): the desktop app becomes Delphi's primary human interface. 138a gave it the minimum: answer any card, stop work, see work, drive, start a workspace. Spec 146 decided to delete the Ink console once nothing it does is lost, and listed what the app still lacks (146 §5.1): 18 gap rows, plus 8 rows it assigned to \"138b's listed items\" (146 §5.2). Its OD-8 put the 18 gaps into this spec as its first group (146 §5.4)."
   }
