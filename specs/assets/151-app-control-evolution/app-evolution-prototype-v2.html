@@ -325,6 +325,8 @@
     .segmented {
       display: inline-flex;
       align-items: center;
+      width: fit-content;
+      justify-self: start;
       background: var(--inset);
       border: 1px solid var(--line);
       border-radius: 8px;
@@ -388,13 +390,18 @@
 
     /* Badge-only avatars (outside Chat) & Face chips (Chat only) */
     .role-badge {
-      display: inline-flex; align-items: center; gap: 5px; font-size: 12px; font-weight: 600;
+      display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; font-weight: 600;
       white-space: nowrap;
+    }
+    .role-chip {
+      display: inline-flex; align-items: center; gap: 7px; font-size: 13px; font-weight: 600;
+      letter-spacing: -0.01em; line-height: 1.25; white-space: nowrap;
     }
     .glyph { font-family: var(--mono); font-size: 11.5px; opacity: 0.9; }
     .face {
-      font-family: var(--mono); font-size: 11px; padding: 2px 6px; border-radius: 5px;
-      font-weight: 700; color: #141210;
+      font-family: var(--mono); font-size: 10.5px; padding: 2px 7px; border-radius: 5px;
+      font-weight: 700; color: #141210; line-height: 1.3; letter-spacing: 0.02em;
+      display: inline-flex; align-items: center; justify-content: center;
     }
     .who-orch { color: var(--r-orch); } .bg-orch { background: #a855f7; }
     .who-arch { color: var(--r-arch); } .bg-arch { background: #38bdf8; }
@@ -622,13 +629,17 @@
     .wiki-article li { font-size: 14px; line-height: 1.65; margin-bottom: 6px; }
 
     .inapp-link {
-      color: var(--blue); text-decoration: none; border-bottom: 1px dashed rgba(56, 189, 248, 0.45);
-      cursor: pointer; font-weight: 500;
+      color: var(--blue); text-decoration: underline; text-decoration-style: dashed;
+      text-decoration-color: rgba(56, 189, 248, 0.45); text-underline-offset: 3px;
+      cursor: pointer; font-weight: 500; width: fit-content;
     }
+    .inapp-link:hover { text-decoration-style: solid; }
     .red-link {
-      color: var(--red); text-decoration: none; border-bottom: 1px dashed rgba(239, 68, 68, 0.55);
-      cursor: pointer; font-weight: 500;
+      color: var(--red); text-decoration: underline; text-decoration-style: dashed;
+      text-decoration-color: rgba(239, 68, 68, 0.55); text-underline-offset: 3px;
+      cursor: pointer; font-weight: 500; width: fit-content;
     }
+    .red-link:hover { text-decoration-style: solid; }
     .cite {
       font-size: 11px; color: var(--blue); vertical-align: super; cursor: pointer;
       text-decoration: none; font-weight: 600; margin-left: 1px;
@@ -970,6 +981,7 @@
               <div class="segmented" id="decisions-filter-seg">
                 <button class="seg-btn active" data-df="all">All</button>
                 <button class="seg-btn" data-df="approval">Approvals</button>
+                <button class="seg-btn" data-df="ratify">Ratify</button>
                 <button class="seg-btn" data-df="digest">Digest</button>
                 <button class="seg-btn" data-df="lesson">Lessons</button>
               </div>
@@ -1181,7 +1193,7 @@
               <div style="display:grid;grid-template-columns:repeat(3, minmax(0, 1fr));gap:12px;">
                 <div class="card">
                   <div style="font-size:11px;font-weight:600;letter-spacing:0.06em;color:var(--dim);margin-bottom:8px;">RECENTLY ANSWERED</div>
-                  <div style="display:flex;flex-direction:column;gap:6px;font-size:13px;">
+                  <div style="display:flex;flex-direction:column;align-items:flex-start;gap:7px;font-size:13px;line-height:1.45;">
                     <a class="inapp-link lib-link" data-article="control-plane" data-preview="Desktop app control plane architecture and cold start caching.">App Control Plane &amp; Pairing</a>
                     <a class="inapp-link lib-link" data-article="trust-gates" data-preview="Red action gates and why local prompts cannot defend.">Trust Gates &amp; Authority</a>
                     <a class="inapp-link lib-link" data-article="failed-build" data-preview="Example of a page whose build failed, falling back to newest answer.">Failed Page Build Fallback</a>
@@ -1189,15 +1201,15 @@
                 </div>
                 <div class="card">
                   <div style="font-size:11px;font-weight:600;letter-spacing:0.06em;color:var(--dim);margin-bottom:8px;">NEW SOURCES</div>
-                  <div style="display:flex;flex-direction:column;gap:6px;font-size:13px;">
-                    <a class="inapp-link" data-open-source="src-138a" data-preview="Spec 138a: App control plane, answering cards, and live status.">specs/138a-the-app-control-plane.md</a>
-                    <a class="inapp-link" data-open-source="src-097" data-preview="Spec 097: Encyclopedia search pages and reputable expansion.">specs/097-encyclopedia-search-pages.md</a>
+                  <div style="display:flex;flex-direction:column;align-items:flex-start;gap:7px;font-size:12.5px;line-height:1.45;font-family:var(--mono);">
+                    <a class="inapp-link" data-open-source="src-138a" data-preview="Spec 138a: App control plane, answering cards, and live status.">specs/138a-app-control.md</a>
+                    <a class="inapp-link" data-open-source="src-097" data-preview="Spec 097: Encyclopedia search pages and reputable expansion.">specs/097-encyclopedia.md</a>
                     <a class="inapp-link" data-open-source="src-gov" data-preview="GOVERNANCE.md §5.13: Destructive action gates.">GOVERNANCE.md §5.13</a>
                   </div>
                 </div>
                 <div class="card">
                   <div style="font-size:11px;font-weight:600;letter-spacing:0.06em;color:var(--dim);margin-bottom:8px;">OPEN QUESTIONS</div>
-                  <div style="display:flex;flex-direction:column;gap:6px;font-size:13px;">
+                  <div style="display:flex;flex-direction:column;align-items:flex-start;gap:7px;font-size:13px;line-height:1.45;">
                     <a class="red-link" data-redlink="Daemon Cold-Start Cache Eviction" data-preview="No page yet — click to see token estimate and start research.">Daemon Cold-Start Cache Eviction</a>
                     <a class="red-link" data-redlink="Cross-Session Relay Retention" data-preview="No page yet — click to see token estimate and start research.">Cross-Session Relay Retention</a>
                   </div>
@@ -1473,19 +1485,22 @@
           <div class="view-head">
             <div>
               <div class="view-title">Agents &amp; Skills</div>
-              <div class="view-sub">Live team roster, persona core, and reusable skills</div>
+              <div class="view-sub">Live agents, recently used skills, and full directory</div>
             </div>
             <div class="segmented" id="team-nav-seg">
-              <button class="seg-btn active" data-tsub="tsub-roster">Roster</button>
-              <button class="seg-btn" data-tsub="tsub-agent">Agent Page</button>
+              <button class="seg-btn active" data-tsub="tsub-overview">Live &amp; Recent</button>
+              <button class="seg-btn" data-tsub="tsub-agents">Agents</button>
               <button class="seg-btn" data-tsub="tsub-skills">Skills</button>
             </div>
           </div>
           <div class="scroll-col">
-            <!-- Roster grouped Working now / Available -->
-            <div class="narrow-col team-sub active" id="tsub-roster" style="max-width:920px;">
-              <div style="font-size:11px;font-weight:600;letter-spacing:0.06em;color:var(--dim);margin-bottom:8px;">WORKING NOW</div>
-              <div class="team-grid" style="margin-bottom:20px;">
+            <!-- Main page: Live agents + Recently used skills -->
+            <div class="narrow-col team-sub active" id="tsub-overview" style="max-width:920px;">
+              <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+                <div style="font-size:11px;font-weight:600;letter-spacing:0.06em;color:var(--dim);">WORKING NOW (AGENTS)</div>
+                <button class="inapp-link" data-open-tsub="tsub-agents" style="border:none;background:none;padding:0;font-size:12px;">All agents →</button>
+              </div>
+              <div class="team-grid" style="margin-bottom:22px;">
                 <div class="card" style="cursor:pointer;" data-open-agent="orchestrator">
                   <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
                     <span class="role-badge who-orch"><span class="glyph">⟦•─•⟧</span>Athena</span>
@@ -1512,44 +1527,100 @@
                 </div>
               </div>
 
-              <div style="font-size:11px;font-weight:600;letter-spacing:0.06em;color:var(--dim);margin-bottom:8px;">AVAILABLE</div>
+              <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+                <div style="font-size:11px;font-weight:600;letter-spacing:0.06em;color:var(--dim);">RECENTLY USED (SKILLS)</div>
+                <button class="inapp-link" data-open-tsub="tsub-skills" style="border:none;background:none;padding:0;font-size:12px;">All skills →</button>
+              </div>
+              <div class="skill-grid">
+                <button class="skill-card" data-open-skill="council">
+                  <div style="display:flex;justify-content:space-between;width:100%;">
+                    <strong>delphi-council</strong><span class="tag green">18m ago</span>
+                  </div>
+                  <div class="rel-time">Two-round blind deliberation with verbatim minority report.</div>
+                </button>
+                <button class="skill-card" data-open-skill="encyclopedia">
+                  <div style="display:flex;justify-content:space-between;width:100%;">
+                    <strong>encyclopedia-synthesis</strong><span class="tag">2h ago</span>
+                  </div>
+                  <div class="rel-time">Synthesizes Library pages with inline citations and infoboxes.</div>
+                </button>
+              </div>
+            </div>
+
+            <!-- All Agents -->
+            <div class="narrow-col team-sub" id="tsub-agents" style="max-width:920px;">
+              <div style="font-size:11px;font-weight:600;letter-spacing:0.06em;color:var(--dim);margin-bottom:8px;">ALL AGENTS (WORKING NOW &amp; AVAILABLE)</div>
               <div class="team-grid">
+                <div class="card" style="cursor:pointer;" data-open-agent="orchestrator">
+                  <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
+                    <span class="role-badge who-orch"><span class="glyph">⟦•─•⟧</span>Athena</span>
+                    <span class="tag green">Working</span>
+                  </div>
+                  <div class="rel-time">orchestrator · Reviewing the app’s Chat screen</div>
+                </div>
+                <div class="card" style="cursor:pointer;" data-open-agent="architect">
+                  <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
+                    <span class="role-badge who-arch"><span class="glyph">⟦•o•⟧</span>Daedalus</span>
+                    <span class="tag green">Working</span>
+                  </div>
+                  <div class="rel-time">architect · Auditing @mention autocomplete in Chat</div>
+                </div>
+                <div class="card" style="cursor:pointer;" data-open-agent="scout">
+                  <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
+                    <span class="role-badge who-scout"><span class="glyph">⟦•••⟧</span>Argos</span>
+                    <span class="tag green">Working</span>
+                  </div>
+                  <div class="rel-time">scout · Indexing Library source headings</div>
+                </div>
                 <div class="card" style="cursor:pointer;" data-open-agent="red-team">
-                  <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;">
+                  <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
                     <span class="role-badge who-red"><span class="glyph">⟦¬_¬⟧</span>Ares</span>
                     <span class="tag">Available</span>
                   </div>
                   <div class="rel-time">red-team · Adversarial critic &amp; threat modeler</div>
                 </div>
                 <div class="card" style="cursor:pointer;" data-open-agent="builder">
-                  <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;">
+                  <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
                     <span class="role-badge who-build"><span class="glyph">⟦•=•⟧</span>Hephaestus</span>
                     <span class="tag">Available</span>
                   </div>
                   <div class="rel-time">builder · Lead engineer &amp; verification</div>
                 </div>
                 <div class="card" style="cursor:pointer;" data-open-agent="validator">
-                  <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;">
+                  <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
                     <span class="role-badge who-val"><span class="glyph">⟦¬_•⟧</span>Horkos</span>
                     <span class="tag">Available</span>
                   </div>
                   <div class="rel-time">validator · Fact-checker &amp; source gatekeeper</div>
                 </div>
+                <div class="card" style="cursor:pointer;" data-open-agent="writer">
+                  <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
+                    <span class="role-badge who-writ"><span class="glyph">⟦•_•⟧</span>Apollo</span>
+                    <span class="tag">Available</span>
+                  </div>
+                  <div class="rel-time">writer · Documentation &amp; Library synthesis</div>
+                </div>
+                <div class="card" style="cursor:pointer;" data-open-agent="strategist">
+                  <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
+                    <span class="role-badge who-strat"><span class="glyph">⟦•u•⟧</span>Odysseus</span>
+                    <span class="tag">Available</span>
+                  </div>
+                  <div class="rel-time">strategist · Long-horizon sequencer &amp; scope</div>
+                </div>
+                <div class="card" style="cursor:pointer;" data-open-agent="messenger">
+                  <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
+                    <span class="role-badge who-msg"><span class="glyph">⟦•w•⟧</span>Hermes</span>
+                    <span class="tag">Available</span>
+                  </div>
+                  <div class="rel-time">messenger · Cross-session relay &amp; digests</div>
+                </div>
               </div>
             </div>
 
-            <!-- Agent Page -->
-            <div class="narrow-col team-sub" id="tsub-agent" style="max-width:860px;">
-              <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;">
-                <div id="agent-page-title"></div>
-                <button class="btn sm" data-open-tsub="tsub-roster">← Roster</button>
-              </div>
-              <div id="agent-page-body"></div>
-            </div>
-
-            <!-- Skills -->
+            <!-- All Skills -->
             <div class="narrow-col team-sub" id="tsub-skills" style="max-width:920px;">
-              <div class="skill-grid" id="skills-list-grid">
+              <div style="font-size:11px;font-weight:600;letter-spacing:0.06em;color:var(--dim);margin-bottom:8px;">ALL SKILLS</div>
+              <div class="skill-grid">
                 <button class="skill-card" data-open-skill="council">
                   <div style="display:flex;justify-content:space-between;width:100%;">
                     <strong>delphi-council</strong><span class="rel-time">last used 18m ago</span>
@@ -1562,8 +1633,37 @@
                   </div>
                   <div class="rel-time">Synthesizes Library pages with inline citations and infoboxes.</div>
                 </button>
+                <button class="skill-card" data-open-skill="spec-authoring">
+                  <div style="display:flex;justify-content:space-between;width:100%;">
+                    <strong>spec-authoring</strong><span class="rel-time">last used yesterday</span>
+                  </div>
+                  <div class="rel-time">Authors structured specs with slice tables and acceptance gates.</div>
+                </button>
+                <button class="skill-card" data-open-skill="threat-model">
+                  <div style="display:flex;justify-content:space-between;width:100%;">
+                    <strong>threat-modeling</strong><span class="rel-time">last used 3 days ago</span>
+                  </div>
+                  <div class="rel-time">Adversarial review of authority boundaries and taint paths.</div>
+                </button>
               </div>
-              <div class="card" id="skill-detail-card" style="display:none;margin-top:14px;"></div>
+            </div>
+
+            <!-- Agent Detail Page -->
+            <div class="narrow-col team-sub" id="tsub-agent" style="max-width:860px;">
+              <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;">
+                <div id="agent-page-title"></div>
+                <button class="btn sm" id="agent-back-btn">← Back</button>
+              </div>
+              <div id="agent-page-body"></div>
+            </div>
+
+            <!-- Skill Detail Page -->
+            <div class="narrow-col team-sub" id="tsub-skill-detail" style="max-width:860px;">
+              <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;">
+                <strong style="font-size:16px;" id="skill-page-title"></strong>
+                <button class="btn sm" id="skill-back-btn">← Back</button>
+              </div>
+              <div id="skill-page-body"></div>
             </div>
           </div>
         </section>
@@ -2003,6 +2103,20 @@
           status: null
         },
         {
+          id: 'd1b', kind: 'ratify', label: 'Ratify: Proposed rule for builder [L-BLD-012]',
+          agent: 'Athena (orchestrator)', session: null,
+          accept: 'Ratifies the rule into builder memory (/ratify).',
+          decline: 'Rejects the proposed rule.',
+          status: null
+        },
+        {
+          id: 'd1c', kind: 'ratify', label: 'Ratify: Config routing update ([routing].assignment)',
+          agent: 'Daedalus (architect)', session: null,
+          accept: 'Applies assignment = "discovered" to config.toml.',
+          decline: 'Keeps assignment = "static".',
+          status: null
+        },
+        {
           id: 'd2', kind: 'digest', label: 'Digest: claim review on specs/138a cold-start',
           agent: 'Horkos (validator)', session: null,
           accept: 'Marks the cold-start cache claim as verified in Library.',
@@ -2055,7 +2169,7 @@
         listEl.innerHTML = filtered.map(d => `
           <div class="split-row ${d.id === activeDecId ? 'active' : ''} ${d.status ? 'answered' : ''}" data-dec-id="${d.id}">
             <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:3px;">
-              <span class="tag ${d.kind === 'approval' ? 'red' : d.kind === 'lesson' || d.kind === 'staged' ? 'amber' : 'blue'}">${d.kind}</span>
+              <span class="tag ${d.kind === 'approval' ? 'red' : d.kind === 'ratify' ? 'green' : d.kind === 'lesson' || d.kind === 'staged' ? 'amber' : 'blue'}">${d.kind}</span>
               <span class="rel-time">${d.status ? d.status : 'open'}</span>
             </div>
             <div style="font-size:13px;font-weight:600;">${d.label}</div>
@@ -2079,6 +2193,13 @@
             <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
               <button class="btn danger" data-dec-act="Denied">Deny (D)</button>
               <button class="btn primary" data-dec-act="Approved">Allow (A)</button>
+            </div>`;
+        } else if (cur.kind === 'ratify') {
+          controls = `
+            <div style="display:flex;gap:8px;align-items:center;">
+              <button class="btn primary" data-dec-act="Ratified">Ratify (A)</button>
+              <button class="btn" data-dec-act="Rejected">Reject (D)</button>
+              <button class="btn" data-dec-act="Deferred">Defer (Z)</button>
             </div>`;
         } else if (cur.kind === 'digest') {
           controls = `
@@ -2470,17 +2591,46 @@
           doing: 'Auditing @mention autocomplete in Chat',
           lessons: ['Native segmented controls clarify filter bars.'],
           details: 'tier: primary · turn_budget: 20 · write_scopes: specs · tools: read, search'
+        },
+        'red-team': {
+          badge: '⟦¬_¬⟧', name: 'Ares', role: 'red-team', cls: 'who-red',
+          persona: 'Adversarial critic and threat modeler who probes authority boundaries and failure modes.',
+          doing: 'Available for Council or PR review',
+          lessons: ['Never let a local confirmation pose as a security boundary.'],
+          details: 'tier: primary · turn_budget: 16 · write_scopes: reviews · tools: read, search'
+        },
+        builder: {
+          badge: '⟦•=•⟧', name: 'Hephaestus', role: 'builder', cls: 'who-build',
+          persona: 'Lead engineer and verification specialist implementing approved specs and running gates.',
+          doing: 'Available for slice builds',
+          lessons: ['Run cargo test, clippy, and delphi lint before committing.'],
+          details: 'tier: primary · turn_budget: 30 · write_scopes: crates/**, app/** · tools: read, edit, run'
+        },
+        validator: {
+          badge: '⟦¬_•⟧', name: 'Horkos', role: 'validator', cls: 'who-val',
+          persona: 'Fact-checker and source gatekeeper verifying Library claims against primary evidence.',
+          doing: 'Available for claim verification',
+          lessons: ['Mark unverified fallback answers clearly as Not yet fact-checked.'],
+          details: 'tier: standard · turn_budget: 12 · write_scopes: library/claims · tools: read, search'
         }
       };
+      let lastTeamTab = 'tsub-overview';
       function openTeamSub(id) {
+        if (['tsub-overview', 'tsub-agents', 'tsub-skills'].includes(id)) lastTeamTab = id;
         document.querySelectorAll('.team-sub').forEach(s => s.classList.toggle('active', s.id === id));
-        document.querySelectorAll('#team-nav-seg .seg-btn').forEach(b => b.classList.toggle('active', b.dataset.tsub === id));
+        document.querySelectorAll('#team-nav-seg .seg-btn').forEach(b => b.classList.toggle('active', b.dataset.tsub === (['tsub-agent', 'tsub-skill-detail'].includes(id) ? lastTeamTab : id)));
       }
       bindSegmented('team-nav-seg', (btn) => openTeamSub(btn.dataset.tsub));
       document.querySelectorAll('[data-open-tsub]').forEach(b => b.addEventListener('click', () => openTeamSub(b.dataset.openTsub)));
+      document.getElementById('agent-back-btn').addEventListener('click', () => openTeamSub(lastTeamTab));
+      document.getElementById('skill-back-btn').addEventListener('click', () => openTeamSub(lastTeamTab));
 
       function renderAgentPage(roleKey) {
-        const a = AGENT_PAGES[roleKey] || AGENT_PAGES.orchestrator;
+        const a = AGENT_PAGES[roleKey] || {
+          badge: '⟦•─•⟧', name: roleKey, role: roleKey, cls: 'who-orch',
+          persona: 'Specialist Delphi role.', doing: 'Available', lessons: ['Follows GOVERNANCE.md and approved specs.'],
+          details: 'tier: standard · turn_budget: 16'
+        };
         document.getElementById('agent-page-title').innerHTML = `<span class="role-badge ${a.cls}" style="font-size:16px;"><span class="glyph">${a.badge}</span>${a.name}</span> <span class="rel-time">(${a.role})</span>`;
         document.getElementById('agent-page-body').innerHTML = `
           <div class="card" style="margin-bottom:12px;">
@@ -2502,22 +2652,32 @@
           </details>`;
         openTeamSub('tsub-agent');
       }
-      renderAgentPage('orchestrator');
-      openTeamSub('tsub-roster');
       document.querySelectorAll('[data-open-agent]').forEach(c => c.addEventListener('click', () => renderAgentPage(c.dataset.openAgent)));
 
       const SKILLS = {
-        council: { name: 'delphi-council', desc: 'Runs a two-round blind deliberation across selected roles and produces a ruling card with verbatim minority report.', roles: 'orchestrator, architect, red-team, strategist', last: '18m ago' },
-        encyclopedia: { name: 'encyclopedia-synthesis', desc: 'Builds Wikipedia-style Library articles with lead answer, infobox, inline citations, and See also links.', roles: 'writer, validator, scout', last: '2h ago' }
+        council: { name: 'delphi-council', desc: 'Runs a two-round blind deliberation across selected roles and produces a ruling card with verbatim minority report.', roles: 'orchestrator, architect, red-team, strategist', last: '18m ago', usage: '14 runs this month' },
+        encyclopedia: { name: 'encyclopedia-synthesis', desc: 'Builds Wikipedia-style Library articles with lead answer, infobox, inline citations, and See also links.', roles: 'writer, validator, scout', last: '2h ago', usage: '9 runs this month' },
+        'spec-authoring': { name: 'spec-authoring', desc: 'Authors structured specifications with slice tables, authority boundaries, and acceptance gates.', roles: 'architect, strategist', last: 'yesterday', usage: '6 runs this month' },
+        'threat-model': { name: 'threat-modeling', desc: 'Audits new code paths and UI flows for authority widening, taint laundering, and sandbox escapes.', roles: 'red-team', last: '3 days ago', usage: '4 runs this month' }
       };
       document.querySelectorAll('[data-open-skill]').forEach(btn => {
         btn.addEventListener('click', () => {
           const s = SKILLS[btn.dataset.openSkill];
-          const card = document.getElementById('skill-detail-card');
-          card.style.display = 'block';
-          card.innerHTML = `<strong>${s.name}</strong><div style="font-size:13px;color:var(--muted);margin:6px 0;">${s.desc}</div><div class="rel-time">Used by: ${s.roles} · Last used: ${s.last}</div>`;
+          document.getElementById('skill-page-title').textContent = s.name;
+          document.getElementById('skill-page-body').innerHTML = `
+            <div class="card" style="margin-bottom:12px;">
+              <div style="font-size:11px;font-weight:600;letter-spacing:0.06em;color:var(--dim);margin-bottom:6px;">WHAT IT DOES</div>
+              <div style="font-size:14px;line-height:1.55;">${s.desc}</div>
+            </div>
+            <div class="card">
+              <div style="font-size:11px;font-weight:600;letter-spacing:0.06em;color:var(--dim);margin-bottom:6px;">USAGE</div>
+              <div style="font-size:13.5px;">Roles: <strong>${s.roles}</strong></div>
+              <div class="rel-time" style="margin-top:4px;">Last used: ${s.last} · ${s.usage}</div>
+            </div>`;
+          openTeamSub('tsub-skill-detail');
         });
       });
+      openTeamSub('tsub-overview');
 
       // SETTINGS (Delta 25)
       bindSegmented('settings-tabs-seg', (btn) => {
