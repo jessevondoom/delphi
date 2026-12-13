@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 
 use sha2::{Digest, Sha256};
 
-use delphi_engine::mcp_check;
+use delphi_engine::{mcp_check, path_trust};
 
 use crate::connect_run;
 
@@ -157,6 +157,8 @@ pub struct HostExe {
     pub uid: u32,
     pub mode: u32,
     pub sha256: String,
+    /// The folders above it that pass only because the macOS `admin` group may write them (spec 074 §13.2), each a caution.
+    pub admin_writable: Vec<PathBuf>,
 }
 
 /// Replace every control character so a path or value cannot forge a line of the plan or move the cursor.
@@ -169,10 +171,18 @@ pub fn search_dirs(t: &Template, home: &Path) -> Vec<PathBuf> {
     t.dirs.iter().map(|d| if d.starts_with('/') { PathBuf::from(d) } else { home.join(d) }).collect()
 }
 
-/// Every component of `canonical` must be owned by the user or root and not writable by group or others, and the file regular and executable.
-fn path_is_safe(canonical: &Path, floor: Option<&Path>) -> Result<(), String> {
+/// Every component of `canonical` must be owned by the user or root and not writable by group or others, and the file regular and
+/// executable. On macOS a component only the local `admin` group may write passes (spec 074 §13.2); those are returned, so the
+/// plan can name each as a caution before consent.
+fn path_is_safe(canonical: &Path, floor: Option<&Path>) -> Result<Vec<PathBuf>, String> {
+    path_is_safe_with(canonical, floor, &path_trust::Probes::host())
+}
+
+/// [`path_is_safe`] with the group lookup and the ACL probe given (tests inject them; spec 074 AC-U3e-3, -4).
+fn path_is_safe_with(canonical: &Path, floor: Option<&Path>, probes: &path_trust::Probes) -> Result<Vec<PathBuf>, String> {
     // SAFETY: geteuid has no preconditions.
     let me = unsafe { libc::geteuid() };
+    let mut admin = Vec::new();
     let mut cur = Some(canonical);
     while let Some(p) = cur {
         if Some(p) == floor {
@@ -185,12 +195,19 @@ fn path_is_safe(canonical: &Path, floor: Option<&Path>) -> Result<(), String> {
         if m.uid() != me && m.uid() != 0 {
             return Err(format!("{} is owned by another user", sanitize(&p.display().to_string())));
         }
-        if m.mode() & 0o022 != 0 {
-            return Err(format!("{} is writable by group or others", sanitize(&p.display().to_string())));
+        match path_trust::write_check(p, m.mode(), m.gid(), probes) {
+            path_trust::Write::Safe => {}
+            path_trust::Write::Admin => admin.push(p.to_path_buf()),
+            path_trust::Write::Unsafe => return Err(format!("{} is writable by group or others, {}", sanitize(&p.display().to_string()), path_trust::CURE)),
         }
         cur = p.parent().filter(|q| !q.as_os_str().is_empty());
     }
-    Ok(())
+    Ok(admin)
+}
+
+/// The plan's caution lines for the host CLI (spec 074 §13.2): one per folder passed only because the `admin` group may write it.
+pub fn caution_lines(exe: &HostExe) -> String {
+    exe.admin_writable.iter().map(|p| format!("caution: {}.\n", sanitize(&path_trust::admin_caution(p)))).collect()
 }
 
 pub fn sha256_file(path: &Path) -> Result<String, String> {
@@ -226,13 +243,13 @@ pub fn find_host_above(dirs: &[PathBuf], name: &str, floor: Option<&Path>) -> Re
             continue;
         }
         let canonical = std::fs::canonicalize(&listed).map_err(|_| format!("{} does not resolve", sanitize(&listed.display().to_string())))?;
-        path_is_safe(&canonical, floor)?;
+        let admin_writable = path_is_safe(&canonical, floor)?;
         let m = std::fs::symlink_metadata(&canonical).map_err(|_| "the host CLI cannot be inspected".to_string())?;
         if !m.is_file() || m.mode() & 0o111 == 0 {
             return Err(format!("{} is not an executable regular file", sanitize(&canonical.display().to_string())));
         }
         let sha256 = sha256_file(&canonical)?;
-        return Ok(HostExe { listed, canonical, uid: m.uid(), mode: m.mode() & 0o7777, sha256 });
+        return Ok(HostExe { listed, canonical, uid: m.uid(), mode: m.mode() & 0o7777, sha256, admin_writable });
     }
     Err(format!("`{name}` was not found in {}", dirs.iter().map(|d| sanitize(&d.display().to_string())).collect::<Vec<_>>().join(", ")))
 }
@@ -266,6 +283,7 @@ pub fn render_plan_from(t: &Template, exe: &HostExe, pre: &mcp_check::Check, add
     o.push_str(&format!("delphi connect {}: plan (nothing has been run or written)\n", t.host));
     o.push_str(&format!("host CLI: {} (resolves to {})\n", sanitize(&exe.listed.display().to_string()), sanitize(&exe.canonical.display().to_string())));
     o.push_str(&format!("  owner uid {}, mode {:o}, sha256 {}\n", exe.uid, exe.mode, exe.sha256));
+    o.push_str(&caution_lines(exe));
     o.push_str(&format!("  the host version is not probed (that would run a program you have not consented to); the argv below was proven on {}\n", t.proven_on));
     for (i, a) in add_argv(&exe.canonical, t, source).iter().enumerate() {
         o.push_str(&format!("step {}: {}\n", i + 1, a.iter().map(|x| sanitize(x)).collect::<Vec<_>>().join(" ")));
@@ -695,6 +713,103 @@ mod tests {
         let d3 = t.path().join("c");
         exe_in(&d3, 0o644);
         assert!(find_host_above(&[d3], "claude", Some(&root(&t))).unwrap_err().contains("not an executable"));
+    }
+
+    /// Spec 074 AC-U3e-6: the refusal keeps its first words and gains §13.2's plain cure.
+    #[test]
+    fn ac_u3e_6_the_refusal_names_the_folder_and_the_cure() {
+        let t = tempfile::tempdir().unwrap();
+        let d = t.path().join("a");
+        exe_in(&d, 0o755);
+        std::fs::set_permissions(&d, std::fs::Permissions::from_mode(0o777)).unwrap();
+        let e = find_host_above(std::slice::from_ref(&d), "claude", Some(&root(&t))).unwrap_err();
+        let shown = std::fs::canonicalize(&d).unwrap().display().to_string();
+        assert_eq!(e, format!("{shown} is writable by group or others, so Delphi will not run the program under it. Fix the folder's permissions, or run the commands below yourself"));
+    }
+
+    /// A probe set for the injected tests: the allowance on, whatever this machine is.
+    fn probes(group_name: fn(u32) -> Option<String>, has_acl: fn(&Path) -> bool) -> path_trust::Probes {
+        path_trust::Probes { allowance: true, group_name, has_acl }
+    }
+
+    /// Give `dir` the group id 80 when this account may (it is in `admin`); false where it cannot, so a test can skip.
+    fn chgrp_admin(dir: &Path) -> bool {
+        std::os::unix::fs::chown(dir, None, Some(path_trust::ADMIN_GID)).is_ok() && std::fs::metadata(dir).map(|m| m.gid() == path_trust::ADMIN_GID).unwrap_or(false)
+    }
+
+    /// Spec 074 AC-U3e-3 and -4 through `path_is_safe` itself, with the group lookup and the ACL probe injected: (80, admin) passes
+    /// and is returned as a caution; (80, wheel), a failed lookup and an ACL are refused. Needs a folder of gid 80 (skipped otherwise).
+    #[test]
+    fn ac_u3e_3_and_4_injected_lookup_and_acl_decide_an_admin_folder() {
+        let t = tempfile::tempdir().unwrap();
+        let d = t.path().join("Caskroom");
+        let exe = exe_in(&d, 0o755);
+        if !chgrp_admin(&d) {
+            eprintln!("skipped: this account cannot give a folder group id 80");
+            return;
+        }
+        std::fs::set_permissions(&d, std::fs::Permissions::from_mode(0o775)).unwrap();
+        let exe = std::fs::canonicalize(exe).unwrap();
+        let floor = root(&t);
+        let admin = |_: u32| Some("admin".to_string());
+        let ok = path_is_safe_with(&exe, Some(&floor), &probes(admin, |_| false)).unwrap();
+        assert_eq!(ok, vec![std::fs::canonicalize(&d).unwrap()], "(80, admin), no ACL: passes, named");
+        for (why, p) in [("(80, wheel)", probes(|_| Some("wheel".into()), |_| false)), ("a failed lookup", probes(|_| None, |_| false)), ("an ACL", probes(admin, |_| true))] {
+            let e = path_is_safe_with(&exe, Some(&floor), &p).unwrap_err();
+            assert!(e.contains("writable by group or others") && e.contains("Fix the folder's permissions"), "{why}: {e}");
+        }
+        assert!(path_is_safe_with(&exe, Some(&floor), &path_trust::Probes { allowance: false, ..probes(admin, |_| false) }).is_err(), "no allowance, no pass");
+    }
+
+    /// Spec 074 AC-U3e-1 and -4 on this Mac's own group database and ACLs: a `0775` folder of the `admin` group passes and the plan
+    /// carries the caution; another group, `0777`, or a real extended ACL (`chmod +a`) is refused.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn ac_u3e_1_and_4_a_real_admin_folder_passes_with_the_caution_and_an_acl_refuses() {
+        let t = tempfile::tempdir().unwrap();
+        let d = t.path().join("Caskroom");
+        exe_in(&d, 0o755);
+        std::fs::set_permissions(&d, std::fs::Permissions::from_mode(0o775)).unwrap();
+        let find = || find_host_above(std::slice::from_ref(&d), "claude", Some(&root(&t)));
+        assert!(find().unwrap_err().contains("writable by group or others"), "group not admin: refused");
+        if !chgrp_admin(&d) {
+            eprintln!("skipped: this account cannot give a folder group id 80");
+            return;
+        }
+        let h = find().expect("an admin-group folder passes on macOS");
+        let shown = std::fs::canonicalize(&d).unwrap();
+        assert_eq!(h.admin_writable, vec![shown.clone()]);
+        let pre = mcp_check::Check { state: mcp_check::State::Missing, detail: "not installed".into(), fix: None };
+        let caution = format!("caution: {} is writable by the admin group (Homebrew's default): any administrator account on this Mac can change the program Delphi runs here, without a password.\n", shown.display());
+        let plan = render_plan(template("copilot").unwrap(), &h, &pre, true, &connect_run::Link::Unavailable, t.path());
+        assert!(plan.contains(&caution), "the plan names it before consent: {plan}");
+        assert!(connect_run::update_plan(template("copilot").unwrap(), &h, &pre, &connect_run::Link::Unavailable, t.path()).contains(&caution), "and the update plan");
+        assert!(connect_run::remove_plan(template("copilot").unwrap(), &h).contains(&caution), "and the remove plan");
+        std::fs::set_permissions(&d, std::fs::Permissions::from_mode(0o777)).unwrap();
+        assert!(find().unwrap_err().contains("writable by group or others"), "0777: refused whatever the group");
+        std::fs::set_permissions(&d, std::fs::Permissions::from_mode(0o775)).unwrap();
+        // A real extended ACL; a runner that cannot set one skips this part (the injected probe above still runs).
+        let acl = std::process::Command::new("/bin/chmod").args(["+a", "everyone deny delete"]).arg(&d).status().map(|s| s.success()).unwrap_or(false);
+        if !acl {
+            eprintln!("skipped: chmod +a cannot set an ACL here");
+            return;
+        }
+        assert!(find().unwrap_err().contains("writable by group or others"), "any ACL on an admin-group folder refuses, even a deny entry");
+        let _ = std::process::Command::new("/bin/chmod").args(["-N"]).arg(&d).status();
+        assert!(find().is_ok(), "the ACL removed, it passes again");
+    }
+
+    /// Spec 074 AC-U3e-2: off macOS a `0775` folder is refused whatever its group, as before §13.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn ac_u3e_2_linux_refuses_a_group_writable_folder_of_any_group() {
+        let t = tempfile::tempdir().unwrap();
+        let d = t.path().join("a");
+        exe_in(&d, 0o755);
+        std::fs::set_permissions(&d, std::fs::Permissions::from_mode(0o775)).unwrap();
+        let _ = chgrp_admin(&d);
+        assert!(!path_trust::Probes::host().allowance);
+        assert!(find_host_above(std::slice::from_ref(&d), "claude", Some(&root(&t))).unwrap_err().contains("writable by group or others"));
     }
 
     #[test]
