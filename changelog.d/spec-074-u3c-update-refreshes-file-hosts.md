@@ -1,4 +1,0 @@
----
-section: Added
----
-- **`delphi update` refreshes Delphi's files in Codex, Gemini CLI and Antigravity** (spec 074 §12.3): run at your own terminal, it rewrites the files `delphi connect` wrote for those hosts when they are behind and still unchanged since Delphi wrote them, and lists what it rewrote; restart the host's session to load them. A file you edited, a file new in this release, or a change of the server's launch command is left for `delphi connect <host>`, which shows its plan first. It never runs a host CLI and never touches your own instruction files. `--no-hosts` skips this step and `--check` only lists it; an update the app or an agent starts only reports. The record of what Delphi wrote for these hosts now lives in Delphi's home (`operator/<host>-installed.json`); the next `delphi connect` moves an older one there.
