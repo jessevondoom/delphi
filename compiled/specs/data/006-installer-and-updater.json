@@ -130,37 +130,37 @@
     },
     {
       "level": 3,
-      "line": 282,
+      "line": 283,
       "number": "7.3",
       "title": "What it does not change"
     },
     {
       "level": 3,
-      "line": 291,
+      "line": 292,
       "number": "7.4",
       "title": "Acceptance criteria"
     },
     {
       "level": 3,
-      "line": 323,
+      "line": 325,
       "number": "7.5",
       "title": "Options considered"
     },
     {
       "level": 3,
-      "line": 334,
+      "line": 336,
       "number": "7.6",
       "title": "Slices"
     },
     {
       "level": 3,
-      "line": 344,
+      "line": 346,
       "number": "7.7",
       "title": "Review"
     },
     {
       "level": 3,
-      "line": 369,
+      "line": 381,
       "number": "7.8",
       "title": "Not verified"
     }
@@ -168,7 +168,7 @@
   "schema_version": 1,
   "source": {
     "path": "specs/006-installer-and-updater.md",
-    "sha256": "14a6b0cef365eee1d6d3980ffd972fbfe102d89426a340c51b2dab8234ff73c4"
+    "sha256": "216a3fd8ca44dad2832d9a0f172d40617585f92283058e081f140b517809d6c7"
   },
   "source_status_at_hash": {
     "line": {
@@ -181,7 +181,7 @@
       },
       "text": "status: approved   # by the operator, 2026-10-23, after Council 002; amendments 004-A1, 006-A1..A6 approved by the operator 2026-10-23 to 2026-10-25 and folded in"
     },
-    "sha256": "14a6b0cef365eee1d6d3980ffd972fbfe102d89426a340c51b2dab8234ff73c4",
+    "sha256": "216a3fd8ca44dad2832d9a0f172d40617585f92283058e081f140b517809d6c7",
     "word": "approved"
   },
   "spec": {
