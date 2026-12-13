@@ -437,7 +437,7 @@ A cross-family read by `ask_family`: model gemini-4-argon, in the `strategist` s
 
 ## 13. Amendment 138a-A2 (2026-12-13): the app sends turns without the driver seat
 
-**Status: approved** by the operator on 2026-12-13 (PR #1186), in their words: "1186 and 1187 are approved, merge them." A cross-family read of the design (t_0001) is folded in (§13.9); a read of this text was attempted and did not run (a socket timeout), so the approval stands on the operator's words. OD-A2-1 to OD-A2-3 stay open and are answered before D5. Asked for by the operator on 2026-12-13 in a live review of the app with the architect, in the host session that holds the operator's turn; written there by the architect. Spec 138a keeps its approval, and so does §12. Under `specs/153` it needs a cross-family `red-team` read before approval: a first read of the design (t_0001) is folded in (§13.9); a read of this text is still owed. The operator's words, verbatim:
+**Status: approved** by the operator on 2026-12-13 (PR #1186), in their words: "1186 and 1187 are approved, merge them." A cross-family read of the design (t_0001) is folded in (§13.9); a read of this text was attempted and did not run (a socket timeout), so the approval stands on the operator's words. OD-A2-1 to OD-A2-3 were answered by the operator later the same day (§13.11). Asked for by the operator on 2026-12-13 in a live review of the app with the architect, in the host session that holds the operator's turn; written there by the architect. Spec 138a keeps its approval, and so does §12. Under `specs/153` it needs a cross-family `red-team` read before approval: a first read of the design (t_0001) is folded in (§13.9); a read of this text is still owed. The operator's words, verbatim:
 
 1. "the general feedback is that the "drive/release" and general overall connectivity introduces a lot of friction and not a lot of gain. there's no app cache so content renders slowly, a user generally wouldn't think that when they have a half dozen sessions or threads in claude code all talking to delphi that they'd need exclusivity because they're suddenly working in an app."
 2. On the composer: "i'd move it to the @-mention functionality with autocomplete and remove the "to" field entirely, consistent with apps like slack or even group chat in imessages"; "default to [the orchestrator] unless you can detect a reply in context" (the theme name replaced by the role, REV-ARCH-05); "i don't think we need a recipient chip. if there's no explicit recipient and no obvious reply it should go to the orchestrator, who can re-route if necessary"; "look at embedding it in the binary so it runs as code, similar to the embedding model."
@@ -535,9 +535,11 @@ Simpler alternative considered: sticky last responder, above; kept for short rep
 
 ### 13.11 Decisions for the operator
 
-- **OD-A2-1: the margin, the short-reply list and the eight-message window.** Recommendation: set all three from X4's labelled turns, and write them here before D5.
-- **OD-A2-3: the reranker's licence.** Its training data (MS MARCO) is research-use only; it already ships for knowledge search. Recommendation: record the question for the knowledge-search owners, and do not widen its use in D5 unless X4 shows a clear gain.
-- **OD-A2-2: `REACH_ROLES`.** Recommendation: `builder` only today; any role whose manifest gains a write scope outside `missions/**` joins it in the same pull request.
+Answered by the operator on 2026-12-13, in their words: "follow your recommendation for #2". Each recommendation below is therefore the decision.
+
+- **OD-A2-1: the margin, the short-reply list and the eight-message window.** Decided: X4 sets all three from its labelled turns, and they are written here before D5.
+- **OD-A2-2: `REACH_ROLES`.** Decided: `builder` only today; any role whose manifest gains a write scope outside `missions/**` joins it in the same pull request.
+- **OD-A2-3: the reranker's licence.** Its training data (MS MARCO) is research-use only; it already ships for knowledge search. Decided: the question is recorded for the knowledge-search owners, and D5 does not widen the reranker's use unless X4 shows a clear gain.
 
 ### 13.12 Gate path
 
