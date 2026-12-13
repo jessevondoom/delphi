@@ -2179,11 +2179,12 @@ mod spec_154_help_tests {
     }
 
     /// Spec 154 AC-H1c: the install command in the missing-console notice is the `curl` command in install.sh's header line, and
-    /// the notice names the build-record condition.
+    /// both name the build-record condition.
     #[test]
     fn spec_154_ac_h1c_notice_install_command_equals_install_sh_header() {
         let script = include_str!("../../../install.sh");
         assert_eq!(curl_command(UI_MISSING_NOTICE), curl_command(header_curl_line(script)));
         assert!(UI_MISSING_NOTICE.contains("without gh, when GitHub holds the release's build record"), "{UI_MISSING_NOTICE}");
+        assert!(header_curl_line(script).contains("without gh, when GitHub holds the release's build record"), "install.sh's header names the same condition");
     }
 }
