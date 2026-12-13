@@ -2790,14 +2790,62 @@ if (/@([a-z0-9_-]*)$/i.test(input)) openMentionMenu();</code></pre>
       });
 
       const SKILLS = {
-        council: { name: 'delphi-council', source: 'core', sourceLabel: 'Core', kind: 'tools', tools: ['council_open', 'council_submit'], desc: 'Runs a two-round blind deliberation across selected roles and produces a ruling card with verbatim minority report.', roles: 'orchestrator, architect, red-team, strategist', last: '18m ago', usage: '14 runs this month' },
-        encyclopedia: { name: 'encyclopedia-synthesis', source: 'core', sourceLabel: 'Core', kind: 'md', tools: [], desc: 'Builds Wikipedia-style Library articles with lead answer, infobox, inline citations, and See also links.', roles: 'writer, validator, scout', last: '2h ago', usage: '9 runs this month' },
-        'spec-authoring': { name: 'spec-authoring', source: 'core', sourceLabel: 'Core', kind: 'tools', tools: ['delphi specs compile', 'templates/spec-skeleton.md'], desc: 'Authors structured specifications with slice tables, authority boundaries, and acceptance gates.', roles: 'architect, strategist', last: 'yesterday', usage: '6 runs this month' },
-        'threat-model': { name: 'threat-modeling', source: 'core', sourceLabel: 'Core', kind: 'md', tools: [], desc: 'Audits new code paths and UI flows for authority widening, taint laundering, and sandbox escapes.', roles: 'red-team', last: '3 days ago', usage: '4 runs this month' },
-        'repo-cartography': { name: 'repo-cartography', source: 'core', sourceLabel: 'Core', kind: 'tools', tools: ['ast_search', 'tree'], desc: 'Maps crate boundaries, entry points, and module ownership across large repositories.', roles: 'scout, architect', last: '4 days ago', usage: '11 runs this month' },
-        'local-visual-audit': { name: 'local-visual-audit', source: 'local', sourceLabel: 'Local install', kind: 'tools', tools: ['node check_v2.mjs', 'headless chrome'], desc: 'Captures headless browser screenshots and checks reduced-motion rules locally.', roles: 'builder, advocate', last: '10m ago', usage: '3 runs this month' },
-        'local-notes-sync': { name: 'local-notes-sync', source: 'local', sourceLabel: 'Local install', kind: 'md', tools: [], desc: 'Syncs pinned notebook excerpts into local workspace markdown.', roles: 'assistant', last: '5 days ago', usage: '2 runs this month' },
-        'org-release-checklist': { name: 'org-release-checklist', source: 'org', sourceLabel: 'Org provided', kind: 'tools', tools: ['gh pr', 'delphi lint'], desc: 'Checks org-wide release criteria, changelog entries, and PR gate labels.', roles: 'orchestrator, builder', last: '2 days ago', usage: '5 runs this month' }
+        council: {
+          name: 'delphi-council', source: 'core', sourceLabel: 'Core', kind: 'tools',
+          tools: ['council_open', 'council_submit', 'council_choose'],
+          desc: 'Runs a two-round blind deliberation across selected roles and produces a ruling card with verbatim minority report.',
+          roles: 'orchestrator, architect, red-team, strategist', last: '18m ago', usage: '14 runs this month',
+          markdown: `# delphi-council\n\n## Purpose\nRun a two-round blind deliberation across 3–5 seats on distinct model families.\n\n## Steps\n1. Frame the question and attach optional thread context.\n2. Round 1 (Blind): each seat submits an independent stance.\n3. Round 2 (Cross-examination): seats respond to peers; any dissent becomes a verbatim minority report.\n4. Present one Ruling Card with "If you choose X" consequences.`
+        },
+        encyclopedia: {
+          name: 'encyclopedia-synthesis', source: 'core', sourceLabel: 'Core', kind: 'md',
+          tools: [],
+          desc: 'Builds Wikipedia-style Library articles with lead answer, infobox, inline citations, and See also links.',
+          roles: 'writer, validator, scout', last: '2h ago', usage: '9 runs this month',
+          markdown: `# encyclopedia-synthesis\n\n## Purpose\nSynthesize Library pages for human operators from cataloged sources.\n\n## Rules\n- Lead paragraph answers the question directly.\n- Include an infobox of key facts and inline citations.\n- Mark unsupported claims with [citation needed].\n- Never elevate a generated page into a primary source.`
+        },
+        'spec-authoring': {
+          name: 'spec-authoring', source: 'core', sourceLabel: 'Core', kind: 'tools',
+          tools: ['delphi specs compile', 'delphi specs show', 'templates/spec-skeleton.md'],
+          desc: 'Authors structured specifications with slice tables, authority boundaries, and acceptance gates.',
+          roles: 'architect, strategist', last: 'yesterday', usage: '6 runs this month',
+          markdown: `# spec-authoring\n\n## Purpose\nDraft modular specs with numbered sections, slice tables, and verifiable acceptance criteria.\n\n## Checklist\n- Include Simpler Alternative Considered.\n- Define authority boundaries and non-goals.\n- Compile with \`delphi specs compile\` before requesting red-team review.`
+        },
+        'threat-model': {
+          name: 'threat-modeling', source: 'core', sourceLabel: 'Core', kind: 'md',
+          tools: [],
+          desc: 'Audits new code paths and UI flows for authority widening, taint laundering, and sandbox escapes.',
+          roles: 'red-team', last: '3 days ago', usage: '4 runs this month',
+          markdown: `# threat-modeling\n\n## Purpose\nEnumerate trust boundaries, attacker capabilities, and mitigations before code lands.\n\n## Invariants\n- Never let a local confirmation pose as a security boundary (GOVERNANCE §5.13).\n- Untrusted input never raises its own trust level.`
+        },
+        'repo-cartography': {
+          name: 'repo-cartography', source: 'core', sourceLabel: 'Core', kind: 'tools',
+          tools: ['ast_search', 'tree', 'grep'],
+          desc: 'Maps crate boundaries, entry points, and module ownership across large repositories.',
+          roles: 'scout, architect', last: '4 days ago', usage: '11 runs this month',
+          markdown: `# repo-cartography\n\n## Purpose\nMap an unfamiliar repository under 300 lines: entry points, module boundaries, and build/test commands.\n\n## Output\nReturn pointer maps (\`path#Lx-Ly\`), never raw file dumps.`
+        },
+        'local-visual-audit': {
+          name: 'local-visual-audit', source: 'local', sourceLabel: 'Local install', kind: 'tools',
+          tools: ['node check_v2.mjs', 'headless chrome'],
+          desc: 'Captures headless browser screenshots and checks reduced-motion rules locally.',
+          roles: 'builder, advocate', last: '10m ago', usage: '3 runs this month',
+          markdown: `# local-visual-audit\n\n## Purpose\nVerify every view renders offline in headless Chrome with zero console errors and reduced-motion stillness.`
+        },
+        'local-notes-sync': {
+          name: 'local-notes-sync', source: 'local', sourceLabel: 'Local install', kind: 'md',
+          tools: [],
+          desc: 'Syncs pinned notebook excerpts into local workspace markdown.',
+          roles: 'assistant', last: '5 days ago', usage: '2 runs this month',
+          markdown: `# local-notes-sync\n\n## Purpose\nAppend pinned Chat excerpts into the active mission notebook without altering source quotes.`
+        },
+        'org-release-checklist': {
+          name: 'org-release-checklist', source: 'org', sourceLabel: 'Org provided', kind: 'tools',
+          tools: ['gh pr', 'delphi lint'],
+          desc: 'Checks org-wide release criteria, changelog entries, and PR gate labels.',
+          roles: 'orchestrator, builder', last: '2 days ago', usage: '5 runs this month',
+          markdown: `# org-release-checklist\n\n## Purpose\nVerify \`cargo test --workspace --locked\`, \`cargo clippy\`, and \`delphi lint --repo .\` before opening or updating a PR.`
+        }
       };
       let skillSourceFilter = 'all';
       let skillKindFilter = 'all';
@@ -2808,19 +2856,24 @@ if (/@([a-z0-9_-]*)$/i.test(input)) openMentionMenu();</code></pre>
         document.getElementById('skill-page-body').innerHTML = `
           <div class="card" style="margin-bottom:12px;">
             <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;gap:8px;flex-wrap:wrap;">
-              <div style="font-size:11px;font-weight:600;letter-spacing:0.06em;color:var(--dim);">WHAT IT DOES</div>
+              <div style="font-size:11px;font-weight:600;letter-spacing:0.06em;color:var(--dim);">SUMMARY</div>
               <div style="display:flex;gap:6px;">
                 <span class="tag">${s.sourceLabel}</span>
                 <span class="tag ${s.kind === 'tools' ? 'blue' : ''}">${s.kind === 'tools' ? 'Markdown + code/tool' : 'Markdown-only'}</span>
               </div>
             </div>
-            <div style="font-size:14px;line-height:1.55;">${s.desc}</div>
-            ${s.tools.length ? `<div class="rel-time" style="margin-top:8px;">Tools: <code>${s.tools.join('</code>, <code>')}</code></div>` : ''}
+            <div style="font-size:14px;line-height:1.55;margin-bottom:8px;">${s.desc}</div>
+            <div class="rel-time">Roles: <strong>${s.roles}</strong> · Last used: ${s.last} · ${s.usage}</div>
+          </div>
+          <div class="card" style="margin-bottom:12px;">
+            <div style="font-size:11px;font-weight:600;letter-spacing:0.06em;color:var(--dim);margin-bottom:8px;">TOOLS</div>
+            ${s.tools.length
+              ? `<div style="display:flex;gap:6px;flex-wrap:wrap;">${s.tools.map(t => `<span class="tag blue" style="font-family:var(--mono);">${t}</span>`).join('')}</div>`
+              : `<div class="rel-time">None (Markdown-only skill)</div>`}
           </div>
           <div class="card">
-            <div style="font-size:11px;font-weight:600;letter-spacing:0.06em;color:var(--dim);margin-bottom:6px;">USAGE</div>
-            <div style="font-size:13.5px;">Roles: <strong>${s.roles}</strong></div>
-            <div class="rel-time" style="margin-top:4px;">Last used: ${s.last} · ${s.usage}</div>
+            <div style="font-size:11px;font-weight:600;letter-spacing:0.06em;color:var(--dim);margin-bottom:8px;">SKILL.MD (FULL MARKDOWN)</div>
+            <div class="mono-box" style="white-space:pre-wrap;line-height:1.6;">${s.markdown.replace(/</g, '&lt;')}</div>
           </div>`;
         openTeamSub('tsub-skill-detail');
       }
