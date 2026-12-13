@@ -86,7 +86,10 @@ Delphi's own research runner reads each page with a single model call for the sc
 - asked with `runner: "daemon"` from a tool that has a web search of its own (Claude Code), the run is given to that tool's search instead; the reply carries `runner_switched: {from: daemon, to: host, reason: no_model_seat}` and the usual `queries` and `host_note`;
 - otherwise the run is not refused, and the reply carries `scout: no_model_seat` with a note: read the sources the result lists with your own tools and hand them over with `record_research`.
 
-`delphi doctor` check 17 says when no configured endpoint can serve the scout. Two things let Delphi's runner read pages again: an API endpoint (`path = "api"`) for the fast tier of your main model provider, or, with only a Claude or Copilot subscription, the bridge (`claude setup-token`, then `delphi bridge setup claude`; or `delphi bridge setup copilot`), whose calls spend your subscription's quota.
+`delphi doctor` check 17 says when no configured endpoint can serve the scout, and check 7 says it in one line: `research and topic pages cannot run: only a Claude subscription is set up`. Two things let Delphi's runner read pages again:
+
+- **With only a Claude subscription, the bridge first.** Run `claude setup-token` yourself, then `delphi bridge setup claude` and paste the token. Its calls count against your plan. `delphi doctor --fix` and the first `delphi` start offer it at a terminal (the answer defaults to no); plain `delphi doctor` only names it. With only a Copilot subscription, `delphi bridge setup copilot`.
+- **An API endpoint** (`path = "api"`) for the fast tier of your main model provider, added with `delphi setup`. It does not share your plan's limits.
 
 ## Research ran with no web search
 

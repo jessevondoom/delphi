@@ -373,32 +373,33 @@ fn check_app(p: &AppProbes, r: &mut Report) {
 /// key does nothing; this names each, once, so the operator can delete it. Nothing is changed.
 const REMOVED_SETTINGS: [(&str, &str); 5] = [("hosts", "route_adopt"), ("hosts", "source_ladder"), ("seats", "red_team_kind"), ("research", "ladder"), ("research", "search_log")];
 
-/// The harness that serves a single model call on this config, as routing answers for the page writer (`specs/143` §2.1), or `None`
-/// when no endpoint does. The doctor asks the router, so it says what the daemon will do and not what a rule here guesses.
-fn single_call_server(cfg: &delphi_adapter::config::Config) -> Option<String> {
-    use delphi_engine::route::{resolve_route, Route, RouteRequest};
-    let req = RouteRequest { role: "writer".into(), tier: "workhorse".into(), prefer_family: Some(cfg.primary_family().to_string()), turn_by_turn: true, single_call: true, ..Default::default() };
-    match resolve_route(cfg, &[], 0, &req) {
-        Route::Target { key, .. } | Route::Similar { key, .. } => Some(key.endpoint_id),
-        _ => None,
-    }
-}
-
 /// `7 model-access`, single calls (`specs/143` §2.7 item 5). Topic and search pages, their validator, summaries and the scout's calls
 /// each send one prompt and read one answer. When every allowed endpoint is a harness, either a harness serves them through the
 /// single-turn bridge (an ordinary line that names it), or nothing does (a warning that names both remedies: an API-key endpoint,
 /// §2.5, and the bridge's key). With any other allowed endpoint there is nothing to say.
-fn check_single_calls(cfg_text: &str, r: &mut Report) {
+pub(crate) fn check_single_calls(cfg_text: &str, r: &mut Report) {
     use delphi_adapter::config::{AccessPath, Config};
     let Ok(cfg) = Config::parse(cfg_text) else { return };
     if cfg.endpoints.is_empty() || cfg.endpoints.iter().any(|e| e.path != AccessPath::Harness && cfg.is_allowed(&e.id)) {
         return;
     }
-    match single_call_server(&cfg) {
+    use crate::subscription_only as only;
+    match only::single_call_server(&cfg, "scout").or_else(|| only::single_call_server(&cfg, "writer")) {
         Some(endpoint) => r.push(Level::Ok, "7 model-access", "config.toml", format!("single model calls (topic and search pages, their validator, summaries, the scout's calls) are served by the harness `{endpoint}`, one prompt and one answer with its tools off; they spend that subscription's own quota")),
-        None => r.warn("7 model-access", "config.toml", "every allowed endpoint is a harness and none serves a single model call, so topic and search pages, their validator, summaries and the scout's calls cannot run. Either add an endpoint with path = \"api\" (or a cloud or gateway one) to [[endpoints]] and allowed_endpoints, or let a harness serve single calls: [routing] single_call_harness = \"auto\" (the default) or \"on\", with a CLI that can run one prompt with its tools off and its token named: claude, in [bridge.claude] credential (`delphi bridge setup claude` stores it), or copilot once its probe has passed (`delphi bridge setup copilot`); never agy or codex"),
+        // `specs/154` §4.3: a short first line that fits the startup notice, then the cure, then the detail.
+        None => {
+            let (first, cure) = match (only::claude_only(&cfg), only::copilot_only(&cfg)) {
+                (true, _) => (only::CLAUDE_FIRST_LINE, only::CLAUDE_CURE),
+                (false, true) => (only::OTHER_FIRST_LINE, only::COPILOT_CURE),
+                (false, false) => (only::OTHER_FIRST_LINE, only::OTHER_CURE),
+            };
+            r.warn("7 model-access", "config.toml", format!("{first}\n{cure}\n{DETAIL}"));
+        }
     }
 }
+
+/// The detail under the single-calls warning's first two lines.
+const DETAIL: &str = "every allowed endpoint is a harness and none serves a single model call, so topic and search pages, their validator, summaries and the scout's calls cannot run. Either add an endpoint with path = \"api\" (or a cloud or gateway one) to [[endpoints]] and allowed_endpoints, or let a harness serve single calls: [routing] single_call_harness = \"auto\" (the default) or \"on\", with a CLI that can run one prompt with its tools off and its token named: claude, in [bridge.claude] credential (`delphi bridge setup claude` stores it), or copilot once its probe has passed (`delphi bridge setup copilot`); never agy or codex";
 
 /// `7 model-access`, the bridge's CLIs (`specs/143` AC-10, slice C): for each CLI a harness endpoint names, whether the single-turn
 /// bridge may launch it and, when not, exactly why: `codex` by design (the items of the recipe it has no equivalent for), `copilot`
@@ -1984,6 +1985,45 @@ mod tests {
     }
 
     const HARNESS_MODELS: &str = "[models.claude]\nfast = \"haiku\"\nworkhorse = \"sonnet\"\nfrontier = \"opus\"\n";
+
+    /// `specs/154` AC-S2a: a Claude-only config gets §4.3's first line, within the startup notice's 90 characters, then the cure; an
+    /// allowed API endpoint means no such line. Copilot as the only subscription tool is named with its own command (OD-5).
+    #[test]
+    fn spec_154_ac_s2a_the_claude_only_warning_has_a_short_first_line_then_the_cure() {
+        use crate::subscription_only as only;
+        let lines = |cfg: &str| {
+            let mut r = Report::default();
+            check_single_calls(cfg, &mut r);
+            r.findings.into_iter().filter(|f| f.check == "7 model-access" && f.level == Level::Warn).map(|f| f.message).collect::<Vec<_>>()
+        };
+        let ep = |id: &str, cli: &str| format!("[[endpoints]]\nid = \"{id}\"\nfamily = \"claude\"\npath = \"harness\"\nharness = \"{cli}\"\ncredential = \"harness-login\"\ncost_model = \"subscription\"\n");
+        let claude = format!("{HARNESS_MODELS}{}[access]\nallowed_endpoints = [\"claude-sub\"]\n", ep("claude-sub", "claude"));
+        let got = lines(&claude);
+        assert_eq!(got.len(), 1, "{got:?}");
+        let mut l = got[0].lines();
+        let first = l.next().unwrap();
+        assert_eq!(first, "research and topic pages cannot run: only a Claude subscription is set up");
+        assert!(first.chars().count() <= 90);
+        assert_eq!(l.next(), Some("Run delphi bridge setup claude (it asks for a token from claude setup-token), or add an API key with delphi setup."));
+        let notice = crate::start::notice(&{
+            let mut r = Report::default();
+            check_single_calls(&claude, &mut r);
+            r
+        }, false).unwrap();
+        assert!(notice.contains(first) && !notice.contains("..."), "the notice shows the whole first line: {notice}");
+        // With an API endpoint allowed there is nothing to say (unchanged).
+        let api = "[[endpoints]]\nid = \"anthropic-key\"\nfamily = \"claude\"\npath = \"api\"\ncredential = \"env:K\"\n";
+        let both = format!("{HARNESS_MODELS}{}{api}[access]\nallowed_endpoints = [\"claude-sub\", \"anthropic-key\"]\n", ep("claude-sub", "claude"));
+        assert!(delphi_adapter::config::Config::parse(&both).is_ok(), "the config is read, so no line means no warning");
+        assert!(lines(&both).is_empty());
+        // Copilot only: the other first line, and its own command.
+        let got = lines(&format!("{HARNESS_MODELS}{}[access]\nallowed_endpoints = [\"cp\"]\n", ep("cp", "copilot")));
+        assert_eq!(got[0].lines().next(), Some(only::OTHER_FIRST_LINE));
+        assert!(got[0].lines().nth(1).unwrap().contains("delphi bridge setup copilot"), "{got:?}");
+        // agy only: the other first line, and the API key.
+        let got = lines(&format!("{HARNESS_MODELS}{}[access]\nallowed_endpoints = [\"agy-sub\"]\n", ep("agy-sub", "agy")));
+        assert_eq!((got[0].lines().next(), got[0].lines().nth(1)), (Some(only::OTHER_FIRST_LINE), Some(only::OTHER_CURE)));
+    }
 
     // `specs/143` AC-10: the doctor says, for each bridge CLI a harness endpoint names, whether it is eligible and why not: codex by
     // design, naming each item; copilot without its probe, and with a failed probe a warning that names the failing check; copilot

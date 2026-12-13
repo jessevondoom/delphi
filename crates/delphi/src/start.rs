@@ -58,7 +58,13 @@ pub enum Remedy {
     Probe,
     /// The endpoint/access block differs from its ratified version: show the diff and ask (never defaulted by `--yes`).
     RatifyConfig,
+    /// Only a Claude subscription, so research and topic pages keep nothing: the bridge's token (`specs/154` §4.3). Asked with
+    /// default no, and only when the shared gate allows asking.
+    BridgeClaude,
 }
+
+/// `specs/154` §4.2-§4.3: the bridge's offer, one line and the question, the same as `delphi setup` asks it.
+pub const BRIDGE_QUESTION: &str = "With only a Claude subscription, research and topic pages cannot keep anything yet. The fix uses a token from claude setup-token; those calls then count against your plan. Set it up now?";
 
 impl Remedy {
     fn question(&self) -> &'static str {
@@ -67,7 +73,13 @@ impl Remedy {
             Remedy::ClaudeLogin => "Claude Code is installed but not signed in. Sign in now (`claude auth login`)?",
             Remedy::Probe => "Test each model connection now (one tiny call per endpoint)?",
             Remedy::RatifyConfig => "The model access settings changed since you last ratified them. Review the change now?",
+            Remedy::BridgeClaude => BRIDGE_QUESTION,
         }
+    }
+
+    /// The answer an empty line gives: yes for every fix but the bridge, which spends the operator's plan (`specs/154` §4.3).
+    fn default_yes(&self) -> bool {
+        *self != Remedy::BridgeClaude
     }
 }
 
@@ -83,6 +95,10 @@ pub fn remedies(r: &Report) -> Vec<Remedy> {
         let m = f.message.as_str();
         if f.check == "7 model-access" && m.starts_with("no endpoints configured") {
             add(Remedy::Setup);
+        } else if f.check == "7 model-access" && m.starts_with(crate::subscription_only::CLAUDE_FIRST_LINE) {
+            add(Remedy::BridgeClaude);
+        } else if f.check == "7 model-access" && m.starts_with(crate::subscription_only::OTHER_FIRST_LINE) {
+            // Its cure is a key or another CLI's token, which no remedy here sets up; its detail mentions a probe, which is not it.
         } else if f.check == "10 harness" && m.contains("not signed in") {
             add(Remedy::ClaudeLogin);
         } else if f.check == "7 model-access" && (m.contains("probe") || m.contains("last probe")) {
@@ -137,17 +153,23 @@ pub fn notice(r: &Report, skip_setup: bool) -> Option<String> {
     Some(format!("delphi: warning, {}{}. Not blocking; `delphi doctor` has the details.", short(&f.message), more))
 }
 
-/// Run what `remedies` found, asking before each. Returns true if anything ran.
-pub fn apply(ui: &mut dyn Ui, home: &Path, ws: &Workspace, cwd: &Path, found: &[Remedy]) -> bool {
-    apply_asking(ui, home, ws, cwd, found).0
-}
-
-/// `apply`, also returning the remedies the operator declined, so the caller does not offer them again in the same run.
-fn apply_asking(ui: &mut dyn Ui, home: &Path, ws: &Workspace, cwd: &Path, found: &[Remedy]) -> (bool, Vec<Remedy>) {
+/// Run what `remedies` found, asking before each. Returns whether anything ran, and the remedies the operator declined, so the
+/// caller does not offer them again in the same run. `flags`
+/// are the non-interactive flags the command was given, for the shared gate (`specs/154` §4.4).
+fn apply_asking(ui: &mut dyn Ui, env: &dyn setup::Env, flags: &[&str], home: &Path, ws: &Workspace, cwd: &Path, found: &[Remedy]) -> (bool, Vec<Remedy>) {
     let mut ran = false;
     let mut declined = Vec::new();
     for r in found {
-        if !ui.yes_no(r.question(), true) {
+        // The bridge is offered only where the shared gate allows asking; elsewhere it is named, never asked.
+        if *r == Remedy::BridgeClaude && crate::subscription_only::may_ask_operator(&env.ask_facts(), flags).is_err() {
+            ui.say(&format!("  {}", crate::subscription_only::LATER));
+            declined.push(r.clone());
+            continue;
+        }
+        if !ui.yes_no(r.question(), r.default_yes()) {
+            if *r == Remedy::BridgeClaude {
+                ui.say(&format!("  {}", crate::subscription_only::LATER));
+            }
             declined.push(r.clone());
             continue;
         }
@@ -155,12 +177,12 @@ fn apply_asking(ui: &mut dyn Ui, home: &Path, ws: &Workspace, cwd: &Path, found:
         match r {
             Remedy::Setup => {
                 let o = setup::Opts { home: home.to_path_buf(), cwd: cwd.to_path_buf(), workspace: Some(ws.name.clone()), yes: false, check: false };
-                if let Err(e) = setup::run(ui, &setup::RealEnv, &o) {
+                if let Err(e) = setup::run(ui, env, &o) {
                     ui.say(&format!("  setup did not finish: {:#}", e));
                 }
             }
             Remedy::ClaudeLogin => {
-                if !setup::Env::run_tty(&setup::RealEnv, "claude", &["auth", "login"]) {
+                if !env.run_tty("claude", &["auth", "login"]) {
                     ui.say("  sign-in did not finish; run `claude auth login` when you are ready.");
                 }
             }
@@ -175,6 +197,9 @@ fn apply_asking(ui: &mut dyn Ui, home: &Path, ws: &Workspace, cwd: &Path, found:
                     ui.say("  some connections failed; the lines above say which.");
                 }
             }
+            Remedy::BridgeClaude => {
+                crate::subscription_only::run_bridge_claude(ui, env, home, &ws.dir);
+            }
         }
     }
     (ran, declined)
@@ -188,7 +213,13 @@ fn drift_hint(r: &Report) -> Option<&'static str> {
 
 /// `delphi doctor --fix`: the report, then an offer for each fixable finding, then the report again.
 pub fn doctor_fix(ui: &mut dyn Ui, home: &Path, ws: &Workspace, cwd: &Path, opts: &crate::doctor::Options) -> i32 {
-    let report = crate::doctor::run(home, ws, opts);
+    fix_with(ui, &setup::RealEnv, home, ws, cwd, &|| crate::doctor::run(home, ws, opts))
+}
+
+/// [`doctor_fix`] on a machine and a doctor of the caller's. `doctor --fix` has no non-interactive flag: without a terminal it is
+/// refused before it gets here.
+fn fix_with(ui: &mut dyn Ui, env: &dyn setup::Env, home: &Path, ws: &Workspace, cwd: &Path, doctor: &dyn Fn() -> Report) -> i32 {
+    let report = doctor();
     report.print();
     let found = remedies(&report);
     if found.is_empty() {
@@ -198,7 +229,7 @@ pub fn doctor_fix(ui: &mut dyn Ui, home: &Path, ws: &Workspace, cwd: &Path, opts
         println!("delphi doctor: workspace `{}`: {}", ws.name, report.worst());
         return report.exit_code();
     }
-    let report = if apply(ui, home, ws, cwd, &found) { crate::doctor::run(home, ws, opts) } else { report };
+    let report = if apply_asking(ui, env, &[], home, ws, cwd, &found).0 { doctor() } else { report };
     println!();
     report.print();
     if let Some(h) = drift_hint(&report) {
@@ -218,27 +249,33 @@ pub fn preflight(home: &Path, cwd: &Path, explicit: Option<String>, interactive:
     if !interactive {
         return Ok(ws);
     }
-    onboard(&mut setup::TerminalUi { auto: false }, home, &ws, cwd);
+    let opts = crate::doctor::Options { require_providers: false };
+    onboard(&mut setup::TerminalUi { auto: false }, &setup::RealEnv, &[], home, &ws, cwd, &|| crate::doctor::run(home, &ws, &opts));
     Ok(ws)
 }
 
 /// The interactive part of the preflight. The guided setup is offered once per run: a decline is remembered, and the
-/// doctor's own `Setup` remedy is skipped afterwards (`specs/005e` §6.2).
-fn onboard(ui: &mut dyn Ui, home: &Path, ws: &Workspace, cwd: &Path) {
+/// doctor's own `Setup` remedy is skipped afterwards (`specs/005e` §6.2). When the guided setup ran, it already asked about the
+/// bridge, so the doctor's `BridgeClaude` is not asked a second time (`specs/154` §4.3). `flags` are the non-interactive flags given
+/// (`subscription_only::FIRST_START_FLAGS`; today they stop the preflight before it gets here, and the gate holds them too).
+fn onboard(ui: &mut dyn Ui, env: &dyn setup::Env, flags: &[&str], home: &Path, ws: &Workspace, cwd: &Path, doctor: &dyn Fn() -> Report) {
     let mut declined: Vec<Remedy> = Vec::new();
     if endpoint_count(&ws.dir) == 0 {
         eprintln!("delphi: no model access is configured yet, so let's connect one.\n");
-        declined.extend(apply_asking(ui, home, ws, cwd, &[Remedy::Setup]).1);
+        let (ran, no) = apply_asking(ui, env, flags, home, ws, cwd, &[Remedy::Setup]);
+        declined.extend(no);
+        if ran {
+            declined.push(Remedy::BridgeClaude);
+        }
     }
     if !healthy_before(&ws.dir) {
-        let opts = crate::doctor::Options { require_providers: false };
-        let report = crate::doctor::run(home, ws, &opts);
+        let report = doctor();
         let found: Vec<Remedy> = remedies(&report).into_iter().filter(|r| !declined.contains(r)).collect();
         if !found.is_empty() {
-            apply(ui, home, ws, cwd, &found);
+            apply_asking(ui, env, flags, home, ws, cwd, &found);
         }
         // Only a clean bill of health is remembered; a failure is shown again next time.
-        let after = if found.is_empty() { report } else { crate::doctor::run(home, ws, &opts) };
+        let after = if found.is_empty() { report } else { doctor() };
         if after.worst() < Level::Fail {
             let _ = std::fs::write(marker(&ws.dir), health_stamp(&ws.dir));
         }
@@ -492,7 +529,8 @@ mod tests {
         let (ws, _) = ensure_workspace(&home, &proj, None).unwrap();
         assert_eq!(endpoint_count(&ws.dir), 0, "a new workspace has no model access");
         let mut ui = Decliner::default();
-        onboard(&mut ui, &home, &ws, &proj);
+        let opts = crate::doctor::Options { require_providers: false };
+        onboard(&mut ui, &setup::RealEnv, &[], &home, &ws, &proj, &|| crate::doctor::run(&home, &ws, &opts));
         let setup_asks = ui.asked.iter().filter(|q| q.as_str() == Remedy::Setup.question()).count();
         assert_eq!(setup_asks, 1, "asked: {:?}", ui.asked);
     }
@@ -532,6 +570,206 @@ mod tests {
         assert!(!healthy_before(ws), "a changed config reruns the doctor");
         std::fs::write(marker(ws), env!("CARGO_PKG_VERSION")).unwrap();
         assert!(!healthy_before(ws), "an old-format marker reruns once");
+    }
+
+    // ── `specs/154` S2: the bridge's offer at `doctor --fix` and at the first start ─────────────────────────────────────────
+
+    use crate::subscription_only::{self as only, AskFacts};
+    use std::cell::{Cell, RefCell};
+
+    /// A machine for the bridge's offer: what the gate reads, a keychain, the bridge's test call, and a signed-in `claude` for the
+    /// guided setup.
+    #[derive(Default)]
+    struct Machine {
+        facts: AskFacts,
+        stored: RefCell<Vec<String>>,
+        test_calls: Cell<usize>,
+    }
+
+    impl setup::Env for Machine {
+        fn run(&self, program: &str, args: &[&str]) -> Option<(i32, String)> {
+            match (program, args.first().copied()) {
+                ("claude", Some("--version")) => Some((0, "2.1.310 (Claude Code)\n".into())),
+                ("claude", Some("auth")) => Some((0, "{\"loggedIn\":true,\"subscriptionType\":\"pro\"}".into())),
+                _ => None,
+            }
+        }
+        fn run_tty(&self, _: &str, _: &[&str]) -> bool {
+            false
+        }
+        fn secret_set(&self, name: &str, _: &str) -> Result<(), String> {
+            self.stored.borrow_mut().push(name.into());
+            Ok(())
+        }
+        fn http_get(&self, _: &str, _: &[(&str, &str)]) -> Result<(u16, String), String> {
+            Err("offline".into())
+        }
+        fn ask_facts(&self) -> AskFacts {
+            self.facts.clone()
+        }
+        fn bridge_test(&self, _: &Path, _: &Path, _: &delphi_adapter::credential::Secret) -> Result<crate::bridge_cmd::Passed, String> {
+            self.test_calls.set(self.test_calls.get() + 1);
+            Ok(crate::bridge_cmd::Passed { summary: "test call: claude answered (5 characters)".into(), probed: None })
+        }
+    }
+
+    /// Answers each question that starts with one of `yes` as given there, any other with its default (an empty line), and the
+    /// token prompt with `secret`. Remembers every question with its default.
+    #[derive(Default)]
+    struct Answers {
+        yes: Vec<(&'static str, bool)>,
+        secret: String,
+        asked: Vec<(String, bool)>,
+        said: Vec<String>,
+        secrets_asked: usize,
+    }
+
+    impl Ui for Answers {
+        fn say(&mut self, text: &str) {
+            self.said.push(text.to_string());
+        }
+        fn yes_no(&mut self, question: &str, default: bool) -> bool {
+            self.asked.push((question.to_string(), default));
+            self.yes.iter().find(|(p, _)| question.starts_with(p)).map(|(_, a)| *a).unwrap_or(default)
+        }
+        fn line(&mut self, _: &str, default: &str) -> String {
+            default.to_string()
+        }
+        fn secret(&mut self, _: &str) -> String {
+            self.secrets_asked += 1;
+            self.secret.clone()
+        }
+        fn open_url(&mut self, _: &str) {}
+    }
+
+    impl Answers {
+        fn bridge_asked(&self) -> usize {
+            self.asked.iter().filter(|(q, _)| q == BRIDGE_QUESTION).count()
+        }
+    }
+
+    /// A workspace whose only allowed endpoint is the `claude` harness, with no `[bridge.claude] credential`.
+    fn claude_only_workspace() -> (tempfile::TempDir, PathBuf, Workspace) {
+        let t = tempfile::tempdir().unwrap();
+        let home = t.path().join("home");
+        let ws = home::init(&InitOptions { home: home.clone(), workspace: "w".into(), projects: vec![], theme: "greek".into() }).unwrap();
+        let cfg = format!("{}[[endpoints]]\nid = \"claude-sub\"\nfamily = \"claude\"\npath = \"harness\"\nharness = \"claude\"\ncredential = \"harness-login\"\ncost_model = \"subscription\"\n[access]\nallowed_endpoints = [\"claude-sub\"]\n", "[models.claude]\nfast = \"haiku\"\nworkhorse = \"sonnet\"\nfrontier = \"opus\"\n");
+        std::fs::write(ws.dir.join("config.toml"), cfg).unwrap();
+        (t, home, ws)
+    }
+
+    /// The doctor's single-calls finding on the workspace's config, standing in for the whole doctor (which would run the CLIs).
+    fn single_calls_doctor(ws: &Workspace) -> Report {
+        let mut r = Report::default();
+        crate::doctor::check_single_calls(&std::fs::read_to_string(ws.dir.join("config.toml")).unwrap(), &mut r);
+        r
+    }
+
+    /// AC-S2b: the Claude-only warning keys `BridgeClaude`; its question defaults to no, and an empty line stores nothing.
+    #[test]
+    fn spec_154_ac_s2b_the_bridge_remedy_is_keyed_asked_with_default_no_and_an_empty_line_stores_nothing() {
+        let (_t, home, ws) = claude_only_workspace();
+        let report = single_calls_doctor(&ws);
+        assert_eq!(remedies(&report), vec![Remedy::BridgeClaude], "{:?}", report.findings);
+        assert!(!Remedy::BridgeClaude.default_yes() && Remedy::Probe.default_yes());
+        let before = std::fs::read(ws.dir.join("config.toml")).unwrap();
+        let env = Machine { facts: AskFacts::at_a_terminal(), ..Default::default() };
+        let mut ui = Answers::default();
+        let (ran, declined) = apply_asking(&mut ui, &env, &[], &home, &ws, &home, &[Remedy::BridgeClaude]);
+        assert_eq!(ui.asked, vec![(BRIDGE_QUESTION.to_string(), false)]);
+        assert!(!ran && declined == vec![Remedy::BridgeClaude]);
+        assert!(ui.said.iter().any(|l| l.trim() == only::LATER), "{:?}", ui.said);
+        assert_eq!(std::fs::read(ws.dir.join("config.toml")).unwrap(), before);
+        assert!(env.stored.borrow().is_empty() && env.test_calls.get() == 0 && ui.secrets_asked == 0);
+        // The generic form ("only subscription tools") offers nothing here, not even the probe its detail mentions.
+        let mut r = Report::default();
+        r.warn("7 model-access", "config.toml", format!("{}\n{}\nprobe", only::OTHER_FIRST_LINE, only::COPILOT_CURE));
+        assert!(remedies(&r).is_empty());
+    }
+
+    /// The cases AC-S2c names in which nothing may be asked: each terminal direction, each marker, each non-interactive flag.
+    fn refusing(flags: &'static [&'static str]) -> Vec<(String, AskFacts, Vec<&'static str>)> {
+        let ok = AskFacts::at_a_terminal();
+        let mut out = vec![
+            ("stdin a terminal, stdout not".to_string(), AskFacts { stdout_terminal: false, ..ok.clone() }, vec![]),
+            ("stdout a terminal, stdin not".to_string(), AskFacts { stdin_terminal: false, ..ok.clone() }, vec![]),
+        ];
+        for m in only::HOST_AGENT_MARKERS {
+            out.push((format!("{m} set"), AskFacts { markers: only::markers_set(|k| k == m), ..ok.clone() }, vec![]));
+        }
+        for f in flags {
+            out.push((format!("{f} given"), ok.clone(), vec![*f]));
+        }
+        out
+    }
+
+    /// AC-S2c at `doctor --fix`: with a Claude-only workspace nothing is asked and nothing stored in every refusing case; at a
+    /// terminal with no marker the question appears. A yes runs the bridge flow in this process: token, test call, keychain.
+    #[test]
+    fn spec_154_ac_s2c_doctor_fix_offers_the_bridge_only_where_the_gate_allows() {
+        for (why, facts, flags) in refusing(&[]) {
+            assert!(flags.is_empty(), "doctor --fix has no non-interactive flag");
+            let (_t, home, ws) = claude_only_workspace();
+            let before = std::fs::read(ws.dir.join("config.toml")).unwrap();
+            let env = Machine { facts, ..Default::default() };
+            let mut ui = Answers { yes: vec![(BRIDGE_QUESTION, true)], ..Default::default() };
+            fix_with(&mut ui, &env, &home, &ws, &home, &|| single_calls_doctor(&ws));
+            assert_eq!(ui.bridge_asked(), 0, "{why}");
+            assert!(ui.said.iter().any(|l| l.trim() == only::LATER), "{why}: {:?}", ui.said);
+            assert_eq!(std::fs::read(ws.dir.join("config.toml")).unwrap(), before, "{why}");
+            assert!(env.stored.borrow().is_empty() && ui.secrets_asked == 0, "{why}");
+        }
+        let (_t, home, ws) = claude_only_workspace();
+        let env = Machine { facts: AskFacts::at_a_terminal(), ..Default::default() };
+        let mut ui = Answers { yes: vec![(BRIDGE_QUESTION, true)], secret: "sk-ant-oat01-fixture-bridge-token-0154".into(), ..Default::default() };
+        fix_with(&mut ui, &env, &home, &ws, &home, &|| single_calls_doctor(&ws));
+        assert_eq!(ui.bridge_asked(), 1);
+        assert_eq!((ui.secrets_asked, env.test_calls.get()), (1, 1));
+        assert_eq!(*env.stored.borrow(), vec![crate::bridge_cmd::ENTRY.to_string()]);
+        let cfg = std::fs::read_to_string(ws.dir.join("config.toml")).unwrap();
+        assert!(cfg.contains("[bridge.claude]") && cfg.contains(crate::bridge_cmd::REFERENCE), "{cfg}");
+        assert!(single_calls_doctor(&ws).findings.iter().all(|f| f.level == Level::Ok), "the doctor's second run is clean");
+        // AC-S2d: the stored credential, once ratified, makes the bridged `claude` serve the scout and the writer.
+        assert!(ui.asked.iter().any(|(q, _)| q.starts_with("Ratify this")), "{:?}", ui.asked);
+        let c = delphi_adapter::config::Config::parse(&cfg).unwrap();
+        assert_eq!((only::single_call_server(&c, "scout").as_deref(), only::single_call_server(&c, "writer").as_deref()), (Some("claude-sub"), Some("claude-sub")));
+    }
+
+    /// AC-S2c at the first start: the same cases, plus the first start's own flags.
+    #[test]
+    fn spec_154_ac_s2c_the_first_start_offers_the_bridge_only_where_the_gate_allows() {
+        for (why, facts, flags) in refusing(&only::FIRST_START_FLAGS) {
+            let (_t, home, ws) = claude_only_workspace();
+            let before = std::fs::read(ws.dir.join("config.toml")).unwrap();
+            let env = Machine { facts, ..Default::default() };
+            let mut ui = Answers { yes: vec![(BRIDGE_QUESTION, true)], ..Default::default() };
+            onboard(&mut ui, &env, &flags, &home, &ws, &home, &|| single_calls_doctor(&ws));
+            assert_eq!(ui.bridge_asked(), 0, "{why}");
+            assert_eq!(std::fs::read(ws.dir.join("config.toml")).unwrap(), before, "{why}");
+            assert!(env.stored.borrow().is_empty() && ui.secrets_asked == 0, "{why}");
+        }
+        let (_t, home, ws) = claude_only_workspace();
+        let env = Machine { facts: AskFacts::at_a_terminal(), ..Default::default() };
+        let mut ui = Answers::default();
+        onboard(&mut ui, &env, &[], &home, &ws, &home, &|| single_calls_doctor(&ws));
+        assert_eq!(ui.asked.iter().filter(|(q, d)| q == BRIDGE_QUESTION && !d).count(), 1, "{:?}", ui.asked);
+        assert!(env.stored.borrow().is_empty(), "an empty line stores nothing");
+    }
+
+    /// AC-S2b, last sentence: in a first start where the guided setup ran, the doctor's `BridgeClaude` is not offered.
+    #[test]
+    fn spec_154_ac_s2b_after_the_guided_setup_ran_the_first_start_does_not_offer_the_bridge_again() {
+        let t = tempfile::tempdir().unwrap();
+        let home = t.path().join("home");
+        let ws = home::init(&InitOptions { home: home.clone(), workspace: "w".into(), projects: vec![], theme: "greek".into() }).unwrap();
+        assert_eq!(endpoint_count(&ws.dir), 0);
+        let env = Machine { facts: AskFacts::at_a_terminal(), ..Default::default() };
+        let mut ui = Answers::default();
+        onboard(&mut ui, &env, &[], &home, &ws, &home, &|| single_calls_doctor(&ws));
+        assert!(ui.asked.iter().any(|(q, _)| q == Remedy::Setup.question()), "{:?}", ui.asked);
+        assert!(only::claude_only_at(&ws.dir), "the guided setup left a Claude-only config: {}", std::fs::read_to_string(ws.dir.join("config.toml")).unwrap());
+        assert!(remedies(&single_calls_doctor(&ws)).contains(&Remedy::BridgeClaude), "the doctor would offer it");
+        assert_eq!(ui.bridge_asked(), 0, "{:?}", ui.asked);
     }
 
     #[test]

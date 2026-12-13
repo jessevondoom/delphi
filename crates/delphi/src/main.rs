@@ -40,6 +40,7 @@ mod forge_sync;
 mod forge_ready;
 mod doctor;
 mod doctor_daemon_env;
+mod subscription_only;
 mod escalation;
 // Moved to the engine so the daemon's `check` tool and the CLI share one implementation.
 mod frontmatter {
