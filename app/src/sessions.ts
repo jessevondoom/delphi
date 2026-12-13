@@ -103,8 +103,6 @@ const REFUSALS: [RegExp, string][] = [
   [/^the daemon refused \(-?\d+\): the session changed since it was drawn: read the missions again$/, 'Another session began since this was drawn. Nothing was started: read again.'],
   [/^the daemon refused \(-?\d+\): the mission changed since it was drawn: read the missions again$/, 'The mission changed since it was drawn. Nothing was opened: read again.'],
   [/^the daemon refused \(-?\d+\): this session was opened in a held folder and stays read-only; Delphi uses home scope: ask the operator$/, 'That mission was opened in a held folder: it is not reopened from the app.'],
-  [/^this app does not hold the driver seat: press Drive here in the Work view first$/, 'This needs the driver seat: press Drive here in the Work view first. Nothing was sent.'],
-  [/^the daemon refused \(-?\d+\): (`[a-z._]+` needs the driver seat: claim it with `driver` in `app\.hello`|another client holds the driver seat|another client holds the driver seat now)$/, 'This needs the driver seat, which this app no longer holds: press Drive here in the Work view. Nothing was started.'],
 ];
 
 export function refusalOf(e: unknown): string {

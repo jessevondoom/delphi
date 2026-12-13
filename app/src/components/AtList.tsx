@@ -1,20 +1,22 @@
-// The composer's @ list (spec 151-A3 §11.1 item 3, §11.6; slice S8): the hook the composer calls and the listbox it draws. The text
+// The composer's @ list (spec 138a §13.5 item 1, slice D4; first spec 151-A3 §11.6, slice S8): the hook the composer calls and the
+// listbox it draws, each row a role's badge, theme name and role ID; a pick writes the mention into the text. The text
 // box keeps focus the whole time (the list is pointed at by `aria-activedescendant`, and a click on a row does not take focus). Nothing
 // here moves: the list appears and goes with no animation or transition, so reduce motion has nothing to still. The names come from
 // the window's `info` (the theme's roles, App's read); the roles are the composer's own `session.snapshot` read.
 // No daemon read, method or grant is added.
 import { useEffect, useId, useState, type KeyboardEvent, type ReactNode, type SyntheticEvent } from 'react';
 import type { Info } from '../types.ts';
+import { faceOf } from '../avatar.ts';
 import { atMatches, atMove, atPick, atQuery, atRoles, type AtRole } from '../atComplete.ts';
 
-/** The listbox: one option per role, its theme name and its role ID, the active one marked. Exported so tests draw it. */
+/** The listbox: one option per role, its badge, theme name and role ID, the active one marked. Exported so tests draw it. */
 export function AtList({ id, rows, active, onPick, onHover }: { id: string; rows: readonly AtRole[]; active: number; onPick: (r: AtRole) => void; onHover?: (i: number) => void }) {
   return (
     <ul className="at-list" role="listbox" id={id} aria-label="Send to">
       {rows.map((r, i) => (
         <li key={r.role} id={`${id}-${i}`} role="option" aria-selected={i === active} className={i === active ? 'at-option active' : 'at-option'}
           onMouseDown={(e) => e.preventDefault()} onMouseEnter={() => onHover?.(i)} onClick={() => onPick(r)}>
-          <span className="at-name">{r.name}</span> <span className="time">{r.role}</span>
+          {r.badge && <span className="at-badge" aria-hidden="true">{r.badge}</span>}<span className="at-name">{r.name}</span> <span className="time">{r.role}</span>
         </li>
       ))}
     </ul>
@@ -24,7 +26,7 @@ export function AtList({ id, rows, active, onPick, onHover }: { id: string; rows
 /** The window's `info`, as the composer takes it. */
 export type AtInfo = Info | null;
 
-type Args = { info?: AtInfo; roles: readonly string[]; typed: string; setTyped: (s: string) => void; setRole: (r: string) => void; disabled?: boolean };
+type Args = { info?: AtInfo; roles: readonly string[]; typed: string; setTyped: (s: string) => void; disabled?: boolean };
 
 /** The polite line a screen reader hears as the list opens and narrows. */
 export function atCountWords(open: boolean, n: number): string {
@@ -34,10 +36,10 @@ export function atCountWords(open: boolean, n: number): string {
 /**
  * The @ autocomplete for one text box. `input` is spread on the text box (keys, caret, and while the list is open the ARIA that ties
  * it to the list; the box keeps its own textbox role); `list` is drawn under it: a polite status line, always present so it is
- * announced, and the listbox while open. Picking calls `setRole` exactly as the `To` picker's change does, and `setTyped` with the
- * `@` through the caret removed (`atPick`). `info` is the window's `info` (App's), for the theme's names: no read of its own.
+ * announced, and the listbox while open. Picking calls `setTyped` with the mention written in (`atPick`). `info` is the window's `info`
+ * (App's), for the theme's names and badges: no read of its own.
  */
-export function useAtComplete({ info, roles, typed, setTyped, setRole, disabled }: Args): { input: Record<string, unknown>; list: ReactNode } {
+export function useAtComplete({ info, roles, typed, setTyped, disabled }: Args): { input: Record<string, unknown>; list: ReactNode } {
   // The caret as last reported for a given text; for any other text (just typed, or set from outside) the caret is at its end.
   const [caret, setCaret] = useState<{ text: string; at: number } | null>(null);
   const [active, setActive] = useState(0);
@@ -48,7 +50,7 @@ export function useAtComplete({ info, roles, typed, setTyped, setRole, disabled 
   const at = caret && caret.text === typed ? caret.at : typed.length;
   const query = disabled ? null : atQuery(typed, at);
   const word = query === null ? null : `@${query}`;
-  const rows = query === null || word === closedOn ? [] : atMatches(atRoles(roles, info?.roles), query);
+  const rows = query === null || word === closedOn ? [] : atMatches(atRoles(roles, info?.roles, (r) => faceOf(info ?? null, r, 'idle').cells.join('')), query);
   const open = rows.length > 0;
   const current = open ? Math.min(Math.max(active, 0), rows.length - 1) : -1;
 
@@ -56,9 +58,9 @@ export function useAtComplete({ info, roles, typed, setTyped, setRole, disabled 
   useEffect(() => { if (word === null) setClosedOn(null); }, [word]);
 
   const pick = (r: AtRole) => {
-    setRole(r.role);
-    setTyped(atPick(typed, at));
-    setCaret(null);
+    const next = atPick(typed, at, r);
+    setTyped(next.text);
+    setCaret({ text: next.text, at: next.caret });
   };
   const onSelect = (e: SyntheticEvent<HTMLTextAreaElement>) => {
     const t = e.currentTarget;

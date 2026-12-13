@@ -42,10 +42,6 @@ pub struct Conn {
     /// shows it; it is never sent anywhere.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub pair_code: Option<String>,
-    /// Where this window stands with the workspace's driver seat (spec 138a §2.5, slice D2). `None`: it reads and has not claimed
-    /// the seat since it attached (it never claims on attaching, on a reconnect or on a refusal; only on the operator's act).
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub seat: Option<Seat>,
     /// Which attachment this is (spec 138b P6, red-team re-read of #1129): a new number each time the bridge attaches, so a window
     /// that sees `connected` stay true across a reconnect (both changes drawn at once) still knows it is another connection. 0 while
     /// detached.
@@ -69,21 +65,8 @@ pub fn window_names(methods: Option<Vec<String>>) -> Option<Vec<String>> {
 
 impl Conn {
     fn off(detail: &str) -> Conn {
-        Conn { connected: false, detail: detail.to_string(), paired: None, grants: Vec::new(), methods: None, unpaired_because: String::new(), pair_code: None, seat: None, epoch: 0 }
+        Conn { connected: false, detail: detail.to_string(), paired: None, grants: Vec::new(), methods: None, unpaired_because: String::new(), pair_code: None, epoch: 0 }
     }
-}
-
-/// The driver seat as the composer of slice D2 showed it (spec 138a §2.5 App items 1-3). Never set since D3: the app never drives
-/// (§13.2 item 1). The window stops reading it in D4.
-#[derive(Debug, Clone, PartialEq, Serialize)]
-pub struct Seat {
-    /// `driving`: this window holds it. `held`: a claim was refused because someone else holds it. `lost`: this window held it and
-    /// a console (or another copy of this app) took it.
-    pub state: &'static str,
-    /// The holder as the daemon named it (a console's terminal, or `app:<key name>`); empty when it was not named.
-    pub holder: String,
-    /// When the holder claimed it (RFC 3339), as the daemon said; empty when it was not said.
-    pub since: String,
 }
 
 
@@ -553,17 +536,6 @@ impl Bridge {
         }
     }
 
-    /// The app never drives (spec 138a §13.2 item 1, slice D3): the daemon refuses `driver` and `take` in `app.hello` from every key.
-    /// Until the window's composer loses "Drive here" and "Take over" (slice D4), the window's claim is answered here with the connection
-    /// as it is, and nothing is sent: the composer's send, which claims first while reading, then sends its turn with no seat.
-    pub fn drive(&self, _take: bool) -> Result<Conn, String> {
-        let conn = self.conn();
-        if conn.paired.is_none() || !conn.connected {
-            return Err(NOT_PAIRED_TO_ASK.into());
-        }
-        Ok(conn)
-    }
-
     /// Send a turn (`app.task_submit`, spec 138a §13.2 item 2) with no seat: to the mission the daemon holds for this app (named by
     /// `app.missions_list`), with the sequence this window last saw for it and a fresh `turn_id`. A `thread_seq_mismatch` is said, and
     /// remembered as the sequence to send next; it is never retried here, so the operator sends again once the thread is redrawn.
@@ -607,7 +579,7 @@ impl Bridge {
     }
 
     fn set_conn(&self, sink: &dyn Sink, connected: bool, detail: &str) {
-        self.say(sink, Conn { connected, detail: detail.to_string(), paired: None, grants: Vec::new(), methods: None, unpaired_because: String::new(), pair_code: None, seat: None, epoch: 0 });
+        self.say(sink, Conn { connected, detail: detail.to_string(), paired: None, grants: Vec::new(), methods: None, unpaired_because: String::new(), pair_code: None, epoch: 0 });
     }
 
     fn say(&self, sink: &dyn Sink, mut c: Conn) {
@@ -637,7 +609,7 @@ impl Bridge {
             match self.attach_paired(app, keys) {
                 Ok(Some((events, name, hello))) => {
                     let detail = format!("Connected to the daemon, paired as {name}");
-                    return Ok((events, Conn { connected: true, detail, paired: Some(name), grants: hello.grants, methods: window_names(hello.methods), unpaired_because: String::new(), pair_code: None, seat: None, epoch: 0 }));
+                    return Ok((events, Conn { connected: true, detail, paired: Some(name), grants: hello.grants, methods: window_names(hello.methods), unpaired_because: String::new(), pair_code: None, epoch: 0 }));
                 }
                 Ok(None) => {}
                 Err(why) => why_not_paired = why,
@@ -649,7 +621,7 @@ impl Bridge {
         events.call(Method::Subscribe, json!({}))?;
         *self.calls.lock().unwrap() = Some(calls);
         let detail = if why_not_paired.is_empty() { "Connected to the daemon, read-only".to_string() } else { format!("Connected to the daemon, read-only ({why_not_paired})") };
-        Ok((events, Conn { connected: true, detail, paired: None, grants: Vec::new(), methods: None, unpaired_because: why_not_paired, pair_code: None, seat: None, epoch: 0 }))
+        Ok((events, Conn { connected: true, detail, paired: None, grants: Vec::new(), methods: None, unpaired_because: why_not_paired, pair_code: None, epoch: 0 }))
     }
 
     /// With no key, no ticket and an app socket to ask on, ask the daemon's operator to approve this app by a code (spec 120
@@ -1960,28 +1932,28 @@ mod tests {
         bridge.stop();
     }
 
-    /// Spec 138a AC-10 and AC-11 (the app's half until D4): the bridge never sends `driver` or `take`, on opening, on the window's "Drive
-    /// here" or "Take over" (answered with the connection as it is, nothing sent) or on a reconnect; a turn goes out as `app.task_submit`
-    /// with the mission the daemon names for this app, the sequence last seen, a fresh 32-hex `turn_id`, and the window's role and prompt
-    /// unchanged; a `thread_seq_mismatch` is said and not retried, and the next send carries the daemon's `current_seq`; a `turn.accepted`
+    /// Spec 138a AC-10 and AC-11 (the app's half; D3, D4): the bridge has no way to claim the driver seat and never sends `driver` or
+    /// `take`, on opening or on a reconnect; a turn goes out as `app.task_submit` with the mission the daemon names for this app, the
+    /// sequence last seen (0 before any: the first answer or mismatch teaches it), a fresh 32-hex `turn_id`, and the window's prompt
+    /// unchanged, with a role only when the window named one; a `thread_seq_mismatch` is said and not retried, and the next send carries the daemon's `current_seq`; a `turn.accepted`
     /// event moves the sequence on.
     #[test]
     fn spec_138a_ac_10_the_app_never_drives_and_sends_turns_in_order() {
         let t = tempfile::tempdir().unwrap();
         let (bridge, _rx, app) = turn_bridge(t.path(), "a");
         assert_eq!(app.hellos().len(), 2);
-        assert!(bridge.drive(false).is_ok() && bridge.drive(true).is_ok());
         assert!(app.claims().is_empty(), "{:?}", app.hellos());
-        assert_eq!(app.hellos().len(), 2, "a claim opens no connection");
-        assert!(bridge.conn().seat.is_none());
+        // The window's connection state names no seat (spec 138a §13.5 item 1, D4).
+        assert!(serde_json::to_value(bridge.conn()).unwrap().get("seat").is_none());
 
         let r = bridge.request(Method::TaskSubmit, json!({"target": "scout", "prompt": "  look\n"})).unwrap();
         assert_eq!((r["task_id"].as_str(), r["seq"].as_u64()), (Some("t_0001"), Some(1)));
-        bridge.request(Method::TaskSubmit, json!({"target": "scout", "prompt": "again"})).unwrap();
+        // The composer's turn names no target: the daemon routes by the mention in the text (§13.3).
+        bridge.request(Method::TaskSubmit, json!({"prompt": "@Hermes again"})).unwrap();
         let sent = app.submits();
         assert_eq!(sent.len(), 2);
         assert_eq!((sent[0]["mission"].as_str(), sent[0]["expected_seq"].as_u64(), sent[0]["target"].as_str(), sent[0]["prompt"].as_str()), (Some("m1"), Some(0), Some("scout"), Some("  look\n")));
-        assert_eq!(sent[1]["expected_seq"].as_u64(), Some(1));
+        assert_eq!((sent[1]["expected_seq"].as_u64(), sent[1].get("target"), sent[1]["prompt"].as_str()), (Some(1), None, Some("@Hermes again")));
         let ids: Vec<&str> = sent.iter().map(|p| p["turn_id"].as_str().unwrap()).collect();
         assert!(ids.iter().all(|i| i.len() == 32 && i.bytes().all(|b| b.is_ascii_hexdigit()) && !i.contains(PAIRED_NAME)) && ids[0] != ids[1], "{ids:?}");
 
@@ -2048,7 +2020,7 @@ mod tests {
         let mut rest = String::new();
         assert_eq!(std::io::Read::read_to_string(&mut &stream, &mut rest).unwrap(), 0, "{rest}");
         // Nothing of this touched the window's own session: no calls connection, no seat, still attached to the same daemon.
-        assert!(bridge.calls.lock().unwrap().is_none() && bridge.conn().seat.is_none());
+        assert!(bridge.calls.lock().unwrap().is_none() && app.claims().is_empty());
         assert_eq!(bridge.current().as_deref(), Some(attached));
 
         // A key without `control` at that daemon: the hello is made, and nothing after it.

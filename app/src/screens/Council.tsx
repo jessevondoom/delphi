@@ -60,7 +60,6 @@ export function councilWords(conn: Conn | undefined, canSend: boolean, fixture: 
   if (!conn || !canSend) return 'This window cannot start or follow a Council.';
   if (!canControl(conn)) return noControlWords(conn);
   if (!(conn.methods ?? []).includes(START)) return 'This daemon must be updated to start a Council from the app: `delphi update`, then restart it. Until then, use /council in `delphi chat`.';
-  if (conn.seat?.state !== 'driving') return 'Starting or following a Council starts work, so it needs the driver seat: press Drive here in the Work view, then come back.';
   return '';
 }
 
@@ -71,14 +70,13 @@ export function councilRefused(e: unknown): { words: string; again: boolean } {
   if (/those steps were already started/.test(raw)) return { words: 'Those steps were already started (see the Work view). "Start them again" starts them a second time.', again: true };
   if (/no Council has given a verdict|recorded no next steps/.test(raw)) return { words: 'This Council recorded no next steps to follow. Read its record and say what to do.', again: false };
   if (/this Council needs your choice/.test(raw)) return { words: 'This Council escalated: follow one of its options by its number.', again: false };
-  if (/driver seat/.test(raw)) return { words: 'Refused: this needs the driver seat. Press Drive here in the Work view, then try again.', again: false };
   if (/is never lowered|--tier|`tier`/.test(raw)) return { words: 'Refused: a Council is raised on demand, never lowered; that tier would lower a seat. Choose a higher tier, or the default.', again: false };
   if (/the bridge refused|not a request this app makes|not of the shape/.test(raw)) return { words: 'Not sent: the proposition is empty or longer than 4,000 characters, or the choice is not one this app sends.', again: false };
   if (/does not hold `control`|needs the `control` grant/.test(raw)) return { words: "Refused: this app's key does not hold `control`.", again: false };
   return { words: 'Refused by the daemon. Try it in `delphi chat` to see why.', again: false };
 }
 
-/** The start form (spec 138b §2.2 P2 item 3): a typed proposition and the console's tier choice; the button needs the seat. */
+/** The start form (spec 138b §2.2 P2 item 3): a typed proposition and the console's tier choice; the button needs `control`, no seat. */
 export function CouncilStart({ conn, send, fixture }: { conn?: Conn; send?: (r: Request) => Promise<Asked>; fixture?: boolean }) {
   const [typed, setTyped] = useState('');
   const [tier, setTier] = useState<Tier>('');
