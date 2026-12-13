@@ -4,7 +4,7 @@ title: "123: The Council and the Panel from a host: who sat, what it cost, a tai
 author: architect
 timestamp: 2026-11-16T00:00:00Z
 status: approved   # Section 15 (2026-11-17) is an amendment written from the operator's answers to section 12; it takes effect when the operator merges its pull request. By the operator, 2026-11-16, in a host session: "yeah build it in a branch and target fewer independent PRs to make merging easier", said of a ranked list of sixteen changes that was shown to them, after "i like the council/panel split as it stands today. im curious about the experience of both really". The approval was given to the list BEFORE this text was written; the operator has not read the text. It takes effect when the operator merges the pull request that carries it. Items of the list that are not builds (a live check, an experiment, two policy questions) are in section 10, not built.
-approved_by: operator (2026-11-16, in advance, on the list)
+approved_by: "operator (2026-11-16, in advance, on the list); §18 on 2026-12-13 (PR #1177, at 434079bf5ab2, \"approve 1177 at 434079bf5ab2, waiving the read, and merge it\"; cross-family read waived by the operator)"
 governed_by: "GOVERNANCE.md"
 review_rubric: "REVIEW.md"
 source_type: internal_generated
@@ -188,3 +188,47 @@ Two defects found in a review of 2026-11-20 (D5, D6). Neither widens what a host
 
 1. **§3, the state of a seat Delphi runs in a Panel (D5).** Before the Round 1 barrier releases, `council_status` reported such a seat as `answered` while its stance was only held. It now reports `waiting_on_barrier` (the word the seat progress list already uses), and `abstained` as soon as the seat abstains: an abstention carries no stance text, so showing it early does not break the blind round.
 2. **§9 item 4, earlier rulings off for one call (D6).** `council_open` and `request_council` take an optional `earlier_rulings` (boolean, default `true`). `false` picks no earlier records for that Panel's round 3 brief or that Council's Round 2, repair turn and synthesis, whatever `[council] earlier_rulings` says; the record's front matter gains `earlier_rulings_off: by the caller` and a daemon Council's `council.started` carries `earlier_off: true`. A value that is not a boolean is refused before anything is recorded. Use: an experiment whose runs must not see each other's rulings.
+
+## 18. Amendment (2026-12-13): records carry no home folder
+
+**Status: approved** (operator, 2026-12-13, at 434079bf5ab2; the cross-family read waived by the operator). From the operator, 2026-12-13, about `delphi doctor` reporting 103 absolute home paths in host Council records: "yes please clean up the doctor failures and look into the paths", then "yes start builders on the five fixes". The build found no approved text that requires this, so it is written here.
+
+### 18.1 Found
+
+- Seats run in `scratch/t_NNNN` and cite files as `file:///Users/<name>/.delphi/workspaces/<ws>/...`.
+- The one record writer serving the daemon Council, the host Council and the Panel (`conclude`, `crates/delphi-engine/src/council.rs` ~2022-2028) quotes seat text verbatim and redacts secrets only.
+- `propose_council_record` (`crates/delphi-engine/src/mcp_host.rs` ~1759-1826) writes `missions/agendas/<id>.md` with no redaction at all: not secrets, not paths.
+- `council.position` / `council.critique` event payloads carry seat text (`council.rs` ~1705, ~1724, ~1975); the one at ~1975 is not passed through `secrets.redact`.
+- No record leaks today: every sharing path (Xenia publish, bundles) refuses a local user path (REV-SEC-05). The cost is that a record cannot be shared until someone cleans it by hand, and the operator's username sits in workspace files.
+
+### 18.2 The rule
+
+Before any of these is written to disk or to the event log, Delphi applies one redaction:
+1. a Council, Panel or agenda record (`conclude` and `propose_council_record`, every field: question, decision, seats, stances, minority report, transcript);
+2. the text of `council.*` events that carry seat or moderator text.
+
+The redaction:
+- **secrets** as today (`secrets.redact`), now also on the agenda record and the ~1975 event;
+- **home folder:** the operator's home path becomes `~`, but only where it is followed by `/` or ends the path (so `/Users/al` inside `/Users/alice` is untouched). A `file://` URL under home becomes `~/...`;
+- **paths under the workspace root** may be made relative to it where the builder finds that simple; this is optional.
+
+One shared helper in `delphi-core` does the home step; it is not `elog::sanitize` (which also truncates and masks, for logs only).
+
+### 18.3 Acceptance
+
+- **AC-18-1.** A seat answer containing `$HOME/x`, `file://$HOME/x` and `$HOME` alone is written in the record as `~/x`, `~/x` and `~`. A path that merely starts with the home string (`/Users/alice2` for home `/Users/alice`) is unchanged.
+- **AC-18-2.** The same for an agenda written by `propose_council_record`, and that record's secrets are now redacted (a fixture token is masked).
+- **AC-18-3.** The `council.*` event payloads carry the redacted text, including the Round 2 event at ~1975.
+- **AC-18-4.** The doctor's links check (REV-SEC-05) finds nothing in a record written after this change by a fixture Council whose seats cite home paths.
+
+### 18.4 Slice
+
+| Slice | Content | Depends on |
+| :-- | :-- | :-- |
+| R1 | §18.2: the shared home redaction helper, applied in `conclude`, `propose_council_record` and the `council.*` events; secrets on the agenda and the ~1975 event; AC-18-1 to -4 | none |
+
+About 2-3 h, one PR, tracker file `tracker/123/R1.md`.
+
+### 18.5 Not covered
+
+Records written before this change are cleaned by hand (the operator's workspace was cleaned on 2026-12-13; backup kept). Other writers that quote model text (research records, findings, traces) are not covered here; if the doctor finds home paths in them, each needs its own line in its own spec.
