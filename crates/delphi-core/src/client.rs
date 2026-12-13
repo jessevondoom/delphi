@@ -86,6 +86,18 @@ impl Client {
     /// Call a method and wait for its response; notifications that arrive meanwhile are kept.
     pub fn call(&mut self, method: &str, params: Value) -> Result<Value, ClientError> {
         let id = self.send(method, params)?;
+        self.read_response(id)
+    }
+
+    /// The write step of [`Client::call`] on its own (`specs/154` §3.1): the request line for `method`. A write that fails may still have
+    /// delivered part or all of the line. Its id is what [`Client::read_response`] waits for. A caller that must know whether a request
+    /// may have reached the daemon treats every failure from here on as "maybe sent".
+    pub fn send_request(&mut self, method: &str, params: Value) -> Result<u64, ClientError> {
+        Ok(self.send(method, params)?)
+    }
+
+    /// The read step of [`Client::call`] on its own: wait for the response to the request `id`; notifications that arrive meanwhile are kept.
+    pub fn read_response(&mut self, id: u64) -> Result<Value, ClientError> {
         loop {
             let v = self.read_value()?;
             if v.get("id").is_none() {
