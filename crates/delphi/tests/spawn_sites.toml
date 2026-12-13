@@ -280,9 +280,11 @@ file = "crates/delphi/src/setup.rs"
 count = 1
 class = "operator-cli"
 
+# Three: the system opener (a URL), and the OS keychain helper reading and deleting one of Delphi's own entries (`security` or
+# `secret-tool`, fixed arguments and an account name Delphi made; spec 154 S1).
 [[site]]
 file = "crates/delphi/src/setup.rs"
-count = 1
+count = 3
 class = "opener"
 
 [[site]]
