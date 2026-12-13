@@ -4,163 +4,163 @@
   "outline": [
     {
       "level": 1,
-      "line": 16,
+      "line": 17,
       "number": null,
       "title": "Spec 006: Multi-Operator Distribution, Installer & Three-Zone Updater Engine"
     },
     {
       "level": 2,
-      "line": 22,
+      "line": 23,
       "number": "1",
       "title": "Scope & Objectives"
     },
     {
       "level": 3,
-      "line": 29,
+      "line": 30,
       "number": "1.1",
       "title": "Phase Mapping (what approval of this spec authorizes)"
     },
     {
       "level": 3,
-      "line": 38,
+      "line": 39,
       "number": "1.2",
       "title": "Simpler Alternative Considered"
     },
     {
       "level": 2,
-      "line": 44,
+      "line": 45,
       "number": "2",
       "title": "Multi-Operator Packaging & Bootstrap Installer"
     },
     {
       "level": 3,
-      "line": 46,
+      "line": 47,
       "number": "2.1",
       "title": "Embedded Core Seed (`core-manifest.json`)"
     },
     {
       "level": 3,
-      "line": 51,
+      "line": 52,
       "number": "2.2",
       "title": "Distribution Channels & Cryptographic Verification"
     },
     {
       "level": 2,
-      "line": 68,
+      "line": 69,
       "number": "3",
       "title": "The Three-Zone File Ownership Architecture (`[REV-SEC-03]`)"
     },
     {
       "level": 3,
-      "line": 96,
+      "line": 97,
       "number": "3.1",
       "title": "Physical Layout: Delphi Is an Installed Tool (D-03, revised 2026-10-23)"
     },
     {
       "level": 3,
-      "line": 127,
+      "line": 128,
       "number": "3.2",
       "title": "Operator Home (was 006-A1; D-20; approved 2026-10-23 after Council 003)"
     },
     {
       "level": 3,
-      "line": 145,
+      "line": 146,
       "number": "3.3",
       "title": "Scope Files & Ratified Specs (was 006-A2; Council 004; approved 2026-10-23)"
     },
     {
       "level": 3,
-      "line": 149,
+      "line": 150,
       "number": "3.4",
       "title": "Release Signing Moves to Step 5 (was 006-A3; approved 2026-10-23)"
     },
     {
       "level": 3,
-      "line": 154,
+      "line": 155,
       "number": "3.5",
       "title": "One-Command Onboarding (was 006-A4; approved 2026-10-24)"
     },
     {
       "level": 3,
-      "line": 164,
+      "line": 165,
       "number": "3.6",
       "title": "The Development Channel (was 006-A5; approved 2026-10-25)"
     },
     {
       "level": 3,
-      "line": 171,
+      "line": 172,
       "number": "3.7",
       "title": "Running an Update Ratifies the Release (was 006-A6; approved 2026-10-25)"
     },
     {
       "level": 2,
-      "line": 181,
+      "line": 182,
       "number": "4",
       "title": "`delphi update` State Machine"
     },
     {
       "level": 2,
-      "line": 198,
+      "line": 199,
       "number": "5",
       "title": "`delphi doctor`: 8-Point Deterministic Health Check"
     },
     {
       "level": 2,
-      "line": 214,
+      "line": 215,
       "number": "6",
       "title": "Verification Plan"
     },
     {
       "level": 2,
-      "line": 233,
+      "line": 234,
       "number": "7",
       "title": "Amendment (2026-12-13): every role's lessons evolve across all projects"
     },
     {
       "level": 3,
-      "line": 237,
+      "line": 238,
       "number": "7.1",
       "title": "Found (code read 2026-12-13, at `1f9d6848`)"
     },
     {
       "level": 3,
-      "line": 246,
+      "line": 247,
       "number": "7.2",
       "title": "The rules"
     },
     {
       "level": 3,
-      "line": 283,
+      "line": 284,
       "number": "7.3",
       "title": "What it does not change"
     },
     {
       "level": 3,
-      "line": 292,
+      "line": 293,
       "number": "7.4",
       "title": "Acceptance criteria"
     },
     {
       "level": 3,
-      "line": 325,
+      "line": 326,
       "number": "7.5",
       "title": "Options considered"
     },
     {
       "level": 3,
-      "line": 336,
+      "line": 337,
       "number": "7.6",
       "title": "Slices"
     },
     {
       "level": 3,
-      "line": 346,
+      "line": 347,
       "number": "7.7",
       "title": "Review"
     },
     {
       "level": 3,
-      "line": 381,
+      "line": 382,
       "number": "7.8",
       "title": "Not verified"
     }
@@ -168,7 +168,7 @@
   "schema_version": 1,
   "source": {
     "path": "specs/006-installer-and-updater.md",
-    "sha256": "216a3fd8ca44dad2832d9a0f172d40617585f92283058e081f140b517809d6c7"
+    "sha256": "ff306520c039a8150d2c52c2e98f86894f9e31042bbee7695c8466232deda9c4"
   },
   "source_status_at_hash": {
     "line": {
@@ -181,7 +181,7 @@
       },
       "text": "status: approved   # by the operator, 2026-10-23, after Council 002; amendments 004-A1, 006-A1..A6 approved by the operator 2026-10-23 to 2026-10-25 and folded in"
     },
-    "sha256": "216a3fd8ca44dad2832d9a0f172d40617585f92283058e081f140b517809d6c7",
+    "sha256": "ff306520c039a8150d2c52c2e98f86894f9e31042bbee7695c8466232deda9c4",
     "word": "approved"
   },
   "spec": {
@@ -196,10 +196,10 @@
   "summary": {
     "kind": "quote",
     "span": {
-      "end": 2712,
-      "end_line": 27,
-      "line": 23,
-      "start": 1775
+      "end": 3145,
+      "end_line": 28,
+      "line": 24,
+      "start": 2208
     },
     "text": "This specification defines how Delphi is packaged, distributed to multiple operators, initialized, and updated without ever corrupting operator-private memory or active worktrees:\n1. **Single-Binary Embedded Seed Packaging (`delphi` / `delphi-core`):** Shipping the compiled runtime with an embedded, hash-verified snapshot of built-in `GOVERNANCE.md`, `SPEC.md`, `REVIEW.md`, `agents/`, `skills/`, `themes/`, `templates/`, seed `context/` and `memory/` templates.\n2. **Multi-Operator Distribution Channels:** Signed binary installer (`curl -fsSL ... | sh`), Homebrew Tap, and GitHub Releases with Ed25519 / Minisign signature verification.\n3. **The Three-Zone Ownership Model:** Strict separation between **Zone 1 (Core Upstream)**, **Zone 2 (Team-Shared Context & Specs)**, and **Zone 3 (Operator-Private Memory & Worktrees)**.\n4. **Atomic Updater (`delphi update`), Team Sync (`delphi sync`), and Health Validator (`delphi doctor`).**"
   }

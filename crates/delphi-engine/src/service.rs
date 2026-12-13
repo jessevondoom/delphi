@@ -10020,6 +10020,57 @@ mod tests {
         assert!(!events.iter().any(|e| e.kind == "host.job.cancelled" && e.payload["id"] == "t-nope"), "a refused cancel leaves no record of a job");
     }
 
+    /// Spec 123 §18 (AC-18-1, AC-18-3): a host Panel whose seats and moderator cite files under the operator's home folder writes its
+    /// record and its `council.*` events with `~` in their place; a name that merely starts with the home string is untouched.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_host_panel_record_and_its_events_carry_no_home_folder() {
+        let home = delphi_core::home_path::operator_home().expect("HOME is set for the test");
+        let cites = format!("see {home}/x and file://{home}/x, from {home} and {home}2 too");
+        let f = setup(vec![], 5.0, |_| {});
+        let ws_dir = f.engine.ws.dir.clone();
+        let cwd = f.root.to_string_lossy().to_string();
+        let s = serve(&f).await;
+        let (hsock, htok) = (s.host_sock.clone(), s.host.clone());
+        let c2 = cites.clone();
+        blocking(move || {
+            let mut c = Client::connect(&hsock).unwrap();
+            c.set_read_timeout(Some(Duration::from_secs(60))).unwrap();
+            c.hello(&htok).unwrap();
+            let p = |extra: Value| {
+                let mut b = json!({"session": "abcdef0123456789", "tool": "claude-code", "cwd": cwd});
+                for (k, v) in extra.as_object().unwrap() {
+                    b[k] = v.clone();
+                }
+                b
+            };
+            let id = c.call("host.council_open", p(json!({"question": "Table or file for the retry queue?", "options": ["table", "file"]}))).unwrap()["council_id"].as_str().unwrap().to_string();
+            for seat in ["architect", "red-team", "strategist"] {
+                c.call("host.council_submit", p(json!({"council_id": id, "seat": seat, "round": 1, "text": format!("OPTION: table\n{c2}"), "model": "opus"}))).unwrap();
+            }
+            for seat in ["architect", "red-team", "strategist"] {
+                c.call("host.council_submit", p(json!({"council_id": id, "seat": seat, "round": 2, "text": format!("{c2}\nRECOMMENDATION: PROCEED\nCONCUR: yes\nROUND 2 COMPLETE")}))).unwrap();
+            }
+            let end = c.call("host.council_submit", p(json!({"council_id": id, "seat": "orchestrator", "round": 3, "text": format!("The seats agree; {c2}.\nDECISION: use a table")}))).unwrap();
+            assert_eq!(end["state"], "decided", "{end}");
+        })
+        .await;
+        let clean = "see ~/x and ~/x, from ~ and ";
+        let lookalike = format!("{home}2 ");
+        let dir = delphi_core::sessions::dir(&ws_dir, "host-abcdef0123456789");
+        let files: Vec<_> = std::fs::read_dir(dir.join("councils")).unwrap().flatten().collect();
+        assert_eq!(files.len(), 1);
+        let doc = std::fs::read_to_string(files[0].path()).unwrap();
+        assert!(doc.contains(&format!("{clean}{home}2 too")) && !doc.replace(&lookalike, "").contains(&home), "{doc}");
+        let events = replay_log(&dir);
+        let council: Vec<_> = events.iter().filter(|e| e.kind.starts_with("council.")).collect();
+        assert!(council.iter().any(|e| e.kind == "council.stance") && council.iter().any(|e| e.kind == "council.critique"));
+        for e in council {
+            let p = e.payload.to_string();
+            assert!(!p.replace(&lookalike, "").contains(&home), "{}: {p}", e.kind);
+        }
+        assert!(events.iter().filter(|e| e.kind == "council.stance" || e.kind == "council.critique").all(|e| e.payload["text"].as_str().unwrap().contains(clean)));
+    }
+
     #[tokio::test(flavor = "multi_thread")]
     async fn a_host_panel_holds_round_one_until_every_seat_is_in_and_writes_the_same_record() {
         let f = setup(vec![], 5.0, |_| {});
