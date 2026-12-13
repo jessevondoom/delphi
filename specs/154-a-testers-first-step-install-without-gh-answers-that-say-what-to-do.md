@@ -94,6 +94,8 @@ A record whose subject is this digest but which fails any of the last three line
 
 **The fixture.** I1 starts by capturing, by hand and outside the build, the API response for each asset of one recent release (every tarball and the `.dmg`). It commits one of them unchanged as `crates/delphi/tests/fixtures/build-record-<version>-<target>.json` (public data) and notes in the PR which assets had records. The tests run the reader against that fixture and against mutations of it (§9).
 
+**Mixed and malformed records (re-read t_0025).** When the answer holds several records, a record that matches every pinned field (subject digest, workflow path, repository, tag) passes, and any others are ignored. With no match, a record whose fields are present but different gives `mismatch`. With none readable, the outcome is `unreadable`. The JSON reader matches each field at its exact path. A duplicate key on that path, or a value of the wrong type, makes the record unreadable, never a pass. Fixture mutations in AC-I1e cover mixed lists, duplicate keys and wrong types. One gate sits before unpacking: no refusal path unpacks or runs the program, and the marker test of AC-I1e shows zero executions on every refusal.
+
 ### 2.2 What the tester reads (plain words; the exact strings are fixed by tests)
 
 - Lookup found a record:
@@ -110,6 +112,8 @@ A record whose subject is this digest but which fails any of the last three line
 | `unreadable` | `GitHub's answer could not be read on this machine` | `Install gh and run gh auth login, then run this again.` |
 | `rate-limit` | `GitHub allows 60 lookups an hour from one address without signing in, and that limit was reached` | `Wait an hour, or install gh and run gh auth login, then run this again.` |
 | `unavailable` | `GitHub could not be asked` | `Check the connection and run this again, or install gh and run gh auth login.` |
+
+The skip option is named only where it has an effect. On a signed-in path where a record was found and `gh attestation verify` failed, the refusal does not mention `DELPHI_SKIP_ATTESTATION=1`, because the variable cannot bypass a found record there. The anonymous help says "when GitHub holds a usable build record for this file", never that every release or platform has one.
 
 `no-record` does not suggest `gh auth login`. With this spec, a signed-in `gh` refuses a release with no record too, so it would not help.
 
@@ -369,6 +373,17 @@ Each slice is claimed with `delphi forge claim 154 <slice>`. No gate-changing pa
 - Whether Claude Code needs a restart or a `/plugin` reload after a plugin update.
 
 ## 14. Review
+
+### 14.0 Re-read t_0025 (2026-12-12), §2 and §14 only, at `df6987b9`
+
+gpt-6.2-sol via copilot (the same model as t_0024), strategist seat asked red-team questions; the red-team seat was not offered. Run by the spec 146 session on a pointer file extracted from the branch. **Verdict: the P0 is closed at the spec level.** No new P0 within the stated threat model.
+
+| Finding | Disposition | Reason |
+| :-- | :-- | :-- |
+| 1: one gate before unpacking; a marker test showing zero executions on every refusal path | Adopted | §2.1 "Mixed and malformed records" paragraph; AC-I1e. |
+| 2: outcome precedence for mixed records; typed path matching that rejects duplicate keys | Adopted | Same paragraph; fixture mutations. |
+| 3: say "usable record for this asset"; don't offer the skip flag where it has no effect | Adopted | §2.2. |
+| 4: the anonymous pass trusts GitHub's record store, not a signer; hostile record writers are out of scope | Noted | §2.3 already states it. Signature verification before execution is a non-goal here. |
 
 ### 14.1 Read t_0024 (2026-12-12)
 

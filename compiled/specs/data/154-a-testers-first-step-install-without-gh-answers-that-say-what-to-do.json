@@ -40,151 +40,157 @@
     },
     {
       "level": 3,
-      "line": 97,
+      "line": 99,
       "number": "2.2",
       "title": "What the tester reads (plain words; the exact strings are fixed by tests)"
     },
     {
       "level": 3,
-      "line": 119,
+      "line": 123,
       "number": "2.3",
       "title": "The trust question"
     },
     {
       "level": 2,
-      "line": 135,
+      "line": 139,
       "number": "3",
       "title": "Fix 2: answers that say what to do when the daemon cannot be reached"
     },
     {
       "level": 3,
-      "line": 137,
+      "line": 141,
       "number": "3.1",
       "title": "Cases, told apart by stage"
     },
     {
       "level": 3,
-      "line": 149,
+      "line": 153,
       "number": "3.2",
       "title": "The shape"
     },
     {
       "level": 3,
-      "line": 166,
+      "line": 170,
       "number": "3.3",
       "title": "The authority line"
     },
     {
       "level": 2,
-      "line": 170,
+      "line": 174,
       "number": "4",
       "title": "Fix 3: a Claude-subscription-only setup that can research"
     },
     {
       "level": 3,
-      "line": 172,
+      "line": 176,
       "number": "4.1",
       "title": "Detection (one function, shared)"
     },
     {
       "level": 3,
-      "line": 181,
+      "line": 185,
       "number": "4.2",
       "title": "`delphi setup` offers the bridge"
     },
     {
       "level": 3,
-      "line": 192,
+      "line": 196,
       "number": "4.3",
       "title": "`delphi doctor` says it in one line"
     },
     {
       "level": 3,
-      "line": 205,
+      "line": 209,
       "number": "4.4",
       "title": "One gate for all three entry points"
     },
     {
       "level": 2,
-      "line": 215,
+      "line": 219,
       "number": "5",
       "title": "Fix 4: `ask_family` and `request_review` time out, and spend unseen"
     },
     {
       "level": 3,
-      "line": 217,
+      "line": 221,
       "number": "5.1",
       "title": "The right wait"
     },
     {
       "level": 3,
-      "line": 221,
+      "line": 225,
       "number": "5.2",
       "title": "A retry only before the request is written"
     },
     {
       "level": 3,
-      "line": 232,
+      "line": 236,
       "number": "5.3",
       "title": "What stays open"
     },
     {
       "level": 2,
-      "line": 236,
+      "line": 240,
       "number": "6",
       "title": "Fix 5: help texts that point the right way"
     },
     {
       "level": 2,
-      "line": 246,
+      "line": 250,
       "number": "7",
       "title": "Where this lives"
     },
     {
       "level": 2,
-      "line": 258,
+      "line": 262,
       "number": "8",
       "title": "Slices"
     },
     {
       "level": 2,
-      "line": 276,
+      "line": 280,
       "number": "9",
       "title": "Acceptance criteria"
     },
     {
       "level": 2,
-      "line": 306,
+      "line": 310,
       "number": "10",
       "title": "Open decisions"
     },
     {
       "level": 2,
-      "line": 326,
+      "line": 330,
       "number": "11",
       "title": "Simpler alternatives considered"
     },
     {
       "level": 2,
-      "line": 337,
+      "line": 341,
       "number": "12",
       "title": "Failure modes considered"
     },
     {
       "level": 2,
-      "line": 350,
+      "line": 354,
       "number": "13",
       "title": "Not verified"
     },
     {
       "level": 2,
-      "line": 371,
+      "line": 375,
       "number": "14",
       "title": "Review"
     },
     {
       "level": 3,
-      "line": 373,
+      "line": 377,
+      "number": "14.0",
+      "title": "Re-read t_0025 (2026-12-12), §2 and §14 only, at `df6987b9`"
+    },
+    {
+      "level": 3,
+      "line": 388,
       "number": "14.1",
       "title": "Read t_0024 (2026-12-12)"
     }
@@ -192,7 +198,7 @@
   "schema_version": 1,
   "source": {
     "path": "specs/154-a-testers-first-step-install-without-gh-answers-that-say-what-to-do.md",
-    "sha256": "b314847c35ff8a740c87a93d83f03247b710a197e6412bc4b406ecd2fe5cf2c9"
+    "sha256": "ee81ced77143603e878fea979ab9c990f95f75a9596846c877bb2f1cadb9f531"
   },
   "source_status_at_hash": {
     "line": {
@@ -205,7 +211,7 @@
       },
       "text": "status: draft"
     },
-    "sha256": "b314847c35ff8a740c87a93d83f03247b710a197e6412bc4b406ecd2fe5cf2c9",
+    "sha256": "ee81ced77143603e878fea979ab9c990f95f75a9596846c877bb2f1cadb9f531",
     "word": "draft"
   },
   "spec": {
