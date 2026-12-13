@@ -204,7 +204,7 @@
       "level": 2,
       "line": 438,
       "number": "13",
-      "title": "Amendment 138a-A2 (draft, 2026-12-13): the app sends turns without the driver seat"
+      "title": "Amendment 138a-A2 (2026-12-13): the app sends turns without the driver seat"
     },
     {
       "level": 3,
@@ -282,7 +282,7 @@
       "level": 2,
       "line": 546,
       "number": "14",
-      "title": "Amendment 138a-A3 (draft, 2026-12-13): the app cache"
+      "title": "Amendment 138a-A3 (2026-12-13): the app cache"
     },
     {
       "level": 3,
@@ -330,7 +330,7 @@
   "schema_version": 1,
   "source": {
     "path": "specs/138a-the-app-control-plane-answering-cards-starting-and-stopping-work-live-status-and-the-driver-seat.md",
-    "sha256": "4182362fd14e66b5a7426a61533e328742080d321b33d07cd776df167f69fca8"
+    "sha256": "21281ed05d1bd9c8f79d3f56d72a86dc55aebafcff56fbcd9514cc5f204c5f79"
   },
   "source_status_at_hash": {
     "line": {
@@ -343,7 +343,7 @@
       },
       "text": "status: approved"
     },
-    "sha256": "4182362fd14e66b5a7426a61533e328742080d321b33d07cd776df167f69fca8",
+    "sha256": "21281ed05d1bd9c8f79d3f56d72a86dc55aebafcff56fbcd9514cc5f204c5f79",
     "word": "approved"
   },
   "spec": {
@@ -358,10 +358,10 @@
   "summary": {
     "kind": "quote",
     "span": {
-      "end": 4155,
+      "end": 4279,
       "end_line": 30,
       "line": 30,
-      "start": 3936
+      "start": 4060
     },
     "text": "The operator's goal (2026-11-21): the desktop app becomes Delphi's primary human interface. It answers approval cards, Red ones included; it starts and stops work; it shows what agents are doing. Never a signed Mac app."
   }

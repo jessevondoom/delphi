@@ -4,7 +4,7 @@ title: "138a: The app control plane: answering cards, starting and stopping work
 author: architect
 timestamp: "2026-12-03T00:00:00Z"
 status: approved
-approved_by: "operator (2026-12-03); amendment 138a-A1 (§12): operator (2026-12-11)"   # "waive the council but run a panel review"; "decisions. 1: confirm both and for 2: merge as-is"; 138a-A1: "138a-A1 is approved as is 153"
+approved_by: "operator (2026-12-03); amendment 138a-A1 (§12): operator (2026-12-11); amendments 138a-A2 (§13) and 138a-A3 (§14): operator (2026-12-13)"   # "waive the council but run a panel review"; "decisions. 1: confirm both and for 2: merge as-is"; 138a-A1: "138a-A1 is approved as is 153"; 138a-A2/A3: "1186 and 1187 are approved, merge them."
 reviewed_by: []   # Panel t_0011 (host Panel of session host-0d4e33d74b032f73, 2026-12-03) read this text; its record is committed as missions/2026-12-03-app-control-plane-138a/councils/001-panel-review-of-spec-138a.md and its changes are applied (section 11). It is a single-family Panel (homogeneous, H-008) and says of itself that it does not count as an independent review, so the lint refuses it here and it is not cited (as specs 139 and 140 do). The operator waived the Council (OD-8: "waive the council but run a panel review").
 governed_by: "GOVERNANCE.md"
 review_rubric: "REVIEW.md"
@@ -435,9 +435,9 @@ A cross-family read by `ask_family`: model gemini-4-argon, in the `strategist` s
 5. (P2) A click on a title-bar button, its icon or its label starts no drag: the script walks `composedPath()`, not `closest()` (`drag.js:51-58`), and a test checks it (§12.2 item 5, §12.5).
 6. (P2) A double click sends no `internal_toggle_maximize` and leaves no rejection: the title bar stops `detail >= 2` events (§12.2 item 3).
 
-## 13. Amendment 138a-A2 (draft, 2026-12-13): the app sends turns without the driver seat
+## 13. Amendment 138a-A2 (2026-12-13): the app sends turns without the driver seat
 
-**Status: draft.** Asked for by the operator on 2026-12-13 in a live review of the app with the architect, in the host session that holds the operator's turn; written there by the architect. Spec 138a keeps its approval, and so does §12. Under `specs/153` it needs a cross-family `red-team` read before approval: a first read of the design (t_0001) is folded in (§13.9); a read of this text is still owed. The operator's words, verbatim:
+**Status: approved** by the operator on 2026-12-13 (PR #1186), in their words: "1186 and 1187 are approved, merge them." A cross-family read of the design (t_0001) is folded in (§13.9); a read of this text was attempted and did not run (a socket timeout), so the approval stands on the operator's words. OD-A2-1 to OD-A2-3 stay open and are answered before D5. Asked for by the operator on 2026-12-13 in a live review of the app with the architect, in the host session that holds the operator's turn; written there by the architect. Spec 138a keeps its approval, and so does §12. Under `specs/153` it needs a cross-family `red-team` read before approval: a first read of the design (t_0001) is folded in (§13.9); a read of this text is still owed. The operator's words, verbatim:
 
 1. "the general feedback is that the "drive/release" and general overall connectivity introduces a lot of friction and not a lot of gain. there's no app cache so content renders slowly, a user generally wouldn't think that when they have a half dozen sessions or threads in claude code all talking to delphi that they'd need exclusivity because they're suddenly working in an app."
 2. On the composer: "i'd move it to the @-mention functionality with autocomplete and remove the "to" field entirely, consistent with apps like slack or even group chat in imessages"; "default to [the orchestrator] unless you can detect a reply in context" (the theme name replaced by the role, REV-ARCH-05); "i don't think we need a recipient chip. if there's no explicit recipient and no obvious reply it should go to the orchestrator, who can re-route if necessary"; "look at embedding it in the binary so it runs as code, similar to the embedding model."
@@ -543,9 +543,9 @@ Simpler alternative considered: sticky last responder, above; kept for short rep
 
 `crates/delphi-core/src/seat.rs`, `server.rs` and the app are not listed in `merge-gates.toml`; D3 to D5 merge on the operator's words in chat.
 
-## 14. Amendment 138a-A3 (draft, 2026-12-13): the app cache
+## 14. Amendment 138a-A3 (2026-12-13): the app cache
 
-**Status: draft.** Asked for by the operator on 2026-12-13 in the same review ("there's no app cache so content renders slowly"); written by the architect in the host session that holds the operator's turn. The operator's decisions, verbatim: on whether private reads may be cached on disk, "i like your approach to private notes too. accepted", where the approach was: private bodies and titles in memory only; public rows and placeholders on disk. A cross-family read of the design (t_0003) is folded in (§14.6); a read of this text is still owed.
+**Status: approved** by the operator on 2026-12-13 (PR #1186), in their words: "1186 and 1187 are approved, merge them." The design's cross-family read (t_0003) is folded in (§14.6); a read of this text was attempted and did not run, so the approval stands on the operator's words. Asked for by the operator on 2026-12-13 in the same review ("there's no app cache so content renders slowly"); written by the architect in the host session that holds the operator's turn. The operator's decisions, verbatim: on whether private reads may be cached on disk, "i like your approach to private notes too. accepted", where the approach was: private bodies and titles in memory only; public rows and placeholders on disk. A cross-family read of the design (t_0003) is folded in (§14.6); a read of this text is still owed.
 
 ### 14.1 Why
 
