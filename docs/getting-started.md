@@ -8,11 +8,11 @@ This page takes one path: a Mac with Claude Code. It ends with a first research 
 gh release download --repo jessevondoom/delphi --pattern install.sh --output - | sh
 ```
 
-The installer checks the download twice: against its SHA-256 checksum, and against the release's build attestation, which proves the file was built by this project's release workflow. That second check needs the [GitHub CLI](https://cli.github.com) installed and signed in (`gh auth login`, or a `GH_TOKEN`); a private repository needs it to download at all. Without `gh` the installer stops and installs nothing.
+The installer checks the download twice: against its SHA-256 checksum, and against GitHub's build record for it, which says the file was built by this project's release workflow. With the [GitHub CLI](https://cli.github.com) signed in (`gh auth login`, or a `GH_TOKEN`; a private repository needs it to download at all), `gh` verifies the record's signature. Without `gh`, when GitHub holds the release's build record, `curl -fsSL https://github.com/jessevondoom/delphi/releases/latest/download/install.sh | sh` looks the record up anonymously and reads it (its signature is not checked on your machine). The downloaded program is not run until one of these passes; otherwise the installer stops and installs nothing.
 
-If you cannot use `gh`, you can install on the checksum alone, with `curl -fsSL https://github.com/jessevondoom/delphi/releases/latest/download/install.sh | DELPHI_SKIP_ATTESTATION=1 sh`. The trade-off: a checksum proves the file arrived intact, but it comes from the same place as the file, so it cannot tell you who built it.
+If neither works (a release with no build record, or GitHub cannot be reached), you can install on the checksum alone, with `curl -fsSL https://github.com/jessevondoom/delphi/releases/latest/download/install.sh | DELPHI_SKIP_ATTESTATION=1 sh`. The trade-off: a checksum proves the file arrived intact, but it comes from the same place as the file, so it cannot tell you who built it.
 
-What you should see: `Checksum OK.`, then `Attestation OK (built by the release workflow).`, then the install. It puts `delphi` and `delphi-ui` in `~/.local/bin` and the desktop app in `~/Applications/Delphi.app`. If `~/.local/bin` is not on your `PATH`, it prints the line to add to your shell profile. Then it asks whether to run `delphi` now; you can say yes, or run it yourself in step 2.
+What you should see: `Checksum OK.`, then `Attestation OK (built by the release workflow).` (with `gh`) or `Build record found: ...` (without it), then the install. It puts `delphi` and `delphi-ui` in `~/.local/bin` and the desktop app in `~/Applications/Delphi.app`. If `~/.local/bin` is not on your `PATH`, it prints the line to add to your shell profile. Then it asks whether to run `delphi` now; you can say yes, or run it yourself in step 2.
 
 Check it: `delphi --version`.
 

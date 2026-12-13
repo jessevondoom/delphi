@@ -257,7 +257,7 @@ pub fn run_for(t: &Target, ui: &mut dyn Ui, env: &dyn Env, resolve: &dyn Fn(&str
 
 /// The test call the command makes for `claude`: the bridge's own launch (`harness_single`), one prompt, tools off, the token in the
 /// child's environment only, the call's home and working directory removed afterwards. Only the length of the answer is printed.
-fn bridge_test(home: &Path, ws_dir: &Path, token: &Secret) -> Result<Passed, String> {
+pub(crate) fn bridge_test(home: &Path, ws_dir: &Path, token: &Secret) -> Result<Passed, String> {
     use delphi_engine::harness_single as bridge;
     let call = bridge::CallHome::make(&bridge::roots(home), &[ws_dir.to_path_buf()])?;
     let launch = bridge::launch("claude", TEST_MODEL, TEST_PROMPT.into(), &call, Some(token.clone()));

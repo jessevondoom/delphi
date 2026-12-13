@@ -2,7 +2,7 @@
 # Install Delphi: download the release binary for this machine, check it, put it on your PATH, offer to run setup.
 #
 #   gh release download --repo jessevondoom/delphi --pattern install.sh --output - | sh
-#   (a public repository also works anonymously: curl -fsSL https://github.com/jessevondoom/delphi/releases/latest/download/install.sh | sh)
+#   (without gh, when GitHub holds the release's build record: curl -fsSL https://github.com/jessevondoom/delphi/releases/latest/download/install.sh | sh)
 #
 # Options (as arguments after `sh -s --`, or as environment variables):
 #   --version vX.Y.Z   (DELPHI_VERSION)      install that release instead of the latest
@@ -13,15 +13,14 @@
 #                                            $DELPHI_HOME or ~/.delphi, is looked for here and by `delphi update`)
 # Maintainers / mirrors: DELPHI_API (releases API base) and DELPHI_DOWNLOAD (asset base URL) override the defaults.
 # A fork: DELPHI_REPO=owner/repo installs that GitHub repository's releases instead (specs/074 section 11). The checksum and
-# the build attestation are then that repository's, so you are trusting it and not the project.
+# the build record are then that repository's, so you are trusting it and not the project.
 #
 # A private repository needs the `gh` CLI signed in (or GH_TOKEN set): it supplies the credentials for the lookup and the
 # download. The token is never printed and never sent to a DELPHI_API / DELPHI_DOWNLOAD mirror.
 #
-# The download is checked against its published SHA-256, then its build-provenance attestation (needs gh). Where the
-# repository has no attestations (a private repository on a plan that cannot make them), the maintainers' release
-# signature carried by the build is checked instead. Neither: the install stops; DELPHI_SKIP_ATTESTATION=1 accepts the
-# checksum alone.
+# The download is checked against its published SHA-256, then against GitHub's build record for it: verified with gh
+# when gh is signed in, or looked up without it. The program is not run until one of these passes. Otherwise the install
+# stops; DELPHI_SKIP_ATTESTATION=1 accepts the checksum alone.
 set -eu
 
 PROJECT_REPO="jessevondoom/delphi"
@@ -65,7 +64,7 @@ while [ $# -gt 0 ]; do
     --dir) [ $# -ge 2 ] || die "--dir needs a value"; DIR="$2"; shift 2 ;;
     --no-setup) SETUP=0; shift ;;
     --no-app) APP=0; shift ;;
-    -h|--help) sed -n "2,24p" "$0" 2>/dev/null || true; exit 0 ;;
+    -h|--help) sed -n "2,23p" "$0" 2>/dev/null || true; exit 0 ;;
     *) die "unknown option: $1" ;;
   esac
 done
@@ -115,35 +114,176 @@ else die "need sha256sum or shasum to verify the download"; fi
 [ "${#want}" -eq 64 ] && [ "$want" = "$got" ] || die "checksum mismatch (wanted $want, got $got); nothing was installed"
 say "Checksum OK."
 
-# The checksum only proves the download is intact: it comes from the same place as the file. The real check is the
-# build-provenance attestation (made by this repo's release workflow), which `gh` can verify. If the repository has
-# attestations for this file, it must verify, and a failure stops the install (it never falls through to the next check).
-# Where there are none (a private repository on a plan that cannot make them), the maintainers' release signature the
-# build carries is checked instead, after the file is unpacked below. That is weaker: the build reports its own signature.
-# With neither, the install stops; DELPHI_SKIP_ATTESTATION=1 is the explicit, noisy way past that.
+# The checksum only proves the download is intact: it comes from the same place as the file. The real check is GitHub's
+# build record for this file, made by this repository's release workflow. With gh signed in, gh verifies the record's
+# signature; a record that does not verify stops the install, and DELPHI_SKIP_ATTESTATION=1 cannot get past it. Without
+# gh, the record is looked up on api.github.com itself (never a mirror) and its statement is read: it must name this exact
+# file, this repository's release workflow and this release's tag. That is a lookup, not a signature check. The program is
+# not run, not even for --version, until CHECK is attested, recorded or skipped; every refusal comes before unpacking.
 CHECK=none
+WHY=""
+refuse() {
+  case "$1" in
+    no-record) r="GitHub has no build record for this file, so this release cannot be checked"; c="Install a release that has one (the latest usually does), or, for a private copy of Delphi whose plan cannot make build records, use the option below." ;;
+    unreadable) r="GitHub's answer could not be read on this machine"; c="Install gh and run gh auth login, then run this again." ;;
+    rate-limit) r="GitHub allows 60 lookups an hour from one address without signing in, and that limit was reached"; c="Wait an hour, or install gh and run gh auth login, then run this again." ;;
+    *) r="GitHub could not be asked"; c="Check the connection and run this again, or install gh and run gh auth login." ;;
+  esac
+  die "Who built this download cannot be checked: $r. $c Or run it again with DELPHI_SKIP_ATTESTATION=1 to install on the checksum alone. Nothing was installed."
+}
+# A small JSON reader (no jq): one `path<TAB>type:value` line per value, array indices in the path, a key that is not plain
+# letters, digits, `_`, `$` or `-` written as ["key"] so it cannot pose as nesting. Malformed input prints nothing and fails.
+JSONFLAT='
+BEGIN { for (i = 1; i < 32; i++) ctrl = ctrl sprintf("%c", i) }
+{ doc = doc $0 "\n" }
+function out(p, v) { buf = buf p "\t" v "\n" }
+function ws(   c) { while (pos <= n) { c = substr(doc, pos, 1); if (c == " " || c == "\t" || c == "\n" || c == "\r") pos++; else break } }
+function str(   s, c, e, h) {
+  s = ""; pos++
+  while (pos <= n) {
+    c = substr(doc, pos, 1)
+    if (c == "\"") { pos++; return s }
+    if (c == "\\") {
+      e = substr(doc, pos + 1, 1)
+      if (e == "/") { s = s "/"; pos += 2 }
+      else if (e == "\"" || e == "\\" || e == "b" || e == "f" || e == "n" || e == "r" || e == "t") { s = s "\\" e; pos += 2 }
+      else if (e == "u") { h = substr(doc, pos + 2, 4); if (h !~ /^[0-9A-Fa-f][0-9A-Fa-f][0-9A-Fa-f][0-9A-Fa-f]$/) { bad = 1; return "" } s = s "\\u" h; pos += 6 }
+      else { bad = 1; return "" }
+    } else if (index(ctrl, c)) { bad = 1; return "" }
+    else { s = s c; pos++ }
+  }
+  bad = 1; return ""
+}
+function key(k) { if (k ~ /^[A-Za-z0-9_$-]+$/) return "." k; return "[\"" k "\"]" }
+function value(p, d,   c, k, i) {
+  if (bad) return
+  if (d > 64) { bad = 1; return }
+  ws(); c = substr(doc, pos, 1)
+  if (c == "{") {
+    out(p, "o:"); pos++; ws()
+    if (substr(doc, pos, 1) == "}") { pos++; return }
+    while (!bad) {
+      ws(); if (substr(doc, pos, 1) != "\"") { bad = 1; return }
+      k = str(); if (bad) return
+      ws(); if (substr(doc, pos, 1) != ":") { bad = 1; return }
+      pos++; value(p key(k), d + 1); if (bad) return
+      ws(); c = substr(doc, pos, 1)
+      if (c == ",") pos++; else if (c == "}") { pos++; return } else { bad = 1; return }
+    }
+  } else if (c == "[") {
+    out(p, "a:"); pos++; ws()
+    if (substr(doc, pos, 1) == "]") { pos++; return }
+    for (i = 0; !bad; i++) {
+      value(p "[" i "]", d + 1); if (bad) return
+      ws(); c = substr(doc, pos, 1)
+      if (c == ",") pos++; else if (c == "]") { pos++; return } else { bad = 1; return }
+    }
+  } else if (c == "\"") { k = str(); if (!bad) out(p, "s:" k) }
+  else if (substr(doc, pos, 4) == "true") { pos += 4; out(p, "b:true") }
+  else if (substr(doc, pos, 5) == "false") { pos += 5; out(p, "b:false") }
+  else if (substr(doc, pos, 4) == "null") { pos += 4; out(p, "z:null") }
+  else if (match(substr(doc, pos, 64), /^-?(0|[1-9][0-9]*)(\.[0-9]+)?([eE][+-]?[0-9]+)?/)) { out(p, "n:" substr(doc, pos, RLENGTH)); pos += RLENGTH }
+  else bad = 1
+}
+END { n = length(doc); pos = 1; bad = 0; value("", 0); ws(); if (bad || pos <= n) exit 1; printf "%s", buf }
+'
+# The one value at an exact path of a flattened file; fails when the path is absent or appears more than once.
+TAB="$(printf '\t')"
+one() { awk -F "$TAB" -v p="$2" '$1 == p { n++; v = $2 } END { if (n != 1) exit 1; print v }' "$1"; }
+# Read one record: found, mismatch, absent (another file's record) or unreadable.
+record() {
+  i="$1"; o="$tmp/outer.tsv"; st="$tmp/statement.json"; sf="$tmp/statement.tsv"
+  pt="$(one "$o" ".attestations[$i].bundle.dsseEnvelope.payloadType")" || { echo unreadable; return; }
+  pl="$(one "$o" ".attestations[$i].bundle.dsseEnvelope.payload")" || { echo unreadable; return; }
+  [ "$pt" = "s:application/vnd.in-toto+json" ] || { echo unreadable; return; }
+  case "$pl" in s:*[!A-Za-z0-9+/=]*|s:) echo unreadable; return ;; s:*) ;; *) echo unreadable; return ;; esac
+  printf '%s' "${pl#s:}" | base64 "$B64" > "$st" 2>/dev/null || { echo unreadable; return; }
+  awk "$JSONFLAT" "$st" > "$sf" 2>/dev/null || { echo unreadable; return; }
+  [ "$(one "$sf" ".predicateType")" = "s:https://slsa.dev/provenance/v1" ] || { echo unreadable; return; }
+  [ "$(one "$sf" ".subject")" = "a:" ] || { echo unreadable; return; }
+  awk -F "$TAB" -v d="s:$got" '$1 ~ /^\.subject\[[0-9]+\]\.digest\.sha256$/ { n[$1]++; if ($2 == d) hit[$1] = 1 } END { r = 1; for (k in hit) { if (n[k] != 1) exit 2; r = 0 } exit r }' "$sf" && hit=0 || hit=$?
+  [ "$hit" -ne 2 ] || { echo unreadable; return; }
+  [ "$hit" -eq 0 ] || { echo absent; return; }
+  w=".predicate.buildDefinition.externalParameters.workflow"
+  wp="$(one "$sf" "$w.path")" && wr="$(one "$sf" "$w.repository")" && wf="$(one "$sf" "$w.ref")" || { echo unreadable; return; }
+  case "$wp" in s:*) ;; *) echo unreadable; return ;; esac
+  case "$wr" in s:*) ;; *) echo unreadable; return ;; esac
+  case "$wf" in s:*) ;; *) echo unreadable; return ;; esac
+  wr="$(printf '%s' "$wr" | tr 'A-Z' 'a-z')"
+  if [ "$wp" = "s:.github/workflows/release.yml" ] && [ "$wr" = "s:https://github.com/$(printf '%s' "$REPO" | tr 'A-Z' 'a-z')" ] && [ "$wf" = "s:refs/tags/$VERSION" ]; then
+    echo found
+  else
+    echo mismatch
+  fi
+}
+# The lookup without gh: always api.github.com, HTTPS only, no credentials (-q: no ~/.curlrc), the HTTP status kept.
+lookup() {
+  code="$(curl -q -sS --proto '=https' --tlsv1.2 -H 'Accept: application/vnd.github+json' -o "$tmp/record.json" -w '%{http_code}' \
+    "https://api.github.com/repos/$REPO/attestations/sha256:$got" 2>/dev/null)" || code=000
+  case "$code" in
+    200) ;;
+    404) echo absent; return ;;
+    403|429) if grep -qi 'rate limit' "$tmp/record.json" 2>/dev/null; then echo rate-limit; else echo unavailable; fi; return ;;
+    *) echo unavailable; return ;;
+  esac
+  command -v awk >/dev/null 2>&1 || { echo unreadable; return; }
+  B64=""
+  for f in -d -D; do
+    if [ "$(printf 'YQ==' | base64 "$f" 2>/dev/null)" = a ]; then B64="$f"; break; fi
+  done
+  [ -n "$B64" ] || { echo unreadable; return; }
+  awk "$JSONFLAT" "$tmp/record.json" > "$tmp/outer.tsv" 2>/dev/null || { echo unreadable; return; }
+  [ "$(one "$tmp/outer.tsv" ".attestations")" = "a:" ] || { echo unreadable; return; }
+  best=absent
+  for i in $(awk -F "$TAB" '$1 ~ /^\.attestations\[[0-9]+\]$/ { sub(/^\.attestations\[/, "", $1); sub(/\]$/, "", $1); print $1 }' "$tmp/outer.tsv"); do
+    case "$(record "$i")" in
+      found) echo found; return ;;
+      mismatch) best=mismatch ;;
+      unreadable) [ "$best" = mismatch ] || best=unreadable ;;
+    esac
+  done
+  echo "$best"
+}
 if [ "${DELPHI_INSECURE_TEST:-0}" = "1" ]; then
   say "WARNING: DELPHI_INSECURE_TEST=1, so the attestation is not checked."; CHECK=skipped
-elif [ "$GH_OK" -eq 1 ] && [ "$(gh api "repos/$REPO/attestations/sha256:$got" --jq '.attestations | length' 2>/dev/null || echo 0)" -gt 0 ] 2>/dev/null; then
-  gh attestation verify "$tmp/$name" --repo "$REPO" --signer-workflow "$REPO/.github/workflows/release.yml" >/dev/null 2>&1 \
-    || die "the build-provenance attestation did not verify; this download was not built by the release workflow. Nothing was installed."
-  say "Attestation OK (built by the release workflow)."; CHECK=attested
+elif [ "$GH_OK" -eq 1 ]; then
+  # Three outcomes told apart by gh's exit status, its output and its error text: records, no record, could not ask.
+  n="$(gh api "repos/$REPO/attestations/sha256:$got" --jq '.attestations | length' 2>"$tmp/gh.err")" && rc=0 || rc=$?
+  if [ "$rc" -eq 0 ] && [ "$n" -gt 0 ] 2>/dev/null; then
+    gh attestation verify "$tmp/$name" --repo "$REPO" --signer-workflow "$REPO/.github/workflows/release.yml" >/dev/null 2>&1 \
+      || die "the build-provenance attestation did not verify; this download was not built by the release workflow. Nothing was installed."
+    say "Attestation OK (built by the release workflow)."; CHECK=attested
+  elif [ "$rc" -eq 0 ] && [ "$n" = 0 ]; then WHY=no-record
+  elif grep -q 'HTTP 404' "$tmp/gh.err" 2>/dev/null; then WHY=no-record
+  else WHY=unavailable
+  fi
+  if [ "$CHECK" = none ]; then
+    if [ "${DELPHI_SKIP_ATTESTATION:-0}" = "1" ]; then
+      say "WARNING: DELPHI_SKIP_ATTESTATION=1, so only the checksum was verified. It cannot tell you who built this file."; CHECK=skipped
+    else
+      refuse "$WHY"
+    fi
+  fi
 elif [ "${DELPHI_SKIP_ATTESTATION:-0}" = "1" ]; then
   say "WARNING: DELPHI_SKIP_ATTESTATION=1, so only the checksum was verified. It cannot tell you who built this file."; CHECK=skipped
-elif [ "$GH_OK" -ne 1 ]; then
-  die "cannot verify who built this download: the gh CLI is missing or not signed in (install it, then gh auth login). To install on the checksum alone, run again with DELPHI_SKIP_ATTESTATION=1. Nothing was installed."
+else
+  case "$(lookup)" in
+    found) say "Build record found: GitHub holds a record that this repository's release workflow built this exact file for $VERSION. (Looked up without the gh CLI: the record's own signature was not checked on this machine.)"; CHECK=recorded ;;
+    mismatch) die "GitHub holds a build record for this file, but it does not say this repository's release workflow built it for $VERSION. Nothing was installed." ;;
+    absent) refuse no-record ;;
+    unreadable) refuse unreadable ;;
+    rate-limit) refuse rate-limit ;;
+    *) refuse unavailable ;;
+  esac
 fi
+case "$CHECK" in attested|recorded|skipped) ;; *) die "who built this download was not checked; nothing was installed" ;; esac
 
-# Extract exactly two paths (the program and its full-screen console), and only if they are regular files.
+# Extract exactly two paths (the program and its full-screen console), and only if they are regular files. Only now is the
+# program run, for the first time.
 tar -xzf "$tmp/$name" -C "$tmp" "delphi-$VERSION-$target/delphi" || die "the archive has no delphi executable"
 bin="$tmp/delphi-$VERSION-$target/delphi"
 [ -f "$bin" ] && [ ! -L "$bin" ] || die "the archive's delphi is not a regular file"
 "$bin" --version >/dev/null 2>&1 || die "the downloaded binary does not run on this machine"
-if [ "$CHECK" = none ]; then
-  "$bin" release status 2>/dev/null | grep -Eq '^release [^:]+: signed by ' \
-    || die "no attestation exists for this download and the build does not carry a valid maintainers' release signature, so who built it cannot be verified. To install on the checksum alone, run again with DELPHI_SKIP_ATTESTATION=1. Nothing was installed."
-  say "No attestation for this repository; the build carries a valid maintainers' release signature (reported by the build itself)."
-fi
 # Older releases have no console; the program then falls back to its inline one.
 ui=""
 if tar -xzf "$tmp/$name" -C "$tmp" "delphi-$VERSION-$target/delphi-ui" 2>/dev/null; then
@@ -205,7 +345,7 @@ case ":$PATH:" in
   *) say ""; say "$DIR is not on your PATH. Add this line to your shell profile (~/.zshrc or ~/.bashrc):"; printf '  export PATH="%s:$PATH"\n' "$DIR" ;;
 esac
 
-say ""; say "To use Delphi from another coding tool (Claude Code, Copilot, Codex, agy): delphi mcp --print-config <host>"
+say ""; say "To use Delphi from another coding tool: delphi connect claude-code (or copilot, codex, agy, gemini)."
 
 if [ "$SETUP" -eq 1 ] && ( : < /dev/tty ) 2>/dev/null; then
   printf '\nRun `delphi` now to finish setting up? [Y/n] ' > /dev/tty
