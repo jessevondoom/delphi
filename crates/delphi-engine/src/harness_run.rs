@@ -745,7 +745,7 @@ impl Engine {
         if let Some(why) = crate::route::over_cap(&self.cfg.get(), &ep.id, &model, &sc.role) {
             return Ok(Err(HarnessErr::retry(format!("launch refused: `{model}` on `{}`: {why}", ep.id))));
         }
-        let wt: Option<Worktree> = self.exec.known_worktree(&sc.task_id);
+        let wt: Option<Worktree> = self.exec.known_worktree(&sc.m.id, &sc.task_id);
         // A Builder: the shell scope AND a write scope in the worktree. A role that holds the scope to investigate (`specs/116` §8.1)
         // is not one: it never gets the CLI's own tools in the task's worktree.
         let builder = wt.is_some() && crate::engine::builds(&sc.manifest);
@@ -827,7 +827,7 @@ impl Engine {
         let (cwd, tools) = match (&wt, builder) {
             (Some(w), true) if !(granted && cli == Cli::Claude) => (w.path.clone(), Tools::Standard),
             _ => {
-                let d = self.exec.scratch_for(&sc.task_id).join("harness-empty");
+                let d = self.exec.task_scratch(&sc.m.id, &sc.task_id).join("harness-empty");
                 std::fs::create_dir_all(&d).map_err(|e| EngineError::Invalid(e.to_string()))?;
                 (d, Tools::None)
             }
@@ -883,7 +883,7 @@ impl Engine {
         }
         if cli == Cli::Copilot {
             // The seat's own scratch, outside its working directory: its configuration home and logs (`specs/132` §17.2 item 3).
-            let d = self.exec.scratch_for(&sc.task_id).join("copilot-seat");
+            let d = self.exec.task_scratch(&sc.m.id, &sc.task_id).join("copilot-seat");
             std::fs::create_dir_all(&d).map_err(|e| EngineError::Invalid(e.to_string()))?;
             opts.scratch = Some(d);
         }
@@ -901,7 +901,7 @@ impl Engine {
         // depth-0 span). Whether a client is attached is not consulted. The scratch stays writable when it is outside the working directory.
         let attended = sc.depth == 0 && !sc.council_seat && self.attended_tasks.lock().unwrap().contains(&crate::engine::readonly_key(&sc.m.id, &sc.task_id));
         let operator_settings = opts.settings_json.clone();
-        let seat_scratch = if tools == Tools::Standard { Some(self.exec.scratch_for(&sc.task_id)) } else { opts.scratch.clone() };
+        let seat_scratch = if tools == Tools::Standard { Some(self.exec.task_scratch(&sc.m.id, &sc.task_id)) } else { opts.scratch.clone() };
         let mut sandbox = crate::native_sandbox::request(cli, profile.native_sandbox.wanted(attended), &mut opts, &self.ws.home, seat_scratch.as_deref());
         // A forge reader (`specs/135` §14.7): its CLI's own read tools on the review copy, when the carrier can be gated before a read
         // runs and this CLI version is probed or inside its grace. Otherwise it stays tool-less, as every review seat was before F2e.
@@ -1786,7 +1786,7 @@ esac
         f.engine.broker.resolve(&card.approval_id, &card.payload_blake3, Answer::Allow, "console-1").unwrap();
         let out = task.await.unwrap().unwrap();
         assert_eq!(out.status, Status::Done, "{}", out.text);
-        let wt = f.root.join("workspaces/w/worktrees").join(&out.task_id);
+        let wt = f.root.join("workspaces/w/worktrees").join(crate::worktree::task_key(&f.m.id, &out.task_id));
         assert!(wt.join("made.txt").exists(), "the approved command ran");
         assert!(!f.root.join("proj/.git/hooks/pre-commit").exists(), "the planted hook is removed");
         assert_eq!(events_of(&f, "git.tamper_reverted").len(), 1);
@@ -1810,7 +1810,7 @@ echo "$a_{t}" >> answers.txt"#, t = tool, i = input);
         let out = f.engine.run_task(&f.m, "builder", "Implement @specs/011-retry.md in @project/app/src/lib.rs").await.unwrap();
         assert_eq!(out.status, Status::Done, "{}", out.text);
         assert!(f.engine.broker.pending().is_empty() && events_of(&f, "approval.requested").is_empty(), "denials need no card");
-        let wt = f.root.join("workspaces/w/worktrees").join(&out.task_id);
+        let wt = f.root.join("workspaces/w/worktrees").join(crate::worktree::task_key(&f.m.id, &out.task_id));
         let answers = fs::read_to_string(wt.join("answers.txt")).unwrap();
         assert_eq!(answers.matches("\"behavior\":\"deny\"").count(), 4, "{}", answers);
         assert!(answers.contains("only inside the task worktree") && answers.contains("refused by policy"), "{}", answers);
@@ -2271,7 +2271,7 @@ open(sys.argv[1], "w").write(json.dumps(out))
         assert!(d[12].2.contains("no path"), "{}", d[12].2);
         // A card for the one write that was inside the rules, and what Delphi's own tool asks for `touch`; nothing else asked the operator.
         assert!(cards[0].1.contains("new.txt") && cards.iter().all(|c| !c.1.contains("evil") && !c.1.contains("push") && !c.1.contains(".agents")), "{:?}", cards);
-        let wt = f.root.join("workspaces/w/worktrees").join(&out.task_id);
+        let wt = f.root.join("workspaces/w/worktrees").join(crate::worktree::task_key(&f.m.id, &out.task_id));
         assert_eq!(fs::read_to_string(wt.join("new.txt")).unwrap(), "built");
         assert!(wt.join("made.txt").exists(), "Delphi's own run_command ran the command the Builder asked for");
         assert!(!wt.join(".agents").exists(), "the gate's files are taken away when the span ends");
@@ -2775,7 +2775,7 @@ read never"#
         let args = read(scripts.path(), "args");
         assert!(args.contains("--acp\n") && args.contains("--available-tools\nview\ngrep\nglob\nedit\ncreate\napply_patch\n") && args.contains("--disallow-temp-dir"), "{args}");
         assert!(!args.lines().any(|a| a == "bash" || a == "shell"), "{args}");
-        let wt = f.root.join("workspaces/w/worktrees").join(&out.task_id);
+        let wt = f.root.join("workspaces/w/worktrees").join(crate::worktree::task_key(&f.m.id, &out.task_id));
         let home = read(scripts.path(), "home");
         assert!(home.ends_with(crate::harness::COPILOT_HOME_DIR) && !std::path::Path::new(&home).starts_with(&wt), "the config home is in the scratch, not the worktree: {home}");
         assert!(read(scripts.path(), "answer").contains(r#""outcome":{"optionId":"r1","outcome":"selected"}"#), "the outside read is refused: {}", read(scripts.path(), "answer"));

@@ -156,6 +156,8 @@ impl Engine {
     }
 
     async fn build_ladder(self: &Arc<Self>, m: &Arc<MissionState>, task_id: &str, prompt: &str) -> Result<(Status, String), EngineError> {
+        // The branch the task's worktree has: `delphi/<mission>.<task>` (`specs/138a` AC-17), or a legacy `delphi/<task>` it adopted.
+        let branch_of = || self.exec.known_worktree(&m.id, task_id).map(|w| w.branch).unwrap_or_else(|| format!("delphi/{}", crate::worktree::task_key(&m.id, task_id)));
         let manifest = self.ws.load_manifest("builder")?;
         let base_family = self.cfg.get().family_for_role("builder").to_string();
         let spec = pointers_from_prompt(prompt).into_iter().find(|p| p.uri.starts_with("specs/") && p.uri.ends_with(".md")).map(|p| p.uri);
@@ -235,7 +237,7 @@ impl Engine {
             let (findings, not_run) = self.audit_build(m, task_id, n, &AuditTarget { sha: &ev.sha, files: &files, spec: spec.as_deref() }, &family).await?;
             if let Some(why) = not_run {
                 // The build passed its tests and checks; a retry would only rebuild good work. It is the operator's call.
-                return Ok((Status::Escalated(why.clone()), format!("[the build is verified except for its audit: {}; the branch delphi/{} is kept]", why, task_id)));
+                return Ok((Status::Escalated(why.clone()), format!("[the build is verified except for its audit: {}; the branch {} is kept]", why, branch_of())));
             }
             let blocking: Vec<&(String, String)> = findings.iter().filter(|(s, _)| s == "P0" || s == "P1").collect();
             if !blocking.is_empty() {
@@ -258,14 +260,14 @@ impl Engine {
             return Ok(match outcome {
                 BuildOutcome::Merged { report, merge_commit } => (Status::Done, format!("Merged {} into your branch (merge commit {}) after {} attempt(s). Gates: {}.", &report.sha[..report.sha.len().min(8)], &merge_commit[..merge_commit.len().min(8)], attempt, report.gates.iter().map(|g| g.name).collect::<Vec<_>>().join(", "))),
                 BuildOutcome::PrOpened { report, url } => (Status::Done, format!("Opened a pull request for {} after {} attempt(s): {}", &report.sha[..report.sha.len().min(8)], attempt, url)),
-                BuildOutcome::Declined(report) => (Status::Done, format!("You declined the merge of {}. The branch delphi/{} and its worktree are kept.", &report.sha[..report.sha.len().min(8)], task_id)),
+                BuildOutcome::Declined(report) => (Status::Done, format!("You declined the merge of {}. The branch {} and its worktree are kept.", &report.sha[..report.sha.len().min(8)], branch_of())),
                 BuildOutcome::MergeRefused { why, .. } => (Status::Escalated(why.clone()), format!("[approved, but the merge was refused: {}]", why)),
                 BuildOutcome::DecisionsRejected { ids, .. } => {
-                    let why = format!("you rejected provisional decision(s) {}; nothing was merged and the branch delphi/{} is kept", ids.join(", "), task_id);
+                    let why = format!("you rejected provisional decision(s) {}; nothing was merged and the branch {} is kept", ids.join(", "), branch_of());
                     (Status::Escalated(why.clone()), format!("[{}]", why))
                 }
                 BuildOutcome::DecisionsPending { ids, .. } => {
-                    let why = format!("provisional decision(s) {} were not reviewed in time; nothing was merged and the branch delphi/{} is kept (review them, then /merge {})", ids.join(", "), task_id, task_id);
+                    let why = format!("provisional decision(s) {} were not reviewed in time; nothing was merged and the branch {} is kept (review them, then /merge {})", ids.join(", "), branch_of(), task_id);
                     (Status::Escalated(why.clone()), format!("[{}]", why))
                 }
                 BuildOutcome::Blocked(report) => {
@@ -275,7 +277,7 @@ impl Engine {
             });
         }
         let last = diagnostics.last().cloned().unwrap_or_default();
-        Ok((Status::Escalated(format!("the retry ladder is exhausted after {} attempts", self.settings.build_attempts)), format!("[the build failed verification {} times; the branch delphi/{} is kept for you to look at]\n{}", self.settings.build_attempts, task_id, last)))
+        Ok((Status::Escalated(format!("the retry ladder is exhausted after {} attempts", self.settings.build_attempts)), format!("[the build failed verification {} times; the branch {} is kept for you to look at]\n{}", self.settings.build_attempts, branch_of(), last)))
     }
 }
 
@@ -384,7 +386,7 @@ mod tests {
         }
         // With edits set to ask, an ordinary build would raise a card for every write; an optimistic one decides them.
         f.engine.broker.set_mode(crate::approval::Mode::Default);
-        f.engine.mark_optimistic("t_0001").unwrap();
+        f.engine.mark_optimistic(&f.m.id, "t_0001").unwrap();
         let (e, m) = (f.engine.clone(), f.m.clone());
         let id = m.next_task_id();
         assert_eq!(id, "t_0001");
@@ -438,7 +440,7 @@ mod tests {
             return;
         }
         f.engine.broker.set_mode(crate::approval::Mode::Default);
-        f.engine.mark_optimistic("t_0001").unwrap();
+        f.engine.mark_optimistic(&f.m.id, "t_0001").unwrap();
         let (e, m) = (f.engine.clone(), f.m.clone());
         let id = m.next_task_id();
         let task = tokio::spawn(async move { e.run_build(&m, id, PROMPT).await });

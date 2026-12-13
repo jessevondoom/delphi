@@ -91,6 +91,38 @@ fn valid_task_id(id: &str) -> bool {
     !id.is_empty() && id.len() <= 64 && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
 }
 
+/// The key a task's worktree, its branch (`delphi/<key>`), its record and its scratch space go by: `<mission>.<task>`.
+/// Task ids are per mission (`t_0001` in each), so two missions' builders at once would otherwise share one worktree and one
+/// branch (`specs/138a` AC-17). Neither a mission id nor a task id holds a `.`, so the key names one pair. A worktree made before this change goes by its bare task id (`<task>`) and is still adopted, by the
+/// mission whose log recorded it ([`legacy_branch`]).
+/// A mission id a path or a branch cannot hold (it never is one in practice) is replaced by a hash of it, so the key still names one pair.
+pub fn task_key(mission: &str, task: &str) -> String {
+    if valid_key_mission(mission) {
+        format!("{mission}.{task}")
+    } else {
+        format!("x{}.{task}", &blake3::hash(mission.as_bytes()).to_hex()[..16])
+    }
+}
+
+/// The mission part of a key: letters, digits, `_` and `-`, not starting with `-`, at most 64 characters (never a `.`, which ends it).
+fn valid_key_mission(m: &str) -> bool {
+    !m.is_empty() && m.len() <= 64 && m.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-') && !m.starts_with('-')
+}
+
+/// The branch a worktree made before [`task_key`] has for `task`: `delphi/<task>`. A mission whose `worktree.created` for the
+/// task names this branch owns the worktree at `<worktrees>/<task>`.
+pub fn legacy_branch(task: &str) -> String {
+    format!("delphi/{task}")
+}
+
+/// A worktree key: `<mission>.<task>` ([`task_key`]), or a bare task id (a worktree made before it, and tests).
+fn valid_key(key: &str) -> bool {
+    match key.split_once('.') {
+        Some((m, t)) => valid_key_mission(m) && valid_task_id(t),
+        None => valid_task_id(key),
+    }
+}
+
 /// A branch name Delphi passes to git (`specs/135` §6.2): letters, digits and `._/-`, never starting with `-`, `/` or `.` (so it is never
 /// read as an option), no `..`, `//` or `/.`, not ending in `/`, `.` or `.lock`, at most 200 characters.
 pub fn valid_branch(b: &str) -> bool {
@@ -123,7 +155,8 @@ fn unsafe_config(project: &Path, home: &Path) -> Result<Vec<String>, GitError> {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Worktree {
-    pub task_id: String,
+    /// What the worktree goes by: `<mission>.<task>` ([`task_key`]), or the bare task id of one made before it.
+    pub key: String,
     pub path: PathBuf,
     pub branch: String,
     pub project: PathBuf,
@@ -233,14 +266,14 @@ impl Worktrees {
         Ok(&self.scratch_home)
     }
 
-    pub fn path_for(&self, task_id: &str) -> PathBuf {
-        self.root.join(task_id)
+    pub fn path_for(&self, key: &str) -> PathBuf {
+        self.root.join(key)
     }
 
-    /// Cut `delphi/<task-id>` from the project's `HEAD` into a new worktree.
-    pub fn create(&self, project: &Path, task_id: &str) -> Result<Worktree, GitError> {
-        if !valid_task_id(task_id) {
-            return Err(GitError::BadTaskId(task_id.into()));
+    /// Cut `delphi/<key>` from the project's `HEAD` into a new worktree at `<root>/<key>`; `key` is [`task_key`]'s.
+    pub fn create(&self, project: &Path, key: &str) -> Result<Worktree, GitError> {
+        if !valid_key(key) {
+            return Err(GitError::BadTaskId(key.into()));
         }
         let home = self.home()?.to_path_buf();
         let project = std::fs::canonicalize(project).map_err(|e| GitError::Io(format!("{}: {}", project.display(), e)))?;
@@ -251,12 +284,12 @@ impl Worktrees {
         if !bad.is_empty() {
             return Err(GitError::UnsafeConfig(bad));
         }
-        let path = self.path_for(task_id);
+        let path = self.path_for(key);
         if path.exists() {
             return Err(GitError::Exists(path));
         }
         std::fs::create_dir_all(&self.root).map_err(|e| GitError::Io(e.to_string()))?;
-        let branch = format!("delphi/{}", task_id);
+        let branch = format!("delphi/{}", key);
         let mut c = git_command(None, None, &home);
         c.arg("-C").arg(&project).args(["worktree", "add", "--quiet", "-b", &branch]).arg(&path).arg(&base_sha);
         run(c, "worktree add")?;
@@ -267,13 +300,13 @@ impl Worktrees {
         let mut c = git_command(None, None, &home);
         c.arg("-C").arg(&project).args(["status", "--porcelain", "--untracked-files=no"]);
         let dirty = !run(c, "status")?.trim().is_empty();
-        let wt = Worktree { task_id: task_id.into(), path, branch, project, base_sha, git_dir, scratch_home: home, project_was_dirty: dirty };
+        let wt = Worktree { key: key.into(), path, branch, project, base_sha, git_dir, scratch_home: home, project_was_dirty: dirty };
         // Kept beside the worktrees, where no sandboxed process can write, so a restarted daemon trusts it
         // instead of re-reading anything from the worktree itself.
         let meta = serde_json::json!({"project": wt.project, "branch": wt.branch, "base_sha": wt.base_sha, "git_dir": wt.git_dir, "project_was_dirty": dirty});
         let meta_dir = self.root.join(".meta");
         std::fs::create_dir_all(&meta_dir).map_err(|e| GitError::Io(e.to_string()))?;
-        std::fs::write(meta_dir.join(format!("{}.json", task_id)), meta.to_string()).map_err(|e| GitError::Io(e.to_string()))?;
+        std::fs::write(meta_dir.join(format!("{}.json", key)), meta.to_string()).map_err(|e| GitError::Io(e.to_string()))?;
         Ok(wt)
     }
 
@@ -287,16 +320,16 @@ impl Worktrees {
     }
 
     /// Re-attach to a worktree this daemon created earlier (after a restart).
-    pub fn adopt(&self, task_id: &str) -> Result<Worktree, GitError> {
-        if !valid_task_id(task_id) {
-            return Err(GitError::BadTaskId(task_id.into()));
+    pub fn adopt(&self, key: &str) -> Result<Worktree, GitError> {
+        if !valid_key(key) {
+            return Err(GitError::BadTaskId(key.into()));
         }
-        let text = std::fs::read_to_string(self.root.join(".meta").join(format!("{}.json", task_id))).map_err(|e| GitError::Io(format!("no record of a worktree for {}: {}", task_id, e)))?;
+        let text = std::fs::read_to_string(self.root.join(".meta").join(format!("{}.json", key))).map_err(|e| GitError::Io(format!("no record of a worktree for {}: {}", key, e)))?;
         let v: serde_json::Value = serde_json::from_str(&text).map_err(|e| GitError::Io(e.to_string()))?;
         let get = |k: &str| v[k].as_str().map(String::from).ok_or_else(|| GitError::Io(format!("worktree record lacks `{}`", k)));
-        let path = std::fs::canonicalize(self.path_for(task_id)).map_err(|e| GitError::Io(format!("the worktree for {} is gone: {}", task_id, e)))?;
+        let path = std::fs::canonicalize(self.path_for(key)).map_err(|e| GitError::Io(format!("the worktree for {} is gone: {}", key, e)))?;
         Ok(Worktree {
-            task_id: task_id.into(),
+            key: key.into(),
             path,
             branch: get("branch")?,
             project: PathBuf::from(get("project")?),
