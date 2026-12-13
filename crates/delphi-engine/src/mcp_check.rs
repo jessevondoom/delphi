@@ -90,30 +90,52 @@ fn stable_target_in(home: &Path, install_dir: Option<&Path>, machine_dirs: &[std
     dirs.map(|d| d.join("delphi")).find(|cand| cand != &home.join(STABLE_REL) && same_file(cand, exe) && crate::mcp_hosts::absolute_command(cand, home.to_str()).is_ok())
 }
 
+/// What someone else could do to a resolved launch path (spec 074 §10.1 item 3, as §13.2 amends it).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Finding {
+    pub text: String,
+    /// True when the only finding is a folder the macOS `admin` group may write (§13.2 item 3): `text` is then §13.2's caution.
+    pub admin: bool,
+}
+
 /// A component of the resolved launch path that someone else could replace: owned by another user, or writable by group or
-/// others (a sticky directory such as `/tmp` is not counted: its entries cannot be replaced by others).
-fn caution(resolved: &Path) -> Option<String> {
+/// others (a sticky directory such as `/tmp` is not counted: its entries cannot be replaced by others). On macOS a folder only
+/// the `admin` group may write is §13.2's caution instead, given only when nothing worse is found.
+fn caution_with(resolved: &Path, probes: &crate::path_trust::Probes) -> Option<Finding> {
+    use crate::path_trust::{write_check, Write};
     use std::os::unix::fs::MetadataExt;
     // SAFETY: geteuid has no preconditions.
     let me = unsafe { libc::geteuid() };
+    let mut admin = None;
     let mut cur = Some(resolved);
     while let Some(p) = cur {
         let m = std::fs::symlink_metadata(p).ok()?;
         if m.uid() != me && m.uid() != 0 {
-            return Some(format!("{} is owned by another user", p.display()));
+            return Some(Finding { text: format!("{} is owned by another user", p.display()), admin: false });
         }
-        if m.mode() & 0o022 != 0 && m.mode() & 0o1000 == 0 {
-            return Some(format!("{} is writable by group or others", p.display()));
+        if m.mode() & 0o1000 == 0 {
+            match write_check(p, m.mode(), m.gid(), probes) {
+                Write::Safe => {}
+                Write::Admin => {
+                    admin.get_or_insert_with(|| crate::path_trust::admin_caution(p));
+                }
+                Write::Unsafe => return Some(Finding { text: format!("{} is writable by group or others", p.display()), admin: false }),
+            }
         }
         cur = p.parent().filter(|q| !q.as_os_str().is_empty());
     }
-    None
+    admin.map(|text| Finding { text, admin: true })
+}
+
+/// [`path_caution`] with its kind: whether the finding is §13.2's `admin` caution.
+pub fn path_finding(path: &Path) -> Option<Finding> {
+    std::fs::canonicalize(path).ok().and_then(|r| caution_with(&r, &crate::path_trust::Probes::host()))
 }
 
 /// What someone else could do to `path` once it is resolved (spec 074 §10.1): `None` when every component belongs to the user
 /// or root and none is writable by group or others, or when the path does not resolve.
 pub fn path_caution(path: &Path) -> Option<String> {
-    std::fs::canonicalize(path).ok().and_then(|r| caution(&r))
+    path_finding(path).map(|f| f.text)
 }
 
 /// [`Launchable`] for the plugin of this release, which launches `~/.local/bin/delphi`. `exe` is this binary, `install_dir` is

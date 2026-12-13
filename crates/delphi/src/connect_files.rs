@@ -37,6 +37,15 @@ fn yes(question: &str) -> bool {
     std::io::stdin().lock().read_line(&mut line).is_ok() && line.trim() == "yes"
 }
 
+/// Spec 074 §13.2: before the question, the caution for each folder above the host CLI that passes only because the macOS `admin`
+/// group may write it. Prints nothing when the CLI is not found or is refused (`run_host` then reports that).
+fn print_cautions(home: &Path, argv: &[String]) {
+    let dirs: Vec<PathBuf> = DIRS.iter().map(|d| if d.starts_with('/') { PathBuf::from(d) } else { home.join(d) }).collect();
+    if let Ok(exe) = crate::connect_cmd::find_host(&dirs, &argv[0]) {
+        print!("{}", crate::connect_cmd::caution_lines(&exe));
+    }
+}
+
 /// Run the host's own command (fixed argv, no shell) from the host CLI found in the fixed directories, with a small environment that
 /// keeps the host's own folder variable.
 fn run_host(home: &Path, argv: &[String]) -> Result<(), String> {
@@ -142,6 +151,9 @@ pub fn cmd(host: &str, status: bool, dry: bool, remove: bool, models: &BTreeMap<
     let terminal = at_terminal();
     let mut code = 0;
     if let Some(argv) = &plan.add_server {
+        if terminal {
+            print_cautions(&home, argv);
+        }
         if terminal && yes(&format!("Run `{}` to add the server to {}?", argv.join(" "), host)) {
             match run_host(&home, argv) {
                 Ok(()) => println!("ran {}", argv.join(" ")),
@@ -156,6 +168,9 @@ pub fn cmd(host: &str, status: bool, dry: bool, remove: bool, models: &BTreeMap<
     }
     if host == "agy" {
         if let Some(argv) = &plan.remove_server {
+            if terminal {
+                print_cautions(&home, argv);
+            }
             if terminal && yes(&format!("A global `delphi` server is in ~/.gemini/config/mcp_config.json. Run `{}`?", argv.join(" "))) {
                 match run_host(&home, argv) {
                     Ok(()) => println!("ran {}", argv.join(" ")),
@@ -229,6 +244,9 @@ fn remove_cmd(host: &str, root: &Path, home: &Path, delphi_home: &Path, release:
     let mut code = 0;
     if host != "agy" {
         if let Some(argv) = &plan.remove_server {
+            if terminal {
+                print_cautions(home, argv);
+            }
             if terminal && yes(&format!("Run `{}`?", argv.join(" "))) {
                 if let Err(e) = run_host(home, argv) {
                     eprintln!("delphi connect: {e}");

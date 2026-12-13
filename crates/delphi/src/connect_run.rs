@@ -265,7 +265,11 @@ fn link_line_with(link: &Link, home: &Path, install_dir: Option<&Path>) -> Strin
             Some(d) => format!("the directory DELPHI_INSTALL_DIR names in this shell, {}", sanitize(&d.display().to_string())),
             None => "a standard install location".to_string(),
         };
-        let caution = mcp_check::path_caution(t).map(|c| format!(" CAUTION: {}, so someone else on this machine could change what the plugin runs.", sanitize(&c))).unwrap_or_default();
+        let caution = match mcp_check::path_finding(t) {
+            Some(f) if f.admin => format!(" CAUTION: {}.", sanitize(&f.text)),
+            Some(f) => format!(" CAUTION: {}, so someone else on this machine could change what the plugin runs.", sanitize(&f.text)),
+            None => String::new(),
+        };
         return format!(
             "launch path: the plugin runs {stable}, and nothing is there now; this would make it a link to {} ({origin}).{caution} The link stays if a later step fails, and `--remove` does not take it away: every host's plugin runs it\n",
             sanitize(&t.display().to_string())
@@ -577,6 +581,7 @@ pub fn update_plan_from(t: &Template, exe: &HostExe, pre: &mcp_check::Check, lin
     let mut o = format!("delphi connect {} --update: plan (nothing has been run or written)\n", t.host);
     o.push_str(&format!("host CLI: {} (resolves to {})\n", sanitize(&exe.listed.display().to_string()), sanitize(&exe.canonical.display().to_string())));
     o.push_str(&format!("  owner uid {}, mode {:o}, sha256 {}\n", exe.uid, exe.mode, exe.sha256));
+    o.push_str(&connect_cmd::caution_lines(exe));
     o.push_str(&format!("  the host version is not probed (that would run a program you have not consented to); the argv below was proven on {}\n", t.proven_update));
     for (i, a) in connect_cmd::argv(&exe.canonical, t.update).iter().enumerate() {
         o.push_str(&format!("step {}: {}\n", i + 1, a.iter().map(|x| sanitize(x)).collect::<Vec<_>>().join(" ")));
@@ -680,6 +685,7 @@ pub fn update_from(t: &Template, proof: &ConsentProof, exe: &HostExe, home: &Pat
 pub fn remove_plan(t: &Template, exe: &HostExe) -> String {
     let mut o = format!("delphi connect {} --remove: plan (nothing has been run or written)\n", t.host);
     o.push_str(&format!("host CLI: {} (resolves to {})\n  sha256 {}\n", sanitize(&exe.listed.display().to_string()), sanitize(&exe.canonical.display().to_string()), exe.sha256));
+    o.push_str(&connect_cmd::caution_lines(exe));
     for (i, a) in connect_cmd::argv(&exe.canonical, &t.remove).iter().enumerate() {
         o.push_str(&format!("step {}: {}\n", i + 1, a.iter().map(|x| sanitize(x)).collect::<Vec<_>>().join(" ")));
     }
