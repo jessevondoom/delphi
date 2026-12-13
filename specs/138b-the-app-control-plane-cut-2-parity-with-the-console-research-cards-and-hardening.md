@@ -4,7 +4,7 @@ title: "138b: The app control plane, cut 2: parity with the console, research ca
 author: architect
 timestamp: "2026-12-05T00:00:00Z"
 status: approved
-approved_by: operator (2026-12-05)   # "B, keep private, approve 138b" (B is the private offer defaulting to yes at terminal pairing on a proven setup; keep private is the grant's name)
+approved_by: "operator (2026-12-05); amendment 138b-A8 (§19): operator (2026-12-13)"   # "B, keep private, approve 138b" (B is the private offer defaulting to yes at terminal pairing on a proven setup; keep private is the grant's name); 138b-A8: "i approve 138b-A8, merge 1192"
 reviewed_by: []   # Council t_0013 (2026-12-05; architect on claude, strategist on openai, red-team abstained) read the first draft; its record is committed as missions/2026-12-03-app-control-plane-138a/councils/002-council-review-of-spec-138b.md and its changes are folded in. A red-team seat then read the full text at ded0c990 ("do not approve", two P0s) and its findings are folded in (section 11). Neither is cited here: the Council record predates the independence line, and the red-team read is a single seat.
 governed_by: "GOVERNANCE.md"
 review_rubric: "REVIEW.md"
@@ -877,3 +877,162 @@ A re-read (ask `t_0013`) found **no P0**. Its P1s are answered here:
 - **What existing keys gain:** the table above, with its tests.
 
 Its P2s on clause-specific edits and on row 12's test are answered in the same table and in the 146 amendment of pull request #1140.
+
+## 19. Amendment 138b-A8 (2026-12-13): the screen pass from the operator's app review, and ratification in the app
+
+**Status: approved** by the operator on 2026-12-13 (PR #1192), in their words: "i approve 138b-A8, merge 1192". They answered a question that asked for approval of this section as summarized with the recommendations of OD-A8-1 to OD-A8-3 accepted (§19.15). The cross-family read of this text (t_0005, `request_review`) had not returned when they approved; the approval stands on the operator's words, and the read is folded in as an erratum if it reports. R1 to R4 still wait for the charter amendment to GOVERNANCE §5.7 (§19.9). Written by the architect in the host session that holds the operator's turn, from a live, screen-by-screen review of the app with the operator on 2026-12-13. Under `specs/153` it needs a cross-family `red-team` read before approval; reads of the design (t_0001 to t_0003) are folded in (§19.13), and a read of this text is recorded there. The operator's words that this section rests on, verbatim (role IDs in brackets where the operator used a theme name, REV-ARCH-05):
+
+1. On ratification: "ratification should happen in the app too once trust is established"; "last change for this round is getting ratification working in the settings"; Settings is edit and ratify in place, holding back only grants and pairing ("nothing else").
+2. On Decisions: "make the decision clear, concise [...] what's true if we move forward and what's true if we don't. the controls [...] right there in the app and outcome should be clear".
+3. On Work Output and History: "most of the 'work output' is actually history [...] work output should be for the documents created as part of the goal [...] that frees all the history elements to flow into history [...] timeline and see evolution of the project, not just a weird sampling of operator prompts".
+4. On Councils: "make sure we can feedback/answer/choose in app or in a host session as we do today".
+5. On the screens: the interactive prototype is the reference.
+
+**Amends:** §2.1 item 4 (the seat rule: no app method takes the seat, `specs/138a` §13.2 item 3), §3 (a new grant, `ratify`; new reads), §2.2 rows 10, 41 and 43 (settings that widen, now in the app under `ratify`), `specs/138a` §13.7 AC-12's refusal of `ratify.apply`, `settings.set` and `mission.rewind` (now reachable only as the `app.ratify_*` methods below, under `ratify`), 138b-A7 §18.2 P8's "Settings still changes nothing", and spec 151-A1's binding to the first prototype for the screens this section changes (§19.2).
+**Depends on:** a charter amendment to GOVERNANCE §5.7 and `specs/006` §3.1 naming the app as a place where the operator ratifies (a gate path, drafted separately and merged by the operator at a terminal). Slices R1 to R4 do not start until it is merged. The screen slices (V1 to V7) do not depend on it.
+**Not here:** the Library (the Research screen, renamed; `specs/097`'s own amendment), host artifact capture (an amendment of `specs/070` and `specs/142`), relays of host sessions by the `messenger` role in Chat (the Xenia local-tier spec), the composer, engagement and cache (`specs/138a` §13 and §14).
+
+### 19.1 Why
+
+The operator reviewed seventeen screens. The Chat, Decisions, Councils, Work Output, History, Agents & Skills and Settings screens show ids, metadata and boilerplate where a decision should be; Work Output is mostly history; History is a sample of prompts, not a timeline; Settings names terminal commands for every change. The operator wants the app to be where they decide and understand, with only pairing, grants and gate-path merges left to a terminal.
+
+### 19.2 The screen reference
+
+For every screen this section changes, the reference is `specs/assets/151-app-control-evolution/app-evolution-prototype-v2.html` (pull request #1188, 2026-12-13). Spec 151-A1's binding to the first prototype stays for every screen this section does not change. Where v2 and this text differ, this text governs. v2's fixture data (names, counts, themed names) is illustration, not requirement.
+
+### 19.3 Every screen (slice V7)
+
+1. **The sidebar:** Chat, Decisions, Councils; Library, Work Output; History, Agents & Skills; then Settings. Missions and Handoffs leave the sidebar (they are in History, §19.7). "Research" is renamed "Library"; its pages are `specs/097`'s.
+2. **The title bar:** the six branding dots and the workspace name stay. The workspace switcher is as wide as the name; its menu lists each workspace with a status dot and ⌘1 to ⌘9. The connection shows a dot and "Connected"; a click opens a popover with the pairing id, the daemon's version, the workspace and "Updating…" while a refresh runs. No text is cut off at a window 1,024 px wide.
+3. **Filters** are segmented controls.
+4. **Plain words.** No raw error codes (`kb_empty` reads "The knowledge base had nothing on this yet"); ids, hashes and timestamps sit behind a "Details" toggle on the item, never in its first lines.
+
+### 19.4 Chat (slice V7)
+
+1. A reply is rendered once (never its raw Markdown beside it), clamped with "Show more". Pin to notebook, Save and Copy move to a ⋯ menu on the reply (the existing `app.notes_pin` and `app.kb_save`).
+2. A short thread anchors to the bottom. "Stop all" is a plain button.
+3. The segmented control: Replies only (the default), All activity, Tool calls, Recorded changes, and All relays (empty until the Xenia local-tier spec).
+4. Only a daemon-minted card carries buttons. Text from any agent, relay or host is drawn inert (§2.1 item 9) and never becomes a control.
+
+### 19.5 Decisions (slices V1, V2)
+
+1. **A keyboard inbox:** a list on the left, the open item on the right; ↑ and ↓ move; one key per answer; after an answer the next item opens; an empty inbox reads "Nothing needs you".
+2. **Each item shows, in order:** a one-line summary, labelled as the proposing role's; then two lines, **"If you accept: …"** and **"If you don't: …"**; then the controls; then, after the answer, what happened. Ids, metadata and "where it is answered" text are behind Details.
+   - For a kind whose effects are fixed in code (a digest entry, a lesson, a setting proposal, a held research entry), the daemon writes both lines from the kind and the item (V1 adds them to `app.decision_get` and `app.owed_list` as `if_accept` and `if_decline`, computed, never agent text).
+   - For a raised decision, the proposer supplies `summary`, `if_accept` and `if_decline` when it raises it (new optional fields of the existing raise, each at most 200 characters); they are drawn inert, labelled "<role> says", and covered by the item's hash (§2.1 item 6). A raised decision without them shows its title and options as today.
+3. **Answers:** digest entries offer Accept, Edit, Drop and Defer (the existing `app.digest_answer` and `app.digest_review`); lessons offer Keep, Drop and Mark in one click (the existing `app.lesson_*` and `app.retro_*`, under `review`, slice C2); a grouped item ("staged learn notes") expands into one row each with "Keep all", which sends one bound answer per row.
+4. **Defer is a snooze:** Later today, Tomorrow, Until I'm back. A new method, `app.decision_snooze {id, hash, until}` under `answer`, records the snooze in the daemon, so host sessions and the app agree; "Until I'm back" ends at the operator's next turn in any client. A snooze hides the item and changes nothing else: it never answers, expires or delays any work; a Red card is never snoozable. The timer that brings the item back is a presentation timer (`specs/138a` §13.4 item 5).
+5. **Items from host sessions** carry a tag naming the session (`claude-code · <thread name>`), from the record's existing host field.
+6. **Notifications:** only Red cards and decisions that block a running task raise a system notification; its text is the kind and the role, never the item's text.
+7. **Answered items** leave the inbox and are found in History (§19.7).
+8. **A terminal command** appears only for pairing, grants or a gate-path merge, as one copyable line.
+
+### 19.6 Councils (slice V3)
+
+1. **The front page** lists every Council across missions: its question, its state (running, awaiting your choice, ruled) and its ruling in one line.
+2. **"New Council"** opens one sheet, also reachable from Chat with the thread attached as a removable excerpt (at most `specs/131`'s context limit, cut from the oldest end with a mark): a question box, the seats as badges (`architect`, `red-team`, `strategist` by default; add or remove), Council or Panel, the tier in plain words (Usual, Quicker, Deeper), the daemon's token estimate, and Start, disabled until there is a question. Start is the one confirmation; it calls the existing `app.council_start`.
+3. **A running Council** shows each seat's badge with working dots and a one-line progress note built in code from its step events (as `specs/138a` §13.4 item 3), and the rounds.
+4. **The ruling card:** the recommendation; each seat's stance in one line; the minority report verbatim (drawn inert); "If you choose <option>: …" for each option, from the record; the choose buttons; "Read the deliberation" folded. A choice made in a host session first shows "Chosen in <session> at <time>" and no buttons; the first choice wins, by the record's existing one-answer check.
+
+### 19.7 History (slices V5, R3)
+
+1. **One vertical timeline**, zoomed by Day, Week or Month, grouped into chapters (a mission, an epic or a spec build).
+2. **Milestones are its backbone:** spec approvals, merges, releases, Council rulings, decisions answered, lessons accepted, research completed, deliverables made. A new read, `app.history_timeline {zoom, before?, limit}` under `read`, returns milestones with their kind, time, chapter and a title drawn from the record (no bodies, no operator text).
+3. **Session summaries** are three lines, Asked, Did, Left open; **operator prompts** fold inside the moment they started. Both can quote the operator, so they come from `history.view` under `private` (§3), and a key without `private` sees the milestone only.
+4. **Missions** are chapters; **handoffs** are moments with Resume (the existing `app.handoff_resume`).
+5. **"Rewind to here"** on a moment of a mission, under `ratify` (§19.9 item 5).
+6. One quiet header mark ("All 7 records verified", from the existing integrity check); local relative times; ids behind Details. A plain chat turn never carries a merge or done tag.
+
+### 19.8 Work Output (slice V4) and Agents & Skills (slice V6)
+
+**Work Output** holds deliverables only: documents, reports, one-pagers, decks, HTML and other artifacts, designs, images, and specs.
+1. A new read, `app.outputs_list {group?, before?}` under `read`, lists files the workspace's tasks wrote that `delphi_core::artifact::classify` places in `Artifact`, plus `specs/` files grouped by area. Research records, Council records, status files and Markdown notes are not listed (they are in the Library or History).
+2. **A card** shows a preview and the document's own title. Images and PDFs preview as images; an HTML artifact previews in a sandboxed frame with scripts, forms, navigation and network off (a CSP of `default-src 'none'; img-src data:; style-src 'unsafe-inline'`); a deck shows its first slide when the format allows, else its title.
+3. **"Made for"** links the card to the moment in History whose operator prompt started the task that wrote it (from the daemon's prompt log, `specs/070`); the prompt's text is shown only under `private`.
+4. **Specs are grouped by area** (App, Daemon, Plugin & hosts, Knowledge, Governance, Other), with approved and draft pills and an "All specs" view. The area is a fixed map in code from a spec's number range and title words, listed in V4's pull request.
+5. Items made in host sessions carry the session tag (they appear once host capture exists).
+
+**Agents & Skills:**
+1. The roster is grouped Working now and Available. A role's status is a line built in code from its current task's step events, never the operator's prompt; "No seat in this mission" and "not served yet" are removed.
+2. **An agent's page** leads with who the role is (its manifest's persona core), what it is doing and what it has learned (its accepted lessons, readable); tier, turn budget, write scopes and tools are behind Details.
+3. **Skills** are clickable; a skill page shows what it does, which roles use it and when it was last used (from the manifest and the existing skill-use events).
+4. **The scout's fetch failures** are shown as one health line per host ("9 of 15 runs found nothing at <host> this month"), aggregated from its failure notes, not as a list of lessons.
+
+### 19.9 Settings and ratification in the app (slices R1 to R4)
+
+1. **A new grant, `ratify`.** It is given **only** by `delphi app grant <name> ratify` at a terminal: never at pairing (terminal or code), never by upgrade, never by default. `delphi doctor` warns when a host carrier on the machine cannot deny an agent `<home>/app/**`, where the key lives. Its methods:
+   - `app.ratify_preview {kind, target, proposed}`: `kind` is `setting` (a `config.toml` key), `file` (an in-place edit of a governed file: GOVERNANCE.md, REVIEW.md, SPEC.md, the heuristics, an agent, skill or theme manifest) or `rewind` (a mission to an event). The daemon computes the change and returns the full diff, the lines "What changes if you apply this", whether it is **Red** (item 3), a `preview_id`, and a hash binding the home, the workspace, the method, the kind, the target, the base (the `ratified.lock` hash for settings and files, the mission's last event for a rewind), the post-state, and the `preview_id`. A preview expires after ten minutes. It writes nothing.
+   - `app.ratify_apply {preview_id, hash}`: the daemon recomputes the base; if anything moved, it is refused `ratify_stale` and the app shows the new preview. Otherwise it applies the change through the console's own engine path (`/ratify`, `settings.set`, `mission.rewind`), with `by: "app:<key name>"`, through §2.1 item 6's dispatch and H2's nonce.
+2. **Settings, edit in place.** Every row of Settings is editable where a `setting` or `file` preview exists; the operator changes a value, sees the daemon's diff and "What changes if you apply this", and clicks Apply. C1's narrowing moves under `settings` stay as they are; a move that widens goes through `ratify`.
+3. **Red changes.** The Red class is a closed list in code (`RED_TARGETS`): charter-class files (GOVERNANCE.md, REVIEW.md, SPEC.md, the heuristics) and every key or file that widens what agents can reach: the daemon's environment and PATH, `[harness.*]` `command`, path, `env_allow` and native sandbox keys, endpoints and any `base_url`, hooks, relay allowlists, `[seats]` caps, permissions, and the write scopes and tools of an agent or skill manifest. A Red preview shows the **full, unshortened** diff, a Red banner "Widens what agents can reach", and Apply with a 500 ms guard after the diff is drawn and no default focus. It is **the same single click**: there is no second dialog, no daemon dialog, and no extra confirmation of any kind (GOVERNANCE §5.13; `specs/138a` §1.1).
+4. **What stays at a terminal:** pairing, grants and gate-path merges. **Secrets** never pass through the app: a key whose value the redactor classes as a secret is shown masked and has no Apply; it is set at a terminal. `specs/` files are not editable in the app (they follow the spec flow).
+5. **"Rewind to here"** in History is a `rewind` preview: the diff is the list of events and tasks that would be undone; Apply calls `mission.rewind`.
+6. **Agents' staged proposals stay apart.** A proposal an agent staged for ratification is answered under `review` (`app.pending_ratify`, slice C3), never through `app.ratify_apply`; an in-place edit is never turned into a proposal, nor a proposal into an in-place edit.
+7. **In Delphi's own repository** (the workspace's repository holds `merge-gates.toml`), a `file` change to a path that file lists, or to a charter-class file, is never written in place. Apply writes it to a new local branch `ratify/<preview_id>` in a fresh worktree, commits it with the operator's key name as the reason, and the card reads "Apply opens a draft pull request": see OD-A8-1 for who pushes it. The operator merges it as any gate-path change, at a terminal.
+
+### 19.10 Authority
+
+1. **New authority, said plainly:** the `ratify` grant lets a key holder change settings, governed files and missions that until now only a terminal could. It is given only at a terminal, by name.
+2. **What it is, under 137 §2:** for a process with the operator's reach, the grant, the preview, the hash and the Red styling are **confirmations, not boundaries**: such a process can read the key, echo the hash and apply. The diff, the Red banner and the 500 ms guard are hardening against a mistaken click, never a defence (GOVERNANCE §5.13). The **broker boundary** stays: no Delphi tool, bridge method or token gives an agent with only Delphi's tools any `app.ratify_*` method (AC-1's test, extended).
+3. **The other new methods** (`app.history_timeline`, `app.outputs_list` under `read`; `app.decision_snooze` under `answer`) read or record a presentation state: none starts work, writes a rule, or changes trust, taint or tier.
+4. **No method of this section takes the seat** (`specs/138a` §13.2 item 3). Order and staleness are kept by the daemon's hash of what was shown (§2.1 item 6) and, for ratification, by the base check at apply.
+5. **New process-start sites:** none in the app. In the daemon, the core-repository path (§19.9 item 7) uses the engine's existing git worktree code; whether pushing is a new site is OD-A8-1.
+
+### 19.11 Acceptance criteria
+
+25. **AC-25 (the grant):** `ratify` is given only by `delphi app grant <name> ratify`; terminal pairing, code pairing and an upgrade give it to no key; a key without it is refused every `app.ratify_*` method; `delphi doctor` warns on a carrier that cannot deny `<home>/app/**` (fixture).
+26. **AC-26 (preview and apply):** a preview writes nothing (a byte check of the workspace and home); apply with a hash from a different home, workspace, method, kind, target, base or post-state is refused; a change to `ratified.lock` or the mission between preview and apply is refused `ratify_stale`; an expired preview is refused; a successful apply is the same engine event as the console's, with `by: app:<key name>`.
+27. **AC-27 (Red):** every target in `RED_TARGETS` previews as Red; each fixture of the list (a `base_url`, a harness `command`, an `env_allow` entry, a hook, a relay allowlist entry, GOVERNANCE.md, a manifest write scope) is Red; the view shows the whole diff, no default focus, and Apply refuses within 500 ms of the diff's draw; no Red apply raises any dialog (a test that counts dialogs and windows).
+28. **AC-28 (held back):** a secret-classed key has no Apply and its value never reaches the app (a byte check of the bridge's traffic); a `specs/` path previews as refused; pairing and grant methods do not exist on the app socket; `app.pending_ratify` and `app.ratify_apply` refuse each other's targets.
+29. **AC-29 (the core repository):** in a fixture repository holding `merge-gates.toml`, a `file` apply to a listed path or a charter-class file leaves the working tree byte-identical and creates the branch `ratify/<preview_id>` with exactly the previewed diff.
+30. **AC-30 (Decisions):** for each fixed-effect kind, `if_accept` and `if_decline` come from code and match fixtures; a raised decision's supplied lines are drawn inert, labelled, at most 200 characters, and covered by the hash (a changed line refuses the answer); a snooze hides an item and changes no other state; a Red card cannot be snoozed; a notification carries the kind and role only.
+31. **AC-31 (History):** `app.history_timeline` returns no operator text and no bodies (a byte check against fixture prompts); a key without `private` sees milestones and no Asked/Did/Left open; a rewind is reachable only under `ratify`.
+32. **AC-32 (Work Output):** `app.outputs_list` lists exactly the fixture's `Artifact`-class files and specs, and no research, Council or status record; the HTML preview frame runs no script, loads no network resource and cannot navigate (fixtures with each); each spec fixture lands in its area.
+33. **AC-33 (screens):** each changed screen matches v2's layout in a side-by-side capture recorded in its slice's pull request; no text is cut off at 1,024 px; under reduce motion nothing animates (138a AC-9); every new string not typed by the operator passes the inert fixtures (§2.1 item 9).
+
+### 19.12 Slices and effort
+
+Ordered by impact for the operator.
+
+| Slice | Criteria closed | Files | Lines (est.) | Hours | Depends on | Blocked by |
+| :-- | :-- | :-- | --: | --: | :-- | :-- |
+| A8-S0 | (this section) | this file, `compiled/`, tracker | (docs) | — | none | the operator's approval |
+| V1 | AC-30 (daemon) | `service.rs` (`if_accept`/`if_decline` by kind, the raise's optional fields, `app.decision_snooze`, notifications' source events), `app_keys.rs`, `app_grants.toml`, tests | 260-340 | 7-9 | A8-S0 | gate file |
+| V2 | AC-30 (app), AC-33 (Decisions) | `app/src/screens/Decisions.tsx` (keyboard inbox), `card.ts`, the notification bridge, `app/test/` | 300-380 | 9-13 | V1 | none |
+| R1 | AC-25, AC-26, AC-27 (daemon), AC-28 | `app_keys.rs` (`ratify`), `service.rs` (`app.ratify_preview`, `app.ratify_apply`, `RED_TARGETS`), `app_grants.toml`, `main.rs` (`app grant … ratify`), `doctor.rs`, tests | 380-460 | 10-13 | A8-S0 | the charter amendment; gate file; red-team read |
+| R2 | AC-27 (app), AC-33 (Settings) | `app/src/screens/Settings.tsx` (edit in place, the diff, Red), `app/test/` | 260-340 | 7-9 | R1 | none |
+| V5 | AC-31 (timeline), AC-33 (History) | `service.rs` (`app.history_timeline`), `app_grants.toml`, `app/src/screens/History.tsx` (timeline, chapters, zoom), sidebar, `app/test/` | 380-460 | 12-16 | A8-S0 | gate file |
+| R3 | AC-31 (rewind) | `service.rs` (the `rewind` kind), `History.tsx` ("Rewind to here"), tests | 140-200 | 3-5 | R1, V5 | red-team read |
+| V4 | AC-32, AC-33 (Work Output) | `service.rs` (`app.outputs_list`, the area map), `app_grants.toml`, `app/src/screens/Output.tsx`, the preview frame, `app/test/` | 340-420 | 10-14 | A8-S0 | gate file |
+| V3 | AC-33 (Councils) | `app/src/screens/Council.tsx` (front page, sheet, live seats, ruling card), `Work.tsx` (open from Chat), the estimate read if B-A8-2 finds none, `app/test/` | 380-460 | 13-18 | A8-S0 | none |
+| V6 | AC-33 (Agents & Skills) | `Team.tsx`, a skill page, the scout health aggregate, `app/test/` | 260-340 | 8-12 | A8-S0 | none |
+| V7 | AC-33 (Chat, title bar, sidebar) | `Work.tsx`, `Activity.tsx`, the title bar, the switcher, the popover, `app/test/` | 220-300 | 6-8 | A8-S0 | none |
+| R4 | AC-29 | `service.rs` (the core-repository path), tests | 160-220 | 4-6 | R1 | OD-A8-1; red-team read |
+| | **Total** | | | **89-123, plus about 1 h for each of 4 red-team reads (R1, R3, R4, and V1's raise fields)** | | |
+
+Build-time checks:
+- **B-A8-1 (V1):** whether the raise path already accepts extra fields; if not, V1 adds them with a schema change and regenerates `schemas/`.
+- **B-A8-2 (V3):** whether the daemon already returns a Council token estimate before Start; if not, V3 adds a read `app.council_estimate` under `read`.
+- **B-A8-3 (R3):** whether `mission.rewind` already reports what it undoes before acting; if not, R3 adds a dry run to the engine path.
+
+Gate paths: V1, R1, V5 and V4 change `app_grants.toml` and merge at a terminal (§3). No slice touches the charter; the charter amendment is its own pull request.
+
+### 19.13 Review
+
+The cross-family read of this text, t_0005 (`request_review`, `red-team` seat), had not returned when the operator approved; `ask_family` in diff mode failed at once (os error 35). Its findings, if it reports, are folded in as an erratum. The design's reads, all by `ask_family`, `red-team` seat, gemini-4-carbon-medium, 2026-12-13, verdict **changes**, are folded in: from t_0002, no daemon dialog and the same click for Red changes (P0-1); the grant never given at pairing and the doctor warning (P0-3); stating plainly that no in-app step is a boundary against a process with the operator's reach (P0-2); uniform Red treatment of hooks, harness keys, relay allowlists and manifests (P0-2); proposals kept apart from in-place edits, no raw secrets, `command` and `base_url` as Red (P1); gate-path files never edited in place in Delphi's own repository (P1); the hash's fields (P1); named `app.*` methods through §2.1 item 6's dispatch, placed in 138b (P2). From t_0003: only daemon-minted cards act in Chat (P0-3).
+
+### 19.14 Options considered
+
+| Option | What it is | Why not |
+| :-- | :-- | :-- |
+| Ratify only at a terminal | Settings shows terminal commands, as today | the operator's decision of 2026-12-13: ratification in the app once trust is established |
+| A second confirmation for Red changes | a dialog or a typed word before a Red apply | GOVERNANCE §5.13 forbids presenting a local confirmation as a defence; the operator chose the same click with a Red, unshortened diff |
+| Fold `ratify` into `settings` | one grant for every settings change | a key paired for narrowing moves would silently gain widening ones; `ratify` is given only by name at a terminal |
+
+Simpler alternative considered: ratification only at a terminal; rejected above.
+
+### 19.15 Decisions for the operator
+
+- **OD-A8-1: who pushes a core-repository ratification.** (a) The daemon pushes the branch and opens a draft pull request with `gh`, counted as a new process-start site in the daemon; (b) the app shows one copyable command that pushes it and opens the pull request. Recommendation: (b) for now: it adds no process-start site, and a gate-path change ends at a terminal anyway; revisit with (a) if the extra step proves a burden.
+- **OD-A8-2: the scout's failure notes.** Recommendation: show them aggregated as health (V6) and stop recording a fetch failure as a lesson in the learning pipeline, in a separate amendment of `specs/006`.
+- **OD-A8-3: "Until I'm back".** Recommendation: it ends at the operator's next turn in any client (the app, a console or a host session).

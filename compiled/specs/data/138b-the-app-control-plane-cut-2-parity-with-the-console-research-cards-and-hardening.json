@@ -307,12 +307,108 @@
       "line": 862,
       "number": "18.4",
       "title": "Review"
+    },
+    {
+      "level": 2,
+      "line": 881,
+      "number": "19",
+      "title": "Amendment 138b-A8 (2026-12-13): the screen pass from the operator's app review, and ratification in the app"
+    },
+    {
+      "level": 3,
+      "line": 895,
+      "number": "19.1",
+      "title": "Why"
+    },
+    {
+      "level": 3,
+      "line": 899,
+      "number": "19.2",
+      "title": "The screen reference"
+    },
+    {
+      "level": 3,
+      "line": 903,
+      "number": "19.3",
+      "title": "Every screen (slice V7)"
+    },
+    {
+      "level": 3,
+      "line": 910,
+      "number": "19.4",
+      "title": "Chat (slice V7)"
+    },
+    {
+      "level": 3,
+      "line": 917,
+      "number": "19.5",
+      "title": "Decisions (slices V1, V2)"
+    },
+    {
+      "level": 3,
+      "line": 930,
+      "number": "19.6",
+      "title": "Councils (slice V3)"
+    },
+    {
+      "level": 3,
+      "line": 937,
+      "number": "19.7",
+      "title": "History (slices V5, R3)"
+    },
+    {
+      "level": 3,
+      "line": 946,
+      "number": "19.8",
+      "title": "Work Output (slice V4) and Agents & Skills (slice V6)"
+    },
+    {
+      "level": 3,
+      "line": 961,
+      "number": "19.9",
+      "title": "Settings and ratification in the app (slices R1 to R4)"
+    },
+    {
+      "level": 3,
+      "line": 973,
+      "number": "19.10",
+      "title": "Authority"
+    },
+    {
+      "level": 3,
+      "line": 981,
+      "number": "19.11",
+      "title": "Acceptance criteria"
+    },
+    {
+      "level": 3,
+      "line": 993,
+      "number": "19.12",
+      "title": "Slices and effort"
+    },
+    {
+      "level": 3,
+      "line": 1020,
+      "number": "19.13",
+      "title": "Review"
+    },
+    {
+      "level": 3,
+      "line": 1024,
+      "number": "19.14",
+      "title": "Options considered"
+    },
+    {
+      "level": 3,
+      "line": 1034,
+      "number": "19.15",
+      "title": "Decisions for the operator"
     }
   ],
   "schema_version": 1,
   "source": {
     "path": "specs/138b-the-app-control-plane-cut-2-parity-with-the-console-research-cards-and-hardening.md",
-    "sha256": "cd012a80b15461f6e51e41ed7936eec88d7e8b5b6824de68eca3e2f2f18860b8"
+    "sha256": "e10ad768115dbc43dc6617a38722c6e1d475a4cde52d4927ca5cda7df823f075"
   },
   "source_status_at_hash": {
     "line": {
@@ -325,7 +421,7 @@
       },
       "text": "status: approved"
     },
-    "sha256": "cd012a80b15461f6e51e41ed7936eec88d7e8b5b6824de68eca3e2f2f18860b8",
+    "sha256": "e10ad768115dbc43dc6617a38722c6e1d475a4cde52d4927ca5cda7df823f075",
     "word": "approved"
   },
   "spec": {
@@ -340,10 +436,10 @@
   "summary": {
     "kind": "quote",
     "span": {
-      "end": 6231,
+      "end": 6324,
       "end_line": 33,
       "line": 33,
-      "start": 5758
+      "start": 5851
     },
     "text": "The operator's goal is unchanged from 138a (2026-11-21): the desktop app becomes Delphi's primary human interface. 138a gave it the minimum: answer any card, stop work, see work, drive, start a workspace. Spec 146 decided to delete the Ink console once nothing it does is lost, and listed what the app still lacks (146 §5.1): 18 gap rows, plus 8 rows it assigned to \"138b's listed items\" (146 §5.2). Its OD-8 put the 18 gaps into this spec as its first group (146 §5.4)."
   }
