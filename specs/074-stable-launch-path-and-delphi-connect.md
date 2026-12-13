@@ -4,7 +4,7 @@ title: "074: A stable launch path for host plugins, and `delphi connect`"
 author: architect
 timestamp: 2026-11-04T02:10:00Z
 status: approved   # by the operator, 2026-11-04 ("approve 074"), after a Council (3 seats, 2 rounds, all APPROVE-WITH-AMENDMENTS, amendments folded in): approves L0, L1 and C1. C2 was gated on the recorded GitHub-source proof (requirement 7), recorded in §8 on 2026-11-04, and is built; C3 stays gated on its own proof and a Council re-review. Amended 2026-11-14 (§10, "do all 4. make any needed spec adjustments."): approves S1, U1, U2 and R1, on a summary and without a Council. Amended 2026-11-15 (§11, "plesse do make it configurable. on the install side too not the repo side. we want to support forks."): approves F1, unreviewed. Amended 2026-12-12 (§12, PR #1141, "1141 is approved, run a red team to ensure no p0s, and merge 1141 after red team is satisfied"): approves U3a, U3b, U3c and U3d, subject to a cross-family red-team read with no P0 open.
-approved_by: operator (2026-11-04; §10 on 2026-11-14; §12 on 2026-12-12)
+approved_by: "operator (2026-11-04; §10 on 2026-11-14; §12 on 2026-12-12; §13 on 2026-12-13, PR #1176, at 5f4a7742f231, \"approve 1176 at 5f4a7742f231\")"
 source_type: internal_generated
 confidence: low
 source_mission: 2026-10-23-foundational-design
@@ -329,3 +329,79 @@ A second read, by Delphi's red-team role (a host seat of the author's family, Cl
 | P2: no proof that `upgrade delphi` leaves other marketplaces alone | a gate on U3b (§12.2) |
 | P2: a race between the symlink check and the rename | named as a limit (§12.3 item 1), with the `openat` route |
 
+
+## 13. Amendment (2026-12-13): Homebrew's `admin`-group folders on macOS
+
+**Status: approved** (operator, 2026-12-13, at 5f4a7742f231). The operator's words, 2026-12-13: "make the fix as part of 074", about `delphi connect copilot --update` refusing because "/usr/local/Caskroom is writable by group or others". This answers the decision §10 left open (the C1 finding above: "The rule was not loosened: that needs its own Council decision").
+
+### 13.1 Found
+
+- Homebrew on macOS makes its folders group-writable by `admin`. On the operator's machine, `/usr/local/Caskroom` is `drwxrwxr-x <operator>:admin`. A Homebrew-installed Copilot CLI resolves through it (`/usr/local/bin/copilot -> /usr/local/Caskroom/copilot-cli/<v>/copilot`).
+- `path_is_safe` (`crates/delphi/src/connect_cmd.rs` ~172-193) refuses any path component with `mode & 0o022 != 0`. So `connect copilot`, `--update` and `--remove` refuse every Homebrew Copilot, print the manual commands, and exit 1. `delphi update`'s question (§12.4) leads to the same refusal.
+- On macOS, membership of `admin` is what grants `sudo`. A user who can write an `admin`-group folder can already become root, and root may write any component this check accepts (root-owned folders pass). So for this threat model, write access held only by `admin` adds no attacker that the rule doesn't already accept.
+
+### 13.2 The rule (amends C1's safe-path rule and §10's link caution)
+
+On macOS only, a path component passes the write check when **all** of these hold:
+1. it is owned by the user or by root (unchanged);
+2. it is not writable by others (`mode & 0o002 == 0`, unchanged);
+3. if it is writable by its group (`mode & 0o020 != 0`), that group's id is **80 and** its name, from the local group database (`getgrgid`), is `admin`. Both must hold: a group named `admin` with another id, or id 80 under another name, is refused. A failed lookup is refused;
+4. it carries **no extended ACL** (`acl_get_link_np(path, ACL_TYPE_EXTENDED)` returns none). Mode bits do not show who an ACL lets write, so any ACL on a component that relies on item 3 is refused (fail closed). A component that passes without item 3 (not group-writable) is judged as today.
+
+Any other group-writable component is still refused, as is any world-writable one. On Linux and every other system, nothing changes.
+
+A component passed under item 3 is named in the plan before consent, as one caution line: `caution: <path> is writable by the admin group (Homebrew's default): any administrator account on this Mac can change the program Delphi runs here, without a password.` `--status`, `mcp --check` and doctor's `launchable` show the same caution (§10 item 3) instead of an unsafe verdict.
+
+The refusal for any other case keeps its first line and adds a plain cure: `… is writable by group or others, so Delphi will not run the program under it. Fix the folder's permissions, or run the commands below yourself.`
+
+**What this trusts, said plainly.** It trusts every administrator account on the Mac with the host CLI under that folder. That is not the same as "they can already act as root": group write needs no password, while `sudo` usually does. The trust is accepted because on a one-person Mac the operator is the only administrator, and on a shared Mac any other administrator can already take root with their own password. The caution says what is trusted rather than arguing it is free.
+
+### 13.3 What it does not change
+
+- Ownership is still required: a component owned by another user is refused.
+- The digest is still checked before each exec (requirement 5), and the typed confirmation phrase is unchanged.
+- The same-user race stays a named limit (requirement 5). **It widens under item 3:** between the digest check and the exec, another administrator account (not only the same user) could swap the program under an accepted folder. This is accepted and named, for the reason in §13.2's last paragraph; the digest recheck before each exec still catches a swap made before it.
+- File hosts (§12.3) and the launch path's own checks follow the same function, so they gain the same macOS `admin` allowance and caution. No other path check is loosened.
+
+### 13.4 Acceptance criteria
+
+- **AC-U3e-1.** On macOS, a component of mode `0775` whose group is id 80 named `admin`, with no ACL, passes, and the plan carries the caution line. Group not `admin`: refused. Mode `0777`: refused whatever the group.
+- **AC-U3e-2.** On Linux (cfg-gated test), a `0775` component with any group is refused, as today.
+- **AC-U3e-3.** Group identity is checked by id and name together, through an injected lookup in unit tests: (80, `admin`) passes; (81, `admin`), (80, `wheel`) and a failed lookup are refused.
+- **AC-U3e-4.** A component that relies on item 3 and carries an extended ACL is refused (injected ACL probe in unit tests; one real `chmod +a` fixture in the macOS-only test, skipped where the runner cannot set it).
+- **AC-U3e-5.** `--status`, `mcp --check` and doctor show the caution, not "unsafe", for the passed case, each tested.
+- **AC-U3e-6.** The refusal text gains the plain cure line; existing tests that match the first line still pass.
+
+### 13.5 Options considered
+
+| Option | Test | Verdict |
+| :-- | :-- | :-- |
+| A. Allow `admin` group-write on macOS only (id 80 and name, no ACL), with a caution naming what is trusted (above) | AC-U3e-1 to -6 | **Recommended**: removes the refusal for every Homebrew Copilot; trusts the Mac's administrator accounts, said in the caution |
+| B. Keep refusing; document the manual commands | none | Rejected: every Homebrew Copilot user hits a dead end at update time |
+| C. Allow group-write when the component's owner is the user (any group) | a fixture with group `staff` | Rejected: on macOS `staff` holds every local user, including non-admins |
+| D. Ask the operator per path, at a terminal, to accept | a TTY fixture | Rejected for now: adds a question each update for a case that has one right answer |
+| E. Copy the verified program to a private folder and run the copy | a launch fixture | Rejected: closes the cross-account race, but a host CLI may find its own files beside it, and it changes how every host is launched |
+
+### 13.6 Slice
+
+| Slice | Content | Depends on |
+| :-- | :-- | :-- |
+| U3e | §13.2: the macOS `admin` allowance (id 80 and name, no ACL) in `path_is_safe`, the caution line in plans and `--status`, the refusal's cure line; AC-U3e-1 to -6 | none |
+
+About 2-3 h. One commit with its own tracker file `tracker/074/U3e.md`.
+
+### 13.7 Red-team read and what changed (2026-12-13)
+
+A cross-family read (ask t_0026, served by openai gpt-6.2-sol through Copilot, strategist seat, run by the 146 session from extracted pointers at fa3b034f697e) found no P0 and four P1/P2:
+
+| Finding | Disposition |
+| :-- | :-- |
+| P1: group write is not sudo (no password needed); the name alone does not prove the local admin group; directory-service groups | fixed: id 80 **and** name `admin`, failed lookup refused; the caution now says what is trusted, and §13.2 states that it is not "already root" |
+| P1: mode bits miss ACLs, so "only admin can write" is unproven | fixed: any extended ACL on a component relying on the allowance is refused (item 4, AC-U3e-4) |
+| P1: the race can cross accounts, not only the same user | accepted and named (§13.3), with the reason; option E (run a private copy) considered and rejected |
+| P2: CI cannot create real groups | fixed: injected group and ACL lookups for unit tests; one real macOS fixture, skipped where unavailable |
+
+### 13.8 Not verified
+
+- That every Homebrew prefix (`/opt/homebrew` on Apple silicon, `/usr/local` on Intel) uses group `admin`. The `/usr/local/Caskroom` case was seen on the operator's machine; `/opt/homebrew` is usually user-owned and not group-writable, and passes today.
+- Whether a hosted macOS CI runner lets a test set an ACL (AC-U3e-4 skips the real fixture where it cannot; the injected probe still runs).
