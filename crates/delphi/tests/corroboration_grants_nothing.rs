@@ -877,6 +877,10 @@ fn the_private_read_mark_is_named_only_where_it_is_set_observed_cleared_and_show
         // check (channel Outbound) and, when the check refuses, holds the fetch for the operator on the Outbound card (Red, console
         // only); it sets no mark and clears none
         "crates/delphi-engine/src/verify_source.rs",
+        // specs/138a §14.2 items 2 and 3 (slice K1): the app cache's daemon side reads the marks (by `state` and the folder) only to flag a
+        // row private, which keeps it off the app's disk, and `mark` raises the forget epoch so the app wipes its cache; it sets no mark,
+        // clears none and only ever withholds
+        "crates/delphi-engine/src/app_cache.rs",
         "crates/delphi/src/doctor.rs",
         "crates/delphi/src/private_read_cmd.rs",
         "crates/delphi/src/main.rs",

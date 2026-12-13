@@ -72,10 +72,9 @@ pub enum Method {
     /// connection whose key holds `control`. The buttons that send them are slices L1 and W1.
     TaskCancel,
     DaemonStop,
-    /// The same grant's driving side (spec 138a §2.5, slice D1): send a turn, which needs the driver seat, and give the seat back.
-    /// The composer sends them (slice D2); the seat itself is claimed in `app.hello` ([`Client::prove_driving`]), never by a method.
+    /// The same grant's turn (spec 138a §13.2 item 2, slice D3): send a turn, with no driver seat, ordered by the mission's own
+    /// sequence. The app never claims the seat, and `app.seat_release` is gone.
     TaskSubmit,
-    SeatRelease,
     /// The one method of the daemon's `answer` grant (spec 138a §2.2): the console's answer to a card, bound to the card's id, its
     /// workspace and the hash of the action it showed. Sent only on a connection whose key holds `answer`, and only by the card view.
     ApprovalResolve,
@@ -151,11 +150,10 @@ impl Method {
     /// The `jobs` grant's methods (spec 143 §2.8 item 2; `delphi_core::app_keys::JOB_METHODS`), in the daemon's order.
     pub const JOBS: [Method; 4] = [Method::BridgePreflight, Method::PagesRebuild, Method::MemoryConsolidate, Method::ValidationPending];
     /// The `control` grant's methods (spec 138a §2.3; `delphi_core::app_keys::CONTROL_METHODS`), in the daemon's order.
-    pub const CONTROLS: [Method; 14] = [
+    pub const CONTROLS: [Method; 13] = [
         Method::TaskCancel,
         Method::DaemonStop,
         Method::TaskSubmit,
-        Method::SeatRelease,
         Method::CouncilStart,
         Method::CouncilFollow,
         Method::NotesPin,
@@ -171,10 +169,6 @@ impl Method {
     pub const ANSWERS: [Method; 3] = [Method::ApprovalResolve, Method::DecisionResolve, Method::DigestAnswer];
     /// The `review` grant's methods (spec 138b §3, P2; `delphi_core::app_keys::REVIEW_METHODS`).
     pub const REVIEWS: [Method; 1] = [Method::DigestReview];
-    /// The methods the daemon refuses without the driver seat (`delphi_core::seat::SEAT_ONLY`'s `app.*` rows): sent on the seat's
-    /// connection only ([`crate::bridge::Bridge::request`]).
-    /// `specs/138b` §18.2 P9 adds a research question (every form) and a continue: each starts a research run.
-    pub const SEATED: [Method; 10] = [Method::TaskSubmit, Method::CouncilStart, Method::CouncilFollow, Method::DigestReview, Method::HandoffResume, Method::SessionNew, Method::MissionOpen, Method::RecoveryResume, Method::ResearchAsk, Method::ResearchContinue];
     /// The reads of spec 111 §2.2: narrator methods.
     pub const NARRATOR: [Method; 9] = [Method::Ping, Method::Subscribe, Method::SessionSnapshot, Method::ObserveState, Method::ObserveSnapshot, Method::KbSearch, Method::KbGet, Method::UsageGet, Method::ApprovalList];
     /// The encyclopedia's reads (spec 117 §3 item 1; `delphi_core::app_keys::ENCYCLOPEDIA_READS`), in the daemon's order.
@@ -201,7 +195,7 @@ impl Method {
     pub const PRIVATE: [Method; 6] = [Method::HistoryView, Method::NotesGet, Method::DecisionGet, Method::Export, Method::HandoffGet, Method::SessionContext];
     /// `specs/138b` §2.2 P7: the organization's read (`delphi_core::app_keys::ORG_READS`), paired-only.
     pub const ORG: [Method; 1] = [Method::OrgView];
-    pub const ALL: [Method; 65] = [
+    pub const ALL: [Method; 64] = [
         Method::Ping,
         Method::Subscribe,
         Method::SessionSnapshot,
@@ -234,7 +228,6 @@ impl Method {
         Method::TaskCancel,
         Method::DaemonStop,
         Method::TaskSubmit,
-        Method::SeatRelease,
         Method::ApprovalResolve,
         Method::SourcesCards,
         Method::SourcesClaims,
@@ -332,7 +325,6 @@ impl Method {
             Method::TaskCancel => "app.task_cancel",
             Method::DaemonStop => "app.daemon_stop",
             Method::TaskSubmit => "app.task_submit",
-            Method::SeatRelease => "app.seat_release",
             Method::ApprovalResolve => "app.approval_resolve",
             Method::SourcesCards => "sources.cards",
             Method::SourcesClaims => "sources.claims",
@@ -545,27 +537,6 @@ impl Client {
         }
         self.proved = true;
         Ok(Hello::of(&hello))
-    }
-
-    /// `app.hello` carrying `driver` (spec 138a §2.5 item 1, slice D2): the same signed hello, claiming the driver seat for this
-    /// connection with the app's per-process `instance`, and with `take` only when the operator pressed "Take over". Called by
-    /// [`crate::bridge::Bridge::drive`] alone, which runs on the operator's act alone (OD-6): never on opening, on a reconnect or
-    /// in reply to a refusal. Returns the grants and methods, and the seat the daemon answered with (`{instance, generation}`).
-    pub fn prove_driving(&mut self, key: &crate::key::AppKey, challenge: &Challenge, socket: &Path, version: &str, instance: &str, take: bool) -> Result<(Hello, Value), Error> {
-        let signature = socket.to_str().and_then(|s| crate::key::sign_challenge(key.seed(), &challenge.nonce, &challenge.instance, PROTOCOL_MAJOR, s)).ok_or_else(|| Error::Protocol("what the daemon sent is not a challenge this app signs".into()))?;
-        let mut driver = json!({ "instance": instance, "role": "command" });
-        if take {
-            driver["take"] = json!(true);
-        }
-        let hello = self.raw("app.hello", json!({ "name": key.name, "signature": signature, "protocol_version": PROTOCOL_MAJOR, "binary_version": format!("delphi-app {version}"), "driver": driver }))?;
-        if hello["scope"].as_str() != Some("app") || hello["name"].as_str() != Some(key.name.as_str()) {
-            return Err(Error::Protocol("attached as something other than this app's key; closing".into()));
-        }
-        if hello["seat"]["instance"].as_str() != Some(instance) {
-            return Err(Error::Protocol("the daemon did not give this app the driver seat".into()));
-        }
-        self.proved = true;
-        Ok((Hello::of(&hello), hello["seat"].clone()))
     }
 
     /// Whether the daemon has closed this connection, looked at without waiting: a connection bound to the driver seat is closed

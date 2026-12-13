@@ -110,19 +110,18 @@ methods = [
     "app.digest_answer",
 ]
 
-# Stopping and driving work (spec 138a sections 2.1, 2.3 and 2.5): cancel one task or every running task, and stop the daemon as
-# `delphi daemon stop` does, neither needing the driver seat (C1); send a turn, which needs the seat from its first release, and give the
-# seat back without closing the connection (D1). A key holding `control` may claim the seat in its `app.hello`; there is no separate
-# `drive` grant (OD-3). Given at terminal pairing as `answer` is; otherwise `delphi app grant <name> control` gives it.
+# Stopping and starting work (spec 138a sections 2.1, 2.3 and 13.2): cancel one task, a mission's tasks or every running task, and stop
+# the daemon as `delphi daemon stop` does (C1); send a turn, ordered per mission by `expected_seq` and `turn_id` (D3). None needs the
+# driver seat: the app never drives (section 13.2 item 1), and `app.seat_release` is gone. Given at terminal pairing as `answer` is;
+# otherwise `delphi app grant <name> control` gives it.
 [[grant]]
 name = "control"
 methods = [
     "app.task_cancel",
     "app.daemon_stop",
     "app.task_submit",
-    "app.seat_release",
     # spec 138b section 2.2 P2 items 3-4: start a Council (a typed proposition and the console's tier) and follow its verdict's next steps
-    # (an option by its number). Both need the driver seat and are fenced at commit.
+    # (an option by its number). No seat (spec 138a section 13.2 item 3).
     "app.council_start",
     "app.council_follow",
     # spec 138b section 2.2 P4a item 2: pin a finished reply, a document or a passage (bound by the daemon's hash of what was drawn), or
@@ -130,12 +129,12 @@ methods = [
     "app.notes_pin",
     # spec 138b section 2.2 P3 items 1, 2 and 4: resume an opened host handoff (its id and the daemon's hash; the task goes to the bound
     # role, under the handoff's taint, with the host as author), start a new session, and reopen an earlier mission (a held one is
-    # refused). Each needs the driver seat and is fenced at commit.
+    # refused). No seat (spec 138a section 13.2 item 3).
     "app.handoff_resume",
     "app.session_new",
     "app.mission_open",
     "app.connect_run",
-    # spec 138b section 2.2 P6: after a daemon restart, resume the tasks it left (the driver seat, fenced at commit; bound by the daemon's
+    # spec 138b section 2.2 P6: after a daemon restart, resume the tasks it left (no seat since spec 138a section 13.2 item 3; bound by the daemon's
     # hash of the banner drawn), or leave them paused (no seat). No timer method is the app's (the operator's decision of 2026-12-11).
     "app.recovery_resume",
     "app.recovery_pause",
@@ -166,7 +165,7 @@ methods = [
 
 # Reviews that write rules, the index or memory, or start a capture (spec 138b section 3, OD-3). P2 adds the name with its first method,
 # as 138a A1 added `control` before C1: the digest picks whose answer starts a capture (an acquisition), moves memory (a consolidation
-# proposal, a provisional note) or changes validation (the accept-all card's reject). It needs the driver seat. Never given at pairing by
+# proposal, a provisional note) or changes validation (the accept-all card's reject). It needs no seat (spec 138a section 13.2 item 3). Never given at pairing by
 # P2; `delphi app grant <name> review` gives it. C2 and C3 add the rest of section 3's row.
 [[grant]]
 name = "review"

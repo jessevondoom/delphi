@@ -7,8 +7,8 @@
 //!   handoff body, no title, nothing the operator typed beyond a mission's id (the form a mission id has: lowercase letters, digits, `-`).
 //! - **Bodies under `private`** (`app.handoff_get`, `app.session_context`): a handoff's body is a host's text and can quote the operator;
 //!   the context is the operator's prompts and the replies. Neither read writes anything, starts anything or delivers anything.
-//! - **Acts under `control`** (`app.handoff_resume`, `app.session_new`, `app.mission_open`), each on `seat::SEAT_ONLY` and `seat::FENCED`
-//!   and each bound by the daemon's hash of what the app drew. A resumed handoff has no default (no "latest"), uses the mission's own
+//! - **Acts under `control`** (`app.handoff_resume`, `app.session_new`, `app.mission_open`), none needing the seat since `specs/138a`
+//!   §13.2 item 3, and each bound by the daemon's hash of what the app drew. A resumed handoff has no default (no "latest"), uses the mission's own
 //!   project and never a folder from the app, goes through the messenger envelope check `handoff.resume` uses (`specs/001` A6-S3), and its
 //!   task carries the handoff's taint with the host as author (AC-23), the operator's choice recorded apart as `by: app:<key name>`.
 
@@ -296,7 +296,7 @@ impl EngineService {
         let key = crate::engine::readonly_key(&m.id, &task_id);
         self.engine.task_by.lock().unwrap().insert(key.clone(), by.to_string());
         self.engine.task_author.lock().unwrap().insert(key, author.to_string());
-        self.running.lock().unwrap().insert(task_id.clone(), Running { target: target.to_string(), prompt: format!("handoff:{session}"), started: Instant::now() });
+        self.running.lock().unwrap().insert(task_id.clone(), Running { target: target.to_string(), prompt: format!("handoff:{session}"), started: Instant::now(), mission: m.id.clone() });
         let (engine, running, tid, m, target, prompt) = (self.engine.clone(), self.running.clone(), task_id.clone(), m.clone(), target.to_string(), prompt.to_string());
         let h = tokio::spawn(async move {
             if let Err(e) = engine.run_task_from_handoff(&m, tid.clone(), &target, &prompt).await {
@@ -693,8 +693,8 @@ mod tests {
         assert_eq!(read(&svc, "session.snapshot", json!({})).await.unwrap()["mission_id"], "m-earlier");
         let console = svc.extension().call("session.snapshot", json!({}), CallContext { scope: Scope::Console, client_id: 1 }).await.unwrap().unwrap();
         assert_eq!(console["mission_id"], json!(f.m.id), "the console's mission is its own");
-        // The app's turn goes to the app's mission.
-        let turn = act(&svc, "app.task_submit", json!({"target": "orchestrator", "prompt": "hello"})).await.unwrap();
+        // The app's turn goes to the mission it names (`specs/138a` §13.2 item 2), here the reopened one.
+        let turn = act(&svc, "app.task_submit", json!({"mission": "m-earlier", "prompt": "hello", "expected_seq": 0, "turn_id": "e".repeat(32)})).await.unwrap();
         assert_eq!(turn["mission_id"], "m-earlier");
         let recs: Vec<Value> = events_of(&f, "app.request").into_iter().map(|e| e.payload).collect();
         assert!(recs.iter().any(|r| r["method"] == "app.mission_open" && r["state"] == "done" && r["ids"]["mission_id"] == "m-earlier"), "{recs:?}");

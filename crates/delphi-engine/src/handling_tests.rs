@@ -282,7 +282,9 @@ fn labels_set_no_private_read_mark() {
         assert_eq!(crate::private_read::state(&ws, key), crate::private_read::State::Unmarked, "{key}");
     }
     let written: Vec<PathBuf> = walk(&ws);
-    assert!(written.iter().all(|p| p.starts_with(dir(&ws))), "only the handling folder was written: {written:?}");
+    // `specs/138a` §14.2 item 3: a trait that makes an item private also raises the app cache's forget epoch (a counter, no item text).
+    let epoch = |p: &PathBuf| p.parent() == Some(ws.join("local").as_path()) && p.file_name().is_some_and(|n| n.to_string_lossy().starts_with("forget_epoch."));
+    assert!(written.iter().all(|p| p.starts_with(dir(&ws)) || epoch(p)), "only the handling folder (and the forget epoch) was written: {written:?}");
 }
 
 fn walk(d: &Path) -> Vec<PathBuf> {

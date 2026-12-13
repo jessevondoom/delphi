@@ -581,7 +581,7 @@ fn spec_146_ac_7_context_report() {
 }
 
 #[test]
-fn spec_146_ac_7_seat_refused_while_the_app_drives_and_taken_with_take() {
+fn spec_146_ac_7_seat_refused_to_a_second_console_and_never_held_by_the_app() {
     use delphi_core::app_keys::{test_sign, AppKey, KeyStore};
     use delphi_core::client::Client;
     let e = setup(vec![reply_text("unused")], 60);
@@ -594,27 +594,37 @@ fn spec_146_ac_7_seat_refused_while_the_app_drives_and_taken_with_take() {
     assert!(b.out().contains("A console is already open for \"line\" on ") && !b.out().contains("/help for commands"), "{}", b.out());
     a.keys("/quit\r");
     assert_eq!(a.wait_exit(), 0);
-    // The desktop app takes the seat (138a D1's `app.hello` with a driver claim).
     let seed = [7u8; 32];
     let now = delphi_core::time::now_rfc3339();
     let key = AppKey { name: "app-7f3a2c".into(), public_key: test_sign(&seed, &"0".repeat(64), &"0".repeat(32), 1, "/s").0, paired_at: now.clone(), last_used: now, app_version: "0.0.0".into(), grants: vec!["read".into(), "request".into(), "control".into()], update_auto: false };
     KeyStore::at(&e.home).save(&[key]).unwrap();
     let app_sock = delphi_core::spawn::layout(&e.home, &e.ws).unwrap().app_sock;
-    let mut app = Client::connect(&app_sock).unwrap();
-    app.set_read_timeout(Some(Duration::from_secs(10))).unwrap();
-    let ch = app.next_notification().unwrap();
-    let (_, signature) = test_sign(&seed, ch["params"]["nonce"].as_str().unwrap(), ch["params"]["instance"].as_str().unwrap(), 1, &app_sock.to_string_lossy());
-    let hello = app.call("app.hello", json!({"name": "app-7f3a2c", "signature": signature, "protocol_version": 1, "driver": {"instance": "a".repeat(32)}})).unwrap();
-    assert!(hello["seat"]["generation"].as_u64().is_some(), "{hello}");
-    // While the app drives, `delphi chat` is refused, exit code 4.
-    let mut r = Pty::start(&e.home, &["chat", "--workspace", "line"], &[]);
-    assert_eq!(r.wait_exit(), 4);
-    assert!(r.out().contains("The desktop app (app-7f3a2c) is driving \"line\" (since ") && r.out().contains("take it over here with: delphi --workspace line"), "{}", r.out());
-    // `--take` takes it.
-    let mut t = Pty::start(&e.home, &["chat", "--take", "--workspace", "line"], &[]);
+    // Spec 138a §13.2 item 1: the app never drives. A hello that claims the seat is refused `driver_not_allowed`, `control` or not;
+    // the same key's plain hello opens a session that holds no seat.
+    let open = |driver: bool| {
+        let mut app = Client::connect(&app_sock).unwrap();
+        app.set_read_timeout(Some(Duration::from_secs(10))).unwrap();
+        let ch = app.next_notification().unwrap();
+        let (_, signature) = test_sign(&seed, ch["params"]["nonce"].as_str().unwrap(), ch["params"]["instance"].as_str().unwrap(), 1, &app_sock.to_string_lossy());
+        let mut p = json!({"name": "app-7f3a2c", "signature": signature, "protocol_version": 1});
+        if driver {
+            p["driver"] = json!({"instance": "a".repeat(32)});
+        }
+        (app.call("app.hello", p), app)
+    };
+    match open(true).0 {
+        Err(delphi_core::client::ClientError::Rpc { code, .. }) => assert_eq!(code, delphi_core::proto::code::DRIVER_NOT_ALLOWED),
+        other => panic!("the app may not claim the seat: {other:?}"),
+    }
+    let (hello, mut app) = open(false);
+    let hello = hello.unwrap();
+    assert!(hello.get("seat").is_none_or(Value::is_null), "{hello}");
+    // With the app attached, `delphi chat` opens with no `--take`: the app holds nothing to take.
+    let mut t = Pty::start(&e.home, &["chat", "--workspace", "line"], &[]);
     t.wait_for("/help for commands");
     t.keys("/quit\r");
     assert_eq!(t.wait_exit(), 0);
+    assert_eq!(app.call("session.ping", json!({})).unwrap(), json!("pong"), "the app keeps its session");
     drop(app);
     unsafe { libc::kill(pid, libc::SIGKILL) };
 }

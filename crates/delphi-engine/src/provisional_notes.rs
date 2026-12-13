@@ -496,7 +496,12 @@ pub fn sweep(ws_dir: &Path, today: &str) -> usize {
     if !ws_dir.join(HOME_DIR).is_dir() && !ws_dir.join("local/projects").is_dir() {
         return 0;
     }
-    list(ws_dir).iter().filter(|n| n.valid_until.as_str() < today).filter(|n| shelve(ws_dir, n, "expired", &[("expired", today.to_string())]).is_ok()).count()
+    let moved = list(ws_dir).iter().filter(|n| n.valid_until.as_str() < today).filter(|n| shelve(ws_dir, n, "expired", &[("expired", today.to_string())]).is_ok()).count();
+    if moved > 0 {
+        // `specs/138a` §14.2 item 3: a retention cut raises the app cache's forget epoch.
+        crate::app_cache::raise_or_log(&crate::app_cache::ws_dir(ws_dir), crate::app_cache::Trigger::RetentionCut);
+    }
+    moved
 }
 
 /// The operator marked a note wrong (`specs/116` §3 item 3): it moves to `rejected/` and its fingerprint is remembered.

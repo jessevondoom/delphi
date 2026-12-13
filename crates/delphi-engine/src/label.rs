@@ -813,6 +813,13 @@ pub fn relabel(home: &Path, ws: &Path, kb: Option<&mut crate::kb::Kb>) -> Result
         out.rows = rows;
         out.rows_changed = changed;
     }
+    // `specs/138a` §14.2 item 3: a relabel can make a row private; the app's cache is wiped when anything changed.
+    if out.pages_changed > 0 {
+        crate::app_cache::raise_or_log(lib.root(), crate::app_cache::Trigger::MadePrivate);
+    }
+    if out.rows_changed > 0 {
+        crate::app_cache::raise_or_log(&crate::app_cache::ws_dir(ws), crate::app_cache::Trigger::MadePrivate);
+    }
     Ok(out)
 }
 
