@@ -333,6 +333,14 @@ fn main() {
     // `specs/109` §12.1 item 2: the release files compiled into this binary, so a host search can say whether a release file is the
     // text this binary shipped. Hashed only when a search first asks; it changes a label, never a tier.
     delphi_engine::host_labels::set_release_files(release_files);
+    // `specs/006` §3.1, erratum E1: a working folder that was deleted under a running host (a worktree removed and recreated)
+    // cannot be read; move to the folder the shell or host says it is (`$PWD`, then `$CLAUDE_PROJECT_DIR`) so every command resolves
+    // from where the operator is. With neither, `resolve_ws` refuses with a message instead of picking `default`.
+    if std::env::current_dir().is_err() {
+        if let Ok(d) = home::current_dir() {
+            let _ = std::env::set_current_dir(d);
+        }
+    }
     let args: Vec<String> = std::env::args().skip(1).collect();
     if args.first().map(|s| s.as_str()) != Some("__core") {
         if let Some(code) = help_requested(&args) {
@@ -941,7 +949,13 @@ fn cmd_init(args: &[String]) -> i32 {
 /// current directory.
 fn resolve_ws(cmd: &str, args: &[String]) -> Result<(PathBuf, home::Workspace), i32> {
     let home = home::delphi_home(flag(args, "--home").as_deref());
-    let cwd = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
+    let cwd = match cwd_for_resolution(args) {
+        Ok(d) => d,
+        Err(e) => {
+            eprintln!("delphi {}: {}", cmd, e);
+            return Err(2);
+        }
+    };
     let name = match home::resolve_workspace(&home, &cwd, flag(args, "--workspace")) {
         home::Resolve::Found(n) => n,
         home::Resolve::Ambiguous(v) => {
@@ -968,6 +982,17 @@ fn resolve_ws(cmd: &str, args: &[String]) -> Result<(PathBuf, home::Workspace), 
     Ok((home, ws))
 }
 
+/// The folder workspace resolution starts from (`specs/006` §3.1, erratum E1). A working folder that cannot be read, with no `$PWD`
+/// or `$CLAUDE_PROJECT_DIR` to stand in, is an error unless a workspace is named (`--workspace`, `DELPHI_WORKSPACE`), which needs no
+/// folder: it never falls through to "outside any git repo" and the `default` workspace.
+fn cwd_for_resolution(args: &[String]) -> Result<PathBuf, String> {
+    match home::current_dir() {
+        Ok(d) => Ok(d),
+        Err(_) if flag(args, "--workspace").is_some() || std::env::var_os("DELPHI_WORKSPACE").is_some() => Ok(PathBuf::from(".")),
+        Err(e) => Err(e),
+    }
+}
+
 /// The workspace for this folder as `resolve_ws` finds it, without a message; `None` when there is none.
 /// The operator's packs for the workspace of this folder, quietly (spec 106 §11 G2 item 2): `None` when no workspace is found.
 fn operator_packs(args: &[String]) -> Option<delphi_engine::mcp_packs::Packs> {
@@ -988,7 +1013,7 @@ fn inlined_dirs(host: &str, home: &std::path::Path) -> Vec<PathBuf> {
 
 fn resolve_ws_quiet(args: &[String]) -> Option<PathBuf> {
     let home = home::delphi_home(flag(args, "--home").as_deref());
-    let cwd = std::env::current_dir().ok()?;
+    let cwd = cwd_for_resolution(args).ok()?;
     let name = match home::resolve_workspace(&home, &cwd, flag(args, "--workspace")) {
         home::Resolve::Found(n) => n,
         home::Resolve::NoneRegistered(_) | home::Resolve::NotInGitRepo => start::DEFAULT_WORKSPACE.to_string(),
@@ -1255,7 +1280,7 @@ fn cmd_mcp(args: &[String]) -> i32 {
 /// that is refused (unknown host or role) is an error the operator must see.
 fn host_models(args: &[String], host: &str) -> Result<std::collections::BTreeMap<String, String>, String> {
     let home = home::delphi_home(flag(args, "--home").as_deref());
-    let cwd = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
+    let cwd = cwd_for_resolution(args)?;
     let name = match home::resolve_workspace(&home, &cwd, flag(args, "--workspace")) {
         home::Resolve::Found(n) => n,
         _ => start::DEFAULT_WORKSPACE.to_string(),
@@ -1861,7 +1886,13 @@ fn kb_health(home: &std::path::Path, ws_dir: &std::path::Path, args: &[String]) 
 /// Bare `delphi`: create what is missing (workspace, model access), then open the console.
 fn cmd_start(args: &[String]) -> i32 {
     let home = home::delphi_home(flag(args, "--home").as_deref());
-    let cwd = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
+    let cwd = match cwd_for_resolution(args) {
+        Ok(d) => d,
+        Err(e) => {
+            eprintln!("delphi: {}", e);
+            return 2;
+        }
+    };
     let on_terminal = unsafe { libc::isatty(0) == 1 && libc::isatty(1) == 1 };
     let interactive = on_terminal && !args.iter().any(|a| a == "--no-onboard") && std::env::var_os("DELPHI_NO_ONBOARD").is_none();
     let ws = match start::preflight(&home, &cwd, flag(args, "--workspace"), interactive) {
