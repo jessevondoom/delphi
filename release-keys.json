@@ -1,3 +1,5 @@
 {
-  "keys": []
+  "keys": [
+    { "kid": "did:key:z6MktKbSFGBmtsAn3uKbftd2ddkDnyFTQJTq1ryzZ21Fg3QL", "status": "active", "note": "release key, made by the operator 2026-12-12" }
+  ]
 }
