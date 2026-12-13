@@ -202,43 +202,43 @@
     },
     {
       "level": 3,
-      "line": 567,
+      "line": 571,
       "number": "11.5",
       "title": "Authority"
     },
     {
       "level": 3,
-      "line": 577,
+      "line": 581,
       "number": "11.6",
       "title": "Acceptance criteria"
     },
     {
       "level": 3,
-      "line": 660,
+      "line": 667,
       "number": "11.7",
       "title": "Slices"
     },
     {
       "level": 3,
-      "line": 676,
+      "line": 683,
       "number": "11.8",
       "title": "Decisions for the operator"
     },
     {
       "level": 3,
-      "line": 691,
+      "line": 698,
       "number": "11.9",
       "title": "Simpler alternative considered"
     },
     {
       "level": 3,
-      "line": 699,
+      "line": 706,
       "number": "11.10",
       "title": "Not verified"
     },
     {
       "level": 3,
-      "line": 712,
+      "line": 720,
       "number": "11.11",
       "title": "Reviews of 107-A3"
     }
@@ -246,7 +246,7 @@
   "schema_version": 1,
   "source": {
     "path": "specs/107-a-briefing-behind-the-orchestrator-mention-one-call-that-reads-the-task.md",
-    "sha256": "c18e33c02b82c1178a1ef20f5a8997009054d6da2f2e668bfa845c2a603873c1"
+    "sha256": "79bad8e3a413cadd05262bea208167bad9acd47ac10c7afbfe50a3a80364c430"
   },
   "source_status_at_hash": {
     "line": {
@@ -259,7 +259,7 @@
       },
       "text": "status: approved   # by the operator, 2026-11-13, in a host session (\"approve all your plans and suggestions and go\"). The approval was given to the plan this spec carries out (workstream 3: route the orchestrator mention to `request_help`, make `consult_orchestrator` read the task, fix the skill text) BEFORE this text was written; the operator has not read the text. Section 8 (2026-11-16) is an amendment written from the operator's words of that day; it takes effect when the operator merges its pull request."
     },
-    "sha256": "c18e33c02b82c1178a1ef20f5a8997009054d6da2f2e668bfa845c2a603873c1",
+    "sha256": "79bad8e3a413cadd05262bea208167bad9acd47ac10c7afbfe50a3a80364c430",
     "word": "approved"
   },
   "spec": {

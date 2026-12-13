@@ -334,7 +334,7 @@ The operator's words, 2026-12-12, verbatim:
    - **A change word:** a build verb of A2 (`build`, `implement`, `fix`, `refactor`, `add`, `write code`, `patch`, `migrate`) or one of `write`, `create`, `update`, `remove`, `delete`, `deploy`, `change`, `edit`, `rename`, `install`, `configure`, `prototype`, `migration`. The wider list is read only when the task has an inquiry signal. Without one, A2 is unchanged.
 
    **The order:**
-   1. **A given `kind` wins.** A given `mode` with a given `kind` other than `inquiry` is refused as `invalid arguments`. So is a `mode` outside `validate` and `teach`.
+   1. **A given `kind` wins.** A given `mode` with a given `kind` other than `inquiry` is refused as `invalid arguments`. So is a `mode` outside `validate` and `teach`. **A given `inquiry` never drops a gate:** when the task also has a path, a source file or a change word (the wider list above), the answer keeps `kind: "inquiry"` for the inquiry, sets `split: true`, and adds the `software` constraint and gate lines and done items for the change, with the note "the task also asks for a change: that part is software work; No Spec, No Build and the gates apply to it; split it into an inquiry and a build". The same holds for a host that passes `inquiry` on a claim phrase (OD-C9).
    2. **A path or a source file means `software`** (as today). A given `mode` is ignored, and the answer says so in `mode_ignored`: "the task names a path, so it is software; pass `kind: \"inquiry\"` to override".
    3. **An inquiry signal together with a change word means `software`.** A given `mode` is ignored, with the note "the task also asks for a change, so the build gate stays; pass `kind: \"inquiry\"` if it does not".
    4. **An inquiry signal means `inquiry`.**
@@ -467,16 +467,20 @@ input_schema:
     strands: {type: array, items: {type: string}, maxItems: 3, description: "Separable sub-questions, if already known; more than three only on the operator's word"}
 output_schema:
   type: object
-  required: ["mode", "sources", "challenge", "next_investigations"]
+  required: ["mode", "outcome", "sources", "challenge", "next_investigations"]
   properties:
     mode: {type: string, enum: [validate, teach]}
+    outcome: {type: string, enum: [complete, incomplete], description: "incomplete when the Verify or Challenge phase could not finish"}
+    incomplete_reason: {type: string, minLength: 1, description: "required when outcome is incomplete: which phase, and why"}
     verdicts: {type: array, minItems: 1, items: {type: object, required: [claim, verdict], properties: {claim: {type: string}, verdict: {type: string, enum: [supported, partly_supported, unsupported, refuted, open]}, weak_reading: {type: string}, strong_reading: {type: string}, best_reformulation: {type: string}, would_test: {type: string}}}}
     explainer: {type: string, minLength: 1, description: "teach mode: the layered explainer"}
     core_ideas: {type: array, items: {type: string}, description: "teach mode: the core ideas, each a claim for the Verify phase"}
-    challenge: {type: object, required: [steelman, objections], properties: {steelman: {type: string}, objections: {type: array, items: {type: object, required: [objection, rank, answer], properties: {objection: {type: string}, rank: {type: string, enum: [fatal, damaging, answerable]}, answer: {type: string}}}}}}
-    sources: {type: array, minItems: 1, items: {type: object, required: [ref, mark], properties: {ref: {type: string}, mark: {type: string, enum: [validator_checked, verified, from_memory, secondary], description: "validator_checked is advisory: not 040 §7.2 ratification; the entry stays noted"}, load_bearing: {type: boolean}}}}
+    challenge: {type: object, required: [steelman, objections], properties: {steelman: {type: string}, objections: {type: array, minItems: 1, items: {type: object, required: [objection, rank, answer], properties: {objection: {type: string}, rank: {type: string, enum: [fatal, damaging, answerable]}, answer: {type: string}}}}}}
+    sources: {type: array, minItems: 1, items: {type: object, required: [ref, mark], properties: {ref: {type: string}, mark: {type: string, enum: [validator_checked, verified, from_memory, secondary], description: "validator_checked is advisory: not 040 §7.2 ratification; the entry stays noted"}, load_bearing: {type: boolean}, check_result: {type: string, enum: [confirmed, weakened, contradicted, unreachable], description: "required on every load-bearing source: the Verify phase's result"}}, if: {properties: {load_bearing: {const: true}}, required: [load_bearing]}, then: {required: [check_result]}}, contains: {properties: {load_bearing: {const: true}}, required: [load_bearing]}}
     next_investigations: {type: array, items: {type: object, required: [question, type, role, brief], properties: {question: {type: string}, type: {type: string, enum: [detail, feasibility, design, strategy, experiment]}, role: {type: string}, brief: {type: string}}}}
   allOf:
+    - if: {properties: {outcome: {const: incomplete}}}
+      then: {required: ["incomplete_reason"]}
     - if: {properties: {mode: {const: validate}}}
       then: {required: ["verdicts"]}
     - if: {properties: {mode: {const: teach}}}
@@ -516,7 +520,7 @@ The body has these sections: When to use, Abstract, don't withhold, Who authoriz
       **None is dispatched without the operator.**
 
 3. **Who authorizes what** (§11.5 item 2):
-   - The operator's request for the inquiry authorizes the framing and Phases 2 to 5 on the host's own family: up to three scouts, one red-team and one validator. A `request_help` for an inside seat is covered too.
+   - The operator's request for the inquiry authorizes the framing and Phases 2 to 5 on the host's own family: up to three scouts, one red-team and one validator. A `request_help` for an inside seat is covered only when the seat that answers runs on the host's family. Consent is checked against the family that actually serves, after routing or substitution, whatever the seat's locus; an inside seat that resolves to another family needs the operator's yes like any foreign seat.
    - A seat on another family needs the operator's yes, or standing consent that covers it, as today.
    - Every follow-up is a proposal.
 
@@ -604,6 +608,7 @@ The amendment narrows behaviour and grants nothing new.
     - `mode: "teach"` with no kind and no path or change word gives `inquiry` / `teach`, `mode_inferred: false`;
     - `mode: "validate"` with a task naming `src/a.rs` gives `software` with `mode_ignored`;
     - `mode` with a change word in the task gives `software` with `mode_ignored`.
+  - **A given `inquiry` with a change:** `kind: "inquiry"` on "Is it true the lock order causes this? Fix the deadlock." gives `inquiry` with `split: true`, the software constraint and gate lines, and the gate done items; the same with a path. No explicit kind removes a gate that rule 2.3 or A2 would keep.
   - **Refused:** `mode` with `kind: "software"`, with `kind: "analysis"`, and with `kind: "document"`, each as `invalid arguments`. A `mode` of `"lecture"` is also refused. A given `kind` wins otherwise.
 
 - **AC-107A3-3 (K1).** The roster for `inquiry`:
@@ -640,9 +645,11 @@ The amendment narrows behaviour and grants nothing new.
   - Its output schema rejects:
     - a validate output without `verdicts`;
     - a teach output without `explainer`;
-    - any output without `sources` or `challenge`.
+    - any output without `sources` or `challenge`;
+    - an output with no source flagged `load_bearing`, a load-bearing source without `check_result`, or a challenge with no objections;
+    - an `incomplete` output without `incomplete_reason`.
 
-    These are three schema fixtures.
+    These are five schema fixtures. An output that cannot finish Verify or Challenge says `outcome: "incomplete"` rather than passing with empty evidence.
   - It holds the phases, §11.4 item 3, both briefs' required asks, both output shapes, the two definitions of load-bearing, and §11.3.
   - The four manifests carry the pointers of §11.4 item 7. The catalog, the worker files and the pack goldens are regenerated and match.
   - The pack-size tests pass, with the orchestrator's re-measured after A2-M1 (§11.7).
@@ -707,9 +714,22 @@ The amendment narrows behaviour and grants nothing new.
 - **Whether `validate_claims` (040 §19.2 item 4, V2) is built on `main`,** and whether the validator's locus is `inside` here. Where it is not built, the Verify phase uses V1. Where the locus is `inside`, the hand-on is `request_help`.
 - **107 A2-M1's final pack size.** S1 re-measures after it merges.
 - **The value of convergence across strands on one family.** It is recorded as a signal, not as independence.
+- **A2's vocabulary gap** (check-read P2-4): a change request with no build verb, path or inquiry signal ("rename the scheduler", "remove the legacy fallback") gives `analysis` under A2 today. A3 neither causes nor fixes it; it is a separate change to A2.
 - **The charter's role table** (GOVERNANCE.md §2) lists nine roles and has neither `validator` nor `advocate`. Both have manifests under `agents/`, and spec 040 is the validator's charter. This amendment uses both IDs and does not touch the charter, which is a gate-changing path. The gap is the operator's to close in its own change.
 
 ### 11.11 Reviews of 107-A3
+
+**Check-read of the revision** (head `41cf61e1`), 2026-12-12: ask t_0023, gpt-6.2-sol via copilot, strategist seat asked red-team questions (the red-team seat was not offered). Run by the spec 146 session on branch text extracted into pointer files, because diff mode failed with EAGAIN. Verdict: changes requested, **no P0**. It found both earlier P0s closed in the written rule.
+
+| Finding | Disposition | Reason |
+| :-- | :-- | :-- |
+| P1-1: an explicit `kind: "inquiry"` (as OD-C9 invites) on a mixed ask drops the build guidance A2 would give | Adopted | §11.2 item 2 rule 1: a given `inquiry` with a path or change word keeps the software constraint, gate lines and done items, with `split: true`; an AC-107A3-2 collision case. |
+| P1-2: "a `request_help` for an inside seat is covered" can waive foreign consent when the inside seat resolves to another family | Adopted | §11.4 item 3: consent is checked against the family that actually serves, after routing or substitution, whatever the locus. |
+| P1-3: an output with one secondary source, nothing load-bearing and no objections passes | Adopted | Schema: `outcome` (complete or incomplete, with a reason), at least one load-bearing source, `check_result` on each, at least one objection; two more fixtures in AC-107A3-7. |
+| P2-4: "rename the scheduler" with no inquiry signal already gives `analysis` under A2 | Noted | Pre-existing in A2, not an A3 regression (§11.10). Tracked separately. |
+| P2-5: one live run covers no substitution, and marker absence does not prove abstraction | Noted | AC-107A3-9 stays advice. Where the host allows it, the live run forces one substituted seat and reads its brief for identifying combinations; a transcript it cannot read is reported unverified. |
+
+**The first reads** follow.
 
 Two cross-family red-team reads of the draft (PR #1154, head `e4309e3d`), 2026-12-12. Both found a P0 on the same point, the personal premise in briefs (§11.3).
 - **Read t_0008:** gemini-4-argon via copilot, strategist seat asked red-team questions. Verdict: changes.
