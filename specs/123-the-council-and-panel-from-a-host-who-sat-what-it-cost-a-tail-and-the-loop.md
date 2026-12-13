@@ -4,7 +4,7 @@ title: "123: The Council and the Panel from a host: who sat, what it cost, a tai
 author: architect
 timestamp: 2026-11-16T00:00:00Z
 status: approved   # Section 15 (2026-11-17) is an amendment written from the operator's answers to section 12; it takes effect when the operator merges its pull request. By the operator, 2026-11-16, in a host session: "yeah build it in a branch and target fewer independent PRs to make merging easier", said of a ranked list of sixteen changes that was shown to them, after "i like the council/panel split as it stands today. im curious about the experience of both really". The approval was given to the list BEFORE this text was written; the operator has not read the text. It takes effect when the operator merges the pull request that carries it. Items of the list that are not builds (a live check, an experiment, two policy questions) are in section 10, not built.
-approved_by: operator (2026-11-16, in advance, on the list)
+approved_by: "operator (2026-11-16, in advance, on the list); §18 on 2026-12-13 (PR #1177, at 434079bf5ab2, \"approve 1177 at 434079bf5ab2, waiving the read, and merge it\"; cross-family read waived by the operator)"
 governed_by: "GOVERNANCE.md"
 review_rubric: "REVIEW.md"
 source_type: internal_generated
@@ -191,7 +191,7 @@ Two defects found in a review of 2026-11-20 (D5, D6). Neither widens what a host
 
 ## 18. Amendment (2026-12-13): records carry no home folder
 
-**Status: draft.** From the operator, 2026-12-13, about `delphi doctor` reporting 103 absolute home paths in host Council records: "yes please clean up the doctor failures and look into the paths", then "yes start builders on the five fixes". The build found no approved text that requires this, so it is written here.
+**Status: approved** (operator, 2026-12-13, at 434079bf5ab2; the cross-family read waived by the operator). From the operator, 2026-12-13, about `delphi doctor` reporting 103 absolute home paths in host Council records: "yes please clean up the doctor failures and look into the paths", then "yes start builders on the five fixes". The build found no approved text that requires this, so it is written here.
 
 ### 18.1 Found
 
