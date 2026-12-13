@@ -34,8 +34,13 @@ pub const PRIVATE_READS: &[&str] = &["history", "notes", "decision", "export", "
 /// How a view's rows are judged before it goes to disk.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Policy {
-    /// The narrator-scope reads and the knowledge base: kept in full, except a row the daemon flags `cache_private: true`.
+    /// The knowledge base and `pages.links`: kept in full, except a row the daemon flags `cache_private: true`.
     Public,
+    /// The narrator-scope reads the daemon flags row by row (`observe.state`, `observe.snapshot`, `approval.list`, `session.snapshot`,
+    /// `app.owed_list`, `usage.get`): a row flagged `cache_private: true`, or one with words ([`STRUCT_KEYS`]) and no flag, is private; a
+    /// private row keeps its non-text fields, its ids hashed. The top level is no row: its fields with words are dropped when the daemon
+    /// lists them in `cache_private_keys`, and all of them when it lists nothing (fail closed).
+    Rows,
     /// The encyclopedia's reads (K1): a row with a title or a body is kept only when the daemon flags it `cache_private: false`, or a
     /// row around it is; a row with no flag is private (fail closed).
     PerRow,
@@ -51,6 +56,7 @@ pub fn policy(key: &str) -> Policy {
         // `pages.links` gives slugs only and carries no flag (K1's note): public metadata.
         (Some("ency"), Some("pages.links")) => Policy::Public,
         (Some("ency"), _) => Policy::PerRow,
+        (Some("read"), Some("state" | "snapshot" | "approvals" | "session" | "owed" | "usage")) => Policy::Rows,
         _ => Policy::Public,
     }
 }
@@ -62,6 +68,42 @@ pub fn view_key(kind: &str, read: &str, arg: &Value) -> String {
         Value::Object(m) if m.is_empty() => format!("{kind}:{read}"),
         a => format!("{kind}:{read}:{a}"),
     }
+}
+
+/// String fields that name, count, time or route a row, never words: the daemon's list (`crates/delphi-engine/src/app_cache.rs`,
+/// `STRUCT_KEYS`), which it flags rows by. Any other string field, or array holding a string, is words.
+pub const STRUCT_KEYS: &[&str] = &[
+    "id", "task_id", "approval_id", "mission_id", "mission", "session", "role", "agent", "state", "status", "kind", "type", "flow", "model",
+    "model_id", "endpoint", "endpoint_id", "family", "tier", "default_tier", "requested_tier", "model_tier", "phase", "tool", "timestamp", "at",
+    "since", "created", "updated", "time", "by", "from", "to", "source", "target", "pool_slot", "parent", "sha", "hash", "payload_blake3",
+    "output_blake3", "resolution", "mode", "scope", "version", "branch", "merge", "trace_id", "span_id", "parent_span_id", "access_path",
+    "enabled_agents", "interactive_agents", "forbidden_agents", "tasks", "task", "after", "attempts", "bundle_agent", "default_view",
+    "pace_mode",
+];
+
+/// The fields of a private row that hold a daemon id or a hash of its text: written only as their opaque id.
+const ID_KEYS: &[&str] = &["id", "task_id", "approval_id", "session", "parent", "task", "trace_id", "span_id", "parent_span_id", "sha", "hash", "payload_blake3", "output_blake3"];
+
+fn words(k: &str, v: &Value) -> bool {
+    !STRUCT_KEYS.contains(&k) && (v.is_string() || v.as_array().is_some_and(|a| a.iter().any(Value::is_string)))
+}
+
+/// A private row of a [`Policy::Rows`] read as it goes to disk: its non-text fields, each id as its opaque id, and the placeholder's
+/// own fields. Nested objects and arrays are dropped (they may hold words).
+fn row_placeholder(salt: &[u8; 32], kind: &str, row: &Map<String, Value>) -> Value {
+    let mut out = placeholder(salt, kind, row).as_object().cloned().unwrap_or_default();
+    for (k, v) in row {
+        if k == "cache_private" || words(k, v) || v.is_object() || v.is_array() {
+            continue;
+        }
+        let kept = match v.as_str() {
+            Some(s) if ID_KEYS.contains(&k.as_str()) => Value::String(opaque(salt, s)),
+            _ => v.clone(),
+        };
+        out.entry(k.clone()).or_insert(kept);
+    }
+    out.insert("cache_private".into(), Value::Bool(true));
+    Value::Object(out)
 }
 
 /// Fields that hold a row's words: a row with one of them and no flag is private under [`Policy::PerRow`].
@@ -106,11 +148,61 @@ pub fn scrub(salt: &[u8; 32], key: &str, view: &Value) -> (Value, bool) {
             m.insert("kind".into(), Value::String(read.to_string()));
             (placeholder(salt, read, &m), true)
         }
+        Policy::Rows => {
+            let mut private = false;
+            let out = match view {
+                Value::Object(top) => {
+                    // The top level's own words: those the daemon listed, or all of them when it listed nothing.
+                    let listed: Option<Vec<&str>> = top.get("cache_private_keys").and_then(Value::as_array).map(|a| a.iter().filter_map(Value::as_str).collect());
+                    let mut out = Map::new();
+                    for (k, v) in top {
+                        if words(k, v) && listed.as_ref().is_none_or(|l| l.contains(&k.as_str())) {
+                            private = true;
+                            continue;
+                        }
+                        out.insert(k.clone(), rows(salt, read, v, false, &mut private));
+                    }
+                    Value::Object(out)
+                }
+                other => rows(salt, read, other, false, &mut private),
+            };
+            (out, private)
+        }
         p => {
             let mut private = false;
             let out = walk(salt, read, view, p == Policy::PerRow, false, &mut private);
             (out, private)
         }
+    }
+}
+
+/// [`Policy::Rows`] below the top: a flagged or unflagged-with-words row is private; in a map of rows (every value an object), a private
+/// row's key (its daemon id) is written as its opaque id.
+fn rows(salt: &[u8; 32], kind: &str, v: &Value, covered: bool, private: &mut bool) -> Value {
+    let is_private = |m: &Map<String, Value>| match m.get("cache_private").and_then(Value::as_bool) {
+        Some(f) => f,
+        // No flag (a daemon from before the flags): a row with words, or naming a task or a card, is private (fail closed).
+        None => !covered && (m.iter().any(|(k, x)| words(k, x)) || m.contains_key("task_id") || m.contains_key("approval_id")),
+    };
+    match v {
+        Value::Object(m) => {
+            if is_private(m) {
+                *private = true;
+                return row_placeholder(salt, kind, m);
+            }
+            let covered = covered || m.get("cache_private").and_then(Value::as_bool) == Some(false);
+            let map_of_rows = !m.is_empty() && m.values().all(Value::is_object);
+            m.iter()
+                .map(|(k, x)| {
+                    let shown = rows(salt, kind, x, covered, private);
+                    let key = if map_of_rows && shown.get("private_ref").is_some() { opaque(salt, k) } else { k.clone() };
+                    (key, shown)
+                })
+                .collect::<Map<String, Value>>()
+                .into()
+        }
+        Value::Array(a) => Value::Array(a.iter().map(|x| rows(salt, kind, x, covered, private)).collect()),
+        other => other.clone(),
     }
 }
 

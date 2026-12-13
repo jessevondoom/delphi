@@ -192,6 +192,91 @@ pub fn flag(label: &Label, marks: &Marks, mission: Option<&str>) -> bool {
     private_label(label) || mission.is_some_and(|m| marks.session(m))
 }
 
+/// String fields that name, count, time or route a row, never words a task, an agent or the operator wrote (§14.2 item 2; slice K2, for the
+/// narrator-scope reads the app caches). Any other string field, or array holding a string, is words. The app's cache keeps the same list
+/// (`app/src-tauri/src/cache.rs`, `STRUCT_KEYS`; its tests compare the two): an object with words and no flag is private there.
+pub const STRUCT_KEYS: &[&str] = &[
+    "id", "task_id", "approval_id", "mission_id", "mission", "session", "role", "agent", "state", "status", "kind", "type", "flow", "model",
+    "model_id", "endpoint", "endpoint_id", "family", "tier", "default_tier", "requested_tier", "model_tier", "phase", "tool", "timestamp", "at",
+    "since", "created", "updated", "time", "by", "from", "to", "source", "target", "pool_slot", "parent", "sha", "hash", "payload_blake3",
+    "output_blake3", "resolution", "mode", "scope", "version", "branch", "merge", "trace_id", "span_id", "parent_span_id", "access_path",
+    "enabled_agents", "interactive_agents", "forbidden_agents", "tasks", "task", "after", "attempts", "bundle_agent", "default_view",
+    "pace_mode",
+];
+
+/// The narrator-scope reads the app caches whose rows are flagged here (§14.2 item 2; slice K2).
+pub const FLAGGED_READS: &[&str] = &["observe.state", "observe.snapshot", "approval.list", "session.snapshot", "app.owed_list", "usage.get"];
+
+fn words(k: &str, v: &Value) -> bool {
+    !STRUCT_KEYS.contains(&k) && (v.is_string() || v.as_array().is_some_and(|a| a.iter().any(Value::is_string)))
+}
+
+/// Does a row carry a label that makes it private (a `personal`, `confidential` or `text_held` trait, or a `private` label)?
+fn labelled(m: &serde_json::Map<String, Value>) -> bool {
+    const WORDS: [&str; 5] = ["private", "personal", "confidential", "text_held", "library_private"];
+    let has = |v: &Value| v.as_str().is_some_and(|s| WORDS.contains(&s)) || v.as_array().is_some_and(|a| a.iter().any(|x| x.as_str().is_some_and(|s| WORDS.contains(&s))));
+    ["label", "labels", "traits", "marks"].iter().any(|k| m.get(*k).is_some_and(has))
+}
+
+/// Flag the rows of a narrator-scope reply the app caches (§14.2 item 2; slice K2): every object below the top with words, or naming a
+/// task or a card, gets
+/// `cache_private`, true when its text came from a task (or session) holding the private-read mark of `specs/103` §4.1 (by the task it or
+/// a row around it names, with the task's recorded ancestors and its session, [`crate::private_read::task_scope`]; a card by
+/// [`crate::private_read::card_withheld`]), when it names no task and any task of `mission` holds the mark ([`Marks::session`]), or when it
+/// carries a private label. A mark record that cannot be read is a mark (fail closed). Non-text fields stay, so the app still draws the
+/// structure; a private row's fields below it are not flagged again. The top level's own fields with words are listed in
+/// `cache_private_keys` when private, since they belong to no row. Reads only.
+pub fn flag_rows(ws: &Path, mission: Option<&str>, reply: &mut Value) {
+    let session = match mission {
+        Some(m) => Marks::of(ws).session(m),
+        None => true,
+    };
+    let Value::Object(top) = reply else { return };
+    let private_keys: Vec<String> = if session { top.iter().filter(|(k, v)| words(k, v)).map(|(k, _)| k.clone()).collect() } else { Vec::new() };
+    for (k, v) in top.iter_mut() {
+        walk(ws, mission, session, v, None, k == "tasks");
+    }
+    top.insert("cache_private_keys".into(), json!(private_keys));
+}
+
+/// Flag an array reply (`approval.list`): each card is a row.
+pub fn flag_list(ws: &Path, mission: Option<&str>, reply: &mut Value) {
+    let session = mission.map(|m| Marks::of(ws).session(m)).unwrap_or(true);
+    walk(ws, mission, session, reply, None, false);
+}
+
+fn walk(ws: &Path, mission: Option<&str>, session: bool, v: &mut Value, task: Option<String>, task_map: bool) {
+    match v {
+        Value::Object(m) => {
+            let task = m.get("task_id").and_then(Value::as_str).filter(|t| !t.is_empty()).map(str::to_string).or(task);
+            // A row with words, or one that names a task or a card (its ids are a private row's daemon ids when it is private).
+            if m.iter().any(|(k, x)| words(k, x)) || m.contains_key("task_id") || m.contains_key("approval_id") {
+                let card = m.get("approval_id").and_then(Value::as_str).is_some_and(|id| crate::private_read::card_withheld(ws, id, task.as_deref().unwrap_or("")));
+                let by_task = match &task {
+                    Some(t) => !crate::private_read::stream_text_can_go(&crate::private_read::task_scope(ws, mission, t).state),
+                    None => session,
+                };
+                let private = labelled(m) || card || by_task;
+                m.insert("cache_private".into(), json!(private));
+                if private {
+                    return;
+                }
+            }
+            for (k, x) in m.iter_mut() {
+                // The entries of a map of tasks are named by their task id.
+                let t = if task_map { Some(k.clone()) } else { task.clone() };
+                walk(ws, mission, session, x, t, k == "tasks" && x.is_object());
+            }
+        }
+        Value::Array(a) => {
+            for x in a {
+                walk(ws, mission, session, x, task.clone(), false);
+            }
+        }
+        _ => {}
+    }
+}
+
 #[cfg(test)]
 #[path = "app_cache_tests.rs"]
 mod tests;

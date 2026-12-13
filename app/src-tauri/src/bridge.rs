@@ -1581,7 +1581,7 @@ mod tests {
         // What an earlier run kept.
         let earlier = crate::cache::AppCache::new(Some(root.clone()));
         earlier.select(ws, Some(&crate::cache::key_id(&key::public_hex(&seed))));
-        earlier.put("read:state", &json!({"forget_epoch": 3, "tasks": {"t1": {"prompt": "kept from the last run"}}}));
+        earlier.put("read:state", &json!({"forget_epoch": 3, "cache_private_keys": [], "tasks": {"t1": {"prompt": "kept from the last run", "cache_private": false}}}));
         drop(earlier);
 
         let (tx, rx) = mpsc::channel();

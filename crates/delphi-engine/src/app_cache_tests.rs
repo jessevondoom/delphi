@@ -185,3 +185,28 @@ fn spec_138a_ac_23_a_session_is_marked_by_its_tasks_and_by_a_record_that_cannot_
     std::fs::write(crate::private_read::dir(&fx.ws).join("m3__t_0001.json"), b"{damaged").unwrap();
     assert!(Marks::of(&fx.ws).session("m3"), "an unreadable record of the session holds it");
 }
+
+/// `specs/138a` AC-21 (slice K2): a card of `approval.list` raised by a private-read task is flagged private by the relay's own test
+/// (`private_read::card_withheld`); a card of another task is not; and a card with words and no task is held by the session's mark.
+#[test]
+fn spec_138a_ac_21_approval_cards_of_a_private_read_task_are_flagged() {
+    let d = tempfile::tempdir().unwrap();
+    let ws = d.path();
+    crate::private_read::mark(ws, &crate::private_read::task_key("m1", "t_0001"), "e1", 1).unwrap();
+    let mut list = serde_json::json!([
+        {"approval_id": "ap_1", "task_id": "t_0001", "summary": "K2PRIV-card", "tool": "shell"},
+        {"approval_id": "ap_2", "task_id": "t_0002", "summary": "a public card", "tool": "shell"},
+        {"approval_id": "ap_3", "summary": "no task named"}
+    ]);
+    super::flag_list(ws, Some("m1"), &mut list);
+    assert_eq!(list[0]["cache_private"], true);
+    assert_eq!(list[1]["cache_private"], false);
+    assert_eq!(list[2]["cache_private"], true, "no task: the session (m1) holds a mark");
+    let mut other = serde_json::json!([{"approval_id": "ap_3", "summary": "no task named"}]);
+    super::flag_list(ws, Some("m2"), &mut other);
+    assert_eq!(other[0]["cache_private"], false, "a session with no mark");
+    // A labelled row is private whoever wrote it.
+    let mut labelled = serde_json::json!({"rows": [{"id": "r1", "text": "x", "traits": ["confidential"]}]});
+    super::flag_rows(ws, Some("m2"), &mut labelled);
+    assert_eq!(labelled["rows"][0]["cache_private"], true);
+}

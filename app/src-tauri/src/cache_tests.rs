@@ -46,7 +46,7 @@ fn private_session(c: &AppCache) -> (Vec<&'static str>, Vec<&'static str>) {
     c.put(&view_key("ency", "pages.get", &json!({"slug": "K2ID-argslug"})), &json!({"slug": "K2ID-argslug", "title": "K2TITLE-argpage", "body": "K2BODY-argpage", "cache_private": true}));
     c.put(&view_key("ency", "library.claim", &json!({"id": "c1"})), &json!({"claim": {"text": "K2PUBLIC-claim"}, "sources": [{"id": "K2ID-src", "title": "K2TITLE-src", "cache_private": true}], "cache_private": false}));
     c.put(&view_key("private", "history", &json!({})), &json!({"records": [{"id": "K2ID-hist", "text": "K2BODY-history"}]}));
-    c.put("read:state", &json!({"forget_epoch": 1, "agents": {}, "tasks": {"t1": {"prompt": "K2PUBLIC-prompt"}}, "approvals": {"ap_x": {"summary": "K2TITLE-flagged-card", "cache_private": true}}}));
+    c.put("read:state", &json!({"forget_epoch": 1, "cache_private_keys": [], "agents": {}, "tasks": {"t1": {"prompt": "K2PUBLIC-prompt", "cache_private": false}}, "approvals": {"ap_x": {"summary": "K2TITLE-flagged-card", "cache_private": true}}}));
     let never = vec![
         "K2ID-private", "K2TITLE-private", "K2BODY-private", "K2ID-personal", "K2TITLE-personal", "K2ID-confidential", "K2TITLE-confidential",
         "K2ID-textheld", "K2TITLE-textheld", "K2BODY-textheld", "K2ID-marktask", "K2TITLE-marktask", "K2ID-unflagged", "K2TITLE-unflagged",
@@ -101,7 +101,7 @@ fn spec_138a_ac_21_a_byte_scan_of_the_cache_folder_finds_no_private_title_body_o
 fn spec_138a_ac_21_the_file_is_opened_with_secure_delete_and_its_wal_is_truncated_after_each_write() {
     let t = tempfile::tempdir().unwrap();
     let c = cache_in(t.path());
-    c.put("read:snapshot", &json!({"events": [{"type": "task.output", "payload": {"text": "K2PUBLIC-old"}}]}));
+    c.put("read:snapshot", &json!({"events": [{"type": "task.output", "payload": {"text": "K2PUBLIC-old", "cache_private": false}}]}));
     c.put("read:snapshot", &json!({"events": []}));
     let dir = c.folder(WS).unwrap();
     let wal = dir.join(format!("{KEY}.sqlite-wal"));
@@ -131,7 +131,7 @@ fn spec_138a_ac_22_a_cold_start_with_no_daemon_draws_from_the_cache_with_private
     let c = cache_in(t.path());
     private_session(&c);
     c.put("read:snapshot", &json!({"events": [{"type": "task.output", "seq": 4}]}));
-    c.put("read:approvals", &json!([{"approval_id": "ap_1", "payload_blake3": "h1"}]));
+    c.put("read:approvals", &json!([{"approval_id": "ap_1", "payload_blake3": "h1", "cache_private": false}]));
     drop(c);
     // A new process: nothing in memory, the daemon not reachable.
     let c = AppCache::new(Some(t.path().to_path_buf()));
@@ -142,7 +142,8 @@ fn spec_138a_ac_22_a_cold_start_with_no_daemon_draws_from_the_cache_with_private
     assert_eq!(drawn["state"]["tasks"]["t1"]["prompt"], "K2PUBLIC-prompt");
     assert_eq!(drawn["snapshot"]["events"][0]["seq"], 4);
     assert_eq!(drawn["approvals"][0]["approval_id"], "ap_1");
-    assert!(drawn["state"]["approvals"]["ap_x"]["private_ref"].is_string(), "a flagged row is a placeholder: {}", drawn["state"]);
+    let card = drawn["state"]["approvals"].as_object().unwrap().values().next().unwrap().clone();
+    assert!(card["private_ref"].is_string(), "a flagged row is a placeholder: {}", drawn["state"]);
     let page = c.get(&view_key("ency", "pages.list", &json!({}))).unwrap();
     assert!(page["pages"][1]["private_ref"].is_string() && page["pages"][1].get("title").is_none());
     // A private read is a placeholder as a whole: the bridge says PRIVATE_WORDS for it.
@@ -222,7 +223,9 @@ fn spec_138a_ac_25_unpair_rotation_and_removal_each_leave_no_cache_folder_for_th
 
 #[test]
 fn the_policy_of_each_kind_of_view() {
-    assert_eq!(policy("read:state"), Policy::Public);
+    for r in ["state", "snapshot", "approvals", "session", "owed", "usage"] {
+        assert_eq!(policy(&format!("read:{r}")), Policy::Rows, "{r}");
+    }
     assert_eq!(policy("kb:/v1/search?q=x"), Policy::Public);
     assert_eq!(policy("ency:pages.links:{\"slug\":\"x\"}"), Policy::Public);
     assert_eq!(policy("ency:pages.get:{\"slug\":\"x\"}"), Policy::PerRow);
@@ -240,14 +243,14 @@ fn spec_138a_ac_24_a3_an_act_on_a_cached_row_whose_daemon_hash_changed_is_refuse
     let t = tempfile::tempdir().unwrap();
     let c = cache_in(t.path());
     c.put("read:state", &json!({"forget_epoch": 1}));
-    c.put("read:approvals", &json!([{"approval_id": "ap_1", "payload_blake3": H1, "timeout_secs": 60}]));
+    c.put("read:approvals", &json!([{"approval_id": "ap_1", "payload_blake3": H1, "timeout_secs": 60, "cache_private": false}]));
     drop(c);
     // The next start draws the card as the cache holds it.
     let c = cache_in(t.path());
     let drawn = c.first_draw(None);
     assert_eq!(drawn["approvals"][0]["payload_blake3"], H1);
     // The daemon changed the card meanwhile: the act's nonce is issued only after the daemon is read again, and it is not.
-    let live = json!([{"approval_id": "ap_1", "payload_blake3": H2, "timeout_secs": 60}]);
+    let live = json!([{"approval_id": "ap_1", "payload_blake3": H2, "timeout_secs": 60, "cache_private": false}]);
     let nonces = crate::nonce::Nonces::new();
     let refused = crate::nonce::issue_for(&nonces, &json!({"id": "ap_1", "hash": H1}), false, |_| Ok(live.clone()), &std::time::Instant::now);
     assert!(refused.as_ref().is_err_and(|e| e.contains("changed")), "{refused:?}");
@@ -263,4 +266,71 @@ fn spec_138a_ac_24_a3_an_act_on_a_cached_row_whose_daemon_hash_changed_is_refuse
     assert!(!read_list.contains("kept(") && !read_list.contains("cache"), "{read_list}");
     let issue = lib.split("fn issue_nonce(").nth(1).and_then(|s| s.split("\n}\n").next()).unwrap();
     assert!(!issue.contains("kept(") && !issue.contains("cache"), "{issue}");
+}
+
+/// The daemon's list of the string fields that are no words is the cache's: the two judge a row by the same fields.
+#[test]
+fn spec_138a_ac_21_the_cache_and_the_daemon_judge_words_by_the_same_fields() {
+    let daemon = include_str!("../../../crates/delphi-engine/src/app_cache.rs");
+    let list = |src: &str| -> Vec<String> {
+        let body = src.split("pub const STRUCT_KEYS: &[&str] = &[").nth(1).and_then(|r| r.split("];").next()).expect("STRUCT_KEYS");
+        body.split(',').map(|x| x.trim().trim_matches('"').to_string()).filter(|x| !x.is_empty()).collect()
+    };
+    assert_eq!(list(daemon), STRUCT_KEYS.iter().map(|s| s.to_string()).collect::<Vec<_>>());
+    assert_eq!(list(include_str!("cache.rs")), list(daemon));
+}
+
+/// `specs/138a` AC-21 for the narrator-scope reads (slice K2, after the architect's read of #1205): a private-read task's prompt and
+/// output, an approval summary it raised and its events' text, as the daemon flags them, leave none of their text or daemon ids on disk;
+/// the rows keep their structure for a cold start (AC-22); and a reply from a daemon with no flags keeps no words at all (fail closed).
+#[test]
+fn spec_138a_ac_21_a_private_read_tasks_prompt_card_and_event_text_never_reach_the_disk() {
+    let t = tempfile::tempdir().unwrap();
+    let c = cache_in(t.path());
+    c.put("read:state", &json!({
+        "forget_epoch": 1, "mission_id": "m1", "pace_mode": "frugal",
+        "cache_private_keys": ["narrative"],
+        "narrative": ["t_0001 started (scout): K2PRIV-narrative"],
+        "tasks": {
+            "t_0001": {"id": "t_0001", "flow": "scout", "prompt": "K2PRIV-prompt", "output": "K2PRIV-output", "status": "running", "output_blake3": "K2PRIVHASH", "started_ms": 5, "cache_private": true},
+            "t_0002": {"id": "t_0002", "flow": "builder", "prompt": "K2PUB-prompt", "status": "done", "cache_private": false}
+        },
+        "approvals": {"ap_k2": {"role": "scout", "summary": "K2PRIV-summary", "since_ms": 9, "task_id": "t_0001", "cache_private": true}},
+        "pending_approvals": {"ap_k2": "K2PRIV-pending", "cache_private": true},
+        "agents": {"scout": {"role": "scout", "state": "waiting on you", "task_id": "t_0001", "cache_private": true}}
+    }));
+    c.put("read:snapshot", &json!({"mission_id": "m1", "cache_private_keys": [], "events": [
+        {"type": "task.output", "seq": 3, "task_id": "t_0001", "timestamp": "2026-12-13T10:00:00Z", "payload": {"text": "K2PRIV-event"}, "cache_private": true},
+        {"type": "task.created", "seq": 4, "task_id": "t_0002", "payload": {"prompt": "K2PUB-event", "cache_private": false}, "cache_private": false}
+    ]}));
+    c.put("read:approvals", &json!([
+        {"approval_id": "ap_k2", "task_id": "t_0001", "summary": "K2PRIV-card", "tool": "shell", "cache_private": true},
+        {"approval_id": "ap_pub", "task_id": "t_0002", "summary": "K2PUB-card", "cache_private": false}
+    ]));
+    let dir = c.folder(WS).unwrap();
+    let never = ["K2PRIV-narrative", "K2PRIV-prompt", "K2PRIV-output", "K2PRIVHASH", "K2PRIV-summary", "K2PRIV-pending", "K2PRIV-event", "K2PRIV-card", "t_0001", "ap_k2"];
+    assert!(scan(&dir, &never).is_empty(), "{:?}", scan(&dir, &never));
+    let public = ["K2PUB-prompt", "K2PUB-event", "K2PUB-card", "t_0002", "ap_pub"];
+    assert_eq!(scan(&dir, &public).len(), public.len(), "the public rows are kept in full");
+    // A cold start draws the structure: the private task is a row, with its state and time, under an opaque key.
+    drop(c);
+    let c = cache_in(t.path());
+    let st = c.get("read:state").unwrap();
+    let tasks = st["tasks"].as_object().unwrap();
+    assert_eq!(tasks.len(), 2);
+    let private = tasks.iter().find(|(k, _)| k.as_str() != "t_0002").map(|(_, v)| v).unwrap();
+    assert_eq!((private["status"].clone(), private["flow"].clone(), private["started_ms"].clone()), (json!("running"), json!("scout"), json!(5)));
+    assert!(private["private_ref"].is_string() && private.get("prompt").is_none());
+    assert_eq!(st["approvals"].as_object().unwrap().len(), 1, "the card still counts");
+    assert_eq!((st["mission_id"].clone(), st["pace_mode"].clone()), (json!("m1"), json!("frugal")), "unlisted top-level fields stay");
+    let ev = c.get("read:snapshot").unwrap();
+    assert_eq!((ev["events"][0]["type"].clone(), ev["events"][0]["seq"].clone()), (json!("task.output"), json!(3)));
+    // A daemon that flags nothing: no words are kept, at the top or in a row.
+    let old = tempfile::tempdir().unwrap();
+    let c = cache_in(old.path());
+    c.put("read:state", &json!({"forget_epoch": 1, "narrative": ["K2OLD-narrative"], "tasks": {"t_0009": {"id": "t_0009", "prompt": "K2OLD-prompt", "status": "done"}}}));
+    c.put("read:approvals", &json!([{"approval_id": "ap_9", "task_id": "t_0009", "payload_blake3": "K2OLDHASH"}]));
+    let dir = c.folder(WS).unwrap();
+    let old_needles = ["K2OLD-narrative", "K2OLD-prompt", "t_0009", "ap_9", "K2OLDHASH"];
+    assert!(scan(&dir, &old_needles).is_empty(), "{:?}", scan(&dir, &old_needles));
 }
