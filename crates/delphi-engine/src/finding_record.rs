@@ -745,6 +745,18 @@ mod tests {
         assert!(resolve_in_root(None, "src/lib.rs", None).unwrap_err().contains("not in a registered project"));
     }
 
+    // The file `record_finding` writes passes the provenance check of a finding's path, from inside the daemon and from a host.
+    #[test]
+    fn a_rendered_finding_passes_the_finding_frontmatter_check() {
+        let f = finding(sample()).unwrap();
+        for (author, tier) in [("investigator", Tier::L5), ("host:antigravity-client/unknown", Tier::L0)] {
+            let m = Meta { author, role: "investigator", mission: "m1", now: "2026-11-14T00:00:00Z", tier };
+            let text = render(&f, &m, "m1/q", None).unwrap();
+            let fm = crate::frontmatter::parse(&text).unwrap().frontmatter.unwrap();
+            assert!(crate::frontmatter::check_finding_provenance(&fm).is_empty(), "{author}: {:?}", crate::frontmatter::check_finding_provenance(&fm));
+        }
+    }
+
     #[test]
     fn a_finding_is_written_active_labelled_and_at_most_at_the_writers_tier() {
         let (_t, ws) = ws();
