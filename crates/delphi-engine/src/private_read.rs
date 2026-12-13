@@ -423,6 +423,8 @@ pub fn mark(ws_dir: &Path, key: &str, entry_id: &str, now: i64) -> Result<bool, 
         c.keys_marked += 1;
     }
     write_counter(ws_dir, &c)?;
+    // `specs/138a` §14.2 items 2 and 3: what this task wrote is private from now on, so the app's cache of it is wiped.
+    crate::app_cache::raise_or_log(&crate::app_cache::ws_dir(ws_dir), crate::app_cache::Trigger::MadePrivate);
     Ok(true)
 }
 

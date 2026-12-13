@@ -343,7 +343,7 @@ impl Library {
         h.finalize().iter().take(KEY_LEN / 2).map(|b| format!("{:02x}", b)).collect()
     }
 
-    fn read_side(&self, key: &str) -> Option<Value> {
+    pub(crate) fn read_side(&self, key: &str) -> Option<Value> {
         if !valid_key(key) {
             return None;
         }

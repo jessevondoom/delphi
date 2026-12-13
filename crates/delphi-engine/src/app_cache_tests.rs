@@ -1,0 +1,187 @@
+//! `specs/138a` AC-23, the daemon's side (slice K1): the forget epoch rises on each of its four triggers and is read back from disk, and
+//! each encyclopedia row carries the private flag of §14.2 item 2.
+
+use super::*;
+use crate::egress::sink_d_tests::Fx;
+use crate::handling::{self, Handling, Trait};
+use crate::library::{AddOpts, Budgets, Library};
+use std::path::Path;
+
+fn epoch_at(dir: &Path) -> (u64, String) {
+    let v: Value = serde_json::from_slice(&std::fs::read(dir.join(EPOCH_FILE)).unwrap_or_else(|_| b"{\"epoch\":0}".to_vec())).unwrap();
+    (v["epoch"].as_u64().unwrap(), v["last"].as_str().unwrap_or("").to_string())
+}
+
+/// A capture held in the text cache, written as the library keeps one (as `library_private`'s own tests write it). Returns its id.
+fn fetched(lib: &Library, n: u32) -> String {
+    use sha2::{Digest, Sha256};
+    let hex = |b: &[u8]| Sha256::digest(b).iter().map(|x| format!("{x:02x}")).collect::<String>();
+    let id = format!("tide-{n}");
+    let dir = lib.source_dir(&id);
+    std::fs::create_dir_all(&dir).unwrap();
+    let (raw, text) = (vec![b'r'; 2048], "The tide turns twice a day, as the harbour master logs it.".repeat(40));
+    let when = delphi_core::time::format_unix_millis(1_795_564_800 - i64::from(10 - n) * 86_400, 0);
+    std::fs::write(dir.join("raw"), &raw).unwrap();
+    std::fs::write(dir.join("source.md"), &text).unwrap();
+    let meta = json!({"title": id, "type": "webpage", "licence": "unknown", "capture_level": "full", "version": "1", "retrieved": when, "last_checked": when, "status": "not validated", "cited_by": [], "canonical_url": format!("https://example.org/{id}"), "origin": "example.org", "content_hash": format!("sha256:{}", hex(&raw))});
+    std::fs::write(dir.join("meta.json"), serde_json::to_vec(&meta).unwrap()).unwrap();
+    let rec = json!({"version": "1", "raw_sha256": hex(&raw), "text_sha256": hex(text.as_bytes()), "bytes": raw.len(), "media_type": "text/html", "retrieved": when, "captured_by": "daemon", "extractor": {"name": "fact-fetch-text", "version": "1"}, "rights": "held", "revisits": []});
+    std::fs::write(dir.join("capture.json"), serde_json::to_vec(&rec).unwrap()).unwrap();
+    id
+}
+
+fn plain(fx: &Fx, name: &str) -> String {
+    let p = fx.home.join(name);
+    std::fs::write(&p, "A public note about the harbour.").unwrap();
+    Library::in_home(&fx.home).with_workspace(&fx.ws).add_file(&p, &AddOpts { licence: Some("CC0-1.0".into()), ..Default::default() }, &Budgets::default()).unwrap().id
+}
+
+fn history_record(ws: &Path) {
+    use crate::history_record::*;
+    crate::history_consent::answer_yes_in(ws);
+    let d = Draft {
+        trigger: Trigger::ResearchRun,
+        mission: "m1".into(),
+        project: "home".into(),
+        at: "2026-11-10T00:00:00Z".into(),
+        prompt: PromptIn::Observed { text: "CANARY forget me".into(), marked: vec![], typing: crate::history_redact::Typing::Typed },
+        reply: Some(Reply { asked: "asked".into(), did: "did".into(), open: String::new() }),
+        outcome: Outcome { value: OutcomeValue::Done, provenance: Provenance::Observed },
+        observed: Observed::default(),
+    };
+    assert!(matches!(append(ws, &Settings { enabled: true, ..Settings::default() }, d), Appended::Written(_)));
+}
+
+/// AC-23 (daemon side): each of the four triggers raises the epoch `observe.state` serves, and what is served is read from disk, so a
+/// restarted daemon serves the same value.
+#[test]
+fn spec_138a_ac_23_each_trigger_raises_the_forget_epoch_and_it_is_read_back_from_disk() {
+    let fx = Fx::new();
+    let (lib_dir, ws_d) = (library_dir(&fx.home), ws_dir(&fx.ws));
+    assert_eq!(served(&fx.home, &fx.ws), json!(0), "nothing forgotten yet");
+    let lib = Library::in_home(&fx.home).with_workspace(&fx.ws);
+    let mut total = 0u64;
+    let mut expect = |dir: &Path, why: Trigger, what: &str| {
+        let (n, last) = epoch_at(dir);
+        assert_eq!(last, why.as_str(), "{what}");
+        let now = served(&fx.home, &fx.ws).as_u64().unwrap();
+        assert!(now > total, "{what}: the served epoch rose ({total} -> {now}, this counter {n})");
+        total = now;
+    };
+
+    // Forget: a takedown of a source (`delphi sources purge <id>`), and a history record deleted (`delphi history delete`).
+    let a = plain(&fx, "a.txt");
+    lib.purge(&a).unwrap().expect("the source was there");
+    expect(&lib_dir, Trigger::Forget, "a source purged");
+    history_record(&fx.ws);
+    crate::history_manage::erase(&fx.ws, "home", crate::history_manage::Which::All, "2026-11-20T00:00:00Z").unwrap();
+    expect(&ws_d, Trigger::Forget, "history purged");
+
+    // Redaction: a capture's text purged while its record stays (`delphi sources cache purge <id>`).
+    let b = fetched(&lib, 1);
+    let purged = lib.purge_cache(std::slice::from_ref(&b), None, 1_800_000_000).unwrap();
+    assert_eq!(purged.removed.len(), 1, "{:?}", purged.kept);
+    expect(&lib_dir, Trigger::Redaction, "a capture's text purged");
+
+    // Retention cut: the text cache evicted over its cap, and provisional notes past `valid_until`.
+    let (_c, d) = (fetched(&lib, 2), fetched(&lib, 3));
+    assert!(!lib.cap_text_cache(1, &d, 1_800_000_000).is_empty(), "the cache was over its cap");
+    expect(&lib_dir, Trigger::RetentionCut, "text evicted");
+    assert!(crate::provisional_notes::keep_daemon_fact(&fx.ws, "tide-fact", "The tide turns twice a day.", "2026-11-01T00:00:00Z").unwrap().is_some());
+    assert_eq!(crate::provisional_notes::sweep(&fx.ws, "2027-06-01"), 1);
+    expect(&ws_d, Trigger::RetentionCut, "a note expired");
+
+    // Made private: a trait added to a workspace item and to a library item, and a task newly holding the private-read mark.
+    let h = Handling::of(&fx.ws, &fx.home);
+    let before = served(&fx.home, &fx.ws);
+    h.operator_set("local/knowledge/harbour.md", Trait::Internal).unwrap();
+    assert_eq!(served(&fx.home, &fx.ws), before, "internal alone makes nothing private");
+    h.operator_set("local/knowledge/harbour.md", Trait::Personal).unwrap();
+    expect(&ws_d, Trigger::MadePrivate, "a workspace item made personal");
+    h.operator_set(&handling::source_item(&b), Trait::Confidential).unwrap();
+    expect(&lib_dir, Trigger::MadePrivate, "a library source made confidential");
+    assert!(crate::private_read::mark(&fx.ws, "m1/t_0001", "e1", 1).unwrap());
+    expect(&ws_d, Trigger::MadePrivate, "a task newly marked");
+    assert!(!crate::private_read::mark(&fx.ws, "m1/t_0001", "e1", 2).unwrap());
+    assert_eq!(served(&fx.home, &fx.ws).as_u64(), Some(total), "an entry read again changes nothing");
+
+    // Read back: the served value is the sum of the two files, with nothing held in memory.
+    let (w, l) = (read(&ws_d).unwrap(), read(&lib_dir).unwrap());
+    assert_eq!(w + l, total);
+}
+
+/// A counter file that cannot be read serves `null` (the app then wipes), and the next raise starts above any count it can have reached.
+#[test]
+fn spec_138a_ac_23_a_damaged_counter_serves_null_and_the_next_raise_never_goes_back() {
+    let fx = Fx::new();
+    let d = ws_dir(&fx.ws);
+    for _ in 0..3 {
+        raise(&d, Trigger::Forget).unwrap();
+    }
+    assert_eq!(served(&fx.home, &fx.ws), json!(3));
+    std::fs::write(d.join(EPOCH_FILE), b"{not json").unwrap();
+    assert_eq!(served(&fx.home, &fx.ws), Value::Null);
+    let next = raise(&d, Trigger::Redaction).unwrap();
+    assert!(next > 1_700_000_000, "{next}");
+    assert_eq!(served(&fx.home, &fx.ws), json!(next));
+}
+
+/// The library events that raise, and the ones that do not.
+#[test]
+fn spec_138a_ac_23_library_events_map_to_their_triggers() {
+    assert_eq!(library_event("purge", &json!({})), Some(Trigger::Forget));
+    assert_eq!(library_event("unvouch_delete", &json!({})), Some(Trigger::Forget));
+    assert_eq!(library_event("private_text_removed", &json!({})), Some(Trigger::Redaction));
+    assert_eq!(library_event("bodies_removed", &json!({"why": crate::library::claims::TEXT_EVICTED})), Some(Trigger::RetentionCut));
+    assert_eq!(library_event("bodies_removed", &json!({"why": crate::library::claims::TEXT_PURGED})), Some(Trigger::Redaction));
+    for quiet in ["capture", "claim", "page_built", "source_pinned", "excerpt"] {
+        assert_eq!(library_event(quiet, &json!({})), None, "{quiet}");
+    }
+}
+
+/// §14.2 item 2: the private flag is true for each private kind (the private label, `personal`, `confidential`, `text_held`, a row of a
+/// session holding the private-read mark) and false for a public row and for one that is only `internal`.
+#[test]
+fn spec_138a_ac_23_each_row_carries_the_private_flag_the_daemon_computes() {
+    use crate::label::Mark;
+    let fx = Fx::new();
+    let flag_of = |id: &str| crate::encyclopedia::library_source(&fx.home, &fx.ws, &json!({"id": id}), true).unwrap()["cache_private"].clone();
+    for (mark, want) in [(Mark::LibraryPrivate, true), (Mark::Personal, true), (Mark::Confidential, true), (Mark::TextHeld, true), (Mark::Internal, false)] {
+        let id = fx.source(&format!("{}.txt", mark.as_str()), "The harbour's own words about its tides.", mark);
+        assert_eq!(flag_of(&id), json!(want), "{mark:?}");
+    }
+    let public = plain(&fx, "public.txt");
+    assert_eq!(flag_of(&public), json!(false), "a public row");
+
+    // A finding written in a session one of whose tasks holds the private-read mark is private; one of another session is not.
+    for m in ["m1", "m2"] {
+        let dir = fx.ws.join(delphi_core::sessions::CURRENT).join(m).join("findings");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("f1.md"), format!("---\ntitle: Tide finding {m}\nrole: scout\ntimestamp: 2026-11-10T00:00:00Z\n---\n\nThe tide turns.\n")).unwrap();
+    }
+    crate::private_read::mark(&fx.ws, "m1/t_0001", "e1", 1).unwrap();
+    let role = crate::encyclopedia::memory_role(&fx.home, &fx.ws, &json!({"role": "scout"})).unwrap();
+    let by_id = |id: &str| role["findings"].as_array().unwrap().iter().find(|f| f["id"] == id).unwrap_or_else(|| panic!("{role}"))["cache_private"].clone();
+    assert_eq!((by_id("m1/f1"), by_id("m2/f1")), (json!(true), json!(false)));
+    // The same rows in `changes.since`.
+    let changes = crate::encyclopedia::changes_since(&fx.home, &fx.ws, 1_800_000_000, &json!({"time": 0})).unwrap();
+    let flags: Vec<(Value, Value)> = changes["findings"].as_array().unwrap().iter().map(|f| (f["id"].clone(), f["cache_private"].clone())).collect();
+    assert_eq!(flags, vec![(json!("m1/f1"), json!(true)), (json!("m2/f1"), json!(false))]);
+
+    // A finding made personal by the operator is private whatever its session.
+    Handling::of(&fx.ws, &fx.home).operator_set("local/sessions/m2/findings/f1.md", Trait::Personal).unwrap();
+    let role = crate::encyclopedia::memory_role(&fx.home, &fx.ws, &json!({"role": "scout"})).unwrap();
+    assert_eq!(role["findings"].as_array().unwrap().iter().find(|f| f["id"] == "m2/f1").unwrap()["cache_private"], json!(true), "{role}");
+}
+
+/// Marks: a session counts as marked by any of its tasks' marks, by its own, or by a record of its that cannot be read; not by another
+/// session whose id it begins.
+#[test]
+fn spec_138a_ac_23_a_session_is_marked_by_its_tasks_and_by_a_record_that_cannot_be_read() {
+    let fx = Fx::new();
+    crate::private_read::mark(&fx.ws, "m1/t_0002", "e1", 1).unwrap();
+    let m = Marks::of(&fx.ws);
+    assert!(m.session("m1") && !m.session("m10") && !m.session("m2") && !m.session(""));
+    std::fs::write(crate::private_read::dir(&fx.ws).join("m3__t_0001.json"), b"{damaged").unwrap();
+    assert!(Marks::of(&fx.ws).session("m3"), "an unreadable record of the session holds it");
+}
