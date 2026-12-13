@@ -1064,7 +1064,8 @@ fn check_frontmatter(tree: &Tree, r: &mut Report) {
             Ok(doc) => match doc.frontmatter {
                 None => r.fail("frontmatter", path.clone(), "missing provenance frontmatter (specs/001 §5)"),
                 Some(fm) => {
-                    for e in frontmatter::check_provenance(&fm) {
+                    let errs = if delphi_engine::finding_record::is_finding_path(path) { frontmatter::check_finding_provenance(&fm) } else { frontmatter::check_provenance(&fm) };
+                    for e in errs {
                         r.fail("frontmatter", path.clone(), e);
                     }
                 }
@@ -2209,6 +2210,27 @@ mod tests {
         let f = fails(&tree, "canonical-names");
         assert_eq!(f.len(), 1, "{:?}", f);
         assert!(f[0].starts_with("context/a.md:2"));
+    }
+
+    // specs/116 §5 item 2: a finding's file may say `kind: finding` and carry a host's `host:<tool>/<model>` author; no other file may.
+    #[test]
+    fn a_host_finding_passes_and_a_host_author_elsewhere_fails() {
+        let fm = |author: &str, kind: &str| format!("---\nid: m/q\ntitle: \"Q?\"\nauthor: {author}\ntimestamp: 2026-11-14T00:00:00Z\nsource_type: external_untrusted\nconfidence: low\nstatus: active\nkind: {kind}\nsource_mission: m\ntags: [finding]\n---\n\n# Q?\n");
+        let host = "host:antigravity-client/unknown";
+        let (_t, tree) = tree_of(&[
+            ("missions/m/findings/q.md", &fm(host, "finding")),
+            ("missions/m/findings/r.md", &fm(host, "rumour")),
+            ("missions/m/notes.md", &fm(host, "finding")),
+            ("memory/agents/builder/lessons.md", &fm(host, "procedure")),
+        ]);
+        let f = fails(&tree, "frontmatter");
+        assert!(!f.iter().any(|m| m.starts_with("missions/m/findings/q.md")), "{f:?}");
+        assert!(f.iter().any(|m| m.starts_with("missions/m/findings/r.md") && m.contains("`kind: rumour`")), "{f:?}");
+        assert!(!f.iter().any(|m| m.starts_with("missions/m/findings/r.md") && m.contains("author")), "{f:?}");
+        for other in ["missions/m/notes.md", "memory/agents/builder/lessons.md"] {
+            assert!(f.iter().any(|m| m.starts_with(other) && m.contains(&format!("author `{host}`"))), "{other}: {f:?}");
+        }
+        assert!(f.iter().any(|m| m.starts_with("missions/m/notes.md") && m.contains("`kind: finding`")), "{f:?}");
     }
 
     #[test]

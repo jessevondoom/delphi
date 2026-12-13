@@ -75,6 +75,25 @@ pub fn has(m: &Mapping, key: &str) -> bool {
 
 /// Validate the §5 provenance schema. Returns error messages.
 pub fn check_provenance(m: &Mapping) -> Vec<String> {
+    check(m, false)
+}
+
+/// The kind `record_finding` writes (`specs/116` §5 item 2). Valid only in a finding's file: see [`check_finding_provenance`].
+pub const FINDING_KIND: &str = "finding";
+
+/// Whether `a` is a host's provenance label, `host:<tool>/<model>` (`specs/062` D-9), as `host_rpc::Caller::label` builds it.
+pub fn is_host_label(a: &str) -> bool {
+    regex::Regex::new(r"^host:[A-Za-z0-9._-]{1,40}/[A-Za-z0-9._:-]{1,40}$").unwrap().is_match(a)
+}
+
+/// [`check_provenance`] for a finding's file, `missions/<id>/findings/<name>.md`, which only the daemon writes (`specs/116` §5 item 2):
+/// it also accepts `kind: finding` and, since a host acting as the investigator or the scout records findings too (§5 item 1), a
+/// `host:<tool>/<model>` author. Every other path keeps the plain rule.
+pub fn check_finding_provenance(m: &Mapping) -> Vec<String> {
+    check(m, true)
+}
+
+fn check(m: &Mapping, finding: bool) -> Vec<String> {
     let mut errs = Vec::new();
     for k in REQUIRED.iter() {
         if !has(m, k) {
@@ -95,7 +114,7 @@ pub fn check_provenance(m: &Mapping) -> Vec<String> {
         }
     }
     if let Some(a) = get_str(m, "author") {
-        if !ROLES.contains(&a) && !AUTHORS_EXTRA.contains(&a) {
+        if !ROLES.contains(&a) && !AUTHORS_EXTRA.contains(&a) && !(finding && is_host_label(a)) {
             errs.push(format!("author `{}` is not a canonical role, `operator` or `delphi-core`", a));
         }
     }
@@ -115,7 +134,7 @@ pub fn check_provenance(m: &Mapping) -> Vec<String> {
             errs.push("`tags` must be a list of non-empty strings".into());
         }
     }
-    errs.extend(check_entry_meta(m));
+    errs.extend(entry_meta(m, finding));
     errs
 }
 
@@ -133,8 +152,14 @@ pub fn entry_date_ok(s: &str) -> bool {
 /// Validate the optional ML-1 fields: `kind` is one of [`KINDS`], dates are dates, and neither `last_confirmed` nor
 /// `valid_until` is before `created`. A file without them is valid: the kind then comes from its store.
 pub fn check_entry_meta(m: &Mapping) -> Vec<String> {
+    entry_meta(m, false)
+}
+
+fn entry_meta(m: &Mapping, finding: bool) -> Vec<String> {
     let mut errs = Vec::new();
-    check_enum(m, "kind", &KINDS, &mut errs);
+    if !(finding && get_str(m, "kind") == Some(FINDING_KIND)) {
+        check_enum(m, "kind", &KINDS, &mut errs);
+    }
     for k in ["created", "last_confirmed", "valid_until"] {
         if has(m, k) && !get_str(m, k).is_some_and(entry_date_ok) {
             errs.push(format!("`{}` must be a date (YYYY-MM-DD or YYYY-MM-DDTHH:MM:SSZ)", k));
@@ -183,7 +208,7 @@ fn check_enum(m: &Mapping, key: &str, allowed: &[&str], errs: &mut Vec<String>) 
 mod tests {
     use super::*;
 
-    const GOOD: &str = "---\nid: x\ntitle: \"T\"\nauthor: builder\ntimestamp: 2026-10-23T00:00:00Z\nsource_type: internal_generated\nconfidence: low\nstatus: draft\nsource_mission: m\ntags: [a]\n---\n\n# Body\n";
+    pub(super) const GOOD: &str = "---\nid: x\ntitle: \"T\"\nauthor: builder\ntimestamp: 2026-10-23T00:00:00Z\nsource_type: internal_generated\nconfidence: low\nstatus: draft\nsource_mission: m\ntags: [a]\n---\n\n# Body\n";
 
     #[test]
     fn valid_frontmatter_passes() {
@@ -239,5 +264,24 @@ mod entry_meta_tests {
         assert_eq!(default_kind("memory", None), "procedure");
         assert_eq!(default_kind("staged", Some("agent_note")), "fact");
         assert_eq!(default_kind("staged", Some("denied_card")), "episode");
+    }
+
+    #[test]
+    fn a_finding_may_say_kind_finding_and_a_host_author_and_nothing_else_may() {
+        let host = super::tests::GOOD.replace("author: builder", "author: host:antigravity-client/unknown").replace("tags: [a]\n", "tags: [a]\nkind: finding\n");
+        let m = parse(&host).unwrap().frontmatter.unwrap();
+        assert!(check_finding_provenance(&m).is_empty(), "{:?}", check_finding_provenance(&m));
+        let plain = check_provenance(&m);
+        assert!(plain.iter().any(|e| e.contains("host:antigravity-client/unknown")) && plain.iter().any(|e| e.contains("`kind: finding`")), "{plain:?}");
+        // An unknown kind, and an author that is not a host label, still fail in a finding.
+        let bad = host.replace("kind: finding", "kind: rumour").replace("host:antigravity-client/unknown", "host:no-model");
+        let errs = check_finding_provenance(&parse(&bad).unwrap().frontmatter.unwrap());
+        assert!(errs.iter().any(|e| e.contains("`kind: rumour`")) && errs.iter().any(|e| e.contains("host:no-model")), "{errs:?}");
+        for a in ["host:claude-code/claude-opus-4", "host:x/y:z"] {
+            assert!(is_host_label(a), "{a}");
+        }
+        for a in ["host:", "host:/m", "host:t/", "host:t/m n", "athena", "host:t/m/x"] {
+            assert!(!is_host_label(a), "{a}");
+        }
     }
 }
