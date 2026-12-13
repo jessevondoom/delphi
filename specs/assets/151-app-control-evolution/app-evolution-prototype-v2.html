@@ -454,6 +454,15 @@
       background: var(--panel); border: 1px solid var(--line);
       border-radius: 14px 14px 14px 4px; padding: 10px 14px;
     }
+    .msg-bubble.working-bubble {
+      width: fit-content; min-width: 0; padding: 9px 13px; display: inline-flex; align-items: center;
+    }
+    .reply-body pre {
+      margin-top: 8px; padding: 8px 10px; border-radius: 7px; background: var(--inset);
+      border: 1px solid var(--line); font-family: var(--mono); font-size: 12px; overflow-x: auto;
+    }
+    .reply-body ul { padding-left: 18px; margin-top: 6px; }
+    .reply-body li { margin-bottom: 3px; }
     .msg.me .msg-bubble {
       background: var(--text); color: var(--bg); border-color: var(--text);
       border-radius: 14px 14px 4px 14px;
@@ -846,8 +855,12 @@
                     <div class="msg-bubble-row">
                       <div class="msg-bubble clamped">
                         <div class="reply-body">
-                          <p>Checking <code>specs/138a</code> and the current Chat and Decisions components. Daedalus is auditing the composer and Hermes will relay anything that blocks the Claude Code thread.</p>
-                          <p style="margin-top:8px;">Key constraint from our earlier review: remove the recipient field entirely, keep short threads anchored to the bottom, and render every reply once as formatted text rather than raw Markdown.</p>
+                          <p><strong>Markdown summary</strong> — reviewing <code>specs/138a</code> and the current Chat and Decisions components:</p>
+                          <ul>
+                            <li>Remove the <strong>To:</strong> field entirely; use <code>@</code> mention autocomplete.</li>
+                            <li>Anchor short threads to the bottom of the stream.</li>
+                            <li>Render every reply once as formatted text, never raw Markdown.</li>
+                          </ul>
                         </div>
                         <button class="show-more-btn">Show more</button>
                       </div>
@@ -869,7 +882,11 @@
                     </div>
                     <div class="msg-bubble-row">
                       <div class="msg-bubble">
-                        <div class="reply-body">Audited <code>app/src/Chat.tsx</code> and <code>specs/138a</code>. The composer’s <code>To:</code> field can be replaced by inline <code>@</code> mention autocomplete with no recipient chip.</div>
+                        <div class="reply-body">
+                          <strong>Markdown + code/tool</strong> — audited <code>app/src/Chat.tsx</code>:
+                          <pre><code>// Replace To: field with @mention trigger
+if (/@([a-z0-9_-]*)$/i.test(input)) openMentionMenu();</code></pre>
+                        </div>
                       </div>
                       <div class="msg-more-wrap">
                         <button class="msg-more-btn" aria-label="Reply actions">⋯</button>
@@ -1178,7 +1195,7 @@
               <div style="display:grid;grid-template-columns:1.2fr 1fr;gap:14px;margin-bottom:14px;">
                 <div class="card">
                   <div style="font-size:11px;font-weight:600;letter-spacing:0.06em;color:var(--dim);margin-bottom:8px;">FEATURED PAGE</div>
-                  <h3 style="font-size:15.5px;margin-bottom:6px;"><a class="inapp-link lib-link" data-article="control-plane" data-preview="How the desktop app communicates with the workspace daemon.">App Control Plane &amp; Pairing</a></h3>
+                  <h3 style="font-size:15.5px;font-weight:700;margin-bottom:6px;"><a class="inapp-link lib-link" style="font-weight:700;" data-article="control-plane" data-preview="How the desktop app communicates with the workspace daemon.">App Control Plane &amp; Pairing</a></h3>
                   <p style="font-size:13px;color:var(--muted);line-height:1.55;">How the desktop app connects to one daemon per workspace, caches state for cold start, and routes short @mention replies.</p>
                 </div>
                 <div class="card">
@@ -1619,33 +1636,16 @@
 
             <!-- All Skills -->
             <div class="narrow-col team-sub" id="tsub-skills" style="max-width:920px;">
-              <div style="font-size:11px;font-weight:600;letter-spacing:0.06em;color:var(--dim);margin-bottom:8px;">ALL SKILLS</div>
-              <div class="skill-grid">
-                <button class="skill-card" data-open-skill="council">
-                  <div style="display:flex;justify-content:space-between;width:100%;">
-                    <strong>delphi-council</strong><span class="rel-time">last used 18m ago</span>
-                  </div>
-                  <div class="rel-time">Two-round blind deliberation with verbatim minority report.</div>
-                </button>
-                <button class="skill-card" data-open-skill="encyclopedia">
-                  <div style="display:flex;justify-content:space-between;width:100%;">
-                    <strong>encyclopedia-synthesis</strong><span class="rel-time">last used 2h ago</span>
-                  </div>
-                  <div class="rel-time">Synthesizes Library pages with inline citations and infoboxes.</div>
-                </button>
-                <button class="skill-card" data-open-skill="spec-authoring">
-                  <div style="display:flex;justify-content:space-between;width:100%;">
-                    <strong>spec-authoring</strong><span class="rel-time">last used yesterday</span>
-                  </div>
-                  <div class="rel-time">Authors structured specs with slice tables and acceptance gates.</div>
-                </button>
-                <button class="skill-card" data-open-skill="threat-model">
-                  <div style="display:flex;justify-content:space-between;width:100%;">
-                    <strong>threat-modeling</strong><span class="rel-time">last used 3 days ago</span>
-                  </div>
-                  <div class="rel-time">Adversarial review of authority boundaries and taint paths.</div>
-                </button>
+              <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;flex-wrap:wrap;gap:8px;">
+                <div style="font-size:11px;font-weight:600;letter-spacing:0.06em;color:var(--dim);">ALL SKILLS</div>
+                <div class="segmented" id="skills-source-seg">
+                  <button class="seg-btn active" data-ssrc="all">All</button>
+                  <button class="seg-btn" data-ssrc="core">Core</button>
+                  <button class="seg-btn" data-ssrc="local">Local install</button>
+                  <button class="seg-btn" data-ssrc="org">Org provided</button>
+                </div>
               </div>
+              <div class="skill-grid" id="all-skills-grid"></div>
             </div>
 
             <!-- Agent Detail Page -->
@@ -2060,25 +2060,29 @@
           b1.dataset.kind = 'reply';
           b1.innerHTML = `
             <div class="msg-head"><span class="role-chip"><span class="face bg-arch">•o•</span><span class="who-arch">Daedalus</span></span><span class="msg-role">architect</span><span class="rel-time">Demo (30 s compressed to ~4 s)</span></div>
-            <div class="msg-bubble"><span class="working-dots" aria-label="Daedalus is working"><span></span><span></span><span></span></span></div>`;
+            <div class="msg-bubble working-bubble"><span class="working-dots" aria-label="Daedalus is working"><span></span><span></span><span></span></span></div>`;
           inner.appendChild(b1);
           stream.scrollTop = stream.scrollHeight;
 
           setTimeout(() => {
-            b1.querySelector('.msg-bubble').textContent = 'Reading specs/138a and Work.tsx; 4 tool calls so far';
+            const bubble1 = b1.querySelector('.msg-bubble');
+            bubble1.classList.remove('working-bubble');
+            bubble1.textContent = 'Reading specs/138a and Work.tsx; 4 tool calls so far';
             const b2 = document.createElement('div');
             b2.className = 'msg';
             b2.dataset.kind = 'reply';
             b2.innerHTML = `
               <div class="msg-head"><span class="role-chip"><span class="face bg-arch">•o•</span><span class="who-arch">Daedalus</span></span><span class="msg-role">architect</span></div>
-              <div class="msg-bubble"><span class="working-dots" aria-label="Daedalus is working"><span></span><span></span><span></span></span></div>`;
+              <div class="msg-bubble working-bubble"><span class="working-dots" aria-label="Daedalus is working"><span></span><span></span><span></span></span></div>`;
             inner.appendChild(b2);
             stream.scrollTop = stream.scrollHeight;
 
             setTimeout(() => {
-              b1.querySelector('.msg-bubble').textContent = 'Comparing Chat.tsx against 138a-A2; 7 tool calls so far';
+              bubble1.textContent = 'Comparing Chat.tsx against 138a-A2; 7 tool calls so far';
               setTimeout(() => {
-                b2.querySelector('.msg-bubble').innerHTML = 'Checked <code>Work.tsx</code> and <code>specs/138a</code> §13: no recipient field remains, and short threads anchor cleanly to the bottom.';
+                const bubble2 = b2.querySelector('.msg-bubble');
+                bubble2.classList.remove('working-bubble');
+                bubble2.innerHTML = 'Checked <code>Work.tsx</code> and <code>specs/138a</code> §13: no recipient field remains, and short threads anchor cleanly to the bottom.';
                 stream.scrollTop = stream.scrollHeight;
                 demoRunning = false;
               }, 1100);
@@ -2655,27 +2659,58 @@
       document.querySelectorAll('[data-open-agent]').forEach(c => c.addEventListener('click', () => renderAgentPage(c.dataset.openAgent)));
 
       const SKILLS = {
-        council: { name: 'delphi-council', desc: 'Runs a two-round blind deliberation across selected roles and produces a ruling card with verbatim minority report.', roles: 'orchestrator, architect, red-team, strategist', last: '18m ago', usage: '14 runs this month' },
-        encyclopedia: { name: 'encyclopedia-synthesis', desc: 'Builds Wikipedia-style Library articles with lead answer, infobox, inline citations, and See also links.', roles: 'writer, validator, scout', last: '2h ago', usage: '9 runs this month' },
-        'spec-authoring': { name: 'spec-authoring', desc: 'Authors structured specifications with slice tables, authority boundaries, and acceptance gates.', roles: 'architect, strategist', last: 'yesterday', usage: '6 runs this month' },
-        'threat-model': { name: 'threat-modeling', desc: 'Audits new code paths and UI flows for authority widening, taint laundering, and sandbox escapes.', roles: 'red-team', last: '3 days ago', usage: '4 runs this month' }
+        council: { name: 'delphi-council', source: 'core', sourceLabel: 'Core', desc: 'Runs a two-round blind deliberation across selected roles and produces a ruling card with verbatim minority report.', roles: 'orchestrator, architect, red-team, strategist', last: '18m ago', usage: '14 runs this month' },
+        encyclopedia: { name: 'encyclopedia-synthesis', source: 'core', sourceLabel: 'Core', desc: 'Builds Wikipedia-style Library articles with lead answer, infobox, inline citations, and See also links.', roles: 'writer, validator, scout', last: '2h ago', usage: '9 runs this month' },
+        'spec-authoring': { name: 'spec-authoring', source: 'core', sourceLabel: 'Core', desc: 'Authors structured specifications with slice tables, authority boundaries, and acceptance gates.', roles: 'architect, strategist', last: 'yesterday', usage: '6 runs this month' },
+        'threat-model': { name: 'threat-modeling', source: 'core', sourceLabel: 'Core', desc: 'Audits new code paths and UI flows for authority widening, taint laundering, and sandbox escapes.', roles: 'red-team', last: '3 days ago', usage: '4 runs this month' },
+        'repo-cartography': { name: 'repo-cartography', source: 'core', sourceLabel: 'Core', desc: 'Maps crate boundaries, entry points, and module ownership across large repositories.', roles: 'scout, architect', last: '4 days ago', usage: '11 runs this month' },
+        'local-visual-audit': { name: 'local-visual-audit', source: 'local', sourceLabel: 'Local install', desc: 'Captures headless browser screenshots and checks reduced-motion rules locally.', roles: 'builder, advocate', last: '10m ago', usage: '3 runs this month' },
+        'local-notes-sync': { name: 'local-notes-sync', source: 'local', sourceLabel: 'Local install', desc: 'Syncs pinned notebook excerpts into local workspace markdown.', roles: 'assistant', last: '5 days ago', usage: '2 runs this month' },
+        'org-release-checklist': { name: 'org-release-checklist', source: 'org', sourceLabel: 'Org provided', desc: 'Checks org-wide release criteria, changelog entries, and PR gate labels.', roles: 'orchestrator, builder', last: '2 days ago', usage: '5 runs this month' }
       };
-      document.querySelectorAll('[data-open-skill]').forEach(btn => {
-        btn.addEventListener('click', () => {
-          const s = SKILLS[btn.dataset.openSkill];
-          document.getElementById('skill-page-title').textContent = s.name;
-          document.getElementById('skill-page-body').innerHTML = `
-            <div class="card" style="margin-bottom:12px;">
-              <div style="font-size:11px;font-weight:600;letter-spacing:0.06em;color:var(--dim);margin-bottom:6px;">WHAT IT DOES</div>
-              <div style="font-size:14px;line-height:1.55;">${s.desc}</div>
+      function openSkillDetail(key) {
+        const s = SKILLS[key];
+        if (!s) return;
+        document.getElementById('skill-page-title').textContent = s.name;
+        document.getElementById('skill-page-body').innerHTML = `
+          <div class="card" style="margin-bottom:12px;">
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
+              <div style="font-size:11px;font-weight:600;letter-spacing:0.06em;color:var(--dim);">WHAT IT DOES</div>
+              <span class="tag">${s.sourceLabel}</span>
             </div>
-            <div class="card">
-              <div style="font-size:11px;font-weight:600;letter-spacing:0.06em;color:var(--dim);margin-bottom:6px;">USAGE</div>
-              <div style="font-size:13.5px;">Roles: <strong>${s.roles}</strong></div>
-              <div class="rel-time" style="margin-top:4px;">Last used: ${s.last} · ${s.usage}</div>
-            </div>`;
-          openTeamSub('tsub-skill-detail');
-        });
+            <div style="font-size:14px;line-height:1.55;">${s.desc}</div>
+          </div>
+          <div class="card">
+            <div style="font-size:11px;font-weight:600;letter-spacing:0.06em;color:var(--dim);margin-bottom:6px;">USAGE</div>
+            <div style="font-size:13.5px;">Roles: <strong>${s.roles}</strong></div>
+            <div class="rel-time" style="margin-top:4px;">Last used: ${s.last} · ${s.usage}</div>
+          </div>`;
+        openTeamSub('tsub-skill-detail');
+      }
+      function renderAllSkills(sourceFilter) {
+        const grid = document.getElementById('all-skills-grid');
+        if (!grid) return;
+        const keys = Object.keys(SKILLS).filter(k => sourceFilter === 'all' || SKILLS[k].source === sourceFilter);
+        grid.innerHTML = keys.map(k => {
+          const s = SKILLS[k];
+          return `
+            <button class="skill-card" data-open-skill="${k}">
+              <div style="display:flex;justify-content:space-between;align-items:center;width:100%;gap:8px;">
+                <strong>${s.name}</strong>
+                <div style="display:flex;align-items:center;gap:6px;">
+                  <span class="tag">${s.sourceLabel}</span>
+                  <span class="rel-time">${s.last}</span>
+                </div>
+              </div>
+              <div class="rel-time">${s.desc}</div>
+            </button>`;
+        }).join('');
+      }
+      renderAllSkills('all');
+      bindSegmented('skills-source-seg', (btn) => renderAllSkills(btn.dataset.ssrc));
+      document.getElementById('view-team').addEventListener('click', (e) => {
+        const sk = e.target.closest('[data-open-skill]');
+        if (sk) openSkillDetail(sk.dataset.openSkill);
       });
       openTeamSub('tsub-overview');
 
