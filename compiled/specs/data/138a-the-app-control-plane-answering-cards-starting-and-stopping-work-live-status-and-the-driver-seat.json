@@ -199,12 +199,138 @@
       "line": 427,
       "number": "12.10",
       "title": "Review of 2026-12-11"
+    },
+    {
+      "level": 2,
+      "line": 438,
+      "number": "13",
+      "title": "Amendment 138a-A2 (draft, 2026-12-13): the app sends turns without the driver seat"
+    },
+    {
+      "level": 3,
+      "line": 449,
+      "number": "13.1",
+      "title": "Why"
+    },
+    {
+      "level": 3,
+      "line": 453,
+      "number": "13.2",
+      "title": "The daemon (slice D3)"
+    },
+    {
+      "level": 3,
+      "line": 466,
+      "number": "13.3",
+      "title": "Who a turn goes to (slices D3 and D5)"
+    },
+    {
+      "level": 3,
+      "line": 478,
+      "number": "13.4",
+      "title": "Showing that the turn was taken (slice D4)"
+    },
+    {
+      "level": 3,
+      "line": 486,
+      "number": "13.5",
+      "title": "The app (slice D4)"
+    },
+    {
+      "level": 3,
+      "line": 492,
+      "number": "13.6",
+      "title": "What it may never do (added to §3)"
+    },
+    {
+      "level": 3,
+      "line": 498,
+      "number": "13.7",
+      "title": "Acceptance criteria"
+    },
+    {
+      "level": 3,
+      "line": 510,
+      "number": "13.8",
+      "title": "Slices and effort"
+    },
+    {
+      "level": 3,
+      "line": 522,
+      "number": "13.9",
+      "title": "Review"
+    },
+    {
+      "level": 3,
+      "line": 526,
+      "number": "13.10",
+      "title": "Options considered"
+    },
+    {
+      "level": 3,
+      "line": 536,
+      "number": "13.11",
+      "title": "Decisions for the operator"
+    },
+    {
+      "level": 3,
+      "line": 542,
+      "number": "13.12",
+      "title": "Gate path"
+    },
+    {
+      "level": 2,
+      "line": 546,
+      "number": "14",
+      "title": "Amendment 138a-A3 (draft, 2026-12-13): the app cache"
+    },
+    {
+      "level": 3,
+      "line": 550,
+      "number": "14.1",
+      "title": "Why"
+    },
+    {
+      "level": 3,
+      "line": 554,
+      "number": "14.2",
+      "title": "Design (slices K1, K2)"
+    },
+    {
+      "level": 3,
+      "line": 562,
+      "number": "14.3",
+      "title": "Authority"
+    },
+    {
+      "level": 3,
+      "line": 566,
+      "number": "14.4",
+      "title": "Acceptance criteria"
+    },
+    {
+      "level": 3,
+      "line": 574,
+      "number": "14.5",
+      "title": "Slices and effort"
+    },
+    {
+      "level": 3,
+      "line": 582,
+      "number": "14.6",
+      "title": "Review"
+    },
+    {
+      "level": 3,
+      "line": 586,
+      "number": "14.7",
+      "title": "Options considered"
     }
   ],
   "schema_version": 1,
   "source": {
     "path": "specs/138a-the-app-control-plane-answering-cards-starting-and-stopping-work-live-status-and-the-driver-seat.md",
-    "sha256": "b3a658b2dbdebb49aa51b3130fbddb6b045fa6f6a6a9e97186531d9e1b667ad9"
+    "sha256": "4182362fd14e66b5a7426a61533e328742080d321b33d07cd776df167f69fca8"
   },
   "source_status_at_hash": {
     "line": {
@@ -217,7 +343,7 @@
       },
       "text": "status: approved"
     },
-    "sha256": "b3a658b2dbdebb49aa51b3130fbddb6b045fa6f6a6a9e97186531d9e1b667ad9",
+    "sha256": "4182362fd14e66b5a7426a61533e328742080d321b33d07cd776df167f69fca8",
     "word": "approved"
   },
   "spec": {

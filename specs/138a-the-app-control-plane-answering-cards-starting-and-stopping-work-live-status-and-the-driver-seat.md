@@ -434,3 +434,160 @@ A cross-family read by `ask_family`: model gemini-4-argon, in the `strategist` s
 4. (P2) `data-tauri-*` stripped in any case; the static test is case-insensitive and also looks for `tauriDragRegion` and `start_dragging` (§12.3).
 5. (P2) A click on a title-bar button, its icon or its label starts no drag: the script walks `composedPath()`, not `closest()` (`drag.js:51-58`), and a test checks it (§12.2 item 5, §12.5).
 6. (P2) A double click sends no `internal_toggle_maximize` and leaves no rejection: the title bar stops `detail >= 2` events (§12.2 item 3).
+
+## 13. Amendment 138a-A2 (draft, 2026-12-13): the app sends turns without the driver seat
+
+**Status: draft.** Asked for by the operator on 2026-12-13 in a live review of the app with the architect, in the host session that holds the operator's turn; written there by the architect. Spec 138a keeps its approval, and so does §12. Under `specs/153` it needs a cross-family `red-team` read before approval: a first read of the design (t_0001) is folded in (§13.9); a read of this text is still owed. The operator's words, verbatim:
+
+1. "the general feedback is that the "drive/release" and general overall connectivity introduces a lot of friction and not a lot of gain. there's no app cache so content renders slowly, a user generally wouldn't think that when they have a half dozen sessions or threads in claude code all talking to delphi that they'd need exclusivity because they're suddenly working in an app."
+2. On the composer: "i'd move it to the @-mention functionality with autocomplete and remove the "to" field entirely, consistent with apps like slack or even group chat in imessages"; "default to [the orchestrator] unless you can detect a reply in context" (the theme name replaced by the role, REV-ARCH-05); "i don't think we need a recipient chip. if there's no explicit recipient and no obvious reply it should go to the orchestrator, who can re-route if necessary"; "look at embedding it in the binary so it runs as code, similar to the embedding model."
+3. On engagement: "once a chat is sent we first figure out what agent it's being sent to. [...] after the agent is chosen wait a random amount from 300ms to 1800ms then open a reply from the agent we're talking to with 3 pulsing dots [...] if the agent is still working after 30 seconds, complete the message with a one line summary of the work in progress and immediately add a second reply with the 3 dots again that will accept the full answer when it's ready. basically trying to show engagement and emulate human communication styles without lying or overly personifying things"; on timers: "i'm not opposed to utility timers just not trying to schedule llm activity".
+
+**Amends:** §2.1's table (`app.seat_release` leaves `control`), §2.5 (replaced by §13.2 to §13.5), AC-10, AC-11 and AC-12 (reworded in §13.7), spec 136 §3.7 item 3 and 136-A1 F3 and AC-20(a) as 138a amended them (restored: the app never drives; spec 136's own amendment 136-A2 says the same from its side), and `specs/138b` §2.2 P2, P3, P6 and §18.2 P9 where they say "needs the seat" (they no longer do; §13.2 item 3).
+**Not here:** ratification in the app (the operator's rule of 2026-12-13, "ratification should happen in the app too once trust is established") goes to an amendment of `specs/138b`, which owns Settings and curation (§10 here), with a charter amendment to GOVERNANCE §5.7. This section only removes the seat.
+
+### 13.1 Why
+
+Spec 136 §3.2 item 12 says the driver seat is coordination, not a security boundary. §2.5 nevertheless made the app contend for it: the composer said "Sending a turn claims the driver seat for this app", offered "Drive here", "Release the seat" and "Take over", and screens of 138b refused to start a Council or a research run until the operator pressed "Drive here" in the Work view (`app/src/screens/Council.tsx:63`, `Missions.tsx:29`). Host sessions (`delphi mcp`) never needed a seat and run side by side today. An operator with several host sessions open meets an exclusivity the rest of Delphi does not have, for no protection: whatever the seat blocks, the operator's other clients already do.
+
+### 13.2 The daemon (slice D3)
+
+1. **The app never drives.** An `app.hello` carrying `driver` or `take` is refused `driver_not_allowed` for every key, `control` included (136-A1 F3 as first written; §2.5 D1 item 2's change to it is withdrawn). `app.seat_release` is removed from `CONTROL_METHODS`, `app_grants.toml` and `GRANTS`, and refused on the app socket as an unknown method. A console keeps the seat against other consoles, unchanged (136-A2).
+2. **`app.task_submit {mission, prompt, expected_seq, turn_id, target?}`** needs the `control` grant and no seat. It leaves `seat::SEAT_ONLY` and `seat::FENCED`. Its order is the mission's own:
+   - The daemon keeps, per mission, an **app turn sequence** (`app_seq`, starting at 0, persisted in the mission's state, so a restart keeps it) and the set of `turn_id`s it has committed for that mission.
+   - The submit commits under an **exclusive per-mission lock** (never the seat's shared read guard of 136-A1 F2): a `turn_id` already committed returns the earlier answer unchanged (a retry after a lost reply is idempotent); otherwise the turn commits only when `expected_seq` equals `app_seq`, which then rises by one; a mismatch is refused `thread_seq_mismatch {current_seq}` and the app redraws before the operator sends again.
+   - `turn_id` is 16 random bytes made by the app per send; `mission` must name an open mission of the attached workspace (the daemon makes missions; the app never names a new one).
+   - Different missions, consoles and host sessions run side by side as host sessions do today. A console holding the seat never refuses the app, and the app never makes a console use `--take`.
+   - The checks of §2.5 D1 item 5 stay: an interactive role, not quarantined, 1 to 20,000 characters, the operator's typed text only, with console-prompt provenance. Each submitted turn is its own task (its own `task_id`, its own transcript, its own worktree under `.delphi/worktrees/<task-id>/` for the builder, GOVERNANCE §5.1); a follow-up turn's span takes the lowest taint of the thread history it is given, never a fresh one (GOVERNANCE §4.3).
+3. **The other app methods that needed the seat no longer do:** `app.council_start`, `app.council_follow`, `app.digest_review`, `app.handoff_resume`, `app.session_new`, `app.mission_open`, `app.recovery_resume`, `app.research_ask` and `app.research_continue` leave `SEAT_ONLY` and `FENCED` and keep every other check their own sections give them (hash binding, grants, the token confirm). `app.session_new` and `app.mission_open` change what *the app* works in, never what a console works in.
+4. **Events.** `turn.accepted {mission, task_id, turn_id, seq, by}` when the submit commits, and `turn.routed {mission, task_id, role, how}` once the target is known, with `how` one of `mention`, `inferred`, `default`. Neither carries prompt text; both go to the console and app sockets only, never to the relay or the narrator. An attached console prints `turn.accepted` as one line (`app sent a turn to <role>`), so a turn sent from the app is never invisible to a console that is driving.
+5. **Cancel by thread.** `app.task_cancel` also takes `{mission}`, cancelling that mission's running tasks only; `{task_id}` and `{all: true}` stay (§2.3).
+
+### 13.3 Who a turn goes to (slices D3 and D5)
+
+1. **A mention.** `@<name>` (the theme's display name) or `@<role>` names one interactive role when it stands at the start of the text or after whitespace, is not inside inline or fenced code, and is not followed by `/`, `.`, `@` or a word character (so a path, an email address or a package scope is not a mention). More than one distinct role mentioned: the target is the `orchestrator`.
+2. **Otherwise, reply inference** (D5), when the mission has a previous reply:
+   - **Candidates** are the authors of the last eight messages of the mission's chat, kept only when the role is interactive and not quarantined at the moment of the submit. A role that changes things (today `builder`; the list is in code, `REACH_ROLES`) is a candidate only when it wrote the message immediately before the operator's turn.
+   - **A short reply answers the latest message.** When the operator's text is five words or fewer, or opens with a reply word from a fixed list in code (`yes`, `no`, `ok`, `go`, `do it`, `option`, a number, and their kin), the target is the author of the latest candidate message. This is the common case and needs no model.
+   - **Otherwise the model breaks ties**, in the daemon, in the binary, with no network and no tokens, **outside** the per-mission lock, with a 300 ms budget: it scores the operator's new text against each candidate message (each cut to 512 tokens). Its scores are comparable only within one call, so the rule is a **margin**, not a fixed score: the top author is the target when its score leads the next author's by at least the margin X4 sets. Below the margin, on a timeout or with no candidate, the target is the `orchestrator`.
+   - **The model.** Spike X4's reading (2026-12-13, code only, nothing run) found the shipped reranker, `cross-encoder/ms-marco-MiniLM-L12-v2` (int8, 34.6 MB, candle, already loaded by the daemon when the knowledge base attaches, about 0.3 to 0.5 s for eight short pairs on an M1), scores topic overlap, not reply structure, and that its training data's terms are research-use only (`specs/004` records this for its existing use). X4's measured part runs before D5: 100 to 200 labelled operator turns from mission event logs, scored for "always orchestrator", "latest agent", the short-reply rule alone, and the rule plus the reranker, reported separately for short and long turns. D5 ships the model step only if it beats the rule alone; otherwise D5 is the rule alone, and a different small model needs its own amendment.
+   - Its only output is a choice among the candidates or `orchestrator`. It never changes text, grants, taint or tier.
+3. **Otherwise the orchestrator**, who may re-route as it does today.
+4. **Nothing on screen says where a turn went** (operator, 2026-12-13): the reply's badge does. `turn.routed`'s `how` is in the event log for audits.
+
+### 13.4 Showing that the turn was taken (slice D4)
+
+1. Under the operator's bubble, **"Delivered"** once `turn.accepted` arrives.
+2. On `turn.routed`, the app waits a random 300 to 1,800 ms, then opens a small reply bubble under the target's badge holding three dots that pulse in turn. Its accessible label is "<name> is working" (working, not typing). Under `prefers-reduced-motion`, `DELPHI_REDUCE_MOTION=1` or `NO_COLOR`, the dots are a static "•••" and there is no delay.
+3. **At 30 seconds** without an answer, the bubble is completed with one line built in code from the task's own step events (for example "Reading specs/138a and Work.tsx; 4 tool calls so far"), never by a model and never from agent-written prose; the line is inert text (AC-5). A second bubble with dots opens at once and will hold the answer. From then on that same line updates in place every 30 seconds; past five minutes it adds "see Work view".
+4. The answer replaces the dots. An approval card raised by the task shows at once, whatever delay is pending.
+5. **Timers.** These are presentation timers. The operator's rule, as narrowed on 2026-12-13: the app never uses a timer to schedule work (a model call, a task, agent activity); presentation and utility timers are allowed. §2.4 item 6's refresh while hidden is a utility timer and stands.
+
+### 13.5 The app (slice D4)
+
+1. **The composer has no "To" field.** Typing `@` opens an autocomplete of the interactive roles: badge, display name and role, filtered as the operator types. Removed: "Drive here", "Release the seat", "Take over", the seat footer, the seat-lost state, and every refusal text that sends the operator to "Drive here" (`Council.tsx`, `Missions.tsx`).
+2. The app sends `expected_seq` from the last `turn.accepted` it drew for the mission; on `thread_seq_mismatch` it redraws the thread and keeps the operator's text in the composer, unsent.
+3. Each app process makes its own `turn_id`s; two windows or processes on one key are two senders, ordered by the mission lock (AC-17).
+
+### 13.6 What it may never do (added to §3)
+
+1. Infer a target from agent-written text that is not one of the candidate messages, or let inference choose a role outside the candidates of §13.3 item 2.
+2. Put prompt text in `turn.*` events, `app.request`, the relay or the narrator.
+3. Hold, claim, take or free a console's seat.
+
+### 13.7 Acceptance criteria
+
+AC-10, AC-11 and AC-12 are reworded, and AC-17 to AC-20 are added:
+
+10. **AC-10 (no seat in the app):** `app.hello` with `driver` or `take` is refused `driver_not_allowed` for every key, `control` included; `app.seat_release` is refused as unknown; with a console holding the seat, `app.task_submit` and every method of §13.2 item 3 succeed; spec 136 AC-19's console race test still passes.
+11. **AC-11 (send a turn):** `app.task_submit` starts the same task as the console's `task.submit`, with the same checks and `by: app:<key name>`; it takes only `mission`, `prompt`, `expected_seq`, `turn_id` and `target`; an unknown or closed mission is refused.
+12. **AC-12 (nothing else):** with `control`, the app socket refuses `ratify.apply`, `settings.set`, `budget.set`, `permissions.set`, `mission.rewind`, `approval.resolve`, `task.submit`, every `APP_ADMIN_METHODS` entry and `auth.issue` (until the 138b ratification amendment adds a grant for some of them).
+17. **AC-17 (order):** a 100-iteration race of two app connections on one key submitting to one mission with the same `expected_seq` commits exactly one and refuses the other `thread_seq_mismatch`; a repeated `turn_id` returns the first answer and starts nothing; after a daemon restart `app_seq` continues; submits to two missions and a console turn run at once, each in its own task and transcript, and two builder turns get two worktrees.
+18. **AC-18 (mentions):** fixtures route the orchestrator's display name in lower and title case (`@<name>`, `@<Name>,`) and `@orchestrator` to the orchestrator; `ops@builder.dev`, `@project/delphi/specs/x.md`, `` `@builder` `` and `@architect/cli` are not mentions; two distinct mentions route to the orchestrator.
+19. **AC-19 (inference):** the target is always a candidate or the orchestrator; a quarantined or non-interactive author is never chosen; `builder` is chosen only when it wrote the immediately preceding message; a short reply goes to the latest candidate's author; a timeout, an empty mission or a lead below the margin gives the orchestrator; scoring holds no lock (a test submits to the mission while scoring is stalled); a follow-up turn in a thread holding `external_untrusted` text runs at that taint.
+20. **AC-20 (engagement):** `turn.accepted` and `turn.routed` reach no relay or narrator socket and carry no prompt text; the 30-second line is built only from step events and passes AC-5's inert-text fixtures; an `approval.requested` shows at once during a pending delay; under reduce motion there is no delay and no animation (AC-9).
+
+### 13.8 Slices and effort
+
+| Slice | Criteria closed | Files | Lines (est.) | Hours | Depends on |
+| :-- | :-- | :-- | --: | --: | :-- |
+| X4 | (spike) | this section (results); a test-only harness under `crates/delphi-engine/` scoring 100-200 labelled turns from mission event logs (`embed.rs`'s `Reranker::score`) | (docs) | 3-5 | none |
+| D3 | AC-10, AC-11, AC-12, AC-17, AC-18, AC-20 (daemon) | `crates/delphi-core/src/seat.rs` (lists), `server.rs` (refusal, remove `app.seat_release`, the per-mission lock), `app_keys.rs`, `app_grants.toml`, `crates/delphi-engine/src/service.rs` (`app_seq`, `turn_id`, events, cancel by mission), the console's event line, tests | 320-420 | 9-12 | none |
+| D4 | AC-20 (app), AC-9 | `app/src/screens/Work.tsx` (composer, mentions), `app/src/screens/Activity.tsx` (Delivered, dots, progress line), `Council.tsx`, `Missions.tsx` (refusal texts), `app/src/motion` helpers, `app/src-tauri/src/bridge.rs` (the new submit fields), `app/test/` | 300-380 | 8-10 | D3 |
+| D5 | AC-19 | `crates/delphi-engine/src/route_infer.rs` (new: the short-reply rule, and the reranker margin if X4 keeps it), `service.rs`, tests and labelled fixtures | 180-280 | 5-8 | X4, D3 |
+| | **Total** | | | **25-35, plus about 1 h for a red-team read of D3's diff** | |
+
+Order: X4 and D3 at once; D4 after D3; D5 after X4 and D3. **Cut A** (D3, D4) removes the seat and the friction at once, with the orchestrator as the default target; D5 adds inference on top.
+
+### 13.9 Review
+
+A cross-family read of the design (not of this text) by `ask_family`, `red-team` seat, model gemini-4-carbon-medium, t_0001, 2026-12-13; verdict **changes**; no committed record. Folded in: the exclusive per-mission lock and `expected_seq`/`turn_id` instead of the seat's shared read guard (P0-1); one task, transcript, taint and worktree per turn, daemon-made missions (P0-2); candidate filtering, the builder rule, anchored mentions, inference outside the lock with a timeout (P1-1); `app.seat_release` removed and app turns shown on a driving console (P1-2); events kept off the relay and narrator, cards cutting through presentation delays, the inert progress line, reduce motion (P1-3); cancel by mission (P2-1). The builder rule was the operator's choice of 2026-12-13 ("Builder only if last speaker").
+
+### 13.10 Options considered
+
+| Option | What it is | Why not |
+| :-- | :-- | :-- |
+| Keep the seat, claim it silently | the app claims on send and never shows the seat | still refuses the app while a console drives, still makes a console use `--take`; exclusivity with no protection, hidden instead of removed |
+| One seat per client kind | the app and consoles each hold their own seat | two kinds of coordination where none is needed; host sessions already run side by side without one |
+| Sticky last responder, no model | every turn without a mention goes to whoever replied last | misroutes a new topic meant for the orchestrator; kept for short replies only (§13.3 item 2), where X4 found it is the strongest signal |
+
+Simpler alternative considered: sticky last responder, above; kept for short replies.
+
+### 13.11 Decisions for the operator
+
+- **OD-A2-1: the margin, the short-reply list and the eight-message window.** Recommendation: set all three from X4's labelled turns, and write them here before D5.
+- **OD-A2-3: the reranker's licence.** Its training data (MS MARCO) is research-use only; it already ships for knowledge search. Recommendation: record the question for the knowledge-search owners, and do not widen its use in D5 unless X4 shows a clear gain.
+- **OD-A2-2: `REACH_ROLES`.** Recommendation: `builder` only today; any role whose manifest gains a write scope outside `missions/**` joins it in the same pull request.
+
+### 13.12 Gate path
+
+`crates/delphi-core/src/seat.rs`, `server.rs` and the app are not listed in `merge-gates.toml`; D3 to D5 merge on the operator's words in chat.
+
+## 14. Amendment 138a-A3 (draft, 2026-12-13): the app cache
+
+**Status: draft.** Asked for by the operator on 2026-12-13 in the same review ("there's no app cache so content renders slowly"); written by the architect in the host session that holds the operator's turn. The operator's decisions, verbatim: on whether private reads may be cached on disk, "i like your approach to private notes too. accepted", where the approach was: private bodies and titles in memory only; public rows and placeholders on disk. A cross-family read of the design (t_0003) is folded in (§14.6); a read of this text is still owed.
+
+### 14.1 Why
+
+Every screen waits on the daemon ("Waiting for the daemon's state.", `app/src/screens/Activity.tsx:75`, `Decisions.tsx:92`, `Work.tsx:249`) while the title row already says "daemon connected", and the composer shows "no interactive role" until the role list arrives. An app the operator opens many times a day should show its last state at once.
+
+### 14.2 Design (slices K1, K2)
+
+1. **Where.** One cache per workspace and per paired key, in the app's own data folder (`~/Library/Application Support/<app id>/cache/<workspace id>/`, the platform's equivalent on Linux), as one SQLite file opened with `secure_delete` on, checkpointed and truncated after every wipe. The folder carries the platform's "exclude from backup" mark and a `.noindex` suffix; the WebView keeps no disk cache for daemon views.
+2. **What goes on disk.** Every row the app has read, in full, **unless it is private**. A row is private when it is labelled `private`, carries the `personal`, `confidential` or `text_held` trait, or was written by a task or session holding the private-read mark (`specs/103` §4.1). For a private row only an opaque id (a hash of the daemon's id with a per-cache salt), its kind, its time and its author role go to disk; its body and its **title** stay in memory for the life of the app process (operator, 2026-12-13: not cleared on lock or idle).
+3. **Wipes.** The cache folder of a workspace is deleted on unpair, on key rotation and when the workspace is removed. The daemon serves a **forget epoch** (a counter it raises on every forget, redaction, retention cut or change of a row to private) in `observe.state`; when the cached epoch is behind, the app wipes that workspace's cache before drawing anything and rebuilds it from the daemon.
+4. **At start.** Each screen draws from the cache at once; a private row shows as "Private: loads when connected". The app then refreshes and replaces what changed. Staleness shows only in the connection popover ("Updating…"), never as a page-level wait.
+5. **A view, never a source.** No answer, ratification, submit or other act is sent from cached content: every act carries the daemon's current hash for what it acts on (138b §2.1 item 6, "bind what was shown"), so an act on a stale cached row is refused and the row is redrawn.
+
+### 14.3 Authority
+
+The daemon's store stays the one governed copy: forget, redaction, retention and `delphi debug bundle` reach it. The cache adds no reader of private text (it holds none on disk) and no egress: it is read only by the app's own views.
+
+### 14.4 Acceptance criteria
+
+21. **AC-21 (no private on disk):** after a session that read private, `personal`, `confidential`, `text_held` and private-read-task rows, a byte scan of the cache folder (the SQLite file, its `-wal`, and the WebView's data folder) finds none of their titles, bodies or daemon ids.
+22. **AC-22 (cold start):** with the daemon unreachable, every screen draws from the cache, with private rows as placeholders, and no page shows "Waiting for the daemon's state."
+23. **AC-23 (forget):** a row forgotten, redacted or made private while the app was closed is absent from the screen on the next start, before the first refresh completes; a byte scan then finds none of it.
+24. **AC-24-A3 (stale act):** an act on a cached row whose daemon hash has changed is refused and the row redrawn.
+25. **AC-25 (wipe):** unpair, key rotation and workspace removal each leave no cache folder for that workspace.
+
+### 14.5 Slices and effort
+
+| Slice | Criteria closed | Files | Lines (est.) | Hours | Depends on |
+| :-- | :-- | :-- | --: | --: | :-- |
+| K1 | AC-23 (daemon side) | `crates/delphi-engine/src/service.rs` (the forget epoch in `observe.state`, raised by forget, redaction, retention and relabel), each row's private flag as the daemon computes it, tests | 120-180 | 3-5 | none |
+| K2 | AC-21, AC-22, AC-23, AC-24-A3, AC-25 | `app/src-tauri/src/cache.rs` (new), `bridge.rs`, `app/src/view.ts` and the screens' first draw, `app/test/` and a Rust byte-scan test | 350-450 | 10-14 | K1 |
+| | **Total** | | | **13-19** | |
+
+### 14.6 Review
+
+A cross-family read of the design by `ask_family`, `red-team` seat, model gemini-4-carbon-medium, t_0003, 2026-12-13; verdict **changes**; no committed record. Folded in: private covers private-read tasks and the `personal`, `confidential` and `text_held` traits, opaque ids on disk (P0-4); secure delete, WAL truncation, no WebView disk cache, the forget epoch (P1-5); the byte-scan criteria (P1-8). Not taken: clearing private bodies on lock or idle (P2-9), declined by the operator; encrypting the cache with a keychain key, because nothing private is on disk to protect and the unsigned app's keychain access is not settled (spec 120 §12).
+
+### 14.7 Options considered
+
+| Option | What it is | Why not |
+| :-- | :-- | :-- |
+| Memory only | no disk cache | the cold start stays blank, the operator's complaint |
+| Everything on disk, encrypted | private rows too, under a key | a second copy forget and redaction must chase; the key's storage for an unsigned app is unsettled |
+
+Simpler alternative considered: memory only; rejected above.
