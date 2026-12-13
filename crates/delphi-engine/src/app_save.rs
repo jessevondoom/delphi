@@ -445,7 +445,7 @@ mod tests {
         let checked = handle.find("if cred.uid() != self.uid {\n            return Ok(());").expect("the peer's uid is checked");
         let proven = handle.find("self.app_handshake(").expect("the app key is proven after");
         assert!(checked < proven, "the uid is checked before any key is proven");
-        assert!(server.contains("(Scope::App, Some(key)) => self.app_act(req, key.to_string(), client_id, peer, fence.take()).await"));
+        assert!(server.contains("(Scope::App, Some(key)) => self.app_act(req, key.to_string(), client_id).await"));
         assert_eq!(server.matches("self.app_act(").count(), 1, "app_act is dispatched for the app scope only");
         // The engine's side of that hook: the server's extension trait method, which hands the server's key and method on.
         assert!(include_str!("service.rs").contains("fn app_act(&self, key: &str, method: &str, params: Value) -> RpcFuture {"));

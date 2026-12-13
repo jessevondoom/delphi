@@ -24,6 +24,18 @@ pub const DEFAULT_QUEUE_CAP: usize = 1024;
 /// from the payload, and a relay holds no Xenia method (it cannot approve or sign anything).
 pub const RELAY_EVENTS: [&str; 7] = ["approval.requested", "approval.resolved", "approval.parked", "task.completed", "task.failed", "decisions.review_requested", "xenia.alert"];
 
+/// Event kinds sent to console and app clients only, never to a relay, the narrator or a host (`specs/138a` §13.2 item 4): an app
+/// turn's `turn.accepted` and `turn.routed`. Neither carries prompt text.
+pub const CLIENT_ONLY_EVENTS: [&str; 2] = ["turn.accepted", "turn.routed"];
+
+/// Is a client of `scope` sent an event of `kind`? A relay only [`RELAY_EVENTS`]; [`CLIENT_ONLY_EVENTS`] a console or an app only.
+pub fn sent_to(scope: Scope, kind: &str) -> bool {
+    if CLIENT_ONLY_EVENTS.contains(&kind) {
+        return matches!(scope, Scope::Console | Scope::App);
+    }
+    scope != Scope::Relay || RELAY_EVENTS.contains(&kind)
+}
+
 /// What an app is sent of an event (`specs/138b` §2.2 P6; red-team read of #1129, P1 d): a timer's prompt is the console's alone, so a
 /// `timer.*` event goes without its `note`, and the task a timer woke goes without its prompt (which quotes the note). `None`: the event
 /// is sent as it is. Pure; the engine folds the app's `observe.*` reads through the same view.
@@ -223,7 +235,7 @@ impl Hub {
         // What a relay is sent, worked out once per event and only if a relay is listening: the engine's filter may replace agent-written
         // text (`specs/103` §4.2). The relay process never receives what the daemon withheld, so it cannot leak it.
         let mut for_relay: Option<Value> = None;
-        for c in h.clients.values().filter(|c| c.subscribed && (c.scope != Scope::Relay || RELAY_EVENTS.contains(&kind))) {
+        for c in h.clients.values().filter(|c| c.subscribed && (c.scope != Scope::Relay || RELAY_EVENTS.contains(&kind)) && sent_to(c.scope, kind)) {
             if c.scope == Scope::Relay {
                 let v = for_relay.get_or_insert_with(|| h.relay_filter.as_ref().and_then(|f| f(event)).unwrap_or_else(|| event.clone()));
                 c.queue.push(Notification::new("event", v.clone()));
@@ -449,5 +461,29 @@ mod tests {
         a.pop().await;
         assert_eq!(a.pop().await.unwrap().params["frame_from"], 2);
         assert_eq!(b.pop().await.unwrap().params["frame_from"], 1);
+    }
+
+    /// `specs/138a` AC-20 (daemon): `turn.accepted` and `turn.routed` reach a console and an app, and no relay, narrator or host client.
+    #[tokio::test]
+    async fn spec_138a_ac_20_turn_events_reach_consoles_and_apps_only() {
+        let hub = Hub::new();
+        let qs: Vec<(Scope, Arc<ClientQueue>)> = [Scope::Console, Scope::App, Scope::Narrator, Scope::Relay, Scope::Host].into_iter().map(|s| (s, ClientQueue::new(8))).collect();
+        for (scope, q) in &qs {
+            let id = hub.attach(*scope, q.clone());
+            hub.subscribe(id);
+        }
+        for kind in CLIENT_ONLY_EVENTS {
+            hub.publish_event(&json!({"type": kind, "payload": {"mission": "m", "task_id": "t_0001"}}));
+        }
+        for (scope, q) in &qs {
+            let want = matches!(scope, Scope::Console | Scope::App);
+            for kind in CLIENT_ONLY_EVENTS {
+                if want {
+                    assert_eq!(q.pop().await.unwrap().params["type"], kind, "{scope:?}");
+                }
+            }
+            assert!(q.is_empty(), "{scope:?} was sent a turn event it must not see");
+        }
+        assert!(sent_to(Scope::Narrator, "task.created") && !sent_to(Scope::Relay, "task.created") && sent_to(Scope::Relay, "task.failed"));
     }
 }

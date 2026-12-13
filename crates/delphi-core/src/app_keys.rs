@@ -154,7 +154,7 @@ pub const PRIVATE_METHODS: [&str; 6] = ["history.view", "app.notes_get", "app.de
 
 /// The `review` grant's methods (`specs/138b` §3, OD-3). P2 adds `app.digest_review`: the digest picks whose answer starts a capture (an
 /// acquisition), moves memory (a consolidation proposal, a provisional note) or changes validation (the accept-all card's reject). It needs
-/// the driver seat ([`crate::seat::SEAT_ONLY`]). C2 and C3 add the rest of §3's row.
+/// no driver seat (`specs/138a` §13.2 item 3). C2 and C3 add the rest of §3's row.
 pub const REVIEW_METHODS: [&str; 1] = ["app.digest_review"];
 
 /// The grant terminal pairing offers with a question (`specs/138b` OD-4, option B).
@@ -176,15 +176,13 @@ pub fn pairing_grants_with(carrier_sandbox_on: bool, private_yes: bool) -> Vec<&
 /// reading, each bound by the daemon's hash of what the app drew.
 pub const ANSWER_METHODS: [&str; 3] = ["app.approval_resolve", "app.decision_resolve", "app.digest_answer"];
 
-/// The `control` grant's methods (`specs/138a` §2.3, slice C1): cancel a task (or every running one) and stop the daemon, neither needing
-/// the driver seat; and the seat's (§2.5, slice D1): send a turn, which needs the seat, and give the seat back. A key holding `control`
-/// may also claim the seat in its `app.hello` ([`crate::seat::may_drive`]); there is no separate `drive` grant (OD-3).
-/// `specs/138b` §2.2 P2 adds starting a Council and following its verdict, both needing the seat ([`crate::seat::SEAT_ONLY`]); P4a adds a
-/// pin to the mission notebook, which needs no seat (a record of the operator's selection, as the console's `/pin` is); P3 adds resuming a
-/// host handoff, starting a new session and reopening an earlier mission, each needing the seat. P6 adds, after a daemon restart,
-/// resuming the tasks it left, which needs the seat, and leaving them paused, which does not. P4b adds a save to the knowledge base (a
-/// reply, or a file dropped on the window), which needs no seat: a record of the operator's selection, as `delphi kb import` is.
-pub const CONTROL_METHODS: [&str; 14] = ["app.task_cancel", "app.daemon_stop", "app.task_submit", "app.seat_release", "app.council_start", "app.council_follow", "app.notes_pin", "app.handoff_resume", "app.session_new", "app.mission_open", "app.connect_run", "app.recovery_resume", "app.recovery_pause", "app.kb_save"];
+/// The `control` grant's methods (`specs/138a` §2.3, slice C1): cancel a task (or every running one, or a mission's) and stop the daemon;
+/// and send a turn (§13.2 item 2), ordered per mission. None needs the driver seat: the app never drives (`specs/138a` §13.2 item 1),
+/// and `app.seat_release` is gone with it. `specs/138b` §2.2 P2 adds starting a Council and following its verdict; P4a adds a pin to the
+/// mission notebook; P3 adds resuming a host handoff, starting a new session and reopening an earlier mission (each changes what the app
+/// works in, never what a console works in); P6 adds, after a daemon restart, resuming the tasks it left and leaving them paused. P4b adds
+/// a save to the knowledge base (a reply, or a file dropped on the window). Each keeps the checks its own section gives it.
+pub const CONTROL_METHODS: [&str; 13] = ["app.task_cancel", "app.daemon_stop", "app.task_submit", "app.council_start", "app.council_follow", "app.notes_pin", "app.handoff_resume", "app.session_new", "app.mission_open", "app.connect_run", "app.recovery_resume", "app.recovery_pause", "app.kb_save"];
 
 /// Is `method` one of the `answer`, `control` or `review` grants' methods, answered by [`crate::server::Extension::app_act`]?
 pub fn is_act_method(method: &str) -> bool {
@@ -451,7 +449,7 @@ mod tests {
         assert_eq!(GRANTS[5].methods, &CONTROL_METHODS[..]);
         // `specs/138b` §3 (P1): the seventh grant, `private`, and the owed list under `read`.
         assert_eq!((GRANTS[6].name, GRANTS[6].methods), ("private", &PRIVATE_METHODS[..]));
-        assert_eq!(all_methods().len(), 68, "34 reads (138b P8 adds `app.settings_get`, P9 `app.research_running`), 5 requests (P9 adds `app.research_cancel`), 1 update, 4 jobs, 3 answers, 14 controls, 6 private reads and 1 review; another method needs an approved spec and the gate file");
+        assert_eq!(all_methods().len(), 67, "34 reads (138b P8 adds `app.settings_get`, P9 `app.research_running`), 5 requests (P9 adds `app.research_cancel`), 1 update, 4 jobs, 3 answers, 13 controls (138a §13.2 item 1 removes `app.seat_release`), 6 private reads and 1 review; another method needs an approved spec and the gate file");
         assert_eq!(GRANTS.len(), 8, "a ninth grant needs an approved spec (specs/120 §5 item 1); the eighth is 138b's `review`");
         // No method is listed twice, under one grant or two: a method has exactly one grant.
         let all: Vec<&str> = GRANTS.iter().flat_map(|g| g.methods.iter().copied()).collect();
@@ -505,13 +503,14 @@ mod tests {
     }
 
     /// `specs/138a` AC-7: `app.task_cancel` and `app.daemon_stop` are `control`'s and nobody else's; a key without `control` is refused
-    /// both, whatever else it holds, and `answer` is not `control`. D1's `app.task_submit` and `app.seat_release` are `control`'s too.
+    /// both, whatever else it holds, and `answer` is not `control`. `app.task_submit` is `control`'s too; `app.seat_release` is
+    /// gone (`specs/138a` §13.2 item 1).
     #[test]
     fn spec_138a_ac_7_control_is_needed() {
         let held = |g: &[&str]| g.iter().map(|s| s.to_string()).collect::<Vec<_>>();
         assert_eq!(
             CONTROL_METHODS,
-            ["app.task_cancel", "app.daemon_stop", "app.task_submit", "app.seat_release", "app.council_start", "app.council_follow", "app.notes_pin", "app.handoff_resume", "app.session_new", "app.mission_open", "app.connect_run", "app.recovery_resume", "app.recovery_pause", "app.kb_save"],
+            ["app.task_cancel", "app.daemon_stop", "app.task_submit", "app.council_start", "app.council_follow", "app.notes_pin", "app.handoff_resume", "app.session_new", "app.mission_open", "app.connect_run", "app.recovery_resume", "app.recovery_pause", "app.kb_save"],
             "138b P2 adds the Councils, P4a the pin, P3 the handoff, the session and the mission, P6 resuming or pausing after a restart, P4b the save"
         );
         for m in CONTROL_METHODS {

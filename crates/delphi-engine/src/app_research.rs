@@ -9,8 +9,8 @@
 //! not running, and for one of another mission. Like the console's cancel it may stop a run another key or a terminal started. It
 //! writes one `app.request` with the key's name, the method, `{run_id}` and the outcome; never a topic.
 //!
-//! A new question (`app.research_ask`) and a continue are not here: they keep their path in `app_requests.rs`, fenced by the seat
-//! (`delphi_core::seat::SEAT_ONLY`, `FENCED`).
+//! A new question (`app.research_ask`) and a continue are not here: they keep their path in `app_requests.rs`, with no seat since
+//! `specs/138a` §13.2 item 3.
 
 use super::{err, EngineService};
 use delphi_core::proto::code;

@@ -7,54 +7,40 @@ use serde_json::{json, Value};
 use std::sync::Arc;
 use tokio::sync::Notify;
 
-/// Which caller may send `driver` or `take` in `hello` (136-A1 F3, as `specs/138a` §2.5 item 2 amends it): a console token, or an app
-/// key that holds `control` (`grants` is the key's, read at its `app.hello`; ignored for every other scope). The one place the rule lives.
-pub fn may_drive(scope: Scope, grants: &[String]) -> bool {
-    match scope {
-        Scope::Console => true,
-        Scope::App => grants.iter().any(|g| g == "control"),
-        _ => false,
-    }
+/// Which caller may send `driver` or `take` in `hello` (136-A1 F3, as `specs/136` §13 item 1 restores it): a console token, and
+/// nothing else. The app never drives (`specs/138a` §13.2 item 1): an `app.hello` carrying either is refused for every key, `control`
+/// included. The one place the rule lives.
+pub fn may_drive(scope: Scope) -> bool {
+    scope == Scope::Console
 }
-
-/// What the seat records as an app's holder (`specs/138a` §2.5 item 1): `app:` and the key's name, in the seat's `tty` field.
-pub const APP_HOLDER: &str = "app:";
 
 /// Requests that change state, checked on a driver connection against the seat's generation when they commit (§3.2 item 6): a card
 /// answer, a turn, a cancel, `/ratify`, a setting, the budget and the permission mode, a rewind, a timer. Reads are not fenced.
 /// `decision.reply` is left out: it waits for a model, and a take would wait behind it.
-/// `app.task_submit` is the app's turn (`specs/138a` §2.5 item 5); `app.council_start`, `app.council_follow` and `app.digest_review` are
-/// `specs/138b` §2.2 P2's acts that start or change work; `app.handoff_resume`, `app.session_new` and `app.mission_open` are P3's;
-/// `app.recovery_resume` (resume the tasks a restart left) is P6's; `app.research_ask` and `app.research_continue` are P9's.
-pub const FENCED: [&str; 34] = [
+/// No `app.*` method is here (`specs/136` §13 item 3): only a console holds the seat, and the app's turns are ordered per mission
+/// (`specs/138a` §13.2 item 2), not by the seat's generation.
+pub const FENCED: [&str; 24] = [
     "task.submit", "task.cancel", "session.new", "session.solo", "approval.resolve", "decision.resolve", "decision.confirm",
     "ratify.apply", "ratify.reject", "pending.ratify", "pending.discard", "pending.pass", "settings.set", "settings.accept",
     "settings.dismiss", "permissions.set", "permissions.revoke", "budget.set", "mission.rewind", "retro.accept", "retro.reject",
-    "answer.accept", "timer.set", "timer.cancel", "app.task_submit", "app.council_start", "app.council_follow", "app.digest_review",
-    "app.handoff_resume", "app.session_new", "app.mission_open", "app.recovery_resume", "app.research_ask", "app.research_continue",
+    "answer.accept", "timer.set", "timer.cancel",
 ];
 
 /// The methods only a connection bound to the seat may send (136-A1 §12.2 item 1, F4), refused `driver_seat_required` without
 /// `driver` once enforcement is on. Not here, because a caller that drives no console sends them (§3.2 item 11a): card answers
 /// (`approval.resolve`, `decision.*`, which keep the card checks and the one-answer rule), `task.submit`, `task.cancel`,
-/// `budget.set` and `permissions.set` (`delphi run`), timers (`delphi timers`), and every read. `app.task_submit` (`specs/138a` §2.5
-/// item 5, added by D1) is a new method of the app socket and needs the seat from its first release, whatever `seat_required` says
-/// ([`seat_required_now`]). `specs/138b` §2.2 P2 adds starting and following a Council (their console twins start work) and the digest
-/// picks whose answer acts (`app.digest_review`), each from its first release; P3 adds resuming a host handoff (it starts a task), a new
-/// session and reopening a mission (each changes what the driver works in); P6 adds resuming the tasks a restart left (it starts work).
-/// P9 (§18.2 item 1) adds a research question and a continue, in every form (a new question, an expansion with `follows`, a continue):
-/// each starts a research run. A cancel (`app.research_cancel`) needs no seat, as 138a's stops don't.
-pub const SEAT_ONLY: [&str; 24] = [
+/// `budget.set` and `permissions.set` (`delphi run`), timers (`delphi timers`), and every read. No `app.*` method is here
+/// (`specs/138a` §13.2 items 2 and 3, `specs/136` §13 item 3): the app needs no seat for a turn, a Council, a digest pick, a
+/// handoff, a session, a mission, a resume or a research run; each keeps its own checks.
+pub const SEAT_ONLY: [&str; 14] = [
     "session.new", "session.solo", "ratify.apply", "ratify.reject", "pending.ratify", "pending.discard", "pending.pass",
     "settings.set", "settings.accept", "settings.dismiss", "mission.rewind", "retro.accept", "retro.reject", "answer.accept",
-    "app.task_submit", "app.council_start", "app.council_follow", "app.digest_review", "app.handoff_resume", "app.session_new", "app.mission_open",
-    "app.recovery_resume", "app.research_ask", "app.research_continue",
 ];
 
 /// Does `method` need a driver connection now? A console's seat-only method once enforcement is on (`enforced`, the version-skew
-/// window of 136 §3.2 item 11); an app method on the list always, since no older client sends it (`specs/138a` §2.5 item 5).
+/// window of 136 §3.2 item 11).
 pub fn seat_required_now(method: &str, enforced: bool) -> bool {
-    SEAT_ONLY.contains(&method) && (enforced || method.starts_with("app."))
+    enforced && SEAT_ONLY.contains(&method)
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -110,26 +96,6 @@ impl Claim {
         }
         v
     }
-}
-
-/// Read the `driver` object of an app's `app.hello` (`specs/138a` §2.5 item 1): 136 §3.2 item 2's object minus `tty`. The app's one
-/// connection binds the `command` role, and its holder is recorded as `app:<key name>` (cut to 32 characters) whatever it sent.
-/// `None` when there is no `driver`; an error when it is malformed, or when `take` is sent outside it.
-pub fn app_claim(params: &Value, key: &str) -> Result<Option<Claim>, &'static str> {
-    if !params["take"].is_null() {
-        return Err("`take` goes inside `driver`");
-    }
-    if params["driver"].is_null() {
-        return Ok(None);
-    }
-    let mut d = params["driver"].clone();
-    let Some(o) = d.as_object_mut() else { return Err("`driver` is an object") };
-    if o.get("role").is_some_and(|r| r != "command") {
-        return Err("the app's connection binds the `command` role");
-    }
-    o.insert("role".into(), json!("command"));
-    o.insert("tty".into(), json!(format!("{APP_HOLDER}{key}")));
-    Claim::from_params(&json!({"driver": d}))
 }
 
 /// A fresh console instance id: 16 random bytes as 32 hex digits, made once per console process.
@@ -255,30 +221,19 @@ fn clean(s: &str) -> String {
     s.chars().filter(|c| !c.is_control()).collect()
 }
 
-/// The refusal at start (§3.2 item 9). `selector` is §3.3 item 4's; a workspace outside the home gets no command. When the desktop
-/// app holds the seat (`tty` is `app:<key name>`), the words of `specs/138a` §2.5 item 4.
+/// The refusal at start (§3.2 item 9). `selector` is §3.3 item 4's; a workspace outside the home gets no command. Only a console holds
+/// the seat (`specs/136` §13 item 4), so the holder is always a terminal.
 pub fn held_at_start_text(name: &str, tty: &str, since: &str, selector: Option<&str>) -> String {
     let take = match selector {
         Some(s) => format!("take it over here with: delphi {s} --take"),
         None => "take it over here with --take".to_string(),
     };
-    if let Some(key) = app_holder(tty) {
-        return format!("The desktop app ({key}) is driving \"{}\" (since {}). Use the app, or {take}.", clean(name), shown_since(since));
-    }
     format!("A console is already open for \"{}\" on {} (since {}). Use that one, or {take}. To watch without typing, use the desktop app.", clean(name), tty_or_unknown(tty), shown_since(since))
 }
 
 /// The line a console prints when its reconnect is refused because another console holds the seat (§3.2 item 9).
 pub fn now_open_text(name: &str, tty: &str, since: &str) -> String {
-    if let Some(key) = app_holder(tty) {
-        return format!("The desktop app ({key}) is now driving \"{}\" (since {}). This one has stopped.", clean(name), shown_since(since));
-    }
     format!("The console for \"{}\" is now open on {} (since {}). This one has stopped.", clean(name), tty_or_unknown(tty), shown_since(since))
-}
-
-/// The key name of an app holder (`app:<key name>`), cleaned, or `None` for a console's terminal.
-fn app_holder(tty: &str) -> Option<String> {
-    tty.strip_prefix(APP_HOLDER).map(clean).filter(|k| !k.is_empty())
 }
 
 fn tty_or_unknown(tty: &str) -> String {
@@ -377,47 +332,21 @@ mod tests {
         assert!(t.starts_with("A console is already open for \"research\" on ttys003 (since ") && t.ends_with("Use that one, or take it over here with: delphi --workspace research --take. To watch without typing, use the desktop app."), "{t}");
         let n = now_open_text("research", "ttys007", "2026-12-03T09:20:00Z");
         assert!(n.starts_with("The console for \"research\" is now open on ttys007 (since ") && n.ends_with("). This one has stopped."), "{n}");
-        let control = ["read".to_string(), "control".to_string()];
-        assert!(may_drive(Scope::Console, &[]) && [Scope::App, Scope::Host, Scope::Relay, Scope::Narrator].iter().all(|s| !may_drive(*s, &[])));
-        assert!(may_drive(Scope::App, &control) && [Scope::Host, Scope::Relay, Scope::Narrator].iter().all(|s| !may_drive(*s, &control)));
+        assert!(may_drive(Scope::Console) && [Scope::App, Scope::Host, Scope::Relay, Scope::Narrator].iter().all(|s| !may_drive(*s)));
         assert!(SEAT_ONLY.iter().all(|m| FENCED.contains(m)), "every seat-only method is fenced");
     }
 
-    /// `specs/138a` §2.5 item 4: a console refused because the desktop app holds the seat names the app's key and the take command.
+    /// `specs/138a` AC-10, §13.2 items 1-3 (`specs/136` §13 items 1 and 3): the app never drives, and no `app.*` method is on either
+    /// seat list, so none needs the seat whether or not the console's enforcement is on. A console's seat-only method still needs it.
     #[test]
-    fn spec_138a_ac_10_the_words_name_the_app_and_the_take_command() {
-        let t = held_at_start_text("research", "app:app-7f3k2q", "2026-12-03T09:14:00Z", Some("--workspace research"));
-        assert!(t.starts_with("The desktop app (app-7f3k2q) is driving \"research\" (since ") && t.ends_with("). Use the app, or take it over here with: delphi --workspace research --take."), "{t}");
-        let n = now_open_text("research", "app:app-7f3k2q", "2026-12-03T09:20:00Z");
-        assert!(n.starts_with("The desktop app (app-7f3k2q) is now driving \"research\" (since ") && n.ends_with("). This one has stopped."), "{n}");
-        assert!(held_at_start_text("research", "app:", "", None).starts_with("A console is already open"), "no key name: a terminal's words");
+    fn spec_138a_ac_10_no_app_method_needs_the_seat() {
+        assert!(!may_drive(Scope::App), "no key drives, `control` or not");
+        assert!(SEAT_ONLY.iter().chain(FENCED.iter()).all(|m| !m.starts_with("app.")), "no app method on either list");
+        for m in ["app.task_submit", "app.council_start", "app.council_follow", "app.digest_review", "app.handoff_resume", "app.session_new", "app.mission_open", "app.recovery_resume", "app.research_ask", "app.research_continue", "app.task_cancel"] {
+            assert!(!seat_required_now(m, true) && !seat_required_now(m, false), "{m} needs no seat");
+        }
+        assert!(!seat_required_now("settings.set", false) && seat_required_now("settings.set", true));
+        assert!(held_at_start_text("research", "app:app-7f3k2q", "", None).starts_with("A console is already open"), "a holder is a terminal's words");
     }
 
-    /// `specs/138a` §2.5 item 1: the app's claim binds `command`, names `app:<key name>` as its holder whatever `tty` it sent, and
-    /// keeps `take` inside `driver`. `app.task_submit` needs the seat whether or not the console's enforcement is on.
-    #[test]
-    fn spec_138a_ac_10_the_apps_claim_is_read_strictly() {
-        let c = app_claim(&json!({"driver": {"instance": "a".repeat(32), "tty": "ttys001", "take": true}}), "app-7f3k2q").unwrap().unwrap();
-        assert_eq!((c.role, c.tty.as_str(), c.take), (Role::Command, "app:app-7f3k2q", true));
-        assert_eq!(app_claim(&json!({"name": "app-7f3k2q"}), "app-7f3k2q"), Ok(None));
-        assert!(app_claim(&json!({"take": true}), "k").is_err() && app_claim(&json!({"driver": {"instance": "a".repeat(32), "role": "events"}}), "k").is_err());
-        assert!(app_claim(&json!({"driver": {"instance": "zz"}}), "k").is_err() && app_claim(&json!({"driver": "x"}), "k").is_err());
-        assert_eq!(app_claim(&json!({"driver": {"instance": "a".repeat(32)}}), &"k".repeat(60)).unwrap().unwrap().tty.chars().count(), 32);
-        assert!(seat_required_now("app.task_submit", false) && !seat_required_now("settings.set", false) && seat_required_now("settings.set", true));
-        assert!(!seat_required_now("app.task_cancel", true) && !seat_required_now("app.seat_release", true), "stopping work and releasing the seat need none");
-    }
-
-    /// `specs/138b` AC-2 (§3's table, slice P2): the new app methods that start or change work are on both lists from their first release,
-    /// whatever `seat_required` says; the answers and the reads are on neither.
-    #[test]
-    fn spec_138b_ac_2_new_app_methods_are_on_the_seat_lists() {
-        // `specs/138b` P6: resuming after a restart starts work; leaving it paused does not.
-        for m in ["app.council_start", "app.council_follow", "app.digest_review", "app.handoff_resume", "app.session_new", "app.mission_open", "app.recovery_resume", "app.research_ask", "app.research_continue"] {
-            assert!(SEAT_ONLY.contains(&m) && FENCED.contains(&m), "{m}");
-            assert!(seat_required_now(m, false), "{m} needs the seat with enforcement off");
-        }
-        for m in ["app.decision_get", "app.decision_resolve", "app.digest_answer", "app.owed_list", "history.view", "app.notes_get", "app.handoff_list", "app.handoff_get", "app.missions_list", "app.session_context", "org.view", "app.recovery_pause", "app.kb_save", "app.settings_get", "app.research_running", "app.research_cancel"] {
-            assert!(!SEAT_ONLY.contains(&m) && !FENCED.contains(&m) && !seat_required_now(m, true), "{m} needs no seat");
-        }
-    }
 }
