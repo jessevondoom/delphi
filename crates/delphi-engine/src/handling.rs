@@ -439,6 +439,12 @@ impl Handling {
             }
             Ok(changed)
         })?;
+        // `specs/138a` §14.2 items 2 and 3: an item that became personal or confidential is private now; the app's cache is wiped.
+        if new.iter().any(|t| matches!(t, Trait::Personal | Trait::Confidential)) {
+            if let Some(dir) = self.store(item).and_then(|s| s.dir.parent()) {
+                crate::app_cache::raise_or_log(dir, crate::app_cache::Trigger::MadePrivate);
+            }
+        }
         Ok(new)
     }
 

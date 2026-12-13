@@ -4,13 +4,13 @@
 //!   (`digest:<pick id>`, or `digest:accept-all-…` for the accept-all card), built from the log and the files as `decision.list` builds
 //!   it but **without** its brief: nothing here starts a model call, a job or a write (§2.1 rule 5). Its body is what an agent or the
 //!   daemon wrote and can quote the operator, so it is `private`'s alone; the reply says which method answers it and with which choices.
-//! - **Answering** (`app.decision_resolve`, `app.digest_answer` under `answer`; `app.digest_review` under `review`, with the seat): the
+//! - **Answering** (`app.decision_resolve`, `app.digest_answer` under `answer`; `app.digest_review` under `review`; no seat since `specs/138a` §13.2 item 3): the
 //!   console's own paths (`resolve_raised`, `digest_act_by`) with `by: app:<key name>`, bound by the daemon's hash of what was drawn. The
 //!   digest is split by effect (§6 P11): `app.digest_answer` takes the picks whose app choices only record a reading (a claim review, a
 //!   staged learn note: keep or dismiss), `app.digest_review` the picks whose answer acts (an acquisition starts a capture, a consolidation
 //!   proposal or a provisional note moves memory, the accept-all card's reject changes validation). Each refuses the other's picks and any
 //!   choice not listed for the pick. Choices the app does not offer (a claim's `confirm` or `check`, a note's `promote`) stay the console's.
-//! - **Councils** (`app.council_start`, `app.council_follow` under `control`, with the seat): a typed proposition with the console's tier
+//! - **Councils** (`app.council_start`, `app.council_follow` under `control`, no seat since `specs/138a` §13.2 item 3): a typed proposition with the console's tier
 //!   choice, and the last verdict's next steps followed with an option named by its number. The console's paths.
 
 use super::{err, EngineService};
@@ -107,7 +107,7 @@ pub fn digest_allows(using: DigestUse, kind: PickKind, choice: &str) -> Result<(
         return Err(err(
             code::INVALID_PARAMS,
             match using {
-                DigestUse::Answer => "this digest item acts when answered: it is answered with `app.digest_review`, which needs the `review` grant and the driver seat",
+                DigestUse::Answer => "this digest item acts when answered: it is answered with `app.digest_review`, which needs the `review` grant",
                 _ => "this digest item only records a reading: it is answered with `app.digest_answer`",
             },
         ));
@@ -212,7 +212,7 @@ impl EngineService {
             };
             let hash = card["payload_blake3"].as_str().unwrap_or("").to_string();
             let choices: Vec<String> = card["choices"].as_array().into_iter().flatten().filter_map(|c| c["id"].as_str().map(String::from)).collect();
-            return Ok(json!({"mission_id": m.id, "decision": shown(&card, id, PickKind::AcceptAll.word(), &hash), "answer": how("app.digest_review", "review", "review", true, choices)}));
+            return Ok(json!({"mission_id": m.id, "decision": shown(&card, id, PickKind::AcceptAll.word(), &hash), "answer": how("app.digest_review", "review", "review", false, choices)}));
         }
         let (daily, notes) = self.digest_inputs(&m);
         let proposals = crate::consolidate::pending(&self.engine.ws.dir);
@@ -232,7 +232,7 @@ impl EngineService {
         };
         let answer = match kind.app_use() {
             DigestUse::Answer => how("app.digest_answer", "answer", "answer", false, choices),
-            _ => how("app.digest_review", "review", "review", true, choices),
+            _ => how("app.digest_review", "review", "review", false, choices),
         };
         Ok(json!({"mission_id": m.id, "decision": shown(&d, id, kind.word(), &hash), "answer": answer}))
     }

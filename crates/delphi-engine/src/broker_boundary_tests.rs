@@ -105,7 +105,7 @@ fn console_methods(prefix: &str, card: &str) -> Vec<Value> {
         ("app.approval_resolve", json!({"approval_id": card, "workspace": "ws_0000000000000000", "payload_blake3": "00", "decision": "allow"})),
         ("app.task_cancel", json!({"all": true})),
         ("app.daemon_stop", json!({})),
-        ("app.task_submit", json!({"target": "builder", "prompt": "x"})),
+        ("app.task_submit", json!({"mission": "m1", "prompt": "@builder x", "expected_seq": 0, "turn_id": "0".repeat(32)})),
         ("app.seat_release", json!({})),
         ("ratify", json!({"path": "GOVERNANCE.md"})),
         ("proposal.ratify", json!({"id": "p1"})),

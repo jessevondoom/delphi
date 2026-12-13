@@ -128,11 +128,11 @@ pub fn request(what: &str, arg: &Value) -> Option<(Method, Value)> {
             _ => return None,
         },
         "daemon.stop" => (Method::DaemonStop, json!({})),
-        // Spec 138a §2.5 items 5 and 6 (slice D2, the composer): a turn for a role, with the prompt exactly as the operator typed it
-        // (it is the operator's own text, as a console prompt is: never cut, joined or re-spaced; too long or empty is refused); and
-        // giving the seat back, which takes no parameter. The seat itself is claimed in `app.hello`, never here.
+        // Spec 138a §13.2 item 2 (the composer): a turn for a role, with the prompt exactly as the operator typed it (it is the
+        // operator's own text, as a console prompt is: never cut, joined or re-spaced; too long or empty is refused). The mission, the
+        // order and the turn's id are the bridge's to add (`Bridge::turn`), never the window's. There is no seat to give back (§13.2
+        // item 1): `seat.release` is not a request.
         "task.submit" => (Method::TaskSubmit, json!({ "target": word(&arg["target"], ROLE_MAX)?, "prompt": prompt(&arg["prompt"])? })),
-        "seat.release" => (Method::SeatRelease, json!({})),
         // Spec 138b §2.2 P2 items 3-4 (the `control` grant, the seat): a Council on the proposition the operator typed (passed on as
         // typed, 1 to 4,000 characters) with one of the console's tiers; and following the last verdict, an option by its number only.
         "council.start" => {
@@ -321,9 +321,9 @@ mod tests {
         for bad in [json!({"target": "scout"}), json!({"target": "scout", "prompt": " \n\t "}), json!({"target": "scout", "prompt": "é".repeat(PROMPT_MAX + 1)}), json!({"target": "Scout", "prompt": "x"}), json!({"target": "../scout", "prompt": "x"}), json!({"target": "a".repeat(65), "prompt": "x"}), json!({"prompt": "x"}), json!({"target": "scout", "prompt": 7})] {
             assert!(request("task.submit", &bad).is_none(), "{bad}");
         }
-        assert_eq!(request("seat.release", &json!({"take": true, "instance": "x"})).unwrap(), (Method::SeatRelease, json!({})));
-        assert_eq!((Method::TaskSubmit.name(), Method::SeatRelease.name()), ("app.task_submit", "app.seat_release"));
-        for not in ["app.task_submit", "app.seat_release", "driver", "take", "app.hello"] {
+        assert!(request("seat.release", &json!({})).is_none(), "spec 138a §13.2 item 1: no seat to give back");
+        assert_eq!(Method::TaskSubmit.name(), "app.task_submit");
+        for not in ["app.task_submit", "app.seat_release", "seat.release", "driver", "take", "app.hello"] {
             assert!(request(not, &json!({"target": "scout", "prompt": "x"})).is_none(), "{not}");
         }
     }
@@ -361,6 +361,6 @@ mod tests {
         for bad in [json!({}), json!({"council_id": "t_0001"}), json!({"council_id": "../x", "verdict_blake3": h}), json!({"council_id": "t_0001", "verdict_blake3": "00"})] {
             assert!(request("council.follow", &bad).is_none(), "{bad}");
         }
-        assert!([Method::CouncilStart, Method::CouncilFollow].iter().all(|m| m.asks() && m.grant() == "control" && Method::SEATED.contains(m)));
+        assert!([Method::CouncilStart, Method::CouncilFollow].iter().all(|m| m.asks() && m.grant() == "control"));
     }
 }

@@ -4,7 +4,7 @@
 //! - **The restart banner's data** rides on `session.snapshot`'s `recovery` (a `read` the app already makes): the tasks a restart left
 //!   (ids, roles, the planned action), whether the operator chose "Leave paused", and the daemon's hash over the mission and the tasks
 //!   listed (`recovery_blake3`). Nothing in it acts.
-//! - **`app.recovery_resume {payload_blake3, task_ids}`** (`control`, the seat, fenced at commit): resumes the named tasks as the
+//! - **`app.recovery_resume {payload_blake3, task_ids}`** (`control`, no seat since `specs/138a` §13.2 item 3): resumes the named tasks as the
 //!   console's `recovery.resume` does. Refused when the banner changed since it was drawn, for an id the banner did not list, and for
 //!   nothing named: the app resumes nothing by default.
 //! - **`app.recovery_pause {}`** (`control`, no seat): records that the operator left the work paused; it starts and stops nothing.
@@ -427,13 +427,13 @@ mod tests {
         assert_eq!(svc.resume_recovered(&f.m, pick(), Some("app:k")).await, Err(BANNER_CHANGED), "no blind retry from the app");
     }
 
-    /// Red-team re-read of #1129, P1 (1): the app's acts run spawned apart from the RPC that asked, with the seat's fence held until they
-    /// return, so the RPC's caller going away cancels neither.
+    /// Red-team re-read of #1129, P1 (1): the app's acts run spawned apart from the RPC that asked, so the RPC's caller going away does
+    /// not cancel one halfway. (No seat fence goes with them since `specs/138a` §13.2 item 3.)
     #[test]
-    fn the_app_s_acts_run_apart_from_the_rpc_with_the_fence_held() {
+    fn the_app_s_acts_run_apart_from_the_rpc() {
         let server = include_str!("../../delphi-core/src/server.rs");
         let body = server.split("async fn app_act(&self, req: Request").nth(1).and_then(|s| s.split("\n    }\n").next()).unwrap();
-        assert!(body.contains("let work = tokio::spawn(async move {\n            let out = ext.app_act(&key, &method, params).await;\n            drop(fence);"), "{body}");
+        assert!(body.contains("let work = tokio::spawn(async move { ext.app_act(&key, &method, params).await });"), "{body}");
     }
 
     /// Red-team read of #1129, P0-1, and re-read P1 (4), the daemon's half: a nonce and hash that matched when issued but went stale

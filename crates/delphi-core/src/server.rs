@@ -229,18 +229,17 @@ struct Peer {
     app: Option<String>,
     /// Set when an app session's key is found gone from the record: the refusal just sent is the session's last word.
     gone: AtomicBool,
-    /// The seat generation this connection was bound under, when it claimed the driver seat (`specs/136` §3.2 item 6). Taken back to
-    /// `None` by `app.seat_release` (`specs/138a` §2.5 item 6), which frees the seat and leaves the connection open as a reader.
+    /// The seat generation this connection was bound under, when it claimed the driver seat (`specs/136` §3.2 item 6). Only a console
+    /// claims it (`specs/136` §13 item 1): an app connection is never bound.
     driver: Mutex<Option<u64>>,
 }
 
-/// An app key proven by its `app.hello` (`specs/120` §3): the key's name, and the reply still to be sent, which waits for the seat
-/// when the `hello` carried `driver` (`specs/138a` §2.5 item 1).
+/// An app key proven by its `app.hello` (`specs/120` §3): the key's name, and the reply still to be sent. The app never claims the
+/// seat (`specs/138a` §13.2 item 1).
 struct AppProven {
     name: String,
     id: Value,
     result: Value,
-    claim: Option<Claim>,
 }
 
 /// Who is calling an extension method.
@@ -270,8 +269,7 @@ pub trait Extension: Send + Sync {
     /// One of the `answer` or `control` grants' methods ([`crate::app_keys::is_act_method`], `specs/138a` §2.1 item 6), asked on the
     /// app socket by the key named `key`. The server calls this only for an app session whose key holds the grant at this call, and
     /// calls nothing else for these methods. The extension reads the key's grants again, acts with no rate tally, and writes
-    /// `app.request`. For `app.daemon_stop` it only checks and records: the server shuts down after an `Ok` answer; for
-    /// `app.seat_release` likewise, and the server frees the seat after it (`specs/138a` §2.5 item 6).
+    /// `app.request`. For `app.daemon_stop` it only checks and records: the server shuts down after an `Ok` answer.
     fn app_act(&self, key: &str, method: &str, params: Value) -> RpcFuture {
         let _ = (key, method, params);
         Box::pin(async { None })
@@ -404,7 +402,7 @@ pub struct Daemon {
     attempt_secret: Mutex<Option<(String, Instant)>>,
     /// The driver seat (`specs/136` §3.2). Claims and takes hold it for writing; a fenced commit holds it for reading for the whole
     /// call, so every commit is ordered before or after each take (136-A1 F2).
-    /// Shared, so a fence can be held as an owned guard by work spawned apart from its session (`app_act`).
+    /// Shared, so a fence can be held as an owned guard for the whole of a request's dispatch.
     seat: Arc<tokio::sync::RwLock<Seat>>,
     /// The seat's generation, readable without the lock (by a commit that already holds it for reading).
     seat_gen: AtomicU64,
@@ -689,7 +687,7 @@ impl Daemon {
             match self.app_handshake(&mut rd, &mut wr, app_socket_names, PeerId::of(peer_pid, cred.uid())).await? {
                 Some(p) => {
                     app_key = Some(p.name);
-                    app_hello = Some((p.id, p.claim, p.result));
+                    app_hello = Some((p.id, None, p.result));
                 }
                 None => return Ok(()),
             }
@@ -733,7 +731,7 @@ impl Daemon {
                         return Ok(());
                     }
                     // `driver` and `take` only with a console token here (136-A1 F3), refused rather than ignored anywhere else.
-                    if !seat::may_drive(scope, &[]) && carries_driver(&req.params) {
+                    if !seat::may_drive(scope) && carries_driver(&req.params) {
                         write_line(&mut wr, &driver_not_allowed(req.id.clone())).await?;
                         return Ok(());
                     }
@@ -759,8 +757,7 @@ impl Daemon {
         // ── Authenticated phase.
         let queue = ClientQueue::new(self.cfg.queue_cap);
         let client_id = self.hub.attach(scope, queue.clone());
-        // The `hello` reply, with the seat when the console, or the app (`specs/138a` §2.5 item 1), claimed it (`specs/136` §3.2
-        // item 2). A refusal ends the connection.
+        // The `hello` reply, with the seat when the console claimed it (`specs/136` §3.2 item 2). A refusal ends the connection.
         let seat_cut = Arc::new(Notify::new());
         let mut driver = None;
         if let Some((id, claim, mut result)) = hello {
@@ -1119,25 +1116,18 @@ impl Daemon {
                     let signature = req.params["signature"].as_str().unwrap_or("");
                     return match self.app_prove(name, signature, &nonce, socket_names) {
                         Ok(key) => {
-                            // `driver` and `take` from a key that holds `control` (`specs/138a` §2.5 item 2, amending 136-A1 F3); from
-                            // any other key, refused rather than ignored. Without them the key is admitted as a reader.
-                            if carries_driver(&req.params) && !seat::may_drive(Scope::App, &key.grants) {
+                            // `driver` and `take` from any key, `control` included, refused rather than ignored (136-A1 F3 as first
+                            // written; `specs/138a` §13.2 item 1, `specs/136` §13 item 1): the app never drives.
+                            if carries_driver(&req.params) && !seat::may_drive(Scope::App) {
                                 write_line(wr, &driver_not_allowed(req.id.clone())).await?;
                                 return Ok(None);
                             }
-                            let claim = match seat::app_claim(&req.params, &key.name) {
-                                Ok(c) => c,
-                                Err(why) => {
-                                    write_line(wr, &Response::err(req.id.clone(), code::INVALID_PARAMS, why)).await?;
-                                    return Ok(None);
-                                }
-                            };
                             // `methods` (`specs/138b` §2.5 H3 item 1): the `app.*` methods this daemon serves that the key's grants
                             // list, so the app can tell a daemon too old for a button from a key that lacks its grant; and the features
                             // of those methods ([`app_keys::FEATURES`], `specs/138b` §18.2 P9 item 3).
                             let methods = app_keys::hello_methods(&key.grants);
                             let result = json!({"protocol_version": PROTOCOL_MAJOR, "binary_version": self.cfg.binary_version, "scope": Scope::App.as_str(), "pid": std::process::id(), "name": key.name, "grants": key.grants, "methods": methods});
-                            Ok(Some(AppProven { name: key.name, id: req.id.clone(), result, claim }))
+                            Ok(Some(AppProven { name: key.name, id: req.id.clone(), result }))
                         }
                         Err(reason) => {
                             let wait = self.app_refused(reason, Some(name), peer);
@@ -1563,17 +1553,11 @@ impl Daemon {
     /// that had begun to start work must not be cut halfway through a write, so the work is not part of that future. The revoke
     /// then asks the extension to cancel what the key started ([`Extension::app_requests_cancel`]); the extension stops each piece
     /// of work at a step of its own, and the answer to the closed session is thrown away.
-    /// `fence` is the seat's read guard for a fenced request (`app.research_ask`, `app.research_continue`: `specs/138b` §18.2 P9): it moves
-    /// into the spawned work, as [`Self::app_act`]'s does, so a take waits for the request to be committed, or it is refused after it.
-    async fn app_request(&self, req: Request, key: String, fence: Option<tokio::sync::OwnedRwLockReadGuard<Seat>>) -> Response {
+    async fn app_request(&self, req: Request, key: String) -> Response {
         let id = req.id.clone();
         let Some(ext) = self.extension.lock().unwrap().clone() else { return Response::err(id, code::METHOD_NOT_FOUND, "unknown method") };
         let (method, params) = (req.method, req.params);
-        let work = tokio::spawn(async move {
-            let out = ext.app_request(&key, &method, params).await;
-            drop(fence);
-            out
-        });
+        let work = tokio::spawn(async move { ext.app_request(&key, &method, params).await });
         match work.await {
             Ok(Some(Ok(v))) => Response::ok(id, v),
             Ok(Some(Err(e))) => Response { jsonrpc: "2.0".into(), id, result: None, error: Some(e) },
@@ -1585,38 +1569,15 @@ impl Daemon {
     /// An `answer` or `control` method for the key `key` (`specs/138a` §2.1 item 6), as a task of its own as a request is, so a
     /// revoke that drops the session does not cut a write in half. `app.daemon_stop` (`specs/138a` §2.1 item 6, §2.3 item 2) goes on to
     /// `dispatch_builtin`, and so to `daemon.shutdown`, only once the extension has read the key's grants again and written `app.request`.
-    /// `app.seat_release` (`specs/138a` §2.5 item 6) frees the seat here, after the same check and record, and keeps the connection.
-    /// `fence` is the seat's read guard for a fenced method (`app.task_submit`): it moves into the spawned work, so a revoke that drops
-    /// the session cannot let the seat be freed or taken (both need the write lock) while the act is still committing.
-    async fn app_act(&self, req: Request, key: String, client_id: u64, peer: &Peer, fence: Option<tokio::sync::OwnedRwLockReadGuard<Seat>>) -> Response {
+    /// No `app.*` method needs the seat or holds it (`specs/138a` §13.2 items 2 and 3): an app turn is ordered by its mission's own lock
+    /// in the extension, never by the seat's read guard.
+    async fn app_act(&self, req: Request, key: String, client_id: u64) -> Response {
         let id = req.id.clone();
         let Some(ext) = self.extension.lock().unwrap().clone() else { return Response::err(id, code::METHOD_NOT_FOUND, "unknown method") };
         let (method, params) = (req.method.clone(), req.params.clone());
-        let work = tokio::spawn(async move {
-            let out = ext.app_act(&key, &method, params).await;
-            drop(fence);
-            out
-        });
+        let work = tokio::spawn(async move { ext.app_act(&key, &method, params).await });
         match work.await {
             Ok(Some(Ok(_))) if req.method == "app.daemon_stop" => self.dispatch_builtin(req, Scope::App, client_id),
-            Ok(Some(Ok(mut v))) if req.method == "app.seat_release" => {
-                // Rechecked under the write lock: a take that ran since the fence's check has already unbound this connection, and
-                // then nothing was released here (red-team P3).
-                let held = peer.driver.lock().unwrap().take();
-                let released = match held {
-                    Some(generation) => {
-                        let mut seat = self.seat.write().await;
-                        let current = seat.current(client_id, generation);
-                        if current {
-                            seat.release(client_id);
-                        }
-                        current
-                    }
-                    None => false,
-                };
-                v["released"] = json!(released);
-                Response::ok(id, v)
-            }
             Ok(Some(Ok(v))) => Response::ok(id, v),
             Ok(Some(Err(e))) => Response { jsonrpc: "2.0".into(), id, result: None, error: Some(e) },
             Ok(None) => Response::err(id, code::METHOD_NOT_FOUND, "unknown method"),
@@ -1648,7 +1609,7 @@ impl Daemon {
         // reading from its generation check to the end of its commit, so a take waits for it, or it is refused after the take.
         // A driver connection that is no longer bound at the seat's generation is answered nothing else.
         let driving = *peer.driver.lock().unwrap();
-        let mut fence = match driving {
+        let _fence = match driving {
             Some(generation) => {
                 let seat = self.seat.clone().read_owned().await;
                 if !seat.current(client_id, generation) {
@@ -1656,8 +1617,8 @@ impl Daemon {
                 }
                 seat::FENCED.contains(&req.method.as_str()).then_some(seat)
             }
-            // An app method on the list is checked below, once the key's grants are (`specs/138a` §2.5 item 5).
-            None if scope != Scope::App && !req.method.starts_with("app.") && seat::seat_required_now(&req.method, self.cfg.seat_required) => {
+            // No `app.*` method is on the list (`specs/138a` §13.2 items 2 and 3); the app socket never reaches a console's method.
+            None if scope != Scope::App && seat::seat_required_now(&req.method, self.cfg.seat_required) => {
                 return seat_error(id, code::DRIVER_SEAT_REQUIRED, "driver_seat_required", &format!("`{}` needs the console that holds the driver seat", req.method), json!({}));
             }
             _ => None,
@@ -1675,23 +1636,12 @@ impl Daemon {
                 }
                 return Response::err(id, code::FORBIDDEN, &why);
             }
-            // `app.task_submit` needs the seat from its first release (`specs/138a` §2.5 item 5): without it, refused naming who holds it
-            // (`driver_seat_held`). A connection that never claimed it, with the seat free, gets `driver_seat_required`, the F4 list's
-            // refusal: §2.5 item 5 names only `held` and `lost`, and `lost` would say someone took it (a spec-wording follow-up). The app
-            // never answers `driver_seat_required` by sending `driver` on its own: it claims only on the operator's action (OD-6, D2).
-            if driving.is_none() && seat::seat_required_now(&req.method, self.cfg.seat_required) {
-                self.audit(APP_REQUEST_EVENT, json!({"name": peer.app.as_deref().unwrap_or(""), "method": req.method, "state": "refused", "reason": "no_seat"}));
-                return match self.seat.read().await.holder() {
-                    Some(h) => seat_error(id, code::DRIVER_SEAT_HELD, "driver_seat_held", "another client holds the driver seat", json!({"pid": h.pid, "tty": h.tty, "since": h.since})),
-                    None => seat_error(id, code::DRIVER_SEAT_REQUIRED, "driver_seat_required", &format!("`{}` needs the driver seat: claim it with `driver` in `app.hello`", req.method), json!({})),
-                };
-            }
         }
         // The `request` grant's methods are the app socket's alone (`specs/120` §4.2): a session whose key holds the grant has them
         // answered by the extension's own entry for them; from any other socket they do not exist.
         if app_keys::REQUEST_METHODS.contains(&req.method.as_str()) || app_keys::UPDATE_METHODS.contains(&req.method.as_str()) {
             return match (scope, peer.app.as_deref()) {
-                (Scope::App, Some(key)) => self.app_request(req, key.to_string(), fence.take()).await,
+                (Scope::App, Some(key)) => self.app_request(req, key.to_string()).await,
                 _ => Response::err(id, code::METHOD_NOT_FOUND, "unknown method"),
             };
         }
@@ -1699,7 +1649,7 @@ impl Daemon {
         // extension's own entry that skips only the rate tally. From any other socket they do not exist.
         if app_keys::is_act_method(&req.method) {
             return match (scope, peer.app.as_deref()) {
-                (Scope::App, Some(key)) => self.app_act(req, key.to_string(), client_id, peer, fence.take()).await,
+                (Scope::App, Some(key)) => self.app_act(req, key.to_string(), client_id).await,
                 _ => Response::err(id, code::METHOD_NOT_FOUND, "unknown method"),
             };
         }
@@ -1792,7 +1742,7 @@ fn carries_driver(params: &Value) -> bool {
 }
 
 fn driver_not_allowed(id: Value) -> Response {
-    seat_error(id, code::DRIVER_NOT_ALLOWED, "driver_not_allowed", "only a console, or an app key that holds `control`, may claim the driver seat", json!({}))
+    seat_error(id, code::DRIVER_NOT_ALLOWED, "driver_not_allowed", "only a console may claim the driver seat: the app sends turns without it", json!({}))
 }
 
 /// A seat refusal: `data.reason` names it as the spec does, beside what else it carries.

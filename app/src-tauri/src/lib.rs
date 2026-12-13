@@ -389,9 +389,9 @@ fn request(window: tauri::WebviewWindow, bridge: State<'_, Arc<Bridge>>, nonces:
     bridge.request(method, params)
 }
 
-/// Claim the driver seat (spec 138a §2.5, slice D2), from the composer's buttons on the operator's act alone: "Drive here" and
-/// sending a turn without the seat (`take: false`), or "Take over" (`take: true`). One call sends one `app.hello`; the bridge never
-/// claims on its own. The `main` window's only, as the control commands are.
+/// The composer's "Drive here", "Take over" and claim-before-send of slice D2. Since D3 the app never drives (spec 138a §13.2 item 1):
+/// the bridge sends nothing and answers the connection as it is, so the composer's send goes on to its turn. Removed with the buttons
+/// in D4. The `main` window's only, as the control commands are.
 #[tauri::command(async)]
 fn drive(window: tauri::WebviewWindow, bridge: State<'_, Arc<Bridge>>, take: Option<bool>) -> Result<Conn, String> {
     if !answer::from_main_window(window.label()) {

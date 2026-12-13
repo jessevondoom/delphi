@@ -1189,9 +1189,9 @@ async fn specs_136_f4_seat_only_methods_need_a_driver_connection_once_enforced()
     let (f, _) = seat_fixture(Duration::ZERO, |c| c.seat_required = true).await;
     let mut plain = authed(&f, Scope::Console);
     let (mut console, _) = claim(&f, 'a', "command", None, false).unwrap();
-    // `app.task_submit` (`specs/138a` D1) is on the list too, but it is the app socket's: from a console it does not exist, and the app's
-    // seat check is `tests/app_socket.rs::spec_138a_ac_10_a_key_without_control_does_not_drive`.
-    assert!(delphi_core::seat::SEAT_ONLY.contains(&"app.task_submit"));
+    // No `app.*` method is on the list (`specs/138a` §13.2, `specs/136` §13 item 3); `app.task_submit` is the app socket's and does not
+    // exist from a console.
+    assert!(!delphi_core::seat::SEAT_ONLY.iter().any(|m| m.starts_with("app.")));
     assert_eq!(rpc_code(plain.call("app.task_submit", json!({}))), Some(code::METHOD_NOT_FOUND));
     for m in delphi_core::seat::SEAT_ONLY.into_iter().filter(|m| !m.starts_with("app.")) {
         match plain.call(m, json!({})) {

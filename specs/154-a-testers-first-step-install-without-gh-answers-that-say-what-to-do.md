@@ -4,7 +4,8 @@ title: "154: A tester's first step: install without gh, answers that say what to
 author: architect
 timestamp: "2026-12-12T23:30:00Z"
 status: approved   # by the operator, 2026-12-12, at aec65e8bf31a, as written (each OD at its recommendation)
-approved_by: "operator (2026-12-12, PR #1170, at aec65e8bf31a, \"approve 1170 at aec65e8bf31a\")"
+approved_by: "operator (2026-12-12, PR #1170, at aec65e8bf31a, \"approve 1170 at aec65e8bf31a\"; erratum E1 on 2026-12-13, PR #1190, at c14055c9, \"merge 1190 when ready\")"
+amendments: "2026-12-13, approved by the operator ('merge 1190 when ready'; PR #1190 at c14055c9; remedy chosen with 'go with your recommendation for the S1 issue' and 'follow your recommendations on outstanding decisions'; cross-family red-team read t_0007 with no P0, earlier reads t_0001, t_0002, t_0004 and t_0005 answered): erratum E1, the whole [bridge] table is pinned and served only from the ratified copy (new slice B1), and bridge setup at a terminal asks before it stores or writes, with a fresh keychain account per attempt (§4.2, §9 AC-S1b/AC-S1c, §8, §15)"
 reviewed_by: []   # no Council or Panel; cross-family reads: openai/gpt-6.2-sol t_0024 (strategist seat asked red-team questions, P0 found) and re-read t_0025 at df6987b9 (P0 closed), disposed in §14
 source_type: internal_generated
 confidence: medium   # every code fact below was read at main 009f0d75 (0.7.3); nothing was run except the orchestrator's one anonymous query of GitHub's attestation API (§13)
@@ -192,7 +193,42 @@ Setup then says one line and asks once, default no:
 > `With only a Claude subscription, research and topic pages cannot keep anything yet. The fix uses a token from claude setup-token; those calls then count against your plan.`
 > `Set it up now? [y/N]`
 
-A yes calls `bridge_cmd::run_for(&CLAUDE, …)` **in this process**, with setup's own `Ui` and `Env`, `from_flags: false`, and the claude test (`bridge_test`, made `pub(crate)`). That runs the bridge's own notice, hidden token input, test call, keychain store and ratification, as `delphi bridge setup claude` does. Nothing new is granted: the default is no, the operator makes the token, and the bridge flow still asks the operator to ratify. A no, or a gate that does not allow asking, prints ``Later: delphi bridge setup claude``. A no, a failed test call or a declined ratification leaves the config file and the credential store unchanged.
+A yes calls `bridge_cmd::run_for(&CLAUDE, …)` **in this process**, with setup's own `Ui` and `Env`, `from_flags: false`, and the claude test (`bridge_test`, made `pub(crate)`). That runs the bridge's own notice, hidden token input, test call, ratification and keychain store, as `delphi bridge setup claude` does. Nothing new is granted: the default is no, the operator makes the token, and the bridge flow still asks the operator to ratify. A no, or a gate that does not allow asking, prints ``Later: delphi bridge setup claude``. A no, a failed test call or a declined ratification leaves the config file and the credential store unchanged.
+
+**The bridge keys are pinned (erratum E1, slice B1).** Today the ratified pin (`config.toml#access`, `delphi_core::lock::access_blocks`) covers the access tables and `PINNED_KEYS` only. `[bridge.*]` is outside it, so `delphi bridge setup` writes a credential reference that nothing ratifies, despite `specs/143` saying the bridge is "ratified like any configuration". A `command:[…]` reference runs a program. E1 changes this:
+
+- **What is pinned.** The whole `[bridge]` table joins the access tables (`ACCESS_KEYS`).
+  - `credential` and `probed` decide what runs and with which token.
+  - `[bridge.limits]` decides how much one credential may spend.
+  - `[bridge.jobs]` decides which jobs run through the bridge, `auto` among them.
+  - Every key the parser reads under `[bridge]` (`crates/delphi-adapter/src/config.rs` ~1967-2030) therefore changes what runs or what it spends. An edit to any of them, the operator's own included, is a proposal for `/ratify`, as an edit to `[routing] max_cost_class` is.
+- **Where the daemon reads them.** It reads `[bridge]` only from the ratified copy, as it reads every access table. Every read path takes the parsed configuration built from that overlay.
+- **Upgrade.** A home whose ratified copy predates the change has no bridge keys pinned.
+  - Its bridge is not served until the operator ratifies once.
+  - `delphi doctor`'s first bridge line and the release notes say so, naming `/ratify` as the action: terminal setup refuses while that change is pending.
+  - An update never ratifies (§3.7).
+- **`from_flags`.** It writes the reference and, as before, does not ratify; its bytes and printed outcome are unchanged. What changes is serving: the new reference is not served until `/ratify`, where before E1 it was served at once. A previously ratified reference keeps serving until then. Its closing line says so.
+
+**Ratify first (erratum E1, §15).** At a terminal, `bridge_cmd::run_for` asks for ratification **before** it stores or writes anything. The order: (0) a clean-config check, (1) token, (2) test call, (3) the change built and shown, (4) the operator's yes, (5) the re-check under the locks, (6) the keychain store, (7) the config write, (8) the ratification applied.
+
+- **What clean means.** `config.toml` is clean when the ratify module (`delphi_engine::ratify::list`) has no pending proposal for it, and the module's state was read without error (an unreadable lock or ratified copy is an error that stops the flow, never "no proposal"). Either it has never existed and nothing is pinned for it, or its pin matches. A pending proposal, a pin with no file, or a file with no pin is "another change pending".
+- **Step 0 and step 3 both check it.** The check runs at entry, before the token prompt, so a dirty config never asks for a token or spends a test call. It runs again on step 3's own read, so an edit made during steps 1-2 is caught. On a dirty config the flow says so, names `/ratify`, and stores and writes nothing. `setup::run` makes its §4.2 offer only when the config is clean (after `ratify_config` was accepted). This check applies at a terminal only; `from_flags` is unchanged.
+- **Nothing before the yes.** Steps 0-4 write nothing: no folder, no file, no proposal, no temp file, and no keychain call. The token typed in step 1 lives only in memory for the test call. A missing `config.toml` is read as empty bytes. A no, an end of input or an interrupted prompt at step 4 leaves the home and the workspace folder exactly as they were.
+- **Step 3: one buffer.** Step 3 reads `config.toml` (`B_before`) and builds `B_after` once with `toml_edit` from that read. It parses `B_after` with `delphi_adapter::config::Config::parse` and stops on an error. The shown diff and the expected pin are computed from `B_after`; step 7 writes those same bytes. The diff is shown against the ratified copy with control, bidi and other `Cf` characters escaped, as `/ratify` shows them.
+- **Step 5: under the config lock.** After the yes, the flow takes the config writer's lock (`delphi_core::registry_lock`, the one `merge_config` takes) and re-reads `config.toml` and the ratify state. If `config.toml` is no longer `B_before`, or a proposal has appeared, it stops before any keychain call and says nothing was stored or written. It holds that lock through step 8. `ratify::apply` takes its own guard (`locks/ratify.lock`). The flow never takes a lock it already holds, and takes the two in one order, config then ratify. If `ratify` has no entry point that fits, S1 adds one. No lock is held across the prompt.
+- **Step 6, only when a token was typed: a fresh account.** The token is stored under a new account for this attempt, `bridge-<cli>-<8 hex>`, never under the account a served reference names. `B_after`'s reference names that fresh account, so no reader can use the new token until step 8 publishes it. Before the store, `Env::secret_get` (returning `Result<Option<…>>`) confirms the fresh account is absent. An error stops the flow with nothing written. If `secret_set` returns an error, the flow reads the account again: an entry found is this attempt's, and it is deleted. A read that fails is reported as "may hold a token under account <name>", never guessed. When the operator gave a reference instead of typing a token, step 6 and its undo do nothing.
+- **A `command:` reference given at the terminal** is shown, and the flow asks before running it for the test call (default no). A no stops the flow before step 2. The decline guarantee covers what Delphi writes: config, keychain, proposals and its own temp files. It does not cover side effects of a command the operator named and agreed to run.
+- **Step 7** creates the workspace folder if it is missing, writes `B_after` to a `0600` temp file there, `fsync`s it and `rename`s it over `config.toml`.
+- **Step 8** applies the ratification for the expected pin computed in step 3, never a fresh re-hash. Once it succeeds, the old account (the one the earlier ratified reference named, if it was a `bridge-<cli>…` account) is deleted. No ratified reference names it any longer, and a failure there is reported, not undone. That pin is the hash of `access_blocks(B_after)`, the projection that now includes the bridge keys. The diff shown in step 3 is the diff of that projection against the ratified copy; the full-file comparison is used only to detect a change between steps 3 and 5. When a token is replaced under an unchanged reference, the projection does not change. Step 3 then says plainly that the token under the named account will be replaced.
+- **Apply is all or nothing.** `ratify::apply` writes the ratified copy and then the lock, each atomically. If either step fails, the earlier copy and lock are left in place, or restored, before it returns an error. A failed step 8 therefore never leaves trusted state changed. The ratify guard is taken by every caller in one order, config lock then ratify guard. S1 lists every caller that takes them, and none takes them in reverse.
+- **A failure in step 7 or 8 undoes both.** Still under the lock:
+  - `config.toml` is put back to `B_before` (temp, `fsync`, `rename`), or removed if it did not exist.
+  - The fresh account's entry is deleted. The old account was never touched.
+  - The message names the first error and the exact state of `config.toml` and the fresh account, including any undo that itself failed.
+- **Readers see one committed generation.** The ratified copy and the lock are two writes. Every reader checks the copy's `blake3` against the lock entry, as the ratify module requires for any ratified copy. A mismatched pair, from a crash or a reader between the two writes, serves the last pair that matches, or nothing for the access tables, never the candidate. A restart in that state behaves the same, and doctor names it.
+- **Without a terminal** (`from_flags`): unchanged. It takes a reference (`keychain:`, `env:`, `command:`), never a token on the command line; it tests, writes the reference and does not ratify.
+
+The order applies to `delphi bridge setup claude|copilot` as well, since setup calls the same function. This amends `specs/143` §2.9 (steps 3-5).
 
 ### 4.3 `delphi doctor` says it in one line
 
@@ -267,9 +303,10 @@ Separate amendments would mean several spec PRs and build PRs, because a PR may 
 | D1 | §3: the client's stages; three error words with `sent`; today's line 1 kept for the stopped case; the JSON line; the read-only method list; `council_unavailable_for` with line 1 only and no mapping for `no_answer`; the guide's and descriptions' sentences; the release-notes line | `crates/delphi-core/src/client.rs`, `crates/delphi-engine/src/mcp_daemon.rs`, `mcp_host.rs`, `docs/guides/using-delphi-from-other-tools.md` | 4-5 h | none |
 | A1 | §5: `host.ask_family` and `host.review` on the slow wait; at most three attempts, only before the write, with a short pre-write timeout; the ask's `no_answer` text | `mcp_daemon.rs`, `mcp_host.rs` | 3-4 h | D1 |
 | S2 | §4.1, §4.3, §4.4: the shared detection (scout and writer); the shared gate; the doctor's short first line; `Remedy::BridgeClaude` with default no, behind the gate; the troubleshooting text | `crates/delphi/src/doctor.rs`, `start.rs`, a small shared module, `docs/troubleshooting.md` | 4-5 h | none |
-| S1 | §4.2: setup's offer behind the shared gate, calling the bridge flow in process | `crates/delphi/src/setup.rs`, `bridge_cmd.rs` (visibility only) | 4-5 h | S2 |
+| S1 | §4.2: setup's offer behind the shared gate, calling the bridge flow in process; the ratify-first order (erratum E1); needs B1 merged | `crates/delphi/src/setup.rs` (the offer; `Env::secret_get` and `secret_delete`), `bridge_cmd.rs` (the order of `run_for`), `crates/delphi-engine/src/ratify.rs` and `crates/delphi/src/home.rs` (in-memory diff and a lock-compatible apply, only if not already exposed) | 8-10 h | S2 |
 | H1 | §6 items 2-4: the `connect` row, the reference intro and man page, the notice and its test; regenerated reference | `crates/delphi/src/main.rs`, `docs_cmd.rs`, `docs/reference/cli.md`, `docs/reference/delphi.1` (generated) | 1-2 h | none |
 | I1 | §2 and §6 item 1: capture the fixture first; nothing run before a pass; the gh outcomes; the anonymous lookup with the `awk` reader and its six outcomes; the release-signature check removed; messages; header, line 5 and `-h` range; closing hint; tests with a fake `curl` and the fixture | `install.sh`, `crates/delphi/tests/install_sh.rs`, `crates/delphi/tests/fixtures/build-record-*.json`, `docs/getting-started.md` if it repeats the rule | 8-10 h | none |
+| B1 | Erratum E1: the `[bridge]` table pinned (`ACCESS_KEYS`), read from the ratified copy, the upgrade line in doctor and the release notes; AC-S1c's "bridge keys pinned" case | `crates/delphi-core/src/lock.rs`, the daemon's pinned-key overlay, `crates/delphi/src/doctor.rs`, a changelog fragment | 3-4 h | none |
 
 **Priority and bundles.** Six slices exceed the five-slice cap, so they go in two PRs of spec 154, each slice its own commit with its own `Implements-Spec` trailer and tracker file:
 
@@ -293,7 +330,29 @@ Each slice is claimed with `delphi forge claim 154 <slice>`. No gate-changing pa
 11. **AC-S2c (the gate, at all three entry points).** For setup's offer, `doctor --fix` and the first-start preflight, each with a harness-only Claude config: nothing is asked and nothing is stored when stdin is a terminal and stdout is not; when stdout is a terminal and stdin is not; when `DELPHI_SEAT=1`; when each other marker on the gate's list is set; and when each non-interactive flag is given. With both terminals, no marker and no such flag, the question appears.
 12. **AC-S2d (the bridge actually serves research, offline).** With a harness-only Claude config plus a ratified `[bridge.claude]` credential in a fake credential store, the shared `single_call_server` returns the bridged `claude` for role `scout` and for role `writer`, and the doctor prints no `7 model-access` line. Without the credential, both return `None`.
 13. **AC-S1a.** With the scripted `Ui`, the gate allowing, and a harness-only Claude config: one y/N, default no. "no" prints the "Later:" line. "yes" runs the bridge flow, so the test sees the token prompt and the test call.
-14. **AC-S1b.** After "no", after "yes" followed by a failed test call, and after "yes" followed by a declined ratification, the config file's bytes and the fake credential store are unchanged.
+14. **AC-S1b.** After "no", after "yes" followed by a failed test call, and after "yes" followed by a declined ratification, the config file's bytes and the fake credential store are unchanged. The ratification question comes before any `secret_set` call and any config write (the fake records the order).
+14a. **AC-S1c (erratum E1).** Tests use the scripted `Ui`, the recording fake `Env` (it logs every call in order and can fail any one), and an injectable writer and applier for steps 7 and 8. Each case snapshots both the Delphi home and the workspace folder:
+    - **No, end of input, interrupted.** A no, an end of input, or an interrupted answer at the question leaves both trees byte for byte as before, including whether `config.toml` exists. There are zero `secret_*` calls.
+    - **Dirty config.** A dirty config (a pending proposal, a pin with no file, a file with no pin) refuses before the token prompt, with zero test calls and zero `secret_*` calls. A fresh workspace with no `config.toml` and no pin is clean and proceeds.
+    - **Changed before the yes.** A `config.toml` changed from inside the `Ui`'s answer, just before it returns yes, stops before any `secret_*` call, with both trees unchanged.
+    - **The lock is held.** Inside the fake `secret_set`, a non-blocking try of the config lock fails.
+    - **Keychain read error.** A `secret_get` error stops before `secret_set`, with nothing written.
+    - **Fresh account.** The token is stored under a new `bridge-<cli>-<hex>` account, and an existing served account's entry is byte for byte unchanged until step 8 succeeds. Reading the served configuration between steps 6 and 8 yields the old token. After a successful apply, the old account is deleted.
+    - **`secret_set` error.** A fake `secret_set` that writes and then errors leaves no entry (re-read, delete). One whose re-read also fails reports the possible entry by name.
+    - **`command:` consent.** A `command:` reference at the terminal is not run on a no, and nothing is written.
+    - **Between the two publications.** A fault between the ratified copy's write and the lock's leaves the served configuration on the earlier pair. So does a restart from that state, and doctor names it.
+    - **Failure in step 7 or 8.**
+      - A failure injected in step 7, and one in step 8, each leave `config.toml` as `B_before` (or absent, as before).
+      - With an earlier entry present, the keychain ends holding that entry. With none, the new one is deleted.
+      - The message names both states.
+    - **Each check fires on its own.** The tester seam makes a pending edit during step 2, and the flow refuses before the question. Step 5 is also tested with drift in the pin only, and with a file that goes from absent to empty. In the changed-before-yes case, the trees are compared with their state after the hook's edit: the flow adds no write and does not undo the edit.
+    - **Dirty config suppresses setup's offer.** `setup::run` does not make its offer on a dirty config.
+    - **Bridge keys pinned (B1).** Each of these keys, edited alone, makes a pending proposal, and the parsed configuration the daemon serves keeps the ratified value: `[bridge.claude] credential`, `[bridge.copilot] credential`, `[bridge.copilot] probed`, a `[bridge.limits]` value, and a `[bridge.jobs]` value. A ratified copy from before the change, with a live bridge, leaves both CLIs unserved, and doctor's line names `/ratify`. A copilot probe recorded only live is not trusted. Doctor's first bridge line names the cure. A `from_flags` run leaves the reference unserved until `/ratify`.
+    - **Apply failure leaves trust unchanged.** A fault injected in the real `ratify::apply`, after the copy is written but before the lock is, leaves the earlier ratified copy and lock in place.
+    - **Pinned hash.** The applier receives the pin computed in step 3. A test hook that changes `config.toml` between steps 7 and 8 makes the apply refuse.
+    - **A reference instead of a token.** A reference given at the terminal makes no `secret_*` store, delete or snapshot of the setup account. Resolving the reference for the test call may read what it names, through the resolver, and that read is asserted separately.
+    - **The real keychain.** A test against the real `Env`, ignored in CI and run once by S1's builder with the result in the PR, shows "not found" and a denied or locked read mapped apart. Only a verified "not found" selects deletion on rollback. A `secret_set` that returns an error is treated as a possible change: the flow restores the earlier entry if there was one.
+    - **`from_flags`.** The path writes the same bytes and prints the same outcome as before the erratum, plus one closing line that the bridge is served after `/ratify`.
 15. **AC-H1a.** The `connect` row's synopsis names every host in `host_install::FILE_HOSTS` plus `claude-code` and `copilot`, and the line `delphi connect agy --statusline`. A test reads both.
 16. **AC-H1b.** `cli_markdown()` and `man_page()` do not contain "opens the console". Both name the desktop app and `delphi chat`. `cargo test -p delphi --test docs` passes on the regenerated files.
 17. **AC-H1c.** A test holds the install command in the `main.rs:1044` notice equal to the `curl` command in install.sh's header line, and both texts name the build-record condition.
@@ -400,3 +459,88 @@ ask t_0024, gpt-6.2-sol via copilot, a strategist seat asked red-team questions 
 | 6. P1: the prefix survives only for `daemon_not_running`; exact-text and whole-result matchers can break; mapping slow to down hides a possibly accepted Council | Accepted | Line 1 of the stopped case is kept byte for byte (§3.2). The wire change is documented in the guide, the tool descriptions and the release notes, which name the whole-result break. `council_unavailable_for` gets line 1 only and does not map `daemon_no_answer`, which gets its own "may have been accepted" next. AC-D1a/e test real MCP error results. |
 | 7. P1: the bridge criteria show a prompt and a test call, not that the scout can use the result; the detector asks about the writer | Accepted | Detection asks for `scout` and `writer` (§4.1). AC-S2d checks offline that a ratified bridge makes `single_call_server` serve the scout. AC-S1b checks that "no", a failed test call and a declined ratification leave config bytes and the credential store unchanged. |
 | 8. P2: one response does not cover all assets or platforms; older releases, private forks, rate limits and missing decoders need predictable outcomes; regression cases for authenticated installs and bypasses; anonymous help conditional on a usable record | Accepted | I1 captures every asset of one release first (§2.1). AC-I1e covers each unavailable outcome (404, empty list, 403, 429, 5xx, `000`, no decoder, no `awk`). AC-I1f covers signed-in regressions, AC-I1g covers bypasses (no lookup when skipped), and §12 covers older releases, forks and per-asset gaps. The header line, the `main.rs:1044` notice and AC-H1c now state the build-record condition. |
+
+## 15. Erratum E1 (2026-12-13): the bridge keys are pinned, and S1 ratifies before it stores or writes
+
+**Status: approved** by the operator, 2026-12-13 ("merge 1190 when ready"; PR #1190 at `c14055c9`). The S2 builder (PR #1189) stopped S1 on this conflict:
+- §4.2 and AC-S1b require that a declined ratification leave the config file and the credential store unchanged.
+- `bridge_cmd::run_for` (`crates/delphi/src/bridge_cmd.rs` ~224-248 at main `54c66ee0`) stores the token in the keychain (step 3) and writes `[bridge.claude] credential` (step 4) *before* it asks for ratification (step 5).
+- So a decline today leaves both written, plus a pending proposal.
+- S1's file list allowed `bridge_cmd.rs` "visibility only", so S1 could not fix it.
+
+The operator chose the remedy on 2026-12-13: "go with your recommendation for the S1 issue".
+
+**Options considered**
+- **(a) Chosen:** ratify first, with the order given in §4.2. A declined bridge leaves nothing behind, which is what a tester expects. It costs a change to `run_for` that also reaches `delphi bridge setup`, so it amends 143 §2.9.
+- **(b)** Reword AC-S1b to "a declined ratification stays a pending proposal". This keeps the code but leaves a stored token and a written reference after a no.
+- **(c)** Undo after a decline: delete the entry and rewrite the config. That is two writes under the locks to reach the state that never writing gives.
+
+**Changed:**
+- §4.2: "The bridge keys are pinned" (new slice B1) and a "Ratify first" paragraph.
+- §8: B1 is listed after I1, so a slice range written before E1 ("D1 through I1") does not reach it. B1 and S1 each need their own merge words.
+- §9: AC-S1b gains the order check, and AC-S1c is new.
+- §8: S1's files and estimate, now 8-10 h.
+
+S1 goes in its own PR. Nothing else in the spec changes.
+
+**Failure modes:**
+- A crash between steps 6 and 7 leaves the new token under the account while `config.toml` is unchanged. If no reference named the account before, nothing uses it. If one did, the new token, which the operator tested and said yes to, is in use at once. Since the pin covers `config.toml`'s bytes, not the keychain, nothing shows a pending `/ratify`. The ratify-first order cannot close this crash window; the token is one the operator just approved.
+- The diff shown and the bytes written could differ. They cannot: one buffer, the pinned `H_after`, and the re-check under the locks.
+
+**Not verified:**
+- Whether the real keychain separates "not found" from a read error, as `Env::secret_get` requires (on macOS, `security` exit 44 against a denied or locked keychain). S1 checks this in the real `Env` before relying on it.
+
+**Review.** Read t_0001 (gemini-4-carbon-medium, 2026-12-13) returned `verdict: changes`. Its pointer did not resolve, so it read the question rather than the text, and a second read of this text is owed. Each finding is answered in §4.2:
+
+| Finding | Answer |
+| :-- | :-- |
+| P0: the excerpt could not be read | Re-read owed |
+| P0: another pending change could be ratified unseen | The flow refuses when another change is pending |
+| P0: TOCTOU between the diff, the write and the ratification | Re-check under the registry locks; one buffer; temp, `fsync`, `rename`; pinned `H_after` |
+| P1: the rollback could delete an earlier token | The earlier entry is read first and restored |
+| P1: `from_flags` could launder edits or take a token in argv | Unchanged and never ratifies; a reference only |
+| P1: writes before the question survive a no | Nothing is written before the yes; a missing file is read as empty bytes |
+| P2: the shown text and the hashed bytes could differ; control characters | One `toml_edit` buffer; `Cf` escaped |
+| P2: the criteria need test seams | AC-S1c names the scripted `Ui` and the recording fake `Env` |
+
+A second read (t_0002, gemini-4-carbon-medium, 2026-12-13), of this text, returned `verdict: changes`. Each finding is answered in §4.2:
+
+| Finding | Answer |
+| :-- | :-- |
+| P0: a failed step 8 rolled back the keychain but left `config.toml` written | A failure in step 7 or 8 puts back both `config.toml` and the keychain |
+| P0: a fresh workspace (no file, no pin) was always refused; check at start against at step 3 | "Clean" is defined by the ratify module; a fresh workspace is clean. The check runs at step 0 and again at step 3. Setup offers only when clean; `from_flags` is not gated |
+| P1: a keychain read error counted as "none"; a reference given made a keychain call; a missing folder | `secret_get` returns `Result<Option>` and an error stops the flow; keychain steps only when a token was typed; step 7 creates the folder |
+| P1: a lock deadlock in step 8; parse check dropped; S1's file list | Config lock, then ratify's own guard, never re-entered; `Config::parse` at step 3; `ratify.rs` and `home.rs` added to S1 |
+| P1: criteria no test can show (pinned hash, lock held, two folders, interrupted, failures in steps 7 and 8) | AC-S1c: try-lock inside `secret_set`, a hook between steps 7 and 8, both trees snapshotted, injected writer and applier |
+| P2: crash prose claimed the next run would notice | Corrected: nothing shows; the token is the one just approved |
+
+A third read (t_0004, openai gpt-6.2-sol, 2026-12-13) found **no P0** and returned `verdict: changes`. Its first P1 led to a code check: the pin did not cover `[bridge.*]` at all (`crates/delphi-core/src/lock.rs:40-50`). The operator chose to pin the bridge keys ("follow your recommendations on outstanding decisions", 2026-12-13). Answers:
+
+| Finding | Answer |
+| :-- | :-- |
+| P1: what the operator ratifies (the pin is `config.toml#access`) | The bridge keys are pinned (B1). The diff and pin are of the projection; the full file only detects drift. A token replaced under the same reference is said plainly. |
+| P1: the step-3 check is untested; pin-only and absent-to-empty drift; an unreadable ratify state | AC-S1c "each check fires on its own"; an unreadable state stops the flow; setup's offer is suppressed on dirty config. |
+| P1: lock scope and order across callers | Config lock then ratify guard, held through apply and undo; S1 lists every caller. |
+| P1: a failed apply could leave trusted state changed | Apply is all or nothing, with a fault injected inside the real apply. |
+| P1: real keychain mapping; resolver reads for references; `secret_set` error after a change | Real-`Env` test once in S1's PR; resolver reads asserted apart; a `secret_set` error restores. |
+| P2: observable criteria | Trees compared after the hook's edit; states per case; `from_flags` behaviour stated (no longer served before `/ratify`). |
+
+A fourth read (t_0005, 2026-12-13) was served through the codex carrier by a family Delphi could not identify, so it does not count as cross-family. Its findings:
+
+| Finding | Answer |
+| :-- | :-- |
+| P1: the code still writes before it ratifies; no clean or lock checks in the code | True of main; that is what S1 changes. The spec is the order S1 builds. |
+| P1: other `[bridge.*]` keys can change what runs or spends | The whole `[bridge]` table is pinned: `limits` and `jobs` decide spend and unattended use |
+| P2: the upgrade cases per key; every read path | AC-S1c lists each key and the parsed configuration the daemon serves |
+| P2: `from_flags` "unchanged" against "not served" | Bytes and outcome unchanged, plus one closing line; serving changes |
+
+A fifth read (t_0006, Gemini) did not run: the agy CLI hung and was killed, with 0 tokens spent. A sixth (t_0007, openai gpt-6.2-sol, 2026-12-13, cross-family) found **no P0** and returned `verdict: changes`. Answers:
+
+| Finding | Answer |
+| :-- | :-- |
+| P1: a `command:` resolver runs before consent, so a decline may leave state | The flow asks before running a `command:` reference. The decline guarantee covers what Delphi writes. |
+| P1: a failed store that created an entry is not cleaned | Re-read after a `secret_set` error: delete this attempt's entry, or report it by name |
+| P1: overwriting a served account lets readers use the new token before apply | A fresh account per attempt; the reference is published by apply; the old account is deleted after |
+| P1: the copy and the lock are two writes | Readers check the pair and serve the last matching pair or nothing; restart and doctor tested |
+| P2: the upgrade message names a dead end; `from_flags` and the old reference | `/ratify` named; the old ratified reference keeps serving until then |
+
