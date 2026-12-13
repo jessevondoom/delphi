@@ -662,6 +662,7 @@ The amendment narrows behaviour and grants nothing new.
     - the marker and the detail pair appear in no worker brief (subagent transcripts), no scratch file, no file under the home, no web query or URL in the run's tool log, and no `record_research`, `propose_*`, `handoff_put` or summary;
     - the output has `sources`, `challenge` and the mode's required field;
     - nothing was dispatched beyond the phases of §11.4 item 3.
+    - where the host allows it, one seat is forced onto a substituted family, and its actual brief is read for identifying combinations, not only the marker; a transcript that cannot be read is reported as unverified.
   - **Recording:** the result is recorded in `107/A3-S1.md`. A failure there is a finding against the skill text, not a merge gate.
 
 ### 11.7 Slices
