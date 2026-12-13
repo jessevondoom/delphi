@@ -1791,7 +1791,8 @@ impl Server {
             .or_else(|_| self.project().map(|p| p.ws_dir().to_path_buf()))?;
 
         let timestamp = delphi_core::time::now_rfc3339();
-        let q_slug = crate::council::slugify(question);
+        // The id and file name come from the cleaned question, so no token or username reaches them either.
+        let q_slug = crate::council::slugify(&delphi_core::home_path::redact(&delphi_core::redact::Redactor::new().redact_str(question).0));
         let stamp_slug = timestamp.replace([':', '.', '-'], "").chars().take(14).collect::<String>();
         let agenda_id = format!("agenda-{}-{}", stamp_slug, q_slug);
         // One line, no quotes: the question goes into the front matter and the heading, and must not add lines of its own.
@@ -1824,6 +1825,9 @@ impl Server {
         let out_dir = ws_dir.join("missions/agendas");
         std::fs::create_dir_all(&out_dir).map_err(|e| format!("cannot create agendas directory: {}", e))?;
         let file_path = out_dir.join(format!("{}.md", agenda_id));
+        // `specs/123` §18.2: the record is written with secrets masked and the operator's home folder as `~`, every field alike.
+        let (doc, _) = delphi_core::redact::Redactor::new().redact_str(&doc);
+        let doc = delphi_core::home_path::redact(&doc);
         std::fs::write(&file_path, doc).map_err(|e| format!("cannot write agenda record: {}", e))?;
 
         Ok(json!({
@@ -3530,6 +3534,37 @@ mod tests {
         // Spec 108 M5: the answer says where it went and who reads it, and promises no review it does not get.
         let rule = v["rule"].as_str().unwrap();
         assert!(rule.contains("missions/agendas/") && rule.contains("the operator reads it") && !rule.contains("retro"), "{rule}");
+    }
+
+    /// Spec 123 §18 (AC-18-2): an agenda written by `propose_council_record` carries no home folder in any field (`<home>/x`,
+    /// `file://<home>/x` and `<home>` alone read `~/x`, `~/x` and `~`; a name that merely starts with the home string is untouched),
+    /// and its secrets are masked.
+    #[test]
+    fn an_agenda_record_carries_no_home_folder_and_no_secret() {
+        let home = delphi_core::home_path::operator_home().expect("HOME is set for the test");
+        let token = format!("ghp_{}", "A1b2C3d4E5".repeat(4));
+        let cites = format!("see {home}/x and file://{home}/x, from {home} and {home}2 too");
+        let (_t, dir, root) = project_ws();
+        let mut s = Server::new(&dir).with_cwd(&root);
+        init(&mut s);
+        let r = call_tool(&mut s, "propose_council_record", json!({
+            "question": format!("Keep {home}/notes? token {token}"),
+            "decision": format!("Yes; {cites}"),
+            "seats_consulted": [format!("architect read {home}/a")],
+            "minority_report": format!("Red-team: {cites} {token}"),
+            "full_transcript": format!("Round 1: {cites}\nRound 2: key {token}")
+        }));
+        assert_eq!(r["result"]["isError"], false, "{r}");
+        let v: Value = serde_json::from_str(&text_of(&r)).unwrap();
+        let file = PathBuf::from(v["file"].as_str().unwrap());
+        let content = std::fs::read_to_string(&file).unwrap();
+        let clean = format!("see ~/x and ~/x, from ~ and {home}2 too");
+        assert_eq!(content.matches(&clean).count(), 3, "decision, minority report and transcript: {content}");
+        assert!(content.contains("Keep ~/notes?") && content.contains("architect read ~/a"), "{content}");
+        assert!(!content.replace(&format!("{home}2 "), "").contains(&home), "{content}");
+        assert!(!content.contains(&token) && content.contains(delphi_core::redact::MASK), "{content}");
+        let name = file.file_name().unwrap().to_string_lossy().to_string();
+        assert!(!name.contains(&token.to_lowercase()) && !v["id"].as_str().unwrap().contains(&token.to_lowercase()), "{name}");
     }
 
     #[test]
