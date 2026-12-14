@@ -414,6 +414,8 @@ impl EngineService {
             // tier; an option by its number. Never a label, a title or any text the app drew.
             "app.decision_resolve" => &["mission_id", "id", "choice_id", "payload_blake3", "conditions"],
             "app.digest_answer" | "app.digest_review" => &["mission_id", "id", "choice_id", "payload_blake3"],
+            // `specs/138b` §19.5 item 4: an item by its id and the daemon's hash of what was drawn, and one of three snoozes.
+            "app.decision_snooze" => &["mission_id", "id", "hash", "until"],
             "app.council_start" => &["proposition", "tier"],
             "app.council_follow" => &["council_id", "verdict_blake3", "option", "again"],
             // `specs/138b` §2.2 P4a item 2: the mission, what is pinned (a task id, a pointer and lines, or typed text) and the daemon's
@@ -488,6 +490,14 @@ impl EngineService {
                     _ => self.digest_for_app(params, by, super::app_decisions::DigestUse::Review).await,
                 };
                 (ids, out)
+            }
+            // `specs/138b` §19.5 item 4: a snooze, `by` the key; the record names the item and the snooze.
+            "app.decision_snooze" => {
+                if obj.values().any(|v| !v.is_string()) {
+                    return bad("every parameter is a string");
+                }
+                let ids = json!({"id": params["id"].as_str().map(|i| i.chars().take(160).collect::<String>()), "until": params["until"].as_str().filter(|u| super::app_decision_lines::UNTIL.contains(u))});
+                (ids, self.snooze_for_app(params, by).await)
             }
             // `specs/138b` §2.2 P2 items 3-4: the server has already checked the seat and holds its fence until this returns. The record
             // names the tier or the option, never the proposition.
@@ -782,6 +792,16 @@ fn owed(kind: &str, id: &str, label: String, at: Option<&str>, count: usize, now
     json!({"kind": kind, "id": id, "label": label, "at": at, "age_secs": age, "count": count})
 }
 
+/// An owed item with `specs/138b` §19.5's fields (V1): `if_accept` and `if_decline` from code for a kind whose effects code fixes
+/// (`effects`, else `null`), and the notification it raises (`null` for none).
+fn with_lines(mut item: Value, effects: Option<&str>, notify: Value) -> Value {
+    let lines = effects.and_then(super::app_decision_lines::fixed_effects);
+    item["if_accept"] = json!(lines.map(|l| l.0));
+    item["if_decline"] = json!(lines.map(|l| l.1));
+    item["notify"] = notify;
+    item
+}
+
 /// What a digest pick is, in fixed words (`specs/052` §3.3, `specs/116` §6).
 fn digest_label(p: &crate::digest_review::Pick) -> &'static str {
     match p {
@@ -864,46 +884,65 @@ impl EngineService {
         let now_s = delphi_core::time::now_rfc3339();
         let now = delphi_core::time::parse_rfc3339(&now_s).unwrap_or(0);
         let mut items: Vec<Value> = Vec::new();
+        // `specs/138b` §19.5 (V1): an item a snooze hides is left out and counted; "Until I'm back" reads the operator's last turn.
+        let (now_ms, turn_ms) = (crate::host_rpc::now_ms().max(0) as u64, super::app_decision_lines::last_operator_turn_ms(&self.engine.ws.dir));
+        let mut snoozed = 0usize;
+        let mut hidden = |id: &str, hash: &str| {
+            let h = super::app_decision_lines::active(&events, id, hash, now_ms, turn_ms).is_some();
+            snoozed += usize::from(h);
+            h
+        };
         for r in crate::decision_raised::fold(&events).into_iter().filter(|r| r.resolved.is_none()) {
+            let id = format!("raised:{}", r.id);
+            if hidden(&id, &r.payload_blake3) {
+                continue;
+            }
             let kind = crate::decision_raised::KINDS.iter().find(|k| **k == r.raise.kind).copied();
             let label = kind.map_or("decision".to_string(), |k| format!("decision: {k}"));
-            items.push(owed("decision", &format!("raised:{}", r.id), label, Some(&r.at), 1, now));
+            // The raiser's own lines are a body (`private`, `app.decision_get`); this list carries only what code says.
+            let notify = super::app_decision_lines::notice(kind.unwrap_or("decision"), crate::decision_raised::tier_of(&r.raise.kind), &r.requester, false);
+            items.push(with_lines(owed("decision", &id, label, Some(&r.at), 1, now), None, notify));
         }
         let lib = crate::library::Library::in_home(&self.engine.ws.home);
         let (daily, notes) = self.digest_inputs(&m);
         let proposals = crate::consolidate::pending(&self.engine.ws.dir);
         if let Some((pick, left)) = crate::digest_review::pick_with(&m.id, &lib, &events, &now_s, daily, notes, proposals) {
             // The pick's own id, as `app.decision_get` and the answers name it (`specs/138b` §2.2 P2 item 2): `digest:<pick id>`.
-            let (_, pick_id) = super::app_decisions::pick_hash_and_id(&pick);
-            items.push(owed("digest", &format!("{}{pick_id}", super::app_decisions::DIGEST_PREFIX), digest_label(&pick).to_string(), None, left + 1, now));
+            let (hash, pick_id) = super::app_decisions::pick_hash_and_id(&pick);
+            let id = format!("{}{pick_id}", super::app_decisions::DIGEST_PREFIX);
+            if !hidden(&id, &hash) {
+                let kind = super::app_decisions::PickKind::of(&pick).word();
+                items.push(with_lines(owed("digest", &id, digest_label(&pick).to_string(), None, left + 1, now), Some(kind), Value::Null));
+            }
         }
         let state = crate::fact_mode::state_dir(&self.engine.ws.dir);
         let batch = crate::fact_audit::current_batch(&state);
         if let Some(card) = crate::accept_all::card(&crate::accept_all::plan(&lib, &state, false), &now_s, &batch) {
             let (id, hash) = (card["id"].as_str().unwrap_or(""), card["payload_blake3"].as_str().unwrap_or(""));
-            if !crate::accept_all::dismissed(&events, id, hash) {
+            let shown_id = format!("{}{id}", super::app_decisions::DIGEST_PREFIX);
+            if !crate::accept_all::dismissed(&events, id, hash) && !hidden(&shown_id, hash) {
                 let n = card["choices"].as_array().map_or(0, |c| c.iter().filter(|c| c["id"].as_str().is_some_and(|i| i.starts_with("reject:"))).count());
-                items.push(owed("digest", &format!("{}{id}", super::app_decisions::DIGEST_PREFIX), "digest: vetted claims to accept".to_string(), None, n.max(1), now));
+                items.push(with_lines(owed("digest", &shown_id, "digest: vetted claims to accept".to_string(), None, n.max(1), now), Some("accept_all"), Value::Null));
             }
         }
         let at: HashMap<u64, String> = events.iter().filter(|e| e.kind == "decision.provisional").map(|e| (e.seq, e.timestamp.clone())).collect();
         let ledger: Vec<_> = crate::provisional::ledger_all(&events).into_iter().map(|d| { let t = at.get(&d.seq).cloned().unwrap_or_default(); (d, t) }).collect();
         for d in crate::decision_model::list(&[], &ledger) {
-            items.push(owed("provisional", d["id"].as_str().unwrap_or(""), "provisional decision of a build".to_string(), d["raised_at"].as_str().filter(|t| !t.is_empty()), 1, now));
+            items.push(with_lines(owed("provisional", d["id"].as_str().unwrap_or(""), "provisional decision of a build".to_string(), d["raised_at"].as_str().filter(|t| !t.is_empty()), 1, now), None, Value::Null));
         }
         let (home, ws) = (self.engine.ws.home.clone(), self.engine.ws.dir.clone());
         let (ratify, rules, health) = tokio::task::spawn_blocking(move || (crate::ratify::list(&home, &ws), crate::retro::collect(&ws), crate::digest::health(&ws))).await.map_err(|e| err(-32000, e.to_string()))?;
         for r in &ratify {
-            items.push(owed("proposal", &r.id, format!("proposal: {}", r.kind.as_str()), None, 1, now));
+            items.push(with_lines(owed("proposal", &r.id, format!("proposal: {}", r.kind.as_str()), None, 1, now), Some("proposal"), Value::Null));
         }
         for r in &rules {
             let scope = crate::learn::PROPOSAL_SCOPES.iter().find(|s| **s == r.scope).copied();
-            items.push(owed("rule", &r.reference(), scope.map_or("proposed rule".to_string(), |s| format!("proposed rule ({s})")), Some(&r.timestamp), 1, now));
+            items.push(with_lines(owed("rule", &r.reference(), scope.map_or("proposed rule".to_string(), |s| format!("proposed rule ({s})")), Some(&r.timestamp), 1, now), Some("rule"), Value::Null));
         }
         if health.staged > 0 {
-            items.push(owed("notes", "learn", "staged learn notes".to_string(), None, health.staged, now));
+            items.push(with_lines(owed("notes", "learn", "staged learn notes".to_string(), None, health.staged, now), Some("staged_notes"), Value::Null));
         }
-        Ok(json!({"mission_id": m.id, "items": items}))
+        Ok(json!({"mission_id": m.id, "items": items, "snoozed": snoozed}))
     }
 
     /// `app.notes_get {mission_id?}` (`specs/138b` §2.2 P1 item 5, `private`): the mission notebook's entries, each with its attribution,

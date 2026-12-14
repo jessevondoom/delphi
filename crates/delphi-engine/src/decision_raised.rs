@@ -23,6 +23,8 @@ const CHANGE_MAX: usize = 120;
 const CHANGES_MAX: usize = 5;
 const LABEL_MAX: usize = 80;
 const WHY_MAX: usize = 200;
+/// The longest "If you accept" or "If you don't" line a raiser writes (`specs/138b` §19.5 item 2), in characters.
+pub const EFFECT_MAX: usize = 200;
 const RELATED_MAX: usize = 120;
 const NOTE_MAX: usize = 400;
 const CONDITION_MAX: usize = 120;
@@ -40,6 +42,10 @@ pub struct Raise {
     pub choices: Vec<(String, String, bool)>,
     pub recommendation: Option<(String, String)>,
     pub related: String,
+    /// What is true if the operator accepts, and if they don't, in the raiser's words (`specs/138b` §19.5 item 2): optional, each at
+    /// most [`EFFECT_MAX`] characters, cleaned as the rest is. Empty when not given.
+    pub if_accept: String,
+    pub if_decline: String,
 }
 
 fn text(args: &Value, k: &str, max: usize) -> String {
@@ -85,7 +91,7 @@ pub fn parse(args: &Value) -> Result<Raise, String> {
             Some((id, clean(r.get("why").and_then(Value::as_str).unwrap_or(""), WHY_MAX)))
         }
     };
-    Ok(Raise { kind, title, summary, changes, choices, recommendation, related: text(args, "related", RELATED_MAX) })
+    Ok(Raise { kind, title, summary, changes, choices, recommendation, related: text(args, "related", RELATED_MAX), if_accept: text(args, "if_accept", EFFECT_MAX), if_decline: text(args, "if_decline", EFFECT_MAX) })
 }
 
 /// The identity of a raised decision: a second call with the same kind, title and `related` updates it.
@@ -93,9 +99,15 @@ pub fn key(r: &Raise) -> String {
     blake3::hash(format!("{}\n{}\n{}", r.kind, r.title.to_lowercase(), r.related.to_lowercase()).as_bytes()).to_hex()[..16].to_string()
 }
 
-/// What the operator is asked to judge, hashed: it changes when the raiser changes anything shown.
+/// What the operator is asked to judge, hashed: it changes when the raiser changes anything shown. The two effect lines
+/// (`specs/138b` §19.5 item 2) are covered when either is given; a decision raised without them keeps the hash it always had.
 pub fn payload_hash(r: &Raise) -> String {
-    blake3::hash(serde_json::to_vec(&json!([r.kind, r.title, r.summary, r.changes, r.choices, r.recommendation, r.related])).unwrap_or_default().as_slice()).to_hex().to_string()
+    let shown = if r.if_accept.is_empty() && r.if_decline.is_empty() {
+        json!([r.kind, r.title, r.summary, r.changes, r.choices, r.recommendation, r.related])
+    } else {
+        json!([r.kind, r.title, r.summary, r.changes, r.choices, r.recommendation, r.related, r.if_accept, r.if_decline])
+    };
+    blake3::hash(serde_json::to_vec(&shown).unwrap_or_default().as_slice()).to_hex().to_string()
 }
 
 /// The hash an answer is bound to: [`payload_hash`], and for a `source` card its evidence as well (`specs/098` §20.3 R7: an answer is
@@ -254,6 +266,13 @@ pub fn admit(events: &[EventEnvelope], raise: &Raise) -> Result<(String, Value),
         "recommendation": raise.recommendation.as_ref().map(|(c, w)| json!({"choice_id": c, "why": w})).unwrap_or(Value::Null),
         "related": raise.related, "updated": existing.is_some(),
     });
+    let mut payload = payload;
+    // Written only when given, so a log without them reads back exactly as before.
+    for (k, v) in [("if_accept", &raise.if_accept), ("if_decline", &raise.if_decline)] {
+        if !v.is_empty() {
+            payload[k] = json!(v);
+        }
+    }
     Ok((id, payload))
 }
 
@@ -355,6 +374,32 @@ mod tests {
     fn raised(seq: u64, a: &Value, events: &[EventEnvelope]) -> EventEnvelope {
         let (_, p) = admit(events, &parse(a).unwrap()).unwrap();
         ev(seq, "decision.raised", "architect", p)
+    }
+
+    /// `specs/138b AC-30` (the raise): `if_accept` and `if_decline` are optional, cleaned of control characters and cut at 200
+    /// characters, stored only when given, read back from the log, and covered by the payload hash; a decision raised without them keeps
+    /// the hash it always had.
+    #[test]
+    fn spec_138b_ac_30_the_raiser_s_lines_are_cleaned_capped_stored_and_hashed() {
+        let plain = parse(&args()).unwrap();
+        assert_eq!((plain.if_accept.as_str(), plain.if_decline.as_str()), ("", ""));
+        assert_eq!(payload_hash(&plain), blake3::hash(serde_json::to_vec(&json!([plain.kind, plain.title, plain.summary, plain.changes, plain.choices, plain.recommendation, plain.related])).unwrap().as_slice()).to_hex().to_string(), "the old hash");
+        let (_, p) = admit(&[], &plain).unwrap();
+        assert!(p.get("if_accept").is_none() && p.get("if_decline").is_none(), "not written when not given");
+        let mut a = args();
+        a["if_accept"] = json!(format!("Spec 042 is approved\u{1b}[31m and {}", "z".repeat(400)));
+        a["if_decline"] = json!("It stays a draft.");
+        let r = parse(&a).unwrap();
+        assert_eq!(r.if_accept.chars().count(), EFFECT_MAX);
+        assert!(r.if_accept.starts_with("Spec 042 is approved [31m and ") && !r.if_accept.chars().any(char::is_control), "{}", r.if_accept);
+        assert_eq!(r.if_decline, "It stays a draft.");
+        assert_ne!(payload_hash(&r), payload_hash(&plain), "the lines are covered");
+        let mut changed = r.clone();
+        changed.if_decline = "It is dropped.".into();
+        assert_ne!(payload_hash(&changed), payload_hash(&r), "a changed line changes the hash");
+        let log = vec![raised(1, &a, &[])];
+        let rec = &fold(&log)[0];
+        assert_eq!((rec.raise.if_accept.as_str(), rec.raise.if_decline.as_str(), rec.payload_blake3.as_str()), (r.if_accept.as_str(), "It stays a draft.", payload_hash(&r).as_str()), "read back as written");
     }
 
     #[test]

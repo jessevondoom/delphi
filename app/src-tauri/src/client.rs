@@ -99,6 +99,8 @@ pub enum Method {
     DecisionGet,
     DecisionResolve,
     DigestAnswer,
+    /// Spec 138b §19.5 item 4 (V1): a snooze of a decision, under `answer`. The window does not send it yet (V2).
+    DecisionSnooze,
     DigestReview,
     CouncilStart,
     CouncilFollow,
@@ -166,7 +168,7 @@ impl Method {
         Method::KbSave,
     ];
     /// The `answer` grant's methods (spec 138a §2.2, spec 138b P2; `delphi_core::app_keys::ANSWER_METHODS`).
-    pub const ANSWERS: [Method; 3] = [Method::ApprovalResolve, Method::DecisionResolve, Method::DigestAnswer];
+    pub const ANSWERS: [Method; 4] = [Method::ApprovalResolve, Method::DecisionResolve, Method::DigestAnswer, Method::DecisionSnooze];
     /// The `review` grant's methods (spec 138b §3, P2; `delphi_core::app_keys::REVIEW_METHODS`).
     pub const REVIEWS: [Method; 1] = [Method::DigestReview];
     /// The reads of spec 111 §2.2: narrator methods.
@@ -195,7 +197,7 @@ impl Method {
     pub const PRIVATE: [Method; 6] = [Method::HistoryView, Method::NotesGet, Method::DecisionGet, Method::Export, Method::HandoffGet, Method::SessionContext];
     /// `specs/138b` §2.2 P7: the organization's read (`delphi_core::app_keys::ORG_READS`), paired-only.
     pub const ORG: [Method; 1] = [Method::OrgView];
-    pub const ALL: [Method; 64] = [
+    pub const ALL: [Method; 65] = [
         Method::Ping,
         Method::Subscribe,
         Method::SessionSnapshot,
@@ -238,6 +240,7 @@ impl Method {
         Method::DecisionGet,
         Method::DecisionResolve,
         Method::DigestAnswer,
+        Method::DecisionSnooze,
         Method::DigestReview,
         Method::CouncilStart,
         Method::CouncilFollow,
@@ -335,6 +338,7 @@ impl Method {
             Method::DecisionGet => "app.decision_get",
             Method::DecisionResolve => "app.decision_resolve",
             Method::DigestAnswer => "app.digest_answer",
+            Method::DecisionSnooze => "app.decision_snooze",
             Method::DigestReview => "app.digest_review",
             Method::CouncilStart => "app.council_start",
             Method::CouncilFollow => "app.council_follow",

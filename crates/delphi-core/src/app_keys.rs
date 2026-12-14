@@ -173,8 +173,9 @@ pub fn pairing_grants_with(carrier_sandbox_on: bool, private_yes: bool) -> Vec<&
 
 /// The `answer` grant's methods: a card answered as the console answers it, bound by `Broker::resolve_bound` (`specs/138a` §2.2); and
 /// (`specs/138b` §2.2 P2) a raised decision answered as `decision.resolve` answers it, and a digest pick whose choices only record a
-/// reading, each bound by the daemon's hash of what the app drew.
-pub const ANSWER_METHODS: [&str; 3] = ["app.approval_resolve", "app.decision_resolve", "app.digest_answer"];
+/// reading, each bound by the daemon's hash of what the app drew. `specs/138b` §19.5 item 4 (V1) adds `app.decision_snooze`: it hides a
+/// raised decision or a digest item until later, bound by the same hash, and answers, expires and delays nothing; a Red one is refused.
+pub const ANSWER_METHODS: [&str; 4] = ["app.approval_resolve", "app.decision_resolve", "app.digest_answer", "app.decision_snooze"];
 
 /// The `control` grant's methods (`specs/138a` §2.3, slice C1): cancel a task (or every running one, or a mission's) and stop the daemon;
 /// and send a turn (§13.2 item 2), ordered per mission. None needs the driver seat: the app never drives (`specs/138a` §13.2 item 1),
@@ -445,11 +446,11 @@ mod tests {
         // `specs/138a` §2.1: the answer, and the control grant that C1 fills.
         assert_eq!((GRANTS[4].name, GRANTS[4].methods, GRANTS[5].name), ("answer", &ANSWER_METHODS[..], "control"));
         // `specs/138b` §2.2 P2: the answer grant also answers raised decisions and the digest's record-only picks.
-        assert_eq!(ANSWER_METHODS, ["app.approval_resolve", "app.decision_resolve", "app.digest_answer"]);
+        assert_eq!(ANSWER_METHODS, ["app.approval_resolve", "app.decision_resolve", "app.digest_answer", "app.decision_snooze"]);
         assert_eq!(GRANTS[5].methods, &CONTROL_METHODS[..]);
         // `specs/138b` §3 (P1): the seventh grant, `private`, and the owed list under `read`.
         assert_eq!((GRANTS[6].name, GRANTS[6].methods), ("private", &PRIVATE_METHODS[..]));
-        assert_eq!(all_methods().len(), 67, "34 reads (138b P8 adds `app.settings_get`, P9 `app.research_running`), 5 requests (P9 adds `app.research_cancel`), 1 update, 4 jobs, 3 answers, 13 controls (138a §13.2 item 1 removes `app.seat_release`), 6 private reads and 1 review; another method needs an approved spec and the gate file");
+        assert_eq!(all_methods().len(), 68, "34 reads (138b P8 adds `app.settings_get`, P9 `app.research_running`), 5 requests (P9 adds `app.research_cancel`), 1 update, 4 jobs, 4 answers (138b-A8 V1 adds `app.decision_snooze`), 13 controls (138a §13.2 item 1 removes `app.seat_release`), 6 private reads and 1 review; another method needs an approved spec and the gate file");
         assert_eq!(GRANTS.len(), 8, "a ninth grant needs an approved spec (specs/120 §5 item 1); the eighth is 138b's `review`");
         // No method is listed twice, under one grant or two: a method has exactly one grant.
         let all: Vec<&str> = GRANTS.iter().flat_map(|g| g.methods.iter().copied()).collect();
@@ -762,7 +763,7 @@ mod code_tests {
     fn spec_138b_ac_18_app_methods_are_the_app_methods_of_the_grants_held() {
         let held = |g: &[&str]| app_methods(&g.iter().map(|s| s.to_string()).collect::<Vec<_>>());
         assert_eq!(held(&["read"]), ["app.owed_list", "app.handoff_list", "app.missions_list", "app.connect_status", "app.connect_plan", "app.settings_get", "app.research_running"], "`read`'s `app.*` methods are the app's lists (`specs/138b` P1, P3, P8, P9, `specs/152`)");
-        assert_eq!(held(&["read", "answer"]), ["app.owed_list", "app.handoff_list", "app.missions_list", "app.connect_status", "app.connect_plan", "app.settings_get", "app.research_running", "app.approval_resolve", "app.decision_resolve", "app.digest_answer"]);
+        assert_eq!(held(&["read", "answer"]), ["app.owed_list", "app.handoff_list", "app.missions_list", "app.connect_status", "app.connect_plan", "app.settings_get", "app.research_running", "app.approval_resolve", "app.decision_resolve", "app.digest_answer", "app.decision_snooze"]);
         assert_eq!(held(&["private"]), ["app.notes_get", "app.decision_get", "app.export", "app.handoff_get", "app.session_context"], "`history.view` is not an `app.*` method");
         assert_eq!(held(&["review"]), ["app.digest_review"]);
         assert_eq!(held(&["control", "request"]), [&REQUEST_METHODS[..], &CONTROL_METHODS[..]].concat());

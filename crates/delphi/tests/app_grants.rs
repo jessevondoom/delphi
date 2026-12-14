@@ -66,7 +66,7 @@ const EXPECTED: [(&str, &[&str]); 8] = [
     ("jobs", &["bridge.preflight", "pages.rebuild", "memory.consolidate", "validation.pending"]),
     // `specs/138a` §2.1: answering a card; and `control`: stopping a task or the daemon (C1), sending a turn (D1, D3).
     // `specs/138b` §2.2 P2: a raised decision and a record-only digest answer under `answer`; starting and following a Council under `control`.
-    ("answer", &["app.approval_resolve", "app.decision_resolve", "app.digest_answer"]),
+    ("answer", &["app.approval_resolve", "app.decision_resolve", "app.digest_answer", "app.decision_snooze"]),
     // `specs/138b` §2.2 P4a: a pin to the mission notebook under `control`; the daemon-built export under `private`. `specs/138b` §2.2
     // P3: resuming a host handoff, a new session, reopening a mission; a host handoff's body and the session's context.
     // `specs/138b` §2.2 P6: after a restart, resume the tasks or leave them paused. P4b: save a reply or a dropped
@@ -131,7 +131,7 @@ fn every_method_the_app_socket_can_reach_is_listed_under_a_grant_in_the_gate_fil
     let mut once: Vec<&str> = all.iter().map(|(_, m)| *m).collect();
     once.sort();
     once.dedup();
-    assert_eq!((all.len(), once.len()), (67, 67), "138b P4a/P3/P7 plus specs/152 connect_status, connect_plan, connect_run; 138b P6's resume and pause; 138b P4b's kb_save; P8's settings read; P9's running list and cancel; less 138a §13.2 item 1's seat_release");
+    assert_eq!((all.len(), once.len()), (68, 68), "138b P4a/P3/P7 plus specs/152 connect_status, connect_plan, connect_run; 138b P6's resume and pause; 138b P4b's kb_save; P8's settings read; P9's running list and cancel; 138b-A8 V1's decision_snooze; less 138a §13.2 item 1's seat_release");
     assert_eq!(GRANTS[1].methods, &REQUEST_METHODS[..]);
     assert_eq!(GRANTS[2].methods, &UPDATE_METHODS[..]);
     assert_eq!(GRANTS[3].methods, &JOB_METHODS[..]);

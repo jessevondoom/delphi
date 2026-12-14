@@ -108,6 +108,9 @@ methods = [
     # only record a reading (keep, dismiss); each bound by the daemon's hash of what the app drew, with the bridge's nonce.
     "app.decision_resolve",
     "app.digest_answer",
+    # spec 138b section 19.5 item 4 (V1): a snooze (later today, tomorrow, until the operator's next turn) of a raised decision or a
+    # digest item, bound by the daemon's hash of what was drawn. It hides the item and changes nothing else; a Red decision is refused.
+    "app.decision_snooze",
 ]
 
 # Stopping and starting work (spec 138a sections 2.1, 2.3 and 13.2): cancel one task, a mission's tasks or every running task, and stop
