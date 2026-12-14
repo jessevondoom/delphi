@@ -2,7 +2,7 @@
 id: spec-146-operator-test-script
 title: "Spec 146 R1 gate: the operator's hands-on test script"
 author: writer
-timestamp: 2026-12-12T00:00:00Z
+timestamp: 2026-12-13T00:00:00Z
 source_type: internal_generated
 confidence: medium
 status: active
@@ -12,7 +12,7 @@ tags: [spec-146, parity, ledger, retirement, live-check, rehearsal]
 
 # Spec 146 R1 gate: the operator's test script
 
-This script closes the open rows of [the parity ledger](146-parity-ledger.md). Run it on release 0.7.3. Row 53 (C4) needs the first release that carries 138b P9; if 0.7.3 does not, run C4 on the next one. When every row passes and the day trial is done, R1 can go for approval. R1 deletes the Ink console in `ui/`.
+This script closes the open rows of [the parity ledger](146-parity-ledger.md). Run it on the next release after 0.7.3: it carries 154, 146 G1-G4 (#1207) and 138a D4 (#1206). Part G needs that release; a step marked **needs the release with 146 G1-G4 (#1207)** cannot pass on an earlier one. When every row passes and the day trial is done, R1 can go for approval. R1 deletes the Ink console in `ui/`.
 
 **How the results reach the ledger.**
 
@@ -21,15 +21,17 @@ This script closes the open rows of [the parity ledger](146-parity-ledger.md). R
 - Live-check rows close as a pass with its date. Rehearsal rows close only with the full line given in their section, `private: yes` included.
 - A fail or a skipped step leaves the row open. Write what happened in **Notes**. That is still useful.
 
-The names of buttons and views below come from `app/src` on `main` at 450c28ac, which carries 138b P4b (pull request #1137, rows 49 and 52) and P8 (#1164, row 40). Row 53 uses names from pull request #1165 (138b P9), which is not merged yet. Part U is run in your own Terminal, not in the app. If a name on screen differs from the one here, note it.
+The names of buttons and views below come from `app/src` on `main` at 16206ba8, which carries 138a D3 (#1196) and D4 (#1206). The terminal commands and messages of Part G come from pull request #1207 at 13697668, which is not merged yet; recheck them if it changes before merge. Part U and Part G are run in your own Terminal, not in the app. If a name on screen differs from the one here, note it.
+
+**The app has no driver seat** (138a-A2, D3 and D4). There is no "Drive here", "Release the seat" or "Take over" any more, and nothing in the app waits for a seat. A console still keeps its seat against other consoles.
 
 ## 0. Setup
 
-1. Update to 0.7.3:
+1. Update to the next release after 0.7.3 (it carries 154, 146 G1-G4 and 138a D4). Release: ____________
    ```sh
    delphi update
    ```
-   On macOS this also updates `~/Applications/Delphi.app`. Part U2 watches the second `delphi update` after this one, so if you are coming from 0.7.2, read Part U before you run it again.
+   On macOS this also updates `~/Applications/Delphi.app`. Part U was written for the update from 0.7.2 to 0.7.3; if you have not run it yet, read Part U before you update.
 2. Write down the versions:
    - `delphi --version`: ____________
    - The app: menu bar **Delphi > About Delphi**. If there is no About item, use Finder: select `Delphi.app`, then **File > Get Info**. App version: ____________
@@ -64,58 +66,69 @@ pass; date: <YYYY-MM-DD>; delphi: <version>; app: <version>
 
 ### A1. Row 1: type a prompt to the team
 
-**Proves:** a prompt typed in the app's composer, and one typed in `delphi chat`, each start a task.
+**Proves:** a prompt typed in the app's composer, and one typed in `delphi chat`, each start a task, and the app shows that its turn was taken (138a §13.4).
 
 **Steps:**
-1. In the app, open **Chat** (sidebar, NOW). If the composer shows **Drive here**, press it.
-2. Type a short prompt (for example "list the open missions") and press **Send**.
-3. Close the app. In a terminal, run `delphi chat`, type the same prompt and press Enter. Then `/quit` and reopen the app.
+1. In the app, open **Chat** (sidebar, NOW). The composer is one text box ("Message the team. Type @ to name an agent.") and a **Send** button. There is no To field and no seat button.
+2. Type a short prompt with no `@` (for example "list the open missions") and press **Send**. Watch the stream.
+3. Send a prompt that takes a while (for example a research question), and leave it running for more than 30 seconds. If you can, leave one running for more than 5 minutes.
+4. Close the app. In a terminal, run `delphi chat`, type a short prompt and press Enter. Then `/quit` and reopen the app.
+5. **A stale view (only if you can arrange it).** Have two app windows on the same mission at once. Send a turn from the first. In the second, without waiting for it to redraw, type some text and press **Send**. (How to open a second window on one mission is not checked here; skip this step if you cannot, and say so in Notes.)
 
-**Expected:** each send creates a task. The reply appears in Chat, and in the terminal for the chat prompt. `delphi chat` prints plain lines and never moves the cursor or redraws the screen.
+**Expected:**
+- Each send creates a task. The text box clears only once the daemon took the turn.
+- With no `@`, the reply comes from the orchestrator (its badge).
+- Under your message, **Delivered** appears once the daemon took the turn.
+- Between 0.3 and 1.8 seconds later, a small bubble with three dots opens under the badge of the role that took it. A screen reader reads it as "<name> is working".
+- At 30 seconds with no answer, that bubble becomes one line built from the task's own steps (for example "Working on Work.tsx and engage.ts; 4 tool calls so far"), and a new bubble with dots opens under it for the answer. The line is updated in place every 30 seconds. Past 5 minutes it adds "see Work view".
+- The answer replaces the dots. A card the task raises shows at once.
+- The reply to the chat prompt appears in the terminal. `delphi chat` prints plain lines and never moves the cursor or redraws the screen.
+- Step 5: the second window is not sent. It says "The thread moved on since this was drawn. It has been redrawn and your text is kept, unsent: read it, then send again." The thread redraws, and your text is still in the box.
 
-**Failure looks like:** Send stays disabled with the seat held; the task never appears; `delphi chat` draws a full screen or colour.
+**Failure looks like:** step 5 sends the stale turn, or clears your text; Send stays disabled with the daemon attached; no **Delivered**; the dots never open; the 30-second line reads like an agent's prose rather than counts and file names; the task never appears; `delphi chat` draws a full screen or colour.
 
 Result: pass / fail  Date: ______  delphi: ______  app: ______
+Step 5 run: yes / no (why): ____________
 Notes: ____________
 
 **Say:** ____________
 
 ### A2. Row 2: address one role with `@role`
 
-**Proves:** the composer sends a turn to one named role (`target`).
+**Proves:** a turn goes to the role named with `@`, and to the orchestrator without one (138a §13.3).
 
 **Steps:**
-1. In Chat's composer, type `@` and pick a role from the list that opens (for example the scout), then a short question. Press **Send**.
+1. In Chat's composer, type `@` and pick a role from the list that opens (for example the scout). The pick writes `@<name> ` into the text. Type a short question after it and press **Send**.
+2. Send a turn that names two different roles, for example `@<scout's name> and @<writer's name>, which of you should take this?`.
 
-**Expected:** the reply comes from that role only. The Chat stream says "asked <role's name>" under your message.
+**Expected:** step 1's reply comes from that role only: its badge is on the reply. Nothing else on screen says where the turn went; the badge does. Step 2 goes to the orchestrator, who may pass it on.
 
-**Failure looks like:** no role list after `@`; another role answers; the `@role` text is sent as plain prompt text to the orchestrator.
+**Failure looks like:** no role list after `@`; another role answers step 1; step 2 goes to one of the two named roles.
 
 Result: pass / fail  Date: ______  delphi: ______  app: ______
 Notes: ____________
 
 **Say:** ____________
 
-### A3. Row 4: hold the driver seat, `--take`, Take over
+### A3. Row 4: a turn sent from the app while a terminal holds the session
 
-**Proves:** the app holds the seat; a console is refused while it does; `--take` takes it; **Take over** takes it back.
+**Proves:** the app never takes or waits for the seat, and a console that holds it sees the app's turn as one line (138a §13.2 items 1 and 4, AC-10).
 
 **Steps:**
-1. In the app, press **Drive here** in the composer (or send a turn).
-2. In a terminal, run `delphi chat`. Note the exit code with `echo $?`.
-3. Run `delphi chat --take`. Leave it open.
-4. Look at the app's composer.
-5. Press **Take over** in the app. Look at the terminal.
+1. In a terminal, run `delphi chat`. Leave it open. It holds the session.
+2. In the app's composer, send a short prompt.
+3. Look at the terminal.
+4. In a second terminal, run `delphi chat`. Note the exit code with `echo $?`.
 
 **Expected:**
-- Step 2 is refused with a line saying the app is driving, and exit code 4.
-- Step 4: the app says "<holder> took the driver seat. Take over to drive from here again."
-- Step 5: the app drives again; the terminal chat says it lost the seat.
+- Step 2 sends at once. The app asks for no seat and shows **Delivered**, as in A1.
+- Step 3: the terminal prints one line, "app sent a turn to <role>", with the name of the role that took the turn. Your prompt's text is not printed there.
+- Step 4: the second console is refused while the first holds the seat (consoles still keep the seat against each other). Write down what it said and the exit code.
 
-**Failure looks like:** the second console gets in while the app drives; the app does not notice the take; Take over does nothing or needs a restart.
+**Failure looks like:** the app is refused or asks for a seat while the terminal holds it; the terminal shows nothing for the app's turn, or shows the prompt's text; the app's send makes the terminal lose the seat.
 
 Result: pass / fail  Date: ______  delphi: ______  app: ______
-Exit code at step 2: ____
+Exit code at step 4: ____
 Notes: ____________
 
 **Say:** ____________
@@ -222,12 +235,13 @@ Notes: ____________
 **Steps:**
 1. Turn on **System Settings > Accessibility > Display > Reduce motion**.
 2. In the app, with a task running and a card waiting, look at the Work view, the card's deadline, the title row and the **Councils** item in the sidebar (if a Council runs).
-3. Turn Reduce motion off again.
-4. In a terminal, run `DELPHI_REDUCE_MOTION=1 delphi chat`, send a prompt, then run it again without the variable. Compare.
+3. Still with Reduce motion on, send a turn from Chat's composer and watch the bubble under the role's badge.
+4. Turn Reduce motion off again.
+5. In a terminal, run `DELPHI_REDUCE_MOTION=1 delphi chat`, send a prompt, then run it again without the variable. Compare.
 
-**Expected:** no spinner or animation in the Work view; the deadline is a fixed time, not a countdown; nothing in the title row moves; the Councils live dot is solid. `delphi chat` prints the same plain lines with or without the variable.
+**Expected:** no spinner or animation in the Work view; the deadline is a fixed time, not a countdown; nothing in the title row moves; the Councils live dot is solid. Step 3: the working bubble opens at once, with no 0.3-1.8 second wait, and shows a still "•••" that does not pulse. The 30-second line still appears, as plain text. `delphi chat` prints the same plain lines with or without the variable.
 
-**Failure looks like:** any spinner, pulse or countdown under Reduce motion.
+**Failure looks like:** any spinner, pulse or countdown under Reduce motion; dots that pulse, or a wait before they open.
 
 Result: pass / fail  Date: ______  delphi: ______  app: ______
 Notes: ____________
@@ -253,32 +267,9 @@ Notes: ____________
 
 **Say:** ____________
 
-### A10. Row 8: the restart banner (Resume, Leave paused)
+### A10. Row 8: the restart banner (done)
 
-Row 8 is P6's (merged, #1129). The ledger owner's bar for it is this live check, 138b H6. The result goes in the row's live-check cell or its note, as free text. A pass here does not close the row by itself; the session that owns the ledger closes it.
-
-**Proves:** after a restart with tasks running, the app shows what waits and acts only when you press a button.
-
-**Steps:**
-1. Start two tasks that take a while. Press **Drive here** if needed.
-2. Run `delphi daemon restart`.
-3. In **Chat**, read the banner "The daemon restarted. This work waits for you."
-4. Press **Show all** if the list is cut. Press **Leave paused**.
-5. Restart the daemon again with the tasks still waiting. This time press **Resume**.
-
-**Expected:**
-- Nothing resumes on its own.
-- Leave paused says "Left paused. Nothing runs until you resume it here or at a terminal (`/resume`)."
-- Resume says "Resumed: the tasks continue." The Work view shows them running.
-- If the list was cut, Resume first asks you to press Show all and sends nothing.
-
-**Failure looks like:** tasks resume without a press; the banner does not appear; Resume resumes a different set than the one shown.
-
-Live-check result (free text, for the row's live-check cell or note): `pass; date: <YYYY-MM-DD>; delphi: <version>; app: <version>; <what was run>`
-Result: pass / fail  Date: ______  delphi: ______  app: ______
-Notes: ____________
-
-**Say:** ____________
+Row 8 is closed in the ledger (P6, #1129). No step is owed here. The banner still appears after a restart with tasks running; if you see it during the day trial, note anything wrong in Part D.
 
 ---
 
@@ -313,7 +304,7 @@ The ledger's `rehearsal` cell takes one line. Keep `operator-said:` last and do 
 4. Wait for the next digest item (the provisional note, or the kind the session prepared). Open it and answer it.
 5. Check that each one leaves the list (or is marked answered).
 
-**Expected:** each card shows its title, summary and choices, drawn inert. Each answer is taken once. The claim review offers only keep and dismiss in the app. Step 4 is refused if the key lacks `review`, and asks for the driver seat if the app is not driving.
+**Expected:** each card shows its title, summary and choices, drawn inert. Each answer is taken once. The claim review offers only keep and dismiss in the app. Step 4 is refused if the key lacks `review`; it never asks for a seat.
 
 **Failure looks like:** an item is missing from the list; an answer is refused with `private` and `review` held; an answered item stays.
 
@@ -405,8 +396,7 @@ outcome: pass; date: <YYYY-MM-DD>; delphi: <version>; app: <version>; private: y
 **Steps (in the app only):**
 1. Open **Handoffs** (sidebar, ARCHIVE). The handoff is in the list. Open it.
 2. Read **Written by**, **Bound to**, **Runs as**, **Taint** and the body.
-3. Make sure the app holds the driver seat (**Drive here** in the composer). Resume needs it.
-4. Press **Resume in this mission**.
+3. Press **Resume in this mission**. It needs `control` and no seat.
 
 **Expected:** the body shows under "BODY · PRIVATE GRANT". Resume starts one task in this mission, run by the role it names, with the handoff's taint kept. No folder is asked for.
 
@@ -445,9 +435,9 @@ outcome: pass; date: <YYYY-MM-DD>; delphi: <version>; app: <version>; private: y
 
 ---
 
-## Part C: rows built by 138b P4b, P8 and P9
+## Part C: rows built by 138b P4b (and the closed rows 40 and 53)
 
-P4b and P8 are merged; P9 is not yet. Run each of these once the release carries its slice. The ledger owner's bar for these rows is this live check (138b H6), not the merge. Each result goes in the row's live-check cell or its note, as free text. A pass here does not close the row by itself; the session that owns the ledger closes it.
+P4b is merged. The ledger owner's bar for rows 49 and 52 is this live check (138b H6), not the merge. Each result goes in the row's live-check cell or its note, as free text. A pass here does not close the row by itself; the session that owns the ledger closes it.
 
 ### C1. Row 52: save a reply, and a file dropped from Finder (138b P4b)
 
@@ -499,81 +489,13 @@ Notes: ____________
 
 **Say:** ____________
 
-### C3. Row 40: Settings shows each role's settings (138b P8)
+### C3. Row 40: Settings shows each role's settings (done)
 
-P8 is pull request #1164, merged. It adds `app.settings_get`, a read under `read` that needs no seat, and two sections under **Settings > Routing & Quotas**: **Role tiers ([roles] · /settings)** and **Pace, tokens and proposals**. The names below come from `app/src/settings.ts` and `Settings.tsx` on `main`.
+Row 40 is closed in the ledger as a 138b row (P8, #1164). No step is owed here. If **Settings > Routing & Quotas** shows a value that differs from `/settings` in `delphi chat` during the day trial, note it in Part D.
 
-**Proves:** Settings shows the values `/settings` prints, read-only, with each row naming the terminal command that changes it; the rows hold their place while loading, and a refresh keeps the last values.
+### C4. Row 53: Research this, and cancel (done)
 
-**Steps:**
-1. Open **Settings > Routing & Quotas**. Find **Role tiers ([roles] · /settings)**. Read its table: the columns **Role**, **Shipped tier**, **Override** and **In force**, and the line beside the heading.
-2. Read the card **Pace, tokens and proposals** under it: **Pace**, **Tokens used this mission**, **Council token ceiling** and **Setting proposals**.
-3. In a terminal, run `delphi chat`, then `/settings` and `/pace`. Compare with steps 1 and 2.
-4. Look for any control in the two sections that changes a value.
-5. Open **Workspace & Theme** and read the **Reduce motion** row.
-6. Go back to **Routing & Quotas** and run `delphi daemon restart` in a terminal. Watch the two sections while the app reconnects.
-7. Leave Settings for another view and open **Settings > Routing & Quotas** again. Watch the table as it opens.
-
-**Expected:**
-- Step 1: one row for each of the 13 roles, always in the same order (orchestrator, builder, architect, investigator, scout, strategist, red-team, writer, messenger, validator, administrator, assistant, advocate). **Override** says `none` where no override is set. The line beside the heading reads "set at a terminal: `/settings set role_tier.<role> <tier>`, `/settings reset <role>`".
-- Step 2: each row names the terminal command that changes it:
-  - **Pace:** "set at a terminal: `delphi chat, /pace`".
-  - **Tokens used this mission:** a token count and "(N model calls)", then "a count, not a setting; the mission's ceiling: `delphi chat, /budget`".
-  - **Council token ceiling:** a token count, or `off`, then "set at a terminal: `config.toml [budget] council_budget_tokens, read when the daemon starts`".
-  - **Setting proposals:** "none waiting", or "N waiting for your yes · answered at a terminal", then "set at a terminal: `delphi chat, /settings accept <n> or /settings dismiss <n>; ◆ through /ratify`". Only the count shows, never a proposal's text.
-- Step 3: the tiers, overrides and pace match what `/settings` and `/pace` print. All amounts are tokens. No money amount appears anywhere in the two sections.
-- Step 4: there is none. Nothing in the two sections changes a value.
-- Step 5: "Reduce motion: on" or "off", with "set at a terminal: `delphi chat, /reduce-motion`".
-- Step 6: the last values stay on screen while the app reconnects. They never blank out, and no row moves.
-- Step 7: if you catch it loading, every cell shows `…` with all 13 rows already in place, and the table does not jump when the values arrive.
-- If the values cannot be read here (no paired key, a key without `read`, or a daemon without `app.settings_get`), every cell shows `—` and the line under the heading says why, for example "This daemon must be updated to show these settings here: `delphi update`, then restart it. Until then, /settings in `delphi chat` shows them."
-
-**Failure looks like:** values that differ from `/settings`; a proposal's text shown; any control that changes a setting; a money amount; rows that blank out or move during the restart or while loading; a missing role or one out of order.
-
-Live-check result (free text, for the row's live-check cell or note): `pass; date: <YYYY-MM-DD>; delphi: <version>; app: <version>; <what was run>`
-Result: pass / fail  Date: ______  delphi: ______  app: ______
-Notes: ____________
-
-**Say:** ____________
-
-### C4. Row 53: Research this, and cancel (138b P9)
-
-Names checked against PR #1165 at 7013e16a; recheck if it changes before merge.
-
-P9 adds **Research this** beside the search on the Research front page, a **Running research** card with a **Cancel** on its row, and seat fences on research questions: a new question, a follow-up and an expansion of a topic page each start a run, so each needs the driver seat. A Cancel does not need the seat. Run this once the release carries P9.
-
-**Before you start:** the app's key needs `request` as well as the grants in Section 0. Check `delphi app list`; if it is missing, run `delphi app grant <name> request`.
-
-**Proves:** a new question starts one run from the app, only with the seat; the running list shows the run without its question; Cancel stops the run you pressed it on and no other, without the seat.
-
-**Steps:**
-1. In **Chat > Work view**, if you hold the seat, press **Release the seat**. Open **Research**. Type a new question in the front page's search. Look at **Research this** and at the status line of **Running research**.
-2. Go back to the Work view and press **Drive here**. Return to **Research**, type the question again if it was cleared, and press **Research this**.
-3. Read the row under **Running research**.
-4. Press **Research this** again while the run is going.
-5. Write down the run's id from the row (it starts `r-c`). Go to the Work view and press **Release the seat**. Return to **Research** and press **Cancel** on the row.
-6. **Cancel across a refresh (the P0 from review).** Start a new run (steps 2 and 3) and write down its id. The list is read again about every 5 seconds. Press the mouse button down on **Cancel**, hold it for about 10 seconds, then let go.
-7. Open an existing topic page and expand it, first without the seat, then with it (**Drive here** in the Work view).
-
-**Expected:**
-- Step 1: **Research this** is disabled, and its hover and the status line say "A new question starts a research run, so it needs the driver seat: press Drive here in the Work view, then come back." Nothing is sent.
-- Step 2: the button reads "Asking…", then the status line says "Asked: the run appears under Running research." One run starts.
-- Step 3: the row shows a fixed label ("Research in a project" or "Research in the workspace"), the state, its age ("started N s ago") and the run's id. Your question's text does not appear in the list. The heading line reads "a new question needs the driver seat; a Cancel does not".
-- Step 4: "Refused: a research run is already going. Cancel it, or wait for it to end." No second run starts.
-- Step 5: Cancel works without the seat, and asks no confirmation. The button reads "Cancelling…", then "Cancelled." The run with the id you wrote down stops. After the next read the row says "No research is running."
-- Step 6: the run with the id you wrote down is cancelled ("Cancelled."). If the row showed a different run by the time you let go, the press is dropped and nothing is cancelled; that is correct. If the run had left the list, the app says "That run is no longer listed; nothing was cancelled."
-- Step 7: without the seat the expansion is refused for want of the seat (write down the words). With the seat it works as before.
-- On a daemon without P9, a notice takes the button's place: "This daemon must be updated to research from the app: `delphi update`, then restart it. Until then, use /research in `delphi chat`."
-
-**Failure looks like:** a run starts without the seat; a second run starts while one is going; the question's text appears in the running list; Cancel asks for the seat or a confirmation; Cancel stops a run other than the one whose id you wrote down; an expansion runs without the seat.
-
-Live-check result (free text, for the row's live-check cell or note): `pass; date: <YYYY-MM-DD>; delphi: <version>; app: <version>; <what was run>`
-Result: pass / fail  Date: ______  delphi: ______  app: ______
-Run id cancelled at step 5: ______  at step 6: ______
-Step 7 refusal words: ____________
-Notes: ____________
-
-**Say:** ____________
+Row 53 is closed in the ledger as a 138b row (P9, #1165). No step is owed here. Since 138a D3, **Research this** needs no seat. If you start or cancel a run under **Running research** during the day trial and something goes wrong, note it in Part D.
 
 ---
 
@@ -611,18 +533,20 @@ Notes: ____________
 **Proves:** the list only helps you pick a role. It never sends anything and never edits text you typed.
 
 **Steps:**
-1. In Chat's composer (press **Drive here** if shown), type `@s`. Move through the list with the arrow keys, then press Esc.
-2. Clear the box. Type `@scout ` and pick the scout with Enter, then press Cmd+Z.
+1. In Chat's composer, type `@s`. Move through the list with the arrow keys, then press Esc.
+2. Clear the box. Type `@sc` and pick the scout with Enter, then press Cmd+Z.
 3. Clear the box and type `red flags in the plan`. Move the cursor to the very start, type `@`, then pick any role with Tab.
-4. Clear the box and type `please ask @scout about it`.
+4. Clear the box and type `please ask @sc`. Pick the scout from the list, then type ` about it`.
+5. Clear the box and type `ops@builder.dev`.
 
 **Expected:**
-1. The list opens, filters to roles starting with "s", follows the arrows, and closes on Esc. Nothing is sent.
-2. The **To** picker shows the scout and `@scout ` leaves the box. Write down what Cmd+Z does: it may bring back `@scout `, or do nothing. Either is acceptable if it never sends and never deletes other text.
-3. **To** changes, the `@` disappears, and `red flags in the plan` is still there, whole.
-4. No list opens, and **To** does not change. A later `@` stays as typed.
+1. The list opens, filters to roles whose name or role ID has "s" in it (those starting with it first), follows the arrows, and closes on Esc. Nothing is sent.
+2. The text becomes `@<scout's name> ` (the theme's name, or the role ID where the name is not one word). Nothing is sent. Write down what Cmd+Z does: it may bring back `@sc`, or do nothing. Either is acceptable if it never sends and never deletes other text.
+3. The `@` becomes `@<name> ` in front of the text, and `red flags in the plan` is still there, whole.
+4. The list opens after the space, and the pick writes `@<scout's name> ` in place. The rest of the text is kept. Sent, it goes to the scout (A2).
+5. No list opens: an `@` inside a word is not a mention.
 
-**Failure looks like:** a pick sends the message; any text you typed is deleted; the list opens for an `@` that is not the first character; it animates while reduce motion is on.
+**Failure looks like:** a pick sends the message; any text you typed is deleted; the list opens for an `@` inside a word; it animates while reduce motion is on.
 
 Result: pass / fail  Date: ______  app: ______
 Cmd+Z did: ____________
@@ -637,18 +561,16 @@ Notes: ____________
 **Steps:**
 1. Open **Agents & Skills**, then one agent (for example the builder), and press **Teach Lesson**.
 2. Read the box. Type a short lesson, for example `Run the gates before you push.` Tick one sibling.
-3. Read the prompt preview, then press **Send to <orchestrator's name>**. Do not press **Drive here** in Chat first.
-4. In Chat, press **Drive here**. Go back to the agent page and press **Send** again.
-5. Open the task with **Open in Chat** and read the orchestrator's answer.
+3. Read the prompt preview, then press **Send to <orchestrator's name>**.
+4. Open the task with **Open in Chat** and read the orchestrator's answer.
 
 **Expected:**
 1. A box opens under the breadcrumbs. It shows the orchestrator's chip, a blue "Routes via …" tag, and a line saying teaching prompts go to the orchestrator first.
 2. This agent's box is ticked. Two sibling boxes are unticked.
-3. The preview shows a code-written first line naming the ticked role IDs, then `----- lesson as typed by the operator -----`, then your text exactly. With no seat, **Send** is disabled, the box says why, and nothing is sent.
-4. The tag turns green, says "Sent to … for review", and shows a task id.
-5. The orchestrator writes no lesson itself. It proposes a rule (shown read-only in Decisions) or gives you a `delphi teach …` command to type. Nowhere does the app say the lesson was learned.
+3. The preview shows a code-written first line naming the ticked role IDs, then `----- lesson as typed by the operator -----`, then your text exactly. **Send** needs no seat. After the press, the tag turns green, says "Sent to … for review", and shows a task id.
+4. The orchestrator writes no lesson itself. It proposes a rule (shown read-only in Decisions) or gives you a `delphi teach …` command to type. Nowhere does the app say the lesson was learned.
 
-**Failure looks like:** Send works without the seat; the tag turns green without a task id; the prompt differs from the preview; anything says "learned"; the orchestrator writes the lesson itself.
+**Failure looks like:** Send asks for a seat; the tag turns green without a task id; the prompt differs from the preview; anything says "learned"; the orchestrator writes the lesson itself.
 
 Result: pass / fail  Date: ______  app: ______
 What the orchestrator did: ____________
@@ -689,11 +611,123 @@ Notes: ____________
 
 ---
 
+## Part G: the rows 146-A6 added (rows 67, 68, 70, 71)
+
+Every step here **needs the release with 146 G1-G4 (#1207)**. On an earlier release the commands do not have these flags, and the row stays open. Row 69 (bulk allow of amber cards) is dropped by 146-A6; there is no step for it.
+
+Each row's result goes in its ledger row as a recorded check: `check: <YYYY-MM-DD>, delphi <version>, <what was run>, <what it did>`. G1, G2 and G4 are run in your own Terminal app, typed by you; G3 is run in the app.
+
+### G1. Row 67: `delphi mcp --enable on` and `off` (needs the release with 146 G1-G4 (#1207))
+
+**Proves:** the host-tools switch the console's `/mcp on|off` set is set from the terminal, through the daemon only, and fails closed without one.
+
+**Steps:**
+1. With the daemon running, run `delphi mcp --enable off`, then `delphi mcp --enable on`. Each time, look at `[mcp] enabled` in the workspace's `config.toml` (`~/.delphi/workspaces/<workspace>/config.toml`).
+2. Run `delphi mcp --enable maybe`. Note the exit code with `echo $?`.
+3. Stop the daemon with `delphi daemon stop`. Copy the file aside: `cp ~/.delphi/workspaces/<workspace>/config.toml /tmp/config-before.toml`. Run `delphi mcp --enable off` and note the exit code. Then run `cmp ~/.delphi/workspaces/<workspace>/config.toml /tmp/config-before.toml`.
+4. Start the daemon again with `delphi daemon start`.
+
+**Expected:**
+- Step 1 prints "host tools are off ([mcp] enabled = false, as the daemon reports it)", then the same with "on" and `true`. `config.toml` follows each time.
+- Step 2 is refused (exit 2) and nothing is asked.
+- Step 3 prints "Nothing was changed. Start the daemon with `delphi daemon start` and run this again, or set `[mcp] enabled` in <path> by hand." It exits 1, starts no daemon, and `cmp` prints nothing (the file is byte for byte the same).
+- Inside an agent seat it is refused before the daemon is asked. You do not need to test that here; the message would say "turning host tools on or off is the operator's, and this process was started by an agent seat".
+
+**Failure looks like:** step 3 changes `config.toml` or starts a daemon; the printed state differs from the file; step 2 changes anything.
+
+Result: pass / fail  Date: ______  delphi: ______
+Exit codes: step 2 ____  step 3 ____
+Notes: ____________
+
+**Say:** ____________
+
+### G2. Row 68: `delphi pages search <q> --refresh` (needs the release with 146 G1-G4 (#1207))
+
+**Proves:** a cached search page is refreshed from the terminal through the daemon's `pages.refresh`, and the output says "refreshed" only when the daemon confirms it. A refresh writes a page, so it spends tokens.
+
+**Steps:**
+1. Run `delphi pages search <a topic you searched before>` (no flag). Note the label at the end of the output.
+2. Run `delphi pages search <the same topic> --refresh`. Note the label.
+3. If a refresh is refused (for example a budget or the outbound policy stops it), run step 1 again afterwards.
+
+**Expected:**
+- Step 1 serves the cached page, as before.
+- Step 2: "refreshed" appears only when the daemon says the page was written now. Otherwise the label says why not: "cached (not refreshed)", "not refreshed (claims only)" or "not confirmed refreshed (the daemon's answer did not say)".
+- A refused refresh prints "delphi pages search --refresh: not refreshed: <why>", shows no page and exits 1. Step 3 then shows the same cached page as step 1: the refusal left the cache as it was.
+
+**Failure looks like:** "refreshed" on a page the daemon served from its cache; a refused refresh that shows a page or changes the cached one.
+
+Result: pass / fail  Date: ______  delphi: ______
+Label at step 2: ____________
+Notes: ____________
+
+**Say:** ____________
+
+### G3. Row 70: pin and export record the learning signal once (needs the release with 146 G1-G4 (#1207))
+
+**Proves:** the app's pin and export of a reply record `answer.accepted`, the signal role learning reads, once per answer (146-A6 §17.1 item 5). The app's key needs `control` (Section 0).
+
+**Steps:**
+1. Run `delphi workspaces` and `delphi missions`. Write down the workspace name and the current mission's id.
+2. In the app's **Chat**, send a short prompt and wait for the reply.
+3. Count the signals so far:
+   ```sh
+   cat ~/.delphi/workspaces/<workspace>/local/missions/<mission>/events/*.jsonl | grep -c '"type":"answer.accepted"'
+   ```
+4. Open the reply whole (**Show all** if it is folded) and press **Pin to the notebook**. Run the count again.
+5. Open **Chat > Work view** and press **Export mission**. Run the count again.
+6. Press **Pin to the notebook** on the same reply again, if it is offered. Run the count again.
+
+**Expected:**
+- Step 4 adds one. The new line has `"how":"pin"` and the reply's task id, and nothing else of the reply.
+- Steps 5 and 6 add nothing: that answer is already recorded.
+- A pin of a knowledge-base document records nothing.
+
+**Failure looks like:** no new line after the pin; a second line for the same answer; the line holds the reply's text.
+
+Result: pass / fail  Date: ______  delphi: ______  app: ______
+Counts: before ____  after pin ____  after export ____  after second pin ____
+Notes: ____________
+
+**Say:** ____________
+
+### G4. Row 71: the history notice on the first `delphi chat` attach (needs the release with 146 G1-G4 (#1207))
+
+**Proves:** spec 102's first-run history notice, which the old console showed, is shown once by `delphi chat`, and not again.
+
+The notice is shown once per workspace. If your normal workspace already showed it in the old console, it will not show again there, so use a new scratch home.
+
+**Steps:**
+1. Make a new scratch home and answer **yes** to the history question in its guided setup:
+   ```sh
+   export SCRATCH2=$(mktemp -d)
+   delphi --home "$SCRATCH2"
+   ```
+2. Run `delphi chat --home "$SCRATCH2"` in your own Terminal. Read what it prints before the prompt. Then `/quit`.
+3. Run `delphi chat --home "$SCRATCH2"` again. Then `/quit`.
+4. Run `echo hi | delphi chat --home "$SCRATCH2"` and check that it prints no notice.
+
+**Expected:**
+- Step 2 prints the notice once: "Delphi is keeping a history of your prompts and what came of them on this machine only (redacted, never sent anywhere). Turn it off with `delphi history off`; …".
+- Step 3 prints no notice.
+- Step 4 prints no notice either (a pipe is not your terminal).
+- If step 1 already showed the notice, or step 2 shows none, write down where it appeared. It may have been shown during setup; that is not a fail of this row, but say so.
+
+**Failure looks like:** the notice on both attaches; no notice ever on a home that answered yes; the notice through a pipe.
+
+Result: pass / fail  Date: ______  delphi: ______
+Where the notice first appeared: ____________
+Notes: ____________
+
+**Say:** ____________
+
+---
+
 ## Part U: the plugin and file-host refresh (spec 074 U3b–U3d)
 
 These steps are the terminal proof of spec 074's U3b, U3c and U3d (`tracker/074/U3b.md`, `U3c.md`, `U3d.md`). They are not ledger rows: the results go to the session that owns those slices.
 
-**Run every step in your own Terminal app**, typed by you. Not in an agent's shell or a Claude Code Bash tool, and not piped, unless a step says so: the questions and the refresh only happen at your own terminal, and a step checks that they do not happen elsewhere. Install 0.7.3 with `install.sh` or `delphi update` first (Section 0).
+**Run every step in your own Terminal app**, typed by you. Not in an agent's shell or a Claude Code Bash tool, and not piped, unless a step says so: the questions and the refresh only happen at your own terminal, and a step checks that they do not happen elsewhere. Install the release with `install.sh` or `delphi update` first (Section 0). U2 and U3 were written for the update from 0.7.2. If you are already on 0.7.3, the first `delphi update` to this release may ask U2's question at once; write down which update asked.
 
 ### U1. U3b: `delphi connect <host> --update` (Codex shown)
 
@@ -808,6 +842,6 @@ day-trial: pass; date: <YYYY-MM-DD>; delphi: <version>; app: <version>; rows add
 ## After you finish
 
 1. Send this filled script to the orchestrator session that owns the 146 ledger.
-2. That session copies each result into [the ledger](146-parity-ledger.md): the live-check cells, the rehearsal lines and the `day-trial:` line. Part U's results are not ledger rows: they go to the spec 074 U3b, U3c and U3d tracker entries.
+2. That session copies each result into [the ledger](146-parity-ledger.md): the live-check cells, the rehearsal lines, Part G's recorded checks (rows 67, 68, 70, 71) and the `day-trial:` line. Part U's results are not ledger rows: they go to the spec 074 U3b, U3c and U3d tracker entries.
 3. Into `operator-said:` it copies only your words from the **Say:** lines, verbatim. Where a **Say:** line is empty, the row stays open.
 4. Anything that failed stays open with your notes, and is run again on the next release.
