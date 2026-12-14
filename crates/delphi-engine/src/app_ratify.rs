@@ -11,7 +11,7 @@
 //!   through the console's own engine path: the in-place edit of a pinned file (`ratify::edit_pinned_at`, the path `/retro` uses) or the
 //!   config's ratified blocks (`ratify::apply`, `/ratify`), and records the console's `ratify.applied` with `by: app:<key name>`.
 //!
-//! Held back (§19.9 item 4): a value the redactor classes as a secret is masked and has no Apply; a `specs/` path is refused; pairing and
+//! Held back (§19.9 item 4): a value the daemon's redactor classes as a secret is masked and has no Apply; a `specs/` path is refused; pairing and
 //! grants have no method here. Kinds served by R1: `setting` (a key of `config.toml`'s ratified blocks) and `file` (a governed file);
 //! `rewind` is slice R3's, and the core-repository branch path (§19.9 item 7) is R4's.
 //!
@@ -199,11 +199,10 @@ fn refused(word: &str, why: &str) -> RpcError {
     e
 }
 
-/// A value's text after both redactors; `true` when either changed it.
+/// A value's text after the daemon's redactor (its secret shapes and every credential it holds); `true` when it changed anything.
 fn masked(svc: &EngineService, text: &str) -> (String, bool) {
-    let core = svc.engine.secrets.redact(text);
-    let (out, hit) = crate::history_redact::redact(&core);
-    let changed = hit || core != text;
+    let out = svc.engine.secrets.redact(text);
+    let changed = out != text;
     (out, changed)
 }
 
