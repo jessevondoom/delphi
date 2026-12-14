@@ -73,7 +73,7 @@ pub fn switch_with(word: Option<&str>, in_seat: bool, config: &Path, call: impl 
             1
         }
         Err(Failed::Unknown(why)) => {
-            let _ = writeln!(err, "delphi mcp --enable: the request was sent but no answer came back ({why}). The change may have been made: look at `[mcp] enabled` in {} (or run `delphi mcp --check claude-code`) before you run this again.", config.display());
+            let _ = writeln!(err, "delphi mcp --enable: the result could not be confirmed ({why}); the change may have been made: look at `[mcp] enabled` in {} (or run `delphi mcp --check claude-code`) before you run this again.", config.display());
             1
         }
     }

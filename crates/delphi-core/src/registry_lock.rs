@@ -18,6 +18,11 @@ use std::time::{Duration, Instant};
 /// (`specs/137` §2), not a boundary: the boundary is the sandbox when `[exec] sandbox` is on, else the approval card.
 pub const SEAT_MARKER: &str = "DELPHI_SEAT";
 
+/// The environment variables that say a process runs inside a host agent's shell (`specs/154` §4.4): the bridge's two, the seat marker,
+/// and `CLAUDECODE`, which Claude Code sets in the shells it runs. The CLI's gate (`subscription_only::HOST_AGENT_MARKERS`) is this list,
+/// so a test outside the binary can name every marker.
+pub const HOST_AGENT_MARKERS: [&str; 4] = ["DELPHI_BRIDGE_SOCKET", "DELPHI_BRIDGE_TOKEN", SEAT_MARKER, "CLAUDECODE"];
+
 /// How long a writer waits for another before it gives up.
 pub const LOCK_WAIT: Duration = Duration::from_secs(30);
 
