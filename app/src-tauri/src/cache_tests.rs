@@ -189,6 +189,45 @@ fn spec_138a_ac_23_a_forget_epoch_that_moved_or_is_null_wipes_the_cache_before_t
     assert_eq!(c.first_draw(Some(json!({"forget_epoch": 1})))["snapshot"]["events"][0]["seq"], 9);
 }
 
+/// Erratum 138a-E2 fix F2 (§14.8 item 13, AC-23): a counter deleted and counted again to the very epoch the cache holds serves another
+/// store id, and that wipes the cache before the first draw; a `null` id wipes too; the same id keeps it; a cache kept before ids were
+/// is wiped once by a daemon that serves one.
+#[test]
+fn spec_138a_ac_23_a_changed_store_id_at_the_same_epoch_wipes_the_cache_before_the_first_draw() {
+    let first = format!("{}:{}", "a".repeat(32), "b".repeat(32));
+    let kept = |t: &Path, store: Value| {
+        let c = cache_in(t);
+        c.first_draw(Some(json!({"forget_epoch": 4, "forget_epoch_store": first, "tasks": {}})));
+        c.put("read:snapshot", &json!({"events": [{"seq": 9, "payload": {"text": "F2PUBLIC-kept"}}]}));
+        drop(c);
+        let c = cache_in(t);
+        let drawn = c.first_draw(Some(json!({"forget_epoch": 4, "forget_epoch_store": store, "tasks": {}})));
+        (c, drawn)
+    };
+    for (served, why) in [(json!(format!("{}:{}", "c".repeat(32), "b".repeat(32))), "another workspace store"), (json!(format!(":{}", "b".repeat(32))), "a deleted counter"), (json!(null), "an unreadable counter")] {
+        let t = tempfile::tempdir().unwrap();
+        let (c, drawn) = kept(t.path(), served);
+        assert_eq!(drawn["snapshot"], Value::Null, "{why}: the cache is wiped at the same epoch");
+        assert!(scan(&c.folder(WS).unwrap(), &["F2PUBLIC-kept"]).is_empty(), "{why}");
+    }
+    let t = tempfile::tempdir().unwrap();
+    let (_, drawn) = kept(t.path(), json!(first));
+    assert_eq!(drawn["snapshot"]["events"][0]["seq"], 9, "the same store and epoch keep the cache");
+
+    // A cache kept against a daemon that served no id, then a daemon that serves one: wiped once, then kept.
+    let t = tempfile::tempdir().unwrap();
+    let c = cache_in(t.path());
+    c.first_draw(Some(json!({"forget_epoch": 4, "tasks": {}})));
+    c.put("read:snapshot", &json!({"events": [{"seq": 9}]}));
+    drop(c);
+    let c = cache_in(t.path());
+    assert_eq!(c.first_draw(Some(json!({"forget_epoch": 4, "forget_epoch_store": first, "tasks": {}})))["snapshot"], Value::Null);
+    c.put("read:snapshot", &json!({"events": [{"seq": 10}]}));
+    drop(c);
+    let c = cache_in(t.path());
+    assert_eq!(c.first_draw(Some(json!({"forget_epoch": 4, "forget_epoch_store": first, "tasks": {}})))["snapshot"]["events"][0]["seq"], 10);
+}
+
 #[test]
 fn spec_138a_ac_25_unpair_rotation_and_removal_each_leave_no_cache_folder_for_that_workspace() {
     let t = tempfile::tempdir().unwrap();

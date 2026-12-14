@@ -11,7 +11,9 @@
 //!   read and its arguments, so an argument (a page's slug, a source's id) is never written either.
 //! * **Wipes** (item 3). The workspace's folder is deleted on unpair, on key rotation (a file made for another key is never read: the
 //!   folder goes), on the workspace's removal ([`AppCache::prune`]), and when the daemon's `forget_epoch` is ahead of the cached one,
-//!   behind it, or `null` ([`AppCache::put`] of `observe.state`), before anything is drawn from it.
+//!   behind it, or `null` ([`AppCache::put`] of `observe.state`), before anything is drawn from it. The same holds for the ids of the
+//!   stores the epoch counts, `forget_epoch_store` (erratum 138a-E2, fix F2): a changed or `null` id wipes, so a counter deleted and
+//!   counted again to the cached value is not taken for the one it replaced.
 //! * **A view, never a source** (item 5). Nothing here is read to act: the acts read the daemon again (`nonce::issue_for`), so an act
 //!   on a stale cached row is refused there.
 
@@ -78,7 +80,7 @@ pub const STRUCT_KEYS: &[&str] = &[
     "since", "created", "updated", "time", "by", "from", "to", "source", "target", "pool_slot", "parent", "sha", "hash", "payload_blake3",
     "output_blake3", "resolution", "mode", "scope", "version", "branch", "merge", "trace_id", "span_id", "parent_span_id", "access_path",
     "enabled_agents", "interactive_agents", "forbidden_agents", "tasks", "task", "after", "attempts", "bundle_agent", "default_view",
-    "pace_mode",
+    "pace_mode", "forget_epoch_store",
 ];
 
 /// The fields of a private row that hold a daemon id or a hash of its text: written only as their opaque id.
@@ -319,15 +321,23 @@ impl AppCache {
     }
 
     /// Keep a view the daemon gave. `observe.state` (`read:state`) first checks its `forget_epoch` against the cached one: one that is
-    /// ahead, behind or `null` wipes the workspace's cache, private memory included, before this view is kept.
+    /// ahead, behind or `null` wipes the workspace's cache, private memory included, before this view is kept. So does a
+    /// `forget_epoch_store` that differs from the cached one or is `null` (fix F2); a daemon that serves none is taken as serving `""`.
     pub fn put(&self, key: &str, view: &Value) {
         let mut open = self.open.lock().unwrap();
         if key == "read:state" {
             let served = view.get("forget_epoch").and_then(Value::as_u64);
+            let served_store = match view.get("forget_epoch_store") {
+                None => Some(String::new()),
+                Some(v) => v.as_str().map(str::to_string),
+            };
             let cached = open.as_ref().and_then(|o| meta(&o.db, "epoch")).and_then(|e| e.parse::<u64>().ok());
+            // A cache written before store ids were has none: it differs from any id served, so it is wiped once (fail closed).
+            let cached_store = open.as_ref().map(|o| meta(&o.db, "epoch_store").unwrap_or_default());
             // No epoch yet: every view in the file was read in this process (`select` wipes views kept with none), so it is recorded.
             let fresh = cached.is_none();
-            if let Some(o) = open.as_ref().filter(|_| served.is_none() || (!fresh && cached != served)) {
+            let moved = !fresh && (cached != served || cached_store != served_store);
+            if let Some(o) = open.as_ref().filter(|_| served.is_none() || served_store.is_none() || moved) {
                 let (ws, key) = (o.ws.clone(), o.key.clone());
                 *open = None;
                 self.wipe_folder(&ws);
@@ -338,8 +348,9 @@ impl AppCache {
                     }
                 }
             }
-            if let (Some(o), Some(e)) = (open.as_ref(), served) {
+            if let (Some(o), Some(e), Some(store)) = (open.as_ref(), served, served_store) {
                 let _ = o.db.execute("INSERT OR REPLACE INTO meta (k, v) VALUES ('epoch', ?1)", params![e.to_string()]);
+                let _ = o.db.execute("INSERT OR REPLACE INTO meta (k, v) VALUES ('epoch_store', ?1)", params![store]);
             }
             *self.checked.lock().unwrap() = true;
         }

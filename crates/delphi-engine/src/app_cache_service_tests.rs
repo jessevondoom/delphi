@@ -21,6 +21,16 @@ async fn spec_138a_ac_23_observe_state_serves_the_forget_epoch_and_a_restart_ser
     let again = EngineService::new(f.engine.clone(), "m1");
     again.adopt(f.m.clone());
     assert_eq!(epoch(&again.observe_state(json!({}), Scope::Console).await.unwrap()), json!(2), "read from disk, not held in memory");
+    // Erratum 138a-E2 fix F2: the store ids are served beside it, and the same after a restart.
+    let store = again.observe_state(json!({}), Scope::Console).await.unwrap()["forget_epoch_store"].clone();
+    assert_eq!(store.as_str().map(str::len), Some(65), "{store}");
+    assert_eq!(svc_store(&f).await, store);
+}
+
+async fn svc_store(f: &crate::testkit::Fx) -> Value {
+    let svc = EngineService::new(f.engine.clone(), "m1");
+    svc.adopt(f.m.clone());
+    svc.observe_state(json!({}), Scope::Console).await.unwrap()["forget_epoch_store"].clone()
 }
 
 /// The app's call of a read, as the app socket makes it.

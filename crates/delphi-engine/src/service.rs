@@ -5638,6 +5638,8 @@ impl EngineService {
         v["pace_mode"] = json!(self.engine.pace.lock().unwrap().as_str());
         // `specs/138a` §14.2 item 3: the app wipes its cache of this workspace when its cached epoch is behind this one (or this is null).
         v["forget_epoch"] = crate::app_cache::served(&self.engine.ws.home, &self.engine.ws.dir);
+        // Erratum 138a-E2 fix F2: the ids of the stores the epoch counts; the app also wipes when they change (a counter counted again).
+        v["forget_epoch_store"] = crate::app_cache::served_store(&self.engine.ws.home, &self.engine.ws.dir);
         // `specs/138a` §13.5 item 2 (D4): the mission's app turn sequence, so a window that just attached sends its first turn with the
         // right `expected_seq`. Null when the record cannot be read (the window then learns it from a refusal, as before).
         v["app_seq"] = app_turns::TurnState::load(&m.dir).map(|t| json!(t.seq)).unwrap_or(Value::Null);
