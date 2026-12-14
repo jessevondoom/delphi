@@ -1252,9 +1252,10 @@ mod tests {
         // (§18.2) adds `app.settings_get`, a paired-only read of `read` (`OWED_READS`): what `/settings` shows, proposals as a count.
         // Spec 138a §13.2 item 1 (D3) removes a control: `app.seat_release`. Spec 138b §19.5 (V1) adds an answer: `app.decision_snooze`.
         // Spec 138b §19.9 (R2) adds the `ratify` grant's two methods, sent as requests are (`ratify::tests` holds them to the daemon's list).
-        assert_eq!((Method::NARRATOR.len(), Method::PAIRED_ONLY.len(), Method::SOURCE_READS.len(), Method::REQUESTS.len(), Method::JOBS.len(), Method::CONTROLS.len(), Method::ANSWERS.len(), Method::REVIEWS.len(), Method::RATIFY.len(), Method::ALL.len()), (9, 11, 3, 5, 4, 13, 4, 1, 2, 67));
+        assert_eq!((Method::NARRATOR.len(), Method::PAIRED_ONLY.len(), Method::SOURCE_READS.len(), Method::REQUESTS.len(), Method::JOBS.len(), Method::CONTROLS.len(), Method::ANSWERS.len(), Method::REVIEWS.len(), Method::RATIFY.len(), Method::ALL.len()), (9, 11, 3, 5, 4, 13, 4, 1, 2, 69));
         // P9 (§18.2) adds `app.research_running` (`OWED_READS`, no topic) and `app.research_cancel`, a request.
-        assert_eq!((reads.len(), Method::OWED.len(), Method::PRIVATE.len(), Method::ORG.len()), (37, 7, 6, 1));
+        // Spec 138b §19.6 (V3) adds `app.councils_list` and `app.council_estimate`, both paired-only reads of `read` (`OWED_READS`).
+        assert_eq!((reads.len(), Method::OWED.len(), Method::PRIVATE.len(), Method::ORG.len()), (39, 9, 6, 1));
         let grants = include_str!("../../../crates/delphi-core/src/app_keys.rs");
         let read = grants.split("name: \"read\"").nth(1).and_then(|s| s.split("Grant {").next()).expect("the grant table is where it was");
         // Spec 138b §3: the private reads are exactly the daemon's `PRIVATE_METHODS`, that list is the `private` grant's row, and none is

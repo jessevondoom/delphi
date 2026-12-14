@@ -190,6 +190,26 @@ await evaluate(`document.querySelector('header .where-btn')?.click()`);
 await sleep(600);
 await shot('w1024-switcher');
 fail('1,024 px: no text cut off, the switcher open', (await evaluate(CUT)).length === 0, (await evaluate(CUT)).join(' | '));
+// Spec 138b-A8 §19.6 (V3), AC-33: the Councils start sheet, a running Council and a ruling, at 1,024 px, each beside the prototype's view.
+await go(`${origin}/?daemons=one#council`);
+await evaluate(`[...document.querySelectorAll('.view-head button')].find((b) => b.textContent === 'New Council')?.click()`);
+await sleep(300);
+await shot('w1024-council-sheet-app');
+fail('1,024 px: the New Council sheet opens, no text cut off', !!(await evaluate(`!!document.querySelector('.sheet-backdrop .sheet')`)) && (await evaluate(CUT)).length === 0, (await evaluate(CUT)).join(' | '));
+for (const [name, q] of [['running', 'retried'], ['ruling', 'retry queue']]) {
+  await go(`${origin}/?daemons=one#council`);
+  await evaluate(`[...document.querySelectorAll('button.council-row')].find((b) => b.textContent.includes(${JSON.stringify(q)}))?.click()`);
+  await sleep(300);
+  await shot(`w1024-council-${name}-app`);
+  fail(`1,024 px: the ${name} Council, no text cut off`, (await evaluate(CUT)).length === 0, (await evaluate(CUT)).join(' | '));
+}
+await go(proto);
+await evaluate(`document.querySelector('[data-view="councils"]').click()`);
+for (const [name, sub] of [['running', 'csub-running'], ['ruling', 'csub-ruling']]) { await evaluate(`document.querySelector('#councils-nav-seg [data-csub="${sub}"]').click()`); await sleep(250); await shot(`w1024-council-${name}-prototype`); }
+await evaluate(`document.getElementById('new-council-btn').click()`);
+await sleep(250);
+await shot('w1024-council-sheet-prototype');
+
 // The prototype at the same width, beside the app's shots.
 await go(proto);
 for (const [p] of PANELS) { await evaluate(`document.querySelector('[data-view="${p}"]').click()`); await sleep(250); await shot(`w1024-${p}-prototype`); }

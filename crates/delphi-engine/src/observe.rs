@@ -12,10 +12,10 @@ use serde_json::Value;
 use std::collections::{BTreeMap, VecDeque};
 
 /// Event kinds the Narrator consumes. The snapshot is filtered to these so it stays small.
-pub const KINDS: [&str; 56] = [
+pub const KINDS: [&str; 58] = [
     "model.cost_capped", "model.ratchet", "emergency.saved", "emergency.recovered", "emergency.blocked",
     "task.created", "task.output", "task.completed", "task.failed", "dag.node.added", "dag.node.state", "agent.usage", "approval.requested", "approval.resolved", "span.taint", "build.attempt", "gates.evaluated", "audit.recorded", "merge.approved", "worktree.created", "action.result", "gate.flaky",
-    "council.started", "council.lens_assigned", "council.barrier.released", "council.stance", "council.critique", "council.verdict", "endpoint.throttled", "harness.fallback", "model.exhausted", "model.recovered", "task.blocked", "task.unblocked", "model.degraded_confirm", "model.homogeneous", "budget.reserve", "harness.started", "thread.named", "session.started", "model.promoted", "change.recorded", "bundle.added", "bundle.trust_changed", "bundle.updated", "bundle.rolled_back", "bundle.removed", "bundle.vectors_progress", "bundle.vectors_rejected", "org_context.built", "bundle.cited", "align.finding", "xenia.synced", "xenia.alert", "xenia.published", "investigator.tenacity_pushback",
+    "council.started", "council.lens_assigned", "council.barrier.released", "council.stance", "council.critique", "council.verdict", "council.followed", "council.host_choice", "endpoint.throttled", "harness.fallback", "model.exhausted", "model.recovered", "task.blocked", "task.unblocked", "model.degraded_confirm", "model.homogeneous", "budget.reserve", "harness.started", "thread.named", "session.started", "model.promoted", "change.recorded", "bundle.added", "bundle.trust_changed", "bundle.updated", "bundle.rolled_back", "bundle.removed", "bundle.vectors_progress", "bundle.vectors_rejected", "org_context.built", "bundle.cited", "align.finding", "xenia.synced", "xenia.alert", "xenia.published", "investigator.tenacity_pushback",
 ];
 
 const NARRATIVE_CAP: usize = 300;
@@ -293,6 +293,24 @@ pub struct Council {
     /// The daemon's hash of the verdict (`council_next::verdict_hash`), once there is one: what an app's follow is bound to (`specs/138b`
     /// §2.2 P2 item 4). Empty before the verdict.
     pub verdict_blake3: String,
+    /// When it was convened (`council.started`), in milliseconds since the epoch; 0 when not known (`specs/138b` §19.6, V3).
+    pub started_ms: u64,
+    /// The ruling's one-line decision (`council.verdict`'s `decision`), as the arbiter wrote it; empty without one (§19.6 item 1).
+    pub decision: String,
+    /// The next steps the ruling recorded, as (option or `""` for the one verdict, role, objective): what "If you choose <option>" is
+    /// drawn from (§19.6 item 4). Covered by `verdict_blake3`.
+    pub next: Vec<(String, String, String)>,
+    /// The first choice recorded for this Council, wherever it was made (§19.6 item 4): `None` while none is.
+    pub chosen: Option<Chosen>,
+}
+
+/// A choice recorded for a Council (`council.followed` for a daemon Council, `council.host_choice` for a host's): where it was made
+/// (`console`, `app` or `host`), the option's label (empty for a verdict's one set of next steps) and when.
+#[derive(Debug, Clone, Default, PartialEq, serde::Serialize)]
+pub struct Chosen {
+    pub by: String,
+    pub option: String,
+    pub at_ms: u64,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, serde::Serialize)]
@@ -1015,7 +1033,7 @@ impl ObserverState {
             }
             "council.started" => {
                 let seats = p["seats"].as_array().map(|a| a.iter().map(|x| Seat { role: s(&x["role"]), family: s(&x["family"]) }).collect()).unwrap_or_default();
-                self.councils.push(Council { task_id: task.clone(), proposition: sanitize(p["proposition"].as_str().unwrap_or("")).chars().take(600).collect(), seats, homogeneous: p["homogeneous"] == true, phase: "round 1".into(), ..Default::default() });
+                self.councils.push(Council { task_id: task.clone(), proposition: sanitize(p["proposition"].as_str().unwrap_or("")).chars().take(600).collect(), seats, homogeneous: p["homogeneous"] == true, phase: "round 1".into(), started_ms: ts_ms(e), ..Default::default() });
                 self.say(format!("{}: council convened", task));
             }
             "council.lens_assigned" => {
@@ -1061,8 +1079,33 @@ impl ObserverState {
                     c.unresolved = p["unresolved"].as_array().map(|a| a.iter().map(|u| (s(&u["severity"]), s(&u["seat"]), sanitize(u["title"].as_str().unwrap_or("")))).collect()).unwrap_or_default();
                     c.options = p["options"].as_array().map(|a| a.iter().map(|o| (s(&o["label"]), o["seats"].as_array().map(|x| x.iter().map(s).collect()).unwrap_or_default())).collect()).unwrap_or_default();
                     c.verdict_blake3 = crate::council_next::verdict_hash(p);
+                    c.decision = sanitize(p["decision"].as_str().unwrap_or("")).chars().take(300).collect();
+                    c.next = crate::council_next::steps_from_json(&p["steps"]).into_iter().take(25).map(|st| (sanitize(st.option.as_deref().unwrap_or("")).chars().take(120).collect(), sanitize(&st.role).chars().take(40).collect(), sanitize(&st.objective).chars().take(300).collect())).collect();
                 }
                 self.say(line);
+            }
+            // `specs/138b` §19.6 item 4 (V3): the first choice wins; a later follow or relay does not replace it.
+            "council.followed" => {
+                let path = s(&p["path"]);
+                let at = ts_ms(e);
+                let by = match p["by"].as_str() {
+                    Some(b) if b.starts_with("app:") => "app",
+                    Some("host") => "host",
+                    _ => "console",
+                };
+                if let Some(c) = self.councils.iter_mut().rev().find(|c| !path.is_empty() && c.path == path) {
+                    if c.chosen.is_none() {
+                        c.chosen = Some(Chosen { by: by.into(), option: sanitize(p["option"].as_str().unwrap_or("")).chars().take(120).collect(), at_ms: at });
+                    }
+                }
+            }
+            "council.host_choice" => {
+                let at = ts_ms(e);
+                if let Some(c) = self.council_mut(&task) {
+                    if c.chosen.is_none() {
+                        c.chosen = Some(Chosen { by: "host".into(), option: sanitize(p["option"].as_str().unwrap_or("")).chars().take(120).collect(), at_ms: at });
+                    }
+                }
             }
             "endpoint.throttled" => self.say(format!("{} is throttled; trying the next endpoint", s(&p["endpoint_id"]))),
             "emergency.saved" => self.say(format!("every model is out of quota; state saved by the emergency model ({}), unverified until a capable model re-reads it", sanitize(p["written_by"].as_str().unwrap_or("?")))),

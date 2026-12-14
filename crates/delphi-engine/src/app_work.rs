@@ -144,7 +144,7 @@ fn rfc3339(t: SystemTime) -> String {
 }
 
 /// The newest modification time of a mission's event files, else of its folder (as `delphi missions` reads it).
-fn last_activity(dir: &Path) -> Option<SystemTime> {
+pub(super) fn last_activity(dir: &Path) -> Option<SystemTime> {
     let newest = std::fs::read_dir(dir.join("events")).ok().and_then(|r| r.flatten().filter_map(|e| e.metadata().and_then(|m| m.modified()).ok()).max());
     newest.or_else(|| std::fs::metadata(dir).and_then(|m| m.modified()).ok())
 }

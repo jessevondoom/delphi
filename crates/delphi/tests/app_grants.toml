@@ -59,6 +59,10 @@ methods = [
     # spec 138b section 18.2 P9 (138b-A7): the mission's running research, by id, age, state and a daemon-built label; never the topic,
     # which is the operator's typed text. It writes nothing.
     "app.research_running",
+    # spec 138b section 19.6 (V3): every Council across the missions that are not held (its question, state, one-line ruling, seats and
+    # where it was first chosen), and the start sheet's token estimate for the seats asked. Neither starts a model call or writes anything.
+    "app.councils_list",
+    "app.council_estimate",
 ]
 
 # The first acting grant (spec 120 section 4.2). Each asks the daemon to start something the operator could start from a
