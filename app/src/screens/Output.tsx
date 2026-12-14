@@ -100,17 +100,17 @@ export function Output({ bridge, info, state, light }: Props) {
         {rows === null && !problem ? 'Asking the knowledge base what the team has written.' : problem || `What the team has made: ${all.length} ${all.length === 1 ? 'item' : 'items'}, newest first.`}
         {rows?.length === LISTED && ` Only the ${LISTED} most recently changed documents are listed.`}
       </>} right={(
-        <div className="pills" role="group" aria-label="View">
-          <button type="button" className="pill" aria-pressed={view === 'list'} onClick={() => setView('list')}><KindIcon icon="list" size={16} />List</button>
-          <button type="button" className="pill" aria-pressed={view === 'grid'} onClick={() => setView('grid')}><KindIcon icon="grid" size={16} />Grid</button>
+        <div className="segmented" role="group" aria-label="View">
+          <button type="button" className="seg-btn" aria-pressed={view === 'list'} onClick={() => setView('list')}><KindIcon icon="list" size={16} />List</button>
+          <button type="button" className="seg-btn" aria-pressed={view === 'grid'} onClick={() => setView('grid')}><KindIcon icon="grid" size={16} />Grid</button>
         </div>
       )} />
       <Narrow width={920}>
 
       {groups.length > 1 && (
-        <div className="pills" role="group" aria-label="What to show">
-          <button type="button" className="pill" aria-pressed={group === 'all'} onClick={() => setGroup('all')}>Everything {all.length}</button>
-          {groups.map((g) => <button key={g.group} type="button" className="pill" aria-pressed={group === g.group} onClick={() => setGroup(g.group)}>{g.label} {g.count}</button>)}
+        <div className="segmented" role="group" aria-label="What to show">
+          <button type="button" className="seg-btn" aria-pressed={group === 'all'} onClick={() => setGroup('all')}>Everything {all.length}</button>
+          {groups.map((g) => <button key={g.group} type="button" className="seg-btn" aria-pressed={group === g.group} onClick={() => setGroup(g.group)}>{g.label} {g.count}</button>)}
         </div>
       )}
 

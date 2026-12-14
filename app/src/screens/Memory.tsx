@@ -73,9 +73,9 @@ export function Memory({ bridge, info, light }: Props) {
         <h1 className="title">Agent memory</h1>
         <div style={{ fontSize: 13, color: 'var(--text2)' }}>What each role has learned: ratified lessons, notes not yet reviewed, findings and episodes. You are shown all of it; an agent is given only its own. This window reads it and changes nothing.</div>
       </div>
-      <div className="pills" role="group" aria-label="View">
-        <button type="button" className="pill" aria-pressed={at.v === 'roles'} onClick={() => setAt({ v: 'roles' })}>By role</button>
-        <button type="button" className="pill" aria-pressed={at.v === 'dates'} onClick={() => setAt({ v: 'dates' })}>All roles by date</button>
+      <div className="segmented" role="group" aria-label="View">
+        <button type="button" className="seg-btn" aria-pressed={at.v === 'roles'} onClick={() => setAt({ v: 'roles' })}>By role</button>
+        <button type="button" className="seg-btn" aria-pressed={at.v === 'dates'} onClick={() => setAt({ v: 'dates' })}>All roles by date</button>
       </div>
       {!roles.data ? <Problem problem={roles.problem} waiting="Reading the roles." /> : at.v === 'dates' ? (
         <AllByDate bridge={bridge} info={info} light={light} roles={list.map((r) => r.role)} episodes={episodes} open={(path) => setAt({ v: 'doc', path, from: at })} />

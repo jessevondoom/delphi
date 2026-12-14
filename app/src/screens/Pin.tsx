@@ -196,6 +196,86 @@ export function ReplyPin({ bridge, conn, mission, task, output, hash }: { bridge
   );
 }
 
+/**
+ * The ⋯ menu on a reply in Chat (spec 138b-A8 §19.4 item 1): Pin to notebook, Save and Copy, the reply's actions in one place. The
+ * reply itself is drawn once, by Chat; opening the menu draws it whole first (`onOpenMenu`), so Pin and Save are offered only for what
+ * the operator can see in full, as `ReplyPin` required. Pin and Save are the same bound acts as before (`app.notes_pin`, `app.kb_save`):
+ * each its own nonce, asked for once the menu is open and the reply whole, and armed 500 ms after it last moved; Enter never acts.
+ * `pinnable`: the drawn text is exactly the finished output the daemon's hash covers; otherwise only Copy is offered. Copy puts the
+ * reply's text on the clipboard and sends nothing. The task id and the hash sit behind Details (§19.3 item 4).
+ */
+export function ReplyMenu({ bridge, conn, mission, task, text, hash, pinnable, whole, onOpenMenu }: {
+  bridge: Bridge | null; conn: Conn; mission: string; task?: string; text: string; hash: string; pinnable: boolean;
+  /** The reply is drawn whole (not clamped). */ whole: boolean; /** Draws the reply whole. */ onOpenMenu: () => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const [details, setDetails] = useState(false);
+  const [line, setLine] = useState('');
+  const [busy, setBusy] = useState(false);
+  useEffect(() => { setOpen(false); setDetails(false); setLine(''); }, [mission, task, hash, conn.paired]);
+  const bound = pinnable && !!task && !!hash && !!mission;
+  const cannot = pinWords(conn, bridge?.kind ?? null);
+  const cannotSave = saveWords(conn, bridge?.kind ?? null);
+  const ready = open && whole && bound;
+  const pinItem: NonceItem | null = ready && !cannot ? { of: 'pin', from: 'reply', mission, task_id: task!, hash } : null;
+  const saveItem: NonceItem | null = ready && !cannotSave ? { of: 'save', from: 'reply', mission, task_id: task!, hash } : null;
+  const pinning = useBound(bridge, pinItem, `${line}|${busy}`);
+  const saving = useBound(bridge, saveItem, `${line}|${busy}`);
+  const toggle = () => { if (!open && !whole) onOpenMenu(); setOpen(!open); };
+  const pin = () => {
+    if (!bridge || busy || !pinItem) return;
+    const nonce = pinning.spend();
+    if (!nonce) return;
+    setBusy(true);
+    setLine('');
+    bridge.pin({ from: 'reply', task_id: task!, content_blake3: hash, mission, nonce }).then(
+      () => setLine('Pinned to the mission notebook, with who wrote it and how far it is trusted.'),
+      (e: unknown) => setLine(said(e)),
+    ).finally(() => setBusy(false));
+  };
+  const save = () => {
+    if (!bridge || busy || !saveItem) return;
+    const nonce = saving.spend();
+    if (!nonce) return;
+    setBusy(true);
+    setLine('');
+    bridge.kbSave({ from: 'reply', task_id: task!, content_blake3: hash, mission, nonce }).then(
+      (v) => setLine(savedLine(v)),
+      (e: unknown) => setLine(said(e)),
+    ).finally(() => setBusy(false));
+  };
+  const copy = () => {
+    const clip = typeof navigator !== 'undefined' ? navigator.clipboard : undefined;
+    if (!clip?.writeText) { setLine('This window cannot reach the clipboard.'); return; }
+    clip.writeText(text).then(() => setLine('Copied.'), () => setLine('Not copied: the clipboard refused.'));
+  };
+  // Why Pin or Save is not offered, in this app's words (the key's name, when quoted, is drawn inert).
+  const why = bridge?.kind !== 'app' ? cannot : !bound ? (!pinnable ? 'Pin and Save take the finished reply: this is part of one.' : !hash ? 'This daemon must be updated to pin a reply: `delphi update`, then restart it.' : 'No mission is open to pin to.')
+    : cannot && cannotSave ? cannot : '';
+  return (
+    <div className="reply-more">
+      <button type="button" className="msg-more-btn" aria-haspopup="menu" aria-expanded={open} aria-label="Reply actions" onKeyDown={noEnter} onClick={toggle}>⋯</button>
+      {open && (
+        <div className="msg-menu" role="menu" aria-label="Reply actions">
+          {bound && !cannot && <button type="button" role="menuitem" {...guarded(pinning.armed, busy)} onClick={pin}>Pin to notebook</button>}
+          {bound && !cannotSave && <button type="button" role="menuitem" {...guarded(saving.armed, busy)} onClick={save}>Save</button>}
+          <button type="button" role="menuitem" onKeyDown={noEnter} onClick={copy}>Copy</button>
+          {(task || hash) && <button type="button" role="menuitem" aria-expanded={details} onKeyDown={noEnter} onClick={() => setDetails(!details)}>Details</button>}
+          {why && <div className="time"><Inert s={why} /></div>}
+          {(pinning.stale || saving.stale) && <div className="time">This reply could not be confirmed with the daemon. Nothing was sent.</div>}
+          {details && (
+            <div className="muted hash">
+              {task && <div>task <span className="mono"><Inert s={task} /></span></div>}
+              {hash && <div>bound by hash <span className="mono"><Inert s={hash} /></span></div>}
+            </div>
+          )}
+        </div>
+      )}
+      {line && <div className="daemon-line" role="status"><Inert s={line} /></div>}
+    </div>
+  );
+}
+
 /** "Pin to the notebook" on an open document (row 51 pin): its pointer and the daemon's hash of the text it served; the notebook gets
  * the pointer and the hash, with the document's trust level. */
 export function DocPin({ bridge, conn, mission, path, hash }: { bridge: Bridge | null; conn: Conn; mission: string; path: string; hash?: string }) {

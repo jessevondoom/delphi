@@ -494,7 +494,7 @@ test('spec 138b AC-22 the shared hostile fixture is inert in every view', async 
   const folded = draw(createElement(Activity, { bridge: null, info: fixtureInfo(), state, events: [reply], light: false }));
   assertInert(folded, 'a folded reply', false);
   assert.ok(!/[\uD800-\uDBFF](?![\uDC00-\uDFFF])/.test(folded), 'the fold does not split a character');
-  assert.match(folded, new RegExp(`Show all \\(${Array.from(reply.payload.text as string).length.toLocaleString('en')} characters\\)`));
+  assert.match(folded, new RegExp(`Show more \\(${Array.from(reply.payload.text as string).length.toLocaleString('en')} characters\\)`));
 });
 
 test('spec 138b AC-22 the Encyclopedia, DocView, Memory and Mermaid draw the fixture inert, and a look-alike address is marked', async () => {

@@ -15,6 +15,7 @@ import { EMPTY, annotate, arrive, editNote, exportMarkdown, fresh, lastHere, mar
 import { blockText, type Block } from '../md.ts';
 import { type Request, QUESTION_MAX, againRequest, disputeRequest, followUpRequest, rebuildRequest, sectionNoteRoom, sectionRequest } from '../requests.ts';
 import { rawOf } from '../inert.ts';
+import { plainLine } from '../plain.ts';
 import type { Conn, Info } from '../types.ts';
 import { ResearchThis, RunningResearch, useResearch } from './ResearchRun.tsx';
 
@@ -203,9 +204,9 @@ export function Home({ bridge, go, way, topics, marksSaid, problem, loaded, rese
               <div className="head-row">
                 <h2 className="caps">Topics &amp; Knowledge Sources</h2>
                 {topics.length > 0 && (
-                  <div className="pills" role="group" aria-label="Group the topics">
-                    <button type="button" className="pill" aria-pressed={group === 'letter'} onClick={() => setGroup('letter')}>By letter</button>
-                    <button type="button" className="pill" aria-pressed={group === 'project'} onClick={() => setGroup('project')}>By project</button>
+                  <div className="segmented" role="group" aria-label="Group the topics">
+                    <button type="button" className="seg-btn" aria-pressed={group === 'letter'} onClick={() => setGroup('letter')}>By letter</button>
+                    <button type="button" className="seg-btn" aria-pressed={group === 'project'} onClick={() => setGroup('project')}>By project</button>
                   </div>
                 )}
               </div>
@@ -585,7 +586,7 @@ function TopicView({ bridge, go, way, topics, marksSaid, slug, version, research
             {(page.open_questions?.length ?? 0) > 0 && (
               <section className="stack under" aria-label="Open questions">
                 <h2 className="md-h md-h2">Open questions</h2>
-                <ul className="plain-list">{page.open_questions!.map((q, i) => <li key={i}>{q}</li>)}</ul>
+                <ul className="plain-list">{page.open_questions!.map((q, i) => <li key={i}>{plainLine(q)}</li>)}</ul>
                 <span className="muted" style={{ fontSize: 12 }}>The gaps the research records name, in their own words; not checked.</span>
               </section>
             )}
@@ -841,7 +842,7 @@ function ResearchPage({ bridge, go, way, id }: Shared & { id: string }) {
         <h2 className="caps">The written answer of the newest finished run</h2>
         {v.answer ? <div className="said doc"><Rich text={v.answer} ctx={{ bridge, cite: (labels) => { const l = labels[0]; if (l) go(kindOf(l) === 'source' ? { v: 'source', id: l.slice(2) } : { v: 'claim', id: l }); } }} /></div> : <div className="muted" style={{ fontSize: 13 }}>No run of this topic has written an answer.</div>}
       </section>
-      {gaps.length > 0 && <section className="stack" aria-label="Gaps"><h2 className="caps">Gaps the record names · {gaps.length}</h2><ul className="plain-list">{gaps.map((g, i) => <li key={i}>{g}</li>)}</ul></section>}
+      {gaps.length > 0 && <section className="stack" aria-label="Gaps"><h2 className="caps">Gaps the record names · {gaps.length}</h2><ul className="plain-list">{gaps.map((g, i) => <li key={i}>{plainLine(g)}</li>)}</ul></section>}
       {claims.length > 0 && <section className="stack" aria-label="Claims"><h2 className="caps">Claims it recorded · {claims.length}</h2>{claims.slice(0, 40).map((c) => <ClaimRow key={c} id={c} bridge={bridge} go={go} />)}</section>}
     </main>
   );
@@ -864,11 +865,11 @@ function ChangesPage({ bridge, go, way, marks }: Shared & { marks: Marks }) {
         <div className="row">{way}</div>
         <h1 className="title">Changes</h1>
         <p style={{ fontSize: 13, color: 'var(--text2)' }}>Topic pages built, research topics added or updated, findings recorded and notes kept, by day. A claim whose status changed is not in this list: the daemon's answer does not carry it yet.</p>
-        <div className="pills" role="group" aria-label="Since when">
-          {last > 0 && <button type="button" className="pill" aria-pressed={span === 'last'} onClick={() => setSpan('last')}>Since you were last here ({dayOfUnix(last)})</button>}
-          <button type="button" className="pill" aria-pressed={span === '7'} onClick={() => setSpan('7')}>7 days</button>
-          <button type="button" className="pill" aria-pressed={span === '30'} onClick={() => setSpan('30')}>30 days</button>
-          <button type="button" className="pill" aria-pressed={span === 'all'} onClick={() => setSpan('all')}>Everything</button>
+        <div className="segmented" role="group" aria-label="Since when">
+          {last > 0 && <button type="button" className="seg-btn" aria-pressed={span === 'last'} onClick={() => setSpan('last')}>Since you were last here ({dayOfUnix(last)})</button>}
+          <button type="button" className="seg-btn" aria-pressed={span === '7'} onClick={() => setSpan('7')}>7 days</button>
+          <button type="button" className="seg-btn" aria-pressed={span === '30'} onClick={() => setSpan('30')}>30 days</button>
+          <button type="button" className="seg-btn" aria-pressed={span === 'all'} onClick={() => setSpan('all')}>Everything</button>
         </div>
         {!got.data ? <Problem problem={got.problem} waiting="Reading what changed." /> : days.length === 0 ? <div className="empty">Nothing changed in that time.</div> : days.map(([day, rows]) => (
           <section key={day} className="stack" style={{ gap: 6 }}>

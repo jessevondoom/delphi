@@ -12,7 +12,8 @@ import { clock, roster, stream, type Entry } from '../view.ts';
 import type { CardRef } from '../work.ts';
 import { deliveredTasks, engagement, pendingTurns, type EngageItem } from '../engage.ts';
 import { DOTS, engageDelay, nextRedraw, workingLabel } from '../motion.ts';
-import { ReplyPin } from './Pin.tsx';
+import { ReplyMenu } from './Pin.tsx';
+import { Segmented } from '../components/Segmented.tsx';
 import { RunStrip } from './Work.tsx';
 import { RestartBanner } from './Restart.tsx';
 import { NOTHING_YET } from '../cached.ts';
@@ -26,24 +27,35 @@ type Props = {
   still?: boolean;
 };
 
-const FILTERS: { key: string; label: string; kinds: Entry['kind'][] | null }[] = [
+type FilterKey = 'said' | 'all' | 'read' | 'recorded' | 'relays';
+/** Spec 138b-A8 §19.4 item 3: Replies only (the default), All activity, Tool calls, Recorded changes, and All relays (only the relays
+ * of other sessions there are today; the messenger's relays of host sessions join it with the Xenia local tier). */
+export const FILTERS: { key: FilterKey; label: string; kinds: Entry['kind'][] | null }[] = [
   { key: 'said', label: 'Replies only', kinds: ['said', 'asked', 'relayed', 'waiting', 'answered'] },
   { key: 'all', label: 'All activity', kinds: null },
   { key: 'read', label: 'Tool calls', kinds: ['read'] },
   { key: 'recorded', label: 'Recorded changes', kinds: ['recorded'] },
+  { key: 'relays', label: 'All relays', kinds: ['relayed'] },
 ];
-const FOLD_AT = 600;
+export const FOLD_AT = 600;
 
-/** An agent's words, drawn as Markdown. A long reply shows its start, with a button for the rest. */
-function Said({ text, bridge }: { text: string; bridge: Bridge | null }) {
-  const [open, setOpen] = useState(false);
-  // Counted and cut by code point, as a card's field is (spec 138b H1): a cut never splits a character in two.
+/** Where a reply is cut while clamped: by code point, as a card's field is (spec 138b H1), so a cut never splits a character in two. */
+export const clampOf = (text: string): { shown: string; clamped: boolean; chars: number } => {
   const chars = Array.from(text);
-  if (chars.length <= FOLD_AT) return <div className="said"><Rich text={text} ctx={{ bridge }} /></div>;
+  return chars.length <= FOLD_AT ? { shown: text, clamped: false, chars: chars.length } : { shown: chars.slice(0, FOLD_AT).join('').trimEnd() + '…', clamped: true, chars: chars.length };
+};
+
+/**
+ * An agent's words (spec 138b-A8 §19.4 items 1 and 4): drawn once, as formatted text, never with its raw Markdown beside it; a long
+ * reply is clamped with "Show more", which says how long the whole reply is (spec 146 row 12). The text is an agent's, so it never becomes a control: it is drawn without the bridge, and a link
+ * or a picture in it is shown, not followed (only a daemon-minted card carries buttons).
+ */
+export function Said({ text, open, onToggle }: { text: string; open: boolean; onToggle: () => void }) {
+  const { shown, clamped, chars } = clampOf(text);
   return (
     <>
-      <div className="said"><Rich text={open ? text : chars.slice(0, FOLD_AT).join('').trimEnd() + '…'} ctx={{ bridge }} /></div>
-      <button type="button" className="btn small" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? 'Show less' : `Show all (${chars.length.toLocaleString('en')} characters)`}</button>
+      <div className="said"><Rich text={open || !clamped ? text : shown} ctx={{}} /></div>
+      {clamped && <button type="button" className="show-more-btn" aria-expanded={open} onClick={onToggle}>{open ? 'Show less' : `Show more (${chars.toLocaleString('en')} characters)`}</button>}
     </>
   );
 }
@@ -112,17 +124,35 @@ function useEngagement(events: Envelope[], state: OState | null, still: boolean)
   return engagement(events, state, now, delayOf);
 }
 
-/** The row of acts under a finished reply (spec 138b P4a/P4b seam, spec 151 §9.2 item 2): Pin today; Save to knowledge base comes in
- * its own slice. Drawn for every finished reply, empty when there is nothing to offer, so the stream does not shift when one is added. */
-export function ReplyActions({ bridge, conn, state, task }: { bridge: Bridge | null; conn?: Conn; state: OState; task?: string }) {
+/** Words that are not a reply (a turn asked, an approval's line), clamped the same way, with no menu. */
+function Folded({ text }: { text: string }) {
+  const [open, setOpen] = useState(false);
+  return <Said text={text} open={open} onToggle={() => setOpen(!open)} />;
+}
+
+/**
+ * One reply in the stream (spec 138b-A8 §19.4 item 1): its words drawn once, clamped with "Show more", and beside them the ⋯ menu with
+ * Pin to notebook, Save and Copy (`ReplyMenu`). Pin and Save are offered only when the drawn text is the task's finished output, which
+ * the daemon's hash covers.
+ */
+export function Reply({ bridge, conn, state, task, text }: { bridge: Bridge | null; conn?: Conn; state: OState; task?: string; text: string }) {
+  const [open, setOpen] = useState(false);
   const t = task ? state.tasks[task] : undefined;
-  const pin = bridge?.kind === 'app' && conn && t && (t.status === 'done' || t.status === 'blocked') && !!t.output;
-  return <div className="reply-actions" data-slot="reply-actions">{pin && <ReplyPin bridge={bridge} conn={conn} mission={state.mission_id ?? ''} task={t.id} output={t.output!} hash={t.output_blake3 ?? ''} />}</div>;
+  const pinnable = bridge?.kind === 'app' && !!t && (t.status === 'done' || t.status === 'blocked') && !!t.output && t.output === text;
+  return (
+    <div className="msg-bubble-row">
+      <div className="msg-bubble"><Said text={text} open={open} onToggle={() => setOpen(!open)} /></div>
+      <div className="reply-actions" data-slot="reply-actions">
+        <ReplyMenu bridge={bridge} conn={conn ?? { connected: false, detail: '' }} mission={state.mission_id ?? ''} task={t?.id} text={text} hash={pinnable ? t!.output_blake3 ?? '' : ''}
+          pinnable={pinnable} whole={open || !clampOf(text).clamped} onOpenMenu={() => setOpen(true)} />
+      </div>
+    </div>
+  );
 }
 
 /** Screen 1 (spec 111 §5.1, specs/151 §2.2): the group-text stream, the running-tasks strip with Stop all, and the composer. */
 export function Activity({ bridge, info, state, events, light, openCard, conn, cards = [], now = 0, send, onStopped, work, composer, still = false }: Props) {
-  const [filter, setFilter] = useState('said');
+  const [filter, setFilter] = useState<FilterKey>('said');
   const [view, setView] = useState<'chat' | 'work'>('chat');
   const engaged = useEngagement(events, state, still);
   if (!state) return <main className="main"><PageHead title="Chat" /><div className="empty">{NOTHING_YET}</div></main>;
@@ -140,17 +170,16 @@ export function Activity({ bridge, info, state, events, light, openCard, conn, c
   return (
     <main className="main chat">
       <PageHead title="Chat" sub={state.mission_id ? `mission ${state.mission_id}` : 'no mission open'} right={view === 'chat' ? (
-        <div className="pills" role="group" aria-label="Show">
-          {FILTERS.map((f) => <button key={f.key} type="button" className="pill" aria-pressed={filter === f.key} onClick={() => setFilter(f.key)}>{f.label}</button>)}
-        </div>
+        <Segmented label="Show" segments={FILTERS} value={filter} onChange={setFilter} />
       ) : undefined} />
       {/* The "daemon restarted" banner (spec 138b P6): it never acts on its own. */}
       <RestartBanner bridge={bridge} conn={conn ?? { connected: false, detail: '' }} events={events} mission={state.mission_id ?? ''} workspace={info?.workspace ?? ''} />
       {view === 'work' ? (
         <div className="chat-stream">{work}</div>
       ) : (
-        <div className="chat-stream">
-          {rows.length === 0 && <div className="empty">Nothing to show yet. Messages appear here as agents work.</div>}
+        // A short thread anchors to the bottom (§19.4 item 2): the inner column takes the space above it, not the rows.
+        <div className="chat-stream"><div className="chat-stream-inner">
+          {rows.length === 0 && <div className="empty">{filter === 'relays' ? 'No relays yet. A message relayed from another session appears here.' : 'Nothing to show yet. Messages appear here as agents work.'}</div>}
           {rows.map((row) => {
             if ('engage' in row) return <EngageBubble key={row.engage.key} item={row.engage} info={info} light={light} still={still} />;
             const e = row.entry;
@@ -183,15 +212,15 @@ export function Activity({ bridge, info, state, events, light, openCard, conn, c
                   )}
                   <span className="rel-time">{clock(e.at_ms)}</span>
                 </div>
-                {e.text && <div className="msg-bubble"><Said text={e.text} bridge={bridge} /></div>}
+                {e.text && (e.kind === 'said' ? <Reply bridge={bridge} conn={conn} state={state} task={e.task} text={e.text} />
+                  : <div className="msg-bubble"><Folded text={e.text} /></div>)}
                 {isMe && e.task && delivered.has(e.task) && <div className="delivered time">Delivered</div>}
                 {e.code && <ToolFold label={foldLabel(e)} text={escapeHidden(e.code)} />}
                 {e.kind === 'waiting' && e.card && openCard && state.approvals?.[e.card] && <button type="button" className="tool-fold" onClick={() => openCard(e.card!)}>Open the card</button>}
-                {e.kind === 'said' && <ReplyActions bridge={bridge} conn={conn} state={state} task={e.task} />}
               </article>
             );
           })}
-        </div>
+        </div></div>
       )}
       <div className="composer-wrap">
         <RunStrip bridge={bridge} state={state} cards={cards} conn={conn} now={now} send={send} onStopped={onStopped} workOpen={view === 'work'} onWork={() => setView(view === 'work' ? 'chat' : 'work')} />

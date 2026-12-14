@@ -228,10 +228,10 @@ export function Council({ info, state, events, light, pick, bridge, conn, send, 
               <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true"><circle cx="7" cy="7" r="4.5" /><path d="M10.5 10.5L14 14" strokeLinecap="round" /></svg>
               <input className="search-input" type="search" aria-label="Search councils" placeholder="Search council questions or verdicts…" value={query} onChange={(e) => setQuery(e.target.value)} />
             </div>
-            <div className="pills" role="group" aria-label="Filter councils">
-              <button type="button" className="pill" aria-pressed={filter === 'all'} onClick={() => setFilter('all')}>All ({all.length})</button>
-              <button type="button" className="pill" aria-pressed={filter === 'live'} onClick={() => setFilter('live')}>Active ({liveN})</button>
-              <button type="button" className="pill" aria-pressed={filter === 'decided'} onClick={() => setFilter('decided')}>Decided ({all.length - liveN})</button>
+            <div className="segmented" role="group" aria-label="Filter councils">
+              <button type="button" className="seg-btn" aria-pressed={filter === 'all'} onClick={() => setFilter('all')}>All ({all.length})</button>
+              <button type="button" className="seg-btn" aria-pressed={filter === 'live'} onClick={() => setFilter('live')}>Active ({liveN})</button>
+              <button type="button" className="seg-btn" aria-pressed={filter === 'decided'} onClick={() => setFilter('decided')}>Decided ({all.length - liveN})</button>
             </div>
           </div>
           {filter !== 'decided' && <div className="section-label amber">ONGOING COUNCIL (LIVE EPHEMERAL STATE)</div>}
@@ -352,9 +352,9 @@ export function Council({ info, state, events, light, pick, bridge, conn, send, 
             </>
           )}
           {showStream && (
-            <div className="pills push" role="group" aria-label="Show activity from">
-              <button type="button" className="pill" aria-pressed={who === 'all'} onClick={() => setWho('all')}>Everyone</button>
-              {c.seats.map((s) => <button key={s.role} type="button" className="pill" aria-pressed={who === s.role} style={who === s.role ? undefined : { color: colorOf(info, s.role, light) }} onClick={() => setWho(s.role)}>{info?.roles[s.role]?.name || s.role}</button>)}
+            <div className="segmented push" role="group" aria-label="Show activity from">
+              <button type="button" className="seg-btn" aria-pressed={who === 'all'} onClick={() => setWho('all')}>Everyone</button>
+              {c.seats.map((s) => <button key={s.role} type="button" className="seg-btn" aria-pressed={who === s.role} style={who === s.role ? undefined : { color: colorOf(info, s.role, light) }} onClick={() => setWho(s.role)}>{info?.roles[s.role]?.name || s.role}</button>)}
             </div>
           )}
         </div>

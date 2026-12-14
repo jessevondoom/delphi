@@ -170,8 +170,8 @@ export function Decisions(p: Props) {
   return (
     <main className="main inbox">
       <PageHead title="Decisions" sub={`Action owed: approvals, lessons to ratify, and sources. ↑ ↓ or j k to move; on a decision, 1-9 to choose and z to snooze.${p.snoozed ? ` ${p.snoozed} snoozed.` : ''}`} right={(
-        <div className="pills" role="group" aria-label="Show">
-          {PILLS.map(([k, label]) => <button key={k} type="button" className="pill" aria-pressed={pill === k} onClick={() => setPill(k)}>{label} ({n(k)})</button>)}
+        <div className="segmented" role="group" aria-label="Show">
+          {PILLS.map(([k, label]) => <button key={k} type="button" className="seg-btn" aria-pressed={pill === k} onClick={() => setPill(k)}>{label} ({n(k)})</button>)}
         </div>
       )} />
       <Split label="Waiting on you" list={list} detail={detail} />
