@@ -14,13 +14,15 @@ use serde_json::{json, Value};
 use std::io::Write;
 use std::path::Path;
 
-/// Why the daemon was not asked, or did not answer: nothing was changed either way.
+/// Why the switch was not confirmed.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Failed {
-    /// No daemon answered, or the connection failed before `mcp.set` was answered.
+    /// No daemon answered, or the connection failed before `mcp.set` was sent: nothing was changed.
     NoDaemon(String),
-    /// The daemon answered with a refusal.
+    /// The daemon answered with a refusal: nothing was changed.
     Refused(String),
+    /// `mcp.set` was sent and no answer came back (the connection dropped): the change may have been made (review t_0009 P1 item 2).
+    Unknown(String),
 }
 
 /// The value of `--enable`: `on` or `off`, nothing else.
@@ -70,29 +72,67 @@ pub fn switch_with(word: Option<&str>, in_seat: bool, config: &Path, call: impl 
             let _ = writeln!(err, "delphi mcp --enable: the daemon refused: {why}. {}", cures(config));
             1
         }
+        Err(Failed::Unknown(why)) => {
+            let _ = writeln!(err, "delphi mcp --enable: the request was sent but no answer came back ({why}). The change may have been made: look at `[mcp] enabled` in {} (or run `delphi mcp --check claude-code`) before you run this again.", config.display());
+            1
+        }
     }
 }
 
-/// Ask the workspace's running daemon for `mcp.set`, as the console does. Never starts one.
-fn ask_daemon(home: &Path, ws_dir: &Path, on: bool) -> Result<Value, Failed> {
-    let l = delphi_core::spawn::layout(home, ws_dir).map_err(|e| Failed::NoDaemon(e.to_string()))?;
-    let mut c = Client::connect(&l.sock).map_err(|e| Failed::NoDaemon(e.to_string()))?;
-    let token = c.issue_token(Scope::Console).map_err(|e| match e {
+/// The two steps of asking the daemon, so a test can stand in for it: getting a console token (nothing is sent that changes anything),
+/// then `mcp.set`.
+pub(crate) trait Daemon {
+    fn attach(&mut self) -> Result<(), ClientError>;
+    fn set(&mut self, on: bool) -> Result<Value, ClientError>;
+}
+
+/// Ask through `d`. A failure before `mcp.set` is sent changed nothing; after it is sent, a refusal from the daemon changed nothing, and
+/// any other failure (the connection dropped before the answer) leaves the outcome unknown.
+pub(crate) fn ask(d: &mut dyn Daemon, on: bool) -> Result<Value, Failed> {
+    d.attach().map_err(|e| match e {
         ClientError::Rpc { code: k, .. } if k == code::TTY_REQUIRED => Failed::Refused("the daemon only gives a token to a process attached to a terminal: run this in a terminal".into()),
         ClientError::Rpc { message, .. } => Failed::Refused(message),
         other => Failed::NoDaemon(other.to_string()),
     })?;
-    c.hello(&token).map_err(|e| Failed::NoDaemon(e.to_string()))?;
-    c.call("mcp.set", json!({"enabled": on})).map_err(|e| match e {
+    d.set(on).map_err(|e| match e {
         ClientError::Rpc { message, .. } => Failed::Refused(message),
-        other => Failed::NoDaemon(other.to_string()),
+        other => Failed::Unknown(other.to_string()),
     })
+}
+
+/// The workspace's running daemon on its console socket. Never starts one.
+struct Running<'a> {
+    home: &'a Path,
+    ws_dir: &'a Path,
+    client: Option<Client>,
+}
+
+impl Daemon for Running<'_> {
+    fn attach(&mut self) -> Result<(), ClientError> {
+        let l = delphi_core::spawn::layout(self.home, self.ws_dir)?;
+        let mut c = Client::connect(&l.sock)?;
+        let token = c.issue_token(Scope::Console)?;
+        c.hello(&token)?;
+        self.client = Some(c);
+        Ok(())
+    }
+
+    fn set(&mut self, on: bool) -> Result<Value, ClientError> {
+        self.client.as_mut().ok_or(ClientError::Closed)?.call("mcp.set", json!({"enabled": on}))
+    }
+}
+
+fn ask_daemon(home: &Path, ws_dir: &Path, on: bool) -> Result<Value, Failed> {
+    ask(&mut Running { home, ws_dir, client: None }, on)
 }
 
 /// `delphi mcp --enable on|off` for the resolved workspace.
 pub fn run(home: &Path, ws_dir: &Path, word: Option<&str>) -> i32 {
     let config = ws_dir.join("config.toml");
-    switch_with(word, crate::xenia_terminal::inside_an_agent_seat(), &config, |on| ask_daemon(home, ws_dir, on), &mut std::io::stdout(), &mut std::io::stderr())
+    // Any host-agent marker refuses it (the seat markers and a host's own shell, `subscription_only::HOST_AGENT_MARKERS`), before a
+    // socket is opened or a token asked for.
+    let in_seat = !crate::subscription_only::markers_set(|k| std::env::var_os(k).is_some()).is_empty();
+    switch_with(word, in_seat, &config, |on| ask_daemon(home, ws_dir, on), &mut std::io::stdout(), &mut std::io::stderr())
 }
 
 #[cfg(test)]
@@ -146,6 +186,52 @@ mod tests {
             assert!(out.is_empty(), "{out}");
             assert!(err.contains("Nothing was changed") && err.contains("delphi daemon start") && err.contains("[mcp] enabled") && err.contains("/ws/config.toml"), "{err}");
         }
+    }
+
+    /// A daemon that commits the switch and then drops the connection before answering.
+    struct CommitsThenDrops<'a> {
+        config: &'a Path,
+    }
+
+    impl Daemon for CommitsThenDrops<'_> {
+        fn attach(&mut self) -> Result<(), ClientError> {
+            Ok(())
+        }
+        fn set(&mut self, on: bool) -> Result<Value, ClientError> {
+            std::fs::write(self.config, format!("[mcp]\nenabled = {on}\n")).unwrap();
+            Err(ClientError::Io(std::io::Error::new(std::io::ErrorKind::UnexpectedEof, "the daemon closed the connection")))
+        }
+    }
+
+    /// A daemon whose socket refuses the connection: nothing is sent.
+    struct Unreachable;
+
+    impl Daemon for Unreachable {
+        fn attach(&mut self) -> Result<(), ClientError> {
+            Err(ClientError::Io(std::io::Error::new(std::io::ErrorKind::ConnectionRefused, "connection refused")))
+        }
+        fn set(&mut self, _: bool) -> Result<Value, ClientError> {
+            panic!("nothing is sent after a failed attach")
+        }
+    }
+
+    /// Review t_0009 P1 item 2: a connection lost after `mcp.set` was sent never says "Nothing was changed"; it says the change may
+    /// have been made and where to look. A failure before the send still says nothing was changed.
+    #[test]
+    fn spec_146_ac_a6_1_a_lost_answer_after_the_send_is_not_called_unchanged() {
+        let d = tempfile::tempdir().unwrap();
+        let config = d.path().join("config.toml");
+        std::fs::write(&config, "[mcp]\nenabled = true\n").unwrap();
+        let (mut out, mut err) = (Vec::new(), Vec::new());
+        let code = switch_with(Some("off"), false, &config, |on| ask(&mut CommitsThenDrops { config: &config }, on), &mut out, &mut err);
+        let err = String::from_utf8(err).unwrap();
+        assert_eq!(code, 1);
+        assert!(std::fs::read_to_string(&config).unwrap().contains("enabled = false"), "the fake committed");
+        assert!(!err.contains("Nothing was changed") && err.contains("may have been made") && err.contains("[mcp] enabled"), "{err}");
+        let (mut out, mut err) = (Vec::new(), Vec::new());
+        let code = switch_with(Some("off"), false, &config, |on| ask(&mut Unreachable, on), &mut out, &mut err);
+        assert_eq!(code, 1);
+        assert!(String::from_utf8(err).unwrap().contains("Nothing was changed"));
     }
 
     /// With no daemon listening, `config.toml` is byte for byte what it was, and no daemon was started.
