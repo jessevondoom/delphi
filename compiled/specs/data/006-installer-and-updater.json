@@ -172,51 +172,57 @@
     },
     {
       "level": 3,
-      "line": 396,
+      "line": 397,
       "number": "8.1",
       "title": "Found (code read 2026-12-14, at `f17c533a`)"
     },
     {
       "level": 3,
-      "line": 401,
+      "line": 410,
       "number": "8.2",
       "title": "The rules"
     },
     {
       "level": 3,
-      "line": 423,
+      "line": 449,
       "number": "8.3",
       "title": "Acceptance criteria"
     },
     {
       "level": 3,
-      "line": 437,
+      "line": 488,
       "number": "8.4",
       "title": "Decisions for the operator"
     },
     {
       "level": 3,
-      "line": 449,
+      "line": 515,
       "number": "8.5",
       "title": "Slices"
     },
     {
       "level": 3,
-      "line": 458,
+      "line": 524,
       "number": "8.6",
       "title": "Options considered"
     },
     {
       "level": 3,
-      "line": 468,
+      "line": 535,
       "number": "8.7",
+      "title": "Review"
+    },
+    {
+      "level": 3,
+      "line": 550,
+      "number": "8.8",
       "title": "Not verified"
     }
   ],
   "schema_version": 1,
   "source": {
     "path": "specs/006-installer-and-updater.md",
-    "sha256": "d5d0eb72493b7ccab9f87de2bf7b8b88ae97a789685a1c2c3f8d59a3a5075627"
+    "sha256": "425761fb5d6a8a398d94c0d1fb406244d5859b49e83fd50f0074e1146204c8fd"
   },
   "source_status_at_hash": {
     "line": {
@@ -229,7 +235,7 @@
       },
       "text": "status: approved   # by the operator, 2026-10-23, after Council 002; amendments 004-A1, 006-A1..A6 approved by the operator 2026-10-23 to 2026-10-25 and folded in"
     },
-    "sha256": "d5d0eb72493b7ccab9f87de2bf7b8b88ae97a789685a1c2c3f8d59a3a5075627",
+    "sha256": "425761fb5d6a8a398d94c0d1fb406244d5859b49e83fd50f0074e1146204c8fd",
     "word": "approved"
   },
   "spec": {
