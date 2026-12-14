@@ -1047,3 +1047,41 @@ Simpler alternative considered: ratification only at a terminal; rejected above.
 4. **Criteria (added to slice R1):** AC-R1-E1 a `[relay] step_up` change and a skill script change preview as Red; an unlisted governed file previews as Red; a second `app.ratify_apply` with the same `preview_id` is refused; a batch with one stale member applies nothing; a `deny` hook refuses an app ratification; each act appears in the audit log.
 
 Options considered: none; the charter's text decides. Simpler alternative considered: none.
+
+### 19.17 Erratum 138b-A8-E2 (2026-12-14): V1, V2 and R1 as built
+
+**Status: draft.** Written by the architect on 2026-12-14 from what the builds of V1 (#1211), V2 (#1213) and R1 (#1212) found, R1's after a cross-family `red-team` read of its diff (t_0012, Gemini, verdict *changes*, all seven findings fixed in #1212). Each item says what the named text reads as once this erratum is approved; where they differ, this item governs. Items 16 to 20 record protections R1 added after that read; they narrow what the app may do and add no authority. Under `specs/153` it may need a cross-family `red-team` read of this text before approval; none has run.
+
+**Slices that change a grant (§19.12).**
+
+1. A slice that adds a method to a grant changes `crates/delphi/tests/app_grants.toml`, which `merge-gates.toml` lists, and the test `crates/delphi/tests/app_grants.rs` holds that file equal to the grants in code, so the two cannot be split into separate pull requests. Such a slice (V1 and R1 so far) carries the file with its code and is merged at the operator's terminal. This settles the conflict between §19.12 and the rule that gate paths are not mixed with code.
+
+**Decisions, daemon side (§19.5, slice V1).**
+
+2. **§19.5 item 2, `summary`.** The raise already requires `summary` (at most 400 characters); it is not new. Only `if_accept` and `if_decline` are new, optional, at most 200 characters each, stored and covered by the item's hash only when given, so an older decision keeps its hash.
+3. **§19.5 item 4, snooze lengths.** "Later today" is 4 hours and "Tomorrow" is 24 hours, from the moment of the snooze. "Until I'm back" ends at the operator's next typed turn in the app, a console or a host session.
+4. **§19.5 item 2, held research.** Its "If you accept / If you don't" lines exist in code, but neither `app.owed_list` nor `app.decision_get` lists held research yet, so nothing shows them.
+5. **§19.5 item 6, notifications.** No item V1 serves marks itself as blocking a running task, so today only Red items notify.
+6. **§19.12, V1's files** include the app bridge's method table (`app/src-tauri/src/client.rs`): the bridge's test holds its answer list equal to the daemon's.
+
+**Decisions, app side (§19.5, slice V2).**
+
+7. **§19.5 item 5, the host tag.** Neither `app.decision_get` nor `app.owed_list` returns a host field, so the app draws no tag yet; a later daemon slice adds the field.
+8. **§19.5 item 3, per-kind controls.** Edit on a digest entry, Keep, Drop and Mark on a lesson, and "Keep all" on staged notes need the `app.lesson_*` and `app.retro_*` methods of slice C2, which are not built. Until then the inbox offers the choices `app.decision_get` gives, picked by number.
+9. **§19.5 item 6, how a notification shows.** The app has no notification permission or plugin. A Red item bounces the Dock icon while the window is out of sight; the text stays the fixed kind-and-role sentence. Whether to show it in the system's notification list (a new dependency, or the system API from a bundled app) is the operator's decision, not taken.
+10. **§19.5 item 1, keys.** 1 to 9 answer with the item's choices; z opens the snooze menu, then l (later today), t (tomorrow) or b (until I'm back). Both go through the 500 ms guard and the nonce; Enter never answers. Approval cards, Red included, stay click-only (`specs/138a` §2.1, no answer by surprise).
+11. **§19.5 item 8, terminal commands.** Provisional decisions, rules, proposals and notes still show a terminal command, behind Details, until in-app methods for them exist.
+
+**Settings and ratification (§19.9, slice R1).**
+
+12. **The `/retro` batch rule** (§19.16 item 2 and AC-R1-E1, "a batch with one stale member applies nothing") does not belong to R1: neither R1 method takes a batch. It is a criterion of the slice that adds a batch form (C2 or C3), and AC-R1-E1's batch clause moves there.
+13. **What is recorded.** A successful `app.ratify_preview` writes nothing, `app.request` included (§19.9 item 1 governs over §2.1 item 2 here); a refused preview and every apply write one `app.request`.
+14. **The `setting` kind** covers the ratified blocks of `config.toml` only. It does not cover the overrides store that `settings.set` writes; such a target is refused `ratify_unsupported`.
+15. **`SPEC.md`** is called charter-class in §19.9 item 3 but is not pinned in `ratified.lock`, so a preview of it is refused as not governed. `app.pending_ratify` (C3) does not exist yet; until it does, apply takes a preview id alone and a preview is bound to the key that asked (item 16).
+16. **A preview belongs to the key that asked.** The binding hash (version 2) also binds the app key's name, and the stored preview keeps it: another key's apply is refused `ratify_unknown` and does not use the preview up. Previews are held by the daemon's engine, not in a process-wide store. A failure to record or reload after a change has been written is reported as applied, with a warning.
+17. **Paths.** A target whose path, from the workspace or home down to the served file, the edit path, the ratified copy, `ratified.lock` or `config.toml`, passes through a symbolic link is refused, and so is a name that differs only in letter case from a pinned name or a name on disk. This is checked at preview, at apply, and again under the scope's ratification lock, where the full base (`ratified.lock` and the live bytes) and `config.toml`'s previous contents are checked again before the write, and any rollback happens. A file preview over an edit nobody ratified is refused `ratify_pending`.
+18. **Secrets by name.** A setting whose name, or any part of its path, is `api_key`, `token`, `secret` or `password`, or ends in `_key`, `_token`, `_secret` or `_password`, is a secret whatever its value: masked, with no Apply. The check for secrets in a diff reads only added and removed lines, so an existing secret in an unchanged line does not block another change.
+19. **Settings are one plain value.** A setting target names a key inside a block (at least two parts); a whole block (`relay`, `hooks`) is refused, and so is an inline table at any depth, inside a list too, each `ratify_unsupported`.
+20. **The manifest exception fails closed.** An agent manifest change counts as not Red only when the engine's own manifest reader reads both versions and their frontmatter is equal. A byte-order mark, a carriage return, a frontmatter line starting `---` or `...`, a missing delimiter or a manifest the reader refuses makes it Red, and every operator-scope (`op:`) manifest, agent or theme, is Red. The local-peer check needs a process id above 0, runs only for app connections, and its refusal carries `reason: "ratify_not_local"`.
+
+Options considered: none; the code as merged decides. Simpler alternative considered: leave the text as written; rejected, because builders read the spec and items 1, 12 and 13 contradicted it.

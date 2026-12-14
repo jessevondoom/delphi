@@ -409,12 +409,18 @@
       "line": 1040,
       "number": "19.16",
       "title": "Erratum 138b-A8-E1 (2026-12-13): §19.9 matches GOVERNANCE §5.7 v0.10"
+    },
+    {
+      "level": 3,
+      "line": 1051,
+      "number": "19.17",
+      "title": "Erratum 138b-A8-E2 (2026-12-14): V1, V2 and R1 as built"
     }
   ],
   "schema_version": 1,
   "source": {
     "path": "specs/138b-the-app-control-plane-cut-2-parity-with-the-console-research-cards-and-hardening.md",
-    "sha256": "b823ce46cd4992744a327a430a3db092caeed935f7be770b8f40e580aace736a"
+    "sha256": "70ced78831ef93987618b8a87b472f7682c58b23052fb5ffa7d997f3ee719cf4"
   },
   "source_status_at_hash": {
     "line": {
@@ -427,7 +433,7 @@
       },
       "text": "status: approved"
     },
-    "sha256": "b823ce46cd4992744a327a430a3db092caeed935f7be770b8f40e580aace736a",
+    "sha256": "70ced78831ef93987618b8a87b472f7682c58b23052fb5ffa7d997f3ee719cf4",
     "word": "approved"
   },
   "spec": {
