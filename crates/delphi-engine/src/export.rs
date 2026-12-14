@@ -32,6 +32,8 @@ pub struct Built {
     pub sessions: usize,
     /// How many parts were left out, by reason, in a fixed order.
     pub left_out: Vec<(&'static str, usize)>,
+    /// The log index of the last finished, not escalated, reply the export kept: the answer it accepts (`specs/146` §17.1 item 5).
+    pub last_reply: Option<usize>,
 }
 
 /// Why a part is left out (the reasons, in the order the document lists them).
@@ -193,6 +195,7 @@ pub fn build(mission: &str, events: &[EventEnvelope], scope: &Scope, label_of: &
         "# Export of mission {mission} ({what})\n\nExported from the Delphi app at {now}. Each part says who wrote it and how far it is trusted. Nothing here was written by the operator unless a part says so; selecting it for export is not authorship.\n"
     );
     let mut left = [0usize; 5];
+    let mut last_reply = None;
     let labels = running_labels(events, label_of);
     for &si in &picked {
         let (id, from) = &starts[si];
@@ -234,6 +237,8 @@ pub fn build(mission: &str, events: &[EventEnvelope], scope: &Scope, label_of: &
             if !quotes_ok(&md) {
                 md.truncate(kept);
                 left[3] += 1;
+            } else if e.kind == "task.output" && e.payload["status"] != "escalated" {
+                last_reply = Some(i);
             }
         }
     }
@@ -247,7 +252,7 @@ pub fn build(mission: &str, events: &[EventEnvelope], scope: &Scope, label_of: &
         }
         md.push_str("\nProject-history records, the app's key and the notebook are never part of an export.\n");
     }
-    Ok(Built { markdown: md, sessions: picked.len(), left_out })
+    Ok(Built { markdown: md, sessions: picked.len(), left_out, last_reply })
 }
 
 #[cfg(test)]

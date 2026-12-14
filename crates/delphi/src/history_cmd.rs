@@ -16,8 +16,10 @@ fn now_unix() -> i64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0)
 }
 
-fn settings_of(ws: &Path) -> Settings {
-    std::fs::read_to_string(ws.join("config.toml")).ok().and_then(|t| t.parse::<toml::Value>().ok()).map(|v| Settings::parse(&v).0).unwrap_or_default()
+/// `[history]` of the workspace's `config.toml`. Read as a document (`toml::from_str`): `str::parse::<toml::Value>` reads one value and
+/// refused every config, so `[history] enabled = false` was never seen here (found by `specs/146` G4).
+pub(crate) fn settings_of(ws: &Path) -> Settings {
+    std::fs::read_to_string(ws.join("config.toml")).ok().and_then(|t| toml::from_str::<toml::Value>(&t).ok()).map(|v| Settings::parse(&v).0).unwrap_or_default()
 }
 
 /// `--since`: a duration back from now (`7d`, `12h`), an RFC 3339 time, or a date (`2026-11-01`, the start of that day, UTC).
