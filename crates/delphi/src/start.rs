@@ -601,6 +601,13 @@ mod tests {
             self.stored.borrow_mut().push(name.into());
             Ok(())
         }
+        fn secret_get(&self, name: &str) -> Result<Option<String>, String> {
+            Ok(self.stored.borrow().iter().any(|n| n == name).then(|| "stored".to_string()))
+        }
+        fn secret_delete(&self, name: &str) -> Result<(), String> {
+            self.stored.borrow_mut().retain(|n| n != name);
+            Ok(())
+        }
         fn http_get(&self, _: &str, _: &[(&str, &str)]) -> Result<(u16, String), String> {
             Err("offline".into())
         }
@@ -655,6 +662,10 @@ mod tests {
         let ws = home::init(&InitOptions { home: home.clone(), workspace: "w".into(), projects: vec![], theme: "greek".into() }).unwrap();
         let cfg = format!("{}[[endpoints]]\nid = \"claude-sub\"\nfamily = \"claude\"\npath = \"harness\"\nharness = \"claude\"\ncredential = \"harness-login\"\ncost_model = \"subscription\"\n[access]\nallowed_endpoints = [\"claude-sub\"]\n", "[models.claude]\nfast = \"haiku\"\nworkhorse = \"sonnet\"\nfrontier = \"opus\"\n");
         std::fs::write(ws.dir.join("config.toml"), cfg).unwrap();
+        // Ratified, as setup leaves it: the bridge flow at a terminal starts only from a clean config (`specs/154` §4.2).
+        for p in delphi_engine::ratify::list(&home, &ws.dir).into_iter().filter(|p| p.logical.starts_with("config.toml")) {
+            delphi_engine::ratify::apply(&home, &ws.dir, &p.id, p.live_blake3.as_deref().unwrap()).unwrap();
+        }
         (t, home, ws)
     }
 
@@ -721,13 +732,16 @@ mod tests {
         }
         let (_t, home, ws) = claude_only_workspace();
         let env = Machine { facts: AskFacts::at_a_terminal(), ..Default::default() };
-        let mut ui = Answers { yes: vec![(BRIDGE_QUESTION, true)], secret: "sk-ant-oat01-fixture-bridge-token-0154".into(), ..Default::default() };
+        // The operator says yes to the offer and to the ratification (whose default is no, `specs/154` §4.2).
+        let mut ui = Answers { yes: vec![(BRIDGE_QUESTION, true), ("Ratify this", true)], secret: "sk-ant-oat01-fixture-bridge-token-0154".into(), ..Default::default() };
         fix_with(&mut ui, &env, &home, &ws, &home, &|| single_calls_doctor(&ws));
         assert_eq!(ui.bridge_asked(), 1);
         assert_eq!((ui.secrets_asked, env.test_calls.get()), (1, 1));
-        assert_eq!(*env.stored.borrow(), vec![crate::bridge_cmd::ENTRY.to_string()]);
+        // The token goes under a fresh account for this attempt (`specs/154` §4.2), which the reference names.
+        let stored = env.stored.borrow().clone();
+        assert!(stored.len() == 1 && stored[0].starts_with("bridge-claude-"), "{stored:?}");
         let cfg = std::fs::read_to_string(ws.dir.join("config.toml")).unwrap();
-        assert!(cfg.contains("[bridge.claude]") && cfg.contains(crate::bridge_cmd::REFERENCE), "{cfg}");
+        assert!(cfg.contains("[bridge.claude]") && cfg.contains(&format!("keychain:{}", stored[0])), "{cfg}");
         assert!(single_calls_doctor(&ws).findings.iter().all(|f| f.level == Level::Ok), "the doctor's second run is clean");
         // AC-S2d: the stored credential, once ratified, makes the bridged `claude` serve the scout and the writer.
         assert!(ui.asked.iter().any(|(q, _)| q.starts_with("Ratify this")), "{:?}", ui.asked);
@@ -769,7 +783,8 @@ mod tests {
         assert!(ui.asked.iter().any(|(q, _)| q == Remedy::Setup.question()), "{:?}", ui.asked);
         assert!(only::claude_only_at(&ws.dir), "the guided setup left a Claude-only config: {}", std::fs::read_to_string(ws.dir.join("config.toml")).unwrap());
         assert!(remedies(&single_calls_doctor(&ws)).contains(&Remedy::BridgeClaude), "the doctor would offer it");
-        assert_eq!(ui.bridge_asked(), 0, "{:?}", ui.asked);
+        // Asked once, by the guided setup itself (`specs/154` §4.2, S1); the preflight does not ask again.
+        assert_eq!(ui.bridge_asked(), 1, "{:?}", ui.asked);
     }
 
     #[test]

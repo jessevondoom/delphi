@@ -296,7 +296,8 @@ impl EngineService {
         let key = crate::engine::readonly_key(&m.id, &task_id);
         self.engine.task_by.lock().unwrap().insert(key.clone(), by.to_string());
         self.engine.task_author.lock().unwrap().insert(key, author.to_string());
-        self.running.lock().unwrap().insert(task_id.clone(), Running { target: target.to_string(), prompt: format!("handoff:{session}"), started: Instant::now(), mission: m.id.clone() });
+        let run_key: super::RunKey = (m.id.clone(), task_id.clone());
+        self.running.lock().unwrap().insert(run_key.clone(), Running { target: target.to_string(), prompt: format!("handoff:{session}"), started: Instant::now() });
         let (engine, running, tid, m, target, prompt) = (self.engine.clone(), self.running.clone(), task_id.clone(), m.clone(), target.to_string(), prompt.to_string());
         let h = tokio::spawn(async move {
             if let Err(e) = engine.run_task_from_handoff(&m, tid.clone(), &target, &prompt).await {
@@ -305,9 +306,9 @@ impl EngineService {
                 ev.task_id = Some(tid.clone());
                 let _ = m.append(ev).await;
             }
-            running.lock().unwrap().remove(&tid);
+            running.lock().unwrap().remove(&(m.id.clone(), tid.clone()));
         });
-        self.aborts.lock().unwrap().insert(task_id.clone(), h.abort_handle());
+        self.aborts.lock().unwrap().insert(run_key, h.abort_handle());
         task_id
     }
 
@@ -619,7 +620,7 @@ mod tests {
         assert_eq!(created.task_id.as_deref(), Some(task_id));
         let p = &created.payload;
         assert_eq!((p["source"].as_str(), p["ceiling"].as_str(), p["author"].as_str(), p["by"].as_str()), (Some("handoff"), Some("L0"), Some("host:codex/unknown"), Some("console")), "{p}");
-        assert!(!f.engine.operator_prompts.lock().unwrap().contains_key(task_id), "the host's text is not recorded as the operator's prompt");
+        assert!(!f.engine.operator_prompts.lock().unwrap().keys().any(|k| k.ends_with(&format!("/{task_id}"))), "the host's text is not recorded as the operator's prompt");
         assert!(!f.engine.operator_prompts.lock().unwrap().values().any(|v| v.contains(mark)));
         // Through the envelope check, as before.
         let handed = events_of(&f, crate::messenger_route::DELIVERED).into_iter().filter(|e| e.payload["text"].as_str().is_some_and(|t| t.contains(mark))).count();

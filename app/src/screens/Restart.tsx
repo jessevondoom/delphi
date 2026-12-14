@@ -1,8 +1,8 @@
 // After a daemon restart (spec 138b §2.2 P6 item 1; row 8; AC-2, AC-10, AC-18, AC-24): the restart banner, drawn in the slot the Work
 // view and the Chat stream keep for it. What a restart left waiting (tasks, each with its planned action) from `session.snapshot`'s
-// `recovery`. "Resume" (`app.recovery_resume`, the seat, bound by the daemon's hash of what is drawn with its nonce, 500 ms after the
+// `recovery`. "Resume" (`app.recovery_resume`, `control`, bound by the daemon's hash of what is drawn with its nonce, 500 ms after the
 // banner last moved; every task listed or none, all of them on the screen) and "Leave paused" (`app.recovery_pause`, for the mission
-// drawn, no seat). It never acts on its own: nothing is sent on mount, on a read or on an event; only a click sends.
+// drawn). It never acts on its own: nothing is sent on mount, on a read or on an event; only a click sends.
 //
 // No row moves under the pointer (AC-18; red-team read of #1129, P0-2): the slot keeps a fixed height from before its first read while
 // it could show a banner, and the variable parts (the task list, what was said) scroll inside bounded areas of it. The slot's own size
@@ -39,14 +39,13 @@ function UpdateNotice({ act, small }: { act: string; small?: boolean }) {
   return <span className={small ? 'btn small' : 'btn'} data-notice={act} role="note" aria-disabled style={ONE_LINE}>Update the daemon (`delphi update`)</span>;
 }
 
-/** What stands between the window and an act: `''` when nothing does. `seat`: the act needs the driver seat. `method`: the act in the
+/** What stands between the window and an act: `''` when nothing does (no seat: spec 138a §13.2 item 3). `method`: the act in the
  * window's words (`recovery.resume`). A daemon without the method says "update" before any word about the key's grants. */
-export function restartWords(conn: Conn, kind: 'fixture' | 'app' | null, method: string, seat: boolean): string {
+export function restartWords(conn: Conn, kind: 'fixture' | 'app' | null, method: string): string {
   if (kind === 'fixture') return 'Sample data: there is no daemon to act on.';
   if (!conn.connected || !conn.paired) return noControlWords(conn);
   if (daemonLacks(conn, method, 'control')) return 'This daemon must be updated for this: `delphi update`, then restart it.';
   if (!canControl(conn)) return noControlWords(conn);
-  if (seat && conn.seat?.state !== 'driving') return 'This starts work, so it needs the driver seat: press Drive here in the Work view first.';
   return '';
 }
 
@@ -178,11 +177,11 @@ export function RestartBanner({ bridge, conn, events, mission, workspace = '' }:
     if (over.join() !== (measured.scope === scope ? measured.ids : []).join()) setMeasured({ scope, ids: over });
   });
   const drawnIsRead = !!banner && steady.waiting === 0 && steady.gone.size === 0 && JSON.stringify(steady.rows) === JSON.stringify(banner.tasks);
-  const resumeCannot = restartWords(conn, kind, 'recovery.resume', true);
+  const resumeCannot = restartWords(conn, kind, 'recovery.resume');
   // H3 (red-team re-read of #1129, P1 3): a method this daemon lacks gets no button, only an "update" notice in its place.
   const resumeLacks = kind === 'app' && daemonLacks(conn, 'recovery.resume', 'control');
   const pauseLacks = kind === 'app' && daemonLacks(conn, 'recovery.pause', 'control');
-  const pauseCannot = restartWords(conn, kind, 'recovery.pause', false);
+  const pauseCannot = restartWords(conn, kind, 'recovery.pause');
   const blocked = banner ? resumeBlocked(banner, allShown) : '';
   const words = said.scope === scope ? said.words : '';
   const armed = useArmed(bridge, banner ? bannerItem(banner) : null, !!banner && !resumeCannot && !blocked && drawnIsRead && !busy, JSON.stringify([scope, banner?.hash ?? '', steady.rows, allShown, resumeCannot, busy, words]));

@@ -155,8 +155,10 @@ pub fn run(home: &Path, ws: &Workspace, opts: &Options) -> Report {
     }
     // 18. Settings that were removed because their features are always on (specs/098 §13.2): one line per key an old config still carries.
     check_removed_settings(&cfg, &mut r);
-    check_single_calls(&cfg, &mut r);
-    check_bridge_clis(home, &cfg, &mut r);
+    // `specs/154` E1: the bridge is read as the daemon reads it, from the ratified copy; an unratified `[bridge]` comes first, naming `/ratify`.
+    let served = check_bridge_ratified(&ws.dir, &cfg, &mut r);
+    check_single_calls(&served, &mut r);
+    check_bridge_clis(home, &served, &mut r);
     let endpoints = toml::from_str::<toml::Value>(&cfg).ok().and_then(|v| v.get("endpoints").and_then(|e| e.as_array()).map(|a| a.len())).unwrap_or(0);
     if endpoints == 0 && opts.require_providers {
         r.fail("7 model-access", "", "no endpoints configured and --require-providers was given (specs/009)");
@@ -397,6 +399,30 @@ pub(crate) fn check_single_calls(cfg_text: &str, r: &mut Report) {
         }
     }
 }
+
+/// The first line of `7 model-access` about the bridge when the live `[bridge]` is not the one the daemon serves (`specs/154` §4.2,
+/// erratum E1): the whole table is pinned, so until the operator ratifies it the daemon serves the last ratified `[bridge]`, or none.
+/// An update never ratifies; the cure is `/ratify`. Returns `live` with the served `[bridge]` in place of its own, which the bridge
+/// checks after it read, so they say what the daemon will do.
+pub(crate) fn check_bridge_ratified(ws_dir: &Path, live: &str, r: &mut Report) -> String {
+    let Ok((effective, _)) = delphi_engine::boot::effective_config(ws_dir, live) else { return live.to_string() };
+    let (Ok(mut root), Ok(eff)) = (toml::from_str::<toml::Value>(live), toml::from_str::<toml::Value>(&effective)) else { return live.to_string() };
+    let (mine, theirs) = (root.get("bridge").cloned(), eff.get("bridge").cloned());
+    if mine == theirs {
+        return live.to_string();
+    }
+    let what = if theirs.is_some() { "the daemon serves the last ratified [bridge] settings" } else { "the bridge is not served: neither claude nor copilot serves single calls" };
+    r.warn("7 model-access", "bridge", format!("{BRIDGE_UNRATIFIED}: {what} until you run /ratify (in the console) and approve the change. An update never ratifies it for you"));
+    let Some(table) = root.as_table_mut() else { return live.to_string() };
+    table.remove("bridge");
+    if let Some(b) = theirs {
+        table.insert("bridge".into(), b);
+    }
+    toml::to_string(&root).unwrap_or_else(|_| live.to_string())
+}
+
+/// The start of [`check_bridge_ratified`]'s line.
+pub(crate) const BRIDGE_UNRATIFIED: &str = "the [bridge] settings in config.toml are not ratified";
 
 /// The detail under the single-calls warning's first two lines.
 const DETAIL: &str = "every allowed endpoint is a harness and none serves a single model call, so topic and search pages, their validator, summaries and the scout's calls cannot run. Either add an endpoint with path = \"api\" (or a cloud or gateway one) to [[endpoints]] and allowed_endpoints, or let a harness serve single calls: [routing] single_call_harness = \"auto\" (the default) or \"on\", with a CLI that can run one prompt with its tools off and its token named: claude, in [bridge.claude] credential (`delphi bridge setup claude` stores it), or copilot once its probe has passed (`delphi bridge setup copilot`); never agy or codex";
@@ -2062,6 +2088,47 @@ mod tests {
         let cfg = delphi_adapter::config::Config::parse(&format!("{named}probed = \"{fp}\"\n")).unwrap();
         assert_eq!(delphi_engine::harness_single::eligibility(&cfg, "copilot", &prog.display().to_string()), Ok(()));
         assert!(found(HARNESS_MODELS).is_empty(), "no bridge CLI named, nothing to say");
+    }
+
+    // specs/154 AC-S1c "Bridge keys pinned (B1)": a ratified copy from before the erratum, with a live bridge, leaves both CLIs
+    // unserved; doctor's first bridge line names `/ratify` as the cure, and the bridge checks after it read the served bridge (the
+    // live credential does not make claude eligible). Once ratified, the line goes and the CLI is named eligible.
+    #[test]
+    fn spec_154_ac_s1c_bridge_keys_pinned_b1_doctor_names_ratify_for_a_pre_e1_copy() {
+        use delphi_core::lock::{self, access_blocks};
+        let t = tempfile::tempdir().unwrap();
+        let ws = t.path().join("workspaces/w");
+        std::fs::create_dir_all(ws.join("local/ratified")).unwrap();
+        let ep = "[[endpoints]]\nid = \"claude-sub\"\nfamily = \"claude\"\npath = \"harness\"\nharness = \"claude\"\ncredential = \"harness-login\"\ncost_model = \"subscription\"\n[[endpoints]]\nid = \"copilot-sub\"\nfamily = \"claude\"\npath = \"harness\"\nharness = \"copilot\"\ncredential = \"harness-login\"\ncost_model = \"subscription\"\n";
+        let before_e1 = format!("{HARNESS_MODELS}{ep}[access]\nallowed_endpoints = [\"claude-sub\", \"copilot-sub\"]\n");
+        let pin = |text: &str| {
+            let blocks = access_blocks(text);
+            let mut l = lock::LockFile::default();
+            l.files.insert(lock::CONFIG_KEY.into(), lock::hash(blocks.as_bytes()));
+            lock::write(&ws.join("local/ratified.lock"), &l).unwrap();
+            std::fs::write(ws.join("local/ratified").join(lock::CONFIG_COPY), blocks).unwrap();
+        };
+        pin(&before_e1);
+        let live = format!("{before_e1}[bridge.claude]\ncredential = \"keychain:bridge-claude\"\n[bridge.copilot]\ncredential = \"keychain:bridge-copilot\"\n");
+        let run = |live: &str| {
+            let mut r = Report::default();
+            let served = check_bridge_ratified(&ws, live, &mut r);
+            check_single_calls(&served, &mut r);
+            check_bridge_clis(t.path(), &served, &mut r);
+            r.findings.into_iter().map(|f| (f.level, f.location, f.message)).collect::<Vec<_>>()
+        };
+        let got = run(&live);
+        assert_eq!(got[0].1, "bridge", "the first bridge line: {got:?}");
+        assert!(got[0].0 == Level::Warn && got[0].2.starts_with(BRIDGE_UNRATIFIED) && got[0].2.contains("/ratify") && got[0].2.contains("not served"), "{got:?}");
+        for cli in ["claude", "copilot"] {
+            let l = got.iter().find(|g| g.1 == format!("bridge {cli}")).unwrap();
+            assert!(l.2.contains("not eligible") && l.2.contains(&format!("[bridge.{cli}] credential")), "{cli} is unserved: {l:?}");
+        }
+        // Ratified: no such line, and claude is eligible (copilot still needs its probe).
+        pin(&live);
+        let got = run(&live);
+        assert!(!got.iter().any(|g| g.1 == "bridge" || g.2.contains("/ratify")), "{got:?}");
+        assert!(got.iter().any(|g| g.1 == "bridge claude" && g.2.contains("eligible to serve")), "{got:?}");
     }
 
     // `specs/098` §13.2: one line per removed key an old config still carries, none for a clean config, and nothing else changes.

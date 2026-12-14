@@ -23,6 +23,15 @@ pub trait Env {
     fn run_tty(&self, program: &str, args: &[&str]) -> bool;
     /// Store a secret under Delphi's own keychain service. The value is never logged.
     fn secret_set(&self, name: &str, secret: &str) -> Result<(), String>;
+    /// Read the secret under `name` in Delphi's keychain service: `Ok(None)` only when the keychain says there is no such entry; a
+    /// denied, locked or failed read is an error, never "none" (`specs/154` §4.2). A machine that does not say cannot read.
+    fn secret_get(&self, _name: &str) -> Result<Option<String>, String> {
+        Err("no keychain can be read here".into())
+    }
+    /// Delete the entry under `name` in Delphi's keychain service; an entry that is not there is not an error.
+    fn secret_delete(&self, _name: &str) -> Result<(), String> {
+        Err("no keychain can be changed here".into())
+    }
     /// (status, body) of an HTTPS GET with headers.
     fn http_get(&self, url: &str, headers: &[(&str, &str)]) -> Result<(u16, String), String>;
     /// What the shared gate reads before the bridge may be offered (`specs/154` §4.4). A machine that does not say is not
@@ -731,6 +740,7 @@ pub fn run(ui: &mut dyn Ui, env: &dyn Env, o: &Opts) -> Result<Outcome> {
     }
 
     let ratified = ratify_config(ui, &o.home, &ws_dir, o.yes);
+    offer_bridge(ui, env, &o.home, &ws_dir, o.yes);
     ui.say(&format!("\nDone. {}", if added.is_empty() { "No new endpoints were added.".to_string() } else { format!("Added: {}.", added.join(", ")) }));
     ui.say("Next:\n  delphi endpoints test --probe     one tiny call per endpoint, to prove it works\n  delphi                            the console; try `/build implement @specs/… in @project/<name>`");
     Ok(Outcome { added, ratified })
@@ -755,6 +765,20 @@ impl Env for RealEnv {
         delphi_adapter::oauth2::SystemSecretStore::new(std::sync::Arc::new(delphi_adapter::credential::SystemRunner)).set(name, secret)
     }
 
+    fn secret_get(&self, name: &str) -> Result<Option<String>, String> {
+        keychain_find(name)
+    }
+
+    fn secret_delete(&self, name: &str) -> Result<(), String> {
+        let (program, args): (&str, Vec<&str>) = if cfg!(target_os = "macos") { ("security", vec!["delete-generic-password", "-s", "delphi", "-a", name]) } else { ("secret-tool", vec!["clear", "service", "delphi", "name", name]) };
+        let out = std::process::Command::new(program).args(&args).stdin(std::process::Stdio::null()).output().map_err(|e| format!("cannot run {program}: {e}"))?;
+        match out.status.code() {
+            Some(0) => Ok(()),
+            Some(c) if cfg!(target_os = "macos") && c == KEYCHAIN_NOT_FOUND => Ok(()),
+            c => Err(format!("{program} could not delete the entry (exit {})", c.map_or("by a signal".to_string(), |c| c.to_string()))),
+        }
+    }
+
     fn ask_facts(&self) -> crate::subscription_only::AskFacts {
         crate::subscription_only::AskFacts::of_process()
     }
@@ -777,6 +801,53 @@ impl Env for RealEnv {
             Ok((status, body))
         })
     }
+}
+
+/// The exit status of macOS `security` when the keychain holds no such item (`errSecItemNotFound`). Any other failure (a locked
+/// keychain, a denied read, a missing keychain file) is a different status.
+const KEYCHAIN_NOT_FOUND: i32 = 44;
+
+/// What a keychain lookup's exit status and output mean: an entry, verified absent, or an error (`specs/154` §4.2: only a verified
+/// "not found" counts as absent). On Linux `secret-tool lookup` exits 1 with nothing printed for an entry that is not there.
+fn keychain_found(status: Option<i32>, stdout: &str, stderr: &str, macos: bool) -> Result<Option<String>, String> {
+    let v = stdout.trim_end_matches(['\n', '\r']);
+    match status {
+        Some(0) => Ok(Some(v.to_string())),
+        Some(c) if macos && c == KEYCHAIN_NOT_FOUND => Ok(None),
+        Some(1) if !macos && v.is_empty() && stderr.trim().is_empty() => Ok(None),
+        Some(c) => Err(format!("the keychain could not be read (exit {c})")),
+        None => Err("the keychain lookup was stopped by a signal".into()),
+    }
+}
+
+/// Look `name` up in Delphi's keychain service.
+fn keychain_find(name: &str) -> Result<Option<String>, String> {
+    let macos = cfg!(target_os = "macos");
+    let args: Vec<&str> = if macos { vec!["find-generic-password", "-s", "delphi", "-a", name, "-w"] } else { vec!["lookup", "service", "delphi", "name", name] };
+    let program = if macos { "security" } else { "secret-tool" };
+    let out = std::process::Command::new(program).args(&args).stdin(std::process::Stdio::null()).output().map_err(|e| format!("cannot run {program}: {e}"))?;
+    keychain_found(out.status.code(), &String::from_utf8_lossy(&out.stdout), &String::from_utf8_lossy(&out.stderr), macos)
+}
+
+/// `specs/154` §4.2: after setup's ratification, the bridge is offered when the setup is Claude-subscription-only, `config.toml` is
+/// clean, and the shared gate allows asking. One question, default no; a yes runs the bridge flow in this process with setup's own
+/// `Ui` and `Env`. A no, or a gate that does not allow asking, names the command for later. A dirty config makes no offer.
+fn offer_bridge(ui: &mut dyn Ui, env: &dyn Env, home: &Path, ws_dir: &Path, yes: bool) {
+    use crate::subscription_only as only;
+    let live = delphi_core::registry_lock::read_config(&ws_dir.join("config.toml")).ok();
+    let Some(cfg) = live.as_deref().and_then(|t| delphi_adapter::config::Config::parse(t).ok()) else { return };
+    if !only::claude_only(&cfg) {
+        return;
+    }
+    if !delphi_engine::ratify::config_state(home, ws_dir, live.as_deref()).is_ok_and(|s| s.pending.is_none()) {
+        return;
+    }
+    let flags: &[&str] = if yes { &["--yes"] } else { &[] };
+    if only::may_ask_operator(&env.ask_facts(), flags).is_err() || !ui.yes_no(crate::start::BRIDGE_QUESTION, false) {
+        ui.say(&format!("  {}", only::LATER));
+        return;
+    }
+    only::run_bridge_claude(ui, env, home, ws_dir);
 }
 
 /// The terminal. With `auto` (`--yes`) every question takes its default and nothing is printed for it.
@@ -1343,5 +1414,195 @@ mod tests {
         let (eff, notices) = delphi_engine::boot::effective_config(&ws, &config(t.path())).unwrap();
         assert!(!eff.contains("claude-sub"), "an unratified endpoint is not active");
         assert!(notices.iter().any(|n| n.contains("ratif")));
+    }
+
+    // ── specs/154 S1: setup's offer of the bridge (AC-S1a, AC-S1b, AC-S2c's setup entry point, AC-S1c) ──────────────────────────
+
+    /// A home whose workspace is Claude-subscription-only and ratified (`dirty`: then edited, so another change waits).
+    fn claude_only_home(dirty: bool) -> (tempfile::TempDir, PathBuf, PathBuf) {
+        let t = tempfile::tempdir().unwrap();
+        let home = t.path().join("home");
+        let ws = home::init(&InitOptions { home: home.clone(), workspace: "w".into(), projects: vec![], theme: "greek".into() }).unwrap().dir;
+        let cfg = "[models.claude]\nfast = \"haiku\"\nworkhorse = \"sonnet\"\nfrontier = \"opus\"\n[[endpoints]]\nid = \"claude-sub\"\nfamily = \"claude\"\npath = \"harness\"\nharness = \"claude\"\ncredential = \"harness-login\"\ncost_model = \"subscription\"\n[access]\nallowed_endpoints = [\"claude-sub\"]\n";
+        std::fs::write(ws.join("config.toml"), cfg).unwrap();
+        for p in delphi_engine::ratify::list(&home, &ws).into_iter().filter(|p| p.logical.starts_with("config.toml")) {
+            delphi_engine::ratify::apply(&home, &ws, &p.id, p.live_blake3.as_deref().unwrap()).unwrap();
+        }
+        if dirty {
+            std::fs::write(ws.join("config.toml"), format!("{cfg}[bridge.jobs]\npages = \"auto\"\n")).unwrap();
+        }
+        (t, home, ws)
+    }
+
+    /// The machine the offer sees: a terminal or not, a keychain that records its calls in order, a test call that passes or not.
+    #[derive(Default)]
+    struct Offered {
+        facts: crate::subscription_only::AskFacts,
+        log: RefCell<Vec<String>>,
+        keychain: RefCell<BTreeMap<String, String>>,
+        test_fails: bool,
+    }
+    impl Env for Offered {
+        fn run(&self, _: &str, _: &[&str]) -> Option<(i32, String)> {
+            None
+        }
+        fn run_tty(&self, _: &str, _: &[&str]) -> bool {
+            false
+        }
+        fn http_get(&self, _: &str, _: &[(&str, &str)]) -> Result<(u16, String), String> {
+            Err("offline".into())
+        }
+        fn secret_set(&self, name: &str, secret: &str) -> Result<(), String> {
+            self.log.borrow_mut().push(format!("secret_set {name}"));
+            self.keychain.borrow_mut().insert(name.into(), secret.into());
+            Ok(())
+        }
+        fn secret_get(&self, name: &str) -> Result<Option<String>, String> {
+            self.log.borrow_mut().push(format!("secret_get {name}"));
+            Ok(self.keychain.borrow().get(name).cloned())
+        }
+        fn secret_delete(&self, name: &str) -> Result<(), String> {
+            self.log.borrow_mut().push(format!("secret_delete {name}"));
+            self.keychain.borrow_mut().remove(name);
+            Ok(())
+        }
+        fn ask_facts(&self) -> crate::subscription_only::AskFacts {
+            self.facts.clone()
+        }
+        fn bridge_test(&self, _: &Path, ws: &Path, _: &delphi_adapter::credential::Secret) -> Result<crate::bridge_cmd::Passed, String> {
+            self.log.borrow_mut().push(format!("test call (config.toml written: {})", std::fs::read_to_string(ws.join("config.toml")).unwrap_or_default().contains("[bridge.claude]")));
+            if self.test_fails {
+                return Err("the login did not hold".into());
+            }
+            Ok(crate::bridge_cmd::Passed { summary: "test call: claude answered (5 characters)".into(), probed: None })
+        }
+    }
+
+    /// Answers the offer and the ratification as given; logs each question into the machine's log too, so the order is one list.
+    struct Answering<'a> {
+        offer: bool,
+        ratify: bool,
+        log: &'a RefCell<Vec<String>>,
+        said: Vec<String>,
+        secrets: usize,
+    }
+    impl Ui for Answering<'_> {
+        fn say(&mut self, t: &str) {
+            self.said.push(t.to_string());
+        }
+        fn yes_no(&mut self, q: &str, default: bool) -> bool {
+            self.log.borrow_mut().push(format!("ask {q} [{}]", if default { "Y/n" } else { "y/N" }));
+            if q == crate::start::BRIDGE_QUESTION {
+                self.offer
+            } else if q.starts_with("Ratify this") {
+                self.ratify
+            } else {
+                default
+            }
+        }
+        fn line(&mut self, _: &str, d: &str) -> String {
+            d.to_string()
+        }
+        fn secret(&mut self, _: &str) -> String {
+            self.secrets += 1;
+            "sk-ant-oat01-fixture-bridge-token-0154".into()
+        }
+        fn open_url(&mut self, _: &str) {}
+    }
+
+    /// AC-S1a: with the gate allowing and a Claude-only config, one y/N, default no; "no" prints the "Later:" line; "yes" runs the
+    /// bridge flow, so the token prompt and the test call are seen, and the change is ratified.
+    #[test]
+    fn spec_154_ac_s1a_setup_asks_once_default_no_and_a_yes_runs_the_bridge_flow() {
+        let (_t, home, ws) = claude_only_home(false);
+        let env = Offered { facts: crate::subscription_only::AskFacts::at_a_terminal(), ..Default::default() };
+        let mut ui = Answering { offer: false, ratify: true, log: &env.log, said: vec![], secrets: 0 };
+        offer_bridge(&mut ui, &env, &home, &ws, false);
+        assert_eq!(*env.log.borrow(), vec![format!("ask {} [y/N]", crate::start::BRIDGE_QUESTION)]);
+        assert!(ui.said.iter().any(|l| l.trim() == crate::subscription_only::LATER) && ui.secrets == 0);
+        let env = Offered { facts: crate::subscription_only::AskFacts::at_a_terminal(), ..Default::default() };
+        let mut ui = Answering { offer: true, ratify: true, log: &env.log, said: vec![], secrets: 0 };
+        offer_bridge(&mut ui, &env, &home, &ws, false);
+        assert_eq!(ui.secrets, 1, "the token prompt");
+        assert!(env.log.borrow().iter().any(|l| l.starts_with("test call")), "the test call: {:?}", env.log.borrow());
+        let live = std::fs::read_to_string(ws.join("config.toml")).unwrap();
+        let st = delphi_engine::ratify::config_state(&home, &ws, Some(&live)).unwrap();
+        assert!(st.pending.is_none() && live.contains("keychain:bridge-claude-"), "written and ratified: {live}");
+    }
+
+    /// AC-S1b: after "no", after "yes" then a failed test call, and after "yes" then a declined ratification, config.toml's bytes and
+    /// the keychain are unchanged; the ratification question comes before any `secret_set` and any config write.
+    #[test]
+    fn spec_154_ac_s1b_a_no_a_failed_test_or_a_declined_ratification_changes_nothing() {
+        for (what, offer, test_fails, ratify) in [("no", false, false, true), ("a failed test call", true, true, true), ("a declined ratification", true, false, false)] {
+            let (_t, home, ws) = claude_only_home(false);
+            let before = std::fs::read(ws.join("config.toml")).unwrap();
+            let env = Offered { facts: crate::subscription_only::AskFacts::at_a_terminal(), test_fails, ..Default::default() };
+            let mut ui = Answering { offer, ratify, log: &env.log, said: vec![], secrets: 0 };
+            offer_bridge(&mut ui, &env, &home, &ws, false);
+            assert_eq!(std::fs::read(ws.join("config.toml")).unwrap(), before, "{what}");
+            assert!(env.keychain.borrow().is_empty() && !env.log.borrow().iter().any(|l| l.starts_with("secret_")), "{what}: {:?}", env.log.borrow());
+        }
+        // The order, on a yes: the test call sees no write, the question comes before the store and the write.
+        let (_t, home, ws) = claude_only_home(false);
+        let env = Offered { facts: crate::subscription_only::AskFacts::at_a_terminal(), ..Default::default() };
+        let mut ui = Answering { offer: true, ratify: true, log: &env.log, said: vec![], secrets: 0 };
+        offer_bridge(&mut ui, &env, &home, &ws, false);
+        let log = env.log.borrow();
+        let at = |p: &str| log.iter().position(|l| l.starts_with(p)).unwrap_or_else(|| panic!("{p} in {log:?}"));
+        assert!(log.contains(&"test call (config.toml written: false)".to_string()), "{log:?}");
+        assert!(at("ask Ratify this") < at("secret_set"), "{log:?}");
+    }
+
+    /// AC-S2c at setup's entry point: with a Claude-only config, nothing is asked or stored in each case the gate refuses (each
+    /// terminal direction, each host-agent marker, `--yes`); the "Later:" line is said. AC-S1c "Dirty config suppresses setup's
+    /// offer": with another change pending, setup makes no offer at all.
+    #[test]
+    fn spec_154_ac_s2c_and_ac_s1c_setup_offers_only_where_the_gate_allows_and_never_on_a_dirty_config() {
+        use crate::subscription_only::{markers_set, AskFacts, HOST_AGENT_MARKERS};
+        let ok = AskFacts::at_a_terminal();
+        let mut cases = vec![("stdout not a terminal", AskFacts { stdout_terminal: false, ..ok.clone() }, false), ("stdin not a terminal", AskFacts { stdin_terminal: false, ..ok.clone() }, false), ("--yes", ok.clone(), true)];
+        for m in HOST_AGENT_MARKERS {
+            cases.push((m, AskFacts { markers: markers_set(|k| k == m), ..ok.clone() }, false));
+        }
+        for (why, facts, yes) in cases {
+            let (_t, home, ws) = claude_only_home(false);
+            let env = Offered { facts, ..Default::default() };
+            let mut ui = Answering { offer: true, ratify: true, log: &env.log, said: vec![], secrets: 0 };
+            offer_bridge(&mut ui, &env, &home, &ws, yes);
+            assert!(env.log.borrow().is_empty() && ui.secrets == 0, "{why}: {:?}", env.log.borrow());
+            assert!(ui.said.iter().any(|l| l.trim() == crate::subscription_only::LATER), "{why}");
+        }
+        let (_t, home, ws) = claude_only_home(true);
+        let env = Offered { facts: ok, ..Default::default() };
+        let mut ui = Answering { offer: true, ratify: true, log: &env.log, said: vec![], secrets: 0 };
+        offer_bridge(&mut ui, &env, &home, &ws, false);
+        assert!(env.log.borrow().is_empty() && ui.said.is_empty(), "no offer on a dirty config: {:?}", ui.said);
+    }
+
+    /// AC-S1c "The real keychain" (mapping half, every run): only macOS `security`'s "item not found" status, or `secret-tool`'s
+    /// silent exit 1, is read as absent; a denied or locked read, or any other failure, is an error.
+    #[test]
+    fn spec_154_ac_s1c_the_keychain_maps_not_found_apart_from_a_failed_read() {
+        assert_eq!(keychain_found(Some(0), "tok\n", "", true), Ok(Some("tok".into())));
+        assert_eq!(keychain_found(Some(KEYCHAIN_NOT_FOUND), "", "security: SecKeychainSearchCopyNext: The specified item could not be found in the keychain.", true), Ok(None));
+        for (code, err) in [(51, "User interaction is not allowed."), (36, "The user name or passphrase you entered is not correct."), (50, "The specified keychain could not be found."), (1, "")] {
+            assert!(keychain_found(Some(code), "", err, true).is_err(), "{code} {err}");
+        }
+        assert!(keychain_found(None, "", "", true).is_err());
+        assert_eq!(keychain_found(Some(1), "", "", false), Ok(None));
+        assert!(keychain_found(Some(1), "", "Cannot autolaunch D-Bus", false).is_err());
+    }
+
+    /// AC-S1c "The real keychain": against the real `Env`, a random account reads as "not found" (`Ok(None)`). It reads only:
+    /// nothing is stored or deleted, and no dialog is shown. A denied or locked read is not produced here: locking the login
+    /// keychain, or reading a locked one, can show a macOS dialog, and `security` answers 44 ("not found") even for a keychain file
+    /// it cannot open (seen 2026-12-13), so that half is covered by the mapping test above only. Ignored in CI; run once by S1's
+    /// builder (`cargo test -p delphi spec_154_real_keychain -- --ignored`).
+    #[test]
+    #[ignore]
+    fn spec_154_real_keychain_a_random_account_is_not_found() {
+        let account = format!("bridge-claude-test-{}", std::process::id());
+        assert_eq!(RealEnv.secret_get(&account), Ok(None), "a random account is verified not found");
     }
 }

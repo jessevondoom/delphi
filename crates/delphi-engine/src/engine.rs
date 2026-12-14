@@ -430,9 +430,9 @@ pub struct Engine {
     pub pool: Arc<Pool>,
     /// Unix seconds. Real time in production; tests may fix it.
     pub clock_unix: Arc<dyn Fn() -> i64 + Send + Sync>,
-    /// Per task, the weaker substitutes the operator confirmed or declined (`specs/002` §4.1). A confirmation covers that task only.
+    /// Per task (by `<mission id>/<task id>`), the weaker substitutes the operator confirmed or declined (`specs/002` §4.1). A confirmation covers that task only.
     pub(crate) degraded: Mutex<HashMap<String, DegradedTask>>,
-    /// Tasks started with `--optimistic` (`specs/015`): their eligible cards are decided provisionally and the
+    /// Tasks started with `--optimistic` (`specs/015`), by `<mission id>/<task id>`: their eligible cards are decided provisionally and the
     /// merge waits for the operator's review of every decision.
     pub(crate) optimistic: Mutex<HashSet<String>>,
     /// Woken when the operator reviews a decision, so a task waiting for review looks again at once.
@@ -445,7 +445,7 @@ pub struct Engine {
     pub(crate) toolless: Mutex<HashSet<String>>,
     /// Tool-less handoffs that are forge readers (`specs/135` §14.7), by handoff id, with the review copy they may read.
     pub(crate) forge_reads: Mutex<HashMap<String, PathBuf>>,
-    /// The operator prompt behind each operator-rooted task, for the artifact prompt log (`specs/070` §3). Tasks a timer, a host or another agent started have none.
+    /// The operator prompt behind each operator-rooted task (by `<mission id>/<task id>`), for the artifact prompt log (`specs/070` §3). Tasks a timer, a host or another agent started have none.
     pub(crate) operator_prompts: Mutex<HashMap<String, String>>,
     /// Tasks raised by a host agent (`specs/062` §6.3, §7), by `<mission id>/<task id>`: every span of one, dispatched or not, runs
     /// narrowed to read-only. Task ids repeat across missions (`t_0003`), so a host task must not narrow another mission's task.
@@ -470,7 +470,7 @@ pub struct Engine {
     /// Single spans narrowed to read-only, by `<mission id>/<handoff id>` (`specs/086` §6.4, `specs/062` §6): a host Panel's foreign
     /// seat opened with tools. Its task is the host's Panel, not a host-raised task, so `readonly_tasks` does not reach it.
     pub(crate) readonly_handoffs: Mutex<HashSet<String>>,
-    /// Model calls spent on provisional decisions, by task (`[optimistic] max_approver_calls`).
+    /// Model calls spent on provisional decisions, by `<mission id>/<task id>` (`[optimistic] max_approver_calls`).
     pub(crate) approver_calls: Mutex<HashMap<String, u32>>,
     /// How the team is spread over the providers for now (`/pace`, `specs/035` D-21). Kept in memory on purpose: it lasts until the
     /// operator sets it back or the daemon stops.
@@ -1007,7 +1007,7 @@ impl Engine {
             if prompts.len() >= 4096 {
                 prompts.clear();
             }
-            prompts.insert(task_id.clone(), prompt.to_string());
+            prompts.insert(readonly_key(&m.id, &task_id), prompt.to_string());
             drop(prompts);
             // The project history (`specs/102` S3): the daemon saw the operator's prompt. Dormant unless `[history] enabled`.
             m.history_note_prompt(&task_id, prompt);
@@ -1095,7 +1095,7 @@ impl Engine {
         self.reprobe_due(m).await?;
         let outcome = self.run_span(m, &task_id, handoff, parent, 0).await;
         self.broker.end_task(&task_id);
-        self.degraded.lock().unwrap().remove(&task_id);
+        self.degraded.lock().unwrap().remove(&readonly_key(&m.id, &task_id));
         self.finish_task(m, task_id, outcome?).await
     }
 
@@ -1261,7 +1261,7 @@ impl Engine {
                 crate::distill::narrow(&mut sc, stage);
             }
             // Other roles of a task that has a worktree (an auditor) can read it; their write globs keep them out.
-            if let Some(w) = self.exec.known_worktree(task_id) {
+            if let Some(w) = self.exec.known_worktree(&m.id, task_id) {
                 sc.guard.zones.worktree = Some(w.path.clone());
             }
             // A role that writes to `@worktree/**` works in its task's worktree, cut from the project's HEAD.
@@ -1836,7 +1836,7 @@ impl Engine {
             NodeStatus::Escalated(r) => SpanOutcome { status: Status::Escalated(r.clone()), text: format!("[escalated to the operator: {}]", r), turns: 0, ceiling: st.ceiling },
         };
         self.broker.end_task(task_id);
-        self.degraded.lock().unwrap().remove(task_id);
+        self.degraded.lock().unwrap().remove(&readonly_key(&m.id, task_id));
         self.finish_task(m, task_id.to_string(), outcome).await
     }
 
@@ -1902,7 +1902,7 @@ impl Engine {
                     }
                     // An optimistic build continues without a card, carefully (D-13): the save-point is written, the switch is logged, and the task's
                     // writes ask (below). `finish` does the same for a task that is already under way.
-                    let optimistic = self.optimistic.lock().unwrap().contains(sc.task_id.as_str());
+                    let optimistic = self.optimistic.lock().unwrap().contains(&readonly_key(&sc.m.id, &sc.task_id));
                     let by_policy = (optimistic || (cfg.access.on_weaker == OnWeaker::Finish && turn_index > 1)) && !confirmed && !declined;
                     let mut ok = confirmed || by_policy;
                     if !confirmed && !declined && !by_policy {
@@ -1921,7 +1921,7 @@ impl Engine {
                         ok = answer.is_approved();
                         if state != "timed_out" {
                             let mut d = self.degraded.lock().unwrap();
-                            let t = d.entry(sc.task_id.clone()).or_default();
+                            let t = d.entry(readonly_key(&sc.m.id, &sc.task_id)).or_default();
                             if ok { t.confirmed.insert(pair.clone()); } else { t.declined.insert(pair.clone()); }
                         }
                         m.append(sc.ev("model.degraded_confirm", json!({"state": state, "target": {"endpoint_id": target.endpoint_id, "model_id": target.model_id}, "substitute": {"endpoint_id": key.endpoint_id, "model_id": key.model_id}}))).await?;
@@ -2183,7 +2183,8 @@ impl Engine {
     /// session (the same mission) a resumed task is not asked again. A new mission starts with no decisions.
     fn degraded_decisions(&self, m: &MissionState, task_id: &str, pair: &(String, String)) -> (bool, bool) {
         let mut all = self.degraded.lock().unwrap();
-        if !all.contains_key(task_id) {
+        let tk = readonly_key(&m.id, task_id);
+        if !all.contains_key(&tk) {
             let mut restored = DegradedTask::default();
             for e in m.replay().unwrap_or_default() {
                 if e.kind != "model.degraded_confirm" || e.task_id.as_deref() != Some(task_id) {
@@ -2205,9 +2206,9 @@ impl Engine {
                     _ => {}
                 }
             }
-            all.insert(task_id.to_string(), restored);
+            all.insert(tk.clone(), restored);
         }
-        all.get(task_id).map(|d| (d.confirmed.contains(pair), d.declined.contains(pair))).unwrap_or((false, false))
+        all.get(&tk).map(|d| (d.confirmed.contains(pair), d.declined.contains(pair))).unwrap_or((false, false))
     }
 
     /// Wait, durably visible, until a model can serve this span again (`specs/002` §4.1 `blocked: no_model`).
@@ -2239,7 +2240,7 @@ impl Engine {
         let cfg = self.cfg.get();
         match resolve_route(&cfg, &self.pool.snapshot(), (self.clock_unix)(), &self.route_request(sc, true)) {
             Route::Target { .. } | Route::Similar { .. } => true,
-            Route::Weaker { key, target, .. } => !self.degraded.lock().unwrap().get(&sc.task_id).is_some_and(|d| d.declined.contains(&(format!("{}/{}", target.endpoint_id, target.model_id), format!("{}/{}", key.endpoint_id, key.model_id)))),
+            Route::Weaker { key, target, .. } => !self.degraded.lock().unwrap().get(&readonly_key(&sc.m.id, &sc.task_id)).is_some_and(|d| d.declined.contains(&(format!("{}/{}", target.endpoint_id, target.model_id), format!("{}/{}", key.endpoint_id, key.model_id)))),
             Route::NoModel { .. } => false,
         }
     }
@@ -2845,7 +2846,7 @@ impl Engine {
     /// Artifacts this call wrote get an entry in the operator-prompt log (`specs/070` §3). Only a task the operator started has a
     /// prompt; the rest are recorded in the event log alone. A failed log write never fails the tool call: it is reported as an event.
     fn log_artifact_prompts(&self, sc: &SpanCtx, tool: &str, stamps: &[tools::Stamp], result: &str) {
-        let Some(prompt) = self.operator_prompts.lock().unwrap().get(&sc.task_id).cloned() else { return };
+        let Some(prompt) = self.operator_prompts.lock().unwrap().get(&readonly_key(&sc.m.id, &sc.task_id)).cloned() else { return };
         let by_tool = crate::artifacts::is_artifact_tool(tool);
         let written: Vec<&tools::Stamp> = stamps
             .iter()
@@ -2882,6 +2883,14 @@ impl Engine {
         }
     }
 
+    /// The worktree of task `task_id` of `m`, known or re-adopted after a restart (a build's merge and the review of its decisions):
+    /// by (mission, task), or the legacy one this mission's log recorded under the bare task id ([`legacy_worktree`]).
+    pub(crate) fn task_worktree(&self, m: &MissionState, task_id: &str) -> Result<crate::worktree::Worktree, EngineError> {
+        let key = crate::worktree::task_key(&m.id, task_id);
+        let legacy = if self.exec.known_worktree(&m.id, task_id).is_none() { legacy_worktree(m, task_id) } else { None };
+        self.exec.adopt_or_legacy(&key, legacy.as_deref()).map_err(|e| EngineError::Invalid(e.to_string()))
+    }
+
     async fn attach_worktree(&self, sc: &mut SpanCtx, handoff: &HandoffEnvelope) -> Result<(), String> {
         let (name, path) = self.project_for(handoff)?;
         // The spec gate (`specs/003` §3.1.2): no worktree without a ratified spec, or the operator's
@@ -2898,8 +2907,11 @@ impl Engine {
                 sc.m.append(sc.ev("exemption.approved", json!({"task_id": sc.task_id}))).await.map_err(|e| e.to_string())?;
             }
         }
-        let (exec, task) = (self.exec.clone(), sc.task_id.clone());
-        let (wt, created) = tokio::task::spawn_blocking(move || exec.ensure(&task, &path)).await.map_err(|e| e.to_string())?.map_err(|e| format!("could not set up the worktree: {}", e))?;
+        // By (mission, task) (`specs/138a` AC-17): two missions' `t_0001` builders get two worktrees and two branches.
+        let key = crate::worktree::task_key(&sc.m.id, &sc.task_id);
+        let legacy = if self.exec.known_worktree(&sc.m.id, &sc.task_id).is_none() { legacy_worktree(&sc.m, &sc.task_id) } else { None };
+        let exec = self.exec.clone();
+        let (wt, created) = tokio::task::spawn_blocking(move || exec.ensure_or_legacy(&key, legacy.as_deref(), &path)).await.map_err(|e| e.to_string())?.map_err(|e| format!("could not set up the worktree: {}", e))?;
         sc.guard.zones.worktree = Some(wt.path.clone());
         if created {
             let ev = sc.ev("worktree.created", json!({"project": name, "branch": wt.branch, "base_sha": wt.base_sha, "project_was_dirty": wt.project_was_dirty, "implements_spec": handoff.implements_spec}));
@@ -3152,7 +3164,7 @@ impl Engine {
     /// project's head, with no remote. The inner error is the refusal the model is told.
     async fn command_place(self: &Arc<Self>, sc: &mut SpanCtx) -> Result<Result<Place, String>, EngineError> {
         if builds(&sc.manifest) {
-            return Ok(self.exec.known_worktree(&sc.task_id).map(Place::Build).ok_or_else(|| "this task has no worktree".to_string()));
+            return Ok(self.exec.known_worktree(&sc.m.id, &sc.task_id).map(Place::Build).ok_or_else(|| "this task has no worktree".to_string()));
         }
         if self.grant.get().is_some() {
             return Ok(Err("an investigation runs no commands in a run that holds an operator authorization".into()));
@@ -3183,7 +3195,7 @@ impl Engine {
     /// As [`Engine::ask`] for a classified tool call. In an optimistic task an eligible call is decided provisionally
     /// (`provisional.rs`) instead of raising a card; anything else, and every other task, asks as before.
     pub(crate) async fn ask_classified(self: &Arc<Self>, sc: &SpanCtx, tier: ApprovalTier, c: &tools::Classified) -> Result<Option<tools::ToolResult>, EngineError> {
-        if self.optimistic.lock().unwrap().contains(sc.task_id.as_str()) && crate::provisional::eligible(c, tier) {
+        if self.optimistic.lock().unwrap().contains(&readonly_key(&sc.m.id, &sc.task_id)) && crate::provisional::eligible(c, tier) {
             if !self.settings.hooks.deny.is_empty() {
                 let who = Asker { m: &sc.m, task_id: &sc.task_id, span_id: &sc.span_id, role: &sc.role };
                 if let Some((hook, why)) = self.hook_denial(&who, &c.tool, &c.pattern, &c.summary, tier.as_str(), &c.payload).await? {
@@ -3206,11 +3218,12 @@ impl Engine {
 
     /// Mark a task optimistic. Refused unless the OS sandbox is on: everything an optimistic task does happens
     /// before the operator's review, and a worktree is not a sandbox (GOVERNANCE).
-    pub fn mark_optimistic(&self, task_id: &str) -> Result<(), String> {
+    /// By `<mission id>/<task id>`: task ids repeat across missions, and one mission's optimistic task must not make another's so.
+    pub fn mark_optimistic(&self, mission: &str, task_id: &str) -> Result<(), String> {
         if self.exec.sandbox.is_none() {
             return Err("optimistic mode needs the OS sandbox, and none is available on this machine (everything it does runs before you review it)".into());
         }
-        self.optimistic.lock().unwrap().insert(task_id.to_string());
+        self.optimistic.lock().unwrap().insert(readonly_key(mission, task_id));
         Ok(())
     }
 
@@ -3581,6 +3594,15 @@ mod tool_schema_tests {
         }
         assert!(bad.is_empty(), "arrays with no `items`: {:?}", bad);
     }
+}
+
+/// The bare task id under which a worktree made before per-mission keys (`<worktrees>/<task>`, branch `delphi/<task>`) belongs to
+/// task `task_id` of `m`: when this mission's last `worktree.created` for the task names that branch. Another mission's task of the
+/// same id never adopts it (`specs/138a` AC-17).
+pub(crate) fn legacy_worktree(m: &MissionState, task_id: &str) -> Option<String> {
+    let events = m.replay().ok()?;
+    let last = events.iter().rev().find(|e| e.kind == "worktree.created" && e.task_id.as_deref() == Some(task_id))?;
+    (last.payload["branch"].as_str() == Some(crate::worktree::legacy_branch(task_id).as_str())).then(|| task_id.to_string())
 }
 
 #[cfg(test)]
@@ -3967,7 +3989,7 @@ mod tests {
         assert!(result.contains("pub fn b()") && result.contains("exit 0") && result.contains("sandboxed, no network"), "{}", result);
         let created = events_of(&f, "worktree.created");
         assert_eq!(created.len(), 1);
-        let wt = f.root.join("workspaces/w/worktrees").join(&out.task_id);
+        let wt = f.root.join("workspaces/w/worktrees").join(crate::worktree::task_key(&f.m.id, &out.task_id));
         assert_eq!(fs::read_to_string(wt.join("src/new.rs")).unwrap(), "pub fn b() {}\n");
         assert_eq!(fs::read_to_string(wt.join("built.txt")).unwrap(), "compiled\n");
         assert!(!f.root.join("proj/src/new.rs").exists() && !f.root.join("proj/built.txt").exists(), "the project checkout must stay untouched");
@@ -4022,7 +4044,7 @@ mod tests {
         f.engine.broker.resolve(&card.approval_id, &card.payload_blake3, Answer::AllowSimilar, "console-1").unwrap();
         assert_eq!(task.await.unwrap().unwrap().status, Status::Done);
         assert_eq!(events_of(&f, "approval.requested").iter().filter(|e| e.payload["tool"] == "run_command").count(), 2, "the third command did not ask");
-        let wt = f.root.join("workspaces/w/worktrees").join(events_of(&f, "task.created")[0].task_id.clone().unwrap());
+        let wt = f.root.join("workspaces/w/worktrees").join(crate::worktree::task_key(&f.m.id, &events_of(&f, "task.created")[0].task_id.clone().unwrap()));
         assert!(!wt.join("denied.txt").exists() && wt.join("a.txt").exists() && wt.join("b.txt").exists());
     }
 
@@ -4058,7 +4080,7 @@ mod tests {
     }
 
     fn task_dir(f: &Fx, n: usize) -> std::path::PathBuf {
-        f.root.join("workspaces/w/worktrees").join(events_of(f, "task.created")[n].task_id.clone().unwrap())
+        f.root.join("workspaces/w/worktrees").join(crate::worktree::task_key(&f.m.id, &events_of(f, "task.created")[n].task_id.clone().unwrap()))
     }
 
     #[tokio::test]
@@ -4674,11 +4696,34 @@ mod tests {
         task.abort();
     }
 
+    /// `specs/138a` AC-17: a worktree made before per-mission keys (branch `delphi/<task>`) belongs to the mission whose log recorded it,
+    /// and to no other mission's task of the same id; a worktree recorded under the new key is never taken for a legacy one. An optimistic
+    /// mark is by mission and task too.
+    #[tokio::test]
+    async fn spec_138a_ac_17_a_legacy_worktree_and_an_optimistic_mark_belong_to_one_mission() {
+        let f = setup(vec![], 5.0, |_| {});
+        assert_eq!(legacy_worktree(&f.m, "t_0001"), None, "no worktree recorded");
+        let created = |task: &str, branch: &str| {
+            let mut e = EventEnvelope::new(&f.m.id, "worktree.created", json!({"branch": branch}));
+            e.task_id = Some(task.to_string());
+            e
+        };
+        f.m.append(created("t_0001", "delphi/t_0001")).await.unwrap();
+        f.m.append(created("t_0002", &format!("delphi/{}", crate::worktree::task_key(&f.m.id, "t_0002")))).await.unwrap();
+        assert_eq!(legacy_worktree(&f.m, "t_0001").as_deref(), Some("t_0001"), "this mission recorded the legacy worktree");
+        assert_eq!(legacy_worktree(&f.m, "t_0002"), None, "a worktree under the new key is not a legacy one");
+        assert_eq!(legacy_worktree(&f.m, "t_0003"), None);
+        if f.engine.mark_optimistic(&f.m.id, "t_0001").is_ok() {
+            let marks = f.engine.optimistic.lock().unwrap();
+            assert!(marks.contains(&readonly_key(&f.m.id, "t_0001")) && !marks.contains(&readonly_key("m-other", "t_0001")) && !marks.contains("t_0001"));
+        }
+    }
+
     // specs/035 D-13 (AC-13): an optimistic build goes on without a card, after saving; the task's writes ask from then on, and say why it went on.
     #[tokio::test]
     async fn in_an_optimistic_build_the_task_continues_after_saving_without_a_card_and_says_so() {
         let f = setup(vec![Step::tool("c1", "read_file", json!({"path": "@project/app/src/lib.rs"})), Step::Exhaust, Step::text("Where it stood."), Step::text("The chat."), Step::text("Finished on the weaker model.")], 5.0, |s| s.checkpoint_model = true);
-        f.engine.optimistic.lock().unwrap().insert("t_0001".into());
+        f.engine.optimistic.lock().unwrap().insert(readonly_key(&f.m.id, "t_0001"));
         opus_only_on_direct(&f);
         let out = f.engine.run_task(&f.m, "architect", "What does @project/app/src/lib.rs define?").await.unwrap();
         assert_eq!((out.status.clone(), out.text.as_str()), (Status::Done, "Finished on the weaker model."));
@@ -4694,7 +4739,7 @@ mod tests {
     #[tokio::test]
     async fn while_a_task_runs_on_the_weaker_model_the_permission_mode_approves_nothing_for_it() {
         let f = setup(vec![Step::tool("c1", "read_file", json!({"path": "@project/app/src/lib.rs"})), Step::Exhaust, Step::text("Where it stood."), Step::text("The chat."), Step::Hang], 5.0, |s| s.checkpoint_model = true);
-        f.engine.optimistic.lock().unwrap().insert("t_0001".into());
+        f.engine.optimistic.lock().unwrap().insert(readonly_key(&f.m.id, "t_0001"));
         opus_only_on_direct(&f);
         let task = spawn_task(&f, "architect", "What does @project/app/src/lib.rs define?");
         wait_for_event(&f, "checkpoint.saved").await;

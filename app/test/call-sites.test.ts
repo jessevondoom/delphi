@@ -38,9 +38,9 @@ test('spec 138a AC-5 answer and control commands are called only from Card.tsx a
     if (calls) answers.push(name);
     // The daemon's method is never named in the window: only the bridge's Rust side does.
     assert.ok(!/['"`](app\.approval_resolve|approval\.resolve|app\.task_cancel|app\.daemon_stop|daemon\.shutdown|app\.task_submit|app\.seat_release|task_submit|seat_release|app\.hello|app\.decision_get|app\.decision_resolve|app\.digest_answer|app\.digest_review|app\.council_start|app\.council_follow|app\.export|app\.notes_pin|digest\.act|app\.handoff_resume|app\.handoff_get|app\.handoff_list|app\.session_new|app\.session_context|app\.mission_open|app\.missions_list|app\.kb_save|drop_path)['"`]/.test(text), `${name} names a daemon method`);
-    // A control is the request the bridge knows as `task.cancel`, `daemon.stop`, `task.submit` or `seat.release` (D2).
+    // A control is the request the bridge knows as `task.cancel`, `daemon.stop` or `task.submit`; `seat.release` is gone (138a §13.2).
     if (/['"`](task\.cancel|daemon\.stop|task\.submit|seat\.release|council\.start|council\.follow)['"`]/.test(text)) controls.push(name);
-    // The claim of the driver seat (D2): the bridge's `drive`, by any name, or an `invoke` of the command.
+    // No claim of a driver seat anywhere (spec 138a §13.2 item 1, D4): no `drive` of the bridge, by any name, and no `invoke` of it.
     if (/\.\s*drive\s*\(|\[\s*['"`]drive['"`]\s*\]|invoke\s*(?:<[^>]*>)?\s*\(\s*['"`]drive['"`]/.test(text)) drives.push(name);
     // The Tauri internals are reached by the bridge's loader only.
     if (/__TAURI_INTERNALS__/.test(text)) assert.equal(name, 'bridge.ts', `${name} reaches the app's commands without the bridge`);
@@ -73,22 +73,13 @@ test('spec 138a AC-5 answer and control commands are called only from Card.tsx a
   assert.match(work, /const stop = \(id: string\) => \{[\s\S]{0,200}send\(\{ what: 'task\.cancel', arg \}\)/);
   assert.match(work, /const stopAll = \(\) => \{[\s\S]{0,200}send\(\{ what: 'task\.cancel', arg: \{ all: true \} \}\)/);
   assert.ok(!/['"`]daemon\.stop['"`]/.test(work), 'the Work view never stops the daemon');
-  // The composer (D2): a turn and the release are sent once each, from the acts its buttons run, through the frame's `send`; the claim
-  // of the seat is the bridge's `drive`, called from the composer alone (the bridge's own files are its plumbing).
+  // The composer (D4): a turn is sent once, from its send, through the frame's `send`; there is no seat to claim or release.
   assert.equal([...work.matchAll(/['"`]task\.submit['"`]/g)].length, 1);
-  assert.equal([...work.matchAll(/['"`]seat\.release['"`]/g)].length, 1);
-  assert.match(work, /submit: \(arg\) => send\(\{ what: 'task\.submit', arg \}\)/);
-  assert.match(work, /release: \(\) => send\(\{ what: 'seat\.release', arg: \{\} \}\)/);
-  assert.deepEqual(drives.filter((n) => !PLUMBING.includes(n)).sort(), ['screens/Work.tsx'], 'the seat is claimed from the composer alone');
-  assert.ok(drives.includes('bridge-app.ts'), 'the app\'s bridge invokes the claim');
-  assert.equal([...work.matchAll(/\.drive\(/g)].length, 1);
-  assert.match(work, /claim: \(take\) => bridge\.drive\(take\)/);
-  // `take` is sent from "Take over" alone: in the composer's acts (`work.ts`), the one claim with `true` is `takeOver`'s, and only
-  // the composer's buttons call them. Nothing else in the window holds the acts.
+  assert.equal([...all.map((f) => f.text).join('\n').matchAll(/['"`]seat\.release['"`]/g)].length, 0, 'no window file names `seat.release`');
+  assert.match(work, /submit\.current = send \? \(arg\) => send\(\{ what: 'task\.submit', arg \}\) : null;/);
+  assert.equal(drives.length, 0, `spec 138a AC-10: nothing in the window claims the driver seat: ${drives.join(', ')}`);
   const acts = code(readFileSync(new URL('../src/work.ts', import.meta.url), 'utf8'));
-  assert.equal([...acts.matchAll(/\.claim\(true\)/g)].length, 1);
-  assert.match(acts, /takeOver: \(mode: ComposerMode\) => \(mode === 'held' \|\| mode === 'lost' \? one\(\(\) => acts\(\)\.claim\(true\)\)/);
-  assert.equal([...acts.matchAll(/\.claim\(/g)].length, 3, 'a turn sent without the seat, Drive here, and Take over');
+  assert.ok(!/\.claim\(|takeOver|driveHere|release\(/.test(acts), 'the composer holds no seat act');
   // Teach Lesson (spec 151 §11.4, S9): one `task.submit`, in `sendTeach`, with what `teachArg` built (the orchestrator and the assembled
   // prompt) and nothing else; called from the teach box's Send handler alone. It never claims the seat and sends no other control.
   const team = all.find((f) => f.name === 'screens/Team.tsx')!.text;
@@ -99,10 +90,8 @@ test('spec 138a AC-5 answer and control commands are called only from Card.tsx a
   assert.ok(!/['"`](task\.cancel|daemon\.stop|seat\.release|council\.start|council\.follow)['"`]/.test(team), 'Teach Lesson sends no other control');
   const usesActs = all.filter((f) => /\bcomposer\(/.test(f.text)).map((f) => f.name).sort();
   assert.deepEqual(usesActs, ['screens/Work.tsx', 'work.ts']);
-  for (const [handler, act] of [['sendTurn', 'send'], ['driveHere', 'driveHere'], ['takeOver', 'takeOver'], ['release', 'release']]) {
-    assert.match(work, new RegExp(`const ${handler} = \\(\\) => run\\(ctl\\.current\\.${act}\\(mode`), handler);
-  }
-  assert.equal([...work.matchAll(/onClick=\{takeOver\}/g)].length, 1, 'one Take over button');
+  assert.match(work, /const sendTurn = \(\) => \{[\s\S]{0,80}ctl\.current\.send\(withCites\(typed, cites\)\)/);
+  assert.equal([...work.matchAll(/onClick=\{sendTurn\}/g)].length, 1, 'one Send button');
   // In the card view, the three calls are in the click handlers that the guard opens: a broker card's, a source card's (138b K1),
   // which sends only what `sourceAnswerArg` built from the card, the choice, the kind picked and the nonce, and a fetch card's (138b
   // K2), which sends only what `fetchAnswerArg` built from the card, the choice, the ticks and the nonce.

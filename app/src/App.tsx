@@ -386,9 +386,9 @@ export function App() {
             <div className="empty">{conn.detail}. Start Delphi in a terminal with <span className="mono">delphi chat</span>, and this window attaches by itself. Without a key paired from a terminal it only reads.</div>
           </main>
         ) : prefs.screen === 'activity' ? (
-          <Activity bridge={bridge} info={info} state={state} events={events} light={light} openCard={(id) => setCard(id)} conn={conn} cards={cards} now={readAt} send={send} onStopped={onStopped}
+          <Activity bridge={bridge} info={info} state={state} events={events} light={light} still={still.current} openCard={(id) => setCard(id)} conn={conn} cards={cards} now={readAt} send={send} onStopped={onStopped}
             work={<Work embedded bridge={bridge} state={state} cards={cards} sources={sources} fetches={fetches} openCard={(id) => setCard(id)} openFetch={(id) => setFetchCard(id)} openDecision={(id) => setDecision(id)} conn={conn} now={readAt} send={send} events={events} live={liveShown} onStopped={onStopped} />}
-            composer={<Composer bridge={bridge} conn={conn} send={send} events={events} onSent={onStopped} info={info} cites={cite.cites} uncite={cite.uncite} />} />
+            composer={<Composer bridge={bridge} conn={conn} send={send} onSent={onStopped} info={info} cites={cite.cites} uncite={cite.uncite} />} />
         ) : prefs.screen === 'work' ? (
           <Decisions state={state} info={info} light={light} cards={cards} sources={sources} fetches={fetches} owed={owedNow} owedNote={owedNote} opened={{ card, fetchCard, decision }} detail={opened}
             openCard={(id) => setCard(id)} openFetch={(id) => setFetchCard(id)} openDecision={(id) => setDecision(id)}

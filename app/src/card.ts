@@ -555,7 +555,7 @@ export function answeredElsewhere(events: Envelope[], id: string): { by: string;
 /** One choice as the daemon lists it. */
 export type DecisionChoice = { id: string; label: string; reversible: boolean };
 /** How the card is answered: `resolve` (`app.decision_resolve`, `answer`), `answer` (`app.digest_answer`, `answer`), `review`
- * (`app.digest_review`, `review` and the seat), or `source` (a source card, answered on its own card). */
+ * (`app.digest_review`, `review`), or `source` (a source card, answered on its own card). */
 export type DecideAct = 'resolve' | 'answer' | 'review' | 'source';
 export type DecisionView = {
   id: string; mission_id: string; source: 'raised' | 'digest'; kind: string; tier: string; title: string; requester: string; raised_at: string;
@@ -563,7 +563,7 @@ export type DecisionView = {
   /** Fields the hash covers that the card draws as they came: a raised decision's `related`, a digest pick's items, a source's counts. */
   related: string; items: string; evidence: string;
   payload_blake3: string;
-  act: DecideAct; grant: 'answer' | 'review'; seat: boolean; offered: string[];
+  act: DecideAct; grant: 'answer' | 'review'; offered: string[];
 };
 
 const DECISION_ID = /^(raised:[A-Za-z0-9_-]{1,64}|digest:[A-Za-z0-9._-]{1,128})$/;
@@ -598,7 +598,7 @@ export function decisionOf(reply: unknown): DecisionView | null {
     changes: Array.isArray(d.changes) ? d.changes.filter((c): c is string => typeof c === 'string') : [],
     recommendation: rec && str(rec.choice_id) ? { choice_id: str(rec.choice_id), why: str(rec.why) } : null,
     choices, related: jsonText(d.related), items: jsonText(d.items), evidence: jsonText(d.evidence), payload_blake3: str(d.payload_blake3),
-    act, grant: a.grant === 'review' ? 'review' : 'answer', seat: a.seat === true, offered,
+    act, grant: a.grant === 'review' ? 'review' : 'answer', offered,
   };
 }
 
@@ -641,7 +641,6 @@ export function decideWords(d: DecisionView, conn: Conn, kind: 'app' | 'fixture'
   if (d.act === 'source') return 'This is a source asking for your trust: answer it on its own card, from "Sources asking for your trust" in the Work view.';
   if (daemonLacks(conn, ACT_METHOD[d.act], d.grant)) return 'This daemon is older than the app and cannot take this answer from it: update this daemon (`delphi update`, then restart it). Until then, answer it in the console\'s decisions pane.';
   if (!(conn.grants ?? []).includes(d.grant)) return `This answer needs the \`${d.grant}\` grant, which this app's key does not hold. ${grantCommand(keyName, d.grant)} Until then, answer it in the console's decisions pane.`;
-  if (d.seat && conn.seat?.state !== 'driving') return 'This answer starts or changes work, so it needs the driver seat: press Drive here in the Work view, then come back. Until then, answer it in the console\'s decisions pane.';
   if (d.offered.length === 0) return 'The app offers none of this decision\'s choices: answer it in the console\'s decisions pane.';
   return '';
 }
@@ -656,8 +655,7 @@ const DECIDE_REFUSALS: [RegExp, string][] = [
   [/^(?:the (?:decision|digest item) changed since you looked at it; open it again|the accept-all card changed, or does not take that answer; open it again)$/, 'Refused: the decision changed since this card was drawn, or does not take that answer. Go back and open it again.'],
   [/^(?:no outstanding decision `(?:raised|digest):[A-Za-z0-9._:-]{1,140}`|no digest item is waiting|that digest item is not the one waiting now; open what is waiting again|that accept-all card is not open|that card was left for now; it is not waiting)$/, 'Refused: this decision is no longer waiting (it was answered, or the digest moved on).'],
   [/^(?:`choice_id` is not one of this decision's choices|from the app this digest item takes [a-z ]{1,40}; its other choices are the console's)$/, 'Refused: this decision does not take that answer from the app.'],
-  [/^(?:this digest item acts when answered: it is answered with `app\.digest_review`, which needs the `review` grant and the driver seat|this digest item only records a reading: it is answered with `app\.digest_answer`)$/, 'Refused: this digest item is answered by the other method; go back and open it again.'],
-  [/^(?:this app does not hold the driver seat: press Drive here in the Work view first|`app\.digest_review` needs the driver seat: claim it with `driver` in `app\.hello`|another client holds the driver seat(?: now)?)$/, 'Refused: this answer needs the driver seat. Press Drive here in the Work view, then answer again.'],
+  [/^(?:this digest item acts when answered: it is answered with `app\.digest_review`, which needs the `review` grant(?: and the driver seat)?|this digest item only records a reading: it is answered with `app\.digest_answer`)$/, 'Refused: this digest item is answered by the other method; go back and open it again.'],
   [/^(?:`app\.digest_review` needs the `review` grant, which this key does not hold|this key no longer holds `review`|this app's key does not hold `review`: [^\n]{0,200})$/, "Refused: this app's key does not hold `review`."],
 ];
 

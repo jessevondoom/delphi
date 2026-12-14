@@ -375,7 +375,7 @@ mod tests {
     }
 
     fn started(svc: &EngineService) -> bool {
-        svc.aborts.lock().unwrap().contains_key("t_0001")
+        svc.aborts.lock().unwrap().keys().any(|(_, t)| t == "t_0001")
     }
 
     /// Red-team re-reads of #1129, P1 (1) and (2): while the record is pending the ids ARE reserved; a caller dropped then does not cut
@@ -454,7 +454,7 @@ mod tests {
         assert_eq!(act(&svc, "app.recovery_resume", json!({"payload_blake3": hash, "task_ids": ["t_0001", "t_0002"]})).await.unwrap_err().message, BANNER_CHANGED);
         assert_eq!(svc.recovery.lock().unwrap().get(&f.m.id).unwrap().resumed, before, "nothing marked");
         assert!(events_of(&f, "recovery.resumed").is_empty());
-        assert!(!svc.running.lock().unwrap().contains_key("t_0001"), "nothing started for the app");
+        assert!(!svc.running.lock().unwrap().keys().any(|(_, t)| t == "t_0001"), "nothing started for the app");
         // Drawn again: the one task left, resumed whole.
         let hash = call(&svc, Scope::App, "session.snapshot", json!({})).await.unwrap()["recovery"]["recovery_blake3"].as_str().unwrap().to_string();
         assert_eq!(act(&svc, "app.recovery_resume", json!({"payload_blake3": hash, "task_ids": ["t_0001"]})).await.unwrap()["resumed"], json!(["t_0001"]));

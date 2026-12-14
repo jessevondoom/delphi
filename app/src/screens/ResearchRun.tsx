@@ -5,7 +5,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Bridge } from '../bridge.ts';
 import { escapeHidden } from '../inert.ts';
-import { ageWords, askRequest, askSeatWords, cancelRequest, researchCannot, researchRefused, RUN_ROWS, runsOf, type Run } from '../research.ts';
+import { ageWords, askRequest, cancelRequest, researchCannot, researchRefused, RUN_ROWS, runsOf, type Run } from '../research.ts';
 import type { Request } from '../requests.ts';
 import type { Conn } from '../types.ts';
 
@@ -126,7 +126,7 @@ export function useResearch(bridge: Bridge | null, conn: Conn | null, send?: (r:
     busy,
     ask: (typed) => {
       const n = now.current;
-      if (n.cannot || askSeatWords(n.conn)) return setSaid(n.cannot || askSeatWords(n.conn));
+      if (n.cannot) return setSaid(n.cannot);
       act(askRequest(typed), 'ask', 'Asked: the run appears under Running research.');
     },
     cancel: (runId) => {
@@ -140,25 +140,23 @@ export function useResearch(bridge: Bridge | null, conn: Conn | null, send?: (r:
 
 /** "Research this", beside the search: a button, or in its place a notice of the same size (H3). */
 export function ResearchThis({ r, conn, typed }: { r: ResearchState; conn: Conn | null; typed: string }) {
-  const seat = askSeatWords(conn);
-  const why = r.cannot || seat;
+  const why = r.cannot;
   return (
     <span className="research-this">
       {r.cannot ? <span className="notice research-hold" role="status" title={escapeHidden(r.cannot)}>{escapeHidden(r.cannot)}</span>
-        : <button type="button" className="btn" disabled={!!seat || !askRequest(typed) || !!r.busy} title={why || undefined} onClick={() => r.ask(typed)}>{r.busy === 'ask' ? 'Asking…' : 'Research this'}</button>}
+        : <button type="button" className="btn" disabled={!askRequest(typed) || !!r.busy} title={why || undefined} onClick={() => r.ask(typed)}>{r.busy === 'ask' ? 'Asking…' : 'Research this'}</button>}
     </span>
   );
 }
 
 /** The running research: `RUN_ROWS` rows always, each a run with its Cancel, or a placeholder; then one status line. */
 export function RunningResearch({ r, conn }: { r: ResearchState; conn: Conn | null }) {
-  const seat = r.cannot ? '' : askSeatWords(conn);
   const rows = Array.from({ length: RUN_ROWS }, (_, i) => (r.cannot ? null : r.runs?.[i] ?? null));
   const empty = r.cannot ? '—' : r.runs === null ? '…' : r.runs.length === 0 ? 'No research is running.' : '';
-  const status = escapeHidden(r.cannot || r.said || seat);
+  const status = escapeHidden(r.cannot || r.said);
   return (
     <section className="stack" style={{ gap: 8 }} aria-label="Running research">
-      <div className="head-row"><h2 className="caps">Running research</h2><span className="rel-time">a new question needs the driver seat; a Cancel does not</span></div>
+      <div className="head-row"><h2 className="caps">Running research</h2><span className="rel-time">a new question starts a run; Cancel stops one</span></div>
       <div className="card running-research">
         {rows.map((run, i) => (
           <div key={i} className="setting-row run-row">

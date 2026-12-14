@@ -2,7 +2,7 @@
 import { MARK_ROLES } from './avatar.ts';
 import { sourceWords, type DocRow } from './kb.ts';
 import type { Conn, OState } from './types.ts';
-import { composerMode, noControlWords, PROMPT_MAX, seatLine } from './work.ts';
+import { canControl, noControlWords, PROMPT_MAX } from './work.ts';
 import { roster } from './view.ts';
 import { tokenWords } from './daemons.ts';
 import { escapeHidden } from './inert.ts';
@@ -164,17 +164,14 @@ export function teachArg(roles: string[], typed: string, named: string[]): { tar
 }
 
 /**
- * Why Send cannot be pressed, or `''` when it can (§11.4): sample data, no daemon or no `control`, the orchestrator not interactive,
- * or the driver seat not held by this app. Pressing Send never claims the seat: the composer in Chat does that.
+ * Why Send cannot be pressed, or `''` when it can (§11.4): sample data, no daemon or no `control`, or the orchestrator not interactive.
+ * No seat: the app never drives (spec 138a §13.2 item 1).
  */
 export function teachCannot(conn: Conn | null, kind: 'app' | 'fixture' | null, interactive: string[], who: string): string {
   if (kind === 'fixture') return 'Sample data: there is no daemon to send a teach request to.';
   if (kind !== 'app') return 'Not attached to a daemon.';
-  const mode = composerMode(conn);
-  if (mode === 'none') return noControlWords(conn);
+  if (!canControl(conn)) return noControlWords(conn);
   if (!interactive.includes(TEACH_TARGET)) return `${who} is not an interactive role in this workspace, so a teach request cannot be routed: add \`orchestrator\` to \`[agents] interactive\` in config.toml.`;
-  if (mode === 'reader') return `Sending to ${who} needs the driver seat: press Drive here in Chat's composer, then come back.`;
-  if (mode !== 'driving') return seatLine(conn);
   return '';
 }
 

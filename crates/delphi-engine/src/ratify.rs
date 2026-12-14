@@ -276,6 +276,64 @@ pub fn list(home: &Path, ws_dir: &Path) -> Vec<Proposal> {
     out
 }
 
+/// What the pin of `config.toml` says about it (`specs/154` §4.2, "what clean means"), read strictly: the strict form of the check
+/// [`list`] makes for `config.toml#access`, for a caller that must not take an unreadable state for "nothing pending".
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ConfigPin {
+    /// The pin of `config.toml#access`, when there is one.
+    pub pin: Option<String>,
+    /// The ratified copy (empty when nothing is pinned); its hash is the pin.
+    pub copy: String,
+    /// Why the file is not clean: another change waits for `/ratify`. `None`: clean.
+    pub pending: Option<&'static str>,
+}
+
+/// The state of `config.toml`'s pin against `live`, the file's bytes as the caller read them (`None`: the file does not exist).
+/// Clean when nothing is pinned and there is no file, or when the file's pinned projection has the pin's hash. A pending
+/// proposal, a pin with no file, or a file with no pin is another change pending. An unreadable lock, or a ratified copy that is
+/// missing or does not match its pin, is an error, never "nothing pending".
+pub fn config_state(home: &Path, ws_dir: &Path, live: Option<&str>) -> Result<ConfigPin, String> {
+    let l = layout(home, ws_dir, Scope::Workspace);
+    let lockfile = lock::read(&l.lock)?;
+    let pin = lockfile.files.get(CONFIG_KEY).cloned();
+    let copy = match &pin {
+        None => String::new(),
+        Some(p) => {
+            let path = l.ratified.join(CONFIG_COPY);
+            let c = fs::read_to_string(&path).map_err(|e| format!("reading the ratified copy {}: {e}", path.display()))?;
+            if &hash(c.as_bytes()) != p {
+                return Err(format!("the ratified copy {} does not match its pin in {}", path.display(), l.lock.display()));
+            }
+            c
+        }
+    };
+    let pending = match (live, &pin) {
+        (None, None) => None,
+        (None, Some(_)) => Some("config.toml is missing, but settings are ratified for it"),
+        (Some(_), None) => Some("config.toml has settings that were never ratified"),
+        (Some(t), Some(p)) if &hash(access_blocks(t).as_bytes()) == p => None,
+        (Some(_), Some(_)) => Some("config.toml has changes waiting for /ratify"),
+    };
+    Ok(ConfigPin { pin, copy, pending })
+}
+
+#[cfg(test)]
+thread_local! {
+    /// A fault injected inside [`apply`], after the ratified copy is written and before the lock is (`specs/154` AC-S1c).
+    static FAULT_BEFORE_LOCK: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Put the ratified copy at `path` back as it was (`None`: there was none). Used when the lock could not be written after it.
+fn restore_copy(path: &Path, before: Option<Vec<u8>>) -> Result<(), String> {
+    match before {
+        Some(b) => lock::write_atomic(path, &b).map_err(|e| e.to_string()),
+        None => match fs::remove_file(path) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e.to_string()),
+            _ => Ok(()),
+        },
+    }
+}
+
 fn find(home: &Path, ws_dir: &Path, id: &str) -> Result<Proposal, RatifyError> {
     list(home, ws_dir).into_iter().find(|p| p.id == id).ok_or_else(|| RatifyError::NoSuchProposal(id.to_string()))
 }
@@ -292,6 +350,9 @@ pub fn apply(home: &Path, ws_dir: &Path, id: &str, expected_blake3: &str) -> Res
         // Re-check under the lock: the file may have changed since `find`.
         let p = find(home, ws_dir, id)?;
         let mut lockfile: LockFile = lock::read(&l.lock).map_err(RatifyError::Io)?;
+        // All or nothing (`specs/154` §4.2): the copy written here is put back if the lock cannot be written after it, so a failed
+        // ratification never leaves trusted state changed.
+        let mut written: Option<(PathBuf, Option<Vec<u8>>)> = None;
         let new_pin = match p.kind {
             Kind::ConfigAccess => {
                 let blocks = access_blocks(&read_text(&ws_dir.join("config.toml")));
@@ -299,7 +360,9 @@ pub fn apply(home: &Path, ws_dir: &Path, id: &str, expected_blake3: &str) -> Res
                 if h != expected_blake3 {
                     return Err(RatifyError::Stale { reviewed: expected_blake3.into(), now: h });
                 }
-                lock::write_atomic(&l.ratified.join(CONFIG_COPY), blocks.as_bytes()).map_err(io)?;
+                let copy = l.ratified.join(CONFIG_COPY);
+                written = Some((copy.clone(), fs::read(&copy).ok()));
+                lock::write_atomic(&copy, blocks.as_bytes()).map_err(io)?;
                 lockfile.files.insert(CONFIG_KEY.into(), h.clone());
                 h
             }
@@ -311,7 +374,9 @@ pub fn apply(home: &Path, ws_dir: &Path, id: &str, expected_blake3: &str) -> Res
                     return Err(RatifyError::Stale { reviewed: expected_blake3.into(), now: h });
                 }
                 if p.kind != Kind::SpecApproval {
-                    lock::write_atomic(&l.ratified.join(&p.logical), &bytes).map_err(io)?;
+                    let copy = l.ratified.join(&p.logical);
+                    written = Some((copy.clone(), fs::read(&copy).ok()));
+                    lock::write_atomic(&copy, &bytes).map_err(io)?;
                 }
                 lockfile.files.insert(p.logical.clone(), h.clone());
                 h
@@ -320,12 +385,25 @@ pub fn apply(home: &Path, ws_dir: &Path, id: &str, expected_blake3: &str) -> Res
                 if p.ratified_blake3.as_deref() != Some(expected_blake3) {
                     return Err(RatifyError::Stale { reviewed: expected_blake3.into(), now: p.ratified_blake3.unwrap_or_default() });
                 }
-                let _ = fs::remove_file(l.ratified.join(&p.logical));
+                let copy = l.ratified.join(&p.logical);
+                written = Some((copy.clone(), fs::read(&copy).ok()));
+                let _ = fs::remove_file(&copy);
                 lockfile.files.remove(&p.logical);
                 String::new()
             }
         };
-        lock::write(&l.lock, &lockfile).map_err(io)?;
+        #[cfg(test)]
+        let fault = FAULT_BEFORE_LOCK.with(|f| f.get());
+        #[cfg(not(test))]
+        let fault = false;
+        let wrote = if fault { Err(std::io::Error::other("a fault injected before the lock is written")) } else { lock::write(&l.lock, &lockfile) };
+        if let Err(e) = wrote {
+            let undo = written.map(|(path, before)| restore_copy(&path, before)).unwrap_or(Ok(()));
+            return Err(RatifyError::Io(match undo {
+                Ok(()) => format!("{e}; the earlier ratified copy and lock are in place"),
+                Err(u) => format!("{e}; putting the earlier ratified copy back also failed ({u}): the copy no longer matches the lock, so nothing it holds is served until you ratify again"),
+            }));
+        }
         Ok(new_pin)
     })
     .map_err(io)?
@@ -407,6 +485,10 @@ pub fn reject(home: &Path, ws_dir: &Path, id: &str, expected_blake3: &str) -> Re
 /// wrong with the workspace and a person should look before more is added to it).
 pub fn add_connector(ws_dir: &Path, name: &str, entry: &toml::value::Table) -> Result<(), String> {
     let (lock_path, ratified, guard) = (ws_dir.join("local/ratified.lock"), ws_dir.join("local/ratified").join(CONFIG_COPY), ws_dir.join("locks/ratify.lock"));
+    // The registry locks first, then ratify's own guard: every caller takes them in that order (`specs/154` §4.2), so this cannot
+    // deadlock with `delphi bridge setup`, which holds the config lock through its ratification. They are held from the read of the
+    // live file to its write, so this cannot undo a relink's change to the project list (`specs/058` §23.2 R6).
+    let _registries = delphi_core::registry_lock::lock_registries(ws_dir)?;
     lock::with_lock(&guard, || -> Result<(), String> {
         let mut lockfile = lock::read(&lock_path)?;
         let old = read_text(&ratified);
@@ -415,9 +497,6 @@ pub fn add_connector(ws_dir: &Path, name: &str, entry: &toml::value::Table) -> R
         }
         let taken = |text: &str| toml::from_str::<toml::Value>(text).ok().and_then(|v| v.get("connectors").and_then(|c| c.get(name)).cloned()).is_some();
         let live_path = ws_dir.join("config.toml");
-        // The registry locks from the read of the live file to its write, so this cannot undo a relink's change to the project
-        // list (`specs/058` §23.2 R6). Ratify's own lock is taken first; nothing takes them the other way round.
-        let _registries = delphi_core::registry_lock::lock_registries(ws_dir)?;
         let live = read_text(&live_path);
         if taken(&old) || taken(&live) {
             return Err(format!("a connector named `{}` already exists; remove it from config.toml and ratify that first", name));
@@ -579,6 +658,61 @@ mod tests {
         apply(&ws.home, &ws.dir, &p.id, p.live_blake3.as_ref().unwrap()).unwrap();
         assert!(fs::read_to_string(ws.home.join("operator/ratified/heuristics.md")).unwrap().contains("be verbose"));
         assert_eq!(lock::read(&ws.home.join("operator/ratified.lock")).unwrap().files["heuristics.md"], hash(&fs::read(ws.home.join("operator/heuristics.md")).unwrap()));
+    }
+
+    /// specs/154 AC-S1c "Apply failure leaves trust unchanged" and "Between the two publications": a fault injected in the real
+    /// `apply`, after the ratified copy is written and before the lock is, leaves the earlier copy and lock in place, so the daemon
+    /// (and a restart, which reads the same files) serves the earlier pair; the change stays pending. A crash at that point (the copy
+    /// written, the lock not) serves nothing of the access tables, never the candidate.
+    #[test]
+    fn spec_154_ac_s1c_apply_failure_leaves_trust_unchanged_and_readers_see_one_committed_generation() {
+        let (_t, ws) = fixture();
+        let (copy, lockp) = (ws.dir.join("local/ratified").join(CONFIG_COPY), ws.dir.join("local/ratified.lock"));
+        let (copy_before, lock_before) = (fs::read(&copy).unwrap(), fs::read(&lockp).unwrap());
+        let cand = "[[endpoints]]\nid = \"direct\"\nfamily = \"claude\"\npath = \"api\"\ncredential = \"env:K\"\n[bridge.claude]\ncredential = \"keychain:bridge-claude-0badf00d\"\n";
+        fs::write(ws.dir.join("config.toml"), cand).unwrap();
+        let p = list(&ws.home, &ws.dir).into_iter().find(|p| p.kind == Kind::ConfigAccess).unwrap();
+        FAULT_BEFORE_LOCK.with(|f| f.set(true));
+        let e = apply(&ws.home, &ws.dir, &p.id, p.live_blake3.as_ref().unwrap()).unwrap_err();
+        FAULT_BEFORE_LOCK.with(|f| f.set(false));
+        assert!(e.to_string().contains("earlier ratified copy and lock are in place"), "{e}");
+        assert_eq!((fs::read(&copy).unwrap(), fs::read(&lockp).unwrap()), (copy_before.clone(), lock_before.clone()), "trusted state unchanged");
+        let served = |dir: &Path| delphi_adapter::config::Config::parse(&crate::boot::effective_config(dir, cand).unwrap().0).unwrap();
+        let cfg = served(&ws.dir);
+        assert_eq!((cfg.bridge.claude_credential.as_deref(), cfg.endpoints.len()), (None, 1), "the earlier pair is served");
+        assert!(list(&ws.home, &ws.dir).iter().any(|p| p.kind == Kind::ConfigAccess), "still pending");
+        // A crash between the two writes: the candidate copy, the earlier lock. Readers check the pair: nothing of the access tables
+        // is served, never the candidate; `config_state` refuses to call it clean.
+        fs::write(&copy, access_blocks(cand)).unwrap();
+        let cfg = served(&ws.dir);
+        assert_eq!((cfg.bridge.claude_credential.as_deref(), cfg.endpoints.len()), (None, 0), "the candidate is never served");
+        assert!(config_state(&ws.home, &ws.dir, Some(cand)).unwrap_err().contains("does not match its pin"));
+        // And the ratification goes through once the fault is gone.
+        fs::write(&copy, &copy_before).unwrap();
+        apply(&ws.home, &ws.dir, &p.id, p.live_blake3.as_ref().unwrap()).unwrap();
+        assert_eq!(served(&ws.dir).bridge.claude_credential.as_deref(), Some("keychain:bridge-claude-0badf00d"));
+    }
+
+    /// specs/154 §4.2 "what clean means": `config_state` agrees with `list` on a pending change, and is strict where `list` is
+    /// silent: a pin with no file and a file with no pin are pending, an unreadable lock is an error.
+    #[test]
+    fn spec_154_config_state_is_the_strict_form_of_lists_config_check() {
+        let (_t, ws) = fixture();
+        let live = fs::read_to_string(ws.dir.join("config.toml")).unwrap();
+        let st = config_state(&ws.home, &ws.dir, Some(&live)).unwrap();
+        assert_eq!((st.pending, st.pin.as_deref() == Some(hash(st.copy.as_bytes()).as_str())), (None, true));
+        let edited = format!("{live}[access]\nallowed_endpoints = [\"direct\"]\n");
+        assert!(config_state(&ws.home, &ws.dir, Some(&edited)).unwrap().pending.is_some());
+        fs::write(ws.dir.join("config.toml"), &edited).unwrap();
+        assert!(list(&ws.home, &ws.dir).iter().any(|p| p.kind == Kind::ConfigAccess), "list agrees");
+        assert!(config_state(&ws.home, &ws.dir, None).unwrap().pending.is_some(), "a pin with no file");
+        let mut l = lock::read(&ws.dir.join("local/ratified.lock")).unwrap();
+        l.files.remove(CONFIG_KEY);
+        lock::write(&ws.dir.join("local/ratified.lock"), &l).unwrap();
+        assert_eq!(config_state(&ws.home, &ws.dir, None).unwrap().pending, None, "no file, no pin: clean");
+        assert!(config_state(&ws.home, &ws.dir, Some("")).unwrap().pending.is_some(), "a file with no pin");
+        fs::write(ws.dir.join("local/ratified.lock"), "not json").unwrap();
+        assert!(config_state(&ws.home, &ws.dir, None).is_err(), "an unreadable lock is an error");
     }
 
     #[test]

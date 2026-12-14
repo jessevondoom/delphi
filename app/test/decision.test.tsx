@@ -1,6 +1,6 @@
 // Spec 138b P2 (AC-7, AC-17, AC-24): the generic decision card and the Council's start and follow. Pure parts: what the card is drawn
 // from, what an answer carries (ids, the daemon's hash, a choice id and a typed line; never a label), what stands between the window and
-// answering (the grant, the seat, an older daemon, `private`), and the daemon's refusals in this app's words.
+// answering (the grant, an older daemon, `private`), and the daemon's refusals in this app's words.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createElement } from 'react';
@@ -48,7 +48,7 @@ test('spec 138b AC-7 an answer is ids, the hash, a choice id and a typed line: n
   assert.deepEqual(decisionNonceItem(d), { id: 'raised:rd_001', hash: H, of: 'decision', mission: 'm-tides' });
 });
 
-test('spec 138b AC-7 and AC-2 what stands between the window and answering: the grant, the seat, an older daemon, a source card', () => {
+test('spec 138b AC-7 and AC-2 what stands between the window and answering: the grant, an older daemon, a source card (no seat, 138a AC-10)', () => {
   const d = decisionOf(reply())!;
   assert.equal(decideWords(d, base, 'app', base.paired), '');
   assert.match(decideWords(d, { ...base, grants: ['read', 'private'] }, 'app', base.paired), /needs the `answer` grant[\s\S]*delphi app grant 'app-0a1b2c' answer/);
@@ -56,9 +56,9 @@ test('spec 138b AC-7 and AC-2 what stands between the window and answering: the 
   assert.match(decideWords(d, base, 'fixture'), /Sample data/);
   const review = decisionOf(reply({ id: 'digest:accept-all-x', kind: 'accept_all', choices: [{ id: 'skip', label: 'Leave' }] }, { act: 'review', grant: 'review', seat: true, choices: ['skip'] }))!;
   const reviewer = { ...base, grants: ['read', 'review', 'private', 'control'], methods: ['digest.review'] };
-  assert.match(decideWords(review, reviewer, 'app', base.paired), /driver seat/);
-  assert.equal(decideWords(review, { ...reviewer, seat: { state: 'driving', holder: '', since: '' } }, 'app', base.paired), '');
-  assert.match(decideWords(review, { ...reviewer, grants: ['read', 'private'], seat: { state: 'driving', holder: '', since: '' } }, 'app', base.paired), /`review` grant/);
+  // Spec 138a §13.2 item 3: a digest review needs its grant and no seat.
+  assert.equal(decideWords(review, reviewer, 'app', base.paired), '');
+  assert.match(decideWords(review, { ...reviewer, grants: ['read', 'private'] }, 'app', base.paired), /`review` grant/);
   assert.match(decideWords(decisionOf(reply({ kind: 'source' }, { act: 'source', choices: [] }))!, base, 'app'), /its own card/);
   // A key name not of the daemon's form never goes into a command.
   assert.equal(grantCommand('x; rm -rf ~', 'review'), '`delphi app list` in a terminal names this key, and `delphi app grant <name> review` gives it.');
@@ -108,8 +108,8 @@ test('spec 138b P2 a Council is started with the typed proposition and a tier, a
   assert.deepEqual(councilFollow('t_0001', H, 2, false, 'n1'), { what: 'council.follow', arg: { council_id: 't_0001', verdict_blake3: H, option: 2, nonce: 'n1' } });
   assert.deepEqual(councilFollow('t_0001', H, null, true), { what: 'council.follow', arg: { council_id: 't_0001', verdict_blake3: H, again: true } });
   const ctl: Conn = { ...base, grants: ['read', 'control'], methods: ['council.start', 'council.follow'] };
-  assert.match(councilWords(ctl, true, false), /driver seat/);
-  assert.equal(councilWords({ ...ctl, seat: { state: 'driving', holder: '', since: '' } }, true, false), '');
+  // Spec 138a §13.2 item 3: starting or following a Council needs `control` and no seat.
+  assert.equal(councilWords(ctl, true, false), '');
   assert.match(councilWords({ ...ctl, methods: [] }, true, false), /must be updated/);
   assert.match(councilWords({ ...ctl, grants: ['read'] }, true, false), /does not hold `control`/);
   // A refusal that names a ruling's options (an agent's words) is shown as this app's words, never with them.
@@ -117,7 +117,7 @@ test('spec 138b P2 a Council is started with the typed proposition and a tier, a
   assert.ok(!r.words.includes('<img') && !r.words.includes('Hold'), r.words);
   assert.ok(councilRefused(new Error('those steps were already started (see the task list); `/follow again` starts them again')).again);
   // The follow buttons carry numbers only.
-  const driving = { ...ctl, seat: { state: 'driving' as const, holder: '', since: '' } };
+  const driving = ctl;
   const html = renderToStaticMarkup(createElement(CouncilFollow, { council: 't_0001', verdict: H, options: 2, conn: driving, send: async () => ({}) }));
   assert.deepEqual([...html.matchAll(/<button[^>]*>([^<]*)<\/button>/g)].map((m) => m[1]), ['Follow option 1', 'Follow option 2']);
   // Drawn, the buttons wait for the bridge's nonce and the 500 ms guard (red-team read of #1068).
