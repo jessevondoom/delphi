@@ -289,12 +289,24 @@ impl Topic {
     }
 
     /// One step of a run: read the record, change it, and put it back whole (§2.4).
+    ///
+    /// A record that was public and is private after the step raises the app cache's forget epoch once (`specs/138a` erratum E2, fix F1):
+    /// the record is a row an app may hold. The counter is the workspace's, `<root>/local`, for a topic of the workspace; a registered
+    /// project's topic names no workspace, so its change raises none (stated in the K1 tracker entry).
     fn update(&self, f: impl FnOnce(&mut Value)) -> Result<(), String> {
         let _g = WRITE.lock().unwrap_or_else(|e| e.into_inner());
         let mut rec = self.read()?;
+        let was_public = rec["private"] == false;
         f(&mut rec);
         rec["updated"] = json!(now());
-        self.write(&rec)
+        self.write(&rec)?;
+        if was_public && rec["private"] != false && !rec["project"].is_string() {
+            // `<root>/research/topics/<id>`
+            if let Some(root) = self.dir.ancestors().nth(3) {
+                crate::app_cache::raise_or_log(&crate::app_cache::ws_dir(root), crate::app_cache::Trigger::MadePrivate);
+            }
+        }
+        Ok(())
     }
 
     fn push(rec: &mut Value, list: &str, item: Value) {

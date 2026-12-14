@@ -210,3 +210,41 @@ fn spec_138a_ac_21_approval_cards_of_a_private_read_task_are_flagged() {
     super::flag_rows(ws, Some("m2"), &mut labelled);
     assert_eq!(labelled["rows"][0]["cache_private"], true);
 }
+
+/// Erratum 138a-E2, fix F1: a host recapture that replaces a source's text raises the library's counter once; the first capture and a
+/// revisit of the same text do not.
+#[test]
+fn spec_138a_ac_23_a_host_recapture_that_replaces_a_source_raises_the_forget_epoch() {
+    let fx = Fx::new();
+    let lib_dir = library_dir(&fx.home);
+    let lib = Library::in_home(&fx.home).with_workspace(&fx.ws);
+    let url = "https://example.org/harbour";
+    let handed = |words: &str| crate::library::capture::Handed { id: crate::library::source_id(url), url: Some(url.into()), locator: url.into(), kind: "web".into(), retrieved: "2026-12-14T00:00:00Z".into(), raw: words.as_bytes().to_vec(), media_type: "text/plain".into(), captured_by: "host:t/m".into(), keep: "local_text".into(), ..Default::default() };
+    lib.add_handed(&handed("The tide turns twice a day in the bay."), &Budgets::default()).unwrap();
+    assert_eq!(epoch_at(&lib_dir).0, 0, "a first capture changes no row an app holds");
+    lib.add_handed(&handed("The tide turns twice a day in the bay."), &Budgets::default()).unwrap();
+    assert_eq!(epoch_at(&lib_dir).0, 0, "a revisit of the same text changes nothing");
+    let s = lib.add_handed(&handed("The tide turns once a day in the bay."), &Budgets::default()).unwrap();
+    assert!(matches!(s.outcome, crate::library::Outcome::NewVersion(2)), "{:?}", s.outcome);
+    assert_eq!(epoch_at(&lib_dir), (1, Trigger::Replaced.as_str().to_string()), "one raise for the recapture");
+    assert_eq!(served(&fx.home, &fx.ws), json!(1));
+}
+
+/// Erratum 138a-E2, fix F1: a research record made private after it was written raises the workspace's counter once; a write that leaves
+/// it public, or one to a record already private, does not.
+#[test]
+fn spec_138a_ac_23_a_research_record_made_private_raises_the_forget_epoch_and_an_unrelated_write_does_not() {
+    use crate::research_record::{Asker, Begin, Topic};
+    let fx = Fx::new();
+    let ws_d = ws_dir(&fx.ws);
+    let t = Topic::begin(&fx.ws, &Begin { question: "Why do estuary tides lag?", asked_by: Asker::host("host:t/m"), project: None, depth: delphi_core::research::Depth::Quick, run_id: "r-1" }).unwrap();
+    t.host_search("r-1", "web", "estuary tide lag").unwrap();
+    assert_eq!(epoch_at(&ws_d).0, 0, "a public record written again changes nothing an app must forget");
+    t.private_source("r-1", "private-0123456789abcdef", "internal").unwrap();
+    assert_eq!(t.read().unwrap()["private"], true);
+    assert_eq!(epoch_at(&ws_d), (1, Trigger::MadePrivate.as_str().to_string()), "made private after capture");
+    t.private_source("r-1", "private-fedcba9876543210", "internal").unwrap();
+    t.host_search("r-1", "web", "tide gauge").unwrap();
+    assert_eq!(epoch_at(&ws_d).0, 1, "already private: no second raise");
+    assert_eq!(served(&fx.home, &fx.ws), json!(1));
+}
