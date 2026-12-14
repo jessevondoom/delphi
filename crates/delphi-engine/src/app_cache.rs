@@ -9,6 +9,10 @@
 //!   epoch served is their sum, so it rises when either does and never goes back. A counter file that exists and cannot be read makes
 //!   the epoch served `null` ([`served`]): the app then has no epoch to trust and wipes (fail closed). Raising over a damaged file
 //!   starts again from the Unix time in seconds, above any count it can have reached.
+//! * **The store id** (erratum 138a-E2, §14.8 items 9 and 13, fix F2). Each counter file also holds a random id of the store it counts,
+//!   made by the first raise that finds no file, a damaged one or one without an id, and kept by every raise after it. The daemon
+//!   serves both ids beside the epoch as `forget_epoch_store` ([`served_store`]); the app wipes when it differs from the cached one. A
+//!   counter deleted and counted again from zero therefore never matches an epoch an app cached, even at the same value.
 //! * **A raise is locked across processes** (`flock` on a sibling `.lock` file), because the operator's terminal commands
 //!   (`delphi sources purge`, `delphi history purge`) raise it from a process other than the daemon: two raises never write the same
 //!   value. A raise that cannot be written is reported to the caller's log line only; it never stops the forget itself.
@@ -85,6 +89,35 @@ pub fn served(home: &Path, ws: &Path) -> Value {
     }
 }
 
+/// The store id kept in `dir` (fix F2): `Some("")` when there is no counter yet or it was written before ids were (the next raise makes
+/// one), `None` when the file exists and cannot be read.
+pub fn read_store(dir: &Path) -> Option<String> {
+    match std::fs::read(dir.join(EPOCH_FILE)) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Some(String::new()),
+        Err(_) => None,
+        Ok(b) => {
+            let v = serde_json::from_slice::<Value>(&b).ok()?;
+            v["epoch"].as_u64()?;
+            Some(v["store"].as_str().filter(|s| store_form(s)).unwrap_or("").to_string())
+        }
+    }
+}
+
+/// A store id: 16 random bytes as 32 lowercase hex digits.
+fn store_form(s: &str) -> bool {
+    s.len() == 32 && s.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+}
+
+/// The store ids `observe.state` serves beside the epoch as `forget_epoch_store` (fix F2): `<workspace's id>:<library's id>`, an id
+/// empty where its counter has none yet, or `null` when either counter cannot be read. The app wipes its cache of the workspace when
+/// this differs from the one it cached, so a counter that was deleted and counted again is never taken for the one it replaced.
+pub fn served_store(home: &Path, ws: &Path) -> Value {
+    match (read_store(&ws_dir(ws)), read_store(&library_dir(home))) {
+        (Some(a), Some(b)) => json!(format!("{a}:{b}")),
+        _ => Value::Null,
+    }
+}
+
 struct Lock(#[allow(dead_code)] std::fs::File);
 
 fn lock(dir: &Path) -> Result<Lock, String> {
@@ -116,7 +149,12 @@ pub fn raise(dir: &Path, why: Trigger) -> Result<u64, String> {
         // A damaged counter starts again above any count it can have reached, so the epoch served never goes back.
         None => std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs()).saturating_add(1),
     };
-    let body = json!({"epoch": next, "last": why.as_str(), "at": delphi_core::time::now_rfc3339()});
+    // Fix F2: the store's id is kept across raises; a new counter, a damaged one or one written before ids were gets a new one.
+    let store = match read_store(dir).filter(|s| !s.is_empty()) {
+        Some(s) => s,
+        None => crate::bridge::random_hex(16).map_err(|e| format!("the forget epoch's store id could not be made: {e}"))?,
+    };
+    let body = json!({"epoch": next, "store": store, "last": why.as_str(), "at": delphi_core::time::now_rfc3339()});
     let tmp = dir.join(format!("{EPOCH_FILE}.{}.tmp", std::process::id()));
     std::fs::write(&tmp, body.to_string()).map_err(|e| format!("the forget epoch could not be written: {e}"))?;
     std::fs::rename(&tmp, dir.join(EPOCH_FILE)).map_err(|e| format!("the forget epoch could not be written: {e}"))?;
@@ -205,7 +243,7 @@ pub const STRUCT_KEYS: &[&str] = &[
     "since", "created", "updated", "time", "by", "from", "to", "source", "target", "pool_slot", "parent", "sha", "hash", "payload_blake3",
     "output_blake3", "resolution", "mode", "scope", "version", "branch", "merge", "trace_id", "span_id", "parent_span_id", "access_path",
     "enabled_agents", "interactive_agents", "forbidden_agents", "tasks", "task", "after", "attempts", "bundle_agent", "default_view",
-    "pace_mode",
+    "pace_mode", "forget_epoch_store",
 ];
 
 /// The narrator-scope reads the app caches whose rows are flagged here (§14.2 item 2; slice K2).

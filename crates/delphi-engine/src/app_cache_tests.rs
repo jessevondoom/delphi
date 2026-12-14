@@ -248,3 +248,48 @@ fn spec_138a_ac_23_a_research_record_made_private_raises_the_forget_epoch_and_an
     assert_eq!(epoch_at(&ws_d).0, 1, "already private: no second raise");
     assert_eq!(served(&fx.home, &fx.ws), json!(1));
 }
+
+/// Erratum 138a-E2 fix F2 (§14.8 item 13, AC-23): each counter carries a store id, kept by every raise, served beside the epoch. A
+/// counter deleted and counted again to the very value an app cached serves another id, so the app's cache is wiped; a damaged
+/// counter serves `null` and the raise over it makes a new id.
+#[test]
+fn spec_138a_ac_23_a_counter_counted_again_from_zero_serves_another_store_id() {
+    let fx = Fx::new();
+    let (d, l) = (ws_dir(&fx.ws), library_dir(&fx.home));
+    assert_eq!(served_store(&fx.home, &fx.ws), json!(":"), "no counter yet: no id");
+    for _ in 0..3 {
+        raise(&d, Trigger::Forget).unwrap();
+    }
+    raise(&l, Trigger::Redaction).unwrap();
+    let (epoch, store) = (served(&fx.home, &fx.ws), served_store(&fx.home, &fx.ws));
+    assert_eq!(epoch, json!(4));
+    let (ws_id, lib_id) = store.as_str().unwrap().split_once(':').unwrap();
+    assert!(ws_id.len() == 32 && lib_id.len() == 32 && ws_id != lib_id, "{store}");
+    raise(&d, Trigger::MadePrivate).unwrap();
+    assert_eq!(served_store(&fx.home, &fx.ws), store, "a raise keeps the store's id");
+
+    // The workspace's counter deleted and counted again to the same epoch: the same value, another store.
+    std::fs::remove_file(d.join(EPOCH_FILE)).unwrap();
+    assert_ne!(served_store(&fx.home, &fx.ws), store, "a deleted counter serves no id");
+    for _ in 0..4 {
+        raise(&d, Trigger::Forget).unwrap();
+    }
+    assert_eq!(served(&fx.home, &fx.ws), json!(5), "the value an app cached is reached again");
+    let again = served_store(&fx.home, &fx.ws);
+    assert_ne!(again, store, "but the store's id differs, so the app wipes");
+    assert!(again.as_str().unwrap().ends_with(&format!(":{lib_id}")), "the library's id is untouched: {again}");
+
+    // A counter written before ids were serves an empty id, and its next raise makes one.
+    std::fs::write(l.join(EPOCH_FILE), br#"{"epoch":7}"#).unwrap();
+    assert!(served_store(&fx.home, &fx.ws).as_str().unwrap().ends_with(':'));
+    raise(&l, Trigger::Forget).unwrap();
+    let lib_now = served_store(&fx.home, &fx.ws).as_str().unwrap().split_once(':').unwrap().1.to_string();
+    assert!(lib_now.len() == 32 && lib_now != lib_id);
+
+    // A damaged counter serves null; the raise over it makes a new id.
+    std::fs::write(d.join(EPOCH_FILE), b"{not json").unwrap();
+    assert_eq!(served_store(&fx.home, &fx.ws), Value::Null);
+    raise(&d, Trigger::Redaction).unwrap();
+    let healed = served_store(&fx.home, &fx.ws);
+    assert!(healed.is_string() && healed != again, "{healed}");
+}
