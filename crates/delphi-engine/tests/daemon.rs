@@ -699,8 +699,10 @@ fn specs_137_ac5_a_start_lacking_a_named_credential_still_starts() {
 #[tokio::test(flavor = "multi_thread")]
 async fn spec_138a_ac_6_an_agent_with_only_delphi_tools_reaches_no_app_method() {
     let f = start(TtyPolicy::Required, 64).await;
-    // Every act of the app socket, the `review` grant's and `specs/138b` P2's included, from the table itself.
-    let acting: Vec<&str> = [&delphi_core::app_keys::ANSWER_METHODS[..], &delphi_core::app_keys::CONTROL_METHODS[..], &delphi_core::app_keys::REVIEW_METHODS[..]].concat();
+    // Every act of the app socket, the `review` grant's and `specs/138b` P2's included, from the table itself; and (`specs/138b` §19.10
+    // item 2, AC-1's test extended, slice R1) the `ratify` grant's two methods.
+    let acting: Vec<&str> = [&delphi_core::app_keys::ANSWER_METHODS[..], &delphi_core::app_keys::CONTROL_METHODS[..], &delphi_core::app_keys::REVIEW_METHODS[..], &delphi_core::app_keys::RATIFY_METHODS[..]].concat();
+    assert!(acting.contains(&"app.ratify_preview") && acting.contains(&"app.ratify_apply"));
     assert!(acting.contains(&"app.digest_review") && acting.contains(&"app.council_start") && acting.contains(&"app.decision_resolve") && acting.contains(&"app.notes_pin"));
     let p = json!({"approval_id": "ap_0001", "workspace": "ws_0000000000000000", "payload_blake3": "00", "decision": "allow", "task_id": "t_0001", "all": true, "target": "builder", "prompt": "x", "id": "raised:rd_001", "choice_id": "a", "proposition": "x"});
     let (sock, ns, rs, hs) = (f.sock.clone(), f.narrator_sock.clone(), f.relay_sock.clone(), f.host_sock.clone());

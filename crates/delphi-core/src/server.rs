@@ -232,6 +232,15 @@ struct Peer {
     /// The seat generation this connection was bound under, when it claimed the driver seat (`specs/136` §3.2 item 6). Only a console
     /// claims it (`specs/136` §13 item 1): an app connection is never bound.
     driver: Mutex<Option<u64>>,
+    /// The peer's OS user, from the socket's credentials (`specs/138b` §19.16 item 2: a `ratify` method from a connection that is not on this
+    /// machine as the operator's own OS user is refused).
+    uid: u32,
+}
+
+/// May a `ratify` method be taken from this peer (`specs/138b` §19.16 item 2)? Only from a local process (the socket names a real pid,
+/// above 0) of the daemon's own OS user.
+fn ratify_from_here(pid: Option<i32>, peer_uid: u32, daemon_uid: u32) -> bool {
+    matches!(pid, Some(p) if p > 0) && peer_uid == daemon_uid
 }
 
 /// An app key proven by its `app.hello` (`specs/120` §3): the key's name, and the reply still to be sent. The app never claims the
@@ -829,7 +838,7 @@ impl Daemon {
                 }
             }
         });
-        let peer = Peer { pid: peer_pid, app: app_key, gone: AtomicBool::new(false), driver: Mutex::new(driver) };
+        let peer = Peer { pid: peer_pid, app: app_key, gone: AtomicBool::new(false), driver: Mutex::new(driver), uid: cred.uid() };
         let session = async {
             loop {
                 // A driver connection closed by a take, or by a newer connection of its role, ends once it has nothing more to read.
@@ -1657,7 +1666,17 @@ impl Daemon {
         // `answer` and `control` (`specs/138a` §2.1 item 6): the app socket's alone, past the per-call grant read above, through the
         // extension's own entry that skips only the rate tally. From any other socket they do not exist.
         if app_keys::is_act_method(&req.method) {
+            // `specs/138b` §19.16 item 2 (GOVERNANCE §5.4, §5.7): on the app socket, a ratification comes only from a process on this machine
+            // running as the operator's own OS user. `handle` drops another user's connection before a word; this is said again where it decides.
             return match (scope, peer.app.as_deref()) {
+                (Scope::App, Some(key)) if app_keys::RATIFY_METHODS.contains(&req.method.as_str()) && !ratify_from_here(peer.pid, peer.uid, self.uid) => {
+                    self.audit(APP_REQUEST_EVENT, json!({"name": key, "method": req.method, "state": "refused", "reason": "not_local"}));
+                    let mut r = Response::err(id, code::FORBIDDEN, "ratify_not_local: a ratification is accepted only from this machine, as the operator's own OS user");
+                    if let Some(e) = r.error.as_mut() {
+                        e.data = Some(json!({"reason": "ratify_not_local"}));
+                    }
+                    r
+                }
                 (Scope::App, Some(key)) => self.app_act(req, key.to_string(), client_id).await,
                 _ => Response::err(id, code::METHOD_NOT_FOUND, "unknown method"),
             };
@@ -1772,4 +1791,18 @@ async fn write_line<W: tokio::io::AsyncWrite + Unpin, T: serde::Serialize>(w: &m
     s.push('\n');
     w.write_all(s.as_bytes()).await?;
     w.flush().await
+}
+
+#[cfg(test)]
+mod ratify_peer_tests {
+    /// specs/138b AC-R1-E1 (§19.16 item 2): a ratification from a connection that is not a local process of the operator's own OS user is
+    /// refused: another user, or a peer whose pid the socket does not name.
+    #[test]
+    fn spec_138b_ac_r1_e1_a_ratification_only_from_this_machine_as_the_operator() {
+        assert!(super::ratify_from_here(Some(42), 501, 501));
+        assert!(!super::ratify_from_here(Some(42), 502, 501), "another OS user");
+        assert!(!super::ratify_from_here(None, 501, 501), "no local pid");
+        assert!(!super::ratify_from_here(Some(0), 501, 501), "pid 0 is no process");
+        assert!(!super::ratify_from_here(Some(-1), 501, 501), "a negative pid is no process");
+    }
 }

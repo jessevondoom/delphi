@@ -45,6 +45,9 @@ pub mod app_restart;
 pub mod app_research;
 #[path = "app_settings.rs"]
 pub mod app_settings;
+/// `specs/138b` §19.9 (138b-A8, E1), slice R1: `app.ratify_preview` and `app.ratify_apply`, under the `ratify` grant.
+#[path = "app_ratify.rs"]
+pub mod app_ratify;
 #[path = "app_update.rs"]
 pub mod app_update;
 /// `specs/138a` §13.2 item 2 (slice D3): the app's turns, ordered per mission without the driver seat.
@@ -6733,13 +6736,10 @@ impl EngineService {
         match result {
             Ok(pin) => {
                 let by = format!("console-{}", ctx.client_id);
-                let kind = if reject { "ratify.rejected" } else { "ratify.applied" };
-                m.append(EventEnvelope::new(&m.id, kind, json!({"id": id, "blake3": pin, "by": by}))).await.map_err(engine_err)?;
-                if !reject && !pin.is_empty() && !id.ends_with("#access") {
-                    // Stamp under the zone a read of that file will look it up in, or the stamp never applies.
-                    let bare = id.split_once(':').map(|x| x.1).unwrap_or(id);
-                    let (zone, path) = if id.starts_with("op:") { (delphi_core::provenance::Zone::Local, bare.to_string()) } else { crate::tools::zone_of(bare) };
-                    m.append(EventEnvelope::new(&m.id, "provenance.stamp", delphi_core::provenance::Index::stamp_payload(zone, &path, &pin, delphi_core::provenance::Tier::L5))).await.map_err(engine_err)?;
+                if reject {
+                    m.append(EventEnvelope::new(&m.id, "ratify.rejected", json!({"id": id, "blake3": pin, "by": by}))).await.map_err(engine_err)?;
+                } else {
+                    self.ratify_recorded(&m, id, &pin, &by).await?;
                 }
                 // Newly ratified endpoints are live immediately; no restart. What the daemon reads only when it starts is named.
                 let mut restart = None;
@@ -6764,6 +6764,19 @@ impl EngineService {
             Err(crate::ratify::RatifyError::Stale { .. }) => Err(err(code::CONFIRMATION_REQUIRED, "stale: ".to_string() + &result_msg(id))),
             Err(e) => Err(err(code::INVALID_PARAMS, e.to_string())),
         }
+    }
+
+    /// What a ratification records, from the console (`ratify.apply`) or the app (`app.ratify_apply`, `specs/138b` §19.9 item 1, with
+    /// `by: app:<key name>`): `ratify.applied`, and the file's L5 provenance stamp.
+    pub(super) async fn ratify_recorded(&self, m: &Arc<MissionState>, id: &str, pin: &str, by: &str) -> Result<(), RpcError> {
+        m.append(EventEnvelope::new(&m.id, "ratify.applied", json!({"id": id, "blake3": pin, "by": by}))).await.map_err(engine_err)?;
+        if !pin.is_empty() && !id.ends_with("#access") {
+            // Stamp under the zone a read of that file will look it up in, or the stamp never applies.
+            let bare = id.split_once(':').map(|x| x.1).unwrap_or(id);
+            let (zone, path) = if id.starts_with("op:") { (delphi_core::provenance::Zone::Local, bare.to_string()) } else { crate::tools::zone_of(bare) };
+            m.append(EventEnvelope::new(&m.id, "provenance.stamp", delphi_core::provenance::Index::stamp_payload(zone, &path, pin, delphi_core::provenance::Tier::L5))).await.map_err(engine_err)?;
+        }
+        Ok(())
     }
 
     /// End the mission's current session and begin the next (`specs/030`): the one that ends leaves a digest in the central

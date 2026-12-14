@@ -34,7 +34,7 @@ impl EngineService {
         // the engine heard of it, is rebuilt here from fixed fields: a key's name, a method of those grants, `refused`, one of two reasons.
         let payload = if kind == REQUEST_EVENT {
             let (name, method, reason) = (payload["name"].as_str().unwrap_or(""), payload["method"].as_str().unwrap_or(""), payload["reason"].as_str().unwrap_or(""));
-            if !delphi_core::app_keys::is_name(name) || !delphi_core::app_keys::is_act_method(method) || payload["state"] != "refused" || !matches!(reason, "unpaired" | "lacks_grant") {
+            if !delphi_core::app_keys::is_name(name) || !delphi_core::app_keys::is_act_method(method) || payload["state"] != "refused" || !matches!(reason, "unpaired" | "lacks_grant" | "not_local") {
                 return;
             }
             serde_json::json!({"name": name, "method": method, "state": "refused", "reason": reason})
