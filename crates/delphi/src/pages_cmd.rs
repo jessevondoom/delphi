@@ -96,11 +96,15 @@ fn answer_lines(r: &Result<serde_json::Value, String>, refresh: bool) -> (i32, O
     match r {
         Ok(v) => {
             let mut err: Vec<String> = v["notes"].as_array().into_iter().flatten().filter_map(|n| n.as_str().map(String::from)).collect();
-            let label = match (v["cached"] == true, refresh) {
-                (true, true) => " · cached (not refreshed)",
-                (true, false) => " · cached",
-                (false, true) => " · refreshed",
-                (false, false) => "",
+            // "refreshed" only on the daemon's explicit word that a page was written now (`cached: false`) and that it is a page, not
+            // the claims-only fallback (review t_0009 P2 item 5): a missing or malformed field is never read as a refresh.
+            let label = match (v["cached"].as_bool(), refresh) {
+                (Some(true), true) => " · cached (not refreshed)",
+                (Some(true), false) => " · cached",
+                (Some(false), true) if v["outcome"] == "claims_only" => " · not refreshed (claims only)",
+                (Some(false), true) if v["outcome"].as_str().is_some_and(|o| !o.is_empty()) => " · refreshed",
+                (_, true) => " · not confirmed refreshed (the daemon's answer did not say)",
+                (_, false) => "",
             };
             err.push(format!("{} · {}{}", v["path"].as_str().unwrap_or(""), v["outcome"].as_str().unwrap_or(""), label));
             (if v["outcome"] == "claims_only" { 1 } else { 0 }, Some(v["markdown"].as_str().unwrap_or("").to_string()), err)
@@ -806,6 +810,28 @@ mod tests {
                 }
                 _ => Err("unknown method".into()),
             }
+        }
+    }
+
+    /// Review t_0009 P2 item 5: a refresh is labelled "refreshed" only on an explicit `cached: false` for a page that is not the
+    /// claims-only fallback; a missing `cached`, a `cached` that is not a boolean, a missing outcome or a claims-only page never is.
+    #[test]
+    fn spec_146_ac_a6_2_refreshed_is_said_only_on_the_daemons_explicit_word() {
+        let label = |v: serde_json::Value| {
+            let (_, _, err) = answer_lines(&Ok(v), true);
+            err.last().unwrap().clone()
+        };
+        assert!(label(json!({"path": "p", "outcome": "page", "cached": false, "markdown": "m"})).ends_with(" · refreshed"));
+        for v in [
+            json!({"path": "p", "outcome": "page", "markdown": "m"}),
+            json!({"path": "p", "outcome": "page", "cached": "false", "markdown": "m"}),
+            json!({"path": "p", "outcome": "page", "cached": 0, "markdown": "m"}),
+            json!({"path": "p", "cached": false, "markdown": "m"}),
+            json!({"path": "p", "outcome": "claims_only", "cached": false, "markdown": "m"}),
+            json!({"path": "p", "outcome": "page", "cached": true, "markdown": "m"}),
+        ] {
+            let l = label(v.clone());
+            assert!(!l.ends_with(" · refreshed") && l.contains("not"), "{v}: {l}");
         }
     }
 
