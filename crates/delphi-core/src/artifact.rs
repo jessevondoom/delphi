@@ -50,16 +50,35 @@ fn normalize(path: &str) -> Option<String> {
     if segs.is_empty() { None } else { Some(segs.join("/")) }
 }
 
+/// PDF names that run script or act on open (070 §2.1 item 3: only non-scripted PDFs are artifacts).
+/// A plain byte scan: a name written with `#xx` escapes is not caught (a known later limit).
+const PDF_ACTIONS: [&[u8]; 5] = [b"/JavaScript", b"/JS", b"/Launch", b"/OpenAction", b"/AA"];
+
 fn has_active_content(bytes: &[u8]) -> bool {
     let text = String::from_utf8_lossy(bytes).to_lowercase();
-    ACTIVE_MARKERS.iter().any(|m| text.contains(m)) || text.contains(" on") && has_event_handler(&text)
+    ACTIVE_MARKERS.iter().any(|m| text.contains(m)) || has_event_handler(&text)
 }
 
+/// An `on<letters>` attribute followed by `=` (spaces allowed between), placed after whitespace, `/`
+/// or a quote, as HTML and SVG parsers accept it. `text` is already lowercase.
 fn has_event_handler(text: &str) -> bool {
-    text.match_indices(" on").any(|(i, _)| {
-        let rest = &text[i + 3..];
-        let name: String = rest.chars().take_while(|c| c.is_ascii_alphabetic()).collect();
-        !name.is_empty() && rest[name.len()..].trim_start().starts_with('=')
+    let b = text.as_bytes();
+    text.match_indices("on").any(|(i, _)| {
+        if i == 0 || !matches!(b[i - 1], b'/' | b'"' | b'\'') && !b[i - 1].is_ascii_whitespace() {
+            return false;
+        }
+        let rest = &b[i + 2..];
+        let n = rest.iter().take_while(|c| c.is_ascii_alphabetic()).count();
+        n > 0 && rest[n..].iter().find(|c| !c.is_ascii_whitespace()) == Some(&b'=')
+    })
+}
+
+/// A PDF action name: the name itself, ended by a delimiter or the end (so `/JSON` is not `/JS`).
+fn has_pdf_action(bytes: &[u8]) -> bool {
+    PDF_ACTIONS.iter().any(|name| {
+        bytes.windows(name.len()).enumerate().any(|(i, w)| {
+            w == *name && bytes.get(i + name.len()).is_none_or(|c| !c.is_ascii_alphanumeric())
+        })
     })
 }
 
@@ -81,6 +100,9 @@ pub fn classify(path: &str, content: Option<&[u8]>) -> Class {
     }
     if SYSTEM_TEXT.contains(&ext) {
         return Class::System;
+    }
+    if ext == "pdf" && content.is_some_and(has_pdf_action) {
+        return Class::Software;
     }
     if ARTIFACT_PLAIN.contains(&ext) {
         return Class::Artifact;
@@ -233,6 +255,48 @@ mod tests {
         for p in ["deck.pdf", "img/a.PNG", "clip.mp4", "data.csv"] {
             assert_eq!(classify(p, None), Class::Artifact, "{p}");
         }
+    }
+
+    #[test]
+    fn event_handlers_after_any_separator_are_software() {
+        // 070 AC-8: an attribute may follow `/`, a quote or any whitespace, not only a space.
+        for (p, c) in [
+            ("a.svg", &b"<svg/onclick=alert(1)>"[..]),
+            ("a.svg", b"<svg\tonmouseover=x()>"),
+            ("a.svg", b"<svg\tonload=x()>"),
+            ("a.html", b"<img src=x\nonerror=alert(1)>"),
+            ("a.html", b"<img src=x\r\nONERROR = alert(1)>"),
+            ("a.html", b"<a href='#'onclick=x()>go</a>"),
+            ("a.html", b"<a href=\"#\"onfocus=x()>go</a>"),
+        ] {
+            assert_eq!(classify(p, Some(c)), Class::Software, "{}", String::from_utf8_lossy(c));
+        }
+    }
+
+    #[test]
+    fn ordinary_words_ending_in_on_are_not_handlers() {
+        for c in [
+            &b"<p>configuration= on the server; a reason=x</p>"[..],
+            b"<p style=\"font-family: serif; font-weight: bold\">text</p>",
+            b"<svg><text>the button=on</text><rect width=\"1\"/></svg>",
+            b"<p>turn on = off</p>",
+        ] {
+            assert_eq!(classify("a.html", Some(c)), Class::Artifact, "{}", String::from_utf8_lossy(c));
+        }
+    }
+
+    #[test]
+    fn scripted_pdfs_are_software() {
+        // 070 §2.1 item 3: only non-scripted PDFs are on the artifact allow-list.
+        let plain = b"%PDF-1.4\n1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj\n%%EOF";
+        assert_eq!(classify("a.pdf", Some(plain)), Class::Artifact);
+        for action in ["/JavaScript", "/JS", "/Launch", "/OpenAction", "/AA"] {
+            let pdf = format!("%PDF-1.4\n1 0 obj << /Type /Catalog {action} 3 0 R >> endobj\n%%EOF");
+            assert_eq!(classify("a.pdf", Some(pdf.as_bytes())), Class::Software, "{action}");
+        }
+        // Names that only start with an action name are not actions.
+        let lookalike = b"%PDF-1.4\n1 0 obj << /JSONish 1 /AAx 2 /Launcher 3 >> endobj\n%%EOF";
+        assert_eq!(classify("a.pdf", Some(lookalike)), Class::Artifact);
     }
 
     #[test]
