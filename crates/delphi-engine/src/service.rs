@@ -77,8 +77,9 @@ pub struct EngineService {
     host_gate: tokio::sync::Mutex<()>,
     /// What each host session was shown through the daemon since it last staged something (`specs/109` §13.1 item 2). Memory only.
     shown: Mutex<crate::host_shown::Tally>,
-    /// Help requested by host sessions: the task's ID to who asked and, once it finishes, what it answered (`specs/062` §6).
-    helps: Arc<Mutex<HashMap<String, HelpRun>>>,
+    /// Help requested by host sessions: the task's (mission, ID) to who asked and, once it finishes, what it answered (`specs/062` §6).
+    /// Keyed by the pair, as task ids are numbered per mission (`specs/138a` AC-17).
+    helps: Arc<Mutex<HashMap<(String, String), HelpRun>>>,
     /// `ask_family` jobs (`specs/104` §2), by (host session, ask id): the answer once the seat has given it, read once.
     asks: Arc<Mutex<HashMap<(String, String), AskRun>>>,
     /// Recovery plans awaiting the operator's decision, by mission.
@@ -1063,11 +1064,13 @@ impl EngineService {
                 let mut helps = self.helps.lock().unwrap();
                 helps.retain(|_, r| r.result.is_none() || r.at.elapsed() < Duration::from_secs(3600));
                 let need: String = self.engine.secrets.redact(p["need"].as_str().unwrap_or("")).chars().take(200).collect();
-                helps.insert(task_id.clone(), HelpRun { session: c.session.clone(), result: None, at: Instant::now(), need });
+                helps.insert((m.id.clone(), task_id.clone()), HelpRun { session: c.session.clone(), result: None, at: Instant::now(), need });
             }
             (task_id, m)
         };
         let (engine, helps, tid, mm) = (self.engine.clone(), self.helps.clone(), task_id.clone(), m.clone());
+        let hkey = (m.id.clone(), task_id.clone());
+        let job_key = hkey.clone();
         let asker = c.session.clone();
         let job = tokio::spawn(async move {
             // `specs/001` §6E.2 and OD-A7: a host's request and Delphi's answer are `cross_session` (the host session and the Delphi
@@ -1082,7 +1085,7 @@ impl EngineService {
             };
             if let Some(line) = refused {
                 let result = json!({"status": "failed", "help_id": tid, "reason": line});
-                if let Some(r) = helps.lock().unwrap().get_mut(&tid) {
+                if let Some(r) = helps.lock().unwrap().get_mut(&job_key) {
                     r.result = Some(result);
                     r.at = Instant::now();
                 }
@@ -1126,16 +1129,16 @@ impl EngineService {
                     Err(e) => result = json!({"status": "failed", "help_id": tid, "reason": engine.secrets.redact(&e.to_string())}),
                 }
             }
-            if let Some(r) = helps.lock().unwrap().get_mut(&tid) {
+            if let Some(r) = helps.lock().unwrap().get_mut(&job_key) {
                 r.result = Some(result);
                 r.at = Instant::now();
             }
         });
         // Spec 098 §19: `host.cancel_job` can stop it.
         self.host_aborts.lock().unwrap().insert((m.id.clone(), task_id.clone()), job.abort_handle());
-        let v = self.wait_help(&task_id, HELP_WAIT).await;
+        let v = self.wait_help(&hkey, HELP_WAIT).await;
         let v = self.with_help_progress(v, &m, &task_id, h::tail_lines(&p));
-        Ok(self.signed_help(v, &task_id))
+        Ok(self.signed_help(v, &hkey))
     }
 
     /// `host.request_research` (`specs/066` §3): queue a research job and return its id at once. The scout searches the trusted lists
@@ -2786,7 +2789,8 @@ impl EngineService {
         } else {
             let events = m.replay().map_err(engine_err)?;
             let raised_council = events.iter().any(|e| e.kind == h::COUNCIL_EVENT && e.payload["task_id"] == id.as_str());
-            let raised_help = self.helps.lock().unwrap().get(&id).is_some_and(|r| r.session == c.session) && events.iter().any(|e| e.kind == h::HELP_EVENT && e.payload["task_id"] == id.as_str());
+            let help_key = (m.id.clone(), id.clone());
+            let raised_help = self.helps.lock().unwrap().get(&help_key).is_some_and(|r| r.session == c.session) && events.iter().any(|e| e.kind == h::HELP_EVENT && e.payload["task_id"] == id.as_str());
             let ask_key = (c.session.clone(), id.clone());
             let raised_ask = self.asks.lock().unwrap().get(&ask_key).is_some_and(|r| r.result.is_none()) && events.iter().any(|e| e.kind == "task.created" && e.task_id.as_deref() == Some(id.as_str()) && matches!(e.payload["target"].as_str(), Some("ask_family" | "review")));
             let ended = events.iter().any(|e| e.task_id.as_deref() == Some(id.as_str()) && matches!(e.kind.as_str(), "task.completed" | "task.failed" | "task.cancelled"));
@@ -2807,7 +2811,7 @@ impl EngineService {
             // Whatever the cancelled work still held is released, as `run_council` does at its end.
             let _ = m.release_blocks(&id).await;
             if raised_help {
-                if let Some(r) = self.helps.lock().unwrap().get_mut(&id) {
+                if let Some(r) = self.helps.lock().unwrap().get_mut(&help_key) {
                     r.result = Some(json!({"status": "cancelled", "help_id": id, "reason": reason, "note": "you cancelled this request"}));
                     r.at = Instant::now();
                 }
@@ -2884,10 +2888,10 @@ impl EngineService {
 
     /// An answer from a Delphi role carries who gave it (`specs/066` §7): the last role consulted, or the orchestrator. It also
     /// carries the turn-boundary lines (`specs/087` §5.4), with the host's own request as the reason.
-    fn signed_help(&self, mut v: Value, help_id: &str) -> Value {
+    fn signed_help(&self, mut v: Value, help_key: &(String, String)) -> Value {
         if let Some(role) = v["answered_by"].as_str().map(String::from) {
             let ws = &self.engine.ws;
-            let need = self.helps.lock().unwrap().get(help_id).map(|r| r.need.clone()).unwrap_or_default();
+            let need = self.helps.lock().unwrap().get(help_key).map(|r| r.need.clone()).unwrap_or_default();
             crate::research_host::attach_identity(&mut v, &crate::research_host::identity(&ws.dir, &ws.home, &role, None), self.badge_style(), self.badge_mode(), Some(&need));
         }
         v
@@ -2914,11 +2918,11 @@ impl EngineService {
         v
     }
 
-    /// The answer so far: the result, or `working`. Only the session that asked can read it.
-    async fn wait_help(&self, id: &str, wait: Duration) -> Value {
-        let deadline = Instant::now() + wait;
+    /// The answer so far: the result, or `working`. Only the session that asked can read it. `key` is `(mission, help id)`.
+    async fn wait_help(&self, key: &(String, String), wait: Duration) -> Value {
+        let (deadline, id) = (Instant::now() + wait, key.1.as_str());
         loop {
-            if let Some(v) = self.helps.lock().unwrap().get(id).and_then(|r| r.result.clone()) {
+            if let Some(v) = self.helps.lock().unwrap().get(key).and_then(|r| r.result.clone()) {
                 return v;
             }
             if Instant::now() >= deadline {
@@ -2934,17 +2938,19 @@ impl EngineService {
         h::gate(&self.engine.ws.dir).map_err(host_err)?;
         let c = h::Caller::parse(&p).map_err(host_err)?;
         let id = p["help_id"].as_str().unwrap_or("").to_string();
-        let mine = self.helps.lock().unwrap().get(&id).is_some_and(|r| r.session == c.session);
+        // `specs/138a` AC-17: the help id is a task id of this session's own mission; another mission's task of that id is not this one.
+        let help_key = (c.mission(), id.clone());
+        let mine = self.helps.lock().unwrap().get(&help_key).is_some_and(|r| r.session == c.session);
         if !mine {
             return Err(err(code::INVALID_PARAMS, "no such help request for this session"));
         }
         // Spec 104 §12 A5: `wait: false` reads the state at once, so the MCP process can say what is happening while a host waits.
         let wait = if p["wait"].as_bool() == Some(false) { Duration::ZERO } else { Duration::from_secs(25) };
-        let v = self.wait_help(&id, wait).await;
+        let v = self.wait_help(&help_key, wait).await;
         let m = self.mission_at(Some(&c.mission()), c.cwd.to_str()).await?;
         let v = self.with_help_progress(v, &m, &id, h::tail_lines(&p));
         let v = self.with_progress_line(&c.mission(), v);
-        Ok(self.signed_help(v, &id))
+        Ok(self.signed_help(v, &help_key))
     }
 
     /// `host.route_decided` (`specs/098` §8): `route` tells the daemon, when it can reach one, how it answered. The record holds
@@ -5311,6 +5317,8 @@ impl EngineService {
                 }
                 Err(e) => ("failed".to_string(), engine.secrets.redact(&e.to_string())),
             };
+            // `specs/138a` AC-17: the merge reopened the ended task for its cards; it ends again here.
+            engine.broker.end_task(&mm.id, &tid);
             let mut ev = EventEnvelope::new(&mm.id, "build.merge_finished", json!({"outcome": outcome, "detail": detail}));
             ev.task_id = Some(tid.clone());
             let _ = mm.append(ev).await;
@@ -7454,7 +7462,7 @@ impl Extension for ServiceExt {
                 "models.get" => svc.models_get(),
                 "budget.get" => svc.mission(params["mission_id"].as_str()).await.map(|m| EngineService::budget_json(&m)),
                 "budget.set" => svc.budget_set(params, ctx).await,
-                "permissions.get" => Ok(json!({"mode": svc.engine.broker.mode().as_str(), "allow_similar": svc.engine.broker.allow_similar().iter().map(|(t, tool, pat)| json!({"task_id": t, "tool": tool, "pattern": pat})).collect::<Vec<_>>(), "allow_session": svc.engine.broker.session_grants().iter().map(|(tool, pat)| json!({"tool": tool, "pattern": pat})).collect::<Vec<_>>()})),
+                "permissions.get" => Ok(json!({"mode": svc.engine.broker.mode().as_str(), "allow_similar": svc.engine.broker.allow_similar().iter().map(|(m, t, tool, pat)| json!({"mission_id": m, "task_id": t, "tool": tool, "pattern": pat})).collect::<Vec<_>>(), "allow_session": svc.engine.broker.session_grants().iter().map(|(tool, pat)| json!({"tool": tool, "pattern": pat})).collect::<Vec<_>>()})),
                 "shell.run" => svc.shell_run(params, ctx).await,
                 "permissions.revoke" => (|| {
                     need_console(&ctx)?;
@@ -10662,6 +10670,34 @@ mod tests {
         assert!(help.get("relay").is_none(), "OD-A7: a help answer is signed by its author's display line, not relayed: {help}");
     }
 
+    /// specs/138a AC-17: help runs are kept by (mission, task). Two host sessions each get help id `t_0001`, one in each session's
+    /// mission; each reads its own answer, and the second request does not replace or answer the first.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn spec_138a_ac_17_help_runs_in_two_missions_are_kept_apart() {
+        let f = setup(vec![Step::text("Answer for session A."), Step::text("Answer for session B.")], 5.0, |_| {});
+        let cwd = f.root.to_string_lossy().to_string();
+        let s = serve(&f).await;
+        let (hsock, htok) = (s.host_sock.clone(), s.host.clone());
+        blocking(move || {
+            let mut c = Client::connect(&hsock).unwrap();
+            c.set_read_timeout(Some(Duration::from_secs(60))).unwrap();
+            c.hello(&htok).unwrap();
+            let (sa, sb) = ("aaaaaaaa11111111", "bbbbbbbb22222222");
+            let ask = |session: &str| json!({"session": session, "tool": "claude-code", "cwd": cwd, "need": "What first?", "role": "strategist"});
+            let a = c.call("host.request_help", ask(sa)).unwrap();
+            let b = c.call("host.request_help", ask(sb)).unwrap();
+            assert_eq!((a["help_id"].as_str(), b["help_id"].as_str()), (Some("t_0001"), Some("t_0001")), "task ids are numbered per mission: {a} {b}");
+            let read = |session: &str| json!({"session": session, "tool": "claude-code", "cwd": cwd, "help_id": "t_0001"});
+            let ra = c.call("host.help_result", read(sa)).unwrap();
+            let rb = c.call("host.help_result", read(sb)).unwrap();
+            assert_eq!(ra["answer"], "Answer for session A.", "A reads its own answer: {ra}");
+            assert_eq!(rb["answer"], "Answer for session B.", "B reads its own answer: {rb}");
+            // A third session has no help run of that id in its mission.
+            assert_eq!(rpc_code(c.call("host.help_result", read("cccccccc33333333"))), Some(code::INVALID_PARAMS));
+        })
+        .await;
+    }
+
     /// The envelopes a session's log holds, read back with the closed shape (A6-S5).
     fn logged_envelopes(dir: &std::path::Path) -> Vec<delphi_core::messenger::MessengerEnvelope> {
         replay_log(dir).iter().filter(|e| e.kind == crate::messenger_route::SENT).map(|e| delphi_core::messenger::MessengerEnvelope::parse(&e.payload["envelope"]).unwrap()).collect()
@@ -12119,7 +12155,7 @@ mod tests {
         use crate::approval::{Request, Tier};
         let f = setup(vec![Step::text("x")], 5.0, |_| {});
         let s = serve(&f).await;
-        let mk = |task: &str| Request { approval_id: String::new(), task_id: task.into(), span_id: "sp1".into(), role: "architect".into(), tier: Tier::Amber, tool: "write_file".into(), pattern: "write_file".into(), worktree: None, summary: "write the private plan".into(), payload: json!({"tool": "write_file", "note": task}), payload_blake3: String::new(), timeout: Duration::from_secs(60), workspace: String::new() };
+        let mk = |task: &str| Request { approval_id: String::new(), mission_id: "m1".into(), task_id: task.into(), span_id: "sp1".into(), role: "architect".into(), tier: Tier::Amber, tool: "write_file".into(), pattern: "write_file".into(), worktree: None, summary: "write the private plan".into(), payload: json!({"tool": "write_file", "note": task}), payload_blake3: String::new(), timeout: Duration::from_secs(60), workspace: String::new() };
         crate::private_read::mark(&f.engine.ws.dir, "t_0001", "entry-1", 100).unwrap();
         let marked = f.engine.broker.request(mk("t_0001"));
         let marked2 = f.engine.broker.request(mk("t_0001"));
@@ -12171,7 +12207,7 @@ mod tests {
         use crate::approval::{Request, Tier};
         let f = setup(vec![Step::text("x")], 5.0, |_| {});
         let s = serve(&f).await;
-        let mk = |tier: Tier, tool: &str| Request { approval_id: String::new(), task_id: "t_0001".into(), span_id: "sp1".into(), role: "architect".into(), tier, tool: tool.into(), pattern: tool.into(), worktree: None, summary: "s".into(), payload: json!({"tool": tool}), payload_blake3: String::new(), timeout: Duration::from_secs(60), workspace: String::new() };
+        let mk = |tier: Tier, tool: &str| Request { approval_id: String::new(), mission_id: "m1".into(), task_id: "t_0001".into(), span_id: "sp1".into(), role: "architect".into(), tier, tool: tool.into(), pattern: tool.into(), worktree: None, summary: "s".into(), payload: json!({"tool": tool}), payload_blake3: String::new(), timeout: Duration::from_secs(60), workspace: String::new() };
         let amber = f.engine.broker.request(mk(Tier::Amber, "write_file"));
         let red = f.engine.broker.request(mk(Tier::Red, "merge"));
         let red2 = f.engine.broker.request(mk(Tier::Red, "pull_request"));
@@ -12636,7 +12672,7 @@ mod tests {
 
     fn red_card(f: &Fx, tool: &str) -> (crate::approval::Waiting, String, String) {
         use crate::approval::{Request, Tier};
-        let w = f.engine.broker.request(Request { approval_id: String::new(), task_id: "t_0001".into(), span_id: "sp1".into(), role: "architect".into(), tier: Tier::Red, tool: tool.into(), pattern: tool.into(), worktree: None, summary: "s".into(), payload: json!({"tool": tool}), payload_blake3: String::new(), timeout: Duration::from_secs(60), workspace: String::new() });
+        let w = f.engine.broker.request(Request { approval_id: String::new(), mission_id: "m1".into(), task_id: "t_0001".into(), span_id: "sp1".into(), role: "architect".into(), tier: Tier::Red, tool: tool.into(), pattern: tool.into(), worktree: None, summary: "s".into(), payload: json!({"tool": tool}), payload_blake3: String::new(), timeout: Duration::from_secs(60), workspace: String::new() });
         let id = w.approval_id.clone();
         let hash = f.engine.broker.get(&id).unwrap().payload_blake3;
         (w, id, hash)
@@ -12696,7 +12732,7 @@ mod tests {
         let cards: Vec<_> = ["merge", "pull_request"].iter().map(|t| red_card(&f, t)).collect();
         let bash = |line: &str| {
             use crate::approval::{Request, Tier};
-            let w = f.engine.broker.request(Request { approval_id: String::new(), task_id: "t_0001".into(), span_id: "sp1".into(), role: "builder".into(), tier: Tier::Red, tool: "harness_bash".into(), pattern: "harness_bash".into(), worktree: None, summary: "s".into(), payload: json!({"tool": "Bash", "command": line}), payload_blake3: String::new(), timeout: Duration::from_secs(60), workspace: String::new() });
+            let w = f.engine.broker.request(Request { approval_id: String::new(), mission_id: "m1".into(), task_id: "t_0001".into(), span_id: "sp1".into(), role: "builder".into(), tier: Tier::Red, tool: "harness_bash".into(), pattern: "harness_bash".into(), worktree: None, summary: "s".into(), payload: json!({"tool": "Bash", "command": line}), payload_blake3: String::new(), timeout: Duration::from_secs(60), workspace: String::new() });
             let id = w.approval_id.clone();
             let hash = f.engine.broker.get(&id).unwrap().payload_blake3;
             (w, id, hash)
@@ -15834,7 +15870,7 @@ mod tests {
 
     /// A card raised on the engine's broker as a task raises one: its id, its hash and its workspace.
     fn raise(f: &Fx, tier: crate::approval::Tier, tool: &str, pattern: &str, payload: Value, timeout: Duration) -> (crate::approval::Waiting, String, String, String) {
-        let req = crate::approval::Request { approval_id: String::new(), task_id: "t_0001".into(), span_id: "s1".into(), role: "builder".into(), tier, tool: tool.into(), pattern: pattern.into(), worktree: None, summary: "agent's words".into(), payload: payload.clone(), payload_blake3: String::new(), timeout, workspace: String::new() };
+        let req = crate::approval::Request { approval_id: String::new(), mission_id: "m1".into(), task_id: "t_0001".into(), span_id: "s1".into(), role: "builder".into(), tier, tool: tool.into(), pattern: pattern.into(), worktree: None, summary: "agent's words".into(), payload: payload.clone(), payload_blake3: String::new(), timeout, workspace: String::new() };
         let w = f.engine.broker.request(req);
         let (id, ws) = (w.approval_id.clone(), f.engine.broker.workspace().to_string());
         (w, id, crate::approval::payload_blake3(&payload), ws)
@@ -16175,7 +16211,7 @@ mod tests {
         let refused = app_answers(&svc, named).await.unwrap_err();
         assert!(refused.code == code::INVALID_PARAMS && refused.message.contains("`pattern` is not one of them"), "{}", refused.message);
         app_answers(&svc, answer(&id, &ws, &hash, "allow_similar")).await.unwrap();
-        assert_eq!(f.engine.broker.allow_similar(), [("t_0001".to_string(), "write_file".to_string(), "write_file specs/**".to_string())]);
+        assert_eq!(f.engine.broker.allow_similar(), [("m1".to_string(), "t_0001".to_string(), "write_file".to_string(), "write_file specs/**".to_string())]);
     }
 
     /// AC-6 (last clause): the app's answer writes its record and nothing else: no provenance stamp, no taint notice, no event that could

@@ -260,7 +260,7 @@ impl Engine {
                     "this span has run commands in its copy of the project"
                 };
                 let c = card(&req.url, why);
-                if let crate::approval::Need::Yes(tier) = self.broker.need(&sc.task_id, None, &c) {
+                if let crate::approval::Need::Yes(tier) = self.broker.need(&sc.m.id, &sc.task_id, None, &c) {
                     if let Some(denied) = self.ask_classified(sc, tier, &c).await? {
                         sc.m.append(sc.ev(EVENT, log("denied"))).await?;
                         return Ok(denied);

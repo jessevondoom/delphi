@@ -1523,7 +1523,7 @@ impl Engine {
         m.append(created).await?;
         let result = self.council_flow(m, &task_id, proposition, &opts).await;
         m.release_blocks(&task_id).await?; // never leave anything held, whatever happened
-        self.broker.end_task(&task_id);
+        self.broker.end_task(&m.id, &task_id);
         let (status, text) = result?;
         self.finish_task(m, task_id, crate::engine::SpanOutcome { status, text, turns: 0, ceiling: delphi_core::provenance::Tier::L5 }).await
     }
