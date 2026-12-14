@@ -442,18 +442,21 @@ impl Library {
     }
 
     /// Drop pages until the cache is within `cap` bytes: history first, then the least recently opened unpinned page.
+    /// A page or a kept version dropped raises the app cache's forget epoch once (`specs/138a` erratum E2, fix F1).
     pub fn evict_pages(&self, cap: u64) -> Vec<String> {
         let mut dropped = Vec::new();
+        let mut removed = false;
         let mut history: Vec<(std::time::SystemTime, PathBuf, u64)> = std::fs::read_dir(self.history_dir()).into_iter().flatten().flatten().filter_map(|e| e.metadata().ok().map(|m| (m.modified().unwrap_or(std::time::UNIX_EPOCH), e.path(), m.len()))).collect();
         history.sort();
         let live: Vec<PageEntry> = self.pages(0, u64::MAX);
         let mut total: u64 = history.iter().map(|h| h.2).sum::<u64>() + live.iter().map(|p| p.bytes).sum::<u64>();
         for (_, p, len) in history {
             if total <= cap {
-                return dropped;
+                break;
             }
             if std::fs::remove_file(&p).is_ok() {
                 total -= len;
+                removed = true;
             }
         }
         let mut unpinned: Vec<&PageEntry> = live.iter().filter(|p| !p.pinned).collect();
@@ -466,6 +469,9 @@ impl Library {
             let _ = std::fs::remove_file(self.page_side(&p.key));
             total = total.saturating_sub(p.bytes);
             dropped.push(p.key.clone());
+        }
+        if removed || !dropped.is_empty() {
+            crate::app_cache::raise_or_log(&self.root, crate::app_cache::Trigger::RetentionCut);
         }
         dropped
     }

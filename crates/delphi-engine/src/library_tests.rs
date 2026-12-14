@@ -2320,6 +2320,25 @@ mod page_search_cache {
         assert!(l.open_page(&a.entry.key, 400, cfg.external_ttl_secs).is_some());
     }
 
+    /// `specs/138a` AC-23, erratum E2 fix F1: `evict_pages` dropping a page raises the app cache's forget epoch once; a page built
+    /// under the cap (whose own eviction pass drops nothing) and an eviction with nothing to drop do not.
+    #[test]
+    fn spec_138a_ac_23_evicting_pages_raises_the_forget_epoch_and_a_build_under_the_cap_does_not() {
+        let (_d, l, w) = setup();
+        let cfg = PagesConfig::default();
+        let epoch = || crate::app_cache::read(l.root()).unwrap();
+        let start = epoch();
+        go(&l, "tides", false, 100, &cfg, &w, &pass(), &|| Ok(())).unwrap();
+        go(&l, "spring tides", false, 200, &cfg, &w, &pass(), &|| Ok(())).unwrap();
+        assert_eq!(epoch(), start, "a page built under the cap changes nothing an app holds");
+        assert!(l.evict_pages(u64::MAX).is_empty());
+        assert_eq!(epoch(), start, "nothing evicted, nothing raised");
+        assert_eq!(l.evict_pages(1).len(), 2);
+        assert_eq!(epoch(), start + 1, "one raise for the whole eviction");
+        let v: serde_json::Value = serde_json::from_slice(&std::fs::read(l.root().join(crate::app_cache::EPOCH_FILE)).unwrap()).unwrap();
+        assert_eq!(v["last"], "retention_cut");
+    }
+
     #[test]
     fn expand_page_with_reputable_sources_and_images() {
         let (_d, l, _w) = setup();

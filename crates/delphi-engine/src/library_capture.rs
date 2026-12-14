@@ -451,7 +451,13 @@ impl Library {
             Some(Level::Full)
         };
         let capture = Capture { raw: h.raw.clone(), media_type: h.media_type.clone(), captured_by: h.captured_by.clone(), fetched: None, extractor: if h.from_file { (crate::fact_fetch::EXTRACTOR_NAME, Some(crate::fact_fetch::EXTRACTOR_VERSION)) } else { (HOST_EXTRACTOR, None) }, remade: false };
-        self.store(Prepared { id: h.id.clone(), meta, text: Some(text), assets: None, requested, excerpts: None, imported: false, capture: Some(capture) }, b)
+        let stored = self.store(Prepared { id: h.id.clone(), meta, text: Some(text), assets: None, requested, excerpts: None, imported: false, capture: Some(capture) }, b)?;
+        // A recapture that replaced the source's text changes rows an app may hold: the forget epoch rises once (`specs/138a` erratum E2,
+        // fix F1). A first capture, a revisit and a dry run change nothing an app holds.
+        if matches!(stored.outcome, Outcome::NewVersion(_)) && self.preview.is_none() {
+            crate::app_cache::raise_or_log(&self.root, crate::app_cache::Trigger::Replaced);
+        }
+        Ok(stored)
     }
 
     /// The daemon read an address a host handed over and found the same text (`specs/142` §2.2 item 3): the capture gains

@@ -35,11 +35,14 @@ pub enum Trigger {
     Forget,
     /// Text removed while its record stays: a private source's kept text removed, the text cache purged, a claim's text removed.
     Redaction,
-    /// Material dropped by age or by a cap: provisional notes past `valid_until`, the text cache evicted over its cap.
+    /// Material dropped by age or by a cap: provisional notes past `valid_until`, the text cache evicted over its cap, built pages and
+    /// their kept versions evicted over the page cache's share (`evict_pages`; erratum 138a-E2, fix F1).
     RetentionCut,
     /// A row became private: a `personal` or `confidential` trait added, a task newly holding the private-read mark, a relabel that
-    /// changed a stored label.
+    /// changed a stored label, a research record made private after it was written (erratum 138a-E2, fix F1).
     MadePrivate,
+    /// A captured source replaced by a host's recapture of it (a new version over the old text; erratum 138a-E2, fix F1).
+    Replaced,
 }
 
 impl Trigger {
@@ -49,6 +52,7 @@ impl Trigger {
             Trigger::Redaction => "redaction",
             Trigger::RetentionCut => "retention_cut",
             Trigger::MadePrivate => "made_private",
+            Trigger::Replaced => "replaced",
         }
     }
 }
