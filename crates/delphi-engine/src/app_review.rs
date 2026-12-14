@@ -233,6 +233,144 @@ impl EngineService {
     }
 }
 
+/// The prefix of a held entry's id in the app (`specs/138b` §2.3 C3 item 2): the app names an entry by this id alone, never by its path.
+pub const ENTRY_PREFIX: &str = "he-";
+/// What ratifying from the app makes an entry (C3 item 2): it joins the knowledge base as noted, and no one has validated it.
+pub const NOTED: &str = "noted, not validated";
+
+/// A held entry's id: `he-` and 24 hex digits of the blake3 of its `host/slug.md`. The daemon maps it back by listing; a path is never
+/// taken from the app.
+pub fn entry_id(rel: &str) -> String {
+    format!("{ENTRY_PREFIX}{}", &blake3::hash(rel.as_bytes()).to_hex()[..24])
+}
+
+/// An id of [`entry_id`]'s form: no `/`, no `.`, nothing a path could be made of.
+pub fn entry_id_ok(id: &str) -> bool {
+    id.len() == ENTRY_PREFIX.len() + 24 && id.starts_with(ENTRY_PREFIX) && id[ENTRY_PREFIX.len()..].bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+}
+
+impl EngineService {
+    fn held_for(&self, p: &Value) -> Result<crate::research_pending::Held, delphi_core::proto::RpcError> {
+        Ok(self.named_project(p)?.map(crate::research_pending::Held::Project).unwrap_or(crate::research_pending::Held::Pending))
+    }
+
+    /// `app.pending_list {project?}` (`specs/138b` §2.3 C3 item 2, `private`): the research held back from the knowledge base, each entry
+    /// by its id (never its path), with its source, its taint, a summary (its title) and the blake3 of the entry as it is on disk. It
+    /// writes nothing.
+    pub(super) async fn held_for_app(&self, p: &Value) -> RpcOutcome {
+        let held = self.held_for(p)?;
+        let ws = self.engine.ws.dir.clone();
+        let items = tokio::task::spawn_blocking(move || {
+            crate::research_pending::list(&ws, &held)
+                .into_iter()
+                .map(|i| {
+                    let hash = crate::research_pending::entry_blake3(&ws, &held, &i.rel).unwrap_or_default();
+                    let host = i.rel.split('/').next().unwrap_or("").to_string();
+                    json!({"entry_id": entry_id(&i.rel), "source": {"host": host, "url": i.url, "class": i.class, "retrieved": i.retrieved}, "taint": "external_untrusted", "summary": i.title, "content_blake3": hash})
+                })
+                .collect::<Vec<_>>()
+        })
+        .await
+        .map_err(|e| err(-32000, e.to_string()))?;
+        Ok(json!({"items": items, "project": p["project"]}))
+    }
+
+    /// The entry an id names, looked up in the list (never joined as a path); `None` for an id of another form or one no entry has.
+    fn held_rel(&self, held: &crate::research_pending::Held, id: &str) -> Option<String> {
+        if !entry_id_ok(id) {
+            return None;
+        }
+        crate::research_pending::list(&self.engine.ws.dir, held).into_iter().map(|i| i.rel).find(|rel| entry_id(rel) == id)
+    }
+
+    /// `app.pending_ratify {entry_id, content_blake3, project?}` (C3 item 2, `review`): `pending.ratify`'s path for the entry the id names,
+    /// bound to the blake3 of the entry as drawn (checked on the text the ratify itself reads, `research_pending::ratify_bound`). The entry
+    /// joins the knowledge base noted, not validated. An id of another form (a path, `../`, a ratification preview's id) is refused.
+    pub(super) async fn pending_ratify_for_app(&self, p: &Value, _by: &str) -> (Value, RpcOutcome) {
+        let (Some(id), Some(hash)) = (p["entry_id"].as_str(), p["content_blake3"].as_str()) else {
+            return (json!({}), Err(err(code::INVALID_PARAMS, "`entry_id` and `content_blake3` are strings")));
+        };
+        if !entry_id_ok(id) {
+            return (json!({}), Err(err(code::INVALID_PARAMS, "`entry_id` is a held entry's id (`he-` and 24 hex digits); a path is never taken")));
+        }
+        let ids = json!({"entry_id": id});
+        let held = match self.held_for(p) {
+            Ok(h) => h,
+            Err(e) => return (ids, Err(e)),
+        };
+        let Some(rel) = self.held_rel(&held, id) else { return (ids, Err(err(code::NOT_FOUND, "no held entry has that id; open the list again"))) };
+        let (ws, home, hash) = (self.engine.ws.dir.clone(), self.engine.ws.home.clone(), hash.to_string());
+        let out = tokio::task::spawn_blocking(move || -> Result<Value, String> {
+            let (wrote, path) = crate::research_pending::ratify_bound(&ws, &held, &rel, Some(&hash))?;
+            if wrote != crate::research::Wrote::Unchanged {
+                super::refresh_kb(&ws, &home)?;
+            }
+            Ok(json!({"ratified": path, "standing": "noted", "words": NOTED}))
+        })
+        .await
+        .map_err(|e| err(-32000, e.to_string()));
+        (ids, match out {
+            Ok(Ok(v)) => Ok(v),
+            Ok(Err(e)) => Err(err(code::INVALID_PARAMS, e)),
+            Err(e) => Err(e),
+        })
+    }
+
+    /// `app.pending_discard {entry_id, project?}` (C3 item 2, `review`): `pending.discard`'s path for the entry the id names. A project's
+    /// research is the project's to delete, as at the console.
+    pub(super) async fn pending_discard_for_app(&self, p: &Value, _by: &str) -> (Value, RpcOutcome) {
+        let Some(id) = p["entry_id"].as_str().filter(|i| entry_id_ok(i)) else {
+            return (json!({}), Err(err(code::INVALID_PARAMS, "`entry_id` is a held entry's id (`he-` and 24 hex digits); a path is never taken")));
+        };
+        let ids = json!({"entry_id": id});
+        let held = match self.held_for(p) {
+            Ok(h) => h,
+            Err(e) => return (ids, Err(e)),
+        };
+        let Some(rel) = self.held_rel(&held, id) else { return (ids, Err(err(code::NOT_FOUND, "no held entry has that id; open the list again"))) };
+        let ws = self.engine.ws.dir.clone();
+        let out = tokio::task::spawn_blocking(move || crate::research_pending::discard(&ws, &held, &rel)).await.map_err(|e| err(-32000, e.to_string()));
+        (ids, match out {
+            Ok(Ok(())) => Ok(json!({"discarded": id})),
+            Ok(Err(e)) => Err(err(code::INVALID_PARAMS, e)),
+            Err(e) => Err(e),
+        })
+    }
+
+    /// `app.pending_pass {project?}` (C3 item 2, `review`): `pending.pass`'s validator pass, inline (B4): every held entry whose source
+    /// the operator's list trusts goes into the shared base. It queues no work. The reply names the moved entries by id.
+    pub(super) async fn pending_pass_for_app(&self, p: &Value, _by: &str) -> (Value, RpcOutcome) {
+        let held = match self.held_for(p) {
+            Ok(h) => h,
+            Err(e) => return (json!({}), Err(e)),
+        };
+        let ids = json!({"project": p["project"].as_str().map(|s| s.chars().take(64).collect::<String>())});
+        let (ws, home) = (self.engine.ws.dir.clone(), self.engine.ws.home.clone());
+        let sources = crate::fact_sources::SourceList::new(self.engine.cfg.get().validator.sources.clone());
+        let out = tokio::task::spawn_blocking(move || super::run_pass(&ws, &home, &held, &sources)).await.map_err(|e| err(-32000, e.to_string()));
+        (ids, match out {
+            Ok(Ok(moved)) => Ok(json!({"promoted": moved.iter().map(|r| entry_id(r)).collect::<Vec<_>>()})),
+            Ok(Err(e)) => Err(err(code::INVALID_PARAMS, e)),
+            Err(e) => Err(e),
+        })
+    }
+
+    /// `app.decisions_review {decision_id, payload_blake3, resolution, note?, mission_id?}` (C3 item 1, `review` only; no seat): the
+    /// console's `decisions.review`, bound to the decision's payload hash, recorded with the key as `by`.
+    pub(super) async fn decisions_review_for_app(&self, p: &Value, by: &str) -> (Value, RpcOutcome) {
+        let id = p["decision_id"].as_str().unwrap_or("");
+        if id.is_empty() || id.len() > 64 || !id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-') {
+            return (json!({}), Err(err(code::INVALID_PARAMS, "`decision_id` is a provisional decision's id")));
+        }
+        let ids = json!({"decision_id": id, "resolution": p["resolution"].as_str().filter(|r| matches!(*r, "ratified" | "rejected"))});
+        let m = match self.app_existing_mission(p).await {
+            Ok(m) => m,
+            Err(e) => return (ids, Err(e)),
+        };
+        (ids, self.decisions_review_on(&m, p, by).await)
+    }
+}
+
 #[cfg(test)]
 pub(super) mod tests {
     use super::*;
@@ -381,5 +519,91 @@ pub(super) mod tests {
         key_holds(&f, &["private"]);
         assert_eq!(act(&svc, "app.lesson_unteach", json!({"role": "builder", "id": again["id"]})).await.unwrap_err().code, code::FORBIDDEN);
         assert!(f.model.requests().is_empty());
+    }
+
+    fn held(f: &Fx, rel: &str, title: &str) -> std::path::PathBuf {
+        let p = f.engine.ws.dir.join(crate::research::PENDING_DIR).join(rel);
+        std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+        std::fs::write(&p, format!("---\ntitle: \"{title}\"\nsource_url: \"https://example.org/x\"\nsource_class: weak\nretrieved: 2026-12-14\n---\n\n# {title}\n")).unwrap();
+        p
+    }
+
+    /// `specs/138b` AC-13 and AC-28 (C3's rows): held research is ratified only by its entry id with its hash (a `../`, any path or a
+    /// ratification preview's id is refused, and `app.ratify_apply` refuses an entry's id), noted, not validated; discarded and passed
+    /// through the console's paths; read only on the app's scope, writing nothing.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn spec_138b_c3_ac_13_held_research_is_ratified_by_id_and_hash_only() {
+        let f = setup(vec![], 5.0, |_| {});
+        let a = held(&f, "example.org/a-page.md", "MARK-c3 the held page");
+        held(&f, "example.org/b-page.md", "B");
+        let svc = service(&f);
+        key_holds(&f, &["review", "private", "ratify"]);
+        let before = f.m.replay().unwrap().len();
+        let listed = svc.extension().call("app.pending_list", json!({}), CallContext { scope: Scope::App, client_id: 7 }).await.expect("handled").unwrap();
+        assert_eq!(f.m.replay().unwrap().len(), before, "the read writes nothing");
+        assert_eq!(svc.extension().call("app.pending_list", json!({}), CallContext { scope: Scope::Console, client_id: 7 }).await.expect("handled").unwrap_err().code, code::FORBIDDEN);
+        assert!(svc.extension().call("app.pending_list", json!({"rel": "example.org/a-page.md"}), CallContext { scope: Scope::App, client_id: 7 }).await.expect("handled").is_err());
+        let items = listed["items"].as_array().unwrap();
+        assert_eq!(items.len(), 2);
+        let it = items.iter().find(|i| i["summary"] == "MARK-c3 the held page").unwrap();
+        let (id, hash) = (it["entry_id"].as_str().unwrap().to_string(), it["content_blake3"].as_str().unwrap().to_string());
+        assert!(entry_id_ok(&id) && !listed.to_string().contains("a-page.md"), "an id, never the path: {listed}");
+        assert_eq!((it["taint"].as_str(), it["source"]["host"].as_str()), (Some("external_untrusted"), Some("example.org")));
+        // Paths, `../`, a preview's id and a stale hash are refused; nothing moves.
+        for bad in ["example.org/a-page.md", "../../etc/passwd", "he-../../x", "rp_0123456789abcdef01234567", "he-0123456789abcdef0123456"] {
+            assert!(act(&svc, "app.pending_ratify", json!({"entry_id": bad, "content_blake3": hash})).await.is_err(), "{bad}");
+        }
+        assert!(act(&svc, "app.pending_ratify", json!({"entry_id": id, "content_blake3": "0".repeat(64)})).await.is_err(), "another hash");
+        assert!(act(&svc, "app.ratify_apply", json!({"preview_id": id, "hash": hash})).await.is_err(), "AC-28: ratify_apply refuses an entry's id");
+        assert!(a.exists(), "nothing moved");
+        // The entry changed after it was drawn: the hash no longer holds.
+        std::fs::write(&a, std::fs::read_to_string(&a).unwrap() + "\nedited\n").unwrap();
+        assert!(act(&svc, "app.pending_ratify", json!({"entry_id": id, "content_blake3": hash})).await.unwrap_err().message.contains("changed"));
+        let fresh = crate::research_pending::entry_blake3(&f.engine.ws.dir, &crate::research_pending::Held::Pending, "example.org/a-page.md").unwrap();
+        let ok = act(&svc, "app.pending_ratify", json!({"entry_id": id, "content_blake3": fresh})).await.unwrap();
+        assert_eq!((ok["standing"].as_str(), ok["words"].as_str()), (Some("noted"), Some(NOTED)));
+        assert!(!a.exists() && f.engine.ws.dir.join(crate::research::DIR).join("example.org/a-page.md").exists());
+        // Discard by id; the pass names the project or nothing.
+        let b = entry_id("example.org/b-page.md");
+        assert_eq!(act(&svc, "app.pending_discard", json!({"entry_id": b})).await.unwrap()["discarded"], json!(b));
+        assert!(act(&svc, "app.pending_discard", json!({"entry_id": b})).await.is_err(), "once");
+        assert!(act(&svc, "app.pending_pass", json!({"project": "no-such-project"})).await.is_err());
+        assert_eq!(act(&svc, "app.pending_pass", json!({})).await.unwrap()["promoted"], json!([]));
+        let text = events_of(&f, "app.request").iter().map(|e| e.payload.to_string()).collect::<String>();
+        assert!(!text.contains("MARK-c3") && !text.contains("a-page.md"), "{text}");
+        key_holds(&f, &["private"]);
+        assert_eq!(act(&svc, "app.pending_pass", json!({})).await.unwrap_err().code, code::FORBIDDEN, "AC-1: `review` only");
+    }
+
+    /// `specs/138b` AC-13 (C3 item 1): a provisional decision is kept or reverted bound by its payload hash, under `review` only, through
+    /// `decisions.review`'s path, recorded with the key.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn spec_138b_c3_ac_13_a_provisional_decision_is_reviewed_by_its_hash_under_review_only() {
+        let f = setup(vec![], 5.0, |_| {});
+        let c = crate::tools::Classified { tool: "write_file".into(), tier: crate::tools::ToolTier::Amber, kind: crate::tools::ActionKind::WorktreeEdit, summary: "write src/a.rs".into(), payload: json!({"tool": "write_file", "path": "@worktree/src/a.rs", "bytes": 3, "blake3": "ab"}), pattern: "write_file @worktree/src/*".into() };
+        let v = crate::provisional::Verdict::by_rule(true, "ok".into(), crate::provisional::Risk::Routine);
+        let ev = crate::provisional::decision_event("dec_a", &c, crate::approval::Tier::Amber, &v, "builder");
+        let hash = ev["payload_blake3"].as_str().unwrap().to_string();
+        let mut e = EventEnvelope::new(&f.m.id, "decision.provisional", ev);
+        e.task_id = Some("t_0001".into());
+        e.agent = Some("builder".into());
+        f.m.append(e).await.unwrap();
+        let svc = service(&f);
+        key_holds(&f, &["read", "answer", "control", "private"]);
+        let p = json!({"decision_id": "dec_a", "payload_blake3": hash, "resolution": "rejected", "note": "keep t_016 paused"});
+        assert_eq!(act(&svc, "app.decisions_review", p.clone()).await.unwrap_err().code, code::FORBIDDEN, "not under `answer` or `control`");
+        key_holds(&f, &["read", "review"]);
+        // The owed list carries the hash the review is bound to.
+        let owed = read(&svc, "app.owed_list", Scope::App).await.unwrap();
+        assert!(owed["items"].as_array().unwrap().iter().any(|r| r["kind"] == "provisional" && r["payload_blake3"] == json!(hash)), "{owed}");
+        assert!(act(&svc, "app.decisions_review", json!({"decision_id": "dec_a", "payload_blake3": "0".repeat(64), "resolution": "ratified"})).await.unwrap_err().message.contains("changed"));
+        assert!(act(&svc, "app.decisions_review", json!({"decision_id": "dec_a", "payload_blake3": hash, "resolution": "allow"})).await.is_err());
+        assert!(act(&svc, "app.decisions_review", json!({"decision_id": "../dec_a", "payload_blake3": hash, "resolution": "ratified"})).await.is_err());
+        let ok = act(&svc, "app.decisions_review", p).await.unwrap();
+        assert_eq!(ok["resolution"], "rejected");
+        let r = events_of(&f, "decision.reviewed");
+        assert_eq!((r[0].payload["by"].as_str(), r[0].payload["note"].as_str()), (Some("app:app-0c2c3c"), Some("keep t_016 paused")));
+        let text = events_of(&f, "app.request").iter().map(|e| e.payload.to_string()).collect::<String>();
+        assert!(!text.contains("t_016 paused"), "the record never carries the note: {text}");
     }
 }

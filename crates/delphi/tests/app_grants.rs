@@ -73,10 +73,10 @@ const EXPECTED: [(&str, &[&str]); 9] = [
     // file to the knowledge base (no seat).
     ("control", &["app.task_cancel", "app.daemon_stop", "app.task_submit", "app.council_start", "app.council_follow", "app.notes_pin", "app.handoff_resume", "app.session_new", "app.mission_open", "app.connect_run", "app.recovery_resume", "app.recovery_pause", "app.kb_save"]),
     // `specs/138b` §3 (OD-4), slice P1: the operator's private records, the history and the mission notebook; P2: a decision's body.
-    ("private", &["history.view", "app.notes_get", "app.decision_get", "app.export", "app.handoff_get", "app.session_context", "app.rules_list"]),
+    ("private", &["history.view", "app.notes_get", "app.decision_get", "app.export", "app.handoff_get", "app.session_context", "app.rules_list", "app.pending_list"]),
     // `specs/138b` §3 (OD-3), slice P2: the digest picks whose answer acts (an acquisition, consolidation, a provisional note, accept-all).
     // `specs/138b` §2.3 C2: `/retro`'s answers, unteach and the typed lesson.
-    ("review", &["app.digest_review", "app.retro_accept", "app.retro_reject", "app.lesson_unteach", "app.lesson_teach"]),
+    ("review", &["app.digest_review", "app.retro_accept", "app.retro_reject", "app.lesson_unteach", "app.lesson_teach", "app.pending_pass", "app.pending_ratify", "app.pending_discard", "app.decisions_review"]),
     // `specs/138b` §19.9 (138b-A8, E1), slice R1: ratification in the app, given only by `delphi app grant <name> ratify`.
     ("ratify", &["app.ratify_preview", "app.ratify_apply"]),
 ];
@@ -134,7 +134,7 @@ fn every_method_the_app_socket_can_reach_is_listed_under_a_grant_in_the_gate_fil
     let mut once: Vec<&str> = all.iter().map(|(_, m)| *m).collect();
     once.sort();
     once.dedup();
-    assert_eq!((all.len(), once.len()), (75, 75), "138b C2's rules_list, retro_accept, retro_reject, lesson_unteach and lesson_teach; 138b R1's ratify_preview and ratify_apply; 138b P4a/P3/P7 plus specs/152 connect_status, connect_plan, connect_run; 138b P6's resume and pause; 138b P4b's kb_save; P8's settings read; P9's running list and cancel; 138b-A8 V1's decision_snooze; less 138a §13.2 item 1's seat_release");
+    assert_eq!((all.len(), once.len()), (80, 80), "138b C3's pending_list, pending_pass, pending_ratify, pending_discard and decisions_review; 138b C2's rules_list, retro_accept, retro_reject, lesson_unteach and lesson_teach; 138b R1's ratify_preview and ratify_apply; 138b P4a/P3/P7 plus specs/152 connect_status, connect_plan, connect_run; 138b P6's resume and pause; 138b P4b's kb_save; P8's settings read; P9's running list and cancel; 138b-A8 V1's decision_snooze; less 138a §13.2 item 1's seat_release");
     assert_eq!(GRANTS[1].methods, &REQUEST_METHODS[..]);
     assert_eq!(GRANTS[2].methods, &UPDATE_METHODS[..]);
     assert_eq!(GRANTS[3].methods, &JOB_METHODS[..]);

@@ -54,6 +54,12 @@ pub fn read_params(what: &str, arg: &Value) -> Option<(Method, Value)> {
         "handoff" => Some((Method::HandoffGet, json!({"handoff_id": handoff_id(&arg["id"])?}))),
         // Spec 138b §2.3 C2: the proposed rules and the accepted lessons (`private`); it takes no parameter.
         "rules" => Some((Method::RulesList, json!({}))),
+        // Spec 138b §2.3 C3: the held research (`private`), of the workspace or of a registered project by its name.
+        "held" => match &arg["project"] {
+            Value::Null => Some((Method::PendingList, json!({}))),
+            Value::String(p) if !p.is_empty() && p.len() <= 64 && p.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-')) => Some((Method::PendingList, json!({"project": p}))),
+            _ => None,
+        },
         "context" => match &arg["full"] {
             Value::Null | Value::Bool(false) => Some((Method::SessionContext, json!({}))),
             Value::Bool(true) => Some((Method::SessionContext, json!({"full": true}))),

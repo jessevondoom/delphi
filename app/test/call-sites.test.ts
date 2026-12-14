@@ -178,7 +178,7 @@ test('spec 138b AC-8 a handoff is resumed from the Handoff view alone, and a ses
   const all = files(SRC);
   const acts = all.filter((f) => /\.\s*workAct\s*\(|invoke\s*(?:<[^>]*>)?\s*\(\s*['"`]work_act['"`]/.test(f.text)).map((f) => f.name);
   // Spec 138b C2: `/retro`'s Keep, Keep all and Drop, Unteach and the typed lesson go from `screens/Lessons.tsx` (its own test below).
-  assert.deepEqual(acts.filter((n) => !PLUMBING.includes(n)).sort(), ['screens/Handoff.tsx', 'screens/Lessons.tsx', 'screens/Missions.tsx', 'screens/Restart.tsx']);
+  assert.deepEqual(acts.filter((n) => !PLUMBING.includes(n)).sort(), ['screens/Handoff.tsx', 'screens/Lessons.tsx', 'screens/Missions.tsx', 'screens/Restart.tsx', 'screens/Review.tsx']);
   assert.ok(acts.includes('bridge-app.ts'));
   const h = all.find((f) => f.name === 'screens/Handoff.tsx')!.text;
   assert.equal([...h.matchAll(/\bbridge\.workAct\(/g)].length, 1);
@@ -264,4 +264,16 @@ test('spec 138b C2 each review is sent from its own handler in the Lessons view,
   // The typed-lesson form is never filled in for the operator: it starts empty, and only the operator's typing or a clear sets it.
   assert.match(l, /const \[typed, setTyped\] = useState\(''\);/);
   assert.deepEqual([...l.matchAll(/setTyped\(([^)]*\)?)\)/g)].map((m) => m[1]).sort(), ["''", "''", "''", 'e.target.value'].sort());
+});
+
+test('spec 138b C3 a provisional decision is reviewed and held research ratified from the Review view alone, each bound act with its nonce', () => {
+  const all = files(SRC);
+  const r = all.find((f) => f.name === 'screens/Review.tsx')!.text;
+  assert.equal([...r.matchAll(/\bbridge\.workAct\(/g)].length, 1, 'one send, through `send`');
+  assert.match(r, /const answer = \(resolution: 'ratified' \| 'rejected'\) => \{[\s\S]{0,80}const nonce = armed\.take\(\);\s*if \(!nonce\) return;\s*const arg = reviewArg\(id, hash, resolution, note, nonce\);\s*if \(!arg\) return;[\s\S]{0,40}send\(bridge, arg\)/);
+  assert.match(r, /const ratify = \(\) => \{[\s\S]{0,40}const nonce = armed\.take\(\);\s*if \(!nonce\) return;\s*const arg = ratifyArg\(e, nonce\);\s*if \(!arg\) return;\s*run\(send\(bridge, arg\)/);
+  for (const effect of r.split('useEffect(').slice(1).map((e) => e.split('}, [')[0]!)) assert.doesNotMatch(effect, /workAct|send\(bridge/, 'an effect never acts');
+  // The note is the operator's: it starts empty and only their typing sets it.
+  assert.match(r, /const \[note, setNote\] = useState\(''\);/);
+  assert.deepEqual([...r.matchAll(/setNote\(([^)]*\)?)\)/g)].map((m) => m[1]), ['e.target.value']);
 });

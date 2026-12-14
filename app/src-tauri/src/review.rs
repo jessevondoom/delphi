@@ -13,12 +13,24 @@ use crate::client::Method;
 use crate::nonce::{Bound, Nonces};
 
 /// The acts, by the word the window names them with, and the daemon's method for each.
-pub const ACTS: [(&str, Method); 4] = [("retro_accept", Method::RetroAccept), ("retro_reject", Method::RetroReject), ("lesson_unteach", Method::LessonUnteach), ("lesson_teach", Method::LessonTeach)];
+pub const ACTS: [(&str, Method); 8] = [
+    ("retro_accept", Method::RetroAccept),
+    ("retro_reject", Method::RetroReject),
+    ("lesson_unteach", Method::LessonUnteach),
+    ("lesson_teach", Method::LessonTeach),
+    // Spec 138b §2.3 C3.
+    ("decisions_review", Method::DecisionsReview),
+    ("pending_ratify", Method::PendingRatify),
+    ("pending_discard", Method::PendingDiscard),
+    ("pending_pass", Method::PendingPass),
+];
 
 /// The most rules one batch sends (the daemon's `app_review::BATCH_MAX`).
 pub const BATCH_MAX: usize = 25;
 /// The longest typed lesson sent (the daemon's `app_review::TEACH_MAX`).
 pub const TEACH_MAX: usize = 2_000;
+/// The longest note on a review of a provisional decision (the daemon keeps 500 characters).
+pub const NOTE_MAX: usize = 500;
 
 /// Whether `act` is one of this module's.
 pub fn is_act(arg: &Value) -> bool {
@@ -43,6 +55,42 @@ fn plain(v: &Value, max: usize) -> Option<&str> {
 /// same as each rule's `key`). A reference holds a `/`, which an item's id cannot.
 pub fn rule_key(reference: &str) -> String {
     format!("rule:{}", &blake3::hash(reference.as_bytes()).to_hex()[..24])
+}
+
+/// A held entry's id as the daemon gives one: `he-` and 24 hex digits (`app_review::entry_id`). Never a path.
+fn entry_id(v: &Value) -> Option<&str> {
+    v.as_str().filter(|s| s.len() == 27 && s.starts_with("he-") && s[3..].bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)))
+}
+
+/// A registered project's name, as the operator typed it at `delphi projects`: letters, digits, `.`, `_` and `-`.
+fn project(v: &Value) -> Option<Option<&str>> {
+    match v {
+        Value::Null => Some(None),
+        Value::String(s) if !s.is_empty() && s.len() <= 64 && s.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-')) => Some(Some(s)),
+        _ => None,
+    }
+}
+
+/// The deadline of a provisional decision's nonce (`crate::nonce::ListOf::Provisional`): `app.owed_list` still lists a provisional
+/// decision of that id with that payload hash. No timeout.
+pub fn provisional_listed(list: &Value, id: &str, hash: &str) -> Result<(), &'static str> {
+    let found = list["items"].as_array().into_iter().flatten().find(|r| r["kind"] == "provisional" && r["id"].as_str() == Some(id));
+    match found {
+        None => Err("the daemon no longer holds that decision for review"),
+        Some(r) if r["payload_blake3"].as_str() != Some(hash) => Err("the decision changed since it was drawn"),
+        Some(_) => Ok(()),
+    }
+}
+
+/// The deadline of a held entry's nonce (`crate::nonce::ListOf::Held`): `app.pending_list` still lists that entry with that hash.
+pub fn held_listed(list: &Value, id: &str, hash: &str) -> Result<(), &'static str> {
+    let entry = id.strip_prefix("held:").unwrap_or("");
+    let found = list["items"].as_array().into_iter().flatten().find(|r| r["entry_id"].as_str() == Some(entry));
+    match found {
+        None => Err("the daemon no longer holds that entry"),
+        Some(r) if r["content_blake3"].as_str() != Some(hash) => Err("the entry changed since it was drawn"),
+        Some(_) => Ok(()),
+    }
 }
 
 /// The deadline of a rule's nonce (`crate::nonce::ListOf::Rule`): `app.rules_list` still lists a rule whose reference has that key and
@@ -102,6 +150,40 @@ pub fn act_params(arg: &Value) -> Option<(Method, Value)> {
             let text = arg["text"].as_str().filter(|t| !t.trim().is_empty() && t.chars().count() <= TEACH_MAX)?;
             json!({"role": plain(&arg["role"], 64)?, "text": text})
         }
+        // Spec 138b §2.3 C3 item 1: a provisional decision by its id and payload hash, Keep (`ratified`) or Revert (`rejected`), and a
+        // note the operator typed (at most 500 characters).
+        Method::DecisionsReview if takes(&["decision_id", "payload_blake3", "resolution", "note"]) => {
+            let resolution = arg["resolution"].as_str().filter(|r| matches!(*r, "ratified" | "rejected"))?;
+            let mut p = json!({"decision_id": plain(&arg["decision_id"], 64)?, "payload_blake3": hash(&arg["payload_blake3"])?, "resolution": resolution});
+            match &arg["note"] {
+                Value::Null => {}
+                Value::String(n) if n.chars().count() <= NOTE_MAX => p["note"] = json!(n),
+                _ => return None,
+            }
+            p
+        }
+        // C3 item 2: a held entry by its id and hash, never a path; the project by its name.
+        Method::PendingRatify | Method::PendingDiscard | Method::PendingPass => {
+            let keys: &[&str] = match method {
+                Method::PendingRatify => &["entry_id", "content_blake3", "project"],
+                Method::PendingDiscard => &["entry_id", "project"],
+                _ => &["project"],
+            };
+            if !takes(keys) {
+                return None;
+            }
+            let mut p = json!({});
+            if method != Method::PendingPass {
+                p["entry_id"] = json!(entry_id(&arg["entry_id"])?);
+            }
+            if method == Method::PendingRatify {
+                p["content_blake3"] = json!(hash(&arg["content_blake3"])?);
+            }
+            if let Some(name) = project(&arg["project"])? {
+                p["project"] = json!(name);
+            }
+            p
+        }
         _ => return None,
     };
     Some((method, params))
@@ -131,6 +213,15 @@ pub fn act(nonces: &Nonces, mut arg: Value, now: std::time::Instant, send: impl 
             nonces.take(presented.as_deref(), &bound, now).map_err(|r| r.words().to_string())?;
         }
         Some("lesson_teach") => nonces.take(presented.as_deref(), &Bound::Form("lesson"), now).map_err(|r| r.words().to_string())?,
+        // Spec 138b §3: a review of a provisional decision and a ratify of held research are bound acts too.
+        Some("decisions_review") => {
+            let bound = Bound::Item { id: format!("provisional:{}", s(&arg, "decision_id")), hash: s(&arg, "payload_blake3"), sel: None };
+            nonces.take(presented.as_deref(), &bound, now).map_err(|r| r.words().to_string())?;
+        }
+        Some("pending_ratify") => {
+            let bound = Bound::Item { id: format!("held:{}", s(&arg, "entry_id")), hash: s(&arg, "content_blake3"), sel: None };
+            nonces.take(presented.as_deref(), &bound, now).map_err(|r| r.words().to_string())?;
+        }
         _ => {}
     }
     let Some((method, params)) = act_params(&arg) else {
@@ -181,6 +272,49 @@ mod tests {
         let list = json!({"rules": [{"ref": "m1/p1", "content_blake3": H}]});
         assert_eq!(rule_listed(&list, &rule_key("m1/p1"), H), Ok(()));
         assert!(rule_listed(&list, &rule_key("m1/p1"), H2).is_err() && rule_listed(&list, &rule_key("m1/p2"), H).is_err());
+    }
+
+    /// Spec 138b C3 AC-13 (the bridge's half): a review of a provisional decision is its id, its hash, Keep or Revert and a typed note;
+    /// held research is named by its id alone, never a path, and its ratify carries the hash drawn. AC-28: a ratification preview's id is
+    /// not a held entry's.
+    #[test]
+    fn spec_138b_c3_ac_13_a_review_or_a_held_entry_is_named_by_its_id_and_hash() {
+        let e = "he-0123456789abcdef01234567";
+        assert_eq!(act_params(&json!({"act": "decisions_review", "decision_id": "dec_a", "payload_blake3": H, "resolution": "rejected", "note": "keep t_016 paused"})), Some((Method::DecisionsReview, json!({"decision_id": "dec_a", "payload_blake3": H, "resolution": "rejected", "note": "keep t_016 paused"}))));
+        assert_eq!(act_params(&json!({"act": "pending_ratify", "entry_id": e, "content_blake3": H})), Some((Method::PendingRatify, json!({"entry_id": e, "content_blake3": H}))));
+        assert_eq!(act_params(&json!({"act": "pending_discard", "entry_id": e, "project": "acme"})), Some((Method::PendingDiscard, json!({"entry_id": e, "project": "acme"}))));
+        assert_eq!(act_params(&json!({"act": "pending_pass"})), Some((Method::PendingPass, json!({}))));
+        for bad in [
+            json!({"act": "decisions_review", "decision_id": "dec_a", "payload_blake3": H, "resolution": "allow"}),
+            json!({"act": "decisions_review", "decision_id": "../dec", "payload_blake3": H, "resolution": "ratified"}),
+            json!({"act": "decisions_review", "decision_id": "dec_a", "payload_blake3": H, "resolution": "ratified", "note": "x".repeat(NOTE_MAX + 1)}),
+            json!({"act": "pending_ratify", "entry_id": "example.com/a-page.md", "content_blake3": H}),
+            json!({"act": "pending_ratify", "entry_id": "../../etc/passwd", "content_blake3": H}),
+            json!({"act": "pending_ratify", "entry_id": "rp_0123456789abcdef01234567", "content_blake3": H}),
+            json!({"act": "pending_ratify", "entry_id": e}),
+            json!({"act": "pending_ratify", "entry_id": e, "content_blake3": H, "rel": "x/y.md"}),
+            json!({"act": "pending_discard", "entry_id": e, "content_blake3": H}),
+            json!({"act": "pending_pass", "project": "../x"}),
+        ] {
+            assert_eq!(act_params(&bad), None, "{bad}");
+        }
+        let owed = json!({"items": [{"kind": "provisional", "id": "provisional:dec_a", "payload_blake3": H}]});
+        assert_eq!(provisional_listed(&owed, "provisional:dec_a", H), Ok(()));
+        assert!(provisional_listed(&owed, "provisional:dec_a", H2).is_err() && provisional_listed(&owed, "provisional:dec_b", H).is_err());
+        let held = json!({"items": [{"entry_id": e, "content_blake3": H}]});
+        assert_eq!(held_listed(&held, &format!("held:{e}"), H), Ok(()));
+        assert!(held_listed(&held, &format!("held:{e}"), H2).is_err());
+        // The review and the ratify spend their item's nonce; discard and the pass take none.
+        let n = Nonces::new();
+        let t0 = Instant::now();
+        let later = t0 + Duration::from_secs(1);
+        let ok = |_: Method, _: Value| Ok(json!({}));
+        let r = n.issue(Bound::Item { id: "provisional:dec_a".into(), hash: H.into(), sel: None }, None, t0).unwrap();
+        assert!(act(&n, json!({"act": "decisions_review", "decision_id": "dec_a", "payload_blake3": H, "resolution": "ratified"}), later, ok).is_err(), "no nonce");
+        assert!(act(&n, json!({"act": "decisions_review", "decision_id": "dec_a", "payload_blake3": H, "resolution": "ratified", "nonce": r}), later, ok).is_ok());
+        let h = n.issue(Bound::Item { id: format!("held:{e}"), hash: H.into(), sel: None }, None, t0).unwrap();
+        assert!(act(&n, json!({"act": "pending_ratify", "entry_id": e, "content_blake3": H2, "nonce": h}), later, ok).is_err(), "another hash");
+        assert!(act(&n, json!({"act": "pending_discard", "entry_id": e}), later, ok).is_ok() && act(&n, json!({"act": "pending_pass"}), later, ok).is_ok());
     }
 
     /// Spec 138b §2.5 H2 for C2's acts: an accept needs its rule's nonce (issued for that rule and hash, at least 500 ms before), a batch

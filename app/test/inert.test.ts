@@ -84,6 +84,8 @@ const VIEWS: Record<string, 'drawn' | 'reads' | 'no text'> = {
   'screens/Ratify.tsx': 'reads',
   // Spec 138b C2: the rules and lessons, drawn with the fixture in test/lessons_138b_c2.test.tsx.
   'screens/Lessons.tsx': 'drawn',
+  // Spec 138b C3: provisional decisions and held research, drawn with the fixture in test/review_138b_c3.test.tsx.
+  'screens/Review.tsx': 'drawn',
   'screens/Team.tsx': 'reads', 'screens/Knowledge.tsx': 'reads', 'screens/Output.tsx': 'reads', 'RetrievalQuality.tsx': 'reads',
   'EncyParts.tsx': 'reads', 'Jobs.tsx': 'reads', 'App.tsx': 'reads',
   'Badge.tsx': 'no text', 'KindIcon.tsx': 'no text', 'PairCode.tsx': 'no text', 'main.tsx': 'no text',

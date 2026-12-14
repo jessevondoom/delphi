@@ -5276,6 +5276,11 @@ impl EngineService {
     async fn decisions_review(&self, p: Value, ctx: CallContext) -> RpcOutcome {
         need_console(&ctx)?;
         let m = self.mission(p["mission_id"].as_str()).await?;
+        self.decisions_review_on(&m, &p, &format!("console-{}", ctx.client_id)).await
+    }
+
+    /// The review itself, for the console and the app (`specs/138b` §2.3 C3 item 1): `by` is who answered (`console-<n>`, `app:<key>`).
+    pub(super) async fn decisions_review_on(&self, m: &Arc<MissionState>, p: &Value, by: &str) -> RpcOutcome {
         let (Some(id), Some(hash)) = (p["decision_id"].as_str(), p["payload_blake3"].as_str()) else {
             return Err(err(code::INVALID_PARAMS, "`decision_id` and `payload_blake3` are required"));
         };
@@ -5294,7 +5299,6 @@ impl EngineService {
             return Err(err(code::INVALID_PARAMS, result_msg(id)));
         }
         let note: String = p["note"].as_str().unwrap_or("").chars().filter(|c| !c.is_control()).take(500).collect();
-        let by = format!("console-{}", ctx.client_id);
         let mut e = EventEnvelope::new(&m.id, "decision.reviewed", json!({"decision_id": id, "resolution": resolution, "note": note, "by": by, "payload_blake3": hash}));
         e.task_id = Some(d.task_id.clone());
         m.append(e).await.map_err(|e| err(-32000, e.to_string()))?;
@@ -6032,6 +6036,13 @@ impl EngineService {
     async fn app_review_read(&self, method: &str, p: Value, ctx: CallContext) -> RpcOutcome {
         if ctx.scope != Scope::App {
             return Err(err(code::FORBIDDEN, format!("`{method}` is the desktop app's")));
+        }
+        // `specs/138b` §2.3 C3 item 2: the held research takes a registered project's name, or nothing.
+        if method == "app.pending_list" {
+            if p.as_object().is_some_and(|o| o.iter().any(|(k, v)| k != "project" || !v.is_string())) || !(p.is_null() || p.is_object()) {
+                return Err(err(code::INVALID_PARAMS, "`app.pending_list` takes `project`, a registered project's name, or nothing"));
+            }
+            return self.held_for_app(&p).await;
         }
         if !p.is_null() && p.as_object().is_none_or(|o| !o.is_empty()) {
             return Err(err(code::INVALID_PARAMS, format!("`{method}` takes no parameter")));
@@ -7421,6 +7432,7 @@ impl Extension for ServiceExt {
                 "app.session_context" => svc.app_work_read("app.session_context", params, ctx).await,
                 // `specs/138b` §2.3 C2: the proposed rules and the accepted lessons (`private`).
                 "app.rules_list" => svc.app_review_read("app.rules_list", params, ctx).await,
+                "app.pending_list" => svc.app_review_read("app.pending_list", params, ctx).await,
                 "history.notice" => svc.history_notice(params, ctx).await,
                 "pending.pass" => svc.pending_pass(params, ctx).await,
                 "pending.list" => svc.pending_list(params, ctx).await,
@@ -14145,7 +14157,14 @@ mod tests {
         for i in items {
             let keys: Vec<&str> = i.as_object().unwrap().keys().map(String::as_str).collect();
             // `specs/138b` §19.5 (V1) adds the two lines and the notification; the lines are code's fixed words or null, never a body.
-            assert_eq!(keys, ["age_secs", "at", "cache_private", "count", "id", "if_accept", "if_decline", "kind", "label", "notify"], "{i}");
+            // `specs/138b` §2.3 C3 item 1 adds, on a provisional decision only, its payload hash and its build's task: ids, never a body.
+            let base = ["age_secs", "at", "cache_private", "count", "id", "if_accept", "if_decline", "kind", "label", "notify"];
+            if i["kind"] == "provisional" {
+                assert_eq!(keys, [&base[..], &["payload_blake3", "task"]].concat(), "{i}");
+                assert!(i["payload_blake3"].as_str().is_some_and(|h| h.len() == 64 && h.bytes().all(|b| b.is_ascii_hexdigit())) && i["task"].as_str().is_some_and(|t| t.starts_with("t_")), "{i}");
+            } else {
+                assert_eq!(keys, base, "{i}");
+            }
             let fixed: Vec<&str> = ["claim_review", "staged_note", "acquisition", "provisional_note", "consolidation", "accept_all", "rule", "proposal", "held_research", "staged_notes"].iter().filter_map(|k| app_decision_lines::fixed_effects(k)).flat_map(|(a, d)| [a, d]).collect();
             for k in ["if_accept", "if_decline"] {
                 assert!(i[k].is_null() || fixed.contains(&i[k].as_str().unwrap()), "{i}");

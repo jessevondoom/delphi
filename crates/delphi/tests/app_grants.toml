@@ -167,6 +167,9 @@ methods = [
     # spec 138b section 2.3 C2 item 1: the proposed rules (each with its source, taint, what blocks it and the daemon's hash) and the
     # accepted lessons with their history; rules and lessons can quote the operator.
     "app.rules_list",
+    # spec 138b section 2.3 C3 item 2: the research held back from the knowledge base, each entry by its id (never its path) with its
+    # source, taint, summary and the daemon's hash; an entry carries the research topic the operator typed.
+    "app.pending_list",
 ]
 
 # Reviews that write rules, the index or memory, or start a capture (spec 138b section 3, OD-3). P2 adds the name with its first method,
@@ -185,6 +188,13 @@ methods = [
     "app.retro_reject",
     "app.lesson_unteach",
     "app.lesson_teach",
+    # spec 138b section 2.3 C3: held research run through the validator's pass (inline, section 6 B4), ratified by its entry id and the
+    # hash drawn (a path or `../` is refused; it becomes noted, not validated) or discarded; a provisional decision of an optimistic build
+    # kept or reverted bound by its payload hash, with a typed note, under `review` only. No seat (spec 138a section 13.2).
+    "app.pending_pass",
+    "app.pending_ratify",
+    "app.pending_discard",
+    "app.decisions_review",
 ]
 
 # Ratification in the app (spec 138b section 19.9, amendment 138b-A8 and erratum E1; GOVERNANCE section 5.7 v0.10; slice R1): preview a

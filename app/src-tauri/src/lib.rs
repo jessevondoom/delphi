@@ -177,6 +177,9 @@ fn read_list(bridge: &Bridge, previews: &ratify::Previews, which: nonce::ListOf,
         nonce::ListOf::Ratify => previews.read(item["id"].as_str().unwrap_or(""), std::time::Instant::now()),
         // Spec 138b C2: a proposed rule, as `app.rules_list` lists it (`private`).
         nonce::ListOf::Rule => bridge.work_read("rules", &json!({})),
+        // C3: a provisional decision, as the owed list lists it (`read`); a held entry, as `app.pending_list` does (`private`).
+        nonce::ListOf::Provisional => bridge.call(Method::OwedList, json!({})),
+        nonce::ListOf::Held => bridge.work_read("held", &json!({"project": item["project"]})),
     }
 }
 
@@ -186,7 +189,7 @@ fn read_list(bridge: &Bridge, previews: &ratify::Previews, which: nonce::ListOf,
 fn work_read(bridge: State<'_, Arc<Bridge>>, what: String, arg: Option<Value>) -> Result<Value, String> {
     let arg = arg.unwrap_or(Value::Null);
     // The `private` grant's reads of the session (`handoff`, `context`) are private as a whole; the lists are the `read` grant's.
-    let kind = if matches!(what.as_str(), "handoff" | "context" | "rules") { "private" } else { "read" };
+    let kind = if matches!(what.as_str(), "handoff" | "context" | "rules" | "held") { "private" } else { "read" };
     let key = cache::view_key(kind, &what, &arg);
     kept(&bridge, key, bridge.work_read(&what, &arg))
 }

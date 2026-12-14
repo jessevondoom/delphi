@@ -352,6 +352,10 @@ pub enum ListOf {
     /// A proposed rule (`rule:<key>`, spec 138b §2.3 C2), read again with `app.rules_list`: a rule whose reference has that key
     /// (`crate::review::rule_key`) and that hash. No timeout.
     Rule,
+    /// A provisional decision (`provisional:<id>`, spec 138b §2.3 C3), read again with `app.owed_list`. No timeout.
+    Provisional,
+    /// A held research entry (`held:<entry id>`, C3), read again with `app.pending_list`. No timeout.
+    Held,
 }
 
 /// The list an item's id is read again from, or `None` for an id of no kind this app draws an act for (and for a form). A `raised:` id
@@ -370,6 +374,8 @@ pub fn list_of(bound: &Bound) -> Option<ListOf> {
         Bound::Item { id, .. } if id.starts_with("recovery:") => Some(ListOf::Recovery),
         Bound::Item { id, .. } if id.starts_with("ratify:") => Some(ListOf::Ratify),
         Bound::Item { id, .. } if id.starts_with("rule:") => Some(ListOf::Rule),
+        Bound::Item { id, .. } if id.starts_with("provisional:") => Some(ListOf::Provisional),
+        Bound::Item { id, .. } if id.starts_with("held:") => Some(ListOf::Held),
         _ => None,
     }
 }
@@ -442,6 +448,13 @@ pub fn deadline_in(list: &Value, bound: &Bound, which: Option<ListOf>, now: Inst
     if which == Some(ListOf::Rule) {
         return crate::review::rule_listed(list, id, hash).map(|()| None);
     }
+    // A provisional decision or a held entry (C3): still listed with that hash. No deadline.
+    if which == Some(ListOf::Provisional) {
+        return crate::review::provisional_listed(list, id, hash).map(|()| None);
+    }
+    if which == Some(ListOf::Held) {
+        return crate::review::held_listed(list, id, hash).map(|()| None);
+    }
     // A reply (spec 138b P4a): the task the daemon holds must carry that hash of its reply as shown. No deadline.
     if which == Some(ListOf::Reply) {
         let (mission, task) = id.strip_prefix("reply:").or_else(|| id.strip_prefix("save:")).and_then(|r| r.split_once(':')).unwrap_or(("", ""));
@@ -466,7 +479,7 @@ pub fn deadline_in(list: &Value, bound: &Bound, which: Option<ListOf>, now: Inst
         Some(ListOf::Approvals) => (list.as_array().map(|a| a.as_slice()), "approval_id"),
         Some(ListOf::SourceCards) => (list["cards"].as_array().map(|a| a.as_slice()), "id"),
         Some(ListOf::Decision) => (one(), "id"),
-        Some(ListOf::Council | ListOf::Reply | ListOf::Doc | ListOf::Handoff | ListOf::Missions | ListOf::Recovery | ListOf::Ratify | ListOf::Rule) | None => return Err("this app draws no item of that kind yet"),
+        Some(ListOf::Council | ListOf::Reply | ListOf::Doc | ListOf::Handoff | ListOf::Missions | ListOf::Recovery | ListOf::Ratify | ListOf::Rule | ListOf::Provisional | ListOf::Held) | None => return Err("this app draws no item of that kind yet"),
     };
     // `sources.cards` lists the raised `fetch_request` cards beside the source cards (spec 138b K2, 098 A1-S6a): a `raised:` id is
     // vouched for by either list, by its id and its hash alike. The two share the daemon's one numbering of raised decisions.

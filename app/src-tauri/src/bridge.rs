@@ -1253,9 +1253,10 @@ mod tests {
         // Spec 138a §13.2 item 1 (D3) removes a control: `app.seat_release`. Spec 138b §19.5 (V1) adds an answer: `app.decision_snooze`.
         // Spec 138b §19.9 (R2) adds the `ratify` grant's two methods, sent as requests are (`ratify::tests` holds them to the daemon's list).
         // Spec 138b §2.3 C2 adds four of the `review` grant's (`/retro`'s answers, unteach, the typed lesson) and a private read (the rules).
-        assert_eq!((Method::NARRATOR.len(), Method::PAIRED_ONLY.len(), Method::SOURCE_READS.len(), Method::REQUESTS.len(), Method::JOBS.len(), Method::CONTROLS.len(), Method::ANSWERS.len(), Method::REVIEWS.len(), Method::RATIFY.len(), Method::ALL.len()), (9, 11, 3, 5, 4, 13, 4, 5, 2, 72));
+        // C3 adds four more (a provisional decision's review, held research's ratify, discard and pass) and a private read (held research).
+        assert_eq!((Method::NARRATOR.len(), Method::PAIRED_ONLY.len(), Method::SOURCE_READS.len(), Method::REQUESTS.len(), Method::JOBS.len(), Method::CONTROLS.len(), Method::ANSWERS.len(), Method::REVIEWS.len(), Method::RATIFY.len(), Method::ALL.len()), (9, 11, 3, 5, 4, 13, 4, 9, 2, 77));
         // P9 (§18.2) adds `app.research_running` (`OWED_READS`, no topic) and `app.research_cancel`, a request.
-        assert_eq!((reads.len(), Method::OWED.len(), Method::PRIVATE.len(), Method::ORG.len()), (38, 7, 7, 1));
+        assert_eq!((reads.len(), Method::OWED.len(), Method::PRIVATE.len(), Method::ORG.len()), (39, 7, 8, 1));
         let grants = include_str!("../../../crates/delphi-core/src/app_keys.rs");
         let read = grants.split("name: \"read\"").nth(1).and_then(|s| s.split("Grant {").next()).expect("the grant table is where it was");
         // Spec 138b §3: the private reads are exactly the daemon's `PRIVATE_METHODS`, that list is the `private` grant's row, and none is
@@ -1425,6 +1426,7 @@ mod tests {
                 Method::SessionContext => bridge.work_read("context", &json!({"full": true})),
                 // C2's rules and lessons are read through `work_read` by the word `rules`.
                 Method::RulesList => bridge.work_read("rules", &json!({})),
+                Method::PendingList => bridge.work_read("held", &json!({})),
                 // `app.export` (138b P4a) is read by its own call, with its scope; the refusal is the same.
                 Method::Export => bridge.export_read("mission", Some("m-1"), None),
                 _ => bridge.private_read(m, Some("m-1")),
