@@ -1151,6 +1151,60 @@ mod tests {
         fs::write(ws.dir.join("local/ratified").join(crate::ratify::CONFIG_COPY), blocks).unwrap();
     }
 
+    // specs/154 AC-S1c "Bridge keys pinned (B1)": each `[bridge]` key, edited alone, makes a pending proposal, and the parsed
+    // configuration the daemon serves keeps the ratified value. A copilot probe recorded only live is not trusted. A ratified copy
+    // from before the erratum (no bridge in it) leaves both CLIs unserved whatever the live file names.
+    #[test]
+    fn spec_154_ac_s1c_bridge_keys_pinned_b1_each_edit_is_a_proposal_and_the_served_value_stays_ratified() {
+        use delphi_adapter::config::JobMode;
+        let t = tempfile::tempdir().unwrap();
+        let ws = make_workspace(t.path());
+        let ratified = "[bridge.claude]\ncredential = \"keychain:bridge-claude-00000001\"\n[bridge.copilot]\ncredential = \"keychain:bridge-copilot-00000001\"\nprobed = \"0123456789abcdef\"\n[bridge.limits]\ndaily_calls = 10\n[bridge.jobs]\npages = \"manual\"\n";
+        fs::write(ws.dir.join("config.toml"), ratified).unwrap();
+        pin_config(&ws);
+        assert!(crate::ratify::list(&ws.home, &ws.dir).iter().all(|p| p.kind != crate::ratify::Kind::ConfigAccess), "ratified: nothing pending");
+        let served = |live: &str| Config::parse(&effective_config(&ws.dir, live).unwrap().0).unwrap().bridge;
+        let r = served(ratified);
+        let want = (r.claude_credential.clone(), r.copilot_credential.clone(), r.copilot_probed.clone(), r.limits.daily_calls, r.jobs.pages);
+        assert_eq!(want, (Some("keychain:bridge-claude-00000001".into()), Some("keychain:bridge-copilot-00000001".into()), Some("0123456789abcdef".into()), 10, JobMode::Manual));
+        for (what, edit) in [
+            ("[bridge.claude] credential", ratified.replace("bridge-claude-00000001", "bridge-claude-ffffffff")),
+            ("[bridge.copilot] credential", ratified.replace("keychain:bridge-copilot-00000001", "command:[\\\"/bin/echo\\\", \\\"x\\\"]")),
+            ("[bridge.copilot] probed", ratified.replace("0123456789abcdef", "fedcba9876543210")),
+            ("[bridge.limits] daily_calls", ratified.replace("daily_calls = 10", "daily_calls = 9999")),
+            ("[bridge.jobs] pages", ratified.replace("pages = \"manual\"", "pages = \"auto\"")),
+        ] {
+            assert_ne!(edit, ratified, "{what}");
+            Config::parse(&edit).unwrap_or_else(|e| panic!("{what}: {e:?}"));
+            fs::write(ws.dir.join("config.toml"), &edit).unwrap();
+            let pending = crate::ratify::list(&ws.home, &ws.dir);
+            assert!(pending.iter().any(|p| p.kind == crate::ratify::Kind::ConfigAccess), "{what}, edited alone, is a pending proposal");
+            let b = served(&edit);
+            assert_eq!((b.claude_credential, b.copilot_credential, b.copilot_probed, b.limits.daily_calls, b.jobs.pages), want, "{what}: the daemon serves the ratified value");
+        }
+        // A probe recorded only live is not trusted.
+        let unprobed = ratified.replace("probed = \"0123456789abcdef\"\n", "");
+        fs::write(ws.dir.join("config.toml"), &unprobed).unwrap();
+        pin_config(&ws);
+        assert_eq!(served(ratified).copilot_probed, None, "a probe written only to the live file is not served");
+        // A ratified copy from before the erratum: its projection had no bridge. The live bridge is a pending proposal, and neither
+        // CLI is served until the operator ratifies.
+        let old = make_workspace(&t.path().join("old"));
+        let before_e1 = "[[endpoints]]\nid = \"direct\"\nfamily = \"claude\"\npath = \"api\"\ncredential = \"env:K\"\n";
+        let old_blocks = access_blocks(before_e1);
+        let mut l = lock::read(&old.dir.join("local/ratified.lock")).unwrap();
+        l.files.insert(crate::ratify::CONFIG_KEY.into(), hash(old_blocks.as_bytes()));
+        lock::write(&old.dir.join("local/ratified.lock"), &l).unwrap();
+        fs::write(old.dir.join("local/ratified").join(crate::ratify::CONFIG_COPY), &old_blocks).unwrap();
+        let live = format!("{before_e1}{ratified}");
+        fs::write(old.dir.join("config.toml"), &live).unwrap();
+        let (eff, notices) = effective_config(&old.dir, &live).unwrap();
+        let cfg = Config::parse(&eff).unwrap();
+        assert_eq!((cfg.bridge.credential_for("claude"), cfg.bridge.credential_for("copilot")), (None, None), "both CLIs unserved");
+        assert_eq!(cfg.endpoints.len(), 1, "the endpoints ratified before still serve");
+        assert!(notices.iter().any(|n| n.contains("/ratify")), "{notices:?}");
+    }
+
     #[test]
     fn ratified_endpoints_are_active_and_edits_to_them_are_not() {
         let (_t, ws) = workspace_with_config("");
