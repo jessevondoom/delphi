@@ -593,3 +593,26 @@ A cross-family read of the design by `ask_family`, `red-team` seat, model gemini
 | Everything on disk, encrypted | private rows too, under a key | a second copy forget and redaction must chase; the key's storage for an unsigned app is unsettled |
 
 Simpler alternative considered: memory only; rejected above.
+
+### 14.8 Erratum 138a-E2 (2026-12-14): §13 and §14 as built
+
+**Status: draft.** Written by the architect on 2026-12-14 from what the builds of D3, D4, K1, K2 and two fixes (the per-mission task ids and the approval broker, PRs #1204 and #1208) found. It changes no authority: each item says what the named text reads as once this erratum is approved, and where they differ this item governs. Under `specs/153` it may need a cross-family `red-team` read before approval; none has run.
+
+**§13 (sending turns):**
+
+1. **§13.12, gate path.** D3 changed `crates/delphi/tests/app_grants.toml` (it removed `app.seat_release` from the `control` grant), which `merge-gates.toml` lists, so D3 was merged at the operator's terminal, not in chat. §13.12 reads: a slice that changes a grant changes `app_grants.toml` and is merged at the operator's terminal; D4 and D5 change no grant and merge on the operator's words in chat.
+2. **§13.2 item 4, `how`.** A turn sent with an explicit `target` is reported with `how: "mention"`, the same as a turn whose text names one role; two or more distinct roles named give the `orchestrator` with `how: "mention"`. `default` means no role was named. `inferred` is used only once D5 ships.
+3. **§13.2 item 2, an open mission.** A mission is open when its folder exists in the workspace (or it is the daemon's default mission), its id does not begin with `host-` (a host session's), and it is not held under `specs/058` §23.2. Anything else is refused `NOT_FOUND` ("no open mission of this workspace has that id") or `FORBIDDEN` with the hold's line.
+4. **§13.2 item 4, the console line.** `turn.accepted` carries no role, so an attached console prints `app sent a turn to <role>` once both `turn.accepted` and `turn.routed` for the turn have arrived, not on `turn.accepted` alone.
+5. **§13.5 item 2, `expected_seq`.** The app reads the mission's current `app_seq` from `observe.state` when it draws a thread, and after that from the last `turn.accepted` it drew.
+6. **§13.3 item 4, every turn.** No turn shows where it went, whoever sent it: a host handoff, a timer turn or a delegation shows its sender only, as the operator's own turn shows "You" (#1210). The reply's badge says who answered.
+7. **AC-17, the approval broker.** The broker, help runs and "allow similar" grants are keyed by (mission, task), not by task id alone; a call with an empty or whitespace mission or task id fails closed (Amber, or denied `NO_MISSION`). When a task ends, the broker keeps a record that it ended, and an ended task gets no automatic approval and its new cards are denied (`TASK_ENDED`); `build.merge` reopens its task to finalize it and ends it again. Known limits: these records are never pruned (the daemon has no step that closes a mission), and a `build.merge` aborted partway leaves its task without one. Red cards are raised by their callers at Red and never pass through the broker's `need`, whose tool tiers are Green and Amber only.
+
+**§14 (the app cache):**
+
+8. **§14.2 item 4, first draw.** The app waits up to 3 seconds for the daemon before drawing from the cache, so a reachable daemon draws live data without a flash of cached rows; past that it draws the cache.
+9. **§14.2 item 3, the epoch.** The app wipes a workspace's cache whenever the daemon's forget epoch differs from the cached one, ahead or behind (a behind epoch means a restored or reset daemon), and whenever the daemon serves no epoch (`null`). Views kept without an epoch are never drawn.
+10. **§14.2 item 2, which reads are flagged.** The daemon flags rows as private in `observe.*`, `approval.list`, `session.snapshot`, `app.owed_list` and `usage.get`; the app treats any text row the daemon serves without a flag as private. A session holding the private-read mark makes its task-less rows placeholders too (this hides more than strictly needed, by choice). A narrator read is a read like any other: rows it returns carry the same flags.
+11. **§14.2 item 3, what raises the epoch.** Today a forget, a redaction, a retention cut and a relabel to private raise it. Three changes do not yet: a host recapture that replaces a captured source, a research record made private after capture, and `evict_pages`. Until they do, a row changed by one of them can stay in an app's cache until the next wipe; a later K1 follow-up raises the epoch for each.
+
+Options considered: none; the code as merged decides, and items 9 to 11 record what it does. Simpler alternative considered: leave the text as written; rejected, because builders read the spec and the text was wrong on items 1, 2 and 4.

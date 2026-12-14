@@ -325,12 +325,18 @@
       "line": 588,
       "number": "14.7",
       "title": "Options considered"
+    },
+    {
+      "level": 3,
+      "line": 597,
+      "number": "14.8",
+      "title": "Erratum 138a-E2 (2026-12-14): §13 and §14 as built"
     }
   ],
   "schema_version": 1,
   "source": {
     "path": "specs/138a-the-app-control-plane-answering-cards-starting-and-stopping-work-live-status-and-the-driver-seat.md",
-    "sha256": "0a18e0bba31ede9fc3856d78308b7c5b80e46decd2f5ff78b8281f913e5589df"
+    "sha256": "1c50449d27b2741df94230b91500d5983541fbbdb8cb99f525b635509d68c091"
   },
   "source_status_at_hash": {
     "line": {
@@ -343,7 +349,7 @@
       },
       "text": "status: approved"
     },
-    "sha256": "0a18e0bba31ede9fc3856d78308b7c5b80e46decd2f5ff78b8281f913e5589df",
+    "sha256": "1c50449d27b2741df94230b91500d5983541fbbdb8cb99f525b635509d68c091",
     "word": "approved"
   },
   "spec": {
