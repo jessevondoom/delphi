@@ -1,4 +1,0 @@
----
-section: Security
----
-- **The bridge's settings are ratified like every access setting** (spec 154): the whole `[bridge]` table of `config.toml` (each CLI's `credential`, `[bridge.copilot] probed`, `[bridge.limits]` and `[bridge.jobs]`) is now trusted only from the ratified copy, so an edit to any of them, your own included, is a proposal for `/ratify`. **After this update, a workspace with a bridge set up has no bridge served until you ratify once**: run `delphi doctor` (its first bridge line says so), then `/ratify` in the console and approve the change. The update does not ratify it for you. `delphi bridge setup --credential …` without a terminal still writes the reference and does not ratify; the new reference is served only after `/ratify`, and the one ratified before keeps serving until then.
