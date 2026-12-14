@@ -5750,12 +5750,12 @@ impl EngineService {
         }
         let m = self.mission(p["mission_id"].as_str()).await?;
         let events = m.replay().map_err(engine_err)?;
-        let Some(out) = events.iter().rev().find(|e| e.kind == "task.output" && e.task_id.is_some() && e.payload["status"] != "escalated") else {
+        let Some((task, seq)) = events.iter().rev().find(|e| e.kind == "task.output" && e.task_id.is_some() && e.payload["status"] != "escalated").and_then(|o| Some((o.task_id.clone()?, o.seq))) else {
             return Ok(json!({"marked": false}));
         };
-        let mut ev = EventEnvelope::new(&m.id, "answer.accepted", json!({"how": how, "output_seq": out.seq}));
-        ev.task_id = out.task_id.clone();
-        m.append(ev).await.map_err(|e| err(-32000, e.to_string()))?;
+        // `specs/146` §17.1 item 5: the console's accept and the app's go through one check-and-append, so an answer is accepted once
+        // per mission whichever writes first. An answer already accepted stays marked.
+        self.accept_answer(&m, &task, seq, how).await.map_err(|e| err(-32000, e))?;
         Ok(json!({"marked": true}))
     }
 
@@ -5970,7 +5970,15 @@ impl EngineService {
         if ctx.scope != Scope::App {
             return Err(err(code::FORBIDDEN, "`app.export` is the desktop app's"));
         }
-        self.export_for_app(p).await
+        // No key named: the export runs and records no acceptance (`specs/146` §17.1 item 5 binds that to the `control` key).
+        self.export_for_app(p, false).await
+    }
+
+    /// `app.export` for the key `key`, whose grants the server has checked: it appends the learning signal `answer.accepted` only
+    /// when the key's record, read now, holds `control` (`specs/146` §17.1 item 5); a `private`-only export works and records nothing.
+    async fn app_export_by(&self, p: Value, key: &str) -> RpcOutcome {
+        let accept = self.app_holds(key, "control").is_ok();
+        self.export_for_app(p, accept).await
     }
 
     /// `history.notice` `{}` (`specs/102` §7 item 7, S8): the first-run notice of the project history, **once**. After a person has answered
@@ -7179,6 +7187,16 @@ impl Extension for ServiceExt {
     fn app_act(&self, key: &str, method: &str, params: Value) -> RpcFuture {
         let (svc, key, method) = (self.0.clone(), key.to_string(), method.to_string());
         Box::pin(async move { svc.app_act(&key, &method, params).await })
+    }
+
+    /// Every other app method, with the key's name: `app.export` reads the key's record again to know whether it holds `control`
+    /// (`specs/146` §17.1 item 5); the rest are [`Extension::call`]'s.
+    fn app_call(&self, key: &str, method: &str, params: Value, ctx: CallContext) -> RpcFuture {
+        if method == "app.export" && ctx.scope == Scope::App {
+            let (svc, key) = (self.0.clone(), key.to_string());
+            return Box::pin(async move { Some(svc.app_export_by(params, &key).await) });
+        }
+        self.call(method, params, ctx)
     }
 
     /// `specs/120` §13.2 item 5: the pending update, listed and approved by the console at a terminal.
@@ -17532,6 +17550,11 @@ mod tests {
         events_of(f, "answer.accepted").iter().map(|e| (e.task_id.clone(), e.payload["how"].as_str().unwrap_or("").to_string(), e.payload["output_seq"].as_u64())).collect()
     }
 
+    /// `app.export` as the app socket asks it: with the key's name, so the daemon reads the key's grants again.
+    async fn app_export_as(svc: &Arc<EngineService>, p: Value) -> RpcOutcome {
+        svc.extension().app_call(APP_KEY, "app.export", p, CallContext { scope: Scope::App, client_id: 7 }).await.expect("handled")
+    }
+
     /// The log sequence of a task's last reply.
     fn reply_seq(f: &Fx, task: &str) -> u64 {
         events_of(f, "task.output").iter().rev().find(|e| e.task_id.as_deref() == Some(task)).map(|e| e.seq).unwrap()
@@ -17554,10 +17577,10 @@ mod tests {
         assert_eq!(ev.payload, json!({"how": "pin", "output_seq": s2}), "the console's fields and nothing else");
         assert!(ev.agent.is_none() && ev.mission_id == m, "{ev:?}");
         // The export's last reply is the same answer: no second event. A retry of the pin adds none either.
-        let got = app_read(&svc, "app.export", json!({"scope": "mission"})).await.unwrap();
+        let got = app_export_as(&svc, json!({"scope": "mission"})).await.unwrap();
         assert!(got["markdown"].as_str().unwrap().contains("the harbour is closed"), "{got}");
         app_do(&svc, "app.notes_pin", pin(&second, &h2)).await.unwrap();
-        app_read(&svc, "app.export", json!({"scope": "mission"})).await.unwrap();
+        app_export_as(&svc, json!({"scope": "mission"})).await.unwrap();
         assert_eq!(accepted_of(&f).len(), 1, "one per answer: {:?}", accepted_of(&f));
         // Another answer is another event.
         app_do(&svc, "app.notes_pin", pin(&first, &h1)).await.unwrap();
@@ -17571,14 +17594,61 @@ mod tests {
         assert!(claims.iter().any(|c| c.contains("the harbour is closed")) && claims.iter().any(|c| c.contains("the tide turns at six")), "{claims:?}");
     }
 
-    /// AC-A6-3: an export alone accepts the last reply it kept, once; a retry adds nothing.
+    /// AC-A6-3 and review t_0009 P0: the event is recorded only under a key that holds `control`. An export as the first act by a
+    /// `private`-only key works and records nothing; the same export by a key that also holds `control` accepts the last reply it kept,
+    /// once, and a retry adds nothing. An export with no key named (the extension's plain `call`) records nothing either.
     #[tokio::test(flavor = "multi_thread")]
-    async fn spec_146_ac_a6_3_an_export_accepts_the_last_reply_it_kept_once() {
+    async fn spec_146_ac_a6_3_an_export_records_the_signal_only_for_a_key_holding_control() {
         let (f, svc, _, second) = p4a_fixture().await;
         app_key_holds(&f, &["read", "private"]);
+        let got = app_export_as(&svc, json!({"scope": "mission"})).await.unwrap();
+        assert!(got["markdown"].as_str().unwrap().contains("the harbour is closed"), "the private-only export works: {got}");
+        assert!(accepted_of(&f).is_empty(), "a key without `control` records no acceptance: {:?}", accepted_of(&f));
+        app_key_holds(&f, &["read", "private", "control"]);
         app_read(&svc, "app.export", json!({"scope": "mission"})).await.unwrap();
-        app_read(&svc, "app.export", json!({"scope": "session"})).await.unwrap();
+        assert!(accepted_of(&f).is_empty(), "no key named, nothing recorded");
+        app_export_as(&svc, json!({"scope": "mission"})).await.unwrap();
+        app_export_as(&svc, json!({"scope": "session"})).await.unwrap();
         assert_eq!(accepted_of(&f), vec![(Some(second.clone()), "export".to_string(), Some(reply_seq(&f, &second)))]);
+    }
+
+    /// Review t_0009 P0, the pin's side: the pin re-reads `control` (a key that lost it between the server's check and the pin's records
+    /// nothing; here the record is read again inside the act). A pin needs `control` to run at all, so a pin that runs records it.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn spec_146_ac_a6_3_a_pin_records_the_signal_under_control_only() {
+        let (f, svc, first, _) = p4a_fixture().await;
+        app_key_holds(&f, &["read", "private"]);
+        let h = drawn(&svc, &first).await;
+        let p = json!({"mission_id": f.m.id, "from": {"task_id": first}, "content_blake3": h});
+        assert_eq!(app_do(&svc, "app.notes_pin", p.clone()).await.unwrap_err().code, code::FORBIDDEN, "a pin needs `control`");
+        assert!(accepted_of(&f).is_empty());
+        let (_, without) = svc.pin_for_app(&p, &format!("app:{APP_KEY}"), true, false).await.unwrap();
+        assert_eq!(without["pinned"], true);
+        assert!(accepted_of(&f).is_empty(), "a pin told the key lacks `control` records nothing");
+        app_key_holds(&f, &["read", "private", "control"]);
+        app_do(&svc, "app.notes_pin", p).await.unwrap();
+        assert_eq!(accepted_of(&f).len(), 1);
+    }
+
+    /// Review t_0009 P1 item 1: the console's `answer.accept` and the app share one check-and-append, so whichever writes first, an
+    /// answer is accepted once: console then app pin, and app export then console.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn spec_146_ac_a6_3_the_console_and_the_app_accept_an_answer_once_between_them() {
+        let (f, svc, _, second) = p4a_fixture().await;
+        app_key_holds(&f, &["read", "control", "private"]);
+        let console = CallContext { scope: Scope::Console, client_id: 3 };
+        assert_eq!(svc.answer_accept(json!({"how": "pin"}), console).await.unwrap()["marked"], true);
+        assert_eq!(svc.answer_accept(json!({"how": "export"}), console).await.unwrap()["marked"], true, "already accepted stays marked");
+        let h2 = drawn(&svc, &second).await;
+        app_do(&svc, "app.notes_pin", json!({"mission_id": f.m.id, "from": {"task_id": second}, "content_blake3": h2})).await.unwrap();
+        app_export_as(&svc, json!({"scope": "mission"})).await.unwrap();
+        assert_eq!(accepted_of(&f), vec![(Some(second.clone()), "pin".to_string(), Some(reply_seq(&f, &second)))], "the console's, once");
+        // The other order, on a fresh mission: the app's export first, then the console.
+        let (f, svc, _, second) = p4a_fixture().await;
+        app_key_holds(&f, &["read", "control", "private"]);
+        app_export_as(&svc, json!({"scope": "mission"})).await.unwrap();
+        svc.answer_accept(json!({"how": "export"}), console).await.unwrap();
+        assert_eq!(accepted_of(&f), vec![(Some(second.clone()), "export".to_string(), Some(reply_seq(&f, &second)))], "the app's, once");
     }
 
     /// AC-A6-3: two pins of one answer at once append one event.
