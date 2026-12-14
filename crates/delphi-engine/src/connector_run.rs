@@ -227,7 +227,7 @@ impl Engine {
                     };
                     let c = Classified { tool: "connector".into(), tier: ToolTier::Amber, kind: ActionKind::Read, summary: summary.clone(), payload: payload.clone(), pattern: format!("{} read {}", dotted, if every_time { args.to_string() } else { String::new() }) };
                     // "Allow similar" covers an untainted first-use card for the rest of the task; a tainted or held query is never covered by it.
-                    let asked = if every_time { true } else { matches!(self.broker.need(&sc.task_id, None, &c), Need::Yes(_)) };
+                    let asked = if every_time { true } else { matches!(self.broker.need(&sc.m.id, &sc.task_id, None, &c), Need::Yes(_)) };
                     if asked {
                         let tier = if held { ApprovalTier::Red } else { ApprovalTier::Amber };
                         if let Some(denied) = self.ask(sc, tier, &c.tool, &c.pattern, &summary, &payload).await? {
@@ -473,7 +473,7 @@ tools = { search = "read", draft_note = "draft", send = "write" }
         let kinds: Vec<String> = f.m.replay().unwrap().into_iter().map(|e| e.kind).filter(|k| k == "action.intent" || k == "action.result").collect();
         assert_eq!(kinds, vec!["action.intent", "action.result", "action.intent", "action.result"]);
         // Red approvals cannot be turned into "allow similar".
-        let req = crate::approval::Request { approval_id: String::new(), task_id: "t".into(), span_id: "s".into(), role: "orchestrator".into(), tier: crate::approval::Tier::Red, tool: "connector".into(), pattern: "docs.send write".into(), worktree: None, summary: "x".into(), payload: json!({}), payload_blake3: String::new(), timeout: std::time::Duration::from_secs(5), workspace: String::new() };
+        let req = crate::approval::Request { approval_id: String::new(), mission_id: "m1".into(), task_id: "t".into(), span_id: "s".into(), role: "orchestrator".into(), tier: crate::approval::Tier::Red, tool: "connector".into(), pattern: "docs.send write".into(), worktree: None, summary: "x".into(), payload: json!({}), payload_blake3: String::new(), timeout: std::time::Duration::from_secs(5), workspace: String::new() };
         let w = f.engine.broker.request(req);
         let c = f.engine.broker.pending().into_iter().next().unwrap();
         assert!(f.engine.broker.resolve(&c.approval_id, &c.payload_blake3, Answer::AllowSimilar, "test").is_err());

@@ -30,6 +30,8 @@ pub mod source_answer;
 pub mod fetch_request;
 #[path = "app_decisions.rs"]
 pub mod app_decisions;
+#[path = "app_decision_lines.rs"]
+pub mod app_decision_lines;
 #[path = "app_export.rs"]
 pub mod app_export;
 #[path = "app_save.rs"]
@@ -80,8 +82,9 @@ pub struct EngineService {
     host_gate: tokio::sync::Mutex<()>,
     /// What each host session was shown through the daemon since it last staged something (`specs/109` §13.1 item 2). Memory only.
     shown: Mutex<crate::host_shown::Tally>,
-    /// Help requested by host sessions: the task's ID to who asked and, once it finishes, what it answered (`specs/062` §6).
-    helps: Arc<Mutex<HashMap<String, HelpRun>>>,
+    /// Help requested by host sessions: the task's (mission, ID) to who asked and, once it finishes, what it answered (`specs/062` §6).
+    /// Keyed by the pair, as task ids are numbered per mission (`specs/138a` AC-17).
+    helps: Arc<Mutex<HashMap<(String, String), HelpRun>>>,
     /// `ask_family` jobs (`specs/104` §2), by (host session, ask id): the answer once the seat has given it, read once.
     asks: Arc<Mutex<HashMap<(String, String), AskRun>>>,
     /// Recovery plans awaiting the operator's decision, by mission.
@@ -1066,11 +1069,13 @@ impl EngineService {
                 let mut helps = self.helps.lock().unwrap();
                 helps.retain(|_, r| r.result.is_none() || r.at.elapsed() < Duration::from_secs(3600));
                 let need: String = self.engine.secrets.redact(p["need"].as_str().unwrap_or("")).chars().take(200).collect();
-                helps.insert(task_id.clone(), HelpRun { session: c.session.clone(), result: None, at: Instant::now(), need });
+                helps.insert((m.id.clone(), task_id.clone()), HelpRun { session: c.session.clone(), result: None, at: Instant::now(), need });
             }
             (task_id, m)
         };
         let (engine, helps, tid, mm) = (self.engine.clone(), self.helps.clone(), task_id.clone(), m.clone());
+        let hkey = (m.id.clone(), task_id.clone());
+        let job_key = hkey.clone();
         let asker = c.session.clone();
         let job = tokio::spawn(async move {
             // `specs/001` §6E.2 and OD-A7: a host's request and Delphi's answer are `cross_session` (the host session and the Delphi
@@ -1085,7 +1090,7 @@ impl EngineService {
             };
             if let Some(line) = refused {
                 let result = json!({"status": "failed", "help_id": tid, "reason": line});
-                if let Some(r) = helps.lock().unwrap().get_mut(&tid) {
+                if let Some(r) = helps.lock().unwrap().get_mut(&job_key) {
                     r.result = Some(result);
                     r.at = Instant::now();
                 }
@@ -1129,16 +1134,16 @@ impl EngineService {
                     Err(e) => result = json!({"status": "failed", "help_id": tid, "reason": engine.secrets.redact(&e.to_string())}),
                 }
             }
-            if let Some(r) = helps.lock().unwrap().get_mut(&tid) {
+            if let Some(r) = helps.lock().unwrap().get_mut(&job_key) {
                 r.result = Some(result);
                 r.at = Instant::now();
             }
         });
         // Spec 098 §19: `host.cancel_job` can stop it.
         self.host_aborts.lock().unwrap().insert((m.id.clone(), task_id.clone()), job.abort_handle());
-        let v = self.wait_help(&task_id, HELP_WAIT).await;
+        let v = self.wait_help(&hkey, HELP_WAIT).await;
         let v = self.with_help_progress(v, &m, &task_id, h::tail_lines(&p));
-        Ok(self.signed_help(v, &task_id))
+        Ok(self.signed_help(v, &hkey))
     }
 
     /// `host.request_research` (`specs/066` §3): queue a research job and return its id at once. The scout searches the trusted lists
@@ -2789,7 +2794,8 @@ impl EngineService {
         } else {
             let events = m.replay().map_err(engine_err)?;
             let raised_council = events.iter().any(|e| e.kind == h::COUNCIL_EVENT && e.payload["task_id"] == id.as_str());
-            let raised_help = self.helps.lock().unwrap().get(&id).is_some_and(|r| r.session == c.session) && events.iter().any(|e| e.kind == h::HELP_EVENT && e.payload["task_id"] == id.as_str());
+            let help_key = (m.id.clone(), id.clone());
+            let raised_help = self.helps.lock().unwrap().get(&help_key).is_some_and(|r| r.session == c.session) && events.iter().any(|e| e.kind == h::HELP_EVENT && e.payload["task_id"] == id.as_str());
             let ask_key = (c.session.clone(), id.clone());
             let raised_ask = self.asks.lock().unwrap().get(&ask_key).is_some_and(|r| r.result.is_none()) && events.iter().any(|e| e.kind == "task.created" && e.task_id.as_deref() == Some(id.as_str()) && matches!(e.payload["target"].as_str(), Some("ask_family" | "review")));
             let ended = events.iter().any(|e| e.task_id.as_deref() == Some(id.as_str()) && matches!(e.kind.as_str(), "task.completed" | "task.failed" | "task.cancelled"));
@@ -2810,7 +2816,7 @@ impl EngineService {
             // Whatever the cancelled work still held is released, as `run_council` does at its end.
             let _ = m.release_blocks(&id).await;
             if raised_help {
-                if let Some(r) = self.helps.lock().unwrap().get_mut(&id) {
+                if let Some(r) = self.helps.lock().unwrap().get_mut(&help_key) {
                     r.result = Some(json!({"status": "cancelled", "help_id": id, "reason": reason, "note": "you cancelled this request"}));
                     r.at = Instant::now();
                 }
@@ -2887,10 +2893,10 @@ impl EngineService {
 
     /// An answer from a Delphi role carries who gave it (`specs/066` §7): the last role consulted, or the orchestrator. It also
     /// carries the turn-boundary lines (`specs/087` §5.4), with the host's own request as the reason.
-    fn signed_help(&self, mut v: Value, help_id: &str) -> Value {
+    fn signed_help(&self, mut v: Value, help_key: &(String, String)) -> Value {
         if let Some(role) = v["answered_by"].as_str().map(String::from) {
             let ws = &self.engine.ws;
-            let need = self.helps.lock().unwrap().get(help_id).map(|r| r.need.clone()).unwrap_or_default();
+            let need = self.helps.lock().unwrap().get(help_key).map(|r| r.need.clone()).unwrap_or_default();
             crate::research_host::attach_identity(&mut v, &crate::research_host::identity(&ws.dir, &ws.home, &role, None), self.badge_style(), self.badge_mode(), Some(&need));
         }
         v
@@ -2917,11 +2923,11 @@ impl EngineService {
         v
     }
 
-    /// The answer so far: the result, or `working`. Only the session that asked can read it.
-    async fn wait_help(&self, id: &str, wait: Duration) -> Value {
-        let deadline = Instant::now() + wait;
+    /// The answer so far: the result, or `working`. Only the session that asked can read it. `key` is `(mission, help id)`.
+    async fn wait_help(&self, key: &(String, String), wait: Duration) -> Value {
+        let (deadline, id) = (Instant::now() + wait, key.1.as_str());
         loop {
-            if let Some(v) = self.helps.lock().unwrap().get(id).and_then(|r| r.result.clone()) {
+            if let Some(v) = self.helps.lock().unwrap().get(key).and_then(|r| r.result.clone()) {
                 return v;
             }
             if Instant::now() >= deadline {
@@ -2937,17 +2943,19 @@ impl EngineService {
         h::gate(&self.engine.ws.dir).map_err(host_err)?;
         let c = h::Caller::parse(&p).map_err(host_err)?;
         let id = p["help_id"].as_str().unwrap_or("").to_string();
-        let mine = self.helps.lock().unwrap().get(&id).is_some_and(|r| r.session == c.session);
+        // `specs/138a` AC-17: the help id is a task id of this session's own mission; another mission's task of that id is not this one.
+        let help_key = (c.mission(), id.clone());
+        let mine = self.helps.lock().unwrap().get(&help_key).is_some_and(|r| r.session == c.session);
         if !mine {
             return Err(err(code::INVALID_PARAMS, "no such help request for this session"));
         }
         // Spec 104 §12 A5: `wait: false` reads the state at once, so the MCP process can say what is happening while a host waits.
         let wait = if p["wait"].as_bool() == Some(false) { Duration::ZERO } else { Duration::from_secs(25) };
-        let v = self.wait_help(&id, wait).await;
+        let v = self.wait_help(&help_key, wait).await;
         let m = self.mission_at(Some(&c.mission()), c.cwd.to_str()).await?;
         let v = self.with_help_progress(v, &m, &id, h::tail_lines(&p));
         let v = self.with_progress_line(&c.mission(), v);
-        Ok(self.signed_help(v, &id))
+        Ok(self.signed_help(v, &help_key))
     }
 
     /// `host.route_decided` (`specs/098` §8): `route` tells the daemon, when it can reach one, how it answered. The record holds
@@ -3639,6 +3647,10 @@ impl EngineService {
         }
         // `specs/137` §4.3: a console's typed prompt is the interactive session's turn; `delphi run` says `unattended`, and so is its seat.
         let attended = !p["unattended"].as_bool().unwrap_or(false);
+        // `specs/138b` §19.5 item 4 (OD-A8-3): an operator's typed turn, in the app or a console, ends every "Until I'm back" snooze.
+        if attended {
+            app_decision_lines::mark_operator_turn(&self.engine.ws.dir, crate::host_rpc::now_ms().max(0) as u64);
+        }
         // `@<bundle>:<agent>`: validated against the added bundles and the host role's being enabled, before anything starts.
         if target.starts_with("bundle:") {
             let a = crate::bundle_load::agent(&self.engine.ws, &target).map_err(|e| err(code::INVALID_PARAMS, e))?;
@@ -5314,6 +5326,8 @@ impl EngineService {
                 }
                 Err(e) => ("failed".to_string(), engine.secrets.redact(&e.to_string())),
             };
+            // `specs/138a` AC-17: the merge reopened the ended task for its cards; it ends again here.
+            engine.broker.end_task(&mm.id, &tid);
             let mut ev = EventEnvelope::new(&mm.id, "build.merge_finished", json!({"outcome": outcome, "detail": detail}));
             ev.task_id = Some(tid.clone());
             let _ = mm.append(ev).await;
@@ -7467,7 +7481,7 @@ impl Extension for ServiceExt {
                 "models.get" => svc.models_get(),
                 "budget.get" => svc.mission(params["mission_id"].as_str()).await.map(|m| EngineService::budget_json(&m)),
                 "budget.set" => svc.budget_set(params, ctx).await,
-                "permissions.get" => Ok(json!({"mode": svc.engine.broker.mode().as_str(), "allow_similar": svc.engine.broker.allow_similar().iter().map(|(t, tool, pat)| json!({"task_id": t, "tool": tool, "pattern": pat})).collect::<Vec<_>>(), "allow_session": svc.engine.broker.session_grants().iter().map(|(tool, pat)| json!({"tool": tool, "pattern": pat})).collect::<Vec<_>>()})),
+                "permissions.get" => Ok(json!({"mode": svc.engine.broker.mode().as_str(), "allow_similar": svc.engine.broker.allow_similar().iter().map(|(m, t, tool, pat)| json!({"mission_id": m, "task_id": t, "tool": tool, "pattern": pat})).collect::<Vec<_>>(), "allow_session": svc.engine.broker.session_grants().iter().map(|(tool, pat)| json!({"tool": tool, "pattern": pat})).collect::<Vec<_>>()})),
                 "shell.run" => svc.shell_run(params, ctx).await,
                 "permissions.revoke" => (|| {
                     need_console(&ctx)?;
@@ -10675,6 +10689,34 @@ mod tests {
         assert!(help.get("relay").is_none(), "OD-A7: a help answer is signed by its author's display line, not relayed: {help}");
     }
 
+    /// specs/138a AC-17: help runs are kept by (mission, task). Two host sessions each get help id `t_0001`, one in each session's
+    /// mission; each reads its own answer, and the second request does not replace or answer the first.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn spec_138a_ac_17_help_runs_in_two_missions_are_kept_apart() {
+        let f = setup(vec![Step::text("Answer for session A."), Step::text("Answer for session B.")], 5.0, |_| {});
+        let cwd = f.root.to_string_lossy().to_string();
+        let s = serve(&f).await;
+        let (hsock, htok) = (s.host_sock.clone(), s.host.clone());
+        blocking(move || {
+            let mut c = Client::connect(&hsock).unwrap();
+            c.set_read_timeout(Some(Duration::from_secs(60))).unwrap();
+            c.hello(&htok).unwrap();
+            let (sa, sb) = ("aaaaaaaa11111111", "bbbbbbbb22222222");
+            let ask = |session: &str| json!({"session": session, "tool": "claude-code", "cwd": cwd, "need": "What first?", "role": "strategist"});
+            let a = c.call("host.request_help", ask(sa)).unwrap();
+            let b = c.call("host.request_help", ask(sb)).unwrap();
+            assert_eq!((a["help_id"].as_str(), b["help_id"].as_str()), (Some("t_0001"), Some("t_0001")), "task ids are numbered per mission: {a} {b}");
+            let read = |session: &str| json!({"session": session, "tool": "claude-code", "cwd": cwd, "help_id": "t_0001"});
+            let ra = c.call("host.help_result", read(sa)).unwrap();
+            let rb = c.call("host.help_result", read(sb)).unwrap();
+            assert_eq!(ra["answer"], "Answer for session A.", "A reads its own answer: {ra}");
+            assert_eq!(rb["answer"], "Answer for session B.", "B reads its own answer: {rb}");
+            // A third session has no help run of that id in its mission.
+            assert_eq!(rpc_code(c.call("host.help_result", read("cccccccc33333333"))), Some(code::INVALID_PARAMS));
+        })
+        .await;
+    }
+
     /// The envelopes a session's log holds, read back with the closed shape (A6-S5).
     fn logged_envelopes(dir: &std::path::Path) -> Vec<delphi_core::messenger::MessengerEnvelope> {
         replay_log(dir).iter().filter(|e| e.kind == crate::messenger_route::SENT).map(|e| delphi_core::messenger::MessengerEnvelope::parse(&e.payload["envelope"]).unwrap()).collect()
@@ -12132,7 +12174,7 @@ mod tests {
         use crate::approval::{Request, Tier};
         let f = setup(vec![Step::text("x")], 5.0, |_| {});
         let s = serve(&f).await;
-        let mk = |task: &str| Request { approval_id: String::new(), task_id: task.into(), span_id: "sp1".into(), role: "architect".into(), tier: Tier::Amber, tool: "write_file".into(), pattern: "write_file".into(), worktree: None, summary: "write the private plan".into(), payload: json!({"tool": "write_file", "note": task}), payload_blake3: String::new(), timeout: Duration::from_secs(60), workspace: String::new() };
+        let mk = |task: &str| Request { approval_id: String::new(), mission_id: "m1".into(), task_id: task.into(), span_id: "sp1".into(), role: "architect".into(), tier: Tier::Amber, tool: "write_file".into(), pattern: "write_file".into(), worktree: None, summary: "write the private plan".into(), payload: json!({"tool": "write_file", "note": task}), payload_blake3: String::new(), timeout: Duration::from_secs(60), workspace: String::new() };
         crate::private_read::mark(&f.engine.ws.dir, "t_0001", "entry-1", 100).unwrap();
         let marked = f.engine.broker.request(mk("t_0001"));
         let marked2 = f.engine.broker.request(mk("t_0001"));
@@ -12184,7 +12226,7 @@ mod tests {
         use crate::approval::{Request, Tier};
         let f = setup(vec![Step::text("x")], 5.0, |_| {});
         let s = serve(&f).await;
-        let mk = |tier: Tier, tool: &str| Request { approval_id: String::new(), task_id: "t_0001".into(), span_id: "sp1".into(), role: "architect".into(), tier, tool: tool.into(), pattern: tool.into(), worktree: None, summary: "s".into(), payload: json!({"tool": tool}), payload_blake3: String::new(), timeout: Duration::from_secs(60), workspace: String::new() };
+        let mk = |tier: Tier, tool: &str| Request { approval_id: String::new(), mission_id: "m1".into(), task_id: "t_0001".into(), span_id: "sp1".into(), role: "architect".into(), tier, tool: tool.into(), pattern: tool.into(), worktree: None, summary: "s".into(), payload: json!({"tool": tool}), payload_blake3: String::new(), timeout: Duration::from_secs(60), workspace: String::new() };
         let amber = f.engine.broker.request(mk(Tier::Amber, "write_file"));
         let red = f.engine.broker.request(mk(Tier::Red, "merge"));
         let red2 = f.engine.broker.request(mk(Tier::Red, "pull_request"));
@@ -12649,7 +12691,7 @@ mod tests {
 
     fn red_card(f: &Fx, tool: &str) -> (crate::approval::Waiting, String, String) {
         use crate::approval::{Request, Tier};
-        let w = f.engine.broker.request(Request { approval_id: String::new(), task_id: "t_0001".into(), span_id: "sp1".into(), role: "architect".into(), tier: Tier::Red, tool: tool.into(), pattern: tool.into(), worktree: None, summary: "s".into(), payload: json!({"tool": tool}), payload_blake3: String::new(), timeout: Duration::from_secs(60), workspace: String::new() });
+        let w = f.engine.broker.request(Request { approval_id: String::new(), mission_id: "m1".into(), task_id: "t_0001".into(), span_id: "sp1".into(), role: "architect".into(), tier: Tier::Red, tool: tool.into(), pattern: tool.into(), worktree: None, summary: "s".into(), payload: json!({"tool": tool}), payload_blake3: String::new(), timeout: Duration::from_secs(60), workspace: String::new() });
         let id = w.approval_id.clone();
         let hash = f.engine.broker.get(&id).unwrap().payload_blake3;
         (w, id, hash)
@@ -12709,7 +12751,7 @@ mod tests {
         let cards: Vec<_> = ["merge", "pull_request"].iter().map(|t| red_card(&f, t)).collect();
         let bash = |line: &str| {
             use crate::approval::{Request, Tier};
-            let w = f.engine.broker.request(Request { approval_id: String::new(), task_id: "t_0001".into(), span_id: "sp1".into(), role: "builder".into(), tier: Tier::Red, tool: "harness_bash".into(), pattern: "harness_bash".into(), worktree: None, summary: "s".into(), payload: json!({"tool": "Bash", "command": line}), payload_blake3: String::new(), timeout: Duration::from_secs(60), workspace: String::new() });
+            let w = f.engine.broker.request(Request { approval_id: String::new(), mission_id: "m1".into(), task_id: "t_0001".into(), span_id: "sp1".into(), role: "builder".into(), tier: Tier::Red, tool: "harness_bash".into(), pattern: "harness_bash".into(), worktree: None, summary: "s".into(), payload: json!({"tool": "Bash", "command": line}), payload_blake3: String::new(), timeout: Duration::from_secs(60), workspace: String::new() });
             let id = w.approval_id.clone();
             let hash = f.engine.broker.get(&id).unwrap().payload_blake3;
             (w, id, hash)
@@ -14077,7 +14119,12 @@ mod tests {
         }
         for i in items {
             let keys: Vec<&str> = i.as_object().unwrap().keys().map(String::as_str).collect();
-            assert_eq!(keys, ["age_secs", "at", "cache_private", "count", "id", "kind", "label"], "{i}");
+            // `specs/138b` §19.5 (V1) adds the two lines and the notification; the lines are code's fixed words or null, never a body.
+            assert_eq!(keys, ["age_secs", "at", "cache_private", "count", "id", "if_accept", "if_decline", "kind", "label", "notify"], "{i}");
+            let fixed: Vec<&str> = ["claim_review", "staged_note", "acquisition", "provisional_note", "consolidation", "accept_all", "rule", "proposal", "held_research", "staged_notes"].iter().filter_map(|k| app_decision_lines::fixed_effects(k)).flat_map(|(a, d)| [a, d]).collect();
+            for k in ["if_accept", "if_decline"] {
+                assert!(i[k].is_null() || fixed.contains(&i[k].as_str().unwrap()), "{i}");
+            }
         }
         assert_eq!(f.model.requests().len(), before, "reading the list called no model");
         assert!(svc.briefs.lock().unwrap().inflight.is_empty(), "and started no brief");
@@ -15847,7 +15894,7 @@ mod tests {
 
     /// A card raised on the engine's broker as a task raises one: its id, its hash and its workspace.
     fn raise(f: &Fx, tier: crate::approval::Tier, tool: &str, pattern: &str, payload: Value, timeout: Duration) -> (crate::approval::Waiting, String, String, String) {
-        let req = crate::approval::Request { approval_id: String::new(), task_id: "t_0001".into(), span_id: "s1".into(), role: "builder".into(), tier, tool: tool.into(), pattern: pattern.into(), worktree: None, summary: "agent's words".into(), payload: payload.clone(), payload_blake3: String::new(), timeout, workspace: String::new() };
+        let req = crate::approval::Request { approval_id: String::new(), mission_id: "m1".into(), task_id: "t_0001".into(), span_id: "s1".into(), role: "builder".into(), tier, tool: tool.into(), pattern: pattern.into(), worktree: None, summary: "agent's words".into(), payload: payload.clone(), payload_blake3: String::new(), timeout, workspace: String::new() };
         let w = f.engine.broker.request(req);
         let (id, ws) = (w.approval_id.clone(), f.engine.broker.workspace().to_string());
         (w, id, crate::approval::payload_blake3(&payload), ws)
@@ -16188,7 +16235,7 @@ mod tests {
         let refused = app_answers(&svc, named).await.unwrap_err();
         assert!(refused.code == code::INVALID_PARAMS && refused.message.contains("`pattern` is not one of them"), "{}", refused.message);
         app_answers(&svc, answer(&id, &ws, &hash, "allow_similar")).await.unwrap();
-        assert_eq!(f.engine.broker.allow_similar(), [("t_0001".to_string(), "write_file".to_string(), "write_file specs/**".to_string())]);
+        assert_eq!(f.engine.broker.allow_similar(), [("m1".to_string(), "t_0001".to_string(), "write_file".to_string(), "write_file specs/**".to_string())]);
     }
 
     /// AC-6 (last clause): the app's answer writes its record and nothing else: no provenance stamp, no taint notice, no event that could
@@ -17488,6 +17535,158 @@ mod tests {
         let (a, b) = (console.await.unwrap(), app.await.unwrap());
         assert_eq!(a.is_ok() as u8 + b.is_ok() as u8, 1, "exactly one follow starts the steps: {a:?} {b:?}");
         assert_eq!(events_of(&f, "council.followed").len(), 1);
+    }
+
+    // ── `specs/138b` §19.5 V1: what a decision says, its snooze and its notification (AC-30, the daemon's side) ────────────────────
+
+    async fn owed_now(svc: &Arc<EngineService>) -> Value {
+        svc.extension().call("app.owed_list", json!({}), CallContext { scope: Scope::App, client_id: 7 }).await.unwrap().unwrap()
+    }
+
+    fn owed_item(owed: &Value, id: &str) -> Option<Value> {
+        owed["items"].as_array().unwrap().iter().find(|i| i["id"] == id).cloned()
+    }
+
+    /// A raised `question` with the raiser's own two lines (the first past 200 characters, with a control character), raised by the
+    /// architect; its id.
+    async fn raise_with_lines(f: &Fx, decline: &str) -> String {
+        let args = json!({"kind": "question", "title": "V1 lines", "summary": "MARK-v1 summary", "choices": [{"id": "a", "label": "A"}, {"id": "b", "label": "B"}],
+                          "if_accept": format!("MARK-v1 accept\u{7} {}", "y".repeat(300)), "if_decline": decline});
+        let raise = crate::decision_raised::parse(&args).unwrap();
+        let (id, payload) = crate::decision_raised::admit(&f.m.replay().unwrap(), &raise).unwrap();
+        let mut e = EventEnvelope::new(&f.m.id, "decision.raised", payload);
+        e.agent = Some("architect".into());
+        f.m.append(e).await.unwrap();
+        id
+    }
+
+    /// `specs/138b AC-30`: a raised decision's own lines are drawn cleaned, at most 200 characters, labelled "<role> says", only by the
+    /// `private` read (the owed list carries no agent text), and covered by the hash: a changed line refuses the old answer. Each
+    /// fixed-effect kind in the owed list and in `app.decision_get` carries both lines from code; only a Red item names a notification,
+    /// with its kind and role and nothing else.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn spec_138b_ac_30_lines_are_from_code_or_the_raiser_s_labelled_capped_and_bound() {
+        let (f, svc) = p2_fixture("MARK-v1").await;
+        app_key_holds(&f, &["read", "answer", "review", "private"]);
+        let rid = raise_with_lines(&f, "MARK-v1 decline").await;
+        let id = format!("raised:{rid}");
+        let got = app_get(&svc, &id).await.unwrap();
+        let d = &got["decision"];
+        let accept = d["if_accept"].as_str().unwrap();
+        assert!(accept.starts_with("MARK-v1 accept ") && accept.chars().count() == crate::decision_raised::EFFECT_MAX && !accept.chars().any(char::is_control), "{accept}");
+        assert_eq!((d["if_decline"].as_str(), d["says"].as_str(), d["notify"].clone(), d["snoozed"].clone()), (Some("MARK-v1 decline"), Some("architect says"), Value::Null, Value::Null));
+        let owed = owed_now(&svc).await;
+        let item = owed_item(&owed, &id).unwrap();
+        assert_eq!((item["if_accept"].clone(), item["if_decline"].clone(), item["notify"].clone()), (Value::Null, Value::Null, Value::Null));
+        assert!(!owed.to_string().contains("MARK-v1"), "the owed list carries no agent text: {owed}");
+        // The hash covers the lines: the raiser changes one, and an answer to what was drawn before is refused.
+        let old = d["payload_blake3"].as_str().unwrap().to_string();
+        assert_eq!(raise_with_lines(&f, "MARK-v1 decline, changed").await, rid, "the same decision, updated");
+        let new = app_get(&svc, &id).await.unwrap()["decision"]["payload_blake3"].as_str().unwrap().to_string();
+        assert_ne!(old, new);
+        let p = |h: &str| json!({"id": id, "choice_id": "a", "payload_blake3": h});
+        assert_eq!(app_do(&svc, "app.decision_resolve", p(&old)).await.unwrap_err().code, code::INVALID_PARAMS, "a changed line refuses the answer");
+        assert!(app_do(&svc, "app.decision_resolve", p(&new)).await.is_ok());
+        // A decision raised without the lines shows none and keeps the hash it always had.
+        let plain = app_get(&svc, "raised:rd_002").await.unwrap();
+        let rec = crate::decision_raised::fold(&f.m.replay().unwrap()).into_iter().find(|r| r.id == "rd_002").unwrap();
+        assert_eq!((plain["decision"]["if_accept"].clone(), plain["decision"]["if_decline"].clone()), (Value::Null, Value::Null));
+        assert_eq!(rec.payload_blake3, blake3::hash(serde_json::to_vec(&json!([rec.raise.kind, rec.raise.title, rec.raise.summary, rec.raise.changes, rec.raise.choices, rec.raise.recommendation, rec.raise.related])).unwrap().as_slice()).to_hex().to_string());
+        // Notifications: the Red kinds (spec, release) only, with the kind and the role; never the title.
+        let owed = owed_now(&svc).await;
+        for r in crate::decision_raised::fold(&f.m.replay().unwrap()).into_iter().filter(|r| r.resolved.is_none()) {
+            let item = owed_item(&owed, &format!("raised:{}", r.id)).unwrap();
+            let want = if ["spec", "release"].contains(&r.raise.kind.as_str()) { json!({"kind": r.raise.kind, "role": r.requester}) } else { Value::Null };
+            assert_eq!(item["notify"], want, "{item}");
+            assert_eq!(app_get(&svc, &format!("raised:{}", r.id)).await.unwrap()["decision"]["notify"], want);
+        }
+        // The fixed-effect kinds: the staged note, the accept-all card and the staged learn notes, from code, in both reads.
+        for (oid, kind) in [("digest:ln_1", "staged_note")] {
+            let (a, dcl) = app_decision_lines::fixed_effects(kind).unwrap();
+            let item = owed_item(&owed, oid).unwrap();
+            assert_eq!((item["if_accept"].as_str(), item["if_decline"].as_str(), item["notify"].clone()), (Some(a), Some(dcl), Value::Null), "{item}");
+            let g = app_get(&svc, oid).await.unwrap();
+            assert_eq!((g["decision"]["if_accept"].as_str(), g["decision"]["if_decline"].as_str(), g["decision"]["says"].clone()), (Some(a), Some(dcl), Value::Null));
+        }
+        let card = owed["items"].as_array().unwrap().iter().find(|i| i["label"] == "digest: vetted claims to accept").unwrap().clone();
+        assert_eq!(card["if_accept"].as_str(), app_decision_lines::fixed_effects("accept_all").map(|l| l.0));
+        assert_eq!(app_get(&svc, card["id"].as_str().unwrap()).await.unwrap()["decision"]["if_decline"].as_str(), app_decision_lines::fixed_effects("accept_all").map(|l| l.1));
+    }
+
+    /// `specs/138b AC-30`: `app.decision_snooze` hides a raised decision or the digest's item and changes no other state: nothing is
+    /// answered, the item still opens and is still answered, and only a `decision.snoozed` and the act's own record are written. A Red
+    /// decision and a card are refused; a changed hash, an unknown snooze and a stray parameter are refused; "Until I'm back" ends at the
+    /// operator's next typed turn; the grant is `answer`, read at the call.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn spec_138b_ac_30_a_snooze_hides_and_changes_nothing_else_and_red_is_never_snoozed() {
+        let (f, svc) = p2_fixture("MARK-sn").await;
+        app_key_holds(&f, &["read", "answer", "private"]);
+        let recs = crate::decision_raised::fold(&f.m.replay().unwrap());
+        let of = |k: &str| format!("raised:{}", recs.iter().find(|r| r.raise.kind == k).unwrap().id);
+        let hash = |id: &str| {
+            let svc = svc.clone();
+            let id = id.to_string();
+            async move { app_get(&svc, &id).await.unwrap()["decision"]["payload_blake3"].as_str().unwrap().to_string() }
+        };
+        let snooze = |id: &str, h: &str, until: &str| json!({"id": id, "hash": h, "until": until});
+        let (question, budget) = (of("question"), of("budget"));
+        let qh = hash(&question).await;
+        let before = f.m.replay().unwrap().len();
+        // Refusals write no snooze.
+        for k in ["spec", "release"] {
+            let id = of(k);
+            let h = hash(&id).await;
+            assert_eq!(app_do(&svc, "app.decision_snooze", snooze(&id, &h, "tomorrow")).await.unwrap_err().code, code::INVALID_PARAMS, "a Red decision is never snoozed");
+        }
+        for (p, why) in [
+            (snooze(&question, &"0".repeat(64), "back"), "a changed hash"),
+            (snooze(&question, &qh, "forever"), "an unknown snooze"),
+            (json!({"id": question, "hash": qh, "until": "back", "note": "x"}), "a stray parameter"),
+            (json!({"id": question, "hash": qh, "until": 3}), "a number"),
+            (snooze("ap_0001", &qh, "back"), "a card"),
+            (snooze("approval:ap_0001", &qh, "back"), "a card"),
+        ] {
+            assert_eq!(app_do(&svc, "app.decision_snooze", p).await.unwrap_err().code, code::INVALID_PARAMS, "{why}");
+        }
+        assert_eq!(app_do(&svc, "app.decision_snooze", snooze("raised:rd_999", &qh, "back")).await.unwrap_err().code, code::NOT_FOUND);
+        assert!(events_of(&f, "decision.snoozed").is_empty(), "nothing refused was written");
+        app_key_holds(&f, &["read", "private"]);
+        assert_eq!(app_do(&svc, "app.decision_snooze", snooze(&question, &qh, "back")).await.unwrap_err().code, code::FORBIDDEN, "`answer` is read at the call");
+        app_key_holds(&f, &["read", "answer", "private"]);
+
+        let owed_before = owed_now(&svc).await;
+        let ok = app_do(&svc, "app.decision_snooze", snooze(&question, &qh, "back")).await.unwrap();
+        assert_eq!((ok["until"].as_str(), ok["ends_at_ms"].clone()), (Some("back"), Value::Null));
+        let bh = hash(&budget).await;
+        let later = app_do(&svc, "app.decision_snooze", snooze(&budget, &bh, "later_today")).await.unwrap();
+        let pick = owed_item(&owed_before, "digest:ln_1").unwrap();
+        let ph = hash("digest:ln_1").await;
+        assert!(app_do(&svc, "app.decision_snooze", snooze("digest:ln_1", &ph, "tomorrow")).await.is_ok());
+        let snoozes = events_of(&f, "decision.snoozed");
+        assert_eq!(snoozes.len(), 3);
+        let at = snoozes[1].payload["at_ms"].as_u64().unwrap();
+        assert_eq!((later["ends_at_ms"].as_u64(), snoozes[1].payload["by"].as_str()), (Some(at + app_decision_lines::LATER_TODAY_MS), Some(format!("app:{APP_KEY}").as_str())));
+        // Hidden from the owed list, and nothing else in it changed.
+        let owed = owed_now(&svc).await;
+        assert_eq!(owed["snoozed"], 3);
+        let strip = |o: &Value| o["items"].as_array().unwrap().iter().filter(|i| ![question.as_str(), budget.as_str(), "digest:ln_1"].contains(&i["id"].as_str().unwrap())).map(|i| { let mut i = i.clone(); i["age_secs"] = Value::Null; i }).collect::<Vec<_>>();
+        assert!(owed_item(&owed, &question).is_none() && owed_item(&owed, &budget).is_none() && owed_item(&owed, "digest:ln_1").is_none());
+        assert_eq!(strip(&owed), strip(&owed_before));
+        assert_eq!(pick["kind"], "digest");
+        // Only the snoozes and the acts' own records were written; nothing answered, dismissed or digested.
+        let written: Vec<String> = f.m.replay().unwrap()[before..].iter().map(|e| e.kind.clone()).collect();
+        assert!(written.iter().all(|k| k == "decision.snoozed" || k == "app.request"), "{written:?}");
+        assert!(events_of(&f, "decision.resolved").is_empty() && events_of(&f, "learn.digested").is_empty() && events_of(&f, "learn.dropped").is_empty());
+        // The item still opens, says it is snoozed, and is still answered.
+        let g = app_get(&svc, &budget).await.unwrap();
+        assert_eq!(g["decision"]["snoozed"]["until"], "later_today");
+        // "Until I'm back" ends at the operator's next typed turn (a console's `task.submit`); the timed snoozes do not.
+        tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+        let _ = svc.extension().call("task.submit", json!({"prompt": "I'm back"}), CallContext { scope: Scope::Console, client_id: 1 }).await;
+        let owed = owed_now(&svc).await;
+        assert!(owed_item(&owed, &question).is_some(), "back after the operator's turn");
+        assert!(owed_item(&owed, &budget).is_none() && owed["snoozed"] == 2, "a timed snooze holds: {owed}");
+        assert!(app_do(&svc, "app.decision_resolve", json!({"id": budget, "choice_id": "a", "payload_blake3": bh})).await.is_ok(), "a snoozed item is still answered");
     }
 
     // ── `specs/138b` P4a: export and pin from the app ──────────────────────────────────────────────────────────────────────
