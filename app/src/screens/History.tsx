@@ -1,87 +1,229 @@
-// The project history, read-only (spec 138b §2.2 P1 item 4, AC-6; spec 102 §5.1's operator view): the exchange records `history.view`
-// returns for the open mission's project, newest first, and the project report. It is under the `private` grant: without it the view
-// says what the grant is and how to give it, and shows nothing else. With history off it says so, and nothing else. Every string is the
-// daemon's, escaped by the bridge and drawn as text; nothing here exports, copies, pins or saves, and nothing here moves.
+// History (spec 138b-A8 §19.7, slice V5): one vertical timeline of the workspace, zoomed by Day, Week or Month and grouped into chapters
+// (its missions and host sessions). Milestones are its backbone (`app.history_timeline`, `read`: a kind, a time, a chapter and a fixed
+// title; no body, no operator text). Session moments, three lines each (Asked, Did, Left open) with the operator's prompt folded inside,
+// come from `history.view` under `private`: a key without it sees the milestones only, and the view says what the grant is. Handoffs
+// waiting are moments pinned at the top of the app's chapter; "Open to resume" opens one to be read before it is resumed (P3: only an
+// opened handoff offers Resume). A mission's chapter opens its details (the Missions view: reopen, new session, context).
+//
+// Every string the daemon sent is drawn inert; ids, sequence numbers and exact times sit behind Details (§19.3 item 4). Nothing here
+// exports, copies, pins or saves, and nothing moves: the zoom changes the grouping, never an animation.
 import { Narrow, PageHead } from '../components/Page.tsx';
+import { Segmented } from '../components/Segmented.tsx';
 import { useEffect, useState } from 'react';
 import type { Bridge } from '../bridge.ts';
+import { daemonLacks } from '../card.ts';
 import { escapeHidden } from '../inert.ts';
 import { privateWords } from '../owed.ts';
+import type { HandoffRow } from '../sessions.ts';
+import { ZOOMS, chaptersOf, currentChapter, handoffsOf, mergePages, relTime, sessionsOf, tagOf, timelineOf, type Chapter, type ChapterGroup, type Milestone, type Session, type TimelinePage, type Zoom } from '../timeline.ts';
 import type { Conn } from '../types.ts';
+import { Inert } from './Card.tsx';
 
-type Rec = {
-  id?: string; at?: string; mission?: string; trigger?: string; kind?: string; status?: string;
-  prompt?: { text?: string; cut?: boolean } | null;
-  reply?: { label?: string; asked?: string; did?: string; open?: string } | null;
-  outcome?: { value?: string; provenance?: string };
-  artifacts?: { artifact?: string; log?: string }[];
-};
-export type HistoryView = {
-  state?: string; message?: string | null; project?: string; capture?: string; setting?: string;
-  records?: Rec[]; total?: number; hidden?: number; verified?: number; chain_broken?: number; unverifiable?: number;
-  report?: { text?: string | null; error?: string | null };
-};
+/** What the view says in place of the session moments without `private`. */
+export const SESSIONS_PRIVATE = 'Session summaries and your prompts are private records (they can quote what you typed): this app reads them';
 
-const str = (v: unknown): string => (typeof v === 'string' ? v : '');
-const num = (v: unknown): number => (typeof v === 'number' && Number.isFinite(v) ? v : 0);
+const errorOf = (e: unknown): string => escapeHidden(e instanceof Error ? e.message : String(e));
 
-/** The view's content for one reply of `history.view`. Exported so the inert suite draws it. */
-export function HistoryBody({ view }: { view: HistoryView }) {
-  if (view.state === 'off' || view.state === 'unreadable') return <div className="empty">{str(view.message) || 'The project history is off.'}</div>;
-  if (view.state === 'empty') return <div className="empty">{str(view.message)}</div>;
-  const records = Array.isArray(view.records) ? view.records : [];
+function ChapterHead({ chapter, now, onMission }: { chapter: Chapter; now: number; onMission?: () => void }) {
+  const what = chapter.host ? 'HOST SESSION' : 'MISSION';
   return (
-    <div className="stack">
-      <div className="sub">project {str(view.project)} · capture {str(view.capture)} · {num(view.total)} records ({num(view.verified)} verified, {num(view.chain_broken)} with a broken chain, {num(view.unverifiable)} unverifiable){num(view.hidden) > 0 ? ` · ${num(view.hidden)} older not shown` : ''}</div>
-      {view.message && <div className="daemon-line" role="status">{str(view.message)}</div>}
-      {records.map((r, i) => (
-        <article key={`${str(r.id)}-${i}`} className="card">
-          <div className="row">
-            <strong>{str(r.kind)}</strong>
-            <span className="chip line">{str(r.status)}</span>
-            <span className="time">{str(r.at)}</span>
-            <span className="time mono">{str(r.id)}</span>
-            <span className="push" />
-            <span className="time">{str(r.trigger)}{r.outcome ? ` · ${str(r.outcome.value)} (${str(r.outcome.provenance)})` : ''}</span>
-          </div>
-          {r.prompt && str(r.prompt.text) && <div className="doing" style={{ whiteSpace: 'pre-wrap' }}>{str(r.prompt.text)}{r.prompt.cut ? ' … (cut)' : ''}</div>}
-          {r.reply && (
-            <div className="time" style={{ whiteSpace: 'pre-wrap' }}>
-              {str(r.reply.label)}: asked {str(r.reply.asked)}; did {str(r.reply.did)}; open {str(r.reply.open)}
-            </div>
-          )}
-          {Array.isArray(r.artifacts) && r.artifacts.length > 0 && <div className="time mono">{r.artifacts.map((a) => str(a.artifact)).join(', ')}</div>}
-        </article>
-      ))}
-      {view.report && (str(view.report.text) || str(view.report.error)) && (
-        <section className="card" aria-label="Project report">
-          <strong>Project report</strong>
-          <div className="time" style={{ whiteSpace: 'pre-wrap' }}>{str(view.report.text) || str(view.report.error)}</div>
-        </section>
-      )}
+    <div className="chapter-head">
+      <div className="row" style={{ gap: 8 }}>
+        <span className={chapter.current ? 'tag green' : 'tag'}>{chapter.current ? `ACTIVE CHAPTER · ${what}` : `CHAPTER · ${what}`}</span>
+        <strong className="chapter-title">{chapter.id ? <Inert s={chapter.id} letters /> : 'Not filed under a mission'}</strong>
+      </div>
+      <div className="row" style={{ gap: 8 }}>
+        {chapter.started !== null && <span className="rel-time">Started {relTime(chapter.started, now)}</span>}
+        {!chapter.host && chapter.id && onMission && <button type="button" className="btn sm" onClick={onMission}>Mission details</button>}
+      </div>
     </div>
   );
 }
 
-/** `where`: the attached workspace (its daemon's hash), so a switch between workspaces clears what was shown and reads again. */
-export function History({ bridge, conn, where = '' }: { bridge: Bridge | null; conn: Conn; where?: string }) {
-  const [view, setView] = useState<HistoryView | null>(null);
+function SessionMoment({ s, now }: { s: Session; now: number }) {
+  const lines: [string, string][] = [['Asked', s.asked], ['Did', s.did], ['Left open', s.open]];
+  return (
+    <article className="card moment">
+      <div className="row" style={{ justifyContent: 'space-between' }}>
+        <strong>Session</strong>
+        <span className="rel-time">{relTime(s.ms, now)}</span>
+      </div>
+      {lines.some(([, t]) => t) ? (
+        <div className="moment-lines">
+          {lines.map(([k, t]) => <div key={k}><strong>{k}:</strong> {t ? <Inert s={t} /> : '—'}</div>)}
+        </div>
+      ) : <div className="muted">No summary was recorded for this exchange.</div>}
+      {s.prompt && (
+        <details className="item-details">
+          <summary>Your prompt</summary>
+          <div className="moment-prompt"><Inert s={s.prompt} />{s.cut ? ' … (cut)' : ''}</div>
+        </details>
+      )}
+      <details className="item-details"><summary>Details</summary><span className="time mono"><Inert s={s.id} letters /> · <Inert s={s.at} /></span></details>
+    </article>
+  );
+}
+
+function MilestoneMoment({ m, now }: { m: Milestone; now: number }) {
+  return (
+    <article className="card moment milestone">
+      <div className="row" style={{ justifyContent: 'space-between' }}>
+        <div className="row" style={{ gap: 8 }}><span className="tag green">{tagOf(m.kind)}</span> <strong><Inert s={m.title} /></strong></div>
+        <span className="rel-time">{relTime(m.ms, now)}</span>
+      </div>
+      <details className="item-details">
+        <summary>Details</summary>
+        <span className="time mono">event {m.seq}{m.task ? <> · task <Inert s={m.task} letters /></> : null} · <Inert s={m.at} /></span>
+      </details>
+    </article>
+  );
+}
+
+function HandoffMoment({ h, now, onOpen }: { h: HandoffRow; now: number; onOpen?: () => void }) {
+  const ms = Date.parse(h.at);
+  return (
+    <article className="card moment handoff">
+      <div className="row" style={{ justifyContent: 'space-between' }}>
+        <div className="row" style={{ gap: 8 }}><span className="tag blue">HANDOFF</span> <strong>from <Inert s={h.host} letters /></strong></div>
+        <span className="rel-time">{Number.isFinite(ms) ? relTime(ms, now) : <Inert s={h.at} />}</span>
+      </div>
+      <div className="muted">A coding tool left this for the mission. Open it to read it, then resume it there.</div>
+      <div className="row" style={{ gap: 8 }}>
+        {onOpen && <button type="button" className="btn primary sm" onClick={onOpen}>Open to resume</button>}
+        <details className="item-details"><summary>Details</summary><span className="time mono"><Inert s={h.id} letters /></span></details>
+      </div>
+    </article>
+  );
+}
+
+export type TimelineBodyProps = {
+  groups: ChapterGroup[];
+  handoffs: HandoffRow[];
+  now: number;
+  onMission?: (id: string) => void;
+  onHandoff?: (id: string) => void;
+};
+
+/** The timeline, drawn: each chapter with its head and its rail, the handoffs waiting pinned at the top of the app's chapter, then the
+ * moments under the zoom's period headings. Exported so the inert suite draws it. */
+export function TimelineBody({ groups, handoffs, now, onMission, onHandoff }: TimelineBodyProps) {
+  if (groups.every((g) => g.periods.length === 0) && handoffs.length === 0) return <div className="empty">Nothing has happened here yet. Merges, Council rulings, decisions answered, lessons accepted and research completed appear here as they happen.</div>;
+  const pinnedIn = groups.find((g) => g.chapter.current)?.chapter.id ?? null;
+  return (
+    <div className="timeline">
+      {handoffs.length > 0 && pinnedIn === null && (
+        <section className="timeline-chapter" aria-label="Handoffs waiting">
+          <div className="chapter-head"><span className="tag blue">HANDOFFS WAITING</span></div>
+          <div className="timeline-rail">{handoffs.map((h) => <HandoffMoment key={h.id} h={h} now={now} onOpen={onHandoff ? () => onHandoff(h.id) : undefined} />)}</div>
+        </section>
+      )}
+      {groups.filter((g) => g.periods.length > 0 || (g.chapter.id === pinnedIn && handoffs.length > 0)).map((g) => (
+        <section key={g.chapter.id || '-'} className="timeline-chapter" aria-label={g.chapter.host ? 'A host session' : 'A mission'}>
+          <ChapterHead chapter={g.chapter} now={now} onMission={onMission ? () => onMission(g.chapter.id) : undefined} />
+          <div className="timeline-rail">
+            {g.chapter.id === pinnedIn && handoffs.map((h) => <HandoffMoment key={h.id} h={h} now={now} onOpen={onHandoff ? () => onHandoff(h.id) : undefined} />)}
+            {g.periods.map((p) => (
+              <div key={p.key} className="timeline-period">
+                <h3 className="caps period-head">{p.label}</h3>
+                {p.moments.map((m) => (m.type === 'milestone' ? <MilestoneMoment key={m.key} m={m.m} now={now} /> : <SessionMoment key={m.key} s={m.s} now={now} />))}
+              </div>
+            ))}
+          </div>
+        </section>
+      ))}
+    </div>
+  );
+}
+
+/** What stands between the window and the milestones: `''` when nothing does. */
+export function timelineWords(conn: Conn, kind: 'fixture' | 'app' | null): string {
+  if (kind === 'fixture') return '';
+  if (!conn.connected) return 'Not connected to the daemon.';
+  if (!conn.paired) return 'This window only reads what any paired key may: it has no paired key. `delphi app` in a terminal pairs it.';
+  if (daemonLacks(conn, 'history.timeline', 'read')) return 'This daemon must be updated for the timeline: `delphi update`, then restart it.';
+  return '';
+}
+
+/**
+ * `where`: the attached workspace (its daemon's hash), so a switch clears what was shown and reads again. `onMission` opens a mission's
+ * details, `onHandoff` a waiting handoff (to read it before it is resumed).
+ */
+export function History({ bridge, conn, where = '', onMission, onHandoff }: { bridge: Bridge | null; conn: Conn; where?: string; onMission?: (id: string) => void; onHandoff?: (id: string) => void }) {
+  const [zoom, setZoom] = useState<Zoom>('day');
+  const [page, setPage] = useState<TimelinePage | null>(null);
   const [said, setSaid] = useState('');
-  const blocked = privateWords(conn, bridge?.kind ?? null);
-  // Read once when the view is shown, and again when the connection, the key or the workspace changes; never on a timer. What was
-  // shown is cleared first, so another workspace's records are never drawn under this one.
+  const [older, setOlder] = useState<string>('idle');
+  const [handoffs, setHandoffs] = useState<HandoffRow[]>([]);
+  const [hist, setHist] = useState<ReturnType<typeof sessionsOf> | null>(null);
+  const [histSaid, setHistSaid] = useState('');
+  const kind = bridge?.kind ?? null;
+  const blocked = bridge ? timelineWords(conn, kind) : 'Not connected to the daemon.';
+  const noPrivate = privateWords(conn, kind, 'notes.get', SESSIONS_PRIVATE);
+
+  // The milestones: read when the view is shown, when the zoom changes and when the connection, the key or the workspace changes;
+  // never on a timer. What was shown is cleared first, so another workspace's timeline is never drawn under this one.
   useEffect(() => {
-    setView(null);
-    setSaid('');
+    setPage(null); setSaid(''); setOlder('idle');
     if (!bridge || blocked) return;
     let gone = false;
-    bridge.privy('history').then((v) => { if (!gone) setView((v ?? {}) as HistoryView); }, (e: unknown) => { if (!gone) setSaid(escapeHidden(e instanceof Error ? e.message : String(e))); });
+    bridge.workRead('timeline', { zoom }).then(
+      (v) => { if (!gone) { const p = timelineOf(v); if (p) setPage(p); else setSaid('The daemon answered in a shape this app does not read.'); } },
+      (e: unknown) => { if (!gone) setSaid(errorOf(e)); },
+    );
     return () => { gone = true; };
-  }, [bridge, blocked, conn.connected, conn.paired, where]);
+  }, [bridge, blocked, zoom, conn.connected, conn.paired, where]);
+
+  // The handoffs waiting (`read`): a list with no body. A refusal leaves the list empty; the Handoffs view says why.
+  useEffect(() => {
+    setHandoffs([]);
+    if (!bridge || blocked || kind !== 'app') return;
+    let gone = false;
+    bridge.workRead('handoffs').then((v) => { if (!gone) setHandoffs(handoffsOf(v)); }, () => {});
+    return () => { gone = true; };
+  }, [bridge, blocked, kind, conn.connected, conn.paired, where]);
+
+  // The session moments and the integrity mark (`private`).
+  useEffect(() => {
+    setHist(null); setHistSaid('');
+    if (!bridge || noPrivate) return;
+    let gone = false;
+    bridge.privy('history').then((v) => { if (!gone) setHist(sessionsOf(v)); }, (e: unknown) => { if (!gone) setHistSaid(errorOf(e)); });
+    return () => { gone = true; };
+  }, [bridge, noPrivate, conn.connected, conn.paired, where]);
+
+  const earlier = () => {
+    if (!bridge || !page?.nextBefore || older === 'busy') return;
+    setOlder('busy');
+    bridge.workRead('timeline', { zoom, before: page.nextBefore }).then(
+      (v) => { const p = timelineOf(v); if (p) { setPage((cur) => (cur ? mergePages(cur, p) : p)); setOlder('idle'); } else setOlder('The daemon answered in a shape this app does not read.'); },
+      (e: unknown) => setOlder(errorOf(e)),
+    );
+  };
+
+  const now = Date.now();
+  const groups = page ? chaptersOf(page, hist?.sessions ?? [], zoom, now, handoffs.length > 0 ? currentChapter(page) : null) : [];
+  const sub = [hist?.mark, 'Missions, milestones, sessions and handoffs on one timeline'].filter(Boolean).join(' · ');
   return (
     <main className="main">
-      <PageHead title="History" sub="Read-only: your exchanges with the agents in this project, as Delphi recorded them." right={<span className="tag amber">READ-ONLY · PRIVATE GRANT</span>} />
-      <Narrow>{blocked ? <div className="empty">{blocked}</div> : said ? <div className="daemon-line" role="status">{said}</div> : view ? <HistoryBody view={view} /> : <div className="empty">Reading the history.</div>}</Narrow>
+      <PageHead title="History" sub={sub} right={<Segmented label="Zoom" segments={ZOOMS} value={zoom} onChange={setZoom} />} />
+      <Narrow>
+        {noPrivate && !blocked && <div className="daemon-line" role="note"><Inert s={noPrivate} /></div>}
+        {hist?.off && <div className="daemon-line" role="note"><Inert s={hist.off} /></div>}
+        {histSaid && <div className="daemon-line" role="status"><Inert s={histSaid} /></div>}
+        {blocked ? <div className="empty">{blocked}</div>
+          : said ? <div className="daemon-line" role="status"><Inert s={said} /></div>
+          : page ? (
+            <>
+              <TimelineBody groups={groups} handoffs={handoffs} now={now} onMission={onMission} onHandoff={onHandoff} />
+              {page.nextBefore && (
+                <div className="row timeline-more">
+                  <button type="button" className="btn" disabled={older === 'busy'} onClick={earlier}>{older === 'busy' ? 'Reading…' : 'Earlier'}</button>
+                  {older !== 'idle' && older !== 'busy' && <span className="daemon-line" role="status"><Inert s={older} /></span>}
+                </div>
+              )}
+            </>
+          ) : <div className="empty">Reading the history.</div>}
+      </Narrow>
     </main>
   );
 }
