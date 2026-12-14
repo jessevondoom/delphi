@@ -130,15 +130,15 @@ export function Knowledge({ bridge, info, state, light, conn, ask, jobs, drops =
         {search(false)}
         <div className="sub">{found ? `${found.results.length} results${found.capped ? ' (more matched)' : ''} for “${found.query}”` : problem || 'Searching.'}</div>
         {facets.length > 1 && (
-          <div className="pills" role="group" aria-label="Kind">
-            <button type="button" className="pill" aria-pressed={kind === ''} onClick={() => setKind('')}>All</button>
-            {facets.map(([k, n]) => <button key={k} type="button" className="pill" aria-pressed={kind === k} onClick={() => setKind(k)}>{k} {n}</button>)}
+          <div className="segmented" role="group" aria-label="Kind">
+            <button type="button" className="seg-btn" aria-pressed={kind === ''} onClick={() => setKind('')}>All</button>
+            {facets.map(([k, n]) => <button key={k} type="button" className="seg-btn" aria-pressed={kind === k} onClick={() => setKind(k)}>{k} {n}</button>)}
           </div>
         )}
         {(projects.length > 0 || project) && (
-          <div className="pills" role="group" aria-label="Project">
-            <button type="button" className="pill" aria-pressed={project === ''} onClick={() => setProject('')}>Every project</button>
-            {projects.map(([p, n]) => <button key={p} type="button" className="pill" aria-pressed={project === p} onClick={() => setProject(p)}>{p} {n}</button>)}
+          <div className="segmented" role="group" aria-label="Project">
+            <button type="button" className="seg-btn" aria-pressed={project === ''} onClick={() => setProject('')}>Every project</button>
+            {projects.map(([p, n]) => <button key={p} type="button" className="seg-btn" aria-pressed={project === p} onClick={() => setProject(p)}>{p} {n}</button>)}
           </div>
         )}
         <div className="stack" style={{ gap: 8 }}>

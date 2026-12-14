@@ -50,7 +50,8 @@ test('spec 146 row 12 mounted: a long reply in Chat shows its start, and Show al
     const folded = html(m.host);
     assert.ok(folded.includes('The tide tables, line by line.'), 'the start of the reply is drawn');
     assert.ok(!folded.includes('THE LAST LINE'), 'a long reply is folded');
-    const label = `Show all (${whole.toLocaleString('en')} characters)`;
+    // Spec 138b-A8 §19.4 item 1: "Show more", still with the reply's length.
+    const label = `Show more (${whole.toLocaleString('en')} characters)`;
     assert.ok(byText(m.host, 'button', label), `the fold says how long the reply is: ${label}`);
     assert.equal(byText(m.host, 'button', label)!.getAttribute('aria-expanded'), 'false');
     assertInert(folded, 'the folded reply', false);

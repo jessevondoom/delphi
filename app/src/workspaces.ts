@@ -122,3 +122,35 @@ export const dotClass = (conn: Conn): string => (!conn.connected ? 'dot wait' : 
  * chosen a daemon a batch from any other is dropped, including one that was already on its way.
  */
 export const accepts = (current: string | null, from: string | undefined): boolean => !current || !from || from === current;
+
+/**
+ * The switcher's shortcuts (spec 138b-A8 §19.3 item 2, ⌘1 to ⌘9): the running workspaces of the home, in a fixed order (by name, then
+ * hash) that a summary cannot change, the first nine numbered. A row's place in the menu still follows `WORKSPACE_ORDER`; its number
+ * does not, so a key always means the same workspace while the set of running ones stays the same.
+ */
+export function shortcuts(list: WorkspaceList): Map<string, number> {
+  const running = list.workspaces.filter((w) => w.pid !== null && ATTACHABLE.includes(w.state));
+  running.sort((a, b) => (clean(a.name) || a.hash).localeCompare(clean(b.name) || b.hash) || a.hash.localeCompare(b.hash));
+  return new Map(running.slice(0, 9).map((w, i) => [w.hash, i + 1]));
+}
+
+/** The number a key press names (⌘ and 1-9 on macOS, Ctrl and 1-9 elsewhere), or null for any other press. */
+export function shortcutNumber(e: { key: string; metaKey?: boolean; ctrlKey?: boolean; altKey?: boolean; shiftKey?: boolean; repeat?: boolean }, mac: boolean): number | null {
+  if (e.altKey || e.shiftKey || e.repeat || !/^[1-9]$/.test(e.key)) return null;
+  if (mac ? !e.metaKey || e.ctrlKey : !e.ctrlKey || e.metaKey) return null;
+  return Number(e.key);
+}
+
+/** The workspace a shortcut's number attaches to, from the list read at the press; null when none has that number. */
+export function shortcutTarget(list: WorkspaceList, n: number): string | null {
+  for (const [hash, at] of shortcuts(list)) if (at === n) return hash;
+  return null;
+}
+
+/** The status dot of a row in the switcher's menu, by its state: never the only sign (the state is written beside it). */
+export function stateDot(state: string): 'on' | 'amber' | 'hollow' | 'off' {
+  if (state === 'needs you' || state === 'older daemon') return 'amber';
+  if (state === 'working' || state === 'idle') return 'on';
+  if (state === 'not checked') return 'hollow';
+  return 'off';
+}

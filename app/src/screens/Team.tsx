@@ -280,13 +280,13 @@ export function TeamBody({ info, light, agents, skills: skillList, problem, filt
         <section className="stack" style={{ gap: 10 }}>
           <div className="head-row">
             <h2 className="caps">Skills catalog · {shownSkills.length}</h2>
-            <div className="pills" role="group" aria-label="Filter skills">
-              <button type="button" className="pill" aria-pressed={layer === 'all'} onClick={() => setLayer('all')}>All</button>
-              <button type="button" className="pill" aria-pressed={layer === 'local'} onClick={() => setLayer('local')}>Local Instance</button>
-              <button type="button" className="pill" aria-pressed={layer === 'org'} onClick={() => setLayer('org')}>Org Bundle</button>
+            <div className="segmented" role="group" aria-label="Filter skills">
+              <button type="button" className="seg-btn" aria-pressed={layer === 'all'} onClick={() => setLayer('all')}>All</button>
+              <button type="button" className="seg-btn" aria-pressed={layer === 'local'} onClick={() => setLayer('local')}>Local Instance</button>
+              <button type="button" className="seg-btn" aria-pressed={layer === 'org'} onClick={() => setLayer('org')}>Org Bundle</button>
               {/* A skill's hardening is not served (specs/151 §9.3): these two say so and filter nothing. */}
-              <button type="button" className="pill" disabled title="Not live yet: a skill's hardening is not served">Markdown + Tools</button>
-              <button type="button" className="pill" disabled title="Not live yet: a skill's hardening is not served">Markdown-only</button>
+              <button type="button" className="seg-btn" disabled title="Not live yet: a skill's hardening is not served">Markdown + Tools</button>
+              <button type="button" className="seg-btn" disabled title="Not live yet: a skill's hardening is not served">Markdown-only</button>
               <span className="tag not-live">Not live yet</span>
             </div>
           </div>

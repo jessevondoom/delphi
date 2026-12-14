@@ -7,8 +7,8 @@ import { forgetBlocked, isSourceEvent, readBlocked } from './blocked.ts';
 import { OpenAsk } from './BlockedMark.tsx';
 import { showStart, type DaemonList } from './daemons.ts';
 import { load, save, type Prefs, type Screen } from './prefs.ts';
-import { canAsk, connWords, refusalWords, requestStates } from './requests.ts';
-import { firstDrawOf, fromCache, staleWords } from './cached.ts';
+import { canAsk, refusalWords, requestStates } from './requests.ts';
+import { firstDrawOf, fromCache } from './cached.ts';
 import { canRunJobs } from './jobs.ts';
 import { Activity } from './screens/Activity.tsx';
 import { CardView, FetchRequestView, SourceCardView } from './screens/Card.tsx';
@@ -28,7 +28,9 @@ import { Missions } from './screens/Missions.tsx';
 import { Notes } from './screens/Notes.tsx';
 import { Org } from './screens/Org.tsx';
 import { LiveText, drawGate, type LiveEntry } from './live.ts';
-import { Chevron, FOOTER_ITEM, NAV_GROUPS, NavButton, PanelIcon } from './components/Chrome.tsx';
+import { Chevron, FOOTER_ITEM, HISTORY_AREA, NAV_GROUPS, NavButton, PanelIcon, navKeyOf } from './components/Chrome.tsx';
+import { ConnButton, ConnPopover } from './components/Conn.tsx';
+import { Segmented } from './components/Segmented.tsx';
 import { daemonLacks, sessionStill, stillMotion, watchMotion } from './card.ts';
 import { Composer, Work } from './screens/Work.tsx';
 import { useCites } from './cites.ts';
@@ -39,7 +41,7 @@ import { owedRows, owedSnoozed, type OwedRow } from './owed.ts';
 import { cardsOf, fetchRefsOf, needsLine, sourceRefsOf, titleFor, type CardRef, type FetchRef, type Needs, type SourceRef } from './work.ts';
 import { Workspaces } from './screens/Workspaces.tsx';
 import { anchorUnder, isMac, stopDoubleClick } from './titlebar.ts';
-import { accepts, dotClass, type WorkspaceList } from './workspaces.ts';
+import { accepts, dotClass, shortcutNumber, shortcutTarget, type WorkspaceList } from './workspaces.ts';
 import type { Conn, Envelope, Info, OState } from './types.ts';
 import { defaultCouncil, isDecided, tilde, waiting } from './view.ts';
 import type { ReactNode } from 'react';
@@ -110,6 +112,9 @@ export function App() {
   const [list, setList] = useState<DaemonList | null>(null);
   const [switcher, setSwitcher] = useState(false);
   const whereRef = useRef<HTMLSpanElement>(null);
+  // The connection's popover (spec 138b-A8 §19.3 item 2), opened by a click on the dot and its word, drawn outside the bar.
+  const [connOpen, setConnOpen] = useState(false);
+  const connRef = useRef<HTMLButtonElement>(null);
   // The workspaces of the home (spec 136 §3.4), read while the list under the title row is open.
   const [wsList, setWsList] = useState<WorkspaceList | null>(null);
   // The daemon the window chose: a batch of events tagged with any other is dropped (spec 136 §3.4 item 7).
@@ -271,8 +276,27 @@ export function App() {
   // A daemon that went away may come back updated: whether it answers cards is learned again from its reply.
   useEffect(() => { if (!conn.connected) setOldDaemon(false); }, [conn.connected]);
 
+  // Spec 138b-A8 §19.3 item 2: ⌘1 to ⌘9 (Ctrl elsewhere) attach to the switcher's numbered workspaces. The list is read again at the
+  // press (`shortcuts` numbers it in an order no summary changes), and a number that names no running workspace, or this one, does nothing.
+  const chooseRef = useRef<(hash: string) => void>(() => {});
+  chooseRef.current = choose;
+  useEffect(() => {
+    if (!bridge || typeof window === 'undefined') return;
+    const on = (e: KeyboardEvent) => {
+      const n = shortcutNumber(e, MAC);
+      if (n === null) return;
+      e.preventDefault();
+      void bridge.workspaces(false).then((l) => {
+        const hash = shortcutTarget(l, n);
+        if (hash && hash !== (chosen.current ?? list?.current ?? null)) chooseRef.current(hash);
+      }).catch(() => {});
+    };
+    window.addEventListener('keydown', on);
+    return () => window.removeEventListener('keydown', on);
+  }, [bridge, list?.current]);
+
   const waits = state ? waiting(state).length : 0;
-  const said = (({ text, why }) => ({ text: staleWords(text, stale), why }))(connWords(conn, bridge?.kind === 'fixture'));
+  const fixture = bridge?.kind === 'fixture';
   // What a page needs in order to ask (spec 120 §6): only a window whose key holds `request` asks; the rest copy commands.
   const asker: Asker = useMemo(() => ({
     can: !!bridge && bridge.kind === 'app' && canAsk(conn),
@@ -338,16 +362,17 @@ export function App() {
           </span>
         </div>
         <div className="titlebar-right">
-          {/* Option B top-right workspace switcher (specs/151 §2.1, specs/136 §3.6), with the cross-workspace total on it. */}
+          {/* The workspace switcher (spec 138b-A8 §19.3 item 2): as wide as the name, with the cross-workspace total on it. */}
           <span className="where" ref={whereRef}>
-          <button type="button" className="where-btn" aria-haspopup="dialog" aria-expanded={switcher} title={info?.workspace ? tilde(info.workspace) : undefined} onClick={() => { setChooseError(''); setSwitcher((o) => !o); }}>
+          <button type="button" className="where-btn" aria-haspopup="dialog" aria-expanded={switcher} title={info?.workspace ? tilde(info.workspace) : undefined} onClick={() => { setChooseError(''); setConnOpen(false); setSwitcher((o) => !o); }}>
+            <span className={`live-${dotClass(conn)}`} aria-hidden="true" />
             <span className="where-name">{info?.workspace_name || 'Workspaces'}</span>
             <span className="where-right">
               {/* Spec 138a §2.4 item 3: cards waiting in every running workspace of the home; a workspace not summarized is `not checked`, never 0. */}
               {needsLine(needs) && (
                 <span className="needs" role="status" aria-label={needsLine(needs)} title={needsLine(needs)}>
                   {needs && needs.cards > 0 && <span className="badge warn" aria-hidden="true">{needs.cards}</span>}
-                  {needs && needs.not_checked > 0 && <span className="badge" aria-hidden="true">? not checked</span>}
+                  {needs && needs.not_checked > 0 && <span className="badge" aria-hidden="true">?</span>}
                 </span>
               )}
               <Chevron />
@@ -355,12 +380,8 @@ export function App() {
             <span className="sr-only"> list the workspaces</span>
           </button>
           </span>
-          {/* Spec 120 §6 item 2: read-only or paired, and the grants held, always shown as text; a key that was not accepted says why. */}
-          <span className="conn" role="status" aria-label={said.why ? `${said.text}: ${said.why}` : said.text}>
-            <span className={`live-${dotClass(conn)}`} aria-hidden="true" />
-            <span className="conn-text">{said.text}</span>
-            {said.why && <span className="conn-why">{said.why}</span>}
-          </span>
+          {/* A dot and "Connected"; the pairing id, the daemon's version and the workspace are one click away, in the popover. */}
+          <ConnButton conn={conn} fixture={fixture} stale={stale} open={connOpen} anchor={connRef} onToggle={() => { setSwitcher(false); setConnOpen((o) => !o); }} />
         </div>
       </header>
       {/* The switcher's menu is drawn outside the title bar (spec 138a-A1): inside it, a press on the menu's padding, scrollbar or
@@ -368,6 +389,7 @@ export function App() {
       {switcher && (
         <SwitcherPanel anchor={whereRef} list={wsList} current={chosen.current ?? list?.current ?? null} conn={conn} onChoose={choose} bridge={bridge} error={chooseError} onClose={() => setSwitcher(false)} />
       )}
+      {connOpen && <ConnPopover anchor={connRef} conn={conn} info={info} fixture={fixture} stale={stale} onClose={() => setConnOpen(false)} />}
       {bridge?.kind === 'fixture' && <div className="fixture-banner" role="note">FIXTURE DATA · sample data in a browser, no daemon</div>}
       {/* Spec 138b K3: the one question before a link to a rejected host opens. */}
       <OpenAsk />
@@ -382,7 +404,7 @@ export function App() {
               <div key={g.id} className="menu-group">
                 <div className="menu-group-label">{g.title}</div>
                 <div className="menu-items">
-                  {g.items.map((it) => <NavButton key={it.key} item={it} current={prefs.screen === it.key} count={counts[it.key]} live={it.key === 'council' ? live : undefined} onOpen={() => { setCouncilView('front'); setCouncilOpened(null); openScreen(it.key); }} />)}
+                  {g.items.map((it) => <NavButton key={it.key} item={it} current={navKeyOf(prefs.screen) === it.key} count={counts[it.key]} live={it.key === 'council' ? live : undefined} onOpen={() => { setCouncilView('front'); setCouncilOpened(null); openScreen(it.key); }} />)}
                 </div>
               </div>
             ))}
@@ -422,12 +444,20 @@ export function App() {
           <Output key={visit} bridge={bridge} info={info} state={state} light={light} />
         ) : prefs.screen === 'agents' ? (
           <Team key={visit} bridge={bridge} info={info} state={state} light={light} connected={conn.connected} at={readAt} conn={conn} send={send} onChat={() => openScreen('activity')} />
-        ) : prefs.screen === 'history' ? (
-          <History key={`${visit}:${list?.current ?? ''}`} bridge={bridge} conn={conn} where={list?.current ?? ''} />
-        ) : prefs.screen === 'missions' ? (
-          <Missions key={`${visit}:${list?.current ?? ''}`} bridge={bridge} conn={conn} state={state} where={list?.current ?? ''} events={events} onOpened={onStopped} onChat={() => openScreen('activity')} />
-        ) : prefs.screen === 'handoffs' ? (
-          <Handoffs key={`${visit}:${list?.current ?? ''}`} bridge={bridge} conn={conn} where={list?.current ?? ''} />
+        ) : navKeyOf(prefs.screen) === 'history' ? (
+          // History, Missions and Handoffs, one segmented control apart (§19.3 item 1, §19.7 item 4) until V5 draws the timeline.
+          <div className="history-area">
+            <div className="history-tabs">
+              <Segmented label="History" segments={HISTORY_AREA} value={prefs.screen} onChange={(k) => openScreen(k)} />
+            </div>
+            {prefs.screen === 'history' ? (
+              <History key={`${visit}:${list?.current ?? ''}`} bridge={bridge} conn={conn} where={list?.current ?? ''} />
+            ) : prefs.screen === 'missions' ? (
+              <Missions key={`${visit}:${list?.current ?? ''}`} bridge={bridge} conn={conn} state={state} where={list?.current ?? ''} events={events} onOpened={onStopped} onChat={() => openScreen('activity')} />
+            ) : (
+              <Handoffs key={`${visit}:${list?.current ?? ''}`} bridge={bridge} conn={conn} where={list?.current ?? ''} />
+            )}
+          </div>
         ) : prefs.screen === 'org' ? (
           <Org key={`${visit}:${list?.current ?? ''}`} bridge={bridge} conn={conn} />
         ) : prefs.screen === 'notes' ? (
@@ -458,7 +488,7 @@ export function SwitcherPanel({ anchor, list, current, conn, onChoose, bridge, e
   }, []);
   return (
     <div className="switcher" role="dialog" aria-label="Workspaces" style={at} onKeyDown={(e) => { if (e.key === 'Escape') onClose(); }}>
-      {list ? <Workspaces list={list} current={current} conn={conn} onChoose={onChoose} bridge={bridge} /> : <div className="daemon-line" role="status">Reading the workspaces.</div>}
+      {list ? <Workspaces list={list} current={current} conn={conn} onChoose={onChoose} bridge={bridge} mac={MAC} /> : <div className="daemon-line" role="status">Reading the workspaces.</div>}
       {error && <div className="empty" role="alert">{error}</div>}
       <button type="button" className="btn small" onClick={onClose}>Close</button>
     </div>

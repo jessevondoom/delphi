@@ -124,9 +124,10 @@ export function OwedList({ rows, note, onOpen }: { rows: OwedRow[]; note?: strin
             <div className="row">
               <strong>{r.label}</strong>
               {r.count > 1 && <span className="chip line">{r.count}</span>}
-              <span className="time mono">{r.id}</span>
               {r.age && <span className="time">{r.age}</span>}
             </div>
+            {/* Spec 138b-A8 §19.3 item 4: the id sits behind Details, never in the row's first lines. */}
+            <details className="item-details"><summary>Details</summary><span className="time mono">{r.id}</span></details>
             {gone
               ? <div className="time">No longer waiting.</div>
               : <div className="time">{where.words}{where.command && <> <span className="mono">{where.command}</span></>}</div>}
@@ -184,8 +185,9 @@ export function RunStrip({ bridge, state, cards, conn, now, send, onStopped, wor
         <span className="time">{running} {running === 1 ? 'task' : 'tasks'} running</span>
         <button type="button" className="btn small" aria-pressed={workOpen} onClick={onWork}>{workOpen ? 'Back to the chat' : 'Work view'}</button>
         <span className="push" />
-        {may && ask && !confirming && <button type="button" className="btn small danger" onClick={() => setConfirming(true)}>Stop all</button>}
-        {may && ask && confirming && <><button type="button" className="btn small danger" onClick={stopAll}>{ask}</button><button type="button" className="btn small" onClick={() => setConfirming(false)}>Keep them running</button></>}
+        {/* Spec 138b-A8 §19.4 item 2: Stop all is a plain button; its one confirmation names the count. */}
+        {may && ask && !confirming && <button type="button" className="btn small" onClick={() => setConfirming(true)}>Stop all</button>}
+        {may && ask && confirming && <><button type="button" className="btn small" onClick={stopAll}>{ask}</button><button type="button" className="btn small" onClick={() => setConfirming(false)}>Keep them running</button></>}
       </div>
       {said && <div className="daemon-line" role="status">{said}</div>}
     </>
@@ -293,7 +295,6 @@ export function Work({ bridge, state, cards, sources, fetches, openFetch, conn, 
             <div className="row">
               <strong>{r.role}</strong>
               <span className={STATE_CLASS[r.state] ?? 'chip'}>{r.state}</span>
-              <span className="time mono">{r.id}</span>
               {r.elapsed && <span className="time">{r.elapsed}</span>}
               <span className="time">{r.tokens.toLocaleString('en')} tokens</span>
               <span className="push" />
@@ -308,8 +309,13 @@ export function Work({ bridge, state, cards, sources, fetches, openFetch, conn, 
               <ReplyPin bridge={bridge} conn={conn} mission={state.mission_id ?? ''} task={r.id} output={state.tasks[r.id]!.output!} hash={state.tasks[r.id]!.output_blake3 ?? ''} />
             )}
             {r.card && (openCard
-              ? <div className="row"><button type="button" className="btn small" onClick={() => openCard(r.card!)}>Open the card</button><span className="time mono">{escapeHidden(r.card)}</span></div>
-              : <div className="time">Waiting on card <span className="mono">{escapeHidden(r.card)}</span></div>)}
+              ? <div className="row"><button type="button" className="btn small" onClick={() => openCard(r.card!)}>Open the card</button></div>
+              : <div className="time">Waiting on a card</div>)}
+            {/* Spec 138b-A8 §19.3 item 4: the task's id and its card's sit behind Details. */}
+            <details className="item-details"><summary>Details</summary>
+              <span className="time">task <span className="mono">{r.id}</span></span>
+              {r.card && <span className="time"> · card <span className="mono">{escapeHidden(r.card)}</span></span>}
+            </details>
           </article>
         ))}
       </div>

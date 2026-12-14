@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { App } from '../src/App.tsx';
-import { FOOTER_ITEM, NAV_GROUPS, NavButton } from '../src/components/Chrome.tsx';
+import { FOOTER_ITEM, HISTORY_AREA, NAV_GROUPS, NavButton, navKeyOf } from '../src/components/Chrome.tsx';
 import { Crumbs, Narrow, PageHead } from '../src/components/Page.tsx';
 
 const css = readFileSync(new URL('../src/theme.css', import.meta.url), 'utf8');
@@ -14,16 +14,18 @@ const rule = (sel: string): string => {
   return css.slice(css.indexOf('{', at) + 1, css.indexOf('}', at));
 };
 
-test('specs/151 AC-1: Option B sidebar defines the 4 groups and Settings footer', () => {
+test('specs/151 AC-1 as amended by 138b-A8 §19.3 item 1: the sidebar holds 3 groups and the Settings footer', () => {
   assert.deepEqual(
     NAV_GROUPS.map((g) => ({ id: g.id, title: g.title, labels: g.items.map((i) => i.label) })),
     [
       { id: 'now', title: 'NOW', labels: ['Chat', 'Decisions', 'Councils'] },
-      { id: 'knowledge', title: 'KNOWLEDGE', labels: ['Research', 'Missions'] },
-      { id: 'archive', title: 'ARCHIVE', labels: ['Work Output', 'History', 'Handoffs'] },
-      { id: 'team', title: 'TEAM', labels: ['Agents & Skills'] },
+      { id: 'knowledge', title: 'KNOWLEDGE', labels: ['Library', 'Work Output'] },
+      { id: 'archive', title: 'ARCHIVE & TEAM', labels: ['History', 'Agents & Skills'] },
     ],
   );
+  // Spec 138b-A8 §19.3 item 1: Missions and Handoffs left the sidebar; History reaches them, and is the current item on each.
+  assert.deepEqual(HISTORY_AREA.map((a) => a.key), ['history', 'missions', 'handoffs']);
+  assert.deepEqual(['history', 'missions', 'handoffs', 'activity', 'encyclopedia'].map((k) => navKeyOf(k as never)), ['history', 'history', 'history', 'activity', 'encyclopedia']);
   // Each item now carries the prototype's icon; the key and label are unchanged.
   assert.deepEqual({ key: FOOTER_ITEM.key, label: FOOTER_ITEM.label }, { key: 'settings', label: 'Settings' });
 });
@@ -66,15 +68,16 @@ test('specs/151 AC-1: one fixed 52px title bar with the panel toggle, the switch
   assert.match(rule('.icon-btn'), /width: 28px; height: 28px/);
   assert.match(rule('.mark span'), /width: 11px; height: 11px; border-radius: 3.5px/);
   assert.match(rule('.wordmark'), /var\(--sans\)/);
-  assert.match(rule('.where-btn'), /width: 204px; height: 32px/);
+  // Spec 138b-A8 §19.3 item 2: the switcher is as wide as its name; the connection is a dot and one word, a button.
+  assert.match(rule('.where-btn'), /width: auto; max-width: 320px; height: 32px/);
   assert.match(rule('.live-dot'), /width: 9px; height: 9px/);
   const html = renderToStaticMarkup(<App />);
   const bar = html.slice(html.indexOf('<header'), html.indexOf('</header>'));
   // Spec 138a-A1 (AC-5 as reworded): the bar is the window's one drag region; the capability grants `start_dragging` and nothing more.
   assert.ok(bar.startsWith('<header class="titlebar" data-tauri-drag-region="deep">'), bar.slice(0, 80));
   assert.match(bar, /<rect x="1.75" y="2.5" width="12.5" height="11" rx="2"/, 'the panel icon, not a hamburger');
-  // Spec 120 §6 item 2 over the prototype: the connection words are text in the bar, not a tooltip only.
-  assert.match(bar, /class="conn" role="status" aria-label="[^"]+"><span class="live-dot [a-z]+" aria-hidden="true"><\/span><span class="conn-text">[^<]+</);
+  // Spec 120 §6 item 2 over the prototype: the connection's word is text in the bar, not a tooltip only (read-only is in the word).
+  assert.match(bar, /<button type="button" class="conn-btn" aria-haspopup="dialog" aria-expanded="false" aria-label="[^"]+"><span class="live-dot [a-z]+" aria-hidden="true"><\/span><span class="conn-text" role="status">[^<]+</);
   const cap = JSON.parse(readFileSync(new URL('../src-tauri/capabilities/default.json', import.meta.url), 'utf8'));
   assert.deepEqual(cap.permissions, ['core:event:default', 'core:window:allow-start-dragging']);
 });

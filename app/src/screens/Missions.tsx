@@ -211,9 +211,9 @@ export function Missions({ bridge, conn, where = '', events = [], onOpened, onCh
   return (
     <main className="main">
       <PageHead title="Missions" sub="Mission scope, human intent and where you left off" right={notebook ? undefined : (
-        <div className="pills" role="group" aria-label="Show">
-          <button type="button" className="pill" aria-pressed={only === 'active'} onClick={() => setOnly('active')}>Active</button>
-          <button type="button" className="pill" aria-pressed={only === 'closed'} onClick={() => setOnly('closed')}>Closed</button>
+        <div className="segmented" role="group" aria-label="Show">
+          <button type="button" className="seg-btn" aria-pressed={only === 'active'} onClick={() => setOnly('active')}>Active</button>
+          <button type="button" className="seg-btn" aria-pressed={only === 'closed'} onClick={() => setOnly('closed')}>Closed</button>
         </div>
       )} />
       <Narrow>

@@ -199,7 +199,10 @@ test('spec 138b P4a an export and a pin are sent from their own buttons alone, e
   assert.deepEqual(sites(/\.\s*pin\s*\(|invoke\s*(?:<[^>]*>)?\s*\(\s*['"`]pin['"`]/), ['screens/Pin.tsx']);
   const p = all.find((f) => f.name === 'screens/Pin.tsx')!.text;
   assert.equal([...p.matchAll(/\bbridge\.exportMission\(/g)].length, 1);
-  assert.equal([...p.matchAll(/\bbridge\.pin\(/g)].length, 2, 'a reply\'s and a document\'s');
+  assert.equal([...p.matchAll(/\bbridge\.pin\(/g)].length, 3, 'a reply\'s (shown whole, and from Chat\'s ⋯ menu) and a document\'s');
+  // Spec 138b-A8 §19.4 item 1: the ⋯ menu's Pin spends its own nonce, asked for once the menu is open and the reply drawn whole.
+  assert.match(p, /const pin = \(\) => \{\s*if \(!bridge \|\| busy \|\| !pinItem\) return;\s*const nonce = pinning\.spend\(\);\s*if \(!nonce\) return;[\s\S]{0,120}bridge\.pin\(\{ from: 'reply', task_id: task!, content_blake3: hash, mission, nonce \}\)/);
+  assert.match(p, /const ready = open && whole && bound;/);
   // Each send is in its click handler, after the nonce was spent from the guard (`spend` returns none before 500 ms or without a nonce).
   assert.match(p, /const run = \(scope: 'session' \| 'mission'\) => \{[\s\S]{0,80}const nonce = bound\.spend\(\);\s*if \(!nonce\) return;[\s\S]{0,120}bridge\.exportMission\(\{ scope, mission: mission \|\| undefined, nonce \}\)/);
   assert.match(p, /const pin = \(\) => \{[\s\S]{0,80}const nonce = bound\.spend\(\);\s*if \(!nonce\) return;[\s\S]{0,120}bridge\.pin\(\{ from: 'reply', task_id: task, content_blake3: hash, mission, nonce \}\)/);
@@ -214,7 +217,8 @@ test('spec 138b P4b a save is sent from its own buttons alone, a reply\'s with i
   const sites = (re: RegExp) => all.filter((f) => re.test(f.text)).map((f) => f.name).filter((n) => !PLUMBING.includes(n)).sort();
   assert.deepEqual(sites(/\.\s*kbSave\s*\(|invoke\s*(?:<[^>]*>)?\s*\(\s*['"`]kb_save['"`]/), ['screens/Pin.tsx']);
   const p = all.find((f) => f.name === 'screens/Pin.tsx')!.text;
-  assert.equal([...p.matchAll(/\bbridge\.kbSave\(/g)].length, 2, 'a reply\'s and a dropped file\'s');
+  assert.equal([...p.matchAll(/\bbridge\.kbSave\(/g)].length, 3, 'a reply\'s (shown whole, and from Chat\'s ⋯ menu) and a dropped file\'s');
+  assert.match(p, /const save = \(\) => \{\s*if \(!bridge \|\| busy \|\| !saveItem\) return;\s*const nonce = saving\.spend\(\);\s*if \(!nonce\) return;[\s\S]{0,120}bridge\.kbSave\(\{ from: 'reply', task_id: task!, content_blake3: hash, mission, nonce \}\)/);
   assert.match(p, /const save = \(\) => \{[\s\S]{0,80}const nonce = saving\.spend\(\);\s*if \(!nonce\) return;[\s\S]{0,120}bridge\.kbSave\(\{ from: 'reply', task_id: task, content_blake3: hash, mission, nonce \}\)/);
   assert.match(p, /const save = \(d: DropItem\) => \{[\s\S]{0,120}bridge\.kbSave\(\{ drop_token: d\.token \}\)/);
   // The window never listens to Tauri's own drag-drop events (which carry paths) and never handles a path: only the bridge's tokens.
