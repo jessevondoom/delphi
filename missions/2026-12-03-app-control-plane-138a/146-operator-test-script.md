@@ -103,6 +103,8 @@ Notes: ____________
 
 **Expected:** step 1's reply comes from that role only: its badge is on the reply. Nothing else on screen says where the turn went; the badge does. Step 2 goes to the orchestrator, who may pass it on.
 
+**Known, not a failure:** until a small 138a follow-up lands, your own message bubble may still show "asked <role>" under it. That label is a leftover the follow-up removes; judge the step by the reply's badge only.
+
 **Failure looks like:** no role list after `@`; another role answers step 1; step 2 goes to one of the two named roles.
 
 Result: pass / fail  Date: ______  delphi: ______  app: ______
