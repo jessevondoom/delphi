@@ -3306,7 +3306,7 @@ impl Engine {
             if let Some(raised) = &raised {
                 // Spec 103 M4: remember which mission this card belongs to (a card record names only its task), so the relay's card list and
                 // its answer find a mark kept under the mission. It records an id pair and nothing from the card.
-                crate::private_read::note_card_raised(&id, &raised.mission_id);
+                crate::private_read::note_card_raised(&id, &who.m.id);
                 let mut p = raised.event_payload();
                 if let Some(prev) = &reraised_from {
                     p["reraised_from"] = json!(prev);
