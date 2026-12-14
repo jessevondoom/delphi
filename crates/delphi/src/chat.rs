@@ -2294,18 +2294,8 @@ pub fn run(home: &Path, ws_dir: &Path, mission: Option<String>, names: HashMap<S
     {
         let mut screen = session.shared.screen.lock().unwrap();
         let mut out = std::io::stdout().lock();
-        match history_notice_on_attach(ws_dir, &crate::subscription_only::AskFacts::of_process(), &mut out) {
-            Notice::NotShown => {}
-            Notice::Shown(text) => screen.printed(&format!("{text}\n")),
-            // Review t_0009 P2 item 6: shown but not marked; the print is counted, the error said, and it shows again next time.
-            Notice::ShownUnmarked(text, why) => {
-                screen.printed(&format!("{text}\n"));
-                let note = format!("(the history notice will show again: its marker could not be written: {why})\n");
-                if out.write_all(note.as_bytes()).and_then(|_| out.flush()).is_ok() {
-                    screen.printed(&note);
-                }
-            }
-        }
+        let notice = history_notice_on_attach(ws_dir, &crate::subscription_only::AskFacts::of_process(), &mut out);
+        count_history_notice(&mut screen, &mut out, notice);
     }
     let interactive = is_tty();
     let (tx, rx) = std::sync::mpsc::channel();
@@ -2397,6 +2387,27 @@ pub fn run(home: &Path, ws_dir: &Path, mission: Option<String>, names: HashMap<S
 /// after it was written to `out` and flushed: an attach that fails the gate, or a write that fails, leaves it unshown. Two attaches at
 /// once may both show it (a repeat is preferred to a loss). True when it was shown and marked.
 pub(crate) fn history_notice_on_attach(ws_dir: &Path, facts: &crate::subscription_only::AskFacts, out: &mut dyn Write) -> Notice {
+    history_notice_marked_by(ws_dir, facts, out, &delphi_engine::history_consent::mark_noticed)
+}
+
+/// The attach's half on the screen: what [`history_notice_on_attach`] printed is counted (so a waiting card's prompt is printed again
+/// after it); printed but not marked, a line says it will show again and why (review t_0009 P2 item 6), and that line is counted too.
+pub(crate) fn count_history_notice(screen: &mut Screen, out: &mut dyn Write, notice: Notice) {
+    match notice {
+        Notice::NotShown => {}
+        Notice::Shown(text) => screen.printed(&format!("{text}\n")),
+        Notice::ShownUnmarked(text, why) => {
+            screen.printed(&format!("{text}\n"));
+            let note = format!("(the history notice will show again: its marker could not be written: {why})\n");
+            if out.write_all(note.as_bytes()).and_then(|_| out.flush()).is_ok() {
+                screen.printed(&note);
+            }
+        }
+    }
+}
+
+/// [`history_notice_on_attach`] with the marker's write passed in, so a test can make it fail.
+fn history_notice_marked_by(ws_dir: &Path, facts: &crate::subscription_only::AskFacts, out: &mut dyn Write, mark: &dyn Fn(&Path) -> std::io::Result<()>) -> Notice {
     use delphi_engine::history_consent;
     if crate::subscription_only::may_ask_operator(facts, &[]).is_err() {
         return Notice::NotShown;
@@ -2406,7 +2417,7 @@ pub(crate) fn history_notice_on_attach(ws_dir: &Path, facts: &crate::subscriptio
     if out.write_all(format!("{text}\n").as_bytes()).and_then(|_| out.flush()).is_err() {
         return Notice::NotShown;
     }
-    match history_consent::mark_noticed(ws_dir) {
+    match mark(ws_dir) {
         Ok(()) => Notice::Shown(text.to_string()),
         Err(e) => Notice::ShownUnmarked(text.to_string(), e.to_string()),
     }
@@ -2775,23 +2786,32 @@ mod tests {
         assert!(matches!(history_notice_on_attach(ws.path(), &facts, &mut Vec::new()), Notice::Shown(_)), "the next attach shows it");
     }
 
-    /// Review t_0009 P2 item 6: printed but the marker could not be written: the result carries the printed text (the caller counts
-    /// it on the screen) and the error, and the notice stays unmarked, so the next attach shows it again.
+    /// Review t_0009 P2 item 6 and t_0010 P2 item 7: printed but the marker could not be written (an injected marker write that
+    /// fails): the result carries the printed text and the error, the notice stays unmarked and shows again; and the attach path counts
+    /// the print on the screen, so a waiting card's prompt is printed again after the notice and the note.
     #[test]
-    fn spec_146_ac_a6_4_a_marker_failure_after_the_print_is_reported_and_repeats() {
-        use std::os::unix::fs::PermissionsExt;
+    fn spec_146_ac_a6_4_a_marker_failure_after_the_print_is_reported_counted_and_repeats() {
         let ws = history_ws(Some("yes"), "");
         let facts = crate::subscription_only::AskFacts::at_a_terminal();
-        let local = ws.path().join("local");
-        std::fs::set_permissions(&local, std::fs::Permissions::from_mode(0o500)).unwrap();
         let mut out = Vec::new();
-        let got = history_notice_on_attach(ws.path(), &facts, &mut out);
-        std::fs::set_permissions(&local, std::fs::Permissions::from_mode(0o700)).unwrap();
-        let Notice::ShownUnmarked(text, why) = got else { panic!("{got:?}") };
-        assert_eq!(text, delphi_engine::history_consent::NOTICE);
-        assert_eq!(String::from_utf8(out).unwrap(), format!("{text}\n"), "it was printed");
-        assert!(!why.is_empty());
+        let got = history_notice_marked_by(ws.path(), &facts, &mut out, &|_| Err(std::io::Error::other("the disk is full")));
+        assert_eq!(got, Notice::ShownUnmarked(delphi_engine::history_consent::NOTICE.to_string(), "the disk is full".into()));
+        assert_eq!(String::from_utf8(out).unwrap(), format!("{}\n", delphi_engine::history_consent::NOTICE), "it was printed");
         assert!(!delphi_engine::history_consent::noticed(ws.path()), "left unmarked");
+        let t0 = Instant::now();
+        let mut screen = Screen::new(true, false);
+        let shown = screen.card(card_with("ap_1", t0), t0);
+        screen.printed(&shown);
+        assert_eq!(screen.reprompt(), None);
+        let mut out = Vec::new();
+        count_history_notice(&mut screen, &mut out, got);
+        assert!(String::from_utf8(out).unwrap().contains("will show again") , "the error is said");
+        assert!(screen.reprompt().is_some(), "the notice and the note are counted: the prompt is printed again");
+        let mut screen = Screen::new(true, false);
+        let shown = screen.card(card_with("ap_1", t0), t0);
+        screen.printed(&shown);
+        count_history_notice(&mut screen, &mut Vec::new(), Notice::Shown("notice".into()));
+        assert!(screen.reprompt().is_some(), "a shown notice is counted too");
         assert!(matches!(history_notice_on_attach(ws.path(), &facts, &mut Vec::new()), Notice::Shown(_)), "it shows again");
     }
 

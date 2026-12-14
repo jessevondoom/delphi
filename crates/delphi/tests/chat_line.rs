@@ -1378,7 +1378,7 @@ fn spec_146_ac_a6_1_a_seat_marker_refuses_mcp_enable_before_any_connection() {
     let run = |marker: Option<(&str, &str)>| {
         let mut cmd = Command::new(DELPHI);
         cmd.args(["mcp", "--enable", "off", "--workspace", "line", "--home"]).arg(&e.home);
-        for k in ["DELPHI_SEAT", "DELPHI_BRIDGE_SOCKET", "DELPHI_BRIDGE_TOKEN", "CLAUDECODE"] {
+        for k in delphi_core::registry_lock::HOST_AGENT_MARKERS {
             cmd.env_remove(k);
         }
         if let Some((k, v)) = marker {
@@ -1387,7 +1387,8 @@ fn spec_146_ac_a6_1_a_seat_marker_refuses_mcp_enable_before_any_connection() {
         cmd.stdin(Stdio::null()).output().unwrap()
     };
     let before = std::fs::read(e.ws.join("config.toml")).unwrap();
-    for marker in [("DELPHI_SEAT", "1"), ("DELPHI_BRIDGE_TOKEN", "t"), ("CLAUDECODE", "1")] {
+    // Every marker of the shared list, each its own case (review t_0010 P1 item 3).
+    for marker in delphi_core::registry_lock::HOST_AGENT_MARKERS.map(|k| (k, "1")) {
         let out = run(Some(marker));
         let err = String::from_utf8_lossy(&out.stderr);
         assert_eq!(out.status.code(), Some(2), "{marker:?}: {err}");
@@ -1414,23 +1415,26 @@ fn spec_146_ac_a6_1_a_seat_marker_refuses_mcp_enable_before_any_connection() {
 fn run_unmarked(home: &Path) -> Option<i32> {
     let mut cmd = Command::new(DELPHI);
     cmd.args(["mcp", "--enable", "off", "--workspace", "line", "--home"]).arg(home);
-    for k in ["DELPHI_SEAT", "DELPHI_BRIDGE_SOCKET", "DELPHI_BRIDGE_TOKEN", "CLAUDECODE"] {
+    for k in delphi_core::registry_lock::HOST_AGENT_MARKERS {
         cmd.env_remove(k);
     }
     cmd.stdin(Stdio::null()).output().unwrap().status.code()
 }
 
-/// Every file under `dir`, with its bytes, sorted by path.
-fn files_under(dir: &Path) -> Vec<(PathBuf, Vec<u8>)> {
+/// Every entry under `dir` (folders too), with a file's bytes, sorted by path. Any error reading the tree fails the test, so a part of
+/// it that could not be read is never compared as empty.
+fn files_under(dir: &Path) -> Vec<(PathBuf, Option<Vec<u8>>)> {
     let mut out = Vec::new();
     let mut stack = vec![dir.to_path_buf()];
     while let Some(d) = stack.pop() {
-        for e in std::fs::read_dir(&d).into_iter().flatten().flatten() {
+        for e in std::fs::read_dir(&d).unwrap_or_else(|x| panic!("{}: {x}", d.display())) {
+            let e = e.unwrap();
             let p = e.path();
-            if p.is_dir() {
-                stack.push(p);
+            if e.file_type().unwrap().is_dir() {
+                stack.push(p.clone());
+                out.push((p, None));
             } else {
-                out.push((p.clone(), std::fs::read(&p).unwrap()));
+                out.push((p.clone(), Some(std::fs::read(&p).unwrap())));
             }
         }
     }
@@ -1456,33 +1460,37 @@ impl delphi_engine::library::page_validate::PageValidator for NoValidator {
 }
 
 /// Cache a page for `query` in the home's library, as the engine's page search stores one.
-fn seed_page(home: &Path, query: &str) {
+fn seed_page(home: &Path, query: &str) -> String {
     let lib = delphi_engine::library::Library::in_home(home);
     let settings = delphi_adapter::config::PagesConfig::default();
     let req = delphi_engine::library::page_search::PageRequest { query, external: false, extra_sources: &[], style: delphi_engine::library::bib::Format::Plain, now: 1_000, settings: &settings, refresh: false, depth: Default::default() };
     let rt = tokio::runtime::Builder::new_current_thread().build().unwrap();
     let page = rt.block_on(lib.search_page(&req, &NoWriter, &NoValidator, &delphi_engine::fact_judge::TokenLedger::new(1_000), &|| Ok(()))).unwrap();
     assert!(!page.cached && page.path.exists());
+    page.markdown
 }
 
 /// Review t_0009 P1 item 4: `delphi pages search --refresh` against the real daemon. A page is cached in the library (by the
 /// engine's own page search, with no model: the library is empty); a refresh the daemon refuses (this fixture routes no model to the
 /// writer role, so the daemon answers "no model is available for the writer") says "not refreshed", prints no page, and leaves every
-/// cached page file byte for byte as it was.
+/// file of the library byte for byte as it was.
 #[test]
 fn spec_146_ac_a6_2_a_refused_refresh_on_the_real_daemon_leaves_the_cached_page_as_it_was() {
     let e = setup(vec![reply_text("unused")], 60);
     let (code, out) = on_a_terminal(&e.home, &["daemon", "start", "--workspace", "line"]);
     assert_eq!(code, 0, "{out}");
-    seed_page(&e.home, "tides");
-    let pages = e.home.join("library/pages");
-    let before = files_under(&pages);
+    let page = seed_page(&e.home, "tides");
+    // The whole library tree, not only its pages (review t_0010 P1 item 4).
+    let library = e.home.join("library");
+    let before = files_under(&library);
     assert!(before.iter().any(|(p, _)| p.extension().is_some_and(|x| x == "md")), "a page was cached: {before:?}");
+    let body = page.lines().find(|l| l.trim().len() > 20).expect("the page has a line of text").trim().to_string();
     let (code, out) = on_a_terminal(&e.home, &["pages", "search", "tides", "--refresh", "--workspace", "line"]);
     assert_eq!(code, 1, "{out}");
     assert!(out.contains("not refreshed") && out.contains("no model is available for the writer"), "{out}");
     assert!(!out.contains("· refreshed"), "{out}");
-    assert_eq!(files_under(&pages), before, "the cached page is unchanged");
+    assert!(!out.contains(&body), "the refused refresh prints no page: {out}");
+    assert_eq!(files_under(&library), before, "the library is unchanged");
     let (code, out) = on_a_terminal(&e.home, &["daemon", "stop", "--workspace", "line"]);
     assert_eq!(code, 0, "{out}");
 }
