@@ -168,7 +168,8 @@ export function Activity({ bridge, info, state, events, light, openCard, conn, c
             );
             const isMe = e.kind === 'asked' && e.role === 'operator';
             const family = families.get(e.role);
-            const sub = e.kind === 'asked' && e.to ? `asked ${info?.roles[e.to]?.name || e.to}` : `${e.role}${family ? ` · via ${family}` : ''}`;
+            // Spec 138a §13.3 item 4: nothing on screen says where a turn went (the reply's badge does), so a turn's subline is who sent it.
+            const sub = `${e.role}${family ? ` · via ${family}` : ''}`;
             return (
               <article key={e.key} className={isMe ? 'msg me' : 'msg'}>
                 <div className="msg-head">
