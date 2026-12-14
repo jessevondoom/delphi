@@ -1715,3 +1715,33 @@ async fn spec_138b_ac_7_digest_review_needs_review_and_no_seat() {
     assert!(s.call("app.digest_review", review).is_err());
     assert_eq!(ext.acts.lock().unwrap().len(), 13);
 }
+
+/// specs/138b AC-25 and AC-R1-E1 (§19.9 item 1, §19.16 item 2): a paired key holds no `ratify` and is refused both `app.ratify_*` methods;
+/// only the console's `app.grant` gives it (at a terminal: `app_admin` refuses a client without one), `--remove` and `app.revoke` take it
+/// away, and the grant, its removal and the revoke are each written to the audit log.
+#[tokio::test(flavor = "multi_thread")]
+async fn spec_138b_ac_25_ratify_is_given_only_by_grant_and_each_change_is_audited() {
+    let f = start(TtyPolicy::Disabled, |_| {}).await;
+    let name = f.pair(&A);
+    assert!(!f.keys()[0].grants.iter().any(|g| g == "ratify"), "pairing gives no `ratify`: {:?}", f.keys()[0].grants);
+    let mut s = f.session(&A, &name);
+    for m in ["app.ratify_preview", "app.ratify_apply"] {
+        match s.call(m, json!({})) {
+            Err(ClientError::Rpc { code: c, message, .. }) => assert!(c == code::FORBIDDEN && message.contains("`ratify`"), "{m}: {message}"),
+            other => panic!("{m} must be refused without `ratify`, got {other:?}"),
+        }
+    }
+    let mut con = f.console();
+    assert_eq!(con.call("app.grant", json!({"name": name, "grant": "ratify"})).unwrap()["changed"], true);
+    assert!(f.keys()[0].grants.iter().any(|g| g == "ratify"));
+    con.call("app.grant", json!({"name": name, "grant": "ratify", "remove": true})).unwrap();
+    assert!(!f.keys()[0].grants.iter().any(|g| g == "ratify"));
+    con.call("app.grant", json!({"name": name, "grant": "ratify"})).unwrap();
+    con.call("app.revoke", json!({"name": name})).unwrap();
+    let audit = f.audit.lock().unwrap().clone();
+    let granted: Vec<&Value> = audit.iter().filter(|(k, p)| k == "app.granted" && p["grant"] == "ratify").map(|(_, p)| p).collect();
+    assert_eq!(granted.iter().map(|p| p["removed"].as_bool()).collect::<Vec<_>>(), [Some(false), Some(true), Some(false)], "{granted:?}");
+    assert!(audit.iter().any(|(k, p)| k == "app.revoked" && p["name"] == name.as_str()));
+    // A refusal for want of the grant is on the record too: the key's name, the method, a fixed reason.
+    assert!(audit.iter().any(|(k, p)| k == "app.request" && p["method"] == "app.ratify_apply" && p["reason"] == "lacks_grant"), "{audit:?}");
+}

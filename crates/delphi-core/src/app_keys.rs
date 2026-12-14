@@ -82,7 +82,10 @@ pub struct Grant {
 /// * `review` (`specs/138b` §3, OD-3; its name added by slice P2, as 138a A1 added `control` before C1): the acts that write rules, the
 ///   index or memory, or start a capture, from a review ([`REVIEW_METHODS`]). Answered by [`crate::server::Extension::app_act`] as `answer`
 ///   and `control` are. Never given at pairing by this slice; `delphi app grant <name> review` gives it.
-pub const GRANTS: [Grant; 8] = [
+/// * `ratify` (`specs/138b` §19.9, 138b-A8 and E1; GOVERNANCE §5.7 v0.10; slice R1): a preview of a change to a `config.toml` key or a
+///   governed file, and its apply by the preview's id and the daemon's hash ([`RATIFY_METHODS`]). Answered by `app_act` as the other
+///   acting grants are. Given **only** by `delphi app grant <name> ratify` at a terminal: in no pairing list, never derived.
+pub const GRANTS: [Grant; 9] = [
     Grant {
         name: "read",
         methods: &[
@@ -140,7 +143,13 @@ pub const GRANTS: [Grant; 8] = [
     Grant { name: "control", methods: &CONTROL_METHODS },
     Grant { name: "private", methods: &PRIVATE_METHODS },
     Grant { name: "review", methods: &REVIEW_METHODS },
+    Grant { name: "ratify", methods: &RATIFY_METHODS },
 ];
+
+/// The `ratify` grant's methods (`specs/138b` §19.9 item 1, slice R1): `app.ratify_preview {kind, target, proposed}`, which writes nothing,
+/// and `app.ratify_apply {preview_id, hash}`. No pairing list names the grant ([`PAIRING_GRANTS`], [`TERMINAL_PAIRING_GRANTS`],
+/// [`CODE_GRANTS`], [`pairing_grants_with`]); `delphi app grant <name> ratify` gives it, `--remove` and `delphi app revoke` take it away.
+pub const RATIFY_METHODS: [&str; 2] = ["app.ratify_preview", "app.ratify_apply"];
 
 /// The `private` grant's methods (`specs/138b` §3, OD-4; slice P1): the operator's private records and every body that can quote the
 /// operator. P1 adds the history (`history.view`, 102 §5.1) and the mission notebook (`app.notes_get`); later slices add the rest of
@@ -184,9 +193,9 @@ pub const ANSWER_METHODS: [&str; 3] = ["app.approval_resolve", "app.decision_res
 /// a save to the knowledge base (a reply, or a file dropped on the window). Each keeps the checks its own section gives it.
 pub const CONTROL_METHODS: [&str; 13] = ["app.task_cancel", "app.daemon_stop", "app.task_submit", "app.council_start", "app.council_follow", "app.notes_pin", "app.handoff_resume", "app.session_new", "app.mission_open", "app.connect_run", "app.recovery_resume", "app.recovery_pause", "app.kb_save"];
 
-/// Is `method` one of the `answer`, `control` or `review` grants' methods, answered by [`crate::server::Extension::app_act`]?
+/// Is `method` one of the `answer`, `control`, `review` or `ratify` grants' methods, answered by [`crate::server::Extension::app_act`]?
 pub fn is_act_method(method: &str) -> bool {
-    ANSWER_METHODS.contains(&method) || CONTROL_METHODS.contains(&method) || REVIEW_METHODS.contains(&method)
+    ANSWER_METHODS.contains(&method) || CONTROL_METHODS.contains(&method) || REVIEW_METHODS.contains(&method) || RATIFY_METHODS.contains(&method)
 }
 
 /// The `jobs` grant's methods (`specs/143` §2.8 item 2): the bridge's preflight and the three jobs the app has a button for. The daemon
@@ -449,8 +458,14 @@ mod tests {
         assert_eq!(GRANTS[5].methods, &CONTROL_METHODS[..]);
         // `specs/138b` §3 (P1): the seventh grant, `private`, and the owed list under `read`.
         assert_eq!((GRANTS[6].name, GRANTS[6].methods), ("private", &PRIVATE_METHODS[..]));
-        assert_eq!(all_methods().len(), 67, "34 reads (138b P8 adds `app.settings_get`, P9 `app.research_running`), 5 requests (P9 adds `app.research_cancel`), 1 update, 4 jobs, 3 answers, 13 controls (138a §13.2 item 1 removes `app.seat_release`), 6 private reads and 1 review; another method needs an approved spec and the gate file");
-        assert_eq!(GRANTS.len(), 8, "a ninth grant needs an approved spec (specs/120 §5 item 1); the eighth is 138b's `review`");
+        assert_eq!(all_methods().len(), 69, "34 reads (138b P8 adds `app.settings_get`, P9 `app.research_running`), 5 requests (P9 adds `app.research_cancel`), 1 update, 4 jobs, 3 answers, 13 controls (138a §13.2 item 1 removes `app.seat_release`), 6 private reads, 1 review and 2 ratify (138b R1); another method needs an approved spec and the gate file");
+        // specs/138b AC-25: the ninth grant, `ratify`, is in no pairing list, whatever the carrier and the answer to the `private` offer.
+        assert_eq!((GRANTS[8].name, GRANTS[8].methods), ("ratify", &RATIFY_METHODS[..]));
+        for (carrier, private) in [(false, false), (false, true), (true, false), (true, true)] {
+            assert!(!pairing_grants_with(carrier, private).contains(&"ratify") && !terminal_pairing_grants(carrier).contains(&"ratify"));
+        }
+        assert!(!CODE_GRANTS.contains(&"ratify") && RATIFY_METHODS.iter().all(|m| is_act_method(m)));
+        assert_eq!(GRANTS.len(), 9, "a tenth grant needs an approved spec (specs/120 §5 item 1); the ninth is 138b-A8's `ratify`");
         // No method is listed twice, under one grant or two: a method has exactly one grant.
         let all: Vec<&str> = GRANTS.iter().flat_map(|g| g.methods.iter().copied()).collect();
         let mut once = all.clone();

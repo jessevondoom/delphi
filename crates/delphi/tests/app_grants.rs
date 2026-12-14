@@ -7,7 +7,7 @@
 //! absent and `merge-gates.toml` does not name it; this test then holds the table to the copy below, so the table is
 //! pinned either way. Once `merge-gates.toml` names the file, its absence fails.
 
-use delphi_core::app_keys::{all_methods, ANSWER_METHODS, CODE_GRANTS, CONTROL_METHODS, GRANTS, JOB_METHODS, PAIRING_GRANTS, PRIVATE_METHODS, REQUEST_METHODS, REVIEW_METHODS, TERMINAL_PAIRING_GRANTS, UPDATE_METHODS};
+use delphi_core::app_keys::{all_methods, ANSWER_METHODS, CODE_GRANTS, CONTROL_METHODS, GRANTS, JOB_METHODS, PAIRING_GRANTS, PRIVATE_METHODS, RATIFY_METHODS, REQUEST_METHODS, REVIEW_METHODS, TERMINAL_PAIRING_GRANTS, UPDATE_METHODS};
 use std::path::{Path, PathBuf};
 
 const FILE: &str = "crates/delphi/tests/app_grants.toml";
@@ -15,7 +15,7 @@ const FILE: &str = "crates/delphi/tests/app_grants.toml";
 /// The table as the spec approved it: `read` is the narrator's twelve reads and the encyclopedia's eleven (spec 117 §3);
 /// `request` is the four methods of spec 120 §4.2; `update` is the one method of §13.2 (no parameter). A row is added here, and in the gate file, only with the approved spec
 /// or amendment that names it (§5 item 1).
-const EXPECTED: [(&str, &[&str]); 8] = [
+const EXPECTED: [(&str, &[&str]); 9] = [
     (
         "read",
         &[
@@ -76,6 +76,8 @@ const EXPECTED: [(&str, &[&str]); 8] = [
     ("private", &["history.view", "app.notes_get", "app.decision_get", "app.export", "app.handoff_get", "app.session_context"]),
     // `specs/138b` §3 (OD-3), slice P2: the digest picks whose answer acts (an acquisition, consolidation, a provisional note, accept-all).
     ("review", &["app.digest_review"]),
+    // `specs/138b` §19.9 (138b-A8, E1), slice R1: ratification in the app, given only by `delphi app grant <name> ratify`.
+    ("ratify", &["app.ratify_preview", "app.ratify_apply"]),
 ];
 
 fn root() -> PathBuf {
@@ -131,7 +133,7 @@ fn every_method_the_app_socket_can_reach_is_listed_under_a_grant_in_the_gate_fil
     let mut once: Vec<&str> = all.iter().map(|(_, m)| *m).collect();
     once.sort();
     once.dedup();
-    assert_eq!((all.len(), once.len()), (67, 67), "138b P4a/P3/P7 plus specs/152 connect_status, connect_plan, connect_run; 138b P6's resume and pause; 138b P4b's kb_save; P8's settings read; P9's running list and cancel; less 138a §13.2 item 1's seat_release");
+    assert_eq!((all.len(), once.len()), (69, 69), "138b R1's ratify_preview and ratify_apply; 138b P4a/P3/P7 plus specs/152 connect_status, connect_plan, connect_run; 138b P6's resume and pause; 138b P4b's kb_save; P8's settings read; P9's running list and cancel; less 138a §13.2 item 1's seat_release");
     assert_eq!(GRANTS[1].methods, &REQUEST_METHODS[..]);
     assert_eq!(GRANTS[2].methods, &UPDATE_METHODS[..]);
     assert_eq!(GRANTS[3].methods, &JOB_METHODS[..]);
@@ -147,6 +149,9 @@ fn every_method_the_app_socket_can_reach_is_listed_under_a_grant_in_the_gate_fil
     // `specs/138b` OD-3, §3, slice P2: `review` exists, and only terminal pairing where the carrier guards the key gives it.
     assert_eq!((GRANTS[7].name, GRANTS[7].methods), ("review", &REVIEW_METHODS[..]));
     assert!(!PAIRING_GRANTS.contains(&"review") && TERMINAL_PAIRING_GRANTS.contains(&"review") && !CODE_GRANTS.contains(&"review"));
+    // specs/138b AC-25 (§19.9 item 1): `ratify` exists, and no pairing list gives it, by ticket, at a terminal or by code.
+    assert_eq!((GRANTS[8].name, GRANTS[8].methods), ("ratify", &RATIFY_METHODS[..]));
+    assert!(!PAIRING_GRANTS.contains(&"ratify") && !TERMINAL_PAIRING_GRANTS.contains(&"ratify") && !CODE_GRANTS.contains(&"ratify"));
 }
 
 /// AC-6's second half, shown on the comparison itself: a file that lacks a method the code has, lists one the code lacks,

@@ -208,6 +208,7 @@ pub fn run(home: &Path, ws: &Workspace, opts: &Options) -> Report {
     check_conformance(&ws.dir, &cfg, &run_cli, now_unix, &mut r);
     check_native_sandbox(&cfg, &mut r);
     check_app_key_grants(home, &cfg, &mut r);
+    check_ratify_carriers(&cfg, &mut r);
     check_coverage_drift(&cfg, &help_page, &mut r);
     check_version_drift(&cfg, &run_cli, &mut r);
     check_mcp_policy(&cfg, &delphi_engine::policy::local_policy(&std::env::current_exe().unwrap_or_default()), &std::env::current_exe().unwrap_or_default(), &mut r);
@@ -1043,6 +1044,27 @@ fn check_app_key_grants(home: &Path, cfg_text: &str, r: &mut Report) {
     let guarded = delphi_adapter::config::Config::parse(cfg_text).map(|c| delphi_engine::native_sandbox::guards_the_app_key(&c)).unwrap_or(false);
     if !guarded {
         r.push(Level::Warn, "10 harness", "app key grants", format!("{} hold `answer` or `control`, and the carrier sandbox is not proven to keep unattended seats from the app's key (specs/138a §2.1 item 1); `delphi app grant <name> --remove answer` (and `control`) takes them back", acting.join(", ")));
+    }
+}
+
+/// `specs/138b` §19.9 item 1 (AC-25): a host carrier configured here whose own sandbox cannot be told to deny an agent `<home>/app/**`,
+/// where the app's key lives, is named in a warning: an agent of it can read the key, and with it the `ratify` grant's preview, hash and
+/// Red styling confirm intent and are no boundary (§19.10 item 2). Only Claude Code's sandbox can deny that read, and only when its
+/// `native_sandbox` is not `never`. A warning, never a failure; said whether or not a key holds `ratify`.
+fn check_ratify_carriers(cfg_text: &str, r: &mut Report) {
+    let Ok(cfg) = delphi_adapter::config::Config::parse(cfg_text) else { return };
+    let claude = cfg.harness.get("claude").map_or(delphi_adapter::config::NativeSandbox::default(), |p| p.native_sandbox);
+    let platform = cfg!(target_os = "macos") || cfg!(target_os = "linux");
+    let mut cannot: Vec<String> = Vec::new();
+    for e in cfg.endpoints.iter().filter(|e| e.path == delphi_adapter::config::AccessPath::Harness || e.harness.is_some()) {
+        let carrier = e.harness.as_deref().unwrap_or("claude").to_string();
+        let denies = carrier == "claude" && platform && claude != delphi_adapter::config::NativeSandbox::Never;
+        if !denies && !cannot.contains(&carrier) {
+            cannot.push(carrier);
+        }
+    }
+    if !cannot.is_empty() {
+        r.push(Level::Warn, "10 harness", "app key reach", format!("{} cannot deny an agent `<home>/app/**`, where the app's key lives: an agent there can read the key, so the `ratify` grant's preview, hash and Red banner confirm intent and are no defence (specs/138b §19.10 item 2); give `ratify` (`delphi app grant <name> ratify`) knowing this", cannot.join(", ")));
     }
 }
 
@@ -2838,6 +2860,26 @@ mod tests {
         check_app_key_grants(t.path(), guarded, &mut r);
         let on_platform = cfg!(target_os = "macos") || cfg!(target_os = "linux");
         assert_eq!(r.findings.is_empty(), on_platform, "{:?}", r.findings);
+    }
+
+    /// specs/138b AC-25: `delphi doctor` warns, naming it, of a configured carrier that cannot deny an agent `<home>/app/**` (agy here, and
+    /// Claude Code with its sandbox switched off); a Claude seat with its sandbox on says nothing on macOS and Linux.
+    #[test]
+    fn spec_138b_ac_25_doctor_warns_of_a_carrier_that_cannot_deny_the_app_key() {
+        let claude = "[[endpoints]]\nid=\"c\"\nfamily=\"claude\"\npath=\"harness\"\nharness=\"claude\"\ncredential=\"harness-login\"\n";
+        let agy = "[[endpoints]]\nid=\"g\"\nfamily=\"gemini\"\npath=\"harness\"\nharness=\"agy\"\ncredential=\"harness-login\"\n";
+        let warned = |cfg: &str| {
+            let mut r = Report::default();
+            check_ratify_carriers(cfg, &mut r);
+            r.findings.iter().filter(|f| f.level == Level::Warn && f.location == "app key reach").map(|f| f.message.clone()).collect::<Vec<_>>()
+        };
+        let on_platform = cfg!(target_os = "macos") || cfg!(target_os = "linux");
+        assert_eq!(warned(claude).is_empty(), on_platform, "Claude Code's sandbox denies the read");
+        let both = warned(&format!("{claude}{agy}"));
+        assert!(both.len() == 1 && both[0].contains("agy") && both[0].contains("<home>/app/**"), "{both:?}");
+        let off = warned(&format!("{claude}[harness.claude]\nnative_sandbox = \"never\"\n"));
+        assert!(off.len() == 1 && off[0].contains("claude"), "{off:?}");
+        assert!(warned("").is_empty(), "no carrier, no line");
     }
 
     /// specs/132 AC-12: doctor reads the conformance record for the installed CLI version only; a moved CLI is an unprobed version.

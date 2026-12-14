@@ -414,14 +414,54 @@ pub fn apply(home: &Path, ws_dir: &Path, id: &str, expected_blake3: &str) -> Res
 /// file, the ratified copy and the pin are written together. A file with unratified edits is refused, so ratifying one
 /// rule never blesses another edit nobody reviewed (`specs/004` §2.1, no lost updates).
 pub fn edit_pinned(home: &Path, ws_dir: &Path, scope: Scope, logical: &str, edit: impl FnOnce(Option<&str>) -> Result<String, String>) -> Result<String, RatifyError> {
-    let l = layout(home, ws_dir, scope);
     let live = live_files(home, ws_dir, scope).get(logical).cloned().unwrap_or_else(|| match scope {
         Scope::Workspace => ws_dir.join("local").join(logical),
         Scope::Operator => home.join("operator").join(logical),
     });
+    edit_pinned_at(home, ws_dir, scope, logical, &live, edit)
+}
+
+/// Is `logical` a file the scope pins, and so one a ratification can change (`specs/138b` §19.9 item 1)? An approved spec is pinned too,
+/// but it follows the spec flow and is never edited this way: the caller refuses `specs/` first.
+pub fn governed(scope: Scope, logical: &str) -> bool {
+    wants_pin(scope, logical)
+}
+
+/// The scope's `ratified.lock`, as bytes (empty when there is none): what a ratification in the app binds as its base (`specs/138b` §19.9).
+pub fn lock_bytes(home: &Path, ws_dir: &Path, scope: Scope) -> Vec<u8> {
+    fs::read(layout(home, ws_dir, scope).lock).unwrap_or_default()
+}
+
+/// Where an in-place edit of `logical` is read and written (`specs/138b` §19.9 item 1): the live file the scope serves, but never the
+/// release snapshot in `base/`, which `delphi update` replaces: an edit of a release file is the operator's customization in `core/`, which
+/// overrides it. A file that does not exist yet goes where [`edit_pinned`] puts one.
+pub fn edit_path(home: &Path, ws_dir: &Path, scope: Scope, logical: &str) -> PathBuf {
+    match live_files(home, ws_dir, scope).get(logical) {
+        Some(p) if scope == Scope::Workspace && p.starts_with(ws_dir.join("base")) => ws_dir.join("core").join(logical),
+        Some(p) => p.clone(),
+        None => match scope {
+            Scope::Workspace if logical.starts_with("themes/") => home.join(logical),
+            Scope::Workspace if logical == "heuristics.md" || logical.starts_with("memory/") => ws_dir.join("local").join(logical),
+            Scope::Workspace => ws_dir.join("team").join(logical),
+            Scope::Operator => home.join("operator").join(logical),
+        },
+    }
+}
+
+/// The file the scope serves for `logical` now, if any (the release copy in `base/` when nothing overrides it).
+pub fn served_path(home: &Path, ws_dir: &Path, scope: Scope, logical: &str) -> Option<PathBuf> {
+    live_files(home, ws_dir, scope).get(logical).cloned()
+}
+
+/// [`edit_pinned`] with the live file named by the caller ([`edit_path`]). What is checked against the pin is the file the scope serves now
+/// (the release copy in `base/` when nothing overrides it); what is written is `live`.
+pub fn edit_pinned_at(home: &Path, ws_dir: &Path, scope: Scope, logical: &str, live: &Path, edit: impl FnOnce(Option<&str>) -> Result<String, String>) -> Result<String, RatifyError> {
+    let l = layout(home, ws_dir, scope);
+    let live = live.to_path_buf();
     lock::with_lock(&l.lock_guard, || -> Result<String, RatifyError> {
         let mut lockfile: LockFile = lock::read(&l.lock).map_err(RatifyError::Io)?;
-        let current = live.is_file().then(|| read_text(&live));
+        let served = live_files(home, ws_dir, scope).get(logical).cloned().unwrap_or_else(|| live.clone());
+        let current = served.is_file().then(|| read_text(&served));
         match (&current, lockfile.files.get(logical)) {
             (None, None) => {}
             (Some(t), Some(pin)) if &hash(t.as_bytes()) == pin => {}

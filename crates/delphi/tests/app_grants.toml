@@ -172,3 +172,16 @@ name = "review"
 methods = [
     "app.digest_review",
 ]
+
+# Ratification in the app (spec 138b section 19.9, amendment 138b-A8 and erratum E1; GOVERNANCE section 5.7 v0.10; slice R1): preview a
+# change to a `config.toml` key or a governed file, which writes nothing, and apply it by the preview's id and the daemon's hash, which
+# goes through the console's own ratification path with `by: app:<key name>`. Given ONLY by `delphi app grant <name> ratify` at a terminal:
+# never at pairing (terminal or code), never by an upgrade, never by default. Secrets, `specs/`, pairing, grants and gate-path merges stay
+# at a terminal. For a process with the operator's reach the grant, the preview, the hash and the Red styling confirm intent; they are
+# no defence (GOVERNANCE section 5.13).
+[[grant]]
+name = "ratify"
+methods = [
+    "app.ratify_preview",
+    "app.ratify_apply",
+]

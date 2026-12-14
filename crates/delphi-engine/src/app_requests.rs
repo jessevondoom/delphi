@@ -365,13 +365,15 @@ impl EngineService {
     /// the key's record is read again here at every call, so a revoke or a grant taken away applies to the next one on an open connection,
     /// and every call writes `app.request` with the key's name, the method, the ids and the outcome, never typed text (AC-15).
     pub async fn app_act(self: &Arc<Self>, key: &str, method: &str, params: Value) -> Option<RpcOutcome> {
-        use delphi_core::app_keys::{is_name, ANSWER_METHODS, CONTROL_METHODS, REVIEW_METHODS};
+        use delphi_core::app_keys::{is_name, ANSWER_METHODS, CONTROL_METHODS, RATIFY_METHODS, REVIEW_METHODS};
         let grant = if ANSWER_METHODS.contains(&method) {
             "answer"
         } else if CONTROL_METHODS.contains(&method) {
             "control"
         } else if REVIEW_METHODS.contains(&method) {
             "review"
+        } else if RATIFY_METHODS.contains(&method) {
+            "ratify"
         } else {
             return None;
         };
@@ -386,6 +388,10 @@ impl EngineService {
                 self.app_act_on(method, &params, &by).await
             }
         };
+        // `specs/138b` §19.9 item 1: a preview writes nothing, not even this record; a refusal of one for want of the grant is recorded.
+        if method == "app.ratify_preview" && outcome.is_ok() {
+            return Some(outcome);
+        }
         let req = Req { id: self.app_asked.lock().unwrap().next_id(crate::host_rpc::now_ms()), key: key.to_string(), method: method.to_string(), ids };
         match &outcome {
             Ok(_) => self.app_event(&req, "done", None).await,
@@ -431,6 +437,10 @@ impl EngineService {
             // `specs/138b` §2.2 P6: the banner's hash and the task ids it drew; the mission the banner was drawn for.
             "app.recovery_resume" => &["payload_blake3", "task_ids"],
             "app.recovery_pause" => &["mission_id"],
+            // `specs/138b` §19.9 item 1: a kind word, a target (a dotted key or a governed file's path) and the value typed in the app's
+            // form; then the preview's id and the daemon's hash. Each checks its own shape.
+            "app.ratify_preview" => &["kind", "target", "proposed"],
+            "app.ratify_apply" => &["preview_id", "hash"],
             _ => &[],
         };
         if let Some(k) = obj.keys().find(|k| !allowed.contains(&k.as_str())) {
@@ -519,6 +529,8 @@ impl EngineService {
             // the tasks by the ids that are of the daemon's form, refused or not, never the raw input.
             "app.recovery_resume" => self.recovery_resume_for_app(params, by).await,
             "app.recovery_pause" => self.recovery_pause_for_app(params),
+            "app.ratify_preview" => self.ratify_preview_for_app(params),
+            "app.ratify_apply" => self.ratify_apply_for_app(params, by).await,
             "app.connect_run" => {
                 if obj.values().any(|v| !v.is_string()) {
                     return bad("every parameter is a string");
