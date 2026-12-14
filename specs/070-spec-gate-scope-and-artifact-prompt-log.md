@@ -16,6 +16,7 @@ tags: [spec, governance, no-spec-no-build, artifacts, prompt-log, audit]
 # Spec 070: Scope of No Spec, No Build, and the Artifact Prompt Log
 
 > **Status: approved (operator, 2026-11-03).** Operator direction (2026-11-02): *No Spec, No Build* is kept in full for software and is credited for the quality of Delphi; it is not meant to gate documents, decks, images or media. Those get a prompt log instead. Everything else the system writes within its permissions stays allowed.
+> **Amendment 070-A1, §9 (2026-12-14; draft):** host artifact capture: artifacts that host sessions write are recorded and copied locally without asking, with their privacy label (private when unknown). §9 governs where it differs from sections 1 to 8.
 
 ---
 
@@ -98,3 +99,117 @@ Architect, red-team and strategist all voted approve with amendments; the amendm
 - **Now (in PL2):** secret scrubbing with the existing scrubber, applied before an entry is written; fixture tests.
 - **Not needed:** SHA pinning. External specs live in `specs/external/<project>/` (D-2), so there is nothing in an external repo to pin.
 - **Deferred to a follow-up spec:** active-content stripping (scripted HTML/SVG, decks, macros), hash-chain verification tooling, retention policy and MIME sniffing. Until then, scripted or unlisted files are Software under §2.1.3, so deferral does not weaken the gate.
+
+## 9. Amendment 070-A1 (2026-12-14): host artifact capture
+
+**Status: draft.** Not approved; it binds nothing until the operator approves it. Spec 070 itself stays approved. Source: `missions/2026-12-03-app-control-plane-138a/next-app-work.md` §3 item 3: "Artifacts that host sessions make are always logged and stored locally without asking, keeping their privacy label (private when unknown). V4 needs it." V4 is the Work Output screen, `specs/138b` §19.8. Under `specs/153` it needs a cross-family `red-team` read before approval.
+
+**Amends:** §3 item 7 (below, §9.5 item 4); `specs/142` §2.2 items 1 and 7 and §2.4 (§9.2 item 2, §9.3 item 4, §9.8); `specs/138b` §19.8 item 1 (`app.outputs_list` also lists the host artifacts kept here); `specs/121` §3 item 5, for host artifacts only (§9.4 item 3).
+
+### 9.1 Decision
+
+When a host session (Claude Code, Copilot, agy or Codex, working with Delphi's plugin) writes a file that `delphi_core::artifact::classify` places in `Artifact`, the daemon records it and keeps a local copy. Nobody is asked and no card is raised. Each copy carries a privacy label. If the daemon cannot work out the label, the label is `private`.
+
+### 9.2 Scope
+
+1. **In scope:** every create and edit of an Artifact-class file that a host session writes inside its project folder or its handover folder (`<home>/handover/<session>/`, 142 §2.2 item 1).
+2. **How the daemon learns of it.** There are two reports, and neither is a command: the host's after-write hook (`specs/105`), and a sweep at session end of the files changed in those two folders during the session. The daemon then reads the file itself, by 142 §2.2 item 1's rule: it opens the folder, then each part of the path without following a link, checks with `fstat`, and reads only from that descriptor. The code is shared with 142, not copied. A reported path outside the two folders is ignored and logged.
+3. **The class is the daemon's.** It is `classify(path, bytes)` over the bytes the daemon read (§2.1 item 6). A host cannot declare a file an artifact.
+4. **Files a daemon task writes are out of scope.** `app.outputs_list` already lists them (138b §19.8 item 1).
+
+### 9.3 Where it is kept
+
+1. `<workspace>/local/artifacts/<artifact-id>/v<n>/`, in the daemon-only `local/` area of §3 item 3: outside git and agent worktrees, folders 0700 and files 0600, and left out of exports by default. `<artifact-id>` is derived from the workspace, the project and the path relative to the project.
+2. Each version holds:
+   - `body`: the bytes as read;
+   - `artifact.json`: `sha256`, `bytes`, `media_type`, `class`, `path`, `captured_by` (`host:<tool>/<model>`), `session`, `task_id` when known, `label` (§9.4), `prompt_log` (§9.5), `captured_at`.
+3. **Written once.** A version's files are never edited (the rule of 142 §2.1 item 2). The same `sha256` reported again stores nothing new; different bytes make a new version.
+4. **Size.**
+   - A file over `[artifacts] max_file_mib` (default 64) is recorded with `body: too_large` and no copy.
+   - The store is capped at `[artifacts] store_max_mib` (default 2048). Past the cap, the bodies of the oldest unpinned versions go first. Their records stay, marked `evicted` with the date. The newest version of an artifact and a pinned artifact are never evicted.
+   - Artifact captures do not count against 142's handover limits (§2.2 item 7) or its text cache (§2.4).
+
+### 9.4 The privacy label
+
+1. The label is a set of `specs/121`'s handling traits (`personal`, `internal`, `confidential`) plus the flag `private`. Every exit refuses an item flagged `private` (`may_leave`).
+2. The daemon computes the label from three things:
+   - the highest traits of the inputs the session is recorded as having read (`specs/141`'s max-label inheritance);
+   - `private` when the session was under the private-read mark (`specs/103`);
+   - any trait the host adds (121 §3 item 4).
+3. **Private when unknown.** If the daemon cannot show what the session read, the artifact is `private`. That covers no input record, a sweep-only report, or an input with no known label. For host artifacts this replaces 121 §3 item 5.
+4. A host or an agent can add a trait and never remove one. Only the operator lowers a label, with `delphi handling clear` (121 §3 item 3), which writes `handling.cleared`.
+5. **The app:**
+   - The body, the title and the preview of a `private` artifact go only to an app key that holds the `private` grant (138b §3, the same grant §19.8 item 3 requires for prompt text), and only to a client on this machine.
+   - Any other key sees the card's type, date and session tag, marked "Private".
+   - Export, copy and print go through `may_leave`, and, for an artifact that quotes a held source, through 142's `body_may_leave` (142 §2.5 item 4(f)).
+6. A copy is put into no index and no prompt by this amendment, and it never feeds lessons, heuristics or skills (§3 item 6, `[H-004]`).
+
+### 9.5 The prompt log and `delphi_core::artifact`
+
+1. **One rule decides the class:** capture calls `classify` and nothing else.
+2. **An entry only with the operator's words.** If the host's prompt hook (`specs/105`) gave the daemon the operator prompt of the turn that wrote the file, the daemon appends one `PromptLog` entry by §3: the redacted prompt, the path, `create` or `edit`, and the version's `sha256` as `artifact_hash`. `artifact.json`'s `prompt_log` holds the entry's hash.
+3. **No prompt, no entry.** If the prompt is not known, no prompt-log entry is written (`PromptLog::append` refuses an empty prompt; §3 item 5 allows no `(system)` entries). The record says `prompt_log: none`, and the capture is written to the daemon audit log as `artifact.captured` with the session, the path and the hash. No prompt is ever made up or reconstructed.
+4. §3 item 7 now reads: "does not capture edits made outside Delphi, except artifacts written by a host session with Delphi's hooks (§9)".
+5. **"Made for"** (138b §19.8 item 3) links to the History moment of the prompt-log entry. With no entry, it links to the session's moment and shows no prompt. `specs/102` §3.5 refers to these entries by reference, as today.
+
+### 9.6 What Work Output reads
+
+1. `app.outputs_list` (138b §19.8 item 1, under `read`) also returns the kept host artifacts: the newest version of each, newest first, with the session tag (§19.8 item 5) and the label. No new app method is added.
+2. Previews are drawn by the app as §19.8 item 2 says. The daemon makes none.
+3. `delphi artifacts list | show <id> | pin <id> | unpin <id>` at the terminal.
+
+### 9.7 Never captured
+
+- Software-class files: scripted HTML or SVG, macro office files, unlisted types (§2.1 item 3).
+- System-class files: Markdown, text, `scratch/` (§2). Work Output does not list Markdown either (138b §19.8 item 1).
+- Governed paths (§2.1 item 1).
+- Dotfiles, and anything under `.git/`, `target/`, `node_modules/` or `local/`.
+- A link, or a path that resolves outside the project and handover folders.
+- Anything not written to disk: artifacts published to a remote service, transcripts, tool output, model replies. The daemon fetches nothing to capture an artifact.
+
+### 9.8 Authority and limits
+
+- **Widens what is kept, and nothing else.** The host only reports a path. The daemon reads the file under its own rules, decides the class and the label, and writes the store, and no agent can write to it. A report cannot make the daemon read outside the two folders, and it cannot lower a label. As §3 item 4 notes (`specs/137` §2 slice W), a process with the operator's own reach can edit `local/` just as the operator can.
+- **Known limits.**
+  - A report a host writes as `.md` is not captured and not listed (§9.7).
+  - A host without hooks is covered only by the session-end sweep.
+  - With no record of what the session read, every artifact is `private`.
+
+### 9.9 Acceptance criteria
+
+- **AC-10:** a host session writes `deck.pdf` in its project folder. One version is kept, whose `body` hashes to `artifact.json`'s `sha256`. No card is raised.
+- **AC-11:** the same bytes reported twice keep one version. Changed bytes make `v2`, and `v1`'s files are byte for byte unchanged.
+- **AC-12:** none of the following is captured: a `.md`, a `.rs`, a `.sh`, a scripted `.html`, a file under `specs/`, a `.env`, a link, a path outside the two folders, and a file swapped for a link between report and read (that one is refused, or read as first opened).
+- **AC-13:** labels:
+  - no input record gives `[private]`;
+  - one `internal` input and nothing unknown gives `[internal]`;
+  - the private-read mark gives `private`;
+  - a host report that removes a trait changes nothing;
+  - `delphi handling clear` lowers the label and writes `handling.cleared`.
+- **AC-14:** with the prompt known, one `PromptLog` entry is written whose `artifact_hash` is the version's `sha256`, and `PromptLog::verify` passes. With the prompt unknown, the prompt log is unchanged and the audit log holds `artifact.captured`.
+- **AC-15:** `app.outputs_list` returns a host artifact with its session tag.
+  - For a `private` artifact, a key without the `private` grant gets no body, title or preview (a byte check of the bridge's traffic), and a client off this machine gets none either.
+  - Exporting a `private` artifact is refused.
+- **AC-16:** a file over `max_file_mib` keeps a record with `body: too_large`. Past `store_max_mib`, the oldest unpinned body goes first. A pinned artifact and the newest version are never evicted.
+- **AC-17:** an agent's file tools cannot write, truncate or delete anything under `local/artifacts/`.
+
+### 9.10 Open decisions
+
+| OD | Question | Recommendation |
+| :-- | :-- | :-- |
+| OD-1 | Files the host writes outside its project and handover folders (the Desktop, for example) | Not captured. The session brief tells hosts to save deliverables in the handover folder. |
+| OD-2 | The store's cap and eviction | 2 GiB, oldest unpinned body first, records kept. This also settles the store's retention; the prompt log's retention stays open (§8 OD-1). |
+| OD-3 | An off switch (`[artifacts] capture = false`)? | No. The operator's words say "always". |
+| OD-4 | Hook and sweep, or hook only? | Both. The sweep covers hosts with no after-write hook. |
+
+### 9.11 Slices
+
+| Slice | Content | Criteria | Hours | Depends on |
+| :-- | :-- | :-- | --: | :-- |
+| HA0 | this amendment, the cross-family `red-team` read, the operator's answers | (the text) | 1 | none |
+| HA1 | the store (`artifact_store.rs`, new, in `delphi-core`): versions, dedup, the label, the cap and the pin, the `PromptLog` link, `artifact.captured` | AC-11, AC-13, AC-14, AC-16, AC-17 | 3-4 | HA0 |
+| HA2 | intake: the hook report, the session-end sweep, the descriptor read shared with 142 (`host_capture.rs`), the never-captured list | AC-10, AC-12 | 2-3 | HA1 |
+| HA3 | the read side: host artifacts in `app.outputs_list` with the label rule of §9.4 item 5; `delphi artifacts` | AC-15 | 1-2 | HA1; 138b V4 for the screen |
+| | **Total** | | **6-9 + 1** | |
+
+No slice adds an app method or changes `app_grants.toml`. HA3 needs `app.outputs_list` to exist: if V4 has not merged, HA3 waits for it or lands inside V4's pull request.
