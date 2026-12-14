@@ -15,9 +15,12 @@
 //!   worktree)` for the rest of that task, and never a Red action.
 //! * **Per-task state is per (mission, task)** (`specs/138a` AC-17): task ids are numbered per mission, so
 //!   two missions each have a `t_0001`. "Allow similar" grants, the degraded set and the open cards `end_task`
-//!   denies are all keyed by the pair. A call that names no mission is refused, never guessed: [`Broker::need`]
-//!   asks (no mode, grant or session grant applies), [`Broker::request`] denies the card at once without
-//!   raising it, and [`Broker::end_task`] changes nothing.
+//!   denies are all keyed by the pair. A call that names no mission, or a blank task id, is refused, never
+//!   guessed: [`Broker::need`] asks (no mode, grant or session grant applies), [`Broker::request`] denies the
+//!   card at once without raising it, and [`Broker::end_task`] changes nothing.
+//! * **An ended task stays ended:** [`Broker::end_task`] leaves a tombstone for `(mission, task)`, so a call the
+//!   task still had in flight is never approved automatically and a card it raises is denied at once.
+//!   [`Broker::reopen_task`] lifts it when the task is resumed.
 
 use crate::tools::{ActionKind, Classified, ToolTier};
 use serde_json::{json, Value};
@@ -29,8 +32,16 @@ use tokio::sync::oneshot;
 
 pub const DEFAULT_TIMEOUT: Duration = Duration::from_secs(600);
 
-/// Why a card that names no mission is denied without being raised (`specs/138a` AC-17).
-pub const NO_MISSION: &str = "the card names no mission, so it cannot be tied to one task: refused";
+/// Why a card that names no mission, or a blank task id, is denied without being raised (`specs/138a` AC-17).
+pub const NO_MISSION: &str = "the card names no mission or no task, so it cannot be tied to one task: refused";
+
+/// Why a card raised for a task that has ended is denied without being raised (`specs/138a` AC-17).
+pub const TASK_ENDED: &str = "the task ended";
+
+/// Whether a call names its task well enough to key per-task state (`specs/138a` AC-17): a mission and a task id, neither blank.
+fn scoped(mission: &str, task_id: &str) -> bool {
+    !mission.trim().is_empty() && !task_id.trim().is_empty()
+}
 
 /// `/permissions` modes. None of them ever approves a Red action.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -221,6 +232,9 @@ struct State {
     /// Tasks running on a weaker model than the one that ran out (`specs/035` D-13): the permission mode's automatic approvals are off for them.
     /// Keyed by `(mission, task)` (`specs/138a` AC-17).
     degraded: HashSet<(String, String)>,
+    /// Tasks that ended, by `(mission, task)`: nothing is approved for them automatically and their new cards are denied at once
+    /// (`specs/138a` AC-17). One pair per ended task; [`Broker::reopen_task`] removes one when the task is resumed.
+    ended: HashSet<(String, String)>,
     next_id: u64,
 }
 
@@ -292,13 +306,19 @@ impl Broker {
         if c.tier == ToolTier::Green {
             return Need::No("green");
         }
-        if mission.is_empty() {
-            // Refused, never guessed: no mode, grant or session grant is applied to a call that names no mission.
+        // `need` sees only classified actions, which are Green or Amber (`ToolTier`); a Red card is raised by its caller with
+        // `Tier::Red` and never passes through here, so nothing below can lower a Red action.
+        if !scoped(mission, task_id) {
+            // Refused, never guessed: no mode, grant or session grant is applied to a call that names no mission or no task.
             return Need::Yes(Tier::Amber);
         }
         let st = self.state.lock().unwrap();
         let mode = mode_from(st.mode_idx);
         let key = (mission.to_string(), task_id.to_string());
+        if st.ended.contains(&key) {
+            // A call the task still had in flight when it ended: no mode, grant or session grant applies.
+            return Need::Yes(Tier::Amber);
+        }
         // A task on a weaker model gets no automatic approval from the mode: each write asks. (Red is never automatic anyway.)
         let auto = !st.degraded.contains(&key) && matches!(
             (mode, c.kind),
@@ -329,11 +349,17 @@ impl Broker {
             }
             req.payload_blake3 = payload_blake3(&req.payload);
             req.workspace = self.workspace.clone();
-            if req.mission_id.is_empty() {
-                // `specs/138a` AC-17: a card that names no mission is never raised (no one could answer it for the right task).
-                let r = Resolution::Denied { reason: NO_MISSION.into() };
-                st.resolved.insert(req.approval_id.clone(), (r.clone(), "daemon".into()));
-                let _ = tx.send(r);
+            // `specs/138a` AC-17: a card that names no mission or no task, or one for a task that has ended, is never raised. It is
+            // not kept in `resolved` either (nothing can answer it), so refused calls cannot grow the broker's state.
+            let refused = if !scoped(&req.mission_id, &req.task_id) {
+                Some(NO_MISSION)
+            } else if st.ended.contains(&(req.mission_id.clone(), req.task_id.clone())) {
+                Some(TASK_ENDED)
+            } else {
+                None
+            };
+            if let Some(why) = refused {
+                let _ = tx.send(Resolution::Denied { reason: why.into() });
                 return Waiting { approval_id: req.approval_id, rx };
             }
             let deadline = tokio::time::Instant::now() + req.timeout;
@@ -393,7 +419,10 @@ impl Broker {
         let resolution = match answer {
             Answer::Allow => Resolution::Approved { similar: false },
             Answer::AllowSimilar => {
-                st.similar.insert((p.req.mission_id.clone(), p.req.task_id.clone(), p.req.tool.clone(), p.req.pattern.clone(), p.req.worktree.clone()));
+                // Only a card raised for a named task can be pending; checked again so a blank key is never stored.
+                if scoped(&p.req.mission_id, &p.req.task_id) {
+                    st.similar.insert((p.req.mission_id.clone(), p.req.task_id.clone(), p.req.tool.clone(), p.req.pattern.clone(), p.req.worktree.clone()));
+                }
                 Resolution::Approved { similar: true }
             }
             Answer::AllowSession => {
@@ -447,7 +476,7 @@ impl Broker {
     /// From now until the task ends, the permission mode no longer approves anything for mission `mission`'s task `task_id`
     /// by itself (`specs/035` D-13). A call with no mission marks nothing (and [`Broker::need`] already asks for such a call).
     pub fn mark_degraded(&self, mission: &str, task_id: &str) {
-        if mission.is_empty() {
+        if !scoped(mission, task_id) {
             return;
         }
         self.state.lock().unwrap().degraded.insert((mission.to_string(), task_id.to_string()));
@@ -455,28 +484,44 @@ impl Broker {
 
     /// Whether mission `mission`'s task `task_id` runs on a weaker model. With no mission: true (nothing is approved for it automatically).
     pub fn is_degraded(&self, mission: &str, task_id: &str) -> bool {
-        mission.is_empty() || self.state.lock().unwrap().degraded.contains(&(mission.to_string(), task_id.to_string()))
+        !scoped(mission, task_id) || self.state.lock().unwrap().degraded.contains(&(mission.to_string(), task_id.to_string()))
     }
 
     /// Mission `mission`'s task `task_id` ended: its "allow similar" grants end with it, and its open cards are denied. Another
-    /// mission's task of the same id is untouched (`specs/138a` AC-17). A call with no mission is refused: it changes nothing
-    /// and returns false.
+    /// mission's task of the same id is untouched (`specs/138a` AC-17). The task is left a tombstone, so a call it still had in
+    /// flight is never approved automatically and a card it raises later is denied at once. A call with no mission or a blank
+    /// task id is refused: it changes nothing and returns false.
     pub fn end_task(&self, mission: &str, task_id: &str) -> bool {
-        if mission.is_empty() {
+        if !scoped(mission, task_id) {
             return false;
         }
         let mut st = self.state.lock().unwrap();
+        // The tombstone first, then the degraded mark goes: under this one lock the task is never without either.
+        st.ended.insert((mission.to_string(), task_id.to_string()));
         st.similar.retain(|(m, t, _, _, _)| !(m == mission && t == task_id));
         st.degraded.remove(&(mission.to_string(), task_id.to_string()));
         let ids: Vec<String> = st.pending.iter().filter(|(_, p)| p.req.mission_id == mission && p.req.task_id == task_id).map(|(k, _)| k.clone()).collect();
         for id in ids {
             if let Some(p) = st.pending.remove(&id) {
-                let r = Resolution::Denied { reason: "the task ended".into() };
+                let r = Resolution::Denied { reason: TASK_ENDED.into() };
                 st.resolved.insert(id, (r.clone(), "daemon".into()));
                 let _ = p.tx.send(r);
             }
         }
         true
+    }
+
+    /// A task that ended is resumed (`Engine::resume_task`): its tombstone goes, and it starts again with no grant and no degraded
+    /// mark. A call with no mission or a blank task id changes nothing.
+    pub fn reopen_task(&self, mission: &str, task_id: &str) {
+        if scoped(mission, task_id) {
+            self.state.lock().unwrap().ended.remove(&(mission.to_string(), task_id.to_string()));
+        }
+    }
+
+    /// Whether mission `mission`'s task `task_id` has ended (and not been reopened).
+    pub fn has_ended(&self, mission: &str, task_id: &str) -> bool {
+        self.state.lock().unwrap().ended.contains(&(mission.to_string(), task_id.to_string()))
     }
 }
 
@@ -524,7 +569,10 @@ mod tests {
         assert_eq!((b.need("m1", "t", None, &edit), b.need("m1", "t", None, &install)), (Need::Yes(Tier::Amber), Need::Yes(Tier::Amber)));
         assert_eq!(b.need("m1", "other", None, &edit), Need::No("permission mode"), "another task is unaffected");
         b.end_task("m1", "t");
-        assert_eq!(b.need("m1", "t", None, &edit), Need::No("permission mode"), "the end of the task ends it");
+        assert!(!b.is_degraded("m1", "t"), "the end of the task ends the mark");
+        assert_eq!(b.need("m1", "t", None, &edit), Need::Yes(Tier::Amber), "an ended task is approved by nothing automatic (specs/138a AC-17)");
+        b.reopen_task("m1", "t");
+        assert_eq!(b.need("m1", "t", None, &edit), Need::No("permission mode"), "a resumed task starts again under the mode");
         assert_eq!(Mode::parse("mission-auto"), Some(Mode::MissionAuto));
         assert_eq!(Mode::parse("optimistic"), None, "optimistic is chosen per build, never a permission mode (specs/015 §7)");
         assert_eq!(Mode::parse("yolo"), None);
@@ -841,11 +889,82 @@ mod tests {
         let none_id = none.approval_id.clone();
         assert_eq!(none.wait().await, Resolution::Denied { reason: NO_MISSION.into() });
         assert!(b.get(&none_id).is_none(), "the card was never raised");
-        assert_eq!(b.resolved_by(&none_id).as_deref(), Some("daemon"));
+        assert_eq!(b.resolved_by(&none_id), None, "and nothing is kept of it");
         assert!(!b.end_task("", "t_0002"), "end_task without a mission is refused");
         assert!(b.get(&open.approval_id).is_some(), "and leaves every card open");
         assert_eq!(b.allow_similar().len(), 1, "and every grant");
         b.mark_degraded("", "t_0001");
         assert!(!b.is_degraded("ma", "t_0001") && b.is_degraded("", "t_0001"), "nothing is marked; a missionless task counts as degraded");
+        // A session grant is not applied to a missionless call either.
+        let mut shell = spec_write("s");
+        shell.tool = "shell".into();
+        shell.pattern = "shell ls".into();
+        let s = b.request(req_in("ma", &shell, "t_0003"));
+        assert_eq!(b.resolve(&s.approval_id, &payload_blake3(&shell.payload), Answer::AllowSession, "c").unwrap(), Resolution::Approved { similar: true });
+        assert_eq!(b.need("mz", "t_0009", None, &shell), Need::No("allowed for this session"), "the session grant covers a named task");
+        assert_eq!(b.need("", "t_0009", None, &shell), Need::Yes(Tier::Amber), "but not a call that names no mission");
+        // A refused card is not kept: the broker's state does not grow with refused calls.
+        let before = b.state.lock().unwrap().resolved.len();
+        for _ in 0..50 {
+            let _ = b.request(req_in("", &spec_write("c"), "t_0002"));
+        }
+        assert_eq!(b.state.lock().unwrap().resolved.len(), before, "refused calls leave no record behind");
+    }
+
+    /// specs/138a AC-17: a blank or whitespace-only task id is refused exactly as a missing mission is, and no grant is stored under it.
+    #[tokio::test]
+    async fn spec_138a_ac_17_a_blank_task_id_is_refused_like_a_missing_mission() {
+        let b = Broker::new("ap_");
+        let mut edit = spec_write("x");
+        edit.kind = ActionKind::WorktreeEdit;
+        b.set_mode(Mode::MissionAuto);
+        for blank in ["", " ", "\t "] {
+            assert_eq!(b.need("ma", blank, None, &edit), Need::Yes(Tier::Amber), "no mode applies to task {blank:?}");
+            let w = b.request(req_in("ma", &spec_write("c"), blank));
+            assert_eq!(w.wait().await, Resolution::Denied { reason: NO_MISSION.into() }, "task {blank:?}");
+            assert!(!b.end_task("ma", blank));
+            b.mark_degraded("ma", blank);
+            assert!(b.is_degraded("ma", blank));
+        }
+        assert!(b.pending().is_empty() && b.allow_similar().is_empty() && b.state.lock().unwrap().degraded.is_empty());
+        assert_eq!(b.need("ma", "t_0001", None, &edit), Need::No("permission mode"), "a named task is unaffected");
+    }
+
+    /// specs/138a AC-17: after `end_task`, a call the task still had in flight is never approved automatically (mode, grant or session
+    /// grant), and a card it raises is denied at once; another mission's task of that id is unaffected; resuming lifts the tombstone.
+    #[tokio::test]
+    async fn spec_138a_ac_17_an_ended_task_gets_no_automatic_approval_and_its_new_cards_are_denied() {
+        let b = Broker::new("ap_");
+        let first = spec_write("a");
+        let w = b.request(req_in("ma", &first, "t_0001"));
+        b.resolve(&w.approval_id, &payload_blake3(&first.payload), Answer::AllowSimilar, "c").unwrap();
+        let mut edit = spec_write("x");
+        edit.kind = ActionKind::WorktreeEdit;
+        b.set_mode(Mode::AcceptEdits);
+        b.mark_degraded("ma", "t_0001");
+        assert!(b.end_task("ma", "t_0001"));
+        assert!(b.has_ended("ma", "t_0001") && !b.has_ended("mb", "t_0001"));
+        assert_eq!(b.need("ma", "t_0001", None, &edit), Need::Yes(Tier::Amber), "no mode for an ended task");
+        assert_eq!(b.need("ma", "t_0001", None, &spec_write("b")), Need::Yes(Tier::Amber), "no grant for an ended task");
+        let late = b.request(req_in("ma", &spec_write("b"), "t_0001"));
+        let late_id = late.approval_id.clone();
+        assert_eq!(late.wait().await, Resolution::Denied { reason: TASK_ENDED.into() });
+        assert!(b.get(&late_id).is_none(), "the card was never raised");
+        assert_eq!(b.need("mb", "t_0001", None, &edit), Need::No("permission mode"), "the other mission's task of that id is unaffected");
+        b.reopen_task("ma", "t_0001");
+        assert_eq!(b.need("ma", "t_0001", None, &edit), Need::No("permission mode"), "resumed, it starts again under the mode");
+        assert!(b.allow_similar().is_empty(), "with no grant from before it ended");
+    }
+
+    /// specs/138a AC-17: a Red card stays Red whatever the mission says. `need` never sees a Red action (classified actions are Green
+    /// or Amber), and a Red card with no mission is denied, never lowered to Amber or raised as one.
+    #[tokio::test]
+    async fn spec_138a_ac_17_a_red_card_without_a_mission_stays_red_and_is_denied() {
+        let b = Broker::new("ap_");
+        let w = b.request(Request { mission_id: String::new(), ..red("t_0001") });
+        assert_eq!(w.wait().await, Resolution::Denied { reason: NO_MISSION.into() });
+        assert!(b.pending().is_empty(), "nothing was raised, at any tier");
+        let ok = b.request(red("t_0001"));
+        assert_eq!(b.get(&ok.approval_id).map(|r| r.tier), Some(Tier::Red), "with a mission it is raised Red");
     }
 }

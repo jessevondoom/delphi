@@ -277,6 +277,11 @@ impl Engine {
 
     /// Commit the task's worktree, evaluate the gates, ask the operator, merge.
     pub async fn finalize_build(self: &Arc<Self>, m: &Arc<MissionState>, task_id: &str) -> Result<BuildOutcome, EngineError> {
+        // `specs/138a` AC-17: the merge is a step of this task. Inside the build ladder the task is live and this changes nothing; from
+        // `build.merge` (the operator's command, on a kept branch) the task had ended, and its merge cards must be raised, not refused.
+        // The tombstone's grants and degraded mark were cleared when it ended, so nothing from before comes back; `build.merge` ends the
+        // task again when the merge is done.
+        self.broker.reopen_task(&m.id, task_id);
         let exec = self.exec.clone();
         let Evaluation { wt, sha, diff, mut report, host_exec } = self.evaluate_gates(m, task_id).await?;
         if report.gates[..4].iter().any(|g| g.state == State::Red) {

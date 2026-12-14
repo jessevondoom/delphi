@@ -5298,6 +5298,8 @@ impl EngineService {
                 }
                 Err(e) => ("failed".to_string(), engine.secrets.redact(&e.to_string())),
             };
+            // `specs/138a` AC-17: the merge reopened the ended task for its cards; it ends again here.
+            engine.broker.end_task(&mm.id, &tid);
             let mut ev = EventEnvelope::new(&mm.id, "build.merge_finished", json!({"outcome": outcome, "detail": detail}));
             ev.task_id = Some(tid.clone());
             let _ = mm.append(ev).await;

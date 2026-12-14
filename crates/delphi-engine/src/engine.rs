@@ -1819,6 +1819,8 @@ impl Engine {
         if t.completed {
             return Err(EngineError::Invalid(format!("task `{}` already completed", task_id)));
         }
+        // `specs/138a` AC-17: a task ended in this daemon (cancelled) and now resumed may raise cards again.
+        self.broker.reopen_task(&m.id, task_id);
         self.reprobe_due(m).await?;
         // `specs/137` AC-17: a host's task stays read-only across the restart (the mark is in memory, so it is set again from the log).
         let _readonly = t.readonly.then(|| crate::council::SetMark::new(&self.readonly_tasks, readonly_key(&m.id, task_id)));
@@ -3298,10 +3300,13 @@ impl Engine {
             let req = Request { approval_id: String::new(), mission_id: who.m.id.clone(), task_id: who.task_id.to_string(), span_id: who.span_id.to_string(), role: who.role.to_string(), tier, tool: tool.into(), pattern: pattern.into(), worktree: None, summary: summary.into(), payload: payload.clone(), payload_blake3: payload_blake3(payload), timeout: base_timeout, workspace: String::new() };
             let waiting = self.broker.request(req);
             let id = waiting.approval_id.clone();
-            // Spec 103 M4: remember which mission this card belongs to (a card record names only its task), so the relay's card list and its
-            // answer find a mark kept under the mission. It records an id pair and nothing from the card.
-            crate::private_read::note_card_raised(&id, &who.m.id);
-            if let Some(raised) = self.broker.get(&id) {
+            // `specs/138a` AC-17: a card the broker refused (no mission, a blank task id, or a task that has ended) was never raised: it gets
+            // no Spec 103 M4 entry and no `approval.requested`, and the denial goes back to the agent as its result.
+            let raised = self.broker.get(&id);
+            if let Some(raised) = &raised {
+                // Spec 103 M4: remember which mission this card belongs to (a card record names only its task), so the relay's card list and
+                // its answer find a mark kept under the mission. It records an id pair and nothing from the card.
+                crate::private_read::note_card_raised(&id, &raised.mission_id);
                 let mut p = raised.event_payload();
                 if let Some(prev) = &reraised_from {
                     p["reraised_from"] = json!(prev);
@@ -3309,10 +3314,15 @@ impl Engine {
                 who.m.append(ev("approval.requested", p)).await?;
             }
             let resolution = waiting.wait().await;
+            let answered_by = self.broker.resolved_by(&id);
+            if raised.is_none() && answered_by.is_none() {
+                // Refused by the broker (a raised card always leaves who ended it): nothing to log as resolved.
+                return Ok(resolution);
+            }
             // The log says who actually answered: a console client, or a relay and the sender it vouched for.
             let by = match &resolution {
                 Resolution::TimedOut => "timeout".to_string(),
-                _ => self.broker.resolved_by(&id).unwrap_or_else(|| "console".to_string()),
+                _ => answered_by.unwrap_or_else(|| "console".to_string()),
             };
             who.m.append(ev("approval.resolved", resolution.event_payload(&id, &by))).await?;
             if matches!(resolution, Resolution::Approved { .. }) {
