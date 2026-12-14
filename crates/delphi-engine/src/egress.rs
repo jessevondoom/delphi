@@ -366,7 +366,7 @@ pub enum AppCommand {
 
 /// Every command the app's window can invoke, by name. The registry test fails on a command that is not here, and on a row whose
 /// command is gone.
-pub const APP_COMMANDS: [(&str, AppCommand); 41] = [
+pub const APP_COMMANDS: [(&str, AppCommand); 43] = [
     ("info", AppCommand::NotASink { why: "where the daemon's sockets are, to the window" }),
     ("conn", AppCommand::NotASink { why: "the connection's state, to the window" }),
     // `specs/138a` §14.2 item 4 (slice K2): the app cache's first draw. The cache is in the app's own data folder on this machine, its
@@ -392,8 +392,8 @@ pub const APP_COMMANDS: [(&str, AppCommand); 41] = [
     ("owed", AppCommand::NotASink { why: "`app.owed_list`: what the operator owes, as kinds, ids, fixed labels, ages and counts, shown in the window on this machine; no body (specs/138b §2.2 P1)" }),
     ("private_read", AppCommand::NotASink { why: "`history.view` or `app.notes_get`: the operator's own private records, shown in the window on this machine to a key holding `private`; no export, copy, pin or save (specs/138b §2.2 P1)" }),
     ("answer", AppCommand::NotASink { why: "answers a card on the daemon of this machine: the card's ids, the answer, a typed reason, and for a source card its mission and a kind from a closed list only (specs/138a §2.2, specs/138b K1)" }),
-    ("nonce", AppCommand::NotASink { why: "a random nonce for an item the window drew, kept in the app's memory and handed to the window only; reads `approval.list`, `sources.cards`, `app.decision_get`, `observe.state`, `app.handoff_get` or `app.missions_list` and sends no entry text (specs/138b §2.5 H2, K1, P2, P3)" }),
-    ("guard_rearm", AppCommand::NotASink { why: "voids a drawn item's nonce and hands the window a new one; reads `approval.list`, `sources.cards`, `app.decision_get`, `observe.state`, `app.handoff_get` or `app.missions_list` and sends no entry text (specs/138b §2.5 H2, K1, P2, P3)" }),
+    ("nonce", AppCommand::NotASink { why: "a random nonce for an item the window drew, kept in the app's memory and handed to the window only; reads `approval.list`, `sources.cards`, `app.decision_get`, `observe.state`, `app.handoff_get` or `app.missions_list`, or for a ratification preview the bridge's own record of it, and sends no entry text (specs/138b §2.5 H2, K1, P2, P3, §19.9)" }),
+    ("guard_rearm", AppCommand::NotASink { why: "voids a drawn item's nonce and hands the window a new one; reads `approval.list`, `sources.cards`, `app.decision_get`, `observe.state`, `app.handoff_get` or `app.missions_list`, or for a ratification preview the bridge's own record of it, and sends no entry text (specs/138b §2.5 H2, K1, P2, P3, §19.9)" }),
     ("decision", AppCommand::NotASink { why: "`app.decision_get`: one raised or digest decision's body, shown in the window on this machine to a key holding `private`; reads only (specs/138b §2.2 P2)" }),
     ("decide", AppCommand::NotASink { why: "answers a raised decision or a digest pick on the daemon of this machine: ids, the daemon's hash, a choice id and a typed note only (specs/138b §2.2 P2); with act `snooze`, `app.decision_snooze`: ids, the hash and one of three words (specs/138b §19.5 item 4)" }),
     ("notify", AppCommand::NotASink { why: "a notice for a Red item: the window names a kind and a role, the bridge checks both forms and returns its own fixed sentence; it asks the system for attention (the Dock icon) and sends no text anywhere (specs/138b §19.5 item 6)" }),
@@ -404,6 +404,11 @@ pub const APP_COMMANDS: [(&str, AppCommand); 41] = [
     ("pin", AppCommand::NotASink { why: "pins a reply, a document or typed text to the mission notebook on the daemon of this machine: a task id or a pointer, the daemon's hash and typed text only (specs/138b §2.2 P4a)" }),
     ("work_read", AppCommand::NotASink { why: "`app.handoff_list`, `app.missions_list`, `org.view`, `app.settings_get` and `app.research_running` (`read`), `app.handoff_get` and `app.session_context` (`private`): host handoffs, missions, the session's context, the organization, what `/settings` shows (proposals as a count) and the running research (no topic), shown in the window on this machine; reads only (specs/138b §2.2 P3, P7, §18.2 P8, P9)" }),
     ("work_act", AppCommand::NotASink { why: "resumes an opened host handoff, starts a new session or reopens a mission on the daemon of this machine: ids and the daemon's hashes only, with the item's nonce (specs/138b §2.2 P3)" }),
+    // `specs/138b` §19.9 (slice R2): ratification in Settings, under the `ratify` grant. Neither hands entry text out of the app: the
+    // preview sends a setting's key and the value the operator typed to the daemon of this machine (a secret-named key is refused before
+    // a byte is sent), and the apply sends a preview's id and the daemon's hash.
+    ("ratify_preview", AppCommand::NotASink { why: "`app.ratify_preview`: asks the daemon of this machine for the diff of a change the operator typed in Settings (kind, target, value), which writes nothing; a secret-named key and a specs/ file are refused before anything is sent (specs/138b §19.9)" }),
+    ("ratify_apply", AppCommand::NotASink { why: "`app.ratify_apply`: applies a preview on the daemon of this machine by its id and the daemon's hash, with the drawn preview's nonce; no text (specs/138b §19.9)" }),
     ("marks_load", AppCommand::NotASink { why: "the operator's own marks, read from the app's folder" }),
     ("marks_save", AppCommand::NotASink { why: "the operator's own marks, kept in the app's folder of the Delphi home and never sent" }),
     ("export_page", AppCommand::Sink { sink: Sink::PageExport, asks: "page_gate(" }),

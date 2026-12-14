@@ -346,6 +346,9 @@ pub enum ListOf {
     /// The restart banner (`recovery:<mission id>`, spec 138b P6), read again with `session.snapshot`, whose `recovery` carries the
     /// daemon's `recovery_blake3` of the tasks it lists; the snapshot must be of that mission.
     Recovery,
+    /// A ratification preview (`ratify:<preview id>`, spec 138b §19.9, R2), read from the bridge's own record of the previews it relayed
+    /// with Apply offered (`crate::ratify::Previews`): the daemon has no read of a preview. Its deadline is the preview's.
+    Ratify,
 }
 
 /// The list an item's id is read again from, or `None` for an id of no kind this app draws an act for (and for a form). A `raised:` id
@@ -362,6 +365,7 @@ pub fn list_of(bound: &Bound) -> Option<ListOf> {
         Bound::Item { id, .. } if id.starts_with("handoff:") => Some(ListOf::Handoff),
         Bound::Item { id, .. } if id.starts_with("session:") || id.starts_with("mission:") => Some(ListOf::Missions),
         Bound::Item { id, .. } if id.starts_with("recovery:") => Some(ListOf::Recovery),
+        Bound::Item { id, .. } if id.starts_with("ratify:") => Some(ListOf::Ratify),
         _ => None,
     }
 }
@@ -422,6 +426,14 @@ pub fn deadline_in(list: &Value, bound: &Bound, which: Option<ListOf>, now: Inst
         let ok = list["mission_id"].as_str() == id.strip_prefix("recovery:") && list["recovery"]["recovery_blake3"].as_str() == Some(hash);
         return if ok { Ok(None) } else { Err("the restart banner changed since it was drawn") };
     }
+    // A ratification preview (spec 138b R2): the bridge relayed that preview with that hash, and it has not expired; its deadline is
+    // the preview's.
+    if which == Some(ListOf::Ratify) {
+        if list["preview_id"].as_str() != id.strip_prefix("ratify:") || list["hash"].as_str() != Some(hash) {
+            return Err("the preview changed since it was drawn; preview again");
+        }
+        return Ok(Some(now + Duration::from_millis(list["remaining_ms"].as_u64().unwrap_or(0))));
+    }
     // A reply (spec 138b P4a): the task the daemon holds must carry that hash of its reply as shown. No deadline.
     if which == Some(ListOf::Reply) {
         let (mission, task) = id.strip_prefix("reply:").or_else(|| id.strip_prefix("save:")).and_then(|r| r.split_once(':')).unwrap_or(("", ""));
@@ -446,7 +458,7 @@ pub fn deadline_in(list: &Value, bound: &Bound, which: Option<ListOf>, now: Inst
         Some(ListOf::Approvals) => (list.as_array().map(|a| a.as_slice()), "approval_id"),
         Some(ListOf::SourceCards) => (list["cards"].as_array().map(|a| a.as_slice()), "id"),
         Some(ListOf::Decision) => (one(), "id"),
-        Some(ListOf::Council | ListOf::Reply | ListOf::Doc | ListOf::Handoff | ListOf::Missions | ListOf::Recovery) | None => return Err("this app draws no item of that kind yet"),
+        Some(ListOf::Council | ListOf::Reply | ListOf::Doc | ListOf::Handoff | ListOf::Missions | ListOf::Recovery | ListOf::Ratify) | None => return Err("this app draws no item of that kind yet"),
     };
     // `sources.cards` lists the raised `fetch_request` cards beside the source cards (spec 138b K2, 098 A1-S6a): a `raised:` id is
     // vouched for by either list, by its id and its hash alike. The two share the daemon's one numbering of raised decisions.
@@ -618,10 +630,10 @@ mod tests {
             assert_eq!(n.take(Some(&c), &card("ap_2", H), t1 + GUARD), Err(Refused::Unknown), "{read:?}");
             assert_eq!(n.rearm(card("ap_2", H), None, t1), Err(NotIssued::NotDrawn));
         }
-        // `issue_nonce` is `issue_for` with the daemon's list and the real clock.
+        // `issue_nonce` is `issue_for` with the daemon's list (or, for a ratification preview, the bridge's own record) and the real clock.
         let lib = include_str!("lib.rs");
         let body = lib.split("fn issue_nonce(").nth(1).and_then(|s| s.split("\n}\n").next()).unwrap();
-        assert!(body.contains("nonce::issue_for(nonces, &item, rearm, |which| read_list(bridge, which, &for_read), &std::time::Instant::now)"), "{body}");
+        assert!(body.contains("nonce::issue_for(nonces, &item, rearm, |which| read_list(bridge, previews, which, &for_read), &std::time::Instant::now)"), "{body}");
         let read_list = lib.split("fn read_list(").nth(1).and_then(|s| s.split("\n}\n").next()).unwrap();
         assert!(read_list.contains("nonce::ListOf::Approvals => bridge.call(Method::ApprovalList, json!({}))") && read_list.contains("nonce::ListOf::SourceCards => bridge.call(Method::SourcesCards, json!({}))") && read_list.contains("nonce::ListOf::Decision => bridge.decision_read("), "{read_list}");
     }

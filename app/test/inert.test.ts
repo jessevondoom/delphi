@@ -79,6 +79,9 @@ const VIEWS: Record<string, 'drawn' | 'reads' | 'no text'> = {
   'screens/History.tsx': 'drawn', 'screens/Notes.tsx': 'drawn', 'screens/Decision.tsx': 'drawn', 'screens/Pin.tsx': 'drawn', 'screens/Handoff.tsx': 'drawn', 'screens/Missions.tsx': 'drawn', 'screens/Org.tsx': 'drawn', 'screens/Restart.tsx': 'drawn',
   'screens/Settings.tsx': 'drawn', 'screens/ResearchRun.tsx': 'drawn', 'screens/Start.tsx': 'drawn', 'screens/Workspaces.tsx': 'drawn', 'UpdateBanner.tsx': 'drawn',
   'BlockedMark.tsx': 'drawn',
+  // Spec 138b R2: Settings' ratification draws only `ratifyPreview`'s reply, read through `inertBridge` (below); drawn with the fixture
+  // in test/settings_138b_r2.test.tsx too.
+  'screens/Ratify.tsx': 'reads',
   'screens/Team.tsx': 'reads', 'screens/Knowledge.tsx': 'reads', 'screens/Output.tsx': 'reads', 'RetrievalQuality.tsx': 'reads',
   'EncyParts.tsx': 'reads', 'Jobs.tsx': 'reads', 'App.tsx': 'reads',
   'Badge.tsx': 'no text', 'KindIcon.tsx': 'no text', 'PairCode.tsx': 'no text', 'main.tsx': 'no text',
@@ -133,8 +136,10 @@ test('spec 138b AC-22 every read the window makes passes the fixture through ine
   // `missionsOf` check its shape (below); `workAct` hands back ids the views check before drawing.
   // `onMove` (138a-A1) calls back with nothing: only that the window moved.
   // `notify` (138b §19.5 item 6, V2) sends a notice's kind and role and hands back nothing the window draws.
+  // `ratifyPreview` (138b R2) is a read of the app's bridge only (the sample has none), escaped as every read is (checked below);
+  // `ratifyApply` hands back the daemon's outcome, never drawn.
   // `cached` (138a K2) is the app cache's first draw, escaped as every read is (`test/cache_138a_k2.test.ts`); the fixture has no cache.
-  const OTHER = ['kind', 'cached', 'needs', 'subscribe', 'onMove', 'approvals', 'sourceCards', 'sourcesBlocked', 'answer', 'decision', 'decide', 'exportMission', 'pin', 'kbSave', 'workRead', 'workAct', 'nonce', 'guardRearm', 'marks', 'saveMarks', 'exportPage', 'print', 'reveal', 'open', 'openUrl', 'openAsk', 'attach', 'startWorkspace', 'stopElsewhere', 'notify'];
+  const OTHER = ['kind', 'cached', 'needs', 'subscribe', 'onMove', 'approvals', 'sourceCards', 'sourcesBlocked', 'answer', 'decision', 'decide', 'exportMission', 'pin', 'kbSave', 'workRead', 'workAct', 'nonce', 'guardRearm', 'marks', 'saveMarks', 'exportPage', 'print', 'reveal', 'open', 'openUrl', 'openAsk', 'attach', 'startWorkspace', 'stopElsewhere', 'notify', 'ratifyPreview', 'ratifyApply'];
   for (const k of Object.keys(b)) assert.ok([...READS, ...OTHER].includes(k), `the bridge gained ${k}: say what it hands the window and test it here`);
   for (const k of READS) assert.ok(k in b, k);
   // The app's own bridge, member by member: what the window is given inside the app.
@@ -144,6 +149,8 @@ test('spec 138b AC-22 every read the window makes passes the fixture through ine
   const raw = Object.fromEntries(Object.keys(b).map((k) => [k, typeof (b as unknown as Record<string, unknown>)[k] === 'function' ? reply : (b as unknown as Record<string, unknown>)[k]])) as unknown as Bridge;
   const gate = inertBridge(raw);
   for (const r of READS) assertEscaped(leaves(await (gate[r] as (...a: unknown[]) => Promise<unknown>)('x', {})), `the ${r} read`);
+  const ratifying = inertBridge({ ...raw, ratifyPreview: reply, ratifyApply: reply } as Bridge);
+  assertEscaped(leaves(await ratifying.ratifyPreview!({ kind: 'setting', target: 'x', proposed: 'x' })), 'the ratify preview');
   // Events and the connection reach the window through the same gate.
   const seen: unknown[] = [];
   inertBridge({ ...raw, subscribe: (l) => { l.event({ type: 'task.output', timestamp: '', payload: poison({ text: 'x' }) }); l.conn(poison({ connected: true, detail: 'x' })); return () => {}; } })

@@ -704,7 +704,7 @@ export function decideWords(d: DecisionView, conn: Conn, kind: 'app' | 'fixture'
 }
 
 /** `delphi app grant '<name>' <grant>` when the key's name is of the daemon's form, single-quoted; otherwise where to find the name. */
-export function grantCommand(name: string | null | undefined, grant: 'answer' | 'review' | 'control' | 'private'): string {
+export function grantCommand(name: string | null | undefined, grant: 'answer' | 'review' | 'control' | 'private' | 'ratify'): string {
   return name && /^app-[0-9a-f]{6}$/.test(name) ? `\`delphi app grant '${name}' ${grant}\` in a terminal gives it.` : `\`delphi app list\` in a terminal names this key, and \`delphi app grant <name> ${grant}\` gives it.`;
 }
 

@@ -148,6 +148,14 @@ export interface Bridge {
    * never its topic. A read of a paired key, escaped as every read is. */
   researchRunning(): Promise<unknown>;
   /**
+   * Spec 138b §19.9 (R2): a setting edited in place. `ratifyPreview` asks the daemon for the change's whole diff, "What changes if you
+   * apply this" and whether it is Red (`app.ratify_preview` under `ratify`; it writes nothing); `ratifyApply` applies it by the preview's
+   * id and the daemon's hash, with the drawn preview's nonce (`app.ratify_apply`). Called from Settings alone (`screens/Ratify.tsx`); the
+   * sample bridge has neither.
+   */
+  ratifyPreview?(arg: RatifyPreviewArg): Promise<unknown>;
+  ratifyApply?(arg: RatifyApplyArg): Promise<unknown>;
+  /**
    * A nonce for an item the window drew or a form it opened (spec 138b §2.5 H2): every bound act carries one, issued at least 500 ms
    * before. The bridge keeps it in memory, checks it on the act and takes it out before the daemon is asked. `guardRearm` voids the
    * item's nonce and gives a new one after a layout change. Neither proves a human acted (§1.1).
@@ -437,6 +445,11 @@ export async function fixtureBridge(): Promise<Bridge> {
 
 type TauriWindow = { __TAURI_INTERNALS__?: unknown };
 
+/** Spec 138b R2: a setting's preview, `kind` `setting` and the value as the operator typed it (one TOML value). */
+export type RatifyPreviewArg = { kind: 'setting'; target: string; proposed: string };
+/** Spec 138b R2: an apply, the preview's id and the daemon's hash, with the drawn preview's nonce. */
+export type RatifyApplyArg = { preview_id: string; hash: string; nonce: string };
+
 /**
  * The bridge as every screen sees it (spec 138a §2.2 item 7, AC-5): every string of what the daemon sends (its state, events,
  * reads, the encyclopedia, the knowledge base, the lists of daemons and workspaces) has its bidirectional and control characters
@@ -461,6 +474,8 @@ export function inertBridge(b: Bridge): Bridge {
     org: () => clean(b.org()),
     settings: () => clean(b.settings()),
     researchRunning: () => clean(b.researchRunning()),
+    // Spec 138b R2: a preview's diff and lines are config text, escaped as every read is; its id and hash are hex and pass unchanged.
+    ...(b.ratifyPreview ? { ratifyPreview: (a: RatifyPreviewArg) => clean(b.ratifyPreview!(a)) } : {}),
     // Spec 138b K1b: a source card's claims, untrusted text, escaped as every other read is (the claims view escapes them again).
     ...(b.sourceClaims ? { sourceClaims: (h: string, c?: string | null) => clean(b.sourceClaims!(h, c)) } : {}),
     privy: (r, m) => clean(b.privy(r, m)),

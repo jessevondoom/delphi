@@ -22,6 +22,7 @@ pub mod marks;
 pub mod nap;
 pub mod nonce;
 pub mod open_gate;
+pub mod ratify;
 pub mod sink;
 pub mod start;
 pub mod work;
@@ -133,7 +134,7 @@ fn answer(window: tauri::WebviewWindow, bridge: State<'_, Arc<Bridge>>, nonces: 
 
 /// A nonce for an item the window drew, or a form it opened (spec 138b §2.5 H2): `{id, hash}` or `{form}`. For a card the daemon is
 /// read again and must still hold it with that hash. `rearm`: `guard_rearm`, for an item that already holds one.
-fn issue_nonce(window: &tauri::WebviewWindow, bridge: &Bridge, nonces: &nonce::Nonces, item: Option<Value>, rearm: bool) -> Result<String, String> {
+fn issue_nonce(window: &tauri::WebviewWindow, bridge: &Bridge, nonces: &nonce::Nonces, previews: &ratify::Previews, item: Option<Value>, rearm: bool) -> Result<String, String> {
     if !answer::from_main_window(window.label()) {
         return Err("an item is acted on from the main window only".into());
     }
@@ -149,12 +150,12 @@ fn issue_nonce(window: &tauri::WebviewWindow, bridge: &Bridge, nonces: &nonce::N
         item = drop::save_item(&item).ok_or("that is not an item this app saves")?;
     }
     let for_read = item.clone();
-    nonce::issue_for(nonces, &item, rearm, |which| read_list(bridge, which, &for_read), &std::time::Instant::now)
+    nonce::issue_for(nonces, &item, rearm, |which| read_list(bridge, previews, which, &for_read), &std::time::Instant::now)
 }
 
 /// The daemon's list an item is read again from before its nonce is issued: a broker card's, a raised `source` card's (spec 138b K1),
 /// or one decision of the generic card (spec 138b P2, `app.decision_get` with the item's id and mission, both checked for their form).
-fn read_list(bridge: &Bridge, which: nonce::ListOf, item: &Value) -> Result<Value, String> {
+fn read_list(bridge: &Bridge, previews: &ratify::Previews, which: nonce::ListOf, item: &Value) -> Result<Value, String> {
     match which {
         nonce::ListOf::Approvals => bridge.call(Method::ApprovalList, json!({})),
         nonce::ListOf::SourceCards => bridge.call(Method::SourcesCards, json!({})),
@@ -171,6 +172,8 @@ fn read_list(bridge: &Bridge, which: nonce::ListOf, item: &Value) -> Result<Valu
         nonce::ListOf::Missions => bridge.work_read("missions", &json!({})),
         // Spec 138b P6: the restart banner, as `session.snapshot` lists it for the app's mission.
         nonce::ListOf::Recovery => bridge.call(Method::SessionSnapshot, json!({})),
+        // Spec 138b R2: a ratification preview, from the bridge's own record of the previews it relayed with Apply offered.
+        nonce::ListOf::Ratify => previews.read(item["id"].as_str().unwrap_or(""), std::time::Instant::now()),
     }
 }
 
@@ -320,14 +323,39 @@ fn sources_blocked(bridge: State<'_, Arc<Bridge>>, gate: State<'_, Arc<open_gate
 
 /// The nonce for an item when the window draws it (spec 138b §2.5 H2 item 1). The main window only.
 #[tauri::command(async)]
-fn nonce(window: tauri::WebviewWindow, bridge: State<'_, Arc<Bridge>>, nonces: State<'_, nonce::Nonces>, item: Option<Value>) -> Result<String, String> {
-    issue_nonce(&window, &bridge, &nonces, item, false)
+fn nonce(window: tauri::WebviewWindow, bridge: State<'_, Arc<Bridge>>, nonces: State<'_, nonce::Nonces>, previews: State<'_, ratify::Previews>, item: Option<Value>) -> Result<String, String> {
+    issue_nonce(&window, &bridge, &nonces, &previews, item, false)
 }
 
 /// `guard_rearm {item}` (spec 138b §2.5 H2 item 2): after a layout change, the item's nonce is void and a new one waits its 500 ms.
 #[tauri::command(async)]
-fn guard_rearm(window: tauri::WebviewWindow, bridge: State<'_, Arc<Bridge>>, nonces: State<'_, nonce::Nonces>, item: Option<Value>) -> Result<String, String> {
-    issue_nonce(&window, &bridge, &nonces, item, true)
+fn guard_rearm(window: tauri::WebviewWindow, bridge: State<'_, Arc<Bridge>>, nonces: State<'_, nonce::Nonces>, previews: State<'_, ratify::Previews>, item: Option<Value>) -> Result<String, String> {
+    issue_nonce(&window, &bridge, &nonces, &previews, item, true)
+}
+
+/// `app.ratify_preview {kind, target, proposed}` (spec 138b §19.9 item 1, slice R2; `ratify`): the bridge builds the parameters from
+/// those three strings alone (`ratify::preview_params`: a secret-named setting, a `specs/` file and a rewind are refused before a byte is
+/// sent), and keeps the preview's id, hash and deadline when the daemon offers Apply, so its nonce can be issued. The main window only.
+#[tauri::command(async)]
+fn ratify_preview(window: tauri::WebviewWindow, bridge: State<'_, Arc<Bridge>>, previews: State<'_, ratify::Previews>, arg: Option<Value>) -> Result<Value, String> {
+    if !answer::from_main_window(window.label()) {
+        return Err("a setting is changed from the main window only".into());
+    }
+    let params = ratify::preview_params(&arg.unwrap_or(Value::Null))?;
+    let reply = bridge.ratify_call(Method::RatifyPreview, params)?;
+    previews.record(&reply, std::time::Instant::now());
+    Ok(reply)
+}
+
+/// `app.ratify_apply {preview_id, hash}` (spec 138b §19.9 item 1, slice R2; `ratify`) with the drawn preview's nonce (H2): taken out and
+/// spent first, on `ratify:<preview_id>` and the hash, at least 500 ms after the preview was drawn; then the id and the hash alone are
+/// sent. The main window only. No dialog of any kind (§19.9 item 3).
+#[tauri::command(async)]
+fn ratify_apply(window: tauri::WebviewWindow, bridge: State<'_, Arc<Bridge>>, nonces: State<'_, nonce::Nonces>, previews: State<'_, ratify::Previews>, arg: Option<Value>) -> Result<Value, String> {
+    if !answer::from_main_window(window.label()) {
+        return Err("a setting is changed from the main window only".into());
+    }
+    ratify::apply(&nonces, &previews, arg.unwrap_or(Value::Null), std::time::Instant::now(), |params| bridge.ratify_call(Method::RatifyApply, params))
 }
 
 #[tauri::command]
@@ -807,6 +835,7 @@ pub fn run() {
             app.manage(bridge.clone());
             // The nonces of drawn items: in this process's memory only (spec 138b §2.5 H2).
             app.manage(nonce::Nonces::new());
+            app.manage(ratify::Previews::default());
             // The paths of files dropped on the window, by token (spec 138b P4b): in this process's memory only.
             app.manage(drop::Drops::new());
             // The bridge's copy of the rejected hosts and the one confirmation token (spec 138b K3).
@@ -848,7 +877,7 @@ pub fn run() {
             }
             _ => {}
         })
-        .invoke_handler(tauri::generate_handler![info, conn, cached, state, snapshot, session, usage, daemons, workspaces, start_workspace, stop_elsewhere, attach, kb, encyclopedia, request, needs, approvals, source_cards, source_claims, sources_blocked, owed, private_read, decision, answer, decide, notify, export_mission, pin, kb_save, work_read, work_act, nonce, guard_rearm, marks_load, marks_save, export_page, print_page, reveal, open_file, open_ask, open_url])
+        .invoke_handler(tauri::generate_handler![info, conn, cached, state, snapshot, session, usage, daemons, workspaces, start_workspace, stop_elsewhere, attach, kb, encyclopedia, request, needs, approvals, source_cards, source_claims, sources_blocked, owed, private_read, decision, answer, decide, notify, export_mission, pin, kb_save, work_read, work_act, ratify_preview, ratify_apply, nonce, guard_rearm, marks_load, marks_save, export_page, print_page, reveal, open_file, open_ask, open_url])
         .run(tauri::generate_context!())
         .expect("the Delphi window could not start");
 }

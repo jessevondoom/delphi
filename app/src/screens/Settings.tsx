@@ -7,6 +7,7 @@ import { CANONICAL_ROLES, councilShown, readRefusedWords, settingsCannot, settin
 import { daemonFacts, usageFacts } from '../team.ts';
 import type { Conn, Info } from '../types.ts';
 import { escapeHidden } from '../inert.ts';
+import { RatifySettings } from './Ratify.tsx';
 import { tilde } from '../view.ts';
 
 /** `tab`: the tab to open on (Connectors & CLIs unless said; tests draw the others). */
@@ -190,6 +191,8 @@ export function Settings({ bridge, info, conn, prefs, update, tab: first = 'conn
             <NotWired what="Quota meters (spec 149: oauth and gh quota sources, the [bridge.limits] ledger) are not served to the app yet." />
           </section>
           <RoleSettings read={cannot ? null : read} unavailable={!!cannot} said={cannot || readSaid} />
+          {/* Spec 138b §19.9 (R2): the keys of config.toml's ratified blocks, edited in place under `ratify`. */}
+          <RatifySettings bridge={bridge} conn={conn} />
           <section className="stack" aria-label="Routing and budget">
             <h2 className="caps">[routing] and [budget]</h2>
             <div className="card">
