@@ -76,75 +76,135 @@
     },
     {
       "level": 3,
-      "line": 111,
+      "line": 115,
+      "number": null,
+      "title": "Part A: five types, a session-end sweep, no prompt-log entry"
+    },
+    {
+      "level": 3,
+      "line": 117,
       "number": "9.1",
       "title": "Decision"
     },
     {
       "level": 3,
-      "line": 115,
+      "line": 121,
       "number": "9.2",
       "title": "Scope"
     },
     {
       "level": 3,
-      "line": 139,
+      "line": 145,
       "number": "9.3",
       "title": "Where it is kept"
     },
     {
       "level": 3,
-      "line": 157,
+      "line": 163,
       "number": "9.4",
       "title": "The privacy label"
     },
     {
       "level": 3,
-      "line": 171,
+      "line": 177,
       "number": "9.5",
-      "title": "The audit log, and no prompt-log entry"
+      "title": "The audit log, and no prompt-log entry in Part A"
     },
     {
       "level": 3,
-      "line": 178,
+      "line": 184,
       "number": "9.6",
       "title": "What Work Output reads"
     },
     {
       "level": 3,
-      "line": 184,
+      "line": 190,
       "number": "9.7",
       "title": "Never captured"
     },
     {
       "level": 3,
-      "line": 192,
+      "line": 197,
       "number": "9.8",
       "title": "Authority and limits"
     },
     {
       "level": 3,
-      "line": 204,
+      "line": 211,
       "number": "9.9",
-      "title": "Acceptance criteria"
+      "title": "Acceptance criteria (Part A)"
     },
     {
       "level": 3,
-      "line": 239,
+      "line": 246,
       "number": "9.10",
       "title": "Open decisions"
     },
     {
       "level": 3,
-      "line": 252,
+      "line": 260,
       "number": "9.11",
-      "title": "Slices"
+      "title": "Slices (Part A)"
+    },
+    {
+      "level": 3,
+      "line": 272,
+      "number": null,
+      "title": "Part B: the full scope"
+    },
+    {
+      "level": 3,
+      "line": 274,
+      "number": "9.12",
+      "title": "Decision"
+    },
+    {
+      "level": 3,
+      "line": 283,
+      "number": "9.13",
+      "title": "The per-write report (HB1, HB2)"
+    },
+    {
+      "level": 3,
+      "line": 295,
+      "number": "9.14",
+      "title": "The spool files (HB1, HB5)"
+    },
+    {
+      "level": 3,
+      "line": 306,
+      "number": "9.15",
+      "title": "The further types (HB3, HB4)"
+    },
+    {
+      "level": 3,
+      "line": 341,
+      "number": "9.16",
+      "title": "The prompt link (HB5)"
+    },
+    {
+      "level": 3,
+      "line": 355,
+      "number": "9.17",
+      "title": "Previews of the further types (HB6)"
+    },
+    {
+      "level": 3,
+      "line": 363,
+      "number": "9.18",
+      "title": "Acceptance criteria (Part B)"
+    },
+    {
+      "level": 3,
+      "line": 410,
+      "number": "9.19",
+      "title": "Slices (Part B)"
     }
   ],
   "schema_version": 1,
   "source": {
     "path": "specs/070-spec-gate-scope-and-artifact-prompt-log.md",
-    "sha256": "8f9c6c6c42238970808fa5f18b657d7d04943c667c412cd73d0ab83d57bc31c3"
+    "sha256": "cc3e816d7ac34347eb1b13f730a3561becfbc1b48a08e8aa4975a09507406689"
   },
   "source_status_at_hash": {
     "line": {
@@ -157,7 +217,7 @@
       },
       "text": "status: approved   # by the operator, 2026-11-03 (\"approve it and build\"); Council t_0001 unanimous approve-with-amendments, applied below; GOVERNANCE §1.3 ratified by the operator 2026-11-03"
     },
-    "sha256": "8f9c6c6c42238970808fa5f18b657d7d04943c667c412cd73d0ab83d57bc31c3",
+    "sha256": "cc3e816d7ac34347eb1b13f730a3561becfbc1b48a08e8aa4975a09507406689",
     "word": "approved"
   },
   "spec": {
