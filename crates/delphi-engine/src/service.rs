@@ -50,6 +50,9 @@ pub mod app_settings;
 pub mod app_ratify;
 #[path = "app_update.rs"]
 pub mod app_update;
+/// `specs/138b` §2.3 C2 and C3: `/retro`'s answers, the accepted lessons and the typed lesson, under `review` (the read under `private`).
+#[path = "app_review.rs"]
+pub mod app_review;
 /// `specs/138a` §13.2 item 2 (slice D3): the app's turns, ordered per mission without the driver seat.
 #[path = "app_turns.rs"]
 pub mod app_turns;
@@ -6025,6 +6028,17 @@ impl EngineService {
         }
     }
 
+    /// `specs/138b` §2.3 C2 and C3's reads (`private`): the desktop app's alone; each is [`app_review`]'s.
+    async fn app_review_read(&self, method: &str, p: Value, ctx: CallContext) -> RpcOutcome {
+        if ctx.scope != Scope::App {
+            return Err(err(code::FORBIDDEN, format!("`{method}` is the desktop app's")));
+        }
+        if !p.is_null() && p.as_object().is_none_or(|o| !o.is_empty()) {
+            return Err(err(code::INVALID_PARAMS, format!("`{method}` takes no parameter")));
+        }
+        self.rules_for_app().await
+    }
+
     /// `app.export {mission_id?, scope, session?}` (`specs/138b` §2.2 P4a item 1, `private`): the daemon-built export of a session or of
     /// the whole mission. The desktop app's alone (the console builds its own); the build is [`app_export`]'s.
     async fn app_export(&self, p: Value, ctx: CallContext) -> RpcOutcome {
@@ -6585,7 +6599,7 @@ impl EngineService {
     async fn retro_resolve(&self, p: Value, ctx: CallContext, accept: bool) -> RpcOutcome {
         need_console(&ctx)?;
         let Some(reference) = p["ref"].as_str() else { return Err(err(code::INVALID_PARAMS, "`ref` (<mission>/<id>) is required")) };
-        let (home, ws) = (self.engine.ws.home.clone(), self.engine.ws.dir.clone());
+        let ws = self.engine.ws.dir.clone();
         if let Some(promotion) = crate::promote::collect(&ws).into_iter().find(|x| x.reference() == reference) {
             return self.promotion_resolve(promotion, &p, &ctx, accept).await;
         }
@@ -6596,8 +6610,16 @@ impl EngineService {
             }
             found.scope = s.to_string();
         }
+        self.retro_settle(found, accept, &format!("console-{}", ctx.client_id)).await
+    }
+
+    /// The console's `/retro` answer once the caller is known and the proposal found: the console's `retro.accept` and `retro.reject`
+    /// (above), and the app's `app.retro_accept` and `app.retro_reject` (`specs/138b` §2.3 C2, [`app_review`]), `by` the caller. Accepting
+    /// writes the scope's `heuristics.md` through the compare-and-swap path and stamps it L5; either way the proposal's mission records
+    /// `learn.proposal_resolved`.
+    async fn retro_settle(&self, found: crate::learn::LiveProposal, accept: bool, by: &str) -> RpcOutcome {
+        let (home, ws) = (self.engine.ws.home.clone(), self.engine.ws.dir.clone());
         let m = self.mission(Some(&found.mission)).await?;
-        let by = format!("console-{}", ctx.client_id);
         let mut detail = json!({"by": by});
         if accept {
             let f = found.clone();
@@ -7397,6 +7419,8 @@ impl Extension for ServiceExt {
                 "app.settings_get" => svc.app_settings_get(&ctx).await,
                 "app.research_running" => svc.app_research_running(&ctx).await,
                 "app.session_context" => svc.app_work_read("app.session_context", params, ctx).await,
+                // `specs/138b` §2.3 C2: the proposed rules and the accepted lessons (`private`).
+                "app.rules_list" => svc.app_review_read("app.rules_list", params, ctx).await,
                 "history.notice" => svc.history_notice(params, ctx).await,
                 "pending.pass" => svc.pending_pass(params, ctx).await,
                 "pending.list" => svc.pending_list(params, ctx).await,

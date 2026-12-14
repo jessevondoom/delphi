@@ -525,6 +525,20 @@ pub fn lessons(home: &Path, ws_dir: &Path, role: &str) -> Vec<LessonEntry> {
     ["operator", "workspace"].iter().flat_map(|s| ratified_lessons(home, ws_dir, s, role).map(|t| entries(s, &t)).unwrap_or_default()).collect()
 }
 
+/// The roles that carry a lesson at either scope, by the ratified copies: what `delphi learn lessons` and the app's `app.rules_list`
+/// (`specs/138b` §2.3 C2) list.
+pub fn roles_with_lessons(home: &Path, ws_dir: &Path) -> Vec<String> {
+    let mut out = std::collections::BTreeSet::new();
+    for root in [home.join("operator/ratified/memory/agents"), ws_dir.join("local/ratified/memory/agents")] {
+        for e in std::fs::read_dir(root).into_iter().flatten().flatten() {
+            if e.path().join("lessons.md").is_file() {
+                out.insert(e.file_name().to_string_lossy().to_string());
+            }
+        }
+    }
+    out.into_iter().collect()
+}
+
 /// Lessons of the same role, at either scope, that share enough words with `l` to be named beside it (`specs/129` §6 item 5): the
 /// id, the share of words and the title. One that repeats it in the same file is refused by the write itself.
 pub fn lesson_overlaps(home: &Path, ws_dir: &Path, role: &str, l: &Lesson) -> Vec<(String, f64, String)> {

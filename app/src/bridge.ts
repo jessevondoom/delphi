@@ -10,6 +10,7 @@ import { escapeDeep } from './inert.ts';
 import { withPlaceholders } from './cached.ts';
 import type { Asked, AskArg, AskWhat } from './requests.ts';
 import type { WorkAct } from './sessions.ts';
+import type { ReviewAct } from './lessons.ts';
 import type { RestartAct } from './restart.ts';
 import type { WorkspaceList } from './workspaces.ts';
 import { needsFromDaemons, needsOf, type Needs } from './work.ts';
@@ -124,15 +125,17 @@ export interface Bridge {
    * Spec 138b §2.2 P3: the host handoffs waiting for the mission's project and the missions (`read`, lists with no body); one handoff's
    * body by its id, and the session's context, the text only with `full` (`private`, rejected with the sentence to show without it).
    * Handed over raw: the Handoff and Missions views draw every string with their own marks (`Inert`), as the decision card does.
+   * Spec 138b §2.3 C2: `rules`, the proposed rules and the accepted lessons (`private`), drawn by `screens/Lessons.tsx`.
    */
-  workRead(what: 'handoffs' | 'handoff' | 'missions' | 'context', arg?: { id?: string; full?: boolean }): Promise<unknown>;
+  workRead(what: 'handoffs' | 'handoff' | 'missions' | 'context' | 'rules', arg?: { id?: string; full?: boolean }): Promise<unknown>;
   /**
    * Spec 138b §2.2 P3: resume an opened handoff, start a new session, or reopen a mission: ids and the daemon's hash, with the item's
    * nonce; each needs `control` (no seat: spec 138a §13.2 item 3). Called from the Handoff and Missions views alone (`test/call-sites.test.ts`).
    * Spec 138b P6: the restart banner's Resume (its hash, with its nonce) and Leave paused (no nonce); called from
-   * `screens/Restart.tsx` alone.
+   * `screens/Restart.tsx` alone. Spec 138b §2.3 C2: `/retro`'s Keep, Keep all and Drop, Unteach and the typed lesson (`review`), each
+   * bound act with its nonce; called from `screens/Lessons.tsx` alone.
    */
-  workAct(arg: WorkAct | RestartAct): Promise<unknown>;
+  workAct(arg: WorkAct | RestartAct | ReviewAct): Promise<unknown>;
   /** Spec 152: read-only host connect `--status`, `--dry-run` plan, and `control`-gated execution. */
   connectStatus?(host?: string): Promise<unknown>;
   connectPlan?(host: string, action: 'connect' | 'update' | 'remove'): Promise<{ host: string; action: string; command: string; plan: string; plan_blake3: string; phrase: string }>;

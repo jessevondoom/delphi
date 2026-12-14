@@ -82,6 +82,8 @@ const VIEWS: Record<string, 'drawn' | 'reads' | 'no text'> = {
   // Spec 138b R2: Settings' ratification draws only `ratifyPreview`'s reply, read through `inertBridge` (below); drawn with the fixture
   // in test/settings_138b_r2.test.tsx too.
   'screens/Ratify.tsx': 'reads',
+  // Spec 138b C2: the rules and lessons, drawn with the fixture in test/lessons_138b_c2.test.tsx.
+  'screens/Lessons.tsx': 'drawn',
   'screens/Team.tsx': 'reads', 'screens/Knowledge.tsx': 'reads', 'screens/Output.tsx': 'reads', 'RetrievalQuality.tsx': 'reads',
   'EncyParts.tsx': 'reads', 'Jobs.tsx': 'reads', 'App.tsx': 'reads',
   'Badge.tsx': 'no text', 'KindIcon.tsx': 'no text', 'PairCode.tsx': 'no text', 'main.tsx': 'no text',

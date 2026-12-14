@@ -251,19 +251,11 @@ pub fn render_unteach(role: &str, e: &LessonEntry) -> String {
 /// Remove the lesson and record `learn.unlearned` with its id, the date, its goal and its words (`specs/129` §8 item 3). The log is
 /// opened first; if it then cannot record the removal, the error carries the words so nothing is lost.
 pub fn apply_unteach(home: &Path, ws_dir: &Path, role: &str, id: &str) -> Result<String, String> {
-    // Found first, so a lesson that is not there opens no log.
+    // Found first, so a lesson that is not there opens no log. The app's `app.lesson_unteach` takes the same path (`teach::unteach`).
     plan_unteach(home, ws_dir, role, id)?;
-    let scope = customize::lesson_scope(home, ws_dir, role, id).ok_or_else(|| format!("{} has no lesson `{}`; nothing was written", role, id))?;
-    let mut log = open_ledger(&ledger_dir(home, ws_dir, scope))?;
-    let r = customize::remove_lesson(home, ws_dir, role, id)?;
-    let l = &r.entry.lesson;
-    let payload = serde_json::json!({
-        "role": role, "scope": scope, "rule": id, "file": r.file, "pin": r.pin, "date": delphi_core::bundles::today(),
-        "goal": l.goal.as_deref().unwrap_or(customize::GOAL_NONE), "text": l.text(), "origin": r.entry.origin, "ratified_from": r.entry.ratified_from,
-    });
-    let again = teach_command(role, scope, l);
-    log.append(EventEnvelope::new("lessons", UNLEARNED, payload)).map_err(|e| format!("{} {} was removed from {} but the lessons log could not record it ({}); to restore it: {}", role, id, r.file, e, again))?;
-    Ok(format!("unteached {} {}: it left {} and is not in the role's next pack. Recorded as {} in the lessons log.\nTo teach it again: {}\n", role, id, r.file, UNLEARNED, again))
+    let u = delphi_engine::teach::unteach(home, ws_dir, role, id, "terminal", &|e, scope| teach_command(role, scope, &e.lesson))?;
+    let again = teach_command(role, u.scope, &u.removed.entry.lesson);
+    Ok(format!("unteached {} {}: it left {} and is not in the role's next pack. Recorded as {} in the lessons log.\nTo teach it again: {}\n", role, id, u.removed.file, UNLEARNED, again))
 }
 
 /// `delphi learn unteach <role> <lesson id>`: a terminal and a typed yes, as `teach`.
@@ -297,15 +289,7 @@ fn origin_shown(origin: Option<&str>) -> String {
 
 /// The roles that carry a lesson at either scope, by the ratified copies.
 fn roles_with_lessons(home: &Path, ws_dir: &Path) -> Vec<String> {
-    let mut out = std::collections::BTreeSet::new();
-    for root in [home.join("operator/ratified/memory/agents"), ws_dir.join("local/ratified/memory/agents")] {
-        for e in std::fs::read_dir(root).into_iter().flatten().flatten() {
-            if e.path().join("lessons.md").is_file() {
-                out.insert(e.file_name().to_string_lossy().to_string());
-            }
-        }
-    }
-    out.into_iter().collect()
+    customize::roles_with_lessons(home, ws_dir)
 }
 
 /// Whole days from `date` (`YYYY-MM-DD`) to today.

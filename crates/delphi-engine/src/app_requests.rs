@@ -443,6 +443,12 @@ impl EngineService {
             // form; then the preview's id and the daemon's hash. Each checks its own shape.
             "app.ratify_preview" => &["kind", "target", "proposed"],
             "app.ratify_apply" => &["preview_id", "hash"],
+            // `specs/138b` §2.3 C2: a rule by its reference, the daemon's hash of it as drawn and a scope (or a `batch` of those, §19.16 item
+            // 2); a rule to reject by its reference; a lesson by its role and id; a typed lesson and its role. Never a rule's text.
+            "app.retro_accept" => &["ref", "content_blake3", "scope", "batch"],
+            "app.retro_reject" => &["ref"],
+            "app.lesson_unteach" => &["role", "id"],
+            "app.lesson_teach" => &["role", "text"],
             _ => &[],
         };
         if let Some(k) = obj.keys().find(|k| !allowed.contains(&k.as_str())) {
@@ -542,6 +548,12 @@ impl EngineService {
             "app.recovery_pause" => self.recovery_pause_for_app(params),
             "app.ratify_preview" => self.ratify_preview_for_app(params, by),
             "app.ratify_apply" => self.ratify_apply_for_app(params, by).await,
+            // `specs/138b` §2.3 C2: no seat (`specs/138a` §13.2 items 1 and 3). The record names the rules, or the role and the lesson's id;
+            // never a rule's or a lesson's words.
+            "app.retro_accept" => self.retro_accept_for_app(params, by).await,
+            "app.retro_reject" => self.retro_reject_for_app(params, by).await,
+            "app.lesson_unteach" => self.lesson_unteach_for_app(params, by).await,
+            "app.lesson_teach" => self.lesson_teach_for_app(params, by).await,
             "app.connect_run" => {
                 if obj.values().any(|v| !v.is_string()) {
                     return bad("every parameter is a string");
