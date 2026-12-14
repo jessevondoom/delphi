@@ -15,6 +15,8 @@ export function appBridge(): Bridge {
   return {
     kind: 'app',
     info: () => invoke<Info>('info'),
+    // Spec 138a §14.2 item 4: the app cache's first draw (`src-tauri/src/lib.rs`, `cached`).
+    cached: () => invoke<unknown>('cached'),
     state: () => invoke<OState>('state'),
     snapshot: async () => (await invoke<{ events?: Envelope[] }>('snapshot')).events ?? [],
     session: () => invoke<Record<string, unknown>>('session'),

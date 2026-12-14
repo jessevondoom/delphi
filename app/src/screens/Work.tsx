@@ -20,6 +20,7 @@ import { useSteadyRows, waitingWords } from '../rows.ts';
 import type { Conn, Envelope, OState } from '../types.ts';
 import { useAtComplete, type AtInfo } from '../components/AtList.tsx';
 import { canControl, composer, interactiveRoles, liveCount, LIVE, MOVED_ON, MOVED_ON_WORDS, noControlWords, PROMPT_MAX, stopAllConfirm, stopOne, turnArg, workRows, type CardRef, type FetchRef, type SourceRef } from '../work.ts';
+import { NOTHING_YET } from '../cached.ts';
 
 /** `send`: the frame's one way to the bridge's `request` (App.tsx), which a Stop and a turn go through; absent where nothing can be
  * sent. `openCard`: opens a waiting task's card in the card view (spec 138a §2.2), on the operator's click only; it answers nothing.
@@ -233,7 +234,7 @@ export function Work({ bridge, state, cards, sources, fetches, openFetch, conn, 
     send({ what: 'task.cancel', arg: { all: true } }).then(() => { setSaid('Stopped every running task.'); onStopped?.(); }, (e: unknown) => setSaid(e instanceof Error ? e.message : String(e)));
   };
 
-  if (!state) return <main className="main"><PageHead title="Work" /><div className="empty">Waiting for the daemon's state.</div></main>;
+  if (!state) return <main className="main"><PageHead title="Work" /><div className="empty">{NOTHING_YET}</div></main>;
   const Wrap = embedded ? 'section' : 'main';
   return (
     <Wrap className={embedded ? 'work-view stack' : 'main'} aria-label={embedded ? 'Work view' : undefined}>

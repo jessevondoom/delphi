@@ -90,6 +90,9 @@ pub trait Sink: Send + Sync + 'static {
     fn resync(&self);
 }
 
+/// What the connection says until the bridge's first try to attach has an outcome (the app cache's first draw waits on it).
+pub const LOOKING: &str = "Looking for the daemon";
+
 /// What the window is told when it asks for something to be started without a paired key.
 pub const NOT_PAIRED_TO_ASK: &str = "asking from this window needs a paired key: run `delphi app` in a terminal once";
 /// The parameters of a private read for the mission the window names: `{mission_id}` when it is a mission id (lowercase letters, digits
@@ -278,6 +281,9 @@ pub struct Bridge {
     epochs: std::sync::atomic::AtomicU64,
     /// Where the window is told what changed, once [`Bridge::run`] has it: a claim, a refusal and a lost seat change the connection's state.
     sink: Mutex<Option<Arc<dyn Sink>>>,
+    /// The app cache (spec 138a §14.2, slice K2), once the app gives it one: wiped here on unpair and key rotation, pruned on a
+    /// workspace's removal. `None` in a bridge that keeps nothing.
+    cache: Mutex<Option<Arc<crate::cache::AppCache>>>,
 }
 
 /// A fresh `turn_id` (spec 138a §13.2 item 2): 16 random bytes as 32 hex digits, made per send. Should the system's generator fail,
@@ -308,7 +314,7 @@ impl Bridge {
         Arc::new(Bridge {
             version: version.to_string(),
             locate,
-            conn: Mutex::new(Conn::off("Looking for the daemon")),
+            conn: Mutex::new(Conn::off(LOOKING)),
             info: Mutex::new(json!({ "roles": {} })),
             calls: Mutex::new(None),
             stop: AtomicBool::new(false),
@@ -328,6 +334,7 @@ impl Bridge {
             turn_seq: Mutex::new(std::collections::HashMap::new()),
             epochs: std::sync::atomic::AtomicU64::new(0),
             sink: Mutex::new(None),
+            cache: Mutex::new(None),
         })
     }
 
@@ -340,6 +347,35 @@ impl Bridge {
 
     pub fn conn(&self) -> Conn {
         self.conn.lock().unwrap().clone()
+    }
+
+    /// Give the bridge the app cache (spec 138a §14.2): from then on an unpair and a new key wipe the workspace's folder, and a list of
+    /// workspaces prunes the folders of removed ones.
+    pub fn set_cache(&self, cache: Arc<crate::cache::AppCache>) {
+        *self.cache.lock().unwrap() = Some(cache);
+    }
+
+    pub fn cache(&self) -> Option<Arc<crate::cache::AppCache>> {
+        self.cache.lock().unwrap().clone()
+    }
+
+    /// Point the cache at the workspace this window shows (or, with no daemon found, the one it showed last) and at the key it proved.
+    /// A window reading without its key (refused, or never paired) keeps nothing on disk; with no daemon to ask, the stored key names
+    /// the file, so a cold start draws what that key's cache holds.
+    pub fn select_cache(&self) {
+        let Some(cache) = self.cache() else { return };
+        let Some(ws) = self.current().or_else(|| cache.last()) else { return };
+        let conn = self.conn();
+        let refused = matches!(*self.key.lock().unwrap(), Some(Err(_)));
+        let key = if refused || (conn.connected && conn.paired.is_none()) { None } else { self.home_key().map(|k| crate::cache::key_id(&key::public_hex(k.seed()))) };
+        cache.select(&ws, key.as_deref());
+    }
+
+    /// Wipe the cache of the workspace this window is attached to, or trying to attach to (an unpair, a new key).
+    fn wipe_cache(&self) {
+        if let (Some(cache), Some(ws)) = (self.cache(), self.current()) {
+            cache.wipe(&ws);
+        }
     }
 
     pub fn info(&self) -> Value {
@@ -378,7 +414,14 @@ impl Bridge {
         let found = self.daemons(home, summaries);
         let uid = locate::operator_uid(home);
         match uid {
-            Some(uid) => locate::workspaces_from(home, locate::default_home().as_deref(), uid, &found),
+            Some(uid) => {
+                let list = locate::workspaces_from(home, locate::default_home().as_deref(), uid, &found);
+                // A workspace removed takes its cache with it (spec 138a §14.2 item 3); a list cut short prunes nothing.
+                if let Some(cache) = self.cache().filter(|_| list.not_shown == 0) {
+                    cache.prune(&list.workspaces.iter().map(|w| w.hash.clone()).collect::<Vec<_>>());
+                }
+                list
+            }
             None => locate::WorkspaceList { home: home.to_string_lossy().into_owned(), workspaces: Vec::new(), not_shown: 0, overflow: None },
         }
     }
@@ -693,6 +736,8 @@ impl Bridge {
             return end(&format!("approved as {}, but the key could not be kept ({why}); `delphi app revoke {}` removes it", asked.name, asked.name));
         }
         *self.key.lock().unwrap() = Some(Ok(Some(key)));
+        // A new key: what was kept for this workspace under any other goes (spec 138a §14.2 item 3, key rotation).
+        self.wipe_cache();
         *self.pairing.lock().unwrap() = None;
         self.pair_note.lock().unwrap().clear();
         self.reattach.store(true, Ordering::SeqCst);
@@ -733,6 +778,8 @@ impl Bridge {
                     // A key that cannot be kept is not used: the daemon's record of it is left for the operator to remove.
                     keys.save(&key).map_err(|why| format!("paired as {name}, but the key could not be kept ({why}); `delphi app revoke {name}` removes it"))?;
                     *self.key.lock().unwrap() = Some(Ok(Some(key.clone())));
+                    // Key rotation (spec 138a §14.2 item 3): the cache kept under the last key goes.
+                    self.wipe_cache();
                 }
                 let grants = c.prove(&key, &challenge, app, &self.version).map_err(refused)?;
                 (key, Some((c, grants)))
@@ -750,6 +797,8 @@ impl Bridge {
                 // there, and five in a minute close the socket to everyone.
                 if why.starts_with("this app's key was refused") {
                     *self.key.lock().unwrap() = Some(Err(why.clone()));
+                    // Unpaired (spec 138a §14.2 item 3): the daemon no longer takes this key, so what was kept under it goes.
+                    self.wipe_cache();
                 }
                 why
             })?,
@@ -1503,6 +1552,61 @@ mod tests {
         let (b, sink): (Arc<Bridge>, Arc<dyn Sink>) = (bridge.clone(), Arc::new(Chan(Mutex::new(tx))));
         std::thread::spawn(move || b.run(sink));
         (bridge, rx)
+    }
+
+    /// Spec 138a AC-22 and AC-25 through the bridge: with no daemon running, the first draw is the cache of the workspace and key the
+    /// window showed last; once a daemon is there and refuses the key (it was unpaired), the workspace's cache folder is gone.
+    #[test]
+    fn spec_138a_ac_25_a_cold_start_draws_the_cache_and_a_refused_key_wipes_it() {
+        let t = tempfile::tempdir().unwrap();
+        let ws = "abcabcabcabc";
+        let (home, root) = (t.path().join("home"), t.path().join("cache"));
+        std::fs::create_dir_all(t.path().join("run")).unwrap();
+        let (nsock, asock) = (t.path().join("run").join(format!("{ws}.narrator.sock")), t.path().join("run").join(format!("{ws}.app.sock")));
+        let seed = [4u8; 32];
+        key::FileStore::under(&home).save(&AppKey::new(PAIRED_NAME, seed).unwrap()).unwrap();
+        // What an earlier run kept.
+        let earlier = crate::cache::AppCache::new(Some(root.clone()));
+        earlier.select(ws, Some(&crate::cache::key_id(&key::public_hex(&seed))));
+        earlier.put("read:state", &json!({"forget_epoch": 3, "cache_private_keys": [], "tasks": {"t1": {"prompt": "kept from the last run", "cache_private": false}}}));
+        drop(earlier);
+
+        let (tx, rx) = mpsc::channel();
+        let info = json!({"roles": {}, "version": "test", "app_socket": asock});
+        let narrator = nsock.clone();
+        let bridge = Bridge::with_keys("9.9.9", Box::new(move || Some((info.clone(), narrator.clone()))), Box::new(key::FileStore::under(&home)));
+        bridge.set_cache(Arc::new(crate::cache::AppCache::new(Some(root.clone()))));
+        let (b, sink): (Arc<Bridge>, Arc<dyn Sink>) = (bridge.clone(), Arc::new(Chan(Mutex::new(tx))));
+        std::thread::spawn(move || b.run(sink));
+        let drawn = crate::first_draw(&bridge, Duration::from_secs(5));
+        assert_eq!(drawn["cached"], true, "{drawn}");
+        assert_eq!(drawn["state"]["tasks"]["t1"]["prompt"], "kept from the last run");
+        assert!(root.join(format!("{ws}.noindex")).exists());
+        // Every read the window makes while the daemon is away falls back to its cached view, marked as the cache's; a private read the
+        // cache holds only as a placeholder is said in the private words; a read never kept stays the error it was.
+        let state = crate::kept(&bridge, "read:state".into(), Err("not connected to the daemon".into())).unwrap();
+        assert_eq!((state["from_cache"].clone(), state["tasks"]["t1"]["prompt"].clone()), (json!(true), json!("kept from the last run")));
+        bridge.cache().unwrap().put("private:history", &json!({"records": [{"text": "a private record"}]}));
+        assert_eq!(crate::kept(&bridge, "private:history".into(), Err("x".into())).unwrap()["records"][0]["text"], "a private record", "in this process's memory");
+        let fresh = crate::cache::AppCache::new(Some(root.clone()));
+        fresh.select(ws, Some(&crate::cache::key_id(&key::public_hex(&seed))));
+        assert_eq!(fresh.get("private:history").map(|v| v["private_ref"].is_string()), Some(true), "on disk, a placeholder only");
+        drop(fresh);
+        bridge.set_cache(Arc::new(crate::cache::AppCache::new(Some(root.clone()))));
+        assert_eq!(crate::kept(&bridge, "private:history".into(), Err("x".into())), Err(crate::cache::PRIVATE_WORDS.to_string()));
+        assert_eq!(crate::kept(&bridge, "read:owed".into(), Err("not connected to the daemon".into())), Err("not connected to the daemon".to_string()));
+
+        // The daemon comes up and refuses the key: the window reads, and keeps nothing of this workspace.
+        daemon(&nsock, Arc::default(), vec![], false);
+        let _app = app_socket(&asock, None, vec![(PAIRED_NAME.to_string(), key::public_hex(&[9u8; 32]))]);
+        let said = wait_for(&rx, |g| matches!(g, Got::Conn(true, _)));
+        assert!(matches!(&said, Got::Conn(true, d) if d.contains("this app's key was refused")), "{said:?}");
+        assert!(!root.join(format!("{ws}.noindex")).exists(), "an unpaired key leaves no cache folder");
+        // Reading without its key, the window keeps nothing on disk.
+        bridge.select_cache();
+        bridge.cache().unwrap().put("read:state", &json!({"forget_epoch": 3}));
+        assert!(!root.join(format!("{ws}.noindex")).exists());
+        bridge.stop();
     }
 
     /// Spec 120 §13.1 items 1, 2 and 7: with no key and no ticket the app asks, shows the code the daemon gave while it keeps

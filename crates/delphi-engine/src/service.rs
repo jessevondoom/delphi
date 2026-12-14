@@ -5570,6 +5570,25 @@ impl EngineService {
         }))
     }
 
+    /// `specs/138a` §14.2 item 2 (slice K2): the app's reply to a narrator-scope read it caches, with each row's `cache_private` flag
+    /// (`app_cache::flag_rows`), for the mission the reply names or the open one. Other clients' replies are as they were.
+    async fn app_cache_flags(&self, scope: Scope, out: RpcOutcome) -> RpcOutcome {
+        let mut v = out?;
+        if scope != Scope::App {
+            return Ok(v);
+        }
+        let mission = match v.get("mission_id").and_then(Value::as_str) {
+            Some(m) => Some(m.to_string()),
+            None => self.mission(None).await.ok().map(|m| m.id.clone()),
+        };
+        if v.is_array() {
+            crate::app_cache::flag_list(&self.engine.ws.dir, mission.as_deref(), &mut v);
+        } else {
+            crate::app_cache::flag_rows(&self.engine.ws.dir, mission.as_deref(), &mut v);
+        }
+        Ok(v)
+    }
+
     /// `observe.state`: the Observer's folded picture of the mission (agents, DAG, councils, builds, spend), computed
     /// here so every client shows the same thing. Live text is not in it: frames are never persisted.
     async fn observe_state(&self, p: Value, scope: Scope) -> RpcOutcome {
@@ -7267,7 +7286,7 @@ impl Extension for ServiceExt {
             }
             // `specs/138b` §2.2 P3 item 4: an app session's state reads show the mission the app reopened.
             let params = svc.app_scoped(&method, params, ctx.scope);
-            Some(match method.as_str() {
+            let out = match method.as_str() {
                 "mission.open" => match need_console(&ctx) {
                     Err(e) => Err(e),
                     Ok(()) => svc.mission_at(params["mission_id"].as_str(), params["cwd"].as_str()).await.inspect(|m| { let (svc, m) = (svc.clone(), m.clone()); tokio::spawn(async move { svc.research_nudge(&m).await }); }).map(|m| json!({"mission_id": m.id, "budget": EngineService::budget_json(&m), "mode": svc.engine.broker.mode().as_str(), "recovery": svc.recovery_json(&m.id)})),
@@ -7465,7 +7484,9 @@ impl Extension for ServiceExt {
                 "retro.withdraw" => svc.retro_withdraw(params, ctx).await,
                 "ratify.reject" => svc.ratify_change(params, ctx, true).await,
                 _ => return None,
-            })
+            };
+            // `specs/138a` §14.2 item 2 (slice K2): the app's replies to the narrator-scope reads it caches carry each row's private flag.
+            Some(if crate::app_cache::FLAGGED_READS.contains(&method.as_str()) { svc.app_cache_flags(ctx.scope, out).await } else { out })
         })
     }
 }
@@ -14043,7 +14064,7 @@ mod tests {
         }
         for i in items {
             let keys: Vec<&str> = i.as_object().unwrap().keys().map(String::as_str).collect();
-            assert_eq!(keys, ["age_secs", "at", "count", "id", "kind", "label"], "{i}");
+            assert_eq!(keys, ["age_secs", "at", "cache_private", "count", "id", "kind", "label"], "{i}");
         }
         assert_eq!(f.model.requests().len(), before, "reading the list called no model");
         assert!(svc.briefs.lock().unwrap().inflight.is_empty(), "and started no brief");

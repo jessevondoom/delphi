@@ -8,6 +8,7 @@ import { OpenAsk } from './BlockedMark.tsx';
 import { showStart, type DaemonList } from './daemons.ts';
 import { load, save, type Prefs, type Screen } from './prefs.ts';
 import { canAsk, connWords, refusalWords, requestStates } from './requests.ts';
+import { firstDrawOf, fromCache, staleWords } from './cached.ts';
 import { canRunJobs } from './jobs.ts';
 import { Activity } from './screens/Activity.tsx';
 import { CardView, FetchRequestView, SourceCardView } from './screens/Card.tsx';
@@ -70,6 +71,9 @@ export function App() {
   const [bridge, setBridge] = useState<Bridge | null>(null);
   const [info, setInfo] = useState<Info | null>(null);
   const [state, setState] = useState<OState | null>(null);
+  // Spec 138a §14.2 item 4: the drawn state is the app cache's and no read of the daemon has replaced it yet ("Updating…").
+  const [stale, setStale] = useState(false);
+  const readLive = useRef(false);
   const [events, setEvents] = useState<Envelope[]>([]);
   const [conn, setConn] = useState<Conn>({ connected: false, detail: 'looking for the daemon' });
   // The attached daemon's waiting cards (`approval.list`) and the needs-you total of every workspace (spec 138a §2.4).
@@ -142,7 +146,15 @@ export function App() {
       if (gone) return;
       setBridge(b);
       // The daemon folds the state; the window asks for it again, at most every 300 ms, when something happened (spec 111 §3.3).
-      const refetch = () => { void b.state().then((s) => { if (!gone) { setState(s); setReadAt(Date.now()); } }).catch(() => {}); };
+      const refetch = () => { void b.state().then((s) => { if (!gone) { const kept = fromCache(s); readLive.current ||= !kept; setStale(kept); setState(s); setReadAt(Date.now()); } }).catch(() => {}); };
+      // Spec 138a §14.2 item 4 (slice K2): each screen draws from the app cache at once, unless a read of the daemon came first.
+      void b.cached?.().then((v) => {
+        const d = firstDrawOf(v);
+        if (gone || !d || readLive.current) return;
+        setState(d.state); setStale(d.cached);
+        setEvents((old) => (old.length ? old : d.events.slice(-MAX_EVENTS)));
+        if (d.approvals) setCards((old) => (old.length ? old : cardsOf(d.approvals)));
+      }).catch(() => {});
       const cardsNow = () => {
         void b.approvals().then((l) => { if (!gone) setCards(cardsOf(l)); }).catch(() => {});
         // A reply read for a workspace the window has since left is dropped (red-team read of #1076, P2).
@@ -234,7 +246,7 @@ export function App() {
     forgetBlocked();
     // Spec 138b P7: nothing of the last workspace's live text is kept or drawn again.
     liveText.current.clear(); gate.current.stop(); setLiveShown(new Map());
-    setState(null); setEvents([]); setInfo(null);
+    setState(null); setEvents([]); setInfo(null); setStale(false); readLive.current = false;
     bridge.attach(hash).then(
       () => { setSwitcher(false); setList((l) => (l ? { ...l, held: false, current: hash } : l)); },
       (e: unknown) => { chosen.current = kept.chosen; setState(kept.state); setEvents(kept.events); setInfo(kept.info); setSources(kept.sources); setFetches(kept.fetches); setChooseError(refusalWords(e)); },
@@ -255,7 +267,7 @@ export function App() {
   useEffect(() => { if (!conn.connected) setOldDaemon(false); }, [conn.connected]);
 
   const waits = state ? waiting(state).length : 0;
-  const said = connWords(conn, bridge?.kind === 'fixture');
+  const said = (({ text, why }) => ({ text: staleWords(text, stale), why }))(connWords(conn, bridge?.kind === 'fixture'));
   // What a page needs in order to ask (spec 120 §6): only a window whose key holds `request` asks; the rest copy commands.
   const asker: Asker = useMemo(() => ({
     can: !!bridge && bridge.kind === 'app' && canAsk(conn),
