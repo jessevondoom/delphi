@@ -92,6 +92,13 @@ span.skill-pill { cursor: default; }
 .settings-tiers { table-layout: fixed; }
 .settings-tiers th, .settings-tiers td { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .settings-values .setting-row { flex-wrap: nowrap; }
+/* Spec 138b R2: ratification in Settings. Still by design: nothing here animates or transitions. */
+.red-banner { background: color-mix(in srgb, var(--red) 12%, transparent); border: 1px solid color-mix(in srgb, var(--red) 45%, transparent); color: var(--red); border-radius: 8px; padding: 9px 12px; font-size: 12.5px; font-weight: 600; }
+.diff-box { font-family: var(--mono); font-size: 12px; line-height: 1.6; background: var(--inset); border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.diff-del { color: var(--red); }
+.diff-add { color: var(--live); }
+.ratify-lines { margin: 0; padding-left: 18px; font-size: 13px; }
+.copy-line { display: block; user-select: all; overflow-wrap: anywhere; }
 .settings-values .setting-row > span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 /* Spec 138b P9 (AC-18, H3): the Research front page's "Research this" slot is one size whether it holds the button or the update
    notice, and the running rows and their status line hold one line each, so a run, none, `…`, `—` or a notice moves nothing. */

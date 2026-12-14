@@ -579,6 +579,22 @@ impl Bridge {
         }
     }
 
+    /// One of the `ratify` grant's two methods (`specs/138b` §19.9 item 1, slice R2), asked only when this window's key held `ratify`
+    /// when its session opened; the daemon reads the key's record again at every call. A refusal keeps the daemon's reason
+    /// (`error.data.reason`) when it is one of [`crate::ratify::REASONS`], so the window can say what to do (`ratify::said`).
+    pub fn ratify_call(&self, method: Method, params: Value) -> Result<Value, String> {
+        if !Method::RATIFY.contains(&method) {
+            return Err("that is not a ratification this app makes".into());
+        }
+        let conn = self.conn();
+        match conn.paired {
+            None => return Err(NOT_PAIRED_TO_ASK.into()),
+            Some(name) if !conn.grants.iter().any(|g| g == "ratify") => return Err(format!("this app's key does not hold `ratify`: {}", grant_words(&name, "ratify"))),
+            Some(_) => {}
+        }
+        self.call_err(method, params).map_err(|e| crate::ratify::said(&e))
+    }
+
     /// Send a turn (`app.task_submit`, spec 138a §13.2 item 2) with no seat: to the mission the daemon holds for this app (named by
     /// `app.missions_list`), with the sequence this window last saw for it and a fresh `turn_id`. A `thread_seq_mismatch` is said, and
     /// remembered as the sequence to send next; it is never retried here, so the operator sends again once the thread is redrawn.
@@ -1235,7 +1251,8 @@ mod tests {
         // controls: resuming after a restart (seated) and leaving it paused. P4b adds one control, the save to the knowledge base. P8
         // (§18.2) adds `app.settings_get`, a paired-only read of `read` (`OWED_READS`): what `/settings` shows, proposals as a count.
         // Spec 138a §13.2 item 1 (D3) removes a control: `app.seat_release`. Spec 138b §19.5 (V1) adds an answer: `app.decision_snooze`.
-        assert_eq!((Method::NARRATOR.len(), Method::PAIRED_ONLY.len(), Method::SOURCE_READS.len(), Method::REQUESTS.len(), Method::JOBS.len(), Method::CONTROLS.len(), Method::ANSWERS.len(), Method::REVIEWS.len(), Method::ALL.len()), (9, 11, 3, 5, 4, 13, 4, 1, 65));
+        // Spec 138b §19.9 (R2) adds the `ratify` grant's two methods, sent as requests are (`ratify::tests` holds them to the daemon's list).
+        assert_eq!((Method::NARRATOR.len(), Method::PAIRED_ONLY.len(), Method::SOURCE_READS.len(), Method::REQUESTS.len(), Method::JOBS.len(), Method::CONTROLS.len(), Method::ANSWERS.len(), Method::REVIEWS.len(), Method::RATIFY.len(), Method::ALL.len()), (9, 11, 3, 5, 4, 13, 4, 1, 2, 67));
         // P9 (§18.2) adds `app.research_running` (`OWED_READS`, no topic) and `app.research_cancel`, a request.
         assert_eq!((reads.len(), Method::OWED.len(), Method::PRIVATE.len(), Method::ORG.len()), (37, 7, 6, 1));
         let grants = include_str!("../../../crates/delphi-core/src/app_keys.rs");
@@ -1961,12 +1978,18 @@ mod tests {
     /// `expected_seq` is the mission's sequence (answering it risen by one), else `thread_seq_mismatch {current_seq}`. The key's
     /// signature is not checked here: `app_socket` above does that.
     fn turn_socket(path: &Path) -> TurnSocket {
+        turn_socket_with(path, json!(["read", "request", "control"]))
+    }
+
+    /// [`turn_socket`] whose key holds `grants`; `app.ratify_preview` answers as the daemon does for a key of a ratified block, its
+    /// value masked when the key's name holds a secret (spec 138b R2).
+    fn turn_socket_with(path: &Path, grants: Value) -> TurnSocket {
         let listener = UnixListener::bind(path).unwrap();
         let (seen, state): (Seen, Arc<Mutex<TurnState>>) = (Arc::default(), Arc::default());
         let out = TurnSocket { seen: seen.clone(), state: state.clone() };
         std::thread::spawn(move || {
             for (n, stream) in listener.incoming().flatten().enumerate() {
-                let (seen, state) = (seen.clone(), state.clone());
+                let (seen, state, grants) = (seen.clone(), state.clone(), grants.clone());
                 state.lock().unwrap().streams.push((n, stream.try_clone().unwrap()));
                 std::thread::spawn(move || {
                     let mut out = stream.try_clone().unwrap();
@@ -1984,9 +2007,15 @@ mod tests {
                             }
                             "app.hello" if !proved && p["name"] == PAIRED_NAME => {
                                 proved = true;
-                                json!({"jsonrpc": "2.0", "id": id, "result": {"protocol_version": 1, "binary_version": "test", "scope": "app", "pid": 1, "name": PAIRED_NAME, "grants": ["read", "request", "control"]}})
+                                json!({"jsonrpc": "2.0", "id": id, "result": {"protocol_version": 1, "binary_version": "test", "scope": "app", "pid": 1, "name": PAIRED_NAME, "grants": grants}})
                             }
                             _ if !proved => return,
+                            "app.ratify_preview" => {
+                                let t = p["target"].as_str().unwrap_or("");
+                                let secret = t.split('.').any(crate::ratify::secret_key);
+                                let shown = if secret { "(a secret)".to_string() } else { p["proposed"].as_str().unwrap_or("").to_string() };
+                                json!({"jsonrpc": "2.0", "id": id, "result": {"preview_id": format!("rp_{}", "a".repeat(24)), "hash": "b".repeat(64), "kind": "setting", "target": t, "red": true, "apply": !secret, "diff": format!("+ {t} = {shown}\n"), "what_changes": ["Widens what agents can reach."], "expires_in": 600}})
+                            }
                             "app.missions_list" => json!({"jsonrpc": "2.0", "id": id, "result": {"mission_id": "m1", "missions": []}}),
                             "observe.state" => {
                                 let at = state.lock().unwrap().seq.get("m1").copied().unwrap_or(0);
@@ -2072,6 +2101,46 @@ mod tests {
         }
         assert_eq!(app.seen.lock().unwrap().len(), before, "a mixed form reaches no socket");
         assert!(app.claims().is_empty(), "no seat was claimed");
+        bridge.stop();
+    }
+
+    /// Spec 138b AC-28 (the bridge's traffic) and AC-25's refusal, at the transport boundary: a key without `ratify` sends neither method;
+    /// with it, a preview reaches the app socket as `{kind, target, proposed}` alone, and a value typed for a secret-named setting is
+    /// refused before a byte is written, so no frame the daemon reads, and nothing the window is handed, holds it.
+    #[test]
+    fn spec_138b_ac_28_a_secret_never_crosses_the_bridge() {
+        let t = tempfile::tempdir().unwrap();
+        let (bridge, _rx, app) = turn_bridge(t.path(), "r2-none");
+        let ok = json!({"kind": "setting", "target": "routing.max_cost_class", "proposed": "\"3x\""});
+        let before = app.seen.lock().unwrap().len();
+        let e = bridge.ratify_call(Method::RatifyPreview, crate::ratify::preview_params(&ok).unwrap()).unwrap_err();
+        assert!(e.contains("does not hold `ratify`") && e.contains("ratify"), "{e}");
+        assert_eq!(app.seen.lock().unwrap().len(), before, "no ratify frame without the grant");
+        assert!(bridge.ratify_call(Method::TaskCancel, json!({})).is_err(), "only the two ratify methods go this way");
+        bridge.stop();
+
+        let (home, nsock, asock) = (t.path().join("r2-home"), t.path().join("r2-n.sock"), t.path().join("r2-a.sock"));
+        key::FileStore::under(&home).save(&AppKey::new(PAIRED_NAME, [9u8; 32]).unwrap()).unwrap();
+        daemon(&nsock, Arc::default(), vec![], false);
+        let app = turn_socket_with(&asock, json!(["read", "ratify"]));
+        let (bridge, rx) = start_with_keys(&home, nsock, &asock, None);
+        wait_for(&rx, |g| matches!(g, Got::Conn(true, _)));
+        const SECRET: &str = "sk-live-0123456789abcdef";
+        let mut handed = Vec::new();
+        for target in ["endpoints.openai.api_key", "relay.token", "harness.claude.client_secret"] {
+            let typed = json!({"kind": "setting", "target": target, "proposed": format!("\"{SECRET}\"")});
+            let r = crate::ratify::preview_params(&typed).and_then(|p| bridge.ratify_call(Method::RatifyPreview, p));
+            handed.push(format!("{r:?}"));
+        }
+        let shown = bridge.ratify_call(Method::RatifyPreview, crate::ratify::preview_params(&ok).unwrap()).unwrap();
+        handed.push(shown.to_string());
+        let frames: Vec<Value> = app.seen.lock().unwrap().iter().filter(|r| r["method"] == "app.ratify_preview").cloned().collect();
+        assert_eq!(frames.len(), 1, "only the plain setting was sent");
+        assert_eq!(frames[0]["params"], ok, "the preview is the three fields alone");
+        let wire = app.seen.lock().unwrap().iter().map(|r| r.to_string()).collect::<String>();
+        assert!(!wire.contains(SECRET) && !handed.concat().contains(SECRET), "the secret crossed the bridge");
+        assert!(handed[..3].iter().all(|h| h.contains("ratify_secret")), "{handed:?}");
+        assert_eq!((shown["red"].as_bool(), shown["apply"].as_bool()), (Some(true), Some(true)));
         bridge.stop();
     }
 

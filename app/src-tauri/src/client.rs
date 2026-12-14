@@ -141,6 +141,11 @@ pub enum Method {
     /// `specs/138b` §18.2 P9: `app.research_cancel {run_id}`, stop one running research of the mission by its exact id (`request`, no
     /// seat, no nonce). The window's Cancel sends it, through `ask::request`.
     ResearchCancel,
+    /// `specs/138b` §19.9 item 1 (slice R2): the `ratify` grant's two methods, given only by `delphi app grant <name> ratify` at a
+    /// terminal. A preview computes the change and writes nothing; an apply takes the preview's id and the daemon's hash, with the drawn
+    /// preview's nonce (H2). Sent only by `lib.rs`'s `ratify_preview` and `ratify_apply`, through `Bridge::ratify_call`.
+    RatifyPreview,
+    RatifyApply,
 }
 
 impl Method {
@@ -197,7 +202,9 @@ impl Method {
     pub const PRIVATE: [Method; 6] = [Method::HistoryView, Method::NotesGet, Method::DecisionGet, Method::Export, Method::HandoffGet, Method::SessionContext];
     /// `specs/138b` §2.2 P7: the organization's read (`delphi_core::app_keys::ORG_READS`), paired-only.
     pub const ORG: [Method; 1] = [Method::OrgView];
-    pub const ALL: [Method; 65] = [
+    /// `specs/138b` §19.9 item 1: the `ratify` grant's methods (`delphi_core::app_keys::RATIFY_METHODS`), in the daemon's order.
+    pub const RATIFY: [Method; 2] = [Method::RatifyPreview, Method::RatifyApply];
+    pub const ALL: [Method; 67] = [
         Method::Ping,
         Method::Subscribe,
         Method::SessionSnapshot,
@@ -263,6 +270,8 @@ impl Method {
         Method::SettingsGet,
         Method::ResearchRunning,
         Method::ResearchCancel,
+        Method::RatifyPreview,
+        Method::RatifyApply,
     ];
 
     /// Whether this read is sent only on a connection that proved a paired key.
@@ -273,7 +282,7 @@ impl Method {
     /// Whether this is one of the four requests, the update or a job: a method that asks the daemon to start something (the preflight
     /// is sent the same way, since only a key that holds `jobs` may send it).
     pub fn asks(self) -> bool {
-        Method::REQUESTS.contains(&self) || Method::UPDATES.contains(&self) || Method::JOBS.contains(&self) || Method::CONTROLS.contains(&self) || Method::ANSWERS.contains(&self) || Method::REVIEWS.contains(&self)
+        Method::REQUESTS.contains(&self) || Method::UPDATES.contains(&self) || Method::JOBS.contains(&self) || Method::CONTROLS.contains(&self) || Method::ANSWERS.contains(&self) || Method::REVIEWS.contains(&self) || Method::RATIFY.contains(&self)
     }
 
     /// The grant a key must hold for this method to be sent at all (the daemon holds the same line): `update` for the update, `jobs`
@@ -289,6 +298,8 @@ impl Method {
             "answer"
         } else if Method::REVIEWS.contains(&self) {
             "review"
+        } else if Method::RATIFY.contains(&self) {
+            "ratify"
         } else {
             "request"
         }
@@ -361,6 +372,8 @@ impl Method {
             Method::SettingsGet => "app.settings_get",
             Method::ResearchRunning => "app.research_running",
             Method::ResearchCancel => "app.research_cancel",
+            Method::RatifyPreview => "app.ratify_preview",
+            Method::RatifyApply => "app.ratify_apply",
         }
     }
 }
