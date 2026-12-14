@@ -128,11 +128,18 @@ pub fn request(what: &str, arg: &Value) -> Option<(Method, Value)> {
             _ => return None,
         },
         "daemon.stop" => (Method::DaemonStop, json!({})),
-        // Spec 138a §13.2 item 2 (the composer): a turn for a role, with the prompt exactly as the operator typed it (it is the
-        // operator's own text, as a console prompt is: never cut, joined or re-spaced; too long or empty is refused). The mission, the
-        // order and the turn's id are the bridge's to add (`Bridge::turn`), never the window's. There is no seat to give back (§13.2
-        // item 1): `seat.release` is not a request.
-        "task.submit" => (Method::TaskSubmit, json!({ "target": word(&arg["target"], ROLE_MAX)?, "prompt": prompt(&arg["prompt"])? })),
+        // Spec 138a §13.2 item 2, §13.5 (the composer, D4): a turn with the prompt exactly as the operator typed it (it is the
+        // operator's own text, as a console prompt is: never cut, joined or re-spaced; too long or empty is refused). A role only when a
+        // view names one (the teach request); the composer names none, and the daemon routes by the mention in the text, the
+        // orchestrator by default (§13.3). The mission, the order and the turn's id are the bridge's to add (`Bridge::turn`), never the
+        // window's. There is no seat to give back (§13.2 item 1): `seat.release` is not a request.
+        "task.submit" => {
+            let mut p = json!({ "prompt": prompt(&arg["prompt"])? });
+            if let Some(t) = optional("target", &|v| word(v, ROLE_MAX).map(String::from))? {
+                p["target"] = json!(t);
+            }
+            (Method::TaskSubmit, p)
+        }
         // Spec 138b §2.2 P2 items 3-4 (the `control` grant, the seat): a Council on the proposition the operator typed (passed on as
         // typed, 1 to 4,000 characters) with one of the console's tiers; and following the last verdict, an option by its number only.
         "council.start" => {
@@ -310,15 +317,17 @@ mod tests {
         }
     }
 
-    /// Spec 138a §2.5 items 5 and 6 (D2, AC-11 app side): a turn carries a role id and the prompt exactly as typed, nothing else the
-    /// window hands over; giving the seat back carries nothing. Neither names `driver` or `take`: the seat is claimed in `app.hello`.
+    /// Spec 138a AC-11 app side (§13.5, D4): a turn carries the prompt exactly as typed and, only when a view names one, a role id;
+    /// nothing else the window hands over. The composer names no role: the daemon routes by mention. No seat is named or given back.
     #[test]
     fn spec_138a_ac_11_a_turn_carries_the_role_and_the_typed_prompt_unchanged() {
         let typed = "  Look at the tides.\n\n\tThen   write it up \u{202e} as is.  ";
         let (m, p) = request("task.submit", &json!({"target": "scout", "prompt": typed, "driver": {"take": true}, "take": true, "by": "app:x", "mission_id": "m"})).unwrap();
         assert_eq!((m, p), (Method::TaskSubmit, json!({"target": "scout", "prompt": typed})));
         assert_eq!(request("task.submit", &json!({"target": "red-team", "prompt": "x".repeat(PROMPT_MAX)})).unwrap().1["prompt"].as_str().map(str::len), Some(PROMPT_MAX));
-        for bad in [json!({"target": "scout"}), json!({"target": "scout", "prompt": " \n\t "}), json!({"target": "scout", "prompt": "é".repeat(PROMPT_MAX + 1)}), json!({"target": "Scout", "prompt": "x"}), json!({"target": "../scout", "prompt": "x"}), json!({"target": "a".repeat(65), "prompt": "x"}), json!({"prompt": "x"}), json!({"target": "scout", "prompt": 7})] {
+        // The composer's turn: the text alone, mention and all, with no target.
+        assert_eq!(request("task.submit", &json!({"prompt": "@Hermes look", "role": "scout"})).unwrap(), (Method::TaskSubmit, json!({"prompt": "@Hermes look"})));
+        for bad in [json!({"target": "scout"}), json!({"target": "scout", "prompt": " \n\t "}), json!({"target": "scout", "prompt": "é".repeat(PROMPT_MAX + 1)}), json!({"target": "Scout", "prompt": "x"}), json!({"target": "../scout", "prompt": "x"}), json!({"target": "a".repeat(65), "prompt": "x"}), json!({"target": 7, "prompt": "x"}), json!({"target": "scout", "prompt": 7})] {
             assert!(request("task.submit", &bad).is_none(), "{bad}");
         }
         assert!(request("seat.release", &json!({})).is_none(), "spec 138a §13.2 item 1: no seat to give back");

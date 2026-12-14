@@ -557,3 +557,14 @@ details.card > summary { cursor: pointer; }
 .teach-roles { font-size: 12px; color: var(--muted); flex-wrap: wrap; gap: 10px; }
 .teach-roles label { cursor: pointer; }
 .teach-prompt { font-size: 12px; }
+
+/* Spec 138a §13.4 (D4): "Delivered" under the operator's bubble, and a routed turn's working bubble. The three dots pulse in turn;
+   under every reduce-motion source (`.app.still` above, the media query below) they are a static "•••". */
+.delivered { align-self: flex-end; font-size: 11.5px; }
+.wdots { letter-spacing: .2em; }
+.wdots.moving span { animation: wdot-fade 1.2s ease-in-out infinite; opacity: .3; }
+.wdots.moving span:nth-child(2) { animation-delay: .2s; }
+.wdots.moving span:nth-child(3) { animation-delay: .4s; }
+@keyframes wdot-fade { 0%, 80%, 100% { opacity: .3; } 40% { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .wdots, .wdots * { animation: none !important; opacity: 1 !important; } }
+.at-option .at-badge { font-family: var(--mono); }

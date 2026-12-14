@@ -166,10 +166,7 @@ impl Engine {
     /// the configured test and check commands, so unsandboxed it may ask the operator first.
     pub(crate) async fn evaluate_gates(self: &Arc<Self>, m: &Arc<MissionState>, task_id: &str) -> Result<Evaluation, EngineError> {
         let exec = self.exec.clone();
-        let wt = match exec.known_worktree(task_id) {
-            Some(w) => w,
-            None => exec.worktrees.adopt(task_id).map_err(|e| EngineError::Invalid(e.to_string()))?,
-        };
+        let wt = self.task_worktree(m, task_id)?;
         let host_exec = self.host_exec_paths()?;
         let spec = events_for(m, task_id, "worktree.created")?.last().and_then(|e| e.payload["implements_spec"].as_str().map(String::from));
 
@@ -413,8 +410,9 @@ impl Engine {
         if ok && !pr_mode {
             let w = wt.clone();
             let _ = tokio::task::spawn_blocking(move || w.remove()).await;
-            let _ = std::fs::remove_dir_all(exec.scratch_for(task_id));
-            exec.forget(task_id);
+            let _ = std::fs::remove_dir_all(exec.task_scratch(&m.id, task_id));
+            let _ = std::fs::remove_dir_all(exec.scratch_for(&wt.key));
+            exec.forget(&m.id, task_id);
         }
         Ok(result)
     }
@@ -497,7 +495,7 @@ mod tests {
             return;
         }
         let out = run_build(&f).await;
-        let sha_wt = f.engine.exec.known_worktree(&out.task_id).unwrap();
+        let sha_wt = f.engine.exec.known_worktree(&f.m.id, &out.task_id).unwrap();
         // Without an audit, gate 4 blocks and the operator is never asked.
         match f.engine.finalize_build(&f.m, &out.task_id).await.unwrap() {
             BuildOutcome::Blocked(r) => {
@@ -528,7 +526,7 @@ mod tests {
             other => panic!("{:?}", other),
         }
         assert_eq!(fs::read_to_string(f.root.join("proj/src/new.rs")).unwrap(), "pub fn b() {}\n", "merged into the operator's checkout");
-        assert!(f.engine.exec.known_worktree(&out.task_id).is_none() && !sha_wt.path.exists(), "the worktree is removed after the merge");
+        assert!(f.engine.exec.known_worktree(&f.m.id, &out.task_id).is_none() && !sha_wt.path.exists(), "the worktree is removed after the merge");
         let kinds: Vec<String> = f.m.replay().unwrap().into_iter().map(|e| e.kind).collect();
         for want in ["gates.evaluated", "audit.recorded", "merge.approved", "action.intent", "action.result"] {
             assert!(kinds.contains(&want.to_string()), "missing {}", want);
@@ -542,9 +540,9 @@ mod tests {
             return;
         }
         let out = run_build(&f).await;
-        let head = f.engine.exec.known_worktree(&out.task_id).unwrap().commit_all("x", "builder").unwrap();
+        let head = f.engine.exec.known_worktree(&f.m.id, &out.task_id).unwrap().commit_all("x", "builder").unwrap();
         let _ = head;
-        let sha = f.engine.exec.known_worktree(&out.task_id).unwrap().head().unwrap();
+        let sha = f.engine.exec.known_worktree(&f.m.id, &out.task_id).unwrap().head().unwrap();
         f.engine.record_audit(&f.m, &out.task_id, &sha, "red-team", &[]).await.unwrap();
         let (e, m, t) = (f.engine.clone(), f.m.clone(), out.task_id.clone());
         let fin = tokio::spawn(async move { e.finalize_build(&m, &t).await });
@@ -586,7 +584,7 @@ mod tests {
         }
         let out = run_build(&f).await;
         // Something edits the worktree behind the daemon's back (not a tool, not a sandboxed command).
-        let wt = f.engine.exec.known_worktree(&out.task_id).unwrap();
+        let wt = f.engine.exec.known_worktree(&f.m.id, &out.task_id).unwrap();
         fs::write(wt.path.join("src/sneaky.rs"), "pub fn s() {}\n").unwrap();
         match f.engine.finalize_build(&f.m, &out.task_id).await.unwrap() {
             BuildOutcome::Blocked(r) => {
@@ -635,9 +633,9 @@ mod tests {
             return;
         }
         let out = run_build(&f).await;
-        let head = f.engine.exec.known_worktree(&out.task_id).unwrap().commit_all("x", "builder").unwrap();
+        let head = f.engine.exec.known_worktree(&f.m.id, &out.task_id).unwrap().commit_all("x", "builder").unwrap();
         let _ = head;
-        let sha = f.engine.exec.known_worktree(&out.task_id).unwrap().head().unwrap();
+        let sha = f.engine.exec.known_worktree(&f.m.id, &out.task_id).unwrap().head().unwrap();
         f.engine.record_audit(&f.m, &out.task_id, &sha, "red-team", &[]).await.unwrap();
         let (e, m, t) = (f.engine.clone(), f.m.clone(), out.task_id.clone());
         let fin = tokio::spawn(async move { e.finalize_build(&m, &t).await });
@@ -650,11 +648,11 @@ mod tests {
             other => panic!("{:?}", other),
         }
         let refs = std::process::Command::new("git").args(["--git-dir"]).arg(&bare).args(["for-each-ref", "--format=%(refname)"]).output().unwrap();
-        assert!(String::from_utf8_lossy(&refs.stdout).contains(&format!("refs/heads/delphi/{}", out.task_id)), "the branch was pushed");
+        assert!(String::from_utf8_lossy(&refs.stdout).contains(&format!("refs/heads/delphi/{}", crate::worktree::task_key(&f.m.id, &out.task_id))), "the branch was pushed");
         let args = fs::read_to_string(scripts.path().join("args.txt")).unwrap();
-        assert!(args.contains("pr create") && args.contains(&format!("--head delphi/{}", out.task_id)) && args.contains("--base main"), "{}", args);
+        assert!(args.contains("pr create") && args.contains(&format!("--head delphi/{}", crate::worktree::task_key(&f.m.id, &out.task_id))) && args.contains("--base main"), "{}", args);
         assert!(!f.root.join("proj/src/new.rs").exists(), "a pull request never touches the checkout");
-        assert!(f.engine.exec.known_worktree(&out.task_id).is_some(), "the worktree is kept for review rounds");
+        assert!(f.engine.exec.known_worktree(&f.m.id, &out.task_id).is_some(), "the worktree is kept for review rounds");
     }
 
     #[tokio::test]
@@ -665,7 +663,7 @@ mod tests {
         }
         let out = run_build(&f).await;
         let sha = {
-            let w = f.engine.exec.known_worktree(&out.task_id).unwrap();
+            let w = f.engine.exec.known_worktree(&f.m.id, &out.task_id).unwrap();
             w.commit_all("x", "builder").unwrap();
             w.head().unwrap()
         };
@@ -717,9 +715,9 @@ mod tests {
             return;
         }
         let out = run_build(&f).await;
-        let head = f.engine.exec.known_worktree(&out.task_id).unwrap().commit_all("x", "builder").unwrap();
+        let head = f.engine.exec.known_worktree(&f.m.id, &out.task_id).unwrap().commit_all("x", "builder").unwrap();
         let _ = head;
-        let wt = f.engine.exec.known_worktree(&out.task_id).unwrap();
+        let wt = f.engine.exec.known_worktree(&f.m.id, &out.task_id).unwrap();
         let sha = wt.head().unwrap();
         f.engine.record_audit(&f.m, &out.task_id, &sha, "red-team", &[]).await.unwrap();
         // Decline.
@@ -795,10 +793,10 @@ mod tests {
         crate::testkit::ratify_spec(&f);
         f.engine.broker.set_mode(crate::approval::Mode::Default);
         if f.engine.exec.sandbox.is_none() {
-            assert!(f.engine.mark_optimistic("t_0001").is_err(), "without the sandbox the mode refuses to start");
+            assert!(f.engine.mark_optimistic(&f.m.id, "t_0001").is_err(), "without the sandbox the mode refuses to start");
             return None;
         }
-        f.engine.mark_optimistic("t_0001").unwrap();
+        f.engine.mark_optimistic(&f.m.id, "t_0001").unwrap();
         Some(f)
     }
 
@@ -826,7 +824,7 @@ mod tests {
 
     /// Commit the worktree and record a clean audit of exactly that commit, as the build flow would.
     async fn audited(f: &Fx, task: &str) -> String {
-        let wt = f.engine.exec.known_worktree(task).unwrap();
+        let wt = f.engine.exec.known_worktree(&f.m.id, task).unwrap();
         let _ = wt.commit_all("x", "builder");
         let head = wt.head().unwrap();
         f.engine.record_audit(&f.m, task, &head, "red-team", &[]).await.unwrap();
@@ -924,7 +922,7 @@ mod tests {
                     other => panic!("{:?}", other),
                 }
                 assert!(f.engine.broker.pending().is_empty(), "no merge card after a rejection");
-                assert!(!f.root.join("proj/src/new.rs").exists() && f.engine.exec.known_worktree(&out.task_id).is_some(), "nothing merged; the branch is kept");
+                assert!(!f.root.join("proj/src/new.rs").exists() && f.engine.exec.known_worktree(&f.m.id, &out.task_id).is_some(), "nothing merged; the branch is kept");
             }
         }
     }
@@ -941,7 +939,7 @@ mod tests {
         let out = run_build(&f).await;
         // The build's own merge step: not audited yet, so it stops at the gates, shows no card and keeps the branch.
         assert!(matches!(f.engine.finalize_build(&f.m, &out.task_id).await.unwrap(), BuildOutcome::Blocked(_)));
-        assert!(f.engine.broker.pending().is_empty() && f.engine.exec.known_worktree(&out.task_id).is_some());
+        assert!(f.engine.broker.pending().is_empty() && f.engine.exec.known_worktree(&f.m.id, &out.task_id).is_some());
         let evaluated = events_of(&f, "gates.evaluated").len();
         audited(&f, &out.task_id).await;
         let ext = console_ext(&f);
@@ -986,7 +984,7 @@ mod tests {
         }
         assert!(f.engine.broker.pending().is_empty(), "the merge card was never shown");
         assert!(!f.root.join("proj/src/new.rs").exists(), "nothing reached the operator's checkout");
-        assert!(f.engine.exec.known_worktree(&out.task_id).is_some(), "the branch is kept");
+        assert!(f.engine.exec.known_worktree(&f.m.id, &out.task_id).is_some(), "the branch is kept");
         assert!(events_of(&f, "merge.approved").is_empty());
     }
 
@@ -1002,7 +1000,7 @@ mod tests {
         // The operator is away: stop the waiting task (as a headless run does), leaving the branch and the ledger.
         fin.abort();
         let _ = fin.await;
-        assert!(f.engine.exec.known_worktree(&out.task_id).is_some() && !f.root.join("proj/src/new.rs").exists());
+        assert!(f.engine.exec.known_worktree(&f.m.id, &out.task_id).is_some() && !f.root.join("proj/src/new.rs").exists());
         // Later: the operator reviews, and build.merge-equivalent finalizes the same branch.
         review(&f, &ds[0].id, "ratified").await;
         let (eng, m, t) = (f.engine.clone(), f.m.clone(), out.task_id.clone());
@@ -1045,7 +1043,7 @@ mod tests {
         if f.engine.exec.sandbox.is_none() {
             return;
         }
-        f.engine.mark_optimistic("t_0001").unwrap();
+        f.engine.mark_optimistic(&f.m.id, "t_0001").unwrap();
         let (e, m) = (f.engine.clone(), f.m.clone());
         let task = tokio::spawn(async move { e.run_task(&m, "architect", "Draft a spec").await });
         let c = card(&f).await;
@@ -1063,7 +1061,7 @@ mod tests {
         let ds = crate::provisional::ledger_of(&f.m, "t_0001").unwrap();
         assert_eq!((ds[0].outcome.as_str(), ds[0].risk.as_str()), ("deny", "elevated"));
         assert!(f.model.requests()[1].body["messages"].to_string().contains("operator's machine"), "the Builder is told why");
-        assert!(events_of(&f, "approval.requested").is_empty() && !f.engine.exec.known_worktree("t_0001").map(|w| w.path.join("build.rs").exists()).unwrap_or(false), "nothing was written");
+        assert!(events_of(&f, "approval.requested").is_empty() && !f.engine.exec.known_worktree(&f.m.id, "t_0001").map(|w| w.path.join("build.rs").exists()).unwrap_or(false), "nothing was written");
         assert_eq!(crate::provisional::counts(&ds).allowed, 0, "a refusal needs no review");
     }
 
@@ -1081,6 +1079,6 @@ mod tests {
             other => panic!("{:?}", other),
         }
         assert!(f.engine.broker.pending().is_empty() && !f.root.join("proj/src/new.rs").exists());
-        assert!(f.engine.exec.known_worktree(&out.task_id).is_some());
+        assert!(f.engine.exec.known_worktree(&f.m.id, &out.task_id).is_some());
     }
 }

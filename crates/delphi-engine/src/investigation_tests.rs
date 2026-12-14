@@ -113,7 +113,7 @@ async fn an_investigator_bisects_in_a_throwaway_copy_and_the_project_is_byte_ide
     assert!(!f.root.join("workspaces/w/scratch").join(made[0]["key"].as_str().unwrap()).exists(), "and its scratch space");
     // Not a task worktree: no branch, nothing for a merge gate to find.
     assert!(events(&f, "worktree.created").is_empty() && events(&f, "provenance.stamp").is_empty());
-    assert!(f.engine.exec.known_worktree(events_task(&f).as_str()).is_none());
+    assert!(f.engine.exec.known_worktree(&f.m.id, events_task(&f).as_str()).is_none());
     // The project: byte-identical. The spec names the working tree, the index and the refs; every other byte is held too.
     let after = tree_bytes(&proj);
     assert_eq!(index_and_refs(&after), index_and_refs(&before), "index and refs");

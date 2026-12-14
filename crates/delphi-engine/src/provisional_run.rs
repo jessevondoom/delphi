@@ -84,10 +84,7 @@ impl Engine {
     /// edit, its path and the operator's note, for the Builder's next attempt.
     pub(crate) async fn revert_rejected(self: &Arc<Self>, m: &Arc<crate::mission::MissionState>, task_id: &str, ids: &[String]) -> Result<Vec<(String, String)>, EngineError> {
         let ds = provisional::ledger_of(m, task_id)?;
-        let wt = match self.exec.known_worktree(task_id) {
-            Some(w) => w,
-            None => self.exec.worktrees.adopt(task_id).map_err(|e| EngineError::Invalid(e.to_string()))?,
-        };
+        let wt = self.task_worktree(m, task_id)?;
         let mut notes: Vec<(String, String)> = Vec::new();
         for d in ds.iter().filter(|d| ids.contains(&d.id) && !d.reverted) {
             let Some(path) = d.path() else { continue };
@@ -116,7 +113,7 @@ impl Engine {
     async fn model_seat(self: &Arc<Self>, sc: &SpanCtx, c: &Classified, v: &Verdict, decision_id: &str, role: &str, family: Option<String>, second: bool) -> Result<Option<(bool, String)>, EngineError> {
         {
             let mut calls = self.approver_calls.lock().unwrap();
-            let n = calls.entry(sc.task_id.clone()).or_insert(0);
+            let n = calls.entry(crate::engine::readonly_key(&sc.m.id, &sc.task_id)).or_insert(0);
             if *n >= self.settings.max_approver_calls {
                 return Ok(None);
             }
@@ -179,7 +176,7 @@ mod tests {
         crate::testkit::ratify_spec(&f);
         f.engine.broker.set_mode(crate::approval::Mode::Default);
         f.engine.exec.sandbox.as_ref()?;
-        f.engine.mark_optimistic("t_0001").unwrap();
+        f.engine.mark_optimistic(&f.m.id, "t_0001").unwrap();
         Some(f)
     }
 
@@ -245,7 +242,7 @@ mod tests {
         assert_eq!((ds[0].outcome.as_str(), ds[0].decided_by.as_str()), ("deny", "strategist"));
         assert!(ds[0].rationale.starts_with("the Strategist refused:") && ds[0].rationale.contains("unrelated to the retry ladder"));
         assert!(f.model.requests()[2].body["messages"].to_string().contains("unrelated to the retry ladder"), "the Builder sees the reason");
-        let wt = f.engine.exec.known_worktree("t_0001").unwrap();
+        let wt = f.engine.exec.known_worktree(&f.m.id, "t_0001").unwrap();
         assert!(!wt.path.join("src/new.rs").exists(), "a refused edit was not written");
         assert_eq!(crate::provisional::counts(&ds).allowed, 0);
     }

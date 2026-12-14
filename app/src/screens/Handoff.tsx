@@ -1,7 +1,7 @@
 // Host handoffs (spec 138b §2.2 P3 item 1, row 46; AC-8, AC-23): what a coding tool left with `handoff_put` for the mission's project,
 // listed by id, host, time and size (`app.handoff_list`, `read`: no body); one opened (`app.handoff_get`, `private`) is drawn whole and
 // inert, its body, its host, its taint and the role it is bound to, under labels that say a host wrote it; and only an opened handoff
-// offers "Resume" (`app.handoff_resume`, `control`, with the seat). There is no default: nothing here resumes "the latest". The resume
+// offers "Resume" (`app.handoff_resume`, `control`; no seat since spec 138a §13.2 item 3). There is no default: nothing here resumes "the latest". The resume
 // sends the handoff's id and the daemon's hash with the item's nonce, 500 ms after the view last moved; the daemon takes no folder from
 // the app, runs the bound role (or the orchestrator, said here beforehand), and keeps the handoff's taint with the host as author.
 import { PageHead, Split, SplitRow } from '../components/Page.tsx';
@@ -84,7 +84,6 @@ export function resumeWords(conn: Conn, kind: 'fixture' | 'app' | null): string 
   if (kind === 'fixture') return 'Sample data: there is no daemon to resume a handoff in.';
   if (!canControl(conn)) return noControlWords(conn);
   if (daemonLacks(conn, 'handoff.resume', 'control')) return 'This daemon must be updated for this: `delphi update`, then restart it.';
-  if (conn.seat?.state !== 'driving') return 'Resuming starts a task, so it needs the driver seat: press Drive here in the Work view first.';
   return '';
 }
 

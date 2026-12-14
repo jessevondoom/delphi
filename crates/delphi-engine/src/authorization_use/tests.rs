@@ -215,7 +215,7 @@ async fn a_matching_card_is_approved_run_in_the_forced_sandbox_and_logged_as_use
     assert!(events_of(&f, "approval.requested").is_empty() && events_of(&f, "action.intent").is_empty() && events_of(&f, "action.result").is_empty());
     assert!(events_of(&f, WOULD_USE).is_empty());
     // a granted run gives the Builder no worktree and raises no spec-gate card: the snapshot is the project and nothing is written
-    assert!(events_of(&f, "worktree.created").is_empty() && f.engine.exec.known_worktree("t_0001").is_none());
+    assert!(events_of(&f, "worktree.created").is_empty() && f.engine.exec.known_worktree(&f.m.id, "t_0001").is_none());
     r.snap.verify().unwrap();
 }
 

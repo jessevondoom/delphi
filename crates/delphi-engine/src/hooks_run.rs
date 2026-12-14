@@ -146,7 +146,7 @@ mod tests {
         crate::testkit::ratify_spec(&f);
         f.engine.broker.set_mode(crate::approval::Mode::AcceptEdits);
         f.engine.run_task(&f.m, "builder", "Implement @specs/011-retry.md in @project/app/src/lib.rs").await.unwrap();
-        let wt = f.engine.exec.known_worktree("t_0001").unwrap();
+        let wt = f.engine.exec.known_worktree(&f.m.id, "t_0001").unwrap();
         assert!(!wt.path.join("src/new.rs").exists(), "accept-edits would have written it; the hook said no");
         assert!(f.model.requests()[1].body["messages"].to_string().contains("no new source files today"));
         assert_eq!(events_of(&f, "hook.denied").len(), 1);
@@ -169,10 +169,10 @@ mod tests {
         crate::worktree::tests::init_repo(&f.root.join("proj"), &f.root.join("git-home"));
         crate::testkit::ratify_spec(&f);
         f.engine.broker.set_mode(crate::approval::Mode::Default);
-        f.engine.mark_optimistic("t_0001").unwrap();
+        f.engine.mark_optimistic(&f.m.id, "t_0001").unwrap();
         f.engine.run_task(&f.m, "builder", "Implement @specs/011-retry.md in @project/app/src/lib.rs").await.unwrap();
         assert!(events_of(&f, "decision.provisional").is_empty(), "no decision was recorded: the hook stopped it first");
-        assert!(!f.engine.exec.known_worktree("t_0001").unwrap().path.join("src/new.rs").exists());
+        assert!(!f.engine.exec.known_worktree(&f.m.id, "t_0001").unwrap().path.join("src/new.rs").exists());
         assert_eq!(events_of(&f, "hook.denied").len(), 1);
     }
 }

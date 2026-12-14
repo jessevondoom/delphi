@@ -6,9 +6,13 @@
 //! hidden input, and tests it through the bridge's own launch (`harness_single`: a home built empty for the call, tools off, the
 //! token in the child's environment only). For `claude` the test is one call; for `copilot` it is **the probe** of its one-prompt
 //! mode (`harness_single::probe`, AC-10: the fixed prompt, the canary by two paths, the served model), and only a probe that passed
-//! makes it eligible: its fingerprint is written to `[bridge.copilot] probed`. Only a token that passed is stored: in the keychain,
-//! under service `delphi` and the CLI's account (`bridge-claude`, `bridge-copilot`), so that its `keychain:` reference names it.
-//! The reference, never the token, is written to `[bridge.<cli>] credential`, and the change is shown for the operator to ratify.
+//! makes it eligible: its fingerprint is written to `[bridge.copilot] probed`.
+//!
+//! At a terminal it ratifies first (`specs/154` §4.2, erratum E1): `config.toml` must have no other change pending; the change is
+//! built once from one read, shown as the diff of the ratified settings, and only after the operator's yes, re-checked under the
+//! config lock, is the token stored (under a new keychain account for this attempt, `bridge-<cli>-<8 hex>`, service `delphi`), the
+//! reference (never the token) written to `[bridge.<cli>] credential`, and the ratification applied at the pin that was shown. A
+//! failure there puts `config.toml` and the keychain back; after a success the account the earlier reference named is deleted.
 //!
 //! `setup codex` asks for nothing and stores nothing: `codex` has no equivalent for two items of the recipe, so it is not eligible
 //! by design. It writes the probe's report (which names the items) for the doctor, and exits 1.
@@ -29,7 +33,7 @@ use delphi_adapter::credential::{CredentialRef, Secret};
 use std::path::{Path, PathBuf};
 use toml_edit::{value, DocumentMut, Item, Table};
 
-/// The keychain account the `claude` token is kept under (service `delphi`).
+/// The start of the keychain accounts the `claude` token is kept under (service `delphi`): `bridge-claude-<8 hex>`, new each time.
 pub const ENTRY: &str = "bridge-claude";
 /// The reference written to `[bridge.claude] credential`.
 pub const REFERENCE: &str = "keychain:bridge-claude";
@@ -46,10 +50,14 @@ pub const QUOTA_NOTICE: &str = "The bridge lets Delphi's background jobs (topic 
 /// The same notice for `copilot` (§3).
 pub const COPILOT_QUOTA_NOTICE: &str = "The bridge lets Delphi's background jobs (topic pages, their validator, summaries, the scout's own calls) use your GitHub Copilot plan through your own `copilot` CLI, one prompt and one answer with every tool off. Every bridged call spends your own plan's requests, the same requests your own use of Copilot draws on. It is for you alone, on this machine. For heavy or unattended use, add an API-key endpoint instead (an [[endpoints]] entry with path = \"api\"), which does not share your plan's limits. You can keep every bridged job manual with [bridge.jobs].";
 
+/// The closing line of a run without a terminal (`specs/154` §4.2, erratum E1): `[bridge]` is pinned, so the reference it wrote is
+/// served only once the operator ratifies it, and a reference ratified before keeps serving until then.
+pub const FROM_FLAGS_CLOSING: &str = "The bridge serves this reference only after you ratify it: run /ratify in the console. Until then the bridge keeps the settings you ratified before, if any.";
+
 /// One CLI the command can set up.
 pub struct Target {
     pub cli: &'static str,
-    /// The keychain account (service `delphi`).
+    /// The keychain account the setup's accounts start with (service `delphi`): each attempt stores under `<entry>-<8 hex>`.
     pub entry: &'static str,
     pub reference: &'static str,
     pub notice: &'static str,
@@ -133,6 +141,61 @@ fn write_reference(doc: &mut DocumentMut, cli: &str, reference: &str, probed: Op
     }
 }
 
+/// Steps 7 and 8 of the flow at a terminal (`specs/154` §4.2): write `config.toml`, then ratify `config.toml#access` at the pin step 3
+/// computed. [`STEPS`] are the real ones; tests inject their own.
+pub struct Steps<'a> {
+    /// Step 7: `config.toml` (the path) gets these bytes.
+    pub write: &'a dyn Fn(&Path, &str) -> Result<(), String>,
+    /// Step 8: the ratification of `config.toml#access` at this pin, never a fresh hash.
+    pub apply: &'a dyn Fn(&Path, &Path, &str) -> Result<String, String>,
+}
+
+/// Step 7 as it runs: the workspace folder made if it is missing, the bytes in a `0600` temp file there, `fsync`, `rename`
+/// (`registry_lock::write_config`, which refuses a symbolic link).
+pub fn write_step(path: &Path, text: &str) -> Result<(), String> {
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir).map_err(|e| format!("creating {}: {e}", dir.display()))?;
+    }
+    delphi_core::registry_lock::write_config(path, text)
+}
+
+/// Step 8 as it runs: `ratify::apply` of `config.toml#access` at `pin`. It takes ratify's own guard; the caller holds the config lock.
+pub fn apply_step(home: &Path, ws_dir: &Path, pin: &str) -> Result<String, String> {
+    use delphi_engine::ratify;
+    ratify::apply(home, ws_dir, &format!("ws:{}", ratify::CONFIG_KEY), pin).map_err(|e| e.to_string())
+}
+
+/// The real steps 7 and 8.
+pub const STEPS: Steps<'static> = Steps { write: &write_step, apply: &apply_step };
+
+/// `config.toml`'s bytes, or `None` when there is no file. A symbolic link, or a file that cannot be read, is an error.
+fn read_config(path: &Path) -> Result<Option<String>> {
+    match std::fs::symlink_metadata(path) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        _ => delphi_core::registry_lock::read_config(path).map(Some).map_err(|e| anyhow!(e)),
+    }
+}
+
+/// A keychain account for this attempt alone: `<entry>-<8 hex>` (`bridge-<cli>-<8 hex>`), from the system's randomness.
+fn fresh_account(entry: &str) -> Result<String> {
+    use std::io::Read;
+    let mut b = [0u8; 4];
+    std::fs::File::open("/dev/urandom").and_then(|mut f| f.read_exact(&mut b)).map_err(|e| anyhow!("no randomness for a keychain account name: {e}; nothing was stored or written"))?;
+    Ok(format!("{entry}-{:02x}{:02x}{:02x}{:02x}", b[0], b[1], b[2], b[3]))
+}
+
+/// The keychain account a ratified `[bridge.<cli>] credential` names, when it is one this command made (`<entry>…`).
+fn ratified_account(copy: &str, t: &Target) -> Option<String> {
+    let v: toml::Value = toml::from_str(copy).ok()?;
+    let r = v.get("bridge")?.get(t.cli)?.get("credential")?.as_str()?;
+    r.strip_prefix("keychain:").filter(|a| a.starts_with(t.entry)).map(String::from)
+}
+
+/// Said when another change to `config.toml` waits for `/ratify`: nothing is asked, stored or written.
+fn say_dirty(ui: &mut dyn Ui, why: &str) {
+    ui.say(&format!("\n{why}. Review it with /ratify in the console first, then run this again. Nothing was stored or written."));
+}
+
 /// Show the configuration change and ratify it on the operator's yes. Without a terminal nothing is ratified.
 fn ratify(ui: &mut dyn Ui, home: &Path, ws_dir: &Path, ask: bool) -> bool {
     use delphi_engine::ratify;
@@ -165,35 +228,35 @@ pub fn run(ui: &mut dyn Ui, env: &dyn Env, resolve: &dyn Fn(&str) -> Option<Secr
     run_for(&CLAUDE, ui, env, resolve, test, o)
 }
 
-/// The flow for `t`'s CLI.
+/// The flow for `t`'s CLI, with the real steps 7 and 8.
 pub fn run_for(t: &Target, ui: &mut dyn Ui, env: &dyn Env, resolve: &dyn Fn(&str) -> Option<Secret>, test: Option<Tester>, o: &Opts) -> Result<Outcome> {
+    run_with(t, ui, env, resolve, test, o, &STEPS)
+}
+
+/// The flow for `t`'s CLI with the given steps 7 and 8. At a terminal it ratifies first ([`at_terminal`]); without one (`from_flags`)
+/// it takes a reference, tests it, writes it and does not ratify, as before the erratum.
+pub fn run_with(t: &Target, ui: &mut dyn Ui, env: &dyn Env, resolve: &dyn Fn(&str) -> Option<Secret>, test: Option<Tester>, o: &Opts, steps: &Steps) -> Result<Outcome> {
     ui.say(&format!("Delphi bridge setup: {}\n", t.cli));
     ui.say(t.notice);
+    if !o.from_flags {
+        return at_terminal(t, ui, env, resolve, test, o, steps);
+    }
     let cfg_path = o.ws_dir.join("config.toml");
     let text = std::fs::read_to_string(&cfg_path).map_err(|e| anyhow!("{}: {}", cfg_path.display(), e))?;
     let mut doc: DocumentMut = text.parse().map_err(|e| anyhow!("config.toml is not valid TOML: {}", e))?;
 
-    // 1. The token: a reference from a flag, or typed here, hidden.
+    // 1. The token: a reference from a flag (no terminal, so never a token typed or passed).
     let mut out = Outcome::default();
-    let (reference, token, typed) = if let Some(c) = &o.credential {
+    let (reference, token) = if let Some(c) = &o.credential {
         match CredentialRef::parse(c) {
             Ok(CredentialRef::Env(_)) | Ok(CredentialRef::Keychain(_)) | Ok(CredentialRef::Command(_)) => {}
             Ok(_) => bail!("--credential takes a reference to where the token is kept: keychain:name, env:NAME or command:[...]"),
             // The value is not repeated: what was passed may be the token itself.
             Err(_) => bail!("--credential takes a reference such as {}, never the token itself", t.reference),
         }
-        (c.clone(), resolve(c), false)
-    } else if o.from_flags {
-        bail!("without a terminal, pass --credential with a reference to where the token is kept (never the token itself)\n{USAGE}");
+        (c.clone(), resolve(c))
     } else {
-        ui.say(&format!("\n{}", t.make_token));
-        let typed = ui.secret("Paste the token here (it is not shown)");
-        let typed = typed.trim();
-        if let Some(why) = (t.not_a_token)(typed) {
-            ui.say(&format!("  {why}; nothing was saved."));
-            return Ok(out);
-        }
-        (t.reference.to_string(), Some(Secret::new(typed.to_string(), None)), true)
+        bail!("without a terminal, pass --credential with a reference to where the token is kept (never the token itself)\n{USAGE}");
     };
 
     // 2. The test through the bridge's own launch (for copilot, the probe). A token typed here is tested before it is stored.
@@ -221,15 +284,7 @@ pub fn run_for(t: &Target, ui: &mut dyn Ui, env: &dyn Env, resolve: &dyn Fn(&str
         ui.say("\nNo probe (--no-test): copilot stays ineligible for single calls until its probe passes; run this command again without --no-test.");
     }
 
-    // 3. The token in the keychain, never in a file.
-    if typed {
-        let secret = token.as_ref().expect("typed");
-        env.secret_set(t.entry, secret.expose()).map_err(|e| anyhow!("could not store the token in your keychain: {}", e))?;
-        out.stored = true;
-        ui.say(&format!("  The token is stored in your keychain (service delphi, account {}), not in config.toml.", t.entry));
-    }
-
-    // 4. The reference in config.toml, checked by the daemon's own parser before it is saved.
+    // 3. The reference in config.toml, checked by the daemon's own parser before it is saved.
     // Written under the registry locks into a fresh read of the file: only `[bridge.<cli>]` comes from the copy read before the
     // questions, so a relink or another writer in the meantime keeps its change (`specs/058` §23.2 R6, red-team P2-1).
     write_reference(&mut doc, t.cli, &reference, out.probed.as_deref());
@@ -243,15 +298,206 @@ pub fn run_for(t: &Target, ui: &mut dyn Ui, env: &dyn Env, resolve: &dyn Fn(&str
     }
     out.reference = Some(reference);
 
-    // 5. The change, for the operator to ratify.
-    // Nothing pending reads as ratified at a terminal; from flags nothing is ratified, whatever is pending.
-    out.ratified = ratify(ui, &o.home, &o.ws_dir, !o.from_flags) && !o.from_flags;
+    // 4. The change, shown; from flags nothing is ratified, whatever is pending.
+    ratify(ui, &o.home, &o.ws_dir, false);
     let test = match out.test_ok {
         Some(true) => "worked",
         Some(false) => "failed",
         None => "not run",
     };
     ui.say(&format!("\nDone. {}: {test}. {}", if t.cli == "copilot" { "Probe" } else { "Test call" }, if out.ratified { "Ratified." } else { "Not ratified yet." }));
+    ui.say(FROM_FLAGS_CLOSING);
+    Ok(out)
+}
+
+/// The flow at a terminal (`specs/154` §4.2, erratum E1): ratify first. (0) `config.toml` must be clean, (1) the token, (2) the
+/// test call, (3) the change built once and shown, (4) the operator's yes, (5) the re-check under the config lock, (6) the token
+/// under a fresh keychain account, (7) the config written, (8) the ratification applied at the pin of step 3. Steps 0-4 write
+/// nothing; a failure in step 7 or 8 puts `config.toml` and the keychain back.
+fn at_terminal(t: &Target, ui: &mut dyn Ui, env: &dyn Env, resolve: &dyn Fn(&str) -> Option<Secret>, test: Option<Tester>, o: &Opts, steps: &Steps) -> Result<Outcome> {
+    use delphi_core::lock::{access_blocks, hash};
+    use delphi_engine::ratify;
+    let mut out = Outcome::default();
+    let cfg_path = o.ws_dir.join("config.toml");
+    let unreadable = |e: String| anyhow!("{e}; nothing was stored or written");
+
+    // 0. Clean, before any token is asked for or any test call spent.
+    let first = read_config(&cfg_path)?;
+    if let Some(why) = ratify::config_state(&o.home, &o.ws_dir, first.as_deref()).map_err(unreadable)?.pending {
+        say_dirty(ui, why);
+        return Ok(out);
+    }
+
+    // 1. The token: typed here, hidden, or named by a reference.
+    let (given, token) = if let Some(c) = &o.credential {
+        let parsed = match CredentialRef::parse(c) {
+            Ok(r @ (CredentialRef::Env(_) | CredentialRef::Keychain(_) | CredentialRef::Command(_))) => r,
+            Ok(_) => bail!("--credential takes a reference to where the token is kept: keychain:name, env:NAME or command:[...]"),
+            Err(_) => bail!("--credential takes a reference such as {}, never the token itself", t.reference),
+        };
+        // A `command:` reference runs a program: shown, and run for the test call only on the operator's yes.
+        if matches!(parsed, CredentialRef::Command(_)) && test.is_some() {
+            ui.say(&format!("\nThe reference runs a program to read the token: {}", delphi_core::xenia_action::escape(c.as_bytes())));
+            if !ui.yes_no("Run it now for the test call?", false) {
+                ui.say("  Not run. Nothing was stored or written.");
+                return Ok(out);
+            }
+        }
+        (Some(c.clone()), if test.is_some() { resolve(c) } else { None })
+    } else {
+        ui.say(&format!("\n{}", t.make_token));
+        let typed = ui.secret("Paste the token here (it is not shown)");
+        let typed = typed.trim();
+        if let Some(why) = (t.not_a_token)(typed) {
+            ui.say(&format!("  {why}; nothing was saved."));
+            return Ok(out);
+        }
+        (None, Some(Secret::new(typed.to_string(), None)))
+    };
+    let typed = given.is_none();
+
+    // 2. The test through the bridge's own launch (for copilot, the probe). The token lives only in memory for it.
+    if let Some(test) = test {
+        let Some(token) = token.as_ref() else {
+            ui.say(&format!("  ✗ test: `{}` names no token that can be read; nothing was written.", given.as_deref().unwrap_or_default()));
+            out.test_ok = Some(false);
+            return Ok(out);
+        };
+        ui.say(if t.cli == "copilot" { "\nThe probe: three calls through the bridge (a few of your plan's requests)…" } else { "\nOne test call (a few thousand tokens of your quota)…" });
+        match test(token) {
+            Ok(passed) => {
+                ui.say(&format!("  ✓ {}", passed.summary));
+                out.test_ok = Some(true);
+                out.probed = passed.probed;
+            }
+            Err(why) => {
+                ui.say(&format!("  ✗ {why}"));
+                ui.say("  The token was not stored and config.toml was not changed.");
+                out.test_ok = Some(false);
+                return Ok(out);
+            }
+        }
+    } else if t.cli == "copilot" {
+        ui.say("\nNo probe (--no-test): copilot stays ineligible for single calls until its probe passes; run this command again without --no-test.");
+    }
+
+    // 3. One read, one buffer: the bytes shown are the bytes written and pinned.
+    let before = read_config(&cfg_path)?;
+    let state = ratify::config_state(&o.home, &o.ws_dir, before.as_deref()).map_err(unreadable)?;
+    if let Some(why) = state.pending {
+        say_dirty(ui, why);
+        return Ok(out);
+    }
+    let account = if typed { Some(fresh_account(t.entry)?) } else { None };
+    let reference = account.as_ref().map(|a| format!("keychain:{a}")).or(given).expect("a token typed or a reference given");
+    let mut doc: DocumentMut = before.as_deref().unwrap_or("").parse().map_err(|e| anyhow!("config.toml is not valid TOML: {}", e))?;
+    write_reference(&mut doc, t.cli, &reference, out.probed.as_deref());
+    let after = doc.to_string();
+    delphi_adapter::config::Config::parse(&after).map_err(|e| anyhow!("the change would not parse: {}; nothing was stored or written", e.join("; ")))?;
+    let projection = access_blocks(&after);
+    let pin = hash(projection.as_bytes());
+    if state.pin.as_deref() == Some(pin.as_str()) {
+        ui.say(&format!("\n[bridge.{}] already names `{reference}` and it is ratified: nothing to change. Nothing was stored or written.", t.cli));
+        out.reference = Some(reference);
+        out.ratified = true;
+        return Ok(out);
+    }
+    let old_account = ratified_account(&state.copy, t).filter(|a| Some(a) != account.as_ref());
+    ui.say(&format!(
+        "\nThis is what you are about to trust (the ratified settings of config.toml, before and after):\n{}",
+        delphi_core::xenia_action::escape(ratify::line_diff(&state.copy, &projection).as_bytes())
+    ));
+    if let Some(a) = &account {
+        ui.say(&format!("  The token goes to your keychain under a new account, {a} (service delphi); config.toml names it, never the token."));
+    }
+
+    // 4. The operator's yes. Default no: an empty line or the end of input stores and writes nothing.
+    if !ui.yes_no("Ratify this (the bridge may then serve single model calls with this token)?", false) {
+        ui.say("  Not ratified. Nothing was stored or written; config.toml is as it was.");
+        return Ok(out);
+    }
+
+    // 5. The re-check, first without and then under the config lock (no lock was held across the questions).
+    let changed = |ui: &mut dyn Ui| ui.say("  config.toml or its ratification changed while you were answering. Nothing was stored or written; run this again.");
+    if read_config(&cfg_path)? != before {
+        changed(ui);
+        return Ok(out);
+    }
+    let _config_lock = delphi_core::registry_lock::lock_registries(&o.ws_dir).map_err(|e| anyhow!("{e}; nothing was stored or written"))?;
+    let now = read_config(&cfg_path)?;
+    let again = ratify::config_state(&o.home, &o.ws_dir, now.as_deref()).map_err(unreadable)?;
+    if now != before || again.pin != state.pin || again.pending.is_some() {
+        changed(ui);
+        return Ok(out);
+    }
+
+    // 6. Only when a token was typed: it goes under the fresh account, which must not exist yet.
+    if let (Some(a), Some(token)) = (&account, &token) {
+        match env.secret_get(a) {
+            Err(e) => bail!("could not read your keychain ({e}); nothing was stored or written"),
+            Ok(Some(_)) => bail!("your keychain already holds an entry under account {a}; nothing was stored or written. Run this again"),
+            Ok(None) => {}
+        }
+        if let Err(e) = env.secret_set(a, token.expose()) {
+            // The store may have written before it failed: read back, and delete only what a read shows is there.
+            let left = match env.secret_get(a) {
+                Ok(None) => format!("your keychain holds nothing under account {a}"),
+                Ok(Some(_)) => match env.secret_delete(a) {
+                    Ok(()) => format!("the entry it left under account {a} was deleted"),
+                    Err(d) => format!("your keychain may hold a token under account {a} (deleting it failed: {d})"),
+                },
+                Err(r) => format!("your keychain may hold a token under account {a} (reading it back failed: {r})"),
+            };
+            bail!("could not store the token in your keychain: {e}. config.toml was not changed; {left}");
+        }
+        out.stored = true;
+    }
+
+    // 7 and 8. The bytes of step 3, then the ratification at the pin of step 3.
+    let done = (steps.write)(&cfg_path, &after).map_err(|e| format!("writing config.toml failed: {e}")).and_then(|()| (steps.apply)(&o.home, &o.ws_dir, &pin).map_err(|e| format!("ratifying the change failed: {e}")));
+    if let Err(first) = done {
+        // Still under the lock: config.toml back to the bytes of step 3, the fresh account's entry deleted.
+        let config = match &before {
+            Some(b) => write_step(&cfg_path, b).map(|()| "config.toml is back as it was".to_string()),
+            None => match std::fs::remove_file(&cfg_path) {
+                Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e.to_string()),
+                _ => Ok("config.toml is removed again (there was none before)".to_string()),
+            },
+        }
+        .unwrap_or_else(|e| format!("putting config.toml back failed ({e}): it may hold the unratified change, which is not served"));
+        let keychain = match &account {
+            None => "nothing was stored in your keychain".to_string(),
+            Some(a) => match env.secret_delete(a) {
+                Ok(()) => {
+                    out.stored = false;
+                    format!("the new token under account {a} was deleted")
+                }
+                Err(e) => format!("your keychain still holds the new token under account {a} (deleting it failed: {e}); no setting names it"),
+            },
+        };
+        let earlier = old_account.as_ref().map(|a| format!("; the earlier token under account {a} was not touched")).unwrap_or_default();
+        bail!("{first}. Nothing was ratified: {config}; {keychain}{earlier}");
+    }
+    out.ratified = true;
+    ui.say(&format!("  [bridge.{}] credential = \"{reference}\"", t.cli));
+    if let Some(f) = &out.probed {
+        ui.say(&format!("  [bridge.copilot] probed = \"{f}\" (the program whose probe passed)"));
+    }
+    ui.say("  Ratified.");
+    out.reference = Some(reference);
+    // The earlier account: no ratified setting names it now. A failure is said, not undone.
+    if let Some(a) = old_account {
+        match env.secret_delete(&a) {
+            Ok(()) => ui.say(&format!("  The earlier token (account {a}) was deleted from your keychain.")),
+            Err(e) => ui.say(&format!("  The earlier token under account {a} could not be deleted ({e}); nothing names it now, so it is unused.")),
+        }
+    }
+    let test = match out.test_ok {
+        Some(true) => "worked",
+        Some(false) => "failed",
+        None => "not run",
+    };
+    ui.say(&format!("\nDone. {}: {test}. Ratified.", if t.cli == "copilot" { "Probe" } else { "Test call" }));
     Ok(out)
 }
 
@@ -747,6 +993,13 @@ mod tests {
             self.stored.borrow_mut().push((name.into(), secret.into()));
             Ok(())
         }
+        fn secret_get(&self, name: &str) -> Result<Option<String>, String> {
+            Ok(self.stored.borrow().iter().find(|(n, _)| n == name).map(|(_, v)| v.clone()))
+        }
+        fn secret_delete(&self, name: &str) -> Result<(), String> {
+            self.stored.borrow_mut().retain(|(n, _)| n != name);
+            Ok(())
+        }
         fn http_get(&self, _: &str, _: &[(&str, &str)]) -> Result<(u16, String), String> {
             Err("no network in a test".into())
         }
@@ -762,8 +1015,8 @@ mod tests {
         fn say(&mut self, text: &str) {
             self.said.push(text.to_string());
         }
-        fn yes_no(&mut self, _: &str, default: bool) -> bool {
-            default
+        fn yes_no(&mut self, q: &str, default: bool) -> bool {
+            q.starts_with("Ratify this") || default
         }
         fn line(&mut self, _: &str, default: &str) -> String {
             default.to_string()
@@ -775,12 +1028,10 @@ mod tests {
         fn open_url(&mut self, _: &str) {}
     }
 
+    /// A home made by `init` whose `config.toml` holds a comment and one live setting, ratified (the flow at a terminal needs a
+    /// clean config).
     fn workspace() -> (tempfile::TempDir, Opts) {
-        let d = tempfile::tempdir().unwrap();
-        let ws = d.path().join("workspaces/w");
-        std::fs::create_dir_all(&ws).unwrap();
-        std::fs::write(ws.join("config.toml"), "# my settings\n[routing]\nsingle_call_harness = \"auto\"\n").unwrap();
-        let o = Opts { home: d.path().to_path_buf(), ws_dir: ws, credential: None, from_flags: false };
+        let (d, o) = ratified(Some("# my settings\n[routing]\nsingle_call_harness = \"auto\"\n"));
         (d, o)
     }
 
@@ -795,7 +1046,7 @@ mod tests {
     const PAT: &str = "github_pat_11FIXTURE0000_bridgecopilot0001";
 
     // Slice C, AC-10: copilot is written eligible only by a probe that passed: the token typed is the one probed, it is kept under
-    // `bridge-copilot`, and the reference and the probed program's fingerprint are written; a probe that fails stores nothing and
+    // a fresh `bridge-copilot-<hex>` account (`specs/154` §4.2), and the reference and the probed program's fingerprint are written; a probe that fails stores nothing and
     // writes nothing; a classic token is refused before anything is run; `--no-test` writes the reference and no probe, so the CLI
     // stays ineligible.
     #[test]
@@ -809,14 +1060,16 @@ mod tests {
         };
         let mut ui = Script { secret: PAT.into(), ..Default::default() };
         let out = run_for(&COPILOT, &mut ui, &kc, &no_resolve, Some(&probe), &o).unwrap();
-        assert_eq!((out.reference.as_deref(), out.test_ok, out.stored, out.probed.as_deref()), (Some("keychain:bridge-copilot"), Some(true), true, Some("0123456789abcdef")));
+        let reference = out.reference.clone().unwrap();
+        let account = reference.strip_prefix("keychain:bridge-copilot-").map(|h| format!("bridge-copilot-{h}")).expect("a fresh copilot account");
+        assert_eq!((out.test_ok, out.stored, out.ratified, out.probed.as_deref()), (Some(true), true, true, Some("0123456789abcdef")));
         assert_eq!(seen.borrow().as_slice(), [PAT.to_string()]);
-        assert_eq!(kc.stored.borrow().as_slice(), [("bridge-copilot".to_string(), PAT.to_string())]);
+        assert_eq!(kc.stored.borrow().as_slice(), [(account, PAT.to_string())]);
         assert_eq!(ui.said[1], COPILOT_QUOTA_NOTICE);
         assert!(ui.said.iter().any(|s| s.contains("Copilot Requests")));
         let cfg = std::fs::read_to_string(o.ws_dir.join("config.toml")).unwrap();
         let parsed = delphi_adapter::config::Config::parse(&cfg).unwrap();
-        assert_eq!((parsed.bridge.copilot_credential.as_deref(), parsed.bridge.copilot_probed.as_deref(), parsed.bridge.claude_credential.as_deref()), (Some("keychain:bridge-copilot"), Some("0123456789abcdef"), None));
+        assert_eq!((parsed.bridge.copilot_credential.as_deref(), parsed.bridge.copilot_probed.as_deref(), parsed.bridge.claude_credential.as_deref()), (Some(reference.as_str()), Some("0123456789abcdef"), None));
         assert!(!cfg.contains(PAT) && !ui.said.join("
 ").contains(PAT));
 
@@ -843,6 +1096,43 @@ mod tests {
         assert_eq!((out.reference.as_deref(), out.probed), (Some("env:BRIDGE_COPILOT"), None));
         let parsed = delphi_adapter::config::Config::parse(&std::fs::read_to_string(o.ws_dir.join("config.toml")).unwrap()).unwrap();
         assert_eq!((parsed.bridge.copilot_credential.as_deref(), parsed.bridge.copilot_probed), (Some("env:BRIDGE_COPILOT"), None));
+    }
+
+    // specs/154 AC-S1c "Bridge keys pinned (B1)" and "`from_flags`": without a terminal the flow writes the same bytes as before
+    // the erratum and prints the same outcome plus one closing line; the reference it wrote is not served until `/ratify`, and the
+    // reference ratified before keeps serving until then.
+    #[test]
+    fn spec_154_ac_s1c_from_flags_writes_the_same_bytes_and_leaves_the_reference_unserved_until_ratify() {
+        let d = tempfile::tempdir().unwrap();
+        let home = d.path().join("home");
+        let ws = crate::home::init(&crate::home::InitOptions { home: home.clone(), workspace: "w".into(), projects: vec![], theme: "greek".into() }).unwrap().dir;
+        let cfg = ws.join("config.toml");
+        let before = format!("{}[bridge.claude]\ncredential = \"keychain:bridge-claude-00000001\"\n", std::fs::read_to_string(&cfg).unwrap());
+        std::fs::write(&cfg, &before).unwrap();
+        for p in delphi_engine::ratify::list(&home, &ws).into_iter().filter(|p| p.logical.starts_with("config.toml")) {
+            delphi_engine::ratify::apply(&home, &ws, &p.id, p.live_blake3.as_deref().unwrap()).unwrap();
+        }
+        let o = Opts { home: home.clone(), ws_dir: ws.clone(), credential: Some("env:BRIDGE_TOKEN".into()), from_flags: true };
+        let resolve = |c: &str| (c == "env:BRIDGE_TOKEN").then(|| Secret::new(TOKEN.into(), None));
+        let ok = |_: &Secret| Ok(passed());
+        let mut ui = Script::default();
+        let out = run(&mut ui, &Keychain::default(), &resolve, Some(&ok), &o).unwrap();
+        assert_eq!((out.reference.as_deref(), out.test_ok, out.stored, out.ratified), (Some("env:BRIDGE_TOKEN"), Some(true), false, false));
+        // The bytes: exactly the reference replaced, as before the erratum.
+        assert_eq!(std::fs::read_to_string(&cfg).unwrap(), before.replace("keychain:bridge-claude-00000001", "env:BRIDGE_TOKEN"));
+        // The outcome as before, plus one closing line.
+        assert!(ui.said.iter().any(|l| l.contains("Not ratified: that is yours to do")), "{:?}", ui.said);
+        assert!(ui.said.iter().rev().nth(1).unwrap().contains("Done. Test call: worked. Not ratified yet."), "{:?}", ui.said);
+        assert_eq!(ui.said.last().map(String::as_str), Some(FROM_FLAGS_CLOSING));
+        // Served: still the reference ratified before, until the operator ratifies.
+        let served = |ws: &Path| {
+            let live = std::fs::read_to_string(ws.join("config.toml")).unwrap();
+            delphi_adapter::config::Config::parse(&delphi_engine::boot::effective_config(ws, &live).unwrap().0).unwrap().bridge.claude_credential
+        };
+        assert_eq!(served(&ws).as_deref(), Some("keychain:bridge-claude-00000001"));
+        let p = delphi_engine::ratify::list(&home, &ws).into_iter().find(|p| p.logical.starts_with("config.toml")).expect("a pending proposal");
+        delphi_engine::ratify::apply(&home, &ws, &p.id, p.live_blake3.as_deref().unwrap()).unwrap();
+        assert_eq!(served(&ws).as_deref(), Some("env:BRIDGE_TOKEN"), "served after /ratify");
     }
 
     // AC-19: the confirmation passes only at a terminal, outside a seat, with the exact word; a wrong word, no answer, no terminal or
@@ -881,20 +1171,24 @@ mod tests {
             Ok(passed())
         };
         let out = run(&mut ui, &kc, &no_resolve, Some(&test), &o).unwrap();
-        assert_eq!((out.reference.as_deref(), out.test_ok, out.stored), (Some(REFERENCE), Some(true), true));
+        let reference = out.reference.clone().unwrap();
+        let account = reference.strip_prefix("keychain:").unwrap().to_string();
+        assert!(account.starts_with(&format!("{ENTRY}-")), "a fresh account: {account}");
+        assert_eq!((out.test_ok, out.stored, out.ratified), (Some(true), true, true));
         assert_eq!(seen.borrow().as_slice(), [TOKEN.to_string()], "the typed token is the one tested");
-        assert_eq!(kc.stored.borrow().as_slice(), [(ENTRY.to_string(), TOKEN.to_string())]);
+        assert_eq!(kc.stored.borrow().as_slice(), [(account, TOKEN.to_string())]);
         assert_eq!(ui.said[1], QUOTA_NOTICE, "the notice comes before the token is asked for");
         assert!(ui.said.iter().any(|s| s.contains("claude setup-token")));
         let cfg = std::fs::read_to_string(o.ws_dir.join("config.toml")).unwrap();
         assert!(cfg.starts_with("# my settings\n[routing]\nsingle_call_harness = \"auto\"\n"), "{cfg}");
         let parsed = delphi_adapter::config::Config::parse(&cfg).unwrap();
-        assert_eq!(parsed.bridge.claude_credential.as_deref(), Some(REFERENCE));
+        assert_eq!(parsed.bridge.claude_credential.as_deref(), Some(reference.as_str()));
         assert!(!cfg.contains(TOKEN) && !ui.said.join("\n").contains(TOKEN), "the token is in no file and on no screen");
     }
 
     /// specs/058 A11 S2 (red-team P2-1): a relink that lands between setup's read of `config.toml` and its write keeps its project
-    /// list: setup merges only `[bridge.<cli>]` into a fresh read, under the registry locks, so the two registries still agree.
+    /// list: setup builds its change from a read made after the test call (`specs/154` §4.2 step 3) and checks it again under the
+    /// registry locks before writing, so the two registries still agree.
     #[test]
     fn a_relink_between_setups_read_and_its_write_keeps_the_project_list() {
         let d = tempfile::tempdir().unwrap();
@@ -914,12 +1208,13 @@ mod tests {
             Ok(passed())
         };
         let out = run(&mut ui, &kc, &no_resolve, Some(&test), &o).unwrap();
-        assert_eq!(out.reference.as_deref(), Some(REFERENCE));
+        let reference = out.reference.clone().expect("written");
+        assert!(out.ratified && reference.starts_with(&format!("keychain:{ENTRY}-")), "{:?}", ui.said);
         assert!(crate::home::projects(&ws).contains(&new), "config.toml still lists the new root");
         assert!(!crate::home::projects(&ws).contains(&rec.root), "and not the old one");
         assert_eq!(crate::home::project_records(&ws).unwrap()[0].root, new);
         let cfg = std::fs::read_to_string(ws.join("config.toml")).unwrap();
-        assert_eq!(delphi_adapter::config::Config::parse(&cfg).unwrap().bridge.claude_credential.as_deref(), Some(REFERENCE));
+        assert_eq!(delphi_adapter::config::Config::parse(&cfg).unwrap().bridge.claude_credential.as_deref(), Some(reference.as_str()));
     }
 
     // A token the test call refuses is not stored and nothing is written; something that is not a token is not even tested.
@@ -969,5 +1264,494 @@ mod tests {
         o2.credential = o.credential.clone();
         let out = run(&mut ui, &kc, &resolve, Some(&ok), &o2).unwrap();
         assert_eq!((out.reference, out.test_ok), (None, Some(false)));
+    }
+
+    // ── specs/154 S1: ratify first (erratum E1, AC-S1b and AC-S1c) ─────────────────────────────────────────────────────────────
+
+    use std::collections::BTreeMap;
+    use std::rc::Rc;
+
+    const OLD: &str = "sk-ant-oat01-fixture-earlier-token-00001";
+    const OLD_ACCOUNT: &str = "bridge-claude-00000001";
+    const ASK_RATIFY: &str = "Ratify this";
+
+    type Log = Rc<RefCell<Vec<String>>>;
+    type Hook = RefCell<Option<Box<dyn FnOnce()>>>;
+
+    /// The recording fake keychain: every call is logged in order (in the log the `Ui` shares), and any one can be made to fail.
+    #[derive(Default)]
+    struct Recorder {
+        log: Log,
+        store: RefCell<BTreeMap<String, String>>,
+        fail_get: bool,
+        /// `secret_set` writes, then returns an error.
+        set_writes_then_fails: bool,
+        /// After a failed `secret_set`, reading back fails too.
+        reread_fails: bool,
+        /// Run inside `secret_set`, before it stores.
+        inside_set: Hook,
+        inside_delete: Hook,
+    }
+    impl Recorder {
+        fn holding(entries: &[(&str, &str)]) -> Recorder {
+            let r = Recorder::default();
+            r.store.borrow_mut().extend(entries.iter().map(|(k, v)| (k.to_string(), v.to_string())));
+            r
+        }
+        fn calls(&self) -> Vec<String> {
+            self.log.borrow().iter().filter(|l| l.starts_with("secret_")).cloned().collect()
+        }
+    }
+    impl Env for Recorder {
+        fn run(&self, _: &str, _: &[&str]) -> Option<(i32, String)> {
+            None
+        }
+        fn run_tty(&self, _: &str, _: &[&str]) -> bool {
+            false
+        }
+        fn http_get(&self, _: &str, _: &[(&str, &str)]) -> Result<(u16, String), String> {
+            Err("no network in a test".into())
+        }
+        fn secret_get(&self, name: &str) -> Result<Option<String>, String> {
+            let failed_set = self.log.borrow().iter().any(|l| l.starts_with("secret_set"));
+            self.log.borrow_mut().push(format!("secret_get {name}"));
+            if self.fail_get || (self.reread_fails && failed_set) {
+                return Err("the keychain is locked".into());
+            }
+            Ok(self.store.borrow().get(name).cloned())
+        }
+        fn secret_set(&self, name: &str, secret: &str) -> Result<(), String> {
+            self.log.borrow_mut().push(format!("secret_set {name}"));
+            if let Some(f) = self.inside_set.borrow_mut().take() {
+                f();
+            }
+            self.store.borrow_mut().insert(name.into(), secret.into());
+            if self.set_writes_then_fails {
+                return Err("the keychain answered with an error".into());
+            }
+            Ok(())
+        }
+        fn secret_delete(&self, name: &str) -> Result<(), String> {
+            self.log.borrow_mut().push(format!("secret_delete {name}"));
+            if let Some(f) = self.inside_delete.borrow_mut().take() {
+                f();
+            }
+            self.store.borrow_mut().remove(name);
+            Ok(())
+        }
+    }
+
+    #[derive(Clone, Copy, PartialEq)]
+    enum Answer {
+        Yes,
+        No,
+        /// An empty line or the end of input: the question's default.
+        Default,
+        /// The prompt is interrupted.
+        Interrupt,
+    }
+
+    /// The scripted `Ui`: the token, an answer per question prefix (else the default), and a hook run inside the ratify question
+    /// just before it answers. Questions are logged in the shared log.
+    struct Asks {
+        log: Log,
+        secret: String,
+        answers: Vec<(&'static str, Answer)>,
+        before_answer: Option<Box<dyn FnOnce()>>,
+        said: Vec<String>,
+        secrets_asked: usize,
+    }
+    impl Asks {
+        fn new(log: &Log, answer: Answer) -> Asks {
+            Asks { log: log.clone(), secret: TOKEN.into(), answers: vec![(ASK_RATIFY, answer)], before_answer: None, said: Vec::new(), secrets_asked: 0 }
+        }
+        fn asked(&self, prefix: &str) -> bool {
+            self.log.borrow().iter().any(|l| l.starts_with(&format!("ask {prefix}")))
+        }
+    }
+    impl Ui for Asks {
+        fn say(&mut self, text: &str) {
+            self.said.push(text.to_string());
+        }
+        fn yes_no(&mut self, q: &str, default: bool) -> bool {
+            self.log.borrow_mut().push(format!("ask {q}"));
+            if q.starts_with(ASK_RATIFY) {
+                if let Some(f) = self.before_answer.take() {
+                    f();
+                }
+            }
+            match self.answers.iter().find(|(p, _)| q.starts_with(p)).map(|(_, a)| *a).unwrap_or(Answer::Default) {
+                Answer::Yes => true,
+                Answer::No => false,
+                Answer::Default => default,
+                Answer::Interrupt => panic!("interrupted"),
+            }
+        }
+        fn line(&mut self, _: &str, default: &str) -> String {
+            default.to_string()
+        }
+        fn secret(&mut self, _: &str) -> String {
+            self.secrets_asked += 1;
+            self.secret.clone()
+        }
+        fn open_url(&mut self, _: &str) {}
+    }
+
+    const CLAUDE_ONLY: &str = "[models.claude]\nfast = \"haiku\"\nworkhorse = \"sonnet\"\nfrontier = \"opus\"\n[[endpoints]]\nid = \"claude-sub\"\nfamily = \"claude\"\npath = \"harness\"\nharness = \"claude\"\ncredential = \"harness-login\"\ncost_model = \"subscription\"\n[access]\nallowed_endpoints = [\"claude-sub\"]\n";
+
+    /// A home made by `init` whose `config.toml` is `config` and ratified (`None`: no `config.toml` and nothing pinned for it).
+    fn ratified(config: Option<&str>) -> (tempfile::TempDir, Opts) {
+        let d = tempfile::tempdir().unwrap();
+        let home = d.path().join("home");
+        let ws = crate::home::init(&crate::home::InitOptions { home: home.clone(), workspace: "w".into(), projects: vec![], theme: "greek".into() }).unwrap().dir;
+        match config {
+            Some(c) => {
+                std::fs::write(ws.join("config.toml"), c).unwrap();
+                ratify_all(&home, &ws);
+            }
+            None => {
+                std::fs::remove_file(ws.join("config.toml")).unwrap();
+                let lock_path = ws.join("local/ratified.lock");
+                let mut l = delphi_core::lock::read(&lock_path).unwrap();
+                l.files.remove(delphi_core::lock::CONFIG_KEY);
+                delphi_core::lock::write(&lock_path, &l).unwrap();
+                let _ = std::fs::remove_file(ws.join("local/ratified").join(delphi_core::lock::CONFIG_COPY));
+            }
+        }
+        (d, Opts { home, ws_dir: ws, credential: None, from_flags: false })
+    }
+
+    fn ratify_all(home: &Path, ws: &Path) {
+        for p in delphi_engine::ratify::list(home, ws).into_iter().filter(|p| p.logical.starts_with("config.toml")) {
+            delphi_engine::ratify::apply(home, ws, &p.id, p.live_blake3.as_deref().unwrap()).unwrap();
+        }
+    }
+
+    /// Every file and folder under `dir`, with its bytes.
+    fn tree(dir: &Path) -> BTreeMap<String, Option<Vec<u8>>> {
+        walkdir::WalkDir::new(dir).into_iter().flatten().map(|e| (e.path().strip_prefix(dir).unwrap().display().to_string(), e.file_type().is_file().then(|| std::fs::read(e.path()).unwrap()))).collect()
+    }
+
+    /// The `[bridge.claude] credential` the daemon serves now.
+    fn served(ws: &Path) -> Option<String> {
+        let live = std::fs::read_to_string(ws.join("config.toml")).unwrap_or_default();
+        delphi_adapter::config::Config::parse(&delphi_engine::boot::effective_config(ws, &live).unwrap().0).unwrap().bridge.claude_credential
+    }
+
+    fn with_old() -> String {
+        format!("{CLAUDE_ONLY}[bridge.claude]\ncredential = \"keychain:{OLD_ACCOUNT}\"\n")
+    }
+
+    fn ok_test(calls: &RefCell<usize>) -> impl Fn(&Secret) -> Result<Passed, String> + '_ {
+        move |_| {
+            *calls.borrow_mut() += 1;
+            Ok(passed())
+        }
+    }
+
+    /// AC-S1c "No, end of input, interrupted": a no, an empty answer or the end of input (the default is no), or an interrupted
+    /// prompt at the question leaves the home and the workspace folder byte for byte as they were, including whether config.toml
+    /// exists, with zero `secret_*` calls.
+    #[test]
+    fn spec_154_ac_s1c_no_end_of_input_or_interrupted_leaves_both_trees_and_calls_no_keychain() {
+        for config in [Some(CLAUDE_ONLY), None] {
+            for answer in [Answer::No, Answer::Default, Answer::Interrupt] {
+                let (_d, o) = ratified(config);
+                let before = tree(&o.home);
+                let log = Log::default();
+                let env = Recorder { log: log.clone(), ..Default::default() };
+                let mut ui = Asks::new(&log, answer);
+                let calls = RefCell::new(0);
+                let test = ok_test(&calls);
+                let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| run(&mut ui, &env, &no_resolve, Some(&test), &o)));
+                assert_eq!(r.is_err(), answer == Answer::Interrupt);
+                assert!(ui.asked(ASK_RATIFY) && *calls.borrow() == 1, "the question was reached");
+                assert_eq!(tree(&o.home), before, "{config:?}");
+                assert!(env.calls().is_empty(), "{:?}", env.calls());
+            }
+        }
+    }
+
+    /// AC-S1c "Dirty config": a pending proposal, a pin with no file, a file with no pin each refuse before the token prompt, with
+    /// zero test calls and zero `secret_*` calls. A fresh workspace with no config.toml and no pin is clean and proceeds.
+    #[test]
+    fn spec_154_ac_s1c_dirty_config_refuses_before_the_token_prompt() {
+        type Make = fn(&Opts);
+        let dirty: [(&str, Make); 3] = [
+            ("a pending proposal", |o| std::fs::write(o.ws_dir.join("config.toml"), format!("{CLAUDE_ONLY}[bridge.jobs]\npages = \"auto\"\n")).unwrap()),
+            ("a pin with no file", |o| std::fs::remove_file(o.ws_dir.join("config.toml")).unwrap()),
+            ("a file with no pin", |o| {
+                let p = o.ws_dir.join("local/ratified.lock");
+                let mut l = delphi_core::lock::read(&p).unwrap();
+                l.files.remove(delphi_core::lock::CONFIG_KEY);
+                delphi_core::lock::write(&p, &l).unwrap();
+            }),
+        ];
+        for (what, make) in dirty {
+            let (_d, o) = ratified(Some(CLAUDE_ONLY));
+            make(&o);
+            let before = tree(&o.home);
+            let log = Log::default();
+            let env = Recorder { log: log.clone(), ..Default::default() };
+            let mut ui = Asks::new(&log, Answer::Yes);
+            let calls = RefCell::new(0);
+            let out = run(&mut ui, &env, &no_resolve, Some(&ok_test(&calls)), &o).unwrap();
+            assert_eq!((ui.secrets_asked, *calls.borrow(), out.reference), (0, 0, None), "{what}");
+            assert!(env.calls().is_empty() && tree(&o.home) == before, "{what}");
+            assert!(ui.said.iter().any(|l| l.contains("/ratify") && l.contains("Nothing was stored or written")), "{what}: {:?}", ui.said);
+        }
+        // Fresh: no file, no pin. It proceeds, and the file it writes is ratified.
+        let (_d, o) = ratified(None);
+        let log = Log::default();
+        let env = Recorder { log: log.clone(), ..Default::default() };
+        let mut ui = Asks::new(&log, Answer::Yes);
+        let calls = RefCell::new(0);
+        let out = run(&mut ui, &env, &no_resolve, Some(&ok_test(&calls)), &o).unwrap();
+        assert!(out.ratified && out.stored && ui.secrets_asked == 1, "{:?}", ui.said);
+        assert_eq!(served(&o.ws_dir), out.reference);
+    }
+
+    /// AC-S1c "Changed before the yes": config.toml changed from inside the answer, just before it returns yes, stops before any
+    /// `secret_*` call. The trees are compared with their state after the edit: the flow adds no write and does not undo it.
+    #[test]
+    fn spec_154_ac_s1c_changed_before_the_yes_stops_before_any_keychain_call() {
+        let (_d, o) = ratified(Some(CLAUDE_ONLY));
+        let cfg = o.ws_dir.join("config.toml");
+        let edited = format!("{CLAUDE_ONLY}# edited in another terminal\n");
+        let mut expected = tree(&o.home);
+        expected.insert("workspaces/w/config.toml".into(), Some(edited.clone().into_bytes()));
+        let log = Log::default();
+        let env = Recorder { log: log.clone(), ..Default::default() };
+        let mut ui = Asks::new(&log, Answer::Yes);
+        let (c, e) = (cfg.clone(), edited.clone());
+        ui.before_answer = Some(Box::new(move || std::fs::write(&c, &e).unwrap()));
+        let out = run(&mut ui, &env, &no_resolve, Some(&|_: &Secret| Ok(passed())), &o).unwrap();
+        assert!(!out.ratified && !out.stored && env.calls().is_empty());
+        assert_eq!(tree(&o.home), expected);
+        assert!(ui.said.iter().any(|l| l.contains("changed while you were answering")), "{:?}", ui.said);
+    }
+
+    /// AC-S1c "The lock is held": inside `secret_set`, a non-blocking try of the config lock fails. AC-S1c "Fresh account": the
+    /// token goes under a new `bridge-claude-<hex>` account; the served account's entry is unchanged until step 8, and the served
+    /// configuration read between steps 6 and 8 yields the old token; after the apply the old account is deleted. AC-S1b's order:
+    /// the question comes before any `secret_set` and any config write.
+    #[test]
+    fn spec_154_ac_s1c_the_lock_is_held_and_the_token_goes_to_a_fresh_account() {
+        use std::os::fd::AsRawFd;
+        let (_d, o) = ratified(Some(&with_old()));
+        let log = Log::default();
+        let env = Rc::new(Recorder { log: log.clone(), ..Recorder::holding(&[(OLD_ACCOUNT, OLD)]) });
+        let seen = Rc::new(RefCell::new(Vec::<String>::new()));
+        let (ws, s, e) = (o.ws_dir.clone(), seen.clone(), Rc::downgrade(&env));
+        let cfg_before = std::fs::read(o.ws_dir.join("config.toml")).unwrap();
+        *env.inside_set.borrow_mut() = Some(Box::new(move || {
+            let f = std::fs::OpenOptions::new().read(true).write(true).open(ws.join("local/projects.lock")).unwrap();
+            let locked = unsafe { libc::flock(f.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } != 0;
+            s.borrow_mut().push(format!("config lock held: {locked}"));
+            let reference = served(&ws).unwrap();
+            let env = e.upgrade().unwrap();
+            let token = env.store.borrow().get(reference.strip_prefix("keychain:").unwrap()).cloned();
+            s.borrow_mut().push(format!("served {reference} -> {}", token.as_deref() == Some(OLD)));
+            s.borrow_mut().push(format!("config unchanged: {}", std::fs::read(ws.join("config.toml")).unwrap() == cfg_before));
+        }));
+        let (ws, s) = (o.ws_dir.clone(), seen.clone());
+        *env.inside_delete.borrow_mut() = Some(Box::new(move || s.borrow_mut().push(format!("served at the delete: {}", served(&ws).unwrap()))));
+        let mut ui = Asks::new(&log, Answer::Yes);
+        let out = run(&mut ui, &*env, &no_resolve, Some(&|_: &Secret| Ok(passed())), &o).unwrap();
+        assert!(out.ratified && out.stored, "{:?}", ui.said);
+        let reference = out.reference.unwrap();
+        let account = reference.strip_prefix("keychain:").unwrap().to_string();
+        assert!(account.len() == "bridge-claude-".len() + 8 && account.starts_with("bridge-claude-") && account[14..].chars().all(|c| c.is_ascii_hexdigit() && !c.is_ascii_uppercase()), "{account}");
+        assert_eq!(*seen.borrow(), vec!["config lock held: true".to_string(), format!("served keychain:{OLD_ACCOUNT} -> true"), "config unchanged: true".into(), format!("served at the delete: {reference}")]);
+        assert_eq!(env.calls(), vec![format!("secret_get {account}"), format!("secret_set {account}"), format!("secret_delete {OLD_ACCOUNT}")]);
+        assert_eq!(*env.store.borrow(), BTreeMap::from([(account.clone(), TOKEN.to_string())]), "the old account is deleted after the apply");
+        assert_eq!(served(&o.ws_dir).as_deref(), Some(reference.as_str()));
+        let l = log.borrow();
+        let (q, set) = (l.iter().position(|x| x.starts_with(&format!("ask {ASK_RATIFY}"))).unwrap(), l.iter().position(|x| x.starts_with("secret_set")).unwrap());
+        assert!(q < set, "the question comes first: {l:?}");
+        assert!(ui.said.iter().any(|x| x.contains(&account)) && !ui.said.join("\n").contains(TOKEN));
+    }
+
+    /// AC-S1c "Keychain read error": a `secret_get` error stops before `secret_set`, with nothing written.
+    #[test]
+    fn spec_154_ac_s1c_a_keychain_read_error_stops_before_secret_set() {
+        let (_d, o) = ratified(Some(CLAUDE_ONLY));
+        let before = tree(&o.home);
+        let log = Log::default();
+        let env = Recorder { log: log.clone(), fail_get: true, ..Default::default() };
+        let e = run(&mut Asks::new(&log, Answer::Yes), &env, &no_resolve, Some(&|_: &Secret| Ok(passed())), &o).unwrap_err();
+        assert!(e.to_string().contains("nothing was stored or written"), "{e}");
+        assert_eq!(env.calls().len(), 1, "{:?}", env.calls());
+        assert!(env.calls()[0].starts_with("secret_get bridge-claude-"));
+        let after = tree(&o.home);
+        assert_eq!(after.iter().filter(|(k, v)| before.get(*k) != Some(v)).filter(|(k, _)| !k.ends_with(".lock")).count(), 0, "only the lock files may be new");
+        assert_eq!(after.get("workspaces/w/config.toml"), before.get("workspaces/w/config.toml"));
+    }
+
+    /// AC-S1c "`secret_set` error": a store that writes and then errors leaves no entry (read back, deleted); one whose read back
+    /// also fails is reported by account name. config.toml is not changed.
+    #[test]
+    fn spec_154_ac_s1c_a_secret_set_error_leaves_no_entry_or_names_it() {
+        for reread_fails in [false, true] {
+            let (_d, o) = ratified(Some(CLAUDE_ONLY));
+            let cfg = std::fs::read(o.ws_dir.join("config.toml")).unwrap();
+            let log = Log::default();
+            let env = Recorder { log: log.clone(), set_writes_then_fails: true, reread_fails, ..Default::default() };
+            let e = run(&mut Asks::new(&log, Answer::Yes), &env, &no_resolve, Some(&|_: &Secret| Ok(passed())), &o).unwrap_err().to_string();
+            let account = env.calls()[0].strip_prefix("secret_get ").unwrap().to_string();
+            assert_eq!(std::fs::read(o.ws_dir.join("config.toml")).unwrap(), cfg);
+            if reread_fails {
+                assert!(e.contains(&format!("may hold a token under account {account}")), "{e}");
+            } else {
+                assert!(env.store.borrow().is_empty(), "the entry it left is deleted");
+                assert_eq!(env.calls(), vec![format!("secret_get {account}"), format!("secret_set {account}"), format!("secret_get {account}"), format!("secret_delete {account}")]);
+                assert!(e.contains("was deleted"), "{e}");
+            }
+        }
+    }
+
+    /// AC-S1c "`command:` consent": a `command:` reference given at the terminal is shown, and on a no it is not run and nothing is
+    /// written.
+    #[test]
+    fn spec_154_ac_s1c_a_command_reference_is_run_only_on_a_yes() {
+        let (_d, mut o) = ratified(Some(CLAUDE_ONLY));
+        o.credential = Some("command:[\"/bin/echo\", \"token\"]".into());
+        let before = tree(&o.home);
+        let log = Log::default();
+        let env = Recorder { log: log.clone(), ..Default::default() };
+        let mut ui = Asks::new(&log, Answer::Yes);
+        ui.answers.push(("Run it now", Answer::No));
+        let resolved = RefCell::new(0);
+        let resolve = |_: &str| {
+            *resolved.borrow_mut() += 1;
+            Some(Secret::new(TOKEN.into(), None))
+        };
+        let calls = RefCell::new(0);
+        let out = run(&mut ui, &env, &resolve, Some(&ok_test(&calls)), &o).unwrap();
+        assert!(ui.asked("Run it now") && ui.said.iter().any(|l| l.contains("/bin/echo")));
+        assert_eq!((*resolved.borrow(), *calls.borrow(), out.reference), (0, 0, None));
+        assert!(env.calls().is_empty() && tree(&o.home) == before && !ui.asked(ASK_RATIFY));
+    }
+
+    /// AC-S1c "A reference instead of a token": no `secret_*` store, delete or read of a setup account; the resolver reads what the
+    /// reference names for the test call, asserted on its own; the reference is written and ratified.
+    #[test]
+    fn spec_154_ac_s1c_a_reference_instead_of_a_token_makes_no_keychain_call() {
+        let (_d, mut o) = ratified(Some(&with_old()));
+        o.credential = Some("keychain:my-own-entry".into());
+        let log = Log::default();
+        let env = Recorder { log: log.clone(), ..Recorder::holding(&[(OLD_ACCOUNT, OLD)]) };
+        let reads = RefCell::new(Vec::new());
+        let resolve = |c: &str| {
+            reads.borrow_mut().push(c.to_string());
+            Some(Secret::new(TOKEN.into(), None))
+        };
+        let mut ui = Asks::new(&log, Answer::Yes);
+        let out = run(&mut ui, &env, &resolve, Some(&|_: &Secret| Ok(passed())), &o).unwrap();
+        assert!(out.ratified && !out.stored && ui.secrets_asked == 0);
+        assert_eq!(*reads.borrow(), vec!["keychain:my-own-entry".to_string()]);
+        assert_eq!(env.calls(), vec![format!("secret_delete {OLD_ACCOUNT}")], "only the earlier setup account, no longer named, is deleted");
+        assert_eq!(served(&o.ws_dir).as_deref(), Some("keychain:my-own-entry"));
+    }
+
+    /// AC-S1c "Failure in step 7 or 8": a failure injected in step 7, and one in step 8, each leave config.toml as it was (or
+    /// absent), the keychain holding the earlier entry (with one) or nothing (without), and the message names both states.
+    #[test]
+    fn spec_154_ac_s1c_a_failure_in_step_7_or_8_undoes_both() {
+        let writes_then_fails = |p: &Path, t: &str| -> Result<(), String> {
+            write_step(p, t)?;
+            Err("the disk is full".into())
+        };
+        let apply_fails = |_: &Path, _: &Path, _: &str| -> Result<String, String> { Err("the lock could not be written".into()) };
+        let cases: [(&str, Steps); 2] = [("step 7", Steps { write: &writes_then_fails, apply: &apply_step }), ("step 8", Steps { write: &write_step, apply: &apply_fails })];
+        for (step, steps) in cases {
+            for config in [Some(with_old()), None] {
+                let (_d, o) = ratified(config.as_deref());
+                let before = tree(&o.home);
+                let log = Log::default();
+                let env = if config.is_some() { Recorder { log: log.clone(), ..Recorder::holding(&[(OLD_ACCOUNT, OLD)]) } } else { Recorder { log: log.clone(), ..Default::default() } };
+                let e = run_with(&CLAUDE, &mut Asks::new(&log, Answer::Yes), &env, &no_resolve, Some(&|_: &Secret| Ok(passed())), &o, &steps).unwrap_err().to_string();
+                let after = tree(&o.home);
+                assert_eq!(after.get("workspaces/w/config.toml"), before.get("workspaces/w/config.toml"), "{step} {config:?}");
+                assert_eq!(after.get("workspaces/w/local/ratified.lock"), before.get("workspaces/w/local/ratified.lock"), "{step}: trust unchanged");
+                let want: BTreeMap<String, String> = if config.is_some() { BTreeMap::from([(OLD_ACCOUNT.to_string(), OLD.to_string())]) } else { BTreeMap::new() };
+                assert_eq!(*env.store.borrow(), want, "{step} {config:?}");
+                assert!(e.contains(if config.is_some() { "config.toml is back as it was" } else { "config.toml is removed again" }) && e.contains("was deleted"), "{step}: {e}");
+                assert_eq!(served(&o.ws_dir).as_deref(), config.as_ref().map(|_| format!("keychain:{OLD_ACCOUNT}")).as_deref());
+            }
+        }
+    }
+
+    /// AC-S1c "Each check fires on its own": a pending edit made during step 2 (the tester) refuses before the question; at step 5,
+    /// drift in the pin only, and a file that goes from absent to empty, each stop before any keychain call.
+    #[test]
+    fn spec_154_ac_s1c_each_check_fires_on_its_own() {
+        // Step 3: an edit during the test call.
+        let (_d, o) = ratified(Some(CLAUDE_ONLY));
+        let cfg = o.ws_dir.join("config.toml");
+        let log = Log::default();
+        let env = Recorder { log: log.clone(), ..Default::default() };
+        let mut ui = Asks::new(&log, Answer::Yes);
+        let edits = |_: &Secret| {
+            std::fs::write(&cfg, format!("{CLAUDE_ONLY}[bridge.jobs]\npages = \"auto\"\n")).unwrap();
+            Ok(passed())
+        };
+        let out = run(&mut ui, &env, &no_resolve, Some(&edits), &o).unwrap();
+        assert!(!ui.asked(ASK_RATIFY) && env.calls().is_empty() && out.reference.is_none(), "{:?}", ui.said);
+        // Step 5: the pin drifts (another ratified copy and pin), the file does not.
+        let (_d, o) = ratified(Some(CLAUDE_ONLY));
+        let log = Log::default();
+        let env = Recorder { log: log.clone(), ..Default::default() };
+        let mut ui = Asks::new(&log, Answer::Yes);
+        let ws = o.ws_dir.clone();
+        ui.before_answer = Some(Box::new(move || {
+            let blocks = delphi_core::lock::access_blocks(&format!("{CLAUDE_ONLY}[bridge.jobs]\npages = \"off\"\n"));
+            std::fs::write(ws.join("local/ratified").join(delphi_core::lock::CONFIG_COPY), &blocks).unwrap();
+            let mut l = delphi_core::lock::read(&ws.join("local/ratified.lock")).unwrap();
+            l.files.insert(delphi_core::lock::CONFIG_KEY.into(), delphi_core::lock::hash(blocks.as_bytes()));
+            delphi_core::lock::write(&ws.join("local/ratified.lock"), &l).unwrap();
+        }));
+        let out = run(&mut ui, &env, &no_resolve, Some(&|_: &Secret| Ok(passed())), &o).unwrap();
+        assert!(!out.ratified && env.calls().is_empty() && ui.said.iter().any(|l| l.contains("changed while you were answering")), "{:?}", ui.said);
+        // Step 5: absent, then empty.
+        let (_d, o) = ratified(None);
+        let log = Log::default();
+        let env = Recorder { log: log.clone(), ..Default::default() };
+        let mut ui = Asks::new(&log, Answer::Yes);
+        let c = o.ws_dir.join("config.toml");
+        ui.before_answer = Some(Box::new(move || std::fs::write(&c, "").unwrap()));
+        let out = run(&mut ui, &env, &no_resolve, Some(&|_: &Secret| Ok(passed())), &o).unwrap();
+        assert!(!out.ratified && env.calls().is_empty() && std::fs::read(o.ws_dir.join("config.toml")).unwrap().is_empty());
+    }
+
+    /// AC-S1c "Pinned hash": the applier receives the pin computed in step 3 (the hash of the projection of the bytes written); a
+    /// change to config.toml between steps 7 and 8 makes the real apply refuse, and both are undone.
+    #[test]
+    fn spec_154_ac_s1c_the_applier_gets_the_pin_of_step_3() {
+        let (_d, o) = ratified(Some(CLAUDE_ONLY));
+        let got = RefCell::new(None);
+        let records = |h: &Path, w: &Path, pin: &str| {
+            *got.borrow_mut() = Some(pin.to_string());
+            apply_step(h, w, pin)
+        };
+        let log = Log::default();
+        let env = Recorder { log: log.clone(), ..Default::default() };
+        let out = run_with(&CLAUDE, &mut Asks::new(&log, Answer::Yes), &env, &no_resolve, Some(&|_: &Secret| Ok(passed())), &o, &Steps { write: &write_step, apply: &records }).unwrap();
+        assert!(out.ratified);
+        let written = std::fs::read_to_string(o.ws_dir.join("config.toml")).unwrap();
+        assert_eq!(got.borrow().as_deref(), Some(delphi_core::lock::hash(delphi_core::lock::access_blocks(&written).as_bytes()).as_str()));
+        // A change between steps 7 and 8.
+        let (_d, o) = ratified(Some(CLAUDE_ONLY));
+        let before = std::fs::read(o.ws_dir.join("config.toml")).unwrap();
+        let then_edits = |p: &Path, t: &str| -> Result<(), String> {
+            write_step(p, t)?;
+            std::fs::write(p, format!("{t}[bridge.jobs]\npages = \"auto\"\n")).map_err(|e| e.to_string())
+        };
+        let log = Log::default();
+        let env = Recorder { log: log.clone(), ..Default::default() };
+        let e = run_with(&CLAUDE, &mut Asks::new(&log, Answer::Yes), &env, &no_resolve, Some(&|_: &Secret| Ok(passed())), &o, &Steps { write: &then_edits, apply: &apply_step }).unwrap_err().to_string();
+        assert!(e.contains("changed after you reviewed it") && e.contains("config.toml is back as it was"), "{e}");
+        assert_eq!(std::fs::read(o.ws_dir.join("config.toml")).unwrap(), before);
+        assert!(env.store.borrow().is_empty());
     }
 }

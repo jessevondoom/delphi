@@ -312,10 +312,10 @@ fn conn(bridge: State<'_, Arc<Bridge>>) -> Conn {
     bridge.conn()
 }
 
-/// `observe.state`: the daemon's folded picture of the current mission.
+/// `observe.state`: the daemon's folded picture of the current mission; its `app_seq` seeds the bridge's turn order (spec 138a §13.5).
 #[tauri::command(async)]
 fn state(bridge: State<'_, Arc<Bridge>>) -> Result<Value, String> {
-    bridge.call(Method::ObserveState, json!({}))
+    bridge.state()
 }
 
 /// `observe.snapshot`: the newest persisted events of the kinds the daemon folds.
@@ -389,16 +389,6 @@ fn request(window: tauri::WebviewWindow, bridge: State<'_, Arc<Bridge>>, nonces:
     bridge.request(method, params)
 }
 
-/// The composer's "Drive here", "Take over" and claim-before-send of slice D2. Since D3 the app never drives (spec 138a §13.2 item 1):
-/// the bridge sends nothing and answers the connection as it is, so the composer's send goes on to its turn. Removed with the buttons
-/// in D4. The `main` window's only, as the control commands are.
-#[tauri::command(async)]
-fn drive(window: tauri::WebviewWindow, bridge: State<'_, Arc<Bridge>>, take: Option<bool>) -> Result<Conn, String> {
-    if !answer::from_main_window(window.label()) {
-        return Err("the driver seat is claimed from the main window only".into());
-    }
-    bridge.drive(take == Some(true))
-}
 
 /// What the start screen is drawn from (spec 130 §4): the daemons found in the run folder of the Delphi home, whether the
 /// bridge is waiting for one to be chosen, and which one it is attached to.
@@ -772,7 +762,7 @@ pub fn run() {
             }
             _ => {}
         })
-        .invoke_handler(tauri::generate_handler![info, conn, state, snapshot, session, usage, daemons, workspaces, start_workspace, stop_elsewhere, attach, kb, encyclopedia, request, drive, needs, approvals, source_cards, source_claims, sources_blocked, owed, private_read, decision, answer, decide, export_mission, pin, kb_save, work_read, work_act, nonce, guard_rearm, marks_load, marks_save, export_page, print_page, reveal, open_file, open_ask, open_url])
+        .invoke_handler(tauri::generate_handler![info, conn, state, snapshot, session, usage, daemons, workspaces, start_workspace, stop_elsewhere, attach, kb, encyclopedia, request, needs, approvals, source_cards, source_claims, sources_blocked, owed, private_read, decision, answer, decide, export_mission, pin, kb_save, work_read, work_act, nonce, guard_rearm, marks_load, marks_save, export_page, print_page, reveal, open_file, open_ask, open_url])
         .run(tauri::generate_context!())
         .expect("the Delphi window could not start");
 }
