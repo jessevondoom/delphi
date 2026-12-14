@@ -49,24 +49,27 @@ pub mod app_update;
 #[path = "app_turns.rs"]
 pub mod app_turns;
 
+/// A running task's key: (mission id, task id). Task ids are per mission, so a task id alone is not unique in a daemon.
+type RunKey = (String, String);
+
 struct Running {
     target: String,
     prompt: String,
     started: Instant,
-    /// The mission the task runs in (`specs/138a` §13.2 item 5: an app cancels one mission's tasks).
-    mission: String,
 }
 
 pub struct EngineService {
     engine: Arc<Engine>,
     /// Handles to stop the tasks in `running` (`task.cancel`).
-    aborts: Mutex<HashMap<String, tokio::task::AbortHandle>>,
+    /// By (mission, task): task ids repeat across missions (`t_0001` in each), so the mission is part of the key (`specs/138a` AC-17).
+    aborts: Mutex<HashMap<RunKey, tokio::task::AbortHandle>>,
     /// Handles to stop the Councils and help requests a host session raised (`host.cancel_job`, `specs/098` §19), by (mission, task).
     /// Task ids repeat across missions, so the mission is part of the key.
     host_aborts: Mutex<HashMap<(String, String), tokio::task::AbortHandle>>,
     default_mission: String,
     missions: Mutex<HashMap<String, Arc<MissionState>>>,
-    running: Arc<Mutex<HashMap<String, Running>>>,
+    /// The tasks this daemon runs, by (mission, task), as `aborts`.
+    running: Arc<Mutex<HashMap<RunKey, Running>>>,
     notices: Mutex<Vec<String>>,
     /// Serializes opening a mission (and planning its recovery).
     open_gate: tokio::sync::Mutex<()>,
@@ -3582,7 +3585,7 @@ impl EngineService {
             let (engine, running, m2, rec2, tid2) = (self.engine.clone(), self.running.clone(), m.clone(), rec.clone(), tid.clone());
             let target = rec.tasks.get(tid).map(|t| t.target.clone()).unwrap_or_default();
             let prompt = rec.tasks.get(tid).map(|t| t.prompt.chars().take(120).collect::<String>()).unwrap_or_default();
-            running.lock().unwrap().insert(tid.clone(), Running { target, prompt, started: Instant::now(), mission: m.id.clone() });
+            running.lock().unwrap().insert((m.id.clone(), tid.clone()), Running { target, prompt, started: Instant::now() });
             let h = tokio::spawn(async move {
                 if let Err(e) = engine.resume_task(&m2, &rec2, &tid2).await {
                     elog_task_failed(&m2.id, &tid2, &e);
@@ -3590,9 +3593,9 @@ impl EngineService {
                     ev.task_id = Some(tid2.clone());
                     let _ = m2.append(ev).await;
                 }
-                running.lock().unwrap().remove(&tid2);
+                running.lock().unwrap().remove(&(m2.id.clone(), tid2.clone()));
             });
-            self.aborts.lock().unwrap().insert(tid.clone(), h.abort_handle());
+            self.aborts.lock().unwrap().insert((m.id.clone(), tid.clone()), h.abort_handle());
         }
     }
 
@@ -3672,7 +3675,8 @@ impl EngineService {
         if let Some(timer_id) = timer {
             let _ = crate::private_read::link_woken_task(&self.engine.ws.dir, timer_id, &crate::private_read::task_key(&m.id, &task_id));
         }
-        self.running.lock().unwrap().insert(task_id.clone(), Running { target: target.to_string(), prompt: prompt.chars().take(120).collect(), started: Instant::now(), mission: m.id.clone() });
+        let run_key: RunKey = (m.id.clone(), task_id.clone());
+        self.running.lock().unwrap().insert(run_key.clone(), Running { target: target.to_string(), prompt: prompt.chars().take(120).collect(), started: Instant::now() });
         let (engine, running, tid, m, target, prompt) = (self.engine.clone(), self.running.clone(), task_id.clone(), m.clone(), target.to_string(), prompt.to_string());
         let h = tokio::spawn(async move {
             let run = match ceiling {
@@ -3686,9 +3690,9 @@ impl EngineService {
                 ev.task_id = Some(tid.clone());
                 let _ = m.append(ev).await;
             }
-            running.lock().unwrap().remove(&tid);
+            running.lock().unwrap().remove(&(m.id.clone(), tid.clone()));
         });
-        self.aborts.lock().unwrap().insert(task_id.clone(), h.abort_handle());
+        self.aborts.lock().unwrap().insert(run_key, h.abort_handle());
         task_id
     }
 
@@ -4253,39 +4257,34 @@ impl EngineService {
     async fn task_cancel(&self, p: Value, ctx: CallContext) -> RpcOutcome {
         need_console(&ctx)?;
         let m = self.mission(p["mission_id"].as_str()).await?;
-        let wanted: Vec<String> = match p["task_id"].as_str() {
-            Some(t) => vec![t.to_string()],
+        // A task id is the mission's (`t_0001` in each), so a named task is the one of `mission_id` (or the open mission) only.
+        let wanted: Vec<RunKey> = match p["task_id"].as_str() {
+            Some(t) => vec![(m.id.clone(), t.to_string())],
             None => self.running.lock().unwrap().keys().cloned().collect(),
         };
-        self.cancel_running(&m, wanted, None).await
+        self.cancel_keys(wanted, None).await
     }
 
     /// `app.task_cancel` (`specs/138a` §2.3 item 1): the console's `task.cancel`, for one task or every running task of this daemon, with
     /// `by` on each `task.cancelled`. Unlike the console's, a task id this daemon is not running is refused, not passed over. No seat.
+    /// Task ids repeat across missions (AC-17): a `task_id` running in two missions at once names neither and is refused; the
+    /// app cancels by `mission` then.
     pub(crate) async fn task_cancel_by(&self, task: Option<&str>, by: &str) -> RpcOutcome {
-        let wanted: Vec<(String, String)> = {
+        let wanted: Vec<RunKey> = {
             let running = self.running.lock().unwrap();
             match task {
-                Some(t) => match running.get(t) {
-                    Some(r) => vec![(t.to_string(), r.mission.clone())],
-                    None => return Err(err(code::NOT_FOUND, "no task of that id is running in this daemon")),
-                },
-                None => running.iter().map(|(t, r)| (t.clone(), r.mission.clone())).collect(),
+                Some(t) => {
+                    let found: Vec<RunKey> = running.keys().filter(|(_, tid)| tid == t).cloned().collect();
+                    match found.len() {
+                        0 => return Err(err(code::NOT_FOUND, "no task of that id is running in this daemon")),
+                        1 => found,
+                        _ => return Err(err(code::INVALID_PARAMS, "a task of that id is running in more than one mission; cancel by `mission`")),
+                    }
+                }
+                None => running.keys().cloned().collect(),
             }
         };
-        // Each task's `task.cancelled` goes to its own mission's log.
-        let mut done = Vec::new();
-        let mut missions: Vec<String> = wanted.iter().map(|(_, m)| m.clone()).collect();
-        missions.sort();
-        missions.dedup();
-        for mission in missions {
-            let m = self.mission(Some(&mission)).await?;
-            let ids = wanted.iter().filter(|(_, mm)| *mm == mission).map(|(t, _)| t.clone()).collect();
-            if let Some(list) = self.cancel_running(&m, ids, Some(by)).await?["cancelled"].as_array() {
-                done.extend(list.iter().cloned());
-            }
-        }
-        Ok(json!({"cancelled": done}))
+        self.cancel_keys(wanted, Some(by)).await
     }
 
     /// `app.task_cancel {mission}` (`specs/138a` §13.2 item 5): every task of that mission this daemon runs, and no other mission's.
@@ -4293,21 +4292,39 @@ impl EngineService {
         if !valid_mission_id(mission) {
             return Err(err(code::INVALID_PARAMS, "`mission` is a mission's id: lowercase letters, digits and `-`"));
         }
-        let wanted: Vec<String> = self.running.lock().unwrap().iter().filter(|(_, r)| r.mission == mission).map(|(t, _)| t.clone()).collect();
-        if wanted.is_empty() {
-            return Ok(json!({"cancelled": []}));
-        }
-        let m = self.mission(Some(mission)).await?;
-        self.cancel_running(&m, wanted, Some(by)).await
+        let wanted: Vec<RunKey> = self.running.lock().unwrap().keys().filter(|(m, _)| m == mission).cloned().collect();
+        self.cancel_keys(wanted, Some(by)).await
     }
 
+    /// Cancel the running tasks `wanted`, each in its own mission, so its `task.cancelled` goes to that mission's log.
+    async fn cancel_keys(&self, wanted: Vec<RunKey>, by: Option<&str>) -> RpcOutcome {
+        let mut missions: Vec<String> = wanted.iter().map(|(m, _)| m.clone()).collect();
+        missions.sort();
+        missions.dedup();
+        let mut done = Vec::new();
+        for mission in missions {
+            // Only a mission one of the wanted tasks runs in is opened.
+            if !wanted.iter().any(|(m, t)| *m == mission && self.running.lock().unwrap().contains_key(&(m.clone(), t.clone()))) {
+                continue;
+            }
+            let m = self.mission(Some(&mission)).await?;
+            let ids = wanted.iter().filter(|(mm, _)| *mm == mission).map(|(_, t)| t.clone()).collect();
+            if let Some(list) = self.cancel_running(&m, ids, by).await?["cancelled"].as_array() {
+                done.extend(list.iter().cloned());
+            }
+        }
+        Ok(json!({"cancelled": done}))
+    }
+
+    /// Cancel `wanted`, tasks of `m` alone: a task of the same id in another mission is not touched.
     async fn cancel_running(&self, m: &Arc<MissionState>, wanted: Vec<String>, by: Option<&str>) -> RpcOutcome {
         let mut done = Vec::new();
         for tid in wanted {
-            if self.running.lock().unwrap().remove(&tid).is_none() {
+            let key: RunKey = (m.id.clone(), tid.clone());
+            if self.running.lock().unwrap().remove(&key).is_none() {
                 continue;
             }
-            if let Some(h) = self.aborts.lock().unwrap().remove(&tid) {
+            if let Some(h) = self.aborts.lock().unwrap().remove(&key) {
                 h.abort();
             }
             self.engine.cancel_task_by(m, &tid, "the operator stopped it", by).await.map_err(engine_err)?;
@@ -4335,9 +4352,10 @@ impl EngineService {
         let optimistic = p["optimistic"].as_bool().unwrap_or(false);
         if optimistic {
             // Refused before anything starts: the mode runs work ahead of the operator's review and needs the sandbox.
-            self.engine.mark_optimistic(&task_id).map_err(|e| err(code::INVALID_PARAMS, e))?;
+            self.engine.mark_optimistic(&m.id, &task_id).map_err(|e| err(code::INVALID_PARAMS, e))?;
         }
-        self.running.lock().unwrap().insert(task_id.clone(), Running { target: "builder".into(), prompt: prompt.chars().take(120).collect(), started: Instant::now(), mission: m.id.clone() });
+        let run_key: RunKey = (m.id.clone(), task_id.clone());
+        self.running.lock().unwrap().insert(run_key.clone(), Running { target: "builder".into(), prompt: prompt.chars().take(120).collect(), started: Instant::now() });
         let (engine, running, tid, mid) = (self.engine.clone(), self.running.clone(), task_id.clone(), m.id.clone());
         let h = tokio::spawn(async move {
             if let Err(e) = engine.run_build(&m, tid.clone(), &prompt).await {
@@ -4346,9 +4364,9 @@ impl EngineService {
                 ev.task_id = Some(tid.clone());
                 let _ = m.append(ev).await;
             }
-            running.lock().unwrap().remove(&tid);
+            running.lock().unwrap().remove(&(m.id.clone(), tid.clone()));
         });
-        self.aborts.lock().unwrap().insert(task_id.clone(), h.abort_handle());
+        self.aborts.lock().unwrap().insert(run_key, h.abort_handle());
         Ok(json!({"task_id": task_id, "mission_id": mid, "optimistic": optimistic}))
     }
 
@@ -5274,14 +5292,15 @@ impl EngineService {
         let Some(task_id) = p["task_id"].as_str().filter(|t| t.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') && !t.is_empty()).map(String::from) else {
             return Err(err(code::INVALID_PARAMS, "`task_id` is required (for example t_0003)"));
         };
-        if self.running.lock().unwrap().contains_key(&task_id) {
+        if self.running.lock().unwrap().contains_key(&(m.id.clone(), task_id.clone())) {
             return Err(err(code::INVALID_PARAMS, format!("{} is still running", task_id)));
         }
         let events = m.replay().map_err(|e| err(-32000, e.to_string()))?;
         if !events.iter().any(|e| e.kind == "worktree.created" && e.task_id.as_deref() == Some(task_id.as_str())) {
             return Err(err(code::NOT_FOUND, format!("{} has no kept branch in this mission", task_id)));
         }
-        self.running.lock().unwrap().insert(task_id.clone(), Running { target: "builder".into(), prompt: format!("merge {}", task_id), started: Instant::now(), mission: m.id.clone() });
+        let run_key: RunKey = (m.id.clone(), task_id.clone());
+        self.running.lock().unwrap().insert(run_key.clone(), Running { target: "builder".into(), prompt: format!("merge {}", task_id), started: Instant::now() });
         let (engine, running, tid) = (self.engine.clone(), self.running.clone(), task_id.clone());
         let mm = m.clone();
         let h = tokio::spawn(async move {
@@ -5295,9 +5314,9 @@ impl EngineService {
             let mut ev = EventEnvelope::new(&mm.id, "build.merge_finished", json!({"outcome": outcome, "detail": detail}));
             ev.task_id = Some(tid.clone());
             let _ = mm.append(ev).await;
-            running.lock().unwrap().remove(&tid);
+            running.lock().unwrap().remove(&(mm.id.clone(), tid.clone()));
         });
-        self.aborts.lock().unwrap().insert(task_id.clone(), h.abort_handle());
+        self.aborts.lock().unwrap().insert(run_key, h.abort_handle());
         Ok(json!({"task_id": task_id, "mission_id": m.id}))
     }
 
@@ -5318,7 +5337,8 @@ impl EngineService {
     /// `app.council_start` (`specs/138b` §2.2 P2 item 3), which checks its own narrower parameters first.
     pub(crate) fn council_start_in(&self, m: Arc<MissionState>, proposition: String, opts: crate::council::CouncilOpts) -> RpcOutcome {
         let task_id = m.next_task_id();
-        self.running.lock().unwrap().insert(task_id.clone(), Running { target: "council".into(), prompt: proposition.chars().take(120).collect(), started: Instant::now(), mission: m.id.clone() });
+        let run_key: RunKey = (m.id.clone(), task_id.clone());
+        self.running.lock().unwrap().insert(run_key.clone(), Running { target: "council".into(), prompt: proposition.chars().take(120).collect(), started: Instant::now() });
         let (engine, running, tid, mid) = (self.engine.clone(), self.running.clone(), task_id.clone(), m.id.clone());
         let h = tokio::spawn(async move {
             if let Err(e) = engine.run_council(&m, tid.clone(), &proposition, opts).await {
@@ -5327,9 +5347,9 @@ impl EngineService {
                 ev.task_id = Some(tid.clone());
                 let _ = m.append(ev).await;
             }
-            running.lock().unwrap().remove(&tid);
+            running.lock().unwrap().remove(&(m.id.clone(), tid.clone()));
         });
-        self.aborts.lock().unwrap().insert(task_id.clone(), h.abort_handle());
+        self.aborts.lock().unwrap().insert(run_key, h.abort_handle());
         Ok(json!({"task_id": task_id, "mission_id": mid}))
     }
 
@@ -5351,7 +5371,8 @@ impl EngineService {
             return Err(err(code::INVALID_PARAMS, "the writer role is not dispatchable"));
         }
         let task_id = m.next_task_id();
-        self.running.lock().unwrap().insert(task_id.clone(), Running { target: "writer".into(), prompt: "distill knowledge for a bundle".into(), started: Instant::now(), mission: m.id.clone() });
+        let run_key: RunKey = (m.id.clone(), task_id.clone());
+        self.running.lock().unwrap().insert(run_key.clone(), Running { target: "writer".into(), prompt: "distill knowledge for a bundle".into(), started: Instant::now() });
         let (engine, running, tid, mid) = (self.engine.clone(), self.running.clone(), task_id.clone(), m.id.clone());
         let h = tokio::spawn(async move {
             if let Err(e) = engine.run_distill(&m, tid.clone(), &req).await {
@@ -5360,9 +5381,9 @@ impl EngineService {
                 ev.task_id = Some(tid.clone());
                 let _ = m.append(ev).await;
             }
-            running.lock().unwrap().remove(&tid);
+            running.lock().unwrap().remove(&(m.id.clone(), tid.clone()));
         });
-        self.aborts.lock().unwrap().insert(task_id.clone(), h.abort_handle());
+        self.aborts.lock().unwrap().insert(run_key, h.abort_handle());
         Ok(json!({"task_id": task_id, "mission_id": mid}))
     }
 
@@ -6926,13 +6947,13 @@ impl EngineService {
             for (i, st) in steps.iter().enumerate() {
                 let tid = m.next_task_id();
                 let prompt = crate::council_next::step_prompt(n, &path, decision.as_deref(), i + 1, k, st);
-                svc.running.lock().unwrap().insert(tid.clone(), Running { target: st.role.clone(), prompt: prompt.chars().take(120).collect(), started: Instant::now(), mission: m.id.clone() });
+                svc.running.lock().unwrap().insert((m.id.clone(), tid.clone()), Running { target: st.role.clone(), prompt: prompt.chars().take(120).collect(), started: Instant::now() });
                 let (engine, m2, t2, role) = (svc.engine.clone(), m.clone(), tid.clone(), st.role.clone());
                 let inner = tokio::spawn(async move { engine.run_task_with_id(&m2, t2, &role, &prompt).await });
-                svc.aborts.lock().unwrap().insert(tid.clone(), inner.abort_handle());
+                svc.aborts.lock().unwrap().insert((m.id.clone(), tid.clone()), inner.abort_handle());
                 let result = inner.await;
-                svc.running.lock().unwrap().remove(&tid);
-                svc.aborts.lock().unwrap().remove(&tid);
+                svc.running.lock().unwrap().remove(&(m.id.clone(), tid.clone()));
+                svc.aborts.lock().unwrap().remove(&(m.id.clone(), tid.clone()));
                 match result {
                     Ok(Ok(out)) if out.status == crate::engine::Status::Done => continue,
                     Ok(Err(e)) => {
@@ -6953,7 +6974,7 @@ impl EngineService {
     /// (`note`). A running task's prompt is the console's alone here too: the app is sent its id, role and time.
     async fn snapshot(&self, p: Value, scope: Scope) -> RpcOutcome {
         let m = self.mission(p["mission_id"].as_str()).await?;
-        let running: Vec<Value> = self.running.lock().unwrap().iter().map(|(id, r)| app_restart::running_for(json!({"task_id": id, "target": r.target, "prompt": r.prompt, "seconds": r.started.elapsed().as_secs()}), scope)).collect();
+        let running: Vec<Value> = self.running.lock().unwrap().iter().map(|((mission, id), r)| app_restart::running_for(json!({"task_id": id, "mission": mission, "target": r.target, "prompt": r.prompt, "seconds": r.started.elapsed().as_secs()}), scope)).collect();
         let mut out = json!({
             "mission_id": m.id,
             "session": m.replay().map(|e| crate::session::current(&e).0).unwrap_or_default(),
@@ -16159,7 +16180,7 @@ mod tests {
 
     /// A task this daemon runs, as `task.submit` enters one.
     fn running_task(svc: &EngineService, id: &str) {
-        svc.running.lock().unwrap().insert(id.to_string(), Running { target: "builder".into(), prompt: "x".into(), started: Instant::now(), mission: svc.default_mission.clone() });
+        svc.running.lock().unwrap().insert((svc.default_mission.clone(), id.to_string()), Running { target: "builder".into(), prompt: "x".into(), started: Instant::now() });
     }
 
     /// AC-7: `app.task_cancel` with a task id cancels that task and writes `task.cancelled` with `by: app:<key name>`; with `all` it cancels
@@ -16412,14 +16433,67 @@ mod tests {
         let other = svc.mission(Some("m-other")).await.unwrap();
         let mine = svc.mission(Some(&mid)).await.unwrap();
         for (m, t) in [(&mine, "t_9001"), (&other, "t_9002")] {
-            svc.running.lock().unwrap().insert(t.to_string(), Running { target: "builder".into(), prompt: "x".into(), started: Instant::now(), mission: m.id.clone() });
+            svc.running.lock().unwrap().insert((m.id.clone(), t.to_string()), Running { target: "builder".into(), prompt: "x".into(), started: Instant::now() });
         }
         let r = svc.app_act(APP_KEY, "app.task_cancel", json!({"mission": "m-other"})).await.unwrap().unwrap();
         assert_eq!(r["cancelled"], json!(["t_9002"]));
-        assert!(svc.running.lock().unwrap().contains_key("t_9001"), "another mission's task runs on");
+        assert!(svc.running.lock().unwrap().contains_key(&(mid.clone(), "t_9001".to_string())), "another mission's task runs on");
         let cancelled: Vec<EventEnvelope> = other.replay().unwrap().into_iter().filter(|e| e.kind == "task.cancelled").collect();
         assert_eq!((cancelled.len(), cancelled[0].payload["by"].as_str()), (1, Some("app:app-0a1b2c")), "written to its own mission's log");
         assert_eq!(svc.app_act(APP_KEY, "app.task_cancel", json!({"mission": "m-other", "all": true})).await.unwrap().unwrap_err().code, code::INVALID_PARAMS, "one form at a time");
+    }
+
+    /// `specs/138a` AC-17: two missions' tasks of the same id (`t_0001` in each) run at once as two tasks. The running list and the abort
+    /// handles are keyed by (mission, task): cancelling one mission's `t_0001` (by mission, or at the console by `mission_id`) stops that task
+    /// alone and writes its `task.cancelled` to its own log, while the other runs on; a bare `task_id` that runs in both missions names
+    /// neither and is refused. Two builder tasks of the same id get two worktree keys (the worktrees themselves: `exec.rs`
+    /// `spec_138a_ac_17_two_missions_builders_get_two_worktrees`).
+    #[tokio::test(flavor = "multi_thread")]
+    async fn spec_138a_ac_17_same_task_id_in_two_missions_runs_and_cancels_apart() {
+        let f = setup(vec![], 5.0, |_| {});
+        let svc = EngineService::new(f.engine.clone(), &f.m.id);
+        svc.adopt(f.m.clone());
+        app_key_holds(&f, &["control"]);
+        std::fs::create_dir_all(delphi_core::sessions::dir(&f.engine.ws.dir, "m-other").join("events")).unwrap();
+        let other = svc.mission(Some("m-other")).await.unwrap();
+        let mine = svc.mission(Some(&f.m.id)).await.unwrap();
+        // Both missions' `t_0001` run at once: each a live task with its own abort handle.
+        let start = |m: &Arc<MissionState>| {
+            let key: RunKey = (m.id.clone(), "t_0001".to_string());
+            svc.running.lock().unwrap().insert(key.clone(), Running { target: "builder".into(), prompt: "x".into(), started: Instant::now() });
+            let h = tokio::spawn(async { tokio::time::sleep(Duration::from_secs(3600)).await });
+            svc.aborts.lock().unwrap().insert(key, h.abort_handle());
+            h
+        };
+        let (h_mine, h_other) = (start(&mine), start(&other));
+        assert_eq!(svc.running.lock().unwrap().len(), 2, "two tasks, not one overwritten by the other");
+        let listed = svc.snapshot(json!({}), Scope::Console).await.unwrap()["running_tasks"].as_array().unwrap().iter().map(|r| (r["mission"].as_str().unwrap().to_string(), r["task_id"].as_str().unwrap().to_string())).collect::<std::collections::BTreeSet<_>>();
+        assert_eq!(listed, [(f.m.id.clone(), "t_0001".to_string()), ("m-other".to_string(), "t_0001".to_string())].into_iter().collect(), "both listed, each with its mission");
+        // A bare task id names a task in both missions: refused, nothing cancelled.
+        let e = svc.app_act(APP_KEY, "app.task_cancel", json!({"task_id": "t_0001"})).await.unwrap().unwrap_err();
+        assert_eq!(e.code, code::INVALID_PARAMS, "{e:?}");
+        assert_eq!(svc.running.lock().unwrap().len(), 2);
+        // Cancel the other mission's `t_0001`: it stops, mine runs on.
+        let r = svc.app_act(APP_KEY, "app.task_cancel", json!({"mission": "m-other"})).await.unwrap().unwrap();
+        assert_eq!(r["cancelled"], json!(["t_0001"]));
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        assert!(h_other.is_finished() && !h_mine.is_finished(), "only the other mission's task was aborted");
+        assert!(svc.running.lock().unwrap().contains_key(&(f.m.id.clone(), "t_0001".to_string())) && svc.aborts.lock().unwrap().contains_key(&(f.m.id.clone(), "t_0001".to_string())), "mine is still listed, with its handle");
+        let cancelled = |m: &Arc<MissionState>| m.replay().unwrap().into_iter().filter(|e| e.kind == "task.cancelled" && e.task_id.as_deref() == Some("t_0001")).count();
+        assert_eq!((cancelled(&other), cancelled(&mine)), (1, 0), "written to the cancelled task's own log only");
+        // Now the id is unique again: a bare task id names mine. Restart the other first, then cancel mine at the console by `mission_id`.
+        let h_other = start(&other);
+        let console = CallContext { scope: Scope::Console, client_id: 0 };
+        let r = svc.task_cancel(json!({"mission_id": f.m.id, "task_id": "t_0001"}), console).await.unwrap();
+        assert_eq!(r["cancelled"], json!(["t_0001"]));
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        assert!(h_mine.is_finished() && !h_other.is_finished(), "the console's cancel named its mission's task alone");
+        assert_eq!((cancelled(&other), cancelled(&mine)), (1, 1));
+        // Two builder tasks of the same id in two missions: two worktree keys, so two worktrees and two branches.
+        let (k1, k2) = (crate::worktree::task_key(&f.m.id, "t_0001"), crate::worktree::task_key("m-other", "t_0001"));
+        assert_ne!(k1, k2);
+        assert_ne!(f.engine.exec.worktrees.path_for(&k1), f.engine.exec.worktrees.path_for(&k2));
+        h_other.abort();
     }
 
     /// `specs/120` AC-7: `app.research_continue` with a parameter its table does not list is refused and starts nothing; the run it

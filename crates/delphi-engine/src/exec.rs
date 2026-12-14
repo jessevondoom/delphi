@@ -541,30 +541,54 @@ impl ExecEnv {
         ExecEnv { sandbox, cfg, worktrees: Worktrees::new(&ws_dir.join("worktrees")), scratch_root: ws_dir.join("scratch"), live: Mutex::new(HashMap::new()), investigating: Default::default() }
     }
 
-    /// The worktree for a task: already known, or re-adopted after a restart, or created from `project`.
-    /// The flag says a new one was cut just now.
-    pub fn ensure(&self, task_id: &str, project: &Path) -> Result<(Worktree, bool), GitError> {
-        if let Some(w) = self.live.lock().unwrap().get(task_id) {
+    /// The worktree that goes by `key` (a [`crate::worktree::task_key`]): already known, or re-adopted after a restart, or created
+    /// from `project`. The flag says a new one was cut just now.
+    pub fn ensure(&self, key: &str, project: &Path) -> Result<(Worktree, bool), GitError> {
+        self.ensure_or_legacy(key, None, project)
+    }
+
+    /// As [`ExecEnv::ensure`]; when no worktree goes by `key`, the one made before per-mission keys under the bare task id `legacy` is
+    /// adopted, if the caller names one (only the mission whose log recorded that worktree does), before a new one is cut.
+    pub fn ensure_or_legacy(&self, key: &str, legacy: Option<&str>, project: &Path) -> Result<(Worktree, bool), GitError> {
+        if let Some(w) = self.live.lock().unwrap().get(key) {
             return Ok((w.clone(), false));
         }
-        let (wt, created) = match self.worktrees.adopt(task_id) {
+        let (wt, created) = match self.adopt_or_legacy(key, legacy) {
             Ok(w) => (w, false),
-            Err(_) => (self.worktrees.create(project, task_id)?, true),
+            Err(_) => (self.worktrees.create(project, key)?, true),
         };
-        self.live.lock().unwrap().insert(task_id.to_string(), wt.clone());
+        self.live.lock().unwrap().insert(key.to_string(), wt.clone());
         Ok((wt, created))
     }
 
-    pub fn worktree_for(&self, task_id: &str, project: &Path) -> Result<Worktree, GitError> {
-        self.ensure(task_id, project).map(|(w, _)| w)
+    /// The worktree that goes by `key`, known or re-adopted, else the legacy one under the bare task id `legacy` when named. Never cuts one.
+    pub fn adopt_or_legacy(&self, key: &str, legacy: Option<&str>) -> Result<Worktree, GitError> {
+        if let Some(w) = self.live.lock().unwrap().get(key) {
+            return Ok(w.clone());
+        }
+        match (self.worktrees.adopt(key), legacy) {
+            (Ok(w), _) => Ok(w),
+            (Err(_), Some(t)) => self.worktrees.adopt(t),
+            (Err(e), None) => Err(e),
+        }
     }
 
-    pub fn known_worktree(&self, task_id: &str) -> Option<Worktree> {
-        self.live.lock().unwrap().get(task_id).cloned()
+    pub fn worktree_for(&self, key: &str, project: &Path) -> Result<Worktree, GitError> {
+        self.ensure(key, project).map(|(w, _)| w)
     }
 
-    pub fn forget(&self, task_id: &str) {
-        self.live.lock().unwrap().remove(task_id);
+    /// The worktree this daemon holds for task `task` of mission `mission` (`specs/138a` AC-17: task ids repeat across missions).
+    pub fn known_worktree(&self, mission: &str, task: &str) -> Option<Worktree> {
+        self.live.lock().unwrap().get(&crate::worktree::task_key(mission, task)).cloned()
+    }
+
+    pub fn forget(&self, mission: &str, task: &str) {
+        self.live.lock().unwrap().remove(&crate::worktree::task_key(mission, task));
+    }
+
+    /// The scratch space of task `task` of mission `mission`: `<scratch>/<mission>.<task>`.
+    pub fn task_scratch(&self, mission: &str, task: &str) -> PathBuf {
+        self.scratch_for(&crate::worktree::task_key(mission, task))
     }
 
     pub fn scratch_for(&self, task_id: &str) -> PathBuf {
@@ -822,7 +846,7 @@ impl ExecEnv {
     /// Blocking; call from `spawn_blocking`. Approval is the caller's business (see [`ExecEnv::verdict`]).
     pub fn run(&self, wt: &Worktree, argv: &[String], timeout: Option<Duration>) -> Result<CommandReport, ExecError> {
         self.can_run()?;
-        let scratch = self.scratch_for(&wt.task_id);
+        let scratch = self.scratch_for(&wt.key);
         let sandbox = self.active_sandbox();
         let mut cmd = match sandbox {
             Some(sb) => {
@@ -936,6 +960,37 @@ pub(crate) mod tests {
         for bad in [serde_json::json!({}), serde_json::json!({"argv": "cargo test"}), serde_json::json!({"argv": []}), serde_json::json!({"argv": ["a", 1]}), serde_json::json!({"argv": [""]}), serde_json::json!({"argv": ["a\0b"]})] {
             assert!(parse_argv(&bad).is_err(), "{}", bad);
         }
+    }
+
+    /// `specs/138a` AC-17: two missions' builder tasks of the same id (`t_0001` in each) get two worktrees, on two branches, kept apart in
+    /// the daemon's list; a worktree made before per-mission keys (`<worktrees>/t_0001`, branch `delphi/t_0001`) is still adopted, but only
+    /// when the caller names it (the mission whose log recorded it), never by another mission's task of the same id.
+    #[test]
+    fn spec_138a_ac_17_two_missions_builders_get_two_worktrees() {
+        let f = fx();
+        let (k1, k2) = (crate::worktree::task_key("m-one", "t_0001"), crate::worktree::task_key("m-two", "t_0001"));
+        let (a, made_a) = f.env.ensure(&k1, &f.project).unwrap();
+        let (b, made_b) = f.env.ensure(&k2, &f.project).unwrap();
+        assert!(made_a && made_b, "two worktrees cut, the second not adopting the first");
+        assert_ne!(a.path, b.path);
+        assert_eq!((a.branch.as_str(), b.branch.as_str()), ("delphi/m-one.t_0001", "delphi/m-two.t_0001"));
+        assert!(a.path.ends_with("m-one.t_0001") && b.path.ends_with("m-two.t_0001") && a.path.is_dir() && b.path.is_dir());
+        assert_eq!((f.env.known_worktree("m-one", "t_0001").unwrap().path, f.env.known_worktree("m-two", "t_0001").unwrap().path), (a.path.clone(), b.path.clone()));
+        assert_ne!(f.env.task_scratch("m-one", "t_0001"), f.env.task_scratch("m-two", "t_0001"));
+        // Forgetting one leaves the other known; a restarted daemon re-adopts each by its own key.
+        f.env.forget("m-one", "t_0001");
+        assert!(f.env.known_worktree("m-one", "t_0001").is_none() && f.env.known_worktree("m-two", "t_0001").is_some());
+        assert_eq!(f.env.adopt_or_legacy(&k1, None).unwrap().path, a.path);
+        // A legacy worktree under the bare task id: adopted when named, never otherwise (a new one is cut instead).
+        let legacy = f.env.worktrees.create(&f.project, "t_0002").unwrap();
+        assert_eq!(legacy.branch, crate::worktree::legacy_branch("t_0002"));
+        let (owner, made) = f.env.ensure_or_legacy(&crate::worktree::task_key("m-one", "t_0002"), Some("t_0002"), &f.project).unwrap();
+        assert!(!made && owner.path == legacy.path, "the mission that recorded it adopts the legacy worktree");
+        let (stranger, made) = f.env.ensure_or_legacy(&crate::worktree::task_key("m-two", "t_0002"), None, &f.project).unwrap();
+        assert!(made && stranger.path != legacy.path, "another mission's t_0002 gets its own");
+        assert!(f.env.worktrees.create(&f.project, "-m.t_1").is_err() && f.env.worktrees.create(&f.project, "m.t_1/..").is_err() && f.env.worktrees.create(&f.project, "a.b.t_1").is_err(), "only `<mission>.<task>` or a bare task id");
+        let odd = crate::worktree::task_key("m/../x", "t_0001");
+        assert!(odd.starts_with('x') && odd.ends_with(".t_0001") && !odd.contains('/'), "a mission id a path cannot hold is hashed: {odd}");
     }
 
     #[test]
