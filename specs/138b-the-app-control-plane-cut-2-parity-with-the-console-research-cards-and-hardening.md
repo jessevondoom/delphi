@@ -4,7 +4,7 @@ title: "138b: The app control plane, cut 2: parity with the console, research ca
 author: architect
 timestamp: "2026-12-05T00:00:00Z"
 status: approved
-approved_by: "operator (2026-12-05); amendment 138b-A8 (§19) and erratum E1 (§19.16): operator (2026-12-13)"   # "B, keep private, approve 138b" (B is the private offer defaulting to yes at terminal pairing on a proven setup; keep private is the grant's name); 138b-A8: "i approve 138b-A8, merge 1192"; 138b-A8-E1: "1200 is approved and merge 138b arratum PRs as ready"
+approved_by: "operator (2026-12-05); amendment 138b-A8 (§19) and erratum E1 (§19.16): operator (2026-12-13); erratum E2 (§19.17): operator (2026-12-14)"   # "B, keep private, approve 138b" (B is the private offer defaulting to yes at terminal pairing on a proven setup; keep private is the grant's name); 138b-A8: "i approve 138b-A8, merge 1192"; 138b-A8-E1: "1200 is approved and merge 138b arratum PRs as ready"; erratum E2: "1214 and 1215 are approved as erratta specs"
 reviewed_by: []   # Council t_0013 (2026-12-05; architect on claude, strategist on openai, red-team abstained) read the first draft; its record is committed as missions/2026-12-03-app-control-plane-138a/councils/002-council-review-of-spec-138b.md and its changes are folded in. A red-team seat then read the full text at ded0c990 ("do not approve", two P0s) and its findings are folded in (section 11). Neither is cited here: the Council record predates the independence line, and the red-team read is a single seat.
 governed_by: "GOVERNANCE.md"
 review_rubric: "REVIEW.md"
@@ -1050,7 +1050,7 @@ Options considered: none; the charter's text decides. Simpler alternative consid
 
 ### 19.17 Erratum 138b-A8-E2 (2026-12-14): V1, V2 and R1 as built
 
-**Status: draft.** Written by the architect on 2026-12-14 from what the builds of V1 (#1211), V2 (#1213) and R1 (#1212) found, R1's after a cross-family `red-team` read of its diff (t_0012, Gemini, verdict *changes*, all seven findings fixed in #1212). An erratum corrects wording and records decisions; it does not lower an acceptance criterion. Where the code falls short of a criterion or of §19's text, the item below is an **open deviation**: the criterion or text stands, unmet, and a fix is owed (listed at the end). Items 16 to 20 record protections R1 added; they narrow what the app may do. Nothing here grants an act or a reader §19 does not.
+**Status: approved** by the operator on 2026-12-14 (PR #1215), in their words: "1214 and 1215 are approved as erratta specs" and "138a erratum and 138b erratum approved", recorded by the architect in the host session that holds the operator's turn (135 §20.3). The cross-family read of this revised text (t_0019) had not returned when they approved; the approval stands on the operator's words, and the read is folded in as an erratum if it reports. Written by the architect on 2026-12-14 from what the builds of V1 (#1211), V2 (#1213) and R1 (#1212) found, R1's after a cross-family `red-team` read of its diff (t_0012, Gemini, verdict *changes*, all seven findings fixed in #1212). An erratum corrects wording and records decisions; it does not lower an acceptance criterion. Where the code falls short of a criterion or of §19's text, the item below is an **open deviation**: the criterion or text stands, unmet, and a fix is owed (listed at the end). Items 16 to 20 record protections R1 added; they narrow what the app may do. Nothing here grants an act or a reader §19 does not.
 
 **Corrections and decisions:**
 
