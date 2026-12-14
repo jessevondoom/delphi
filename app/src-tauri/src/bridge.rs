@@ -1198,8 +1198,8 @@ mod tests {
         // body, the context) and three controls, each seated. P7 adds `org.view`, a paired-only read of `read` (`ORG_READS`). P6 adds two
         // controls: resuming after a restart (seated) and leaving it paused. P4b adds one control, the save to the knowledge base. P8
         // (§18.2) adds `app.settings_get`, a paired-only read of `read` (`OWED_READS`): what `/settings` shows, proposals as a count.
-        // Spec 138a §13.2 item 1 (D3) removes a control: `app.seat_release`.
-        assert_eq!((Method::NARRATOR.len(), Method::PAIRED_ONLY.len(), Method::SOURCE_READS.len(), Method::REQUESTS.len(), Method::JOBS.len(), Method::CONTROLS.len(), Method::ANSWERS.len(), Method::REVIEWS.len(), Method::ALL.len()), (9, 11, 3, 5, 4, 13, 3, 1, 64));
+        // Spec 138a §13.2 item 1 (D3) removes a control: `app.seat_release`. Spec 138b §19.5 (V1) adds an answer: `app.decision_snooze`.
+        assert_eq!((Method::NARRATOR.len(), Method::PAIRED_ONLY.len(), Method::SOURCE_READS.len(), Method::REQUESTS.len(), Method::JOBS.len(), Method::CONTROLS.len(), Method::ANSWERS.len(), Method::REVIEWS.len(), Method::ALL.len()), (9, 11, 3, 5, 4, 13, 4, 1, 65));
         // P9 (§18.2) adds `app.research_running` (`OWED_READS`, no topic) and `app.research_cancel`, a request.
         assert_eq!((reads.len(), Method::OWED.len(), Method::PRIVATE.len(), Method::ORG.len()), (37, 7, 6, 1));
         let grants = include_str!("../../../crates/delphi-core/src/app_keys.rs");

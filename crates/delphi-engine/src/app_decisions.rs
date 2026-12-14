@@ -194,6 +194,13 @@ impl EngineService {
             // Every field the hash covers is sent, so the card can draw them all (§2.1 rule 6): `related` and a source card's counts too.
             out["related"] = json!(rec.raise.related);
             out["evidence"] = rec.evidence.clone();
+            // `specs/138b` §19.5 item 2 (V1): the raiser's own two lines, labelled as its words; `null` when it gave none.
+            let line = |t: &str| if t.is_empty() { Value::Null } else { json!(t) };
+            out["if_accept"] = line(&rec.raise.if_accept);
+            out["if_decline"] = line(&rec.raise.if_decline);
+            out["says"] = json!(super::app_decision_lines::says(&rec.requester));
+            out["notify"] = super::app_decision_lines::notice(&rec.raise.kind, crate::decision_raised::tier_of(&rec.raise.kind), &rec.requester, false);
+            out["snoozed"] = self.snooze_shown(&events, id, &rec.payload_blake3);
             let answer = if rec.raise.kind == "source" { how("app.approval_resolve", "source", "answer", false, vec![]) } else { how("app.decision_resolve", "resolve", "answer", false, rec.raise.choices.iter().map(|(c, _, _)| c.clone()).collect()) };
             return Ok(json!({"mission_id": m.id, "decision": out, "answer": answer}));
         }
@@ -212,7 +219,9 @@ impl EngineService {
             };
             let hash = card["payload_blake3"].as_str().unwrap_or("").to_string();
             let choices: Vec<String> = card["choices"].as_array().into_iter().flatten().filter_map(|c| c["id"].as_str().map(String::from)).collect();
-            return Ok(json!({"mission_id": m.id, "decision": shown(&card, id, PickKind::AcceptAll.word(), &hash), "answer": how("app.digest_review", "review", "review", false, choices)}));
+            let mut out = shown(&card, id, PickKind::AcceptAll.word(), &hash);
+            self.fixed_lines(&mut out, PickKind::AcceptAll.word(), &events, id, &hash);
+            return Ok(json!({"mission_id": m.id, "decision": out, "answer": how("app.digest_review", "review", "review", false, choices)}));
         }
         let (daily, notes) = self.digest_inputs(&m);
         let proposals = crate::consolidate::pending(&self.engine.ws.dir);
@@ -234,7 +243,26 @@ impl EngineService {
             DigestUse::Answer => how("app.digest_answer", "answer", "answer", false, choices),
             _ => how("app.digest_review", "review", "review", false, choices),
         };
-        Ok(json!({"mission_id": m.id, "decision": shown(&d, id, kind.word(), &hash), "answer": answer}))
+        let mut out = shown(&d, id, kind.word(), &hash);
+        self.fixed_lines(&mut out, kind.word(), &events, id, &hash);
+        Ok(json!({"mission_id": m.id, "decision": out, "answer": answer}))
+    }
+
+    /// A digest item's §19.5 fields (`specs/138b`, V1): both lines from code by its kind, no raiser's label, no notification (nothing
+    /// in the digest is Red or blocks a task), and its snooze.
+    fn fixed_lines(&self, out: &mut Value, kind: &str, events: &[delphi_core::event::EventEnvelope], id: &str, hash: &str) {
+        let lines = super::app_decision_lines::fixed_effects(kind);
+        out["if_accept"] = json!(lines.map(|l| l.0));
+        out["if_decline"] = json!(lines.map(|l| l.1));
+        out["says"] = Value::Null;
+        out["notify"] = Value::Null;
+        out["snoozed"] = self.snooze_shown(events, id, hash);
+    }
+
+    /// The snooze that hides `id` now, as the app is told it (`until` and the end by the clock, `null` for "back"), or `null`.
+    fn snooze_shown(&self, events: &[delphi_core::event::EventEnvelope], id: &str, hash: &str) -> Value {
+        let (now_ms, turn_ms) = (crate::host_rpc::now_ms().max(0) as u64, super::app_decision_lines::last_operator_turn_ms(&self.engine.ws.dir));
+        super::app_decision_lines::active(events, id, hash, now_ms, turn_ms).map_or(Value::Null, |s| json!({"until": s.until, "ends_at_ms": s.ends_at_ms}))
     }
 
     /// `app.decision_resolve`: the console's answer to a raised decision, `by` the key, on the `app` surface. `conditions` is what the
