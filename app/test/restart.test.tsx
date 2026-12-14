@@ -23,7 +23,7 @@ const GUARD_WAIT = 560;
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const task = (n: number, action = 'continues from its last step') => ({ task_id: `t_${String(n).padStart(4, '0')}`, role: 'builder', action });
 const snap = (tasks: unknown[], hash = H, extra: Record<string, unknown> = {}) => ({ mission_id: 'm-tides', recovery: { recovery_blake3: hash, paused: false, tasks, ...extra } });
-const conn: Conn = { connected: true, detail: '', paired: 'app-0a1b2c', grants: ['read', 'control'], methods: ['recovery.resume', 'recovery.pause', 'session.snapshot'], seat: { state: 'driving', holder: 'app:app-0a1b2c', since: '' } };
+const conn: Conn = { connected: true, detail: '', paired: 'app-0a1b2c', grants: ['read', 'control'], methods: ['recovery.resume', 'recovery.pause', 'session.snapshot'] };
 
 type Call = { name: string; arg?: unknown };
 /** A bridge whose `session()` answers with what `next` holds (or a pending read until `release`), and whose acts answer `actWith`. */
@@ -169,26 +169,22 @@ test('spec 138b AC-24 mounted: a cut list refuses Resume; Show all, 500 ms, then
   await m.unmount();
 });
 
-test('spec 138b AC-2 and P1 (a) mounted: without the seat, Leave paused still works and Resume sends nothing; an older daemon says update', async () => {
+test('spec 138b AC-2 and P1 (a) mounted: Leave paused is sent without a nonce, no seat is named (138a AC-10); an older daemon says update', async () => {
   const f = fakeBridge();
-  const noSeat: Conn = { ...conn, seat: undefined };
-  const m = mount({ bridge: f.bridge, conn: noSeat, mission: 'm-tides' });
-  await m.render({ bridge: f.bridge, conn: noSeat, mission: 'm-tides' });
+  const m = mount({ bridge: f.bridge, conn, mission: 'm-tides' });
+  await m.render({ bridge: f.bridge, conn, mission: 'm-tides' });
   await flush();
-  assert.match(m.said(), /driver seat/);
+  assert.doesNotMatch(m.said(), /driver seat|Drive here/);
   await act(async () => { await sleep(GUARD_WAIT); });
-  await press(m.btn('resume'));
-  assert.deepEqual(f.acts(), [], 'Resume needs the seat');
-  assert.ok(!f.calls.some((c) => c.name === 'nonce'), 'no nonce is asked for an act that cannot be sent');
   await press(m.btn('pause'));
-  assert.deepEqual(f.acts(), [{ act: 'recovery_pause', mission_id: 'm-tides' }], 'Leave paused, bound to the mission drawn, without the seat and without a nonce');
+  assert.deepEqual(f.acts(), [{ act: 'recovery_pause', mission_id: 'm-tides' }], 'Leave paused, bound to the mission drawn, without a nonce');
   await m.unmount();
   // Method availability before grant wording: a daemon without the method says "update", whatever the key holds.
   const old: Conn = { ...conn, grants: ['read'], methods: undefined };
-  assert.match(restartWords(old, 'app', 'recovery.pause', false), /must be updated/);
-  assert.match(restartWords({ ...conn, methods: ['session.snapshot'] }, 'app', 'recovery.pause', false), /must be updated/);
-  assert.match(restartWords({ ...conn, grants: ['read'] }, 'app', 'recovery.pause', false), /does not hold `control`/);
-  assert.equal(restartWords(noSeat, 'app', 'recovery.pause', false), '');
+  assert.match(restartWords(old, 'app', 'recovery.pause'), /must be updated/);
+  assert.match(restartWords({ ...conn, methods: ['session.snapshot'] }, 'app', 'recovery.pause'), /must be updated/);
+  assert.match(restartWords({ ...conn, grants: ['read'] }, 'app', 'recovery.pause'), /does not hold `control`/);
+  assert.equal(restartWords(conn, 'app', 'recovery.resume'), '', 'spec 138a AC-10: Resume needs no seat');
 });
 
 test('spec 138b P1 (b) mounted: a change of mission, connection or workspace, or a failed read, disarms both answers at once', async () => {

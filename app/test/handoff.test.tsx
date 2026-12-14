@@ -58,14 +58,13 @@ test('spec 138b AC-8 a new session and a reopened mission send ids and hashes; a
   for (const bad of ["m'; rm -rf ~", '$(id)', 'M-1', 'host-abcdef0123456789', '-m']) assert.deepEqual(missionCommand(bad), { command: null, words: UNUSUAL_ID }, bad);
 });
 
-test('spec 138b AC-8 the acts need control, the daemon that has them and the driver seat, and the fixed refusals are matched whole', () => {
+test('spec 138b AC-8 the acts need control and the daemon that has them (no seat, 138a AC-10), and the fixed refusals are matched whole', () => {
   const base = { connected: true, detail: '', paired: 'app-0a1b2c', grants: ['read', 'control', 'private'], methods: ['handoff.resume', 'session.new', 'mission.open'] };
   assert.match(resumeWords({ ...base, grants: ['read'] }, 'app'), /does not hold `control`/);
   assert.match(resumeWords({ ...base, methods: [] }, 'app'), /must be updated/);
-  assert.match(resumeWords(base, 'app'), /needs the driver seat/);
-  assert.equal(resumeWords({ ...base, seat: { state: 'driving' } } as typeof base, 'app'), '');
-  assert.match(actWords(base, 'app', 'session.new'), /needs the driver seat/);
-  assert.equal(actWords({ ...base, seat: { state: 'driving' } } as typeof base, 'app', 'mission.open'), '');
+  assert.equal(resumeWords(base, 'app'), '');
+  assert.equal(actWords(base, 'app', 'session.new'), '');
+  assert.equal(actWords(base, 'app', 'mission.open'), '');
   assert.equal(refusalOf(new Error('the daemon refused (-32602): the handoff changed since it was drawn: open it again')), 'The handoff changed since it was drawn. Nothing was started: open it again.');
   assert.equal(refusalOf(new Error('the daemon refused (-32602): the session changed since it was drawn: read the missions again')), 'Another session began since this was drawn. Nothing was started: read again.');
   // Anchored: a refusal that only contains the words is shown as given, not taken for the fixed one.

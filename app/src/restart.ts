@@ -80,8 +80,6 @@ const REFUSALS: [RegExp, string][] = [
   [/^the daemon refused \(-?\d+\): that task is not waiting in the restart banner$/, 'That no longer waits. Nothing was resumed.'],
   [/^the daemon refused \(-?\d+\): the app resumes every task the banner drew, or none: name them all, as drawn$/, 'Resume continues every task listed or none. Nothing was resumed.'],
   [/^the daemon refused \(-?\d+\): the mission changed since the banner was drawn: read it again$/, 'The mission changed since this was drawn. Nothing was done: it is read again.'],
-  [/^this app does not hold the driver seat: press Drive here in the Work view first$/, 'This needs the driver seat: press Drive here in the Work view first. Nothing was sent.'],
-  [/^the daemon refused \(-?\d+\): (`[a-z._]+` needs the driver seat: claim it with `driver` in `app\.hello`|another client holds the driver seat|another client holds the driver seat now)$/, 'This needs the driver seat, which this app does not hold: press Drive here in the Work view. Nothing was started.'],
 ];
 
 export function refusalOf(e: unknown): string {

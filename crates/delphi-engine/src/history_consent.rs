@@ -118,13 +118,19 @@ pub fn first_run_notice(ws_dir: &Path, show: bool, history_on: bool) -> Option<&
 /// The notice for the console to say now, **once**: returns it and records that it was shown. `None` when there is nothing to say.
 pub fn take_notice(ws_dir: &Path, history_on: bool) -> Option<&'static str> {
     let text = first_run_notice(ws_dir, SHOW_AT_INSTALL, history_on)?;
+    // If the marker cannot be written the notice is not said: it would repeat on every start otherwise.
+    mark_noticed(ws_dir).ok()?;
+    Some(text)
+}
+
+/// Record that the notice was shown. `delphi chat` calls it only after the notice was written to its terminal (`specs/146` §17.1
+/// item 6), so a chat that ends before the write leaves it unshown.
+pub fn mark_noticed(ws_dir: &Path) -> std::io::Result<()> {
     let path = noticed_path(ws_dir);
     if let Some(dir) = path.parent() {
-        std::fs::create_dir_all(dir).ok()?;
+        std::fs::create_dir_all(dir)?;
     }
-    // If the marker cannot be written the notice is not said: it would repeat on every start otherwise.
-    std::fs::write(&path, "shown\n").ok()?;
-    Some(text)
+    std::fs::write(&path, "shown\n")
 }
 
 /// Does the question still gate writes? True only when the S8 switch is on and nobody has answered (§7 item 4: "never switched on

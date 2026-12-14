@@ -1,6 +1,6 @@
 // Spec 151 amendment 151-A3 §11.4, slice S9: Teach Lesson as in the prototype. The box, its two unchecked siblings, the exact
 // code-written header and delimiter before the operator's text, the prompt shown before Send, sent to the orchestrator through
-// `app.task_submit` with the control grant and the driver seat; the tag green only on a returned task id. Rendered and mounted.
+// `app.task_submit` with the control grant (no seat since spec 138a §13.2); the tag green only on a returned task id. Rendered and mounted.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { act, type ReactElement } from 'react';
@@ -19,7 +19,7 @@ const { AgentPage, TeachBox } = await import('../src/screens/Team.tsx');
 
 const info = fixtureInfo();
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
-const driving: Conn = { connected: true, detail: '', paired: 'app-k', grants: ['read', 'control'], seat: { state: 'driving', holder: 'app:app-k', since: '' } };
+const driving: Conn = { connected: true, detail: '', paired: 'app-k', grants: ['read', 'control'] };
 const NAMED = namedRoles(Object.keys(info.roles), ['orchestrator']);
 const HEADER = "Teach request for roles: builder, architect. Check the lesson below against the Rule of 25 and the roles' current lessons for contradictions; do not write any lesson yourself.";
 
@@ -39,14 +39,12 @@ test('specs/151 §11.4 (S9): two sibling checkboxes, the first two other interac
   assert.deepEqual(teachSiblings('orchestrator', ['orchestrator']), []);
 });
 
-test('specs/151 §11.4 (S9): Send needs the control grant, the orchestrator interactive and the driver seat, and says why not', () => {
+test('specs/151 §11.4 (S9): Send needs the control grant and the orchestrator interactive (no seat, 138a AC-10), and says why not', () => {
   const who = 'Athena';
   assert.equal(teachCannot(driving, 'app', ['orchestrator'], who), '');
   assert.match(teachCannot(driving, 'fixture', ['orchestrator'], who), /Sample data/);
   assert.match(teachCannot({ connected: true, detail: '', paired: 'app-k', grants: ['read'] }, 'app', ['orchestrator'], who), /does not hold `control`/);
   assert.match(teachCannot(driving, 'app', ['architect'], who), /Athena is not an interactive role/);
-  assert.match(teachCannot({ ...driving, seat: undefined }, 'app', ['orchestrator'], who), /needs the driver seat: press Drive here in Chat's composer/);
-  assert.match(teachCannot({ ...driving, seat: { state: 'held', holder: 'ttys001', since: '' } }, 'app', ['orchestrator'], who), /is driving this workspace/);
 });
 
 test('specs/151 §11.4 (S9): the tag is green only when a task id returns; anything else is a refusal shown in blue', () => {
@@ -87,17 +85,17 @@ async function mount(el: ReactElement) {
   return { host, render: async (e: ReactElement) => { await act(async () => { root.render(e); await sleep(0); }); }, unmount: async () => { await act(async () => { root.unmount(); }); doc.body.removeChild(host); } };
 }
 
-test('specs/151 §11.4 (S9) mounted: Teach Lesson opens the box; nothing is sent until Send; Send is disabled without the seat', async () => {
+test('specs/151 §11.4 (S9) mounted: Teach Lesson opens the box; nothing is sent until Send; Send is disabled without `control`', async () => {
   const rows = roleRows(Object.keys(info.roles), [], {}, null);
   const a = rows.find((r) => r.role === 'builder')!;
   const sent: Request[] = [];
   const send = async (r: Request): Promise<Asked> => { sent.push(r); return { task_id: 't_7' } as Asked; };
   const page = (conn: Conn) => <AgentPage key="builder" bridge={{ kind: 'app', ency: () => Promise.reject(new Error('not read here')), kb: () => Promise.reject(new Error('not read here')) } as unknown as Bridge} info={info} light={false} a={a} home={{ label: 'Agents & Skills', go: () => {} }} fresh="x" conn={conn} send={send} interactive={['architect', 'builder', 'orchestrator']} />;
-  const m = await mount(page({ ...driving, seat: undefined }));
+  const m = await mount(page({ ...driving, grants: ['read'] }));
   assert.ok(!html(m.host).includes('Routes via'), 'the box is closed at first');
   await act(async () => { click(byText(m.host, 'button', 'Teach Lesson')!); await sleep(0); });
   const box = html(m.host);
-  assert.ok(box.includes('Routes via') && box.includes('needs the driver seat'), 'opened, and says why Send is disabled');
+  assert.ok(box.includes('Routes via') && box.includes('does not hold `control`'), 'opened, and says why Send is disabled');
   const sendBtn = find(m.host, (e) => e.tagName === 'button' && (e.textContent ?? '').startsWith('Send to '))!;
   assert.equal(sendBtn.getAttribute('disabled'), '');
   // The siblings are the first two other interactive roles: architect and orchestrator.

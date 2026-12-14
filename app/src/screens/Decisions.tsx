@@ -16,6 +16,7 @@ import type { Conn, Info, OState } from '../types.ts';
 import { clock } from '../view.ts';
 import type { CardRef, FetchRef, SourceRef } from '../work.ts';
 import { CouncilFollow } from './Council.tsx';
+import { NOTHING_YET } from '../cached.ts';
 
 const PILLS = [['all', 'All'], ['approvals', 'Approvals'], ['lessons', 'Lessons'], ['sources', 'Sources']] as const;
 type Pill = (typeof PILLS)[number][0];
@@ -89,7 +90,7 @@ export function Decisions(p: Props) {
     if (first) open(first);
   }, [state]);
 
-  if (!state) return <main className="main"><PageHead title="Decisions" /><div className="empty">Waiting for the daemon's state.</div></main>;
+  if (!state) return <main className="main"><PageHead title="Decisions" /><div className="empty">{NOTHING_YET}</div></main>;
   const list = (
     <div className="stack" role="none" style={{ gap: 6 }} {...steady.listProps}>
       {steady.waiting > 0 && <button type="button" className="btn small" onClick={steady.show}>{newWords(steady.waiting, redNew)}</button>}

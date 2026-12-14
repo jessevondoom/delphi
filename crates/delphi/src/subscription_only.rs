@@ -27,7 +27,7 @@ pub const LATER: &str = "Later: delphi bridge setup claude";
 /// The environment variables that say this process runs inside a host agent's shell (§4.4). The first three are the ones
 /// `xenia_terminal::inside_an_agent_seat` recognizes (`DELPHI_SEAT` is `registry_lock::SEAT_MARKER`); `CLAUDECODE` is set by
 /// Claude Code in the shells it runs (seen as `CLAUDECODE=1`). Adding one here changes nothing elsewhere.
-pub const HOST_AGENT_MARKERS: [&str; 4] = ["DELPHI_BRIDGE_SOCKET", "DELPHI_BRIDGE_TOKEN", delphi_core::registry_lock::SEAT_MARKER, "CLAUDECODE"];
+pub const HOST_AGENT_MARKERS: [&str; 4] = delphi_core::registry_lock::HOST_AGENT_MARKERS;
 
 /// What makes the first bare `delphi` start non-interactive today (`main.rs`, `cmd_start`): the flag and its variable. `doctor --fix`
 /// has none: without a terminal it refuses before anything runs. Today both stop the preflight before it reaches the gate.

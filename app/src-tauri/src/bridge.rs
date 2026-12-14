@@ -42,10 +42,6 @@ pub struct Conn {
     /// shows it; it is never sent anywhere.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub pair_code: Option<String>,
-    /// Where this window stands with the workspace's driver seat (spec 138a §2.5, slice D2). `None`: it reads and has not claimed
-    /// the seat since it attached (it never claims on attaching, on a reconnect or on a refusal; only on the operator's act).
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub seat: Option<Seat>,
     /// Which attachment this is (spec 138b P6, red-team re-read of #1129): a new number each time the bridge attaches, so a window
     /// that sees `connected` stay true across a reconnect (both changes drawn at once) still knows it is another connection. 0 while
     /// detached.
@@ -69,21 +65,8 @@ pub fn window_names(methods: Option<Vec<String>>) -> Option<Vec<String>> {
 
 impl Conn {
     fn off(detail: &str) -> Conn {
-        Conn { connected: false, detail: detail.to_string(), paired: None, grants: Vec::new(), methods: None, unpaired_because: String::new(), pair_code: None, seat: None, epoch: 0 }
+        Conn { connected: false, detail: detail.to_string(), paired: None, grants: Vec::new(), methods: None, unpaired_because: String::new(), pair_code: None, epoch: 0 }
     }
-}
-
-/// The driver seat as the composer of slice D2 showed it (spec 138a §2.5 App items 1-3). Never set since D3: the app never drives
-/// (§13.2 item 1). The window stops reading it in D4.
-#[derive(Debug, Clone, PartialEq, Serialize)]
-pub struct Seat {
-    /// `driving`: this window holds it. `held`: a claim was refused because someone else holds it. `lost`: this window held it and
-    /// a console (or another copy of this app) took it.
-    pub state: &'static str,
-    /// The holder as the daemon named it (a console's terminal, or `app:<key name>`); empty when it was not named.
-    pub holder: String,
-    /// When the holder claimed it (RFC 3339), as the daemon said; empty when it was not said.
-    pub since: String,
 }
 
 
@@ -106,6 +89,9 @@ pub trait Sink: Send + Sync + 'static {
     /// The daemon dropped notifications for this client: ask for the state again.
     fn resync(&self);
 }
+
+/// What the connection says until the bridge's first try to attach has an outcome (the app cache's first draw waits on it).
+pub const LOOKING: &str = "Looking for the daemon";
 
 /// What the window is told when it asks for something to be started without a paired key.
 pub const NOT_PAIRED_TO_ASK: &str = "asking from this window needs a paired key: run `delphi app` in a terminal once";
@@ -295,6 +281,9 @@ pub struct Bridge {
     epochs: std::sync::atomic::AtomicU64,
     /// Where the window is told what changed, once [`Bridge::run`] has it: a claim, a refusal and a lost seat change the connection's state.
     sink: Mutex<Option<Arc<dyn Sink>>>,
+    /// The app cache (spec 138a §14.2, slice K2), once the app gives it one: wiped here on unpair and key rotation, pruned on a
+    /// workspace's removal. `None` in a bridge that keeps nothing.
+    cache: Mutex<Option<Arc<crate::cache::AppCache>>>,
 }
 
 /// A fresh `turn_id` (spec 138a §13.2 item 2): 16 random bytes as 32 hex digits, made per send. Should the system's generator fail,
@@ -325,7 +314,7 @@ impl Bridge {
         Arc::new(Bridge {
             version: version.to_string(),
             locate,
-            conn: Mutex::new(Conn::off("Looking for the daemon")),
+            conn: Mutex::new(Conn::off(LOOKING)),
             info: Mutex::new(json!({ "roles": {} })),
             calls: Mutex::new(None),
             stop: AtomicBool::new(false),
@@ -345,6 +334,7 @@ impl Bridge {
             turn_seq: Mutex::new(std::collections::HashMap::new()),
             epochs: std::sync::atomic::AtomicU64::new(0),
             sink: Mutex::new(None),
+            cache: Mutex::new(None),
         })
     }
 
@@ -357,6 +347,35 @@ impl Bridge {
 
     pub fn conn(&self) -> Conn {
         self.conn.lock().unwrap().clone()
+    }
+
+    /// Give the bridge the app cache (spec 138a §14.2): from then on an unpair and a new key wipe the workspace's folder, and a list of
+    /// workspaces prunes the folders of removed ones.
+    pub fn set_cache(&self, cache: Arc<crate::cache::AppCache>) {
+        *self.cache.lock().unwrap() = Some(cache);
+    }
+
+    pub fn cache(&self) -> Option<Arc<crate::cache::AppCache>> {
+        self.cache.lock().unwrap().clone()
+    }
+
+    /// Point the cache at the workspace this window shows (or, with no daemon found, the one it showed last) and at the key it proved.
+    /// A window reading without its key (refused, or never paired) keeps nothing on disk; with no daemon to ask, the stored key names
+    /// the file, so a cold start draws what that key's cache holds.
+    pub fn select_cache(&self) {
+        let Some(cache) = self.cache() else { return };
+        let Some(ws) = self.current().or_else(|| cache.last()) else { return };
+        let conn = self.conn();
+        let refused = matches!(*self.key.lock().unwrap(), Some(Err(_)));
+        let key = if refused || (conn.connected && conn.paired.is_none()) { None } else { self.home_key().map(|k| crate::cache::key_id(&key::public_hex(k.seed()))) };
+        cache.select(&ws, key.as_deref());
+    }
+
+    /// Wipe the cache of the workspace this window is attached to, or trying to attach to (an unpair, a new key).
+    fn wipe_cache(&self) {
+        if let (Some(cache), Some(ws)) = (self.cache(), self.current()) {
+            cache.wipe(&ws);
+        }
     }
 
     pub fn info(&self) -> Value {
@@ -395,7 +414,14 @@ impl Bridge {
         let found = self.daemons(home, summaries);
         let uid = locate::operator_uid(home);
         match uid {
-            Some(uid) => locate::workspaces_from(home, locate::default_home().as_deref(), uid, &found),
+            Some(uid) => {
+                let list = locate::workspaces_from(home, locate::default_home().as_deref(), uid, &found);
+                // A workspace removed takes its cache with it (spec 138a §14.2 item 3); a list cut short prunes nothing.
+                if let Some(cache) = self.cache().filter(|_| list.not_shown == 0) {
+                    cache.prune(&list.workspaces.iter().map(|w| w.hash.clone()).collect::<Vec<_>>());
+                }
+                list
+            }
             None => locate::WorkspaceList { home: home.to_string_lossy().into_owned(), workspaces: Vec::new(), not_shown: 0, overflow: None },
         }
     }
@@ -553,17 +579,6 @@ impl Bridge {
         }
     }
 
-    /// The app never drives (spec 138a §13.2 item 1, slice D3): the daemon refuses `driver` and `take` in `app.hello` from every key.
-    /// Until the window's composer loses "Drive here" and "Take over" (slice D4), the window's claim is answered here with the connection
-    /// as it is, and nothing is sent: the composer's send, which claims first while reading, then sends its turn with no seat.
-    pub fn drive(&self, _take: bool) -> Result<Conn, String> {
-        let conn = self.conn();
-        if conn.paired.is_none() || !conn.connected {
-            return Err(NOT_PAIRED_TO_ASK.into());
-        }
-        Ok(conn)
-    }
-
     /// Send a turn (`app.task_submit`, spec 138a §13.2 item 2) with no seat: to the mission the daemon holds for this app (named by
     /// `app.missions_list`), with the sequence this window last saw for it and a fresh `turn_id`. A `thread_seq_mismatch` is said, and
     /// remembered as the sequence to send next; it is never retried here, so the operator sends again once the thread is redrawn.
@@ -591,6 +606,21 @@ impl Bridge {
         }
     }
 
+    /// `observe.state`, the first read a window makes on attaching; its `app_seq` (spec 138a §13.5 item 2, D4) seeds this window's
+    /// sequence for the mission it names, so the first turn after attaching is sent with the mission's current sequence. A seen sequence
+    /// never moves back.
+    pub fn state(&self) -> Result<Value, String> {
+        let v = self.call(Method::ObserveState, json!({}))?;
+        self.saw_state(&v);
+        Ok(v)
+    }
+
+    fn saw_state(&self, state: &Value) {
+        if let (Some(m), Some(n)) = (state["mission_id"].as_str().filter(|m| !m.is_empty() && m.len() <= 64), state["app_seq"].as_u64()) {
+            self.note_seq(m, n);
+        }
+    }
+
     /// A `turn.accepted` event moves this window's sequence for its mission on, whichever sender's turn it was.
     fn saw_turn(&self, event: &Value) {
         if event["type"] == "turn.accepted" {
@@ -607,7 +637,7 @@ impl Bridge {
     }
 
     fn set_conn(&self, sink: &dyn Sink, connected: bool, detail: &str) {
-        self.say(sink, Conn { connected, detail: detail.to_string(), paired: None, grants: Vec::new(), methods: None, unpaired_because: String::new(), pair_code: None, seat: None, epoch: 0 });
+        self.say(sink, Conn { connected, detail: detail.to_string(), paired: None, grants: Vec::new(), methods: None, unpaired_because: String::new(), pair_code: None, epoch: 0 });
     }
 
     fn say(&self, sink: &dyn Sink, mut c: Conn) {
@@ -637,7 +667,7 @@ impl Bridge {
             match self.attach_paired(app, keys) {
                 Ok(Some((events, name, hello))) => {
                     let detail = format!("Connected to the daemon, paired as {name}");
-                    return Ok((events, Conn { connected: true, detail, paired: Some(name), grants: hello.grants, methods: window_names(hello.methods), unpaired_because: String::new(), pair_code: None, seat: None, epoch: 0 }));
+                    return Ok((events, Conn { connected: true, detail, paired: Some(name), grants: hello.grants, methods: window_names(hello.methods), unpaired_because: String::new(), pair_code: None, epoch: 0 }));
                 }
                 Ok(None) => {}
                 Err(why) => why_not_paired = why,
@@ -649,7 +679,7 @@ impl Bridge {
         events.call(Method::Subscribe, json!({}))?;
         *self.calls.lock().unwrap() = Some(calls);
         let detail = if why_not_paired.is_empty() { "Connected to the daemon, read-only".to_string() } else { format!("Connected to the daemon, read-only ({why_not_paired})") };
-        Ok((events, Conn { connected: true, detail, paired: None, grants: Vec::new(), methods: None, unpaired_because: why_not_paired, pair_code: None, seat: None, epoch: 0 }))
+        Ok((events, Conn { connected: true, detail, paired: None, grants: Vec::new(), methods: None, unpaired_because: why_not_paired, pair_code: None, epoch: 0 }))
     }
 
     /// With no key, no ticket and an app socket to ask on, ask the daemon's operator to approve this app by a code (spec 120
@@ -706,6 +736,8 @@ impl Bridge {
             return end(&format!("approved as {}, but the key could not be kept ({why}); `delphi app revoke {}` removes it", asked.name, asked.name));
         }
         *self.key.lock().unwrap() = Some(Ok(Some(key)));
+        // A new key: what was kept for this workspace under any other goes (spec 138a §14.2 item 3, key rotation).
+        self.wipe_cache();
         *self.pairing.lock().unwrap() = None;
         self.pair_note.lock().unwrap().clear();
         self.reattach.store(true, Ordering::SeqCst);
@@ -746,6 +778,8 @@ impl Bridge {
                     // A key that cannot be kept is not used: the daemon's record of it is left for the operator to remove.
                     keys.save(&key).map_err(|why| format!("paired as {name}, but the key could not be kept ({why}); `delphi app revoke {name}` removes it"))?;
                     *self.key.lock().unwrap() = Some(Ok(Some(key.clone())));
+                    // Key rotation (spec 138a §14.2 item 3): the cache kept under the last key goes.
+                    self.wipe_cache();
                 }
                 let grants = c.prove(&key, &challenge, app, &self.version).map_err(refused)?;
                 (key, Some((c, grants)))
@@ -763,6 +797,8 @@ impl Bridge {
                 // there, and five in a minute close the socket to everyone.
                 if why.starts_with("this app's key was refused") {
                     *self.key.lock().unwrap() = Some(Err(why.clone()));
+                    // Unpaired (spec 138a §14.2 item 3): the daemon no longer takes this key, so what was kept under it goes.
+                    self.wipe_cache();
                 }
                 why
             })?,
@@ -1518,6 +1554,61 @@ mod tests {
         (bridge, rx)
     }
 
+    /// Spec 138a AC-22 and AC-25 through the bridge: with no daemon running, the first draw is the cache of the workspace and key the
+    /// window showed last; once a daemon is there and refuses the key (it was unpaired), the workspace's cache folder is gone.
+    #[test]
+    fn spec_138a_ac_25_a_cold_start_draws_the_cache_and_a_refused_key_wipes_it() {
+        let t = tempfile::tempdir().unwrap();
+        let ws = "abcabcabcabc";
+        let (home, root) = (t.path().join("home"), t.path().join("cache"));
+        std::fs::create_dir_all(t.path().join("run")).unwrap();
+        let (nsock, asock) = (t.path().join("run").join(format!("{ws}.narrator.sock")), t.path().join("run").join(format!("{ws}.app.sock")));
+        let seed = [4u8; 32];
+        key::FileStore::under(&home).save(&AppKey::new(PAIRED_NAME, seed).unwrap()).unwrap();
+        // What an earlier run kept.
+        let earlier = crate::cache::AppCache::new(Some(root.clone()));
+        earlier.select(ws, Some(&crate::cache::key_id(&key::public_hex(&seed))));
+        earlier.put("read:state", &json!({"forget_epoch": 3, "cache_private_keys": [], "tasks": {"t1": {"prompt": "kept from the last run", "cache_private": false}}}));
+        drop(earlier);
+
+        let (tx, rx) = mpsc::channel();
+        let info = json!({"roles": {}, "version": "test", "app_socket": asock});
+        let narrator = nsock.clone();
+        let bridge = Bridge::with_keys("9.9.9", Box::new(move || Some((info.clone(), narrator.clone()))), Box::new(key::FileStore::under(&home)));
+        bridge.set_cache(Arc::new(crate::cache::AppCache::new(Some(root.clone()))));
+        let (b, sink): (Arc<Bridge>, Arc<dyn Sink>) = (bridge.clone(), Arc::new(Chan(Mutex::new(tx))));
+        std::thread::spawn(move || b.run(sink));
+        let drawn = crate::first_draw(&bridge, Duration::from_secs(5));
+        assert_eq!(drawn["cached"], true, "{drawn}");
+        assert_eq!(drawn["state"]["tasks"]["t1"]["prompt"], "kept from the last run");
+        assert!(root.join(format!("{ws}.noindex")).exists());
+        // Every read the window makes while the daemon is away falls back to its cached view, marked as the cache's; a private read the
+        // cache holds only as a placeholder is said in the private words; a read never kept stays the error it was.
+        let state = crate::kept(&bridge, "read:state".into(), Err("not connected to the daemon".into())).unwrap();
+        assert_eq!((state["from_cache"].clone(), state["tasks"]["t1"]["prompt"].clone()), (json!(true), json!("kept from the last run")));
+        bridge.cache().unwrap().put("private:history", &json!({"records": [{"text": "a private record"}]}));
+        assert_eq!(crate::kept(&bridge, "private:history".into(), Err("x".into())).unwrap()["records"][0]["text"], "a private record", "in this process's memory");
+        let fresh = crate::cache::AppCache::new(Some(root.clone()));
+        fresh.select(ws, Some(&crate::cache::key_id(&key::public_hex(&seed))));
+        assert_eq!(fresh.get("private:history").map(|v| v["private_ref"].is_string()), Some(true), "on disk, a placeholder only");
+        drop(fresh);
+        bridge.set_cache(Arc::new(crate::cache::AppCache::new(Some(root.clone()))));
+        assert_eq!(crate::kept(&bridge, "private:history".into(), Err("x".into())), Err(crate::cache::PRIVATE_WORDS.to_string()));
+        assert_eq!(crate::kept(&bridge, "read:owed".into(), Err("not connected to the daemon".into())), Err("not connected to the daemon".to_string()));
+
+        // The daemon comes up and refuses the key: the window reads, and keeps nothing of this workspace.
+        daemon(&nsock, Arc::default(), vec![], false);
+        let _app = app_socket(&asock, None, vec![(PAIRED_NAME.to_string(), key::public_hex(&[9u8; 32]))]);
+        let said = wait_for(&rx, |g| matches!(g, Got::Conn(true, _)));
+        assert!(matches!(&said, Got::Conn(true, d) if d.contains("this app's key was refused")), "{said:?}");
+        assert!(!root.join(format!("{ws}.noindex")).exists(), "an unpaired key leaves no cache folder");
+        // Reading without its key, the window keeps nothing on disk.
+        bridge.select_cache();
+        bridge.cache().unwrap().put("read:state", &json!({"forget_epoch": 3}));
+        assert!(!root.join(format!("{ws}.noindex")).exists());
+        bridge.stop();
+    }
+
     /// Spec 120 §13.1 items 1, 2 and 7: with no key and no ticket the app asks, shows the code the daemon gave while it keeps
     /// reading, and when an operator typed it at a terminal keeps the key it made and attaches with it. The code is on the
     /// connection state and nowhere else; only the public half of the key is sent.
@@ -1897,6 +1988,10 @@ mod tests {
                             }
                             _ if !proved => return,
                             "app.missions_list" => json!({"jsonrpc": "2.0", "id": id, "result": {"mission_id": "m1", "missions": []}}),
+                            "observe.state" => {
+                                let at = state.lock().unwrap().seq.get("m1").copied().unwrap_or(0);
+                                json!({"jsonrpc": "2.0", "id": id, "result": {"mission_id": "m1", "app_seq": at, "tasks": {}}})
+                            }
                             "app.task_submit" => {
                                 let mut st = state.lock().unwrap();
                                 let at = st.seq.entry(p["mission"].as_str().unwrap_or("").to_string()).or_insert(0);
@@ -1918,6 +2013,26 @@ mod tests {
             }
         });
         out
+    }
+
+    /// `specs/138a AC-11` and §13.5 item 2 (D4): a fresh window on a mission that already has 3 app turns reads `observe.state` on
+    /// attaching, is seeded with the mission's `app_seq`, and sends its first turn on the first try, with no `thread_seq_mismatch`.
+    #[test]
+    fn spec_138a_ac_11_a_fresh_window_sends_its_first_turn_on_the_first_try() {
+        let t = tempfile::tempdir().unwrap();
+        let (bridge, _rx, app) = turn_bridge(t.path(), "seed");
+        for _ in 0..3 {
+            app.moved_on("m1");
+        }
+        assert_eq!(bridge.state().unwrap()["app_seq"].as_u64(), Some(3));
+        let r = bridge.request(Method::TaskSubmit, json!({"prompt": "@Hermes look"})).unwrap();
+        assert_eq!(r["seq"].as_u64(), Some(4));
+        let sent = app.submits();
+        assert_eq!((sent.len(), sent[0]["expected_seq"].as_u64()), (1, Some(3)), "one send, with the mission's sequence");
+        // An older read never moves the sequence back.
+        bridge.saw_state(&json!({"mission_id": "m1", "app_seq": 1}));
+        assert_eq!(bridge.turn_seq.lock().unwrap().get("m1"), Some(&4));
+        bridge.stop();
     }
 
     /// A paired bridge with `control`, attached to a [`turn_socket`].
@@ -1960,28 +2075,28 @@ mod tests {
         bridge.stop();
     }
 
-    /// Spec 138a AC-10 and AC-11 (the app's half until D4): the bridge never sends `driver` or `take`, on opening, on the window's "Drive
-    /// here" or "Take over" (answered with the connection as it is, nothing sent) or on a reconnect; a turn goes out as `app.task_submit`
-    /// with the mission the daemon names for this app, the sequence last seen, a fresh 32-hex `turn_id`, and the window's role and prompt
-    /// unchanged; a `thread_seq_mismatch` is said and not retried, and the next send carries the daemon's `current_seq`; a `turn.accepted`
+    /// Spec 138a AC-10 and AC-11 (the app's half; D3, D4): the bridge has no way to claim the driver seat and never sends `driver` or
+    /// `take`, on opening or on a reconnect; a turn goes out as `app.task_submit` with the mission the daemon names for this app, the
+    /// sequence last seen (0 before any: the first answer or mismatch teaches it), a fresh 32-hex `turn_id`, and the window's prompt
+    /// unchanged, with a role only when the window named one; a `thread_seq_mismatch` is said and not retried, and the next send carries the daemon's `current_seq`; a `turn.accepted`
     /// event moves the sequence on.
     #[test]
     fn spec_138a_ac_10_the_app_never_drives_and_sends_turns_in_order() {
         let t = tempfile::tempdir().unwrap();
         let (bridge, _rx, app) = turn_bridge(t.path(), "a");
         assert_eq!(app.hellos().len(), 2);
-        assert!(bridge.drive(false).is_ok() && bridge.drive(true).is_ok());
         assert!(app.claims().is_empty(), "{:?}", app.hellos());
-        assert_eq!(app.hellos().len(), 2, "a claim opens no connection");
-        assert!(bridge.conn().seat.is_none());
+        // The window's connection state names no seat (spec 138a §13.5 item 1, D4).
+        assert!(serde_json::to_value(bridge.conn()).unwrap().get("seat").is_none());
 
         let r = bridge.request(Method::TaskSubmit, json!({"target": "scout", "prompt": "  look\n"})).unwrap();
         assert_eq!((r["task_id"].as_str(), r["seq"].as_u64()), (Some("t_0001"), Some(1)));
-        bridge.request(Method::TaskSubmit, json!({"target": "scout", "prompt": "again"})).unwrap();
+        // The composer's turn names no target: the daemon routes by the mention in the text (§13.3).
+        bridge.request(Method::TaskSubmit, json!({"prompt": "@Hermes again"})).unwrap();
         let sent = app.submits();
         assert_eq!(sent.len(), 2);
         assert_eq!((sent[0]["mission"].as_str(), sent[0]["expected_seq"].as_u64(), sent[0]["target"].as_str(), sent[0]["prompt"].as_str()), (Some("m1"), Some(0), Some("scout"), Some("  look\n")));
-        assert_eq!(sent[1]["expected_seq"].as_u64(), Some(1));
+        assert_eq!((sent[1]["expected_seq"].as_u64(), sent[1].get("target"), sent[1]["prompt"].as_str()), (Some(1), None, Some("@Hermes again")));
         let ids: Vec<&str> = sent.iter().map(|p| p["turn_id"].as_str().unwrap()).collect();
         assert!(ids.iter().all(|i| i.len() == 32 && i.bytes().all(|b| b.is_ascii_hexdigit()) && !i.contains(PAIRED_NAME)) && ids[0] != ids[1], "{ids:?}");
 
@@ -2048,7 +2163,7 @@ mod tests {
         let mut rest = String::new();
         assert_eq!(std::io::Read::read_to_string(&mut &stream, &mut rest).unwrap(), 0, "{rest}");
         // Nothing of this touched the window's own session: no calls connection, no seat, still attached to the same daemon.
-        assert!(bridge.calls.lock().unwrap().is_none() && bridge.conn().seat.is_none());
+        assert!(bridge.calls.lock().unwrap().is_none() && app.claims().is_empty());
         assert_eq!(bridge.current().as_deref(), Some(attached));
 
         // A key without `control` at that daemon: the hello is made, and nothing after it.

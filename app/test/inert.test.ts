@@ -120,7 +120,7 @@ test('spec 138b AC-22 every read the window makes passes the fixture through ine
   // `usage` (151-A3 OD-7): the mission's token use from `usage.get`, escaped as every read is (Settings draws only its counts).
   // `settings` (138b §18.2 P8): `app.settings_get`, escaped as every read is (Settings draws it as text after `settingsOf`).
   // `researchRunning` (138b §18.2 P9): `app.research_running`, escaped as every read is (drawn as text after `runsOf`).
-  const READS = ['info', 'state', 'snapshot', 'session', 'usage', 'kb', 'ency', 'request', 'drive', 'daemons', 'workspaces', 'owed', 'privy', 'sourceClaims', 'org', 'settings', 'researchRunning'] as const;
+  const READS = ['info', 'state', 'snapshot', 'session', 'usage', 'kb', 'ency', 'request', 'daemons', 'workspaces', 'owed', 'privy', 'sourceClaims', 'org', 'settings', 'researchRunning'] as const;
   // `nonce` and `guardRearm` (138b H2) hand back 32 hex digits the bridge made, never text of another's.
   // `sourceCards` (138b K1), like `approvals`, is drawn by the card view's own marks after `sourceCardsOf` checks its shape (below).
   // `decision` (138b P2), like the cards, is drawn by the decision card's own marks after `decisionOf` checks its shape (below); `decide`
@@ -132,7 +132,8 @@ test('spec 138b AC-22 every read the window makes passes the fixture through ine
   // `workRead` (138b P3), like `decision`, is drawn by the Handoff and Missions views' own marks after `handoffOf`, `handoffRows` and
   // `missionsOf` check its shape (below); `workAct` hands back ids the views check before drawing.
   // `onMove` (138a-A1) calls back with nothing: only that the window moved.
-  const OTHER = ['kind', 'needs', 'subscribe', 'onMove', 'approvals', 'sourceCards', 'sourcesBlocked', 'answer', 'decision', 'decide', 'exportMission', 'pin', 'kbSave', 'workRead', 'workAct', 'nonce', 'guardRearm', 'marks', 'saveMarks', 'exportPage', 'print', 'reveal', 'open', 'openUrl', 'openAsk', 'attach', 'startWorkspace', 'stopElsewhere'];
+  // `cached` (138a K2) is the app cache's first draw, escaped as every read is (`test/cache_138a_k2.test.ts`); the fixture has no cache.
+  const OTHER = ['kind', 'cached', 'needs', 'subscribe', 'onMove', 'approvals', 'sourceCards', 'sourcesBlocked', 'answer', 'decision', 'decide', 'exportMission', 'pin', 'kbSave', 'workRead', 'workAct', 'nonce', 'guardRearm', 'marks', 'saveMarks', 'exportPage', 'print', 'reveal', 'open', 'openUrl', 'openAsk', 'attach', 'startWorkspace', 'stopElsewhere'];
   for (const k of Object.keys(b)) assert.ok([...READS, ...OTHER].includes(k), `the bridge gained ${k}: say what it hands the window and test it here`);
   for (const k of READS) assert.ok(k in b, k);
   // The app's own bridge, member by member: what the window is given inside the app.
@@ -413,7 +414,7 @@ test('spec 138b AC-22 the shared hostile fixture is inert in every view', async 
   assertInert(draw(createElement(Council, { info, state, events, light: false, pick: 0 })), 'the Councils front page', false);
   for (const pick of state.councils.keys()) assertInert(draw(createElement(Council, { info, state, events, light: false, pick, view: 'detail' })), `Council ${pick}`);
   // Spec 138b P2: the start form and the follow buttons, with a connection whose words are the fixture's; no label is a ruling's.
-  const hostileConn = { ...conn, grants: ['read', 'control'], methods: ['council.start', 'council.follow'], seat: { state: 'driving', holder: `x\n${HOSTILE}`, since: '' } } as unknown as typeof conn;
+  const hostileConn = { ...conn, grants: ['read', 'control'], methods: ['council.start', 'council.follow'] } as unknown as typeof conn;
   assertInert(draw(createElement(CouncilStart, { conn: hostileConn, send: async () => ({}) })), 'the Council start form', false);
   assertInert(draw(createElement(CouncilFollow, { council: 't_0001', verdict: H, options: 3, conn: hostileConn, send: async () => ({}) })), 'the follow buttons', false);
   // An escalated Council, every word the fixture's, mounted whole with the follow buttons (red-team read of #1068): its options' labels

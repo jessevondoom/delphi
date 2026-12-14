@@ -284,6 +284,15 @@ pub trait Extension: Send + Sync {
         Box::pin(async { None })
     }
 
+    /// Any other method asked on the app socket, by the key named `key`, after the server checked that the key's grants offer it.
+    /// The name is the key's identity, not a grant: it lets the extension read the key's record again (`specs/146` §17.1 item 5: an
+    /// export appends the learning signal only when the key holds `control`), and reaches nothing [`Extension::call`] does not answer
+    /// for the app scope. The default is [`Extension::call`].
+    fn app_call(&self, key: &str, method: &str, params: Value, ctx: CallContext) -> RpcFuture {
+        let _ = key;
+        self.call(method, params, ctx)
+    }
+
     /// Does every unattended seat run under 137 S3's carrier sandbox, proved by a run (`specs/138a` §2.1 item 1)? Asked at each pairing
     /// ticket and each terminal pairing, so the answer follows the configuration as it is now. An extension that cannot say leaves this
     /// as it is: no, and a key paired from a terminal holds `read` and `request`.
@@ -1696,7 +1705,12 @@ impl Daemon {
         }
         let ext = self.extension.lock().unwrap().clone();
         if let Some(ext) = ext {
-            if let Some(outcome) = ext.call(&req.method, req.params.clone(), CallContext { scope, client_id }).await {
+            let ctx = CallContext { scope, client_id };
+            let call = match (scope, peer.app.as_deref()) {
+                (Scope::App, Some(key)) => ext.app_call(key, &req.method, req.params.clone(), ctx),
+                _ => ext.call(&req.method, req.params.clone(), ctx),
+            };
+            if let Some(outcome) = call.await {
                 return match outcome {
                     Ok(v) => Response::ok(id, v),
                     Err(e) => {

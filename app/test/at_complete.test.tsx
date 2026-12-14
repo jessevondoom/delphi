@@ -1,14 +1,16 @@
-// Spec 151-A3 §11.1 item 3 and §11.6 (slice S8): @ autocomplete in the composer. Pure tests of matching and picking, then the real
-// Composer mounted with `react-dom/client` in the small DOM of test/mount-dom.ts, with a fake bridge: `@` first opens the list of the
-// interactive roles by theme name and role ID, keys move and pick, a pick sets `To` and strips the leading `@word`, Esc closes, a later
-// `@` stays literal, and the text box keeps focus and points at the active option.
+// Spec 138a §13.5 item 1 (slice D4), first spec 151-A3 §11.6 (slice S8): @ mentions in the composer, which has no "To" field. Pure
+// tests of matching and picking, then the real Composer mounted with `react-dom/client` in the small DOM of test/mount-dom.ts, with a
+// fake bridge: `@` at the start or after a space opens the interactive roles by badge, theme name and role ID, keys move and pick, a
+// pick writes `@<name> ` into the text, Esc closes, an `@` inside a word stays literal, and the text box keeps focus and points at the
+// active option. Send carries the text as typed and no target: the daemon routes it.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { act } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { createElement } from 'react';
 import type { Bridge } from '../src/bridge.ts';
-import { atMatches, atMove, atPick, atQuery, atRoles } from '../src/atComplete.ts';
+import { atMatches, atMove, atPick, atQuery, atRoles, mentionOf } from '../src/atComplete.ts';
+import { faceOf } from '../src/avatar.ts';
 import type { Conn } from '../src/types.ts';
 import { all, click, dispatch, find, installDom, type Element } from './mount-dom.ts';
 
@@ -36,23 +38,25 @@ const { createRoot } = await import('react-dom/client');
 const { Composer } = await import('../src/screens/Work.tsx');
 const { AtList } = await import('../src/components/AtList.tsx');
 
-const NAMES = { orchestrator: { name: 'Athena' }, builder: { name: 'Hephaestus' }, 'red-team': { name: 'Eris' }, scout: { name: 'Hermes-Scout' } };
-const ROWS = atRoles(['orchestrator', 'builder', 'red-team', 'scout'], NAMES);
+const NAMES = { orchestrator: { name: 'Athena' }, builder: { name: 'Hephaestus' }, 'red-team': { name: 'Eris' }, scout: { name: 'Hermes-Scout' }, writer: { name: 'The Scribe' } };
+const ROWS = atRoles(['orchestrator', 'builder', 'red-team', 'scout'], NAMES, (r) => `[${r[0]}]`);
 
-test('specs/151 S8: the list opens only on a leading @, while the caret is in that word', () => {
+test('spec 138a §13.5 the list opens on an @ at the start or after whitespace, while the caret is in that word', () => {
   assert.equal(atQuery('@'), '');
   assert.equal(atQuery('@bu'), 'bu');
   assert.equal(atQuery('@bu do it', 3), 'bu');
   assert.equal(atQuery('@bu do it'), null, 'caret past the word: closed');
   assert.equal(atQuery('@bu do it', 0), null, 'caret before the @: closed');
-  assert.equal(atQuery('hi @bu'), null, 'a later @ is literal');
-  assert.equal(atQuery(' @bu'), null);
+  assert.equal(atQuery('hi @bu'), 'bu', 'after a space: a mention');
+  assert.equal(atQuery('hi\n@'), '', 'after a newline: a mention');
+  assert.equal(atQuery('mail ops@bu'), null, 'inside a word (an address): literal');
+  assert.equal(atQuery('@@bu'), null);
   assert.equal(atQuery(''), null);
 });
 
-test('specs/151 S8: roles carry the theme name (role ID when none) and filter by ID or name, prefix first', () => {
-  assert.deepEqual(atRoles(['builder', 'writer'], NAMES), [{ role: 'builder', name: 'Hephaestus' }, { role: 'writer', name: 'writer' }]);
-  assert.deepEqual(atRoles(['builder'], null), [{ role: 'builder', name: 'builder' }]);
+test('spec 138a §13.5 roles carry their badge and theme name (role ID when none) and filter by ID or name, prefix first', () => {
+  assert.deepEqual(atRoles(['builder', 'writer'], NAMES, () => '•_•'), [{ role: 'builder', name: 'Hephaestus', badge: '•_•' }, { role: 'writer', name: 'The Scribe', badge: '•_•' }]);
+  assert.deepEqual(atRoles(['builder'], null), [{ role: 'builder', name: 'builder', badge: '' }]);
   assert.deepEqual(atMatches(ROWS, '').map((r) => r.role), ['orchestrator', 'builder', 'red-team', 'scout']);
   assert.deepEqual(atMatches(ROWS, 'bu').map((r) => r.role), ['builder']);
   assert.deepEqual(atMatches(ROWS, 'HEPH').map((r) => r.role), ['builder'], 'by display name, case ignored');
@@ -60,18 +64,17 @@ test('specs/151 S8: roles carry the theme name (role ID when none) and filter by
   assert.deepEqual(atMatches(ROWS, 'zzz'), []);
 });
 
-test('specs/151 S8: a pick removes the leading @word and one following space; arrows wrap', () => {
-  assert.equal(atPick('@bu'), '');
-  assert.equal(atPick('@bu fix the build', 3), 'fix the build');
-  assert.equal(atPick('@bu  two spaces', 3), ' two spaces', 'only one space is removed');
-  assert.equal(atPick('@bu\nnext line', 3), '\nnext line', 'a newline is not a space');
-  assert.equal(atPick('@bu mail a@b.c', 3), 'mail a@b.c', 'a later @ is kept');
-  // Never delete text after the caret (red-team read of #1133, P2-1): only the `@` through the caret goes.
-  assert.equal(atPick('@red flags in the plan', 1), 'red flags in the plan', '@ typed before existing text: the text stays');
-  assert.equal(atPick('@builder now', 3), 'ilder now', 'caret mid-word: what follows it stays, and no space is removed');
-  assert.equal(atQuery('@red flags', 1), '', 'the query is only what is before the caret');
-  assert.equal(atQuery('@builder', 3), 'bu');
-  assert.equal(atPick('hi @bu', 6), 'hi @bu', 'no leading @: nothing removed');
+test('spec 138a §13.5 a pick writes @<name> and one space in place of the @word, keeping what follows the caret; arrows wrap', () => {
+  const builder = ROWS[1]!;
+  assert.deepEqual(atPick('@bu', 3, builder), { text: '@Hephaestus ', caret: 12 });
+  assert.deepEqual(atPick('@bu fix the build', 3, builder), { text: '@Hephaestus fix the build', caret: 12 }, 'a space already there is not doubled');
+  assert.deepEqual(atPick('ask @bu', 7, builder), { text: 'ask @Hephaestus ', caret: 16 });
+  assert.deepEqual(atPick('@red flags in the plan', 1, ROWS[2]!), { text: '@Eris red flags in the plan', caret: 6 }, '@ typed before existing text: the text stays');
+  assert.deepEqual(atPick('@builder now', 3, builder), { text: '@Hephaestus ilder now', caret: 12 }, 'caret mid-word: what follows it stays');
+  // A theme name that is not one plain word is written as the role ID, which the daemon reads as well.
+  assert.equal(mentionOf({ role: 'writer', name: 'The Scribe', badge: '' }), 'writer');
+  assert.equal(mentionOf({ role: 'scout', name: 'Hermes-Scout', badge: '' }), 'Hermes-Scout');
+  assert.deepEqual(atPick('mail a@b', 8, builder), { text: 'mail a@b', caret: 8 }, 'no mention there: nothing changes');
   assert.equal(atMove(0, 3, 'ArrowDown'), 1);
   assert.equal(atMove(2, 3, 'ArrowDown'), 0);
   assert.equal(atMove(0, 3, 'ArrowUp'), 2);
@@ -79,37 +82,38 @@ test('specs/151 S8: a pick removes the leading @word and one following space; ar
   assert.equal(atMove(0, 0, 'ArrowDown'), -1);
 });
 
-test('specs/151 S8: the list is a listbox of options, each the theme name and the role ID, the active one selected', () => {
+test('spec 138a §13.5 the list is a listbox of options, each the badge, the theme name and the role ID, the active one selected', () => {
   const html = renderToStaticMarkup(createElement(AtList, { id: 'at-x', rows: ROWS, active: 1, onPick: () => {} }));
   assert.match(html, /<ul class="at-list" role="listbox" id="at-x"/);
   assert.equal((html.match(/role="option"/g) ?? []).length, 4);
-  assert.match(html, /<li id="at-x-1" role="option" aria-selected="true" class="at-option active"><span class="at-name">Hephaestus<\/span> <span class="time">builder<\/span>/);
+  assert.match(html, /<li id="at-x-1" role="option" aria-selected="true" class="at-option active"><span class="at-badge" aria-hidden="true">\[b\]<\/span><span class="at-name">Hephaestus<\/span> <span class="time">builder<\/span>/);
   assert.match(html, /id="at-x-0" role="option" aria-selected="false"/);
   assert.doesNotMatch(html, /animation|transition/);
 });
 
 // ---- the real Composer, mounted ----
 
-const conn: Conn = { connected: true, detail: '', paired: 'app-0a1b2c', grants: ['read', 'control'], methods: ['session.snapshot', 'task.submit'], seat: { state: 'driving', holder: 'app:app-0a1b2c', since: '' } };
+const conn: Conn = { connected: true, detail: '', paired: 'app-0a1b2c', grants: ['read', 'control'], methods: ['session.snapshot', 'task.submit'] };
 const bridge = {
   kind: 'app',
   session: async () => ({ interactive_agents: ['orchestrator', 'builder', 'red-team', 'scout'] }),
   info: async () => { throw new Error('the composer reads no info of its own: App passes it'); },
-  drive: async () => ({}),
 } as unknown as Bridge;
-let sent = 0;
+const sent: unknown[] = [];
 const info = { workspace_name: 'w', version: 'x', roles: { orchestrator: { name: 'Athena', chassis: '', face: '' }, builder: { name: 'Hephaestus', chassis: '', face: '' }, 'red-team': { name: 'Eris', chassis: '', face: '' }, scout: { name: 'Hermes-Scout', chassis: '', face: '' } } } as never;
+const face = (r: string) => faceOf(info, r, 'idle').cells.join('');
 const status = (host: Element) => find(host, (e) => e.getAttribute('role') === 'status' && e.getAttribute('aria-live') === 'polite')?.textContent ?? null;
-const send = async () => { sent += 1; return { ok: true } as never; };
+let reply: () => Promise<never> = async () => ({ task_id: 't_1', seq: 1 }) as never;
+const send = async (r: unknown) => { sent.push(r); return reply(); };
 
 async function mount() {
   const host = (document as unknown as { createElement(t: string): Element }).createElement('div');
   (document as unknown as { body: Element }).body.appendChild(host);
   const root = createRoot(host as never);
-  await act(async () => { root.render(createElement(Composer, { bridge, conn, send, info })); });
+  let redraws = 0;
+  await act(async () => { root.render(createElement(Composer, { bridge, conn, send, info, onSent: () => { redraws += 1; } })); });
   await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
   const box = find(host, (e) => e.tagName === 'textarea')!;
-  const select = find(host, (e) => e.tagName === 'select')! as Element & { value: string };
   // The text box has focus, as when the operator types in it; React then reports caret moves as `select`.
   await act(async () => { box.focus(); dispatch(box, 'focusin'); });
   const type = async (text: string, caret = text.length) => {
@@ -121,16 +125,18 @@ async function mount() {
   };
   const key = async (k: string, extra: Record<string, unknown> = {}) => { let ev: { defaultPrevented: boolean } | null = null; await act(async () => { ev = dispatch(box, 'keydown', { key: k, ...extra }); }); return ev! as { defaultPrevented: boolean }; };
   const options = () => all(host, (e) => e.getAttribute('role') === 'option');
-  return { host, box, select, type, key, options, root };
+  const value = () => (box as unknown as { value: string }).value;
+  const sendBtn = () => find(host, (e) => e.tagName === 'button' && e.textContent === 'Send')!;
+  return { host, box, type, key, options, value, sendBtn, root, redraws: () => redraws };
 }
 
-test('specs/151 S8: in the Composer, @ first opens the roles; keys move and pick; a pick sets To and strips the @word', async () => {
+test('spec 138a §13.5 in the Composer there is no To field; @ opens the roles; keys move and pick; a pick writes the mention', async () => {
   const m = await mount();
-  assert.equal(m.select.value, 'orchestrator', 'To starts on the first interactive role');
+  assert.equal(find(m.host, (e) => e.tagName === 'select'), null, 'no To picker');
   assert.equal(m.options().length, 0);
   await m.type('@');
   assert.equal(m.options().length, 4, 'every interactive role');
-  assert.equal(m.options()[1].textContent, 'Hephaestus builder', 'theme name and role ID');
+  assert.equal(m.options()[1].textContent, `${face('builder')}Hephaestus builder`, 'badge, theme name and role ID');
   assert.equal(m.box.getAttribute('role'), null, 'the text box keeps its own textbox role');
   assert.equal(m.box.getAttribute('aria-autocomplete'), 'list');
   assert.equal(status(m.host), '4 roles match; arrows move, Enter or Tab picks, Esc closes', 'a polite count');
@@ -138,24 +144,21 @@ test('specs/151 S8: in the Composer, @ first opens the roles; keys move and pick
   assert.equal(m.box.getAttribute('aria-controls'), list.getAttribute('id'));
   assert.equal(m.box.getAttribute('aria-activedescendant'), m.options()[0].getAttribute('id'));
   await m.type('@e');
-  assert.deepEqual(m.options().map((o) => o.textContent), ['Eris red-team', 'Athena orchestrator', 'Hephaestus builder', 'Hermes-Scout scout']);
+  assert.deepEqual(m.options().map((o) => o.textContent), [`${face('red-team')}Eris red-team`, `${face('orchestrator')}Athena orchestrator`, `${face('builder')}Hephaestus builder`, `${face('scout')}Hermes-Scout scout`]);
   await m.type('@bu fix it', 3);
   assert.equal(m.options().length, 1);
   await m.key('ArrowDown');
   assert.equal(m.box.getAttribute('aria-activedescendant'), m.options()[0].getAttribute('id'), 'one row: the arrow stays on it');
   await m.key('Enter');
-  assert.equal(m.select.value, 'builder', 'To is set as the picker sets it');
-  assert.equal((m.box as unknown as { value: string }).value, 'fix it', 'the @word and one space are gone');
+  assert.equal(m.value(), '@Hephaestus fix it', 'the mention is written in');
   assert.equal(m.options().length, 0, 'closed after the pick');
   assert.equal(m.box.getAttribute('aria-autocomplete'), null, 'no list ARIA while closed');
-  assert.equal(m.box.getAttribute('aria-controls'), null);
   assert.equal(status(m.host), '', 'the status line stays, empty');
-  assert.equal(m.box.getAttribute('aria-activedescendant'), null);
-  assert.equal(sent, 0, 'nothing is sent on a pick (§11.1 item 3, Limits)');
+  assert.equal(sent.length, 0, 'nothing is sent on a pick');
   await act(async () => { m.root.unmount(); });
 });
 
-test('specs/151 S8: Tab picks the active row after the arrows; Esc closes; a later @ stays literal and never changes To', async () => {
+test('spec 138a §13.5 Tab picks after the arrows; Esc closes; an @ inside a word stays literal; a click picks without taking focus', async () => {
   const m = await mount();
   await m.type('@');
   await m.key('ArrowDown');
@@ -163,50 +166,52 @@ test('specs/151 S8: Tab picks the active row after the arrows; Esc closes; a lat
   assert.equal(m.box.getAttribute('aria-activedescendant'), m.options()[2].getAttribute('id'));
   await m.key('ArrowUp');
   await m.key('Tab');
-  assert.equal(m.select.value, 'builder');
-  assert.equal((m.box as unknown as { value: string }).value, '');
+  assert.equal(m.value(), '@Hephaestus ');
   await m.type('@sc');
   assert.equal(m.options().length, 1);
   await m.key('Escape');
   assert.equal(m.options().length, 0, 'Esc closes');
-  assert.equal(m.select.value, 'builder', 'Esc changes nothing');
-  await m.type('ask @scout about it');
-  assert.equal(m.options().length, 0, 'an @ later in the text opens nothing');
-  await m.key('Enter');
-  assert.equal(m.select.value, 'builder', 'and To is unchanged');
-  // A click on an option picks it and does not take focus away from the text box.
-  await m.type('@at');
+  await m.type('mail ops@sc');
+  assert.equal(m.options().length, 0, 'an @ inside a word opens nothing');
+  await m.type('ask @at');
   const opt = m.options()[0];
   const down = dispatch(opt, 'mousedown', { button: 0 });
   assert.equal(down.defaultPrevented, true, 'the text box keeps focus');
   await act(async () => { click(opt); });
-  assert.equal(m.select.value, 'orchestrator');
+  assert.equal(m.value(), 'ask @Athena ');
   await act(async () => { m.root.unmount(); });
 });
 
-test('specs/151 S8 (review of #1133): keys pass through while closed; an IME composition never picks; a mid-text pick keeps what follows the caret', async () => {
+test('spec 138a §13.5 keys pass through while closed and during an IME composition; Send carries the text as typed and no target', async () => {
   const m = await mount();
   await m.type('plain text');
   for (const k of ['Enter', 'Tab', 'ArrowDown', 'Escape']) assert.equal((await m.key(k)).defaultPrevented, false, `${k} with the list closed is the text box's own`);
-  // An input method composing (keyCode 229, or isComposing): Enter confirms the composition and picks nothing.
   await m.type('@bu');
   assert.equal(m.options().length, 1);
   assert.equal((await m.key('Enter', { keyCode: 229 })).defaultPrevented, false);
-  assert.equal((await m.key('ArrowDown', { keyCode: 229 })).defaultPrevented, false);
-  assert.equal(m.select.value, 'orchestrator', 'no pick during composition');
-  assert.equal(m.options().length, 1, 'still open');
-  // The operator puts the caret before existing text and types `@`: picking keeps their text whole.
-  await m.type('@red flags in the plan', 1);
-  assert.equal(m.options().length, 4, 'the query is what is before the caret: empty, every role');
-  await m.key('ArrowDown');
-  await m.key('Enter');
-  assert.equal(m.select.value, 'builder');
-  assert.equal((m.box as unknown as { value: string }).value, 'red flags in the plan');
-  // A caret mid-word: only the `@` through the caret goes.
-  await m.type('@scoutish now', 3);
-  assert.deepEqual(m.options().map((o) => o.textContent), ['Hermes-Scout scout']);
-  await m.key('Tab');
-  assert.equal(m.select.value, 'scout');
-  assert.equal((m.box as unknown as { value: string }).value, 'outish now');
+  assert.equal(m.value(), '@bu', 'no pick during composition');
+  sent.length = 0;
+  await m.type('  @Hermes-Scout look  ');
+  await act(async () => { click(m.sendBtn()); await new Promise((r) => setTimeout(r, 0)); });
+  assert.deepEqual(sent, [{ what: 'task.submit', arg: { prompt: '  @Hermes-Scout look  ' } }], 'the text as typed; the daemon routes it');
+  assert.equal(m.value(), '', 'cleared once the daemon took it');
+  assert.equal(m.redraws(), 1);
   await act(async () => { m.root.unmount(); });
+});
+
+test('spec 138a §13.5 item 2 on thread_seq_mismatch the thread is redrawn and the text stays in the composer, unsent', async () => {
+  const m = await mount();
+  reply = async () => { throw new Error('the thread moved on since this window drew it; nothing was sent: send it again'); };
+  try {
+    sent.length = 0;
+    await m.type('@Eris check the plan');
+    await act(async () => { click(m.sendBtn()); await new Promise((r) => setTimeout(r, 0)); });
+    assert.equal(sent.length, 1, 'one send, never retried on its own');
+    assert.equal(m.value(), '@Eris check the plan', 'the operator text is kept');
+    assert.equal(m.redraws(), 1, 'the thread is read again');
+    assert.ok((m.host.textContent ?? '').includes('The thread moved on since this was drawn'), m.host.textContent ?? '');
+  } finally {
+    reply = async () => ({ task_id: 't_1', seq: 1 }) as never;
+    await act(async () => { m.root.unmount(); });
+  }
 });

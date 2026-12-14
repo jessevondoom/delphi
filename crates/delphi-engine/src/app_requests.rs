@@ -505,7 +505,8 @@ impl EngineService {
             "app.council_follow" => (json!({"council_id": params["council_id"].as_str().map(|c| c.chars().take(24).collect::<String>()), "option": params["option"].as_u64(), "again": params["again"].as_bool()}), self.council_follow_for_app(params).await),
             // `specs/138b` §2.2 P4a item 2: no seat (a record of the operator's selection). The record names what was pinned by its kind
             // and id or pointer, never the text.
-            "app.notes_pin" => match self.pin_for_app(params, by, by.strip_prefix("app:").is_some_and(|k| self.app_holds(k, "private").is_ok())).await {
+            // `specs/146` §17.1 item 5: the pin's learning signal is recorded only when the key holds `control`, read again at the append.
+            "app.notes_pin" => match self.pin_for_app(params, by, by.strip_prefix("app:").is_some_and(|k| self.app_holds(k, "private").is_ok()), by.strip_prefix("app:")).await {
                 Ok((ids, v)) => (ids, Ok(v)),
                 Err((ids, e)) => (ids, Err(e)),
             },

@@ -1,7 +1,7 @@
 // Sessions and missions (spec 138b §2.2 P3 items 2-4, rows 34, 35, 37; AC-8): the workspace's missions (`app.missions_list`, `read`:
 // ids, last activity, open, held; no title and no text), the session the app works in with "New session" (`app.session_new`), what the
 // next task would be told of the conversation (`app.session_context`, `private`, the text only on "Show the text"), and "Reopen" on a
-// chosen mission (`app.mission_open`). Both acts need `control` and the driver seat, send ids and the daemon's hash with the item's nonce,
+// chosen mission (`app.mission_open`). Both acts need `control` (no seat, spec 138a §13.2 item 3), send ids and the daemon's hash with the item's nonce,
 // and count only 500 ms after the view last moved. The view says a new session began only when the daemon's `session.started` for it
 // arrives. A mission's id is drawn inert; it goes into the copyable command only when it has the daemon's form, shell-quoted.
 import { Crumbs, Narrow, PageHead } from '../components/Page.tsx';
@@ -26,7 +26,6 @@ export function actWords(conn: Conn, kind: 'fixture' | 'app' | null, method: str
   if (kind === 'fixture') return 'Sample data: there is no daemon to act on.';
   if (!canControl(conn)) return noControlWords(conn);
   if (daemonLacks(conn, method, 'control')) return 'This daemon must be updated for this: `delphi update`, then restart it.';
-  if (conn.seat?.state !== 'driving') return 'This changes what the driver works in, so it needs the driver seat: press Drive here in the Work view first.';
   return '';
 }
 

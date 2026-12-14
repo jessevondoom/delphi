@@ -26,6 +26,9 @@ ed25519-dalek = "2"
 # The nonces of drawn items (spec 138b §2.5 H2; `src/nonce.rs`): the system's generator (`getentropy` on macOS, `getrandom` on
 # Linux), with no file descriptor and an error when it fails. Already in the tree through Tauri.
 getrandom = "0.3"
+# The app cache (spec 138a §14.2, slice K2; `src/cache.rs`): one SQLite file per workspace and paired key. The same crate, version
+# and features the daemon's crates use (`crates/delphi-core`), so it is the one already vetted by the repository's deny.toml.
+rusqlite = { version = "0.41.1", features = ["bundled"] }
 
 # Files dropped on the window (spec 138b P4b; `src/drop.rs`): opened with `O_NOFOLLOW` and checked against this user's id. Already in
 # the tree through Tauri.
