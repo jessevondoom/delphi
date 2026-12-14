@@ -443,7 +443,7 @@ mod tests {
         let body = |name: &str| lib.split(&format!("fn {name}(")).nth(1).and_then(|s| s.split("\n}\n").next()).unwrap_or_default().to_string();
         assert!(body("answer").contains("answer::from_main_window(window.label())"), "the answer command checks its window");
         assert!(body("request").contains("answer::from_main_window(window.label())"), "the request command checks its window for a control");
-        assert!(body("drive").contains("answer::from_main_window(window.label())"), "the claim of the driver seat checks its window");
+        assert!(body("drive").is_empty() && !lib.contains(", drive,"), "spec 138a AC-10: there is no command to claim the driver seat");
     }
 
     /// Spec 138a-A1 §12.2 item 4: the `main` window draws its own title bar over the system's (macOS; Linux and Windows keep theirs).

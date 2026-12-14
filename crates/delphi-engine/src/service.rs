@@ -5603,6 +5603,9 @@ impl EngineService {
         v["pace_mode"] = json!(self.engine.pace.lock().unwrap().as_str());
         // `specs/138a` §14.2 item 3: the app wipes its cache of this workspace when its cached epoch is behind this one (or this is null).
         v["forget_epoch"] = crate::app_cache::served(&self.engine.ws.home, &self.engine.ws.dir);
+        // `specs/138a` §13.5 item 2 (D4): the mission's app turn sequence, so a window that just attached sends its first turn with the
+        // right `expected_seq`. Null when the record cannot be read (the window then learns it from a refusal, as before).
+        v["app_seq"] = app_turns::TurnState::load(&m.dir).map(|t| json!(t.seq)).unwrap_or(Value::Null);
         Ok(v)
     }
 
@@ -16377,6 +16380,10 @@ mod tests {
         // daemon that starts again reads them as they were; the lock map is emptied here as a restart empties it.
         let on_disk = app_turns::TurnState::load(&f.m.dir).unwrap();
         assert_eq!((on_disk.seq, on_disk.committed.len()), (seq, 101));
+        // `specs/138a AC-11` and §13.5 item 2 (D4): the window's first read, `observe.state`, names the mission's current sequence, so a
+        // window that just attached sends its first turn with it.
+        let st = svc.observe_state(json!({"mission_id": mid}), delphi_core::proto::Scope::App).await.unwrap();
+        assert_eq!((st["mission_id"].as_str(), st["app_seq"].as_u64()), (Some(mid.as_str()), Some(seq)));
         svc.app_asked.lock().unwrap().turn_locks.clear();
         let stale = svc.app_act(APP_KEY, "app.task_submit", json!({"mission": mid, "prompt": "x", "expected_seq": 0, "turn_id": tid(8)})).await.unwrap().unwrap_err();
         assert_eq!(stale.data.unwrap()["current_seq"], json!(seq), "app_seq continues");

@@ -55,13 +55,6 @@ export interface Bridge {
    * with the sentence to show. It is the window's only call that is not a read.
    */
   request(what: AskWhat, arg: AskArg): Promise<Asked>;
-  /**
-   * Claim the workspace's driver seat (spec 138a §2.5, slice D2): one `app.hello` with `driver`, and with `take` when `take` is set.
-   * Called from the composer's buttons alone, on the operator's act (OD-6): "Drive here" and a turn sent without the seat claim
-   * without `take`, "Take over" with it. The bridge never claims on its own. Resolves with the connection's state, its seat included;
-   * rejected with the sentence to show (a refusal that names the holder also shows on the state).
-   */
-  drive(take: boolean): Promise<Conn>;
   /** `approval.list`: the cards waiting on the operator, with the daemon-built fields the card view draws (spec 138a §2.2). A read.
    * The Work view is rebuilt from it and `observe.state` (§2.4 item 2). */
   approvals(): Promise<unknown>;
@@ -125,8 +118,8 @@ export interface Bridge {
   workRead(what: 'handoffs' | 'handoff' | 'missions' | 'context', arg?: { id?: string; full?: boolean }): Promise<unknown>;
   /**
    * Spec 138b §2.2 P3: resume an opened handoff, start a new session, or reopen a mission: ids and the daemon's hash, with the item's
-   * nonce; each needs `control` and the driver seat. Called from the Handoff and Missions views alone (`test/call-sites.test.ts`).
-   * Spec 138b P6: the restart banner's Resume (its hash, with its nonce; the seat) and Leave paused (no nonce, no seat); called from
+   * nonce; each needs `control` (no seat: spec 138a §13.2 item 3). Called from the Handoff and Missions views alone (`test/call-sites.test.ts`).
+   * Spec 138b P6: the restart banner's Resume (its hash, with its nonce) and Leave paused (no nonce); called from
    * `screens/Restart.tsx` alone.
    */
   workAct(arg: WorkAct | RestartAct): Promise<unknown>;
@@ -338,7 +331,6 @@ export async function fixtureBridge(): Promise<Bridge> {
     ency: fixtureEncy,
     // Sample data has no daemon behind it, so there is nothing to ask; the window offers the clipboard commands.
     request: async () => { throw new Error('sample data: there is no daemon to ask'); },
-    drive: async () => { throw new Error('sample data: there is no daemon to drive'); },
     // The waiting cards of the sample state, each with an action of the daemon's shape; there is no daemon to answer them.
     approvals: async () => Object.entries(sim.state.approvals ?? {}).map(([id, w], i) => ({
       approval_id: id, task_id: w.task_id ?? `t_${i + 1}`, span_id: `n${i + 1}`, role: w.role, tier: i % 2 ? 'red' : 'amber', tool: 'shell', pattern: 'shell cargo test *',
@@ -463,7 +455,6 @@ export function inertBridge(b: Bridge): Bridge {
     // Spec 138b K3: an address whose host the operator rejected is opened only once the operator said so in the window's one
     // confirmation (`blocked.ts`, `openChecked`); any other goes to `open_url` as before, which keeps its own checks.
     ...(b.openUrl ? { openUrl: (url: string) => openChecked(url, (u, t) => b.openUrl!(u, t), b.openAsk ? (u) => b.openAsk!(u) : undefined) } : {}),
-    drive: (take) => clean(b.drive(take)),
     // Spec 138a-A1: a window move carries nothing to the view, only that it happened.
     ...(b.onMove ? { onMove: (f: () => void) => b.onMove!(() => f()) } : {}),
     daemons: (s) => clean(b.daemons(s)),

@@ -83,11 +83,4 @@ export type Envelope = {
  * absent from a daemon that predates the list; `epoch`: which attachment this is, a new number each time the bridge attaches (so a
  * reconnect is seen even when `connected` is drawn true both before and after it).
  */
-export type Conn = { connected: boolean; detail: string; paired?: string | null; grants?: string[]; methods?: string[]; unpaired_because?: string; pair_code?: string; seat?: Seat; epoch?: number };
-
-/**
- * The driver seat as this window stands with it (spec 138a §2.5, slice D2), from the bridge: `driving` (this app holds it), `held`
- * (a claim was refused: `holder` and `since` are from the refusal), `lost` (a console took it). Absent: the window reads and has not
- * claimed since it attached. `holder` is the daemon's name for the holder: a console's terminal or `app:<key name>`.
- */
-export type Seat = { state: 'driving' | 'held' | 'lost'; holder: string; since: string };
+export type Conn = { connected: boolean; detail: string; paired?: string | null; grants?: string[]; methods?: string[]; unpaired_because?: string; pair_code?: string; epoch?: number };
