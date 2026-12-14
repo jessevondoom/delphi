@@ -2,12 +2,18 @@
 // private reads' grant (P1 items 4-6). Pure: the daemon's reply in, rows and words out. A row is a kind, an id, a daemon-built label,
 // an age and a count; it carries no title, summary or body, so nothing here can quote the operator or an agent. An id goes into a
 // copyable command only when it passes its kind's form check, single-quoted; any other id is never put in a command.
-import { daemonLacks, isDecisionId } from './card.ts';
+import { daemonLacks, isDecisionId, noticeOf, type Notice } from './card.ts';
 import type { Conn } from './types.ts';
 
 /** The kinds the daemon lists (`app.owed_list`). */
 export type OwedKind = 'decision' | 'digest' | 'provisional' | 'proposal' | 'rule' | 'notes';
-export type OwedRow = { kind: OwedKind; id: string; label: string; age: string; count: number };
+export type OwedRow = {
+  kind: OwedKind; id: string; label: string; age: string; count: number;
+  /** Spec 138b §19.5 item 2 (V1): "If you accept" / "If you don't" from code for a kind whose effects code fixes; empty otherwise. */
+  ifAccept?: string; ifDecline?: string;
+  /** Spec 138b §19.5 item 6: the notice it raises (only a Red item), else `null`. */
+  notify?: Notice | null;
+};
 
 const KINDS: OwedKind[] = ['decision', 'digest', 'provisional', 'proposal', 'rule', 'notes'];
 
@@ -28,8 +34,15 @@ export function owedRows(reply: unknown): OwedRow[] {
     const o = (x ?? {}) as Record<string, unknown>;
     if (!KINDS.includes(o.kind as OwedKind) || typeof o.id !== 'string' || typeof o.label !== 'string') return [];
     const count = typeof o.count === 'number' && Number.isFinite(o.count) && o.count > 0 ? Math.floor(o.count) : 1;
-    return [{ kind: o.kind as OwedKind, id: o.id, label: o.label, age: ageWords(o.age_secs), count }];
+    const line = (v: unknown): string => (typeof v === 'string' ? v : '');
+    return [{ kind: o.kind as OwedKind, id: o.id, label: o.label, age: ageWords(o.age_secs), count, ifAccept: line(o.if_accept), ifDecline: line(o.if_decline), notify: noticeOf(o.notify) }];
   });
+}
+
+/** How many items a snooze hides now (spec 138b §19.5 item 4, the reply's `snoozed`): a whole number, else 0. */
+export function owedSnoozed(reply: unknown): number {
+  const n = (reply as { snoozed?: unknown } | null)?.snoozed;
+  return typeof n === 'number' && Number.isFinite(n) && n > 0 ? Math.floor(n) : 0;
 }
 
 /** The form of each kind's id, as the command it goes into takes it. Letters, digits, `.`, `_`, `-`, and `/` or `:` where the form has one. */

@@ -34,8 +34,8 @@ import { Composer, Work } from './screens/Work.tsx';
 import { useCites } from './cites.ts';
 import { dropsOf, withDrop, type DropItem } from './drop.ts';
 import { Decisions } from './screens/Decisions.tsx';
-import { councilAt, inboxCount, inboxRows } from './decisions.ts';
-import { owedRows, type OwedRow } from './owed.ts';
+import { councilAt, inboxCount, inboxRows, noticesFor } from './decisions.ts';
+import { owedRows, owedSnoozed, type OwedRow } from './owed.ts';
 import { cardsOf, fetchRefsOf, needsLine, sourceRefsOf, titleFor, type CardRef, type FetchRef, type Needs, type SourceRef } from './work.ts';
 import { Workspaces } from './screens/Workspaces.tsx';
 import { anchorUnder, isMac, stopDoubleClick } from './titlebar.ts';
@@ -88,6 +88,11 @@ export function App() {
   // What else waits on the operator (`app.owed_list`, spec 138b P1), for the Decisions list and its count (spec 151 §9.2 item 2): read
   // again whenever the cards are; `null` while it cannot be read, so the count says `?` rather than leave it out.
   const [owed, setOwed] = useState<OwedRow[] | null>(null);
+  // Spec 138b §19.5 (V2): how many items a snooze hides, the last item this window answered or snoozed (the inbox opens the next), and
+  // the items already noticed (a Red item raises one notice per window, its kind and role only).
+  const [snoozed, setSnoozed] = useState(0);
+  const [done, setDone] = useState<{ id: string; words: string; n: number } | null>(null);
+  const noticed = useRef<Set<string>>(new Set());
   // Councils opened from a Decisions row land on that Council's detail rather than the front page.
   const [councilView, setCouncilView] = useState<'front' | 'detail'>('front');
   // The Council a Decisions row opened (its task id), so `Open in Councils` opens that one, not the default (red-team P1 on #1126).
@@ -256,11 +261,11 @@ export function App() {
   // In a browser the page's own title carries the count the app puts in the window's title (§2.4 item 4): a number only.
   useEffect(() => { if (bridge?.kind === 'fixture' && typeof document !== 'undefined') document.title = titleFor(needs); }, [bridge, needs]);
   useEffect(() => {
-    if (!bridge || !conn.connected || (bridge.kind === 'app' && !conn.paired)) { setOwed(null); return; }
+    if (!bridge || !conn.connected || (bridge.kind === 'app' && !conn.paired)) { setOwed(null); setSnoozed(0); return; }
     let gone = false;
-    bridge.owed().then((v) => { if (!gone) setOwed(owedRows(v)); }, () => { if (!gone) setOwed(null); });
+    bridge.owed().then((v) => { if (!gone) { setOwed(owedRows(v)); setSnoozed(owedSnoozed(v)); } }, () => { if (!gone) setOwed(null); });
     return () => { gone = true; };
-  }, [bridge, conn.connected, conn.paired, cards, sources]);
+  }, [bridge, conn.connected, conn.paired, cards, sources, done?.n]);
   // A card opened from Chat (its stream entry, or the Work view) is answered in the Decisions list.
   useEffect(() => { if ((card || fetchCard || decision) && prefs.screen !== 'work') update({ screen: 'work' }); }, [card, fetchCard, decision]);
   // A daemon that went away may come back updated: whether it answers cards is learned again from its reply.
@@ -281,7 +286,14 @@ export function App() {
   const owedNote = bridge?.kind === 'app' && daemonLacks(conn, 'owed.list', 'read') ? 'This daemon must be updated to list what else waits on you: `delphi update`, then restart it.'
     : bridge?.kind === 'app' && !conn.paired ? 'Lessons and decisions owed are listed only to a paired window: `delphi app` in a terminal pairs it.' : '';
   const owedNow = owedNote ? null : owed;
-  const decisionsCount = inboxCount(inboxRows({ state, cards, sources, fetches, owed: owedNow }), !state || owedNow === null);
+  const inbox = inboxRows({ state, cards, sources, fetches, owed: owedNow });
+  const decisionsCount = inboxCount(inbox, !state || owedNow === null);
+  // Spec 138b §19.5 item 6: a Red card or an item the daemon marks raises one system notice, its kind and role only (the bridge writes
+  // the words and asks for attention only while the window is out of sight).
+  useEffect(() => {
+    if (!bridge?.notify) return;
+    for (const { key, notice } of noticesFor(inbox, noticed.current)) { noticed.current.add(key); void bridge.notify(notice); }
+  });
   const counts: Partial<Record<Screen, number | string>> = { work: decisionsCount };
   const openScreen = (key: Screen) => {
     setVisit((v) => v + 1);
@@ -294,7 +306,8 @@ export function App() {
   const council = councilAt(state, councilOpened, state && state.councils.length ? Math.min(defaultCouncil(state), state.councils.length - 1) : 0);
   // The card views answer from inside the Decisions list (spec 151 §9.2 item 2): the same views, keyed as before, in its detail.
   const opened: ReactNode = decision ? (
-    <DecisionCard key={`${decision}:${list?.current ?? ''}`} bridge={bridge} conn={conn} id={decision} mission={state?.mission_id ?? ''} onClose={() => setDecision(null)} />
+    <DecisionCard key={`${decision}:${list?.current ?? ''}`} bridge={bridge} conn={conn} id={decision} mission={state?.mission_id ?? ''} onClose={() => setDecision(null)}
+      onDone={(id, words) => setDone((d) => ({ id, words, n: (d?.n ?? 0) + 1 }))} />
   ) : fetchCard ? (
     <FetchRequestView key={`${fetchCard}:${list?.current ?? ''}`} bridge={bridge} conn={conn} id={fetchCard} oldDaemon={oldDaemon} onOldDaemon={() => setOldDaemon(true)} onClose={() => { setFetchCard(null); refreshCards.current(); }} />
   ) : card?.startsWith('raised:') ? (
@@ -393,7 +406,7 @@ export function App() {
           <Decisions state={state} info={info} light={light} cards={cards} sources={sources} fetches={fetches} owed={owedNow} owedNote={owedNote} opened={{ card, fetchCard, decision }} detail={opened}
             openCard={(id) => setCard(id)} openFetch={(id) => setFetchCard(id)} openDecision={(id) => setDecision(id)}
             onClear={() => { setCard(null); setFetchCard(null); setDecision(null); }} onOpenCouncil={(id) => { setCouncilOpened(id); setCouncilView('detail'); update({ screen: 'council' }); }}
-            bridge={bridge} conn={conn} send={send} fixture={bridge?.kind === 'fixture'} />
+            bridge={bridge} conn={conn} send={send} fixture={bridge?.kind === 'fixture'} snoozed={snoozed} done={done} />
         ) : prefs.screen === 'council' ? (
           <Council key={`${council}:${list?.current ?? ''}:${councilView}`} info={info} state={state} events={events} light={light} pick={council} view={councilView} bridge={bridge} conn={conn} send={send} fixture={bridge?.kind === 'fixture'} />
         ) : prefs.screen === 'knowledge' ? (

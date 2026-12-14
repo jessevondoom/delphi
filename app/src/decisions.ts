@@ -1,6 +1,7 @@
 // The Decisions inbox (spec 151 §2.2 item 2, §9.2 item 2): every card kind that waits on the operator, as one list of rows. Pure: what
 // the window already reads in (`observe.state`, `approval.list`, `sources.cards`, `app.owed_list`), rows and a count out. No read of its
 // own and no title it makes up: a row's words are the daemon's (a card's summary, a source's host, an owed row's label) or a count.
+import { noticeOf, type Notice } from './card.ts';
 import type { OwedRow } from './owed.ts';
 import { isFetchRow, isSourceRow } from './owed.ts';
 import type { OState } from './types.ts';
@@ -101,3 +102,36 @@ export const councilAt = (state: OState | null, id: string | null, fallback: num
   const at = id && state ? state.councils.findIndex((c) => c.task_id === id) : -1;
   return at >= 0 ? at : fallback;
 };
+
+// ── Spec 138b §19.5 (V2): the keyboard inbox and the notices. ────────────────────────────────────────────────────────────────────────
+
+/** The move a key makes in the list (§19.5 item 1): ↓ or `j` down, ↑ or `k` up. Never from a text field, never with a modifier. */
+export function moveForKey(e: { key: string; metaKey?: boolean; ctrlKey?: boolean; altKey?: boolean }, inField: boolean): 1 | -1 | 0 {
+  if (inField || e.metaKey || e.ctrlKey || e.altKey) return 0;
+  return e.key === 'ArrowDown' || e.key === 'j' ? 1 : e.key === 'ArrowUp' || e.key === 'k' ? -1 : 0;
+}
+
+/** The row `dir` steps from `key` in `rows`, skipping rows no longer waiting; the first row when nothing is selected; `null` at an end. */
+export function stepFrom(rows: InboxRow[], key: string | null, dir: 1 | -1, gone: ReadonlySet<string>): InboxRow | null {
+  const live = rows.filter((r) => !gone.has(r.key) || r.key === key);
+  const at = key ? live.findIndex((r) => r.key === key) : -1;
+  if (at < 0) return live.find((r) => !gone.has(r.key)) ?? null;
+  for (let i = at + dir; i >= 0 && i < live.length; i += dir) if (!gone.has(live[i]!.key)) return live[i]!;
+  return null;
+}
+
+/** The row that opens after the operator answered `key` in this window (§19.5 item 1): the next one still waiting, else the one before. */
+export const nextAfter = (rows: InboxRow[], key: string, gone: ReadonlySet<string>): InboxRow | null => {
+  const g = new Set(gone).add(key);
+  return stepFrom(rows, key, 1, g) ?? stepFrom(rows, key, -1, g);
+};
+
+/** The system notices the rows raise (§19.5 item 6), each once: a Red card (its kind `approval` and the role the daemon names) and an
+ * owed item whose `notify` the daemon set. Only the kind and the role, never a title. `sent` holds the keys already noticed. */
+export function noticesFor(rows: InboxRow[], sent: ReadonlySet<string>): { key: string; notice: Notice }[] {
+  return rows.flatMap((r) => {
+    if (sent.has(r.key)) return [];
+    const notice = r.kind === 'approval' && r.red ? noticeOf({ kind: 'approval', role: r.role }) ?? { kind: 'approval', role: 'agent' } : r.owed?.notify ?? null;
+    return notice ? [{ key: r.key, notice }] : [];
+  });
+}

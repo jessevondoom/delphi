@@ -564,7 +564,23 @@ export type DecisionView = {
   related: string; items: string; evidence: string;
   payload_blake3: string;
   act: DecideAct; grant: 'answer' | 'review'; offered: string[];
+  /** Spec 138b §19.5 item 2 (V1's fields): "If you accept" and "If you don't", from code by the kind (`says` empty) or the raiser's own
+   * (`says` is the daemon's "<role> says"); empty when there are none. */
+  ifAccept: string; ifDecline: string; says: string;
+  /** Spec 138b §19.5 item 6: the notice the item raises (`{kind, role}`), only for a Red item; `null` for none. */
+  notify: Notice | null;
 };
+
+/** A system notification as the daemon names it (spec 138b §19.5 item 6): the kind and the role, never the item's text. */
+export type Notice = { kind: string; role: string };
+/** A notice of the daemon's shape: a kind and a role of the forms the bridge takes; anything else is none. */
+export function noticeOf(v: unknown): Notice | null {
+  const o = (v ?? null) as Record<string, unknown> | null;
+  if (!o || typeof o !== 'object') return null;
+  const kind = str(o.kind);
+  const role = str(o.role);
+  return /^[a-z_]{1,32}$/.test(kind) && /^[a-z][a-z-]{0,31}$/.test(role) ? { kind, role } : null;
+}
 
 const DECISION_ID = /^(raised:[A-Za-z0-9_-]{1,64}|digest:[A-Za-z0-9._-]{1,128})$/;
 const ACTS: readonly DecideAct[] = ['resolve', 'answer', 'review', 'source'];
@@ -599,6 +615,7 @@ export function decisionOf(reply: unknown): DecisionView | null {
     recommendation: rec && str(rec.choice_id) ? { choice_id: str(rec.choice_id), why: str(rec.why) } : null,
     choices, related: jsonText(d.related), items: jsonText(d.items), evidence: jsonText(d.evidence), payload_blake3: str(d.payload_blake3),
     act, grant: a.grant === 'review' ? 'review' : 'answer', offered,
+    ifAccept: str(d.if_accept), ifDecline: str(d.if_decline), says: d.if_accept || d.if_decline ? str(d.says) : '', notify: noticeOf(d.notify),
   };
 }
 
@@ -629,6 +646,47 @@ export function decideArg(d: DecisionView, choice: string, typed: string, nonce?
 
 /** The decision's nonce item: its id and the daemon's hash, read again with `app.decision_get` (`of`) in its mission. */
 export const decisionNonceItem = (d: DecisionView): NonceItem => ({ id: d.id, hash: d.payload_blake3, of: 'decision', mission: d.mission_id });
+
+// ── Spec 138b §19.5 item 4 (V2): the snooze. ─────────────────────────────────────────────────────────────────────────────────────
+//
+// A snooze hides an item until its time and changes nothing else (`app.decision_snooze`, under `answer`, recorded by the daemon so every
+// client agrees). It goes through the decision's own path (`bridge.decide`, act `snooze`) with the decision's nonce, bound to its id and
+// the daemon's hash of what was drawn. A Red item is never snoozed; a card (an approval, a source) is answered, not snoozed.
+
+/** The three snoozes, in the order the menu lists them, with the key that picks each while the menu is open. */
+export const SNOOZES = [['later_today', 'Later today', 'l'], ['tomorrow', 'Tomorrow', 't'], ['back', "Until I'm back", 'b']] as const;
+export type Until = (typeof SNOOZES)[number][0];
+/** What the window sends for a snooze; the bridge checks each field's shape (`answer::decision_params`). */
+export type SnoozeArg = { act: 'snooze'; id: string; mission_id: string; payload_blake3: string; until: Until; nonce?: string };
+
+/** What stands between this window and snoozing the decision: nothing (`''`), or why not. */
+export function snoozeWords(d: DecisionView, conn: Conn, kind: 'app' | 'fixture' | undefined): string {
+  if (d.tier === 'red') return 'A Red item is never snoozed: it waits for your answer.';
+  if (d.act === 'source') return 'A source card is answered on its own card, not snoozed.';
+  if (kind !== 'app' || !conn.connected || !conn.paired) return 'Snoozing needs a paired key and the daemon.';
+  if (daemonLacks(conn, 'decision.snooze', 'answer')) return 'This daemon is older than the app and cannot snooze: `delphi update`, then restart it.';
+  if (!(conn.grants ?? []).includes('answer')) return "Snoozing needs the `answer` grant, which this app's key does not hold.";
+  return '';
+}
+
+/** The snooze for `until`, or `null` when the decision is Red or a source card. */
+export function snoozeArg(d: DecisionView, until: Until, nonce?: string | null): SnoozeArg | null {
+  if (d.tier === 'red' || d.act === 'source' || !SNOOZES.some(([u]) => u === until)) return null;
+  const base: SnoozeArg = { act: 'snooze', id: d.id, mission_id: d.mission_id, payload_blake3: d.payload_blake3, until };
+  if (nonce) base.nonce = nonce;
+  return base;
+}
+
+/** What the window says after a snooze: this app's words only. */
+export const snoozedWords = (until: Until): string => `Snoozed ${({ later_today: 'until later today', tomorrow: 'until tomorrow', back: "until you're back" } as const)[until]}. Nothing else changed; it comes back by itself.`;
+
+/** The choice a key answers (spec 138b §19.5 item 1, one key per answer): `1` to `9` for the offered choices by their number on the
+ * card. Never Enter, never a key with a modifier, never a repeat; `null` for any other key. */
+export function choiceForKey(d: DecisionView, e: { key: string; metaKey?: boolean; ctrlKey?: boolean; altKey?: boolean; repeat?: boolean }): string | null {
+  if (e.metaKey || e.ctrlKey || e.altKey || e.repeat || !/^[1-9]$/.test(e.key)) return null;
+  const c = d.choices[Number(e.key) - 1];
+  return c && d.offered.includes(c.id) ? c.id : null;
+}
 
 /** The window's word for the method that answers the decision, as `daemonLacks` compares it. */
 const ACT_METHOD: Record<'resolve' | 'answer' | 'review', string> = { resolve: 'decision.resolve', answer: 'digest.answer', review: 'digest.review' };

@@ -568,3 +568,10 @@ details.card > summary { cursor: pointer; }
 @keyframes wdot-fade { 0%, 80%, 100% { opacity: .3; } 40% { opacity: 1; } }
 @media (prefers-reduced-motion: reduce) { .wdots, .wdots * { animation: none !important; opacity: 1 !important; } }
 .at-option .at-badge { font-family: var(--mono); }
+/* Spec 138b §19.5 (V2): the Decisions item's two effect lines, key hints, the snooze menu and Details. Nothing here moves. */
+.effects { display: flex; flex-direction: column; gap: 6px; font-size: 13px; line-height: 1.6; background: var(--inset, var(--panel)); }
+.kbd-hint { font-family: var(--mono); font-size: 11px; color: var(--dim); }
+.answer.snooze { position: relative; }
+.snooze-menu { display: flex; flex-direction: column; gap: 4px; margin-top: 6px; }
+details.details > summary { cursor: pointer; font-size: 12.5px; color: var(--muted); }
+details.details[open] { display: flex; flex-direction: column; gap: 6px; }
