@@ -1362,3 +1362,127 @@ fn spec_146_ac_a6_4_chat_shows_the_history_notice_once_on_a_gated_attach() {
     assert!(!again.out().contains(NOTICE), "the second attach prints nothing:\n{}", again.out());
     let _ = on_a_terminal(&e.home, &["daemon", "stop", "--workspace", "line"]);
 }
+
+/// Review t_0009 P1 item 3: a real `delphi mcp --enable` run with an agent-seat or host-agent marker set is refused before it opens
+/// the daemon's socket, so no console token is ever asked for. A listener stands in at the socket's path and records every
+/// connection; the same run without a marker does connect, which shows the probe sees one.
+#[test]
+fn spec_146_ac_a6_1_a_seat_marker_refuses_mcp_enable_before_any_connection() {
+    use std::os::unix::net::UnixListener;
+    let e = setup(vec![reply_text("unused")], 60);
+    let l = delphi_core::spawn::layout(&e.home, &e.ws).unwrap();
+    std::fs::create_dir_all(&l.run_dir).unwrap();
+    let _ = std::fs::remove_file(&l.sock);
+    let listener = UnixListener::bind(&l.sock).unwrap();
+    listener.set_nonblocking(true).unwrap();
+    let run = |marker: Option<(&str, &str)>| {
+        let mut cmd = Command::new(DELPHI);
+        cmd.args(["mcp", "--enable", "off", "--workspace", "line", "--home"]).arg(&e.home);
+        for k in ["DELPHI_SEAT", "DELPHI_BRIDGE_SOCKET", "DELPHI_BRIDGE_TOKEN", "CLAUDECODE"] {
+            cmd.env_remove(k);
+        }
+        if let Some((k, v)) = marker {
+            cmd.env(k, v);
+        }
+        cmd.stdin(Stdio::null()).output().unwrap()
+    };
+    let before = std::fs::read(e.ws.join("config.toml")).unwrap();
+    for marker in [("DELPHI_SEAT", "1"), ("DELPHI_BRIDGE_TOKEN", "t"), ("CLAUDECODE", "1")] {
+        let out = run(Some(marker));
+        let err = String::from_utf8_lossy(&out.stderr);
+        assert_eq!(out.status.code(), Some(2), "{marker:?}: {err}");
+        assert!(err.contains("refused") && err.contains("agent seat"), "{marker:?}: {err}");
+        assert!(matches!(listener.accept(), Err(ref x) if x.kind() == std::io::ErrorKind::WouldBlock), "{marker:?}: the socket was opened");
+    }
+    assert_eq!(std::fs::read(e.ws.join("config.toml")).unwrap(), before);
+    // Without a marker the run connects (and, answered nothing, changes nothing).
+    let home = e.home.clone();
+    let child = std::thread::spawn(move || run_unmarked(&home));
+    let deadline = Instant::now() + Duration::from_secs(20);
+    let conn = loop {
+        match listener.accept() {
+            Ok((c, _)) => break c,
+            Err(_) if Instant::now() < deadline => std::thread::sleep(Duration::from_millis(20)),
+            Err(x) => panic!("the unmarked run never connected: {x}"),
+        }
+    };
+    drop(conn);
+    let code = child.join().unwrap();
+    assert_eq!(code, Some(1), "no answer: not set");
+}
+
+fn run_unmarked(home: &Path) -> Option<i32> {
+    let mut cmd = Command::new(DELPHI);
+    cmd.args(["mcp", "--enable", "off", "--workspace", "line", "--home"]).arg(home);
+    for k in ["DELPHI_SEAT", "DELPHI_BRIDGE_SOCKET", "DELPHI_BRIDGE_TOKEN", "CLAUDECODE"] {
+        cmd.env_remove(k);
+    }
+    cmd.stdin(Stdio::null()).output().unwrap().status.code()
+}
+
+/// Every file under `dir`, with its bytes, sorted by path.
+fn files_under(dir: &Path) -> Vec<(PathBuf, Vec<u8>)> {
+    let mut out = Vec::new();
+    let mut stack = vec![dir.to_path_buf()];
+    while let Some(d) = stack.pop() {
+        for e in std::fs::read_dir(&d).into_iter().flatten().flatten() {
+            let p = e.path();
+            if p.is_dir() {
+                stack.push(p);
+            } else {
+                out.push((p.clone(), std::fs::read(&p).unwrap()));
+            }
+        }
+    }
+    out.sort();
+    out
+}
+
+/// A page writer that writes nothing: the seeded library is empty, so the page is the claims-only page and no model is asked.
+struct NoWriter;
+
+impl delphi_engine::library::page_validate::PageWriter for NoWriter {
+    fn rewrite<'a>(&'a self, _: &'a str, _: &'a [String]) -> delphi_engine::library::page_validate::WriterFuture<'a> {
+        Box::pin(async { Err("not used".to_string()) })
+    }
+}
+
+struct NoValidator;
+
+impl delphi_engine::library::page_validate::PageValidator for NoValidator {
+    fn validate<'a>(&'a self, _: &'a delphi_engine::library::page_validate::PageQuery) -> delphi_engine::library::page_validate::ValidatorFuture<'a> {
+        Box::pin(async { Err("not used".to_string()) })
+    }
+}
+
+/// Cache a page for `query` in the home's library, as the engine's page search stores one.
+fn seed_page(home: &Path, query: &str) {
+    let lib = delphi_engine::library::Library::in_home(home);
+    let settings = delphi_adapter::config::PagesConfig::default();
+    let req = delphi_engine::library::page_search::PageRequest { query, external: false, extra_sources: &[], style: delphi_engine::library::bib::Format::Plain, now: 1_000, settings: &settings, refresh: false, depth: Default::default() };
+    let rt = tokio::runtime::Builder::new_current_thread().build().unwrap();
+    let page = rt.block_on(lib.search_page(&req, &NoWriter, &NoValidator, &delphi_engine::fact_judge::TokenLedger::new(1_000), &|| Ok(()))).unwrap();
+    assert!(!page.cached && page.path.exists());
+}
+
+/// Review t_0009 P1 item 4: `delphi pages search --refresh` against the real daemon. A page is cached in the library (by the
+/// engine's own page search, with no model: the library is empty); a refresh the daemon refuses (this fixture routes no model to the
+/// writer role, so the daemon answers "no model is available for the writer") says "not refreshed", prints no page, and leaves every
+/// cached page file byte for byte as it was.
+#[test]
+fn spec_146_ac_a6_2_a_refused_refresh_on_the_real_daemon_leaves_the_cached_page_as_it_was() {
+    let e = setup(vec![reply_text("unused")], 60);
+    let (code, out) = on_a_terminal(&e.home, &["daemon", "start", "--workspace", "line"]);
+    assert_eq!(code, 0, "{out}");
+    seed_page(&e.home, "tides");
+    let pages = e.home.join("library/pages");
+    let before = files_under(&pages);
+    assert!(before.iter().any(|(p, _)| p.extension().is_some_and(|x| x == "md")), "a page was cached: {before:?}");
+    let (code, out) = on_a_terminal(&e.home, &["pages", "search", "tides", "--refresh", "--workspace", "line"]);
+    assert_eq!(code, 1, "{out}");
+    assert!(out.contains("not refreshed") && out.contains("no model is available for the writer"), "{out}");
+    assert!(!out.contains("· refreshed"), "{out}");
+    assert_eq!(files_under(&pages), before, "the cached page is unchanged");
+    let (code, out) = on_a_terminal(&e.home, &["daemon", "stop", "--workspace", "line"]);
+    assert_eq!(code, 0, "{out}");
+}

@@ -2293,8 +2293,18 @@ pub fn run(home: &Path, ws_dir: &Path, mission: Option<String>, names: HashMap<S
     // Spec 146 §17.1 item 6 (row 71): spec 102's first-run history notice, on a gated attach, under the screen's lock.
     {
         let mut screen = session.shared.screen.lock().unwrap();
-        if history_notice_on_attach(ws_dir, &crate::subscription_only::AskFacts::of_process(), &mut std::io::stdout().lock()) {
-            screen.printed(&format!("{}\n", delphi_engine::history_consent::NOTICE));
+        let mut out = std::io::stdout().lock();
+        match history_notice_on_attach(ws_dir, &crate::subscription_only::AskFacts::of_process(), &mut out) {
+            Notice::NotShown => {}
+            Notice::Shown(text) => screen.printed(&format!("{text}\n")),
+            // Review t_0009 P2 item 6: shown but not marked; the print is counted, the error said, and it shows again next time.
+            Notice::ShownUnmarked(text, why) => {
+                screen.printed(&format!("{text}\n"));
+                let note = format!("(the history notice will show again: its marker could not be written: {why})\n");
+                if out.write_all(note.as_bytes()).and_then(|_| out.flush()).is_ok() {
+                    screen.printed(&note);
+                }
+            }
         }
     }
     let interactive = is_tty();
@@ -2386,17 +2396,31 @@ pub fn run(home: &Path, ws_dir: &Path, mission: Option<String>, names: HashMap<S
 /// terminal, no host-agent marker) shows it, and only while the history is on, answered yes and not yet shown. It is marked shown only
 /// after it was written to `out` and flushed: an attach that fails the gate, or a write that fails, leaves it unshown. Two attaches at
 /// once may both show it (a repeat is preferred to a loss). True when it was shown and marked.
-pub(crate) fn history_notice_on_attach(ws_dir: &Path, facts: &crate::subscription_only::AskFacts, out: &mut dyn Write) -> bool {
+pub(crate) fn history_notice_on_attach(ws_dir: &Path, facts: &crate::subscription_only::AskFacts, out: &mut dyn Write) -> Notice {
     use delphi_engine::history_consent;
     if crate::subscription_only::may_ask_operator(facts, &[]).is_err() {
-        return false;
+        return Notice::NotShown;
     }
     let on = crate::history_cmd::settings_of(ws_dir).enabled && !delphi_engine::history_record::global_off(ws_dir);
-    let Some(text) = history_consent::first_run_notice(ws_dir, history_consent::SHOW_AT_INSTALL, on) else { return false };
+    let Some(text) = history_consent::first_run_notice(ws_dir, history_consent::SHOW_AT_INSTALL, on) else { return Notice::NotShown };
     if out.write_all(format!("{text}\n").as_bytes()).and_then(|_| out.flush()).is_err() {
-        return false;
+        return Notice::NotShown;
     }
-    history_consent::mark_noticed(ws_dir).is_ok()
+    match history_consent::mark_noticed(ws_dir) {
+        Ok(()) => Notice::Shown(text.to_string()),
+        Err(e) => Notice::ShownUnmarked(text.to_string(), e.to_string()),
+    }
+}
+
+/// What [`history_notice_on_attach`] did.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum Notice {
+    /// Nothing was printed (the gate failed, nothing to show, or the write failed): it shows on a later attach.
+    NotShown,
+    /// The notice was printed and marked shown.
+    Shown(String),
+    /// The notice was printed but its marker could not be written (the error): it shows again on the next attach.
+    ShownUnmarked(String, String),
 }
 
 /// What to tell the operator when the daemon was replaced, or could not be, because it is another release.
@@ -2715,11 +2739,11 @@ mod tests {
         let ws = history_ws(Some("yes"), "");
         let facts = crate::subscription_only::AskFacts::at_a_terminal();
         let mut out = Vec::new();
-        assert!(history_notice_on_attach(ws.path(), &facts, &mut out));
+        assert_eq!(history_notice_on_attach(ws.path(), &facts, &mut out), Notice::Shown(delphi_engine::history_consent::NOTICE.to_string()));
         assert_eq!(String::from_utf8(out).unwrap(), format!("{}\n", delphi_engine::history_consent::NOTICE));
         assert!(delphi_engine::history_consent::noticed(ws.path()), "marked after the write");
         let mut again = Vec::new();
-        assert!(!history_notice_on_attach(ws.path(), &facts, &mut again));
+        assert_eq!(history_notice_on_attach(ws.path(), &facts, &mut again), Notice::NotShown);
         assert!(again.is_empty(), "the second attach prints nothing");
     }
 
@@ -2735,7 +2759,7 @@ mod tests {
         ];
         for facts in fails {
             let mut out = Vec::new();
-            assert!(!history_notice_on_attach(ws.path(), &facts, &mut out), "{facts:?}");
+            assert_eq!(history_notice_on_attach(ws.path(), &facts, &mut out), Notice::NotShown, "{facts:?}");
             assert!(out.is_empty() && !delphi_engine::history_consent::noticed(ws.path()), "{facts:?}");
         }
     }
@@ -2745,10 +2769,30 @@ mod tests {
         let ws = history_ws(Some("yes"), "");
         let facts = crate::subscription_only::AskFacts::at_a_terminal();
         for on_flush in [false, true] {
-            assert!(!history_notice_on_attach(ws.path(), &facts, &mut Broken { on_flush }));
+            assert_eq!(history_notice_on_attach(ws.path(), &facts, &mut Broken { on_flush }), Notice::NotShown);
             assert!(!delphi_engine::history_consent::noticed(ws.path()), "a failed write (flush: {on_flush}) leaves it unshown");
         }
-        assert!(history_notice_on_attach(ws.path(), &facts, &mut Vec::new()), "the next attach shows it");
+        assert!(matches!(history_notice_on_attach(ws.path(), &facts, &mut Vec::new()), Notice::Shown(_)), "the next attach shows it");
+    }
+
+    /// Review t_0009 P2 item 6: printed but the marker could not be written: the result carries the printed text (the caller counts
+    /// it on the screen) and the error, and the notice stays unmarked, so the next attach shows it again.
+    #[test]
+    fn spec_146_ac_a6_4_a_marker_failure_after_the_print_is_reported_and_repeats() {
+        use std::os::unix::fs::PermissionsExt;
+        let ws = history_ws(Some("yes"), "");
+        let facts = crate::subscription_only::AskFacts::at_a_terminal();
+        let local = ws.path().join("local");
+        std::fs::set_permissions(&local, std::fs::Permissions::from_mode(0o500)).unwrap();
+        let mut out = Vec::new();
+        let got = history_notice_on_attach(ws.path(), &facts, &mut out);
+        std::fs::set_permissions(&local, std::fs::Permissions::from_mode(0o700)).unwrap();
+        let Notice::ShownUnmarked(text, why) = got else { panic!("{got:?}") };
+        assert_eq!(text, delphi_engine::history_consent::NOTICE);
+        assert_eq!(String::from_utf8(out).unwrap(), format!("{text}\n"), "it was printed");
+        assert!(!why.is_empty());
+        assert!(!delphi_engine::history_consent::noticed(ws.path()), "left unmarked");
+        assert!(matches!(history_notice_on_attach(ws.path(), &facts, &mut Vec::new()), Notice::Shown(_)), "it shows again");
     }
 
     #[test]
@@ -2761,7 +2805,7 @@ mod tests {
         let unanswered = history_ws(None, "");
         for ws in [&off_by_config, &switched_off, &said_no, &unanswered] {
             let mut out = Vec::new();
-            assert!(!history_notice_on_attach(ws.path(), &facts, &mut out));
+            assert_eq!(history_notice_on_attach(ws.path(), &facts, &mut out), Notice::NotShown);
             assert!(out.is_empty() && !delphi_engine::history_consent::noticed(ws.path()));
         }
     }
