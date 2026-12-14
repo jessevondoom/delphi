@@ -5755,7 +5755,7 @@ impl EngineService {
         };
         // `specs/146` §17.1 item 5: the console's accept and the app's go through one check-and-append, so an answer is accepted once
         // per mission whichever writes first. An answer already accepted stays marked.
-        self.accept_answer(&m, &task, seq, how).await.map_err(|e| err(-32000, e))?;
+        self.accept_answer(&m, &task, seq, how, None).await.map_err(|e| err(-32000, e))?;
         Ok(json!({"marked": true}))
     }
 
@@ -5971,14 +5971,14 @@ impl EngineService {
             return Err(err(code::FORBIDDEN, "`app.export` is the desktop app's"));
         }
         // No key named: the export runs and records no acceptance (`specs/146` §17.1 item 5 binds that to the `control` key).
-        self.export_for_app(p, false).await
+        self.export_for_app(p, None).await
     }
 
-    /// `app.export` for the key `key`, whose grants the server has checked: it appends the learning signal `answer.accepted` only
-    /// when the key's record, read now, holds `control` (`specs/146` §17.1 item 5); a `private`-only export works and records nothing.
+    /// `app.export` for the key `key`, the authenticated session's (the server's peer, never a parameter), whose grants the server
+    /// has checked: it appends the learning signal `answer.accepted` only when the key's record, read again at the append, holds
+    /// `control` (`specs/146` §17.1 item 5); a `private`-only export works and records nothing.
     async fn app_export_by(&self, p: Value, key: &str) -> RpcOutcome {
-        let accept = self.app_holds(key, "control").is_ok();
-        self.export_for_app(p, accept).await
+        self.export_for_app(p, Some(key)).await
     }
 
     /// `history.notice` `{}` (`specs/102` §7 item 7, S8): the first-run notice of the project history, **once**. After a person has answered
@@ -17622,12 +17622,135 @@ mod tests {
         let p = json!({"mission_id": f.m.id, "from": {"task_id": first}, "content_blake3": h});
         assert_eq!(app_do(&svc, "app.notes_pin", p.clone()).await.unwrap_err().code, code::FORBIDDEN, "a pin needs `control`");
         assert!(accepted_of(&f).is_empty());
-        let (_, without) = svc.pin_for_app(&p, &format!("app:{APP_KEY}"), true, false).await.unwrap();
+        let (_, without) = svc.pin_for_app(&p, &format!("app:{APP_KEY}"), true, Some(APP_KEY)).await.unwrap();
         assert_eq!(without["pinned"], true);
-        assert!(accepted_of(&f).is_empty(), "a pin told the key lacks `control` records nothing");
+        assert!(accepted_of(&f).is_empty(), "the record, read again at the append, lacks `control`: nothing recorded");
         app_key_holds(&f, &["read", "private", "control"]);
         app_do(&svc, "app.notes_pin", p).await.unwrap();
         assert_eq!(accepted_of(&f).len(), 1);
+    }
+
+    /// Inside the accept lock, before the re-check: the key loses `control`.
+    fn revoke_control(home: &std::path::Path) {
+        let store = delphi_core::app_keys::KeyStore::at(home);
+        let mut keys = store.load().unwrap();
+        keys.iter_mut().for_each(|k| k.grants.retain(|g| g != "control"));
+        store.save(&keys).unwrap();
+    }
+
+    /// Inside the accept lock, before the re-check: the key record cannot be read.
+    fn break_key_store(home: &std::path::Path) {
+        fs::write(delphi_core::app_keys::KeyStore::at(home).path(), "not a key record {").unwrap();
+    }
+
+    /// Review t_0010 P0: `control` is read again inside the accept lock, immediately before the append, and the check fails closed. A
+    /// key whose `control` is revoked after the export or pin did its work, or a key record that cannot be read at that moment, records
+    /// nothing; the export and the pin themselves stand (dispatch-time authority).
+    #[tokio::test(flavor = "multi_thread")]
+    async fn spec_146_ac_a6_3_control_revoked_or_unreadable_at_the_append_records_nothing() {
+        use crate::service::app_export::BEFORE_CONTROL_CHECK;
+        for step in [revoke_control as fn(&std::path::Path), break_key_store] {
+            for act in ["export", "pin"] {
+                let (f, svc, first, _) = p4a_fixture().await;
+                app_key_holds(&f, &["read", "private", "control"]);
+                let h = drawn(&svc, &first).await;
+                BEFORE_CONTROL_CHECK.lock().unwrap().push((f.engine.ws.dir.clone(), step));
+                let done = if act == "export" {
+                    app_export_as(&svc, json!({"scope": "mission"})).await.map(|v| v["markdown"].is_string())
+                } else {
+                    app_do(&svc, "app.notes_pin", json!({"mission_id": f.m.id, "from": {"task_id": first}, "content_blake3": h})).await.map(|v| v["pinned"] == true)
+                };
+                BEFORE_CONTROL_CHECK.lock().unwrap().retain(|(w, _)| w != &f.engine.ws.dir);
+                assert_eq!(done.map_err(|e| e.message), Ok(true), "{act}: the act stands");
+                assert!(accepted_of(&f).is_empty(), "{act}: nothing recorded: {:?}", accepted_of(&f));
+            }
+        }
+    }
+
+    /// The grants of the key record named `name`, set as the terminal's `app.grant` would leave them; and a second record, `app-dec0de`,
+    /// holding `control`, which no session is authenticated as.
+    fn grants_of_paired(home: &std::path::Path, name: &str, grants: &[&str]) {
+        let store = delphi_core::app_keys::KeyStore::at(home);
+        let mut keys: Vec<_> = store.load().unwrap().into_iter().filter(|k| k.name != "app-dec0de").collect();
+        let mut decoy = keys.iter().find(|k| k.name == name).unwrap().clone();
+        keys.iter_mut().filter(|k| k.name == name).for_each(|k| k.grants = grants.iter().map(|g| g.to_string()).collect());
+        decoy.name = "app-dec0de".into();
+        decoy.grants = ["read", "private", "control"].iter().map(|g| g.to_string()).collect();
+        keys.push(decoy);
+        store.save(&keys).unwrap();
+    }
+
+    /// Review t_0010 P1 item 2, through the daemon's real app socket: the server routes `app.export` to the engine with the key of the
+    /// authenticated session. an export whose parameters name another key (`app-dec0de`, which holds `control`) is refused for the unknown
+    /// field and records nothing; `read`+`private` exports and records nothing while that other key holds `control`; an unchanged app method (`observe.state`) answers as before; `read`+`private`+`control` records one event; and
+    /// a key with no grant is refused by the server as before.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn spec_146_ac_a6_3_the_app_socket_routes_export_with_the_sessions_own_key() {
+        use delphi_core::app_keys::test_sign;
+        let (f, _svc, _, second) = p4a_fixture().await;
+        let s = serve_app(&f).await;
+        let (sock, app_sock, token, instance, home) = (s.sock.clone(), s.app_sock.clone(), s.console.clone(), s.instance.clone(), f.engine.ws.home.clone());
+        let session = blocking(move || {
+            let socket = app_sock.to_string_lossy().into_owned();
+            let seed = [53u8; 32];
+            let mut console = Client::connect(&sock).unwrap();
+            console.set_read_timeout(Some(Duration::from_secs(10))).unwrap();
+            console.hello(&token).unwrap();
+            let ticket = console.call("auth.pair_ticket", json!({})).unwrap();
+            let (mut first, nonce) = knock(&app_sock).unwrap();
+            let name = first.call("app.pair", json!({"ticket": ticket["ticket"], "public_key": test_sign(&seed, &nonce, &instance, 1, &socket).0, "app_version": "0.1.0"})).unwrap()["name"].as_str().unwrap().to_string();
+            drop(first);
+            let (mut app, nonce) = knock(&app_sock).unwrap();
+            app.call("app.hello", json!({"name": name, "signature": test_sign(&seed, &nonce, &instance, 1, &socket).1, "protocol_version": 1})).unwrap();
+            (app, name)
+        })
+        .await;
+        let (app, name) = session;
+        let app = Arc::new(std::sync::Mutex::new(app));
+        let ask = |method: &'static str, p: Value| {
+            let app = app.clone();
+            blocking(move || app.lock().unwrap().call(method, p))
+        };
+        grants_of_paired(&home, &name, &["read", "private"]);
+        for named in ["key", "name", "by"] {
+            let p = json!({"scope": "mission", named: if named == "by" { "app:app-dec0de" } else { "app-dec0de" }});
+            assert_eq!(rpc_code(ask("app.export", p).await), Some(code::INVALID_PARAMS), "a key named in the parameters is refused, never read");
+        }
+        let got = ask("app.export", json!({"scope": "mission"})).await.unwrap();
+        assert!(got["markdown"].as_str().unwrap().contains("the harbour is closed"), "{got}");
+        assert!(accepted_of(&f).is_empty(), "the session's key lacks `control`; the parameters' key is not read: {:?}", accepted_of(&f));
+        assert!(ask("observe.state", json!({})).await.unwrap()["tasks"][second.as_str()].is_object(), "an unchanged method answers as before");
+        grants_of_paired(&home, &name, &["read", "private", "control"]);
+        ask("app.export", json!({"scope": "mission"})).await.unwrap();
+        assert_eq!(accepted_of(&f), vec![(Some(second.clone()), "export".to_string(), Some(reply_seq(&f, &second)))]);
+        // Last, as the server ends a session whose key holds nothing after refusing it: a key with no grant is refused, as before.
+        grants_of_paired(&home, &name, &[]);
+        assert_eq!(rpc_code(ask("app.export", json!({"scope": "mission"})).await), Some(code::FORBIDDEN), "no grant: the server refuses");
+        assert_eq!(accepted_of(&f).len(), 1);
+    }
+
+    /// Review t_0010 P2 item 7: the console's accept and the app's pin of the same reply, started together, end with one event.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn spec_146_ac_a6_3_a_concurrent_console_and_app_accept_of_one_reply_leaves_one_event() {
+        let (f, svc, _, second) = p4a_fixture().await;
+        app_key_holds(&f, &["read", "control", "private"]);
+        let h = drawn(&svc, &second).await;
+        let go = Arc::new(tokio::sync::Barrier::new(2));
+        let (s1, g1) = (svc.clone(), go.clone());
+        let console = tokio::spawn(async move {
+            g1.wait().await;
+            s1.answer_accept(json!({"how": "pin"}), CallContext { scope: Scope::Console, client_id: 3 }).await
+        });
+        let (s2, g2, pin) = (svc.clone(), go.clone(), json!({"mission_id": f.m.id, "from": {"task_id": second}, "content_blake3": h}));
+        let app = tokio::spawn(async move {
+            g2.wait().await;
+            app_do(&s2, "app.notes_pin", pin).await
+        });
+        assert_eq!(console.await.unwrap().unwrap()["marked"], true);
+        app.await.unwrap().unwrap();
+        let got = accepted_of(&f);
+        assert_eq!(got.len(), 1, "{got:?}");
+        assert_eq!((got[0].0.as_deref(), got[0].2), (Some(second.as_str()), Some(reply_seq(&f, &second))));
     }
 
     /// Review t_0009 P1 item 1: the console's `answer.accept` and the app share one check-and-append, so whichever writes first, an

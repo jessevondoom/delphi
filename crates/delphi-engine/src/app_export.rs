@@ -44,6 +44,14 @@ static ACCEPT: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 #[cfg(test)]
 pub(crate) static FAIL_ACCEPT_IN: std::sync::Mutex<Vec<std::path::PathBuf>> = std::sync::Mutex::new(Vec::new());
 
+/// Workspaces where a test runs a step inside the accept lock just before the `control` re-check: (workspace, step given the home).
+#[cfg(test)]
+pub(crate) static BEFORE_CONTROL_CHECK: std::sync::Mutex<Vec<(std::path::PathBuf, StepOnHome)>> = std::sync::Mutex::new(Vec::new());
+
+/// A test's step, given the workspace's home.
+#[cfg(test)]
+pub(crate) type StepOnHome = fn(&std::path::Path);
+
 /// The console's `answer.accepted` event (`answer.accept`, `/pin` and `/export`) for the reply `out`: `how` and `output_seq`, and the reply's
 /// task id. Nothing else, so the learning stager reads it exactly as it reads the console's.
 pub fn accepted_event(mission: &str, out: &EventEnvelope, how: &str) -> EventEnvelope {
@@ -194,12 +202,26 @@ impl EngineService {
     /// check that no event names the answer and the append are one step under [`ACCEPT`], for the app's pin and export and the console's
     /// `answer.accept` alike. `Ok(true)` when it was appended now, `Ok(false)` when there was nothing to append (already accepted, no such
     /// reply, or an escalation), `Err` when the append failed.
-    pub(super) async fn accept_answer(&self, m: &std::sync::Arc<crate::mission::MissionState>, task: &str, seq: u64, how: &str) -> Result<bool, String> {
+    ///
+    /// `control_of` names the app key an app pin or export acts for (`None` for the console): its record is read again inside the lock,
+    /// immediately before the append, and anything but a record that holds `control` (a revoked grant, a key gone, a record that cannot be
+    /// read) appends nothing (review t_0009 and t_0010, P0). Dispatch-time authority is the rule for every app method; this narrows the
+    /// window to the append and does not serialize against a revocation.
+    pub(super) async fn accept_answer(&self, m: &std::sync::Arc<crate::mission::MissionState>, task: &str, seq: u64, how: &str, control_of: Option<&str>) -> Result<bool, String> {
         let _one = ACCEPT.lock().await;
         let events = m.replay().map_err(|e| e.to_string())?;
         let Some(out) = events.iter().find(|e| e.seq == seq && e.kind == "task.output" && e.task_id.as_deref() == Some(task)) else { return Ok(false) };
         if out.payload["status"] == "escalated" || already_accepted(&events, task, seq) {
             return Ok(false);
+        }
+        if let Some(key) = control_of {
+            #[cfg(test)]
+            for (_, step) in BEFORE_CONTROL_CHECK.lock().unwrap().iter().filter(|(w, _)| w == &self.engine.ws.dir) {
+                step(&self.engine.ws.home);
+            }
+            if self.app_holds(key, "control").is_err() {
+                return Ok(false);
+            }
         }
         #[cfg(test)]
         if FAIL_ACCEPT_IN.lock().unwrap().contains(&self.engine.ws.dir) {
@@ -210,15 +232,15 @@ impl EngineService {
 
     /// [`EngineService::accept_answer`] after an app pin or export: a failure is written to the error log with the answer's id and
     /// nothing else happens, so the pin or export stands.
-    async fn accept_answer_logged(&self, m: &std::sync::Arc<crate::mission::MissionState>, task: &str, seq: u64, how: &str) {
-        if let Err(e) = self.accept_answer(m, task, seq, how).await {
+    async fn accept_answer_logged(&self, m: &std::sync::Arc<crate::mission::MissionState>, task: &str, seq: u64, how: &str, key: &str) {
+        if let Err(e) = self.accept_answer(m, task, seq, how, Some(key)).await {
             delphi_core::elog::error("daemon", "answer_accept_failed", &format!("answer.accepted for reply {task} (output {seq}) after an app {how} was not written: {e}"), json!({"mission": m.id, "task": task, "kind": how, "reason": e}));
         }
     }
 
     /// `app.export {mission_id?, scope, session?}` (`specs/138b` §2.2 P4a item 1, AC-9; `private`, no seat): the daemon-built Markdown
     /// of one session (the latest, or `session`) or of every session of the mission, with what was left out. The app scope's alone.
-    pub(super) async fn export_for_app(&self, p: Value, accept: bool) -> RpcOutcome {
+    pub(super) async fn export_for_app(&self, p: Value, accept_for: Option<&str>) -> RpcOutcome {
         let Some(obj) = p.as_object() else { return Err(err(code::INVALID_PARAMS, "the parameters are one object")) };
         if let Some(k) = obj.keys().find(|k| !["mission_id", "scope", "session"].contains(&k.as_str())) {
             let shown: String = k.chars().filter(|c| c.is_ascii_alphanumeric() || *c == '_').take(24).collect();
@@ -249,8 +271,8 @@ impl EngineService {
         .map_err(|e| err(code::NOT_FOUND, e))?;
         // `specs/146` §17.1 item 5: the export succeeded, so the last reply it kept is an answer the operator kept; recorded only for a
         // key that holds `control`.
-        if let Some((task, seq)) = reply.filter(|_| accept) {
-            self.accept_answer_logged(&m, &task, seq, "export").await;
+        if let (Some((task, seq)), Some(key)) = (reply, accept_for) {
+            self.accept_answer_logged(&m, &task, seq, "export", key).await;
         }
         let left: Vec<Value> = built.left_out.iter().map(|(r, n)| json!({"reason": r, "count": n})).collect();
         Ok(json!({"mission_id": m.id, "scope": which, "sessions": built.sessions, "markdown": built.markdown, "left_out": left}))
@@ -262,7 +284,7 @@ impl EngineService {
     /// has a form for them (red-team read of #1071, P1 item 3). `may_read_private`: the key holds `private`; without it a document the
     /// index labels private (or cannot label) is refused, with the same words as a document that does not exist or changed, so a pin
     /// cannot tell a key what it may not read (P1 item 1).
-    pub(super) async fn pin_for_app(&self, p: &Value, by: &str, may_read_private: bool, accept: bool) -> Result<(Value, Value), (Value, delphi_core::proto::RpcError)> {
+    pub(super) async fn pin_for_app(&self, p: &Value, by: &str, may_read_private: bool, accept_for: Option<&str>) -> Result<(Value, Value), (Value, delphi_core::proto::RpcError)> {
         let bad = |m: &str| (json!({}), err(code::INVALID_PARAMS, m));
         let Some(from) = p["from"].as_object() else { return Err(bad("`from` is {task_id} or {pointer}")) };
         let Some(h) = p["content_blake3"].as_str().filter(|h| is_hash(h)).map(str::to_string) else {
@@ -360,8 +382,8 @@ impl EngineService {
         .map_err(|e| (pinned.ids.clone(), err(-32000, e.to_string())))?;
         written.map_err(|e| (pinned.ids.clone(), err(-32000, e)))?;
         // `specs/146` §17.1 item 5: the pin succeeded, so the reply it was bound to is an answer the operator kept. A document is not.
-        if let Some((task, seq)) = pinned.reply.filter(|_| accept) {
-            self.accept_answer_logged(&m, &task, seq, "pin").await;
+        if let (Some((task, seq)), Some(key)) = (pinned.reply, accept_for) {
+            self.accept_answer_logged(&m, &task, seq, "pin", key).await;
         }
         Ok((pinned.ids, json!({"mission_id": m.id, "pinned": true, "at": at, "taint": pinned.taint.name()})))
     }
