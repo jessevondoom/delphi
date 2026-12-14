@@ -543,26 +543,6 @@ impl Client {
         Ok(Hello::of(&hello))
     }
 
-    /// Whether the daemon has closed this connection, looked at without waiting: a connection bound to the driver seat is closed
-    /// by the daemon when a console takes the seat (spec 138a §2.5 item 3), and nothing else arrives on it between calls. Anything
-    /// that did arrive is kept for the next read. Leaves a read timeout of `after`.
-    pub fn gone(&mut self, after: Duration) -> bool {
-        if !self.pending.is_empty() {
-            return false;
-        }
-        self.set_read_timeout(Some(Duration::from_millis(1)));
-        let gone = match self.next_notification() {
-            Ok(Some(n)) => {
-                self.pending.push_back(n);
-                false
-            }
-            Ok(None) => false,
-            Err(_) => true,
-        };
-        self.set_read_timeout(Some(after));
-        gone
-    }
-
     /// Connect to the app socket and open a session with a paired key: the challenge, then the signature.
     pub fn attach_app(path: &Path, version: &str, key: &crate::key::AppKey) -> Result<(Client, Hello), Error> {
         let (mut c, challenge) = Client::knock(path)?;

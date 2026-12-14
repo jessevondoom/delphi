@@ -36,7 +36,7 @@ const constOf = (name: string): string[] => {
 };
 const windowNames = (m: string[]) => m.flatMap((x) => (x.startsWith('app.') ? [x.slice(4).replace('_', '.')] : x === ASK_FEATURE ? [x] : []));
 const METHODS = windowNames([...constOf('OWED_READS'), ...constOf('REQUEST_METHODS'), ...constOf('FEATURES')]);
-const driving: Conn = { connected: true, detail: '', paired: 'app-0a1b2c', grants: ['read', 'request'], methods: METHODS, seat: { state: 'driving', holder: 'app:app-0a1b2c', since: '' }, epoch: 1 };
+const driving: Conn = { connected: true, detail: '', paired: 'app-0a1b2c', grants: ['read', 'request'], methods: METHODS, epoch: 1 };
 const RUN = { run_id: 'r-c1a2b-0', age_s: 125, state: 'running', label: 'Research in the workspace' };
 
 /** A bridge whose running list answers `runs()`, as the app's bridge hands it over (escaped); `sent` keeps every request. */
@@ -246,19 +246,16 @@ test('spec 138b P9 P1: a running-list read that never settles is retired at its 
   }
 });
 
-test('spec 138b P9 row 53: a new question needs the driver seat; a Cancel does not', async () => {
+test('spec 138b P9 row 53 and spec 138a AC-10: a new question needs no driver seat, and neither does a Cancel', async () => {
   const sent: Request[] = [];
-  const reader: Conn = { ...driving, seat: undefined };
-  const h = harness(() => ({ runs: [RUN] }), reader, sent);
-  const m = await mount(createElement(h.Front, { typed: 'why?', c: reader }));
+  const h = harness(() => ({ runs: [RUN] }), driving, sent);
+  const m = await mount(createElement(h.Front, { typed: 'why?', c: driving }));
   try {
     const ask = buttons(m.host).find((b) => b.textContent === 'Research this')!;
-    assert.notEqual(ask.getAttribute('disabled'), null, 'the button is disabled');
-    await click(ask);
-    assert.equal(sent.length, 0, 'nothing is asked without the seat');
-    assert.ok(html(m.host).includes('needs the driver seat: press Drive here in the Work view'));
+    assert.equal(ask.getAttribute('disabled'), null, 'the button is enabled');
+    assert.ok(!html(m.host).includes('driver seat') && !html(m.host).includes('Drive here'));
     await click(buttons(m.host).find((b) => b.textContent === 'Cancel')!);
-    assert.deepEqual(sent, [{ what: 'research.cancel', arg: { run_id: 'r-c1a2b-0' } }]);
+    assert.deepEqual(sent.at(-1), { what: 'research.cancel', arg: { run_id: 'r-c1a2b-0' } });
   } finally { await m.unmount(); }
 });
 

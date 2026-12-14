@@ -15,6 +15,8 @@ export function appBridge(): Bridge {
   return {
     kind: 'app',
     info: () => invoke<Info>('info'),
+    // Spec 138a §14.2 item 4: the app cache's first draw (`src-tauri/src/lib.rs`, `cached`).
+    cached: () => invoke<unknown>('cached'),
     state: () => invoke<OState>('state'),
     snapshot: async () => (await invoke<{ events?: Envelope[] }>('snapshot')).events ?? [],
     session: () => invoke<Record<string, unknown>>('session'),
@@ -26,8 +28,6 @@ export function appBridge(): Bridge {
     ency: (read, arg) => invoke<unknown>('encyclopedia', { read, arg: arg ?? {} }).catch(said),
     // The bridge names the daemon's method from `what` and builds its parameters from `arg`'s known fields (`src-tauri/src/ask.rs`).
     request: (what, arg) => invoke<Asked>('request', { what, arg }).catch(said),
-    // Spec 138a §2.5 (D2): the claim of the driver seat, `take` only for "Take over"; the instance id and the hello are the bridge's (`src-tauri/src/bridge.rs`).
-    drive: (take) => invoke<Conn>('drive', { take }).catch(said),
     approvals: () => invoke<unknown>('approvals').catch(said),
     // Spec 138b K1: the open source cards, a paired read (`src-tauri/src/lib.rs`, `source_cards`).
     sourceCards: () => invoke<unknown>('source_cards').catch(said),

@@ -62,13 +62,9 @@ export function researchCannot(conn: Conn | null, fixture: boolean): string {
   return '';
 }
 
-/** What stands between the operator and a new question once the controls are offered: the seat (a question starts a run). */
-export const askSeatWords = (conn: Conn | null): string => (conn?.seat?.state === 'driving' ? '' : 'A new question starts a research run, so it needs the driver seat: press Drive here in the Work view, then come back.');
-
 /** A refusal of a question or a cancel, in this app's words; only fixed shapes of the daemon's text are recognised. */
 export function researchRefused(e: unknown): string {
   const raw = typeof e === 'string' ? e : e instanceof Error ? e.message : String(e);
-  if (/driver seat|driver_seat/.test(raw)) return 'Refused: a new question needs the driver seat. Press Drive here in the Work view, then try again.';
   if (/already running/.test(raw)) return 'Refused: a research run is already going. Cancel it, or wait for it to end.';
   if (/another mission/.test(raw)) return 'Refused: that run belongs to another mission.';
   if (/not running|no research run is running/.test(raw)) return 'Refused: that run is not running any more.';
