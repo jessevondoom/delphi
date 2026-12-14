@@ -345,10 +345,21 @@ fn live_path(home: &Path, ws_dir: &Path, p: &Proposal) -> Option<PathBuf> {
 /// Ratify `id`, but only if the live version still has `expected_blake3`. Returns the new pin.
 pub fn apply(home: &Path, ws_dir: &Path, id: &str, expected_blake3: &str) -> Result<String, RatifyError> {
     let p = find(home, ws_dir, id)?;
-    let l = layout(home, ws_dir, p.scope);
-    lock::with_lock(&l.lock_guard, || -> Result<String, RatifyError> {
-        // Re-check under the lock: the file may have changed since `find`.
+    with_scope_lock(home, ws_dir, p.scope, || apply_locked(home, ws_dir, id, expected_blake3))?
+}
+
+/// Run `f` holding the scope's ratification lock: the lock [`apply`] and [`edit_pinned_at`] take, so a caller may check and write several
+/// things as one step with the `_locked` forms (`specs/138b` §19.9 item 1).
+pub fn with_scope_lock<T>(home: &Path, ws_dir: &Path, scope: Scope, f: impl FnOnce() -> T) -> Result<T, RatifyError> {
+    lock::with_lock(&layout(home, ws_dir, scope).lock_guard, f).map_err(io)
+}
+
+/// [`apply`] for a caller that already holds the scope's lock ([`with_scope_lock`]).
+pub fn apply_locked(home: &Path, ws_dir: &Path, id: &str, expected_blake3: &str) -> Result<String, RatifyError> {
+    {
+        // Re-check under the lock: the file may have changed since the caller looked.
         let p = find(home, ws_dir, id)?;
+        let l = layout(home, ws_dir, p.scope);
         let mut lockfile: LockFile = lock::read(&l.lock).map_err(RatifyError::Io)?;
         // All or nothing (`specs/154` §4.2): the copy written here is put back if the lock cannot be written after it, so a failed
         // ratification never leaves trusted state changed.
@@ -405,8 +416,7 @@ pub fn apply(home: &Path, ws_dir: &Path, id: &str, expected_blake3: &str) -> Res
             }));
         }
         Ok(new_pin)
-    })
-    .map_err(io)?
+    }
 }
 
 /// Edit one pinned rules file (`heuristics.md` of a scope) as an operator-approved change, in one step under the scope's
@@ -456,9 +466,14 @@ pub fn served_path(home: &Path, ws_dir: &Path, scope: Scope, logical: &str) -> O
 /// [`edit_pinned`] with the live file named by the caller ([`edit_path`]). What is checked against the pin is the file the scope serves now
 /// (the release copy in `base/` when nothing overrides it); what is written is `live`.
 pub fn edit_pinned_at(home: &Path, ws_dir: &Path, scope: Scope, logical: &str, live: &Path, edit: impl FnOnce(Option<&str>) -> Result<String, String>) -> Result<String, RatifyError> {
+    with_scope_lock(home, ws_dir, scope, || edit_pinned_locked(home, ws_dir, scope, logical, live, edit))?
+}
+
+/// [`edit_pinned_at`] for a caller that already holds the scope's lock ([`with_scope_lock`]).
+pub fn edit_pinned_locked(home: &Path, ws_dir: &Path, scope: Scope, logical: &str, live: &Path, edit: impl FnOnce(Option<&str>) -> Result<String, String>) -> Result<String, RatifyError> {
     let l = layout(home, ws_dir, scope);
     let live = live.to_path_buf();
-    lock::with_lock(&l.lock_guard, || -> Result<String, RatifyError> {
+    {
         let mut lockfile: LockFile = lock::read(&l.lock).map_err(RatifyError::Io)?;
         let served = live_files(home, ws_dir, scope).get(logical).cloned().unwrap_or_else(|| live.clone());
         let current = served.is_file().then(|| read_text(&served));
@@ -476,8 +491,56 @@ pub fn edit_pinned_at(home: &Path, ws_dir: &Path, scope: Scope, logical: &str, l
         lockfile.files.insert(logical.to_string(), h.clone());
         lock::write(&l.lock, &lockfile).map_err(io)?;
         Ok(h)
+    }
+}
+
+/// Does `logical` hold an edit nobody ratified: the file the scope serves differs from its pin, or only one of the two exists? The same
+/// test [`edit_pinned_locked`] makes, asked ahead of time (`specs/138b` §19.9 item 1: a preview over another pending change is refused).
+/// An unreadable lock is an error, never "nothing pending".
+pub fn pending_edit(home: &Path, ws_dir: &Path, scope: Scope, logical: &str) -> Result<bool, String> {
+    let l = layout(home, ws_dir, scope);
+    let lockfile = lock::read(&l.lock)?;
+    let served = live_files(home, ws_dir, scope).get(logical).cloned().unwrap_or_else(|| edit_path(home, ws_dir, scope, logical));
+    let current = served.is_file().then(|| read_text(&served));
+    Ok(match (current, lockfile.files.get(logical)) {
+        (None, None) => false,
+        (Some(t), Some(pin)) => &hash(t.as_bytes()) != pin,
+        _ => true,
     })
-    .map_err(io)?
+}
+
+/// Refuse a target whose path an agent could bend (`specs/138b` §19.9 item 1): any component below the workspace or the home, on the way to
+/// the file the scope serves, the file an edit writes or its ratified copy, that is a symbolic link; and a name that differs only in case
+/// from a name on disk on that way or from a key of the scope's `ratified.lock`. `edit_pinned_at` itself checks none of this.
+pub fn path_safe(home: &Path, ws_dir: &Path, scope: Scope, logical: &str) -> Result<(), String> {
+    let l = layout(home, ws_dir, scope);
+    if let Ok(lockfile) = lock::read(&l.lock) {
+        if let Some(k) = lockfile.files.keys().find(|k| k.as_str() != logical && k.eq_ignore_ascii_case(logical)) {
+            return Err(format!("`{logical}` differs only in case from `{k}`, which ratified.lock pins"));
+        }
+    }
+    let mut paths = vec![edit_path(home, ws_dir, scope, logical), l.ratified.join(logical), l.lock.clone()];
+    paths.extend(served_path(home, ws_dir, scope, logical));
+    for p in paths {
+        let root = [ws_dir, home].into_iter().find(|r| p.starts_with(r)).ok_or_else(|| format!("{} is outside the workspace and the home", p.display()))?;
+        let mut at = root.to_path_buf();
+        for c in p.strip_prefix(root).unwrap_or(&p).components() {
+            let std::path::Component::Normal(name) = c else { return Err(format!("{} is not a plain path", p.display())) };
+            if let Ok(entries) = fs::read_dir(&at) {
+                let want = name.to_string_lossy();
+                if let Some(other) = entries.flatten().map(|e| e.file_name().to_string_lossy().into_owned()).find(|n| *n != want && n.eq_ignore_ascii_case(&want)) {
+                    return Err(format!("`{want}` differs only in case from `{other}` on disk"));
+                }
+            }
+            at.push(name);
+            match fs::symlink_metadata(&at) {
+                Ok(m) if m.file_type().is_symlink() => return Err(format!("{} is a symbolic link", at.display())),
+                Ok(_) => {}
+                Err(_) => break,
+            }
+        }
+    }
+    Ok(())
 }
 
 /// Reject a proposal by putting the live file back the way the pin says it should be.

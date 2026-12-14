@@ -530,7 +530,7 @@ impl EngineService {
             // the tasks by the ids that are of the daemon's form, refused or not, never the raw input.
             "app.recovery_resume" => self.recovery_resume_for_app(params, by).await,
             "app.recovery_pause" => self.recovery_pause_for_app(params),
-            "app.ratify_preview" => self.ratify_preview_for_app(params),
+            "app.ratify_preview" => self.ratify_preview_for_app(params, by),
             "app.ratify_apply" => self.ratify_apply_for_app(params, by).await,
             "app.connect_run" => {
                 if obj.values().any(|v| !v.is_string()) {

@@ -4,10 +4,12 @@
 //!
 //! * `app.ratify_preview {kind, target, proposed}` computes the change and **writes nothing** (no file, no lock, no event, no `app.request`
 //!   record: §19.9 item 1). It returns the full diff, the lines "What changes if you apply this", whether the change is **Red**
-//!   ([`RED_TARGETS`]), a `preview_id`, and the daemon's hash ([`bind`]) over the home, the workspace, the method, the kind, the target,
-//!   the base, the post-state and the `preview_id`. A preview lives ten minutes and is used once.
+//!   ([`RED_TARGETS`]), a `preview_id`, and the daemon's hash ([`bind`]) over the home, the workspace, the method, the asking key, the kind,
+//!   the target, the base, the post-state and the `preview_id`. A preview lives ten minutes in the engine's store, is used once, and only by
+//!   the key that asked for it. A target reached through a symbolic link or named in another case than the disk or the lock has it, a
+//!   setting that is a whole block or holds a table, and a change over an edit nobody ratified are refused.
 //! * `app.ratify_apply {preview_id, hash}` takes the preview out of the store (a second apply finds none), checks the hash and the age,
-//!   recomputes the base and refuses `ratify_stale` if anything moved, runs the operator's `deny` hooks (GOVERNANCE §5.11) and applies
+//!   recomputes the base and refuses `ratify_stale` if anything moved (again under the scope's lock, just before the write), runs the operator's `deny` hooks (GOVERNANCE §5.11) and applies
 //!   through the console's own engine path: the in-place edit of a pinned file (`ratify::edit_pinned_at`, the path `/retro` uses) or the
 //!   config's ratified blocks (`ratify::apply`, `/ratify`), and records the console's `ratify.applied` with `by: app:<key name>`.
 //!
@@ -24,8 +26,6 @@ use delphi_core::lock::{access_blocks, hash, ACCESS_KEYS, PINNED_KEYS};
 use delphi_core::proto::{code, RpcError};
 use delphi_core::server::RpcOutcome;
 use serde_json::{json, Value};
-use std::collections::HashMap;
-use std::sync::{LazyLock, Mutex};
 
 /// How long a preview may be applied (§19.9 item 1: ten minutes).
 pub const PREVIEW_SECS: i64 = 600;
@@ -104,9 +104,22 @@ fn listed(kind: &str, target: &str) -> bool {
     RED_TARGETS.iter().any(|(k, p)| *k == kind && glob(p, target, sep))
 }
 
-/// The frontmatter of a manifest (between the leading `---` lines), or `""`.
-fn frontmatter(text: &str) -> &str {
-    text.strip_prefix("---\n").and_then(|r| r.find("\n---").map(|e| &r[..e])).unwrap_or("")
+/// Do two agent manifests grant the same thing: the same frontmatter, as the engine's own manifest reader parses it? Fails closed (`false`,
+/// so Red): a byte-order mark, a carriage return, a frontmatter block the reader does not find or parse, a manifest it refuses, or a line in
+/// the block that opens or closes a YAML document (`---` or `...` and whatever follows them), on either side.
+fn same_manifest_frontmatter(old: &str, new: &str) -> bool {
+    fn fm(text: &str) -> Option<serde_yaml::Value> {
+        if text.starts_with('\u{feff}') || text.contains('\r') {
+            return None;
+        }
+        let block = text.strip_prefix("---\n")?.split_once("\n---\n")?.0;
+        if block.lines().any(|l| l.starts_with("---") || l.starts_with("...")) {
+            return None;
+        }
+        crate::workspace::AgentManifest::parse(text).ok()?;
+        crate::workspace::split_frontmatter(text).0
+    }
+    matches!((fm(old), fm(new)), (Some(a), Some(b)) if a == b)
 }
 
 /// Is a preview of `target` Red (§19.9 item 3, E1)? `old` and `new` are a file's text before and after.
@@ -117,23 +130,23 @@ pub fn is_red(kind: &str, target: &str, old: &str, new: &str) -> bool {
     match kind {
         // Every setting R1 previews is a key of the ratified blocks: governed configuration, Red unless the list says otherwise (it does not).
         "setting" => true,
-        "file" => {
-            let bare = target.strip_prefix("op:").unwrap_or(target);
-            match NOT_RED_FILES.iter().find(|p| glob(p, bare, '/')) {
-                Some(p) if p.starts_with("agents/") => frontmatter(old) != frontmatter(new),
-                Some(_) => target.starts_with("op:"),
-                None => true,
-            }
-        }
+        // The exceptions hold in the workspace scope only: an operator-scope theme or agent manifest is Red.
+        "file" if target.starts_with("op:") => true,
+        "file" => match NOT_RED_FILES.iter().find(|p| glob(p, target, '/')) {
+            Some(p) if p.starts_with("agents/") => !same_manifest_frontmatter(old, new),
+            Some(_) => false,
+            None => true,
+        },
         _ => true,
     }
 }
 
-/// The daemon's hash of a preview (§19.9 item 1): every field length-prefixed, so no two different previews hash alike.
+/// The daemon's hash of a preview (§19.9 item 1): every field length-prefixed, so no two different previews hash alike. `by` is the app
+/// key that asked for the preview: another key cannot apply it.
 #[allow(clippy::too_many_arguments)]
-pub fn bind(home: &str, workspace: &str, method: &str, kind: &str, target: &str, base: &str, post: &str, preview_id: &str) -> String {
+pub fn bind(home: &str, workspace: &str, method: &str, by: &str, kind: &str, target: &str, base: &str, post: &str, preview_id: &str) -> String {
     let mut h = blake3::Hasher::new();
-    for part in ["delphi.ratify.v1", home, workspace, method, kind, target, base, post, preview_id] {
+    for part in ["delphi.ratify.v2", home, workspace, method, by, kind, target, base, post, preview_id] {
         h.update(&(part.len() as u64).to_le_bytes());
         h.update(part.as_bytes());
     }
@@ -146,7 +159,11 @@ fn setting_target(t: &str) -> Result<Vec<&str>, String> {
     if t.len() > 128 || segs.len() > 8 || segs.iter().any(|s| s.is_empty() || !s.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')) {
         return Err("a setting is a dotted key of config.toml".into());
     }
-    let pinned = ACCESS_KEYS.contains(&segs[0]) || (segs.len() == 2 && PINNED_KEYS.contains(&(segs[0], segs[1])));
+    // A whole block (`relay`, `hooks` …) is never replaced by one value: a setting names a key inside it.
+    if segs.len() == 1 && ACCESS_KEYS.contains(&segs[0]) {
+        return Err(format!("ratify_unsupported: `{t}` is a whole block; name one key inside it"));
+    }
+    let pinned = (segs.len() >= 2 && ACCESS_KEYS.contains(&segs[0])) || (segs.len() == 2 && PINNED_KEYS.contains(&(segs[0], segs[1])));
     if !pinned {
         return Err(format!("ratify_unsupported: `{t}` is not in config.toml's ratified blocks; R1 previews only those"));
     }
@@ -172,10 +189,12 @@ fn file_target(t: &str) -> Result<(Scope, &str), String> {
     Ok((scope, logical))
 }
 
-/// One preview, as the daemon computed it.
+/// One preview, as the daemon computed it, kept in the engine's store (`Engine::ratify_previews`) until it is applied or expires.
 #[derive(Clone)]
-struct Preview {
+pub(crate) struct Preview {
     id: String,
+    /// The app key that asked for it: the only key that may apply it.
+    by: String,
     kind: String,
     target: String,
     base: String,
@@ -191,8 +210,6 @@ struct Preview {
     red: bool,
 }
 
-static PREVIEWS: LazyLock<Mutex<HashMap<String, Preview>>> = LazyLock::new(|| Mutex::new(HashMap::new()));
-
 fn refused(word: &str, why: &str) -> RpcError {
     let mut e = err(code::FORBIDDEN, format!("{word}: {why}"));
     e.data = Some(json!({"reason": word}));
@@ -204,6 +221,21 @@ fn masked(svc: &EngineService, text: &str) -> (String, bool) {
     let out = svc.engine.secrets.redact(text);
     let changed = out != text;
     (out, changed)
+}
+
+/// Is a setting key one that holds a secret, whatever its value looks like (§19.9 item 4)? `api_key`, `token`, `secret`, `password`, and
+/// any key ending in `_key`, `_token`, `_secret` or `_password`. The config schema marks no key as a secret, so the names decide.
+fn secret_key(seg: &str) -> bool {
+    let s = seg.to_ascii_lowercase();
+    ["api_key", "token", "secret", "password"].contains(&s.as_str()) || ["_key", "_token", "_secret", "_password"].iter().any(|e| s.ends_with(e))
+}
+
+/// The diff, masked, and whether a line it adds or removes holds a secret. Unchanged lines are masked in what is shown but never make a
+/// change a secret one.
+fn masked_diff(svc: &EngineService, diff: &str) -> (String, bool) {
+    let changed: Vec<&str> = diff.lines().filter(|l| l.starts_with("+ ") || l.starts_with("- ")).collect();
+    let (_, secret) = masked(svc, &changed.join("\n"));
+    (masked(svc, diff).0, secret)
 }
 
 /// The whole diff (§19.9 item 3: Red shows it unshortened): [`ratify::line_diff`], whose elisions are only unchanged lines, or, past its
@@ -220,27 +252,8 @@ impl EngineService {
         (self.engine.ws.home.to_string_lossy().into_owned(), self.engine.ws.dir.to_string_lossy().into_owned())
     }
 
-    /// The base a preview binds (§19.9 item 1): the scope's `ratified.lock` and the live bytes the change starts from.
-    fn ratify_base(&self, kind: &str, target: &str) -> Result<(String, String), String> {
-        let (home, ws) = (&self.engine.ws.home, &self.engine.ws.dir);
-        let (scope, live) = match kind {
-            "setting" => (Scope::Workspace, std::fs::read_to_string(ws.join("config.toml")).unwrap_or_default()),
-            _ => {
-                let (scope, logical) = file_target(target)?;
-                let served = ratify::served_path(home, ws, scope, logical).unwrap_or_else(|| ratify::edit_path(home, ws, scope, logical));
-                (scope, std::fs::read_to_string(served).unwrap_or_default())
-            }
-        };
-        let mut h = blake3::Hasher::new();
-        let lock = ratify::lock_bytes(home, ws, scope);
-        h.update(&(lock.len() as u64).to_le_bytes());
-        h.update(&lock);
-        h.update(live.as_bytes());
-        Ok((h.finalize().to_hex().to_string(), live))
-    }
-
     /// `app.ratify_preview {kind, target, proposed}` (`ratify`): computes the change and writes nothing.
-    pub(super) fn ratify_preview_for_app(&self, params: &Value) -> (Value, RpcOutcome) {
+    pub(super) fn ratify_preview_for_app(&self, params: &Value, by: &str) -> (Value, RpcOutcome) {
         let bad = |m: &str| (json!({}), Err(err(code::INVALID_PARAMS, m)));
         let Some(obj) = params.as_object() else { return bad("the parameters are one object") };
         if obj.keys().any(|k| !["kind", "target", "proposed"].contains(&k.as_str())) || obj.values().any(|v| !v.is_string()) {
@@ -252,17 +265,20 @@ impl EngineService {
             return (ids, Err(err(code::INVALID_PARAMS, "`proposed` is at most a megabyte")));
         }
         let out = match kind {
-            "setting" => self.preview_setting(target, proposed),
-            "file" => self.preview_file(target, proposed),
+            "setting" => self.preview_setting(target, proposed, by),
+            "file" => self.preview_file(target, proposed, by),
             "rewind" => Err(refused("ratify_unsupported", "a rewind preview is slice R3's; this daemon does not serve it yet")),
             _ => Err(err(code::INVALID_PARAMS, "`kind` is setting, file or rewind")),
         };
         (ids, out)
     }
 
-    fn preview_setting(&self, target: &str, proposed: &str) -> RpcOutcome {
+    fn preview_setting(&self, target: &str, proposed: &str, by: &str) -> RpcOutcome {
         let segs = setting_target(target).map_err(|m| refused_or_invalid(&m))?;
         let value: toml_edit::Value = proposed.trim().parse().map_err(|_| err(code::INVALID_PARAMS, "`proposed` is one TOML value (a string in quotes, a number, true or false, or a list)"))?;
+        if holds_table(&value) {
+            return Err(refused("ratify_unsupported", "a setting is one plain value; a table, in a list or not, is edited at a terminal"));
+        }
         let (home, ws) = (&self.engine.ws.home, &self.engine.ws.dir);
         // Another change to the ratified blocks waiting for /ratify would be blessed with this one: it is answered at a terminal first.
         let live = std::fs::read_to_string(ws.join("config.toml")).ok();
@@ -271,7 +287,7 @@ impl EngineService {
             Ok(c) => return Err(refused("ratify_pending", &format!("{}; ratify or reject it at a terminal first", c.pending.unwrap_or("")))),
             Err(e) => return Err(refused("ratify_pending", &e)),
         }
-        let (base, old_text) = self.ratify_base("setting", target).map_err(|m| err(code::INVALID_PARAMS, m))?;
+        let (base, old_text) = base_of(home, ws, "setting", target).map_err(|m| refused_or_invalid(&m))?;
         let mut doc: toml_edit::DocumentMut = old_text.parse().map_err(|_| refused("ratify_unsupported", "config.toml cannot be read as TOML"))?;
         let mut table = doc.as_table_mut();
         for s in &segs[..segs.len() - 1] {
@@ -291,8 +307,12 @@ impl EngineService {
         let new_text = doc.to_string();
         let (old_shown, old_secret) = masked(self, old_value.as_deref().unwrap_or("(not set)"));
         let (new_shown, new_secret) = masked(self, proposed.trim());
-        let (diff, diff_secret) = masked(self, &full_diff(&access_blocks(&old_text), &access_blocks(&new_text)));
-        let secret = old_secret || new_secret || diff_secret;
+        let (diff, diff_secret) = masked_diff(self, &full_diff(&access_blocks(&old_text), &access_blocks(&new_text)));
+        // A key that holds a secret is one whatever its value looks like: masked, and no Apply.
+        let named_secret = segs.iter().any(|s| secret_key(s));
+        let (old_shown, new_shown) = if named_secret { ("(a secret)".to_string(), "(a secret)".to_string()) } else { (old_shown, new_shown) };
+        let diff = if named_secret { format!("`{target}` (a secret; its value is not shown)\n") } else { diff };
+        let secret = named_secret || old_secret || new_secret || diff_secret;
         let red = is_red("setting", target, &old_text, &new_text);
         let mut lines = vec![format!("`{target}` changes from {old_shown} to {new_shown}.")];
         // A configuration the daemon could not load is never written: shown, with no Apply.
@@ -301,26 +321,31 @@ impl EngineService {
             lines.push(format!("config.toml would not load with this change ({}); it cannot be applied.", masked(self, &problems.join("; ")).0.chars().take(300).collect::<String>()));
         }
         lines.push("config.toml is written, and its ratified blocks' copy and pin in ratified.lock advance with it; the daemon reloads its configuration.".into());
-        self.store_preview("setting", target, base, hash(old_text.as_bytes()), new_text, diff, lines, secret, invalid.is_some(), red)
+        self.store_preview(by, "setting", target, base, hash(old_text.as_bytes()), new_text, diff, lines, secret, invalid.is_some(), red)
     }
 
-    fn preview_file(&self, target: &str, proposed: &str) -> RpcOutcome {
-        file_target(target).map_err(|m| refused_or_invalid(&m))?;
-        let (base, old_text) = self.ratify_base("file", target).map_err(|m| err(code::INVALID_PARAMS, m))?;
-        let (diff, secret) = masked(self, &full_diff(&old_text, proposed));
-        let (_, old_secret) = masked(self, &old_text);
-        let (_, new_secret) = masked(self, proposed);
+    fn preview_file(&self, target: &str, proposed: &str, by: &str) -> RpcOutcome {
+        let (scope, logical) = file_target(target).map_err(|m| refused_or_invalid(&m))?;
+        let (home, ws) = (&self.engine.ws.home, &self.engine.ws.dir);
+        let (base, old_text) = base_of(home, ws, "file", target).map_err(|m| refused_or_invalid(&m))?;
+        // An edit nobody ratified would be blessed with this one: it is answered at a terminal first.
+        match ratify::pending_edit(home, ws, scope, logical) {
+            Ok(false) => {}
+            Ok(true) => return Err(refused("ratify_pending", &format!("`{target}` has an edit waiting for /ratify; ratify or reject it at a terminal first"))),
+            Err(e) => return Err(refused("ratify_pending", &e)),
+        }
+        let (diff, secret) = masked_diff(self, &full_diff(&old_text, proposed));
         let red = is_red("file", target, &old_text, proposed);
         let (added, removed) = diff.lines().fold((0, 0), |(a, r), l| (a + l.starts_with("+ ") as usize, r + l.starts_with("- ") as usize));
         let lines = vec![
             format!("{target}: {added} lines added, {removed} removed."),
             "The live file, its ratified copy and its pin in ratified.lock are written together; agents read the new text from their next task.".into(),
         ];
-        self.store_preview("file", target, base, hash(old_text.as_bytes()), proposed.to_string(), diff, lines, secret || old_secret || new_secret, false, red)
+        self.store_preview(by, "file", target, base, hash(old_text.as_bytes()), proposed.to_string(), diff, lines, secret, false, red)
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn store_preview(&self, kind: &str, target: &str, base: String, old: String, post_text: String, diff: String, mut lines: Vec<String>, secret: bool, invalid: bool, red: bool) -> RpcOutcome {
+    fn store_preview(&self, by: &str, kind: &str, target: &str, base: String, old: String, post_text: String, diff: String, mut lines: Vec<String>, secret: bool, invalid: bool, red: bool) -> RpcOutcome {
         if red {
             lines.insert(0, "Widens what agents can reach.".into());
         }
@@ -330,16 +355,16 @@ impl EngineService {
         let preview_id = format!("rp_{}", crate::bridge::random_hex(12).map_err(|_| err(-32000, "no randomness for a preview"))?);
         let post = hash(post_text.as_bytes());
         let (home, ws) = self.home_ws();
-        let h = bind(&home, &ws, APPLY, kind, target, &base, &post, &preview_id);
+        let h = bind(&home, &ws, APPLY, by, kind, target, &base, &post, &preview_id);
         let now = (self.engine.clock_unix)();
         {
-            let mut store = PREVIEWS.lock().unwrap();
+            let mut store = self.engine.ratify_previews.lock().unwrap();
             store.retain(|_, p| now - p.issued < PREVIEW_SECS);
             while store.len() >= MAX_PREVIEWS {
                 let Some(oldest) = store.iter().min_by_key(|(_, p)| p.issued).map(|(k, _)| k.clone()) else { break };
                 store.remove(&oldest);
             }
-            store.insert(preview_id.clone(), Preview { id: preview_id.clone(), kind: kind.into(), target: target.into(), base, old, post: post.clone(), post_text, hash: h.clone(), issued: now, secret, invalid, red });
+            store.insert(preview_id.clone(), Preview { id: preview_id.clone(), by: by.into(), kind: kind.into(), target: target.into(), base, old, post: post.clone(), post_text, hash: h.clone(), issued: now, secret, invalid, red });
         }
         Ok(json!({"preview_id": preview_id, "hash": h, "kind": kind, "target": target, "red": red, "apply": !secret && !invalid, "diff": diff, "what_changes": lines, "expires_in": PREVIEW_SECS}))
     }
@@ -355,8 +380,16 @@ impl EngineService {
         if !(id.len() == 27 && id.starts_with("rp_") && id[3..].bytes().all(|b| b.is_ascii_hexdigit())) {
             return bad("`preview_id` is a preview's id");
         }
-        // Used once (E1 item 2): taken out of the store before anything else is checked.
-        let Some(p) = PREVIEWS.lock().unwrap().remove(id) else {
+        // Used once (E1 item 2): taken out of the store before anything else is checked. Another key's preview is not this key's to use
+        // up: it is left where it is, and this key is told there is none.
+        let taken = {
+            let mut store = self.engine.ratify_previews.lock().unwrap();
+            match store.get(id) {
+                Some(p) if same(&p.by, by) => store.remove(id),
+                _ => None,
+            }
+        };
+        let Some(p) = taken else {
             return (json!({"preview_id": id}), Err(refused("ratify_unknown", "no such preview, or it was used already; preview again")));
         };
         let ids = json!({"preview_id": id, "kind": p.kind, "target": p.target, "red": p.red});
@@ -369,7 +402,7 @@ impl EngineService {
             return Err(refused("ratify_expired", "the preview is more than ten minutes old; preview again"));
         }
         let (home, ws) = self.home_ws();
-        let now_hash = bind(&home, &ws, APPLY, &p.kind, &p.target, &p.base, &p.post, &p.id);
+        let now_hash = bind(&home, &ws, APPLY, by, &p.kind, &p.target, &p.base, &p.post, &p.id);
         if !(same(given, &p.hash) && same(given, &now_hash)) {
             return Err(refused("ratify_hash", "the hash is not the one this daemon gave for this preview"));
         }
@@ -379,7 +412,7 @@ impl EngineService {
         if p.invalid {
             return Err(refused("ratify_invalid", "config.toml would not load with this change"));
         }
-        let (base, _) = self.ratify_base(&p.kind, &p.target).map_err(|m| err(code::INVALID_PARAMS, m))?;
+        let (base, _) = base_of(&self.engine.ws.home, &self.engine.ws.dir, &p.kind, &p.target).map_err(|m| refused_or_invalid(&m))?;
         if base != p.base {
             return Err(refused("ratify_stale", "the file, config.toml or ratified.lock changed since the preview; preview again"));
         }
@@ -391,19 +424,63 @@ impl EngineService {
             return Err(refused("ratify_denied", &format!("the deny hook `{hook}` refused it: {}", why.chars().take(200).collect::<String>())));
         }
         let (h, w) = (self.engine.ws.home.clone(), self.engine.ws.dir.clone());
-        let (kind, target, text, old) = (p.kind.clone(), p.target.clone(), p.post_text.clone(), p.old.clone());
-        let applied = tokio::task::spawn_blocking(move || apply_change(&h, &w, &kind, &target, &old, &text)).await.map_err(|e| err(-32000, e.to_string()))?;
+        let (kind, target, text, old, base) = (p.kind.clone(), p.target.clone(), p.post_text.clone(), p.old.clone(), p.base.clone());
+        let applied = tokio::task::spawn_blocking(move || apply_change(&h, &w, &kind, &target, &base, &old, &text)).await.map_err(|e| err(-32000, e.to_string()))?;
         let (rid, pin) = match applied {
             Ok(x) => x,
-            Err(ratify::RatifyError::Stale { .. }) => return Err(refused("ratify_stale", "the file or ratified.lock changed as it was applied; nothing was written")),
+            Err(ratify::RatifyError::Stale { .. }) => return Err(refused("ratify_stale", "the file, config.toml or ratified.lock changed as it was applied; nothing was written")),
+            Err(ratify::RatifyError::Unsupported(m)) if m.starts_with("ratify_") => return Err(refused_or_invalid(&m)),
             Err(e) => return Err(err(code::INVALID_PARAMS, e.to_string())),
         };
-        self.ratify_recorded(&m, &rid, &pin, by).await?;
-        if p.kind == "setting" {
-            let r = crate::boot::reload(&self.engine).map_err(|e| err(-32000, e))?;
-            self.set_notices(r.notices.into_iter().chain(r.restart).collect());
+        // The change is committed from here: a failure to record it or to reload is told as a warning on an applied change, never as a
+        // refusal the app would offer to retry.
+        let mut warnings = Vec::new();
+        if let Err(e) = self.ratify_recorded(&m, &rid, &pin, by).await {
+            warnings.push(format!("applied, but recording it failed: {}", e.message.chars().take(200).collect::<String>()));
         }
-        Ok(json!({"applied": rid, "blake3": pin, "red": p.red}))
+        if p.kind == "setting" {
+            match crate::boot::reload(&self.engine) {
+                Ok(r) => self.set_notices(r.notices.into_iter().chain(r.restart).collect()),
+                Err(e) => warnings.push(format!("applied, but the daemon could not reload its configuration: {}", e.chars().take(200).collect::<String>())),
+            }
+        }
+        Ok(json!({"applied": rid, "blake3": pin, "red": p.red, "warnings": warnings}))
+    }
+}
+
+/// The base a preview binds (§19.9 item 1): the scope's `ratified.lock` and the live bytes the change starts from. Computed at the preview,
+/// at the apply, and again under the scope's lock just before the write. A target whose path runs through a symbolic link, or whose name
+/// differs only in case from one on disk or in the lock, is refused here ([`ratify::path_safe`]).
+fn base_of(home: &std::path::Path, ws: &std::path::Path, kind: &str, target: &str) -> Result<(String, String), String> {
+    let (scope, live) = match kind {
+        "setting" => {
+            let cfg = ws.join("config.toml");
+            if std::fs::symlink_metadata(&cfg).is_ok_and(|m| m.file_type().is_symlink()) {
+                return Err("ratify_unsupported: config.toml is a symbolic link; edit it at a terminal".into());
+            }
+            (Scope::Workspace, std::fs::read_to_string(cfg).unwrap_or_default())
+        }
+        _ => {
+            let (scope, logical) = file_target(target)?;
+            ratify::path_safe(home, ws, scope, logical).map_err(|m| format!("ratify_unsupported: {m}"))?;
+            let served = ratify::served_path(home, ws, scope, logical).unwrap_or_else(|| ratify::edit_path(home, ws, scope, logical));
+            (scope, std::fs::read_to_string(served).unwrap_or_default())
+        }
+    };
+    let mut h = blake3::Hasher::new();
+    let lock = ratify::lock_bytes(home, ws, scope);
+    h.update(&(lock.len() as u64).to_le_bytes());
+    h.update(&lock);
+    h.update(live.as_bytes());
+    Ok((h.finalize().to_hex().to_string(), live))
+}
+
+/// Does a TOML value hold an inline table, at any depth (in a list too)? A setting is one plain value: a table would replace a block's keys.
+fn holds_table(v: &toml_edit::Value) -> bool {
+    match v {
+        toml_edit::Value::InlineTable(_) => true,
+        toml_edit::Value::Array(a) => a.iter().any(holds_table),
+        _ => false,
     }
 }
 
@@ -423,14 +500,31 @@ fn refused_or_invalid(m: &str) -> RpcError {
 /// ratified copy and its pin under the scope's lock, refused when the live file holds an edit nobody ratified); a setting by writing
 /// `config.toml` and ratifying its blocks by [`ratify::apply`] against the hash of exactly what was previewed, putting the old file back if
 /// that is refused. Returns the proposal's id, as `ratify.applied` names it, and the new pin.
-fn apply_change(home: &std::path::Path, ws: &std::path::Path, kind: &str, target: &str, old: &str, text: &str) -> Result<(String, String), ratify::RatifyError> {
+fn apply_change(home: &std::path::Path, ws: &std::path::Path, kind: &str, target: &str, base: &str, old: &str, text: &str) -> Result<(String, String), ratify::RatifyError> {
+    let scope = match kind {
+        "file" => file_target(target).map_err(ratify::RatifyError::Unsupported)?.0,
+        _ => Scope::Workspace,
+    };
+    // One step under the scope's lock: the whole base (ratified.lock and the live bytes, the path checks with it) is verified again, then
+    // written, and a rollback runs before the lock is let go.
+    ratify::with_scope_lock(home, ws, scope, || {
+        let (now, _) = base_of(home, ws, kind, target).map_err(ratify::RatifyError::Unsupported)?;
+        if now != base {
+            return Err(ratify::RatifyError::Stale { reviewed: base.to_string(), now });
+        }
+        write_locked(home, ws, kind, target, old, text)
+    })?
+}
+
+/// [`apply_change`]'s write, the scope's lock held.
+fn write_locked(home: &std::path::Path, ws: &std::path::Path, kind: &str, target: &str, old: &str, text: &str) -> Result<(String, String), ratify::RatifyError> {
     let stale = |now: &str| ratify::RatifyError::Stale { reviewed: old.to_string(), now: hash(now.as_bytes()) };
     match kind {
         "file" => {
             let (scope, logical) = file_target(target).map_err(ratify::RatifyError::Unsupported)?;
             let path = ratify::edit_path(home, ws, scope, logical);
             let mut moved = None;
-            let pin = ratify::edit_pinned_at(home, ws, scope, logical, &path, |cur| {
+            let pin = ratify::edit_pinned_locked(home, ws, scope, logical, &path, |cur| {
                 let cur = cur.unwrap_or("");
                 if hash(cur.as_bytes()) == old {
                     Ok(text.to_string())
@@ -454,7 +548,7 @@ fn apply_change(home: &std::path::Path, ws: &std::path::Path, kind: &str, target
             }
             delphi_core::lock::write_atomic(&cfg, text.as_bytes()).map_err(|e| ratify::RatifyError::Io(e.to_string()))?;
             let id = format!("ws:{}", ratify::CONFIG_KEY);
-            match ratify::apply(home, ws, &id, &hash(access_blocks(text).as_bytes())) {
+            match ratify::apply_locked(home, ws, &id, &hash(access_blocks(text).as_bytes())) {
                 Ok(pin) => Ok((id, pin)),
                 Err(e) => {
                     let _ = match before {
@@ -570,21 +664,21 @@ mod tests {
         assert_eq!(std::fs::read_to_string(f.engine.ws.dir.join("config.toml")).unwrap(), CFG);
     }
 
-    /// specs/138b AC-26: a hash bound to another home, workspace, method, kind, target, base or post-state is refused, and a refused apply
+    /// specs/138b AC-26: a hash bound to another home, workspace, method, key, kind, target, base or post-state is refused, and a refused apply
     /// has used its preview.
     #[tokio::test(flavor = "multi_thread")]
     async fn spec_138b_ac_26_apply_refuses_a_hash_bound_to_any_other_field() {
         let (f, svc) = fixture(&["ratify"], |_| {});
         let (home, ws) = svc.home_ws();
         let proposed = "# Charter\n\nRule two.\n";
-        for field in 0..7 {
+        for field in 0..8 {
             let v = preview(&svc, "file", "GOVERNANCE.md", proposed).await;
             let id = v["preview_id"].as_str().unwrap().to_string();
-            let base = PREVIEWS.lock().unwrap()[&id].base.clone();
+            let base = f.engine.ratify_previews.lock().unwrap()[&id].base.clone();
             let post = hash(proposed.as_bytes());
-            let mut parts = [home.clone(), ws.clone(), APPLY.to_string(), "file".into(), "GOVERNANCE.md".into(), base, post];
+            let mut parts = [home.clone(), ws.clone(), APPLY.to_string(), KEY.to_string(), "file".into(), "GOVERNANCE.md".into(), base, post];
             parts[field].push('x');
-            let forged = bind(&parts[0], &parts[1], &parts[2], &parts[3], &parts[4], &parts[5], &parts[6], &id);
+            let forged = bind(&parts[0], &parts[1], &parts[2], &parts[3], &parts[4], &parts[5], &parts[6], &parts[7], &id);
             let r = act(&svc, "app.ratify_apply", json!({"preview_id": id, "hash": forged})).await;
             assert_eq!(reason(&r), "ratify_hash", "field {field}: {r:?}");
             let again = act(&svc, "app.ratify_apply", json!({"preview_id": id, "hash": v["hash"]})).await;
@@ -705,5 +799,118 @@ mod tests {
         }
         let r = act(&svc, "app.ratify_preview", json!({"kind": "file", "target": "GOVERNANCE.md", "proposed": "x", "path": "/etc"})).await;
         assert_eq!(r.unwrap_err().code, code::INVALID_PARAMS, "no other parameter");
+    }
+
+    /// specs/138b AC-27 (red-team t_0012 item 1): the agent-manifest exception fails closed. A carriage return, a byte-order mark, a line in
+    /// the frontmatter that opens or closes a YAML document, a manifest the engine's reader refuses, and any operator-scope manifest are Red.
+    #[test]
+    fn spec_138b_ac_27_the_manifest_exception_fails_closed() {
+        let plain = "---\nid: x\nwrite: [a]\n---\n# Body\n";
+        let more = "---\nid: x\nwrite: [a]\n---\n# Body\nmore\n";
+        assert!(!is_red("file", "agents/x/AGENT.md", plain, more), "the body alone is not Red");
+        for (why, new) in [
+            ("a carriage return", "---\r\nid: x\r\nwrite: [a]\r\n---\r\n# Body\r\nmore\r\n".to_string()),
+            ("a byte-order mark", format!("\u{feff}{more}")),
+            ("a `--- ` line", "---\nid: x\nwrite: [a]\n--- \nwrite: [a, b]\n---\n# Body\n".to_string()),
+            ("a `---x` line", "---\nid: x\nwrite: [a]\n---x: 1\nwrite: [a, b]\n---\n# Body\n".to_string()),
+            ("a `...` line", "---\nid: x\nwrite: [a]\n...\n---\n# Body\n".to_string()),
+            ("no closing delimiter", "---\nid: x\nwrite: [a]\n# Body\n".to_string()),
+            ("no id, so the reader refuses it", "---\nwrite: [a]\n---\n# Body\n".to_string()),
+            ("frontmatter that is not YAML", "---\nid: [x\n---\n# Body\n".to_string()),
+        ] {
+            assert!(is_red("file", "agents/x/AGENT.md", plain, &new), "{why}");
+            assert!(is_red("file", "agents/x/AGENT.md", &new, plain), "{why}, as the old text");
+        }
+        assert!(is_red("file", "op:agents/x/AGENT.md", plain, more), "an operator-scope agent manifest");
+        assert!(is_red("file", "op:themes/t/theme.md", "a", "b"), "an operator-scope theme manifest");
+    }
+
+    /// specs/138b AC-26 (red-team t_0012 item 2): a setting is one plain value inside a block. A whole block, and a value that holds a table
+    /// (in a list too), are refused. `access_blocks` keeps an inline table, so a table written at a terminal is still pinned.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn spec_138b_ac_26_a_setting_is_one_plain_value_inside_a_block() {
+        let (f, svc) = fixture(&["ratify"], |_| {});
+        for (target, proposed) in [("relay", "true"), ("hooks", "\"x\""), ("update", "1"), ("update.require_signed", "{ a = 1 }"), ("update.require_signed", "[{ a = 1 }]"), ("update.require_signed", "[[1, { a = 1 }]]")] {
+            let r = act(&svc, "app.ratify_preview", json!({"kind": "setting", "target": target, "proposed": proposed})).await;
+            assert_eq!(reason(&r), "ratify_unsupported", "{target} = {proposed}: {r:?}");
+        }
+        assert_eq!(std::fs::read_to_string(f.engine.ws.dir.join("config.toml")).unwrap(), CFG);
+        assert!(access_blocks("[relay]\nstep_up = { a = 1 }\n").contains("a = 1"), "an inline table is kept in the pinned blocks");
+    }
+
+    /// specs/138b AC-26 (red-team t_0012 item 3): a preview over an edit nobody ratified is refused `ratify_pending`, and the base is checked
+    /// again under the scope's lock: an apply whose base moved after the outer check writes nothing.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn spec_138b_ac_26_a_pending_edit_is_refused_and_the_base_is_checked_under_the_lock() {
+        let (f, svc) = fixture(&["ratify"], |_| {});
+        let ws = f.engine.ws.dir.clone();
+        std::fs::write(ws.join("team/GOVERNANCE.md"), "# Charter\n\nAn edit nobody ratified.\n").unwrap();
+        let r = act(&svc, "app.ratify_preview", json!({"kind": "file", "target": "GOVERNANCE.md", "proposed": "x"})).await;
+        assert_eq!(reason(&r), "ratify_pending", "{r:?}");
+        std::fs::write(ws.join("team/GOVERNANCE.md"), GOV).unwrap();
+        let home = f.engine.ws.home.clone();
+        for kind in ["file", "setting"] {
+            let target = if kind == "file" { "GOVERNANCE.md" } else { "update.require_signed" };
+            let (_, old) = base_of(&home, &ws, kind, target).unwrap();
+            let r = apply_change(&home, &ws, kind, target, "a base that has moved", &hash(old.as_bytes()), "new text\n");
+            assert!(matches!(r, Err(ratify::RatifyError::Stale { .. })), "{kind}: {r:?}");
+        }
+        assert_eq!((std::fs::read_to_string(ws.join("team/GOVERNANCE.md")).unwrap(), std::fs::read_to_string(ws.join("config.toml")).unwrap()), (GOV.to_string(), CFG.to_string()));
+    }
+
+    /// specs/138b AC-26 (red-team t_0012 item 4): a target reached through a symbolic link, or named in another case than the lock or the disk
+    /// has it, is refused.
+    #[cfg(unix)]
+    #[tokio::test(flavor = "multi_thread")]
+    async fn spec_138b_ac_26_symbolic_links_and_case_are_refused() {
+        let (f, svc) = fixture(&["ratify"], |_| {});
+        let ws = f.engine.ws.dir.clone();
+        let elsewhere = f.root.join("elsewhere");
+        std::fs::create_dir_all(elsewhere.join("x")).unwrap();
+        std::fs::write(elsewhere.join("x/AGENT.md"), "---\nid: x\n---\n").unwrap();
+        std::os::unix::fs::symlink(&elsewhere, ws.join("team/agents")).unwrap();
+        let r = act(&svc, "app.ratify_preview", json!({"kind": "file", "target": "agents/x/AGENT.md", "proposed": "---\nid: x\n---\nmore\n"})).await;
+        assert_eq!(reason(&r), "ratify_unsupported", "{r:?}");
+        assert!(r.unwrap_err().message.contains("symbolic link"));
+        let r = act(&svc, "app.ratify_preview", json!({"kind": "file", "target": "governance.md", "proposed": "x"})).await;
+        assert_eq!(reason(&r), "ratify_unsupported", "{r:?}");
+        assert!(r.unwrap_err().message.contains("case"));
+        assert_eq!(std::fs::read_to_string(elsewhere.join("x/AGENT.md")).unwrap(), "---\nid: x\n---\n");
+    }
+
+    /// specs/138b AC-28 (red-team t_0012 item 5): a key that holds a secret is one whatever its value looks like (masked, no Apply); a secret
+    /// on an unchanged line is masked but does not hold back a change to another line.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn spec_138b_ac_28_secret_keys_by_name_and_only_changed_lines() {
+        let (f, svc) = fixture(&["ratify"], |_| {});
+        for target in ["search.api_key", "relay.token", "harness.claude.auth_key", "relay.email.password", "update.client_secret"] {
+            let v = preview(&svc, "setting", target, "\"plainvalue\"").await;
+            assert!(v["apply"] == false && !v.to_string().contains("plainvalue"), "{target}: {v}");
+        }
+        let secret = "sk-ant-api03-ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnop0123456789";
+        let old = format!("# Charter\n\nKey: {secret}\nRule one.\n");
+        pin(&f, "GOVERNANCE.md", &old);
+        let v = preview(&svc, "file", "GOVERNANCE.md", &old.replace("Rule one.", "Rule two.")).await;
+        assert!(v["apply"] == true && !v.to_string().contains(secret), "{v}");
+        let v = preview(&svc, "file", "GOVERNANCE.md", &old.replace(secret, "gone")).await;
+        assert!(v["apply"] == false && !v.to_string().contains(secret), "a removed secret line: {v}");
+    }
+
+    /// specs/138b AC-26 (red-team t_0012 item 6): a preview is the key's that asked for it. Another key holding `ratify` is told there is no
+    /// such preview and does not use it up.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn spec_138b_ac_26_a_preview_is_the_asking_keys_alone() {
+        let (f, svc) = fixture(&["ratify"], |_| {});
+        let mut keys = delphi_core::app_keys::KeyStore::at(&f.engine.ws.home).load().unwrap();
+        let mut other = keys[0].clone();
+        other.name = "app-0b0b0b".into();
+        other.public_key = "cd".repeat(32);
+        keys.push(other);
+        delphi_core::app_keys::KeyStore::at(&f.engine.ws.home).save(&keys).unwrap();
+        let v = preview(&svc, "file", "GOVERNANCE.md", "# Charter\n\nRule two.\n").await;
+        let r = svc.app_act("app-0b0b0b", "app.ratify_apply", json!({"preview_id": v["preview_id"], "hash": v["hash"]})).await.unwrap();
+        assert_eq!(reason(&r), "ratify_unknown", "{r:?}");
+        act(&svc, "app.ratify_apply", json!({"preview_id": v["preview_id"], "hash": v["hash"]})).await.unwrap();
+        assert_eq!(std::fs::read_to_string(f.engine.ws.dir.join("team/GOVERNANCE.md")).unwrap(), "# Charter\n\nRule two.\n");
     }
 }

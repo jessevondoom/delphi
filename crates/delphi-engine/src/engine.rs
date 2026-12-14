@@ -412,6 +412,8 @@ pub struct Engine {
     pub(crate) injected: Mutex<HashMap<String, Vec<delphi_adapter::ipr::ContextSlice>>>,
     /// When each Council or Panel seat's clock runs out, by handoff id (`run_seat`): the time a retry of an `agy` seat has left.
     pub(crate) seat_deadlines: Mutex<HashMap<String, std::time::Instant>>,
+    /// The ratification previews the app has asked for and not yet applied, by preview id (`specs/138b` §19.9 item 1): ten minutes each, used once.
+    pub(crate) ratify_previews: Mutex<HashMap<String, crate::service::app_ratify::Preview>>,
     /// What each mission has been told about the added bundles (`bundle_events.rs`): mission id to bundle id to hash.
     pub(crate) bundle_seen: Mutex<HashMap<String, crate::bundle_events::Seen>>,
     /// What each mission has been told about the joined Xenia stores (`xenia_events.rs`): mission id to store to journal seq.

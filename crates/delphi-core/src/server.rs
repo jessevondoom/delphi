@@ -237,10 +237,10 @@ struct Peer {
     uid: u32,
 }
 
-/// May a `ratify` method be taken from this peer (`specs/138b` §19.16 item 2)? Only from a local process (the socket names its pid) of the
-/// daemon's own OS user.
+/// May a `ratify` method be taken from this peer (`specs/138b` §19.16 item 2)? Only from a local process (the socket names a real pid,
+/// above 0) of the daemon's own OS user.
 fn ratify_from_here(pid: Option<i32>, peer_uid: u32, daemon_uid: u32) -> bool {
-    pid.is_some() && peer_uid == daemon_uid
+    matches!(pid, Some(p) if p > 0) && peer_uid == daemon_uid
 }
 
 /// An app key proven by its `app.hello` (`specs/120` §3): the key's name, and the reply still to be sent. The app never claims the
@@ -1666,13 +1666,17 @@ impl Daemon {
         // `answer` and `control` (`specs/138a` §2.1 item 6): the app socket's alone, past the per-call grant read above, through the
         // extension's own entry that skips only the rate tally. From any other socket they do not exist.
         if app_keys::is_act_method(&req.method) {
-            // `specs/138b` §19.16 item 2 (GOVERNANCE §5.4, §5.7): a ratification comes only from a process on this machine running as the
-            // operator's own OS user. `handle` drops another user's connection before a word; this is said again where it decides.
-            if app_keys::RATIFY_METHODS.contains(&req.method.as_str()) && !ratify_from_here(peer.pid, peer.uid, self.uid) {
-                self.audit(APP_REQUEST_EVENT, json!({"name": peer.app.as_deref().unwrap_or(""), "method": req.method, "state": "refused", "reason": "not_local"}));
-                return Response::err(id, code::FORBIDDEN, "ratify_not_local: a ratification is accepted only from this machine, as the operator's own OS user");
-            }
+            // `specs/138b` §19.16 item 2 (GOVERNANCE §5.4, §5.7): on the app socket, a ratification comes only from a process on this machine
+            // running as the operator's own OS user. `handle` drops another user's connection before a word; this is said again where it decides.
             return match (scope, peer.app.as_deref()) {
+                (Scope::App, Some(key)) if app_keys::RATIFY_METHODS.contains(&req.method.as_str()) && !ratify_from_here(peer.pid, peer.uid, self.uid) => {
+                    self.audit(APP_REQUEST_EVENT, json!({"name": key, "method": req.method, "state": "refused", "reason": "not_local"}));
+                    let mut r = Response::err(id, code::FORBIDDEN, "ratify_not_local: a ratification is accepted only from this machine, as the operator's own OS user");
+                    if let Some(e) = r.error.as_mut() {
+                        e.data = Some(json!({"reason": "ratify_not_local"}));
+                    }
+                    r
+                }
                 (Scope::App, Some(key)) => self.app_act(req, key.to_string(), client_id).await,
                 _ => Response::err(id, code::METHOD_NOT_FOUND, "unknown method"),
             };
@@ -1798,5 +1802,7 @@ mod ratify_peer_tests {
         assert!(super::ratify_from_here(Some(42), 501, 501));
         assert!(!super::ratify_from_here(Some(42), 502, 501), "another OS user");
         assert!(!super::ratify_from_here(None, 501, 501), "no local pid");
+        assert!(!super::ratify_from_here(Some(0), 501, 501), "pid 0 is no process");
+        assert!(!super::ratify_from_here(Some(-1), 501, 501), "a negative pid is no process");
     }
 }
