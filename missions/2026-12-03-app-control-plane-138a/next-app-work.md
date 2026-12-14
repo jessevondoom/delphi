@@ -1,3 +1,15 @@
+---
+id: next-app-work-2026-12-14
+title: "Next app work: handoff after 0.7.4"
+author: architect
+timestamp: 2026-12-14T00:00:00Z
+source_type: internal_generated
+confidence: medium
+status: active
+source_mission: 2026-12-03-app-control-plane-138a
+tags: [spec-138a, spec-138b, app, handoff, plan]
+---
+
 # Next app work: handoff (2026-12-14)
 
 The architect's handoff for the desktop app after release 0.7.4. It lists what the operator decided in the screen-by-screen app review of 2026-12-13, what is already specced and waits to be built, what still needs a spec, and the order suggested for both. It is a plan, not permission: under "No Spec, No Build", a builder starts only on a slice of an approved spec, merged on `main`.
@@ -52,7 +64,7 @@ Drafting order: the two small ones first, because V6 and V4 wait on them, then t
    - reading lists, and a workspace view with "All".
 
    Reading never changes trust: promotion goes only through propose, then ratify. When a topic page failed, the answer is still shown. Plain words, a trust pill, and a Details toggle. Build estimate 54-76 h.
-2. **Xenia local tier with Hermes relays** (an amendment of `specs/011` and `specs/012`, or a new spec). The messenger relays host sessions into Chat:
+2. **Xenia local tier with messenger relays** (an amendment of `specs/011` and `specs/012`, or a new spec). The messenger relays host sessions into Chat:
    - anything that needs the operator is always one line, answered in the app where possible, otherwise "needs you in the Claude Code thread '…'";
    - finished and failed work, summaries and decisions are relayed too, with an "All" segment, and a digest once 2 or more events arrive while Chat is quiet;
    - the operator's replies are queued for that session's next Delphi call.
