@@ -45,6 +45,8 @@ export function appBridge(): Bridge {
     // decision's nonce (`src-tauri/src/lib.rs`, `decision` and `decide`; `src-tauri/src/answer.rs`, `decision_params`).
     decision: (id, mission) => invoke<unknown>('decision', { id, mission: mission || null }).catch(said),
     decide: (arg) => invoke<unknown>('decide', { arg }).catch(said),
+    // Spec 138b §19.5 item 6: the kind and the role only; the Rust side checks their forms and writes the words (`answer::notice_words`).
+    notify: (n) => invoke<void>('notify', { kind: n.kind, role: n.role }).catch(() => {}),
     // Spec 138b P4a: the export (the bridge asks the daemon for it and writes the file) and the pin, each with its nonce
     // (`src-tauri/src/lib.rs`, `export_mission` and `pin`; `src-tauri/src/export.rs`).
     exportMission: (arg) => invoke<string>('export_mission', { arg }).catch(said),

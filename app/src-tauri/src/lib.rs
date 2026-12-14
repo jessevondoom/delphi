@@ -223,6 +223,22 @@ fn decide(window: tauri::WebviewWindow, bridge: State<'_, Arc<Bridge>>, nonces: 
     bridge.request(method, params)
 }
 
+/// A system notice for a Red item (spec 138b §19.5 item 6): the window names its kind and role only; [`answer::notice_words`] checks
+/// both forms and writes the sentence. The app has no notification plugin (spec 111 §2: `capabilities/default.json` grants none), so the
+/// notice asks for the operator's attention through core Tauri (the Dock icon) while the main window is out of sight, and returns the
+/// words it would show. The `main` window only.
+#[tauri::command]
+fn notify(window: tauri::WebviewWindow, kind: String, role: String) -> Result<String, String> {
+    if !answer::from_main_window(window.label()) {
+        return Err("a notice is raised from the main window only".into());
+    }
+    let words = answer::notice_words(&kind, &role).ok_or("that is not a notice this app raises")?;
+    if out_of_sight(window.app_handle()) {
+        let _ = window.request_user_attention(Some(tauri::UserAttentionType::Critical));
+    }
+    Ok(words)
+}
+
 /// Export the latest session or the whole mission (spec 138b §2.2 P4a item 1): `{scope, mission?, session?}` with the export form's
 /// nonce, spent first. The daemon builds the Markdown (`app.export`, `private`: asked only when the key holds it); the bridge writes the
 /// reply, unchanged, into the operator's Downloads folder (`export::write`: mode `0600`, never over a file or through a link), named from
@@ -832,7 +848,7 @@ pub fn run() {
             }
             _ => {}
         })
-        .invoke_handler(tauri::generate_handler![info, conn, cached, state, snapshot, session, usage, daemons, workspaces, start_workspace, stop_elsewhere, attach, kb, encyclopedia, request, needs, approvals, source_cards, source_claims, sources_blocked, owed, private_read, decision, answer, decide, export_mission, pin, kb_save, work_read, work_act, nonce, guard_rearm, marks_load, marks_save, export_page, print_page, reveal, open_file, open_ask, open_url])
+        .invoke_handler(tauri::generate_handler![info, conn, cached, state, snapshot, session, usage, daemons, workspaces, start_workspace, stop_elsewhere, attach, kb, encyclopedia, request, needs, approvals, source_cards, source_claims, sources_blocked, owed, private_read, decision, answer, decide, notify, export_mission, pin, kb_save, work_read, work_act, nonce, guard_rearm, marks_load, marks_save, export_page, print_page, reveal, open_file, open_ask, open_url])
         .run(tauri::generate_context!())
         .expect("the Delphi window could not start");
 }

@@ -6,7 +6,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Plate } from '../Badge.tsx';
 import { PageHead, Split, SplitRow } from '../components/Page.tsx';
-import { entryPick, inboxRows, newWords, ordered, type InboxRow } from '../decisions.ts';
+import { entryPick, inboxRows, moveForKey, newWords, nextAfter, ordered, stepFrom, type InboxRow } from '../decisions.ts';
 import { escapeHidden } from '../inert.ts';
 import { opensHere, isFetchRow, isSourceRow, owedWhere, type OwedRow } from '../owed.ts';
 import type { Asked, Request } from '../requests.ts';
@@ -16,6 +16,8 @@ import type { Conn, Info, OState } from '../types.ts';
 import { clock } from '../view.ts';
 import type { CardRef, FetchRef, SourceRef } from '../work.ts';
 import { CouncilFollow } from './Council.tsx';
+import { fromField } from './Decision.tsx';
+import { Inert } from './Card.tsx';
 import { NOTHING_YET } from '../cached.ts';
 
 const PILLS = [['all', 'All'], ['approvals', 'Approvals'], ['lessons', 'Lessons'], ['sources', 'Sources']] as const;
@@ -33,7 +35,14 @@ type Props = {
   /** A row the frame does not open (an owed item answered elsewhere, a Council) was picked: the frame lets go of its card. */
   onClear?: () => void; onOpenCouncil?: (id: string) => void;
   bridge?: Bridge | null; conn?: Conn; send?: (r: Request) => Promise<Asked>; fixture?: boolean;
+  /** Spec 138b §19.5 item 4: how many items a snooze hides now (the owed list's `snoozed`). */
+  snoozed?: number;
+  /** Spec 138b §19.5 item 1: the last item this window answered or snoozed, and what happened; a new one opens the next item. */
+  done?: { id: string; words: string; n: number } | null;
 };
+
+/** What an empty inbox says (§19.5 item 1). */
+export const NOTHING_NEEDS_YOU = 'Nothing needs you';
 
 /** Which key the frame's open card has in the list. */
 export function openedKey(o: Opened, rows: InboxRow[]): string | null {
@@ -90,13 +99,45 @@ export function Decisions(p: Props) {
     if (first) open(first);
   }, [state]);
 
+  // Spec 138b §19.5 item 1: ↑/↓ and j/k move through the rows shown and open the one moved to (opening arms the card's guard again, so
+  // a move never answers). Never from a text field or with a modifier.
+  const keys = useRef<(e: KeyboardEvent) => void>(() => {});
+  keys.current = (e: KeyboardEvent) => {
+    const dir = moveForKey(e, fromField(e.target));
+    if (!dir) return;
+    const to = stepFrom(shown, active, dir, steady.gone);
+    if (!to) return;
+    e.preventDefault();
+    open(to);
+    // By its place in the list, never its id (an id is the daemon's text and never goes into an attribute or a selector).
+    if (typeof document !== 'undefined') document.querySelector(`[data-row="${shown.indexOf(to)}"]`)?.scrollIntoView({ block: 'nearest' });
+  };
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const on = (e: KeyboardEvent) => keys.current(e);
+    window.addEventListener('keydown', on);
+    return () => window.removeEventListener('keydown', on);
+  }, []);
+  // After this window answered or snoozed the open item, the next one still waiting opens; only on the operator's own act, never when
+  // an item goes for another reason (spec 138a §2.1: a card never opens on its own).
+  const lastDone = useRef(p.done?.n ?? 0);
+  useEffect(() => {
+    if (!p.done || p.done.n === lastDone.current) return;
+    lastDone.current = p.done.n;
+    const from = steady.rows.find((r) => r.id === p.done!.id && r.kind !== 'approval')?.key;
+    const next = from ? nextAfter(shown, from, steady.gone) : null;
+    if (next) open(next);
+    else { p.onClear?.(); setPick(null); }
+  }, [p.done?.n]);
+
   if (!state) return <main className="main"><PageHead title="Decisions" /><div className="empty">{NOTHING_YET}</div></main>;
   const list = (
     <div className="stack" role="none" style={{ gap: 6 }} {...steady.listProps}>
       {steady.waiting > 0 && <button type="button" className="btn small" onClick={steady.show}>{newWords(steady.waiting, redNew)}</button>}
-      {shown.length === 0 && <div className="empty">{steady.rows.length === 0 ? 'Nothing is waiting on you.' : 'Nothing of this kind is waiting.'}</div>}
-      {shown.map((r) => (
-        <SplitRow key={r.key} active={r.key === active} disabled={steady.gone.has(r.key)} onPick={() => open(r)}>
+      {shown.length === 0 && <div className="empty">{steady.rows.length === 0 ? `${NOTHING_NEEDS_YOU}.` : 'Nothing of this kind is waiting.'}</div>}
+      {p.done && <div className="time" role="status"><Inert s={p.done.words} /></div>}
+      {shown.map((r, i) => (
+        <SplitRow key={r.key} active={r.key === active} disabled={steady.gone.has(r.key)} onPick={() => open(r)} row={String(i)}>
           <span className="row" style={{ justifyContent: 'space-between' }} data-gone={steady.gone.has(r.key) ? 'yes' : undefined}>
             <span className={`tag ${r.tone}`}>{r.tag}</span>
             <span className="rel-time">{r.red ? expiry(r) : r.owed?.age ? `${r.owed.age} ago` : r.since ? clock(r.since) : ''}</span>
@@ -118,7 +159,7 @@ export function Decisions(p: Props) {
         <span className={`tag ${sel.tone}`}>{sel.red ? 'RED ACTION · CANNOT BE UNDONE' : sel.tag}</span>
         {sel.red && <span className="rel-time">{expiry(sel)}</span>}
         <span className="push" />
-        {!deferred.includes(sel.key) && <button type="button" className="btn small" title="Moves it to the end of this list; its expiry does not change" onClick={() => setDeferred((d) => [...d, sel.key])}>Defer</button>}
+        {!deferred.includes(sel.key) && opensWith(sel) !== 'decision' && <button type="button" className="btn small" title="Moves it to the end of this list; its expiry does not change" onClick={() => setDeferred((d) => [...d, sel.key])}>Defer</button>}
       </div>
       {opensWith(sel) === 'here' ? <HereDetail row={sel} {...p} /> : p.detail}
       {/* Below the card, so its answer buttons never move when it is deferred. */}
@@ -128,7 +169,7 @@ export function Decisions(p: Props) {
 
   return (
     <main className="main inbox">
-      <PageHead title="Decisions" sub="Action owed: approvals, lessons to ratify, and sources" right={(
+      <PageHead title="Decisions" sub={`Action owed: approvals, lessons to ratify, and sources. ↑ ↓ or j k to move; on a decision, 1-9 to choose and z to snooze.${p.snoozed ? ` ${p.snoozed} snoozed.` : ''}`} right={(
         <div className="pills" role="group" aria-label="Show">
           {PILLS.map(([k, label]) => <button key={k} type="button" className="pill" aria-pressed={pill === k} onClick={() => setPill(k)}>{label} ({n(k)})</button>)}
         </div>
@@ -155,12 +196,24 @@ export function HereDetail({ row, state, bridge, conn, send, fixture, onOpenCoun
     );
   }
   const where = row.owed ? owedWhere(row.owed) : null;
+  // Spec 138b §19.5 item 2: the daemon's one line, then what each answer does (code's words, V1), then Details with the id and where
+  // it is answered.
   return (
     <>
+      <div className="muted">Proposed by the daemon:</div>
       <h2 className="detail-title">{escapeHidden(row.title)}</h2>
-      <div className="time mono">{escapeHidden(row.id)}</div>
-      {where && <div className="caps">Where it is answered</div>}
-      {where && <div>{where.words}{where.command && <div className="mono-box">{where.command}</div>}</div>}
+      {(row.owed?.ifAccept || row.owed?.ifDecline) && (
+        <div className="card effects" aria-label="What each answer does">
+          {row.owed.ifAccept && <div><strong>If you accept:</strong> {escapeHidden(row.owed.ifAccept)}</div>}
+          {row.owed.ifDecline && <div><strong>If you don&apos;t:</strong> {escapeHidden(row.owed.ifDecline)}</div>}
+        </div>
+      )}
+      <details className="details">
+        <summary>Details</summary>
+        <div className="time mono">{escapeHidden(row.id)}</div>
+        {where && <div className="caps">Where it is answered</div>}
+        {where && <div>{where.words}{where.command && <div className="mono-box">{where.command}</div>}</div>}
+      </details>
     </>
   );
 }

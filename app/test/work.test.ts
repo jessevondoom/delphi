@@ -229,7 +229,8 @@ test('spec 138b AC-5 the owed list draws every kind with its label, id, age and 
     ['decision', 'raised:rd_001', '1h', 1], ['digest', 'digest:2026-12-04', '', 3], ['digest', 'accept-all-b1', '', 2], ['provisional', 'provisional:dec_a', '1m', 1],
     ['proposal', 'ws:agents/builder/AGENT.md', '', 1], ['rule', 'm-1/lp_7', '2d', 1], ['notes', 'learn', '', 4], ['rule', 'm-1/x', '', 1],
   ]);
-  assert.ok(rows.every((r) => Object.keys(r).join() === 'kind,id,label,age,count'), 'no other field of a row is kept');
+  // Spec 138b §19.5 (V2) keeps the daemon's code-written effect lines and the notice's kind and role; nothing else.
+  assert.ok(rows.every((r) => Object.keys(r).join() === 'kind,id,label,age,count,ifAccept,ifDecline,notify'), 'no other field of a row is kept');
   const html = renderToStaticMarkup(createElement(OwedList, { rows }));
   assert.ok(!html.includes('a body that must not be drawn') && !html.includes('nor this'));
   for (const w of ['decision: release', 'digest: claim review', 'digest: vetted claims to accept', 'proposed rule (workspace)', 'staged learn notes']) assert.ok(html.includes(w), w);

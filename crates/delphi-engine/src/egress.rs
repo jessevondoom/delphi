@@ -366,7 +366,7 @@ pub enum AppCommand {
 
 /// Every command the app's window can invoke, by name. The registry test fails on a command that is not here, and on a row whose
 /// command is gone.
-pub const APP_COMMANDS: [(&str, AppCommand); 40] = [
+pub const APP_COMMANDS: [(&str, AppCommand); 41] = [
     ("info", AppCommand::NotASink { why: "where the daemon's sockets are, to the window" }),
     ("conn", AppCommand::NotASink { why: "the connection's state, to the window" }),
     // `specs/138a` §14.2 item 4 (slice K2): the app cache's first draw. The cache is in the app's own data folder on this machine, its
@@ -395,7 +395,8 @@ pub const APP_COMMANDS: [(&str, AppCommand); 40] = [
     ("nonce", AppCommand::NotASink { why: "a random nonce for an item the window drew, kept in the app's memory and handed to the window only; reads `approval.list`, `sources.cards`, `app.decision_get`, `observe.state`, `app.handoff_get` or `app.missions_list` and sends no entry text (specs/138b §2.5 H2, K1, P2, P3)" }),
     ("guard_rearm", AppCommand::NotASink { why: "voids a drawn item's nonce and hands the window a new one; reads `approval.list`, `sources.cards`, `app.decision_get`, `observe.state`, `app.handoff_get` or `app.missions_list` and sends no entry text (specs/138b §2.5 H2, K1, P2, P3)" }),
     ("decision", AppCommand::NotASink { why: "`app.decision_get`: one raised or digest decision's body, shown in the window on this machine to a key holding `private`; reads only (specs/138b §2.2 P2)" }),
-    ("decide", AppCommand::NotASink { why: "answers a raised decision or a digest pick on the daemon of this machine: ids, the daemon's hash, a choice id and a typed note only (specs/138b §2.2 P2)" }),
+    ("decide", AppCommand::NotASink { why: "answers a raised decision or a digest pick on the daemon of this machine: ids, the daemon's hash, a choice id and a typed note only (specs/138b §2.2 P2); with act `snooze`, `app.decision_snooze`: ids, the hash and one of three words (specs/138b §19.5 item 4)" }),
+    ("notify", AppCommand::NotASink { why: "a notice for a Red item: the window names a kind and a role, the bridge checks both forms and returns its own fixed sentence; it asks the system for attention (the Dock icon) and sends no text anywhere (specs/138b §19.5 item 6)" }),
     // `specs/138b` §2.2 P4a: the app's one new sink, the daemon-built export written into Downloads (the daemon's label gate runs in
     // `export.rs`, at the page-export sink, before it answers); and a pin to the mission notebook on this machine.
     ("export_mission", AppCommand::Sink { sink: Sink::PageExport, asks: "bridge.export_read(" }),

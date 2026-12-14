@@ -4,7 +4,7 @@
 import { BUILT_IN } from './avatar.ts';
 import type { Daemon, DaemonList } from './daemons.ts';
 import type { EncyRead, PageRef } from './ency.ts';
-import type { AnswerArg, DecideArg, ExportArg, FetchAnswerArg, NonceItem, PinArg, SaveArg, SourceAnswerArg } from './card.ts';
+import type { AnswerArg, DecideArg, ExportArg, FetchAnswerArg, NonceItem, Notice, PinArg, SaveArg, SnoozeArg, SourceAnswerArg } from './card.ts';
 import { openChecked } from './blocked.ts';
 import { escapeDeep } from './inert.ts';
 import { withPlaceholders } from './cached.ts';
@@ -95,9 +95,15 @@ export interface Bridge {
   /**
    * Answer a decision from the generic decision card (spec 138b §2.2 P2): its ids, the daemon's hash, a choice's id and, for a raised
    * decision, one typed line, with its nonce. Sent only when the key holds the grant the decision names; rejected with the sentence to
-   * show otherwise. Called from the decision card alone (`screens/Decision.tsx`; `test/call-sites.test.ts`).
+   * show otherwise. Called from the decision card alone (`screens/Decision.tsx`; `test/call-sites.test.ts`). Spec 138b §19.5 item 4
+   * (V2): the same path snoozes the decision (`act: 'snooze'`, `app.decision_snooze` under `answer`), with the same nonce.
    */
-  decide(arg: DecideArg): Promise<unknown>;
+  decide(arg: DecideArg | SnoozeArg): Promise<unknown>;
+  /**
+   * Spec 138b §19.5 item 6 (V2): a system notice for a Red item, by its kind and role only (the bridge checks both forms and writes the
+   * words itself). The window calls it once per item, from `App.tsx` alone; the sample bridge has none.
+   */
+  notify?(n: Notice): Promise<void>;
   /**
    * Export the latest session or the whole mission (spec 138b §2.2 P4a item 1, `app.export` under `private`): the daemon builds the
    * Markdown, and the bridge writes it, unchanged, into Downloads under a name of its own and says where. Called from the export buttons

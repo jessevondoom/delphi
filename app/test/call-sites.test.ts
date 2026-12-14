@@ -155,9 +155,12 @@ test('spec 138b AC-7 a decision is answered from the decision card alone, and a 
   assert.ok(decides.includes('bridge-app.ts'));
   const d = all.find((f) => f.name === 'screens/Decision.tsx')!.text;
   assert.equal([...d.matchAll(/\bbridge\.decide\(/g)].length, 1);
-  // The one call is in the click handler the guard and the nonce open, with what `decideArg` built from the decision, a choice id,
-  // the typed note and the nonce.
-  assert.match(d, /const choose = \(choice: string\) => \{[\s\S]{0,200}guard\.current\?\.accepts\(\) \|\| !nonce[\s\S]{0,120}const arg = decideArg\(d, choice, note, nonce\);\s*if \(!arg\) return;[\s\S]{0,200}bridge\.decide\(arg\)/);
+  // The one call is in `act`, reached only from the click (or key) handlers the guard and the nonce open: an answer with what
+  // `decideArg` built from the decision, a choice id, the typed note and the nonce; a snooze (138b §19.5, V2) with what `snoozeArg` built.
+  assert.match(d, /const act = \(arg: DecideArg \| SnoozeArg, words: string\) => \{[\s\S]{0,240}bridge\.decide\(arg\)/);
+  assert.equal([...d.matchAll(/\bact\(arg, /g)].length, 2, 'act is called twice: the answer and the snooze');
+  assert.match(d, /const choose = \(choice: string\) => \{[\s\S]{0,200}guard\.current\?\.accepts\(\) \|\| !nonce[\s\S]{0,120}const arg = decideArg\(d, choice, note, nonce\);\s*if \(!arg\) return;\s*act\(arg, decidedWords\(d, choice\)\);/);
+  assert.match(d, /const snooze = \(until: Until\) => \{[\s\S]{0,200}guard\.current\?\.accepts\(\) \|\| !nonce[\s\S]{0,120}const arg = snoozeArg\(d, until, nonce\);\s*if \(!arg\) return;\s*act\(arg, snoozedWords\(until\)\);/);
   assert.match(d, /const ask = \(\) => \(issued\.current !== d\.id \? bridge\.nonce\(item\) : bridge\.guardRearm\(item\)/);
   // The Council view: one start, from the form's handler, and one follow, from the follow handler, through the frame's `send`.
   const c = all.find((f) => f.name === 'screens/Council.tsx')!.text;

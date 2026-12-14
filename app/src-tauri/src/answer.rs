@@ -514,6 +514,9 @@ pub const DECISION_ACTS: [(&str, Method); 3] = [("resolve", Method::DecisionReso
 /// method does not take is dropped; never a label, a title or any text the card drew.
 pub fn decision_params(arg: &Value) -> Option<(Method, Value)> {
     let act = arg["act"].as_str()?;
+    if act == "snooze" {
+        return snooze_params(arg).map(|p| (Method::DecisionSnooze, p));
+    }
     let method = DECISION_ACTS.iter().find(|(a, _)| *a == act).map(|(_, m)| *m)?;
     let id = decision_id(&arg["id"])?;
     let raised = id.starts_with("raised:");
@@ -540,6 +543,30 @@ pub fn decision_params(arg: &Value) -> Option<(Method, Value)> {
         _ => return None,
     }
     Some((method, p))
+}
+
+/// The snoozes the daemon takes (spec 138b §19.5 item 4; `app_decision_lines::UNTIL`).
+pub const UNTIL: [&str; 3] = ["later_today", "tomorrow", "back"];
+
+/// A snooze's parameters (`app.decision_snooze`, under `answer`), from the window's `{act: "snooze", id, mission_id?, payload_blake3,
+/// until}`: the decision's id, the daemon's hash of what was drawn (sent as `hash`) and one of [`UNTIL`]. `None` when a field is missing
+/// or not of its shape. The daemon refuses a Red decision and a card; nothing the card drew is sent.
+fn snooze_params(arg: &Value) -> Option<Value> {
+    let until = arg["until"].as_str().filter(|u| UNTIL.contains(u))?;
+    let mut p = json!({"id": decision_id(&arg["id"])?, "hash": hash(&arg["payload_blake3"])?, "until": until});
+    match &arg["mission_id"] {
+        Value::Null => {}
+        v => p["mission_id"] = json!(mission_id(v)?),
+    }
+    Some(p)
+}
+
+/// The words of a system notice (spec 138b §19.5 item 6): this app's fixed sentence with the item's kind and the role, each only when
+/// it is of the daemon's form (a kind of lowercase letters and `_`, a role ID); never the item's text. `None` when either is not.
+pub fn notice_words(kind: &str, role: &str) -> Option<String> {
+    let kind_ok = !kind.is_empty() && kind.len() <= 32 && kind.bytes().all(|b| b.is_ascii_lowercase() || b == b'_');
+    let role_ok = !role.is_empty() && role.len() <= 32 && role.as_bytes()[0].is_ascii_lowercase() && role.bytes().all(|b| b.is_ascii_lowercase() || b == b'-');
+    (kind_ok && role_ok).then(|| format!("A Red {} waits on you, from {role}", kind.replace('_', " ")))
 }
 
 #[cfg(test)]
@@ -645,5 +672,39 @@ mod fetch_tests {
         let mut trust = with("approve", json!([0]));
         trust["choice"] = json!("trust");
         assert!(params(&trust).is_none(), "a trust without a kind, with ticks, is neither");
+    }
+
+    /// Spec 138b AC-30 (the bridge's half of the snooze): a snooze is the decision's id, the daemon's hash, one of three words and the
+    /// mission; nothing the card drew, and nothing of another shape.
+    #[test]
+    fn spec_138b_ac_30_a_snooze_is_an_id_a_hash_and_one_of_three_words() {
+        let (m, p) = decision_params(&json!({"act": "snooze", "id": "raised:rd_001", "mission_id": "m-tides", "payload_blake3": H, "until": "tomorrow", "title": "x", "label": "y", "choice_id": "approve"})).unwrap();
+        assert_eq!(m, Method::DecisionSnooze);
+        assert_eq!(p, json!({"id": "raised:rd_001", "mission_id": "m-tides", "hash": H, "until": "tomorrow"}));
+        for u in UNTIL {
+            assert!(decision_params(&json!({"act": "snooze", "id": "digest:ln_1", "payload_blake3": H, "until": u})).is_some(), "{u}");
+        }
+        for bad in [
+            json!({"act": "snooze", "id": "raised:rd_001", "payload_blake3": H, "until": "forever"}),
+            json!({"act": "snooze", "id": "raised:rd_001", "payload_blake3": H}),
+            json!({"act": "snooze", "id": "ap_0001", "payload_blake3": H, "until": "back"}),
+            json!({"act": "snooze", "id": "raised:rd_001", "payload_blake3": "x", "until": "back"}),
+            json!({"act": "snooze", "id": "raised:rd_001", "payload_blake3": H, "until": "back", "mission_id": "../m"}),
+        ] {
+            assert!(decision_params(&bad).is_none(), "{bad}");
+        }
+        // The same nonce binding as an answer: the decision's id and hash.
+        assert!(crate::nonce::decision_bound(&json!({"act": "snooze", "id": "raised:rd_001", "payload_blake3": H})) == crate::nonce::Bound::Item { id: "raised:rd_001".into(), hash: H.into(), sel: None });
+    }
+
+    /// Spec 138b AC-30 (a notification carries the kind and the role only): the notice's words are this app's sentence with both, and
+    /// nothing of another form gets in.
+    #[test]
+    fn spec_138b_ac_30_a_notice_is_the_kind_and_the_role_in_fixed_words() {
+        assert_eq!(notice_words("release", "orchestrator").as_deref(), Some("A Red release waits on you, from orchestrator"));
+        assert_eq!(notice_words("accept_all", "red-team").as_deref(), Some("A Red accept all waits on you, from red-team"));
+        for (k, r) in [("", "builder"), ("release", ""), ("Release", "builder"), ("release", "Builder"), ("ship it now", "builder"), ("release", "-x"), ("release", "a\u{202e}b"), (&"x".repeat(33)[..], "builder")] {
+            assert!(notice_words(k, r).is_none(), "{k:?} {r:?}");
+        }
     }
 }
