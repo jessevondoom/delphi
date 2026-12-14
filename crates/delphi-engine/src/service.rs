@@ -5319,15 +5319,14 @@ impl EngineService {
         let (engine, running, tid) = (self.engine.clone(), self.running.clone(), task_id.clone());
         let mm = m.clone();
         let h = tokio::spawn(async move {
-            let (outcome, detail) = match engine.finalize_build(&mm, &tid).await {
+            // `specs/138a` AC-17: `merge_kept` reopens the ended task for its merge cards and ends it again on every way out of it.
+            let (outcome, detail) = match engine.merge_kept(&mm, &tid).await {
                 Ok(o) => {
                     let (a, b) = o.headline();
                     (a.to_string(), b)
                 }
                 Err(e) => ("failed".to_string(), engine.secrets.redact(&e.to_string())),
             };
-            // `specs/138a` AC-17: the merge reopened the ended task for its cards; it ends again here.
-            engine.broker.end_task(&mm.id, &tid);
             let mut ev = EventEnvelope::new(&mm.id, "build.merge_finished", json!({"outcome": outcome, "detail": detail}));
             ev.task_id = Some(tid.clone());
             let _ = mm.append(ev).await;

@@ -1821,8 +1821,9 @@ impl Engine {
         if t.completed {
             return Err(EngineError::Invalid(format!("task `{}` already completed", task_id)));
         }
-        // `specs/138a` AC-17: a task ended in this daemon (cancelled) and now resumed may raise cards again.
-        self.broker.reopen_task(&m.id, task_id);
+        // `specs/138a` AC-17: a task ended in this daemon (cancelled) and now resumed may raise cards again. The guard ends it again
+        // however this call leaves, an error, a panic or a cancelled resume included (§14.8 item 16, fix F4).
+        let reopened = self.broker.reopen_until_dropped(&m.id, task_id);
         self.reprobe_due(m).await?;
         // `specs/137` AC-17: a host's task stays read-only across the restart (the mark is in memory, so it is set again from the log).
         let _readonly = t.readonly.then(|| crate::council::SetMark::new(&self.readonly_tasks, readonly_key(&m.id, task_id)));
@@ -1839,7 +1840,7 @@ impl Engine {
             NodeStatus::Done => SpanOutcome { status: Status::Done, text: st.last_text(), turns: 0, ceiling: st.ceiling },
             NodeStatus::Escalated(r) => SpanOutcome { status: Status::Escalated(r.clone()), text: format!("[escalated to the operator: {}]", r), turns: 0, ceiling: st.ceiling },
         };
-        self.broker.end_task(&m.id, task_id);
+        drop(reopened);
         self.degraded.lock().unwrap().remove(&readonly_key(&m.id, task_id));
         self.finish_task(m, task_id.to_string(), outcome).await
     }

@@ -20,7 +20,9 @@
 //!   card at once without raising it, and [`Broker::end_task`] changes nothing.
 //! * **An ended task stays ended:** [`Broker::end_task`] leaves a tombstone for `(mission, task)`, so a call the
 //!   task still had in flight is never approved automatically and a card it raises is denied at once.
-//!   [`Broker::reopen_task`] lifts it when the task is resumed.
+//!   [`Broker::reopen_task`] lifts it when the task is resumed; [`Broker::reopen_until_dropped`] lifts it for as long as
+//!   its [`Reopened`] guard lives, and ends the task again when the guard drops, on every exit path (an error, a panic, or a
+//!   future that is cancelled), so a reopened task can never be left open (`specs/138a` §14.8 item 16, fix F4).
 
 use crate::tools::{ActionKind, Classified, ToolTier};
 use serde_json::{json, Value};
@@ -495,19 +497,7 @@ impl Broker {
         if !scoped(mission, task_id) {
             return false;
         }
-        let mut st = self.state.lock().unwrap();
-        // The tombstone first, then the degraded mark goes: under this one lock the task is never without either.
-        st.ended.insert((mission.to_string(), task_id.to_string()));
-        st.similar.retain(|(m, t, _, _, _)| !(m == mission && t == task_id));
-        st.degraded.remove(&(mission.to_string(), task_id.to_string()));
-        let ids: Vec<String> = st.pending.iter().filter(|(_, p)| p.req.mission_id == mission && p.req.task_id == task_id).map(|(k, _)| k.clone()).collect();
-        for id in ids {
-            if let Some(p) = st.pending.remove(&id) {
-                let r = Resolution::Denied { reason: TASK_ENDED.into() };
-                st.resolved.insert(id, (r.clone(), "daemon".into()));
-                let _ = p.tx.send(r);
-            }
-        }
+        end_locked(&mut self.state.lock().unwrap(), mission, task_id);
         true
     }
 
@@ -519,9 +509,53 @@ impl Broker {
         }
     }
 
+    /// Reopen mission `mission`'s task `task_id` (as [`Broker::reopen_task`]) for as long as the returned guard lives, and end it
+    /// again (as [`Broker::end_task`]) when the guard drops, whatever way the holder leaves: a return, an error, a panic or a
+    /// cancelled future (`specs/138a` §14.8 item 16, fix F4). Its grants and degraded mark were cleared when it ended and stay so.
+    pub fn reopen_until_dropped(self: &Arc<Self>, mission: &str, task_id: &str) -> Reopened {
+        self.reopen_task(mission, task_id);
+        Reopened { broker: self.clone(), mission: mission.to_string(), task_id: task_id.to_string() }
+    }
+
     /// Whether mission `mission`'s task `task_id` has ended (and not been reopened).
     pub fn has_ended(&self, mission: &str, task_id: &str) -> bool {
         self.state.lock().unwrap().ended.contains(&(mission.to_string(), task_id.to_string()))
+    }
+}
+
+/// [`Broker::end_task`] under the lock it already holds.
+fn end_locked(st: &mut State, mission: &str, task_id: &str) {
+    // The tombstone first, then the degraded mark goes: under this one lock the task is never without either.
+    st.ended.insert((mission.to_string(), task_id.to_string()));
+    st.similar.retain(|(m, t, _, _, _)| !(m == mission && t == task_id));
+    st.degraded.remove(&(mission.to_string(), task_id.to_string()));
+    let ids: Vec<String> = st.pending.iter().filter(|(_, p)| p.req.mission_id == mission && p.req.task_id == task_id).map(|(k, _)| k.clone()).collect();
+    for id in ids {
+        if let Some(p) = st.pending.remove(&id) {
+            let r = Resolution::Denied { reason: TASK_ENDED.into() };
+            st.resolved.insert(id, (r.clone(), "daemon".into()));
+            let _ = p.tx.send(r);
+        }
+    }
+}
+
+/// A task reopened by [`Broker::reopen_until_dropped`]: dropping it ends the task again. Hold it across the whole step that
+/// needs the task open; the single exit point is the drop, so no return, error, panic or cancellation can skip it.
+#[must_use = "dropping the guard ends the task again at once"]
+pub struct Reopened {
+    broker: Arc<Broker>,
+    mission: String,
+    task_id: String,
+}
+
+impl Drop for Reopened {
+    fn drop(&mut self) {
+        if !scoped(&self.mission, &self.task_id) {
+            return;
+        }
+        // This drop may run while a panic unwinds: a lock that panic poisoned is still taken (a second panic here would abort the
+        // daemon, and leaving the task open is what this guard exists to prevent).
+        end_locked(&mut self.broker.state.lock().unwrap_or_else(std::sync::PoisonError::into_inner), &self.mission, &self.task_id);
     }
 }
 
@@ -954,6 +988,75 @@ mod tests {
         b.reopen_task("ma", "t_0001");
         assert_eq!(b.need("ma", "t_0001", None, &edit), Need::No("permission mode"), "resumed, it starts again under the mode");
         assert!(b.allow_similar().is_empty(), "with no grant from before it ended");
+    }
+
+    /// specs/138a AC-17 (§14.8 item 16, fix F4): a task reopened through `reopen_until_dropped` is ended again however its holder
+    /// leaves: a plain return, a panic, or a future that is cancelled while one of its cards waits. Each time the task has ended, `need`
+    /// gives it no automatic approval, a new card (Red included) is denied `TASK_ENDED`, and the grant and degraded mark it had stay cleared.
+    #[tokio::test]
+    async fn spec_138a_ac_17_a_reopened_task_is_ended_again_on_every_exit_path() {
+        let b = Broker::new("ap_");
+        b.set_mode(Mode::AcceptEdits);
+        let mut edit = spec_write("x");
+        edit.kind = ActionKind::WorktreeEdit;
+        let ended = |b: &Arc<Broker>, why: &str| {
+            assert!(b.has_ended("ma", "t_0001"), "{why}: the task is ended again");
+            assert_eq!(b.need("ma", "t_0001", None, &edit), Need::Yes(Tier::Amber), "{why}: no automatic approval");
+            assert!(!b.is_degraded("ma", "t_0001") && b.allow_similar().is_empty(), "{why}: no degraded mark and no grant comes back");
+        };
+        let denied = |b: &Arc<Broker>| {
+            let late = b.request(Request { mission_id: "ma".into(), ..red("t_0001") });
+            let id = late.approval_id.clone();
+            (late, id)
+        };
+        // A grant and a degraded mark before it ended; ending clears both.
+        let first = spec_write("a");
+        let w = b.request(req_in("ma", &first, "t_0001"));
+        b.resolve(&w.approval_id, &payload_blake3(&first.payload), Answer::AllowSimilar, "c").unwrap();
+        b.mark_degraded("ma", "t_0001");
+        assert!(b.end_task("ma", "t_0001"));
+
+        // 1. A plain return.
+        {
+            let _open = b.reopen_until_dropped("ma", "t_0001");
+            assert!(!b.has_ended("ma", "t_0001"));
+            assert_eq!(b.need("ma", "t_0001", None, &edit), Need::No("permission mode"), "open, the mode applies again");
+        }
+        ended(&b, "after a return");
+
+        // 2. A panic while the task is open.
+        let b2 = b.clone();
+        let panicked = std::panic::catch_unwind(std::panic::AssertUnwindSafe(move || {
+            let _open = b2.reopen_until_dropped("ma", "t_0001");
+            panic!("the merge step failed");
+        }));
+        assert!(panicked.is_err());
+        ended(&b, "after a panic");
+
+        // 3. A future cancelled while a card it raised waits: the card is denied and the task ends again.
+        let (b3, raised) = (b.clone(), Arc::new(tokio::sync::Notify::new()));
+        let r2 = raised.clone();
+        let h = tokio::spawn(async move {
+            let _open = b3.reopen_until_dropped("ma", "t_0001");
+            let w = b3.request(Request { mission_id: "ma".into(), ..red("t_0001") });
+            r2.notify_one();
+            w.wait().await
+        });
+        raised.notified().await;
+        let card = b.pending().into_iter().next().expect("the open task raised its card");
+        assert_eq!(card.tier, Tier::Red);
+        h.abort();
+        assert!(h.await.unwrap_err().is_cancelled());
+        ended(&b, "after a cancellation");
+        assert!(b.pending().is_empty(), "the waiting card went with the task");
+        assert_eq!(b.get(&card.approval_id), None);
+
+        let (late, id) = denied(&b);
+        assert_eq!(late.wait().await, Resolution::Denied { reason: TASK_ENDED.into() }, "a new card, Red included, is denied");
+        assert!(b.get(&id).is_none(), "and never raised");
+        // A blank task id changes nothing, open or dropped.
+        drop(b.reopen_until_dropped("ma", " "));
+        assert!(!b.has_ended("ma", " "));
     }
 
     /// specs/138a AC-17: a Red card stays Red whatever the mission says. `need` never sees a Red action (classified actions are Green
