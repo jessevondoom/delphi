@@ -631,3 +631,122 @@ Simpler alternative considered: memory only; rejected above.
 - F4. End the task again on every exit path of `build.merge`, cancellation included (item 16).
 
 Options considered: none; this records the code as merged and what it owes. Simpler alternative considered: leave the text as written; rejected, because builders read the spec and items 1, 2 and 4 were wrong.
+
+### 14.9 Erratum 138a-E3 (2026-12-14): the cache has no offline age limit
+
+**Status: draft.** The operator's decision is recorded below; this text awaits their approval. Written by the architect from erratum E2's fix list (§14.8, F2) and the operator's answer of 2026-12-14. Spec 138a keeps its approval, and so do §12 to §14.8. It needs a cross-family `red-team` read before approval (`specs/153`).
+
+The operator's words, 2026-12-14, verbatim, on F2's "consider refusing to draw the cache offline once it is older than a set age": "we don't need to artificially constrain. show what you can."
+
+1. **No age limit.** The app draws its cache when the daemon cannot be reached, however old the cache is (§14.2 item 4 and §14.8 item 8, unchanged). No setting, timer or date check is added. AC-22 stands as written.
+2. **AC-23 is scoped by this decision.** Because an erratum may not lower a criterion (§14.8), the narrowing is an operator decision carried here and approved with this text. AC-23 now reads: "a row forgotten, redacted or made private while the app was closed is absent from the screen on the next start **at which the daemon answers within §14.8 item 8's wait**, before the first refresh completes; a byte scan then finds none of it. **With the daemon unreachable at start, the cache is drawn as it is (§14.9).**"
+3. **E2 item 12 is closed, decided by the operator** (words above). It is no longer an open deviation, and F2's age-limit clause is withdrawn. F2's store-id half (item 13) is closed by its fix pull request, #1223, merged 2026-12-14.
+4. **The remaining risk, stated plainly.** A row forgotten, redacted or made private while the app was closed is still drawn from the cache, with its words, on every start at which the daemon cannot be reached. It disappears only once the daemon answers and the epoch check wipes the cache (§14.8 items 8 and 9). This is accepted, not mitigated. Private rows are unaffected: their titles and bodies are never on disk (§14.2 item 2, AC-21).
+
+Options considered: an age limit after which the cache is not drawn offline (F2's suggestion). Rejected by the operator. Simpler alternative: this one.
+
+## 15. Amendment 138a-A4 (2026-12-14): closing a mission
+
+**Status: draft.** Asked for by the operator on 2026-12-14, in their words: "that makes sense yeah. do we not close them out now? we should." Written by the architect from erratum E2's F3 (§14.8 items 14 and 15). Spec 138a keeps its approval, and so do §12 to §14.9. It needs a cross-family `red-team` read before approval (`specs/153`).
+
+**Amends:** AC-11 (now met: a closed mission exists and is refused); §14.8 items 14 and 15 (closed by this section when built; item 15 only for closed missions, see §15.3 item 4); `specs/138b` §2.2 P3 item 4 ("open or closed" in `app.missions_list` gains a real `closed` flag).
+
+### 15.1 What exists today
+
+No mission is ever closed. The only refusal states are unknown, `host-*` and held:
+- `crates/delphi-engine/src/mission.rs:139-171`: `MissionState` has no open or closed field.
+- `crates/delphi-engine/src/app_turns.rs:132-146`: `turn_mission`, AC-11's refusal path, refuses a bad id, `host-*`, a missing folder and a held mission, with no closed check.
+- `crates/delphi-engine/src/app_work.rs:334-366`: `app.missions_list`'s `open` flag means "loaded in this daemon's map", not "not closed".
+- `crates/delphi-engine/src/status.rs:33-35`: no mission close or end kind.
+- `crates/delphi-engine/src/scope.rs:52-54`: held missions (058 §23.2 R4) are the only refusal state.
+
+The daemon's mission map (`service.rs:75`) and the broker's `ended` set (`approval.rs:237-239`) only grow while the daemon runs.
+
+### 15.2 Who and where
+
+1. **Only the operator closes or reopens a mission.** No agent tool, host method, bridge method, timer, digest item or raised decision closes or reopens one. No new path lets an agent cause a close, even through a card the operator answers (OD-A4-4).
+2. **Three places, one engine function each way** (`close_mission`, `reopen_mission`):
+   - **Terminal:** `delphi missions close <id> [--cancel-running]` and `delphi missions reopen <id>`, under the existing `delphi missions` (OD-A4-1). With a daemon running for the workspace, the CLI calls the console methods `mission.close` and `mission.reopen` (console scope). With none, it writes the record itself while holding the mission log's lock (`mission.rs:764-765`), so it cannot race a daemon that has the mission open.
+   - **App:** `app.mission_close {mission_id, payload_blake3}` and `app.mission_reopen {mission_id, payload_blake3}` under the existing **`control`** grant. No new grant. Both are bound by `mission_hash` (`app_work.rs:120-122`), as `app.mission_open` is. Both go through §2.1 item 6's dispatch (per-call grant re-read, `app.request` with ids only).
+   - **`delphi chat`** gains nothing (`specs/146`: only what is needed to drive work). A turn there to a closed mission is refused, with the words of §15.3 item 1.
+3. **Not closable:** a `host-*` mission (its host session owns it); the daemon's default mission while the daemon runs (OD-A4-3); and a mission that does not exist. A held mission may be closed: closing only narrows.
+
+### 15.3 What closing does
+
+1. **The record.** The engine writes `<mission dir>/closed.json` (`{closed_at, by}`; temporary file, then a rename, as `app_turns.rs:50-54` does), then appends `mission.closed {mission, by, cancelled}` to the mission's own log. `by` is `console`, `cli` or `app:<key name>`. No other text. Reopening deletes the file, then appends `mission.reopened {mission, by}`. Every check reads the file (one `stat`, as `held_call` reads `scope`); the log is the audit trail. `status.rs` treats both kinds as affecting status, and `status.md` says "closed".
+2. **New work is refused**, with `MISSION_CLOSED` ("this mission is closed: reopen it with `delphi missions reopen <id>`"), on every path that starts or resumes work in it:
+   - `app.task_submit`: in `turn_mission`, after the committed-`turn_id` lookup and before the `expected_seq` check, so a retry of a turn committed before the close still gets its earlier answer and starts nothing (`app_turns.rs:171-176`);
+   - the console's `task.submit` and `build.start` naming it;
+   - `session.new` and `app.session_new`;
+   - `council.start`, `app.council_start` and `app.council_follow`;
+   - `handoff.resume` and `app.handoff_resume` into it;
+   - `recovery.resume` and `app.recovery_resume`;
+   - `mission.rewind`;
+   - a timer that fires into it: not run, and recorded [unverified: whether a timer names its mission];
+   - `build.merge` of a task of the mission: refused before `merge_kept` reopens the task (F4's guard).
+
+   Reads stay open: `app.mission_open` may still make a closed mission the app's, for reading, and its composer shows the refusal line and a Reopen button. `observe.*`, history, export and the notebook read it as before.
+3. **Running tasks.** By default a close is refused while any task of the mission runs, with the count (`MISSION_BUSY`). With `--cancel-running`, or in the app after one confirmation naming the count (as Stop all, OD-7), it first cancels them through `app.task_cancel {mission}`'s path (§13.2 item 5). That ends their tasks, which denies their waiting cards `TASK_ENDED`. Then it closes. `mission.closed.cancelled` is that count.
+4. **Approval state.** The broker gains a set of closed missions (memory, rebuilt at start from the `closed.json` files). In `need` and `request`, a call for any task of a closed mission is treated as an ended task: no mode, "allow similar" or session grant applies, and a card is denied at once (`MISSION_CLOSED`). `reopen_task` and `reopen_until_dropped` do not lift a mission's closed mark. The close then deletes that mission's `ended`, `similar` and `degraded` entries: the mission mark covers them, so pruning loosens nothing. Session grants `(tool, pattern)` are not per mission and are unchanged. Reopening a mission restores no grant or degraded mark. Its ended tasks stay ended, because the mark is replaced by fresh `ended` pairs for every task the mission's log shows as ended.
+5. **Task ids and worktrees** (#1204, #1208). Ids keep counting from the log after a reopen (`mission.rs:205`), so none repeats. Closing deletes no worktree, branch or transcript. A kept branch is merged only after a reopen.
+6. **Daemon memory.** A closed mission's `MissionState` is dropped from the mission map, along with its recovery plan and its `app_turns` lock entry, unless the app or a console holds it as its current mission. A closed app mission sends the app back to the daemon's default mission (`set_app_mission(None)`).
+7. **The app cache** (§14). Closing is not a forget: it raises no forget epoch and deletes no cached row. `app.missions_list` gains `closed` (the existing `open` keeps meaning "loaded in this daemon"; OD-A4-5). The cached rows of a closed mission are drawn as before, labelled closed.
+8. **Default mission at start.** The daemon and `delphi chat` with no `--mission` never pick a closed mission as the default. They take the newest one not closed, or make a new one [unverified: where the default is chosen today; `missions.rs:38` says the newest].
+
+### 15.4 Old missions (the operator's "do we not close them out now?")
+
+`delphi missions` gains a `closed` column and `--idle <days>`, which lists missions with no event for that long. `delphi missions close --idle <days>` prints that list, leaving out `host-*`, the default mission and any mission with a running task, and asks **once** at a terminal (y/N, no `--yes`, refused without a tty). Then it closes each one through `close_mission`, writing one `mission.closed` per mission with `by: cli`. It never runs on its own: no timer and no daemon sweep. The operator runs it once now and whenever they like (OD-A4-2).
+
+### 15.5 What it may never do (added to §3)
+
+1. Close or reopen a mission for an agent, a host, a timer or a relay. No Delphi tool, host method, bridge method or token reaches `mission.close`, `mission.reopen`, `app.mission_close` or `app.mission_reopen`.
+2. Lift a closed mission's mark when an ended task is reopened.
+3. Delete a mission's log, worktrees, branches or cached rows, or raise the forget epoch.
+
+### 15.6 Acceptance criteria
+
+26. **AC-26 (close and refuse):** after `delphi missions close <id>`, each path of §15.3 item 2 is refused `MISSION_CLOSED` with the reopen command, including `app.task_submit` (closing AC-11's "a closed mission is refused"). A retry of a `turn_id` committed before the close returns its earlier answer and starts nothing. Reads of the mission still succeed. `mission.closed` is in its log with `by` and no other text, and `closed.json` exists. The same holds with no daemon running, and a close attempted while a daemon holds the log is sent to the daemon, never written beside it.
+27. **AC-27 (running tasks):** a close with a running task is refused `MISSION_BUSY` with the count. With `--cancel-running`, each task is cancelled, its waiting cards are denied `TASK_ENDED`, and `cancelled` equals the count.
+28. **AC-28 (broker):** after a close, a call for any task of the mission gets no automatic approval and a new card, Red included, is denied `MISSION_CLOSED`. `reopen_until_dropped` on such a task does not lift it. The broker holds no `ended`, `similar` or `degraded` entry for the mission. After a reopen, the mission's ended tasks are still ended and no grant has come back.
+29. **AC-29 (reopen):** `delphi missions reopen <id>` and `app.mission_reopen` remove the record, write `mission.reopened`, and the mission takes turns again. The next task id follows the highest in the log.
+30. **AC-30 (who):** a `host-*` mission and the daemon's default mission cannot be closed. No Delphi tool, host socket call, bridge method or agent token reaches any of the four methods (test as AC-6). The app methods are under `control` only, in `GRANTS` and `app_grants.toml`. A key without `control` is refused, and a stale `payload_blake3` is refused `MISSION_CHANGED`. Each app call writes `app.request` with ids only.
+31. **AC-31 (memory and default):** a closed mission's state leaves the daemon's mission map unless it is someone's current mission. A closed app mission returns the app to the default. A daemon start never takes a closed mission as its default.
+32. **AC-32 (cache):** a close raises no forget epoch and deletes no cached row. `app.missions_list` carries `closed`.
+33. **AC-33 (old missions):** `delphi missions close --idle N` lists only the eligible missions, closes nothing without one yes at a tty, refuses without a tty, and writes one `mission.closed` per mission it closes.
+
+### 15.7 Slices and effort
+
+| Slice | Criteria closed | Files (expected) | Lines (est.) | Hours | Depends on | Merge |
+| :-- | :-- | :-- | --: | --: | :-- | :-- |
+| M1 | AC-26, AC-27, AC-28, AC-29, AC-31 | `crates/delphi-engine/src/mission_close.rs` (new: record, `close_mission`, `reopen_mission`), `service.rs` (console `mission.close`/`mission.reopen`, checks on each start path, map and recovery drop, default choice), `app_turns.rs` (`turn_mission`), `approval.rs` (closed set, prune), `engine.rs` (`merge_kept`, `resume_task` refusals), `status.rs`, `crates/delphi/src/missions.rs` and `main.rs` (`CMDS`), `docs/reference/` regenerated, tests | 380-480 | 9-12 | this amendment approved | chat (no gate path) |
+| M2 | AC-30, AC-32 (daemon side) | `app_work.rs` (`app.mission_close`, `app.mission_reopen`, `closed` in the list), `app_requests.rs`, `crates/delphi-core/src/app_keys.rs`, **`crates/delphi/tests/app_grants.toml`**, `app_grants.rs`, `daemon.rs` (the AC-6-style agent reach test) | 150-220 | 4-5 | M1 | **terminal merge** (gate file) |
+| M3 | AC-32 (app side) | `app/src/screens/Missions.tsx` (Close, Reopen, the running-count confirmation), `Work.tsx` (composer refusal line), `app/src-tauri/src/client.rs`, `work.rs`, `nonce.rs`, `app/test/` | 180-250 | 4-6 | M2 | chat |
+| M4 | AC-33 | `crates/delphi/src/missions.rs` (`--idle`, the one prompt), tests | 80-120 | 2-3 | M1 | chat |
+| | **Total** | | | **19-26, plus about 1 h for a red-team read of M1's and M2's diffs** | | |
+
+Order: M1, then M2 and M4 side by side, then M3. A red-team read of M1 and M2 is recommended, because M1 touches the broker and M2 adds app methods. `ui/` is frozen (`specs/146`) and is not changed.
+
+### 15.8 Options considered
+
+| Option | What it is | Why not |
+| :-- | :-- | :-- |
+| Close by idle time, automatically | the daemon closes missions with no activity for N days | an act nobody chose; a timer scheduling a state change; the operator asked for a close they run |
+| Closed state in the log only | no marker file; every check replays the log | a replay per submit; the offline CLI would have to reason about a log it cannot lock |
+| A new `missions` grant for the app | close and reopen under their own grant | a second grant for the operator to give, with no gain under 137 §2; `control` already holds the same power (stop work, open a mission) |
+| An agent may close a mission on a card | the orchestrator raises "close mission X?" and the answer closes it | an agent-started path to an act; kept out here (OD-A4-4) |
+
+Simpler alternative considered: a CLI close only, with no app methods. It would avoid a terminal merge, but the app could not close or reopen, so the app would lag the operator's tool. Kept as OD-A4-6.
+
+### 15.9 Decisions for the operator
+
+- **OD-A4-1: the command's name.** `delphi missions close|reopen <id>` (under the existing command) or a new `delphi mission close <id>`? Recommendation: under `delphi missions`.
+- **OD-A4-2: the one-time sweep.** Run `delphi missions close --idle 30` once after M4, and is 30 days the right line? Recommendation: yes, 30. The operator sees the list and answers once. Nothing recurs.
+- **OD-A4-3: the daemon's default mission.** Refuse to close it while the daemon runs (recommended), or allow it and make a new default.
+- **OD-A4-4: agents suggesting a close.** May the orchestrator raise a decision "close these missions?" whose answer closes them? Recommendation: not in this amendment. An agent may say so in a reply, and the operator runs the command.
+- **OD-A4-5: the `open` flag's name.** `app.missions_list`'s `open` means "loaded in this daemon" and now sits beside `closed`. Rename it `loaded` in M2 (an app read; the window and bridge change in M3)? Recommendation: yes.
+- **OD-A4-6: close from the app.** Add the two app methods (M2, a terminal merge), or keep closing at the terminal only? Recommendation: add them, under `control`.
+- **OD-A4-7: approve this amendment.** Under `specs/153`, after a cross-family `red-team` read.
+
+### 15.10 Gate path
+
+M2 changes `crates/delphi/tests/app_grants.toml`, which `merge-gates.toml` lists. M2 is therefore merged by the operator at a terminal (§14.8 item 1). M1, M3 and M4 change no gate path and merge on the operator's words in chat.

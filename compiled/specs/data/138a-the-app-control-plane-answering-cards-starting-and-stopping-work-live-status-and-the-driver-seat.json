@@ -331,12 +331,84 @@
       "line": 597,
       "number": "14.8",
       "title": "Erratum 138a-E2 (2026-12-14): §13 and §14 as built"
+    },
+    {
+      "level": 3,
+      "line": 635,
+      "number": "14.9",
+      "title": "Erratum 138a-E3 (2026-12-14): the cache has no offline age limit"
+    },
+    {
+      "level": 2,
+      "line": 648,
+      "number": "15",
+      "title": "Amendment 138a-A4 (2026-12-14): closing a mission"
+    },
+    {
+      "level": 3,
+      "line": 654,
+      "number": "15.1",
+      "title": "What exists today"
+    },
+    {
+      "level": 3,
+      "line": 665,
+      "number": "15.2",
+      "title": "Who and where"
+    },
+    {
+      "level": 3,
+      "line": 674,
+      "number": "15.3",
+      "title": "What closing does"
+    },
+    {
+      "level": 3,
+      "line": 696,
+      "number": "15.4",
+      "title": "Old missions (the operator's \"do we not close them out now?\")"
+    },
+    {
+      "level": 3,
+      "line": 700,
+      "number": "15.5",
+      "title": "What it may never do (added to §3)"
+    },
+    {
+      "level": 3,
+      "line": 706,
+      "number": "15.6",
+      "title": "Acceptance criteria"
+    },
+    {
+      "level": 3,
+      "line": 717,
+      "number": "15.7",
+      "title": "Slices and effort"
+    },
+    {
+      "level": 3,
+      "line": 729,
+      "number": "15.8",
+      "title": "Options considered"
+    },
+    {
+      "level": 3,
+      "line": 740,
+      "number": "15.9",
+      "title": "Decisions for the operator"
+    },
+    {
+      "level": 3,
+      "line": 750,
+      "number": "15.10",
+      "title": "Gate path"
     }
   ],
   "schema_version": 1,
   "source": {
     "path": "specs/138a-the-app-control-plane-answering-cards-starting-and-stopping-work-live-status-and-the-driver-seat.md",
-    "sha256": "a69bed74fa70b1b61f3f464538f6ad37b21a7c50a0caa714283ddd52d906fec7"
+    "sha256": "02a577bb74017ce68c4a244108559d9abf95a2d7bc00b2063edeaf2b8026a964"
   },
   "source_status_at_hash": {
     "line": {
@@ -349,7 +421,7 @@
       },
       "text": "status: approved"
     },
-    "sha256": "a69bed74fa70b1b61f3f464538f6ad37b21a7c50a0caa714283ddd52d906fec7",
+    "sha256": "02a577bb74017ce68c4a244108559d9abf95a2d7bc00b2063edeaf2b8026a964",
     "word": "approved"
   },
   "spec": {
