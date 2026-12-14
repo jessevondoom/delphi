@@ -272,12 +272,20 @@ impl Engine {
         }
     }
 
+    /// `build.merge`: [`Engine::finalize_build`] on a kept branch whose task has ended. The task is reopened so the merge can raise
+    /// its cards, and ended again however this step leaves (a result, an error, a panic, or the future dropped when the operator
+    /// cancels it), so it never stays open to automatic approvals (`specs/138a` AC-17; §14.8 item 16, fix F4).
+    pub async fn merge_kept(self: &Arc<Self>, m: &Arc<MissionState>, task_id: &str) -> Result<BuildOutcome, EngineError> {
+        let _reopened = self.broker.reopen_until_dropped(&m.id, task_id);
+        self.finalize_build(m, task_id).await
+    }
+
     /// Commit the task's worktree, evaluate the gates, ask the operator, merge.
     pub async fn finalize_build(self: &Arc<Self>, m: &Arc<MissionState>, task_id: &str) -> Result<BuildOutcome, EngineError> {
         // `specs/138a` AC-17: the merge is a step of this task. Inside the build ladder the task is live and this changes nothing; from
         // `build.merge` (the operator's command, on a kept branch) the task had ended, and its merge cards must be raised, not refused.
-        // The tombstone's grants and degraded mark were cleared when it ended, so nothing from before comes back; `build.merge` ends the
-        // task again when the merge is done.
+        // The tombstone's grants and degraded mark were cleared when it ended, so nothing from before comes back; `build.merge` holds
+        // the task open through [`Engine::merge_kept`], which ends it again on every exit path.
         self.broker.reopen_task(&m.id, task_id);
         let exec = self.exec.clone();
         let Evaluation { wt, sha, diff, mut report, host_exec } = self.evaluate_gates(m, task_id).await?;
@@ -963,6 +971,46 @@ mod tests {
         let finished = finished.expect("build.merge_finished was recorded");
         assert_eq!(finished.payload["outcome"], "merged", "{}", finished.payload);
         assert_eq!(fs::read_to_string(f.root.join("proj/src/new.rs")).unwrap(), "pub fn b() {}\n", "merged into the operator's checkout");
+    }
+
+    /// specs/138a AC-17 (§14.8 item 16, fix F4): `build.merge` (`Engine::merge_kept`) reopens its ended task for the merge card and
+    /// ends it again on every exit path: when it returns early (stopped at the gates), and when it is cancelled while its merge card
+    /// waits. Afterwards the task has ended, `need` gives it no automatic approval, and a new card for it is denied `TASK_ENDED`.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn spec_138a_ac_17_an_aborted_or_stopped_build_merge_leaves_the_task_ended() {
+        use crate::approval::{Need, Resolution, TASK_ENDED};
+        let f = build_fixture(&["/bin/sh", "-c", "test -f src/new.rs"], builder_steps());
+        if f.engine.exec.sandbox.is_none() {
+            return;
+        }
+        let out = run_build(&f).await;
+        let (b, mid, tid) = (f.engine.broker.clone(), f.m.id.clone(), out.task_id.clone());
+        assert!(b.has_ended(&mid, &tid), "the build ended its task");
+        let mut edit = crate::tools::classify("write_file", &json!({"path": "specs/009-x.md", "content": "x"})).unwrap();
+        edit.kind = crate::tools::ActionKind::WorktreeEdit;
+        let still_ended = |why: &str| {
+            assert!(b.has_ended(&mid, &tid), "{why}: the task is ended again");
+            assert_eq!(b.need(&mid, &tid, None, &edit), Need::Yes(crate::approval::Tier::Amber), "{why}: no automatic approval");
+        };
+
+        // An early return: not audited yet, the merge stops at the gates.
+        assert!(matches!(f.engine.merge_kept(&f.m, &tid).await.unwrap(), BuildOutcome::Blocked(_)));
+        still_ended("stopped at the gates");
+
+        // A cancellation while the merge card waits.
+        audited(&f, &tid).await;
+        let (e, m, t) = (f.engine.clone(), f.m.clone(), tid.clone());
+        let fin = tokio::spawn(async move { e.merge_kept(&m, &t).await });
+        let c = card(&f).await;
+        assert_eq!((c.tool.as_str(), c.task_id.as_str()), ("merge", tid.as_str()));
+        assert!(!b.has_ended(&mid, &tid), "open while its merge card waits");
+        fin.abort();
+        assert!(fin.await.unwrap_err().is_cancelled());
+        still_ended("cancelled while its card waited");
+        assert!(b.get(&c.approval_id).is_none(), "the merge card went with the task");
+        assert!(!f.root.join("proj/src/new.rs").exists(), "nothing merged");
+        let late = b.request(crate::approval::Request { mission_id: mid.clone(), task_id: tid.clone(), approval_id: String::new(), ..c.clone() });
+        assert_eq!(late.wait().await, Resolution::Denied { reason: TASK_ENDED.into() }, "a new card for it is denied");
     }
 
     #[tokio::test]
