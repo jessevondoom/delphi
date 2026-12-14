@@ -288,7 +288,7 @@ impl Engine {
         m.append(created).await?;
         // At most L3 (an agent's own writing), lower still once a source of a lower tier is read.
         let outcome = self.run_span(m, &task_id, handoff, Some(Span::with_ceiling("distill", Tier::L3)), 0).await;
-        self.broker.end_task(&task_id);
+        self.broker.end_task(&m.id, &task_id);
         let mut outcome: SpanOutcome = outcome?;
         let stage_dir = self.ws.dir.join("local").join(&plan.stage);
         let staged = scan_staged(&stage_dir, &scan_context(&self.ws.dir));

@@ -495,7 +495,7 @@ impl Engine {
                     Gate::Allow => {}
                 }
                 let c = Classified { tool: "harness_edit".into(), tier: ToolTier::Amber, kind: ActionKind::WorktreeEdit, summary: format!("{} {}", name, t), payload: json!({"tool": name, "path": t}), pattern: format!("harness_edit {}", name) };
-                if let Need::Yes(tier) = self.broker.need(&sc.task_id, None, &c) {
+                if let Need::Yes(tier) = self.broker.need(&sc.m.id, &sc.task_id, None, &c) {
                     if let Some(d) = self.ask(sc, tier, &c.tool, &c.pattern, &c.summary, &c.payload).await? {
                         return Ok(Decision::Deny(d.content));
                     }
@@ -532,7 +532,7 @@ impl Engine {
                     Verdict::Ask => {
                         let first = line.split_whitespace().next().unwrap_or("");
                         let c = Classified { tool: "harness_bash".into(), tier: ToolTier::Amber, kind: ActionKind::UnsandboxedExec, summary: format!("run `{}` in the worktree (not sandboxed)", line.chars().take(200).collect::<String>()), payload: json!({"tool": "Bash", "command": line, "cwd": "@worktree", "sandboxed": false}), pattern: format!("harness_bash {}", first) };
-                        if let Need::Yes(tier) = self.broker.need(&sc.task_id, None, &c) {
+                        if let Need::Yes(tier) = self.broker.need(&sc.m.id, &sc.task_id, None, &c) {
                             if let Some(d) = self.ask(sc, tier, &c.tool, &c.pattern, &c.summary, &c.payload).await? {
                                 return Ok(Decision::Deny(d.content));
                             }

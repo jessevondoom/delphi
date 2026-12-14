@@ -1094,7 +1094,7 @@ impl Engine {
         }
         self.reprobe_due(m).await?;
         let outcome = self.run_span(m, &task_id, handoff, parent, 0).await;
-        self.broker.end_task(&task_id);
+        self.broker.end_task(&m.id, &task_id);
         self.degraded.lock().unwrap().remove(&task_id);
         self.finish_task(m, task_id, outcome?).await
     }
@@ -1739,7 +1739,7 @@ impl Engine {
         for id in before.open_approvals.iter().filter(|id| events.iter().any(|e| e.kind == "approval.requested" && e.payload["approval_id"] == id.as_str() && e.task_id.as_deref() == Some(task_id))) {
             batch.push(EventEnvelope::new(&m.id, "approval.resolved", json!({"approval_id": id, "resolution": "expired", "by": "operator", "reason": "the task was cancelled"})));
         }
-        self.broker.end_task(task_id);
+        self.broker.end_task(&m.id, task_id);
         let mut payload = json!({"reason": reason});
         if let Some(by) = by {
             payload["by"] = json!(by);
@@ -1835,7 +1835,7 @@ impl Engine {
             NodeStatus::Done => SpanOutcome { status: Status::Done, text: st.last_text(), turns: 0, ceiling: st.ceiling },
             NodeStatus::Escalated(r) => SpanOutcome { status: Status::Escalated(r.clone()), text: format!("[escalated to the operator: {}]", r), turns: 0, ceiling: st.ceiling },
         };
-        self.broker.end_task(task_id);
+        self.broker.end_task(&m.id, task_id);
         self.degraded.lock().unwrap().remove(task_id);
         self.finish_task(m, task_id.to_string(), outcome).await
     }
@@ -1936,7 +1936,7 @@ impl Engine {
                     }
                     let agreed = if by_policy && optimistic { "continued automatically in an optimistic build, after the work was saved" } else if by_policy { "to finish the task under way, as [access] on_weaker = \"finish\" allows" } else { "confirmed by the operator" };
                     // On a weaker model nothing is approved by the permission mode: each write asks.
-                    self.broker.mark_degraded(&sc.task_id);
+                    self.broker.mark_degraded(&sc.m.id, &sc.task_id);
                     (key.clone(), Some((target.clone(), format!("{}; {}, with {}", why, agreed, lost.join(" and ")))))
                 }
                 Route::NoModel { .. } if cfg.pool_entries().is_empty() => return Ok(Err(Escalate(NO_MODEL.to_string()))),
@@ -2746,7 +2746,7 @@ impl Engine {
                 return Ok(refused);
             }
         }
-        if let Need::Yes(tier) = self.broker.need(&sc.task_id, None, &c) {
+        if let Need::Yes(tier) = self.broker.need(&sc.m.id, &sc.task_id, None, &c) {
             if let Some(denied) = self.ask_classified(sc, tier, &c).await? {
                 return Ok(denied);
             }
@@ -2989,7 +2989,7 @@ impl Engine {
                     payload: json!({"tool": "run_command", "argv": argv, "cwd": cwd, "sandboxed": boxed, "timeout_secs": args["timeout_secs"]}),
                     pattern,
                 };
-                if let Need::Yes(tier) = self.broker.need(&sc.task_id, None, &c) {
+                if let Need::Yes(tier) = self.broker.need(&sc.m.id, &sc.task_id, None, &c) {
                     if let Some(denied) = self.ask(sc, tier, &c.tool, &c.pattern, &c.summary, &c.payload).await? {
                         return Ok(denied);
                     }
@@ -3077,7 +3077,7 @@ impl Engine {
                     payload: json!({"tool": "shell", "command": line, "cwd": cwd, "sandboxed": boxed, "danger": if safe { "safe" } else { "caution" }, "timeout_secs": args["timeout_secs"]}),
                     pattern: place.grant_pattern(crate::shellsafe::pattern(&line)),
                 };
-                if let Need::Yes(tier) = self.broker.need(&sc.task_id, None, &c) {
+                if let Need::Yes(tier) = self.broker.need(&sc.m.id, &sc.task_id, None, &c) {
                     if let Some(denied) = self.ask(sc, tier, &c.tool, &c.pattern, &c.summary, &c.payload).await? {
                         return Ok(denied);
                     }
@@ -3295,7 +3295,7 @@ impl Engine {
         let started = std::time::Instant::now();
         let mut reraised_from: Option<String> = None;
         loop {
-            let req = Request { approval_id: String::new(), task_id: who.task_id.to_string(), span_id: who.span_id.to_string(), role: who.role.to_string(), tier, tool: tool.into(), pattern: pattern.into(), worktree: None, summary: summary.into(), payload: payload.clone(), payload_blake3: payload_blake3(payload), timeout: base_timeout, workspace: String::new() };
+            let req = Request { approval_id: String::new(), mission_id: who.m.id.clone(), task_id: who.task_id.to_string(), span_id: who.span_id.to_string(), role: who.role.to_string(), tier, tool: tool.into(), pattern: pattern.into(), worktree: None, summary: summary.into(), payload: payload.clone(), payload_blake3: payload_blake3(payload), timeout: base_timeout, workspace: String::new() };
             let waiting = self.broker.request(req);
             let id = waiting.approval_id.clone();
             // Spec 103 M4: remember which mission this card belongs to (a card record names only its task), so the relay's card list and its
@@ -4699,13 +4699,13 @@ mod tests {
         let task = spawn_task(&f, "architect", "What does @project/app/src/lib.rs define?");
         wait_for_event(&f, "checkpoint.saved").await;
         for _ in 0..200 {
-            if f.engine.broker.is_degraded("t_0001") {
+            if f.engine.broker.is_degraded(&f.m.id, "t_0001") {
                 break;
             }
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
-        assert!(f.engine.broker.is_degraded("t_0001"), "marked once it moved to the weaker model");
-        assert!(!f.engine.broker.is_degraded("t_0002"));
+        assert!(f.engine.broker.is_degraded(&f.m.id, "t_0001"), "marked once it moved to the weaker model");
+        assert!(!f.engine.broker.is_degraded(&f.m.id, "t_0002"));
         task.abort();
     }
 

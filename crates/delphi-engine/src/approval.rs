@@ -11,8 +11,13 @@
 //!   denial and does not hang.
 //! * `[s]` "allow for the session" (command tools only, never Red) covers `(tool, pattern)` until the daemon stops
 //!   or the grants are revoked (`specs/061` §5).
-//! * `[a]` "allow similar" covers only `(task_id, tool, the normalized pattern shown on the card,
+//! * `[a]` "allow similar" covers only `(mission, task_id, tool, the normalized pattern shown on the card,
 //!   worktree)` for the rest of that task, and never a Red action.
+//! * **Per-task state is per (mission, task)** (`specs/138a` AC-17): task ids are numbered per mission, so
+//!   two missions each have a `t_0001`. "Allow similar" grants, the degraded set and the open cards `end_task`
+//!   denies are all keyed by the pair. A call that names no mission is refused, never guessed: [`Broker::need`]
+//!   asks (no mode, grant or session grant applies), [`Broker::request`] denies the card at once without
+//!   raising it, and [`Broker::end_task`] changes nothing.
 
 use crate::tools::{ActionKind, Classified, ToolTier};
 use serde_json::{json, Value};
@@ -23,6 +28,9 @@ use std::time::Duration;
 use tokio::sync::oneshot;
 
 pub const DEFAULT_TIMEOUT: Duration = Duration::from_secs(600);
+
+/// Why a card that names no mission is denied without being raised (`specs/138a` AC-17).
+pub const NO_MISSION: &str = "the card names no mission, so it cannot be tied to one task: refused";
 
 /// `/permissions` modes. None of them ever approves a Red action.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -89,6 +97,8 @@ pub fn workspace_id(dir: &Path) -> String {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Request {
     pub approval_id: String,
+    /// The mission the task belongs to (`specs/138a` AC-17); a card without one is denied when raised.
+    pub mission_id: String,
     pub task_id: String,
     pub span_id: String,
     /// Canonical role ID.
@@ -204,11 +214,13 @@ struct State {
     pending: BTreeMap<String, Pending>,
     /// Recently resolved, so a late second answer can learn who won.
     resolved: HashMap<String, (Resolution, String)>,
-    similar: HashSet<(String, String, String, Option<String>)>,
+    /// `[a]` grants: `(mission, task, tool, pattern, worktree)` (`specs/138a` AC-17).
+    similar: HashSet<(String, String, String, String, Option<String>)>,
     /// `(tool, pattern)` grants that last until the daemon stops (`specs/061` §5).
     session: HashSet<(String, String)>,
     /// Tasks running on a weaker model than the one that ran out (`specs/035` D-13): the permission mode's automatic approvals are off for them.
-    degraded: HashSet<String>,
+    /// Keyed by `(mission, task)` (`specs/138a` AC-17).
+    degraded: HashSet<(String, String)>,
     next_id: u64,
 }
 
@@ -275,14 +287,20 @@ impl Broker {
     }
 
     /// Does this classified action need the operator?
-    pub fn need(&self, task_id: &str, worktree: Option<&str>, c: &Classified) -> Need {
+    /// `mission` and `task_id` name the task (`specs/138a` AC-17); with no mission nothing approves it but the operator.
+    pub fn need(&self, mission: &str, task_id: &str, worktree: Option<&str>, c: &Classified) -> Need {
         if c.tier == ToolTier::Green {
             return Need::No("green");
         }
+        if mission.is_empty() {
+            // Refused, never guessed: no mode, grant or session grant is applied to a call that names no mission.
+            return Need::Yes(Tier::Amber);
+        }
         let st = self.state.lock().unwrap();
         let mode = mode_from(st.mode_idx);
+        let key = (mission.to_string(), task_id.to_string());
         // A task on a weaker model gets no automatic approval from the mode: each write asks. (Red is never automatic anyway.)
-        let auto = !st.degraded.contains(task_id) && matches!(
+        let auto = !st.degraded.contains(&key) && matches!(
             (mode, c.kind),
             (Mode::AcceptEdits | Mode::ShellAuto | Mode::MissionAuto, ActionKind::WorktreeEdit)
                 | (Mode::MissionAuto, ActionKind::PinnedDependencyInstall)
@@ -291,10 +309,10 @@ impl Broker {
         if auto {
             return Need::No("permission mode");
         }
-        if st.similar.contains(&(task_id.to_string(), c.tool.clone(), c.pattern.clone(), worktree.map(String::from))) {
+        if st.similar.contains(&(key.0.clone(), key.1.clone(), c.tool.clone(), c.pattern.clone(), worktree.map(String::from))) {
             return Need::No("allowed similar earlier in this task");
         }
-        if !st.degraded.contains(task_id) && st.session.contains(&(c.tool.clone(), c.pattern.clone())) {
+        if !st.degraded.contains(&key) && st.session.contains(&(c.tool.clone(), c.pattern.clone())) {
             return Need::No("allowed for this session");
         }
         Need::Yes(Tier::Amber)
@@ -311,6 +329,13 @@ impl Broker {
             }
             req.payload_blake3 = payload_blake3(&req.payload);
             req.workspace = self.workspace.clone();
+            if req.mission_id.is_empty() {
+                // `specs/138a` AC-17: a card that names no mission is never raised (no one could answer it for the right task).
+                let r = Resolution::Denied { reason: NO_MISSION.into() };
+                st.resolved.insert(req.approval_id.clone(), (r.clone(), "daemon".into()));
+                let _ = tx.send(r);
+                return Waiting { approval_id: req.approval_id, rx };
+            }
             let deadline = tokio::time::Instant::now() + req.timeout;
             st.pending.insert(req.approval_id.clone(), Pending { req: req.clone(), tx, deadline });
         }
@@ -368,7 +393,7 @@ impl Broker {
         let resolution = match answer {
             Answer::Allow => Resolution::Approved { similar: false },
             Answer::AllowSimilar => {
-                st.similar.insert((p.req.task_id.clone(), p.req.tool.clone(), p.req.pattern.clone(), p.req.worktree.clone()));
+                st.similar.insert((p.req.mission_id.clone(), p.req.task_id.clone(), p.req.tool.clone(), p.req.pattern.clone(), p.req.worktree.clone()));
                 Resolution::Approved { similar: true }
             }
             Answer::AllowSession => {
@@ -397,9 +422,9 @@ impl Broker {
         self.state.lock().unwrap().pending.values().map(|p| p.req.clone()).collect()
     }
 
-    /// `/permissions` lists these.
-    pub fn allow_similar(&self) -> Vec<(String, String, String)> {
-        let mut v: Vec<_> = self.state.lock().unwrap().similar.iter().map(|(t, tool, pat, _)| (t.clone(), tool.clone(), pat.clone())).collect();
+    /// `/permissions` lists these: `(mission, task, tool, pattern)`.
+    pub fn allow_similar(&self) -> Vec<(String, String, String, String)> {
+        let mut v: Vec<_> = self.state.lock().unwrap().similar.iter().map(|(m, t, tool, pat, _)| (m.clone(), t.clone(), tool.clone(), pat.clone())).collect();
         v.sort();
         v
     }
@@ -419,21 +444,31 @@ impl Broker {
         n
     }
 
-    /// A task ended: its "allow similar" grants end with it, and its open cards are denied.
-    /// From now until the task ends, the permission mode no longer approves anything for it by itself (`specs/035` D-13).
-    pub fn mark_degraded(&self, task_id: &str) {
-        self.state.lock().unwrap().degraded.insert(task_id.to_string());
+    /// From now until the task ends, the permission mode no longer approves anything for mission `mission`'s task `task_id`
+    /// by itself (`specs/035` D-13). A call with no mission marks nothing (and [`Broker::need`] already asks for such a call).
+    pub fn mark_degraded(&self, mission: &str, task_id: &str) {
+        if mission.is_empty() {
+            return;
+        }
+        self.state.lock().unwrap().degraded.insert((mission.to_string(), task_id.to_string()));
     }
 
-    pub fn is_degraded(&self, task_id: &str) -> bool {
-        self.state.lock().unwrap().degraded.contains(task_id)
+    /// Whether mission `mission`'s task `task_id` runs on a weaker model. With no mission: true (nothing is approved for it automatically).
+    pub fn is_degraded(&self, mission: &str, task_id: &str) -> bool {
+        mission.is_empty() || self.state.lock().unwrap().degraded.contains(&(mission.to_string(), task_id.to_string()))
     }
 
-    pub fn end_task(&self, task_id: &str) {
+    /// Mission `mission`'s task `task_id` ended: its "allow similar" grants end with it, and its open cards are denied. Another
+    /// mission's task of the same id is untouched (`specs/138a` AC-17). A call with no mission is refused: it changes nothing
+    /// and returns false.
+    pub fn end_task(&self, mission: &str, task_id: &str) -> bool {
+        if mission.is_empty() {
+            return false;
+        }
         let mut st = self.state.lock().unwrap();
-        st.similar.retain(|(t, _, _, _)| t != task_id);
-        st.degraded.remove(task_id);
-        let ids: Vec<String> = st.pending.iter().filter(|(_, p)| p.req.task_id == task_id).map(|(k, _)| k.clone()).collect();
+        st.similar.retain(|(m, t, _, _, _)| !(m == mission && t == task_id));
+        st.degraded.remove(&(mission.to_string(), task_id.to_string()));
+        let ids: Vec<String> = st.pending.iter().filter(|(_, p)| p.req.mission_id == mission && p.req.task_id == task_id).map(|(k, _)| k.clone()).collect();
         for id in ids {
             if let Some(p) = st.pending.remove(&id) {
                 let r = Resolution::Denied { reason: "the task ended".into() };
@@ -441,6 +476,7 @@ impl Broker {
                 let _ = p.tx.send(r);
             }
         }
+        true
     }
 }
 
@@ -454,22 +490,22 @@ mod tests {
     }
 
     fn req(c: &Classified, task: &str, timeout: Duration) -> Request {
-        Request { approval_id: String::new(), task_id: task.into(), span_id: "sp1".into(), role: "architect".into(), tier: Tier::Amber, tool: c.tool.clone(), pattern: c.pattern.clone(), worktree: None, summary: c.summary.clone(), payload: c.payload.clone(), payload_blake3: String::new(), timeout, workspace: String::new() }
+        Request { approval_id: String::new(), mission_id: "m1".into(), task_id: task.into(), span_id: "sp1".into(), role: "architect".into(), tier: Tier::Amber, tool: c.tool.clone(), pattern: c.pattern.clone(), worktree: None, summary: c.summary.clone(), payload: c.payload.clone(), payload_blake3: String::new(), timeout, workspace: String::new() }
     }
 
     fn red(task: &str) -> Request {
-        Request { approval_id: String::new(), task_id: task.into(), span_id: "sp1".into(), role: "messenger".into(), tier: Tier::Red, tool: "gh_pr_create".into(), pattern: "gh_pr_create".into(), worktree: None, summary: "open a PR".into(), payload: json!({"title": "x"}), payload_blake3: String::new(), timeout: Duration::from_secs(60), workspace: String::new() }
+        Request { approval_id: String::new(), mission_id: "m1".into(), task_id: task.into(), span_id: "sp1".into(), role: "messenger".into(), tier: Tier::Red, tool: "gh_pr_create".into(), pattern: "gh_pr_create".into(), worktree: None, summary: "open a PR".into(), payload: json!({"title": "x"}), payload_blake3: String::new(), timeout: Duration::from_secs(60), workspace: String::new() }
     }
 
     #[test]
     fn green_never_asks_and_amber_asks_in_every_mode_that_does_not_cover_it() {
         let b = Broker::new("ap_");
         let note = classify("write_file", &json!({"path": "missions/m/n.md", "content": "x"})).unwrap();
-        assert_eq!(b.need("t1", None, &note), Need::No("green"));
+        assert_eq!(b.need("m1", "t1", None, &note), Need::No("green"));
         let spec = spec_write("x");
         for m in [Mode::Default, Mode::AcceptEdits, Mode::MissionAuto] {
             b.set_mode(m);
-            assert_eq!(b.need("t1", None, &spec), Need::Yes(Tier::Amber), "a draft spec outside the worktree asks in {:?}", m);
+            assert_eq!(b.need("m1", "t1", None, &spec), Need::Yes(Tier::Amber), "a draft spec outside the worktree asks in {:?}", m);
         }
         // Worktree edits and pinned installs (Step 3) follow the modes.
         let mut edit = spec.clone();
@@ -477,18 +513,18 @@ mod tests {
         let mut install = spec.clone();
         install.kind = ActionKind::PinnedDependencyInstall;
         b.set_mode(Mode::Default);
-        assert_eq!((b.need("t", None, &edit), b.need("t", None, &install)), (Need::Yes(Tier::Amber), Need::Yes(Tier::Amber)));
+        assert_eq!((b.need("m1", "t", None, &edit), b.need("m1", "t", None, &install)), (Need::Yes(Tier::Amber), Need::Yes(Tier::Amber)));
         b.set_mode(Mode::AcceptEdits);
-        assert_eq!((b.need("t", None, &edit), b.need("t", None, &install)), (Need::No("permission mode"), Need::Yes(Tier::Amber)));
+        assert_eq!((b.need("m1", "t", None, &edit), b.need("m1", "t", None, &install)), (Need::No("permission mode"), Need::Yes(Tier::Amber)));
         b.set_mode(Mode::MissionAuto);
-        assert_eq!((b.need("t", None, &edit), b.need("t", None, &install)), (Need::No("permission mode"), Need::No("permission mode")));
+        assert_eq!((b.need("m1", "t", None, &edit), b.need("m1", "t", None, &install)), (Need::No("permission mode"), Need::No("permission mode")));
         // specs/035 D-13: a task on a weaker model is approved by nothing but the operator, in every mode, until it ends.
-        b.mark_degraded("t");
-        assert!(b.is_degraded("t") && !b.is_degraded("other"));
-        assert_eq!((b.need("t", None, &edit), b.need("t", None, &install)), (Need::Yes(Tier::Amber), Need::Yes(Tier::Amber)));
-        assert_eq!(b.need("other", None, &edit), Need::No("permission mode"), "another task is unaffected");
-        b.end_task("t");
-        assert_eq!(b.need("t", None, &edit), Need::No("permission mode"), "the end of the task ends it");
+        b.mark_degraded("m1", "t");
+        assert!(b.is_degraded("m1", "t") && !b.is_degraded("m1", "other"));
+        assert_eq!((b.need("m1", "t", None, &edit), b.need("m1", "t", None, &install)), (Need::Yes(Tier::Amber), Need::Yes(Tier::Amber)));
+        assert_eq!(b.need("m1", "other", None, &edit), Need::No("permission mode"), "another task is unaffected");
+        b.end_task("m1", "t");
+        assert_eq!(b.need("m1", "t", None, &edit), Need::No("permission mode"), "the end of the task ends it");
         assert_eq!(Mode::parse("mission-auto"), Some(Mode::MissionAuto));
         assert_eq!(Mode::parse("optimistic"), None, "optimistic is chosen per build, never a permission mode (specs/015 §7)");
         assert_eq!(Mode::parse("yolo"), None);
@@ -678,14 +714,14 @@ mod tests {
         let w = b.request(req(&first, "t1", Duration::from_secs(60)));
         assert_eq!(b.resolve(&w.approval_id, &payload_blake3(&first.payload), Answer::AllowSimilar, "c").unwrap(), Resolution::Approved { similar: true });
         // Same tool and pattern, different content, same task: covered.
-        assert_eq!(b.need("t1", None, &spec_write("b")), Need::No("allowed similar earlier in this task"));
+        assert_eq!(b.need("m1", "t1", None, &spec_write("b")), Need::No("allowed similar earlier in this task"));
         // A different task, a different directory, or a different tool: asks.
-        assert_eq!(b.need("t2", None, &spec_write("b")), Need::Yes(Tier::Amber));
+        assert_eq!(b.need("m1", "t2", None, &spec_write("b")), Need::Yes(Tier::Amber));
         let other_dir = classify("write_file", &json!({"path": "context/domains/x.toml", "content": "b"})).unwrap();
-        assert_eq!(b.need("t1", None, &other_dir), Need::Yes(Tier::Amber));
-        assert_eq!(b.allow_similar(), vec![("t1".to_string(), "write_file".to_string(), "write_file specs/*".to_string())]);
-        b.end_task("t1");
-        assert_eq!(b.need("t1", None, &spec_write("b")), Need::Yes(Tier::Amber), "the grant ends with the task");
+        assert_eq!(b.need("m1", "t1", None, &other_dir), Need::Yes(Tier::Amber));
+        assert_eq!(b.allow_similar(), vec![("m1".to_string(), "t1".to_string(), "write_file".to_string(), "write_file specs/*".to_string())]);
+        b.end_task("m1", "t1");
+        assert_eq!(b.need("m1", "t1", None, &spec_write("b")), Need::Yes(Tier::Amber), "the grant ends with the task");
         assert!(b.allow_similar().is_empty());
     }
 
@@ -705,7 +741,7 @@ mod tests {
         let c = spec_write("x");
         let w1 = b.request(req(&c, "t1", Duration::from_secs(60)));
         let w2 = b.request(req(&c, "t2", Duration::from_secs(60)));
-        b.end_task("t1");
+        b.end_task("m1", "t1");
         assert_eq!(w1.wait().await, Resolution::Denied { reason: "the task ended".into() });
         assert_eq!(b.pending().len(), 1);
         drop(w2);
@@ -726,5 +762,90 @@ mod tests {
         let e = Resolution::Denied { reason: "too risky".into() }.event_payload("ap_1", "console-A");
         assert_eq!((e["resolution"].as_str(), e["reason"].as_str(), e["by"].as_str()), (Some("denied"), Some("too risky"), Some("console-A")));
         assert_eq!(Resolution::TimedOut.event_payload("ap_1", "timeout")["resolution"], "timed_out");
+    }
+
+    /// A card in mission `m` (`req` raises its cards in `m1`).
+    fn req_in(m: &str, c: &Classified, task: &str) -> Request {
+        Request { mission_id: m.into(), ..req(c, task, Duration::from_secs(60)) }
+    }
+
+    /// specs/138a AC-17: task ids are numbered per mission, so an "allow similar" grant for mission A's `t_0001` never answers mission
+    /// B's `t_0001`, and the card mission B raises stays open for the operator.
+    #[tokio::test]
+    async fn spec_138a_ac_17_allow_similar_in_one_mission_never_answers_another_missions_task() {
+        let b = Broker::new("ap_");
+        let first = spec_write("a");
+        let w = b.request(req_in("ma", &first, "t_0001"));
+        assert_eq!(b.resolve(&w.approval_id, &payload_blake3(&first.payload), Answer::AllowSimilar, "c").unwrap(), Resolution::Approved { similar: true });
+        assert_eq!(b.need("ma", "t_0001", None, &spec_write("b")), Need::No("allowed similar earlier in this task"), "the grant covers its own task");
+        assert_eq!(b.need("mb", "t_0001", None, &spec_write("b")), Need::Yes(Tier::Amber), "another mission's task of the same id asks");
+        let other = b.request(req_in("mb", &spec_write("b"), "t_0001"));
+        assert_eq!(b.get(&other.approval_id).map(|r| r.mission_id), Some("mb".to_string()), "mission B's card is raised and open");
+        assert_eq!(b.allow_similar(), vec![("ma".to_string(), "t_0001".to_string(), "write_file".to_string(), "write_file specs/*".to_string())], "the listing names the mission");
+        // Ending B's task leaves A's grant; ending A's ends it.
+        assert!(b.end_task("mb", "t_0001"));
+        assert_eq!(b.need("ma", "t_0001", None, &spec_write("c")), Need::No("allowed similar earlier in this task"));
+        assert!(b.end_task("ma", "t_0001"));
+        assert!(b.allow_similar().is_empty());
+    }
+
+    /// specs/138a AC-17: the degraded set is per (mission, task): mission A's `t_0001` on a weaker model leaves mission B's `t_0001` under
+    /// the permission mode, and ending B's task does not lift A's mark.
+    #[test]
+    fn spec_138a_ac_17_the_degraded_set_does_not_cross_missions() {
+        let b = Broker::new("ap_");
+        let mut edit = spec_write("x");
+        edit.kind = ActionKind::WorktreeEdit;
+        b.set_mode(Mode::AcceptEdits);
+        b.mark_degraded("ma", "t_0001");
+        assert!(b.is_degraded("ma", "t_0001") && !b.is_degraded("mb", "t_0001"));
+        assert_eq!(b.need("ma", "t_0001", None, &edit), Need::Yes(Tier::Amber), "the degraded task asks");
+        assert_eq!(b.need("mb", "t_0001", None, &edit), Need::No("permission mode"), "the other mission's task of the same id does not");
+        assert!(b.end_task("mb", "t_0001"));
+        assert!(b.is_degraded("ma", "t_0001"), "ending B's task leaves A's mark");
+        assert!(b.end_task("ma", "t_0001"));
+        assert!(!b.is_degraded("ma", "t_0001"));
+    }
+
+    /// specs/138a AC-17: `end_task` for mission A's `t_0001` denies A's open cards only; mission B's `t_0001` cards stay open.
+    #[tokio::test]
+    async fn spec_138a_ac_17_ending_one_missions_task_leaves_the_other_missions_cards_open() {
+        let b = Broker::new("ap_");
+        let c = spec_write("x");
+        let a = b.request(req_in("ma", &c, "t_0001"));
+        let bb = b.request(req_in("mb", &c, "t_0001"));
+        let b_id = bb.approval_id.clone();
+        assert!(b.end_task("ma", "t_0001"));
+        assert_eq!(a.wait().await, Resolution::Denied { reason: "the task ended".into() });
+        assert_eq!(b.pending().iter().map(|r| r.approval_id.clone()).collect::<Vec<_>>(), vec![b_id.clone()], "B's card is still open");
+        assert_eq!(b.resolve(&b_id, &payload_blake3(&c.payload), Answer::Allow, "c").unwrap(), Resolution::Approved { similar: false });
+        assert_eq!(bb.wait().await, Resolution::Approved { similar: false });
+    }
+
+    /// specs/138a AC-17: a call that names no mission is refused, never guessed. `need` asks (no mode, grant or session grant applies),
+    /// `request` denies the card without raising it, `end_task` changes nothing, and nothing is marked degraded.
+    #[tokio::test]
+    async fn spec_138a_ac_17_a_call_without_a_mission_is_refused() {
+        let b = Broker::new("ap_");
+        let first = spec_write("a");
+        let w = b.request(req_in("ma", &first, "t_0001"));
+        b.resolve(&w.approval_id, &payload_blake3(&first.payload), Answer::AllowSimilar, "c").unwrap();
+        let mut edit = spec_write("x");
+        edit.kind = ActionKind::WorktreeEdit;
+        b.set_mode(Mode::MissionAuto);
+        assert_eq!(b.need("", "t_0001", None, &spec_write("b")), Need::Yes(Tier::Amber), "a grant for the id in some mission is not applied");
+        assert_eq!(b.need("", "t_0001", None, &edit), Need::Yes(Tier::Amber), "nor the permission mode");
+        assert_eq!(b.need("", "t_0001", None, &classify("write_file", &json!({"path": "missions/m/n.md", "content": "x"})).unwrap()), Need::No("green"), "green still never asks");
+        let open = b.request(req_in("ma", &spec_write("c"), "t_0002"));
+        let none = b.request(req_in("", &spec_write("c"), "t_0002"));
+        let none_id = none.approval_id.clone();
+        assert_eq!(none.wait().await, Resolution::Denied { reason: NO_MISSION.into() });
+        assert!(b.get(&none_id).is_none(), "the card was never raised");
+        assert_eq!(b.resolved_by(&none_id).as_deref(), Some("daemon"));
+        assert!(!b.end_task("", "t_0002"), "end_task without a mission is refused");
+        assert!(b.get(&open.approval_id).is_some(), "and leaves every card open");
+        assert_eq!(b.allow_similar().len(), 1, "and every grant");
+        b.mark_degraded("", "t_0001");
+        assert!(!b.is_degraded("ma", "t_0001") && b.is_degraded("", "t_0001"), "nothing is marked; a missionless task counts as degraded");
     }
 }
