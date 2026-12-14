@@ -92,6 +92,11 @@ fn ask_page(call: &mut dyn FnMut(&str, serde_json::Value) -> Result<serde_json::
 /// What is printed for an answer that is not `--json`: the exit code, the page, and the lines for standard error. A page is called
 /// refreshed only when `--refresh` was asked and the daemon says it was not served from the cache; a refused or failed refresh says
 /// it was not refreshed and never shows a page.
+/// The outcomes of a page the writer wrote and the validator passed (`library::page_validate::Outcome`): the only ones a refresh that
+/// stored a fresh page answers with. `claims_only` is the fallback, `seed` is assembled from notes and never comes from a refresh, and an
+/// outcome this build does not know is never read as a refresh (review t_0010 P2 item 6).
+const STORED_PAGE_OUTCOMES: [&str; 2] = ["pass", "pass_contested"];
+
 fn answer_lines(r: &Result<serde_json::Value, String>, refresh: bool) -> (i32, Option<String>, Vec<String>) {
     match r {
         Ok(v) => {
@@ -102,7 +107,7 @@ fn answer_lines(r: &Result<serde_json::Value, String>, refresh: bool) -> (i32, O
                 (Some(true), true) => " · cached (not refreshed)",
                 (Some(true), false) => " · cached",
                 (Some(false), true) if v["outcome"] == "claims_only" => " · not refreshed (claims only)",
-                (Some(false), true) if v["outcome"].as_str().is_some_and(|o| !o.is_empty()) => " · refreshed",
+                (Some(false), true) if v["outcome"].as_str().is_some_and(|o| STORED_PAGE_OUTCOMES.contains(&o)) => " · refreshed",
                 (_, true) => " · not confirmed refreshed (the daemon's answer did not say)",
                 (_, false) => "",
             };
@@ -802,11 +807,11 @@ mod tests {
             self.asked.push((method.to_string(), params.clone()));
             let q = params["query"].as_str().unwrap_or("").to_string();
             match method {
-                "pages.search" => Ok(json!({"markdown": self.cache.get(&q).cloned().unwrap_or_default(), "path": "p.md", "outcome": "page", "cached": true, "notes": []})),
+                "pages.search" => Ok(json!({"markdown": self.cache.get(&q).cloned().unwrap_or_default(), "path": "p.md", "outcome": "pass", "cached": true, "notes": []})),
                 "pages.refresh" if self.refuse_refresh => Err("the daily budget for pages is spent".into()),
                 "pages.refresh" => {
                     self.cache.insert(q.clone(), format!("# {q} (fresh)\n"));
-                    Ok(json!({"markdown": self.cache[&q], "path": "p.md", "outcome": "page", "cached": false, "notes": []}))
+                    Ok(json!({"markdown": self.cache[&q], "path": "p.md", "outcome": "pass", "cached": false, "notes": []}))
                 }
                 _ => Err("unknown method".into()),
             }
@@ -821,14 +826,18 @@ mod tests {
             let (_, _, err) = answer_lines(&Ok(v), true);
             err.last().unwrap().clone()
         };
-        assert!(label(json!({"path": "p", "outcome": "page", "cached": false, "markdown": "m"})).ends_with(" · refreshed"));
+        for o in STORED_PAGE_OUTCOMES {
+            assert!(label(json!({"path": "p", "outcome": o, "cached": false, "markdown": "m"})).ends_with(" · refreshed"), "{o}");
+        }
         for v in [
-            json!({"path": "p", "outcome": "page", "markdown": "m"}),
-            json!({"path": "p", "outcome": "page", "cached": "false", "markdown": "m"}),
-            json!({"path": "p", "outcome": "page", "cached": 0, "markdown": "m"}),
+            json!({"path": "p", "outcome": "pass", "markdown": "m"}),
+            json!({"path": "p", "outcome": "pass", "cached": "false", "markdown": "m"}),
+            json!({"path": "p", "outcome": "pass", "cached": 0, "markdown": "m"}),
             json!({"path": "p", "cached": false, "markdown": "m"}),
             json!({"path": "p", "outcome": "claims_only", "cached": false, "markdown": "m"}),
-            json!({"path": "p", "outcome": "page", "cached": true, "markdown": "m"}),
+            json!({"path": "p", "outcome": "rewritten", "cached": false, "markdown": "m"}),
+            json!({"path": "p", "outcome": "seed", "cached": false, "markdown": "m"}),
+            json!({"path": "p", "outcome": "pass", "cached": true, "markdown": "m"}),
         ] {
             let l = label(v.clone());
             assert!(!l.ends_with(" · refreshed") && l.contains("not"), "{v}: {l}");
@@ -866,7 +875,7 @@ mod tests {
         let all = err.join("\n");
         assert!(all.contains("not refreshed") && all.contains("budget") && !all.replace("not refreshed", "").contains("refreshed"), "{all}");
         // A page the daemon still served from its cache is never labelled refreshed either.
-        let cached = Ok(json!({"markdown": "# q (cached)\n", "path": "p.md", "outcome": "page", "cached": true}));
+        let cached = Ok(json!({"markdown": "# q (cached)\n", "path": "p.md", "outcome": "pass", "cached": true}));
         let (_, _, err) = answer_lines(&cached, true);
         assert!(err.last().unwrap().ends_with("cached (not refreshed)"), "{err:?}");
     }
