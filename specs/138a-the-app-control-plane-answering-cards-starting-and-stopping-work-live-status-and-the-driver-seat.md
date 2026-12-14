@@ -4,7 +4,7 @@ title: "138a: The app control plane: answering cards, starting and stopping work
 author: architect
 timestamp: "2026-12-03T00:00:00Z"
 status: approved
-approved_by: "operator (2026-12-03); amendment 138a-A1 (§12): operator (2026-12-11); amendments 138a-A2 (§13) and 138a-A3 (§14): operator (2026-12-13)"   # "waive the council but run a panel review"; "decisions. 1: confirm both and for 2: merge as-is"; 138a-A1: "138a-A1 is approved as is 153"; 138a-A2/A3: "1186 and 1187 are approved, merge them."
+approved_by: "operator (2026-12-03); amendment 138a-A1 (§12): operator (2026-12-11); amendments 138a-A2 (§13) and 138a-A3 (§14): operator (2026-12-13); erratum E2 (§14.8): operator (2026-12-14)"   # "waive the council but run a panel review"; "decisions. 1: confirm both and for 2: merge as-is"; 138a-A1: "138a-A1 is approved as is 153"; 138a-A2/A3: "1186 and 1187 are approved, merge them."; erratum E2 (§14.8): "1214 and 1215 are approved as erratta specs"
 reviewed_by: []   # Panel t_0011 (host Panel of session host-0d4e33d74b032f73, 2026-12-03) read this text; its record is committed as missions/2026-12-03-app-control-plane-138a/councils/001-panel-review-of-spec-138a.md and its changes are applied (section 11). It is a single-family Panel (homogeneous, H-008) and says of itself that it does not count as an independent review, so the lint refuses it here and it is not cited (as specs 139 and 140 do). The operator waived the Council (OD-8: "waive the council but run a panel review").
 governed_by: "GOVERNANCE.md"
 review_rubric: "REVIEW.md"
@@ -596,7 +596,7 @@ Simpler alternative considered: memory only; rejected above.
 
 ### 14.8 Erratum 138a-E2 (2026-12-14): §13 and §14 as built
 
-**Status: draft.** Written by the architect on 2026-12-14 from what the builds of D3, D4, K1, K2 and three fixes (the per-mission task ids #1204, the approval broker #1208 and the turn label #1210) found, revised after a cross-family `red-team` read of the first draft (t_0013, Gemini, verdict *changes*). An erratum corrects wording and records decisions; it does not lower an acceptance criterion. Where the code falls short of a criterion, the item below is an **open deviation**: the criterion stands as written, stays unmet, and a fix is owed (listed at the end). Nothing here grants an act or a reader that §13 and §14 do not.
+**Status: approved** by the operator on 2026-12-14 (PR #1214), in their words: "1214 and 1215 are approved as erratta specs", recorded by the architect in the host session that holds the operator's turn (135 §20.3). Written by the architect on 2026-12-14 from what the builds of D3, D4, K1, K2 and three fixes (the per-mission task ids #1204, the approval broker #1208 and the turn label #1210) found, revised after a cross-family `red-team` read of the first draft (t_0013, Gemini, verdict *changes*). An erratum corrects wording and records decisions; it does not lower an acceptance criterion. Where the code falls short of a criterion, the item below is an **open deviation**: the criterion stands as written, stays unmet, and a fix is owed (listed at the end). Nothing here grants an act or a reader that §13 and §14 do not.
 
 **Corrections and decisions (§13, sending turns):**
 
