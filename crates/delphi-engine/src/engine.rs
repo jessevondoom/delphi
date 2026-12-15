@@ -250,7 +250,7 @@ impl Default for Settings {
             agy_gate_file: None,
             harness_token_cap: 500_000,
             harness_idle: Duration::from_secs(300),
-            harness_first_event: Duration::from_secs(90),
+            harness_first_event: Duration::from_secs(crate::harness_opts::FIRST_EVENT_DEFAULT_SECS),
             harness_claude: Default::default(),
             harness_agy: Default::default(),
             harness_codex: Default::default(),
@@ -307,7 +307,42 @@ impl Default for Settings {
     }
 }
 
+/// The first-event clock of a run whose idle clock is `idle` (`specs/089` §17 item 1, §19 item 3): `first_event` capped at `idle`; zero
+/// leaves only the idle clock.
+pub fn first_event_clock(first_event: Duration, idle: Duration) -> Duration {
+    if first_event.is_zero() {
+        idle
+    } else {
+        first_event.min(idle)
+    }
+}
+
+/// How long a seat waits at least (`specs/089` §19 item 4): `max(council_seat_timeout, I + 3·F + 60 s)`, where I is the largest idle
+/// clock among the harness endpoints the seat's family can route to and F is the first-event clock under I. The 3·F covers §17's two
+/// stalled attempts and the fallback run's first event. A seat with no harness endpoint (`idle` empty) keeps `council_seat_timeout`.
+pub fn seat_floor(council_seat_timeout: Duration, idle: Option<Duration>, first_event: Duration) -> Duration {
+    match idle {
+        None => council_seat_timeout,
+        Some(i) => council_seat_timeout.max(i + first_event_clock(first_event, i) * 3 + Duration::from_secs(60)),
+    }
+}
+
 impl Settings {
+    /// The idle clock of a run on `cli` (`specs/089` §19 item 2): the CLI's own `idle_secs`, else `harness_idle`.
+    pub fn idle_for(&self, cli: crate::harness::Cli) -> Duration {
+        self.harness_opts(cli).idle_secs.map_or(self.harness_idle, Duration::from_secs)
+    }
+
+    /// The `[harness.<cli>]` options of one CLI.
+    pub fn harness_opts(&self, cli: crate::harness::Cli) -> &crate::harness::Opts {
+        match cli {
+            crate::harness::Cli::Agy => &self.harness_agy,
+            crate::harness::Cli::Codex => &self.harness_codex,
+            crate::harness::Cli::Copilot => &self.harness_copilot,
+            crate::harness::Cli::Claude => &self.harness_claude,
+        }
+    }
+
     pub fn is_forbidden(&self, role: &str) -> bool {
         self.forbidden_agents.iter().any(|a| a == role)
     }

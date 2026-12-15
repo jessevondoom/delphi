@@ -676,10 +676,13 @@ default_peer_trust_ceiling = "federated_peer"
 # max_prompt_bytes = 150000            # (any [harness.*] block) the most bytes of prompt a seat is sent; over it, files given as pointers are shortened (specs/131)
 # path = "/opt/claude/bin/claude"      # (any [harness.*] block) where the CLI is installed; `delphi doctor` proposes it (specs/137)
 # native_sandbox = "unattended"        # (any [harness.*] block) the CLI's own sandbox for every seat but the interactive one; "always" or "never" (specs/137 §4.3)
+# idle_secs = 300                      # (any [harness.*] block) seconds the CLI may send no event before it is killed, 60 to 1800 (outside: clamped,
+#                                      # with a notice; 0 or not a whole number: the default, with a notice). Default 300; [harness.agy] 900, because
+#                                      # agy sends nothing between its first event and its answer. A seat's clock is raised to fit (specs/089 §19)
 # [harness]
 # connector_settle_secs = 10           # how long a span waits for the account's connectors to finish loading before its first turn
 # first_event_secs = 90                # a CLI run with no event at all by then is killed, tried once more, then moved to the family's next
-#                                      # endpoint in [access] order (specs/089 §17); 0: only the 300 s idle clock
+#                                      # endpoint in [access] order (specs/089 §17); never longer than the CLI's idle_secs; 0: only the idle clock
 
 # ── Connectors (specs/010). [connectors.*] is ratified like [access]. Delphi ships no client IDs: create an OAuth
 # client in your own Google Cloud project, then `delphi auth login google`, `delphi connectors test drive`,

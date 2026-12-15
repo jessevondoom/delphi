@@ -26,6 +26,8 @@ use std::path::{Component, Path, PathBuf};
 
 /// The spend limit for one harness span run on an API key when `[harness.claude] max_budget_usd` is not set.
 const DEFAULT_KEYED_SPAN_BUDGET_USD: f64 = 2.0;
+/// The event a run killed by its idle or first-event clock writes (`specs/089` §19 item 7).
+pub(crate) const IDLE_KILL_KIND: &str = "harness.idle_killed";
 
 /// `p` (absolute, or relative to `root`) resolved lexically and through symlinks, if it stays inside
 /// `root` and passes through no `.git` segment. New files resolve through their nearest existing parent.
@@ -1097,7 +1099,9 @@ impl Engine {
         let counts = prompt_counts(&launch.system_prompt, &launch.user_prompt, &sent);
         // A span of a help task has a lower cap (`specs/062` §6.5 item 4).
         let span_cap = self.span_token_cap(sc);
-        let mut started = json!({"native_sandbox": native_sandbox, "endpoint_id": ep.id, "tools": builtin, "native_tools": native_for_note, "bridge": bridge_defs.iter().map(|d| d.name.clone()).collect::<Vec<_>>(), "gated": gate_rx.is_some(), "approvals": if delegate { "delegate" } else { "delphi" }, "claudeai_connectors": launch.profile.claudeai_connectors, "cap_tokens": span_cap, "forge_read": sc.forge.as_ref().map(|f| f.read.clone())});
+        // `specs/089` §19 item 2: the run's own CLI's idle clock, else the engine's.
+        let idle = launch.opts.idle_secs.map_or(self.settings.harness_idle, std::time::Duration::from_secs);
+        let mut started = json!({"idle_secs": idle.as_secs(), "native_sandbox": native_sandbox, "endpoint_id": ep.id, "tools": builtin, "native_tools": native_for_note, "bridge": bridge_defs.iter().map(|d| d.name.clone()).collect::<Vec<_>>(), "gated": gate_rx.is_some(), "approvals": if delegate { "delegate" } else { "delphi" }, "claudeai_connectors": launch.profile.claudeai_connectors, "cap_tokens": span_cap, "forge_read": sc.forge.as_ref().map(|f| f.read.clone())});
         if let (Some(o), Some(c)) = (started.as_object_mut(), counts.as_object()) {
             o.extend(c.clone());
             o.insert("budget".into(), json!(budget));
@@ -1140,7 +1144,7 @@ impl Engine {
         let (mut any_tool, mut cli_error_seen) = (false, false);
         // Whether the CLI has sent any event yet: until it has, the shorter first-event clock applies (`specs/089` §17).
         let mut seen_event = false;
-        let first_event = Some(self.settings.harness_first_event).filter(|d| !d.is_zero()).map_or(self.settings.harness_idle, |d| d.min(self.settings.harness_idle));
+        let first_event = crate::engine::first_event_clock(self.settings.harness_first_event, idle);
         // The names of the tools the run called, for `harness.no_answer` (`specs/128` S2): names and counts only, never arguments or text.
         let mut tool_names: Vec<String> = Vec::new();
         // Calls the `agy` gate allowed: a toolless seat's gate allows none (`specs/089` §18 rule 2).
@@ -1203,7 +1207,7 @@ impl Engine {
                     }
                     continue;
                 }
-                ev = session.next(if seen_event || any_tool { self.settings.harness_idle } else { first_event }) => match ev {
+                ev = session.next(if seen_event || any_tool { idle } else { first_event }) => match ev {
                     Some(ev) => {
                         seen_event |= !matches!(ev, Event::Exit { .. });
                         ev
@@ -1514,6 +1518,12 @@ impl Engine {
             reservation_id: None,
         };
         let mut batch = vec![sc.agent_ev("agent.usage", payload.to_value(), ep, &launch.model), sc.agent_ev("harness.cost", cost_payload(cost, metered, vendor_meter), ep, &launch.model)];
+        // `specs/089` §19 item 7: an idle kill says which clock fired, the tokens metered, and how many stdout lines since the last event
+        // parsed to no event (whether the CLI printed anything while it was silent to Delphi). Counts only, never the lines.
+        if session.idle_killed() {
+            let clock = if seen_event || any_tool { idle } else { first_event };
+            batch.push(sc.agent_ev(IDLE_KILL_KIND, json!({"task_id": sc.task_id, "idle_secs": clock.as_secs(), "first_event": !seen_event && !any_tool, "metered": metered, "quiet_lines": session.quiet_lines()}), ep, &launch.model));
+        }
 
         // The seat receipt (`specs/091` SR-1): written here by the daemon from what the CLI reported, never from the model's text.
         {
@@ -1630,7 +1640,7 @@ impl Engine {
             // A spent quota is a decision (warn), anything else an error. The gate is the level of the record itself: at the default
             // level (`error`) a failure used to be skipped by a `warn` check, so its stderr tail was never written (`specs/128` S2).
             if delphi_core::elog::enabled(failure_log_level(exhaustion.is_some())) {
-                let ctx = json!({"mission": sc.m.id, "task": sc.task_id, "span": sc.span_id, "harness": launch.program, "model": launch.model, "exit_code": exit_code, "stderr_tail": session.stderr_tail().await, "reason": if retryable { "retryable" } else { "final" }, "kind": format!("{:?}", fail_kind)});
+                let ctx = json!({"mission": sc.m.id, "task": sc.task_id, "span": sc.span_id, "harness": launch.program, "model": launch.model, "exit_code": exit_code, "quiet_lines": session.quiet_lines(), "stderr_tail": session.stderr_tail().await, "reason": if retryable { "retryable" } else { "final" }, "kind": format!("{:?}", fail_kind)});
                 if exhaustion.is_some() {
                     delphi_core::elog::warn("harness", "harness_exhausted", &reason, ctx);
                 } else {
@@ -3411,6 +3421,67 @@ echo '{"event":"result","result":{"status":"SUCCESS","response":"a good answer",
         f
     }
 
+    /// An agy stand-in that counts its starts, prints its first event and one line that is no event, is silent for `silent` seconds, then
+    /// answers (`specs/089` §19: agy sends nothing between its first event and its answer).
+    fn thinking_agy(dir: &std::path::Path, count: &std::path::Path, silent: u32) -> String {
+        fake_cli(
+            dir,
+            &format!(
+                "n=$(cat '{c}' 2>/dev/null || echo 0)\necho $((n+1)) > '{c}'\necho '{{\"event\":\"init\",\"init\":{{}}}}'\necho 'thinking, not an event'\nsleep {silent}\necho '{{\"event\":\"result\",\"result\":{{\"status\":\"SUCCESS\",\"response\":\"a good answer\",\"usage\":{{\"input_tokens\":20,\"output_tokens\":4}}}}}}'",
+                c = count.display()
+            ),
+        )
+    }
+
+    /// A fixture whose only gemini endpoint is agy, with agy's idle clock and the seat's clock set directly, in seconds (`specs/089` §19
+    /// test contract: real time, seconds-long clocks, never tokio's paused time with a real child).
+    fn idle_fx(prog: String, idle_secs: u64, seat: Duration) -> Fx {
+        let f = setup_with_exec(vec![], 5.0, |s| { s.agy_program = prog; s.harness_agy.idle_secs = Some(idle_secs); s.council_seat_timeout = seat; }, |c| c.sandbox = crate::exec::SandboxMode::Off);
+        crate::worktree::tests::init_repo(&f.root.join("proj"), &f.root.join("git-home"));
+        use_agy_only(&f);
+        f
+    }
+
+    /// specs/089 AC-1 (the wiring): with agy's `idle_secs` at 3 s, a stand-in that prints one event, is silent for 2 s and answers is not
+    /// killed, and `harness.started` says 3. The same stand-in with 1 s is killed at about 1 s: `harness.idle_killed` names the clock, the
+    /// tokens metered (0) and `quiet_lines`, the one line it printed that was no event (§19 item 7).
+    #[tokio::test]
+    async fn spec_089_ac1_agys_own_idle_clock_lets_a_silent_think_finish_and_kills_past_it() {
+        let scripts = tempfile::tempdir().unwrap();
+        let count = scripts.path().join("count");
+        let f = idle_fx(thinking_agy(scripts.path(), &count, 2), 3, Duration::from_secs(600));
+        let s = seat(&f).await;
+        assert!(matches!(&s, crate::council::Stance::Said(t) if t.contains("a good answer")), "{s:?}");
+        assert_eq!(events_of(&f, "harness.started")[0].payload["idle_secs"], 3);
+        assert!(events_of(&f, IDLE_KILL_KIND).is_empty());
+
+        let scripts = tempfile::tempdir().unwrap();
+        let count = scripts.path().join("count");
+        let f = idle_fx(thinking_agy(scripts.path(), &count, 30), 1, Duration::from_secs(600));
+        let t0 = std::time::Instant::now();
+        let s = seat(&f).await;
+        assert!(matches!(&s, crate::council::Stance::Abstained(r) if r.contains("stopped responding")), "{s:?}");
+        assert!(t0.elapsed() < Duration::from_secs(20), "killed by the 1 s clock, not the 30 s think: {:?}", t0.elapsed());
+        let kill = &events_of(&f, IDLE_KILL_KIND)[0].payload;
+        assert_eq!((kill["idle_secs"].as_u64(), kill["first_event"].as_bool(), kill["metered"].as_u64(), kill["quiet_lines"].as_u64()), (Some(1), Some(false), Some(0), Some(1)), "{kill}");
+        assert_eq!(events_of(&f, "harness.started")[0].payload["idle_secs"], 1);
+    }
+
+    /// specs/089 AC-4 (the wiring): with `council_seat_timeout` at 1 s and agy's idle clock at 3 s, a stand-in silent for 2 s after its
+    /// first event answers: the seat waits for its floor (3 + 3·3 + 60 s), not 1 s. A family with no harness endpoint keeps 1 s.
+    #[tokio::test]
+    async fn spec_089_ac4_a_seat_waits_past_its_short_clock_for_the_runs_own_idle_clock() {
+        let scripts = tempfile::tempdir().unwrap();
+        let count = scripts.path().join("count");
+        let f = idle_fx(thinking_agy(scripts.path(), &count, 2), 3, Duration::from_secs(1));
+        assert_eq!(f.engine.seat_wait(Some("gemini"), Duration::from_secs(1)), Duration::from_secs(72));
+        assert_eq!(f.engine.seat_wait(Some("claude"), Duration::from_secs(1)), Duration::from_secs(1), "no harness endpoint for claude here");
+        assert_eq!(f.engine.seat_wait(None, Duration::from_secs(1)), Duration::from_secs(1));
+        let s = seat(&f).await;
+        assert!(matches!(&s, crate::council::Stance::Said(t) if t.contains("a good answer")), "it did not abstain at 1 s: {s:?}");
+        assert_eq!(starts(&count), 1);
+    }
+
     /// P0 (2026-11-08): a tool-less agy span had no Delphi tool, so no bridge and no hook was written and its own shell and file
     /// tools were open. It now always has the gate, which allows nothing; the receipt shows what the gate allowed.
     #[tokio::test]
@@ -3764,8 +3835,19 @@ echo '{"event":"result","result":{"status":"SUCCESS","response":"a good answer",
     async fn an_empty_finish_is_not_retried_with_less_than_the_minimum_time_left() {
         let scripts = tempfile::tempdir().unwrap();
         let count = scripts.path().join("count");
-        let f = retry_fx(flaky_agy(scripts.path(), &count, 5, AGY_EMPTY_FINISH), Duration::from_secs(5));
-        assert!(matches!(seat_r2(&f).await, crate::council::Stance::Abstained(_)));
+        // The seat's clock can no longer be set below its run's own clocks (`specs/089` §19 item 4), so the stand-in holds its empty
+        // finish until the test has moved the seat's deadline to one second from now, as the CLI-error case does.
+        let gate = scripts.path().join("gate");
+        let held = format!("while [ ! -e '{g}' ]; do sleep 0.05; done\n{AGY_EMPTY_FINISH}", g = gate.display());
+        let f = retry_fx(flaky_agy(scripts.path(), &count, 5, &held), Duration::from_secs(600));
+        let little_time_left = async {
+            wait_for_file(&count).await;
+            let soon = std::time::Instant::now() + Duration::from_secs(1);
+            f.engine.seat_deadlines.lock().unwrap().values_mut().for_each(|d| *d = soon);
+            fs::write(&gate, "").unwrap();
+        };
+        let (s, ()) = tokio::join!(seat_r2(&f), little_time_left);
+        assert!(matches!(s, crate::council::Stance::Abstained(_)));
         assert_eq!((starts(&count), events_of(&f, "harness.retry").len()), (1, 0));
     }
 
@@ -3884,23 +3966,9 @@ echo '{"event":"result","result":{"status":"SUCCESS","response":"","usage":{"inp
         assert!(matches!(seat(&f).await, crate::council::Stance::Abstained(r) if r.contains("changed a project checkout")));
         assert_eq!((starts(&count), events_of(&f, "harness.retry").len()), (1, 0), "guard");
 
-        // A timeout. The seat's clock is not left to race the stand-in's start (spec 125 R10: two seconds of real time ran out before a
-        // loaded machine had started it, and the start count read 0): once the stand-in has started and gone quiet, tokio's clock is
-        // paused, and with nothing else to do the runtime jumps it to the seat's deadline. The seat's clock is shorter than the
-        // first-event clock (90 seconds by default), so it is the seat's clock that ends the run, as before.
-        let scripts = tempfile::tempdir().unwrap();
-        let count = scripts.path().join("count");
-        let quiet = scripts.path().join("quiet");
-        let prog = fake_cli(scripts.path(), &format!("n=$(cat '{c}' 2>/dev/null || echo 0)\necho $((n+1)) > '{c}'\n: > '{q}'\nsleep 600", c = count.display(), q = quiet.display()));
-        let f = retry_fx(prog, Duration::from_secs(60));
-        let pause_once_quiet = async {
-            wait_for_file(&quiet).await;
-            tokio::time::pause();
-        };
-        let (s, ()) = tokio::join!(seat(&f), pause_once_quiet);
-        tokio::time::resume();
-        assert!(matches!(&s, crate::council::Stance::Abstained(r) if r.contains("no answer within 60s")), "{s:?}");
-        assert_eq!((starts(&count), events_of(&f, "harness.retry").len()), (1, 0), "timeout");
+        // A seat whose own clock ran out is not retried: the timeout drops the run's future, so nothing is left to retry. Its sub-test
+        // here (a seat clock of 60 s, shorter than the first-event clock) no longer holds: `specs/089` §19 item 4 raises a harness seat's
+        // clock above its run's own clocks. `seat_clock_is_floored_above_the_runs_own_idle_clock` covers the floor.
 
         // A CLI error with less than the minimum time left on the seat's clock. The stand-in holds its error until the test has moved
         // the seat's deadline to one second from now (spec 125 R10: a five-second seat clock also ran out before a loaded machine

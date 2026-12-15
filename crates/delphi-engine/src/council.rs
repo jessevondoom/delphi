@@ -1448,11 +1448,22 @@ impl Engine {
         self.run_seat(m, task_id, h, slices, schema, timeout).await
     }
 
+    /// The clock a seat of `family` runs under (`specs/089` §19 item 4): [`crate::engine::seat_floor`] over the largest idle clock among
+    /// the harness endpoints the family can route to. A family with no harness endpoint, or none named, keeps `timeout`.
+    pub(crate) fn seat_wait(&self, family: Option<&str>, timeout: Duration) -> Duration {
+        let Some(family) = family else { return timeout };
+        let idle = self.cfg.get().endpoints_for(family).iter().filter_map(|e| e.harness.as_deref().and_then(crate::harness::Cli::from_harness)).map(|c| self.settings.idle_for(c)).max();
+        crate::engine::seat_floor(timeout, idle, self.settings.harness_first_event)
+    }
+
     /// Run one seat's span under a timeout. A seat that fails, escalates or times out abstains; it never
     /// blocks the others.
     pub(crate) async fn run_seat(self: &Arc<Self>, m: &Arc<MissionState>, task_id: &str, h: HandoffEnvelope, slices: Vec<ContextSlice>, schema: Option<String>, timeout: Duration) -> Stance {
         let handoff_id = h.handoff_id.clone();
         let (role, family) = (h.target_agent.clone(), h.routing_directive.model_family.clone());
+        // `specs/089` §19 item 4: never shorter than the seat's own harness clocks, so a silent think the idle clock allows is not
+        // cut by the seat's clock first.
+        let timeout = self.seat_wait(family.as_deref(), timeout);
         if let Some(s) = schema {
             self.schemas.lock().unwrap().insert(handoff_id.clone(), s);
         }
