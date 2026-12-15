@@ -182,3 +182,19 @@ async fn spec_058_ac_a12_4_without_a_zero_tool_mode_nothing_is_read() {
     f.engine.cfg.set(delphi_adapter::config::Config::parse(&with_token).unwrap());
     assert!(f.engine.talk_only_route().is_err(), "`off` holds");
 }
+
+/// spec 058 AC-A12-4, budget: a reader's call the provider answered with nothing usable still ran, so its whole reservation is
+/// charged (usage unknown, `estimated`), never released as if no call was made; the acting turn is told nothing was read.
+#[tokio::test(flavor = "multi_thread")]
+async fn spec_058_ac_a12_4_an_empty_answer_is_charged_its_reservation() {
+    let _one = one_at_a_time().await;
+    let id = note_id();
+    let f = setup(vec![Step::tool("r1", crate::talk_only::READ_TOOL, json!({"ids": [id], "question": "q"})), Step::text(""), Step::text("Done.")], 5.0, |_| {});
+    untrusted_page(&f);
+    let _ = f.engine.run_task_attended(&f.m, f.m.next_task_id(), "orchestrator", "what does the osprey nest survey vendor say").await;
+    let reader = events_of(&f, "talk_only.started").pop().expect("the reader ran").span_id.unwrap();
+    let reserve = events_of(&f, "budget.reserve").into_iter().find(|e| e.span_id.as_deref() == Some(reader.as_str())).expect("its call was reserved");
+    let usage = events_of(&f, "agent.usage").into_iter().find(|e| e.payload["reservation_id"] == reserve.payload["reservation_id"]).expect("and charged");
+    assert_eq!((usage.payload["outcome"].as_str(), usage.payload["usage_source"].as_str()), (Some("error"), Some("estimated")), "{}", usage.payload);
+    assert!(!events_of(&f, "budget.release").iter().any(|e| e.payload["reservation_id"] == reserve.payload["reservation_id"]));
+}

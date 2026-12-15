@@ -123,22 +123,28 @@ impl Scope {
     }
 }
 
-/// The execute scopes that reach past what a tainted span may do (OD-4).
-const ACTING_EXECUTE: [&str; 7] = ["shell-worktree-scoped", "cli-harness-delegate", "git-worktree", "test-runner", "agent-dispatch", "settings", "propose-admin-action"];
+/// The execute scopes that only read or ask (OD-4): a role holding nothing else may start below the threshold without a card. Any
+/// scope not on this list, a new one included, counts as acting, so an unknown grant asks.
+const READING_EXECUTE: [&str; 10] = ["ast-search", "daemon-fetch", "dependency-auditor", "inspect-system", "kb-search", "org-context", "repo-mapper", "scoped-web-verify", "web-search", "timers"];
 
-/// The scope of a role, from its manifest: a write in a worktree or in `skills/` (host-run scripts), or any of [`ACTING_EXECUTE`],
-/// acts; anything else reads.
+/// Where a role may write and still count as reading (OD-4): taint-marked local notes and drafts under `missions/` and `context/`.
+/// Any other write (a worktree, `skills/`, `specs/` or a path not listed) acts.
+const NOTE_WRITES: [&str; 2] = ["missions/", "context/"];
+
+/// The scope of a role, from its manifest: it reads only when every write is a local note or draft ([`NOTE_WRITES`]) and every
+/// execute scope only reads ([`READING_EXECUTE`]); anything else acts.
 pub fn scope_of(m: &AgentManifest) -> Scope {
     scope_from(&m.write, &m.execute)
 }
 
 /// [`scope_of`] from a role's write globs and execute scopes.
 pub fn scope_from(write: &[String], execute: &[String]) -> Scope {
-    let writes_out = write.iter().any(|g| g.starts_with("@worktree/") || g.starts_with("skills/"));
-    if writes_out || execute.iter().any(|e| ACTING_EXECUTE.contains(&e.as_str())) {
-        Scope::Acts
-    } else {
+    let notes_only = write.iter().all(|g| NOTE_WRITES.iter().any(|n| g.starts_with(n)) && !g.contains(".."));
+    let reads_only = execute.iter().all(|e| READING_EXECUTE.contains(&e.as_str()));
+    if notes_only && reads_only {
         Scope::Reads
+    } else {
+        Scope::Acts
     }
 }
 
@@ -493,6 +499,15 @@ impl Engine {
         if let Some((rid, amount, price)) = reserved {
             let e = match &got {
                 Ok(w) => ev("agent.usage", w.usage.clone().unwrap_or_default().to_payload_for(delphi_adapter::provider_for(&ep), Some(&price), amount as f64 / 1e6, Some(rid), "ok", "reported").to_value()),
+                // A provider that answered with nothing usable still ran the call: its usage is unknown, so the whole reservation is
+                // charged, as for a call a restart interrupted. A call that was never made, or failed before an answer, is released.
+                Err(e) if e.cause() == crate::daemon_notice::Cause::Empty => {
+                    let usage = delphi_core::usage::UsagePayload {
+                        provider: delphi_adapter::provider_for(&ep).into(), input_tokens: 0, cache_read_tokens: 0, cache_write_tokens: 0, output_tokens: 0, thinking_tokens: 0,
+                        cost_usd: amount as f64 / 1e6, reserved_usd: amount as f64 / 1e6, usage_source: "estimated".into(), cost_model: "metered".into(), outcome: "error".into(), reservation_id: Some(rid),
+                    };
+                    ev("agent.usage", usage.to_value())
+                }
                 Err(e) => ev("budget.release", json!({"reservation_id": rid, "reason": e.cause().code()})),
             };
             m.append(e).await.map_err(|e| e.to_string())?;
@@ -539,6 +554,16 @@ mod tests {
         assert_eq!(m(&["skills/custom/**/scripts/**"], &[]), Scope::Acts);
         assert_eq!(m(&["missions/**/research/**"], &["shell-worktree-scoped"]), Scope::Acts);
         assert_eq!(m(&["missions/**"], &["agent-dispatch"]), Scope::Acts);
+        // An unknown grant, or a write outside local notes and drafts, asks: the list is of what reads, not of what acts.
+        assert_eq!(m(&[], &["a-new-scope"]), Scope::Acts);
+        assert_eq!(m(&["specs/**"], &[]), Scope::Acts);
+        assert_eq!(m(&["missions/../.github/**"], &[]), Scope::Acts);
+        // Every shipped role is classified, and only the roles that act need a card.
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../agents");
+        let mut roles: Vec<String> = std::fs::read_dir(&dir).unwrap().flatten().map(|e| e.file_name().to_string_lossy().into_owned()).filter(|r| dir.join(r).join("AGENT.md").exists()).collect();
+        roles.sort();
+        let acts: Vec<&str> = roles.iter().filter(|r| scope_of(&AgentManifest::parse(&std::fs::read_to_string(dir.join(r.as_str()).join("AGENT.md")).unwrap()).unwrap()) == Scope::Acts).map(String::as_str).collect();
+        assert_eq!(acts, ["administrator", "architect", "builder", "investigator", "orchestrator", "writer"], "{acts:?}");
     }
 
     /// spec 058 AC-A12-5 (§24.8 P0-2(b)): below the threshold the child is given the operator's words as its instruction and the
