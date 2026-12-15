@@ -739,7 +739,7 @@ None open. The operator answered on 2026-12-04, verbatim: "1. yes please. 2. 2. 
 - **R2. Retrieval on every turn, across every store (G1).**
   - Each turn retrieves, ranked by the existing hybrid search with its keyword fallback inside the 800 ms deadline, from:
     - ratified home and project memory;
-    - project notes, including `memory/provisional/` and `staged/` (at most 2 provisional passages a turn, spec 116 §4.3);
+    - project notes, including `memory/provisional/` and `staged/` (at most 2 provisional passages a turn, spec 116 §4, item 3);
     - library claims;
     - digests of earlier sessions and handoffs.
   - At most two passages per document, and a passage budget (about 8,000 characters, configurable).
