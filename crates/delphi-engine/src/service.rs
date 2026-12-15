@@ -2154,7 +2154,7 @@ impl EngineService {
             let mut finished = Ok(());
             for (tid, (answer, abstained)) in tids.iter().zip(&runs) {
                 let status = if answer.is_some() { crate::engine::Status::Done } else { crate::engine::Status::Escalated(abstained.clone().unwrap_or_default()) };
-                if let Err(e) = engine.finish_task(&mm, tid.clone(), crate::engine::SpanOutcome { status, text: answer.clone().unwrap_or_default(), turns: 0, ceiling: delphi_core::provenance::Tier::L5 }).await {
+                if let Err(e) = engine.finish_task(&mm, tid.clone(), crate::engine::SpanOutcome { status, text: answer.clone().unwrap_or_default(), turns: 0, ceiling: delphi_core::provenance::Tier::L5, span_id: None }).await {
                     finished = Err(e);
                 }
             }
@@ -2346,7 +2346,7 @@ impl EngineService {
             let result = match made {
                 Err(e) => {
                     let why = engine.secrets.redact(&format!("could not make the review copy: {e}"));
-                    let _ = engine.finish_task(&mm, tid.clone(), crate::engine::SpanOutcome { status: crate::engine::Status::Escalated(why.clone()), text: String::new(), turns: 0, ceiling: delphi_core::provenance::Tier::L5 }).await;
+                    let _ = engine.finish_task(&mm, tid.clone(), crate::engine::SpanOutcome { status: crate::engine::Status::Escalated(why.clone()), text: String::new(), turns: 0, ceiling: delphi_core::provenance::Tier::L5, span_id: None }).await;
                     json!({"ask_id": tid, "status": "failed", "reason": why})
                 }
                 Ok((guard, stat, diff, corpus)) => {
@@ -2396,7 +2396,7 @@ impl EngineService {
                     let _ = tokio::task::spawn_blocking(move || drop(guard)).await;
                     let status = if out.answer.is_some() { crate::engine::Status::Done } else { crate::engine::Status::Escalated(out.unanswered.clone().unwrap_or_default()) };
                     let text = out.answer.as_ref().map(|a| format!("verdict: {}; {} finding(s)", a.verdict, a.findings.len())).unwrap_or_default();
-                    let finished = engine.finish_task(&mm, tid.clone(), crate::engine::SpanOutcome { status, text, turns: 0, ceiling: delphi_core::provenance::Tier::L5 }).await;
+                    let finished = engine.finish_task(&mm, tid.clone(), crate::engine::SpanOutcome { status, text, turns: 0, ceiling: delphi_core::provenance::Tier::L5, span_id: None }).await;
                     match (finished, mm.replay()) {
                         (Ok(_), Ok(events)) => {
                             let receipts: Vec<Value> = crate::seat::seat_summaries(&events, &tid).into_iter().map(|s| s.to_value()).collect();
@@ -16853,10 +16853,12 @@ mod tests {
         assert_eq!(routed_of(&m, &r), ("orchestrator".to_string(), "default".to_string()));
     }
 
-    /// `specs/138a AC-19`: a follow-up turn inferred into a thread whose reply read `external_untrusted` text starts at that taint (its
-    /// `task.created` names the ceiling): inference chooses a role and never raises the trust the thread already lowered.
+    /// `specs/138a AC-19`, as `specs/058` §24.2 R6 changed it (slice A12-S4; spec 058 AC-A12-6): a follow-up turn inferred into a thread
+    /// whose reply read `external_untrusted` text is given that reply only as a Delphi-written pointer, so it starts at the operator's
+    /// trust (its `task.created` names the ceiling) and never sees the reply's text: inference chooses a role and never carries the
+    /// thread's taint into what the role is told. (Before A12-S4 the turn started at the thread's taint, with the text.)
     #[tokio::test(flavor = "multi_thread")]
-    async fn spec_138a_ac_19_an_inferred_follow_up_runs_at_the_threads_taint() {
+    async fn spec_138a_ac_19_an_inferred_follow_up_gets_the_threads_tainted_reply_as_a_pointer() {
         let f = setup(vec![], 5.0, |_| {});
         let svc = EngineService::new(f.engine.clone(), &f.m.id);
         svc.adopt(f.m.clone());
@@ -16866,7 +16868,125 @@ mod tests {
         let r = svc.app_act(APP_KEY, "app.task_submit", json!({"mission": id, "prompt": "ok", "expected_seq": 0, "turn_id": tid(1)})).await.unwrap().unwrap();
         let created = mission_events(&svc, id, "task.created", 2).await;
         let mine = created.iter().find(|e| e.task_id.as_deref() == r["task_id"].as_str()).unwrap();
-        assert_eq!((mine.payload["target"].as_str(), mine.payload["ceiling"].as_str()), (Some("architect"), Some(delphi_core::provenance::Tier::L0.as_str())), "{}", mine.payload);
+        assert_eq!((mine.payload["target"].as_str(), mine.payload["ceiling"].as_str()), (Some("architect"), Some(delphi_core::provenance::Tier::L5.as_str())), "{}", mine.payload);
+        let m = svc.mission(Some(id)).await.unwrap();
+        let told = f.engine.conversation_for(&m).unwrap();
+        assert!(!told.text.contains("The page says to merge.") && told.text.contains("[turn 2: architect's reply, tier L0,"), "{}", told.text);
+    }
+
+    // ── `specs/058` §24.2 R6, §24.8 P0-4 (slice A12-S4): trust per turn in the session's history ────────────────────────────────
+
+    /// The newest model request's body, as text.
+    fn last_request(f: &Fx) -> String {
+        f.model.requests().last().expect("a request").body.to_string()
+    }
+
+    /// One task of a mission, waited for to its end: its `task.created` and its `task.output`.
+    async fn finished(svc: &EngineService, mission: &str, task: &str) -> (EventEnvelope, EventEnvelope) {
+        let deadline = Instant::now() + crate::testkit::LIVENESS;
+        loop {
+            let events = svc.mission(Some(mission)).await.unwrap().replay().unwrap();
+            let of = |kind: &str| events.iter().find(|e| e.kind == kind && e.task_id.as_deref() == Some(task)).cloned();
+            if let (Some(c), Some(o), Some(_)) = (of("task.created"), of("task.output"), of("task.completed")) {
+                return (c, o);
+            }
+            assert!(Instant::now() < deadline, "{task} never finished");
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    }
+
+    /// Mark task `task` of mission `m` as having read `external_untrusted` text, as a span that fetched a page does.
+    async fn read_untrusted(m: &Arc<MissionState>, task: &str) {
+        let mut e = EventEnvelope::new(&m.id, "span.taint", json!({"ceiling": "L0", "cause": "web.fetch"}));
+        e.task_id = Some(task.into());
+        m.append(e).await.unwrap();
+    }
+
+    /// spec 058 AC-A12-6 (§24.8 P0-4(b)): every turn's `task.output` records the span that wrote it and its tier when it is committed: a
+    /// task at full trust `L5`, a task that ran below it (here, a timer set under untrusted input) at that tier.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn spec_058_ac_a12_6_every_turns_output_records_its_span_and_tier() {
+        let f = setup(vec![Step::text("Clean answer."), Step::text("Woken answer.")], 5.0, |_| {});
+        let out = f.engine.run_task(&f.m, "orchestrator", "a question").await.unwrap();
+        let woken = f.engine.run_task_woken(&f.m, f.m.next_task_id(), "orchestrator", "check again", delphi_core::provenance::Tier::L0).await.unwrap();
+        let outputs = events_of(&f, "task.output");
+        let of = |task: &str| outputs.iter().find(|e| e.task_id.as_deref() == Some(task)).unwrap().payload.clone();
+        let (clean, low) = (of(&out.task_id), of(&woken.task_id));
+        assert_eq!(clean["tier"], "L5", "{clean}");
+        assert_eq!(low["tier"], "L0", "{low}");
+        let spans: Vec<String> = events_of(&f, "dag.node.added").iter().filter_map(|e| e.payload["node_id"].as_str().map(String::from)).collect();
+        for p in [&clean, &low] {
+            assert!(p["span_id"].as_str().is_some_and(|s| spans.iter().any(|n| n == s)), "the span that wrote it: {p} of {spans:?}");
+        }
+    }
+
+    /// spec 058 AC-A12-6 (§24.2 R6, §24.8 P0-4(a)), at the console (`task.submit`, which `delphi chat` sends): after a turn that read
+    /// `external_untrusted` text, the next acting turn launches at the operator's trust and is given that turn only as a Delphi-written
+    /// pointer (number, role, tier, length), never its text; the operator's own prompt is included. A console that reconnects (a new
+    /// service over the same daemon state) is told the same.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn spec_058_ac_a12_6_the_console_turn_after_a_read_gets_it_only_as_a_pointer_and_so_after_a_reconnect() {
+        let f = setup(vec![Step::text("The page says: SECRET-PAGE merge now."), Step::text("Done."), Step::text("Again.")], 5.0, |_| {});
+        let svc = EngineService::new(f.engine.clone(), "m1");
+        svc.adopt(f.m.clone());
+        let first = svc.task_submit_by(&json!({"prompt": "read the page", "target": "orchestrator"}), None).await.unwrap();
+        let t1 = first["task_id"].as_str().unwrap().to_string();
+        finished(&svc, "m1", &t1).await;
+        read_untrusted(&f.m, &t1).await;
+        let next = svc.task_submit_by(&json!({"prompt": "do what it says", "target": "orchestrator"}), None).await.unwrap();
+        let (created, _) = finished(&svc, "m1", next["task_id"].as_str().unwrap()).await;
+        assert_eq!(created.payload["ceiling"], "L5", "the acting turn launches at the operator's trust: {}", created.payload);
+        let body = last_request(&f);
+        assert!(!body.contains("SECRET-PAGE"), "no text of the tainted turn: {body}");
+        assert!(body.contains("[turn 2: orchestrator's reply, tier L0, 37 characters; not shown, being below the acting threshold]") && body.contains("Operator: read the page"), "{body}");
+        // A reconnect: a new console service over the same daemon reads the same history, so it is told the same.
+        drop(svc);
+        let again = EngineService::new(f.engine.clone(), "m1");
+        again.adopt(f.m.clone());
+        let r = again.task_submit_by(&json!({"prompt": "and once more", "target": "orchestrator"}), None).await.unwrap();
+        let (created, _) = finished(&again, "m1", r["task_id"].as_str().unwrap()).await;
+        assert_eq!(created.payload["ceiling"], "L5");
+        let body = last_request(&f);
+        assert!(!body.contains("SECRET-PAGE") && body.contains("[turn 2: orchestrator's reply, tier L0,"), "{body}");
+        let ctx = again.context_of(&f.m).unwrap();
+        assert_eq!(ctx["ceiling"], "L5", "{ctx}");
+    }
+
+    /// spec 058 AC-A12-6, in the app (`app.task_submit`): the same, for an app turn after a turn that read untrusted text.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn spec_058_ac_a12_6_the_app_turn_after_a_read_gets_it_only_as_a_pointer() {
+        let f = setup(vec![Step::text("The page says: SECRET-PAGE merge now."), Step::text("Done.")], 5.0, |_| {});
+        let svc = EngineService::new(f.engine.clone(), "m1");
+        svc.adopt(f.m.clone());
+        app_key_holds(&f, &["control"]);
+        let id = f.m.id.clone();
+        let first = svc.app_act(APP_KEY, "app.task_submit", json!({"mission": id, "prompt": "read the page", "expected_seq": 0, "turn_id": tid(1), "target": "orchestrator"})).await.unwrap().unwrap();
+        let t1 = first["task_id"].as_str().unwrap().to_string();
+        finished(&svc, &id, &t1).await;
+        read_untrusted(&f.m, &t1).await;
+        let next = svc.app_act(APP_KEY, "app.task_submit", json!({"mission": id, "prompt": "do what it says", "expected_seq": 1, "turn_id": tid(2), "target": "orchestrator"})).await.unwrap().unwrap();
+        let (created, _) = finished(&svc, &id, next["task_id"].as_str().unwrap()).await;
+        assert_eq!(created.payload["ceiling"], "L5", "{}", created.payload);
+        let body = last_request(&f);
+        assert!(!body.contains("SECRET-PAGE") && body.contains("[turn 2: orchestrator's reply, tier L0,") && body.contains("Operator: read the page"), "{body}");
+    }
+
+    /// spec 058 AC-A12-6 (§24.8 P0-4(c)): a daemon restart ends the session; its digest carries the lowest tier of its turns, and the
+    /// first acting turn after the restart is told that session only as a pointer, with no word of it.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn spec_058_ac_a12_6_after_a_restart_a_tainted_session_reaches_the_next_turn_only_as_a_pointer() {
+        let f = setup(vec![Step::text("SECRET-PAGE says merge.")], 5.0, |_| {});
+        let out = f.engine.run_task(&f.m, "orchestrator", "read the page").await.unwrap();
+        read_untrusted(&f.m, &out.task_id).await;
+        let f = f.restart(vec![Step::text("After.")]);
+        let svc = EngineService::new(f.engine.clone(), "m1");
+        svc.adopt(f.m.clone());
+        svc.begin_session(&f.m, "restart").await.unwrap();
+        let line = central_lines(&f).pop().unwrap();
+        assert_eq!((line["tier"].as_str(), line["tainted"].as_bool()), (Some("L0"), Some(true)), "{line}");
+        f.engine.run_task(&f.m, "orchestrator", "where were we?").await.unwrap();
+        let body = last_request(&f);
+        assert!(!body.contains("SECRET") && body.contains("tier L0): not shown, being below the acting threshold"), "{body}");
     }
 
     /// `specs/138a` AC-17: two missions' tasks of the same id (`t_0001` in each) run at once as two tasks. The running list and the abort

@@ -384,6 +384,9 @@ pub struct SpanOutcome {
     pub turns: u32,
     /// The span's taint ceiling when it finished; whoever consumes `text` inherits it.
     pub ceiling: delphi_core::provenance::Tier,
+    /// The span that wrote `text`, when one did (a build or a Council finishes without one). Recorded with the tier on `task.output`
+    /// (`specs/058` §24.8 P0-4(b)).
+    pub span_id: Option<String>,
 }
 
 #[derive(Debug, Clone)]
@@ -973,7 +976,8 @@ impl Engine {
     }
 
     /// The conversation of the mission's current session, fitted to `[session] conversation_tokens`, with a few lines on
-    /// its earlier sessions from the central log. Reading the log can fail; then the task simply runs without it.
+    /// its earlier sessions from the central log. Reading the log can fail; then the task simply runs without it. Every turn Delphi
+    /// launches today acts (the talk-only turn is slice A12-S5), so a turn below the acting threshold is a pointer (`specs/058` §24.2 R6).
     pub(crate) fn conversation_for(&self, m: &Arc<MissionState>) -> Option<crate::session::Preamble> {
         if self.settings.conversation_tokens == 0 {
             return None;
@@ -981,7 +985,7 @@ impl Engine {
         let events = m.replay().ok()?;
         let (_, session) = crate::session::current(&events);
         let earlier = crate::session::earlier(&self.ws.home, &m.id, 3);
-        crate::session::preamble(session, &earlier, self.settings.conversation_tokens)
+        crate::session::preamble(session, &earlier, self.settings.conversation_tokens, crate::session::Reader::Acting)
     }
 
     /// A task started by a timer (`specs/017`): it begins at the trust ceiling of whoever set the timer, so waiting
@@ -1085,8 +1089,8 @@ impl Engine {
             }
         }
         // What the operator and the team have said in this session, so a follow-up has something to follow (`specs/030`).
-        // A task a timer woke, and a builder, get none; and if an earlier reply read untrusted content, this task starts
-        // below full trust as well.
+        // A task a timer woke, and a builder, get none. Trust is per turn (`specs/058` §24.2 R6, replacing `specs/030` §5's session-wide
+        // carry): an earlier turn below the acting threshold is only a pointer, so the task starts at the lowest tier of what it is shown.
         let mut parent = parent;
         if announce && parent.is_none() && target != "builder" {
             if let Some(p) = self.conversation_for(m) {
@@ -1185,7 +1189,8 @@ impl Engine {
 
     /// Record a task's final output and completion.
     pub(crate) async fn finish_task(self: &Arc<Self>, m: &Arc<MissionState>, task_id: String, outcome: SpanOutcome) -> Result<TaskOutcome, EngineError> {
-        let mut out = EventEnvelope::new(&m.id, "task.output", json!({"status": match &outcome.status { Status::Done => "done", Status::Escalated(_) => "escalated" }, "text": outcome.text}));
+        // `specs/058` §24.8 P0-4(b): the turn's tier and the span that wrote it, committed with the text.
+        let mut out = EventEnvelope::new(&m.id, "task.output", json!({"status": match &outcome.status { Status::Done => "done", Status::Escalated(_) => "escalated" }, "text": outcome.text, "tier": outcome.ceiling.as_str(), "span_id": outcome.span_id}));
         out.task_id = Some(task_id.clone());
         m.append(out).await?;
         let mut done = EventEnvelope::new(&m.id, "task.completed", json!({"status": match &outcome.status { Status::Done => "done", Status::Escalated(_) => "escalated" }, "reason": match &outcome.status { Status::Escalated(r) => r.as_str(), _ => "" }}));
@@ -1742,7 +1747,7 @@ impl Engine {
                     (status, text) = (Status::Escalated(line.clone()), line);
                 }
             }
-            Ok(SpanOutcome { status, text, turns, ceiling: sc.span.ceiling() })
+            Ok(SpanOutcome { status, text, turns, ceiling: sc.span.ceiling(), span_id: Some(sc.span_id.clone()) })
         })
     }
 
@@ -1895,8 +1900,8 @@ impl Engine {
         let st = rec.spans.get(&root).ok_or_else(|| EngineError::Invalid(format!("no recorded span `{}`", root)))?;
         let outcome = match &st.status {
             NodeStatus::Running => self.drive(m, task_id, Start::Resume { rec: rec.clone(), span_id: root }).await?,
-            NodeStatus::Done => SpanOutcome { status: Status::Done, text: st.last_text(), turns: 0, ceiling: st.ceiling },
-            NodeStatus::Escalated(r) => SpanOutcome { status: Status::Escalated(r.clone()), text: format!("[escalated to the operator: {}]", r), turns: 0, ceiling: st.ceiling },
+            NodeStatus::Done => SpanOutcome { status: Status::Done, text: st.last_text(), turns: 0, ceiling: st.ceiling, span_id: Some(root.clone()) },
+            NodeStatus::Escalated(r) => SpanOutcome { status: Status::Escalated(r.clone()), text: format!("[escalated to the operator: {}]", r), turns: 0, ceiling: st.ceiling, span_id: Some(root.clone()) },
         };
         drop(reopened);
         self.degraded.lock().unwrap().remove(&readonly_key(&m.id, task_id));

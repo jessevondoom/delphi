@@ -61,7 +61,7 @@ mod tests {
     use super::*;
 
     fn d(id: &str, mission: &str, started: &str) -> Digest {
-        Digest { session_id: id.into(), mission_id: mission.into(), workspace: "w".into(), started: started.into(), ended: started.into(), ended_by: "new".into(), turns: 2, asks: vec!["pick a queue".into(), "do the second".into(), "third".into(), "fourth-one".into()], answers: vec!["Redis or Postgres".into()], tainted: false, escalated: 0, changes: vec!["10:00 builder: added claim.rs".into()], summary: None }
+        Digest { session_id: id.into(), mission_id: mission.into(), workspace: "w".into(), started: started.into(), ended: started.into(), ended_by: "new".into(), turns: 2, asks: vec!["pick a queue".into(), "do the second".into(), "third".into(), "fourth-one".into()], answers: vec!["Redis or Postgres".into()], tainted: false, tier: Some("L5".into()), escalated: 0, changes: vec!["10:00 builder: added claim.rs".into()], summary: None }
     }
 
     #[test]
