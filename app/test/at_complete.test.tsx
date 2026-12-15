@@ -185,7 +185,14 @@ test('spec 138a §13.5 Tab picks after the arrows; Esc closes; an @ inside a wor
 test('spec 138a §13.5 keys pass through while closed and during an IME composition; Send carries the text as typed and no target', async () => {
   const m = await mount();
   await m.type('plain text');
-  for (const k of ['Enter', 'Tab', 'ArrowDown', 'Escape']) assert.equal((await m.key(k)).defaultPrevented, false, `${k} with the list closed is the text box's own`);
+  // Enter left this list in 151-A5 (spec 151 §13): with the list closed it sends; Shift+Enter is the text box's own.
+  for (const k of ['Tab', 'ArrowDown', 'Escape']) assert.equal((await m.key(k)).defaultPrevented, false, `${k} with the list closed is the text box's own`);
+  assert.equal((await m.key('Enter', { shiftKey: true })).defaultPrevented, false, 'spec 151 §13 rule 2: Shift+Enter is the text box\'s own new line');
+  sent.length = 0;
+  assert.equal((await m.key('Enter')).defaultPrevented, true, 'spec 151 §13 rule 1: Enter with the list closed sends');
+  await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
+  assert.deepEqual(sent, [{ what: 'task.submit', arg: { prompt: 'plain text' } }], 'spec 151 §13 rule 1: Enter sends the text once');
+  assert.equal(m.value(), '', 'cleared once the daemon took it');
   await m.type('@bu');
   assert.equal(m.options().length, 1);
   assert.equal((await m.key('Enter', { keyCode: 229 })).defaultPrevented, false);
@@ -195,7 +202,7 @@ test('spec 138a §13.5 keys pass through while closed and during an IME composit
   await act(async () => { click(m.sendBtn()); await new Promise((r) => setTimeout(r, 0)); });
   assert.deepEqual(sent, [{ what: 'task.submit', arg: { prompt: '  @Hermes-Scout look  ' } }], 'the text as typed; the daemon routes it');
   assert.equal(m.value(), '', 'cleared once the daemon took it');
-  assert.equal(m.redraws(), 1);
+  assert.equal(m.redraws(), 2, 'one redraw for each send: Enter, then the button');
   await act(async () => { m.root.unmount(); });
 });
 

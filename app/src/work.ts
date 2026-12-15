@@ -156,6 +156,18 @@ export function turnArg(typed: string): { prompt: string } | null {
 }
 
 /** The bridge's refusal when the mission's thread moved on since this window drew it (`thread_seq_mismatch`, §13.5 item 2). */
+/** What Enter does in Chat's composer (spec 151 §13, 151-A5): `send`, `newline` (let the box insert it), `none` (swallow the key) or `pass` (not ours). */
+export type EnterKey = { key: string; shiftKey?: boolean; altKey?: boolean; ctrlKey?: boolean; metaKey?: boolean; isComposing?: boolean; keyCode?: number; defaultPrevented?: boolean };
+export function enterAction(e: EnterKey, ready: boolean): 'send' | 'newline' | 'none' | 'pass' {
+  if (e.key !== 'Enter') return 'pass';
+  // An input method's Enter confirms its composition (151-A5 rule 4); the @ list's Enter picks (rule 3).
+  if (e.isComposing || e.keyCode === 229 || e.defaultPrevented) return 'pass';
+  if (e.shiftKey || e.altKey) return 'newline';
+  if (e.ctrlKey || e.metaKey) return 'pass';
+  return ready ? 'send' : 'none';
+}
+export const ENTER_HINT = 'Enter to send · Shift+Enter for a new line';
+
 export const MOVED_ON = /the thread moved on since this window drew it/;
 /** What the composer says then: the thread is redrawn and the text stays, unsent. */
 export const MOVED_ON_WORDS = 'The thread moved on since this was drawn. It has been redrawn and your text is kept, unsent: read it, then send again.';
