@@ -5,7 +5,9 @@
 //!   seat's shared read guard): a `turn_id` already committed returns the earlier answer and starts nothing; otherwise the turn commits
 //!   only when `expected_seq` equals `app_seq`, which then rises by one; a mismatch is refused [`SEQ_MISMATCH`] with `current_seq`.
 //! - **Who it goes to.** An explicit `target`; else one `@<name>` or `@<role>` mention ([`mentions`]); more than one distinct role
-//!   mentioned, or none, the `orchestrator`. Reply inference (§13.3 item 2) is slice D5's, not here.
+//!   mentioned, the `orchestrator`; none, reply inference (§13.3 item 2, slice D5, [`crate::route_infer`]): a short reply goes to the
+//!   latest candidate's author (`how: inferred`), anything else to the `orchestrator` (`how: default`). Inference runs before the
+//!   per-mission lock is taken, within its budget, so it never holds the lock.
 //! - **Events.** `turn.accepted {mission, task_id, turn_id, seq, by}` and `turn.routed {mission, task_id, role, how}`, neither with any
 //!   prompt text; the hub sends both to console and app clients only (`delphi_core::hub::CLIENT_ONLY_EVENTS`).
 //! - The turn itself is the console's `task.submit` path ([`EngineService::task_submit_by`]), with its checks and `by: app:<key name>`:
@@ -103,7 +105,8 @@ pub fn mentions(text: &str, roles: &[(String, String)]) -> Vec<String> {
 }
 
 /// Who a turn with no explicit target goes to, and how (`turn.routed`'s `how`): one role mentioned, that role (`mention`); more than one,
-/// the orchestrator (`mention`, the rule that chose it); none, the orchestrator (`default`). D5 adds `inferred` before the default.
+/// the orchestrator (`mention`, the rule that chose it); none, the orchestrator (`default`), which the caller may replace with an
+/// inferred reply ([`EngineService::infer_reply`]).
 pub fn route(text: &str, roles: &[(String, String)]) -> (String, &'static str) {
     let named = mentions(text, roles);
     match named.len() {
@@ -127,6 +130,22 @@ impl EngineService {
     fn mention_roles(&self) -> Vec<(String, String)> {
         let (ws, home) = (&self.engine.ws.dir, &self.engine.ws.home);
         self.engine.active_interactive().into_iter().map(|r| (r.clone(), crate::research_host::display_name(ws, home, &r))).collect()
+    }
+
+    /// Reply inference (`specs/138a` §13.3 item 2, D5): the role a turn with no target and no mention answers, or `None` for the
+    /// orchestrator. It reads the current session of the mission's log off the async threads, with no lock held, and gives up after
+    /// [`crate::route_infer::BUDGET`]. The candidates are the roles interactive and not quarantined now.
+    async fn infer_reply(&self, m: &Arc<crate::mission::MissionState>, prompt: &str) -> Option<String> {
+        let eligible = self.engine.active_interactive();
+        let (m, text) = (m.clone(), prompt.to_string());
+        let budget = crate::route_infer::budget_for(&m.dir);
+        let job = tokio::task::spawn_blocking(move || {
+            crate::route_infer::before_reading(&m.dir);
+            let events = m.replay().ok()?;
+            let (_, session) = crate::session::current(&events);
+            crate::route_infer::infer(&text, &crate::route_infer::chat(session), &eligible)
+        });
+        tokio::time::timeout(budget, job).await.ok()?.ok()?
     }
 
     /// The mission an app turn names: an open mission of this workspace, never a new one (the daemon makes missions), never a host
@@ -165,6 +184,17 @@ impl EngineService {
             _ => return Err(err(code::INVALID_PARAMS, "`target` is a role's name")),
         };
         let m = self.turn_mission(&p["mission"]).await?;
+        // Who it goes to is settled before the lock: inference reads the log and may take its budget, and must hold no lock (AC-19).
+        let (role, how) = match target {
+            Some(t) => (t, "mention"),
+            None => match route(prompt, &self.mention_roles()) {
+                (_, "default") => match self.infer_reply(&m, prompt).await {
+                    Some(r) => (r, "inferred"),
+                    None => (DEFAULT_ROLE.to_string(), "default"),
+                },
+                named => named,
+            },
+        };
         let lock = self.turn_lock(&m.id);
         let _held = lock.lock().await;
         let mut state = TurnState::load(&m.dir).map_err(|e| err(-32000, e))?;
@@ -174,10 +204,6 @@ impl EngineService {
         if expected != state.seq {
             return Err(mismatch(state.seq));
         }
-        let (role, how) = match target {
-            Some(t) => (t, "mention"),
-            None => route(prompt, &self.mention_roles()),
-        };
         let started = self.task_submit_by(&json!({"target": role, "prompt": prompt, "mission_id": m.id}), Some(by)).await?;
         let task_id = started["task_id"].as_str().unwrap_or("").to_string();
         state.seq += 1;
