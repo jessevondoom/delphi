@@ -711,10 +711,10 @@ None open. The operator answered on 2026-12-04, verbatim: "1. yes please. 2. 2. 
 
 **Provenance.** The architect drafted it on 2026-12-14, from the operator's words below, after investigating why chat in the 0.7.4 desktop app was refused. Written by the coordinating session.
 
-**The operator's words (2026-12-14, verbatim, in order):**
+**The operator's words (2026-12-14, verbatim, in order; the role's theme name is replaced by its role id in square brackets, as the lint requires):**
 1. "work on fixing the cat in every project even when paired. we should only pull in files if an gent uses them for context don't inject them into the chat"
-2. "stop. explain the ammendment and the change. i don't want to lose project context but explain pulling every file into chat that seems excessive. @daedalus please explain"
-3. "follow daedalus' project layer recommendation and convene a council on it given the importance. the goal should be to improve context but also look for ways to separate the chat — it shouldn't get in the way of a chat interface since it's model processing"
+2. "stop. explain the ammendment and the change. i don't want to lose project context but explain pulling every file into chat that seems excessive. @[architect] please explain"
+3. "follow [the architect's] project layer recommendation and convene a council on it given the importance. the goal should be to improve context but also look for ways to separate the chat — it shouldn't get in the way of a chat interface since it's model processing"
 
 ### 24.1 What is true on `main` today
 
