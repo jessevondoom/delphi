@@ -361,12 +361,18 @@
       "line": 825,
       "number": "24.8",
       "title": "Revision 3: the red-team's findings, taken (normative; where this section and §24.2 to §24.6 differ, this section wins)"
+    },
+    {
+      "level": 3,
+      "line": 872,
+      "number": "24.9",
+      "title": "Scope: Delphi-launched turns only; carriers; host sessions (revision 3a, 2026-12-15)"
     }
   ],
   "schema_version": 1,
   "source": {
     "path": "specs/058-project-scopes-scaffolding-and-promotion.md",
-    "sha256": "d148013546508dc329bf1003270e45918af2c31714ef9725760fb17f5d631d26"
+    "sha256": "eeaaf25fbe67cca9e4598646a12f79640eda78694ee17cae7ad99830785802eb"
   },
   "source_status_at_hash": {
     "line": {
@@ -379,7 +385,7 @@
       },
       "text": "status: approved   # approved and ratified by the operator on 2026-10-30; this spec is the explicit authorization to amend the project-clean rule in 006"
     },
-    "sha256": "d148013546508dc329bf1003270e45918af2c31714ef9725760fb17f5d631d26",
+    "sha256": "eeaaf25fbe67cca9e4598646a12f79640eda78694ee17cae7ad99830785802eb",
     "word": "approved"
   },
   "spec": {
