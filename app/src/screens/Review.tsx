@@ -74,7 +74,7 @@ export function HeldFacts({ e }: { e: HeldEntry }) {
   );
 }
 
-function HeldRow({ e, bridge, conn, onDone }: { e: HeldEntry; bridge: Bridge; conn: Conn; onDone: (words: string) => void }) {
+export function HeldRow({ e, bridge, conn, onDone }: { e: HeldEntry; bridge: Bridge; conn: Conn; onDone: (words: string) => void }) {
   const [busy, setBusy] = useState(false);
   const [said, setSaid] = useState('');
   const cannot = reviewWords(conn, 'pending.ratify');
@@ -101,6 +101,7 @@ function HeldRow({ e, bridge, conn, onDone }: { e: HeldEntry; bridge: Bridge; co
     <div className="card stack" aria-label="A held entry">
       <HeldFacts e={e} />
       {said && <div className="outcome" role="status"><Inert s={said} /></div>}
+      {cannot && <div className="muted" role="note"><Inert s={cannot} /></div>}
       {!cannot && (
         <div className="answers" role="group" aria-label="Ratify or discard">
           <button type="button" className="btn small" {...guard} disabled={busy} onKeyDown={noEnter} onClick={ratify}>Ratify (noted, not validated)</button>

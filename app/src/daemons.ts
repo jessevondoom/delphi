@@ -20,8 +20,10 @@ export type Summary = {
 export type Daemon = {
   /** The workspace hash that names the daemon's files: the only thing `attach` is given. */
   hash: string;
-  /** `running`: its socket answered as the daemon that wrote the file. `stopped`: a file, and no such daemon. `older`: a socket with no file. */
-  state: 'running' | 'stopped' | 'older';
+  /** `running`: its socket answered as the daemon that wrote the file. `stopped`: a file, and no such daemon. `older`: a socket with no
+   * file that takes a connection. `unchecked`: a file, and a socket that took the connection but did not answer in time (a busy daemon;
+   * spec 136 §3.4 item 6): never offered as stopped. */
+  state: 'running' | 'stopped' | 'older' | 'unchecked';
   answers: boolean;
   workspace_name: string;
   workspace: string;
@@ -49,14 +51,15 @@ export type DaemonList = {
 };
 
 /** What a card says a daemon is doing. `running` is a daemon that answered but gave no summary in time. */
-export type CardState = 'needs you' | 'working' | 'idle' | 'running' | 'stopped' | 'older daemon';
+export type CardState = 'needs you' | 'not checked' | 'working' | 'idle' | 'running' | 'stopped' | 'older daemon';
 
-/** `needs you` first, then working, idle, stopped, older daemon (spec 130 §4 items 1 and 2). */
-export const CARD_ORDER: CardState[] = ['needs you', 'working', 'idle', 'running', 'stopped', 'older daemon'];
+/** `needs you` first, then not checked, working, idle, stopped, older daemon (spec 130 §4 items 1 and 2, spec 136 §3.4 item 6). */
+export const CARD_ORDER: CardState[] = ['needs you', 'not checked', 'working', 'idle', 'running', 'stopped', 'older daemon'];
 
 export function cardState(d: Daemon): CardState {
   if (d.state === 'older') return 'older daemon';
   if (d.state === 'stopped') return 'stopped';
+  if (d.state === 'unchecked') return 'not checked';
   const s = d.summary;
   if (!s) return 'running';
   if (s.approvals > 0 || s.waiting > 0 || s.escalated > 0) return 'needs you';
@@ -152,6 +155,9 @@ export type Card = {
 
 export const NEEDS_YOU_WORDS = 'Answer it in the console.';
 
+/** Said on a card whose daemon took the connection but did not answer in time: it is there, so it is never offered as stopped. */
+export const UNCHECKED_WORDS = 'Its daemon is there but did not answer in time (it may be busy); it may have something waiting.';
+
 export function cardOf(d: Daemon, now: number, appVersion: string): Card {
   const state = cardState(d);
   const older = d.state === 'older';
@@ -161,11 +167,11 @@ export function cardOf(d: Daemon, now: number, appVersion: string): Card {
     title: older ? `daemon ${d.hash}` : d.workspace_name || d.hash,
     path: older ? '' : tilde(d.workspace),
     version: d.version,
-    versionNote: d.state === 'running' || older ? versionNote(d.version, appVersion) : null,
-    lines: d.state === 'running' ? summaryLines(d.summary, now) : older ? [d.answers ? 'It predates the presence files, so only its hash is known.' : 'Its socket does not answer.'] : ['Its daemon is not running; a crash may have left this record.'],
+    versionNote: d.state === 'running' || d.state === 'unchecked' || older ? versionNote(d.version, appVersion) : null,
+    lines: d.state === 'running' ? summaryLines(d.summary, now) : d.state === 'unchecked' ? [UNCHECKED_WORDS] : older ? [d.answers ? 'It predates the presence files, so only its hash is known.' : 'Its socket does not answer in time.'] : ['Its daemon is not running; a crash may have left this record.'],
     needsYou: state === 'needs you' ? NEEDS_YOU_WORDS : null,
     command: d.state === 'stopped' ? startCommand(d) : null,
-    attachable: d.answers,
+    attachable: d.answers || d.state === 'unchecked',
   };
 }
 

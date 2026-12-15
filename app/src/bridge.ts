@@ -165,7 +165,7 @@ export interface Bridge {
   /**
    * Spec 138b §19.9 (R2): a setting edited in place. `ratifyPreview` asks the daemon for the change's whole diff, "What changes if you
    * apply this" and whether it is Red (`app.ratify_preview` under `ratify`; it writes nothing); `ratifyApply` applies it by the preview's
-   * id and the daemon's hash, with the drawn preview's nonce (`app.ratify_apply`). Called from Settings alone (`screens/Ratify.tsx`); the
+   * id and the daemon's hash, with the drawn preview's nonce (`app.ratify_apply`). Called from `screens/Ratify.tsx` alone (Settings, Decisions' Ratify tab); the
    * sample bridge has neither.
    */
   ratifyPreview?(arg: RatifyPreviewArg): Promise<unknown>;
@@ -462,7 +462,7 @@ export async function fixtureBridge(): Promise<Bridge> {
     attach: async (hash) => {
       const d = listed.find((x) => x.hash === hash);
       if (!d) throw new Error('that is not a daemon in the list this window was given');
-      if (!d.answers) throw new Error('that daemon is not running; start it in a terminal');
+      if (!d.answers && d.state !== 'unchecked') throw new Error('that daemon is not running; start it in a terminal');
       held = false;
       current = hash;
       says({ connected: true, detail: 'sample data, no daemon' });

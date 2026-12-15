@@ -266,6 +266,10 @@ pub struct HarnessProfile {
     pub sandbox: Option<toml::Value>,
     #[serde(default)]
     pub print_timeout_secs: Option<toml::Value>,
+    /// `idle_secs` (`specs/089` §19): how long this CLI may send no event before it is killed, 60 to 1800 s. Raw, as `effort` is, so a
+    /// value of the wrong type is a notice from the engine, never a config that fails to load.
+    #[serde(default)]
+    pub idle_secs: Option<toml::Value>,
     #[serde(default)]
     pub max_turns: Option<toml::Value>,
     #[serde(default)]
@@ -331,7 +335,7 @@ impl NativeSandbox {
 
 impl Default for HarnessProfile {
     fn default() -> Self {
-        HarnessProfile { bridge: true, approvals: ApprovalSource::Delegate, native_tools: default_native_tools(), claudeai_connectors: true, connector_reads: vec![], env_allow: vec![], profile: None, effort: None, json_schema: None, session: None, add_dirs: None, sandbox: None, print_timeout_secs: None, max_turns: None, max_budget_usd: None, fallback_models: None, partial_messages: None, agents: None, settings: None, mode: None, quota_source: None, max_prompt_bytes: None, path: None, native_sandbox: NativeSandbox::Unattended }
+        HarnessProfile { bridge: true, approvals: ApprovalSource::Delegate, native_tools: default_native_tools(), claudeai_connectors: true, connector_reads: vec![], env_allow: vec![], profile: None, effort: None, json_schema: None, session: None, add_dirs: None, sandbox: None, print_timeout_secs: None, idle_secs: None, max_turns: None, max_budget_usd: None, fallback_models: None, partial_messages: None, agents: None, settings: None, mode: None, quota_source: None, max_prompt_bytes: None, path: None, native_sandbox: NativeSandbox::Unattended }
     }
 }
 

@@ -382,6 +382,9 @@ pub fn settings_from(root: &toml::Value) -> Settings {
     }
     s.harness_claude = crate::harness_opts::parse(root, crate::harness::Cli::Claude).0;
     s.harness_agy = crate::harness_opts::parse(root, crate::harness::Cli::Agy).0;
+    // `specs/089` §19 item 2: agy sends nothing after its first event until it answers, so its idle clock is 900 s unless its ratified
+    // block says otherwise. `Settings::default()` leaves it empty, so engine tests that set a short `harness_idle` keep their meaning.
+    s.harness_agy.idle_secs.get_or_insert(crate::harness_opts::AGY_IDLE_DEFAULT_SECS);
     s.harness_codex = crate::harness_opts::parse(root, crate::harness::Cli::Codex).0;
     s.harness_copilot = crate::harness_opts::parse(root, crate::harness::Cli::Copilot).0;
     s.learning = crate::learn::LearningSettings::parse(root).0;
@@ -779,6 +782,47 @@ mod tests {
         assert!(bad.len() == 1 && bad[0].contains("[harness.agy] mode"), "{:?}", bad);
     }
 
+
+    /// specs/089 AC-1 (the resolver): with no key, agy's idle clock is 900 s and claude's, codex's and copilot's the engine's 300 s; a
+    /// ratified key wins; `Settings::default()` leaves every `idle_secs` empty.
+    #[test]
+    fn spec_089_ac1_the_idle_resolver_gives_agy_900_and_the_others_300_with_no_key() {
+        use crate::harness::Cli;
+        let s = settings_from(&toml::from_str("").unwrap());
+        let got: Vec<u64> = [Cli::Agy, Cli::Claude, Cli::Codex, Cli::Copilot].into_iter().map(|c| s.idle_for(c).as_secs()).collect();
+        assert_eq!(got, [900, 300, 300, 300]);
+        let s = settings_from(&toml::from_str("[harness.agy]\nidle_secs = 1200\n[harness.claude]\nidle_secs = 240\n").unwrap());
+        assert_eq!((s.idle_for(Cli::Agy).as_secs(), s.idle_for(Cli::Claude).as_secs()), (1200, 240));
+        let d = Settings::default();
+        assert!([Cli::Agy, Cli::Claude, Cli::Codex, Cli::Copilot].into_iter().all(|c| d.harness_opts(c).idle_secs.is_none()));
+        assert_eq!(d.idle_for(Cli::Agy), d.harness_idle, "engine tests that set a short harness_idle keep their meaning");
+    }
+
+    /// specs/089 AC-3: with `first_event_secs = 1200` and agy's idle clock at 900 s, agy's first-event clock is 900 s.
+    #[test]
+    fn spec_089_ac3_the_first_event_clock_is_never_longer_than_the_clis_idle_clock() {
+        use crate::harness::Cli;
+        let s = settings_from(&toml::from_str("[harness]\nfirst_event_secs = 1200\n").unwrap());
+        assert_eq!(crate::engine::first_event_clock(s.harness_first_event, s.idle_for(Cli::Agy)), Duration::from_secs(900));
+        assert_eq!(crate::engine::first_event_clock(s.harness_first_event, s.idle_for(Cli::Claude)), Duration::from_secs(300));
+        let s = settings_from(&toml::from_str("").unwrap());
+        assert_eq!(crate::engine::first_event_clock(s.harness_first_event, s.idle_for(Cli::Agy)), Duration::from_secs(90), "the default");
+        assert_eq!(crate::engine::first_event_clock(Duration::ZERO, Duration::from_secs(900)), Duration::from_secs(900), "zero leaves only the idle clock");
+    }
+
+    /// specs/089 AC-4 (the floor function): 1,230 s for agy with the defaults; a family with no harness endpoint keeps the seat clock.
+    #[test]
+    fn spec_089_ac4_the_seat_floor_is_1230_s_for_agy_with_the_defaults() {
+        use crate::engine::seat_floor;
+        use crate::harness::Cli;
+        let s = settings_from(&toml::from_str("").unwrap());
+        assert_eq!(seat_floor(s.council_seat_timeout, Some(s.idle_for(Cli::Agy)), s.harness_first_event), Duration::from_secs(1230));
+        assert_eq!(seat_floor(s.council_seat_timeout, Some(s.idle_for(Cli::Claude)), s.harness_first_event), Duration::from_secs(630), "300 + 270 + 60");
+        assert_eq!(seat_floor(s.council_seat_timeout, None, s.harness_first_event), Duration::from_secs(600), "no harness endpoint");
+        assert_eq!(seat_floor(Duration::from_secs(3600), Some(Duration::from_secs(900)), s.harness_first_event), Duration::from_secs(3600), "a longer seat clock stands");
+        // F is the first-event clock under I: 1200 s of first_event_secs counts as 900.
+        assert_eq!(seat_floor(Duration::from_secs(1), Some(Duration::from_secs(900)), Duration::from_secs(1200)), Duration::from_secs(900 + 2700 + 60));
+    }
 
     #[test]
     fn the_council_stall_window_defaults_to_two_minutes_and_zero_turns_it_off() {

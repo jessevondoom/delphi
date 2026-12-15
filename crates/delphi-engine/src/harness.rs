@@ -161,6 +161,9 @@ pub struct Opts {
     pub sandbox: bool,
     /// `agy --print-timeout`, in seconds.
     pub print_timeout_secs: Option<u64>,
+    /// `[harness.<cli>] idle_secs` (`specs/089` §19): how long this CLI may send no event before it is killed. `None`: the engine's
+    /// `harness_idle`. `boot::settings_from` fills agy's with 900 s when its ratified block sets none.
+    pub idle_secs: Option<u64>,
     /// An API key for the Claude CLI (`ANTHROPIC_API_KEY`), in place of the subscription login. Never shown by `Debug`.
     pub api_key: Option<delphi_adapter::credential::Secret>,
     /// The subscription token of a single call (`CLAUDE_CODE_OAUTH_TOKEN`, `specs/143` §2.2 item 1): set in the child's
@@ -1431,6 +1434,18 @@ pub struct Session {
     cli: Cli,
     /// The process was killed because no event came within the wait given to [`Session::next`].
     idle_killed: bool,
+    /// Complete stdout lines since the last event that parsed to no event (`specs/089` §19 item 7), shared with the reader task.
+    quiet: std::sync::Arc<std::sync::atomic::AtomicU64>,
+}
+
+/// Count one complete stdout line toward [`Session::quiet_lines`]: a line that gave an event resets the count, one that gave none adds to it.
+fn note_line(quiet: &std::sync::atomic::AtomicU64, gave_event: bool) {
+    use std::sync::atomic::Ordering;
+    if gave_event {
+        quiet.store(0, Ordering::Relaxed);
+    } else {
+        quiet.fetch_add(1, Ordering::Relaxed);
+    }
 }
 
 /// How much of a CLI's stderr the error log can ever see.
@@ -1537,6 +1552,7 @@ impl Session {
         let mut codex = CodexParser::new(l.opts.json_schema.is_some());
         let mut copilot = CopilotParser::new(&l.model);
         let (tx, mut rx) = mpsc::channel(256);
+        let quiet = std::sync::Arc::new(std::sync::atomic::AtomicU64::new(0));
         if app_server {
             if l.cli == Cli::Copilot {
                 let mut parser = CopilotAcp::new(&format!("{}\n\n{}\n", l.system_prompt, l.user_prompt), &l.cwd).with_place(&copilot_scratch(l));
@@ -1550,6 +1566,7 @@ impl Session {
                     }
                 });
                 let reply = out_tx.clone();
+                let lines_seen = quiet.clone();
                 tokio::spawn(async move {
                     let mut reader = BufReader::new(stdout);
                     let mut buf = Vec::new();
@@ -1558,6 +1575,7 @@ impl Session {
                             continue;
                         }
                         let (events, lines) = parser.line(&String::from_utf8_lossy(&buf));
+                        note_line(&lines_seen, !events.is_empty());
                         for line in lines {
                             if reply.send(line).await.is_err() {
                                 return;
@@ -1574,7 +1592,7 @@ impl Session {
                         }
                     }
                 });
-                return Ok(Session { child, stdin: None, rx, pgid, exited: false, stderr_tail, stderr_task, out: Some(out_tx), cli: l.cli, idle_killed: false });
+                return Ok(Session { child, stdin: None, rx, pgid, exited: false, stderr_tail, stderr_task, out: Some(out_tx), cli: l.cli, idle_killed: false, quiet });
             }
             let mut parser = CodexAppServer::new(&format!("{}\n\n{}\n", l.system_prompt, l.user_prompt), &l.model, &l.cwd, l.opts.effort.clone());
             let (out_tx, mut out_rx) = mpsc::channel::<String>(16);
@@ -1587,6 +1605,7 @@ impl Session {
                 }
             });
             let reply = out_tx.clone();
+            let lines_seen = quiet.clone();
             tokio::spawn(async move {
                 let mut reader = BufReader::new(stdout);
                 let mut buf = Vec::new();
@@ -1595,6 +1614,7 @@ impl Session {
                         continue;
                     }
                     let (events, lines) = parser.line(&String::from_utf8_lossy(&buf));
+                    note_line(&lines_seen, !events.is_empty());
                     for line in lines {
                         if reply.send(line).await.is_err() {
                             return;
@@ -1612,8 +1632,9 @@ impl Session {
                     }
                 }
             });
-            return Ok(Session { child, stdin: None, rx, pgid, exited: false, stderr_tail, stderr_task, out: Some(out_tx), cli: l.cli, idle_killed: false });
+            return Ok(Session { child, stdin: None, rx, pgid, exited: false, stderr_tail, stderr_task, out: Some(out_tx), cli: l.cli, idle_killed: false, quiet });
         }
+        let lines_seen = quiet.clone();
         tokio::spawn(async move {
             let mut reader = BufReader::new(stdout);
             let mut buf = Vec::new();
@@ -1630,6 +1651,7 @@ impl Session {
                     Cli::Copilot => copilot.line(&line),
                     Cli::Claude => parse_line(&line),
                 };
+                note_line(&lines_seen, !events.is_empty());
                 for ev in events {
                     if tx.send(ev).await.is_err() {
                         return;
@@ -1655,7 +1677,7 @@ impl Session {
         };
         // `codex exec` and `copilot` read their prompt to the end of stdin, so the input closes with the one turn.
         let stdin = if !open || matches!(cli, Cli::Codex | Cli::Copilot) { None } else { Some(stdin) };
-        Ok(Session { child, stdin, rx, pgid, exited: false, stderr_tail, stderr_task, out: None, cli: l.cli, idle_killed: false })
+        Ok(Session { child, stdin, rx, pgid, exited: false, stderr_tail, stderr_task, out: None, cli: l.cli, idle_killed: false, quiet })
     }
 
     /// The tail of the CLI's stderr (empty unless the error log was on when it started, or it is a single call). Raw: the caller
@@ -1671,6 +1693,12 @@ impl Session {
     /// Whether the process was killed because no event came within the wait given to [`Session::next`].
     pub fn idle_killed(&self) -> bool {
         self.idle_killed
+    }
+
+    /// Complete stdout lines since the last event that parsed to no event (`specs/089` §19 item 7): whether the CLI printed anything the
+    /// parser does not count as liveness while the idle clock ran.
+    pub fn quiet_lines(&self) -> u64 {
+        self.quiet.load(std::sync::atomic::Ordering::Relaxed)
     }
 
     /// The next event; after the process ends, one [`Event::Exit`] and then `None`.
