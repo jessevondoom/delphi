@@ -4,7 +4,7 @@ title: "070: Scope of No Spec, No Build, and the Artifact Prompt Log"
 author: architect
 timestamp: 2026-11-02T23:58:00Z
 status: approved   # by the operator, 2026-11-03 ("approve it and build"); Council t_0001 unanimous approve-with-amendments, applied below; GOVERNANCE §1.3 ratified by the operator 2026-11-03
-approved_by: operator (2026-11-03)
+approved_by: "operator (2026-11-03); amendment 070-A1 (§9): operator (2026-12-14, PR #1220)"
 governed_by: "GOVERNANCE.md"
 review_rubric: "REVIEW.md"
 source_type: internal_generated
@@ -16,7 +16,7 @@ tags: [spec, governance, no-spec-no-build, artifacts, prompt-log, audit]
 # Spec 070: Scope of No Spec, No Build, and the Artifact Prompt Log
 
 > **Status: approved (operator, 2026-11-03).** Operator direction (2026-11-02): *No Spec, No Build* is kept in full for software and is credited for the quality of Delphi; it is not meant to gate documents, decks, images or media. Those get a prompt log instead. Everything else the system writes within its permissions stays allowed.
-> **Amendment 070-A1, §9 (2026-12-14; draft):** host artifact capture: artifacts that host sessions write are recorded and copied locally without asking, with their privacy label (private when unknown). §9 governs where it differs from sections 1 to 8.
+> **Amendment 070-A1, §9 (approved 2026-12-14, PR #1220):** host artifact capture: artifacts that host sessions write are recorded and copied locally without asking, with their privacy label (private when unknown). §9 governs where it differs from sections 1 to 8.
 
 ---
 
@@ -102,7 +102,7 @@ Architect, red-team and strategist all voted approve with amendments; the amendm
 
 ## 9. Amendment 070-A1 (2026-12-14): host artifact capture
 
-**Status: draft.** Not approved; it binds nothing until the operator approves it. Spec 070 itself stays approved. Source: `missions/2026-12-03-app-control-plane-138a/next-app-work.md` §3 item 3: "Artifacts that host sessions make are always logged and stored locally without asking, keeping their privacy label (private when unknown). V4 needs it." V4 is the Work Output screen, `specs/138b` §19.8. Under `specs/153` it needs a cross-family `red-team` read before approval.
+**Status: approved** by the operator on 2026-12-14 (PR #1220), in their words: "approve 1225, 1222, and 1220. merge 1225, 1222, and 1220." Recorded by the orchestrator in the host session that holds the operator's turn (135 §20.3). Open decisions stand at their recommendations; the operator gave no other answer. Its cross-family read was attempted and did not run (a socket error, then the agy idle clock; fix in PR #1234), so the approval stands on the operator's words. Spec 070 itself stays approved. Source: `missions/2026-12-03-app-control-plane-138a/next-app-work.md` §3 item 3: "Artifacts that host sessions make are always logged and stored locally without asking, keeping their privacy label (private when unknown). V4 needs it." V4 is the Work Output screen, `specs/138b` §19.8. Under `specs/153` it needs a cross-family `red-team` read before approval.
 Revised after the cross-family red-team read t_0005 (2026-12-14).
 Revised again after the confirming read t_0007 (2026-12-14): scope cut to five file types, a session-end sweep and no prompt-log entries.
 Split into two parts on the operator's decision of 2026-12-14, as relayed by the orchestrator: "i'd like to keep the full scope in this workstream though we can split it to allow a faster build landing the descoped items and a later build finishing". **Part A** (§9.1 to §9.11) is the faster build. **Part B** (§9.12 to §9.19) completes the full scope.
