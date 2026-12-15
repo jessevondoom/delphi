@@ -4,181 +4,181 @@
   "outline": [
     {
       "level": 1,
-      "line": 15,
+      "line": 16,
       "number": null,
       "title": "Spec 055: The central library"
     },
     {
       "level": 2,
-      "line": 19,
+      "line": 20,
       "number": "1",
       "title": "Why"
     },
     {
       "level": 3,
-      "line": 24,
+      "line": 25,
       "number": "1.1",
       "title": "Non-Goals"
     },
     {
       "level": 3,
-      "line": 30,
+      "line": 31,
       "number": "1.2",
       "title": "Simpler Alternative Considered"
     },
     {
       "level": 2,
-      "line": 33,
+      "line": 34,
       "number": "2",
       "title": "Three layers"
     },
     {
       "level": 2,
-      "line": 42,
+      "line": 43,
       "number": "3",
       "title": "Sources"
     },
     {
       "level": 3,
-      "line": 44,
+      "line": 45,
       "number": "3.1",
       "title": "Capture levels"
     },
     {
       "level": 3,
-      "line": 55,
+      "line": 56,
       "number": "3.2",
       "title": "Layout and record"
     },
     {
       "level": 4,
-      "line": 66,
+      "line": 67,
       "number": "3.2.1",
       "title": "Metadata (built for bibliographies)"
     },
     {
       "level": 3,
-      "line": 73,
+      "line": 74,
       "number": "3.3",
       "title": "Licence classes (engineering policy, configurable)"
     },
     {
       "level": 3,
-      "line": 85,
+      "line": 86,
       "number": "3.4",
       "title": "How a source is captured"
     },
     {
       "level": 3,
-      "line": 90,
+      "line": 91,
       "number": "3.5",
       "title": "Staying current (operator decision, 2026-10-29)"
     },
     {
       "level": 3,
-      "line": 98,
+      "line": 99,
       "number": "3.6",
       "title": "Budgets for full capture"
     },
     {
       "level": 3,
-      "line": 101,
+      "line": 102,
       "number": "3.7",
       "title": "Takedown"
     },
     {
       "level": 3,
-      "line": 104,
+      "line": 105,
       "number": "3.8",
       "title": "Source reliability"
     },
     {
       "level": 2,
-      "line": 107,
+      "line": 108,
       "number": "4",
       "title": "Claims"
     },
     {
       "level": 3,
-      "line": 109,
+      "line": 110,
       "number": "4.1",
       "title": "A claim record"
     },
     {
       "level": 3,
-      "line": 114,
+      "line": 115,
       "number": "4.2",
       "title": "Attribution stays attribution"
     },
     {
       "level": 3,
-      "line": 117,
+      "line": 118,
       "number": "4.3",
       "title": "Anchors survive source updates"
     },
     {
       "level": 2,
-      "line": 120,
+      "line": 121,
       "number": "5",
       "title": "One library for every mission"
     },
     {
       "level": 2,
-      "line": 126,
+      "line": 127,
       "number": "6",
       "title": "Pages: the readable view"
     },
     {
       "level": 2,
-      "line": 134,
+      "line": 135,
       "number": "7",
       "title": "Sharing, bundles and Xenia (front-loaded changes)"
     },
     {
       "level": 2,
-      "line": 141,
+      "line": 142,
       "number": "8",
       "title": "Acquisition: building a library worth browsing"
     },
     {
       "level": 2,
-      "line": 148,
+      "line": 149,
       "number": "9",
       "title": "Interaction with other specs"
     },
     {
       "level": 2,
-      "line": 155,
+      "line": 156,
       "number": "10",
       "title": "Safety and authority"
     },
     {
       "level": 3,
-      "line": 162,
+      "line": 163,
       "number": "10.1",
       "title": "`private` is enforced at every outbound path"
     },
     {
       "level": 2,
-      "line": 171,
+      "line": 172,
       "number": "11",
       "title": "Slices"
     },
     {
       "level": 3,
-      "line": 186,
+      "line": 187,
       "number": "11.1",
       "title": "SK0b checklist (buildable; each item has a test)"
     },
     {
       "level": 2,
-      "line": 195,
+      "line": 196,
       "number": "12",
       "title": "Verification"
     },
     {
       "level": 2,
-      "line": 204,
+      "line": 205,
       "number": "13",
       "title": "Decisions (operator, 2026-10-29)"
     }
@@ -186,7 +186,7 @@
   "schema_version": 1,
   "source": {
     "path": "specs/055-the-central-library-sources-claims-and-pages.md",
-    "sha256": "f7c7536792d77fb8016dfa6993536517f91057bf7833a4138b607f47659592cb"
+    "sha256": "932b44f967a2464788bffed3f050687481201e2d6fcbe4e5bdb382ef136a15a3"
   },
   "source_status_at_hash": {
     "line": {
@@ -199,7 +199,7 @@
       },
       "text": "status: approved   # ratified by the operator, 2026-10-29: \"all your changes are accepted and approved. write the specs and mark them ratified since we built them together\"; the answers in §13 stand"
     },
-    "sha256": "f7c7536792d77fb8016dfa6993536517f91057bf7833a4138b607f47659592cb",
+    "sha256": "932b44f967a2464788bffed3f050687481201e2d6fcbe4e5bdb382ef136a15a3",
     "word": "approved"
   },
   "spec": {

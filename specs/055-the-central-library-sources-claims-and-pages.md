@@ -4,6 +4,7 @@ title: "055: The central library: sources kept whole or by excerpt, claims that 
 author: architect
 timestamp: 2026-10-29T04:00:00Z
 status: approved   # ratified by the operator, 2026-10-29: "all your changes are accepted and approved. write the specs and mark them ratified since we built them together"; the answers in §13 stand
+approved_by: operator (2026-10-29)   # recorded 2026-12-14 on the operator's words in session: "spec 055 is approved plese record it,"
 governed_by: "GOVERNANCE.md"
 review_rubric: "REVIEW.md"
 source_type: internal_generated
