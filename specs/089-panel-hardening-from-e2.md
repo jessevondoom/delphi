@@ -4,7 +4,7 @@ title: "089: Panel hardening from the E2 run: a server-side Round 2 shape check,
 author: architect
 timestamp: 2026-11-06T22:00:00Z
 status: approved   # by the operator's instruction of 2026-11-06 ("begin work on the remaining slices"); OD-1, OD-2, OD-3 and OD-5 take the recommendations; P4b and the E3 run wait for the operator's explicit go (§10)
-approved_by: operator (2026-11-06)
+approved_by: "operator (2026-11-06); erratum §19 (idle clock): operator (2026-12-14, PR #1234, \"the revised erratum work is approved.\")"
 governed_by: "GOVERNANCE.md"
 review_rubric: "REVIEW.md"
 source_type: internal_generated
@@ -17,7 +17,7 @@ tags: [spec, council, panel, mcp, host-agents, reliability, measurement]
 
 > **Status: approved, 2026-11-06,** on the operator's instruction to begin work on the slices. That instruction did not answer the five decisions one by one, so this spec reads it as follows (§10): OD-1, OD-2, OD-3 and OD-5 take the recommendations; **OD-4 and the E3 run are not taken** and need the operator's explicit go, because one narrows a safety guard and the other spends about 1.5M tokens. P1, P2, P3, P4a and P5 may be built now; P4b and P6 wait.
 > **Amended 2026-11-21:** OD-4 decided by the operator; the guard no longer discards a toolless seat's answer (§18).
-> **Erratum 2026-12-14 (draft):** the idle clock becomes a per-CLI key (§19).
+> **Erratum 2026-12-14 (approved, PR #1234):** the idle clock becomes a per-CLI key; agy defaults to 900 s (§19).
 > **Extends:** [`specs/086`](086-outside-council-panel-and-host-subagents.md) (the Panel, its skill and its S5 experiment), and its pre-registered experiment `dev/train/e2/` (`dev/train/e2/REPORT.md`, saved by PR #518, and `dev/train/e2/PREREG.md`). Reads [`specs/003`](003-collaboration-and-council.md) §4 and [`specs/047`](047-codex-harness-and-coverage.md) only where named.
 > **Origin:** the E2 report (2026-11-06): verdict `INCOMPLETE`, and nine concrete defects and gaps, seven in the product and two in the measurement.
 
@@ -334,25 +334,53 @@ Everything in 13.4 waits for the operator's explicit go on OD-4 (spec 089 §10);
 
 ## 19. Erratum (2026-12-14): the idle clock is a per-CLI key; agy's default is 900 s
 
-> Status: draft. Approves nothing until the operator's words are recorded here.
+> **Status: approved** by the operator on 2026-12-14 (PR #1234), in their words: "the revised erratum work is approved." Recorded by the orchestrator in the host session that holds the operator's turn (135 §20.3). The revision answers the cross-family read t_0028; the operator approved it without a delta read.
 
-**Why.** On 2026-12-14 every cross-family read with a diff over about 60 KB (`t_0019` to `t_0025`, red-team seats on `agy`, gemini-4-carbon-medium) ended "the agy CLI stopped responding and was killed": empty stderr, killed about 300 s after the first event, 0 tokens spent. Reads of 53-55 KB (`t_0017`, `t_0018`) answered. After its first event the model thinks without streaming anything until it answers, so the fixed 300 s `harness_idle` (`engine.rs:252`, applied at `harness_run.rs:1206`) kills it. §17's stall retry does not apply here, because the run did send an event.
+**Why.** On 2026-12-14 every cross-family read with a batch over about 60 KB (`t_0019` to `t_0025`, red-team seats on `agy`, gemini-4-carbon-medium) ended "the agy CLI stopped responding and was killed". Each had empty stderr, was killed about 300 s after its first event, and spent 0 tokens. Reads of 53-55 KB (`t_0017`, `t_0018`) answered. After its first event the model sends no event until it answers. So the one idle clock, `Settings::harness_idle` (300 s, `engine.rs:252`, which no config key sets), kills it in `Session::next` (`harness.rs:1681`), as passed at `harness_run.rs:1206`. §17's stall retry does not apply, because the run sent an event. Revised after a cross-family `red-team` read (t_0028, gemini-4-carbon-medium, verdict *changes*: 4 P1, 2 P2); every finding is adopted below.
+
+**The clocks today (read in code).** Every seat run by Delphi, including a Council's Round 1, Round 2, repair and synthesis seats, a Panel's foreign seat and each `ask_family` diff batch (`panel_foreign_run_seat_slices`, `council.rs:1668-1671`), is bounded by one clock. `run_seat` (`council.rs:1453`) records `seat_deadlines` (`:1462`) and wraps the span in `tokio::time::timeout(council_seat_timeout, run_span)` (`:1463`). The default is 600 s (`engine.rs:265`), and no config key sets it in `boot::settings_from`. §14's and §17's retries and §17's fallback endpoint all run inside that one clock. A Council round has no clock of its own: it waits for its seats' clocks (`council.rs:1874-1890`). `[harness.agy] print_timeout_secs` (`harness_opts.rs:58-63`) becomes agy's own `--print-timeout` (`harness.rs:1261`). That is a limit on the whole turn, and when unset agy's default is "0s", which waits until the turn completes (`coverage/snapshots/agy.help:22`, agy 1.4.9). `[harness]` is a ratified block (`delphi_core::lock::ACCESS_KEYS`, `lock.rs:44`). `effective_config` (`boot.rs:519-563`) drops the live copy and puts back the ratified one, and the daemon reads it only at start (`RESTART_TABLES`, `boot.rs:461`; `settings_from(&root)` on the effective text, `boot.rs:660-706`).
 
 **Changed.**
-1. **Key.** `[harness.<cli>] idle_secs` (`claude`, `agy`, `codex`, `copilot`), parsed in `harness_opts::parse` next to `print_timeout_secs` and kept in `Opts`. Bounds: a whole number from 60 to 3600. 0, a negative number, a value out of range or a value that is not a number is rejected as a notice (the `problems` path), and the default applies, so a run always has an idle clock. There is no global `[harness]` key.
-2. **Default.** 300 s for `claude`, `codex` and `copilot`, as today. **900 s for `agy`**, built in, so no config edit or ratification is needed. `Settings::harness_idle` stays as the fallback for a CLI with no value. The idle clock at `harness_run.rs:1206` takes the run's CLI value.
-3. **First-event clock.** The rule of §17 item 1 is unchanged: `first_event_secs` is never longer than the idle clock (`harness_run.rs:1143` now takes the min with the CLI's own idle value).
-4. **The seat's own clock.** A seat that runs on a harness waits at least `max(council_seat_timeout, idle_secs + first_event_secs + 60 s)` before it abstains. With agy that is 1,050 s, so a silent think of 15 minutes can finish. `council_seat_timeout` (600 s, §16) keeps its value for every other seat. The same floor covers the `ask_family` seat and each batch of an `ask_family` diff read (`pr_read_max_batches`, spec 135 §20.6), whatever clock bounds them today.
-5. **Message.** Unchanged. `harness.started` gains `idle_secs` so a log shows which clock applied.
+1. **Key.** `[harness.<cli>] idle_secs` (`claude`, `agy`, `codex`, `copilot`), read only from the ratified block. It is declared in `delphi-adapter`'s harness profile as a raw `toml::Value` (as `effort` is), so a value of the wrong type never fails the config load. `harness_opts::parse` puts it in `Opts.idle_secs: Option<u64>`.
+   - A whole number from 60 to 1800 is used as given.
+   - A whole number outside that range is clamped (30 becomes 60, 5000 becomes 1800), with a notice.
+   - 0, a negative number, a float, a string or a boolean gives a notice, and the default applies. 0 does not turn the clock off.
+   - Clamping keeps the operator's direction (short stays short) instead of jumping to 900.
+   - The ceiling is 1800, not 3600: a silent think of half an hour is past anything seen.
+   - There is no global `[harness] idle_secs`.
+2. **Default and precedence.** `boot::settings_from` fills `harness_agy.idle_secs = Some(900)` when the ratified block sets none, so no edit or ratification is needed. The clock used is `opts.idle_secs.unwrap_or(settings.harness_idle)`, applied at `harness_run.rs:1206` for the run's own CLI. `Settings::default()` leaves every `idle_secs` empty, so engine tests that set a short `harness_idle` keep their meaning.
+3. **First-event clock.** §17 item 1 is unchanged. `harness_run.rs:1143` takes the min with the run's own idle value.
+4. **The seat's floor.** `run_seat` waits `max(council_seat_timeout, I + 3·F + 60 s)`, where:
+   - I is the largest `idle_secs` among the harness endpoints the seat's family can route to.
+   - F is `min(first_event_secs, I)`.
+   - The 3·F covers §17's two stalled attempts and the fallback run's first event. With agy this is 900 + 270 + 60 = 1,230 s. The case in t_0028 (stall at 90 s, retry first event at 80 s, 885 s silent) ends at 1,055 s.
+   - A seat whose family has no harness endpoint keeps `council_seat_timeout`.
+   - The floor covers the silent-think path only. A §14 retry after a CLI error still gets only the time left.
+5. **A wedged batch.** In an `ask_family` diff read, when one batch's seat ends on the idle clock with 0 metered tokens, batches not yet started are not started. They are listed in `cut` with that reason. Without this, a wedged agy could cost 4 × 1,230 s.
+6. **print_timeout_secs.** When `[harness.agy] print_timeout_secs` is set below `idle_secs + first_event_secs`, a notice says agy will end the turn first. The value is kept, because it is the operator's own limit.
+7. **Message.** The kill message is unchanged. `harness.started` gains `idle_secs`. The kill event gains `quiet_lines`: complete stdout lines since the last event that parsed to no event. Today only parsed events reset the clock (`harness.rs:1622-1637`).
 
-**Files.** `crates/delphi/config.example.toml` (commented `idle_secs` under `[harness.agy]`), `crates/delphi-adapter/src/config.rs`, `crates/delphi-engine/src/harness_opts.rs`, `crates/delphi-engine/src/harness.rs` (`Opts`), `crates/delphi-engine/src/boot.rs`, `crates/delphi-engine/src/engine.rs`, `crates/delphi-engine/src/harness_run.rs`, the seat clock where `council_seat_timeout` is applied, `schemas/config.schema.json`, `docs/reference/config.md`. No path in `merge-gates.toml`.
+**Simpler alternatives considered.**
+- **(a) An agy flag.** The agy 1.4.9 help snapshot has no flag that streams thinking or sends a keepalive (`coverage/agy.cov`, `snapshots/agy.help`).
+- **(b) Batches of 50 KB or less.** Batches are ¾ of the carrier budget (`review_job.rs:205`; `DEFAULT_MAX_PROMPT_BYTES` 150,000, `prompt_budget.rs:15`), so `[harness.agy] max_prompt_bytes ≈ 66000` gives ≤50 KB batches with no code. That is the interim workaround. It is not the fix: it fills `pr_read_max_batches` (4) at about 200 KB and then cuts, it costs a seat per batch, and 55 KB passing against 60 KB failing does not prove where the threshold is. It also does nothing for Council seats with large pointers.
+- **(c) Count every stdout line as liveness.** Item 7's `quiet_lines` shows whether agy prints anything while it thinks. If it does, a later erratum can reset the clock on any line and lower 900.
+
+**Files.** `crates/delphi/config.example.toml`, `crates/delphi-adapter/src/config.rs`, `crates/delphi-engine/src/harness_opts.rs`, `crates/delphi-engine/src/harness.rs` (`Opts`, the reader's `quiet_lines`), `crates/delphi-engine/src/boot.rs`, `crates/delphi-engine/src/harness_run.rs`, `crates/delphi-engine/src/council.rs` (`run_seat`), `crates/delphi-engine/src/service.rs` (`host_ask_family`, item 5), `schemas/config.schema.json`, `docs/reference/config.md`. No path in `merge-gates.toml`.
+
+**Test contract.** No test uses tokio paused time with a real child: auto-advance fires the clock while the child blocks. The default and floor values are tested as pure functions. The wiring is tested in real time, with `Settings` set directly to seconds-long clocks and a fake CLI that sleeps.
 
 **Acceptance.**
-- AC-1: a fake `agy` that prints one event and then nothing for 400 s, then answers, is not killed under the default. The same fake under `[harness.claude]`'s 300 s is killed at about 300 s.
-- AC-2: `idle_secs = 0`, `30`, `5000` and `"x"` each give a notice, and the default applies.
+- AC-1: the resolver gives agy 900 and claude, codex and copilot 300 from `settings_from` with no key. With `Settings.harness_agy.idle_secs = 3 s`, a fake agy that prints one event, is silent for 2 s, then answers, is not killed. The same fake with 1 s is killed at about 1 s.
+- AC-2: 30 → 60 and 5000 → 1800, each with a notice. 0, -10, 90.5, "x" and `true` each give a notice and the default, and the config still loads.
 - AC-3: with `first_event_secs = 1200` and agy's `idle_secs = 900`, the first-event clock is 900 s.
-- AC-4: an `ask_family` read on a fake `agy` that is silent for 700 s after its first event, then answers, returns the answer. It does not abstain at 600 s.
+- AC-4: the floor function gives 1,230 s for agy with the defaults. A seat with `council_seat_timeout = 1 s`, agy `idle_secs = 3 s`, and a fake silent for 2 s after its first event returns the answer; it does not abstain at 1 s.
+- AC-5 (operator-run, recorded in the PR, not CI): after the build, one live `ask_family` read with a batch over 60 KB on agy, recording the answer or the kill, the elapsed time, `quiet_lines` and the tokens.
 
-**Slice.** One slice, IC1, about 5 hours (about 2 h code, 2 h tests with paused-time fakes, 1 h schema, docs and example config).
+**Slice.** One slice, IC1, about 7 hours: 3 h code, 3 h tests, 1 h schema, docs and example config.
 
-**Not verified.** Whether 900 s is enough for diffs of 60 to 150 KB. No live run was made. Which clock bounds a plain `ask_family` seat today: item 4 makes the floor hold either way. Whether a 900 s clock hides a hung agy longer than the operator wants. It costs time, not tokens.
+**Not verified.**
+- Whether 900 s is enough for batches of 60 to 112 KB. AC-5 measures one.
+- That a plain `ask_family` seat (no `diff`) runs through `run_seat`. `host_ask_family` in `service.rs` was not read.
+- Whether diff batches run one after another or in parallel. Item 5 only matters for the first.
+- What `council_stall_secs` (120 s, `engine.rs:266`) bounds.
+- Whether agy 1.5.23 added a streaming or keepalive flag: the snapshot is 1.4.9.

@@ -162,7 +162,7 @@
   "schema_version": 1,
   "source": {
     "path": "specs/089-panel-hardening-from-e2.md",
-    "sha256": "c400c2835b8d7ee27d74e5deeb30b56252b9b836566d12485ae4744ca923c9e0"
+    "sha256": "bc722323c262b2fe7a0a517b594a6d8a2c87b47531f3ee0ef680bf702dd79b1c"
   },
   "source_status_at_hash": {
     "line": {
@@ -175,7 +175,7 @@
       },
       "text": "status: approved   # by the operator's instruction of 2026-11-06 (\"begin work on the remaining slices\"); OD-1, OD-2, OD-3 and OD-5 take the recommendations; P4b and the E3 run wait for the operator's explicit go (§10)"
     },
-    "sha256": "c400c2835b8d7ee27d74e5deeb30b56252b9b836566d12485ae4744ca923c9e0",
+    "sha256": "bc722323c262b2fe7a0a517b594a6d8a2c87b47531f3ee0ef680bf702dd79b1c",
     "word": "approved"
   },
   "spec": {
@@ -190,10 +190,10 @@
   "summary": {
     "kind": "quote",
     "span": {
-      "end": 2685,
+      "end": 2826,
       "end_line": 28,
       "line": 28,
-      "start": 2202
+      "start": 2343
     },
     "text": "E2 asked whether a Panel run by a host's subagents is as good as a daemon Council. It could not say: only 4 of 8 questions qualified (6 needed), and the finding matcher matched nothing even between two runs of the same Council. What it did show, at a cost of 2.10M tokens, is a short list of defects that make both arms less reliable than they should be. This spec plans their fixes, in an order that spends as few model tokens as possible and measures each fix without rerunning E2."
   }
