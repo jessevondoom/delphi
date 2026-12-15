@@ -306,13 +306,13 @@
       "level": 2,
       "line": 573,
       "number": "13",
-      "title": "Amendment 151-A5: Enter sends, Shift+Enter starts a new line (draft, 2026-12-15)"
+      "title": "Amendment 151-A5: Enter sends, Shift+Enter starts a new line (approved 2026-12-15)"
     }
   ],
   "schema_version": 1,
   "source": {
     "path": "specs/151-app-control-evolution.md",
-    "sha256": "23679622135d635e11843bb193b9f50190ecba4239434588e5800153e29edf2f"
+    "sha256": "918a981f4d196a08089da7f4e6efbaec00c064dd543591b71a556522864e2e16"
   },
   "source_status_at_hash": {
     "line": {
@@ -325,7 +325,7 @@
       },
       "text": "status: approved"
     },
-    "sha256": "23679622135d635e11843bb193b9f50190ecba4239434588e5800153e29edf2f",
+    "sha256": "918a981f4d196a08089da7f4e6efbaec00c064dd543591b71a556522864e2e16",
     "word": "approved"
   },
   "spec": {
@@ -340,10 +340,10 @@
   "summary": {
     "kind": "quote",
     "span": {
-      "end": 1329,
+      "end": 1428,
       "end_line": 19,
       "line": 19,
-      "start": 1043
+      "start": 1142
     },
     "text": "Define the target information architecture, window chrome, and 10-panel operator experience for the Tauri + React desktop application (`app/`), advancing the transition begun in `specs/146` where `delphi` opens the desktop app and the legacy `ui/` console is retired once parity closes."
   }

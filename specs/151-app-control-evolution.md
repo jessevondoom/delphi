@@ -4,7 +4,7 @@ title: "151: Desktop App Control Evolution (Option B Chrome & 10-Panel UX)"
 author: architect
 timestamp: "2026-12-10T18:55:00Z"
 status: approved
-approved_by: "operator (2026-12-10); amendment 151-A1 (§9): operator (2026-12-11); amendment 151-A2 (§10): operator (2026-12-11); amendment 151-A3 (§11): operator (2026-12-11); amendment 151-A4 (§12): operator (2026-12-12, PR #1147, \"approve 1147, OD-9 yes, the strategist-seat read counts\")"
+approved_by: "operator (2026-12-10); amendment 151-A1 (§9): operator (2026-12-11); amendment 151-A2 (§10): operator (2026-12-11); amendment 151-A3 (§11): operator (2026-12-11); amendment 151-A4 (§12): operator (2026-12-12, PR #1147, \"approve 1147, OD-9 yes, the strategist-seat read counts\"); amendment 151-A5 (§13): operator (2026-12-15, PR #1238, \"yes approve 151-A5 and waive review\")"
 reviewed_by: []   # §1-§8: no review cited (approved 2026-12-10). §9 (151-A1): cross-family read by ask_family, gemini-4-carbon-medium via agy, strategist seat asked red-team questions, two passes 2026-12-11 (no committed record: specs/153 R1); plus strategist and red-team host subagents (homogeneous). Findings on PR #1116.
 source_type: internal_generated
 confidence: high
@@ -570,7 +570,7 @@ None of these reads leaves a committed record (`specs/153` slice R1). The two ge
 | :-- | :-- | :-- |
 | OD-9 | Ratify the read-only window command `usage` (S7-fix, #1135) as the one exception to §9.3's "no app method" rule for fix slices? | Yes. **Answered yes by the operator, 2026-12-12.** It sends only `usage.get`, which the app key already holds, and it replaced dollar figures with token use (OD-7). The rule otherwise stands. If no, S7-fix's token rows go back to "set at a terminal" in a follow-up slice. |
 
-## 13. Amendment 151-A5: Enter sends, Shift+Enter starts a new line (draft, 2026-12-15)
+## 13. Amendment 151-A5: Enter sends, Shift+Enter starts a new line (approved 2026-12-15)
 
 **The operator's words (2026-12-15, verbatim):** "can we send the message on return/enter and require shift+enter for new line (same behavior as slack text input)"
 
@@ -589,4 +589,4 @@ Other text boxes in the app (notes, card answers, the Council question) keep the
 
 **Acceptance.** A test in `app/test/` covers each of rules 1 to 4: Enter sends once; Enter with `Send` disabled neither sends nor adds a line; Shift+Enter and Option+Enter add a line; Enter with the `@` list open picks; Enter during composition does neither.
 
-**Review.** One slice of about 1 hour with no authority change. A review is waived only if the operator says so in the approval.
+**Review.** Waived by the operator in the approval, verbatim: "yes approve 151-A5 and waive review" (2026-12-15). One slice of about 1 hour with no authority change.
