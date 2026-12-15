@@ -103,7 +103,10 @@ test('spec 138b §19.7 items 3 and 6 with `private`: three lines per session, th
   } finally { await m.unmount(); }
 });
 
-test('spec 138b §19.7 item 1: the zoom is a segmented control, Day, Week and Month; changing it reads again and regroups', async () => {
+test('spec 138b §19.7 item 1: the zoom is a segmented control, Day, Week and Month; changing it reads again and regroups', async (t) => {
+  // The clock is pinned to midday UTC: the newest milestone is H(2), which before 02:00 UTC on the wall clock falls on yesterday.
+  const NOON = Date.parse('2026-12-14T12:00:00Z');
+  t.mock.method(Date, 'now', () => NOON);
   const reads: { what: string; arg?: unknown }[] = [];
   const m = await mount(<History bridge={bridgeOf(reads)} conn={base} />);
   try {
