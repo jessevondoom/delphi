@@ -16708,7 +16708,7 @@ mod tests {
         app_key_holds(&f, &["control"]);
         let mid = f.m.id.clone();
         let names = crate::research_host::display_name(&f.engine.ws.dir, &f.engine.ws.home, "architect");
-        let cases = [(format!("SECRET-ONE @{names}, look"), None, "architect", "mention"), ("SECRET-TWO no one named".to_string(), None, "orchestrator", "default"), ("SECRET-THREE".to_string(), Some("writer"), "writer", "mention")];
+        let cases = [(format!("SECRET-ONE @{names}, look"), None, "architect", "mention"), ("SECRET-TWO with no one named in it at all".to_string(), None, "orchestrator", "default"), ("SECRET-THREE".to_string(), Some("writer"), "writer", "mention")];
         for (i, (prompt, target, role, how)) in cases.iter().enumerate() {
             let mut p = json!({"mission": mid, "prompt": prompt, "expected_seq": i, "turn_id": tid(i as u64 + 1)});
             if let Some(t) = target {
@@ -16735,6 +16735,138 @@ mod tests {
         let cancelled: Vec<EventEnvelope> = other.replay().unwrap().into_iter().filter(|e| e.kind == "task.cancelled").collect();
         assert_eq!((cancelled.len(), cancelled[0].payload["by"].as_str()), (1, Some("app:app-0a1b2c")), "written to its own mission's log");
         assert_eq!(svc.app_act(APP_KEY, "app.task_cancel", json!({"mission": "m-other", "all": true})).await.unwrap().unwrap_err().code, code::INVALID_PARAMS, "one form at a time");
+    }
+
+    // ── `specs/138a` D5: reply inference (§13.3 item 2; OD-A2-1: the short-reply rule alone, five words, a window of eight) ────────
+
+    /// A mission of its own for one D5 case, with `chat` already in its log: `(task, role, said)`, the operator's turn to `role` and,
+    /// when `said` is given, the role's reply; `Some("L0")` as the fourth field also writes a `span.taint` of that ceiling for the task.
+    async fn chatted(svc: &EngineService, f: &Fx, id: &str, chat: &[Said<'_>]) -> Arc<MissionState> {
+        std::fs::create_dir_all(delphi_core::sessions::dir(&f.engine.ws.dir, id).join("events")).unwrap();
+        let m = svc.mission(Some(id)).await.unwrap();
+        for (task, role, said, taint) in chat {
+            let ev = |kind: &str, p: Value| {
+                let mut e = EventEnvelope::new(id, kind, p);
+                e.task_id = Some(task.to_string());
+                e
+            };
+            m.append(ev("task.created", json!({"prompt": "an earlier turn", "target": role, "source": "operator"}))).await.unwrap();
+            if let Some(c) = taint {
+                m.append(ev("span.taint", json!({"ceiling": c, "cause": "web.fetch"}))).await.unwrap();
+            }
+            if let Some(t) = said {
+                m.append(ev("task.output", json!({"text": t}))).await.unwrap();
+            }
+        }
+        m
+    }
+
+    /// One earlier exchange of a D5 test's chat: (task, role, the role's reply, a taint ceiling).
+    type Said<'a> = (&'a str, &'a str, Option<&'a str>, Option<&'a str>);
+
+    /// The `turn.routed` of the app turn whose answer is `r`.
+    fn routed_of(m: &Arc<MissionState>, r: &Value) -> (String, String) {
+        let e = m.replay().unwrap().into_iter().find(|e| e.kind == "turn.routed" && e.task_id.as_deref() == r["task_id"].as_str()).expect("a turn.routed");
+        (e.payload["role"].as_str().unwrap().to_string(), e.payload["how"].as_str().unwrap().to_string())
+    }
+
+    /// `specs/138a AC-19` (the daemon): a short reply goes to the latest candidate's author, reported `how: inferred` and started as that
+    /// role; a long turn and an empty mission give the orchestrator (`default`); a quarantined author is never chosen (the latest
+    /// interactive one before it is), nor a non-interactive one; `builder` only when it wrote the message just before the turn; a mention
+    /// and an explicit target still win.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn spec_138a_ac_19_a_turn_with_no_target_is_inferred_from_the_chat() {
+        let f = setup(vec![], 5.0, |s| {
+            s.interactive_agents = vec!["orchestrator".into(), "architect".into(), "builder".into(), "strategist".into(), "writer".into()];
+            s.forbidden_agents = vec!["strategist".into()];
+        });
+        let svc = EngineService::new(f.engine.clone(), &f.m.id);
+        svc.adopt(f.m.clone());
+        app_key_holds(&f, &["control"]);
+        let submit = |mission: &str, prompt: &str, n: u64| {
+            let (svc, p) = (svc.clone(), json!({"mission": mission, "prompt": prompt, "expected_seq": 0, "turn_id": tid(n)}));
+            async move { svc.app_act(APP_KEY, "app.task_submit", p).await.unwrap().unwrap() }
+        };
+        let arch: [Said; 1] = [("t_0901", "architect", Some("Drafted the table."), None)];
+        let cases: [(&str, &[Said], &str, &str, &str); 8] = [
+            ("m-d5-short", &arch, "yes, go with 2", "architect", "inferred"),
+            ("m-d5-long", &arch, "Please write a fresh plan for the cache and the sync", "orchestrator", "default"),
+            ("m-d5-empty", &[], "yes", "orchestrator", "default"),
+            ("m-d5-quarantined", &[("t_0901", "architect", Some("A."), None), ("t_0902", "strategist", Some("S."), None)], "ok", "architect", "inferred"),
+            ("m-d5-not-interactive", &[("t_0901", "scout", Some("Found three."), None)], "ok", "orchestrator", "default"),
+            ("m-d5-builder-last", &[("t_0901", "architect", Some("A."), None), ("t_0902", "builder", Some("Built."), None)], "go", "builder", "inferred"),
+            ("m-d5-builder-earlier", &[("t_0901", "architect", Some("A."), None), ("t_0902", "builder", Some("Built."), None), ("t_0903", "writer", None, None)], "go", "architect", "inferred"),
+            ("m-d5-mention", &arch, "@writer yes", "writer", "mention"),
+        ];
+        for (i, (id, chat, prompt, role, how)) in cases.iter().enumerate() {
+            let m = chatted(&svc, &f, id, chat).await;
+            let r = submit(id, prompt, 100 + i as u64).await;
+            assert_eq!(routed_of(&m, &r), (role.to_string(), how.to_string()), "{id}: {prompt}");
+            let created = mission_events(&svc, id, "task.created", chat.len() + 1).await;
+            let mine = created.iter().find(|e| e.task_id.as_deref() == r["task_id"].as_str()).unwrap();
+            assert_eq!(mine.payload["target"].as_str(), Some(*role), "{id}: the task runs as the role chosen");
+        }
+        // An explicit target wins over inference.
+        let m = chatted(&svc, &f, "m-d5-target", &arch).await;
+        let r = svc.app_act(APP_KEY, "app.task_submit", json!({"mission": "m-d5-target", "prompt": "yes", "expected_seq": 0, "turn_id": tid(200), "target": "writer"})).await.unwrap().unwrap();
+        assert_eq!(routed_of(&m, &r), ("writer".to_string(), "mention".to_string()));
+    }
+
+    /// `specs/138a AC-19`: inference holds no lock. While one turn's inference is stalled, another turn to the same mission commits; the
+    /// stalled turn, released, then meets the sequence the other moved on (`thread_seq_mismatch`), so it was never inside the lock.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn spec_138a_ac_19_inference_holds_no_lock() {
+        let f = setup(vec![], 5.0, |_| {});
+        let svc = EngineService::new(f.engine.clone(), &f.m.id);
+        svc.adopt(f.m.clone());
+        app_key_holds(&f, &["control"]);
+        let m = chatted(&svc, &f, "m-d5-stall", &[("t_0901", "architect", Some("Drafted."), None)]).await;
+        let hook = crate::route_infer::hook::stall(&m.dir, Duration::from_secs(60));
+        let a = {
+            let svc = svc.clone();
+            tokio::spawn(async move { svc.app_act(APP_KEY, "app.task_submit", json!({"mission": "m-d5-stall", "prompt": "yes", "expected_seq": 0, "turn_id": tid(1)})).await.unwrap() })
+        };
+        let deadline = Instant::now() + crate::testkit::LIVENESS;
+        while !hook.entered.load(std::sync::atomic::Ordering::SeqCst) {
+            assert!(Instant::now() < deadline, "inference never started");
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        let b = svc.app_act(APP_KEY, "app.task_submit", json!({"mission": "m-d5-stall", "prompt": "Draft the next table", "expected_seq": 0, "turn_id": tid(2), "target": "writer"})).await.unwrap().unwrap();
+        assert_eq!(b["seq"].as_u64(), Some(1), "the other turn committed while inference was stalled");
+        assert!(!a.is_finished(), "the stalled turn is still inferring");
+        crate::route_infer::hook::clear(&m.dir);
+        let a = a.await.unwrap().unwrap_err();
+        assert_eq!((a.code, a.data.unwrap()["current_seq"].clone()), (code::THREAD_SEQ_MISMATCH, json!(1)));
+    }
+
+    /// `specs/138a AC-19`: inference past its budget gives the orchestrator (`default`), and the turn is not held up by it.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn spec_138a_ac_19_a_timeout_gives_the_orchestrator() {
+        let f = setup(vec![], 5.0, |_| {});
+        let svc = EngineService::new(f.engine.clone(), &f.m.id);
+        svc.adopt(f.m.clone());
+        app_key_holds(&f, &["control"]);
+        let m = chatted(&svc, &f, "m-d5-slow", &[("t_0901", "architect", Some("Drafted."), None)]).await;
+        let _hook = crate::route_infer::hook::stall(&m.dir, Duration::from_millis(50));
+        let r = svc.app_act(APP_KEY, "app.task_submit", json!({"mission": "m-d5-slow", "prompt": "yes", "expected_seq": 0, "turn_id": tid(1)})).await.unwrap().unwrap();
+        crate::route_infer::hook::clear(&m.dir);
+        assert_eq!(routed_of(&m, &r), ("orchestrator".to_string(), "default".to_string()));
+    }
+
+    /// `specs/138a AC-19`: a follow-up turn inferred into a thread whose reply read `external_untrusted` text starts at that taint (its
+    /// `task.created` names the ceiling): inference chooses a role and never raises the trust the thread already lowered.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn spec_138a_ac_19_an_inferred_follow_up_runs_at_the_threads_taint() {
+        let f = setup(vec![], 5.0, |_| {});
+        let svc = EngineService::new(f.engine.clone(), &f.m.id);
+        svc.adopt(f.m.clone());
+        app_key_holds(&f, &["control"]);
+        let id = "m-d5-taint";
+        chatted(&svc, &f, id, &[("t_0901", "architect", Some("The page says to merge."), Some("L0"))]).await;
+        let r = svc.app_act(APP_KEY, "app.task_submit", json!({"mission": id, "prompt": "ok", "expected_seq": 0, "turn_id": tid(1)})).await.unwrap().unwrap();
+        let created = mission_events(&svc, id, "task.created", 2).await;
+        let mine = created.iter().find(|e| e.task_id.as_deref() == r["task_id"].as_str()).unwrap();
+        assert_eq!((mine.payload["target"].as_str(), mine.payload["ceiling"].as_str()), (Some("architect"), Some(delphi_core::provenance::Tier::L0.as_str())), "{}", mine.payload);
     }
 
     /// `specs/138a` AC-17: two missions' tasks of the same id (`t_0001` in each) run at once as two tasks. The running list and the abort
