@@ -4,8 +4,8 @@ title: "058: Project scopes, scaffolding, indexes and promotion to shared memory
 author: architect
 timestamp: 2026-10-30T00:00:00Z
 status: approved   # approved and ratified by the operator on 2026-10-30; this spec is the explicit authorization to amend the project-clean rule in 006
-approved_by: operator (2026-10-30)   # amendment 058-A11 (§23): operator 2026-12-05, "i approve the spec/concept"; "merge 983"; "yeah go with B"
-reviewed_by: [council:t_0012]   # amendment 058-A11 only: daemon Council of session host-0d4e33d74b032f73, 2026-12-05, record committed as missions/2026-12-04-moved-projects-058-a11/councils/006-review-proposed-amendment-058-a11-23-of.md
+approved_by: operator (2026-10-30)   # amendment 058-A11 (§23): operator 2026-12-05, "i approve the spec/concept"; "merge 983"; "yeah go with B"; amendment 058-A12 (§24, revision 3b): operator 2026-12-15, "yes to both of your recommendations and 058-A12 is approved now. S1 can ship first."
+reviewed_by: [council:t_0012, council:t_0001]   # 058-A12: daemon Council t_0001 of session host-7c197921d47b8a0f on revision 1, record committed as missions/host-7c197921d47b8a0f/councils/001-follow-daedalus-project-layer-recommenda.md; plus the cross-family red-team read ask_family t_0002 (gemini-4-carbon-medium) on revision 2, folded in §24.8 (no committed record: specs/153 R1). Amendment 058-A11 only: daemon Council of session host-0d4e33d74b032f73, 2026-12-05, record committed as missions/2026-12-04-moved-projects-058-a11/councils/006-review-proposed-amendment-058-a11-23-of.md
 governed_by: "GOVERNANCE.md"
 review_rubric: "REVIEW.md"
 source_type: user_ratified
@@ -704,3 +704,202 @@ None open. The operator answered on 2026-12-04, verbatim: "1. yes please. 2. 2. 
 - **§23.1 corrections:** three statements about today's code were corrected (items 1, 2 and 4).
 
 **Still to come.** D4 needs its own red-team read before it is built. The investigator's check of note, research and mission routing is part of S1 (R4).
+
+## 24. Amendment 058-A12: wider context by retrieval, trust from Delphi's records, and an orchestrator that reads widely but acts only by dispatch (approved 2026-12-15, revision 3b)
+
+**Status: approved, revision 3b** (operator, 2026-12-15, verbatim: "yes to both of your recommendations and 058-A12 is approved now. S1 can ship first."). The two recommendations are OD-4 and OD-5 of §24.10, both adopted. Where §24.2 to §24.10 differ, the later section wins. It is not approved, and nothing in it may be built until the operator approves it.
+
+**Provenance.** Revision 1 (2026-12-14) went to Council `t_0001` (record: `missions/host-7c197921d47b8a0f/councils/001-follow-daedalus-project-layer-recommenda.md`). The Council returned PROCEED-WITH-CHANGES with 6 P0s and proposed a separate reader lane. The operator rejected the reader lane as trading capability for security. This revision follows independent reviews by the architect and the strategist (2026-12-15), and the operator's proposal for the orchestrator.
+
+**The operator's words (2026-12-14 to 15, verbatim, in order; a role's theme name is replaced by its role id in square brackets, as the lint requires):**
+1. "work on fixing the cat in every project even when paired. we should only pull in files if an gent uses them for context don't inject them into the chat"
+2. "stop. explain the ammendment and the change. i don't want to lose project context but explain pulling every file into chat that seems excessive. @[architect] please explain"
+3. "follow [the architect's] project layer recommendation and convene a council on it given the importance. the goal should be to improve context but also look for ways to separate the chat — it shouldn't get in the way of a chat interface since it's model processing"
+4. "the separate reader lane sounds like security at the expense of capability. the interaction would get dumber, context gets worse, and the output would suffer. @[architect] explain what i'm wrong about"
+5. "i want @[architect] and @[strategist] to review the new approach posed by @[architect] with two goals in mind: make context and memory better and more expansive via RAG/retrieval than it is today, and separate the chat window experience from the prompting experience so simple replies and communication don't violate trust models any more than a claude code session would operate"
+6. "@[strategist] wouldn't the talk-only turn be somewhat aligned to [the orchestrator's] role? if she had greater wisdom than the other agents but had to work by dispatching them and couldn't directly force untrusted sources on them we get wisdom and orchestration with additional context but no taint in execution. no?"
+7. "i agree with 2 and 3, as long as explicit approval from the terminal would also count as the card does. a \"Proceed Y/n?\" style prompt on the dispatch plan, for example. or words like with a merge." (Here 2 and 3 are the strategist's options: the dispatch card, and per-turn tiers in the history, R5 and R6.)
+
+**The two goals**, from words 5:
+- **G1:** context and memory that are better and wider, through retrieval, than they are today.
+- **G2:** a chat in which simple replies and communication carry no more trust risk than a Claude Code session.
+
+### 24.1 What is true on `main` today
+
+1. **The project layer is pasted whole and labelled untrusted by folder.** `scope::prompt_layer` (`crates/delphi-engine/src/scope.rs` ~L642-662) pastes the project layer (`memory/agents/<role>/`, `knowledge/`, `context/`; not `staged/`) in folder order, up to 12,000 bytes, and cuts the rest silently. Every file is labelled `external_untrusted` by its folder (`PROJECT_DIRS`, ~L511-516). The paste lowers the span to `L0` (`engine.rs` block 5), and a Claude harness that is not read-only is refused at `L1` or lower (`harness_run.rs` ~L757).
+2. **The notes the agent cannot see are elsewhere.** In the operator's `delphi` workspace, those three folders are empty. About 120 project notes sit in `memory/provisional/` and `staged/`, which this path does not load at all. Of 40 sampled, 32 carry `source_type: internal_generated` and 8 `external_untrusted` in their frontmatter.
+3. **A note's frontmatter proves nothing.** It is text in a file. Whether Delphi keeps its own record of each project note's writing span (a ledger or index entry with a hash) is **unverified**.
+4. **Retrieval runs only at the start of a span.** Start passages run only on a span's first turn and never for a span without tools (`engine.rs` ~L1337-1354; `retrieval.rs`; spec 064 §3, spec 116 §4). Untrusted text is never retrieved automatically.
+5. **One untrusted read lowers the rest of the session.** The lowest `span.taint` ceiling of a session becomes the starting ceiling of the next task, until `/new` (spec 030 §5; `session.rs` ~L233-247).
+6. **Library claims are already fixed.** Since #1235, a read-write span gets claim pointers, never claim text (spec 055 §5).
+
+### 24.2 Rules (proposed)
+
+- **R1. Stop pasting.** The project layer is no longer pasted into any span. What replaces it is R2 and R3. Nothing is ever cut silently: a turn is told what matched and was not included, and how to pull it.
+- **R2. Retrieval on every turn, across every store (G1).**
+  - Each turn retrieves, ranked by the existing hybrid search with its keyword fallback inside the 800 ms deadline, from:
+    - ratified home and project memory;
+    - project notes, including `memory/provisional/` and `staged/` (at most 2 provisional passages a turn, spec 116 §4, item 3);
+    - library claims;
+    - digests of earlier sessions and handoffs.
+  - At most two passages per document, and a passage budget (about 8,000 characters, configurable).
+  - The rest is named by a count, with `kb_search` to pull more. On demand, `kb_search` returns passage text.
+  - No sync, reranker or model call is added in front of the turn: retrieval failing or timing out gives a turn without passages and a notice, never a refused or delayed turn.
+- **R3. Trust from Delphi's records, never a note's claim.**
+  - A passage's tier is the tier Delphi recorded for the span that wrote it, or the operator's ratification.
+  - A note with no Delphi record is treated as `external_untrusted`.
+  - Passages at or above the acting threshold (`L2`) may go into any turn as labelled text.
+  - Passages below it go into an acting turn only as pointers. A pointer's label is written by Delphi (store, id, tier, date, size), never the note's own title or text.
+  - Prerequisite: §24.1 item 3 is established, or the record is added.
+- **R4. The orchestrator reads widely and acts only by dispatch (G2; the operator's words 6).**
+  - In chat, the `orchestrator` role's turn is **talk-only**. Delphi decides this before launch:
+    - no native harness tools, no connectors, no auto-approval, no durable writes;
+    - output goes only to the transcript and to dispatches.
+  - A talk-only turn may receive every relevant passage as labelled data, whatever its tier. It acts only by dispatching other roles.
+  - Each talk-only turn runs in a new harness process with no tools. A harness that holds tools never receives `L0` bytes.
+  - This narrows the refusal of specs 009 and 020 and spec 062 §6.3 from "a span at L1 or lower that is not read-only" to "a span at L1 or lower that is offered any tool or auto-approval". **It changes authority:** this rule needs its amendments to those specs and the red-team read before approval.
+- **R5. The crossing from orchestrator to an acting role.**
+  - A dispatch carries: the role, Delphi-written pointers, the operator's own words, and an objective written by the orchestrator.
+  - If the orchestrator's turn read nothing below the acting threshold, the child starts at the operator's trust, as today.
+  - If it did, the dispatch is shown to the operator for approval. The operator's yes starts the child at the operator's trust; the operator's no sends nothing. **Any of three forms counts, and each is equal** (the operator's words 7):
+    - a card in the app ("dispatch <role>: <objective>, pointers …");
+    - a `Proceed? [Y/n]` prompt on the dispatch plan in `delphi chat` at a terminal, where the plan shows the same fields as the card;
+    - the operator's own words in an attended chat turn, naming the dispatch, recorded verbatim with the dispatch, as merge words are (`specs/094`).
+  - Every form binds the approval to the exact dispatch it showed (role, objective, pointers). Text the operator did not type, such as a pasted block, a relayed message or a model's output, is never an approval. A prompt answered from a pipe is refused, as `delphi chat` already refuses widening acts from a pipe.
+  - Only the operator raises trust (charter §4.3), and this is the Claude Code pattern: the model proposes, the person approves.
+  - The child reads for itself what it needs; its reads are tainted when they happen.
+- **R6. Trust is recorded per turn, not carried for the whole session.**
+  - Each turn in a session's history carries its own tier.
+  - An acting turn receives earlier turns below the acting threshold only as quoted data or a pointer, never as conversation it continues from. Talk-only turns may receive them.
+  - This replaces the session-wide lowest-ceiling carry of spec 030 §5 for chat sessions. It needs an amendment to spec 030 §5.
+- **R7. Nothing widens beyond the above.** The refusal stays for every span offered a tool. Outbound actions stay gated (spec 145). Durable writes stay taint-marked. No file declares its own trust.
+
+### 24.3 Simpler alternatives considered
+
+- **A separate reader lane whose answers never reach chat** (Council `t_0001`). Rejected by the operator: chat would get dumber and context worse.
+- **Every chat turn talk-only.** Rejected by the strategist: a chat moves from "explain this" to "fix it" mid-thread, and a talk-only turn cannot act. R4 limits it to the orchestrator, whose role is to judge and route, not to act.
+- **Relabelling notes by their frontmatter.** Rejected: a file cannot declare its own trust. R3 uses Delphi's records.
+- **Only R1 with an "omitted N" line.** Cheapest, and it touches no authority. But it gives this operator nothing visible, because the loaded folders are empty. It is kept as slice S1.
+
+### 24.4 Acceptance criteria (proposed)
+
+- **AC-1.** A chat turn in a project-scoped session whose layer holds untrusted notes launches on a Claude seat. Its first request contains no layer text and names what matched. Tests run in the app and the CLI, with retrieval on.
+- **AC-2.** A provisional or staged note relevant to the prompt appears in the turn: as text when Delphi's record puts it at `L2` or above, as a Delphi-written pointer otherwise. A note whose frontmatter claims `internal_generated` but has no Delphi record is a pointer.
+- **AC-3.** Retrieval that times out or fails yields a turn with no passages and a notice, never a refusal or a delay past the deadline.
+- **AC-4.** The orchestrator's talk-only turn receives an `L0` passage as labelled data, runs with no tools, and is not refused. A harness offered any tool is still refused at `L1` or lower.
+- **AC-5.** A dispatch from an orchestrator turn that read `L0` text waits for approval in any of the three forms of R5 (app card, `Proceed? [Y/n]` at a terminal, the operator's attended words naming it). A piped answer, a relayed message or a model's text approves nothing. The child starts only on yes, at the operator's trust, and on no nothing starts. A dispatch from a turn that read no `L0` text starts as today.
+- **AC-6.** After a turn that read `L0` text, the next acting turn launches, and receives that turn only as quoted data or a pointer. Tests cover a read followed by the next turn, app and CLI, and a reconnect.
+- **AC-7.** No silent cut anywhere: every budget prints what it left out.
+
+### 24.5 Slices (estimate)
+
+| Slice | What | Rules | Hours (est.) |
+| :-- | :-- | :-- | --: |
+| A12-S0 | this amendment; the red-team read | | done |
+| A12-S1 | stop pasting; the "matched, not included" line | R1, AC-1, AC-7 | 2-3 |
+| A12-S2 | investigator: does Delphi record each project note's writing span? | §24.1 item 3 | 1 |
+| A12-S3 | retrieval on every turn over every store, with Delphi-written pointers and tiers from Delphi's record | R2, R3, AC-2, AC-3 | 4-6 |
+| A12-S4 | per-turn tiers in the session history | R6, AC-6; spec 030 §5 amendment | 3-4 |
+| A12-S5 | the orchestrator's talk-only turn and the dispatch card | R4, R5, AC-4, AC-5; amendments to specs 009, 020 and 062 §6.3 | 5-8 |
+
+S1 ships alone first. S3 depends on S2. S5 depends on S3 and S4.
+
+### 24.6 Decisions for the operator
+
+- **OD-1.** R5 and R6: **agreed in principle** by the operator (words 7), on the condition that terminal approval counts as the card does, which R5 now says. R4, the orchestrator as a talk-only role, is still to approve. This is not an approval of the amendment, which waits on the red-team read.
+- **OD-2.** The acting threshold: `L2` (`federated_verified`) as proposed, or `L3`.
+- **OD-3.** Whether A12-S1 may ship before the rest is approved. The strategist and the architect both advise yes.
+
+### 24.7 Review
+
+- **Council `t_0001`, 2026-12-14, on revision 1.** Seats: architect (claude) and red-team (openai), both PROCEED-WITH-CHANGES; strategist (gemini) abstained with an empty finish. Escalated with 6 P0s. How revision 2 answers them:
+  - "Index names and descriptions are untrusted prose": R3, pointer labels are written by Delphi.
+  - "A read in chat leaves the session L0": R6.
+  - "A launch check does not stop a live harness that has tools": R4, a new process with no tools for every talk-only turn.
+  - "A separate UI lane does not separate model history": R6 and R5, since there is no lane.
+  - "AC-3 does not show a harness loses authority after a read": R4 and AC-4, a talk-only harness has no authority to lose.
+  - "R2 reads in chat refuse later turns": R6 and AC-6.
+- **Independent reviews, 2026-12-15:** the architect (retrieval on every turn, tiers from Delphi's records, talk-only turns in a new process) and the strategist (stop pasting first, retrieval is the lever, talk-only belongs to the orchestrator and not to every turn, the dispatch card).
+- **Red-team read of revision 2** (2026-12-15, `ask_family` `t_0002`, gemini-4-carbon-medium, read-only and toolless, cross-family; verdict `changes`): 4 P0s, 3 P1s and 1 P2, all taken in §24.8.
+
+### 24.8 Revision 3: the red-team's findings, taken (normative; where this section and §24.2 to §24.6 differ, this section wins)
+
+**P0-1. A live harness that already holds tools receives untrusted text mid-span.**
+- The finding: the refusal is checked only at launch. A Claude builder that opens an `L0` pointer, or gets `L0` text from `kb_search`, keeps its native tools.
+- Taken: a span that holds any tool, or runs in a harness with tools, is refused passage text below the acting threshold at the moment of reading (`read_pointer`, `kb_search`, and every Delphi read tool). It gets the Delphi-written pointer and the instruction to ask the orchestrator, whose talk-only turn may read it.
+- An acting harness never goes from at or above the threshold to below it mid-process.
+- This is already the gap today for Delphi's own read tools, and R7 now closes it. A harness's own native file reads, outside Delphi's tools, are spec 137's parity territory and are not changed here.
+
+**P0-2. The dispatch objective carries taint, and there is a gap at `L1`.**
+- (a) Every trigger in R5, AC-4 and AC-5 that says "read `L0`" now reads "read anything below the acting threshold".
+- (b) A dispatch from a turn below the threshold separates the operator's own verbatim words, which are trusted, from the orchestrator's note, which is shown fenced and labelled untrusted.
+- (c) The approval in any form of R5 shows the exact objective the child will receive, the child's capability scope (read-only, or worktree write and shell), and the Delphi-written ids of the below-threshold sources that turn read. The operator may edit the objective before approving.
+- (d) The child's durable writes carry the computed tier of what it read, as today (charter §4.3). Approval raises the trust of the dispatch, not of the child's outputs.
+
+**P0-3. "Toolless" must be enforced, not assumed.**
+- (a) Talk-only turns run only where a zero-tool mode is deterministic and covered by a canary test: preferably a direct provider API call with no harness; otherwise `claude -p` in an empty temporary folder outside any repository, with no session persistence, built-in tools empty, an empty strict MCP configuration, and no hooks or setting sources.
+- (b) On `codex`, `copilot` and `agy`, which have no such mode, a below-threshold talk-only turn is refused, and the orchestrator answers from at-or-above-threshold context only.
+- (c) The dispatch leaves the talk-only process as structured output that Delphi parses after the process exits (role, objective, pointer ids), never as a tool call. Pointer ids are checked against Delphi's records. Text echoed from a passage cannot forge a dispatch, because a dispatch block is accepted only in Delphi's structured-output field.
+- (d) The refusal check moves above the `match cli` in `harness_run.rs`, so it governs every harness the same way.
+
+**P0-4. "Quoted data" is still prompt text.**
+- (a) An acting turn receives an earlier turn below the threshold only as a Delphi-written pointer (turn number, role, tier, length), never as text, quoted or otherwise. The operator's own verbatim turns are always included.
+- (b) Every turn's output event records `(span_id, tier)` when it is committed. A missing or unparseable tier reads as `L0`: fail closed, replacing `session.rs`'s default of `L5`.
+- (c) Session and handoff digests carry the lowest tier of any turn they summarise, and R2 retrieves them at that tier.
+
+**P1-1. Habituation to the card, and Red-tier rules.**
+- (a) Retrieval gives the orchestrator below-threshold matches as pointers. The orchestrator pulls their text only when it decides it needs it, so a turn that used nothing below the threshold dispatches without a card.
+- (b) The dispatch approval is Red: never eligible for provisional (optimistic) approval (charter §5.9), and an answer by relay needs its step-up (charter §5.10).
+- (c) The forecast (strategist, `forecast` 2026-12-31) still stands: fewer than 1 in 5 dispatches need approval. The tripwire: more than that.
+
+**P1-2. Records must bind the bytes; and the threshold.**
+- (a) R3's record lives in daemon-owned storage outside any project checkout or worktree, and binds `(store, note_id, sha256 of the exact bytes) -> (writing span_id, computed tier)`. A hash mismatch, or a note with no record, reads as `L0` until ratified.
+- (b) No backfill from frontmatter.
+- (c) **OD-2 is resolved to `L3`**: the acting threshold is `internal_generated`. `L2` (`federated_verified`) is pointer-only in acting spans.
+
+**P1-3. Retrieval on every turn must not starve the daemon.**
+- (a) A bounded concurrency permit: when it is saturated, retrieval is skipped at once, with a notice.
+- (b) A SQLite busy timeout well under the deadline, and cancellation between phases.
+- (c) The query is built only from the operator's own words in this turn, never from tainted earlier output. Very short acknowledgements ("ok", "yes") skip retrieval, or reuse the last untainted query.
+
+**P2-1. "Names what matched" contradicts R3.**
+- (a) AC-1 and AC-7 report what was left out below the threshold by count, store, tier and Delphi id only, never by filename or title.
+- (b) A12-S1 adds a test that files in a non-empty `memory/agents/`, `knowledge/` or `context/` stay findable through `kb_search` once the paste is removed.
+
+**Slices.** A12-S5 grows to about 7 to 10 hours (P0-3 canary tests, P0-2 approval fields). A12-S3 takes P0-1 and P1-3, at about 5 to 7 hours. A12-S4 takes P0-4. The total is about 19 to 27 hours. A12-S1 is unchanged.
+
+
+### 24.9 Scope: Delphi-launched turns only; carriers; host sessions (revision 3a, 2026-12-15)
+
+The operator asked (2026-12-15, verbatim): "i worry the concern over tool access in copilot, agy, and other CLIs renders [the orchestrator] nearly worthless in those host environments, no? what's to stop her using tools when acting as the primary voice in the host?"
+
+1. **§24.2 to §24.8 govern only turns that Delphi's daemon launches**, that is, chat in the app and in `delphi chat`, and spans the daemon runs. They do not govern a host session in which the host's own model speaks as the `orchestrator` (Claude Code, Copilot CLI, agy, Codex), where Delphi only serves tools over MCP. There the host's permissions govern, as spec 137 §2 (parity) says. Delphi's read tools label each passage's tier; a host-raised task the host sends into Delphi runs read-only (spec 062 §6.3). Nothing in this amendment narrows a host session.
+2. **A daemon-launched talk-only turn on a carrier without a proven zero-tool mode is not refused.** It runs with at-or-above-threshold passages as text and below-threshold matches as Delphi-written pointers (§24.8 P0-3(b)), and dispatches as usual. That is more context than today, when the whole turn is refused. Only the raw below-threshold text is withheld.
+3. **Preferred path for talk-only turns: a direct provider call with no harness**, whatever carrier the operator uses for acting roles, when a provider key is configured. A carrier gains full talk-only reading once a canary test proves its zero-tool mode. Until then, Copilot (temp-folder reads not asked, 2026-11-21 probe), agy (native tools present when Delphi offers none) and Codex (its own tools cannot be turned off) stay on item 2.
+
+### 24.10 The operator's experience (advocate's review, 2026-12-15; revision 3b)
+
+The operator asked (2026-12-15, verbatim): "last request on 058-A12 — @[advocate] could you look at the design to ensure it doesn't introduce undue friction in the operator user experience?"
+
+The `advocate` walked through §24.2 to §24.9 as the operator. Every finding below is **simulated, not observed**: it was read from this section, not from a running build. Items 1 and 2 touch authority, so they are **OD-4** and **OD-5**; the rest are presentation only.
+
+1. **(OD-4) Approval only where the child could do what a tainted span may not.** As written, Delphi's core workflow, research followed by a draft, asks for approval every time: scout output is `external_untrusted`, so the orchestrator reads it, then dispatches the `writer`. Proposed: a dispatch from a below-threshold turn needs approval only when the child's scope reaches past what a tainted span may already do, that is, shell, a worktree write, a host-run file or an outbound action (charter §4.3; spec 145). A read-only child, or one whose only writes are taint-marked local notes and drafts, starts without approval, at the tier the orchestrator's turn read, never higher. This keeps P0-2 (the child does not gain trust) and removes the approval from research, review and drafting.
+2. **(OD-5) The approval names sources in words the operator can read.** Delphi ids alone ("note 7f3a") cannot be judged. The approval shows the operator each below-threshold source's title, host or file name, marked untrusted. These labels are shown only to the operator, never put into a model's prompt (R3 is about prompts).
+3. **One key, editing optional.** The approval's default action is to approve as shown: Enter or `y` at a terminal, a single button in the app. Editing the objective is a secondary action. When exactly one dispatch is waiting, the words "yes" or "go" in an attended turn name it; with more than one, the approval asks which.
+4. **Waiting is visible, never a silent denial.** A dispatch that waits for approval shows in Chat as a line in the stream ("waiting for your OK to dispatch <role>") and in the Work view. If it times out, the line says so, with a one-click retry. Chat never goes quiet.
+5. **Notices go to the model and to a quiet "context" line, not to chat.** "N more matched", a skipped retrieval and a carrier's reading limit are told to the model. For the operator they appear in an expandable "context used" line under the reply (sources used, sources left out, by count), never as chat messages or errors.
+6. **A carrier's limit is explained once, where it can be fixed.** A carrier without a proven zero-tool mode (§24.9 item 3) is marked in Settings › Connectors & CLIs: "the orchestrator reads untrusted sources as pointers on this carrier", with the fix (a provider key for talk-only turns). It is not repeated on every turn.
+7. **"Do what you just said" works.** A follow-up in chat goes to the orchestrator, which can read every earlier turn (R4). It turns the follow-up into a dispatch under item 1. An acting role never has to answer "what did you just say" from a pointer.
+8. **No chat turn ends in a refusal banner.** Every case in §24.2 to §24.9 has an answer path: pointers, a dispatch, or an approval. An acceptance test, **AC-8**, checks that no case shows a refusal or an error in place of a reply, in the app and in `delphi chat`.
+
+**Estimate.** Items 3 to 8 add about 3 to 4 hours, mostly to A12-S5, plus a Settings line under spec 151. Items 1 and 2 add about 1 hour if approved.
+
+### 24.11 Decisions (2026-12-15)
+
+Decided by the operator on 2026-12-15 ("yes to both of your recommendations and 058-A12 is approved now. S1 can ship first."):
+- **OD-1:** R4 and R5 approved, as revised in §24.8 to §24.10.
+- **OD-2:** the acting threshold is `L3` (§24.8 P1-2(c)).
+- **OD-3:** yes. A12-S1 ships first, alone.
+- **OD-4:** yes, as §24.10 item 1 says.
+- **OD-5:** yes, as §24.10 item 2 says.
+
