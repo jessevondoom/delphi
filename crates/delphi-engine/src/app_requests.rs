@@ -422,7 +422,8 @@ impl EngineService {
             "app.digest_answer" | "app.digest_review" => &["mission_id", "id", "choice_id", "payload_blake3"],
             // `specs/138b` §19.5 item 4: an item by its id and the daemon's hash of what was drawn, and one of three snoozes.
             "app.decision_snooze" => &["mission_id", "id", "hash", "until"],
-            "app.council_start" => &["proposition", "tier"],
+            // `specs/138b` §19.6 item 2 (V3): the sheet's seats, as role ids.
+            "app.council_start" => &["proposition", "tier", "seats"],
             "app.council_follow" => &["council_id", "verdict_blake3", "option", "again"],
             // `specs/138b` §2.2 P4a item 2: the mission, what is pinned (a task id, a pointer and lines, or typed text) and the daemon's
             // hash of what was drawn.
@@ -511,8 +512,8 @@ impl EngineService {
             }
             // `specs/138b` §2.2 P2 items 3-4: the server has already checked the seat and holds its fence until this returns. The record
             // names the tier or the option, never the proposition.
-            "app.council_start" => (json!({"tier": params["tier"].as_str().filter(|t| super::app_decisions::TIERS.contains(t))}), self.council_start_for_app(params).await),
-            "app.council_follow" => (json!({"council_id": params["council_id"].as_str().map(|c| c.chars().take(24).collect::<String>()), "option": params["option"].as_u64(), "again": params["again"].as_bool()}), self.council_follow_for_app(params).await),
+            "app.council_start" => (json!({"tier": params["tier"].as_str().filter(|t| super::app_decisions::TIERS.contains(t)), "seats": params["seats"].as_array().map(|a| a.iter().filter_map(|r| r.as_str().filter(|r| super::app_decisions::seat_role_form(r))).take(super::app_decisions::SEATS_MAX).collect::<Vec<_>>())}), self.council_start_for_app(params).await),
+            "app.council_follow" => (json!({"council_id": params["council_id"].as_str().map(|c| c.chars().take(24).collect::<String>()), "option": params["option"].as_u64(), "again": params["again"].as_bool()}), self.council_follow_for_app(params, by).await),
             // `specs/138b` §2.2 P4a item 2: no seat (a record of the operator's selection). The record names what was pinned by its kind
             // and id or pointer, never the text.
             // `specs/146` §17.1 item 5: the pin's learning signal is recorded only when the key holds `control`, read again at the append.

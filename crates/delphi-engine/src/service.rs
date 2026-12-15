@@ -43,6 +43,9 @@ pub mod app_restart;
 /// `specs/138b` §18.2 P8: `app.settings_get`, the app's read of what `/settings` shows, proposals as a count.
 #[path = "app_research.rs"]
 pub mod app_research;
+/// `specs/138b` §19.6 (V3): `app.councils_list` and `app.council_estimate`, the Councils front page and the start sheet's estimate.
+#[path = "app_councils.rs"]
+pub mod app_councils;
 #[path = "app_settings.rs"]
 pub mod app_settings;
 /// `specs/138b` §19.7 (138b-A8), slice V5: `app.history_timeline`, the History timeline's milestones, under `read`.
@@ -6955,7 +6958,7 @@ impl EngineService {
     async fn council_follow(self: &Arc<Self>, p: Value, ctx: CallContext) -> RpcOutcome {
         need_console(&ctx)?;
         let m = self.mission(p["mission_id"].as_str()).await?;
-        self.council_follow_in(&m, &p["option"], p["again"].as_bool().unwrap_or(false), None).await
+        self.council_follow_in(&m, &p["option"], p["again"].as_bool().unwrap_or(false), None, "console").await
     }
 
     /// Follow the last verdict of `m`: `council.follow`'s own path, and the app's `app.council_follow` (`specs/138b` §2.2 P2 item 4), which
@@ -6964,7 +6967,10 @@ impl EngineService {
     /// `bound` (the app's): the Council's id and the hash of the verdict the app drew; a follow of any other verdict, or of this one changed,
     /// is refused. [`source_answer::ANSWER`] is held from the replay to the `council.followed` line, so two follows of the same option at
     /// once (the console's `"1"` and the app's `1` name the same option) start its steps once.
-    pub(crate) async fn council_follow_in(self: &Arc<Self>, m: &Arc<MissionState>, option: &Value, again: bool, bound: Option<(&str, &str)>) -> RpcOutcome {
+    ///
+    /// `by` (`console`, or `app:<key name>`) is recorded on `council.followed`, so a Council's card can say where it was chosen
+    /// (`specs/138b` §19.6 item 4).
+    pub(crate) async fn council_follow_in(self: &Arc<Self>, m: &Arc<MissionState>, option: &Value, again: bool, bound: Option<(&str, &str)>, by: &str) -> RpcOutcome {
         let _one = source_answer::ANSWER.lock().await;
         let events = m.replay().map_err(engine_err)?;
         let verdict = events.iter().rev().find(|e| e.kind == "council.verdict").ok_or_else(|| err(code::INVALID_PARAMS, "no Council has given a verdict in this mission yet"))?;
@@ -7003,7 +7009,7 @@ impl EngineService {
             return Err(err(code::INVALID_PARAMS, "those steps were already started (see the task list); `/follow again` starts them again"));
         }
         let k = chosen.len();
-        m.append(EventEnvelope::new(&m.id, "council.followed", json!({"path": path, "option": option, "steps": k}))).await.map_err(engine_err)?;
+        m.append(EventEnvelope::new(&m.id, "council.followed", json!({"path": path, "option": option, "steps": k, "by": by}))).await.map_err(engine_err)?;
         self.spawn_chain(m, chosen, n, path.clone(), decision);
         Ok(json!({"started": k, "option": option, "path": path}))
     }
@@ -7408,6 +7414,16 @@ impl Extension for ServiceExt {
                 // `specs/138b` §18.2 P8: what `/settings` shows (`read`), proposals as a count; a read that writes nothing.
                 "app.settings_get" => svc.app_settings_get(&ctx).await,
                 "app.research_running" => svc.app_research_running(&ctx).await,
+                // `specs/138b` §19.6 (V3): every Council across missions, and the start sheet's estimate (`read`); reads that write nothing.
+                "app.councils_list" | "app.council_estimate" => {
+                    if ctx.scope != Scope::App {
+                        Err(err(code::FORBIDDEN, "the Council reads are the desktop app's"))
+                    } else if method == "app.councils_list" {
+                        svc.councils_for_app().await
+                    } else {
+                        svc.council_estimate_for_app(&params).await
+                    }
+                }
                 // `specs/138b` §19.7 (V5): the History timeline's milestones (`read`); a read that writes nothing.
                 "app.history_timeline" => svc.app_history_timeline(&params, &ctx).await,
                 "app.session_context" => svc.app_work_read("app.session_context", params, ctx).await,

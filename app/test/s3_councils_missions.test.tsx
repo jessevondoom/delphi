@@ -77,14 +77,14 @@ test('specs/151 AC-5: Council renders Verbatim Minority Report & Objections and 
   assert.match(liveHtml, /aria-label="Breadcrumb"[\s\S]*>Councils<\/button>/);
 });
 
-test('specs/151 AC-5 (S3-fix): Councils opens on its front page, live apart from saved records', () => {
+test('specs/151 AC-5 (S3-fix), 138b §19.6 item 1 (V3): Councils opens on its front page, each Council with its state and its ruling in one line', () => {
   const html = renderToStaticMarkup(createElement(Council, { info, state, events: [], light: false, pick: 1 }));
   assert.ok(html.includes('aria-label="Filter councils"'), 'front page by default');
-  assert.ok(html.includes('>All (2)</button>') && html.includes('>Active (1)</button>') && html.includes('>Decided (1)</button>'));
-  assert.ok(html.indexOf('ONGOING COUNCIL (LIVE EPHEMERAL STATE)') < html.indexOf('Delete ui/ in follow-up PR?'));
-  assert.ok(html.indexOf('SAVED COUNCIL RECORDS') < html.indexOf('Lock Option B chrome?'));
-  assert.ok(html.includes('LIVE · ROUND 2 OF 3') && html.includes('Watch live →') && html.includes('Open record →'));
-  assert.ok(html.includes('1 Dissent (Minority Report)'), 'dissent counted from the record\'s unresolved items');
+  assert.ok(html.includes('>All (2)</button>') && html.includes('>Running (1)</button>') && html.includes('>Awaiting your choice (0)</button>') && html.includes('>Ruled (1)</button>'));
+  // Newest first; the running one names its round and seats, the ruled one its ruling and its minority report.
+  assert.ok(html.indexOf('Delete ui/ in follow-up PR?') < html.indexOf('Lock Option B chrome?'));
+  assert.ok(html.includes('running · Round 2') && html.includes('Click to watch live'));
+  assert.ok(html.includes('Ruling: <span>Adopt Option B.</span>') && html.includes('1 minority report'), html);
   assert.ok(html.includes('>New Council</button>'));
   // The sidebar always lands on the front page; a Decisions row opens the detail.
   assert.match(src('App.tsx'), /onOpen=\{\(\) => \{ setCouncilView\('front'\); setCouncilOpened\(null\); openScreen\(it\.key\); \}\}/);

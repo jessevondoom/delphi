@@ -147,6 +147,10 @@ pub fn request(what: &str, arg: &Value) -> Option<(Method, Value)> {
             if let Some(t) = optional("tier", &|v| v.as_str().filter(|t| TIERS.contains(t)).map(String::from))? {
                 p["tier"] = json!(t);
             }
+            // Spec 138b §19.6 item 2 (V3): the seats chosen on the sheet, as role ids; the daemon checks each can take a seat.
+            if !arg["seats"].is_null() {
+                p["seats"] = json!(seats(&arg["seats"])?);
+            }
             (Method::CouncilStart, p)
         }
         "council.follow" => {
@@ -171,6 +175,21 @@ pub fn request(what: &str, arg: &Value) -> Option<(Method, Value)> {
 
 /// The console's Council tiers (spec 003 §4.2): what `--tier` takes.
 pub const TIERS: [&str; 3] = ["fast", "workhorse", "frontier"];
+
+/// A Council's seats as the sheet names them (spec 138b §19.6 item 2, V3): 3 to 5 distinct role ids, each lowercase letters, digits and
+/// `-`, starting with a letter, at most 40 characters (the daemon's `seat_role_form`). `None` for anything else.
+pub fn seats(v: &Value) -> Option<Vec<String>> {
+    let a = v.as_array().filter(|a| (3..=5).contains(&a.len()))?;
+    let mut out: Vec<String> = Vec::new();
+    for r in a {
+        let r = r.as_str().filter(|r| (1..=40).contains(&r.len()) && r.as_bytes()[0].is_ascii_lowercase() && r.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-'))?;
+        if out.iter().any(|o| o == r) {
+            return None;
+        }
+        out.push(r.to_string());
+    }
+    Some(out)
+}
 /// The most a Council's proposition holds from the app, in characters (spec 138b §2.2 P2 item 3).
 pub const PROPOSITION_MAX: usize = 4_000;
 
@@ -347,10 +366,11 @@ mod tests {
     }
 
     /// Spec 138b §2.2 P2 items 3-4: a Council's start is the proposition as typed and one of the console's tiers; a follow is an option by
-    /// its number and `again`. Nothing else the window hands over (seats, a family, lenses, an option's label) is passed on.
+    /// its number and `again`. Nothing else the window hands over (a family, lenses, an option's label) is passed on; a malformed seat
+    /// list refuses the whole start (§19.6, V3: the seats are 3-5 role ids, tested below).
     #[test]
     fn spec_138b_a_council_is_a_typed_proposition_and_a_tier_and_a_follow_an_option_number() {
-        let extra = json!({"seats": ["builder"], "author_family": "x", "lenses": true, "mission_id": "m"});
+        let extra = json!({"author_family": "x", "lenses": true, "mission_id": "m"});
         let with = |k: &str, v: Value| { let mut a = extra.clone(); a[k] = v; a };
         assert_eq!(request("council.start", &with("proposition", json!("Ship it?\nWhy not?"))).unwrap(), (Method::CouncilStart, json!({"proposition": "Ship it?\nWhy not?"})));
         let mut t = with("proposition", json!("q"));
@@ -360,6 +380,11 @@ mod tests {
             assert!(request("council.start", &bad).is_none(), "{bad}");
         }
         assert!(request("council.start", &json!({"proposition": "x".repeat(PROPOSITION_MAX)})).is_some());
+        // Spec 138b §19.6 item 2 (V3): the sheet's seats pass as role ids; any other shape refuses the whole request.
+        assert_eq!(request("council.start", &json!({"proposition": "q", "seats": ["architect", "builder", "red-team"]})).unwrap().1, json!({"proposition": "q", "seats": ["architect", "builder", "red-team"]}));
+        for bad in [json!(["architect", "builder"]), json!(["a", "a", "b"]), json!(["a", "b", "<c>"]), json!("architect"), json!([1, 2, 3])] {
+            assert!(request("council.start", &json!({"proposition": "q", "seats": bad})).is_none(), "{bad}");
+        }
         let h = "ab".repeat(32);
         let at = |extra: Value| { let mut a = json!({"council_id": "t_0001", "verdict_blake3": h}); for (k, v) in extra.as_object().unwrap() { a[k] = v.clone(); } a };
         assert_eq!(request("council.follow", &at(json!({}))).unwrap(), (Method::CouncilFollow, json!({"council_id": "t_0001", "verdict_blake3": h})));

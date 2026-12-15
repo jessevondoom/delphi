@@ -98,6 +98,8 @@ export function App() {
   const [councilView, setCouncilView] = useState<'front' | 'detail'>('front');
   // The Council a Decisions row opened (its task id), so `Open in Councils` opens that one, not the default (red-team P1 on #1126).
   const [councilOpened, setCouncilOpened] = useState<string | null>(null);
+  // Spec 138b §19.6 item 2 (V3): Chat's "New Council" opens Councils with the start sheet showing.
+  const [councilSheet, setCouncilSheet] = useState(false);
   // When the state was last read: the Work view's elapsed times count to it. Set by a read, never by a clock of its own.
   const [readAt, setReadAt] = useState(() => Date.now());
   // Counts the times a menu item was chosen: a screen showing a document goes back to its start when its item is chosen again.
@@ -425,14 +427,14 @@ export function App() {
         ) : prefs.screen === 'activity' ? (
           <Activity bridge={bridge} info={info} state={state} events={events} light={light} still={still.current} openCard={(id) => setCard(id)} conn={conn} cards={cards} now={readAt} send={send} onStopped={onStopped}
             work={<Work embedded bridge={bridge} state={state} cards={cards} sources={sources} fetches={fetches} openCard={(id) => setCard(id)} openFetch={(id) => setFetchCard(id)} openDecision={(id) => setDecision(id)} conn={conn} now={readAt} send={send} events={events} live={liveShown} onStopped={onStopped} />}
-            composer={<Composer bridge={bridge} conn={conn} send={send} onSent={onStopped} info={info} cites={cite.cites} uncite={cite.uncite} />} />
+            composer={<Composer bridge={bridge} conn={conn} send={send} onSent={onStopped} info={info} cites={cite.cites} uncite={cite.uncite} onCouncil={() => { setCouncilSheet(true); setCouncilView('front'); setCouncilOpened(null); update({ screen: 'council' }); }} />} />
         ) : prefs.screen === 'work' ? (
           <Decisions state={state} info={info} light={light} cards={cards} sources={sources} fetches={fetches} owed={owedNow} owedNote={owedNote} opened={{ card, fetchCard, decision }} detail={opened}
             openCard={(id) => setCard(id)} openFetch={(id) => setFetchCard(id)} openDecision={(id) => setDecision(id)}
             onClear={() => { setCard(null); setFetchCard(null); setDecision(null); }} onOpenCouncil={(id) => { setCouncilOpened(id); setCouncilView('detail'); update({ screen: 'council' }); }}
             bridge={bridge} conn={conn} send={send} fixture={bridge?.kind === 'fixture'} snoozed={snoozed} done={done} />
         ) : prefs.screen === 'council' ? (
-          <Council key={`${council}:${list?.current ?? ''}:${councilView}`} info={info} state={state} events={events} light={light} pick={council} view={councilView} bridge={bridge} conn={conn} send={send} fixture={bridge?.kind === 'fixture'} />
+          <Council key={`${council}:${list?.current ?? ''}:${councilView}`} info={info} state={state} events={events} light={light} pick={council} view={councilView} bridge={bridge} conn={conn} send={send} fixture={bridge?.kind === 'fixture'} sheet={councilSheet} onSheetShown={() => setCouncilSheet(false)} still={still.current} />
         ) : prefs.screen === 'knowledge' ? (
           <Knowledge key={visit} bridge={bridge} info={info} state={state} light={light} conn={conn} ask={ask} jobs={{ can: !!bridge && bridge.kind === 'app' && canRunJobs(conn), send: asker.send }}
             drops={drops} clearDrops={() => setDrops([])} onCite={cite.onCite} />

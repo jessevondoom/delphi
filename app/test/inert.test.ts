@@ -16,7 +16,8 @@ import { Activity } from '../src/screens/Activity.tsx';
 import { Decisions, HereDetail } from '../src/screens/Decisions.tsx';
 import { inboxRows } from '../src/decisions.ts';
 import { CardBody, FetchRequestBody, SourceCardBody, SourceClaimsBody } from '../src/screens/Card.tsx';
-import { Council, CouncilFollow, CouncilStart } from '../src/screens/Council.tsx';
+import { Council, CouncilFollow, CouncilRowCard, CouncilStart } from '../src/screens/Council.tsx';
+import { councilsOf } from '../src/councils.ts';
 import { DecisionBody, DecisionCard, DecisionFrame } from '../src/screens/Decision.tsx';
 import { HandoffBody, HandoffList, Handoffs } from '../src/screens/Handoff.tsx';
 import { ContextBody, MissionRows, Missions, ReopenPanel } from '../src/screens/Missions.tsx';
@@ -124,7 +125,9 @@ test('spec 138b AC-22 every read the window makes passes the fixture through ine
   // `usage` (151-A3 OD-7): the mission's token use from `usage.get`, escaped as every read is (Settings draws only its counts).
   // `settings` (138b §18.2 P8): `app.settings_get`, escaped as every read is (Settings draws it as text after `settingsOf`).
   // `researchRunning` (138b §18.2 P9): `app.research_running`, escaped as every read is (drawn as text after `runsOf`).
-  const READS = ['info', 'state', 'snapshot', 'session', 'usage', 'kb', 'ency', 'request', 'daemons', 'workspaces', 'owed', 'privy', 'sourceClaims', 'org', 'settings', 'researchRunning'] as const;
+  // `councils` and `councilEstimate` (138b §19.6, V3): `app.councils_list` and `app.council_estimate`, escaped as every read is (drawn as
+  // text after `councilsOf` and `estimateOf`).
+  const READS = ['info', 'state', 'snapshot', 'session', 'usage', 'kb', 'ency', 'request', 'daemons', 'workspaces', 'owed', 'privy', 'sourceClaims', 'org', 'settings', 'researchRunning', 'councils', 'councilEstimate'] as const;
   // `nonce` and `guardRearm` (138b H2) hand back 32 hex digits the bridge made, never text of another's.
   // `sourceCards` (138b K1), like `approvals`, is drawn by the card view's own marks after `sourceCardsOf` checks its shape (below).
   // `decision` (138b P2), like the cards, is drawn by the decision card's own marks after `decisionOf` checks its shape (below); `decide`
@@ -425,14 +428,31 @@ test('spec 138b AC-22 the shared hostile fixture is inert in every view', async 
   // Spec 138b P2: the start form and the follow buttons, with a connection whose words are the fixture's; no label is a ruling's.
   const hostileConn = { ...conn, grants: ['read', 'control'], methods: ['council.start', 'council.follow'] } as unknown as typeof conn;
   assertInert(draw(createElement(CouncilStart, { conn: hostileConn, send: async () => ({}) })), 'the Council start form', false);
+  // Spec 138b §19.6 (V3): the start sheet with the workspace's roles as seats, and the front page's rows from a hostile list.
+  assertInert(draw(createElement(CouncilStart, { conn: hostileConn, send: async () => ({}), info })), 'the start sheet with seats', false);
+  const hostileRows = councilsOf(escapeDeep({ councils: [
+    { mission_id: 'm-1', current: false, task_id: 't_1', proposition: `q\n${HOSTILE}`, state: 'awaiting', phase: 'escalated', seats: ['architect'], started_ms: 1, ruling: `r\n${HOSTILE}`, minority: 1, options: 2, chosen: null },
+    { mission_id: 'm-2', current: false, task_id: 't_2', proposition: HOSTILE, state: 'ruled', phase: 'verdict', seats: [], started_ms: 2, ruling: HOSTILE, minority: 0, options: 0, chosen: { by: 'app', option: HOSTILE, at_ms: 3 } },
+    { mission_id: 'm-3', current: false, task_id: 't_3', proposition: HOSTILE, state: 'running', phase: 'round 2', seats: ['red-team'], started_ms: 3, ruling: null, minority: 0, options: 0, chosen: null },
+  ] }))!;
+  assert.equal(hostileRows.length, 3);
+  for (const row of hostileRows) assertInert(draw(createElement(CouncilRowCard, { row, info })), `the front page's ${row.state} row`, false);
   assertInert(draw(createElement(CouncilFollow, { council: 't_0001', verdict: H, options: 3, conn: hostileConn, send: async () => ({}) })), 'the follow buttons', false);
   // An escalated Council, every word the fixture's, mounted whole with the follow buttons (red-team read of #1068): its options' labels
   // are drawn as text above buttons that carry numbers only.
-  const escalated = { ...state, councils: state.councils.map((c, i) => (i === 0 ? { ...c, task_id: 't_0001', phase: 'escalated', escalation: `split\n${HOSTILE}`, options: [[`PROCEED\n${HOSTILE}`, ['architect']], [`HOLD ${HOSTILE}`, ['red-team']]] as [string, string[]][], verdict_blake3: H } : c)) };
+  const escalated = { ...state, councils: state.councils.map((c, i) => (i === 0 ? { ...c, task_id: 't_0001', phase: 'escalated', escalation: `split\n${HOSTILE}`, options: [[`PROCEED\n${HOSTILE}`, ['architect']], [`HOLD ${HOSTILE}`, ['red-team']]] as [string, string[]][], verdict_blake3: H,
+    // Spec 138b §19.6 item 4 (V3): the ruling's decision and its next steps, every word the fixture's.
+    decision: `decide\n${HOSTILE}`, next: [[`PROCEED\n${HOSTILE}`, 'builder', `build\n${HOSTILE}`], [`HOLD ${HOSTILE}`, 'architect', HOSTILE]] as [string, string, string][] } : c)) };
   if (escalated.councils.length > 0) {
     const html = draw(createElement(Council, { info, state: escapeDeep(escalated), events, light: false, pick: 0, view: 'detail', conn: hostileConn, send: async () => ({}) }));
     assertInert(html, 'an escalated Council with its follow buttons');
-    assert.deepEqual([...html.matchAll(/<button[^>]*>([^<]*)<\/button>/g)].map((m) => m[1]).filter((b) => b.startsWith('Follow')), ['Follow option 1', 'Follow option 2']);
+    assert.deepEqual([...html.matchAll(/<button[^>]*>([^<]*)<\/button>/g)].map((m) => m[1]).filter((b) => b.startsWith('Choose')), ['Choose option 1', 'Choose option 2']);
+    assert.ok(html.includes('If you choose option 1') && html.includes('If you choose option 2'), 'each option says what follows it');
+    // Chosen elsewhere first: the line says where and when, and no button is drawn.
+    const chosen = escapeDeep({ ...escalated, councils: escalated.councils.map((c, i) => (i === 0 ? { ...c, chosen: { by: 'host' as const, option: `HOLD ${HOSTILE}`, at_ms: 1 } } : c)) });
+    const ch = draw(createElement(Council, { info, state: chosen, events, light: false, pick: 0, view: 'detail', conn: hostileConn, send: async () => ({}) }));
+    assertInert(ch, 'a Council chosen in a host session');
+    assert.ok(ch.includes('Chosen in a host session') && !ch.includes('Choose option'), 'no choose buttons once chosen');
     // Spec 151 S2-fix: the same Council as a Decisions row, every word the fixture's (red-team P2f).
     assertInert(draw(createElement(Decisions, { state: escapeDeep(escalated), info, light: false, cards: [], sources: [], fetches: [], owed: [], opened: { card: null, fetchCard: null, decision: null }, detail: null })), 'an escalated Council in Decisions');
     const esc = escapeDeep(escalated);

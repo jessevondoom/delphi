@@ -39,7 +39,8 @@ const errorWords = (e: unknown): string => escapeHidden(e instanceof Error ? e.m
  * thread moved on since it was drawn (`thread_seq_mismatch`), the thread is redrawn and the text stays in the box, unsent. "Delivered"
  * and the working bubble are the stream's (`Activity.tsx`). Nothing here moves.
  */
-export function Composer({ bridge, conn, send, onSent, info, cites = [], uncite }: { bridge: Bridge | null; conn: Conn; send?: (r: Request) => Promise<Asked>;
+export function Composer({ bridge, conn, send, onSent, info, cites = [], uncite, onCouncil }: { bridge: Bridge | null; conn: Conn; send?: (r: Request) => Promise<Asked>;
+  /** Spec 138b §19.6 item 2 (V3): open Councils with the start sheet showing. It sends nothing. */ onCouncil?: () => void;
   /** Reads the thread again: after a turn is sent, and when the daemon said the thread moved on. */ onSent?: () => void; info?: AtInfo;
   /** Spec 138b P4b (row 49): the pointers "Cite in prompt" put beside the composer, as chips, sent as `@<pointer>` with the turn; `uncite`
    * removes one, or every one (`null`) once a turn carried them. The only strings not typed here that reach a turn. */
@@ -94,6 +95,7 @@ export function Composer({ bridge, conn, send, onSent, info, cites = [], uncite 
         </div>
       )}
       <div className="row">
+        {onCouncil && <button type="button" className="btn small" onClick={onCouncil}>New Council</button>}
         <span className="push" />
         <button type="button" className="btn" disabled={!ready} onClick={sendTurn}>Send</button>
       </div>

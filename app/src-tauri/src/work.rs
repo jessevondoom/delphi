@@ -51,6 +51,13 @@ pub fn read_params(what: &str, arg: &Value) -> Option<(Method, Value)> {
         "settings" => Some((Method::SettingsGet, json!({}))),
         // Spec 138b §18.2 P9: the running research, with no topic; it takes no parameter.
         "research_running" => Some((Method::ResearchRunning, json!({}))),
+        // Spec 138b §19.6 (V3): every Council across missions (no parameter), and the start sheet's estimate for the seats asked, as
+        // 3 to 5 distinct role ids (the daemon checks that each can take a seat), or none for the console's default seats.
+        "councils" => Some((Method::CouncilsList, json!({}))),
+        "council_estimate" => match &arg["seats"] {
+            Value::Null => Some((Method::CouncilEstimate, json!({}))),
+            v => Some((Method::CouncilEstimate, json!({"seats": crate::ask::seats(v)?}))),
+        },
         // Spec 138b §19.7 item 2 (V5): the History timeline's milestones, by a zoom word, an optional time to page back from and an
         // optional page size; each checked for its form here, and nothing else the window sends is passed on.
         "timeline" => Some((Method::HistoryTimeline, timeline_params(arg)?)),
@@ -226,6 +233,16 @@ mod tests {
         assert!(!Method::SettingsGet.asks() && Method::SettingsGet.paired_only() && !Method::PRIVATE.contains(&Method::SettingsGet));
         assert_eq!(read_params("research_running", &json!({"topic": "x", "run_id": "r-c1-0"})), Some((Method::ResearchRunning, json!({}))));
         assert!(!Method::ResearchRunning.asks() && Method::ResearchRunning.paired_only() && Method::ResearchCancel.asks());
+        // Spec 138b §19.6 (V3): the Councils and the estimate are paired-only reads; the estimate takes role ids and nothing else.
+        assert_eq!(read_params("councils", &json!({"mission": "m"})), Some((Method::CouncilsList, json!({}))));
+        assert_eq!(read_params("council_estimate", &json!({})), Some((Method::CouncilEstimate, json!({}))));
+        assert_eq!(read_params("council_estimate", &json!({"seats": ["architect", "red-team", "strategist"], "proposition": "x"})), Some((Method::CouncilEstimate, json!({"seats": ["architect", "red-team", "strategist"]}))));
+        for bad in [json!(["architect"]), json!(["a", "a", "b"]), json!(["Architect", "b", "c"]), json!("architect"), json!(["a", "b", "c", "d", "e", "f"])] {
+            assert_eq!(read_params("council_estimate", &json!({"seats": bad})), None, "{bad}");
+        }
+        for m in [Method::CouncilsList, Method::CouncilEstimate] {
+            assert!(!m.asks() && m.paired_only() && !Method::PRIVATE.contains(&m));
+        }
         // Spec 138b §19.7 (V5): the timeline by its zoom word, a time and a page size, each of its form; anything else is not passed on.
         assert_eq!(read_params("timeline", &json!({"zoom": "week", "mission": "m1", "text": "x"})), Some((Method::HistoryTimeline, json!({"zoom": "week"}))));
         assert_eq!(read_params("timeline", &json!({"zoom": "day", "before": "2026-12-14T10:00:00.000Z", "limit": 50})), Some((Method::HistoryTimeline, json!({"zoom": "day", "before": "2026-12-14T10:00:00.000Z", "limit": 50}))));

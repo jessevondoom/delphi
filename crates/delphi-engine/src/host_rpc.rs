@@ -2134,9 +2134,12 @@ mod tests {
         // against 086 §15): the record is a label, and nothing is gated, promoted or approved by it.
         // `council_decision.rs` reads the options and the escalation to raise a `council` decision and to map a relayed choice to one
         // of its choices (`specs/123` §8, §15 item 1, approved by the operator): the effect of resolving it is `record`; nothing starts.
+        // `app_councils.rs` (`specs/138b` §19.6, V3) folds the event through `observe.rs` to list each Council's state and one-line
+        // ruling on the app's front page (`read`); it names the event only in its tests' fixtures, and nothing is gated, promoted or
+        // approved by it.
         // `app_history.rs` (`specs/138b` §19.7 item 2, V5) reads the event's kind, and its `venue` as one of two words, to draw a History
         // milestone titled "Council ruled" or "Panel ruled": a fixed label, read-only; nothing is gated, promoted or approved by it.
-        let allowed = ["council.rs", "council_decision.rs", "host_rpc.rs", "service.rs", "observe.rs", "learn.rs", "history_record.rs", "history_record_tests.rs", "app_history.rs"];
+        let allowed = ["council.rs", "council_decision.rs", "host_rpc.rs", "service.rs", "observe.rs", "learn.rs", "history_record.rs", "history_record_tests.rs", "app_councils.rs", "app_history.rs"];
         let mut found = Vec::new();
         for e in std::fs::read_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/src")).unwrap().flatten() {
             let name = e.file_name().to_string_lossy().to_string();

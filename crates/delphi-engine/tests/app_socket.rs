@@ -1334,7 +1334,7 @@ async fn spec_138b_ac_18_hello_lists_the_methods_the_key_may_call_here() {
     let name = f.pair(&A);
     let mut k = f.knock().unwrap();
     let hello = k.hello(&A, &name).unwrap();
-    assert_eq!(hello["methods"], json!(["app.owed_list", "app.handoff_list", "app.missions_list", "app.connect_status", "app.connect_plan", "app.settings_get", "app.research_running", "app.history_timeline", "app.research_continue", "app.research_ask", "app.page_rebuild", "app.page_dispute", "app.research_cancel", "research_ask.topic"]), "`read`'s lists (138b P1, P3, P8, P9, V5; 152), `request`'s five and the feature of the new question (P9 item 3)");
+    assert_eq!(hello["methods"], json!(["app.owed_list", "app.handoff_list", "app.missions_list", "app.connect_status", "app.connect_plan", "app.settings_get", "app.research_running", "app.councils_list", "app.council_estimate", "app.history_timeline", "app.research_continue", "app.research_ask", "app.page_rebuild", "app.page_dispute", "app.research_cancel", "research_ask.topic"]), "`read`'s lists (138b P1, P3, P8, P9, V3, V5; 152), `request`'s five and the feature of the new question (P9 item 3)");
     f.console().call("app.grant", json!({"name": name, "grant": "answer"})).unwrap();
     let mut k = f.knock().unwrap();
     let hello = k.hello(&A, &name).unwrap();
