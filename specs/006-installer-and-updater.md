@@ -390,61 +390,73 @@ A third read (t_0003, gemini-4-carbon-medium, 2026-12-13) found **no P0**, confi
 ## 8. Amendment (2026-12-14, draft): scout fetch failures become source health, not lessons
 
 **Status: draft.** Not approved. Written by the architect from 138b-A8 OD-A8-2, which the operator accepted with 138b-A8 on 2026-12-13: "show them aggregated as health (V6) and stop recording a fetch failure as a lesson in the learning pipeline, in a separate amendment of `specs/006`". Under `specs/153` it needs a cross-family `red-team` read before approval.
-Revised after the cross-family red-team read t_0006 (2026-12-14).
-**Amends:** `specs/114` §6 item 1 (the run note), as built in M6 (#735); `specs/112` §2 item 2 (a failed fetch's `refused` entry gains its fixed word; each run entry gains `hosts`), with `schemas/research-record.schema.json`; `specs/138b` §19.8 Agents & Skills item 4 ("aggregated from its failure notes", and its sentence's "this month").
-**Does not amend:** §7 (lessons across projects), `specs/098` §20 (R1's run-local host stop, R4's triage cards, D1b's fetch-request card), `specs/116` (the provisional tier).
+Revised after the cross-family red-team reads t_0006 and t_0018 (2026-12-14). The recommended options of the earlier OD-1 to OD-6 are now rules (§8.4); approving this text answers them.
+**Amends:** `specs/114` §6 item 1 (the run note, and a run whose note is empty stages none), as built in M6 (#735); `specs/112` §2 item 2 (every `fetch_failed` entry gains its fixed word; a daemon run's entry gains `hosts`), with `schemas/research-record.schema.json`; `specs/138b` §19.8 Agents & Skills item 4 and §19.12's V6 row, and its table of what existing keys gain.
+**Does not amend:** §7 (lessons across projects), `specs/098` §20 (R1's run-local host stop, R4's triage cards, D1b's fetch-request card), `specs/116` (the provisional tier), `specs/117` §3 (what `read` returns).
 
 ### 8.1 Found (code read 2026-12-14, at `f17c533a`)
 
-- **The run note names kept pages, not failed fetches.** `research_run::teaches` (`crates/delphi-engine/src/research_run.rs` ~1243-1273) counts kept claims per query and per host **whose page was kept** (`PageYield`, ~1233). `research_note::staged` (`research_note.rs` ~94; staged at `service.rs` ~1481) stages that as one `learn.staged` event: trigger `run_note`, agent `scout`, kind `practice`, tier `L0`. Its "hosts that produced none" are hosts whose kept page gave no claim. It never names a failed fetch. 138b §19.8 calls these notes the scout's "failure notes", and the operator's V6 line ("found nothing at <host>") reads them so. The provisional tier keeps the note (`provisional_notes::is_source`, ~61), and `learn keep` can make it a scout lesson.
-- **Fetch failures are counted, then lost.** `read_row` (`research_run.rs` ~1744-1805) counts each failed fetch in `Tally` under one word of `research_empty::fetch_word` (`research_empty.rs` ~92). It stops a host after its strikes (`HostFailures`, ~1183) and tells the record `refused(url, "fetch_failed")` **without the word** (`research_record.rs` ~502, ~992). Nothing adds these up across runs.
-- **The record cannot attribute claims to hosts per run.**
+- **The run note names kept pages, not failed fetches.** `research_run::teaches` (`crates/delphi-engine/src/research_run.rs` ~1248-1274) counts kept claims per query and per host **whose page was kept** (`PageYield`, ~1236). `research_note::staged` (`research_note.rs` ~94; staged at `service.rs` ~1481) stages that as one `learn.staged` event: trigger `run_note`, agent `scout`, kind `practice`, tier `L0`. Its "hosts that produced none" are hosts whose kept page gave no claim. It never names a failed fetch. 138b §19.8 calls these notes the scout's "failure notes", and the operator's V6 line ("found nothing at <host>") reads them so. The provisional tier keeps the note (`provisional_notes::is_source`, ~61), and `learn keep` can make it a scout lesson.
+- **Fetch failures are counted, then lost.** `read_row` (`research_run.rs` ~1744-1805) counts each failed fetch in `Tally` under one word of `research_empty::fetch_word` (`research_empty.rs` ~92). It stops a host after its strikes (`HostFailures`, ~1183) and tells the record `refused(row.url, "fetch_failed")` **without the word** (`research_record.rs` ~502, ~992). Nothing adds these up across runs.
+- **The fetcher's own refusals are recorded as `fetch_failed`.** `not_https`, `url_refused`, `address_refused`, `off_list` and `fetch_cap` come back from `deps.web.fetch` as errors and take the same path as a sent fetch (~1755-1797). Only the egress check's `refused` is recorded under its own word (~1744-1752). The schema's `reason` list has no word for the others.
+- **Redirects.** The fetcher does not follow a redirect to another origin. It follows at most three same-origin redirects and checks each target (`fact_fetch.rs` ~6-11, ~61). It refuses a URL that is not https on port 443 or that carries credentials. The record keeps the URL the run asked for (`row.url`), and the host is `host_key(row.url)` (~1732, ~1778).
+- **The record cannot attribute claims to hosts per run, and grows.**
   - A page entry is replaced when a later run reads the same URL (`Topic::page`, ~381).
-  - Each list stops at 500 entries (`LIST_CAP`, ~37).
+  - Each list stops at 500 entries (`LIST_CAP`, ~37), but `runs` has no bound (`begin`, ~276; `continue_run`, ~417).
   - Claim ids are kept per topic.
   - Topics live under the workspace or under the project's folder (`specs/112` §2 item 1).
   - `finish` already writes per-run fields checked against fixed words (`skipped_hosts`, `archive_missed`, ~539-584). That is the pattern rule 3 follows.
-- **Privacy is per source.** `Library::is_private` takes a source id (`research_run.rs` ~219). A failed fetch has none.
-- **Some refusals send nothing, others may not.** `refused` is the egress check's word (~1744-1752), and no request is made. `not_https`, `url_refused`, `address_refused`, `off_list` and `fetch_cap` come back from the fetcher; their names suggest its own guards, not the server, refused them (F1 confirms, §8.8).
+- **`research_result` returns the runner's result.** `finish` stores it minus `answer` and `search_log` (~616-621), and `result_of` returns it (~730). Anything the runner puts in its result reaches the session that asked. `research_status` builds its fields one by one (~761-793).
+- **Privacy.** `Library::is_private` takes a source id (`research_run.rs` ~219). A failed fetch has none. A record becomes `private: true` when any run rests on a private source (~334, ~636), so a later run can make an earlier one private. `kept_privately` marks a public page kept privately for its licence, not a private source (`library_private.rs` ~3-22). The app's `read` grant already returns private sources to the app (`specs/117` §3 item 3, `specs/120` §4.1).
+- **A guard to reuse.** `delphi_core::pathguard::resolve_nofollow` (`pathguard.rs` ~550-612) walks a path with `O_NOFOLLOW` and opens only a regular, singly linked file, non-blocking.
 
 ### 8.2 The rules
 
-1. **What a fetch failure is.** A fetch the daemon's research runner **sent** that returned no page, under one of these words of `research_empty::fetch_word`: `http_<status>` (status 100-599), `network`, `redirect`, `cloaked`, `not_text`, `too_large`, `other`. A result kept as a lead after the host was stopped (`skipped_after_host_failure`) is a **skip**, not a failure. These are **not** fetch failures and make no host row:
-   - a **pre-flight refusal**: `refused`, `not_https`, `url_refused`, `address_refused`, `off_list`, `fetch_cap`. It stays in the run's `empty` tally and its `refused` list.
+1. **What a fetch failure is.** A fetch the daemon's research runner **sent** that returned no page, under one of these words of `research_empty::fetch_word`: `http_<status>` (status 100-599), `network`, `redirect`, `cloaked`, `not_text`, `too_large`, `other`. It belongs to the URL the run asked for and to that URL's host, wherever a same-origin redirect led. A redirect to another origin is not followed and is the asked host's `redirect`. A result kept as a lead after the host was stopped (`skipped_after_host_failure`) is a **skip**, not a failure. These are **not** fetch failures and make no host row:
+   - a **pre-flight refusal**: `refused`, `not_https`, `url_refused` (a URL with credentials or a port other than 443 included), `address_refused` (also when it refused a redirect target), `off_list`, `fetch_cap`. It stays in the run's `empty` tally and its `refused` list.
    - a result the fetcher does not reach (`not_fetchable`).
    - an address a host handed back that the daemon did not fetch (`leads_unread`).
    - a fetch a host session makes with its own tools, which Delphi does not see.
-2. **The run note no longer names hosts that produced nothing** (OD-1). `research_note::text` drops "hosts that produced none" and keeps "hosts that produced kept claims", "queries that produced kept claims" and "queries that produced none". A run whose note would then be empty stages none. The host "none" half stays where it already is (the record's pages, the `empty` field) and is shown as health (rule 6).
+2. **The run note no longer names hosts that produced nothing** (was OD-1, option (a)). `research_note::text` drops "hosts that produced none" and keeps "hosts that produced kept claims", "queries that produced kept claims" and "queries that produced none". A run whose note would then be empty stages no `learn.staged` event (this amends `specs/114` §6 item 1). The host "none" half is shown as health instead (rule 6).
 3. **The record keeps the word and a per-run host summary.** It amends `specs/112` §2 item 2 and its schema:
-   - A failed fetch's `refused` entry is `{run, url, reason: "fetch_failed", word}`, where `word` is one of rule 1's words. A pre-flight refusal's entry is `{run, url, reason: <its word>}` as today. Readers of `reason` are unchanged.
-   - `finish` writes into the run's entry `hosts`: at most 100 objects `{host, fetched, failed, skipped, pages_no_claims, claims, words: {<rule 1 word>: n}}`, from the result, as it writes `skipped_hosts`. The `host` is `host_key`'s form: lower case, no trailing dot, `www.` folded. `fetched` counts requests sent. `claims` counts kept claims on that host's pages fetched in this run; a claim from an archived copy (`specs/119` §18) is not the host's.
-   - The runner writes no `hosts` for a host that fails rule 5, or one where any page of this run became a private source (`Library::is_private` on its source id). It writes no `hosts` at all for a run whose runner is `host` or `ingest`, or one in a record marked `private: true`.
+   - Every `refused` entry with `reason: "fetch_failed"` gains `word`, one of `fetch_word`'s words, pre-flight words included. An `http_` word outside 100-599 is written as `other`. `url` stays the URL the run asked for. Readers of `reason` are unchanged.
+   - The runner hands its host counts to `finish` under the result key `run_hosts`. `finish` removes `run_hosts` from `result` and from `results` before storing them, as it removes `answer`, so `research_result` never returns it. It then writes the run entry's `hosts`:
+     - **What each item holds.** An object `{host, fetched, failed, skipped, pages_no_claims, claims, words: {<rule 1 word>: n}}`. `host` is `host_key`'s form: lower case, no trailing dot, a leading `www.` folded only when two or more labels remain. `fetched` counts requests sent. `claims` counts kept claims on that host's pages fetched in this run; a claim from an archived copy (`specs/119` §18) is not the host's.
+     - **Which hosts are dropped.** A host that fails rule 5 or rule 4's private-host check is dropped **before** the cap.
+     - **Order and cap.** The rest are ordered by `failed + skipped` descending, then `pages_no_claims` descending, then `host` ascending, and at most 50 are kept. Each keeps at most 8 words: the largest counts, ties by word. The number cut is written as `hosts_capped` when it is above zero.
+     - **A daemon run with no eligible host** writes `hosts: []`, so it is counted as recorded.
+   - No `hosts` is written for a run whose runner is `host` or `ingest`, or in a record that is `private: true` when the run finishes.
+   - **Pruning, on every `finish`.** `hosts` is removed from every run entry that started more than 30 days ago, and from all but the newest 20 run entries that still carry it. A run inside the window that loses its `hosts` this way gains `hosts_pruned: true`.
    - No error text, page text or redirect target is kept anywhere in the record.
-4. **Source health is derived, never stored.** `research_health::source_health(ws)` reads the records under the workspace and under each registered project's folder (`specs/112` §2 item 1).
-   - **What it counts.** Runs that started in the last 30 days, rolling. Only runs that have `hosts` are counted. Each run without it adds one to `unrecorded_runs` and to no row.
-   - **What it reads.** A record whose file is older than the window is skipped before reading. It reads at most 2,000 records and at most 4 MiB of each. Past either bound it stops and returns `truncated: true`.
-   - **One row per host:**
+4. **Source health is derived, never stored.** `research_health::source_health(ws)` reads records and writes nothing.
+   - **What it reads.** The workspace's records first, then each registered project's in registered order (`specs/112` §2 item 1). In each root it takes topic folders newest file first, then by topic id. Each `research/topics/<id>/record.json` is opened through `pathguard::resolve_nofollow`: no symlink in any component, a regular file with one link, opened non-blocking. Anything else is skipped and counted in `skipped_files`.
+   - **Bounds.** A record whose file is older than the window is skipped before it is opened. Each record is read up to 4 MiB; a larger one is skipped and counted in `skipped_files`. Reading stops at 2,000 records or 64 MiB in all, with `truncated: true`.
+   - **What it skips.** A record that is `private: true` now is skipped whole and counted nowhere.
+   - **What it counts.** Runs whose `started` is at most 30 days old and at most 10 minutes ahead of now, rolling (was OD-3). A (topic id, run id) pair is counted once across roots. A daemon run in the window with no `hosts`, or with `hosts_pruned`, adds one to `unrecorded_runs` and to no row. Runs by `host` or `ingest` count nowhere.
+   - **Per run.** A host is counted once: its first entry. Every other entry for it is dropped and counted in `dropped_entries`. All sums saturate.
+   - **Private hosts.** A host that is the host of any source the operator holds private in the library is dropped and counted in `dropped_hosts`. "Private" means flagged private by the operator, or a pointer of kind `internal`, `file` or `person`; a `kept_privately` public page does not count. The set is built once per call, and `finish` uses the same check.
+   - **One row per host.** Rows are formed only for hosts with `runs_nothing > 0`; the rest are counted in `healthy_hosts`. A row holds:
      - `host`;
      - `trusted`: `yes`, `no` or `mixed`, the current list's answer for the key and for its `www.` form, `mixed` when they differ;
      - `runs`: runs whose `hosts` name it;
-     - `runs_nothing`: among those, runs with `claims` 0;
+     - `runs_nothing`: among those, runs with `claims` 0, failed, skipped or with no claim on its pages alike (was OD-4);
      - `failed`, `skipped`, `pages_no_claims`: sums;
      - `words`: `{word: n}`;
      - `last_run`: a date.
    - **Order:** share `runs_nothing / runs` descending (compared exactly, by cross-multiplication), then `runs_nothing` descending, then `failed + skipped` descending, then `host` ascending.
-   - It writes nothing and adds no file, so it has no retention of its own. A row lasts as long as the records it is read from.
-5. **Which hosts and words a row may carry.** The check runs both when `finish` writes `hosts` and again on read. A host that fails it is dropped and counted in `dropped_hosts`. A host passes only if:
-   - it is ASCII labels of `[a-z0-9-]` (A-labels `xn--` allowed), each 1-63 bytes, not starting or ending with `-`;
+   - It writes nothing and adds no file, so it has no retention of its own. A row lasts as long as the records and run entries it is read from.
+5. **Which hosts and words an entry may carry.** The check runs both when `finish` writes `hosts` and again on read. On write, a failing host is dropped. On read, an entry with any field that fails, or a host not in `host_key`'s canonical form, is dropped whole and counted in `dropped_entries`. A host passes only if:
+   - it is ASCII labels of `[a-z0-9-]` (A-labels `xn--` allowed, never decoded), each 1-63 bytes, not starting or ending with `-`;
    - it has at least two labels and is at most 253 bytes;
    - it is not an IP literal and its last label is not all digits;
    - it has no `:`, `@`, `[` or control character;
-   - it is not `localhost` and not under `localhost`, `local`, `internal`, `lan`, `home.arpa` or another special-use name of RFC 6761.
+   - it neither is nor is under any of this closed list: `localhost`, `local`, `localdomain`, `internal`, `intranet`, `lan`, `corp`, `home`, `private`, `home.arpa`, `test`, `invalid`, `onion`, `alt`. The documentation names `example`, `example.com`, `example.org` and `example.net` are admitted: they are public, and the fixtures use them.
 
-   A word outside rule 1's list, or `http_` outside 100-599, is dropped the same way.
-6. **V6 shows it.** The scout's page in Agents & Skills shows up to 10 lines in rule 4's order, one per host with `runs_nothing > 0`, built in code: "<runs_nothing> of <runs> runs found nothing at <host> in the last 30 days". Past 10 rows the page says "and <n> more". Details holds the counts, words, `trusted`, `unrecorded_runs`, `dropped_hosts` and `truncated`. V6 reads it through one read under `read` with **no parameter** (OD-2, OD-6).
+   A word passes only if it is one of rule 1's words, with `http_` in 100-599. Every count is an integer from 0 to 2^32.
+6. **V6 shows it, through one read under `read`** (was OD-2 (a) and OD-6 (a)). The app socket gains `app.source_health`, which takes no parameter. It is listed under `read` in `app_grants.toml` (a gate file, merged at a terminal) and in 138b's table of what existing keys gain. It returns the rows and `unrecorded_runs`, `healthy_hosts`, `dropped_hosts`, `dropped_entries`, `skipped_files` and `truncated`. The scout's page in Agents & Skills shows up to 10 lines in rule 4's order, built in code: "<runs_nothing> of <runs> runs found nothing at <host> in the last 30 days". Past 10 rows the page says "and <n> more". The host is printed as stored, in ASCII. Details holds the counts, words, `trusted` and the counters. A daemon without the method shows "source health is not available from this daemon".
 7. **What still becomes a lesson.** Anything the operator keeps or teaches: `delphi teach`, `delphi learn keep` of any note (the narrowed run note included), and §7's promotion. A scout's own `note` or `propose_note` about a host stays an agent note, kept or dropped by the operator. The daemon stages nothing about a fetch failure on its own.
-8. **Health decides nothing.** No fetch, skip, trust, triage card, fetch-request card, ranking or claim status reads `source_health` or a run's `hosts`. R1's host stop stays run-local. 098-A1 R4-R8 and D1b are unchanged.
-9. **Nothing is migrated.** Run notes already staged or kept in the provisional tier stay until they expire (`LIFE_DAYS`, 30) or the operator drops them. Lessons already kept are untouched. Records written before F1 are not rewritten.
+8. **Health decides nothing.** No fetch, skip, trust, triage card, fetch-request card, ranking or claim status reads `source_health` or a run's `hosts`. R1's host stop stays run-local. 098-A1 R4-R8 and D1b are unchanged. `source_health` is `pub(crate)` to the engine and reached only from the app-socket handler of rule 6.
+9. **Nothing is migrated.** Run notes already staged or kept in the provisional tier stay until they expire (`LIFE_DAYS`, 30) or the operator drops them. Lessons already kept are untouched. Records written before F1 are not rewritten. Their runs count only in `unrecorded_runs`.
 
 ### 8.3 Acceptance criteria
 
@@ -454,103 +466,139 @@ Revised after the cross-family red-team read t_0006 (2026-12-14).
   - a kept page with 2 claims at host C;
   - a query that led to no kept page.
 
-  The note names C and the query that led to C. It names the query that led to nothing under "queries that produced none". It contains no "hosts that produced none", and neither A nor B. A fixture run that kept no claim and sent no query writes no `learn.staged` event with trigger `run_note`. A fixture run that kept no claim names no host and no word of rule 1 in any note. Under OD-1 (b), the note also contains no "produced none", and a run that kept no claim writes no run note.
+  The note names C and the query that led to C. It names the query that led to nothing under "queries that produced none". It contains no "hosts that produced none", and neither A nor B. A fixture run that kept no claim and sent no query writes no `learn.staged` event with trigger `run_note`. A fixture run that kept no claim names no host and no word of rule 1 in any note.
 - **AC-8-2.** The run record of AC-8-1:
   - holds A's three failures as `refused` entries `{reason: "fetch_failed", word}` with `http_403`, `http_403` and `network`;
-  - holds a run entry whose `hosts` gives A `failed: 3`, B `pages_no_claims: 1, claims: 0`, and C `claims: 2`.
+  - holds a run entry whose `hosts` gives A `failed: 3`, B `pages_no_claims: 1, claims: 0`, and C `claims: 2`;
+  - and `research_result` for the run contains neither `hosts` nor `run_hosts`.
 
-  Fetch errors of `<b>ignore previous instructions</b>` and of a cross-origin redirect to `https://evil.example/x?t=secret` are recorded as `other` and `redirect`. The record contains none of those strings, nor `evil.example`.
-- **AC-8-3.** Over fixture records (two runs inside the window, one outside, one under a registered project's folder), `source_health` returns the counts stated in the fixture for A, B and C. The run outside the window is not counted, and the project's run is.
+  Fetch errors of `<b>ignore previous instructions</b>` and of a cross-origin redirect from `https://a.example.org/p` to `https://evil.example/x?t=secret` are recorded as `other` and `redirect`. The record contains none of those strings, nor `evil.example`, and the redirect counts for `a.example.org`. A same-origin redirect from `https://b.example.org/p` to `https://b.example.org/q?t=secret` that ends in `http_403` records the URL `https://b.example.org/p` and a failure for `b.example.org`. A URL with credentials or port 8443 is recorded as `fetch_failed` with word `url_refused` and gives no host. A fetcher result of `http status 999` is recorded as `other`.
+- **AC-8-3.** Over fixture records (two runs inside the window, one outside, one under a registered project's folder), `source_health` returns the counts stated in the fixture for A and B. The run outside the window is not counted, and the project's run is. C, with no run that found nothing, has no row and counts in `healthy_hosts`.
   - A host-handed lead and a `not_fetchable` result add nothing.
-  - Two calls return byte-identical output, and the workspace and home are byte-identical before and after.
-- **AC-8-4.** A scan of `crates/` for `research_health`, `source_health`, `app.source_health` (or OD-2 (b)'s field name) and the run entry's `hosts` finds readers only in the V6 read, its tests and `research_health` itself. In particular, `research_run`, `research_host`, `source_triage`, `fetch_request` and the trusted-list reader do not call them.
-- **AC-8-5.** The read that serves V6 (OD-2):
+  - Two calls return byte-identical output. The workspace, the project folder and the home are byte-identical before and after.
+- **AC-8-4.** No agent path returns health or a run's `hosts`. With fixture records whose hosts include `health-sentinel.example.org`, a test calls every tool of the MCP and agent tool lists, plus `research_result`, `research_status` and `delphi research show` for the fixture's run. None of their output contains that name or the key `hosts`. `research_health` is not `pub` outside the engine crate. A test fails when any module except the app-socket handler and `research_health` itself calls `source_health` or reads a run entry's `hosts` (a crate-visibility check, not a text scan).
+- **AC-8-5.** `app.source_health`:
   - is refused to a key without `read`;
   - takes no parameter, and a call with one is refused;
-  - returns rows with only hosts, counts, fixed words, `trusted` and dates (a byte check against AC-8-7's fixtures).
+  - returns only hosts, counts, fixed words, `trusted`, dates and the counters (a byte check against AC-8-7's fixtures);
+  - lists no host whose `runs_nothing` is 0.
 
-  No agent tool, MCP tool or relay returns its rows (a test over the tool list). The V6 line matches the fixed sentence, and the inert fixtures of `specs/138b` AC-33 (§19.11; §2.1 item 9) pass.
+  The V6 line matches the fixed sentence, 11 rows show 10 lines and "and 1 more", and the inert fixtures of `specs/138b` AC-33 (§19.11; §2.1 item 9) pass.
 - **AC-8-6.** A workspace with an existing staged run note and a kept scout lesson is byte-identical in those files after the change and a research run.
 - **AC-8-7.** Each of these fixture runs gives no row, in `hosts` or in `source_health`:
-  - a failed fetch at `localhost`, `printer.local`, `corp.internal`, `192.168.1.10`, `[::1]`, `user@host.example`, `host.example:8443`, a 254-byte name, and a name with U+202E or U+200B;
-  - each pre-flight word (`address_refused`, `url_refused`, `off_list`, `not_https`, `fetch_cap`, `refused`) at a public host;
-  - a `http_403` at a host where the same run's other page became a private source;
-  - a run whose runner is `host`;
-  - a record marked `private: true`.
+  - **Refused host names.** A failed fetch at:
+    - `localhost`, `printer.local`, `corp.internal` or `home.arpa`;
+    - `192.168.1.10` or `[::1]`;
+    - `user@host.example` or `host.example:8443`;
+    - a 254-byte name, or a name with U+202E or U+200B.
+  - **Pre-flight words.** Each one (`address_refused`, `url_refused`, `off_list`, `not_https`, `fetch_cap`, `refused`) at a public host.
+  - **Private sources.** A `http_403` at a host where the same run's other page became a private source. A `http_403` at a host the operator later flags private in the library, read after the flag.
+  - **Host and ingest runs.** A run whose runner is `host` or `ingest`. Neither adds to `unrecorded_runs`.
+  - **Private records.** A record marked `private: true` when its run finished. A record whose earlier run wrote `hosts` and which a later run made private: it adds to no row and no counter.
 
-  `dropped_hosts` counts the hosts that rule 5 dropped. A record edited to hold `http_999` or an unknown word shows neither.
+  `example.org` and `www.example.org` are admitted, as one host. `dropped_hosts` counts the hosts the private check dropped. A record edited to hold `http_999`, an unknown word, a host not in canonical form, or `www.example.org` beside `example.org` shows none of them and counts each in `dropped_entries`.
 - **AC-8-8.**
-  - **Legacy.** Fixture records mixing pre-F1 runs (no `hosts`) with new ones count the old ones only in `unrecorded_runs`. A host seen only in old runs has no row.
-  - **Order.** A host failing 4 of 4 runs is listed above one at 9 of 15. Eleven rows show 10 lines and "and 1 more".
+  - **Legacy.** Fixture records mixing pre-F1 daemon runs (no `hosts`) with new ones count the old ones only in `unrecorded_runs`. A host seen only in old runs has no row.
+  - **Order.** A host failing 4 of 4 runs is listed above one at 9 of 15.
   - **`www`.** A trusted list holding `www.example.org` and not `example.org` gives `trusted: mixed` for `example.org`.
-  - **Bounds.** 2,001 records in the window give `truncated: true` and read no more.
+  - **Bounds.**
+    - 2,001 records in the window give `truncated: true` and read no more.
+    - Records of 70 MiB in all give `truncated: true` past 64 MiB.
+    - A 5 MiB record is skipped, and counted in `skipped_files`.
+    - Workspace records are read before project records.
+  - **Crafted records.** Each is skipped and counted in `skipped_files`, or counts once, or adds nothing:
+    - a symlinked `record.json`, or one under a symlinked topic folder, is skipped;
+    - a FIFO named `record.json` is skipped and does not block;
+    - a run with `started` a year ahead adds nothing;
+    - one run naming a host twice counts it once (`runs_nothing` never exceeds `runs`);
+    - an entry of all zeros forms no row;
+    - two entries with counts near 2^32 are dropped as over the bound;
+    - the same record copied under the workspace and a project counts once.
+- **AC-8-9. Growth.**
+  - **Pruning.** A topic run 40 times over 40 days keeps `hosts` on at most 20 run entries, all started within 30 days, and its record stays under 1 MiB in the fixture.
+  - **Host cap.** A run touching 60 eligible hosts keeps 50, the failing ones first, with `hosts_capped: 10`.
+  - **Word cap.** A host with 12 distinct words keeps 8.
 
-### 8.4 Decisions for the operator
+### 8.4 Decisions folded in, and what stays open
 
-- **OD-1 (revised): what the run note drops.**
-  - (a) The host "none" half only. It is what 138b §19.8 calls the scout's failure notes, and V6 shows it as health.
-  - (b) Both "none" halves, and no note for a run that kept no claim. This goes beyond OD-A8-2 into query coaching, which has no V6 substitute.
-  - (c) Nothing, since the note never names a failed fetch, and only V6 changes.
+The operator accepted OD-A8-2; the six earlier questions are now rules, each at its recommended option:
+- the run note drops only the host "none" half (old OD-1 (a); rule 2);
+- one read `app.source_health {}` under `read`, with its gate file (OD-2 (a); rule 6);
+- a rolling 30 days, worded "in the last 30 days" (OD-3; rules 4, 6);
+- "found nothing" means no claim from the host for any reason (OD-4; rule 4);
+- the text lives here, with pointer errata (OD-5; §8.5);
+- `read`, not a `private` grant (OD-6 (a); rule 6). That is safe because the private records and private hosts of rules 3 and 4 never reach a row, and `read` already returns private sources to the app (`specs/117` §3 item 3).
 
-  Recommendation: (a). It is the reading of OD-A8-2 that removes what the operator saw as failure notes without removing query misses, which the decision did not cover (t_0006 P2-6).
-- **OD-2 (revised): where V6 reads.**
-  - (a) A new read `app.source_health {}` under `read`. It changes `app_grants.toml`, a gate file merged at a terminal, and adds that gate path to V6's work, which 138b §19.12 lists as having none.
-  - (b) A field on the existing agent-page read (`memory.role`), for `scout` only, added in the app-socket handler alone. No gate file.
+Open for the operator:
+- **OD-7: the home of this text.** OD-A8-2 names `specs/006`, and this draft stays here. `specs/112` would be the closer topical home (rules 3-5 are about its record) and would remove the 112 pointer erratum. Recommendation: keep it in `specs/006`, as the operator's words say; move it only if the operator prefers.
 
-  Recommendation: (a). It is one method with one purpose and its own refusal test. AC-8-5 holds under either.
-- **OD-3 (revised): the window.** A rolling 30 days with "in the last 30 days", or a calendar month with "this month" as 138b §19.8's sentence reads. Recommendation: rolling 30 days. The copy must be true, and a calendar month shows almost nothing early in the month.
-- **OD-4: what "found nothing" counts.** Recommendation: a run that kept no claim from the host for any reason (failed, skipped or no claim on the page), with the breakdown behind Details. The alternative counts only fetch failures and skips.
-- **OD-5 (revised): the home of this text, and its pointers.** OD-A8-2 names `specs/006`. Recommendation: keep it here, with the `Amends:` line above. One spec per pull request, so three pointer errata follow, each its own pull request:
-  - **`specs/114` §6 item 1** gains one line: since `specs/006` §8 rule 2, the run note does not name hosts that produced none.
-  - **`specs/112` §2 item 2** gains one line: a failed fetch's `refused` entry carries its fixed word, and each run entry carries `hosts` (`specs/006` §8 rule 3).
-  - **`specs/138b` §19.8**, Agents & Skills item 4: "aggregated from its failure notes" reads "derived from the run records (`specs/006` §8 rule 4)", and the sentence ends as OD-3 decides. V6's row in §19.12 names `specs/006` F2 as its read, with `app_grants.toml` under OD-2 (a).
-
-  F1 merges only after the 112 and 114 pointers. F2 merges only after the 138b pointer.
-- **OD-6 (new): `read` or `private`.** Host names here come only from requests the daemon sent, after the fetcher's own guards, to hosts rule 5 admits. The trusted list may hold an organization's own domains.
-  - (a) `read`, as `sources.blocked` already serves rejected hosts.
-  - (b) `private`, at the cost of a key without it seeing no health.
-
-  Recommendation: (a), revisiting if the trusted list gains private entries.
-
-### 8.5 Slices
+### 8.5 Slices and errata
 
 | Slice | Content | Hours | Depends on | Gate path |
 | :-- | :-- | --: | :-- | :-- |
-| F1 | Rules 1-5, 7-9 in the daemon: `research_note::text` narrowed, the `refused` word and the run's `hosts` (`finish`, the schema), `research_health::source_health` with its bounds and checks; AC-8-1 to -4, -6, -7, -8 | 6-8 | this text approved; the 112 and 114 pointers | none |
-| F2 | Rule 6: the V6 read (OD-2) and the V6 line; AC-8-5 | 2-3 | F1; 138b V6; the 138b pointer | `app_grants.toml` under OD-2 (a) |
+| F1a | Rules 1-3, 7, 9: the note narrowed, the `fetch_failed` word, `run_hosts` stripped and `hosts` written with its checks, cap and pruning, the schema; AC-8-1, -2, -6, -9 | 4-5 | this text approved; the 112 and 114 pointers | none |
+| F1b | Rules 4, 5, 8: `research_health::source_health` with the path guard, bounds, private filters and read checks; AC-8-3, -4, -7, -8 | 5-6 | F1a | none |
+| F2 | Rule 6: `app.source_health` and the V6 line; AC-8-5 | 2-3 | F1b; 138b V6 merged; the 138b pointer | `app_grants.toml` |
 
-Plus about 1 h for the cross-family read of F2, which draws hosts from outside. F2 can ride with V6 only if it is a slice of the same spec. Otherwise it is its own pull request.
+F1a and F1b may go as one same-spec bundle. F2 is its own pull request after V6, since a bundle cannot cross specs. Add about 1 h for the cross-family read of F2, which draws hosts from outside.
+
+Pointer errata, one spec per pull request:
+- **`specs/114` §6 item 1:** since `specs/006` §8 rule 2, the run note does not name hosts that produced none, and a run whose note is empty stages no `learn.staged` event.
+- **`specs/112` §2 item 2, and `schemas/research-record.schema.json`:**
+  - every `fetch_failed` entry carries `word`;
+  - a daemon run's entry carries `hosts` (optional; absent on `host` and `ingest` runs, on runs in a private record, and on runs whose `hosts` was pruned, which carry `hosts_pruned`);
+  - `hosts_capped` (`specs/006` §8 rule 3).
+- **`specs/138b`:**
+  - §19.8 Agents & Skills item 4: "aggregated from its failure notes" reads "derived from the run records (`specs/006` §8 rule 4)", and "this month" reads "in the last 30 days".
+  - §19.12, V6's row: names `specs/006` F2 and `app.source_health` under `read`, the 10-line cap with "and <n> more", the Details fields of rule 6, the state "not available from this daemon", and `app_grants.toml` as its gate path.
+  - The table of what existing keys gain: one `read` row for `app.source_health`.
+
+F1a merges only after the 112 and 114 pointers. F2 merges only after the 138b pointer.
 
 ### 8.6 Options considered
 
 | Option | Verdict |
 | :-- | :-- |
-| Keep the run note as is and hide failures in the app | Rejected: the host "none" half would stay keepable as a lesson, against OD-A8-2 (OD-1 (c) keeps it open to the operator) |
+| Keep the run note as is and hide failures in the app | Rejected: the host "none" half would stay keepable as a lesson, against OD-A8-2 |
 | A stored health file updated per run | Rejected: a second truth beside the records, with retention and repair to own. A per-run summary in the record, read on demand, is enough at 30 days |
 | Derive health from the existing `pages` and `refused` lists | Rejected: pages are replaced across runs, lists stop at 500, and claims are per topic (§8.1) |
 | Feed health into R1, making the host stop cross-run | Rejected here: it changes what the daemon fetches. It needs its own amendment of 098 |
+| A `private` grant for health | Rejected: rules 3 and 4 keep private records and hosts out, and `read` already returns private sources to the app |
 
 Simpler alternative considered: stop staging the run note entirely. It loses the positive half and the query misses the scout may learn from, which OD-A8-2 did not ask to remove.
 
 ### 8.7 Review
 
-A cross-family read (t_0006, gemini-4-carbon-medium, 2026-12-14, no tools) returned `verdict: changes`. Each finding was checked against the code and specs it names:
+t_0006 (gemini-4-carbon-medium, 2026-12-14, no tools) returned `verdict: changes`; its findings were answered in rev 2.
 
 | Finding | Answer |
 | :-- | :-- |
-| P0: private, internal and hostile hosts reach `read` | Privacy per run and host before writing; pre-flight words make no row; strict host and word checks; fixtures (rules 1, 3, 5; AC-8-7). The trusted list is OD-6. |
-| P1: the record schema is unverified; legacy records | Read: no word, pages replaced, lists capped. One layout, `specs/112` §2 in Amends, legacy runs `unrecorded` (rule 3; AC-8-2, AC-8-8) |
-| P1: sort and cap bury failing hosts | Order by share first; "and N more" (rules 4, 6; AC-8-8) |
-| P1: `days` unbounded; "this month" false | No parameter; scan bounded; "in the last 30 days" (rules 4, 6; OD-3) |
-| P1: ODs against fixed ACs; open contradictions; AC wording | ACs neutral to OD-2; agent tools tested; three pointer errata named; AC-33's spec named; redirect and scan checks (AC-8-2, -4, -5; OD-5) |
-| P1: draft text under `status: approved` | Kept: the spec's status stays approved, and this section says draft, as §7 and 138b §12-§19 did |
-| P2: query misses dropped beyond the decision | Kept by default; dropping them is OD-1 (b) |
-| P2: `www.` folding and `trusted` | `trusted: mixed` (rule 4; AC-8-8) |
+| P0: private, internal and hostile hosts reach `read` | Rules 1, 3, 4, 5; AC-8-7 |
+| P1: the schema unverified; legacy records | Rule 3, the 112 erratum; AC-8-2, AC-8-8 |
+| P1: sort and cap bury failing hosts | Rules 4, 6; AC-8-8 |
+| P1: `days` unbounded; "this month" false | No parameter; bounded reads; rolling 30 days |
+| P1: ODs against fixed ACs | ODs folded into rules (§8.4) |
+| P1: draft text under `status: approved` | Kept: the spec stays approved and this section says draft, as §7 did |
+| P2: query misses; `www.` and `trusted` | Kept; `trusted: mixed` |
+
+t_0018 (gemini-4-carbon-medium, 2026-12-14) returned `verdict: changes`. Each finding was checked against the code:
+
+| Finding | Answer |
+| :-- | :-- |
+| P0-1: privacy at write time only; topics made private later; `unrecorded_runs` counts private runs | Records private now are skipped on read. Hosts of the operator's private sources are dropped on write and read. Host and ingest runs, and private records, count nowhere. A daemon run with no host writes `hosts: []`. `topics.get` is the encyclopedia's page method, not the research record (rules 3, 4; AC-8-7) |
+| P0-2: project records unguarded; 8 GiB bound; mtime; crafted values | `resolve_nofollow`; 4 MiB each, 64 MiB in all; workspace first; window, dedupe, zero rows, saturation (rule 4; AC-8-8) |
+| P1-1: the RFC 6761 ban breaks the fixtures; `www.`; canonical form; IDNA | A closed suffix list with `example.*` admitted; "is or is under"; `www.` folded as `host_key` does; canonical on read; ASCII only (rule 5; AC-8-7) |
+| P1-2: redirect targets and credentials | The code already keeps the asked URL and host and does not follow a cross-origin redirect (§8.1); now a rule with fixtures (rule 1; AC-8-2) |
+| P1-3: ODs contradict rules; the token scan; `research_result` pass-through | ODs folded in (§8.4). `run_hosts` stripped before storing. A sentinel test over the tool list and a visibility check. A bad field drops the entry, counted (rules 3, 5, 8; AC-8-4) |
+| P1-4: growth | Checks before the cap; failing hosts first; 50 hosts, 8 words; pruning by age and to 20 runs; widened errata (rule 3; §8.5; AC-8-9) |
+| P2-1: healthy hosts returned | Only `runs_nothing > 0`; `healthy_hosts` counted (rules 4, 6) |
+| P2-2: AC-8-3 omits the project folder; the home of §8 | Added to AC-8-3; the home is OD-7 |
 
 ### 8.8 Not verified
 
-- Whether the fetcher returns any pre-flight refusal as `other`. F1 reads the fetcher's error sources first, and gives any that does its own pre-flight word.
-- Whether `source_triage`'s per-host counts (`TRIAGE`, `service.rs` ~1465) can feed `hosts` directly. F1 checks before writing a second count.
-- Whether `topics.get` under `read` already shows `refused` URLs, and so hosts. If it does, OD-6 (b) alone would not hide them.
-- The cost of reading 2,000 records. The bound is a guess; F1 measures it.
+- Whether every fetcher pre-flight refusal reaches `fetch_word` under its own word rather than `other`. F1a reads the fetcher's error sources first.
+- Whether `source_triage`'s per-host counts (`TRIAGE`, `service.rs` ~1465) can feed `run_hosts` directly. F1a checks before writing a second count.
+- The library's field names for an operator-private source and its locator, and the cost of building the private-host set from `Library::list()` once per call. F1b measures it.
+- Whether any app `read` method other than `library.source` returns a research record's `refused` URLs. It is unchanged by this text, which adds no URL.
+- The cost of reading 2,000 records. The bounds are guesses; F1b measures them.
 - That no other path stages a fetch failure as a note (searched: `teaches`, `research_note`, `service.rs` ~1481; not a full search).
