@@ -184,12 +184,14 @@ async fn spec_058_ac_a12_4_without_a_zero_tool_mode_nothing_is_read() {
 }
 
 /// spec 058 AC-A12-4, budget: a reader's call the provider answered with nothing usable still ran, so its whole reservation is
-/// charged (usage unknown, `estimated`), never released as if no call was made; the acting turn is told nothing was read.
+/// charged (usage unknown, `estimated`), never released as if no call was made; the acting turn is told nothing was read, and the
+/// text is not sent again that turn.
 #[tokio::test(flavor = "multi_thread")]
 async fn spec_058_ac_a12_4_an_empty_answer_is_charged_its_reservation() {
     let _one = one_at_a_time().await;
     let id = note_id();
-    let f = setup(vec![Step::tool("r1", crate::talk_only::READ_TOOL, json!({"ids": [id], "question": "q"})), Step::text(""), Step::text("Done.")], 5.0, |_| {});
+    let again = Step::tool("r2", crate::talk_only::READ_TOOL, json!({"ids": [id], "question": "q"}));
+    let f = setup(vec![Step::tool("r1", crate::talk_only::READ_TOOL, json!({"ids": [id], "question": "q"})), Step::text(""), again, Step::text("Done.")], 5.0, |_| {});
     untrusted_page(&f);
     let _ = f.engine.run_task_attended(&f.m, f.m.next_task_id(), "orchestrator", "what does the osprey nest survey vendor say").await;
     let reader = events_of(&f, "talk_only.started").pop().expect("the reader ran").span_id.unwrap();
@@ -197,4 +199,8 @@ async fn spec_058_ac_a12_4_an_empty_answer_is_charged_its_reservation() {
     let usage = events_of(&f, "agent.usage").into_iter().find(|e| e.payload["reservation_id"] == reserve.payload["reservation_id"]).expect("and charged");
     assert_eq!((usage.payload["outcome"].as_str(), usage.payload["usage_source"].as_str()), (Some("error"), Some("estimated")), "{}", usage.payload);
     assert!(!events_of(&f, "budget.release").iter().any(|e| e.payload["reservation_id"] == reserve.payload["reservation_id"]));
+    // The request may have carried the text: a second read of the same turn sends it nowhere.
+    assert_eq!(events_of(&f, "talk_only.started").len(), 1, "no second reader");
+    let r = events_of(&f, "tool.result").pop().unwrap();
+    assert!(r.payload["is_error"] == true && r.payload["content"].as_str().unwrap().contains("nothing is held"), "{}", r.payload);
 }

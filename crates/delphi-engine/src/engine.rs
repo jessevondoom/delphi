@@ -1135,10 +1135,6 @@ impl Engine {
             let readonly = self.readonly_tasks.lock().unwrap().contains(&readonly_key(&m.id, &task_id));
             let ceiling = parent.as_ref().map(|p| p.ceiling()).unwrap_or(delphi_core::provenance::Tier::L5);
             let mut created = EventEnvelope::new(&m.id, "task.created", json!({"prompt": prompt, "target": target, "bundle_agent": bundle_agent, "source": if operator_task { "operator" } else if readonly { "host" } else if from_handoff { "handoff" } else { "timer" }, "ceiling": ceiling.as_str(), "readonly": readonly}));
-            // `specs/058` §24.2 R4: a typed, attended prompt; its orchestrator turn is talk-only, after a restart too.
-            if self.attended_tasks.lock().unwrap().contains(&readonly_key(&m.id, &task_id)) {
-                created.payload["attended"] = json!(true);
-            }
             if let Some(by) = &by {
                 created.payload["by"] = json!(by);
             }
@@ -1430,6 +1426,13 @@ impl Engine {
             // every store, with pointers for what is below the acting threshold; it never waits past `TURN_DEADLINE`, and a turn whose
             // retrieval failed, was cut or was skipped is told so in one line and goes on.
             let operator_turn = handoff.parent_span_id == "operator";
+            // `specs/058` §24.13 rule 1: what the orchestrator's attended chat turn holds for the talk-only reader, fixed now: the operator's
+            // words, the conversation as offered, and, when it shows earlier turns only as pointers, those turns at their tiers as
+            // they stand now (a later turn is never read under this turn's pointer). Filled with passages by the retrieval below.
+            if fresh && operator_turn && self.attended_turn(m, task_id, &sc.role, sc.depth) {
+                let turns = crate::talk_only::has_turn_pointers(&handoff.conversation).then(|| self.conversation_as(m, crate::session::Reader::TalkOnly)).flatten().map(|p| (p.text, p.ceiling));
+                self.talk_holds.lock().unwrap().insert(readonly_key(&m.id, task_id), crate::talk_only::Hold { operator: handoff.objective.clone(), conversation: handoff.conversation.clone(), turns, held: Vec::new() });
+            }
             if fresh && operator_turn && !council_seat && handoff.distill.is_none() && !sc.toolless && start_cfg.auto {
                 let (home, db, mid, obj, role) = (self.ws.home.clone(), self.ws.dir.join("local/state.db"), m.id.clone(), handoff.objective.clone(), sc.role.clone());
                 let budget = crate::turn_retrieval::TurnBudget { chars: start_cfg.turn_chars, provisional: crate::provisional_notes::enabled(&self.ws.dir) };
@@ -1442,9 +1445,8 @@ impl Engine {
                 };
                 if let Some(mut t) = got {
                     // §24.13 rule 1: the orchestrator's attended turn holds the text behind its pointers for the talk-only reader.
-                    if self.attended_turn(m, task_id, &sc.role, sc.depth) {
-                        let held = std::mem::take(&mut t.held);
-                        self.talk_holds.lock().unwrap().insert(readonly_key(&m.id, task_id), crate::talk_only::Hold { operator: handoff.objective.clone(), conversation: handoff.conversation.clone(), held });
+                    if let Some(hold) = self.talk_holds.lock().unwrap().get_mut(&readonly_key(&m.id, task_id)) {
+                        hold.held = std::mem::take(&mut t.held);
                     }
                     self.mark_shared(m, task_id, &t.internal, "turn").await?;
                     // Only text lowers the span; pointers, a count and a notice are Delphi's own words.
@@ -1946,7 +1948,6 @@ impl Engine {
         self.reprobe_due(m).await?;
         // `specs/137` AC-17: a host's task stays read-only across the restart (the mark is in memory, so it is set again from the log).
         let _readonly = t.readonly.then(|| crate::council::SetMark::new(&self.readonly_tasks, readonly_key(&m.id, task_id)));
-        let _attended = t.attended.then(|| crate::council::SetMark::new(&self.attended_tasks, readonly_key(&m.id, task_id)));
         let Some(root) = t.root_span.clone() else {
             // It never started a span: run it from the saved request, at the ceiling it was to start at. A log from before the ceiling
             // was recorded says nothing of it, and nothing it says is trusted: such a task resumes at the lowest trust, never the highest.

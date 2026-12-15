@@ -89,9 +89,6 @@ pub struct TaskState {
     pub ceiling: Option<Tier>,
     /// A host's task: read-only throughout (`readonly`, or `source: "host"` in an older log).
     pub readonly: bool,
-    /// A prompt typed at an attended console or the app (`attended`): the orchestrator's turn of it is talk-only again when it is
-    /// resumed (`specs/058` §24.2 R4).
-    pub attended: bool,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -125,7 +122,7 @@ pub fn rebuild_with(events: &[EventEnvelope], payload: &dyn Fn(&str) -> Option<S
         match e.kind.as_str() {
             "task.created" => {
                 let tid = e.task_id.clone().unwrap_or_default();
-                rec.tasks.insert(tid.clone(), TaskState { task_id: tid, target: p["target"].as_str().unwrap_or("").into(), prompt: p["prompt"].as_str().unwrap_or("").into(), completed: false, root_span: None, ceiling: tier(&p["ceiling"]), readonly: p["readonly"].as_bool().unwrap_or(false) || p["source"] == "host", attended: p["attended"].as_bool().unwrap_or(false) });
+                rec.tasks.insert(tid.clone(), TaskState { task_id: tid, target: p["target"].as_str().unwrap_or("").into(), prompt: p["prompt"].as_str().unwrap_or("").into(), completed: false, root_span: None, ceiling: tier(&p["ceiling"]), readonly: p["readonly"].as_bool().unwrap_or(false) || p["source"] == "host" });
             }
             // A recorded failure is as final as a completion: recovery never re-runs it (specs/005 §2.5).
             "task.completed" | "task.failed" | "task.cancelled" => {

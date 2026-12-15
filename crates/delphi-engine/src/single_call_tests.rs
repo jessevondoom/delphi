@@ -108,8 +108,8 @@ async fn talk_only_makes_one_request_with_no_tools() {
     let budget = crate::turn_retrieval::TurnBudget { chars: 8_000, provisional: false };
     let turn = crate::turn_retrieval::turn(&f.engine.ws.home, &f.engine.ws.dir.join("local/state.db"), &f.m.id, "osprey nest survey vendor", "orchestrator", budget, std::time::Instant::now()).expect("a turn");
     let id = turn.held.first().expect("the page is held behind a pointer").id.clone();
-    let hold = crate::talk_only::Hold { operator: "what does the vendor say".into(), conversation: String::new(), held: turn.held };
-    let read = f.engine.talk_only_read(&f.m, "t_0001", "sp_orchestrator_0", delphi_core::provenance::Tier::L5, &hold, &[id], "what does it say").await.unwrap().expect("read");
+    let hold = crate::talk_only::Hold { operator: "what does the vendor say".into(), conversation: String::new(), turns: None, held: turn.held };
+    let read = f.engine.talk_only_read(&f.m, "t_0001", "sp_orchestrator_0", delphi_core::provenance::Tier::L5, &hold, &[id], "what does it say").await.unwrap().unwrap_or_else(|(why, _)| panic!("{why}"));
     assert!(read.reply.contains("count twice"));
     one_request_with_no_tools(&f);
 }

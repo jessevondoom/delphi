@@ -125,7 +125,8 @@ impl Scope {
 
 /// The execute scopes that only read or ask (OD-4): a role holding nothing else may start below the threshold without a card. Any
 /// scope not on this list, a new one included, counts as acting, so an unknown grant asks.
-const READING_EXECUTE: [&str; 10] = ["ast-search", "daemon-fetch", "dependency-auditor", "inspect-system", "kb-search", "org-context", "repo-mapper", "scoped-web-verify", "web-search", "timers"];
+/// `timers` is not on it: a timer schedules work.
+const READING_EXECUTE: [&str; 9] = ["ast-search", "daemon-fetch", "dependency-auditor", "inspect-system", "kb-search", "org-context", "repo-mapper", "scoped-web-verify", "web-search"];
 
 /// Where a role may write and still count as reading (OD-4): taint-marked local notes and drafts under `missions/` and `context/`.
 /// Any other write (a worktree, `skills/`, `specs/` or a path not listed) acts.
@@ -191,6 +192,8 @@ pub fn read_def() -> delphi_adapter::claude::ToolDef {
 pub struct Hold {
     pub operator: String,
     pub conversation: String,
+    /// The conversation at its tiers, as it stood when the turn started, when the turn was shown earlier turns only as pointers.
+    pub turns: Option<(String, Tier)>,
     pub held: Vec<Held>,
 }
 
@@ -203,7 +206,7 @@ pub struct Read {
 }
 
 /// The pointers the conversation preamble shows for earlier turns below the threshold.
-fn has_turn_pointers(conversation: &str) -> bool {
+pub(crate) fn has_turn_pointers(conversation: &str) -> bool {
     conversation.contains("not shown, being below the acting threshold")
 }
 
@@ -263,14 +266,18 @@ impl Engine {
     /// answers the operator and may dispatch. `parent` is the acting turn's span id and `start` its tier. `Err` is a reason in
     /// Delphi's words, told to the acting turn; nothing was read.
     #[allow(clippy::too_many_arguments)]
-    pub(crate) async fn talk_only_read(self: &Arc<Self>, m: &Arc<MissionState>, task_id: &str, parent: &str, start: Tier, hold: &Hold, ids: &[String], question: &str) -> Result<Result<Read, String>, EngineError> {
+    pub(crate) async fn talk_only_read(self: &Arc<Self>, m: &Arc<MissionState>, task_id: &str, parent: &str, start: Tier, hold: &Hold, ids: &[String], question: &str) -> Result<Result<Read, (String, bool)>, EngineError> {
+        // Nothing named that this turn holds: no reader starts.
+        if !ids.iter().any(|id| (id == TURNS_ID && hold.turns.is_some()) || hold.held.iter().any(|h| &h.id == id)) {
+            return Ok(Err(("nothing was read: none of those ids is a pointer this turn was given".into(), false)));
+        }
         let key = match self.talk_only_route() {
             Ok(k) => k,
             Err(why) => {
                 let mut e = EventEnvelope::new(&m.id, "talk_only.unavailable", json!({"reason": why, "then": "nothing was read; the turn goes on with its pointers"}));
                 e.task_id = Some(task_id.to_string());
                 m.append(e).await?;
-                return Ok(Err(format!("nothing was read: {why}")));
+                return Ok(Err((format!("nothing was read: {why}"), false)));
             }
         };
         let span_id = m.next_span_id(ROLE);
@@ -316,18 +323,18 @@ impl Engine {
             self.mark_shared(m, task_id, &crate::shared_research::marks_of(given.iter().map(|h| &h.hit)), "turn").await?;
         }
         let mut conversation = hold.conversation.clone();
-        if wants.iter().any(|id| id == TURNS_ID) && has_turn_pointers(&conversation) {
-            if let Some(p) = self.conversation_as(m, crate::session::Reader::TalkOnly) {
-                if p.ceiling < ACTING_THRESHOLD {
+        if wants.iter().any(|id| id == TURNS_ID) {
+            if let Some((text, ceiling)) = &hold.turns {
+                if *ceiling < ACTING_THRESHOLD {
                     read_below.push(TURNS_ID.into());
                 }
-                span.observe_input(p.ceiling);
-                conversation = p.text;
+                span.observe_input(*ceiling);
+                conversation = text.clone();
             }
         }
         if read_below.is_empty() {
             m.append(ev("talk_only.failed", json!({"cause": "nothing to read", "asked": ids}))).await?;
-            return Ok(Err("nothing was read: none of those ids is a pointer this turn was given (or the text did not fit the turn's budget)".into()));
+            return Ok(Err(("nothing was read: none of those ids is a pointer this turn was given (or the text did not fit the turn's budget)".into(), false)));
         }
         m.append(ev("talk_only.read", json!({"asked": wants, "given": read_below, "ceiling": span.ceiling().as_str()}))).await?;
         if !conversation.is_empty() {
@@ -353,7 +360,8 @@ impl Engine {
             Ok(text) => parse(&text),
             Err(why) => {
                 m.append(ev("talk_only.failed", json!({"cause": why}))).await?;
-                return Ok(Err(format!("the reader could not answer ({why}); nothing was dispatched")));
+                // The request may have been sent with the text: it is not offered again this turn.
+                return Ok(Err((format!("the reader could not answer ({why}); nothing was dispatched, and the text is not read again this turn"), true)));
             }
         };
         let handoff_objective = hold.operator.clone();
@@ -450,9 +458,12 @@ impl Engine {
                 entry.1 = entry.1.min(read.ceiling);
                 Ok(crate::tools::ToolResult { content: read.told, is_error: false })
             }
-            Err(why) => {
-                // Nothing was read: the hold stays, so the turn may try again once the cause has passed.
-                self.talk_holds.lock().unwrap().insert(key, hold);
+            Err((why, sent)) => {
+                // Nothing was sent: the hold stays, so the turn may try again once the cause has passed. A request that may have carried
+                // the text is not made twice.
+                if !sent {
+                    self.talk_holds.lock().unwrap().insert(key, hold);
+                }
                 Ok(crate::engine::tool_result_error(why))
             }
         }
@@ -556,6 +567,7 @@ mod tests {
         assert_eq!(m(&["missions/**"], &["agent-dispatch"]), Scope::Acts);
         // An unknown grant, or a write outside local notes and drafts, asks: the list is of what reads, not of what acts.
         assert_eq!(m(&[], &["a-new-scope"]), Scope::Acts);
+        assert_eq!(m(&[], &["timers"]), Scope::Acts, "a timer schedules work");
         assert_eq!(m(&["specs/**"], &[]), Scope::Acts);
         assert_eq!(m(&["missions/../.github/**"], &[]), Scope::Acts);
         // Every shipped role is classified, and only the roles that act need a card.
