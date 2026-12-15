@@ -4,7 +4,7 @@ title: "138b: The app control plane, cut 2: parity with the console, research ca
 author: architect
 timestamp: "2026-12-05T00:00:00Z"
 status: approved
-approved_by: "operator (2026-12-05); amendment 138b-A8 (§19) and erratum E1 (§19.16): operator (2026-12-13); erratum E2 (§19.17): operator (2026-12-14)"   # "B, keep private, approve 138b" (B is the private offer defaulting to yes at terminal pairing on a proven setup; keep private is the grant's name); 138b-A8: "i approve 138b-A8, merge 1192"; 138b-A8-E1: "1200 is approved and merge 138b arratum PRs as ready"; erratum E2: "1214 and 1215 are approved as erratta specs"
+approved_by: "operator (2026-12-05); amendment 138b-A8 (§19) and erratum E1 (§19.16): operator (2026-12-13); erratum E2 (§19.17): operator (2026-12-14); amendment 138b-A9 (§20): operator (2026-12-15), \"1253 is approved with your suggestions.\""   # "B, keep private, approve 138b" (B is the private offer defaulting to yes at terminal pairing on a proven setup; keep private is the grant's name); 138b-A8: "i approve 138b-A8, merge 1192"; 138b-A8-E1: "1200 is approved and merge 138b arratum PRs as ready"; erratum E2: "1214 and 1215 are approved as erratta specs"
 reviewed_by: []   # Council t_0013 (2026-12-05; architect on claude, strategist on openai, red-team abstained) read the first draft; its record is committed as missions/2026-12-03-app-control-plane-138a/councils/002-council-review-of-spec-138b.md and its changes are folded in. A red-team seat then read the full text at ded0c990 ("do not approve", two P0s) and its findings are folded in (section 11). Neither is cited here: the Council record predates the independence line, and the red-team read is a single seat.
 governed_by: "GOVERNANCE.md"
 review_rubric: "REVIEW.md"
@@ -1092,9 +1092,9 @@ Options considered: none; the charter's text decides. Simpler alternative consid
 
 Options considered: none; this records the code as merged and what it owes. Simpler alternative considered: leave the text as written; rejected, because builders read the spec and items 1, 8 and 15 differed from it.
 
-## 20. Amendment 138b-A9 (draft, 2026-12-15): Settings serves config.toml: a masked read, quota meters, live keys in the app, and the sources made to agree
+## 20. Amendment 138b-A9 (approved 2026-12-15): Settings serves config.toml: a masked read, quota meters, live keys in the app, and the sources made to agree
 
-**Status: draft.** Not approved. Nothing in this section may be built until the operator approves it. The sections above keep their approval; this section adds no approval line. Drafted on 2026-12-15 by the architect, at the request of the orchestrator session that holds the operator's turn, from an investigator's inventory of all 358 `config.toml` keys against the Settings tab. That inventory was treated as untrusted: every claim this section relies on was checked in the code on `origin/main` at `4a3bf18f` (§20.1). Under `specs/153` it needs a cross-family `red-team` read before approval. That read is owed and has not been asked for (§20.14).
+**Status: approved** by the operator on 2026-12-15, verbatim: "1253 is approved with your suggestions." The suggestions taken are the recommended answers in the decisions table below: OD-A9-1 (a), pin `[validator]` with the lowering-only live rule; OD-A9-2, `mission_budget_usd` is shown only until a token-denominated mission budget exists; OD-A9-3, not now. Recorded in the session that holds the operator's turn (135 §20.3). **The required cross-family red-team read is not yet done**: two attempts got no answer from Delphi (2026-12-15). No A9 slice is built until it is done and its P0/P1 findings are folded in here as errata. **Layout note:** the operator reworked the Settings section of the prototype on 2026-12-15; under 151-A1 the prototype decides layout, so A9-CR2 follows the reworked prototype where it differs from §20.5's layout.
 
 **The operator's words (2026-12-15, verbatim):**
 1. "please draft any specs to cover gaps"
@@ -1497,5 +1497,5 @@ If the bridge needs a new window command for these reads, it is listed in `egres
 
 ### 20.14 Review
 
-- The cross-family `red-team` read of this text (`specs/153`) is owed. The session that asked for this draft runs it.
+- The cross-family `red-team` read of this text (`specs/153`) is owed: two requests on 2026-12-15 got no answer from Delphi. The operator approved before it (§20 status line). It is run before any A9 slice starts, and its P0/P1 findings become errata here.
 - No read is cited in `reviewed_by`, and no Council has read it.

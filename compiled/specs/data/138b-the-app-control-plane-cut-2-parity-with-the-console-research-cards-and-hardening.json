@@ -420,7 +420,7 @@
       "level": 2,
       "line": 1095,
       "number": "20",
-      "title": "Amendment 138b-A9 (draft, 2026-12-15): Settings serves config.toml: a masked read, quota meters, live keys in the app, and the sources made to agree"
+      "title": "Amendment 138b-A9 (approved 2026-12-15): Settings serves config.toml: a masked read, quota meters, live keys in the app, and the sources made to agree"
     },
     {
       "level": 3,
@@ -510,7 +510,7 @@
   "schema_version": 1,
   "source": {
     "path": "specs/138b-the-app-control-plane-cut-2-parity-with-the-console-research-cards-and-hardening.md",
-    "sha256": "87d21f56c967f23a3c0d718c5ff041758777d1879b2156880e2ec97beaaf92b2"
+    "sha256": "713c95a27f167241d1991dd1edde1c702cfcced1adcd823079cbc98729118507"
   },
   "source_status_at_hash": {
     "line": {
@@ -523,7 +523,7 @@
       },
       "text": "status: approved"
     },
-    "sha256": "87d21f56c967f23a3c0d718c5ff041758777d1879b2156880e2ec97beaaf92b2",
+    "sha256": "713c95a27f167241d1991dd1edde1c702cfcced1adcd823079cbc98729118507",
     "word": "approved"
   },
   "spec": {
@@ -538,10 +538,10 @@
   "summary": {
     "kind": "quote",
     "span": {
-      "end": 6521,
+      "end": 6615,
       "end_line": 33,
       "line": 33,
-      "start": 6048
+      "start": 6142
     },
     "text": "The operator's goal is unchanged from 138a (2026-11-21): the desktop app becomes Delphi's primary human interface. 138a gave it the minimum: answer any card, stop work, see work, drive, start a workspace. Spec 146 decided to delete the Ink console once nothing it does is lost, and listed what the app still lacks (146 §5.1): 18 gap rows, plus 8 rows it assigned to \"138b's listed items\" (146 §5.2). Its OD-8 put the 18 gaps into this spec as its first group (146 §5.4)."
   }
