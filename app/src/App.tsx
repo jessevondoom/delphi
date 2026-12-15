@@ -28,9 +28,8 @@ import { Missions } from './screens/Missions.tsx';
 import { Notes } from './screens/Notes.tsx';
 import { Org } from './screens/Org.tsx';
 import { LiveText, drawGate, type LiveEntry } from './live.ts';
-import { Chevron, FOOTER_ITEM, HISTORY_AREA, NAV_GROUPS, NavButton, PanelIcon, navKeyOf } from './components/Chrome.tsx';
+import { Chevron, FOOTER_ITEM, NAV_GROUPS, NavButton, PanelIcon, navKeyOf } from './components/Chrome.tsx';
 import { ConnButton, ConnPopover } from './components/Conn.tsx';
-import { Segmented } from './components/Segmented.tsx';
 import { daemonLacks, sessionStill, stillMotion, watchMotion } from './card.ts';
 import { Composer, Work } from './screens/Work.tsx';
 import { useCites } from './cites.ts';
@@ -129,6 +128,8 @@ export function App() {
   const [decision, setDecision] = useState<string | null>(null);
   // The fetch card the operator opened (spec 138b K2): set by a click on its row only, cleared on a workspace switch.
   const [fetchCard, setFetchCard] = useState<string | null>(null);
+  // Spec 138b §19.7 item 4 (V5): the handoff History opened the Handoffs view on, to be read there before it is resumed.
+  const [handoffOpen, setHandoffOpen] = useState<string | null>(null);
   const [oldDaemon, setOldDaemon] = useState(false);
   const light = useLight(prefs.theme);
   // Spec 138b P7: each task's reply as it is written, kept from the daemon's `delta.frame`s (`live.ts`) and drawn at most once per
@@ -323,6 +324,7 @@ export function App() {
   const counts: Partial<Record<Screen, number | string>> = { work: decisionsCount };
   const openScreen = (key: Screen) => {
     setVisit((v) => v + 1);
+    setHandoffOpen(null);
     setAsk('');
     setCard(null);
     setDecision(null);
@@ -447,19 +449,23 @@ export function App() {
         ) : prefs.screen === 'agents' ? (
           <Team key={visit} bridge={bridge} info={info} state={state} light={light} connected={conn.connected} at={readAt} conn={conn} send={send} onChat={() => openScreen('activity')} />
         ) : navKeyOf(prefs.screen) === 'history' ? (
-          // History, Missions and Handoffs, one segmented control apart (§19.3 item 1, §19.7 item 4) until V5 draws the timeline.
-          <div className="history-area">
-            <div className="history-tabs">
-              <Segmented label="History" segments={HISTORY_AREA} value={prefs.screen} onChange={(k) => openScreen(k)} />
+          // Spec 138b §19.7 (V5): History is the timeline. Missions are its chapters and handoffs its moments; a chapter's "Mission details"
+          // and a handoff's "Open to resume" open the Missions and Handoffs views here, under History, with a way back to the timeline.
+          prefs.screen === 'history' ? (
+            <History key={`${visit}:${list?.current ?? ''}`} bridge={bridge} conn={conn} where={list?.current ?? ''}
+              onMission={() => openScreen('missions')} onHandoff={(id) => { openScreen('handoffs'); setHandoffOpen(id); }} />
+          ) : (
+            <div className="history-area">
+              <div className="history-tabs">
+                <button type="button" className="crumb-btn" onClick={() => openScreen('history')}>‹ History</button>
+              </div>
+              {prefs.screen === 'missions' ? (
+                <Missions key={`${visit}:${list?.current ?? ''}`} bridge={bridge} conn={conn} state={state} where={list?.current ?? ''} events={events} onOpened={onStopped} onChat={() => openScreen('activity')} />
+              ) : (
+                <Handoffs key={`${visit}:${list?.current ?? ''}`} bridge={bridge} conn={conn} where={list?.current ?? ''} initial={handoffOpen} />
+              )}
             </div>
-            {prefs.screen === 'history' ? (
-              <History key={`${visit}:${list?.current ?? ''}`} bridge={bridge} conn={conn} where={list?.current ?? ''} />
-            ) : prefs.screen === 'missions' ? (
-              <Missions key={`${visit}:${list?.current ?? ''}`} bridge={bridge} conn={conn} state={state} where={list?.current ?? ''} events={events} onOpened={onStopped} onChat={() => openScreen('activity')} />
-            ) : (
-              <Handoffs key={`${visit}:${list?.current ?? ''}`} bridge={bridge} conn={conn} where={list?.current ?? ''} />
-            )}
-          </div>
+          )
         ) : prefs.screen === 'org' ? (
           <Org key={`${visit}:${list?.current ?? ''}`} bridge={bridge} conn={conn} />
         ) : prefs.screen === 'notes' ? (

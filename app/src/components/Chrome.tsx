@@ -13,7 +13,7 @@ const round = { strokeLinecap: 'round', strokeLinejoin: 'round' } as const;
 /**
  * The sidebar (spec 138b-A8 §19.3 item 1, over specs/151 §2.1): Chat, Decisions, Councils; Library, Work Output; History, Agents &
  * Skills; then Settings. "Research" is named "Library" (its pages stay `specs/097`'s). Missions and Handoffs left the sidebar: they are
- * reached from History (`HISTORY_AREA`), where §19.7 puts them.
+ * reached from History's timeline (`HISTORY_AREA`), where §19.7 puts them: missions as chapters, handoffs as moments.
  */
 export const NAV_GROUPS: NavGroup[] = [
   {
@@ -44,11 +44,11 @@ export const NAV_GROUPS: NavGroup[] = [
 ];
 
 /**
- * The screens reached from History until slice V5 draws its timeline (§19.7 items 1 and 4: missions are chapters, handoffs moments):
- * History's own records, Missions and Handoffs, one segmented control apart. The sidebar's History item is current on each.
+ * The screens of History (§19.7 items 1 and 4, slice V5): the timeline, and the Missions and Handoffs views its chapters and handoff
+ * moments open, each with a way back to the timeline. The sidebar's History item is current on each.
  */
 export const HISTORY_AREA: readonly { key: Screen; label: string }[] = [
-  { key: 'history', label: 'Records' },
+  { key: 'history', label: 'Timeline' },
   { key: 'missions', label: 'Missions' },
   { key: 'handoffs', label: 'Handoffs' },
 ];

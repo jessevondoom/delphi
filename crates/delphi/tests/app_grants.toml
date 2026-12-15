@@ -63,6 +63,10 @@ methods = [
     # where it was first chosen), and the start sheet's token estimate for the seats asked. Neither starts a model call or writes anything.
     "app.councils_list",
     "app.council_estimate",
+    # spec 138b section 19.7 item 2 (138b-A8, slice V5): the History timeline's milestones (merges, Council rulings, decisions answered,
+    # lessons accepted, research completed, ratifications), each a kind, a time, a chapter and a fixed title. No body, no agent's text
+    # and nothing the operator typed; the session summaries and prompts stay under `private` (`history.view`). It writes nothing.
+    "app.history_timeline",
 ]
 
 # The first acting grant (spec 120 section 4.2). Each asks the daemon to start something the operator could start from a

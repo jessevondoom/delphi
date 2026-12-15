@@ -137,6 +137,9 @@ pub const GRANTS: [Grant; 9] = [
             // `specs/138b` §19.6 (V3): every Council across missions as the front page lists it, and the start sheet's token estimate.
             "app.councils_list",
             "app.council_estimate",
+            // `specs/138b` §19.7 item 2 (138b-A8, V5): the History timeline's milestones, each a kind, a time, a chapter and a fixed title;
+            // no body and no operator text.
+            "app.history_timeline",
         ],
     },
     Grant { name: "request", methods: &REQUEST_METHODS },
@@ -240,7 +243,9 @@ pub const SOURCE_READS: [&str; 3] = ["sources.cards", "sources.blocked", "source
 /// never its topic, which is the operator's typed text.
 /// `specs/138b` §19.6 (V3) adds `app.councils_list` (every Council across missions: its question, state, one-line ruling and where it was
 /// chosen) and `app.council_estimate` (a token range for the seats asked); neither starts or writes anything.
-pub const OWED_READS: [&str; 9] = ["app.owed_list", "app.handoff_list", "app.missions_list", "app.connect_status", "app.connect_plan", "app.settings_get", "app.research_running", "app.councils_list", "app.council_estimate"];
+/// `specs/138b` §19.7 item 2 (V5) adds `app.history_timeline`: the workspace's milestones, a kind, a time, a chapter and a fixed title each;
+/// no body and no operator text.
+pub const OWED_READS: [&str; 10] = ["app.owed_list", "app.handoff_list", "app.missions_list", "app.connect_status", "app.connect_plan", "app.settings_get", "app.research_running", "app.councils_list", "app.council_estimate", "app.history_timeline"];
 
 /// `specs/138b` §2.2 P7 (row 26): the `read` grant's view of the organization, `org.view` (026 §7.1), as the console's `/org` reads it:
 /// the added bundles, their goals and perspectives and the open items. A read that writes nothing and starts no model call; the engine
@@ -440,7 +445,7 @@ mod tests {
         read.sort();
         narrator.sort();
         assert!(ENCYCLOPEDIA_READS.iter().chain(SOURCE_READS.iter()).chain(OWED_READS.iter()).chain(ORG_READS.iter()).chain(PRIVATE_METHODS.iter()).all(|m| !crate::server::NARRATOR_METHODS.contains(m)), "the encyclopedia's, the source and the owed reads and the private records are not narrator methods");
-        assert_eq!(read.len(), 36, "`specs/138b` §18.2 P8 adds `app.settings_get`, P9 `app.research_running`, §19.6 V3 `app.councils_list` and `app.council_estimate`");
+        assert_eq!(read.len(), 37, "`specs/138b` §18.2 P8 adds `app.settings_get`, P9 `app.research_running`, §19.6 V3 `app.councils_list` and `app.council_estimate`, §19.7 V5 `app.history_timeline`");
         assert_eq!((GRANTS[0].name, read), ("read", narrator));
         assert_eq!((GRANTS[1].name, GRANTS[1].methods), ("request", &["app.research_continue", "app.research_ask", "app.page_rebuild", "app.page_dispute", "app.research_cancel"][..]));
         // No acting method is a read, and none answers a card, changes a setting, a grant or a key (§5 item 3, §8).
@@ -464,7 +469,7 @@ mod tests {
         assert_eq!(GRANTS[5].methods, &CONTROL_METHODS[..]);
         // `specs/138b` §3 (P1): the seventh grant, `private`, and the owed list under `read`.
         assert_eq!((GRANTS[6].name, GRANTS[6].methods), ("private", &PRIVATE_METHODS[..]));
-        assert_eq!(all_methods().len(), 72, "36 reads (138b P8 adds `app.settings_get`, P9 `app.research_running`, V3 `app.councils_list` and `app.council_estimate`), 5 requests (P9 adds `app.research_cancel`), 1 update, 4 jobs, 4 answers (138b-A8 V1 adds `app.decision_snooze`), 13 controls (138a §13.2 item 1 removes `app.seat_release`), 6 private reads, 1 review and 2 ratify (138b R1); another method needs an approved spec and the gate file");
+        assert_eq!(all_methods().len(), 73, "37 reads (138b P8 adds `app.settings_get`, P9 `app.research_running`, V3 `app.councils_list` and `app.council_estimate`, 138b-A8 V5 `app.history_timeline`), 5 requests (P9 adds `app.research_cancel`), 1 update, 4 jobs, 4 answers (138b-A8 V1 adds `app.decision_snooze`), 13 controls (138a §13.2 item 1 removes `app.seat_release`), 6 private reads, 1 review and 2 ratify (138b R1); another method needs an approved spec and the gate file");
         // specs/138b AC-25: the ninth grant, `ratify`, is in no pairing list, whatever the carrier and the answer to the `private` offer.
         assert_eq!((GRANTS[8].name, GRANTS[8].methods), ("ratify", &RATIFY_METHODS[..]));
         for (carrier, private) in [(false, false), (false, true), (true, false), (true, true)] {
@@ -600,6 +605,11 @@ mod tests {
         assert_eq!(under("app.research_cancel"), ["request"], "spec 138b AC-1: app.research_cancel");
         assert!(!is_act_method("app.research_running") && !is_act_method("app.research_cancel"));
         assert_eq!(check_call(&GRANTS, &held(&others), "app.research_running"), Err(CallRefused::Lacks("read")));
+        // V5 (§19.7 item 2, 138b-A8): the History timeline is `read`'s alone, a read; `ratify` does not reach it either.
+        assert_eq!(under("app.history_timeline"), ["read"], "spec 138b AC-31: app.history_timeline");
+        assert!(!is_act_method("app.history_timeline"));
+        let not_read: Vec<&str> = ["request", "update", "jobs", "answer", "control", "private", "review", "ratify"].into_iter().collect();
+        assert_eq!(check_call(&GRANTS, &held(&not_read), "app.history_timeline"), Err(CallRefused::Lacks("read")));
         let no_request: Vec<&str> = ["read", "update", "jobs", "answer", "control", "private", "review"].into_iter().collect();
         assert_eq!(check_call(&GRANTS, &held(&no_request), "app.research_cancel"), Err(CallRefused::Lacks("request")));
         for m in ["timer.list", "timer.set", "timer.cancel", "app.timer_set", "app.timer_cancel", "app.timer_get"] {
@@ -641,6 +651,8 @@ mod tests {
         // P9: the running list under `read`, the cancel under `request` (§18.2's table).
         assert_eq!(check_call(&GRANTS, &keys[0].grants, "app.research_running"), Ok(()));
         assert_eq!(check_call(&GRANTS, &keys[0].grants, "app.research_cancel"), Ok(()));
+        // V5 (§19.7): the History timeline's milestones under `read`.
+        assert_eq!(check_call(&GRANTS, &keys[0].grants, "app.history_timeline"), Ok(()));
     }
 
     /// `specs/138b` AC-1, OD-4 option B: terminal pairing offers `private` only where the carrier guards the key; a yes (the default) gives
@@ -787,8 +799,8 @@ mod code_tests {
     #[test]
     fn spec_138b_ac_18_app_methods_are_the_app_methods_of_the_grants_held() {
         let held = |g: &[&str]| app_methods(&g.iter().map(|s| s.to_string()).collect::<Vec<_>>());
-        assert_eq!(held(&["read"]), ["app.owed_list", "app.handoff_list", "app.missions_list", "app.connect_status", "app.connect_plan", "app.settings_get", "app.research_running", "app.councils_list", "app.council_estimate"], "`read`'s `app.*` methods are the app's lists (`specs/138b` P1, P3, P8, P9, V3, `specs/152`)");
-        assert_eq!(held(&["read", "answer"]), ["app.owed_list", "app.handoff_list", "app.missions_list", "app.connect_status", "app.connect_plan", "app.settings_get", "app.research_running", "app.councils_list", "app.council_estimate", "app.approval_resolve", "app.decision_resolve", "app.digest_answer", "app.decision_snooze"]);
+        assert_eq!(held(&["read"]), ["app.owed_list", "app.handoff_list", "app.missions_list", "app.connect_status", "app.connect_plan", "app.settings_get", "app.research_running", "app.councils_list", "app.council_estimate", "app.history_timeline"], "`read`'s `app.*` methods are the app's lists (`specs/138b` P1, P3, P8, P9, V3, V5, `specs/152`)");
+        assert_eq!(held(&["read", "answer"]), ["app.owed_list", "app.handoff_list", "app.missions_list", "app.connect_status", "app.connect_plan", "app.settings_get", "app.research_running", "app.councils_list", "app.council_estimate", "app.history_timeline", "app.approval_resolve", "app.decision_resolve", "app.digest_answer", "app.decision_snooze"]);
         assert_eq!(held(&["private"]), ["app.notes_get", "app.decision_get", "app.export", "app.handoff_get", "app.session_context"], "`history.view` is not an `app.*` method");
         assert_eq!(held(&["review"]), ["app.digest_review"]);
         assert_eq!(held(&["control", "request"]), [&REQUEST_METHODS[..], &CONTROL_METHODS[..]].concat());
