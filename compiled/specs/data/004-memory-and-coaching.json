@@ -169,25 +169,79 @@
       "line": 374,
       "number": "6",
       "title": "Verification Plan"
+    },
+    {
+      "level": 2,
+      "line": 409,
+      "number": "7",
+      "title": "Amendment 004-A5: the depth of each keyword ranking (approved 2026-12-15, revision 2)"
+    },
+    {
+      "level": 3,
+      "line": 415,
+      "number": "7.1",
+      "title": "What happened"
+    },
+    {
+      "level": 3,
+      "line": 426,
+      "number": "7.2",
+      "title": "Rule"
+    },
+    {
+      "level": 3,
+      "line": 431,
+      "number": "7.3",
+      "title": "Evidence"
+    },
+    {
+      "level": 3,
+      "line": 453,
+      "number": "7.4",
+      "title": "Considered and rejected"
+    },
+    {
+      "level": 3,
+      "line": 458,
+      "number": "7.5",
+      "title": "What this does not settle"
+    },
+    {
+      "level": 3,
+      "line": 462,
+      "number": "7.6",
+      "title": "Acceptance"
+    },
+    {
+      "level": 3,
+      "line": 469,
+      "number": "7.7",
+      "title": "Revision 2: the red-team's findings, taken (2026-12-15)"
+    },
+    {
+      "level": 3,
+      "line": 506,
+      "number": "7.8",
+      "title": "Erratum 004-A5-E1: cases by number, not by their words (2026-12-15)"
     }
   ],
   "schema_version": 1,
   "source": {
     "path": "specs/004-memory-and-coaching.md",
-    "sha256": "c75491b412700bdf495ce16fdedbc0813a687f266729e711a606c5b19c756e9e"
+    "sha256": "29ae9274164235ae079b5adb5739ab00154d0191f36e1e8336d10cf7f64753b6"
   },
   "source_status_at_hash": {
     "line": {
       "kind": "quote",
       "span": {
-        "end": 306,
+        "end": 461,
         "end_line": 6,
         "line": 6,
         "start": 158
       },
-      "text": "status: approved   # operator, 2026-10-24 (\"ratify all\"); amendments A1-A3 folded in, approved 2026-10-25; A4 approved 2026-10-30 (council 013 D15b)"
+      "text": "status: approved   # operator, 2026-10-24 (\"ratify all\"); amendments A1-A3 folded in, approved 2026-10-25; A4 approved 2026-10-30 (council 013 D15b); A5 (§7, revision 2) approved 2026-12-15 by the operator, verbatim \"i approve 004-A5. merge 1245\", after the cross-family red-team read ask_family t_0003"
     },
-    "sha256": "c75491b412700bdf495ce16fdedbc0813a687f266729e711a606c5b19c756e9e",
+    "sha256": "29ae9274164235ae079b5adb5739ab00154d0191f36e1e8336d10cf7f64753b6",
     "word": "approved"
   },
   "spec": {
@@ -202,10 +256,10 @@
   "summary": {
     "kind": "quote",
     "span": {
-      "end": 2048,
+      "end": 2203,
       "end_line": 26,
       "line": 22,
-      "start": 902
+      "start": 1057
     },
     "text": "This specification defines Delphi's memory, local retrieval (Hybrid RAG), and self-improvement engine:\n1. **Dual-Tier Memory Architecture:** Isolated **Agent-Private Episodic Memory** (`memory/agents/<role>/lessons.md`) vs. the **Central Knowledge Base** (`context/` & `missions/`).\n2. **Frozen Boot-Snapshot Cache Hygiene:** Preventing mid-session prompt-cache invalidation when memory files are updated.\n3. **The Two-Gear Retrieval Protocol & Zero-Server Hybrid RAG (`.delphi/state.db`):** Combining **Agentic Progressive Disclosure (`context/index.md` + `ripgrep`/`ast-grep`)** for live code and curated docs with **Deterministic Breadcrumb AST Chunking**, **SQLite FTS5 (BM25 with identifier tokenization)**, **`sqlite-vec` (local embeddings)**, **Reciprocal Rank Fusion (RRF)** and a local **cross-encoder reranker** for deep archival recall, with vectors for the shipped documents made at release time (Amendments 004-A1 to 004-A3).\n4. **Orchestrator's Coaching, Two-Strike Circuit Breaker & 4-Channel `REVIEW.md` Loop:** Governed by the **ExpeL Rule of 25**, a **6 KB hard byte cap**, and the **6-Tier Security Taint Lattice (`[H-004]`)**."
   }

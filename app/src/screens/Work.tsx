@@ -19,7 +19,7 @@ import type { Asked, Request } from '../requests.ts';
 import { useSteadyRows, waitingWords } from '../rows.ts';
 import type { Conn, Envelope, OState } from '../types.ts';
 import { useAtComplete, type AtInfo } from '../components/AtList.tsx';
-import { canControl, composer, interactiveRoles, liveCount, LIVE, MOVED_ON, MOVED_ON_WORDS, noControlWords, PROMPT_MAX, stopAllConfirm, stopOne, turnArg, workRows, type CardRef, type FetchRef, type SourceRef } from '../work.ts';
+import { canControl, composer, enterAction, ENTER_HINT, interactiveRoles, liveCount, LIVE, MOVED_ON, MOVED_ON_WORDS, noControlWords, PROMPT_MAX, stopAllConfirm, stopOne, turnArg, workRows, type CardRef, type FetchRef, type SourceRef } from '../work.ts';
 import { NOTHING_YET } from '../cached.ts';
 
 /** `send`: the frame's one way to the bridge's `request` (App.tsx), which a Stop and a turn go through; absent where nothing can be
@@ -87,7 +87,12 @@ export function Composer({ bridge, conn, send, onSent, info, cites = [], uncite,
 
   return (
     <section className="card composer" aria-label="Send a turn">
-      <textarea className="field note-field" aria-label="Your turn" placeholder="Message the team. Type @ to name an agent." value={typed} maxLength={PROMPT_MAX} onChange={(e) => setTyped(e.target.value)} {...at.input} />
+      <textarea className="field note-field" aria-label="Your turn" placeholder="Message the team. Type @ to name an agent." value={typed} maxLength={PROMPT_MAX} onChange={(e) => setTyped(e.target.value)} {...at.input} onKeyDown={(e) => {
+        (at.input.onKeyDown as ((ev: typeof e) => void) | undefined)?.(e);
+        const act = enterAction({ key: e.key, shiftKey: e.shiftKey, altKey: e.altKey, ctrlKey: e.ctrlKey, metaKey: e.metaKey, isComposing: e.nativeEvent?.isComposing, keyCode: e.keyCode, defaultPrevented: e.defaultPrevented }, ready);
+        if (act === 'send') { e.preventDefault(); sendTurn(); } else if (act === 'none') e.preventDefault();
+      }} />
+      <p className="muted small" aria-hidden="true">{ENTER_HINT}</p>
       {at.list}
       {cites.length > 0 && (
         <div className="row" aria-label="Cited">

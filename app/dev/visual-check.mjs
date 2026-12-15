@@ -2,8 +2,11 @@
 // flow). It builds the window with the fixture bridge (or takes `--dist <dir>`), serves it, opens it and the prototype in headless
 // Chrome, and writes a screenshot pair per panel, dark and light, plus the app in several fixture states, into `--out <dir>` (a new
 // temporary folder by default; never the repository). Then it runs structural checks on the app: a failure exits non-zero; a check
-// that a later slice fixes is printed as "pending" and does not fail.
-// Run from app/: `node --import tsx dev/visual-check.mjs [--out <dir>] [--dist <dir>]`. Needs Chrome (`CHROME=<path>`); fails without.
+// that a later slice fixes is printed as "pending" and does not fail. Last, each screen's head and section labels are compared with
+// prototype v2's own DOM, and a per-screen summary is printed: conformant, pending <slice>, or FAILED <what differs>.
+// Run from app/: `node --import tsx dev/visual-check.mjs [--out <dir>] [--dist <dir>] [--strict] [--dump]`. `--strict` (or
+// DELPHI_VISUAL_STRICT=1) fails the run on any pending result; `--dump` prints what was read from both pages. Needs Chrome
+// (`CHROME=<path>`); fails without.
 import { spawn } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import http from 'node:http';
@@ -78,6 +81,76 @@ const check = (level, name, ok, detail = '') => results.push({ level: ok ? 'ok' 
 const fail = (name, ok, detail) => check('FAIL', name, ok, detail);
 const pending = (name, ok, detail) => check('pending S2-S5', name, ok, detail);
 
+// Conformance to prototype v2 (spec 151 §1: the prototype is normative for layout, grouping, hierarchy and flow; 138b-A8 §19.2: v2
+// is the reference for every screen §19 changes; 151 §12.7: `built` is not conformant). The structural checks above pass for a
+// screen in the old design, so each screen is also compared with v2's own DOM: its title and subtitle, the set and order of the
+// segmented tabs or filters in its head, and the section labels v2 draws on its first page. Every expected value is read from the
+// prototype file at run time, never copied here, so a prototype update moves the check.
+// With `--strict` (or DELPHI_VISUAL_STRICT=1) a pending result fails the run.
+const strict = process.argv.includes('--strict') || process.env.DELPHI_VISUAL_STRICT === '1';
+// A screen whose v2 slice is not built yet: it is reported as "pending <slice>", never as ok.
+const CONFORM_PENDING = {
+  library: 'spec 097-A (not yet specced)',
+  output: '138b-A8 V4',
+  team: '138b-A8 V6',
+  settings: 'a connectors read (not yet specced)',
+};
+// v2's text that is sample data, not structure (138b-A8 §19.2: "v2's fixture data (names, counts, themed names) is illustration").
+// Chat's subtitle is the session's name: only its presence is compared.
+const SUB_IS_SAMPLE = new Set(['chat']);
+// The operator's overrides of v2, applied to what is expected (138b-A8 §19.2: "where v2 and this text differ, this text governs").
+const OVERRIDES = [
+  // No Quarantine in the app: spec 151 §11.3 item 1 (146 §13.1 item 2). Quarantine stays at chat `/quarantine`.
+  (label) => (/quarantine/i.test(label) ? null : label),
+  // Limits are tokens, never money: spec 151 OD-7 (answered 2026-12-11, §11.7) and OD-9 (§12.9). v2's "Mission budget (USD)"
+  // is expected as the token row instead.
+  (label) => label.replace(/\(USD\)|\bUSD\b|\$/g, 'tokens'),
+];
+const override = (label) => OVERRIDES.reduce((l, f) => (l === null ? null : f(l)), label);
+// Counts and numbers are sample data: "Running (1)" is "Running", "All 7 records verified" is "All # records verified".
+// Punctuation and case are not structure: "sessions, and" is "sessions and".
+const norm = (s) => s.replace(/\s*\(\d+\)/g, '').replace(/\d+/g, '#').toLowerCase().replace(/[^\p{L}\p{N}#&]+/gu, ' ').trim();
+// A page's head and section labels, read the same way in the prototype (`section.view.active`) and the app (`main`).
+const CONFORM = (rootExpr) => `(() => {
+  const root = ${rootExpr};
+  if (!root) return null;
+  const vis = (el) => { const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0; };
+  const t = (el) => (el ? el.textContent : '').replace(/\\s+/g, ' ').trim();
+  const head = root.querySelector('.view-head');
+  const segs = head ? [...head.querySelectorAll('.segmented, [role=tablist]')].filter((g) => vis(g) && !g.parentElement.closest('.segmented, [role=tablist]'))
+    .map((g) => [...g.querySelectorAll('button, [role=tab]')].filter(vis).map(t).filter(Boolean)) : [];
+  // A section label: a visible leaf outside the head whose rendered text is short and all capitals (v2's small-caps eyebrows).
+  const labels = [...root.querySelectorAll('*')].filter((el) => el instanceof HTMLElement && !el.children.length && !el.closest('.view-head, button, a, .tag, .pill, .badge, .role-badge, code, pre') && vis(el))
+    .map((el) => el.innerText.replace(/\\s+/g, ' ').trim())
+    .filter((s) => s.length >= 4 && s.length <= 48 && /[A-Z]{2,}/.test(s) && s === s.toUpperCase() && (s.match(/[A-Z]/g) || []).length >= 4);
+  return { title: t(head && head.querySelector('.view-title')), sub: t(head && head.querySelector('.view-sub')), headText: head ? head.innerText : '', segs, labels: [...new Set(labels)], text: root.innerText };
+})()`;
+const protoConform = new Map();
+const appConform = new Map();
+// Compare one screen; returns the list of what differs (empty when conformant).
+const differences = (p, want, got) => {
+  const diff = [];
+  if (!want) return ['the prototype panel was not found'];
+  if (!got) return ['the app screen has no main'];
+  if (norm(want.title) !== norm(got.title)) diff.push(`title "${got.title}", v2 "${want.title}"`);
+  // v2's subtitle is read as its parts ("All 7 records verified · Missions, …"): each must be in the app's head, in the subtitle
+  // or beside it (a pill or a quiet mark), since the head's arrangement inside is not what is compared. A part that counts things
+  // ("All 7 records verified", "3 of 4 …") is data: the app draws it only when its read serves the count, so it is not required.
+  const head = norm(got.headText ?? '');
+  const isCount = (part) => /\b\d+\s+(?:of\s+\d+\s+)?\p{L}+s\b/u.test(part);
+  const parts = want.sub.split('·').filter((part) => !isCount(part)).map(norm).filter(Boolean);
+  if (SUB_IS_SAMPLE.has(p) ? !!want.sub !== !!got.sub : parts.some((part) => !head.includes(part))) diff.push(`subtitle "${got.sub}", v2 "${want.sub}"`);
+  const groups = (segs) => segs.map((g) => g.map(override).filter((l) => l !== null).map(norm).join(' / ')).filter(Boolean);
+  const w = groups(want.segs), g = groups(got.segs);
+  if (w.join(' | ') !== g.join(' | ')) diff.push(`tabs [${g.join(' | ') || 'none'}], v2 [${w.join(' | ') || 'none'}]`);
+  // A label's parenthesis is sample detail ("WORKING NOW (AGENTS)"); the app may style its label in capitals or not.
+  const text = norm(got.text);
+  const missing = want.labels.map(override).filter((l) => l !== null).map((l) => norm(l.replace(/\s*\(.*?\)/g, ''))).filter((l) => l && !text.includes(l));
+  if (missing.length) diff.push(`sections missing: ${missing.join(', ')}`);
+  return diff;
+};
+const dump = process.argv.includes('--dump');
+
 // What the page says of its own structure (run in the app's page).
 const PROBE = `(() => {
   const bar = document.querySelector('header.titlebar');
@@ -108,11 +181,15 @@ for (const [mode, light] of [['dark', false], ['light', true]]) {
   await scheme(mode);
   await go(proto);
   if (light) await evaluate(`document.getElementById('toggle-theme').click()`);
-  for (const [p] of PANELS) { await evaluate(`document.querySelector('[data-view="${p}"]').click()`); await sleep(250); await shot(`${p}-${mode}-prototype`); }
+  for (const [p] of PANELS) {
+    await evaluate(`document.querySelector('[data-view="${p}"]').click()`); await sleep(250); await shot(`${p}-${mode}-prototype`);
+    if (mode === 'dark') protoConform.set(p, await evaluate(CONFORM(`document.querySelector('section.view.active')`)));
+  }
   // The app: the system's colour scheme, one daemon attached, each screen by its address.
   for (const [p, screen] of PANELS) {
     await go(`${origin}/?daemons=one#${screen}`);
     await shot(`${p}-${mode}-app`);
+    if (mode === 'dark') appConform.set(p, await evaluate(CONFORM(`document.querySelector('main')`)));
     const v = await evaluate(PROBE);
     const at = `${screen} (${mode})`;
     fail(`${at}: title bar is 52px`, v.barHeight === 52, `${v.barHeight}px`);
@@ -214,9 +291,23 @@ await shot('w1024-council-sheet-prototype');
 await go(proto);
 for (const [p] of PANELS) { await evaluate(`document.querySelector('[data-view="${p}"]').click()`); await sleep(250); await shot(`w1024-${p}-prototype`); }
 
+// The conformance of each screen to v2, one result per screen.
+const summary = [];
+for (const [p, screen] of PANELS) {
+  const want = protoConform.get(p), got = appConform.get(p);
+  if (dump) say(`dump ${p}: v2 ${JSON.stringify({ ...want, text: undefined })}\n  app ${JSON.stringify({ ...got, text: undefined })}`);
+  const diff = differences(p, want, got);
+  const name = `${screen}: conforms to prototype v2 (151 §1, 138b-A8 §19.2)`;
+  if (!diff.length) { check('FAIL', name, true); summary.push([p, 'conformant', '']); }
+  else if (CONFORM_PENDING[p]) { check(`pending ${CONFORM_PENDING[p]}`, name, false, diff.join('; ')); summary.push([p, `pending ${CONFORM_PENDING[p]}`, diff.join('; ')]); }
+  else { check('FAIL', name, false, diff.join('; ')); summary.push([p, 'FAILED', diff.join('; ')]); }
+}
+
 const fails = results.filter((r) => r.level === 'FAIL');
-const pend = results.filter((r) => r.level === 'pending S2-S5');
+const pend = results.filter((r) => r.level.startsWith('pending'));
 for (const r of [...fails, ...pend]) say(`${r.level}: ${r.name}${r.detail ? ` (${r.detail})` : ''}`);
-say(`${results.length} checks: ${results.length - fails.length - pend.length} ok, ${pend.length} pending S2-S5, ${fails.length} failed`);
+say('conformance to prototype v2, per screen:');
+for (const [p, state, what] of summary) say(`  ${p.padEnd(10)} ${state}${what ? `: ${what}` : ''}`);
+say(`${results.length} checks: ${results.length - fails.length - pend.length} ok, ${pend.length} pending, ${fails.length} failed${strict ? ' (strict: pending fails)' : ''}`);
 say(`screenshots in ${out}`);
-stop(fails.length ? 1 : 0);
+stop(fails.length || (strict && pend.length) ? 1 : 0);
