@@ -14,6 +14,25 @@ const EFFORTS: [&str; 5] = ["low", "medium", "high", "xhigh", "max"];
 /// Hook kinds whose command output can allow a tool call; only Delphi's own deny hooks (`specs/018` §4) may guard one.
 const ALLOW_CAPABLE_HOOKS: [&str; 2] = ["pretooluse", "permissionrequest"];
 const AGY_MODES: [&str; 3] = ["plan", "accept-edits", "auto"];
+/// The range of `[harness.<cli>] idle_secs` (`specs/089` §19 item 1): a value outside it is clamped, keeping the operator's direction.
+pub const IDLE_MIN_SECS: u64 = 60;
+pub const IDLE_MAX_SECS: u64 = 1800;
+/// agy's idle clock when its ratified block sets none (`specs/089` §19 item 2): after its first event agy sends nothing until it answers.
+pub const AGY_IDLE_DEFAULT_SECS: u64 = 900;
+/// `[harness] first_event_secs` when unset (`specs/089` §17).
+pub const FIRST_EVENT_DEFAULT_SECS: u64 = 90;
+
+/// One `idle_secs` value: the seconds to use, and a notice when the value was clamped or not used. `None` seconds: the default applies
+/// (0 does not turn the clock off). Never an error: a wrong type is a notice, and the config still loads.
+pub fn idle_secs_value(v: &toml::Value) -> (Option<u64>, Option<String>) {
+    match v.as_integer() {
+        Some(n) if n <= 0 => (None, Some(format!("{n} is not a number of seconds from {IDLE_MIN_SECS} to {IDLE_MAX_SECS}; the default is used (0 does not turn the clock off)"))),
+        Some(n) if (n as u64) < IDLE_MIN_SECS => (Some(IDLE_MIN_SECS), Some(format!("{n} is below {IDLE_MIN_SECS}; {IDLE_MIN_SECS} is used"))),
+        Some(n) if (n as u64) > IDLE_MAX_SECS => (Some(IDLE_MAX_SECS), Some(format!("{n} is above {IDLE_MAX_SECS}; {IDLE_MAX_SECS} is used"))),
+        Some(n) => (Some(n as u64), None),
+        None => (None, Some(format!("expected a whole number of seconds from {IDLE_MIN_SECS} to {IDLE_MAX_SECS}, not `{v}`; the default is used"))),
+    }
+}
 
 /// The options for one CLI's block, with each rejected key's reason.
 pub fn parse(root: &toml::Value, cli: Cli) -> (Opts, Vec<String>) {
@@ -59,6 +78,13 @@ pub fn parse(root: &toml::Value, cli: Cli) -> (Opts, Vec<String>) {
         match v.as_integer().filter(|n| *n > 0) {
             Some(n) => o.print_timeout_secs = Some(n as u64),
             None => reject("print_timeout_secs", "expected a positive number of seconds"),
+        }
+    }
+    if let Some(v) = t.get("idle_secs") {
+        let (secs, notice) = idle_secs_value(v);
+        o.idle_secs = secs;
+        if let Some(n) = notice {
+            reject("idle_secs", &n);
         }
     }
     match cli {
@@ -124,6 +150,15 @@ pub fn parse(root: &toml::Value, cli: Cli) -> (Opts, Vec<String>) {
                 match v.as_str().filter(|m| AGY_MODES.contains(m)) {
                     Some(m) => o.mode = Some(m.into()),
                     None => reject("mode", "expected plan, accept-edits or auto"),
+                }
+            }
+            // `specs/089` §19 item 6: a turn limit shorter than the idle and first-event clocks together ends the turn before they can.
+            // The value is kept: it is the operator's own limit.
+            if let Some(p) = o.print_timeout_secs {
+                let first = root.get("harness").and_then(|h| h.get("first_event_secs")).and_then(|v| v.as_integer()).filter(|v| *v >= 0).map_or(FIRST_EVENT_DEFAULT_SECS, |v| v as u64);
+                let idle = o.idle_secs.unwrap_or(AGY_IDLE_DEFAULT_SECS);
+                if p < idle + first {
+                    reject("print_timeout_secs", &format!("{p} s is below idle_secs + first_event_secs ({idle} + {first} s): agy will end the turn itself before Delphi's idle clock would; the value is kept"));
                 }
             }
         }
@@ -213,7 +248,7 @@ PostToolUse = [{ matcher = "Bash", hooks = [{ type = "command", command = "/usr/
     fn agy_keys_are_its_own_and_claude_only_keys_are_ignored_there() {
         let r = root("[harness.agy]\nmode = \"plan\"\nsandbox = true\nprint_timeout_secs = 90\neffort = \"low\"\nmax_turns = 3\n");
         let (o, bad) = parse(&r, Cli::Agy);
-        assert!(bad.is_empty());
+        assert!(bad.len() == 1 && bad[0].contains("print_timeout_secs") && bad[0].contains("the value is kept"), "only the §19 item 6 notice: {bad:?}");
         assert_eq!((o.mode.as_deref(), o.sandbox, o.print_timeout_secs, o.effort.as_deref(), o.max_turns), (Some("plan"), true, Some(90), Some("low"), None));
     }
 
@@ -223,6 +258,46 @@ PostToolUse = [{ matcher = "Bash", hooks = [{ type = "command", command = "/usr/
         let cfg = delphi_adapter::config::Config::parse(&text).unwrap_or_else(|e| panic!("{:?}", e));
         assert_eq!(cfg.harness["claude"].effort.as_ref().and_then(|v| v.as_str()), Some("low"));
         assert!(cfg.harness["claude"].bridge, "the bridge profile keys still work beside them");
+    }
+
+    /// specs/089 AC-2: 30 → 60 and 5000 → 1800, each with a notice; 0, -10, 90.5, "x" and `true` each give a notice and the default, and
+    /// the config still loads. A value in range is used as given, with no notice.
+    #[test]
+    fn spec_089_ac2_idle_secs_is_clamped_or_defaulted_with_a_notice_and_the_config_still_loads() {
+        for cli in ["claude", "agy", "codex", "copilot"] {
+            let c = Cli::from_harness(cli).unwrap();
+            for (value, want) in [("30", Some(60)), ("5000", Some(1800)), ("0", None), ("-10", None), ("90.5", None), ("\"x\"", None), ("true", None), ("600", Some(600))] {
+                let text = format!("[harness.{cli}]\nidle_secs = {value}\n");
+                let (o, bad) = parse(&root(&text), c);
+                assert_eq!(o.idle_secs, want, "{cli} {value}");
+                let notices: Vec<&String> = bad.iter().filter(|b| b.contains("idle_secs")).collect();
+                assert_eq!(notices.len(), usize::from(value != "600"), "{cli} {value}: {bad:?}");
+                assert!(notices.iter().all(|n| n.starts_with(&format!("[harness.{cli}] idle_secs: "))), "{notices:?}");
+                // The ratified profile declares the key as a raw value, so no value of it fails the config load.
+                let cfg = delphi_adapter::config::Config::parse(&format!("{}\n{text}", crate::testkit::CONFIG)).unwrap_or_else(|e| panic!("{cli} {value}: {e:?}"));
+                assert!(cfg.harness[cli].idle_secs.is_some());
+                // The default applies where the value was not used: agy 900, the others the engine's 300.
+                let s = crate::boot::settings_from(&root(&text));
+                let default = if cli == "agy" { 900 } else { 300 };
+                assert_eq!(s.idle_for(c).as_secs(), want.unwrap_or(default), "{cli} {value}");
+            }
+        }
+        assert!(idle_secs_value(&toml::Value::Integer(30)).1.unwrap().contains("60 is used"));
+        assert!(idle_secs_value(&toml::Value::Integer(5000)).1.unwrap().contains("1800 is used"));
+        assert!(idle_secs_value(&toml::Value::Integer(0)).1.unwrap().contains("0 does not turn the clock off"));
+    }
+
+    /// `specs/089` §19 item 6: a `print_timeout_secs` below agy's idle and first-event clocks together is kept, with a notice.
+    #[test]
+    fn spec_089_a_print_timeout_below_the_idle_clocks_is_kept_with_a_notice() {
+        let notice = |text: &str| parse(&root(text), Cli::Agy);
+        let (o, bad) = notice("[harness.agy]\nprint_timeout_secs = 989\n");
+        assert_eq!(o.print_timeout_secs, Some(989), "kept: it is the operator's own limit");
+        assert!(bad.len() == 1 && bad[0].contains("(900 + 90 s)"), "{bad:?}");
+        assert!(notice("[harness.agy]\nprint_timeout_secs = 990\n").1.is_empty(), "equal to the sum is enough");
+        assert!(notice("[harness]\nfirst_event_secs = 30\n[harness.agy]\nidle_secs = 120\nprint_timeout_secs = 150\n").1.is_empty(), "the block's own clocks");
+        assert!(notice("[harness]\nfirst_event_secs = 30\n[harness.agy]\nidle_secs = 120\nprint_timeout_secs = 149\n").1[0].contains("(120 + 30 s)"));
+        assert!(parse(&root("[harness.claude]\nprint_timeout_secs = 5\n"), Cli::Claude).1.is_empty(), "agy only");
     }
 
     #[test]
