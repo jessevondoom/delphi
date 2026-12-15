@@ -130,7 +130,7 @@ impl Engine {
         let outcome = self.build_ladder(m, &task_id, prompt).await;
         self.broker.end_task(&m.id, &task_id);
         let (status, text) = outcome?;
-        let done = self.finish_task(m, task_id.clone(), crate::engine::SpanOutcome { status, text, turns: 0, ceiling: delphi_core::provenance::Tier::L5 }).await?;
+        let done = self.finish_task(m, task_id.clone(), crate::engine::SpanOutcome { status, text, turns: 0, ceiling: delphi_core::provenance::Tier::L5, span_id: None }).await?;
         self.record_retro(m, &task_id).await?;
         Ok(done)
     }

@@ -1536,7 +1536,7 @@ impl Engine {
         m.release_blocks(&task_id).await?; // never leave anything held, whatever happened
         self.broker.end_task(&m.id, &task_id);
         let (status, text) = result?;
-        self.finish_task(m, task_id, crate::engine::SpanOutcome { status, text, turns: 0, ceiling: delphi_core::provenance::Tier::L5 }).await
+        self.finish_task(m, task_id, crate::engine::SpanOutcome { status, text, turns: 0, ceiling: delphi_core::provenance::Tier::L5, span_id: None }).await
     }
 
     /// A Council a host raised (`specs/062` §7): every seat runs narrowed to read-only from its first turn, as a host-raised task's spans
@@ -1751,7 +1751,7 @@ impl Engine {
     /// Too few seats answered: nothing is decided, and the operator is told why (as a daemon Council does).
     pub async fn panel_escalate(self: &Arc<Self>, m: &Arc<MissionState>, task_id: String, why: String) -> Result<crate::engine::TaskOutcome, EngineError> {
         m.release_blocks(&task_id).await?;
-        self.finish_task(m, task_id, crate::engine::SpanOutcome { status: Status::Escalated(why), text: String::new(), turns: 0, ceiling: delphi_core::provenance::Tier::L5 }).await
+        self.finish_task(m, task_id, crate::engine::SpanOutcome { status: Status::Escalated(why), text: String::new(), turns: 0, ceiling: delphi_core::provenance::Tier::L5, span_id: None }).await
     }
 
     /// The moderator's verdict arrived: the same decision, steps and record a daemon Council writes, from the Panel's held state.
@@ -1805,7 +1805,7 @@ impl Engine {
         }
         let (status, text) = self.conclude(m, &task_id, &panel.proposition, &plan, &stances, &round2, &round2_text, &decision, None, &front, synthesis).await?;
         m.release_blocks(&task_id).await?;
-        self.finish_task(m, task_id, crate::engine::SpanOutcome { status, text, turns: 0, ceiling: delphi_core::provenance::Tier::L5 }).await
+        self.finish_task(m, task_id, crate::engine::SpanOutcome { status, text, turns: 0, ceiling: delphi_core::provenance::Tier::L5, span_id: None }).await
     }
 
     async fn council_flow(self: &Arc<Self>, m: &Arc<MissionState>, task_id: &str, proposition: &str, opts: &CouncilOpts) -> Result<(Status, String), EngineError> {
