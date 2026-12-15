@@ -239,10 +239,11 @@ struct Peer {
 
 /// May a `ratify` method be taken from this peer (`specs/138b` §19.16 item 2)? Only from a local process (the socket names a real pid,
 /// above 0) of the daemon's own OS user.
-/// Is this call a ratification (`specs/138b` §19.16 item 2): an `app.ratify_*` method, or `app.pending_ratify` of a change an agent staged
-/// for `/ratify` (§19.9 item 6, its id `sp-…`), which GOVERNANCE §5.7 counts as the app's approval of a governed change.
+/// Is this call a ratification (`specs/138b` §19.16 item 2): an `app.ratify_*` method, or `app.pending_ratify` or `app.pending_discard` of a
+/// change an agent staged for `/ratify` (§19.9 item 6, its id `sp-…`): GOVERNANCE §5.7 counts the first as the app's approval of a governed
+/// change, and the second writes the governed file back (or removes a new one), so both are held to this machine.
 fn is_ratification(method: &str, params: &Value) -> bool {
-    app_keys::RATIFY_METHODS.contains(&method) || (method == "app.pending_ratify" && params["entry_id"].as_str().is_some_and(|i| i.starts_with("sp-")))
+    app_keys::RATIFY_METHODS.contains(&method) || (matches!(method, "app.pending_ratify" | "app.pending_discard") && params["entry_id"].as_str().is_some_and(|i| i.starts_with("sp-")))
 }
 
 fn ratify_from_here(pid: Option<i32>, peer_uid: u32, daemon_uid: u32) -> bool {
@@ -1812,14 +1813,16 @@ mod ratify_peer_tests {
         assert!(!super::ratify_from_here(Some(-1), 501, 501), "a negative pid is no process");
     }
 
-    /// specs/138b §19.9 item 6 with AC-R1-E1: ratifying a staged change (`app.pending_ratify` of an `sp-` id) is a ratification, held to
-    /// this machine as `app.ratify_*` is; held research (`he-`) and the other review methods are not.
+    /// specs/138b §19.9 item 6 with AC-R1-E1: ratifying or rejecting a staged change (`app.pending_ratify` or `app.pending_discard` of an
+    /// `sp-` id) is held to this machine as `app.ratify_*` is; held research (`he-`) and the other review methods are not.
     #[test]
     fn spec_138b_ac_r1_e1_a_staged_change_is_ratified_only_from_this_machine() {
         use serde_json::json;
         assert!(super::is_ratification("app.ratify_apply", &json!({})) && super::is_ratification("app.ratify_preview", &json!({})));
         assert!(super::is_ratification("app.pending_ratify", &json!({"entry_id": format!("sp-{}", "a".repeat(24))})));
         assert!(!super::is_ratification("app.pending_ratify", &json!({"entry_id": format!("he-{}", "a".repeat(24))})));
-        assert!(!super::is_ratification("app.pending_discard", &json!({"entry_id": format!("sp-{}", "a".repeat(24))})));
+        assert!(super::is_ratification("app.pending_discard", &json!({"entry_id": format!("sp-{}", "a".repeat(24))})), "a staged reject writes a governed file");
+        assert!(!super::is_ratification("app.pending_discard", &json!({"entry_id": format!("he-{}", "a".repeat(24))})));
+        assert!(!super::is_ratification("app.retro_accept", &json!({"entry_id": format!("sp-{}", "a".repeat(24))})));
     }
 }

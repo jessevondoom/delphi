@@ -560,8 +560,14 @@ pub fn path_safe(home: &Path, ws_dir: &Path, scope: Scope, logical: &str) -> Res
 /// Reject a proposal by putting the live file back the way the pin says it should be.
 pub fn reject(home: &Path, ws_dir: &Path, id: &str, expected_blake3: &str) -> Result<(), RatifyError> {
     let p = find(home, ws_dir, id)?;
+    with_scope_lock(home, ws_dir, p.scope, || reject_locked(home, ws_dir, id, expected_blake3))?
+}
+
+/// [`reject`] for a caller that already holds the scope's lock ([`with_scope_lock`]).
+pub fn reject_locked(home: &Path, ws_dir: &Path, id: &str, expected_blake3: &str) -> Result<(), RatifyError> {
+    let p = find(home, ws_dir, id)?;
     let l = layout(home, ws_dir, p.scope);
-    lock::with_lock(&l.lock_guard, || -> Result<(), RatifyError> {
+    {
         match p.kind {
             Kind::ConfigAccess | Kind::SpecApproval => Err(RatifyError::Unsupported("edit the file back by hand; this kind of change can't be reverted automatically".into())),
             Kind::New | Kind::Changed => {
@@ -589,8 +595,7 @@ pub fn reject(home: &Path, ws_dir: &Path, id: &str, expected_blake3: &str) -> Re
                 lock::write_atomic(&target, &copy).map_err(io)
             }
         }
-    })
-    .map_err(io)?
+    }
 }
 
 /// Add one `[connectors.<name>]` entry to the live `config.toml` **and** to the ratified copy in the same step, for the

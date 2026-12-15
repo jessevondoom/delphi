@@ -25,9 +25,17 @@
 //!
 //! Held apart (§19.9 item 6, AC-28): `app.ratify_apply` takes only a preview's id (`rp_…`), and a preview over a staged change is refused
 //! `ratify_pending`; `app.pending_ratify` takes only a held entry's (`he-…`) or a staged change's (`sp-…`) id, never a preview's.
+//!
+//! After the cross-family read of #1251 (t_0005, verdict *changes*): a value under a secret-named key is masked in the diff, unchanged
+//! lines too; a change of line endings or of the final newline, which a line diff cannot show, is not ratified from the app; every path is
+//! checked before it is read; the gate lists of every `merge-gates.toml` above the workspace count, and one that is not a list of strings
+//! holds everything; the change is checked again under the scope's lock, right before `apply`/`reject`, against the version drawn (both
+//! sides, the kind, the pin and its copy); reject refuses a ratified copy that no longer matches its pin; and reject is held to this machine
+//! as ratify is.
 
 use super::app_ratify::{full_diff, is_red, refused, secret_key, same};
 use super::{err, EngineService};
+use crate::engine::Engine;
 use crate::ratify::{self, Kind, Proposal, Scope};
 use delphi_core::lock::hash;
 use delphi_core::proto::{code, RpcError};
@@ -35,13 +43,15 @@ use delphi_core::server::RpcOutcome;
 use serde_json::{json, Value};
 use std::path::Path;
 use std::sync::Arc;
-use crate::engine::Engine;
 
 /// The prefix of a staged change's id in the app.
 pub const STAGED_PREFIX: &str = "sp-";
 
 /// Charter-class files (§19.9 item 3): in Delphi's own repository their change is never ratified in place from the app (§19.9 item 7).
 const CHARTER_CLASS: [&str; 7] = ["GOVERNANCE.md", "REVIEW.md", "SPEC.md", "heuristics.md", "context/heuristics.md", "context/team-heuristics.md", "op:heuristics.md"];
+
+/// What a masked secret value is drawn as.
+const SECRET_SHOWN: &str = "(a secret; its value is not shown)";
 
 /// An id of a staged change's form: `sp-` and 24 lowercase hex digits; nothing a path could be made of.
 pub fn staged_id_ok(id: &str) -> bool {
@@ -56,11 +66,20 @@ pub(crate) struct Staged {
     pub diff: String,
     pub red: bool,
     pub secret: bool,
-    /// The ratified copy no longer has its pin's hash: the diff would be against something nobody ratified.
+    /// Why the daemon will not ratify it from the app, whatever is sent: the refusal's word and why. A secret is told apart (`secret`).
+    pub blocked: Option<(&'static str, String)>,
+    /// The ratified copy no longer has its pin's hash: the diff would be against something nobody ratified, and a reject would write it.
     pub copy_drift: bool,
     /// The hash [`ratify::apply`] compares (the live text, or the pin of a deleted file).
     pub expected: String,
     pub content_blake3: String,
+}
+
+impl Staged {
+    /// Would the daemon ratify it from the app (the list's `apply`)?
+    fn ratifiable(&self) -> bool {
+        !self.secret && !self.copy_drift && self.blocked.is_none()
+    }
 }
 
 /// The target a change names, as `app.ratify_preview` would: a workspace file by its logical path, an operator one with `op:`, the config
@@ -83,60 +102,153 @@ fn bound(tag: &str, parts: &[&str]) -> String {
     h.finalize().to_hex().to_string()
 }
 
-/// Is a line of the diff a `key = value` whose key names a secret (`api_key`, `token`, anything ending `_key` …)? Only changed lines count.
-fn names_secret(diff: &str) -> bool {
-    diff.lines()
-        .filter_map(|l| l.strip_prefix("+ ").or_else(|| l.strip_prefix("- ")))
-        .filter_map(|l| l.split_once('='))
-        .any(|(k, _)| k.trim().trim_matches('"').rsplit('.').next().is_some_and(secret_key))
+/// The key of a `key = value` line of a diff (its sign and indentation taken off), when it names a secret (`api_key`, `token`, anything
+/// ending `_key` …), by its last dotted part.
+fn secret_named(line: &str) -> bool {
+    let body = line.get(2..).unwrap_or("");
+    body.split_once('=').is_some_and(|(k, _)| k.trim().trim_matches('"').rsplit('.').next().is_some_and(secret_key))
 }
 
-/// The paths `merge-gates.toml` lists, when the workspace sits in a repository holding one (Delphi's own, §19.9 item 7): the first
-/// directory up from the workspace that holds the file. `None` elsewhere. A file that cannot be read as a list counts as listing
+/// Is a changed line of the diff a `key = value` whose key names a secret? Only added and removed lines make a change a secret one.
+fn names_secret(diff: &str) -> bool {
+    diff.lines().filter(|l| l.starts_with("+ ") || l.starts_with("- ")).any(secret_named)
+}
+
+/// The diff with the value of every secret-named key masked, on every line (unchanged ones too): the redactor knows only the shapes and
+/// the credentials it holds, and a plain value under `token =` is still a secret (§19.9 item 4, E2 item 18).
+fn mask_named(diff: &str) -> String {
+    diff.lines()
+        .map(|l| match l.split_once('=') {
+            Some((k, _)) if secret_named(l) => format!("{k}= {SECRET_SHOWN}\n"),
+            _ => format!("{l}\n"),
+        })
+        .collect()
+}
+
+/// Can a line diff show every byte that differs? Not when the line endings or the final newline differ, or a line holds a carriage
+/// return: `str::lines` takes them off, so two texts could be drawn alike and hash apart. Then the app is shown the diff it can draw and
+/// told it is not ratified here.
+fn drawn_faithfully(old: &str, new: &str, diff: &str) -> bool {
+    let changed = diff.lines().any(|l| l.starts_with("+ ") || l.starts_with("- "));
+    !old.contains('\r') && !new.contains('\r') && (old.is_empty() || new.is_empty() || old.ends_with('\n') == new.ends_with('\n')) && (old == new || changed)
+}
+
+/// The paths `merge-gates.toml` lists, when the workspace sits in a repository holding one (Delphi's own, §19.9 item 7): the lists of
+/// every such file from the workspace up, together. `None` when there is none. A file that cannot be read as a list of strings holds
 /// everything (fail closed).
 fn core_repo_gates(ws: &Path) -> Option<Vec<String>> {
-    let file = ws.ancestors().map(|d| d.join("merge-gates.toml")).find(|f| f.is_file())?;
-    let parsed = std::fs::read_to_string(&file).ok().and_then(|t| toml::from_str::<toml::Value>(&t).ok());
-    let paths = parsed.as_ref().and_then(|v| v.get("paths")).and_then(|p| p.as_array()).map(|a| a.iter().filter_map(|x| x.as_str().map(String::from)).collect::<Vec<_>>());
-    Some(paths.unwrap_or_else(|| vec!["**".into()]))
+    let files: Vec<_> = ws.ancestors().map(|d| d.join("merge-gates.toml")).filter(|f| f.is_file()).collect();
+    if files.is_empty() {
+        return None;
+    }
+    let mut out = Vec::new();
+    for f in files {
+        let parsed = std::fs::read_to_string(&f).ok().and_then(|t| toml::from_str::<toml::Value>(&t).ok());
+        let list = parsed.as_ref().and_then(|v| v.get("paths")).and_then(|p| p.as_array());
+        match list.map(|a| a.iter().map(|x| x.as_str().map(String::from)).collect::<Option<Vec<_>>>()) {
+            Some(Some(paths)) => out.extend(paths),
+            _ => return Some(vec!["**".into()]),
+        }
+    }
+    Some(out)
 }
 
-/// Is `target` held for a terminal in Delphi's own repository: a charter-class file, or a path its `merge-gates.toml` lists?
+/// Is `target` held for a terminal in Delphi's own repository: a charter-class file, or a path a `merge-gates.toml` lists?
 fn core_repo_held(ws: &Path, target: &str) -> bool {
     let Some(gates) = core_repo_gates(ws) else { return false };
     let bare = target.strip_prefix("op:").unwrap_or(target);
     CHARTER_CLASS.iter().any(|c| c.eq_ignore_ascii_case(target) || c.eq_ignore_ascii_case(bare)) || gates.iter().any(|g| super::app_ratify::glob(g, bare, '/'))
 }
 
-/// The diff after the daemon's redactor, and whether a line it adds or removes holds a secret (`app_ratify`'s rule: unchanged lines are
-/// masked in what is shown but never make a change a secret one).
+/// Every path a change's texts are read from is plain: no symbolic link below the workspace or the home, no name in another case
+/// ([`ratify::path_safe`]; for the config, `config.toml` itself and its ratified copy).
+fn paths_safe(home: &Path, ws: &Path, p: &Proposal) -> Result<(), String> {
+    if p.kind == Kind::ConfigAccess {
+        if std::fs::symlink_metadata(ws.join("config.toml")).is_ok_and(|m| m.file_type().is_symlink()) {
+            return Err("config.toml is a symbolic link".into());
+        }
+        return ratify::path_safe(home, ws, Scope::Workspace, ratify::CONFIG_COPY);
+    }
+    ratify::path_safe(home, ws, p.scope, &p.logical)
+}
+
+/// The diff after the daemon's redactor and the names of secrets, and whether a line it adds or removes holds a secret (`app_ratify`'s
+/// rule: unchanged lines are masked in what is shown but never make a change a secret one).
 fn masked_diff(engine: &Engine, diff: &str) -> (String, bool) {
     let changed: String = diff.lines().filter(|l| l.starts_with("+ ") || l.starts_with("- ")).collect::<Vec<_>>().join("\n");
-    (engine.secrets.redact(diff), engine.secrets.redact(&changed) != changed)
+    let secret = engine.secrets.redact(&changed) != changed || names_secret(diff);
+    (mask_named(&engine.secrets.redact(diff)), secret)
+}
+
+/// One change as the app is shown it. Blocking.
+fn staged_of(engine: &Engine, p: Proposal) -> Staged {
+    let (home, ws) = (&engine.ws.home, &engine.ws.dir);
+    let target = target_of(&p);
+    let mut blocked = None;
+    let (old, new, diff, secret) = match paths_safe(home, ws, &p) {
+        Err(why) => {
+            blocked = Some(("ratify_unsupported", why.clone()));
+            (String::new(), String::new(), format!("  (not shown: {why})\n"), false)
+        }
+        Ok(()) => {
+            let (old, new) = ratify::proposal_texts(home, ws, &p);
+            let whole = full_diff(&old, &new);
+            if !drawn_faithfully(&old, &new, &whole) {
+                blocked = Some(("ratify_unsupported", "the line endings or the final newline change, which a line diff cannot show; answer it at a terminal".to_string()));
+            }
+            let (diff, secret) = masked_diff(engine, &whole);
+            (old, new, diff, secret)
+        }
+    };
+    if blocked.is_none() && core_repo_held(ws, &target) {
+        blocked = Some(("ratify_core_repo", "in Delphi's own repository a charter-class or gate-listed change is never ratified in place; answer it at a terminal (the branch path is slice R4's)".to_string()));
+    }
+    let red = p.kind == Kind::ConfigAccess || is_red("file", &target, &old, &new);
+    // The sides are named by the hashes the console's list computed where a path was refused, and by the texts read otherwise.
+    let (h_old, h_new) = if blocked.as_ref().is_some_and(|(w, _)| *w == "ratify_unsupported") && old.is_empty() && new.is_empty() {
+        (p.ratified_blake3.clone().unwrap_or_default(), p.live_blake3.clone().unwrap_or_default())
+    } else {
+        (hash(old.as_bytes()), hash(new.as_bytes()))
+    };
+    let copy_drift = matches!(p.kind, Kind::Changed | Kind::ConfigAccess | Kind::Deleted) && p.ratified_blake3.as_deref() != Some(h_old.as_str());
+    let expected = if p.kind == Kind::Deleted { p.ratified_blake3.clone().unwrap_or_default() } else { h_new.clone() };
+    let pin = p.ratified_blake3.clone().unwrap_or_default();
+    let version = bound("delphi.staged.id.v2", &[&p.id, p.kind.as_str(), &pin, &h_old, &h_new]);
+    let content_blake3 = bound("delphi.staged.v2", &[&p.id, p.kind.as_str(), &pin, &h_old, &h_new, &diff, if red { "red" } else { "" }]);
+    Staged { entry_id: format!("{STAGED_PREFIX}{}", &version[..24]), target, diff, red, secret, blocked, copy_drift, expected, content_blake3, p }
 }
 
 /// Every staged change the app may be shown, each with its whole diff and hashes: [`ratify::list`] less the specs, which follow the spec
 /// flow (§19.9 item 4). Blocking: call it from `spawn_blocking` or a test.
 pub(crate) fn staged_changes(engine: &Engine) -> Vec<Staged> {
-    let (home, ws) = (&engine.ws.home, &engine.ws.dir);
-    ratify::list(home, ws)
-        .into_iter()
-        .filter(|p| p.kind != Kind::SpecApproval && !p.logical.to_ascii_lowercase().starts_with("specs/"))
-        .map(|p| {
-            let (old, new) = ratify::proposal_texts(home, ws, &p);
-            let target = target_of(&p);
-            let whole = full_diff(&old, &new);
-            let (diff, masked_secret) = masked_diff(engine, &whole);
-            let secret = masked_secret || names_secret(&whole);
-            let red = p.kind == Kind::ConfigAccess || is_red("file", &target, &old, &new);
-            let (h_old, h_new) = (hash(old.as_bytes()), hash(new.as_bytes()));
-            let copy_drift = matches!(p.kind, Kind::Changed | Kind::ConfigAccess | Kind::Deleted) && p.ratified_blake3.as_deref() != Some(h_old.as_str());
-            let expected = if p.kind == Kind::Deleted { p.ratified_blake3.clone().unwrap_or_default() } else { h_new.clone() };
-            let version = bound("delphi.staged.id.v1", &[&p.id, p.kind.as_str(), &h_old, &h_new]);
-            let content_blake3 = bound("delphi.staged.v1", &[&p.id, p.kind.as_str(), &h_old, &h_new, &diff, if red { "red" } else { "" }]);
-            Staged { entry_id: format!("{STAGED_PREFIX}{}", &version[..24]), target, diff, red, secret, copy_drift, expected, content_blake3, p }
-        })
-        .collect()
+    ratify::list(&engine.ws.home, &engine.ws.dir).into_iter().filter(|p| p.kind != Kind::SpecApproval && !p.logical.to_ascii_lowercase().starts_with("specs/")).map(|p| staged_of(engine, p)).collect()
+}
+
+/// The change `id` names now, or `ratify_stale`. Called again under the scope's lock, right before the write: the id binds the version
+/// drawn (the kind, the pin, both sides), so what is applied or rejected is what the app showed.
+fn staged_now(engine: &Engine, id: &str) -> Result<Staged, RpcError> {
+    staged_changes(engine).into_iter().find(|s| s.entry_id == id).ok_or_else(|| refused("ratify_stale", "that staged change moved or was answered since it was drawn; open the list again"))
+}
+
+/// Why `s` is not ratified from the app, as the refusal the app is sent; `None` when it may be.
+fn ratify_refusal(s: &Staged) -> Option<RpcError> {
+    if s.p.kind == Kind::SpecApproval || s.target.to_ascii_lowercase().starts_with("specs/") {
+        return Some(refused("ratify_refused", "specs/ files are not ratified in the app; they follow the spec flow"));
+    }
+    if s.secret {
+        return Some(refused("ratify_secret", "a secret is ratified at a terminal, never through the app"));
+    }
+    if s.copy_drift {
+        return Some(refused("ratify_unsupported", "the ratified copy no longer matches its pin; answer this change at a terminal"));
+    }
+    s.blocked.as_ref().map(|(word, why)| refused(word, why))
+}
+
+fn ratify_err(e: ratify::RatifyError, what: &str) -> RpcError {
+    match e {
+        ratify::RatifyError::Stale { .. } | ratify::RatifyError::NoSuchProposal(_) => refused("ratify_stale", &format!("the change moved as it was {what}; nothing was written")),
+        e => err(code::INVALID_PARAMS, e.to_string()),
+    }
 }
 
 impl EngineService {
@@ -153,7 +265,11 @@ impl EngineService {
                         Kind::Deleted => format!("deleted {}", s.target),
                         _ => "endpoint, access policy or credential settings changed".to_string(),
                     };
-                    json!({"entry_id": s.entry_id, "kind": s.p.kind.as_str(), "proposal": s.p.id, "target": s.target, "summary": summary, "diff": s.diff, "red": s.red, "secret": s.secret, "apply": !s.secret && !s.copy_drift, "content_blake3": s.content_blake3})
+                    let mut row = json!({"entry_id": s.entry_id, "kind": s.p.kind.as_str(), "proposal": s.p.id, "target": s.target, "summary": summary, "diff": s.diff, "red": s.red, "secret": s.secret, "apply": s.ratifiable(), "content_blake3": s.content_blake3});
+                    if let Some((word, _)) = &s.blocked {
+                        row["held_back"] = json!(word);
+                    }
+                    row
                 })
                 .collect::<Vec<_>>()
         })
@@ -162,40 +278,19 @@ impl EngineService {
         Ok(rows)
     }
 
-    /// The staged change an id names now; `ratify_stale` when none has it (it moved, or was answered, since it was drawn).
-    async fn staged_by_id(&self, id: &str) -> Result<Staged, RpcError> {
-        let engine = Arc::clone(&self.engine);
-        let id = id.to_string();
-        tokio::task::spawn_blocking(move || staged_changes(&engine).into_iter().find(|s| s.entry_id == id))
-            .await
-            .map_err(|e| err(-32000, e.to_string()))?
-            .ok_or_else(|| refused("ratify_stale", "that staged change moved or was answered since it was drawn; open the list again"))
-    }
-
     /// `app.pending_ratify {entry_id: "sp-…", content_blake3}` (§19.9 item 6): ratify one staged change as drawn.
     pub(super) async fn staged_ratify_for_app(&self, id: &str, given: &str, by: &str) -> RpcOutcome {
         // GOVERNANCE §5.7: the app approves a staged change only for a key that holds `ratify`, read again now.
         let key = by.strip_prefix("app:").unwrap_or(by);
         self.app_holds(key, "ratify").map_err(|why| err(code::FORBIDDEN, format!("{why}; a staged change is ratified in the app only by a key that also holds `ratify` (GOVERNANCE §5.7)")))?;
-        let s = self.staged_by_id(id).await?;
+        let engine = Arc::clone(&self.engine);
+        let id_c = id.to_string();
+        let s = tokio::task::spawn_blocking(move || staged_now(&engine, &id_c)).await.map_err(|e| err(-32000, e.to_string()))??;
         if !(given.len() == 64 && same(given, &s.content_blake3)) {
             return Err(refused("ratify_stale", "the hash is not the one this daemon gave for that change as drawn; open the list again"));
         }
-        let (home, ws) = (self.engine.ws.home.clone(), self.engine.ws.dir.clone());
-        if s.p.kind == Kind::SpecApproval || s.target.to_ascii_lowercase().starts_with("specs/") {
-            return Err(refused("ratify_refused", "specs/ files are not ratified in the app; they follow the spec flow"));
-        }
-        if s.secret {
-            return Err(refused("ratify_secret", "a secret is ratified at a terminal, never through the app"));
-        }
-        if s.copy_drift {
-            return Err(refused("ratify_unsupported", "the ratified copy no longer matches its pin; answer this change at a terminal"));
-        }
-        if s.p.kind != Kind::ConfigAccess {
-            ratify::path_safe(&home, &ws, s.p.scope, &s.p.logical).map_err(|m| refused("ratify_unsupported", &m))?;
-        }
-        if core_repo_held(&ws, &s.target) {
-            return Err(refused("ratify_core_repo", "in Delphi's own repository a charter-class or gate-listed change is never ratified in place; answer it at a terminal (the branch path is slice R4's)"));
+        if let Some(e) = ratify_refusal(&s) {
+            return Err(e);
         }
         let m = self.mission_at(None, None).await?;
         let who = crate::engine::Asker { m: &m, task_id: "app-ratify", span_id: "", role: "operator" };
@@ -203,13 +298,22 @@ impl EngineService {
         if let Some((hook, why)) = self.engine.hook_denial(&who, "ratify", &s.target, &summary, if s.red { "red" } else { "amber" }, &json!({"kind": "staged", "target": s.target, "red": s.red, "by": by})).await.map_err(|e| err(-32000, e.to_string()))? {
             return Err(refused("ratify_denied", &format!("the deny hook `{hook}` refused it: {}", why.chars().take(200).collect::<String>())));
         }
-        let (pid, expected) = (s.p.id.clone(), s.expected.clone());
-        let applied = tokio::task::spawn_blocking(move || ratify::apply(&home, &ws, &pid, &expected)).await.map_err(|e| err(-32000, e.to_string()))?;
-        let pin = match applied {
-            Ok(pin) => pin,
-            Err(ratify::RatifyError::Stale { .. }) | Err(ratify::RatifyError::NoSuchProposal(_)) => return Err(refused("ratify_stale", "the change moved as it was ratified; nothing was ratified")),
-            Err(e) => return Err(err(code::INVALID_PARAMS, e.to_string())),
-        };
+        // Under the scope's lock: the change is found again by its id (the same version, pin and both sides), checked again, and applied.
+        let engine = Arc::clone(&self.engine);
+        let (id_c, scope) = (id.to_string(), s.p.scope);
+        let pin = tokio::task::spawn_blocking(move || -> Result<String, RpcError> {
+            let (home, ws) = (engine.ws.home.clone(), engine.ws.dir.clone());
+            ratify::with_scope_lock(&home, &ws, scope, || {
+                let now = staged_now(&engine, &id_c)?;
+                if let Some(e) = ratify_refusal(&now) {
+                    return Err(e);
+                }
+                ratify::apply_locked(&home, &ws, &now.p.id, &now.expected).map_err(|e| ratify_err(e, "ratified"))
+            })
+            .map_err(|e| err(-32000, e.to_string()))?
+        })
+        .await
+        .map_err(|e| err(-32000, e.to_string()))??;
         // Committed from here: a failure to record or reload is a warning on a ratified change, never a refusal to retry.
         let mut warnings = Vec::new();
         if let Err(e) = self.ratify_recorded(&m, &s.p.id, &pin, by).await {
@@ -226,19 +330,40 @@ impl EngineService {
 
     /// `app.pending_discard {entry_id: "sp-…"}`: reject one staged change as drawn, the console's `ratify.reject`.
     pub(super) async fn staged_discard_for_app(&self, id: &str, by: &str) -> RpcOutcome {
-        let s = self.staged_by_id(id).await?;
-        if matches!(s.p.kind, Kind::ConfigAccess | Kind::SpecApproval) {
-            return Err(refused("ratify_unsupported", "a config or spec change is put back at a terminal, as at the console"));
+        let engine = Arc::clone(&self.engine);
+        let id_c = id.to_string();
+        let s = tokio::task::spawn_blocking(move || staged_now(&engine, &id_c)).await.map_err(|e| err(-32000, e.to_string()))??;
+        let reject_refusal = |s: &Staged| -> Option<RpcError> {
+            if matches!(s.p.kind, Kind::ConfigAccess | Kind::SpecApproval) {
+                return Some(refused("ratify_unsupported", "a config or spec change is put back at a terminal, as at the console"));
+            }
+            if s.copy_drift {
+                return Some(refused("ratify_unsupported", "the ratified copy no longer matches its pin, so putting it back would write something nobody ratified; answer it at a terminal"));
+            }
+            match &s.blocked {
+                Some(("ratify_unsupported", why)) => Some(refused("ratify_unsupported", why)),
+                _ => None,
+            }
+        };
+        if let Some(e) = reject_refusal(&s) {
+            return Err(e);
         }
-        let (home, ws) = (self.engine.ws.home.clone(), self.engine.ws.dir.clone());
-        ratify::path_safe(&home, &ws, s.p.scope, &s.p.logical).map_err(|m| refused("ratify_unsupported", &m))?;
         let m = self.mission_at(None, None).await?;
-        let (pid, expected) = (s.p.id.clone(), s.expected.clone());
-        match tokio::task::spawn_blocking(move || ratify::reject(&home, &ws, &pid, &expected)).await.map_err(|e| err(-32000, e.to_string()))? {
-            Ok(()) => {}
-            Err(ratify::RatifyError::Stale { .. }) | Err(ratify::RatifyError::NoSuchProposal(_)) => return Err(refused("ratify_stale", "the change moved as it was rejected; nothing was put back")),
-            Err(e) => return Err(err(code::INVALID_PARAMS, e.to_string())),
-        }
+        let engine = Arc::clone(&self.engine);
+        let (id_c, scope) = (id.to_string(), s.p.scope);
+        tokio::task::spawn_blocking(move || -> Result<(), RpcError> {
+            let (home, ws) = (engine.ws.home.clone(), engine.ws.dir.clone());
+            ratify::with_scope_lock(&home, &ws, scope, || {
+                let now = staged_now(&engine, &id_c)?;
+                if let Some(e) = reject_refusal(&now) {
+                    return Err(e);
+                }
+                ratify::reject_locked(&home, &ws, &now.p.id, &now.expected).map_err(|e| ratify_err(e, "rejected"))
+            })
+            .map_err(|e| err(-32000, e.to_string()))?
+        })
+        .await
+        .map_err(|e| err(-32000, e.to_string()))??;
         let mut out = json!({"discarded": s.entry_id, "target": s.target});
         if let Err(e) = m.append(delphi_core::event::EventEnvelope::new(&m.id, "ratify.rejected", json!({"id": s.p.id, "blake3": "", "by": by}))).await {
             out["warnings"] = json!([format!("rejected, but recording it failed: {}", e.to_string().chars().take(200).collect::<String>())]);
@@ -498,4 +623,84 @@ mod tests {
         assert_eq!(pinned(&f, "agents/x/AGENT.md"), Some(hash(AGENT.as_bytes())));
         assert_eq!(events_of(&f, "hook.denied").len(), 1);
     }
+
+    /// Red-team read of #1251 (t_0005, P1): a value under a secret-named key is masked on every line, never sent, even when the redactor does
+    /// not know its shape; such a change has no Ratify.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn spec_138b_ac_28_a_secret_by_its_name_alone_never_reaches_the_app() {
+        let (f, svc) = fixture(&["private", "review", "ratify"], |_| {});
+        let plain = "hunter2-plain-value";
+        config(&f, &format!("{CFG}\n[relay]\ntoken = \"{plain}\"\n"));
+        std::fs::write(f.engine.ws.dir.join("config.toml"), format!("{CFG}\n[relay]\ntoken = \"{plain}-2\"\n")).unwrap();
+        let rows = staged(&svc).await;
+        let text = serde_json::to_string(&rows).unwrap();
+        assert!(!text.contains(plain), "no value under a secret name, changed or not: {text}");
+        let c = row(&rows, ratify::CONFIG_KEY);
+        assert_eq!((c["secret"].as_bool(), c["apply"].as_bool()), (Some(true), Some(false)));
+        assert!(c["diff"].as_str().unwrap().contains(SECRET_SHOWN));
+        assert_eq!(mask_named("  token = \"a\"\n+ x = 1\n"), format!("  token = {SECRET_SHOWN}\n+ x = 1\n"));
+    }
+
+    /// Red-team read of #1251 (t_0005, P1): a change of line endings or of the final newline, which the line diff cannot show, is listed
+    /// with no Ratify and refused; the bytes the hash binds are never ratified unseen.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn spec_138b_ac_27_a_change_the_diff_cannot_show_is_not_ratified_from_the_app() {
+        let (f, svc) = fixture(&["private", "review", "ratify"], |_| {});
+        for (logical, text) in [("GOVERNANCE.md", GOV.replace('\n', "\r\n")), ("agents/x/AGENT.md", AGENT.trim_end().to_string())] {
+            stage(&f, logical, &text);
+        }
+        let rows = staged(&svc).await;
+        for t in ["GOVERNANCE.md", "agents/x/AGENT.md"] {
+            let s = row(&rows, t);
+            assert_eq!((s["apply"].as_bool(), s["held_back"].as_str()), (Some(false), Some("ratify_unsupported")), "{t}: {s}");
+            let r = act(&svc, "app.pending_ratify", json!({"entry_id": s["entry_id"], "content_blake3": s["content_blake3"]})).await;
+            assert_eq!(reason(&r), "ratify_unsupported", "{t}: {r:?}");
+        }
+        assert_eq!(pinned(&f, "GOVERNANCE.md"), Some(hash(GOV.as_bytes())));
+        assert!(drawn_faithfully("a\n", "a\nb\n", "  a\n+ b\n") && !drawn_faithfully("a\n", "a", "  a\n") && !drawn_faithfully("a\n", "a\r\n", "  a\n"));
+    }
+
+    /// Red-team read of #1251 (t_0005, P1): every `merge-gates.toml` above the workspace counts, and one whose `paths` is not a list of
+    /// strings holds everything.
+    #[test]
+    fn spec_138b_ac_29_every_gate_list_above_the_workspace_counts_and_a_bad_one_holds_everything() {
+        let root = tempfile::tempdir().unwrap();
+        let ws = root.path().join("repo/ws");
+        std::fs::create_dir_all(&ws).unwrap();
+        std::fs::write(root.path().join("repo/merge-gates.toml"), "paths = [\"agents/gated/**\"]\n").unwrap();
+        std::fs::write(ws.join("merge-gates.toml"), "paths = []\n").unwrap();
+        assert!(core_repo_held(&ws, "agents/gated/AGENT.md"), "a nearer empty list does not hide an outer one");
+        assert!(!core_repo_held(&ws, "agents/x/AGENT.md"));
+        std::fs::write(ws.join("merge-gates.toml"), "paths = [\"a\", 3]\n").unwrap();
+        assert!(core_repo_held(&ws, "agents/x/AGENT.md"), "a list with a non-string holds everything");
+        std::fs::write(ws.join("merge-gates.toml"), "other = 1\n").unwrap();
+        assert!(core_repo_held(&ws, "agents/x/AGENT.md"), "no `paths` holds everything");
+    }
+
+    /// Red-team read of #1251 (t_0005, P1): reject refuses a ratified copy that no longer matches its pin (it would write what nobody
+    /// ratified), and a ratified copy reached through a symbolic link is never read into the diff.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn spec_138b_ac_26_reject_refuses_a_drifted_copy_and_a_linked_copy_is_not_read() {
+        let (f, svc) = fixture(&["private", "review", "ratify"], |_| {});
+        let ws = f.engine.ws.dir.clone();
+        stage(&f, "agents/x/AGENT.md", &format!("{AGENT}Body.\n"));
+        std::fs::write(ws.join("local/ratified/agents/x/AGENT.md"), "---\nid: x\nwrite: [\"**\"]\n---\n").unwrap();
+        let a = row(&staged(&svc).await, "agents/x/AGENT.md").clone();
+        assert_eq!(a["apply"], false);
+        assert_eq!(reason(&act(&svc, "app.pending_discard", json!({"entry_id": a["entry_id"]})).await), "ratify_unsupported");
+        assert!(live(&f, "agents/x/AGENT.md").contains("Body."), "nothing written back");
+        #[cfg(unix)]
+        {
+            let secret = f.root.join("outside.txt");
+            std::fs::write(&secret, "MARK-outside-file\n").unwrap();
+            std::fs::remove_file(ws.join("local/ratified/GOVERNANCE.md")).unwrap();
+            std::os::unix::fs::symlink(&secret, ws.join("local/ratified/GOVERNANCE.md")).unwrap();
+            stage(&f, "GOVERNANCE.md", "# Charter\n\nChanged.\n");
+            let rows = staged(&svc).await;
+            assert!(!serde_json::to_string(&rows).unwrap().contains("MARK-outside-file"), "a linked copy is never read");
+            let g = row(&rows, "GOVERNANCE.md");
+            assert_eq!((g["apply"].as_bool(), g["held_back"].as_str()), (Some(false), Some("ratify_unsupported")));
+        }
+    }
+
 }

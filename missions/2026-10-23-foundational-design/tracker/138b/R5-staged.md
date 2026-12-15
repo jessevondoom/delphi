@@ -27,12 +27,14 @@ Build contract (AC → test):
 | AC-27 (whole diff, Red) | `…_a_staged_change_is_read_whole_by_id_and_writes_nothing` (120 changed lines all drawn; GOVERNANCE.md Red; a manifest body change not Red) |
 | AC-28 | `service::app_staged::tests::spec_138b_ac_28_pending_ratify_and_ratify_apply_refuse_each_others_targets`, `…_staged_secrets_and_specs_are_held_back`; the bridge's `review::tests::spec_138b_c3_ac_13_a_review_or_a_held_entry_is_named_by_its_id_and_hash` |
 | AC-29 (refusal half only) | `service::app_staged::tests::spec_138b_ac_29_in_delphis_own_repository_a_charter_change_stays_at_a_terminal` |
+| Red-team fixes (t_0005) | `…_ac_28_a_secret_by_its_name_alone_never_reaches_the_app`, `…_ac_27_a_change_the_diff_cannot_show_is_not_ratified_from_the_app`, `…_ac_29_every_gate_list_above_the_workspace_counts_and_a_bad_one_holds_everything`, `…_ac_26_reject_refuses_a_drifted_copy_and_a_linked_copy_is_not_read` |
 | AC-R1-E1 | `service::app_staged::tests::spec_138b_ac_r1_e1_a_deny_hook_refuses_a_staged_ratification`; `server::ratify_peer_tests::spec_138b_ac_r1_e1_a_staged_change_is_ratified_only_from_this_machine`; the audit half in `…_ratified_by_its_hash_with_review_and_ratify` |
 
 Not done here, or decided by the builder:
 
 - **`review` and `ratify` both** for ratifying a staged change: §19.9 item 6 puts it under `review`; GOVERNANCE §5.7 says an app approval needs `ratify`. Both are required (a narrowing). The architect should state it in an erratum.
-- **§19.9 item 7 for staged changes:** refused (`ratify_core_repo`), not branched. The branch path is R4's (OD-A8-1 open). "Delphi's own repository" is detected as the first directory up from the workspace holding `merge-gates.toml`; a file that does not parse holds everything.
+- **§19.9 item 7 for staged changes:** refused (`ratify_core_repo`), not branched. The branch path is R4's (OD-A8-1 open). "Delphi's own repository" is any directory up from the workspace holding `merge-gates.toml`; every such list counts, and one whose `paths` is not a list of strings holds everything.
+- **Cross-family red-team read** (t_0005, OpenAI family, verdict *changes*; an earlier Gemini ask was killed unanswered). Folded in: secret-named values masked on every line; line-ending and final-newline changes not ratified from the app; paths checked before any read; every gate list counts; the change re-checked by its version-bound id under the scope lock right before `apply_locked`/`reject_locked`; reject refuses a drifted copy; staged reject held to this machine like ratify. Left open (P2): the app arms Ratify after the 500 ms guard, with no signal that the whole diff has painted.
 - **The `/retro` batch clause of AC-R1-E1** is still unmet: staged changes are answered one at a time.
 - **A governed-file edit entry in the app** (§19.9 item 2, "Every row of Settings is editable where a `file` preview exists") is R2's Settings screen, not this slice; not built here.
 
