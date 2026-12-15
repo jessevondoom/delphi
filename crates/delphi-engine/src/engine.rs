@@ -493,6 +493,11 @@ pub struct Engine {
     /// Tasks the operator started at an interactive console, by `<mission id>/<task id>` (`specs/137` §4.3): only their own depth-0 seat
     /// is the interactive session's turn-by-turn seat. Every other seat is unattended, and a resumed task never is in this set.
     pub(crate) attended_tasks: Mutex<HashSet<String>>,
+    /// `specs/058` §24.13 rule 1: what the orchestrator's attended chat turn holds for the talk-only reader (its operator words,
+    /// conversation and the text behind its pointers), by task; dropped when the task ends.
+    pub(crate) talk_holds: Mutex<HashMap<String, crate::talk_only::Hold>>,
+    /// What the reader answered the operator, and its tier, by task: added under the acting turn's reply when the task ends.
+    pub(crate) talk_replies: Mutex<HashMap<String, (String, delphi_core::provenance::Tier)>>,
     /// Who sent an operator task that a client other than the console sent, by `<mission id>/<task id>` (`specs/138a` §2.1 item 3: the
     /// app's turn is `app:<key name>`): written as `by` on its `task.created`, and taken out of the map then.
     pub(crate) task_by: Mutex<HashMap<String, String>>,
@@ -1144,14 +1149,19 @@ impl Engine {
             m.append(created).await?;
         }
         self.reprobe_due(m).await?;
-        // `specs/058` §24.2 R4 (A12-S5): the orchestrator's attended chat turn is talk-only where a zero-tool mode exists; elsewhere it
-        // runs as an acting span (§24.9 item 2).
-        // A resumed task (`announce` false) that was the operator's attended prompt is talk-only again, at the ceiling it recorded.
-        let talk = if bundle_agent.is_none() && self.talk_only_task(m, &task_id, target, operator_task || !announce) { self.run_talk_only(m, &task_id, &handoff, parent.clone()).await } else { Ok(None) };
-        let outcome = match talk {
-            Ok(Some(out)) => Ok(out),
-            Ok(None) => self.run_span(m, &task_id, handoff, parent, 0).await,
-            Err(e) => Err(e),
+        let outcome = self.run_span(m, &task_id, handoff, parent, 0).await;
+        // `specs/058` §24.13 (erratum E2) rule 1: what the talk-only reader answered the operator goes under the acting turn's reply, at
+        // its tier; the acting turn itself never saw it.
+        let key = readonly_key(&m.id, &task_id);
+        self.talk_holds.lock().unwrap().remove(&key);
+        let read = self.talk_replies.lock().unwrap().remove(&key);
+        let outcome = match (outcome, read) {
+            (Ok(mut out), Some((reply, ceiling))) => {
+                out.text = if out.text.trim().is_empty() { reply } else { format!("{}\n\n{reply}", out.text) };
+                out.ceiling = out.ceiling.min(ceiling);
+                Ok(out)
+            }
+            (other, _) => other,
         };
         self.broker.end_task(&m.id, &task_id);
         self.degraded.lock().unwrap().remove(&readonly_key(&m.id, &task_id));
@@ -1430,7 +1440,12 @@ impl Engine {
                     Ok(Err(_)) => Some(crate::turn_retrieval::notice("the search failed")),
                     Err(_) => Some(crate::turn_retrieval::notice("the search ran past its deadline")),
                 };
-                if let Some(t) = got {
+                if let Some(mut t) = got {
+                    // §24.13 rule 1: the orchestrator's attended turn holds the text behind its pointers for the talk-only reader.
+                    if self.attended_turn(m, task_id, &sc.role, sc.depth) {
+                        let held = std::mem::take(&mut t.held);
+                        self.talk_holds.lock().unwrap().insert(readonly_key(&m.id, task_id), crate::talk_only::Hold { operator: handoff.objective.clone(), conversation: handoff.conversation.clone(), held });
+                    }
                     self.mark_shared(m, task_id, &t.internal, "turn").await?;
                     // Only text lowers the span; pointers, a count and a notice are Delphi's own words.
                     if let Some(tier) = t.tier {
@@ -2602,6 +2617,10 @@ impl Engine {
         if sc.manifest.execute.iter().any(|e| e == "settings") {
             defs.push(crate::settings_run::def());
         }
+        // `specs/058` §24.13 rule 1: the orchestrator's attended chat turn may have below-threshold text read by the talk-only reader.
+        if self.attended_turn(&sc.m, &sc.task_id, &sc.role, sc.depth) {
+            defs.push(crate::talk_only::read_def());
+        }
         // Spec 116 §8.2: the investigator checks a quotation against its page; the daemon fetches, behind the validator's guards.
         if sc.manifest.execute.iter().any(|e| e == crate::verify_source::SCOPE) {
             defs.push(crate::verify_source::def());
@@ -2813,6 +2832,9 @@ impl Engine {
         }
         if name == crate::verify_source::TOOL {
             return self.exec_verify_source(sc, args).await;
+        }
+        if name == crate::talk_only::READ_TOOL {
+            return self.exec_read_untrusted(sc, args).await;
         }
         if name == "timer" {
             // As with dispatch: the schema is only offered to roles that may set timers; a forged call is refused here.
