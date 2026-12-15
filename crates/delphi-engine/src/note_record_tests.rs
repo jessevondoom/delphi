@@ -153,3 +153,71 @@ fn ac_a12_2_a_staged_event_names_the_span_its_note_came_from() {
     assert_eq!(staged.len(), 1);
     assert_eq!(staged[0].payload["span_id"].as_str(), Some("s_4"));
 }
+
+/// spec 058 AC-A12-2 (the red-team read of part 1, P0): the tier an index holds follows the record even when a note's file does not
+/// change. A record lost after indexing reads `L0`; a projection that writes rows after an index read the notes raises them to it.
+#[test]
+fn ac_a12_2_the_index_follows_the_record_when_the_files_do_not_change() {
+    let d = tempfile::tempdir().unwrap();
+    let ws = d.path();
+    let mut log = delphi_core::log::EventLog::open(&ws.join("local/missions/m1"), delphi_core::log::LogOptions::default()).unwrap();
+    log.append(staged("n3", "L3", None, "the quokka lockfile is generated")).unwrap();
+    drop(log);
+    crate::learn::project_staged(ws);
+    assert_eq!(index(ws).document_tier("staged/m1/n3.md").as_deref(), Some("internal_generated"));
+    // The record is lost; the note's file is untouched.
+    std::fs::remove_file(ws.join(note_record::RECORD_FILE)).unwrap();
+    assert_eq!(index(ws).document_tier("staged/m1/n3.md").as_deref(), Some("external_untrusted"));
+    // The next projection (its stamp is gone with a new log event, or here removed) writes the row again; the file's bytes are the
+    // same, so only the record changed, and the index follows it.
+    std::fs::remove_file(ws.join("local/staged/m1/.synced-r1")).unwrap();
+    crate::learn::project_staged(ws);
+    assert_eq!(index(ws).document_tier("staged/m1/n3.md").as_deref(), Some("internal_generated"));
+}
+
+/// spec 058 AC-A12-2: a host note is `L0` in the record whatever tier its event claims.
+#[test]
+fn ac_a12_2_a_host_note_is_recorded_l0_whatever_its_event_claims() {
+    let d = tempfile::tempdir().unwrap();
+    let ws = d.path();
+    let mut e = staged("h1", "L3", None, "[host:x/y] the quokka port is 7000");
+    e.payload["trigger"] = json!("host_note");
+    let mut log = delphi_core::log::EventLog::open(&ws.join("local/missions/m1"), delphi_core::log::LogOptions::default()).unwrap();
+    log.append(e).unwrap();
+    drop(log);
+    crate::learn::project_staged(ws);
+    let bytes = std::fs::read(ws.join("local/staged/m1/h1.md")).unwrap();
+    assert_eq!(note_record::tier_of(ws, STAGED, "staged/m1/h1.md", &bytes), Tier::L0);
+}
+
+/// spec 058 AC-A12-2 (the red-team read of part 1, P1): a note the daemon removed or moved leaves no row behind at its old path, so
+/// its old bytes put back there read `L0`; a move to a shelf carries the row to the shelf.
+#[test]
+fn ac_a12_2_a_removed_or_shelved_note_leaves_no_trusted_row_at_its_old_path() {
+    let t = tempfile::tempdir().unwrap();
+    let ws = t.path().join("ws");
+    let m = ws.join("local/sessions/m1");
+    std::fs::create_dir_all(&m).unwrap();
+    let now = "2026-12-15T10:00:00Z";
+    let rel = crate::provisional_notes::keep(&ws, &m, &note_event("n5", "L3", "the quokka cache is warm on mondays"), now).unwrap().unwrap();
+    let note = crate::provisional_notes::list(&ws).into_iter().find(|n| n.note == "n5").unwrap();
+    let live = std::fs::read(&note.path).unwrap();
+    let shelf = crate::provisional_notes::mark_wrong(&ws, &note, now).unwrap();
+    assert_eq!(crate::provisional_notes::recorded_tier(&ws, &shelf), Tier::L3, "the shelf has the row");
+    std::fs::write(&note.path, &live).unwrap();
+    assert_eq!(note_record::tier_of(&ws, note_record::PROVISIONAL, &rel, &live), Tier::L0, "the rejected note's bytes put back are L0");
+    // A staged note dismissed from the log: its file goes, and so does its row.
+    let d = tempfile::tempdir().unwrap();
+    let mut log = delphi_core::log::EventLog::open(&d.path().join("local/missions/m1"), delphi_core::log::LogOptions::default()).unwrap();
+    log.append(staged("n3", "L3", None, "the quokka lockfile is generated")).unwrap();
+    drop(log);
+    crate::learn::project_staged(d.path());
+    let bytes = std::fs::read(d.path().join("local/staged/m1/n3.md")).unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(20));
+    let mut log = delphi_core::log::EventLog::open(&d.path().join("local/missions/m1"), delphi_core::log::LogOptions::default()).unwrap();
+    log.append(EventEnvelope::new("m1", "learn.dropped", json!({"id": "n3", "reason": "operator"}))).unwrap();
+    drop(log);
+    crate::learn::project_staged(d.path());
+    assert!(!d.path().join("local/staged/m1/n3.md").exists());
+    assert_eq!(note_record::tier_of(d.path(), STAGED, "staged/m1/n3.md", &bytes), Tier::L0);
+}

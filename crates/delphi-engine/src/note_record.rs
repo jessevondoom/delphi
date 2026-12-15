@@ -18,7 +18,7 @@
 //! One row per note: a later write replaces it, so the record names each note's current bytes only.
 
 use delphi_core::provenance::Tier;
-use rusqlite::{params, Connection, OptionalExtension};
+use rusqlite::{params, Connection, OpenFlags, OptionalExtension};
 use sha2::{Digest, Sha256};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -57,18 +57,20 @@ fn path(ws_dir: &Path) -> PathBuf {
     ws_dir.join(RECORD_FILE)
 }
 
+/// The record opened to write (created when missing), or read only: a lookup never creates or changes it. A record that is not a
+/// plain file (a link) is not opened.
 fn open(ws_dir: &Path, create: bool) -> Option<Connection> {
     let p = path(ws_dir);
-    if !create && !p.is_file() {
-        return None;
-    }
     if std::fs::symlink_metadata(&p).is_ok_and(|m| !m.is_file()) {
         return None;
     }
-    if create {
-        std::fs::create_dir_all(p.parent()?).ok()?;
+    if !create {
+        let conn = Connection::open_with_flags(&p, OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX).ok()?;
+        conn.busy_timeout(BUSY).ok()?;
+        return Some(conn);
     }
-    let conn = Connection::open(&p).ok()?;
+    std::fs::create_dir_all(p.parent()?).ok()?;
+    let conn = Connection::open_with_flags(&p, OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_CREATE | OpenFlags::SQLITE_OPEN_NO_MUTEX).ok()?;
     conn.busy_timeout(BUSY).ok()?;
     conn.execute_batch("CREATE TABLE IF NOT EXISTS notes (store TEXT NOT NULL, note_id TEXT NOT NULL, sha256 TEXT NOT NULL, tier TEXT NOT NULL, mission TEXT, task TEXT, span TEXT, PRIMARY KEY (store, note_id));").ok()?;
     Some(conn)
@@ -86,10 +88,37 @@ pub fn record(ws_dir: &Path, store: &str, id: &str, bytes: &[u8], tier: Tier, wr
     .map_err(|e| format!("{}: {e}", RECORD_FILE))
 }
 
-/// [`record`], logging a failure instead of returning it: a daemon write of a note never fails for its record.
-pub fn record_or_log(ws_dir: &Path, store: &str, id: &str, bytes: &[u8], tier: Tier, writer: &Writer) {
-    if let Err(e) = record(ws_dir, store, id, bytes, tier, writer) {
-        delphi_core::elog::warn("engine", "note_record", &e, serde_json::json!({"store": store, "id": id}));
+/// [`record`], logging a failure instead of returning it: a daemon write of a note never fails for its record. `false` on a failure.
+pub fn record_or_log(ws_dir: &Path, store: &str, id: &str, bytes: &[u8], tier: Tier, writer: &Writer) -> bool {
+    match record(ws_dir, store, id, bytes, tier, writer) {
+        Ok(()) => true,
+        Err(e) => {
+            delphi_core::elog::warn("engine", "note_record", &e, serde_json::json!({"store": store, "id": id}));
+            false
+        }
+    }
+}
+
+/// Forget the rows of `store` whose note id is `id` or starts with `id` followed by `/`: the daemon removed or moved that note (or
+/// folder), so its old bytes, should they appear there again, read as `L0`. A record that does not exist holds nothing to forget.
+pub fn forget(ws_dir: &Path, store: &str, id: &str) {
+    if !path(ws_dir).is_file() {
+        return;
+    }
+    let Some(conn) = open(ws_dir, true) else { return };
+    let like = format!("{}/%", id.replace('\\', "\\\\").replace('%', "\\%").replace('_', "\\_"));
+    if let Err(e) = conn.execute("DELETE FROM notes WHERE store = ?1 AND (note_id = ?2 OR note_id LIKE ?3 ESCAPE '\\')", params![store, id, like]) {
+        delphi_core::elog::warn("engine", "note_record", &e.to_string(), serde_json::json!({"store": store, "forget": id}));
+    }
+}
+
+/// What the index compares to tell that the record changed since it last read the notes: the file's length and modification time,
+/// or `absent`. Any write, a deletion or a replacement changes it, and the index then reads every recorded note again.
+pub fn fingerprint(ws_dir: &Path) -> String {
+    match std::fs::symlink_metadata(path(ws_dir)) {
+        Ok(m) if m.is_file() => format!("{}:{}", m.len(), m.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map_or(0, |d| d.as_nanos())),
+        Ok(_) => "not-a-file".into(),
+        Err(_) => "absent".into(),
     }
 }
 
@@ -113,10 +142,14 @@ pub fn tier_of(ws_dir: &Path, store: &str, id: &str, bytes: &[u8]) -> Tier {
 }
 
 /// An in-place rewrite of a note by the daemon: `new` (at `new_id`, which a move to a shelf changes) takes the row of `old` (at
-/// `old_id`) when `old` still matches it, and `L0` with no writer otherwise. Logged, never returned.
-pub fn carry(ws_dir: &Path, store: &str, old_id: &str, old: &[u8], new_id: &str, new: &[u8]) {
+/// `old_id`) when `old` still matches it, never above `cap` (the tier the rewritten note claims, so a rewrite can lower a note and
+/// never raise it), and `L0` with no writer otherwise. A move forgets the old id's row. Logged, never returned.
+pub fn carry(ws_dir: &Path, store: &str, old_id: &str, old: &[u8], new_id: &str, new: &[u8], cap: Tier) {
     let r = row(ws_dir, store, old_id, old).unwrap_or(Row { tier: Tier::L0, writer: Writer::default() });
-    record_or_log(ws_dir, store, new_id, new, r.tier, &r.writer);
+    record_or_log(ws_dir, store, new_id, new, r.tier.min(cap), &r.writer);
+    if old_id != new_id {
+        forget(ws_dir, store, old_id);
+    }
 }
 
 /// The workspace of an index at `<ws>/local/state.db`; `None` for any other index, whose staged and provisional notes then read as
@@ -174,15 +207,37 @@ mod tests {
     fn ac_a12_2_an_in_place_rewrite_carries_the_tier_only_from_matching_bytes() {
         let t = tempfile::tempdir().unwrap();
         record(t.path(), PROVISIONAL, "p/a.md", b"v1", Tier::L3, &writer()).unwrap();
-        carry(t.path(), PROVISIONAL, "p/a.md", b"v1", "p/a.md", b"v2");
+        carry(t.path(), PROVISIONAL, "p/a.md", b"v1", "p/a.md", b"v2", Tier::L5);
         assert_eq!(row(t.path(), PROVISIONAL, "p/a.md", b"v2").unwrap(), Row { tier: Tier::L3, writer: writer() });
         // The file was changed by something other than the daemon: its bytes match no row, so the rewrite is L0.
-        carry(t.path(), PROVISIONAL, "p/a.md", b"edited by hand", "p/a.md", b"v3");
+        carry(t.path(), PROVISIONAL, "p/a.md", b"edited by hand", "p/a.md", b"v3", Tier::L5);
         assert_eq!(tier_of(t.path(), PROVISIONAL, "p/a.md", b"v3"), Tier::L0);
         // A move to a shelf carries the row to the shelf's path.
         record(t.path(), PROVISIONAL, "p/b.md", b"b", Tier::L3, &writer()).unwrap();
-        carry(t.path(), PROVISIONAL, "p/b.md", b"b", "p/expired/b.md", b"b shelved");
+        carry(t.path(), PROVISIONAL, "p/b.md", b"b", "p/expired/b.md", b"b shelved", Tier::L5);
         assert_eq!(tier_of(t.path(), PROVISIONAL, "p/expired/b.md", b"b shelved"), Tier::L3);
+        assert_eq!(tier_of(t.path(), PROVISIONAL, "p/b.md", b"b"), Tier::L0, "the move forgot the live path's row");
+        // A rewrite that lowers the note's own tier lowers the row; one that claims more does not raise it.
+        record(t.path(), PROVISIONAL, "p/c.md", b"c", Tier::L3, &writer()).unwrap();
+        carry(t.path(), PROVISIONAL, "p/c.md", b"c", "p/c.md", b"c2", Tier::L0);
+        assert_eq!(tier_of(t.path(), PROVISIONAL, "p/c.md", b"c2"), Tier::L0);
+    }
+
+    /// spec 058 AC-A12-2: forgetting a note or a folder takes its rows only, and a lookup never creates the record.
+    #[test]
+    fn ac_a12_2_forget_takes_a_note_or_a_folder_and_a_lookup_creates_nothing() {
+        let t = tempfile::tempdir().unwrap();
+        assert_eq!(tier_of(t.path(), STAGED, "staged/m1/a.md", b"a"), Tier::L0);
+        assert!(!path(t.path()).exists(), "a lookup created the record");
+        for id in ["staged/m1/a.md", "staged/m1/b.md", "staged/m10/a.md", "staged/m1_x/a.md"] {
+            record(t.path(), STAGED, id, b"a", Tier::L3, &writer()).unwrap();
+        }
+        forget(t.path(), STAGED, "staged/m1/a.md");
+        assert_eq!(tier_of(t.path(), STAGED, "staged/m1/a.md", b"a"), Tier::L0);
+        assert_eq!(tier_of(t.path(), STAGED, "staged/m1/b.md", b"a"), Tier::L3);
+        forget(t.path(), STAGED, "staged/m1");
+        assert_eq!(tier_of(t.path(), STAGED, "staged/m1/b.md", b"a"), Tier::L0);
+        assert_eq!((tier_of(t.path(), STAGED, "staged/m10/a.md", b"a"), tier_of(t.path(), STAGED, "staged/m1_x/a.md", b"a")), (Tier::L3, Tier::L3), "only that folder");
     }
 
     #[test]

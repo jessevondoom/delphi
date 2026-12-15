@@ -114,24 +114,36 @@ pub fn logical_of(ws_dir: &Path, path: &Path) -> Option<String> {
 /// Record the bytes the daemon is about to write as note `path` at `tier` (`specs/058` §24.8 P1-2), before the write.
 fn record(ws_dir: &Path, path: &Path, bytes: &str, tier: Tier, writer: &crate::note_record::Writer) {
     match logical_of(ws_dir, path) {
-        Some(id) => crate::note_record::record_or_log(ws_dir, crate::note_record::PROVISIONAL, &id, bytes.as_bytes(), tier, writer),
+        Some(id) => {
+            crate::note_record::record_or_log(ws_dir, crate::note_record::PROVISIONAL, &id, bytes.as_bytes(), tier, writer);
+        }
         None => delphi_core::elog::warn("engine", "note_record", "a provisional note's path is in no layer", serde_json::json!({"path": path.display().to_string()})),
     }
 }
 
-/// An in-place rewrite of the note at `from` (whose bytes are `old`) as `new` at `to`: the row carries only from matching bytes.
-fn carry(ws_dir: &Path, from: &Path, old: &[u8], to: &Path, new: &str) {
+/// An in-place rewrite of the note at `from` (whose bytes are `old`) as `new` at `to`: the row carries only from matching bytes, never
+/// above `cap`, and a move forgets the old path's row.
+fn carry(ws_dir: &Path, from: &Path, old: &[u8], to: &Path, new: &str, cap: Tier) {
     if let (Some(a), Some(b)) = (logical_of(ws_dir, from), logical_of(ws_dir, to)) {
-        crate::note_record::carry(ws_dir, crate::note_record::PROVISIONAL, &a, old, &b, new.as_bytes());
+        crate::note_record::carry(ws_dir, crate::note_record::PROVISIONAL, &a, old, &b, new.as_bytes(), cap);
     }
+}
+
+/// The note at `path` and the tier Delphi recorded for exactly the bytes it was parsed from (`L0` when none matches), read once,
+/// so the text and the tier can never come from two different reads of the file.
+pub fn read_recorded(ws_dir: &Path, path: &Path) -> Option<(Note, Vec<u8>, Tier)> {
+    if std::fs::symlink_metadata(path).ok()?.file_type().is_symlink() {
+        return None;
+    }
+    let bytes = std::fs::read(path).ok()?;
+    let n = parse(path, std::str::from_utf8(&bytes).ok()?)?;
+    let tier = logical_of(ws_dir, path).map_or(Tier::L0, |id| crate::note_record::tier_of(ws_dir, crate::note_record::PROVISIONAL, &id, &bytes));
+    Some((n, bytes, tier))
 }
 
 /// The tier Delphi recorded for the note at `path` as its bytes are now; `L0` when none matches.
 pub fn recorded_tier(ws_dir: &Path, path: &Path) -> Tier {
-    match (logical_of(ws_dir, path), std::fs::read(path)) {
-        (Some(id), Ok(bytes)) => crate::note_record::tier_of(ws_dir, crate::note_record::PROVISIONAL, &id, &bytes),
-        _ => Tier::L0,
-    }
+    read_recorded(ws_dir, path).map_or(Tier::L0, |(_, _, t)| t)
 }
 
 /// Every layer that may hold notes: home, then each registered project.
@@ -486,7 +498,7 @@ pub fn keep(ws_dir: &Path, mission_dir: &Path, e: &EventEnvelope, now: &str) -> 
         let home = crate::hostmap::home_of_local(&local);
         let key = crate::handling::span_key(&e.mission_id, e.agent.as_deref().unwrap_or(&n.role));
         let shown = crate::handling::label_file(ws_dir, home, &file, &text, Some(&key), &[]).unwrap_or(text);
-        let span = e.payload["span_id"].as_str().map(String::from).or_else(|| e.span_id.clone());
+        let span = e.payload["span_id"].as_str().map(String::from);
         record(ws_dir, &file, &shown, n.tier, &crate::note_record::Writer { mission: Some(e.mission_id.clone()), task: e.task_id.clone(), span });
         write_atomic(&file, &shown)?;
         Ok(Some(n.rel_path()))
@@ -504,12 +516,12 @@ pub fn kept_event(staged: &EventEnvelope, file: &str) -> EventEnvelope {
 /// Change one live note in place under the lock; `Ok(false)` when it is no longer there.
 fn edit(ws_dir: &Path, path: &Path, change: impl FnOnce(&mut Note)) -> Result<bool, String> {
     lock(ws_dir, || {
-        let Some(mut n) = read(path) else { return Ok(false) };
-        let old = std::fs::read(path).unwrap_or_default();
+        // One read: the note that is changed is parsed from the very bytes whose row the rewrite carries.
+        let Some((mut n, old, _)) = read_recorded(ws_dir, path) else { return Ok(false) };
         change(&mut n);
         // The handling view (`specs/121` §3 item 6) is the record's, put back on every rewrite.
         let text = crate::handling::view_for(ws_dir, path, &n.render());
-        carry(ws_dir, path, &old, path, &text);
+        carry(ws_dir, path, &old, path, &text, n.tier);
         write_atomic(path, &text)?;
         Ok(true)
     })
@@ -523,7 +535,7 @@ fn shelve(ws_dir: &Path, n: &Note, shelf: &str, extra: &[(&str, String)]) -> Res
         let lines: String = extra.iter().map(|(k, v)| format!("{}: {}\n", k, serde_json::to_string(v).expect("a string serializes"))).collect();
         let shelved = text.replacen("\n---\n", &format!("\n{}---\n", lines), 1).replacen("\nstatus: active\n", &format!("\nstatus: {}\n", shelf), 1);
         let to = plain_dir(&root, &[shelf, &n.role])?.join(format!("{}.md", n.id));
-        carry(ws_dir, &n.path, text.as_bytes(), &to, &shelved);
+        carry(ws_dir, &n.path, text.as_bytes(), &to, &shelved, n.tier);
         write_atomic(&to, &shelved)?;
         std::fs::remove_file(&n.path).map_err(|e| format!("the note was copied to {} but its live file could not be removed: {e}", to.display()))?;
         Ok(to)
@@ -599,8 +611,9 @@ pub fn write_merged(ws_dir: &Path, parts: &[Note], text: &str, now: &str) -> Res
         mission: "consolidated".into(),
         note,
         project: first.project.clone(),
-        // `specs/058` §24.8 P1-2: the lowest tier Delphi recorded for a part's bytes, never what a part's frontmatter says.
-        tier: parts.iter().map(|p| recorded_tier(ws_dir, &p.path)).min().unwrap_or(Tier::L0),
+        // `specs/058` §24.8 P1-2: the lowest tier Delphi recorded for a part's bytes, never what a part's frontmatter says; a part
+        // whose file no longer says what the caller read from it counts as `L0`.
+        tier: parts.iter().map(|p| read_recorded(ws_dir, &p.path).filter(|(n, _, _)| n.text == p.text).map_or(Tier::L0, |(_, _, t)| t)).min().unwrap_or(Tier::L0),
         kind: first.kind.clone(),
         created: now.to_string(),
         valid_until: parts.iter().map(|p| p.valid_until.clone()).max().unwrap_or_else(|| date_plus(now, LIFE_DAYS)),

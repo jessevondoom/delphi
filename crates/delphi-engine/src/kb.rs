@@ -891,12 +891,17 @@ impl Kb {
     /// New and changed documents indexed, vanished ones dropped. Fast: no model is run.
     pub fn sync_lexical(&mut self, files: &[SourceFile], now: &str) -> Result<IndexReport, KbError> {
         let mut rep = IndexReport::default();
-        // `specs/058` §24.8 P1-2 (A12-S3): once, every staged and provisional note is read again, so the tier it was indexed at from
-        // its frontmatter gives way to the one `note_record` holds for it.
-        let migrated: Option<String> = self.conn.query_row("SELECT value FROM kb_meta WHERE key = 'note_record'", [], |r| r.get(0)).ok();
-        if migrated.as_deref() != Some("1") {
-            self.conn.execute("UPDATE kb_documents SET mtime_ns = 0 WHERE zone IN ('staged', ?1)", [crate::provisional_notes::ZONE])?;
-            self.conn.execute("INSERT OR REPLACE INTO kb_meta(key, value) VALUES ('note_record', '1')", [])?;
+        // `specs/058` §24.8 P1-2 (A12-S3): a staged or provisional note's tier is `note_record`'s, which can change while the note's
+        // file does not (a row written, forgotten, or the record lost). Whenever the record is not as it was at the last sync (an index
+        // from before the record included), every such note is read again, so its tier is never the one an older record gave it. The
+        // fingerprint is stored with the stamps it reset, in one transaction.
+        let fingerprint = crate::note_record::ws_of_db(self.conn.path().map(Path::new)).map_or_else(|| "no-workspace".to_string(), |ws| crate::note_record::fingerprint(&ws));
+        let seen_print: Option<String> = self.conn.query_row("SELECT value FROM kb_meta WHERE key = 'note_record'", [], |r| r.get(0)).ok();
+        if seen_print.as_deref() != Some(fingerprint.as_str()) {
+            let tx = self.conn.transaction()?;
+            tx.execute("UPDATE kb_documents SET mtime_ns = 0 WHERE zone IN ('staged', ?1)", [crate::provisional_notes::ZONE])?;
+            tx.execute("INSERT OR REPLACE INTO kb_meta(key, value) VALUES ('note_record', ?1)", [&fingerprint])?;
+            tx.commit()?;
         }
         let known: HashMap<String, (i64, i64)> = {
             // The Xenia zone is derived from a store clone, not from files: a file sync neither sees nor drops it.

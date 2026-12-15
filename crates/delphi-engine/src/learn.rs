@@ -538,7 +538,8 @@ pub fn project_staged(ws_dir: &Path) {
     let registered = crate::scope::registered_ids(ws_dir);
     if !delphi_core::sessions::roots(ws_dir).iter().any(|r| r.is_dir()) {
         let _ = std::fs::remove_dir_all(&out);
-        sweep_project_staged(&projects, &BTreeMap::new());
+        sweep_project_staged(ws_dir, &projects, &BTreeMap::new());
+        crate::note_record::forget(ws_dir, crate::note_record::STAGED, "staged");
         return;
     }
     let mut present = BTreeSet::new();
@@ -569,8 +570,10 @@ pub fn project_staged(ws_dir: &Path) {
         }
         let Ok(events) = delphi_core::log::replay(&dir) else { continue };
         let notes = live_notes(&name, &events);
+        let prefix = project.as_ref().map(|p| format!("projects/{}/staged/{}", p.as_str(), name)).unwrap_or_else(|| format!("staged/{}", name));
         if notes.is_empty() {
             let _ = std::fs::remove_dir_all(&target);
+            crate::note_record::forget(ws_dir, crate::note_record::STAGED, &prefix);
             continue;
         }
         if std::fs::create_dir_all(&target).is_err() {
@@ -579,7 +582,8 @@ pub fn project_staged(ws_dir: &Path) {
         let mut keep = BTreeSet::new();
         // The writing span of each note, where its `learn.staged` event names one.
         let spans: BTreeMap<&str, &str> = events.iter().filter(|e| e.kind == "learn.staged").filter_map(|e| Some((e.payload["id"].as_str()?, e.payload["span_id"].as_str()?))).collect();
-        let prefix = project.as_ref().map(|p| format!("projects/{}/staged/{}", p.as_str(), name)).unwrap_or_else(|| format!("staged/{}", name));
+        // The stamp is written only when every note's row was: a mission whose record write failed is projected again next time.
+        let mut recorded = true;
         for n in &notes {
             if !plain(&n.id) {
                 continue;
@@ -590,7 +594,7 @@ pub fn project_staged(ws_dir: &Path) {
             // written before the file, so an index that reads the file between the two finds the row (or old bytes, which read `L0`).
             let tier = if is_host_trigger(&n.trigger) { Tier::L0 } else { Tier::parse(&n.tier).unwrap_or(Tier::L0) };
             let writer = crate::note_record::Writer { mission: Some(name.clone()), task: n.task_id.clone(), span: spans.get(n.id.as_str()).map(|s| s.to_string()) };
-            crate::note_record::record_or_log(ws_dir, crate::note_record::STAGED, &format!("{}/{}.md", prefix, n.id), doc.as_bytes(), tier, &writer);
+            recorded &= crate::note_record::record_or_log(ws_dir, crate::note_record::STAGED, &format!("{}/{}.md", prefix, n.id), doc.as_bytes(), tier, &writer);
             if std::fs::read_to_string(&file).ok().as_deref() != Some(doc.as_str()) {
                 let _ = std::fs::write(&file, doc);
             }
@@ -601,23 +605,27 @@ pub fn project_staged(ws_dir: &Path) {
                 let fname = f.file_name().to_string_lossy().to_string();
                 if fname.ends_with(".md") && !keep.contains(&fname) {
                     let _ = std::fs::remove_file(f.path());
+                    crate::note_record::forget(ws_dir, crate::note_record::STAGED, &format!("{}/{}", prefix, fname));
                 }
             }
         }
-        let _ = std::fs::write(&stamp, "");
+        if recorded {
+            let _ = std::fs::write(&stamp, "");
+        }
     }
     if let Ok(old) = std::fs::read_dir(&out) {
         for d in old.flatten().filter(|d| d.path().is_dir()) {
             if !present.contains(d.file_name().to_string_lossy().as_ref()) {
                 let _ = std::fs::remove_dir_all(d.path());
+                crate::note_record::forget(ws_dir, crate::note_record::STAGED, &format!("staged/{}", d.file_name().to_string_lossy()));
             }
         }
     }
-    sweep_project_staged(&projects, &routed);
+    sweep_project_staged(ws_dir, &projects, &routed);
 }
 
 /// Remove a project layer's projected mission directories that no mission routes there any more.
-fn sweep_project_staged(projects: &Path, routed: &BTreeMap<String, BTreeSet<String>>) {
+fn sweep_project_staged(ws_dir: &Path, projects: &Path, routed: &BTreeMap<String, BTreeSet<String>>) {
     let Ok(layers) = std::fs::read_dir(projects) else { return };
     for layer in layers.flatten() {
         let id = layer.file_name().to_string_lossy().to_string();
@@ -628,6 +636,7 @@ fn sweep_project_staged(projects: &Path, routed: &BTreeMap<String, BTreeSet<Stri
         for d in old.flatten().filter(|d| d.file_type().map(|t| t.is_dir()).unwrap_or(false)) {
             if !routed.get(&id).is_some_and(|m| m.contains(d.file_name().to_string_lossy().as_ref())) {
                 let _ = std::fs::remove_dir_all(d.path());
+                crate::note_record::forget(ws_dir, crate::note_record::STAGED, &format!("projects/{}/staged/{}", id, d.file_name().to_string_lossy()));
             }
         }
     }
