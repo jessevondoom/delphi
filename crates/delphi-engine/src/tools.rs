@@ -675,7 +675,7 @@ fn kb_search(ctx: &mut ToolCtx, args: &Value) -> ToolResult {
     // files, an answer of a run that read held text) follows the same rule (`retrieval::held_for`): by default where held text is
     // (every span), so `include_research` is likewise a no-op under the table in force. Nothing else untrusted is asked for.
     let include_research = include_held || args.get("include_research").and_then(|v| v.as_bool()).unwrap_or(false);
-    let opts = crate::kb::SearchOpts { role: Some(ctx.role.to_string()), limit, about: args.get("about").and_then(|v| v.as_bool()).unwrap_or(false), summary_target: crate::kb::SummaryTarget::Bibliography, findings, project, shared, include_held, include_research, ..Default::default() };
+    let opts = crate::kb::SearchOpts { role: Some(ctx.role.to_string()), limit, about: args.get("about").and_then(|v| v.as_bool()).unwrap_or(false), summary_target: crate::kb::SummaryTarget::Bibliography, findings, project, shared, include_held, include_research, include_layer: true, ..Default::default() };
     let home = home.unwrap_or_default();
     let mut hits = match crate::retrieval::search(&home, &db, query, opts) {
         Ok(r) => r.hits,
@@ -696,6 +696,18 @@ fn kb_search(ctx: &mut ToolCtx, args: &Value) -> ToolResult {
             Some(s) => format!("nothing found\n{s}"),
             None => "nothing found".to_string(),
         });
+    }
+    // `specs/058` §24.12 item 3: the mission's project layer is findable, by a Delphi-written pointer only (an id, the store, the
+    // tier, a date, a size), never its path, title or text, so nothing of it enters the span and nothing is noted or counted for it.
+    let (hits, layer): (Vec<crate::kb::Hit>, Vec<crate::kb::Hit>) = hits.into_iter().partition(|h| !is_layer(h));
+    let pointers = layer_pointers(&db, &layer);
+    if hits.is_empty() {
+        let mut out = pointers;
+        if let Some(s) = stale {
+            out.push_str(&s);
+            out.push('\n');
+        }
+        return ToolResult::ok(out);
     }
     let paths: Vec<String> = hits.iter().map(|h| h.rel_path.clone()).collect();
     ctx.events.extend(crate::fact_audit::fact_read_events(&ctx.span.id, ctx.role, &paths));
@@ -740,11 +752,33 @@ fn kb_search(ctx: &mut ToolCtx, args: &Value) -> ToolResult {
             out.push_str(&format!("{line}\n{}\n", passage_element(full, share)));
         }
     }
+    out.push_str(&pointers);
     if let Some(s) = stale {
         out.push_str(&s);
         out.push('\n');
     }
     ToolResult::ok(out)
+}
+
+/// A result from a project's layer (`projects/<id>/layer/…`): `kb_search` gives it as a pointer only (`specs/058` §24.12 item 3).
+pub(crate) fn is_layer(h: &crate::kb::Hit) -> bool {
+    h.zone == "project" && h.rel_path.strip_prefix("projects/").and_then(|r| r.split_once('/')).is_some_and(|(_, rest)| rest.starts_with("layer/"))
+}
+
+/// The Delphi-written lines for the layer results, one per document, in the words of `turn_retrieval`'s pointers (§24.2 R3), and
+/// how to have one read. Empty when there are none.
+pub(crate) fn layer_pointers(db: &std::path::Path, layer: &[crate::kb::Hit]) -> String {
+    if layer.is_empty() {
+        return String::new();
+    }
+    let reader = crate::kb::Kb::open_readonly(db).ok().filter(|k| k.set_busy_timeout(crate::retrieval::SERVICE_BUSY).is_ok());
+    let mut seen = std::collections::BTreeSet::new();
+    let mut out = String::new();
+    for h in layer.iter().filter(|h| seen.insert(h.rel_path.as_str())) {
+        out.push_str(&crate::turn_retrieval::pointer_line(reader.as_ref(), h));
+    }
+    out.push_str("(Project layer files are untrusted and are given here as pointers only, specs/058 §24.12. If the task needs one, say so and ask the orchestrator, who may read it.)\n");
+    out
 }
 
 /// A read of the local episodic memory index: nothing leaves the machine and nothing is written, so it never asks.

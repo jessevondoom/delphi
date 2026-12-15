@@ -1722,6 +1722,36 @@ mod tests {
         assert!(ask(None).is_empty() && ask(Some(ID)).iter().all(|p| p.starts_with(&format!("projects/{ID}/"))));
     }
 
+    /// `specs/058` §24.12 item 3 (erratum 058-A12-E1, moved to A12-S3; §24.8 P2-1(b)): the session's own project layer, its agent memory
+    /// included, is findable by `kb_search`'s search (`include_layer`, with nothing else untrusted asked for), a role sees only its
+    /// own memory folder, no other project's layer comes, and the agent is given each as a Delphi-written pointer that carries none
+    /// of the file's path, title or text.
+    #[test]
+    fn spec_058_a12_e1_the_layer_and_its_agent_memory_are_findable_by_pointer_and_a_role_sees_only_its_own_memory() {
+        let (_t, ws, _root, _rootb) = two_projects();
+        let db = ws.join("local/state.db");
+        let kb = crate::kb::Kb::open_readonly(&db).unwrap();
+        let search = |q: &str, role: &str, include_layer: bool| -> Vec<crate::kb::Hit> { kb.search(q, &crate::kb::SearchOpts { role: Some(role.into()), project: Some(ID.into()), include_layer, limit: 10, ..Default::default() }).unwrap() };
+        let paths = |hits: &[crate::kb::Hit]| -> Vec<String> { hits.iter().map(|h| h.rel_path.clone()).collect() };
+        assert!(search("quokkalayer knowledge", "builder", false).iter().all(|h| !h.rel_path.contains("/layer/")), "off unless asked for, as before");
+        let found = search("quokkalayer knowledge", "builder", true);
+        assert!(paths(&found).contains(&format!("projects/{ID}/layer/knowledge/aknow.md")), "{:?}", paths(&found));
+        assert!(found.iter().all(|h| !h.rel_path.contains(ID_B)), "never another project's layer: {:?}", paths(&found));
+        let builder = paths(&search("remembers the quokka", "builder", true));
+        assert!(builder.contains(&format!("projects/{ID}/layer/memory/agents/builder/lessons.md")), "{builder:?}");
+        assert!(builder.iter().all(|p| !p.contains("/memory/agents/architect/")), "a role sees only its own memory: {builder:?}");
+        assert!(paths(&search("remembers the quokka", "../builder", true)).iter().all(|p| !p.contains("/memory/agents/")), "an odd role name sees no memory");
+        let hits = search("remembers the quokka", "builder", true);
+        let layer: Vec<crate::kb::Hit> = hits.into_iter().filter(crate::tools::is_layer).collect();
+        assert!(!layer.is_empty());
+        let pointers = crate::tools::layer_pointers(&db, &layer);
+        assert!(pointers.lines().next().is_some_and(|l| l.starts_with("- kb:") && l.contains("store project · tier L0")), "{pointers}");
+        for hidden in ["lessons", "secretly", "remembers", "builder", ID] {
+            assert!(!pointers.contains(hidden), "{hidden} leaked: {pointers}");
+        }
+        // (The count line a span with tools gets now says `kb_search finds them by pointer`: `scope::tests`.)
+    }
+
     /// `specs/109` §11.1, 11.4, 11.5: exactly the scaffold folders and the layer's context and knowledge, at `external_untrusted`
     /// whatever a file says, and a project that is no longer registered leaves the index at the next sync.
     #[test]
@@ -1730,8 +1760,9 @@ mod tests {
         let paths = crate::kb::Kb::open_readonly(&ws.join("local/state.db")).unwrap().indexed_paths().unwrap();
         let mut a: Vec<&String> = paths.iter().filter(|p| p.starts_with(&format!("projects/{ID}/"))).collect();
         a.sort();
-        let want: Vec<String> = ["files/_index.md", "files/context/actx.md", "files/context/notes.md", "files/specs/001-a.md", "files/specs/002-b.md", "files/specs/a1.md", "layer/knowledge/aknow.md"].iter().map(|p| format!("projects/{ID}/{p}")).collect();
-        assert_eq!(a, want.iter().collect::<Vec<_>>(), "no source tree, no work/, no staged notes, no memory");
+        // `specs/058` §24.12 item 3 (A12-S3): the layer's agent memory is indexed too, each role's under its own folder.
+        let want: Vec<String> = ["files/_index.md", "files/context/actx.md", "files/context/notes.md", "files/specs/001-a.md", "files/specs/002-b.md", "files/specs/a1.md", "layer/knowledge/aknow.md", "layer/memory/agents/architect/lessons.md", "layer/memory/agents/builder/lessons.md"].iter().map(|p| format!("projects/{ID}/{p}")).collect();
+        assert_eq!(a, want.iter().collect::<Vec<_>>(), "no source tree, no work/, no staged notes; the layer's agent memory, yes");
         let kb = crate::kb::Kb::open_readonly(&ws.join("local/state.db")).unwrap();
         let opts = crate::kb::SearchOpts { project: Some(ID.into()), include_untrusted: true, ..Default::default() };
         let doc = kb.document(&format!("projects/{ID}/files/context/actx.md"), &opts).unwrap().unwrap();
