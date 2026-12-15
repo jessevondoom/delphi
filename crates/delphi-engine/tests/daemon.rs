@@ -717,7 +717,7 @@ async fn spec_138a_ac_6_an_agent_with_only_delphi_tools_reaches_no_app_method() 
             }
             // `specs/138b` P1: the app's owed list and notebook are the app socket's alone; the history is the console's and the app's.
             // P4a: the export, too (the pin is a `control` act, above); P3: the handoffs, the missions and the context; P8: the settings.
-            for m in ["app.owed_list", "app.notes_get", "app.decision_get", "app.export", "app.handoff_list", "app.handoff_get", "app.missions_list", "app.session_context", "app.settings_get", "app.research_running", "app.research_cancel"] {
+            for m in ["app.owed_list", "app.notes_get", "app.decision_get", "app.export", "app.handoff_list", "app.handoff_get", "app.missions_list", "app.session_context", "app.settings_get", "app.research_running", "app.research_cancel", "app.history_timeline"] {
                 assert!(matches!(rpc_code(c.call(m, json!({}))), Some(code::METHOD_NOT_FOUND | code::FORBIDDEN)), "{m} on the {where_} socket");
             }
             // `specs/138b` §18.2 P9 (red-team read of #1165): the research requests, each in a well-formed shape the app socket would take,

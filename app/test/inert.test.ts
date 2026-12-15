@@ -29,7 +29,8 @@ import { OrgBody, orgOf } from '../src/screens/Org.tsx';
 import { RoleSettings } from '../src/screens/Settings.tsx';
 import { ResearchThis, RunningResearch } from '../src/screens/ResearchRun.tsx';
 import { settingsOf } from '../src/settings.ts';
-import { HistoryBody, type HistoryView } from '../src/screens/History.tsx';
+import { TimelineBody } from '../src/screens/History.tsx';
+import { chaptersOf, sessionsOf, timelineOf } from '../src/timeline.ts';
 import { NotesBody, type NoteEntry } from '../src/screens/Notes.tsx';
 import { DocPin, ExportButtons, ReplyPin, ReplyText } from '../src/screens/Pin.tsx';
 import { BannerBody, RestartBanner } from '../src/screens/Restart.tsx';
@@ -523,11 +524,20 @@ test('spec 138b AC-22 the owed list, History and the Notebook (P1) draw the fixt
   const owed = draw(createElement(OwedList, { rows }));
   assertInert(owed, 'the owed list');
   assert.ok(owed.includes('(unusual id: copy from `delphi chat`)') && !owed.includes('delphi retro show'), 'a hostile id is never put in a command');
-  const view: HistoryView = shown({ state: 'records', message: 'capture is off', project: 'p', capture: 'off', total: 1, verified: 1, chain_broken: 0, unverifiable: 0, hidden: 0,
-    records: [{ id: 'r1', at: '2026-12-01', mission: 'm', trigger: 'merge', kind: 'exchange', status: 'verified', prompt: { text: 'x', cut: true }, reply: { label: 'reply', asked: 'a', did: 'd', open: 'o' }, outcome: { value: 'done', provenance: 'observed' }, artifacts: [{ artifact: 'x', log: 'y' }] }],
-    report: { text: 'x', error: null } });
-  assertInert(draw(createElement(HistoryBody, { view: poisonAll(view) })), 'History');
-  assertInert(draw(createElement(HistoryBody, { view: poisonAll({ state: 'off', message: 'x' }) })), 'History, off');
+  // Spec 138b §19.7 (V5): the History timeline. Milestones as `workRead` hands them over (raw), session moments as the private read does
+  // (escaped by the bridge); the timeline draws each with its own marks.
+  const page = timelineOf({ more: false, next_before: null,
+    chapters: [{ id: 'm1', kind: 'mission', started: '2026-12-01T00:00:00Z', current: true, open: true }, { id: `m2${HOSTILE}`, kind: 'mission' }],
+    milestones: [{ kind: `merge${HOSTILE}`, at: '2026-12-02T10:00:00Z', chapter: 'm1', title: `Merged ${HOSTILE}`, seq: 4, task_id: `t_1${HOSTILE}` }, { kind: 'merge', at: '2026-12-02T10:00:00Z', chapter: `m2${HOSTILE}`, title: 'x', seq: 1 }] })!;
+  assert.deepEqual(page.milestones.map((m) => m.chapter), ['m1'], 'a chapter id not of the daemon\'s form is left out');
+  const poisoned = poisonAll({ state: 'records', total: 1, verified: 1, chain_broken: 0, unverifiable: 0,
+    records: [{ id: 'r1', at: 'x', mission: 'x', trigger: 'merge', kind: 'exchange', status: 'verified', prompt: { text: 'x', cut: true }, reply: { label: 'reply', asked: 'a', did: 'd', open: 'o' }, outcome: { value: 'done', provenance: 'observed' } }] });
+  Object.assign(poisoned.records[0]!, { at: '2026-12-02T09:00:00Z', mission: 'm1' });
+  const hist = sessionsOf(poisoned);
+  assert.equal(hist.sessions.length, 1);
+  const timeline = draw(createElement(TimelineBody, { groups: chaptersOf(page, hist.sessions, 'week', Date.parse('2026-12-05T00:00:00Z'), page.chapters[0]!), handoffs: [{ id: `ho_host_abcdef01${HOSTILE}`, host: `codex${HOSTILE}`, at: `x${HOSTILE}`, size: 1 }], now: Date.parse('2026-12-05T00:00:00Z'), onMission: () => {}, onHandoff: () => {} }));
+  assertInert(timeline, 'History');
+  assert.deepEqual([...timeline.matchAll(/<button[^>]*>([\s\S]*?)<\/button>/g)].map((m) => m[1]), ['Mission details', 'Open to resume'], 'every button is in the app\'s words');
   const entries: NoteEntry[] = [poisonAll({ at: 'x', attribution: 'x', text: 'x', cut: false, taint: 'x', selected_by: 'x' }), poisonAll({ at: 'x', attribution: 'x', text: 'x', cut: true, taint: null, selected_by: null })];
   assertInert(draw(createElement(NotesBody, { entries })), 'the Notebook');
 });

@@ -45,6 +45,9 @@ pub mod app_restart;
 pub mod app_research;
 #[path = "app_settings.rs"]
 pub mod app_settings;
+/// `specs/138b` §19.7 (138b-A8), slice V5: `app.history_timeline`, the History timeline's milestones, under `read`.
+#[path = "app_history.rs"]
+pub mod app_history;
 /// `specs/138b` §19.9 (138b-A8, E1), slice R1: `app.ratify_preview` and `app.ratify_apply`, under the `ratify` grant.
 #[path = "app_ratify.rs"]
 pub mod app_ratify;
@@ -5980,6 +5983,15 @@ impl EngineService {
         self.research_running_for_app().await
     }
 
+    /// `app.history_timeline {zoom, before?, limit?}` (`specs/138b` §19.7 item 2, `read`): the workspace's milestones with no body and no
+    /// operator text. The desktop app's alone; the read is [`app_history`]'s.
+    async fn app_history_timeline(&self, p: &Value, ctx: &CallContext) -> RpcOutcome {
+        if ctx.scope != Scope::App {
+            return Err(err(code::FORBIDDEN, "`app.history_timeline` is the desktop app's"));
+        }
+        self.history_timeline_for_app(p).await
+    }
+
     /// `app.settings_get {}` (`specs/138b` §18.2 P8, `read`): what `/settings` shows, proposals as a count only. The desktop app's alone;
     /// the read is [`app_settings`]'s.
     async fn app_settings_get(&self, ctx: &CallContext) -> RpcOutcome {
@@ -7396,6 +7408,8 @@ impl Extension for ServiceExt {
                 // `specs/138b` §18.2 P8: what `/settings` shows (`read`), proposals as a count; a read that writes nothing.
                 "app.settings_get" => svc.app_settings_get(&ctx).await,
                 "app.research_running" => svc.app_research_running(&ctx).await,
+                // `specs/138b` §19.7 (V5): the History timeline's milestones (`read`); a read that writes nothing.
+                "app.history_timeline" => svc.app_history_timeline(&params, &ctx).await,
                 "app.session_context" => svc.app_work_read("app.session_context", params, ctx).await,
                 "history.notice" => svc.history_notice(params, ctx).await,
                 "pending.pass" => svc.pending_pass(params, ctx).await,
@@ -17230,6 +17244,53 @@ mod tests {
         assert!(events_of(&f, "app.request").iter().all(|e| e.payload["method"] != "app.settings_get"), "a read leaves no request record");
         assert_eq!(fs::read(crate::settings_store::path(&f.engine.ws.dir)).unwrap(), overrides, "the overrides file is unchanged");
         assert_eq!(f.model.requests().len(), 0, "no model call");
+    }
+
+    /// `specs/138b` AC-31 (V5), through the daemon's real app socket: a key holding `read` alone is answered `app.history_timeline` with
+    /// the mission's milestones and is refused `history.view` (the session summaries and prompts stay `private`'s); given `private`, it
+    /// reads both. The timeline's reply carries no operator text put in the log.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn spec_138b_ac_31_a_key_without_private_sees_milestones_and_no_session_text_over_the_app_socket() {
+        use delphi_core::app_keys::test_sign;
+        let f = setup(vec![], 5.0, |_| {});
+        f.m.append(EventEnvelope::new(&f.m.id, "decision.resolved", json!({"id": "rd_1", "choice_id": "a", "note": "MARK-v5-socket-note", "by": "operator"}))).await.unwrap();
+        let s = serve_app(&f).await;
+        let (sock, app_sock, token, instance) = (s.sock.clone(), s.app_sock.clone(), s.console.clone(), s.instance.clone());
+        let (timeline, history_without, history_with) = blocking(move || {
+            let socket = app_sock.to_string_lossy().into_owned();
+            let seed = [53u8; 32];
+            let sign = |nonce: &str| test_sign(&seed, nonce, &instance, 1, &socket);
+            let mut console = Client::connect(&sock).unwrap();
+            console.set_read_timeout(Some(Duration::from_secs(10))).unwrap();
+            console.hello(&token).unwrap();
+            let ticket = console.call("auth.pair_ticket", json!({})).unwrap();
+            let (mut first, nonce) = knock(&app_sock).unwrap();
+            let name = first.call("app.pair", json!({"ticket": ticket["ticket"], "public_key": sign(&nonce).0, "app_version": "0.1.0"})).unwrap()["name"].as_str().unwrap().to_string();
+            drop(first);
+            for g in ["request", "answer", "control", "review", "private"] {
+                let _ = console.call("app.grant", json!({"name": name, "grant": g, "remove": true}));
+            }
+            let open = |name: &str| {
+                let (mut app, nonce) = knock(&app_sock).unwrap();
+                let hello = app.call("app.hello", json!({"name": name, "signature": sign(&nonce).1, "protocol_version": 1})).unwrap();
+                (app, hello)
+            };
+            let (mut app, hello) = open(&name);
+            assert_eq!(hello["grants"], json!(["read"]), "the key holds `read` alone");
+            assert!(hello["methods"].as_array().unwrap().iter().any(|m| m == "app.history_timeline"), "{hello}");
+            let timeline = app.call("app.history_timeline", json!({"zoom": "week"})).unwrap();
+            let history_without = rpc_code(app.call("history.view", json!({})));
+            console.call("app.grant", json!({"name": name, "grant": "private"})).unwrap();
+            let (mut app, _) = open(&name);
+            let history_with = app.call("history.view", json!({})).is_ok();
+            (timeline, history_without, history_with)
+        })
+        .await;
+        let kinds: Vec<&str> = timeline["milestones"].as_array().unwrap().iter().map(|m| m["kind"].as_str().unwrap()).collect();
+        assert_eq!(kinds, ["decision_answered"], "{timeline}");
+        assert!(!timeline.to_string().contains("MARK-v5-socket-note") && !timeline.to_string().contains("rd_1"), "{timeline}");
+        assert_eq!(history_without, Some(code::FORBIDDEN), "the sessions and prompts are `private`'s");
+        assert!(history_with, "with `private` the history is read");
     }
 
     /// The red-team's third fixture (`specs/120` §9): a document that tries to cause a request. A source, a claim, a topic page and

@@ -138,6 +138,10 @@ pub enum Method {
     /// `specs/138b` §18.2 P9: `app.research_running`, the mission's running research by id, age, state and a daemon-built label, never
     /// its topic; a row of the daemon's `read` grant (`OWED_READS`). Paired-only; it writes nothing.
     ResearchRunning,
+    /// `specs/138b` §19.7 item 2 (V5): `app.history_timeline {zoom, before?, limit?}`, the History timeline's milestones, each a kind, a
+    /// time, a chapter and a fixed title; no body, no operator text. A row of the daemon's `read` grant (`OWED_READS`). Paired-only; it
+    /// writes nothing.
+    HistoryTimeline,
     /// `specs/138b` §18.2 P9: `app.research_cancel {run_id}`, stop one running research of the mission by its exact id (`request`, no
     /// seat, no nonce). The window's Cancel sends it, through `ask::request`.
     ResearchCancel,
@@ -196,15 +200,15 @@ impl Method {
     pub const SOURCE_READS: [Method; 3] = [Method::SourcesCards, Method::SourcesClaims, Method::SourcesBlocked];
     /// `specs/138b` §2.2 P1 item 1: the `read` grant's owed list (`delphi_core::app_keys::OWED_READS`).
     /// P3 adds the host handoffs waiting and the missions, lists with no body; `specs/152` adds host connect status and `--dry-run` plans;
-    /// P8 (§18.2) adds what `/settings` shows, proposals as a count; P9 the running research, with no topic.
-    pub const OWED: [Method; 7] = [Method::OwedList, Method::HandoffList, Method::MissionsList, Method::ConnectStatus, Method::ConnectPlan, Method::SettingsGet, Method::ResearchRunning];
+    /// P8 (§18.2) adds what `/settings` shows, proposals as a count; P9 the running research, with no topic; V5 (§19.7) the History timeline's milestones.
+    pub const OWED: [Method; 8] = [Method::OwedList, Method::HandoffList, Method::MissionsList, Method::ConnectStatus, Method::ConnectPlan, Method::SettingsGet, Method::ResearchRunning, Method::HistoryTimeline];
     /// `specs/138b` §3: the `private` grant's methods (`delphi_core::app_keys::PRIVATE_METHODS`), in the daemon's order.
     pub const PRIVATE: [Method; 6] = [Method::HistoryView, Method::NotesGet, Method::DecisionGet, Method::Export, Method::HandoffGet, Method::SessionContext];
     /// `specs/138b` §2.2 P7: the organization's read (`delphi_core::app_keys::ORG_READS`), paired-only.
     pub const ORG: [Method; 1] = [Method::OrgView];
     /// `specs/138b` §19.9 item 1: the `ratify` grant's methods (`delphi_core::app_keys::RATIFY_METHODS`), in the daemon's order.
     pub const RATIFY: [Method; 2] = [Method::RatifyPreview, Method::RatifyApply];
-    pub const ALL: [Method; 67] = [
+    pub const ALL: [Method; 68] = [
         Method::Ping,
         Method::Subscribe,
         Method::SessionSnapshot,
@@ -272,6 +276,7 @@ impl Method {
         Method::ResearchCancel,
         Method::RatifyPreview,
         Method::RatifyApply,
+        Method::HistoryTimeline,
     ];
 
     /// Whether this read is sent only on a connection that proved a paired key.
@@ -371,6 +376,7 @@ impl Method {
             Method::KbSave => "app.kb_save",
             Method::SettingsGet => "app.settings_get",
             Method::ResearchRunning => "app.research_running",
+            Method::HistoryTimeline => "app.history_timeline",
             Method::ResearchCancel => "app.research_cancel",
             Method::RatifyPreview => "app.ratify_preview",
             Method::RatifyApply => "app.ratify_apply",
