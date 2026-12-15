@@ -379,12 +379,18 @@
       "line": 897,
       "number": "24.11",
       "title": "Decisions (2026-12-15)"
+    },
+    {
+      "level": 3,
+      "line": 907,
+      "number": "24.12",
+      "title": "Erratum 058-A12-E1: S1 stops the paste only where it causes refusals (2026-12-15)"
     }
   ],
   "schema_version": 1,
   "source": {
     "path": "specs/058-project-scopes-scaffolding-and-promotion.md",
-    "sha256": "bbc9812e65c49d18686a9f8028d1688ee864f4a0814b33c67ca3bd7255c862a6"
+    "sha256": "80123a9267fe8ec9a837040f01a7db8f6db2755f99e446089ee99f3ec221855f"
   },
   "source_status_at_hash": {
     "line": {
@@ -397,7 +403,7 @@
       },
       "text": "status: approved   # approved and ratified by the operator on 2026-10-30; this spec is the explicit authorization to amend the project-clean rule in 006"
     },
-    "sha256": "bbc9812e65c49d18686a9f8028d1688ee864f4a0814b33c67ca3bd7255c862a6",
+    "sha256": "80123a9267fe8ec9a837040f01a7db8f6db2755f99e446089ee99f3ec221855f",
     "word": "approved"
   },
   "spec": {
