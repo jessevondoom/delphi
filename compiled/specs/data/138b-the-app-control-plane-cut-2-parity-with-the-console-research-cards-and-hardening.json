@@ -415,12 +415,102 @@
       "line": 1051,
       "number": "19.17",
       "title": "Erratum 138b-A8-E2 (2026-12-14): V1, V2 and R1 as built"
+    },
+    {
+      "level": 2,
+      "line": 1095,
+      "number": "20",
+      "title": "Amendment 138b-A9 (draft, 2026-12-15): Settings serves config.toml: a masked read, quota meters, live keys in the app, and the sources made to agree"
+    },
+    {
+      "level": 3,
+      "line": 1129,
+      "number": "20.1",
+      "title": "What is true on `main` today (verified at `4a3bf18f`)"
+    },
+    {
+      "level": 3,
+      "line": 1163,
+      "number": "20.2",
+      "title": "B1: a read of this workspace's configuration (`app.config_get`)"
+    },
+    {
+      "level": 3,
+      "line": 1199,
+      "number": "20.3",
+      "title": "B2: the eight rows named without a value"
+    },
+    {
+      "level": 3,
+      "line": 1216,
+      "number": "20.4",
+      "title": "B3: quota meters in the app (`app.quota_get`)"
+    },
+    {
+      "level": 3,
+      "line": 1233,
+      "number": "20.5",
+      "title": "B4: every other key, by `config.toml` section"
+    },
+    {
+      "level": 3,
+      "line": 1313,
+      "number": "20.6",
+      "title": "The sources made to agree"
+    },
+    {
+      "level": 3,
+      "line": 1354,
+      "number": "20.7",
+      "title": "Erratum 138b-A9-E1: an agent's staged change needs `review` and `ratify`"
+    },
+    {
+      "level": 3,
+      "line": 1367,
+      "number": "20.8",
+      "title": "Authority and threats"
+    },
+    {
+      "level": 3,
+      "line": 1384,
+      "number": "20.9",
+      "title": "Acceptance criteria"
+    },
+    {
+      "level": 3,
+      "line": 1444,
+      "number": "20.10",
+      "title": "Slices and effort"
+    },
+    {
+      "level": 3,
+      "line": 1467,
+      "number": "20.11",
+      "title": "Options considered"
+    },
+    {
+      "level": 3,
+      "line": 1478,
+      "number": "20.12",
+      "title": "Decisions for the operator"
+    },
+    {
+      "level": 3,
+      "line": 1486,
+      "number": "20.13",
+      "title": "Build-time checks and what is not verified"
+    },
+    {
+      "level": 3,
+      "line": 1498,
+      "number": "20.14",
+      "title": "Review"
     }
   ],
   "schema_version": 1,
   "source": {
     "path": "specs/138b-the-app-control-plane-cut-2-parity-with-the-console-research-cards-and-hardening.md",
-    "sha256": "9cefc9a61df2077b458be741fa13b23cc0a93874e7bdf21e4c51f2e709fb0ea6"
+    "sha256": "87d21f56c967f23a3c0d718c5ff041758777d1879b2156880e2ec97beaaf92b2"
   },
   "source_status_at_hash": {
     "line": {
@@ -433,7 +523,7 @@
       },
       "text": "status: approved"
     },
-    "sha256": "9cefc9a61df2077b458be741fa13b23cc0a93874e7bdf21e4c51f2e709fb0ea6",
+    "sha256": "87d21f56c967f23a3c0d718c5ff041758777d1879b2156880e2ec97beaaf92b2",
     "word": "approved"
   },
   "spec": {
