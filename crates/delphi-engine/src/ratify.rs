@@ -342,6 +342,20 @@ fn live_path(home: &Path, ws_dir: &Path, p: &Proposal) -> Option<PathBuf> {
     live_files(home, ws_dir, p.scope).get(&p.logical).cloned()
 }
 
+/// A proposal's whole text before and after (`specs/138b` §19.9 item 6, the app's read of a staged change): the ratified copy, and the
+/// live file the scope serves (for `config.toml#access`, its pinned blocks). Empty where a side does not exist: a new file has no
+/// ratified copy, a deleted one no live file. [`list`]'s `diff` is cut for the console; this is what a whole diff is made from.
+pub fn proposal_texts(home: &Path, ws_dir: &Path, p: &Proposal) -> (String, String) {
+    let l = layout(home, ws_dir, p.scope);
+    let live = || live_path(home, ws_dir, p).map(|x| read_text(&x)).unwrap_or_default();
+    match p.kind {
+        Kind::ConfigAccess => (read_text(&l.ratified.join(CONFIG_COPY)), access_blocks(&read_text(&ws_dir.join("config.toml")))),
+        Kind::Deleted => (read_text(&l.ratified.join(&p.logical)), String::new()),
+        Kind::New => (String::new(), live()),
+        Kind::Changed | Kind::SpecApproval => (read_text(&l.ratified.join(&p.logical)), live()),
+    }
+}
+
 /// Ratify `id`, but only if the live version still has `expected_blake3`. Returns the new pin.
 pub fn apply(home: &Path, ws_dir: &Path, id: &str, expected_blake3: &str) -> Result<String, RatifyError> {
     let p = find(home, ws_dir, id)?;
@@ -546,8 +560,14 @@ pub fn path_safe(home: &Path, ws_dir: &Path, scope: Scope, logical: &str) -> Res
 /// Reject a proposal by putting the live file back the way the pin says it should be.
 pub fn reject(home: &Path, ws_dir: &Path, id: &str, expected_blake3: &str) -> Result<(), RatifyError> {
     let p = find(home, ws_dir, id)?;
+    with_scope_lock(home, ws_dir, p.scope, || reject_locked(home, ws_dir, id, expected_blake3))?
+}
+
+/// [`reject`] for a caller that already holds the scope's lock ([`with_scope_lock`]).
+pub fn reject_locked(home: &Path, ws_dir: &Path, id: &str, expected_blake3: &str) -> Result<(), RatifyError> {
+    let p = find(home, ws_dir, id)?;
     let l = layout(home, ws_dir, p.scope);
-    lock::with_lock(&l.lock_guard, || -> Result<(), RatifyError> {
+    {
         match p.kind {
             Kind::ConfigAccess | Kind::SpecApproval => Err(RatifyError::Unsupported("edit the file back by hand; this kind of change can't be reverted automatically".into())),
             Kind::New | Kind::Changed => {
@@ -575,8 +595,7 @@ pub fn reject(home: &Path, ws_dir: &Path, id: &str, expected_blake3: &str) -> Re
                 lock::write_atomic(&target, &copy).map_err(io)
             }
         }
-    })
-    .map_err(io)?
+    }
 }
 
 /// Add one `[connectors.<name>]` entry to the live `config.toml` **and** to the ratified copy in the same step, for the

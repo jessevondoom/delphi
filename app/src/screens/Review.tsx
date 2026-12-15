@@ -8,7 +8,8 @@ import { useEffect, useState } from 'react';
 import { useArmed } from '../armed.ts';
 import type { Bridge } from '../bridge.ts';
 import { reviewWords } from '../lessons.ts';
-import { decisionIdOf, discardArg, heldItem, heldOf, heldWords, NOTE_MAX, PASS, provisionalItem, ratifyArg, reviewArg, type C3Act, type HeldEntry } from '../review.ts';
+import { decisionIdOf, discardArg, heldItem, heldOf, heldWords, NOTE_MAX, PASS, provisionalItem, ratifyArg, reviewArg, stagedItem, stagedRatifyArg, stagedRejectArg, type C3Act, type HeldEntry, type StagedEntry } from '../review.ts';
+import { diffLines, grantLine } from '../ratify.ts';
 import type { Conn } from '../types.ts';
 import { Inert, noEnter } from './Card.tsx';
 
@@ -109,6 +110,63 @@ export function HeldRow({ e, bridge, conn, onDone }: { e: HeldEntry; bridge: Bri
         </div>
       )}
     </div>
+  );
+}
+
+/** Why this window cannot ratify a staged change, or `''`: `review` for the method (§19.9 item 6) and `ratify` besides (GOVERNANCE §5.7);
+ * the terminal line that grants `ratify` when only it is missing. */
+export function stagedCannot(conn: Conn): { words: string; line: string } {
+  const review = reviewWords(conn, 'pending.ratify');
+  if (review) return { words: review, line: '' };
+  if (!(conn.grants ?? []).includes('ratify')) return { words: 'Ratifying a staged change from the app needs a key that also holds `ratify` (GOVERNANCE §5.7). One line at a terminal grants it:', line: grantLine(conn) };
+  return { words: '', line: '' };
+}
+
+/** One change an agent staged for `/ratify` (spec 138b §19.9 item 6): the governed file it changes and the daemon's whole diff, every line
+ * drawn as text, a Red one under the banner; Ratify bound to the daemon's hash by the item's nonce (the 500 ms guard; no default focus,
+ * no dialog), and Reject, which puts the file back as last ratified. */
+export function StagedRow({ e, bridge, conn, onDone }: { e: StagedEntry; bridge: Bridge; conn: Conn; onDone: (words: string) => void }) {
+  const [busy, setBusy] = useState(false);
+  const [said, setSaid] = useState('');
+  const cannot = stagedCannot(conn);
+  const rejectCannot = reviewWords(conn, 'pending.discard');
+  const armed = useArmed(bridge, stagedItem(e), !cannot.words && e.apply && !busy, JSON.stringify([e.id, e.hash, cannot.words, said]));
+  const run = (p: Promise<unknown>, words: string) => {
+    setBusy(true);
+    p.then(() => { setBusy(false); onDone(words); }, (x: unknown) => { setSaid(errorOf(x)); setBusy(false); });
+  };
+  const ratifyStaged = () => {
+    if (busy) return;
+    const nonce = armed.take();
+    if (!nonce) return;
+    const arg = stagedRatifyArg(e, nonce);
+    if (!arg) return;
+    run(send(bridge, arg), 'Ratified: the change is now what agents read.');
+  };
+  const reject = () => {
+    if (busy || rejectCannot) return;
+    const arg = stagedRejectArg(e);
+    if (arg) run(send(bridge, arg), 'Rejected: the file is back as last ratified.');
+  };
+  return (
+    <section className="card stack" aria-label="A staged change">
+      {e.red && <div className="red-banner" role="note">Widens what agents can reach</div>}
+      <div className="muted">Staged for <span className="mono">/ratify</span>: <span className="mono"><Inert s={e.target} /></span></div>
+      <div className="diff-box" aria-label="The whole diff">
+        {diffLines(e.diff).map((l, i) => <div key={i} className={l.sign === '-' ? 'diff-del' : l.sign === '+' ? 'diff-add' : undefined}><Inert s={l.text} /></div>)}
+      </div>
+      <div className="muted hash">bound by hash <span className="mono">{e.hash}</span></div>
+      {said && <div className="outcome" role="status"><Inert s={said} /></div>}
+      {e.secret && <div className="muted" role="note">A secret is changed here: it is shown masked and ratified at a terminal (<span className="mono">/ratify</span>), never through the app.</div>}
+      {!e.secret && !e.apply && <div className="muted" role="note">The daemon will not ratify this one from the app; answer it at a terminal with <span className="mono">/ratify</span>.</div>}
+      {cannot.words && <div className="muted" role="note">{cannot.words}{cannot.line && <div className="mono-box"><code className="mono copy-line">{cannot.line}</code></div>}</div>}
+      <div className="answers" role="group" aria-label="Ratify or reject">
+        {!cannot.words && e.apply && (
+          <button type="button" className={`btn small ${e.red ? 'danger' : 'primary'}`} disabled={!armed.armed || busy} onKeyDown={noEnter} onClick={ratifyStaged}>Ratify</button>
+        )}
+        {!rejectCannot && <button type="button" className="btn small" disabled={busy} onKeyDown={noEnter} onClick={reject}>Reject</button>}
+      </div>
+    </section>
   );
 }
 

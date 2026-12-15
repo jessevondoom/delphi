@@ -54,6 +54,10 @@ pub mod app_history;
 /// `specs/138b` §19.9 (138b-A8, E1), slice R1: `app.ratify_preview` and `app.ratify_apply`, under the `ratify` grant.
 #[path = "app_ratify.rs"]
 pub mod app_ratify;
+/// `specs/138b` §19.9 item 6: changes an agent staged for `/ratify`, read with `app.pending_list` and answered with `app.pending_ratify`
+/// and `app.pending_discard` (C3's methods, `review`; a ratify also needs `ratify`, GOVERNANCE §5.7).
+#[path = "app_staged.rs"]
+pub mod app_staged;
 #[path = "app_update.rs"]
 pub mod app_update;
 /// `specs/138b` §2.3 C2 and C3: `/retro`'s answers, the accepted lessons and the typed lesson, under `review` (the read under `private`).

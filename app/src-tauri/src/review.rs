@@ -57,9 +57,10 @@ pub fn rule_key(reference: &str) -> String {
     format!("rule:{}", &blake3::hash(reference.as_bytes()).to_hex()[..24])
 }
 
-/// A held entry's id as the daemon gives one: `he-` and 24 hex digits (`app_review::entry_id`). Never a path.
+/// A held entry's id as the daemon gives one: `he-` and 24 hex digits (`app_review::entry_id`), or a change staged for `/ratify`: `sp-`
+/// and 24 (`app_staged`, spec 138b §19.9 item 6). Never a path.
 fn entry_id(v: &Value) -> Option<&str> {
-    v.as_str().filter(|s| s.len() == 27 && s.starts_with("he-") && s[3..].bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)))
+    v.as_str().filter(|s| s.len() == 27 && (s.starts_with("he-") || s.starts_with("sp-")) && s[3..].bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)))
 }
 
 /// A registered project's name, as the operator typed it at `delphi projects`: letters, digits, `.`, `_` and `-`.
@@ -85,7 +86,9 @@ pub fn provisional_listed(list: &Value, id: &str, hash: &str) -> Result<(), &'st
 /// The deadline of a held entry's nonce (`crate::nonce::ListOf::Held`): `app.pending_list` still lists that entry with that hash.
 pub fn held_listed(list: &Value, id: &str, hash: &str) -> Result<(), &'static str> {
     let entry = id.strip_prefix("held:").unwrap_or("");
-    let found = list["items"].as_array().into_iter().flatten().find(|r| r["entry_id"].as_str() == Some(entry));
+    // Spec 138b §19.9 item 6: a staged change (`sp-`) is listed under `staged`, beside the held research under `items`.
+    let rows = if entry.starts_with("sp-") { &list["staged"] } else { &list["items"] };
+    let found = rows.as_array().into_iter().flatten().find(|r| r["entry_id"].as_str() == Some(entry));
     match found {
         None => Err("the daemon no longer holds that entry"),
         Some(r) if r["content_blake3"].as_str() != Some(hash) => Err("the entry changed since it was drawn"),
@@ -304,6 +307,16 @@ mod tests {
         let held = json!({"items": [{"entry_id": e, "content_blake3": H}]});
         assert_eq!(held_listed(&held, &format!("held:{e}"), H), Ok(()));
         assert!(held_listed(&held, &format!("held:{e}"), H2).is_err());
+        // Spec 138b §19.9 item 6: a staged change by its `sp-` id, read from `staged` only.
+        let sp = "sp-0123456789abcdef01234567";
+        assert_eq!(act_params(&json!({"act": "pending_ratify", "entry_id": sp, "content_blake3": H})), Some((Method::PendingRatify, json!({"entry_id": sp, "content_blake3": H}))));
+        assert_eq!(act_params(&json!({"act": "pending_discard", "entry_id": sp})), Some((Method::PendingDiscard, json!({"entry_id": sp}))));
+        for bad in ["sp-../../etc/passwd000000", "sp-0123456789ABCDEF01234567", "ws:GOVERNANCE.md", "sp_0123456789abcdef01234567"] {
+            assert_eq!(act_params(&json!({"act": "pending_ratify", "entry_id": bad, "content_blake3": H})), None, "{bad}");
+        }
+        let staged = json!({"items": [{"entry_id": sp, "content_blake3": H2}], "staged": [{"entry_id": sp, "content_blake3": H}]});
+        assert_eq!(held_listed(&staged, &format!("held:{sp}"), H), Ok(()));
+        assert!(held_listed(&staged, &format!("held:{sp}"), H2).is_err(), "a staged id is vouched for by `staged` alone");
         // The review and the ratify spend their item's nonce; discard and the pass take none.
         let n = Nonces::new();
         let t0 = Instant::now();

@@ -272,6 +272,11 @@ impl EngineService {
         })
         .await
         .map_err(|e| err(-32000, e.to_string()))?;
+        // `specs/138b` §19.9 item 6: the changes staged for `/ratify` belong to the workspace and the home, not to a project.
+        if p["project"].is_null() {
+            let staged = self.staged_for_app().await?;
+            return Ok(json!({"items": items, "project": p["project"], "staged": staged}));
+        }
         Ok(json!({"items": items, "project": p["project"]}))
     }
 
@@ -286,12 +291,19 @@ impl EngineService {
     /// `app.pending_ratify {entry_id, content_blake3, project?}` (C3 item 2, `review`): `pending.ratify`'s path for the entry the id names,
     /// bound to the blake3 of the entry as drawn (checked on the text the ratify itself reads, `research_pending::ratify_bound`). The entry
     /// joins the knowledge base noted, not validated. An id of another form (a path, `../`, a ratification preview's id) is refused.
-    pub(super) async fn pending_ratify_for_app(&self, p: &Value, _by: &str) -> (Value, RpcOutcome) {
+    pub(super) async fn pending_ratify_for_app(&self, p: &Value, by: &str) -> (Value, RpcOutcome) {
         let (Some(id), Some(hash)) = (p["entry_id"].as_str(), p["content_blake3"].as_str()) else {
             return (json!({}), Err(err(code::INVALID_PARAMS, "`entry_id` and `content_blake3` are strings")));
         };
+        // `specs/138b` §19.9 item 6: a change staged for `/ratify`, by its own id; never with a project.
+        if super::app_staged::staged_id_ok(id) {
+            if !p["project"].is_null() {
+                return (json!({"entry_id": id}), Err(err(code::INVALID_PARAMS, "a staged change belongs to the workspace, not to a project")));
+            }
+            return (json!({"entry_id": id, "staged": true}), self.staged_ratify_for_app(id, hash, by).await);
+        }
         if !entry_id_ok(id) {
-            return (json!({}), Err(err(code::INVALID_PARAMS, "`entry_id` is a held entry's id (`he-` and 24 hex digits); a path is never taken")));
+            return (json!({}), Err(err(code::INVALID_PARAMS, "`entry_id` is a held entry's id (`he-` and 24 hex digits) or a staged change's (`sp-` and 24); a path is never taken")));
         }
         let ids = json!({"entry_id": id});
         let held = match self.held_for(p) {
@@ -318,9 +330,15 @@ impl EngineService {
 
     /// `app.pending_discard {entry_id, project?}` (C3 item 2, `review`): `pending.discard`'s path for the entry the id names. A project's
     /// research is the project's to delete, as at the console.
-    pub(super) async fn pending_discard_for_app(&self, p: &Value, _by: &str) -> (Value, RpcOutcome) {
+    pub(super) async fn pending_discard_for_app(&self, p: &Value, by: &str) -> (Value, RpcOutcome) {
+        if let Some(id) = p["entry_id"].as_str().filter(|i| super::app_staged::staged_id_ok(i)) {
+            if !p["project"].is_null() {
+                return (json!({"entry_id": id}), Err(err(code::INVALID_PARAMS, "a staged change belongs to the workspace, not to a project")));
+            }
+            return (json!({"entry_id": id, "staged": true}), self.staged_discard_for_app(id, by).await);
+        }
         let Some(id) = p["entry_id"].as_str().filter(|i| entry_id_ok(i)) else {
-            return (json!({}), Err(err(code::INVALID_PARAMS, "`entry_id` is a held entry's id (`he-` and 24 hex digits); a path is never taken")));
+            return (json!({}), Err(err(code::INVALID_PARAMS, "`entry_id` is a held entry's id (`he-` and 24 hex digits) or a staged change's (`sp-` and 24); a path is never taken")));
         };
         let ids = json!({"entry_id": id});
         let held = match self.held_for(p) {
