@@ -128,7 +128,7 @@ fn tool_sites(harness: &str, engine: &str, connector: &str, tools: &str) -> Vec<
         site("agy web tools (search_web, read_url_content)", Origin::WebTool, harness, "async fn taint_if_read_outside"),
         site("native connector result", Origin::ConnectorResult, connector, "\"connector.result\""),
         site("stored connector payload (@payload/)", Origin::StoredPayload, tools, "logical.starts_with(\"@payload/\")"),
-        site("library claim pointer", Origin::LibraryClaim, engine, "starts_with(crate::library::claims::POINTER_PREFIX)"),
+        site("library claim pointer", Origin::LibraryClaim, engine, "starts_with(crate::library::claims::POINTER_PREFIX) && sc.readonly"),
         site("project layer", Origin::ProjectLayer, engine, "crate::scope::prompt_layer("),
     ]
 }
