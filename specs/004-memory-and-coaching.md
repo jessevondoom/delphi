@@ -3,7 +3,7 @@ id: spec-004-memory-and-coaching
 title: "004: Dual-Tier Memory, Zero-Server Hybrid RAG & Coaching Loop"
 author: architect
 timestamp: 2026-10-23T07:53:00Z
-status: approved   # operator, 2026-10-24 ("ratify all"); amendments A1-A3 folded in, approved 2026-10-25; A4 approved 2026-10-30 (council 013 D15b)
+status: approved   # operator, 2026-10-24 ("ratify all"); amendments A1-A3 folded in, approved 2026-10-25; A4 approved 2026-10-30 (council 013 D15b); A5 (§7, revision 2) approved 2026-12-15 by the operator, verbatim "i approve 004-A5. merge 1245", after the cross-family red-team read ask_family t_0003
 governed_by: "GOVERNANCE.md"
 review_rubric: "REVIEW.md"
 source_type: internal_generated
@@ -406,9 +406,9 @@ Improvements to Delphi's own process (built-in role manifests, skills, heuristic
 
 > **Amended by [`specs/064`](064-knowledge-retrieval-for-agents-and-mcp.md) (2026-11-01):** agent and MCP knowledge retrieval, scope per request, and the search-page order (see 064 §3 to §8).
 
-## 7. Amendment 004-A5: the depth of each keyword ranking (draft, revision 2, 2026-12-15)
+## 7. Amendment 004-A5: the depth of each keyword ranking (approved 2026-12-15, revision 2)
 
-**Status: draft, revision 2.** The required cross-family red-team read is done (§7.7) and its findings are taken. Where §7.7 and §7.2 to §7.6 differ, §7.7 wins. For the operator's approval.
+**Status: approved, revision 2** (operator, 2026-12-15, verbatim: "i approve 004-A5. merge 1245"). The required cross-family red-team read is done (§7.7) and its findings are taken. Where §7.7 and §7.2 to §7.6 differ, §7.7 wins.
 
 **The operator's words (2026-12-15, verbatim):** "fix the cause first and rebaseline as needed, but fix it properly."
 

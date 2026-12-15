@@ -174,7 +174,7 @@
       "level": 2,
       "line": 409,
       "number": "7",
-      "title": "Amendment 004-A5: the depth of each keyword ranking (draft, revision 2, 2026-12-15)"
+      "title": "Amendment 004-A5: the depth of each keyword ranking (approved 2026-12-15, revision 2)"
     },
     {
       "level": 3,
@@ -222,20 +222,20 @@
   "schema_version": 1,
   "source": {
     "path": "specs/004-memory-and-coaching.md",
-    "sha256": "2d0e7f5a8f929d6a931df5c5ad009e5f7037d5552fdcfb9980c8c8e2bf307d40"
+    "sha256": "57d3fdad86709477153232f132261559277a73dc86bdb23cf703e5f35008c053"
   },
   "source_status_at_hash": {
     "line": {
       "kind": "quote",
       "span": {
-        "end": 306,
+        "end": 461,
         "end_line": 6,
         "line": 6,
         "start": 158
       },
-      "text": "status: approved   # operator, 2026-10-24 (\"ratify all\"); amendments A1-A3 folded in, approved 2026-10-25; A4 approved 2026-10-30 (council 013 D15b)"
+      "text": "status: approved   # operator, 2026-10-24 (\"ratify all\"); amendments A1-A3 folded in, approved 2026-10-25; A4 approved 2026-10-30 (council 013 D15b); A5 (§7, revision 2) approved 2026-12-15 by the operator, verbatim \"i approve 004-A5. merge 1245\", after the cross-family red-team read ask_family t_0003"
     },
-    "sha256": "2d0e7f5a8f929d6a931df5c5ad009e5f7037d5552fdcfb9980c8c8e2bf307d40",
+    "sha256": "57d3fdad86709477153232f132261559277a73dc86bdb23cf703e5f35008c053",
     "word": "approved"
   },
   "spec": {
@@ -250,10 +250,10 @@
   "summary": {
     "kind": "quote",
     "span": {
-      "end": 2048,
+      "end": 2203,
       "end_line": 26,
       "line": 22,
-      "start": 902
+      "start": 1057
     },
     "text": "This specification defines Delphi's memory, local retrieval (Hybrid RAG), and self-improvement engine:\n1. **Dual-Tier Memory Architecture:** Isolated **Agent-Private Episodic Memory** (`memory/agents/<role>/lessons.md`) vs. the **Central Knowledge Base** (`context/` & `missions/`).\n2. **Frozen Boot-Snapshot Cache Hygiene:** Preventing mid-session prompt-cache invalidation when memory files are updated.\n3. **The Two-Gear Retrieval Protocol & Zero-Server Hybrid RAG (`.delphi/state.db`):** Combining **Agentic Progressive Disclosure (`context/index.md` + `ripgrep`/`ast-grep`)** for live code and curated docs with **Deterministic Breadcrumb AST Chunking**, **SQLite FTS5 (BM25 with identifier tokenization)**, **`sqlite-vec` (local embeddings)**, **Reciprocal Rank Fusion (RRF)** and a local **cross-encoder reranker** for deep archival recall, with vectors for the shipped documents made at release time (Amendments 004-A1 to 004-A3).\n4. **Orchestrator's Coaching, Two-Strike Circuit Breaker & 4-Channel `REVIEW.md` Loop:** Governed by the **ExpeL Rule of 25**, a **6 KB hard byte cap**, and the **6-Tier Security Taint Lattice (`[H-004]`)**."
   }
