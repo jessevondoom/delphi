@@ -462,7 +462,7 @@ export async function fixtureBridge(): Promise<Bridge> {
     attach: async (hash) => {
       const d = listed.find((x) => x.hash === hash);
       if (!d) throw new Error('that is not a daemon in the list this window was given');
-      if (!d.answers) throw new Error('that daemon is not running; start it in a terminal');
+      if (!d.answers && d.state !== 'unchecked') throw new Error('that daemon is not running; start it in a terminal');
       held = false;
       current = hash;
       says({ connected: true, detail: 'sample data, no daemon' });

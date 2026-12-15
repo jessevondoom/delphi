@@ -168,7 +168,9 @@ pub const PRESENCE_MAX_BYTES: u64 = 4096;
 pub const SUMMARIES_MAX: usize = 8;
 pub const SUMMARY_TIMEOUT: Duration = Duration::from_secs(2);
 pub const SUMMARY_EVERY: Duration = Duration::from_secs(5);
-const PROBE_TIMEOUT: Duration = Duration::from_millis(1000);
+/// How long a probe waits for `hello`. A busy machine (load 20 and more) answers late, so this is not short; a socket that takes
+/// the connection and still does not answer in time is `not checked`, never `stopped` (spec 136 §3.4 item 6).
+pub const PROBE_TIMEOUT: Duration = Duration::from_millis(2000);
 
 /// What a daemon's presence file says (spec 130 §2). Only what a card shows; the file's socket paths are not kept.
 #[derive(Debug, Clone, PartialEq)]
@@ -256,10 +258,15 @@ pub fn operator_uid(home: &Path) -> Option<u32> {
 pub enum State {
     /// The socket answered, and what answered is the daemon that wrote the file.
     Running,
-    /// A file, and nothing behind it that answers as that daemon: a crash left it.
+    /// A file, and nothing behind it that answers as that daemon: a crash left it. Its socket refuses a connection (or is gone),
+    /// or what answered is another daemon.
     Stopped,
-    /// A narrator socket with no presence file: a daemon from before spec 130.
+    /// A narrator socket with no presence file that takes a connection: a daemon from before spec 130. A socket with no file
+    /// that refuses a connection is a dead leftover and is not listed (its folder, if any, is `not running`).
     Older,
+    /// A file, and a socket that took the connection but did not answer `hello` in time (a busy daemon): listed as `not checked`
+    /// (spec 136 §3.4 item 6), never as `stopped`, and never offered Start.
+    Unchecked,
 }
 
 /// What a running daemon says about itself through `observe.state` (spec 130 §3.3). Tokens, not money: `spent_usd` is never read.
@@ -326,9 +333,40 @@ pub fn hello_matches(hello: &Value, p: &Presence) -> bool {
     }
 }
 
-/// Connect to a narrator socket and say hello; the reply, or `None` when nothing answers in time.
-fn probe(socket: &Path) -> Option<Value> {
-    Client::attach_hello(socket, env!("CARGO_PKG_VERSION"), PROBE_TIMEOUT).ok().map(|(_, hello)| hello)
+/// What a probe of a narrator socket found (the same three outcomes as `delphi_core::workspaces::Probe`).
+#[derive(Debug, Clone, PartialEq)]
+pub enum Probe {
+    /// It answered `hello`: the reply.
+    Answered(Value),
+    /// It took the connection, and gave no `hello` in time (a busy daemon, or one that refused this client).
+    Silent,
+    /// Nothing took the connection: no socket, or one nobody listens on.
+    Refused,
+}
+
+/// Connect to a narrator socket and say hello, within `timeout`.
+pub fn probe_with(socket: &Path, timeout: Duration) -> Probe {
+    let Ok(c) = Client::connect(socket) else { return Probe::Refused };
+    match c.hello_within(env!("CARGO_PKG_VERSION"), timeout) {
+        Ok((_, hello)) => Probe::Answered(hello),
+        Err(_) => Probe::Silent,
+    }
+}
+
+fn probe(socket: &Path) -> Probe {
+    probe_with(socket, PROBE_TIMEOUT)
+}
+
+/// The state of a daemon from its presence file (when there is one) and what its probe found (spec 130 §2 items 3 and 4, spec 136
+/// §3.4 item 6), as `delphi_core::workspaces::seen` decides it. `None`: a socket with no file that refuses a connection, a leftover.
+pub fn state_of(p: Option<&Presence>, probe: &Probe) -> Option<State> {
+    Some(match (p, probe) {
+        (Some(p), Probe::Answered(h)) if hello_matches(h, p) => State::Running,
+        (Some(_), Probe::Silent) => State::Unchecked,
+        (Some(_), _) => State::Stopped,
+        (None, Probe::Refused) => return None,
+        (None, _) => State::Older,
+    })
 }
 
 fn socket_pair(home: &Path, hash: &str) -> (PathBuf, PathBuf) {
@@ -373,23 +411,28 @@ pub fn discover_as(home: &Path, uid: u32) -> Vec<Found> {
             .map(|(hash, p)| {
                 s.spawn(move || {
                     let (narrator_socket, app_socket) = socket_pair(home, &hash);
-                    let hello = probe(&narrator_socket);
+                    let probed = probe(&narrator_socket);
+                    let state = state_of(p.as_ref(), &probed)?;
+                    let hello = match probed {
+                        Probe::Answered(h) => Some(h),
+                        _ => None,
+                    };
                     let answers = hello.is_some();
-                    match p {
+                    Some(match p {
                         Some(p) => {
-                            let live = hello.as_ref().is_some_and(|h| hello_matches(h, &p));
-                            Found { hash, state: if live { State::Running } else { State::Stopped }, answers: live, workspace_name: p.workspace_name, workspace: p.workspace, home: p.home, version: p.binary_version, pid: p.pid, started: p.started, narrator_socket, app_socket, summary: None, update_available: p.update_available, restart_pending: p.restart_pending, started_from: p.started_from }
+                            let live = state == State::Running;
+                            Found { hash, state, answers: live, workspace_name: p.workspace_name, workspace: p.workspace, home: p.home, version: p.binary_version, pid: p.pid, started: p.started, narrator_socket, app_socket, summary: None, update_available: p.update_available, restart_pending: p.restart_pending, started_from: p.started_from }
                         }
                         None => {
                             let version = hello.as_ref().and_then(|h| h["binary_version"].as_str()).unwrap_or("").chars().filter(|c| !c.is_control()).take(64).collect();
                             let pid = hello.as_ref().and_then(|h| h["pid"].as_u64()).unwrap_or(0);
-                            Found { hash, state: State::Older, answers, workspace_name: String::new(), workspace: String::new(), home: String::new(), version, pid, started: String::new(), narrator_socket, app_socket, summary: None, update_available: None, restart_pending: false, started_from: "unknown".into() }
+                            Found { hash, state, answers, workspace_name: String::new(), workspace: String::new(), home: String::new(), version, pid, started: String::new(), narrator_socket, app_socket, summary: None, update_available: None, restart_pending: false, started_from: "unknown".into() }
                         }
-                    }
+                    })
                 })
             })
             .collect();
-        jobs.into_iter().filter_map(|j| j.join().ok()).collect()
+        jobs.into_iter().filter_map(|j| j.join().ok().flatten()).collect()
     });
     out.sort_by(|a, b| (&a.workspace_name, &a.hash).cmp(&(&b.workspace_name, &b.hash)));
     out
@@ -670,6 +713,7 @@ pub fn workspaces_from(home: &Path, default_home: Option<&Path>, uid: u32, found
                 Some(_) => "idle",
                 None => "not checked",
             },
+            State::Unchecked => "not checked",
             State::Stopped => "stopped",
             State::Older => "older daemon",
         };
@@ -999,23 +1043,105 @@ mod discovery_tests {
         assert!(!found[0].answers);
     }
 
+    /// A narrator socket that takes connections (the kernel queues them) and never answers: a daemon too busy to say hello in time.
+    /// It listens for as long as the listener returned is kept.
+    fn silent(path: &Path) -> UnixListener {
+        UnixListener::bind(path).unwrap()
+    }
+
     #[test]
     fn a_narrator_socket_with_no_file_is_an_older_daemon_and_a_wrong_version_is_skipped() {
         let t = tempfile::tempdir().unwrap();
         let home = t.path();
         std::fs::create_dir_all(home.join("run")).unwrap();
         fake(&sock(home, A), None, 5, json!({}), Arc::default());
-        // A socket nobody listens on any more.
+        // A socket nobody listens on any more: a dead leftover, not an older daemon, and not listed.
         drop(UnixListener::bind(sock(home, B)).unwrap());
         // A file of version 2 beside nothing, and a plain file that is no socket.
         let v2 = write_presence(home, C, INSTANCE, 1, "v2");
         std::fs::write(&v2, std::fs::read_to_string(&v2).unwrap().replace("\"version\":1", "\"version\":2")).unwrap();
         std::fs::write(sock(home, D), "x").unwrap();
+        // A socket with no file that takes the connection and answers late: still an older daemon, that does not answer.
+        let _late = silent(&sock(home, E));
         let found = discover_as(home, operator_uid(home).unwrap());
         let seen: Vec<(&str, State, bool)> = found.iter().map(|f| (f.hash.as_str(), f.state, f.answers)).collect();
-        assert_eq!(seen, vec![(A, State::Older, true), (B, State::Older, false)], "{seen:?}");
+        assert_eq!(seen, vec![(A, State::Older, true), (E, State::Older, false)], "{seen:?}");
         assert_eq!(found[0].version, "0.6.5");
         assert_eq!(found[0].workspace_name, "");
+    }
+
+    #[test]
+    fn a_daemon_whose_socket_takes_the_connection_but_answers_late_is_not_checked_and_never_offered_start() {
+        let t = tempfile::tempdir().unwrap();
+        let home = t.path().to_path_buf();
+        let uid = operator_uid(&home).unwrap();
+        // `busy`: a presence file and a socket that takes the connection and does not answer in time (a loaded machine).
+        let busy = home.join("workspaces/busy");
+        std::fs::create_dir_all(&busy).unwrap();
+        std::fs::write(busy.join("config.toml"), "").unwrap();
+        let hash = workspace_hash(&busy).unwrap();
+        write_presence(&home, &hash, INSTANCE, 21, "busy");
+        let started = Instant::now();
+        let _late = silent(&sock(&home, &hash));
+        // `gone`: a presence file and a socket nobody listens on: stopped, as before.
+        write_presence(&home, B, INSTANCE, 22, "gone");
+        drop(UnixListener::bind(sock(&home, B)).unwrap());
+
+        let found = discover_as(&home, uid);
+        assert!(started.elapsed() >= PROBE_TIMEOUT, "the probe waited its whole time");
+        let seen: Vec<(&str, State, bool)> = found.iter().map(|f| (f.hash.as_str(), f.state, f.answers)).collect();
+        assert_eq!(seen, vec![(hash.as_str(), State::Unchecked, false), (B, State::Stopped, false)], "{seen:?}");
+        assert_eq!(start_choice(&found, None), Start::Locate, "an unchecked daemon is not attached to on its own");
+
+        let list = workspaces_from(&home, None, uid, &found);
+        let row = list.workspaces.iter().find(|w| w.hash == hash).unwrap();
+        assert_eq!((row.state, row.pid, row.needs_you), ("not checked", Some(21), None), "{row:?}");
+        assert!(crate::start::startable(&list, &hash).is_err(), "Start is never offered on a daemon that is there");
+        assert_eq!(list.workspaces.iter().find(|w| w.hash == B).unwrap().state, "stopped");
+        assert_eq!(needs_you_total(&found, &list).not_checked, 1);
+        // The three outcomes, as `delphi_core::workspaces::seen` decides them.
+        let p = parse_presence(&std::fs::read(home.join("run").join(format!("{hash}.json"))).unwrap(), &hash).unwrap();
+        let hello = json!({"instance": INSTANCE, "pid": 21});
+        assert_eq!(state_of(Some(&p), &Probe::Answered(hello.clone())), Some(State::Running));
+        assert_eq!(state_of(Some(&p), &Probe::Answered(json!({"instance": "ff"}))), Some(State::Stopped));
+        assert_eq!(state_of(Some(&p), &Probe::Silent), Some(State::Unchecked));
+        assert_eq!(state_of(Some(&p), &Probe::Refused), Some(State::Stopped));
+        assert_eq!(state_of(None, &Probe::Answered(hello)), Some(State::Older));
+        assert_eq!(state_of(None, &Probe::Silent), Some(State::Older));
+        assert_eq!(state_of(None, &Probe::Refused), None);
+    }
+
+    #[test]
+    fn a_leftover_socket_with_no_file_that_refuses_a_connection_is_not_an_older_daemon() {
+        let t = tempfile::tempdir().unwrap();
+        let home = t.path().to_path_buf();
+        let uid = operator_uid(&home).unwrap();
+        // The operator's case: `<h>.narrator.sock` (and its siblings) left from a daemon long gone, no `<h>.json`, nothing listening.
+        let default = home.join("workspaces/default");
+        std::fs::create_dir_all(&default).unwrap();
+        std::fs::write(default.join("config.toml"), "").unwrap();
+        let hash = workspace_hash(&default).unwrap();
+        std::fs::create_dir_all(home.join("run")).unwrap();
+        for kind in ["narrator", "host", "relay"] {
+            drop(UnixListener::bind(home.join("run").join(format!("{hash}.{kind}.sock"))).unwrap());
+        }
+        drop(UnixListener::bind(home.join("run").join(format!("{hash}.sock"))).unwrap());
+        std::fs::write(home.join("run").join(format!("{hash}.log")), "").unwrap();
+        std::fs::write(home.join("run").join(format!("{hash}.lock")), "").unwrap();
+        // And one whose workspace folder is gone: omitted.
+        drop(UnixListener::bind(sock(&home, A)).unwrap());
+        // The real older daemon still is one: a socket with no file that answers.
+        fake(&sock(&home, F), None, 7, json!({}), Arc::default());
+
+        let found = discover_as(&home, uid);
+        let seen: Vec<(&str, State)> = found.iter().map(|f| (f.hash.as_str(), f.state)).collect();
+        assert_eq!(seen, vec![(F, State::Older)], "{seen:?}");
+        let list = workspaces_from(&home, None, uid, &found);
+        let states: Vec<(&str, &str)> = list.workspaces.iter().map(|w| (w.name.as_str(), w.state)).collect();
+        assert_eq!(states, vec![("", "older daemon"), ("default", "not running")], "{states:?}");
+        assert!(crate::start::startable(&list, &hash).is_ok(), "a workspace with nothing running may be started");
+        assert!(crate::start::startable(&list, F).is_err());
+        assert!(home.join("run").join(format!("{hash}.narrator.sock")).exists(), "the reader deletes nothing");
     }
 
     #[test]
