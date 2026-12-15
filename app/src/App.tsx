@@ -37,6 +37,7 @@ import { dropsOf, withDrop, type DropItem } from './drop.ts';
 import { Decisions } from './screens/Decisions.tsx';
 import { councilAt, inboxCount, inboxRows, noticesFor } from './decisions.ts';
 import { owedRows, owedSnoozed, type OwedRow } from './owed.ts';
+import { heldOf, heldWords, stagedOf, type HeldEntry, type StagedEntry } from './review.ts';
 import { cardsOf, fetchRefsOf, needsLine, sourceRefsOf, titleFor, type CardRef, type FetchRef, type Needs, type SourceRef } from './work.ts';
 import { Workspaces } from './screens/Workspaces.tsx';
 import { anchorUnder, isMac, stopDoubleClick } from './titlebar.ts';
@@ -89,6 +90,9 @@ export function App() {
   // What else waits on the operator (`app.owed_list`, spec 138b P1), for the Decisions list and its count (spec 151 §9.2 item 2): read
   // again whenever the cards are; `null` while it cannot be read, so the count says `?` rather than leave it out.
   const [owed, setOwed] = useState<OwedRow[] | null>(null);
+  // The research held back and the changes staged for `/ratify` (138b §2.3 C3, §19.9 item 6): counted in the Decisions badge as they
+  // are listed in its Ratify tab. Read only when the key may (`private`); otherwise not counted.
+  const [ratifyWaiting, setRatifyWaiting] = useState<{ held: HeldEntry[]; staged: StagedEntry[] } | null>(null);
   // Spec 138b §19.5 (V2): how many items a snooze hides, the last item this window answered or snoozed (the inbox opens the next), and
   // the items already noticed (a Red item raises one notice per window, its kind and role only).
   const [snoozed, setSnoozed] = useState(0);
@@ -274,6 +278,14 @@ export function App() {
     bridge.owed().then((v) => { if (!gone) { setOwed(owedRows(v)); setSnoozed(owedSnoozed(v)); } }, () => { if (!gone) setOwed(null); });
     return () => { gone = true; };
   }, [bridge, conn.connected, conn.paired, cards, sources, done?.n]);
+  const heldBlocked = heldWords(conn, bridge?.kind === 'fixture' ? 'fixture' : bridge?.kind === 'app' ? 'app' : null);
+  useEffect(() => {
+    if (!bridge || heldBlocked) { setRatifyWaiting(null); return; }
+    let gone = false;
+    bridge.workRead('held').then((v) => { if (!gone) setRatifyWaiting({ held: heldOf(v), staged: stagedOf(v) }); }, () => { if (!gone) setRatifyWaiting(null); });
+    return () => { gone = true; };
+    // Read again on the owed list's beat, as the Decisions screen does.
+  }, [bridge, heldBlocked, owed]);
   // A card opened from Chat (its stream entry, or the Work view) is answered in the Decisions list.
   useEffect(() => { if ((card || fetchCard || decision) && prefs.screen !== 'work') update({ screen: 'work' }); }, [card, fetchCard, decision]);
   // A daemon that went away may come back updated: whether it answers cards is learned again from its reply.
@@ -313,7 +325,7 @@ export function App() {
   const owedNote = bridge?.kind === 'app' && daemonLacks(conn, 'owed.list', 'read') ? 'This daemon must be updated to list what else waits on you: `delphi update`, then restart it.'
     : bridge?.kind === 'app' && !conn.paired ? 'Lessons and decisions owed are listed only to a paired window: `delphi app` in a terminal pairs it.' : '';
   const owedNow = owedNote ? null : owed;
-  const inbox = inboxRows({ state, cards, sources, fetches, owed: owedNow });
+  const inbox = inboxRows({ state, cards, sources, fetches, owed: owedNow, held: ratifyWaiting?.held, staged: ratifyWaiting?.staged });
   const decisionsCount = inboxCount(inbox, !state || owedNow === null);
   // Spec 138b §19.5 item 6: a Red card or an item the daemon marks raises one system notice, its kind and role only (the bridge writes
   // the words and asks for attention only while the window is out of sight).

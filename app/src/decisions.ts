@@ -3,15 +3,16 @@
 // own and no title it makes up: a row's words are the daemon's (a card's summary, a source's host, an owed row's label) or a count.
 import { noticeOf, type Notice } from './card.ts';
 import type { OwedRow } from './owed.ts';
-import type { HeldEntry } from './review.ts';
+import type { HeldEntry, StagedEntry } from './review.ts';
 import { isFetchRow, isSourceRow } from './owed.ts';
 import type { OState } from './types.ts';
 import type { CardRef, FetchRef, SourceRef } from './work.ts';
 
 /** `approval`: a card of `approval.list` (or the state's own approvals); `source` / `fetch`: the cards of `sources.cards`; `owed`: a row of
  * `app.owed_list` not drawn as one of those; `council`: a Council that escalated to the operator; `held`: an entry of the research held
- * back from the knowledge base (`app.pending_list`, `private`), ratified with `app.pending_ratify` (spec 138b §2.3 C3). */
-export type InboxKind = 'approval' | 'source' | 'fetch' | 'owed' | 'council' | 'held';
+ * back from the knowledge base (`app.pending_list`, `private`), ratified with `app.pending_ratify` (spec 138b §2.3 C3); `staged`: a change an
+ * agent staged for `/ratify`, listed beside it (`staged`) and answered with the same methods (spec 138b §19.9 item 6). */
+export type InboxKind = 'approval' | 'source' | 'fetch' | 'owed' | 'council' | 'held' | 'staged';
 export type InboxRow = {
   key: string; kind: InboxKind; id: string;
   /** What the row says: the daemon's own words, drawn as plain text. */
@@ -27,6 +28,7 @@ export type InboxRow = {
   group: InboxGroup;
   owed?: OwedRow;
   held?: HeldEntry;
+  staged?: StagedEntry;
 };
 
 /** v2's tabs after All, in v2's order. A source or fetch card is an approval (v2 has no Sources tab): it asks the operator to allow a
@@ -48,11 +50,11 @@ export function owedGroup(r: OwedRow): InboxGroup {
   return 'approvals';
 }
 
-export type InboxInput = { state: OState | null; cards: CardRef[]; sources: SourceRef[]; fetches: FetchRef[]; owed: OwedRow[] | null; held?: HeldEntry[] | null };
+export type InboxInput = { state: OState | null; cards: CardRef[]; sources: SourceRef[]; fetches: FetchRef[]; owed: OwedRow[] | null; held?: HeldEntry[] | null; staged?: StagedEntry[] | null };
 
 /** Every waiting item, oldest first within each kind, approvals first. Nothing is listed twice: an owed row whose id is a source or fetch
  * card already listed is left out. */
-export function inboxRows({ state, cards, sources, fetches, owed, held }: InboxInput): InboxRow[] {
+export function inboxRows({ state, cards, sources, fetches, owed, held, staged }: InboxInput): InboxRow[] {
   const out: InboxRow[] = [];
   const approvals = state?.approvals ?? {};
   const byId = new Map(cards.map((c) => [c.approval_id, c]));
@@ -80,6 +82,8 @@ export function inboxRows({ state, cards, sources, fetches, owed, held }: InboxI
     listed.add(f.id);
     out.push({ key: `fetch:${f.id}`, kind: 'fetch', id: f.id, title: f.items === null ? 'A fetch card this app cannot draw' : `${f.items} ${f.items === 1 ? 'item' : 'items'} to fetch`, role: '', tag: 'FETCH · APPROVE', tone: 'blue', red: false, since: 0, expires: 0, group: 'approvals' });
   }
+  // A staged change read whole (`staged`) is drawn as itself; its owed `proposal` row, which names it by the console's id, is not drawn twice.
+  for (const e of staged ?? []) listed.add(e.proposal);
   for (const r of owed ?? []) {
     if (listed.has(r.id)) continue;
     const group = owedGroup(r);
@@ -89,6 +93,10 @@ export function inboxRows({ state, cards, sources, fetches, owed, held }: InboxI
   // Research held back from the knowledge base: its summary is a web page's words, drawn inert as every row's title is.
   for (const e of held ?? []) {
     out.push({ key: `held:${e.id}`, kind: 'held', id: e.id, title: e.summary || 'Held research', role: '', tag: 'RATIFY · HELD RESEARCH', tone: 'green', red: false, since: 0, expires: 0, group: 'ratify', held: e });
+  }
+  // A change staged for `/ratify`: its target is a governed file's name, drawn inert; a Red one says so.
+  for (const e of staged ?? []) {
+    out.push({ key: `staged:${e.id}`, kind: 'staged', id: e.id, title: e.summary || e.target || 'A staged change', role: '', tag: e.red ? 'RATIFY · RED · STAGED CHANGE' : 'RATIFY · STAGED CHANGE', tone: e.red ? 'red' : 'green', red: e.red, since: 0, expires: 0, group: 'ratify', staged: e });
   }
   for (const c of state?.councils ?? []) {
     if (c.phase !== 'escalated') continue;

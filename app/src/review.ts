@@ -34,6 +34,32 @@ export function heldOf(v: unknown): HeldEntry[] {
   });
 }
 
+/** A change an agent staged for `/ratify` (spec 138b §19.9 item 6), as `app.pending_list` lists it under `staged`: its own id (`sp-` and
+ * 24 hex digits, never a path), the governed file it changes, the daemon's summary and whole diff, whether it is Red, whether it holds a
+ * secret, whether the daemon would ratify it here, and the daemon's hash of all of it. Every string is the daemon's or an agent's: drawn
+ * inert. */
+export type StagedEntry = { id: string; kind: string; proposal: string; target: string; summary: string; diff: string; red: boolean; secret: boolean; apply: boolean; hash: string };
+
+const STAGED = /^sp-[0-9a-f]{24}$/;
+
+/** The daemon's staged changes, as this window draws them: one whose id or hash is not of the daemon's form, or whose diff is not text,
+ * is left out. A daemon that predates them sends no `staged`: none. */
+export function stagedOf(v: unknown): StagedEntry[] {
+  const items = rec(v).staged;
+  if (!Array.isArray(items)) return [];
+  return items.flatMap((x): StagedEntry[] => {
+    const o = rec(x);
+    const id = str(o.entry_id), hash = str(o.content_blake3);
+    if (!STAGED.test(id) || !HASH.test(hash) || typeof o.diff !== 'string') return [];
+    return [{ id, hash, kind: str(o.kind), proposal: str(o.proposal), target: str(o.target), summary: str(o.summary), diff: o.diff, red: o.red !== false, secret: o.secret === true, apply: o.apply === true && o.secret !== true }];
+  });
+}
+
+/** A staged change's nonce item: the bridge vouches for it from `app.pending_list`'s `staged` rows (the `held:` read). */
+export const stagedItem = (e: StagedEntry): NonceItem => ({ id: `held:${e.id}`, hash: e.hash });
+export const stagedRatifyArg = (e: StagedEntry, nonce: string): C3Act | null => (STAGED.test(e.id) && HASH.test(e.hash) && e.apply && nonce ? { act: 'pending_ratify', entry_id: e.id, content_blake3: e.hash, nonce } : null);
+export const stagedRejectArg = (e: StagedEntry): C3Act | null => (STAGED.test(e.id) ? { act: 'pending_discard', entry_id: e.id } : null);
+
 /** The provisional decision's id without the owed list's `provisional:` prefix; `null` for one not of the daemon's form. */
 export const decisionIdOf = (owedId: string): string | null => {
   const id = owedId.startsWith('provisional:') ? owedId.slice('provisional:'.length) : '';

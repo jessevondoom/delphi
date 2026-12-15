@@ -210,14 +210,14 @@ pub(crate) struct Preview {
     red: bool,
 }
 
-fn refused(word: &str, why: &str) -> RpcError {
+pub(super) fn refused(word: &str, why: &str) -> RpcError {
     let mut e = err(code::FORBIDDEN, format!("{word}: {why}"));
     e.data = Some(json!({"reason": word}));
     e
 }
 
 /// A value's text after the daemon's redactor (its secret shapes and every credential it holds); `true` when it changed anything.
-fn masked(svc: &EngineService, text: &str) -> (String, bool) {
+pub(super) fn masked(svc: &EngineService, text: &str) -> (String, bool) {
     let out = svc.engine.secrets.redact(text);
     let changed = out != text;
     (out, changed)
@@ -225,14 +225,14 @@ fn masked(svc: &EngineService, text: &str) -> (String, bool) {
 
 /// Is a setting key one that holds a secret, whatever its value looks like (§19.9 item 4)? `api_key`, `token`, `secret`, `password`, and
 /// any key ending in `_key`, `_token`, `_secret` or `_password`. The config schema marks no key as a secret, so the names decide.
-fn secret_key(seg: &str) -> bool {
+pub(super) fn secret_key(seg: &str) -> bool {
     let s = seg.to_ascii_lowercase();
     ["api_key", "token", "secret", "password"].contains(&s.as_str()) || ["_key", "_token", "_secret", "_password"].iter().any(|e| s.ends_with(e))
 }
 
 /// The diff, masked, and whether a line it adds or removes holds a secret. Unchanged lines are masked in what is shown but never make a
 /// change a secret one.
-fn masked_diff(svc: &EngineService, diff: &str) -> (String, bool) {
+pub(super) fn masked_diff(svc: &EngineService, diff: &str) -> (String, bool) {
     let changed: Vec<&str> = diff.lines().filter(|l| l.starts_with("+ ") || l.starts_with("- ")).collect();
     let (_, secret) = masked(svc, &changed.join("\n"));
     (masked(svc, diff).0, secret)
@@ -240,7 +240,7 @@ fn masked_diff(svc: &EngineService, diff: &str) -> (String, bool) {
 
 /// The whole diff (§19.9 item 3: Red shows it unshortened): [`ratify::line_diff`], whose elisions are only unchanged lines, or, past its
 /// size, every line removed and every line added.
-fn full_diff(old: &str, new: &str) -> String {
+pub(super) fn full_diff(old: &str, new: &str) -> String {
     if old.lines().count() > 3000 || new.lines().count() > 3000 {
         return old.lines().map(|l| format!("- {l}\n")).chain(new.lines().map(|l| format!("+ {l}\n"))).collect();
     }
@@ -485,7 +485,7 @@ fn holds_table(v: &toml_edit::Value) -> bool {
 }
 
 /// Equal, compared in time that depends only on the length.
-fn same(a: &str, b: &str) -> bool {
+pub(super) fn same(a: &str, b: &str) -> bool {
     a.len() == b.len() && a.bytes().zip(b.bytes()).fold(0u8, |acc, (x, y)| acc | (x ^ y)) == 0
 }
 

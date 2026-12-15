@@ -272,6 +272,9 @@ test('spec 138b C3 a provisional decision is reviewed and held research ratified
   assert.equal([...r.matchAll(/\bbridge\.workAct\(/g)].length, 1, 'one send, through `send`');
   assert.match(r, /const answer = \(resolution: 'ratified' \| 'rejected'\) => \{[\s\S]{0,80}const nonce = armed\.take\(\);\s*if \(!nonce\) return;\s*const arg = reviewArg\(id, hash, resolution, note, nonce\);\s*if \(!arg\) return;[\s\S]{0,40}send\(bridge, arg\)/);
   assert.match(r, /const ratify = \(\) => \{[\s\S]{0,40}const nonce = armed\.take\(\);\s*if \(!nonce\) return;\s*const arg = ratifyArg\(e, nonce\);\s*if \(!arg\) return;\s*run\(send\(bridge, arg\)/);
+  // Spec 138b §19.9 item 6: a staged change is ratified from its own button alone, with its nonce.
+  assert.match(r, /const ratifyStaged = \(\) => \{[\s\S]{0,40}const nonce = armed\.take\(\);\s*if \(!nonce\) return;\s*const arg = stagedRatifyArg\(e, nonce\);\s*if \(!arg\) return;\s*run\(send\(bridge, arg\)/);
+  assert.equal([...r.matchAll(/onClick=\{ratifyStaged\}/g)].length, 1, 'one Ratify button for a staged change');
   for (const effect of r.split('useEffect(').slice(1).map((e) => e.split('}, [')[0]!)) assert.doesNotMatch(effect, /workAct|send\(bridge/, 'an effect never acts');
   // The note is the operator's: it starts empty and only their typing sets it.
   assert.match(r, /const \[note, setNote\] = useState\(''\);/);

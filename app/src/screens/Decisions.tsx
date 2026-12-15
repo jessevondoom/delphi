@@ -6,10 +6,10 @@
 // kind (drawn by the frame, App.tsx, so every answering path is the one it was), or for an owed item where it is answered. The rows keep
 // still under the pointer and after a click (spec 138b AC-18): new ones wait behind "N new: show", an answered one stays marked. Defer
 // moves a row down this list only; the daemon's expiry is untouched and a card that times out is denied (GOVERNANCE.md §5.4).
-import { HeldRow, ProvisionalReview } from './Review.tsx';
+import { HeldRow, ProvisionalReview, StagedRow } from './Review.tsx';
 import { RatifySettings } from './Ratify.tsx';
 import { grantLine, ratifyCannot } from '../ratify.ts';
-import { heldOf, heldWords, type HeldEntry } from '../review.ts';
+import { heldOf, heldWords, stagedOf, type HeldEntry, type StagedEntry } from '../review.ts';
 import { RuleReview } from './Lessons.tsx';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Plate } from '../Badge.tsx';
@@ -94,19 +94,21 @@ export function Decisions(p: Props) {
   // The research held back from the knowledge base (138b §2.3 C3), read here with `private` so its entries wait in Ratify; `null` when
   // the key may not read it (the Knowledge view says why) or it is not read yet.
   const [held, setHeld] = useState<HeldEntry[] | null>(null);
+  // The changes agents staged for `/ratify` (138b §19.9 item 6), listed by the same read under `staged`.
+  const [staged, setStaged] = useState<StagedEntry[] | null>(null);
   const [heldAgain, setHeldAgain] = useState(0);
   const [heldSaid, setHeldSaid] = useState('');
   const heldBlocked = p.conn ? heldWords(p.conn, p.bridge?.kind === 'fixture' ? 'fixture' : p.bridge?.kind === 'app' ? 'app' : null) : 'no connection';
   useEffect(() => {
-    if (!p.bridge || heldBlocked) { setHeld(null); return; }
+    if (!p.bridge || heldBlocked) { setHeld(null); setStaged(null); return; }
     let gone = false;
-    p.bridge.workRead('held').then((v) => { if (!gone) setHeld(heldOf(v)); }, () => { if (!gone) setHeld(null); });
+    p.bridge.workRead('held').then((v) => { if (!gone) { setHeld(heldOf(v)); setStaged(stagedOf(v)); } }, () => { if (!gone) { setHeld(null); setStaged(null); } });
     return () => { gone = true; };
     // Read again whenever the owed list is read again, so held research arrives on the same beat as the rest of the inbox.
   }, [p.bridge, heldBlocked, p.conn?.paired, heldAgain, p.owed]);
   // A card the frame opens (from Chat, a notice or a row) takes the detail from the in-place change.
   useEffect(() => { if (opened.card || opened.fetchCard || opened.decision) setPick((k) => (k === CHANGE_SETTING ? null : k)); }, [opened.card, opened.fetchCard, opened.decision]);
-  const latest = ordered(inboxRows({ state, cards: p.cards, sources: p.sources, fetches: p.fetches, owed: p.owed, held }), deferred);
+  const latest = ordered(inboxRows({ state, cards: p.cards, sources: p.sources, fetches: p.fetches, owed: p.owed, held, staged }), deferred);
   const steady = useSteadyRows(latest, (r) => r.key);
   const drawn = new Set(steady.rows.map((r) => r.key));
   const redNew = latest.filter((r) => !drawn.has(r.key) && r.red).length;
@@ -259,6 +261,21 @@ export function HereDetail({ row, state, bridge, conn, send, fixture, onOpenCoun
       </>
     );
   }
+  // Spec 138b §19.9 item 6: a change an agent staged for `/ratify`, read whole, ratified (`review` and `ratify`) or rejected here.
+  if (row.kind === 'staged' && row.staged) {
+    return (
+      <>
+        <div className="muted">A change waiting for ratification:</div>
+        <h2 className="detail-title"><Inert s={row.staged.summary || row.staged.target} /></h2>
+        <div className="card effects" aria-label="What each answer does">
+          <div><strong>If you accept:</strong> {STAGED_ACCEPT}</div>
+          <div><strong>If you don&apos;t:</strong> {STAGED_DECLINE}</div>
+        </div>
+        {heldSaid && <div className="outcome" role="status"><Inert s={heldSaid} /></div>}
+        {bridge && conn ? <StagedRow key={`${row.staged.id}:${row.staged.hash}`} e={row.staged} bridge={bridge} conn={conn} onDone={(w) => onHeldDone?.(w)} /> : null}
+      </>
+    );
+  }
   // Spec 138b §2.3 C2: a proposed rule is kept or dropped here.
   if (row.owed?.kind === 'rule' && conn && bridge?.kind === 'app') return <RuleReview key={row.id} reference={row.id} bridge={bridge} conn={conn} />;
   const where = row.owed ? owedWhere(row.owed) : null;
@@ -289,9 +306,12 @@ export function HereDetail({ row, state, bridge, conn, send, fixture, onOpenCoun
 /** What ratifying held research does and what leaving it does (C3: the entry joins the knowledge base noted, never validated). */
 export const HELD_ACCEPT = 'The entry joins the knowledge base, noted, not validated.';
 export const HELD_DECLINE = 'It stays held, out of the knowledge base; Discard removes it.';
-/** A change staged for `/ratify` (`app.owed_list`'s `proposal`): no app method previews or answers it yet (`app.ratify_preview` refuses a
- * target with a staged edit, `ratify_pending`; 138b §19.9 item 6 keeps proposals apart from in-place edits). */
-export const PROPOSAL_ELSEWHERE = 'This window cannot answer a staged change yet: the daemon has no app method that shows or ratifies one. Where it is answered is under Details.';
+/** What ratifying a staged change does and what rejecting it does (138b §19.9 item 6; `/ratify`'s own path). */
+export const STAGED_ACCEPT = 'The change is pinned in ratified.lock: agents read it from their next task.';
+export const STAGED_DECLINE = 'Reject puts the file back as last ratified; leaving it, the change waits and has no effect.';
+/** A change staged for `/ratify` drawn from `app.owed_list`'s `proposal` row only: this window shows it whole and answers it when it can
+ * read it (`app.pending_list`, `private`) from a daemon that lists it (138b §19.9 item 6); `app.ratify_preview` never answers it. */
+export const PROPOSAL_ELSEWHERE = 'This window shows and answers a staged change only with the `private` grant, from a daemon that lists it. Until then it is answered where Details says.';
 
 /** The Ratify tab's note when this window cannot ratify in place, with the one copyable terminal line that grants it. */
 function RatifyGrantNote({ note }: { note: { words: string; line: string } }) {
