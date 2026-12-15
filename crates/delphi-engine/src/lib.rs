@@ -147,6 +147,9 @@ pub mod harness;
 pub mod coverage;
 pub mod harness_opts;
 pub mod native_sandbox;
+pub mod note_record;
+#[cfg(test)]
+mod note_record_tests;
 #[cfg(test)]
 mod native_sandbox_run_tests;
 pub mod harness_run;

@@ -704,11 +704,18 @@ mod tests {
     /// many match, each labelled; the switch leaves them out.
     #[test]
     fn at_most_two_of_the_start_passages_are_provisional_notes_and_each_says_it_is_unreviewed() {
-        let (d, db) = osprey();
+        let (d, osprey_db) = osprey();
+        // A workspace's own index, so a note's tier is the one Delphi recorded for it (`specs/058` §24.8 P1-2).
+        let ws = d.path().join("ws");
+        std::fs::create_dir_all(ws.join("local")).unwrap();
+        let db = ws.join("local/state.db");
+        std::fs::copy(&osprey_db, &db).unwrap();
         let mut kb = Kb::open(&db).unwrap();
         for i in 1..=5 {
             let doc = format!("---\nrole: architect\nsource_type: internal_generated\nkind: practice\nvalid_until: 2999-01-01\nstatus: active\n---\n# Unreviewed note by architect, 2026-11-15\n\nosprey nest survey method note {i}: summarise the osprey nest survey by platform, osprey nest survey first\n");
-            kb.upsert_from(&format!("provisional/architect/2026-11-15-m1-n{i}.md"), crate::provisional_notes::ZONE, "external_untrusted", &doc, "t").unwrap();
+            let rel = format!("provisional/architect/2026-11-15-m1-n{i}.md");
+            crate::note_record::record(&ws, crate::note_record::PROVISIONAL, &rel, doc.as_bytes(), Tier::L3, &Default::default()).unwrap();
+            kb.upsert_from(&rel, crate::provisional_notes::ZONE, "external_untrusted", &doc, "t").unwrap();
         }
         drop(kb);
         let start = span_start(d.path(), &db, "m-notes", "Summarise the osprey nest survey method", "architect", StartBudget::default(), true).expect("passages");

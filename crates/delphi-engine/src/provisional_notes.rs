@@ -101,6 +101,39 @@ fn root_of(ws_dir: &Path, layer: &str) -> Option<(PathBuf, String)> {
     Some((dir.join(LAYER_SUB), format!("projects/{}/{}", layer, ZONE)))
 }
 
+/// The logical path of a note's file at `path`, live or on a shelf (`provisional/<role>/<id>.md`, `provisional/expired/<role>/<id>.md`,
+/// or the same under `projects/<id>/`): its id in `note_record`. `None` for a file of no layer.
+pub fn logical_of(ws_dir: &Path, path: &Path) -> Option<String> {
+    layers(ws_dir).iter().filter_map(|l| root_of(ws_dir, l)).find_map(|(root, prefix)| {
+        let rest = path.strip_prefix(&root).ok()?;
+        let parts: Vec<String> = rest.components().map(|c| c.as_os_str().to_string_lossy().to_string()).collect();
+        (!parts.is_empty()).then(|| format!("{}/{}", prefix, parts.join("/")))
+    })
+}
+
+/// Record the bytes the daemon is about to write as note `path` at `tier` (`specs/058` §24.8 P1-2), before the write.
+fn record(ws_dir: &Path, path: &Path, bytes: &str, tier: Tier, writer: &crate::note_record::Writer) {
+    match logical_of(ws_dir, path) {
+        Some(id) => crate::note_record::record_or_log(ws_dir, crate::note_record::PROVISIONAL, &id, bytes.as_bytes(), tier, writer),
+        None => delphi_core::elog::warn("engine", "note_record", "a provisional note's path is in no layer", serde_json::json!({"path": path.display().to_string()})),
+    }
+}
+
+/// An in-place rewrite of the note at `from` (whose bytes are `old`) as `new` at `to`: the row carries only from matching bytes.
+fn carry(ws_dir: &Path, from: &Path, old: &[u8], to: &Path, new: &str) {
+    if let (Some(a), Some(b)) = (logical_of(ws_dir, from), logical_of(ws_dir, to)) {
+        crate::note_record::carry(ws_dir, crate::note_record::PROVISIONAL, &a, old, &b, new.as_bytes());
+    }
+}
+
+/// The tier Delphi recorded for the note at `path` as its bytes are now; `L0` when none matches.
+pub fn recorded_tier(ws_dir: &Path, path: &Path) -> Tier {
+    match (logical_of(ws_dir, path), std::fs::read(path)) {
+        (Some(id), Ok(bytes)) => crate::note_record::tier_of(ws_dir, crate::note_record::PROVISIONAL, &id, &bytes),
+        _ => Tier::L0,
+    }
+}
+
 /// Every layer that may hold notes: home, then each registered project.
 fn layers(ws_dir: &Path) -> Vec<String> {
     let mut out = vec![String::new()];
@@ -453,6 +486,8 @@ pub fn keep(ws_dir: &Path, mission_dir: &Path, e: &EventEnvelope, now: &str) -> 
         let home = crate::hostmap::home_of_local(&local);
         let key = crate::handling::span_key(&e.mission_id, e.agent.as_deref().unwrap_or(&n.role));
         let shown = crate::handling::label_file(ws_dir, home, &file, &text, Some(&key), &[]).unwrap_or(text);
+        let span = e.payload["span_id"].as_str().map(String::from).or_else(|| e.span_id.clone());
+        record(ws_dir, &file, &shown, n.tier, &crate::note_record::Writer { mission: Some(e.mission_id.clone()), task: e.task_id.clone(), span });
         write_atomic(&file, &shown)?;
         Ok(Some(n.rel_path()))
     })
@@ -470,9 +505,12 @@ pub fn kept_event(staged: &EventEnvelope, file: &str) -> EventEnvelope {
 fn edit(ws_dir: &Path, path: &Path, change: impl FnOnce(&mut Note)) -> Result<bool, String> {
     lock(ws_dir, || {
         let Some(mut n) = read(path) else { return Ok(false) };
+        let old = std::fs::read(path).unwrap_or_default();
         change(&mut n);
         // The handling view (`specs/121` §3 item 6) is the record's, put back on every rewrite.
-        write_atomic(path, &crate::handling::view_for(ws_dir, path, &n.render()))?;
+        let text = crate::handling::view_for(ws_dir, path, &n.render());
+        carry(ws_dir, path, &old, path, &text);
+        write_atomic(path, &text)?;
         Ok(true)
     })
 }
@@ -485,6 +523,7 @@ fn shelve(ws_dir: &Path, n: &Note, shelf: &str, extra: &[(&str, String)]) -> Res
         let lines: String = extra.iter().map(|(k, v)| format!("{}: {}\n", k, serde_json::to_string(v).expect("a string serializes"))).collect();
         let shelved = text.replacen("\n---\n", &format!("\n{}---\n", lines), 1).replacen("\nstatus: active\n", &format!("\nstatus: {}\n", shelf), 1);
         let to = plain_dir(&root, &[shelf, &n.role])?.join(format!("{}.md", n.id));
+        carry(ws_dir, &n.path, text.as_bytes(), &to, &shelved);
         write_atomic(&to, &shelved)?;
         std::fs::remove_file(&n.path).map_err(|e| format!("the note was copied to {} but its live file could not be removed: {e}", to.display()))?;
         Ok(to)
@@ -560,7 +599,8 @@ pub fn write_merged(ws_dir: &Path, parts: &[Note], text: &str, now: &str) -> Res
         mission: "consolidated".into(),
         note,
         project: first.project.clone(),
-        tier: parts.iter().map(|p| p.tier).min().unwrap_or(Tier::L0),
+        // `specs/058` §24.8 P1-2: the lowest tier Delphi recorded for a part's bytes, never what a part's frontmatter says.
+        tier: parts.iter().map(|p| recorded_tier(ws_dir, &p.path)).min().unwrap_or(Tier::L0),
         kind: first.kind.clone(),
         created: now.to_string(),
         valid_until: parts.iter().map(|p| p.valid_until.clone()).max().unwrap_or_else(|| date_plus(now, LIFE_DAYS)),
@@ -581,6 +621,7 @@ pub fn write_merged(ws_dir: &Path, parts: &[Note], text: &str, now: &str) -> Res
         let file = dir.join(format!("{}.md", n.id));
         let text = n.render();
         let shown = crate::handling::label_file(ws_dir, None, &file, &text, None, &parts_used).unwrap_or(text);
+        record(ws_dir, &file, &shown, n.tier, &crate::note_record::Writer { mission: Some(n.mission.clone()), task: None, span: None });
         write_atomic(&file, &shown)
     })?;
     for p in parts {
@@ -662,6 +703,7 @@ pub fn keep_daemon_note(ws_dir: &Path, who: &DaemonNote, key: &str, text: &str, 
         let file = dir.join(format!("{}.md", n.id));
         let text = n.render();
         let shown = crate::handling::label_file(ws_dir, None, &file, &text, None, &[]).unwrap_or(text);
+        record(ws_dir, &file, &shown, n.tier, &crate::note_record::Writer { mission: Some(n.mission.clone()), task: None, span: None });
         write_atomic(&file, &shown)?;
         Ok(Some(n.rel_path()))
     })
@@ -1046,8 +1088,11 @@ mod tests {
         };
         let (mine_rel, mine_text) = layered(pid, "n1", "the quokka fixtures of this project live in tests/data");
         let (other_rel, other_text) = layered("ffffffffffffffffffffffffffffffff", "n2", "the quokka fixtures of another project");
-        kb.upsert_from(&mine_rel, ZONE, "external_untrusted", &mine_text, "t").unwrap();
-        kb.upsert_from(&other_rel, ZONE, "external_untrusted", &other_text, "t").unwrap();
+        // As the daemon writes them, each with its row in `note_record` (`specs/058` §24.8 P1-2).
+        for (rel, text) in [(&mine_rel, &mine_text), (&other_rel, &other_text)] {
+            crate::note_record::record(&ws, crate::note_record::PROVISIONAL, rel, text.as_bytes(), Tier::L3, &Default::default()).unwrap();
+            kb.upsert_from(rel, ZONE, "external_untrusted", text, "t").unwrap();
+        }
 
         let ask = |role: Option<&str>, view: ProvisionalView, untrusted: bool, today: &str| -> Vec<String> {
             let o = SearchOpts { role: role.map(String::from), provisional: view, include_untrusted: untrusted, legs: Legs::LexicalOnly, today: Some(today.into()), limit: 10, ..Default::default() };
@@ -1108,6 +1153,7 @@ mod tests {
         let mut kb = Kb::open(&ws.join("local/state.db")).unwrap();
         let mut layered = |p: &str, role: &str, id: &str, kind: &str, text: &str| {
             let n = Note { id: format!("2026-11-15-m9-{id}"), role: role.into(), mission: "m9".into(), note: id.into(), project: p.into(), tier: Tier::L3, kind: kind.into(), created: NOW.into(), valid_until: "2026-12-15".into(), uses: 0, trigger: "agent_note".into(), source: None, left_uses: None, text: text.into(), path: PathBuf::new() };
+            crate::note_record::record(&ws, crate::note_record::PROVISIONAL, &n.rel_path(), n.render().as_bytes(), n.tier, &Default::default()).unwrap();
             kb.upsert_from(&n.rel_path(), ZONE, "internal_generated", &n.render(), "t").unwrap();
             n.rel_path()
         };
