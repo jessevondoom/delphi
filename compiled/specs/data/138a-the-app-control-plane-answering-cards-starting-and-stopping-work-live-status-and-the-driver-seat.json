@@ -340,67 +340,67 @@
     },
     {
       "level": 2,
-      "line": 648,
+      "line": 659,
       "number": "15",
       "title": "Amendment 138a-A4 (2026-12-14): closing a mission"
     },
     {
       "level": 3,
-      "line": 654,
+      "line": 665,
       "number": "15.1",
-      "title": "What exists today"
+      "title": "What exists today (read at the branch's base, which includes #1218, #1221 and #1223)"
     },
     {
       "level": 3,
-      "line": 665,
+      "line": 677,
       "number": "15.2",
       "title": "Who and where"
     },
     {
       "level": 3,
-      "line": 674,
+      "line": 687,
       "number": "15.3",
       "title": "What closing does"
     },
     {
       "level": 3,
-      "line": 696,
+      "line": 729,
       "number": "15.4",
       "title": "Old missions (the operator's \"do we not close them out now?\")"
     },
     {
       "level": 3,
-      "line": 700,
+      "line": 735,
       "number": "15.5",
       "title": "What it may never do (added to §3)"
     },
     {
       "level": 3,
-      "line": 706,
+      "line": 743,
       "number": "15.6",
       "title": "Acceptance criteria"
     },
     {
       "level": 3,
-      "line": 717,
+      "line": 775,
       "number": "15.7",
       "title": "Slices and effort"
     },
     {
       "level": 3,
-      "line": 729,
+      "line": 787,
       "number": "15.8",
       "title": "Options considered"
     },
     {
       "level": 3,
-      "line": 740,
+      "line": 802,
       "number": "15.9",
-      "title": "Decisions for the operator"
+      "title": "Decisions for the operator (one pass: \"as recommended\" answers all)"
     },
     {
       "level": 3,
-      "line": 750,
+      "line": 817,
       "number": "15.10",
       "title": "Gate path"
     }
@@ -408,7 +408,7 @@
   "schema_version": 1,
   "source": {
     "path": "specs/138a-the-app-control-plane-answering-cards-starting-and-stopping-work-live-status-and-the-driver-seat.md",
-    "sha256": "02a577bb74017ce68c4a244108559d9abf95a2d7bc00b2063edeaf2b8026a964"
+    "sha256": "73bca6f0e56024ba30d3bd9537404369331663bbdcd76b07df5e029fa2ac7bdf"
   },
   "source_status_at_hash": {
     "line": {
@@ -421,7 +421,7 @@
       },
       "text": "status: approved"
     },
-    "sha256": "02a577bb74017ce68c4a244108559d9abf95a2d7bc00b2063edeaf2b8026a964",
+    "sha256": "73bca6f0e56024ba30d3bd9537404369331663bbdcd76b07df5e029fa2ac7bdf",
     "word": "approved"
   },
   "spec": {
