@@ -201,7 +201,7 @@ CREATE TABLE IF NOT EXISTS kb_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 ```
 
 ### 3.4 Reciprocal Rank Fusion (RRF) & Pointer Output Contract
-Queries from an agent return `zone = 'memory'` rows **only for the calling role's own `memory/agents/<role>/`**, so no role can search another role's private lessons (GOVERNANCE §4.1). Queries also pre-filter out `status != 'active'` and untrusted taint tiers (`external_untrusted`, `federated_peer`) unless explicitly requested. The lexical rankings are `kb_fts_ident` (weights `2.0, 5.0, 10.0`), `kb_fts_prose`, and a double-weight ranking of chunks that *define* a queried identifier. **`sqlite-vec` cosine distance** joins the same RRF ($k=60$) as one more ranking (Amendment 004-A1):
+Queries from an agent return `zone = 'memory'` rows **only for the calling role's own `memory/agents/<role>/`**, so no role can search another role's private lessons (GOVERNANCE §4.1). Queries also pre-filter out `status != 'active'` and untrusted taint tiers (`external_untrusted`, `federated_peer`) unless explicitly requested. The lexical rankings are `kb_fts_ident` (weights `2.0, 5.0, 10.0`), `kb_fts_prose`, and a double-weight ranking of chunks that *define* a queried identifier; each keyword ranking contributes at most `LEX_CANDIDATES` candidates, and the vector ranking at most its own limit (§7). **`sqlite-vec` cosine distance** joins the same RRF ($k=60$) as one more ranking (Amendment 004-A1):
 $$\text{Score}_{\text{RRF}}(d) = \sum_{\text{lexical } i} \frac{w_i}{60 + r_i(d)} + \frac{w_{\text{vec}}}{60 + r_{\text{vec}}(d)}$$
 A vector match counts only at or above the model's similarity floor (§3.5), so a question the documents do not answer still returns "no results". With no model attached the vector term is absent and the result is the lexical result.
 When a reranking model is installed, the best 10 fused results are then read together with the question and reordered, and if even the best of them scores below the reranker's calibrated floor nothing is returned (§3.7). Results return **at most 10 `path#Lstart-Lend` pointers + 3-line previews** (`<150` lines total, enforcing `[H-002]`). Each pointer carries the chunk's `heading_path` and `blake3`. When a file has been edited since indexing, the resolver re-anchors by heading. If the heading is gone, it reports the pointer as stale rather than returning the wrong lines.
@@ -406,9 +406,9 @@ Improvements to Delphi's own process (built-in role manifests, skills, heuristic
 
 > **Amended by [`specs/064`](064-knowledge-retrieval-for-agents-and-mcp.md) (2026-11-01):** agent and MCP knowledge retrieval, scope per request, and the search-page order (see 064 §3 to §8).
 
-## 7. Amendment 004-A5: the depth of each keyword ranking (draft, 2026-12-15)
+## 7. Amendment 004-A5: the depth of each keyword ranking (draft, revision 2, 2026-12-15)
 
-**Status: draft.** For the operator's approval, after the required cross-family red-team read.
+**Status: draft, revision 2.** The required cross-family red-team read is done (§7.7) and its findings are taken. Where §7.7 and §7.2 to §7.6 differ, §7.7 wins. For the operator's approval.
 
 **The operator's words (2026-12-15, verbatim):** "fix the cause first and rebaseline as needed, but fix it properly."
 
@@ -461,7 +461,45 @@ FTS5 scores every match before the `LIMIT`, so the depth only trims output. The 
 
 ### 7.6 Acceptance
 - **AC-A5-1.** `Kb::ranked` uses `LEX_CANDIDATES = 200` for each keyword ranking.
-- **AC-A5-2.** The baseline test passes on `main` with the retaken baseline: recall@10 0.4750, recall@20 0.5250, nDCG@10 0.3278, MRR 0.2819, or whatever the build measures, recorded in the same commit.
+- **AC-A5-2.** Replaced by §7.7 item 1.
 - **AC-A5-3.** A test shows a chunk ranked between 51 and 200 in one keyword ranking keeps that ranking's contribution.
 
 One slice, **A5-S1**: about 1 to 2 hours.
+
+### 7.7 Revision 2: the red-team's findings, taken (2026-12-15)
+
+The read was `ask_family` `t_0003`: gemini-4-carbon-medium, red-team seat, read-only, cross-family. It returned 0 P0s, 4 P1s and 3 P2s; verdict `changes`.
+
+1. **(P1) No baseline is recorded from "whatever the build measures".**
+   - The committed baseline (`dev/kb-eval-baseline.json`, taken 2026-11-26) is recall@10 0.4750, recall@20 0.5250, nDCG@10 0.3315, MRR 0.2861.
+   - At depth 200 the measured values are 0.4750, 0.5250, 0.3278 and 0.2819. Recall is equal; nDCG@10 is 0.0037 lower and MRR 0.0042 lower, both inside the test's slack of 0.02.
+   - **So the baseline file is not changed.** AC-A5-2 now reads: the existing baseline test passes at depth 200 with the baseline file as committed.
+   - If the build measures below those values by more than the slack, the slice stops and reports. It does not rebaseline.
+2. **(P1) Every case that moved is named, and none is hidden in the net figure.** Ranks are 0-based, from depth 50 to depth 200, both on `main` after #1237:
+
+   | Case | Depth 50 | Depth 200 | Effect |
+   | :-- | --: | --: | :-- |
+   | what takes over when a model slot's quota runs out | 19 | 7 | back into the top 10 |
+   | dialect | not found | 7 | into the top 10 |
+   | debate … in rounds | 3 | 7 | still in the top 10 |
+   | teammates share knowledge without a central server | 6 | 11 | **out of the top 10** |
+   | keyword and similarity results combined into one ranking | 15 | not found | **out of the top 20** |
+   | dependency graph | 10 | 15 | outside the top 10 at both depths |
+
+   At recall@10, two cases enter and one leaves. At recall@20, one leaves and none enters. The A5-S1 slice prints the per-case ranks at both depths in its pull request. Depth 200 is chosen because it is where the set's ranks converge (400 is identical) and where adding or removing #1237's text changes nothing. It was not chosen to maximise a metric: 150 scores the same recall.
+3. **(P1) Hybrid retrieval must be measured before the depth applies to it.**
+   - The measurements above are keyword-only, because the measuring build had no embedding model.
+   - A5-S1 also measures the hybrid and reranked golden set with the shipped model (the release build, `delphi kb eval`) at keyword depths 50 and 200.
+   - If hybrid recall@10 or nDCG@10 is lower at 200 by more than the slack, the depth of 200 applies only when no embedding model is attached, and the hybrid path keeps 50 until a later amendment measures both depths together. The vector ranking's `take(50)` stays as it is (§7.5).
+4. **(P1) The rule binds all three keyword rankings.** AC-A5-1 and AC-A5-3 apply to the identifier ranking, the prose ranking and the defining-chunk ranking. All three go through `Kb::ranked` today, and the tests check each one.
+5. **(P2) The filter is parenthesised.** `Kb::ranked`'s query becomes `WHERE {t} MATCH ?1 AND ({allowed})`. A test shows an `allowed` clause containing `OR` cannot widen the result. The depth changes nothing about which tiers a caller may ask for: the filter is applied before the limit, as today.
+6. **(P2) The latency evidence is completed.** A5-S1 records:
+   - the chunk and document counts of both measured indexes;
+   - the timing of a worst-case query (all stopwords, and 16 common terms);
+   - that whole-chunk text is loaded only for the fused top results, not for every candidate.
+7. **(P2) Order and text.**
+   - Ties are broken by row id (`ORDER BY bm25(…), t.rowid LIMIT ?2`, the depth bound as a parameter), so results are deterministic.
+   - §3.4 gains one sentence: "each keyword ranking contributes at most `LEX_CANDIDATES` candidates, and the vector ranking at most its own limit (§7)".
+
+**Slice A5-S1, revised estimate: 2 to 4 hours.** That includes the hybrid measurement.
+

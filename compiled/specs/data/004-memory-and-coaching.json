@@ -174,7 +174,7 @@
       "level": 2,
       "line": 409,
       "number": "7",
-      "title": "Amendment 004-A5: the depth of each keyword ranking (draft, 2026-12-15)"
+      "title": "Amendment 004-A5: the depth of each keyword ranking (draft, revision 2, 2026-12-15)"
     },
     {
       "level": 3,
@@ -211,12 +211,18 @@
       "line": 462,
       "number": "7.6",
       "title": "Acceptance"
+    },
+    {
+      "level": 3,
+      "line": 469,
+      "number": "7.7",
+      "title": "Revision 2: the red-team's findings, taken (2026-12-15)"
     }
   ],
   "schema_version": 1,
   "source": {
     "path": "specs/004-memory-and-coaching.md",
-    "sha256": "5a3ca72ed119108aa7d4440a5068627eaa796782a619750c7bbc6ec81b6bcddc"
+    "sha256": "2d0e7f5a8f929d6a931df5c5ad009e5f7037d5552fdcfb9980c8c8e2bf307d40"
   },
   "source_status_at_hash": {
     "line": {
@@ -229,7 +235,7 @@
       },
       "text": "status: approved   # operator, 2026-10-24 (\"ratify all\"); amendments A1-A3 folded in, approved 2026-10-25; A4 approved 2026-10-30 (council 013 D15b)"
     },
-    "sha256": "5a3ca72ed119108aa7d4440a5068627eaa796782a619750c7bbc6ec81b6bcddc",
+    "sha256": "2d0e7f5a8f929d6a931df5c5ad009e5f7037d5552fdcfb9980c8c8e2bf307d40",
     "word": "approved"
   },
   "spec": {
