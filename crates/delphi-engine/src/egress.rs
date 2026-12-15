@@ -421,11 +421,13 @@ pub const APP_COMMANDS: [(&str, AppCommand); 43] = [
 
 /// Every file of the app's window that writes to the clipboard, and what it writes. A copy of a page or a source asks the daemon's
 /// `copy` decision (`copyDecision`); the others copy a command or a path, never entry text.
-pub const WINDOW_COPIES: [(&str, Option<&str>); 4] = [
+pub const WINDOW_COPIES: [(&str, Option<&str>); 5] = [
     ("app/src/screens/Encyclopedia.tsx", Some("copyDecision(")),
     ("app/src/EncyParts.tsx", None),
     ("app/src/screens/Start.tsx", None),
     ("app/src/DocView.tsx", None),
+    // the Ratify tab's one terminal line, `delphi app grant <name> ratify`, when the key lacks the grant (specs/138b §19.5 item 8)
+    ("app/src/screens/Decisions.tsx", None),
 ];
 
 /// How a call into `delphi-bundle` that writes what leaves the machine is guarded (`specs/141` §2.4 item 9).

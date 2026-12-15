@@ -107,6 +107,14 @@ const OVERRIDES = [
   (label) => label.replace(/\(USD\)|\bUSD\b|\$/g, 'tokens'),
 ];
 const override = (label) => OVERRIDES.reduce((l, f) => (l === null ? null : f(l)), label);
+// The operator's overrides of whole tab sets: a group of v2's head tabs that is the prototype's own demo navigation, not part of the
+// app, matched by its panel and its labels in order, is not expected.
+const DEMO_NAV = [
+  // Councils' "All Councils / Running / Ruling Card" only moves between the prototype's sample pages. The operator, 2026-12-15:
+  // "consider the tabs demo navigation, not part of the final app. you can link to all those items from the main page design."
+  { panel: 'councils', labels: ['All Councils', 'Running', 'Ruling Card'] },
+];
+const demoNav = (p, seg) => DEMO_NAV.some((d) => d.panel === p && d.labels.map(norm).join(' / ') === seg.map(norm).join(' / '));
 // Counts and numbers are sample data: "Running (1)" is "Running", "All 7 records verified" is "All # records verified".
 // Punctuation and case are not structure: "sessions, and" is "sessions and".
 const norm = (s) => s.replace(/\s*\(\d+\)/g, '').replace(/\d+/g, '#').toLowerCase().replace(/[^\p{L}\p{N}#&]+/gu, ' ').trim();
@@ -141,7 +149,7 @@ const differences = (p, want, got) => {
   const parts = want.sub.split('·').filter((part) => !isCount(part)).map(norm).filter(Boolean);
   if (SUB_IS_SAMPLE.has(p) ? !!want.sub !== !!got.sub : parts.some((part) => !head.includes(part))) diff.push(`subtitle "${got.sub}", v2 "${want.sub}"`);
   const groups = (segs) => segs.map((g) => g.map(override).filter((l) => l !== null).map(norm).join(' / ')).filter(Boolean);
-  const w = groups(want.segs), g = groups(got.segs);
+  const w = groups(want.segs.filter((seg) => !demoNav(p, seg))), g = groups(got.segs);
   if (w.join(' | ') !== g.join(' | ')) diff.push(`tabs [${g.join(' | ') || 'none'}], v2 [${w.join(' | ') || 'none'}]`);
   // A label's parenthesis is sample detail ("WORKING NOW (AGENTS)"); the app may style its label in capitals or not.
   const text = norm(got.text);

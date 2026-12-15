@@ -165,7 +165,7 @@ export interface Bridge {
   /**
    * Spec 138b §19.9 (R2): a setting edited in place. `ratifyPreview` asks the daemon for the change's whole diff, "What changes if you
    * apply this" and whether it is Red (`app.ratify_preview` under `ratify`; it writes nothing); `ratifyApply` applies it by the preview's
-   * id and the daemon's hash, with the drawn preview's nonce (`app.ratify_apply`). Called from Settings alone (`screens/Ratify.tsx`); the
+   * id and the daemon's hash, with the drawn preview's nonce (`app.ratify_apply`). Called from `screens/Ratify.tsx` alone (Settings, Decisions' Ratify tab); the
    * sample bridge has neither.
    */
   ratifyPreview?(arg: RatifyPreviewArg): Promise<unknown>;
