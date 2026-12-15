@@ -639,7 +639,7 @@ Options considered: none; this records the code as merged and what it owes. Simp
 
 ### 14.9 Erratum 138a-E3 (2026-12-14): the cache has no offline age limit
 
-**Status: approved** by the operator on 2026-12-14 (PR #1225), in their words: "approve 1225, 1222, and 1220. merge 1225, 1222, and 1220." Recorded by the orchestrator in the host session that holds the operator's turn (135 §20.3). Open decisions stand at their recommendations; the operator gave no other answer. Revised after a cross-family `red-team` read (t_0017, gemini-4-carbon-medium, verdict *changes*). The operator's decision is recorded below. Spec 138a keeps its approval, and so do §12 to §14.8. Its delta read (`specs/153` §3.1) was attempted twice (t_0023, t_0024) and did not run (the agy idle clock, 089 §19), so the approval stands on the operator's words.
+**Status: approved** by the operator on 2026-12-14 (PR #1225), in their words: "approve 1225, 1222, and 1220. merge 1225, 1222, and 1220." Recorded by the orchestrator in the host session that holds the operator's turn (135 §20.3). Open decisions stand at their recommendations; the operator gave no other answer. Revised after a cross-family `red-team` read (t_0017, gemini-4-carbon-medium, verdict *changes*). The operator's decision is recorded below. Spec 138a keeps its approval, and so do §12 to §14.8. Its delta read (`specs/153` §3.1) was attempted twice (t_0023, t_0024) and did not run (the agy idle clock; fix in PR #1234), so the approval stands on the operator's words.
 
 The operator's words, 2026-12-14, verbatim, on F2's "consider refusing to draw the cache offline once it is older than a set age": "we don't need to artificially constrain. show what you can."
 
