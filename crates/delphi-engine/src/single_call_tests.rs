@@ -98,6 +98,15 @@ async fn source_summary_makes_one_request_with_no_tools() {
     one_request_with_no_tools(&f);
 }
 
+/// `specs/058` AC-A12-4 (§24.8 P0-3(a)): the orchestrator's talk-only chat turn is one request that defines no tool.
+#[tokio::test(flavor = "multi_thread")]
+async fn talk_only_makes_one_request_with_no_tools() {
+    let f = setup(vec![Step::text("Hello.")], 5.0, |_| {});
+    let out = f.engine.run_task_attended(&f.m, f.m.next_task_id(), "orchestrator", "hello").await.unwrap();
+    assert_eq!(out.text, "Hello.");
+    one_request_with_no_tools(&f);
+}
+
 fn source(file: &str) -> String {
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src").join(file);
     let text = std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));

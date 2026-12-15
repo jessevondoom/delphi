@@ -23,8 +23,9 @@
 //! The query is made only from the operator's own words in this turn (P1-3(c)). A short acknowledgement ("ok", "yes") reuses the
 //! last query this mission made from the operator's words, or none.
 //!
-//! Spans without tools keep today's behaviour (none) until A12-S5's talk-only turn; a span the operator did not start keeps the
-//! span-start retrieval of `specs/116` (`retrieval::span_start`).
+//! A span without tools gets none; a span the operator did not start keeps the span-start retrieval of `specs/116`
+//! (`retrieval::span_start`). The orchestrator's talk-only turn (A12-S5, `talk_only`) retrieves here too, and is also handed, in
+//! memory and never in its first prompt, the text behind each pointer ([`Turn::held`]), so that it can read one when it asks.
 
 use crate::kb::{Hit, ProvisionalView, SearchOpts};
 use crate::retrieval::{auto_query, passages, search_within, tier_of, START_PER_DOC, START_ZONES};
@@ -133,6 +134,20 @@ pub struct Turn {
     pub provisional: Vec<String>,
     /// The private-read entries of internal-source claims given as text (`shared_research::marks_of`).
     pub internal: Vec<String>,
+    /// The text behind each pointer, by Delphi id, for the talk-only turn alone (`specs/058` §24.8 P1-1(a)): it goes into a prompt
+    /// only when that turn asks to read it. A staged note behind which a private read stands is never held.
+    pub held: Vec<Held>,
+}
+
+/// A passage below the acting threshold, held for a talk-only turn that asks for it.
+#[derive(Debug, Clone)]
+pub struct Held {
+    /// The Delphi id its pointer carries.
+    pub id: String,
+    pub tier: Tier,
+    pub text: String,
+    /// The indexed hit, for what giving its text marks (`handling`, `shared_research`).
+    pub hit: Hit,
 }
 
 /// Why a turn was given nothing when every permit is taken.
@@ -148,6 +163,7 @@ pub fn notice(why: &str) -> Turn {
         stats: serde_json::json!({"auto": true, "turn": true, "child": false, "hits": 0, "notice": why}),
         provisional: Vec::new(),
         internal: Vec::new(),
+        held: Vec::new(),
     }
 }
 
@@ -246,6 +262,7 @@ pub fn turn(home: &Path, db: &Path, mission: &str, prompt: &str, role: &str, bud
     let mut per_doc: HashMap<&str, usize> = HashMap::new();
     let (mut pointed, mut left_out) = (0usize, std::collections::BTreeSet::<&str>::new());
     let mut provisional: Vec<String> = Vec::new();
+    let mut held: Vec<Held> = Vec::new();
     let mut text_of = text_hits.iter().zip(texts.iter()).map(|(h, t)| ((h.rel_path.as_str(), h.start_line), t.as_str())).collect::<HashMap<_, _>>();
     for h in &hits {
         let is_text = as_text(h);
@@ -279,6 +296,10 @@ pub fn turn(home: &Path, db: &Path, mission: &str, prompt: &str, role: &str, bud
             given.push(h);
         } else {
             pointed += 1;
+            let private = h.zone == "staged" && ws.is_none_or(|ws| staged_private(ws, &h.rel_path));
+            if let Some((_, t)) = reader.as_ref().and_then(|k| k.chunk_content(&h.rel_path, h.start_line)).filter(|_| !private) {
+                held.push(Held { id: delphi_id(&h.rel_path), tier: tier_of(&h.source_type), text: t.split_whitespace().collect::<Vec<_>>().join(" "), hit: h.clone() });
+            }
         }
     }
     // What did not fit, by document, leaving out a document something of which is already in.
@@ -297,7 +318,7 @@ pub fn turn(home: &Path, db: &Path, mission: &str, prompt: &str, role: &str, bud
     let given_paths: Vec<&str> = given.iter().map(|h| h.rel_path.as_str()).collect();
     let text = format!("{HEADING}{text}");
     let stats = serde_json::json!({"mode": trusted.mode.as_str(), "ms": started.elapsed().as_millis(), "hits": given.len(), "pointers": pointed, "more": more, "bytes": text.len(), "auto": true, "turn": true, "child": false, "provisional": provisional, "given": given_paths});
-    Some(Turn { text, tier, stats, provisional, internal })
+    Some(Turn { text, tier, stats, provisional, internal, held })
 }
 
 #[cfg(test)]

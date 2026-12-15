@@ -976,16 +976,22 @@ impl Engine {
     }
 
     /// The conversation of the mission's current session, fitted to `[session] conversation_tokens`, with a few lines on
-    /// its earlier sessions from the central log. Reading the log can fail; then the task simply runs without it. Every turn Delphi
-    /// launches today acts (the talk-only turn is slice A12-S5), so a turn below the acting threshold is a pointer (`specs/058` §24.2 R6).
+    /// its earlier sessions from the central log. Reading the log can fail; then the task simply runs without it. The task acts, so a
+    /// turn below the acting threshold is a pointer (`specs/058` §24.2 R6); the talk-only turn asks for it with
+    /// [`Engine::conversation_as`] when it reads.
     pub(crate) fn conversation_for(&self, m: &Arc<MissionState>) -> Option<crate::session::Preamble> {
+        self.conversation_as(m, crate::session::Reader::Acting)
+    }
+
+    /// [`Engine::conversation_for`] for a given reader: a talk-only reader (`specs/058` §24.2 R4) is shown every turn at its tier.
+    pub(crate) fn conversation_as(&self, m: &Arc<MissionState>, reader: crate::session::Reader) -> Option<crate::session::Preamble> {
         if self.settings.conversation_tokens == 0 {
             return None;
         }
         let events = m.replay().ok()?;
         let (_, session) = crate::session::current(&events);
         let earlier = crate::session::earlier(&self.ws.home, &m.id, 3);
-        crate::session::preamble(session, &earlier, self.settings.conversation_tokens, crate::session::Reader::Acting)
+        crate::session::preamble(session, &earlier, self.settings.conversation_tokens, reader)
     }
 
     /// A task started by a timer (`specs/017`): it begins at the trust ceiling of whoever set the timer, so waiting
@@ -1124,6 +1130,10 @@ impl Engine {
             let readonly = self.readonly_tasks.lock().unwrap().contains(&readonly_key(&m.id, &task_id));
             let ceiling = parent.as_ref().map(|p| p.ceiling()).unwrap_or(delphi_core::provenance::Tier::L5);
             let mut created = EventEnvelope::new(&m.id, "task.created", json!({"prompt": prompt, "target": target, "bundle_agent": bundle_agent, "source": if operator_task { "operator" } else if readonly { "host" } else if from_handoff { "handoff" } else { "timer" }, "ceiling": ceiling.as_str(), "readonly": readonly}));
+            // `specs/058` §24.2 R4: a typed, attended prompt; its orchestrator turn is talk-only, after a restart too.
+            if self.attended_tasks.lock().unwrap().contains(&readonly_key(&m.id, &task_id)) {
+                created.payload["attended"] = json!(true);
+            }
             if let Some(by) = &by {
                 created.payload["by"] = json!(by);
             }
@@ -1134,7 +1144,15 @@ impl Engine {
             m.append(created).await?;
         }
         self.reprobe_due(m).await?;
-        let outcome = self.run_span(m, &task_id, handoff, parent, 0).await;
+        // `specs/058` §24.2 R4 (A12-S5): the orchestrator's attended chat turn is talk-only where a zero-tool mode exists; elsewhere it
+        // runs as an acting span (§24.9 item 2).
+        // A resumed task (`announce` false) that was the operator's attended prompt is talk-only again, at the ceiling it recorded.
+        let talk = if bundle_agent.is_none() && self.talk_only_task(m, &task_id, target, operator_task || !announce) { self.run_talk_only(m, &task_id, &handoff, parent.clone()).await } else { Ok(None) };
+        let outcome = match talk {
+            Ok(Some(out)) => Ok(out),
+            Ok(None) => self.run_span(m, &task_id, handoff, parent, 0).await,
+            Err(e) => Err(e),
+        };
         self.broker.end_task(&m.id, &task_id);
         self.degraded.lock().unwrap().remove(&readonly_key(&m.id, &task_id));
         self.finish_task(m, task_id, outcome?).await
@@ -1913,6 +1931,7 @@ impl Engine {
         self.reprobe_due(m).await?;
         // `specs/137` AC-17: a host's task stays read-only across the restart (the mark is in memory, so it is set again from the log).
         let _readonly = t.readonly.then(|| crate::council::SetMark::new(&self.readonly_tasks, readonly_key(&m.id, task_id)));
+        let _attended = t.attended.then(|| crate::council::SetMark::new(&self.attended_tasks, readonly_key(&m.id, task_id)));
         let Some(root) = t.root_span.clone() else {
             // It never started a span: run it from the saved request, at the ceiling it was to start at. A log from before the ceiling
             // was recorded says nothing of it, and nothing it says is trusted: such a task resumes at the lowest trust, never the highest.
