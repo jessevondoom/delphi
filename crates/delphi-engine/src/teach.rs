@@ -71,6 +71,47 @@ pub fn teach_typed(home: &Path, ws_dir: &Path, role: &str, typed: &str, channel:
     Ok(Taught { role: role.into(), id: kept.id, file: kept.file, text: lesson.text() })
 }
 
+/// What an unteach took out (`specs/129` §8 item 3): the lesson as it stood, its file and new pin, and its scope.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Unlearned {
+    pub removed: customize::Removed,
+    pub scope: &'static str,
+}
+
+/// Take `role`'s lesson `id` out and record `learn.unlearned` in its scope's lessons log, with its id, the date, its goal, its words and
+/// `channel` (`terminal`, or `app:<key name>` for the app's `app.lesson_unteach`, `specs/138b` §2.3 C2). The log is opened first; if it then
+/// cannot record the removal, the error carries `again` (the command that restores the lesson), so nothing is lost. `delphi learn unteach`
+/// and the app both come here: one path.
+pub fn unteach(home: &Path, ws_dir: &Path, role: &str, id: &str, channel: &str, again: &dyn Fn(&customize::LessonEntry, &str) -> String) -> Result<Unlearned, String> {
+    customize::check_role(home, ws_dir, role)?;
+    let shown: String = id.chars().filter(|c| !c.is_control()).take(32).collect();
+    // Found first, so a lesson that is not there opens no log.
+    if !customize::lessons(home, ws_dir, role).iter().any(|e| e.id == id) {
+        return Err(format!("{} has no lesson `{}` (see `delphi learn lessons {}`); nothing was written", role, shown, role));
+    }
+    let scope = customize::lesson_scope(home, ws_dir, role, id).ok_or_else(|| format!("{} has no lesson `{}`; nothing was written", role, shown))?;
+    let mut log = open_ledger(&ledger_dir(home, ws_dir, scope))?;
+    let r = customize::remove_lesson(home, ws_dir, role, id)?;
+    let l = &r.entry.lesson;
+    let payload = serde_json::json!({
+        "role": role, "scope": scope, "rule": id, "file": r.file, "pin": r.pin, "date": delphi_core::bundles::today(),
+        "goal": l.goal.as_deref().unwrap_or(customize::GOAL_NONE), "text": l.text(), "origin": r.entry.origin, "ratified_from": r.entry.ratified_from, "channel": channel,
+    });
+    log.append(EventEnvelope::new("lessons", UNLEARNED, payload)).map_err(|e| format!("{} {} was removed from {} but the lessons log could not record it ({}); to restore it: {}", role, id, r.file, e, again(&r.entry, scope)))?;
+    Ok(Unlearned { removed: r, scope })
+}
+
+/// The lessons log's record of one lesson (`specs/138b` §2.3 C2 item 1, "with their history"): each teach and unteach of `id` in `scope`'s
+/// log, oldest first, as its event, date and channel. Never the typed bytes.
+pub fn history(home: &Path, ws_dir: &Path, scope: &str, id: &str) -> Vec<serde_json::Value> {
+    let events = delphi_core::log::replay(&ledger_dir(home, ws_dir, scope)).unwrap_or_default();
+    events
+        .iter()
+        .filter(|e| (e.kind == TAUGHT || e.kind == UNLEARNED) && e.payload["rule"].as_str() == Some(id))
+        .map(|e| serde_json::json!({"event": if e.kind == TAUGHT { "taught" } else { "unlearned" }, "date": e.payload["date"], "channel": e.payload["channel"]}))
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

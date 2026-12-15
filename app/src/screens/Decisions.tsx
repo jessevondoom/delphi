@@ -3,6 +3,8 @@
 // kind (drawn by the frame, App.tsx, so every answering path is the one it was), or for an owed item where it is answered. The rows keep
 // still under the pointer and after a click (spec 138b AC-18): new ones wait behind "N new: show", an answered one stays marked. Defer
 // moves a row down this list only; the daemon's expiry is untouched and a card that times out is denied (GOVERNANCE.md §5.4).
+import { ProvisionalReview } from './Review.tsx';
+import { RuleReview } from './Lessons.tsx';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Plate } from '../Badge.tsx';
 import { PageHead, Split, SplitRow } from '../components/Page.tsx';
@@ -195,6 +197,8 @@ export function HereDetail({ row, state, bridge, conn, send, fixture, onOpenCoun
       </>
     );
   }
+  // Spec 138b §2.3 C2: a proposed rule is kept or dropped here.
+  if (row.owed?.kind === 'rule' && conn && bridge?.kind === 'app') return <RuleReview key={row.id} reference={row.id} bridge={bridge} conn={conn} />;
   const where = row.owed ? owedWhere(row.owed) : null;
   // Spec 138b §19.5 item 2: the daemon's one line, then what each answer does (code's words, V1), then Details with the id and where
   // it is answered.
@@ -208,6 +212,7 @@ export function HereDetail({ row, state, bridge, conn, send, fixture, onOpenCoun
           {row.owed.ifDecline && <div><strong>If you don&apos;t:</strong> {escapeHidden(row.owed.ifDecline)}</div>}
         </div>
       )}
+      {row.owed?.kind === 'provisional' && row.owed.hash && conn && bridge?.kind === 'app' && <ProvisionalReview key={row.id} owedId={row.id} hash={row.owed.hash} task={row.owed.task ?? ''} bridge={bridge} conn={conn} />}
       <details className="details">
         <summary>Details</summary>
         <div className="time mono">{escapeHidden(row.id)}</div>

@@ -1,3 +1,4 @@
+import { RoleLessons } from './Lessons.tsx';
 import { useEffect, useMemo, useState, type CSSProperties, type ReactNode } from 'react';
 import { Crumbs, Narrow, PageHead } from '../components/Page.tsx';
 import { Plate } from '../Badge.tsx';
@@ -155,6 +156,7 @@ export function AgentPage({ bridge, info, light, a, home, fresh, conn, send, int
         <Crumbs trail={[home, { label: name }]} />
         {teach && <TeachBox info={info} light={light} v={{ role: a.role, choices, named, ticked, typed, cannot, busy, outcome }} onTick={onTick} onTyped={onTyped} onSend={onSend} onChat={onChat} />}
         {a.flag && <span className="chip warn">{a.flag}</span>}
+        {conn && bridge?.kind === 'app' && <RoleLessons role={a.role} bridge={bridge} conn={conn} />}
         <AgentFacts m={manifest.m} said={manifest.said} lessons={lessons} lessonsSaid={memory.problem} openSkill={openSkill} seats={<SeatLines a={a} />} />
         <div className="agent-prose">
           {a.path ? <DocView bridge={bridge} info={info} light={light} path={a.path} noTitle /> : <div className="empty">No manifest for this role is indexed in this workspace's knowledge base.</div>}

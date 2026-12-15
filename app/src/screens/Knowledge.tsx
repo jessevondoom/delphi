@@ -1,3 +1,4 @@
+import { HeldResearch } from './Review.tsx';
 import { useEffect, useState, type FormEvent } from 'react';
 import { DocView } from '../DocView.tsx';
 import { RetrievalQuality } from '../RetrievalQuality.tsx';
@@ -89,6 +90,7 @@ export function Knowledge({ bridge, info, state, light, conn, ask, jobs, drops =
           </div>
           {search(true)}
           {conn && <DropSaves bridge={bridge} conn={conn} drops={drops} onClear={() => clearDrops?.()} />}
+          {conn && bridge?.kind === 'app' && <HeldResearch bridge={bridge} conn={conn} />}
           {!!state?.pending_proposals && (
             <section className="card gold">
               <strong>{state.pending_proposals === 1 ? '1 proposed entry is waiting for your review' : `${state.pending_proposals} proposed entries are waiting for your review`}</strong>

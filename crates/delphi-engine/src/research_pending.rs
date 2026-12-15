@@ -96,6 +96,18 @@ pub fn list(ws: &Path, held: &Held) -> Vec<Item> {
 
 /// Put one held entry under `knowledge/web/`. A held page is moved; a project's is copied. Returns its logical path in the index.
 pub fn ratify(ws: &Path, held: &Held, rel: &str) -> Result<(Wrote, String), String> {
+    ratify_bound(ws, held, rel, None)
+}
+
+/// The blake3 of a held entry as it is on disk (`specs/138b` §2.3 C3: the hash the app draws and binds its ratify to).
+pub fn entry_blake3(ws: &Path, held: &Held, rel: &str) -> Option<String> {
+    let path = held.root(ws).join(rel);
+    (valid_rel(rel) && plain_file(&path)).then(|| std::fs::read(&path).ok()).flatten().map(|b| blake3::hash(&b).to_hex().to_string())
+}
+
+/// [`ratify`], refused when `expect` is given and the entry's text, as this call reads it, is not the text that hash was taken of
+/// (`specs/138b` §6 B2: the binding is checked inside the engine, on the bytes it moves).
+pub fn ratify_bound(ws: &Path, held: &Held, rel: &str, expect: Option<&str>) -> Result<(Wrote, String), String> {
     if !valid_rel(rel) {
         return Err("that is not a held entry".into());
     }
@@ -105,6 +117,9 @@ pub fn ratify(ws: &Path, held: &Held, rel: &str) -> Result<(Wrote, String), Stri
         return Err("no such held entry".into());
     }
     let text = std::fs::read_to_string(&src).map_err(|e| format!("could not read the entry: {}", e))?;
+    if expect.is_some_and(|h| blake3::hash(text.as_bytes()).to_hex().as_str() != h) {
+        return Err("that entry changed since it was drawn; open the list again".into());
+    }
     if !text.starts_with("---\n") || front_value(&text, "source_url").is_empty() {
         return Err("not an entry the research job wrote".into());
     }

@@ -62,6 +62,14 @@ pub fn read_params(what: &str, arg: &Value) -> Option<(Method, Value)> {
         // optional page size; each checked for its form here, and nothing else the window sends is passed on.
         "timeline" => Some((Method::HistoryTimeline, timeline_params(arg)?)),
         "handoff" => Some((Method::HandoffGet, json!({"handoff_id": handoff_id(&arg["id"])?}))),
+        // Spec 138b §2.3 C2: the proposed rules and the accepted lessons (`private`); it takes no parameter.
+        "rules" => Some((Method::RulesList, json!({}))),
+        // Spec 138b §2.3 C3: the held research (`private`), of the workspace or of a registered project by its name.
+        "held" => match &arg["project"] {
+            Value::Null => Some((Method::PendingList, json!({}))),
+            Value::String(p) if !p.is_empty() && p.len() <= 64 && p.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-')) => Some((Method::PendingList, json!({"project": p}))),
+            _ => None,
+        },
         "context" => match &arg["full"] {
             Value::Null | Value::Bool(false) => Some((Method::SessionContext, json!({}))),
             Value::Bool(true) => Some((Method::SessionContext, json!({"full": true}))),
@@ -151,6 +159,10 @@ pub fn act_params(arg: &Value) -> Option<(Method, Value)> {
 /// "Leave paused" spends none, [`UNBOUND`]), then build the parameters and `send` them. A missing, early, reused or wrong-item nonce, or a
 /// malformed act, never reaches `send`.
 pub fn act(nonces: &crate::nonce::Nonces, mut arg: Value, now: std::time::Instant, send: impl FnOnce(Method, Value) -> Result<Value, String>) -> Result<Value, String> {
+    // Spec 138b §2.3 C2: `/retro`'s answers, unteach and the typed lesson, each with its own nonces (`crate::review`).
+    if crate::review::is_act(&arg) {
+        return crate::review::act(nonces, arg, now, send);
+    }
     let presented = crate::nonce::strip(&mut arg);
     if let Some(bound) = bound(&arg) {
         nonces.take(presented.as_deref(), &bound, now).map_err(|r| r.words().to_string())?;

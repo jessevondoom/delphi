@@ -154,6 +154,20 @@ pub enum Method {
     /// preview's nonce (H2). Sent only by `lib.rs`'s `ratify_preview` and `ratify_apply`, through `Bridge::ratify_call`.
     RatifyPreview,
     RatifyApply,
+    /// `specs/138b` §2.3 C2: the proposed rules and the accepted lessons (`private`), read by `work_read("rules")`.
+    RulesList,
+    /// `specs/138b` §2.3 C2: `/retro`'s answers, unteach and the typed lesson (`review`), sent by `work_act` through `review::act`.
+    RetroAccept,
+    RetroReject,
+    LessonUnteach,
+    LessonTeach,
+    /// `specs/138b` §2.3 C3: the held research (`private`), read by `work_read("held")`.
+    PendingList,
+    /// `specs/138b` §2.3 C3: a provisional decision's review and held research's ratify, discard and pass (`review`).
+    PendingPass,
+    PendingRatify,
+    PendingDiscard,
+    DecisionsReview,
 }
 
 impl Method {
@@ -183,7 +197,7 @@ impl Method {
     /// The `answer` grant's methods (spec 138a §2.2, spec 138b P2; `delphi_core::app_keys::ANSWER_METHODS`).
     pub const ANSWERS: [Method; 4] = [Method::ApprovalResolve, Method::DecisionResolve, Method::DigestAnswer, Method::DecisionSnooze];
     /// The `review` grant's methods (spec 138b §3, P2; `delphi_core::app_keys::REVIEW_METHODS`).
-    pub const REVIEWS: [Method; 1] = [Method::DigestReview];
+    pub const REVIEWS: [Method; 9] = [Method::DigestReview, Method::RetroAccept, Method::RetroReject, Method::LessonUnteach, Method::LessonTeach, Method::PendingPass, Method::PendingRatify, Method::PendingDiscard, Method::DecisionsReview];
     /// The reads of spec 111 §2.2: narrator methods.
     pub const NARRATOR: [Method; 9] = [Method::Ping, Method::Subscribe, Method::SessionSnapshot, Method::ObserveState, Method::ObserveSnapshot, Method::KbSearch, Method::KbGet, Method::UsageGet, Method::ApprovalList];
     /// The encyclopedia's reads (spec 117 §3 item 1; `delphi_core::app_keys::ENCYCLOPEDIA_READS`), in the daemon's order.
@@ -208,12 +222,12 @@ impl Method {
     /// V3 (§19.6) adds the Councils across missions and the start sheet's estimate; V5 (§19.7) the History timeline's milestones.
     pub const OWED: [Method; 10] = [Method::OwedList, Method::HandoffList, Method::MissionsList, Method::ConnectStatus, Method::ConnectPlan, Method::SettingsGet, Method::ResearchRunning, Method::CouncilsList, Method::CouncilEstimate, Method::HistoryTimeline];
     /// `specs/138b` §3: the `private` grant's methods (`delphi_core::app_keys::PRIVATE_METHODS`), in the daemon's order.
-    pub const PRIVATE: [Method; 6] = [Method::HistoryView, Method::NotesGet, Method::DecisionGet, Method::Export, Method::HandoffGet, Method::SessionContext];
+    pub const PRIVATE: [Method; 8] = [Method::HistoryView, Method::NotesGet, Method::DecisionGet, Method::Export, Method::HandoffGet, Method::SessionContext, Method::RulesList, Method::PendingList];
     /// `specs/138b` §2.2 P7: the organization's read (`delphi_core::app_keys::ORG_READS`), paired-only.
     pub const ORG: [Method; 1] = [Method::OrgView];
     /// `specs/138b` §19.9 item 1: the `ratify` grant's methods (`delphi_core::app_keys::RATIFY_METHODS`), in the daemon's order.
     pub const RATIFY: [Method; 2] = [Method::RatifyPreview, Method::RatifyApply];
-    pub const ALL: [Method; 70] = [
+    pub const ALL: [Method; 80] = [
         Method::Ping,
         Method::Subscribe,
         Method::SessionSnapshot,
@@ -284,6 +298,16 @@ impl Method {
         Method::RatifyPreview,
         Method::RatifyApply,
         Method::HistoryTimeline,
+        Method::RulesList,
+        Method::RetroAccept,
+        Method::RetroReject,
+        Method::LessonUnteach,
+        Method::LessonTeach,
+        Method::PendingList,
+        Method::PendingPass,
+        Method::PendingRatify,
+        Method::PendingDiscard,
+        Method::DecisionsReview,
     ];
 
     /// Whether this read is sent only on a connection that proved a paired key.
@@ -389,6 +413,16 @@ impl Method {
             Method::ResearchCancel => "app.research_cancel",
             Method::RatifyPreview => "app.ratify_preview",
             Method::RatifyApply => "app.ratify_apply",
+            Method::RulesList => "app.rules_list",
+            Method::RetroAccept => "app.retro_accept",
+            Method::RetroReject => "app.retro_reject",
+            Method::LessonUnteach => "app.lesson_unteach",
+            Method::LessonTeach => "app.lesson_teach",
+            Method::PendingList => "app.pending_list",
+            Method::PendingPass => "app.pending_pass",
+            Method::PendingRatify => "app.pending_ratify",
+            Method::PendingDiscard => "app.pending_discard",
+            Method::DecisionsReview => "app.decisions_review",
         }
     }
 }
