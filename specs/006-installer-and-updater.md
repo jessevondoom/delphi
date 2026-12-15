@@ -5,7 +5,7 @@ author: architect
 timestamp: 2026-10-23T07:54:00Z
 status: approved   # by the operator, 2026-10-23, after Council 002; amendments 004-A1, 006-A1..A6 approved by the operator 2026-10-23 to 2026-10-25 and folded in
 amendments: "2026-12-13, approved by the operator ('approve 1182'; PR #1182 at 57973dcc, after cross-family red-team reads t_0001-t_0003, the last with no P0): §7, every role's lessons evolve across all projects; one role list, evidence-proposed promotion to operator scope, a seed-only doctor --fix remedy with one typed yes per file (amends §3.5), retired-role archiving; slices L1-L3. 2026-12-13, approved by the operator ('spec 006 ammenment for 1181 is approved'; PR #1181 at 771b88dac6b2): erratum E1, a working folder that was deleted resolves from $PWD, then $CLAUDE_PROJECT_DIR, and otherwise refuses; it never falls through to the `default` workspace (§3.1; tracker 006/E1). 2026-12-09, approved by the operator ('approve and merge 1097'; minor, 'consider it approved'): the dev channel is built on request, not on every push to main (§3.6). 2026-11-21, by the operator's instruction to fix the Stage 0 defects ('fix them all in the order you see fit'; V3-13), for review in its pull request: an empty DELPHI_HOME counts as unset, as in install.sh (§2.2 item 3). 2026-11-14, approved by the operator (spec 074 §10, 'do all 4. make any needed spec adjustments.'): ~/.local/bin/delphi is the path a host plugin launches (§2.2 item 4). 2026-11-04, approved by the operator (spec 074, 'approve 074'): the installed binary path is a stable contract (§2.2 item 4). 2026-11-02, approved by the operator ('work on a fix'): raise self-update safety limits for embedded model and seed vectors (MAX_ARCHIVE 512 MiB, MAX_BINARY 384 MiB; §4)"
-approved_by: "operator (2026-10-23; E1 erratum on 2026-12-13, PR #1181, at 771b88dac6b2, \"spec 006 ammenment for 1181 is approved\"; §7 on 2026-12-13, PR #1182, at 57973dcc, \"merge 1185, approve 1182 and merge it when ready, build 154 next and approve PRs for D1/A1/S2/S1/H1/I1 split as you see fit\")"
+approved_by: "operator (2026-10-23; E1 erratum on 2026-12-13, PR #1181, at 771b88dac6b2, \"spec 006 ammenment for 1181 is approved\"; §7 on 2026-12-13, PR #1182, at 57973dcc, \"merge 1185, approve 1182 and merge it when ready, build 154 next and approve PRs for D1/A1/S2/S1/H1/I1 split as you see fit\"); §8 on 2026-12-14, PR #1222, \"approve 1225, 1222, and 1220. merge 1225, 1222, and 1220.\""
 governed_by: "GOVERNANCE.md"
 review_rubric: "REVIEW.md"
 source_type: user_ratified
@@ -20,7 +20,7 @@ tags: [spec]
 
 > **Outside amendments:** §3.1 `local/bundles.lock` is daemon state with history (ratified 2026-10-25). Lives in `specs/022` §5 and `specs/024` §4.1. See also `specs/036`.
 
-> **Draft amendment, §8 (2026-12-14):** scout fetch failures become source health in the app (138b V6), not lessons. Not approved.
+> **Amendment, §8 (approved 2026-12-14, PR #1222):** scout fetch failures become source health in the app (138b V6), not lessons.
 
 ## 1. Scope & Objectives
 This specification defines how Delphi is packaged, distributed to multiple operators, initialized, and updated without ever corrupting operator-private memory or active worktrees:
@@ -389,7 +389,7 @@ A third read (t_0003, gemini-4-carbon-medium, 2026-12-13) found **no P0**, confi
 
 ## 8. Amendment (2026-12-14, draft): scout fetch failures become source health, not lessons
 
-**Status: draft.** Not approved. Written by the architect from 138b-A8 OD-A8-2, which the operator accepted with 138b-A8 on 2026-12-13: "show them aggregated as health (V6) and stop recording a fetch failure as a lesson in the learning pipeline, in a separate amendment of `specs/006`". Under `specs/153` it needs a cross-family `red-team` read before approval.
+**Status: approved** by the operator on 2026-12-14 (PR #1222), in their words: "approve 1225, 1222, and 1220. merge 1225, 1222, and 1220." Recorded by the orchestrator in the host session that holds the operator's turn (135 §20.3). Open decisions stand at their recommendations; the operator gave no other answer. A cross-family read of rev 2 (t_0018) is folded in; a delta read of rev 3 did not run (the agy idle clock, 089 §19). Written by the architect from 138b-A8 OD-A8-2, which the operator accepted with 138b-A8 on 2026-12-13: "show them aggregated as health (V6) and stop recording a fetch failure as a lesson in the learning pipeline, in a separate amendment of `specs/006`". 
 Revised after the cross-family red-team reads t_0006 and t_0018 (2026-12-14). The recommended options of the earlier OD-1 to OD-6 are now rules (§8.4); approving this text answers them.
 **Amends:** `specs/114` §6 item 1 (the run note, and a run whose note is empty stages none), as built in M6 (#735); `specs/112` §2 item 2 (every `fetch_failed` entry gains its fixed word; a daemon run's entry gains `hosts`), with `schemas/research-record.schema.json`; `specs/138b` §19.8 Agents & Skills item 4 and §19.12's V6 row, and its table of what existing keys gain.
 **Does not amend:** §7 (lessons across projects), `specs/098` §20 (R1's run-local host stop, R4's triage cards, D1b's fetch-request card), `specs/116` (the provisional tier), `specs/117` §3 (what `read` returns).
