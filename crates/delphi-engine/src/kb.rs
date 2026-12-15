@@ -514,7 +514,9 @@ fn project_sources(ws: &Path, out: &mut Vec<SourceFile>) {
             out.push(SourceFile { rel_path: format!("projects/{}/files/{}", id.as_str(), rel), zone: "project", path, default_source: UNTRUSTED, bundle: None, vouched_by: None });
         }
         if let Ok(layer) = crate::scope::layer_dir(ws, &id) {
-            for sub in ["context", "knowledge"] {
+            // `specs/058` §24.12 item 3: the layer's agent memory too, each role's under its own folder (`allowed_sql` keeps a role to
+            // its own), untrusted like the rest of the layer.
+            for sub in ["context", "knowledge", "memory/agents"] {
                 md_files(&layer.join(sub), &format!("projects/{}/layer/{}", id.as_str(), sub), "project", UNTRUSTED, out);
             }
         }
@@ -1393,6 +1395,10 @@ fn allowed_sql(opts: &SearchOpts) -> String {
         if opts.include_research {
             held.push_str(&format!(" OR {}", research_sql("d.")));
         }
+        // The session's own project only, by a validated id matched literally (`GLOB`); with no project, no layer.
+        if let Some(id) = opts.include_layer.then_some(()).and(opts.project.as_deref()).filter(|id| project_id_ok(id)) {
+            held.push_str(&format!(" OR (d.zone = 'project' AND d.rel_path GLOB 'projects/{id}/layer/*')"));
+        }
         if opts.include_episodes {
             allowed.push_str(&format!(" AND d.status = 'active' AND (d.zone = 'episodes' OR d.source_type NOT IN ('external_untrusted', 'federated_peer'){held})"));
         } else {
@@ -1413,8 +1419,12 @@ fn allowed_sql(opts: &SearchOpts) -> String {
         // not a plain identifier matches nothing, so it cannot be used to widen the filter.
         if valid_role(r) {
             allowed.push_str(&format!(" AND (d.zone != 'memory' OR d.rel_path LIKE 'memory/agents/{}/%')", r));
+            // A project layer's agent memory likewise (`specs/058` §24.12 item 3): the role's own folder of the session's own project
+            // only, matched literally and case-sensitively (`GLOB`; the role and the id are checked to be plain ids).
+            let own = opts.project.as_deref().filter(|id| project_id_ok(id)).map_or("1=0".to_string(), |id| format!("d.rel_path GLOB 'projects/{id}/layer/memory/agents/{r}/*'"));
+            allowed.push_str(&format!(" AND (d.rel_path NOT GLOB 'projects/*/layer/memory/agents/*' OR {own})"));
         } else {
-            allowed.push_str(" AND d.zone != 'memory'");
+            allowed.push_str(" AND d.zone != 'memory' AND d.rel_path NOT GLOB 'projects/*/layer/memory/agents/*'");
         }
     }
     if !opts.about {
@@ -1858,6 +1868,9 @@ pub struct SearchOpts {
     /// rulings of 2026-11-27). The engine sets it by `retrieval::held_for`: under the table in force (`specs/145` slice B) for every
     /// role, since a span that reads it keeps its local writes, marked, and asks before anything leaves (GOVERNANCE §4.3).
     pub include_held: bool,
+    /// Include the session's own project layer (`projects/<id>/layer/…`, untrusted by its folder) where nothing else untrusted is
+    /// asked for (`specs/058` §24.12 item 3: findable by pointer). The project is `project`'s, so no other project's layer comes.
+    pub include_layer: bool,
     /// Include research material that is untrusted text (`research_sql`: evidence packs, published topic pages, a registered project's
     /// research files, and a run's answer or record that is untrusted for the held text it read) where nothing else untrusted is asked
     /// for (`specs/144` §13 slice S5). The engine sets it with held text (`retrieval::held_for`): under `specs/145`'s table, in force,
@@ -2087,7 +2100,7 @@ pub enum Legs {
 
 impl Default for SearchOpts {
     fn default() -> Self {
-        SearchOpts { role: None, limit: 10, cap: SEARCH_CAP, include_untrusted: false, include_held: false, include_research: false, exclude_held: false, include_attributed: false, legs: Legs::Hybrid, vec_weight: VEC_WEIGHT, natural_lex_weight: NATURAL_LEX_WEIGHT, loose_weight: LOOSE_WEIGHT, rerank_weight: RERANK_WEIGHT, rerank_top: RERANK_TOP, rerank_windows: RERANK_WINDOWS, rerank_chars: RERANK_CHARS, rerank_floor: None, bundle: None, no_bundles: false, include_staged: false, include_episodes: false, about: false, kinds: None, max_episodes: None, today: None, xenia: XeniaView::Off, zones: None, summary_target: SummaryTarget::Bibliography, paths: None, project: None, source_types: None, exclude_paths: None, findings: FindingsView::All, shared: None, provisional: ProvisionalView::Off, automatic: false, ranking: Ranking::default() }
+        SearchOpts { role: None, limit: 10, cap: SEARCH_CAP, include_untrusted: false, include_held: false, include_research: false, include_layer: false, exclude_held: false, include_attributed: false, legs: Legs::Hybrid, vec_weight: VEC_WEIGHT, natural_lex_weight: NATURAL_LEX_WEIGHT, loose_weight: LOOSE_WEIGHT, rerank_weight: RERANK_WEIGHT, rerank_top: RERANK_TOP, rerank_windows: RERANK_WINDOWS, rerank_chars: RERANK_CHARS, rerank_floor: None, bundle: None, no_bundles: false, include_staged: false, include_episodes: false, about: false, kinds: None, max_episodes: None, today: None, xenia: XeniaView::Off, zones: None, summary_target: SummaryTarget::Bibliography, paths: None, project: None, source_types: None, exclude_paths: None, findings: FindingsView::All, shared: None, provisional: ProvisionalView::Off, automatic: false, ranking: Ranking::default() }
     }
 }
 

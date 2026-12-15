@@ -698,7 +698,7 @@ pub fn layer_count_line(ws_dir: &Path, mission_dir: &Path, role: &str) -> Option
     let (_, files) = role_layer(ws_dir, mission_dir, role)?;
     let all: Vec<&SourceFile> = files.iter().collect();
     Some(format!(
-        "Project layer: {} file(s) of this mission's project are not shown in this span: {}. Project files are untrusted, so a span with tools is not given their text; a read-only span is, labelled. They are not yet returned by kb_search.",
+        "Project layer: {} file(s) of this mission's project are not shown in this span: {}. Project files are untrusted, so a span with tools is not given their text; a read-only span is, labelled. kb_search finds them by pointer.",
         all.len(),
         counted(&all)
     ))
@@ -924,7 +924,7 @@ mod tests {
         assert!(text.contains("alpha convention") && text.contains("alpha convention lesson"));
         assert!(!text.contains("bravo") && !text.contains("auditor") && !text.contains("staged"));
         assert!(prompt_layer(&f.ws, &mission("mb", Some(B)), "builder").unwrap().contains("bravo convention"));
-        assert_eq!(layer_count_line(&f.ws, &mission("ma", Some(A)), "builder").as_deref(), Some("Project layer: 2 file(s) of this mission's project are not shown in this span: context 1 (L0), memory 1 (L0). Project files are untrusted, so a span with tools is not given their text; a read-only span is, labelled. They are not yet returned by kb_search."));
+        assert_eq!(layer_count_line(&f.ws, &mission("ma", Some(A)), "builder").as_deref(), Some("Project layer: 2 file(s) of this mission's project are not shown in this span: context 1 (L0), memory 1 (L0). Project files are untrusted, so a span with tools is not given their text; a read-only span is, labelled. kb_search finds them by pointer."));
         assert_eq!(prompt_layer(&f.ws, &mission("none", None), "builder"), None, "a mission without scope loads nothing extra");
         assert_eq!(layer_count_line(&f.ws, &mission("none", None), "builder"), None);
         let unregistered = format!("{}ccc", &C[..29]);

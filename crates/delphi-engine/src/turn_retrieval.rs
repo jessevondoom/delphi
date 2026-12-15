@@ -179,6 +179,14 @@ fn plain_date(d: Option<String>) -> String {
     d.filter(|d| d.len() == 10 && d.chars().enumerate().all(|(i, c)| if i == 4 || i == 7 { c == '-' } else { c.is_ascii_digit() })).unwrap_or_else(|| "undated".into())
 }
 
+/// R3: a Delphi-written pointer to `h`, in Delphi's own words only: an id, the store, the tier, the day the index recorded and the
+/// size it measured, never the document's name, title or text. Also `kb_search`'s for a span with tools (§24.8 P0-1).
+pub fn pointer_line(reader: Option<&crate::kb::Kb>, h: &Hit) -> String {
+    let date = plain_date(reader.and_then(|k| k.document_date(&h.rel_path)));
+    let size = reader.and_then(|k| k.chunk_content(&h.rel_path, h.start_line)).map_or(0, |(_, t)| t.chars().count());
+    format!("- {} · store {} · tier {} · {} · {} characters · text not included (below the acting threshold)\n", delphi_id(&h.rel_path), h.zone, tier_of(&h.source_type).as_str(), date, size)
+}
+
 /// Retrieve for one chat turn (see the module). `None` when there is nothing to do: no query, no room, no index, or nothing found.
 /// `started` is when the caller started waiting; a phase that would begin with less than [`FALLBACK_ROOM`] left of
 /// [`TURN_DEADLINE`] is not begun, and a search's hybrid part waits at most the time left less [`FALLBACK_ROOM`].
@@ -252,10 +260,7 @@ pub fn turn(home: &Path, db: &Path, mission: &str, prompt: &str, role: &str, bud
             let body: String = full.split_whitespace().collect::<Vec<_>>().join(" ");
             format!("- {} [{}{}]: {body}\n", h.pointer, h.shown_label(), h.project.as_deref().map(|p| format!(", project {p}")).unwrap_or_default())
         } else {
-            // R3: Delphi's own words only: an id, the store, the tier, the day the index recorded, the size it measured.
-            let date = plain_date(reader.as_ref().and_then(|k| k.document_date(&h.rel_path)));
-            let size = reader.as_ref().and_then(|k| k.chunk_content(&h.rel_path, h.start_line)).map_or(0, |(_, t)| t.chars().count());
-            format!("- {} · store {} · tier {} · {} · {} characters · text not included (below the acting threshold)\n", delphi_id(&h.rel_path), h.zone, tier_of(&h.source_type).as_str(), date, size)
+            pointer_line(reader.as_ref(), h)
         };
         let n = line.chars().count();
         if used + n > room {
