@@ -583,6 +583,8 @@ None of these reads leaves a committed record (`specs/153` slice R1). The two ge
 4. While an input method is composing (Japanese, Chinese, Korean and others), Enter confirms the composition and never sends.
 5. The composer shows a quiet hint under the box: "Enter to send · Shift+Enter for a new line".
 
+**What it changes in a test.** `app/test/at_complete.test.tsx` asserts that Enter with the `@` list closed is the text box's own. No spec states that; the test is changed to rules 1 and 2. Tab, the arrow keys and Escape keep passing through.
+
 Other text boxes in the app (notes, card answers, the Council question) keep their current behaviour. This is app layout and input only: it changes no grant, refusal or protocol.
 
 **Acceptance.** A test in `app/test/` covers each of rules 1 to 4: Enter sends once; Enter with `Send` disabled neither sends nor adds a line; Shift+Enter and Option+Enter add a line; Enter with the `@` list open picks; Enter during composition does neither.
