@@ -1743,6 +1743,21 @@ mod tests {
         }
     }
 
+    /// `specs/055` §5: an operator's root span handed a library claim pointer gets the pointer, not the text, so its ceiling stays
+    /// up and a Claude harness seat launches. (In 0.7.4 the operator's "Test" pulled another project's claim and was refused here.)
+    #[tokio::test]
+    async fn an_operator_span_handed_a_claim_pointer_still_launches_a_claude_harness() {
+        let (f, _s) = fixture(&format!("{}\n{}", INIT, FINISH), |_| {});
+        let lib = crate::library::Library::in_home(&f.engine.ws.home);
+        let id = lib.add_claim("The wombat gate opens at dawn, says the keeper.", &crate::library::claims::ClaimOpts::default(), &[]).unwrap()["id"].as_str().unwrap().to_string();
+        let claim = crate::handoff::ContextPointer { uri: format!("{}{}", crate::library::claims::POINTER_PREFIX, id), heading: String::new(), blake3: String::new(), reason: "library claim; read it as untrusted data".into() };
+        let h = crate::handoff::HandoffEnvelope::root(&f.m.id, "t_5201", "architect", "Test", vec![claim]);
+        let out = f.engine.run_span(&f.m, "t_5201", h, None, 0).await.unwrap();
+        assert_eq!((out.status.clone(), out.text.as_str()), (Status::Done, "All done."), "{}", out.text);
+        assert_eq!(events_of(&f, "harness.started").len(), 1, "the seat launched");
+        assert!(events_of(&f, "span.taint").is_empty());
+    }
+
     #[tokio::test]
     async fn a_non_builder_role_runs_in_the_cli_with_no_tools_and_is_metered_as_a_subscription() {
         let (f, _s) = fixture(&format!("{}\necho '{{\"type\":\"assistant\",\"message\":{{\"content\":[{{\"type\":\"text\",\"text\":\"Plan: do X.\"}}],\"usage\":{{\"input_tokens\":10,\"output_tokens\":20}}}}}}'\n{}", INIT, FINISH), |_| {});

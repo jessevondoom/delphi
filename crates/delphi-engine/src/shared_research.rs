@@ -1185,7 +1185,7 @@ mod tests {
 
     /// End to end through the engine: a task of a mission scoped to B, and one of a mission in no project (the operator,
     /// 2026-11-15: "a session with no project should get full shared research"), is given A's internal-source claim by its start
-    /// passages, the claim pull and its agent's `kb_search`, and THAT TASK is marked on its own key (`specs/115` §11 item 2), its first
+    /// passages, the claim pull (a pointer only, `specs/055` §5) and its agent's `kb_search`, and THAT TASK is marked on its own key (`specs/115` §11 item 2), its first
     /// read logged with its reader; the mission's own key is not. A later task of the mission that is handed the first one's replies in
     /// the conversation takes the same entry (reader `conversation`); a task woken by an operator's timer, handed neither the claim
     /// nor the conversation, is not held. Under the setting `project` the mission in no project is given none of it and is not marked.
@@ -1225,7 +1225,10 @@ mod tests {
             if sharing == "workspace" {
                 assert_eq!(marks.len(), 1, "one entry, one first read ({scoped}): {marks:?}");
                 assert_eq!((marks[0].payload["key"].as_str(), marks[0].payload["entry"].as_str()), (Some(key.as_str()), Some(format!("shared-claim/{theirs}").as_str())));
-                assert!(["span_start", "claim_open"].contains(&marks[0].payload["reader"].as_str().unwrap()), "marked before the first turn: {:?}", marks[0].payload);
+                // `specs/055` §5: the claim pull hands this read-write task a pointer with no text, so it is not marked for it
+                // (`claim_open` marks a read-only span that opens the claim); the task is marked by the first reader that gives it
+                // the text, here its agent's `kb_search`, before that text reaches the model.
+                assert!(["span_start", "kb_search"].contains(&marks[0].payload["reader"].as_str().unwrap()), "marked by the first reader of the text: {:?}", marks[0].payload);
                 assert!(crate::private_read::live(&ws).iter().any(|(k, e, _)| *k == key && e.contains(&format!("shared-claim/{theirs}"))));
                 assert!(told.contains(&theirs) && told.contains("alpha"), "the task was given A's claim: {told}");
                 assert!(held(&out.task_id), "the task handed the claim is held");
