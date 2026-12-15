@@ -903,3 +903,20 @@ Decided by the operator on 2026-12-15 ("yes to both of your recommendations and 
 - **OD-4:** yes, as §24.10 item 1 says.
 - **OD-5:** yes, as §24.10 item 2 says.
 
+
+### 24.12 Erratum 058-A12-E1: S1 stops the paste only where it causes refusals (2026-12-15)
+
+**Approved by the operator, 2026-12-15, verbatim:** "follow your S1 recommendation but leave open the idea of expansion a la S3 as a later option."
+
+**What the build found.** The builder of A12-S1 read the code before writing any and stopped. §24.8 P2-1(b) asks that layer files "stay findable through `kb_search`", but they never were:
+- `memory/agents/<role>/` is not indexed (`kb::project_sources`);
+- the layer's `context/` and `knowledge/` are indexed at `external_untrusted`, but `kb_search` filters them out (`allowed_sql`).
+
+The paste is the only way they reach an agent today. Removing it from every span would take that context away from read-only spans, which receive it now without being refused.
+
+**Changed rule for A12-S1 (replaces R1 for this slice):**
+1. A span that holds any tool, or runs a harness with tools, gets no layer text and is not lowered on the layer's account. It gets one Delphi-written line giving how many project files exist, by store and tier only (§24.8 P2-1(a)).
+2. A read-only span keeps the layer as today, as labelled data at its folder's tier. This is the pattern of the claim fix in #1235 and of R4.
+3. §24.8 P2-1(b) is narrowed: the test shows that the layer's `context/` and `knowledge/` are still indexed, and that the count line is present whenever files exist. Findability by pointer, and indexing of `memory/agents/<role>/`, move to A12-S3.
+
+**Left open (the operator's words):** expansion in the manner of S3, where ranked, pointer-based retrieval replaces the paste for read-only spans as well. That is a later option, decided when S3 is built. It is not part of S1.
