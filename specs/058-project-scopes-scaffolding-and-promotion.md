@@ -920,3 +920,26 @@ The paste is the only way they reach an agent today. Removing it from every span
 3. §24.8 P2-1(b) is narrowed: the test shows that the layer's `context/` and `knowledge/` are still indexed, and that the count line is present whenever files exist. Findability by pointer, and indexing of `memory/agents/<role>/`, move to A12-S3.
 
 **Left open (the operator's words):** expansion in the manner of S3, where ranked, pointer-based retrieval replaces the paste for read-only spans as well. That is a later option, decided when S3 is built. It is not part of S1.
+
+### 24.13 Erratum 058-A12-E2: the chat turn goes talk-only when it needs untrusted text; read-time refusal only where Delphi cannot see (2026-12-15)
+
+**Approved by the operator, 2026-12-15, verbatim:** "B is approved for chat, and your recommendation aobut tool use is directionally correct but i'd want to ensure access to delphi-owned tools even in native CLIs. if we see all we don't lose trust. that allows us to make alternative tools for specific actions if we run into friction"
+
+**What the build found.** S5's builder stopped twice before pushing:
+- R4 as written would take the orchestrator's own chat tools away: settings by prompt, timers, system inspection, raised decisions, research requests, and opening a Council. No other role holds them.
+- P0-1 as written (read-time refusal in "a span that holds any tool") would end spec 145's tainted-span model. It would also remove reading untrusted project files, held research text, the strategist's citation checks, the distill step and host-raised spec 062 tasks.
+
+**Changed rule 1 (replaces R4's "the orchestrator's turn is talk-only"):**
+1. The orchestrator's attended chat turn runs as an acting span with its own tools, as before A12. Text below the acting threshold reaches it only as Delphi-written pointers (R3, S4).
+2. When the turn needs that text, Delphi starts the talk-only process of R4: fresh, with no tools, under §24.9's carrier rules. That process reads the passages. What it wants done becomes a dispatch under R5 (card, `Proceed? [Y/n]`, or the operator's verbatim words).
+3. The process that holds tools never receives text below the threshold.
+
+**Changed rule 2 (replaces P0-1's scope):**
+1. **Delphi-owned tools stay available in every span, native CLIs included.** A read through a Delphi tool is seen by Delphi. When it returns text below the threshold, it does not refuse: it taints the span as spec 145 says (lower ceiling, marked writes, network cut, cards for what the lowered ceiling does not allow).
+2. **A native CLI's own tools in a tainted span** are gated by Delphi's `PreToolUse` hook (`bridge.rs`, spec 020 §8.3). From the taint onward, the hook answers each native call at the span's lowered ceiling: a write, a shell command or network access above that ceiling is denied or carded.
+3. **Read-time refusal (pointers, not text) applies only where Delphi cannot see or gate:**
+   - a native CLI read of text below the threshold on a carrier whose hook is not installed or not proven;
+   - text arriving by any path that bypasses Delphi's tools and hook.
+4. Where an action causes friction under these rules, the remedy is a Delphi-owned tool for that action, which Delphi can see and gate. Not an exemption.
+
+**Unchanged:** R3, R5, R6, R7, §24.9 and §24.10 still hold. AC-A12-n tests for R4 and P0-1 follow these rules instead.
