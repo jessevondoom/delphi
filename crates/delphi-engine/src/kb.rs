@@ -44,6 +44,14 @@ pub const EMBED_FORMAT: &str = "1";
 const EMBED_BATCH: usize = 16;
 /// How many nearest windows the vector ranking looks at before duplicates and visibility are applied.
 const VEC_CANDIDATES: usize = 120;
+/// How many candidates each keyword ranking (identifiers, prose, and chunks defining a queried identifier) gives the fusion
+/// (`specs/004` §7, amendment 004-A5). At 50 a large addition to the index pushed a passage just past the cut through BM25's
+/// corpus statistics alone, and it lost that ranking's whole share; at 200 the repository set's ranks have converged.
+pub const LEX_CANDIDATES: usize = 200;
+/// The three keyword rankings of `specs/004` §3.4, as `(FTS table, bm25 column weights)`: each goes through [`Kb::ranked`].
+const RANK_IDENT: (&str, &str) = ("kb_fts_ident", ", 2.0, 5.0, 10.0");
+const RANK_PROSE: (&str, &str) = ("kb_fts_prose", ", 1.0");
+const RANK_DEFINED: (&str, &str) = ("kb_fts_ident", ", 0.0, 0.0, 1.0");
 /// The most results a search returns unless `SearchOpts::cap` says otherwise (`specs/140` §2.2 item 4).
 pub const SEARCH_CAP: usize = 10;
 /// Default weight of the vector ranking in the fusion (`specs/004` §3.4); each lexical ranking weighs 1.0, definitions 2.0.
@@ -2175,15 +2183,18 @@ fn match_terms(q: &str) -> Vec<String> {
 }
 
 impl Kb {
-    fn ranked(&self, table: &str, weights: &str, expr: &str, allowed: &str) -> Result<Vec<i64>, KbError> {
+    /// One keyword ranking: the best [`LEX_CANDIDATES`] chunks matching `expr` that `allowed` admits (`specs/004` §7). The filter is
+    /// parenthesised, so an `OR` inside it cannot reach past the `MATCH`, and it applies before the limit; equal scores are ordered by
+    /// row id, so a ranking is the same on every run.
+    fn ranked(&self, (table, weights): (&str, &str), expr: &str, allowed: &str) -> Result<Vec<i64>, KbError> {
         let sql = format!(
-            "SELECT t.rowid FROM {t} t JOIN kb_chunks c ON c.chunk_id = t.rowid JOIN kb_documents d ON d.doc_id = c.doc_id WHERE {t} MATCH ?1 AND {allowed} ORDER BY bm25({t}{w}) LIMIT 50",
+            "SELECT t.rowid FROM {t} t JOIN kb_chunks c ON c.chunk_id = t.rowid JOIN kb_documents d ON d.doc_id = c.doc_id WHERE {t} MATCH ?1 AND ({allowed}) ORDER BY bm25({t}{w}), t.rowid LIMIT ?2",
             t = table,
             w = weights,
             allowed = allowed
         );
         let mut st = self.conn.prepare(&sql)?;
-        let rows = st.query_map([expr], |r| r.get::<_, i64>(0))?;
+        let rows = st.query_map(params![expr, LEX_CANDIDATES as i64], |r| r.get::<_, i64>(0))?;
         Ok(rows.flatten().collect())
     }
 
@@ -2254,8 +2265,8 @@ impl Kb {
             let (mut factor, mut loose) = (if is_natural_question(query) { opts.natural_lex_weight } else { 1.0 }, false);
             for joiner in [" AND ", " OR "] {
                 let expr = terms.join(joiner);
-                ident = self.ranked("kb_fts_ident", ", 2.0, 5.0, 10.0", &expr, &allowed)?;
-                prose = self.ranked("kb_fts_prose", ", 1.0", &expr, &allowed)?;
+                ident = self.ranked(RANK_IDENT, &expr, &allowed)?;
+                prose = self.ranked(RANK_PROSE, &expr, &allowed)?;
                 if !ident.is_empty() || !prose.is_empty() {
                     break;
                 }
@@ -2270,7 +2281,7 @@ impl Kb {
             }
             // Chunks that *define* a queried identifier (a line opening with it) get a third, double-weight ranking.
             let defs: Vec<String> = terms.iter().map(|t| format!("\"def:{}\"", t.trim_matches('"'))).collect();
-            let defined = self.ranked("kb_fts_ident", ", 0.0, 0.0, 1.0", &defs.join(" OR "), &allowed)?;
+            let defined = self.ranked(RANK_DEFINED, &defs.join(" OR "), &allowed)?;
             for (r, id) in defined.iter().enumerate() {
                 *score.entry(*id).or_default() += 2.0 / (RRF_K + r as f64 + 1.0);
             }
@@ -3771,6 +3782,7 @@ pub fn run(home: &Path, ws: &Path, args: &[String]) -> i32 {
 
 #[cfg(test)]
 mod tests {
+
     use super::*;
 
     /// `specs/141` §2.2: `delphi kb index` labels the rows it writes, as the daemon's `refresh` does. Before, its rows had no marks,
@@ -3821,6 +3833,79 @@ mod tests {
         assert!(!baseline_falls(&file_of(&now), "lexical", &lowered).is_empty(), "a fall of 0.05 fails the baseline");
         assert!(baseline_falls(&file_of(&now), "lexical", &Recall { ndcg10: now.ndcg10 - 0.01, ..now }).is_empty(), "a fall inside the slack holds");
         assert!(baseline_falls(&file_of(&lowered), "lexical", &lowered).is_empty(), "and passes once the file holds its numbers");
+    }
+
+    /// `n` notes that each open a line with `harbour_gate` (so each defines it) and mention it again; note `i` mentions it `i + 1`
+    /// more times, so the three keyword rankings order the notes differently.
+    fn harbour(n: usize) -> Kb {
+        let mut kb = Kb::open_in_memory().unwrap();
+        for i in 0..n {
+            let body = format!("# Note {i}\n\nharbour_gate opens the note.\n\n{}\n", vec!["the harbour_gate again"; i + 1].join(" "));
+            kb.upsert(&format!("notes/n{i:03}.md"), "missions", &body, "t").unwrap();
+        }
+        kb
+    }
+
+    /// The three keyword rankings of `specs/004` §3.4 with the expression `search` gives each for the query `harbour_gate`.
+    const HARBOUR_RANKINGS: [((&str, &str), &str); 3] = [(RANK_IDENT, "\"harbour_gate\""), (RANK_PROSE, "\"harbour_gate\""), (RANK_DEFINED, "\"def:harbour_gate\"")];
+
+    /// spec 004 AC-A5-1: each keyword ranking (identifiers, prose, defining chunks) gives the fusion `LEX_CANDIDATES` = 200
+    /// candidates, not 50.
+    #[test]
+    fn each_keyword_ranking_gives_the_fusion_two_hundred_candidates() {
+        assert_eq!(LEX_CANDIDATES, 200);
+        let kb = harbour(LEX_CANDIDATES + 30);
+        let allowed = allowed_sql(&SearchOpts { include_untrusted: true, ..SearchOpts::default() });
+        for (rank, expr) in HARBOUR_RANKINGS {
+            assert_eq!(kb.ranked(rank, expr, &allowed).unwrap().len(), LEX_CANDIDATES, "{rank:?} gives {LEX_CANDIDATES} candidates");
+        }
+    }
+
+    /// spec 004 AC-A5-3: a chunk ranked between 51st and 200th in each of the three keyword rankings keeps each ranking's share of
+    /// its fused score (at a depth of 50 it had none of them).
+    #[test]
+    fn a_chunk_ranked_past_fifty_keeps_each_keyword_rankings_share_of_its_score() {
+        let kb = harbour(LEX_CANDIDATES + 30);
+        let opts = SearchOpts { legs: Legs::LexicalOnly, include_untrusted: true, limit: 1000, cap: 1000, ..SearchOpts::default() };
+        let allowed = allowed_sql(&opts);
+        let ranks: Vec<(f64, Vec<i64>)> = HARBOUR_RANKINGS.iter().map(|(rank, expr)| (if *rank == RANK_DEFINED { 2.0 } else { 1.0 }, kb.ranked(*rank, expr, &allowed).unwrap())).collect();
+        let place = |v: &[i64], id: i64| v.iter().position(|x| *x == id);
+        let deep = |id: i64| ranks.iter().all(|(_, v)| place(v, id).is_some_and(|p| (50..LEX_CANDIDATES).contains(&p)));
+        let id = *ranks[0].1.iter().find(|id| deep(**id)).expect("a chunk ranked 51st to 200th in all three rankings");
+        let want: f64 = ranks.iter().map(|(w, v)| w / (RRF_K + place(v, id).unwrap() as f64 + 1.0)).sum();
+        let rel: String = kb.conn.query_row("SELECT rel_path FROM kb_chunks WHERE chunk_id = ?1", [id], |r| r.get(0)).unwrap();
+        let hits = kb.search("harbour_gate", &opts).unwrap();
+        let got = hits.iter().find(|h| h.rel_path == rel).expect("the chunk is found").score;
+        assert!((got - want).abs() < 1e-12, "{rel}: fused score {got}, the three rankings' shares sum to {want}");
+    }
+
+    /// spec 004 §7.7 item 5: the visibility filter is parenthesised, so an `OR` inside it cannot admit a chunk the `MATCH` did not.
+    #[test]
+    fn an_or_inside_the_filter_cannot_widen_a_keyword_ranking() {
+        let mut kb = harbour(3);
+        kb.upsert("library/other.md", "library", "# Other\n\nNothing about gates here.\n", "t").unwrap();
+        for (rank, expr) in HARBOUR_RANKINGS {
+            assert_eq!(kb.ranked(rank, expr, "d.zone = 'nowhere' OR 1 = 1").unwrap().len(), 3, "{rank:?}: only the three matching chunks");
+            assert!(kb.ranked(rank, expr, "d.zone = 'nowhere' OR d.zone = 'library'").unwrap().is_empty(), "{rank:?}: the filter still narrows");
+        }
+        assert!(allowed_sql(&SearchOpts { include_held: true, ..SearchOpts::default() }).contains(" OR "), "search's own filters hold an OR");
+    }
+
+    /// spec 004 §7.7 item 7: chunks with equal keyword scores are ordered by row id, the same on every run.
+    #[test]
+    fn equal_keyword_scores_are_ordered_by_row_id_on_every_run() {
+        let mut kb = Kb::open_in_memory().unwrap();
+        for i in (0..12).rev() {
+            kb.upsert(&format!("notes/t{i:02}.md"), "missions", "# Same\n\nharbour_gate opens the note.\n", "t").unwrap();
+        }
+        let allowed = allowed_sql(&SearchOpts { include_untrusted: true, ..SearchOpts::default() });
+        for (rank, expr) in HARBOUR_RANKINGS {
+            let first = kb.ranked(rank, expr, &allowed).unwrap();
+            let mut by_id = first.clone();
+            by_id.sort();
+            assert_eq!((first.len(), &first), (12, &by_id), "{rank:?}: ties in row-id order");
+            assert_eq!(kb.ranked(rank, expr, &allowed).unwrap(), first, "{rank:?}: the same order again");
+        }
     }
 
     /// `delphi doctor` states the knowledge base's size by zone (`specs/098` §7.5 item 9): nothing before an index exists, then a count per zone.
