@@ -377,3 +377,16 @@ test('spec 138b AC-4 the frames are replaced by the finished reply, late frames 
   inertBridge(raw).subscribe({ event: () => {}, conn: () => {}, resync: () => {}, frame: (f, from) => { got = [f, from]; } });
   assert.deepEqual(got, [{ spans: { n_1: { text: 'x' } } }, 'abc']);
 });
+
+test('spec 151 §13 (151-A5) Enter sends, Shift+Enter or Option+Enter adds a line, the @ list and an input method keep their Enter', async () => {
+  const { enterAction, ENTER_HINT } = await import('../src/work.ts');
+  assert.equal(enterAction({ key: 'Enter' }, true), 'send', 'rule 1: Enter sends when Send is enabled');
+  assert.equal(enterAction({ key: 'Enter' }, false), 'none', 'rule 1: Enter with Send disabled neither sends nor adds a line');
+  assert.equal(enterAction({ key: 'Enter', shiftKey: true }, true), 'newline', 'rule 2: Shift+Enter adds a line');
+  assert.equal(enterAction({ key: 'Enter', altKey: true }, true), 'newline', 'rule 2: Option+Enter adds a line');
+  assert.equal(enterAction({ key: 'Enter', defaultPrevented: true }, true), 'pass', 'rule 3: the @ list picked on Enter');
+  assert.equal(enterAction({ key: 'Enter', isComposing: true }, true), 'pass', 'rule 4: composition confirms, never sends');
+  assert.equal(enterAction({ key: 'Enter', keyCode: 229 }, true), 'pass', 'rule 4: composition (keyCode 229)');
+  assert.equal(enterAction({ key: 'a' }, true), 'pass');
+  assert.ok(draw(state([])).includes(ENTER_HINT), 'rule 5: the hint shows under the box');
+});
