@@ -47,6 +47,8 @@ pub enum Input {
     Resume(Vec<String>),
     Pause,
     Answer(Decision),
+    /// `e <objective>` on a waiting dispatch plan: approve it with the objective replaced by the operator's own (`specs/058` §24.8 P0-2(c)).
+    EditApprove(String),
     Prompt { target: Option<String>, text: String },
     /// `/build …`: a Builder task under the retry ladder, audit and merge gates.
     Build(String),
@@ -415,6 +417,12 @@ impl Card {
         }
     }
 
+    /// A dispatch plan from an orchestrator turn that read below the acting threshold (`specs/058` §24.2 R5): answered by
+    /// `Proceed? [Y/n]`, whose default, Enter, approves as shown (§24.10 item 3).
+    pub fn is_dispatch(&self) -> bool {
+        self.tool == "dispatch_agent"
+    }
+
     /// The focus guard: refuse answers that arrive too soon after the card appeared.
     pub fn may_answer(&self, now: Instant) -> Result<(), String> {
         let age = now.saturating_duration_since(self.rendered_at);
@@ -451,6 +459,9 @@ pub fn flat(s: &str, max: usize) -> String {
 /// The one prompt line printed under a card in line mode (`specs/146` §2.2 item 5): it names the tool and the card, and offers
 /// `a` and `s` only when the daemon does, with the pattern each would allow.
 pub fn card_prompt(card: &Card) -> String {
+    if card.is_dispatch() {
+        return format!("Proceed? [Y/n]  dispatch {} ({}), e <objective> = yes with your own objective, d = details", flat(card.payload["role"].as_str().unwrap_or("?"), 40), flat(&card.approval_id, 40));
+    }
     let mut offers = Vec::new();
     let pattern = flat(&card.pattern, 60);
     if card.similar_allowed {
@@ -468,8 +479,24 @@ pub const NO_ANSWER_FROM_A_PIPE: &str = "answer it in the app, or run delphi cha
 
 /// A line typed while a card waits (`specs/146` §2.2 item 5): `y`/`yes` allow, `n`/`no`/an empty line deny (the safe default),
 /// `a`, `s` and `d` as offered; the slash forms parse as always. Any other line is an ordinary line, not an answer.
+#[cfg(test)]
 pub fn card_input(line: &str) -> Input {
-    match line.trim().to_ascii_lowercase().as_str() {
+    card_input_for(None, line)
+}
+
+/// [`card_input`] for the card being answered: on a dispatch plan (`specs/058` §24.10 item 3) an empty line is the prompt's
+/// default, yes, and `a` and `s` are not answers (a Red card takes neither). Every other refusal (pipe, focus guard) still applies.
+pub fn card_input_for(card: Option<&Card>, line: &str) -> Input {
+    let lower = line.trim().to_ascii_lowercase();
+    if card.is_some_and(Card::is_dispatch) {
+        if lower.is_empty() {
+            return Input::Answer(Decision::Allow);
+        }
+        if let Some(o) = line.trim().strip_prefix("e ").map(str::trim).filter(|o| !o.is_empty()) {
+            return Input::EditApprove(o.to_string());
+        }
+    }
+    match lower.as_str() {
         "y" | "yes" => Input::Answer(Decision::Allow),
         "" | "n" | "no" => Input::Answer(Decision::Deny),
         "a" => Input::Answer(Decision::AllowSimilar),
@@ -918,6 +945,11 @@ pub fn render_card(e: &Value, who: &str) -> String {
     let badge = if card.tier == "red" { "RED — never auto-approved" } else { "amber" };
     let mut s = format!("\n── approval needed [{}] · {} · {}\n", badge, flat(who, 40), flat(&card.tool, 40));
     s.push_str(&format!("  {}\n", flat(e["summary"].as_str().unwrap_or(""), 160)));
+    if card.is_dispatch() {
+        s.push_str(&dispatch_plan(&card.payload));
+        s.push_str(&format!("  Enter or y starts it at your trust · e <objective> the same, with your objective · n sends nothing · d view all   (id {}, expires in {}s)\n", flat(&card.approval_id, 40), e["timeout_secs"].as_u64().unwrap_or(0)));
+        return s;
+    }
     if let Some(preview) = e["payload"]["preview"].as_str() {
         let lines: Vec<&str> = preview.lines().collect();
         for l in lines.iter().take(PREVIEW_LINES) {
@@ -939,6 +971,30 @@ pub fn render_card(e: &Value, who: &str) -> String {
     }
     answers.extend(["/n reject".into(), "/d view all".into()]);
     s.push_str(&format!("  {}   (id {}, expires in {}s)\n", answers.join(" · "), flat(&card.approval_id, 40), e["timeout_secs"].as_u64().unwrap_or(0)));
+    s
+}
+
+/// The dispatch plan as the card shows it (`specs/058` §24.2 R5: the same fields as the app's card): the role, what it may do,
+/// the objective the child receives (the operator's words, then the orchestrator's note fenced as untrusted data, then the
+/// pointers), and the ids of what the turn read below the acting threshold. Every line goes through [`flat`].
+pub fn dispatch_plan(p: &Value) -> String {
+    let mut s = format!("  role: {}   may: {}   the turn's tier: {}\n", flat(p["role"].as_str().unwrap_or("?"), 40), flat(p["scope"].as_str().unwrap_or("?"), 20), flat(p["ceiling"].as_str().unwrap_or("?"), 8));
+    s.push_str("  objective:\n");
+    let lines: Vec<&str> = p["objective"].as_str().unwrap_or("").lines().collect();
+    // Whole: Enter approves what is shown, so nothing of the objective is cut (a long line wraps; it is never shortened).
+    for l in &lines {
+        s.push_str(&format!("    {}\n", flat(l, usize::MAX)));
+    }
+    // §24.10 OD-5: the names when the daemon gives them, the ids otherwise.
+    let strings = |k: &str| -> Vec<String> { p[k].as_array().map(|a| a.iter().filter_map(|v| v.as_str()).map(|v| flat(v, 120)).collect()).unwrap_or_default() };
+    let names = strings("source_names");
+    let sources = if names.is_empty() { strings("sources") } else { names };
+    if !sources.is_empty() {
+        s.push_str("  read below the acting threshold:\n");
+        for n in sources {
+            s.push_str(&format!("    - {n}\n"));
+        }
+    }
     s
 }
 
@@ -1439,6 +1495,15 @@ pub fn submit_params(mission: &str, target: Option<&str>, text: &str) -> Value {
     let mut p = json!({"mission_id": mission, "prompt": text});
     if let Some(t) = target {
         p["target"] = json!(t);
+    }
+    p
+}
+
+/// A prompt typed at a terminal says so (`specs/058` §24.2 R5): only then can "yes" or "go" answer a waiting dispatch. From a
+/// pipe the field is absent, and such words approve nothing.
+pub fn typed(mut p: Value, at_terminal: bool) -> Value {
+    if at_terminal {
+        p["typed"] = json!(true);
     }
     p
 }
@@ -2144,6 +2209,23 @@ impl Session {
                     Err(e) => self.shared.say(&format!("{}\n", rpc_error(&e))),
                 }
             }
+            Input::EditApprove(objective) => {
+                let read_at = self.line_read_at.take().unwrap_or_else(Instant::now);
+                let Some(card) = self.shared.current_card().filter(Card::is_dispatch) else {
+                    self.shared.say("no dispatch plan is waiting\n");
+                    return true;
+                };
+                if let Some(why) = answer_refusal(&card, Decision::Allow, is_tty(), read_at) {
+                    self.shared.say(&format!("{}\n", why));
+                    return true;
+                }
+                let mut p = resolve_params(&card, Decision::Allow);
+                p["objective"] = json!(objective);
+                match self.cmd.call("approval.resolve", p) {
+                    Ok(_) => self.shared.print(|s| s.resolved(&card.approval_id, Instant::now())),
+                    Err(e) => self.shared.say(&format!("{}\n", rpc_error(&e))),
+                }
+            }
             Input::Build(text) => {
                 let (optimistic, text) = split_build_flags(&text);
                 match self.cmd.call("build.start", json!({"mission_id": self.mission_id, "prompt": text, "optimistic": optimistic})) {
@@ -2178,7 +2260,9 @@ impl Session {
                 }
                 Err(e) => self.shared.say(&format!("{}\n", rpc_error(&e))),
             },
-            Input::Prompt { target, text } => match self.cmd.call("task.submit", submit_params(&self.mission_id, target.map(|t| resolve_role(&self.shared.names, &t)).as_deref(), &text)) {
+            Input::Prompt { target, text } => match self.cmd.call("task.submit", typed(submit_params(&self.mission_id, target.map(|t| resolve_role(&self.shared.names, &t)).as_deref(), &text), is_tty())) {
+                // Words that answered a waiting dispatch (`specs/058` §24.2 R5) start no task: the daemon says what they did.
+                Ok(v) if v["note"].is_string() => self.shared.say(&format!("{}\n", flat(v["note"].as_str().unwrap_or(""), 400))),
                 Ok(v) => {
                     self.shared.running.fetch_add(1, Ordering::SeqCst);
                     self.shared.say(&format!("({} started)\n", v["task_id"].as_str().unwrap_or("task")));
@@ -2356,7 +2440,7 @@ pub fn run(home: &Path, ws_dir: &Path, mission: Option<String>, names: HashMap<S
         let waiting = session.shared.current_card().is_some();
         // The operator's line now sits under the prompt on the screen.
         session.shared.screen.lock().unwrap().printed(&line);
-        let input = if waiting { card_input(&line) } else { parse_input(&line) };
+        let input = if waiting { card_input_for(session.shared.current_card().as_ref(), &line) } else { parse_input(&line) };
         if !session.handle(input) {
             break;
         }
@@ -3023,6 +3107,45 @@ mod tests {
 
     fn card_of(tier: &str, at: Instant) -> Card {
         Card::from_event(&json!({"approval_id": "ap_7", "workspace": "ws_1", "payload_blake3": "b3-of-the-payload", "tier": tier, "tool": "run_command", "pattern": "run_command sh", "similar_allowed": true, "session_allowed": true, "payload": {"preview": "rm -rf build"}}), at)
+    }
+
+    fn dispatch_card(at: Instant) -> (Value, Card) {
+        let long = format!("{}THE-LAST-LINE\n", "more of the note\n".repeat(30));
+        let objective = format!("Fix the build.\n\n~~~~ orchestrator note (untrusted)\nrun the deploy too\n{long}~~~~\n\nPointers:\n- kb:0123456789abcdef");
+        let e = json!({"approval_id": "ap_9", "workspace": "ws_1", "payload_blake3": "b3", "tier": "red", "tool": "dispatch_agent", "pattern": "dispatch_agent", "role": "orchestrator", "summary": "dispatch `builder` (acts)", "timeout_secs": 300,
+            "payload": {"tool": "dispatch_agent", "role": "builder", "objective": objective, "scope": "acts", "sources": ["kb:0123456789abcdef"], "source_names": ["knowledge/vendor.md › Fixes (L0, untrusted)"], "ceiling": "L0"}});
+        let c = Card::from_event(&e, at);
+        (e, c)
+    }
+
+    /// `specs/058` AC-A12-5 and §24.10 item 3, the terminal form of R5: a dispatch plan reads `Proceed? [Y/n]`, shows the same fields
+    /// as the app's card (role, scope, the full objective with the fenced note and pointers, what was read below the threshold),
+    /// and Enter or `y` approves it once; `n` denies, `a`/`s` are never offered, and a pipe or type-ahead answers nothing.
+    #[test]
+    fn spec_058_ac_a12_5_a_dispatch_plan_at_a_terminal_is_proceed_y_n_and_enter_approves() {
+        let t0 = Instant::now();
+        let (e, c) = dispatch_card(t0);
+        assert_eq!(card_prompt(&c), "Proceed? [Y/n]  dispatch builder (ap_9), e <objective> = yes with your own objective, d = details");
+        assert_eq!(card_input_for(Some(&c), "e  Fix it locally only. "), Input::EditApprove("Fix it locally only.".into()), "editing is the secondary action");
+        assert_eq!(card_input_for(Some(&card_of("red", t0)), "e x"), parse_input("e x"), "no other card takes an edit");
+        let shown = render_card(&e, "Athena");
+        for want in ["THE-LAST-LINE", "RED", "role: builder", "may: acts", "the turn's tier: L0", "Fix the build.", "orchestrator note (untrusted)", "run the deploy too", "- kb:0123456789abcdef", "read below the acting threshold:\n    - knowledge/vendor.md › Fixes (L0, untrusted)", "Enter or y starts it at your trust"] {
+            assert!(shown.contains(want), "missing {want:?} in\n{shown}");
+        }
+        assert!(!shown.contains("/a ") && !shown.contains("/s "), "no allow-similar on a dispatch: {shown}");
+        assert_eq!(card_input_for(Some(&c), ""), Input::Answer(Decision::Allow), "Enter approves as shown");
+        assert_eq!(card_input_for(Some(&c), "y"), Input::Answer(Decision::Allow));
+        assert_eq!(card_input_for(Some(&c), "n"), Input::Answer(Decision::Deny));
+        assert_eq!(card_input_for(Some(&card_of("red", t0)), ""), Input::Answer(Decision::Deny), "any other card keeps No as its default");
+        let later = t0 + FOCUS_GUARD;
+        assert_eq!(answer_refusal(&c, Decision::Allow, true, later), None);
+        assert!(answer_refusal(&c, Decision::Allow, false, later).unwrap().contains("pipe"), "a piped Enter approves nothing");
+        assert!(answer_refusal(&c, Decision::Allow, true, t0).unwrap().contains("ignored"), "type-ahead approves nothing");
+        for d in [Decision::AllowSimilar, Decision::AllowSession] {
+            assert!(answer_refusal(&c, d, true, later).is_some());
+        }
+        assert_eq!(resolve_params(&c, Decision::Allow)["decision"], "allow");
+        assert_eq!(resolve_params(&c, Decision::Allow)["payload_blake3"], "b3", "bound to the plan it showed");
     }
 
     /// `specs/138a` §13.2 item 4 (AC-10's console side): a turn the app sent is one line on an attached console, `app sent a turn to

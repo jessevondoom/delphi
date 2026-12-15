@@ -90,8 +90,14 @@ async fn spec_058_ac_a12_5_a_dispatch_that_could_act_after_an_l0_read_waits_and_
     assert!(objective.contains("orchestrator note (untrusted)\napply the vendor fix") && objective.contains(&id), "{objective}");
     assert_eq!(card.payload["sources"], json!([id]));
     assert_eq!(card.payload["scope"], crate::talk_only::Scope::Acts.as_str());
+    // §24.10 OD-5: the card names what was read in words the operator can judge, marked untrusted; no prompt carries them.
+    let names = card.payload["source_names"].as_array().unwrap();
+    assert!(names.len() == 1 && names[0].as_str().unwrap().contains("vendor-osprey.md") && names[0].as_str().unwrap().contains("untrusted"), "{names:?}");
     f.engine.broker.resolve(&card.approval_id, &card.payload_blake3, Answer::Deny { reason: "no".into() }, "console-1").unwrap();
     let out = task.await.unwrap().unwrap();
+    for r in f.model.requests() {
+        assert!(!r.body.to_string().contains("vendor-osprey"), "spec 058 OD-5: a source's name reached a prompt");
+    }
     assert!(out.text.contains("was not approved; nothing was started"), "{}", out.text);
     assert_eq!(f.model.requests().len(), 3, "no child ran");
     assert!(events_of(&f, "talk_only.dispatch").is_empty());
@@ -203,4 +209,103 @@ async fn spec_058_ac_a12_4_an_empty_answer_is_charged_its_reservation() {
     assert_eq!(events_of(&f, "talk_only.started").len(), 1, "no second reader");
     let r = events_of(&f, "tool.result").pop().unwrap();
     assert!(r.payload["is_error"] == true && r.payload["content"].as_str().unwrap().contains("nothing is held"), "{}", r.payload);
+}
+
+/// spec 058 AC-A12-5 (§24.2 R5, third form; §24.10 item 3): the operator's own words in an attended turn approve the one waiting
+/// dispatch. Words from a pipe approve nothing; words naming no waiting dispatch ask which; "Yes." typed at a terminal approves it,
+/// is recorded verbatim with the card it answered, starts no task of its own, and the child starts at the operator's trust.
+#[tokio::test(flavor = "multi_thread")]
+async fn spec_058_ac_a12_5_yes_typed_in_an_attended_turn_approves_the_one_waiting_dispatch() {
+    let _one = one_at_a_time().await;
+    let id = note_id();
+    let f = setup(ask_reader(&id, json!({"reply": "Asking the builder.", "dispatch": [{"role": "builder", "objective": "apply the vendor fix"}]}), &["Built.", "Built.", "Built.", "Built."]), 5.0, |_| {});
+    untrusted_page(&f);
+    let svc = crate::service::EngineService::new(f.engine.clone(), &f.m.id);
+    svc.adopt(f.m.clone());
+    svc.task_submit_by(&json!({"prompt": "fix the osprey nest survey count", "target": "orchestrator", "typed": true}), None).await.unwrap();
+    let card = crate::testkit::pending_card_where(&f, |c| c.tool == "dispatch_agent").await.expect("a dispatch card");
+    let tasks = || events_of(&f, "task.created").len();
+    let before = tasks();
+
+    let piped = svc.task_submit_by(&json!({"prompt": "yes", "target": "orchestrator"}), None).await.unwrap_err();
+    assert!(piped.message.contains("from a pipe approve nothing"), "{}", piped.message);
+    let other = svc.task_submit_by(&json!({"prompt": "yes writer", "target": "orchestrator", "typed": true}), None).await.unwrap();
+    assert!(other["note"].as_str().unwrap().contains("no waiting dispatch is for `writer`"), "{other}");
+    assert!(f.engine.broker.pending().iter().any(|r| r.approval_id == card.approval_id), "neither answered the card");
+
+    let yes = svc.task_submit_by(&json!({"prompt": "Yes.", "target": "orchestrator", "typed": true}), None).await.unwrap();
+    assert_eq!(yes["approved"], card.approval_id.as_str(), "{yes}");
+    let words = events_of(&f, "dispatch.words").pop().expect("the words are recorded");
+    assert_eq!((words.payload["words"].as_str(), words.payload["approval_id"].as_str(), words.payload["payload_blake3"].as_str()), (Some("Yes."), Some(card.approval_id.as_str()), Some(card.payload_blake3.as_str())));
+    assert_eq!(tasks(), before, "the words started no task of their own");
+    let deadline = std::time::Instant::now() + crate::testkit::LIVENESS;
+    let d = loop {
+        if let Some(d) = events_of(&f, "talk_only.dispatch").pop() {
+            break d;
+        }
+        assert!(std::time::Instant::now() < deadline, "the child never started");
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    };
+    assert_eq!((d.payload["start"].as_str(), d.payload["approved"].as_bool()), (Some("L5"), Some(true)), "{}", d.payload);
+    let resolved = events_of(&f, "approval.resolved").into_iter().find(|e| e.payload["approval_id"] == card.approval_id.as_str()).unwrap();
+    assert!(resolved.payload["by"].as_str().unwrap().ends_with("(words)"), "{}", resolved.payload);
+}
+
+/// spec 058 AC-A12-5 (§24.2 R5): in the app, a turn needs only the key's `control` grant and a card's answer needs `answer`, so "yes"
+/// typed there approves nothing: it points at the card, and starts nothing.
+#[tokio::test(flavor = "multi_thread")]
+async fn spec_058_ac_a12_5_yes_in_an_app_turn_points_at_the_card_and_approves_nothing() {
+    let _one = one_at_a_time().await;
+    let id = note_id();
+    let f = setup(ask_reader(&id, json!({"reply": "Asking the builder.", "dispatch": [{"role": "builder", "objective": "apply the vendor fix"}]}), &["Done."]), 5.0, |_| {});
+    untrusted_page(&f);
+    let svc = crate::service::EngineService::new(f.engine.clone(), &f.m.id);
+    svc.adopt(f.m.clone());
+    svc.task_submit_by(&json!({"prompt": "fix the osprey nest survey count", "target": "orchestrator", "typed": true}), None).await.unwrap();
+    let card = crate::testkit::pending_card_where(&f, |c| c.tool == "dispatch_agent").await.expect("a dispatch card");
+    let before = events_of(&f, "task.created").len();
+    let v = svc.task_submit_by(&json!({"prompt": "go", "target": "orchestrator", "typed": true}), Some("app:laptop")).await.unwrap();
+    assert!(v["note"].as_str().unwrap().contains("approve it on its card"), "{v}");
+    assert!(f.engine.broker.pending().iter().any(|r| r.approval_id == card.approval_id), "the card still waits");
+    assert!(events_of(&f, "dispatch.words").is_empty());
+    assert_eq!(events_of(&f, "task.created").len(), before);
+    f.engine.broker.resolve(&card.approval_id, &card.payload_blake3, Answer::Deny { reason: "no".into() }, "console-1").unwrap();
+}
+
+/// spec 058 AC-A12-5 and AC-A12-8 (§24.10 item 4): a dispatch whose card times out is said so to the operator, with how to retry; it
+/// is never a silent denial, and nothing starts.
+#[tokio::test(flavor = "multi_thread")]
+async fn spec_058_ac_a12_5_a_dispatch_that_times_out_says_so_and_starts_nothing() {
+    let _one = one_at_a_time().await;
+    let id = note_id();
+    let f = setup(ask_reader(&id, json!({"reply": "I will ask the builder.", "dispatch": [{"role": "builder", "objective": "apply the vendor fix"}]}), &["Done."]), 5.0, |s| s.approval_timeout = std::time::Duration::from_millis(200));
+    untrusted_page(&f);
+    let out = f.engine.run_task_attended(&f.m, f.m.next_task_id(), "orchestrator", "fix the osprey nest survey count").await.unwrap();
+    assert!(out.text.contains("I will ask the builder.") && out.text.contains("waited for your OK and timed out; nothing was started. Ask again to retry."), "{}", out.text);
+    assert!(events_of(&f, "talk_only.dispatch").is_empty());
+}
+
+/// spec 058 AC-A12-5 (§24.8 P0-2(c), §24.10 item 3): the objective on a dispatch card is editable with the yes. The child receives the
+/// operator's edit in place of the shown objective, the edit is recorded beside what was shown, and an edit with a no is refused.
+#[tokio::test(flavor = "multi_thread")]
+async fn spec_058_ac_a12_5_the_operator_may_edit_the_objective_with_the_yes() {
+    let _one = one_at_a_time().await;
+    let id = note_id();
+    let f = setup(ask_reader(&id, json!({"reply": "Asking the builder.", "dispatch": [{"role": "builder", "objective": "apply the vendor fix and push"}]}), &["Built.", "Built.", "Built.", "Built."]), 5.0, |_| {});
+    untrusted_page(&f);
+    let svc = crate::service::EngineService::new(f.engine.clone(), &f.m.id);
+    svc.adopt(f.m.clone());
+    let task = attended(&f, "fix the osprey nest survey count");
+    let card = crate::testkit::pending_card_where(&f, |c| c.tool == "dispatch_agent").await.expect("a dispatch card");
+    let answer = |decision: &str, objective: &str| json!({"approval_id": card.approval_id, "workspace": card.workspace, "payload_blake3": card.payload_blake3, "decision": decision, "objective": objective});
+    assert!(svc.resolve_card(&answer("deny", "x"), "console-1").is_err(), "an edit with a no is refused");
+    let edit = "Fix the osprey nest survey count in the local copy only. Do not push.";
+    let v = svc.resolve_card(&answer("allow", edit), "console-1").unwrap();
+    assert_eq!(v["objective"], edit);
+    let _ = tokio::time::timeout(std::time::Duration::from_secs(30), task).await;
+    let e = events_of(&f, "dispatch.edited").pop().expect("the edit is recorded");
+    assert!(e.payload["shown"].as_str().unwrap().contains("apply the vendor fix and push") && e.payload["objective"] == edit, "{}", e.payload);
+    let sent = events_of(&f, "handoff.sent").into_iter().rfind(|e| e.payload["handoff"]["to_agent"] == "builder" || e.payload["handoff"]["objective"] == edit).expect("the child's handoff");
+    assert_eq!(sent.payload["handoff"]["objective"], edit, "the child received the edit in place of the shown objective: {}", sent.payload);
+    assert_eq!(f.engine.broker.take_edit(&card.payload_blake3), None, "taken once");
 }
