@@ -17,6 +17,7 @@ tags: [spec, council, panel, mcp, host-agents, reliability, measurement]
 
 > **Status: approved, 2026-11-06,** on the operator's instruction to begin work on the slices. That instruction did not answer the five decisions one by one, so this spec reads it as follows (§10): OD-1, OD-2, OD-3 and OD-5 take the recommendations; **OD-4 and the E3 run are not taken** and need the operator's explicit go, because one narrows a safety guard and the other spends about 1.5M tokens. P1, P2, P3, P4a and P5 may be built now; P4b and P6 wait.
 > **Amended 2026-11-21:** OD-4 decided by the operator; the guard no longer discards a toolless seat's answer (§18).
+> **Erratum 2026-12-14 (draft):** the idle clock becomes a per-CLI key (§19).
 > **Extends:** [`specs/086`](086-outside-council-panel-and-host-subagents.md) (the Panel, its skill and its S5 experiment), and its pre-registered experiment `dev/train/e2/` (`dev/train/e2/REPORT.md`, saved by PR #518, and `dev/train/e2/PREREG.md`). Reads [`specs/003`](003-collaboration-and-council.md) §4 and [`specs/047`](047-codex-harness-and-coverage.md) only where named.
 > **Origin:** the E2 report (2026-11-06): verdict `INCOMPLETE`, and nine concrete defects and gaps, seven in the product and two in the measurement.
 
@@ -329,3 +330,29 @@ Everything in 13.4 waits for the operator's explicit go on OD-4 (spec 089 §10);
 **Tests** (`harness_run.rs`): a toolless Panel foreign seat whose run sees an unrelated write to the registered project keeps its answer and writes the advisory; the same seat with tools is discarded; the ordinary architect span (P4a's former characterization test, renamed `a_seat_with_tools_still_discards_its_answer_on_an_unrelated_checkout_write`) is still discarded; the spec 128 S3 ledger tests and `an_agy_run_that_touches_a_project_checkout_is_discarded` are unchanged.
 
 **Not verified.** That the two E2 guard failures were in fact unrelated writes; no live `agy` run was made. The rule rests on the gate denying every tool to a toolless `agy` seat (spec 128, the P0 fix of 2026-11-08); a gate that fails open on a toolless seat would now be seen only by rule 2's checks, not by the checkout guard.
+
+
+## 19. Erratum (2026-12-14): the idle clock is a per-CLI key; agy's default is 900 s
+
+> Status: draft. Approves nothing until the operator's words are recorded here.
+
+**Why.** On 2026-12-14 every cross-family read with a diff over about 60 KB (`t_0019` to `t_0025`, red-team seats on `agy`, gemini-4-carbon-medium) ended "the agy CLI stopped responding and was killed": empty stderr, killed about 300 s after the first event, 0 tokens spent. Reads of 53-55 KB (`t_0017`, `t_0018`) answered. After its first event the model thinks without streaming anything until it answers, so the fixed 300 s `harness_idle` (`engine.rs:252`, applied at `harness_run.rs:1206`) kills it. §17's stall retry does not apply here, because the run did send an event.
+
+**Changed.**
+1. **Key.** `[harness.<cli>] idle_secs` (`claude`, `agy`, `codex`, `copilot`), parsed in `harness_opts::parse` next to `print_timeout_secs` and kept in `Opts`. Bounds: a whole number from 60 to 3600. 0, a negative number, a value out of range or a value that is not a number is rejected as a notice (the `problems` path), and the default applies, so a run always has an idle clock. There is no global `[harness]` key.
+2. **Default.** 300 s for `claude`, `codex` and `copilot`, as today. **900 s for `agy`**, built in, so no config edit or ratification is needed. `Settings::harness_idle` stays as the fallback for a CLI with no value. The idle clock at `harness_run.rs:1206` takes the run's CLI value.
+3. **First-event clock.** The rule of §17 item 1 is unchanged: `first_event_secs` is never longer than the idle clock (`harness_run.rs:1143` now takes the min with the CLI's own idle value).
+4. **The seat's own clock.** A seat that runs on a harness waits at least `max(council_seat_timeout, idle_secs + first_event_secs + 60 s)` before it abstains. With agy that is 1,050 s, so a silent think of 15 minutes can finish. `council_seat_timeout` (600 s, §16) keeps its value for every other seat. The same floor covers the `ask_family` seat and each batch of an `ask_family` diff read (`pr_read_max_batches`, spec 135 §20.6), whatever clock bounds them today.
+5. **Message.** Unchanged. `harness.started` gains `idle_secs` so a log shows which clock applied.
+
+**Files.** `crates/delphi/config.example.toml` (commented `idle_secs` under `[harness.agy]`), `crates/delphi-adapter/src/config.rs`, `crates/delphi-engine/src/harness_opts.rs`, `crates/delphi-engine/src/harness.rs` (`Opts`), `crates/delphi-engine/src/boot.rs`, `crates/delphi-engine/src/engine.rs`, `crates/delphi-engine/src/harness_run.rs`, the seat clock where `council_seat_timeout` is applied, `schemas/config.schema.json`, `docs/reference/config.md`. No path in `merge-gates.toml`.
+
+**Acceptance.**
+- AC-1: a fake `agy` that prints one event and then nothing for 400 s, then answers, is not killed under the default. The same fake under `[harness.claude]`'s 300 s is killed at about 300 s.
+- AC-2: `idle_secs = 0`, `30`, `5000` and `"x"` each give a notice, and the default applies.
+- AC-3: with `first_event_secs = 1200` and agy's `idle_secs = 900`, the first-event clock is 900 s.
+- AC-4: an `ask_family` read on a fake `agy` that is silent for 700 s after its first event, then answers, returns the answer. It does not abstain at 600 s.
+
+**Slice.** One slice, IC1, about 5 hours (about 2 h code, 2 h tests with paused-time fakes, 1 h schema, docs and example config).
+
+**Not verified.** Whether 900 s is enough for diffs of 60 to 150 KB. No live run was made. Which clock bounds a plain `ask_family` seat today: item 4 makes the floor hold either way. Whether a 900 s clock hides a hung agy longer than the operator wants. It costs time, not tokens.
