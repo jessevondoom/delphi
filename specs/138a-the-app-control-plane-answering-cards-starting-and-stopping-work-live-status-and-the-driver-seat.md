@@ -538,6 +538,11 @@ Simpler alternative considered: sticky last responder, above; kept for short rep
 Answered by the operator on 2026-12-13, in their words: "follow your recommendation for #2". Each recommendation below is therefore the decision.
 
 - **OD-A2-1: the margin, the short-reply list and the eight-message window.** Decided: X4 sets all three from its labelled turns, and they are written here before D5.
+  **Answered 2026-12-14 by the operator** ("agree with the D5 values."), from the X4 eval (`missions/2026-12-03-app-control-plane-138a/x4-reply-inference-eval.md`, 46 labelled turns):
+  - D5 uses the short-reply rule alone: a turn of 5 words or fewer goes to the latest agent within a window of 8 messages.
+  - The reranker is not used to break ties: no gain was shown (rule alone 36/46; rule + reranker at best 37/46; always-orchestrator 38/46).
+  - Re-measure once the app has real chat turns (100-200 labelled).
+  - D5 must also: test short turns that are not replies (a new 4-word question; a 3-word ratify command), and trim the operator's turn as well as the candidate messages before any reranker call (the tokenizer refuses an over-long turn).
 - **OD-A2-2: `REACH_ROLES`.** Decided: `builder` only today; any role whose manifest gains a write scope outside `missions/**` joins it in the same pull request.
 - **OD-A2-3: the reranker's licence.** Its training data (MS MARCO) is research-use only; it already ships for knowledge search. Decided: the question is recorded for the knowledge-search owners, and D5 does not widen the reranker's use unless X4 shows a clear gain.
 

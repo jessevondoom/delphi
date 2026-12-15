@@ -57,6 +57,10 @@ const EXPECTED: [(&str, &[&str]); 9] = [
             "app.settings_get",
             // `specs/138b` §18.2 P9: the mission's running research; no topic.
             "app.research_running",
+            "app.councils_list",
+            "app.council_estimate",
+            // `specs/138b` §19.7 item 2 (138b-A8, V5): the History timeline's milestones; no body and no operator text.
+            "app.history_timeline",
         ],
     ),
     // `specs/138b` §18.2 P9 adds the cancel of one running research, by its exact id.
@@ -134,7 +138,7 @@ fn every_method_the_app_socket_can_reach_is_listed_under_a_grant_in_the_gate_fil
     let mut once: Vec<&str> = all.iter().map(|(_, m)| *m).collect();
     once.sort();
     once.dedup();
-    assert_eq!((all.len(), once.len()), (80, 80), "138b C3's pending_list, pending_pass, pending_ratify, pending_discard and decisions_review; 138b C2's rules_list, retro_accept, retro_reject, lesson_unteach and lesson_teach; 138b R1's ratify_preview and ratify_apply; 138b P4a/P3/P7 plus specs/152 connect_status, connect_plan, connect_run; 138b P6's resume and pause; 138b P4b's kb_save; P8's settings read; P9's running list and cancel; 138b-A8 V1's decision_snooze; less 138a §13.2 item 1's seat_release");
+    assert_eq!((all.len(), once.len()), (83, 83), "138b C3's pending_list, pending_pass, pending_ratify, pending_discard and decisions_review; 138b C2's rules_list, retro_accept, retro_reject, lesson_unteach and lesson_teach; 138b-A8 V3's councils_list and council_estimate; 138b-A8 V5's history_timeline; 138b R1's ratify_preview and ratify_apply; 138b P4a/P3/P7 plus specs/152 connect_status, connect_plan, connect_run; 138b P6's resume and pause; 138b P4b's kb_save; P8's settings read; P9's running list and cancel; 138b-A8 V1's decision_snooze; less 138a §13.2 item 1's seat_release");
     assert_eq!(GRANTS[1].methods, &REQUEST_METHODS[..]);
     assert_eq!(GRANTS[2].methods, &UPDATE_METHODS[..]);
     assert_eq!(GRANTS[3].methods, &JOB_METHODS[..]);

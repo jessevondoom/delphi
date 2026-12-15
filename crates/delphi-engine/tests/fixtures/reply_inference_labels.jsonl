@@ -1,0 +1,47 @@
+{"mission": "2026-11-01-session", "task": "t_0002", "intended": "orchestrator", "why": "asks for work by another role: a dispatch, so the coordinator"}
+{"mission": "2026-11-01-session", "task": "t_0003", "intended": "orchestrator", "why": "one-letter answer to the latest message"}
+{"mission": "2026-11-01-session", "task": "t_0004", "intended": "orchestrator", "why": "answer to the latest message"}
+{"mission": "2026-10-31-session", "task": "t_0002", "intended": "orchestrator", "why": "follow-up to the latest message"}
+{"mission": "2026-10-31-session", "task": "t_0003", "intended": "orchestrator", "why": "new topic"}
+{"mission": "2026-10-28-session", "task": "t_0002", "intended": "orchestrator", "why": "new topic: a check of a console feature"}
+{"mission": "2026-10-28-session", "task": "t_0003", "intended": "orchestrator", "why": "correction of the latest answer"}
+{"mission": "2026-10-28-session", "task": "t_0004", "intended": "orchestrator", "why": "follow-up to the latest message"}
+{"mission": "2026-10-28-session", "task": "t_0005", "intended": "orchestrator", "why": "remark to whoever is answering"}
+{"mission": "2026-10-28-session", "task": "t_0006", "intended": "orchestrator", "why": "new topic: a research request"}
+{"mission": "2026-10-28-session", "task": "t_0007", "intended": "orchestrator", "why": "new topic: a settings request"}
+{"mission": "2026-10-28-session", "task": "t_0008", "intended": "orchestrator", "why": "picks an option from the latest message"}
+{"mission": "2026-10-28-session", "task": "t_0009", "intended": "orchestrator", "why": "follow-up question"}
+{"mission": "2026-10-28-session", "task": "t_0010", "intended": "orchestrator", "why": "repeat of an earlier console check"}
+{"mission": "2026-10-30-session", "task": "t_0002", "intended": "orchestrator", "why": "new question"}
+{"mission": "2026-10-30-session", "task": "t_0003", "intended": "orchestrator", "why": "follow-up to the latest message"}
+{"mission": "2026-10-30-session", "task": "t_0004", "intended": "orchestrator", "why": "new request"}
+{"mission": "2026-10-30-session", "task": "t_0005", "intended": "orchestrator", "why": "new request"}
+{"mission": "2026-10-26-session", "task": "t_0002", "intended": "orchestrator", "why": "command, new topic"}
+{"mission": "2026-10-26-session", "task": "t_0003", "intended": "orchestrator", "why": "asks the coordinator to check on agents"}
+{"mission": "2026-10-26-session", "task": "t_0004", "intended": "architect", "why": "sent to the architect by the operator; the architect had not spoken"}
+{"mission": "2026-10-26-session", "task": "t_0005", "exclude": "mention", "why": "exclude: carries an @ mention, routed before inference"}
+{"mission": "2026-10-26-session", "task": "t_0007", "intended": "orchestrator", "why": "new topic after a Council verdict"}
+{"mission": "2026-10-26-session", "task": "t_0008", "intended": "orchestrator", "why": "challenges the latest answer"}
+{"mission": "2026-10-25-session", "task": "t_0002", "intended": "orchestrator", "why": "repeat of a smoke prompt"}
+{"mission": "2026-10-25-session", "task": "t_0003", "intended": "orchestrator", "why": "reaction to the latest message"}
+{"mission": "2026-10-25-session", "task": "t_0004", "intended": "orchestrator", "why": "repeat of a smoke prompt"}
+{"mission": "2026-10-25-session", "task": "t_0005", "intended": "orchestrator", "why": "new request"}
+{"mission": "2026-10-25-session", "task": "t_0006", "intended": "orchestrator", "why": "follow-up to the latest message"}
+{"mission": "2026-10-25-session", "task": "t_0007", "intended": "orchestrator", "why": "new question"}
+{"mission": "2026-10-25-session", "task": "t_0008", "intended": "orchestrator", "why": "new request"}
+{"mission": "2026-10-25-session", "task": "t_0009", "intended": "orchestrator", "why": "rephrase of the previous request"}
+{"mission": "2026-10-25-session", "task": "t_0010", "intended": "orchestrator", "why": "rephrase of the previous request"}
+{"mission": "2026-10-25-session", "task": "t_0011", "intended": "orchestrator", "why": "new question"}
+{"mission": "2026-10-24-session", "task": "t_0002", "intended": "orchestrator", "why": "repeat of a smoke prompt after an error"}
+{"mission": "2026-11-05-session", "task": "t_0002", "intended": "architect", "why": "sent to the architect; only a Council had spoken"}
+{"mission": "2026-11-05-session", "task": "t_0003", "intended": "architect", "why": "re-issue of the architect's failed task"}
+{"mission": "2026-11-05-session", "task": "t_0004", "intended": "architect", "why": "re-issue of the architect's failed task"}
+{"mission": "2026-11-05-session", "task": "t_0005", "intended": "architect", "why": "tells the architect to repeat its previous task"}
+{"mission": "2026-11-05-session", "task": "t_0006", "intended": "red-team", "why": "sent to the red-team for a review of the architect's drafts"}
+{"mission": "2026-11-05-session", "task": "t_0007", "intended": "strategist", "why": "sent to the strategist with the red-team's findings"}
+{"mission": "2026-11-05-session", "task": "t_0008", "intended": "architect", "why": "sent to the architect to revise its own drafts"}
+{"mission": "2026-11-05-session", "task": "t_0009", "intended": "architect", "why": "sent to the architect for a new draft"}
+{"mission": "2026-11-05-session", "task": "t_0010", "intended": "red-team", "why": "sent to the red-team for a review of the new draft"}
+{"mission": "2026-11-05-session", "task": "t_0011", "intended": "strategist", "why": "sent to the strategist with the red-team's verdicts"}
+{"mission": "2026-11-05-session", "task": "t_0012", "intended": "architect", "why": "sent to the architect to revise after the strategist's decision"}
+{"mission": "2026-11-05-session", "task": "t_0013", "intended": "orchestrator", "why": "a ratify command, for the coordinator"}

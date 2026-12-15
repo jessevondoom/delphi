@@ -1254,9 +1254,11 @@ mod tests {
         // Spec 138b §19.9 (R2) adds the `ratify` grant's two methods, sent as requests are (`ratify::tests` holds them to the daemon's list).
         // Spec 138b §2.3 C2 adds four of the `review` grant's (`/retro`'s answers, unteach, the typed lesson) and a private read (the rules).
         // C3 adds four more (a provisional decision's review, held research's ratify, discard and pass) and a private read (held research).
-        assert_eq!((Method::NARRATOR.len(), Method::PAIRED_ONLY.len(), Method::SOURCE_READS.len(), Method::REQUESTS.len(), Method::JOBS.len(), Method::CONTROLS.len(), Method::ANSWERS.len(), Method::REVIEWS.len(), Method::RATIFY.len(), Method::ALL.len()), (9, 11, 3, 5, 4, 13, 4, 9, 2, 77));
+        assert_eq!((Method::NARRATOR.len(), Method::PAIRED_ONLY.len(), Method::SOURCE_READS.len(), Method::REQUESTS.len(), Method::JOBS.len(), Method::CONTROLS.len(), Method::ANSWERS.len(), Method::REVIEWS.len(), Method::RATIFY.len(), Method::ALL.len()), (9, 11, 3, 5, 4, 13, 4, 9, 2, 80));
         // P9 (§18.2) adds `app.research_running` (`OWED_READS`, no topic) and `app.research_cancel`, a request.
-        assert_eq!((reads.len(), Method::OWED.len(), Method::PRIVATE.len(), Method::ORG.len()), (39, 7, 8, 1));
+        // Spec 138b §19.6 (V3) adds `app.councils_list` and `app.council_estimate`, both paired-only reads of `read` (`OWED_READS`).
+        // V5 (§19.7) adds `app.history_timeline` (`OWED_READS`, fixed titles, no body).
+        assert_eq!((reads.len(), Method::OWED.len(), Method::PRIVATE.len(), Method::ORG.len()), (42, 10, 8, 1));
         let grants = include_str!("../../../crates/delphi-core/src/app_keys.rs");
         let read = grants.split("name: \"read\"").nth(1).and_then(|s| s.split("Grant {").next()).expect("the grant table is where it was");
         // Spec 138b §3: the private reads are exactly the daemon's `PRIVATE_METHODS`, that list is the `private` grant's row, and none is

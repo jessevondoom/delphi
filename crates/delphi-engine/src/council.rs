@@ -1574,6 +1574,27 @@ impl Engine {
         crate::carrier_plan::CarrierEnv { known: true, options, max_seats: self.settings.max_foreign_seats, max_tokens: self.settings.max_foreign_tokens, ceiling_per_seat: self.panel_foreign_ceiling_tokens(), require_families: require_families.or(self.settings.require_families), seat_tiers, routing: crate::carrier_plan::QuotaRouting::parse(cfg.quota.routing.as_deref()), avoid_above_pct: (cfg.quota.avoid_above.unwrap_or(0.90) * 100.0).round() as u32 }
     }
 
+    /// The family and carrier each of `roles` would ride if a Council were convened now (`specs/138b` §19.6 item 2, the app's estimate):
+    /// the same family assignment as `council_flow`, and the first allowed, usable endpoint of that family; `api` when none is. Reads
+    /// configuration and the pool's state; starts nothing.
+    pub fn council_seat_carriers(&self, roles: &[String]) -> Vec<(String, String, &'static str)> {
+        let cfg = self.cfg.get();
+        let available = self.available_families();
+        let plan = assign(roles, &|r| cfg.family_for_role(r).to_string(), &available, &|r| self.role_default_tier(r), None);
+        plan.seats
+            .iter()
+            .map(|s| {
+                let kind = cfg
+                    .endpoints
+                    .iter()
+                    .find(|e| e.family == s.family && cfg.is_allowed(&e.id) && self.endpoint_usable(&e.id))
+                    .map(|e| crate::carrier_plan::kind_of(e.path == delphi_adapter::config::AccessPath::Harness, e.harness.as_deref()))
+                    .unwrap_or("api");
+                (s.role.clone(), s.family.clone(), kind)
+            })
+            .collect()
+    }
+
     /// Whether `family` is configured and usable right now, for a foreign seat that names its family.
     pub fn panel_family_usable(&self, family: &str) -> bool {
         self.available_families().iter().any(|f| f == family)

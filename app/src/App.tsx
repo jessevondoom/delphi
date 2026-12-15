@@ -28,9 +28,8 @@ import { Missions } from './screens/Missions.tsx';
 import { Notes } from './screens/Notes.tsx';
 import { Org } from './screens/Org.tsx';
 import { LiveText, drawGate, type LiveEntry } from './live.ts';
-import { Chevron, FOOTER_ITEM, HISTORY_AREA, NAV_GROUPS, NavButton, PanelIcon, navKeyOf } from './components/Chrome.tsx';
+import { Chevron, FOOTER_ITEM, NAV_GROUPS, NavButton, PanelIcon, navKeyOf } from './components/Chrome.tsx';
 import { ConnButton, ConnPopover } from './components/Conn.tsx';
-import { Segmented } from './components/Segmented.tsx';
 import { daemonLacks, sessionStill, stillMotion, watchMotion } from './card.ts';
 import { Composer, Work } from './screens/Work.tsx';
 import { useCites } from './cites.ts';
@@ -99,6 +98,8 @@ export function App() {
   const [councilView, setCouncilView] = useState<'front' | 'detail'>('front');
   // The Council a Decisions row opened (its task id), so `Open in Councils` opens that one, not the default (red-team P1 on #1126).
   const [councilOpened, setCouncilOpened] = useState<string | null>(null);
+  // Spec 138b §19.6 item 2 (V3): Chat's "New Council" opens Councils with the start sheet showing.
+  const [councilSheet, setCouncilSheet] = useState(false);
   // When the state was last read: the Work view's elapsed times count to it. Set by a read, never by a clock of its own.
   const [readAt, setReadAt] = useState(() => Date.now());
   // Counts the times a menu item was chosen: a screen showing a document goes back to its start when its item is chosen again.
@@ -127,6 +128,8 @@ export function App() {
   const [decision, setDecision] = useState<string | null>(null);
   // The fetch card the operator opened (spec 138b K2): set by a click on its row only, cleared on a workspace switch.
   const [fetchCard, setFetchCard] = useState<string | null>(null);
+  // Spec 138b §19.7 item 4 (V5): the handoff History opened the Handoffs view on, to be read there before it is resumed.
+  const [handoffOpen, setHandoffOpen] = useState<string | null>(null);
   const [oldDaemon, setOldDaemon] = useState(false);
   const light = useLight(prefs.theme);
   // Spec 138b P7: each task's reply as it is written, kept from the daemon's `delta.frame`s (`live.ts`) and drawn at most once per
@@ -321,6 +324,7 @@ export function App() {
   const counts: Partial<Record<Screen, number | string>> = { work: decisionsCount };
   const openScreen = (key: Screen) => {
     setVisit((v) => v + 1);
+    setHandoffOpen(null);
     setAsk('');
     setCard(null);
     setDecision(null);
@@ -423,14 +427,14 @@ export function App() {
         ) : prefs.screen === 'activity' ? (
           <Activity bridge={bridge} info={info} state={state} events={events} light={light} still={still.current} openCard={(id) => setCard(id)} conn={conn} cards={cards} now={readAt} send={send} onStopped={onStopped}
             work={<Work embedded bridge={bridge} state={state} cards={cards} sources={sources} fetches={fetches} openCard={(id) => setCard(id)} openFetch={(id) => setFetchCard(id)} openDecision={(id) => setDecision(id)} conn={conn} now={readAt} send={send} events={events} live={liveShown} onStopped={onStopped} />}
-            composer={<Composer bridge={bridge} conn={conn} send={send} onSent={onStopped} info={info} cites={cite.cites} uncite={cite.uncite} />} />
+            composer={<Composer bridge={bridge} conn={conn} send={send} onSent={onStopped} info={info} cites={cite.cites} uncite={cite.uncite} onCouncil={() => { setCouncilSheet(true); setCouncilView('front'); setCouncilOpened(null); update({ screen: 'council' }); }} />} />
         ) : prefs.screen === 'work' ? (
           <Decisions state={state} info={info} light={light} cards={cards} sources={sources} fetches={fetches} owed={owedNow} owedNote={owedNote} opened={{ card, fetchCard, decision }} detail={opened}
             openCard={(id) => setCard(id)} openFetch={(id) => setFetchCard(id)} openDecision={(id) => setDecision(id)}
             onClear={() => { setCard(null); setFetchCard(null); setDecision(null); }} onOpenCouncil={(id) => { setCouncilOpened(id); setCouncilView('detail'); update({ screen: 'council' }); }}
             bridge={bridge} conn={conn} send={send} fixture={bridge?.kind === 'fixture'} snoozed={snoozed} done={done} />
         ) : prefs.screen === 'council' ? (
-          <Council key={`${council}:${list?.current ?? ''}:${councilView}`} info={info} state={state} events={events} light={light} pick={council} view={councilView} bridge={bridge} conn={conn} send={send} fixture={bridge?.kind === 'fixture'} />
+          <Council key={`${council}:${list?.current ?? ''}:${councilView}`} info={info} state={state} events={events} light={light} pick={council} view={councilView} bridge={bridge} conn={conn} send={send} fixture={bridge?.kind === 'fixture'} sheet={councilSheet} onSheetShown={() => setCouncilSheet(false)} still={still.current} />
         ) : prefs.screen === 'knowledge' ? (
           <Knowledge key={visit} bridge={bridge} info={info} state={state} light={light} conn={conn} ask={ask} jobs={{ can: !!bridge && bridge.kind === 'app' && canRunJobs(conn), send: asker.send }}
             drops={drops} clearDrops={() => setDrops([])} onCite={cite.onCite} />
@@ -445,19 +449,23 @@ export function App() {
         ) : prefs.screen === 'agents' ? (
           <Team key={visit} bridge={bridge} info={info} state={state} light={light} connected={conn.connected} at={readAt} conn={conn} send={send} onChat={() => openScreen('activity')} />
         ) : navKeyOf(prefs.screen) === 'history' ? (
-          // History, Missions and Handoffs, one segmented control apart (§19.3 item 1, §19.7 item 4) until V5 draws the timeline.
-          <div className="history-area">
-            <div className="history-tabs">
-              <Segmented label="History" segments={HISTORY_AREA} value={prefs.screen} onChange={(k) => openScreen(k)} />
+          // Spec 138b §19.7 (V5): History is the timeline. Missions are its chapters and handoffs its moments; a chapter's "Mission details"
+          // and a handoff's "Open to resume" open the Missions and Handoffs views here, under History, with a way back to the timeline.
+          prefs.screen === 'history' ? (
+            <History key={`${visit}:${list?.current ?? ''}`} bridge={bridge} conn={conn} where={list?.current ?? ''}
+              onMission={() => openScreen('missions')} onHandoff={(id) => { openScreen('handoffs'); setHandoffOpen(id); }} />
+          ) : (
+            <div className="history-area">
+              <div className="history-tabs">
+                <button type="button" className="crumb-btn" onClick={() => openScreen('history')}>‹ History</button>
+              </div>
+              {prefs.screen === 'missions' ? (
+                <Missions key={`${visit}:${list?.current ?? ''}`} bridge={bridge} conn={conn} state={state} where={list?.current ?? ''} events={events} onOpened={onStopped} onChat={() => openScreen('activity')} />
+              ) : (
+                <Handoffs key={`${visit}:${list?.current ?? ''}`} bridge={bridge} conn={conn} where={list?.current ?? ''} initial={handoffOpen} />
+              )}
             </div>
-            {prefs.screen === 'history' ? (
-              <History key={`${visit}:${list?.current ?? ''}`} bridge={bridge} conn={conn} where={list?.current ?? ''} />
-            ) : prefs.screen === 'missions' ? (
-              <Missions key={`${visit}:${list?.current ?? ''}`} bridge={bridge} conn={conn} state={state} where={list?.current ?? ''} events={events} onOpened={onStopped} onChat={() => openScreen('activity')} />
-            ) : (
-              <Handoffs key={`${visit}:${list?.current ?? ''}`} bridge={bridge} conn={conn} where={list?.current ?? ''} />
-            )}
-          </div>
+          )
         ) : prefs.screen === 'org' ? (
           <Org key={`${visit}:${list?.current ?? ''}`} bridge={bridge} conn={conn} />
         ) : prefs.screen === 'notes' ? (

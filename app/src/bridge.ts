@@ -1,6 +1,7 @@
 // The window's only way to the daemon (spec 111 §2.2): a handful of named reads and three kinds of notification. The window
 // cannot name a daemon method; each function here is one of the bridge's commands. With no bridge present (a browser, a test)
 // the same interface is served from a fixture, so every screen runs as a plain web page (§3.3).
+import { rulingLine } from './councils.ts';
 import { BUILT_IN } from './avatar.ts';
 import type { Daemon, DaemonList } from './daemons.ts';
 import type { EncyRead, PageRef } from './ency.ts';
@@ -127,9 +128,11 @@ export interface Bridge {
    * body by its id, and the session's context, the text only with `full` (`private`, rejected with the sentence to show without it).
    * Handed over raw: the Handoff and Missions views draw every string with their own marks (`Inert`), as the decision card does.
    * Spec 138b §2.3 C2: `rules`, the proposed rules and the accepted lessons (`private`), drawn by `screens/Lessons.tsx`. C3: `held`, the
-   * research held back from the knowledge base (`private`), drawn by `screens/Review.tsx`.
+   * research held back from the knowledge base (`private`), drawn by `screens/Review.tsx`. Spec 138b §19.7 (V5): `timeline`, the History
+   * timeline's milestones (`app.history_timeline`, `read`: a kind, a time, a chapter and a fixed title; no body), by a zoom word, an
+   * optional time to page back from and an optional page size; drawn inert by History.
    */
-  workRead(what: 'handoffs' | 'handoff' | 'missions' | 'context' | 'rules' | 'held', arg?: { id?: string; full?: boolean; project?: string }): Promise<unknown>;
+  workRead(what: 'handoffs' | 'handoff' | 'missions' | 'context' | 'timeline' | 'rules' | 'held', arg?: { id?: string; full?: boolean; project?: string; zoom?: 'day' | 'week' | 'month'; before?: string; limit?: number }): Promise<unknown>;
   /**
    * Spec 138b §2.2 P3: resume an opened handoff, start a new session, or reopen a mission: ids and the daemon's hash, with the item's
    * nonce; each needs `control` (no seat: spec 138a §13.2 item 3). Called from the Handoff and Missions views alone (`test/call-sites.test.ts`).
@@ -153,6 +156,12 @@ export interface Bridge {
   /** Spec 138b §18.2 P9: `app.research_running` (`read`): the mission's running research by id, age, state and a daemon-built label,
    * never its topic. A read of a paired key, escaped as every read is. */
   researchRunning(): Promise<unknown>;
+  /** Spec 138b §19.6 (V3): `app.councils_list` (`read`): every Council across the missions that are not held, newest first, with its
+   * state, its ruling in one line and where it was first chosen. A read of a paired key, escaped as every read is. */
+  councils(): Promise<unknown>;
+  /** Spec 138b §19.6 item 2 (V3): `app.council_estimate` (`read`): the input-token range a Council on `seats` (3 to 5 role ids; the
+   * console's default when absent) would take. A read of a paired key; nothing is started. */
+  councilEstimate(seats?: readonly string[] | null): Promise<unknown>;
   /**
    * Spec 138b §19.9 (R2): a setting edited in place. `ratifyPreview` asks the daemon for the change's whole diff, "What changes if you
    * apply this" and whether it is Red (`app.ratify_preview` under `ratify`; it writes nothing); `ratifyApply` applies it by the preview's
@@ -392,7 +401,24 @@ export async function fixtureBridge(): Promise<Bridge> {
     exportMission: async () => { throw new Error('sample data: there is no daemon to export from'); },
     pin: async () => { throw new Error('sample data: there is no daemon to pin to'); },
     kbSave: async () => { throw new Error('sample data: there is no daemon to save to'); },
-    workRead: async () => { throw new Error('sample data: there is no daemon to read handoffs, missions or sessions from'); },
+    // Spec 138b §19.7 (V5): sample milestones in `app.history_timeline`'s shape, so History draws its timeline from sample data; every
+    // other work read has no daemon to answer it.
+    workRead: async (what) => {
+      if (what !== 'timeline') throw new Error('sample data: there is no daemon to read handoffs, missions or sessions from');
+      const at = (h: number) => new Date(Date.now() - h * 3_600_000).toISOString();
+      const m = sim.state.mission_id;
+      return {
+        zoom: 'day', more: false, next_before: null,
+        chapters: [{ id: m, kind: 'mission', started: at(80), last: at(1), current: true, open: true }, { id: 'host-abcdef0123456789', kind: 'host_session', started: at(30), last: at(26), current: false, open: false }],
+        milestones: [
+          { kind: 'decision_answered', at: at(1), chapter: m, title: 'Decision answered', seq: 41, task_id: null },
+          { kind: 'merge', at: at(3), chapter: m, title: 'Merge approved', seq: 37, task_id: 't_0007' },
+          { kind: 'council_ruling', at: at(26), chapter: 'host-abcdef0123456789', title: 'Council ruled', seq: 12, task_id: 't_0002' },
+          { kind: 'research_completed', at: at(50), chapter: m, title: 'Research completed', seq: 19, task_id: null },
+          { kind: 'lesson_accepted', at: at(75), chapter: m, title: 'Lesson accepted', seq: 6, task_id: null },
+        ],
+      };
+    },
     workAct: async () => { throw new Error('sample data: there is no daemon to act on'); },
     // Spec 138b P7: one sample bundle, in `org.view`'s shape (026 §7.1); nothing here changes it.
     org: async () => ({
@@ -413,6 +439,9 @@ export async function fixtureBridge(): Promise<Bridge> {
     }),
     // Spec 138b §18.2 P9: no research runs in the sample.
     researchRunning: async () => ({ mission_id: sim.state.mission_id, runs: [] }),
+    // Spec 138b §19.6 (V3): the sample's Councils as the daemon lists them, and a fixed estimate (three seats on one carrier).
+    councils: async () => ({ mission_id: sim.state.mission_id, councils: sim.state.councils.map((c) => ({ mission_id: sim.state.mission_id, current: true, task_id: c.task_id, proposition: c.proposition, state: c.phase === 'round 1' || c.phase === 'round 2' ? 'running' : c.phase === 'escalated' ? 'awaiting' : 'ruled', phase: c.phase, seats: c.seats.map((x) => x.role), started_ms: 0, ruling: rulingLine(c), minority: c.unresolved.length, options: c.options.length, chosen: null })).reverse() }),
+    councilEstimate: async (seats) => ({ low: (seats?.length ?? 3) * 24_000, high: (seats?.length ?? 3) * 48_000, rounds: 2, cap: null, source: 'sample data' }),
     // Sample data owes nothing beyond its cards, and holds no private records.
     owed: async () => ({ mission_id: sim.state.mission_id, items: [] }),
     privy: async () => { throw new Error('sample data: there is no daemon to read your private records from'); },
@@ -480,6 +509,8 @@ export function inertBridge(b: Bridge): Bridge {
     org: () => clean(b.org()),
     settings: () => clean(b.settings()),
     researchRunning: () => clean(b.researchRunning()),
+    councils: () => clean(b.councils()),
+    councilEstimate: (seats) => clean(b.councilEstimate(seats)),
     // Spec 138b R2: a preview's diff and lines are config text, escaped as every read is; its id and hash are hex and pass unchanged.
     ...(b.ratifyPreview ? { ratifyPreview: (a: RatifyPreviewArg) => clean(b.ratifyPreview!(a)) } : {}),
     // Spec 138b K1b: a source card's claims, untrusted text, escaped as every other read is (the claims view escapes them again).

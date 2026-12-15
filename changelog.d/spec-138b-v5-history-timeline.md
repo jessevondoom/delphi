@@ -1,0 +1,4 @@
+---
+section: Changed
+---
+- **History in the app is a timeline** (spec 138b-A8 §19.7, slice V5): one vertical timeline of the workspace's missions and host sessions (its chapters), zoomed by Day, Week or Month. Milestones (merges, pull requests opened, Council rulings, decisions answered, lessons accepted, research completed, ratifications) come from a new read, `app.history_timeline`, under the `read` grant, with fixed titles and no body or operator text. With the `private` grant each exchange adds its Asked, Did and Left open lines with your prompt folded inside, and the head shows "All N records verified". Handoffs waiting are pinned at the top of the app's chapter and open the Handoffs view to be read before Resume; a chapter opens its mission's details. The new method changes `crates/delphi/tests/app_grants.toml` (a gate path). Spec approvals, releases and deliverables are not milestones yet (no daemon record holds them), and no live app was run.

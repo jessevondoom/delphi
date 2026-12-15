@@ -119,7 +119,7 @@ test('spec 138b P2 a Council is started with the typed proposition and a tier, a
   // The follow buttons carry numbers only.
   const driving = ctl;
   const html = renderToStaticMarkup(createElement(CouncilFollow, { council: 't_0001', verdict: H, options: 2, conn: driving, send: async () => ({}) }));
-  assert.deepEqual([...html.matchAll(/<button[^>]*>([^<]*)<\/button>/g)].map((m) => m[1]), ['Follow option 1', 'Follow option 2']);
+  assert.deepEqual([...html.matchAll(/<button[^>]*>([^<]*)<\/button>/g)].map((m) => m[1]), ['Choose option 1', 'Choose option 2']);
   // Drawn, the buttons wait for the bridge's nonce and the 500 ms guard (red-team read of #1068).
   assert.ok([...html.matchAll(/<button[^>]*>/g)].every((m) => m[0].includes('aria-disabled="true"') && m[0].includes('data-guard="wait"')), html);
   // A daemon whose state names no verdict hash: no button, and it says to update.

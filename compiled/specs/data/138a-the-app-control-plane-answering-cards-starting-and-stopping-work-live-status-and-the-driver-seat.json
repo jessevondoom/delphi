@@ -274,61 +274,61 @@
     },
     {
       "level": 3,
-      "line": 544,
+      "line": 549,
       "number": "13.12",
       "title": "Gate path"
     },
     {
       "level": 2,
-      "line": 548,
+      "line": 553,
       "number": "14",
       "title": "Amendment 138a-A3 (2026-12-13): the app cache"
     },
     {
       "level": 3,
-      "line": 552,
+      "line": 557,
       "number": "14.1",
       "title": "Why"
     },
     {
       "level": 3,
-      "line": 556,
+      "line": 561,
       "number": "14.2",
       "title": "Design (slices K1, K2)"
     },
     {
       "level": 3,
-      "line": 564,
+      "line": 569,
       "number": "14.3",
       "title": "Authority"
     },
     {
       "level": 3,
-      "line": 568,
+      "line": 573,
       "number": "14.4",
       "title": "Acceptance criteria"
     },
     {
       "level": 3,
-      "line": 576,
+      "line": 581,
       "number": "14.5",
       "title": "Slices and effort"
     },
     {
       "level": 3,
-      "line": 584,
+      "line": 589,
       "number": "14.6",
       "title": "Review"
     },
     {
       "level": 3,
-      "line": 588,
+      "line": 593,
       "number": "14.7",
       "title": "Options considered"
     },
     {
       "level": 3,
-      "line": 597,
+      "line": 602,
       "number": "14.8",
       "title": "Erratum 138a-E2 (2026-12-14): §13 and §14 as built"
     }
@@ -336,7 +336,7 @@
   "schema_version": 1,
   "source": {
     "path": "specs/138a-the-app-control-plane-answering-cards-starting-and-stopping-work-live-status-and-the-driver-seat.md",
-    "sha256": "a69bed74fa70b1b61f3f464538f6ad37b21a7c50a0caa714283ddd52d906fec7"
+    "sha256": "4a00e51404b7337c46f2728f304d0b5e48bcce903c6ca10c7fe44e6f2d8a5625"
   },
   "source_status_at_hash": {
     "line": {
@@ -349,7 +349,7 @@
       },
       "text": "status: approved"
     },
-    "sha256": "a69bed74fa70b1b61f3f464538f6ad37b21a7c50a0caa714283ddd52d906fec7",
+    "sha256": "4a00e51404b7337c46f2728f304d0b5e48bcce903c6ca10c7fe44e6f2d8a5625",
     "word": "approved"
   },
   "spec": {
