@@ -881,6 +881,9 @@ fn the_private_read_mark_is_named_only_where_it_is_set_observed_cleared_and_show
         // row private, which keeps it off the app's disk, and `mark` raises the forget epoch so the app wipes its cache; it sets no mark,
         // clears none and only ever withholds
         "crates/delphi-engine/src/app_cache.rs",
+        // spec 058 §24.2 R3 (A12-S3 part 2): a chat turn reads the mark of a staged note's mission and writing task (`state`, `task_key`)
+        // only to give the note as a pointer instead of its text; it sets no mark, clears none and only ever withholds
+        "crates/delphi-engine/src/turn_retrieval.rs",
         "crates/delphi/src/doctor.rs",
         "crates/delphi/src/private_read_cmd.rs",
         "crates/delphi/src/main.rs",

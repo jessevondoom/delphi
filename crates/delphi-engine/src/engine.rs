@@ -1393,7 +1393,30 @@ impl Engine {
             // passages). Never for a Council seat (Round 1 stays blind), a distill span or a span without tools. The slice goes in the
             // first user message, as data; the span is told the lowest tier it was handed, as it is for a pointer.
             let start_cfg = self.cfg.get().retrieval.clone();
-            if fresh && !council_seat && handoff.distill.is_none() && !sc.toolless && start_cfg.auto {
+            // `specs/058` §24.2 R2 (A12-S3 part 2): a chat turn (a root span the operator started) retrieves on every message, across
+            // every store, with pointers for what is below the acting threshold; it never waits past `TURN_DEADLINE`, and a turn whose
+            // retrieval failed, was cut or was skipped is told so in one line and goes on.
+            let operator_turn = handoff.parent_span_id == "operator";
+            if fresh && operator_turn && !council_seat && handoff.distill.is_none() && !sc.toolless && start_cfg.auto {
+                let (home, db, mid, obj, role) = (self.ws.home.clone(), self.ws.dir.join("local/state.db"), m.id.clone(), handoff.objective.clone(), sc.role.clone());
+                let budget = crate::turn_retrieval::TurnBudget { chars: start_cfg.turn_chars, provisional: crate::provisional_notes::enabled(&self.ws.dir) };
+                let started = std::time::Instant::now();
+                let task = tokio::task::spawn_blocking(move || crate::turn_retrieval::turn(&home, &db, &mid, &obj, &role, budget, started));
+                let got = match tokio::time::timeout(crate::turn_retrieval::TURN_DEADLINE, task).await {
+                    Ok(Ok(t)) => t,
+                    Ok(Err(_)) => Some(crate::turn_retrieval::notice("the search failed")),
+                    Err(_) => Some(crate::turn_retrieval::notice("the search ran past its deadline")),
+                };
+                if let Some(t) = got {
+                    self.mark_shared(m, task_id, &t.internal, "turn").await?;
+                    // Only text lowers the span; pointers, a count and a notice are Delphi's own words.
+                    if let Some(tier) = t.tier {
+                        sc.span.observe_input(tier);
+                    }
+                    slices.push(ContextSlice { label: "@runtime/retrieved".into(), tier: t.tier.unwrap_or(crate::turn_retrieval::ACTING_THRESHOLD).as_str().into(), text: t.text });
+                    m.append(sc.ev("retrieval.done", t.stats)).await?;
+                }
+            } else if fresh && !council_seat && handoff.distill.is_none() && !sc.toolless && start_cfg.auto {
                 let (home, db, mid, obj, role) = (self.ws.home.clone(), self.ws.dir.join("local/state.db"), m.id.clone(), handoff.objective.clone(), sc.role.clone());
                 let (budget, root) = (crate::retrieval::StartBudget { passages: start_cfg.start_passages, chars: start_cfg.start_chars, provisional: crate::provisional_notes::enabled(&self.ws.dir), held: crate::retrieval::held_for(self.settings.taint_table, &sc.role, &sc.manifest.write, &sc.manifest.execute) }, handoff.parent_span_id == "operator");
                 let got = tokio::task::spawn_blocking(move || crate::retrieval::span_start(&home, &db, &mid, &obj, &role, budget, root)).await.ok().flatten();

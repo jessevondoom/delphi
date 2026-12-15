@@ -1129,6 +1129,9 @@ pub struct RetrievalConfig {
     pub auto: bool,
     pub start_passages: usize,
     pub start_chars: usize,
+    /// How many characters a chat turn's retrieved passages and pointers may take in all (`specs/058` §24.2 R2): [`DEFAULT_TURN_CHARS`]
+    /// by default, at most [`MAX_START_CHARS`]; 0 gives a turn none.
+    pub turn_chars: usize,
     pub use_boost: f64,
     pub dispute_penalty: f64,
     pub confidence_weight: f64,
@@ -1138,12 +1141,14 @@ pub struct RetrievalConfig {
 /// The most `[retrieval] start_passages` and `start_chars` may be.
 pub const MAX_START_PASSAGES: usize = 10;
 pub const MAX_START_CHARS: usize = 16_000;
+/// `[retrieval] turn_chars` unless set (`specs/058` §24.2 R2: about 8,000 characters).
+pub const DEFAULT_TURN_CHARS: usize = 8000;
 /// The most each ranking term of `[retrieval]` may be: a share of a result's score, so no term can more than move a result a little.
 pub const MAX_RANK_TERM: f64 = 0.5;
 
 impl Default for RetrievalConfig {
     fn default() -> RetrievalConfig {
-        RetrievalConfig { auto: true, start_passages: 6, start_chars: 4000, use_boost: 0.0, dispute_penalty: 0.0, confidence_weight: 0.0, eval_every_days: 7 }
+        RetrievalConfig { auto: true, start_passages: 6, start_chars: 4000, turn_chars: DEFAULT_TURN_CHARS, use_boost: 0.0, dispute_penalty: 0.0, confidence_weight: 0.0, eval_every_days: 7 }
     }
 }
 
@@ -1895,7 +1900,7 @@ impl Config {
         }
         if let Some(v) = root.get("retrieval") {
             match v.clone().try_into::<RetrievalConfig>() {
-                Ok(v) if v.start_passages > MAX_START_PASSAGES || v.start_chars > MAX_START_CHARS => errs.push(format!("[retrieval]: start_passages is at most {} and start_chars at most {} (specs/116 §4 item 2)", MAX_START_PASSAGES, MAX_START_CHARS)),
+                Ok(v) if v.start_passages > MAX_START_PASSAGES || v.start_chars > MAX_START_CHARS || v.turn_chars > MAX_START_CHARS => errs.push(format!("[retrieval]: start_passages is at most {} and start_chars and turn_chars at most {} (specs/116 §4 item 2, specs/058 §24.2 R2)", MAX_START_PASSAGES, MAX_START_CHARS)),
                 Ok(v) if !v.terms_ok() => errs.push(format!("[retrieval]: use_boost, dispute_penalty and confidence_weight are each a number from 0 to {} (specs/116 §7 item 3)", MAX_RANK_TERM)),
                 Ok(v) => cfg.retrieval = v,
                 Err(e) => errs.push(format!("[retrieval]: {}", e)),
@@ -2668,7 +2673,9 @@ pub(crate) mod tests {
         let set = Config::parse("[retrieval]\nstart_passages = 3\nstart_chars = 1500\n").unwrap().retrieval;
         assert_eq!((set.auto, set.start_passages, set.start_chars), (true, 3, 1500));
         assert_eq!(Config::parse("[retrieval]\nstart_passages = 0\n").unwrap().retrieval.start_passages, 0, "zero gives a span none");
-        for bad in ["start_passages = 11", "start_chars = 16001", "start_passages = -1", "start_pasages = 3"] {
+        assert_eq!(d.turn_chars, 8000, "specs/058 AC-A12-2: a turn takes about 8,000 characters by default");
+        assert_eq!(Config::parse("[retrieval]\nturn_chars = 2000\n").unwrap().retrieval.turn_chars, 2000);
+        for bad in ["turn_chars = 16001", "start_passages = 11", "start_chars = 16001", "start_passages = -1", "start_pasages = 3"] {
             assert!(Config::parse(&format!("[retrieval]\n{bad}\n")).is_err(), "{bad}");
         }
     }
