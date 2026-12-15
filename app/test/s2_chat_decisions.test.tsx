@@ -92,7 +92,7 @@ test('specs/151 AC-4 (S2-fix): every waiting card kind has a row in Decisions, o
   const rows = inboxRows(all);
   assert.deepEqual(rows.map((r) => [r.kind, r.id]), [['approval', 'ap_2'], ['approval', 'ap_1'], ['source', 'raised:rd_1'], ['fetch', 'raised:rd_2'], ['owed', 'p1'], ['owed', 'raised:rd_3'], ['council', 't_7']], 'the owed source row is the source card already listed');
   assert.deepEqual(rows.map(opensWith), ['card', 'card', 'card', 'fetch', 'here', 'decision', 'here']);
-  assert.deepEqual(rows.map((r) => r.group), ['approvals', 'approvals', 'sources', 'sources', 'lessons', 'approvals', 'approvals']);
+  assert.deepEqual(rows.map((r) => r.group), ['approvals', 'approvals', 'approvals', 'approvals', 'ratify', 'approvals', 'approvals'], 'v2 has no Sources tab: a source or fetch card is an approval; a staged change waits in Ratify (151 §1, v2)');
   const none = { card: null, fetchCard: null, decision: null };
   // Each kind the frame opens is the active row with the frame's card view in the detail.
   for (const [opened, key] of [[{ ...none, card: 'ap_2' }, 'approval:ap_2'], [{ ...none, card: 'raised:rd_1' }, 'source:raised:rd_1'], [{ ...none, fetchCard: 'raised:rd_2' }, 'fetch:raised:rd_2'], [{ ...none, decision: 'raised:rd_3' }, 'owed:decision:raised:rd_3']] as const) {
@@ -111,7 +111,7 @@ test('specs/151 AC-4 (S2-fix): every waiting card kind has a row in Decisions, o
   const html = renderToStaticMarkup(createElement(Decisions, { ...all, info, light: false, opened: none, detail: null }));
   assert.ok(html.includes('>Decisions</h1>'));
   for (const t of ['run tests', 'merge 1103', 'pub.example', '2 items to fetch', 'proposed lesson', 'decision: spec', 'Which way?']) assert.ok(html.includes(t), t);
-  assert.ok(html.includes('>All (7)</button>') && html.includes('>Approvals (4)</button>') && html.includes('>Lessons (1)</button>') && html.includes('>Sources (2)</button>'), html);
+  assert.ok(html.includes('>All (7)</button>') && html.includes('>Approvals (6)</button>') && html.includes('>Ratify (1)</button>') && html.includes('>Digest (0)</button>') && html.includes('>Lessons (0)</button>') && !html.includes('>Sources ('), html);
 });
 
 test('specs/151 AC-4 (S2-fix): a Red card shows when it expires, Defer only moves it down, and new Red cards are named', () => {

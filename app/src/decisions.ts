@@ -3,13 +3,15 @@
 // own and no title it makes up: a row's words are the daemon's (a card's summary, a source's host, an owed row's label) or a count.
 import { noticeOf, type Notice } from './card.ts';
 import type { OwedRow } from './owed.ts';
+import type { HeldEntry } from './review.ts';
 import { isFetchRow, isSourceRow } from './owed.ts';
 import type { OState } from './types.ts';
 import type { CardRef, FetchRef, SourceRef } from './work.ts';
 
 /** `approval`: a card of `approval.list` (or the state's own approvals); `source` / `fetch`: the cards of `sources.cards`; `owed`: a row of
- * `app.owed_list` not drawn as one of those; `council`: a Council that escalated to the operator. */
-export type InboxKind = 'approval' | 'source' | 'fetch' | 'owed' | 'council';
+ * `app.owed_list` not drawn as one of those; `council`: a Council that escalated to the operator; `held`: an entry of the research held
+ * back from the knowledge base (`app.pending_list`, `private`), ratified with `app.pending_ratify` (spec 138b §2.3 C3). */
+export type InboxKind = 'approval' | 'source' | 'fetch' | 'owed' | 'council' | 'held';
 export type InboxRow = {
   key: string; kind: InboxKind; id: string;
   /** What the row says: the daemon's own words, drawn as plain text. */
@@ -17,23 +19,40 @@ export type InboxRow = {
   /** The role the row is from, when the daemon names one. */
   role: string;
   /** The tag's words and colour. */
-  tag: string; tone: 'red' | 'amber' | 'blue' | '';
+  tag: string; tone: 'red' | 'amber' | 'blue' | 'green' | '';
   red: boolean;
   /** When it was raised (ms), and for a Red card when it expires (ms); 0 when not known. */
   since: number; expires: number;
-  /** Which filter pill holds it. */
-  group: 'approvals' | 'lessons' | 'sources';
+  /** Which of v2's tabs holds it (prototype v2's Decisions: All, Approvals, Ratify, Digest, Lessons; spec 151 §1). */
+  group: InboxGroup;
   owed?: OwedRow;
+  held?: HeldEntry;
 };
 
-/** Which owed kinds are lessons to ratify (the prototype's `Lessons` pill). */
-const LESSONS = ['proposal', 'rule', 'provisional', 'notes'];
+/** v2's tabs after All, in v2's order. A source or fetch card is an approval (v2 has no Sources tab): it asks the operator to allow a
+ * source or a fetch, and it stays in All and Approvals. */
+export type InboxGroup = 'approvals' | 'ratify' | 'digest' | 'lessons';
 
-export type InboxInput = { state: OState | null; cards: CardRef[]; sources: SourceRef[]; fetches: FetchRef[]; owed: OwedRow[] | null };
+/** Which owed kinds wait for ratification (v2's `Ratify` tab): a change staged for `/ratify` and a provisional decision of a build, kept
+ * (`ratified`) or reverted. Held research joins them (`held`). */
+const RATIFY = ['proposal', 'provisional'];
+/** Which owed kinds are lessons (v2's `Lessons` tab): a proposed rule and the staged learn notes. */
+const LESSONS = ['rule', 'notes'];
+
+/** The group of an owed row. */
+export function owedGroup(r: OwedRow): InboxGroup {
+  if (isSourceRow(r) || isFetchRow(r)) return 'approvals';
+  if (r.kind === 'digest') return 'digest';
+  if (RATIFY.includes(r.kind)) return 'ratify';
+  if (LESSONS.includes(r.kind)) return 'lessons';
+  return 'approvals';
+}
+
+export type InboxInput = { state: OState | null; cards: CardRef[]; sources: SourceRef[]; fetches: FetchRef[]; owed: OwedRow[] | null; held?: HeldEntry[] | null };
 
 /** Every waiting item, oldest first within each kind, approvals first. Nothing is listed twice: an owed row whose id is a source or fetch
  * card already listed is left out. */
-export function inboxRows({ state, cards, sources, fetches, owed }: InboxInput): InboxRow[] {
+export function inboxRows({ state, cards, sources, fetches, owed, held }: InboxInput): InboxRow[] {
   const out: InboxRow[] = [];
   const approvals = state?.approvals ?? {};
   const byId = new Map(cards.map((c) => [c.approval_id, c]));
@@ -56,16 +75,20 @@ export function inboxRows({ state, cards, sources, fetches, owed }: InboxInput):
   const at = (r: InboxRow) => (r.since > 0 ? r.since : Number.MAX_SAFE_INTEGER);
   out.sort((a, b) => Number(b.red) - Number(a.red) || at(a) - at(b));
   const listed = new Set<string>();
-  for (const s of sources) { listed.add(s.id); out.push({ key: `source:${s.id}`, kind: 'source', id: s.id, title: s.host, role: '', tag: 'SOURCE · TRUST', tone: 'blue', red: false, since: 0, expires: 0, group: 'sources' }); }
+  for (const s of sources) { listed.add(s.id); out.push({ key: `source:${s.id}`, kind: 'source', id: s.id, title: s.host, role: '', tag: 'SOURCE · TRUST', tone: 'blue', red: false, since: 0, expires: 0, group: 'approvals' }); }
   for (const f of fetches) {
     listed.add(f.id);
-    out.push({ key: `fetch:${f.id}`, kind: 'fetch', id: f.id, title: f.items === null ? 'A fetch card this app cannot draw' : `${f.items} ${f.items === 1 ? 'item' : 'items'} to fetch`, role: '', tag: 'FETCH · APPROVE', tone: 'blue', red: false, since: 0, expires: 0, group: 'sources' });
+    out.push({ key: `fetch:${f.id}`, kind: 'fetch', id: f.id, title: f.items === null ? 'A fetch card this app cannot draw' : `${f.items} ${f.items === 1 ? 'item' : 'items'} to fetch`, role: '', tag: 'FETCH · APPROVE', tone: 'blue', red: false, since: 0, expires: 0, group: 'approvals' });
   }
   for (const r of owed ?? []) {
     if (listed.has(r.id)) continue;
-    const lesson = LESSONS.includes(r.kind);
-    const group = isSourceRow(r) || isFetchRow(r) ? 'sources' : lesson ? 'lessons' : 'approvals';
-    out.push({ key: `owed:${r.kind}:${r.id}`, kind: 'owed', id: r.id, title: r.label, role: '', tag: lesson ? 'LESSON · REVERSIBLE' : r.kind.toUpperCase(), tone: lesson ? 'amber' : '', red: false, since: 0, expires: 0, group, owed: r });
+    const group = owedGroup(r);
+    const [tag, tone]: [string, InboxRow['tone']] = group === 'lessons' ? ['LESSON · REVERSIBLE', 'amber'] : group === 'ratify' ? ['RATIFY', 'green'] : group === 'digest' ? ['DIGEST', 'blue'] : [r.kind.toUpperCase(), ''];
+    out.push({ key: `owed:${r.kind}:${r.id}`, kind: 'owed', id: r.id, title: r.label, role: '', tag, tone, red: false, since: 0, expires: 0, group, owed: r });
+  }
+  // Research held back from the knowledge base: its summary is a web page's words, drawn inert as every row's title is.
+  for (const e of held ?? []) {
+    out.push({ key: `held:${e.id}`, kind: 'held', id: e.id, title: e.summary || 'Held research', role: '', tag: 'RATIFY · HELD RESEARCH', tone: 'green', red: false, since: 0, expires: 0, group: 'ratify', held: e });
   }
   for (const c of state?.councils ?? []) {
     if (c.phase !== 'escalated') continue;
