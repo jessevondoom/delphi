@@ -904,6 +904,7 @@ mod tests {
         assert_eq!(indexed.iter().map(|f| (f.rel_path.as_str(), f.zone)).collect::<Vec<_>>(), vec![(rel.as_str(), ZONE)]);
         // The project's prompt layer loads `memory/agents/` of the layer and nothing of the tier.
         assert_eq!(crate::scope::prompt_layer(&ws, &m, "builder"), None, "a provisional note is never part of the project layer a prompt carries");
+        assert_eq!(crate::scope::layer_count_line(&ws, &m, "builder"), None, "spec 058 §24.12 (058-A12-E1): nor of the count a span with tools gets");
         // Its shelves are its own layer's too.
         mark_wrong(&ws, &n, NOW).unwrap();
         assert!(ws.join("local/projects").join(pid).join("memory/provisional/rejected/builder/2026-11-15-m1-n1.md").is_file() && ws.join(HOME_DIR).join("rejected.jsonl").is_file());

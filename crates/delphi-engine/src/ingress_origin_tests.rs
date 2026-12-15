@@ -129,7 +129,8 @@ fn tool_sites(harness: &str, engine: &str, connector: &str, tools: &str) -> Vec<
         site("native connector result", Origin::ConnectorResult, connector, "\"connector.result\""),
         site("stored connector payload (@payload/)", Origin::StoredPayload, tools, "logical.starts_with(\"@payload/\")"),
         site("library claim pointer", Origin::LibraryClaim, engine, "starts_with(crate::library::claims::POINTER_PREFIX) && sc.readonly"),
-        site("project layer", Origin::ProjectLayer, engine, "crate::scope::prompt_layer("),
+        // spec 058 §24.12 (058-A12-E1): only a read-only span reads the layer's text; a span with tools gets the daemon's count line.
+        site("project layer (read-only span)", Origin::ProjectLayer, engine, "if sc.readonly {\n                if let Some(text) = crate::scope::prompt_layer("),
     ]
 }
 

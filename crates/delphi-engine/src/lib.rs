@@ -282,4 +282,7 @@ mod persona_slot_tests;
 mod ingress_origin_tests;
 
 #[cfg(test)]
+mod project_layer_tests;
+
+#[cfg(test)]
 mod internal_confirmation_tests;
