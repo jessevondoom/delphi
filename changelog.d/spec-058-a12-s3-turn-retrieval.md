@@ -1,0 +1,4 @@
+---
+section: Changed
+---
+- **Every chat message now searches Delphi's knowledge for context, not only the first message of a session** (spec 058 §24.2 R2 and R3; slice A12-S3, part 2 of 3). Each message you send searches the knowledge base, library, ratified memory, research, findings and the project's staged and provisional notes, using your own words from that message. A short reply such as "ok" reuses your last search. Up to 8,000 characters are included (`[retrieval] turn_chars`); what does not fit is counted. Anything Delphi holds below `internal_generated` comes as a pointer that Delphi writes itself (an id, the store, the tier, the date and the size), never as its text, title or file name. A search that is slow, fails or finds the daemon busy no longer holds up the turn: it goes on without passages and is told why in one line.

@@ -18,6 +18,8 @@ use std::time::{Duration, Instant};
 
 /// How long the hybrid search may take before the keyword answer is used instead.
 pub const DEADLINE: Duration = Duration::from_millis(800);
+/// How long the service's readers wait for a lock another connection holds (`specs/058` §24.8 P1-3(b)): well under [`DEADLINE`].
+pub const SERVICE_BUSY: Duration = Duration::from_millis(200);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Mode {
@@ -198,6 +200,7 @@ fn slots() -> &'static Mutex<HashMap<PathBuf, Slot>> {
 fn open_reader(home: &Path, db: &Path, timing: &mut Timing) -> Result<Reader, KbError> {
     let t = Instant::now();
     let mut kb = Kb::open_readonly(db)?;
+    kb.set_busy_timeout(SERVICE_BUSY)?;
     timing.open = t.elapsed();
     let t = Instant::now();
     let hybrid = match crate::embed::open_default(Some(home)) {
@@ -287,6 +290,7 @@ fn search_index(home: &Path, db: &Path, query: &str, mut opts: SearchOpts) -> Re
             let mode = if matches!(got, Ok(Answer::Warming)) || is_warming(db) { Mode::Warming } else { Mode::Deadline };
             let t = Instant::now();
             let kb = Kb::open_readonly(db)?;
+            kb.set_busy_timeout(SERVICE_BUSY)?;
             opts.legs = Legs::LexicalOnly;
             let found = kb.search_found(query, &opts)?;
             (found, mode, Timing { fallback: t.elapsed(), ..Timing::default() })

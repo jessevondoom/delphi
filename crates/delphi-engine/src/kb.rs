@@ -2245,6 +2245,16 @@ impl Kb {
         st.query_map([rel_path], |r| Ok((r.get::<_, i64>(0)? as usize, r.get::<_, i64>(1)? as usize, r.get::<_, String>(2)?))).map(|rows| rows.flatten().collect()).unwrap_or_default()
     }
 
+    /// The day a document last changed on disk, as the index recorded it (`YYYY-MM-DD`); `None` when it holds none.
+    pub fn document_date(&self, rel_path: &str) -> Option<String> {
+        self.conn.query_row("SELECT strftime('%Y-%m-%d', mtime_ns / 1000000000, 'unixepoch') FROM kb_documents WHERE rel_path = ?1 AND mtime_ns > 0", [rel_path], |r| r.get::<_, Option<String>>(0)).ok().flatten()
+    }
+
+    /// How long this connection waits for a lock held by another before it gives up.
+    pub fn set_busy_timeout(&self, wait: std::time::Duration) -> Result<(), KbError> {
+        Ok(self.conn.busy_timeout(wait)?)
+    }
+
     /// The tier the index computed for a document.
     pub fn document_tier(&self, rel_path: &str) -> Option<String> {
         self.conn.query_row("SELECT source_type FROM kb_documents WHERE rel_path = ?1", [rel_path], |r| r.get(0)).ok()
