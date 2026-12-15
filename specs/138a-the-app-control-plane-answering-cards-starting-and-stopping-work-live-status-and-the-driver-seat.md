@@ -4,7 +4,7 @@ title: "138a: The app control plane: answering cards, starting and stopping work
 author: architect
 timestamp: "2026-12-03T00:00:00Z"
 status: approved
-approved_by: "operator (2026-12-03); amendment 138a-A1 (§12): operator (2026-12-11); amendments 138a-A2 (§13) and 138a-A3 (§14): operator (2026-12-13); erratum E2 (§14.8): operator (2026-12-14)"   # "waive the council but run a panel review"; "decisions. 1: confirm both and for 2: merge as-is"; 138a-A1: "138a-A1 is approved as is 153"; 138a-A2/A3: "1186 and 1187 are approved, merge them."; erratum E2 (§14.8): "1214 and 1215 are approved as erratta specs"
+approved_by: "operator (2026-12-03); amendment 138a-A1 (§12): operator (2026-12-11); amendments 138a-A2 (§13) and 138a-A3 (§14): operator (2026-12-13); erratum E2 (§14.8): operator (2026-12-14); erratum E3 (§14.9) and amendment 138a-A4 (§15): operator (2026-12-14, PR #1225)"   # "waive the council but run a panel review"; "decisions. 1: confirm both and for 2: merge as-is"; 138a-A1: "138a-A1 is approved as is 153"; 138a-A2/A3: "1186 and 1187 are approved, merge them."; erratum E2 (§14.8): "1214 and 1215 are approved as erratta specs"; E3/A4: "approve 1225, 1222, and 1220. merge 1225, 1222, and 1220."
 reviewed_by: []   # Panel t_0011 (host Panel of session host-0d4e33d74b032f73, 2026-12-03) read this text; its record is committed as missions/2026-12-03-app-control-plane-138a/councils/001-panel-review-of-spec-138a.md and its changes are applied (section 11). It is a single-family Panel (homogeneous, H-008) and says of itself that it does not count as an independent review, so the lint refuses it here and it is not cited (as specs 139 and 140 do). The operator waived the Council (OD-8: "waive the council but run a panel review").
 governed_by: "GOVERNANCE.md"
 review_rubric: "REVIEW.md"
@@ -634,7 +634,7 @@ Options considered: none; this records the code as merged and what it owes. Simp
 
 ### 14.9 Erratum 138a-E3 (2026-12-14): the cache has no offline age limit
 
-**Status: draft**, revised after a cross-family `red-team` read (t_0017, gemini-4-carbon-medium, verdict *changes*). The operator's decision is recorded below; this text awaits their approval. Spec 138a keeps its approval, and so do §12 to §14.8. This revision needs a delta read (`specs/153` §3.1) before approval.
+**Status: approved** by the operator on 2026-12-14 (PR #1225), in their words: "approve 1225, 1222, and 1220. merge 1225, 1222, and 1220." Recorded by the orchestrator in the host session that holds the operator's turn (135 §20.3). Open decisions stand at their recommendations; the operator gave no other answer. Revised after a cross-family `red-team` read (t_0017, gemini-4-carbon-medium, verdict *changes*). The operator's decision is recorded below. Spec 138a keeps its approval, and so do §12 to §14.8. Its delta read (`specs/153` §3.1) was attempted twice (t_0023, t_0024) and did not run (the agy idle clock, 089 §19), so the approval stands on the operator's words.
 
 The operator's words, 2026-12-14, verbatim, on F2's "consider refusing to draw the cache offline once it is older than a set age": "we don't need to artificially constrain. show what you can."
 
@@ -658,7 +658,7 @@ Options considered: an age limit after which the cache is not drawn offline (F2'
 
 ## 15. Amendment 138a-A4 (2026-12-14): closing a mission
 
-**Status: draft**, revised after a cross-family `red-team` read (t_0017, gemini-4-carbon-medium, verdict *changes*: 1 P0, 5 P1, 1 P2). Asked for by the operator on 2026-12-14, in their words: "that makes sense yeah. do we not close them out now? we should." Written by the architect from erratum E2's F3 (§14.8 items 14 and 15). Spec 138a keeps its approval, and so do §12 to §14.9. This revision needs a delta read (`specs/153` §3.1).
+**Status: approved** by the operator on 2026-12-14 (PR #1225), in their words: "approve 1225, 1222, and 1220. merge 1225, 1222, and 1220." Recorded by the orchestrator in the host session that holds the operator's turn (135 §20.3). Open decisions stand at their recommendations; the operator gave no other answer. Revised after a cross-family `red-team` read (t_0017, gemini-4-carbon-medium, verdict *changes*: 1 P0, 5 P1, 1 P2). Asked for by the operator on 2026-12-14, in their words: "that makes sense yeah. do we not close them out now? we should." Written by the architect from erratum E2's F3 (§14.8 items 14 and 15). Spec 138a keeps its approval, and so do §12 to §14.9. Its delta read (`specs/153` §3.1) was attempted (t_0023, t_0024, t_0025) and did not run, so the approval stands on the operator's words.
 
 **Amends:** AC-11 (now met: a closed mission exists and is refused); AC-17 (the broker gains a closed mark and a watermark, §15.3 item 4); §14.8 items 14 and 15 (closed by this section once built; item 15 only for closed and reopened missions); `specs/138b` §2.2 P3 item 4 (`app.missions_list` gains a real `closed` flag).
 
