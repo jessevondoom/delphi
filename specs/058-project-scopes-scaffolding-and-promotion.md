@@ -705,73 +705,114 @@ None open. The operator answered on 2026-12-04, verbatim: "1. yes please. 2. 2. 
 
 **Still to come.** D4 needs its own red-team read before it is built. The investigator's check of note, research and mission routing is part of S1 (R4).
 
-## 24. Amendment 058-A12: project context by trust and need, and a chat turn that context does not block (draft, 2026-12-14)
+## 24. Amendment 058-A12: wider context by retrieval, trust from Delphi's records, and an orchestrator that reads widely but acts only by dispatch (draft, revision 2, 2026-12-15)
 
-**Status: draft.** This section is for a Council's review. It is not approved, and nothing in it may be built until the operator approves it.
+**Status: draft, revision 2.** This section is for the required cross-family red-team read. It is not approved, and nothing in it may be built until the operator approves it.
 
-**Provenance.** The architect drafted it on 2026-12-14, from the operator's words below, after investigating why chat in the 0.7.4 desktop app was refused. Written by the coordinating session.
+**Provenance.** Revision 1 (2026-12-14) went to Council `t_0001` (record: `missions/host-7c197921d47b8a0f/councils/001-follow-daedalus-project-layer-recommenda.md`). The Council returned PROCEED-WITH-CHANGES with 6 P0s and proposed a separate reader lane. The operator rejected the reader lane as trading capability for security. This revision follows independent reviews by the architect and the strategist (2026-12-15), and the operator's proposal for the orchestrator.
 
-**The operator's words (2026-12-14, verbatim, in order; the role's theme name is replaced by its role id in square brackets, as the lint requires):**
+**The operator's words (2026-12-14 to 15, verbatim, in order; a role's theme name is replaced by its role id in square brackets, as the lint requires):**
 1. "work on fixing the cat in every project even when paired. we should only pull in files if an gent uses them for context don't inject them into the chat"
 2. "stop. explain the ammendment and the change. i don't want to lose project context but explain pulling every file into chat that seems excessive. @[architect] please explain"
 3. "follow [the architect's] project layer recommendation and convene a council on it given the importance. the goal should be to improve context but also look for ways to separate the chat — it shouldn't get in the way of a chat interface since it's model processing"
+4. "the separate reader lane sounds like security at the expense of capability. the interaction would get dumber, context gets worse, and the output would suffer. @[architect] explain what i'm wrong about"
+5. "i want @[architect] and @[strategist] to review the new approach posed by @[architect] with two goals in mind: make context and memory better and more expansive via RAG/retrieval than it is today, and separate the chat window experience from the prompting experience so simple replies and communication don't violate trust models any more than a claude code session would operate"
+6. "@[strategist] wouldn't the talk-only turn be somewhat aligned to [the orchestrator's] role? if she had greater wisdom than the other agents but had to work by dispatching them and couldn't directly force untrusted sources on them we get wisdom and orchestration with additional context but no taint in execution. no?"
+
+**The two goals**, from words 5:
+- **G1:** context and memory that are better and wider, through retrieval, than they are today.
+- **G2:** a chat in which simple replies and communication carry no more trust risk than a Claude Code session.
 
 ### 24.1 What is true on `main` today
 
-1. **The project layer is pasted in.** `scope::prompt_layer` (`crates/delphi-engine/src/scope.rs`, built in PS2b on 2026-10-30) runs for every span of a mission scoped to a project, including the operator's own chat turn.
-   - It reads the Markdown files of `<workspace>/local/projects/<id>/`: `memory/agents/<role>/` (this role's own), `knowledge/` and `context/`, but not `staged/`.
-   - It pastes them whole, in folder order, until 12,000 bytes are used. The rest is dropped without notice, and nothing is chosen for relevance.
-2. **Every file is labelled untrusted.** Each file is labelled `external_untrusted` (`PROJECT_DIRS`). Pasting any of them lowers the span to `L0` (`engine.rs`, block 5, `@runtime/project-layer`).
-3. **So every turn in a project-scoped session is refused on a Claude seat.** A Claude harness is refused at `L1` or lower when the span is not read-only (`harness_run.rs`; specs 009 and 020; spec 062 §6.3). This applies to every turn of a project-scoped session whose project layer holds any file, on a Claude seat, in the app, `delphi chat` and `delphi run`.
-4. **Library claims had the same failure and are fixed separately.** The same refusal was caused by pasted library claims. PR #1235 fixed that under spec 055 §5: a read-write span gets pointers, and text is opened only in a tainted read-only span. This amendment applies the same rule to the project layer.
-5. **Whether ratified project files exist is not yet known.** In the operator's real workspace, the project folders hold mostly `memory/provisional/` and `staged/` notes. It has not been checked whether any project-layer file carries a ratification record that the daemon can verify. The Council's builder seat or the investigator should establish this before §24.2 R1 is built.
+1. **The project layer is pasted whole and labelled untrusted by folder.** `scope::prompt_layer` (`crates/delphi-engine/src/scope.rs` ~L642-662) pastes the project layer (`memory/agents/<role>/`, `knowledge/`, `context/`; not `staged/`) in folder order, up to 12,000 bytes, and cuts the rest silently. Every file is labelled `external_untrusted` by its folder (`PROJECT_DIRS`, ~L511-516). The paste lowers the span to `L0` (`engine.rs` block 5), and a Claude harness that is not read-only is refused at `L1` or lower (`harness_run.rs` ~L757).
+2. **The notes the agent cannot see are elsewhere.** In the operator's `delphi` workspace, those three folders are empty. About 120 project notes sit in `memory/provisional/` and `staged/`, which this path does not load at all. Of 40 sampled, 32 carry `source_type: internal_generated` and 8 `external_untrusted` in their frontmatter.
+3. **A note's frontmatter proves nothing.** It is text in a file. Whether Delphi keeps its own record of each project note's writing span (a ledger or index entry with a hash) is **unverified**.
+4. **Retrieval runs only at the start of a span.** Start passages run only on a span's first turn and never for a span without tools (`engine.rs` ~L1337-1354; `retrieval.rs`; spec 064 §3, spec 116 §4). Untrusted text is never retrieved automatically.
+5. **One untrusted read lowers the rest of the session.** The lowest `span.taint` ceiling of a session becomes the starting ceiling of the next task, until `/new` (spec 030 §5; `session.rs` ~L233-247).
+6. **Library claims are already fixed.** Since #1235, a read-write span gets claim pointers, never claim text (spec 055 §5).
 
 ### 24.2 Rules (proposed)
 
-- **R1. What the operator ratified loads every turn, at its real tier.**
-  - A project-layer file loads as text only when the daemon can verify the operator's ratification of its current content, by the same record and check that home memory uses (spec 004, spec 031). It then loads at the tier that record gives.
-  - A file never declares its own trust, and registration never raises it (§4.1 stands).
-  - A file whose content changed since it was ratified is not loaded as text; it goes into the R2 list.
-- **R2. Everything else is a list, not text.**
-  - The turn is given an index of the other project-layer files. Each entry is a pointer the agent's read tool accepts, the file's zone, its date and its size. Its name and one-line description are shown cleaned, as data.
-  - The index is daemon-derived, so it does not lower the span. The agent reads a file when it decides it needs it. That read is tainted at the moment it happens, as any read of untrusted content is, and that read alone limits what the span does next.
-- **R3. Nothing is dropped unseen.** If the index or the R1 text passes its budget, the turn is told how many entries or bytes were left out, and the index stays sorted by relevance to the turn's prompt, then by date.
-- **R4. The chat turn is never blocked by context processing.** The operator's chat turn starts at the trust of what it was actually given. Untrusted project, library or retrieved text is never pasted into it by default. Work that must read untrusted text runs in a separate read-only span, or in a span the agent chooses to open, and its result comes back to the chat turn labelled with its taint. The operator's turn is then answered whatever context work fails or is refused. Possible shapes, for the Council:
-  - **(a) Index only.** The chat turn gets R1 text and the R2 index, and reads on demand itself.
-  - **(b) A read-only context span.** It reads the untrusted layer and hands the chat turn a labelled digest. The digest is itself untrusted, so this shape must say how the chat turn uses it without being lowered.
-  - **(c) Both.** Index-first, with a read-only helper the agent may dispatch.
-- **R5. No authority widens.**
-  - Nothing raises a file's trust. The refusal rule of specs 009, 020 and 062 §6.3 is unchanged.
-  - Untrusted text still reaches a harness's own loop only through a read the loop itself makes. That read is tainted as it is made, exactly as an agent's own file read is today.
+- **R1. Stop pasting.** The project layer is no longer pasted into any span. What replaces it is R2 and R3. Nothing is ever cut silently: a turn is told what matched and was not included, and how to pull it.
+- **R2. Retrieval on every turn, across every store (G1).**
+  - Each turn retrieves, ranked by the existing hybrid search with its keyword fallback inside the 800 ms deadline, from:
+    - ratified home and project memory;
+    - project notes, including `memory/provisional/` and `staged/` (at most 2 provisional passages a turn, spec 116 §4.3);
+    - library claims;
+    - digests of earlier sessions and handoffs.
+  - At most two passages per document, and a passage budget (about 8,000 characters, configurable).
+  - The rest is named by a count, with `kb_search` to pull more. On demand, `kb_search` returns passage text.
+  - No sync, reranker or model call is added in front of the turn: retrieval failing or timing out gives a turn without passages and a notice, never a refused or delayed turn.
+- **R3. Trust from Delphi's records, never a note's claim.**
+  - A passage's tier is the tier Delphi recorded for the span that wrote it, or the operator's ratification.
+  - A note with no Delphi record is treated as `external_untrusted`.
+  - Passages at or above the acting threshold (`L2`) may go into any turn as labelled text.
+  - Passages below it go into an acting turn only as pointers. A pointer's label is written by Delphi (store, id, tier, date, size), never the note's own title or text.
+  - Prerequisite: §24.1 item 3 is established, or the record is added.
+- **R4. The orchestrator reads widely and acts only by dispatch (G2; the operator's words 6).**
+  - In chat, the `orchestrator` role's turn is **talk-only**. Delphi decides this before launch:
+    - no native harness tools, no connectors, no auto-approval, no durable writes;
+    - output goes only to the transcript and to dispatches.
+  - A talk-only turn may receive every relevant passage as labelled data, whatever its tier. It acts only by dispatching other roles.
+  - Each talk-only turn runs in a new harness process with no tools. A harness that holds tools never receives `L0` bytes.
+  - This narrows the refusal of specs 009 and 020 and spec 062 §6.3 from "a span at L1 or lower that is not read-only" to "a span at L1 or lower that is offered any tool or auto-approval". **It changes authority:** this rule needs its amendments to those specs and the red-team read before approval.
+- **R5. The crossing from orchestrator to an acting role.**
+  - A dispatch carries: the role, Delphi-written pointers, the operator's own words, and an objective written by the orchestrator.
+  - If the orchestrator's turn read nothing below the acting threshold, the child starts at the operator's trust, as today.
+  - If it did, the dispatch is shown to the operator as a card ("dispatch <role>: <objective>, pointers …"). The operator's yes starts the child at the operator's trust; the operator's no sends nothing.
+  - Only the operator raises trust (charter §4.3), and this is the Claude Code pattern: the model proposes, the person approves.
+  - The child reads for itself what it needs; its reads are tainted when they happen.
+- **R6. Trust is recorded per turn, not carried for the whole session.**
+  - Each turn in a session's history carries its own tier.
+  - An acting turn receives earlier turns below the acting threshold only as quoted data or a pointer, never as conversation it continues from. Talk-only turns may receive them.
+  - This replaces the session-wide lowest-ceiling carry of spec 030 §5 for chat sessions. It needs an amendment to spec 030 §5.
+- **R7. Nothing widens beyond the above.** The refusal stays for every span offered a tool. Outbound actions stay gated (spec 145). Durable writes stay taint-marked. No file declares its own trust.
 
 ### 24.3 Simpler alternatives considered
 
-- **List everything; load nothing automatically.** This is the operator's first message, and the simplest form. It was rejected in the operator's second message, "i don't want to lose project context": a role would start each turn without the project rules the operator ratified.
-- **Relabel the project layer as trusted.** Rejected. It widens trust by declaration, against §4.1 and the charter's taint rules.
-- **Launch tainted operator turns read-only.** Rejected. The operator's own turn would silently lose its tools. It needs an amendment to spec 062 §6.3, and it hides the cause.
+- **A separate reader lane whose answers never reach chat** (Council `t_0001`). Rejected by the operator: chat would get dumber and context worse.
+- **Every chat turn talk-only.** Rejected by the strategist: a chat moves from "explain this" to "fix it" mid-thread, and a talk-only turn cannot act. R4 limits it to the orchestrator, whose role is to judge and route, not to act.
+- **Relabelling notes by their frontmatter.** Rejected: a file cannot declare its own trust. R3 uses Delphi's records.
+- **Only R1 with an "omitted N" line.** Cheapest, and it touches no authority. But it gives this operator nothing visible, because the loaded folders are empty. It is kept as slice S1.
 
 ### 24.4 Acceptance criteria (proposed)
 
-- **AC-1.** A chat turn in a project-scoped session whose layer holds unratified files launches on a Claude seat (fake-harness test), and its first request holds the R2 index and none of those files' text.
-- **AC-2.** A ratified, unchanged project lesson is in the first request as text at its ratified tier. The same lesson changed after ratification is in the index only.
-- **AC-3.** An agent's read of an indexed file is tainted at that read, and the span's later outbound actions are limited as for any `L0` read.
-- **AC-4.** When the budget is exceeded, the turn says what was left out. No silent cut.
-- **AC-5.** A context helper span (if shape (b) or (c) is chosen) is read-only, and its refusal or failure does not stop the chat turn from answering.
+- **AC-1.** A chat turn in a project-scoped session whose layer holds untrusted notes launches on a Claude seat. Its first request contains no layer text and names what matched. Tests run in the app and the CLI, with retrieval on.
+- **AC-2.** A provisional or staged note relevant to the prompt appears in the turn: as text when Delphi's record puts it at `L2` or above, as a Delphi-written pointer otherwise. A note whose frontmatter claims `internal_generated` but has no Delphi record is a pointer.
+- **AC-3.** Retrieval that times out or fails yields a turn with no passages and a notice, never a refusal or a delay past the deadline.
+- **AC-4.** The orchestrator's talk-only turn receives an `L0` passage as labelled data, runs with no tools, and is not refused. A harness offered any tool is still refused at `L1` or lower.
+- **AC-5.** A dispatch from an orchestrator turn that read `L0` text becomes an operator card. The child starts only on yes, at the operator's trust, and on no nothing starts. A dispatch from a turn that read no `L0` text starts as today.
+- **AC-6.** After a turn that read `L0` text, the next acting turn launches, and receives that turn only as quoted data or a pointer. Tests cover a read followed by the next turn, app and CLI, and a reconnect.
+- **AC-7.** No silent cut anywhere: every budget prints what it left out.
 
-### 24.5 Slices (estimate, to be revised after the Council)
+### 24.5 Slices (estimate)
 
-| Slice | What | Files | Hours (est.) |
+| Slice | What | Rules | Hours (est.) |
 | :-- | :-- | :-- | --: |
-| A12-S0 | this amendment, the Council record | this file, `compiled/` | done |
-| A12-S1 | R2 index, R3, R5; the layer stops being pasted | `scope.rs`, `engine.rs` block 5, tests | 2-3 |
-| A12-S2 | R1 ratified text at its tier (after §24.1 item 5 is established) | `scope.rs`, the memory ratification check, tests | 2-3 |
-| A12-S3 | R4 helper span, if the Council chooses (b) or (c) | `engine.rs`, dispatch, tests | 3-5 |
+| A12-S0 | this amendment; the red-team read | | done |
+| A12-S1 | stop pasting; the "matched, not included" line | R1, AC-1, AC-7 | 2-3 |
+| A12-S2 | investigator: does Delphi record each project note's writing span? | §24.1 item 3 | 1 |
+| A12-S3 | retrieval on every turn over every store, with Delphi-written pointers and tiers from Delphi's record | R2, R3, AC-2, AC-3 | 4-6 |
+| A12-S4 | per-turn tiers in the session history | R6, AC-6; spec 030 §5 amendment | 3-4 |
+| A12-S5 | the orchestrator's talk-only turn and the dispatch card | R4, R5, AC-4, AC-5; amendments to specs 009, 020 and 062 §6.3 | 5-8 |
+
+S1 ships alone first. S3 depends on S2. S5 depends on S3 and S4.
 
 ### 24.6 Decisions for the operator
 
-- **OD-1.** Which R4 shape: (a), (b) or (c).
-- **OD-2.** Whether A12-S1 may ship first, alone, to unblock chat in project-scoped sessions, before S2 and S3.
+- **OD-1.** Approve R4 and R5, the orchestrator as a talk-only role with the dispatch card. These change authority.
+- **OD-2.** The acting threshold: `L2` (`federated_verified`) as proposed, or `L3`.
+- **OD-3.** Whether A12-S1 may ship before the rest is approved. The strategist and the architect both advise yes.
 
 ### 24.7 Review
 
-To come: a Council (requested by the operator, 2026-12-14), and the required cross-family red-team read.
+- **Council `t_0001`, 2026-12-14, on revision 1.** Seats: architect (claude) and red-team (openai), both PROCEED-WITH-CHANGES; strategist (gemini) abstained with an empty finish. Escalated with 6 P0s. How revision 2 answers them:
+  - "Index names and descriptions are untrusted prose": R3, pointer labels are written by Delphi.
+  - "A read in chat leaves the session L0": R6.
+  - "A launch check does not stop a live harness that has tools": R4, a new process with no tools for every talk-only turn.
+  - "A separate UI lane does not separate model history": R6 and R5, since there is no lane.
+  - "AC-3 does not show a harness loses authority after a read": R4 and AC-4, a talk-only harness has no authority to lose.
+  - "R2 reads in chat refuse later turns": R6 and AC-6.
+- **Independent reviews, 2026-12-15:** the architect (retrieval on every turn, tiers from Delphi's records, talk-only turns in a new process) and the strategist (stop pasting first, retrieval is the lever, talk-only belongs to the orchestrator and not to every turn, the dispatch card).
+- **To come:** the required cross-family red-team read of this revision, centred on R4, R5 and R6.
