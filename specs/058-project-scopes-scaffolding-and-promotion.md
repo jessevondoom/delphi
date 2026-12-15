@@ -4,8 +4,8 @@ title: "058: Project scopes, scaffolding, indexes and promotion to shared memory
 author: architect
 timestamp: 2026-10-30T00:00:00Z
 status: approved   # approved and ratified by the operator on 2026-10-30; this spec is the explicit authorization to amend the project-clean rule in 006
-approved_by: operator (2026-10-30)   # amendment 058-A11 (§23): operator 2026-12-05, "i approve the spec/concept"; "merge 983"; "yeah go with B"
-reviewed_by: [council:t_0012]   # amendment 058-A11 only: daemon Council of session host-0d4e33d74b032f73, 2026-12-05, record committed as missions/2026-12-04-moved-projects-058-a11/councils/006-review-proposed-amendment-058-a11-23-of.md
+approved_by: operator (2026-10-30)   # amendment 058-A11 (§23): operator 2026-12-05, "i approve the spec/concept"; "merge 983"; "yeah go with B"; amendment 058-A12 (§24, revision 3b): operator 2026-12-15, "yes to both of your recommendations and 058-A12 is approved now. S1 can ship first."
+reviewed_by: [council:t_0012, council:t_0001]   # 058-A12: daemon Council t_0001 of session host-7c197921d47b8a0f on revision 1, record committed as missions/host-7c197921d47b8a0f/councils/001-follow-daedalus-project-layer-recommenda.md; plus the cross-family red-team read ask_family t_0002 (gemini-4-carbon-medium) on revision 2, folded in §24.8 (no committed record: specs/153 R1). Amendment 058-A11 only: daemon Council of session host-0d4e33d74b032f73, 2026-12-05, record committed as missions/2026-12-04-moved-projects-058-a11/councils/006-review-proposed-amendment-058-a11-23-of.md
 governed_by: "GOVERNANCE.md"
 review_rubric: "REVIEW.md"
 source_type: user_ratified
@@ -705,9 +705,9 @@ None open. The operator answered on 2026-12-04, verbatim: "1. yes please. 2. 2. 
 
 **Still to come.** D4 needs its own red-team read before it is built. The investigator's check of note, research and mission routing is part of S1 (R4).
 
-## 24. Amendment 058-A12: wider context by retrieval, trust from Delphi's records, and an orchestrator that reads widely but acts only by dispatch (draft, revision 3, 2026-12-15)
+## 24. Amendment 058-A12: wider context by retrieval, trust from Delphi's records, and an orchestrator that reads widely but acts only by dispatch (approved 2026-12-15, revision 3b)
 
-**Status: draft, revision 3.** Revision 2 had its required cross-family red-team read (§24.8); revision 3 folds its findings in. This section is for the operator's approval. It is not approved, and nothing in it may be built until the operator approves it.
+**Status: approved, revision 3b** (operator, 2026-12-15, verbatim: "yes to both of your recommendations and 058-A12 is approved now. S1 can ship first."). The two recommendations are OD-4 and OD-5 of §24.10, both adopted. Where §24.2 to §24.10 differ, the later section wins. It is not approved, and nothing in it may be built until the operator approves it.
 
 **Provenance.** Revision 1 (2026-12-14) went to Council `t_0001` (record: `missions/host-7c197921d47b8a0f/councils/001-follow-daedalus-project-layer-recommenda.md`). The Council returned PROCEED-WITH-CHANGES with 6 P0s and proposed a separate reader lane. The operator rejected the reader lane as trading capability for security. This revision follows independent reviews by the architect and the strategist (2026-12-15), and the operator's proposal for the orchestrator.
 
@@ -893,3 +893,13 @@ The `advocate` walked through §24.2 to §24.9 as the operator. Every finding be
 8. **No chat turn ends in a refusal banner.** Every case in §24.2 to §24.9 has an answer path: pointers, a dispatch, or an approval. An acceptance test, **AC-8**, checks that no case shows a refusal or an error in place of a reply, in the app and in `delphi chat`.
 
 **Estimate.** Items 3 to 8 add about 3 to 4 hours, mostly to A12-S5, plus a Settings line under spec 151. Items 1 and 2 add about 1 hour if approved.
+
+### 24.11 Decisions (2026-12-15)
+
+Decided by the operator on 2026-12-15 ("yes to both of your recommendations and 058-A12 is approved now. S1 can ship first."):
+- **OD-1:** R4 and R5 approved, as revised in §24.8 to §24.10.
+- **OD-2:** the acting threshold is `L3` (§24.8 P1-2(c)).
+- **OD-3:** yes. A12-S1 ships first, alone.
+- **OD-4:** yes, as §24.10 item 1 says.
+- **OD-5:** yes, as §24.10 item 2 says.
+

@@ -312,7 +312,7 @@
       "level": 2,
       "line": 708,
       "number": "24",
-      "title": "Amendment 058-A12: wider context by retrieval, trust from Delphi's records, and an orchestrator that reads widely but acts only by dispatch (draft, revision 3, 2026-12-15)"
+      "title": "Amendment 058-A12: wider context by retrieval, trust from Delphi's records, and an orchestrator that reads widely but acts only by dispatch (approved 2026-12-15, revision 3b)"
     },
     {
       "level": 3,
@@ -373,12 +373,18 @@
       "line": 880,
       "number": "24.10",
       "title": "The operator's experience (advocate's review, 2026-12-15; revision 3b)"
+    },
+    {
+      "level": 3,
+      "line": 897,
+      "number": "24.11",
+      "title": "Decisions (2026-12-15)"
     }
   ],
   "schema_version": 1,
   "source": {
     "path": "specs/058-project-scopes-scaffolding-and-promotion.md",
-    "sha256": "b54a05027ab9e6dfc2f778497a50a4aae3dbbcb62d7e2b1b98206a3d32b3785f"
+    "sha256": "66a4044cacf39f11c3ad0205d2d6ed3edb38083596167e27779b0edbde97add1"
   },
   "source_status_at_hash": {
     "line": {
@@ -391,7 +397,7 @@
       },
       "text": "status: approved   # approved and ratified by the operator on 2026-10-30; this spec is the explicit authorization to amend the project-clean rule in 006"
     },
-    "sha256": "b54a05027ab9e6dfc2f778497a50a4aae3dbbcb62d7e2b1b98206a3d32b3785f",
+    "sha256": "66a4044cacf39f11c3ad0205d2d6ed3edb38083596167e27779b0edbde97add1",
     "word": "approved"
   },
   "spec": {
