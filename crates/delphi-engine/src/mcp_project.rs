@@ -1750,6 +1750,24 @@ mod tests {
             assert!(!pointers.contains(hidden), "{hidden} leaked: {pointers}");
         }
         // (The count line a span with tools gets now says `kb_search finds them by pointer`: `scope::tests`.)
+        // A folder nested under another role's, named like this role's, is not this role's; nor is one spelt in capitals.
+        let mem = ws.join("local/projects").join(ID).join("memory/agents");
+        std::fs::create_dir_all(mem.join("architect/x/layer/memory/agents/builder")).unwrap();
+        std::fs::write(mem.join("architect/x/layer/memory/agents/builder/deep.md"), "remembers the quokka nested\n").unwrap();
+        std::fs::create_dir_all(mem.join("Builder")).unwrap();
+        std::fs::write(mem.join("Builder/caps.md"), "remembers the quokka in capitals\n").unwrap();
+        drop(kb);
+        sync(&ws);
+        let kb = crate::kb::Kb::open_readonly(&db).unwrap();
+        let builder: Vec<String> = kb.search("remembers the quokka", &crate::kb::SearchOpts { role: Some("builder".into()), project: Some(ID.into()), include_layer: true, limit: 10, ..Default::default() }).unwrap().into_iter().map(|h| h.rel_path).collect();
+        assert!(builder.iter().all(|p| !p.contains("/architect/") && !p.contains("/Builder/")), "{builder:?}");
+        let all: Vec<String> = kb.search("remembers the quokka", &crate::kb::SearchOpts { project: Some(ID.into()), include_layer: true, limit: 10, ..Default::default() }).unwrap().into_iter().map(|h| h.rel_path).collect();
+        assert!(all.iter().any(|p| p.ends_with("/deep.md")) && all.iter().any(|p| p.ends_with("/caps.md")), "both are indexed, so the role filter is what kept them out: {all:?}");
+        assert!(kb.search("remembers the quokka", &crate::kb::SearchOpts { role: Some("builder".into()), include_layer: true, limit: 10, ..Default::default() }).unwrap().iter().all(|h| !h.rel_path.contains("/layer/")), "no project, no layer");
+        // A layer path is a pointer whatever zone its row says.
+        let mut odd = layer[0].clone();
+        odd.zone = "context".into();
+        assert!(crate::tools::is_layer(&odd));
     }
 
     /// `specs/109` §11.1, 11.4, 11.5: exactly the scaffold folders and the layer's context and knowledge, at `external_untrusted`

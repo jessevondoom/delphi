@@ -762,7 +762,8 @@ fn kb_search(ctx: &mut ToolCtx, args: &Value) -> ToolResult {
 
 /// A result from a project's layer (`projects/<id>/layer/…`): `kb_search` gives it as a pointer only (`specs/058` §24.12 item 3).
 pub(crate) fn is_layer(h: &crate::kb::Hit) -> bool {
-    h.zone == "project" && h.rel_path.strip_prefix("projects/").and_then(|r| r.split_once('/')).is_some_and(|(_, rest)| rest.starts_with("layer/"))
+    // By the path alone, whatever zone the row says, so a layer file indexed under another zone is still a pointer.
+    h.rel_path.strip_prefix("projects/").and_then(|r| r.split_once('/')).is_some_and(|(_, rest)| rest.starts_with("layer/"))
 }
 
 /// The Delphi-written lines for the layer results, one per document, in the words of `turn_retrieval`'s pointers (§24.2 R3), and

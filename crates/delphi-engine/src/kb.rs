@@ -1395,8 +1395,9 @@ fn allowed_sql(opts: &SearchOpts) -> String {
         if opts.include_research {
             held.push_str(&format!(" OR {}", research_sql("d.")));
         }
-        if opts.include_layer {
-            held.push_str(" OR (d.zone = 'project' AND d.rel_path LIKE 'projects/%/layer/%')");
+        // The session's own project only, by a validated id matched literally (`GLOB`); with no project, no layer.
+        if let Some(id) = opts.include_layer.then_some(()).and(opts.project.as_deref()).filter(|id| project_id_ok(id)) {
+            held.push_str(&format!(" OR (d.zone = 'project' AND d.rel_path GLOB 'projects/{id}/layer/*')"));
         }
         if opts.include_episodes {
             allowed.push_str(&format!(" AND d.status = 'active' AND (d.zone = 'episodes' OR d.source_type NOT IN ('external_untrusted', 'federated_peer'){held})"));
@@ -1418,10 +1419,12 @@ fn allowed_sql(opts: &SearchOpts) -> String {
         // not a plain identifier matches nothing, so it cannot be used to widen the filter.
         if valid_role(r) {
             allowed.push_str(&format!(" AND (d.zone != 'memory' OR d.rel_path LIKE 'memory/agents/{}/%')", r));
-            // A project layer's agent memory likewise (`specs/058` §24.12 item 3): the role's own folder only.
-            allowed.push_str(&format!(" AND (d.rel_path NOT LIKE 'projects/%/layer/memory/agents/%' OR d.rel_path LIKE 'projects/%/layer/memory/agents/{}/%')", r));
+            // A project layer's agent memory likewise (`specs/058` §24.12 item 3): the role's own folder of the session's own project
+            // only, matched literally and case-sensitively (`GLOB`; the role and the id are checked to be plain ids).
+            let own = opts.project.as_deref().filter(|id| project_id_ok(id)).map_or("1=0".to_string(), |id| format!("d.rel_path GLOB 'projects/{id}/layer/memory/agents/{r}/*'"));
+            allowed.push_str(&format!(" AND (d.rel_path NOT GLOB 'projects/*/layer/memory/agents/*' OR {own})"));
         } else {
-            allowed.push_str(" AND d.zone != 'memory' AND d.rel_path NOT LIKE 'projects/%/layer/memory/agents/%'");
+            allowed.push_str(" AND d.zone != 'memory' AND d.rel_path NOT GLOB 'projects/*/layer/memory/agents/*'");
         }
     }
     if !opts.about {
