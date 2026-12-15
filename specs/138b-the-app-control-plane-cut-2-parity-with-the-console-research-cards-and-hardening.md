@@ -1225,10 +1225,10 @@ A row shows its value from `app.config_get`. The "set at a terminal" text goes a
    - The `[bridge.limits]` ledger's use against each cap: calls and tokens in the window and the day, with the window's end. These are counts only, from `bridge/ledger.jsonl`.
 2. **It reads only the cache and the ledger.** It never refreshes a meter, starts a process, touches the network or reads a credential store. The daemon's own ten-minute refresh is unchanged.
    - A missing or unreadable meter is `unknown`, never empty (149 AC-5).
-   - A field not in 149 §3's shape is dropped. The cache already holds no token, account id or email (149 §4.5).
+   - A field not in 149 §3's shape is dropped. The cache already holds no token, account id or email (149 §4, item 5).
 3. **`quota_source` is surfaced and edited as a row** of the `[harness.<cli>]` group and of Routing & Quotas: `claude` takes `oauth` or `off`, and `copilot` takes `gh` or `off`.
    - It is a ratified key, so it goes through `ratify` and is Red.
-   - The row says what the opt-in does, in 149 §4.2's words: it reads the CLI's own login token for one request, to one host.
+   - The row says what the opt-in does, in the words of 149 §4, item 2: it reads the CLI's own login token for one request, to one host.
 
 ### 20.5 B4: every other key, by `config.toml` section
 
