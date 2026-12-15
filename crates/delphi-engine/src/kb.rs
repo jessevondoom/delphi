@@ -704,13 +704,22 @@ impl Kb {
     /// signed. Such a file is always rewritten when its bytes were touched, so a new version's label is never stale.
     pub fn upsert_with(&mut self, rel_path: &str, zone: &str, default_source: &str, bundle: Option<&BundleTag>, text: &str, now: &str) -> Result<bool, KbError> {
         let hash = blake3::hash(text.as_bytes()).to_hex().to_string();
-        let existing: Option<(i64, String)> = self.conn.query_row("SELECT doc_id, content_blake3 FROM kb_documents WHERE rel_path = ?1", [rel_path], |r| Ok((r.get(0)?, r.get(1)?))).ok();
-        if bundle.is_none() && existing.as_ref().is_some_and(|(_, h)| *h == hash) {
+        // `specs/058` §24.2 R3, §24.8 P1-2: a staged or provisional note's tier is the one Delphi recorded for its exact bytes
+        // (`note_record`), never its frontmatter's; no row, other bytes, or an index outside a workspace read `L0`.
+        let recorded = crate::note_record::store_of_zone(zone).filter(|_| bundle.is_none()).map(|store| {
+            let ws = crate::note_record::ws_of_db(self.conn.path().map(Path::new));
+            ws.map_or(Tier::L0, |ws| crate::note_record::tier_of(&ws, store, rel_path, text.as_bytes())).name().to_string()
+        });
+        let existing: Option<(i64, String, String)> = self.conn.query_row("SELECT doc_id, content_blake3, source_type FROM kb_documents WHERE rel_path = ?1", [rel_path], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))).ok();
+        if bundle.is_none() && existing.as_ref().is_some_and(|(_, h, s)| *h == hash && recorded.as_ref().is_none_or(|r| r == s)) {
             return Ok(false);
         }
+        let existing = existing.map(|(id, h, _)| (id, h));
         // An imported page is shown by default only when the daemon found it linking to a checked entry (`specs/068` §6.2); its
         // recorded taint stays in its own frontmatter, and the label never changes.
-        let source_type = if zone == "summaries" { (if frontmatter_flag(text, "index_worthy") { "internal_generated" } else { UNTRUSTED }).to_string() } else if bundle.is_some() || zone == "knowledge" || zone == "library" || zone == "about" || zone == "project" || zone == crate::research_index::ZONE { default_source.to_string() } else { frontmatter_field(text, "source_type").filter(|s| SOURCE_TYPES.contains(&s.as_str())).unwrap_or_else(|| default_source.to_string()) };
+        let source_type = if let Some(r) = recorded {
+            r
+        } else if zone == "summaries" { (if frontmatter_flag(text, "index_worthy") { "internal_generated" } else { UNTRUSTED }).to_string() } else if bundle.is_some() || zone == "knowledge" || zone == "library" || zone == "about" || zone == "project" || zone == crate::research_index::ZONE { default_source.to_string() } else { frontmatter_field(text, "source_type").filter(|s| SOURCE_TYPES.contains(&s.as_str())).unwrap_or_else(|| default_source.to_string()) };
         let from = bundle.map(|b| format!(" | Bundle: {}", b.label)).unwrap_or_default();
         let (author, confidence, status) = (frontmatter_field(text, "author").or_else(|| frontmatter_field(text, "role")), frontmatter_field(text, "confidence").unwrap_or_else(|| "low".into()), if zone == "about" { "active".into() } else { frontmatter_field(text, "status").unwrap_or_else(|| "active".into()) });
         let tx = self.conn.transaction()?;
@@ -882,6 +891,18 @@ impl Kb {
     /// New and changed documents indexed, vanished ones dropped. Fast: no model is run.
     pub fn sync_lexical(&mut self, files: &[SourceFile], now: &str) -> Result<IndexReport, KbError> {
         let mut rep = IndexReport::default();
+        // `specs/058` §24.8 P1-2 (A12-S3): a staged or provisional note's tier is `note_record`'s, which can change while the note's
+        // file does not (a row written, forgotten, or the record lost). Whenever the record is not as it was at the last sync (an index
+        // from before the record included), every such note is read again, so its tier is never the one an older record gave it. The
+        // fingerprint is stored with the stamps it reset, in one transaction.
+        let fingerprint = crate::note_record::ws_of_db(self.conn.path().map(Path::new)).map_or_else(|| "no-workspace".to_string(), |ws| crate::note_record::fingerprint(&ws));
+        let seen_print: Option<String> = self.conn.query_row("SELECT value FROM kb_meta WHERE key = 'note_record'", [], |r| r.get(0)).ok();
+        if seen_print.as_deref() != Some(fingerprint.as_str()) {
+            let tx = self.conn.transaction()?;
+            tx.execute("UPDATE kb_documents SET mtime_ns = 0 WHERE zone IN ('staged', ?1)", [crate::provisional_notes::ZONE])?;
+            tx.execute("INSERT OR REPLACE INTO kb_meta(key, value) VALUES ('note_record', ?1)", [&fingerprint])?;
+            tx.commit()?;
+        }
         let known: HashMap<String, (i64, i64)> = {
             // The Xenia zone is derived from a store clone, not from files: a file sync neither sees nor drops it.
             let mut st = self.conn.prepare("SELECT rel_path, mtime_ns, size FROM kb_documents WHERE zone != 'xenia'")?;
@@ -5004,15 +5025,29 @@ mod tests {
         e
     }
 
+    /// An index of a workspace of its own, where a staged note is at the tier Delphi recorded for it (`specs/058` §24.8 P1-2).
+    fn recorded_kb() -> (tempfile::TempDir, Kb) {
+        let d = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(d.path().join("local")).unwrap();
+        let kb = Kb::open(&d.path().join("local/state.db")).unwrap();
+        (d, kb)
+    }
+
+    /// Index a staged note the daemon recorded at `L3`.
+    fn upsert_recorded(kb: &mut Kb, ws: &Path, rel: &str, doc: &str) {
+        crate::note_record::record(ws, crate::note_record::STAGED, rel, doc.as_bytes(), Tier::L3, &crate::note_record::Writer::default()).unwrap();
+        kb.upsert_from(rel, "staged", "internal_generated", doc, "t").unwrap();
+    }
+
     fn staged_doc(id: &str, kind: &str, valid_until: Option<&str>, text: &str) -> String {
         format!("---\nsource_type: internal_generated\nauthor: daemon\nstatus: active\nkind: {}\n{}---\n# Staged note {}\n\n{}\n", kind, valid_until.map(|d| format!("valid_until: {}\n", d)).unwrap_or_default(), id, text)
     }
 
     #[test]
     fn a_staged_note_stops_being_retrieved_the_day_after_its_valid_until() {
-        let mut kb = Kb::open_in_memory().unwrap();
-        kb.upsert_from("staged/m1/n1.md", "staged", "internal_generated", &staged_doc("n1", "fact", Some("2026-10-29"), "the quokka registry lives at the old host"), "t").unwrap();
-        kb.upsert_from("staged/m1/n2.md", "staged", "internal_generated", &staged_doc("n2", "fact", None, "the quokka cache is warm on mondays"), "t").unwrap();
+        let (d, mut kb) = recorded_kb();
+        upsert_recorded(&mut kb, d.path(), "staged/m1/n1.md", &staged_doc("n1", "fact", Some("2026-10-29"), "the quokka registry lives at the old host"));
+        upsert_recorded(&mut kb, d.path(), "staged/m1/n2.md", &staged_doc("n2", "fact", None, "the quokka cache is warm on mondays"));
         let q = |today: &str| {
             let o = SearchOpts { include_staged: true, legs: Legs::LexicalOnly, today: Some(today.into()), ..Default::default() };
             let mut v = kb.search("quokka", &o).unwrap().into_iter().map(|h| h.rel_path).collect::<Vec<_>>();
@@ -5025,10 +5060,10 @@ mod tests {
 
     #[test]
     fn kind_filters_narrow_facts_outrank_episodes_and_episodes_have_a_budget() {
-        let mut kb = Kb::open_in_memory().unwrap();
-        kb.upsert_from("staged/m1/e1.md", "staged", "internal_generated", &staged_doc("e1", "episode", None, "quokka quokka quokka build failed twice"), "t").unwrap();
-        kb.upsert_from("staged/m1/e2.md", "staged", "internal_generated", &staged_doc("e2", "episode", None, "quokka card denied"), "t").unwrap();
-        kb.upsert_from("staged/m1/f1.md", "staged", "internal_generated", &staged_doc("f1", "fact", None, "quokka lockfile is generated"), "t").unwrap();
+        let (d, mut kb) = recorded_kb();
+        upsert_recorded(&mut kb, d.path(), "staged/m1/e1.md", &staged_doc("e1", "episode", None, "quokka quokka quokka build failed twice"));
+        upsert_recorded(&mut kb, d.path(), "staged/m1/e2.md", &staged_doc("e2", "episode", None, "quokka card denied"));
+        upsert_recorded(&mut kb, d.path(), "staged/m1/f1.md", &staged_doc("f1", "fact", None, "quokka lockfile is generated"));
         let q = |o: SearchOpts| kb.search("quokka", &SearchOpts { include_staged: true, legs: Legs::LexicalOnly, ..o }).unwrap().into_iter().map(|h| h.rel_path).collect::<Vec<_>>();
         assert_eq!(q(SearchOpts::default())[0], "staged/m1/f1.md", "a fact is favored over an episode");
         assert_eq!(q(SearchOpts { kinds: Some(vec!["fact".into()]), ..Default::default() }), vec!["staged/m1/f1.md"]);
@@ -5060,7 +5095,8 @@ mod tests {
     fn staged_notes_are_a_zone_that_only_an_explicit_search_sees_and_taint_still_applies() {
         let d = staged_ws(vec![staged_event("n3", "L5", "never touch the quokka lockfile"), staged_event("n4", "L0", "quokka text from the web")]);
         crate::learn::project_staged(d.path());
-        let mut kb = Kb::open_in_memory().unwrap();
+        // The workspace's own index: a staged note's tier is the one the projection recorded (`specs/058` §24.8 P1-2).
+        let mut kb = Kb::open(&d.path().join("local/state.db")).unwrap();
         kb.sync_lexical(&sources(d.path()), "t").unwrap();
         let q = |o: SearchOpts| kb.search("quokka", &SearchOpts { legs: Legs::LexicalOnly, ..o }).unwrap().into_iter().map(|h| h.rel_path).collect::<Vec<_>>();
         assert!(q(SearchOpts::default()).is_empty(), "an ordinary search never returns staged notes");

@@ -1,0 +1,4 @@
+---
+section: Security
+---
+- **A project note's trust now comes from Delphi's own record, not from what the note's file says** (spec 058 §24.2 R3, §24.8 P1-2; slice A12-S3, part 1 of 3). Whenever the daemon writes a staged or provisional note, it records the note's tier and the span or task that wrote it, bound to the SHA-256 of the exact bytes it wrote, in `local/note-provenance.db`. The knowledge base indexes staged and provisional notes at that recorded tier. A note with no record, a note whose bytes changed since the daemon wrote them, or a note in an index outside a workspace reads as `external_untrusted`, whatever its frontmatter claims. Existing provisional notes have no record yet, so they read as untrusted until the daemon writes them again. Staged notes are projected again once and get their record from the mission log. `learn.staged` events now name the span the note came from.
