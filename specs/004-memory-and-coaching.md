@@ -405,3 +405,63 @@ Improvements to Delphi's own process (built-in role manifests, skills, heuristic
 31. **Release Dry Run (004-A3):** running the `release` workflow by hand fetches both models, makes and checks the preloaded vectors, builds all four executables with the models compiled in, and on the targets that can run on their runner checks that both models load, that the preloaded vectors match, and that a fresh workspace answers a question; it publishes nothing. Run it before tagging.
 
 > **Amended by [`specs/064`](064-knowledge-retrieval-for-agents-and-mcp.md) (2026-11-01):** agent and MCP knowledge retrieval, scope per request, and the search-page order (see 064 §3 to §8).
+
+## 7. Amendment 004-A5: the depth of each keyword ranking (draft, 2026-12-15)
+
+**Status: draft.** For the operator's approval, after the required cross-family red-team read.
+
+**The operator's words (2026-12-15, verbatim):** "fix the cause first and rebaseline as needed, but fix it properly."
+
+### 7.1 What happened
+The merge of amendment 058-A12 (#1237) turned `main` red. The repository golden-set test of `specs/140` §2.4 item 4 lost one case of 40: recall@10 fell from 0.4750 to 0.4500.
+
+The case was "what takes over when a model slot's quota runs out", which expects spec 002's "Exhaustion" passage. It fell from rank 5 to rank 19. No passage of spec 058 outranked it. What happened instead:
+- adding a long spec changed BM25's corpus-wide statistics;
+- the expected passage moved from 49th to just past 50th in the identifier ranking;
+- each keyword ranking keeps only its top 50 (`Kb::ranked`, `LIMIT 50`, `crates/delphi-engine/src/kb.rs`);
+- so the passage lost that ranking's share of its fused score entirely.
+
+**No spec sets that 50.** §3.4 gives the rankings and RRF `k = 60`, but not how many candidates each ranking contributes. Any large addition to an index can trip the same cliff.
+
+### 7.2 Rule
+1. **Depth.** Each keyword ranking (the identifier ranking, the prose ranking and the ranking of chunks that define a queried identifier) contributes its top **200** candidates to the fusion. That is a named constant, `LEX_CANDIDATES`, beside `VEC_CANDIDATES`.
+2. **Unchanged:** RRF `k = 60`, the ranking weights of §3.4, §3.5 and §3.7, the filters, the vector ranking's candidates, the reranker's top 10, and the result limit.
+3. **Baseline.** The repository baseline (`dev/kb-eval-baseline.json`, `specs/140` AC-10) is taken again at the new depth, in the same commit as the code change. Its slack is unchanged.
+
+### 7.3 Evidence
+Measured on `main` at d4019f3f on 2026-12-15 by the `builder`: the keyword-only path, the same path as the test.
+
+| Depth | recall@10 | recall@20 | nDCG@10 | MRR | the quota case | same result without #1237's text? |
+| --: | --: | --: | --: | --: | --: | :-- |
+| 50 (today) | 0.4500 | 0.5250 | 0.3233 | 0.2823 | 19 | no (0.4750 without it) |
+| 100 | 0.4500 | 0.5000 | 0.3179 | 0.2767 | 7 | yes |
+| 200 | 0.4750 | 0.5250 | 0.3278 | 0.2819 | 7 | yes |
+| 400 | identical ranks to 200 | | | | 7 | yes |
+| unbounded | 0.4750 | 0.5000 | 0.3278 | 0.2819 | 7 | (long-tail noise appears) |
+
+**How it reads:**
+- At 200 the set no longer moves when #1237's text is added or taken away.
+- 400 ranks every case exactly as 200 does, so the ranking has converged there.
+- Between 50 and 200 cases moved both ways: four lost places, two gained. The net is +1 at recall@10 and 0 at recall@20.
+
+**Latency** at load 8 to 14, n = 240, whole search call, p50 / p95:
+- this repository's index: 0.96 / 7.3 ms at 50, 0.99 / 7.7 ms at 200;
+- the operator's real workspace index, read-only: 6.5 / 13.5 ms at 50, 6.5 / 13.9 ms at 200.
+
+FTS5 scores every match before the `LIMIT`, so the depth only trims output. The cost is far inside the 800 ms retrieval deadline (`specs/064` §3 item 8).
+
+### 7.4 Considered and rejected
+- **Widening the test's slack.** It hides the cliff instead of removing it, and the operator asked for the cause to be fixed.
+- **Scoring a candidate missing from a cut ranking as rank depth + 1.** Measured worse: recall@10 0.4250 at depth 50 and 0.4500 at depth 200. It was also slower (p95 55 to 330 ms).
+- **No limit.** Equal to 200 on recall@10, with long-tail noise at recall@20 and a slower p95 with ranking terms (21.3 ms against 14.9 ms).
+
+### 7.5 What this does not settle
+- **Any finite depth keeps a cliff.** At 200 it is about 2.4 times smaller in RRF weight (1/260 of a ranking's share instead of 1/110), and it sits where this set has converged.
+- **Hybrid and reranked quality at 200 are unmeasured:** no embedding model is in the build that measured. The vector ranking's own hard `take(50)` (`kb.rs`) has the same shape. It is left open until it can be measured with the model.
+
+### 7.6 Acceptance
+- **AC-A5-1.** `Kb::ranked` uses `LEX_CANDIDATES = 200` for each keyword ranking.
+- **AC-A5-2.** The baseline test passes on `main` with the retaken baseline: recall@10 0.4750, recall@20 0.5250, nDCG@10 0.3278, MRR 0.2819, or whatever the build measures, recorded in the same commit.
+- **AC-A5-3.** A test shows a chunk ranked between 51 and 200 in one keyword ranking keeps that ranking's contribution.
+
+One slice, **A5-S1**: about 1 to 2 hours.

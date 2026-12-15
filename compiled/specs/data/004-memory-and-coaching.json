@@ -169,12 +169,54 @@
       "line": 374,
       "number": "6",
       "title": "Verification Plan"
+    },
+    {
+      "level": 2,
+      "line": 409,
+      "number": "7",
+      "title": "Amendment 004-A5: the depth of each keyword ranking (draft, 2026-12-15)"
+    },
+    {
+      "level": 3,
+      "line": 415,
+      "number": "7.1",
+      "title": "What happened"
+    },
+    {
+      "level": 3,
+      "line": 426,
+      "number": "7.2",
+      "title": "Rule"
+    },
+    {
+      "level": 3,
+      "line": 431,
+      "number": "7.3",
+      "title": "Evidence"
+    },
+    {
+      "level": 3,
+      "line": 453,
+      "number": "7.4",
+      "title": "Considered and rejected"
+    },
+    {
+      "level": 3,
+      "line": 458,
+      "number": "7.5",
+      "title": "What this does not settle"
+    },
+    {
+      "level": 3,
+      "line": 462,
+      "number": "7.6",
+      "title": "Acceptance"
     }
   ],
   "schema_version": 1,
   "source": {
     "path": "specs/004-memory-and-coaching.md",
-    "sha256": "c75491b412700bdf495ce16fdedbc0813a687f266729e711a606c5b19c756e9e"
+    "sha256": "5a3ca72ed119108aa7d4440a5068627eaa796782a619750c7bbc6ec81b6bcddc"
   },
   "source_status_at_hash": {
     "line": {
@@ -187,7 +229,7 @@
       },
       "text": "status: approved   # operator, 2026-10-24 (\"ratify all\"); amendments A1-A3 folded in, approved 2026-10-25; A4 approved 2026-10-30 (council 013 D15b)"
     },
-    "sha256": "c75491b412700bdf495ce16fdedbc0813a687f266729e711a606c5b19c756e9e",
+    "sha256": "5a3ca72ed119108aa7d4440a5068627eaa796782a619750c7bbc6ec81b6bcddc",
     "word": "approved"
   },
   "spec": {
