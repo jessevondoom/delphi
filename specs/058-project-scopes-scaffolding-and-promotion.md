@@ -718,6 +718,7 @@ None open. The operator answered on 2026-12-04, verbatim: "1. yes please. 2. 2. 
 4. "the separate reader lane sounds like security at the expense of capability. the interaction would get dumber, context gets worse, and the output would suffer. @[architect] explain what i'm wrong about"
 5. "i want @[architect] and @[strategist] to review the new approach posed by @[architect] with two goals in mind: make context and memory better and more expansive via RAG/retrieval than it is today, and separate the chat window experience from the prompting experience so simple replies and communication don't violate trust models any more than a claude code session would operate"
 6. "@[strategist] wouldn't the talk-only turn be somewhat aligned to [the orchestrator's] role? if she had greater wisdom than the other agents but had to work by dispatching them and couldn't directly force untrusted sources on them we get wisdom and orchestration with additional context but no taint in execution. no?"
+7. "i agree with 2 and 3, as long as explicit approval from the terminal would also count as the card does. a \"Proceed Y/n?\" style prompt on the dispatch plan, for example. or words like with a merge." (Here 2 and 3 are the strategist's options: the dispatch card, and per-turn tiers in the history, R5 and R6.)
 
 **The two goals**, from words 5:
 - **G1:** context and memory that are better and wider, through retrieval, than they are today.
@@ -760,7 +761,11 @@ None open. The operator answered on 2026-12-04, verbatim: "1. yes please. 2. 2. 
 - **R5. The crossing from orchestrator to an acting role.**
   - A dispatch carries: the role, Delphi-written pointers, the operator's own words, and an objective written by the orchestrator.
   - If the orchestrator's turn read nothing below the acting threshold, the child starts at the operator's trust, as today.
-  - If it did, the dispatch is shown to the operator as a card ("dispatch <role>: <objective>, pointers …"). The operator's yes starts the child at the operator's trust; the operator's no sends nothing.
+  - If it did, the dispatch is shown to the operator for approval. The operator's yes starts the child at the operator's trust; the operator's no sends nothing. **Any of three forms counts, and each is equal** (the operator's words 7):
+    - a card in the app ("dispatch <role>: <objective>, pointers …");
+    - a `Proceed? [Y/n]` prompt on the dispatch plan in `delphi chat` at a terminal, where the plan shows the same fields as the card;
+    - the operator's own words in an attended chat turn, naming the dispatch, recorded verbatim with the dispatch, as merge words are (`specs/094`).
+  - Every form binds the approval to the exact dispatch it showed (role, objective, pointers). Text the operator did not type, such as a pasted block, a relayed message or a model's output, is never an approval. A prompt answered from a pipe is refused, as `delphi chat` already refuses widening acts from a pipe.
   - Only the operator raises trust (charter §4.3), and this is the Claude Code pattern: the model proposes, the person approves.
   - The child reads for itself what it needs; its reads are tainted when they happen.
 - **R6. Trust is recorded per turn, not carried for the whole session.**
@@ -782,7 +787,7 @@ None open. The operator answered on 2026-12-04, verbatim: "1. yes please. 2. 2. 
 - **AC-2.** A provisional or staged note relevant to the prompt appears in the turn: as text when Delphi's record puts it at `L2` or above, as a Delphi-written pointer otherwise. A note whose frontmatter claims `internal_generated` but has no Delphi record is a pointer.
 - **AC-3.** Retrieval that times out or fails yields a turn with no passages and a notice, never a refusal or a delay past the deadline.
 - **AC-4.** The orchestrator's talk-only turn receives an `L0` passage as labelled data, runs with no tools, and is not refused. A harness offered any tool is still refused at `L1` or lower.
-- **AC-5.** A dispatch from an orchestrator turn that read `L0` text becomes an operator card. The child starts only on yes, at the operator's trust, and on no nothing starts. A dispatch from a turn that read no `L0` text starts as today.
+- **AC-5.** A dispatch from an orchestrator turn that read `L0` text waits for approval in any of the three forms of R5 (app card, `Proceed? [Y/n]` at a terminal, the operator's attended words naming it). A piped answer, a relayed message or a model's text approves nothing. The child starts only on yes, at the operator's trust, and on no nothing starts. A dispatch from a turn that read no `L0` text starts as today.
 - **AC-6.** After a turn that read `L0` text, the next acting turn launches, and receives that turn only as quoted data or a pointer. Tests cover a read followed by the next turn, app and CLI, and a reconnect.
 - **AC-7.** No silent cut anywhere: every budget prints what it left out.
 
@@ -801,7 +806,7 @@ S1 ships alone first. S3 depends on S2. S5 depends on S3 and S4.
 
 ### 24.6 Decisions for the operator
 
-- **OD-1.** Approve R4 and R5, the orchestrator as a talk-only role with the dispatch card. These change authority.
+- **OD-1.** R5 and R6: **agreed in principle** by the operator (words 7), on the condition that terminal approval counts as the card does, which R5 now says. R4, the orchestrator as a talk-only role, is still to approve. This is not an approval of the amendment, which waits on the red-team read.
 - **OD-2.** The acting threshold: `L2` (`federated_verified`) as proposed, or `L3`.
 - **OD-3.** Whether A12-S1 may ship before the rest is approved. The strategist and the architect both advise yes.
 

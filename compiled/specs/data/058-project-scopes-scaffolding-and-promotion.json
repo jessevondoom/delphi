@@ -316,43 +316,43 @@
     },
     {
       "level": 3,
-      "line": 726,
+      "line": 727,
       "number": "24.1",
       "title": "What is true on `main` today"
     },
     {
       "level": 3,
-      "line": 735,
+      "line": 736,
       "number": "24.2",
       "title": "Rules (proposed)"
     },
     {
       "level": 3,
-      "line": 772,
+      "line": 777,
       "number": "24.3",
       "title": "Simpler alternatives considered"
     },
     {
       "level": 3,
-      "line": 779,
+      "line": 784,
       "number": "24.4",
       "title": "Acceptance criteria (proposed)"
     },
     {
       "level": 3,
-      "line": 789,
+      "line": 794,
       "number": "24.5",
       "title": "Slices (estimate)"
     },
     {
       "level": 3,
-      "line": 802,
+      "line": 807,
       "number": "24.6",
       "title": "Decisions for the operator"
     },
     {
       "level": 3,
-      "line": 808,
+      "line": 813,
       "number": "24.7",
       "title": "Review"
     }
@@ -360,7 +360,7 @@
   "schema_version": 1,
   "source": {
     "path": "specs/058-project-scopes-scaffolding-and-promotion.md",
-    "sha256": "82bff28c1b28e48f6a08079b2b8a4f6a2cf84876a8dc7abaae823ef1b513c617"
+    "sha256": "809b844c03ba5a4625df25aebd7b78f6ab02350d55ed842e7e857bb588a5133f"
   },
   "source_status_at_hash": {
     "line": {
@@ -373,7 +373,7 @@
       },
       "text": "status: approved   # approved and ratified by the operator on 2026-10-30; this spec is the explicit authorization to amend the project-clean rule in 006"
     },
-    "sha256": "82bff28c1b28e48f6a08079b2b8a4f6a2cf84876a8dc7abaae823ef1b513c617",
+    "sha256": "809b844c03ba5a4625df25aebd7b78f6ab02350d55ed842e7e857bb588a5133f",
     "word": "approved"
   },
   "spec": {
