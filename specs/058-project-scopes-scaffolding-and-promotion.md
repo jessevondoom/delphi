@@ -704,3 +704,74 @@ None open. The operator answered on 2026-12-04, verbatim: "1. yes please. 2. 2. 
 - **§23.1 corrections:** three statements about today's code were corrected (items 1, 2 and 4).
 
 **Still to come.** D4 needs its own red-team read before it is built. The investigator's check of note, research and mission routing is part of S1 (R4).
+
+## 24. Amendment 058-A12: project context by trust and need, and a chat turn that context does not block (draft, 2026-12-14)
+
+**Status: draft.** This section is for a Council's review. It is not approved, and nothing in it may be built until the operator approves it.
+
+**Provenance.** The architect drafted it on 2026-12-14, from the operator's words below, after investigating why chat in the 0.7.4 desktop app was refused. Written by the coordinating session.
+
+**The operator's words (2026-12-14, verbatim, in order):**
+1. "work on fixing the cat in every project even when paired. we should only pull in files if an gent uses them for context don't inject them into the chat"
+2. "stop. explain the ammendment and the change. i don't want to lose project context but explain pulling every file into chat that seems excessive. @daedalus please explain"
+3. "follow daedalus' project layer recommendation and convene a council on it given the importance. the goal should be to improve context but also look for ways to separate the chat — it shouldn't get in the way of a chat interface since it's model processing"
+
+### 24.1 What is true on `main` today
+
+1. **The project layer is pasted in.** `scope::prompt_layer` (`crates/delphi-engine/src/scope.rs`, built in PS2b on 2026-10-30) runs for every span of a mission scoped to a project, including the operator's own chat turn.
+   - It reads the Markdown files of `<workspace>/local/projects/<id>/`: `memory/agents/<role>/` (this role's own), `knowledge/` and `context/`, but not `staged/`.
+   - It pastes them whole, in folder order, until 12,000 bytes are used. The rest is dropped without notice, and nothing is chosen for relevance.
+2. **Every file is labelled untrusted.** Each file is labelled `external_untrusted` (`PROJECT_DIRS`). Pasting any of them lowers the span to `L0` (`engine.rs`, block 5, `@runtime/project-layer`).
+3. **So every turn in a project-scoped session is refused on a Claude seat.** A Claude harness is refused at `L1` or lower when the span is not read-only (`harness_run.rs`; specs 009 and 020; spec 062 §6.3). This applies to every turn of a project-scoped session whose project layer holds any file, on a Claude seat, in the app, `delphi chat` and `delphi run`.
+4. **Library claims had the same failure and are fixed separately.** The same refusal was caused by pasted library claims. PR #1235 fixed that under spec 055 §5: a read-write span gets pointers, and text is opened only in a tainted read-only span. This amendment applies the same rule to the project layer.
+5. **Whether ratified project files exist is not yet known.** In the operator's real workspace, the project folders hold mostly `memory/provisional/` and `staged/` notes. It has not been checked whether any project-layer file carries a ratification record that the daemon can verify. The Council's builder seat or the investigator should establish this before §24.2 R1 is built.
+
+### 24.2 Rules (proposed)
+
+- **R1. What the operator ratified loads every turn, at its real tier.**
+  - A project-layer file loads as text only when the daemon can verify the operator's ratification of its current content, by the same record and check that home memory uses (spec 004, spec 031). It then loads at the tier that record gives.
+  - A file never declares its own trust, and registration never raises it (§4.1 stands).
+  - A file whose content changed since it was ratified is not loaded as text; it goes into the R2 list.
+- **R2. Everything else is a list, not text.**
+  - The turn is given an index of the other project-layer files. Each entry is a pointer the agent's read tool accepts, the file's zone, its date and its size. Its name and one-line description are shown cleaned, as data.
+  - The index is daemon-derived, so it does not lower the span. The agent reads a file when it decides it needs it. That read is tainted at the moment it happens, as any read of untrusted content is, and that read alone limits what the span does next.
+- **R3. Nothing is dropped unseen.** If the index or the R1 text passes its budget, the turn is told how many entries or bytes were left out, and the index stays sorted by relevance to the turn's prompt, then by date.
+- **R4. The chat turn is never blocked by context processing.** The operator's chat turn starts at the trust of what it was actually given. Untrusted project, library or retrieved text is never pasted into it by default. Work that must read untrusted text runs in a separate read-only span, or in a span the agent chooses to open, and its result comes back to the chat turn labelled with its taint. The operator's turn is then answered whatever context work fails or is refused. Possible shapes, for the Council:
+  - **(a) Index only.** The chat turn gets R1 text and the R2 index, and reads on demand itself.
+  - **(b) A read-only context span.** It reads the untrusted layer and hands the chat turn a labelled digest. The digest is itself untrusted, so this shape must say how the chat turn uses it without being lowered.
+  - **(c) Both.** Index-first, with a read-only helper the agent may dispatch.
+- **R5. No authority widens.**
+  - Nothing raises a file's trust. The refusal rule of specs 009, 020 and 062 §6.3 is unchanged.
+  - Untrusted text still reaches a harness's own loop only through a read the loop itself makes. That read is tainted as it is made, exactly as an agent's own file read is today.
+
+### 24.3 Simpler alternatives considered
+
+- **List everything; load nothing automatically.** This is the operator's first message, and the simplest form. It was rejected in the operator's second message, "i don't want to lose project context": a role would start each turn without the project rules the operator ratified.
+- **Relabel the project layer as trusted.** Rejected. It widens trust by declaration, against §4.1 and the charter's taint rules.
+- **Launch tainted operator turns read-only.** Rejected. The operator's own turn would silently lose its tools. It needs an amendment to spec 062 §6.3, and it hides the cause.
+
+### 24.4 Acceptance criteria (proposed)
+
+- **AC-1.** A chat turn in a project-scoped session whose layer holds unratified files launches on a Claude seat (fake-harness test), and its first request holds the R2 index and none of those files' text.
+- **AC-2.** A ratified, unchanged project lesson is in the first request as text at its ratified tier. The same lesson changed after ratification is in the index only.
+- **AC-3.** An agent's read of an indexed file is tainted at that read, and the span's later outbound actions are limited as for any `L0` read.
+- **AC-4.** When the budget is exceeded, the turn says what was left out. No silent cut.
+- **AC-5.** A context helper span (if shape (b) or (c) is chosen) is read-only, and its refusal or failure does not stop the chat turn from answering.
+
+### 24.5 Slices (estimate, to be revised after the Council)
+
+| Slice | What | Files | Hours (est.) |
+| :-- | :-- | :-- | --: |
+| A12-S0 | this amendment, the Council record | this file, `compiled/` | done |
+| A12-S1 | R2 index, R3, R5; the layer stops being pasted | `scope.rs`, `engine.rs` block 5, tests | 2-3 |
+| A12-S2 | R1 ratified text at its tier (after §24.1 item 5 is established) | `scope.rs`, the memory ratification check, tests | 2-3 |
+| A12-S3 | R4 helper span, if the Council chooses (b) or (c) | `engine.rs`, dispatch, tests | 3-5 |
+
+### 24.6 Decisions for the operator
+
+- **OD-1.** Which R4 shape: (a), (b) or (c).
+- **OD-2.** Whether A12-S1 may ship first, alone, to unblock chat in project-scoped sessions, before S2 and S3.
+
+### 24.7 Review
+
+To come: a Council (requested by the operator, 2026-12-14), and the required cross-family red-team read.

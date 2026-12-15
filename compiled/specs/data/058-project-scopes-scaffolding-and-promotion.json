@@ -307,12 +307,60 @@
       "line": 662,
       "number": "23.9",
       "title": "Review"
+    },
+    {
+      "level": 2,
+      "line": 708,
+      "number": "24",
+      "title": "Amendment 058-A12: project context by trust and need, and a chat turn that context does not block (draft, 2026-12-14)"
+    },
+    {
+      "level": 3,
+      "line": 719,
+      "number": "24.1",
+      "title": "What is true on `main` today"
+    },
+    {
+      "level": 3,
+      "line": 729,
+      "number": "24.2",
+      "title": "Rules (proposed)"
+    },
+    {
+      "level": 3,
+      "line": 747,
+      "number": "24.3",
+      "title": "Simpler alternatives considered"
+    },
+    {
+      "level": 3,
+      "line": 753,
+      "number": "24.4",
+      "title": "Acceptance criteria (proposed)"
+    },
+    {
+      "level": 3,
+      "line": 761,
+      "number": "24.5",
+      "title": "Slices (estimate, to be revised after the Council)"
+    },
+    {
+      "level": 3,
+      "line": 770,
+      "number": "24.6",
+      "title": "Decisions for the operator"
+    },
+    {
+      "level": 3,
+      "line": 775,
+      "number": "24.7",
+      "title": "Review"
     }
   ],
   "schema_version": 1,
   "source": {
     "path": "specs/058-project-scopes-scaffolding-and-promotion.md",
-    "sha256": "1d292b2b6f2c835939102921812eeb9faeaf6c1031ac9a2cfeb0d10c20617ae5"
+    "sha256": "529dbff4fa7669b75c84fb640253579da27a0fe5286440c5d25d861a9f520c23"
   },
   "source_status_at_hash": {
     "line": {
@@ -325,7 +373,7 @@
       },
       "text": "status: approved   # approved and ratified by the operator on 2026-10-30; this spec is the explicit authorization to amend the project-clean rule in 006"
     },
-    "sha256": "1d292b2b6f2c835939102921812eeb9faeaf6c1031ac9a2cfeb0d10c20617ae5",
+    "sha256": "529dbff4fa7669b75c84fb640253579da27a0fe5286440c5d25d861a9f520c23",
     "word": "approved"
   },
   "spec": {
