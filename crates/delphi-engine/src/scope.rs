@@ -641,24 +641,67 @@ pub const MOVED_STAMP_LINE: &str = "this session's project was moved from its re
 /// Most bytes of project layer a span's prompt carries.
 const PROMPT_LAYER_BYTES: usize = 12_000;
 
-/// What a span of `role` in a mission scoped to a project reads from that project's layer, as one slice text with each
-/// file under its layer label, or `None` for a home-only mission or an empty layer. Never another project's layer, never
-/// another role's memory, never staged notes (those load only through an explicit search). The caller marks the span
-/// tainted: project content is untrusted until its own tier says otherwise.
-pub fn prompt_layer(ws_dir: &Path, mission_dir: &Path, role: &str) -> Option<String> {
+/// The files of a mission's project layer that a span of `role` may be given, with the layer label: never another project's
+/// layer, never another role's memory, never staged notes (those load only through an explicit search). `None` for a home-only
+/// mission, a held or moved one, or an empty layer.
+fn role_layer(ws_dir: &Path, mission_dir: &Path, role: &str) -> Option<(String, Vec<SourceFile>)> {
     let id = mission_layer(ws_dir, mission_dir)?;
     let (label, files) = project_files(ws_dir, &Active { project: Some(id), ..Active::default() });
     let own_memory = format!("memory/agents/{}/", role);
+    let files: Vec<SourceFile> = files.into_iter().filter(|f| f.zone != "staged" && (f.zone != "memory" || f.rel_path.starts_with(&own_memory))).collect();
+    (!files.is_empty()).then_some((label, files))
+}
+
+/// `files` counted by store and tier, as `context 2 (L0), knowledge 1 (L0)`: the store is the layer folder's fixed zone name and
+/// the tier is the folder's (`PROJECT_DIRS`), so the text holds nothing a file wrote, not even its name (`specs/058` §24.8 P2-1(a)).
+fn counted(files: &[&SourceFile]) -> String {
+    let mut by: BTreeMap<(&str, &str), usize> = BTreeMap::new();
+    for f in files {
+        *by.entry((f.zone, crate::retrieval::tier_of(f.default_source).as_str())).or_default() += 1;
+    }
+    by.iter().map(|((store, tier), n)| format!("{store} {n} ({tier})")).collect::<Vec<_>>().join(", ")
+}
+
+/// What a READ-ONLY span of `role` in a mission scoped to a project reads from that project's layer, as one slice text with each
+/// file under its layer label, or `None` for a home-only mission or an empty layer. The caller marks the span tainted: project
+/// content is untrusted until its own tier says otherwise. A span with tools is never given this text; it gets
+/// [`layer_count_line`] (`specs/058` §24.12, 058-A12-E1). What the byte budget leaves out is named by count, store and tier
+/// (`specs/058` §24.4 AC-7: no silent cut).
+pub fn prompt_layer(ws_dir: &Path, mission_dir: &Path, role: &str) -> Option<String> {
+    let (label, files) = role_layer(ws_dir, mission_dir, role)?;
     let mut text = String::new();
-    for f in files.iter().filter(|f| f.zone != "staged" && (f.zone != "memory" || f.rel_path.starts_with(&own_memory))) {
+    let mut left: Vec<&SourceFile> = Vec::new();
+    for f in &files {
+        if !left.is_empty() {
+            left.push(f);
+            continue;
+        }
         let Ok(body) = std::fs::read_to_string(&f.path) else { continue };
         let entry = format!("[layer: {}, path: {}, source: {}]\n{}\n\n", label, f.rel_path, f.default_source, body.trim());
         if text.len() + entry.len() > PROMPT_LAYER_BYTES {
-            break;
+            left.push(f);
+            continue;
         }
         text.push_str(&entry);
     }
+    if !left.is_empty() {
+        text.push_str(&format!("[layer: {}: {} more file(s) left out of this span by the {}-byte budget: {}]\n", label, left.len(), PROMPT_LAYER_BYTES, counted(&left)));
+    }
     (!text.is_empty()).then_some(text)
+}
+
+/// The one Delphi-written line a span WITH TOOLS gets in place of the project layer (`specs/058` §24.12, 058-A12-E1, item 1): how
+/// many of the layer's files exist for its role, by store and tier only, never a file's name, title or text (§24.8 P2-1(a)). It
+/// carries nothing a file wrote, so it lowers no ceiling. `None` exactly when [`prompt_layer`] would load nothing, so the line is
+/// present whenever files exist (§24.4 AC-7).
+pub fn layer_count_line(ws_dir: &Path, mission_dir: &Path, role: &str) -> Option<String> {
+    let (_, files) = role_layer(ws_dir, mission_dir, role)?;
+    let all: Vec<&SourceFile> = files.iter().collect();
+    Some(format!(
+        "Project layer: {} file(s) of this mission's project are not shown in this span: {}. Project files are untrusted, so a span with tools is not given their text; a read-only span is, labelled. They are not yet returned by kb_search.",
+        all.len(),
+        counted(&all)
+    ))
 }
 
 /// Where a staged note goes.
@@ -856,6 +899,9 @@ mod tests {
         assert!(route_staged(&f.ws, &closed, None, false).is_err(), "a failed-closed scope writes nowhere");
     }
 
+    /// spec 058 §4, unchanged by §24.12 (058-A12-E1) for a read-only span: the layer is its own project's, labelled, and never
+    /// another project's, another role's memory or a staged note. The count line a span with tools gets instead covers the same
+    /// files, by store and tier, and is `None` exactly when the layer is.
     #[test]
     fn a_missions_prompt_layer_is_its_own_projects_labelled_and_never_another_projects() {
         let f = fx();
@@ -878,11 +924,58 @@ mod tests {
         assert!(text.contains("alpha convention") && text.contains("alpha convention lesson"));
         assert!(!text.contains("bravo") && !text.contains("auditor") && !text.contains("staged"));
         assert!(prompt_layer(&f.ws, &mission("mb", Some(B)), "builder").unwrap().contains("bravo convention"));
+        assert_eq!(layer_count_line(&f.ws, &mission("ma", Some(A)), "builder").as_deref(), Some("Project layer: 2 file(s) of this mission's project are not shown in this span: context 1 (L0), memory 1 (L0). Project files are untrusted, so a span with tools is not given their text; a read-only span is, labelled. They are not yet returned by kb_search."));
         assert_eq!(prompt_layer(&f.ws, &mission("none", None), "builder"), None, "a mission without scope loads nothing extra");
+        assert_eq!(layer_count_line(&f.ws, &mission("none", None), "builder"), None);
         let unregistered = format!("{}ccc", &C[..29]);
         for bad in [C, "../b", "", unregistered.as_str()] {
             assert_eq!(prompt_layer(&f.ws, &mission("bad", Some(bad)), "builder"), None, "{:?}", bad);
+            assert_eq!(layer_count_line(&f.ws, &mission("bad", Some(bad)), "builder"), None, "{:?}", bad);
         }
+    }
+
+    /// spec 058 §24.4 AC-7 and §24.8 P2-1(a) (058-A12-S1): what the read-only layer's byte budget leaves out is named by count,
+    /// store and tier, never cut silently and never by file name.
+    #[test]
+    fn spec_058_ac_7_the_layer_budget_names_what_it_left_out_by_count_store_and_tier() {
+        let f = fx();
+        let layer = layer_dir(&f.ws, &id(A)).unwrap();
+        // Folder order is memory, knowledge, context, and each folder by name.
+        put(layer.join("knowledge/a-first.md"), &"x".repeat(PROMPT_LAYER_BYTES - 200));
+        put(layer.join("context/b-second.md"), &"y".repeat(500));
+        put(layer.join("context/c-third.md"), "small");
+        let d = delphi_core::sessions::dir(&f.ws, "mc");
+        fs::create_dir_all(&d).unwrap();
+        fs::write(d.join("scope"), A).unwrap();
+        let text = prompt_layer(&f.ws, &d, "builder").unwrap();
+        assert!(text.contains("a-first.md") && !text.contains("yyyy") && !text.contains("small"), "the first file fits, the rest do not");
+        assert!(text.ends_with("2 more file(s) left out of this span by the 12000-byte budget: context 2 (L0)]\n"), "{}", &text[text.len() - 200..]);
+        assert!(!text.contains("b-second") && !text.contains("c-third"), "what was left out is not named");
+    }
+
+    /// spec 058 §24.8 P2-1(b), narrowed by §24.12 item 3 (058-A12-E1): once spans with tools stop receiving the layer, its
+    /// `context/` and `knowledge/` are still in the knowledge index (as the project's untrusted layer files), and the count line is
+    /// present whenever the role has layer files. Findability by pointer, and indexing `memory/agents/<role>/`, are A12-S3's.
+    #[test]
+    fn spec_058_a12_e1_the_layer_stays_indexed_and_the_count_line_is_never_silent() {
+        let f = fx();
+        let layer = layer_dir(&f.ws, &id(A)).unwrap();
+        let d = delphi_core::sessions::dir(&f.ws, "md");
+        fs::create_dir_all(&d).unwrap();
+        fs::write(d.join("scope"), A).unwrap();
+        assert_eq!(layer_count_line(&f.ws, &d, "builder"), None, "an empty layer: nothing to count");
+        put(layer.join("context/conv.md"), "alpha convention");
+        put(layer.join("knowledge/kb.md"), "alpha knowledge");
+        let mut indexed: Vec<(String, &str, &str)> = crate::kb::sources(&f.ws).into_iter().filter(|s| s.rel_path.contains("/layer/")).map(|s| (s.rel_path, s.zone, s.default_source)).collect();
+        indexed.sort();
+        assert_eq!(indexed, [(format!("projects/{A}/layer/context/conv.md"), "project", "external_untrusted"), (format!("projects/{A}/layer/knowledge/kb.md"), "project", "external_untrusted")]);
+        for (sub, n) in [("context/two.md", 3), ("knowledge/two.md", 4), ("memory/agents/builder/l.md", 5)] {
+            put(layer.join(sub), "more");
+            let line = layer_count_line(&f.ws, &d, "builder").expect("files exist: the line is there");
+            assert!(line.starts_with(&format!("Project layer: {n} file(s)")), "{line}");
+            assert!(!line.contains(".md") && !line.contains("alpha"), "store and tier only: {line}");
+        }
+        assert_eq!(layer_count_line(&f.ws, &d, "auditor").as_deref().map(|l| l.contains("memory")), Some(false), "another role's memory is not counted");
     }
 
     fn id_of(s: &str) -> ProjectId {
@@ -1257,12 +1350,14 @@ mod tests {
         let before = mission("host-before0001", stamp_for(&h.w1, &a));
         assert_eq!(mission_scope_of(&h.w1, &before), MissionScope::Project(id(A)));
         assert!(prompt_layer(&h.w1, &before, "builder").is_some());
+        assert!(layer_count_line(&h.w1, &before, "builder").is_some());
         let moved = h.base.join("moved");
         fs::rename(&a, &moved).unwrap();
         // Continued from the moved folder: no A layer, for reads or writes.
         assert_eq!(crate::host_noted::host_scope(&h.w1, "host-before0001", &moved), None);
         assert_eq!(mission_layer(&h.w1, &before), None, "the stamped project's root is gone: its layer is not read");
         assert_eq!(prompt_layer(&h.w1, &before, "builder"), None);
+        assert_eq!(layer_count_line(&h.w1, &before, "builder"), None, "spec 058 §24.12 (058-A12-E1): nor its count, for a span with tools");
         assert!(held_call(&h.w1, &before, &moved).is_some(), "writes from the moved folder are refused");
         // Red-team P2: a host still holding the old path after the move, and the same session from an unrelated folder.
         assert_eq!(held_call(&h.w1, &before, &a).as_deref(), Some(UNRESOLVED_LINE), "the old path cannot be resolved");
