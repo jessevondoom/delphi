@@ -1399,7 +1399,7 @@ impl Engine {
             let operator_turn = handoff.parent_span_id == "operator";
             if fresh && operator_turn && !council_seat && handoff.distill.is_none() && !sc.toolless && start_cfg.auto {
                 let (home, db, mid, obj, role) = (self.ws.home.clone(), self.ws.dir.join("local/state.db"), m.id.clone(), handoff.objective.clone(), sc.role.clone());
-                let budget = crate::turn_retrieval::TurnBudget { chars: start_cfg.turn_chars, provisional: crate::provisional_notes::enabled(&self.ws.dir), acting: true };
+                let budget = crate::turn_retrieval::TurnBudget { chars: start_cfg.turn_chars, provisional: crate::provisional_notes::enabled(&self.ws.dir) };
                 let started = std::time::Instant::now();
                 let task = tokio::task::spawn_blocking(move || crate::turn_retrieval::turn(&home, &db, &mid, &obj, &role, budget, started));
                 let got = match tokio::time::timeout(crate::turn_retrieval::TURN_DEADLINE, task).await {
@@ -1409,8 +1409,11 @@ impl Engine {
                 };
                 if let Some(t) = got {
                     self.mark_shared(m, task_id, &t.internal, "turn").await?;
-                    sc.span.observe_input(t.tier);
-                    slices.push(ContextSlice { label: "@runtime/retrieved".into(), tier: t.tier.as_str().into(), text: t.text });
+                    // Only text lowers the span; pointers, a count and a notice are Delphi's own words.
+                    if let Some(tier) = t.tier {
+                        sc.span.observe_input(tier);
+                    }
+                    slices.push(ContextSlice { label: "@runtime/retrieved".into(), tier: t.tier.unwrap_or(crate::turn_retrieval::ACTING_THRESHOLD).as_str().into(), text: t.text });
                     m.append(sc.ev("retrieval.done", t.stats)).await?;
                 }
             } else if fresh && !council_seat && handoff.distill.is_none() && !sc.toolless && start_cfg.auto {

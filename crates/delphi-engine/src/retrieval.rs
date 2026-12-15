@@ -228,7 +228,13 @@ fn current_generation(db: &Path) -> Option<i64> {
 /// A library source a passage of which is returned was used (`specs/142` §2.4 item 2). The use is noted in memory after the search
 /// has its answer, and the ledger file is written on a thread of its own at most once a minute, so no search waits for it.
 pub fn search(home: &Path, db: &Path, query: &str, opts: SearchOpts) -> Result<Retrieved, KbError> {
-    let got = search_index(home, db, query, opts)?;
+    search_within(home, db, query, opts, DEADLINE)
+}
+
+/// [`search`], with the hybrid search given at most `wait` (never more than [`DEADLINE`]) before the keyword answer is used: a
+/// caller with less time left than that (a chat turn, `specs/058` §24.8 P1-3(b)) gives what it has.
+pub fn search_within(home: &Path, db: &Path, query: &str, opts: SearchOpts, wait: Duration) -> Result<Retrieved, KbError> {
+    let got = search_index(home, db, query, opts, wait.min(DEADLINE))?;
     let used = crate::library::private::source_ids(got.hits.iter().map(|h| h.rel_path.as_str()));
     if !used.is_empty() {
         crate::library::Library::in_home(home).note_use(&used, delphi_core::time::parse_rfc3339(&delphi_core::time::now_rfc3339()).unwrap_or(0));
@@ -236,7 +242,7 @@ pub fn search(home: &Path, db: &Path, query: &str, opts: SearchOpts) -> Result<R
     Ok(got)
 }
 
-fn search_index(home: &Path, db: &Path, query: &str, mut opts: SearchOpts) -> Result<Retrieved, KbError> {
+fn search_index(home: &Path, db: &Path, query: &str, mut opts: SearchOpts, wait: Duration) -> Result<Retrieved, KbError> {
     let start = std::time::Instant::now();
     opts.rerank_weight = 0.0;
     // `specs/116` §7 item 3: the operator's ranking terms, read from the workspace's `config.toml` at each search (all off unless set).
@@ -282,7 +288,7 @@ fn search_index(home: &Path, db: &Path, query: &str, mut opts: SearchOpts) -> Re
             let _ = tx.send(Answer::Done(r.kb.search_staged(&query, &opts, &mut timing.stages).map(|f| (f, mode, timing))));
         });
     }
-    let (found, mode, timing) = match rx.recv_timeout(DEADLINE) {
+    let (found, mode, timing) = match rx.recv_timeout(wait) {
         Ok(Answer::Done(r)) => r?,
         // The reader is being warmed, or the answer is late: the keyword answer. A search that queued just before a warm-up took
         // the reader is counted as warming too, not as a missed deadline.
@@ -428,7 +434,7 @@ pub fn tier_of(source_type: &str) -> Tier {
 /// The text of the chunks `hits` point at, in the same order, from the index opened read-only; a three-line preview stands in for
 /// a chunk that cannot be read.
 pub fn passages(db: &Path, hits: &[Hit]) -> Vec<String> {
-    let reader = Kb::open_readonly(db).ok();
+    let reader = Kb::open_readonly(db).ok().filter(|k| k.set_busy_timeout(SERVICE_BUSY).is_ok());
     hits.iter().map(|h| reader.as_ref().and_then(|k| k.chunk_content(&h.rel_path, h.start_line)).map(|(_, t)| t).unwrap_or_else(|| h.preview.clone())).collect()
 }
 

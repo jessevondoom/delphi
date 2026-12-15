@@ -135,6 +135,13 @@ pub fn row(ws_dir: &Path, store: &str, id: &str, bytes: &[u8]) -> Option<Row> {
     Some(Row { tier: Tier::parse(&tier)?, writer: Writer { mission, task, span } })
 }
 
+/// Who wrote note `id` of `store` last, whatever its bytes now are; `None` for no row or a record that cannot be read.
+pub fn writer_of(ws_dir: &Path, store: &str, id: &str) -> Option<Writer> {
+    let conn = open(ws_dir, false)?;
+    let (mission, task, span) = conn.query_row("SELECT mission, task, span FROM notes WHERE store = ?1 AND note_id = ?2", params![store, id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))).optional().ok().flatten()?;
+    Some(Writer { mission, task, span })
+}
+
 /// The tier of note `id` of `store` whose bytes are `bytes`: its row's, or `L0` when there is none, the bytes do not match it, or
 /// the record cannot be read (§24.8 P1-2(a)).
 pub fn tier_of(ws_dir: &Path, store: &str, id: &str, bytes: &[u8]) -> Tier {
