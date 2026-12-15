@@ -217,12 +217,18 @@
       "line": 469,
       "number": "7.7",
       "title": "Revision 2: the red-team's findings, taken (2026-12-15)"
+    },
+    {
+      "level": 3,
+      "line": 506,
+      "number": "7.8",
+      "title": "Erratum 004-A5-E1: cases by number, not by their words (2026-12-15)"
     }
   ],
   "schema_version": 1,
   "source": {
     "path": "specs/004-memory-and-coaching.md",
-    "sha256": "57d3fdad86709477153232f132261559277a73dc86bdb23cf703e5f35008c053"
+    "sha256": "29ae9274164235ae079b5adb5739ab00154d0191f36e1e8336d10cf7f64753b6"
   },
   "source_status_at_hash": {
     "line": {
@@ -235,7 +241,7 @@
       },
       "text": "status: approved   # operator, 2026-10-24 (\"ratify all\"); amendments A1-A3 folded in, approved 2026-10-25; A4 approved 2026-10-30 (council 013 D15b); A5 (§7, revision 2) approved 2026-12-15 by the operator, verbatim \"i approve 004-A5. merge 1245\", after the cross-family red-team read ask_family t_0003"
     },
-    "sha256": "57d3fdad86709477153232f132261559277a73dc86bdb23cf703e5f35008c053",
+    "sha256": "29ae9274164235ae079b5adb5739ab00154d0191f36e1e8336d10cf7f64753b6",
     "word": "approved"
   },
   "spec": {

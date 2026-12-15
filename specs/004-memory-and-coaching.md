@@ -415,7 +415,7 @@ Improvements to Delphi's own process (built-in role manifests, skills, heuristic
 ### 7.1 What happened
 The merge of amendment 058-A12 (#1237) turned `main` red. The repository golden-set test of `specs/140` §2.4 item 4 lost one case of 40: recall@10 fell from 0.4750 to 0.4500.
 
-The case was "what takes over when a model slot's quota runs out", which expects spec 002's "Exhaustion" passage. It fell from rank 5 to rank 19. No passage of spec 058 outranked it. What happened instead:
+The case was golden-set case 25 (`dev/kb-eval.json`, 0-based), which expects a passage of spec 002. It fell from rank 5 to rank 19. No passage of spec 058 outranked it. What happened instead:
 - adding a long spec changed BM25's corpus-wide statistics;
 - the expected passage moved from 49th to just past 50th in the identifier ranking;
 - each keyword ranking keeps only its top 50 (`Kb::ranked`, `LIMIT 50`, `crates/delphi-engine/src/kb.rs`);
@@ -431,7 +431,7 @@ The case was "what takes over when a model slot's quota runs out", which expects
 ### 7.3 Evidence
 Measured on `main` at d4019f3f on 2026-12-15 by the `builder`: the keyword-only path, the same path as the test.
 
-| Depth | recall@10 | recall@20 | nDCG@10 | MRR | the quota case | same result without #1237's text? |
+| Depth | recall@10 | recall@20 | nDCG@10 | MRR | case 25 | same result without #1237's text? |
 | --: | --: | --: | --: | --: | --: | :-- |
 | 50 (today) | 0.4500 | 0.5250 | 0.3233 | 0.2823 | 19 | no (0.4750 without it) |
 | 100 | 0.4500 | 0.5000 | 0.3179 | 0.2767 | 7 | yes |
@@ -479,12 +479,12 @@ The read was `ask_family` `t_0003`: gemini-4-carbon-medium, red-team seat, read-
 
    | Case | Depth 50 | Depth 200 | Effect |
    | :-- | --: | --: | :-- |
-   | what takes over when a model slot's quota runs out | 19 | 7 | back into the top 10 |
-   | dialect | not found | 7 | into the top 10 |
-   | debate … in rounds | 3 | 7 | still in the top 10 |
-   | teammates share knowledge without a central server | 6 | 11 | **out of the top 10** |
-   | keyword and similarity results combined into one ranking | 15 | not found | **out of the top 20** |
-   | dependency graph | 10 | 15 | outside the top 10 at both depths |
+   | case 25 | 19 | 7 | back into the top 10 |
+   | case 24 | not found | 7 | into the top 10 |
+   | case 12 | 3 | 7 | still in the top 10 |
+   | case 18 | 6 | 11 | **out of the top 10** |
+   | case 26 | 15 | not found | **out of the top 20** |
+   | case 13 | 10 | 15 | outside the top 10 at both depths |
 
    At recall@10, two cases enter and one leaves. At recall@20, one leaves and none enters. The A5-S1 slice prints the per-case ranks at both depths in its pull request. Depth 200 is chosen because it is where the set's ranks converge (400 is identical) and where adding or removing #1237's text changes nothing. It was not chosen to maximise a metric: 150 scores the same recall.
 3. **(P1) Hybrid retrieval must be measured before the depth applies to it.**
@@ -502,4 +502,12 @@ The read was `ask_family` `t_0003`: gemini-4-carbon-medium, red-team seat, read-
    - §3.4 gains one sentence: "each keyword ranking contributes at most `LEX_CANDIDATES` candidates, and the vector ranking at most its own limit (§7)".
 
 **Slice A5-S1, revised estimate: 2 to 4 hours.** That includes the hybrid measurement.
+
+### 7.8 Erratum 004-A5-E1: cases by number, not by their words (2026-12-15)
+
+**Approved by the operator, 2026-12-15, verbatim:** "004 §7 wording is approved".
+
+Revision 2 quoted golden-set questions word for word. The repository set indexes `specs/`, so this section became the best keyword match for its own cases: at depth 200, on `main` with §7 present, recall@10 was 0.4500, against 0.4750 with §7's text set back. The cases are now named by their 0-based index in `dev/kb-eval.json`. No rule, number or criterion changes.
+
+**Rule for every spec:** a spec must not quote a golden-set question, or the words of its expected passage, word for word. Name the case by its index. A later amendment to `specs/140` may keep the evaluation's own spec text out of the repository set.
 
