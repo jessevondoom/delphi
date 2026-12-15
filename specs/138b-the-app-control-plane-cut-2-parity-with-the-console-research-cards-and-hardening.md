@@ -4,7 +4,7 @@ title: "138b: The app control plane, cut 2: parity with the console, research ca
 author: architect
 timestamp: "2026-12-05T00:00:00Z"
 status: approved
-approved_by: "operator (2026-12-05); amendment 138b-A8 (§19) and erratum E1 (§19.16): operator (2026-12-13); erratum E2 (§19.17): operator (2026-12-14)"   # "B, keep private, approve 138b" (B is the private offer defaulting to yes at terminal pairing on a proven setup; keep private is the grant's name); 138b-A8: "i approve 138b-A8, merge 1192"; 138b-A8-E1: "1200 is approved and merge 138b arratum PRs as ready"; erratum E2: "1214 and 1215 are approved as erratta specs"
+approved_by: "operator (2026-12-05); amendment 138b-A8 (§19) and erratum E1 (§19.16): operator (2026-12-13); erratum E2 (§19.17): operator (2026-12-14); amendment 138b-A9 (§20): operator (2026-12-15), \"1253 is approved with your suggestions.\""   # "B, keep private, approve 138b" (B is the private offer defaulting to yes at terminal pairing on a proven setup; keep private is the grant's name); 138b-A8: "i approve 138b-A8, merge 1192"; 138b-A8-E1: "1200 is approved and merge 138b arratum PRs as ready"; erratum E2: "1214 and 1215 are approved as erratta specs"
 reviewed_by: []   # Council t_0013 (2026-12-05; architect on claude, strategist on openai, red-team abstained) read the first draft; its record is committed as missions/2026-12-03-app-control-plane-138a/councils/002-council-review-of-spec-138b.md and its changes are folded in. A red-team seat then read the full text at ded0c990 ("do not approve", two P0s) and its findings are folded in (section 11). Neither is cited here: the Council record predates the independence line, and the red-team read is a single seat.
 governed_by: "GOVERNANCE.md"
 review_rubric: "REVIEW.md"
@@ -1091,3 +1091,411 @@ Options considered: none; the charter's text decides. Simpler alternative consid
 - G6. The `/retro` batch form and `app.pending_ratify` (C2 or C3), meeting AC-R1-E1's batch clause and AC-28's clause (item 15).
 
 Options considered: none; this records the code as merged and what it owes. Simpler alternative considered: leave the text as written; rejected, because builders read the spec and items 1, 8 and 15 differed from it.
+
+## 20. Amendment 138b-A9 (approved 2026-12-15): Settings serves config.toml: a masked read, quota meters, live keys in the app, and the sources made to agree
+
+**Status: approved** by the operator on 2026-12-15, verbatim: "1253 is approved with your suggestions." The suggestions taken are the recommended answers in the decisions table below: OD-A9-1 (a), pin `[validator]` with the lowering-only live rule; OD-A9-2, `mission_budget_usd` is shown only until a token-denominated mission budget exists; OD-A9-3, not now. Recorded in the session that holds the operator's turn (135 §20.3). **The required cross-family red-team read is not yet done**: two attempts got no answer from Delphi (2026-12-15). No A9 slice is built until it is done and its P0/P1 findings are folded in here as errata. **Layout note:** the operator reworked the Settings section of the prototype on 2026-12-15; under 151-A1 the prototype decides layout, so A9-CR2 follows the reworked prototype where it differs from §20.5's layout.
+
+**The operator's words (2026-12-15, verbatim):**
+1. "please draft any specs to cover gaps"
+2. On the layout: "follow the config.toml flow plus keep any tabs you feel are useful. we can reorganize later."
+
+**Amends:**
+- §19.9 items 2 and 3 and erratum E2 item 9: the `setting` kind also covers a closed list of live (unratified) keys (§20.3, §20.5).
+- §19.9 item 3's wording on `[harness.*] command` and "permissions" (§20.6).
+- §19.9 item 6: an agent's staged change needs `review` and `ratify` (erratum §20.7).
+- §18.2 P8's "Settings still changes nothing", already superseded by §19.9 for ratified keys, now superseded for the live keys of §20.5 too.
+- `specs/151`:
+  - §2.5: the layout (§20.5);
+  - §9.3 and §12.3's not-wired entries "quota meters (`specs/149`)" and "the `[connectors.*]` read", which this section serves;
+  - §11.3 item 2, "Settings shows and never changes", for every row §20.5 makes editable.
+
+**Depends on:** nothing unbuilt. The `ratify` grant and its two methods are built (R1, #1212; R2). C1's `settings` grant is not built and is not needed here (OD-A9-3).
+
+**Not here:**
+- The operator's own file `$DELPHI_HOME/operator/config.toml` (`logging.*`), which no agent reads or changes.
+- `context/sources/trusted.toml` and `operator/trusted-sources.toml`.
+- Environment variables.
+- The overrides store (`local/settings.toml`) beyond what C1 already says.
+- `Run delphi doctor` from the app.
+- A meter refresh from the app.
+
+**Why an amendment of 138b, not of 151 and not a new spec.**
+- 138b owns every app method, the grants (§2.1, §3), C1, P8's `app.settings_get` and ratification in the app (§19.9). Most of this section is new methods and a change to the `setting` kind.
+- The erratum (§20.7) belongs in 138b too. Putting everything in one file keeps the pull request to one spec (`AGENTS.md`).
+- 151 owns the screen's layout. This section amends 151 §2.5 from here, as §19.2 amended 151-A1's binding.
+- A new spec would split one design across three files: 138b's rules would govern its methods, while its text would sit elsewhere.
+
+### 20.1 What is true on `main` today (verified at `4a3bf18f`)
+
+1. **Which keys are ratified** is decided in code.
+   - `delphi_core::lock::ACCESS_KEYS` lists 14 whole tables: `endpoints`, `access`, `auth`, `harness`, `connectors`, `exec`, `relay`, `hooks`, `update`, `search`, `library`, `grades`, `daemon` and `bridge`.
+   - `PINNED_KEYS` adds two single keys: `seats.spread` and `routing.max_cost_class`.
+   - Every other key of `config.toml` is live: it is read from the file and never ratified.
+2. **The app writes `config.toml` only through `app.ratify_preview {kind: "setting", target, proposed}` and `app.ratify_apply {preview_id, hash}`**, under `ratify`.
+   - `setting_target` (`crates/delphi-engine/src/app_ratify.rs`) refuses, each as `ratify_unsupported`:
+     - a key outside the ratified tables and the two pinned keys;
+     - a whole table;
+     - a value that is or holds a table.
+   - `is_red` returns `true` for every `setting`.
+   - A key whose name, or a part of its path, marks a secret is masked and has no Apply (E2 item 18).
+   - The apply writes `config.toml` with `toml_edit` and advances the ratified copy and its pin.
+3. **No read serves this workspace's configuration values to the app.** `app.settings_get` (`read`, P8) serves role tiers, the pace, token use, the Council's token ceiling and a count of proposals. The Settings tab names eight rows with no value, each marked "set at a terminal":
+   - `routing.assignment`, `routing.enable_dynamic_scaling`, `routing.cross_provider_builder_critic` and `routing.single_call_harness`;
+   - `routing.emergency_endpoint`;
+   - the budget cap (`budget.mission_budget_usd`);
+   - `[theme] name` and `[privacy] default_mode`.
+4. **No read serves quota meters to the app.** Spec 149's slices Q1 to Q3 are built. The cache is `<workspace>/local/quota.json` (`crates/delphi-engine/src/quota.rs`), read by `delphi quota`. `bridge.preflight` (`jobs`) answers only whether a job would be admitted.
+5. **`HarnessProfile` has no `command` field** and is `deny_unknown_fields` (`crates/delphi-adapter/src/config.rs`). `RED_TARGETS` nevertheless lists `harness.*.command`, and the app's free-form key field suggests `harness.claude.command`. `RED_TARGETS` also lists `permissions` and `permissions.**`, which name no table of `config.toml`. Neither can be previewed today: `harness.<cli>.command` would not load (no Apply), and `permissions.*` is outside the ratified tables.
+6. **The schema's description** (`schemas/config.schema.json`) names six ratified tables: `[[endpoints]]`, `[access]`, `[auth.*]`, `[connectors.*]`, `[harness.*]` and `[exec]`.
+   - `docs/reference/config.md` marks `[validator]` with ◆, but `validator` is not in `ACCESS_KEYS`.
+   - It marks only `[library.acquire]` with ◆, but the whole `[library]` table is pinned.
+   - It leaves `[bridge.*]` unmarked, although that table is pinned (`specs/154` E1).
+   - Spec 040 §15.1 calls `[validator] mode` "a ratified setting".
+7. **Keys the code reads but the reference files omit:**
+   - `routing.checkpoint_model` and `routing.checkpoint_wait_sec` (`boot.rs`): absent from the schema, the docs and the example;
+   - `harness.subscription_budget_tokens`: absent from the docs and the example;
+   - `access.role_family.<role>`, `access.primary`, `access.failover` and `access.on_weaker`: absent from the schema, and named in the docs only in passing or not at all;
+   - `models.catalog.<id>.reduced` and `.lineage`: absent from all three files.
+   - The example also omits `[relay]`, `[hooks]`, `[away]`, `[session]`, `[optimistic]` and `[hosts]`.
+8. **Grants at pairing:** `PAIRING_GRANTS` is `read` and `request`, and `CODE_GRANTS` is `read` (`crates/delphi-core/src/app_keys.rs`). So a key paired by code holds `read` and nothing else.
+
+### 20.2 B1: a read of this workspace's configuration (`app.config_get`)
+
+1. **A new read, `app.config_get {}`, under `read`.** No new grant (§2.1 item 2).
+   - It takes no parameter and writes nothing, `app.request` included (as E2 item 8 says of a preview).
+   - It starts no model call, no job and no process (§2.1 item 5).
+   - It is added to `app_keys.rs` (its own read list, as `OWED_READS`), to `app_grants.toml` (a gate path) and to the bridge's method table and read words.
+2. **What it returns:** one row per key of `config.toml` that the daemon knows (§20.5's table in code), grouped by section in the example file's order. Each row has:
+   - `key` (dotted);
+   - `section`;
+   - `value`: what the file says, after masking (item 3);
+   - `in_effect`: for a ratified key, the ratified copy's value, masked; for a live key, the value the daemon loaded;
+   - `pending`: `true` when a ratified key's file value differs from its ratified copy;
+   - `default`: from the table in code;
+   - `class`: `plain`, `red`, `terminal` or `hidden` (§20.5);
+   - `takes_effect`: `now` or `at_restart` (B-A9-1).
+   - The reply also carries the daemon's hash of the whole reply, for staleness.
+   - A key that is set but unknown to the table is listed under `unknown` by name only, with no value.
+   - Lists of tables (`[[endpoints]]`, `[[hooks.*]]`, `[[handling.path]]`) are returned one entry at a time, each field masked by item 3.
+3. **Secrets never leave the daemon.** Masking happens in the daemon, before the reply is built:
+   - **Secret by name** (E2 item 18's rule): the value is replaced by `set` or `not set`.
+   - **A credential reference** (`credential`, `client_secret`, `totp_credential` and any `*_credential`): only its scheme is returned (`keychain`, `env`, `aws`, `gcloud-adc` or `command`). An `env:` reference also shows the variable's name. A `command:` reference never shows its argument list.
+   - **URLs** (`base_url`, `url`, `*_endpoint`, `api_base`, `issuer`, `*_url`): the user-info, the query and the fragment are removed.
+   - **Headers and extra parameters**: `endpoints[].headers.<name>` and `auth.<name>.authorization_params.<k>` show the name with the value masked.
+   - **Then the daemon's redactor** (`secrets.redact`, as `masked` in `app_ratify.rs`) runs over every string that remains. A value it changes is returned as `masked`, never in part.
+4. **Personal values need `private` too.**
+   - These keys are the personal class:
+     - `privacy.identifiers`, `workspace.projects` and `workspace.untrusted_paths`;
+     - `handling.org_domains`, `handling.list_addresses` and `handling.internal_remotes`;
+     - `relay.email.mailbox`, `relay.email.operator`, `relay.email.username`, `relay.email.also_allow`, `relay.telegram.chat_id` and `relay.telegram.also_allow`;
+     - `connectors.<name>.account` and `connectors.<name>.identity`.
+   - Their values are the operator's own terms, addresses and paths. `privacy.identifiers` holds exactly what must never appear elsewhere.
+   - A key holding only `read` gets `withheld` and an item count for each of them. A key that also holds `private` gets them masked as in item 3.
+   - The method reads the calling key's grants again at the call, as `app.pending_ratify` reads `ratify` (§20.7). This narrows what `read` returns. It adds no grant to the method.
+5. **The connectors list** (151 §9.3's "`[connectors.*]` read") is this read's `connectors` section: each connector's name and its fields, masked.
+6. **Never the raw file.** The `config.toml` tab's TOML view (151 §2.5 item 4) is rendered by the app from the masked rows. It is not the file's bytes, and it has no comments. It is labelled "masked view, not the file".
+
+### 20.3 B2: the eight rows named without a value
+
+None of the eight is ratified, so today the `setting` kind refuses all of them (E2 item 9). Under §20.5, seven become editable through the existing `app.ratify_*` methods under `ratify`, as live keys. One is shown and not edited.
+
+| Key | From the app | Red | Why |
+| :-- | :-- | :-- | :-- |
+| `theme.name` | yes | no | display only (GOVERNANCE §5.8) |
+| `privacy.default_mode` | yes | no | picks the session's default mode; widens no reach, trust or cap |
+| `routing.assignment` | yes | no | which model serves a role, always under `max_cost_class` and the caps |
+| `routing.enable_dynamic_scaling` | yes | no | the same |
+| `routing.cross_provider_builder_critic` | yes | **yes** | turning it off lowers review diversity (`[H-007]`), which C1 AC-12 treats as protected |
+| `routing.single_call_harness` | yes | **yes** | `on` lets a harness CLI process serve a single call: it widens what runs |
+| `routing.emergency_endpoint` (with `emergency_model`) | yes | **yes** | names where the emergency hand-off record is sent |
+| `budget.mission_budget_usd` | **shown only** | n/a | a money limit; the operator's standing rule is tokens, never money (151 OD-7); an edit waits for a token-denominated mission budget (OD-A9-2) |
+
+A row shows its value from `app.config_get`. The "set at a terminal" text goes away wherever an edit exists. The duplicate `max_cost_class ◆` line in the Routing list is removed: that key is edited by its own row (R2).
+
+### 20.4 B3: quota meters in the app (`app.quota_get`)
+
+1. **A new read, `app.quota_get {}`, under `read`.** It is added to `app_grants.toml` (a gate path). It returns:
+   - Each carrier's last `Meter` from `local/quota.json` (spec 149 §3):
+     - carrier, windows (name, scope, used fraction or `unknown`, `resets_at`, `reached`), `read_at`, age, and `stale` (older than `[quota] max_age_secs`);
+     - the source: `oauth`, `gh`, `agy usage`, `codex app-server` or `from last run`;
+     - the plan label, vendor text drawn inert and never branched on (spec 051).
+   - Each harness CLI's **`quota_source`**, read from the ratified copy (where it takes effect), with the file value and `pending` as in §20.2.
+   - `[quota] routing`, `avoid_above` and `max_age_secs`, in effect.
+   - The `[bridge.limits]` ledger's use against each cap: calls and tokens in the window and the day, with the window's end. These are counts only, from `bridge/ledger.jsonl`.
+2. **It reads only the cache and the ledger.** It never refreshes a meter, starts a process, touches the network or reads a credential store. The daemon's own ten-minute refresh is unchanged.
+   - A missing or unreadable meter is `unknown`, never empty (149 AC-5).
+   - A field not in 149 §3's shape is dropped. The cache already holds no token, account id or email (149 §4, item 5).
+3. **`quota_source` is surfaced and edited as a row** of the `[harness.<cli>]` group and of Routing & Quotas: `claude` takes `oauth` or `off`, and `copilot` takes `gh` or `off`.
+   - It is a ratified key, so it goes through `ratify` and is Red.
+   - The row says what the opt-in does, in the words of 149 §4, item 2: it reads the CLI's own login token for one request, to one host.
+
+### 20.5 B4: every other key, by `config.toml` section
+
+**Layout (the operator's decision, provisional, "we can reorganize later").**
+- The **`config.toml` tab** lists every section in the example file's order, one group per `[section]`, with a section index and a filter box. Settings opens on this tab.
+- The three other tabs stay, because each answers a question the flat list does not:
+  - **Connectors & CLIs**: the capability matrix (reference) beside `[harness.*]`, `[bridge.*]` and `[connectors.*]`;
+  - **Routing & Quotas**: B3's meters beside `[routing]`, `[budget]` and `[quota]`;
+  - **Workspace & Theme**: the window's appearance and reduce motion, beside `[theme]` and `[privacy]`.
+- They draw the same row component as the `config.toml` tab, so a key looks and acts the same wherever it appears.
+- The section order is a list in code, tested against `crates/delphi/config.example.toml` (AC-40). A section the example gains moves with it.
+
+**The four classes.** One table in code (`settings_class`) holds every key the daemon knows with its class. It is the same table `app.config_get` returns.
+- **`plain`**: app-editable through `app.ratify_preview` and `app.ratify_apply` under `ratify`, and **not Red**. Only live keys can be plain. The list is closed and kept in code (`PLAIN_SETTINGS`).
+- **`red`**: app-editable through the same methods, and Red (§19.9 item 3). Every ratified key is red, as today. So is every key in `RED_TARGETS`, and every live key that is not on the plain list (fail closed).
+- **`terminal`**: shown, never edited from the app. A preview is refused as `ratify_terminal`, with the one terminal line that sets it.
+- **`hidden`**: a removed or ignored key. It is not drawn, except under a folded "Removed keys" line when the file still sets it.
+
+**What a live-key edit does.**
+- The preview writes nothing, as now.
+- The binding base adds the hash of `config.toml`'s live bytes, so any change to the file between the preview and the apply is refused as `ratify_stale`.
+- The apply writes that one key with `toml_edit`, keeping comments and order.
+- It **never advances the pin**: the ratified blocks' bytes are unchanged, and a test shows it (AC-38).
+- It is refused as `ratify_pending` while the ratified blocks hold an edit nobody ratified, so one write never carries an unseen edit.
+- "What changes if you apply this" says whether the key takes effect now or at the next daemon start (B-A9-1).
+- A preview whose post-state would not load has no Apply, as now.
+
+**The overrides store (C1)** stays as C1 says: `reduce_motion`, and `pace` only toward `frugal`, under `settings`, writing `local/settings.toml`. No `config.toml` key moves into the overrides store. A role's tier stays at a terminal (C1 item 1). Whether plain live keys should also be reachable under C1's `settings` grant, so that a key without `ratify` may change them, is OD-A9-3.
+
+**Per section, in the example file's order.** "Rest" means the section's other keys. ◆ marks a ratified table or key.
+
+| # | Section | ◆ | plain | red | terminal | hidden |
+| --: | :-- | :-- | :-- | :-- | :-- | :-- |
+| 1 | `[workspace]` | | — | `projects`, `untrusted_paths`, `isolated` (each changes what agents operate on, what is trusted or what may be promoted) | `name` (the workspace's name is its folder) | — |
+| 2 | `[privacy]` | | `default_mode` | `identifiers` | — | — |
+| 3 | `[theme]` | | `name`, `persona` | — | — | — |
+| 4 | `[tui]` | | `frame_rate_hz`, `hide_bibliographies` | — | — | `auto_spawn_narrator` |
+| 5 | `[models.<family>]`, `[models.catalog.<id>]` | | the tier model ids | every `catalog` field (prices and caps feed budget reservation; `lineage` decides a family) | — | — |
+| 6 | `[agents]` | | `interactive`, `fleet`, `enabled` | — | `forbidden` (quarantine stays at `delphi chat`, `specs/146` §13.1 item 2) | — |
+| 7 | `[events]` | | `thinking_retention_days` | — | — | — |
+| 8 | `[routing]`, `[routing.reserve]`, `[routing.pool]`, `[routing.targets]` | `max_cost_class` | rest, including `checkpoint_model` and `checkpoint_wait_sec` | `max_cost_class` ◆, `cross_provider_builder_critic`, `single_call_harness`, `emergency_endpoint`, `emergency_model` | — | — |
+| 9 | `[grades]` | ◆ | — | every key (the integer form, or one key per task kind) | the table form as one value (E2 item 19) | — |
+| 10 | `[budget]` | | — | `council_budget_tokens`, `council_budget_usd`, `per_watch_max_wakes_per_day` | `mission_budget_usd` (OD-A9-2), `on_budget_exhausted` (one valid value) | — |
+| 11 | `[council]` | | rest | — | — | — |
+| 12 | `[seats]` | `spread` | — | every key (`spread` ◆; the caps are in `RED_TARGETS`) | — | `red_team_kind` |
+| 13 | `[forge]`, `[forge.tools.<harness>]` | | rest | `review_commands` (runs commands), `tools.<harness>.read` | — | — |
+| 14 | `[loop]` | | rest | — | — | — |
+| 15 | `[hitl]` | | `approval_timeout_sec` (an unanswered card is still denied) | — | — | — |
+| 16 | `[exec]` | ◆ | — | every key | `env` as one table (E2 item 19); `env.<VAR>` is red | — |
+| 17 | `[update]` | ◆ | — | `require_signed` | — | — |
+| 18 | `[daemon]` | ◆ | — | every key | — | — |
+| 19 | `[learning]` | | rest | `exposure_randomization` (withholds ratified rules) | — | — |
+| 20 | `[quota]` | | rest (149 §5: a meter never raises anything) | — | — | — |
+| 21 | `[history]` | | rest | `to_models`, `enabled` set to `false` | `enabled` set to `true` (the install question is answered at a terminal, `specs/102`) | — |
+| 22 | `[mcp]` | | `badge_*`, `max_packs_*`, `command_skills` | `enabled`, `session_hooks` set to `false` | `session_hooks` set to `true` (typed yes, `specs/105`), `allow_remote` (`true` is refused, `specs/062` §3.2) | — |
+| 23 | `[host.models.<host>]` | | rest | — | — | — |
+| 24 | `[retrieval]` | | rest | — | — | — |
+| 25 | `[projects]` | | `own_project_boost` | `research_sharing` (cross-project reads) | — | — |
+| 26 | `[handling]`, `[[handling.path]]` | | — | `org_domains`, `list_addresses`, `company_wide_recipients`, `internal_remotes` | `[[handling.path]]` (a list of tables) | — |
+| 27 | `[memory]` | | rest | — | — | — |
+| 28 | `[validator]`, `[validator.sources]` | ◆ under OD-A9-1 | — | every key (raising `mode` or adding a source widens what is fetched or trusted) | — | — |
+| 29 | `[library]`, `[library.pages]`, `[library.acquire]` | ◆ (the whole table, §20.6 item 2) | — | every key | — | — |
+| 30 | `[search]`, `[search.<engine>]` | ◆ | — | every key; a `credential` takes a reference only | a secret value (§19.9 item 4) | — |
+| 31 | `[research]`, `[research.tiers]`, `[research.limits]` | | rest (limits, refresh, triage, pictures, `continue_*`) | the three endpoints, `archive_fallback`, `citation_chaining`, and every key that decides a trust label (`young_domain_days`, `burst_hours`, `similar_above`, `unfamiliar_counts`, `tiers.*`) | — | `ladder`, `search_log` |
+| 32 | `[rag]` | | `max_pointer_results` | `exclude_untrusted_by_default` | `engine` (informational) | — |
+| 33 | `[federation]` | | — | — | every key (deferred, `specs/007`) | — |
+| 34 | `[[endpoints]]` | ◆ | — | — | every field (a list of tables, E2 item 19); shown masked | — |
+| 35 | `[access]` | ◆ | — | every key, including `role_family.<role>`, `primary`, `failover`, `on_weaker` | — | — |
+| 36 | `[auth.<name>]` | ◆ | — | every key | `client_secret` (secret by name) | — |
+| 37 | `[bridge.*]` | ◆ | — | every key; a `credential` takes a reference only | `copilot.probed` (written by the probe; an edit would make copilot eligible unprobed) | — |
+| 38 | `[harness]`, `[harness.<cli>]` | ◆ | — | every key, `quota_source` included (§20.4) | — | — |
+| 39 | `[connectors.<name>]` | ◆ | — | every key | — | — |
+| 40 | `[session]` | | rest | — | — | — |
+| 41 | `[relay]`, `[relay.email]`, `[relay.telegram]` | ◆ | — | every key; a `credential` takes a reference only | a secret value | — |
+| 42 | `[hooks]` | ◆ | — | — | every hook (lists of tables) | — |
+| 43 | `[away]` | | `approval_park_max_sec` | — | — | — |
+| 44 | `[optimistic]` | | — | every key (who may approve a provisional decision) | — | — |
+| 45 | `[hosts]` | | — | — | — | `route_adopt`, `source_ladder` |
+
+Rows 40 to 45 sit where the example file puts them once slice A9-T1 adds them (§20.6 item 7). Until then they follow row 39.
+
+### 20.6 The sources made to agree
+
+Each item states the intended truth. Slice A9-T1 builds items 1 and 3 to 8, and A9-T2 builds item 2's validator half.
+
+1. **The ratified set** is the 14 tables of `ACCESS_KEYS` plus the two keys of `PINNED_KEYS`, plus `[validator]` if OD-A9-1 is (a). Three places must agree with the code:
+   - the schema's description, which today lists 6 of the 14;
+   - the docs' ◆ marks: `[bridge.*]` gains them and the "Research" heading loses its ◆, because only `[search]` is pinned;
+   - the example's ratified-table comments.
+
+   A test in `cargo test -p delphi --test docs` fails when any of the three disagrees with `ACCESS_KEYS` or `PINNED_KEYS`.
+2. **`[library]` and `[validator]`.**
+   - **`[library]`: the code is right.** The whole table stays pinned: `private_to_models`, `pages.external`, the handover caps and the token budgets each widen reach or spend. The docs mark every `[library]` key with ◆. Un-pinning `[library.pages]` was considered and rejected, because it would widen.
+   - **`[validator]`: the docs and spec 040 §15.1 are right, and the code is wrong** (OD-A9-1).
+     - Recommended (a): `validator` joins `ACCESS_KEYS`. Raising `mode`, `weak_sources` or `background`, or any change to `[validator.sources]`, then waits for `/ratify`.
+     - A local edit that only lowers still takes effect at once. The effective `mode` becomes the lower of the live value, the ratified copy and the latch, so an upgrade never turns the validator's network use on for a workspace that had set `mode = "off"`.
+     - `weak_sources` takes the narrower of the live and ratified values, and `background` is on only when both say so.
+     - `[validator.sources]` is served from the ratified copy only.
+     - A ratified copy made before the pin has no `[validator]`. There the live value is used for the lowering rule, and the defaults stand in for the ratified side.
+     - (b) instead: remove the ◆ from the docs and record in spec 040 that the latch, not ratification, guards `mode`.
+3. **`harness.<cli>.command` does not exist.** Delphi starts a CLI by its name, or by `[harness.<cli>] path`.
+   - `RED_TARGETS` keeps `harness.*.command` as a reserved name, so a future key of that name is Red from its first day, with a comment saying no such key exists today.
+   - §19.9 item 3 reads "`path`, `env_allow` and native sandbox keys", and AC-27's harness fixture becomes `harness.<cli>.path`.
+   - The app's key field suggests `harness.claude.path`.
+   - Red never shrinks: nothing is removed from `RED_TARGETS`.
+4. **`permissions` is not a table of `config.toml`.** `RED_TARGETS` keeps `permissions` and `permissions.**` as reserved names, with the same comment. In §19.9 item 3, "permissions" means the write scopes and tools of an agent or skill manifest, which that item already names.
+5. **Keys missing from the schema, the docs or the example**, each added where it is missing:
+   - `routing.checkpoint_model` (boolean, default `true`) and `routing.checkpoint_wait_sec` (seconds, default 120), from `specs/035` D-11;
+   - `harness.subscription_budget_tokens`;
+   - `access.role_family.<role>`, `access.primary`, `access.failover` and `access.on_weaker` (`ask`, `finish`, `never`);
+   - `models.catalog.<id>.reduced` and `.lineage`;
+   - `harness.<cli>.idle_secs`, which the inventory did not list; the build confirms what each file lacks.
+6. **The schema's open and loose parts:**
+   - `[session]`, `[relay]`, `[away]`, `[optimistic]` and `[hooks]` are typed from their parsers.
+   - `search.<engine>.url` is allowed on `searxng` only, and `.cx` on `google` only.
+   - `harness.<cli>.quota_source` is listed once in the docs: `gh` on copilot, `oauth` on claude, `off` on both.
+   - `budget.on_budget_exhausted` takes `escalate`, the only value the engine acts on. The build checks what the parser accepts and makes the schema match the parser, never stricter.
+   - The removed keys (`hosts.route_adopt`, `hosts.source_ladder`, `seats.red_team_kind`, `research.ladder`, `research.search_log`) and the ignored `tui.auto_spawn_narrator` are marked `deprecated` with "read and ignored".
+   - `[tui] frame_rate_hz` gets a sentence in the docs.
+7. **The example file gains commented blocks** for `[relay]`, `[hooks]`, `[away]`, `[session]`, `[optimistic]`, `[search.kagi]`, `[search.google]` and `[host.models.copilot]`, and for `connectors.<name>.calls_per_minute` and `max_result_chars`. The removed `[hosts]` keys stay out.
+8. **The Settings text** stops saying the app "never changes" settings, and "Access: read-only (narrator scope)", wherever an edit exists (151 §11.3 item 2 is superseded for those rows).
+
+### 20.7 Erratum 138b-A9-E1: an agent's staged change needs `review` and `ratify`
+
+This records PR #1251 (slice R5-staged, open when this was written). It only narrows.
+
+1. **§19.9 item 6 and C3 item 2.** `app.pending_ratify` of a staged change (an `sp-` id) is refused unless the calling key holds both:
+   - `review`, checked by the dispatch, because the method is listed under `review`;
+   - `ratify`, which the method reads again at the call (GOVERNANCE §5.7: an app approval needs a key "whose key holds the `ratify` grant").
+
+   No grant gains a method. A held research entry (an `he-` id) still needs `review` only.
+2. **The local-peer check** (§19.16 item 2) applies to `app.pending_ratify` and `app.pending_discard` of an `sp-` id, as it does to `app.ratify_*`. A refusal carries `reason: "ratify_not_local"`.
+3. **Rejecting a staged change** (`app.pending_discard` of an `sp-` id) needs `review` only. It restores the ratified state, as the console's `ratify.reject` does.
+4. **A staged change in Delphi's own repository** (§19.9 item 7) is refused as `ratify_core_repo`, never put on a branch, until R4 and OD-A8-1 settle the branch path.
+
+### 20.8 Authority and threats
+
+1. **No new authority path.**
+   - The two new methods are reads under `read`. They write nothing and start nothing.
+   - Every edit goes through the existing `app.ratify_preview` and `app.ratify_apply`, under `ratify`, which only `delphi app grant <name> ratify` at a terminal gives (§19.9 item 1).
+   - **Said plainly:** a key holding `ratify` may now change the live keys of §20.5 too. The operator can already change those keys by editing the file, with no ratification at all. Under GOVERNANCE §5.13, the grant, the preview, the hash and Red are confirmations, not boundaries.
+   - The broker boundary stays: no Delphi tool, bridge method or token reaches `app.config_get`, `app.quota_get` or `app.ratify_*` (AC-1's test, extended).
+2. **Secrets never leave the daemon** (§20.2 item 3). Masking is in the daemon, before the reply. The app never receives the raw file, a secret value, a `command:` argument list, a URL's credentials, a header value or a token. The cache and ledger reads hold no credential (§20.4 item 2). A byte check of the bridge's traffic proves it (AC-34).
+3. **Red stays Red.**
+   - Nothing leaves `RED_TARGETS` (§20.6 items 3 and 4).
+   - Every ratified key stays Red.
+   - A live key is plain only if it is on the closed `PLAIN_SETTINGS` list; every other live key is Red, so a key added later is Red until a spec names it plain.
+   - The `terminal` keys are refused whatever grant is held.
+4. **Personal values** reach the app only under `private` (§20.2 item 4).
+5. **Inert text.** A configuration value can be written by anyone who can write the file, an agent with write access to the workspace included. So every value, plan label and key name from these reads is drawn inert (§2.1 item 9) and never becomes a control or a link.
+6. **What is not defended.** A process with the operator's reach can read `config.toml` itself. These reads add no reach for such a process. They exist so the operator sees the values.
+
+### 20.9 Acceptance criteria
+
+34. **AC-34 (the read, masked):**
+    - `app.config_get` on a fixture `config.toml` returns every key in the example file's section order, each with its value, `in_effect`, `pending`, `class` and `takes_effect`.
+    - It writes nothing (a byte check of the workspace and home).
+    - The fixture holds a secret-named key, a token-shaped value in a `credential`, a `command:` reference with a token in its arguments, a `base_url` with user-info and `?key=`, an `Authorization` header and an `authorization_params` value. None of their secret bytes appears in the bridge's traffic or in what the window is handed.
+    - A credential shows only its scheme, and an `env:` reference also its variable name.
+35. **AC-35 (personal values):**
+    - For a key without `private`, each personal-class key reads `withheld` with its count, and none of its bytes crosses the bridge.
+    - With `private`, the values are returned, masked.
+    - Granting or removing `private` changes the next call's answer.
+36. **AC-36 (grants):**
+    - `app.config_get` and `app.quota_get` are listed under `read` only, in `GRANTS` and in `app_grants.toml`.
+    - A key without `read` is refused.
+    - No Delphi tool, bridge method or token reaches either (AC-1 extended).
+    - Neither starts a model call, a job or a process (a test with fakes that count them).
+37. **AC-37 (quota):**
+    - On a fixture `quota.json`, `app.quota_get` returns each carrier's windows with age and `stale`, and `unknown` for a missing meter.
+    - It returns each CLI's `quota_source` from the ratified copy, with `pending` when the file differs.
+    - It returns the `[bridge.limits]` use as counts.
+    - A field outside 149 §3's shape is dropped.
+    - No refresh, process or network call happens.
+38. **AC-38 (live keys):**
+    - A `plain` key previews not Red.
+    - A live key not on `PLAIN_SETTINGS` previews Red.
+    - Every `RED_TARGETS` fixture and every ratified key still previews Red.
+    - A live apply changes exactly that key's line, with comments kept, and leaves the ratified copy and `ratified.lock` byte-identical.
+    - A live apply while a ratified block holds an unratified edit is refused `ratify_pending`.
+    - A change to `config.toml` between the preview and the apply is refused `ratify_stale`.
+    - The preview's "takes effect" line matches the key's entry in the table.
+39. **AC-39 (terminal and hidden):**
+    - Each of these is refused `ratify_terminal`, with the line that sets it at a terminal: each `terminal` key of §20.5, `history.enabled = true`, `mcp.session_hooks = true` and `mcp.allow_remote = true`.
+    - A `hidden` key is not drawn unless set, then only under "Removed keys".
+    - A secret-named key still has no Apply (AC-28).
+40. **AC-40 (layout):**
+    - The `config.toml` tab draws its groups in the order parsed from `crates/delphi/config.example.toml`, and every key the read returns appears exactly once there.
+    - The three other tabs draw the same row component.
+    - The eight rows of §20.3 show their values.
+    - A masked or withheld value is drawn as such.
+    - The layout is steady while loading (AC-18), nothing moves under reduce motion (138a AC-9), and every new string passes the inert fixtures (§2.1 item 9).
+41. **AC-41 (meters in the app):**
+    - Routing & Quotas draws each carrier's windows with "about", the age, `stale` and `unknown`, and Claude's stream meter labelled "from last run".
+    - It draws each `quota_source` row with its value and a Red edit.
+    - It draws the `[bridge.limits]` use against its caps.
+42. **AC-42 (the sources agree):**
+    - The docs test of §20.6 item 1 passes, and fails on a fixture that drops a table from the schema's description.
+    - Every key the parsers read is in the schema and the docs (a test that walks `Config` and `boot.rs`'s list).
+    - The removed keys are `deprecated` in the schema.
+    - AC-27's harness fixture is `harness.<cli>.path`.
+43. **AC-43 (validator, only if OD-A9-1 is (a)):**
+    - A live edit that lowers `mode` takes effect at once.
+    - A live edit that raises it waits for `/ratify`.
+    - A workspace whose ratified copy predates the pin and whose file sets `mode = "off"` stays off after the upgrade.
+    - A source added live is not used until ratified.
+44. **AC-44 (erratum §20.7):**
+    - `app.pending_ratify` of an `sp-` id is refused with `review` alone and with `ratify` alone.
+    - It is refused from a connection that is not local, with `ratify_not_local`.
+    - `app.pending_discard` of an `sp-` id needs `review` only.
+    - These are #1251's tests, cited here, not new work.
+
+### 20.10 Slices and effort
+
+Ordered so that the reads come first and the writes after. A slice that adds a method to a grant changes `crates/delphi/tests/app_grants.toml`, a gate path. It carries that file with its code and **merges at the operator's terminal** (E2 item 1). A9-CR1 and A9-QM1 may share one pull request (same spec, two slices).
+
+| Slice | Criteria closed | Files | Lines (est.) | Hours | Depends on | Blocked by |
+| :-- | :-- | :-- | --: | --: | :-- | :-- |
+| A9-S0 | (this section) | this file, `compiled/`, tracker | (docs) | — | none | the operator's approval; the `red-team` read |
+| A9-T1 | AC-42 | `schemas/config.schema.json`, `docs/reference/config.md`, `crates/delphi/config.example.toml`, `crates/delphi/tests/docs.rs`, `app_ratify.rs` (comments only), `app/src/screens/Ratify.tsx` (placeholder) | 250-350 | 5-7 | A9-S0 | none |
+| A9-T2 | AC-43 | `crates/delphi-core/src/lock.rs` (`ACCESS_KEYS`), `boot.rs`, `fact_mode.rs` (the lower of three), tests | 120-180 | 4-6 | A9-T1 | OD-A9-1; the `red-team` read |
+| A9-CR1 | AC-34, AC-35, AC-36 (config) | `service.rs` (`app.config_get`), `settings_class.rs` (new: the table of §20.5), `app_keys.rs`, **`app_grants.toml`**, `app/src-tauri/src/client.rs`, `bridge.rs`, tests | 420-520 | 10-14 | A9-S0 | **gate file: terminal merge**; the `red-team` read |
+| A9-QM1 | AC-36 (quota), AC-37 | `service.rs` (`app.quota_get`), `quota.rs` (read-only accessor), `job_admission.rs` (ledger counts), `app_keys.rs`, **`app_grants.toml`**, `client.rs`, `bridge.rs`, tests | 220-300 | 6-8 | A9-S0 | **gate file: terminal merge** |
+| A9-LW1 | AC-38, AC-39 | `app_ratify.rs` (`setting_target` for live keys, `PLAIN_SETTINGS`, `ratify_terminal`, the live base, the never-advance rule), `settings_class.rs`, tests | 300-380 | 8-11 | A9-CR1 | the `red-team` read (it changes Red classification) |
+| A9-CR2 | AC-40 | `app/src/screens/Settings.tsx`, `app/src/screens/SettingsSection.tsx` (new row component), `app/src/config.ts` (new), `Ratify.tsx`, `app/test/` | 380-460 | 12-16 | A9-CR1 | none |
+| A9-LW2 | AC-38 (view), AC-39 (view) | `Settings.tsx`, `Ratify.tsx`, `SettingsSection.tsx`, `app/test/` | 150-220 | 4-6 | A9-LW1, A9-CR2 | none |
+| A9-QM2 | AC-41 | `Settings.tsx` (Routing & Quotas), `app/src/quota.ts` (new), `app/test/` | 200-260 | 5-7 | A9-QM1, A9-CR2 | none |
+| | **Total** | | | **54-75, plus about 1 h for each of 3 `red-team` reads (A9-T2, A9-CR1, A9-LW1)** | | |
+
+Erratum §20.7 needs no slice: R5-staged (#1251) builds it.
+
+If OD-A9-1 is (b), A9-T2 is dropped and A9-T1 also carries spec 040's note. That note is an edit to another spec, so it goes in its own pull request.
+
+If the bridge needs a new window command for these reads, it is listed in `egress::APP_COMMANDS`. A change to `app/src-tauri/capabilities/**` is a gate path and moves that slice to a terminal merge.
+
+### 20.11 Options considered
+
+| Option | What it is | Why not |
+| :-- | :-- | :-- |
+| **Pin the eight rows** (add them to `PINNED_KEYS`) so the existing `setting` kind takes them | no change to `setting_target` | every terminal edit of `theme.name` would then wait for `/ratify`: it narrows the terminal to widen the app |
+| **A new `config` grant** for the read | the read under a grant of its own | `read` already shows the daemon's state; the personal class is held back by `private`; a grant every key must be given adds a step and no protection (120 §5: a grant only where one is needed) |
+| **The read under `private`** | every value needs `private` | a key paired by code would see no setting at all; only the personal class needs it |
+| **Live keys under C1's `settings` grant** | non-Red live keys without `ratify` | C1 is not built, and two write paths for one file double the tests; left open as OD-A9-3 |
+| **The raw `config.toml` in the TOML view** | the file's bytes, with comments | secrets and personal values would cross the bridge; the masked view is built from the rows |
+| **Simpler alternative: show values only** | B1 and B3 only, no live-key writes | considered and kept as the first half (A9-CR1, A9-QM1, A9-CR2, A9-QM2 stand alone). Rejected as the whole answer: the operator's words of 2026-12-13 (§19, item 1) ask for Settings to be edited in place, and the eight rows would stay "set at a terminal" |
+
+### 20.12 Decisions for the operator
+
+| OD | Question | Recommendation | Blocks |
+| :-- | :-- | :-- | :-- |
+| OD-A9-1 | `[validator]`: pin it, as spec 040 §15.1 and the docs say, or say it is live? | (a): pin it, with the lowering rule of §20.6 item 2, so no upgrade widens; a raise waits for `/ratify` | A9-T2 |
+| OD-A9-2 | `budget.mission_budget_usd` from the app? | Show it, labelled as a money limit, and do not edit it from the app until a token-denominated mission budget replaces it (151 OD-7, the operator's rule that limits are tokens) | none (the row is shown either way) |
+| OD-A9-3 | Should the `plain` live keys also be reachable under C1's `settings` grant, so a key without `ratify` can change them (120 §5 foresees "config keys from a fixed list")? | Not now: one write path under `ratify` until C1 is built and the plain list has been used for a release | none |
+
+### 20.13 Build-time checks and what is not verified
+
+- **B-A9-1 (A9-CR1, A9-LW1):** which live keys the daemon reloads on a config change and which it reads only at start (`boot.rs`). The `takes_effect` column comes from what the code does. A key read only at start says so in the preview. No key is made to reload in this amendment.
+- **B-A9-2 (A9-CR1):** whether `secrets.redact` masks a `keychain:` or `command:` reference value. Item 3 of §20.2 does not rely on it: references are cut to their scheme first.
+- **B-A9-3 (A9-T1):** what the parsers accept for `budget.on_budget_exhausted` and for the open sections, so that the schema matches the parser and is never stricter.
+- **B-A9-4 (A9-QM1):** the ledger's record shape for per-window counts (`job_admission.rs`). If it cannot give them without a scan over a size limit, the read returns the day's counts only and says so.
+- **Not verified:**
+  - The inventory's per-key defaults marked "code default" were not looked up.
+  - The `[relay]`, `[optimistic]` and `[session]` key lists come from the docs and a partial read of `relay/cli.rs` and `boot.rs`; A9-T1 reads the parsers in full.
+  - Nothing here was run.
+  - PR #1251 was open, not merged, when §20.7 was written.
+
+### 20.14 Review
+
+- The cross-family `red-team` read of this text (`specs/153`) is owed: two requests on 2026-12-15 got no answer from Delphi. The operator approved before it (§20 status line). It is run before any A9 slice starts, and its P0/P1 findings become errata here.
+- No read is cited in `reviewed_by`, and no Council has read it.
