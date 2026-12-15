@@ -301,12 +301,18 @@
       "line": 567,
       "number": "12.9",
       "title": "Decision for the operator"
+    },
+    {
+      "level": 2,
+      "line": 573,
+      "number": "13",
+      "title": "Amendment 151-A5: Enter sends, Shift+Enter starts a new line (draft, 2026-12-15)"
     }
   ],
   "schema_version": 1,
   "source": {
     "path": "specs/151-app-control-evolution.md",
-    "sha256": "5fc508476bdfb3314b134394366ef12fcfd2df58a29cd2ee7403c94541b1c87e"
+    "sha256": "375e377170477e3f94be3d43619d38fed09a5a09bed915ecc6a75db57379cc03"
   },
   "source_status_at_hash": {
     "line": {
@@ -319,7 +325,7 @@
       },
       "text": "status: approved"
     },
-    "sha256": "5fc508476bdfb3314b134394366ef12fcfd2df58a29cd2ee7403c94541b1c87e",
+    "sha256": "375e377170477e3f94be3d43619d38fed09a5a09bed915ecc6a75db57379cc03",
     "word": "approved"
   },
   "spec": {

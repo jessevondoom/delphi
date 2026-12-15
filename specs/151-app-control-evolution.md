@@ -569,3 +569,22 @@ None of these reads leaves a committed record (`specs/153` slice R1). The two ge
 | OD | Question | Recommendation |
 | :-- | :-- | :-- |
 | OD-9 | Ratify the read-only window command `usage` (S7-fix, #1135) as the one exception to §9.3's "no app method" rule for fix slices? | Yes. **Answered yes by the operator, 2026-12-12.** It sends only `usage.get`, which the app key already holds, and it replaced dollar figures with token use (OD-7). The rule otherwise stands. If no, S7-fix's token rows go back to "set at a terminal" in a follow-up slice. |
+
+## 13. Amendment 151-A5: Enter sends, Shift+Enter starts a new line (draft, 2026-12-15)
+
+**The operator's words (2026-12-15, verbatim):** "can we send the message on return/enter and require shift+enter for new line (same behavior as slack text input)"
+
+**Today.** In Chat's composer (`app/src/screens/Work.tsx`), Enter inserts a new line and only the `Send` button sends. Neither prototype v2 nor any section of this spec says which key sends.
+
+**Rule.** In Chat's composer:
+1. **Enter** with no modifier does what `Send` does, and only when `Send` is enabled (the same seat, busy and empty-prompt checks). When `Send` is disabled, Enter does nothing; it does not insert a new line.
+2. **Shift+Enter** inserts a new line. Option+Enter, as in Slack on macOS, does the same.
+3. While the `@` autocomplete list is open, Enter picks the highlighted role, as §11 item 3 says, and does not send.
+4. While an input method is composing (Japanese, Chinese, Korean and others), Enter confirms the composition and never sends.
+5. The composer shows a quiet hint under the box: "Enter to send · Shift+Enter for a new line".
+
+Other text boxes in the app (notes, card answers, the Council question) keep their current behaviour. This is app layout and input only: it changes no grant, refusal or protocol.
+
+**Acceptance.** A test in `app/test/` covers each of rules 1 to 4: Enter sends once; Enter with `Send` disabled neither sends nor adds a line; Shift+Enter and Option+Enter add a line; Enter with the `@` list open picks; Enter during composition does neither.
+
+**Review.** One slice of about 1 hour with no authority change. A review is waived only if the operator says so in the approval.
