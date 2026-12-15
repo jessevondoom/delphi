@@ -174,10 +174,10 @@ Off by default: pairing never gives it. `delphi app grant <name> jobs` gives a k
 
 ## Several daemons: the start screen and the switcher
 
-Each daemon writes a small presence file beside its sockets (`<home>/run/<hash>.json`), and the app reads them. A file is believed only when the socket it names answers as the daemon that wrote it; a crash leaves a file that the app shows as stopped, and a daemon from before the files is shown as an older daemon.
+Each daemon writes a small presence file beside its sockets (`<home>/run/<hash>.json`), and the app reads them. A file is believed only when the socket it names answers as the daemon that wrote it; a crash leaves a file that the app shows as stopped, and a daemon from before the files is shown as an older daemon. A daemon whose socket takes the connection but does not answer in time (a busy machine) is shown as `not checked`, never as stopped, and is not offered Start. A socket left behind with no file and nothing listening is not a daemon: its workspace is `not running`, and with no workspace folder it is not shown.
 
 - **One daemon runs**, or `DELPHI_WORKSPACE` names one: the window attaches, as always.
-- **Several run and none is named**: the window starts on a screen with one card per daemon: the workspace, its path, the version, a state word (`needs you`, `working`, `idle`, `stopped`, `older daemon`), and counts (agents running or waiting, approvals waiting and for how long, the session, the tokens used; never money). A card that needs you comes first and says "Answer it in the console": the window answers nothing. Click a card to show that daemon.
+- **Several run and none is named**: the window starts on a screen with one card per daemon: the workspace, its path, the version, a state word (`needs you`, `not checked`, `working`, `idle`, `stopped`, `older daemon`), and counts (agents running or waiting, approvals waiting and for how long, the session, the tokens used; never money). A card that needs you comes first and says "Answer it in the console": the window answers nothing. Click a card to show that daemon.
 - **A stopped workspace** has the command to start it (`delphi --workspace <name>`) and a button that copies it. Nothing in the window starts a daemon.
 - **A daemon of another version than the app** shows both versions, and says that `delphi update` restarts idle daemons.
 - **None runs**: "Nothing is running", with the command to start Delphi and, for a machine with no Delphi yet, the install line.

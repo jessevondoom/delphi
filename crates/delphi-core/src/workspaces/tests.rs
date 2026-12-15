@@ -271,3 +271,61 @@ fn an_empty_home_says_so_and_a_daemon_outside_the_home_is_shown_by_its_path() {
     let json = serde_json::to_value(&l).unwrap();
     assert!(json["workspaces"].as_array().unwrap().is_empty());
 }
+
+/// Spec 136 §3.4 item 6: a daemon whose presence file is there and whose socket takes the connection but does not answer `hello` in
+/// time (a loaded machine) is `not checked`, never `stopped`; one whose socket refuses the connection is `stopped`, as before.
+#[test]
+fn a_daemon_that_takes_the_connection_but_answers_late_is_not_checked_never_stopped() {
+    let t = tempfile::tempdir().unwrap();
+    let home = t.path().to_path_buf();
+    let root = home.join("workspaces");
+    let busy = workspace(&root, "busy");
+    daemon(&home, &busy, 31, None, Some("launchd"));
+    let l = crate::spawn::layout(&home, &busy).unwrap();
+    // It listens (the kernel takes the connection) and never answers.
+    let _late = UnixListener::bind(&l.narrator_sock).unwrap();
+    let gone = workspace(&root, "gone");
+    daemon(&home, &gone, 32, None, None);
+    drop(UnixListener::bind(crate::spawn::layout(&home, &gone).unwrap().narrator_sock).unwrap());
+
+    let listing = list_as(&home, None, uid(), CLI_LIMITS);
+    let row = |n: &str| listing.workspaces.iter().find(|e| e.name == n).unwrap().clone();
+    let b = row("busy");
+    assert_eq!((b.state, b.pid, b.needs_you, b.started_from), ("not checked", Some(31), None, Some("launchd")), "{b:?}");
+    assert_eq!(row("gone").state, "stopped");
+
+    // The rule, for every outcome (the app's `locate::state_of` is the same).
+    let p = presence::read(&l.presence).unwrap();
+    let hello = json!({"pid": 31});
+    assert_eq!(seen(Some(&p), &Probe::Answered(hello.clone())), Some(Seen::Running));
+    assert_eq!(seen(Some(&p), &Probe::Answered(json!({"pid": 99}))), Some(Seen::Stopped));
+    assert_eq!(seen(Some(&p), &Probe::Silent), Some(Seen::Unchecked));
+    assert_eq!(seen(Some(&p), &Probe::Refused), Some(Seen::Stopped));
+    assert_eq!(seen(None, &Probe::Answered(hello)), Some(Seen::Older));
+    assert_eq!(seen(None, &Probe::Silent), Some(Seen::Older));
+    assert_eq!(seen(None, &Probe::Refused), None);
+}
+
+/// A narrator socket left behind with no presence file and nothing listening is a dead leftover: its folder is `not running`, and
+/// with no folder it is not listed. A socket with no file that answers is still an `older daemon` (spec 130 §2 item 4).
+#[test]
+fn a_leftover_socket_that_refuses_a_connection_is_not_an_older_daemon() {
+    let t = tempfile::tempdir().unwrap();
+    let home = t.path().to_path_buf();
+    let root = home.join("workspaces");
+    let default = workspace(&root, "default");
+    let l = crate::spawn::layout(&home, &default).unwrap();
+    crate::spawn::ensure_run_dir(&l.run_dir).unwrap();
+    drop(UnixListener::bind(&l.narrator_sock).unwrap());
+    let run = &l.run_dir;
+    drop(UnixListener::bind(run.join("aaaaaaaaaaaa.narrator.sock")).unwrap());
+    fake(&run.join("ffffffffffff.narrator.sock"), 7, json!({}));
+    // A socket that takes the connection and answers late, with no file: an older daemon that does not answer.
+    let _late = UnixListener::bind(run.join("eeeeeeeeeeee.narrator.sock")).unwrap();
+
+    let listing = list_as(&home, None, uid(), CLI_LIMITS);
+    let states: Vec<(&str, &str)> = listing.workspaces.iter().map(|e| (e.hash.as_str(), e.state)).collect();
+    let hash = crate::spawn::workspace_hash(&default).unwrap();
+    assert_eq!(states, vec![("eeeeeeeeeeee", "older daemon"), ("ffffffffffff", "older daemon"), (hash.as_str(), "not running")], "{states:?}");
+    assert!(l.narrator_sock.exists(), "the reader deletes nothing");
+}

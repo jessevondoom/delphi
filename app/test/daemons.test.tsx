@@ -155,3 +155,17 @@ test('with no installed delphi and a bundled one, the empty state names its self
     assert.equal(selfInstallCommand({ installed: false, bundled: `/a${odd}b/delphi` }), null, JSON.stringify(odd));
   }
 });
+
+test('a daemon that took the probe but answered late is not checked: never stopped, no Start and no start command (spec 136 §3.4 item 6)', () => {
+  const late: Daemon = { ...daemon('000000000009', 'busy-box', 'unchecked', null), answers: false };
+  assert.equal(cardState(late), 'not checked');
+  const c = cardOf(late, NOW, '0.6.5');
+  assert.equal(c.command, null, 'no command that starts it');
+  assert.ok(c.attachable, 'it is there: the card attaches, and the attach says hello again');
+  assert.ok(!c.lines.some((l) => /not running|crash/.test(l)), c.lines.join(' / '));
+  const html = renderToStaticMarkup(<Cards list={list([late])} now={NOW} current={null} conn={null} onChoose={() => {}} />);
+  assert.ok(!/stopped|run this in a terminal|Copy command/.test(html), html);
+  // It sorts after needs you and before working, as the list of workspaces sorts `not checked`.
+  const order = orderDaemons([daemon('000000000003', 'busy', 'running', { ...quiet, running: 2 }), late, daemon('000000000001', 'a-waits', 'running', { ...quiet, waiting: 1 })]);
+  assert.deepEqual(order.map((d) => d.workspace_name), ['a-waits', 'busy-box', 'busy']);
+});

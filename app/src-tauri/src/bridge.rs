@@ -431,7 +431,9 @@ impl Bridge {
     /// the daemon (`locate::info_for`); it is not called for a refused hash.
     pub fn attach_to(&self, hash: &str, info_for: impl FnOnce(&Found) -> Value) -> Result<(), String> {
         let found = self.listed.lock().unwrap().iter().find(|f| f.hash == hash).cloned().ok_or("that is not a daemon in the list this window was given")?;
-        if !found.answers {
+        // A daemon that took the probe's connection but answered late (`not checked`) may be attached to: the attach says hello
+        // again, with its own longer wait, and reports what it finds. Telling the operator to start it would be wrong.
+        if !found.answers && found.state != locate::State::Unchecked {
             return Err("that daemon is not running; start it in a terminal".into());
         }
         *self.target.lock().unwrap() = Some((info_for(&found), found.narrator_socket.clone()));
@@ -2198,6 +2200,28 @@ mod tests {
             hash: hash.into(), state: locate::State::Running, answers: true, workspace_name: "other".into(), workspace: "/w/other".into(), home: String::new(), version: String::new(),
             pid: 1, started: String::new(), narrator_socket: app.with_extension("narrator"), app_socket: app.to_path_buf(), summary: None, update_available: None, restart_pending: false, started_from: "launchd".into(),
         }
+    }
+
+    /// Spec 136 §3.4 item 6: a daemon whose socket took the probe's connection but answered late is `not checked`. The window may
+    /// point at it (the attach says hello again with its own wait), and is never told to start it; Stop elsewhere still wants a
+    /// daemon that answered.
+    #[test]
+    fn a_daemon_that_answered_late_can_be_attached_to_and_is_never_called_not_running() {
+        let t = tempfile::tempdir().unwrap();
+        let home = t.path().join("home");
+        let bridge = Bridge::with_keys("9.9.9", Box::new(|| None), Box::new(key::FileStore::under(&home)));
+        let (late, gone) = ("eeeeeeeeeeee", "dddddddddddd");
+        let mut unchecked = running_at(late, &t.path().join("late.sock"));
+        unchecked.state = locate::State::Unchecked;
+        unchecked.answers = false;
+        let mut stopped = running_at(gone, &t.path().join("gone.sock"));
+        stopped.state = locate::State::Stopped;
+        stopped.answers = false;
+        *bridge.listed.lock().unwrap() = vec![unchecked, stopped];
+        assert_eq!(bridge.attach_to(gone, |_| json!({})).unwrap_err(), "that daemon is not running; start it in a terminal");
+        assert!(bridge.stop_elsewhere(late).is_err(), "Stop elsewhere wants a daemon that answered");
+        bridge.attach_to(late, |f| json!({"roles": {}, "narrator_socket": f.narrator_socket})).unwrap();
+        assert!(!bridge.held());
     }
 
     /// Spec 138b AC-19: Stop on a running workspace the window is not attached to opens one connection to that daemon's app socket,

@@ -539,7 +539,13 @@ impl Client {
     /// `hello` (its pid, its version, and its instance when it names one). Discovery (spec 130 §3) uses it to tell a
     /// daemon that is there from a stale file, and to read a summary, over a connection it closes afterwards.
     pub fn attach_hello(path: &Path, version: &str, timeout: Duration) -> Result<(Client, Value), Error> {
-        let mut c = Client::connect(path).map_err(Error::Io)?;
+        Client::connect(path).map_err(Error::Io)?.hello_within(version, timeout)
+    }
+
+    /// The narrator `auth.issue` and `hello` of [`Client::attach_hello`] on a connection already made, each read and write within
+    /// `timeout`. Discovery connects first, so it can tell a socket that refuses a connection from one that answers late.
+    pub fn hello_within(self, version: &str, timeout: Duration) -> Result<(Client, Value), Error> {
+        let mut c = self;
         c.set_read_timeout(Some(timeout));
         let _ = c.writer.set_write_timeout(Some(timeout));
         let issued = c.raw("auth.issue", json!({ "scope": "narrator" }))?;

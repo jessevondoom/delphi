@@ -37,7 +37,9 @@ pub const APP_LIMITS: Limits = Limits { folders: 64, run_entries: 32, summaries:
 
 /// No more names than this are taken from one folder before they are sorted, however many it holds.
 const NAMES_MAX: usize = 65_536;
-const PROBE_TIMEOUT: Duration = Duration::from_millis(1000);
+/// How long a probe waits for `hello`, as the app waits (`app/src-tauri/src/locate.rs`). A busy machine answers late; a socket that
+/// takes the connection and still does not answer in time is `not checked`, never `stopped` (§3.4 item 6).
+pub const PROBE_TIMEOUT: Duration = Duration::from_millis(2000);
 const SUMMARY_TIMEOUT: Duration = Duration::from_secs(2);
 /// Daemons asked at once.
 const PARALLEL: usize = 16;
@@ -114,10 +116,14 @@ impl Summary {
 pub enum Seen {
     /// Its socket answered, and what answered is the daemon that wrote the file.
     Running,
-    /// A file, and nothing behind it that answers as that daemon.
+    /// A file, and nothing behind it that answers as that daemon: its socket refuses a connection (or is gone), or another
+    /// daemon answered.
     Stopped,
-    /// A narrator socket with no presence file: a daemon from before spec 130.
+    /// A narrator socket with no presence file that takes a connection: a daemon from before spec 130. One that refuses a
+    /// connection is a dead leftover and is not listed (its folder, if any, is `not running`).
     Older,
+    /// A file, and a socket that took the connection but did not answer `hello` in time: `not checked` (§3.4 item 6).
+    Unchecked,
 }
 
 /// A daemon found in `<home>/run/`.
@@ -168,12 +174,42 @@ fn scan_run(home: &Path, uid: u32, max: usize) -> (BTreeMap<String, presence::Pr
     (files, sockets, cut)
 }
 
-/// Say hello on a narrator socket; the reply, or `None` when nothing answers in time.
-fn probe(socket: &Path) -> Option<Value> {
-    let mut c = Client::connect(socket).ok()?;
-    c.set_read_timeout(Some(PROBE_TIMEOUT)).ok()?;
-    let token = c.issue_token(Scope::Narrator).ok()?;
-    c.hello(&token).ok()
+/// What a probe of a narrator socket found (the app's `locate::Probe` has the same three).
+#[derive(Debug, Clone, PartialEq)]
+pub enum Probe {
+    /// It answered `hello`: the reply.
+    Answered(Value),
+    /// It took the connection, and gave no `hello` in time.
+    Silent,
+    /// Nothing took the connection: no socket, or one nobody listens on.
+    Refused,
+}
+
+/// Say hello on a narrator socket, within `timeout`.
+pub fn probe_with(socket: &Path, timeout: Duration) -> Probe {
+    let Ok(mut c) = Client::connect(socket) else { return Probe::Refused };
+    let hello = (|| {
+        c.set_read_timeout(Some(timeout)).ok()?;
+        let token = c.issue_token(Scope::Narrator).ok()?;
+        c.hello(&token).ok()
+    })();
+    hello.map_or(Probe::Silent, Probe::Answered)
+}
+
+fn probe(socket: &Path) -> Probe {
+    probe_with(socket, PROBE_TIMEOUT)
+}
+
+/// The state of a daemon from its presence file (when there is one) and what its probe found (spec 130 §2 items 3 and 4, spec 136
+/// §3.4 item 6), as the app's `locate::state_of` decides it. `None`: a socket with no file that refuses a connection, a leftover.
+pub fn seen(p: Option<&presence::Presence>, probe: &Probe) -> Option<Seen> {
+    Some(match (p, probe) {
+        (Some(p), Probe::Answered(h)) if hello_matches(h, p) => Seen::Running,
+        (Some(_), Probe::Silent) => Seen::Unchecked,
+        (Some(_), _) => Seen::Stopped,
+        (None, Probe::Refused) => return None,
+        (None, _) => Seen::Older,
+    })
 }
 
 /// Whether the daemon that answered `hello` is the one that wrote the presence file: by its instance when the reply names one,
@@ -217,21 +253,28 @@ pub fn discover(home: &Path, uid: u32, max: usize) -> (Vec<Daemon>, BTreeSet<Str
     let bare: Vec<String> = sockets.into_iter().filter(|h| !wanted.iter().any(|(w, _)| w == h)).collect();
     wanted.extend(bare.into_iter().map(|h| (h, None)));
     let run = home.join("run");
-    let mut out = parallel(&wanted, |(hash, p)| {
+    let mut out: Vec<Daemon> = parallel(&wanted, |(hash, p)| {
         let narrator = run.join(format!("{hash}.narrator.sock"));
-        let hello = probe(&narrator);
-        match p {
+        let probed = probe(&narrator);
+        let seen = seen(p.as_ref(), &probed)?;
+        let hello = match probed {
+            Probe::Answered(h) => Some(h),
+            _ => None,
+        };
+        Some(match p {
             Some(p) => {
-                let live = hello.as_ref().is_some_and(|h| hello_matches(h, p));
-                Daemon { hash: hash.clone(), seen: if live { Seen::Running } else { Seen::Stopped }, name: p.workspace_name.clone(), workspace: p.workspace.clone(), version: p.binary_version.clone(), pid: p.pid as u64, started_from: presence::started_from_shown(p.started_from.as_deref()), narrator }
+                Daemon { hash: hash.clone(), seen, name: p.workspace_name.clone(), workspace: p.workspace.clone(), version: p.binary_version.clone(), pid: p.pid as u64, started_from: presence::started_from_shown(p.started_from.as_deref()), narrator }
             }
             None => {
                 let version = hello.as_ref().and_then(|h| h["binary_version"].as_str()).unwrap_or("").chars().filter(|c| !c.is_control()).take(64).collect();
                 let pid = hello.as_ref().and_then(|h| h["pid"].as_u64()).unwrap_or(0);
-                Daemon { hash: hash.clone(), seen: Seen::Older, name: String::new(), workspace: String::new(), version, pid, started_from: "unknown", narrator }
+                Daemon { hash: hash.clone(), seen, name: String::new(), workspace: String::new(), version, pid, started_from: "unknown", narrator }
             }
-        }
-    });
+        })
+    })
+    .into_iter()
+    .flatten()
+    .collect();
     out.sort_by(|a, b| (&a.name, &a.hash).cmp(&(&b.name, &b.hash)));
     (out, cut)
 }
@@ -297,6 +340,7 @@ pub fn merge(home: &Path, default_home: Option<&Path>, folders: Vec<Folder>, dae
         let summary = summaries.get(&d.hash);
         let state = match d.seen {
             Seen::Running => summary.map(Summary::state).unwrap_or("not checked"),
+            Seen::Unchecked => "not checked",
             Seen::Stopped => "stopped",
             Seen::Older => "older daemon",
         };
