@@ -107,8 +107,9 @@ test('spec 138a AC-5 answer and control commands are called only from Card.tsx a
   assert.match(card, /const layout = card && typeof card === 'object' \? JSON\.stringify\(\[card\.id, card\.payload_blake3, can, \[\.\.\.ticked\]\.sort\(\(a, b\) => a - b\), outcome\?\.kind \?\? ''\]\)/);
   // Spec 138b H2: the nonce is asked for and re-armed from the card view alone; no renderer of text holds either call.
   const nonces = all.filter((f) => /\.\s*(nonce|guardRearm)\s*\(|invoke\s*(?:<[^>]*>)?\s*\(\s*['"`](nonce|guard_rearm)['"`]/.test(f.text)).map((f) => f.name);
-  // `armed.ts` (138b P3) holds the nonce of a handoff, the session or a mission for the Handoff and Missions views.
-  assert.deepEqual(nonces.filter((n) => !PLUMBING.includes(n)).sort(), ['armed.ts', 'screens/Card.tsx', 'screens/Council.tsx', 'screens/Decision.tsx', 'screens/Pin.tsx']);
+  // `armed.ts` (138b P3) holds the nonce of a handoff, the session or a mission for the Handoff and Missions views. `screens/Lessons.tsx`
+  // (138b C2) asks for each rule's nonce for "Keep all", one per rule, from the confirm step it opens.
+  assert.deepEqual(nonces.filter((n) => !PLUMBING.includes(n)).sort(), ['armed.ts', 'screens/Card.tsx', 'screens/Council.tsx', 'screens/Decision.tsx', 'screens/Lessons.tsx', 'screens/Pin.tsx']);
   assert.match(card, /const ask = \(\) => \(issued\.current !== card\.approval_id \? bridge\.nonce\(item\) : bridge\.guardRearm\(item\)/);
   assert.match(card, /const ask = \(\) => \(issued\.current !== card\.id \? bridge\.nonce\(item\) : bridge\.guardRearm\(item\)/);
   assert.equal([...card.matchAll(/q\.ask\(ask, /g)].length, 3, 'every nonce request goes through the queue');
@@ -176,7 +177,8 @@ test('spec 138b AC-7 a decision is answered from the decision card alone, and a 
 test('spec 138b AC-8 a handoff is resumed from the Handoff view alone, and a session begun and a mission reopened from the Missions view alone', () => {
   const all = files(SRC);
   const acts = all.filter((f) => /\.\s*workAct\s*\(|invoke\s*(?:<[^>]*>)?\s*\(\s*['"`]work_act['"`]/.test(f.text)).map((f) => f.name);
-  assert.deepEqual(acts.filter((n) => !PLUMBING.includes(n)).sort(), ['screens/Handoff.tsx', 'screens/Missions.tsx', 'screens/Restart.tsx']);
+  // Spec 138b C2: `/retro`'s Keep, Keep all and Drop, Unteach and the typed lesson go from `screens/Lessons.tsx` (its own test below).
+  assert.deepEqual(acts.filter((n) => !PLUMBING.includes(n)).sort(), ['screens/Handoff.tsx', 'screens/Lessons.tsx', 'screens/Missions.tsx', 'screens/Restart.tsx', 'screens/Review.tsx']);
   assert.ok(acts.includes('bridge-app.ts'));
   const h = all.find((f) => f.name === 'screens/Handoff.tsx')!.text;
   assert.equal([...h.matchAll(/\bbridge\.workAct\(/g)].length, 1);
@@ -199,7 +201,10 @@ test('spec 138b P4a an export and a pin are sent from their own buttons alone, e
   assert.deepEqual(sites(/\.\s*pin\s*\(|invoke\s*(?:<[^>]*>)?\s*\(\s*['"`]pin['"`]/), ['screens/Pin.tsx']);
   const p = all.find((f) => f.name === 'screens/Pin.tsx')!.text;
   assert.equal([...p.matchAll(/\bbridge\.exportMission\(/g)].length, 1);
-  assert.equal([...p.matchAll(/\bbridge\.pin\(/g)].length, 2, 'a reply\'s and a document\'s');
+  assert.equal([...p.matchAll(/\bbridge\.pin\(/g)].length, 3, 'a reply\'s (shown whole, and from Chat\'s ⋯ menu) and a document\'s');
+  // Spec 138b-A8 §19.4 item 1: the ⋯ menu's Pin spends its own nonce, asked for once the menu is open and the reply drawn whole.
+  assert.match(p, /const pin = \(\) => \{\s*if \(!bridge \|\| busy \|\| !pinItem\) return;\s*const nonce = pinning\.spend\(\);\s*if \(!nonce\) return;[\s\S]{0,120}bridge\.pin\(\{ from: 'reply', task_id: task!, content_blake3: hash, mission, nonce \}\)/);
+  assert.match(p, /const ready = open && whole && bound;/);
   // Each send is in its click handler, after the nonce was spent from the guard (`spend` returns none before 500 ms or without a nonce).
   assert.match(p, /const run = \(scope: 'session' \| 'mission'\) => \{[\s\S]{0,80}const nonce = bound\.spend\(\);\s*if \(!nonce\) return;[\s\S]{0,120}bridge\.exportMission\(\{ scope, mission: mission \|\| undefined, nonce \}\)/);
   assert.match(p, /const pin = \(\) => \{[\s\S]{0,80}const nonce = bound\.spend\(\);\s*if \(!nonce\) return;[\s\S]{0,120}bridge\.pin\(\{ from: 'reply', task_id: task, content_blake3: hash, mission, nonce \}\)/);
@@ -214,7 +219,8 @@ test('spec 138b P4b a save is sent from its own buttons alone, a reply\'s with i
   const sites = (re: RegExp) => all.filter((f) => re.test(f.text)).map((f) => f.name).filter((n) => !PLUMBING.includes(n)).sort();
   assert.deepEqual(sites(/\.\s*kbSave\s*\(|invoke\s*(?:<[^>]*>)?\s*\(\s*['"`]kb_save['"`]/), ['screens/Pin.tsx']);
   const p = all.find((f) => f.name === 'screens/Pin.tsx')!.text;
-  assert.equal([...p.matchAll(/\bbridge\.kbSave\(/g)].length, 2, 'a reply\'s and a dropped file\'s');
+  assert.equal([...p.matchAll(/\bbridge\.kbSave\(/g)].length, 3, 'a reply\'s (shown whole, and from Chat\'s ⋯ menu) and a dropped file\'s');
+  assert.match(p, /const save = \(\) => \{\s*if \(!bridge \|\| busy \|\| !saveItem\) return;\s*const nonce = saving\.spend\(\);\s*if \(!nonce\) return;[\s\S]{0,120}bridge\.kbSave\(\{ from: 'reply', task_id: task!, content_blake3: hash, mission, nonce \}\)/);
   assert.match(p, /const save = \(\) => \{[\s\S]{0,80}const nonce = saving\.spend\(\);\s*if \(!nonce\) return;[\s\S]{0,120}bridge\.kbSave\(\{ from: 'reply', task_id: task, content_blake3: hash, mission, nonce \}\)/);
   assert.match(p, /const save = \(d: DropItem\) => \{[\s\S]{0,120}bridge\.kbSave\(\{ drop_token: d\.token \}\)/);
   // The window never listens to Tauri's own drag-drop events (which carry paths) and never handles a path: only the bridge's tokens.
@@ -243,4 +249,31 @@ test('spec 138b P6 the restart banner acts from its own handlers alone, Resume w
   for (const effect of r.split('useEffect(').slice(1).map((e) => e.split('}, [')[0]!)) assert.doesNotMatch(effect, /workAct|nonce\(|guardRearm/, 'an effect never acts');
   // No timer is read or set from the app (the operator's decision of 2026-12-11).
   assert.ok(!all.some((f) => !PLUMBING.includes(f.name) && /workRead\(\s*['"`]timers?['"`]/.test(f.text)));
+});
+
+test('spec 138b C2 each review is sent from its own handler in the Lessons view, a bound one only with its nonce', () => {
+  const all = files(SRC);
+  const l = all.find((f) => f.name === 'screens/Lessons.tsx')!.text;
+  // One send for all five, through `send`; Keep and Teach take the nonce from the guard first, Keep all only once every rule's is in hand.
+  assert.equal([...l.matchAll(/\bbridge\.workAct\(/g)].length, 1);
+  assert.match(l, /const keep = \(\) => \{[\s\S]{0,80}const nonce = armed\.take\(\);\s*if \(!nonce\) return;\s*const arg = keepArg\(r, chosen, nonce\);\s*if \(!arg\) return;\s*after\(send\(bridge, arg\)/);
+  assert.match(l, /const keepAll = \(\) => \{\s*if \(!ready \|\| !nonces \|\| busy\) return;\s*const arg = keepAllArg\(rules, nonces\);\s*if \(!arg\) return;[\s\S]{0,80}send\(bridge, arg\)/);
+  assert.match(l, /const teach = \(\) => \{[\s\S]{0,80}const nonce = armed\.take\(\);\s*if \(!nonce\) return;\s*const arg = teachArg\(role, typed, nonce\);\s*if \(!arg\) return;[\s\S]{0,40}send\(bridge, arg\)/);
+  // Nothing is sent from an effect: the one effect that asks for nonces only asks.
+  for (const effect of l.split('useEffect(').slice(1).map((e) => e.split('}, [')[0]!)) assert.doesNotMatch(effect, /workAct|send\(bridge/, 'an effect never acts');
+  // The typed-lesson form is never filled in for the operator: it starts empty, and only the operator's typing or a clear sets it.
+  assert.match(l, /const \[typed, setTyped\] = useState\(''\);/);
+  assert.deepEqual([...l.matchAll(/setTyped\(([^)]*\)?)\)/g)].map((m) => m[1]).sort(), ["''", "''", "''", 'e.target.value'].sort());
+});
+
+test('spec 138b C3 a provisional decision is reviewed and held research ratified from the Review view alone, each bound act with its nonce', () => {
+  const all = files(SRC);
+  const r = all.find((f) => f.name === 'screens/Review.tsx')!.text;
+  assert.equal([...r.matchAll(/\bbridge\.workAct\(/g)].length, 1, 'one send, through `send`');
+  assert.match(r, /const answer = \(resolution: 'ratified' \| 'rejected'\) => \{[\s\S]{0,80}const nonce = armed\.take\(\);\s*if \(!nonce\) return;\s*const arg = reviewArg\(id, hash, resolution, note, nonce\);\s*if \(!arg\) return;[\s\S]{0,40}send\(bridge, arg\)/);
+  assert.match(r, /const ratify = \(\) => \{[\s\S]{0,40}const nonce = armed\.take\(\);\s*if \(!nonce\) return;\s*const arg = ratifyArg\(e, nonce\);\s*if \(!arg\) return;\s*run\(send\(bridge, arg\)/);
+  for (const effect of r.split('useEffect(').slice(1).map((e) => e.split('}, [')[0]!)) assert.doesNotMatch(effect, /workAct|send\(bridge/, 'an effect never acts');
+  // The note is the operator's: it starts empty and only their typing sets it.
+  assert.match(r, /const \[note, setNote\] = useState\(''\);/);
+  assert.deepEqual([...r.matchAll(/setNote\(([^)]*\)?)\)/g)].map((m) => m[1]), ['e.target.value']);
 });

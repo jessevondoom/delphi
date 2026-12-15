@@ -93,8 +93,9 @@ pub fn kind_of(is_harness: bool, harness: Option<&str>) -> &'static str {
     }
 }
 
-/// Typical input tokens per seat, (low, high): the measured medians, used as defaults until more data exists.
-fn estimate(kind: &str) -> (u64, u64) {
+/// Typical input tokens per seat, (low, high): the measured medians, used as defaults until more data exists. Also the app's Council
+/// estimate (`specs/138b` §19.6 item 2).
+pub fn estimate(kind: &str) -> (u64, u64) {
     match kind {
         "copilot-acp" => (10_000, 17_000),
         "claude-cli" => (31_000, 48_000),

@@ -64,6 +64,10 @@ export function appBridge(): Bridge {
     settings: () => invoke<unknown>('work_read', { what: 'settings', arg: {} }).catch(said),
     // Spec 138b §18.2 P9: `app.research_running` (`read`), by the fixed word `research_running`; no topic.
     researchRunning: () => invoke<unknown>('work_read', { what: 'research_running', arg: {} }).catch(said),
+    // Spec 138b §19.6 (V3): `app.councils_list` and `app.council_estimate` (`read`), by the fixed words `councils` and `council_estimate`;
+    // the estimate sends role ids only (`src-tauri/src/work.rs`, `read_params`).
+    councils: () => invoke<unknown>('work_read', { what: 'councils', arg: {} }).catch(said),
+    councilEstimate: (seats) => invoke<unknown>('work_read', { what: 'council_estimate', arg: seats ? { seats: [...seats] } : {} }).catch(said),
     // Spec 138b §19.9 (R2): a setting's preview, and its apply with the drawn preview's nonce (`src-tauri/src/ratify.rs`).
     ratifyPreview: (arg) => invoke<unknown>('ratify_preview', { arg }).catch(said),
     ratifyApply: (arg) => invoke<unknown>('ratify_apply', { arg }).catch(said),

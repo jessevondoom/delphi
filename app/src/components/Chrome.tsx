@@ -10,7 +10,11 @@ const Icon = ({ children }: { children: ReactNode }) => (
 );
 const round = { strokeLinecap: 'round', strokeLinejoin: 'round' } as const;
 
-/** Option B 4-group sidebar navigation (specs/151 §2.1). */
+/**
+ * The sidebar (spec 138b-A8 §19.3 item 1, over specs/151 §2.1): Chat, Decisions, Councils; Library, Work Output; History, Agents &
+ * Skills; then Settings. "Research" is named "Library" (its pages stay `specs/097`'s). Missions and Handoffs left the sidebar: they are
+ * reached from History's timeline (`HISTORY_AREA`), where §19.7 puts them: missions as chapters, handoffs as moments.
+ */
 export const NAV_GROUPS: NavGroup[] = [
   {
     id: 'now',
@@ -25,27 +29,32 @@ export const NAV_GROUPS: NavGroup[] = [
     id: 'knowledge',
     title: 'KNOWLEDGE',
     items: [
-      { key: 'encyclopedia', label: 'Research', icon: <Icon><path d="M3.5 2.5h6l3 3v8h-9z" strokeLinejoin="round" /><path d="M9.5 2.5v3h3" /></Icon> },
-      { key: 'missions', label: 'Missions', icon: <Icon><circle cx="8" cy="8" r="5.5" /><circle cx="8" cy="8" r="2.2" /></Icon> },
+      { key: 'encyclopedia', label: 'Library', icon: <Icon><path d="M3 3h4.5c.3 0 .5.2.5.5v9.5l-1-.5H3V3zM13 3H8.5c-.3 0-.5.2-.5.5v9.5l1-.5H13V3z" strokeLinejoin="round" /></Icon> },
+      { key: 'output', label: 'Work Output', icon: <Icon><rect x="2.5" y="3" width="11" height="2.6" rx="0.6" /><path d="M3.5 5.6v7.4h9V5.6M6.5 8.5h3" strokeLinecap="round" /></Icon> },
     ],
   },
   {
     id: 'archive',
-    title: 'ARCHIVE',
+    title: 'ARCHIVE & TEAM',
     items: [
-      { key: 'output', label: 'Work Output', icon: <Icon><rect x="2.5" y="3" width="11" height="2.6" rx="0.6" /><path d="M3.5 5.6v7.4h9V5.6M6.5 8.5h3" strokeLinecap="round" /></Icon> },
       { key: 'history', label: 'History', icon: <Icon><path d="M3 8a5 5 0 1 0 1.4-3.5M3 2.8v2.4h2.4" {...round} /><path d="M8 5.2v3l2 1.2" strokeLinecap="round" /></Icon> },
-      { key: 'handoffs', label: 'Handoffs', icon: <Icon><path d="M3 5.5h9.5m0 0l-2.2-2.2M12.5 5.5l-2.2 2.2M13 10.5H3.5m0 0l2.2-2.2M3.5 10.5l2.2 2.2" {...round} /></Icon> },
-    ],
-  },
-  {
-    id: 'team',
-    title: 'TEAM',
-    items: [
       { key: 'agents', label: 'Agents & Skills', icon: <Icon><circle cx="6.2" cy="5.5" r="2.2" /><path d="M2.5 13c.5-2.2 2-3.3 3.7-3.3s3.2 1.1 3.7 3.3M11.5 6.5v3M10 8h3" strokeLinecap="round" /></Icon> },
     ],
   },
 ];
+
+/**
+ * The screens of History (§19.7 items 1 and 4, slice V5): the timeline, and the Missions and Handoffs views its chapters and handoff
+ * moments open, each with a way back to the timeline. The sidebar's History item is current on each.
+ */
+export const HISTORY_AREA: readonly { key: Screen; label: string }[] = [
+  { key: 'history', label: 'Timeline' },
+  { key: 'missions', label: 'Missions' },
+  { key: 'handoffs', label: 'Handoffs' },
+];
+
+/** The sidebar item that is current for a screen: History for each screen of its area, the screen's own item otherwise. */
+export const navKeyOf = (screen: Screen): Screen => (HISTORY_AREA.some((a) => a.key === screen) ? 'history' : screen);
 
 export const FOOTER_ITEM: NavItem = {
   key: 'settings',

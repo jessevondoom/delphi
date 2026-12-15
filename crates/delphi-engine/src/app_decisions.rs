@@ -28,6 +28,15 @@ pub const PROPOSITION_MAX: usize = 4_000;
 pub const NOTE_MAX: usize = 400;
 /// The console's tiers (`council::tier_refusal`).
 pub const TIERS: [&str; 3] = ["fast", "workhorse", "frontier"];
+/// How many seats an app's Council may name (`GOVERNANCE.md` §3.2: 3 to 5 roles; the engine checks the same).
+pub const SEATS_MIN: usize = 3;
+pub const SEATS_MAX: usize = 5;
+
+/// A role id as a seat names it: lowercase letters, digits and `-`, starting with a letter, at most 40 characters.
+pub fn seat_role_form(r: &str) -> bool {
+    (1..=40).contains(&r.len()) && r.as_bytes()[0].is_ascii_lowercase() && r.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+}
+
 /// The most options a ruling offers (`council_decision`'s `opt_1` to `opt_5`).
 pub const OPTIONS_MAX: u64 = 5;
 
@@ -288,17 +297,21 @@ impl EngineService {
         self.digest_act_by(&m, p, by, using).await
     }
 
-    /// `app.council_start {proposition, tier?}`: a typed proposition of 1 to [`PROPOSITION_MAX`] characters and one of the console's
-    /// tiers, refused as the console's `--tier` is when it would lower a seat. Seats, families and lenses are the console's defaults.
+    /// `app.council_start {proposition, tier?, seats?}`: a typed proposition of 1 to [`PROPOSITION_MAX`] characters, one of the console's
+    /// tiers, refused as the console's `--tier` is when it would lower a seat, and the seats the operator chose on the sheet (`specs/138b`
+    /// §19.6 item 2, V3): 3 to 5 distinct roles that can take a seat, as the console's `--seats` names them; the console's default
+    /// seats without them. Families and lenses are the console's defaults.
     pub(super) async fn council_start_for_app(&self, p: &Value) -> RpcOutcome {
         let proposition = p["proposition"].as_str().unwrap_or("").trim().to_string();
         if proposition.is_empty() || proposition.chars().count() > PROPOSITION_MAX {
             return Err(err(code::INVALID_PARAMS, format!("`proposition` must be 1 to {PROPOSITION_MAX} characters")));
         }
+        let seats = self.seats_for_app(&p["seats"])?;
+        let roles: Vec<&str> = if seats.is_empty() { crate::council::DEFAULT_SEATS.to_vec() } else { seats.iter().map(String::as_str).collect() };
         let tier = match &p["tier"] {
             Value::Null => None,
             Value::String(t) if TIERS.contains(&t.as_str()) => {
-                if let Some(why) = crate::council::tier_refusal(&crate::council::DEFAULT_SEATS, t, &|r| self.engine.role_default_tier(r)) {
+                if let Some(why) = crate::council::tier_refusal(&roles, t, &|r| self.engine.role_default_tier(r)) {
                     return Err(err(code::INVALID_PARAMS, why));
                 }
                 Some(t.clone())
@@ -307,14 +320,40 @@ impl EngineService {
         };
         // The app's mission, never one opened in a held folder (red-team read of #1072).
         let m = self.app_mission_unheld().await?;
-        let opts = crate::council::CouncilOpts { tier, ..Default::default() };
+        let opts = crate::council::CouncilOpts { tier, seats, ..Default::default() };
         self.council_start_in(m, proposition, opts)
+    }
+
+    /// The seats an app's Council asks for (`specs/138b` §19.6 item 2): absent is the default set (`[]`); otherwise 3 to 5 distinct role
+    /// ids, each a role that can take a seat now (never the `orchestrator`, which rules), checked here so a refusal is said at once
+    /// rather than as a failed task.
+    pub(super) fn seats_for_app(&self, v: &Value) -> Result<Vec<String>, delphi_core::proto::RpcError> {
+        let Some(list) = v.as_array() else {
+            return if v.is_null() { Ok(Vec::new()) } else { Err(err(code::INVALID_PARAMS, "`seats` is a list of 3 to 5 role ids")) };
+        };
+        let mut out: Vec<String> = Vec::new();
+        for r in list {
+            let Some(r) = r.as_str().filter(|r| seat_role_form(r)) else {
+                return Err(err(code::INVALID_PARAMS, "`seats` is a list of 3 to 5 role ids"));
+            };
+            if out.iter().any(|o| o == r) {
+                return Err(err(code::INVALID_PARAMS, "a Council has 3 to 5 distinct seats"));
+            }
+            out.push(r.to_string());
+        }
+        if !(SEATS_MIN..=SEATS_MAX).contains(&out.len()) {
+            return Err(err(code::INVALID_PARAMS, "a Council has 3 to 5 distinct seats"));
+        }
+        if let Some(bad) = out.iter().find(|r| *r == "orchestrator" || !self.engine.can_work(r)) {
+            return Err(err(code::INVALID_PARAMS, format!("`{bad}` cannot take a Council seat (the Orchestrator rules, and every seat must be an available role)")));
+        }
+        Ok(out)
     }
 
     /// `app.council_follow {council_id, verdict_blake3, option?, again?}`: the last verdict's next steps, bound to the Council the app drew
     /// and the daemon's hash of its verdict (red-team read of #1068), an option named by its number (1 to 5) only, never by its label, so
     /// no text drawn from a ruling comes back.
-    pub(super) async fn council_follow_for_app(self: &Arc<Self>, p: &Value) -> RpcOutcome {
+    pub(super) async fn council_follow_for_app(self: &Arc<Self>, p: &Value, by: &str) -> RpcOutcome {
         let council = p["council_id"].as_str().filter(|t| t.len() > 2 && t.len() <= 24 && t.starts_with("t_") && t[2..].bytes().all(|b| b.is_ascii_digit()));
         let hash = p["verdict_blake3"].as_str().filter(|h| h.len() == 64 && h.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)));
         let (Some(council), Some(hash)) = (council, hash) else {
@@ -331,6 +370,6 @@ impl EngineService {
             _ => return Err(err(code::INVALID_PARAMS, "`again` is true or false")),
         };
         let m = self.app_mission_unheld().await?;
-        self.council_follow_in(&m, &option, again, Some((council, hash))).await
+        self.council_follow_in(&m, &option, again, Some((council, hash)), by).await
     }
 }

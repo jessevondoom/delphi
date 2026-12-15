@@ -16,7 +16,8 @@ import { Activity } from '../src/screens/Activity.tsx';
 import { Decisions, HereDetail } from '../src/screens/Decisions.tsx';
 import { inboxRows } from '../src/decisions.ts';
 import { CardBody, FetchRequestBody, SourceCardBody, SourceClaimsBody } from '../src/screens/Card.tsx';
-import { Council, CouncilFollow, CouncilStart } from '../src/screens/Council.tsx';
+import { Council, CouncilFollow, CouncilRowCard, CouncilStart } from '../src/screens/Council.tsx';
+import { councilsOf } from '../src/councils.ts';
 import { DecisionBody, DecisionCard, DecisionFrame } from '../src/screens/Decision.tsx';
 import { HandoffBody, HandoffList, Handoffs } from '../src/screens/Handoff.tsx';
 import { ContextBody, MissionRows, Missions, ReopenPanel } from '../src/screens/Missions.tsx';
@@ -29,7 +30,8 @@ import { OrgBody, orgOf } from '../src/screens/Org.tsx';
 import { RoleSettings } from '../src/screens/Settings.tsx';
 import { ResearchThis, RunningResearch } from '../src/screens/ResearchRun.tsx';
 import { settingsOf } from '../src/settings.ts';
-import { HistoryBody, type HistoryView } from '../src/screens/History.tsx';
+import { TimelineBody } from '../src/screens/History.tsx';
+import { chaptersOf, sessionsOf, timelineOf } from '../src/timeline.ts';
 import { NotesBody, type NoteEntry } from '../src/screens/Notes.tsx';
 import { DocPin, ExportButtons, ReplyPin, ReplyText } from '../src/screens/Pin.tsx';
 import { BannerBody, RestartBanner } from '../src/screens/Restart.tsx';
@@ -82,6 +84,10 @@ const VIEWS: Record<string, 'drawn' | 'reads' | 'no text'> = {
   // Spec 138b R2: Settings' ratification draws only `ratifyPreview`'s reply, read through `inertBridge` (below); drawn with the fixture
   // in test/settings_138b_r2.test.tsx too.
   'screens/Ratify.tsx': 'reads',
+  // Spec 138b C2: the rules and lessons, drawn with the fixture in test/lessons_138b_c2.test.tsx.
+  'screens/Lessons.tsx': 'drawn',
+  // Spec 138b C3: provisional decisions and held research, drawn with the fixture in test/review_138b_c3.test.tsx.
+  'screens/Review.tsx': 'drawn',
   'screens/Team.tsx': 'reads', 'screens/Knowledge.tsx': 'reads', 'screens/Output.tsx': 'reads', 'RetrievalQuality.tsx': 'reads',
   'EncyParts.tsx': 'reads', 'Jobs.tsx': 'reads', 'App.tsx': 'reads',
   'Badge.tsx': 'no text', 'KindIcon.tsx': 'no text', 'PairCode.tsx': 'no text', 'main.tsx': 'no text',
@@ -123,7 +129,9 @@ test('spec 138b AC-22 every read the window makes passes the fixture through ine
   // `usage` (151-A3 OD-7): the mission's token use from `usage.get`, escaped as every read is (Settings draws only its counts).
   // `settings` (138b §18.2 P8): `app.settings_get`, escaped as every read is (Settings draws it as text after `settingsOf`).
   // `researchRunning` (138b §18.2 P9): `app.research_running`, escaped as every read is (drawn as text after `runsOf`).
-  const READS = ['info', 'state', 'snapshot', 'session', 'usage', 'kb', 'ency', 'request', 'daemons', 'workspaces', 'owed', 'privy', 'sourceClaims', 'org', 'settings', 'researchRunning'] as const;
+  // `councils` and `councilEstimate` (138b §19.6, V3): `app.councils_list` and `app.council_estimate`, escaped as every read is (drawn as
+  // text after `councilsOf` and `estimateOf`).
+  const READS = ['info', 'state', 'snapshot', 'session', 'usage', 'kb', 'ency', 'request', 'daemons', 'workspaces', 'owed', 'privy', 'sourceClaims', 'org', 'settings', 'researchRunning', 'councils', 'councilEstimate'] as const;
   // `nonce` and `guardRearm` (138b H2) hand back 32 hex digits the bridge made, never text of another's.
   // `sourceCards` (138b K1), like `approvals`, is drawn by the card view's own marks after `sourceCardsOf` checks its shape (below).
   // `decision` (138b P2), like the cards, is drawn by the decision card's own marks after `decisionOf` checks its shape (below); `decide`
@@ -424,14 +432,31 @@ test('spec 138b AC-22 the shared hostile fixture is inert in every view', async 
   // Spec 138b P2: the start form and the follow buttons, with a connection whose words are the fixture's; no label is a ruling's.
   const hostileConn = { ...conn, grants: ['read', 'control'], methods: ['council.start', 'council.follow'] } as unknown as typeof conn;
   assertInert(draw(createElement(CouncilStart, { conn: hostileConn, send: async () => ({}) })), 'the Council start form', false);
+  // Spec 138b §19.6 (V3): the start sheet with the workspace's roles as seats, and the front page's rows from a hostile list.
+  assertInert(draw(createElement(CouncilStart, { conn: hostileConn, send: async () => ({}), info })), 'the start sheet with seats', false);
+  const hostileRows = councilsOf(escapeDeep({ councils: [
+    { mission_id: 'm-1', current: false, task_id: 't_1', proposition: `q\n${HOSTILE}`, state: 'awaiting', phase: 'escalated', seats: ['architect'], started_ms: 1, ruling: `r\n${HOSTILE}`, minority: 1, options: 2, chosen: null },
+    { mission_id: 'm-2', current: false, task_id: 't_2', proposition: HOSTILE, state: 'ruled', phase: 'verdict', seats: [], started_ms: 2, ruling: HOSTILE, minority: 0, options: 0, chosen: { by: 'app', option: HOSTILE, at_ms: 3 } },
+    { mission_id: 'm-3', current: false, task_id: 't_3', proposition: HOSTILE, state: 'running', phase: 'round 2', seats: ['red-team'], started_ms: 3, ruling: null, minority: 0, options: 0, chosen: null },
+  ] }))!;
+  assert.equal(hostileRows.length, 3);
+  for (const row of hostileRows) assertInert(draw(createElement(CouncilRowCard, { row, info })), `the front page's ${row.state} row`, false);
   assertInert(draw(createElement(CouncilFollow, { council: 't_0001', verdict: H, options: 3, conn: hostileConn, send: async () => ({}) })), 'the follow buttons', false);
   // An escalated Council, every word the fixture's, mounted whole with the follow buttons (red-team read of #1068): its options' labels
   // are drawn as text above buttons that carry numbers only.
-  const escalated = { ...state, councils: state.councils.map((c, i) => (i === 0 ? { ...c, task_id: 't_0001', phase: 'escalated', escalation: `split\n${HOSTILE}`, options: [[`PROCEED\n${HOSTILE}`, ['architect']], [`HOLD ${HOSTILE}`, ['red-team']]] as [string, string[]][], verdict_blake3: H } : c)) };
+  const escalated = { ...state, councils: state.councils.map((c, i) => (i === 0 ? { ...c, task_id: 't_0001', phase: 'escalated', escalation: `split\n${HOSTILE}`, options: [[`PROCEED\n${HOSTILE}`, ['architect']], [`HOLD ${HOSTILE}`, ['red-team']]] as [string, string[]][], verdict_blake3: H,
+    // Spec 138b §19.6 item 4 (V3): the ruling's decision and its next steps, every word the fixture's.
+    decision: `decide\n${HOSTILE}`, next: [[`PROCEED\n${HOSTILE}`, 'builder', `build\n${HOSTILE}`], [`HOLD ${HOSTILE}`, 'architect', HOSTILE]] as [string, string, string][] } : c)) };
   if (escalated.councils.length > 0) {
     const html = draw(createElement(Council, { info, state: escapeDeep(escalated), events, light: false, pick: 0, view: 'detail', conn: hostileConn, send: async () => ({}) }));
     assertInert(html, 'an escalated Council with its follow buttons');
-    assert.deepEqual([...html.matchAll(/<button[^>]*>([^<]*)<\/button>/g)].map((m) => m[1]).filter((b) => b.startsWith('Follow')), ['Follow option 1', 'Follow option 2']);
+    assert.deepEqual([...html.matchAll(/<button[^>]*>([^<]*)<\/button>/g)].map((m) => m[1]).filter((b) => b.startsWith('Choose')), ['Choose option 1', 'Choose option 2']);
+    assert.ok(html.includes('If you choose option 1') && html.includes('If you choose option 2'), 'each option says what follows it');
+    // Chosen elsewhere first: the line says where and when, and no button is drawn.
+    const chosen = escapeDeep({ ...escalated, councils: escalated.councils.map((c, i) => (i === 0 ? { ...c, chosen: { by: 'host' as const, option: `HOLD ${HOSTILE}`, at_ms: 1 } } : c)) });
+    const ch = draw(createElement(Council, { info, state: chosen, events, light: false, pick: 0, view: 'detail', conn: hostileConn, send: async () => ({}) }));
+    assertInert(ch, 'a Council chosen in a host session');
+    assert.ok(ch.includes('Chosen in a host session') && !ch.includes('Choose option'), 'no choose buttons once chosen');
     // Spec 151 S2-fix: the same Council as a Decisions row, every word the fixture's (red-team P2f).
     assertInert(draw(createElement(Decisions, { state: escapeDeep(escalated), info, light: false, cards: [], sources: [], fetches: [], owed: [], opened: { card: null, fetchCard: null, decision: null }, detail: null })), 'an escalated Council in Decisions');
     const esc = escapeDeep(escalated);
@@ -494,7 +519,7 @@ test('spec 138b AC-22 the shared hostile fixture is inert in every view', async 
   const folded = draw(createElement(Activity, { bridge: null, info: fixtureInfo(), state, events: [reply], light: false }));
   assertInert(folded, 'a folded reply', false);
   assert.ok(!/[\uD800-\uDBFF](?![\uDC00-\uDFFF])/.test(folded), 'the fold does not split a character');
-  assert.match(folded, new RegExp(`Show all \\(${Array.from(reply.payload.text as string).length.toLocaleString('en')} characters\\)`));
+  assert.match(folded, new RegExp(`Show more \\(${Array.from(reply.payload.text as string).length.toLocaleString('en')} characters\\)`));
 });
 
 test('spec 138b AC-22 the Encyclopedia, DocView, Memory and Mermaid draw the fixture inert, and a look-alike address is marked', async () => {
@@ -523,11 +548,20 @@ test('spec 138b AC-22 the owed list, History and the Notebook (P1) draw the fixt
   const owed = draw(createElement(OwedList, { rows }));
   assertInert(owed, 'the owed list');
   assert.ok(owed.includes('(unusual id: copy from `delphi chat`)') && !owed.includes('delphi retro show'), 'a hostile id is never put in a command');
-  const view: HistoryView = shown({ state: 'records', message: 'capture is off', project: 'p', capture: 'off', total: 1, verified: 1, chain_broken: 0, unverifiable: 0, hidden: 0,
-    records: [{ id: 'r1', at: '2026-12-01', mission: 'm', trigger: 'merge', kind: 'exchange', status: 'verified', prompt: { text: 'x', cut: true }, reply: { label: 'reply', asked: 'a', did: 'd', open: 'o' }, outcome: { value: 'done', provenance: 'observed' }, artifacts: [{ artifact: 'x', log: 'y' }] }],
-    report: { text: 'x', error: null } });
-  assertInert(draw(createElement(HistoryBody, { view: poisonAll(view) })), 'History');
-  assertInert(draw(createElement(HistoryBody, { view: poisonAll({ state: 'off', message: 'x' }) })), 'History, off');
+  // Spec 138b §19.7 (V5): the History timeline. Milestones as `workRead` hands them over (raw), session moments as the private read does
+  // (escaped by the bridge); the timeline draws each with its own marks.
+  const page = timelineOf({ more: false, next_before: null,
+    chapters: [{ id: 'm1', kind: 'mission', started: '2026-12-01T00:00:00Z', current: true, open: true }, { id: `m2${HOSTILE}`, kind: 'mission' }],
+    milestones: [{ kind: `merge${HOSTILE}`, at: '2026-12-02T10:00:00Z', chapter: 'm1', title: `Merged ${HOSTILE}`, seq: 4, task_id: `t_1${HOSTILE}` }, { kind: 'merge', at: '2026-12-02T10:00:00Z', chapter: `m2${HOSTILE}`, title: 'x', seq: 1 }] })!;
+  assert.deepEqual(page.milestones.map((m) => m.chapter), ['m1'], 'a chapter id not of the daemon\'s form is left out');
+  const poisoned = poisonAll({ state: 'records', total: 1, verified: 1, chain_broken: 0, unverifiable: 0,
+    records: [{ id: 'r1', at: 'x', mission: 'x', trigger: 'merge', kind: 'exchange', status: 'verified', prompt: { text: 'x', cut: true }, reply: { label: 'reply', asked: 'a', did: 'd', open: 'o' }, outcome: { value: 'done', provenance: 'observed' } }] });
+  Object.assign(poisoned.records[0]!, { at: '2026-12-02T09:00:00Z', mission: 'm1' });
+  const hist = sessionsOf(poisoned);
+  assert.equal(hist.sessions.length, 1);
+  const timeline = draw(createElement(TimelineBody, { groups: chaptersOf(page, hist.sessions, 'week', Date.parse('2026-12-05T00:00:00Z'), page.chapters[0]!), handoffs: [{ id: `ho_host_abcdef01${HOSTILE}`, host: `codex${HOSTILE}`, at: `x${HOSTILE}`, size: 1 }], now: Date.parse('2026-12-05T00:00:00Z'), onMission: () => {}, onHandoff: () => {} }));
+  assertInert(timeline, 'History');
+  assert.deepEqual([...timeline.matchAll(/<button[^>]*>([\s\S]*?)<\/button>/g)].map((m) => m[1]), ['Mission details', 'Open to resume'], 'every button is in the app\'s words');
   const entries: NoteEntry[] = [poisonAll({ at: 'x', attribution: 'x', text: 'x', cut: false, taint: 'x', selected_by: 'x' }), poisonAll({ at: 'x', attribution: 'x', text: 'x', cut: true, taint: null, selected_by: null })];
   assertInert(draw(createElement(NotesBody, { entries })), 'the Notebook');
 });

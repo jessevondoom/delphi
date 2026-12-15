@@ -87,8 +87,9 @@ export function resumeWords(conn: Conn, kind: 'fixture' | 'app' | null): string 
   return '';
 }
 
-/** `where`: the attached workspace (its daemon's hash), so a switch clears what was shown and reads again. */
-export function Handoffs({ bridge, conn, where = '' }: { bridge: Bridge | null; conn: Conn; where?: string }) {
+/** `where`: the attached workspace (its daemon's hash), so a switch clears what was shown and reads again. `initial`: the handoff History
+ * opened this view on (spec 138b §19.7 item 4), read here before it can be resumed; it opens only once it is in the list. */
+export function Handoffs({ bridge, conn, where = '', initial = null }: { bridge: Bridge | null; conn: Conn; where?: string; initial?: string | null }) {
   const [rows, setRows] = useState<HandoffRow[] | null>(null);
   const [listSaid, setListSaid] = useState('');
   const [open, setOpen] = useState<string | null>(null);
@@ -106,9 +107,9 @@ export function Handoffs({ bridge, conn, where = '' }: { bridge: Bridge | null; 
     setRows(null); setListSaid(''); setOpen(null);
     if (!bridge || noList) return;
     let gone = false;
-    bridge.workRead('handoffs').then((v) => { if (!gone) setRows(handoffRows(v)); }, (e: unknown) => { if (!gone) setListSaid(errorOf(e)); });
+    bridge.workRead('handoffs').then((v) => { if (gone) return; const r = handoffRows(v); setRows(r); if (initial && r.some((x) => x.id === initial)) setOpen(initial); }, (e: unknown) => { if (!gone) setListSaid(errorOf(e)); });
     return () => { gone = true; };
-  }, [bridge, noList, conn.connected, conn.paired, where]);
+  }, [bridge, noList, conn.connected, conn.paired, where, initial]);
 
   // One handoff, read when it is opened; nothing of the last one stays.
   useEffect(() => {

@@ -63,7 +63,8 @@ test('specs/151 AC-3 (S2-fix): Chat is a group-text stream with no rail, chips k
   assert.match(html, /aria-label="Running tasks"[\s\S]*>Work view<\/button>/);
   assert.ok(html.includes('id="the-composer"'), 'the composer under the stream');
   assert.match(html, /class="restart-slot" data-slot="restart-banner"><\/div>/);
-  assert.match(html, /class="reply-actions" data-slot="reply-actions"><\/div>/);
+  // Spec 138b-A8 §19.4 item 1: the reply's acts are in its ⋯ menu, beside the bubble; no Pin or Save until it is opened.
+  assert.match(html, /class="reply-actions" data-slot="reply-actions"><div class="reply-more"><button type="button" class="msg-more-btn" aria-haspopup="menu" aria-expanded="false" aria-label="Reply actions">⋯<\/button><\/div><\/div>/);
   // The Work view keeps a timers place and its own restart slot.
   assert.match(src('screens/Work.tsx'), /data-slot="timers"/);
   assert.match(src('screens/Work.tsx'), /data-slot="restart-banner"/);

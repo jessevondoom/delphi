@@ -1,0 +1,73 @@
+// The connection in the title bar (spec 138b-A8 §19.3 item 2): a dot and one short word, "Connected"; a click opens a popover with the
+// pairing id, the daemon's version, the workspace and "Updating…" while a refresh runs. Read-only stays in the word itself (spec 120 §6
+// item 2: whether this window is paired is never only in a tooltip); the grants and why a key was not accepted moved into the popover.
+// Every value here is drawn as a text node with its hidden characters shown as marks; nothing in it acts on the daemon.
+import { useEffect, useRef, useState, type RefObject } from 'react';
+import { staleWords } from '../cached.ts';
+import { escapeHidden } from '../inert.ts';
+import { connWords } from '../requests.ts';
+import { anchorUnder } from '../titlebar.ts';
+import type { Conn, Info } from '../types.ts';
+import { tilde } from '../view.ts';
+import { dotClass } from '../workspaces.ts';
+
+/** The word beside the dot: short, so nothing in the bar is cut off at 1,024 px. */
+export function connLabel(conn: Conn, fixture: boolean, stale: boolean): string {
+  if (fixture) return 'Sample data';
+  if (!conn.connected) return stale ? 'Cached' : 'Not connected';
+  if (stale) return 'Updating…';
+  return conn.paired ? 'Connected' : 'Connected · read-only';
+}
+
+/** The popover's rows, label then value: the app's labels, the daemon's values. */
+export function connFacts(conn: Conn, info: Info | null, fixture: boolean, stale: boolean): [string, string][] {
+  const said = connWords(conn, fixture);
+  const grants = (conn.grants ?? []).filter((g) => /^[a-z]{1,20}$/.test(g));
+  // Spec 138a §14.2 item 4: a view drawn from the app cache says "Updating…" here, in the connection's words, and nowhere on a page.
+  const rows: [string, string][] = [['Status', staleWords(conn.connected ? 'Connected' : escapeHidden(conn.detail || 'Not connected'), stale)]];
+  if (said.why) rows.push(['Not paired because', escapeHidden(said.why)]);
+  rows.push(['Pairing ID', conn.paired ? escapeHidden(conn.paired) : 'none: this window only reads']);
+  if (conn.paired) rows.push(['Grants', grants.length ? grants.join(', ') : 'none']);
+  rows.push(['Daemon', info?.version ? `delphi ${escapeHidden(info.version)}` : 'not known yet']);
+  rows.push(['Workspace', info?.workspace_name ? escapeHidden(info.workspace_name) : 'not known yet']);
+  if (info?.workspace) rows.push(['Folder', escapeHidden(tilde(info.workspace))]);
+  return rows;
+}
+
+/** The button in the bar. `open` and `onToggle` belong to the frame, which draws the popover outside the bar (its drag region). */
+export function ConnButton({ conn, fixture, stale, open, onToggle, anchor }: { conn: Conn; fixture: boolean; stale: boolean; open: boolean; onToggle: () => void; anchor: RefObject<HTMLButtonElement | null> }) {
+  const label = connLabel(conn, fixture, stale);
+  return (
+    <button type="button" ref={anchor} className="conn-btn" aria-haspopup="dialog" aria-expanded={open} aria-label={`${label}: show the connection`} onClick={onToggle}>
+      <span className={`live-${dotClass(conn)}`} aria-hidden="true" />
+      <span className="conn-text" role="status">{label}</span>
+    </button>
+  );
+}
+
+/** The popover, fixed under the button at its right edge, placed again when the window resizes; Escape or a press outside closes it. */
+export function ConnPopover({ anchor, conn, info, fixture, stale, onClose }: { anchor: { current: Element | null }; conn: Conn; info: Info | null; fixture: boolean; stale: boolean; onClose: () => void }) {
+  const [at, setAt] = useState(() => anchorUnder(anchor.current, typeof window === 'undefined' ? 0 : window.innerWidth));
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const place = () => setAt(anchorUnder(anchor.current, window.innerWidth));
+    place();
+    const outside = (e: MouseEvent) => {
+      const t = e.target as Node | null;
+      if (t && !box.current?.contains(t) && !anchor.current?.contains(t)) onClose();
+    };
+    const esc = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
+    window.addEventListener('resize', place);
+    document.addEventListener('mousedown', outside);
+    window.addEventListener('keydown', esc);
+    return () => { window.removeEventListener('resize', place); document.removeEventListener('mousedown', outside); window.removeEventListener('keydown', esc); };
+  }, []);
+  return (
+    <div ref={box} className="conn-popover" role="dialog" aria-label="Daemon connection" style={at}>
+      <strong className="conn-pop-title">Daemon connection</strong>
+      {connFacts(conn, info, fixture, stale).map(([k, v]) => (
+        <div key={k} className="conn-kv"><span>{k}</span><span className="conn-v">{v}</span></div>
+      ))}
+    </div>
+  );
+}

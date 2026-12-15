@@ -13,6 +13,8 @@ export type OwedRow = {
   ifAccept?: string; ifDecline?: string;
   /** Spec 138b §19.5 item 6: the notice it raises (only a Red item), else `null`. */
   notify?: Notice | null;
+  /** Spec 138b §2.3 C3: a provisional decision's payload hash and its build's task, ids only. */
+  hash?: string; task?: string;
 };
 
 const KINDS: OwedKind[] = ['decision', 'digest', 'provisional', 'proposal', 'rule', 'notes'];
@@ -35,7 +37,9 @@ export function owedRows(reply: unknown): OwedRow[] {
     if (!KINDS.includes(o.kind as OwedKind) || typeof o.id !== 'string' || typeof o.label !== 'string') return [];
     const count = typeof o.count === 'number' && Number.isFinite(o.count) && o.count > 0 ? Math.floor(o.count) : 1;
     const line = (v: unknown): string => (typeof v === 'string' ? v : '');
-    return [{ kind: o.kind as OwedKind, id: o.id, label: o.label, age: ageWords(o.age_secs), count, ifAccept: line(o.if_accept), ifDecline: line(o.if_decline), notify: noticeOf(o.notify) }];
+    const hash = typeof o.payload_blake3 === 'string' && /^[0-9a-f]{64}$/.test(o.payload_blake3) ? o.payload_blake3 : '';
+    const task = typeof o.task === 'string' && /^t_[0-9A-Za-z_]{1,24}$/.test(o.task) ? o.task : '';
+    return [{ kind: o.kind as OwedKind, id: o.id, label: o.label, age: ageWords(o.age_secs), count, ifAccept: line(o.if_accept), ifDecline: line(o.if_decline), notify: noticeOf(o.notify), ...(hash ? { hash } : {}), ...(task ? { task } : {}) }];
   });
 }
 

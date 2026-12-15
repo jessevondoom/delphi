@@ -274,133 +274,133 @@
     },
     {
       "level": 3,
-      "line": 544,
+      "line": 549,
       "number": "13.12",
       "title": "Gate path"
     },
     {
       "level": 2,
-      "line": 548,
+      "line": 553,
       "number": "14",
       "title": "Amendment 138a-A3 (2026-12-13): the app cache"
     },
     {
       "level": 3,
-      "line": 552,
+      "line": 557,
       "number": "14.1",
       "title": "Why"
     },
     {
       "level": 3,
-      "line": 556,
+      "line": 561,
       "number": "14.2",
       "title": "Design (slices K1, K2)"
     },
     {
       "level": 3,
-      "line": 564,
+      "line": 569,
       "number": "14.3",
       "title": "Authority"
     },
     {
       "level": 3,
-      "line": 568,
+      "line": 573,
       "number": "14.4",
       "title": "Acceptance criteria"
     },
     {
       "level": 3,
-      "line": 576,
+      "line": 581,
       "number": "14.5",
       "title": "Slices and effort"
     },
     {
       "level": 3,
-      "line": 584,
+      "line": 589,
       "number": "14.6",
       "title": "Review"
     },
     {
       "level": 3,
-      "line": 588,
+      "line": 593,
       "number": "14.7",
       "title": "Options considered"
     },
     {
       "level": 3,
-      "line": 597,
+      "line": 602,
       "number": "14.8",
       "title": "Erratum 138a-E2 (2026-12-14): §13 and §14 as built"
     },
     {
       "level": 3,
-      "line": 635,
+      "line": 640,
       "number": "14.9",
       "title": "Erratum 138a-E3 (2026-12-14): the cache has no offline age limit"
     },
     {
       "level": 2,
-      "line": 659,
+      "line": 664,
       "number": "15",
       "title": "Amendment 138a-A4 (2026-12-14): closing a mission"
     },
     {
       "level": 3,
-      "line": 665,
+      "line": 670,
       "number": "15.1",
       "title": "What exists today (read at the branch's base, which includes #1218, #1221 and #1223)"
     },
     {
       "level": 3,
-      "line": 677,
+      "line": 682,
       "number": "15.2",
       "title": "Who and where"
     },
     {
       "level": 3,
-      "line": 687,
+      "line": 692,
       "number": "15.3",
       "title": "What closing does"
     },
     {
       "level": 3,
-      "line": 729,
+      "line": 734,
       "number": "15.4",
       "title": "Old missions (the operator's \"do we not close them out now?\")"
     },
     {
       "level": 3,
-      "line": 735,
+      "line": 740,
       "number": "15.5",
       "title": "What it may never do (added to §3)"
     },
     {
       "level": 3,
-      "line": 743,
+      "line": 748,
       "number": "15.6",
       "title": "Acceptance criteria"
     },
     {
       "level": 3,
-      "line": 775,
+      "line": 780,
       "number": "15.7",
       "title": "Slices and effort"
     },
     {
       "level": 3,
-      "line": 787,
+      "line": 792,
       "number": "15.8",
       "title": "Options considered"
     },
     {
       "level": 3,
-      "line": 802,
+      "line": 807,
       "number": "15.9",
       "title": "Decisions for the operator (one pass: \"as recommended\" answers all)"
     },
     {
       "level": 3,
-      "line": 817,
+      "line": 822,
       "number": "15.10",
       "title": "Gate path"
     }
@@ -408,7 +408,7 @@
   "schema_version": 1,
   "source": {
     "path": "specs/138a-the-app-control-plane-answering-cards-starting-and-stopping-work-live-status-and-the-driver-seat.md",
-    "sha256": "b014fee589dda2ca25c1a4223ae2848ce97f5205d4a0ac21144f4e282ad68c3f"
+    "sha256": "1d858ce1827b13536febb68207ec5d465f479b9f2d36e77a50b31f4de93a59a6"
   },
   "source_status_at_hash": {
     "line": {
@@ -421,7 +421,7 @@
       },
       "text": "status: approved"
     },
-    "sha256": "b014fee589dda2ca25c1a4223ae2848ce97f5205d4a0ac21144f4e282ad68c3f",
+    "sha256": "1d858ce1827b13536febb68207ec5d465f479b9f2d36e77a50b31f4de93a59a6",
     "word": "approved"
   },
   "spec": {

@@ -27,7 +27,8 @@ if (!dist) {
   const { build } = await import('vite');
   await build({ root: app, configFile: join(app, 'vite.config.ts'), logLevel: 'warn', build: { outDir: dist, emptyOutDir: true } });
 }
-const proto = pathToFileURL(join(app, '../specs/assets/151-app-control-evolution/app-evolution-prototype.html')).href;
+// Spec 138b-A8 §19.2: the reference for every screen is the second prototype (v2, pull request #1188).
+const proto = pathToFileURL(join(app, '../specs/assets/151-app-control-evolution/app-evolution-prototype-v2.html')).href;
 
 // The built window, served as `vite preview` would serve it: files from the folder, `/` is the page.
 const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.svg': 'image/svg+xml', '.png': 'image/png', '.woff2': 'font/woff2' };
@@ -70,7 +71,8 @@ const go = async (url) => { const u = url.startsWith('file:') ? url : url.replac
 const shot = async (name) => { const r = await send('Page.captureScreenshot', { format: 'png' }, s); writeFileSync(join(out, `${name}.png`), Buffer.from(r.data, 'base64')); };
 
 // The prototype's panel and the app's screen for it.
-const PANELS = [['chat', 'activity'], ['decisions', 'work'], ['councils', 'council'], ['research', 'encyclopedia'], ['missions', 'missions'], ['output', 'output'], ['history', 'history'], ['handoffs', 'handoffs'], ['team', 'agents'], ['settings', 'settings']];
+// v2 has no Missions or Handoffs panel: both are in History (§19.3 item 1, §19.7).
+const PANELS = [['chat', 'activity'], ['decisions', 'work'], ['councils', 'council'], ['library', 'encyclopedia'], ['output', 'output'], ['history', 'history'], ['team', 'agents'], ['settings', 'settings']];
 const results = [];
 const check = (level, name, ok, detail = '') => results.push({ level: ok ? 'ok' : level, name, detail });
 const fail = (name, ok, detail) => check('FAIL', name, ok, detail);
@@ -84,7 +86,7 @@ const PROBE = `(() => {
   const fieldBg = root.getPropertyValue('--field-bg').trim();
   const toRgb = (c) => { const d = document.createElement('div'); d.style.color = c; document.body.appendChild(d); const v = getComputedStyle(d).color; d.remove(); return v; };
   const inputs = [...document.querySelectorAll('input.field, input.search-input, textarea.field, textarea.note-field')].map((i) => getComputedStyle(i).backgroundColor);
-  const conn = document.querySelector('header .conn .conn-text');
+  const conn = document.querySelector('header .conn-btn .conn-text');
   const banner = document.querySelector('.fixture-banner');
   const me = document.querySelector('.msg.me');
   const tab = document.querySelector('[role=tab][aria-selected=true]');
@@ -114,7 +116,7 @@ for (const [mode, light] of [['dark', false], ['light', true]]) {
     const v = await evaluate(PROBE);
     const at = `${screen} (${mode})`;
     fail(`${at}: title bar is 52px`, v.barHeight === 52, `${v.barHeight}px`);
-    fail(`${at}: 4 sidebar groups`, v.groups.length === 4, v.groups.map((g) => g.title).join(', '));
+    fail(`${at}: 3 sidebar groups (138b-A8 §19.3 item 1)`, v.groups.length === 3, v.groups.map((g) => g.title).join(', '));
     fail(`${at}: every sidebar item has an svg icon`, v.groups.every((g) => g.items.every((i) => i.svg)), v.groups.flatMap((g) => g.items.filter((i) => !i.svg).map((i) => i.label)).join(', '));
     fail(`${at}: inputs use the recessed field tokens`, v.inputs.every((bg) => bg === v.fieldBg), v.inputs.join(' '));
     fail(`${at}: connection words shown as text (spec 120 §6 item 2)`, !!v.conn?.shown, v.conn?.text ?? 'none');
@@ -126,7 +128,7 @@ for (const [mode, light] of [['dark', false], ['light', true]]) {
     }
     if (screen === 'settings') pending('Settings opens on Connectors & CLIs', /Connectors/.test(v.tab ?? ''), v.tab ?? '');
     if (screen === 'council') fail('Councils opens on its front page', v.councilFront);
-    if (screen === 'output') pending('Work Output under ARCHIVE (waits on the spec 151 amendment, PR #1116)', v.groups.find((g) => g.title === 'ARCHIVE')?.items.some((i) => i.label === 'Work Output') ?? false);
+    if (screen === 'output') fail('Work Output under KNOWLEDGE, beside Library (138b-A8 §19.3 item 1)', v.groups.find((g) => g.title === 'KNOWLEDGE')?.items.map((i) => i.label).join(',') === 'Library,Work Output');
   }
 }
 
@@ -151,6 +153,66 @@ await shot('state-collapsed-work');
 const badge = await evaluate(`(() => { const b = document.querySelector('header.titlebar .toggle-badge'); return b ? b.getBoundingClientRect().width > 0 && b.textContent : ''; })()`);
 fail('collapsed sidebar: the waiting count is visible in the title row', !!badge, String(badge));
 await evaluate(`document.querySelector('header.titlebar .icon-btn').click()`);
+
+// Spec 138b-A8 AC-33: no text is cut off at a window 1,024 px wide. Every element that holds text in the title bar, the sidebar, a
+// page's head and the popovers is measured: its text must fit its box (scrollWidth) and the box the window. The connection's popover
+// and the switcher are opened for it.
+const CUT = `(() => {
+  const cut = [];
+  const sel = 'header.titlebar *, nav.menu *, .view-head *, .conn-popover *, .switcher .daemon-head *, .segmented *';
+  for (const el of document.querySelectorAll(sel)) {
+    if (el.closest('.sr-only')) continue;
+    if (!el.childNodes.length || ![...el.childNodes].some((n) => n.nodeType === 3 && n.textContent.trim())) continue;
+    const r = el.getBoundingClientRect();
+    if (r.width === 0 && r.height === 0) continue;
+    // Text overflowing a box that clips (hidden, an ellipsis) is cut; a box that lets it show (a button's hit area) is not.
+    const clips = getComputedStyle(el).overflowX !== 'visible';
+    if ((clips && el.scrollWidth > el.clientWidth + 1) || r.right > window.innerWidth + 0.5 || r.left < -0.5) cut.push(el.textContent.trim().slice(0, 40));
+  }
+  return cut;
+})()`;
+await send('Emulation.setDeviceMetricsOverride', { width: 1024, height: 768, deviceScaleFactor: 1, mobile: false }, s);
+await scheme('dark');
+for (const [p, screen] of PANELS) {
+  await go(`${origin}/?daemons=one#${screen}`);
+  await shot(`w1024-${p}-app`);
+  fail(`1,024 px ${screen}: no text cut off`, (await evaluate(CUT)).length === 0, (await evaluate(CUT)).join(' | '));
+}
+for (const state of ['long', 'readonly', 'offline']) {
+  await go(`${origin}/?daemons=one&state=${state}#activity`);
+  await evaluate(`document.querySelector('header .conn-btn')?.click()`);
+  await sleep(250);
+  await shot(`w1024-state-${state}-popover`);
+  fail(`1,024 px state ${state}: no text cut off, the connection popover open`, (await evaluate(CUT)).length === 0, (await evaluate(CUT)).join(' | '));
+}
+await go(`${origin}/?daemons=one#activity`);
+await evaluate(`document.querySelector('header .where-btn')?.click()`);
+await sleep(600);
+await shot('w1024-switcher');
+fail('1,024 px: no text cut off, the switcher open', (await evaluate(CUT)).length === 0, (await evaluate(CUT)).join(' | '));
+// Spec 138b-A8 §19.6 (V3), AC-33: the Councils start sheet, a running Council and a ruling, at 1,024 px, each beside the prototype's view.
+await go(`${origin}/?daemons=one#council`);
+await evaluate(`[...document.querySelectorAll('.view-head button')].find((b) => b.textContent === 'New Council')?.click()`);
+await sleep(300);
+await shot('w1024-council-sheet-app');
+fail('1,024 px: the New Council sheet opens, no text cut off', !!(await evaluate(`!!document.querySelector('.sheet-backdrop .sheet')`)) && (await evaluate(CUT)).length === 0, (await evaluate(CUT)).join(' | '));
+for (const [name, q] of [['running', 'retried'], ['ruling', 'retry queue']]) {
+  await go(`${origin}/?daemons=one#council`);
+  await evaluate(`[...document.querySelectorAll('button.council-row')].find((b) => b.textContent.includes(${JSON.stringify(q)}))?.click()`);
+  await sleep(300);
+  await shot(`w1024-council-${name}-app`);
+  fail(`1,024 px: the ${name} Council, no text cut off`, (await evaluate(CUT)).length === 0, (await evaluate(CUT)).join(' | '));
+}
+await go(proto);
+await evaluate(`document.querySelector('[data-view="councils"]').click()`);
+for (const [name, sub] of [['running', 'csub-running'], ['ruling', 'csub-ruling']]) { await evaluate(`document.querySelector('#councils-nav-seg [data-csub="${sub}"]').click()`); await sleep(250); await shot(`w1024-council-${name}-prototype`); }
+await evaluate(`document.getElementById('new-council-btn').click()`);
+await sleep(250);
+await shot('w1024-council-sheet-prototype');
+
+// The prototype at the same width, beside the app's shots.
+await go(proto);
+for (const [p] of PANELS) { await evaluate(`document.querySelector('[data-view="${p}"]').click()`); await sleep(250); await shot(`w1024-${p}-prototype`); }
 
 const fails = results.filter((r) => r.level === 'FAIL');
 const pend = results.filter((r) => r.level === 'pending S2-S5');

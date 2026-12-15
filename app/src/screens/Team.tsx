@@ -1,3 +1,4 @@
+import { RoleLessons } from './Lessons.tsx';
 import { useEffect, useMemo, useState, type CSSProperties, type ReactNode } from 'react';
 import { Crumbs, Narrow, PageHead } from '../components/Page.tsx';
 import { Plate } from '../Badge.tsx';
@@ -155,6 +156,7 @@ export function AgentPage({ bridge, info, light, a, home, fresh, conn, send, int
         <Crumbs trail={[home, { label: name }]} />
         {teach && <TeachBox info={info} light={light} v={{ role: a.role, choices, named, ticked, typed, cannot, busy, outcome }} onTick={onTick} onTyped={onTyped} onSend={onSend} onChat={onChat} />}
         {a.flag && <span className="chip warn">{a.flag}</span>}
+        {conn && bridge?.kind === 'app' && <RoleLessons role={a.role} bridge={bridge} conn={conn} />}
         <AgentFacts m={manifest.m} said={manifest.said} lessons={lessons} lessonsSaid={memory.problem} openSkill={openSkill} seats={<SeatLines a={a} />} />
         <div className="agent-prose">
           {a.path ? <DocView bridge={bridge} info={info} light={light} path={a.path} noTitle /> : <div className="empty">No manifest for this role is indexed in this workspace's knowledge base.</div>}
@@ -280,13 +282,13 @@ export function TeamBody({ info, light, agents, skills: skillList, problem, filt
         <section className="stack" style={{ gap: 10 }}>
           <div className="head-row">
             <h2 className="caps">Skills catalog · {shownSkills.length}</h2>
-            <div className="pills" role="group" aria-label="Filter skills">
-              <button type="button" className="pill" aria-pressed={layer === 'all'} onClick={() => setLayer('all')}>All</button>
-              <button type="button" className="pill" aria-pressed={layer === 'local'} onClick={() => setLayer('local')}>Local Instance</button>
-              <button type="button" className="pill" aria-pressed={layer === 'org'} onClick={() => setLayer('org')}>Org Bundle</button>
+            <div className="segmented" role="group" aria-label="Filter skills">
+              <button type="button" className="seg-btn" aria-pressed={layer === 'all'} onClick={() => setLayer('all')}>All</button>
+              <button type="button" className="seg-btn" aria-pressed={layer === 'local'} onClick={() => setLayer('local')}>Local Instance</button>
+              <button type="button" className="seg-btn" aria-pressed={layer === 'org'} onClick={() => setLayer('org')}>Org Bundle</button>
               {/* A skill's hardening is not served (specs/151 §9.3): these two say so and filter nothing. */}
-              <button type="button" className="pill" disabled title="Not live yet: a skill's hardening is not served">Markdown + Tools</button>
-              <button type="button" className="pill" disabled title="Not live yet: a skill's hardening is not served">Markdown-only</button>
+              <button type="button" className="seg-btn" disabled title="Not live yet: a skill's hardening is not served">Markdown + Tools</button>
+              <button type="button" className="seg-btn" disabled title="Not live yet: a skill's hardening is not served">Markdown-only</button>
               <span className="tag not-live">Not live yet</span>
             </div>
           </div>

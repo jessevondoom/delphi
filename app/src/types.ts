@@ -51,6 +51,10 @@ export type Council = {
   synthesis: string; lenses: [string, string][]; lens_note: string;
   /** The daemon's hash of the verdict (spec 138b P2): what a follow is bound to. Absent from an older daemon, and before the verdict. */
   verdict_blake3?: string;
+  /** Spec 138b §19.6 (V3), absent from an older daemon: when it was convened, the ruling's one-line decision, its recorded next steps as
+   * (option or "", role, objective), and the first choice recorded for it and where. */
+  started_ms?: number; decision?: string; next?: [string, string, string][];
+  chosen?: { by: 'console' | 'app' | 'host'; option: string; at_ms: number } | null;
 };
 
 /** `observe.state`: the daemon's folded picture of a mission. */

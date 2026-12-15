@@ -59,6 +59,14 @@ methods = [
     # spec 138b section 18.2 P9 (138b-A7): the mission's running research, by id, age, state and a daemon-built label; never the topic,
     # which is the operator's typed text. It writes nothing.
     "app.research_running",
+    # spec 138b section 19.6 (V3): every Council across the missions that are not held (its question, state, one-line ruling, seats and
+    # where it was first chosen), and the start sheet's token estimate for the seats asked. Neither starts a model call or writes anything.
+    "app.councils_list",
+    "app.council_estimate",
+    # spec 138b section 19.7 item 2 (138b-A8, slice V5): the History timeline's milestones (merges, Council rulings, decisions answered,
+    # lessons accepted, research completed, ratifications), each a kind, a time, a chapter and a fixed title. No body, no agent's text
+    # and nothing the operator typed; the session summaries and prompts stay under `private` (`history.view`). It writes nothing.
+    "app.history_timeline",
 ]
 
 # The first acting grant (spec 120 section 4.2). Each asks the daemon to start something the operator could start from a
@@ -164,6 +172,12 @@ methods = [
     # the next task would be told of the conversation (`/context`), which quotes the operator's prompts.
     "app.handoff_get",
     "app.session_context",
+    # spec 138b section 2.3 C2 item 1: the proposed rules (each with its source, taint, what blocks it and the daemon's hash) and the
+    # accepted lessons with their history; rules and lessons can quote the operator.
+    "app.rules_list",
+    # spec 138b section 2.3 C3 item 2: the research held back from the knowledge base, each entry by its id (never its path) with its
+    # source, taint, summary and the daemon's hash; an entry carries the research topic the operator typed.
+    "app.pending_list",
 ]
 
 # Reviews that write rules, the index or memory, or start a capture (spec 138b section 3, OD-3). P2 adds the name with its first method,
@@ -174,6 +188,21 @@ methods = [
 name = "review"
 methods = [
     "app.digest_review",
+    # spec 138b section 2.3 C2: /retro's answers from the app. Accept is bound by the daemon's hash of the rule drawn and takes the proposed
+    # scope or `workspace` only (a batch applies whole or not at all, section 19.16 item 2); reject names the rule. Unteach takes a lesson
+    # out; teach stores what the operator typed in the app's form, accepted at once in the workspace scope. No seat (spec 138a section
+    # 13.2 items 1 and 3).
+    "app.retro_accept",
+    "app.retro_reject",
+    "app.lesson_unteach",
+    "app.lesson_teach",
+    # spec 138b section 2.3 C3: held research run through the validator's pass (inline, section 6 B4), ratified by its entry id and the
+    # hash drawn (a path or `../` is refused; it becomes noted, not validated) or discarded; a provisional decision of an optimistic build
+    # kept or reverted bound by its payload hash, with a typed note, under `review` only. No seat (spec 138a section 13.2).
+    "app.pending_pass",
+    "app.pending_ratify",
+    "app.pending_discard",
+    "app.decisions_review",
 ]
 
 # Ratification in the app (spec 138b section 19.9, amendment 138b-A8 and erratum E1; GOVERNANCE section 5.7 v0.10; slice R1): preview a

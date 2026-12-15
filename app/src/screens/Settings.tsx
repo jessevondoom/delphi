@@ -121,11 +121,11 @@ export function Settings({ bridge, info, conn, prefs, update, tab: first = 'conn
   return (
     <main className="main">
       <PageHead title="Settings" sub="Central interface to config.toml · ◆ sections require /ratify" right={(
-        <div className="pills" role="tablist" aria-label="Settings sections">
-          <button type="button" role="tab" aria-selected={tab === 'connectors'} className="pill" aria-pressed={tab === 'connectors'} onClick={() => setTab('connectors')}>Connectors &amp; CLIs</button>
-          <button type="button" role="tab" aria-selected={tab === 'routing'} className="pill" aria-pressed={tab === 'routing'} onClick={() => setTab('routing')}>Routing &amp; Quotas</button>
-          <button type="button" role="tab" aria-selected={tab === 'workspace'} className="pill" aria-pressed={tab === 'workspace'} onClick={() => setTab('workspace')}>Workspace &amp; Theme</button>
-          <button type="button" role="tab" aria-selected={tab === 'toml'} className="pill" aria-pressed={tab === 'toml'} onClick={() => setTab('toml')}>config.toml</button>
+        <div className="segmented" role="tablist" aria-label="Settings sections">
+          <button type="button" role="tab" aria-selected={tab === 'connectors'} className="seg-btn" aria-pressed={tab === 'connectors'} onClick={() => setTab('connectors')}>Connectors &amp; CLIs</button>
+          <button type="button" role="tab" aria-selected={tab === 'routing'} className="seg-btn" aria-pressed={tab === 'routing'} onClick={() => setTab('routing')}>Routing &amp; Quotas</button>
+          <button type="button" role="tab" aria-selected={tab === 'workspace'} className="seg-btn" aria-pressed={tab === 'workspace'} onClick={() => setTab('workspace')}>Workspace &amp; Theme</button>
+          <button type="button" role="tab" aria-selected={tab === 'toml'} className="seg-btn" aria-pressed={tab === 'toml'} onClick={() => setTab('toml')}>config.toml</button>
         </div>
       )} />
 
@@ -227,15 +227,15 @@ export function Settings({ bridge, info, conn, prefs, update, tab: first = 'conn
           <div className="card">
             <div className="row">
               <span style={{ fontWeight: 600 }}>Theme</span>
-              <div className="pills push" role="group" aria-label="Theme">
-                {THEMES.map((t) => <button key={t.key} type="button" className="pill" aria-pressed={prefs.theme === t.key} onClick={() => update({ theme: t.key })}>{t.label}</button>)}
+              <div className="segmented push" role="group" aria-label="Theme">
+                {THEMES.map((t) => <button key={t.key} type="button" className="seg-btn" aria-pressed={prefs.theme === t.key} onClick={() => update({ theme: t.key })}>{t.label}</button>)}
               </div>
             </div>
             <div className="row">
               <span style={{ fontWeight: 600 }}>Menu</span>
-              <div className="pills push" role="group" aria-label="Menu">
-                <button type="button" className="pill" aria-pressed={prefs.menu} onClick={() => update({ menu: true })}>Shown</button>
-                <button type="button" className="pill" aria-pressed={!prefs.menu} onClick={() => update({ menu: false })}>Hidden</button>
+              <div className="segmented push" role="group" aria-label="Menu">
+                <button type="button" className="seg-btn" aria-pressed={prefs.menu} onClick={() => update({ menu: true })}>Shown</button>
+                <button type="button" className="seg-btn" aria-pressed={!prefs.menu} onClick={() => update({ menu: false })}>Hidden</button>
               </div>
             </div>
             <div className="muted" style={{ fontSize: 12 }}>Kept by this window only. Nothing here is written to Delphi's files.</div>

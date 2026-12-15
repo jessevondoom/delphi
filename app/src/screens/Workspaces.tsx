@@ -3,7 +3,7 @@ import type { Bridge } from '../bridge.ts';
 import { escapeHidden } from '../inert.ts';
 import { refusalWords } from '../requests.ts';
 import type { Conn } from '../types.ts';
-import { canStopElsewhere, footerWords, rows, stopElsewhereConfirm, type Row, type WorkspaceList } from '../workspaces.ts';
+import { canStopElsewhere, footerWords, rows, shortcuts, stateDot, stopElsewhereConfirm, type Row, type WorkspaceList } from '../workspaces.ts';
 import { CopyButton, StartButton, StopWorkspaceButton } from './Start.tsx';
 
 /** What Stop on another workspace shows: the button, or its one confirmation, and what the last Stop came back with. */
@@ -46,12 +46,15 @@ function StopElsewhereButton({ bridge, hash, running }: { bridge: Bridge; hash: 
   return <StopElsewhereView ask={stopElsewhereConfirm(running)} s={s} onStop={onStop} onAsk={() => set({ ...s, confirming: true, said: '' })} onKeep={() => set({ ...s, confirming: false })} />;
 }
 
-function Body({ r }: { r: Row }) {
+/** `n`: the shortcut's number (⌘1 to ⌘9, spec 138b-A8 §19.3 item 2), for a running workspace among the first nine. */
+function Body({ r, n, mac }: { r: Row; n?: number; mac: boolean }) {
   return (
     <>
       <span className="daemon-head">
+        <span className={`live-dot ${stateDot(r.state)}`} aria-hidden="true" />
         <b>{r.name}</b>
         <span className="daemon-state" data-state={r.state}>{r.state}</span>
+        {n !== undefined && <span className="kbd-hint" aria-label={`shortcut ${mac ? 'Command' : 'Control'} ${n}`}>{mac ? '⌘' : 'Ctrl+'}{n}</span>}
       </span>
       {r.path && <span className="muted mono daemon-path">{r.path}</span>}
       {r.lines.map((l) => <span key={l} className="daemon-line">{l}</span>)}
@@ -81,22 +84,23 @@ const canStop = (r: Row, conn: Conn | null): boolean => r.attachable && r.curren
  * command that starts it, with a copy button, and, in a home this app holds a paired key for, Start (spec 138a §2.6), which
  * attaches once the daemon is ready. Nothing in it moves.
  */
-export function Workspaces({ list, current, conn, onChoose, bridge = null }: { list: WorkspaceList; current: string | null; conn: Conn | null; onChoose: (hash: string) => void; bridge?: Bridge | null }) {
+export function Workspaces({ list, current, conn, onChoose, bridge = null, mac = true }: { list: WorkspaceList; current: string | null; conn: Conn | null; onChoose: (hash: string) => void; bridge?: Bridge | null; mac?: boolean }) {
   const footer = footerWords(conn);
+  const keys = shortcuts(list);
   return (
     <div className="ws-list" onKeyDown={arrows}>
       {list.workspaces.length === 0 && <div className="daemon-line">No workspace in {list.home}.</div>}
       {rows(list, current).map((r) => r.attachable ? (
         <div key={r.hash} className="ws-item">
           <button type="button" className={r.current ? 'card link daemon ws-row on' : 'card link daemon ws-row'} data-state={r.state} aria-current={r.current ? 'true' : undefined} onClick={() => onChoose(r.hash)}>
-            <Body r={r} />
+            <Body r={r} n={keys.get(r.hash)} mac={mac} />
           </button>
           {bridge && canStop(r, conn) && <StopWorkspaceButton bridge={bridge} />}
           {bridge && canStopElsewhere(r, conn) && <StopElsewhereButton bridge={bridge} hash={r.hash} running={r.running} />}
         </div>
       ) : (
         <div key={r.hash} className="card daemon" data-state={r.state}>
-          <Body r={r} />
+          <Body r={r} mac={mac} />
           {bridge && r.startable && <StartButton bridge={bridge} hash={r.hash} onStarted={onChoose} />}
           {r.command ? <><span className="daemon-line">{r.startable && bridge?.startWorkspace ? 'Or run this in a terminal:' : 'To start it, run this in a terminal:'}</span><CopyButton command={r.command} /></> : <span className="daemon-line">Start it in a terminal.</span>}
         </div>

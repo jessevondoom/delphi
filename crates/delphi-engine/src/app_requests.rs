@@ -422,7 +422,8 @@ impl EngineService {
             "app.digest_answer" | "app.digest_review" => &["mission_id", "id", "choice_id", "payload_blake3"],
             // `specs/138b` §19.5 item 4: an item by its id and the daemon's hash of what was drawn, and one of three snoozes.
             "app.decision_snooze" => &["mission_id", "id", "hash", "until"],
-            "app.council_start" => &["proposition", "tier"],
+            // `specs/138b` §19.6 item 2 (V3): the sheet's seats, as role ids.
+            "app.council_start" => &["proposition", "tier", "seats"],
             "app.council_follow" => &["council_id", "verdict_blake3", "option", "again"],
             // `specs/138b` §2.2 P4a item 2: the mission, what is pinned (a task id, a pointer and lines, or typed text) and the daemon's
             // hash of what was drawn.
@@ -443,6 +444,18 @@ impl EngineService {
             // form; then the preview's id and the daemon's hash. Each checks its own shape.
             "app.ratify_preview" => &["kind", "target", "proposed"],
             "app.ratify_apply" => &["preview_id", "hash"],
+            // `specs/138b` §2.3 C2: a rule by its reference, the daemon's hash of it as drawn and a scope (or a `batch` of those, §19.16 item
+            // 2); a rule to reject by its reference; a lesson by its role and id; a typed lesson and its role. Never a rule's text.
+            "app.retro_accept" => &["ref", "content_blake3", "scope", "batch"],
+            "app.retro_reject" => &["ref"],
+            "app.lesson_unteach" => &["role", "id"],
+            "app.lesson_teach" => &["role", "text"],
+            // `specs/138b` §2.3 C3: a provisional decision by its id and payload hash, the answer and an optional typed note; a held entry
+            // by its id (never a path) and its hash; a registered project's name.
+            "app.decisions_review" => &["decision_id", "payload_blake3", "resolution", "note", "mission_id"],
+            "app.pending_ratify" => &["entry_id", "content_blake3", "project"],
+            "app.pending_discard" => &["entry_id", "project"],
+            "app.pending_pass" => &["project"],
             _ => &[],
         };
         if let Some(k) = obj.keys().find(|k| !allowed.contains(&k.as_str())) {
@@ -511,8 +524,8 @@ impl EngineService {
             }
             // `specs/138b` §2.2 P2 items 3-4: the server has already checked the seat and holds its fence until this returns. The record
             // names the tier or the option, never the proposition.
-            "app.council_start" => (json!({"tier": params["tier"].as_str().filter(|t| super::app_decisions::TIERS.contains(t))}), self.council_start_for_app(params).await),
-            "app.council_follow" => (json!({"council_id": params["council_id"].as_str().map(|c| c.chars().take(24).collect::<String>()), "option": params["option"].as_u64(), "again": params["again"].as_bool()}), self.council_follow_for_app(params).await),
+            "app.council_start" => (json!({"tier": params["tier"].as_str().filter(|t| super::app_decisions::TIERS.contains(t)), "seats": params["seats"].as_array().map(|a| a.iter().filter_map(|r| r.as_str().filter(|r| super::app_decisions::seat_role_form(r))).take(super::app_decisions::SEATS_MAX).collect::<Vec<_>>())}), self.council_start_for_app(params).await),
+            "app.council_follow" => (json!({"council_id": params["council_id"].as_str().map(|c| c.chars().take(24).collect::<String>()), "option": params["option"].as_u64(), "again": params["again"].as_bool()}), self.council_follow_for_app(params, by).await),
             // `specs/138b` §2.2 P4a item 2: no seat (a record of the operator's selection). The record names what was pinned by its kind
             // and id or pointer, never the text.
             // `specs/146` §17.1 item 5: the pin's learning signal is recorded only when the key holds `control`, read again at the append.
@@ -542,6 +555,18 @@ impl EngineService {
             "app.recovery_pause" => self.recovery_pause_for_app(params),
             "app.ratify_preview" => self.ratify_preview_for_app(params, by),
             "app.ratify_apply" => self.ratify_apply_for_app(params, by).await,
+            // `specs/138b` §2.3 C2: no seat (`specs/138a` §13.2 items 1 and 3). The record names the rules, or the role and the lesson's id;
+            // never a rule's or a lesson's words.
+            "app.retro_accept" => self.retro_accept_for_app(params, by).await,
+            "app.retro_reject" => self.retro_reject_for_app(params, by).await,
+            "app.lesson_unteach" => self.lesson_unteach_for_app(params, by).await,
+            "app.lesson_teach" => self.lesson_teach_for_app(params, by).await,
+            // `specs/138b` §2.3 C3: no seat (`specs/138a` §13.2). Every parameter is a string.
+            "app.decisions_review" | "app.pending_ratify" | "app.pending_discard" | "app.pending_pass" if obj.values().any(|v| !v.is_string()) => bad("every parameter is a string"),
+            "app.decisions_review" => self.decisions_review_for_app(params, by).await,
+            "app.pending_ratify" => self.pending_ratify_for_app(params, by).await,
+            "app.pending_discard" => self.pending_discard_for_app(params, by).await,
+            "app.pending_pass" => self.pending_pass_for_app(params, by).await,
             "app.connect_run" => {
                 if obj.values().any(|v| !v.is_string()) {
                     return bad("every parameter is a string");
@@ -940,7 +965,11 @@ impl EngineService {
         let at: HashMap<u64, String> = events.iter().filter(|e| e.kind == "decision.provisional").map(|e| (e.seq, e.timestamp.clone())).collect();
         let ledger: Vec<_> = crate::provisional::ledger_all(&events).into_iter().map(|d| { let t = at.get(&d.seq).cloned().unwrap_or_default(); (d, t) }).collect();
         for d in crate::decision_model::list(&[], &ledger) {
-            items.push(with_lines(owed("provisional", d["id"].as_str().unwrap_or(""), "provisional decision of a build".to_string(), d["raised_at"].as_str().filter(|t| !t.is_empty()), 1, now), None, Value::Null));
+            let mut row = with_lines(owed("provisional", d["id"].as_str().unwrap_or(""), "provisional decision of a build".to_string(), d["raised_at"].as_str().filter(|t| !t.is_empty()), 1, now), None, Value::Null);
+            // `specs/138b` §2.3 C3 item 1: the hash the review is bound to, and the build's task (ids only, no text).
+            row["payload_blake3"] = d["payload_blake3"].clone();
+            row["task"] = d["task"].clone();
+            items.push(row);
         }
         let (home, ws) = (self.engine.ws.home.clone(), self.engine.ws.dir.clone());
         let (ratify, rules, health) = tokio::task::spawn_blocking(move || (crate::ratify::list(&home, &ws), crate::retro::collect(&ws), crate::digest::health(&ws))).await.map_err(|e| err(-32000, e.to_string()))?;

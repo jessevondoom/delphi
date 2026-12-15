@@ -134,6 +134,12 @@ pub const GRANTS: [Grant; 9] = [
             "app.settings_get",
             // `specs/138b` §18.2 P9 (138b-A7): the mission's running research, by id, age, state and a daemon-built label; no topic.
             "app.research_running",
+            // `specs/138b` §19.6 (V3): every Council across missions as the front page lists it, and the start sheet's token estimate.
+            "app.councils_list",
+            "app.council_estimate",
+            // `specs/138b` §19.7 item 2 (138b-A8, V5): the History timeline's milestones, each a kind, a time, a chapter and a fixed title;
+            // no body and no operator text.
+            "app.history_timeline",
         ],
     },
     Grant { name: "request", methods: &REQUEST_METHODS },
@@ -158,13 +164,19 @@ pub const RATIFY_METHODS: [&str; 2] = ["app.ratify_preview", "app.ratify_apply"]
 /// P2 adds `app.decision_get`: a raised or digest decision's body, which an agent wrote and which can quote the operator. P4a adds
 /// `app.export`: the daemon-built export of a session or a mission, which holds the operator's prompts and the replies (§2.2 P4a item 1).
 /// P3 adds `app.handoff_get` (a host handoff's body, which a host wrote and which can quote the operator) and `app.session_context` (what
-/// the next task would be told of the conversation: the operator's prompts and the replies).
-pub const PRIVATE_METHODS: [&str; 6] = ["history.view", "app.notes_get", "app.decision_get", "app.export", "app.handoff_get", "app.session_context"];
+/// the next task would be told of the conversation: the operator's prompts and the replies). C2 adds `app.rules_list`: the proposed rules and
+/// the accepted lessons, which can quote the operator. C3 adds `app.pending_list`: the research held back from the knowledge base, each
+/// entry by its id, which carries the topic the operator typed.
+pub const PRIVATE_METHODS: [&str; 8] = ["history.view", "app.notes_get", "app.decision_get", "app.export", "app.handoff_get", "app.session_context", "app.rules_list", "app.pending_list"];
 
 /// The `review` grant's methods (`specs/138b` §3, OD-3). P2 adds `app.digest_review`: the digest picks whose answer starts a capture (an
 /// acquisition), moves memory (a consolidation proposal, a provisional note) or changes validation (the accept-all card's reject). It needs
-/// no driver seat (`specs/138a` §13.2 item 3). C2 and C3 add the rest of §3's row.
-pub const REVIEW_METHODS: [&str; 1] = ["app.digest_review"];
+/// no driver seat (`specs/138a` §13.2 item 3). C2 adds `/retro`'s answers, a proposed rule accepted (bound by the daemon's hash of the rule
+/// drawn, into its proposed scope or `workspace` only) or rejected, and an accepted lesson unteached or a typed one taught. None needs the
+/// seat (`specs/138a` §13.2 items 1 and 3: the app never holds it). C3 adds the rest of §3's row: held research run through the validator's
+/// pass, ratified by its entry id and hash (noted, not validated) or discarded, and a provisional decision kept or reverted by its payload
+/// hash, under `review` only. No seat either.
+pub const REVIEW_METHODS: [&str; 9] = ["app.digest_review", "app.retro_accept", "app.retro_reject", "app.lesson_unteach", "app.lesson_teach", "app.pending_pass", "app.pending_ratify", "app.pending_discard", "app.decisions_review"];
 
 /// The grant terminal pairing offers with a question (`specs/138b` OD-4, option B).
 pub const OFFERED_GRANT: &str = "private";
@@ -235,7 +247,11 @@ pub const SOURCE_READS: [&str; 3] = ["sources.cards", "sources.blocked", "source
 /// `specs/138b` §18.2 P8 adds `app.settings_get`: the values `/settings` shows, and a count of the proposals waiting, never their text.
 /// `specs/138b` §18.2 P9 adds `app.research_running`: each running research run of the mission, by id, age, state and a daemon-built label;
 /// never its topic, which is the operator's typed text.
-pub const OWED_READS: [&str; 7] = ["app.owed_list", "app.handoff_list", "app.missions_list", "app.connect_status", "app.connect_plan", "app.settings_get", "app.research_running"];
+/// `specs/138b` §19.6 (V3) adds `app.councils_list` (every Council across missions: its question, state, one-line ruling and where it was
+/// chosen) and `app.council_estimate` (a token range for the seats asked); neither starts or writes anything.
+/// `specs/138b` §19.7 item 2 (V5) adds `app.history_timeline`: the workspace's milestones, a kind, a time, a chapter and a fixed title each;
+/// no body and no operator text.
+pub const OWED_READS: [&str; 10] = ["app.owed_list", "app.handoff_list", "app.missions_list", "app.connect_status", "app.connect_plan", "app.settings_get", "app.research_running", "app.councils_list", "app.council_estimate", "app.history_timeline"];
 
 /// `specs/138b` §2.2 P7 (row 26): the `read` grant's view of the organization, `org.view` (026 §7.1), as the console's `/org` reads it:
 /// the added bundles, their goals and perspectives and the open items. A read that writes nothing and starts no model call; the engine
@@ -435,7 +451,7 @@ mod tests {
         read.sort();
         narrator.sort();
         assert!(ENCYCLOPEDIA_READS.iter().chain(SOURCE_READS.iter()).chain(OWED_READS.iter()).chain(ORG_READS.iter()).chain(PRIVATE_METHODS.iter()).all(|m| !crate::server::NARRATOR_METHODS.contains(m)), "the encyclopedia's, the source and the owed reads and the private records are not narrator methods");
-        assert_eq!(read.len(), 34, "`specs/138b` §18.2 P8 adds `app.settings_get`, P9 `app.research_running`");
+        assert_eq!(read.len(), 37, "`specs/138b` §18.2 P8 adds `app.settings_get`, P9 `app.research_running`, §19.6 V3 `app.councils_list` and `app.council_estimate`, §19.7 V5 `app.history_timeline`");
         assert_eq!((GRANTS[0].name, read), ("read", narrator));
         assert_eq!((GRANTS[1].name, GRANTS[1].methods), ("request", &["app.research_continue", "app.research_ask", "app.page_rebuild", "app.page_dispute", "app.research_cancel"][..]));
         // No acting method is a read, and none answers a card, changes a setting, a grant or a key (§5 item 3, §8).
@@ -459,7 +475,7 @@ mod tests {
         assert_eq!(GRANTS[5].methods, &CONTROL_METHODS[..]);
         // `specs/138b` §3 (P1): the seventh grant, `private`, and the owed list under `read`.
         assert_eq!((GRANTS[6].name, GRANTS[6].methods), ("private", &PRIVATE_METHODS[..]));
-        assert_eq!(all_methods().len(), 70, "34 reads (138b P8 adds `app.settings_get`, P9 `app.research_running`), 5 requests (P9 adds `app.research_cancel`), 1 update, 4 jobs, 4 answers (138b-A8 V1 adds `app.decision_snooze`), 13 controls (138a §13.2 item 1 removes `app.seat_release`), 6 private reads, 1 review and 2 ratify (138b R1); another method needs an approved spec and the gate file");
+        assert_eq!(all_methods().len(), 83, "37 reads (138b P8 adds `app.settings_get`, P9 `app.research_running`, V3 `app.councils_list` and `app.council_estimate`, 138b-A8 V5 `app.history_timeline`), 5 requests (P9 adds `app.research_cancel`), 1 update, 4 jobs, 4 answers (138b-A8 V1 adds `app.decision_snooze`), 13 controls (138a §13.2 item 1 removes `app.seat_release`), 8 private reads (138b C2 adds `app.rules_list`, C3 `app.pending_list`), 9 reviews (C2 and C3 add four each) and 2 ratify (138b R1); another method needs an approved spec and the gate file");
         // specs/138b AC-25: the ninth grant, `ratify`, is in no pairing list, whatever the carrier and the answer to the `private` offer.
         assert_eq!((GRANTS[8].name, GRANTS[8].methods), ("ratify", &RATIFY_METHODS[..]));
         for (carrier, private) in [(false, false), (false, true), (true, false), (true, true)] {
@@ -546,7 +562,7 @@ mod tests {
         let held = |g: &[&str]| g.iter().map(|s| s.to_string()).collect::<Vec<_>>();
         let under = |m: &str| GRANTS.iter().filter(|g| g.methods.contains(&m)).map(|g| g.name).collect::<Vec<_>>();
         assert_eq!(under("app.owed_list"), ["read"]);
-        assert_eq!(PRIVATE_METHODS, ["history.view", "app.notes_get", "app.decision_get", "app.export", "app.handoff_get", "app.session_context"]);
+        assert_eq!(PRIVATE_METHODS, ["history.view", "app.notes_get", "app.decision_get", "app.export", "app.handoff_get", "app.session_context", "app.rules_list", "app.pending_list"]);
         for m in PRIVATE_METHODS {
             assert_eq!(under(m), ["private"], "{m}");
             assert_eq!(check_call(&GRANTS, &held(&["read", "request", "update", "jobs", "answer", "control", "review"]), m), Err(CallRefused::Lacks("private")), "{m}");
@@ -558,7 +574,7 @@ mod tests {
         // P2 (§3): a raised decision and a record-only digest answer under `answer`; Councils under `control`; the digest picks that act
         // under `review`, a grant no pairing gives. Each act is answered by `app_act`.
         // P4a: the pin under `control`, an act; the export under `private`, a read (`specs/138b` §3, 138b-A1 item 4).
-        for (m, g) in [("app.decision_resolve", "answer"), ("app.digest_answer", "answer"), ("app.council_start", "control"), ("app.council_follow", "control"), ("app.digest_review", "review"), ("app.notes_pin", "control"), ("app.kb_save", "control")] {
+        for (m, g) in [("app.decision_resolve", "answer"), ("app.digest_answer", "answer"), ("app.council_start", "control"), ("app.council_follow", "control"), ("app.digest_review", "review"), ("app.notes_pin", "control"), ("app.kb_save", "control"), ("app.retro_accept", "review"), ("app.retro_reject", "review"), ("app.lesson_unteach", "review"), ("app.lesson_teach", "review"), ("app.pending_pass", "review"), ("app.pending_ratify", "review"), ("app.pending_discard", "review"), ("app.decisions_review", "review")] {
             assert_eq!(under(m), [g], "{m}");
             assert!(is_act_method(m), "{m}");
             let others: Vec<&str> = ["read", "request", "update", "jobs", "answer", "control", "private", "review"].into_iter().filter(|o| *o != g).collect();
@@ -587,9 +603,19 @@ mod tests {
         assert_eq!(check_call(&GRANTS, &held(&others), "app.settings_get"), Err(CallRefused::Lacks("read")));
         // P9 (§18.2): the running list is `read`'s, a read; the cancel is `request`'s, not an act method (no `app.request` of the act path).
         assert_eq!(under("app.research_running"), ["read"], "spec 138b AC-1: app.research_running");
+        for m in ["app.councils_list", "app.council_estimate"] {
+            assert_eq!(under(m), ["read"], "spec 138b §19.6 V3: {m}");
+            assert!(!is_act_method(m));
+            assert_eq!(check_call(&GRANTS, &held(&others), m), Err(CallRefused::Lacks("read")));
+        }
         assert_eq!(under("app.research_cancel"), ["request"], "spec 138b AC-1: app.research_cancel");
         assert!(!is_act_method("app.research_running") && !is_act_method("app.research_cancel"));
         assert_eq!(check_call(&GRANTS, &held(&others), "app.research_running"), Err(CallRefused::Lacks("read")));
+        // V5 (§19.7 item 2, 138b-A8): the History timeline is `read`'s alone, a read; `ratify` does not reach it either.
+        assert_eq!(under("app.history_timeline"), ["read"], "spec 138b AC-31: app.history_timeline");
+        assert!(!is_act_method("app.history_timeline"));
+        let not_read: Vec<&str> = ["request", "update", "jobs", "answer", "control", "private", "review", "ratify"].into_iter().collect();
+        assert_eq!(check_call(&GRANTS, &held(&not_read), "app.history_timeline"), Err(CallRefused::Lacks("read")));
         let no_request: Vec<&str> = ["read", "update", "jobs", "answer", "control", "private", "review"].into_iter().collect();
         assert_eq!(check_call(&GRANTS, &held(&no_request), "app.research_cancel"), Err(CallRefused::Lacks("request")));
         for m in ["timer.list", "timer.set", "timer.cancel", "app.timer_set", "app.timer_cancel", "app.timer_get"] {
@@ -631,6 +657,8 @@ mod tests {
         // P9: the running list under `read`, the cancel under `request` (§18.2's table).
         assert_eq!(check_call(&GRANTS, &keys[0].grants, "app.research_running"), Ok(()));
         assert_eq!(check_call(&GRANTS, &keys[0].grants, "app.research_cancel"), Ok(()));
+        // V5 (§19.7): the History timeline's milestones under `read`.
+        assert_eq!(check_call(&GRANTS, &keys[0].grants, "app.history_timeline"), Ok(()));
     }
 
     /// `specs/138b` AC-1, OD-4 option B: terminal pairing offers `private` only where the carrier guards the key; a yes (the default) gives
@@ -777,10 +805,10 @@ mod code_tests {
     #[test]
     fn spec_138b_ac_18_app_methods_are_the_app_methods_of_the_grants_held() {
         let held = |g: &[&str]| app_methods(&g.iter().map(|s| s.to_string()).collect::<Vec<_>>());
-        assert_eq!(held(&["read"]), ["app.owed_list", "app.handoff_list", "app.missions_list", "app.connect_status", "app.connect_plan", "app.settings_get", "app.research_running"], "`read`'s `app.*` methods are the app's lists (`specs/138b` P1, P3, P8, P9, `specs/152`)");
-        assert_eq!(held(&["read", "answer"]), ["app.owed_list", "app.handoff_list", "app.missions_list", "app.connect_status", "app.connect_plan", "app.settings_get", "app.research_running", "app.approval_resolve", "app.decision_resolve", "app.digest_answer", "app.decision_snooze"]);
-        assert_eq!(held(&["private"]), ["app.notes_get", "app.decision_get", "app.export", "app.handoff_get", "app.session_context"], "`history.view` is not an `app.*` method");
-        assert_eq!(held(&["review"]), ["app.digest_review"]);
+        assert_eq!(held(&["read"]), ["app.owed_list", "app.handoff_list", "app.missions_list", "app.connect_status", "app.connect_plan", "app.settings_get", "app.research_running", "app.councils_list", "app.council_estimate", "app.history_timeline"], "`read`'s `app.*` methods are the app's lists (`specs/138b` P1, P3, P8, P9, V3, V5, `specs/152`)");
+        assert_eq!(held(&["read", "answer"]), ["app.owed_list", "app.handoff_list", "app.missions_list", "app.connect_status", "app.connect_plan", "app.settings_get", "app.research_running", "app.councils_list", "app.council_estimate", "app.history_timeline", "app.approval_resolve", "app.decision_resolve", "app.digest_answer", "app.decision_snooze"]);
+        assert_eq!(held(&["private"]), ["app.notes_get", "app.decision_get", "app.export", "app.handoff_get", "app.session_context", "app.rules_list", "app.pending_list"], "`history.view` is not an `app.*` method");
+        assert_eq!(held(&["review"]), ["app.digest_review", "app.retro_accept", "app.retro_reject", "app.lesson_unteach", "app.lesson_teach", "app.pending_pass", "app.pending_ratify", "app.pending_discard", "app.decisions_review"]);
         assert_eq!(held(&["control", "request"]), [&REQUEST_METHODS[..], &CONTROL_METHODS[..]].concat());
         assert!(held(&["no-such-grant"]).is_empty());
         let all: Vec<String> = GRANTS.iter().map(|g| g.name.to_string()).collect();
