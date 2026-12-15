@@ -871,7 +871,7 @@ S1 ships alone first. S3 depends on S2. S5 depends on S3 and S4.
 
 ### 24.9 Scope: Delphi-launched turns only; carriers; host sessions (revision 3a, 2026-12-15)
 
-The operator asked (2026-12-15, verbatim): "i worry the concern over tool access in copilot, agy, and other CLIs renders athena nearly worthless in those host environments, no? what's to stop her using tools when acting as the primary voice in the host?"
+The operator asked (2026-12-15, verbatim): "i worry the concern over tool access in copilot, agy, and other CLIs renders [the orchestrator] nearly worthless in those host environments, no? what's to stop her using tools when acting as the primary voice in the host?"
 
 1. **§24.2 to §24.8 govern only turns that Delphi's daemon launches**, that is, chat in the app and in `delphi chat`, and spans the daemon runs. They do not govern a host session in which the host's own model speaks as the `orchestrator` (Claude Code, Copilot CLI, agy, Codex), where Delphi only serves tools over MCP. There the host's permissions govern, as spec 137 §2 (parity) says. Delphi's read tools label each passage's tier; a host-raised task the host sends into Delphi runs read-only (spec 062 §6.3). Nothing in this amendment narrows a host session.
 2. **A daemon-launched talk-only turn on a carrier without a proven zero-tool mode is not refused.** It runs with at-or-above-threshold passages as text and below-threshold matches as Delphi-written pointers (§24.8 P0-3(b)), and dispatches as usual. That is more context than today, when the whole turn is refused. Only the raw below-threshold text is withheld.
