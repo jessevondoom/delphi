@@ -528,7 +528,7 @@ A host's row in the host table carries `delivery_input: release-payload` once th
      - the manifest file is removable: `remove`;
      - the manifest file is kept and the host table has a file-preserving disable: run it and verify it with the host's own status check. If the disable fails or cannot be verified, the outcome is `stop`.
      - the manifest file is kept and there is no disable: `stop`.
-  2. **Stop is a complete restore.** Nothing was unlinked. Every moved file goes back with a no-replace rename, the other files first and the manifest last, so the manifest never reappears in a partial tree. The kept files are listed with the one manual command.
+  2. **Stop is a complete restore.** Nothing was unlinked. Every moved file goes back under the verified-restore rule ("Before the commit point", below), the same rule that pre-commit crash recovery uses: other files first with no-replace renames, and the manifest last, only after every other required path is verified back. The kept files are listed with the one manual command.
   3. **Move (reversible).** Journal each move, then rename each removable file into `<root>/.delphi-removing/<run>/`, manifest first.
   4. **Commit point, with a fresh proof.** Immediately before publishing `decision`, Delphi checks again, in the same hold of the lock:
      - `remove`: the manifest has left the live tree. It is not at its path, and its quarantine copy is in place; or
@@ -539,7 +539,7 @@ A host's row in the host table carries `delivery_input: release-payload` once th
   6. After the other files, remove the empty directories Delphi created, deepest first. A directory that holds anything else stays.
 
   **Recovery is one rule by phase.**
-  - **Before the commit point:** restore the whole tree, other files first, with no-replace renames. A no-replace rename that finds the name taken reports it and keeps the copy. **The manifest is restored last, and only after every other required path has been verified back.** If any path is not verified, the manifest stays in quarantine and the registration is verified disabled. The report lists the paths.
+  - **Before the commit point:** restore the whole tree, other files first, with no-replace renames. A no-replace rename that finds the name taken reports it and keeps the copy. **The manifest is restored last, and only after every other required path has been verified back.** If any path is not verified, the manifest stays in quarantine, and Delphi runs the file-preserving disable and verifies it. The report lists the paths. If no disable exists, or the disable fails or cannot be verified, the report says exactly that: the manifest is in quarantine, the registration state is not verified disabled, and it prints the one manual command. It never reports "verified disabled" without the host's status check. This applies to a normal `stop` (step 2) and to recovery alike.
   - **After the commit point:** finish the removal. If the decision was `disable`, the registration stays disabled.
 
   **Exception for the manifest.** The "restore or keep" rule for quarantined files does not apply to the manifest. After the commit, the manifest is never restored. Before it, it is restored only under the verification above.
@@ -581,6 +581,7 @@ A host's row in the host table carries `delivery_input: release-payload` once th
 - A deregistration fails after the commit, so the removal finishes and the registration is reported with the command.
 - A kept file means the destructive deregister does not run.
 - A crash after the commit never restores the manifest.
+- A `stop` (step 2) with one path that cannot be restored: the manifest stays in quarantine. With a verified disable the report says disabled. With no disable, or an unverified one, the report states the registration is not verified disabled and prints the manual command.
 - A restore where one required path cannot be returned: the manifest stays quarantined and the registration is disabled. A restore with every path verified: the manifest comes back last.
 - A kept file at the recheck means no destructive deregister. A host with only a destructive deregister and a kept file leaves the registration with the command. A failed deregister after the commit finishes the removal.
 
