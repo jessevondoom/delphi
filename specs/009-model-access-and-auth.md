@@ -244,18 +244,21 @@ The sandbox is optional, and by default the harness is the operator's own `claud
 
 ### 7C. Amendment 009-A3 (PROPOSED): the launch refusal narrows to spans without a proven hook (2026-12-15)
 
-**Status: proposed. Not approved.** It changes authority and needs the cross-family red-team read and the operator's approval. It carries out spec 058 §24.13 (erratum 058-A12-E2), rule 2, which the operator approved for chat on 2026-12-15 in the words recorded there.
+**Status: proposed. Not approved.** It changes authority and needs the cross-family red-team read and the operator's approval. It carries out spec 058 §24.13 (erratum 058-A12-E2), rule 2, which the operator approved for chat on 2026-12-15 in the words recorded there. The first draft was read by the red-team on 2026-12-15, and its findings are taken here. **This revision has not been re-read, and a re-read is required.**
 
 **What changes.** §7B's "Taint clamp" ends "Launch is refused if the clamp is L1 or lower, as before." That sentence is replaced by:
 
 1. **The clamp stays.** The ceiling is still clamped to the minimum tier of the files in the worktree and the handoff's pointers, and a read outside the worktree that the operator approves still lowers it.
 2. **A span at L1 or lower is not refused for holding tools** where Delphi sees and gates every tool it holds:
    - Delphi's own tools are available in every span. A read through them that returns text below the acting threshold taints the span (spec 145: lower ceiling, marked writes, network cut, a card for what the lowered ceiling does not allow). It is not refused.
-   - A native CLI's own tools in a tainted span are answered by the `PreToolUse` hook (spec 020 §8.3) at the span's lowered ceiling. From the taint onward, a write, a shell command or network access above that ceiling is denied or carded.
-3. **The launch refusal and read-time pointers remain** only where Delphi cannot see or gate:
-   - a native CLI whose hook is not installed or not proven for the installed version (`agy` and `codex`, unless proven);
+   - A native CLI's own tools in a tainted span are answered by the `PreToolUse` hook (spec 020 §8.3) at the span's lowered ceiling, from the moment of the taint: a write, a shell command or network access above that ceiling is denied or carded.
+   - **This applies only to a carrier whose hook is proven,** as spec 020 amendment 020-A1 defines "proven" (a record bound to the executable and the hook's configuration, made by a conformance check, and current). A carrier whose record is absent, failed or out of date is not proven.
+3. **At the moment of the taint,** grants are handled as 020-A1 rule 3 says: serialized, and revoked or re-decided at the lowered ceiling. A grant never outlives the taint it was given before.
+4. **The launch refusal and read-time pointers remain** only where Delphi cannot see or gate:
+   - a native CLI whose hook is not proven (`agy` and `codex`, unless proven);
    - text that arrives by any path that bypasses Delphi's tools and hook.
-4. **Where an action causes friction under this rule,** the remedy is a Delphi-owned tool for that action, which Delphi can see and gate. It is never an exemption.
+   Where a carrier is refused, the operator sees pointers and a quiet "context used" line, not an error (spec 058 AC-8).
+5. **Where an action causes friction under this rule,** the remedy is a Delphi-owned tool for that action, which Delphi can see and gate. It is never an exemption.
 
 **Unchanged:** the credential rules of §4.2, the environment allowlist, the builder's `manual` approvals through the broker, and the rest of §7B.
 

@@ -247,3 +247,68 @@ The audit found the scout's defect (O-1) in more roles: a read-only worker's `to
 | **OD-A4** | The validator and red-team gain a web fetch, which could carry private text out. | Neither holds private text by default; the sentence and the host's prompts apply. |
 
 **Not verified:** the docs page on nesting was read in part (the fetch stopped before its end); the premise of §11 holds for these roles too.
+
+## 15. Amendment A2 (PROPOSED, 2026-12-15): a worker may write only the paths its manifest grants, on a host that can enforce the path
+
+**Status: proposed. Not approved.** It changes authority and needs the cross-family red-team read and the operator's own approval. It is drafted at the operator's request that the architect's host worker be able to write specs. It reverses OD-A2 of §14 for one mechanism and no other. The red-team's finding that classification must follow effective capabilities, not role names, is taken here (red-team read, 2026-12-15); this text was written after that read and **has not itself been read by the red-team, and a read is required**.
+
+**Why.** The architect's manifest grants `write: ["specs/**", "missions/**/specs/**", "missions/**/research/**"]`, and its role is to author specs (GOVERNANCE §1.3). In a Claude Code host its worker denies `Edit` and `Write`, so a spec the architect drafts is returned as text and another session must save it. §14 OD-A2 refused a path-limited write because "a path-scoped write cannot be stated in a worker file". That is still true of the file. It is not true of the plugin: Delphi already runs a `PreToolUse` hook for `Bash` and `WebFetch` (spec 106 §15.6, spec 098 §20.11 F2) that can answer `deny` for a call.
+
+**Rules.**
+
+1. **Three classes, by what the generated file lets the worker do.** For each host and role, the generator computes the worker's class from the file it writes, never from the role's name:
+   - **read-only:** the file permits no file-writing tool and no shell;
+   - **scoped writer:** the file permits `Write`, `Edit` or `MultiEdit` (or the host's equivalent), permits no shell, and the manifest's `write` globs hold no `@worktree` entry;
+   - **inherits:** the manifest has a `@worktree` write glob or a shell scope (spec 106 §10 A4, spec 116 §8.5 item 1), and the file has no `tools:` line.
+2. **A scoped writer is allowed only the manifest's `write` globs.**
+   - The globs are read from `agents/<role>/AGENT.md` at hook time, not from a table keyed by role.
+   - For the architect they are `specs/**`, `missions/**/specs/**` and `missions/**/research/**`; for the scout, `missions/**/research/**` and `context/domains/**`.
+   - The worker has no shell. `Bash`, `NotebookEdit` and `Agent` stay denied (§14 policy), and the Delphi tools it holds stay as they are (§3.4). It has no tool that writes outside the globs. The reach sentence stays in its file, and the host's permission prompts still apply to connector writes (§3.2, §3.6).
+3. **The enforcement is Delphi's hook, in the plugin.** The `PreToolUse` hook's matcher widens from `Bash|WebFetch` to `Bash|WebFetch|Write|Edit|MultiEdit`. For a `Write`, `Edit` or `MultiEdit` call:
+   - **No `agent_type`, or an `agent_type` that is not a Delphi scoped-writer worker:** the hook returns at once and reads nothing. The main session and every other subagent are left to the host's own permissions, as today.
+   - **A scoped-writer worker:** the hook answers `allow` (a normal decision, subject to the host's permission prompt) only when the target path, after resolving it against the hook input's `cwd` and following symbolic links, lies inside the project root, has no `.git` segment, is not a link out of the root, and matches one of the role's `write` globs. Otherwise it answers `deny` with the reason. The hook's allow never raises a permission: the host's own prompt still stands (spec 020 §8.3 is not reduced).
+   - **Fail closed:** any error, timeout, unreadable manifest or unparseable input for a scoped-writer worker is a `deny`.
+4. **Approvals are never written by this worker (GOVERNANCE §1.3 and §1.4; `specs/135` §20.3; AGENTS.md).** The architect authors specs and never approves them; the builder never edits them. For a call that targets a Markdown file, the hook computes the file as it would be after the edit and denies the call when:
+   - the frontmatter key `approved_by` is added, or its value differs from the file before the edit (a new file may carry none);
+   - the frontmatter key `status` differs from the file before the edit and the new value does not begin with `draft`; a new file's `status` must begin with `draft`;
+   - an added or changed line, anywhere in the file, begins (ignoring indentation, `>`, `**` and case) with `approved_by:`, or with `Status: approved` or `Status: ratified`.
+   The worker's file also says this in words: it writes `status: draft`, marks amendments `PROPOSED`, leaves `approved_by:` to the session that holds the operator's words, and says so when asked to write one. This check is a guard, not a proof: it cannot recognise every phrase of approval. Review (REVIEW.md) and the §20.3 rule stay in force and are not replaced. The same check applies to a Delphi-run span that starts at a tainted tier (spec 058 §24.14 E3-1 item 4).
+5. **Where the host cannot scope a path, the worker stays read-only and says so.** That is every host other than Claude Code today (Copilot, Codex and agy have no per-tool path rule that Delphi can set from a plugin). Their worker files are byte-identical to today's. The architect's worker is read-only there, and its body already tells it to say what should change instead. Add to the reach report (§6): "On <host>, the <role> worker is read-only: this host cannot limit a write to a path. It returns the text; the session saves it."
+6. **The writing variant needs a proof record bound to the executable.** The record is of the kind spec 020 amendment 020-A1 rule 1 defines, keyed by the host executable's resolved path and hash and by the hash of the generated hooks file. It is made by a probe on that executable, which checks two things: that a call made inside a subagent reaches the hook with the subagent's `agent_type`, and that a `deny` stops the call. It is refreshed in the background (at daemon start, after a change is seen, and by `delphi doctor`). The writing variant is generated for a host only when a probe has passed on a version of the host, and `SCOPED_WRITER_HOSTS` names the host and that version. **Where the record is not current for the executable in use:**
+   - the worker's `SubagentStart` context (spec 106 §11) tells it that this install is read-only for it, and it returns text as on any other host;
+   - the host's own permission prompt still stands for any write.
+   This is advice and the host's prompt, not enforcement. A writing variant on an executable whose behaviour has changed since its probe is therefore the residual risk of this amendment, and the builder reports whether the hook can also deny on `agent_id` alone.
+7. **The generated variant.** For a scoped writer on a listed host:
+   - `disallowedTools` is `Bash, NotebookEdit, Agent`, plus the Delphi tools outside `worker_tools(role)` under both server names, exactly as §14 generates them; `Edit` and `Write` leave the list;
+   - there is still no `tools:` line;
+   - the body's scope sentence becomes: "Do the task you were given, as this role. You may write only the paths your role's manifest grants: <the globs>. Run no command and edit no other file; a write outside them is refused. Write specs as `status: draft` and amendments as PROPOSED; never write an `approved_by:` line or change a spec's status to approved: only the session that holds the operator's words does. Say what you wrote, and what you did not verify (you cannot run `delphi specs compile` or lint)." followed by the reach sentence.
+8. **The drift test classifies by effective capability, not by role name.** It reads every generated worker file and every manifest, and fails when any of these is false:
+   - a file that permits a file-writing tool belongs to a role whose manifest has non-empty `write` globs, and the hook's scope for it equals those globs;
+   - a file that permits a shell belongs to a role with a shell scope or `@worktree` write globs, and has no `tools:` line;
+   - no scoped writer's globs include a `@worktree` entry, `.git`, `AGENTS.md`, `GOVERNANCE.md`, `agents/**`, `memory/**`, `crates/**` or `.claude/**`;
+   - no role other than the architect has a glob that reaches `specs/**` or `missions/**/specs/**` in a file that permits writes;
+   - every host not listed in `SCOPED_WRITER_HOSTS` has the byte-identical read-only file it has today;
+   - the hook's matcher in the generated hooks file covers `Write`, `Edit` and `MultiEdit` whenever any generated file permits one of them.
+   No assertion in this test names a role.
+
+**Acceptance criteria.**
+- **AC-A2-1:** on a listed Claude Code host, the architect's file has no `tools:` line and a `disallowedTools` line that starts `Bash, NotebookEdit, Agent` and does not contain `Edit` or `Write`; on every other host, and on Claude Code before the host is listed, the file is byte-identical to today's.
+- **AC-A2-2:** the hook, for a call with `agent_type` of the architect's worker, allows a `Write` of `specs/999-x.md` and `missions/m1/research/n.md`, and denies `src/x.rs`, `../outside.md`, `specs/../AGENTS.md`, `.git/config`, a path through a link that leaves the root, and a path outside the project root.
+- **AC-A2-3:** the same hook returns at once, with no file read, for a call without `agent_type` and for a builder, writer, investigator or unknown `agent_type`.
+- **AC-A2-4:** a `Write` or `Edit` that adds `approved_by:` to a spec, changes an existing `approved_by`, changes `status:` to a value that does not begin `draft`, or adds a line `Status: approved`, is denied; a new spec with `status: draft` and an amendment marked PROPOSED are allowed.
+- **AC-A2-5:** a hook error, a timeout and an unreadable manifest each deny a scoped writer's call.
+- **AC-A2-6:** the drift test of rule 8 passes on `main`, and fails when a test fixture adds `Write` to the strategist's file, adds a worktree glob to the architect's manifest, or removes `Write` from the hook's matcher.
+- **AC-A2-7:** the scout's writes of `missions/**/research/**` and `context/domains/**` are allowed by the hook and any other path is denied; its other tools are unchanged.
+- **AC-A2-8:** *live, operator-run, not claimed met until run:* on a real `claude`, a call made inside the architect's worker reaches the hook with the worker's `agent_type`; an out-of-scope write is stopped by the `deny`; an in-scope write reaches the host's own permission prompt.
+- **AC-A2-9:** the reach report shows "read-only: this host cannot limit a write to a path" for the architect's worker on Copilot, Codex and agy.
+- **AC-A2-10:** the proof record is keyed by the executable's hash and the hooks file's hash; changing either makes it not current, and the worker's `SubagentStart` context then says the install is read-only for it.
+
+**Slices (one per pull request; estimate 11 to 13 hours).**
+- **A2-S1** (1 to 2 h): the live probe of AC-A2-8 and the proof record, with `SCOPED_WRITER_HOSTS` left empty; the finding goes in the tracker. If `agent_type` is absent from the hook's input, nothing else here is built and the operator is told.
+- **A2-S2** (3 to 4 h): the effective-capability classification, the variant generator and the drift test (rules 1, 6, 7, 8; AC-A2-1, AC-A2-6, AC-A2-10).
+- **A2-S3** (4 to 5 h): the hook's scope and approval guard (rules 3 and 4; AC-A2-2 to AC-A2-5, AC-A2-7).
+- **A2-S4** (1 to 2 h): the reach report line, the `ecosystem/README.md` sentence and the pointers of the other specs; listing Claude Code in `SCOPED_WRITER_HOSTS` only after AC-A2-8 has been run.
+
+**What this does not change.** Nothing here gives any worker a shell, a network write or a Delphi tool it does not hold. The builder, writer and investigator files and their rules are unchanged. A worker does not save to a worktree: the architect works in the session's own working tree, and the session reviews, runs the checks and commits. GOVERNANCE §1.3 and §1.4 and `specs/135` §20.3 are not amended.
+
+**Not verified.** That a `PreToolUse` input carries `agent_type` inside a subagent (A2-S1 settles it); that `MultiEdit` is a tool on every supported `claude` version (the matcher lists it harmlessly); that a connector's own write tools are stopped by anything other than the host's prompts (unchanged from §3.6).

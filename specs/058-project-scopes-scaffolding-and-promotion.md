@@ -944,39 +944,54 @@ The paste is the only way they reach an agent today. Removing it from every span
 
 **Unchanged:** R3, R5, R6, R7, §24.9 and §24.10 still hold. AC-A12-n tests for R4 and P0-1 follow these rules instead.
 
-### 24.14 Erratum 058-A12-E3 (PROPOSED): the card follows the child's scope; a note never enters the child's prompt; claude's zero-tool check runs at launch (2026-12-15)
+### 24.14 Erratum 058-A12-E3 (PROPOSED): the card follows the child's effective scope; the reader's note is display only; claude's zero-tool mode is checked before the prompt (2026-12-15)
 
-**Status: proposed. Not approved.** It changes authority (OD-4's criterion, P0-2(b), P0-3(a)), so it needs the cross-family red-team read and the operator's own approval before anything here is built. The 2026-12-15 choices below were made by the coordinating agent on the architect's recommendations while the operator was unavailable. They are not the operator's words, and the operator may overrule any of them.
+**Status: proposed. Not approved.** It changes authority (OD-4's criterion, P0-2(b), P0-3(a)). It needs the cross-family red-team read before approval. The first drafts of this erratum and of the amendments it relies on (009-A3, 020-A1, 062-A2, 143-C2) were read by the red-team on 2026-12-15, and its findings are taken below. **This revision has not been re-read, and a re-read is required.** Nothing here may be built before the operator approves it.
 
-**What the build of A12-S5 found.** Parts 1 and 2 built §24.10 item 1's criterion, and the handoff listed four places where the text and the build disagree. Each is settled below. No design beyond these is changed.
+**Who decided what.** One point, E3-1 item 4 (the architect's spec drafts), was decided by the operator on 2026-12-15, verbatim: "go with [the architect] on this one". Every other choice below was made by the coordinating agent on the architect's recommendations while the operator was unavailable. They are not the operator's words, and the operator may overrule any of them.
 
-**E3-1. OD-4's example is corrected; its criterion stands (replaces the example in §24.10 item 1).**
-1. The criterion is unchanged: a dispatch from a turn that read below the acting threshold needs approval only when the child's scope reaches past what a tainted span may already do, that is, shell, a worktree write, a host-run file or an outbound action (charter §4.3; spec 145).
-2. The example was wrong. Research followed by a draft by the `writer` does need a card, because the `writer` writes to the worktree. Replace "removes the approval from research, review and drafting" with: approval is removed from research and review, and from any child whose only writes are taint-marked local notes and drafts. A child that writes to the worktree gets a card.
-3. **Scope by role** (the card follows the scope the code checks, not the role's name):
-   - read-only children (research, review, validation) and children whose only writes are taint-marked notes: no card;
-   - the `writer`, the `builder`, and any child with a worktree write, a shell command, a host-run file or an outbound action: a card;
-   - the `architect`: a card only when its scope for that dispatch includes a worktree write. Read-only, or notes and drafts only: no card.
-4. **The builder verifies the scope table in code before the slice is built** (the role scopes read by `harness_decide` and the dispatch plan), and this erratum is corrected to copy it if the code differs. This erratum does not read the code.
-5. The forecast of P1-1(c) (fewer than 1 in 5 dispatches need approval) is **untested** and probably low for draft work. The tripwire stands: more than 1 in 5 is reported. The strategist re-forecasts once A12-S5 has run on real chats.
+**What the build of A12-S5 found.** Parts 1 and 2 built §24.10 item 1's criterion. The handoff and the red-team's read left seven corrections. Each is settled below. None takes a capability away from what `main` has, and none adds a step to what the operator does today, except where an item says so.
 
-**E3-2. The reader's note does not enter the child's prompt (replaces §24.8 P0-2(b)'s "shown fenced and labelled untrusted").**
-1. A dispatch from a turn that read below the acting threshold carries three things into the child's prompt: the operator's own verbatim words, the objective as the operator approved it, and Delphi-written pointers.
-2. The orchestrator's or reader's note is shown to the operator on the card, fenced and labelled untrusted, and **is never put into the child's prompt** in any form (no text, no quotation, no fence).
-3. If the operator wants part of the note used, they edit it into the objective. The objective after the edit is the operator's text (§24.8 P0-2(c)).
-4. This closes the red-team's finding that a note reached an `L5` child after a yes. The built behaviour passes the note on, so a code change is needed. It belongs to A12-S5 part 3 or 4.
-5. Test: a dispatch approved by yes, whose note contains a marker string, starts a child whose prompt does not contain the marker. The same holds after an edit that removes the marker.
+**E3-1. OD-4's example is corrected; its criterion stands, read by effective capability (replaces the example in §24.10 item 1).**
+1. The criterion is unchanged: a dispatch from a turn that read below the acting threshold needs approval only when the child's scope reaches past what a tainted span may already do (charter §4.3; spec 145).
+2. **The card follows the child's effective scope, never the role's name.** Delphi computes the scope from what the child's launch will hold: the tools it is offered, the write globs it is given, and the tier it starts at. A role that is given a shell, a worktree write, a host-run file or an outbound action needs a card whatever it is called. A role that is given none of them needs none.
+3. The example was wrong. Research followed by a draft by the `writer` does need a card, because the `writer` writes to the worktree. Replace "removes the approval from research, review and drafting" with: approval is removed from research and review, and from any child whose only writes are taint-marked local notes and drafts.
+4. **The architect's spec drafts need no card.** *Decided by the operator, 2026-12-15, verbatim: "go with [the architect] on this one".* A dispatch to the `architect` after a below-threshold read starts without a card when all of these hold:
+   - the child starts at the tier the orchestrator's turn read, never higher (P0-2(d));
+   - it holds no shell, no worktree write, no host-run file and no outbound action;
+   - its writes go only to the manifest's write globs (`specs/**`, `missions/**/specs/**`, `missions/**/research/**`) and are taint-marked, as every durable write after an untrusted read is;
+   - every spec it writes carries `status: draft`, and amendments are marked PROPOSED;
+   - it writes no `approved_by:` line and changes no existing `approved_by` or status to approved. Delphi checks this for every write a tainted-start span makes to a Markdown file under those globs, by the same rules as spec 126 §15 rule 4, and refuses a write that breaks it.
+   The operator-only rule for approval records (`specs/135` §20.3, GOVERNANCE §1.3, AGENTS.md), the cross-family red-team read every spec needs before approval, and the operator's own approval all stand. The residual risk is stated, not removed: a draft written from untrusted text reaches the operator without a card, and only that review and approval stand between it and an approved spec.
+5. If the architect's dispatch would start at the operator's trust (an approval raising it), or holds anything excluded in item 4, it needs a card as item 2 says.
+6. The forecast of P1-1(c) (fewer than 1 in 5 dispatches need approval) is **untested** and may be low for work that writes to the worktree. The tripwire stands: more than 1 in 5 is reported. The strategist re-forecasts once A12-S5 has run on real chats.
+7. **The builder verifies the scope computation in code before the slice is built** (the role scopes read by `harness_decide` and the dispatch plan). This erratum is corrected to copy it if the code differs. This erratum does not read the code.
 
-**E3-3. Claude's zero-tool mode is checked at every launch (replaces §24.8 P0-3(a)'s "covered by a canary test" for `claude`).**
-1. `claude` has no per-install canary probe, and none is added. Its talk-only turn is trusted by three checks on every launch:
-   - the command line is built by one function, and a test asserts it is exactly the set of §24.8 P0-3(a) (built-in tools empty, an empty strict MCP configuration, no hooks or setting sources, no session persistence, an empty temporary folder outside any repository);
-   - **launch-time check:** Delphi reads the process's first stream event. If it lists any tool or any MCP server, Delphi kills the process, discards the turn, and the turn runs on pointers (§24.9 item 2). Whether the event lists its tools is to be confirmed against the pinned `claude` version before the check is built; if it does not, this paragraph is amended before the slice is built, not worked around;
-   - **version floor:** a `claude` version newer than the last one the tests ran against is not trusted for talk-only until the test passes against it. It runs on pointers meanwhile.
-2. A refusal here is not an error shown in chat: the turn runs on pointers and the "context used" line says so (§24.10 item 5; AC-8).
-3. `codex`, `copilot` and `agy` are unchanged (§24.9 item 3): pointers until a canary proves a zero-tool mode. There is no `delphi doctor` probe for `claude`.
+**E3-2. The reader's note is display data; it never enters the child's payload (replaces §24.8 P0-2(b)'s "shown fenced and labelled untrusted").**
+1. A dispatch is two separate structures:
+   - **Display:** the reader's note, the readable source names (OD-5), the tiers and the child's scope. They are shown to the operator and to nobody else.
+   - **Payload:** the operator's own verbatim words, the objective as the operator approved it, and Delphi-written pointer ids. Only the payload is ever put into a child's launch.
+2. No field of the display structure may be serialised into a child's prompt, objective, pointers, environment or files. The two are different types, and a test asserts that the payload builder cannot take a display field.
+3. The objective is the operator's. The orchestrator's draft of it is built from the operator's own words and the pointers, and **not from the reader's note**. The reader's process returns its note and pointer ids only.
+4. An operator who wants the reader's text used may choose "use this in the objective" on the card (the terminal's edit action does the same). The text then sits, in full, in the editable objective field and becomes the operator's text when they approve it. No extra card is needed: the operator is already on the card.
+5. The child reads the pointed sources itself (R5), and its reads taint it when they happen.
+6. Test: a dispatch approved by yes, whose note contains a marker string, starts a child whose launch contains no copy of the marker, in prompt, objective, pointers, environment or files; the same holds when the marker was in a pointer's source text; it holds after an edit that removes the marker; and after "use this in the objective" the marker is present exactly as the operator saw it.
 
-**E3-4. Routing for the talk-only caller** follows spec 143 amendment 143-C2: a keyed API endpoint is chosen first; a harness serves the turn only when none is eligible, and then only under E3-3.
+**E3-3. Claude's zero-tool mode is checked before the prompt is sent, on a pinned executable (replaces §24.8 P0-3(a)'s "covered by a canary test" for `claude`, and the first draft of this item).**
+1. **One command line.** The talk-only command is built by one function. A test asserts that it is exactly the set of §24.8 P0-3(a): built-in tools empty, an empty strict MCP configuration, no hooks or setting sources, no session persistence, an empty temporary folder outside any repository.
+2. **A pinned executable.** Delphi resolves the `claude` executable to a path and takes its hash. It launches that exact path, and compares the hash again immediately before it starts the process. A difference refuses the launch (the turn runs on pointers).
+3. **A proof record for the zero-tool mode.** It is the record type of spec 020 amendment 020-A1 (rule 1), keyed by the executable's path and hash and by the hash of the command line. It is made by a probe that starts the process the talk-only way with a harmless prompt and requires that its first (init) event list no tool and no MCP server. It is refreshed in the background (at daemon start, after a change is seen, and by `delphi doctor`), never on the turn's own path.
+4. **The check comes before the prompt.** Delphi starts the process in its stream-JSON input mode and reads its init event first. It writes the operator's prompt only after that event lists no tool and no MCP server. Any tool or server killed the process, and the turn runs on pointers.
+   - **Builder verifies:** whether the pinned version emits its init event before it has received a first user message. If it does not, item 4 does not apply to that version, and the turn runs only when the proof record of item 3 is current for the executable about to start, and on pointers otherwise.
+5. A refusal in any of these checks is never an error in chat. The turn runs on pointers, and the "context used" line says so (§24.10 item 5; AC-8).
+6. `codex`, `copilot` and `agy` are unchanged (§24.9 item 3): pointers until a canary proves a zero-tool mode. `delphi doctor` shows the proof state of `claude` and nothing else here is operator-visible.
 
-**Slices.** This erratum adds no slice. The changes land in A12-S5 parts 3 and 4: E3-1 is the card table and a test per row, E3-2 is the code change and test above, and E3-3 is the launch check and test. Added work is about 2 to 3 hours.
+**E3-4. Routing for the talk-only caller** follows spec 143 amendment 143-C2: eligibility first, then a keyed API endpoint, then a harness.
+
+**E3-5. The operator's edit to an objective is kept under its own key (new).** An edit to a dispatch's objective is stored under `(session or mission id, dispatch id, payload hash)`, never under the payload hash alone, and is discarded when the dispatch resolves or expires. Test: two missions with an identical payload hash, an edit on one is not applied to the other.
+
+**E3-6. A verbatim yes binds to the card that was shown (new; applies to the words form of R5).** The operator's turn carries the id of the card pending when the turn was composed or sent, stamped by Delphi and invisible to the operator. The yes approves that card and no other. If the pending card has changed, the yes is not applied, the line "waiting for your OK to dispatch <role>" (§24.10 item 4) shows the new card, and the operator answers again. The app's button and the terminal's `Proceed? [Y/n]` already bind to the card they show. Test: a yes composed against card X, processed after card Y replaced it, approves neither and re-asks.
+
+**Slices.** This erratum adds no slice. The work lands in A12-S5 parts 3 and 4: E3-1 and E3-5 and E3-6 in part 3 with the card, E3-2 in part 3 or 4, and E3-3 with the carrier work. The added estimate is 4 to 6 hours.
 
 **Unchanged:** R3, R5, R6, R7, §24.9, §24.10 (except as E3-1 corrects), §24.13 (E2).

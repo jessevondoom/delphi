@@ -162,13 +162,13 @@
       "level": 2,
       "line": 411,
       "number": "11",
-      "title": "Amendment 143-C2 (PROPOSED): the talk-only turn is a single-call caller; a keyed API endpoint serves it first (2026-12-15)"
+      "title": "Amendment 143-C2 (PROPOSED): the talk-only turn is a single-call caller; eligibility is decided first, then a keyed API endpoint, then a harness (2026-12-15)"
     }
   ],
   "schema_version": 1,
   "source": {
     "path": "specs/143-a-single-turn-harness-bridge-one-prompt-one-answer-through-an-allowed-harness.md",
-    "sha256": "49e7c6aea32ad93b8a7c6c5dd0c720bfd8fdc06ae12bd31f6b3024bbc3e989ef"
+    "sha256": "5e41faedb5b46f265d924feab9b3770267aee926c9d3783d249a5c7f2d574d19"
   },
   "source_status_at_hash": {
     "line": {
@@ -181,7 +181,7 @@
       },
       "text": "status: approved   # by the operator, 2026-11-25: \"approve 139–143 as recommended, waive §1.3\". The words are the operator's, as relayed by the coordinating session to the architect agent that wrote this line; the approval takes effect when the operator merges the pull request that carries it. \"As recommended\" settles every open decision of section 8 at its recommended value. \"waive §1.3\" is the operator's own waiver of the review GOVERNANCE §1.3 asks for, and it is needed: no independent review of this text exists. Council t_0002 read the first draft, and its red-team seat (the one seat of a second family) gave no readable final critique; Panel t_0004 read the text whole, with a red-team seat, on one model family only, the family that wrote the spec, so it does not count as an independent review and cannot be cited in reviewed_by. The findings of both, and of the Panel's recheck, are applied (section 9)."
     },
-    "sha256": "49e7c6aea32ad93b8a7c6c5dd0c720bfd8fdc06ae12bd31f6b3024bbc3e989ef",
+    "sha256": "5e41faedb5b46f265d924feab9b3770267aee926c9d3783d249a5c7f2d574d19",
     "word": "approved"
   },
   "spec": {

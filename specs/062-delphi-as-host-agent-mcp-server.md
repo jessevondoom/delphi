@@ -216,11 +216,11 @@ Total about 20 to 28 hours.
 
 ### 6.6 Amendment 062-A2 (PROPOSED): the refusal of an ordinary span at `L1` or lower narrows to carriers without a proven hook (2026-12-15)
 
-**Status: proposed. Not approved.** It changes authority and needs the cross-family red-team read and the operator's approval. It follows spec 058 §24.13 (erratum 058-A12-E2), rule 2, with specs 009 (009-A3) and 020 (020-A1).
+**Status: proposed. Not approved.** It changes authority and needs the cross-family red-team read and the operator's approval. It follows spec 058 §24.13 (erratum 058-A12-E2), rule 2, with specs 009 (009-A3) and 020 (020-A1). The first draft was read by the red-team on 2026-12-15, and its findings are taken here. **This revision has not been re-read, and a re-read is required.**
 
 **What changes.** The 2026-11-01 amendment under "Harness seats" ends: "and an ordinary span at `L1` or lower is still refused." That clause is replaced by:
 
-1. **An ordinary span at `L1` or lower** is refused only where Delphi has no proven `PreToolUse` hook for its carrier, or the text reaches it by a path that bypasses Delphi's tools and hook (specs 009 §7B and 020 §11). Where the hook is proven, the span runs: Delphi's own tools taint it under spec 145, and the hook gates its native tools at the lowered ceiling.
+1. **An ordinary span at `L1` or lower** is refused only where the hook of its carrier is not proven (spec 020 amendment 020-A1 rule 1: a record bound to the executable and the hook's configuration, and current), or where the text reaches it by a path that bypasses Delphi's tools and hook. Where the hook is proven, the span runs: Delphi's own tools taint it under spec 145, the hook gates its native tools at the lowered ceiling, and grants are revoked at the taint (020-A1 rule 3).
 2. **A host-raised span is unchanged.** It runs with no native tools, no claude.ai connectors and no auto-approval, offered only the read-only tools above. Its ceiling stays `L0`, the answer stays untrusted, and the read-only narrowing of §6.3 and the 2026-11-21 notes (no `record_change`, `raise_decision`, `request_research` for a read-only span or a span at `federated_peer` or lower) stand. The hook's gating is never a way to widen what a host-raised span may do.
 3. This amendment widens nothing for a host session. Spec 058 §24.9 item 1 still holds: a host session's permissions are the host's.
 

@@ -138,7 +138,7 @@
   "schema_version": 1,
   "source": {
     "path": "specs/116-memory-that-grows-a-provisional-tier-findings-consolidation-and-a-larger-start-context.md",
-    "sha256": "529d3dfe7608b6d366bf9c2a72fdeac579fe636404fdc150ee1199e60786cd4c"
+    "sha256": "73df2ec9099866fbc74089c620ebc8061faa8c9251c10fdd852cce215e6e2ff2"
   },
   "source_status_at_hash": {
     "line": {
@@ -151,7 +151,7 @@
       },
       "text": "status: approved   # by the operator, 2026-11-14, in a host session: \"116: on by default, and empower the investigator however you can\". Section 8 was rewritten after those words; the operator has not read the new text. Section 14 (2026-11-16) is an amendment written from the operator's words of that day; it takes effect when the operator merges its pull request."
     },
-    "sha256": "529d3dfe7608b6d366bf9c2a72fdeac579fe636404fdc150ee1199e60786cd4c",
+    "sha256": "73df2ec9099866fbc74089c620ebc8061faa8c9251c10fdd852cce215e6e2ff2",
     "word": "approved"
   },
   "spec": {

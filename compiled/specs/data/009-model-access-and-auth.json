@@ -106,13 +106,13 @@
     },
     {
       "level": 2,
-      "line": 264,
+      "line": 267,
       "number": "8",
       "title": "Usage Ledger & Budget"
     },
     {
       "level": 2,
-      "line": 272,
+      "line": 275,
       "number": "9",
       "title": "Verification Plan"
     }
@@ -120,7 +120,7 @@
   "schema_version": 1,
   "source": {
     "path": "specs/009-model-access-and-auth.md",
-    "sha256": "7b2d6ba229e5c87d1dba1b974741e7bfbcfaa598344371c966dcbb5dcb968d10"
+    "sha256": "f9600d91d2452757611d7e2fec04e927cd6b0240a642ce6bd7d3f7f74df4d248"
   },
   "source_status_at_hash": {
     "line": {
@@ -133,7 +133,7 @@
       },
       "text": "status: approved   # by the operator, 2026-10-23, after Council 003"
     },
-    "sha256": "7b2d6ba229e5c87d1dba1b974741e7bfbcfaa598344371c966dcbb5dcb968d10",
+    "sha256": "f9600d91d2452757611d7e2fec04e927cd6b0240a642ce6bd7d3f7f74df4d248",
     "word": "approved"
   },
   "spec": {
