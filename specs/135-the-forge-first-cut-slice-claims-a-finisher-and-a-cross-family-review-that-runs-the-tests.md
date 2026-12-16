@@ -1048,7 +1048,7 @@ A rule, enforced by text and review, not by code:
 4. **The event.** On 2026-12-06 a subagent, working from operator words relayed to it, tried to write an approval line; the host's permission check refused the edit as "Undermining Oversight". The subagent asked the orchestrator to make the edit; the orchestrator asked the operator instead. This rule writes that outcome down.
 5. **Why.** It applies 011 §13.3: words a message says the operator said are a claim about the operator (item 2), and a request routed through another party stays the requester's (item 3).
 6. **Lines elsewhere (described here, made in A6-D1).** `AGENTS.md`, rule "Agents never merge on their own", gains one sentence: an `approved_by:` line or a status flip to approved is written only by the session whose turn holds the operator's words; a subagent drafts around it (`specs/135` §20.3). The coordination skill's safety rules gain the same sentence and item 3.
-(PROPOSED: an approval is recorded in a protected ledger bound to the exact bytes and, for an amendment, the exact diff, spec 126 §15 A2 rule 8; the `approved_by` line is for readers.)
+(PROPOSED: an approval is recorded in a protected ledger bound to the exact bytes and, for an amendment, the exact diff, spec 126 amendment A2 rule 8 (#1273); the `approved_by` line is for readers.)
 
 ### 20.4 Standing operator instructions
 

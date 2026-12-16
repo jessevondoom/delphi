@@ -788,6 +788,12 @@ None open. The operator answered on 2026-12-04, verbatim: "1. yes please. 2. 2. 
 - **AC-3.** Retrieval that times out or fails yields a turn with no passages and a notice, never a refusal or a delay past the deadline.
 - **AC-4.** The orchestrator's talk-only turn receives an `L0` passage as labelled data, runs with no tools, and is not refused. A harness offered any tool is still refused at `L1` or lower.
 - **AC-5.** A dispatch from an orchestrator turn that read `L0` text waits for approval in any of the three forms of R5 (app card, `Proceed? [Y/n]` at a terminal, the operator's attended words naming it). A piped answer, a relayed message or a model's text approves nothing. The child starts only on yes, at the operator's trust, and on no nothing starts. A dispatch from a turn that read no `L0` text starts as today.
+- **AC-A12-5b.** A child launched from a below-threshold turn receives exactly the approved objective and the pointer ids, and nothing else from the turn.
+  - A marker string in the reader's note, or in a source's text, appears in the card's display block under "shown to you, not sent to the child", and in no part of the launch (prompt, objective, pointers, environment, files).
+  - After "use this in the objective" and an approval bound by E3-6, the marker is present exactly as shown.
+  - After an edit that removes it, the marker is absent.
+  - An adoption whose edit hash or plan hash does not match is refused, and nothing starts.
+- **AC-A12-5c.** E3-6 item 8's cases pass in the app and in `delphi chat`.
 - **AC-6.** After a turn that read `L0` text, the next acting turn launches, and receives that turn only as quoted data or a pointer. Tests cover a read followed by the next turn, app and CLI, and a reconnect.
 - **AC-7.** No silent cut anywhere: every budget prints what it left out.
 
@@ -832,8 +838,8 @@ S1 ships alone first. S3 depends on S2. S5 depends on S3 and S4.
 
 **P0-2. The dispatch objective carries taint, and there is a gap at `L1`.**
 - (a) Every trigger in R5, AC-4 and AC-5 that says "read `L0`" now reads "read anything below the acting threshold".
-- (b) A dispatch from a turn below the threshold separates the operator's own verbatim words, which are trusted, from the orchestrator's note, which is shown fenced and labelled untrusted.
-- (c) The approval in any form of R5 shows the exact objective the child will receive, the child's capability scope (read-only, or worktree write and shell), and the Delphi-written ids of the below-threshold sources that turn read. The operator may edit the objective before approving.
+- (b) A dispatch from a turn below the threshold carries, **in its payload**, only the operator's own verbatim words, the Delphi-built objective, and the Delphi-written ids of the below-threshold sources the turn read (E3-2). The orchestrator's or reader's note is **display only**. The card shows it separately, labelled "shown to you, not sent to the child", and it enters the payload only when the operator adopts it in an edit bound by E3-6.
+- (c) The approval in any form of R5 shows the exact objective the child will receive (the payload, character for character), the child's capability scope from the evaluated plan (E3-1), and the pointer ids. The operator may edit the objective before approving, and the edit is bound to the rendered plan and consumed with the answer (E3-5, E3-6).
 - (d) The child's durable writes carry the computed tier of what it read, as today (charter §4.3). Approval raises the trust of the dispatch, not of the child's outputs.
 
 **P0-3. "Toolless" must be enforced, not assumed.**
@@ -944,81 +950,274 @@ The paste is the only way they reach an agent today. Removing it from every span
 
 **Unchanged:** R3, R5, R6, R7, §24.9 and §24.10 still hold. AC-A12-n tests for R4 and P0-1 follow these rules instead.
 
-### 24.14 Erratum 058-A12-E3 (PROPOSED): the card follows the grants a child would hold; the reader's note is display only; claude's zero-tool mode is checked before sensitive input; a stale or replaced card cannot be approved (2026-12-15)
+### 24.14 Erratum 058-A12-E3 (PROPOSED, v5): one plan object and one launcher; the reader's note is display only; the talk-only process is isolated by the operating system and validated before input; an answer is accepted only from an authenticated client with input-origin evidence, bound to the rendered plan, and consumed once (2026-12-16)
 
-**Status: proposed. Not approved.** It changes authority (OD-4's criterion, P0-2(b), P0-3(a), R5's approval forms). It needs the cross-family red-team read before approval. The red-team read the first, second and third drafts, and its findings are taken below. **This revision (v4) has not been re-read, and a re-read is required.** Nothing here may be built before the operator approves it.
+**Status: proposed. Not approved.** It changes authority (OD-4's criterion, P0-2(b) and (c), P0-3(a), R5's approval forms, spec 020 amendment A1 rule 4 (#1272), spec 126 amendment A2 rules 4 and 8 (#1273)). It needs a fresh cross-family red-team read of this head and the operator's own approval. §24.15 (E4, approved 2026-12-16) depends on E3-1, E3-2, E3-3 and E3-6. This revision keeps the item numbers E4 cites, and E4's text is not changed.
 
-**Who decided what.** One point, E3-1 item 4 (the architect's spec drafts), was decided by the operator on 2026-12-15, verbatim: "go with [the architect] on this one". The conditions that narrow it are the architect's, taken from the red-team's findings, and the operator has not seen them. Every other choice below was made by the coordinating agent on the architect's recommendations while the operator was unavailable. They are not the operator's words, and the operator may overrule any of them.
+**Review record.**
+- *Historical reads (closed).* The red-team read drafts 1 to 3 of this erratum, and those findings were taken in v4. The red-team then re-read v4 on #1260 (head 39122b0) and returned **HOLD**: five P0s, two P1s and one P2, as recorded on #1260. That read judged v4 and does not judge this text.
+- *Owed.* A fresh cross-family red-team read of the v5 head, covering this section, spec 020 amendment A1 v5 (#1272) and spec 126 amendment A2 v5 (#1273) together. No slice below starts before that read and the operator's approval.
 
-**The constraint these items keep.** None of them takes a capability away from what `main` has, and none adds a step to what the operator does on `main`, and no gate is weakened to get that. Where a proof or check cannot be made, the turn or span runs as `main` runs it (refused, or on pointers). Parity for a turn that `main` does not have (the `claude` talk-only turn) is **not proven** until the builder has verified it; E3-3 says what is verified.
+**Who decided what.**
+- E3-1 item 4 (the architect's spec drafts) was decided by the operator on 2026-12-15: "go with [the architect] on this one". Its conditions, and the rule that it stays off until its prerequisites are built (item 4), are the architect's.
+- Choices recorded as following the operator's standing words of 2026-12-16 ("choose the lower friction / higher capability options for any outstanding choices") are marked *(standing words)*.
+- Three choices were left to the operator (OD-E3-1 to OD-E3-3, at the end). Each is recorded there at its recommended option, applied under the standing words.
 
-**E3-1. The card follows the grants of one evaluated launch plan, and the child is launched from that plan (replaces the example and the test in §24.10 item 1).**
-1. The criterion is unchanged: a dispatch from a turn that read below the acting threshold needs approval only when the child's scope reaches past what a tainted span may already do (charter §4.3; spec 145).
-2. **One evaluated plan.** The function that builds a child's launch produces a **plan object**, once: the role, the tier the child starts at, the exact native tools, the exact Delphi tools, delegation (`dispatch_agent`, `spawn_agent_pack`), timers, privileged settings, connectors, auto-approval, host-run files, outbound network, every write glob, the environment and the command line. The plan's **grant set** is derived from the plan object and from nothing else. The card shows the grant set, and a hash of the plan is part of the card.
-3. **The same explicit check on both paths.** A plan needs no card only when every grant in it is on this closed list:
-   - Delphi's read tools and capture tools (`worker_tools` for the role);
-   - taint-marked local notes and drafts under the role's manifest globs, which never overlap the governed globs of spec 126 §15 A2 rule 7;
-   - for the `architect` only, `propose_spec` (spec 126 §15 A2), as item 4 narrows.
-   Any other grant (a shell, a worktree write, a host-run file, an outbound action, timers, delegation, privileged settings, a connector, auto-approval) needs a card, whatever the role is called. The check runs on the plan object on the no-card path exactly as on the card path, so a no-card launch is never checked less than a card launch. Research and review dispatches (scout, red-team, strategist, validator, advocate) hold only the first two entries and so need no card.
-4. **The architect's spec drafts need no card, and only those.** *Decided by the operator, 2026-12-15, verbatim: "go with [the architect] on this one".* This is not a general exception for governed writes. A dispatch to the `architect` after a below-threshold read starts without a card only when all of these hold:
-   - its plan's grant set is exactly the first two entries of item 3, plus `propose_spec`;
-   - the plan's capability for `propose_spec` is bound to this invocation, workspace, project and mission (spec 126 §15 A2 rule 4);
-   - `propose_spec` writes only what spec 126 §15 A2 rules 5 to 7 allow: a new file with the exact parsed status `draft`, created and never replaced, or a staged amendment or revision, never an edit to an existing file;
-   - everything it writes is recorded as `external_untrusted` in daemon-owned storage before it is published (spec 126 §15 A2 rule 9).
-   The operator-only rule for approval records (`specs/135` §20.3, GOVERNANCE §1.3 and §1.4, AGENTS.md), the cross-family red-team read every spec needs before approval, and the operator's own approval all stand. The residual risk is stated, not removed: a draft written from untrusted text reaches the operator without a card, and only that review and approval stand between it and an approved spec.
-5. **Launched from the plan as evaluated, never resolved again.** When no card is needed, and after a yes when one is, Delphi launches the child **from the plan object that was evaluated and, on the card path, hashed into the card**. The launcher takes that object and no other input about tools, tiers or grants: it does not look up the role, the tools or the grants in any table after the evaluation. A card computed for the tier the child will start at **if the operator says yes** shows the powers that tier restores (timers, delegation, privileged settings and the rest); after the yes the child is launched from that same plan. If the plan cannot be launched as evaluated (a tool is missing, a host has changed), the dispatch fails with a visible line and a new card, and the plan is never rebuilt from tables.
-6. The forecast of P1-1(c) (fewer than 1 in 5 dispatches need approval) is **untested** and may be low for work that writes to the worktree. The tripwire stands: more than 1 in 5 is reported. The strategist re-forecasts once A12-S5 has run on real chats.
-7. **Tests:** a no-card plan holding any grant outside the list of item 3 is carded; a table or role change made after the evaluation does not change the grants of the child that is launched; a launch that cannot proceed as evaluated shows a line and re-cards; a research dispatch and a review dispatch start with no card and no click; the `architect`'s plan with `propose_spec` and nothing else starts with no card, and one with a shell or a worktree write is carded.
-8. **The builder verifies the grant computation in code before the slice is built** (the role scopes read by `harness_decide`, the dispatch plan and the launch builders). This erratum is corrected to copy it if the code differs. This erratum does not read the code.
+**The constraint these items keep.**
+- None takes a capability that `main` has, adds a required terminal step on the default path, or weakens a gate to avoid one.
+- Where a proof cannot be made, the turn runs as `main` does, or the answer moves to the authenticated card action in the app (one click). An origin that cannot be proved does not by itself disable a path.
 
-**E3-2. The reader's note is display data; it never enters the child's payload (replaces §24.8 P0-2(b)'s "shown fenced and labelled untrusted").**
-1. A dispatch is two separate structures:
-   - **Display:** the reader's note, the readable source names (OD-5), the tiers and the grant set. They are shown to the operator and to nobody else.
-   - **Payload:** the operator's own verbatim words, the objective as approved, Delphi-written pointer ids, and the role. Only the payload is ever put into a child's launch.
-2. No field of the display structure may be serialised into a child's prompt, objective, pointers, environment or files. The two are different types, and a test asserts that the payload builder cannot take a display field.
-3. **What the reader returns.** The talk-only reader returns a note, pointer ids and **one constrained `role` field**: a value from Delphi's closed list of servable roles, checked against Delphi's role table. The role field is a suggestion. Delphi computes the grant set from its own role table, never from anything the reader wrote. A `role` outside the list, or any other free text in that field, drops the dispatch to "no role chosen" and asks the orchestrator. The objective is the orchestrator's draft, built from the operator's own words and the pointers, and not from the reader's note.
-4. An operator who wants the reader's text used may choose "use this in the objective" on the card (the terminal's edit action does the same). The text then sits, in full, in the editable objective field and becomes the operator's text when they approve it. **This step is never required for an ordinary dispatch.** A dispatch approved or started without it carries the orchestrator's objective as shown.
-5. The child reads the pointed sources itself (R5), and its reads taint it when they happen.
-6. **Tests:**
-   - a dispatch whose note contains a marker string starts a child whose launch contains no copy of the marker, in prompt, objective, pointers, environment or files; the same holds when the marker was in a source's text, and after an edit that removes the marker;
-   - after "use this in the objective" the marker is present exactly as the operator saw it;
-   - a reader turn that returns `role: scout`, then `role: red-team`, each with pointer ids, produces a dispatch that starts with no card and no click, as E3-1 item 3 allows;
-   - a reader turn that returns a role not in the list, or free text, in the field produces no dispatch.
+**Order (normative).** The contracts come before the work that consumes them:
+1. E3-S1, the plan object and launcher;
+2. E3-S2, the input contract;
+3. E3-S3, the reader contract;
+4. then A12-S5 part 2 (#1259, reworked onto E3-S2 and E3-S3) and parts 3 and 4;
+5. then E4-S1 onward.
 
-**E3-3. Claude's zero-tool mode is validated on an immutable, measured copy before any sensitive input is sent (replaces §24.8 P0-3(a)'s "covered by a canary test" for `claude`, and the third draft of this item).**
-1. **One command line.** The talk-only command is built by one function. A test asserts that it is exactly the set of §24.8 P0-3(a): built-in tools empty, an empty strict MCP configuration, no hooks or setting sources, no session persistence, an empty temporary folder outside any repository.
-2. **An immutable measured copy, with its dependencies pinned.**
-   - Delphi runs `claude` only from a **private copy** that it made and measured: the executable and every file of the install that the executable loads at run time (for a script, the interpreter and the packages it loads), listed in a manifest of paths and hashes. The copy sits in a directory that only Delphi's user can enter (mode `0700`, files `0500`), that is outside every worktree and every folder a span may write, and that the path guard of every span denies.
-   - Delphi keeps an open read-only descriptor on the executable for the life of the process, and **hashes it again from that descriptor after it has read the init event and before it writes any sensitive input**. A difference kills the process.
-   - It starts the process with a clean environment: no `DYLD_*`, `LD_*` or `NODE_OPTIONS`, and no variable that names a library, a loader or a configuration folder outside the copy.
-   - The operating system's own libraries are outside the manifest and are trusted as the operating system.
-   - If the install cannot be copied whole, a manifest cannot be made, or the copy does not run (a signed or resource-dependent executable may not), `claude` talk-only runs on pointers.
-3. **Positive validation, before sensitive input.** Delphi starts the process in its stream-JSON input mode and reads its init event **before it writes the operator's prompt, or any text below the acting threshold, to the process.** The event must be present and parse, and it must show **empty** `tools` and `mcp_servers`, and an empty value for every other field on a closed list of capability fields (for example `agents`, `plugins`, `skills`). A missing field, an unparseable event, a field not on the closed list that carries a non-empty capability list, or no event within a short timeout, is a failure, not a pass. A failure kills the process, and the turn runs on pointers.
-4. **No handshake means pointers, and the prewarm does not replace it.** Where the pinned version emits its init event only after it has received a first user message, nothing can be validated before sensitive input, so the turn runs on pointers. There is no fallback to an earlier probe, no version floor, and nothing a background step records can stand in for the check of item 3. An isolation enforced outside the carrier (an operating-system or container sandbox that Delphi builds and tests) could replace the handshake only under its own amendment, which this erratum does not give.
-5. **A prewarm that does the copy and the measuring, not the proving.** At daemon start, after an install or update of `claude`, and from `delphi doctor`, Delphi makes the private copy, its manifest and its descriptor, and notes whether the pinned version has a handshake. The copy is reused until its source's manifest changes. The prewarm is preparation. Item 3 runs on every turn, on its own process.
-6. **What is and is not verified about parity.** `main` has no `claude` talk-only turn, so parity with `main` for this turn **is not proven** until the builder has measured, on a real `claude`, the turn's start time with the prewarm, whether the init event precedes the first user message, and whether the private copy runs. The erratum claims only this: every failure of items 2 to 4 runs the turn as `main` runs a turn that cannot be done safely (on pointers, with no error shown).
-7. A refusal in any of these checks is never an error in chat. The turn runs on pointers, and the "context used" line says so (§24.10 item 5; AC-8).
-8. `codex`, `copilot` and `agy` are unchanged (§24.9 item 3): pointers until a canary proves a zero-tool mode.
-9. **Tests:** a changed byte in the executable, in a loaded dependency, or in the manifest, between the prewarm and the launch, refuses the launch; a changed byte after the init event and before the input kills the process; an environment variable that names a library path is dropped; a missing field, an unparseable event, an event with a tool, a server or an unlisted non-empty capability field, and a timeout, each run the turn on pointers.
+E4-S11 builds on E3-S2's verified input path and does not build a second one.
 
-**E3-4. Routing for the talk-only caller** follows spec 143 amendment 143-C2: eligibility first, then a keyed API endpoint, then a harness.
+---
 
-**E3-5. The operator's edit travels with the resolution (replaces the edit map).** There is no separate store of edits. An edit of the objective is part of the approval's resolution record, which carries the card id, the card's hash, the grant-set hash, the edited objective, and the operator's words if any. The child receives the objective in the resolution that approved it. A resolution without an edit uses the objective the card showed. The edit is applied to the dispatch that was resolved, and to no other. Test: two missions with identical payload hashes, an edit on one is not seen by the other.
+**E3-1. One authoritative grant inventory, one plan object, one launcher (replaces the example and the test in §24.10 item 1).**
 
-**E3-6. A yes binds to the card the operator saw when they acted, and is accepted only from an input whose origin the client can show (replaces the third draft of this item; applies to every form of R5).**
-1. **Capture at input.** At the moment the operator acts (a click, the first keystroke of a line, Enter at a prompt), the client captures a tuple from what it **has rendered**: the workspace id, the card id, the card's hash, and the card's deadline. It does not take them from what is pending later.
-2. **The tuple proves which card was shown. It does not prove who typed.** So the form of the answer is decided by what the client can tell about the input's origin:
-   - **The bound card action** (the button in the app, and a single keypress at `Proceed? [Y/n]` in a terminal on a real TTY) is accepted wherever the client can show it came from a user event: in the app the event must be a real user event (`isTrusted`) on the card's own button, and in the terminal the answer must be one key (`y`, `n` or Enter) read from the TTY in raw mode, never several bytes that arrived together, which is how a paste arrives.
-   - **The words form** (a "yes" or "go" typed as chat text) is accepted only where the client can show that the line was typed: in the app, key events from the composer and no paste, drop or programmatic insertion contributed to the line; in a terminal, a TTY line with no bracketed-paste marker and no burst of bytes. **Where the client cannot tell typed from pasted or relayed input** (a pipe, a host session, a relay, a terminal that does not report paste, an app build without the event signal), **the words form is disabled** and the operator answers by the bound card action, which is always available.
-   - An edit of the objective carries the same tuple and the same origin test as the answer it accompanies.
-3. **Where the origin can be shown, the operator's friction is unchanged.** One key or one button, as §24.10 item 3 says, and the words form where it was already allowed. Where it cannot be shown, the card action is one key or one click, so no step is added over a terminal or a window that can show it.
-4. **The daemon verifies, and rejects what does not verify.** It approves only when the card named by the tuple is the pending card, its hash matches, its deadline has not passed, the workspace matches and the origin flag from the client says "user event". It rejects a stale tuple, a missing tuple, a missing origin flag, and any form that cannot supply them (pasted text, a relayed message, a model's output, a pipe). A rejection shows a quiet line ("that card changed" or "answer the card with its button or key") with the card, and the operator answers again. It is never silently applied to another card.
-5. **The terminal.** For `Proceed? [Y/n]` the prompt binds the card it printed, with its short hash, and one key resolves that tuple synchronously. For a "yes" typed at the ordinary chat prompt while a card is pending, the reader stamps the line with the card version rendered when its first keystroke arrived, checks that version again at Enter, and applies item 2's origin test. With more than one card waiting, "yes" asks which.
-6. **Tests:** a yes typed against card X and processed after card Y replaced it approves neither and re-asks; a pasted "yes", a programmatic insertion, a piped answer and a relayed message are rejected, and the card's button or key still works; on a client that cannot report origin the words form is off and the card action works; a card past its deadline is rejected; two bytes arriving together at the prompt are not accepted as a key.
+1. **The criterion is unchanged.** A dispatch from a turn that read below the acting threshold needs approval only when the child's scope reaches past what a tainted span may already do (charter §4.3; spec 145).
 
-**Slices.** This erratum adds no slice. The work lands in A12-S5 parts 3 and 4. The added estimate is 9 to 13 hours (the evaluated plan and its launcher, the private copy and handshake, the resolution record, the tuple and the origin test).
+2. **The inventory and the plan.**
+   - **The grant inventory** is one daemon-held, versioned list of every grant that exists: each carrier's native capabilities (spec 020 amendment A1 rule 1's inventory, #1272), every Delphi MCP tool, each connector, delegation (`dispatch_agent`, `spawn_agent_pack`), timers, privileged settings and auto-approval. Each entry has a class (read, capture, note, governed write, worktree write, shell, network, outbound, delegation, timer, connector, setting).
+   - **A grant that is not in the inventory at evaluation does not exist for the plan.**
+   - The function that builds a child's launch produces **one plan object, once**, from the inventory version and the role's ratified manifest snapshot. The plan holds:
+     - the role;
+     - the start tier, which is `min(plan tier, source_ceiling)` where E4 sets one;
+     - the exact native tools, the exact Delphi tools, connectors, delegation, timers, settings and auto-approval;
+     - the payload (E3-2) and its hash;
+     - the pointer ids;
+     - the workspace, project and mission;
+     - E4's `source_ceiling` (item 6), when there is one;
+     - E4's `trust_deps`, including the launching span's lineage (items 17A and 17B), written by Delphi;
+     - the inventory version.
+   - **The grant-set hash** (E4 item 7 cites it) covers the canonical grant set. **The plan hash** covers the whole object.
 
-**Unchanged:** R3, R5, R6, R7, §24.9, §24.10 (except as E3-1 corrects), §24.13 (E2).
+3. **One decision step, on both paths.** The launcher calls `decide(plan)` once. It returns exactly one of:
+   - (a) **no card**: every grant is on this closed list and no other rule forbids it:
+     - Delphi's read and capture tools (`worker_tools` for the role);
+     - taint-marked local notes and drafts under the role's manifest globs, which never overlap the governed globs of spec 126 amendment A2 rule 7 (#1273);
+     - for the `architect` only, `propose_spec`, as item 4 narrows it;
+   - (b) **a standing match**: E4 item 7's entry (id and version), checked against this plan's grant-set hash, `source_ceiling` (none allowed) and `trust_deps` (no principal item, no source entry, lineage not `unknown`);
+   - (c) **a card** whose hash covers the plan hash.
+
+   Any other grant needs a card, whatever the role is called. The capability card of spec 106 is never consulted.
+
+4. **The architect's spec drafts need no card, and only those.** *Operator, 2026-12-15: "go with [the architect] on this one".* Item 3(a)'s `propose_spec` entry is **off until** spec 126 amendment A2 (#1273) slices A2-S1, A2-S3 and A2-S4 (the validator, the single gate, and the ledger checked outside the tree), then A2-S2 (the capability), and E3-S2 (the approval boundary) are built. Until then an `architect` dispatch after a below-threshold read is carded, as `main` cards an acting role today. This is no loss against `main`, which has no such grant.
+
+   When it is on, it needs all four conditions, which are unchanged from v4:
+   - the grant set is exactly item 3(a)'s first two entries plus `propose_spec`;
+   - the `propose_spec` capability is issued by the launch and bound to this span (126 amendment A2 rule 4, v5, #1273);
+   - writes are only those allowed by A2 rules 5 to 7;
+   - everything written is recorded `external_untrusted` before it is published (A2 rule 9).
+
+5. **Launched from the plan as evaluated, never resolved again.** The launcher builds the child's configuration **from the plan's grant set only, in allowlist form**:
+   - an explicit native tool list, with every other inventory entry disabled;
+   - a strict MCP configuration naming only Delphi's server, served to this span under a launch token;
+   - Delphi's server filtering its tool table by that token to the plan's Delphi tools;
+   - no connector that the plan does not name.
+
+   Effects of this rule:
+   - A tool, connector or MCP server registered after evaluation is not in the plan, so it is not offered. A call to it is refused by name.
+   - A role-table, manifest or inventory change after evaluation does not change the child that is launched.
+   - If the launch cannot be built as evaluated (a grant can no longer be granted), nothing starts, a line is shown, and a new plan is evaluated and carded.
+   - The start is E4 item 17C's reading effect, done as one critical section: take the trust lock shared, take the span lock, validate `trust_deps`, write `begun` with the plan hash, then spawn.
+
+6. The forecast of P1-1(c) (fewer than 1 dispatch in 5 needs approval) is **untested**. The tripwire stands, and the strategist re-forecasts after A12-S5 runs on real chats.
+
+7. **Tests.**
+   - A no-card plan holding any grant outside item 3(a) is carded.
+   - A Delphi tool registered after evaluation, a connector enabled after evaluation, an MCP server added to the host's configuration after evaluation, and a role-table or manifest change after evaluation each leave the launched child's tools byte-identical to the plan. A call to the late tool is refused.
+   - A grant missing from the inventory is denied in the child.
+   - `decide` returns a standing match only when the grant-set hash, the empty `source_ceiling` and `trust_deps` all pass. One added grant gives a card.
+   - A plan hash mismatch between card and launch starts nothing.
+   - The architect's cardless path is refused while any prerequisite of item 4 is unbuilt (a feature-gate test).
+
+8. **The builder verifies the grant computation in code before E3-S1** (the role scopes read by `harness_decide` in `harness_run.rs`, #1259's acting-role allowlist, the launch builders) and corrects this item to fit the code.
+
+---
+
+**E3-2. The reader's note is display data; it never enters the child's payload (replaces §24.8 P0-2(b) and (c) in place; see that block).**
+
+1. **Two types.**
+   - **Display:** the reader's note, the readable source names (OD-5), the tiers and the grant set.
+   - **Payload:** the operator's verbatim words, the Delphi-built objective template (E4 item 6), the objective as approved, Delphi-written pointer ids, and the role.
+   - Only the payload is put into a launch. The payload builder cannot take a display field (a type-level test).
+2. **What the reader returns.** A note, pointer ids, and one constrained `role` from Delphi's closed list. The role is a suggestion. Delphi computes the plan (E3-1).
+3. **Adoption is a bound edit.** "Use this in the objective" (the app's card action, and the terminal's edit) copies the note into the editable objective field. It enters the payload only when the operator approves with that edit. The edit is bound by E3-6 (the tuple, the origin, the plan hash with the edit's hash) and consumed with the answer.
+4. The child reads the pointed sources itself (R5). Its reads taint it when they happen.
+5. **This changes `main`.** `talk_only.rs` today fences the note into the child's objective. That stops here. The child keeps every pointer and reads the sources itself, and the operator can adopt the note in one action on the card. This is no capability loss, and on the card path it adds no step.
+6. **Tests:** see AC-A12-5b.
+
+---
+
+**E3-3. The talk-only process is isolated by the operating system and validated before input (replaces §24.8 P0-3(a)'s "covered by a canary test" for `claude`, and v4 of this item).**
+
+1. **A provider API first.** Where a keyed API endpoint is eligible (E3-4, spec 143-C2), the talk-only call is a direct API call with no harness and no tools, which is zero-capability by construction. Items 2 to 6 apply only to the `claude` CLI bridge.
+
+2. **One command line.** The talk-only command is built by one function. A test asserts its exact set:
+   - built-in tools empty;
+   - an empty strict MCP configuration;
+   - no hooks and no setting sources;
+   - no session persistence;
+   - an empty temporary home;
+   - safe mode;
+   - one turn.
+
+3. **An enforced read-only runtime closure, tied to the exact process.** The isolation is applied by Delphi **before `exec`** to the process whose pipes Delphi holds, and it is not a property of the files.
+   - The executable and every file the install loads at run time are copied into the closure, with a manifest of paths and hashes.
+   - **Linux:** a user and mount namespace with a private `tmpfs` holding the closure, remounted read-only inside the namespace. Other processes cannot see it or write to it. Landlock, where available, denies writes outside the temporary home and execution outside the closure.
+   - **macOS:** a sandbox profile applied at spawn that:
+     - denies `file-write*` except the temporary home;
+     - denies `process-exec` except the closure's executable;
+     - denies reads of the user's home outside the closure and the temporary home.
+   - **Both:** network is denied except to a Delphi-owned loopback forwarder that connects only to the configured provider host.
+   - The closure is re-hashed **after the init event and before any input**. A difference kills the process.
+   - The environment is clean: no `DYLD_*`, `LD_*`, `NODE_OPTIONS`, and no variable that names a loader, library or configuration folder outside the closure.
+   - This isolation is part of this erratum's approval (the "separately approved isolation" of the red-team's finding). Changing the profile needs an amendment.
+
+4. **Positive zero-capability validation before input.**
+   - Delphi starts the process in its stream-JSON input mode and reads its init event from that process's own stdout pipe **before it writes the operator's prompt or any below-threshold text**.
+   - The event must be present, from the expected version, and must list **every capability-bearing field it carries (tools, MCP servers, agents, plugins, skills, and anything else that can execute) as present and empty**. A capability field Delphi does not know, if it is not empty, fails validation.
+   - The prewarm (item 6) additionally shows, once per closure hash, that a write attempt and an exec attempt from inside the profile are denied (a canary).
+
+5. **Where validation or isolation cannot be had.**
+   - (a) The init event comes only after a first user message.
+   - (b) The closure cannot be built or does not run (for example, a signed executable that refuses to run from a copy).
+   - (c) The operating system's isolation is unavailable (for example, unprivileged namespaces disabled).
+
+   In each case the `claude` bridge is **not a validated reader**:
+   - E4 receives no findings (E4 item 9);
+   - the turn runs exactly as `main` runs it today (the single-turn bridge of A12-S5 part 1), with its answer used only as `main` uses it, or on pointers as OD-E3-2 decides;
+   - the "context used" line says "reader not isolated".
+
+   Nothing here widens what `main` lets that bridge do.
+
+6. **A prewarm that builds and measures, not proves.** At daemon start, after an install or update of `claude`, and from `delphi doctor`, Delphi:
+   - builds the closure and its manifest;
+   - runs the canary of item 4;
+   - records whether the pinned version sends its init event before input.
+
+   The prewarm never runs while the operator waits. Proof is made per process at item 4.
+
+7. **Verification on real installs (a build check, before E3-S4 merges).** The builder records the following for the native installer on macOS arm64, an npm install on macOS, and an npm install on Linux:
+   - whether the closure copy runs;
+   - whether the sandbox profile or namespace holds;
+   - the init event's fields and its timing relative to input;
+   - the turn's start time with the prewarm.
+
+   This item is corrected to what is measured.
+
+8. A refusal at any check is never an error in chat (§24.10 item 5; AC-8).
+
+9. `codex`, `copilot` and `agy` are unchanged (§24.9 item 3).
+
+10. **Tests.**
+    - A changed byte in the closure between prewarm and launch refuses the launch.
+    - A changed byte after the init event kills the process before input.
+    - An init event with a non-empty or unknown capability field gets no input.
+    - No init event before input means item 5.
+    - The canary's write and exec are denied.
+    - A connection to a host other than the provider through the forwarder is refused.
+    - An environment variable that names a loader is stripped.
+
+---
+
+**E3-4. Routing for the talk-only caller** follows spec 143 amendment 143-C2: eligibility first, then a keyed API endpoint, then a harness (E3-3 item 1).
+
+**E3-5. The operator's edit travels with the resolution.** There is no separate edit store.
+- An edit is part of the answer's resolution record: the card id, the card hash, the plan hash, the edit's hash and the edited objective.
+- It is stored only inside the critical section of the answer that commits (#1259's `resolve_bound_edit`). A losing answer stores nothing.
+
+---
+
+**E3-6. An answer is accepted only from an authenticated approval client, with input-origin evidence, bound to the exact rendered plan, and consumed once (applies to every form of R5, to #1259's dispatch answers, and to the operator's typed words that E4 item 4 admits to the trusted planner).**
+
+1. **Authenticated approval clients.** Only these can answer a card:
+   - **the app**, over the daemon's authenticated channel: peer credentials plus the app's per-session secret, never placed in any span's environment, files, arguments or context (E4 item 18), on a paired key that holds the `answer` grant;
+   - **`delphi chat`**, over the daemon socket with peer credentials and the console's own per-session secret, under the same rule.
+
+   A host session, an MCP tool call, a relay, a messenger channel or any other client is **unsupported**. It can show a card's summary but cannot answer it. The card stays pending for a supported client.
+
+2. **Capture at input, from what was rendered.** When the operator acts, the client captures:
+   - the workspace id, the card id and the card hash;
+   - **the plan hash (E3-1 item 2) of the plan it rendered**;
+   - the edit hash (or none);
+   - the render time and the input time;
+   - an **origin record**: `app_button`, `app_composer`, `tty_key` or `tty_line`, with its evidence.
+
+3. **Origin evidence, positive or absent.**
+   - **`app_button`:** a real user event (`isTrusted`) on the card's own button, in the renderer, after the card was shown and past the focus guard.
+   - **`app_composer`:** the line was built from key events in the composer. Any programmatic insertion or drop marks it `inserted`. A paste marks it `pasted`.
+   - **`tty_key` and `tty_line`:** read by `delphi chat` from a TTY it opened itself, in raw mode, after the card was printed and past the focus guard, with no paste marker, no pipe on stdin, and no multiplexer or relay detected (`TMUX`, `STY`, a terminal-multiplexer parent, a `script` or `expect` parent). A detected multiplexer or relay means **no evidence**.
+   - Where the evidence is absent, the client says so. It never claims `typed` without evidence.
+
+4. **What each form accepts.**
+   - **The bound card action** (the app button; one key at `Proceed? [Y/n]`) is accepted with `app_button` or `tty_key` evidence.
+   - **The words form** ("yes", "go", "yes <role>" typed as chat) is accepted only with `app_composer` evidence that is not `pasted` or `inserted`, or with `tty_line` evidence.
+   - **Where the terminal has no evidence** (a multiplexer, a relay, an unsupported terminal), neither terminal form approves. The terminal prints the card and "approve in the Delphi app", and the app card and its notification carry the bound action: one click (OD-E3-1).
+   - A pasted, inserted, piped or relayed "yes" approves nothing, and the reply points to the card.
+
+5. **Bound and consumed.** The daemon approves only when all of these hold:
+   - the named card is pending;
+   - its hash and plan hash equal the client's;
+   - the edit's hash matches its text;
+   - the deadline has not passed;
+   - the workspace matches;
+   - the client is authenticated;
+   - the origin evidence admits that form.
+
+   The answer produces a token. It binds the operator, workspace, mission, card id, card hash, plan hash, edit hash, a nonce and the deadline, and it is **consumed once** in the broker's critical section. A second use is refused. The launch then validates the plan hash again at its start (E3-1 item 5).
+
+6. **The operator's typed words to the trusted planner (E4 item 4).**
+   - A chat line is an "operator's words" input only when it comes from an authenticated client with `app_composer` or `tty_line` evidence.
+   - *(standing words)* A `pasted` segment that the operator sent from the composer counts as the operator's words for planning, as on `main`, but **never** as an answer, an edit's binding, a raising decision (E4 item 18) or a standing-entry match.
+   - Lines from an unsupported client, or `inserted`, piped or relayed lines, plan as they do on `main`. They can never answer, raise or match a standing entry, and the plan records `origin: unverified`.
+   - A relayed message from a channel is an untrusted item (E4), never the operator's words.
+
+7. **Friction.** Where evidence exists, the operator's steps are unchanged: one key, one click, or words where `main` allowed them. Where it does not, the answer is one click in the app, which every form already offers.
+
+8. **Tests** (AC-A12-5c): stale, replayed, pasted, relayed and unsupported-client cases, and the rest:
+   - **stale:** a yes captured against card X and processed after card Y replaced it approves neither and re-asks;
+   - **replayed:** a second use of a consumed token is refused;
+   - **pasted:** a pasted "yes", or a pasted key at a raw-mode prompt (bracketed paste), approves nothing, and the button or key still works;
+   - **relayed:** a messenger-relayed "yes", and a "yes" from a host session's MCP call, approve nothing;
+   - **unsupported client:** a client without `answer`, or without origin reporting, cannot answer, and the card stays pending in the app;
+   - a terminal inside `tmux` or `screen` prints "approve in the Delphi app" and accepts no key, and the app's button approves;
+   - an edit whose hash differs from its text is refused;
+   - a plan whose hash changed between render and answer is refused;
+   - an `inserted` composer line is never planner "operator's words" for a raising decision;
+   - the app's secret and the console's secret appear in no span's environment, files or arguments (a scan test).
+
+---
+
+**Slices (replaces v4's "adds no slice"; one pull request each).**
+
+| Slice | What | Hours | After |
+| :-- | :-- | :-- | :-- |
+| E3-S1 | the grant inventory, the plan object and hashes, `decide`, the allowlist launcher, the span-token tool filter, E4's attach points (`source_ceiling`, `trust_deps`, the standing check, the 17C start) | 6 to 8 | approval |
+| E3-S2 | authenticated approval clients, origin evidence (app and terminal), the bound token consumed once, the planner-words origin record | 5 to 7 | E3-S1 |
+| E3-S3 | display and payload types; the note leaves `talk_only.rs`'s objective; bound adoption; AC-A12-5b | 2 to 3 | E3-S1 |
+| E3-S4 | API-first routing; the closure, the Linux namespace, the macOS profile, the loopback forwarder; init validation; canary; the real-install verification of item 7 | 7 to 10 | E3-S1 |
+| E3-S5 | spec 020 amendment A1 rule 4A in #1272 (withhold, drain or pointers at taint) and its release test | 4 to 6 | E3-S1 |
+
+**E3 total: 24 to 34 h**, replacing v4's 9 to 13 h inside A12-S5. A12-S5 part 2 (#1259) is reworked onto E3-S2 and E3-S3 before it merges: +1 to 2 h. Because E4-S11 reuses E3-S2's input path, it drops from 4 to 6 h to 2 to 3 h.
+
+**Decisions for the operator (v5).**
+
+| # | Question | Options | Recommended |
+| :-- | :-- | :-- | :-- |
+| OD-E3-1 | A terminal where origin cannot be shown (`tmux`, `screen`, a relay) | (a) no terminal answer; the app's one-click card, with its notification; (b) keep the one key there, with the risk stated that a process that can drive the multiplexer can answer | **(a)**: it closes the P0 at the cost of one click, in the app, for multiplexer users only |
+| OD-E3-2 | `claude` bridge where E3-3's isolation or handshake cannot be had | (a) pointers (a loss against `main` on that machine); (b) `main`'s bridge as it is today, unvalidated, labelled, with no findings for E4 | **(b)**: no loss against `main`, and nothing new relies on it |
+| OD-E3-3 | What authority a spec approval in 126 amendment A2 rule 8 (#1273) carries | (a) `delphi merge`'s record of the operator's words, held outside the tree (`main`'s merge authority, no new step); (b) also a bound app card per approval (authenticated, +1 click) | **(a)** under the standing words; (b) if the operator wants spec approvals authenticated against a model quoting words |
+
+**Decided (2026-12-16):** OD-E3-1 (a), OD-E3-2 (b) and OD-E3-3 (a), the recommended options, applied under the operator's standing words of 2026-12-16: "choose the lower friction / higher capability options for any outstanding choices".
+
+**Unchanged:** R3, R5 (as E3-6 binds its forms), R6, R7, §24.9, §24.10 (except as E3-1 corrects), §24.13 (E2), §24.15 (E4).
 
 ### 24.15 Erratum 058-A12-E4 (approved by the operator, 2026-12-16: "1261 and 1262 are approved"): the orchestrator is a planner over typed data; the reader is a sensor
 
