@@ -203,9 +203,15 @@ Not verified, because it needs an organization-managed account: the behavior of 
 4A. **New below-threshold bytes are withheld until every affected native grant is validated, disabled or drained.** At a read that would drop a span's ceiling, Delphi holds the span lock (rule 3) and, before it returns any byte, checks each ceiling-dependent native capability the span holds above the new ceiling. Each must be one of:
    - **validated:** the carrier checks the epoch at effect start for it (rule 4);
    - **disabled:** not offered to this span;
-   - **drained:** every `allow` the hook gave for it is closed by the carrier's completion event (`PostToolUse` or its equivalent), and no answer is outstanding. The hook takes the span lock to answer, so no new answer can come in between.
+   - **drained:** every `allow` the hook gave for it has a **terminal completion that the carrier proves and that is bound to it**. Each `allow` carries a Delphi grant id that binds the span id, the carrier's process id and launch token, the capability and the carrier's call id. A completion counts only when it comes from that process, over the hook channel, names that call id, and is a terminal kind (success, failure, denied or interrupted). The kinds a carrier emits are part of its proven record (rule 1). A completion that is missing, unmatched, from another process or not terminal does not drain the grant.
 
-   If all hold, Delphi publishes the ceiling and epoch and returns the bytes. If not, Delphi waits up to five seconds for the outstanding answers to drain, then returns Delphi-written pointers and the instruction to ask the orchestrator. `main` gives a span that holds tools pointers in this case (spec 058 §24.8 P0-1), so this is no loss. On a carrier with no completion event, a capability is drained only by being validated or disabled.
+   **The wait, without the lock.**
+   1. Under the span lock, Delphi records a **pending drop**: from then on, the hook answers every call at the pending ceiling, so no new `allow` above it can be given. Then Delphi releases the lock.
+   2. It waits up to five seconds for completions, holding no lock.
+   3. It takes the lock again and **re-checks every ceiling-dependent grant**, including any decided during the wait.
+   4. If every grant is validated, disabled or drained, Delphi publishes the ceiling and epoch, clears the pending drop and returns the bytes. Otherwise, or on the timeout, it returns Delphi-written pointers and clears the pending drop, because the span never received the bytes. The calls decided during the wait stay decided, at the lower ceiling.
+
+   `main` gives such a span pointers (spec 058 §24.8 P0-1), so this is no loss. On a carrier with no proven terminal completion, a capability is drained only by being validated or disabled.
 5. **Where the hook is proven and the span holds only validated capabilities,** a span at L1 or lower is not refused, **except an attended chat turn of the orchestrator** (rule 6). Delphi's own tools taint the span under spec 145. The hook then answers each native call at the span's lowered ceiling for the rest of the span: a write, a shell command or network access above the ceiling is denied or carded. This is the same hook, and its rules do not change.
 6. **E2's rule for attended chat stays explicit.** In an attended chat turn of the orchestrator, no tool returns text below the acting threshold to the process that holds tools: Delphi's tools return Delphi-written pointers, and the text goes only to the talk-only process (spec 058 §24.13, rule 1, item 3). Taint-rather-than-refuse (E2, rule 2) governs every other span and does not apply to that turn.
 7. **Where the hook is not proven** (`agy` and `codex`, unless proven, and a carrier whose record is absent, failed or not current), the launch refusal stays, and below-threshold text is given as Delphi-written pointers. That is the behaviour on `main`.
@@ -226,6 +232,7 @@ Not verified, because it needs an organization-managed account: the behavior of 
 - an attended chat turn of the orchestrator never receives below-threshold text in a tool result, on a carrier with a proven hook.
 - **release test:** a span above the threshold receives a hook `allow` for a shell call, and a below-threshold read is made before the effect starts:
   - on a carrier that validates the epoch, the effect does not start and the bytes are returned;
-  - on one that does not, the read returns pointers until the call's completion event, then returns bytes;
+  - on one that does not validate: if a bound terminal completion arrives within five seconds, the bytes are returned after the re-check under the lock; if none arrives, the read returns pointers; a completion with the wrong call id or process id, or of a non-terminal kind, leaves the grant undrained and the read returns pointers;
+  - a hook call made during the wait is answered at the pending ceiling, and the re-check sees it;
   - with the capability disabled, the bytes are returned at once;
   - a hook answer requested during the read waits for the lock and is decided at the new ceiling (both interleavings).
