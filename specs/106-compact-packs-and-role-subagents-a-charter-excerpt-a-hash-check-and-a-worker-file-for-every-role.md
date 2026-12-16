@@ -574,3 +574,7 @@ The lesson comes from PostHog's Coherence (https://github.com/PostHog/coherence,
 **Slice (one pull request): 4 to 5 h.** The generator, the pack hook, the drift test, the cap check.
 
 **Code surfaces.** `crates/delphi-engine/src/mcp_hosts.rs` (generator, `WORKER_ROLES`-adjacent tests), the orchestrator pack builder (`get_agent`), `list_roles` and `delphi_roster` (read the same table, so a stale alias fails one test), the launch-plan function of E3-1.
+
+## 17. Amendment 106-A8 (approved by the operator, 2026-12-16: "1261 and 1262 are approved"): `record_finding` for every role
+
+The worker-file tool list gains `record_finding` for every role (spec 116 §5 items 2, 4, 10). Approved by the operator, 2026-12-16.
