@@ -241,7 +241,9 @@ The operator's words, in a host session on 2026-11-19, after a plan was set out:
 
 P1 changes `server.rs`'s handshake and `APP_ADMIN_METHODS`. U1 changes two gate files and is merged by the operator at a terminal; it needs a red-team pass before merge (spec 120 §9).
 
-## 15. Amendment 120-A2 (PROPOSED, not approved): the consent action
+## 15. Amendment 120-A2 (APPROVED): the consent action
+
+**Status: approved** by the operator on 2026-12-16 (PR #1270, at `9e6e9071`), in their words: "approve specs 062-A2 (#1264), 120-A2 (#1270), 107-A4 (#1266), 006-A7 (#1265), 120-A1 (#1267), 074-A1 (#1268), 138b-A9 (#1271), 149 §10 (#1276), 058 E3 (#1260), 020-A1 (#1272) and 126-A2 (#1273)". Recorded by the orchestrator in the host session that holds the operator's turn (`specs/135` §20.3), after the cross-family `red-team` read (gpt-6.2-sol) of this head cleared it.
 
 **Why.** A grant is given by the operator (§5 item 2), and a `request` asks and never approves (§4.2). Spec 062's proposed amendment (PR #1264) wants one in-app act that gives the grant `pin` with no terminal step. A method that a key calls to widen itself would let a raw caller do the same, because the daemon authenticates a key, not a click. This section adds a **consent action**, which is not a request and not a grant.
 
