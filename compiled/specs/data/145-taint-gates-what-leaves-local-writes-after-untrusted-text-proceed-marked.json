@@ -138,7 +138,7 @@
   "schema_version": 1,
   "source": {
     "path": "specs/145-taint-gates-what-leaves-local-writes-after-untrusted-text-proceed-marked.md",
-    "sha256": "fa854b1c923a97f03f1ed6ba282c6e448ee64dad1210d24c3cf8e1f5471089a7"
+    "sha256": "e75f82355f44135b3e4c5225ba6e89d62c790ba9465a35dd6bb14d7ea5ff1e1f"
   },
   "source_status_at_hash": {
     "line": {
@@ -151,7 +151,7 @@
       },
       "text": "status: approved   # by the operator on 2026-11-27: \"145 is approved. keep going\", approved before the red-team review of §6, which still runs before slice G is ratified"
     },
-    "sha256": "fa854b1c923a97f03f1ed6ba282c6e448ee64dad1210d24c3cf8e1f5471089a7",
+    "sha256": "e75f82355f44135b3e4c5225ba6e89d62c790ba9465a35dd6bb14d7ea5ff1e1f",
     "word": "approved"
   },
   "spec": {
