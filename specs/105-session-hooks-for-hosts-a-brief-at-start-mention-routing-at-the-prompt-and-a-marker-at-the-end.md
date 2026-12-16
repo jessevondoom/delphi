@@ -154,3 +154,7 @@ This reverses OD-1 of §9 (the row there says so and is kept). `[mcp] session_ho
 - A hook still prints only ratified text, fixed words, validated identifiers and fenced project spec names.
 
 **Spec 071.** Principle 3 is amended accordingly: the three, now four, fixed hook commands run for an operator who installed the plugin unless they turn them off.
+
+## 14. Amendment 105-A10 (PROPOSED, 2026-12-16): `record_finding` at the end of a task
+
+Add `record_finding` beside `record_session_summary` as a best-effort end-of-task call (spec 116 §5 item 10). The hook still prints no text another session wrote. Not approved.

@@ -130,3 +130,7 @@ A red-team review on 2026-11-13 (one critic, the author's own model family, so `
 | A4 | P1 | M3's ingest trusted a path and a `cwd` from the caller, followed symlinks, could stage secrets from tool output, and had no role. | The transcript folder is derived from the project the daemon resolves for the session, never from caller text. The path is canonicalized and a symlink at any component is refused. Every staged note passes the secret redactor first. `role` is required and must be a servable role. |
 | A5 | P2 | With no project, recall pooled every unregistered folder's sessions. | With no project, recall returns only sessions whose canonical working directory equals the caller's. |
 | A6 | P2 | The `summaries` zone also holds external pages the operator imported, which host search filters out by design. | M5 item 1 adds only entries that carry the kept marker of `delphi kb review keep`; the untrusted filter stays for everything else in the zone. |
+
+## 12. Amendment 108-A7 (PROPOSED, 2026-12-16): `record_finding` in the skill's call list
+
+Add `record_finding` to the skill's call list. The finding is the path-forwardable record (spec 116 §5 item 7); `propose_note` and `record_session_summary` stay L0-staged. Not approved.

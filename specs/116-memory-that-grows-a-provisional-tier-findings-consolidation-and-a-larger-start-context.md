@@ -76,12 +76,18 @@ Objective: what agents learn is kept without waiting for the operator, clearly m
 
 ## 5. Findings: what an investigation concluded
 
-1. A new tool, `record_finding`, for the investigator and the scout, and an MCP tool of the same name for hosts acting in those roles. Input: `question`; `conclusion`; `status` (`confirmed`, `likely`, `ruled_out`, `open`); `evidence[]`, each a pointer (file and lines, a commit, a command and its output's hash, a source id) with one line of what it shows; `ruled_out[]`, hypotheses rejected with the evidence against each; `how_verified`; optional `supersedes` (an earlier finding's id).
+1. A new tool, `record_finding`, for every role that Delphi or a host dispatches on a task (investigator, scout, builder, architect, red-team, and the rest), and an MCP tool of the same name for hosts acting in any role. Input is unchanged, plus an optional `role_note`: one line saying what the finding is for, which is not evidence. Input: `question`; `conclusion`; `status` (`confirmed`, `likely`, `ruled_out`, `open`); `evidence[]`, each a pointer (file and lines, a commit, a command and its output's hash, a source id) with one line of what it shows; `ruled_out[]`, hypotheses rejected with the evidence against each; `how_verified`; optional `supersedes` (an earlier finding's id).
 2. The daemon writes `missions/<id>/findings/<slug>.md` (or the project's `research/findings/`), `status: active`, `source_type: internal_generated`, kind `finding`, label `agent finding, not validated`. Evidence pointers into files are checked to resolve; one that does not is refused with the pointer named.
 3. Findings are indexed in a zone `findings`, visible to every role of the project, and to other projects on the rule of 115.
 4. A finding that names `supersedes` retires the earlier one from default search; the earlier file stays and links forward.
-5. The investigator's and the scout's charters say: search findings first; end an investigation with `record_finding`, including when the answer is "not found" (`open`, with what was ruled out).
+5. The investigator's and the scout's charters say: search findings first; end an investigation with `record_finding`, including when the answer is "not found" (`open`, with what was ruled out). Every other dispatched role's charter says: end a task with one `record_finding` that states what was done or concluded, with pointers to what it changed or read. The builder points at commits and test output. The architect and red-team, which are read-only, write nothing else and use only this tool.
 6. The tenacity retry of today is unchanged.
+7. **Hand-off by path.** The tool's answer names the written file's path and id. The dispatcher (the orchestrator) passes that path in the next agent's objective as a pointer. The next agent reads the file with its own read tool. Subagents cannot read each other's output, so the file is the carrier. No prompt text is built from a finding (§2.3).
+8. **Same checks for every role.** The pointer check of item 2 applies to every caller. A pointer that does not resolve is refused with the pointer named, and no file is written. A finding stays `status: active`, `source_type: internal_generated`, and carries the label `agent finding, not validated`. The label does not change with the writer's role.
+9. **A red-team finding is a finding, not a verdict.** A red-team `confirmed` records what the red-team checked. It does not set `validated`, ratify a claim or approve a spec. Approval stays the operator's alone. Validation stays the validator's path (specs/040).
+10. Every role's tool list gains `record_finding`. A role whose manifest forbids all other writes (architect, red-team) gains this one write, scoped to the findings folder. The call is a best-effort end-of-task step, not a gate.
+
+Capability and friction: nothing removed from any role; one added write, not an approval; a host or dispatch may skip it without being blocked. Slice: 3-4 h (1.5 manifests/charters/worker files for 5 roles; 1 tool scope + folder-scoped write; 1 tests AC-14..17).
 
 ## 6. Consolidation
 
@@ -147,6 +153,10 @@ The operator's word on 2026-11-14 was to empower the investigator as far as the 
 11. **AC-11:** from the investigator's shell, a push, a network request and a write outside its worktree are each refused.
 12. **AC-12:** `verify_source` on a trusted host returns found or not found with the sentence; on an unlisted host it raises a card and fetches nothing until it is answered.
 13. **AC-13:** an investigator that gives up twice in one task is retried once.
+14. **AC-14** (draft AC-10): a builder, an architect and a red-team `record_finding` call each write an active, indexed file. A pointer to a missing file is refused for each (keeps AC-6).
+15. **AC-15** (draft AC-11): a red-team finding is retrieved with the label `agent finding, not validated`, and no validation state changes.
+16. **AC-16** (draft AC-12): a finding's text appears in no system prompt. It reaches another agent only as a path pointer in the objective.
+17. **AC-17** (draft AC-13): a read-only role's span writes no file except under the findings folder.
 
 ## 10. Verification plan
 

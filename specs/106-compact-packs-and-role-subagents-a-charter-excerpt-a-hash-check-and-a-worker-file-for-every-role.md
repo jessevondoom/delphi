@@ -542,3 +542,7 @@ The questions as they were put, with the recommendation each now takes:
 ### 15.12 Prior art
 
 The lesson comes from PostHog's Coherence (https://github.com/PostHog/coherence, MIT licence), compared with Delphi on 2026-12-05: a `PreToolUse` hook that matches the command about to run and delivers the matching skill. Its other two lessons, a briefing at session start and a stop check, are spec 135's amendment. No code is copied. Delphi differs in two ways. **Provenance:** only ratified skills and lessons are delivered, under a fixed line that names the skill and section, and the match reads only the first words of a real command, never model text, so nothing a session writes can choose what another session is told. **The permission model:** the hook only adds context. It never answers the permission question, which stays with the host's own rules and, for a Red action, the operator.
+
+## 16. Amendment 106-A8 (PROPOSED, 2026-12-16): `record_finding` for every role
+
+The worker-file tool list gains `record_finding` for every role (spec 116 §5 item 10). Not approved.
