@@ -265,6 +265,14 @@ P1 changes `server.rs`'s handshake and `APP_ADMIN_METHODS`. U1 changes two gate 
 > - Whether an updater can print `verified:` lines without breaking the legacy "Installed" output parse. I assume the new lines come after it.
 > - Whether `fuser` or `lsof` exists on the supported platforms. The rule falls back to "keep".
 > - Whether every host's status check can show a disabled registration. If one cannot, that host's outcome is `stop`.
+>
+> Applied in v4.5 (2026-12-16, under the same words; none adds a step on the default path, and none needs the operator):
+> - V8. Aside copies stay by default, and `doctor` offers `mv` or `rm`. *Friction:* Some leftover files and a `doctor` line. This is optional cleanup, not a required step.
+> - V9. When the manifest cannot be proven restorable, the registration stays disabled, not broken. *Friction:* The plugin is off until the next `connect --update`. That is friction on a failure path only, and it is the safe state.
+>
+> Open questions (the architect's v4.5 Not verified list, to be settled at build):
+> - Whether a host can disable a registration without deleting files, for every host.
+> - That a cross-process lock honored by editors exists. I assume none, so the "keep" default always applies.
 
 **Owner and companion context.** This section is the contract between the daemon's update caller (`crates/delphi-engine/src/app_update.rs`) and `delphi update`. Spec 006 (A7.3, A7.7, A7.9) and spec 074 (its amendment A1, part (c)) are companion context. They are not prerequisites: this section is complete and shippable without them. Where it names a feature of an unmerged amendment, the interim rule below applies.
 
@@ -273,7 +281,13 @@ P1 changes `server.rs`'s handshake and `APP_ADMIN_METHODS`. U1 changes two gate 
 3. **Opt-in by environment.** The caller keeps the argv of item 1 unchanged. When it wants the status exit it sets `DELPHI_STATUS_EXIT=1` in the child's environment. A program that supports it behaves as with `--status-exit`. An older program ignores the variable. There is no help probe, and no `doctor --json` probe decides anything. Because nothing is probed, a binary replaced at the same path between the decision and the spawn cannot make the caller use a stale probe result. Whatever runs is reconciled by item 7.
 4. **Legacy exit 0.** `update --only-newer` without `--status-exit` exits 0 once the program is installed, even when a follow-up is incomplete. It prints `Installed <tag>` as today. A caller that parses only exit 0 keeps working.
 5. **With `--status-exit`**, exit 4 means "installed, follow-up incomplete". The caller shows the three status lines (`step:`, `state:`, `repair:`).
-6. **Skips.** Exit 3 means "not newer". It is a skip in this call. It sets nothing, and it clears nothing. If the caller already had a restart pending before the call, `restart_pending` stays true and the report says "already pending".
+6. **Skips.** Exit 3 means "not newer". It is a skip in this call.
+
+   **A skip does not set `restart_pending`, and it does not keep it by itself.** The flag is always re-decided by the identity rule of item 8, and that rule has precedence. After a skip (exit 3):
+   - installed identity differs from running: `restart_pending` is true, as it was before;
+   - installed identity equals running: `restart_pending` is false, so a stale pending flag is cleared.
+
+   The skip changes only the reported call outcome.
 7. **Every result is reconciled.** After any exit code, any signal, a timeout, a missing or unparseable output, and even when `Installed <tag>` parses, the caller reads the installed identity of the exact path again, read-only (`--version`, and the sha256 of the file). It decides from identity, never from the updater's output or exit code alone.
 
    **Reconciliation classifies two things separately.**
@@ -287,7 +301,7 @@ P1 changes `server.rs`'s handshake and `APP_ADMIN_METHODS`. U1 changes two gate 
 
    | Outcome | Binary | Report |
    | :-- | :-- | :-- |
-   | skip | unchanged | a skip. A restart that was already pending stays pending. |
+   | skip | unchanged | a skip. `restart_pending` per the identity rule (item 8), which has precedence (item 6). |
    | success | unchanged, equals approved | success, with `approved_verified` true. This is an identical-byte success or an already-installed one. |
    | success | unchanged, not approved | failure ("the updater reported success, but the installed program is not the approved one") |
    | success or exit 4 | changed to approved | success, `restart_pending` per the identity rule (item 8) |
@@ -309,7 +323,7 @@ P1 changes `server.rs`'s handshake and `APP_ADMIN_METHODS`. U1 changes two gate 
      - **A pending transaction that predates the approval.** A resume has no approval to check against. A resumed run applies the expectations only if the journal records the same expected digests. Otherwise it completes the old transaction unchecked and prints "resumed an earlier install; digests not enforced". It never abandons the old transaction to enforce the new expectation.
      - **Variables that are unset or empty.** They are skipped.
 
-     **Enforcement is never assumed.** The caller reports `digest_enforced: unverified` by default. It reports `enforced` only on evidence: the updater prints the fixed line `verified: archive` or `verified: exe` for each check it made. A missing line means unverified, and an old updater prints none. The caller does not infer enforcement from exit 0. The version-only fallback stays for approvals with no digest.
+     **Enforcement is never assumed.** The result carries `archive_digest` and `exe_digest`, each one of `enforced`, `unverified` or `not_supplied`. A digest is `enforced` only when the caller supplied it and the matching line (`verified: archive`, `verified: exe`) appeared. A supplied digest with no line is `unverified`. If the aggregate `digest_enforced` is kept, it is `enforced` only when every supplied digest is `enforced`, `unverified` when any supplied digest is not, and `not_supplied` when none was supplied. A missing line means unverified, and an old updater prints none. The caller does not infer enforcement from exit 0. The version-only fallback stays for approvals with no digest.
 
      **Reporting.** After the call the caller reads the installed file:
      - with `exe_sha256`, `approved_verified` reports `identity`, and a mismatch is reported as a wrong install (it was not prevented, because an older updater cannot check);
@@ -324,7 +338,7 @@ P1 changes `server.rs`'s handshake and `APP_ADMIN_METHODS`. U1 changes two gate 
 10. **Acceptance criteria.**
     - **120-AC1:** the legacy call returns 0 after install.
     - **120-AC2:** `DELPHI_STATUS_EXIT=1` is set only when the caller wants exit 4, and an older program that ignores it behaves as legacy.
-    - **120-AC3:** exit 3 sets nothing and keeps a pending restart.
+    - **120-AC3:** A skip with installed ≠ running keeps the flag. A skip with installed = running clears it.
     - **120-AC4:** a fake legacy program that installs and exits 1 is called once, and `restart_pending` and `approved_verified` are set separately.
     - **120-AC5:** a program that fails before commit gets no flag change and no retry.
     - **120-AC6:** a new updater killed right after the rename gives `approved_verified` true and `restart_pending` true, with no retry.
@@ -346,5 +360,6 @@ P1 changes `server.rs`'s handshake and `APP_ADMIN_METHODS`. U1 changes two gate 
     - A pending journal without the digests is resumed and printed as unchecked.
     - A pending journal with the same digests is checked.
     - Exit 0 with the installed program equal to the running one gives `restart_pending` false. Exit 1 with a changed installed program gives true. Exit 4 with a changed program gives true.
+    - Both supplied, only the archive line printed: archive `enforced`, exe `unverified`, aggregate `unverified`. Only the archive supplied and its line printed: the aggregate is `enforced`.
 12. **Interim rule.** Until spec 006's amendment A7 (#1265) merges, no installed updater supports `DELPHI_STATUS_EXIT`, so the variable is ignored and the caller behaves as item 4. After it merges, the opt-in works through the program's own support of the variable, with no change to this PR.
-13. **Slice.** 9 h (8 h in v4.3, 6 h in v4.2, 5 h in v4, 3 h in v3): the exact-path spawn, the environment opt-in, the reconciliation and its classification, the approved identity with the digest recording and passing, the receiver contract for the digests, the single `restart_pending` rule, and the tests.
+13. **Slice.** 9.5 h (9 h in v4.4, 8 h in v4.3, 6 h in v4.2, 5 h in v4, 3 h in v3): the exact-path spawn, the environment opt-in, the reconciliation and its classification, the approved identity with the digest recording and passing, the receiver contract for the digests with per-digest enforcement, the single `restart_pending` rule and the skip precedence, and the tests.
