@@ -100,211 +100,217 @@
     },
     {
       "level": 2,
-      "line": 203,
+      "line": 218,
       "number": "5",
       "title": "`delphi doctor`: 8-Point Deterministic Health Check"
     },
     {
       "level": 2,
-      "line": 219,
+      "line": 234,
       "number": "6",
       "title": "Verification Plan"
     },
     {
       "level": 2,
-      "line": 238,
+      "line": 253,
       "number": "7",
       "title": "Amendment (2026-12-13): every role's lessons evolve across all projects"
     },
     {
       "level": 3,
-      "line": 242,
+      "line": 257,
       "number": "7.1",
       "title": "Found (code read 2026-12-13, at `1f9d6848`)"
     },
     {
       "level": 3,
-      "line": 251,
+      "line": 266,
       "number": "7.2",
       "title": "The rules"
     },
     {
       "level": 3,
-      "line": 288,
+      "line": 303,
       "number": "7.3",
       "title": "What it does not change"
     },
     {
       "level": 3,
-      "line": 297,
+      "line": 312,
       "number": "7.4",
       "title": "Acceptance criteria"
     },
     {
       "level": 3,
-      "line": 330,
+      "line": 345,
       "number": "7.5",
       "title": "Options considered"
     },
     {
       "level": 3,
-      "line": 341,
+      "line": 356,
       "number": "7.6",
       "title": "Slices"
     },
     {
       "level": 3,
-      "line": 351,
+      "line": 366,
       "number": "7.7",
       "title": "Review"
     },
     {
       "level": 3,
-      "line": 386,
+      "line": 401,
       "number": "7.8",
       "title": "Not verified"
     },
     {
       "level": 2,
-      "line": 392,
+      "line": 407,
       "number": "8",
       "title": "Amendment (2026-12-14, draft): scout fetch failures become source health, not lessons"
     },
     {
       "level": 3,
-      "line": 399,
+      "line": 414,
       "number": "8.1",
       "title": "Found (code read 2026-12-14, at `f17c533a`)"
     },
     {
       "level": 3,
-      "line": 415,
+      "line": 430,
       "number": "8.2",
       "title": "The rules"
     },
     {
       "level": 3,
-      "line": 463,
+      "line": 478,
       "number": "8.3",
       "title": "Acceptance criteria"
     },
     {
       "level": 3,
-      "line": 524,
+      "line": 539,
       "number": "8.4",
       "title": "Decisions folded in, and what stays open"
     },
     {
       "level": 3,
-      "line": 537,
+      "line": 552,
       "number": "8.5",
       "title": "Slices and errata"
     },
     {
       "level": 3,
-      "line": 560,
+      "line": 575,
       "number": "8.6",
       "title": "Options considered"
     },
     {
       "level": 3,
-      "line": 572,
+      "line": 587,
       "number": "8.7",
       "title": "Review"
     },
     {
       "level": 3,
-      "line": 599,
+      "line": 614,
       "number": "8.8",
       "title": "Not verified"
     },
     {
       "level": 2,
-      "line": 608,
+      "line": 623,
       "number": "9",
       "title": "Amendment 006-A7 (PROPOSED; takes effect when the operator approves it): an install or upgrade ends in a state you can name, and a failed step never leaves a bad one"
     },
     {
       "level": 3,
-      "line": 626,
+      "line": 642,
       "number": null,
       "title": "A7.1 Found (code read at `47568308`)"
     },
     {
       "level": 3,
-      "line": 647,
+      "line": 663,
       "number": null,
       "title": "A7.2 (v4) The invariant"
     },
     {
       "level": 3,
-      "line": 653,
+      "line": 669,
       "number": null,
       "title": "A7.3 (v4) Exit matrix (the only one)"
     },
     {
       "level": 3,
-      "line": 673,
+      "line": 689,
       "number": null,
       "title": "A7.4 The three status lines and the failure contract"
     },
     {
       "level": 3,
-      "line": 693,
+      "line": 709,
       "number": null,
       "title": "A7.5 (v4) Commit protocol"
     },
     {
       "level": 3,
-      "line": 733,
+      "line": 751,
+      "number": null,
+      "title": "A7.6 (v4) `install.sh`"
+    },
+    {
+      "level": 3,
+      "line": 762,
       "number": null,
       "title": "A7.7 (v4) Symlink and managed targets"
     },
     {
       "level": 3,
-      "line": 761,
+      "line": 793,
       "number": null,
       "title": "A7.8 (v4) Workspace refresh"
     },
     {
       "level": 3,
-      "line": 796,
+      "line": 828,
       "number": null,
       "title": "A7.9 (v4) Locks"
     },
     {
       "level": 3,
-      "line": 835,
+      "line": 866,
       "number": null,
       "title": "A7.10 Spec 074's amendment A1: host plugins and MCP servers (amends 074 §10.2 U1, §12.4)"
     },
     {
       "level": 3,
-      "line": 847,
+      "line": 878,
       "number": null,
       "title": "A7.11 (v2) Acceptance criteria"
     },
     {
       "level": 3,
-      "line": 879,
+      "line": 914,
       "number": null,
       "title": "A7.12 (v2) Tests"
     },
     {
       "level": 3,
-      "line": 888,
+      "line": 923,
       "number": null,
       "title": "A7.13 (v4) Slices (re-estimated)"
     },
     {
       "level": 3,
-      "line": 901,
+      "line": 936,
       "number": null,
       "title": "A7.15 What it does not change"
     },
     {
       "level": 3,
-      "line": 909,
+      "line": 944,
       "number": null,
       "title": "A7.16 Simpler alternative considered"
     }
@@ -312,7 +318,7 @@
   "schema_version": 1,
   "source": {
     "path": "specs/006-installer-and-updater.md",
-    "sha256": "0f560408c9f4d4fb22d7c077089a2dbd5c3d36618c4a2944ef196c559320bc8e"
+    "sha256": "1c2d8aa39a018ff71df87d7c4078da39a0138125b66d18b1a9ba38f7ac31008c"
   },
   "source_status_at_hash": {
     "line": {
@@ -325,7 +331,7 @@
       },
       "text": "status: approved   # by the operator, 2026-10-23, after Council 002; amendments 004-A1, 006-A1..A6 approved by the operator 2026-10-23 to 2026-10-25 and folded in"
     },
-    "sha256": "0f560408c9f4d4fb22d7c077089a2dbd5c3d36618c4a2944ef196c559320bc8e",
+    "sha256": "1c2d8aa39a018ff71df87d7c4078da39a0138125b66d18b1a9ba38f7ac31008c",
     "word": "approved"
   },
   "spec": {
