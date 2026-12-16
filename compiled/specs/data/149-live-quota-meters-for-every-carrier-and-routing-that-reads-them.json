@@ -76,79 +76,79 @@
     },
     {
       "level": 3,
-      "line": 140,
+      "line": 142,
       "number": "10.1",
       "title": "Why"
     },
     {
       "level": 3,
-      "line": 144,
+      "line": 146,
       "number": "10.1.1",
       "title": "Options considered"
     },
     {
       "level": 3,
-      "line": 154,
+      "line": 156,
       "number": "10.2",
       "title": "The reading"
     },
     {
       "level": 3,
-      "line": 212,
+      "line": 214,
       "number": "10.3",
       "title": "Readers, one per host (the `SpendReader` trait: `identify`, `read`, `lag`)"
     },
     {
       "level": 3,
-      "line": 230,
+      "line": 232,
       "number": "10.4",
       "title": "Binding: the caller's own session only"
     },
     {
       "level": 3,
-      "line": 239,
+      "line": 241,
       "number": "10.4.1",
       "title": "The host session stamp (slice S3)"
     },
     {
       "level": 3,
-      "line": 255,
+      "line": 257,
       "number": "10.5",
       "title": "Limits in both units"
     },
     {
       "level": 3,
-      "line": 281,
+      "line": 283,
       "number": "10.6",
       "title": "Authority and privacy"
     },
     {
       "level": 3,
-      "line": 303,
+      "line": 305,
       "number": "10.7",
       "title": "Surfaces (code tools)"
     },
     {
       "level": 3,
-      "line": 310,
+      "line": 312,
       "number": "10.8",
       "title": "Slices"
     },
     {
       "level": 3,
-      "line": 323,
+      "line": 325,
       "number": "10.9",
       "title": "Acceptance criteria"
     },
     {
       "level": 3,
-      "line": 351,
+      "line": 353,
       "number": "10.10",
       "title": "Decisions (chosen under the standing words: lower friction, higher capability)"
     },
     {
       "level": 3,
-      "line": 375,
+      "line": 377,
       "number": "10.11",
       "title": "Unverified"
     }
@@ -156,7 +156,7 @@
   "schema_version": 1,
   "source": {
     "path": "specs/149-live-quota-meters-for-every-carrier-and-routing-that-reads-them.md",
-    "sha256": "1511fe28e277467a0a626a2a5a2561d081eef59fd6f1c6696744a6c202601dea"
+    "sha256": "a838000ff60a680465ab82cf86379af4149f398b695da8ae6fe8cc493eb7d3ae"
   },
   "source_status_at_hash": {
     "line": {
@@ -169,7 +169,7 @@
       },
       "text": "status: approved"
     },
-    "sha256": "1511fe28e277467a0a626a2a5a2561d081eef59fd6f1c6696744a6c202601dea",
+    "sha256": "a838000ff60a680465ab82cf86379af4149f398b695da8ae6fe8cc493eb7d3ae",
     "word": "approved"
   },
   "spec": {
