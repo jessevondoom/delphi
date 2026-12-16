@@ -82,139 +82,139 @@
     },
     {
       "level": 3,
-      "line": 274,
+      "line": 276,
       "number": "3.7",
       "title": "The app does more without the console doing less"
     },
     {
       "level": 3,
-      "line": 286,
+      "line": 288,
       "number": "3.8",
       "title": "The spawn-site gate covers the app (S6a)"
     },
     {
       "level": 2,
-      "line": 290,
+      "line": 292,
       "number": "4",
       "title": "Authority"
     },
     {
       "level": 2,
-      "line": 306,
+      "line": 308,
       "number": "5",
       "title": "Slices"
     },
     {
       "level": 2,
-      "line": 347,
+      "line": 349,
       "number": "6",
       "title": "Acceptance criteria"
     },
     {
       "level": 2,
-      "line": 404,
+      "line": 406,
       "number": "7",
       "title": "Verification plan"
     },
     {
       "level": 2,
-      "line": 431,
+      "line": 433,
       "number": "8",
       "title": "What is not verified"
     },
     {
       "level": 2,
-      "line": 440,
+      "line": 442,
       "number": "9",
       "title": "Decisions for the operator"
     },
     {
       "level": 2,
-      "line": 454,
+      "line": 456,
       "number": "10",
       "title": "Review"
     },
     {
       "level": 3,
-      "line": 458,
+      "line": 460,
       "number": "10.1",
       "title": "Council `t_0005` (2026-12-01)"
     },
     {
       "level": 3,
-      "line": 483,
+      "line": 485,
       "number": "10.2",
       "title": "Earlier reviews"
     },
     {
       "level": 3,
-      "line": 488,
+      "line": 490,
       "number": "10.3",
       "title": "Architect's refinements: help `t_0006` (2026-12-01)"
     },
     {
       "level": 3,
-      "line": 502,
+      "line": 504,
       "number": "10.4",
       "title": "Still needed"
     },
     {
       "level": 2,
-      "line": 506,
+      "line": 508,
       "number": "11",
       "title": "The G1 Council's changes, and where they are"
     },
     {
       "level": 2,
-      "line": 523,
+      "line": 525,
       "number": "12",
       "title": "Amendment 136-A1: driver-seat fixes from the red-team review"
     },
     {
       "level": 3,
-      "line": 529,
+      "line": 531,
       "number": "12.1",
       "title": "Findings changed in §3.2"
     },
     {
       "level": 3,
-      "line": 539,
+      "line": 541,
       "number": "12.2",
       "title": "Requirements for slice S2"
     },
     {
       "level": 3,
-      "line": 547,
+      "line": 549,
       "number": "12.3",
       "title": "Authority"
     },
     {
       "level": 2,
-      "line": 551,
+      "line": 553,
       "number": "13",
       "title": "Amendment 136-A2 (2026-12-13): the seat is a console's only"
     },
     {
       "level": 3,
-      "line": 555,
+      "line": 557,
       "number": "13.1",
       "title": "The change"
     },
     {
       "level": 3,
-      "line": 567,
+      "line": 569,
       "number": "13.2",
       "title": "Authority"
     },
     {
       "level": 3,
-      "line": 571,
+      "line": 573,
       "number": "13.3",
       "title": "Acceptance criteria and slice"
     },
     {
       "level": 3,
-      "line": 575,
+      "line": 577,
       "number": "13.4",
       "title": "Options considered"
     }
@@ -222,7 +222,7 @@
   "schema_version": 1,
   "source": {
     "path": "specs/136-one-daemon-per-workspace-one-console-and-a-workspace-switcher-in-the-app.md",
-    "sha256": "7ac36ecf6c88432795395d538191cd2b6f8258d86b8c479fa54cc6f7f6290f33"
+    "sha256": "69067cf750d9505aa8ed23ad7247233ef767c9384865edbcfd1ba1fff6598a90"
   },
   "source_status_at_hash": {
     "line": {
@@ -235,7 +235,7 @@
       },
       "text": "status: approved   # by the operator on 2026-12-01: \"yes both 137 ans 136 are approved\"; the Council review on the record (t_0005) followed, and its changes are applied in §10"
     },
-    "sha256": "7ac36ecf6c88432795395d538191cd2b6f8258d86b8c479fa54cc6f7f6290f33",
+    "sha256": "69067cf750d9505aa8ed23ad7247233ef767c9384865edbcfd1ba1fff6598a90",
     "word": "approved"
   },
   "spec": {

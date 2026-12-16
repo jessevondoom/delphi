@@ -69,6 +69,8 @@ Chosen: A. It is spec 120 §5's widening rule as written ("one grant at a time")
 
 ### 2.1 Grants
 
+> **Proposed amendment, not approved:** [`specs/062`](062-delphi-as-host-agent-mcp-server.md) §3.3.1 (062-A2, Rule 4) adds a `pin` grant (`app.pin_set`, `app.pin_clear`) and a read method `app.projects` under `read`.
+
 Two grants join `app_grants.toml` and `delphi_core::app_keys::GRANTS` (spec 120 §4, §5):
 
 | Grant | Methods | Engine path reused |

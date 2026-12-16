@@ -10,247 +10,253 @@
     },
     {
       "level": 2,
-      "line": 22,
+      "line": 23,
       "number": "1",
       "title": "Scope & Objectives"
     },
     {
       "level": 3,
-      "line": 32,
+      "line": 33,
       "number": "1.1",
       "title": "Non-Goals"
     },
     {
       "level": 3,
-      "line": 41,
+      "line": 42,
       "number": "1.2",
       "title": "Simpler Alternative Considered"
     },
     {
       "level": 2,
-      "line": 45,
+      "line": 46,
       "number": "2",
       "title": "Principles"
     },
     {
       "level": 2,
-      "line": 53,
+      "line": 54,
       "number": "3",
       "title": "Server, transport and trust boundary"
     },
     {
       "level": 3,
-      "line": 55,
+      "line": 56,
       "number": "3.1",
       "title": "The server"
     },
     {
       "level": 3,
-      "line": 59,
+      "line": 60,
       "number": "3.2",
       "title": "Same machine, same user"
     },
     {
       "level": 3,
-      "line": 66,
+      "line": 67,
       "number": "3.3",
       "title": "Scope resolution"
     },
     {
       "level": 3,
-      "line": 70,
+      "line": 71,
+      "number": "3.3.1",
+      "title": "Amendment 062-A2 (PROPOSED, not approved; takes effect when the operator approves it): the MCP server resolves its project from the operator's word first, then from the host, then from where it was launched"
+    },
+    {
+      "level": 3,
+      "line": 246,
       "number": "3.4",
       "title": "The toggle"
     },
     {
       "level": 2,
-      "line": 74,
+      "line": 250,
       "number": "4",
       "title": "Agent packs (act as a role)"
     },
     {
       "level": 3,
-      "line": 76,
+      "line": 252,
       "number": "4.1",
       "title": "Tools and prompts"
     },
     {
       "level": 3,
-      "line": 87,
+      "line": 263,
       "number": "4.2",
       "title": "What a pack contains"
     },
     {
       "level": 3,
-      "line": 102,
+      "line": 278,
       "number": "4.3",
       "title": "Which roles are servable"
     },
     {
       "level": 3,
-      "line": 106,
+      "line": 282,
       "number": "4.4",
       "title": "Instructions, not authority"
     },
     {
       "level": 3,
-      "line": 110,
+      "line": 286,
       "number": "4.5",
       "title": "Frozen per host session"
     },
     {
       "level": 3,
-      "line": 114,
+      "line": 290,
       "number": "4.6",
       "title": "Daemon-free assembly"
     },
     {
       "level": 2,
-      "line": 118,
+      "line": 294,
       "number": "5",
       "title": "Project awareness"
     },
     {
       "level": 2,
-      "line": 127,
+      "line": 303,
       "number": "6",
       "title": "Asking for help"
     },
     {
       "level": 3,
-      "line": 129,
+      "line": 305,
       "number": "6.1",
       "title": "`request_help`"
     },
     {
       "level": 3,
-      "line": 134,
+      "line": 310,
       "number": "6.2",
       "title": "The answer"
     },
     {
       "level": 3,
-      "line": 138,
+      "line": 314,
       "number": "6.3",
       "title": "Read-only dispatch"
     },
     {
       "level": 3,
-      "line": 149,
+      "line": 325,
       "number": "6.4",
       "title": "Amendment (operator, 2026-11-16): the operator's role answers, and the answer is signed by its author"
     },
     {
       "level": 3,
-      "line": 161,
+      "line": 337,
       "number": "6.5",
       "title": "Amendment 062-A1 (approved 2026-12-03): a help request with its pointers preloaded and a reading budget (2026-12-03)"
     },
     {
       "level": 2,
-      "line": 217,
+      "line": 393,
       "number": "7",
       "title": "Councils"
     },
     {
       "level": 3,
-      "line": 219,
+      "line": 395,
       "number": "7.1",
       "title": "`request_council`"
     },
     {
       "level": 3,
-      "line": 223,
+      "line": 399,
       "number": "7.2",
       "title": "Asynchronous by default"
     },
     {
       "level": 3,
-      "line": 227,
+      "line": 403,
       "number": "7.3",
       "title": "A legible ruling"
     },
     {
       "level": 3,
-      "line": 233,
+      "line": 409,
       "number": "7.4",
       "title": "Amendment (2026-11-21, Stage 0 fix): \"text-only\" means read-only, from the first turn"
     },
     {
       "level": 2,
-      "line": 242,
+      "line": 418,
       "number": "8",
       "title": "Learning back"
     },
     {
       "level": 3,
-      "line": 244,
+      "line": 420,
       "number": "8.1",
       "title": "Proposals"
     },
     {
       "level": 3,
-      "line": 250,
+      "line": 426,
       "number": "8.2",
       "title": "Rules (the daemon enforces; the MCP process cannot)"
     },
     {
       "level": 3,
-      "line": 259,
+      "line": 435,
       "number": "8.3",
       "title": "Transcript ingest (optional)"
     },
     {
       "level": 2,
-      "line": 269,
+      "line": 445,
       "number": "9",
       "title": "No limits, no quotas (amended 2026-10-31, S6)"
     },
     {
       "level": 2,
-      "line": 283,
+      "line": 459,
       "number": "10",
       "title": "Plugin, skill and host configuration"
     },
     {
       "level": 2,
-      "line": 289,
+      "line": 465,
       "number": "11",
       "title": "Slices (one per pull request; none starts before approval)"
     },
     {
       "level": 2,
-      "line": 313,
+      "line": 498,
       "number": "12",
       "title": "Decisions and open questions"
     },
     {
       "level": 2,
-      "line": 338,
+      "line": 523,
       "number": "13",
       "title": "Documentation and generated files"
     },
     {
       "level": 2,
-      "line": 349,
+      "line": 534,
       "number": "14",
       "title": "Authority invariants (what the tests prove)"
     },
     {
       "level": 2,
-      "line": 362,
+      "line": 547,
       "number": "15",
       "title": "Acceptance criteria"
     },
     {
       "level": 2,
-      "line": 373,
+      "line": 558,
       "number": "16",
       "title": "Verification"
     },
     {
       "level": 2,
-      "line": 377,
+      "line": 562,
       "number": "17",
       "title": "Known limits"
     }
@@ -258,7 +264,7 @@
   "schema_version": 1,
   "source": {
     "path": "specs/062-delphi-as-host-agent-mcp-server.md",
-    "sha256": "9ed0c2445e20b563b87161da1661a6a1a8217ea65f0c1f528cc571b5ab44faab"
+    "sha256": "a33cdd404387815fbaa44fe7c13657f64b1a611d7f0d4bb27f5bd8122af86d8c"
   },
   "source_status_at_hash": {
     "line": {
@@ -271,7 +277,7 @@
       },
       "text": "status: approved   # §6.4 (2026-11-16) is an amendment written from the operator's words of that day and takes effect when the operator merges its pull request; by the operator, 2026-10-31 (\"approve the spec if it was built on the rules you showed\"): D-1..D-5 ratified; D-6..D-9 follow the architect's recommendations; Q-1..Q-5 stay open and each blocks only the slice named in §12. The text as written is approved when this pull request merges."
     },
-    "sha256": "9ed0c2445e20b563b87161da1661a6a1a8217ea65f0c1f528cc571b5ab44faab",
+    "sha256": "a33cdd404387815fbaa44fe7c13657f64b1a611d7f0d4bb27f5bd8122af86d8c",
     "word": "approved"
   },
   "spec": {
@@ -286,10 +292,10 @@
   "summary": {
     "kind": "quote",
     "span": {
-      "end": 3229,
-      "end_line": 24,
-      "line": 24,
-      "start": 3034
+      "end": 3738,
+      "end_line": 25,
+      "line": 25,
+      "start": 3543
     },
     "text": "An operator uses Delphi and also another coding tool (Claude Code, Copilot CLI, Codex, others): a **host**. This spec lets a host, on the same machine, use Delphi without leaving its own session:"
   }

@@ -46,361 +46,361 @@
     },
     {
       "level": 3,
-      "line": 87,
+      "line": 89,
       "number": "2.2",
       "title": "Answering a card (slices A1, A2)"
     },
     {
       "level": 3,
-      "line": 111,
+      "line": 113,
       "number": "2.3",
       "title": "Stopping work (slice C1; the buttons in L1 and W1)"
     },
     {
       "level": 3,
-      "line": 118,
+      "line": 120,
       "number": "2.4",
       "title": "Live status (slice L1)"
     },
     {
       "level": 3,
-      "line": 127,
+      "line": 129,
       "number": "2.5",
       "title": "Driving: the app holds the driver seat (slices D1, D2)"
     },
     {
       "level": 3,
-      "line": 148,
+      "line": 150,
       "number": "2.6",
       "title": "Starting a workspace (slice W1)"
     },
     {
       "level": 3,
-      "line": 158,
+      "line": 160,
       "number": "2.7",
       "title": "Friction counts (part of slice C1)"
     },
     {
       "level": 2,
-      "line": 167,
+      "line": 169,
       "number": "3",
       "title": "Authority"
     },
     {
       "level": 2,
-      "line": 197,
+      "line": 199,
       "number": "4",
       "title": "Slices"
     },
     {
       "level": 2,
-      "line": 216,
+      "line": 218,
       "number": "5",
       "title": "Acceptance criteria"
     },
     {
       "level": 2,
-      "line": 235,
+      "line": 237,
       "number": "6",
       "title": "Observed premises and spikes"
     },
     {
       "level": 2,
-      "line": 270,
+      "line": 272,
       "number": "7",
       "title": "Verification plan"
     },
     {
       "level": 2,
-      "line": 293,
+      "line": 295,
       "number": "8",
       "title": "What is not verified"
     },
     {
       "level": 2,
-      "line": 303,
+      "line": 305,
       "number": "9",
       "title": "Decisions for the operator"
     },
     {
       "level": 2,
-      "line": 316,
+      "line": 318,
       "number": "10",
       "title": "Deferred to spec 138b"
     },
     {
       "level": 2,
-      "line": 335,
+      "line": 337,
       "number": "11",
       "title": "Review"
     },
     {
       "level": 2,
-      "line": 360,
+      "line": 362,
       "number": "12",
       "title": "Amendment 138a-A1: the window may start a drag of itself (2026-12-11)"
     },
     {
       "level": 3,
-      "line": 364,
+      "line": 366,
       "number": "12.1",
       "title": "Why"
     },
     {
       "level": 3,
-      "line": 368,
+      "line": 370,
       "number": "12.2",
       "title": "The grant and its effect"
     },
     {
       "level": 3,
-      "line": 377,
+      "line": 379,
       "number": "12.3",
       "title": "Markup from text not typed by the operator"
     },
     {
       "level": 3,
-      "line": 385,
+      "line": 387,
       "number": "12.4",
       "title": "AC-5, reworded (the capability clause only)"
     },
     {
       "level": 3,
-      "line": 389,
+      "line": 391,
       "number": "12.5",
       "title": "Tests"
     },
     {
       "level": 3,
-      "line": 398,
+      "line": 400,
       "number": "12.6",
       "title": "Slice"
     },
     {
       "level": 3,
-      "line": 406,
+      "line": 408,
       "number": "12.7",
       "title": "Options considered"
     },
     {
       "level": 3,
-      "line": 416,
+      "line": 418,
       "number": "12.8",
       "title": "Gate path"
     },
     {
       "level": 3,
-      "line": 420,
+      "line": 422,
       "number": "12.9",
       "title": "Decisions for the operator"
     },
     {
       "level": 3,
-      "line": 427,
+      "line": 429,
       "number": "12.10",
       "title": "Review of 2026-12-11"
     },
     {
       "level": 2,
-      "line": 438,
+      "line": 440,
       "number": "13",
       "title": "Amendment 138a-A2 (2026-12-13): the app sends turns without the driver seat"
     },
     {
       "level": 3,
-      "line": 449,
+      "line": 451,
       "number": "13.1",
       "title": "Why"
     },
     {
       "level": 3,
-      "line": 453,
+      "line": 455,
       "number": "13.2",
       "title": "The daemon (slice D3)"
     },
     {
       "level": 3,
-      "line": 466,
+      "line": 468,
       "number": "13.3",
       "title": "Who a turn goes to (slices D3 and D5)"
     },
     {
       "level": 3,
-      "line": 478,
+      "line": 480,
       "number": "13.4",
       "title": "Showing that the turn was taken (slice D4)"
     },
     {
       "level": 3,
-      "line": 486,
+      "line": 488,
       "number": "13.5",
       "title": "The app (slice D4)"
     },
     {
       "level": 3,
-      "line": 492,
+      "line": 494,
       "number": "13.6",
       "title": "What it may never do (added to §3)"
     },
     {
       "level": 3,
-      "line": 498,
+      "line": 500,
       "number": "13.7",
       "title": "Acceptance criteria"
     },
     {
       "level": 3,
-      "line": 510,
+      "line": 512,
       "number": "13.8",
       "title": "Slices and effort"
     },
     {
       "level": 3,
-      "line": 522,
+      "line": 524,
       "number": "13.9",
       "title": "Review"
     },
     {
       "level": 3,
-      "line": 526,
+      "line": 528,
       "number": "13.10",
       "title": "Options considered"
     },
     {
       "level": 3,
-      "line": 536,
+      "line": 538,
       "number": "13.11",
       "title": "Decisions for the operator"
     },
     {
       "level": 3,
-      "line": 549,
+      "line": 551,
       "number": "13.12",
       "title": "Gate path"
     },
     {
       "level": 2,
-      "line": 553,
+      "line": 555,
       "number": "14",
       "title": "Amendment 138a-A3 (2026-12-13): the app cache"
     },
     {
       "level": 3,
-      "line": 557,
+      "line": 559,
       "number": "14.1",
       "title": "Why"
     },
     {
       "level": 3,
-      "line": 561,
+      "line": 563,
       "number": "14.2",
       "title": "Design (slices K1, K2)"
     },
     {
       "level": 3,
-      "line": 569,
+      "line": 571,
       "number": "14.3",
       "title": "Authority"
     },
     {
       "level": 3,
-      "line": 573,
+      "line": 575,
       "number": "14.4",
       "title": "Acceptance criteria"
     },
     {
       "level": 3,
-      "line": 581,
+      "line": 583,
       "number": "14.5",
       "title": "Slices and effort"
     },
     {
       "level": 3,
-      "line": 589,
+      "line": 591,
       "number": "14.6",
       "title": "Review"
     },
     {
       "level": 3,
-      "line": 593,
+      "line": 595,
       "number": "14.7",
       "title": "Options considered"
     },
     {
       "level": 3,
-      "line": 602,
+      "line": 604,
       "number": "14.8",
       "title": "Erratum 138a-E2 (2026-12-14): §13 and §14 as built"
     },
     {
       "level": 3,
-      "line": 640,
+      "line": 642,
       "number": "14.9",
       "title": "Erratum 138a-E3 (2026-12-14): the cache has no offline age limit"
     },
     {
       "level": 2,
-      "line": 664,
+      "line": 666,
       "number": "15",
       "title": "Amendment 138a-A4 (2026-12-14): closing a mission"
     },
     {
       "level": 3,
-      "line": 670,
+      "line": 672,
       "number": "15.1",
       "title": "What exists today (read at the branch's base, which includes #1218, #1221 and #1223)"
     },
     {
       "level": 3,
-      "line": 682,
+      "line": 684,
       "number": "15.2",
       "title": "Who and where"
     },
     {
       "level": 3,
-      "line": 692,
+      "line": 694,
       "number": "15.3",
       "title": "What closing does"
     },
     {
       "level": 3,
-      "line": 734,
+      "line": 736,
       "number": "15.4",
       "title": "Old missions (the operator's \"do we not close them out now?\")"
     },
     {
       "level": 3,
-      "line": 740,
+      "line": 742,
       "number": "15.5",
       "title": "What it may never do (added to §3)"
     },
     {
       "level": 3,
-      "line": 748,
+      "line": 750,
       "number": "15.6",
       "title": "Acceptance criteria"
     },
     {
       "level": 3,
-      "line": 780,
+      "line": 782,
       "number": "15.7",
       "title": "Slices and effort"
     },
     {
       "level": 3,
-      "line": 792,
+      "line": 794,
       "number": "15.8",
       "title": "Options considered"
     },
     {
       "level": 3,
-      "line": 807,
+      "line": 809,
       "number": "15.9",
       "title": "Decisions for the operator (one pass: \"as recommended\" answers all)"
     },
     {
       "level": 3,
-      "line": 822,
+      "line": 824,
       "number": "15.10",
       "title": "Gate path"
     }
@@ -408,7 +408,7 @@
   "schema_version": 1,
   "source": {
     "path": "specs/138a-the-app-control-plane-answering-cards-starting-and-stopping-work-live-status-and-the-driver-seat.md",
-    "sha256": "037e9b1ad00a6fba0f3d46a1b10dff3462266f90b66c6b5f86ef1d016b305bff"
+    "sha256": "384c408043acd7ca7aec8e38da288a6d0ef3b432b2d750bc7cbf0a61301d8fa5"
   },
   "source_status_at_hash": {
     "line": {
@@ -421,7 +421,7 @@
       },
       "text": "status: approved"
     },
-    "sha256": "037e9b1ad00a6fba0f3d46a1b10dff3462266f90b66c6b5f86ef1d016b305bff",
+    "sha256": "384c408043acd7ca7aec8e38da288a6d0ef3b432b2d750bc7cbf0a61301d8fa5",
     "word": "approved"
   },
   "spec": {

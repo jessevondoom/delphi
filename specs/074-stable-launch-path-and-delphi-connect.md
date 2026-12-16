@@ -135,6 +135,8 @@ Slices, one commit each, in this order:
 | U2 | the stale hint is recorded as proven and names `--update`; the auto-update tip | |
 | R1 | the `stable` release channel | refines 071 D-5(B) |
 
+> **Proposed amendment, not approved:** [`specs/062`](062-delphi-as-host-agent-mcp-server.md) §3.3.1 (062-A2) changes how the plugin's `delphi mcp` finds its project (roots, a pointer the operator sets). It does not change the launch path of §10.1.
+
 ### 10.1 S1: the plugin launches a stable path
 
 1. **Declaration.** The plugin's `.mcp.json` command is `${HOME}/.local/bin/delphi` (the host expands it; no shell). Each hook command is `"$HOME/.local/bin/delphi" mcp --hook <event> --host claude-code` (a hook runs through the host's shell, which expands it). Both come from the one generator, so they cannot disagree. `--print-config` is unchanged: a pasted snippet still runs a bare `delphi`, and `--absolute` still writes this binary's own path.

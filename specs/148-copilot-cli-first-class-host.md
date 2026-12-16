@@ -105,6 +105,8 @@ Consequences: hooks are viable on 1.0.123, so S3 may ship a Copilot hook file (p
 
 The Claude Code plugin copied to a scratch directory and loaded with `--plugin-dir`: its MCP server connected (48 tools), its hooks fired (session-start 928 bytes, subagent-start, subagent-stop, prompt, session-end), `delphi:architect` answered, and the `delphi` and `delphi-council` skills loaded. Copilot therefore installs the existing plugin as is. Not shown: the session brief in a scratch folder with no workspace, and the plugin's own `.mcp.json` alone (the probe also passed `--additional-mcp-config`).
 
+> **Proposed amendment, not approved:** [`specs/062`](062-delphi-as-host-agent-mcp-server.md) §3.3.1 (062-A2) asks for a probe of whether Copilot CLI offers MCP `roots` and substitutes `${PWD}` in a plugin's `.mcp.json`. The result is recorded here when it is run.
+
 ### 4.1 Canonical role colours
 
 Copilot CLI 1.0.114 documentation (`fetch_copilot_cli_documentation`) lists no `color` field for custom agents. It does document a user-level `statusLine.command` setting (in `~/.copilot/settings.json`, not per project) that prints rows and receives session JSON on stdin (cwd, session_id, model, workspace and others, with no active-role field), `footer.showAgent`, and `renderHexColors` (standalone `#RRGGBB` in text renders as a swatch on 24-bit terminals, plain text under `NO_COLOR`). Claude Code's palette mapping is `CLAUDE_COLORS` in `crates/delphi-engine/src/mcp_hosts.rs`.

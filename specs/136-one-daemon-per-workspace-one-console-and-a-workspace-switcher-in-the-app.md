@@ -249,6 +249,8 @@ So the seat belongs to a console **instance**, not to a connection.
 
 ### 3.6 The title row and the list
 
+> **Proposed amendment, not approved:** [`specs/062`](062-delphi-as-host-agent-mcp-server.md) §3.3.1 (062-A2, Rule 4) adds a project section and a badge under the workspace name; the list, its states, sort and keys here do not change.
+
 The dot stays where it is. The workspace name sits next to it and is always a button. The key's name moves to the list's footer.
 
 ```

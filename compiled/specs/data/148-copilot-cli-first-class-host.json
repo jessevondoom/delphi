@@ -52,19 +52,19 @@
     },
     {
       "level": 3,
-      "line": 108,
+      "line": 110,
       "number": "4.1",
       "title": "Canonical role colours"
     },
     {
       "level": 2,
-      "line": 114,
+      "line": 116,
       "number": "5",
       "title": "Open questions"
     },
     {
       "level": 2,
-      "line": 122,
+      "line": 124,
       "number": "6",
       "title": "Risks"
     }
@@ -72,7 +72,7 @@
   "schema_version": 1,
   "source": {
     "path": "specs/148-copilot-cli-first-class-host.md",
-    "sha256": "a183b077a667d4e1b2dda5674ec47624ec5332578210ae7dfb15f5d4f9ab4d3b"
+    "sha256": "7238b858605a17c0ada1d58a43508273b057de8a42962b375aca868b90d24c03"
   },
   "source_status_at_hash": {
     "line": {
@@ -85,7 +85,7 @@
       },
       "text": "status: approved"
     },
-    "sha256": "a183b077a667d4e1b2dda5674ec47624ec5332578210ae7dfb15f5d4f9ab4d3b",
+    "sha256": "7238b858605a17c0ada1d58a43508273b057de8a42962b375aca868b90d24c03",
     "word": "approved"
   },
   "spec": {
