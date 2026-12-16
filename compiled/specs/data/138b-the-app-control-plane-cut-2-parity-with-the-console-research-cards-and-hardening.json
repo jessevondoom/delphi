@@ -454,67 +454,67 @@
     },
     {
       "level": 3,
-      "line": 1404,
+      "line": 1433,
       "number": "20.6",
       "title": "The sources made to agree"
     },
     {
       "level": 3,
-      "line": 1454,
+      "line": 1483,
       "number": "20.7",
       "title": "Erratum 138b-A9-E1: an agent's staged change needs `review` and `ratify`"
     },
     {
       "level": 3,
-      "line": 1467,
+      "line": 1496,
       "number": "20.8",
       "title": "Authority and threats"
     },
     {
       "level": 3,
-      "line": 1488,
+      "line": 1517,
       "number": "20.9",
       "title": "Acceptance criteria"
     },
     {
       "level": 3,
-      "line": 1610,
+      "line": 1649,
       "number": "20.10",
       "title": "Slices and effort"
     },
     {
       "level": 3,
-      "line": 1638,
+      "line": 1677,
       "number": "20.11",
       "title": "Options considered"
     },
     {
       "level": 3,
-      "line": 1649,
+      "line": 1688,
       "number": "20.12",
       "title": "Decisions for the operator"
     },
     {
       "level": 3,
-      "line": 1665,
+      "line": 1704,
       "number": "20.13",
       "title": "Build-time checks and what is not verified"
     },
     {
       "level": 3,
-      "line": 1681,
+      "line": 1720,
       "number": "20.14",
       "title": "Review"
     },
     {
       "level": 3,
-      "line": 1684,
+      "line": 1723,
       "number": "20.15",
       "title": "Erratum 138b-A9-E2 (proposed, 2026-12-16): the red-team read, answered"
     },
     {
       "level": 3,
-      "line": 1708,
+      "line": 1751,
       "number": "20.16",
       "title": "The settings inventory's gaps A1 to A6, as A9 slices (part of erratum E2)"
     }
@@ -522,7 +522,7 @@
   "schema_version": 1,
   "source": {
     "path": "specs/138b-the-app-control-plane-cut-2-parity-with-the-console-research-cards-and-hardening.md",
-    "sha256": "3f69592823498eaec94ec56c9405615cb745d6aa2033236925364ca3cb08cc00"
+    "sha256": "e82bca36bf77fe999efe7951a7a9d0e76f1589d47c9e7577fa91da4080bcd985"
   },
   "source_status_at_hash": {
     "line": {
@@ -535,7 +535,7 @@
       },
       "text": "status: approved"
     },
-    "sha256": "3f69592823498eaec94ec56c9405615cb745d6aa2033236925364ca3cb08cc00",
+    "sha256": "e82bca36bf77fe999efe7951a7a9d0e76f1589d47c9e7577fa91da4080bcd985",
     "word": "approved"
   },
   "spec": {
