@@ -460,61 +460,61 @@
     },
     {
       "level": 3,
-      "line": 1387,
+      "line": 1386,
       "number": "20.7",
       "title": "Erratum 138b-A9-E1: an agent's staged change needs `review` and `ratify`"
     },
     {
       "level": 3,
-      "line": 1400,
+      "line": 1399,
       "number": "20.8",
       "title": "Authority and threats"
     },
     {
       "level": 3,
-      "line": 1421,
+      "line": 1420,
       "number": "20.9",
       "title": "Acceptance criteria"
     },
     {
       "level": 3,
-      "line": 1501,
+      "line": 1506,
       "number": "20.10",
       "title": "Slices and effort"
     },
     {
       "level": 3,
-      "line": 1529,
+      "line": 1532,
       "number": "20.11",
       "title": "Options considered"
     },
     {
       "level": 3,
-      "line": 1540,
+      "line": 1543,
       "number": "20.12",
       "title": "Decisions for the operator"
     },
     {
       "level": 3,
-      "line": 1549,
+      "line": 1552,
       "number": "20.13",
       "title": "Build-time checks and what is not verified"
     },
     {
       "level": 3,
-      "line": 1562,
+      "line": 1568,
       "number": "20.14",
       "title": "Review"
     },
     {
       "level": 3,
-      "line": 1565,
+      "line": 1571,
       "number": "20.15",
       "title": "Erratum 138b-A9-E2 (proposed, 2026-12-16): the red-team read, answered"
     },
     {
       "level": 3,
-      "line": 1577,
+      "line": 1583,
       "number": "20.16",
       "title": "The settings inventory's gaps A1 to A6, as A9 slices (part of erratum E2)"
     }
@@ -522,7 +522,7 @@
   "schema_version": 1,
   "source": {
     "path": "specs/138b-the-app-control-plane-cut-2-parity-with-the-console-research-cards-and-hardening.md",
-    "sha256": "d4a4903ca550b9d11d198e6b8c53dfec7dd2ef06869dcbc967f9e07bd8195aef"
+    "sha256": "c5f4aa04490b4d8c1bf64fd422dadaf3ffb93a67e558b1dd4b13465f1e935ab1"
   },
   "source_status_at_hash": {
     "line": {
@@ -535,7 +535,7 @@
       },
       "text": "status: approved"
     },
-    "sha256": "d4a4903ca550b9d11d198e6b8c53dfec7dd2ef06869dcbc967f9e07bd8195aef",
+    "sha256": "c5f4aa04490b4d8c1bf64fd422dadaf3ffb93a67e558b1dd4b13465f1e935ab1",
     "word": "approved"
   },
   "spec": {

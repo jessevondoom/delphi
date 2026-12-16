@@ -1094,7 +1094,7 @@ Options considered: none; this records the code as merged and what it owes. Simp
 
 ## 20. Amendment 138b-A9 (approved 2026-12-15): Settings serves config.toml: a masked read, quota meters, live keys in the app, and the sources made to agree
 
-**Status: approved** by the operator on 2026-12-15, verbatim: "1253 is approved with your suggestions." The suggestions taken are the recommended answers in the decisions table below: OD-A9-1 (a), pin `[validator]` with the lowering-only live rule; OD-A9-2, `mission_budget_usd` is shown only until a token-denominated mission budget exists; OD-A9-3, not now. Recorded in the session that holds the operator's turn (135 §20.3). **The cross-family red-team read is done** (verdict: hold all eight build slices; one P0, three P1, one P2). Erratum 138b-A9-E2 (§20.15) is proposed, not approved: it answers every finding, and once the operator approves it, it governs where it differs from §20.1 to §20.14. No A9 slice starts until E2 is approved. The operator's standing words of 2026-12-16 apply to every choice E2 makes: "choose the lower friction / higher capability options for any outstanding choices". The bounds are no loss of capability against `main`, no new step on the default path, and Settings editable from the app wherever that is safe. **Layout:** the prototype that decides layout (151-A1) is pinned by E2 item 8.
+**Status: approved** by the operator on 2026-12-15, verbatim: "1253 is approved with your suggestions." The suggestions taken are the recommended answers in the decisions table below: OD-A9-1 (a), pin `[validator]` with the lowering-only live rule; OD-A9-2, `mission_budget_usd` is shown only until a token-denominated mission budget exists; OD-A9-3, not now. Recorded in the session that holds the operator's turn (135 §20.3). **The cross-family red-team read is done** (verdict: hold all eight build slices; one P0, three P1, one P2). Erratum 138b-A9-E2 (§20.15) is proposed, not approved: it answers every finding, and once the operator approves it, it governs where it differs from §20.1 to §20.14. No A9 slice starts until E2 is approved. The operator's standing words of 2026-12-16 apply to every choice E2 makes: "choose the lower friction / higher capability options for any outstanding choices". The bounds are no loss of capability against `main`, no new step on the default path, and Settings editable from the app wherever that is safe. **Layout:** until A9-S0 commits the reworked prototype (§20.15 item 8), §20.5's written layout governs. The file now at that path (#1188) decides nothing that §20.5 states.
 
 **The operator's words (2026-12-15, verbatim):**
 1. "please draft any specs to cover gaps"
@@ -1240,7 +1240,7 @@ A row shows its projected value. "Set at a terminal" is removed wherever an edit
 
 ### 20.5 B4: every other key, by `config.toml` section
 
-**Layout.** The pinned prototype decides layout (151-A1; §20.15 item 8). It has five tabs, in this order: **Connectors & CLIs** (Settings opens here), **Routing & Quotas**, **Workspace & Appearance**, **config.toml** and **Terminal-Only & Charter**.
+**Layout.** This text decides layout. Once A9-S0 commits the prototype of §20.15 item 8, that prototype decides what this text leaves open, and this text wins where they differ. Settings has five tabs, in this order: **Connectors & CLIs** (Settings opens here), **Routing & Quotas**, **Workspace & Appearance**, **config.toml** and **Terminal-Only & Charter**.
 - **Visible rows.** The screen draws the set V: every row of `app.config_get` whose class is not `hidden` and whose entry is not `inert`; plus every `inert` row whose key is set; plus every `hidden` row whose key is set, under a folded "Removed keys" line in the config.toml tab.
 - **Exactly once.** Each row of V is drawn exactly once on the whole screen: in the tab the prototype places it, otherwise in the config.toml tab.
 - **The filter.** The config.toml tab's filter searches all of V. A hit drawn in another tab shows as a one-line pointer to that tab, never as a second row.
@@ -1328,7 +1328,7 @@ A row shows its projected value. "Set at a terminal" is removed wherever an edit
 **Not editable from the app:**
 - `terminal`: `workspace.projects`, `workspace.untrusted_paths`, `workspace.name`, `agents.forbidden`, `budget.on_budget_exhausted`, `exec.env` as a table, `[[endpoints]]`, `[[hooks.*]]`, `[[handling.path]]`, `[grades]` in table form, `bridge.copilot.probed`, `rag.engine`, `[federation]`, a secret value.
 - `shown`: `budget.mission_budget_usd` (OD-A9-2), and every live key in a "rest" of A9's former table that is not listed above (`[council]`, `[loop]`, `[forge]`'s other keys, `[session]`, `[research]`'s other keys, `[host.models.*]`, `routing.tuning.*`, `routing.registry`, `routing.evidence_enough`), until erratum E3 names them (§20.15 item 9).
-- `hidden`: as before.
+- `hidden`: a removed or ignored key. It is not drawn, except under the folded "Removed keys" line of the config.toml tab when the file still sets it.
 - `inert`: `routing.enable_dynamic_scaling`, `routing.cross_provider_builder_critic`, and any other key the inventory test finds read by nothing.
 
 Sections keep the example file's order. Rows 40 to 45 move with A9-T1's example blocks.
@@ -1356,12 +1356,11 @@ Each item states the intended truth. Slice A9-T1 builds items 1 and 3 to 7, A9-T
        - So nothing is suspended at the upgrade. A workspace on `off` stays `off`. Existing sources, `weak_sources` and background jobs keep working as they were.
        - The daemon emits one `validator.migrated` notice naming the values held.
      - **A later live raise** above the ceiling has no effect until it is ratified. It is reported: `config_get` gives `held_by: "migration"` or `"ratify"`, and the ratify list shows the difference as a pending item.
-     - **A live lowering** takes effect at once, as before.
+     - **A live lowering** below the ceiling takes effect at once (the lowering-only live rule of OD-A9-1 (a)).
      - **Adoption is explicit.** `/ratify`, or the app's ratify list under `ratify`, shows the item "adopt [validator]". The daemon never copies the block into the ratified copy by itself, and no other ratified apply carries it. Until it is adopted, `[validator]` while it equals the snapshot does not count as an unratified edit (no `ratify_pending` for other keys).
        - On adoption, the snapshot is retired, and its `ratified.lock` entry with it.
      - **Tampering.** A snapshot missing or altered while its `ratified.lock` entry stands fails safe: ceiling `off`, the narrowest `weak_sources`, no background job and no sources, with a `delphi doctor` problem. This is a confirmation under GOVERNANCE §5.13, not a defence.
      - The snapshot survives a restart, and it is re-read on every start.
-     - (b) instead: remove the ◆ from the docs and record in spec 040 that the latch, not ratification, guards `mode`.
 3. **`harness.<cli>.command` does not exist.** Delphi starts a CLI by its name, or by `[harness.<cli>] path`.
    - `RED_TARGETS` keeps `harness.*.command` as a reserved name, so a future key of that name is Red from its first day, with a comment saying no such key exists today.
    - §19.9 item 3 reads "`path`, `env_allow` and native sandbox keys", and AC-27's harness fixture becomes `harness.<cli>.path`.
@@ -1434,20 +1433,26 @@ This records PR #1251 (slice R5-staged, open when this was written). It only nar
     - A key without `read` is refused.
     - No Delphi tool, bridge method or token reaches either (AC-1 extended).
     - Neither starts a model call, a job or a process (a test with fakes that count them).
-37. **AC-37 (quota):** as before, and also: on a fixture ledger that gives day counts only, the window fields are `unavailable`, never `0`.
+37. **AC-37 (quota):**
+    - On a fixture `quota.json`, `app.quota_get` returns each carrier's windows with their age and `stale`, and `unknown` for a missing meter.
+    - It returns each CLI's `quota_source` from the ratified copy, with `pending` when the file differs.
+    - It returns the `[bridge.limits]` use as counts: calls and tokens for the day, and for the window with the window's end when the ledger gives them.
+    - On a fixture ledger that gives day counts only, the window fields are `unavailable`, never `0`, and the reply says so.
+    - A field outside 149 §3's shape is dropped.
+    - No refresh, process or network call happens.
 38. **AC-38 (live keys):**
     - Every row of §20.5's editable list previews with the Red flag its transition names.
     - An unnamed transition, an unlisted live key, and a key added to a fixture parser but not to the inventory are refused `ratify_unsupported` on a direct `app.ratify_preview`, with no Settings screen involved.
     - Removing a `routing.reserve.<role>` entry previews Red.
     - Every `RED_TARGETS` fixture and every ratified key still previews Red. Every ratified-key edit R1's tests cover today still previews and applies (regression).
     - A live apply changes exactly that key's line, keeps its comments, and leaves the ratified copy and `ratified.lock` byte-identical.
-    - An apply is refused `ratify_pending` and `ratify_stale` as before.
+    - A live apply is refused `ratify_pending` while a ratified block holds an edit nobody ratified, and `ratify_stale` when `config.toml` changed between the preview and the apply.
 39. **AC-39 (terminal, hidden, secret):**
     - Each `terminal` key and transition is refused `ratify_terminal`, with its line, on a direct preview and on a direct apply of a preview forged for it. That includes `budget.mission_budget_usd`, `workspace.projects`, `history.enabled = true`, `mcp.session_hooks = true` and `mcp.allow_remote = true`.
     - A secret-named key has no Apply (AC-28).
     - A `hidden` key is drawn only when set, under "Removed keys".
 40. **AC-40 (layout):**
-    - The tabs are the pinned prototype's, in its order, and Settings opens on Connectors & CLIs.
+    - The tabs are §20.5's, in its order, and Settings opens on Connectors & CLIs.
     - Every row of V (§20.5) is drawn exactly once on the whole screen, and the config.toml tab follows the example's section order.
     - An unset `hidden` or `inert` key is not drawn.
     - A filter hit for a row in another tab is a pointer, not a row.
@@ -1508,21 +1513,19 @@ Ordered so that the reads come first and the writes after. A slice that adds a m
 | **A9-W0 (new)** | AC-45 | `app_ratify.rs` (`write_locked` through `registry_lock`, the journal check, `ratify_busy`), tests | 80-140 | 3-5 | A9-S0 | a `red-team` read (it changes R1 as built) |
 | **A9-TX0 (new)** | AC-48 | `app/src/screens/Settings.tsx` (strings and doc comments), `app/test/` | 30-60 | 1-2 | none | none |
 | **A9-RW0 (new)** | AC-49 | `app/src/ratify.ts`, `app/src/screens/Ratify.tsx`, `Settings.tsx`, `app/test/` | 120-180 | 4-6 | A9-W0 | none |
-| A9-T1 | AC-42 | as before, plus `settings_class.rs` `INVENTORY` and `raw_key`, the two-direction tests | 350-450 | 7-9 | A9-S0 | none |
+| A9-T1 | AC-42 | `schemas/config.schema.json`, `docs/reference/config.md`, `crates/delphi/config.example.toml`, `crates/delphi/tests/docs.rs`, `app_ratify.rs` (comments only), `app/src/screens/Ratify.tsx` (placeholder), `settings_class.rs` (`INVENTORY`, `raw_key`), the two-direction tests | 350-450 | 7-9 | A9-S0 | none |
 | A9-T2 | AC-43 | `lock.rs`, `boot.rs`, `fact_mode.rs` (the effective function, the snapshot, adoption, fail-safe), `ratify.rs` (the adopt item), tests | 220-300 | 8-11 | A9-T1 | the `red-team` read |
-| A9-CR1 | AC-34, AC-35, AC-36, AC-46 | as before, plus projections and operator-named segments | 520-640 | 14-18 | A9-T1 | **gate file: terminal merge**; the `red-team` read |
-| A9-QM1 | AC-36 (quota), AC-37 | as before | 240-320 | 7-9 | A9-S0 | **gate file: terminal merge** |
+| A9-CR1 | AC-34, AC-35, AC-36, AC-46 | `service.rs` (`app.config_get`), `settings_class.rs` (projections, operator-named segments), `app_keys.rs`, **`app_grants.toml`**, `app/src-tauri/src/client.rs`, `bridge.rs`, tests | 520-640 | 14-18 | A9-T1 | **gate file: terminal merge**; the `red-team` read |
+| A9-QM1 | AC-36 (quota), AC-37 | `service.rs` (`app.quota_get`), `quota.rs` (read-only accessor), `job_admission.rs` (ledger counts), `app_keys.rs`, **`app_grants.toml`**, `client.rs`, `bridge.rs`, tests | 240-320 | 7-9 | A9-S0 | **gate file: terminal merge** |
 | A9-LW1 | AC-38, AC-39, AC-47 | `app_ratify.rs` (`setting_target` against `INVENTORY`, the transitions, the direct refusals), `settings_class.rs`, tests | 340-430 | 10-13 | A9-CR1, A9-W0 | the `red-team` read |
-| A9-CR2 | AC-40 | as before, plus A3's TOML view and A6's rows (§20.16) | 420-520 | 13-17 | A9-CR1 | none |
-| A9-LW2 | AC-38 (view), AC-39 (view) | as before, plus write-only entry for opaque values, A2's connector rows and A6's edit controls | 220-300 | 6-8 | A9-LW1, A9-CR2 | none |
-| A9-QM2 | AC-41 | as before, plus "window unavailable" | 210-280 | 5-8 | A9-QM1, A9-CR2 | none |
+| A9-CR2 | AC-40 | `app/src/screens/Settings.tsx` (the five tabs, the visible rows V, the pointer filter, the old-daemon fallback), `app/src/screens/SettingsSection.tsx` (new row component), `app/src/config.ts` (new), `Ratify.tsx`, A3's TOML view and A6's rows (§20.16), `app/test/` | 420-520 | 13-17 | A9-CR1 | none |
+| A9-LW2 | AC-38 (view), AC-39 (view) | `Settings.tsx`, `Ratify.tsx`, `SettingsSection.tsx` (write-only entry for opaque values, A2's connector rows, A6's edit controls), `app/test/` | 220-300 | 6-8 | A9-LW1, A9-CR2 | none |
+| A9-QM2 | AC-41 | `Settings.tsx` (Routing & Quotas), `app/src/quota.ts` (new; "window unavailable"), `app/test/` | 210-280 | 5-8 | A9-QM1, A9-CR2 | none |
 | | **Total** | | | **78-106, plus about 1 h for each of 4 `red-team` reads (A9-W0, A9-T2, A9-CR1, A9-LW1)** | | |
 
 A9-W0 fixes R1 as built. It may merge before any other A9 slice.
 
 Erratum §20.7 needs no slice: R5-staged (#1251) builds it.
-
-If OD-A9-1 is (b), A9-T2 is dropped and A9-T1 also carries spec 040's note. That note is an edit to another spec, so it goes in its own pull request.
 
 If the bridge needs a new window command for these reads, it is listed in `egress::APP_COMMANDS`. A change to `app/src-tauri/capabilities/**` is a gate path and moves that slice to a terminal merge.
 
@@ -1548,7 +1551,10 @@ If the bridge needs a new window command for these reads, it is listed in `egres
 
 ### 20.13 Build-time checks and what is not verified
 
-- B-A9-1 to B-A9-4: as before.
+- **B-A9-1 (A9-CR1, A9-LW1):** which live keys the daemon reloads on a config change and which it reads only at start (`boot.rs`). The inventory's `takes_effect` comes from what the code does. A key read only at start says so in the preview. No key is made to reload in this amendment.
+- **B-A9-2 (A9-CR1):** whether `secrets.redact` masks a `keychain:` or `command:` reference value. §20.2's projections do not rely on it: a reference is cut to its scheme before any masking.
+- **B-A9-3 (A9-T1):** what the parsers accept for `budget.on_budget_exhausted` and for the open sections, so that the schema and `INVENTORY` match the parser and are never stricter.
+- **B-A9-4 (A9-QM1):** the ledger's record shape for per-window counts (`job_admission.rs`). If it cannot give them without a scan over a size limit, the read returns the day's counts, with the window fields `unavailable` (never `0`), and says so (AC-37).
 - **B-A9-5 (A9-T1):** the key lists of `[council]`, `[loop]`, `[forge]`, `[session]`, `[research]`, `[events]`, `[tui]`, `[budget]`, `[workspace]`, `[privacy]`, `[away]` and `[optimistic]`, which are read outside `Config`. Each reader moves to `raw_key` so the inventory sees it.
 - **B-A9-6 (A9-T1):** whether any code reads `[tui]` and `[events]`. A key that is not read is `inert`.
 - **B-A9-7 (A9-T2):** that `ratified.lock` accepts the `validator_migration` entry and that older readers ignore it.
@@ -1571,7 +1577,7 @@ It keeps OD-A9-1 (a), OD-A9-2 shown only and OD-A9-3 not now, and applies the op
 5. P1-c → §20.6 item 2 (the snapshot, adoption, report, fail-safe), `in_effect` from the merged policy (§20.2 item 2), AC-43.
 6. P2, inventory → `settings_class::INVENTORY`, backed by the parsers; AC-42 in both directions.
 7. P2, quota → `unavailable`, never zero (§20.4, AC-37).
-8. P2, layout → the prototype is pinned at `specs/assets/151-app-control-evolution/app-evolution-prototype-v2.html`, blob `48ab5c973a6a1041773e0e891e0dca4a2b10196a`, once that blob is committed with A9-S0. Until then, §20.5's text governs. Also V and its fallback (§20.5, AC-40).
+8. P2, layout → §20.5's written layout governs (the tabs, V, the "exactly once" rule, the filter, the fallback; AC-40). A9-S0 commits the reworked prototype at `specs/assets/151-app-control-evolution/app-evolution-prototype-v2.html` as blob `48ab5c973a6a1041773e0e891e0dca4a2b10196a`, replacing the #1188 blob `0bc5290f`. From that commit on, it is the pin for what §20.5 leaves open. A build that differs from §20.5 fails AC-40 whichever blob is present.
 9. Every live key left `shown` is named by erratum E3, drafted from A9-T1's inventory before A9-LW1 widens the list. That is the higher-capability choice, and it adds no step on the default path.
 
 ### 20.16 The settings inventory's gaps A1 to A6, as A9 slices (part of erratum E2)
@@ -1580,9 +1586,9 @@ The operator's settings inventory of 2026-12-15 (a review note, not in the repos
 | Gap | What it is | A9 slice | Why there |
 | :-- | :-- | :-- | :-- |
 | A4 | The Settings text contradicts §19.9: the `max_cost_class ◆ … config.toml, then /ratify` row, "The app shows settings and never changes them", "Access: read-only (narrator scope)", and the Connectors notes that name credential references and `quota_source` values the app was not served | **A9-TX0** (new) | text only; its authority, §19.9 item 2, is approved; it depends on no other slice |
-| A1 | Named rows for `harness.claude.quota_source` (`oauth`, `off`) and `harness.copilot.quota_source` (`gh`, `off`) in Connectors & CLIs, as the pinned prototype draws them | **A9-RW0** (new) | ratified keys R1 already previews; the row carries 149 §4 item 2's sentence (§20.4 item 3). A9-QM2 later puts the value and the meter beside it |
+| A1 | Named rows for `harness.claude.quota_source` (`oauth`, `off`) and `harness.copilot.quota_source` (`gh`, `off`) in Connectors & CLIs, in the tab §20.5 places them | **A9-RW0** (new) | ratified keys R1 already previews; the row carries 149 §4 item 2's sentence (§20.4 item 3). A9-QM2 later puts the value and the meter beside it |
 | A3 (button) | `Propose Ratified Changes (◆)` opens the existing preview flow instead of `Not live yet`, enabled only with `ratify` held and `ratify.preview` advertised | **A9-RW0** | the methods exist |
-| A5 | Named rows for `bridge.limits.daily_calls`, `bridge.limits.daily_tokens` and `bridge.jobs.pages` in Routing & Quotas, as the prototype draws them | **A9-RW0** | ratified; the ledger's use beside them is A9-QM2 |
+| A5 | Named rows for `bridge.limits.daily_calls`, `bridge.limits.daily_tokens` and `bridge.jobs.pages` in Routing & Quotas, in the tab §20.5 places them | **A9-RW0** | ratified; the ledger's use beside them is A9-QM2 |
 | A3 (TOML view) | the masked TOML view of the config.toml tab | **A9-CR2** | needs `app.config_get` (§20.2 item 6) |
 | A2 | `connectors.<name>.*` field rows | **A9-LW2** | `account` and `identity` are personal, and the connector name is an operator-named segment (§20.2 item 4). The rows are drawn from A9-CR1's connector list, so the operator picks a connector instead of typing its name |
 | A6 | rows for every other ratified key the inventory names (`exec.*`, `update.*`, `daemon.*`, `search.*`, `library.*`, `grades.*`, `access.*`, `auth.*` except secrets, `harness.*`, `relay.*`) | **A9-CR2** (drawn) and **A9-LW2** (edit controls) | the layout question is answered: the pinned prototype and §20.5's visible-row set place every row once |
