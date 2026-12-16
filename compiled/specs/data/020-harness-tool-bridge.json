@@ -126,7 +126,7 @@
   "schema_version": 1,
   "source": {
     "path": "specs/020-harness-tool-bridge.md",
-    "sha256": "286aef1c8203359940dcfae7eed324059b7fde75b57e23697c1408e4c2511505"
+    "sha256": "3c4df114b3a2ae69e63c15a3797bff23f077ecab6f6ee0976890771cf87ec08e"
   },
   "source_status_at_hash": {
     "line": {
@@ -139,7 +139,7 @@
       },
       "text": "status: approved   # by the operator, 2026-10-25: the bridge, delegated approvals as the default, the account's own connectors on by default (the amendment to D-22 in §6), and the tool inventory. Nothing here needs to be ratified by an end user."
     },
-    "sha256": "286aef1c8203359940dcfae7eed324059b7fde75b57e23697c1408e4c2511505",
+    "sha256": "3c4df114b3a2ae69e63c15a3797bff23f077ecab6f6ee0976890771cf87ec08e",
     "word": "approved"
   },
   "spec": {
