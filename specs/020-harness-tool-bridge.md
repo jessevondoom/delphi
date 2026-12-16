@@ -178,7 +178,7 @@ Not verified, because it needs an organization-managed account: the behavior of 
 
 ## 11. Amendment 020-A1 (PROPOSED): the launch refusal for a tainted span narrows to carriers whose hook is proven; what "proven" covers; taint is published before bytes return; permission is valid only at the start of its effect, and only where that is validated (2026-12-15)
 
-**Status: proposed. Not approved.** It changes authority and needs the cross-family red-team read and the operator's approval. It carries out spec 058 §24.13 (erratum 058-A12-E2), rule 2, with spec 009 amendment 009-A3 and spec 062 amendment 062-A2. The red-team read drafts 1 to 3, and re-read v4 with a HOLD (recorded on #1260). **This revision (v5) closes rule 4's window by rule 4A and needs a fresh read.**
+**Status: proposed. Not approved.** It changes authority and needs the cross-family red-team read and the operator's approval. It carries out spec 058 §24.13 (erratum 058-A12-E2), rule 2, with spec 009 amendment A3 and spec 062 amendment A2 (both in #1260). The red-team read drafts 1 to 3, and re-read v4 with a HOLD (recorded on #1260). **This revision (v5) closes rule 4's window by rule 4A and needs a fresh read.**
 
 **What changes.** §5's list of what delegation does not change names "the launch refusal for a span tainted at L1 or lower". That item now reads:
 
