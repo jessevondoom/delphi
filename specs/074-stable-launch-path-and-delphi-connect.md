@@ -435,6 +435,12 @@ A cross-family read (ask t_0026, served by openai gpt-6.2-sol through Copilot, s
 > - D3. `--review` keeps its §3.7 meaning and is not a gate. A7.5 no longer says a review can be declined. *Why:* There never was a prompt. A prompt would be new friction.
 > - D4. The host command is the only owner of the `connections` lock. *Why:* It needs no change to the host entry, so it works before #1268 merges.
 > - D5. If the plugin manifest is kept, removal of its dependent files stops. *Why:* A half-removed registered tree breaks the host, which is a worse loss than leaving files. This closes the open condition 3 of the PR decision block.
+>
+> Applied in v4.3 (2026-12-16, under the same words; none adds a step on the default path):
+> - V1. Digests travel in the child's environment, and an updater that ignores them is reported as not enforcing. *Why:* No new flag or argv change. Prevention where supported, and nothing blocked where not.
+> - V2. An approval with no digest gets the explicit version-only result. *Why:* It adds no friction and never claims more than it checked.
+> - V3. A displaced operator edit is kept until the operator moves it back, and `doctor` prints the `mv`. *Why:* No new command, and no edit is lost.
+> - V4. The tree-level decision means a stopped removal restores the whole tree. *Why:* It replaces the half-tree case with a clean state.
 
 **Prerequisites.** Every unmerged reference names its PR and slice and has an interim rule.
 
@@ -469,11 +475,13 @@ A cross-family read (ask t_0026, served by openai gpt-6.2-sol through Copilot, s
 - **Resume.** `connect --update` is idempotent. A rerun completes the update, publishes a new verified manifest, and restores full removal. This needs no new step.
 
 **A host-produced payload becomes a delivery input only by verification against the release.** When a host's own command produces the plugin files, Delphi does not treat the tree as authoritative.
-1. Under the `connections` lock and before running the host command, Delphi copies every file in the host root whose digest is not in the old manifest (an operator edit) to a durable conflicts directory in its data directory (temporary file, fsync, rename).
+1. Under the `connections` lock and before running the host command, Delphi snapshots the verified plugin tree. It opens the recorded root and walks it with no-follow on every component, regular files only. Each file's path and digest are recorded. A file whose digest is not the old manifest's, or that the old manifest does not list, is an operator edit. Delphi copies it to a durable conflicts directory in its data directory (temporary file, fsync, rename).
 2. It runs the host command.
 3. It reads the root again. A file whose path and digest equal the release's expected payload for that host (the plugin files this release ships) goes into the new manifest with that digest. The same bytes as Delphi's own payload carry no attribution question.
-4. A file that differs is kept, is not in the manifest, and is listed with its path, and with the copy from step 1 if the host replaced an operator edit.
+4. **Conflicts are reported from the snapshot, not from the final tree.** A snapshot edit is reported whether the host kept it, replaced it with other content, or replaced it with the exact release bytes. The report names the path and the saved copy. A file that differs and is not in the manifest is kept and listed as before.
 5. The new manifest is published by temporary file and rename, with the directory fsynced, after the conflicts copies are durable.
+
+The snapshot is limited to the plugin tree. A symlink or a device change anywhere is skipped and listed. A cap on the file count and the total size is a constant set at build. Above it the update stops before running the host command, with the named repair.
 
 A host's row in the host table carries `delivery_input: release-payload` once this is specified for it. Until a host's row says so, `delivery_input` is `none`: removal stays narrowed to the old manifest for that host.
 
@@ -486,7 +494,7 @@ A host's row in the host table carries `delivery_input: release-payload` once th
 | After the last write, before the manifest | the old payload that is unchanged |
 | After the manifest, before the journal clear | the new payload |
 
-**Tests.** The table above, driven by crash injection. A host writer that changes a file to match the new payload mid-update: the file is not removable until the new manifest is published. A rerun after each interruption publishes the manifest.
+**Tests.** The table above, driven by crash injection. A host writer that changes a file to match the new payload mid-update: the file is not removable until the new manifest is published. A rerun after each interruption publishes the manifest. The host replaces an edited file with the exact release bytes: the edit is reported with its copy. A symlink in the tree is skipped. A tree above the cap stops before the host command.
 
 **(c) Removal.**
 
@@ -495,10 +503,25 @@ A host's row in the host table carries `delivery_input: release-payload` once th
 - **Check-and-remove.** For each payload path:
   1. Open the file without following links and hash it from the descriptor. Record its device and inode.
   2. If the hash differs from the manifest, keep it and list it.
-  3. Rename it into `<root>/.delphi-removing/<run>/`, inside the recorded root and so on the same device, with a no-replace rename. Before the rename, record the intent in the removal journal (path, identity, quarantine path, state `moving`), and mark it `moved` after.
-  4. Do **not** unlink yet. Check the renamed entry's device, inode, size and mtime, and hash it again.
-  5. If a check fails, restore it with a no-replace rename. If the name is taken, leave it in quarantine and report its path.
-  6. When all of the removal is done and the host deregistration (below) has been decided, re-hash every quarantined file. Unlink only the files whose hash, size and mtime are unchanged and that have a single link. Restore or keep the others and list them.
+
+  **Removal is decided for the whole tree before anything is unlinked.**
+
+  1. **Plan.** Verify every payload path (confinement, hash). Decide the outcome:
+     - the manifest file is removable: `remove`;
+     - the manifest file is kept and the host table has a file-preserving disable: run it and verify it with the host's own status check. If the disable fails or cannot be verified, the outcome is `stop`.
+     - the manifest file is kept and there is no disable: `stop`.
+  2. **Stop is a complete restore.** Nothing was unlinked. Every moved file goes back with a no-replace rename, the other files first and the manifest last, so the manifest never reappears in a partial tree. The kept files are listed with the one manual command.
+  3. **Move (reversible).** Journal each move, then rename each removable file into `<root>/.delphi-removing/<run>/`, manifest first.
+  4. **Commit point.** Publish `decision: remove` (or `decision: disable`) in the removal journal, durable, before the first unlink.
+  5. **Unlink (irreversible).** Re-hash and recheck every quarantined file as before. Unlink those that are unchanged. Restore or keep the others and list them.
+  6. After the other files, remove the empty directories Delphi created, deepest first. A directory that holds anything else stays.
+
+  **Recovery.**
+  - Before the commit point: restore the whole tree as in step 2.
+  - After it: finish the unlinks. The manifest is not restored into a partial tree. If the outcome was `disable`, the registration stays disabled.
+
+  Deregistration follows the rule of (c) as written.
+
   The removal journal is `removal-journal.json` in Delphi's data directory. `.delphi-removing/<run>/` is a directory Delphi created, so it is removed when empty at the end. If it is not empty it stays, and `doctor` reports it.
 
   The quarantine rename and the rechecks narrow the race. They do not close it (see below). A platform without a no-replace rename skips the path with a message, and removal on that platform is manual.
@@ -508,7 +531,6 @@ A host's row in the host table carries `delivery_input: release-payload` once th
   **Recovery.** After a crash, an entry in `moving` or `moved` whose file is in quarantine and whose name is absent is restored with a no-replace rename. If the name is taken it is reported. `doctor` reports a stranded quarantine directory.
 
   **Before deregistration**, Delphi re-checks every kept and quarantined file. If any file is retained, the deregistration rule of (c) applies as written.
-- **Order.** Delphi removes the plugin's manifest file first. If that manifest is kept (its digest differs, or it cannot be safely unlinked), Delphi checks for a file-preserving disable of the registration in the host table. If there is one, it runs it and continues with the other files. If there is not, **it stops**: no dependent file is removed, the kept files are listed, and the one manual command is printed. Delphi never leaves a registered tree with its manifest but without the files it depends on. After the other files, Delphi removes the empty directories it created, deepest first. A directory that holds anything else stays.
 - **Deregistration.** Delphi calls the host's own deregister command only when the host table records it as file-preserving, or when nothing was retained. Otherwise it leaves the registration, keeps every retained file, and prints the manual remedy (path, what was retained and the one command to run when the operator has dealt with it). Deregistration never deletes a retained file, and a failed deregistration leaves no files touched.
 - **No capability loss.** `connect --remove` still removes everything Delphi delivered that is unchanged. A file someone else changed is kept and named.
 
@@ -524,6 +546,11 @@ A host's row in the host table carries `delivery_input: release-payload` once th
 - A kept manifest with no disable command: no dependent file is removed.
 - A kept manifest with a disable command: the rest is removed.
 - `doctor` reports a stranded quarantine.
+- A crash after each move and before the commit point: the tree is restored whole, with the manifest last.
+- A crash after the commit point: the removal is finished.
+- A disable command that fails: `stop`, nothing removed.
+- A disable that succeeds but is not verified: `stop`.
+- A kept manifest with a successful, verified disable: the other files are removed and the registration stays disabled.
 
 **(d) Skew notices.**
 
@@ -563,6 +590,6 @@ Spec 062's amendment A2 changes how `Server::new` finds its project in `mcp_host
 
 | Slice | Content | Hours |
 | :-- | :-- | --: |
-| S7 | `connect --update` (resumable, pending record, per-file payload store); v4 delivery manifest and interruption rules (+4), check-and-remove, confinement and deregistration (+4); v4.2 host-produced payload and the conflicts copy (+4), quarantine journal, recheck and recovery (+3), the manifest stop rule (+1) | 28 |
+| S7 | `connect --update` (resumable, pending record, per-file payload store); v4 delivery manifest and interruption rules (+4), check-and-remove, confinement and deregistration (+4); v4.2 host-produced payload and the conflicts copy (+4), quarantine journal, recheck and recovery (+3), the manifest stop rule (+1); v4.3 the snapshot (+1), the tree-level decision and recovery (+2) | 31 |
 | S8 | Skew notices, `doctor` | 4 |
-| **Total** | | **32** |
+| **Total** | | **35** |
