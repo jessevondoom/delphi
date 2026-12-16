@@ -410,7 +410,7 @@ Panel `t_0004` (a witnessed host Panel of 2026-11-25, session `host-e11ba3fe9035
 
 ## 11. Amendment 143-C2 (APPROVED): the talk-only turn is a single-call caller; eligibility is decided first, then an explicit target, then a keyed API endpoint, then a harness (2026-12-15)
 
-**Status: approved** by the operator on 2026-12-16 (PR #1260, at `a211efd4`), in their words: "approve specs 062-A2 (#1264), 120-A2 (#1270), 107-A4 (#1266), 006-A7 (#1265), 120-A1 (#1267), 074-A1 (#1268), 138b-A9 (#1271), 149 §10 (#1276), 058 E3 (#1260), 020-A1 (#1272) and 126-A2 (#1273)". Recorded by the orchestrator in the host session that holds the operator's turn (`specs/135` §20.3), after the cross-family `red-team` read (gpt-6.2-sol) of this head cleared it. It is part of spec 058's erratum E3 (#1260), which those words approve. It follows spec 058 §24.14 (erratum 058-A12-E3).
+**Status: approved** by the operator on 2026-12-16 (PR #1260, at `a211efd4`), in their words: "approve specs … 058 E3 (#1260), …" (one line that approved eleven amendments at once; the rest of it names the others). Recorded by the orchestrator in the host session that holds the operator's turn (`specs/135` §20.3), after the cross-family `red-team` read (gpt-6.2-sol) of this head cleared it. It is part of spec 058's erratum E3 (#1260), which those words approve. It follows spec 058 §24.14 (erratum 058-A12-E3).
 
 **Why.** Spec 058 §24.13 (E2) starts a fresh process with no tools when the orchestrator's chat turn needs text below the acting threshold. Delphi's `talk_only.rs` runs that process as one prompt and one answer. It is a single-call caller that §2.1 item 1's list did not know.
 
