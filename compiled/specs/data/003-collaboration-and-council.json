@@ -84,7 +84,7 @@
   "schema_version": 1,
   "source": {
     "path": "specs/003-collaboration-and-council.md",
-    "sha256": "857c60a60eb46a5ad8ce9e6a22c222b341867c16cbd478f7df0f2566901c2f90"
+    "sha256": "02d90555fd9eeb677b0d64f6f470cf4ebe1be102320b354c6ee54e408afa19e3"
   },
   "source_status_at_hash": {
     "line": {
@@ -97,7 +97,7 @@
       },
       "text": "status: approved   # by the operator, 2026-10-24 (\"ratify all\"); whole document"
     },
-    "sha256": "857c60a60eb46a5ad8ce9e6a22c222b341867c16cbd478f7df0f2566901c2f90",
+    "sha256": "02d90555fd9eeb677b0d64f6f470cf4ebe1be102320b354c6ee54e408afa19e3",
     "word": "approved"
   },
   "spec": {
