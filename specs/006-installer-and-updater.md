@@ -622,7 +622,7 @@ t_0018 (gemini-4-carbon-medium, 2026-12-14) returned `verdict: changes`. Each fi
 
 ## 9. Amendment 006-A7 (APPROVED): an install or upgrade ends in a state you can name, and a failed step never leaves a bad one
 
-**Status: approved** by the operator on 2026-12-16 (PR #1265, at `4fdd792d`), in their words: "approve specs 062-A2 (#1264), 120-A2 (#1270), 107-A4 (#1266), 006-A7 (#1265), 120-A1 (#1267), 074-A1 (#1268), 138b-A9 (#1271), 149 §10 (#1276), 058 E3 (#1260), 020-A1 (#1272) and 126-A2 (#1273)". Recorded by the orchestrator in the host session that holds the operator's turn (`specs/135` §20.3), after the cross-family `red-team` read (gpt-6.2-sol) of this head cleared it. Amends §2.2 item 4, §3.1 and §4.
+**Status: approved** by the operator on 2026-12-16 (PR #1265, at `4fdd792d`), in their words: "approve specs … 006-A7 (#1265), …" (one line that approved eleven amendments at once; the rest of it names the others). Recorded by the orchestrator in the host session that holds the operator's turn (`specs/135` §20.3), after the cross-family `red-team` read (gpt-6.2-sol) of this head cleared it. Amends §2.2 item 4, §3.1 and §4.
 
 > **Operator decision, 2026-12-16 (verbatim):** "choose the lower friction / higher capability options for any outstanding choices".
 >
