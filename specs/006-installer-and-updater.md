@@ -103,7 +103,7 @@ Delphi is installed and run as a tool. Its entire working state lives together i
 
 ```text
 $DELPHI_HOME/                     # default ~/.delphi (override with DELPHI_HOME)
-├── bin/delphi-prev               # previous binary, for `delphi update --rollback`
+├── bin/delphi.prev               # previous program, kept beside the installed one, for `delphi update --rollback`
 ├── run/                          # sockets, PID and lock files
 ├── themes/<name>/                # user theme packs (built-ins ship in the binary; specs/001 §6)
 └── workspaces/<name>/            # one per workspace; `.delphi/` in every spec means this directory
@@ -200,7 +200,7 @@ Supersedes the former "one Red-tier approval" in §4 step 3 and the "stages the 
    3. makes durable backups of every installed file it will replace, and publishes the journal;
    4. renames the staged program into place (`POSIX rename()`). This rename is the only commit.
 
-   The backup of the program is `delphi.prev`, beside the program, the name `selfupdate` uses (the earlier text said `$DELPHI_HOME/bin/delphi-prev`). It becomes the kept `delphi.prev` when the receipt is published. After the commit the new program runs steps 4, 3 and 6 as journaled, resumable follow-ups.
+   The backup of the program is `delphi.prev`, beside the program, the name `selfupdate` uses (the earlier text said `$DELPHI_HOME/bin/delphi-prev`). It is written as `delphi.prev.<runid>` and becomes the kept `delphi.prev` when the receipt is published and the backup is promoted (A7.5 step 7). It becomes the kept `delphi.prev` when the receipt is published. After the commit the new program runs steps 4, 3 and 6 as journaled, resumable follow-ups.
 6. **SQLite Schema Migration & Re-Index:** Copies `state.db` to `state.db.bak-<version>` first, then runs migrations in a single transaction and incrementally re-indexes modified Markdown files. Because `state.db` is derived (`specs/004` §3.1), a failed migration falls back to a full `delphi kb reindex`. A new embedding model, embedding format or chunker version is handled inside the index, not by a migration: the vectors are made again, or every document is read once (`specs/004` §3.3, §3.5, §3.7).
 7. **Rollback (`delphi update --rollback`, Step 5; was `delphi rollback`, 006-A5):** restores `delphi.prev`, `state.db.bak-<version>`, and the previous `base/` and `local/ratified/` snapshots. It refuses if `events.jsonl` has gained events in a newer schema since the update. The program, console UI and app are restored by A7.5 step 8, which is resumable and accepts a journal that proves a partial follow-up.
 
@@ -712,16 +712,19 @@ Under the destination locks (A7.9):
 
 1. **Stage.** Write the program, the console UI and the app next to their targets under temporary names. Fsync each file and its directory.
 2. **Verify.** The staged program passes `--version` equal to the tag. It also runs against the currently installed (old) UI. The schema rollback guard runs here, exactly as today: an update never installs a program older than the workspace schema. The `--review` gate runs here, before any write that changes an installed file. A declined review ends the run with no change.
-3. **Durable backups.** Copy each installed old file (program, UI, app) to `<name>.prev.<runid>`. Fsync each copy and its directory. Check that each copy's sha256 equals the old identity. An absent original is recorded as an absence marker.
+3. **Durable backup of the program.** Copy the installed program to `delphi.prev.<runid>` beside it. Fsync the copy and its directory. Check that its sha256 equals the old identity. An absent program is recorded as an absence marker. The console UI and the app are not copied now: each stays at its own path, untouched, until its follow-up swaps it. That swap moves the old one aside by rename to its kept name (`delphi-ui.prev`, `.delphi-app.prev`), under the journal's intent (step 4).
 4. **Intent.** Write the journal to a temporary file, fsync it, rename it to `journal`, and fsync the directory. The journal holds:
    - the run id;
-   - for each target, the destination path, the old identity and the new identity (sha256 and size), or an absence marker, and the backup path;
+   - for each target, the destination path, the old identity and the new identity (sha256 and size), or an absence marker, the in-flight backup path (program only) and the kept backup path of each target;
    - the state `intent`.
 
    The managed-target binding (A7.7) is advanced with `in_flight_new` before step 5.
 5. **Commit.** Rename the program. This is the only commit. Publish the state `committed` by temporary file and rename. If a crash falls between the rename and the state publish, recovery decides by identity (installed sha256 equals the new identity), never by the state field.
 6. **Follow-ups.** UI swap, app swap, workspace refresh (A7.8), plugin step. Each follow-up publishes its own state (`pending`, `applied`, `failed`) in the journal by temporary file and rename. A failed follow-up leaves the journal and the backups in place; the state is `committed-incomplete`.
-7. **Receipt.** When every follow-up is applied, write the receipt to a temporary file, fsync it, rename it to `install-receipt.json`, and fsync the directory. The receipt names the backups and their identities. Only then are the journal and the previous receipt's backups deleted. A backup is never deleted before the new receipt is published and verified.
+7. **Receipt.** When every follow-up is applied, write the receipt to a temporary file, fsync it, rename it to `install-receipt.json`, and fsync the directory. The receipt names, for each target, the kept backup path and its identity. For the program it also names the in-flight path.
+   - **Promotion.** After the receipt is published, rename `delphi.prev.<runid>` over `delphi.prev` (atomic), and fsync the directory. The previous kept backup is replaced only here, after the new receipt exists.
+   - Then delete the journal and the staged files.
+   - **Recovery.** If the receipt exists and the in-flight file still exists, recovery completes the rename when the in-flight file matches the identity in the receipt. A backup is never deleted before the new receipt is published and verified.
 8. **Rollback.** `delphi update --rollback` is its own resumable state:
    - It takes the locks, then reads the journal if present, else the receipt.
    - It publishes the journal state `rolling-back`, with a per-target progress record.
@@ -731,9 +734,9 @@ Under the destination locks (A7.9):
    - An interrupted rollback is resumed by rerunning `--rollback`. It rolls forward to the old identity and never resumes the install.
    - It ends with the state `rolled-back`, a published receipt for the rollback, and the binding reconciled (A7.7).
 9. **Recovery.** Recovery decides by identity and only rolls forward. State `intent` with the old program: discard the staged files and the unused backups. State `committed` or later: resume the follow-ups. State `rolling-back`: finish the rollback.
-10. **Desktop app swap.** The swap is two renames: `app` to `app.prev`, then the staged copy to `app`. The journal records both names with their identities.
-    - Recovery after a crash between the renames finds `app` absent, `app.prev` at the old identity and the staged copy at the new identity. It completes the second rename.
-    - If the staged copy is missing and `app.prev` holds the old identity, it restores `app.prev` to `app` and reports "app update not applied" with the repair.
+10. **Desktop app swap.** The swap is two renames: `app` to `.delphi-app.prev`, then the staged copy to `app`. The journal records both names with their identities.
+    - Recovery after a crash between the renames finds `app` absent, `.delphi-app.prev` at the old identity and the staged copy at the new identity. It completes the second rename.
+    - If the staged copy is missing and `.delphi-app.prev` holds the old identity, it restores `.delphi-app.prev` to `app` and reports "app update not applied" with the repair.
 
 **Tests.**
 - Restore failure reported as state, never as "no change".
@@ -883,7 +886,7 @@ Narrowed ACs are marked.
 - **AC-2 (narrowed).** A failure before the program rename leaves the program, console and app byte-identical and removes this run's temps; if a temp cannot be removed it is named. A failure of the rename itself does the same.
 - **AC-3 (replaced).** No automatic restore exists. A crash at any point leaves either the old program (not committed) or the new one (committed), never a mix, and recovery only finishes follow-ups.
 - **AC-4 (reworded).** For every kill point of A7.5 (before the journal, after it, after each rename, before and after the state `committed` is published), the next `delphi update` reaches the right decision by identity. A crash after the program rename but before the journal was deleted is **not** undone. A backup whose hash does not match the journal is never promoted.
-- **AC-5.** `install.sh` run with a program that reports a version other than the tag exits 1 and installs nothing. It keeps `delphi.prev` when upgrading from a different version.
+- **AC-5.** `install.sh` run with a program that reports a version other than the tag exits 1 and installs nothing. The install keeps `delphi.prev` when upgrading from a different version.
 - **AC-6 (replaced).** `SIGINT` and `SIGTERM` before the commit exit 130 and 143, remove this run's temps and change nothing. After the commit they exit 130 and 143 and print the state `committed-incomplete`. `SIGKILL` and power loss print nothing. The next run prints the recovery state (the matrix of A7.3).
 - **AC-7 (replaced).** The recorded order of filesystem calls per commit step is write, file `fsync`, rename, directory `fsync`. This proves call order, not durability on hardware (see Not verified).
 - **AC-8 (v4).** A managed-link upgrade whose follow-up fails can be retried, or rolled back, without an "outside change" refusal. After a completed upgrade, a second upgrade matches. After a rollback, the next upgrade matches. A file changed by anything else is refused.
@@ -909,7 +912,7 @@ Narrowed ACs are marked.
 - **AC-15 (replaced).** No new prompt, flag or required command for an interactive operator. `--status-exit` is passed by the daemon, not typed. A lock wait is shown with a progress line and never refuses a run whose holder is alive.
 - **AC-16 (new).** The matrix of spec 120's amendment A1: old daemon with new program, new daemon with old program, new with new, and `--only-newer` with and without `--status-exit`. Each of exit 0, 1, 3 and 4 with and without a parseable `Installed` line. The approved version is verified exactly. A skip is never read as 4.
 - **AC-17 (v4).** The binding is never left naming a hash that no installed file and no journal contains. A crash at each point of A7.5, including between the rename and the binding update, leaves a state that the next run accepts as Delphi's own.
-- **AC-18 (new).** `update --workspaces-only` as a child completes with the parent holding the destinations. A refresh that runs as a top-level command takes its own locks in the same order.
+- **AC-18 (new).** `update --workspaces-only` as a child completes with the parent holding the destinations, and does not wait on them (it takes no destination lock of its own). A refresh that runs as a top-level command takes its own locks in the same order.
 
 ### A7.12 (v2) Tests
 
@@ -928,7 +931,7 @@ Narrowed ACs are marked.
 | S2 | Journal, receipt, rollback, app swap recovery, old-UI verify; v4 single protocol, backups, journal states, resumable rollback | 20 |
 | S3 | Lock library, shell delegation, child binding, waiting; v4 lock table and assertions | 13 |
 | S4 | Workspace generations, readers, removals, recovery; v4 snapshot acquisition and projection journal | 17 |
-| S5 | `install.sh` (stage, verify, traps exit 130 and 143, fsync, `delphi.prev`) | 7 |
+| S5 | `install.sh`: private staging, `--version` check, hand-off to `self-install --commit`, traps (exit 130 and 143), pass the program's exit code (3 h). The commit entry `self-install --commit`: runs A7.5 and takes the locks (4 h). | 7 |
 | S6 | Managed-target consent and binding; v4 binding reconciliation; v4.1 pre-amendment install fallback (A7.7 1b) | 9 |
 | S9 | Crash-injection harness and integration tests | 9 |
 | **Total** | | **81** |
