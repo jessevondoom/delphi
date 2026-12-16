@@ -249,6 +249,12 @@ P1 changes `server.rs`'s handshake and `APP_ADMIN_METHODS`. U1 changes two gate 
 > - D3. `--review` keeps its §3.7 meaning and is not a gate. A7.5 no longer says a review can be declined. *Why:* There never was a prompt. A prompt would be new friction.
 > - D4. The host command is the only owner of the `connections` lock. *Why:* It needs no change to the host entry, so it works before #1268 merges.
 > - D5. If the plugin manifest is kept, removal of its dependent files stops. *Why:* A half-removed registered tree breaks the host, which is a worse loss than leaving files. This closes the open condition 3 of the PR decision block.
+>
+> Applied in v4.3 (2026-12-16, under the same words; none adds a step on the default path):
+> - V1. Digests travel in the child's environment, and an updater that ignores them is reported as not enforcing. *Why:* No new flag or argv change. Prevention where supported, and nothing blocked where not.
+> - V2. An approval with no digest gets the explicit version-only result. *Why:* It adds no friction and never claims more than it checked.
+> - V3. A displaced operator edit is kept until the operator moves it back, and `doctor` prints the `mv`. *Why:* No new command, and no edit is lost.
+> - V4. The tree-level decision means a stopped removal restores the whole tree. *Why:* It replaces the half-tree case with a clean state.
 
 **Owner and companion context.** This section is the contract between the daemon's update caller (`crates/delphi-engine/src/app_update.rs`) and `delphi update`. Spec 006 (A7.3, A7.7, A7.9) and spec 074 (its amendment A1, part (c)) are companion context. They are not prerequisites: this section is complete and shippable without them. Where it names a feature of an unmerged amendment, the interim rule below applies.
 
@@ -259,12 +265,37 @@ P1 changes `server.rs`'s handshake and `APP_ADMIN_METHODS`. U1 changes two gate 
 5. **With `--status-exit`**, exit 4 means "installed, follow-up incomplete". The caller sets `restart_pending` on 0 and on 4 and shows the three status lines (`step:`, `state:`, `repair:`).
 6. **Skips.** Exit 3 means "not newer". It is a skip in this call. It sets nothing, and it clears nothing. If the caller already had a restart pending before the call, `restart_pending` stays true and the report says "already pending".
 7. **Every result is reconciled.** After any exit code, any signal, a timeout, a missing or unparseable output, and even when `Installed <tag>` parses, the caller reads the installed identity of the exact path again, read-only (`--version`, and the sha256 of the file). It decides from identity, never from the updater's output or exit code alone.
-   - Installed identity differs from the pre-call value and equals the approved release: `approved_verified` is true. `restart_pending` is true if it differs from the running program. Follow-ups are unknown unless exit 0 or 4 says otherwise.
-   - Unchanged: nothing was replaced. Report the failure and do not retry.
-   - Differs from both the pre-call value and the approved release: report it as a failure.
-   - **A legacy updater that exits 1 after the rename** (the case item 7 exists for) is handled here, whatever it printed.
-   - On exit 0 and exit 4 the identity is checked too.
-   - **Approved identity.** The approval of §13.2 approves a version. The sha256 comes only from the signed release metadata that the app already verified when the operator approved (the Ed25519-verified checksum for that version), recorded in the approval record. The caller never takes it from the updater's own output. If the approval record holds no sha256 (an older approval), the check is version only, and `approved_verified` reports `version` instead of `identity`. It never claims more than it checked.
+
+   **Reconciliation classifies two things separately.**
+
+   | | Meaning |
+   | :-- | :-- |
+   | Call outcome | `success` (exit 0, or 4 with the opt-in), `skip` (exit 3), `failure` (exit 1 or another code), `ambiguous` (signal, timeout, missing output) |
+   | Binary change | `changed-to-approved`, `unchanged` (identity equals the pre-call value), `changed-other` |
+
+   The caller reports both. It does not call a result a failure because the binary is unchanged.
+
+   | Outcome | Binary | Report |
+   | :-- | :-- | :-- |
+   | skip | unchanged | a skip. A restart that was already pending stays pending. |
+   | success | unchanged, equals approved | success, with `approved_verified` true. This is an identical-byte success or an already-installed one. |
+   | success | unchanged, not approved | failure ("the updater reported success, but the installed program is not the approved one") |
+   | success or exit 4 | changed to approved | success, `restart_pending` true if the running program differs |
+   | failure | unchanged | failure, no change, the retry rule of item 9 |
+   | failure or ambiguous | changed to approved | legacy post-commit: `approved_verified` true, `restart_pending` true, follow-ups unknown |
+   | any | changed to something else | failure, reported |
+
+   - **Approved identity.** The approval of §13.2 approves a version for the platform this app runs on. At approval, the app reads the release's signature-verified checksum file (the one §13.2 already checks during the update) and records, for that platform, every digest it lists:
+     - `archive_sha256`, the digest of the release archive;
+     - `exe_sha256`, the digest of the extracted executable, when the checksum file lists it.
+
+     The caller never takes a digest from the updater's output.
+
+     **Prevention.** The caller passes what it recorded in the child's environment: `DELPHI_EXPECT_ARCHIVE_SHA256` and `DELPHI_EXPECT_EXE_SHA256`. An updater that supports them checks the archive before unpacking and the staged executable before the program rename. A mismatch exits 1 with nothing changed. An older updater ignores them, and the caller says so in the result ("digest not enforced by this updater").
+
+     **Reporting.** After the call the caller reads the installed file:
+     - with `exe_sha256`, `approved_verified` reports `identity`, and a mismatch is reported as a wrong install (it was not prevented, because an older updater cannot check);
+     - without it, `approved_verified` reports `version`, from `--version`, and never claims more.
 8. **Separate facts.**
    - `approved_verified`: the installed identity equals the approved release.
    - `restart_pending`: the installed identity differs from the running one.
@@ -289,5 +320,7 @@ P1 changes `server.rs`'s handshake and `APP_ADMIN_METHODS`. U1 changes two gate 
     - The environment table: `DELPHI_STATUS_EXIT` set or unset, against a program that supports it and one that ignores it.
     - The same-path replacement test (120-AC9).
     - A fake updater that renames and then kills itself (120-AC6).
+    - A release with both digests, with the archive digest only, and with neither. A staged executable that mismatches (a new updater refuses, an old one installs and the caller reports it). An approval record from before this change (version only).
+    - A skip with a restart already pending. A success with the approved binary already installed. A success with a different installed binary. One test per row of the table.
 12. **Interim rule.** Until spec 006's amendment A7 (#1265) merges, no installed updater supports `DELPHI_STATUS_EXIT`, so the variable is ignored and the caller behaves as item 4. After it merges, the opt-in works through the program's own support of the variable, with no change to this PR.
-13. **Slice.** 6 h (5 h in v4, 3 h in v3): the exact-path spawn, the environment opt-in, the reconciliation, the approved identity and the tests.
+13. **Slice.** 8 h (6 h in v4.2, 5 h in v4, 3 h in v3): the exact-path spawn, the environment opt-in, the reconciliation and its classification, the approved identity with the digest recording and passing, and the tests.
