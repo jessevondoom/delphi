@@ -240,83 +240,89 @@
       "level": 3,
       "line": 643,
       "number": null,
-      "title": "A7.3 Result states and exit codes (amends §4)"
+      "title": "A7.3 (v2) Result states and exit codes"
     },
     {
       "level": 3,
-      "line": 656,
+      "line": 655,
+      "number": null,
+      "title": "Spec 120 section 14 (proposed; new, amends spec 120 §13.2): the app caller and exit 4"
+    },
+    {
+      "level": 3,
+      "line": 672,
       "number": null,
       "title": "A7.4 The three status lines and the failure contract"
     },
     {
       "level": 3,
-      "line": 676,
-      "number": null,
-      "title": "A7.5 Stage, verify, commit; the program last (amends `selfupdate::install_with`)"
-    },
-    {
-      "level": 3,
       "line": 692,
       "number": null,
-      "title": "A7.6 `install.sh` (amends §2.2)"
+      "title": "A7.5 (v2) The program is the only commit; a durable, destination-bound journal; roll forward only"
     },
     {
       "level": 3,
-      "line": 701,
+      "line": 717,
       "number": null,
-      "title": "A7.7 Symlink at the install path (amends §2.2 item 4, which says the installer \"never makes or replaces\" the link)"
+      "title": "A7.6 (v2) `install.sh`"
     },
     {
       "level": 3,
-      "line": 716,
+      "line": 726,
       "number": null,
-      "title": "A7.8 Workspace refresh is a transaction (amends §3.1 and `update::merge`)"
-    },
-    {
-      "level": 3,
-      "line": 727,
-      "number": null,
-      "title": "A7.9 Locks (amends §4; the connect lock of 074)"
-    },
-    {
-      "level": 3,
-      "line": 736,
-      "number": null,
-      "title": "A7.10 Amendment 074-A1: host plugins and MCP servers (amends 074 §10.2 U1, §12.4)"
+      "title": "A7.7 (v2) A symlink at the install path"
     },
     {
       "level": 3,
       "line": 740,
       "number": null,
-      "title": "A7.11 Acceptance criteria"
+      "title": "A7.8 (v2) The workspace refresh is a transaction with a recovery rule"
     },
     {
       "level": 3,
-      "line": 758,
+      "line": 763,
       "number": null,
-      "title": "A7.12 Tests"
+      "title": "A7.9 (v2) Locks"
     },
     {
       "level": 3,
-      "line": 784,
+      "line": 778,
       "number": null,
-      "title": "A7.13 Slices (each its own pull request; none starts before approval)"
+      "title": "A7.10 Amendment 074-A1: host plugins and MCP servers (amends 074 §10.2 U1, §12.4)"
     },
     {
       "level": 3,
-      "line": 801,
+      "line": 782,
+      "number": null,
+      "title": "A7.11 (v2) Acceptance criteria"
+    },
+    {
+      "level": 3,
+      "line": 816,
+      "number": null,
+      "title": "A7.12 (v2) Tests"
+    },
+    {
+      "level": 3,
+      "line": 827,
+      "number": null,
+      "title": "A7.13 (v2) Slices (re-estimated)"
+    },
+    {
+      "level": 3,
+      "line": 845,
       "number": null,
       "title": "A7.14 Coordination with spec 062's amendment A2"
     },
     {
       "level": 3,
-      "line": 809,
+      "line": 853,
       "number": null,
       "title": "A7.15 What it does not change"
     },
     {
       "level": 3,
-      "line": 817,
+      "line": 861,
       "number": null,
       "title": "A7.16 Simpler alternative considered"
     }
@@ -324,7 +330,7 @@
   "schema_version": 1,
   "source": {
     "path": "specs/006-installer-and-updater.md",
-    "sha256": "2eda7ffc2f7c5fa6fef49f9a983ea2abfca00f85baddc7f886119401c2ff00cf"
+    "sha256": "843b54ee992bc4c58bb58a4187956f41d4b55016e7edf4883335565e9549fae7"
   },
   "source_status_at_hash": {
     "line": {
@@ -337,7 +343,7 @@
       },
       "text": "status: approved   # by the operator, 2026-10-23, after Council 002; amendments 004-A1, 006-A1..A6 approved by the operator 2026-10-23 to 2026-10-25 and folded in"
     },
-    "sha256": "2eda7ffc2f7c5fa6fef49f9a983ea2abfca00f85baddc7f886119401c2ff00cf",
+    "sha256": "843b54ee992bc4c58bb58a4187956f41d4b55016e7edf4883335565e9549fae7",
     "word": "approved"
   },
   "spec": {

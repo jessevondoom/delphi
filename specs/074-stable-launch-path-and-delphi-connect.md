@@ -422,22 +422,21 @@ A cross-family read (ask t_0026, served by openai gpt-6.2-sol through Copilot, s
   - it prints the A7.4 contract: `step 2 of 2 (copilot plugin update) failed: …`, `state: marketplace refreshed; plugin still 0.4.1`, `repair: delphi connect copilot --update (safe to repeat)`
 - "Nothing is rolled back." is replaced by that contract.
 
-**b. The record never strands `--remove`.**
-- When the run's own first command changed the installed copy, the digest observed after the failure is stored as `content_sha256_observed`.
-- `--remove` accepts the recorded digest or the observed one. A copy it never recorded or observed is refused as today.
-- The observation is taken only inside this consented run, under `connections.lock`, and only when the pre-run digest equalled the recorded one (the 074 §10.2 item 4 test). A hand-installed plugin cannot be adopted this way.
-- A successful retry replaces both fields with the new digest and clears `pending_update`.
+**(b) Intent, observation, resume.**
+- **Before any host command**, under `connections.lock`, `connect --update` re-hashes the plugin copy. If it equals the recorded digest `D0`, it writes (durable) `pending_update`: run id, host id, canonical host root, marketplace source and ref, plan hash, `D0`, step list. If the re-hash is not `D0`, the run is not attributable: it proceeds (the operator consented to the plan) but writes nothing to the record.
+- After each host command it re-hashes twice, 1 second apart. It appends `{step, before, after}` only when the two agree and the tree's manifest source still matches the record.
+- **Removal authority is not widened.** A partial run records nothing removable. `--remove` stays refused while the copy is not the one the record describes. Attribution that is uncertain keeps removal refused. A concurrent host updater cannot be told from this run, so no observed digest ever becomes removable on its own.
+- **Removability returns by completing:** the repair command is the same `delphi connect <host> --update`. A resume accepts the current digest only when it is `D0` or an `after` in this run's own `pending_update` (same run id and host root). When the run ends `configured` or `stale` with a verified chain of transitions from `D0`, the record advances and `pending_update` is cleared (existing §10.2 item 4 rule).
+- **Interruption before the first record write:** no host command ran, so nothing changed.
+- **Interruption between a host command and its observation write:** the record holds `D0` only. The resume cannot attribute the new digest, so it re-runs the idempotent host commands, does not advance the record, and prints the host's own manual remove command.
+- If the host is broken and the retry cannot finish, the printed manual command is the way out. That is no worse than today.
 
-**c. Version skew is a line in `delphi doctor` and `connect --status`.** Three classes:
-- *in step*: nothing printed.
-- *plugin behind the program*: `info`. This is normal after an update. It names the cure and does **not** change doctor's exit code (no new friction).
-- *plugin ahead of the program*: `warn`. This means the program was downgraded or rolled back; the cure is `delphi update`.
+**(c) Skew** is a line in `doctor` and `connect --status`: plugin behind (`info`, exit unchanged), in step (nothing), plugin ahead (`warn`). The versions come from strict parsing `^\d+\.\d+\.\d+$` of the plugin's own manifest; anything else prints `unknown`. No path, no raw metadata, and the host is named only from the fixed template ids Delphi itself wrote.
 
-**d. `delphi mcp` startup and running servers.**
-- At start, one stderr line (never stdout; stdout is the MCP stream) when the plugin is *ahead* of this program. Nothing when behind or in step.
-- A server whose program file on disk has changed (device and inode of the install path differ from its own start) says so **once**, as one fixed sentence prepended to the next `session_brief` result: `Delphi was updated on this machine; restart your host session to use 0.4.2.`
-  - It is fixed text built from versions only, never operator or tool text.
-  - It is not an instruction and grants nothing.
-- `delphi update` prints the same restart line (A7.4). Nothing restarts a host.
+**(d) Notices.**
+- **stderr line**, only when the plugin is ahead, fixed: `delphi: a newer Delphi plugin (<X.Y.Z>) is installed than this program (<A.B.C>); run: delphi update`. It carries no host name, no path and nothing read from a tool or file beyond the two parsed versions. Hosts may relay stderr, so it is never put in a protocol field.
+- **`session_brief` sentence**, once per server, only when the program file's identity (device, inode, size, mtime) changed since the server started: `Delphi's program file was replaced after this session started; restart your host session to use the replaced file.` An inode change proves a replacement, not an upgrade, so it states no versions and says nothing about newer.
+- **Both texts are fixed constants.** They are part of the brief's size budget and are the first thing dropped when it is full.
+- **With spec 062's amendment A2:** the skew check runs before project resolution and reads no project state; its text never joins an A2 diagnostic, and an A2 diagnostic never carries skew text.
 
 **e. Never run `connect --update` automatically.** The terminal question of §12.4 and the consent plan stay the only way. A non-terminal run prints the command and does not run it. This keeps the authority rule and adds no step.
