@@ -166,8 +166,11 @@ K1 to K3 need nothing from specs 112 to 119. K4 needs 112 R6 (continue) and 117 
 3. Which grant of §5.3 should be specified next, once `request` has been used for a while?
 4. (120-A2) Whether a legacy daemon that starts while the path is briefly absent can write something other than a plain file there. For example, a directory created by its `save` path via `DirBuilder` applies to the parent, not the file.
 5. (120-A2) Whether `keys-restore` can tell an agent seat from a terminal as reliably as the other app commands.
-6. (120-A2) Whether the legacy grant fields cover every grant that v2 can hold, and whether a dropped grant must be named in the restore output. It should be.
-7. (120-A2) Linux behavior for the cutover and `rmdir` ordering.
+6. (120-A2) Linux behavior for the cutover and `rmdir` ordering.
+7. (120-A2) Whether any reader scans `local/missions/<id>/` and would trip on an `event-ids` file next to `events/`. A grep for directory listings of that folder should come first.
+8. (120-A2) Whether a mission can be deleted while its audit entry is pending, which the "mission gone" case assumes.
+9. (120-A2) Whether the numbering of `NNNNNN.jsonl` is claimed with `create_new`, and so is safe against two appenders.
+10. (120-A2) Whether `.save(` is the only spelling a source scan must catch.
 
 ## 12. Amendment (operator, 2026-11-15): the unsigned app keeps its key in a file
 
@@ -275,18 +278,18 @@ P1 changes `server.rs`'s handshake and `APP_ADMIN_METHODS`. U1 changes two gate 
 
     **Rollback decision (lower friction):** none on the default path. Downgrading to a legacy build leaves its app access disabled, because `load` fails and it trusts no key. It does not leave it unsafe. The release note says so, and it names `delphi app keys-restore`, a terminal command that reverses the cutover. It is for rollback only and is never needed on a forward path.
 
-    **`delphi app keys-restore`** runs at a terminal only (refused inside an agent seat, as the other app commands are) and takes the home lock.
+    **`delphi app keys-restore`** runs at a terminal only (refused inside an agent seat by the same check that covers every form of `delphi app`) and takes the home lock.
       1. Rewrite `app-keys.v2.json` with `authority: "exported"` and fsync. From here every v2 daemon refuses all app authority, because keys are re-read on each call. An `app.revoke` or `app.grant` in flight is serialized by the lock and either finishes before this step or is refused after it.
-      2. Export from **the current v2** only the **live** (unrevoked) keys and the grants legacy supports. Consent credentials, epochs, nonces and `pending_audit` are not exported. Publish `pending_audit` first, as recovery does. Never export from a retired snapshot.
+      2. Export from **the current v2** only the **live** (unrevoked) keys and **every grant, as its plain name**. An old build ignores names it does not know, so it carries all v2 grants and none are dropped. Consent credentials, epochs, nonces and `pending_audit` are not exported. Publish `pending_audit` first, as recovery does. Never export from a retired snapshot.
       3. Write the legacy file as version 1 to a temp file, `rmdir app-keys.json`, rename the temp file into place, and fsync the folder.
       4. Print "app access needs the previous build", and keep v2 as `authority: "exported"` with the export digest.
 
     **Re-upgrade.** The migration finds `exported`, renames the old v2 file to `app-keys.v2.json.exported` and **never reads it as authority again**. It builds a **new** v2 from the active legacy file, with `generation` incremented. Consent data is kept only for keys still present in that legacy file.
   - **Until the migration happens** (a legacy daemon is running) nothing changes and consent stays off, as today.
 - **A commit is one atomic replacement.** `KeyStore::transact` takes the home lock, reads `app-keys.v2.json`, applies the change (grant, epoch, nonce, entry) and writes a temp file. `transact` fsyncs the file, renames, then **fsyncs the folder**, which `save` does not do today. The cutover does the same after each of its renames and after the `mkdir`. The new `save` for test fixtures does it too. Success is returned only after that. Readers read the one file, so they never see a split snapshot.
-- **Audit is published after the commit.** Each `pending_audit` entry records `{event_id, txn, destination: {workspace, mission}, event}`. A transaction that spans several destinations writes one entry per destination. Add `event_id` to the event (`event.rs:10`). The publisher does a **synchronous append that returns its error**, replacing the background task that ignores errors. It targets the entry's `destination` and not the daemon's default mission. Dedup uses an **id index file** per destination (`<destination>/audit/ids`, one id per line, append-only). The publisher checks it, then appends the event, fsyncs, appends the id and fsyncs. A crash between the event and the id leaves a duplicate on replay, so a replay also scans the log's last 64 events for the id before it appends. Nothing clears the `pending_audit` entry until both are durable. Live (non-replayed) events use the same call, so no event is lost on error. Recovery replays the remaining entries before the first authority check. Replay reaches a second workspace's log through the entry's `destination`, not through the replaying daemon's own workspace.
+- **Audit is published after the commit.** Each `pending_audit` entry records `{event_id, txn, destination: {workspace, mission}, event}`. A transaction that spans several destinations writes one entry per destination. Add `event_id` to the event (`event.rs:10`), with `#[serde(default)]`, so older files without it still load. The publisher does a **synchronous append that returns its error**, replacing the background task that ignores errors. It targets the entry's `destination` and not the daemon's default mission. Dedup uses an **id index file** per destination: `<workspace>/local/missions/<id>/event-ids`, one id per line, append-only. It sits **beside** the mission's `events/` folder, not inside it, so nothing that lists `events/` sees it. A `destination` is `{workspace, mission}`, so the path is built from those two fields. The publisher creates the file on first use, with the mission's folder mode. The publisher checks it, then appends the event, fsyncs, appends the id and fsyncs. A crash between the event and the id leaves a duplicate on replay, so a replay also checks the `event_id` field of the last 64 entries of the mission's `events/` (by the order readers already use) for the id, and appends only if it is absent. Nothing clears the `pending_audit` entry until both are durable. Live (non-replayed) events use the same call, so no event is lost on error. Recovery replays the remaining entries before the first authority check. Replay reaches a second workspace's log through the entry's `destination`, not through the replaying daemon's own workspace. If the mission folder is missing (the mission was deleted), the entry is cleared and `doctor` reports "audit event dropped: mission gone". It does not retry forever.
 - **Recovery runs before the first authority check.** A daemon recovers under the home lock before serving any app authority check after a start: it finishes a pending cutover (above) and publishes any `pending_audit`. This needs no new write when there is nothing pending.
-- **`KeyStore::save` is private.** Nothing outside `transact` writes the v2 file.
+- `save` is public only under `#[cfg(any(test, feature = "test-support"))]`, and writes the v2 store. No production code calls it, and every production writer uses `transact`. A source-scan test fails if a non-test file mentions `.save(` on a key store.
 
 **3b. First enrollment of an older key's credential** (the key has no consent credential).
 - A new method pair, `app.consent_enroll_begin` and `app.consent_enroll_commit`, sits in the consent list and under no grant.
@@ -320,25 +323,32 @@ P1 changes `server.rs`'s handshake and `APP_ADMIN_METHODS`. U1 changes two gate 
    - Each of the six writers races a `consent_commit`, 200 interleavings each: no stale save restores a removed key, grant or epoch.
    - A proof racing a revoke never resurrects the key.
    - A `last_used` write is not made twice within 60 seconds.
-   - **Delayed legacy write.** With a registered daemon that does not report `lock_capability`, consent returns `consent_unavailable` and writes nothing. After the daemon reports the capability, the same flow succeeds. A delayed stale `save` by a capable daemon outside `transact` cannot be written, because `save` is private. The test greps for a direct call.
+   - **Delayed legacy write.** With a registered daemon that does not report `lock_capability`, consent returns `consent_unavailable` and writes nothing. After the daemon reports the capability, the same flow succeeds. A delayed stale `save` by a capable daemon outside `transact` cannot be written, because `save` is public only under `#[cfg(any(test, feature = "test-support"))]` and no production code calls it. A source-scan test fails if a non-test file mentions `.save(` on a key store.
    - **Legacy start after a successful scan.** After the migration, start a legacy build from `main`: a legacy build's `load` fails on the directory, trusts no key, and records none. The build from `main` is run against the cut-over home, and the test asserts an error and no keys. No app authenticates through it. Its writes to the old path change nothing in the v2 file. Repeat with a pending `pending_audit` entry: the new daemon publishes it once on its first call.
    - **Crash points.** Inject a crash before the temp file, after the temp file, after the rename, and after the directory fsync. A restart shows the whole old state or the whole new state. The nonce is used at most once, and no pending Allow restores a removed grant.
    - **First call after a crash.** After a crash with no write since, the first `pin` call reads one consistent file, and `pending_audit` is published exactly once.
-   - A legacy `save` is paused after writing its tmp file and before the rename. The cutover completes, then an `app.revoke` runs in v2. The legacy save is released and fails with `EISDIR`. Both the old and the new sockets then refuse the revoked key. Add a second test where the cutover crashes after step 2. The restart finishes it, and nothing serves authority in between.
+   - A legacy `save` is paused after writing its tmp file and before the rename. The cutover completes, then an `app.revoke` runs in v2. The legacy save is released and fails with `EISDIR`. Both the old and the new sockets then refuse the revoked key. Add three crash tests, each by the cutover's step numbers:
+     - After step 1: the path is absent and `.retired` exists. The restart rebuilds v2 from `.retired`.
+     - After step 2: v2 is `pending` and `.retired` exists. The restart finishes from step 3.
+     - After step 3: the directory exists and v2 is `pending`. The restart does step 4.
+
+     In each, nothing serves authority before `done`, and no acknowledged legacy revoke is lost.
    - The `EISDIR` test runs on macOS, and Linux needs its own run before the cutover is enabled there. The gate treats an untested platform as not capable.
    - A legacy `app.revoke` is acknowledged after the first migration attempt has read v1 and before the retirement. The final v2 has the key revoked, because step 2 read the retired bytes. Add a second test for the `EEXIST` case: a legacy save lands a file between steps 1 and 3, and its revoke is in the final v2 and not lost.
    - A revoke before the downgrade: the key is not exported, and it does not return after the re-upgrade.
    - A revoke during the downgrade: it is refused after step 1, or already in v2. The key is absent either way.
    - A revoke done on the legacy build while downgraded: it is absent after the re-upgrade.
+   - `keys-restore` in a seat is refused.
+   - The exported set is a subset of v2's live keys and grants.
    - **Success reporting.** No path reports success before the rename and directory fsync.
    - **Audit.** No `app.granted` appears before the commit, and a replay publishes it once.
-   - Two events are pending, for workspaces W1 and W2. The first append to W1 completes and the process crashes before the entry is cleared. Recovery runs from W2's daemon. W1's log has exactly one copy of its event, W2's has one, and `pending_audit` is empty.
+   - Two events are pending, for workspaces W1 and W2. The first append to W1 completes and the process crashes before the entry is cleared. Recovery runs from W2's daemon. W1's mission `events/` holds exactly one event with that `event_id`, and its `event-ids` has the id once, W2's has one, and `pending_audit` is empty. Run the test against the real `local/missions/<id>/` path.
    - Change only the correction choice in an otherwise valid challenge: the signature is invalid. A binding that is superseded between `consent_begin` and `consent_commit` is refused `superseded`. With the flag off, `commit_spec` is refused.
    - A cut scan, a socket without a presence file and an unanswered probe are each `consent_unavailable`.
 
    This amendment's code is part of 062 S13b.
 8. **Coordination.** §14 is 120-A1 (#1267). This is §15. Both PRs change the front-matter `amendments:` entry and the `.json` sidecar, so whichever merges second rebases. They share no text.
-9. **Edits to earlier text.** §13 item 6 says the `--auto` record lives "in `operator/app-keys.json`". It now reads "in the key store (`operator/app-keys.v2.json` after the migration)". Readers of the old file move to the v2 file or to `transact`: `app_requests.rs:355`, `app_update.rs:605` and `doctor.rs:1039`, and readers at `server.rs:1014`, `:1325` and `:1332`. §11 gains items 4–7, this amendment's open questions. `save` keeps its signature and writes the v2 store for the 23 test callers outside the module. It is a public test-only function (`#[cfg(any(test, feature = "test-support"))]`).
+9. **Edits to earlier text.** §13 item 6 says the `--auto` record lives "in `operator/app-keys.json`". It now reads "in the key store (`operator/app-keys.v2.json` after the migration)". Readers of the old file move to the v2 file or to `transact`: `app_requests.rs:355`, `app_update.rs:605` and `doctor.rs:1039`, and readers at `server.rs:1014`, `:1325` and `:1332`. §11 gains items 4–10, this amendment's open questions. `save` keeps its signature and writes the v2 store for the 23 test callers outside the module. It is a public test-only function (`#[cfg(any(test, feature = "test-support"))]`).
 
 **Decisions taken by the `architect` (v3.5), under the operator's standing words of 2026-12-16:** "choose the lower friction / higher capability options for any outstanding choices". No `approved_by` is written.
 
@@ -376,3 +386,8 @@ P1 changes `server.rs`'s handshake and `APP_ADMIN_METHODS`. U1 changes two gate 
 1. The v2 file is built from the retired bytes, and a conflict keeps the newer legacy file (it never discards a write).
 2. Restore is terminal only, with no daemon stop. Disabling v2 authority is a durable write, and daemons re-read keys every call, so none needs stopping.
 3. Re-upgrade imports the legacy state and renames the old v2 aside.
+
+**Decisions taken by the `architect` (v3.9), under the operator's standing words of 2026-12-16:** "choose the lower friction / higher capability options for any outstanding choices". No `approved_by` is written.
+
+1. `keys-restore` is **not** `widens`. It exports only keys and grants that v2 already authorizes, and it drops consent credentials. It narrows or equals, and never widens. So no widening ritual is added: terminal only, seat-refused by `delphi app`'s existing check.
+2. The audit dedup keeps `event-ids` beside `events/`, rather than naming an event file by `event_id` with `create_new`. The numbered file names are already the order readers use.
