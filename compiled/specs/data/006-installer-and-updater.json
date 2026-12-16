@@ -222,7 +222,7 @@
       "level": 2,
       "line": 623,
       "number": "9",
-      "title": "Amendment 006-A7 (PROPOSED; takes effect when the operator approves it): an install or upgrade ends in a state you can name, and a failed step never leaves a bad one"
+      "title": "Amendment 006-A7 (APPROVED): an install or upgrade ends in a state you can name, and a failed step never leaves a bad one"
     },
     {
       "level": 3,
@@ -318,7 +318,7 @@
   "schema_version": 1,
   "source": {
     "path": "specs/006-installer-and-updater.md",
-    "sha256": "e55c3f22ac35a25a0d2e29fec6370fa011f284ea0c232a41023c5f2bb398f33f"
+    "sha256": "b35d7459d240fb4612bbcb8f02e75d793adbfa2313b99877c00eb66890f68e79"
   },
   "source_status_at_hash": {
     "line": {
@@ -331,7 +331,7 @@
       },
       "text": "status: approved   # by the operator, 2026-10-23, after Council 002; amendments 004-A1, 006-A1..A6 approved by the operator 2026-10-23 to 2026-10-25 and folded in"
     },
-    "sha256": "e55c3f22ac35a25a0d2e29fec6370fa011f284ea0c232a41023c5f2bb398f33f",
+    "sha256": "b35d7459d240fb4612bbcb8f02e75d793adbfa2313b99877c00eb66890f68e79",
     "word": "approved"
   },
   "spec": {
