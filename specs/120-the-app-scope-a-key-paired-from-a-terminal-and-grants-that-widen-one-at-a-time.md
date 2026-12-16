@@ -286,6 +286,8 @@ P1 changes `server.rs`'s handshake and `APP_ADMIN_METHODS`. U1 changes two gate 
          - **A key found only in B is dropped.** It is not imported, and `doctor` names it ("a key paired during the cutover must be paired again"). The case needs a legacy daemon to pair in a gap of milliseconds, so it is rare. There is no "unapproved" state, because `delphi app approve` approves a pending pairing request and not a key that is already in a file.
          - Both files are kept until `done` and are then deleted. `doctor` reports any key or grant the merge removed.
 
+         **Recovery recomputes; it never resumes a partial merge.** Before marking the cutover `done`, and on every resume, the daemon rebuilds the survivor set from A and every retained `.retired.N`, under the lock: S = A ∩ B1 ∩ … ∩ Bn. Intersection is order-free, so a crash at any step converges on the same S. The `.retired*` files are deleted only after `done` is durable.
+
          **The cost.** An ambiguous late file costs capability, never safety. A B written from the absent window, or loaded before a later pairing, can drop keys that were not revoked. That needs a legacy daemon that started after the gate, plus a legacy write in a gap of milliseconds. `doctor` names every key dropped, and `.retired*` files stay until `done`. The operator re-pairs those keys.
 
          The cutover stays `pending` only for the reasons already listed (five failed attempts), never to wait for an operator.
@@ -375,6 +377,7 @@ P1 changes `server.rs`'s handshake and `APP_ADMIN_METHODS`. U1 changes two gate 
    - A stale B with a revoke in A: the key stays revoked.
    - The last-key revoke: A holds K, a legacy revoke saves an empty B, and K stays revoked.
    - Two late files in a row: B1 revokes K1, and B2 is a stale snapshot that still holds K1. K1 stays revoked.
+   - A crash just after an empty B is retired and before the new S is saved. Recovery leaves the key revoked.
    - B2 lacks a key paired after B2 was loaded. That key is dropped and named. The test documents the cost.
    - An empty A with a stale B: A stands empty.
    - A revoke before the downgrade: the key is not exported, and it does not return after the re-upgrade.
