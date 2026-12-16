@@ -330,7 +330,7 @@
   "schema_version": 1,
   "source": {
     "path": "specs/106-compact-packs-and-role-subagents-a-charter-excerpt-a-hash-check-and-a-worker-file-for-every-role.md",
-    "sha256": "e2408b3dfb15bf02a8b9297d1780b7d28c68b9ff521f0055fb077e3c6fbe8ec3"
+    "sha256": "b7db602896e99e3d1b74eef8da604c5bf738addf913babc75bf926bc31c5fa96"
   },
   "source_status_at_hash": {
     "line": {
@@ -343,7 +343,7 @@
       },
       "text": "status: approved   # by the operator, 2026-11-13, in a host session (\"approve all your plans and suggestions and go\"). The approval was given to the plan this spec carries out (workstream 2: a deterministic governance digest with the full charter by reference, `pack_hash` in `list_roles`, fetch-if-changed, agent files for every role) BEFORE this text was written; the operator has not read the text."
     },
-    "sha256": "e2408b3dfb15bf02a8b9297d1780b7d28c68b9ff521f0055fb077e3c6fbe8ec3",
+    "sha256": "b7db602896e99e3d1b74eef8da604c5bf738addf913babc75bf926bc31c5fa96",
     "word": "approved"
   },
   "spec": {

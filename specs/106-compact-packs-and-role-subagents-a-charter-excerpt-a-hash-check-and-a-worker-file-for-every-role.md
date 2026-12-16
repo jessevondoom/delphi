@@ -545,7 +545,7 @@ The lesson comes from PostHog's Coherence (https://github.com/PostHog/coherence,
 
 ## 16. Amendment 106-A5 (approved by the operator, 2026-12-16: "1261 and 1262 are approved"): a generated team capability card in the orchestrator's pack
 
-**Status: approved by the operator, 2026-12-16 ("1261 and 1262 are approved"), after Ares's red-team reads (gpt-6.2-sol subagent; no daemon receipt, see spec 058 §24.15).** It changes what the orchestrator's pack carries and adds a generated artifact and a drift test. It changes no authority. It supports spec 058 §24.15 (E4) item 5.
+**Status: approved by the operator, 2026-12-16 ("1261 and 1262 are approved"), after the red-team's reads (gpt-6.2-sol subagent; no daemon receipt, see spec 058 §24.15).** It changes what the orchestrator's pack carries and adds a generated artifact and a drift test. It changes no authority. It supports spec 058 §24.15 (E4) item 5.
 
 **Why.** The orchestrator's prompt carries names and one-line purposes, and nothing about what each peer may do. She learned by trial that the architect's host worker is read-only. Under E4 she plans from typed data and must choose a role from a table.
 
