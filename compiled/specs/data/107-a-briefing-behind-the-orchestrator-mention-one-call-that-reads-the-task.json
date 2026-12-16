@@ -304,13 +304,13 @@
     },
     {
       "level": 3,
-      "line": 1067,
+      "line": 1065,
       "number": "12.9",
       "title": "Authority"
     },
     {
       "level": 3,
-      "line": 1071,
+      "line": 1069,
       "number": "12.10",
       "title": "Retired role on the roster (follow-through of 001-A5)"
     }
@@ -318,7 +318,7 @@
   "schema_version": 1,
   "source": {
     "path": "specs/107-a-briefing-behind-the-orchestrator-mention-one-call-that-reads-the-task.md",
-    "sha256": "f4dc6329b47fe58c90e9b8c8f11aa6c360b061f96a38b2262eb9be0d58884fde"
+    "sha256": "c986610a453380e0ce53d4e3f1be008e5c8a052822f20129d11caf9280d8b30a"
   },
   "source_status_at_hash": {
     "line": {
@@ -331,7 +331,7 @@
       },
       "text": "status: approved   # by the operator, 2026-11-13, in a host session (\"approve all your plans and suggestions and go\"). The approval was given to the plan this spec carries out (workstream 3: route the orchestrator mention to `request_help`, make `consult_orchestrator` read the task, fix the skill text) BEFORE this text was written; the operator has not read the text. Section 8 (2026-11-16) is an amendment written from the operator's words of that day; it takes effect when the operator merges its pull request."
     },
-    "sha256": "f4dc6329b47fe58c90e9b8c8f11aa6c360b061f96a38b2262eb9be0d58884fde",
+    "sha256": "c986610a453380e0ce53d4e3f1be008e5c8a052822f20129d11caf9280d8b30a",
     "word": "approved"
   },
   "spec": {
