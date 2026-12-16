@@ -69,7 +69,7 @@ Chosen: A. It is spec 120 §5's widening rule as written ("one grant at a time")
 
 ### 2.1 Grants
 
-> **Proposed amendment, not approved:** [`specs/062`](062-delphi-as-host-agent-mcp-server.md) §3.3.1 (062-A2, Rule 4) adds a `pin` grant (`app.pin_set`, `app.pin_clear`) and a read method `app.projects` under `read`.
+> **Proposed amendment, not approved:** [`specs/062`](062-delphi-as-host-agent-mcp-server.md) §3.3.1 (062-A2, Rule 4) adds a `pin` grant (`app.pin_set`, `app.pin_clear`) and a read method `app.projects` under `read`. Under its D2 (orchestrator default, pending operator approval), pairing by `delphi app` gives `pin` at once, ahead of OD-1's sandbox rule for `answer` and `control`; 062 §17 states the interim risk until 137 S3 merges.
 
 Two grants join `app_grants.toml` and `delphi_core::app_keys::GRANTS` (spec 120 §4, §5):
 

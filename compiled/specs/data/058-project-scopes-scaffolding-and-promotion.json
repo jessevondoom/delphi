@@ -238,157 +238,157 @@
     },
     {
       "level": 3,
-      "line": 349,
+      "line": 351,
       "number": "23.1",
       "title": "What is true on `main` today (7e869025)"
     },
     {
       "level": 3,
-      "line": 377,
+      "line": 379,
       "number": "23.2",
       "title": "Rules (hard; each with its criteria)"
     },
     {
       "level": 3,
-      "line": 458,
+      "line": 460,
       "number": "23.3",
       "title": "Design of the cut"
     },
     {
       "level": 4,
-      "line": 460,
+      "line": 462,
       "number": "23.3.1",
       "title": "`placement` and the held state (slice A11-S1)"
     },
     {
       "level": 4,
-      "line": 482,
+      "line": 484,
       "number": "23.3.2",
       "title": "The guarded relink and `delphi relink` (slice A11-S2)"
     },
     {
       "level": 4,
-      "line": 515,
+      "line": 517,
       "number": "23.3.3",
       "title": "One missing-root diagnostic (slice A11-S3)"
     },
     {
       "level": 3,
-      "line": 526,
+      "line": 528,
       "number": "23.4",
       "title": "Authority"
     },
     {
       "level": 3,
-      "line": 544,
+      "line": 546,
       "number": "23.5",
       "title": "Slices"
     },
     {
       "level": 3,
-      "line": 572,
+      "line": 574,
       "number": "23.6",
       "title": "Deferred design notes"
     },
     {
       "level": 3,
-      "line": 584,
+      "line": 586,
       "number": "23.7",
       "title": "Acceptance criteria"
     },
     {
       "level": 3,
-      "line": 651,
+      "line": 653,
       "number": "23.8",
       "title": "Decisions for the operator"
     },
     {
       "level": 3,
-      "line": 662,
+      "line": 664,
       "number": "23.9",
       "title": "Review"
     },
     {
       "level": 2,
-      "line": 708,
+      "line": 710,
       "number": "24",
       "title": "Amendment 058-A12: wider context by retrieval, trust from Delphi's records, and an orchestrator that reads widely but acts only by dispatch (approved 2026-12-15, revision 3b)"
     },
     {
       "level": 3,
-      "line": 727,
+      "line": 729,
       "number": "24.1",
       "title": "What is true on `main` today"
     },
     {
       "level": 3,
-      "line": 736,
+      "line": 738,
       "number": "24.2",
       "title": "Rules (proposed)"
     },
     {
       "level": 3,
-      "line": 777,
+      "line": 779,
       "number": "24.3",
       "title": "Simpler alternatives considered"
     },
     {
       "level": 3,
-      "line": 784,
+      "line": 786,
       "number": "24.4",
       "title": "Acceptance criteria (proposed)"
     },
     {
       "level": 3,
-      "line": 794,
+      "line": 796,
       "number": "24.5",
       "title": "Slices (estimate)"
     },
     {
       "level": 3,
-      "line": 807,
+      "line": 809,
       "number": "24.6",
       "title": "Decisions for the operator"
     },
     {
       "level": 3,
-      "line": 813,
+      "line": 815,
       "number": "24.7",
       "title": "Review"
     },
     {
       "level": 3,
-      "line": 825,
+      "line": 827,
       "number": "24.8",
       "title": "Revision 3: the red-team's findings, taken (normative; where this section and §24.2 to §24.6 differ, this section wins)"
     },
     {
       "level": 3,
-      "line": 872,
+      "line": 874,
       "number": "24.9",
       "title": "Scope: Delphi-launched turns only; carriers; host sessions (revision 3a, 2026-12-15)"
     },
     {
       "level": 3,
-      "line": 880,
+      "line": 882,
       "number": "24.10",
       "title": "The operator's experience (advocate's review, 2026-12-15; revision 3b)"
     },
     {
       "level": 3,
-      "line": 897,
+      "line": 899,
       "number": "24.11",
       "title": "Decisions (2026-12-15)"
     },
     {
       "level": 3,
-      "line": 907,
+      "line": 909,
       "number": "24.12",
       "title": "Erratum 058-A12-E1: S1 stops the paste only where it causes refusals (2026-12-15)"
     },
     {
       "level": 3,
-      "line": 924,
+      "line": 926,
       "number": "24.13",
       "title": "Erratum 058-A12-E2: the chat turn goes talk-only when it needs untrusted text; read-time refusal only where Delphi cannot see (2026-12-15)"
     }
@@ -396,7 +396,7 @@
   "schema_version": 1,
   "source": {
     "path": "specs/058-project-scopes-scaffolding-and-promotion.md",
-    "sha256": "92588b801c3d7aa760c230218fd0ff64ce76a9de6cb3b65990f81e1476e441f1"
+    "sha256": "6f20f6ea27de95c3953037d6c6f148e37069d0d73dc1f8e9afd817d986f1f2dd"
   },
   "source_status_at_hash": {
     "line": {
@@ -409,7 +409,7 @@
       },
       "text": "status: approved   # approved and ratified by the operator on 2026-10-30; this spec is the explicit authorization to amend the project-clean rule in 006"
     },
-    "sha256": "92588b801c3d7aa760c230218fd0ff64ce76a9de6cb3b65990f81e1476e441f1",
+    "sha256": "6f20f6ea27de95c3953037d6c6f148e37069d0d73dc1f8e9afd817d986f1f2dd",
     "word": "approved"
   },
   "spec": {

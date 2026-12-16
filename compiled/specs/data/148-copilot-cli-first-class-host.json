@@ -34,37 +34,37 @@
     },
     {
       "level": 3,
-      "line": 64,
+      "line": 66,
       "number": "3.1",
       "title": "Options considered"
     },
     {
       "level": 2,
-      "line": 74,
+      "line": 76,
       "number": "4",
       "title": "Probe results"
     },
     {
       "level": 3,
-      "line": 104,
+      "line": 106,
       "number": "4.0",
       "title": "Plugin probe (`s148p`, 2026-12-09)"
     },
     {
       "level": 3,
-      "line": 110,
+      "line": 112,
       "number": "4.1",
       "title": "Canonical role colours"
     },
     {
       "level": 2,
-      "line": 116,
+      "line": 118,
       "number": "5",
       "title": "Open questions"
     },
     {
       "level": 2,
-      "line": 124,
+      "line": 126,
       "number": "6",
       "title": "Risks"
     }
@@ -72,7 +72,7 @@
   "schema_version": 1,
   "source": {
     "path": "specs/148-copilot-cli-first-class-host.md",
-    "sha256": "7238b858605a17c0ada1d58a43508273b057de8a42962b375aca868b90d24c03"
+    "sha256": "5f4cc8fcc00b5c1e609ceb009d4ede47ec1f946d8b5f7dc30c6fea4ce9ce0693"
   },
   "source_status_at_hash": {
     "line": {
@@ -85,7 +85,7 @@
       },
       "text": "status: approved"
     },
-    "sha256": "7238b858605a17c0ada1d58a43508273b057de8a42962b375aca868b90d24c03",
+    "sha256": "5f4cc8fcc00b5c1e609ceb009d4ede47ec1f946d8b5f7dc30c6fea4ce9ce0693",
     "word": "approved"
   },
   "spec": {

@@ -48,6 +48,8 @@ Knowledge retrieval is critical for the operator and for agents. Today an agent'
 
 ## 5. MCP `search_kb`
 
+> **Proposed amendment, not approved:** [`specs/062`](062-delphi-as-host-agent-mcp-server.md) §3.3.1 (062-A2, Rule 3) changes item 3's "the client's `roots` when offered, else the process folder" to "the resolution of 062 §3.3.1": a launch folder in a registered project keeps its binding, and roots are asked only when it gives none.
+
 1. A read-only tool on the host server (`specs/062` §4.1). The MCP process does not open the index: it calls the daemon over `HostLink` (`host.search_kb`). With no daemon it returns an error and searches nothing.
 2. **Visibility (an allowlist, in the query).** Core content: zones `core`, `context` (not `context/facts`), `specs`, `knowledge`, `library` pages and sources, active bundles. In a registered project, also that project's layer `knowledge` and `context` and its project-root `research/`. Never: any `memory`, `context/facts`, `local/`, `operator/`, staged notes, other projects' layers, worktrees, or `about/` (unless the argument `about: true`).
 3. **Scope per request.** The daemon resolves the project from the folder of that request: the client's `roots` when offered, else the process folder. Every candidate is canonicalised and must lie in exactly one currently registered, canonical project root; the registry is re-read on each call. An ambiguous, missing or unregistered folder yields the home layer only, with the diagnostic in the result. Invalid supplied roots never fall back to another folder. The client never names a project id.

@@ -50,6 +50,8 @@ Sources: `ecosystem/README.md`, `crates/delphi-engine/src/mcp_hosts.rs`, `docs/r
 
 ## 3. Proposed slices
 
+> **Proposed amendment, not approved:** [`specs/062`](062-delphi-as-host-agent-mcp-server.md) §3.3.1 (062-A2) changes how the plugin's `delphi mcp` finds its project (the launch folder, then MCP `roots`, and a pointer the operator sets). The Copilot probe it asks for (roots, `${PWD}`) is recorded in §4.
+
 | Slice | Content |
 | :-- | :-- |
 | S0 | This spec, reviewed and approved. |
