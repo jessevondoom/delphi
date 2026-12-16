@@ -802,7 +802,7 @@ Two cross-family red-team reads of the draft (PR #1154, head `e4309e3d`), 2026-1
 3. **The operator authorization.**
    - It is written only by an operator act, through one shared module with two equal entry points:
      - `delphi spec authorize [<binding id>]`. With no id it lists the pending bindings. It shows path, amendment number, first heading and the first eight characters of the sha256, and the operator retypes those eight characters. It needs a TTY and is refused by `inside_an_agent_seat()`.
-     - An app card with the same facts, allowed by the consent action of spec 120 §15 (a `commit_spec` action bound to the binding id, which 120-A2 adds). The app entry point waits for #1270.
+     - An app card with the same facts, allowed by the consent action of spec 120's pending app-consent amendment (a `commit_spec` action bound to the binding id, which that amendment adds). The app entry point waits for #1270.
    - The operator chooses at the act whether corrections of the same scope are also covered. The default is covered, and the line says so, which keeps friction down.
    - The record holds the binding id, the act's origin (terminal or app and key name), time and the choice. It stores no prompt text, and the operator types no id.
    - **A newer binding for the same scope supersedes older ones.** An authorization bound to a superseded binding is refused `superseded`, so a stale or reordered draft cannot be committed.
@@ -820,15 +820,15 @@ Two cross-family red-team reads of the draft (PR #1154, head `e4309e3d`), 2026-1
 
 6. **One meaning of verbatim.**
    - The inserted text equals the bound body byte for byte. The builder fixes no lint finding, stale reference, path, or theme name in the body.
-   - Every such finding goes back to `architect` for a new `spec_binding`, and that new binding is checked as in item 4.
+   - Every such finding goes back to `architect` for a new `spec_binding`, and that new binding is checked, with its authorization, before `spec_commit` (item 4) runs on it.
    - Outside the body, only the proposed-status banner and one `amendments:` entry marked proposed are allowed.
-7. **The committed tree equals the expected tree.** `spec_commit_check` builds, in a temporary checkout of the bound base:
+7. **The committed tree equals the expected tree.** `spec_commit` builds, in a temporary checkout of the bound base:
    - the base tree;
    - plus the exact body at its append point;
    - plus the proposed-status banner and one `amendments:` entry marked proposed;
    - plus the output of a clean compile from that result.
 
-   It compares the git tree id of that expected tree with the tree being committed. Any difference fails the check, including an unrelated changed file, a deleted or moved line, a regenerated file that does not equal the clean output, and a change in the effective approved text. Only a pass consumes the authorization.
+   It compares the git tree id of that expected tree with the tree being committed. Any difference fails the check, including an unrelated changed file, a deleted or moved line, a regenerated file that does not equal the clean output, and a change in the effective approved text. The check is part of `spec_commit` (item 4). A pass and the commit are one operation: the daemon creates the commit from the checked tree and consumes the authorization with it. A failure creates no commit and spends nothing. A read-only `spec_commit_check`, with the same comparison, may be called by the operator's own session. It writes nothing and spends nothing.
 
 8. **Limits.** `builder` never sets approval, never writes an approval line, never merges (builder §2 item 4), and opens a draft pull request. It writes the commit message.
 
@@ -918,9 +918,10 @@ Bare nouns (`audit`, `scribe`, `poem`, `root cause`, `evidence for`) are removed
    > **Roles before generic subagents:** on a host, start the role's worker (`delphi:<role>`); use a generic host subagent only when no role fits, and say so in one line (107 §12.4).
 2. **`agents/builder/AGENT.md`.**
    - Add §2 item 6, **Bound commit (107 §12.2, GOVERNANCE §1.4):**
-     - Commit the `architect`'s text byte for byte, and only when the daemon holds a `spec_binding` for it and an unconsumed operator authorization exists for this binding's id (§12.2 item 3), and the daemon's check has verified the binding's scope. With either missing, stop and say which.
+     - Prepare the worktree with the `architect`'s bound text, and ask the daemon to commit it with `spec_commit` (§12.2 item 4). The daemon creates the commit only when it holds an authenticated `spec_binding` and an unconsumed operator authorization for that binding's id (§12.2 item 3), and when its checks pass. Without either, stop and say which.
+     - Never create the commit yourself, and never fix the body. Send any body correction back to `architect`.
+     - Refuse any approval state. Never set approval fields. Never merge.
      - Check path, base commit, blob and hash first.
-     - Send any correction to the body back to `architect` for a new binding. Never fix it yourself.
      - Refuse any approval state, listed by the real readers (§12.2 item 5).
      - Never set approval fields. Never merge.
    - In §3, 'You never edit `specs/**`' reads 'never author, reword or approve `specs/**`; the bound commit (§2 item 6) is the exception.'
@@ -978,7 +979,7 @@ Bare nouns (`audit`, `scribe`, `poem`, `root cause`, `evidence for`) are removed
 | A4-AC4 | A named role beats a duty default ("ask the architect to summarize"). A higher trigger beats it ("red team review of this summary"; "research and summarize" goes to `scout`). The `route(role=…)` filter is held: a duty default is promoted only if its role is within the caller's filter. | new `…::a_named_role_and_a_higher_trigger_beat_a_duty_default` |
 | A4-AC5 | The duty rows leave `research_default`, scores and confidences unchanged. | the existing `route_any` tests, unchanged |
 | A4-AC6 | A fixture `tests/fixtures/route/duty.json` holds at least 30 tasks that should promote the right role across every row (six under Option A: `fact_check`, `spec_text`, `audit`, `outbound`, `prose`, `spec_commit`), and at least 12 look-alikes that should promote none ("the summary line of the test log", "the audit log table", "a poem-shaped variable name"). Look-alikes added: "audit install.sh. Then research the logs" (mixed intents, no promotion) and "the audit log table" (nothing). Bar: at least 95% of the first and at most one of the second. | new `route_any::tests::duty_fixture_bar` |
-| A4-AC7 | The builder manifest names the **bound commit** (§12.2), which needs a daemon-authenticated `spec_binding` and an unconsumed operator authorization for that binding's id (a host-attested operator turn, single use), and which fails closed without either. It lists the closed set of allowed changes (the body, the proposed-status banner, one proposed `amendments:` entry, and generated output caused by the body), sends every body correction back to `architect`, forbids approval fields and merges, and its `specs/**` sentence reads 'never author, reword or approve `specs/**`; the bound commit (§2 item 6) is the exception'. The writer manifest has the `changelog.d` scope and the `propose_kb_page` rule. The orchestrator manifest has the new bullets. | new `agents` manifest tests; the `ROLE_LINES` drift test passes unchanged |
+| A4-AC7 | The builder manifest names the **bound commit** (§12.2), which needs a daemon-authenticated `spec_binding` and an unconsumed operator authorization for that binding's id (an operator act at a terminal or in the app, single use, §12.2 item 3), and which fails closed without either, and the commit itself is made by the daemon (`spec_commit`), not by the `builder`. It lists the closed set of allowed changes (the body, the proposed-status banner, one proposed `amendments:` entry, and generated output caused by the body), sends every body correction back to `architect`, forbids approval fields and merges, and its `specs/**` sentence reads 'never author, reword or approve `specs/**`; the bound commit (§2 item 6) is the exception'. The writer manifest has the `changelog.d` scope and the `propose_kb_page` rule. The orchestrator manifest has the new bullets. | new `agents` manifest tests; the `ROLE_LINES` drift test passes unchanged |
 | A4-AC8 | The skill, the hook and `--print-claude-md` carry all four `ROUTING` sentences word for word, in order. | the existing routing test, extended |
 | A4-AC9 | `delphi lint --repo .` passes with no theme names; the 106 pack golden and `ecosystem/` are what the release generates. The generated worker and skill description contains none of "fix", "lint" or "spec-ref" as an instruction to change the body. The test reads the generated description text, not only the body. | `docs.rs` `the_plugin_and_marketplace_files_are_what_the_release_generates`; a new test of the generated `spec-commit` description |
 | A4-AC10 | The only widening is the writer's `@worktree/changelog.d/**`. For every role, the manifest `write:` and `execute:` lists and the worker file's tool lists equal a snapshot taken from `main`, except that one entry. The writer's tool list changes by the one tool name, and that change is part of the snapshot. | new `agents::tests::manifest_scopes_and_worker_tools_only_widen_as_listed` (the old test, `no_agent_file_pins_a_model_id_or_widens…`, runs as well, but it does not compare scopes) |
@@ -1041,7 +1042,7 @@ The destructure `let [r0, r1] = ROUTING` at `host_hooks.rs:572` becomes `let [r0
 
 D4 changes from 22 to 30 h. The prompt-event work (about 4 h) is dropped. `spec_commit` with the ref compare-and-swap and its recovery adds about 8 h, and the terminal command and the app card, sharing one module, add about 6 h. The remaining difference is tests. The app card is about 4 h inside D4 and is tested only after #1270 lands.
 
-120-A2 (#1270) needs one line adding a `commit_spec` consent action bound to a binding id, about 3 h. That line changes its "Scope" item 4, which today allows `pin` only.
+Spec 120's pending app-consent amendment (#1270) needs one line adding a `commit_spec` consent action bound to a binding id, about 3 h. That line changes its "Scope" item 4, which today allows `pin` only.
 
 #1269 is a separate pull request of about 2 hours that D4 waits for. D1 and D3 are independent, and D2 follows D1.
 
