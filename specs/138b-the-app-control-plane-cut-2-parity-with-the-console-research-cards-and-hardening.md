@@ -1173,7 +1173,7 @@ Options considered: none; this records the code as merged and what it owes. Simp
 2. **What it returns:** one row per entry of the key inventory (§20.15 item 6), plus the set entries of each list of tables. Every value passes through its key's **projection** (item 3) before the reply is built. Each row has:
    - `key` (dotted; an operator-named segment is replaced as item 4 says) and `section`;
    - `value`, `in_effect` and `default`, each projected the same way;
-   - `in_effect`: the value the engine is actually using, taken from the merged policy the daemon loaded (for `[validator]`, `fact_mode`'s effective value, §20.15 item 5). It is never the ratified copy's text alone. When the effective value differs from the file's, the row adds `held_by`: `ratify`, `migration` or `latch`;
+   - `in_effect`: the value the engine is actually using, taken from the merged policy the daemon loaded (for `[validator]`, `fact_mode`'s effective value, §20.15 item 5). It is never the ratified copy's text alone. When the effective value differs from the file's, the row adds `held_by`: `ratify`, `migration`, `latch` or `promote`;
    - `pending`: whether the projected file value differs from the projected ratified value. A difference that lies entirely beneath the projection is not shown per row;
    - `class` and `edit` (§20.15 item 3), and `takes_effect` (B-A9-1).
    - The reply also carries `ratified_pending` (one boolean for the whole file: the ratified blocks hold an unratified edit, which `ratify_pending` already discloses) and `reply_hash`, a hash of the projected reply only. A change that only an opaque value sees changes neither the hash nor any `pending`.
@@ -1213,6 +1213,10 @@ Options considered: none; this records the code as merged and what it owes. Simp
    - **Secret entry stays at the terminal.** A target that is secret-named, or whose proposed value the redactor's credential patterns match, gets no Apply. The reply names the key and says "enter this at the terminal" without repeating the value. This is R1's behaviour today, extended to the value's shape.
      - A non-secret `exec.env.<VAR>` value stays app-writable and write-only, as it is on `main`.
      - A `credential_ref` (`keychain:`, `env:`, `command:`) is a reference, not a secret, and stays app-editable.
+   - **The fence is at run time, not in merge order.** A9-PX0 adds the feature `ratify_preview.projected` to `app_keys::FEATURES`, so that `app.hello`'s `methods` lists it beside `app.ratify_preview` (§18.2 P9 item 3, the same mechanism as `research_ask.topic`). A daemon that lists it promises item 5 for every `setting` preview and apply reply.
+     - The app sends no `setting` preview without it, free-form R1 included. `RatifySettings`, the named rows and the free-form field all show R1's existing same-size notice instead: "This daemon must be updated to change settings from the app: `delphi update`, then restart it" (H3).
+     - The bridge enforces the same rule on its own. `Bridge::ratify_call` refuses an `app.ratify_preview` whose `kind` is `setting` before sending anything, unless the connection's `hello` listed `ratify_preview.projected`. The window can't get around this.
+     - A `file` preview is unchanged. It diffs a governed file, not `config.toml`, and it keeps working against every daemon that serves it today.
 6. **Never the raw file.** The `config.toml` tab's TOML view is built by the app from the projected rows, is labelled "masked view, not the file", and has no comments.
 
 ### 20.3 B2: the eight rows named without a value
@@ -1285,25 +1289,51 @@ A row shows its projected value. "Set at a terminal" is removed wherever an edit
   - refuse `ratify_busy`, naming the journal, while `local/relink.journal.json` exists;
   - read the file fresh under the locks, and check the binding base (its live bytes included) and the transition;
   - **commit as one unit**, with the locks held throughout:
-    1. Write `local/ratify.commit.json` exclusively, mode 0600, and fsync it. It holds the target files' paths and their bytes before the change: `config.toml`, the ratified copy and `ratified.lock`, or "absent" for a file that does not exist. The daemon never serves this file.
-    2. Write `config.toml` through `registry_lock::write_config`, then the ratified copy and `ratified.lock` through `ratify::apply_locked`, fsyncing each.
-    3. Remove the journal. **This is the commit point.** `applied` is sent only after it.
-  - **On any error before the commit point**, still under the same locks, the daemon restores all three files from the journal, fsyncs them, removes the journal and replies with the original refusal. Rollback errors are never discarded. If a restore fails:
+    1. **Publish the journal durably.** Create `local/ratify.commit.json` exclusively, mode 0600, holding each target file's path and its bytes before the change (or "absent"). Fsync the file, then fsync `local/`. Nothing else is written until both have returned. The daemon never serves this file.
+    2. **Write the data.** Write `config.toml` through `registry_lock::write_config`, then the ratified copy and `ratified.lock` through `ratify::apply_locked`. Each goes to a temporary file in the same directory, which is fsynced, renamed over the target, and then its directory is fsynced.
+    3. **Commit.** Remove the journal, then fsync `local/`. **This is the commit point.** `applied` is sent only after the directory fsync has returned.
+  - **On any error before the commit point**, still under the same locks, the restore uses the same ordering:
+    - restore each file from the journal by temporary file, fsync, rename and directory fsync; a file that was "absent" is removed, then its directory fsynced;
+    - only then remove the journal and fsync `local/`;
+    - only then send the original refusal.
+
+    Rollback errors are never discarded. If a restore fails:
     - the journal stays;
     - the reply is `ratify_rollback_failed` with the projected key paths;
     - a doctor problem is raised;
     - every app write is refused `ratify_busy` (naming the journal) until the restore succeeds.
-  - **At start**, before any config is served and under the same locks, a daemon that finds `ratify.commit.json` restores from it. It emits a `ratify.recovered` notice: "the change to <key> was interrupted and not applied".
+  - **At start**, before any config is served and under the same locks, a daemon that finds `ratify.commit.json` restores from it in the same order (files, then removal of the journal, then the directory fsync). It emits a `ratify.recovered` notice: "the change to <key> was interrupted and not applied". A journal that can't be parsed is kept, a doctor problem is raised, and app writes are refused `ratify_busy`.
   - A relink, a `delphi bridge setup` or any other writer refuses or waits while the journal exists, exactly as an app apply does for `relink.journal.json`.
 - A live-key apply **never advances the pin**, and the ratified blocks stay byte-identical (AC-38).
 - An apply is refused `ratify_pending` while the ratified blocks hold an edit nobody ratified. `[validator]` while it is held by migration does not count as such an edit (§20.15 item 5).
 - **Project paths.** No app write touches `projects.json`, a `.delphi-project` marker or a session's project pin. `workspace.projects` stays `terminal` (`delphi project register`, `delphi project relink`).
 - **The probe.** `bridge.copilot.probed = probe` keeps the effect of R1's free edit (Copilot becomes eligible for single calls, `route.rs`, `harness_single.rs`) and replaces the hand-typed fingerprint with the check it stands for.
   - The preview is Red. It says: "runs the Copilot probe: three calls through the bridge, a few of your plan's requests. On a pass, `[bridge.copilot] probed` is set to this program's fingerprint."
-  - The apply runs `capabilities::probe_copilot_l1` with no lock held. It judges the result with the same function `delphi bridge setup copilot` uses, which moves into `delphi-engine` so that the CLI and the daemon share one judgement.
+  - The apply runs the probe `delphi bridge setup copilot` runs: `harness_single::probe(Cli::Copilot, program, model, token, &roots(home), &[ws_dir], Some(&copilot_cache_dir(home)), 120 s)`, the three-call probe with the bridge's launch recipe, with no lock held.
+    - Its inputs are resolved the same way the CLI resolves them:
+      - `program` is the installed Copilot program the bridge launches;
+      - `model` is `copilot_probe_model`'s rule: the first model of an allowed `copilot` harness endpoint;
+      - `token` is `[bridge.copilot] credential`, a reference resolved inside the daemon and placed only in the child's environment.
+    - The report is saved for the doctor (`ProbeReport::save`), exactly as the CLI saves it.
+    - The verdict is one function, `ProbeReport::verdict() -> Option<fingerprint>`: `Some` only when every check passed and a fingerprint was taken. It moves out of `bridge_cmd::bridge_probe`'s `match`, so the CLI and the daemon share both the probe and the verdict.
+    - `capabilities::probe_copilot_l1` (the one-call Council probe) is not used here.
+    - A probe with no credential reference, or one that names no readable token, fails with `probe_no_token` before any call is made.
   - On a pass, the daemon commits the computed fingerprint through the one writer, into a fresh read of the file, and changes only `[bridge.copilot] probed`.
   - On a fail, it writes nothing, and a notice names the failed check by code.
-  - The apply replies at once, `{applied: <id>, state: "probing"}`. The outcome arrives as a notice, and the row's `in_effect` changes on the next read.
+  - The apply replies at once with `{accepted: <id>, state: "probing"}`. It never says `applied`: that word is sent only after a commit point (§20.5, the commit). The outcome arrives as one notice: `probe.applied`, `probe.failed <check>`, `probe.superseded` or `probe.inputs_changed`. The row's `in_effect` changes on the next read.
+  - **A probe is a ticket.** At acceptance the daemon keeps, in memory and never sent:
+    - a ticket number;
+    - the bytes of `[bridge.copilot]` `credential` and `probed`;
+    - the resolved `program` with its fingerprint;
+    - the `model`.
+
+    Accepting a newer probe, or committing any write to `bridge.copilot.probed` (an app `clear`, a CLI `delphi bridge setup`), retires every earlier ticket.
+  - **At commit**, under the locks and against a fresh read, the fingerprint is written only when all of the following hold:
+    - the ticket is still current;
+    - `credential` and `probed` are byte-equal to what was kept;
+    - the installed program's fingerprint equals the probe's.
+
+    Otherwise nothing is written and the notice names why (`probe.superseded`, `probe.inputs_changed`). An unrelated edit, to another key or another block, doesn't stop the commit. Ratified edits that nobody has ratified do stop it (`ratify_pending`, as for every apply).
   - `clear` removes the key through the one writer.
   - It uses no new method and no grant change: it goes through `app.ratify_preview` and `app.ratify_apply` under `ratify`, so it needs no terminal merge.
 - **Parity with the base.** The parser-backed inventory (AC-42) lists every key that the base's `setting_target` accepts: every key inside the `ACCESS_KEYS` blocks and the `PINNED_KEYS`. Each such key must be one of the following:
@@ -1528,6 +1558,13 @@ This records PR #1251 (slice R5-staged, open when this was written). It only nar
     - Two sessions pinned to different projects keep their pins and markers byte-identical across an app apply.
     - After an app workspace switch, a stale preview is refused `ratify_stale`, and the stale rows are discarded.
     - Fault injection at each of the following points: after the journal, after `config.toml`, after the ratified copy, after `ratified.lock`, and before the journal's removal. Each point is tested both with an error and with a process kill followed by a restart. In every case the three files are byte-equal as a set to "before" or to "after", never a mix. A reply of refusal means "before", and `applied` means "after".
+    - Through a recording filesystem shim, the commit's operations come in exactly this order:
+      1. create the journal, fsync it, fsync `local/`;
+      2. for each file: write the temporary file, fsync, rename, fsync the directory;
+      3. unlink the journal, fsync `local/`;
+      4. the reply.
+
+      The rollback's operations come in this order: the file restores, the journal unlink, the fsync of `local/`, the reply. No data write comes before the first fsync of `local/`. No `applied` and no refusal comes before the last.
     - A restore that is made to fail gives `ratify_rollback_failed`, keeps the journal, and refuses the next app write `ratify_busy`. The next start restores, and `ratify.recovered` is emitted.
     - An audit table in the slice's pull request lists every writer of `config.toml` and of the ratified copy (`host_rpc` `/mcp`, `update`, `delphi bridge setup`, `delphi ratify`, `delphi project register` and `relink`, A9-PB0). For each, a test shows it takes both registry locks before the ratify lock and honours `ratify.commit.json`.
 46. **AC-46 (keyed hashes):** two daemons on one fixture return different preview binding hashes, and the reply hash is the same for two fixtures that differ only in an opaque value.
@@ -1539,7 +1576,7 @@ This records PR #1251 (slice R5-staged, open when this was written). It only nar
     - The diff touches no file outside `app/src/screens/Settings.tsx` and `app/test/`.
 49. **AC-49 (A9-RW0):**
     - Each new row renders, sends exactly its target and one of its listed values, and shows the daemon's projected Red diff whole (§20.2 item 5), beside the field's own "you typed" text, with Apply guarded for 500 ms (AC-27, app side).
-    - `Propose Ratified Changes` is enabled only with `ratify` held and `ratify.preview` advertised. Otherwise it shows the same-size notice (H3).
+    - `Propose Ratified Changes` is enabled only with `ratify` held and `ratify_preview.projected` advertised. Otherwise it shows the same-size notice (H3).
     - A secret-named target typed in the free-form field gets no Preview (AC-28).
     - A `ratify_unsupported` refusal is shown in words.
     - The app sends no field beyond `{kind, target, proposed}` and `{preview_id, hash}`.
@@ -1558,13 +1595,17 @@ This records PR #1251 (slice R5-staged, open when this was written). It only nar
     - No error carries the parser's text.
     - A credential-shaped value under a neutral name gets no Apply and is not repeated.
     - R1's existing tests (AC-27, AC-28) pass against the projected diff.
+    - Against a fake daemon whose `hello` lists `app.ratify_preview` but not `ratify_preview.projected`, none of the following produces an `app.ratify_preview` frame at the daemon: a named row, `RatifySettings` or the free-form field (bridge test, `seen` frames). The app instead shows H3's notice, and a `file` preview still goes through. With the feature listed, the same three paths send exactly one frame each.
 51. **AC-51 (parity and the probe):**
     - A test runs the base's acceptance rule over the inventory and fails on any key that is accepted there and neither editable, flow-backed nor in `PARITY_EXCEPTIONS`. It also fails on any key whose A9 transition is narrower than the base without being listed.
-    - A probe that passes on a stub Copilot writes exactly the stub program's fingerprint, and Copilot becomes eligible after ratification.
+    - A probe on a stub Copilot runs `harness_single::probe` with the production launch recipe. The test asserts all of the following: three calls through the bridge, the copilot package cache, the token present only in the child's environment, and the model chosen by `copilot_probe_model`'s rule. Only then does it write exactly the stub program's fingerprint, and Copilot becomes eligible after the commit. A stub that fails any one of the three checks writes nothing. The CLI and the daemon give the same verdict on the same `ProbeReport`.
     - A failed probe writes nothing.
     - A typed fingerprint is refused.
     - A relink that lands while the probe runs keeps its change.
     - `clear` makes Copilot ineligible.
+    - A `clear` committed while a probe runs: when the probe passes, `probed` stays unset and the notice is `probe.superseded`. The same holds for a CLI `delphi bridge setup copilot` run while the probe runs (its fingerprint stays), for a second app probe (only the second one can commit), and for a credential change or a program replaced on disk (`probe.inputs_changed`).
+    - An unrelated edit (`theme.name`, another key of `[bridge]`) committed during the probe doesn't stop it.
+    - No reply or notice says `applied` before the commit point.
 
 ### 20.10 Slices and effort
 
@@ -1573,11 +1614,11 @@ Ordered so that the reads come first and the writes after. A slice that adds a m
 | Slice | Criteria closed | Files | Lines (est.) | Hours | Depends on | Blocked by |
 | :-- | :-- | :-- | --: | --: | :-- | :-- |
 | A9-S0 | (this section, E2) | this file, `compiled/`, tracker; the pinned prototype committed | (docs) | — | none | E2's approval |
-| **A9-W0 (new)** | AC-45 | `app_ratify.rs` (`write_locked` through `registry_lock`, the commit journal, rollback, `ratify_busy`), `ratify.rs` (`apply_locked` returns its errors), `boot.rs` (recovery at start), the other writers' journal check, fault tests | 220-320 | 7-10 | A9-S0 | a `red-team` read (it changes R1 as built) |
-| **A9-PX0 (new)** | AC-50, AC-27 (wording) | `app_ratify.rs` (`preview_setting`, the apply reply, the error, warning and notice templates), `settings_class.rs` (the projection core: the classes of §20.2 item 3 for the ratified blocks and `exec.env`), `service.rs` (notices), `app/src/screens/Ratify.tsx` ("you typed"), tests at the bridge | 220-320 | 6-9 | A9-S0 | a `red-team` read, shared with A9-W0 (both change R1 as built) |
+| **A9-W0 (new)** | AC-45 | `app_ratify.rs` (`write_locked` through `registry_lock`, the commit journal, rollback, `ratify_busy`), `ratify.rs` (`apply_locked` returns its errors), `boot.rs` (recovery at start), the other writers' journal check, fault tests | 220-320 | 8-11 | A9-S0 | a `red-team` read (it changes R1 as built) |
+| **A9-PX0 (new)** | AC-50, AC-27 (wording) | `app_ratify.rs` (`preview_setting`, the apply reply, the error, warning and notice templates), `settings_class.rs` (the projection core: the classes of §20.2 item 3 for the ratified blocks and `exec.env`), `app_keys.rs` (`FEATURES`: `ratify_preview.projected`), `service.rs` (notices), `app/src-tauri/src/bridge.rs` (`ratify_call`'s fence), `app/src/ratify.ts` and `app/src/screens/Ratify.tsx` (the gate, "you typed"), tests at the bridge | 260-360 | 7-10 | A9-S0 | a `red-team` read, shared with A9-W0 (both change R1 as built) |
 | **A9-TX0 (new)** | AC-48 | `app/src/screens/Settings.tsx` (strings and doc comments), `app/test/` | 30-60 | 1-2 | none | E2's approval |
 | **A9-RW0 (new)** | AC-49 | `app/src/ratify.ts`, `app/src/screens/Ratify.tsx`, `Settings.tsx`, `app/test/` | 120-180 | 4-6 | A9-W0, A9-PX0 | none |
-| **A9-PB0 (new)** | AC-51 (the probe) | `capabilities.rs`, the probe judgement moved from `crates/delphi/src/bridge_cmd.rs` into `delphi-engine` (the CLI calls it), `app_ratify.rs` (the `probe` and `clear` values, the asynchronous receipt), `Settings.tsx` (the row), tests | 180-260 | 5-7 | A9-W0, A9-PX0 | a `red-team` read (the app spends plan requests) |
+| **A9-PB0 (new)** | AC-51 (the probe) | `harness_single.rs` (`ProbeReport::verdict`), `crates/delphi/src/bridge_cmd.rs` (calls the shared verdict), `app_ratify.rs` (the `probe` and `clear` values, the ticket, the commit checks, `accepted`), `service.rs` (the probe's notices), `Settings.tsx` (the row), tests on a stub Copilot | 240-340 | 7-10 | A9-W0, A9-PX0 | a `red-team` read (the app spends plan requests) |
 | A9-T1 | AC-42, AC-51 (parity), `PARITY_EXCEPTIONS` | `schemas/config.schema.json`, `docs/reference/config.md`, `crates/delphi/config.example.toml`, `crates/delphi/tests/docs.rs`, `app_ratify.rs` (comments only), `app/src/screens/Ratify.tsx` (placeholder), `settings_class.rs` (`INVENTORY`, `raw_key`), the two-direction tests | 350-450 | 8-11 | A9-S0 | none |
 | A9-T2 | AC-43 | `lock.rs`, `boot.rs`, `fact_mode.rs` (the effective function, the snapshot, adoption, fail-safe), `ratify.rs` (the adopt item), tests | 220-300 | 8-12 | A9-T1 | the `red-team` read |
 | A9-CR1 | AC-34, AC-35, AC-36, AC-46 | `service.rs` (`app.config_get`), `settings_class.rs` (extends A9-PX0's projection core to every key, and adds the operator-named segments), `app_keys.rs`, **`app_grants.toml`**, `app/src-tauri/src/client.rs`, `bridge.rs`, tests | 520-640 | 12-16 | A9-T1, A9-PX0 | **gate file: terminal merge**; the `red-team` read |
@@ -1586,7 +1627,7 @@ Ordered so that the reads come first and the writes after. A slice that adds a m
 | A9-CR2 | AC-40 | `app/src/screens/Settings.tsx` (the five tabs, the visible rows V, the pointer filter, the old-daemon fallback), `app/src/screens/SettingsSection.tsx` (new row component), `app/src/config.ts` (new), `Ratify.tsx`, A3's TOML view and A6's rows (§20.16), `app/test/` | 420-520 | 13-17 | A9-CR1 | none |
 | A9-LW2 | AC-38 (view), AC-39 (view) | `Settings.tsx`, `Ratify.tsx`, `SettingsSection.tsx` (write-only entry for opaque values, A2's connector rows, A6's edit controls), `app/test/` | 220-300 | 6-8 | A9-LW1, A9-CR2 | none |
 | A9-QM2 | AC-41 | `Settings.tsx` (Routing & Quotas), `app/src/quota.ts` (new; "window unavailable"), `app/test/` | 210-280 | 5-8 | A9-QM1, A9-CR2 | none |
-| | **Total** | | | **92-128, plus about 1 h for each of 5 `red-team` reads (A9-PX0 and A9-W0 shared, A9-PB0, A9-T2, A9-CR1, A9-LW1)** | | |
+| | **Total** | | | **97-135, plus about 1 h for each of 5 `red-team` reads (A9-PX0 and A9-W0 shared, A9-PB0, A9-T2, A9-CR1, A9-LW1)** | | |
 
 A9-PX0 and A9-W0 fix R1 as built. Each merges once it is built and read, ahead of every slice that depends on it, and they share one `red-team` read. Neither that order nor A9-TX0's independence waives E2's approval.
 
@@ -1615,6 +1656,11 @@ If the bridge needs a new window command for these reads, it is listed in `egres
 | OD-A9-4 | `workspace.projects` from the app? | (a), decided under the operator's words of 2026-12-16 ("choose the lower friction / higher capability options for any outstanding choices"): terminal-only now (`delphi project register`, `delphi project relink`), which loses nothing against `main`. (b), a guarded `app.project_register` through `register_project`'s locks, marker and journal, is the follow-up for more capability, under its own amendment with its own red-team read | none |
 | OD-A9-5 | the projected diff as AC-27's "whole diff"? | yes, decided under the operator's words of 2026-12-16 ("choose the lower friction / higher capability options for any outstanding choices"): every changed key still shows, and only the context lines are dropped (§20.2 item 5) | A9-PX0 |
 | OD-A9-6 | a typed `bridge.copilot.probed` fingerprint from the app? | refused, decided under the same words: the one-click `probe` takes its place, with the same effect (§20.5, the probe) | A9-PB0 |
+| OD-A9-7 | which previews the `ratify_preview.projected` fence covers? | `setting` previews only, decided under the operator's words of 2026-12-16 ("choose the lower friction / higher capability options for any outstanding choices"): a `file` preview carries no `config.toml`, and fencing it would take away something that works on today's daemons | A9-PX0 |
+| OD-A9-8 | a new app with a pre-PX0 daemon? | R1's existing H3 update notice, not a raw preview, decided under the same words: the default `delphi update` path keeps the app and the daemon level, so it adds no step | A9-PX0 |
+| OD-A9-9 | a second probe while one runs? | the newer probe supersedes the older, decided under the same words, rather than a `ratify_busy` refusal: the latest click wins | A9-PB0 |
+| OD-A9-10 | an unrelated edit during a probe? | it does not stop the probe's commit, decided under the same words; only a change to `probed`, `credential` or the program does | A9-PB0 |
+| OD-A9-11 | the probe's token? | resolved by the daemon from the existing `[bridge.copilot] credential` reference, decided under the same words, so no secret is typed in the app | A9-PB0 |
 
 ### 20.13 Build-time checks and what is not verified
 
@@ -1652,6 +1698,12 @@ It keeps OD-A9-1 (a), OD-A9-2 shown only and OD-A9-3 not now, and applies the op
     - P1 (recovery) → §20.5 (the commit), AC-45, B-A9-8, A9-W0;
     - P1 (PROMOTE) → §20.6 item 2, AC-43;
     - P2 → §20.16 A9-TX0, the note after the table.
+11. E2 v3 (the red-team's read at 253dc4f4):
+    - P0 → §20.2 item 5 (the fence), AC-49, AC-50, A9-PX0;
+    - P1 (the probe) → §20.5 (the probe), AC-51, A9-PB0;
+    - P1 (supersession) → §20.5 (the ticket), AC-51;
+    - P1 (durability) → §20.5 (the commit), AC-45, A9-W0;
+    - P2 → §20.2 item 2.
 
 ### 20.16 The settings inventory's gaps A1 to A6, as A9 slices (part of erratum E2)
 The operator's settings inventory of 2026-12-15 (a review note, not in the repository) listed six app gaps, A1 to A6. It gave them no slice IDs. Their authority is 138b §19.9 item 2 (R2, built), and their layout and rows are §20.5's. Each is now a slice of A9 or part of one. Nothing here adds a method, a grant or a daemon read.
@@ -1660,7 +1712,7 @@ The operator's settings inventory of 2026-12-15 (a review note, not in the repos
 | :-- | :-- | :-- | :-- |
 | A4 | The Settings text contradicts §19.9: the `max_cost_class ◆ … config.toml, then /ratify` row, "The app shows settings and never changes them", "Access: read-only (narrator scope)", and the Connectors notes that name credential references and `quota_source` values the app was not served | **A9-TX0** (new) | text only; its authority, §19.9 item 2, is approved; it depends on no other slice |
 | A1 | Named rows for `harness.claude.quota_source` (`oauth`, `off`) and `harness.copilot.quota_source` (`gh`, `off`) in Connectors & CLIs, in the tab §20.5 places them | **A9-RW0** (new) | ratified keys R1 already previews; the row carries 149 §4 item 2's sentence (§20.4 item 3). A9-QM2 later puts the value and the meter beside it |
-| A3 (button) | `Propose Ratified Changes (◆)` opens the existing preview flow instead of `Not live yet`, enabled only with `ratify` held and `ratify.preview` advertised | **A9-RW0** | the methods exist |
+| A3 (button) | `Propose Ratified Changes (◆)` opens the existing preview flow instead of `Not live yet`, enabled only with `ratify` held and `ratify_preview.projected` advertised | **A9-RW0** | the methods exist |
 | A5 | Named rows for `bridge.limits.daily_calls`, `bridge.limits.daily_tokens` and `bridge.jobs.pages` in Routing & Quotas, in the tab §20.5 places them | **A9-RW0** | ratified; the ledger's use beside them is A9-QM2 |
 | A3 (TOML view) | the masked TOML view of the config.toml tab | **A9-CR2** | needs `app.config_get` (§20.2 item 6) |
 | A2 | `connectors.<name>.*` field rows | **A9-LW2** | `account` and `identity` are personal, and the connector name is an operator-named segment (§20.2 item 4). The rows are drawn from A9-CR1's connector list, so the operator picks a connector instead of typing its name |
