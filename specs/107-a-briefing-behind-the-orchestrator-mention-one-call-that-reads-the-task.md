@@ -757,9 +757,9 @@ Two cross-family red-team reads of the draft (PR #1154, head `e4309e3d`), 2026-1
 | t_0008 P2-1: OD-C5 is one-sided (`authorized_agents` against `authorized_skills`) | Adopted | One side chosen: both lists, for all four roles (OD-C5, §11.4 item 7). |
 | t_0010 P2: the ACs check packaging, not run behaviour | Adopted | AC-107A3-8 (the briefing end to end through the MCP host) and AC-107A3-9 (one live run with a marker premise, recorded and advisory) are added. |
 
-## 12. Amendment 107-A4 (PROPOSED; takes effect when the operator approves it): who writes what, and a role, not a generic subagent, takes the common case
+## 12. Amendment 107-A4 (APPROVED): who writes what, and a role, not a generic subagent, takes the common case
 
-**Status:** proposed, not approved.
+**Status: approved** by the operator on 2026-12-16 (PR #1266, at `3317313b`), in their words: "approve specs 062-A2 (#1264), 120-A2 (#1270), 107-A4 (#1266), 006-A7 (#1265), 120-A1 (#1267), 074-A1 (#1268), 138b-A9 (#1271), 149 §10 (#1276), 058 E3 (#1260), 020-A1 (#1272) and 126-A2 (#1273)". Recorded by the orchestrator in the host session that holds the operator's turn (`specs/135` §20.3), after the cross-family `red-team` read (gpt-6.2-sol) of this head cleared it.
 
 **Why here.** 107 §8 makes a named role answer. §10.2 keeps the orchestrator from building. Neither says who does a task nobody named. The word "scribe" has been used for committing spec text, but no manifest gives anyone that duty.
 
