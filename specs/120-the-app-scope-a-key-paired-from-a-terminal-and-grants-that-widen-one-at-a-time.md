@@ -237,25 +237,44 @@ P1 changes `server.rs`'s handshake and `APP_ADMIN_METHODS`. U1 changes two gate 
 > - spec 006's amendment A7 and spec 074's amendment A1 are two PRs;
 > - the default path gets no new operator step (consent in A7.7, locks in A7.9);
 > - removal capability is kept (spec 074's amendment A1, part (c)).
+>
+> Applied in v4 (2026-12-16, under the same words):
+> 1. After a commit with a follow-up incomplete, the exit is 0 without `--status-exit` and 4 with it. Decided.
+> 2. An interrupted `connect --update`: confirmed. Removal is narrowed to the old payload in the unattributable-interruption window, and one `connect --update` restores it.
+> 3. A half-removed plugin tree: an open condition, to be verified at build. If a host does not skip a plugin directory without its manifest, the choice returns to the operator.
 
-**Owner.** This section is the contract between the daemon's update caller (`crates/delphi-engine/src/app_update.rs`) and `delphi update`. Spec 006 (A7.3) cites it and does not repeat it.
+**Owner and companion context.** This section is the contract between the daemon's update caller (`crates/delphi-engine/src/app_update.rs`) and `delphi update`. Spec 006 (A7.3, A7.7, A7.9) and spec 074 (its amendment A1, part (c)) are companion context. They are not prerequisites: this section is complete and shippable without them. Where it names a feature of an unmerged amendment, the interim rule below applies.
 
-1. The app's `apply_argv` is unchanged. It does not pass `--status-exit`.
-2. `update --only-newer` without `--status-exit` exits 0 once the program is installed, even when a follow-up is incomplete. It prints `Installed <tag>` as it does today. A caller that parses only exit 0 keeps working.
-3. A caller that passes `--status-exit` reads exit 4 as "installed, follow-up incomplete". It sets `restart_pending` on 0 and on 4 and shows the three status lines (`step:`, `state:`, `repair:`).
-4. Exit 3 means "not newer", a deliberate skip. It is not a failure and sets nothing. Exit 1 means a failure before the program was replaced.
-5. **Support probe.** The caller reads `delphi --version` (read-only) and passes `--status-exit` only at or above `MIN_STATUS_EXIT`. An unparseable version counts as legacy.
-6. **No blind retry.** The caller never re-runs a mutating command because of a failed exit alone. After a legacy nonzero exit it reads the installed program again (read-only) and reports two separate facts:
-   - `approved_verified`: the installed identity equals the approved release;
+1. **Argv.** The standalone slice keeps the existing argv unchanged: `update --no-restart --review --only-newer --version vX --workspace WS --home H`. It passes no `--status-exit`.
+2. **Spawned identity.** The caller resolves the updater's real path once and spawns exactly that path, not a `PATH` lookup. Before the call it records that file's sha256 and `--version`.
+3. **Opt-in is gated on the exact executable spawned.**
+   - The caller runs `<that path> update --help` (read-only) and passes `--status-exit` only if the output lists it.
+   - It uses journal-aware retry only if `<that path> doctor --json` is parseable and carries the field `install_journal`.
+   - Absent, unparseable or unknown support means unsupported.
+   - Unknown support or unknown journal state never authorizes a retry.
+4. **Legacy exit 0.** `update --only-newer` without `--status-exit` exits 0 once the program is installed, even when a follow-up is incomplete. It prints `Installed <tag>` as today. A caller that parses only exit 0 keeps working.
+5. **With `--status-exit`**, exit 4 means "installed, follow-up incomplete". The caller sets `restart_pending` on 0 and on 4 and shows the three status lines (`step:`, `state:`, `repair:`).
+6. **Skips.** Exit 3 means "not newer". It is a skip in this call. It sets nothing, and it clears nothing. If the caller already had a restart pending before the call, `restart_pending` stays true and the report says "already pending".
+7. **Ambiguous results are reconciled.** An ambiguous result is a timeout, a signal, a missing or unparseable output, or an exit code the caller does not know. After any of them the caller reads the exact path again, read-only (`--version` and sha256), and decides:
+   - Installed sha256 differs from the pre-call value and equals the approved release: `approved_verified` true, `restart_pending` true if it differs from the running program, follow-ups unknown.
+   - Installed sha256 is unchanged: nothing was replaced. Report the failure; do not retry on this fact alone.
+   - Installed sha256 differs from both the pre-call value and the approved release: failure, report it.
+8. **Separate facts.**
+   - `approved_verified`: the installed identity equals the approved release.
    - `restart_pending`: the installed identity differs from the running one.
+   - `skipped_this_call`: this call exited 3.
 
-   It retries only when the read shows the approved release is absent and `delphi doctor --json` reports no journal, and then it asks the operator first.
-7. The caller keeps exact approved-version verification. A version differing from the approved one is a failure.
-8. **Acceptance criteria.**
-   - **120-AC1:** the legacy call returns 0 after install.
-   - **120-AC2:** `--status-exit` returns 4 only when a follow-up is incomplete.
-   - **120-AC3:** exit 3 sets nothing.
-   - **120-AC4:** a fake legacy program that installs and then exits 1 is called once, and the caller reports `restart_pending` and `approved_verified` separately.
-   - **120-AC5:** a legacy program that fails before commit gets no flags and no retry.
-9. **Tests.** The `parse_installed` cases for exits 0, 1, 3 and 4. The mixed-version case: new caller with old program and old caller with new program. The probe table with versions below, at and above `MIN_STATUS_EXIT`.
-10. **Slice.** 3 h, in the app update caller and its tests.
+   They are three fields and are never merged.
+9. **No blind retry.** The caller never re-runs a mutating command because of a failed or ambiguous result alone. It retries only when the reconciliation shows the approved release absent, the journal state is known and empty (item 3), and the operator confirms.
+10. **Acceptance criteria.**
+    - **120-AC1:** the legacy call returns 0 after install.
+    - **120-AC2:** `--status-exit` is passed only when the exact executable lists it.
+    - **120-AC3:** exit 3 sets nothing and keeps a pending restart.
+    - **120-AC4:** a fake legacy program that installs and exits 1 is called once, and `restart_pending` and `approved_verified` are set separately.
+    - **120-AC5:** a program that fails before commit gets no flag change and no retry.
+    - **120-AC6:** a new updater killed right after the rename gives `approved_verified` true and `restart_pending` true, with no retry.
+    - **120-AC7:** a timeout, a signal, a missing output and an unknown exit code each take the reconciliation of item 7.
+    - **120-AC8:** a changed `PATH` between probe and spawn does not change which file runs.
+11. **Tests.** The `parse_installed` cases for exits 0, 1, 3 and 4. The mixed-version cases, new caller with old program and old caller with new program. The probe table, including a `--help` that lacks the flag and a `doctor --json` without the field. The kill-after-rename test of 120-AC6, using a fake updater that renames and then kills itself.
+12. **Interim rule.** Until spec 006's amendment A7 (#1265) merges, no installed updater lists `--status-exit` or carries `install_journal`, so items 3 and 5 are inert and the caller behaves as item 4. After it merges, they activate by probe alone, with no change to this PR.
+13. **Slice.** 5 h (was 3 h): the exact-path spawn, the probe, the reconciliation and the tests.
