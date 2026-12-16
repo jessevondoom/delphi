@@ -318,7 +318,7 @@
   "schema_version": 1,
   "source": {
     "path": "specs/107-a-briefing-behind-the-orchestrator-mention-one-call-that-reads-the-task.md",
-    "sha256": "6ccb3a3cd313cbecbda807c0ac983cc8689a81dc3666c3ff11312058b5344aa7"
+    "sha256": "f4dc6329b47fe58c90e9b8c8f11aa6c360b061f96a38b2262eb9be0d58884fde"
   },
   "source_status_at_hash": {
     "line": {
@@ -331,7 +331,7 @@
       },
       "text": "status: approved   # by the operator, 2026-11-13, in a host session (\"approve all your plans and suggestions and go\"). The approval was given to the plan this spec carries out (workstream 3: route the orchestrator mention to `request_help`, make `consult_orchestrator` read the task, fix the skill text) BEFORE this text was written; the operator has not read the text. Section 8 (2026-11-16) is an amendment written from the operator's words of that day; it takes effect when the operator merges its pull request."
     },
-    "sha256": "6ccb3a3cd313cbecbda807c0ac983cc8689a81dc3666c3ff11312058b5344aa7",
+    "sha256": "f4dc6329b47fe58c90e9b8c8f11aa6c360b061f96a38b2262eb9be0d58884fde",
     "word": "approved"
   },
   "spec": {
