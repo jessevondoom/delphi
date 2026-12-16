@@ -214,6 +214,16 @@ Total about 20 to 28 hours.
 | Q-9 | The `AGENTS.md` line above: this wording? | Decided 2026-12-03: Yes; the operator merges it at a terminal. | yes | H4 |
 | Q-10 | A request with no `context_pointers`: allowed with half the budget (as written), or refused? | Decided 2026-12-03: Allowed with half the budget; the result says pointers would have helped. | yes | H2 |
 
+### 6.6 Amendment 062-A2 (PROPOSED): the refusal of an ordinary span at `L1` or lower narrows to carriers without a proven hook (2026-12-15)
+
+**Status: proposed. Not approved.** It changes authority and needs the cross-family red-team read and the operator's approval. It follows spec 058 §24.13 (erratum 058-A12-E2), rule 2, with specs 009 (009-A3) and 020 (020-A1).
+
+**What changes.** The 2026-11-01 amendment under "Harness seats" ends: "and an ordinary span at `L1` or lower is still refused." That clause is replaced by:
+
+1. **An ordinary span at `L1` or lower** is refused only where Delphi has no proven `PreToolUse` hook for its carrier, or the text reaches it by a path that bypasses Delphi's tools and hook (specs 009 §7B and 020 §11). Where the hook is proven, the span runs: Delphi's own tools taint it under spec 145, and the hook gates its native tools at the lowered ceiling.
+2. **A host-raised span is unchanged.** It runs with no native tools, no claude.ai connectors and no auto-approval, offered only the read-only tools above. Its ceiling stays `L0`, the answer stays untrusted, and the read-only narrowing of §6.3 and the 2026-11-21 notes (no `record_change`, `raise_decision`, `request_research` for a read-only span or a span at `federated_peer` or lower) stand. The hook's gating is never a way to widen what a host-raised span may do.
+3. This amendment widens nothing for a host session. Spec 058 §24.9 item 1 still holds: a host session's permissions are the host's.
+
 ## 7. Councils
 
 ### 7.1 `request_council`

@@ -99,14 +99,20 @@
       "title": "7A. Amendment 009-A2 (REJECTED): Harness Connectors"
     },
     {
+      "level": 3,
+      "line": 245,
+      "number": null,
+      "title": "7C. Amendment 009-A3 (PROPOSED): the launch refusal narrows to spans without a proven hook (2026-12-15)"
+    },
+    {
       "level": 2,
-      "line": 247,
+      "line": 264,
       "number": "8",
       "title": "Usage Ledger & Budget"
     },
     {
       "level": 2,
-      "line": 255,
+      "line": 272,
       "number": "9",
       "title": "Verification Plan"
     }
@@ -114,7 +120,7 @@
   "schema_version": 1,
   "source": {
     "path": "specs/009-model-access-and-auth.md",
-    "sha256": "5e42174f6ff826d6e59c83880b4202da613f045b4033992b15d4ee18664cd03b"
+    "sha256": "7b2d6ba229e5c87d1dba1b974741e7bfbcfaa598344371c966dcbb5dcb968d10"
   },
   "source_status_at_hash": {
     "line": {
@@ -127,7 +133,7 @@
       },
       "text": "status: approved   # by the operator, 2026-10-23, after Council 003"
     },
-    "sha256": "5e42174f6ff826d6e59c83880b4202da613f045b4033992b15d4ee18664cd03b",
+    "sha256": "7b2d6ba229e5c87d1dba1b974741e7bfbcfaa598344371c966dcbb5dcb968d10",
     "word": "approved"
   },
   "spec": {

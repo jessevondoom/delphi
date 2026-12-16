@@ -407,3 +407,22 @@ Panel `t_0004` (a witnessed host Panel of 2026-11-25, session `host-e11ba3fe9035
 - a file outside the manifest in the cache fails the launch and the cache is emptied;
 - a failed probe call's report holds the CLI's error line with the token redacted;
 - the first probe call is allowed 240 s.
+
+## 11. Amendment 143-C2 (PROPOSED): the talk-only turn is a single-call caller; a keyed API endpoint serves it first (2026-12-15)
+
+**Status: proposed. Not approved.** It needs the cross-family red-team read and the operator's approval. It follows spec 058 §24.14 (erratum 058-A12-E3).
+
+**Why.** Spec 058 §24.13 (E2) starts a fresh process with no tools when the orchestrator's chat turn needs text below the acting threshold. Delphi's `talk_only.rs` runs that process as one prompt and one answer. It is a single-call caller that §2.1 item 1's list did not know.
+
+1. **The caller.** The talk-only turn sets `single_call` (§2.1 item 1). It joins the closed list and the per-caller test of AC-13. Its inputs may be of any tier down to `L0`, because the process holds no tools. Its answer is untrusted text: it reaches the operator and, by Delphi's parse of structured output only, a dispatch (spec 058 §24.8 P0-3(c)). It never acts.
+2. **`auto` is read as `on` for this caller.** `[routing] single_call_harness = "auto"` would route a single call to a harness only when no other endpoint is eligible. For the talk-only caller, `auto` is treated as `on`, so a harness-only install gets a talk-only turn. `off` still refuses the turn, and the turn runs on pointers (spec 058 §24.9 item 2).
+3. **A keyed API endpoint is chosen first.** Where an allowed API endpoint is eligible, the talk-only turn goes to it before any harness, whatever the harness ranking says (spec 058 §24.9 item 3). The ranking of §2.1 item 6 applies among harnesses only. This is the one exception to §2.1 item 6's order, and it applies to this caller alone.
+4. **Which harness may serve it.** §2.1 item 3's table gives which CLIs can run one prompt with tools off. For this caller that is not enough:
+   - `claude` is eligible when spec 058 §24.14 E3-3 holds (the command-line test, the launch-time check, the version floor);
+   - `codex` and `copilot` are eligible only after a canary proves a zero-tool mode (spec 058 §24.9 item 3);
+   - `agy` is never eligible.
+   A harness that is not eligible leaves the turn on pointers.
+5. **Tests (AC-13 for this caller):** with an API endpoint and a harness both allowed, the turn goes to the API endpoint; with only `claude` allowed and `auto`, it resolves to `claude`; with `off`, it is refused and runs on pointers; with only `agy`, `codex` or `copilot` allowed and no canary, it runs on pointers.
+6. **Builder verifies:** that `talk_only.rs` is the caller named above and that the code treats `auto` as `on`, as the S5 handoff states. This amendment records the handoff's description and I did not read the code. If the code differs, this amendment is corrected before it is approved.
+
+**Unchanged:** §2.1 items 1 to 6 for every other caller; the allow-list, the cost cap and the pool's cooldowns apply to the talk-only turn as to any call.

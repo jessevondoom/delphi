@@ -391,12 +391,18 @@
       "line": 924,
       "number": "24.13",
       "title": "Erratum 058-A12-E2: the chat turn goes talk-only when it needs untrusted text; read-time refusal only where Delphi cannot see (2026-12-15)"
+    },
+    {
+      "level": 3,
+      "line": 947,
+      "number": "24.14",
+      "title": "Erratum 058-A12-E3 (PROPOSED): the card follows the child's scope; a note never enters the child's prompt; claude's zero-tool check runs at launch (2026-12-15)"
     }
   ],
   "schema_version": 1,
   "source": {
     "path": "specs/058-project-scopes-scaffolding-and-promotion.md",
-    "sha256": "92588b801c3d7aa760c230218fd0ff64ce76a9de6cb3b65990f81e1476e441f1"
+    "sha256": "9cb27bab414f1c8e19fd76524fbb5e160bf27c84cd614ce2a49a6bbac2a6ccb3"
   },
   "source_status_at_hash": {
     "line": {
@@ -409,7 +415,7 @@
       },
       "text": "status: approved   # approved and ratified by the operator on 2026-10-30; this spec is the explicit authorization to amend the project-clean rule in 006"
     },
-    "sha256": "92588b801c3d7aa760c230218fd0ff64ce76a9de6cb3b65990f81e1476e441f1",
+    "sha256": "9cb27bab414f1c8e19fd76524fbb5e160bf27c84cd614ce2a49a6bbac2a6ccb3",
     "word": "approved"
   },
   "spec": {

@@ -147,110 +147,116 @@
       "title": "Amendment 062-A1 (approved 2026-12-03): a help request with its pointers preloaded and a reading budget (2026-12-03)"
     },
     {
-      "level": 2,
+      "level": 3,
       "line": 217,
+      "number": "6.6",
+      "title": "Amendment 062-A2 (PROPOSED): the refusal of an ordinary span at `L1` or lower narrows to carriers without a proven hook (2026-12-15)"
+    },
+    {
+      "level": 2,
+      "line": 227,
       "number": "7",
       "title": "Councils"
     },
     {
       "level": 3,
-      "line": 219,
+      "line": 229,
       "number": "7.1",
       "title": "`request_council`"
     },
     {
       "level": 3,
-      "line": 223,
+      "line": 233,
       "number": "7.2",
       "title": "Asynchronous by default"
     },
     {
       "level": 3,
-      "line": 227,
+      "line": 237,
       "number": "7.3",
       "title": "A legible ruling"
     },
     {
       "level": 3,
-      "line": 233,
+      "line": 243,
       "number": "7.4",
       "title": "Amendment (2026-11-21, Stage 0 fix): \"text-only\" means read-only, from the first turn"
     },
     {
       "level": 2,
-      "line": 242,
+      "line": 252,
       "number": "8",
       "title": "Learning back"
     },
     {
       "level": 3,
-      "line": 244,
+      "line": 254,
       "number": "8.1",
       "title": "Proposals"
     },
     {
       "level": 3,
-      "line": 250,
+      "line": 260,
       "number": "8.2",
       "title": "Rules (the daemon enforces; the MCP process cannot)"
     },
     {
       "level": 3,
-      "line": 259,
+      "line": 269,
       "number": "8.3",
       "title": "Transcript ingest (optional)"
     },
     {
       "level": 2,
-      "line": 269,
+      "line": 279,
       "number": "9",
       "title": "No limits, no quotas (amended 2026-10-31, S6)"
     },
     {
       "level": 2,
-      "line": 283,
+      "line": 293,
       "number": "10",
       "title": "Plugin, skill and host configuration"
     },
     {
       "level": 2,
-      "line": 289,
+      "line": 299,
       "number": "11",
       "title": "Slices (one per pull request; none starts before approval)"
     },
     {
       "level": 2,
-      "line": 313,
+      "line": 323,
       "number": "12",
       "title": "Decisions and open questions"
     },
     {
       "level": 2,
-      "line": 338,
+      "line": 348,
       "number": "13",
       "title": "Documentation and generated files"
     },
     {
       "level": 2,
-      "line": 349,
+      "line": 359,
       "number": "14",
       "title": "Authority invariants (what the tests prove)"
     },
     {
       "level": 2,
-      "line": 362,
+      "line": 372,
       "number": "15",
       "title": "Acceptance criteria"
     },
     {
       "level": 2,
-      "line": 373,
+      "line": 383,
       "number": "16",
       "title": "Verification"
     },
     {
       "level": 2,
-      "line": 377,
+      "line": 387,
       "number": "17",
       "title": "Known limits"
     }
@@ -258,7 +264,7 @@
   "schema_version": 1,
   "source": {
     "path": "specs/062-delphi-as-host-agent-mcp-server.md",
-    "sha256": "9ed0c2445e20b563b87161da1661a6a1a8217ea65f0c1f528cc571b5ab44faab"
+    "sha256": "95330670a13a6acaa14771d465f334d91e5647051f666d9d3940a74c9fca40cd"
   },
   "source_status_at_hash": {
     "line": {
@@ -271,7 +277,7 @@
       },
       "text": "status: approved   # §6.4 (2026-11-16) is an amendment written from the operator's words of that day and takes effect when the operator merges its pull request; by the operator, 2026-10-31 (\"approve the spec if it was built on the rules you showed\"): D-1..D-5 ratified; D-6..D-9 follow the architect's recommendations; Q-1..Q-5 stay open and each blocks only the slice named in §12. The text as written is approved when this pull request merges."
     },
-    "sha256": "9ed0c2445e20b563b87161da1661a6a1a8217ea65f0c1f528cc571b5ab44faab",
+    "sha256": "95330670a13a6acaa14771d465f334d91e5647051f666d9d3940a74c9fca40cd",
     "word": "approved"
   },
   "spec": {

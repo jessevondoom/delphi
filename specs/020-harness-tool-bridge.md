@@ -175,3 +175,17 @@ Not verified, because it needs an organization-managed account: the behavior of 
 | 9 | agy bridge and gate through the workspace `.agents/` (§8.2-8.3): plugin, `delphi __agy-hook`, policy, audit events, probe, inventory, doctor | built; live-tested with the real `agy` |
 | 10 | Lifting the L0-from-the-start taint behind a conformance probe (§8.6) | built; live-tested with the real `agy` |
 | 11 | agy as a Builder (§8.7): file edits through the gate and cards, commands through Delphi's `run_command`, gate directory guarded | built; live-tested with the real `agy` |
+
+## 11. Amendment 020-A1 (PROPOSED): the launch refusal for a tainted span narrows to carriers without a proven hook (2026-12-15)
+
+**Status: proposed. Not approved.** It changes authority and needs the cross-family red-team read and the operator's approval. It carries out spec 058 §24.13 (erratum 058-A12-E2), rule 2, with spec 009 amendment 009-A3.
+
+**What changes.** §5's list of what delegation does not change names "the launch refusal for a span tainted at L1 or lower". That item now reads:
+
+1. **Where the §8.3 hook is installed and proven for the installed CLI version,** a span at L1 or lower is not refused. Delphi's own tools taint the span under spec 145. The hook then answers each native call at the span's lowered ceiling, from the moment of the taint: a write, a shell command or network access above the ceiling is denied or carded. This is the same hook, and its rules do not change.
+2. **Where there is no proven hook** (`agy` and `codex`, unless proven, and a CLI whose hook is not installed or whose version has no record), the launch refusal stays, and below-threshold text is given as Delphi-written pointers.
+3. **A path that bypasses Delphi's tools and hook** (for example a native file read on a carrier without a proven hook) is refused in the same way.
+4. **Friction is solved by a Delphi-owned tool,** which Delphi can see and gate, never by an exemption.
+5. **Builders are unchanged:** always `manual`, always Delphi's rules.
+
+**Tests (with spec 058 AC-A12-n):** a Delphi read tool returning below-threshold text taints a span and does not refuse it; after that, a native write above the lowered ceiling on a hooked carrier is denied or carded; a below-threshold native read on a carrier without a proven hook is refused with pointers.
