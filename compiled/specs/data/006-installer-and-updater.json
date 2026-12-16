@@ -318,7 +318,7 @@
   "schema_version": 1,
   "source": {
     "path": "specs/006-installer-and-updater.md",
-    "sha256": "b3ed96f4cdabff1151a3afff0e7cb8d0173400013ce5a72c36e5d4b591932640"
+    "sha256": "1589ee11c5ec56dfad43def1aff7c3ee699bd99e75394f239434f5da441eb9e6"
   },
   "source_status_at_hash": {
     "line": {
@@ -331,7 +331,7 @@
       },
       "text": "status: approved   # by the operator, 2026-10-23, after Council 002; amendments 004-A1, 006-A1..A6 approved by the operator 2026-10-23 to 2026-10-25 and folded in"
     },
-    "sha256": "b3ed96f4cdabff1151a3afff0e7cb8d0173400013ce5a72c36e5d4b591932640",
+    "sha256": "1589ee11c5ec56dfad43def1aff7c3ee699bd99e75394f239434f5da441eb9e6",
     "word": "approved"
   },
   "spec": {
