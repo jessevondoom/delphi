@@ -5,6 +5,7 @@ author: architect
 timestamp: 2026-11-14T00:00:00Z
 status: approved   # by the operator, 2026-11-14, in a host session: "approve 120. add to the build plan". The spec was written from the operator's direction earlier that day ("shouldn't we be able to launch in a secure scope even without user involvement by spawning the app from a terminal with a signed key exchange or similar? i agree to narrowing scope but i think we start narrow and expand explicitly in order to maintain secure operations and support a wide feature set in the app."). The operator was shown a summary of the design and its open questions, not every line. It amends an operator decision (2026-10-25, spec 005 section 2.1). Section 12 (2026-11-15) is an amendment written from the operator's words of that day; it takes effect when the operator merges its pull request.
 approved_by: operator (2026-11-14)
+amendments: "2026-12-16, PROPOSED, not approved (drafted by the `architect`): the consent action, an operator-present credential and a signed single-use challenge that gives an app key the grant `pin` without a terminal step (§15, 120-A2)"
 governed_by: "GOVERNANCE.md"
 review_rubric: "REVIEW.md"
 source_type: internal_generated
@@ -224,3 +225,16 @@ The operator's words, in a host session on 2026-11-19, after a plan was set out:
 | U1 | the `update` grant, `app.update_apply`, the spawn site, the terminal approval (§13.2 item 5), `--auto`, the availability check (item 12), `restart_pending`, the app's banner and button | 10-14 |
 
 P1 changes `server.rs`'s handshake and `APP_ADMIN_METHODS`. U1 changes two gate files and is merged by the operator at a terminal; it needs a red-team pass before merge (spec 120 §9).
+
+## 15. Amendment 120-A2 (PROPOSED, not approved): the consent action
+
+**Why.** A grant is given by the operator (§5 item 2), and a `request` asks and never approves (§4.2). Spec 062's proposed amendment (PR #1264) wants one in-app act that gives the grant `pin` with no terminal step. A method that a key calls to widen itself would let a raw caller do the same, because the daemon authenticates a key, not a click. This section adds a **consent action**, which is not a request and not a grant.
+
+1. **The consent credential.** An app has a second key pair for consent. The public half is recorded in `operator/app-keys.json` with the key's own public key. The private half stays in `<home>/app/consent.json` (mode 0600, directory 0700) and is never sent. It is recorded **only at an operator-present act**: (a) `delphi app` pairing (§2), (b) `delphi app approve` (§13.1), where the code typed covers both public keys, or (c) a second-factor verification of the kind GOVERNANCE §5.10 describes, typed in the app, bound to this key and this home. No other path records one. A key that has none gets `consent_unavailable`.
+2. **The methods** `app.consent_begin` and `app.consent_commit`. They sit under **no grant**, in a "consent" list that the gate file names (§5 item 1). Any key may call them on its own authenticated connection, and the check applies to every key, a `read`-only key and a `request` key alike. The daemon refuses unless the key has a registered credential and the signature verifies.
+3. **The challenge.** Random 128 bits, single use, valid 60 seconds, bound to: the home id, the key's fingerprint, the grant (`pin`), the action (`allow`), the daemon's boot id and the key's `pin_epoch`. The key signs its canonical encoding with the consent credential. The daemon marks the challenge used **before** it applies anything, then gives the grant by the same function as `delphi app grant`, and writes `app.consent` (key name, fingerprint prefix, challenge id, outcome) and `app.granted`.
+4. **Scope.** Only the grant `pin`, only the action `allow`. Another grant needs its own amendment (§5 item 1).
+5. **Revocation.** `delphi app grant <name> --remove pin`, `delphi app revoke <name>` and the app's `app.pin_remove` each raise the key's `pin_epoch` and delete its pending challenges. A challenge or signature from an older epoch fails `consent_invalid`. A pending Allow cannot restore a removed grant.
+6. **The limit, stated.** The consent action defeats a caller that holds the pairing key and the socket but not the consent credential. It does not defeat a process running as the operator that can read both files (§12 item 3; GOVERNANCE §5 item 13). It is a confirmation, not a defence.
+7. **Tests and slice.** The tests of 062 test 33. This amendment's code is part of 062 S13b.
+8. **Coordination.** §14 is 120-A1 (#1267). This is §15. Both PRs change the front-matter `amendments:` entry and the `.json` sidecar, so whichever merges second rebases. They share no text.

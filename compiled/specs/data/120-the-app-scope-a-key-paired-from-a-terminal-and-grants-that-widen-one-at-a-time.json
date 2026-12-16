@@ -4,141 +4,147 @@
   "outline": [
     {
       "level": 1,
-      "line": 16,
+      "line": 17,
       "number": null,
       "title": "Spec 120: The app scope"
     },
     {
       "level": 2,
-      "line": 23,
+      "line": 24,
       "number": "1",
       "title": "Scope and objectives"
     },
     {
       "level": 3,
-      "line": 33,
+      "line": 34,
       "number": "1.1",
       "title": "Non-goals"
     },
     {
       "level": 3,
-      "line": 40,
+      "line": 41,
       "number": "1.2",
       "title": "Simpler alternative considered"
     },
     {
       "level": 2,
-      "line": 46,
+      "line": 47,
       "number": "2",
       "title": "Pairing: a terminal starts the app"
     },
     {
       "level": 2,
-      "line": 57,
+      "line": 58,
       "number": "3",
       "title": "Every connection proves the key"
     },
     {
       "level": 2,
-      "line": 65,
+      "line": 66,
       "number": "4",
       "title": "Grants"
     },
     {
       "level": 3,
-      "line": 69,
+      "line": 70,
       "number": "4.1",
       "title": "`read`"
     },
     {
       "level": 3,
-      "line": 73,
+      "line": 74,
       "number": "4.2",
       "title": "`request` (the first acting grant, built by this spec)"
     },
     {
       "level": 2,
-      "line": 92,
+      "line": 93,
       "number": "5",
       "title": "Widening, one grant at a time"
     },
     {
       "level": 2,
-      "line": 107,
+      "line": 108,
       "number": "6",
       "title": "What the app shows"
     },
     {
       "level": 2,
-      "line": 113,
+      "line": 114,
       "number": "7",
       "title": "Acceptance criteria"
     },
     {
       "level": 2,
-      "line": 128,
+      "line": 129,
       "number": "8",
       "title": "Authority and trust"
     },
     {
       "level": 2,
-      "line": 138,
+      "line": 139,
       "number": "9",
       "title": "Verification plan"
     },
     {
       "level": 2,
-      "line": 146,
+      "line": 147,
       "number": "10",
       "title": "Slices"
     },
     {
       "level": 2,
-      "line": 161,
+      "line": 162,
       "number": "11",
       "title": "Open questions (the operator decides)"
     },
     {
       "level": 2,
-      "line": 167,
+      "line": 168,
       "number": "12",
       "title": "Amendment (operator, 2026-11-15): the unsigned app keeps its key in a file"
     },
     {
       "level": 2,
-      "line": 178,
+      "line": 179,
       "number": "13",
       "title": "Amendment (operator, 2026-11-19): pairing by a code the operator types, and the `update` grant"
     },
     {
       "level": 3,
-      "line": 182,
+      "line": 183,
       "number": "13.1",
       "title": "Pairing by code (slice P1)"
     },
     {
       "level": 3,
-      "line": 192,
+      "line": 193,
       "number": "13.2",
       "title": "The `update` grant (slice U1)"
     },
     {
       "level": 3,
-      "line": 207,
+      "line": 208,
       "number": "13.3",
       "title": "Acceptance criteria"
     },
     {
       "level": 3,
-      "line": 219,
+      "line": 220,
       "number": "13.4",
       "title": "Slices"
+    },
+    {
+      "level": 2,
+      "line": 229,
+      "number": "15",
+      "title": "Amendment 120-A2 (PROPOSED, not approved): the consent action"
     }
   ],
   "schema_version": 1,
   "source": {
     "path": "specs/120-the-app-scope-a-key-paired-from-a-terminal-and-grants-that-widen-one-at-a-time.md",
-    "sha256": "6eaf4bca2f4b77f23de46af57cc8093620b9e8454853b303180ab587c958bcb2"
+    "sha256": "314d8db461cceb88d26f66c1b79153461ae5d708a9ba94605df0c665db52d225"
   },
   "source_status_at_hash": {
     "line": {
@@ -151,7 +157,7 @@
       },
       "text": "status: approved   # by the operator, 2026-11-14, in a host session: \"approve 120. add to the build plan\". The spec was written from the operator's direction earlier that day (\"shouldn't we be able to launch in a secure scope even without user involvement by spawning the app from a terminal with a signed key exchange or similar? i agree to narrowing scope but i think we start narrow and expand explicitly in order to maintain secure operations and support a wide feature set in the app.\"). The operator was shown a summary of the design and its open questions, not every line. It amends an operator decision (2026-10-25, spec 005 section 2.1). Section 12 (2026-11-15) is an amendment written from the operator's words of that day; it takes effect when the operator merges its pull request."
     },
-    "sha256": "6eaf4bca2f4b77f23de46af57cc8093620b9e8454853b303180ab587c958bcb2",
+    "sha256": "314d8db461cceb88d26f66c1b79153461ae5d708a9ba94605df0c665db52d225",
     "word": "approved"
   },
   "spec": {
@@ -166,10 +172,10 @@
   "summary": {
     "kind": "quote",
     "span": {
-      "end": 2865,
-      "end_line": 29,
-      "line": 25,
-      "start": 2202
+      "end": 3106,
+      "end_line": 30,
+      "line": 26,
+      "start": 2443
     },
     "text": "| # | Observation (2026-11-14) |\n| :-- | :-- |\n| E-1 | The app attaches on the narrator socket and can only read. Anything the operator wants to do from a page (ask a follow-up, have a section researched further, rebuild a page, dispute a statement) is a command copied to the clipboard (117 §6). |\n| E-2 | The daemon gives a scope by the socket a client connects to, checks the peer's user id, and issues an acting token only to a client at a terminal. A window has no terminal, so the app cannot be given one. |\n| E-3 | The operator wants the app to carry a wide set of features over time, each added on purpose, without loosening what keeps the daemon safe. |"
   }
