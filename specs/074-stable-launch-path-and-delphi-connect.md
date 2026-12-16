@@ -422,6 +422,20 @@ A cross-family read (ask t_0026, served by openai gpt-6.2-sol through Copilot, s
 > - spec 006's amendment A7 and 074-A1 are two PRs;
 > - the default path gets no new operator step (consent in A7.7, locks in A7.9);
 > - removal capability is kept (074-A1 (c), below).
+>
+> Applied in v4 (2026-12-16, under the same words):
+> 1. After a commit with a follow-up incomplete, the exit is 0 without `--status-exit` and 4 with it. Decided.
+> 2. An interrupted `connect --update`: confirmed. Removal is narrowed to the old payload in the unattributable-interruption window, and one `connect --update` restores it.
+> 3. A half-removed plugin tree: an open condition, to be verified at build. If a host does not skip a plugin directory without its manifest, the choice returns to the operator.
+
+**Prerequisites.** Every unmerged reference names its PR and slice and has an interim rule.
+
+| Reference | PR and slice | Until it merges |
+| :-- | :-- | :-- |
+| Exit matrix, status lines | #1265, S1 | `connect --update` returns its current code; no status lines. |
+| Lock table (the `connections` lock) | #1265, S3 | The existing `connections.lock` is used, without a timeout change. |
+| Caller contract | #1267, spec 120's amendment A1 | Not needed here. |
+| spec 062's amendment A2 diagnostics | the spec PR for spec 062's amendment A2 (I do not have its number), gating S8 | The notice (d) is not emitted. |
 
 **a. Resumable, idempotent `connect <host> --update`.**
 - The existing consent plan and phrase (`UPDATE <host> <plan-hash>`) are unchanged. Re-running the same command is the resume. No new command, flag or prompt.
@@ -431,48 +445,74 @@ A cross-family read (ask t_0026, served by openai gpt-6.2-sol through Copilot, s
   - it prints the A7.4 contract: `step 2 of 2 (copilot plugin update) failed: …`, `state: marketplace refreshed; plugin still 0.4.1`, `repair: delphi connect copilot --update (safe to repeat)`
 - "Nothing is rolled back." is replaced by that contract.
 
-**(b) Intent, observation, resume.**
-- **Before any host command**, under `connections.lock`, `connect --update` re-hashes the plugin copy. If it equals the recorded digest `D0`, it writes (durable) `pending_update`: run id, host id, canonical host root, `host_root_identity` (device and inode of the root), marketplace source and ref, plan hash, `D0`, step list. If the re-hash is not `D0`, the run is not attributable: it proceeds (the operator consented to the plan) but writes nothing to the record.
-- After each host command it re-hashes twice, 1 second apart. It appends `{step, before, after}` only when the two agree and the tree's manifest source still matches the record.
-- **Removal authority is not widened.** A partial run records nothing removable. `--remove` stays refused while the copy is not the one the record describes. Attribution that is uncertain keeps removal refused. A concurrent host updater cannot be told from this run, so no observed digest ever becomes removable on its own.
-- **Removability returns by completing:** the repair command is the same `delphi connect <host> --update`. A resume accepts the current digest only when it is `D0` or an `after` in this run's own `pending_update` (same run id and host root). When the run ends `configured` or `stale` with a verified chain of transitions from `D0`, the record advances and `pending_update` is cleared (existing §10.2 item 4 rule).
-- **Interruption before the first record write:** no host command ran, so nothing changed.
-- **Interruption between a host command and its observation write:** the record holds `D0` only. The resume cannot attribute the new digest, so it re-runs the idempotent host commands, does not advance the record, and prints the host's own manual remove command.
-- If the host is broken and the retry cannot finish, the printed manual command is the way out. That is no worse than today.
+**(b) Delivery manifest and progress.**
+
+- **Delivery manifest.** Per host and root, Delphi writes `delivery-manifest.json` in its data directory. It holds:
+  - the host;
+  - the root's realpath and identity (device and inode);
+  - the source (path, ref and the source tree's sha256);
+  - for each payload file, the relative path, sha256 and mode;
+  - the state `verified`.
+
+  It is published by temporary file and rename, and only after Delphi has written every payload file itself (by temporary file and rename) and has read back each destination file by hash. Delphi never builds it from a scan of the tree.
+- **Journal.** `pending_update` tracks progress only: which step has been done. It confers no removal authority, and a scan or two matching observations do not either. A concurrent host updater can produce matching hashes.
+- **Removal authority advances only** when a new verified manifest is published. It never moves because of the journal, a retry or an observation.
+- **After an interruption Delphi cannot attribute**, the old manifest is kept. Removal covers exactly the old-payload subset: files whose current sha256 equals a payload digest in the old manifest. A file that is in neither manifest is kept and listed with its path and the one command to remove it by hand. Plan and consent are unchanged: the existing consent plan applies.
+- **Resume.** `connect --update` is idempotent. A rerun completes the update, publishes a new verified manifest, and restores full removal. This needs no new step.
+
+**AC-11 (rewritten).** For an interruption at each point (before the first write, between files, after the last write and before the manifest, after the manifest and before the journal is cleared), `connect --remove` removes exactly the files that match the manifest that is current at that point, keeps and lists the rest, and never removes a file only because the journal names it.
+
+| Interrupted | Removal covers |
+| :-- | :-- |
+| Before the first write | all of the old payload |
+| Between files | the old payload that is unchanged |
+| After the last write, before the manifest | the old payload that is unchanged |
+| After the manifest, before the journal clear | the new payload |
+
+**Tests.** The table above, driven by crash injection. A host writer that changes a file to match the new payload mid-update: the file is not removable until the new manifest is published. A rerun after each interruption publishes the manifest.
 
 **(c) Removal.**
 
-- `connect --remove` keeps working after `connect --update`. Delphi stores, in its own data directory, the exact payload it delivered (path and sha256 of each file). It does not use a directory-level digest.
-- Removal deletes a file only when that file's current sha256 equals the stored payload digest for its path. Bytes identical to the payload are Delphi's content whoever wrote them, so removing them needs no attribution of who made the last change.
-- A file whose digest differs is never deleted. It is listed with its path, and the one command to remove it by hand is printed. Delphi then removes the empty directories it created. A directory that still holds a file of another origin stays.
-- The pending record (b) never confers removal authority. A retry never promotes an observed digest to removal authority. Authority comes only from the stored payload digests.
-- A partial `connect --update` leaves the stored payload for the old version in place until the update completes. During that window, removal works on the files that still equal the old payload and lists the rest.
-- There is no capability decrease: `connect --remove` still removes everything Delphi delivered. The only change is that a file someone else modified is kept and named, rather than removed or blocking.
+- **Binding.** Removal is bound to the manifest's recorded root (realpath and identity), source and payload paths. The consent plan and the shared-marketplace check run first, unchanged.
+- **Confinement.** Each path is opened by walking from the root with `openat` and no-follow on every component. A symlink or a device change anywhere is skipped and listed.
+- **Check-and-remove.** For each payload path:
+  1. Open the file without following links and hash it from the descriptor. Record its device and inode.
+  2. If the hash differs from the manifest, keep it and list it.
+  3. Otherwise rename it into a quarantine directory inside the same root (`.delphi-removing/<run>/`) with a no-replace rename.
+  4. Check that the renamed entry has the recorded device and inode, and hash it again.
+  5. If either check fails, restore it with a no-replace rename back to its name and skip the path. If the name is taken, leave it in quarantine and print its path.
+  6. Otherwise unlink the quarantined file.
+
+  This excludes a competing host writer: it is either detected after the rename, or the path is skipped. A platform without a no-replace rename skips the path with a message, and removal on that platform is manual.
+- **Order.** The plugin's manifest file is removed first, so the host stops loading a half-removed tree. The other payload files follow, then the empty directories Delphi created. A directory that holds anything else stays.
+- **Deregistration.** Delphi calls the host's own deregister command only when the host table records it as file-preserving, or when nothing was retained. Otherwise it leaves the registration, keeps every retained file, and prints the manual remedy (path, what was retained and the one command to run when the operator has dealt with it). Deregistration never deletes a retained file, and a failed deregistration leaves no files touched.
+- **No capability loss.** `connect --remove` still removes everything Delphi delivered that is unchanged. A file someone else changed is kept and named.
 
 **Tests.**
-- Remove after a complete update.
-- Remove after a partial update.
-- A host updater changes one file: that file is kept and listed, the others are removed.
-- Two matching digests from a concurrent writer: a matching file is removed. A different one is kept.
-- A retry after an interrupted record write does not widen what removal may delete.
+- A symlink at the root, at a middle component and at the file.
+- A file swapped for another during the check (by a hook between hash and rename): restored or skipped.
+- A competing writer that changes content after the rename.
+- A retained file with a deregister command that is not file-preserving: the registration stays and no file is lost.
+- The manifest file removed first, and a crash after it.
+- The consent and shared-marketplace paths unchanged.
 
 **(d) Skew notices.**
 
-- Startup stderr and the `session_brief` notice use fixed text with no version, no path and no host name: "delphi: the plugin copy is older than this program. Run `delphi connect --update`." A host may relay it, and the model may read it.
+The startup stderr and the `session_brief` notice use this fixed text, with no version, path or host name:
+
+"delphi: the plugin copy is older than this program. Run `delphi connect --status` to see which host and the update command."
+
+`connect --status` names each host and the exact update command for it. The notice never guesses a host.
+
 - `doctor` and `connect --status` may show versions, only after strict parsing: ASCII `^[0-9]{1,4}\.[0-9]{1,4}\.[0-9]{1,4}$`. Anything else shows "unknown".
 - A changed inode proves replacement, not upgrade. The notice is based on versions, not on inodes.
 
-**Tests.**
-- A manifest with a 10 000-digit version prints the fixed text.
-- Control characters in the manifest are not echoed.
-- No path or host appears in the notice or in the `session_brief` field.
-- The interaction with spec 062's amendment A2 diagnostics: both lines can appear, and neither replaces the other.
+**Tests.** The negatives of v3 (a long manifest, control characters, no path, no host). The notice names `connect --status` and no update command. Spec 062's amendment A2 diagnostics stay separate.
 
 **e. Never run `connect --update` automatically.** The terminal question of §12.4 and the consent plan stay the only way. A non-terminal run prints the command and does not run it. This keeps the authority rule and adds no step.
 
 **Acceptance criteria** (moved from spec 006's amendment A7, A7.11):
 
-- **AC-11 (replaced).** For `connect --update`: the intent is durable before any host command; a second host command that fails leaves `pending_update` and no removable observed digest; the retry completes and advances the record; interruption between the host command and its observation leaves `--remove` refused.
 - **AC-12.** `doctor` shows *plugin behind* as `info` with no exit change. It shows *plugin ahead* as `warn`.
 - **AC-13 (replaced).** The skew texts are the fixed ones above. Negative tests: a malformed or hostile plugin version, a path or newline in metadata, an ambiguous host, an inode change with an older file (a downgrade or `--rollback`), and a rebuilt file with the same version each produce only the fixed text or nothing, never a path or raw metadata. spec 062's amendment A2 diagnostics and skew text never mix.
 
@@ -490,10 +530,10 @@ Spec 062's amendment A2 changes how `Server::new` finds its project in `mcp_host
 - S8 starts only after A2 is approved and its slice has landed or been rebased on.
 - If A2 adds a startup banner, the two share one writer, not two.
 
-**Slices** (from the v3 table; S9, the shared crash-injection harness, stays in spec 006's amendment A7):
+**Slices** (from the v3 table, with the v4 changes; S9, the shared crash-injection harness, stays in spec 006's amendment A7):
 
 | Slice | Content | Hours |
 | :-- | :-- | --: |
-| S7 | `connect --update` (resumable, pending record, per-file payload store) | 12 |
+| S7 | `connect --update` (resumable, pending record, per-file payload store); v4 delivery manifest and interruption rules (+4), check-and-remove, confinement and deregistration (+4) | 20 |
 | S8 | Skew notices, `doctor` | 4 |
-| **Total** | | **16** |
+| **Total** | | **24** |
