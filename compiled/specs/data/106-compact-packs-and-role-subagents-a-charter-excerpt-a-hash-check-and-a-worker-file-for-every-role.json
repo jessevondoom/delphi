@@ -319,12 +319,24 @@
       "line": 542,
       "number": "15.12",
       "title": "Prior art"
+    },
+    {
+      "level": 2,
+      "line": 546,
+      "number": "16",
+      "title": "Amendment 106-A5 (approved by the operator, 2026-12-16: \"1261 and 1262 are approved\"): a generated team capability card in the orchestrator's pack"
+    },
+    {
+      "level": 2,
+      "line": 578,
+      "number": "17",
+      "title": "Amendment 106-A8 (approved by the operator, 2026-12-16: \"1261 and 1262 are approved\"): `record_finding` for every role"
     }
   ],
   "schema_version": 1,
   "source": {
     "path": "specs/106-compact-packs-and-role-subagents-a-charter-excerpt-a-hash-check-and-a-worker-file-for-every-role.md",
-    "sha256": "8ecfb03f13e59cf0ace145dd07d80b8b21b478d33613c092994cd2332c1664f2"
+    "sha256": "71446a1cd87709b6eb550c144225415da3afcc92d63ad0f3bf4ff354880403fa"
   },
   "source_status_at_hash": {
     "line": {
@@ -337,7 +349,7 @@
       },
       "text": "status: approved   # by the operator, 2026-11-13, in a host session (\"approve all your plans and suggestions and go\"). The approval was given to the plan this spec carries out (workstream 2: a deterministic governance digest with the full charter by reference, `pack_hash` in `list_roles`, fetch-if-changed, agent files for every role) BEFORE this text was written; the operator has not read the text."
     },
-    "sha256": "8ecfb03f13e59cf0ace145dd07d80b8b21b478d33613c092994cd2332c1664f2",
+    "sha256": "71446a1cd87709b6eb550c144225415da3afcc92d63ad0f3bf4ff354880403fa",
     "word": "approved"
   },
   "spec": {

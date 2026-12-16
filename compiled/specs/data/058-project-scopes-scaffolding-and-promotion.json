@@ -397,12 +397,18 @@
       "line": 947,
       "number": "24.14",
       "title": "Erratum 058-A12-E3 (PROPOSED): the card follows the grants a child would hold; the reader's note is display only; claude's zero-tool mode is checked before sensitive input; a stale or replaced card cannot be approved (2026-12-15)"
+    },
+    {
+      "level": 3,
+      "line": 1023,
+      "number": "24.15",
+      "title": "Erratum 058-A12-E4 (approved by the operator, 2026-12-16: \"1261 and 1262 are approved\"): the orchestrator is a planner over typed data; the reader is a sensor"
     }
   ],
   "schema_version": 1,
   "source": {
     "path": "specs/058-project-scopes-scaffolding-and-promotion.md",
-    "sha256": "efe06f033fec40f961582b3e4d5e07e7b3ae3930b2444cfb0616d0147f5597a2"
+    "sha256": "09f3805ea83bd9be0ac14c164033631f15ece2a2f5803f076ee382b8458940ea"
   },
   "source_status_at_hash": {
     "line": {
@@ -415,7 +421,7 @@
       },
       "text": "status: approved   # approved and ratified by the operator on 2026-10-30; this spec is the explicit authorization to amend the project-clean rule in 006"
     },
-    "sha256": "efe06f033fec40f961582b3e4d5e07e7b3ae3930b2444cfb0616d0147f5597a2",
+    "sha256": "09f3805ea83bd9be0ac14c164033631f15ece2a2f5803f076ee382b8458940ea",
     "word": "approved"
   },
   "spec": {

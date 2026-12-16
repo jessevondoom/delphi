@@ -740,6 +740,8 @@ pub fn build_with_model(home: &Path, ws_dir: &Path, hub: Hub, model: Option<Arc<
         operator_prompts: Default::default(),
         readonly_tasks: Default::default(),
         attended_tasks: Default::default(),
+        talk_holds: Default::default(),
+        talk_replies: Default::default(),
         task_by: Default::default(),
         task_author: Default::default(),
         sandbox_checks: Default::default(),

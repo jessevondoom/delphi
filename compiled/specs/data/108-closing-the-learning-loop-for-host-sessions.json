@@ -85,12 +85,18 @@
       "line": 121,
       "number": "11",
       "title": "Amendments from review (2026-11-13)"
+    },
+    {
+      "level": 2,
+      "line": 134,
+      "number": "12",
+      "title": "Amendment 108-A7 (approved by the operator, 2026-12-16: \"1261 and 1262 are approved\"): `record_finding` in the skill's call list"
     }
   ],
   "schema_version": 1,
   "source": {
     "path": "specs/108-closing-the-learning-loop-for-host-sessions.md",
-    "sha256": "37c82a975b258b947e647f12d85e2a9898aa2fb90d6fdaf671fc1d999b56d1aa"
+    "sha256": "6809d22de94758968cbcfc81fd8a14c1a2165d0f2dcb16cad5ec6d098f769571"
   },
   "source_status_at_hash": {
     "line": {
@@ -103,7 +109,7 @@
       },
       "text": "status: approved   # by the operator, 2026-11-13, in a host session (\"approve all your plans and suggestions and go\"). The approval was given to the plan this spec carries out (workstream 4: the next session can read prior notes and summaries, labelled not validated and never in a pack without ratification; a one-step ratify for host notes; wire the trace harvester) BEFORE this text was written; the operator has not read the text. What goes beyond that plan is listed in §9."
     },
-    "sha256": "37c82a975b258b947e647f12d85e2a9898aa2fb90d6fdaf671fc1d999b56d1aa",
+    "sha256": "6809d22de94758968cbcfc81fd8a14c1a2165d0f2dcb16cad5ec6d098f769571",
     "word": "approved"
   },
   "spec": {

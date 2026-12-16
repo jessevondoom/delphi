@@ -383,6 +383,11 @@ impl Gate {
         }
     }
 
+    /// Seats and spans starting or running on `endpoint`: a bridged call there waits while any does.
+    pub fn seats(&self, endpoint: &str) -> usize {
+        self.state.lock().unwrap().seats.get(endpoint).copied().unwrap_or(0)
+    }
+
     /// Bridged calls running and waiting on `endpoint` (tests, and the doctor).
     pub fn bridged(&self, endpoint: &str) -> (usize, usize) {
         let s = self.state.lock().unwrap();

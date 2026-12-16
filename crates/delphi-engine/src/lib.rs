@@ -148,6 +148,9 @@ pub mod coverage;
 pub mod harness_opts;
 pub mod native_sandbox;
 pub mod note_record;
+pub mod talk_only;
+#[cfg(test)]
+mod talk_only_tests;
 pub mod turn_retrieval;
 #[cfg(test)]
 mod note_record_tests;
