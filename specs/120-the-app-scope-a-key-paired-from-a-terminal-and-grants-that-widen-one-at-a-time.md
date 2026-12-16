@@ -224,3 +224,38 @@ The operator's words, in a host session on 2026-11-19, after a plan was set out:
 | U1 | the `update` grant, `app.update_apply`, the spawn site, the terminal approval (§13.2 item 5), `--auto`, the availability check (item 12), `restart_pending`, the app's banner and button | 10-14 |
 
 P1 changes `server.rs`'s handshake and `APP_ADMIN_METHODS`. U1 changes two gate files and is merged by the operator at a terminal; it needs a red-team pass before merge (spec 120 §9).
+
+## 14. Update caller compatibility (120-A1)
+
+**Status.** Draft. Operator decision, 2026-12-16 (verbatim): "choose the lower friction / higher capability options for any outstanding choices". No approval field is set by this amendment.
+
+> **Operator decision, 2026-12-16 (verbatim):** "choose the lower friction / higher capability options for any outstanding choices".
+>
+> Applied here:
+> - the legacy `--only-newer` call exits 0 once the program is installed;
+> - the spec 120 text is its own amendment, 120-A1;
+> - spec 006's amendment A7 and spec 074's amendment A1 are two PRs;
+> - the default path gets no new operator step (consent in A7.7, locks in A7.9);
+> - removal capability is kept (spec 074's amendment A1, part (c)).
+
+**Owner.** This section is the contract between the daemon's update caller (`crates/delphi-engine/src/app_update.rs`) and `delphi update`. Spec 006 (A7.3) cites it and does not repeat it.
+
+1. The app's `apply_argv` is unchanged. It does not pass `--status-exit`.
+2. `update --only-newer` without `--status-exit` exits 0 once the program is installed, even when a follow-up is incomplete. It prints `Installed <tag>` as it does today. A caller that parses only exit 0 keeps working.
+3. A caller that passes `--status-exit` reads exit 4 as "installed, follow-up incomplete". It sets `restart_pending` on 0 and on 4 and shows the three status lines (`step:`, `state:`, `repair:`).
+4. Exit 3 means "not newer", a deliberate skip. It is not a failure and sets nothing. Exit 1 means a failure before the program was replaced.
+5. **Support probe.** The caller reads `delphi --version` (read-only) and passes `--status-exit` only at or above `MIN_STATUS_EXIT`. An unparseable version counts as legacy.
+6. **No blind retry.** The caller never re-runs a mutating command because of a failed exit alone. After a legacy nonzero exit it reads the installed program again (read-only) and reports two separate facts:
+   - `approved_verified`: the installed identity equals the approved release;
+   - `restart_pending`: the installed identity differs from the running one.
+
+   It retries only when the read shows the approved release is absent and `delphi doctor --json` reports no journal, and then it asks the operator first.
+7. The caller keeps exact approved-version verification. A version differing from the approved one is a failure.
+8. **Acceptance criteria.**
+   - **120-AC1:** the legacy call returns 0 after install.
+   - **120-AC2:** `--status-exit` returns 4 only when a follow-up is incomplete.
+   - **120-AC3:** exit 3 sets nothing.
+   - **120-AC4:** a fake legacy program that installs and then exits 1 is called once, and the caller reports `restart_pending` and `approved_verified` separately.
+   - **120-AC5:** a legacy program that fails before commit gets no flags and no retry.
+9. **Tests.** The `parse_installed` cases for exits 0, 1, 3 and 4. The mixed-version case: new caller with old program and old caller with new program. The probe table with versions below, at and above `MIN_STATUS_EXIT`.
+10. **Slice.** 3 h, in the app update caller and its tests.
