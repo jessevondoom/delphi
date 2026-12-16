@@ -145,6 +145,8 @@ Slices, one commit each, in this order:
 
 ### 10.2 U1: one update moment
 
+> **Proposed, not approved:** amendment 074-A1 (§14) amends this section.
+
 1. **`delphi update` names a stale plugin.** After the workspace step, the program that is now installed runs the read-only E2 check for Claude Code, Copilot CLI and Codex and prints one line for each host whose Delphi plugin is `stale`, with the command that cures it, and one line when a plugin is installed and `launchable` is `no`, or is `yes` for a different `delphi` than the one just updated. It runs no host CLI, writes nothing and never changes the exit code. It prints nothing for a host with no plugin, and nothing on `--rollback`. **Limit:** Copilot CLI records no plugin release, so its plugin is never `stale` and this line never appears for Copilot; `delphi connect copilot --update` still works, but nothing tells the operator when to run it (§10.7).
 2. **`delphi connect <host> --update`.** Runs the host's own update for a plugin that is already installed, under every rule of §3 that governs an add: requirement 1 (where it may run), 2 (consent; the phrase is `UPDATE <host> <plan-hash>`), 3 to 6 (plan contents, fixed argv, executable identity, environment), 12 (offline) and 13 (audit). The argv rows:
 
@@ -278,6 +280,8 @@ This reverses part of §10.1 item 2 and §10.2 item 1 ("writes nothing"), for th
 
 ### 12.4 U3d: one question at a terminal for the marketplace hosts
 
+> **Proposed, not approved:** amendment 074-A1 (§14) amends this section.
+
 At an interactive terminal only (never headless, never when stdin is not a TTY, never under `--check`), after the lines of U3a, `delphi update` asks once per stale marketplace host (Claude Code, Copilot CLI, Codex): `update the Delphi plugin in <host> now? [y/N]`. A yes runs exactly `delphi connect <host> --update`, with its own plan and typed consent phrase: called in this process (or by executing `current_exe()`), never by looking `delphi` up on `PATH`; the answer is read from `/dev/tty` as §3 requirement 2 does; a recorded `--source` carries through and nothing in the question can change it. The question adds no authority: the default is no, and the consent of §10.2 item 2 is still the gate.
 
 ### 12.5 Slices and tests
@@ -405,3 +409,91 @@ A cross-family read (ask t_0026, served by openai gpt-6.2-sol through Copilot, s
 
 - That every Homebrew prefix (`/opt/homebrew` on Apple silicon, `/usr/local` on Intel) uses group `admin`. The `/usr/local/Caskroom` case was seen on the operator's machine; `/opt/homebrew` is usually user-owned and not group-writable, and passes today.
 - Whether a hosted macOS CI runner lets a test set an ACL (AC-U3e-4 skips the real fixture where it cannot; the injected probe still runs).
+
+## 14. Amendment 074-A1 (PROPOSED; takes effect when the operator approves it): host plugins and MCP servers (amends 074 §10.2 U1, §12.4)
+
+**Status:** proposed. Companion to spec 006's amendment A7, in its own draft PR; the A7.n numbers below are its sections.
+
+> **Operator decision, 2026-12-16 (verbatim):** "choose the lower friction / higher capability options for any outstanding choices".
+>
+> Applied here:
+> - the legacy `--only-newer` call exits 0 once the program is installed;
+> - the spec 120 text is its own amendment, spec 120's amendment A1;
+> - spec 006's amendment A7 and 074-A1 are two PRs;
+> - the default path gets no new operator step (consent in A7.7, locks in A7.9);
+> - removal capability is kept (074-A1 (c), below).
+
+**a. Resumable, idempotent `connect <host> --update`.**
+- The existing consent plan and phrase (`UPDATE <host> <plan-hash>`) are unchanged. Re-running the same command is the resume. No new command, flag or prompt.
+- Every host step is already idempotent. The change is what happens on failure:
+  - the run keeps going to the post-check where that is safe (it is read-only)
+  - it writes a `pending_update` marker into the record, under the lock
+  - it prints the A7.4 contract: `step 2 of 2 (copilot plugin update) failed: …`, `state: marketplace refreshed; plugin still 0.4.1`, `repair: delphi connect copilot --update (safe to repeat)`
+- "Nothing is rolled back." is replaced by that contract.
+
+**(b) Intent, observation, resume.**
+- **Before any host command**, under `connections.lock`, `connect --update` re-hashes the plugin copy. If it equals the recorded digest `D0`, it writes (durable) `pending_update`: run id, host id, canonical host root, `host_root_identity` (device and inode of the root), marketplace source and ref, plan hash, `D0`, step list. If the re-hash is not `D0`, the run is not attributable: it proceeds (the operator consented to the plan) but writes nothing to the record.
+- After each host command it re-hashes twice, 1 second apart. It appends `{step, before, after}` only when the two agree and the tree's manifest source still matches the record.
+- **Removal authority is not widened.** A partial run records nothing removable. `--remove` stays refused while the copy is not the one the record describes. Attribution that is uncertain keeps removal refused. A concurrent host updater cannot be told from this run, so no observed digest ever becomes removable on its own.
+- **Removability returns by completing:** the repair command is the same `delphi connect <host> --update`. A resume accepts the current digest only when it is `D0` or an `after` in this run's own `pending_update` (same run id and host root). When the run ends `configured` or `stale` with a verified chain of transitions from `D0`, the record advances and `pending_update` is cleared (existing §10.2 item 4 rule).
+- **Interruption before the first record write:** no host command ran, so nothing changed.
+- **Interruption between a host command and its observation write:** the record holds `D0` only. The resume cannot attribute the new digest, so it re-runs the idempotent host commands, does not advance the record, and prints the host's own manual remove command.
+- If the host is broken and the retry cannot finish, the printed manual command is the way out. That is no worse than today.
+
+**(c) Removal.**
+
+- `connect --remove` keeps working after `connect --update`. Delphi stores, in its own data directory, the exact payload it delivered (path and sha256 of each file). It does not use a directory-level digest.
+- Removal deletes a file only when that file's current sha256 equals the stored payload digest for its path. Bytes identical to the payload are Delphi's content whoever wrote them, so removing them needs no attribution of who made the last change.
+- A file whose digest differs is never deleted. It is listed with its path, and the one command to remove it by hand is printed. Delphi then removes the empty directories it created. A directory that still holds a file of another origin stays.
+- The pending record (b) never confers removal authority. A retry never promotes an observed digest to removal authority. Authority comes only from the stored payload digests.
+- A partial `connect --update` leaves the stored payload for the old version in place until the update completes. During that window, removal works on the files that still equal the old payload and lists the rest.
+- There is no capability decrease: `connect --remove` still removes everything Delphi delivered. The only change is that a file someone else modified is kept and named, rather than removed or blocking.
+
+**Tests.**
+- Remove after a complete update.
+- Remove after a partial update.
+- A host updater changes one file: that file is kept and listed, the others are removed.
+- Two matching digests from a concurrent writer: a matching file is removed. A different one is kept.
+- A retry after an interrupted record write does not widen what removal may delete.
+
+**(d) Skew notices.**
+
+- Startup stderr and the `session_brief` notice use fixed text with no version, no path and no host name: "delphi: the plugin copy is older than this program. Run `delphi connect --update`." A host may relay it, and the model may read it.
+- `doctor` and `connect --status` may show versions, only after strict parsing: ASCII `^[0-9]{1,4}\.[0-9]{1,4}\.[0-9]{1,4}$`. Anything else shows "unknown".
+- A changed inode proves replacement, not upgrade. The notice is based on versions, not on inodes.
+
+**Tests.**
+- A manifest with a 10 000-digit version prints the fixed text.
+- Control characters in the manifest are not echoed.
+- No path or host appears in the notice or in the `session_brief` field.
+- The interaction with spec 062's amendment A2 diagnostics: both lines can appear, and neither replaces the other.
+
+**e. Never run `connect --update` automatically.** The terminal question of §12.4 and the consent plan stay the only way. A non-terminal run prints the command and does not run it. This keeps the authority rule and adds no step.
+
+**Acceptance criteria** (moved from spec 006's amendment A7, A7.11):
+
+- **AC-11 (replaced).** For `connect --update`: the intent is durable before any host command; a second host command that fails leaves `pending_update` and no removable observed digest; the retry completes and advances the record; interruption between the host command and its observation leaves `--remove` refused.
+- **AC-12.** `doctor` shows *plugin behind* as `info` with no exit change. It shows *plugin ahead* as `warn`.
+- **AC-13 (replaced).** The skew texts are the fixed ones above. Negative tests: a malformed or hostile plugin version, a path or newline in metadata, an ambiguous host, an inode change with an older file (a downgrade or `--rollback`), and a rebuilt file with the same version each produce only the fixed text or nothing, never a path or raw metadata. spec 062's amendment A2 diagnostics and skew text never mix.
+
+**Tests** (moved from A7.12; the `doctor` line restored from v1):
+
+- **Connect.** A fake host CLI with a failing second command, a concurrent writer that changes the copy between a command and its observation, and an interruption between each write.
+- **Skew.** The negatives of AC-13; a test that the notices are the fixed constants.
+- **`doctor` / `mcp`:** the skew classes (AC-12).
+
+**Coordination with spec 062's amendment A2** (moved from A7.14):
+
+Spec 062's amendment A2 changes how `Server::new` finds its project in `mcp_host.rs`. S8 touches the same startup path and must not change project resolution.
+- The skew check runs **before** project resolution and reads no project state.
+- It uses its own stderr line and its own sentence, separate from any A2 notice.
+- S8 starts only after A2 is approved and its slice has landed or been rebased on.
+- If A2 adds a startup banner, the two share one writer, not two.
+
+**Slices** (from the v3 table; S9, the shared crash-injection harness, stays in spec 006's amendment A7):
+
+| Slice | Content | Hours |
+| :-- | :-- | --: |
+| S7 | `connect --update` (resumable, pending record, per-file payload store) | 12 |
+| S8 | Skew notices, `doctor` | 4 |
+| **Total** | | **16** |
