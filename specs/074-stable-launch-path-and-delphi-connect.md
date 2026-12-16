@@ -145,6 +145,8 @@ Slices, one commit each, in this order:
 
 ### 10.2 U1: one update moment
 
+> **Proposed, not approved:** amendment 074-A1 (§14) amends this section.
+
 1. **`delphi update` names a stale plugin.** After the workspace step, the program that is now installed runs the read-only E2 check for Claude Code, Copilot CLI and Codex and prints one line for each host whose Delphi plugin is `stale`, with the command that cures it, and one line when a plugin is installed and `launchable` is `no`, or is `yes` for a different `delphi` than the one just updated. It runs no host CLI, writes nothing and never changes the exit code. It prints nothing for a host with no plugin, and nothing on `--rollback`. **Limit:** Copilot CLI records no plugin release, so its plugin is never `stale` and this line never appears for Copilot; `delphi connect copilot --update` still works, but nothing tells the operator when to run it (§10.7).
 2. **`delphi connect <host> --update`.** Runs the host's own update for a plugin that is already installed, under every rule of §3 that governs an add: requirement 1 (where it may run), 2 (consent; the phrase is `UPDATE <host> <plan-hash>`), 3 to 6 (plan contents, fixed argv, executable identity, environment), 12 (offline) and 13 (audit). The argv rows:
 
@@ -278,6 +280,8 @@ This reverses part of §10.1 item 2 and §10.2 item 1 ("writes nothing"), for th
 
 ### 12.4 U3d: one question at a terminal for the marketplace hosts
 
+> **Proposed, not approved:** amendment 074-A1 (§14) amends this section.
+
 At an interactive terminal only (never headless, never when stdin is not a TTY, never under `--check`), after the lines of U3a, `delphi update` asks once per stale marketplace host (Claude Code, Copilot CLI, Codex): `update the Delphi plugin in <host> now? [y/N]`. A yes runs exactly `delphi connect <host> --update`, with its own plan and typed consent phrase: called in this process (or by executing `current_exe()`), never by looking `delphi` up on `PATH`; the answer is read from `/dev/tty` as §3 requirement 2 does; a recorded `--source` carries through and nothing in the question can change it. The question adds no authority: the default is no, and the consent of §10.2 item 2 is still the gate.
 
 ### 12.5 Slices and tests
@@ -405,3 +409,35 @@ A cross-family read (ask t_0026, served by openai gpt-6.2-sol through Copilot, s
 
 - That every Homebrew prefix (`/opt/homebrew` on Apple silicon, `/usr/local` on Intel) uses group `admin`. The `/usr/local/Caskroom` case was seen on the operator's machine; `/opt/homebrew` is usually user-owned and not group-writable, and passes today.
 - Whether a hosted macOS CI runner lets a test set an ACL (AC-U3e-4 skips the real fixture where it cannot; the injected probe still runs).
+
+## 14. Amendment 074-A1 (PROPOSED; takes effect when the operator approves it): host plugins and MCP servers (amends 074 §10.2 U1, §12.4)
+
+**Status:** proposed. Part of amendment 006-A7 (`specs/006` §9); the A7.n numbers below are its sections.
+
+**a. Resumable, idempotent `connect <host> --update`.**
+- The existing consent plan and phrase (`UPDATE <host> <plan-hash>`) are unchanged. Re-running the same command is the resume. No new command, flag or prompt.
+- Every host step is already idempotent. The change is what happens on failure:
+  - the run keeps going to the post-check where that is safe (it is read-only)
+  - it writes a `pending_update` marker into the record (`from`, `to`, `failed_step`, `at`), under the lock
+  - it prints the A7.4 contract: `step 2 of 2 (copilot plugin update) failed: …`, `state: marketplace refreshed; plugin still 0.4.1`, `repair: delphi connect copilot --update (safe to repeat)`
+- "Nothing is rolled back." is replaced by that contract.
+
+**b. The record never strands `--remove`.**
+- When the run's own first command changed the installed copy, the digest observed after the failure is stored as `content_sha256_observed`.
+- `--remove` accepts the recorded digest or the observed one. A copy it never recorded or observed is refused as today.
+- The observation is taken only inside this consented run, under `connections.lock`, and only when the pre-run digest equalled the recorded one (the 074 §10.2 item 4 test). A hand-installed plugin cannot be adopted this way.
+- A successful retry replaces both fields with the new digest and clears `pending_update`.
+
+**c. Version skew is a line in `delphi doctor` and `connect --status`.** Three classes:
+- *in step*: nothing printed.
+- *plugin behind the program*: `info`. This is normal after an update. It names the cure and does **not** change doctor's exit code (no new friction).
+- *plugin ahead of the program*: `warn`. This means the program was downgraded or rolled back; the cure is `delphi update`.
+
+**d. `delphi mcp` startup and running servers.**
+- At start, one stderr line (never stdout; stdout is the MCP stream) when the plugin is *ahead* of this program. Nothing when behind or in step.
+- A server whose program file on disk has changed (device and inode of the install path differ from its own start) says so **once**, as one fixed sentence prepended to the next `session_brief` result: `Delphi was updated on this machine; restart your host session to use 0.4.2.`
+  - It is fixed text built from versions only, never operator or tool text.
+  - It is not an instruction and grants nothing.
+- `delphi update` prints the same restart line (A7.4). Nothing restarts a host.
+
+**e. Never run `connect --update` automatically.** The terminal question of §12.4 and the consent plan stay the only way. A non-terminal run prints the command and does not run it. This keeps the authority rule and adds no step.
