@@ -1501,9 +1501,14 @@ pub fn submit_params(mission: &str, target: Option<&str>, text: &str) -> Value {
 
 /// A prompt typed at a terminal says so (`specs/058` §24.2 R5): only then can "yes" or "go" answer a waiting dispatch. From a
 /// pipe the field is absent, and such words approve nothing.
-pub fn typed(mut p: Value, at_terminal: bool) -> Value {
+pub fn typed(mut p: Value, at_terminal: bool, shown: Option<&Card>) -> Value {
     if at_terminal {
         p["typed"] = json!(true);
+        // The words answer the dispatch card on the screen and no other (`specs/058` §24.10 item 3): the daemon binds them to it.
+        if let Some(c) = shown.filter(|c| c.is_dispatch()) {
+            p["shown_card"] = json!(c.approval_id);
+            p["shown_blake3"] = json!(c.payload_blake3);
+        }
     }
     p
 }
@@ -2260,7 +2265,7 @@ impl Session {
                 }
                 Err(e) => self.shared.say(&format!("{}\n", rpc_error(&e))),
             },
-            Input::Prompt { target, text } => match self.cmd.call("task.submit", typed(submit_params(&self.mission_id, target.map(|t| resolve_role(&self.shared.names, &t)).as_deref(), &text), is_tty())) {
+            Input::Prompt { target, text } => match self.cmd.call("task.submit", typed(submit_params(&self.mission_id, target.map(|t| resolve_role(&self.shared.names, &t)).as_deref(), &text), is_tty(), self.shared.current_card().as_ref())) {
                 // Words that answered a waiting dispatch (`specs/058` §24.2 R5) start no task: the daemon says what they did.
                 Ok(v) if v["note"].is_string() => self.shared.say(&format!("{}\n", flat(v["note"].as_str().unwrap_or(""), 400))),
                 Ok(v) => {
@@ -3146,6 +3151,19 @@ mod tests {
         }
         assert_eq!(resolve_params(&c, Decision::Allow)["decision"], "allow");
         assert_eq!(resolve_params(&c, Decision::Allow)["payload_blake3"], "b3", "bound to the plan it showed");
+    }
+
+    /// `specs/058` §24.10 item 3 (red-team P0 (c)): words typed at a terminal name the dispatch card on the screen, by id and plan hash,
+    /// so the daemon never binds a stale "yes" to whatever card waits; another card, or a pipe, names nothing.
+    #[test]
+    fn spec_058_ac_a12_5_typed_words_name_the_dispatch_card_on_the_screen_and_no_other() {
+        let t0 = Instant::now();
+        let (_, c) = dispatch_card(t0);
+        let p = typed(json!({"prompt": "yes"}), true, Some(&c));
+        assert_eq!((p["typed"].as_bool(), p["shown_card"].as_str(), p["shown_blake3"].as_str()), (Some(true), Some("ap_9"), Some("b3")), "{p}");
+        assert!(typed(json!({}), true, Some(&card_of("red", t0))).get("shown_card").is_none(), "only a dispatch card is named");
+        assert!(typed(json!({}), true, None).get("shown_card").is_none(), "no card on the screen names none");
+        assert_eq!(typed(json!({}), false, Some(&c)), json!({}), "a pipe says nothing");
     }
 
     /// `specs/138a` §13.2 item 4 (AC-10's console side): a turn the app sent is one line on an attached console, `app sent a turn to

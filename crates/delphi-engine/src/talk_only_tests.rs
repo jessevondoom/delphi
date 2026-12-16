@@ -229,11 +229,21 @@ async fn spec_058_ac_a12_5_yes_typed_in_an_attended_turn_approves_the_one_waitin
 
     let piped = svc.task_submit_by(&json!({"prompt": "yes", "target": "orchestrator"}), None).await.unwrap_err();
     assert!(piped.message.contains("from a pipe approve nothing"), "{}", piped.message);
-    let other = svc.task_submit_by(&json!({"prompt": "yes writer", "target": "orchestrator", "typed": true}), None).await.unwrap();
+    // A stale "yes": typed for something else, with no card shown or with a card that is not the waiting one, binds to nothing.
+    let unshown = svc.task_submit_by(&json!({"prompt": "yes", "target": "orchestrator", "typed": true}), None).await.unwrap();
+    assert!(unshown["note"].as_str().unwrap().contains("not typed at its card") && unshown.get("approved").is_none(), "{unshown}");
+    for (id, hash) in [("ap_old", card.payload_blake3.as_str()), (card.approval_id.as_str(), "b3-of-an-older-plan")] {
+        let stale = svc.task_submit_by(&json!({"prompt": "yes", "target": "orchestrator", "typed": true, "shown_card": id, "shown_blake3": hash}), None).await.unwrap();
+        assert!(stale["note"].is_string() && stale.get("approved").is_none(), "{stale}");
+    }
+    assert!(events_of(&f, "dispatch.words").is_empty(), "no stale words were recorded as an answer");
+    assert!(f.engine.broker.pending().iter().any(|r| r.approval_id == card.approval_id), "the card still waits");
+    let shown = |prompt: &str| json!({"prompt": prompt, "target": "orchestrator", "typed": true, "shown_card": card.approval_id, "shown_blake3": card.payload_blake3});
+    let other = svc.task_submit_by(&shown("yes writer"), None).await.unwrap();
     assert!(other["note"].as_str().unwrap().contains("no waiting dispatch is for `writer`"), "{other}");
     assert!(f.engine.broker.pending().iter().any(|r| r.approval_id == card.approval_id), "neither answered the card");
 
-    let yes = svc.task_submit_by(&json!({"prompt": "Yes.", "target": "orchestrator", "typed": true}), None).await.unwrap();
+    let yes = svc.task_submit_by(&shown("Yes."), None).await.unwrap();
     assert_eq!(yes["approved"], card.approval_id.as_str(), "{yes}");
     let words = events_of(&f, "dispatch.words").pop().expect("the words are recorded");
     assert_eq!((words.payload["words"].as_str(), words.payload["approval_id"].as_str(), words.payload["payload_blake3"].as_str()), (Some("Yes."), Some(card.approval_id.as_str()), Some(card.payload_blake3.as_str())));

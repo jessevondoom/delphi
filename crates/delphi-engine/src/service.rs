@@ -3707,7 +3707,7 @@ impl EngineService {
         let attended = !p["unattended"].as_bool().unwrap_or(false);
         // `specs/058` §24.2 R5, third form: "yes" or "go" in an attended turn answers the dispatch that waits for it.
         if attended && target == "orchestrator" {
-            if let Some(answered) = self.dispatch_by_words(&m, &prompt, p["typed"].as_bool().unwrap_or(false), by).await? {
+            if let Some(answered) = self.dispatch_by_words(&m, &prompt, p["typed"].as_bool().unwrap_or(false), p["shown_card"].as_str().zip(p["shown_blake3"].as_str()), by).await? {
                 return Ok(answered);
             }
         }
@@ -3742,8 +3742,10 @@ impl EngineService {
     /// aside) names the one waiting dispatch; "yes <role>" names the one dispatch of that role. With more than one and no role named,
     /// nothing is approved and the answer asks which. Words count only when typed at a console's terminal (`typed`, which `delphi
     /// chat` sends only from a terminal); from a pipe they approve nothing, and in the app they point at the card. The words are recorded verbatim
-    /// (`dispatch.words`) before the card is answered, bound to the card's id and the hash of the plan it shows.
-    async fn dispatch_by_words(&self, m: &Arc<MissionState>, prompt: &str, typed: bool, by: Option<&str>) -> Result<Option<Value>, RpcError> {
+    /// (`dispatch.words`) before the card is answered, bound to the card's id and the hash of the plan it shows. The words answer only the
+    /// card the console says it is showing (`shown`: the card's id and plan hash, from `task.submit`'s `shown_card` and `shown_blake3`):
+    /// a "yes" typed for something else, or before the card was on the screen, never binds to whatever card happens to be waiting.
+    async fn dispatch_by_words(&self, m: &Arc<MissionState>, prompt: &str, typed: bool, shown: Option<(&str, &str)>, by: Option<&str>) -> Result<Option<Value>, RpcError> {
         let lower = prompt.trim().trim_end_matches(['.', '!']).trim().to_ascii_lowercase();
         let mut words = lower.split_whitespace();
         let (Some(first), role, None) = (words.next(), words.next(), words.next()) else { return Ok(None) };
@@ -3754,7 +3756,7 @@ impl EngineService {
         if waiting.is_empty() {
             return Ok(None);
         }
-        let named: Vec<&crate::approval::Request> = waiting.iter().filter(|r| role.is_none_or(|role| r.payload["role"].as_str().is_some_and(|x| x.eq_ignore_ascii_case(role)))).collect();
+        let named: Vec<&crate::approval::Request> = waiting.iter().filter(|r| shown.is_some_and(|(id, hash)| r.approval_id == id && r.payload_blake3 == hash)).filter(|r| role.is_none_or(|role| r.payload["role"].as_str().is_some_and(|x| x.eq_ignore_ascii_case(role)))).collect();
         let list = || waiting.iter().map(|r| format!("{} ({})", r.payload["role"].as_str().unwrap_or("?"), r.approval_id)).collect::<Vec<_>>().join(", ");
         // An app turn needs only the key's `control` grant, and answering a card needs `answer`: in the app the card is answered on the
         // card, and the words start nothing.
@@ -3763,6 +3765,9 @@ impl EngineService {
         }
         if !typed {
             return Err(err(code::INVALID_PARAMS, format!("a dispatch waits for your OK ({}); words from a pipe approve nothing: answer it in the app or in delphi chat at a terminal", list())));
+        }
+        if shown.is_none() || (named.is_empty() && role.is_none()) {
+            return Ok(Some(json!({"mission_id": m.id, "note": format!("a dispatch waits for your OK ({}); these words were not typed at its card, so they approve nothing: answer the card", list())})));
         }
         let [card] = named.as_slice() else {
             let note = if named.is_empty() { format!("no waiting dispatch is for `{}`; waiting: {}", role.unwrap_or(""), list()) } else { format!("{} dispatches wait: {}. Say which, for example \"yes {}\", or answer its card", named.len(), list(), named[0].payload["role"].as_str().unwrap_or("builder")) };
