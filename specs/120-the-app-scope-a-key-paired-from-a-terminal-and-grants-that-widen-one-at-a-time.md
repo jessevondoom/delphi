@@ -175,7 +175,7 @@ K1 to K3 need nothing from specs 112 to 119. K4 needs 112 R6 (continue) and 117 
 12. (120-A2) Whether a mission log whose daemon is not running can be read for the dedup check without taking `events/.lock`.
 13. (120-A2) Whether a legacy revoke in the gap between retirement and `mkdir` can ever succeed. After retirement the path is absent, so a legacy `load` finds no keys and the revoke finds nothing.
 14. (120-A2) A key paired through a legacy daemon during the millisecond gap of the cutover is dropped and must be paired again (the default, pending the operator, because it adds friction in a rare case). Should it instead become a pending pairing request? The merge's **automatic intersection over a pause** (v3.13) is a default pending the operator for the same reason: an ambiguous late file can drop keys that were not revoked, at one re-pair per dropped key. The alternative is a paused cutover with a `doctor` line and the operator's confirmation, which leaves app authority unavailable until the operator acts.
-15. (120-A2) Whether the red-team accepts the refined merge rule. It departs from the "both snapshots must hold it" correction, and it only narrows the capability loss.
+15. **Moot: the exception was removed in v3.13.** (120-A2) Whether the red-team accepts the refined merge rule. It departs from the "both snapshots must hold it" correction, and it only narrows the capability loss.
 16. (120-A2) Whether a daemon's `transact` is called often enough to publish deferred audit promptly. If a workspace's daemon runs idle for hours, its audit lags, which is acceptable but untested.
 17. (120-A2) Whether `paired_at` and `last_used` survive the cutover's merge unchanged. `last_used` is rewritten on every proof, so the exported value may be stale by minutes.
 18. (120-A2) Whether the `.retired*` files must be kept past `done` for forensics. They are deleted at `done`, and the `doctor` line is the only record.
@@ -431,7 +431,7 @@ P1 changes `server.rs`'s handshake and `APP_ADMIN_METHODS`. U1 changes two gate 
 
 **Decisions taken by the `architect` (v3.8), under the operator's standing words of 2026-12-16:** "choose the lower friction / higher capability options for any outstanding choices". No `approved_by` is written.
 
-1. **Superseded decision.** An earlier text kept the newer legacy file on a conflict. That is replaced by the merge rule above. Neither snapshot is newer authority. A revoked key or grant stays revoked, and a file written from an absent path is ignored.
+1. **Superseded decision.** An earlier text kept the newer legacy file on a conflict. That is replaced by the merge rule above. Neither snapshot is newer authority. A revoked key or grant stays revoked, and every late file narrows the survivor set (see the merge).
 2. Restore is terminal only, with no daemon stop. Disabling v2 authority is a durable write, and daemons re-read keys every call, so none needs stopping.
 3. Re-upgrade imports the legacy state and renames the old v2 aside.
 
@@ -455,7 +455,7 @@ P1 changes `server.rs`'s handshake and `APP_ADMIN_METHODS`. U1 changes two gate 
 
 1. No cross-daemon call exists. Each daemon publishes for its own workspace.
 2. A key found only in B is dropped and re-pairs. **A default pending the operator**, because it adds friction in a rare case (§11 item 14).
-3. The merge rule takes B into account only when it shares a key with A. **Pending a red-team read** (§11 item 15).
+3. **Superseded by v3.13 decision 1.** The merge rule takes B into account only when it shares a key with A. **Pending a red-team read** (§11 item 15).
 
 **Decisions taken by the `architect` (v3.13), under the operator's standing words of 2026-12-16:** "choose the lower friction / higher capability options for any outstanding choices". No `approved_by` is written.
 
