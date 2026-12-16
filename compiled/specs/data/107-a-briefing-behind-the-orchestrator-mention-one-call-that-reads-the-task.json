@@ -10,243 +10,315 @@
     },
     {
       "level": 2,
-      "line": 24,
+      "line": 25,
       "number": "1",
       "title": "Scope and objectives"
     },
     {
       "level": 3,
-      "line": 37,
+      "line": 38,
       "number": "1.1",
       "title": "Non-goals"
     },
     {
       "level": 3,
-      "line": 42,
+      "line": 43,
       "number": "1.2",
       "title": "Simpler alternative considered"
     },
     {
       "level": 2,
-      "line": 48,
+      "line": 49,
       "number": "2",
       "title": "B1: `consult_orchestrator` reads the task"
     },
     {
       "level": 2,
-      "line": 67,
+      "line": 68,
       "number": "3",
       "title": "B2: what the orchestrator mention does"
     },
     {
       "level": 2,
-      "line": 75,
+      "line": 76,
       "number": "4",
       "title": "Slices (one per pull request)"
     },
     {
       "level": 2,
-      "line": 83,
+      "line": 84,
       "number": "5",
       "title": "Authority and trust"
     },
     {
       "level": 2,
-      "line": 89,
+      "line": 90,
       "number": "6",
       "title": "Not verified"
     },
     {
       "level": 2,
-      "line": 94,
+      "line": 95,
       "number": "7",
       "title": "Amendments from review (2026-11-13)"
     },
     {
       "level": 2,
-      "line": 103,
+      "line": 104,
       "number": "8",
       "title": "Amendment (operator, 2026-11-16): a role the operator names answers, and the orchestrator hands work on"
     },
     {
       "level": 3,
-      "line": 107,
+      "line": 108,
       "number": "8.1",
       "title": "Found (audit of `main` at 78dab113, 2026-11-16)"
     },
     {
       "level": 3,
-      "line": 115,
+      "line": 116,
       "number": "8.2",
       "title": "B3: a named role is chosen by a fixed rule"
     },
     {
       "level": 3,
-      "line": 133,
+      "line": 134,
       "number": "8.3",
       "title": "B3 (continued): the orchestrator hands the work on"
     },
     {
       "level": 3,
-      "line": 140,
+      "line": 141,
       "number": "8.4",
       "title": "Measured when built (2026-11-16)"
     },
     {
       "level": 3,
-      "line": 146,
+      "line": 147,
       "number": "8.5",
       "title": "Slices"
     },
     {
       "level": 3,
-      "line": 155,
+      "line": 156,
       "number": "8.6",
       "title": "Authority and not verified"
     },
     {
       "level": 3,
-      "line": 160,
+      "line": 161,
       "number": "8.7",
       "title": "B5: who answers, at what tier, and the operator's verbs"
     },
     {
       "level": 2,
-      "line": 169,
+      "line": 170,
       "number": "9",
       "title": "Amendment 107-A1 (operator, 2026-12-05): the worker name follows spec 106"
     },
     {
       "level": 2,
-      "line": 177,
+      "line": 178,
       "number": "10",
       "title": "Amendment 107-A2 (operator, 2026-12-12): the orchestrator dispatches, checks receipts, merges by the steps, and keeps builders in their own worktrees"
     },
     {
       "level": 3,
-      "line": 183,
+      "line": 184,
       "number": "10.1",
       "title": "Problem (seen in one coordinating host session, 2026-12-12)"
     },
     {
       "level": 3,
-      "line": 190,
+      "line": 191,
       "number": "10.2",
       "title": "The change: the manifest (A2-M1)"
     },
     {
       "level": 3,
-      "line": 212,
+      "line": 213,
       "number": "10.3",
       "title": "The change: one guard in code (A2-G1, amends `specs/135` §4.2)"
     },
     {
       "level": 3,
-      "line": 228,
+      "line": 229,
       "number": "10.4",
       "title": "Authority"
     },
     {
       "level": 3,
-      "line": 235,
+      "line": 236,
       "number": "10.5",
       "title": "Acceptance criteria"
     },
     {
       "level": 3,
-      "line": 251,
+      "line": 252,
       "number": "10.6",
       "title": "Slices"
     },
     {
       "level": 3,
-      "line": 261,
+      "line": 262,
       "number": "10.7",
       "title": "Decisions for the operator"
     },
     {
       "level": 3,
-      "line": 271,
+      "line": 272,
       "number": "10.8",
       "title": "Reviews"
     },
     {
       "level": 2,
-      "line": 286,
+      "line": 287,
       "number": "11",
       "title": "Amendment 107-A3 (operator, 2026-12-12): open inquiry, a done contract by kind, and abstract, don't withhold"
     },
     {
       "level": 3,
-      "line": 302,
+      "line": 303,
       "number": "11.1",
       "title": "Found (one host session, 2026-12-12, and the code on `main`)"
     },
     {
       "level": 3,
-      "line": 321,
+      "line": 322,
       "number": "11.2",
       "title": "The change in the briefing (A3-K1)"
     },
     {
       "level": 3,
-      "line": 401,
+      "line": 402,
       "number": "11.3",
       "title": "Abstract, don't withhold (the personal-premise rule)"
     },
     {
       "level": 3,
-      "line": 447,
+      "line": 448,
       "number": "11.4",
       "title": "The skill `open-inquiry` (A3-S1)"
     },
     {
       "level": 3,
-      "line": 571,
+      "line": 572,
       "number": "11.5",
       "title": "Authority"
     },
     {
       "level": 3,
-      "line": 581,
+      "line": 582,
       "number": "11.6",
       "title": "Acceptance criteria"
     },
     {
       "level": 3,
-      "line": 668,
+      "line": 669,
       "number": "11.7",
       "title": "Slices"
     },
     {
       "level": 3,
-      "line": 684,
+      "line": 685,
       "number": "11.8",
       "title": "Decisions for the operator"
     },
     {
       "level": 3,
-      "line": 699,
+      "line": 700,
       "number": "11.9",
       "title": "Simpler alternative considered"
     },
     {
       "level": 3,
-      "line": 707,
+      "line": 708,
       "number": "11.10",
       "title": "Not verified"
     },
     {
       "level": 3,
-      "line": 721,
+      "line": 722,
       "number": "11.11",
       "title": "Reviews of 107-A3"
+    },
+    {
+      "level": 2,
+      "line": 760,
+      "number": "12",
+      "title": "Amendment 107-A4 (PROPOSED; takes effect when the operator approves it): who writes what, and a role, not a generic subagent, takes the common case"
+    },
+    {
+      "level": 3,
+      "line": 766,
+      "number": "12.1",
+      "title": "The split (normative; no new role)"
+    },
+    {
+      "level": 3,
+      "line": 785,
+      "number": "12.2",
+      "title": "The scribe duty (builder)"
+    },
+    {
+      "level": 3,
+      "line": 804,
+      "number": "12.3",
+      "title": "The writer's reach"
+    },
+    {
+      "level": 3,
+      "line": 811,
+      "number": "12.4",
+      "title": "The orchestrator"
+    },
+    {
+      "level": 3,
+      "line": 819,
+      "number": "12.5",
+      "title": "`route`: duty defaults and where the ranking reads (amends §8.2 item 8)"
+    },
+    {
+      "level": 3,
+      "line": 841,
+      "number": "12.6",
+      "title": "Edits this authorizes"
+    },
+    {
+      "level": 3,
+      "line": 882,
+      "number": "12.7",
+      "title": "Acceptance criteria"
+    },
+    {
+      "level": 3,
+      "line": 897,
+      "number": null,
+      "title": "12.7a Acceptance criteria added"
+    },
+    {
+      "level": 3,
+      "line": 910,
+      "number": "12.8",
+      "title": "Slices"
+    },
+    {
+      "level": 3,
+      "line": 923,
+      "number": "12.9",
+      "title": "Authority"
+    },
+    {
+      "level": 3,
+      "line": 927,
+      "number": "12.10",
+      "title": "Retired role on the roster (follow-through of 001-A5)"
     }
   ],
   "schema_version": 1,
   "source": {
     "path": "specs/107-a-briefing-behind-the-orchestrator-mention-one-call-that-reads-the-task.md",
-    "sha256": "c858e8d04e9e19c12ead4b0e31038e7c858df6d90d852d774edc7c8f40587700"
+    "sha256": "a8afc4114a5bed73270a1a8a06590c180437d53ef25852856c2782b72697b062"
   },
   "source_status_at_hash": {
     "line": {
@@ -259,7 +331,7 @@
       },
       "text": "status: approved   # by the operator, 2026-11-13, in a host session (\"approve all your plans and suggestions and go\"). The approval was given to the plan this spec carries out (workstream 3: route the orchestrator mention to `request_help`, make `consult_orchestrator` read the task, fix the skill text) BEFORE this text was written; the operator has not read the text. Section 8 (2026-11-16) is an amendment written from the operator's words of that day; it takes effect when the operator merges its pull request."
     },
-    "sha256": "c858e8d04e9e19c12ead4b0e31038e7c858df6d90d852d774edc7c8f40587700",
+    "sha256": "a8afc4114a5bed73270a1a8a06590c180437d53ef25852856c2782b72697b062",
     "word": "approved"
   },
   "spec": {
@@ -274,10 +346,10 @@
   "summary": {
     "kind": "quote",
     "span": {
-      "end": 3089,
-      "end_line": 31,
-      "line": 26,
-      "start": 2255
+      "end": 3219,
+      "end_line": 32,
+      "line": 27,
+      "start": 2385
     },
     "text": "| # | Observation (code on `main`, 2026-11-13) |\n| :-- | :-- |\n| E-1 | `consult_orchestrator` checks the task's length and otherwise ignores it. Its level comes from two enums, its pointers are `AGENTS.md`, `specs/` and the first three specs in listing order, and its constraints name this repository's Rust gates for every project. A report with no code was told to convene five roles and run `cargo test`. |\n| E-2 | Neither shipped skill mentions `consult_orchestrator`; 077 routes `@delphi` to it. |\n| E-3 | An orchestrator working in a host must make five calls (`specs_status`, `route`, `search_project`, `search_memory`, `delphi_roster`) to learn what one call could tell it. |\n| E-4 | A model answers as the orchestrator only through `request_help`, which the skill presents as help for when work leaves the host's expertise. |"
   }

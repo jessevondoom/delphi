@@ -17,6 +17,7 @@ tags: [spec, hosts, mcp, orchestrator, routing, mentions]
 
 > **Status: approved in advance, 2026-11-13** (see the frontmatter).
 > **Amendment 107-A1 (§9, 2026-12-05) is approved** by the operator ("fix the 107 wording"): the worker name follows spec 106.
+> **Amendment 107-A4 (§12) is PROPOSED, not approved:** who writes what, route duty defaults, and a retired role off the roster.
 > **Amends:** [`specs/072`](072-host-cognitive-parity-and-external-orchestration.md) §4.1 (`consult_orchestrator`) and [`specs/077`](077-host-mention-routing-and-themed-alias-resolution.md) §3.1 and §3.4.2 (what `@delphi` does; the template it names does not exist and is withdrawn in favour of [`specs/105`](105-session-hooks-for-hosts-a-brief-at-start-mention-routing-at-the-prompt-and-a-marker-at-the-end.md)'s hook). **Reads** [`specs/082`](082-orchestrator-outside-delegation-contracts.md) §3 and [`specs/098`](098-where-agents-run-host-first-locus-and-the-inside-exceptions.md) §8.
 
 ---
@@ -755,3 +756,181 @@ Two cross-family red-team reads of the draft (PR #1154, head `e4309e3d`), 2026-1
 | t_0008 P2-1: AC-2 needs mode refusal with analysis and document, plus word-boundary and collision cases | Adopted | AC-107A3-2. |
 | t_0008 P2-1: OD-C5 is one-sided (`authorized_agents` against `authorized_skills`) | Adopted | One side chosen: both lists, for all four roles (OD-C5, §11.4 item 7). |
 | t_0010 P2: the ACs check packaging, not run behaviour | Adopted | AC-107A3-8 (the briefing end to end through the MCP host) and AC-107A3-9 (one live run with a marker premise, recorded and advisory) are added. |
+
+## 12. Amendment 107-A4 (PROPOSED; takes effect when the operator approves it): who writes what, and a role, not a generic subagent, takes the common case
+
+**Status:** proposed, not approved.
+
+**Why here.** 107 §8 makes a named role answer. §10.2 keeps the orchestrator from building. Neither says who does a task nobody named. The word "scribe" has been used for committing spec text, but no manifest gives anyone that duty.
+
+### 12.1 The split (normative; no new role)
+
+| Work | Owner (role ID) | Notes |
+| :-- | :-- | :-- |
+| Spec text: normative rules, acceptance criteria, slices, amendments | `architect` | Authors the text. Never commits it. |
+| Committing the architect's spec text verbatim, spec compile, lint, the pull request (the scribe duty) | `builder` | §12.2. |
+| Human-audience prose with no other owner: library and KB pages, docs, summaries, handoff notes, release notes, creative writing | `writer` | §12.3. |
+| Red-team reads and findings | `red-team` | Unchanged. |
+| Audits and evidence | `investigator` | Unchanged. |
+| Outbound drafts (messages, posts, replies to other people) | `messenger` | Runs inside Delphi only (spec 001 §6E). §12.5 says how a host reaches it. |
+| Plans, sequencing, relays; approval markers (135 §20.3); merges on the operator's words only | `orchestrator` | Delegates all other work. |
+
+- A role the operator names still wins (§8.2). This table decides only a task that names no role.
+- Prose that has an owner stays with it:
+  - Specs go to `architect`.
+  - Findings go to `red-team` and `investigator`.
+  - Research reports go to `scout`.
+  - Anything the roles' own manifests already assign stays there.
+
+### 12.2 The scribe duty (builder)
+
+1. **Input.** A spec text block from `architect` (one amendment or one spec), with the target path and number. The builder checks the number is free with `specs_list` before writing.
+2. **Verbatim.** The builder writes the text as received. It may change only what `delphi lint` and the spec compile (`delphi docs`, the spec-ref check) require:
+   - theme names outside `themes/`
+   - stale spec refs
+   - stale line pointers or paths
+   - missing front-matter fields, set to the lowest status (`draft` or `proposed`, never `approved`)
+   - whitespace the compile rejects
+
+   Anything else is not the builder's call. It stops and returns the text to `architect` (GOVERNANCE §1.4).
+3. **Report.** The pull request body and the reply list every change under **Scribe changes** (line, before, after, rule), or say "none". They also give the sha256 of the body as received and as written, so a reader can see the two match when the list is empty.
+4. **Limits.**
+   - The builder never sets `approved`, `approved_by` or `reviewed_by`, and never writes an approval marker.
+   - It never merges (builder §2 item 4). It opens a pull request and stops.
+   - It commits only the spec file and the files the compile regenerates.
+   - It writes the commit message, but never alters the spec's meaning. It does not summarise the spec into a different text.
+5. **What this replaces in the builder manifest.** Its "You never edit `specs/**`" becomes "You never author or reword `specs/**`; you commit Architect's text verbatim under §2 item 6."
+
+### 12.3 The writer's reach
+
+- The writer drafts library and KB pages, handoff notes, summaries, release notes and creative writing.
+- **Library pages are never written into `$DELPHI_HOME/library/pages/` by hand** (spec 055 builds them from claims; spec 144 from evidence). The writer's page text goes in as a staged proposal (`propose_kb_entry`), reviewed by the operator, or as a file in the worktree under its existing scope. Handoff notes go through `handoff_put`.
+- **One scope addition:** `@worktree/changelog.d/**`, for release-note fragments. Nothing else widens. The writer still holds no tool that runs code (spec 124 §3).
+- Checks the writer already follows stay: no planned feature documented as working, and no Red-Team caveat dropped.
+
+### 12.4 The orchestrator
+
+- **Dispatch map.** For any task that fits a row of §12.1, the orchestrator dispatches that role and does not do the work.
+- **What it may write** is unchanged in scope (mission notes, handoff records, 135 §20.3 approval lines). Prose for a human reader (a summary, a note to the operator longer than a status line, release text) goes to `writer`.
+- **A generic host subagent** (Copilot `general-purpose`, Claude Code `general-purpose` or `Explore`, or any other) is used only when no row and no role's purpose fits. The orchestrator then says so in its reply, in one line: `No Delphi role fits this; using a generic subagent.`
+- On a host, the role's worker is `delphi:<role>` (106 §13.2) or `delphi-<role>-worker` (other hosts), with the task description `<display name>: <task>`.
+- **This is advice.** Delphi cannot stop a host from starting a generic subagent. The rule is in the manifest, the routing text and `route`'s output, so the host's agent is told; it is not enforced.
+
+### 12.5 `route`: duty defaults and where the ranking reads (amends §8.2 item 8)
+
+1. **Rule of placement.** A routing fix goes first into what the ranking reads: the role's `role:` line, its skill names, and its skills' `description:` text (`route_any::canonical_entries`). The trigger table carries only what must override the ranking: a trigger beats a role that ranks higher.
+2. **`TRIGGERS` rows**, in this order, after `panel`. `research` follows `fact_check`, and the duty rows follow `research`. Each row matches by substring on the lower-cased task, as the existing rows do, and applies only when the task names no role (§8.2):
+
+| Trigger | Words | Default role |
+| :-- | :-- | :-- |
+| `red_team` (existing row, words added) | `review this diff`, `review the diff`, `review the pr`, `audit the pr`, `audit this pr`, `security read` | `red-team` (a diff or pull request read stays with it) |
+| `fact_check` (new, above `research`) | `fact-check`, `fact check`, `verify the claims`, `check the claims`, `validate the claims`, `verify claims` | `validator` |
+| `research` (existing) | unchanged | `scout` |
+| `spec_commit` | `paste spec`, `paste architect`, `architect text`, `architect's text`, `commit the spec`, `commit this spec`, `spec text verbatim`, `land the spec`, `scribe` | `builder` |
+| `spec_text` | `draft a spec`, `write a spec`, `draft an amendment`, `amend the spec`, `acceptance criteria` | `architect` |
+| `audit` | `failure mode`, `audit the code`, `audit the script`, `audit the installer`, `audit install`, `audit the update`, `audit the path`, `audit the flow`, `root cause`, `evidence for` | `investigator` |
+| `outbound` | `draft an email`, `draft a reply`, `draft a message`, `draft an announcement`, `reply email`, `email to a contributor` | `messenger` |
+| `prose` | `library page`, `kb page`, `write a page`, `write the docs`, `write a guide`, `release notes`, `handoff note`, `summarize`, `summarise`, `write a summary`, `poem`, `short story` | `writer` |
+
+- Bare `audit` is not a word. It would take "dependency audit" (scout), "accessibility audit" (advocate) and "concision audit" (writer).
+- A new constant `DUTY_DEFAULTS` maps trigger to role. It replaces the hard-coded `scout` in `name_roles` (`research` → `scout` is kept as a row).
+- The promoted candidate keeps its own score and confidence and gets `adopt: true` and `duty_default: "<role>"` (`research_default` stays as it is). The hook line (107 §8.2 item 5) reads `duty_default` the way it reads `research_default`.
+- **Order of precedence:** a named role, then `council` / `red_team` / `panel`, then `fact_check`, then `research`, then the duty rows.
+- **`messenger` on a host:** it has `host_servable: false`. For `outbound`, `next` is `request_help` with `suggested_target: messenger`, never a worker. The role's output is a draft file for a person to send.
+
+### 12.6 Edits this authorizes
+
+1. **`agents/orchestrator/AGENT.md`, §2 item 11.** Replace the **You do not build** bullet with:
+   > **You do not build or write** (107 §10.2, §12): no edits to code, specs, skills, manifests or docs except your mission notes, handoff records and the 135 §20.3 approval lines. Spec text goes to `architect`, committing it to `builder`, human-audience prose to `writer`, findings to `red-team` and `investigator`, outbound drafts to `messenger`; diagnose only for the brief, then dispatch.
+
+   Add a new bullet after it:
+   > **Roles before generic subagents:** on a host, start the role's worker (`delphi:<role>`); use a generic host subagent only when no role fits, and say so in one line (107 §12.4).
+2. **`agents/builder/AGENT.md`.**
+   - Add §2 item 6, **Scribe (107 §12.2):** commit `architect`'s spec text verbatim; change only what lint or the spec compile requires; list every change under **Scribe changes**; never set approval fields; never merge.
+   - In §3's "You never edit `specs/**`", read "never author or reword `specs/**`; the scribe duty (§2 item 6) is the exception."
+   - Add the `spec-commit` line to §1 Role prose, not to the `role:` front-matter line, so `ROLE_LINES` and the generated worker files do not change.
+3. **`agents/writer/AGENT.md`.**
+   - `write:` gains `"@worktree/changelog.d/**"`.
+   - §1 Role gains: "Also writes library and KB page proposals, summaries, handoff notes, release notes and creative writing when no other role owns them."
+   - §2 gains item 6: **Library and KB pages** (107 §12.3): a proposal through `propose_kb_entry`, never a hand-written file in the library.
+4. **Messenger skills** (used by no other role; descriptions only, bodies not changed here). Each description is under 200 characters, with the key words first:
+   - `external-comms-dispatch`: "Draft a message for the outside (reply, email, issue or pull request comment, announcement) into `missions/**/comms/**`, redacted, for a person to send. Sends nothing."
+   - `github-ops-sync`: "Draft GitHub issue, pull request and comment text for a person to post. No `gh` in this build; read-only on what is shown."
+   - `protocol-schema-translation`: unchanged.
+   - `mcp-server-integration`: add "Not available in this build" first.
+   - The skill bodies still say what they say; that is a separate drift to report (see Not verified).
+5. **Writer.**
+   - `clarity-synthesis`: "Write a summary, handoff note or brief for a human reader: the answer, the reasons, the decisions needed."
+   - `encyclopedia-synthesis`: "Write a library or KB page from records: lead, citations, caveats. Proposed through `propose_kb_entry`, never written into the library by hand."
+   - `narrative-briefing`: "Write release notes, announcements, plans and creative pieces: specific, honest, no filler."
+   - **Order:** `authorized_skills` lists these three first, so their words fall inside the 1200 characters.
+6. **Builder.** One new skill, `spec-commit` (the scribe duty of §12.2), added to the builder's `authorized_skills`:
+   - description: "Commit the architect's spec text verbatim into `specs/`, run the spec compile and lint, fix only lint and spec-ref errors, list every change, open a draft pull request."
+   - body: §12.2.
+7. **Investigator.** One new skill, `failure-mode-audit`, in `authorized_skills`:
+   - description: "Audit a script or code path (installer, updater, migration) for failure modes: partial state, exit codes, races, recovery. Report file:line evidence and the state each failure leaves."
+   - Its text names no diff or pull request, so a diff read keeps routing to red-team.
+8. **Validator.** `fact-validation` description gains, first: "Fact-check the claims in a note or page before it enters the library."
+9. **Role lines (`role:`) are not edited.** The `ROLE_LINES` drift test and the generated worker files stay as they are.
+10. **Size guard.** A test asserts that for every canonical role the new key words fall within the first 1200 characters of its summary.
+
+11. **Regenerated, not hand-edited:**
+    - `ecosystem/**` and the `delphi` skill (`SKILL_MD`)
+    - the hook's lines
+    - the orchestrator full-pack golden of 106 §3 item 1 (the change is meant to alter it)
+
+### 12.7 Acceptance criteria
+
+| # | Criterion | Test |
+| :-- | :-- | :-- |
+| A4-AC1 | `route` leads with `writer` (`duty_default: "writer"`) for "write a library page", "summarize this", "draft release notes", "write a handoff note". | new `route_any::tests::duty_defaults_prose` |
+| A4-AC2 | `route` leads with `builder` for "paste spec text", "commit this spec", "land the spec". It leads with `architect` for "draft a spec for X" and "write the acceptance criteria". | new `…::duty_defaults_spec` |
+| A4-AC3 | `route` leads with `investigator` for "audit the installer", and `request_help` with `suggested_target: messenger` for "draft an email to the maintainers". | new `…::duty_defaults_audit_and_outbound` |
+| A4-AC4 | A named role beats a duty default ("ask the architect to summarize"). A higher trigger beats it ("red team review of this summary"; "research and summarize" goes to `scout`). | new `…::a_named_role_and_a_higher_trigger_beat_a_duty_default` |
+| A4-AC5 | The duty rows leave `research_default`, scores and confidences unchanged. | the existing `route_any` tests, unchanged |
+| A4-AC6 | A fixture `tests/fixtures/route/duty.json` holds at least 30 tasks that should promote the right role across all five rows, and at least 12 look-alikes that should promote none ("the summary line of the test log", "the audit log table", "a poem-shaped variable name"). Bar: at least 95% of the first and at most one of the second. | new `route_any::tests::duty_fixture_bar` |
+| A4-AC7 | The builder manifest names the scribe duty, lists the closed set of allowed changes, forbids approval fields and merges, and its `specs/**` sentence reads "author or reword". The writer manifest has the `changelog.d` scope and the `propose_kb_entry` rule. The orchestrator manifest has the new bullets. | new `agents` manifest tests; the `ROLE_LINES` drift test passes unchanged |
+| A4-AC8 | The skill, the hook and `--print-claude-md` carry the new ROUTING sentence word for word. | the existing routing test, extended |
+| A4-AC9 | `delphi lint --repo .` passes with no theme names; the 106 pack golden and `ecosystem/` are what the release generates. | `docs.rs` `the_plugin_and_marketplace_files_are_what_the_release_generates` |
+| A4-AC10 | The only widening is `changelog.d/**` for the writer. No new role, tool or hook. | `mcp_hosts::tests::no_agent_file_pins_a_model_id_or_widens_what_a_seat_may_do`, run again |
+
+### 12.7a Acceptance criteria added
+
+| # | Criterion | Test |
+| :-- | :-- | :-- |
+| A4-AC11 | The five probe tasks adopt the right role through `route` with the shipped manifests. The tasks are written exactly as probed (1: writer; 2: builder; 3: investigator; 4: messenger, `next` = `request_help`; 5: validator). | new `route_any::tests::the_five_probed_gaps` |
+| A4-AC12 | The same five, with the duty rows and `fact_check` switched off (`rank` only), have the right role first. Cases 1, 2 and 4 reach at least 0.55 (3 must be first; 5 is table-only). If a number is short, the table carries it and the test records the shortfall. It never lowers the threshold. | new `…::the_ranking_alone_reads_the_manifests` |
+| A4-AC13 | An audit or a PR security read still reaches `red-team`: "review this diff for vulnerabilities", "audit this PR for security" → `red-team`. "dependency audit", "accessibility audit", "concision audit" are not taken by the `audit` row. | new `…::audit_words_do_not_steal_other_roles` |
+| A4-AC14 | `fact_check` beats `research`: "fact-check claims in a research note before the library" → `validator`; "research churn benchmarks" → `scout`. A named role beats both. | new `…::fact_check_beats_research` |
+| A4-AC15 | The five controls keep their winners: administrator health, advocate UX walkthrough, strategist sequencing, assistant transcript actions, scout repo survey, each at its probed confidence minus at most 0.05. | the controls added to `labeled.json` |
+| A4-AC16 | Each of the nine roles' key words sits inside the first 1200 characters of its summary. `messenger`'s summary has no `gh` bridge text. | new `route_any::tests::the_key_words_fit_the_summary_cap` |
+| A4-AC17 | A role in neither `ROLES` nor a ratified bundle is not listed or ranked by `route`, `delphi_roster` or `list_roles`. A bundle role is. | new `mcp_host::tests::a_retired_role_is_not_on_the_roster` |
+| A4-AC18 | The look-alike set (A4-AC6) is extended by 6 tasks that name the five probed topics but should not promote ("the audit log table", "summary line in the test log", "reply to this thread in the app"). | `duty.json` |
+
+### 12.8 Slices
+
+| Slice | Content | Hours |
+| :-- | :-- | --: |
+| D1 | `TRIGGERS` rows and words, `DUTY_DEFAULTS`, `duty_default` field, hook line, ROUTING sentence, `duty.json` and the probed-five tests | 9 |
+| D2 | Manifest and skill description edits (§12.6 items 4 to 8), the two new skills with bodies, `authorized_skills` order, measure the ranking-only numbers (AC-12 and 15), size-guard test, regenerate the pack golden and `ecosystem/` | 8 |
+| D3 | Retired role never listed or ranked (§12.10) and its tests | 3 |
+| **Total** | | **20** |
+
+D1 and D3 are independent. D2 follows D1, because its measurements need the new fixture.
+
+`AGENTS.md` gets one line in its own gate-changing commit, shown at a terminal.
+
+### 12.9 Authority
+
+`route` and the manifest text are advice. The host's own permissions bind every worker. The builder's scribe duty adds no write path: `@worktree/**` already covers `specs/**`. It lifts only the manifest's own rule against editing specs, for verbatim commits. The orchestrator's write globs are unchanged, so §12.4 narrows behaviour by rule, not by path.
+
+### 12.10 Retired role on the roster (follow-through of 001-A5)
+
+- **Found, in the repository:**
+  - `crates/delphi-xenia/src/record.rs:111` (`Integrator = "integrator"`)
+  - `schemas/xenia-record.schema.json` lines 17 and 79 (the `author_role` and `roles` enums)
+  - These accept the old name when a stored record is read. 001-A5 says the rename covered "frontmatter schemas".
+  - No manifest, theme or skill in the repo carries `integrator`.
+- **Where the probe's roster row comes from** is a workspace or home file (a stale `agents/integrator/` copy kept as custom by `update::merge`, or a pin). I could not see it.
+- **Rule.** A role that is in neither `ROLES` nor an installed, ratified bundle (the predicate of 006 §7.2 rule 6) is never listed by `route`, `delphi_roster` or `list_roles`, and never ranked. `delphi doctor` reports it as 006 AC-7-6 says.
+- **The record enums stay**, so old records still read; new records cannot name `integrator`. The operator decided (D-A4-1, 2026-12-16): "keep integrator as an alias but do not use it going forward". The record enums and schema keep `integrator` as a read alias of `messenger`; nothing new writes or lists it.
