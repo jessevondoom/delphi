@@ -5,7 +5,7 @@ author: architect
 timestamp: 2026-11-14T00:00:00Z
 status: approved   # by the operator, 2026-11-14, in a host session: "approve 120. add to the build plan". The spec was written from the operator's direction earlier that day ("shouldn't we be able to launch in a secure scope even without user involvement by spawning the app from a terminal with a signed key exchange or similar? i agree to narrowing scope but i think we start narrow and expand explicitly in order to maintain secure operations and support a wide feature set in the app."). The operator was shown a summary of the design and its open questions, not every line. It amends an operator decision (2026-10-25, spec 005 section 2.1). Section 12 (2026-11-15) is an amendment written from the operator's words of that day; it takes effect when the operator merges its pull request.
 approved_by: operator (2026-11-14)
-amendments: "2026-12-16, PROPOSED, not approved (drafted by the `architect`): the consent action, an operator-present credential and a signed single-use challenge that gives an app key the grant `pin` without a terminal step (§15, 120-A2)"
+amendments: "2026-12-16, PROPOSED, not approved: the consent action (§15, 120-A2), an operator-present credential and a signed single-use challenge by which an app key gets the grant `pin` without a terminal step on the profile where a second factor is enrolled. Coordinates with 120-A1 (§14, PR #1267) and spec 062's proposed amendment (PR #1264)"
 governed_by: "GOVERNANCE.md"
 review_rubric: "REVIEW.md"
 source_type: internal_generated
