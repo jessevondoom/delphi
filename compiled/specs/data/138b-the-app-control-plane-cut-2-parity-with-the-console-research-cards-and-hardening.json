@@ -430,87 +430,99 @@
     },
     {
       "level": 3,
-      "line": 1163,
+      "line": 1167,
       "number": "20.2",
       "title": "B1: a read of this workspace's configuration (`app.config_get`)"
     },
     {
       "level": 3,
-      "line": 1199,
+      "line": 1206,
       "number": "20.3",
       "title": "B2: the eight rows named without a value"
     },
     {
       "level": 3,
-      "line": 1216,
+      "line": 1223,
       "number": "20.4",
       "title": "B3: quota meters in the app (`app.quota_get`)"
     },
     {
       "level": 3,
-      "line": 1233,
+      "line": 1241,
       "number": "20.5",
       "title": "B4: every other key, by `config.toml` section"
     },
     {
       "level": 3,
-      "line": 1313,
+      "line": 1336,
       "number": "20.6",
       "title": "The sources made to agree"
     },
     {
       "level": 3,
-      "line": 1354,
+      "line": 1387,
       "number": "20.7",
       "title": "Erratum 138b-A9-E1: an agent's staged change needs `review` and `ratify`"
     },
     {
       "level": 3,
-      "line": 1367,
+      "line": 1400,
       "number": "20.8",
       "title": "Authority and threats"
     },
     {
       "level": 3,
-      "line": 1384,
+      "line": 1421,
       "number": "20.9",
       "title": "Acceptance criteria"
     },
     {
       "level": 3,
-      "line": 1444,
+      "line": 1501,
       "number": "20.10",
       "title": "Slices and effort"
     },
     {
       "level": 3,
-      "line": 1467,
+      "line": 1529,
       "number": "20.11",
       "title": "Options considered"
     },
     {
       "level": 3,
-      "line": 1478,
+      "line": 1540,
       "number": "20.12",
       "title": "Decisions for the operator"
     },
     {
       "level": 3,
-      "line": 1486,
+      "line": 1549,
       "number": "20.13",
       "title": "Build-time checks and what is not verified"
     },
     {
       "level": 3,
-      "line": 1498,
+      "line": 1562,
       "number": "20.14",
       "title": "Review"
+    },
+    {
+      "level": 3,
+      "line": 1565,
+      "number": "20.15",
+      "title": "Erratum 138b-A9-E2 (proposed, 2026-12-16): the red-team read, answered"
+    },
+    {
+      "level": 3,
+      "line": 1577,
+      "number": "20.16",
+      "title": "The settings inventory's gaps A1 to A6, as A9 slices (part of erratum E2)"
     }
   ],
   "schema_version": 1,
   "source": {
     "path": "specs/138b-the-app-control-plane-cut-2-parity-with-the-console-research-cards-and-hardening.md",
-    "sha256": "ae2b3ad8a433375a9712312c7f5792112c72bd818c79ac079f8b05edad46cb05"
+    "sha256": "d4a4903ca550b9d11d198e6b8c53dfec7dd2ef06869dcbc967f9e07bd8195aef"
   },
   "source_status_at_hash": {
     "line": {
@@ -523,7 +535,7 @@
       },
       "text": "status: approved"
     },
-    "sha256": "ae2b3ad8a433375a9712312c7f5792112c72bd818c79ac079f8b05edad46cb05",
+    "sha256": "d4a4903ca550b9d11d198e6b8c53dfec7dd2ef06869dcbc967f9e07bd8195aef",
     "word": "approved"
   },
   "spec": {
