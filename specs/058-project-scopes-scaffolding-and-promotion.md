@@ -1075,7 +1075,12 @@ E4-S11 builds on E3-S2's verified input path and does not build a second one.
        - The reader runs with **no user namespace**, because a same-user process holds every capability inside one. Landlock denies writes outside the temporary home and execution of anything else.
        - **A verified process-memory boundary.** A sealed binary does not protect a live process, so Delphi also needs one of the following, shown positively before any input is written:
          - (i) **the reader is non-dumpable, and the kernel keeps it so for its whole lifetime.** The boundary is made by the kernel at launch, not by any later check. Delphi applies all of the following in the child **before `fexecve`**, and every one is inherited across `exec` and can't be undone by the reader:
-           1. **Non-dumpable from the first instruction.** The sealed `memfd` is set execute-only (`fchmod 0111`) and started with `fexecve`. The kernel starts a process from an image it can't read as non-dumpable. `RLIMIT_CORE` is 0.
+           1. **Non-dumpable from the first instruction.** The sealed `memfd` is set execute-only (`fchmod 0111`) and started with `fexecve`. The kernel starts a process from an image it can't read with its dumpable flag set to `fs.suid_dumpable`. Delphi reads that setting, and `core_pattern`, positively at launch:
+              - **`0`:** the reader is non-dumpable, and the kernel writes no core at all, whatever `core_pattern` names;
+              - **`2`, and `core_pattern` is an absolute file path:** the reader can be dumped only as a root-owned file, and root is already outside this boundary;
+              - **`1`, or `2` with a `core_pattern` that pipes to a collector**, or either setting unreadable: the harness is **ineligible** (item 5). `RLIMIT_CORE` doesn't bind a pipe collector, and Delphi can't verify what a collector stores.
+
+              `RLIMIT_CORE` is still set to 0, as a further layer. `doctor` mentions `fs.suid_dumpable=0` only as an option, which needs root, when this case makes the harness ineligible.
            2. **`PR_SET_NO_NEW_PRIVS`**, which is required for item 3 and blocks any privilege gain at `exec`.
            3. **A seccomp filter, installed once and never removable.** It returns `EPERM` for:
               - `prctl(PR_SET_DUMPABLE, arg2 ≠ 0)`, while `prctl(PR_SET_DUMPABLE, 0)` is allowed;
@@ -1085,23 +1090,43 @@ E4-S11 builds on E3-S2's verified input path and does not build a second one.
               - `unshare`, and `clone` with `CLONE_NEWUSER`.
 
               It returns `ENOSYS` for `clone3`, whose flags a filter can't inspect, so the C library falls back to `clone`.
-           4. **No other image can ever run.** Landlock handles `EXECUTE` and grants it on no path, and the filter denies `memfd_create`. So any `exec` after the first can only run the same execute-only image, through `/proc/self/exe`, and that leaves the process non-dumpable. Executing any other image, which would reset dumpability, is refused by the kernel.
+           4. **The exec invariant.** For the reader's whole lifetime, the only image that the reader or any of its forks can run is the sealed, measured `memfd` image. No `exec` can remove the filter, `no_new_privs`, the Landlock domain or non-dumpability:
+              - Landlock handles `EXECUTE` and grants it on no path;
+              - the filter denies `memfd_create`;
+              - the `memfd` is created with `MFD_CLOEXEC`;
+              - every descriptor other than 0, 1 and 2 is closed before `fexecve`.
+
+              So the reader starts holding no descriptor of any other executable. **A failed initial `fexecve` makes the harness ineligible** (item 5): Delphi never falls back to running a path. A later `exec` by the reader either fails, or runs the same measured image under the same boundary. Delphi doesn't require it to succeed.
 
            With these in place, no process without `CAP_SYS_PTRACE` in the initial user namespace can attach to the reader, read `/proc/<pid>/mem`, `environ` or its `fd` links, or use `process_vm_readv` on it, at any `ptrace_scope` and for the whole turn. Delphi, the reader's parent, is included. Root is outside this boundary, as for every item here.
+
+           5. **Both ends of the pipes are protected.** The reader's stdin, stdout and stderr are pipes. Their other ends belong to the daemon, which also holds the input in memory. So:
+              - **The daemon is non-dumpable.** On Linux, it calls `prctl(PR_SET_DUMPABLE, 0)` at start, before it reads any configuration, connector or input. On macOS, it calls `ptrace(PT_DENY_ATTACH)` and sets `RLIMIT_CORE` to 0. It stays so for its whole life. A daemon whose own signature carries `get-task-allow` (macOS), or whose `/proc/self` isn't owned by root after the call (Linux), turns off the validated reader for its life.
+              - **Only two processes ever hold the ends:** the daemon, and the reader with its forks (which inherit non-dumpability, the filter and the Landlock domain). The daemon creates the pipes with `O_CLOEXEC`, never passes them by `SCM_RIGHTS`, and closes every other descriptor in the child (`close_range`) before `fexecve`. So no other child of the daemon (a git call, another span) inherits one.
+              - **`DELPHI_DEBUGGABLE=1`** (or `delphi daemon --debuggable`) leaves the daemon dumpable. The validated reader is then off for that daemon's life: the "context used" line and `doctor` say "reader off: daemon debuggable". Nothing else changes.
 
            **The checks (defence in depth, not proof).** Before the first input, Delphi checks that the boundary was established:
            - **The kernel's own state, read positively:** `/proc/<pid>/status` shows `NoNewPrivs: 1` and `Seccomp: 2` with at least one filter, and `/proc/<pid>` is owned by `root` (the kernel's mark of a non-dumpable process).
            - **An access check against a control:**
              - Delphi first launches a **control child** the same way but dumpable (readable image, the same filter). It must be able to open the control's `/proc/<pid>/mem` and make a one-byte `process_vm_readv` of it. That shows that Delphi's own access works in this environment, so a later denial means something.
              - The same two calls must then fail against the reader with `EPERM` or `EACCES`.
-           - **If the control can't be read** (for example, `ptrace_scope` ≥ 2, or Delphi itself running under a profile that denies it), the check is **inconclusive**. Branch (i) is then not established. Branch (ii) may still apply; otherwise the harness is ineligible (item 5).
+           - **The control check covers both access modes:**
+             - **attach mode:** the control's `/proc/<pid>/mem` and a one-byte `process_vm_readv`;
+             - **read mode:** opening the control's `/proc/<pid>/fd/0` and `/proc/<pid>/environ`.
+
+             Each must succeed against the control, and the same call must then fail against the reader with `EPERM` or `EACCES`.
+           - **An attach half that fails against the control** is accepted only when `ptrace_scope` ≥ 2 was read positively. Otherwise it is **inconclusive**.
+           - **A read half that fails against the control is always inconclusive.**
+           - An inconclusive result means item (i) is not established, and the harness is ineligible (item 5).
            - **Any failed or inconclusive check** means no input is written to the reader, and the reader is killed.
 
            The checks run before the first input only. A one-turn reader gets no later write, so the guarantee can't rest on later checks; it rests on items 1 to 4. Or:
-         - (ii) `kernel.yama.ptrace_scope` ≥ 2, read at launch. Only a holder of `CAP_SYS_PTRACE` can attach to any process then, and only root can lower the setting, so the boundary holds for the turn. On this branch a dumpable reader is allowed, and items (i) 2 and 3 are still applied.
-           - This branch is optional. `delphi doctor` mentions it, along with its system-wide effect (it also blocks the operator's own debuggers), only when branch (i) is unavailable. It is never a required step.
+         - **Yama never replaces item (i).** `ptrace_scope` gates only attach-mode access, while `/proc/<pid>/fd` and `environ` use a read-mode check, so a dumpable reader's pipes would stay open to a same-user process at any setting.
+           - **A dumpable reader is never served.**
+           - `kernel.yama.ptrace_scope` ≥ 2, read at launch, is accepted only as the reason why the attach half of the control check below can't be run.
+           - `doctor` never asks for it.
 
-         If neither can be shown, the harness is **ineligible** for below-threshold input (item 5).
+         If item (i), together with items H-6b to H-6d (both endpoints, crash dumps, the exec invariant), can't be shown, the harness is **ineligible** for below-threshold input (item 5).
      - **macOS:** the installed executable runs in place only when Delphi verifies, before launch, that it is code-signed by Anthropic's team ID with the hardened runtime and library validation. The kernel then checks every page against the signature and kills the process on a mismatch, `DYLD_*` is ignored, and `task_for_pid` is refused to other processes. Delphi checks this positively before launch: System Integrity Protection is enabled, and the signature carries no `get-task-allow` entitlement. If either check fails, the harness is ineligible (item 5).
        - The sandbox profile of v5 (no `file-write*` outside the temporary home, no `process-exec` of anything else, no reads of the home outside it) still applies.
      - **The install must be self-contained.** If the install loads code from files at run time (an npm install: `node` plus script files), no file it loads can be sealed this way. Isolation is then **unavailable** (item 5), on both systems.
@@ -1125,7 +1150,13 @@ E4-S11 builds on E3-S2's verified input path and does not build a second one.
    - (a) The init event comes only after a first user message.
    - (b) The closure cannot be built or does not run (for example, a signed executable that refuses to run from a copy).
    - (c) The operating system's isolation is unavailable (for example, unprivileged namespaces disabled).
-   - (d) Linux, where branch (i) can't be established (the image doesn't run execute-only, the filter or Landlock can't be applied, the canary fails, or the check is inconclusive), and `ptrace_scope` is below 2.
+   - (d) Linux, where item (i) can't be established, whatever `ptrace_scope` is. That includes all of the following:
+     - the image doesn't run execute-only, or the initial `fexecve` fails;
+     - the filter or Landlock can't be applied;
+     - the canary fails;
+     - the check is inconclusive;
+     - `fs.suid_dumpable` or `core_pattern` isn't one of the accepted cases (H-6c);
+     - the daemon is debuggable, or isn't non-dumpable (H-6b).
 
    In each case the `claude` bridge is **not a validated reader**:
    - E4 receives no findings (E4 item 9);
@@ -1165,7 +1196,30 @@ E4-S11 builds on E3-S2's verified input path and does not build a second one.
     - The canary's write and exec are denied.
     - A connection to a host other than the provider through the forwarder is refused.
     - An environment variable that names a loader is stripped.
-    - Linux, branch (ii) (`ptrace_scope` ≥ 2), against the exact launched reader process: the reader fixture itself calls `PR_SET_PTRACER` naming a sibling, and that sibling and an ancestor of the reader each still fail to `PTRACE_ATTACH` the reader and to open `/proc/<pid>/mem`. The reader is dumpable on this branch and is still served.
+    - **The real endpoints**, at `ptrace_scope` 0, 1 and 2, with a reader holding input. A same-user sibling and an ancestor each fail (`EACCES` or `EPERM`) on every one of the following:
+      - opening `/proc/<reader>/fd/0`, `fd/1` and `fd/2`;
+      - opening `/proc/<daemon>/fd/<n>` for the daemon's write end of stdin and its read end of stdout and stderr;
+      - opening `/proc/<daemon>/mem` and `environ`;
+      - `process_vm_readv` of the daemon.
+
+      A root-run test helper compares the pipes' inode numbers against every other process's descriptor table, and finds them held only by the daemon and the reader (or its forks), including while a git span and a second harness span run alongside.
+    - **A dumpable reader is never served:** a fault fixture leaves the reader dumpable at `ptrace_scope` 2, and the reader gets no input.
+    - **The control:** at `ptrace_scope` 2, the attach half fails against the control and is accepted, the read half succeeds against the control and fails against the reader, and the reader is served. With the read half made to fail against the control, the result is inconclusive, and the reader gets no input.
+    - **The daemon:**
+      - with the daemon started normally, `/proc/<daemon>` is owned by root before the first configuration read;
+      - with `DELPHI_DEBUGGABLE=1`, the reader is off, the turn goes to the API endpoint or to pointers, and `doctor` says why;
+      - on macOS, a same-user `lldb -p <daemon>` fails.
+    - **Crash dumps:**
+      - with `fs.suid_dumpable` 0, a `SIGSEGV` sent to a reader holding a canary in its input leaves no core anywhere: no file, no `coredumpctl` entry, nothing in `/var/crash`;
+      - with 2 and a pipe `core_pattern`, the harness is ineligible before launch;
+      - with 2 and a file `core_pattern`, the core is a root-owned 0600 file;
+      - with 1, the harness is ineligible.
+
+      The daemon, sent `SIGSEGV` in a fixture, leaves no core.
+    - **The exec invariant**, from a reader fixture holding input:
+      - each of the following is refused: `execve` of a path; `execveat` of an `O_PATH` descriptor of a readable file; `execveat` with an absolute path and `AT_EMPTY_PATH`; `memfd_create`; an executable written in the temporary home;
+      - an `exec` of `/proc/self/exe` either fails or runs the measured image, which stays non-dumpable with `Seccomp: 2` and `NoNewPrivs: 1` (checked by the root-run helper). The test accepts either outcome;
+      - a failed initial `fexecve` (a fault fixture) makes the harness ineligible, with no fallback launch.
     - Linux, branch (i), at `ptrace_scope` 0 and at 1, against the exact launched reader. A reader fixture that has already received input attempts each of the following:
       - `prctl(PR_SET_DUMPABLE, 1)`;
       - `PR_SET_PTRACER` naming a sibling;
@@ -1174,7 +1228,7 @@ E4-S11 builds on E3-S2's verified input path and does not build a second one.
       - `unshare(CLONE_NEWUSER)`;
       - an `exec` of `/proc/self/exe`.
 
-      Each is refused, except the last, which runs and leaves the reader non-dumpable. After each attempt, an ancestor, the daemon and a sibling all still fail to attach, to open `/proc/<pid>/mem`, `environ` or `fd/0`, and to make a `process_vm_readv`. No core file is written on `SIGSEGV`.
+      Each is refused, except the last, which either fails or runs the measured image and leaves the reader non-dumpable. After each attempt, an ancestor, the daemon and a sibling all still fail to attach, to open `/proc/<pid>/mem`, `environ` or `fd/0`, and to make a `process_vm_readv`. No core file is written on `SIGSEGV`.
     - **The control:** with a control child that Delphi can read, the reader's check denial is accepted. With Delphi's own access to the control made to fail, the result is inconclusive, and the reader gets no input (at `ptrace_scope` 1) or is served by branch (ii) (at 2).
     - A reader whose `/proc/<pid>` is owned by `root` but whose `status` lacks `NoNewPrivs: 1` or `Seccomp: 2` gets no input.
     - Only a fault fixture can make the image readable at launch, which leaves the reader dumpable. The check catches it, and the reader gets no input.
@@ -1257,7 +1311,7 @@ E4-S11 builds on E3-S2's verified input path and does not build a second one.
 | E3-S1 | the grant inventory, the plan object and hashes, `decide`, the allowlist launcher, the span-token tool filter, E4's attach points (`source_ceiling`, `trust_deps`, the standing check, the 17C start) | 6 to 8 | approval |
 | E3-S2 | authenticated approval clients, origin evidence (app and terminal), the bound token consumed once, the planner-words origin record | 5 to 7 | E3-S1 |
 | E3-S3 | display and payload types; the note leaves `talk_only.rs`'s objective; bound adoption; AC-A12-5b | 2 to 3 | E3-S1 |
-| E3-S4 | C2 routing; sealed Linux runtime and verified process-memory boundary; the macOS profile, the loopback forwarder; init validation; canary; the real-install verification of item 7; the seccomp filter, no_new_privs, the control child, the status checks | 11 to 16 | E3-S1 |
+| E3-S4 | C2 routing; sealed Linux runtime and verified process-memory boundary; the macOS profile, the loopback forwarder; init validation; canary; the real-install verification of item 7; the seccomp filter, no_new_privs, the control child, the status checks; both pipe endpoints and the non-dumpable daemon (DELPHI_DEBUGGABLE); suid_dumpable and core_pattern; the exec invariant; the root-run test helper | 14 to 20 | E3-S1 |
 | E3-S5 | spec 020 amendment A1 rule 4A in #1272 (withhold, drain or pointers at taint) and its release test | 6 to 9 | E3-S1 |
 
 E4's sensor and reader slices are After: E3-S4.
