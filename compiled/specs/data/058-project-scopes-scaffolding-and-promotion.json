@@ -396,7 +396,7 @@
       "level": 3,
       "line": 953,
       "number": "24.14",
-      "title": "Erratum 058-A12-E3 (PROPOSED, v5): one plan object and one launcher; the reader's note is display only; the talk-only process is isolated by the operating system and validated before input; an answer is accepted only from an authenticated client with input-origin evidence, bound to the rendered plan, and consumed once (2026-12-16)"
+      "title": "Erratum 058-A12-E3 (APPROVED, v5): one plan object and one launcher; the reader's note is display only; the talk-only process is isolated by the operating system and validated before input; an answer is accepted only from an authenticated client with input-origin evidence, bound to the rendered plan, and consumed once (2026-12-16)"
     },
     {
       "level": 3,
@@ -408,7 +408,7 @@
   "schema_version": 1,
   "source": {
     "path": "specs/058-project-scopes-scaffolding-and-promotion.md",
-    "sha256": "b829218daf94d3f9f3fc47e77a331e51c535e86ed06852ee24af32564d1606e0"
+    "sha256": "1c79a876f71abeba84d05337cbcac4704e127e1c146f01539a345794d5512760"
   },
   "source_status_at_hash": {
     "line": {
@@ -421,7 +421,7 @@
       },
       "text": "status: approved   # approved and ratified by the operator on 2026-10-30; this spec is the explicit authorization to amend the project-clean rule in 006"
     },
-    "sha256": "b829218daf94d3f9f3fc47e77a331e51c535e86ed06852ee24af32564d1606e0",
+    "sha256": "1c79a876f71abeba84d05337cbcac4704e127e1c146f01539a345794d5512760",
     "word": "approved"
   },
   "spec": {

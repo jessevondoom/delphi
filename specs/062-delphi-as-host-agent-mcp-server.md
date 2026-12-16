@@ -214,9 +214,9 @@ Total about 20 to 28 hours.
 | Q-9 | The `AGENTS.md` line above: this wording? | Decided 2026-12-03: Yes; the operator merges it at a terminal. | yes | H4 |
 | Q-10 | A request with no `context_pointers`: allowed with half the budget (as written), or refused? | Decided 2026-12-03: Allowed with half the budget; the result says pointers would have helped. | yes | H2 |
 
-### 6.6 Amendment 062-A2 (PROPOSED): the refusal of an ordinary span at `L1` or lower narrows to carriers whose hook is proven and whose capabilities are validated (2026-12-15)
+### 6.6 Amendment 062-A3 (APPROVED): the refusal of an ordinary span at `L1` or lower narrows to carriers whose hook is proven and whose capabilities are validated (2026-12-15)
 
-**Status: proposed. Not approved.** It changes authority and needs the cross-family red-team read and the operator's approval. It follows spec 058 §24.13 (erratum 058-A12-E2), rule 2, with spec 009 amendment A3 (#1260) and spec 020 amendment A1 (#1272). The red-team read drafts 1 to 3, and re-read v4 with a HOLD (recorded in spec 058 amendment A12-E3 §24.14, #1260). **This revision (v5) applies spec 020 amendment A1 rule 4A (#1272) and needs a fresh read.**
+**Status: approved** by the operator on 2026-12-16 (PR #1260, at `a211efd4`), in their words: "approve specs 062-A2 (#1264), 120-A2 (#1270), 107-A4 (#1266), 006-A7 (#1265), 120-A1 (#1267), 074-A1 (#1268), 138b-A9 (#1271), 149 §10 (#1276), 058 E3 (#1260), 020-A1 (#1272) and 126-A2 (#1273)". Recorded by the orchestrator in the host session that holds the operator's turn (`specs/135` §20.3), after the cross-family `red-team` read (gpt-6.2-sol) of this head cleared it. It is part of spec 058's erratum E3 (#1260), which those words approve. It follows spec 058 §24.13 (erratum 058-A12-E2), rule 2, with spec 009 amendment A3 (#1260) and spec 020 amendment A1 (#1272). It was drafted as 062-A2 and is numbered 062-A3 on approval, because 062-A2 is #1264's amendment (§3.3.1).
 
 **What changes.** The 2026-11-01 amendment under "Harness seats" ends: "and an ordinary span at `L1` or lower is still refused." That clause is replaced by:
 

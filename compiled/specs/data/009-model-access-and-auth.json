@@ -102,7 +102,7 @@
       "level": 3,
       "line": 245,
       "number": null,
-      "title": "7C. Amendment 009-A3 (PROPOSED): the launch refusal narrows to spans whose carrier's hook is proven, and which hold only capabilities whose effect start is validated (2026-12-15)"
+      "title": "7C. Amendment 009-A3 (APPROVED): the launch refusal narrows to spans whose carrier's hook is proven, and which hold only capabilities whose effect start is validated (2026-12-15)"
     },
     {
       "level": 2,
@@ -120,7 +120,7 @@
   "schema_version": 1,
   "source": {
     "path": "specs/009-model-access-and-auth.md",
-    "sha256": "2de4e2197b54be20c4cae032888efb166d1943e2049c521bb36e31789e4b46b2"
+    "sha256": "ae4f77ef74f25353551dd42eaa595f493801096173b26efe33e1334f8c72b0da"
   },
   "source_status_at_hash": {
     "line": {
@@ -133,7 +133,7 @@
       },
       "text": "status: approved   # by the operator, 2026-10-23, after Council 003"
     },
-    "sha256": "2de4e2197b54be20c4cae032888efb166d1943e2049c521bb36e31789e4b46b2",
+    "sha256": "ae4f77ef74f25353551dd42eaa595f493801096173b26efe33e1334f8c72b0da",
     "word": "approved"
   },
   "spec": {

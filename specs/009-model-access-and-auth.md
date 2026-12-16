@@ -242,9 +242,9 @@ The sandbox is optional, and by default the harness is the operator's own `claud
 - Should connector-backed research be allowed in Step 3, when harness mode lands, or wait until after the Step 4 Council?
 - Should a native Delphi connector layer, with Delphi-owned OAuth (§4.1), replace or complement this post-v1?
 
-### 7C. Amendment 009-A3 (PROPOSED): the launch refusal narrows to spans whose carrier's hook is proven, and which hold only capabilities whose effect start is validated (2026-12-15)
+### 7C. Amendment 009-A3 (APPROVED): the launch refusal narrows to spans whose carrier's hook is proven, and which hold only capabilities whose effect start is validated (2026-12-15)
 
-**Status: proposed. Not approved.** It changes authority and needs the cross-family red-team read and the operator's approval. It carries out spec 058 §24.13 (erratum 058-A12-E2), rule 2, which the operator approved for chat on 2026-12-15 in the words recorded there. The red-team read drafts 1 to 3, and re-read v4 with a HOLD (recorded in spec 058 amendment A12-E3 §24.14, #1260). **This revision (v5) applies spec 020 amendment A1 rule 4A (#1272) and needs a fresh read.** The definition of "proven", the order of taint and permissions, the effect-start validation and every test live in spec 020 amendment A1 (#1272), which this amendment applies and does not repeat.
+**Status: approved** by the operator on 2026-12-16 (PR #1260, at `a211efd4`), in their words: "approve specs 062-A2 (#1264), 120-A2 (#1270), 107-A4 (#1266), 006-A7 (#1265), 120-A1 (#1267), 074-A1 (#1268), 138b-A9 (#1271), 149 §10 (#1276), 058 E3 (#1260), 020-A1 (#1272) and 126-A2 (#1273)". Recorded by the orchestrator in the host session that holds the operator's turn (`specs/135` §20.3), after the cross-family `red-team` read (gpt-6.2-sol) of this head cleared it. It is part of spec 058's erratum E3 (#1260), which those words approve. It carries out spec 058 §24.13 (erratum 058-A12-E2), rule 2, which the operator approved for chat on 2026-12-15 in the words recorded there. The definition of "proven", the order of taint and permissions, the effect-start validation and every test live in spec 020 amendment A1 (#1272), which this amendment applies and does not repeat.
 
 **What changes.** §7B's "Taint clamp" ends "Launch is refused if the clamp is L1 or lower, as before." That sentence is replaced by:
 
