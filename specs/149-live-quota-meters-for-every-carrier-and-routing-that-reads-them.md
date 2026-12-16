@@ -9,7 +9,7 @@ reviewed_by: []
 source_type: internal_generated
 confidence: medium   # §2 is measured on this machine on 2026-12-09 (claude 2.1.339, codex 0.166.0, agy 1.5.27, gh); §4 is design
 source_mission: 2026-10-23-foundational-design
-amendments: "2026-12-16, operator: 'make sure [@orchestrator] has known methods to see spend in the future, defined as code tools' and 'remember both units for potential limits'; adds §10 and slices S1 to S3"
+amendments: "2026-12-16, operator: 'make sure [@orchestrator] has known methods to see spend in the future, defined as code tools' and 'remember both units for potential limits'; adds §10 and slices S1 and S2"
 tags: [spec, quota, routing, carriers, copilot, codex, claude, agy, spend, host-session]
 ---
 
@@ -101,7 +101,7 @@ Off until the operator sets `[quota] routing = "advise"` or `"avoid"` (default `
 | **Q1** | `Meter`/`Window` shape; agy `agy usage` reader; Claude OAuth reader (opt-in) and stream-event recorder; Codex and Copilot converted; `delphi doctor` lines for all four; config key `[harness.claude] quota_source` with schema, example and reference updates | none |
 | **Q2** | the cache, daemon refresh, `delphi quota` command, `council_frame` and `capabilities` headroom display | Q1 |
 | **Q3** | `[quota] routing` (`advise`, `avoid`) in carrier choice and failover order; meter-`reached` into the pool | Q2 |
-| **S1 to S3** | session spend (§10.8) | see §10.8 |
+| **S1, S2** | session spend, v1 (§10.8) | see §10.8 |
 
 ## 7. Acceptance criteria
 
@@ -156,7 +156,7 @@ Chosen: **A**, the lower-friction and higher-capability option: no setup, no new
 ```text
 SessionSpend {
   host: "copilot" | "claude" | "unknown",
-  source: { kind, path_label, mode: "ro" | "immutable" | "files" },
+  source: { kind, path_label, mode: "ro" },
   session_id,
   as_of,        // newest event time actually read, UTC; null if no event
   read_at,      // when this answer was made
@@ -172,16 +172,19 @@ SessionSpend {
 }
 ```
 
-1. **Freshness.** `live` is a `lag_secs` of at most `[spend] live_secs` (default 120). `lagging` is above that and up to `[spend] stale_secs` (default 900). `stale` is above that. `missing` means no store or no row for the session. `unreadable` means the store exists and could not be opened or parsed. **A stale, missing or unreadable source is never reported as zero.** Its numbers are `null`, `freshness` says why, and `note` names what was tried. An open session with no new calls looks old by `as_of`, so the note says "no call since as_of" and does not call the source broken.
-2. **Units are separate and never converted.** `units` and `aic` sit side by side, because the ratio moves with the model mix. A host that reports one unit leaves the other `null`, never `0`. A single row with a null cost makes that field `null` for its group, and a count of such rows is in `note`.
-3. **No money.** The tool never reports a currency amount, matching the `dynamic-model-scaling` skill.
-4. **Workers.** `by_worker` keys are the host's own ids: Copilot `agent_id`, with NULL labelled `main`; Claude `agentId`, with null labelled `main`. The tool never renames a worker. Mapping a worker to a role such as `@orchestrator` is the caller's job.
+1. **Freshness.** `live` is a `lag_secs` of at most `[spend] live_secs` (default 120). `lagging` is above that and up to `[spend] stale_secs` (default 900). `stale` is above that. `missing` means no store or no row for the session. `unreadable` means the store exists and could not be opened or parsed. **A stale, missing or unreadable source is never reported as zero.** Its numbers are `null`, `freshness` says why, and `note` names what was tried. An open session with no new calls looks old by `as_of`, so the note says "no call since as_of" and does not call the source broken. **One clock.** `read_at` is taken once, before the snapshot. `as_of` is the newest `created_at` of the bound session's rows, parsed as UTC from either form the store holds (`YYYY-MM-DD HH:MM:SS` and ISO-8601 with `T`, fraction and `Z`). A value that does not parse, or is later than `read_at` plus 5 s, makes the answer `invalid_time` with null figures. It is never clamped.
+2. **Each unit is reconciled alone.** `units` is the sum of `request_multiplier` only if every row of the group has one, and `aic` is the sum of `total_nano_aiu` / 1e9 only if every row has one. A group with any NULL in a unit has that unit `null` (not a partial sum), and `incomplete_rows.units` / `incomplete_rows.aic` hold the counts. Totals equal the sum of the groups only where both are non-null. A complete unit and an incomplete one are shown side by side and are never converted into each other. A host may report one unit as `null` without affecting the other.
+3. **Label.** Every figure is presented as `recorded spend as of <as_of> (UTC), read <read_at>`. That is what the host has written to its store, not a meter, a bill or a total of what the account owes. Calls still in flight are not in it.
+4. **No money.** The tool never reports a currency amount, matching the `dynamic-model-scaling` skill.
+5. **Workers.** `by_worker` keys are the host's own ids: Copilot `agent_id`, with NULL labelled `main`; Claude `agentId`, with null labelled `main`. The tool never renames a worker. Mapping a worker to a role such as `@orchestrator` is the caller's job.
+6. **Fixed projection.** The reader selects only: `agent_id`, `model`, `request_multiplier`, `total_nano_aiu`, `input_tokens`, `output_tokens`, `cache_read_tokens`, `cache_write_tokens`, `reasoning_tokens`, `created_at`, filtered by the bound `session_id`. No `SELECT *`; never `token_details_json`, `parent_tool_call_id`, `api_endpoint`, `event_id`, `finish_reason`, or any `sessions` column. Before reading, `PRAGMA table_info` must contain exactly these columns with their expected affinities, otherwise `unsupported_schema` with no figures. The supported schema is recorded as one version string in code, with the Copilot version it was verified on.
+7. **Typed errors, one allowlist.** Failures are one of `caller_unbound`, `private_session`, `session_missing`, `store_missing`, `store_untrusted`, `unsupported_schema`, `unreadable`, `deadline`, `invalid_time`, `unsupported_host`. Each has a fixed message. No error carries a path, an SQLite message, a row value or an OS error text. **One struct, `SpendView`, with a field allowlist, is the only thing the CLI, the MCP tool, the doctor line, the `host.spend_read` event and the logs serialise.** A test fails if any other string reaches them.
 
 ### 10.3 Readers, one per host (the `SpendReader` trait: `identify`, `read`, `lag`)
 
 | | **GitHub Copilot CLI** | **Claude Code** |
 | :-- | :-- | :-- |
-| Source | `$COPILOT_HOME` or `~/.copilot/session-store.db`, table `assistant_usage_events` joined to `sessions` for `cwd` | `~/.claude/projects/<dir>/<sessionId>.jsonl`, plus sub-agent files in the same tree |
+| Source | the store path resolved by the daemon from its own host context (the stamped `COPILOT_HOME`, else `~/.copilot`); table `assistant_usage_events` only, no join | `~/.claude/projects/<dir>/<sessionId>.jsonl`, plus sub-agent files in the same tree |
 | Open | SQLite URI `file:<path>?mode=ro` (§10.6) | read-only file read; no lock taken |
 | Units | `units` = `sum(request_multiplier)`; `aic` = `sum(total_nano_aiu) / 1e9` | `units` and `aic` are `null`: Claude Code records neither; a `totalCostUSD` field exists on some lines and is **ignored** (no money) |
 | Tokens | `input_tokens`, `output_tokens`, `cache_read_tokens`, `cache_write_tokens`, `reasoning_tokens` | per line `message.usage`: `input_tokens`, `cache_creation_input_tokens`, `cache_read_input_tokens`, `output_tokens` |
@@ -191,42 +194,46 @@ SessionSpend {
 | Dedupe | one row is one call | **one `message.id` is counted once**: the last line for that id wins, because streamed chunks repeat it (up to 7 times measured) |
 | Lag | seconds of the WAL write | seconds of the file append |
 
+**Deferred (not v1):** the Claude Code column is the intended later reader (with `window_secs` and cwd resolution); v1 ships the Copilot reader only, and a Claude host gets `unsupported_host` with null figures. The rest of this paragraph applies once more readers exist.
+
 A host with no reader returns `freshness: "missing"`, `host: "unknown"`, and a note naming the hosts that have a reader. It never falls back to the cloud view silently. A future host is one more `SpendReader` with its own fixture test. The tool's description names this extension rule, so the contract is stated in code.
 
-### 10.4 Identifying the host session
+### 10.4 Binding: the caller's own session only
 
-1. **Explicit.** `session_id` given: used as is. The caller's `host` may be given too; otherwise the id is looked up in each reader and must match **exactly one** host's store. A match in two is refused as `ambiguous_session`.
-2. **By cwd and recency** (the default, no argument; this adds no friction for the common case). The caller's canonical working directory (the same value `host_recall` uses, spec 108 A5) is matched to `sessions.cwd` (Copilot) or the event `cwd` (Claude). Among sessions with the same canonical cwd, the pick is the one with the newest event, and only when:
-   a. its newest event is within `[spend] resolve_secs` (default 3600), and
-   b. no other session with the same cwd has an event within `[spend] tie_secs` (default 120) of it.
-3. **A wrong match is refused, not guessed.** If (a) or (b) fails, or there are two live sessions in one cwd (for example two workers in one worktree), the tool returns `error: "session_not_identified"` with `candidates: [{host, session_id, cwd_label, last_event_at}]` (ids and times only, at most 5), and no figures. The caller then passes `session_id`. A session whose cwd is not the caller's is never resolved by recency; it must be named. The answer always repeats the `session_id` it used and how it chose (`resolved_by: "argument" | "cwd+recency"`), so a wrong pick is visible.
-4. **A child worktree is a different cwd** and is not rolled up automatically. `include_children: true` (default off) sums the sessions whose cwd is under the caller's, each listed in `by_worker`'s source. This is for the orchestrator that dispatched them, and it is still limited to that cwd tree.
+1. **A session id is a selector, never a permission.** The MCP tool takes **no session argument**. It reads the one session the daemon has stamped for the verified caller (the stamp `host_recall` uses, spec 108 A5). The caller cannot name another session, host or path.
+2. **No stamp, no read.** A caller with no verified session stamp gets `caller_unbound` and no figures. There is no fallback to cwd, recency or a guess.
+3. **The breakdown is inside the caller's session.** Copilot writes sub-agent calls under the parent's `session_id` with an `agent_id`. `by_worker` is therefore a grouping of the bound session's own rows by `agent_id` (NULL labelled `main`). Membership of a directory is not used.
+4. **Private mark, per session, fail closed.** Before any read, the mark (spec 103) of the bound session is checked. A live mark, or a mark that cannot be read, returns `private_session` and no figures.
+5. **Operator-run CLI path.** `delphi spend --session <id> --host copilot` is run by the operator in a terminal. It reads exactly that one id, applies rules 4 and 6, and requires both flags. It never lists candidates or other sessions, and the id is never resolved by recency or cwd. An unknown id returns `session_missing`.
+6. **Not in v1:** cwd-and-recency resolution, `ambiguous_session`, `candidates`, `include_children`, any cross-session or history listing.
 
 ### 10.5 Limits in both units
 
-1. **Shape.** `Limit { unit: "aic" | "units", value: number, words: text, set_at, set_by }`. `[spend]` holds `limit_aic` and `limit_units`, either or both, plus `limit_words`: **the operator's words, verbatim**, for each. The tool never rewrites, rounds or infers a limit. A limit given in one unit is never converted to the other. The tool's input may also carry `limit_aic` and/or `limit_units` as a one-call override, with `words`, and it is not stored.
+1. **Shape.** `Limit { unit: "aic" | "units", value: number, words: text, set_at, set_by }`. `[spend]` holds `limit_aic` and `limit_units`, either or both, plus `limit_words`: **the operator's words, verbatim**, for each. The tool never rewrites, rounds or infers a limit. A limit given in one unit is never converted to the other. The MCP tool takes no limit argument. The CLI may take `--simulate-limit-aic` and `--simulate-limit-units`; those answers carry `simulated: true`, appear in a separate `simulated[]` list, and are never in `limits[]`, `headroom` or `breached`.
 2. **Output.** For each limit that is set, the tool returns `{unit, value, spent, headroom, breached, words}`. `headroom` is `value - spent`; `breached` is `spent >= value`. With `freshness` not `live`, `headroom` and `breached` are `null` and `breached_unknown: true`, because a limit is never reported as met or unmet on a stale figure. A limit in a unit the host does not report (Claude) is `unavailable_for_host`, never `0`.
-3. **Information only.** The tool does not pause, refuse, throttle, grant or change any worker, seat, tool level or budget cap. §5's "never a gate" applies in full. What to do with `breached` is the orchestrator's `dynamic-model-scaling` skill ("Managing a spend balance": pause only at the limit, name the tier on every dispatch, check on a fixed timer). The skill's host note changes to name `session_spend` as the live source, and the line "find the live source" becomes "call `session_spend`".
+3. **Information only.** The tool does not pause, refuse, throttle, grant or change any worker, seat, tool level or budget cap. §5's "never a gate" applies in full. What to do with `breached` is the orchestrator's `dynamic-model-scaling` skill ("Managing a spend balance": pause only at the limit, name the tier on every dispatch, check on a fixed timer). The skill's host note changes to name `session_spend` as the live source, and the line "find the live source" becomes "call `session_spend`". The skill text also says: an unknown or lagging figure is not "under the limit"; say so and ask the operator, do not start more work on it. (The skill file edit is part of S2.)
+3a. **Only a configured limit informs a pause.** A limit counts only when it is in `[spend]`, set through the authorised config path (the operator's words, §10.5.4). Neither `breached: false` nor `breached: null` authorises more spend, or tells anyone it is safe to start a worker. They state a recorded figure and nothing else. `breached: true` is information for the orchestrator's skill, not a pause by the tool.
 4. **Remembering both units.** `limit_aic` and `limit_units` are kept in the workspace's `[spend]` block with their words, so a later session reads both without being told again. The change is made by the operator or by the orchestrator at the operator's stated words (the same rule as any config the operator speaks). A new limit replaces its unit's value and records the old one in the change log.
 
 ### 10.6 Authority and privacy
 
 1. **Read-only, and never blocks the host's writer.** The Copilot store is opened with `file:<path>?mode=ro`, with a busy timeout of 250 ms and `PRAGMA query_only=1`; **only `SELECT` is issued**. It is never opened read-write, never checkpointed, never vacuumed, and no file is created beside it. The Claude files are read, never written or locked.
-2. **Why `mode=ro`, not `immutable=1`.** `immutable=1` tells SQLite the file cannot change and ignores the `-wal` file. Measured 2026-12-16 on the live store: `immutable=1` was 9 minutes and 85 rows behind `mode=ro`. A WAL reader holds a shared lock that does not block the single writer. `immutable=1` is used only as a fallback when `mode=ro` fails because the sandbox forbids the `-shm` file (below); the answer is then labelled `mode: "immutable"` and `freshness` is capped at `lagging` with the note "WAL not read".
+2. **`mode=ro` only.** `immutable=1` is removed. It ignores the `-wal` file: measured 2026-12-16, it was 9 minutes and 85 rows behind `mode=ro`, so it would present committed spend as older than it is. If `mode=ro` cannot open the store (sidecar missing or denied, directory read-only, sandbox), the answer is `unreadable` with every figure `null`. There is no second route and no copy of the file.
+2a. **One snapshot, one deadline.** The reader opens `file:<path>?mode=ro`, sets `PRAGMA query_only=1` and a 250 ms busy timeout, and runs all its queries inside one read transaction, so every figure comes from the same snapshot. A progress handler interrupts the query at `[spend] deadline_ms` (default 1500) and returns `deadline`. A partial result is never returned.
 3. **Sandbox limits, named.**
-   a. `mode=ro` on a WAL database needs to open `-shm`; where the sandbox allows reads but not writes to `~/.copilot`, SQLite may fail with `SQLITE_CANTOPEN` or `SQLITE_READONLY`. That is the immutable fallback of rule 2.
-   b. Where the sandbox forbids reading `~/.copilot` or `~/.claude` at all (a read-confined seat, a container), the reader returns `unreadable` with the path label and the denial, and **never retries by another route** (no `sudo`, no copy of the file, no host shell).
+   a. `mode=ro` on a WAL database needs to open `-shm`; where the sandbox allows reads but not writes to `~/.copilot`, SQLite may fail with `SQLITE_CANTOPEN` or `SQLITE_READONLY`. That is `unreadable` (rule 2).
+   b. Where the sandbox forbids reading `~/.copilot` or `~/.claude` at all (a read-confined seat, a container), the reader returns `unreadable` (no path, no denial text, per rule 7 of §10.2), and **never retries by another route** (no `sudo`, no copy of the file, no host shell).
    c. The tool runs inside the daemon or CLI process of the operator, so it reads under the operator's own user. It does not reach another user's home.
-   d. `COPILOT_HOME` is honoured, since §6.4(h) shows it moves the store.
-4. **No cross-session data.** Only rows for the one resolved `session_id` (or, with `include_children`, the cwd tree) are selected, in the `WHERE`, not filtered afterwards. The answer holds ids, model names, counts and totals, plus `cwd_label` (the last two path parts, never the full path) in a refusal's candidates. It holds **no prompt, no message text, no tool argument, no summary, no branch, no file path beyond the label**. `candidates` shows ids and times only. The tool does not write the other app's data into any Delphi store; the only record is the caller's own `host.spend_read` event: ids, host, freshness and a hash-free count, never figures of another session.
+   d. **Path trust.** The path comes only from the daemon's host context, never from a tool argument, a prompt or a file the session wrote. Before opening, the reader checks with `lstat` that the path is a regular file (not a symlink), owned by the effective user, and not group- or world-writable, and that its parent directory is owned by that user. Any failure is `store_untrusted`. File permissions (0600) restrict who can read the store. They do not show that its content is the host's real meter, so the answer is labelled `recorded spend` (§10.2 rule 3) and never `authoritative`.
+4. **No cross-session data.** Only rows for the one bound `session_id` are selected, in the `WHERE`, with the id as a bound parameter, not filtered afterwards. The answer holds ids, model names, counts and totals. It holds **no prompt, no message text, no tool argument, no summary, no branch, no file path**. The tool does not write the other app's data into any Delphi store; the only record is the caller's own `host.spend_read` event: ids, host, freshness and a hash-free count, never figures of another session.
 5. **Private reads.** A session that carries a live private-read mark (spec 103), or whose mark cannot be read, is refused as `private_session`, as in `host_recall`.
 6. **No credential.** None is read or needed. The tool never touches the OAuth token of §4.2.
 7. **Untrusted data.** Every field read from a store is data. Model names and worker ids are length-capped (64) and fenced like `search_kb` text; none of it can become an instruction.
 
 ### 10.7 Surfaces (code tools)
 
-- **MCP tool `session_spend`** (read-only; no write scope): input `{ session_id?, host?, include_children?, limit_aic?, limit_units?, words?, window_secs? }`; output as §10.2. `window_secs` narrows `by_worker` and `by_model` to the recent window as well as the session total, so a burn rate is a read, not a guess. It is listed in the tool catalog with the read-only annotation and the orchestrator's skill index (spec 098).
-- **CLI `delphi spend [--session <id>] [--host copilot|claude] [--children] [--limit-aic N] [--limit-units N] [--words "<text>"] [--json]`**: the same reading in a table (units, aic and tokens side by side, `as_of` and lag in the first line, worker and model tables below).
+- **MCP tool `session_spend`** (read-only; no write scope): `input: {}`; output as §10.2. It is listed in the tool catalog with the read-only annotation and the orchestrator's skill index (spec 098).
+- **CLI `delphi spend --session <id> --host copilot [--simulate-limit-aic N] [--simulate-limit-units N] [--json]`**: the same reading in a table (units, aic and tokens side by side, `as_of` and lag in the first line, worker and model tables below). `--session` and `--host copilot` are required.
 - **`delphi doctor`** gains one line per host: store found, readable, mode, newest event age.
 - Both surfaces share one function in `crates/delphi-engine` (`spend.rs`), so they cannot differ.
 
@@ -234,44 +241,51 @@ A host with no reader returns `freshness: "missing"`, `host: "unknown"`, and a n
 
 | Slice | What | Hours | Depends on |
 | :-- | :-- | :-- | :-- |
-| **S1** | `spend.rs`: `SessionSpend`, `SpendReader`, the Copilot reader (`mode=ro`, immutable fallback, UTC parse, null handling), freshness, `by_worker`, `by_model`; fixtures | 5 | none |
-| **S2** | Claude reader (dedupe by `message.id`, sub-agent files, tokens only); session identification (§10.4) for both hosts; refusal shapes | 5 | S1 |
-| **S3** | MCP tool `session_spend`, CLI `delphi spend`, doctor lines, `[spend]` config block with schema, example and reference docs; limits, headroom and `breached` (§10.5); `host.spend_read` event; skill text update | 6 | S2 |
+| **S1** | **Copilot-only vertical slice, both surfaces.** `spend.rs` with `SpendView`; the trusted-path check; fixed projection and schema check; `mode=ro` snapshot with the deadline; time parsing; per-unit incompleteness; `by_worker` (`agent_id`) and `by_model`; verified caller binding and the per-session private mark; typed errors; MCP tool `session_spend` (no arguments); CLI `delphi spend --session --host copilot`; fixtures and the read-only tests | 11 | none |
+| **S2** | `[spend]` block (`limit_aic`, `limit_units`, words, `deadline_ms`, schema, example, reference), `limits[]` and `headroom` / `breached` from the configured limits only, `--simulate-limit-*`, the doctor line, the skill update | 4 | S1 |
+| **Deferred (not v1)** | Claude reader (dedupe by `message.id`, tokens only); `window_secs`; cwd resolution; cross-session CLI listing | ≈ 10, estimated, not committed | S1, a new review |
 
-Total about 16 hours. S1 alone already answers the operator's case (Copilot, explicit or cwd-resolved). Each slice ships by itself.
+v1 total **15 hours** (was 16, but scope is smaller: the added security checks and tests used up the savings from dropping Claude and cwd resolution). S1 alone answers the operator's case.
+
+**Stamp dependency (found in code, 2026-12-16; §10.11 item 11).** The caller stamp that exists today is not the host's session id, so S1's MCP tool returns `caller_unbound` until a host-verified stamp exists (§10.4.2). S1's CLI surface does not depend on it. The stamp's own work is not in the hours above and is not estimated here; it is an open item for the operator.
 
 ### 10.9 Acceptance criteria
 
 1. **AC-S1 (Copilot sums).** A fixture store with main and sub-agent rows gives `units`, `aic` (= nano / 1e9) and tokens per `agent_id` and per `model`, a NULL `agent_id` as `main`, and totals that equal the sum of the groups.
 2. **AC-S2 (null is not zero).** A row with a NULL `total_nano_aiu` makes that group's `aic` `null` with a count in `note`; a session with no rows is `missing`; neither reports `0`.
-3. **AC-S3 (Claude dedupe).** A fixture where one `message.id` appears 7 times counts once (the last line); sub-agent lines are grouped under their `agentId`; `units` and `aic` are `null`; the money field is absent from the output.
+3. **AC-S3 (Claude dedupe).** Deferred with the Claude reader (§10.8).
 4. **AC-S4 (freshness).** With a fixture clock, an event 30 s old is `live`, 400 s `lagging`, 2,000 s `stale`; a stale source has `null` figures and a note, and its limit fields are `breached_unknown`.
-5. **AC-S5 (identification).** By id: exact match. By cwd: the newest session wins when alone; two sessions within `tie_secs` give `session_not_identified` with at most 5 id-and-time candidates; a session older than `resolve_secs` is refused; a session in another cwd is never picked; an id present in two hosts' stores gives `ambiguous_session`.
-6. **AC-S6 (live, not lagging).** Against a WAL-mode store with an uncheckpointed row written after the reader's first open, the `mode=ro` reader sees the new row at the next read, and `mode: "immutable"` does not; the immutable result is labelled `lagging` and "WAL not read".
-7. **AC-S7 (never blocks the writer).** While a writer holds the store in a transaction loop, 100 reads give no writer error and no read longer than the busy timeout; a read-only directory forces the immutable fallback and the answer says so.
-8. **AC-S8 (read-only).** The store and its `-wal` and `-shm` files have the same bytes and modification times before and after a read. An attempt to issue a write statement through the reader's connection fails. A test greps the module for any statement that is not `SELECT`.
-9. **AC-S9 (limits).** With `limit_aic = 100` and `limit_units = 50`, both appear side by side with the operator's words verbatim; `breached` is per unit; no conversion between them; a Claude session reports `unavailable_for_host`; a `lagging` source gives `breached: null`.
+5. **AC-S5 (binding).** The MCP schema has no property naming a session, path or host. A caller with no stamp gets `caller_unbound` and no figures. A second session's rows in the same store never appear in any output (normal, error or refusal). A private-marked or unreadable-mark session gets `private_session`. The CLI refuses a missing `--session`, and never lists.
+6. **AC-S6 (WAL visibility).** A row committed to the WAL after the reader's previous open, with no checkpoint, is visible in the next read. A store whose `-shm` or `-wal` is missing or denied returns `unreadable` with null figures, and no code path contains `immutable`.
+7. **AC-S7 (no writer impact, deadline).** 100 reads against a store with a writer in a loop give no writer error. A query forced over `deadline_ms` returns `deadline` and no partial figures.
+8. **AC-S8 (nothing written).** Store, `-wal` and `-shm` bytes and times are identical before and after, no new file appears in the directory, and a write statement on the connection fails. Includes the case where the reader is denied the sidecars.
+9. **AC-S9 (limits).** Configured `limit_aic` and `limit_units` show side by side with verbatim words and per-unit `breached`. A simulated limit appears only in `simulated[]`. A `lagging`, `unreadable` or incomplete unit gives `breached: null`, and a test asserts nothing reads `null` as permission.
 10. **AC-S10 (information only).** No code path of `session_spend` or `delphi spend` writes to any worker, tool level, budget or session state; the only event written is `host.spend_read`. A test asserts the tool's annotations are read-only.
-11. **AC-S11 (no leaks).** The output for a fixture whose rows hold prompts and file paths contains none of them. It holds no row of a second session, in either the normal or the refusal path, and no full path. A private-read session is refused.
-12. **AC-S12 (sandbox).** With the store unreadable, the answer is `unreadable` with the label and the denial, not `0` and not an error that stops the caller; there is no retry through another route.
+11. **AC-S11 (allowlist and trust).** The output, logs and `host.spend_read` event for a fixture with prompts, paths and error-bait contain only `SpendView` fields. No path, SQLite text or other-session id is in any error. A symlinked store, a store owned by another user, a group-writable store, and a store with an unexpected column set return `store_untrusted` or `unsupported_schema`.
+12. **AC-S12 (time).** Both timestamp formats parse as UTC. A future time (past 5 s skew) and an unparseable one return `invalid_time`. All figures come from one snapshot, tested with a writer inserting between two queries.
 13. **AC-S13 (cloud view not used).** `session_spend` makes no network call and no model call; the test runs with the network disabled.
+14. **AC-S14 (incomplete unit).** A group with one NULL `total_nano_aiu` has `aic: null` and `incomplete_rows.aic = 1`, while `units`, if complete, is still reported.
 
 ### 10.10 Decisions (chosen under the standing words: lower friction, higher capability)
 
 | # | Question | Answer |
 | :-- | :-- | :-- |
-| OD-S1 | Resolve by cwd without an argument | Yes, with the refusal rules of §10.4. No required argument in the common case. |
-| OD-S2 | Open mode | `mode=ro`, with immutable only as a labelled fallback (§10.6). |
-| OD-S3 | Limits stored | Yes, both units, verbatim words, in `[spend]`. Per-call override also allowed. |
-| OD-S4 | Roll up child worktrees by default | No: opt-in `include_children`. A silent roll-up could mix another operator task into the figure. |
+| OD-S1 | How the session is chosen | The verified caller's own stamped session; no argument. An explicit id exists only on the operator-run CLI. |
+| OD-S2 | Open mode | `mode=ro` only; no `immutable` fallback (§10.6). |
+| OD-S3 | Limits stored | Yes, both units, verbatim words, in `[spend]`. A caller-supplied limit is a simulation only (§10.5). |
+| OD-S4 | Child worktrees and other sessions | Out of v1. Workers inside the caller's session are covered by `agent_id` (§10.4.3). A worker running as its own host session is not visible to the MCP tool. |
 | OD-S5 | Claude spend in `units` or `aic` | No. Tokens only; the money field is ignored. A future vendor figure becomes a new field, not a conversion. |
 | OD-S6 | Enforce a limit | No. Information only (§10.5.3). |
+| OD-S7 | Workers that run as their own host session | No capability lost for this session's workers: they are subagents inside the caller's own session (verified live: their rows share the parent's `session_id` and carry an `agent_id`), and the MCP tool's `by_worker` breakdown covers them. A separate host session is read only through the operator-run CLI with `--session`. |
+| OD-S8 | Claude Code reader | Accepted trade-off: none in v1; a Claude-hosted orchestrator gets `unsupported_host` rather than a figure. Deferred (§10.8). |
+| OD-S9 | `immutable=1` fallback | Accepted trade-off: dropped. Where a sandbox forbids the sidecar, the figure is `unreadable`, not nine minutes stale (§10.6.2). |
+| OD-S10 | Limits typed by a caller | Accepted trade-off: not honoured on the MCP tool; the operator sets `[spend]` limits through config, one step more than a one-call argument (§10.5). |
 
 ### 10.11 Unverified
 
-1. **Claude has no premium-unit or AIC figure.** I found none in the files I read (`modelUsage` and `totalCostUSD` appear as top-level keys on some lines; I did not read their shape).
-2. **Claude `agentId` and `isSidechain` as worker identity.** Only the keys exist on lines in the one file I scanned. In that file `agentId` was null on the line I printed, so I did not confirm that sub-agent lines carry it, or that sub-agents are in the same file or a separate one.
-3. **The `cwd` on Claude lines** was seen on one file, where it was a worktree path. Whether it changes after a `cd` inside a session is untested.
+1. *Deferred with the Claude reader (§10.8):* **Claude has no premium-unit or AIC figure.** I found none in the files I read (`modelUsage` and `totalCostUSD` appear as top-level keys on some lines; I did not read their shape).
+2. *Deferred with the Claude reader (§10.8):* **Claude `agentId` and `isSidechain` as worker identity.** Only the keys exist on lines in the one file I scanned. In that file `agentId` was null on the line I printed, so I did not confirm that sub-agent lines carry it, or that sub-agents are in the same file or a separate one.
+3. *Deferred with the Claude reader (§10.8):* **The `cwd` on Claude lines** was seen on one file, where it was a worktree path. Whether it changes after a `cd` inside a session is untested.
 4. **Copilot `created_at` format.** All rows I saw were UTC text; I did not check older rows or other Copilot versions. The schema is from one machine and one Copilot version, and the table may change.
 5. **Copilot `request_multiplier` is per call, and the sum is the premium-request units.** I read the column, not the vendor's own definition. Spec 051 §6.4 says `premiumRequests` is multiplier times prompts. I did not compare the local sum with the vendor meter.
 6. **The nine-minute immutable lag** is one observation. The mechanism (immutable ignores the WAL) is SQLite's documented behaviour, but I did not time it twice.
@@ -279,3 +293,8 @@ Total about 16 hours. S1 alone already answers the operator's case (Copilot, exp
 8. **Whether the daemon and the CLI share the caller's cwd** the way `host_recall` assumes (spec 108 A5) was not read.
 9. **The `[spend]` key names, the MCP tool-catalog and schema files,** and `doctor.rs` are not read. The slice hours are an estimate from the size of `host_recall.rs` and are not measured.
 10. **Spec 051 §6 and 132 §5.3 are consistent with this design** (the nano-AIU ledger, no cost-based lowering), but I did not check whether 149's Q1 to Q3 are built.
+11. **A host-verified session stamp for the MCP caller does not exist today (checked in code, 2026-12-16).** `Caller` (`crates/delphi-engine/src/host_rpc.rs`) carries `session`, `tool` and `cwd`, set by the MCP process and never by the model (`mcp_daemon.rs`). But `session` is 16 hex characters the MCP process makes up for itself (`new_session`, from the clock and its process id), and `cwd` is that process's own working directory. Neither is the host's own session id, the key of `assistant_usage_events`. `host_recall` (spec 108 A5) uses only `cwd`, to find sessions (`stamp_cwd`); it does not carry a host session id either. The hook path does receive the host's id (`host_hooks::session_id`, from the hook's stdin), but I found no record that joins it to the MCP link's `session`. So §10.4.2 gives `caller_unbound` today for every caller, and S1's MCP tool is blocked on a stamp, which is new work outside the hours of §10.8. The operator-run CLI with `--session` does not depend on it. This is a reading of code, not a run.
+12. **Sub-agent rows under the parent's `session_id`.** Seen in one store (19 sessions). I did not confirm it for every sub-agent kind, nor that a worker started as a separate Copilot process is a separate session.
+13. **The `mode=ro` read without an existing `-shm`** was not tested. I expect `unreadable` in a read-only directory; AC-S6 settles it.
+14. **The progress-handler deadline** is untested in the engine's SQLite binding.
+15. **Hour estimates** are the architect's own, not measured.

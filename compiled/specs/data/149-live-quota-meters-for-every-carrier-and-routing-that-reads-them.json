@@ -94,55 +94,55 @@
     },
     {
       "level": 3,
-      "line": 180,
+      "line": 183,
       "number": "10.3",
       "title": "Readers, one per host (the `SpendReader` trait: `identify`, `read`, `lag`)"
     },
     {
       "level": 3,
-      "line": 196,
+      "line": 201,
       "number": "10.4",
-      "title": "Identifying the host session"
+      "title": "Binding: the caller's own session only"
     },
     {
       "level": 3,
-      "line": 205,
+      "line": 210,
       "number": "10.5",
       "title": "Limits in both units"
     },
     {
       "level": 3,
-      "line": 212,
+      "line": 218,
       "number": "10.6",
       "title": "Authority and privacy"
     },
     {
       "level": 3,
-      "line": 226,
+      "line": 233,
       "number": "10.7",
       "title": "Surfaces (code tools)"
     },
     {
       "level": 3,
-      "line": 233,
+      "line": 240,
       "number": "10.8",
       "title": "Slices"
     },
     {
       "level": 3,
-      "line": 243,
+      "line": 252,
       "number": "10.9",
       "title": "Acceptance criteria"
     },
     {
       "level": 3,
-      "line": 259,
+      "line": 269,
       "number": "10.10",
       "title": "Decisions (chosen under the standing words: lower friction, higher capability)"
     },
     {
       "level": 3,
-      "line": 270,
+      "line": 284,
       "number": "10.11",
       "title": "Unverified"
     }
@@ -150,7 +150,7 @@
   "schema_version": 1,
   "source": {
     "path": "specs/149-live-quota-meters-for-every-carrier-and-routing-that-reads-them.md",
-    "sha256": "c5bc24f06d26d571c52fe76257363ee99c4ea3f16cb85a49f38296e9c7dcb7c4"
+    "sha256": "b589f3818ccc35464f817a13f99f6fbc5e645db36878ec6f42eb893d5ae76b09"
   },
   "source_status_at_hash": {
     "line": {
@@ -163,7 +163,7 @@
       },
       "text": "status: approved"
     },
-    "sha256": "c5bc24f06d26d571c52fe76257363ee99c4ea3f16cb85a49f38296e9c7dcb7c4",
+    "sha256": "b589f3818ccc35464f817a13f99f6fbc5e645db36878ec6f42eb893d5ae76b09",
     "word": "approved"
   },
   "spec": {
