@@ -235,19 +235,19 @@ P1 changes `server.rs`'s handshake and `APP_ADMIN_METHODS`. U1 changes two gate 
 3. **The challenge.** Random 128 bits, single use, valid 60 seconds, bound to: the home id, the key's fingerprint, the grant (`pin`), the action (`allow`), the daemon's boot id, the key's `pin_epoch`, and the purpose (`pin` or `commit_spec`) and, for `commit_spec`, the binding id. The key signs its canonical encoding with the consent credential.
 
 **3a. One home-wide transaction.**
-- **Every writer of `operator/app-keys.json` takes the lock** and re-reads before writing. Today every write goes through `KeyStore::save` (`crates/delphi-core/src/app_keys.rs:401`: a temp file at 0600, fsync, rename), with no file lock. The only lock is a mutex inside one daemon.
-  - `KeyStore::save` is not called by itself again. A new `KeyStore::transact(|store| …)` takes a home-wide file lock (`<home>/operator/app-keys.lock`, `flock`), re-reads the file, applies the change, then saves.
+- **Every writer of the key store** takes the home lock and re-reads the store before writing. The store is `operator/app-keys.v2.json` after the migration and `operator/app-keys.json` only before it (§3a, migration). Today every write goes through `KeyStore::save` (`crates/delphi-core/src/app_keys.rs:401`: a temp file at 0600, fsync, rename), with no file lock. The only lock is a mutex inside one daemon.
+  - `KeyStore::save` is not called by itself again. A new `KeyStore::transact(|store| …)` takes a home-wide file lock (`<home>/operator/app-keys.lock`, `flock`), re-reads the key store, applies the change, then saves.
   - **`KeyStore::transact` is the only way to change the key store.** The writers that use it are: pair (`server.rs:1289`), approve (`:1486`), revoke (`:1517`), `delphi app grant` (including `--remove pin`, `:1557`), the prune (`:1017`), `app_prove`'s `last_used` write (`:1307`), `app.pin_remove`, consent enrollment and `app.consent_commit`.
   - **A stale write can no longer restore a removed key.** Before this change `app_prove` loads the store, a revoke removes a key, and `app_prove` then saves its stale copy. That would resurrect the key and its grants. After this change every writer re-reads under the lock.
   - **`app_prove` is rate-limited.** It writes `last_used` at most once per 60 seconds per key. The field is informational, so no behaviour depends on it. This keeps the lock off the proof path.
 - `KeyStore::transact` holds a home-wide file lock (`<home>/operator/app-keys.lock`, `flock`), not a daemon-local one. Under that lock it does these steps, in order:
-  1. Re-read the file.
+  1. Re-read the key store.
   2. Check that the key is live.
   3. Check that the key's `pin_epoch` equals the challenge's.
   4. Check that the digest of this key's entry (its grants, fingerprint and consent record) equals the digest bound at `app.consent_begin`.
   5. Mark the challenge nonce used, in the same write.
   6. Apply the grant.
-  7. Write `app.consent` and `app.granted`.
+  7. Add `app.consent` and `app.granted` to `pending_audit` in the same replacement, with a transaction id. They are published after the commit (the audit bullet below), never before it.
   8. Commit as one atomic replacement (the bullet "A commit is one atomic replacement" below). Success is returned only after the rename and directory fsync.
 - A failure in 2 to 4 returns `consent_invalid` (revoked, stale epoch) or `consent_stale` (the entry changed). Nothing is written.
 - **Consent runs only when every writer honors the lock.**
@@ -256,12 +256,11 @@ P1 changes `server.rs`'s handshake and `APP_ADMIN_METHODS`. U1 changes two gate 
     - a socket with no presence file (a daemon from before spec 130);
     - a probe that went unanswered.
 
-    `doctor` names the workspace or socket concerned, and the check runs again, under the lock, just before the commit.
+    `doctor` names the workspace or socket concerned. The check reruns under the home lock immediately before the migration.
   - The app then shows the terminal text of D4 for that key. The Allow returns on its own once the daemon is restarted.
-  - `transact` rechecks the set of live daemons under the lock, immediately before it commits.
-  - **The limit is stated.** A legacy daemon that starts in the window between that check and the commit can still write a stale snapshot. A legacy daemon never reaches the lock, so nothing here stops it.
+  - The fence answers a legacy start after the scan: it reads the stub (below) and cannot write the key store. One narrow limit remains. The migration reruns `workspaces::discover` under the home lock just before it writes the stub, and a legacy daemon that starts inside that interval reads the real file once. It reads the stub at its next call, because keys are re-read on every call. It writes only the old path, which nothing reads.
 - **The store moves to a fence a legacy writer cannot cross.**
-  - **Migration.** When `workspaces::discover` (§3a gate) finds every daemon capable, one daemon takes the home lock and migrates once. It writes `operator/app-keys.v2.json` (the keys, grants and consent data), fsyncs it, replaces `operator/app-keys.json` with an **empty valid store** plus a `migrated_to` field, and fsyncs the directory.
+  - **Migration.** When `workspaces::discover` (§3a gate) finds every daemon capable, one daemon takes the home lock and migrates once. It writes `operator/app-keys.v2.json` (the keys, grants and consent data), fsyncs it, replaces `operator/app-keys.json` with the stub, and fsyncs the directory. The stub is an empty valid store with **`"version": 1`**, the version a legacy `KeyStore::load` accepts, and `"migrated_to": "app-keys.v2.json"`. A legacy build refuses any other version with an error, and it ignores unknown fields, so it reads no keys and serves nothing. New daemons read `migrated_to`.
   - **A crash between the two writes** is recovered at the next `transact`: if the v2 file exists the store counts as migrated and the stub is written again.
   - **Legacy daemons.** One that starts after the migration, including after a rollback, reads an empty store, so no app authenticates through it. It can write only the old path, which no new daemon reads, so it cannot erase or restore a key, grant or epoch. A new daemon's `doctor` names it when a write to the old path is seen.
   - **Until the migration happens** (a legacy daemon is running) nothing changes and consent stays off, as today.
@@ -304,6 +303,7 @@ P1 changes `server.rs`'s handshake and `APP_ADMIN_METHODS`. U1 changes two gate 
    - A `last_used` write is not made twice within 60 seconds.
    - **Delayed legacy write.** With a registered daemon that does not report `lock_capability`, consent returns `consent_unavailable` and writes nothing. After the daemon reports the capability, the same flow succeeds. A delayed stale `save` by a capable daemon outside `transact` cannot be written, because `save` is private. The test greps for a direct call.
    - **Legacy start after a successful scan.** After the migration, start a legacy build from `main`: it sees an empty store and no app authenticates through it. Its writes to the old path change nothing in the v2 file. Repeat with a pending `pending_audit` entry: the new daemon publishes it once on its first call.
+   - A legacy build from `main` loads the stub without an error and finds no keys.
    - **Crash points.** Inject a crash before the temp file, after the temp file, after the rename, and after the directory fsync. A restart shows the whole old state or the whole new state. The nonce is used at most once, and no pending Allow restores a removed grant.
    - **First call after a crash.** After a crash with no write since, the first `pin` call reads one consistent file, and `pending_audit` is published exactly once.
    - **Migration crash.** A crash between the v2 write and the stub write recovers with the keys intact, and no key is lost or duplicated.
@@ -314,6 +314,7 @@ P1 changes `server.rs`'s handshake and `APP_ADMIN_METHODS`. U1 changes two gate 
 
    This amendment's code is part of 062 S13b.
 8. **Coordination.** §14 is 120-A1 (#1267). This is §15. Both PRs change the front-matter `amendments:` entry and the `.json` sidecar, so whichever merges second rebases. They share no text.
+9. **Edits to earlier text.** §13 item 6 says the `--auto` record lives "in `operator/app-keys.json`". It now reads "in the key store (`operator/app-keys.v2.json` after the migration)". Readers of the old file move to the v2 file or to `transact`: `app_requests.rs:355`, `app_update.rs:605` and `doctor.rs:1039`.
 
 **Decisions taken by the `architect` (v3.5), under the operator's standing words of 2026-12-16:** "choose the lower friction / higher capability options for any outstanding choices". No `approved_by` is written.
 
