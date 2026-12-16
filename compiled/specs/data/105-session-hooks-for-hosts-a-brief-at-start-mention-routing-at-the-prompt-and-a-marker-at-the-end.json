@@ -102,13 +102,13 @@
       "level": 2,
       "line": 158,
       "number": "14",
-      "title": "Amendment 105-A10 (PROPOSED, 2026-12-16): `record_finding` at the end of a task"
+      "title": "Amendment 105-A10 (approved by the operator, 2026-12-16: \"1261 and 1262 are approved\"): `record_finding` at the end of a task"
     }
   ],
   "schema_version": 1,
   "source": {
     "path": "specs/105-session-hooks-for-hosts-a-brief-at-start-mention-routing-at-the-prompt-and-a-marker-at-the-end.md",
-    "sha256": "96ec39287edabe80ddaef2eb35afb640a93a23aebd6bb96e8e41adc242c3a641"
+    "sha256": "057ae657aa229f21c50d11807fef594c4be9626edd1df4596efbb60c16b89c6b"
   },
   "source_status_at_hash": {
     "line": {
@@ -121,7 +121,7 @@
       },
       "text": "status: approved   # by the operator, 2026-11-13, in a host session (\"approve all your plans and suggestions and go\"). The approval was given to the plan this spec carries out (workstream 1, hooks opt-in, read-only at start, a summary and handoff at the end) BEFORE this text was written; the operator has not read the text. What goes beyond that plan is listed in §10."
     },
-    "sha256": "96ec39287edabe80ddaef2eb35afb640a93a23aebd6bb96e8e41adc242c3a641",
+    "sha256": "057ae657aa229f21c50d11807fef594c4be9626edd1df4596efbb60c16b89c6b",
     "word": "approved"
   },
   "spec": {

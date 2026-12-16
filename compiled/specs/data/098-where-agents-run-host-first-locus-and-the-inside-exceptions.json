@@ -318,13 +318,13 @@
       "level": 2,
       "line": 954,
       "number": "21",
-      "title": "Amendment 098-A2 (PROPOSED, 2026-12-16): a read-only role's one write"
+      "title": "Amendment 098-A2 (approved by the operator, 2026-12-16: \"1261 and 1262 are approved\"): a read-only role's one write"
     }
   ],
   "schema_version": 1,
   "source": {
     "path": "specs/098-where-agents-run-host-first-locus-and-the-inside-exceptions.md",
-    "sha256": "85e50a40f681d23617de7c34923f48c2079318d9bd215afee8d6fc8a06de8e78"
+    "sha256": "1137767043e14c92b1c3b1f88fca23a4350d9cd451a8d6de2a0aea1629a35e43"
   },
   "source_status_at_hash": {
     "line": {
@@ -337,7 +337,7 @@
       },
       "text": "status: approved   # by the operator, 2026-11-10 (\"approve spec 098\"): the text as written. OD-1 to OD-6 and OD-8 to OD-11 of section 14 take their recommendations. OD-7 (inside fetch) was decided by the operator the same day (\"7a yes, 7b off\"): 7a is approved, 7b is off and not built. A review with a completed red-team Round 2 (section 17) was not run before approval. The text takes effect when this pull request merges."
     },
-    "sha256": "85e50a40f681d23617de7c34923f48c2079318d9bd215afee8d6fc8a06de8e78",
+    "sha256": "1137767043e14c92b1c3b1f88fca23a4350d9cd451a8d6de2a0aea1629a35e43",
     "word": "approved"
   },
   "spec": {

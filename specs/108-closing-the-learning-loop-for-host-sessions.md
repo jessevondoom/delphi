@@ -131,6 +131,6 @@ A red-team review on 2026-11-13 (one critic, the author's own model family, so `
 | A5 | P2 | With no project, recall pooled every unregistered folder's sessions. | With no project, recall returns only sessions whose canonical working directory equals the caller's. |
 | A6 | P2 | The `summaries` zone also holds external pages the operator imported, which host search filters out by design. | M5 item 1 adds only entries that carry the kept marker of `delphi kb review keep`; the untrusted filter stays for everything else in the zone. |
 
-## 12. Amendment 108-A7 (PROPOSED, 2026-12-16): `record_finding` in the skill's call list
+## 12. Amendment 108-A7 (approved by the operator, 2026-12-16: "1261 and 1262 are approved"): `record_finding` in the skill's call list
 
-Add `record_finding` to the skill's call list. The finding is the path-forwardable record (spec 116 §5 item 7); `propose_note` and `record_session_summary` stay L0-staged. Not approved.
+Add `record_finding` to the skill's call list. The finding is the path-forwardable record (spec 116 §5 item 7); `propose_note` and `record_session_summary` stay L0-staged. Approved by the operator, 2026-12-16.
