@@ -171,7 +171,7 @@ K1 to K3 need nothing from specs 112 to 119. K4 needs 112 R6 (continue) and 117 
 8. (120-A2) Whether a mission can be deleted while its audit entry is pending, which the "mission gone" case assumes.
 9. (120-A2) Whether the numbering of `NNNNNN.jsonl` is claimed with `create_new`, and so is safe against two appenders.
 10. (120-A2) Whether `.save(` is the only spelling a source scan must catch.
-11. (120-A2) Whether an app-authenticated daemon-to-daemon call exists as a general call between two daemons of one home, or the hand-off needs a new small method.
+11. (120-A2) Whether an app-authenticated daemon-to-daemon call exists as a general call between two daemons of one home, or the hand-off needs a new small method. **Answered: none exists; block 1 needs none.**
 12. (120-A2) Whether a mission log whose daemon is not running can be read for the dedup check without taking `events/.lock`.
 13. (120-A2) Whether a legacy revoke in the gap between retirement and `mkdir` can ever succeed. After retirement the path is absent, so a legacy `load` finds no keys and the revoke finds nothing.
 14. (120-A2) A key paired through a legacy daemon during the millisecond gap of the cutover is dropped and must be paired again (the default, pending the operator, because it adds friction in a rare case). Should it instead become a pending pairing request?
@@ -278,7 +278,7 @@ P1 changes `server.rs`'s handshake and `APP_ADMIN_METHODS`. U1 changes two gate 
     **Cutover.** The retired path `operator/app-keys.json` becomes an empty **directory** (mode 0500). A legacy build cannot authenticate from a directory (`load` fails) and cannot write over one (`save`'s rename fails with `EISDIR`). It therefore serves no key and loses none, because the keys live in `app-keys.v2.json`. The cutover runs under the home lock, after the `workspaces::discover` gate, in this order:
       1. Rename `app-keys.json` to `app-keys.json.retired`. These bytes are the final legacy state. A legacy write acknowledged before this rename is in them. After it, the path is absent, so a legacy `load` finds no keys.
       2. Build `app-keys.v2.json` **from the `.retired` bytes** (merged with any v2-only data, which does not exist on a first migration). Write it with `cutover: "pending"`, fsync it and fsync the folder. It serves no authority.
-      3. `mkdir app-keys.json` (mode 0500), then fsync the folder. If it fails with `EEXIST`, a legacy save landed a file in the gap. **Never discard it.** Rename it to `app-keys.json.retired.N`, read its bytes, merge them as below, rewrite the pending v2 file, and retry. After five attempts, leave v2 `pending`, serve no authority and have `doctor` name the case. A retry later picks up from the same state.
+      3. `mkdir app-keys.json` (mode 0500), then fsync the folder. If it fails with `EEXIST`, a legacy save landed a file in the gap. **Never delete it before `done`; whether its contents count is decided by the merge rule.** Rename it to `app-keys.json.retired.N`, read its bytes, merge them as below, rewrite the pending v2 file, and retry. After five attempts, leave v2 `pending`, serve no authority and have `doctor` name the case. A retry later picks up from the same state.
 
          **A is the bytes retired at step 1. B is a file a legacy save landed afterwards (`.retired.N`).** A newer file is **not** newer authority, and an older one is not either. The merge is **revocation wins**:
          - **If B shares no key with A (or A is empty), B is not evidence of anything and is ignored:** A stands. **If B shares at least one key with A, B is a stale snapshot of A, and a key or grant survives only if both hold it** (revocation wins). Keys are compared by `public_key`, and grants by name.
@@ -429,7 +429,7 @@ P1 changes `server.rs`'s handshake and `APP_ADMIN_METHODS`. U1 changes two gate 
 
 **Decisions taken by the `architect` (v3.11), under the operator's standing words of 2026-12-16:** "choose the lower friction / higher capability options for any outstanding choices". No `approved_by` is written.
 
-1. Revocation wins on the `EEXIST` merge (a key or grant survives only if both snapshots hold it); a key only in the late file enters unapproved.
+1. Revocation wins on the `EEXIST` merge (a key or grant survives only if both snapshots hold it); a key only in the late file is dropped and must re-pair (see the drop rule).
 3. `keys-restore` is resumable from a recorded export file.
 4. `update_auto` is copied, never inferred.
 5. A checkpoint replaces the 64-entry window.
