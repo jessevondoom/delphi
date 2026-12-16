@@ -645,6 +645,12 @@ t_0018 (gemini-4-carbon-medium, 2026-12-14) returned `verdict: changes`. Each fi
 > - D3. `--review` keeps its §3.7 meaning and is not a gate. A7.5 no longer says a review can be declined. *Why:* There never was a prompt. A prompt would be new friction.
 > - D4. The host command is the only owner of the `connections` lock. *Why:* It needs no change to the host entry, so it works before #1268 merges.
 > - D5. If the plugin manifest is kept, removal of its dependent files stops. *Why:* A half-removed registered tree breaks the host, which is a worse loss than leaving files. This closes the open condition 3 of the PR decision block.
+>
+> Applied in v4.3 (2026-12-16, under the same words; none adds a step on the default path):
+> - V1. Digests travel in the child's environment, and an updater that ignores them is reported as not enforcing. *Why:* No new flag or argv change. Prevention where supported, and nothing blocked where not.
+> - V2. An approval with no digest gets the explicit version-only result. *Why:* It adds no friction and never claims more than it checked.
+> - V3. A displaced operator edit is kept until the operator moves it back, and `doctor` prints the `mv`. *Why:* No new command, and no edit is lost.
+> - V4. The tree-level decision means a stopped removal restores the whole tree. *Why:* It replaces the half-tree case with a clean state.
 
 ### A7.1 Found (code read at `47568308`)
 
@@ -679,6 +685,9 @@ t_0018 (gemini-4-carbon-medium, 2026-12-14) returned `verdict: changes`. Each fi
 | :-- | :-- | :-- |
 | Failure before the program rename (installed identity unchanged) | 1 | 1 |
 | Not newer (`--only-newer`) | 3 | 3 |
+| `--only-newer`, identical or older, nothing pending (no transaction) | 3 | 3 |
+| Identical program, follow-ups complete (`refresh-only`) | 0 | 0 |
+| Identical program, follow-up incomplete | 0, with the status lines | 4 |
 | Installed, follow-ups complete | 0 | 0 |
 | Installed, follow-up incomplete | 0, with the three status lines | 4 |
 | Recovery or rollback cannot complete, program new | 0, with the status lines | 4 |
@@ -728,7 +737,19 @@ Under the destination locks (A7.9):
    - the state `intent`.
 
    The managed-target binding (A7.7) is advanced with `in_flight_new` before step 5.
-5. **Commit.** Rename the program. This is the only commit. Publish the state `committed` by temporary file and rename. If a crash falls between the rename and the state publish, recovery decides by identity (installed sha256 equals the new identity), never by the state field. If the staged program's sha256 equals the installed one, there is nothing to replace. The program rename is skipped, the journal records `commit: skipped-identical`, `delphi.prev` is left alone, and the follow-ups run as for any commit. With `--only-newer` this case is exit 3. Otherwise it is exit 0.
+5. **Commit.** Rename the program. This is the only commit. Publish the state `committed` by temporary file and rename. If a crash falls between the rename and the state publish, recovery decides by identity (installed sha256 equals the new identity), never by the state field.
+
+   **Transaction kinds.** The journal records `kind`.
+   - **`replace`:** the program is replaced (steps 1–10 as written).
+   - **`refresh-only`:** the staged program is identical to the installed one, so there is nothing to replace, but follow-ups are still run (the §3.7 refresh, the UI, the app, the plugin step).
+
+   **A true skip is not a transaction.** With `--only-newer`, an identical or older installed program, and no journal pending, nothing is staged or journaled, and the exit is 3. A pending journal is resumed and is never a skip.
+
+   **A `refresh-only` transaction** has the intent journal, durable phases and the normal results of the matrix:
+   - follow-ups complete exit 0;
+   - follow-up incomplete exit 0, or 4 with the opt-in.
+
+   It does not touch `delphi.prev`. It does not promote a backup, and it does not replace the receipt: the receipt of the last `replace` stays as the rollback target. Completion deletes the journal only. `--rollback` after a `refresh-only` run restores from that earlier receipt, as before.
 6. **Follow-ups.** UI swap, app swap, workspace refresh (A7.8), plugin step. Each follow-up publishes its own state (`pending`, `applied`, `failed`) in the journal by temporary file and rename. A failed follow-up leaves the journal and the backups in place; the state is `committed-incomplete`.
 7. **Receipt.** When every follow-up is applied, write the receipt to a temporary file, fsync it, rename it to `install-receipt.json`, and fsync the directory. The receipt names, for each target, the kept backup path and its identity. For the program it also names the in-flight path.
    - **Promotion.** After the receipt is published, rename `delphi.prev.<runid>` over `delphi.prev` (atomic), and fsync the directory. The previous kept backup is replaced only here, after the new receipt exists.
@@ -764,6 +785,7 @@ Under the destination locks (A7.9):
 - **Old UI with new program** in a fixture; this test fails if the program needs the new UI.
 - **Recovery itself** killed and rerun.
 - Interruption on both sides of the commit boundary, for a differing program and for an identical one. A rerun of `install.sh` with the same tag.
+- `refresh-only` with a failing app swap exits per the matrix and keeps the earlier receipt. After it, `delphi.prev` and the rollback target are unchanged. A skip creates no journal. A pending journal with `--only-newer` is resumed.
 
 ### A7.6 (v4) `install.sh`
 
@@ -822,12 +844,14 @@ Readers never see a mixed pack.
 - **Removals.** A file removed in the new pack is absent from the new generation. Files outside generation directories that hosts read directly (projections at the fixed paths) are updated after the pointer switch, each by an atomic rename. A projection is removed only if its digest equals the digest the old generation recorded. A file the operator edited is kept and listed.
 - **Hosts that read the fixed files** can see a mixed set for the short time between the first and last rename. Each file is individually atomic and `doctor` reports pending projections. This is a stated limit, not a guarantee.
 - **Abort.** Before the pointer switch nothing needs restoring: the pointer is untouched and the new generation is an orphan. After the switch, an abort restores the pointer to the previous id with the same atomic rename. The `previous` field of the restored pointer is the id it held before the refresh, if that directory still exists, otherwise empty. An abort after the switch restores the pointer first, so readers get the complete previous snapshot at once. It then restores the projections as the journal records (the next bullet). Both steps are resumable.
-- **Projection progress is journaled.** For each projected file the journal records the path, the old identity (or absent), the new identity and a state. Recovery decides by identity. Abort recovery restores a projected file without overwriting a concurrent edit:
-  1. Rename the current file aside, into `<ws>/.delphi/aside/<run>/`.
-  2. Hash the renamed entry. If its identity equals the journal's new identity, place the old content with a no-replace rename.
-  3. If it does not equal it (the operator saved in between), put it back with a no-replace rename.
-  4. If the name is taken because the operator's editor created a new file, leave that new file in place and keep the aside copy.
-  5. Aside copies are kept until the transaction completes and are listed by `doctor`. Nothing is silently lost.
+- **Projection progress is journaled.** For each projected file the journal records the path, the old identity (or absent), the new identity and a state. Recovery decides by identity. **Every projected file write and removal, forward or abort, preserves a concurrent edit.** For a file expected at identity X:
+  1. Rename the current file into `<ws>/.delphi/aside/<run>/`.
+  2. Hash it. If it is X (or absent), place the new content (or leave the name absent, for a removal) with a no-replace rename.
+  3. If it is anything else, it is an operator edit. Put it back with a no-replace rename. If the name is taken because an editor already saved a new file, leave that file in place, do not place Delphi's content, and keep the aside copy.
+  4. Journal each file before the rename (`moving`) and after (`done`).
+  5. At completion, hash every aside copy again. A copy that is not X is an operator edit that changed after the rename (a writer that held it open).
+
+  **A displaced operator edit is not swept with the transaction.** Aside copies equal to X are removed at completion. Any other aside copy stays until the operator restores or removes it. `doctor` lists each with the one `mv` command that restores it. No Delphi command is added.
 
   A file that matches neither is kept and listed. The previous generation is kept until the transaction completes.
 - **Retention.** A generation is deleted only if it is neither current, nor previous, nor pinned (an exclusive non-blocking lock on `.pin` succeeds), and only after the transaction is complete. The previous generation is kept until then.
@@ -848,6 +872,7 @@ For each interruption, a reader loop checks that every snapshot it opens verifie
 - An interruption after each projection write, then abort recovery.
 - Recovery killed halfway.
 - An operator-edited file kept.
+- An editor save at the forward boundary: before the rename-aside, between the rename-aside and the placement, and through a descriptor held open across the rename. A removal in each of the same three cases. Aside copies persist past the transaction cleanup.
 
 ### A7.9 (v4) Locks
 
@@ -954,13 +979,13 @@ Narrowed ACs are marked.
 | Slice | Content | Hours |
 | :-- | :-- | --: |
 | S1 | Exit table, status lines; v4 matrix | 6 |
-| S2 | Journal, receipt, rollback, app swap recovery, old-UI verify; v4 single protocol, backups, journal states, resumable rollback; v4.2 scope in the journal, identical bytes, UI backup copy fsync (1 h) | 24 |
+| S2 | Journal, receipt, rollback, app swap recovery, old-UI verify; v4 single protocol, backups, journal states, resumable rollback; v4.2 scope in the journal, identical bytes, UI backup copy fsync (1 h); v4.3 the transaction kinds | 26 |
 | S3 | Lock library, shell delegation, child binding, waiting; v4 lock table and assertions; v4.2 `connections` ownership | 14 |
-| S4 | Workspace generations, readers, removals, recovery; v4 snapshot acquisition and projection journal; v4.2 aside restore | 19 |
+| S4 | Workspace generations, readers, removals, recovery; v4 snapshot acquisition and projection journal; v4.2 aside restore; v4.3 forward preservation | 22 |
 | S5 | `install.sh`: private staging, `--version` check, hand-off to `self-install --commit`, traps (exit 130 and 143), pass the program's exit code (3 h). The commit entry `self-install --commit`: runs A7.5 and takes the locks (4 h). | 7 |
 | S6 | Managed-target consent and binding; v4 binding reconciliation; v4.1 pre-amendment install fallback (A7.7 1b); v4.2 binding recheck | 10 |
-| S9 | Crash-injection harness and integration tests; v4.2 the new tests | 11 |
-| **Total** | | **91** |
+| S9 | Crash-injection harness and integration tests; v4.2 the new tests; v4.3 the tests | 13 |
+| **Total** | | **98** |
 
 ### A7.15 What it does not change
 
@@ -974,4 +999,4 @@ Narrowed ACs are marked.
 
 - **Alternative:** change only exit codes and print the failure lines (S1), and leave the rest.
 - **Why not:** it fixes the reporting, not the states. A failed follow-up would not resume (A7.5 step 6), the workspace retry would still be poisoned, and the link would still be refused.
-- **Cost:** S1 alone is 6 of the 91 hours and could ship first if the operator wants it.
+- **Cost:** S1 alone is 6 of the 98 hours and could ship first if the operator wants it.

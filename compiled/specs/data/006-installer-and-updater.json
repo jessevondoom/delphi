@@ -226,91 +226,91 @@
     },
     {
       "level": 3,
-      "line": 649,
+      "line": 655,
       "number": null,
       "title": "A7.1 Found (code read at `47568308`)"
     },
     {
       "level": 3,
-      "line": 670,
+      "line": 676,
       "number": null,
       "title": "A7.2 (v4) The invariant"
     },
     {
       "level": 3,
-      "line": 676,
+      "line": 682,
       "number": null,
       "title": "A7.3 (v4) Exit matrix (the only one)"
     },
     {
       "level": 3,
-      "line": 697,
+      "line": 706,
       "number": null,
       "title": "A7.4 The three status lines and the failure contract"
     },
     {
       "level": 3,
-      "line": 717,
+      "line": 726,
       "number": null,
       "title": "A7.5 (v4) Commit protocol"
     },
     {
       "level": 3,
-      "line": 768,
+      "line": 790,
       "number": null,
       "title": "A7.6 (v4) `install.sh`"
     },
     {
       "level": 3,
-      "line": 779,
+      "line": 801,
       "number": null,
       "title": "A7.7 (v4) Symlink and managed targets"
     },
     {
       "level": 3,
-      "line": 810,
+      "line": 832,
       "number": null,
       "title": "A7.8 (v4) Workspace refresh"
     },
     {
       "level": 3,
-      "line": 852,
+      "line": 877,
       "number": null,
       "title": "A7.9 (v4) Locks"
     },
     {
       "level": 3,
-      "line": 892,
+      "line": 917,
       "number": null,
       "title": "A7.10 Spec 074's amendment A1: host plugins and MCP servers (amends 074 §10.2 U1, §12.4)"
     },
     {
       "level": 3,
-      "line": 904,
+      "line": 929,
       "number": null,
       "title": "A7.11 (v2) Acceptance criteria"
     },
     {
       "level": 3,
-      "line": 940,
+      "line": 965,
       "number": null,
       "title": "A7.12 (v2) Tests"
     },
     {
       "level": 3,
-      "line": 952,
+      "line": 977,
       "number": null,
       "title": "A7.13 (v4) Slices (re-estimated)"
     },
     {
       "level": 3,
-      "line": 965,
+      "line": 990,
       "number": null,
       "title": "A7.15 What it does not change"
     },
     {
       "level": 3,
-      "line": 973,
+      "line": 998,
       "number": null,
       "title": "A7.16 Simpler alternative considered"
     }
@@ -318,7 +318,7 @@
   "schema_version": 1,
   "source": {
     "path": "specs/006-installer-and-updater.md",
-    "sha256": "8f3962bd87bb0111bb710bf1f84e02944b555b87df58bdc4837d5b9302f7f193"
+    "sha256": "f5981ebeabf93fad47b2a8b8bbd68e62302a2108db60faed653142277a2a2640"
   },
   "source_status_at_hash": {
     "line": {
@@ -331,7 +331,7 @@
       },
       "text": "status: approved   # by the operator, 2026-10-23, after Council 002; amendments 004-A1, 006-A1..A6 approved by the operator 2026-10-23 to 2026-10-25 and folded in"
     },
-    "sha256": "8f3962bd87bb0111bb710bf1f84e02944b555b87df58bdc4837d5b9302f7f193",
+    "sha256": "f5981ebeabf93fad47b2a8b8bbd68e62302a2108db60faed653142277a2a2640",
     "word": "approved"
   },
   "spec": {
