@@ -130,6 +130,9 @@ pub struct Written {
     /// The tier of the text (`specs/143` §2.2 item 5): the lowest tier of anything placed in the prompt, never above
     /// `internal_generated`. What is stored from the answer is stored at this tier.
     pub tier: Tier,
+    /// The provider's usage report, for a call through an API endpoint (`None` through the bridge): what a caller that counts
+    /// against a mission's budget records (`specs/058` §24.2 R4, the talk-only turn).
+    pub usage: Option<delphi_adapter::claude::Usage>,
 }
 
 /// What one credential has spent today through the bridge, against the daily cap (`specs/143` §2.3 item 6).
@@ -286,7 +289,7 @@ pub fn single_call_tier(inputs: Option<Tier>) -> Tier {
 
 /// Every call site of [`Engine::one_shot_raw`] and [`Engine::one_shot`], by file, with how many it has (`specs/143` §2.2 item 4):
 /// each carries the error on. `summary::tests::every_call_site_of_a_single_call_is_on_the_list` fails when the sources disagree.
-pub const CALL_SITES: [(&str, usize); 12] = [
+pub const CALL_SITES: [(&str, usize); 13] = [
     ("consolidate.rs", 1),
     ("decision_run.rs", 2),
     ("emergency_run.rs", 1),
@@ -299,6 +302,7 @@ pub const CALL_SITES: [(&str, usize); 12] = [
     ("research_host.rs", 3),
     ("source_summary.rs", 1),
     ("summary.rs", 2),
+    ("talk_only.rs", 1),
 ];
 
 impl Engine {
@@ -613,7 +617,7 @@ impl Engine {
         if text.trim().is_empty() {
             return Err(CallError::Empty.into());
         }
-        Ok(Written { text, endpoint_id: ep.id.clone(), model_id: key.model_id.clone(), tokens: answer.tokens, tier: single_call_tier(inputs) })
+        Ok(Written { text, endpoint_id: ep.id.clone(), model_id: key.model_id.clone(), tokens: answer.tokens, tier: single_call_tier(inputs), usage: None })
     }
 
     async fn single_call(&self, key: &delphi_adapter::config::PoolKey, ipr: &Ipr, max_tokens: u64, inputs: Option<Tier>) -> Result<Written, Stop> {
@@ -642,7 +646,7 @@ impl Engine {
         if text.trim().is_empty() {
             return Err(CallError::Empty.into());
         }
-        Ok(Written { text, endpoint_id: ep.id.clone(), model_id: key.model_id.clone(), tokens: reported.unwrap_or(0), tier: single_call_tier(inputs) })
+        Ok(Written { text, endpoint_id: ep.id.clone(), model_id: key.model_id.clone(), tokens: reported.unwrap_or(0), tier: single_call_tier(inputs), usage: Some(done.usage.clone()) })
     }
 }
 
