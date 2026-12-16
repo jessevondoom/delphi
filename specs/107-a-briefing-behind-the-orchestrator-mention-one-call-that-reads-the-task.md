@@ -800,7 +800,7 @@ Two cross-family red-team reads of the draft (PR #1154, head `e4309e3d`), 2026-1
   4. The trailer is the receipt.
   5. An ambiguous recovery blocks and never re-arms.
 
-1. **Gate.** The duty is inactive until GOVERNANCE.md §1.4 carries the bound-commit exception (PR #1269, merged separately by the operator) and the D4 checks are merged, and the operator has an authorization entry point (§12.2 item 3). Without one the duty stays off, and the operator's own session commits. The `spec_commit` row (§12.5) stays compiled but inert until D4 flips `SPEC_COMMIT_ENABLED`. Until then `builder` never edits `specs/**`.
+1. **Gate.** The duty is inactive until GOVERNANCE.md carries the bound-commit exception (§1.4, with its conditions after the §2 table; PR #1269, merged separately by the operator) and the D4 checks are merged, and the operator has an authorization entry point (§12.2 item 3). Without one the duty stays off, and the operator's own session commits. The `spec_commit` row (§12.5) stays compiled but inert until D4 flips `SPEC_COMMIT_ENABLED`. Until then `builder` never edits `specs/**`.
 2. **The architect binding.**
    - A new host method, `request_spec_text`, runs a real `architect` completion in the daemon through the existing harness, and records its output as a `spec_binding`. It takes the target path, the base ref and the task, and checks the amendment number with `specs_list`.
    - **Authentication.** The daemon signs the full canonical record with an HMAC key kept in `$DELPHI_HOME` where no seat can read it. The record covers the id, session and mission, task, repository, path, base commit and blob, amendment number, body sha256, `prior_digest`, the seat run id, prompt hash and model. `answered_by` and `signature` display lines are never accepted. A host-supplied record is rejected.
@@ -1064,7 +1064,7 @@ v6 adds about 12 h to D4 (30 → 42 h): the authorization act split into the app
 
 ### 12.9 Authority
 
-`route` and the manifest text are advice. The host's own permissions bind every worker. The builder's bound commit adds no write path (`@worktree/**` already covers `specs/**`) and lifts only the manifest's own rule against editing specs, under the charter exception of §1.4 once it is merged, and the checks of §12.2. The orchestrator's write globs are unchanged, so §12.4 narrows behaviour by rule, not by path.
+`route` and the manifest text are advice. The host's own permissions bind every worker. The builder's bound commit adds no write path (`@worktree/**` already covers `specs/**`) and lifts only the manifest's own rule against editing specs, under the charter exception of §1.4 (its conditions after the §2 table) once it is merged, and the checks of §12.2. The orchestrator's write globs are unchanged, so §12.4 narrows behaviour by rule, not by path.
 
 ### 12.10 Retired role on the roster (follow-through of 001-A5)
 
