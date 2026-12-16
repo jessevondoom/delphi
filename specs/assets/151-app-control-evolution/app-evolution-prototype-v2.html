@@ -718,6 +718,32 @@
       border-radius: 7px; padding: 5px 9px; color: var(--text); font-family: var(--mono);
       font-size: 12.5px; width: 96px; outline: none;
     }
+    .field-text {
+      background: var(--field-bg); border: 1px solid var(--field-border); box-shadow: var(--field-shadow);
+      border-radius: 7px; padding: 6px 10px; color: var(--text); font-family: var(--mono);
+      font-size: 12.5px; outline: none; min-width: 0;
+    }
+    .field-text:focus, .field-num:focus { border-color: var(--accent); }
+    .cfg-sec {
+      background: var(--panel); border: 1px solid var(--line); border-radius: 10px;
+      margin-bottom: 10px; overflow: hidden;
+    }
+    .cfg-sec-head {
+      display: flex; align-items: center; justify-content: space-between; gap: 10px;
+      padding: 10px 14px; background: var(--hover); border-bottom: 1px solid var(--line);
+      cursor: pointer; user-select: none;
+    }
+    .cfg-sec.collapsed .cfg-sec-head { border-bottom: none; }
+    .cfg-sec.collapsed .cfg-sec-body { display: none; }
+    .cfg-row {
+      display: grid; grid-template-columns: minmax(210px, 1.2fr) minmax(180px, 1.4fr) auto;
+      gap: 10px 14px; align-items: center; padding: 9px 14px;
+      border-bottom: 1px solid var(--line); font-size: 12.5px;
+    }
+    .cfg-row:last-child { border-bottom: none; }
+    .cfg-key { font-family: var(--mono); font-size: 12px; color: var(--text); word-break: break-word; }
+    .cfg-desc { font-size: 12px; color: var(--muted); }
+    .cfg-actions { display: flex; align-items: center; gap: 6px; justify-content: flex-end; flex-wrap: wrap; }
     .skill-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
     .skill-card {
       background: var(--panel); border: 1px solid var(--line); border-radius: 9px; padding: 12px 14px;
@@ -1715,111 +1741,282 @@ if (/@([a-z0-9_-]*)$/i.test(input)) openMentionMenu();</code></pre>
           <div class="view-head">
             <div>
               <div class="view-title">Settings</div>
-              <div class="view-sub">Edit and ratify in place · Charter edits open a draft pull request</div>
+              <div class="view-sub">Ratified settings (◆) preview in red with a 500 ms guard · Charter edits open a draft pull request</div>
             </div>
             <div class="segmented" id="settings-tabs-seg">
               <button class="seg-btn active" data-stab="stab-connectors">Connectors &amp; CLIs</button>
-              <button class="seg-btn" data-stab="stab-routing">Routing &amp; Policy</button>
-              <button class="seg-btn" data-stab="stab-charter">Charter &amp; Authority</button>
-              <button class="seg-btn" data-stab="stab-workspace">Appearance</button>
+              <button class="seg-btn" data-stab="stab-routing">Routing &amp; Quotas</button>
+              <button class="seg-btn" data-stab="stab-workspace">Workspace &amp; Appearance</button>
+              <button class="seg-btn" data-stab="stab-config">config.toml</button>
+              <button class="seg-btn" data-stab="stab-charter">Terminal-Only &amp; Charter</button>
             </div>
           </div>
           <div class="scroll-col">
-            <!-- Tab 1: Connectors & CLIs + Terminal-only grants/pairing -->
-            <div class="narrow-col settings-tab active" id="stab-connectors" style="max-width:920px;">
+            <!-- Shared Red Ratify Preview Drawer (stays in current tab — no jarring tab jump) -->
+            <div class="narrow-col" style="max-width:940px;">
+              <div class="card" id="ratify-preview-card" style="display:none;margin-bottom:14px;">
+                <div class="red-banner">◆ Ratified setting preview · Every setting preview is Red · No auto-focus · 500 ms Apply guard</div>
+                <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:8px;">
+                  <input class="field-text" id="ratify-target-input" type="text" placeholder="e.g. exec.sandbox, library.pages.per_day, routing.max_cost_class" style="flex:1;min-width:220px;" />
+                  <input class="field-text" id="ratify-value-input" type="text" placeholder='Proposed TOML value (e.g. "prefer", 25, true)' style="flex:1;min-width:180px;" />
+                  <button class="btn danger sm" id="ratify-run-preview-btn">Preview (Red)</button>
+                </div>
+                <div class="rel-time" id="ratify-status-line">Enter any ratified dotted key and proposed TOML value. Secrets are masked with no Apply.</div>
+                <div class="diff-box" id="ratify-diff-box" style="display:none;"></div>
+                <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;margin-top:8px;">
+                  <span class="rel-time" id="ratify-guard-note"></span>
+                  <div style="display:flex;gap:8px;">
+                    <button class="btn sm" id="ratify-cancel-btn">Close</button>
+                    <button class="btn danger sm" id="ratify-apply-btn" style="display:none;" disabled>Apply</button>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Tab 1: Connectors & CLIs (active) -->
+            <div class="narrow-col settings-tab active" id="stab-connectors" style="max-width:940px;">
               <table class="cap-table">
                 <thead>
-                  <tr><th>CLI / Endpoint</th><th>Host</th><th>Seat</th><th>Bridged</th><th>Status</th></tr>
+                  <tr><th>CLI / Endpoint</th><th>Host</th><th>Seat</th><th>Bridged</th><th>Quota source ◆</th><th>Status</th></tr>
                 </thead>
                 <tbody>
-                  <tr><td><strong>claude</strong></td><td>✓</td><td>✓</td><td>✓</td><td><span class="tag green">Connected</span></td></tr>
-                  <tr><td><strong>agy</strong></td><td>✓</td><td>✓</td><td>—</td><td><span class="tag green">Connected</span></td></tr>
-                  <tr><td><strong>codex</strong></td><td>✓</td><td>✓</td><td>—</td><td><span class="tag">Detected</span></td></tr>
-                  <tr><td><strong>gemini-api</strong></td><td>—</td><td>✓</td><td>✓</td><td><span class="tag green">Healthy</span></td></tr>
+                  <tr>
+                    <td><strong>claude</strong></td><td>✓</td><td>✓</td><td>✓</td>
+                    <td><button class="btn sm" data-ratify-open="harness.claude.quota_source" data-ratify-val='"oauth"'>Edit <code>quota_source</code> ◆</button></td>
+                    <td><span class="tag green">Connected</span></td>
+                  </tr>
+                  <tr>
+                    <td><strong>agy</strong></td><td>✓</td><td>✓</td><td>—</td>
+                    <td><span class="rel-time">—</span></td>
+                    <td><span class="tag green">Connected</span></td>
+                  </tr>
+                  <tr>
+                    <td><strong>codex</strong></td><td>✓</td><td>✓</td><td>—</td>
+                    <td><span class="rel-time">—</span></td>
+                    <td><span class="tag">Detected</span></td>
+                  </tr>
+                  <tr>
+                    <td><strong>copilot</strong></td><td>✓</td><td>✓</td><td>✓</td>
+                    <td><button class="btn sm" data-ratify-open="harness.copilot.quota_source" data-ratify-val='"gh"'>Edit <code>quota_source</code> ◆</button></td>
+                    <td><span class="tag green">Connected</span></td>
+                  </tr>
+                  <tr>
+                    <td><strong>gemini-api</strong></td><td>—</td><td>✓</td><td>✓</td>
+                    <td><span class="rel-time">—</span></td>
+                    <td><span class="tag green">Healthy</span></td>
+                  </tr>
                 </tbody>
               </table>
+
+              <div class="card" style="margin-bottom:14px;">
+                <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+                  <div style="font-size:13.5px;font-weight:600;">MCP Connectors <code>[connectors.&lt;name&gt;.*]</code> ◆</div>
+                  <span class="rel-time">Connector list not wired yet</span>
+                </div>
+                <div class="rel-time" style="margin-bottom:10px;">
+                  Enter a connector name and field to preview a ratified change in place.
+                </div>
+                <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+                  <input class="field-text" id="conn-name-input" type="text" value="github" placeholder="connector name" style="width:130px;" />
+                  <select class="field-text" id="conn-field-select" style="width:170px;">
+                    <option value="url">url</option>
+                    <option value="hosts">hosts</option>
+                    <option value="roles">roles</option>
+                    <option value="first_use">first_use</option>
+                    <option value="calls_per_minute">calls_per_minute</option>
+                    <option value="max_arg_chars">max_arg_chars</option>
+                    <option value="max_result_chars">max_result_chars</option>
+                    <option value="transport">transport</option>
+                    <option value="login">login</option>
+                    <option value="account">account</option>
+                    <option value="identity">identity</option>
+                  </select>
+                  <input class="field-text" id="conn-val-input" type="text" value='"https://api.github.com/mcp"' placeholder="proposed TOML value" style="flex:1;min-width:180px;" />
+                  <button class="btn danger sm" id="conn-preview-btn">Preview (Red) ◆</button>
+                </div>
+              </div>
+
               <div class="card">
-                <div style="font-size:11px;font-weight:600;letter-spacing:0.06em;color:var(--dim);margin-bottom:8px;">GRANTS &amp; PAIRING (TERMINAL ONLY)</div>
+                <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+                  <div style="font-size:13.5px;font-weight:600;">Web Search Providers <code>[search]</code> ◆</div>
+                  <span class="tag red">◆ Ratified</span>
+                </div>
+                <div class="kv">
+                  <span><code>search.providers</code> ◆</span>
+                  <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+                    <span class="rel-time">Fallback order (e.g. <code>["parallel", "brave"]</code>)</span>
+                    <button class="btn sm" data-ratify-open="search.providers" data-ratify-val='["parallel", "brave"]'>Edit ◆</button>
+                  </div>
+                  <span><code>search.&lt;engine&gt;.credential</code> ◆</span>
+                  <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+                    <span class="rel-time">Key reference (<code>keychain:…</code> or <code>env:…</code>)</span>
+                    <button class="btn sm" data-ratify-open="search.brave.credential" data-ratify-val='"keychain:brave-api"'>Edit ◆</button>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Tab 2: Routing & Quotas -->
+            <div class="narrow-col settings-tab" id="stab-routing" style="max-width:940px;">
+              <div class="card" style="margin-bottom:14px;">
+                <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
+                  <div style="font-size:13.5px;font-weight:600;">Ratified Routing, Seats &amp; Bridge Quotas (◆)</div>
+                  <span class="tag red">◆ Red preview</span>
+                </div>
+                <div class="kv">
+                  <span><code>routing.max_cost_class</code> ◆</span>
+                  <div class="segmented" id="cfg-cost-seg">
+                    <button class="seg-btn" data-ratify-key="routing.max_cost_class" data-ratify-val='"low"'>low</button>
+                    <button class="seg-btn active" data-ratify-key="routing.max_cost_class" data-ratify-val='"standard"'>standard</button>
+                    <button class="seg-btn" data-ratify-key="routing.max_cost_class" data-ratify-val='"premium"'>premium</button>
+                  </div>
+                  <span><code>seats.spread</code> ◆</span>
+                  <div class="segmented" id="cfg-spread-seg">
+                    <button class="seg-btn active" data-ratify-key="seats.spread" data-ratify-val='"all"'>all</button>
+                    <button class="seg-btn" data-ratify-key="seats.spread" data-ratify-val='"two"'>two</button>
+                  </div>
+                  <span><code>bridge.limits.daily_calls</code> ◆</span>
+                  <div style="display:flex;align-items:center;gap:8px;">
+                    <input class="field-num" id="cfg-bridge-calls" type="number" min="1" value="100" />
+                    <button class="btn sm" data-ratify-input="bridge.limits.daily_calls" data-input-id="cfg-bridge-calls">Preview ◆</button>
+                  </div>
+                  <span><code>bridge.limits.daily_tokens</code> ◆</span>
+                  <div style="display:flex;align-items:center;gap:8px;">
+                    <input class="field-num" id="cfg-bridge-tokens" type="number" min="1" step="10000" value="1000000" style="width:124px;" />
+                    <button class="btn sm" data-ratify-input="bridge.limits.daily_tokens" data-input-id="cfg-bridge-tokens">Preview ◆</button>
+                  </div>
+                  <span><code>bridge.jobs.pages</code> ◆</span>
+                  <div class="segmented" id="cfg-bridge-pages-seg">
+                    <button class="seg-btn" data-ratify-key="bridge.jobs.pages" data-ratify-val='"auto"'>auto</button>
+                    <button class="seg-btn active" data-ratify-key="bridge.jobs.pages" data-ratify-val='"manual"'>manual</button>
+                    <button class="seg-btn" data-ratify-key="bridge.jobs.pages" data-ratify-val='"off"'>off</button>
+                  </div>
+                </div>
+              </div>
+
+              <div class="card">
+                <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
+                  <div style="font-size:13.5px;font-weight:600;">Budgets, Live Routing &amp; Usage Meters</div>
+                  <span class="rel-time">Read-only or set in config.toml</span>
+                </div>
+                <div class="kv">
+                  <span>Council token ceiling</span>
+                  <div><span class="tag green">400,000 tokens</span> <span class="rel-time">Read-only here · edit in config.toml</span></div>
+                  <span>Quota meters (<code>oauth</code> / <code>gh</code> &amp; bridge)</span>
+                  <div><span class="tag">Not wired yet</span></div>
+                  <span><code>routing.assignment</code></span>
+                  <div><span class="rel-time">Set in <code>config.toml</code> (<code>static</code> | <code>discovered</code>)</span></div>
+                  <span><code>routing.enable_dynamic_scaling</code></span>
+                  <div><span class="rel-time">Set in <code>config.toml</code></span></div>
+                  <span><code>routing.cross_provider_builder_critic</code></span>
+                  <div><span class="rel-time">Set in <code>config.toml</code></span></div>
+                  <span><code>routing.single_call_harness</code></span>
+                  <div><span class="rel-time">Set in <code>config.toml</code></span></div>
+                  <span><code>routing.emergency_endpoint</code></span>
+                  <div><span class="rel-time">Set in <code>config.toml</code></span></div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Tab 3: Workspace & Appearance (window-only + local/settings.toml + [theme]/[privacy]) -->
+            <div class="narrow-col settings-tab" id="stab-workspace" style="max-width:940px;">
+              <div class="card" style="margin-bottom:14px;">
+                <div style="font-size:13.5px;font-weight:600;margin-bottom:10px;">Window Preferences &amp; Local Overrides</div>
+                <div class="kv">
+                  <span>Appearance <span class="rel-time">(window-only)</span></span>
+                  <div class="segmented" id="settings-theme-seg">
+                    <button class="seg-btn active" data-theme-pick="dark">Dark</button>
+                    <button class="seg-btn" data-theme-pick="light">Light</button>
+                  </div>
+                  <span>Reduce motion <span class="rel-time">(local)</span></span>
+                  <div class="segmented" id="settings-motion-seg">
+                    <button class="seg-btn active" data-motion-pick="false">Off</button>
+                    <button class="seg-btn" data-motion-pick="true">On</button>
+                  </div>
+                  <span>Pace <span class="rel-time">(narrow to frugal only)</span></span>
+                  <div class="segmented" id="settings-pace-seg">
+                    <button class="seg-btn" data-pace-pick="sprint" disabled title="Widening pace is terminal-only">sprint (terminal)</button>
+                    <button class="seg-btn active" data-pace-pick="balanced">balanced</button>
+                    <button class="seg-btn" data-pace-pick="frugal">frugal</button>
+                  </div>
+                </div>
+              </div>
+
+              <div class="card">
+                <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
+                  <div style="font-size:13.5px;font-weight:600;">Workspace Theme &amp; Default Mode</div>
+                  <span class="rel-time">Set in config.toml</span>
+                </div>
+                <div class="kv">
+                  <span><code>theme.name</code></span>
+                  <div class="rel-time"><code>greek</code> | <code>ponies</code> | <code>adventure</code> (display names &amp; voice)</div>
+                  <span><code>theme.persona</code></span>
+                  <div class="rel-time"><code>off</code> | <code>core</code> | <code>theme</code></div>
+                  <span><code>privacy.default_mode</code></span>
+                  <div class="rel-time"><code>orchestrator</code> | <code>council</code></div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Tab 4: config.toml (lean, non-duplicated critical sections + Propose Ratified Changes) -->
+            <div class="narrow-col settings-tab" id="stab-config" style="max-width:940px;">
+              <div class="card" style="margin-bottom:12px;">
+                <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:8px;">
+                  <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+                    <input class="field-text" id="cfg-search-input" type="text" placeholder="Filter sections or keys…" style="width:220px;" />
+                    <div style="display:flex;gap:4px;flex-wrap:wrap;" id="cfg-authority-pills">
+                      <button class="pill active" data-cfg-filter="all">All</button>
+                      <button class="pill" data-cfg-filter="ratified">Ratified ◆</button>
+                      <button class="pill" data-cfg-filter="live">Config-file only</button>
+                    </div>
+                  </div>
+                  <button class="btn primary sm" id="propose-ratified-btn">Propose Ratified Changes (◆)</button>
+                </div>
+                <div class="rel-time">
+                  Core workspace sections in <code>config.toml</code> order (items managed in other tabs are omitted here). Use <strong>Propose Ratified Changes (◆)</strong> to preview any ratified key, including advanced <code>daemon.*</code>, <code>update.*</code>, or <code>harness.*</code> keys.
+                </div>
+              </div>
+
+              <div id="cfg-sections-list"></div>
+            </div>
+
+            <!-- Tab 5: Terminal-Only & Charter -->
+            <div class="narrow-col settings-tab" id="stab-charter" style="max-width:940px;">
+              <div class="card" style="margin-bottom:14px;">
+                <div style="font-size:13.5px;font-weight:600;margin-bottom:8px;">Terminal-Only by Design (Never Edited in App)</div>
                 <div style="display:flex;flex-direction:column;gap:8px;font-size:12.5px;">
                   <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;">
-                    <code>delphi pair --client app</code>
+                    <span><strong>Pairing:</strong> <code>delphi pair --client app</code></span>
                     <button class="btn sm" data-copy-cmd="delphi pair --client app">Copy</button>
                   </div>
                   <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;">
-                    <code>delphi grant app --scope control</code>
-                    <button class="btn sm" data-copy-cmd="delphi grant app --scope control">Copy</button>
+                    <span><strong>Ratify grant:</strong> <code>delphi app grant &lt;name&gt; ratify</code></span>
+                    <button class="btn sm" data-copy-cmd="delphi app grant <name> ratify">Copy</button>
                   </div>
+                  <div class="rel-time">• <strong>Secrets</strong> (<code>auth.&lt;name&gt;.client_secret</code>, <code>*_key</code>, <code>*_token</code>, <code>*_secret</code>, <code>*_password</code>): masked, no Apply.</div>
+                  <div class="rel-time">• <strong>Lists of tables &amp; whole blocks</strong> (<code>[[endpoints]]</code>, <code>[[hooks.observe]]</code>, <code>[[hooks.deny]]</code>, inline tables).</div>
+                  <div class="rel-time">• <strong>Safety &amp; install gates</strong>: per-role default tiers, widening <code>pace</code>, enabling <code>history</code> or <code>session_hooks</code>, and <code>operator/config.toml</code> logging.</div>
                 </div>
               </div>
-            </div>
 
-            <!-- Tab 2: Routing & Policy (Edit and ratify in place) -->
-            <div class="narrow-col settings-tab" id="stab-routing" style="max-width:920px;">
               <div class="card" style="margin-bottom:14px;">
+                <div style="font-size:13.5px;font-weight:600;margin-bottom:10px;">Charter &amp; Governance (Opens Draft PR)</div>
                 <div class="kv">
-                  <span>Assignment mode</span>
-                  <div class="segmented" id="cfg-assign-seg">
-                    <button class="seg-btn active" data-cfg-key="assignment" data-cfg-val="static">static</button>
-                    <button class="seg-btn" data-cfg-key="assignment" data-cfg-val="discovered">discovered</button>
-                  </div>
-                  <span>Mission budget (USD)</span>
-                  <div><input class="field-num" id="cfg-usd-input" type="number" step="0.5" value="5.0" /></div>
-                </div>
-              </div>
-              <div class="card" id="routing-diff-card" style="display:none;">
-                <div style="font-size:13px;font-weight:600;margin-bottom:4px;">Daemon diff preview</div>
-                <div class="rel-time" id="routing-effect-line">What changes if you apply this: updates [routing] in config.toml.</div>
-                <div class="diff-box" id="routing-diff-box"></div>
-                <div style="display:flex;gap:8px;justify-content:flex-end;">
-                  <button class="btn sm" id="routing-discard-btn">Discard</button>
-                  <button class="btn primary sm" id="routing-apply-btn">Apply</button>
-                </div>
-              </div>
-            </div>
-
-            <!-- Tab 3: Charter & Authority-widening (Delta 25: 500 ms guard, no extra dialog, Red banner) -->
-            <div class="narrow-col settings-tab" id="stab-charter" style="max-width:920px;">
-              <div class="card" style="margin-bottom:14px;">
-                <div style="font-size:13.5px;font-weight:600;margin-bottom:10px;">Authority-widening &amp; Charter keys</div>
-                <div class="kv">
-                  <span>Harness sandbox</span>
-                  <div class="segmented" id="cfg-sandbox-seg">
-                    <button class="seg-btn active" data-widen="sandbox" data-val="strict">strict (default)</button>
-                    <button class="seg-btn" data-widen="sandbox" data-val="network-allow">allow-network (widens)</button>
-                  </div>
-                  <span>GOVERNANCE.md §5.4</span>
+                  <span><code>GOVERNANCE.md §5.4</code></span>
                   <button class="btn sm" id="edit-charter-btn">Edit charter rule</button>
                 </div>
               </div>
 
               <div class="card" id="widen-diff-card" style="display:none;">
-                <div class="red-banner">Widens what agents can reach</div>
+                <div class="red-banner">Charter edit · Opens a draft pull request</div>
                 <div style="font-size:13px;font-weight:600;margin-bottom:4px;" id="widen-title">Full unshortened diff</div>
-                <div class="rel-time" id="widen-effect">What changes if you apply this: widens harness reach; single click applies with 500 ms guard (no extra dialog).</div>
+                <div class="rel-time" id="widen-effect">Single click applies with 500 ms guard (no extra dialog).</div>
                 <div class="diff-box" id="widen-diff-box"></div>
                 <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;">
                   <span class="rel-time" id="charter-pr-note"></span>
                   <div style="display:flex;gap:8px;">
                     <button class="btn sm" id="widen-cancel-btn">Cancel</button>
                     <button class="btn danger sm" id="widen-apply-btn">Apply</button>
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            <!-- Tab 4: Appearance -->
-            <div class="narrow-col settings-tab" id="stab-workspace" style="max-width:920px;">
-              <div class="card">
-                <div class="kv">
-                  <span>Appearance</span>
-                  <div class="segmented" id="settings-theme-seg">
-                    <button class="seg-btn active" data-theme-pick="dark">Dark</button>
-                    <button class="seg-btn" data-theme-pick="light">Light</button>
-                  </div>
-                  <span>Reduce motion</span>
-                  <div class="segmented" id="settings-motion-seg">
-                    <button class="seg-btn active" data-motion-pick="false">Off</button>
-                    <button class="seg-btn" data-motion-pick="true">On</button>
                   </div>
                 </div>
               </div>
@@ -2909,26 +3106,240 @@ if (/@([a-z0-9_-]*)$/i.test(input)) openMentionMenu();</code></pre>
       });
       openTeamSub('tsub-overview');
 
-      // SETTINGS (Delta 25)
-      bindSegmented('settings-tabs-seg', (btn) => {
-        document.querySelectorAll('.settings-tab').forEach(t => t.classList.toggle('active', t.id === btn.dataset.stab));
-      });
+      // SETTINGS (revised from 2026-12-15 settings-inventory.md)
+      function openSettingsTab(tabId) {
+        document.querySelectorAll('#settings-tabs-seg .seg-btn').forEach(b => b.classList.toggle('active', b.dataset.stab === tabId));
+        document.querySelectorAll('.settings-tab').forEach(t => t.classList.toggle('active', t.id === tabId));
+      }
+      bindSegmented('settings-tabs-seg', (btn) => openSettingsTab(btn.dataset.stab));
       bindSegmented('settings-theme-seg', (btn) => setTheme(btn.dataset.themePick));
       bindSegmented('settings-motion-seg', (btn) => setReduceMotion(btn.dataset.motionPick === 'true'));
+      bindSegmented('settings-pace-seg', () => {});
 
-      // Routing diff in place
-      function showRoutingDiff(lineDel, lineAdd) {
-        document.getElementById('routing-diff-card').style.display = 'block';
-        document.getElementById('routing-diff-box').innerHTML = `<span class="diff-del">- ${lineDel}</span>\n<span class="diff-add">+ ${lineAdd}</span>`;
+      const CONFIG_SECTIONS = [
+        {
+          id: 'workspace', title: '[workspace]', badge: 'Config-file only', badgeClass: 'amber',
+          rows: [
+            { key: 'workspace.untrusted_paths', auth: 'live', desc: 'Globs whose tracked files are treated as untrusted' },
+            { key: 'workspace.isolated', auth: 'live', desc: 'Keep all notes and artifacts inside this workspace only' },
+          ]
+        },
+        {
+          id: 'agents', title: '[agents]', badge: 'Config-file only', badgeClass: 'amber',
+          rows: [
+            { key: 'agents.interactive', auth: 'live', desc: 'Roles you can @ directly at session start' },
+            { key: 'agents.forbidden', auth: 'live', desc: 'Quarantined roles' },
+            { key: 'agents.fleet', auth: 'live', desc: 'Fleet visibility for the orchestrator (all | interactive)' },
+          ]
+        },
+        {
+          id: 'exec', title: '[exec] ◆', badge: 'Ratified · Red preview', badgeClass: 'red',
+          rows: [
+            { key: 'exec.sandbox', auth: 'ratified', desc: 'Command sandbox mode: off | prefer | required', sample: '"prefer"' },
+            { key: 'exec.shell', auth: 'ratified', desc: 'Offer the full shell tool (boolean)', sample: 'true' },
+            { key: 'exec.allow / exec.deny / exec.hard', auth: 'ratified', desc: 'Command & shell-line approval/denial patterns', sample: '["cargo test"]' },
+            { key: 'exec.test_command / exec.check_command', auth: 'ratified', desc: 'Merge gate test & check argv', sample: '["cargo", "test", "--workspace"]' },
+          ]
+        },
+        {
+          id: 'library', title: '[library] ◆', badge: 'Ratified · Red preview', badgeClass: 'red',
+          rows: [
+            { key: 'library.acquire.enabled', auth: 'ratified', desc: 'Daily background acquisition job', sample: 'true' },
+            { key: 'library.unknown_licence', auth: 'ratified', desc: 'Handling for unknown-licence pages (pointer | excerpts | private_text | local_text)', sample: '"excerpts"' },
+            { key: 'library.private_to_models', auth: 'ratified', desc: 'Allow same-family models to read private entries (deny | allow)', sample: '"deny"' },
+            { key: 'library.pages.enabled / library.pages.external', auth: 'ratified', desc: 'Generated topic pages & web search mode (ask | off | on)', sample: '"ask"' },
+          ]
+        },
+        {
+          id: 'access-auth', title: '[access] & [auth.*] ◆', badge: 'Ratified · Red preview', badgeClass: 'red',
+          rows: [
+            { key: 'access.order.<family>', auth: 'ratified', desc: 'Endpoint preference order per model family', sample: '["primary"]' },
+            { key: 'access.allowed_endpoints', auth: 'ratified', desc: 'Endpoints allowed in this workspace', sample: '["claude", "gemini"]' },
+            { key: 'access.standing_foreign_tokens', auth: 'ratified', desc: '24h token allowance for read-only foreign seats', sample: '50000' },
+            { key: 'auth.<name>.flow / client_id / scopes', auth: 'ratified', desc: 'OIDC / OAuth flow settings (secrets stay in terminal)', sample: '"loopback_pkce"' },
+          ]
+        },
+        {
+          id: 'grades-relay', title: '[grades] & [relay] ◆', badge: 'Ratified · Red preview', badgeClass: 'red',
+          rows: [
+            { key: 'grades.<role>', auth: 'ratified', desc: 'Promote or nerf a role (-2 to 2)', sample: '1' },
+            { key: 'relay.channel / detail / step_up', auth: 'ratified', desc: 'Away-mode relay channel (email | telegram), detail & step-up auth', sample: '"summary"' },
+          ]
+        }
+      ];
+
+      let cfgFilter = 'all';
+      let cfgQuery = '';
+      const collapsedSections = new Set();
+
+      function renderConfigSections() {
+        const host = document.getElementById('cfg-sections-list');
+        if (!host) return;
+        const q = cfgQuery.trim().toLowerCase();
+        const html = CONFIG_SECTIONS.map(sec => {
+          const matchingRows = sec.rows.filter(r => {
+            const filterOk = cfgFilter === 'all' || r.auth === cfgFilter;
+            const queryOk = !q || sec.title.toLowerCase().includes(q) || r.key.toLowerCase().includes(q) || r.desc.toLowerCase().includes(q);
+            return filterOk && queryOk;
+          });
+          if (!matchingRows.length) return '';
+          const isCollapsed = !q && cfgFilter === 'all' && collapsedSections.has(sec.id);
+          return `
+            <div class="cfg-sec${isCollapsed ? ' collapsed' : ''}" data-cfg-sec="${sec.id}">
+              <div class="cfg-sec-head">
+                <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+                  <strong style="font-size:13px;font-family:var(--mono);">${sec.title}</strong>
+                  <span class="tag ${sec.badgeClass}">${sec.badge}</span>
+                </div>
+                <span class="rel-time">${matchingRows.length} item${matchingRows.length === 1 ? '' : 's'} ${isCollapsed ? '▸' : '▾'}</span>
+              </div>
+              <div class="cfg-sec-body">
+                ${matchingRows.map(r => {
+                  const tag = r.auth === 'ratified'
+                    ? `<button class="btn sm" data-ratify-open="${r.key}" data-ratify-val='${r.sample || '"value"'}'>Edit ◆</button>`
+                    : `<span class="tag amber">Config file</span>`;
+                  return `
+                    <div class="cfg-row">
+                      <div class="cfg-key">${r.key}</div>
+                      <div class="cfg-desc">${r.desc}</div>
+                      <div class="cfg-actions">${tag}</div>
+                    </div>`;
+                }).join('')}
+              </div>
+            </div>`;
+        }).join('');
+        host.innerHTML = html || '<div class="card"><div class="rel-time">No matching config.toml keys.</div></div>';
       }
-      bindSegmented('cfg-assign-seg', (btn) => showRoutingDiff('assignment = "static"', `assignment = "${btn.dataset.cfgVal}"`));
-      document.getElementById('cfg-usd-input').addEventListener('change', (e) => showRoutingDiff('mission_usd = 5.0', `mission_usd = ${e.target.value}`));
-      document.getElementById('routing-discard-btn').addEventListener('click', () => { document.getElementById('routing-diff-card').style.display = 'none'; });
-      document.getElementById('routing-apply-btn').addEventListener('click', () => {
-        document.getElementById('routing-effect-line').textContent = 'Applied to config.toml ✓';
+      renderConfigSections();
+
+      document.getElementById('cfg-search-input').addEventListener('input', (e) => {
+        cfgQuery = e.target.value;
+        renderConfigSections();
+      });
+      document.getElementById('cfg-authority-pills').addEventListener('click', (e) => {
+        const pill = e.target.closest('[data-cfg-filter]');
+        if (!pill) return;
+        cfgFilter = pill.dataset.cfgFilter;
+        document.querySelectorAll('#cfg-authority-pills .pill').forEach(p => p.classList.toggle('active', p === pill));
+        renderConfigSections();
+      });
+      document.getElementById('cfg-sections-list').addEventListener('click', (e) => {
+        const head = e.target.closest('.cfg-sec-head');
+        if (head) {
+          const sec = head.closest('.cfg-sec');
+          const id = sec.dataset.cfgSec;
+          sec.classList.toggle('collapsed');
+          if (sec.classList.contains('collapsed')) collapsedSections.add(id);
+          else collapsedSections.delete(id);
+        }
       });
 
-      // Authority-widening & Charter diff with 500 ms click guard, no default focus, single click Apply
+      // Shared Red Ratify Preview (stays in active tab; 500 ms guard)
+      let ratifyGuardTimer = null;
+      const RATIFIED_PREFIXES = ['endpoints.', 'access.', 'auth.', 'harness.', 'connectors.', 'exec.', 'relay.', 'hooks.', 'update.', 'search.', 'library.', 'grades.', 'daemon.', 'bridge.'];
+      const PINNED_KEYS = new Set(['seats.spread', 'routing.max_cost_class']);
+
+      function isSecretNamedTarget(target) {
+        const parts = target.split('.');
+        return parts.some(p => ['api_key', 'token', 'secret', 'password'].includes(p) || /_(key|token|secret|password)$/.test(p));
+      }
+
+      function runRatifyPreview(target, proposed) {
+        const card = document.getElementById('ratify-preview-card');
+        const status = document.getElementById('ratify-status-line');
+        const diffBox = document.getElementById('ratify-diff-box');
+        const applyBtn = document.getElementById('ratify-apply-btn');
+        const guardNote = document.getElementById('ratify-guard-note');
+
+        card.style.display = 'block';
+        document.getElementById('ratify-target-input').value = target;
+        document.getElementById('ratify-value-input').value = proposed;
+        clearTimeout(ratifyGuardTimer);
+        applyBtn.style.display = 'none';
+        applyBtn.disabled = true;
+        diffBox.style.display = 'none';
+        guardNote.textContent = '';
+
+        const cleanTarget = target.trim();
+        const parts = cleanTarget.split('.').filter(Boolean);
+        if (!cleanTarget || parts.length < 2 || parts.length > 8) {
+          status.textContent = 'Enter a dotted key with 2 to 8 parts (e.g. exec.sandbox).';
+          return;
+        }
+        if (isSecretNamedTarget(cleanTarget)) {
+          status.innerHTML = '<span style="color:var(--red);font-weight:600;">Masked secret target:</span> secrets cannot be previewed or applied in the app — use your terminal.';
+          return;
+        }
+        if (/^(endpoints|hooks\.(observe|deny))(\.|\[|$)/.test(cleanTarget)) {
+          status.innerHTML = '<span style="color:var(--red);font-weight:600;">Not supported in app:</span> lists of tables must be edited in <code>config.toml</code> at a terminal.';
+          return;
+        }
+        const isRatified = PINNED_KEYS.has(cleanTarget) || RATIFIED_PREFIXES.some(pfx => cleanTarget.startsWith(pfx));
+        if (!isRatified) {
+          status.innerHTML = '<span style="color:var(--red);font-weight:600;">Not a ratified key:</span> edit this key in <code>config.toml</code> directly.';
+          return;
+        }
+
+        status.textContent = `Previewing ${cleanTarget} (Red)…`;
+        diffBox.style.display = 'block';
+        diffBox.innerHTML = `<span class="diff-del">- ${cleanTarget} = &lt;current ratified value&gt;</span>\n<span class="diff-add">+ ${cleanTarget} = ${proposed.trim() || '""'}</span>`;
+        applyBtn.style.display = 'inline-flex';
+        applyBtn.disabled = true;
+        applyBtn.textContent = 'Apply (500 ms guard…)';
+        guardNote.textContent = 'Every setting preview is Red · No auto-focus';
+        if (document.activeElement) document.activeElement.blur();
+        card.scrollIntoView({ behavior: document.documentElement.dataset.reduceMotion === 'true' ? 'auto' : 'smooth', block: 'nearest' });
+        ratifyGuardTimer = setTimeout(() => {
+          applyBtn.disabled = false;
+          applyBtn.textContent = 'Apply';
+          guardNote.textContent = 'Guard elapsed · Ready to apply';
+        }, 500);
+      }
+
+      document.getElementById('propose-ratified-btn').addEventListener('click', () => {
+        const card = document.getElementById('ratify-preview-card');
+        card.style.display = card.style.display === 'none' ? 'block' : 'none';
+      });
+      document.getElementById('ratify-run-preview-btn').addEventListener('click', () => {
+        runRatifyPreview(document.getElementById('ratify-target-input').value, document.getElementById('ratify-value-input').value);
+      });
+      document.getElementById('ratify-cancel-btn').addEventListener('click', () => {
+        document.getElementById('ratify-preview-card').style.display = 'none';
+      });
+      document.getElementById('ratify-apply-btn').addEventListener('click', (e) => {
+        e.target.textContent = 'Applied & ratified ✓';
+        e.target.disabled = true;
+        document.getElementById('ratify-guard-note').textContent = 'Applied via app.ratify_apply';
+      });
+
+      document.getElementById('view-settings').addEventListener('click', (e) => {
+        const openBtn = e.target.closest('[data-ratify-open]');
+        if (openBtn) {
+          runRatifyPreview(openBtn.dataset.ratifyOpen, openBtn.dataset.ratifyVal || '"value"');
+          return;
+        }
+        const segBtn = e.target.closest('[data-ratify-key]');
+        if (segBtn) {
+          const seg = segBtn.closest('.segmented');
+          if (seg) seg.querySelectorAll('.seg-btn').forEach(b => b.classList.toggle('active', b === segBtn));
+          runRatifyPreview(segBtn.dataset.ratifyKey, segBtn.dataset.ratifyVal);
+          return;
+        }
+        const inpBtn = e.target.closest('[data-ratify-input]');
+        if (inpBtn) {
+          const inp = document.getElementById(inpBtn.dataset.inputId);
+          runRatifyPreview(inpBtn.dataset.ratifyInput, inp ? inp.value : '');
+        }
+      });
+
+      document.getElementById('conn-preview-btn').addEventListener('click', () => {
+        const name = (document.getElementById('conn-name-input').value || 'github').trim();
+        const field = document.getElementById('conn-field-select').value;
+        const val = document.getElementById('conn-val-input').value;
+        runRatifyPreview(`connectors.${name}.${field}`, val);
+      });
+
+      // Charter diff with 500 ms click guard, no default focus, single click Apply
       let guardTimer = null;
       function openWidenDiff(title, diffHtml, isCharter) {
         const card = document.getElementById('widen-diff-card');
@@ -2946,13 +3357,6 @@ if (/@([a-z0-9_-]*)$/i.test(input)) openMentionMenu();</code></pre>
           applyBtn.textContent = 'Apply';
         }, 500);
       }
-      bindSegmented('cfg-sandbox-seg', (btn) => {
-        if (btn.dataset.val === 'network-allow') {
-          openWidenDiff('Full unshortened diff: [harness].sandbox', `<span class="diff-del">- sandbox = "strict"</span>\n<span class="diff-add">+ sandbox = "network-allow"</span>`, false);
-        } else {
-          document.getElementById('widen-diff-card').style.display = 'none';
-        }
-      });
       document.getElementById('edit-charter-btn').addEventListener('click', () => {
         openWidenDiff('Full unshortened diff: GOVERNANCE.md §5.4', `<span class="diff-del">- timeout_action = "deny"</span>\n<span class="diff-add">+ timeout_action = "deny" # clarified wording</span>`, true);
       });
