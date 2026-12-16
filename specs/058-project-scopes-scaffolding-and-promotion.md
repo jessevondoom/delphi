@@ -1072,7 +1072,7 @@ E4-S11 builds on E3-S2's verified input path and does not build a second one.
 3. **A runtime that no other process can change while the reader lives, tied to the exact process.** The isolation is applied by Delphi **before `exec`** to the process whose pipes Delphi holds. The guarantee lasts the whole lifetime of that process. A hash taken once is a check, not the guarantee.
    - **Immutability comes from the content, not from the path.** The executable the reader runs must be one the kernel holds unchangeable for the process's lifetime:
      - **Linux:** the executable is copied into a `memfd`, hashed, sealed (`F_SEAL_WRITE`, `F_SEAL_GROW`, `F_SEAL_SHRINK`, `F_SEAL_SEAL`) and started with `fexecve`. No process, of any user, can change a sealed `memfd`.
-       - The reader runs with **no user namespace**, because a same-user process holds every capability inside one. Landlock denies writes outside the temporary home and execution of anything else.
+       - The reader runs with **no user namespace**, because a same-user process holds every capability inside one. Landlock denies writes outside the temporary home. Execution of anything other than the measured image is denied by item (i) 4, not by Landlock.
        - **A verified process-memory boundary.** A sealed binary does not protect a live process, so Delphi also needs item (i) below, including its items 1 (crash dumps), 4 (the exec invariant) and 5 (both pipe endpoints), shown positively before any input is written:
          - (i) **the reader is non-dumpable, and the kernel keeps it so for its whole lifetime.** The boundary is made by the kernel at launch, not by any later check. Delphi applies all of the following in the child **before `fexecve`**, and every one is inherited across `exec` and can't be undone by the reader:
            1. **Non-dumpable from the first instruction.** The sealed `memfd` is set execute-only (`fchmod 0111`) and started with `fexecve`. The kernel starts a process from an image it can't read with its dumpable flag set to `fs.suid_dumpable`. Delphi reads that setting, and `core_pattern`, positively at launch:
@@ -1090,25 +1090,39 @@ E4-S11 builds on E3-S2's verified input path and does not build a second one.
                 Every other `arch` value gets `SECCOMP_RET_KILL_PROCESS`. That includes i386 through `int 0x80`, x32 and AArch32 compat.
               - Within the admitted ABI, every rule below is written against that ABI's syscall numbers, generated from the kernel headers, not written by hand.
               - **The rules:** the filter sends `execve` and `execveat` to the daemon (item 4), and returns `EPERM` for:
-              - `prctl(PR_SET_DUMPABLE, arg2 ≠ 0)`, while `prctl(PR_SET_DUMPABLE, 0)` is allowed;
-              - `prctl(PR_SET_PTRACER, …)`, with any argument;
-              - `ptrace` and `process_vm_writev`;
-              - `memfd_create`;
-              - `unshare`, and `clone` with `CLONE_NEWUSER`.
+                - `prctl(PR_SET_DUMPABLE, arg2 ≠ 0)`, while `prctl(PR_SET_DUMPABLE, 0)` is allowed;
+                - `prctl(PR_SET_PTRACER, …)`, with any argument;
+                - `ptrace` and `process_vm_writev`;
+                - `memfd_create`;
+                - `unshare`, and `clone` with `CLONE_NEWUSER`.
 
-              It returns `ENOSYS` for `clone3`, whose flags a filter can't inspect, so the C library falls back to `clone`.
+                It returns `ENOSYS` for `clone3`, whose flags a filter can't inspect, so the C library falls back to `clone`.
            4. **The exec invariant: one exec, the measured one, and no other for the whole lifetime.** The reader process and every fork of it run only the sealed, measured `memfd` image. After the initial `fexecve`, no `exec` of any object succeeds, whenever or however that object was acquired (a path, a descriptor received over a socket, a `memfd`, or anything else).
-              - **The enforcement is seccomp, supervised by the daemon.** The item 3 filter sends `execve` and `execveat` to the daemon (`SECCOMP_RET_USER_NOTIF`, through a listener that the child creates with `SECCOMP_FILTER_FLAG_NEW_LISTENER` and hands to the daemon before `fexecve`). The daemon answers:
-                - **the first call**, from the child's own pid and naming the sealed `memfd`: allowed once (`SECCOMP_USER_NOTIF_FLAG_CONTINUE`);
-                - **every later call**, from the reader or any fork, of any object: refused with `EPERM`. The attempt is recorded, and E4 receives no findings from that turn. The answer is still used as `main` uses it.
-                - **a daemon that has died**, or a listener that has closed: the kernel refuses the call. The rule fails closed.
+              - **The enforcement is seccomp, supervised by the daemon.** The item 3 filter sends `execve` and `execveat` to the daemon (`SECCOMP_RET_USER_NOTIF`).
+              - **The bootstrap.** The child that becomes the reader is created by `fork`, with no `CLONE_VM` and no `CLONE_FILES`, and never by `vfork` or `posix_spawn`. So it is single-threaded and shares neither memory nor its descriptor table with anyone. It runs only Delphi's own code, which makes only the system calls listed here, in this order:
+                1. `dup3` the sealed, measured `memfd` onto **descriptor 3**, and the daemon's hand-off socket onto descriptor 4, both with `O_CLOEXEC`. Then `close_range(5, ~0)`. The pipes are descriptors 0, 1 and 2.
+                2. `PR_SET_NO_NEW_PRIVS`, then Landlock's `restrict_self`, then `seccomp(SECCOMP_SET_MODE_FILTER, SECCOMP_FILTER_FLAG_NEW_LISTENER)`, which returns the listener `L`.
+                3. Send `L` to the daemon over descriptor 4 (`SCM_RIGHTS`; the daemon receives it with `MSG_CMSG_CLOEXEC`). Close `L` and descriptor 4, and check that both are gone (`fcntl(F_GETFD)` returns `EBADF`). A check that fails exits the bootstrap without an exec, and the harness is ineligible.
+                4. `execveat(3, "", argv, envp, AT_EMPTY_PATH)`.
 
-                The filter and the listener are inherited by every fork and can't be removed.
+                After step 3, **only the daemon holds the listener**. The reader and its forks inherit the filter, which keeps reporting to the daemon's listener, but never hold the listener itself.
+              - **The one allowance, bound to one notification.** The daemon allows exactly one call: the first notification on `L`, when every one of the following holds:
+                - its pid is the bootstrap's (Delphi holds a pidfd of the bootstrap from the fork);
+                - its `arch` is the admitted ABI (item 3);
+                - its syscall is `execveat`;
+                - `args[0]` is 3, and `args[4]` is exactly `AT_EMPTY_PATH`.
+
+                Immediately before answering, the daemon calls `SECCOMP_IOCTL_NOTIF_ID_VALID`. If the notification is still valid, it answers `SECCOMP_USER_NOTIF_FLAG_CONTINUE`.
+                - **Why this binds:** the path pointer and descriptor 3 can't be changed between the check and the continue. The bootstrap is single-threaded, shares no memory or descriptor table, and runs only the steps above. Its memory can't be written from outside, because it is non-dumpable, inherited from the daemon, and the filter denies `process_vm_writev` and `ptrace`.
+              - **What every other notification gets:**
+                - **a first notification that doesn't match**, or one that is no longer valid: `EPERM`. The launch fails, and the harness is ineligible (item 5), with no retry;
+                - **every later notification**, from the reader or any fork, of any object: `EPERM`. The attempt is recorded, and E4 receives no findings from that turn. The answer is still used as `main` uses it.
+              - **Failing closed:** the daemon holds the only listener, keeps it open for the turn, and closes it when the reader exits. Once it has closed, through the daemon's death or the end of the turn, the kernel refuses every notified call (`ENOSYS`).
               - **Why not Landlock alone:** Landlock can't restrict files from internal filesystems (`memfd`s, pipes, sockets). The kernel documents this as a current limitation (Landlock, "Special filesystems"). Landlock still handles `EXECUTE` and grants it on no path, as a further layer. Its ptrace domain rule also keeps the reader from reaching another process's `/proc/<pid>/fd` or using `pidfd_getfd`.
               - **Further layers, not the guarantee:**
                 - the filter denies `memfd_create`;
                 - the `memfd` is created with `MFD_CLOEXEC`;
-                - every descriptor other than 0, 1, 2 and the listener's hand-off is closed before `fexecve`.
+                - in the bootstrap, every descriptor above 3 is closed before `fexecve` (H-14 step 1), and the hand-off socket and the bootstrap's copy of the listener are closed before it as well (step 3). Descriptor 3, the measured `memfd`, stays open until the exec closes it (`O_CLOEXEC`). The reader starts holding only descriptors 0, 1 and 2.
               - **A failed initial `fexecve` makes the harness ineligible** (item 5). Delphi never falls back to running a path.
               - **A self re-exec is refused like any other exec.** A `claude` that needs one is ineligible, as measured by item 7.
 
@@ -1117,7 +1131,7 @@ E4-S11 builds on E3-S2's verified input path and does not build a second one.
            5. **Both ends of the pipes are protected.** The reader's stdin, stdout and stderr are pipes. Their other ends belong to the daemon, which also holds the input in memory. So:
               - **The daemon is non-dumpable.** On Linux, it calls `prctl(PR_SET_DUMPABLE, 0)` at start, before it reads any configuration, connector or input. On macOS, it calls `ptrace(PT_DENY_ATTACH)` and sets `RLIMIT_CORE` to 0. It stays so for its whole life. A daemon whose own signature carries `get-task-allow` (macOS), or whose `/proc/self` isn't owned by root after the call (Linux), turns off the validated reader for its life.
                 - *Already built:* `delphi_sandbox::harden_self()`, called at daemon start before any credential is read (`crates/delphi-engine/src/core_main.rs:31`), sets `RLIMIT_CORE` to 0 and, on Linux, `PR_SET_DUMPABLE` to 0. On macOS it calls `PT_DENY_ATTACH` in release builds only. The new work is the macOS debug-build case and `DELPHI_DEBUGGABLE`.
-              - **Only two processes ever hold the ends:** the daemon, and the reader with its forks (which inherit non-dumpability, the filter and the Landlock domain). The daemon creates the pipes with `O_CLOEXEC`, never passes them by `SCM_RIGHTS`, and closes every other descriptor in the child (`close_range`) before `fexecve`. So no other child of the daemon (a git call, another span) inherits one.
+              - **Only two processes ever hold the ends:** the daemon, and the reader with its forks (which inherit non-dumpability, the filter and the Landlock domain). The daemon creates the pipes with `O_CLOEXEC`, never passes them by `SCM_RIGHTS`, and the bootstrap closes every other descriptor (item (i) 4, H-14 steps 1 and 3) before `fexecve`, keeping only the measured `memfd` at descriptor 3 until the exec. So no other child of the daemon (a git call, another span) inherits one.
               - **`DELPHI_DEBUGGABLE=1`** (or `delphi daemon --debuggable`) leaves the daemon dumpable. The validated reader is then off for that daemon's life: the "context used" line and `doctor` say "reader off: daemon debuggable". Nothing else changes.
 
            **The checks (defence in depth, not proof).** Before the first input, Delphi checks that the boundary was established:
@@ -1236,7 +1250,16 @@ E4-S11 builds on E3-S2's verified input path and does not build a second one.
         After each one, the reader is still non-dumpable, with `Seccomp: 2` and `NoNewPrivs: 1` (checked by the root-run helper), and that turn gives E4 no findings;
       - `execve` of a path, `execveat` with an absolute path and `AT_EMPTY_PATH`, `memfd_create`, and an `exec` of `/proc/self/exe` are each refused;
       - a fork of the reader that execs anything is refused;
-      - with the daemon's listener closed (the daemon killed in a fixture), a later exec is refused by the kernel;
+      - **an unexpected first request is refused.** Each of the following fault bootstraps makes the launch fail with `EPERM`, and the harness is ineligible, with no second launch:
+        - its first exec is `execve`, not `execveat`;
+        - `execveat` with descriptor 4 instead of 3;
+        - `execveat` with flags other than exactly `AT_EMPTY_PATH`;
+        - a fork of the bootstrap makes the first notification (a pid other than the bootstrap's);
+        - the bootstrap is killed after its notification and before the answer, so `SECCOMP_IOCTL_NOTIF_ID_VALID` fails, and nothing is continued;
+        - the bootstrap keeps its copy of the listener (step 3's check fails): no exec happens.
+      - **the listener's only holder:** after the exec, the root-run helper lists every descriptor on the machine whose link reads `anon_inode:seccomp notify`, and finds exactly one per running reader, held by the daemon. None is held by the reader or by any fork of it.
+      - **closing the last listener leaves exec denied:** with the daemon's listener closed (in one run the daemon is killed, in another the turn ends while a fork lingers), a later `execveat` of a received `memfd`, and an `execve` of `/bin/sh`, each fail. The process's image is still the measured one, and it is still non-dumpable;
+      - **descriptor 3 survives the cleanup:** the bootstrap's `fexecve` succeeds with descriptor 3 open after `close_range(5, ~0)`, and the reader starts holding only descriptors 0, 1 and 2.
       - a failed initial `fexecve` (a fault fixture) makes the harness ineligible, with no fallback launch.
     - **The ABIs**, from a reader fixture, on an x86-64 runner and on an AArch64 runner:
       - every rule of item 3 and item 4 is shown under the admitted ABI on each;
@@ -1332,12 +1355,12 @@ E4-S11 builds on E3-S2's verified input path and does not build a second one.
 | E3-S1 | the grant inventory, the plan object and hashes, `decide`, the allowlist launcher, the span-token tool filter, E4's attach points (`source_ceiling`, `trust_deps`, the standing check, the 17C start) | 6 to 8 | approval |
 | E3-S2 | authenticated approval clients, origin evidence (app and terminal), the bound token consumed once, the planner-words origin record | 5 to 7 | E3-S1 |
 | E3-S3 | display and payload types; the note leaves `talk_only.rs`'s objective; bound adoption; AC-A12-5b | 2 to 3 | E3-S1 |
-| E3-S4 | C2 routing; sealed Linux runtime and verified process-memory boundary; the macOS profile, the loopback forwarder; init validation; canary; the real-install verification of item 7; the seccomp filter, no_new_privs, the control child, the status checks; both pipe endpoints and the non-dumpable daemon (DELPHI_DEBUGGABLE); suid_dumpable and core_pattern; the exec invariant; the root-run test helper; the exec supervisor (seccomp user notification); the ABI check; the AArch64 runner | 17 to 24 | E3-S1 |
+| E3-S4 | C2 routing; sealed Linux runtime and verified process-memory boundary; the macOS profile, the loopback forwarder; init validation; canary; the real-install verification of item 7; the seccomp filter, no_new_privs, the control child, the status checks; both pipe endpoints and the non-dumpable daemon (DELPHI_DEBUGGABLE); suid_dumpable and core_pattern; the exec invariant; the root-run test helper; the exec supervisor (seccomp user notification); the ABI check; the AArch64 runner; the bootstrap (fixed descriptors, listener hand-off, the bound allowance) | 18 to 25 | E3-S1 |
 | E3-S5 | spec 020 amendment A1 rule 4A in #1272 (withhold, drain or pointers at taint) and its release test | 6 to 9 | E3-S1 |
 
 E4's sensor and reader slices are After: E3-S4.
 
-**E3 total: 36 to 51 h**, replacing v4's 9 to 13 h inside A12-S5. A12-S5 part 2 (#1259) is reworked onto E3-S2 and E3-S3 before it merges: +1 to 2 h. Because E4-S11 reuses E3-S2's input path, it drops from 4 to 6 h to 2 to 3 h.
+**E3 total: 37 to 52 h**, replacing v4's 9 to 13 h inside A12-S5. A12-S5 part 2 (#1259) is reworked onto E3-S2 and E3-S3 before it merges: +1 to 2 h. Because E4-S11 reuses E3-S2's input path, it drops from 4 to 6 h to 2 to 3 h.
 
 **Decisions for the operator (v5).**
 
