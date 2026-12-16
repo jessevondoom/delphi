@@ -408,36 +408,40 @@ Panel `t_0004` (a witnessed host Panel of 2026-11-25, session `host-e11ba3fe9035
 - a failed probe call's report holds the CLI's error line with the token redacted;
 - the first probe call is allowed 240 s.
 
-## 11. Amendment 143-C2 (PROPOSED): the talk-only turn is a single-call caller; eligibility is decided first, then a keyed API endpoint, then a harness (2026-12-15)
+## 11. Amendment 143-C2 (PROPOSED): the talk-only turn is a single-call caller; eligibility is decided first, then an explicit target, then a keyed API endpoint, then a harness (2026-12-15)
 
-**Status: proposed. Not approved.** It needs the cross-family red-team read and the operator's approval. It follows spec 058 §24.14 (erratum 058-A12-E3). The red-team read the first and second drafts, and its findings are taken here. **This revision (v3) has not been re-read, and a re-read is required.**
+**Status: proposed. Not approved.** It needs the cross-family red-team read and the operator's approval. It follows spec 058 §24.14 (erratum 058-A12-E3). The red-team read the first, second and third drafts, and its findings are taken here. **This revision (v4) has not been re-read, and a re-read is required.**
 
 **Why.** Spec 058 §24.13 (E2) starts a fresh process with no tools when the orchestrator's chat turn needs text below the acting threshold. Delphi's `talk_only.rs` runs that process as one prompt and one answer. It is a single-call caller that §2.1 item 1's list did not know.
 
 1. **The caller.** The talk-only turn sets `single_call` (§2.1 item 1). It joins the closed list and the per-caller test of AC-13. Its inputs may be of any tier down to `L0`, because the process holds no tools. Its answer is untrusted text. It reaches the operator, and reaches a dispatch only by Delphi's parse of structured output (spec 058 §24.8 P0-3(c)). It never acts.
 2. **`[routing] single_call_harness` means for this caller what it means for every other single-call caller, and it governs harnesses only.** `auto` is not read as `on`.
    - `auto`: a harness serves the turn only when no other allowed endpoint is eligible.
-   - `on`: harnesses and API endpoints compete in one ranking (item 4).
+   - `on`: harnesses and API endpoints compete in one ranking (item 5).
    - `off`: **no harness** serves the turn. It never disables an eligible API endpoint. If no API endpoint is eligible, the turn runs on pointers (spec 058 §24.9 item 2).
    On a harness-only install, `auto` serves the turn from the harness, because no other endpoint is eligible.
-3. **Eligibility is decided first,** for every allowed endpoint, with the existing filters: the allow-list, the cost cap, the rolling window, the pool's cooldown, the context window, and the tier of the inputs (§2.2 item 5). An ineligible endpoint takes no part in the order, and an ineligible API endpoint never blocks a harness. Among the eligible endpoints:
-   - **an explicit target.** An endpoint the operator or the caller named for this call (for example through `[access] role_family`) wins if it is eligible, under `auto`, `on` and `off` alike (under `off` only if it is not a harness);
-   - **under `auto`,** an eligible API endpoint is chosen before any harness; among API endpoints, and among harnesses, the order of item 4 applies;
-   - **under `on`,** item 4's order applies to the whole mixed pool.
-4. **The order in a pool, mixed or not.** Where §2.1 item 6 ranks only between harnesses, this item extends it to a pool that holds both kinds, with the kind of an endpoint never a reason to rank it higher: the existing ranking (family preference, then `[routing.pool] order`); then the endpoint with the most room left in its rolling window; then the endpoint id, so the same state gives the same answer.
-5. **Which harness may serve it.** §2.1 item 3's table says which CLIs can run one prompt with tools off. For this caller that is not enough:
-   - `claude` is eligible when spec 058 §24.14 E3-3 holds (the launched artifact measured, the init event validated before sensitive input);
+3. **Eligibility is decided first,** for every allowed endpoint, with the existing filters: the allow-list, the cost cap, the rolling window, the pool's cooldown, the context window, and the tier of the inputs (§2.2 item 5). An ineligible endpoint takes no part in the order, and an ineligible API endpoint never blocks a harness.
+4. **An explicit target and a family preference are different things.**
+   - **An explicit target is a specific endpoint, named by its endpoint id, for this call** (the operator's or the caller's own choice of that endpoint). It wins over every ranking if it is eligible, under `auto`, `on` and `off` alike (under `off` only if it is not a harness). An explicit target that is not eligible is ignored, never an error, and the turn proceeds under items 3 and 5.
+   - **A family preference** (spec 143 §2.1 item 6, `[access] role_family`, `[routing.pool] order`) ranks eligible endpoints among themselves. It is never an explicit target. It does not override eligibility or `off`, and it does not make a harness outrank an API endpoint under `auto`.
+5. **The order in a pool, mixed or not.** Among the eligible endpoints that no explicit target has decided:
+   - under `auto`, an eligible API endpoint is chosen before any harness; among API endpoints, and among harnesses, the order below applies;
+   - under `on`, the order below applies to the whole mixed pool;
+   - **the order:** the family preference, then `[routing.pool] order`; then the endpoint with the most room left in its rolling window; then the endpoint id, so the same state gives the same answer. The kind of an endpoint is never a reason to rank it higher (§2.1 item 6 ranked only between harnesses, and this extends it).
+6. **Which harness may serve it.** §2.1 item 3's table says which CLIs can run one prompt with tools off. For this caller that is not enough:
+   - `claude` is eligible when spec 058 §24.14 E3-3 holds (an immutable measured copy, and the init event validated before sensitive input);
    - `codex` and `copilot` are eligible only after a canary proves a zero-tool mode (spec 058 §24.9 item 3);
    - `agy` is never eligible.
    A harness that is not eligible leaves the turn on pointers.
-6. **Tests (AC-13 for this caller), with an API fixture as well as a harness fixture:**
+7. **Tests (AC-13 for this caller), with an API fixture as well as a harness fixture:**
    - an eligible API endpoint and a harness both allowed, `auto`: the turn goes to the API endpoint;
    - the API endpoint ineligible (cap reached, cooldown, context too small) and `claude` eligible: it goes to `claude`;
    - **`off` with an eligible API endpoint and a harness: it goes to the API endpoint;** `off` with only a harness: it runs on pointers;
-   - `on`, with an API endpoint and a harness: the order of item 4 decides, and the same state gives the same answer;
-   - an explicit target that is eligible wins under `auto`, `on` and `off` (when it is a harness, not under `off`);
+   - `on`, with an API endpoint and a harness: the order of item 5 decides, and the same state gives the same answer;
+   - an explicit target (a named endpoint id) that is eligible wins under `auto`, `on` and `off` (a harness not under `off`); an ineligible explicit target is ignored;
+   - **a family preference for a harness's family does not make that harness an explicit target:** under `auto` with an eligible API endpoint, the turn goes to the API endpoint; under `off`, no harness serves it;
    - only `claude` allowed and `auto`: it resolves to `claude`;
    - only `agy`, `codex` or `copilot` allowed and no canary: it runs on pointers.
-7. **Builder verifies:** why the built `talk_only.rs` treats `auto` as `on` (the S5 handoff says it does) and corrects the code to this amendment, unless the reason shows this amendment to be wrong. This amendment records the handoff's description, and I did not read the code.
+8. **Builder verifies:** why the built `talk_only.rs` treats `auto` as `on` (the S5 handoff says it does), and which configuration names an explicit endpoint, and corrects the code to this amendment, unless the reason shows this amendment to be wrong. This amendment records the handoff's description, and I did not read the code.
 
 **Unchanged:** §2.1 items 1 to 6 for every other caller; the allow-list, the cost cap and the pool's cooldowns apply to the talk-only turn as to any call.
