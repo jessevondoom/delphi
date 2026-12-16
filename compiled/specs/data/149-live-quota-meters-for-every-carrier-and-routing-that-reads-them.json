@@ -118,37 +118,37 @@
     },
     {
       "level": 3,
-      "line": 280,
+      "line": 281,
       "number": "10.6",
       "title": "Authority and privacy"
     },
     {
       "level": 3,
-      "line": 302,
+      "line": 303,
       "number": "10.7",
       "title": "Surfaces (code tools)"
     },
     {
       "level": 3,
-      "line": 309,
+      "line": 310,
       "number": "10.8",
       "title": "Slices"
     },
     {
       "level": 3,
-      "line": 322,
+      "line": 323,
       "number": "10.9",
       "title": "Acceptance criteria"
     },
     {
       "level": 3,
-      "line": 350,
+      "line": 351,
       "number": "10.10",
       "title": "Decisions (chosen under the standing words: lower friction, higher capability)"
     },
     {
       "level": 3,
-      "line": 374,
+      "line": 375,
       "number": "10.11",
       "title": "Unverified"
     }
@@ -156,7 +156,7 @@
   "schema_version": 1,
   "source": {
     "path": "specs/149-live-quota-meters-for-every-carrier-and-routing-that-reads-them.md",
-    "sha256": "49aa441995797bdab6e2bdd4d1f6b683b71b4ca5247a0db6af371bdfc1d9d80d"
+    "sha256": "04d45e3852ec0491c44e712dbb9ed20114d2a682313f62a19a6884b3a9b34d7a"
   },
   "source_status_at_hash": {
     "line": {
@@ -169,7 +169,7 @@
       },
       "text": "status: approved"
     },
-    "sha256": "49aa441995797bdab6e2bdd4d1f6b683b71b4ca5247a0db6af371bdfc1d9d80d",
+    "sha256": "04d45e3852ec0491c44e712dbb9ed20114d2a682313f62a19a6884b3a9b34d7a",
     "word": "approved"
   },
   "spec": {
