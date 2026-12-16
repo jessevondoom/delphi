@@ -1115,7 +1115,8 @@ E4-S11 builds on E3-S2's verified input path and does not build a second one.
                 Immediately before answering, the daemon calls `SECCOMP_IOCTL_NOTIF_ID_VALID`. If the notification is still valid, it answers `SECCOMP_USER_NOTIF_FLAG_CONTINUE`.
                 - **Why this binds:** the path pointer and descriptor 3 can't be changed between the check and the continue. The bootstrap is single-threaded, shares no memory or descriptor table, and runs only the steps above. Its memory can't be written from outside, because it is non-dumpable, inherited from the daemon, and the filter denies `process_vm_writev` and `ptrace`.
               - **What every other notification gets:**
-                - **a first notification that doesn't match**, or one that is no longer valid: `EPERM`. The launch fails, and the harness is ineligible (item 5), with no retry;
+                - **a first notification that doesn't match** (a wrong syscall, descriptor, flags or pid): `EPERM`. The launch fails, and the harness is ineligible (item 5), with no retry;
+                - **a first notification that is no longer valid** (the bootstrap died before the answer, so `SECCOMP_IOCTL_NOTIF_ID_VALID` fails): nothing is continued, the reader gets no input, and the harness is ineligible (item 5), with no retry;
                 - **every later notification**, from the reader or any fork, of any object: `EPERM`. The attempt is recorded, and E4 receives no findings from that turn. The answer is still used as `main` uses it.
               - **Failing closed:** the daemon holds the only listener, keeps it open for the turn, and closes it when the reader exits. Once it has closed, through the daemon's death or the end of the turn, the kernel refuses every notified call (`ENOSYS`).
               - **Why not Landlock alone:** Landlock can't restrict files from internal filesystems (`memfd`s, pipes, sockets). The kernel documents this as a current limitation (Landlock, "Special filesystems"). Landlock still handles `EXECUTE` and grants it on no path, as a further layer. Its ptrace domain rule also keeps the reader from reaching another process's `/proc/<pid>/fd` or using `pidfd_getfd`.
@@ -1250,13 +1251,14 @@ E4-S11 builds on E3-S2's verified input path and does not build a second one.
         After each one, the reader is still non-dumpable, with `Seccomp: 2` and `NoNewPrivs: 1` (checked by the root-run helper), and that turn gives E4 no findings;
       - `execve` of a path, `execveat` with an absolute path and `AT_EMPTY_PATH`, `memfd_create`, and an `exec` of `/proc/self/exe` are each refused;
       - a fork of the reader that execs anything is refused;
-      - **an unexpected first request is refused.** Each of the following fault bootstraps makes the launch fail with `EPERM`, and the harness is ineligible, with no second launch:
+      - **an unexpected first request is refused.** In each of the following fault bootstraps, the request gets `EPERM`, the launch fails, and the harness is ineligible, with no second launch:
         - its first exec is `execve`, not `execveat`;
         - `execveat` with descriptor 4 instead of 3;
         - `execveat` with flags other than exactly `AT_EMPTY_PATH`;
-        - a fork of the bootstrap makes the first notification (a pid other than the bootstrap's);
-        - the bootstrap is killed after its notification and before the answer, so `SECCOMP_IOCTL_NOTIF_ID_VALID` fails, and nothing is continued;
-        - the bootstrap keeps its copy of the listener (step 3's check fails): no exec happens.
+        - a fork of the bootstrap makes the first notification (a pid other than the bootstrap's).
+      - **a bootstrap that never reaches a valid exec.** In each of the following, nothing is continued, the reader gets no input, and the harness is ineligible, with no second launch. No `EPERM` is asserted:
+        - the bootstrap is killed after its notification and before the answer, so `SECCOMP_IOCTL_NOTIF_ID_VALID` fails;
+        - the bootstrap keeps its copy of the listener (step 3's check fails), so it exits before any exec.
       - **the listener's only holder:** after the exec, the root-run helper lists every descriptor on the machine whose link reads `anon_inode:seccomp notify`, and finds exactly one per running reader, held by the daemon. None is held by the reader or by any fork of it.
       - **closing the last listener leaves exec denied:** with the daemon's listener closed (in one run the daemon is killed, in another the turn ends while a fork lingers), a later `execveat` of a received `memfd`, and an `execve` of `/bin/sh`, each fail. The process's image is still the measured one, and it is still non-dumpable;
       - **descriptor 3 survives the cleanup:** the bootstrap's `fexecve` succeeds with descriptor 3 open after `close_range(5, ~0)`, and the reader starts holding only descriptors 0, 1 and 2.

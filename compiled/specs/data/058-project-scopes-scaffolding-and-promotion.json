@@ -400,7 +400,7 @@
     },
     {
       "level": 3,
-      "line": 1377,
+      "line": 1379,
       "number": "24.15",
       "title": "Erratum 058-A12-E4 (approved by the operator, 2026-12-16: \"1261 and 1262 are approved\"): the orchestrator is a planner over typed data; the reader is a sensor"
     }
@@ -408,7 +408,7 @@
   "schema_version": 1,
   "source": {
     "path": "specs/058-project-scopes-scaffolding-and-promotion.md",
-    "sha256": "8c3460fada777b370d724e90f8af83d2235b8aadb8094c7767c2b43a6b71aee0"
+    "sha256": "b829218daf94d3f9f3fc47e77a331e51c535e86ed06852ee24af32564d1606e0"
   },
   "source_status_at_hash": {
     "line": {
@@ -421,7 +421,7 @@
       },
       "text": "status: approved   # approved and ratified by the operator on 2026-10-30; this spec is the explicit authorization to amend the project-clean rule in 006"
     },
-    "sha256": "8c3460fada777b370d724e90f8af83d2235b8aadb8094c7767c2b43a6b71aee0",
+    "sha256": "b829218daf94d3f9f3fc47e77a331e51c535e86ed06852ee24af32564d1606e0",
     "word": "approved"
   },
   "spec": {
