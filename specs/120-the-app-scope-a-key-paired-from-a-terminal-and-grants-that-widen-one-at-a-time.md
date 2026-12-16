@@ -353,7 +353,7 @@ P1 changes `server.rs`'s handshake and `APP_ADMIN_METHODS`. U1 changes two gate 
     - The same-path replacement test (120-AC9).
     - A fake updater that renames and then kills itself (120-AC6).
     - A release with both digests, with the archive digest only, and with neither. A staged executable that mismatches (a new updater refuses, an old one installs and the caller reports it). An approval record from before this change (version only).
-    - A skip with a restart already pending. A success with the approved binary already installed. A success with a different installed binary. One test per row of the table.
+    - A success with the approved binary already installed. A success with a different installed binary. One test per row of the table.
     - A new updater with a mismatched archive and with a mismatched executable exits 1 and changes nothing.
     - A new updater with a matching digest prints the line, and the caller reports `enforced`.
     - An old updater ignores the variables, and the caller reports `unverified`.
