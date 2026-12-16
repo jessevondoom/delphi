@@ -93,8 +93,7 @@ Detection (3 to 7) stays automatic, and an explicit pointer wins until cleared. 
      - The MCP process reports it once, at `host.session_open` (Rule 2a), from the connection that holds the session's instance token. The daemon records it from that call and never from a later call's argument.
      - Each later call carries `launch_cwd` as a check. A different value is refused `launch_changed`. A call with no valid instance token is refused `session_instance_mismatch` before any `launch_cwd` is read.
      - `launch_cwd` is distinct from `Caller.cwd`, which switches with the project.
-     - The held check applies to this recorded folder, not to the daemon's `current_dir()` and not to the switched `HostLink` cwd (`scope.rs`, placement of the launch folder).
-     - It is checked independently of the candidate, for every source except the launch folder itself. If it is held, the session stays held (058 R4), and every other source is refused `launch_held`.
+     - **A held launch folder refuses every candidate.** The held state of the recorded launch folder is checked independently of the candidate. A healthy pin, flag, environment value or root cannot substitute for a held launch folder. Each is refused `launch_held`, and the session stays held and read-only (test 27).
   2. **The candidate is registered and healthy.** `resolve(ws_dir, candidate_folder)` returns `project == Some(id)`, `id != default`, `held == None`, `diagnostic == None` and `marker_problem == None`. `scope::is_registered(id)` holds and the root exists.
   3. **Selection is separate from sharing.**
      - **Which scopes may be selected.** A source may select any registered project that is healthy and not held (clause 2), **private projects included.**
@@ -152,21 +151,22 @@ Detection (3 to 7) stays automatic, and an explicit pointer wins until cleared. 
   - `scope_changed`: only for a **new request** that carries an old binding.
   A benign switch therefore never acts as a revocation, and a revocation never reads as a benign switch.
 
-**Reconnect, per method.** "Today" is code the architect read. Rows marked ◇ are its reading and need the builder's test dump to confirm.
+**Reconnect, per method.** "Today" is code the architect read. Every row below is read from code (`service.rs`), and test 40 holds each row to it.
 
 | Method | Store today | Key | Read once? | Rule after this amendment |
 | :-- | :-- | :-- | :-- | :-- |
 | `ask_result` | memory (`asks`) | `(session, ask_id)` | yes; `peek` does not consume | a refusal never consumes |
 | `help_result` | memory (`helps`) | `(host-<session>, help_id)`; the caller's session must match | no: copied, not removed | unchanged |
-| `research_status`, `research_result` | memory (`research_jobs`) while running, then research records on disk | id and session | no; readable from a second daemon (tests ~9046–9077) | unchanged. The disk path keeps working after a daemon restart, and the originating-session check applies to both stores |
-| `council_status`, `council_result` | the mission log on disk | `host-<session>` and council id | no; `council_result` can wait 25 s | unchanged. The release checks run before the wait and again at release, because the scope can change during the wait |
+| `research_status`, `research_result` | memory (`research_jobs`) while running, then research records on disk | id and session | no; readable from a second daemon (tests ~9046–9077) | unchanged. Status and progress payloads carry no result text, so they are served under the originating-session check alone, and `scope_revoked` still applies. The disk path keeps working after a daemon restart, and the originating-session check applies to both stores |
+| `council_status`, `council_result` | the mission log on disk | `host-<session>` and council id | no; `council_result` can wait 25 s | unchanged. The release checks run before the wait and again at release, because the scope can change during the wait. `council_status` can return a ruling, so it is a result read. When its payload carries a ruling, the three release checks apply. A status payload without a ruling is served under the originating-session check alone. |
 | `request_review` | memory (`asks`) | `(session, task_id)` | yes: `wait_ask` removes it; unread finished entries are pruned after 1 h | a refusal never consumes. The 1 h prune is unchanged |
 
 **Rules for all rows.**
 - A refusal never consumes and never changes retrievability.
 - No method becomes more restrictive than today for the same session id. A test dumps each method's store, key and read-once behaviour before and after.
-- A method that persists results today (◇ disk rows) still does after a resume.
+- A method that persists results today (research records, the council mission log) still does after a resume.
 - A result job's stamps follow the two-stamp rule already in the text.
+- A payload that carries no result text and no ruling is a status. It is served under the originating-session check alone. One that carries either is a result and is released only after the three checks.
 
 - **In-flight work.** Work already running under the old binding finishes under it. It is not cancelled and not re-scoped.
 - Packs stay frozen per §4.5.
