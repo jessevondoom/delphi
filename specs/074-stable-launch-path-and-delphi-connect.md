@@ -540,7 +540,7 @@ A host's row in the host table carries `delivery_input: release-payload` once th
 
   **Recovery is one rule by phase.**
   - **Before the commit point:** restore the whole tree, other files first, with no-replace renames. A no-replace rename that finds the name taken reports it and keeps the copy. **The manifest is restored last, and only after every other required path has been verified back.** If any path is not verified, the manifest stays in quarantine and the registration is verified disabled. The report lists the paths.
-  - **After the commit point:** finish the removal.
+  - **After the commit point:** finish the removal. If the decision was `disable`, the registration stays disabled.
 
   **Exception for the manifest.** The "restore or keep" rule for quarantined files does not apply to the manifest. After the commit, the manifest is never restored. Before it, it is restored only under the verification above.
 
@@ -554,7 +554,7 @@ A host's row in the host table carries `delivery_input: release-payload` once th
 
 - **Deregistration.** Immediately before running any host deregister command, in the same lock hold, Delphi rechecks that no file was kept, no move failed and no quarantine copy is unresolved (and, for the manifest, the proof of step 4 still holds).
   - If the recheck passes, it runs the host's deregister.
-  - If it fails, or if the host has only a destructive deregister, it runs the file-preserving disable and verifies it. If there is none, it leaves the registration and prints the manual command.
+  - If it fails, or if the host has only a destructive deregister, it runs the file-preserving disable and verifies it. If there is none, it leaves the registration and prints the manual command, with the path and what was kept.
 
   A deregistration failure after the commit keeps the decision, finishes the unlinks and reports the registration as present, with its one command. Delphi does not claim that a failed deregistration touched no files, because the host command may have changed the host's own state.
 - **No capability loss.** `connect --remove` still removes everything Delphi delivered that is unchanged. A file someone else changed is kept and named.
