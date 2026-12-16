@@ -142,13 +142,13 @@
     },
     {
       "level": 3,
-      "line": 313,
+      "line": 314,
       "number": "10.10",
       "title": "Decisions (chosen under the standing words: lower friction, higher capability)"
     },
     {
       "level": 3,
-      "line": 335,
+      "line": 336,
       "number": "10.11",
       "title": "Unverified"
     }
@@ -156,7 +156,7 @@
   "schema_version": 1,
   "source": {
     "path": "specs/149-live-quota-meters-for-every-carrier-and-routing-that-reads-them.md",
-    "sha256": "6324d3f9cf61551033694e7ad5c7e99eaac46d86dc142628166782f89f7eb9e4"
+    "sha256": "3443bbfb021332c4bb2087d56972c524b92b5797f3fcce8992d8bf025da0f396"
   },
   "source_status_at_hash": {
     "line": {
@@ -169,7 +169,7 @@
       },
       "text": "status: approved"
     },
-    "sha256": "6324d3f9cf61551033694e7ad5c7e99eaac46d86dc142628166782f89f7eb9e4",
+    "sha256": "3443bbfb021332c4bb2087d56972c524b92b5797f3fcce8992d8bf025da0f396",
     "word": "approved"
   },
   "spec": {
