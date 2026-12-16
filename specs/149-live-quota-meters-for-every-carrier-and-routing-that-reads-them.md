@@ -135,7 +135,7 @@ Off until the operator sets `[quota] routing = "advise"` or `"avoid"` (default `
 
 ## 10. Session spend: what this host session has spent, read live, in both units (amended 2026-12-16)
 
-**Status: approved** by the operator on 2026-12-16 (PR #1276, at `a9ac6feb`), in their words: "approve specs 062-A2 (#1264), 120-A2 (#1270), 107-A4 (#1266), 006-A7 (#1265), 120-A1 (#1267), 074-A1 (#1268), 138b-A9 (#1271), 149 §10 (#1276), 058 E3 (#1260), 020-A1 (#1272) and 126-A2 (#1273)". Recorded by the orchestrator in the host session that holds the operator's turn (`specs/135` §20.3), after the cross-family `red-team` read (gpt-6.2-sol) of this head cleared it.
+**Status: approved** by the operator on 2026-12-16 (PR #1276, at `a9ac6feb`), in their words: "approve specs … 149 §10 (#1276), …" (one line that approved eleven amendments at once; the rest of it names the others). Recorded by the orchestrator in the host session that holds the operator's turn (`specs/135` §20.3), after the cross-family `red-team` read (gpt-6.2-sol) of this head cleared it.
 
 > The operator's words, 2026-12-16: "make sure [@orchestrator] has known methods to see spend in the future, defined as code tools", and "remember both units for potential limits". Standing words: "choose the lower friction / higher capability options for any outstanding choices".
 
