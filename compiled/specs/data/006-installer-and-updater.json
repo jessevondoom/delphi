@@ -226,85 +226,85 @@
     },
     {
       "level": 3,
-      "line": 621,
+      "line": 626,
       "number": null,
       "title": "A7.1 Found (code read at `47568308`)"
     },
     {
       "level": 3,
-      "line": 642,
+      "line": 647,
       "number": null,
-      "title": "A7.2 The invariant (replaces nothing; adds to §4)"
+      "title": "A7.2 (v4) The invariant"
     },
     {
       "level": 3,
-      "line": 652,
+      "line": 653,
       "number": null,
-      "title": "A7.3 (v3) Exit states and the caller contract"
+      "title": "A7.3 (v4) Exit matrix (the only one)"
     },
     {
       "level": 3,
-      "line": 667,
+      "line": 673,
       "number": null,
       "title": "A7.4 The three status lines and the failure contract"
     },
     {
       "level": 3,
-      "line": 687,
+      "line": 693,
       "number": null,
-      "title": "A7.5 (v3) Commit, journal, receipt"
+      "title": "A7.5 (v4) Commit protocol"
     },
     {
       "level": 3,
-      "line": 723,
+      "line": 733,
       "number": null,
-      "title": "A7.7 (v3) Symlink and managed targets"
+      "title": "A7.7 (v4) Symlink and managed targets"
     },
     {
       "level": 3,
-      "line": 743,
+      "line": 761,
       "number": null,
-      "title": "A7.8 (v3) Workspace refresh"
+      "title": "A7.8 (v4) Workspace refresh"
     },
     {
       "level": 3,
-      "line": 767,
+      "line": 796,
       "number": null,
-      "title": "A7.9 (v3) Locks"
-    },
-    {
-      "level": 3,
-      "line": 789,
-      "number": null,
-      "title": "A7.10 Spec 074's amendment A1: host plugins and MCP servers (amends 074 §10.2 U1, §12.4)"
-    },
-    {
-      "level": 3,
-      "line": 793,
-      "number": null,
-      "title": "A7.11 (v2) Acceptance criteria"
-    },
-    {
-      "level": 3,
-      "line": 824,
-      "number": null,
-      "title": "A7.12 (v2) Tests"
+      "title": "A7.9 (v4) Locks"
     },
     {
       "level": 3,
       "line": 835,
       "number": null,
-      "title": "A7.13 (v3) Slices (re-estimated)"
+      "title": "A7.10 Spec 074's amendment A1: host plugins and MCP servers (amends 074 §10.2 U1, §12.4)"
     },
     {
       "level": 3,
-      "line": 848,
+      "line": 847,
+      "number": null,
+      "title": "A7.11 (v2) Acceptance criteria"
+    },
+    {
+      "level": 3,
+      "line": 879,
+      "number": null,
+      "title": "A7.12 (v2) Tests"
+    },
+    {
+      "level": 3,
+      "line": 888,
+      "number": null,
+      "title": "A7.13 (v4) Slices (re-estimated)"
+    },
+    {
+      "level": 3,
+      "line": 901,
       "number": null,
       "title": "A7.15 What it does not change"
     },
     {
       "level": 3,
-      "line": 856,
+      "line": 909,
       "number": null,
       "title": "A7.16 Simpler alternative considered"
     }
@@ -312,7 +312,7 @@
   "schema_version": 1,
   "source": {
     "path": "specs/006-installer-and-updater.md",
-    "sha256": "51ca43956919d122062299d48871dcc3cb540de60779629533819d91e7c299f0"
+    "sha256": "0f560408c9f4d4fb22d7c077089a2dbd5c3d36618c4a2944ef196c559320bc8e"
   },
   "source_status_at_hash": {
     "line": {
@@ -325,7 +325,7 @@
       },
       "text": "status: approved   # by the operator, 2026-10-23, after Council 002; amendments 004-A1, 006-A1..A6 approved by the operator 2026-10-23 to 2026-10-25 and folded in"
     },
-    "sha256": "51ca43956919d122062299d48871dcc3cb540de60779629533819d91e7c299f0",
+    "sha256": "0f560408c9f4d4fb22d7c077089a2dbd5c3d36618c4a2944ef196c559320bc8e",
     "word": "approved"
   },
   "spec": {

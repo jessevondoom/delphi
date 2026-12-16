@@ -617,6 +617,11 @@ t_0018 (gemini-4-carbon-medium, 2026-12-14) returned `verdict: changes`. Each fi
 > - spec 006's amendment A7 and spec 074's amendment A1 are two PRs;
 > - the default path gets no new operator step (consent in A7.7, locks in A7.9);
 > - removal capability is kept (spec 074's amendment A1, part (c)).
+>
+> Applied in v4 (2026-12-16, under the same words):
+> 1. After a commit with a follow-up incomplete, the exit is 0 without `--status-exit` and 4 with it. Decided.
+> 2. An interrupted `connect --update`: confirmed. Removal is narrowed to the old payload in the unattributable-interruption window, and one `connect --update` restores it.
+> 3. A half-removed plugin tree: an open condition, to be verified at build. If a host does not skip a plugin directory without its manifest, the choice returns to the operator.
 
 ### A7.1 Found (code read at `47568308`)
 
@@ -639,30 +644,31 @@ t_0018 (gemini-4-carbon-medium, 2026-12-14) returned `verdict: changes`. Each fi
 9. **`install.sh` keeps no `delphi.prev`.** `selfupdate` does (`:530–536`).
 10. **`connections.lock` blocks without timeout** (`connect_run.rs:379`, `LOCK_EX`). There is no `update.lock`, so two `delphi update` runs race.
 
-### A7.2 The invariant (replaces nothing; adds to §4)
+### A7.2 (v4) The invariant
 
-**Every installer or updater step either completes or leaves the previous state intact, and the run ends by printing which step failed, what state is left, and the one command that repairs it.**
+**§4 (replacing steps 186–199).** The order of writes in an install or update is the one protocol in A7.5. This section lists no steps of its own.
 
-The program file is the point of commitment:
+An update makes the new program available only after the old files are backed up durably and the intent is durable. The details are in A7.5.
 
-- Everything before it is staged, verified and reversible.
-- The program is renamed first, and it is the only commit.
-- Everything after it is follow-up. It cannot fail the install, and it can only make the run say "installed, with follow-up unfinished".
+### A7.3 (v4) Exit matrix (the only one)
 
-### A7.3 (v3) Exit states and the caller contract
+| Situation | Without `--status-exit` | With `--status-exit` |
+| :-- | :-- | :-- |
+| Failure before the program rename (installed identity unchanged) | 1 | 1 |
+| Not newer (`--only-newer`) | 3 | 3 |
+| Installed, follow-ups complete | 0 | 0 |
+| Installed, follow-up incomplete | 0, with the three status lines | 4 |
+| Recovery or rollback cannot complete, program new | 0, with the status lines | 4 |
+| Lock timeout (unverifiable holder) | 1 | 1 |
+| Catchable INT or TERM before commit | 130 or 143, no change | same |
+| Catchable INT or TERM after commit | 130 or 143; the state `committed-incomplete` is printed | same |
+| Uncatchable kill or power loss | none; the next run prints the recovery state | same |
 
-| Outcome | Exit code |
-| :-- | :-- |
-| Installed, follow-ups complete | 0 |
-| Not newer (deliberate skip) | 3 |
-| Refused or failed before the program rename (no change) | 1 |
-| Installed, follow-up incomplete, with `--status-exit` | 4 |
-| Installed, follow-up incomplete, without `--status-exit` | 0 |
+- **Rule.** Exit 1 is used only when the call left the installed program identity unchanged. After the rename, the exit is 0 (no flag), 4 (flag) or a signal code.
+- A process that can report prints the three status lines (`step:`, `state:`, `repair:`). A process killed uncatchably cannot, and the next run prints them.
+- After a catchable signal past the commit, the process finishes the current follow-up boundary (or stops at the next one) and exits.
 
-- A legacy program (before this amendment) can exit 1 after its program rename. No caller may read exit 1 as "no change" unless it has proved the program identity itself.
-- Every nonzero exit prints three lines: `step:`, `state:` and `repair:`. The repair line names one command.
-- The caller contract is spec 120's amendment A1.
-- **Deliberate skips are not failures.** Exit 3 is a skip. A skip never sets `restart_pending`.
+**Tests.** One test per cell of the matrix, driven by a table. The legacy post-commit cell stays at 0. The uncatchable-kill row is tested by the crash injection of A7.5, which checks the next run's message and does not count sync calls.
 
 ### A7.4 The three status lines and the failure contract
 
@@ -684,35 +690,39 @@ hosts      behind   claude-code plugin 0.4.1 (normal after an update): delphi co
 - **No new prompt.** The lines are output only. They add no required terminal step and no question.
 - **The restart line prints only when the program changed** and a host plugin or a running `delphi mcp` is detected (spec 074's amendment A1, part d). It is one line.
 
-### A7.5 (v3) Commit, journal, receipt
+### A7.5 (v4) Commit protocol
 
-Order inside one run, under the destination locks (A7.9):
+Under the destination locks (A7.9):
 
-1. Stage the program, the console UI and the app next to their targets. Each is written and fsynced, and the directory is fsynced.
-2. **Verify before commit.** The staged program must pass `--version` equal to the tag. It must also run against the currently installed (old) UI, because after the program rename and before the UI swap the new program serves the old UI. It uses the smallest existing probe (the console's asset-manifest load), run with the old UI directory.
-3. Write the journal, durably: an `fsync` of the file and of its directory. For each target it holds:
-   - destination path;
-   - old identity (sha256 and size), or an absence marker;
-   - new identity;
-   - backup path;
-   - state `prepared`.
-4. Rename the program. This is the only commit. Then record state `committed` in the journal.
-5. Follow-ups, each resumable: console UI swap, app swap, workspace refresh (A7.8), plugin step (spec 074's amendment A1). Each follow-up records its own state in the journal.
-6. **If a follow-up fails**, the journal and the staged files are kept. Recovery state is `committed-incomplete`. A rerun resumes the follow-ups. If the installed version equals the target and a follow-up is pending, `update` resumes it. It exits 3 only when nothing is pending.
-7. **When all follow-ups succeed**, write a **rollback receipt** (`install-receipt.json`) and fsync it. It holds the old and new identities, the backup paths (`delphi.prev`, `ui.prev`, `app.prev`) and their sha256, and the time. Only then delete the journal and staged files. The receipt survives until the next successful install replaces it. The previous receipt is not kept.
-8. **Explicit rollback** (`delphi update --rollback`) reads the receipt, or the journal if one is present.
-   - It verifies that each backup's sha256 equals the recorded old identity.
-   - It verifies that each installed file equals the recorded new identity. If one differs, it refuses with "changed outside delphi" and does not touch it.
-   - It restores in the reverse of commit order, with the program last, so the old program never meets a new UI it cannot read.
-9. **Recovery rules.** Recovery decides by file identity, never by file list, and only rolls forward.
-   - Journal `prepared` and the program is old: discard the staged files; no change.
-   - Program is new: state is `committed`, resume.
-   - A backup is deleted only after the receipt is written and verified.
-10. **Desktop app swap.** The existing swap is two renames: `app` to `app.prev`, then the staged copy to `app`. The journal records both names with identities.
-    - Recovery after a crash between the renames finds `app` absent, `app.prev` equal to the old identity and the staged copy equal to the new identity. It completes the second rename.
-    - If the staged copy is missing and `app.prev` holds the old identity, it restores `app.prev` to `app`, and reports "app update not applied" with the repair.
+1. **Stage.** Write the program, the console UI and the app next to their targets under temporary names. Fsync each file and its directory.
+2. **Verify.** The staged program passes `--version` equal to the tag. It also runs against the currently installed (old) UI. The schema rollback guard runs here, exactly as today: an update never installs a program older than the workspace schema. The `--review` gate runs here, before any write that changes an installed file. A declined review ends the run with no change.
+3. **Durable backups.** Copy each installed old file (program, UI, app) to `<name>.prev.<runid>`. Fsync each copy and its directory. Check that each copy's sha256 equals the old identity. An absent original is recorded as an absence marker.
+4. **Intent.** Write the journal to a temporary file, fsync it, rename it to `journal`, and fsync the directory. The journal holds:
+   - the run id;
+   - for each target, the destination path, the old identity and the new identity (sha256 and size), or an absence marker, and the backup path;
+   - the state `intent`.
+
+   The managed-target binding (A7.7) is advanced with `in_flight_new` before step 5.
+5. **Commit.** Rename the program. This is the only commit. Publish the state `committed` by temporary file and rename. If a crash falls between the rename and the state publish, recovery decides by identity (installed sha256 equals the new identity), never by the state field.
+6. **Follow-ups.** UI swap, app swap, workspace refresh (A7.8), plugin step. Each follow-up publishes its own state (`pending`, `applied`, `failed`) in the journal by temporary file and rename. A failed follow-up leaves the journal and the backups in place; the state is `committed-incomplete`.
+7. **Receipt.** When every follow-up is applied, write the receipt to a temporary file, fsync it, rename it to `install-receipt.json`, and fsync the directory. The receipt names the backups and their identities. Only then are the journal and the previous receipt's backups deleted. A backup is never deleted before the new receipt is published and verified.
+8. **Rollback.** `delphi update --rollback` is its own resumable state:
+   - It takes the locks, then reads the journal if present, else the receipt.
+   - It publishes the journal state `rolling-back`, with a per-target progress record.
+   - It restores in the reverse order of the commit, with the program last. A journal that proves a partial follow-up is accepted: each target is restored by its recorded identity, and a target already at the old identity is skipped.
+   - The schema rollback guard applies: rollback refuses when the workspace schema is newer than the old program supports, and prints the repair.
+   - It verifies each backup's sha256 against the old identity before using it, and each installed file against the new identity or the old identity. A file matching neither is refused ("changed outside delphi").
+   - An interrupted rollback is resumed by rerunning `--rollback`. It rolls forward to the old identity and never resumes the install.
+   - It ends with the state `rolled-back`, a published receipt for the rollback, and the binding reconciled (A7.7).
+9. **Recovery.** Recovery decides by identity and only rolls forward. State `intent` with the old program: discard the staged files and the unused backups. State `committed` or later: resume the follow-ups. State `rolling-back`: finish the rollback.
 
 **Tests.**
+- Crash injection after each of steps 1–8, and inside recovery.
+- Restore failure reported as state, never as "no change".
+- `--review` declined: no file changed.
+- A schema older than the workspace: refused for update and for rollback.
+- A rollback killed halfway, then resumed.
+- A journal with one follow-up applied and one failed: rollback accepts it.
 - **Crash injection** at each numbered step. The harness kills the run before, between and after every rename and fsync.
 - **Follow-up failure**, then a successful retry, then a receipt exists.
 - **Rollback** verified against the receipt, and refused when a file has changed.
@@ -720,15 +730,23 @@ Order inside one run, under the destination locks (A7.9):
 - **Old UI with new program** in a fixture; this test fails if the program needs the new UI.
 - **Recovery itself** killed and rerun.
 
-### A7.7 (v3) Symlink and managed targets
+### A7.7 (v4) Symlink and managed targets
 
 - A symlink at the install path is refused by default. The message names the step, says nothing changed, and gives the command: `delphi self-install --manage-link <path>`.
 - **A `connect` record is not consent.** It proves launch intent only. A record that connect made for a managed install gives no authority to overwrite.
 - **Two ways a target can be written, neither of which adds a step to the default path:**
   1. **Delphi provenance.** The target is the real file Delphi installed. The install receipt (A7.5) names its path and sha256. The default `$DIR/delphi` link that connect makes (`make_link`) points here. `update` replaces that target, not the link, so the default path needs no step.
   2. **Explicit consent.** For any other target (a managed install, a package manager's file), the operator runs the named command once. It writes a durable entry to `managed-targets.json` in the Delphi config directory: realpath, parent directory identity (device and inode), uid, `last_written_sha256` and the time. The command checks that the target `looks_like_delphi` and that the parent chain is not writable by others.
-- **Binding advances.** The binding is the realpath and the parent directory identity, not the file's inode. Each successful replacement updates `last_written_sha256` in the receipt step (A7.5 step 7). A replacement changes the inode, so the next upgrade matches on the path and on `last_written_sha256`.
-- If the file's sha256 differs from `last_written_sha256`, someone else changed it. `update` refuses with "target changed outside delphi" and names the repair, `delphi self-install --manage-link <path> --accept-current`.
+
+**Binding and outside-change check.**
+
+- The managed-targets entry holds `last_written_sha256` and, while a transaction is in flight, `in_flight_new_sha256`.
+- Before refusing an outside change, `update` takes the destination lock and loads the in-flight journal. A journal that validates is one with a known schema, a run id, the destination bound to this target, and identities. If the installed sha256 equals the journal's old or new identity, the file is Delphi's own and the refusal does not apply.
+- Without a valid journal, the file is acceptable if its sha256 equals `last_written_sha256` or `in_flight_new_sha256`. Otherwise `update` refuses with "target changed outside delphi" and the one repair command.
+- **Reconcile on both exits.** On completion (A7.5 step 7), `last_written_sha256` becomes the new identity and `in_flight_new_sha256` is cleared. On rollback completion (A7.5 step 8), `last_written_sha256` becomes the restored identity and `in_flight_new_sha256` is cleared.
+
+**Other rules.**
+
 - **Where the other files go.** The UI, the backups and the journal live beside the target when it is writable. If the target is elsewhere, they live in the Delphi data directory, and the entry records the path.
 - Cask and Cellar installs are covered by this rule, not by a path component test.
 
@@ -740,15 +758,22 @@ Order inside one run, under the destination locks (A7.9):
 - Parent directory replaced: refused.
 - A connect-recorded managed install without consent: refused.
 
-### A7.8 (v3) Workspace refresh
+### A7.8 (v4) Workspace refresh
 
 Readers never see a mixed pack.
 
 - Refresh builds the complete pack in a new generation directory, `<ws>/.delphi/gen/<id>/`. It writes a manifest holding each file's sha256, fsyncs the files and the directory, and only then switches one pointer file, `<ws>/.delphi/current`, with an atomic rename and a directory fsync. The pointer names the new id and the previous id.
-- **Readers** (the MCP server, `route`, `session_brief`) read the pointer once, then open the generation it names. They do not take the shared lock. They hold a shared lock on `gen/<id>/.pin` for as long as they use the snapshot. A generation is immutable once complete, so a reader gets a complete pack and never waits. A journal left by a crashed refresh does not affect readers.
+- **Readers.** Readers acquire a snapshot as follows.
+
+  1. Read the pointer to get an id. Open `gen/<id>/.pin` and take a shared lock without blocking.
+  2. Revalidate: the pointer still names the same id, the directory still exists, the opened `.pin` is the same file as the one at that path (same device and inode), and the manifest verifies.
+  3. If any check or the lock fails, close and retry from step 1. Retries are immediate and bounded to 5. After that the reader returns "workspace pack is changing, retry", and the host retries. A sweeper is not delayed by a reader.
+
+  **The sweeper** takes an exclusive non-blocking lock on `.pin`, renames the directory to `gen/.dead-<id>`, deletes it, and then releases the lock. A reader that held the lock stops the sweeper. A reader that opened the file before the sweep fails revalidation and retries.
 - **Removals.** A file removed in the new pack is absent from the new generation. Files outside generation directories that hosts read directly (projections at the fixed paths) are updated after the pointer switch, each by an atomic rename. A projection is removed only if its digest equals the digest the old generation recorded. A file the operator edited is kept and listed.
 - **Hosts that read the fixed files** can see a mixed set for the short time between the first and last rename. Each file is individually atomic and `doctor` reports pending projections. This is a stated limit, not a guarantee.
 - **Abort.** Before the pointer switch nothing needs restoring: the pointer is untouched and the new generation is an orphan. After the switch, an abort restores the pointer to the previous id with the same atomic rename. The `previous` field of the restored pointer is the id it held before the refresh, if that directory still exists, otherwise empty.
+- **Projection progress is journaled.** For each projected file the journal records the path, the old identity (or absent), the new identity and a state. Recovery decides by identity. Abort recovery, for every file whose current sha256 equals the new identity (or absent for a removal), restores the old content from the previous generation by temporary file and rename. A file that matches neither is kept and listed. The previous generation is kept until the transaction completes.
 - **Retention.** A generation is deleted only if it is neither current, nor previous, nor pinned (an exclusive non-blocking lock on `.pin` succeeds), and only after the transaction is complete. The previous generation is kept until then.
 - **Recovery runs before any sweep.** It reads the pointer, checks that the named generation's manifest verifies, and falls back to the previous id if it does not. It completes pending projections, then sweeps.
 
@@ -763,14 +788,31 @@ For each interruption, a reader loop checks that every snapshot it opens verifie
 - A removed file kept because it was edited.
 - Abort after the switch restores the previous pointer.
 - A pinned generation survives the sweep.
+- The reader/sweeper race, run in a loop with a hook between reading the pointer and taking the lock.
+- An interruption after each projection write, then abort recovery.
+- Recovery killed halfway.
+- An operator-edited file kept.
 
-### A7.9 (v3) Locks
+### A7.9 (v4) Locks
 
 - **One protocol, for every writer.** A lock is an `flock` on a persistent file beside each shared target: the program, the UI and the app. Lock files are never deleted. The holder record inside holds pid, process start time, boot id and phase.
-- **Writers take the lock of every target they will touch**, in sorted order of canonical path, then the home lock (`workspace-refresh`), then `connections`. Two homes updating one program contend on the program's lock. Two installs of the desktop app contend on the app's lock.
-- **The shell does no shared writes.** `install.sh` downloads and verifies into a private temporary directory, runs the staged program's `--version`, and then runs the staged program's commit entry (`self-install`). The program holds the locks. Because the shell never writes to a shared target, it needs no lock of its own. If the staged program cannot run, `install.sh` stops with nothing changed.
-- **The child.** `update --workspaces-only` runs while the parent still holds the destination locks. The parent passes its lock file descriptors to the child. The child verifies that each descriptor's device and inode equal the lock path's and that the holder record names the parent. It then works under that hold and does not take the destination locks again.
-- **The child is bound to the committed release.** The parent passes `--expect-release <sha256>`. The child checks its own file's sha256 against it and refuses on a mismatch. No other install can replace the program the child runs, because the parent never released the locks.
+
+**Who acquires which lock.**
+
+| Lock | Acquired by | Held for | Inherited by the child |
+| :-- | :-- | :-- | :-- |
+| Destination locks (program, UI, app), in sorted path order | the top-level process `P` (`update` or `self-install --commit`) | the whole run | yes, as open descriptors |
+| Home lock (`workspace-refresh`) | the workspace child only; `P` does not hold it while the child runs | the refresh | no |
+| `connections` lock | `P`, for the host follow-up, after the child has exited | the host follow-up | no |
+
+- Order: destinations, then home, then `connections`. The child releases the home lock before it exits, so `P` never holds a lock the child needs.
+- No process takes a lock it already holds. The lock set records the keys held in the process and refuses a second acquisition (a debug assertion, and a test).
+- The child checks that each inherited descriptor has the lock path's device and inode and that the holder record names `P`. It takes no destination lock itself. It is bound to the release with `--expect-release <sha256>`.
+- **Shell delegation.** `install.sh` writes only to a private temporary directory. It then runs the staged program's commit entry (`self-install --commit`), and the program takes the locks. The shell holds none, and writes to no shared target. A7.16 refers to this section and says nothing different.
+- A lock timeout applies only to an unverifiable holder, as in v3 (monotonic 5 minutes, a timeout message, no diagnosis).
+
+**Other rules.**
+
 - **`--only-newer` is rechecked under the lock**, against the installed file, before any write.
 - **Waiting.** A waiter blocks as today. Waiting is unbounded while the holder is verified alive (pid and start time match the record). It prints a progress line every 30 seconds.
   - The timeout applies only when the holder record cannot be verified and the lock is still held. It counts monotonic elapsed time, 5 minutes.
@@ -785,10 +827,22 @@ For each interruption, a reader loop checks that every snapshot it opens verifie
 - A verified live holder: the waiter waits past 5 minutes (with a fake clock) and does not time out.
 - An unverifiable holder: it times out with the fixed message.
 - Lock files are never removed by any path.
+- A deadlock test in which the parent holds the destinations and the child takes the home lock.
+- The host follow-up while a second process refreshes the home.
+- Two homes sharing one program.
+- Re-acquiring a held lock fails the assertion.
 
 ### A7.10 Spec 074's amendment A1: host plugins and MCP servers (amends 074 §10.2 U1, §12.4)
 
 The plugin step is a follow-up owned by spec 074's amendment A1, proposed in its own pull request; this amendment copies none of its text. Until it merges, the plugin step stays as it is today (not hardened), and the installer prints its status line as an unhardened follow-up.
+
+**Interim rule.** Each clause of this amendment that depends on an unmerged PR states what applies until that PR merges, in these words: "Until #NNNN (slice X) merges, <interim behavior>."
+
+| Clause | Depends on | Interim behavior |
+| :-- | :-- | :-- |
+| Restart-line and notice (A7.10) | #1268, spec 074's amendment A1 (d) | The installer prints the restart line; the startup notice is absent. |
+| Plugin follow-up in the journal | #1268, spec 074's amendment A1 (b) | The plugin step is recorded as `applied` or `failed` by its exit code, and is not hardened. |
+| `--status-exit` in the app | #1267 | The app does not pass it; item 4 of spec 120's amendment A1 applies. |
 
 ### A7.11 (v2) Acceptance criteria
 
@@ -801,7 +855,7 @@ Narrowed ACs are marked.
 - **AC-5.** `install.sh` run with a program that reports a version other than the tag exits 1 and installs nothing. It keeps `delphi.prev` when upgrading from a different version.
 - **AC-6 (narrowed).** `SIGINT` and `SIGTERM` before the commit exit 130 and 143 with no temps; after it they exit 4. `SIGKILL` cannot print, and the journal and next-run report cover it.
 - **AC-7 (replaced).** The recorded order of filesystem calls per commit step is write, file `fsync`, rename, directory `fsync`. This proves call order, not durability on hardware (see Not verified).
-- **AC-8.** A symlink at the install path whose target is a delphi in a writable directory is updated through. A dangling, foreign, unwritable or Homebrew target is refused with the contract. The link is never replaced. The refusal prints the A7.7 command.
+- **AC-8 (v4).** A managed-link upgrade whose follow-up fails can be retried, or rolled back, without an "outside change" refusal. After a completed upgrade, a second upgrade matches. After a rollback, the next upgrade matches. A file changed by anything else is refused.
 - **AC-9 (replaced).** Workspace crash tests at each of these points, each followed by a normal run that ends in a consistent workspace with a usable `prev`:
   - during building `prev.<txn>`
   - between the journal write and the pointer update
@@ -819,7 +873,8 @@ Narrowed ACs are marked.
 - **AC-14 (narrowed).** Every failure the process survives and can write to a stream for prints the three-part contract. This excludes `SIGKILL`, power loss and a closed stderr.
 - **AC-15 (narrowed).** No new prompt, flag or required command for an interactive operator. `--status-exit` is passed by the daemon, not typed. A lock wait is shown and never refuses a run that finishes within 5 minutes.
 - **AC-16 (new).** The matrix of spec 120's amendment A1: old daemon with new program, new daemon with old program, new with new, and `--only-newer` with and without `--status-exit`. Each of exit 0, 1, 3 and 4 with and without a parseable `Installed` line. The approved version is verified exactly. A skip is never read as 4.
-- **AC-17 (new).** A symlink: refused when not in the record; followed only with a record and a matching dev and inode; refused when a parent is group-writable or the target is not owned by the user; refused when the target changes between check and rename; the program, console, backups, journal and lock all land in the target's directory.
+- **AC-17 (v4).** The binding is never left naming a hash that no installed file and no journal contains. A crash at each point of A7.5, including between the rename and the binding update, leaves a state that the next run accepts as Delphi's own.
+- **AC-18 (new).** `update --workspaces-only` as a child completes with the parent holding the destinations. A refresh that runs as a top-level command takes its own locks in the same order.
 
 ### A7.12 (v2) Tests
 
@@ -828,22 +883,20 @@ Narrowed ACs are marked.
 - **Locking.** Two helper processes on one destination from different homes; a held-lock helper for the wait line; a parent and child for the order; the 5-minute rule with a fake clock.
 - **App compatibility.** Table tests over `update_finish` and the program's exit and stdout (AC-16).
 - **Symlink.** The matrix of AC-17, including a swap during the rename.
-- **Shell.** `install.sh` against a local release for exit 4 after the commit, `INT` and `TERM`, the lock wrapper with and without `flock`.
 - **`install.sh`** (restored from v1): wrong-version binary gives exit 1 and nothing installed (AC-5); a symlink matrix (AC-8).
-- **`main.rs`** (restored from v1): a table test mapping every post-commit failure to exit 4 with three-part output (AC-1, AC-14), over the five rows of A7.3; a test that a child killed by signal maps to exit 4.
 
-### A7.13 (v3) Slices (re-estimated)
+### A7.13 (v4) Slices (re-estimated)
 
 | Slice | Content | Hours |
 | :-- | :-- | --: |
-| S1 | Exit table, status lines | 5 |
-| S2 | Journal, receipt, rollback, app swap recovery, old-UI verify | 16 |
-| S3 | Lock library, shell delegation, child binding, waiting | 12 |
-| S4 | Workspace generations, readers, removals, recovery | 14 |
+| S1 | Exit table, status lines; v4 matrix | 6 |
+| S2 | Journal, receipt, rollback, app swap recovery, old-UI verify; v4 single protocol, backups, journal states, resumable rollback | 20 |
+| S3 | Lock library, shell delegation, child binding, waiting; v4 lock table and assertions | 13 |
+| S4 | Workspace generations, readers, removals, recovery; v4 snapshot acquisition and projection journal | 17 |
 | S5 | `install.sh` (stage, verify, traps exit 130 and 143, fsync, `delphi.prev`) | 7 |
-| S6 | Managed-target consent and binding | 7 |
+| S6 | Managed-target consent and binding; v4 binding reconciliation | 8 |
 | S9 | Crash-injection harness and integration tests | 9 |
-| **Total** | | **70** |
+| **Total** | | **80** |
 
 ### A7.15 What it does not change
 
@@ -857,5 +910,4 @@ Narrowed ACs are marked.
 
 - **Alternative:** change only exit codes and print the failure lines (S1), and leave the rest.
 - **Why not:** it fixes the reporting, not the states. A failed follow-up would not resume (A7.5 step 6), the workspace retry would still be poisoned, and the link would still be refused.
-- **Cost:** S1 alone is 5 of the 70 hours and could ship first if the operator wants it.
-- **Deferred option:** let `install.sh` hand placement to the verified new binary's own installer (`self_install`), so the symlink, fsync and `.prev` logic exists once. That removes the shell duplicate. I did not choose it because it needs a feature probe for older tags and I could not confirm the subcommand's current name.
+- **Cost:** S1 alone is 6 of the 80 hours and could ship first if the operator wants it.
