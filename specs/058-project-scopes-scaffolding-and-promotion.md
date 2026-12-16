@@ -1156,8 +1156,8 @@ E4-S11 builds on E3-S2's verified input path and does not build a second one.
      - the filter or Landlock can't be applied;
      - the canary fails;
      - the check is inconclusive;
-     - `fs.suid_dumpable` or `core_pattern` isn't one of the accepted cases (H-6c);
-     - the daemon is debuggable, or isn't non-dumpable (H-6b).
+     - `fs.suid_dumpable` or `core_pattern` isn't one of the accepted cases (item (i) 1);
+     - the daemon is debuggable, or isn't non-dumpable (item (i) 5).
 
    In each case the `claude` bridge is **not a validated reader**:
    - E4 receives no findings (E4 item 9);
