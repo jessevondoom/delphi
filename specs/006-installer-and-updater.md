@@ -753,6 +753,7 @@ Under the destination locks (A7.9):
 4. **Intent.** Write the journal to a temporary file, fsync it, rename it to `journal`, and fsync the directory. The journal holds:
    - the run id;
    - for each target, the destination path, the old identity and the new identity (sha256 and size), or an absence marker, the in-flight backup path (program only) and the kept backup path of each target;
+   - the digest expectations and checks: `expect_archive_sha256`, `expect_exe_sha256` and `checked` (step 2);
    - the invocation scope: the flags in force (`--review`, `--no-restart`, `--only-newer`, `--version`, `--dev`, `--allow-downgrade`, `--workspaces-only`), the home, the canonical list of workspaces to refresh, and the follow-up set;
    - the state `intent`.
 
@@ -802,8 +803,9 @@ Under the destination locks (A7.9):
    **Explicit rollback.** `--rollback` first recovers any pending `refresh-only` journal as above. It then switches to the receipt of the last `replace` and the kept names. `refresh-only` never rolls back to a kept name by itself.
 10. **Desktop app swap.** The swap moves `Delphi.app` aside to `.delphi-app.prev` (beside it), then moves the staged copy to `Delphi.app` (a `refresh-only` transaction moves the old item to its undo storage, not the kept name; see step 5). The journal records both names with their identities.
     - **Step 10 names the kept app backup (`.delphi-app.prev`) for `replace` transactions only.** For `refresh-only` it names the undo path.
-    - Recovery after a crash between the renames finds `Delphi.app` absent, `.delphi-app.prev` at the old identity and the staged copy at the new identity. It completes the second rename.
-    - If the staged copy is missing and `.delphi-app.prev` holds the old identity, it restores `.delphi-app.prev` to `Delphi.app` and reports "app update not applied" with the repair.
+    - For a `replace` transaction, recovery after a crash between the renames finds `Delphi.app` absent, `.delphi-app.prev` at the old identity and the staged copy at the new identity. It completes the second rename.
+    - For a `replace` transaction, if the staged copy is missing and `.delphi-app.prev` holds the old identity, it restores `.delphi-app.prev` to `Delphi.app` and reports "app update not applied" with the repair.
+    - For a `refresh-only` transaction, recovery uses the undo path (step 9, "`refresh-only` recovery") and never touches `.delphi-app.prev`.
 
 **Tests.**
 - Restore failure reported as state, never as "no change".

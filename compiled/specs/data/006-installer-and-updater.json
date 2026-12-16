@@ -256,61 +256,61 @@
     },
     {
       "level": 3,
-      "line": 829,
+      "line": 831,
       "number": null,
       "title": "A7.6 (v4) `install.sh`"
     },
     {
       "level": 3,
-      "line": 840,
+      "line": 842,
       "number": null,
       "title": "A7.7 (v4) Symlink and managed targets"
     },
     {
       "level": 3,
-      "line": 871,
+      "line": 873,
       "number": null,
       "title": "A7.8 (v4) Workspace refresh"
     },
     {
       "level": 3,
-      "line": 920,
+      "line": 922,
       "number": null,
       "title": "A7.9 (v4) Locks"
     },
     {
       "level": 3,
-      "line": 960,
+      "line": 962,
       "number": null,
       "title": "A7.10 Spec 074's amendment A1: host plugins and MCP servers (amends 074 §10.2 U1, §12.4)"
     },
     {
       "level": 3,
-      "line": 972,
+      "line": 974,
       "number": null,
       "title": "A7.11 (v2) Acceptance criteria"
     },
     {
       "level": 3,
-      "line": 1008,
+      "line": 1010,
       "number": null,
       "title": "A7.12 (v2) Tests"
     },
     {
       "level": 3,
-      "line": 1020,
+      "line": 1022,
       "number": null,
       "title": "A7.13 (v4) Slices (re-estimated)"
     },
     {
       "level": 3,
-      "line": 1033,
+      "line": 1035,
       "number": null,
       "title": "A7.15 What it does not change"
     },
     {
       "level": 3,
-      "line": 1041,
+      "line": 1043,
       "number": null,
       "title": "A7.16 Simpler alternative considered"
     }
@@ -318,7 +318,7 @@
   "schema_version": 1,
   "source": {
     "path": "specs/006-installer-and-updater.md",
-    "sha256": "274235892ad9407ff069499dc5ee107afc6c3356b0e13a8e3087fe23ba45645e"
+    "sha256": "7735457208b2af111555a44319925e5e0b75b293c81336c8e2ade3b8150a39a2"
   },
   "source_status_at_hash": {
     "line": {
@@ -331,7 +331,7 @@
       },
       "text": "status: approved   # by the operator, 2026-10-23, after Council 002; amendments 004-A1, 006-A1..A6 approved by the operator 2026-10-23 to 2026-10-25 and folded in"
     },
-    "sha256": "274235892ad9407ff069499dc5ee107afc6c3356b0e13a8e3087fe23ba45645e",
+    "sha256": "7735457208b2af111555a44319925e5e0b75b293c81336c8e2ade3b8150a39a2",
     "word": "approved"
   },
   "spec": {
