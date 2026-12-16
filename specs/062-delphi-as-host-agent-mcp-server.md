@@ -68,7 +68,7 @@ An operator uses Delphi and also another coding tool (Claude Code, Copilot CLI, 
 
 The workspace is chosen as in 058 §3.2 from the server's working directory (or `--workspace`). A folder outside every registered root gets the default project and the home layer only, and **the server never registers or scaffolds a folder** (058 §3.3). A duplicate or corrupt registration fails closed to home scope with a diagnostic.
 
-### 3.3.1 Amendment 062-A2 (PROPOSED, not approved; takes effect when the operator approves it): the MCP server resolves its project from the operator's word first, then from the host, then from where it was launched
+### 3.3.1 Amendment 062-A2 (PROPOSED, not approved; takes effect when the operator approves it): the MCP server resolves its project from the operator's word first, then from where it was launched, then from the host's roots
 
 **Problem.** `Server::new` and `without_workspace` take the folder from `std::env::current_dir()` (`crates/delphi-engine/src/mcp_host.rs:1035`, `:1053`). The Copilot CLI plugin starts `${HOME}/.local/bin/delphi mcp` from its own plugin folder (`~/.copilot/installed-plugins/delphi/delphi`), which is not a registered project. Every project-bound tool then fails with "your working directory is not inside a project registered" (`service.rs:2162`, `:2206`). Those tools are `ask_family` with a diff, `request_review`, `scaffold_status` and project scope. The operator also switches projects often and has no way to say where the current workspace is. §3.3 says the project comes from "the server's working directory". This amendment keeps that as the last fallback, adds automatic detection before it, and adds an operator-only way to state the project.
 
@@ -79,21 +79,22 @@ The workspace is chosen as in 058 §3.2 from the server's working directory (or 
 3. `delphi mcp --cwd <dir>`, set in the host's configuration.
 4. `DELPHI_PROJECT_DIR`, set in the host's configuration. The flag wins over the variable.
 5. **The launch folder**, `std::env::current_dir()`, when it lies in a registered project admitted for this session. This is today's behaviour, and it is **kept as it is**: it is never replaced by a root.
-6. **The client's MCP `roots`**, consulted **only** when source 5 did not yield a project. After `initialize` and `notifications/initialized`, a server that saw `capabilities.roots` sends one `roots/list` request, and again on `notifications/roots/list_changed`. It takes the one root that passes Rule 2.
+6. **The client's MCP `roots`**, consulted **only** when source 5 did not yield a project. After `initialize` and `notifications/initialized`, a server that saw `capabilities.roots` sends one `roots/list` request, and again on `notifications/roots/list_changed`. Each root goes through Rule 2. If exactly one admitted project results, it wins. If the roots yield two or more **different** admitted projects, the result is the home layer with reason `ambiguous`. The server never takes the first root, and never guesses.
 7. The home layer with the diagnostic of Rule 2. This is today's result for a launch folder outside every registered project.
 
-Detection (3 to 7) stays automatic, and an explicit pointer wins until cleared. The server never blocks `initialize` or `tools/list`, and no tool that needs no project ever waits for a root. A tool call that needs a project and arrives while `roots/list` is outstanding waits at most the rest of a 2-second timeout; this happens only when the launch folder gave no project, so the call would otherwise have failed with the error described in the Problem section.
+Detection (3 to 7) stays automatic, and an explicit pointer wins until cleared. The server never blocks `initialize` or `tools/list`. No tool that needs no project ever waits for a root. A project-needing call that arrives while `roots/list` is outstanding waits at most the rest of a 2-second timeout. This happens only when the launch folder gave no project, so the call would otherwise have failed with the error in the Problem section.
 
 **Rule 2: registration is not authorization. Every source passes the same session-scope check.**
 
 - The server canonicalises a folder from any source (symlinks resolved). It refuses non-absolute paths, paths that do not exist and, for roots, any non-`file://` URI.
-- **One resolver for every caller.** The folder goes through the placement function of 058 §23 (`scope::placement`), the same one `search_kb` uses under 064 §5 item 3. Source and caller therefore cannot differ on nested, ambiguous or invalid cases. The rules are 064 §5 item 3's:
-  - the folder must lie in **exactly one** currently registered, canonical project root, and the registry is re-read on each call;
-  - an ambiguous, missing or unregistered folder gives the home layer only, with a diagnostic;
-  - an invalid supplied root never falls back to another folder.
+- **One resolver for every caller, unchanged.** A folder from any source is canonicalised and goes through `scope::resolve` (058 §3.2 path rule, then 058 §23.3.1 `placement` narrowing). That is the resolver `search_kb` and the tools use today. **This amendment does not change nested resolution:** the most specific registered root containing the folder wins, and several ids registered at the same root give the existing closed diagnostic. It does not adopt an "exactly one root" rule. 064 §5 item 3 is changed only by the launch-first order (D1), not by its nesting behaviour. A folder outside every registered root gives the home layer with a diagnostic. An invalid supplied root never falls back to another folder.
+- **Admission is one named predicate, `scope::admit(ws_dir, launch_cwd, candidate)`.** `candidate` is a folder (flag, env, root, launch) or a `project_id` (pointer, turned into its registered root with `scope::project_root`). `placement` returns `Option<Held>`, not a project, so admission is composed from the fields `resolve` returns. It is admitted as `Project(id)` only if **all** hold:
+  1. **The launch folder is not held.** `resolve(ws_dir, canonical(current_dir())).held` is `None`. This is checked **independently of the candidate**, for every source except the launch folder itself. If the launch folder is held, the session stays in that held state (058 R4: home layer, read-only by allowlist). Every other source is refused with reason `launch_held`. A pin, a flag, an env value or a root therefore cannot substitute a healthy folder for a held launch.
+  2. **The candidate is registered and healthy.** `resolve(ws_dir, candidate_folder)` returns `project == Some(id)`, `id != default`, `held == None`, `diagnostic == None` and `marker_problem == None`. `scope::is_registered(id)` holds and the root exists.
+  3. **The candidate's existing host-visibility settings allow a host seat.** This reads the settings that `scope::host_visibility` and `visible_to` already read (the `[projects]` private and sharing settings of 058). **No new setting is added.** If the builder finds no setting that can refuse a host seat, this clause is dropped, not invented.
 
-  This replaces the "longest root wins" and "skip to the next root" behaviour of the earlier draft.
-- **Per-session authorization.** A registered project is admitted for a host session only if the daemon's existing admission for that session says so. That means placement returns `Project(id)`, not `Held{...}` (058 R4: a held folder stays read-only by allowlist) and not missing, and the project's own per-project settings allow a host session to use it. The check runs in the daemon (not in the MCP process), for **every** source, pointers included, at binding time and again on every project-dependent request (Rule 3a). A source naming a project the check refuses resolves to the home layer with a diagnostic.
+  Anything else gives the home layer and a reason code: `launch_held`, `held`, `unregistered`, `not_admitted`, `ambiguous`, `stale`. The host never sees a project name or a path (R8).
+- **Where it runs.** `admit` is a **pure, read-only function** over the registry, the marker walk and the settings. It is callable in the MCP process **with no daemon**, so daemon-free project reads (§4.6) keep working. The daemon runs the same function again and is **authoritative** for every daemon-bound request (Rule 3a). A parity test holds the two equal on a fixture table.
 - **R8 is kept.** No diagnostic, `session_brief` line, `doctor` line or error that reaches the host names a private or foreign project or prints a path. Names appear only on the operator's own surfaces (the app, the terminal, `delphi chat`), as the registry shows them today. The existing taint and egress checks apply to everything the server returns, unchanged.
 - A source never registers a project, writes a `.delphi-project` marker, scaffolds anything, or changes a project's trust, label or scope.
 - A **named** source (`--cwd`, env or pointer) that is refused by this check does not fall through; it gives the home layer and a diagnostic that names the source (not the project). A **stale** pointer (its project was removed or its root is missing) is the one exception: it is shown stale and falls through.
@@ -112,7 +113,14 @@ Detection (3 to 7) stays automatic, and an explicit pointer wins until cleared. 
 - **Every project-dependent request** from the MCP process to the daemon (`HostLink`) carries the binding, and so does every project resource URI and every asynchronous result. The daemon compares it with the session's current binding and refuses a mismatch with the typed error `scope_changed`. It never re-resolves silently. A local read and a daemon call can therefore never serve different projects within one call.
 - **A switch opens a new project-bound mission** through `mission_at` with the new project's folder. The old mission keeps its stamp. It is never re-stamped, and its taint and held state are not discarded (`mission_at` already never re-scopes an existing mission, and nothing in this amendment changes that).
 - **The session's label high-water mark carries over** to the new binding by 141's max-label rule. Data the model already holds from project A stays tainted in a session now bound to B.
-- **Old references.** A project resource URI issued under a previous binding is refused `scope_changed`; it never resolves against the new project. An asynchronous result (`ask_family`, `request_review` and similar) is stamped with the binding it was submitted under. It stays fetchable by its id, so no capability is lost, and it is returned labelled with its original project (under R8) and with its original taint.
+- **Old references.** A project resource URI issued under a previous binding is refused `scope_changed`. It never resolves against the new project. A **new request** that carries an old binding gets `scope_changed`.
+- **Old results have their own read path**, `result_fetch(id)`. This is the existing `ask_result`, `help_result`, `research_result` and `request_review` result fetches. They use it, and the binding match does **not** apply to them. Each result is stamped at submission with its session id, its project and scope generation, its scope stamp and its taint. A fetch is served only if **all** hold:
+  1. **Same originating session.** The caller's session id equals the stamped one. Another session is refused.
+  2. **The original scope.** The result is returned with its original stamp and taint and labelled with its original project (R8: no name or path to the host). The reading session's label high-water mark is raised by 141's max-label rule, because the data enters a context now bound to the new project.
+  3. **Current admission of the original project.** `admit` is run again for the original project, under the current settings.
+  4. **Current egress.** The existing egress and taint checks run on the output, as for any result.
+- **A benign switch is not a revocation.** After A→B with A still admitted, A's results stay fetchable, labelled A. No capability is lost.
+- **A revocation is not a benign switch.** If A stops being admitted (removed, held, private, or its settings refuse), every fetch of an A result is refused with the distinct typed error `scope_revoked`. This is true even while the session is still bound to A, and it is true after a fall to the home layer. A revocation is never reported as `scope_changed`, and a result is never served "as an old binding" after one.
 - **In-flight work.** Work already running under the old binding finishes under it. It is not cancelled and not re-scoped.
 - Packs stay frozen per §4.5.
 
@@ -137,17 +145,17 @@ All three call the same functions in one module (`workspace_pointer`, in `delphi
 
 - The default scope is the live sessions of the workspace the entry point is attached to. With one live session, the action pins that session. With none, it writes the user pointer, which applies to future sessions. With several, the entry point asks the operator to choose: the app shows a picker; the terminal and `delphi chat` print the live sessions and ask for `--session <id>` or `--all`.
 - `--all` writes the user pointer, which applies to every session that has no session pointer of its own. A session pointer always beats the user pointer, so `--all` never moves a session the operator pinned alone. Two sessions on two projects are the normal case.
-- `clear` removes the pointer at the scope it was asked for, and the entry point then **says what applies now**. Clearing a session pointer may reveal a user pointer, not detection. The reply and the picker state which source is now in force (for example `Now: user pointer, Project X`), and `Use detection` is therefore labelled **Unpin**.
-- The shared module writes one audit line for `set`, `clear` and each refusal: time, scope, `project_id`, session id and entry point (`app`, `terminal` or `chat`). It writes no folder path.
-- Each pointer file carries a **revision number**, raised at every write.
-- **Picker commits** (app) and the terminal's `--session <id>` carry the **session instance** they displayed (session id plus the process id and start time from its presence file). The commit is refused with `session_changed` if that session ended or was replaced between display and commit, and the entry point then re-lists. The picker shows what it will pin before it commits.
-- **Undo** (app) carries the pin revision it would revert and does nothing, with a message, if the file's revision has moved since.
+- **One monotonic revision counter.** `<workspace>/local/mcp/revision` holds one counter. Every write (set, clear, undo) takes the next value **under one lock** (`local/mcp/.lock`). A clear keeps the pointer file as a tombstone (`project_id: null`, `cleared: true`). A sweep never lowers the counter. A lost or corrupt counter restarts at `max(highest revision on disk, unix milliseconds)`. A revision is therefore never reused after a clear and re-create.
+- **Picker commits** (app) and the terminal's `--session <id>` carry the **session instance** they displayed: session id, process id and start time from the presence file. The commit is refused `session_changed` if that session ended or was replaced, and the entry point then re-lists.
+- **Undo** carries the revision it would revert. The check and the revert are **one operation under the same lock** (compare-and-swap). If the revision has moved, it does nothing and says so. The revert itself takes a new revision.
+- **One audit record per set, clear or refusal**, written once by the shared module. It carries: time, **outcome** (`set`, `cleared`, `undone` or `refused:<reason code>`), scope (`session` or `user`), `project_id` (the one requested, never a path), session id, entry point, **revision** (the new one, or the one observed on a refusal), and, for the app, the **key name** and the id of its `app.request` record. That one record is also the daemon's `app.request` record, so no fact is written twice. A refusal made before the module can write (an agent-seat refusal with no write access) is not logged, and test 12 says so.
 
 *The app's selector.*
 
 - When a workspace is attached, a section under its name lists that workspace's registered projects and its live sessions: host name, resolved project and source.
 - Clicking a project pins it. With **one** live session, the click pins it and shows `Pinned for <host>` with an Undo, with no prompt. With **none**, it writes the user pointer and says so. With **several**, the app opens a **picker**: the sessions (host, project, source) plus `All sessions`. The operator ticks one or more and confirms. There is no terminal refusal and no extra prompt in the one-session case.
-- A `Use detection` button on each pinned session and on the user pointer clears it at once.
+- A `Unpin` button on each pinned session and on the user pointer clears it at once. After a clear, the entry point says which source now applies (for example `Now: user pointer, Project X`).
+- If the app holds no `pin` grant, the project section is read-only (the `pin` grant, below). The rest of the selector works.
 - A folder that is not registered is not offered. A hint line shows `delphi project register <dir>` with a copy button. The app registers nothing.
 - The workspace list, its states, sort, keyboard rules and reduced-motion rule (136 §3.6) are unchanged. If the project section cannot load (an older daemon, or a key without the grant), it shows one line and hides itself, and the rest of the selector works.
 
@@ -157,13 +165,20 @@ All three call the same functions in one module (`workspace_pointer`, in `delphi
 - This amendment adds the grant **`pin`** (`app.pin_set`, `app.pin_clear`) and the read method `app.projects` under `read`. They take a `project_id` the registry holds and admit it only through Rule 2's check.
 - An agent with only Delphi's tools cannot reach an `app.*` acting method, pair a key or grant itself anything (138a §5; 136 §3.5 item 4). No MCP tool, prompt or resource writes or clears a pointer.
 - **A pointer is not proof of operator intent.** It records that something running as the operator, holding a key or writing the file, asked for it. The same-user limitation of 136 §3.5 item 4, 137 §2 and 138a §5 is kept, and the amendment does not remove it.
-- **Pairing and the sandbox prerequisite (138a OD-1). Orchestrator default (D2), pending operator approval:** `delphi app` pairing gives `pin` at once, so the app needs no terminal step. This is ahead of the rule 138a OD-1 applies to `answer` and `control`, which gives an acting grant at pairing **only once** 137 S3's carrier sandbox denies reads of `<home>/app/**` and `connect()` to the app socket to unattended seats. **Until 137 S3 has merged, an unattended seat that can read the key file can call `app.pin_set` and `app.pin_clear` with the app's key**, and so set or clear a pin. Its effect is the bound below, and §17 states the risk. The terminal and `delphi chat` entry points are not affected by this and work from the start.
+- **The `pin` grant: given in-app, on every profile (operator decision D2).**
+  - **Default at pairing.** A key paired by `delphi app` gets `pin`, with `read` and `request`, on **every** profile. This is an **exception to 138a OD-1, for `pin` only**. `answer` and `control` keep OD-1's verified-profile rule unchanged.
+  - **Code pairing stays read-only.** A key paired by code (120 §13.1) holds `read` only. It reaches `pin` through the in-app Allow or the terminal grant below. A key is never upgraded silently, and no re-pair is ever forced.
+  - **In-app remedy for an existing key.** For a key without `pin`, including one paired before this change and one paired by code, the selector's project section shows `Allow this app to switch projects`. The app asks for confirmation in its own dialog, then calls `app.pin_enable` (under `request`; it can grant only `pin`). The daemon records `app.granted` and `app.request`. No terminal step is needed. On a profile whose carrier protection is not verified, the dialog adds one line of disclosure (see §17).
+  - **Terminal grant, equal and never required.** `delphi app grant <name> pin` and `delphi app grant <name> --remove pin` do the same on any profile. `delphi app revoke <name>` removes the key and closes its open connections at once. `delphi app list` shows `pin`.
+  - **Disclosure on unprotected profiles.** On a profile that is unsupported, disabled or unverified, `delphi doctor` shows one standing line while `pin` is held (`pin held on an unverified carrier profile: see §17`). The grant output and the in-app dialog state the same exposure once. Neither adds a prompt.
+  - **One read-only field.** `app.hello` gains `carrier_profile` (`verified`, `unverified`, `off` or `unsupported`), so the app and `doctor` can show the profile state. Nothing probes at pairing time.
+  - The terminal and `delphi chat` entry points never depend on `pin`.
 
 *The terminal and `delphi chat`.*
 
 - They write the pointer files directly, with no daemon running and no key. They sit outside app-grant revocation, and the amendment says so: the audit line, not a grant, is what records them (below).
 - They need no TTY and no literal `connect`. They refuse in the model-reachable cases only: from the MCP surface, from the daemon, and inside an agent seat. For the seat test they reuse **only** the predicate `xenia_terminal::inside_an_agent_seat()`. They do **not** reuse `connect_run::may_run_here`, which requires the literal argument `connect` and a terminal on both stdin and stdout, so a script outside an agent seat succeeds.
-- **The pointer directory is protected from unattended seats.** `<workspace>/local/mcp/` is not writable by an unattended seat inside Delphi's sandbox. A test (below) writes to it from such a seat and must fail. That test depends on 137 S3's sandbox. Until 137 S3 has merged, the test is recorded as pending and §17 states the limit.
+- **The pointer directory is protected from unattended seats where the profile is verified.** `<workspace>/local/mcp/` is not writable by an unattended seat inside Delphi's carrier sandbox. On an unverified, disabled or unsupported profile **it is not protected**. Test 25 states both outcomes, and §17 states the limit.
 - `delphi chat` needs no driver seat for `/workspace`.
 
 *Tamper, taint and the bound.*
@@ -173,8 +188,6 @@ All three call the same functions in one module (`workspace_pointer`, in `delphi
 - **The bound:** a forged or stale pointer can select only a project that Rule 2's check admits for a host session. It cannot register, scaffold, raise trust, widen a label or reach outside the registry. It cannot change what an already-bound mission was stamped with (Rule 3a).
 - The file records the **actual entry point** (`app`, `terminal` or `chat`), the revision and the time. Nothing in any surface says "pinned by you" as a statement of fact about who acted.
 
-**Audit line:** time, scope, `project_id`, session id, entry point, revision and, for the app, the key's name. No folder path is written.
-
 **Rule 5: say which source resolved the project, from one record.**
 
 - One function builds a **resolution record** for each session: the winning source (`session-pointer`, `user-pointer`, `flag`, `env`, `launch-folder`, `roots`, `home`), each higher source that did not win with a **reason code** (`skipped`, `stale`, `unregistered`, `not_admitted`, `ambiguous`), the pointer's entry point and revision where one applies, and the binding generation.
@@ -182,10 +195,13 @@ All three call the same functions in one module (`workspace_pointer`, in `delphi
 - **R8 applies on the host-facing surface.** `session_brief` shows source and reason codes and no project name when the project is private or foreign, and never a path. The operator surfaces show names.
 - The app's source line is **labelled by the actual source**: `Pinned from the app`, `Pinned from the terminal`, `Pinned from delphi chat`, `Detected from the host`, `Set in the host's configuration`, `Detected from where the host started`. A stale or shadowed source adds one line with the fix, for example `Your pin is stale; using detection`.
 
-**Decisions (orchestrator default, pending operator approval).** The operator was unavailable on 2026-12-16. The `orchestrator` chose these two defaults; each holds only until the operator decides.
+**Decisions taken by the operator, 2026-12-16.** The operator said: "choose the lower friction / higher capability options for any outstanding choices". Applied here, this settles:
 
-- **D1: the launch folder comes before roots** (Rule 1, as drafted). This changes 064 §5 item 3's wording (roots first); today's code asks for no roots, so no launch that works today changes.
-- **D2: the app gets `pin` at pairing now** (Rule 4, *Pairing and the sandbox prerequisite*), so the app needs no terminal step. This is ahead of 138a OD-1's sandbox rule. Until 137 S3 has merged, the interim risk is open and §17 states it.
+- **D1: the launch folder comes before roots.** The operator chose the lower-friction option. This changes 064 §5 item 3's order only. Nesting is unchanged.
+- **D2: the app can grant `pin` in-app, with no terminal step, on every profile.** The operator chose the higher-capability option. Pairing by `delphi app` gives `pin`. Existing keys, including pre-change and code-paired ones, get an in-app Allow. Code pairing itself stays read-only. The terminal grant and revoke are an equal alternative and are never required. The exposure that continues on unverified profiles is disclosed in §17, not only "until 137 S3 merges".
+- **D3: a held launch folder cannot be lifted by a pin or a root** (Rule 2, admission clause 1). This is not one of the operator's choices. It stays as drafted, and it affects only folders that are already held and read-only today.
+
+Both decisions are the operator's own words of 2026-12-16. No `approved_by` is written. The amendment still takes effect only on the operator's approval of the spec text.
 
 **Per host (the plugin `.mcp.json` change).**
 
@@ -213,24 +229,42 @@ All three call the same functions in one module (`workspace_pointer`, in `delphi
 5. Hostile roots (`http://`, relative, `..`, a symlink out of a project, an oversized URI) fall back and never panic.
 6. A client without `roots`, one that errors, and one silent for more than 2 seconds: `initialize` and `tools/list` are unaffected, and all existing `with_cwd` tests pass unchanged. A launch in a registered project sends no `roots/list` and has no added delay (measured against the same launch with the client lacking roots).
 7. `roots/list_changed` re-resolves.
-8. A named source that does not resolve gives the default project plus a diagnostic and does not fall through. A stale pointer falls through and is shown stale.
+8. A named source refused by `admit` gives the **home layer only**, with a diagnostic naming the source and no project. A stale pointer falls through and is shown stale.
 9. A pointer set in another process changes the next tool call's project with no restart. Clearing it returns to detection.
-10. Two live sessions: one pinned alone and one not, then `set --all`; the pinned session does not move. A scope-less `set` with two live sessions asks the operator to choose, and does not guess. The picker commit is refused `session_changed` when the displayed session ended or was replaced; the terminal `--session <id>` gives the same refusal.
+10. Two live sessions, one pinned alone, then `set --all`: the pinned one does not move. A scope-less `set` with two live sessions asks the operator to choose. A picker or `--session` commit is refused `session_changed` when the session ended or was replaced.
 11. Pointer tamper: a symlink, a wrong owner, a group- or world-writable file, bad JSON and an unknown schema version are each ignored with one diagnostic.
 12. A script outside an agent seat, with no TTY and not entered as `connect`, can `set`, `show` and `clear`. The same calls are refused inside an agent seat, from the MCP surface and from the daemon. The test calls `inside_an_agent_seat()` and not `may_run_here`.
 13. Dead sessions' presence files and session pointers are swept.
-14. `doctor` and `show` print the source line, the shadowed list and the fix for each failure case.
+14. `doctor` and `show` print the source line, the shadowed list with reason codes and the fix. A `pin` grant on an unverified profile adds the warning line.
 15. All four tools, `scaffold_status`, `request_review` and `ask_family` with a diff, and project scope, each succeed from the plugin-folder client, once through roots and once through a pointer.
 16. A manual check on a real Copilot CLI, recorded in 148 §4. Not yet run.
 17. The same pin through the app, the terminal and `delphi chat` gives pointer files and audit records that are equal **semantically** (same `project_id`, scope and revision; the entry point and the time differ), compared with a fixed clock or by field, not by bytes.
 18. (daemon) `app.pin_set` and `app.pin_clear` are listed only under `pin`, and `app.projects` only under `read`. A key without `pin` is refused. A key with `pin` cannot reach `ratify.apply`, `settings.set`, `budget.set`, `permissions.set`, `mission.rewind`, pairing or any grant method. Grants are re-read on each call, a revoke applies at the next call, and each call writes `app.request`.
 19. (daemon) An agent with only Delphi's tools (a `Host` or `Narrator` scope) cannot call `app.pin_set`, `app.pin_clear` or `app.projects`.
-20. (app) A click with one live session pins it with an Undo, and a click with none writes the user pointer. With several sessions the picker opens, and picking one or `All sessions` writes the right files. An unregistered folder is not offered. `Use detection` clears. Undo does nothing, with a message, once the file's revision has moved; clearing a session pointer with a user pointer set shows `Now: user pointer` and the control reads `Unpin`.
-21. (app) The badge and the source line show the four source states and the stale case, in the same words the CLI prints (fixture). The existing workspace list, its sort, states, keyboard behaviour and reduced-motion behaviour are unchanged: spec 136's tests pass, and a daemon without `app.projects` leaves the selector working with one line. The badge and source line render the resolution record, with the actual-source labels of Rule 5; no text anywhere says the operator pinned it.
+20. (app) One session pins with an Undo. None writes the user pointer. Several open the picker. `Unpin` clears and shows `Now: user pointer`. A stale Undo does nothing. A key without `pin` shows the read-only section.
+21. (app) The badge shows the six actual-source labels and the stale case, equal to the CLI's by reason code (fixture).
 22. Concurrent writes of one scope from two entry points leave a valid file, never a torn one.
 23. (binding) After a switch from A to B, a request carrying A's binding gets `scope_changed`; a resource URI from A does not resolve against B; the old mission's stamp and taint are unchanged and no re-stamp happens; a new mission is stamped B; the session's label high-water mark is kept; an async result submitted under A is returned with A's stamp and taint.
 24. (R8) No host-facing diagnostic, brief line or error names a private or foreign project or a path, for each source.
-25. (sandbox) An unattended seat in Delphi's sandbox cannot write `<workspace>/local/mcp/`, and cannot create or alter `pointer.json` or `sessions/*.json`. Pending until 137 S3 has merged.
+25. (sandbox, both outcomes)
+    - **On a verified profile**, an unattended seat is refused on three paths: `connect()` to the app socket, a read of `key.json`, and a direct write of `local/mcp/` (pointer files and counter).
+    - **On an unverified, off or unsupported profile**, the test asserts that the exposure is *disclosed*: `app.hello` reports the state, the `doctor` line shows while `pin` is held, and the in-app dialog and the grant output carry the disclosure text. Denial is asserted only where the profile is verified.
+    - Both outcomes are tested through the socket and through the file directly. The verified-profile case is pending until 137 S3 merges.
+26. (admission) A table over `held`, `unregistered`, `marker_problem`, same-root duplicate, `default`, and host-visibility refusal, for every source. The in-process `admit` and the daemon's give equal results.
+27. **(held launch)** The launch folder is held and the candidate is a healthy project. A pin, a flag, an env value and a root are each refused `launch_held`. The session stays held and read-only.
+28. (nested) A folder inside an inner registered project, reached by each source, resolves the inner project exactly as `search_kb` does today. Roots naming two different projects give `ambiguous` and the home layer. A same-root duplicate gives the existing diagnostic.
+29. (no daemon) With no daemon, a pinned project's read tools serve it. A held or refused candidate is refused with R8 text. When the daemon starts, its first call re-runs `admit` and a mismatch gives `scope_changed`.
+30. (old result, benign) After A→B with A admitted, an A result is fetched by the same session, with A's stamp and taint. Another session is refused. The label high-water mark rises. Current egress still applies.
+31. (old result, revocation) With A removed, held or made private, an A result fetch gives `scope_revoked`, both while bound to A and after a fall to the home layer. It never gives `scope_changed` and never serves a result.
+32. (record) One record is written per set, clear, undo and refusal, with outcome, revision and, for the app, the key name and `app.request` id. Two entry points give **semantically equal** records (a fixed clock or a field comparison). Concurrent Undo and set leave exactly one winner. Revisions are never reused after a clear and re-create, a sweep, or a counter loss.
+33. (pairing) Run on both profile states:
+    - `delphi app` pairing gives `pin` on every profile.
+    - Code pairing stays `read` only.
+    - A key paired before the change is not upgraded silently and not forced to re-pair.
+    - In-app `Allow` via `app.pin_enable` works on every profile for a `delphi app`-paired or code-paired key. It grants `pin` only, never `answer`, `control` or `update`, and writes `app.granted` and `app.request`.
+    - The terminal `grant` and `--remove pin` give the same results.
+    - `revoke` closes the connections at once.
+    - A key without `pin` is refused at `app.pin_set`.
 
 **Acceptance criteria.**
 
@@ -238,15 +272,17 @@ All three call the same functions in one module (`workspace_pointer`, in `delphi
 - AC-2: The operator switches projects with one app click, one terminal command, or one `delphi chat` command. Each works alone, with no restart, and the next tool call uses the new project.
 - AC-3: Two concurrent host sessions can sit on two projects, and one `set --all` never moves a session pinned on its own.
 - AC-4: No source and no entry point registers or scaffolds a project, or raises trust or labels. No MCP tool writes a pointer.
-- AC-5: `doctor`, `delphi workspace show`, `session_brief` and the app render **the same resolution record** (source, shadowed sources with reason codes, entry point, revision, generation), within R8 on the host-facing surface.
+- AC-5: one resolution record (source, shadowed sources with reason codes, entry point, revision, generation) is rendered by every surface, within R8 on the host-facing one. Parity means the same record, not the same wording.
 - AC-6: A launch whose folder is in a registered project resolves as today, sends no `roots/list` and waits for nothing. Only a project-needing call with no launch project can wait, for at most 2 seconds, and it fails today.
 - AC-7: The 148 §4 probe records whether Copilot offers roots and substitutes `${PWD}`. This stays open until a real run.
 - AC-8: The app's workspace list, states, keyboard and reduced-motion behaviour are unchanged (spec 136's tests pass). If the project section cannot load, the rest of the selector works.
 - AC-9: The terminal and `delphi chat` commands work with no TTY and no daemon outside an agent seat (test 12), and refuse only in the model-reachable cases.
 - AC-10: A pin made through any one entry point is seen by the other two and by `doctor`.
-- AC-11: Every source passes the same session-scope check, and a registered but not admitted project is refused for every source (test 4).
+- AC-11: every source passes `admit`. A registered project that is not admitted is refused for every source, and a held launch folder is never lifted by a pin or a root (tests 26, 27).
 - AC-12: One session never serves two projects. After a switch, a request, resource URI or async result of the old binding is refused or returned stamped with its own project, and the old mission is not re-stamped (test 23).
-- AC-13: The app selector and the terminal can each switch projects with no restart and no other entry point needed (test 17, test 20), and no surface claims who acted beyond the recorded entry point.
+- AC-13: the selector and the terminal can each switch projects with no restart. The selector needs **no terminal step on any profile**, including for existing and code-paired keys (test 33). The terminal and `delphi chat` work with no app (test 12).
+- AC-14: nested resolution and daemon-free reads are as today (tests 28, 29).
+- AC-15: a benign switch keeps old results fetchable, and a revocation refuses them with `scope_revoked`, each never mistaken for the other (tests 30, 31).
 
 **Lint rule** for this amendment, its code comments, tests and docs: name a role by its id (`architect`, `builder`, `red-team`), never by a theme name. A grep for the theme names in the changed files must return nothing.
 
@@ -260,9 +296,13 @@ All three call the same functions in one module (`workspace_pointer`, in `delphi
   - `crates/delphi-core/src/server.rs` (route `app.pin_*` and `app.projects`);
   - `crates/delphi/tests/app_grants.toml`;
   - `crates/delphi-engine/src/app_requests.rs` (dispatch and record);
-  - `crates/delphi-engine/src/mcp_host.rs` (the resolver, the `roots/list` request and the per-call reread).
+  - `crates/delphi-engine/src/mcp_host.rs` (the resolver, the `roots/list` request and the per-call reread);
+  - `crates/delphi-engine/src/scope.rs` (new `admit`);
+  - `crates/delphi-engine/src/service.rs` (the result fetch path);
+  - `crates/delphi-core/src/app_keys.rs` (`pin` grant and `app.pin_enable`).
 - **CLI and `chat`:**
   - `crates/delphi/src/main.rs` (the `workspace` command and the `doctor` line);
+  - `crates/delphi/src/main.rs` (`delphi app grant pin`);
   - `crates/delphi/src/chat.rs` (`/workspace`);
   - `crates/delphi/src/commands.json` if spec 146 R1 has merged, or `ui/src/commands.json` if it has not (the builder checks which).
 - **App:**
@@ -272,6 +312,8 @@ All three call the same functions in one module (`workspace_pointer`, in `delphi
   - `app/src-tauri/src/client.rs` (only if the method list lives there);
   - `app/src/theme.css` (styles).
 - **Specs:** 062 §3.3.1, §11 and §17, and the front matter's `amendments:` and the banner line; 074 §10 and 148 §3 and §4 (one cross-reference line each); 136 §3.6 (the project section); 138a §2.1 (the `pin` grant); 146 §5 (the row above).
+  - `specs/138a` line 72 (the note) and line 81 (the one-sentence `pin` exception). Those are the only 138a passages changed. They merge at the operator's terminal under 094.
+  - `specs/064` §5 item 3 (the launch-first order only)
 
 ### 3.4 The toggle
 
@@ -516,9 +558,9 @@ A host session is a server process lifetime (a random 16-hex session ID the MCP 
 
 **How (S12, amended 2026-11-07).** A reply from `search_project` or `search_memory` adds `matched` (documents that matched before the cut), `returned`, the `limit` applied (after the clamp to 10) and, only when it helps, a `hint`: one of Delphi's fixed sentences with at most one number ("3 more matched: raise `limit` (at most 10) or add specific words to the query"; "nothing matched: try fewer or different words"; "the query has no searchable words: use words of two or more letters or digits"). The hint never repeats the query or any document text, so a hostile query or file cannot write into it. `detail` is a plain string of two values, `concise` or `full`, default `full`: `concise` leaves out each result's line preview and keeps its layer, path, line, `source_type` and the note that it is data, so a caller scanning many results spends less and reads the one it wants with `resources/read`. It is a scalar enum, not an array, so agy and Gemini hosts, which refuse an array schema without `items`, accept it. A value other than the two is refused with a fixed sentence that does not repeat it. Callers that send neither see only added fields. The bridge's cut notice (a result over 400,000 characters) says the limit and the size of the result, and how to ask for less. This changes what a reply says about itself and nothing else: no tool gains authority, no new path reads or writes anything, and nothing a model reads from outside raises its own trust. Not in S12: `kb_retrieve`, `query_memory` and `search_kb` keep their shapes (a later slice, once S12's effect on calls per task is read from the log, 033). The Council's review named `kbserve.rs` as a place with bare errors; a check of the code on 2026-11-07 found that file is the console's knowledge-window API, not a surface a model reads, and that the errors a model reads already name the argument and the limit.
 
-- **S13a:** adds the shared admission check (Rule 2), the binding and `scope_changed` (Rule 3a, in `service.rs`, `mission_at` use, `HostLink` and the resource URIs), the launch-first order and the 064 §5 item 3 text change. Tests 1-8, 15 (roots part), 23, 24. It grows from 10-14 to about **16-22 hours**. It now touches a trust boundary, so it needs a `red-team` read of its diff (about 1 hour, outside the hours) and a cross-family review under 153.
-- **S13b:** adds the revision and session-instance binding, the actual-source labels and the sandbox test, and moves to `inside_an_agent_seat()`. It grows from 22-29 to about **24-32 hours**.
-- **Total:** about **40-54 hours**. S13b still splits at the grant boundary if review asks.
+- **S13a: 19–26 h** (was 16–22). This adds the pure `scope::admit` and its parity test, the held-launch check, the nesting tests, the old-result read path and `scope_revoked`. Tests 1–8, 15, 23, 24, 26–31.
+- **S13b: 28–37 h** (was 24–32). This adds the counter and lock, the one-record audit, the atomic Undo, the `pin` pairing matrix, the terminal grant, `app.pin_enable`, the `carrier_profile` field and the doctor warning. Tests 9–14, 17–22, 25, 32, 33.
+- **Total: about 47–63 h.** The red-team reads of S13a and S13b (about 1 h each) are outside these hours. S13b still splits at the grant boundary. `app_grants.toml` and 138a are changed at the operator's terminal under 094.
 
 S13b is larger than one usual pull request. If review asks, it splits at the grant boundary into the module-and-CLI part and the app part, with no change to the text above. S13b changes `app_grants.toml`, which the operator merges at a terminal under spec 094. It needs a `red-team` read of the diff before merge (about 1 hour, outside the slice hours) and a cross-family review under 153.
 
@@ -595,7 +637,18 @@ A different model acting as a role may decide differently from the model Delphi 
 
 **Amendment 062-A2 (PROPOSED, not approved).** The pointer and the key check do not stop a process that runs as the operator, a host agent with a shell and a pseudo-terminal included, and a pointer is not proof of operator intent. Their effect is bounded to selecting among projects that pass the session-scope check, with no change to trust, labels or an existing mission's stamp. Until 137 S3's sandbox has merged, an unattended seat can write the pointer directory (test 25 is pending). A pointer is per workspace, so an entry point shows only the sessions of the workspace it is attached to.
 
-**Interim risk of D2 (orchestrator default, pending operator approval).** Pairing by `delphi app` gives `pin` at once (§3.3.1 Rule 4), ahead of 138a OD-1's rule that an acting grant comes at pairing only once 137 S3's carrier sandbox denies the key file and the app socket to unattended seats. Until 137 S3 has merged, an unattended seat that can read the app's key can also set or clear a pin through the app socket. The effect stays inside the bound above.
+**Exposure of the `pin` grant (062-A2; operator decision D2, 2026-12-16).**
+
+- A pointer is not proof of operator intent. The pointer and the key check do not stop a process that runs as the operator. Their effect is bounded to choosing among projects that pass `admit`. They change no trust, no label and no existing mission's stamp.
+- Because `pin` is given on every profile, **the exposure does not end when 137 S3 merges. It stays on every unsupported, disabled or unverified profile.** There, an unattended seat that can read `<home>/app/key.json` or connect to the app socket can call `app.pin_set` and `app.pin_clear`. A seat that can write `<workspace>/local/mcp/` can set or clear a pointer with no key at all.
+- A usable app key reaches every workspace daemon of the home (136 S3), including through `All sessions` and `--all`, which write the user pointer. It can therefore redirect eligible sessions and change what a host receives, with no label change.
+- **What limits it:**
+  - `admit` and registry-only lookup;
+  - Rule 3a (a switch opens a new mission and keeps the old taint);
+  - the one audit record naming the key;
+  - the standing `doctor` line;
+  - a one-step remedy: `Remove pin` in the app, `delphi app grant <name> --remove pin`, or `delphi app revoke`.
+- On a verified profile, 137 S3 denies the key file and the socket to unattended seats, and the exposure is closed except for a process outside those seats.
 
 
 > **Amended by [`specs/064`](064-knowledge-retrieval-for-agents-and-mcp.md) (2026-11-01):** agent and MCP knowledge retrieval, scope per request, and the search-page order (see 064 §3 to §8).
