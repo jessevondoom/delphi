@@ -1441,7 +1441,7 @@ This records PR #1251 (slice R5-staged, open when this was written). It only nar
    - Every edit goes through the existing `app.ratify_preview` and `app.ratify_apply`, under `ratify`, which only `delphi app grant <name> ratify` at a terminal gives (§19.9 item 1).
    - **Said plainly:** a key holding `ratify` may now change the live keys of §20.5 too. The operator can already change those keys by editing the file, with no ratification at all. Under GOVERNANCE §5.13, the grant, the preview, the hash and Red are confirmations, not boundaries.
    - The broker boundary stays: no Delphi tool, bridge method or token reaches `app.config_get`, `app.quota_get` or `app.ratify_*` (AC-1's test, extended).
-2. **Secrets.** Every byte bound for the app is projected by the daemon before it leaves (§20.2 item 5), and A9-PX0 lands this for R1's existing preview and apply before any new read is served or any R1 control is added.
+2. **Secrets and opaque values never leave the daemon** (§20.2 items 3 to 5). Every byte bound for the app is projected by the daemon before it leaves (§20.2 item 5). A9-PX0 lands this for R1's existing preview and apply before any new read is served or any R1 control is added.
    - Every value the app receives is a projection from an allowlist. Anything untyped is `opaque`.
    - The same policy covers file, effective, default, unknown, list and preview values, the reply hash and `pending`.
    - Binding hashes are keyed.
@@ -1580,7 +1580,7 @@ Ordered so that the reads come first and the writes after. A slice that adds a m
 | **A9-PB0 (new)** | AC-51 (the probe) | `capabilities.rs`, the probe judgement moved from `crates/delphi/src/bridge_cmd.rs` into `delphi-engine` (the CLI calls it), `app_ratify.rs` (the `probe` and `clear` values, the asynchronous receipt), `Settings.tsx` (the row), tests | 180-260 | 5-7 | A9-W0, A9-PX0 | a `red-team` read (the app spends plan requests) |
 | A9-T1 | AC-42, AC-51 (parity), `PARITY_EXCEPTIONS` | `schemas/config.schema.json`, `docs/reference/config.md`, `crates/delphi/config.example.toml`, `crates/delphi/tests/docs.rs`, `app_ratify.rs` (comments only), `app/src/screens/Ratify.tsx` (placeholder), `settings_class.rs` (`INVENTORY`, `raw_key`), the two-direction tests | 350-450 | 8-11 | A9-S0 | none |
 | A9-T2 | AC-43 | `lock.rs`, `boot.rs`, `fact_mode.rs` (the effective function, the snapshot, adoption, fail-safe), `ratify.rs` (the adopt item), tests | 220-300 | 8-12 | A9-T1 | the `red-team` read |
-| A9-CR1 | AC-34, AC-35, AC-36, AC-46 | `service.rs` (`app.config_get`), `settings_class.rs` (projections, operator-named segments) (extends A9-PX0's projection core to every key), `app_keys.rs`, **`app_grants.toml`**, `app/src-tauri/src/client.rs`, `bridge.rs`, tests | 520-640 | 12-16 | A9-T1, A9-PX0 | **gate file: terminal merge**; the `red-team` read |
+| A9-CR1 | AC-34, AC-35, AC-36, AC-46 | `service.rs` (`app.config_get`), `settings_class.rs` (extends A9-PX0's projection core to every key, and adds the operator-named segments), `app_keys.rs`, **`app_grants.toml`**, `app/src-tauri/src/client.rs`, `bridge.rs`, tests | 520-640 | 12-16 | A9-T1, A9-PX0 | **gate file: terminal merge**; the `red-team` read |
 | A9-QM1 | AC-36 (quota), AC-37 | `service.rs` (`app.quota_get`), `quota.rs` (read-only accessor), `job_admission.rs` (ledger counts), `app_keys.rs`, **`app_grants.toml`**, `client.rs`, `bridge.rs`, tests | 240-320 | 7-9 | A9-S0, A9-PX0 | **gate file: terminal merge** |
 | A9-LW1 | AC-38, AC-39, AC-47 | `app_ratify.rs` (`setting_target` against `INVENTORY`, the transitions, the direct refusals), `settings_class.rs`, tests | 340-430 | 10-13 | A9-CR1, A9-W0, A9-PX0 | the `red-team` read |
 | A9-CR2 | AC-40 | `app/src/screens/Settings.tsx` (the five tabs, the visible rows V, the pointer filter, the old-daemon fallback), `app/src/screens/SettingsSection.tsx` (new row component), `app/src/config.ts` (new), `Ratify.tsx`, A3's TOML view and A6's rows (§20.16), `app/test/` | 420-520 | 13-17 | A9-CR1 | none |
@@ -1684,4 +1684,6 @@ The operator's settings inventory of 2026-12-15 (a review note, not in the repos
 - In `Settings.tsx`, A3's button opens `RatifySettings`.
 - The app sends only `{kind: "setting", target, proposed}` and `{preview_id, hash}`. It does not pre-judge Red: every preview shows the daemon's Red, and Apply is guarded for 500 ms and offered only when `apply` is true.
 - No row shows a current value before A9-CR1. Each says "current value in the preview".
-- It depends on A9-W0 and A9-PX0: no new row draws R1's preview until the preview is projected, so that the extra named routes into R1's apply go through the one writer.
+- It depends on A9-W0 and A9-PX0:
+  - on A9-W0, so that the new named routes into R1's apply go through the one writer;
+  - on A9-PX0, so that no new row draws R1's preview until the preview is projected.
