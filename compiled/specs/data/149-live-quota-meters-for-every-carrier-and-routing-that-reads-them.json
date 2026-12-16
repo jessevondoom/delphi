@@ -4,75 +4,153 @@
   "outline": [
     {
       "level": 1,
-      "line": 15,
+      "line": 16,
       "number": null,
       "title": "Spec 149: Live Quota Meters for Every Carrier, and Routing That Reads Them"
     },
     {
       "level": 2,
-      "line": 21,
+      "line": 22,
       "number": "1",
       "title": "Summary"
     },
     {
       "level": 2,
-      "line": 30,
+      "line": 31,
       "number": "1.1",
       "title": "Options considered"
     },
     {
       "level": 2,
-      "line": 40,
+      "line": 41,
       "number": "2",
       "title": "What each carrier tells us without a model call (measured 2026-12-09)"
     },
     {
       "level": 2,
-      "line": 56,
+      "line": 57,
       "number": "3",
       "title": "One reading shape"
     },
     {
       "level": 2,
-      "line": 71,
+      "line": 72,
       "number": "4",
       "title": "Readers, opt-ins and the cache"
     },
     {
       "level": 2,
-      "line": 86,
+      "line": 87,
       "number": "5",
       "title": "Routing input"
     },
     {
       "level": 2,
-      "line": 96,
+      "line": 97,
       "number": "6",
       "title": "Slices"
     },
     {
       "level": 2,
-      "line": 104,
+      "line": 106,
       "number": "7",
       "title": "Acceptance criteria"
     },
     {
       "level": 2,
-      "line": 118,
+      "line": 120,
       "number": "8",
       "title": "Open decisions (provisional answers, change on request)"
     },
     {
       "level": 2,
-      "line": 128,
+      "line": 130,
       "number": "9",
       "title": "Not covered"
+    },
+    {
+      "level": 2,
+      "line": 136,
+      "number": "10",
+      "title": "Session spend: what this host session has spent, read live, in both units (amended 2026-12-16)"
+    },
+    {
+      "level": 3,
+      "line": 140,
+      "number": "10.1",
+      "title": "Why"
+    },
+    {
+      "level": 3,
+      "line": 144,
+      "number": "10.1.1",
+      "title": "Options considered"
+    },
+    {
+      "level": 3,
+      "line": 154,
+      "number": "10.2",
+      "title": "The reading"
+    },
+    {
+      "level": 3,
+      "line": 180,
+      "number": "10.3",
+      "title": "Readers, one per host (the `SpendReader` trait: `identify`, `read`, `lag`)"
+    },
+    {
+      "level": 3,
+      "line": 196,
+      "number": "10.4",
+      "title": "Identifying the host session"
+    },
+    {
+      "level": 3,
+      "line": 205,
+      "number": "10.5",
+      "title": "Limits in both units"
+    },
+    {
+      "level": 3,
+      "line": 212,
+      "number": "10.6",
+      "title": "Authority and privacy"
+    },
+    {
+      "level": 3,
+      "line": 226,
+      "number": "10.7",
+      "title": "Surfaces (code tools)"
+    },
+    {
+      "level": 3,
+      "line": 233,
+      "number": "10.8",
+      "title": "Slices"
+    },
+    {
+      "level": 3,
+      "line": 243,
+      "number": "10.9",
+      "title": "Acceptance criteria"
+    },
+    {
+      "level": 3,
+      "line": 259,
+      "number": "10.10",
+      "title": "Decisions (chosen under the standing words: lower friction, higher capability)"
+    },
+    {
+      "level": 3,
+      "line": 270,
+      "number": "10.11",
+      "title": "Unverified"
     }
   ],
   "schema_version": 1,
   "source": {
     "path": "specs/149-live-quota-meters-for-every-carrier-and-routing-that-reads-them.md",
-    "sha256": "38c3bc739cfe7dcd546db1c7a7e825e9d6c5132f1d3d5cb157d0814c9978a8a8"
+    "sha256": "c5bc24f06d26d571c52fe76257363ee99c4ea3f16cb85a49f38296e9c7dcb7c4"
   },
   "source_status_at_hash": {
     "line": {
@@ -85,7 +163,7 @@
       },
       "text": "status: approved"
     },
-    "sha256": "38c3bc739cfe7dcd546db1c7a7e825e9d6c5132f1d3d5cb157d0814c9978a8a8",
+    "sha256": "c5bc24f06d26d571c52fe76257363ee99c4ea3f16cb85a49f38296e9c7dcb7c4",
     "word": "approved"
   },
   "spec": {
