@@ -408,7 +408,7 @@
   "schema_version": 1,
   "source": {
     "path": "specs/138a-the-app-control-plane-answering-cards-starting-and-stopping-work-live-status-and-the-driver-seat.md",
-    "sha256": "24350797a8323df9421f87662ba7a12b511769b10bf977949da8740c1ea16a98"
+    "sha256": "97360066921c78f93f2855028306fcf186b2bcef6725322ca6042b66ab09d519"
   },
   "source_status_at_hash": {
     "line": {
@@ -421,7 +421,7 @@
       },
       "text": "status: approved"
     },
-    "sha256": "24350797a8323df9421f87662ba7a12b511769b10bf977949da8740c1ea16a98",
+    "sha256": "97360066921c78f93f2855028306fcf186b2bcef6725322ca6042b66ab09d519",
     "word": "approved"
   },
   "spec": {

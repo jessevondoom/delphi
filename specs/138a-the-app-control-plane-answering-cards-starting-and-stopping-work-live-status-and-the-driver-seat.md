@@ -69,7 +69,7 @@ Chosen: A. It is spec 120 §5's widening rule as written ("one grant at a time")
 
 ### 2.1 Grants
 
-> **Proposed amendment, not approved:** [`specs/062`](062-delphi-as-host-agent-mcp-server.md) §3.3.1 (062-A2, Rule 4) adds a `pin` grant (`app.pin_set`, `app.pin_clear`, and `app.pin_enable` under `request`) and a read method `app.projects` under `read`. By operator decision D2 (2026-12-16), `pin` is given at pairing by `delphi app` and in-app to existing keys **on every profile**. This is an exception to OD-1 for `pin` only. `answer` and `control` keep OD-1's verified-profile rule. Code pairing stays read-only, and the terminal grant and `--remove` are an equal alternative. `app.hello` gains a read-only `carrier_profile` field. 062 §17 states the exposure that continues on unverified profiles.
+> **Proposed amendment, not approved:** [`specs/062`](062-delphi-as-host-agent-mcp-server.md) §3.3.1 (062-A2, Rule 4) adds a `pin` grant (`app.pin_set`, `app.pin_clear`, and the consent action of spec 120's proposed amendment, PR #1270, outside the grants) and a read method `app.projects` under `read`. By operator decision D2 (2026-12-16), `pin` is given at pairing by `delphi app` and in-app to existing keys **on every profile**. This is an exception to OD-1 for `pin` only. `answer` and `control` keep OD-1's verified-profile rule. Code pairing stays read-only, and the terminal grant and `--remove` are an equal alternative. `app.hello` gains a read-only `carrier_profile` field. 062 §17 states the exposure that continues on unverified profiles.
 
 Two grants join `app_grants.toml` and `delphi_core::app_keys::GRANTS` (spec 120 §4, §5):
 
