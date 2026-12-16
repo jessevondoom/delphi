@@ -290,9 +290,9 @@ P1 changes `server.rs`'s handshake and `APP_ADMIN_METHODS`. U1 changes two gate 
    | skip | unchanged | a skip. A restart that was already pending stays pending. |
    | success | unchanged, equals approved | success, with `approved_verified` true. This is an identical-byte success or an already-installed one. |
    | success | unchanged, not approved | failure ("the updater reported success, but the installed program is not the approved one") |
-   | success or exit 4 | changed to approved | success, `restart_pending` true if the running program differs |
+   | success or exit 4 | changed to approved | success, `restart_pending` per the identity rule (item 8) |
    | failure | unchanged | failure, no change, the retry rule of item 9 |
-   | failure or ambiguous | changed to approved | legacy post-commit: `approved_verified` true, `restart_pending` true, follow-ups unknown |
+   | failure or ambiguous | changed to approved | legacy post-commit: `approved_verified` true, `restart_pending` per the identity rule (item 8), follow-ups unknown |
    | any | changed to something else | failure, reported |
 
    - **Approved identity.** The approval of §13.2 approves a version for the platform this app runs on. At approval, the app reads the release's signature-verified checksum file (the one §13.2 already checks during the update) and records, for that platform, every digest it lists:
@@ -300,6 +300,8 @@ P1 changes `server.rs`'s handshake and `APP_ADMIN_METHODS`. U1 changes two gate 
      - `exe_sha256`, the digest of the extracted executable, when the checksum file lists it.
 
      The caller never takes a digest from the updater's output.
+
+     The caller passes what it recorded in the child's environment: `DELPHI_EXPECT_ARCHIVE_SHA256` and `DELPHI_EXPECT_EXE_SHA256`.
 
      **Prevention (receiver contract).** An updater that supports `DELPHI_EXPECT_ARCHIVE_SHA256` and `DELPHI_EXPECT_EXE_SHA256` checks them as follows.
      - **Archive.** It hashes the downloaded archive before unpacking. A mismatch exits 1, with nothing staged and nothing changed.
