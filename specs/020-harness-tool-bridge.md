@@ -176,33 +176,38 @@ Not verified, because it needs an organization-managed account: the behavior of 
 | 10 | Lifting the L0-from-the-start taint behind a conformance probe (§8.6) | built; live-tested with the real `agy` |
 | 11 | agy as a Builder (§8.7): file edits through the gate and cards, commands through Delphi's `run_command`, gate directory guarded | built; live-tested with the real `agy` |
 
-## 11. Amendment 020-A1 (PROPOSED): the launch refusal for a tainted span narrows to carriers without a proven hook; what "proven" means; grants are revoked at the taint (2026-12-15)
+## 11. Amendment 020-A1 (PROPOSED): the launch refusal for a tainted span narrows to carriers whose hook is proven; what "proven" covers; taint is published before bytes return, and permission is bound to the start of the effect (2026-12-15)
 
-**Status: proposed. Not approved.** It changes authority and needs the cross-family red-team read and the operator's approval. It carries out spec 058 §24.13 (erratum 058-A12-E2), rule 2, with spec 009 amendment 009-A3 and spec 062 amendment 062-A2. The first draft was read by the red-team on 2026-12-15, and its findings are taken here. **This revision has not been re-read, and a re-read is required.**
+**Status: proposed. Not approved.** It changes authority and needs the cross-family red-team read and the operator's approval. It carries out spec 058 §24.13 (erratum 058-A12-E2), rule 2, with spec 009 amendment 009-A3 and spec 062 amendment 062-A2. The red-team read the first and second drafts, and its findings are taken here. **This revision (v3) has not been re-read, and a re-read is required.**
 
 **What changes.** §5's list of what delegation does not change names "the launch refusal for a span tainted at L1 or lower". That item now reads:
 
-1. **A hook is proven when a record says so.** The record is bound to the carrier's executable and to the hook's configuration:
-   - its key is the executable's resolved path and hash, and the hash of the hook configuration Delphi installed for it;
-   - it is made by a conformance check (the kind §8.6 makes for `agy`): the check runs the carrier with a probe call that the hook must deny, and requires that the call is stopped;
-   - it is stored in the daemon's own storage, outside any project;
-   - it is **current** only while the key it holds equals the key of the executable and configuration about to launch (Delphi hashes both at launch, and may cache the hash by path, size and modification time);
-   - a record that is absent, failed or not current means the hook is **not proven**.
-2. **The record refreshes itself, off the turn's path.** The check runs at daemon start, after a change of executable or configuration is seen, and from `delphi doctor`. It never runs while an operator waits for a turn. A carrier that is not proven runs as it does today (below), and the operator sees no error.
-3. **A grant never outlives the taint.** At the moment a span first reads text below the acting threshold:
-   - Delphi takes a lock around the span, and decides no further call of that span until it has finished the steps below;
-   - it revokes every unspent grant and every delegated approval the span holds above its lowered ceiling;
-   - it decides again, at the lowered ceiling, any call already waiting for an answer;
-   - a call that is already running is not recalled, and is logged as made before the taint, with the time.
-4. **Where the hook is proven,** a span at L1 or lower is not refused. Delphi's own tools taint the span under spec 145. The hook then answers each native call at the span's lowered ceiling, from the moment of the taint: a write, a shell command or network access above the ceiling is denied or carded. This is the same hook, and its rules do not change.
-5. **Where the hook is not proven** (`agy` and `codex`, unless proven, and a carrier whose record is absent, failed or not current), the launch refusal stays, and below-threshold text is given as Delphi-written pointers.
-6. **A path that bypasses Delphi's tools and hook** (for example a native file read on a carrier without a proven hook) is refused in the same way.
-7. **Friction is solved by a Delphi-owned tool,** which Delphi can see and gate, never by an exemption.
-8. **Builders are unchanged:** always `manual`, always Delphi's rules.
+1. **A hook is proven only when a record says so, and the record covers every enabled capability and every failure.**
+   - **Identity.** The record's key is the carrier's executable (path, hash of the bytes launched) and the hash of the hook configuration Delphi installed, and the hash of the capability inventory below.
+   - **Capabilities.** The check starts from the carrier's own inventory of the native capabilities enabled in the launch configuration (reads, writes, edits, shell, web fetch and search, connectors and MCP servers, subagent or delegation tools, notebook tools, and any other the carrier lists). A capability that the hook's table does not classify is a failure: the hook must deny what it does not know. For each classified capability, the check makes a call that the hook must deny at a lowered ceiling and must pass to the ordinary approval at a permitting one.
+   - **Failure modes.** The check makes each of these happen and requires that the call is stopped (the hook is fail-closed): the hook process crashes, times out, returns output that does not parse, is absent or disabled, and cannot reach Delphi's socket. A carrier that fails open on any of them (spec 020 §8.3 records that `agy` 1.5.27 fails open when a workspace `PreToolUse` hook fails) is not proven.
+   - **One denial is not coverage.** A record made from a single denied call, or from a subset of the inventory, is not a proof.
+   - The record is stored in the daemon's own storage, outside any project. It is **current** only while its key equals the key of what is about to launch (Delphi hashes the executable and the configuration at launch, and may cache by path, size and modification time). A record that is absent, failed or not current means the hook is **not proven**.
+2. **The record refreshes itself, off the turn's path.** The check runs at daemon start, after an install or update of the carrier, after a change of configuration is seen, and from `delphi doctor`. It never runs while an operator waits for a turn, so a carrier that was proven stays usable at its first launch and no step is added to what `main` asks of the operator. A carrier that is not proven runs as it does today on `main` (below), and the operator sees no error.
+3. **Taint is published first, and permission is bound to the start of the effect.**
+   - **At the first read below the threshold and at every later drop of the ceiling** (a read, a web tool, an approved read outside the worktree, any other taint), Delphi takes a lock around the span. It **records and publishes the new ceiling and a new taint epoch before it returns any of the bytes** to the carrier or the model. Until it has published, no further call of the span is decided.
+   - **Every grant carries the epoch it was decided at** (an approval, a delegated approval, an allow). Delphi revokes every unspent grant the span holds above the new ceiling, and decides again, at the new ceiling, any call already waiting.
+   - **A permission is valid only when the effect starts.** A grant is bound not to the moment it was consumed but to the start of the call's effect. For a native tool, the hook is asked immediately before the effect starts and answers at the current epoch. For a Delphi tool, Delphi compares the epoch when the effect starts. A call whose epoch is older than the span's current one is decided again, and never starts on the old permission.
+   - A call whose effect has already begun is not recalled. It is logged as made before the taint, with the time.
+4. **Where the hook is proven,** a span at L1 or lower is not refused, **except an attended chat turn of the orchestrator** (rule 5). Delphi's own tools taint the span under spec 145. The hook then answers each native call at the span's lowered ceiling for the whole life of the span after the taint: a write, a shell command or network access above the ceiling is denied or carded. This is the same hook, and its rules do not change.
+5. **E2's rule for attended chat stays explicit.** In an attended chat turn of the orchestrator, no tool returns text below the acting threshold to the process that holds tools: Delphi's tools return Delphi-written pointers, and the text goes only to the talk-only process (spec 058 §24.13, rule 1, item 3). Taint-rather-than-refuse (E2, rule 2) governs every other span and does not apply to that turn.
+6. **Where the hook is not proven** (`agy` and `codex`, unless proven, and a carrier whose record is absent, failed or not current), the launch refusal stays, and below-threshold text is given as Delphi-written pointers. That is the behaviour on `main`.
+7. **A path that bypasses Delphi's tools and hook** (for example a native file read on a carrier without a proven hook) is refused in the same way.
+8. **Friction is solved by a Delphi-owned tool,** which Delphi can see and gate, never by an exemption.
+9. **Builders are unchanged:** always `manual`, always Delphi's rules.
 
 **Tests (with spec 058 AC-A12-n):**
-- a Delphi read tool returning below-threshold text taints a span and does not refuse it;
+- a Delphi read tool returning below-threshold text taints a span, and the new ceiling is on record before any returned byte is in the model's context;
 - after the taint, a native write above the lowered ceiling on a carrier with a proven hook is denied or carded;
-- a grant held before the taint cannot be used after it for a call above the lowered ceiling, and a call waiting at the moment of the taint is decided at the lowered ceiling;
-- changing the executable's hash, or the hook's configuration, makes the record not current, and the carrier runs as not proven until the record is made again;
-- a below-threshold native read on a carrier without a proven hook is refused with pointers and no error shown.
+- a grant consumed before the taint whose effect would start after it is decided again at the lowered ceiling; a call waiting at the moment of the taint is decided at the lowered ceiling; a call already running is logged as before the taint;
+- a second drop of the ceiling (a web tool after a read) revokes the grants held above the second ceiling;
+- for each capability in the carrier's inventory, the check records a denial; a capability the hook does not classify makes the record fail;
+- the hook crashing, timing out, returning unparseable output, being disabled or losing the socket each stop the call, in the check and in a launched span;
+- changing the executable's hash, the hook's configuration or the inventory makes the record not current, and the carrier runs as not proven until a new record is made;
+- a below-threshold native read on a carrier without a proven hook is refused with pointers and no error shown;
+- an attended chat turn of the orchestrator never receives below-threshold text in a tool result, on a carrier with a proven hook.

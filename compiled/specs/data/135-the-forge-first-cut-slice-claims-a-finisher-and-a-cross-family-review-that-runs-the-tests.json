@@ -586,43 +586,43 @@
     },
     {
       "level": 3,
-      "line": 1052,
+      "line": 1053,
       "number": "20.4",
       "title": "Standing operator instructions"
     },
     {
       "level": 3,
-      "line": 1060,
+      "line": 1061,
       "number": "20.5",
       "title": "A6-T1: a tier on the heavy-work register"
     },
     {
       "level": 3,
-      "line": 1067,
+      "line": 1068,
       "number": "20.6",
       "title": "A6-R1 and A6-R2: cross-family reads of a pull request"
     },
     {
       "level": 3,
-      "line": 1076,
+      "line": 1077,
       "number": "20.7",
       "title": "Not included"
     },
     {
       "level": 3,
-      "line": 1080,
+      "line": 1081,
       "number": "20.8",
       "title": "Slices"
     },
     {
       "level": 3,
-      "line": 1092,
+      "line": 1093,
       "number": "20.9",
       "title": "Acceptance criteria and tests"
     },
     {
       "level": 3,
-      "line": 1104,
+      "line": 1105,
       "number": "20.10",
       "title": "Open questions (recommendations)"
     }
@@ -630,7 +630,7 @@
   "schema_version": 1,
   "source": {
     "path": "specs/135-the-forge-first-cut-slice-claims-a-finisher-and-a-cross-family-review-that-runs-the-tests.md",
-    "sha256": "6dba622bf4368376ec1664a0ef13f2a89f5032d928f09af94ce1967277baa8b8"
+    "sha256": "acc455eb562d3ec062009d1a9ce7d7cc3ed54689477133d991d00e528870f947"
   },
   "source_status_at_hash": {
     "line": {
@@ -643,7 +643,7 @@
       },
       "text": "status: approved   # by the operator, 2026-11-20, IN ADVANCE, in a host session (\"build F0 to F2 then we can try F4?\"), said of a plan shown to them in that session (F0 slice claims, F1 a deterministic finisher, F2 a cross-family reviewer that can run the tests, F3 deferred, F4 a replay experiment). This text was written afterwards by an architect agent from that plan and the code; the operator has not read it line by line. No Council has read it. Open decisions (section 11) take their recommendations unless the operator says otherwise. F4 spends the operator's tokens and runs only on the operator's yes for it."
     },
-    "sha256": "6dba622bf4368376ec1664a0ef13f2a89f5032d928f09af94ce1967277baa8b8",
+    "sha256": "acc455eb562d3ec062009d1a9ce7d7cc3ed54689477133d991d00e528870f947",
     "word": "approved"
   },
   "spec": {

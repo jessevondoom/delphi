@@ -102,17 +102,17 @@
       "level": 3,
       "line": 245,
       "number": null,
-      "title": "7C. Amendment 009-A3 (PROPOSED): the launch refusal narrows to spans without a proven hook (2026-12-15)"
+      "title": "7C. Amendment 009-A3 (PROPOSED): the launch refusal narrows to spans whose carrier's hook is proven (2026-12-15)"
     },
     {
       "level": 2,
-      "line": 267,
+      "line": 264,
       "number": "8",
       "title": "Usage Ledger & Budget"
     },
     {
       "level": 2,
-      "line": 275,
+      "line": 272,
       "number": "9",
       "title": "Verification Plan"
     }
@@ -120,7 +120,7 @@
   "schema_version": 1,
   "source": {
     "path": "specs/009-model-access-and-auth.md",
-    "sha256": "f9600d91d2452757611d7e2fec04e927cd6b0240a642ce6bd7d3f7f74df4d248"
+    "sha256": "c774a03b8ee20455e868eb9abc0cb8cd8b5369a40ca3ed5696b26430779ebf4c"
   },
   "source_status_at_hash": {
     "line": {
@@ -133,7 +133,7 @@
       },
       "text": "status: approved   # by the operator, 2026-10-23, after Council 003"
     },
-    "sha256": "f9600d91d2452757611d7e2fec04e927cd6b0240a642ce6bd7d3f7f74df4d248",
+    "sha256": "c774a03b8ee20455e868eb9abc0cb8cd8b5369a40ca3ed5696b26430779ebf4c",
     "word": "approved"
   },
   "spec": {

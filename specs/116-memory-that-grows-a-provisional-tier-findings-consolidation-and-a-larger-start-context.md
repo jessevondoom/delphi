@@ -128,7 +128,7 @@ The operator's word on 2026-11-14 was to empower the investigator as far as the 
 
 ### 8.5 On a host
 
-1. The investigator's worker inherits the session's tools, as the builder's and the writer's do; the table of [`specs/106`](106-compact-packs-and-role-subagents-a-charter-excerpt-a-hash-check-and-a-worker-file-for-every-role.md) gains that entry and its rule gains a second case: a role whose manifest holds a shell scope. (PROPOSED: the classes it implies are stated in spec 126 §15 A2 rule 1.)
+1. The investigator's worker inherits the session's tools, as the builder's and the writer's do; the table of [`specs/106`](106-compact-packs-and-role-subagents-a-charter-excerpt-a-hash-check-and-a-worker-file-for-every-role.md) gains that entry and its rule gains a second case: a role whose manifest holds a shell scope. (PROPOSED: the effective-capability classes are stated in spec 126 §15 A2 rule 10.)
 2. The worker's instruction changes from "do not change files or run commands" to: run what the investigation needs (searches, builds, tests, bisects, benchmarks); do it in a git worktree or a scratch folder; do not change the project's source; end with `record_finding`. The host's own permissions decide what actually runs, as the worker file's first line already says.
 3. The worker's tool list gains `record_finding`, `flag_wrong`, `request_research` and the research result tools ([`specs/113`](113-host-led-research-ingest-a-record-tool-and-workers-that-can-capture.md) §4).
 

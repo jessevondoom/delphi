@@ -396,13 +396,13 @@
       "level": 3,
       "line": 947,
       "number": "24.14",
-      "title": "Erratum 058-A12-E3 (PROPOSED): the card follows the child's effective scope; the reader's note is display only; claude's zero-tool mode is checked before the prompt (2026-12-15)"
+      "title": "Erratum 058-A12-E3 (PROPOSED): the card follows the grants a child would hold; the reader's note is display only; claude's zero-tool mode is checked before sensitive input; a stale or replaced card cannot be approved (2026-12-15)"
     }
   ],
   "schema_version": 1,
   "source": {
     "path": "specs/058-project-scopes-scaffolding-and-promotion.md",
-    "sha256": "df0ce99da15631539c1340d52822d5933b30270db88a6eab33a821bf40bb44cc"
+    "sha256": "a82e8002fd4cfab777223364740d4fcf4d7ffc56353512fc11d3743566c45262"
   },
   "source_status_at_hash": {
     "line": {
@@ -415,7 +415,7 @@
       },
       "text": "status: approved   # approved and ratified by the operator on 2026-10-30; this spec is the explicit authorization to amend the project-clean rule in 006"
     },
-    "sha256": "df0ce99da15631539c1340d52822d5933b30270db88a6eab33a821bf40bb44cc",
+    "sha256": "a82e8002fd4cfab777223364740d4fcf4d7ffc56353512fc11d3743566c45262",
     "word": "approved"
   },
   "spec": {
