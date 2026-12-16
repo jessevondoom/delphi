@@ -232,9 +232,47 @@ P1 changes `server.rs`'s handshake and `APP_ADMIN_METHODS`. U1 changes two gate 
 
 1. **The consent credential.** An app has a second key pair for consent. The public half is recorded in `operator/app-keys.json` with the key's own public key. The private half stays in `<home>/app/consent.json` (mode 0600, directory 0700) and is never sent. It is recorded **only at an operator-present act**: (a) `delphi app` pairing (§2), (b) `delphi app approve` (§13.1), where the code typed covers both public keys, or (c) a second-factor verification of the kind GOVERNANCE §5.10 describes, typed in the app, bound to this key and this home. No other path records one. A key that has none gets `consent_unavailable`.
 2. **The methods** `app.consent_begin` and `app.consent_commit`. They sit under **no grant**, in a "consent" list that the gate file names (§5 item 1). Any key may call them on its own authenticated connection, and the check applies to every key, a `read`-only key and a `request` key alike. The daemon refuses unless the key has a registered credential and the signature verifies.
-3. **The challenge.** Random 128 bits, single use, valid 60 seconds, bound to: the home id, the key's fingerprint, the grant (`pin`), the action (`allow`), the daemon's boot id and the key's `pin_epoch`. The key signs its canonical encoding with the consent credential. The daemon marks the challenge used **before** it applies anything, then gives the grant by the same function as `delphi app grant`, and writes `app.consent` (key name, fingerprint prefix, challenge id, outcome) and `app.granted`.
+3. **The challenge.** Random 128 bits, single use, valid 60 seconds, bound to: the home id, the key's fingerprint, the grant (`pin`), the action (`allow`), the daemon's boot id and the key's `pin_epoch`. The key signs its canonical encoding with the consent credential.
+
+**3a. One home-wide transaction.**
+- All writers of `operator/app-keys.json` use one function, `app_keys::transact`. Those writers are pairing, approve, grant, revoke, `--remove pin`, `app.pin_remove`, consent enrollment and `app.consent_commit`, in every daemon, including the one at `crates/delphi-core/src/server.rs:1284–1295`.
+- `transact` holds a home-wide file lock (`<home>/operator/app-keys.lock`, `flock`), not a daemon-local one. Under that lock it does these steps, in order:
+  1. Re-read the file.
+  2. Check that the key is live.
+  3. Check that the key's `pin_epoch` equals the challenge's.
+  4. Check that the digest of this key's entry (its grants, fingerprint and consent record) equals the digest bound at `app.consent_begin`.
+  5. Mark the challenge nonce used, in the same write.
+  6. Apply the grant.
+  7. Write `app.consent` and `app.granted`.
+  8. Replace the file atomically.
+- A failure in 2 to 4 returns `consent_invalid` (revoked, stale epoch) or `consent_stale` (the entry changed). Nothing is written.
+- **Mixed versions.**
+  - New data (consent credential, `pin_epoch`, used nonces) is kept in a separate sidecar, `operator/app-consent.json`, and not in `app-keys.json`. An old daemon rewriting `app-keys.json` cannot erase it.
+  - An old daemon's removal of a key or of `pin` changes the entry digest, so a pending Allow fails `consent_stale`. An old daemon cannot raise `pin_epoch`, and the digest rule covers that gap.
+  - A new daemon refuses consent while the sidecar and the keys file disagree about which keys exist, and says why in `doctor`.
+  - The lock cannot bind a daemon that does not take it. That limit is stated here, and a daemon that does not know the sidecar is the old-daemon case above.
+
+**3b. First enrollment of an older key's credential** (the key has no consent credential).
+- A new method pair, `app.consent_enroll_begin` and `app.consent_enroll_commit`, sits in the consent list and under no grant.
+- **Daemon-verified path.** The app generates the key's consent key pair and sends the public half. The operator types the home's second-factor code in the app (GOVERNANCE §5.10). The daemon itself verifies that code, and the app never decides it.
+- **Binding.** The enrollment challenge is bound to the key's fingerprint, the home id, the new public key, the daemon boot id and the key's `pin_epoch`. It is single use and valid 60 seconds.
+- **Attempt limits.** Five wrong codes per home in ten minutes, then a lock-out that doubles with each repeat. Every attempt is audited with the key name and outcome, never the code.
+- **No silent replacement.** A key that already has a credential gets `consent_exists`. Replacing it needs the operator at a terminal (`delphi app approve` for that key), which is an equal alternative.
+- The public half is written by `transact` (3a). The private half stays in `<home>/app/consent.json`.
+- One in-app dialog may combine enrollment and the Allow, with one code entry for the enrollment and the Allow signed afterwards with the new credential.
+
 4. **Scope.** Only the grant `pin`, only the action `allow`. Another grant needs its own amendment (§5 item 1).
 5. **Revocation.** `delphi app grant <name> --remove pin`, `delphi app revoke <name>` and the app's `app.pin_remove` each raise the key's `pin_epoch` and delete its pending challenges. A challenge or signature from an older epoch fails `consent_invalid`. A pending Allow cannot restore a removed grant.
 6. **The limit, stated.** The consent action defeats a caller that holds the pairing key and the socket but not the consent credential. It does not defeat a process running as the operator that can read both files (§12 item 3; GOVERNANCE §5 item 13). It is a confirmation, not a defence.
-7. **Tests and slice.** The tests of 062 test 33. This amendment's code is part of 062 S13b.
+7. **Tests and slice.** The tests of 062 test 33, and these:
+   - **Race.** On two daemons sharing a home, remove the key (or `pin`) on daemon B while daemon A commits a pending Allow. Run 200 interleavings. After each run the grant is never present for a removed key, and the nonce is used at most once.
+   - **Mixed version.** An old-style rewrite of `app-keys.json` that drops or changes an entry makes a pending Allow fail `consent_stale`. It does not erase the sidecar.
+   - **Enrollment, tested separately from pairing:**
+     - correct code → one credential for exactly this key and home;
+     - wrong code, an expired challenge, a replayed one and a challenge for another key are each refused;
+     - the sixth attempt in the window is locked out;
+     - a key with a credential gets `consent_exists`;
+     - no path gives a second credential without the terminal act.
+
+   This amendment's code is part of 062 S13b.
 8. **Coordination.** §14 is 120-A1 (#1267). This is §15. Both PRs change the front-matter `amendments:` entry and the `.json` sidecar, so whichever merges second rebases. They share no text.
