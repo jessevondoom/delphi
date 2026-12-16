@@ -258,15 +258,22 @@ P1 changes `server.rs`'s handshake and `APP_ADMIN_METHODS`. U1 changes two gate 
 
     `doctor` names the workspace or socket concerned. The check reruns under the home lock immediately before the migration.
   - The app then shows the terminal text of D4 for that key. The Allow returns on its own once the daemon is restarted.
-  - The fence answers a legacy start after the scan: it reads the stub (below) and cannot write the key store. One narrow limit remains. The migration reruns `workspaces::discover` under the home lock just before it writes the stub, and a legacy daemon that starts inside that interval reads the real file once. It reads the stub at its next call, because keys are re-read on every call. It writes only the old path, which nothing reads.
 - **The store moves to a fence a legacy writer cannot cross.**
-  - **Migration.** When `workspaces::discover` (§3a gate) finds every daemon capable, one daemon takes the home lock and migrates once. It writes `operator/app-keys.v2.json` (the keys, grants and consent data), fsyncs it, replaces `operator/app-keys.json` with the stub, and fsyncs the directory. The stub is an empty valid store with **`"version": 1`**, the version a legacy `KeyStore::load` accepts, and `"migrated_to": "app-keys.v2.json"`. A legacy build refuses any other version with an error, and it ignores unknown fields, so it reads no keys and serves nothing. New daemons read `migrated_to`.
-  - **A crash between the two writes** is recovered at the next `transact`: if the v2 file exists the store counts as migrated and the stub is written again.
-  - **Legacy daemons.** One that starts after the migration, including after a rollback, reads an empty store, so no app authenticates through it. It can write only the old path, which no new daemon reads, so it cannot erase or restore a key, grant or epoch. A new daemon's `doctor` names it when a write to the old path is seen.
+  - **Migration.** When `workspaces::discover` (§3a gate) finds every daemon capable, one daemon takes the home lock and migrates once.
+
+    **Cutover.** The retired path `operator/app-keys.json` becomes an empty **directory** (mode 0500). A legacy build cannot authenticate from a directory (`load` fails) and cannot write over one (`save`'s rename fails with `EISDIR`). It therefore serves no key and loses none, because the keys live in `app-keys.v2.json`. The cutover runs under the home lock, in this order:
+      1. Write `app-keys.v2.json` with `cutover: "pending"`. It serves **no authority** in this state.
+      2. Rename `app-keys.json` to `app-keys.json.retired`. A rename moves a file and cannot put a directory in its place, so the path is briefly absent.
+      3. `mkdir app-keys.json`. If it fails with `EEXIST`, a legacy save slipped into the gap. Rename that file to `.retired`, discarding it, and retry. Its content is never read as authority.
+      4. fsync the folder. Rewrite `app-keys.v2.json` with `cutover: "done"`, then delete `.retired`.
+
+    **No daemon serves an app authority check until `cutover` is `done`.** On start, a daemon that sees `pending`, or a v2 file with a regular file at the retired path, finishes the cutover under the home lock before it serves anything. The gate (`workspaces::discover`) runs before step 1. A legacy daemon that starts between the scan and step 3 reads either the real file or an absent path. It cannot make a v2 revoke fail, because v2 serves no authority before step 4.
+
+    **Rollback decision (lower friction):** none on the default path. Downgrading to a legacy build leaves its app access disabled, because `load` fails and it trusts no key. It does not leave it unsafe. The release note says so, and it names `delphi app keys-restore`, a terminal command that reverses the cutover. It is for rollback only and is never needed on a forward path.
   - **Until the migration happens** (a legacy daemon is running) nothing changes and consent stays off, as today.
 - **A commit is one atomic replacement.** `KeyStore::transact` takes the home lock, reads `app-keys.v2.json`, applies the change (grant, epoch, nonce, entry), writes a temp file, fsyncs it, renames it over the v2 file and fsyncs the directory. Success is returned only after that. Readers read the one file, so they never see a split snapshot.
-- **Audit is published after the commit.** The same replacement carries a `pending_audit` entry with a transaction id (`app.granted`, `app.consent`, and every other success audit of the transaction). After the commit the daemon publishes the entry and removes it in a second `transact`. The audit log drops a record whose transaction id it already holds, so publishing is idempotent.
-- **Recovery runs before the first authority check.** A daemon recovers under the home lock before serving any app authority check after a start: it finishes a missing stub and publishes any `pending_audit`. This needs no new write when there is nothing pending.
+- **Audit is published after the commit.** Each `pending_audit` entry records `{event_id, txn, destination: {workspace, mission}, event}`. A transaction that spans several destinations writes one entry per destination. The publisher appends the event to its destination log **with `event_id` as a field**, and fsyncs. It checks for that id first, over the log's pending window, and skips an append whose id is already there. It removes the entry from `pending_audit`, under the home lock, only **after** the append is durable. Queued is never done. Recovery replays the remaining entries before the first authority check. Replay reaches a second workspace's log through the entry's `destination`, not through the replaying daemon's own workspace.
+- **Recovery runs before the first authority check.** A daemon recovers under the home lock before serving any app authority check after a start: it finishes a pending cutover (above) and publishes any `pending_audit`. This needs no new write when there is nothing pending.
 - **`KeyStore::save` is private.** Nothing outside `transact` writes the v2 file.
 
 **3b. First enrollment of an older key's credential** (the key has no consent credential).
@@ -303,12 +310,12 @@ P1 changes `server.rs`'s handshake and `APP_ADMIN_METHODS`. U1 changes two gate 
    - A `last_used` write is not made twice within 60 seconds.
    - **Delayed legacy write.** With a registered daemon that does not report `lock_capability`, consent returns `consent_unavailable` and writes nothing. After the daemon reports the capability, the same flow succeeds. A delayed stale `save` by a capable daemon outside `transact` cannot be written, because `save` is private. The test greps for a direct call.
    - **Legacy start after a successful scan.** After the migration, start a legacy build from `main`: it sees an empty store and no app authenticates through it. Its writes to the old path change nothing in the v2 file. Repeat with a pending `pending_audit` entry: the new daemon publishes it once on its first call.
-   - A legacy build from `main` loads the stub without an error and finds no keys.
    - **Crash points.** Inject a crash before the temp file, after the temp file, after the rename, and after the directory fsync. A restart shows the whole old state or the whole new state. The nonce is used at most once, and no pending Allow restores a removed grant.
    - **First call after a crash.** After a crash with no write since, the first `pin` call reads one consistent file, and `pending_audit` is published exactly once.
-   - **Migration crash.** A crash between the v2 write and the stub write recovers with the keys intact, and no key is lost or duplicated.
+   - A legacy `save` is paused after writing its tmp file and before the rename. The cutover completes, then an `app.revoke` runs in v2. The legacy save is released and fails with `EISDIR`. Both the old and the new sockets then refuse the revoked key. Add a second test where the cutover crashes after step 2. The restart finishes it, and nothing serves authority in between.
    - **Success reporting.** No path reports success before the rename and directory fsync.
    - **Audit.** No `app.granted` appears before the commit, and a replay publishes it once.
+   - Two events are pending, for workspaces W1 and W2. The first append to W1 completes and the process crashes before the entry is cleared. Recovery runs from W2's daemon. W1's log has exactly one copy of its event, W2's has one, and `pending_audit` is empty.
    - Change only the correction choice in an otherwise valid challenge: the signature is invalid. A binding that is superseded between `consent_begin` and `consent_commit` is refused `superseded`. With the flag off, `commit_spec` is refused.
    - A cut scan, a socket without a presence file and an unanswered probe are each `consent_unavailable`.
 
@@ -328,7 +335,7 @@ P1 changes `server.rs`'s handshake and `APP_ADMIN_METHODS`. U1 changes two gate 
 
 1. **The fence is a storage move, not a scan.**
    - A scan only observes. A durable fence has to be one that legacy writers cannot write past.
-   - The store moves to a new file, `operator/app-keys.v2.json`. The old `app-keys.json` becomes an empty, valid store.
+   - The store moves to a new file, `operator/app-keys.v2.json`. *(Superseded by v3.7 decision 1.)* The old `app-keys.json` becomes an empty, valid store.
    - A legacy daemon that starts later (or after a rollback) finds no keys there and fails safe. It writes only the old path, which nothing reads, so nothing real can be lost.
    - I rejected "keep consent disabled until the home can enforce a fence", because that state never improves.
 2. **One file replaces the journal and the sidecar.**
@@ -337,3 +344,8 @@ P1 changes `server.rs`'s handshake and `APP_ADMIN_METHODS`. U1 changes two gate 
 3. **Audit records ride in the same file** as pending entries and are published idempotently after the commit.
 
 **Rollback cost, for the operator.** A rollback to an older build after the move shows empty apps until the build is upgraded again. That is a downgrade the operator chose, and no data is lost.
+
+**Decisions taken by the `architect` (v3.7), under the operator's standing words of 2026-12-16:** "choose the lower friction / higher capability options for any outstanding choices". No `approved_by` is written.
+
+1. A directory fence replaces the stub.
+2. The rollback command exists for downgrades only.
