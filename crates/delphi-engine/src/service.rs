@@ -3774,13 +3774,25 @@ impl EngineService {
             return Ok(Some(json!({"mission_id": m.id, "note": note})));
         };
         let who = by.map(String::from).unwrap_or_else(|| "operator-words".into());
-        let mut e = EventEnvelope::new(&m.id, "dispatch.words", json!({"approval_id": card.approval_id, "payload_blake3": card.payload_blake3, "words": prompt, "by": who}));
+        // Three records, never one: what was typed (`words`, as typed, with the form matched against kept apart), then the answer
+        // that actually committed, or the refusal. The attempt alone is never evidence that the card was approved.
+        let mut e = EventEnvelope::new(&m.id, "dispatch.words", json!({"approval_id": card.approval_id, "payload_blake3": card.payload_blake3, "words": prompt, "matched": lower, "by": who, "outcome": "attempted"}));
         e.task_id = Some(card.task_id.clone());
         m.append(e).await.map_err(engine_err)?;
         let by = format!("{who} (words)");
         match self.engine.broker.resolve_bound(&card.workspace, &card.approval_id, &card.payload_blake3, Answer::Allow, &by) {
-            Ok(_) => Ok(Some(json!({"mission_id": m.id, "task_id": card.task_id, "approved": card.approval_id, "note": format!("approved by your words: dispatch {} ({})", card.payload["role"].as_str().unwrap_or("?"), card.approval_id)}))),
-            Err(e) => Ok(Some(json!({"mission_id": m.id, "note": format!("the dispatch was not approved: {e}")}))),
+            Ok(_) => {
+                let mut c = EventEnvelope::new(&m.id, "dispatch.words.committed", json!({"approval_id": card.approval_id, "payload_blake3": card.payload_blake3, "by": by}));
+                c.task_id = Some(card.task_id.clone());
+                m.append(c).await.map_err(engine_err)?;
+                Ok(Some(json!({"mission_id": m.id, "task_id": card.task_id, "approved": card.approval_id, "note": format!("approved by your words: dispatch {} ({})", card.payload["role"].as_str().unwrap_or("?"), card.approval_id)})))
+            }
+            Err(e) => {
+                let mut r = EventEnvelope::new(&m.id, "dispatch.words.refused", json!({"approval_id": card.approval_id, "payload_blake3": card.payload_blake3, "error": e.to_string()}));
+                r.task_id = Some(card.task_id.clone());
+                m.append(r).await.map_err(engine_err)?;
+                Ok(Some(json!({"mission_id": m.id, "note": format!("the dispatch was not approved: {e}")})))
+            }
         }
     }
 

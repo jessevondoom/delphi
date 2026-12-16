@@ -246,7 +246,10 @@ async fn spec_058_ac_a12_5_yes_typed_in_an_attended_turn_approves_the_one_waitin
     let yes = svc.task_submit_by(&shown("Yes."), None).await.unwrap();
     assert_eq!(yes["approved"], card.approval_id.as_str(), "{yes}");
     let words = events_of(&f, "dispatch.words").pop().expect("the words are recorded");
-    assert_eq!((words.payload["words"].as_str(), words.payload["approval_id"].as_str(), words.payload["payload_blake3"].as_str()), (Some("Yes."), Some(card.approval_id.as_str()), Some(card.payload_blake3.as_str())));
+    assert_eq!((words.payload["words"].as_str(), words.payload["matched"].as_str(), words.payload["outcome"].as_str(), words.payload["approval_id"].as_str(), words.payload["payload_blake3"].as_str()), (Some("Yes."), Some("yes"), Some("attempted"), Some(card.approval_id.as_str()), Some(card.payload_blake3.as_str())), "the typed words and the matched form are kept apart");
+    let committed = events_of(&f, "dispatch.words.committed").pop().expect("the committed answer is its own record");
+    assert_eq!(committed.payload["approval_id"], card.approval_id.as_str());
+    assert!(events_of(&f, "dispatch.words.refused").is_empty());
     assert_eq!(tasks(), before, "the words started no task of their own");
     let deadline = std::time::Instant::now() + crate::testkit::LIVENESS;
     let d = loop {
