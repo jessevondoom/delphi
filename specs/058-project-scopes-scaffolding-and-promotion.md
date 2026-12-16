@@ -1082,7 +1082,14 @@ E4-S11 builds on E3-S2's verified input path and does not build a second one.
 
               `RLIMIT_CORE` is still set to 0, as a further layer. `doctor` mentions `fs.suid_dumpable=0` only as an option, which needs root, when this case makes the harness ineligible.
            2. **`PR_SET_NO_NEW_PRIVS`**, which is required for item 3 and blocks any privilege gain at `exec`.
-           3. **A seccomp filter, installed once and never removable.** It returns `EPERM` for:
+           3. **A seccomp filter, installed once and never removable.**
+              - **The ABI comes first.** The filter's first instructions load `seccomp_data.arch`. Only the build's native ABI is admitted:
+                - `AUDIT_ARCH_X86_64` for an x86-64 build, and there any syscall number with `__X32_SYSCALL_BIT` set is killed;
+                - `AUDIT_ARCH_AARCH64` for an AArch64 build.
+
+                Every other `arch` value gets `SECCOMP_RET_KILL_PROCESS`. That includes i386 through `int 0x80`, x32 and AArch32 compat.
+              - Within the admitted ABI, every rule below is written against that ABI's syscall numbers, generated from the kernel headers, not written by hand.
+              - **The rules:** the filter sends `execve` and `execveat` to the daemon (item 4), and returns `EPERM` for:
               - `prctl(PR_SET_DUMPABLE, arg2 ≠ 0)`, while `prctl(PR_SET_DUMPABLE, 0)` is allowed;
               - `prctl(PR_SET_PTRACER, …)`, with any argument;
               - `ptrace` and `process_vm_writev`;
@@ -1090,13 +1097,20 @@ E4-S11 builds on E3-S2's verified input path and does not build a second one.
               - `unshare`, and `clone` with `CLONE_NEWUSER`.
 
               It returns `ENOSYS` for `clone3`, whose flags a filter can't inspect, so the C library falls back to `clone`.
-           4. **The exec invariant.** For the reader's whole lifetime, the only image that the reader or any of its forks can run is the sealed, measured `memfd` image. No `exec` can remove the filter, `no_new_privs`, the Landlock domain or non-dumpability:
-              - Landlock handles `EXECUTE` and grants it on no path;
-              - the filter denies `memfd_create`;
-              - the `memfd` is created with `MFD_CLOEXEC`;
-              - every descriptor other than 0, 1 and 2 is closed before `fexecve`.
+           4. **The exec invariant: one exec, the measured one, and no other for the whole lifetime.** The reader process and every fork of it run only the sealed, measured `memfd` image. After the initial `fexecve`, no `exec` of any object succeeds, whenever or however that object was acquired (a path, a descriptor received over a socket, a `memfd`, or anything else).
+              - **The enforcement is seccomp, supervised by the daemon.** The item 3 filter sends `execve` and `execveat` to the daemon (`SECCOMP_RET_USER_NOTIF`, through a listener that the child creates with `SECCOMP_FILTER_FLAG_NEW_LISTENER` and hands to the daemon before `fexecve`). The daemon answers:
+                - **the first call**, from the child's own pid and naming the sealed `memfd`: allowed once (`SECCOMP_USER_NOTIF_FLAG_CONTINUE`);
+                - **every later call**, from the reader or any fork, of any object: refused with `EPERM`. The attempt is recorded, and E4 receives no findings from that turn. The answer is still used as `main` uses it.
+                - **a daemon that has died**, or a listener that has closed: the kernel refuses the call. The rule fails closed.
 
-              So the reader starts holding no descriptor of any other executable. **A failed initial `fexecve` makes the harness ineligible** (item 5): Delphi never falls back to running a path. A later `exec` by the reader either fails, or runs the same measured image under the same boundary. Delphi doesn't require it to succeed.
+                The filter and the listener are inherited by every fork and can't be removed.
+              - **Why not Landlock alone:** Landlock can't restrict files from internal filesystems (`memfd`s, pipes, sockets). The kernel documents this as a current limitation (Landlock, "Special filesystems"). Landlock still handles `EXECUTE` and grants it on no path, as a further layer. Its ptrace domain rule also keeps the reader from reaching another process's `/proc/<pid>/fd` or using `pidfd_getfd`.
+              - **Further layers, not the guarantee:**
+                - the filter denies `memfd_create`;
+                - the `memfd` is created with `MFD_CLOEXEC`;
+                - every descriptor other than 0, 1, 2 and the listener's hand-off is closed before `fexecve`.
+              - **A failed initial `fexecve` makes the harness ineligible** (item 5). Delphi never falls back to running a path.
+              - **A self re-exec is refused like any other exec.** A `claude` that needs one is ineligible, as measured by item 7.
 
            With these in place, no process without `CAP_SYS_PTRACE` in the initial user namespace can attach to the reader, read `/proc/<pid>/mem`, `environ` or its `fd` links, or use `process_vm_readv` on it, at any `ptrace_scope` and for the whole turn. Delphi, the reader's parent, is included. Root is outside this boundary, as for every item here.
 
@@ -1108,17 +1122,10 @@ E4-S11 builds on E3-S2's verified input path and does not build a second one.
 
            **The checks (defence in depth, not proof).** Before the first input, Delphi checks that the boundary was established:
            - **The kernel's own state, read positively:** `/proc/<pid>/status` shows `NoNewPrivs: 1` and `Seccomp: 2` with at least one filter, and `/proc/<pid>` is owned by `root` (the kernel's mark of a non-dumpable process).
-           - **An access check against a control:**
-             - Delphi first launches a **control child** the same way but dumpable (readable image, the same filter). It must be able to open the control's `/proc/<pid>/mem` and make a one-byte `process_vm_readv` of it. That shows that Delphi's own access works in this environment, so a later denial means something.
-             - The same two calls must then fail against the reader with `EPERM` or `EACCES`.
-           - **The control check covers both access modes:**
-             - **attach mode:** the control's `/proc/<pid>/mem` and a one-byte `process_vm_readv`;
-             - **read mode:** opening the control's `/proc/<pid>/fd/0` and `/proc/<pid>/environ`.
-
-             Each must succeed against the control, and the same call must then fail against the reader with `EPERM` or `EACCES`.
-           - **An attach half that fails against the control** is accepted only when `ptrace_scope` ≥ 2 was read positively. Otherwise it is **inconclusive**.
-           - **A read half that fails against the control is always inconclusive.**
-           - An inconclusive result means item (i) is not established, and the harness is ineligible (item 5).
+           - **An access check against a control.** Delphi first launches a **control child** the same way, but dumpable (a readable image, the same filter). Each rule below shows first that Delphi's own access works in this environment, so a denial afterwards means something.
+             - **The read rule:** Delphi must be able to open the control's `/proc/<pid>/fd/0` and `/proc/<pid>/environ`, and must then fail to open the same two files of the reader, with `EPERM` or `EACCES`. If the control can't be read, the result is inconclusive.
+             - **The attach rule:** Delphi must be able to open the control's `/proc/<pid>/mem` and make a one-byte `process_vm_readv` of it, and must then fail at both against the reader, with `EPERM` or `EACCES`. **The one exception:** when `ptrace_scope` ≥ 2 has been read positively, a control that refuses both calls is accepted, and the reader must still refuse both. Otherwise a control that refuses either call makes the result inconclusive.
+           - An inconclusive result under either rule means item (i) is not established, and the harness is ineligible (item 5).
            - **Any failed or inconclusive check** means no input is written to the reader, and the reader is killed.
 
            The checks run before the first input only. A one-turn reader gets no later write, so the guarantee can't rest on later checks; it rests on items 1 to 5.
@@ -1205,7 +1212,9 @@ E4-S11 builds on E3-S2's verified input path and does not build a second one.
 
       A root-run test helper compares the pipes' inode numbers against every other process's descriptor table, and finds them held only by the daemon and the reader (or its forks), including while a git span and a second harness span run alongside.
     - **A dumpable reader is never served:** a fault fixture leaves the reader dumpable at `ptrace_scope` 2, and the reader gets no input.
-    - **The control:** at `ptrace_scope` 2, the attach half fails against the control and is accepted, the read half succeeds against the control and fails against the reader, and the reader is served. With the read half made to fail against the control, the result is inconclusive, and the reader gets no input.
+    - **The control**, at `ptrace_scope` 0, 1 and 2:
+      - **the read rule:** a control that Delphi can read, followed by a reader that refuses, is accepted. With the control made unreadable, the result is inconclusive and the reader gets no input;
+      - **the attach rule:** at 0 and 1, a control that Delphi can attach, followed by a reader that refuses, is accepted, and a control that refuses makes the result inconclusive. At 2, a control that refuses both calls is accepted, but only together with a reader that refuses both and a read rule that passes.
     - **The daemon:**
       - with the daemon started normally, `/proc/<daemon>` is owned by root before the first configuration read;
       - with `DELPHI_DEBUGGABLE=1`, the reader is off, the turn goes to the API endpoint or to pointers, and `doctor` says why;
@@ -1213,14 +1222,26 @@ E4-S11 builds on E3-S2's verified input path and does not build a second one.
     - **Crash dumps:**
       - with `fs.suid_dumpable` 0, a `SIGSEGV` sent to a reader holding a canary in its input leaves no core anywhere: no file, no `coredumpctl` entry, nothing in `/var/crash`;
       - with 2 and a pipe `core_pattern`, the harness is ineligible before launch;
-      - with 2 and a file `core_pattern`, the core is a root-owned 0600 file;
+      - with 2 and a file `core_pattern`, **under the production profile** (`RLIMIT_CORE` 0), a `SIGSEGV` writes no core, either at the pattern's path or anywhere else;
+      - **a separate fixture**, not the production profile: with 2, a file `core_pattern` and a nonzero `RLIMIT_CORE`, the core that the kernel writes is owned by root, mode `0600`, and can't be read by the reader's user. That shows why mode 2 is accepted at all;
       - with 1, the harness is ineligible.
 
       The daemon, sent `SIGSEGV` in a fixture, leaves no core.
     - **The exec invariant**, from a reader fixture holding input:
-      - each of the following is refused: `execve` of a path; `execveat` of an `O_PATH` descriptor of a readable file; `execveat` with an absolute path and `AT_EMPTY_PATH`; `memfd_create`; an executable written in the temporary home;
-      - an `exec` of `/proc/self/exe` either fails or runs the measured image, which stays non-dumpable with `Seccomp: 2` and `NoNewPrivs: 1` (checked by the root-run helper). The test accepts either outcome;
+      - **an executable acquired after launch** can't be executed. Each of the following is acquired, then executed with `execveat(fd, "", AT_EMPTY_PATH)`, and also through `/proc/self/fd/<n>`, and each exec fails with `EPERM`:
+        - a sibling passes the reader a `memfd` holding a valid ELF, over an `AF_UNIX` socket (`SCM_RIGHTS`);
+        - an `O_TMPFILE` in the temporary home, written with an ELF;
+        - an `O_PATH` descriptor of `/bin/sh`.
+
+        After each one, the reader is still non-dumpable, with `Seccomp: 2` and `NoNewPrivs: 1` (checked by the root-run helper), and that turn gives E4 no findings;
+      - `execve` of a path, `execveat` with an absolute path and `AT_EMPTY_PATH`, `memfd_create`, and an `exec` of `/proc/self/exe` are each refused;
+      - a fork of the reader that execs anything is refused;
+      - with the daemon's listener closed (the daemon killed in a fixture), a later exec is refused by the kernel;
       - a failed initial `fexecve` (a fault fixture) makes the harness ineligible, with no fallback launch.
+    - **The ABIs**, from a reader fixture, on an x86-64 runner and on an AArch64 runner:
+      - every rule of item 3 and item 4 is shown under the admitted ABI on each;
+      - on x86-64, an i386 syscall through `int 0x80`, and a syscall whose number has `__X32_SYSCALL_BIT` set, each kill the process (`SIGSYS`, with the kill logged);
+      - on AArch64, a filter fed a `seccomp_data` with `AUDIT_ARCH_ARM` (a BPF unit test of the compiled filter) returns `SECCOMP_RET_KILL_PROCESS`.
     - Linux, branch (i), at `ptrace_scope` 0 and at 1, against the exact launched reader. A reader fixture that has already received input attempts each of the following:
       - `prctl(PR_SET_DUMPABLE, 1)`;
       - `PR_SET_PTRACER` naming a sibling;
@@ -1229,8 +1250,7 @@ E4-S11 builds on E3-S2's verified input path and does not build a second one.
       - `unshare(CLONE_NEWUSER)`;
       - an `exec` of `/proc/self/exe`.
 
-      Each is refused, except the last, which either fails or runs the measured image and leaves the reader non-dumpable. After each attempt, an ancestor, the daemon and a sibling all still fail to attach, to open `/proc/<pid>/mem`, `environ` or `fd/0`, and to make a `process_vm_readv`. No core file is written on `SIGSEGV`.
-    - **The control:** with a control child that Delphi can read, the reader's check denial is accepted. With Delphi's own access to the control made to fail, the result is inconclusive, and the reader gets no input. At `ptrace_scope` 2, the control test of both access modes above applies.
+      Each is refused, the last included. After each attempt, an ancestor, the daemon and a sibling all still fail to attach, to open `/proc/<pid>/mem`, `environ` or `fd/0`, and to make a `process_vm_readv`. No core file is written on `SIGSEGV`.
     - A reader whose `/proc/<pid>` is owned by `root` but whose `status` lacks `NoNewPrivs: 1` or `Seccomp: 2` gets no input.
     - Only a fault fixture can make the image readable at launch, which leaves the reader dumpable. The check catches it, and the reader gets no input.
     - macOS: a binary with `get-task-allow`, or SIP disabled, makes the harness ineligible.
@@ -1312,12 +1332,12 @@ E4-S11 builds on E3-S2's verified input path and does not build a second one.
 | E3-S1 | the grant inventory, the plan object and hashes, `decide`, the allowlist launcher, the span-token tool filter, E4's attach points (`source_ceiling`, `trust_deps`, the standing check, the 17C start) | 6 to 8 | approval |
 | E3-S2 | authenticated approval clients, origin evidence (app and terminal), the bound token consumed once, the planner-words origin record | 5 to 7 | E3-S1 |
 | E3-S3 | display and payload types; the note leaves `talk_only.rs`'s objective; bound adoption; AC-A12-5b | 2 to 3 | E3-S1 |
-| E3-S4 | C2 routing; sealed Linux runtime and verified process-memory boundary; the macOS profile, the loopback forwarder; init validation; canary; the real-install verification of item 7; the seccomp filter, no_new_privs, the control child, the status checks; both pipe endpoints and the non-dumpable daemon (DELPHI_DEBUGGABLE); suid_dumpable and core_pattern; the exec invariant; the root-run test helper | 14 to 20 | E3-S1 |
+| E3-S4 | C2 routing; sealed Linux runtime and verified process-memory boundary; the macOS profile, the loopback forwarder; init validation; canary; the real-install verification of item 7; the seccomp filter, no_new_privs, the control child, the status checks; both pipe endpoints and the non-dumpable daemon (DELPHI_DEBUGGABLE); suid_dumpable and core_pattern; the exec invariant; the root-run test helper; the exec supervisor (seccomp user notification); the ABI check; the AArch64 runner | 17 to 24 | E3-S1 |
 | E3-S5 | spec 020 amendment A1 rule 4A in #1272 (withhold, drain or pointers at taint) and its release test | 6 to 9 | E3-S1 |
 
 E4's sensor and reader slices are After: E3-S4.
 
-**E3 total: 24 to 34 h**, replacing v4's 9 to 13 h inside A12-S5. A12-S5 part 2 (#1259) is reworked onto E3-S2 and E3-S3 before it merges: +1 to 2 h. Because E4-S11 reuses E3-S2's input path, it drops from 4 to 6 h to 2 to 3 h.
+**E3 total: 36 to 51 h**, replacing v4's 9 to 13 h inside A12-S5. A12-S5 part 2 (#1259) is reworked onto E3-S2 and E3-S3 before it merges: +1 to 2 h. Because E4-S11 reuses E3-S2's input path, it drops from 4 to 6 h to 2 to 3 h.
 
 **Decisions for the operator (v5).**
 
