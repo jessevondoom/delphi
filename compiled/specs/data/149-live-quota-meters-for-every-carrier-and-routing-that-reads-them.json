@@ -94,61 +94,61 @@
     },
     {
       "level": 3,
-      "line": 183,
+      "line": 191,
       "number": "10.3",
       "title": "Readers, one per host (the `SpendReader` trait: `identify`, `read`, `lag`)"
     },
     {
       "level": 3,
-      "line": 201,
+      "line": 209,
       "number": "10.4",
       "title": "Binding: the caller's own session only"
     },
     {
       "level": 3,
-      "line": 210,
+      "line": 218,
       "number": "10.4.1",
       "title": "The host session stamp (slice S3)"
     },
     {
       "level": 3,
-      "line": 226,
+      "line": 234,
       "number": "10.5",
       "title": "Limits in both units"
     },
     {
       "level": 3,
-      "line": 234,
+      "line": 247,
       "number": "10.6",
       "title": "Authority and privacy"
     },
     {
       "level": 3,
-      "line": 249,
+      "line": 268,
       "number": "10.7",
       "title": "Surfaces (code tools)"
     },
     {
       "level": 3,
-      "line": 256,
+      "line": 275,
       "number": "10.8",
       "title": "Slices"
     },
     {
       "level": 3,
-      "line": 269,
+      "line": 288,
       "number": "10.9",
       "title": "Acceptance criteria"
     },
     {
       "level": 3,
-      "line": 292,
+      "line": 313,
       "number": "10.10",
       "title": "Decisions (chosen under the standing words: lower friction, higher capability)"
     },
     {
       "level": 3,
-      "line": 310,
+      "line": 335,
       "number": "10.11",
       "title": "Unverified"
     }
@@ -156,7 +156,7 @@
   "schema_version": 1,
   "source": {
     "path": "specs/149-live-quota-meters-for-every-carrier-and-routing-that-reads-them.md",
-    "sha256": "0ddd5edb9f00d9b06507f0f0f27232dea9a5f935768b804d8720ee42034faa01"
+    "sha256": "6324d3f9cf61551033694e7ad5c7e99eaac46d86dc142628166782f89f7eb9e4"
   },
   "source_status_at_hash": {
     "line": {
@@ -169,7 +169,7 @@
       },
       "text": "status: approved"
     },
-    "sha256": "0ddd5edb9f00d9b06507f0f0f27232dea9a5f935768b804d8720ee42034faa01",
+    "sha256": "6324d3f9cf61551033694e7ad5c7e99eaac46d86dc142628166782f89f7eb9e4",
     "word": "approved"
   },
   "spec": {
