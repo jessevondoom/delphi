@@ -661,6 +661,14 @@ t_0018 (gemini-4-carbon-medium, 2026-12-14) returned `verdict: changes`. Each fi
 > - Whether an updater can print `verified:` lines without breaking the legacy "Installed" output parse. I assume the new lines come after it.
 > - Whether `fuser` or `lsof` exists on the supported platforms. The rule falls back to "keep".
 > - Whether every host's status check can show a disabled registration. If one cannot, that host's outcome is `stop`.
+>
+> Applied in v4.5 (2026-12-16, under the same words; none adds a step on the default path, and none needs the operator):
+> - V8. Aside copies stay by default, and `doctor` offers `mv` or `rm`. *Friction:* Some leftover files and a `doctor` line. This is optional cleanup, not a required step.
+> - V9. When the manifest cannot be proven restorable, the registration stays disabled, not broken. *Friction:* The plugin is off until the next `connect --update`. That is friction on a failure path only, and it is the safe state.
+>
+> Open questions (the architect's v4.5 Not verified list, to be settled at build):
+> - Whether a host can disable a registration without deleting files, for every host.
+> - That a cross-process lock honored by editors exists. I assume none, so the "keep" default always applies.
 
 ### A7.1 Found (code read at `47568308`)
 
@@ -739,6 +747,8 @@ Under the destination locks (A7.9):
 
 1. **Stage.** Write the program, the console UI and the app next to their targets under temporary names. Fsync each file and its directory.
 2. **Verify.** The staged program passes `--version` equal to the tag. It also runs against the currently installed (old) UI. The schema rollback guard runs here, exactly as today: an update never installs a program older than the workspace schema. The `--review` flag keeps its meaning in §3.7. It refreshes `base/` and leaves every change a pending proposal, ratifying nothing. It is not a gate. It adds no prompt, and no run is declined by it. The verification step also checks the two digest variables, `DELPHI_EXPECT_ARCHIVE_SHA256` and `DELPHI_EXPECT_EXE_SHA256`, per spec 120's amendment A1 (its receiver contract).
+
+   The archive check runs **before unpacking**, and the executable check runs in the verification step **before any backup or journal is written**, as spec 120's amendment A1 requires. Once the intent journal is published, it records the expectations (`expect_archive_sha256`, `expect_exe_sha256`) and the checks completed (`checked: [archive, exe]`). A resume with the same expectations confirms from the journal that the checks passed and does not repeat them. A resume whose journal lacks the expectations is unchecked, as in spec 120's amendment A1.
 3. **Durable backup of the program.** Copy the installed program to `delphi.prev.<runid>` beside it. Fsync the copy and its directory. Check that its sha256 equals the old identity. An absent program is recorded as an absence marker. The console UI and the app are not backed up now: each stays at its own path, untouched, until its follow-up swaps it. The UI follow-up copies the old UI to a temporary file, fsyncs it, renames the copy to `delphi-ui.prev` (`<dest>.prev`), and then renames the staged UI over the old one (a `refresh-only` transaction moves the old item to its undo storage, not the kept name; see step 5). The app follow-up moves the old app aside by rename (step 10). Each follow-up does this under the journal's intent (step 4).
 4. **Intent.** Write the journal to a temporary file, fsync it, rename it to `journal`, and fsync the directory. The journal holds:
    - the run id;
@@ -784,7 +794,14 @@ Under the destination locks (A7.9):
    - **Original scope.** Recovery keeps the original scope and never broadens it.
      - A resume uses the journal's flags, home and workspaces, not the current invocation's. The current invocation's flags can only narrow (for example it adds `--review`). They cannot widen: they cannot ratify what the journal marked `--review`, and they cannot add a workspace the journal does not name.
      - Ratification (§4 step 3) runs only in a manual terminal `delphi update` whose journal scope does not carry `--review`. A resume started by the daemon or any caller other than the operator typing `delphi update` leaves proposals pending (§3.7).
+
+   **`refresh-only` recovery.** The journal records the undo paths (`<name>.undo.<runid>`). Recovery of an interrupted `refresh-only` run does the following:
+   - It restores each swapped item from its recorded undo path, with no-replace renames. A crash between the two app renames is covered: if the target is absent and the undo path exists, it is moved back. If the target is present and equal to the staged item, the run is resumed forward.
+   - It never touches the kept names.
+
+   **Explicit rollback.** `--rollback` first recovers any pending `refresh-only` journal as above. It then switches to the receipt of the last `replace` and the kept names. `refresh-only` never rolls back to a kept name by itself.
 10. **Desktop app swap.** The swap moves `Delphi.app` aside to `.delphi-app.prev` (beside it), then moves the staged copy to `Delphi.app` (a `refresh-only` transaction moves the old item to its undo storage, not the kept name; see step 5). The journal records both names with their identities.
+    - **Step 10 names the kept app backup (`.delphi-app.prev`) for `replace` transactions only.** For `refresh-only` it names the undo path.
     - Recovery after a crash between the renames finds `Delphi.app` absent, `.delphi-app.prev` at the old identity and the staged copy at the new identity. It completes the second rename.
     - If the staged copy is missing and `.delphi-app.prev` holds the old identity, it restores `.delphi-app.prev` to `Delphi.app` and reports "app update not applied" with the repair.
 
@@ -806,6 +823,8 @@ Under the destination locks (A7.9):
 - A `replace`, then a completed `refresh-only` with a UI swap, then `--rollback`: the program, the UI and the app all return to the pre-`replace` versions. The kept names are byte-identical after the refresh.
 - The same with an interrupted `refresh-only` (killed after each rename), recovered, then `--rollback`.
 - A crash before the cleanup leaves the undo storage, and the next run removes it.
+- A mismatch before unpacking writes no journal. A resume after the checks reads them from the journal. A resume under different expectations is unchecked and says so.
+- A crash between the app renames of a `refresh-only` run, then `--rollback`: the app is recovered from the undo path, then the rollback returns program, UI and app to the last `replace`. The kept names are byte-identical throughout.
 
 ### A7.6 (v4) `install.sh`
 
@@ -869,8 +888,9 @@ Readers never see a mixed pack.
   2. Hash it. If it is X (or absent), place the new content (or leave the name absent, for a removal) with a no-replace rename.
   3. If it is anything else, it is an operator edit. Put it back with a no-replace rename. If the name is taken because an editor already saved a new file, leave that file in place, do not place Delphi's content, and keep the aside copy.
   4. Journal each file before the rename (`moving`) and after (`done`).
-  5. **Aside copies are removed only when the writers are quiescent.** At completion, hash every aside copy again. A copy that is not X is an operator edit that changed after the rename (a writer that held it open). An aside copy equal to X is deleted only if its identity (inode, size, mtime) is the same at two checks taken one second apart, and no process holds it open, where the platform can tell (`fuser` or `lsof`, if present). If either test is not met or cannot be made, the copy stays. Delphi does not claim to exclude a writer that holds an open descriptor: a late save through one of them goes to the aside copy, and the kept copy preserves it.
-     - A kept copy equal to X is harmless. `doctor` lists it as "safe to remove" with the one command, and the next run removes it by the same test.
+  5. **Aside copies are kept.** At completion, hash every aside copy again. A copy that is not X is an operator edit that changed after the rename (a writer that held it open). A copy equal to X is removed only when writers are excluded until the cleanup, which means the project is under a lock that every writer honors. Delphi cannot show that for an editor, so by default an aside copy stays. Two equal checks, or a missing holder, are a snapshot and prove nothing.
+     - `doctor` lists each kept copy as "kept: not proven quiescent" with the one `mv` that restores it and the one `rm` that discards it. It never says "safe to remove" unless exclusion was proven.
+     - A copy equal to X is removed on the next run only when that run holds the exclusion above.
 
   **A displaced operator edit is not swept with the transaction.** Any other aside copy stays until the operator restores or removes it. `doctor` lists each with the one `mv` command that restores it. No Delphi command is added.
 
@@ -895,6 +915,7 @@ For each interruption, a reader loop checks that every snapshot it opens verifie
 - An operator-edited file kept.
 - An editor save at the forward boundary: before the rename-aside, between the rename-aside and the placement, and through a descriptor held open across the rename. A removal in each of the same three cases. Aside copies persist past the transaction cleanup.
 - A late save through a descriptor held open across the rename lands in the aside copy, and the copy is kept. A copy with a changed identity between the two checks stays. A quiet copy is removed.
+- A copy equal to X with two equal checks stays. `doctor` never prints "safe to remove" for it.
 
 ### A7.9 (v4) Locks
 
@@ -1001,13 +1022,13 @@ Narrowed ACs are marked.
 | Slice | Content | Hours |
 | :-- | :-- | --: |
 | S1 | Exit table, status lines; v4 matrix | 6 |
-| S2 | Journal, receipt, rollback, app swap recovery, old-UI verify; v4 single protocol, backups, journal states, resumable rollback; v4.2 scope in the journal, identical bytes, UI backup copy fsync (1 h); v4.3 the transaction kinds; v4.4 the undo storage | 28 |
+| S2 | Journal, receipt, rollback, app swap recovery, old-UI verify; v4 single protocol, backups, journal states, resumable rollback; v4.2 scope in the journal, identical bytes, UI backup copy fsync (1 h); v4.3 the transaction kinds; v4.4 the undo storage; v4.5 the `refresh-only` recovery branch and the check order | 29 |
 | S3 | Lock library, shell delegation, child binding, waiting; v4 lock table and assertions; v4.2 `connections` ownership | 14 |
 | S4 | Workspace generations, readers, removals, recovery; v4 snapshot acquisition and projection journal; v4.2 aside restore; v4.3 forward preservation; v4.4 the aside quiescence and the scope sentence | 23 |
 | S5 | `install.sh`: private staging, `--version` check, hand-off to `self-install --commit`, traps (exit 130 and 143), pass the program's exit code (3 h). The commit entry `self-install --commit`: runs A7.5 and takes the locks (4 h). | 7 |
 | S6 | Managed-target consent and binding; v4 binding reconciliation; v4.1 pre-amendment install fallback (A7.7 1b); v4.2 binding recheck | 10 |
-| S9 | Crash-injection harness and integration tests; v4.2 the new tests; v4.3 the tests; v4.4 the rollback tests | 15 |
-| **Total** | | **103** |
+| S9 | Crash-injection harness and integration tests; v4.2 the new tests; v4.3 the tests; v4.4 the rollback tests; v4.5 the tests | 17 |
+| **Total** | | **106** |
 
 ### A7.15 What it does not change
 
@@ -1021,4 +1042,4 @@ Narrowed ACs are marked.
 
 - **Alternative:** change only exit codes and print the failure lines (S1), and leave the rest.
 - **Why not:** it fixes the reporting, not the states. A failed follow-up would not resume (A7.5 step 6), the workspace retry would still be poisoned, and the link would still be refused.
-- **Cost:** S1 alone is 6 of the 103 hours and could ship first if the operator wants it.
+- **Cost:** S1 alone is 6 of the 106 hours and could ship first if the operator wants it.
