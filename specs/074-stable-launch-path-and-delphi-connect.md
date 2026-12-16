@@ -531,7 +531,7 @@ A host's row in the host table carries `delivery_input: release-payload` once th
   6. After the other files, remove the empty directories Delphi created, deepest first. A directory that holds anything else stays.
 
   **Recovery is one rule by phase.**
-  - **Before the commit point:** restore the whole tree, other files first and the manifest last, with no-replace renames.
+  - **Before the commit point:** restore the whole tree, other files first and the manifest last, with no-replace renames. A no-replace rename that finds the name taken reports it and keeps the copy.
   - **After the commit point:** finish the removal. A manifest is never restored into a partial tree. If the decision was `disable`, the registration stays disabled.
 
   The phase is read from `decision` in the removal journal, and a journal without `decision` is "before".
