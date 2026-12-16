@@ -385,12 +385,18 @@
       "line": 907,
       "number": "24.12",
       "title": "Erratum 058-A12-E1: S1 stops the paste only where it causes refusals (2026-12-15)"
+    },
+    {
+      "level": 3,
+      "line": 924,
+      "number": "24.13",
+      "title": "Erratum 058-A12-E2: the chat turn goes talk-only when it needs untrusted text; read-time refusal only where Delphi cannot see (2026-12-15)"
     }
   ],
   "schema_version": 1,
   "source": {
     "path": "specs/058-project-scopes-scaffolding-and-promotion.md",
-    "sha256": "80123a9267fe8ec9a837040f01a7db8f6db2755f99e446089ee99f3ec221855f"
+    "sha256": "92588b801c3d7aa760c230218fd0ff64ce76a9de6cb3b65990f81e1476e441f1"
   },
   "source_status_at_hash": {
     "line": {
@@ -403,7 +409,7 @@
       },
       "text": "status: approved   # approved and ratified by the operator on 2026-10-30; this spec is the explicit authorization to amend the project-clean rule in 006"
     },
-    "sha256": "80123a9267fe8ec9a837040f01a7db8f6db2755f99e446089ee99f3ec221855f",
+    "sha256": "92588b801c3d7aa760c230218fd0ff64ce76a9de6cb3b65990f81e1476e441f1",
     "word": "approved"
   },
   "spec": {
