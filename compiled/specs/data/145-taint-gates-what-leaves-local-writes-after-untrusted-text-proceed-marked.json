@@ -126,13 +126,19 @@
       "level": 2,
       "line": 240,
       "number": "11",
-      "title": "Amendment 145-A3 (PROPOSED, 2026-12-15): a span whose inputs are closed typed data is not tainted by them"
+      "title": "Amendment 145-A3 (PROPOSED, 2026-12-15): declassified operations, and no exemption for typed data"
+    },
+    {
+      "level": 2,
+      "line": 244,
+      "number": "12",
+      "title": "Amendment 145-A4 (PROPOSED, 2026-12-15): prospective trust for an authenticated principal (needed only if the operator keeps source trust, decision D1)"
     }
   ],
   "schema_version": 1,
   "source": {
     "path": "specs/145-taint-gates-what-leaves-local-writes-after-untrusted-text-proceed-marked.md",
-    "sha256": "800607d9760fc804166991c04be79f44430b7d8622232439490682e02aa7ba67"
+    "sha256": "22d604cb75b6af833b2abed556089a6893f3d85347e842b272a6316c5b408cf9"
   },
   "source_status_at_hash": {
     "line": {
@@ -145,7 +151,7 @@
       },
       "text": "status: approved   # by the operator on 2026-11-27: \"145 is approved. keep going\", approved before the red-team review of §6, which still runs before slice G is ratified"
     },
-    "sha256": "800607d9760fc804166991c04be79f44430b7d8622232439490682e02aa7ba67",
+    "sha256": "22d604cb75b6af833b2abed556089a6893f3d85347e842b272a6316c5b408cf9",
     "word": "approved"
   },
   "spec": {

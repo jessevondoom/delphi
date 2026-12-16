@@ -78,13 +78,13 @@
       "level": 2,
       "line": 192,
       "number": "6",
-      "title": "Amendment 003-A1 (PROPOSED, 2026-12-15): `findings` and `dispatch_intent` types"
+      "title": "Amendment 003-A1 (PROPOSED, 2026-12-15): `findings`, `dispatch_intent` and `findings_dispatch` records"
     }
   ],
   "schema_version": 1,
   "source": {
     "path": "specs/003-collaboration-and-council.md",
-    "sha256": "55c69cd032aba7a35e1b08bb0fda0992406618a577a97237954725c748c426dd"
+    "sha256": "857c60a60eb46a5ad8ce9e6a22c222b341867c16cbd478f7df0f2566901c2f90"
   },
   "source_status_at_hash": {
     "line": {
@@ -97,7 +97,7 @@
       },
       "text": "status: approved   # by the operator, 2026-10-24 (\"ratify all\"); whole document"
     },
-    "sha256": "55c69cd032aba7a35e1b08bb0fda0992406618a577a97237954725c748c426dd",
+    "sha256": "857c60a60eb46a5ad8ce9e6a22c222b341867c16cbd478f7df0f2566901c2f90",
     "word": "approved"
   },
   "spec": {

@@ -562,6 +562,8 @@ The lesson comes from PostHog's Coherence (https://github.com/PostHog/coherence,
    - the card is over 4 KiB.
 6. **What it is not.** It is not a permission. It never widens what a role may do, and a dispatch is decided from its plan, never from the card. A stale card cannot grant a power because it is regenerated and compared.
 
+7. The card is **advisory.** It informs a model's choice and never decides a launch, a card or a gate; the launcher decides from the evaluated plan (spec 058 §24.14 E3-1). A stale or edited card cannot grant a power. The drift test is unchanged.
+
 **ACs.**
 - **AC-106-A5-1:** the card regenerates byte-identically on a clean tree and the drift test passes on `main`.
 - **AC-106-A5-2:** a fixture that adds a write glob to a manifest, removes a denial from a worker file, renames a theme name, or adds an unservable role to the card fails the test.

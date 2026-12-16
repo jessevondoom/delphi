@@ -154,157 +154,157 @@
     },
     {
       "level": 2,
-      "line": 310,
+      "line": 314,
       "number": null,
       "title": "6E. Amendment 001-A6 (approved 2026-12-05): every message between agents travels in a messenger envelope, and the messenger is shown only for messages from agents the receiver does not control"
     },
     {
       "level": 3,
-      "line": 323,
+      "line": 327,
       "number": null,
       "title": "6E.1 What exists today"
     },
     {
       "level": 3,
-      "line": 329,
+      "line": 333,
       "number": null,
       "title": "6E.2 The envelope and its two kinds of route"
     },
     {
       "level": 3,
-      "line": 370,
+      "line": 374,
       "number": null,
       "title": "6E.3 Delivery"
     },
     {
       "level": 3,
-      "line": 377,
+      "line": 381,
       "number": null,
       "title": "6E.4 Display"
     },
     {
       "level": 3,
-      "line": 390,
+      "line": 394,
       "number": null,
       "title": "6E.5 Authority"
     },
     {
       "level": 3,
-      "line": 397,
+      "line": 401,
       "number": null,
       "title": "6E.6 Host-agent guidance"
     },
     {
       "level": 3,
-      "line": 404,
+      "line": 408,
       "number": null,
       "title": "6E.7 Decisions"
     },
     {
       "level": 3,
-      "line": 427,
+      "line": 431,
       "number": null,
       "title": "6E.8 Acceptance criteria (each mapped to its test, spec 133)"
     },
     {
       "level": 3,
-      "line": 445,
+      "line": 449,
       "number": null,
       "title": "6E.9 Slices (approved 2026-12-05; each may be claimed once this text is on `main`)"
     },
     {
       "level": 3,
-      "line": 458,
+      "line": 462,
       "number": null,
       "title": "6E.10 Not verified"
     },
     {
       "level": 2,
-      "line": 462,
+      "line": 466,
       "number": null,
       "title": "6F. Amendment 001-A7 (approved 2026-12-06): the messenger envelope names its Xenia tier"
     },
     {
       "level": 3,
-      "line": 468,
+      "line": 472,
       "number": null,
       "title": "6F.1 The field"
     },
     {
       "level": 3,
-      "line": 481,
+      "line": 485,
       "number": null,
       "title": "6F.2 Authority: a pointer"
     },
     {
       "level": 3,
-      "line": 487,
+      "line": 491,
       "number": null,
       "title": "6F.3 Code, acceptance and slice"
     },
     {
       "level": 2,
-      "line": 499,
+      "line": 503,
       "number": null,
       "title": "6G. Amendment 001-A8 (draft, 2026-12-12): one core persona per role, and a switch for the persona slot"
     },
     {
       "level": 3,
-      "line": 512,
+      "line": 516,
       "number": null,
       "title": "6G.1 Core personas"
     },
     {
       "level": 3,
-      "line": 530,
+      "line": 534,
       "number": null,
       "title": "6G.2 The switch"
     },
     {
       "level": 3,
-      "line": 561,
+      "line": 565,
       "number": null,
       "title": "6G.3 Test 10 with the slot on"
     },
     {
       "level": 3,
-      "line": 569,
+      "line": 573,
       "number": null,
       "title": "6G.4 Authority"
     },
     {
       "level": 3,
-      "line": 576,
+      "line": 580,
       "number": null,
       "title": "6G.5 Slices"
     },
     {
       "level": 3,
-      "line": 590,
+      "line": 594,
       "number": null,
       "title": "6G.6 Acceptance criteria"
     },
     {
       "level": 3,
-      "line": 607,
+      "line": 611,
       "number": null,
       "title": "6G.7 Open decisions (with recommendations)"
     },
     {
       "level": 3,
-      "line": 619,
+      "line": 623,
       "number": null,
       "title": "6G.8 Simpler Alternative Considered"
     },
     {
       "level": 3,
-      "line": 626,
+      "line": 630,
       "number": null,
       "title": "6G.9 Not verified"
     },
     {
       "level": 2,
-      "line": 635,
+      "line": 639,
       "number": "7",
       "title": "Verification Plan"
     }
@@ -312,7 +312,7 @@
   "schema_version": 1,
   "source": {
     "path": "specs/001-governance-and-manifests.md",
-    "sha256": "e4f8c603ee21037367e503ecd9a4e51fcc0dd9e1ae295efd80ded66149f61b58"
+    "sha256": "469ceaffa182b803c1f1fd4e0e5d0cfc355e4998bcc812b225ced0142e5098e0"
   },
   "source_status_at_hash": {
     "line": {
@@ -325,7 +325,7 @@
       },
       "text": "status: approved   # by the operator, 2026-10-23, after Council 002"
     },
-    "sha256": "e4f8c603ee21037367e503ecd9a4e51fcc0dd9e1ae295efd80ded66149f61b58",
+    "sha256": "469ceaffa182b803c1f1fd4e0e5d0cfc355e4998bcc812b225ced0142e5098e0",
     "word": "approved"
   },
   "spec": {
