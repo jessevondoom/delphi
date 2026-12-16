@@ -250,11 +250,18 @@ P1 changes `server.rs`'s handshake and `APP_ADMIN_METHODS`. U1 changes two gate 
   7. Write `app.consent` and `app.granted`.
   8. Replace the file atomically.
 - A failure in 2 to 4 returns `consent_invalid` (revoked, stale epoch) or `consent_stale` (the entry changed). Nothing is written.
-- **Mixed versions.**
-  - New data (consent credential, `pin_epoch`, used nonces) is kept in a separate sidecar, `operator/app-consent.json`, and not in `app-keys.json`. An old daemon rewriting `app-keys.json` cannot erase it.
-  - An old daemon's removal of a key or of `pin` changes the entry digest, so a pending Allow fails `consent_stale`. An old daemon cannot raise `pin_epoch`, and the digest rule covers that gap.
-  - A new daemon refuses consent while the sidecar and the keys file disagree about which keys exist, and says why in `doctor`.
-  - The lock cannot bind a daemon that does not take it. That limit is stated here, and a daemon that does not know the sidecar is the old-daemon case above.
+- **Consent runs only when every writer honors the lock.**
+  - Each daemon of the home reports `lock_capability: 2` in its `app.hello` and `doctor` output. The daemon enumerates the home's running workspace daemons and asks each. If any live daemon does not report the capability, `app.consent_begin`, `app.consent_commit` and enrollment return `consent_unavailable`, and `doctor` names the workspace to restart.
+  - The app then shows the terminal text of D4 for that key. The Allow returns on its own once the daemon is restarted.
+  - `transact` rechecks the set of live daemons under the lock, immediately before it commits.
+  - **The limit is stated.** A legacy daemon that starts in the window between that check and the commit can still write a stale snapshot. A legacy daemon never reaches the lock, so nothing here stops it.
+- **The commit is durable and recoverable.** `KeyStore::transact` does not rely on two separate replacements.
+  1. It writes a **journal record** `operator/app-keys.journal` holding the full new contents of both files, the challenge nonce and `pin_epoch`. It fsyncs the file and the directory.
+  2. It replaces the sidecar, then replaces `app-keys.json`.
+  3. It marks the journal `done` and fsyncs.
+
+  Every `transact` starts by recovering under the lock: a journal with `intent` and no `done` is **rolled forward** from its stored contents, idempotently. The grant, the epoch and the nonce therefore commit together or not at all. **Success is reported to the caller only after step 3.** A crash before step 1 completes leaves the old state. A crash after it leaves the new state.
+- **`KeyStore::save` becomes private.** No caller outside `transact` can write the files (the test below enforces it).
 
 **3b. First enrollment of an older key's credential** (the key has no consent credential).
 - A new method pair, `app.consent_enroll_begin` and `app.consent_enroll_commit`, sits in the consent list and under no grant.
@@ -267,7 +274,10 @@ P1 changes `server.rs`'s handshake and `APP_ADMIN_METHODS`. U1 changes two gate 
 
 4. **Scope.** Two uses, each its own purpose and each bound to exactly what it names, and nothing else:
    - the grant `pin`, action `allow` (item 3);
-   - the action `commit_spec`, bound to **one spec binding id** (spec 107's proposed amendment, PR #1266, item 3). The challenge carries the binding id, and the daemon accepts the signature only for an unconsumed binding of that id. The act writes the operator authorization of spec 107's proposed amendment (PR #1266), nothing else, and gives no grant. It is single use.
+   - the action `commit_spec`, bound to **one spec binding id** (spec 107's proposed amendment, PR #1266, item 3). The signed challenge carries the binding id, the binding's sha256, its scope (repository, task, path, base commit, amendment number), **the operator's correction choice** (`none` or `same_scope`), the home id, the key's fingerprint, the daemon boot id and the purpose. Changing any of them invalidates the signature.
+     - **Supersession is rechecked when the authorization is written.** The daemon writes the authorization only if the binding is still the latest for its scope at that moment, under the lock on the authorization store. Otherwise it returns `superseded` and writes nothing.
+     - **Disabled until the gates are active.** `commit_spec` returns `consent_unavailable` while `SPEC_COMMIT_ENABLED` (spec 107's proposed amendment, PR #1266, item 1) is false in the build, or while GOVERNANCE.md at the binding's base commit does not carry the §1.4 bound-commit exception. A user of the repository without that text gets no `commit_spec`.
+     - It writes the operator authorization of 107 and nothing else, and it gives no grant. It is single use.
 
    Another grant or action needs its own amendment (§5 item 1).
 5. **Revocation.** `delphi app grant <name> --remove pin`, `delphi app revoke <name>` and the app's `app.pin_remove` each raise the key's `pin_epoch` and delete its pending challenges. A challenge or signature from an older epoch fails `consent_invalid`. A pending Allow cannot restore a removed grant.
@@ -285,6 +295,18 @@ P1 changes `server.rs`'s handshake and `APP_ADMIN_METHODS`. U1 changes two gate 
    - Each of the six writers races a `consent_commit`, 200 interleavings each: no stale save restores a removed key, grant or epoch.
    - A proof racing a revoke never resurrects the key.
    - A `last_used` write is not made twice within 60 seconds.
+   - **Delayed legacy write.** With a registered daemon that does not report `lock_capability`, consent returns `consent_unavailable` and writes nothing. After the daemon reports the capability, the same flow succeeds. A delayed stale `save` by a capable daemon outside `transact` cannot be written, because `save` is private. The test greps for a direct call.
+   - **Crash between the replacements.** Inject a crash after the journal, after the sidecar, after the keys file, and after `done`. After a restart the state is entirely old (only if the crash was before step 1 finished) or entirely new. The nonce is used at most once, `pin_epoch` matches the grant, and no pending Allow can restore a removed grant.
+   - **Success reporting.** An injected crash before `done` never returns success to the app, and the next `transact` rolls forward.
+   - Change only the correction choice in an otherwise valid challenge: the signature is invalid. A binding that is superseded between `consent_begin` and `consent_commit` is refused `superseded`. With the flag off, `commit_spec` is refused.
 
    This amendment's code is part of 062 S13b.
 8. **Coordination.** §14 is 120-A1 (#1267). This is §15. Both PRs change the front-matter `amendments:` entry and the `.json` sidecar, so whichever merges second rebases. They share no text.
+
+**Decisions taken by the `architect` (v3.5), under the operator's standing words of 2026-12-16:** "choose the lower friction / higher capability options for any outstanding choices". No `approved_by` is written.
+
+1. **Consent waits for every daemon, with no file-format change.**
+   - A format change could make an old daemon lose keys, which is worse than waiting.
+   - The cost is that the in-app Allow shows the terminal text until each older daemon is restarted. That is friction only during the upgrade.
+2. **A write-ahead journal that rolls forward**, not a single combined file. This keeps the sidecar and makes a crash recoverable.
+3. **`commit_spec` is gated on the build flag and the charter text**, not on a manual switch.
