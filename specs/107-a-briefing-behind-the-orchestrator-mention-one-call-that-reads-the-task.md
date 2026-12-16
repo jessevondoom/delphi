@@ -888,7 +888,7 @@ Bare nouns (`audit`, `scribe`, `poem`, `root cause`, `evidence for`, `failure mo
    - `encyclopedia-synthesis`: "Write a library or KB page from records: lead, citations, caveats. Proposed through `propose_kb_entry`, never written into the library by hand."
    - `narrative-briefing`: "Write release notes, announcements, plans and creative pieces: specific, honest, no filler."
    - **Order:** `authorized_skills` lists these three first, so their words fall inside the 1200 characters.
-6. **Builder.** One new skill, `spec-commit` (the scribe duty of §12.2), added to the builder's `authorized_skills`:
+6. **Builder.** One new skill, `spec-commit` (the bound commit of §12.2), added to the builder's `authorized_skills`:
    - description: "Commit the architect's spec text verbatim into `specs/`, run the spec compile and lint, fix only lint and spec-ref errors, list every change, open a draft pull request."
    - body: §12.2.
 7. **Investigator.** One new skill, `failure-mode-audit`, in `authorized_skills`:
@@ -898,11 +898,11 @@ Bare nouns (`audit`, `scribe`, `poem`, `root cause`, `evidence for`, `failure mo
 9. **Role lines (`role:`) are not edited.** The `ROLE_LINES` drift test and the generated worker files stay as they are.
 10. **Size guard.** A test asserts that for every canonical role the new key words fall within the first 1200 characters of its summary.
 
-11. **`crates/delphi-engine/src/host_guidance.rs`, `ROUTING`.** The constant becomes `[&str; 3]`. The third element is this sentence, exactly:
+11. **`crates/delphi-engine/src/host_guidance.rs`, `ROUTING`.** The constant becomes `[&str; 4]`. The third element is the sentence of §12.7 (the `duty_default` hand-off, word for word). The fourth element is this sentence, exactly:
 
     > Do not start a generic host subagent for work a Delphi role covers; start that role's worker. Use a generic one only when no role fits, and say so.
 
-    - The `delphi` skill (`SKILL_MD`), the prompt hook's orchestrator line and `--print-claude-md` each say all three elements word for word, in this order. The existing test that holds those three to the constant covers it.
+    - The `delphi` skill (`SKILL_MD`), the prompt hook's orchestrator line and `--print-claude-md` each say all four elements word for word, in this order. The existing test that holds those three to the constant covers it.
     - The sentence names no host and no worker. The worker's name stays with the existing text (`delphi:<role>` on Claude Code, `delphi-<role>-worker` elsewhere; 106 §13.2).
     - Where a host allows it, the orchestrator's one-line statement that no role fits (§12.4) is not part of this constant; it is the orchestrator's reply.
     - The pack golden of 106 §3 item 1 and `ecosystem/**` are regenerated for this change (item 12).
@@ -917,15 +917,13 @@ Bare nouns (`audit`, `scribe`, `poem`, `root cause`, `evidence for`, `failure mo
 | # | Criterion | Test |
 | :-- | :-- | :-- |
 | A4-AC1 | `route` leads with `writer` (`duty_default: "writer"`) for "write a library page", "summarize this", "draft release notes", "write a handoff note". | new `route_any::tests::duty_defaults_prose` |
-| A4-AC2 | `route` leads with `builder` for "paste spec text", "commit this spec", "land the spec". It leads with `architect` for "draft a spec for X" and "write the acceptance criteria". | new `…::duty_defaults_spec` |
-| A4-AC3 | `route` leads with `investigator` for "audit the installer", and `request_help` with `suggested_target: messenger` for "draft an email to the maintainers". | new `…::duty_defaults_audit_and_outbound` |
-| A4-AC1 to AC3 | As written, with the action phrases of §12.5 item 2a, and with AC2's `builder` case present only under Option A (under B it is `no duty default`). AC3's outbound case: `route` returns `duty_default: messenger`, `locus: inside`, and the answer to the matching `request_help` test names who answered. | `duty_defaults_prose`, `_spec`, `_audit_and_outbound` |
-| A4-AC4 | A named role beats a duty default ("ask the architect to summarize"). A higher trigger beats it ("red team review of this summary"; "research and summarize" goes to `scout`). | new `…::a_named_role_and_a_higher_trigger_beat_a_duty_default` |
-| A4-AC4 | As written, plus the `route(role=…)` filter (§12.5). | extended |
+| A4-AC2 | `route` leads with `builder` for "paste spec text", "commit this spec", "land the spec". It leads with `architect` for "draft a spec for X" and "write the acceptance criteria". `builder` is the default for `paste spec text`, `commit this spec` and `land the spec` (Option A, the chosen text). | new `…::duty_defaults_spec` |
+| A4-AC3 | `route` leads with `investigator` for "audit the installer", and `request_help` with `suggested_target: messenger` for "draft an email to the maintainers". The outbound case returns `duty_default: messenger` with `locus: inside`, and the matching `request_help` test names who answered and asserts the answer is text. | new `…::duty_defaults_audit_and_outbound` |
+| A4-AC4 | A named role beats a duty default ("ask the architect to summarize"). A higher trigger beats it ("red team review of this summary"; "research and summarize" goes to `scout`). The `route(role=…)` filter is held: a duty default is promoted only if its role is within the caller's filter. | new `…::a_named_role_and_a_higher_trigger_beat_a_duty_default` |
 | A4-AC5 | The duty rows leave `research_default`, scores and confidences unchanged. | the existing `route_any` tests, unchanged |
-| A4-AC6 | A fixture `tests/fixtures/route/duty.json` holds at least 30 tasks that should promote the right role across all five rows, and at least 12 look-alikes that should promote none ("the summary line of the test log", "the audit log table", "a poem-shaped variable name"). Bar: at least 95% of the first and at most one of the second. | new `route_any::tests::duty_fixture_bar` |
-| A4-AC7 | The builder manifest names the scribe duty, lists the closed set of allowed changes, forbids approval fields and merges, and its `specs/**` sentence reads "author or reword". The writer manifest has the `changelog.d` scope and the `propose_kb_entry` rule. The orchestrator manifest has the new bullets. | new `agents` manifest tests; the `ROLE_LINES` drift test passes unchanged |
-| A4-AC8 | The skill, the hook and `--print-claude-md` carry all three `ROUTING` sentences word for word. | the existing routing test, extended |
+| A4-AC6 | A fixture `tests/fixtures/route/duty.json` holds at least 30 tasks that should promote the right role across every row (six under Option A: `fact_check`, `spec_text`, `audit`, `outbound`, `prose`, `spec_commit`), and at least 12 look-alikes that should promote none ("the summary line of the test log", "the audit log table", "a poem-shaped variable name"). Bar: at least 95% of the first and at most one of the second. | new `route_any::tests::duty_fixture_bar` |
+| A4-AC7 | The builder manifest names the **bound commit** (§12.2), lists the closed set of allowed changes, forbids approval fields and merges, and its `specs/**` sentence reads 'never author, reword or approve `specs/**`; the bound commit (§2 item 6) is the exception'. The writer manifest has the `changelog.d` scope and the `propose_kb_entry` rule. The orchestrator manifest has the new bullets. | new `agents` manifest tests; the `ROLE_LINES` drift test passes unchanged |
+| A4-AC8 | The skill, the hook and `--print-claude-md` carry all four `ROUTING` sentences word for word, in order. | the existing routing test, extended |
 | A4-AC9 | `delphi lint --repo .` passes with no theme names; the 106 pack golden and `ecosystem/` are what the release generates. | `docs.rs` `the_plugin_and_marketplace_files_are_what_the_release_generates` |
 | A4-AC10 | The only widening is the writer's `@worktree/changelog.d/**`. For every role, the manifest `write:` and `execute:` lists and the worker file's tool lists equal a snapshot taken from `main`, except that one entry. | new `agents::tests::manifest_scopes_and_worker_tools_only_widen_as_listed` (the old test, `no_agent_file_pins_a_model_id_or_widens…`, runs as well, but it does not compare scopes) |
 | A4-AC19 | **Existing triggers unchanged.** The golden table from `main` holds: "review this diff", "review the diff", "review this PR", "review the PR", "should we…", "security review" return the same trigger as on `main`. | `triggers_main.json` |
@@ -935,19 +933,17 @@ Bare nouns (`audit`, `scribe`, `poem`, `root cause`, `evidence for`, `failure mo
 | A4-AC23 | **Alias.** Stored records with `author_role: integrator` and their original signatures still verify. The reader maps the value to `messenger`. Every current writer emits only `messenger`. The record schema accepts `integrator` on read. | new `xenia::tests::integrator_is_a_read_alias_of_messenger` |
 | A4-AC24 | **Bound commit.** For Option A or B alike: a mismatched path, base blob or hash is refused; a body with `status: approved`, `approved_by`, `reviewed_by` or a marker is refused; a diff outside the new section, other than the banner and one proposed `amendments:` entry, is refused; a regenerated file not caused by the body is not committed. | new test of the checks |
 
-`ROUTING` in `host_guidance.rs` is `[&str; 2]`. It becomes `[&str; 3]` with this third entry, word for word:
+`ROUTING` in `host_guidance.rs` is `[&str; 2]`. It becomes `[&str; 4]`. The third entry is the sentence below, word for word. The fourth is the sentence in §12.6 item 11.
 
 > When `route` or the briefing returns a candidate with `duty_default`, hand that role the work as you would a role the operator named, and let it answer under its own display line; for `messenger`, which runs only inside Delphi, call `request_help` with `suggested_target: messenger` and give the operator the redacted draft in its answer, for them to send.
 
-The destructure `let [r0, r1] = ROUTING` at `host_hooks.rs:572` must be updated, and the tests that iterate over `ROUTING` (for example the one at `host_hooks.rs:1754`) must hold all three.
-
-> **Scribe note (open for the architect):** §12.6 item 11 and the paragraph above each give a different third `ROUTING` element for a `[&str; 3]` constant. Both are placed as received; they must be reconciled before approval.
+The destructure `let [r0, r1] = ROUTING` at `host_hooks.rs:572` becomes `let [r0, r1, r2, r3] = ROUTING`. The tests that iterate over `ROUTING` (for example the one at `host_hooks.rs:1754`) must hold all four.
 
 ### 12.7a Acceptance criteria added
 
 | # | Criterion | Test |
 | :-- | :-- | :-- |
-| A4-AC13 | An audit or a PR security read still reaches `red-team`: "review this diff for vulnerabilities", "audit this PR for security" → `red-team`. "dependency audit", "accessibility audit", "concision audit" are not taken by the `audit` row. | new `…::audit_words_do_not_steal_other_roles` |
+| A4-AC13 | **Security reads are as on `main`.** The golden table (`triggers_main.json`) holds: "review this diff for vulnerabilities" → `red_team`; "review this diff" → `panel`. "Audit the installer for security" and "audit this PR for security" return whatever the golden table records for them on `main`, and the `audit` row's security guard (§12.5 item 2b step 5) means neither is taken by `investigator`. "Dependency audit", "accessibility audit" and "concision audit" are not taken by the `audit` row. No new word is added to `red_team` or `panel`. | `…::audit_words_do_not_steal_other_roles`, with the golden table |
 | A4-AC14 | `fact_check` beats `research`: "fact-check claims in a research note before the library" → `validator`; "research churn benchmarks" → `scout`. A named role beats both. | new `…::fact_check_beats_research` |
 | A4-AC16 | Each of the nine roles' key words sits inside the first 1200 characters of its summary. `messenger`'s summary has no `gh` bridge text. | new `route_any::tests::the_key_words_fit_the_summary_cap` |
 
@@ -984,7 +980,7 @@ Under Option A there is also a separate GOVERNANCE.md pull request (about 1 hour
 
 ### 12.9 Authority
 
-`route` and the manifest text are advice. The host's own permissions bind every worker. The builder's bound commit adds no write path (`@worktree/**` already covers `specs/**`) and lifts only the manifest's own rule against editing specs, under the charter exception of §1.4 and the checks of §12.2. The orchestrator's write globs are unchanged, so §12.4 narrows behaviour by rule, not by path.
+`route` and the manifest text are advice. The host's own permissions bind every worker. The builder's bound commit adds no write path (`@worktree/**` already covers `specs/**`) and lifts only the manifest's own rule against editing specs, under the charter exception of §1.4 once it is merged, and the checks of §12.2. The orchestrator's write globs are unchanged, so §12.4 narrows behaviour by rule, not by path.
 
 ### 12.10 Retired role on the roster (follow-through of 001-A5)
 
