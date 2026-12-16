@@ -413,7 +413,7 @@ A cross-family read (ask t_0026, served by openai gpt-6.2-sol through Copilot, s
 
 ## 14. Amendment 074-A1 (APPROVED): host plugins and MCP servers (amends 074 §10.2 U1, §12.4)
 
-**Status: approved** by the operator on 2026-12-16 (PR #1268, at `d28798c9`), in their words: "approve specs 062-A2 (#1264), 120-A2 (#1270), 107-A4 (#1266), 006-A7 (#1265), 120-A1 (#1267), 074-A1 (#1268), 138b-A9 (#1271), 149 §10 (#1276), 058 E3 (#1260), 020-A1 (#1272) and 126-A2 (#1273)". Recorded by the orchestrator in the host session that holds the operator's turn (`specs/135` §20.3), after the cross-family `red-team` read (gpt-6.2-sol) of this head cleared it. Companion to spec 006's amendment A7 (#1265); the A7.n numbers below are its sections.
+**Status: approved** by the operator on 2026-12-16 (PR #1268, at `d28798c9`), in their words: "approve specs … 074-A1 (#1268), …" (one line that approved eleven amendments at once; the rest of it names the others). Recorded by the orchestrator in the host session that holds the operator's turn (`specs/135` §20.3), after the cross-family `red-team` read (gpt-6.2-sol) of this head cleared it. Companion to spec 006's amendment A7 (#1265); the A7.n numbers below are its sections.
 
 > **Operator decision, 2026-12-16 (verbatim):** "choose the lower friction / higher capability options for any outstanding choices".
 >
