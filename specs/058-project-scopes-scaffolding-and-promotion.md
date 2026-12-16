@@ -970,9 +970,10 @@ The paste is the only way they reach an agent today. Removing it from every span
 **Order (normative).** The contracts come before the work that consumes them:
 1. E3-S1, the plan object and launcher;
 2. E3-S2, the input contract;
-3. E3-S3, the reader contract;
-4. then A12-S5 part 2 (#1259, reworked onto E3-S2 and E3-S3) and parts 3 and 4;
-5. then E4-S1 onward.
+3. E3-S3, payload separation (display and payload types);
+4. E3-S4, the reader gate (routing, isolation, init validation);
+5. then A12-S5 part 2 (#1259, reworked onto E3-S2 and E3-S3) and parts 3 and 4; a part that sends below-threshold text to a harness also needs E3-S4;
+6. then E4-S1 onward. **Every E4 slice that uses the reader or the sensor (E4 items 2, 9 and 13B) depends on E3-S4 having merged.** Until then, E4 runs its no-reader path (item 9).
 
 E4-S11 builds on E3-S2's verified input path and does not build a second one.
 
@@ -1057,7 +1058,7 @@ E4-S11 builds on E3-S2's verified input path and does not build a second one.
 
 **E3-3. The talk-only process is isolated by the operating system and validated before input (replaces §24.8 P0-3(a)'s "covered by a canary test" for `claude`, and v4 of this item).**
 
-1. **A provider API first.** Where a keyed API endpoint is eligible (E3-4, spec 143-C2), the talk-only call is a direct API call with no harness and no tools, which is zero-capability by construction. Items 2 to 6 apply only to the `claude` CLI bridge.
+1. **Routing is spec 143 amendment C2's (#1260), and only that.** For below-threshold input, an endpoint is eligible only if it is a keyed API endpoint (zero-capability by construction) or a validated reader (items 2 to 4). Everything else follows C2: an eligible explicit target wins, then `auto`'s API-before-harness rule or `on`'s mixed order. An explicitly targeted harness that is not a validated reader is ineligible, so C2 ignores it and continues with the next endpoint. Items 2 to 6 apply only to the `claude` CLI bridge.
 
 2. **One command line.** The talk-only command is built by one function. A test asserts its exact set:
    - built-in tools empty;
@@ -1068,15 +1069,16 @@ E4-S11 builds on E3-S2's verified input path and does not build a second one.
    - safe mode;
    - one turn.
 
-3. **An enforced read-only runtime closure, tied to the exact process.** The isolation is applied by Delphi **before `exec`** to the process whose pipes Delphi holds, and it is not a property of the files.
-   - The executable and every file the install loads at run time are copied into the closure, with a manifest of paths and hashes.
-   - **Linux:** a user and mount namespace with a private `tmpfs` holding the closure, remounted read-only inside the namespace. Other processes cannot see it or write to it. Landlock, where available, denies writes outside the temporary home and execution outside the closure.
-   - **macOS:** a sandbox profile applied at spawn that:
-     - denies `file-write*` except the temporary home;
-     - denies `process-exec` except the closure's executable;
-     - denies reads of the user's home outside the closure and the temporary home.
+3. **A runtime that no other process can change while the reader lives, tied to the exact process.** The isolation is applied by Delphi **before `exec`** to the process whose pipes Delphi holds. The guarantee lasts the whole lifetime of that process. A hash taken once is a check, not the guarantee.
+   - **Immutability comes from the content, not from the path.** The executable the reader runs must be one the kernel holds unchangeable for the process's lifetime:
+     - **Linux:** the executable is copied into a `memfd`, hashed, sealed (`F_SEAL_WRITE`, `F_SEAL_GROW`, `F_SEAL_SHRINK`, `F_SEAL_SEAL`) and started with `fexecve`. No process, of any user, can change a sealed `memfd`.
+       - The reader runs with **no user namespace**, because a same-user process holds every capability inside one. Landlock denies writes outside the temporary home and execution of anything else.
+       - Delphi requires `kernel.yama.ptrace_scope` ≥ 1, read positively at launch, so that no process other than the daemon (the reader's parent) can attach to it or open its memory.
+     - **macOS:** the installed executable runs in place only when Delphi verifies, before launch, that it is code-signed by Anthropic's team ID with the hardened runtime and library validation. The kernel then checks every page against the signature and kills the process on a mismatch, `DYLD_*` is ignored, and `task_for_pid` is refused to other processes.
+       - The sandbox profile of v5 (no `file-write*` outside the temporary home, no `process-exec` of anything else, no reads of the home outside it) still applies.
+     - **The install must be self-contained.** If the install loads code from files at run time (an npm install: `node` plus script files), no file it loads can be sealed this way. Isolation is then **unavailable** (item 5), on both systems.
+   - Before input, Delphi also checks that the sealed hash, or the verified signature, matches the closure manifest made at prewarm.
    - **Both:** network is denied except to a Delphi-owned loopback forwarder that connects only to the configured provider host.
-   - The closure is re-hashed **after the init event and before any input**. A difference kills the process.
    - The environment is clean: no `DYLD_*`, `LD_*`, `NODE_OPTIONS`, and no variable that names a loader, library or configuration folder outside the closure.
    - This isolation is part of this erratum's approval (the "separately approved isolation" of the red-team's finding). Changing the profile needs an amendment.
 
@@ -1127,7 +1129,7 @@ E4-S11 builds on E3-S2's verified input path and does not build a second one.
 
 ---
 
-**E3-4. Routing for the talk-only caller** follows spec 143 amendment 143-C2: eligibility first, then a keyed API endpoint, then a harness (E3-3 item 1).
+**E3-4. Routing for the talk-only caller** follows spec 143 amendment C2 (#1260): eligibility first, then a keyed API endpoint, then a harness (E3-3 item 1).
 
 **E3-5. The operator's edit travels with the resolution.** There is no separate edit store.
 - An edit is part of the answer's resolution record: the card id, the card hash, the plan hash, the edit's hash and the edited objective.
@@ -1202,8 +1204,10 @@ E4-S11 builds on E3-S2's verified input path and does not build a second one.
 | E3-S1 | the grant inventory, the plan object and hashes, `decide`, the allowlist launcher, the span-token tool filter, E4's attach points (`source_ceiling`, `trust_deps`, the standing check, the 17C start) | 6 to 8 | approval |
 | E3-S2 | authenticated approval clients, origin evidence (app and terminal), the bound token consumed once, the planner-words origin record | 5 to 7 | E3-S1 |
 | E3-S3 | display and payload types; the note leaves `talk_only.rs`'s objective; bound adoption; AC-A12-5b | 2 to 3 | E3-S1 |
-| E3-S4 | API-first routing; the closure, the Linux namespace, the macOS profile, the loopback forwarder; init validation; canary; the real-install verification of item 7 | 7 to 10 | E3-S1 |
-| E3-S5 | spec 020 amendment A1 rule 4A in #1272 (withhold, drain or pointers at taint) and its release test | 4 to 6 | E3-S1 |
+| E3-S4 | API-first routing; the closure, the Linux namespace, the macOS profile, the loopback forwarder; init validation; canary; the real-install verification of item 7 | 8 to 12 | E3-S1 |
+| E3-S5 | spec 020 amendment A1 rule 4A in #1272 (withhold, drain or pointers at taint) and its release test | 5 to 8 | E3-S1 |
+
+E4's sensor and reader slices are After: E3-S4.
 
 **E3 total: 24 to 34 h**, replacing v4's 9 to 13 h inside A12-S5. A12-S5 part 2 (#1259) is reworked onto E3-S2 and E3-S3 before it merges: +1 to 2 h. Because E4-S11 reuses E3-S2's input path, it drops from 4 to 6 h to 2 to 3 h.
 

@@ -410,7 +410,7 @@ Panel `t_0004` (a witnessed host Panel of 2026-11-25, session `host-e11ba3fe9035
 
 ## 11. Amendment 143-C2 (PROPOSED): the talk-only turn is a single-call caller; eligibility is decided first, then an explicit target, then a keyed API endpoint, then a harness (2026-12-15)
 
-**Status: proposed. Not approved.** It needs the cross-family red-team read and the operator's approval. It follows spec 058 §24.14 (erratum 058-A12-E3). The red-team read the first, second and third drafts, and its findings are taken here. **This revision (v4) has not been re-read, and a re-read is required.**
+**Status: proposed. Not approved.** It needs the cross-family red-team read and the operator's approval. It follows spec 058 §24.14 (erratum 058-A12-E3). The red-team read drafts 1 to 3, and re-read v4 with a HOLD (recorded in spec 058 amendment A12-E3 §24.14, #1260). **This revision (v5) follows E3 v5 and needs a fresh read.**
 
 **Why.** Spec 058 §24.13 (E2) starts a fresh process with no tools when the orchestrator's chat turn needs text below the acting threshold. Delphi's `talk_only.rs` runs that process as one prompt and one answer. It is a single-call caller that §2.1 item 1's list did not know.
 
@@ -429,10 +429,10 @@ Panel `t_0004` (a witnessed host Panel of 2026-11-25, session `host-e11ba3fe9035
    - under `on`, the order below applies to the whole mixed pool;
    - **the order:** the family preference, then `[routing.pool] order`; then the endpoint with the most room left in its rolling window; then the endpoint id, so the same state gives the same answer. The kind of an endpoint is never a reason to rank it higher (§2.1 item 6 ranked only between harnesses, and this extends it).
 6. **Which harness may serve it.** §2.1 item 3's table says which CLIs can run one prompt with tools off. For this caller that is not enough:
-   - `claude` is eligible when spec 058 §24.14 E3-3 holds (an immutable measured copy, and the init event validated before sensitive input);
+   - `claude` is eligible for below-threshold input only as a **validated reader** under spec 058 amendment A12-E3 item E3-3 (#1260). That requires the self-contained, kernel-immutable runtime, the one command line, and the init event validated as zero-capability before input, all for the exact process. Otherwise it is eligible only for turns whose inputs are all at or above the acting threshold, as `main`'s bridge.
    - `codex` and `copilot` are eligible only after a canary proves a zero-tool mode (spec 058 §24.9 item 3);
    - `agy` is never eligible.
-   A harness that is not eligible leaves the turn on pointers.
+   A harness that is not eligible leaves the turn to the next eligible endpoint, or to pointers.
 7. **Tests (AC-13 for this caller), with an API fixture as well as a harness fixture:**
    - an eligible API endpoint and a harness both allowed, `auto`: the turn goes to the API endpoint;
    - the API endpoint ineligible (cap reached, cooldown, context too small) and `claude` eligible: it goes to `claude`;
@@ -442,6 +442,8 @@ Panel `t_0004` (a witnessed host Panel of 2026-11-25, session `host-e11ba3fe9035
    - **a family preference for a harness's family does not make that harness an explicit target:** under `auto` with an eligible API endpoint, the turn goes to the API endpoint; under `off`, no harness serves it;
    - only `claude` allowed and `auto`: it resolves to `claude`;
    - only `agy`, `codex` or `copilot` allowed and no canary: it runs on pointers.
+   - `claude` allowed, with the isolation unavailable (the namespace disabled, or the init event arriving only after input): the turn is served by `main`'s bridge, labelled "reader not isolated", and gives no E4 finding. With validation passing, it is a validated reader.
+   - an explicit harness target (`claude`) together with an eligible API endpoint, under `on` and under `auto`: when `claude` is a validated reader, the turn goes to `claude` in both modes; when it is not, the turn goes to the API endpoint in both modes, and the "context used" line names why.
 8. **Builder verifies:** why the built `talk_only.rs` treats `auto` as `on` (the S5 handoff says it does), and which configuration names an explicit endpoint, and corrects the code to this amendment, unless the reason shows this amendment to be wrong. This amendment records the handoff's description, and I did not read the code.
 
 **Unchanged:** §2.1 items 1 to 6 for every other caller; the allow-list, the cost cap and the pool's cooldowns apply to the talk-only turn as to any call.
