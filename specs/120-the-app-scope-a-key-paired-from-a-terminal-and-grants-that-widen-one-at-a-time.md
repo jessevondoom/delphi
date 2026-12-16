@@ -237,10 +237,10 @@ P1 changes `server.rs`'s handshake and `APP_ADMIN_METHODS`. U1 changes two gate 
 **3a. One home-wide transaction.**
 - **Every writer of `operator/app-keys.json` takes the lock** and re-reads before writing. Today every write goes through `KeyStore::save` (`crates/delphi-core/src/app_keys.rs:401`: a temp file at 0600, fsync, rename), with no file lock. The only lock is a mutex inside one daemon.
   - `KeyStore::save` is not called by itself again. A new `KeyStore::transact(|store| …)` takes a home-wide file lock (`<home>/operator/app-keys.lock`, `flock`), re-reads the file, applies the change, then saves.
-  - **The six existing writers** all move to `transact`: pair (`server.rs:1289`), approve (`:1486`), revoke (`:1517`), grant (`:1557`), the prune (`:1017`) and `app_prove`'s `last_used` write on every proof (`:1307`). The consent commit and enrollment are the new ones.
+  - **`KeyStore::transact` is the only way to change the key store.** The writers that use it are: pair (`server.rs:1289`), approve (`:1486`), revoke (`:1517`), grant (`:1557`, which also serves `delphi app grant <name> --remove pin`), the prune (`:1017`), `app_prove`'s `last_used` write (`:1307`), `app.pin_remove`, consent enrollment and `app.consent_commit`.
   - **A stale write can no longer restore a removed key.** Before this change `app_prove` loads the store, a revoke removes a key, and `app_prove` then saves its stale copy. That would resurrect the key and its grants. After this change every writer re-reads under the lock.
   - **`app_prove` is rate-limited.** It writes `last_used` at most once per 60 seconds per key. The field is informational, so no behaviour depends on it. This keeps the lock off the proof path.
-- `transact` holds a home-wide file lock (`<home>/operator/app-keys.lock`, `flock`), not a daemon-local one. Under that lock it does these steps, in order:
+- `KeyStore::transact` holds a home-wide file lock (`<home>/operator/app-keys.lock`, `flock`), not a daemon-local one. Under that lock it does these steps, in order:
   1. Re-read the file.
   2. Check that the key is live.
   3. Check that the key's `pin_epoch` equals the challenge's.
@@ -262,7 +262,7 @@ P1 changes `server.rs`'s handshake and `APP_ADMIN_METHODS`. U1 changes two gate 
 - **Binding.** The enrollment challenge is bound to the key's fingerprint, the home id, the new public key, the daemon boot id and the key's `pin_epoch`. It is single use and valid 60 seconds.
 - **Attempt limits.** Five wrong codes per home in ten minutes, then a lock-out that doubles with each repeat. Every attempt is audited with the key name and outcome, never the code.
 - **No silent replacement.** A key that already has a credential gets `consent_exists`. Replacing it needs the operator at a terminal (`delphi app approve` for that key), which is an equal alternative.
-- The public half is written by `transact` (3a). The private half stays in `<home>/app/consent.json`.
+- The public half is written by `KeyStore::transact` (3a). The private half stays in `<home>/app/consent.json`.
 - One in-app dialog may combine enrollment and the Allow, with one code entry for the enrollment and the Allow signed afterwards with the new credential.
 
 4. **Scope.** Two uses, each its own purpose and each bound to exactly what it names, and nothing else:
