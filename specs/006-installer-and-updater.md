@@ -773,13 +773,14 @@ Under the destination locks (A7.9):
    **The kept backup names belong to `replace` transactions only.** The kept names are `delphi.prev`, `delphi-ui.prev` and `.delphi-app.prev`. The receipt of the last `replace` refers to them, and nothing else writes them.
 
    **A `refresh-only` transaction undoes through its own storage.** When it swaps the UI or the app, the old item moves to `<name>.undo.<runid>`, beside the target, and not to a kept name. The journal records this storage.
-   - **Completion.** Before the journal is deleted, the run durably records the identities of the live assets it produced (the UI and app digests, sha256 and size) in `refresh-receipt.json`, beside `install-receipt.json`, by temporary file, fsync, rename and directory fsync. That record names the run id of the `replace` receipt it belongs to, and a later `replace` receipt makes it obsolete. The undo storage is deleted after the journal is. The kept names and the `replace` receipt are unchanged.
-   - **Abort or interruption.** The recovery restores from the undo storage and leaves the kept names alone.
+   - **Completion.** Before the journal is deleted, the run durably records the identities of the live assets it produced (the UI and app digests, sha256 and size) in `refresh-receipt.json`, beside `install-receipt.json`, by temporary file, fsync, rename and directory fsync. That record names its own run id and the run id of the `replace` receipt it belongs to, and a later `replace` receipt makes it obsolete. The undo storage is deleted after the journal is. The kept names and the `replace` receipt are unchanged.
+   - **Finalisation writes only `refresh-receipt.json`.** A `refresh-only` run never writes, renames or deletes `install-receipt.json` and never promotes a backup. Step 7 does not run for it.
+   - **Abort or interruption.** The recovery restores from the undo storage and leaves the kept names alone. If `refresh-receipt.json` already names this run id, the run is complete: recovery deletes the journal and then the undo storage, and restores nothing.
    - **A crash before the cleanup.** The undo storage stays. `doctor` lists it, and the next transaction under the destination lock removes it only if no journal references it.
 
    **The prior rollback set stays whole.** `--rollback` always uses the receipt of the last `replace` and the kept names. Its target (the kept backups and their identities) is never changed by a `refresh-only` run. A live UI or app asset is accepted when it matches the `replace` receipt or a refresh identity recorded for that receipt.
 6. **Follow-ups.** UI swap, app swap, workspace refresh (A7.8), plugin step. Each follow-up publishes its own state (`pending`, `applied`, `failed`) in the journal by temporary file and rename. A failed follow-up leaves the journal and the backups in place; the state is `committed-incomplete`.
-7. **Receipt.** When every follow-up is applied, write the receipt to a temporary file, fsync it, rename it to `install-receipt.json`, and fsync the directory. The receipt names, for each target, the kept backup path and its identity. For the program it also names the in-flight path.
+7. **Receipt (`replace` only).** This step runs only for a `replace` transaction; a `refresh-only` run finalises as in step 5. When every follow-up is applied, write the receipt to a temporary file, fsync it, rename it to `install-receipt.json`, and fsync the directory. The receipt names, for each target, the kept backup path and its identity. For the program it also names the in-flight path.
    - **Promotion.** After the receipt is published, rename `delphi.prev.<runid>` over `delphi.prev` (atomic), and fsync the directory. The previous kept backup is replaced only here, after the new receipt exists.
    - Then delete the journal and the staged files.
    - **Recovery.** If the receipt exists and the in-flight file still exists, recovery completes the rename when the in-flight file matches the identity in the receipt. A backup is never deleted before the new receipt is published and verified.
@@ -796,7 +797,7 @@ Under the destination locks (A7.9):
      - A resume uses the journal's flags, home and workspaces, not the current invocation's. The current invocation's flags can only narrow (for example it adds `--review`). They cannot widen: they cannot ratify what the journal marked `--review`, and they cannot add a workspace the journal does not name.
      - Ratification (§4 step 3) runs only in a manual terminal `delphi update` whose journal scope does not carry `--review`. A resume started by the daemon or any caller other than the operator typing `delphi update` leaves proposals pending (§3.7).
 
-   **`refresh-only` recovery.** The journal records the undo paths (`<name>.undo.<runid>`). Recovery of an interrupted `refresh-only` run does the following:
+   **`refresh-only` recovery.** The journal records the undo paths (`<name>.undo.<runid>`). Recovery of an interrupted `refresh-only` run whose run id `refresh-receipt.json` does not yet name (otherwise it completes, step 5) does the following:
    - It restores each swapped item from its recorded undo path, with no-replace renames. A crash between the two app renames is covered: if the target is absent and the undo path exists, it is moved back. If the target is present and equal to the staged item, the run is resumed forward.
    - It never touches the kept names.
 
@@ -814,6 +815,7 @@ Under the destination locks (A7.9):
 - A schema older than the workspace: refused for update and for rollback.
 - A rollback killed halfway, then resumed.
 - A journal with one follow-up applied and one failed: rollback accepts it.
+- A crash after `refresh-receipt.json` is published and before the journal is deleted: recovery completes the run without restoring, `install-receipt.json` is byte-for-byte unchanged, and a following `--rollback` succeeds.
 - A rollback after a completed `refresh-only` run that changed the UI or app digest succeeds, restores the kept backups of the last `replace`, and refuses an asset that matches neither the receipt nor a recorded refresh identity.
 - **Crash injection** after each of steps 1–8 and inside recovery. The harness kills the run before, between and after every rename and fsync.
 - **Follow-up failure**, then a successful retry, then a receipt exists.
