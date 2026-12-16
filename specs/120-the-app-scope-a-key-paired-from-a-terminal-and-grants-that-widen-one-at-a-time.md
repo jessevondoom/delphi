@@ -242,23 +242,29 @@ P1 changes `server.rs`'s handshake and `APP_ADMIN_METHODS`. U1 changes two gate 
 > 1. After a commit with a follow-up incomplete, the exit is 0 without `--status-exit` and 4 with it. Decided.
 > 2. An interrupted `connect --update`: confirmed. Removal is narrowed to the old payload in the unattributable-interruption window, and one `connect --update` restores it.
 > 3. A half-removed plugin tree: an open condition, to be verified at build. If a host does not skip a plugin directory without its manifest, the choice returns to the operator.
+>
+> Applied in v4.2 (2026-12-16, under the same words; none adds a step on the default path):
+> - D1. The app opts into `--status-exit` through an environment variable, `DELPHI_STATUS_EXIT=1`, not through a `--help` probe. *Why:* An old program ignores an unknown variable, so there is no probe to go stale, and the argv stays unchanged.
+> - D2. A reinstall of identical bytes does no program rename. It runs the follow-ups only. *Why:* It removes the commit ambiguity without a new witness, and it costs nothing.
+> - D3. `--review` keeps its §3.7 meaning and is not a gate. A7.5 no longer says a review can be declined. *Why:* There never was a prompt. A prompt would be new friction.
+> - D4. The host command is the only owner of the `connections` lock. *Why:* It needs no change to the host entry, so it works before #1268 merges.
+> - D5. If the plugin manifest is kept, removal of its dependent files stops. *Why:* A half-removed registered tree breaks the host, which is a worse loss than leaving files. This closes the open condition 3 of the PR decision block.
 
 **Owner and companion context.** This section is the contract between the daemon's update caller (`crates/delphi-engine/src/app_update.rs`) and `delphi update`. Spec 006 (A7.3, A7.7, A7.9) and spec 074 (its amendment A1, part (c)) are companion context. They are not prerequisites: this section is complete and shippable without them. Where it names a feature of an unmerged amendment, the interim rule below applies.
 
 1. **Argv.** The standalone slice keeps the existing argv unchanged: `update --no-restart --review --only-newer --version vX --workspace WS --home H`. It passes no `--status-exit`.
 2. **Spawned identity.** The caller resolves the updater's real path once and spawns exactly that path, not a `PATH` lookup. Before the call it records that file's sha256 and `--version`.
-3. **Opt-in is gated on the exact executable spawned.**
-   - The caller runs `<that path> update --help` (read-only) and passes `--status-exit` only if the output lists it.
-   - It uses journal-aware retry only if `<that path> doctor --json` is parseable and carries the field `install_journal`.
-   - Absent, unparseable or unknown support means unsupported.
-   - Unknown support or unknown journal state never authorizes a retry.
+3. **Opt-in by environment.** The caller keeps the argv of item 1 unchanged. When it wants the status exit it sets `DELPHI_STATUS_EXIT=1` in the child's environment. A program that supports it behaves as with `--status-exit`. An older program ignores the variable. There is no help probe, and no `doctor --json` probe decides anything. Because nothing is probed, a binary replaced at the same path between the decision and the spawn cannot make the caller use a stale probe result. Whatever runs is reconciled by item 7.
 4. **Legacy exit 0.** `update --only-newer` without `--status-exit` exits 0 once the program is installed, even when a follow-up is incomplete. It prints `Installed <tag>` as today. A caller that parses only exit 0 keeps working.
 5. **With `--status-exit`**, exit 4 means "installed, follow-up incomplete". The caller sets `restart_pending` on 0 and on 4 and shows the three status lines (`step:`, `state:`, `repair:`).
 6. **Skips.** Exit 3 means "not newer". It is a skip in this call. It sets nothing, and it clears nothing. If the caller already had a restart pending before the call, `restart_pending` stays true and the report says "already pending".
-7. **Ambiguous results are reconciled.** An ambiguous result is a timeout, a signal, a missing or unparseable output, or an exit code the caller does not know. After any of them the caller reads the exact path again, read-only (`--version` and sha256), and decides:
-   - Installed sha256 differs from the pre-call value and equals the approved release: `approved_verified` true, `restart_pending` true if it differs from the running program, follow-ups unknown.
-   - Installed sha256 is unchanged: nothing was replaced. Report the failure; do not retry on this fact alone.
-   - Installed sha256 differs from both the pre-call value and the approved release: failure, report it.
+7. **Every result is reconciled.** After any exit code, any signal, a timeout, a missing or unparseable output, and even when `Installed <tag>` parses, the caller reads the installed identity of the exact path again, read-only (`--version`, and the sha256 of the file). It decides from identity, never from the updater's output or exit code alone.
+   - Installed identity differs from the pre-call value and equals the approved release: `approved_verified` is true. `restart_pending` is true if it differs from the running program. Follow-ups are unknown unless exit 0 or 4 says otherwise.
+   - Unchanged: nothing was replaced. Report the failure and do not retry.
+   - Differs from both the pre-call value and the approved release: report it as a failure.
+   - **A legacy updater that exits 1 after the rename** (the case item 7 exists for) is handled here, whatever it printed.
+   - On exit 0 and exit 4 the identity is checked too.
+7a. **Where the approved identity comes from.** The approval of §13.2 approves a version. The sha256 comes only from the signed release metadata that the app already verified when the operator approved (the Ed25519-verified checksum for that version), recorded in the approval record. The caller never takes it from the updater's own output. If the approval record holds no sha256 (an older approval), the check is version only, and `approved_verified` reports `version` instead of `identity`. It never claims more than it checked.
 8. **Separate facts.**
    - `approved_verified`: the installed identity equals the approved release.
    - `restart_pending`: the installed identity differs from the running one.
@@ -268,13 +274,15 @@ P1 changes `server.rs`'s handshake and `APP_ADMIN_METHODS`. U1 changes two gate 
 9. **No blind retry.** The caller never re-runs a mutating command because of a failed or ambiguous result alone. It retries only when the reconciliation shows the approved release absent, the journal state is known and empty (item 3), and the operator confirms.
 10. **Acceptance criteria.**
     - **120-AC1:** the legacy call returns 0 after install.
-    - **120-AC2:** `--status-exit` is passed only when the exact executable lists it.
+    - **120-AC2:** `DELPHI_STATUS_EXIT=1` is set only when the caller wants exit 4, and an older program that ignores it behaves as legacy.
     - **120-AC3:** exit 3 sets nothing and keeps a pending restart.
     - **120-AC4:** a fake legacy program that installs and exits 1 is called once, and `restart_pending` and `approved_verified` are set separately.
     - **120-AC5:** a program that fails before commit gets no flag change and no retry.
     - **120-AC6:** a new updater killed right after the rename gives `approved_verified` true and `restart_pending` true, with no retry.
     - **120-AC7:** a timeout, a signal, a missing output and an unknown exit code each take the reconciliation of item 7.
     - **120-AC8:** a changed `PATH` between probe and spawn does not change which file runs.
-11. **Tests.** The `parse_installed` cases for exits 0, 1, 3 and 4. The mixed-version cases, new caller with old program and old caller with new program. The probe table, including a `--help` that lacks the flag and a `doctor --json` without the field. The kill-after-rename test of 120-AC6, using a fake updater that renames and then kills itself.
+    - **120-AC9:** the binary at the same path is replaced between the decision and the spawn: the result is reconciled and no stale probe is used.
+    - **120-AC10:** a legacy fake that prints a parseable `Installed <tag>` and exits 1 after the rename gives `approved_verified` and `restart_pending` from identity, and no retry.
+11. **Tests.** The `parse_installed` cases for exits 0, 1, 3 and 4. The mixed-version cases, new caller with old program and old caller with new program. The probe table, including a `--help` that lacks the flag and a `doctor --json` without the field. The kill-after-rename test of 120-AC6, using a fake updater that renames and then kills itself. The same-path replacement test (AC9), the legacy exit-1 test (AC10), the identity check on exit 0 and exit 4, and a missing sha256 in the approval record (the `version` level).
 12. **Interim rule.** Until spec 006's amendment A7 (#1265) merges, no installed updater lists `--status-exit` or carries `install_journal`, so items 3 and 5 are inert and the caller behaves as item 4. After it merges, they activate by probe alone, with no change to this PR.
-13. **Slice.** 5 h (was 3 h): the exact-path spawn, the probe, the reconciliation and the tests.
+13. **Slice.** 6 h (v4: 5 h; was 3 h): the exact-path spawn, the environment opt-in, the reconciliation, the approved identity (item 7a) and the tests.
