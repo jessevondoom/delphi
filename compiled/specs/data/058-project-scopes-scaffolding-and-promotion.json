@@ -391,12 +391,18 @@
       "line": 926,
       "number": "24.13",
       "title": "Erratum 058-A12-E2: the chat turn goes talk-only when it needs untrusted text; read-time refusal only where Delphi cannot see (2026-12-15)"
+    },
+    {
+      "level": 3,
+      "line": 949,
+      "number": "24.15",
+      "title": "Erratum 058-A12-E4 (approved by the operator, 2026-12-16: \"1261 and 1262 are approved\"): the orchestrator is a planner over typed data; the reader is a sensor"
     }
   ],
   "schema_version": 1,
   "source": {
     "path": "specs/058-project-scopes-scaffolding-and-promotion.md",
-    "sha256": "6f20f6ea27de95c3953037d6c6f148e37069d0d73dc1f8e9afd817d986f1f2dd"
+    "sha256": "b1acb76900e0cc68ec4e29304e744ff11992d7d04c5b8468b17199f260ce61e9"
   },
   "source_status_at_hash": {
     "line": {
@@ -409,7 +415,7 @@
       },
       "text": "status: approved   # approved and ratified by the operator on 2026-10-30; this spec is the explicit authorization to amend the project-clean rule in 006"
     },
-    "sha256": "6f20f6ea27de95c3953037d6c6f148e37069d0d73dc1f8e9afd817d986f1f2dd",
+    "sha256": "b1acb76900e0cc68ec4e29304e744ff11992d7d04c5b8468b17199f260ce61e9",
     "word": "approved"
   },
   "spec": {

@@ -98,6 +98,22 @@ async fn source_summary_makes_one_request_with_no_tools() {
     one_request_with_no_tools(&f);
 }
 
+/// `specs/058` AC-A12-4 (§24.8 P0-3(a), §24.13 rule 1): the talk-only reader, started for the orchestrator's attended chat turn, is one
+/// request that defines no tool.
+#[tokio::test(flavor = "multi_thread")]
+async fn talk_only_makes_one_request_with_no_tools() {
+    let f = setup(vec![Step::text(r#"{"reply": "The page says to count twice.", "dispatch": []}"#)], 5.0, |_| {});
+    let mut kb = crate::kb::Kb::open(&f.engine.ws.dir.join("local/state.db")).unwrap();
+    kb.upsert_from("knowledge/osprey.md", "knowledge", "external_untrusted", "# Osprey vendor notes\n\nThe osprey nest survey vendor says to count the platforms twice.\n", "t").unwrap();
+    let budget = crate::turn_retrieval::TurnBudget { chars: 8_000, provisional: false };
+    let turn = crate::turn_retrieval::turn(&f.engine.ws.home, &f.engine.ws.dir.join("local/state.db"), &f.m.id, "osprey nest survey vendor", "orchestrator", budget, std::time::Instant::now()).expect("a turn");
+    let id = turn.held.first().expect("the page is held behind a pointer").id.clone();
+    let hold = crate::talk_only::Hold { operator: "what does the vendor say".into(), conversation: String::new(), turns: None, held: turn.held };
+    let read = f.engine.talk_only_read(&f.m, "t_0001", "sp_orchestrator_0", delphi_core::provenance::Tier::L5, &hold, &[id], "what does it say").await.unwrap().unwrap_or_else(|(why, _)| panic!("{why}"));
+    assert!(read.reply.contains("count twice"));
+    one_request_with_no_tools(&f);
+}
+
 fn source(file: &str) -> String {
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src").join(file);
     let text = std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));

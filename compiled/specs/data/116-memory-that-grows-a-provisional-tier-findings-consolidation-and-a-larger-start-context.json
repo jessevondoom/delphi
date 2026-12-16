@@ -52,85 +52,85 @@
     },
     {
       "level": 2,
-      "line": 86,
+      "line": 92,
       "number": "6",
       "title": "Consolidation"
     },
     {
       "level": 2,
-      "line": 94,
+      "line": 100,
       "number": "7",
       "title": "Use feeds back"
     },
     {
       "level": 2,
-      "line": 101,
+      "line": 107,
       "number": "8",
       "title": "The investigator can investigate"
     },
     {
       "level": 3,
-      "line": 105,
+      "line": 111,
       "number": "8.1",
       "title": "A shell, in a worktree it can throw away"
     },
     {
       "level": 3,
-      "line": 113,
+      "line": 119,
       "number": "8.2",
       "title": "Checking a source itself"
     },
     {
       "level": 3,
-      "line": 119,
+      "line": 125,
       "number": "8.3",
       "title": "Room to work"
     },
     {
       "level": 3,
-      "line": 125,
+      "line": 131,
       "number": "8.4",
       "title": "What it may read"
     },
     {
       "level": 3,
-      "line": 129,
+      "line": 135,
       "number": "8.5",
       "title": "On a host"
     },
     {
       "level": 2,
-      "line": 135,
+      "line": 141,
       "number": "9",
       "title": "Acceptance criteria"
     },
     {
       "level": 2,
-      "line": 151,
+      "line": 161,
       "number": "10",
       "title": "Verification plan"
     },
     {
       "level": 2,
-      "line": 159,
+      "line": 169,
       "number": "11",
       "title": "Slices"
     },
     {
       "level": 2,
-      "line": 179,
+      "line": 189,
       "number": "12",
       "title": "Authority and trust"
     },
     {
       "level": 2,
-      "line": 187,
+      "line": 197,
       "number": "13",
       "title": "Open questions (the operator decides)"
     },
     {
       "level": 2,
-      "line": 193,
+      "line": 203,
       "number": "14",
       "title": "Amendment, 2026-11-16: `verify_source` after a command"
     }
@@ -138,7 +138,7 @@
   "schema_version": 1,
   "source": {
     "path": "specs/116-memory-that-grows-a-provisional-tier-findings-consolidation-and-a-larger-start-context.md",
-    "sha256": "529d3dfe7608b6d366bf9c2a72fdeac579fe636404fdc150ee1199e60786cd4c"
+    "sha256": "4c9cbb55ff57a5daa33928fa07cd6fbd47185287c8f074890aa62b1abf5cd2ca"
   },
   "source_status_at_hash": {
     "line": {
@@ -151,7 +151,7 @@
       },
       "text": "status: approved   # by the operator, 2026-11-14, in a host session: \"116: on by default, and empower the investigator however you can\". Section 8 was rewritten after those words; the operator has not read the new text. Section 14 (2026-11-16) is an amendment written from the operator's words of that day; it takes effect when the operator merges its pull request."
     },
-    "sha256": "529d3dfe7608b6d366bf9c2a72fdeac579fe636404fdc150ee1199e60786cd4c",
+    "sha256": "4c9cbb55ff57a5daa33928fa07cd6fbd47185287c8f074890aa62b1abf5cd2ca",
     "word": "approved"
   },
   "spec": {

@@ -121,12 +121,24 @@
       "line": 217,
       "number": "10",
       "title": "Amendment 145-A2: a provenance record that outlives the mission (2026-11-29)"
+    },
+    {
+      "level": 2,
+      "line": 240,
+      "number": "11",
+      "title": "Amendment 145-A3 (approved by the operator, 2026-12-16: \"1261 and 1262 are approved\"): declassified operations, and no exemption for typed data"
+    },
+    {
+      "level": 2,
+      "line": 244,
+      "number": "12",
+      "title": "Amendment 145-A4 (approved by the operator, 2026-12-16: \"1261 and 1262 are approved\"): prospective trust for an authenticated principal (needed only if the operator keeps source trust, decision D1)"
     }
   ],
   "schema_version": 1,
   "source": {
     "path": "specs/145-taint-gates-what-leaves-local-writes-after-untrusted-text-proceed-marked.md",
-    "sha256": "13bd9232fe35358c9e677743fe9e70ce75beba9290b0a2806d8ea08e4f52c86f"
+    "sha256": "74c230662151b6621010398b21e3e93270e59523d65e894330554fc1698950de"
   },
   "source_status_at_hash": {
     "line": {
@@ -139,7 +151,7 @@
       },
       "text": "status: approved   # by the operator on 2026-11-27: \"145 is approved. keep going\", approved before the red-team review of §6, which still runs before slice G is ratified"
     },
-    "sha256": "13bd9232fe35358c9e677743fe9e70ce75beba9290b0a2806d8ea08e4f52c86f",
+    "sha256": "74c230662151b6621010398b21e3e93270e59523d65e894330554fc1698950de",
     "word": "approved"
   },
   "spec": {

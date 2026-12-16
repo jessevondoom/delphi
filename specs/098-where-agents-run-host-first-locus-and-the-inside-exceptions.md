@@ -950,3 +950,7 @@ Two gaps were found while S3 and 138b K1 were built:
 **Decision for the operator (OD-7).** When the operator's file does not parse, should the hook deny every host WebFetch?
 - **Recommended:** yes, the same fail-closed rule as R6.
 - **Alternative:** let it pass and warn, so that a broken file does not stop a host's ordinary browsing.
+
+## 21. Amendment 098-A2 (approved by the operator, 2026-12-16: "1261 and 1262 are approved"): a read-only role's one write
+
+Spec 098 §12 (the cited "§12.12" does not exist; §12 and §12.1 are the home): a read-only role's one write is `record_finding`, scoped to the findings folder (spec 116 §5 items 7-10). It is not an authority change. Approved by the operator, 2026-12-16.
