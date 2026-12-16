@@ -1074,8 +1074,8 @@ E4-S11 builds on E3-S2's verified input path and does not build a second one.
      - **Linux:** the executable is copied into a `memfd`, hashed, sealed (`F_SEAL_WRITE`, `F_SEAL_GROW`, `F_SEAL_SHRINK`, `F_SEAL_SEAL`) and started with `fexecve`. No process, of any user, can change a sealed `memfd`.
        - The reader runs with **no user namespace**, because a same-user process holds every capability inside one. Landlock denies writes outside the temporary home and execution of anything else.
        - **A verified process-memory boundary.** A sealed binary does not protect a live process, so Delphi also needs one of the following, shown positively before any input is written:
-         - (i) the reader is **non-dumpable**: the sealed `memfd` is set execute-only (`fchmod 0111`) before `fexecve`, so the kernel starts the process non-dumpable. Delphi then confirms that `/proc/<pid>` is owned by `root`, which is the kernel's sign of a non-dumpable process. With that, no process without `CAP_SYS_PTRACE` in the initial namespace can attach to it or open its memory, whether ancestor or not, and whatever exceptions Yama allows; or
-         - (ii) `kernel.yama.ptrace_scope` ≥ 2, read at launch.
+         - (i) the reader is **non-dumpable for its whole lifetime**: the sealed `memfd` is set execute-only (`fchmod 0111`) before `fexecve`, so the kernel starts the process non-dumpable. The proof is a probe of the exact launched process: Delphi, which is the reader's parent and same user and holds no `CAP_SYS_PTRACE`, opens `/proc/<pid>/mem` and makes a one-byte `process_vm_readv` of the reader, and both must fail with a permission error. Delphi runs the probe before the first input and again before every later write to the reader's stdin. A probe that succeeds kills the process before that write, and the harness is ineligible (item 5). That `/proc/<pid>` is owned by `root` corroborates the probe and is not proof on its own. With that, no process without `CAP_SYS_PTRACE` in the initial namespace can attach to it or open its memory, whether ancestor or not, and whatever exceptions Yama allows; or
+         - (ii) `kernel.yama.ptrace_scope` ≥ 2, read at launch. On this branch a dumpable reader is allowed.
 
          If neither can be shown, the harness is **ineligible** for below-threshold input (item 5).
      - **macOS:** the installed executable runs in place only when Delphi verifies, before launch, that it is code-signed by Anthropic's team ID with the hardened runtime and library validation. The kernel then checks every page against the signature and kills the process on a mismatch, `DYLD_*` is ignored, and `task_for_pid` is refused to other processes. Delphi checks this positively before launch: System Integrity Protection is enabled, and the signature carries no `get-task-allow` entitlement. If either check fails, the harness is ineligible (item 5).
@@ -1130,7 +1130,8 @@ E4-S11 builds on E3-S2's verified input path and does not build a second one.
     - The canary's write and exec are denied.
     - A connection to a host other than the provider through the forwarder is refused.
     - An environment variable that names a loader is stripped.
-    - Linux: an ancestor of the reader, and a sibling that called `PR_SET_PTRACER` on itself, each fail to `PTRACE_ATTACH` the reader and to open `/proc/<pid>/mem`. A reader that is found dumpable gets no input and is ineligible.
+    - Linux, branch (ii) (`ptrace_scope` ≥ 2), against the exact launched reader process: the reader fixture itself calls `PR_SET_PTRACER` naming a sibling, and that sibling and an ancestor of the reader each still fail to `PTRACE_ATTACH` the reader and to open `/proc/<pid>/mem`. The reader is dumpable on this branch and is still served.
+    - Linux, branch (i) (`ptrace_scope` below 2), against the exact launched reader process: the probe fails before the first input and before each later write; an ancestor and a sibling that the reader named with `PR_SET_PTRACER` each fail to attach it and to open `/proc/<pid>/mem`; a reader that makes itself dumpable mid-turn (`prctl(PR_SET_DUMPABLE, 1)`) is caught by the next probe and killed before that write; a reader whose `/proc/<pid>` is owned by `root` but whose probe succeeds gets no input.
     - macOS: a binary with `get-task-allow`, or SIP disabled, makes the harness ineligible.
 
 ---
@@ -1210,7 +1211,7 @@ E4-S11 builds on E3-S2's verified input path and does not build a second one.
 | E3-S1 | the grant inventory, the plan object and hashes, `decide`, the allowlist launcher, the span-token tool filter, E4's attach points (`source_ceiling`, `trust_deps`, the standing check, the 17C start) | 6 to 8 | approval |
 | E3-S2 | authenticated approval clients, origin evidence (app and terminal), the bound token consumed once, the planner-words origin record | 5 to 7 | E3-S1 |
 | E3-S3 | display and payload types; the note leaves `talk_only.rs`'s objective; bound adoption; AC-A12-5b | 2 to 3 | E3-S1 |
-| E3-S4 | API-first routing; the closure, the Linux namespace, the macOS profile, the loopback forwarder; init validation; canary; the real-install verification of item 7 | 9 to 13 | E3-S1 |
+| E3-S4 | C2 routing; sealed Linux runtime and verified process-memory boundary; the macOS profile, the loopback forwarder; init validation; canary; the real-install verification of item 7 | 9 to 13 | E3-S1 |
 | E3-S5 | spec 020 amendment A1 rule 4A in #1272 (withhold, drain or pointers at taint) and its release test | 6 to 9 | E3-S1 |
 
 E4's sensor and reader slices are After: E3-S4.
