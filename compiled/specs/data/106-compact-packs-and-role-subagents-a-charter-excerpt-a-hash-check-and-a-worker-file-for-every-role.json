@@ -323,14 +323,14 @@
     {
       "level": 2,
       "line": 546,
-      "number": "16",
+      "number": "17",
       "title": "Amendment 106-A8 (PROPOSED, 2026-12-16): `record_finding` for every role"
     }
   ],
   "schema_version": 1,
   "source": {
     "path": "specs/106-compact-packs-and-role-subagents-a-charter-excerpt-a-hash-check-and-a-worker-file-for-every-role.md",
-    "sha256": "62df2d64226ac47bb89ee0502eb89db9a3981e3699fd9291cb5d230c25478827"
+    "sha256": "b5286e1998d368af55975acfd214c4b17d2f8acc2d2d0a817bbe67bc65625b03"
   },
   "source_status_at_hash": {
     "line": {
@@ -343,7 +343,7 @@
       },
       "text": "status: approved   # by the operator, 2026-11-13, in a host session (\"approve all your plans and suggestions and go\"). The approval was given to the plan this spec carries out (workstream 2: a deterministic governance digest with the full charter by reference, `pack_hash` in `list_roles`, fetch-if-changed, agent files for every role) BEFORE this text was written; the operator has not read the text."
     },
-    "sha256": "62df2d64226ac47bb89ee0502eb89db9a3981e3699fd9291cb5d230c25478827",
+    "sha256": "b5286e1998d368af55975acfd214c4b17d2f8acc2d2d0a817bbe67bc65625b03",
     "word": "approved"
   },
   "spec": {
