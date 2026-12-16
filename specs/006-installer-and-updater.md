@@ -773,11 +773,11 @@ Under the destination locks (A7.9):
    **The kept backup names belong to `replace` transactions only.** The kept names are `delphi.prev`, `delphi-ui.prev` and `.delphi-app.prev`. The receipt of the last `replace` refers to them, and nothing else writes them.
 
    **A `refresh-only` transaction undoes through its own storage.** When it swaps the UI or the app, the old item moves to `<name>.undo.<runid>`, beside the target, and not to a kept name. The journal records this storage.
-   - **Completion.** The undo storage is deleted after the journal is. The kept names and the receipt are unchanged.
+   - **Completion.** Before the journal is deleted, the run durably records the identities of the live assets it produced (the UI and app digests, sha256 and size) in `refresh-receipt.json`, beside `install-receipt.json`, by temporary file, fsync, rename and directory fsync. That record names the run id of the `replace` receipt it belongs to, and a later `replace` receipt makes it obsolete. The undo storage is deleted after the journal is. The kept names and the `replace` receipt are unchanged.
    - **Abort or interruption.** The recovery restores from the undo storage and leaves the kept names alone.
    - **A crash before the cleanup.** The undo storage stays. `doctor` lists it, and the next transaction under the destination lock removes it only if no journal references it.
 
-   **The prior rollback set stays whole.** `--rollback` always uses the receipt of the last `replace` and the kept names.
+   **The prior rollback set stays whole.** `--rollback` always uses the receipt of the last `replace` and the kept names. Its target (the kept backups and their identities) is never changed by a `refresh-only` run. A live UI or app asset is accepted when it matches the `replace` receipt or a refresh identity recorded for that receipt.
 6. **Follow-ups.** UI swap, app swap, workspace refresh (A7.8), plugin step. Each follow-up publishes its own state (`pending`, `applied`, `failed`) in the journal by temporary file and rename. A failed follow-up leaves the journal and the backups in place; the state is `committed-incomplete`.
 7. **Receipt.** When every follow-up is applied, write the receipt to a temporary file, fsync it, rename it to `install-receipt.json`, and fsync the directory. The receipt names, for each target, the kept backup path and its identity. For the program it also names the in-flight path.
    - **Promotion.** After the receipt is published, rename `delphi.prev.<runid>` over `delphi.prev` (atomic), and fsync the directory. The previous kept backup is replaced only here, after the new receipt exists.
@@ -788,7 +788,7 @@ Under the destination locks (A7.9):
    - It publishes the journal state `rolling-back`, with a per-target progress record.
    - It restores in the reverse order of the commit, with the program last. A journal that proves a partial follow-up is accepted: each target is restored by its recorded identity, and a target already at the old identity is skipped.
    - The schema rollback guard applies: rollback refuses when the workspace schema is newer than the old program supports, and prints the repair.
-   - It verifies each backup's sha256 against the old identity before using it, and each installed file against the new identity or the old identity. A file matching neither is refused ("changed outside delphi").
+   - It verifies each backup's sha256 against the old identity before using it, and each installed file against the new identity, the old identity, or a refresh identity recorded for the current receipt (step 5). A file matching none of them is refused ("changed outside delphi").
    - An interrupted rollback is resumed by rerunning `--rollback`. It rolls forward to the old identity and never resumes the install.
    - It ends with the state `rolled-back`, a published receipt for the rollback, and the binding reconciled (A7.7).
 9. **Recovery.** Recovery decides by identity and only rolls forward. State `intent` with the old program: discard the staged files and the unused backups. State `committed` or later: resume the follow-ups. State `rolling-back`: finish the rollback. Because a differing program is identified by its hash, and an identical one never reaches the rename, no state is decided by a hash that matches both identities.
@@ -800,7 +800,7 @@ Under the destination locks (A7.9):
    - It restores each swapped item from its recorded undo path, with no-replace renames. A crash between the two app renames is covered: if the target is absent and the undo path exists, it is moved back. If the target is present and equal to the staged item, the run is resumed forward.
    - It never touches the kept names.
 
-   **Explicit rollback.** `--rollback` first recovers any pending `refresh-only` journal as above. It then switches to the receipt of the last `replace` and the kept names. `refresh-only` never rolls back to a kept name by itself.
+   **Explicit rollback.** `--rollback` first recovers any pending `refresh-only` journal as above. It then switches to the receipt of the last `replace` and the kept names, accepting live assets at a recorded refresh identity (step 5). `refresh-only` never rolls back to a kept name by itself.
 10. **Desktop app swap.** The swap moves `Delphi.app` aside to `.delphi-app.prev` (beside it), then moves the staged copy to `Delphi.app` (a `refresh-only` transaction moves the old item to its undo storage, not the kept name; see step 5). The journal records both names with their identities.
     - **Step 10 names the kept app backup (`.delphi-app.prev`) for `replace` transactions only.** For `refresh-only` it names the undo path.
     - For a `replace` transaction, recovery after a crash between the renames finds `Delphi.app` absent, `.delphi-app.prev` at the old identity and the staged copy at the new identity. It completes the second rename.
@@ -814,6 +814,7 @@ Under the destination locks (A7.9):
 - A schema older than the workspace: refused for update and for rollback.
 - A rollback killed halfway, then resumed.
 - A journal with one follow-up applied and one failed: rollback accepts it.
+- A rollback after a completed `refresh-only` run that changed the UI or app digest succeeds, restores the kept backups of the last `replace`, and refuses an asset that matches neither the receipt nor a recorded refresh identity.
 - **Crash injection** after each of steps 1–8 and inside recovery. The harness kills the run before, between and after every rename and fsync.
 - **Follow-up failure**, then a successful retry, then a receipt exists.
 - **Rollback** verified against the receipt, and refused when a file has changed.
@@ -916,7 +917,9 @@ For each interruption, a reader loop checks that every snapshot it opens verifie
 - Recovery killed halfway.
 - An operator-edited file kept.
 - An editor save at the forward boundary: before the rename-aside, between the rename-aside and the placement, and through a descriptor held open across the rename. A removal in each of the same three cases. Aside copies persist past the transaction cleanup.
-- A late save through a descriptor held open across the rename lands in the aside copy, and the copy is kept. A copy with a changed identity between the two checks stays. A quiet copy is removed.
+- A late save through a descriptor held open across the rename lands in the aside copy, and the copy is kept. A copy with a changed identity between the two checks stays.
+- A quiet copy (equal to X at both checks) without proven exclusion stays, and `doctor` lists it as "kept: not proven quiescent".
+- An unchanged copy is removed only while proven exclusion is held from the second check through the unlink. A run that cannot hold it keeps the copy.
 - A copy equal to X with two equal checks stays. `doctor` never prints "safe to remove" for it.
 
 ### A7.9 (v4) Locks
@@ -1024,13 +1027,13 @@ Narrowed ACs are marked.
 | Slice | Content | Hours |
 | :-- | :-- | --: |
 | S1 | Exit table, status lines; v4 matrix | 6 |
-| S2 | Journal, receipt, rollback, app swap recovery, old-UI verify; v4 single protocol, backups, journal states, resumable rollback; v4.2 scope in the journal, identical bytes, UI backup copy fsync (1 h); v4.3 the transaction kinds; v4.4 the undo storage; v4.5 the `refresh-only` recovery branch and the check order | 29 |
+| S2 | Journal, receipt, rollback, app swap recovery, old-UI verify; v4 single protocol, backups, journal states, resumable rollback; v4.2 scope in the journal, identical bytes, UI backup copy fsync (1 h); v4.3 the transaction kinds; v4.4 the undo storage; v4.5 the `refresh-only` recovery branch and the check order; the refresh identities record and rollback acceptance (1 h) | 30 |
 | S3 | Lock library, shell delegation, child binding, waiting; v4 lock table and assertions; v4.2 `connections` ownership | 14 |
 | S4 | Workspace generations, readers, removals, recovery; v4 snapshot acquisition and projection journal; v4.2 aside restore; v4.3 forward preservation; v4.4 the aside quiescence and the scope sentence | 23 |
 | S5 | `install.sh`: private staging, `--version` check, hand-off to `self-install --commit`, traps (exit 130 and 143), pass the program's exit code (3 h). The commit entry `self-install --commit`: runs A7.5 and takes the locks (4 h). | 7 |
 | S6 | Managed-target consent and binding; v4 binding reconciliation; v4.1 pre-amendment install fallback (A7.7 1b); v4.2 binding recheck | 10 |
 | S9 | Crash-injection harness and integration tests; v4.2 the new tests; v4.3 the tests; v4.4 the rollback tests; v4.5 the tests | 17 |
-| **Total** | | **106** |
+| **Total** | | **107** |
 
 ### A7.15 What it does not change
 
@@ -1044,4 +1047,4 @@ Narrowed ACs are marked.
 
 - **Alternative:** change only exit codes and print the failure lines (S1), and leave the rest.
 - **Why not:** it fixes the reporting, not the states. A failed follow-up would not resume (A7.5 step 6), the workspace retry would still be poisoned, and the link would still be refused.
-- **Cost:** S1 alone is 6 of the 106 hours and could ship first if the operator wants it.
+- **Cost:** S1 alone is 6 of the 107 hours and could ship first if the operator wants it.
