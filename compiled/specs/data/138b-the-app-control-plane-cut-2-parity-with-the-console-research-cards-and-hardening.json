@@ -510,7 +510,7 @@
       "level": 3,
       "line": 1820,
       "number": "20.15",
-      "title": "Erratum 138b-A9-E2 (proposed, 2026-12-16): the red-team read, answered"
+      "title": "Erratum 138b-A9-E2 (approved, 2026-12-16): the red-team read, answered"
     },
     {
       "level": 3,
@@ -522,7 +522,7 @@
   "schema_version": 1,
   "source": {
     "path": "specs/138b-the-app-control-plane-cut-2-parity-with-the-console-research-cards-and-hardening.md",
-    "sha256": "4cce266d1ad8d9a33dc08c782b8780f52db3fe05e9eab7462ca68e6c99fd17ee"
+    "sha256": "2029e5c762bb1a342f197a06b88076fbab39133a80eac6f9d964a52fe1e96a2f"
   },
   "source_status_at_hash": {
     "line": {
@@ -535,7 +535,7 @@
       },
       "text": "status: approved"
     },
-    "sha256": "4cce266d1ad8d9a33dc08c782b8780f52db3fe05e9eab7462ca68e6c99fd17ee",
+    "sha256": "2029e5c762bb1a342f197a06b88076fbab39133a80eac6f9d964a52fe1e96a2f",
     "word": "approved"
   },
   "spec": {
