@@ -786,29 +786,61 @@ Two cross-family red-team reads of the draft (PR #1154, head `e4309e3d`), 2026-1
 
 **Decision (P1-2).** The operator decided on 2026-12-16, in their words: "choose the lower friction / higher capability options for any outstanding choices". Option A (the bound commit, this section) is therefore the text; Option B (no charter change; the operator's own session commits) is not used. This records a choice between drafts; the amendment stays proposed.
 
-1. **This duty exists only once GOVERNANCE.md §1.4 carries the wording proposed for it under Option A** (shown in this amendment's pull request description), merged separately. Until then nothing in this section applies and `builder` never edits `specs/**`.
-2. **The bound handoff.** The `architect` hands the text over with `handoff_put`. The record names:
-   - the **target path**;
-   - the **base revision** (the commit sha of the base branch and the git blob id of the target file at that commit, or "new file");
-   - the **exact body**;
-   - the body's **sha256**;
-   - the amendment number, checked free with `specs_list`.
+**Operator decisions OD-1 and OD-2, at their defaults.** Applied under the operator's standing words of 2026-12-16: "choose the lower friction / higher capability options for any outstanding choices". Neither adds a click on the default path.
 
-   The daemon stamps the record with the session and the role label, which is what shows who authored it. The hash binds the bytes only. It proves neither who wrote them nor that anyone approved them.
-3. **Before writing, `builder` checks:** the path equals the handoff's; the base blob id equals the file in its worktree; the sha256 of the body equals the record's. Any mismatch: stop and return the text to `architect`.
-4. **Incoming approval claims are rejected, not only ones the builder would add.** The body is refused if it contains a front-matter or heading status other than `proposed` or `draft`, any non-empty `approved_by` or `reviewed_by`, the text "approved by", or any line the approval-marker parser (135 §20.3) recognises. The refusal returns the text to `architect`.
-5. **Existing approvals cover their original text only.** Outside the new section the diff may contain only (a) a banner line saying the amendment is proposed and (b) one `amendments:` entry marked proposed. It may not touch the spec's `status`, `approved_by`, `reviewed_by` or any approved text. The check is `git diff base..worktree` restricted to the target file, and it fails if any other line changed.
-6. **Verbatim.** The inserted text equals the handoff body byte for byte, except what `delphi lint` and the spec compile require (theme names outside `themes/`, stale spec refs, stale line pointers or paths, whitespace the compile rejects). Every such change is listed under **Scribe changes** (line, before, after, rule), with the sha256 of the body as received and as written. Anything else is not the builder's call.
-7. **Generated outputs are limited to what the diff causes.** After the compile, `builder` compares what the compile regenerates from the base with what it regenerates from the base plus the body. Only files that differ between those two runs are committed. Any other regenerated file is left out and reported.
-8. **Limits.** `builder` never sets `approved`, `approved_by` or `reviewed_by`, never writes an approval marker, never merges (builder §2 item 4), and opens a draft pull request. It writes the commit message, which never alters the spec's meaning.
+- **OD-1.** If the daemon cannot verify a host-run `architect` subagent, the architect seat must be run through the daemon (`request_help` to `architect`, whose answer is signed). That costs one routing hop and no click.
+  - If the operator wants a host-run architect to qualify, the host-adapter work is outside this PR.
+  - Default: the signed-seat path.
+- **OD-2.** The commit authorization is the operator's own in-session words, such as "commit it" or "commit it once it compiles clean". The session that holds those words records them, as 135 §20.3 does for approval lines.
+  - A revision after a body correction needs no new record if the words said "once it compiles clean". The daemon checks that the revision chains from the authorized digest.
+  - Otherwise it needs one more instruction from the operator. That is the only case that could add a turn.
+
+1. **Gate.** The duty is inactive until GOVERNANCE.md §1.4 carries the bound-commit exception (PR #1269, merged separately by the operator) and the D4 checks are merged. The `spec_commit` row (§12.5) stays compiled but inert until D4 flips `SPEC_COMMIT_ENABLED`. Until then `builder` never edits `specs/**`.
+2. **The architect record (daemon-verified).**
+   - The daemon writes a `spec_binding` record when its own `architect` seat answers a spec-text task through `ask_family` or `request_help`. The answer is signed (`answered_by`, the identity, and the signature from `research_host::identity`).
+   - The record holds the task id, the target path, the base commit sha, the target's blob id at that commit (or "new file"), the exact body, the body's sha256, and the amendment number (checked free with `specs_list`). It also holds `prior_digest` when it replaces an earlier binding.
+   - `handoff_put` alone never makes a binding. Its label (`host:<tool>/<model>`) is not authentication.
+   - The record is read-only to every role.
+3. **The operator authorization.**
+   - The orchestrator records the operator's words in the session (`commit_authorization`), naming the task id, the path and the digest. The record carries the operator's words as written.
+   - Option A (the charter exception) is not this authorization.
+   - If the words say "once it compiles clean", the record carries `revisions: until_clean`. A later `spec_binding` is covered only if its `prior_digest` chain leads to the authorized digest.
+4. **`builder` checks before writing, and each failure stops it:**
+   - the `spec_binding` exists, is daemon-written, and its `answered_by` signature verifies;
+   - the `commit_authorization` exists and covers the record's digest, directly or through the chain;
+   - the path equals the record's;
+   - the base commit and blob id equal the worktree's;
+   - the sha256 of the body equals the record's.
+
+   With either record missing, the builder fails closed and reports which one.
+5. **Approval state is checked against the real readers.** The body and the whole diff are refused if any of the following appear:
+   - a `status` other than `proposed` or `draft`, per `ratify::is_approved_spec` (`ratify.rs:156–160`), `doctor.rs:1439` and the refusal at `tools.rs:1876–1893`;
+   - any `approved_sections` entry;
+   - a non-empty `approved_by` or `reviewed_by`;
+   - any front-matter key beginning `approv`, `review`, `ratif` or `sign` that the check does not list (unknown approval metadata fails closed);
+   - an approval line, from the pattern list the check holds. 135 §20.3 says who may write an approval line. It is text and review only, not a parser, and is not cited as one.
+6. **One meaning of verbatim.**
+   - The inserted text equals the bound body byte for byte. The builder fixes no lint finding, stale reference, path, or theme name in the body.
+   - Every such finding goes back to `architect` for a new `spec_binding`, and that new binding is checked as in item 4.
+   - Outside the body, only the proposed-status banner and one `amendments:` entry marked proposed are allowed.
+7. **The final tree is verified against the bound base**, not only the target file. `git diff --find-renames base..worktree` over the whole tree must show:
+   - one contiguous addition equal to the body, plus the banner and the one entry;
+   - no deleted or moved lines in any file carrying `approved_sections` or `status: approved`;
+   - no change to the `status`, `approved_sections`, `approved_by` or `reviewed_by` of any file;
+   - for generated files, only those that differ between the compile from the base and the compile from the base plus the body. Any other regenerated file is left out and reported.
+8. **Limits.** `builder` never sets approval, never writes an approval line, never merges (builder §2 item 4), and opens a draft pull request. It writes the commit message.
 
 ### 12.3 The writer's reach
 
 - The writer drafts library and KB pages, handoff notes, summaries, release notes and creative writing.
 - **Library and KB pages are never written into `$DELPHI_HOME/library/pages/` by hand** (spec 055 builds them from claims, spec 144 from evidence). The writer stages page text through `propose_kb_entry` **on its reviewed Markdown path only**:
-  - the call carries Markdown and no `claims`, and no source URLs to refetch. The claims path (`host_noted`, which can refetch sources and makes entries immediately searchable) is not the writer's. The daemon refuses a call with `role: writer` that carries `claims`, with a typed error, so the manifest's rule is also enforced;
+  - **A Markdown-only capability.**
+    - A new MCP tool `propose_kb_page` stages Markdown through the existing reviewed path (`record_request`).
+    - Its schema has no `claims` field and no source URLs, and it refuses unknown fields. It cannot take the claims path whatever the request says about itself.
+    - `propose_kb_entry` stays unchanged for its current callers.
+    - The `writer` worker file lists `propose_kb_page` and not `propose_kb_entry`. The daemon refusal keyed on `role: writer` is dropped. It checked a claimed role.
   - the entry is staged L0 with the existing taint (`federated_peer`), `usable: false`, and waits for the operator's keep-or-discard review. Nothing about that review or that taint changes;
-  - when the Markdown path cannot be used on a host (see the next bullet), the writer writes a Markdown file under its existing scope (`missions/**/reports/**`) or uses `handoff_put`. It is never given a wider tool in place of the missing one.
+  - **Where a host cannot give the `writer` worker a per-tool list,** the fallback stays: write a Markdown file under `missions/**/reports/**`, or use `handoff_put`. Nothing wider is granted.
 - **The worker surface is tested, not assumed.** For each host's writer worker file in `ecosystem/**`, a test lists the tools the worker may call and asserts it can call `propose_kb_entry`. If a worker cannot, the fallback above applies on that host and the test records which host it was. Nothing silently widens a worker.
 - Handoff notes go through `handoff_put`.
 - **One scope addition:** `@worktree/changelog.d/**`, for release-note fragments. Nothing else widens. The writer still holds no tool that runs code (spec 124 §3).
@@ -834,11 +866,20 @@ Two cross-family red-team reads of the draft (PR #1154, head `e4309e3d`), 2026-1
 | :-- | :-- | :-- |
 | `fact_check` | `fact-check`, `fact check`, `verify the claims`, `check the claims`, `validate the claims` | `validator` |
 | `spec_text` | `draft a spec`, `write a spec`, `draft an amendment`, `amend the spec`, `write the acceptance criteria` | `architect` |
-| `audit` | `audit the installer`, `audit the updater`, `audit the script`, `audit the install path`, `audit the update path`, `find the failure modes` | `investigator` |
-| `outbound` | `draft an email`, `draft a reply`, `draft a message`, `draft an announcement`, `reply to the contributor` | `messenger` |
 | `prose` | `write a library page`, `write a kb page`, `write the docs`, `write a guide`, `draft release notes`, `write release notes`, `write a handoff note`, `write a summary`, `summarize`, `summarise`, `write a poem`, `write a short story` | `writer` |
 
-Under Option A (§12.2) a `spec_commit` row (`paste the architect's text`, `commit the spec text`, `land the spec text`) maps to `builder`. Under Option B that row does not exist.
+**Phrase and matcher changes, which meet the frozen inputs and leave every baseline fixture unchanged:**
+
+| Row | Action phrases (clause-initial) | Role |
+| :-- | :-- | :-- |
+| `spec_commit` (inert until D4) | `paste spec text`, `paste the spec text`, `paste architect text`, `paste the architect's text`, `commit the spec text`, `commit this spec`, `land the spec`, `land the spec text` | `builder` |
+| `audit` | `audit` (optionally followed by `the`) when one of these words follows within three words: `installer`, `updater`, `install`, `update`, `script`, a `*.sh` file name, `failure mode` | `investigator` |
+| `outbound` | the verbs `draft`, `write` or `compose`, then `a` or `an`, then up to two words, then `email`, `message`, `reply` or `announcement`; and `reply to the contributor` | `messenger` |
+
+- **Why these fit the frozen probes:**
+  - "audit install.sh and update path for failure modes" matches `audit` plus `install.sh`.
+  - "draft a reply email to a contributor" matches the `outbound` verb pattern.
+  - "audit the audit log table" matches nothing, because no object word follows within three words.
 
 Bare nouns (`audit`, `scribe`, `poem`, `root cause`, `evidence for`, `failure mode`) are removed. They matched "the audit log table", "dependency audit" and similar.
 
@@ -847,11 +888,14 @@ Bare nouns (`audit`, `scribe`, `poem`, `root cause`, `evidence for`, `failure mo
 2. Split into clauses at `.`, `;`, `:`, `?`, `!`, a newline, `then`, `but` and `instead`.
 3. Drop any clause that contains a negation or deferral: `don't`, `do not`, `dont`, `never`, `no`, `not`, `without`, `skip`, `avoid`, `yet`, `later`.
 4. In each remaining clause, remove one leading polite prefix (`please`, `can you`, `could you`, `would you`, `i need you to`, `let's`, `now`, `go and`). An action phrase matches only if it begins the clause.
+   - **Nouns do not count as actions.** An existing `research` trigger counts as an action only when a clause begins with a research verb (`research`, `look into`, `investigate`). A noun use ("research note") does not.
 5. **Security guard for `audit`:** the row does not fire if its clause contains `security`, `secure`, `vulnerab`, `exploit`, `attack` or `threat`. The task then goes to today's `red_team` row or to the ranking, so "audit the installer for security" is not taken by `investigator`.
 
 **2c. Mixed intents.** Over the surviving clauses, if two different new rows match, or a new row and an existing `research` action match in different clauses, no duty default is promoted and `trigger_of` returns what it returns today. "Research the evidence; don't fact-check yet" therefore goes to `scout` through the existing `research` row (the `fact_check` clause is dropped by step 3). "Research the evidence, then fact-check the claims" also keeps today's result, `scout`.
 
-**2d. Order of precedence.** A named role; then `council`, `red_team`, `panel` (unchanged); then `fact_check`, which beats `research` only when it is an action by 2b and `research` is not; then `research`; then the other duty rows.
+**2d. Order of precedence.** A named role; then `council`, `red_team`, `panel` (unchanged); then `fact_check`; then `research`; then the other duty rows. A `fact_check` phrase that begins a clause beats `research` unless a different clause begins with a research verb. In that case 2c applies: mixed intents promote nothing, and `trigger_of` returns what it returns today. This gives "fact-check claims in a research note before the library" → `validator`.
+
+**Gate (ties to §12.2 item 1).** `SPEC_COMMIT_ENABLED = false` in D1. Until D4 flips it, the `spec_commit` row is inert, and a test asserts that.
 
 - A new constant `DUTY_DEFAULTS` maps trigger to role. It replaces the hard-coded `scout` in `name_roles` (`research` → `scout` is kept as a row).
 - A promoted candidate keeps its own score and confidence and gets `adopt: true` and `duty_default: "<role>"`. `research_default` stays as it is. The hook line reads `duty_default` as it reads `research_default`.
@@ -917,7 +961,7 @@ Bare nouns (`audit`, `scribe`, `poem`, `root cause`, `evidence for`, `failure mo
 | # | Criterion | Test |
 | :-- | :-- | :-- |
 | A4-AC1 | `route` leads with `writer` (`duty_default: "writer"`) for "write a library page", "summarize this", "draft release notes", "write a handoff note". | new `route_any::tests::duty_defaults_prose` |
-| A4-AC2 | `route` leads with `builder` for "paste spec text", "commit this spec", "land the spec". It leads with `architect` for "draft a spec for X" and "write the acceptance criteria". `builder` is the default for `paste spec text`, `commit this spec` and `land the spec` (Option A, the chosen text). | new `…::duty_defaults_spec` |
+| A4-AC2 | `route` leads with `architect` for "draft a spec for X" and "write the acceptance criteria". The `builder` cases ("paste spec text", "commit this spec", "land the spec") are tested in D4, after the flip, and in D1 the test asserts they stay inert. | new `…::duty_defaults_spec` |
 | A4-AC3 | `route` leads with `investigator` for "audit the installer", and `request_help` with `suggested_target: messenger` for "draft an email to the maintainers". The outbound case returns `duty_default: messenger` with `locus: inside`, and the matching `request_help` test names who answered and asserts the answer is text. | new `…::duty_defaults_audit_and_outbound` |
 | A4-AC4 | A named role beats a duty default ("ask the architect to summarize"). A higher trigger beats it ("red team review of this summary"; "research and summarize" goes to `scout`). The `route(role=…)` filter is held: a duty default is promoted only if its role is within the caller's filter. | new `…::a_named_role_and_a_higher_trigger_beat_a_duty_default` |
 | A4-AC5 | The duty rows leave `research_default`, scores and confidences unchanged. | the existing `route_any` tests, unchanged |
@@ -925,15 +969,15 @@ Bare nouns (`audit`, `scribe`, `poem`, `root cause`, `evidence for`, `failure mo
 | A4-AC7 | The builder manifest names the **bound commit** (§12.2), lists the closed set of allowed changes, forbids approval fields and merges, and its `specs/**` sentence reads 'never author, reword or approve `specs/**`; the bound commit (§2 item 6) is the exception'. The writer manifest has the `changelog.d` scope and the `propose_kb_entry` rule. The orchestrator manifest has the new bullets. | new `agents` manifest tests; the `ROLE_LINES` drift test passes unchanged |
 | A4-AC8 | The skill, the hook and `--print-claude-md` carry all four `ROUTING` sentences word for word, in order. | the existing routing test, extended |
 | A4-AC9 | `delphi lint --repo .` passes with no theme names; the 106 pack golden and `ecosystem/` are what the release generates. | `docs.rs` `the_plugin_and_marketplace_files_are_what_the_release_generates` |
-| A4-AC10 | The only widening is the writer's `@worktree/changelog.d/**`. For every role, the manifest `write:` and `execute:` lists and the worker file's tool lists equal a snapshot taken from `main`, except that one entry. | new `agents::tests::manifest_scopes_and_worker_tools_only_widen_as_listed` (the old test, `no_agent_file_pins_a_model_id_or_widens…`, runs as well, but it does not compare scopes) |
+| A4-AC10 | The only widening is the writer's `@worktree/changelog.d/**`. For every role, the manifest `write:` and `execute:` lists and the worker file's tool lists equal a snapshot taken from `main`, except that one entry. The writer's tool list changes by the one tool name, and that change is part of the snapshot. | new `agents::tests::manifest_scopes_and_worker_tools_only_widen_as_listed` (the old test, `no_agent_file_pins_a_model_id_or_widens…`, runs as well, but it does not compare scopes) |
 | A4-AC19 | **Existing triggers unchanged.** The golden table from `main` holds: "review this diff", "review the diff", "review this PR", "review the PR", "should we…", "security review" return the same trigger as on `main`. | `triggers_main.json` |
 | A4-AC20 | **Mixed intents and negation.** "Research the evidence; don't fact-check yet" → `scout`. "Research the evidence, then fact-check the claims" → today's result. "Fact-check claims in a research note before the library" → `validator`. "Audit the installer for security" → no `investigator` default. Quoted and backticked text never triggers a row. "Summarize this, then draft an email" promotes nothing. | new `…::the_action_matcher` |
-| A4-AC21 | **Writer staging.** A writer proposal with `claims` is refused. A Markdown proposal stages L0, `usable: false`, `federated_peer`, and waits for review. Each host's writer worker can call it, or the fallback is recorded. | new daemon test and the worker-surface test |
+| A4-AC21 | **Writer staging.** A writer proposal with `claims` is refused. A Markdown proposal stages L0, `usable: false`, `federated_peer`, and waits for review. Each host's writer worker can call it, or the fallback is recorded. **Writer test.** Call `propose_kb_page` with `role: writer`, `role: scout`, and no role. Each stages the same Markdown. A call with `claims` fails whatever the role field says. The worker file lists `propose_kb_page` and not `propose_kb_entry`. | new daemon test and the worker-surface test |
 | A4-AC22 | **Outbound.** `route` for "draft a reply email to a contributor" returns `duty_default: messenger`; the `request_help` test asserts the answering role and that the answer is text. No file is claimed. | new test |
 | A4-AC23 | **Alias.** Stored records with `author_role: integrator` and their original signatures still verify. The reader maps the value to `messenger`. Every current writer emits only `messenger`. The record schema accepts `integrator` on read. | new `xenia::tests::integrator_is_a_read_alias_of_messenger` |
-| A4-AC24 | **Bound commit.** For Option A or B alike: a mismatched path, base blob or hash is refused; a body with `status: approved`, `approved_by`, `reviewed_by` or a marker is refused; a diff outside the new section, other than the banner and one proposed `amendments:` entry, is refused; a regenerated file not caused by the body is not committed. | new test of the checks |
+| A4-AC24 | **Bound commit (D4).** Each of the following is its own test: Without a `spec_binding` the builder refuses. Without a `commit_authorization` it refuses. A binding written by a host handoff only (a label) is refused. A mismatched path, base commit, blob or hash is refused. A body correction after the hash check (any byte) is refused until a new binding exists. An `until_clean` chain is accepted, and a broken chain is refused. `status: approved`, `approved_sections`, a non-empty `approved_by` or `reviewed_by`, an unknown `approv*`/`review*`/`ratif*`/`sign*` key, and an approval line are each refused. A new proposed section cannot inherit an existing approval: `is_approved_spec` and the approved-section set are identical before and after. Deleted, moved or edited approved text, in any file, is refused. An unrelated changed file is refused. A regenerated file the body did not cause is left out. | new test of the checks |
 
-`ROUTING` in `host_guidance.rs` is `[&str; 2]`. It becomes `[&str; 4]`. The third entry is the sentence below, word for word. The fourth is the sentence in §12.6 item 11.
+`ROUTING` in `host_guidance.rs` is `[&str; 2]`. Two new entries: the **third** is the `duty_default` hand-off (§12.5), and the **fourth** is the generic-subagent rule (§12.6 item 11). `ROUTING` is `[&str; 4]`, and the destructure in `host_hooks.rs` (~572) and the generated guidance are updated together. The third entry is the sentence below, word for word.
 
 > When `route` or the briefing returns a candidate with `duty_default`, hand that role the work as you would a role the operator named, and let it answer under its own display line; for `messenger`, which runs only inside Delphi, call `request_help` with `suggested_target: messenger` and give the operator the redacted draft in its answer, for them to send.
 
@@ -959,7 +1003,7 @@ The destructure `let [r0, r1] = ROUTING` at `host_hooks.rs:572` becomes `let [r0
 | Controls: administrator health, advocate UX walkthrough, strategist sequencing, assistant transcript actions, scout repo survey | 0.56, 0.59, 0.64, 0.65, 0.67 |
 
 **Hard gates (the test fails):**
-- **A4-AC11:** with the shipped manifests, the table on and the matcher of §12.5 item 2b, the probes adopt: 1 writer, 3 investigator (the probe contains no security word), 4 messenger (`duty_default`, `locus: inside`), 5 validator; and 2 builder under Option A, or `no duty default` with `architect` not promoted over `builder` under Option B.
+- **A4-AC11:** In D1 the hard gate is probes 1, 3, 4 and 5. Probe 2 (builder) is gated in D4. The frozen inputs and baselines are unchanged.
 - **A4-AC15:** each control keeps its winner, at its baseline confidence minus at most 0.05.
 - **A4-AC17 (retired role, §12.10).**
 - **A4-AC18:** the look-alike fixture of A4-AC6, extended by 6 tasks naming the five probed topics that should not promote ("the audit log table", "summary line in the test log", "reply to this thread in the app").
@@ -968,21 +1012,23 @@ The destructure `let [r0, r1] = ROUTING` at `host_hooks.rs:572` becomes `let [r0
 
 ### 12.8 Slices
 
-| Slice | Content | Hours |
+| Slice | Change | Hours |
 | :-- | :-- | --: |
-| D1 | The action matcher and the new rows (§12.5 items 2a to 2d), the role filter, the `duty_default` field, the third `ROUTING` sentence and the `host_hooks.rs` destructure, the golden trigger table, `duty.json`, the probes and baseline fixtures, tests for A4-AC1 to AC4, AC8, AC11, AC18 to AC20 | 13 |
-| D2 | Manifest and skill description edits, the messenger skill bodies (§12.6 item 4), the writer staging rule and the daemon refusal, the worker-surface test, `authorized_skills` order, the rank-only measurements, the scope-snapshot test, the size-guard test, regeneration of the pack golden and `ecosystem/` | 11 |
-| D3 | `RETIRED_ROLE_IDS`, the three roster tests, the alias tests (A4-AC23) | 4 |
-| D4 | The bound-commit checks (A4-AC24) and the `spec-commit` skill | 6 |
-| **Total** | | **34** |
+| D1 | Matcher, rows (inert `spec_commit`), the `duty_default` field, role filter, golden table, fixtures, AC1 to AC4, AC8, AC11 (probes 1, 3, 4, 5), AC18 to AC20, the third and fourth `ROUTING` entries, the generated guidance, and the four-entry test | 16 |
+| D2 | Manifest and skill edits, `propose_kb_page`, the worker-surface test, `authorized_skills`, rank-only measurements, scope and size tests, pack golden | 15 |
+| D3 | `RETIRED_ROLE_IDS`, the roster tests, the alias tests | 4 |
+| D4 | The verified-architect-record spike (2 h), `spec_binding`, `commit_authorization`, the checks of §12.2, flipping `SPEC_COMMIT_ENABLED`, AC2 and AC11 probe 2, and the `spec-commit` skill | 14 |
+| **Total** | | **49** |
 
-Under Option A there is also a separate GOVERNANCE.md pull request (about 1 hour of drafting, merged by the operator at a terminal), which D4 must wait for. D1 and D3 are independent. D2 follows D1.
+#1269 is a separate pull request of about 1.5 hours that D4 waits for. D1 and D3 are independent, and D2 follows D1.
 
 ### 12.9 Authority
 
 `route` and the manifest text are advice. The host's own permissions bind every worker. The builder's bound commit adds no write path (`@worktree/**` already covers `specs/**`) and lifts only the manifest's own rule against editing specs, under the charter exception of §1.4 once it is merged, and the checks of §12.2. The orchestrator's write globs are unchanged, so §12.4 narrows behaviour by rule, not by path.
 
 ### 12.10 Retired role on the roster (follow-through of 001-A5)
+
+The retired-role rule follows merged 006 §7.2 and AC-7-6: a retired ID is named explicitly in `RETIRED_ROLE_IDS` and nothing else is dropped from the roster. The 001-A5 rename follows through.
 
 - **Found, in the repository:**
   - `crates/delphi-xenia/src/record.rs:111` (`Integrator = "integrator"`)
