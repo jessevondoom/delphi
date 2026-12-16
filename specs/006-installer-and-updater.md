@@ -743,16 +743,17 @@ Under the destination locks (A7.9):
    - An interrupted rollback is resumed by rerunning `--rollback`. It rolls forward to the old identity and never resumes the install.
    - It ends with the state `rolled-back`, a published receipt for the rollback, and the binding reconciled (A7.7).
 9. **Recovery.** Recovery decides by identity and only rolls forward. State `intent` with the old program: discard the staged files and the unused backups. State `committed` or later: resume the follow-ups. State `rolling-back`: finish the rollback. Because a differing program is identified by its hash, and an identical one never reaches the rename, no state is decided by a hash that matches both identities.
-9a. **Recovery keeps the original scope and never broadens it.**
-   - A resume uses the journal's flags, home and workspaces, not the current invocation's. The current invocation's flags can only narrow (for example it adds `--review`). They cannot widen: they cannot ratify what the journal marked `--review`, and they cannot add a workspace the journal does not name.
-   - Ratification (§4 step 3) runs only in a manual terminal `delphi update` whose journal scope does not carry `--review`. A resume started by the daemon or any caller other than the operator typing `delphi update` leaves proposals pending (§3.7).
+   - **Original scope.** Recovery keeps the original scope and never broadens it.
+     - A resume uses the journal's flags, home and workspaces, not the current invocation's. The current invocation's flags can only narrow (for example it adds `--review`). They cannot widen: they cannot ratify what the journal marked `--review`, and they cannot add a workspace the journal does not name.
+     - Ratification (§4 step 3) runs only in a manual terminal `delphi update` whose journal scope does not carry `--review`. A resume started by the daemon or any caller other than the operator typing `delphi update` leaves proposals pending (§3.7).
 10. **Desktop app swap.** The swap moves `Delphi.app` aside to `.delphi-app.prev` (beside it), then moves the staged copy to `Delphi.app`. The journal records both names with their identities.
     - Recovery after a crash between the renames finds `Delphi.app` absent, `.delphi-app.prev` at the old identity and the staged copy at the new identity. It completes the second rename.
     - If the staged copy is missing and `.delphi-app.prev` holds the old identity, it restores `.delphi-app.prev` to `Delphi.app` and reports "app update not applied" with the repair.
 
 **Tests.**
 - Restore failure reported as state, never as "no change".
-- `--review` declined: no file changed.
+- `--review`: `base/` is refreshed, every change stays a pending proposal and nothing is ratified.
+- A resume keeps the `--review` of its journal. A resume from a different invocation does not ratify what the journal marked `--review`.
 - A schema older than the workspace: refused for update and for rollback.
 - A rollback killed halfway, then resumed.
 - A journal with one follow-up applied and one failed: rollback accepts it.
@@ -862,7 +863,7 @@ For each interruption, a reader loop checks that every snapshot it opens verifie
 
 `P` does not take or hold the `connections` lock. It holds only the destination locks while it runs the plugin step. The host command is the only owner, so there is no second acquisition. Lock order (destinations, then home, then `connections`) holds in both directions.
 
-- Order: destinations, then home, then `connections`. The child releases the home lock before it exits, so `P` never holds a lock the child needs.
+- **Order.** A process that takes more than one lock takes them in this order: destinations, then home, then `connections`. In an update, `P` holds only the destinations while it runs the child and the plugin step. The child takes the home lock and releases it before it exits. The host command takes `connections` alone, while `P` still holds the destinations. No process takes a lock it already holds, and none waits on a lock its own parent holds.
 - No process takes a lock it already holds. The lock set records the keys held in the process and refuses a second acquisition (a debug assertion, and a test).
 - The child checks that each inherited descriptor has the lock path's device and inode and that the holder record names `P`. It takes no destination lock itself. It is bound to the release with `--expect-release <sha256>`.
 - **Shell delegation.** `install.sh` writes only to a private temporary directory. It then runs the staged program's commit entry (`self-install --commit`), and the program takes the locks. The shell holds none, and writes to no shared target. A7.16 refers to this section and says nothing different.
@@ -953,13 +954,13 @@ Narrowed ACs are marked.
 | Slice | Content | Hours |
 | :-- | :-- | --: |
 | S1 | Exit table, status lines; v4 matrix | 6 |
-| S2 | Journal, receipt, rollback, app swap recovery, old-UI verify; v4 single protocol, backups, journal states, resumable rollback; v4.2 scope in the journal, identical bytes, UI backup copy fsync | 23 |
+| S2 | Journal, receipt, rollback, app swap recovery, old-UI verify; v4 single protocol, backups, journal states, resumable rollback; v4.2 scope in the journal, identical bytes, UI backup copy fsync (1 h) | 24 |
 | S3 | Lock library, shell delegation, child binding, waiting; v4 lock table and assertions; v4.2 `connections` ownership | 14 |
 | S4 | Workspace generations, readers, removals, recovery; v4 snapshot acquisition and projection journal; v4.2 aside restore | 19 |
 | S5 | `install.sh`: private staging, `--version` check, hand-off to `self-install --commit`, traps (exit 130 and 143), pass the program's exit code (3 h). The commit entry `self-install --commit`: runs A7.5 and takes the locks (4 h). | 7 |
 | S6 | Managed-target consent and binding; v4 binding reconciliation; v4.1 pre-amendment install fallback (A7.7 1b); v4.2 binding recheck | 10 |
 | S9 | Crash-injection harness and integration tests; v4.2 the new tests | 11 |
-| **Total** | | **90** |
+| **Total** | | **91** |
 
 ### A7.15 What it does not change
 
@@ -973,4 +974,4 @@ Narrowed ACs are marked.
 
 - **Alternative:** change only exit codes and print the failure lines (S1), and leave the rest.
 - **Why not:** it fixes the reporting, not the states. A failed follow-up would not resume (A7.5 step 6), the workspace retry would still be poisoned, and the link would still be refused.
-- **Cost:** S1 alone is 6 of the 90 hours and could ship first if the operator wants it.
+- **Cost:** S1 alone is 6 of the 91 hours and could ship first if the operator wants it.
