@@ -428,6 +428,13 @@ A cross-family read (ask t_0026, served by openai gpt-6.2-sol through Copilot, s
 > 1. After a commit with a follow-up incomplete, the exit is 0 without `--status-exit` and 4 with it. Decided.
 > 2. An interrupted `connect --update`: confirmed. Removal is narrowed to the old payload in the unattributable-interruption window, and one `connect --update` restores it.
 > 3. A half-removed plugin tree: an open condition, to be verified at build. If a host does not skip a plugin directory without its manifest, the choice returns to the operator.
+>
+> Applied in v4.2 (2026-12-16, under the same words; none adds a step on the default path):
+> - D1. The app opts into `--status-exit` through an environment variable, `DELPHI_STATUS_EXIT=1`, not through a `--help` probe. *Why:* An old program ignores an unknown variable, so there is no probe to go stale, and the argv stays unchanged.
+> - D2. A reinstall of identical bytes does no program rename. It runs the follow-ups only. *Why:* It removes the commit ambiguity without a new witness, and it costs nothing.
+> - D3. `--review` keeps its §3.7 meaning and is not a gate. A7.5 no longer says a review can be declined. *Why:* There never was a prompt. A prompt would be new friction.
+> - D4. The host command is the only owner of the `connections` lock. *Why:* It needs no change to the host entry, so it works before #1268 merges.
+> - D5. If the plugin manifest is kept, removal of its dependent files stops. *Why:* A half-removed registered tree breaks the host, which is a worse loss than leaving files. This closes the open condition 3 of the PR decision block.
 
 **Prerequisites.** Every unmerged reference names its PR and slice and has an interim rule.
 
@@ -436,7 +443,7 @@ A cross-family read (ask t_0026, served by openai gpt-6.2-sol through Copilot, s
 | Exit matrix, status lines | #1265, S1 | `connect --update` returns its current code; no status lines. |
 | Lock table (the `connections` lock) | #1265, S3 | The existing `connections.lock` is used, without a timeout change. |
 | Caller contract | #1267, spec 120's amendment A1 | Not needed here. |
-| spec 062's amendment A2 diagnostics | the spec PR for spec 062's amendment A2 (I do not have its number), gating S8 | The notice (d) is not emitted. |
+| Spec 062's amendment A2 diagnostics | PR #1264 (spec 062 §3.3.1, draft), slice S13a (project detection and startup resolution) | The notice (d) is not emitted. S8 starts only after S13a has landed or is rebased on. |
 
 **a. Resumable, idempotent `connect <host> --update`.**
 - The existing consent plan and phrase (`UPDATE <host> <plan-hash>`) are unchanged. Re-running the same command is the resume. No new command, flag or prompt.
@@ -461,6 +468,15 @@ A cross-family read (ask t_0026, served by openai gpt-6.2-sol through Copilot, s
 - **After an interruption Delphi cannot attribute**, the old manifest is kept. Removal covers exactly the old-payload subset: files whose current sha256 equals a payload digest in the old manifest. A file that is in neither manifest is kept and listed with its path and the one command to remove it by hand. Plan and consent are unchanged: the existing consent plan applies.
 - **Resume.** `connect --update` is idempotent. A rerun completes the update, publishes a new verified manifest, and restores full removal. This needs no new step.
 
+**A host-produced payload becomes a delivery input only by verification against the release.** When a host's own command produces the plugin files, Delphi does not treat the tree as authoritative.
+1. Under the `connections` lock and before running the host command, Delphi copies every file in the host root whose digest is not in the old manifest (an operator edit) to a durable conflicts directory in its data directory (temporary file, fsync, rename).
+2. It runs the host command.
+3. It reads the root again. A file whose path and digest equal the release's expected payload for that host (the plugin files this release ships) goes into the new manifest with that digest. The same bytes as Delphi's own payload carry no attribution question.
+4. A file that differs is kept, is not in the manifest, and is listed with its path, and with the copy from step 1 if the host replaced an operator edit.
+5. The new manifest is published by temporary file and rename, with the directory fsynced, after the conflicts copies are durable.
+
+A host's row in the host table carries `delivery_input: release-payload` once this is specified for it. Until a host's row says so, `delivery_input` is `none`: removal stays narrowed to the old manifest for that host.
+
 **AC-11 (rewritten).** For an interruption at each point (before the first write, between files, after the last write and before the manifest, after the manifest and before the journal is cleared), `connect --remove` removes exactly the files that match the manifest that is current at that point, keeps and lists the rest, and never removes a file only because the journal names it.
 
 | Interrupted | Removal covers |
@@ -479,13 +495,19 @@ A cross-family read (ask t_0026, served by openai gpt-6.2-sol through Copilot, s
 - **Check-and-remove.** For each payload path:
   1. Open the file without following links and hash it from the descriptor. Record its device and inode.
   2. If the hash differs from the manifest, keep it and list it.
-  3. Otherwise rename it into a quarantine directory inside the same root (`.delphi-removing/<run>/`) with a no-replace rename.
-  4. Check that the renamed entry has the recorded device and inode, and hash it again.
-  5. If either check fails, restore it with a no-replace rename back to its name and skip the path. If the name is taken, leave it in quarantine and print its path.
-  6. Otherwise unlink the quarantined file.
+  3. Rename it into the quarantine directory with a no-replace rename. Before the rename, record the intent in the removal journal (path, identity, quarantine path, state `moving`), and mark it `moved` after.
+  4. Do **not** unlink yet. Check the renamed entry's device, inode, size and mtime, and hash it again.
+  5. If a check fails, restore it with a no-replace rename. If the name is taken, leave it in quarantine and report its path.
+  6. When all of the removal is done and the host deregistration (below) has been decided, re-hash every quarantined file. Unlink only the files whose hash, size and mtime are unchanged and that have a single link. Restore or keep the others and list them.
 
   This excludes a competing host writer: it is either detected after the rename, or the path is skipped. A platform without a no-replace rename skips the path with a message, and removal on that platform is manual.
-- **Order.** The plugin's manifest file is removed first, so the host stops loading a half-removed tree. The other payload files follow, then the empty directories Delphi created. A directory that holds anything else stays.
+
+  **What this does not exclude.** A writer that already holds the file open can still write to it before the last check. This cannot be excluded from outside the host. The final unlink comes as late as possible and only after a recheck, so the remaining window is small and only affects a host that writes a plugin file while the operator removes it. A file that cannot be safely unlinked is kept and listed.
+
+  **Recovery.** After a crash, an entry in `moving` or `moved` whose file is in quarantine and whose name is absent is restored with a no-replace rename. If the name is taken it is reported. `doctor` reports a stranded quarantine directory.
+
+  **Before deregistration**, Delphi re-checks every kept and quarantined file. If any file is retained, the deregistration rule of (c) applies as written.
+- **Order.** Delphi removes the plugin's manifest file first. If that manifest is kept (its digest differs, or it cannot be safely unlinked), Delphi checks for a file-preserving disable of the registration in the host table. If there is one, it runs it and continues with the other files. If there is not, **it stops**: no dependent file is removed, the kept files are listed, and the one manual command is printed. Delphi never leaves a registered tree with its manifest but without the files it depends on.
 - **Deregistration.** Delphi calls the host's own deregister command only when the host table records it as file-preserving, or when nothing was retained. Otherwise it leaves the registration, keeps every retained file, and prints the manual remedy (path, what was retained and the one command to run when the operator has dealt with it). Deregistration never deletes a retained file, and a failed deregistration leaves no files touched.
 - **No capability loss.** `connect --remove` still removes everything Delphi delivered that is unchanged. A file someone else changed is kept and named.
 
@@ -496,6 +518,11 @@ A cross-family read (ask t_0026, served by openai gpt-6.2-sol through Copilot, s
 - A retained file with a deregister command that is not file-preserving: the registration stays and no file is lost.
 - The manifest file removed first, and a crash after it.
 - The consent and shared-marketplace paths unchanged.
+- A writer that changes a file after the quarantine rename: the file is restored or kept.
+- A crash after the rename: recovery restores or reports it.
+- A kept manifest with no disable command: no dependent file is removed.
+- A kept manifest with a disable command: the rest is removed.
+- `doctor` reports a stranded quarantine.
 
 **(d) Skew notices.**
 
@@ -535,6 +562,6 @@ Spec 062's amendment A2 changes how `Server::new` finds its project in `mcp_host
 
 | Slice | Content | Hours |
 | :-- | :-- | --: |
-| S7 | `connect --update` (resumable, pending record, per-file payload store); v4 delivery manifest and interruption rules (+4), check-and-remove, confinement and deregistration (+4) | 20 |
+| S7 | `connect --update` (resumable, pending record, per-file payload store); v4 delivery manifest and interruption rules (+4), check-and-remove, confinement and deregistration (+4); v4.2 host-produced payload and the conflicts copy (+4), quarantine journal, recheck and recovery (+3), the manifest stop rule (+1) | 28 |
 | S8 | Skew notices, `doctor` | 4 |
-| **Total** | | **24** |
+| **Total** | | **32** |
