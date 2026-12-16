@@ -406,7 +406,7 @@ impl Engine {
                 match self.ask_resolution(&who, ApprovalTier::Red, "dispatch_agent", "dispatch_agent", &summary, &payload, None).await? {
                     Resolution::Approved { .. } => {
                         // P0-2(c): an objective the operator edited on the card replaces the one shown; it is their own words.
-                        let edited = self.broker.take_edit(&crate::approval::payload_blake3(&payload));
+                        let edited = self.broker.take_edit(&m.id, task_id, &crate::approval::payload_blake3(&payload));
                         if let Some(edited) = edited {
                             m.append(ev("dispatch.edited", json!({"role": ask.role, "shown": objective, "objective": edited}))).await?;
                             objective = edited;

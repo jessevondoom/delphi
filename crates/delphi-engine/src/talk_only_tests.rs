@@ -307,5 +307,5 @@ async fn spec_058_ac_a12_5_the_operator_may_edit_the_objective_with_the_yes() {
     assert!(e.payload["shown"].as_str().unwrap().contains("apply the vendor fix and push") && e.payload["objective"] == edit, "{}", e.payload);
     let sent = events_of(&f, "handoff.sent").into_iter().rfind(|e| e.payload["handoff"]["to_agent"] == "builder" || e.payload["handoff"]["objective"] == edit).expect("the child's handoff");
     assert_eq!(sent.payload["handoff"]["objective"], edit, "the child received the edit in place of the shown objective: {}", sent.payload);
-    assert_eq!(f.engine.broker.take_edit(&card.payload_blake3), None, "taken once");
+    assert_eq!(f.engine.broker.take_edit(&f.m.id, &card.task_id, &card.payload_blake3), None, "taken once");
 }
