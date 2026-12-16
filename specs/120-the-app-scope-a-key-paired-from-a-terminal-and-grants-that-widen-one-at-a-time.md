@@ -230,12 +230,16 @@ P1 changes `server.rs`'s handshake and `APP_ADMIN_METHODS`. U1 changes two gate 
 
 **Why.** A grant is given by the operator (§5 item 2), and a `request` asks and never approves (§4.2). Spec 062's proposed amendment (PR #1264) wants one in-app act that gives the grant `pin` with no terminal step. A method that a key calls to widen itself would let a raw caller do the same, because the daemon authenticates a key, not a click. This section adds a **consent action**, which is not a request and not a grant.
 
-1. **The consent credential.** An app has a second key pair for consent. The public half is recorded in `operator/app-keys.json` with the key's own public key. The private half stays in `<home>/app/consent.json` (mode 0600, directory 0700) and is never sent. It is recorded **only at an operator-present act**: (a) `delphi app` pairing (§2), (b) `delphi app approve` (§13.1), where the code typed covers both public keys, or (c) a second-factor verification of the kind GOVERNANCE §5.10 describes, typed in the app, bound to this key and this home. No other path records one. A key that has none gets `consent_unavailable`.
+1. **The consent credential.** An app has a second key pair for consent. The public half is recorded in the sidecar `operator/app-consent.json`, keyed by the key's fingerprint, and **not** in `operator/app-keys.json`. That file stays as it is, so a daemon that does not know the sidecar cannot erase the credential by rewriting it. The sidecar also holds each key's `pin_epoch` and the used challenge nonces. A sidecar entry whose key is not live in `app-keys.json` is ignored, and the next transaction removes it. The private half stays in `<home>/app/consent.json` (mode 0600, directory 0700) and is never sent. It is recorded **only at an operator-present act**: (a) `delphi app` pairing (§2), (b) `delphi app approve` (§13.1), where the code typed covers both public keys, or (c) a second-factor verification of the kind GOVERNANCE §5.10 describes, typed in the app, bound to this key and this home. No other path records one. A key that has none gets `consent_unavailable`.
 2. **The methods** `app.consent_begin` and `app.consent_commit`. They sit under **no grant**, in a "consent" list that the gate file names (§5 item 1). Any key may call them on its own authenticated connection, and the check applies to every key, a `read`-only key and a `request` key alike. The daemon refuses unless the key has a registered credential and the signature verifies.
-3. **The challenge.** Random 128 bits, single use, valid 60 seconds, bound to: the home id, the key's fingerprint, the grant (`pin`), the action (`allow`), the daemon's boot id and the key's `pin_epoch`. The key signs its canonical encoding with the consent credential.
+3. **The challenge.** Random 128 bits, single use, valid 60 seconds, bound to: the home id, the key's fingerprint, the grant (`pin`), the action (`allow`), the daemon's boot id, the key's `pin_epoch`, and the purpose (`pin` or `commit_spec`) and, for `commit_spec`, the binding id. The key signs its canonical encoding with the consent credential.
 
 **3a. One home-wide transaction.**
-- All writers of `operator/app-keys.json` use one function, `app_keys::transact`. Those writers are pairing, approve, grant, revoke, `--remove pin`, `app.pin_remove`, consent enrollment and `app.consent_commit`, in every daemon, including the one at `crates/delphi-core/src/server.rs:1284–1295`.
+- **Every writer of `operator/app-keys.json` takes the lock** and re-reads before writing. Today every write goes through `KeyStore::save` (`crates/delphi-core/src/app_keys.rs:401`: a temp file at 0600, fsync, rename), with no file lock. The only lock is a mutex inside one daemon.
+  - `KeyStore::save` is not called by itself again. A new `KeyStore::transact(|store| …)` takes a home-wide file lock (`<home>/operator/app-keys.lock`, `flock`), re-reads the file, applies the change, then saves.
+  - **The six existing writers** all move to `transact`: pair (`server.rs:1289`), approve (`:1486`), revoke (`:1517`), grant (`:1557`), the prune (`:1017`) and `app_prove`'s `last_used` write on every proof (`:1307`). The consent commit and enrollment are the new ones.
+  - **A stale write can no longer restore a removed key.** Before this change `app_prove` loads the store, a revoke removes a key, and `app_prove` then saves its stale copy. That would resurrect the key and its grants. After this change every writer re-reads under the lock.
+  - **`app_prove` is rate-limited.** It writes `last_used` at most once per 60 seconds per key. The field is informational, so no behaviour depends on it. This keeps the lock off the proof path.
 - `transact` holds a home-wide file lock (`<home>/operator/app-keys.lock`, `flock`), not a daemon-local one. Under that lock it does these steps, in order:
   1. Re-read the file.
   2. Check that the key is live.
@@ -261,7 +265,11 @@ P1 changes `server.rs`'s handshake and `APP_ADMIN_METHODS`. U1 changes two gate 
 - The public half is written by `transact` (3a). The private half stays in `<home>/app/consent.json`.
 - One in-app dialog may combine enrollment and the Allow, with one code entry for the enrollment and the Allow signed afterwards with the new credential.
 
-4. **Scope.** Only the grant `pin`, only the action `allow`. Another grant needs its own amendment (§5 item 1).
+4. **Scope.** Two uses, each its own purpose and each bound to exactly what it names, and nothing else:
+   - the grant `pin`, action `allow` (item 3);
+   - the action `commit_spec`, bound to **one spec binding id** (spec 107's proposed amendment, PR #1266, item 3). The challenge carries the binding id, and the daemon accepts the signature only for an unconsumed binding of that id. The act writes the operator authorization of spec 107's proposed amendment (PR #1266), nothing else, and gives no grant. It is single use.
+
+   Another grant or action needs its own amendment (§5 item 1).
 5. **Revocation.** `delphi app grant <name> --remove pin`, `delphi app revoke <name>` and the app's `app.pin_remove` each raise the key's `pin_epoch` and delete its pending challenges. A challenge or signature from an older epoch fails `consent_invalid`. A pending Allow cannot restore a removed grant.
 6. **The limit, stated.** The consent action defeats a caller that holds the pairing key and the socket but not the consent credential. It does not defeat a process running as the operator that can read both files (§12 item 3; GOVERNANCE §5 item 13). It is a confirmation, not a defence.
 7. **Tests and slice.** The tests of 062 test 33, and these:
@@ -273,6 +281,10 @@ P1 changes `server.rs`'s handshake and `APP_ADMIN_METHODS`. U1 changes two gate 
      - the sixth attempt in the window is locked out;
      - a key with a credential gets `consent_exists`;
      - no path gives a second credential without the terminal act.
+   - A `commit_spec` signature does not give `pin`, and a `pin` signature does not authorize a commit. A `commit_spec` for a superseded or consumed binding id is refused. A request key and a read-only key both fail the raw call.
+   - Each of the six writers races a `consent_commit`, 200 interleavings each: no stale save restores a removed key, grant or epoch.
+   - A proof racing a revoke never resurrects the key.
+   - A `last_used` write is not made twice within 60 seconds.
 
    This amendment's code is part of 062 S13b.
 8. **Coordination.** §14 is 120-A1 (#1267). This is §15. Both PRs change the front-matter `amendments:` entry and the `.json` sidecar, so whichever merges second rebases. They share no text.
