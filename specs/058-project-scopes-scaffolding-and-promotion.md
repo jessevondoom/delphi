@@ -1073,7 +1073,7 @@ E4-S11 builds on E3-S2's verified input path and does not build a second one.
    - **Immutability comes from the content, not from the path.** The executable the reader runs must be one the kernel holds unchangeable for the process's lifetime:
      - **Linux:** the executable is copied into a `memfd`, hashed, sealed (`F_SEAL_WRITE`, `F_SEAL_GROW`, `F_SEAL_SHRINK`, `F_SEAL_SEAL`) and started with `fexecve`. No process, of any user, can change a sealed `memfd`.
        - The reader runs with **no user namespace**, because a same-user process holds every capability inside one. Landlock denies writes outside the temporary home and execution of anything else.
-       - **A verified process-memory boundary.** A sealed binary does not protect a live process, so Delphi also needs one of the following, shown positively before any input is written:
+       - **A verified process-memory boundary.** A sealed binary does not protect a live process, so Delphi also needs item (i) below, including its items 1 (crash dumps), 4 (the exec invariant) and 5 (both pipe endpoints), shown positively before any input is written:
          - (i) **the reader is non-dumpable, and the kernel keeps it so for its whole lifetime.** The boundary is made by the kernel at launch, not by any later check. Delphi applies all of the following in the child **before `fexecve`**, and every one is inherited across `exec` and can't be undone by the reader:
            1. **Non-dumpable from the first instruction.** The sealed `memfd` is set execute-only (`fchmod 0111`) and started with `fexecve`. The kernel starts a process from an image it can't read with its dumpable flag set to `fs.suid_dumpable`. Delphi reads that setting, and `core_pattern`, positively at launch:
               - **`0`:** the reader is non-dumpable, and the kernel writes no core at all, whatever `core_pattern` names;
@@ -1102,6 +1102,7 @@ E4-S11 builds on E3-S2's verified input path and does not build a second one.
 
            5. **Both ends of the pipes are protected.** The reader's stdin, stdout and stderr are pipes. Their other ends belong to the daemon, which also holds the input in memory. So:
               - **The daemon is non-dumpable.** On Linux, it calls `prctl(PR_SET_DUMPABLE, 0)` at start, before it reads any configuration, connector or input. On macOS, it calls `ptrace(PT_DENY_ATTACH)` and sets `RLIMIT_CORE` to 0. It stays so for its whole life. A daemon whose own signature carries `get-task-allow` (macOS), or whose `/proc/self` isn't owned by root after the call (Linux), turns off the validated reader for its life.
+                - *Already built:* `delphi_sandbox::harden_self()`, called at daemon start before any credential is read (`crates/delphi-engine/src/core_main.rs:31`), sets `RLIMIT_CORE` to 0 and, on Linux, `PR_SET_DUMPABLE` to 0. On macOS it calls `PT_DENY_ATTACH` in release builds only. The new work is the macOS debug-build case and `DELPHI_DEBUGGABLE`.
               - **Only two processes ever hold the ends:** the daemon, and the reader with its forks (which inherit non-dumpability, the filter and the Landlock domain). The daemon creates the pipes with `O_CLOEXEC`, never passes them by `SCM_RIGHTS`, and closes every other descriptor in the child (`close_range`) before `fexecve`. So no other child of the daemon (a git call, another span) inherits one.
               - **`DELPHI_DEBUGGABLE=1`** (or `delphi daemon --debuggable`) leaves the daemon dumpable. The validated reader is then off for that daemon's life: the "context used" line and `doctor` say "reader off: daemon debuggable". Nothing else changes.
 
@@ -1120,7 +1121,7 @@ E4-S11 builds on E3-S2's verified input path and does not build a second one.
            - An inconclusive result means item (i) is not established, and the harness is ineligible (item 5).
            - **Any failed or inconclusive check** means no input is written to the reader, and the reader is killed.
 
-           The checks run before the first input only. A one-turn reader gets no later write, so the guarantee can't rest on later checks; it rests on items 1 to 4. Or:
+           The checks run before the first input only. A one-turn reader gets no later write, so the guarantee can't rest on later checks; it rests on items 1 to 4.
          - **Yama never replaces item (i).** `ptrace_scope` gates only attach-mode access, while `/proc/<pid>/fd` and `environ` use a read-mode check, so a dumpable reader's pipes would stay open to a same-user process at any setting.
            - **A dumpable reader is never served.**
            - `kernel.yama.ptrace_scope` ≥ 2, read at launch, is accepted only as the reason why the attach half of the control check below can't be run.
@@ -1229,7 +1230,7 @@ E4-S11 builds on E3-S2's verified input path and does not build a second one.
       - an `exec` of `/proc/self/exe`.
 
       Each is refused, except the last, which either fails or runs the measured image and leaves the reader non-dumpable. After each attempt, an ancestor, the daemon and a sibling all still fail to attach, to open `/proc/<pid>/mem`, `environ` or `fd/0`, and to make a `process_vm_readv`. No core file is written on `SIGSEGV`.
-    - **The control:** with a control child that Delphi can read, the reader's check denial is accepted. With Delphi's own access to the control made to fail, the result is inconclusive, and the reader gets no input (at `ptrace_scope` 1) or is served by branch (ii) (at 2).
+    - **The control:** with a control child that Delphi can read, the reader's check denial is accepted. With Delphi's own access to the control made to fail, the result is inconclusive, and the reader gets no input. At `ptrace_scope` 2, the control test of both access modes above applies.
     - A reader whose `/proc/<pid>` is owned by `root` but whose `status` lacks `NoNewPrivs: 1` or `Seccomp: 2` gets no input.
     - Only a fault fixture can make the image readable at launch, which leaves the reader dumpable. The check catches it, and the reader gets no input.
     - macOS: a binary with `get-task-allow`, or SIP disabled, makes the harness ineligible.
