@@ -262,55 +262,55 @@
     },
     {
       "level": 3,
-      "line": 835,
+      "line": 851,
       "number": "12.3",
       "title": "The writer's reach"
     },
     {
       "level": 3,
-      "line": 856,
+      "line": 872,
       "number": "12.4",
       "title": "The orchestrator"
     },
     {
       "level": 3,
-      "line": 864,
+      "line": 880,
       "number": "12.5",
       "title": "`route`: duty defaults and where the ranking reads (amends §8.2 item 8)"
     },
     {
       "level": 3,
-      "line": 912,
+      "line": 928,
       "number": "12.6",
       "title": "Edits this authorizes"
     },
     {
       "level": 3,
-      "line": 972,
+      "line": 988,
       "number": "12.7",
       "title": "Acceptance criteria"
     },
     {
       "level": 3,
-      "line": 999,
+      "line": 1015,
       "number": null,
       "title": "12.7a Acceptance criteria added"
     },
     {
       "level": 3,
-      "line": 1033,
+      "line": 1049,
       "number": "12.8",
       "title": "Slices"
     },
     {
       "level": 3,
-      "line": 1049,
+      "line": 1067,
       "number": "12.9",
       "title": "Authority"
     },
     {
       "level": 3,
-      "line": 1053,
+      "line": 1071,
       "number": "12.10",
       "title": "Retired role on the roster (follow-through of 001-A5)"
     }
@@ -318,7 +318,7 @@
   "schema_version": 1,
   "source": {
     "path": "specs/107-a-briefing-behind-the-orchestrator-mention-one-call-that-reads-the-task.md",
-    "sha256": "5c9acb60aca200c45d51d8607fabc41f15744bfdaa8852e56d0f56cace8b04ea"
+    "sha256": "6ccb3a3cd313cbecbda807c0ac983cc8689a81dc3666c3ff11312058b5344aa7"
   },
   "source_status_at_hash": {
     "line": {
@@ -331,7 +331,7 @@
       },
       "text": "status: approved   # by the operator, 2026-11-13, in a host session (\"approve all your plans and suggestions and go\"). The approval was given to the plan this spec carries out (workstream 3: route the orchestrator mention to `request_help`, make `consult_orchestrator` read the task, fix the skill text) BEFORE this text was written; the operator has not read the text. Section 8 (2026-11-16) is an amendment written from the operator's words of that day; it takes effect when the operator merges its pull request."
     },
-    "sha256": "5c9acb60aca200c45d51d8607fabc41f15744bfdaa8852e56d0f56cace8b04ea",
+    "sha256": "6ccb3a3cd313cbecbda807c0ac983cc8689a81dc3666c3ff11312058b5344aa7",
     "word": "approved"
   },
   "spec": {
