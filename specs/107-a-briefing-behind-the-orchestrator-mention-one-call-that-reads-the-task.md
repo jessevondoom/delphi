@@ -759,7 +759,7 @@ Two cross-family red-team reads of the draft (PR #1154, head `e4309e3d`), 2026-1
 
 ## 12. Amendment 107-A4 (APPROVED): who writes what, and a role, not a generic subagent, takes the common case
 
-**Status: approved** by the operator on 2026-12-16 (PR #1266, at `3317313b`), in their words: "approve specs 062-A2 (#1264), 120-A2 (#1270), 107-A4 (#1266), 006-A7 (#1265), 120-A1 (#1267), 074-A1 (#1268), 138b-A9 (#1271), 149 §10 (#1276), 058 E3 (#1260), 020-A1 (#1272) and 126-A2 (#1273)". Recorded by the orchestrator in the host session that holds the operator's turn (`specs/135` §20.3), after the cross-family `red-team` read (gpt-6.2-sol) of this head cleared it.
+**Status: approved** by the operator on 2026-12-16 (PR #1266, at `3317313b`), in their words: "approve specs … 107-A4 (#1266), …" (one line that approved eleven amendments at once; the rest of it names the others). Recorded by the orchestrator in the host session that holds the operator's turn (`specs/135` §20.3), after the cross-family `red-team` read (gpt-6.2-sol) of this head cleared it.
 
 **Why here.** 107 §8 makes a named role answer. §10.2 keeps the orchestrator from building. Neither says who does a task nobody named. The word "scribe" has been used for committing spec text, but no manifest gives anyone that duty.
 
