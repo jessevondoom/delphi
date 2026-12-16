@@ -178,7 +178,7 @@ Not verified, because it needs an organization-managed account: the behavior of 
 
 ## 11. Amendment 020-A1 (APPROVED): the launch refusal for a tainted span narrows to carriers whose hook is proven; what "proven" covers; taint is published before bytes return; permission is valid only at the start of its effect, and only where that is validated (2026-12-15)
 
-**Status: approved** by the operator on 2026-12-16 (PR #1272, at `2b1401c0`), in their words: "approve specs 062-A2 (#1264), 120-A2 (#1270), 107-A4 (#1266), 006-A7 (#1265), 120-A1 (#1267), 074-A1 (#1268), 138b-A9 (#1271), 149 §10 (#1276), 058 E3 (#1260), 020-A1 (#1272) and 126-A2 (#1273)". Recorded by the orchestrator in the host session that holds the operator's turn (`specs/135` §20.3), after the cross-family `red-team` read (gpt-6.2-sol) of this head cleared it. It carries out spec 058 §24.13 (erratum 058-A12-E2), rule 2, with spec 009 amendment A3 and spec 062 amendment A3 (both in #1260).
+**Status: approved** by the operator on 2026-12-16 (PR #1272, at `2b1401c0`), in their words: "approve specs … 020-A1 (#1272), …" (one line that approved eleven amendments at once; the rest of it names the others). Recorded by the orchestrator in the host session that holds the operator's turn (`specs/135` §20.3), after the cross-family `red-team` read (gpt-6.2-sol) of this head cleared it. It carries out spec 058 §24.13 (erratum 058-A12-E2), rule 2, with spec 009 amendment A3 and spec 062 amendment A3 (both in #1260).
 
 **What changes.** §5's list of what delegation does not change names "the launch refusal for a span tainted at L1 or lower". That item now reads:
 
