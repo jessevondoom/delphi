@@ -268,49 +268,49 @@
     },
     {
       "level": 3,
-      "line": 853,
+      "line": 856,
       "number": "12.4",
       "title": "The orchestrator"
     },
     {
       "level": 3,
-      "line": 861,
+      "line": 864,
       "number": "12.5",
       "title": "`route`: duty defaults and where the ranking reads (amends §8.2 item 8)"
     },
     {
       "level": 3,
-      "line": 909,
+      "line": 912,
       "number": "12.6",
       "title": "Edits this authorizes"
     },
     {
       "level": 3,
-      "line": 968,
+      "line": 971,
       "number": "12.7",
       "title": "Acceptance criteria"
     },
     {
       "level": 3,
-      "line": 995,
+      "line": 998,
       "number": null,
       "title": "12.7a Acceptance criteria added"
     },
     {
       "level": 3,
-      "line": 1029,
+      "line": 1032,
       "number": "12.8",
       "title": "Slices"
     },
     {
       "level": 3,
-      "line": 1043,
+      "line": 1046,
       "number": "12.9",
       "title": "Authority"
     },
     {
       "level": 3,
-      "line": 1047,
+      "line": 1050,
       "number": "12.10",
       "title": "Retired role on the roster (follow-through of 001-A5)"
     }
@@ -318,7 +318,7 @@
   "schema_version": 1,
   "source": {
     "path": "specs/107-a-briefing-behind-the-orchestrator-mention-one-call-that-reads-the-task.md",
-    "sha256": "8fe16f22fdc92db0f5f88f07fbaae436b543734537228deb424ce363035a207e"
+    "sha256": "5deb5e08533398328654c2a123de95c4bae10f6ad5171736f0d6e7f3f0dd7c76"
   },
   "source_status_at_hash": {
     "line": {
@@ -331,7 +331,7 @@
       },
       "text": "status: approved   # by the operator, 2026-11-13, in a host session (\"approve all your plans and suggestions and go\"). The approval was given to the plan this spec carries out (workstream 3: route the orchestrator mention to `request_help`, make `consult_orchestrator` read the task, fix the skill text) BEFORE this text was written; the operator has not read the text. Section 8 (2026-11-16) is an amendment written from the operator's words of that day; it takes effect when the operator merges its pull request."
     },
-    "sha256": "8fe16f22fdc92db0f5f88f07fbaae436b543734537228deb424ce363035a207e",
+    "sha256": "5deb5e08533398328654c2a123de95c4bae10f6ad5171736f0d6e7f3f0dd7c76",
     "word": "approved"
   },
   "spec": {
