@@ -107,42 +107,48 @@
     {
       "level": 3,
       "line": 210,
+      "number": "10.4.1",
+      "title": "The host session stamp (slice S3)"
+    },
+    {
+      "level": 3,
+      "line": 226,
       "number": "10.5",
       "title": "Limits in both units"
     },
     {
       "level": 3,
-      "line": 218,
+      "line": 234,
       "number": "10.6",
       "title": "Authority and privacy"
     },
     {
       "level": 3,
-      "line": 233,
+      "line": 249,
       "number": "10.7",
       "title": "Surfaces (code tools)"
     },
     {
       "level": 3,
-      "line": 240,
+      "line": 256,
       "number": "10.8",
       "title": "Slices"
     },
     {
       "level": 3,
-      "line": 252,
+      "line": 269,
       "number": "10.9",
       "title": "Acceptance criteria"
     },
     {
       "level": 3,
-      "line": 269,
+      "line": 292,
       "number": "10.10",
       "title": "Decisions (chosen under the standing words: lower friction, higher capability)"
     },
     {
       "level": 3,
-      "line": 284,
+      "line": 310,
       "number": "10.11",
       "title": "Unverified"
     }
@@ -150,7 +156,7 @@
   "schema_version": 1,
   "source": {
     "path": "specs/149-live-quota-meters-for-every-carrier-and-routing-that-reads-them.md",
-    "sha256": "b589f3818ccc35464f817a13f99f6fbc5e645db36878ec6f42eb893d5ae76b09"
+    "sha256": "79e6eb7a5bb3f9bfaf8eb3da1835fb56eb884d47778c22bddbef99a8008a87d1"
   },
   "source_status_at_hash": {
     "line": {
@@ -163,7 +169,7 @@
       },
       "text": "status: approved"
     },
-    "sha256": "b589f3818ccc35464f817a13f99f6fbc5e645db36878ec6f42eb893d5ae76b09",
+    "sha256": "79e6eb7a5bb3f9bfaf8eb3da1835fb56eb884d47778c22bddbef99a8008a87d1",
     "word": "approved"
   },
   "spec": {
