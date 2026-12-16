@@ -237,7 +237,7 @@ P1 changes `server.rs`'s handshake and `APP_ADMIN_METHODS`. U1 changes two gate 
 **3a. One home-wide transaction.**
 - **Every writer of `operator/app-keys.json` takes the lock** and re-reads before writing. Today every write goes through `KeyStore::save` (`crates/delphi-core/src/app_keys.rs:401`: a temp file at 0600, fsync, rename), with no file lock. The only lock is a mutex inside one daemon.
   - `KeyStore::save` is not called by itself again. A new `KeyStore::transact(|store| …)` takes a home-wide file lock (`<home>/operator/app-keys.lock`, `flock`), re-reads the file, applies the change, then saves.
-  - **`KeyStore::transact` is the only way to change the key store.** The writers that use it are: pair (`server.rs:1289`), approve (`:1486`), revoke (`:1517`), grant (`:1557`, which also serves `delphi app grant <name> --remove pin`), the prune (`:1017`), `app_prove`'s `last_used` write (`:1307`), `app.pin_remove`, consent enrollment and `app.consent_commit`.
+  - **`KeyStore::transact` is the only way to change the key store.** The writers that use it are: pair (`server.rs:1289`), approve (`:1486`), revoke (`:1517`), `delphi app grant` (including `--remove pin`, `:1557`), the prune (`:1017`), `app_prove`'s `last_used` write (`:1307`), `app.pin_remove`, consent enrollment and `app.consent_commit`.
   - **A stale write can no longer restore a removed key.** Before this change `app_prove` loads the store, a revoke removes a key, and `app_prove` then saves its stale copy. That would resurrect the key and its grants. After this change every writer re-reads under the lock.
   - **`app_prove` is rate-limited.** It writes `last_used` at most once per 60 seconds per key. The field is informational, so no behaviour depends on it. This keeps the lock off the proof path.
 - `KeyStore::transact` holds a home-wide file lock (`<home>/operator/app-keys.lock`, `flock`), not a daemon-local one. Under that lock it does these steps, in order:
@@ -248,10 +248,15 @@ P1 changes `server.rs`'s handshake and `APP_ADMIN_METHODS`. U1 changes two gate 
   5. Mark the challenge nonce used, in the same write.
   6. Apply the grant.
   7. Write `app.consent` and `app.granted`.
-  8. Replace the file atomically.
+  8. Commit through the journal of the next bullet: write the `intent` record holding the full new contents of both files, replace the sidecar, replace `app-keys.json`, then mark the journal `done`. Success is returned only after `done`.
 - A failure in 2 to 4 returns `consent_invalid` (revoked, stale epoch) or `consent_stale` (the entry changed). Nothing is written.
 - **Consent runs only when every writer honors the lock.**
-  - Each daemon of the home reports `lock_capability: 2` in its `app.hello` and `doctor` output. The daemon enumerates the home's running workspace daemons and asks each. If any live daemon does not report the capability, `app.consent_begin`, `app.consent_commit` and enrollment return `consent_unavailable`, and `doctor` names the workspace to restart.
+  - Each daemon of the home reports `lock_capability: 2` in its `app.hello` and `doctor` output. The daemon calls `workspaces::discover` (`workspaces.rs:250`: presence files, then sockets, then a `hello` with a 2-second timeout) and requires every daemon found to report `lock_capability: 2`. If any live daemon does not report the capability, `app.consent_begin`, `app.consent_commit` and enrollment return `consent_unavailable`, and `doctor` names the workspace to restart. These count as **not capable**, and consent returns `consent_unavailable`:
+    - a scan that was cut short;
+    - a socket with no presence file (a daemon from before spec 130);
+    - a probe that went unanswered.
+
+    `doctor` names the workspace or socket concerned, and the check runs again, under the lock, just before the commit.
   - The app then shows the terminal text of D4 for that key. The Allow returns on its own once the daemon is restarted.
   - `transact` rechecks the set of live daemons under the lock, immediately before it commits.
   - **The limit is stated.** A legacy daemon that starts in the window between that check and the commit can still write a stale snapshot. A legacy daemon never reaches the lock, so nothing here stops it.
@@ -284,7 +289,7 @@ P1 changes `server.rs`'s handshake and `APP_ADMIN_METHODS`. U1 changes two gate 
 6. **The limit, stated.** The consent action defeats a caller that holds the pairing key and the socket but not the consent credential. It does not defeat a process running as the operator that can read both files (§12 item 3; GOVERNANCE §5 item 13). It is a confirmation, not a defence.
 7. **Tests and slice.** The tests of 062 test 33, and these:
    - **Race.** On two daemons sharing a home, remove the key (or `pin`) on daemon B while daemon A commits a pending Allow. Run 200 interleavings. After each run the grant is never present for a removed key, and the nonce is used at most once.
-   - **Mixed version.** An old-style rewrite of `app-keys.json` that drops or changes an entry makes a pending Allow fail `consent_stale`. It does not erase the sidecar.
+   - **Mixed version.** With a running daemon that does not report `lock_capability` (an older build, a socket without a presence file, or an unanswered probe), `consent_begin`, `consent_commit` and enrollment return `consent_unavailable` and write nothing. After that daemon is restarted on a capable build, the same flow succeeds. Separately, a key entry changed outside the consent flow between `consent_begin` and `consent_commit` makes the commit fail `consent_stale`, through the digest of step 4. The sidecar is never erased by either case.
    - **Enrollment, tested separately from pairing:**
      - correct code → one credential for exactly this key and home;
      - wrong code, an expired challenge, a replayed one and a challenge for another key are each refused;
@@ -299,6 +304,7 @@ P1 changes `server.rs`'s handshake and `APP_ADMIN_METHODS`. U1 changes two gate 
    - **Crash between the replacements.** Inject a crash after the journal, after the sidecar, after the keys file, and after `done`. After a restart the state is entirely old (only if the crash was before step 1 finished) or entirely new. The nonce is used at most once, `pin_epoch` matches the grant, and no pending Allow can restore a removed grant.
    - **Success reporting.** An injected crash before `done` never returns success to the app, and the next `transact` rolls forward.
    - Change only the correction choice in an otherwise valid challenge: the signature is invalid. A binding that is superseded between `consent_begin` and `consent_commit` is refused `superseded`. With the flag off, `commit_spec` is refused.
+   - A cut scan, a socket without a presence file and an unanswered probe are each `consent_unavailable`.
 
    This amendment's code is part of 062 S13b.
 8. **Coordination.** §14 is 120-A1 (#1267). This is §15. Both PRs change the front-matter `amendments:` entry and the `.json` sidecar, so whichever merges second rebases. They share no text.
