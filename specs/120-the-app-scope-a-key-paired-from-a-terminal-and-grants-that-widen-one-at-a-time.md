@@ -230,7 +230,7 @@ P1 changes `server.rs`'s handshake and `APP_ADMIN_METHODS`. U1 changes two gate 
 
 **Why.** A grant is given by the operator (§5 item 2), and a `request` asks and never approves (§4.2). Spec 062's proposed amendment (PR #1264) wants one in-app act that gives the grant `pin` with no terminal step. A method that a key calls to widen itself would let a raw caller do the same, because the daemon authenticates a key, not a click. This section adds a **consent action**, which is not a request and not a grant.
 
-1. **The consent credential.** An app has a second key pair for consent. The public half is recorded in the sidecar `operator/app-consent.json`, keyed by the key's fingerprint, and **not** in `operator/app-keys.json`. That file stays as it is, so a daemon that does not know the sidecar cannot erase the credential by rewriting it. The sidecar also holds each key's `pin_epoch` and the used challenge nonces. A sidecar entry whose key is not live in `app-keys.json` is ignored, and the next transaction removes it. The private half stays in `<home>/app/consent.json` (mode 0600, directory 0700) and is never sent. It is recorded **only at an operator-present act**: (a) `delphi app` pairing (§2), (b) `delphi app approve` (§13.1), where the code typed covers both public keys, or (c) a second-factor verification of the kind GOVERNANCE §5.10 describes, typed in the app, bound to this key and this home. No other path records one. A key that has none gets `consent_unavailable`.
+1. **The consent credential.** An app has a second key pair for consent. The public half is recorded in the key's own entry in `operator/app-keys.v2.json`, with the key's `pin_epoch` and the used challenge nonces (§15 item 3a). The private half stays in `<home>/app/consent.json` (mode 0600, directory 0700) and is never sent. It is recorded **only at an operator-present act**: (a) `delphi app` pairing (§2), (b) `delphi app approve` (§13.1), where the code typed covers both public keys, or (c) a second-factor verification of the kind GOVERNANCE §5.10 describes, typed in the app, bound to this key and this home. No other path records one. A key that has none gets `consent_unavailable`.
 2. **The methods** `app.consent_begin` and `app.consent_commit`. They sit under **no grant**, in a "consent" list that the gate file names (§5 item 1). Any key may call them on its own authenticated connection, and the check applies to every key, a `read`-only key and a `request` key alike. The daemon refuses unless the key has a registered credential and the signature verifies.
 3. **The challenge.** Random 128 bits, single use, valid 60 seconds, bound to: the home id, the key's fingerprint, the grant (`pin`), the action (`allow`), the daemon's boot id, the key's `pin_epoch`, and the purpose (`pin` or `commit_spec`) and, for `commit_spec`, the binding id. The key signs its canonical encoding with the consent credential.
 
@@ -248,7 +248,7 @@ P1 changes `server.rs`'s handshake and `APP_ADMIN_METHODS`. U1 changes two gate 
   5. Mark the challenge nonce used, in the same write.
   6. Apply the grant.
   7. Write `app.consent` and `app.granted`.
-  8. Commit through the journal of the next bullet: write the `intent` record holding the full new contents of both files, replace the sidecar, replace `app-keys.json`, then mark the journal `done`. Success is returned only after `done`.
+  8. Commit as one atomic replacement (the bullet "A commit is one atomic replacement" below). Success is returned only after the rename and directory fsync.
 - A failure in 2 to 4 returns `consent_invalid` (revoked, stale epoch) or `consent_stale` (the entry changed). Nothing is written.
 - **Consent runs only when every writer honors the lock.**
   - Each daemon of the home reports `lock_capability: 2` in its `app.hello` and `doctor` output. The daemon calls `workspaces::discover` (`workspaces.rs:250`: presence files, then sockets, then a `hello` with a 2-second timeout) and requires every daemon found to report `lock_capability: 2`. If any live daemon does not report the capability, `app.consent_begin`, `app.consent_commit` and enrollment return `consent_unavailable`, and `doctor` names the workspace to restart. These count as **not capable**, and consent returns `consent_unavailable`:
@@ -260,13 +260,15 @@ P1 changes `server.rs`'s handshake and `APP_ADMIN_METHODS`. U1 changes two gate 
   - The app then shows the terminal text of D4 for that key. The Allow returns on its own once the daemon is restarted.
   - `transact` rechecks the set of live daemons under the lock, immediately before it commits.
   - **The limit is stated.** A legacy daemon that starts in the window between that check and the commit can still write a stale snapshot. A legacy daemon never reaches the lock, so nothing here stops it.
-- **The commit is durable and recoverable.** `KeyStore::transact` does not rely on two separate replacements.
-  1. It writes a **journal record** `operator/app-keys.journal` holding the full new contents of both files, the challenge nonce and `pin_epoch`. It fsyncs the file and the directory.
-  2. It replaces the sidecar, then replaces `app-keys.json`.
-  3. It marks the journal `done` and fsyncs.
-
-  Every `transact` starts by recovering under the lock: a journal with `intent` and no `done` is **rolled forward** from its stored contents, idempotently. The grant, the epoch and the nonce therefore commit together or not at all. **Success is reported to the caller only after step 3.** A crash before step 1 completes leaves the old state. A crash after it leaves the new state.
-- **`KeyStore::save` becomes private.** No caller outside `transact` can write the files (the test below enforces it).
+- **The store moves to a fence a legacy writer cannot cross.**
+  - **Migration.** When `workspaces::discover` (§3a gate) finds every daemon capable, one daemon takes the home lock and migrates once. It writes `operator/app-keys.v2.json` (the keys, grants and consent data), fsyncs it, replaces `operator/app-keys.json` with an **empty valid store** plus a `migrated_to` field, and fsyncs the directory.
+  - **A crash between the two writes** is recovered at the next `transact`: if the v2 file exists the store counts as migrated and the stub is written again.
+  - **Legacy daemons.** One that starts after the migration, including after a rollback, reads an empty store, so no app authenticates through it. It can write only the old path, which no new daemon reads, so it cannot erase or restore a key, grant or epoch. A new daemon's `doctor` names it when a write to the old path is seen.
+  - **Until the migration happens** (a legacy daemon is running) nothing changes and consent stays off, as today.
+- **A commit is one atomic replacement.** `KeyStore::transact` takes the home lock, reads `app-keys.v2.json`, applies the change (grant, epoch, nonce, entry), writes a temp file, fsyncs it, renames it over the v2 file and fsyncs the directory. Success is returned only after that. Readers read the one file, so they never see a split snapshot.
+- **Audit is published after the commit.** The same replacement carries a `pending_audit` entry with a transaction id (`app.granted`, `app.consent`, and every other success audit of the transaction). After the commit the daemon publishes the entry and removes it in a second `transact`. The audit log drops a record whose transaction id it already holds, so publishing is idempotent.
+- **Recovery runs before the first authority check.** A daemon recovers under the home lock before serving any app authority check after a start: it finishes a missing stub and publishes any `pending_audit`. This needs no new write when there is nothing pending.
+- **`KeyStore::save` is private.** Nothing outside `transact` writes the v2 file.
 
 **3b. First enrollment of an older key's credential** (the key has no consent credential).
 - A new method pair, `app.consent_enroll_begin` and `app.consent_enroll_commit`, sits in the consent list and under no grant.
@@ -289,7 +291,7 @@ P1 changes `server.rs`'s handshake and `APP_ADMIN_METHODS`. U1 changes two gate 
 6. **The limit, stated.** The consent action defeats a caller that holds the pairing key and the socket but not the consent credential. It does not defeat a process running as the operator that can read both files (§12 item 3; GOVERNANCE §5 item 13). It is a confirmation, not a defence.
 7. **Tests and slice.** The tests of 062 test 33, and these:
    - **Race.** On two daemons sharing a home, remove the key (or `pin`) on daemon B while daemon A commits a pending Allow. Run 200 interleavings. After each run the grant is never present for a removed key, and the nonce is used at most once.
-   - **Mixed version.** With a running daemon that does not report `lock_capability` (an older build, a socket without a presence file, or an unanswered probe), `consent_begin`, `consent_commit` and enrollment return `consent_unavailable` and write nothing. After that daemon is restarted on a capable build, the same flow succeeds. Separately, a key entry changed outside the consent flow between `consent_begin` and `consent_commit` makes the commit fail `consent_stale`, through the digest of step 4. The sidecar is never erased by either case.
+   - **Mixed version.** With a running daemon that does not report `lock_capability` (an older build, a socket without a presence file, or an unanswered probe), `consent_begin`, `consent_commit` and enrollment return `consent_unavailable` and write nothing. After that daemon is restarted on a capable build, the same flow succeeds. Separately, a key entry changed outside the consent flow between `consent_begin` and `consent_commit` makes the commit fail `consent_stale`, through the digest of step 4.
    - **Enrollment, tested separately from pairing:**
      - correct code → one credential for exactly this key and home;
      - wrong code, an expired challenge, a replayed one and a challenge for another key are each refused;
@@ -301,8 +303,12 @@ P1 changes `server.rs`'s handshake and `APP_ADMIN_METHODS`. U1 changes two gate 
    - A proof racing a revoke never resurrects the key.
    - A `last_used` write is not made twice within 60 seconds.
    - **Delayed legacy write.** With a registered daemon that does not report `lock_capability`, consent returns `consent_unavailable` and writes nothing. After the daemon reports the capability, the same flow succeeds. A delayed stale `save` by a capable daemon outside `transact` cannot be written, because `save` is private. The test greps for a direct call.
-   - **Crash between the replacements.** Inject a crash after the journal, after the sidecar, after the keys file, and after `done`. After a restart the state is entirely old (only if the crash was before step 1 finished) or entirely new. The nonce is used at most once, `pin_epoch` matches the grant, and no pending Allow can restore a removed grant.
-   - **Success reporting.** An injected crash before `done` never returns success to the app, and the next `transact` rolls forward.
+   - **Legacy start after a successful scan.** After the migration, start a legacy build from `main`: it sees an empty store and no app authenticates through it. Its writes to the old path change nothing in the v2 file. Repeat with a pending `pending_audit` entry: the new daemon publishes it once on its first call.
+   - **Crash points.** Inject a crash before the temp file, after the temp file, after the rename, and after the directory fsync. A restart shows the whole old state or the whole new state. The nonce is used at most once, and no pending Allow restores a removed grant.
+   - **First call after a crash.** After a crash with no write since, the first `pin` call reads one consistent file, and `pending_audit` is published exactly once.
+   - **Migration crash.** A crash between the v2 write and the stub write recovers with the keys intact, and no key is lost or duplicated.
+   - **Success reporting.** No path reports success before the rename and directory fsync.
+   - **Audit.** No `app.granted` appears before the commit, and a replay publishes it once.
    - Change only the correction choice in an otherwise valid challenge: the signature is invalid. A binding that is superseded between `consent_begin` and `consent_commit` is refused `superseded`. With the flag off, `commit_spec` is refused.
    - A cut scan, a socket without a presence file and an unanswered probe are each `consent_unavailable`.
 
@@ -311,8 +317,22 @@ P1 changes `server.rs`'s handshake and `APP_ADMIN_METHODS`. U1 changes two gate 
 
 **Decisions taken by the `architect` (v3.5), under the operator's standing words of 2026-12-16:** "choose the lower friction / higher capability options for any outstanding choices". No `approved_by` is written.
 
-1. **Consent waits for every daemon, with no file-format change.**
+1. *(Superseded by v3.6 decision 1.)* **Consent waits for every daemon, with no file-format change.**
    - A format change could make an old daemon lose keys, which is worse than waiting.
    - The cost is that the in-app Allow shows the terminal text until each older daemon is restarted. That is friction only during the upgrade.
-2. **A write-ahead journal that rolls forward**, not a single combined file. This keeps the sidecar and makes a crash recoverable.
+2. *(Superseded by v3.6 decision 2.)* **A write-ahead journal that rolls forward**, not a single combined file. This keeps the sidecar and makes a crash recoverable.
 3. **`commit_spec` is gated on the build flag and the charter text**, not on a manual switch.
+
+**Decisions taken by the `architect` (v3.6), under the operator's standing words of 2026-12-16:** "choose the lower friction / higher capability options for any outstanding choices". No `approved_by` is written.
+
+1. **The fence is a storage move, not a scan.**
+   - A scan only observes. A durable fence has to be one that legacy writers cannot write past.
+   - The store moves to a new file, `operator/app-keys.v2.json`. The old `app-keys.json` becomes an empty, valid store.
+   - A legacy daemon that starts later (or after a rollback) finds no keys there and fails safe. It writes only the old path, which nothing reads, so nothing real can be lost.
+   - I rejected "keep consent disabled until the home can enforce a fence", because that state never improves.
+2. **One file replaces the journal and the sidecar.**
+   - The v2 file holds the keys, grants, consent credentials, epochs and used nonces. One temp-fsync-rename plus a directory fsync is crash-atomic, so there is no split snapshot for readers.
+   - The journal of v3.5 is dropped.
+3. **Audit records ride in the same file** as pending entries and are published idempotently after the commit.
+
+**Rollback cost, for the operator.** A rollback to an older build after the move shows empty apps until the build is upgraded again. That is a downgrade the operator chose, and no data is lost.
