@@ -1121,13 +1121,13 @@ E4-S11 builds on E3-S2's verified input path and does not build a second one.
            - An inconclusive result means item (i) is not established, and the harness is ineligible (item 5).
            - **Any failed or inconclusive check** means no input is written to the reader, and the reader is killed.
 
-           The checks run before the first input only. A one-turn reader gets no later write, so the guarantee can't rest on later checks; it rests on items 1 to 4.
+           The checks run before the first input only. A one-turn reader gets no later write, so the guarantee can't rest on later checks; it rests on items 1 to 5.
          - **Yama never replaces item (i).** `ptrace_scope` gates only attach-mode access, while `/proc/<pid>/fd` and `environ` use a read-mode check, so a dumpable reader's pipes would stay open to a same-user process at any setting.
            - **A dumpable reader is never served.**
            - `kernel.yama.ptrace_scope` ≥ 2, read at launch, is accepted only as the reason why the attach half of the control check below can't be run.
            - `doctor` never asks for it.
 
-         If item (i), together with items H-6b to H-6d (both endpoints, crash dumps, the exec invariant), can't be shown, the harness is **ineligible** for below-threshold input (item 5).
+         If item (i), together with items 1, 4 and 5 of item (i) (crash dumps, the exec invariant, both pipe endpoints), can't be shown, the harness is **ineligible** for below-threshold input (item 5).
      - **macOS:** the installed executable runs in place only when Delphi verifies, before launch, that it is code-signed by Anthropic's team ID with the hardened runtime and library validation. The kernel then checks every page against the signature and kills the process on a mismatch, `DYLD_*` is ignored, and `task_for_pid` is refused to other processes. Delphi checks this positively before launch: System Integrity Protection is enabled, and the signature carries no `get-task-allow` entitlement. If either check fails, the harness is ineligible (item 5).
        - The sandbox profile of v5 (no `file-write*` outside the temporary home, no `process-exec` of anything else, no reads of the home outside it) still applies.
      - **The install must be self-contained.** If the install loads code from files at run time (an npm install: `node` plus script files), no file it loads can be sealed this way. Isolation is then **unavailable** (item 5), on both systems.
