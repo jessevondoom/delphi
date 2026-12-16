@@ -522,7 +522,7 @@
   "schema_version": 1,
   "source": {
     "path": "specs/138b-the-app-control-plane-cut-2-parity-with-the-console-research-cards-and-hardening.md",
-    "sha256": "5a423ee484771952715697a5119df8292aaebe9dd965b8a68c143e06d9782091"
+    "sha256": "a63c999e791a7e41f81de2d48d48de1b5ffb5431e00b7120e613f15e4a601470"
   },
   "source_status_at_hash": {
     "line": {
@@ -535,7 +535,7 @@
       },
       "text": "status: approved"
     },
-    "sha256": "5a423ee484771952715697a5119df8292aaebe9dd965b8a68c143e06d9782091",
+    "sha256": "a63c999e791a7e41f81de2d48d48de1b5ffb5431e00b7120e613f15e4a601470",
     "word": "approved"
   },
   "spec": {

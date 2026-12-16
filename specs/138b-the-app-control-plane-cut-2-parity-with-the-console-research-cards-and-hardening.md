@@ -1289,7 +1289,7 @@ A row shows its projected value. "Set at a terminal" is removed wherever an edit
   - refuse `ratify_busy`, naming the journal, while `local/relink.journal.json` exists;
   - read the file fresh under the locks, and check the binding base (its live bytes included) and the transition;
   - **commit as one unit**, with the locks held throughout:
-    1. **Publish the journal durably.** Write `local/ratify.commit.json.tmp` exclusively, mode 0600, fsync it, and rename it to `local/ratify.commit.json` without replacing an existing file (`renameat2(RENAME_NOREPLACE)` on Linux, `renamex_np(RENAME_EXCL)` on macOS). A journal that is visible is therefore always complete. It holds each target file's path, its bytes before the change (or "absent"), and the BLAKE3 of its bytes after the change (or "absent"). Fsync the file, then fsync `local/`. Nothing else is written until both have returned. The daemon never serves this file.
+    1. **Publish the journal durably.** Write `local/ratify.commit.json.tmp` exclusively, mode 0600, holding each target file's path, its bytes before the change (or "absent"), and the BLAKE3 of its bytes after the change (or "absent"). Fsync it, rename it to `local/ratify.commit.json` without replacing an existing file (`renameat2(RENAME_NOREPLACE)` on Linux, `renamex_np(RENAME_EXCL)` on macOS), then fsync `local/`. A journal that is visible is therefore always complete. Nothing else is written until both fsyncs have returned. The daemon never serves this file.
     2. **Write the data.** Write `config.toml` through `registry_lock::write_config`, then the ratified copy and `ratified.lock` through `ratify::apply_locked`. Each goes to a temporary file in the same directory, which is fsynced, renamed over the target, and then its directory is fsynced.
     3. **Commit.** Remove the journal, then fsync `local/`. **This is the commit point.** `applied` is sent only after the directory fsync has returned.
        - **If the unlink succeeds but the fsync of `local/` fails**, the journal's removal is not durable: after a power loss the journal can reappear. The daemon goes through these steps in order, keeping the locks held:
@@ -1373,7 +1373,7 @@ A row shows its projected value. "Set at a terminal" is removed wherever an edit
     - a CLI `delphi bridge setup copilot`;
     - any other writer's write to `[bridge.copilot]` `probed` or `credential` (the writers in AC-45's audit table).
 
-    It advances **even when the value written equals the one already there**. A crash between the config write and recording its identity reads as a write by an unaware writer at the next check, which again only supersedes. The new value goes to a temporary file, which is fsynced, renamed, and then `local/` is fsynced. Advancing first fails safe: a crash between the two writes can only supersede a probe, never let a stale one commit. Because the counter lives on disk and every writer advances it, it works across processes, unlike a ticket held in memory.
+    It advances **even when the value written equals the one already there**. A crash between the config write and recording its identity reads as a write by an unaware writer at the next check, which again only supersedes. The new value goes to a temporary file, which is fsynced, renamed, and then `local/` is fsynced. The counter is advanced before the config write (step 2 before step 3), so this fails safe: a crash between the counter's write and the config write can only supersede a probe, never let a stale one commit. Because the counter lives on disk and every writer advances it, it works across processes, unlike a ticket held in memory.
   - **At commit**, under the locks and against a fresh read, the fingerprint is written only when all of the following hold:
     - the ticket is still current, and the probe generation read fresh under the locks equals the ticket's;
     - the current `config.toml` equals the recorded `config_identity`, so every write since acceptance was generation-aware. Otherwise the generation is advanced and the notice is `probe.superseded`. An unaware write is caught whether it happened last or was followed by an aware one, because the aware write's step 1 advances the generation first.
@@ -1627,7 +1627,7 @@ This records PR #1251 (slice R5-staged, open when this was written). It only nar
       - a retry in `commit_unsynced` whose files have been changed to "other": nothing is restored, and the doctor problem is `RatifyJournal`'s;
       - a republication whose rename fails: no journal is visible, and the next retry tries the fsync again, before anything else.
     - Through a recording filesystem shim, the commit's operations come in exactly this order:
-      1. create the journal, fsync it, fsync `local/`;
+      1. create `journal.tmp`, fsync it, rename it, fsync `local/`;
       2. for each file: write the temporary file, fsync, rename, fsync the directory;
       3. unlink the journal, fsync `local/`;
       4. the reply.
@@ -1637,7 +1637,7 @@ This records PR #1251 (slice R5-staged, open when this was written). It only nar
       - app writes stay fenced `ratify_busy` until a later fsync of `local/` returns;
       - the shim shows that the fence was raised before the reply.
     - A restore that is made to fail gives `ratify_rollback_failed`, keeps the journal, and refuses the next app write `ratify_busy`. The next start restores, and `ratify.recovered` is emitted.
-    - An audit table in the slice's pull request lists every writer of `config.toml` and of the ratified copy (`host_rpc` `/mcp`, `update`, `delphi bridge setup`, `delphi ratify`, `delphi project register` and `relink`, A9-PB0). For each, a test shows it takes both registry locks before the ratify lock and honours `ratify.commit.json`.
+    - An audit table in the slice's pull request lists every writer of `config.toml` and of the ratified copy (`host_rpc` `/mcp`, `update`, `delphi bridge setup`, `delphi ratify`, `delphi project register` and `relink`, `delphi hook on` and `off` (`host_hooks::set_switch`, which must go through `registry_lock::write_config`), A9-PB0). For each, a test shows it takes both registry locks before the ratify lock and honours `ratify.commit.json`.
     - **`RatifyJournal` (OD-A9-12).** A kept journal is listed by `delphi doctor`. In `doctor --fix`, the default choice leaves the CLI's bytes unchanged, discards the journal and lifts the fence. Choosing a restore returns the files to "before", byte-equal as a set. Between the showing and the choice, a target is changed, then (in another run) the journal is settled by the daemon. Each time, nothing is restored or discarded, the remedy shows the new states, and it asks again (or says "already settled"). A choice made against unchanged states acts once.
 46. **AC-46 (keyed hashes):** two daemons on one fixture return different preview binding hashes, and the reply hash is the same for two fixtures that differ only in an opaque value.
 47. **AC-47 (no C1 route):** `settings` lists no method that writes `config.toml` (`GRANTS` and `app_grants.toml`).
@@ -1687,7 +1687,7 @@ This records PR #1251 (slice R5-staged, open when this was written). It only nar
       - the old CLI writes in place, not by rename.
 
       A hand edit in an editor during a probe also gives `probe.superseded`. With no unaware writer, an unrelated aware edit still lets the probe commit (OD-A9-10).
-    - **The audit check:** a test fails if any code path other than `registry_lock::write_config` writes `config.toml` (a grep fence over the writers in AC-45's table).
+    - **The audit check:** a test fails if any code path other than `registry_lock::write_config` writes the live workspace's `config.toml` (a grep fence over the writers in AC-45's table). Writes to throwaway copies are exempt: `train_arms.rs`, `run_granted.rs`, `train_judge.rs` and `train_run.rs`, which rewrite a copied config in a scratch home.
 
 ### 20.10 Slices and effort
 
@@ -1696,7 +1696,7 @@ Ordered so that the reads come first and the writes after. A slice that adds a m
 | Slice | Criteria closed | Files | Lines (est.) | Hours | Depends on | Blocked by |
 | :-- | :-- | :-- | --: | --: | :-- | :-- |
 | A9-S0 | (this section, E2) | this file, `compiled/`, tracker; the pinned prototype committed | (docs) | — | none | E2's approval |
-| **A9-W0 (new)** | AC-45 | `app_ratify.rs` (`write_locked` through `registry_lock`, the commit journal, rollback, the indeterminate state, the background settlement, the "after" hashes, `ratify_busy`, the phase, verified settling, republication by rename), `ratify.rs` (`apply_locked` returns its errors), `boot.rs` (recovery at start), the other writers' journal check, `doctor.rs` (`RatifyJournal`), fault tests | 220-320 | 13-16 | A9-S0 | a `red-team` read (it changes R1 as built) |
+| **A9-W0 (new)** | AC-45 | `app_ratify.rs` (`write_locked` through `registry_lock`, the commit journal, rollback, the indeterminate state, the background settlement, the "after" hashes, `ratify_busy`, the phase, verified settling, republication by rename), `ratify.rs` (`apply_locked` returns its errors), `boot.rs` (recovery at start), the other writers' journal check, `host_hooks.rs` (`set_switch` through `registry_lock::write_config`), `doctor.rs` (`RatifyJournal`), fault tests | 220-320 | 13.5-17 | A9-S0 | a `red-team` read (it changes R1 as built) |
 | **A9-PX0 (new)** | AC-50, AC-27 (wording) | `app_ratify.rs` (`preview_setting`, the apply reply, the error, warning and notice templates), `settings_class.rs` (the projection core: the classes of §20.2 item 3 for the ratified blocks and `exec.env`), `app_keys.rs` (`FEATURES`: `ratify_preview.projected`), `service.rs` (notices), `app/src-tauri/src/bridge.rs` (`ratify_call`'s fence), `app/src-tauri/src/client.rs` (`FEATURES` gains `ratify_preview.projected`, so the feature reaches the window; the builder's code check of 2026-12-16), `app/src/ratify.ts` and `app/src/screens/Ratify.tsx` (the gate, "you typed"), tests at the bridge | 260-360 | 7-10 | A9-S0 | a `red-team` read, shared with A9-W0 (both change R1 as built) |
 | **A9-TX0 (new)** | AC-48 | `app/src/screens/Settings.tsx` (strings and doc comments), `app/test/` | 30-60 | 1-2 | none | E2's approval |
 | **A9-RW0 (new)** | AC-49 | `app/src/ratify.ts`, `app/src/screens/Ratify.tsx`, `Settings.tsx`, `app/test/` | 120-180 | 4-6 | A9-W0, A9-PX0 | none |
@@ -1709,7 +1709,7 @@ Ordered so that the reads come first and the writes after. A slice that adds a m
 | A9-CR2 | AC-40 | `app/src/screens/Settings.tsx` (the five tabs, the visible rows V, the pointer filter, the old-daemon fallback), `app/src/screens/SettingsSection.tsx` (new row component), `app/src/config.ts` (new), `Ratify.tsx`, A3's TOML view and A6's rows (§20.16), `app/test/` | 420-520 | 13-17 | A9-CR1 | none |
 | A9-LW2 | AC-38 (view), AC-39 (view) | `Settings.tsx`, `Ratify.tsx`, `SettingsSection.tsx` (write-only entry for opaque values, A2's connector rows, A6's edit controls), `app/test/` | 220-300 | 6-8 | A9-LW1, A9-CR2 | none |
 | A9-QM2 | AC-41 | `Settings.tsx` (Routing & Quotas), `app/src/quota.ts` (new; "window unavailable"), `app/test/` | 210-280 | 5-8 | A9-QM1, A9-CR2 | none |
-| | **Total** | | | **104-141, plus about 1 h for each of 5 `red-team` reads (A9-PX0 and A9-W0 shared, A9-PB0, A9-T2, A9-CR1, A9-LW1)** | | |
+| | **Total** | | | **104.5-142, plus about 1 h for each of 5 `red-team` reads (A9-PX0 and A9-W0 shared, A9-PB0, A9-T2, A9-CR1, A9-LW1)** | | |
 
 A9-PX0 and A9-W0 fix R1 as built. Each merges once it is built and read, ahead of every slice that depends on it, and they share one `red-team` read. Neither that order nor A9-TX0's independence waives E2's approval.
 
