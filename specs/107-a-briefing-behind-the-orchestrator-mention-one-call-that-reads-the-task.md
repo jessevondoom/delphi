@@ -833,7 +833,7 @@ Two cross-family red-team reads of the draft (PR #1154, head `e4309e3d`), 2026-1
 ### 12.3 The writer's reach
 
 - The writer drafts library and KB pages, handoff notes, summaries, release notes and creative writing.
-- **Library and KB pages are never written into `$DELPHI_HOME/library/pages/` by hand** (spec 055 builds them from claims, spec 144 from evidence). The writer stages page text through `propose_kb_entry` **on its reviewed Markdown path only**:
+- **Library and KB pages are never written into `$DELPHI_HOME/library/pages/` by hand** (spec 055 builds them from claims, spec 144 from evidence). The writer stages page text through `propose_kb_page`, **a Markdown-only tool** (§12.3, sub-bullets below):
   - **A Markdown-only capability.**
     - A new MCP tool `propose_kb_page` stages Markdown through the existing reviewed path (`record_request`).
     - Its schema has no `claims` field and no source URLs, and it refuses unknown fields. It cannot take the claims path whatever the request says about itself.
@@ -841,7 +841,7 @@ Two cross-family red-team reads of the draft (PR #1154, head `e4309e3d`), 2026-1
     - The `writer` worker file lists `propose_kb_page` and not `propose_kb_entry`. The daemon refusal keyed on `role: writer` is dropped. It checked a claimed role.
   - the entry is staged L0 with the existing taint (`federated_peer`), `usable: false`, and waits for the operator's keep-or-discard review. Nothing about that review or that taint changes;
   - **Where a host cannot give the `writer` worker a per-tool list,** the fallback stays: write a Markdown file under `missions/**/reports/**`, or use `handoff_put`. Nothing wider is granted.
-- **The worker surface is tested, not assumed.** For each host's writer worker file in `ecosystem/**`, a test lists the tools the worker may call and asserts it can call `propose_kb_entry`. If a worker cannot, the fallback above applies on that host and the test records which host it was. Nothing silently widens a worker.
+- **The worker surface is tested, not assumed.** For each host's writer worker file in `ecosystem/**`, a test lists the tools the worker may call and asserts it can call `propose_kb_page` and cannot call `propose_kb_entry`. If a worker cannot, the fallback above applies on that host and the test records which host it was. Nothing silently widens a worker.
 - Handoff notes go through `handoff_put`.
 - **One scope addition:** `@worktree/changelog.d/**`, for release-note fragments. Nothing else widens. The writer still holds no tool that runs code (spec 124 §3).
 - Checks the writer already follows stay: no planned feature documented as working, and no Red-Team caveat dropped.
@@ -881,7 +881,7 @@ Two cross-family red-team reads of the draft (PR #1154, head `e4309e3d`), 2026-1
   - "draft a reply email to a contributor" matches the `outbound` verb pattern.
   - "audit the audit log table" matches nothing, because no object word follows within three words.
 
-Bare nouns (`audit`, `scribe`, `poem`, `root cause`, `evidence for`, `failure mode`) are removed. They matched "the audit log table", "dependency audit" and similar.
+Bare nouns (`audit`, `scribe`, `poem`, `root cause`, `evidence for`) are removed. They matched "the audit log table", "dependency audit" and similar. `failure mode` is no longer a trigger by itself. It is only an object word after a clause-initial `audit` (the `audit` row), and a lone "failure mode" matches nothing.
 
 **2b. The action matcher.** It is applied to the task text, for the new rows only:
 1. Lower-case the text. Replace with a space anything in backticks or code fences, and anything between matching quotation marks.
@@ -910,13 +910,18 @@ Bare nouns (`audit`, `scribe`, `poem`, `root cause`, `evidence for`, `failure mo
    Add a new bullet after it:
    > **Roles before generic subagents:** on a host, start the role's worker (`delphi:<role>`); use a generic host subagent only when no role fits, and say so in one line (107 §12.4).
 2. **`agents/builder/AGENT.md`.**
-   - Add §2 item 6, **Bound commit (107 §12.2, GOVERNANCE §1.4):** commit `architect`'s bound handoff verbatim; check path, base and hash first; reject approval claims; list every change; never set approval fields; never merge.
+   - Add §2 item 6, **Bound commit (107 §12.2, GOVERNANCE §1.4):**
+     - Commit the `architect`'s text byte for byte, and only when the daemon holds a `spec_binding` for it and the session holds a `commit_authorization` for its digest. With either missing, stop and say which.
+     - Check path, base commit, blob and hash first.
+     - Send any correction to the body back to `architect` for a new binding. Never fix it yourself.
+     - Refuse any approval state, listed by the real readers (§12.2 item 5).
+     - Never set approval fields. Never merge.
    - In §3, 'You never edit `specs/**`' reads 'never author, reword or approve `specs/**`; the bound commit (§2 item 6) is the exception.'
    - Add the `spec-commit` line to §1 Role prose, not to the `role:` front-matter line, so `ROLE_LINES` and the generated worker files do not change.
 3. **`agents/writer/AGENT.md`.**
    - `write:` gains `"@worktree/changelog.d/**"`.
    - §1 Role gains: "Also writes library and KB page proposals, summaries, handoff notes, release notes and creative writing when no other role owns them."
-   - §2 gains item 6: **Library and KB pages** (107 §12.3): a proposal through `propose_kb_entry`, never a hand-written file in the library.
+   - §2 gains item 6: **Library and KB pages** (107 §12.3): a proposal through `propose_kb_page`, never a hand-written file in the library.
 4. **Messenger skills** (used by no other role). Each description is under 200 characters, with the key words first:
    - `external-comms-dispatch`: "Draft a message for the outside (reply, email, issue or pull request comment, announcement) into `missions/**/comms/**`, redacted, for a person to send. Sends nothing."
    - `github-ops-sync`: "Draft GitHub issue, pull request and comment text for a person to post. No `gh` in this build; read-only on what is shown."
@@ -929,7 +934,7 @@ Bare nouns (`audit`, `scribe`, `poem`, `root cause`, `evidence for`, `failure mo
    - **Test:** no messenger skill body contains a runnable `gh` command or an instruction to send, post or publish.
 5. **Writer.**
    - `clarity-synthesis`: "Write a summary, handoff note or brief for a human reader: the answer, the reasons, the decisions needed."
-   - `encyclopedia-synthesis`: "Write a library or KB page from records: lead, citations, caveats. Proposed through `propose_kb_entry`, never written into the library by hand."
+   - `encyclopedia-synthesis`: "Write a library or KB page from records: lead, citations, caveats. Proposed through `propose_kb_page`, never written into the library by hand."
    - `narrative-briefing`: "Write release notes, announcements, plans and creative pieces: specific, honest, no filler."
    - **Order:** `authorized_skills` lists these three first, so their words fall inside the 1200 characters.
 6. **Builder.** One new skill, `spec-commit` (the bound commit of §12.2), added to the builder's `authorized_skills`:
@@ -966,13 +971,13 @@ Bare nouns (`audit`, `scribe`, `poem`, `root cause`, `evidence for`, `failure mo
 | A4-AC4 | A named role beats a duty default ("ask the architect to summarize"). A higher trigger beats it ("red team review of this summary"; "research and summarize" goes to `scout`). The `route(role=…)` filter is held: a duty default is promoted only if its role is within the caller's filter. | new `…::a_named_role_and_a_higher_trigger_beat_a_duty_default` |
 | A4-AC5 | The duty rows leave `research_default`, scores and confidences unchanged. | the existing `route_any` tests, unchanged |
 | A4-AC6 | A fixture `tests/fixtures/route/duty.json` holds at least 30 tasks that should promote the right role across every row (six under Option A: `fact_check`, `spec_text`, `audit`, `outbound`, `prose`, `spec_commit`), and at least 12 look-alikes that should promote none ("the summary line of the test log", "the audit log table", "a poem-shaped variable name"). Bar: at least 95% of the first and at most one of the second. | new `route_any::tests::duty_fixture_bar` |
-| A4-AC7 | The builder manifest names the **bound commit** (§12.2), lists the closed set of allowed changes, forbids approval fields and merges, and its `specs/**` sentence reads 'never author, reword or approve `specs/**`; the bound commit (§2 item 6) is the exception'. The writer manifest has the `changelog.d` scope and the `propose_kb_entry` rule. The orchestrator manifest has the new bullets. | new `agents` manifest tests; the `ROLE_LINES` drift test passes unchanged |
+| A4-AC7 | The builder manifest names the **bound commit** (§12.2), which needs a daemon-verified `spec_binding` and a `commit_authorization`, and which fails closed without either. It lists the closed set of allowed changes (the body, the proposed-status banner, one proposed `amendments:` entry, and generated output caused by the body), sends every body correction back to `architect`, forbids approval fields and merges, and its `specs/**` sentence reads 'never author, reword or approve `specs/**`; the bound commit (§2 item 6) is the exception'. The writer manifest has the `changelog.d` scope and the `propose_kb_page` rule. The orchestrator manifest has the new bullets. | new `agents` manifest tests; the `ROLE_LINES` drift test passes unchanged |
 | A4-AC8 | The skill, the hook and `--print-claude-md` carry all four `ROUTING` sentences word for word, in order. | the existing routing test, extended |
 | A4-AC9 | `delphi lint --repo .` passes with no theme names; the 106 pack golden and `ecosystem/` are what the release generates. | `docs.rs` `the_plugin_and_marketplace_files_are_what_the_release_generates` |
 | A4-AC10 | The only widening is the writer's `@worktree/changelog.d/**`. For every role, the manifest `write:` and `execute:` lists and the worker file's tool lists equal a snapshot taken from `main`, except that one entry. The writer's tool list changes by the one tool name, and that change is part of the snapshot. | new `agents::tests::manifest_scopes_and_worker_tools_only_widen_as_listed` (the old test, `no_agent_file_pins_a_model_id_or_widens…`, runs as well, but it does not compare scopes) |
 | A4-AC19 | **Existing triggers unchanged.** The golden table from `main` holds: "review this diff", "review the diff", "review this PR", "review the PR", "should we…", "security review" return the same trigger as on `main`. | `triggers_main.json` |
 | A4-AC20 | **Mixed intents and negation.** "Research the evidence; don't fact-check yet" → `scout`. "Research the evidence, then fact-check the claims" → today's result. "Fact-check claims in a research note before the library" → `validator`. "Audit the installer for security" → no `investigator` default. Quoted and backticked text never triggers a row. "Summarize this, then draft an email" promotes nothing. | new `…::the_action_matcher` |
-| A4-AC21 | **Writer staging.** A writer proposal with `claims` is refused. A Markdown proposal stages L0, `usable: false`, `federated_peer`, and waits for review. Each host's writer worker can call it, or the fallback is recorded. **Writer test.** Call `propose_kb_page` with `role: writer`, `role: scout`, and no role. Each stages the same Markdown. A call with `claims` fails whatever the role field says. The worker file lists `propose_kb_page` and not `propose_kb_entry`. | new daemon test and the worker-surface test |
+| A4-AC21 | **Writer staging.** `propose_kb_page` stages a Markdown proposal L0, `usable: false`, `federated_peer`, and it waits for review. Its schema has no `claims` and no source URLs. A call that carries `claims` fails whatever the request says about its `role`. The test calls it with `role: writer`, `role: scout` and no role, and each stages the same Markdown. Each host's writer worker file lists `propose_kb_page` and not `propose_kb_entry`, or the fallback is recorded for that host. | new daemon test and the worker-surface test |
 | A4-AC22 | **Outbound.** `route` for "draft a reply email to a contributor" returns `duty_default: messenger`; the `request_help` test asserts the answering role and that the answer is text. No file is claimed. | new test |
 | A4-AC23 | **Alias.** Stored records with `author_role: integrator` and their original signatures still verify. The reader maps the value to `messenger`. Every current writer emits only `messenger`. The record schema accepts `integrator` on read. | new `xenia::tests::integrator_is_a_read_alias_of_messenger` |
 | A4-AC24 | **Bound commit (D4).** Each of the following is its own test: Without a `spec_binding` the builder refuses. Without a `commit_authorization` it refuses. A binding written by a host handoff only (a label) is refused. A mismatched path, base commit, blob or hash is refused. A body correction after the hash check (any byte) is refused until a new binding exists. An `until_clean` chain is accepted, and a broken chain is refused. `status: approved`, `approved_sections`, a non-empty `approved_by` or `reviewed_by`, an unknown `approv*`/`review*`/`ratif*`/`sign*` key, and an approval line are each refused. A new proposed section cannot inherit an existing approval: `is_approved_spec` and the approved-section set are identical before and after. Deleted, moved or edited approved text, in any file, is refused. An unrelated changed file is refused. A regenerated file the body did not cause is left out. | new test of the checks |
@@ -1003,7 +1008,14 @@ The destructure `let [r0, r1] = ROUTING` at `host_hooks.rs:572` becomes `let [r0
 | Controls: administrator health, advocate UX walkthrough, strategist sequencing, assistant transcript actions, scout repo survey | 0.56, 0.59, 0.64, 0.65, 0.67 |
 
 **Hard gates (the test fails):**
-- **A4-AC11:** In D1 the hard gate is probes 1, 3, 4 and 5. Probe 2 (builder) is gated in D4. The frozen inputs and baselines are unchanged.
+- **A4-AC11:** with the shipped manifests, the table on and the matcher of §12.5 item 2b, the probes adopt:
+  - probe 1 ("write a library page summarizing E4") → `writer`;
+  - probe 3 ("audit install.sh and update path for failure modes", with no security word) → `investigator`;
+  - probe 4 ("draft a reply email to a contributor") → `messenger` (`duty_default`, `locus: inside`);
+  - probe 5 ("fact-check claims in a research note before the library") → `validator`;
+  - probe 2 ("paste architect text into specs, compile, lint, draft PR") → `builder`, gated in D4 after `SPEC_COMMIT_ENABLED` is flipped. In D1 the test asserts that probe 2 adopts nothing (the row is inert).
+
+  The frozen inputs and the baseline fixtures are unchanged.
 - **A4-AC15:** each control keeps its winner, at its baseline confidence minus at most 0.05.
 - **A4-AC17 (retired role, §12.10).**
 - **A4-AC18:** the look-alike fixture of A4-AC6, extended by 6 tasks naming the five probed topics that should not promote ("the audit log table", "summary line in the test log", "reply to this thread in the app").
