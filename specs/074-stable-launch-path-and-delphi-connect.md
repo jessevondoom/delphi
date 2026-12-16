@@ -441,6 +441,16 @@ A cross-family read (ask t_0026, served by openai gpt-6.2-sol through Copilot, s
 > - V2. An approval with no digest gets the explicit version-only result. *Why:* It adds no friction and never claims more than it checked.
 > - V3. A displaced operator edit is kept until the operator moves it back, and `doctor` prints the `mv`. *Why:* No new command, and no edit is lost.
 > - V4. The tree-level decision means a stopped removal restores the whole tree. *Why:* It replaces the half-tree case with a clean state.
+>
+> Applied in v4.4 (2026-12-16, under the same words; none adds a step on the default path, and none is a real operator decision):
+> - V5. A resumed transaction completes unchecked and says so, and the digests are not enforced against it. *Friction or capability:* No friction. A new install can never strand an old one.
+> - V6. An aside copy stays when the quiescence tests do not pass, and `doctor` lists it with the command. *Friction or capability:* A small amount of leftover state, but no edit is lost.
+> - V7. A destructive host deregister never runs when files are retained. *Friction or capability:* A kept file can leave the registration present, with a printed command. That is the lesser harm, and no capability is lost.
+>
+> Open questions (the architect's v4.4 Not verified list, to be settled at build):
+> - Whether an updater can print `verified:` lines without breaking the legacy "Installed" output parse. I assume the new lines come after it.
+> - Whether `fuser` or `lsof` exists on the supported platforms. The rule falls back to "keep".
+> - Whether every host's status check can show a disabled registration. If one cannot, that host's outcome is `stop`.
 
 **Prerequisites.** Every unmerged reference names its PR and slice and has an interim rule.
 
@@ -512,13 +522,19 @@ A host's row in the host table carries `delivery_input: release-payload` once th
      - the manifest file is kept and there is no disable: `stop`.
   2. **Stop is a complete restore.** Nothing was unlinked. Every moved file goes back with a no-replace rename, the other files first and the manifest last, so the manifest never reappears in a partial tree. The kept files are listed with the one manual command.
   3. **Move (reversible).** Journal each move, then rename each removable file into `<root>/.delphi-removing/<run>/`, manifest first.
-  4. **Commit point.** Publish `decision: remove` (or `decision: disable`) in the removal journal, durable, before the first unlink.
+  4. **Commit point, with a fresh proof.** Immediately before publishing `decision`, Delphi checks again, in the same hold of the lock:
+     - `remove`: the manifest has left the live tree. It is not at its path, and its quarantine copy is in place; or
+     - `disable`: the host's status check, run now, shows the registration disabled.
+
+     If the proof fails, the decision is `stop` and the whole tree is restored. A plan older than this check is not trusted.
   5. **Unlink (irreversible).** Re-hash and recheck every quarantined file as before. Unlink those that are unchanged. Restore or keep the others and list them.
   6. After the other files, remove the empty directories Delphi created, deepest first. A directory that holds anything else stays.
 
-  **Recovery.**
-  - Before the commit point: restore the whole tree as in step 2.
-  - After it: finish the unlinks. The manifest is not restored into a partial tree. If the outcome was `disable`, the registration stays disabled.
+  **Recovery is one rule by phase.**
+  - **Before the commit point:** restore the whole tree, other files first and the manifest last, with no-replace renames.
+  - **After the commit point:** finish the removal. A manifest is never restored into a partial tree. If the decision was `disable`, the registration stays disabled.
+
+  The phase is read from `decision` in the removal journal, and a journal without `decision` is "before".
 
   Deregistration follows the rule of (c) as written.
 
@@ -528,10 +544,10 @@ A host's row in the host table carries `delivery_input: release-payload` once th
 
   **What this does not exclude.** A writer that already holds the file open can still write to it before the last check. This cannot be excluded from outside the host. The final unlink comes as late as possible and only after a recheck, so the remaining window is small and only affects a host that writes a plugin file while the operator removes it. A file that cannot be safely unlinked is kept and listed.
 
-  **Recovery.** After a crash, an entry in `moving` or `moved` whose file is in quarantine and whose name is absent is restored with a no-replace rename. If the name is taken it is reported. `doctor` reports a stranded quarantine directory.
-
   **Before deregistration**, Delphi re-checks every kept and quarantined file. If any file is retained, the deregistration rule of (c) applies as written.
 - **Deregistration.** Delphi calls the host's own deregister command only when the host table records it as file-preserving, or when nothing was retained. Otherwise it leaves the registration, keeps every retained file, and prints the manual remedy (path, what was retained and the one command to run when the operator has dealt with it). Deregistration never deletes a retained file, and a failed deregistration leaves no files touched.
+
+  **Deregistration never destroys retained or unresolved files.** The host's deregister command that deletes files is not run while any file was kept, any move failed, or any quarantine copy remains unresolved. In that case Delphi runs only the file-preserving disable, if there is one, and otherwise leaves the registration and prints the manual command. This applies after the commit as well. A deregistration that fails after the commit keeps the decision, finishes the unlinks, and reports the registration as still present with the one command.
 - **No capability loss.** `connect --remove` still removes everything Delphi delivered that is unchanged. A file someone else changed is kept and named.
 
 **Tests.**
@@ -551,6 +567,11 @@ A host's row in the host table carries `delivery_input: release-payload` once th
 - A disable command that fails: `stop`, nothing removed.
 - A disable that succeeds but is not verified: `stop`.
 - A kept manifest with a successful, verified disable: the other files are removed and the registration stays disabled.
+- The manifest move fails, so the proof fails, the decision is `stop` and the tree is restored.
+- A disable that was verified in the plan but is not verified now gives `stop`.
+- A deregistration fails after the commit, so the removal finishes and the registration is reported with the command.
+- A kept file means the destructive deregister does not run.
+- A crash after the commit never restores the manifest.
 
 **(d) Skew notices.**
 
@@ -590,6 +611,6 @@ Spec 062's amendment A2 changes how `Server::new` finds its project in `mcp_host
 
 | Slice | Content | Hours |
 | :-- | :-- | --: |
-| S7 | `connect --update` (resumable, pending record, per-file payload store); v4 delivery manifest and interruption rules (+4), check-and-remove, confinement and deregistration (+4); v4.2 host-produced payload and the conflicts copy (+4), quarantine journal, recheck and recovery (+3), the manifest stop rule (+1); v4.3 the snapshot (+1), the tree-level decision and recovery (+2) | 31 |
+| S7 | `connect --update` (resumable, pending record, per-file payload store); v4 delivery manifest and interruption rules (+4), check-and-remove, confinement and deregistration (+4); v4.2 host-produced payload and the conflicts copy (+4), quarantine journal, recheck and recovery (+3), the manifest stop rule (+1); v4.3 the snapshot (+1), the tree-level decision and recovery (+2); v4.4 the phase rule (+0.5), the fresh proof and the deregistration rule (+1.5) | 33 |
 | S8 | Skew notices, `doctor` | 4 |
-| **Total** | | **35** |
+| **Total** | | **37** |
