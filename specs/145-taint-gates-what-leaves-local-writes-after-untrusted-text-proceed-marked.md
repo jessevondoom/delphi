@@ -236,3 +236,7 @@ Scripted tests in `delphi-core` (`provenance`) and `delphi-engine` (`tools`, the
 - a file written at L0 in one mission reads at L0 in the next;
 - after a clean span rewrites it, it reads at its default;
 - a copy made by a file tool keeps the mark.
+
+## 11. Amendment 145-A3 (PROPOSED, 2026-12-15): a span whose inputs are closed typed data is not tainted by them
+
+Spec 145 computes a span's tier from the lowest-trust input that enters it. This amendment adds a definition: **typed data** is a record that Delphi has validated against a closed schema in which every field is an enum, a number in a range, or an id Delphi issued, so that no field can carry text composed by an untrusted source. Such a record does not lower a span's tier, but the span's tier is still the lowest of its **other** inputs. A free-text field, a path, a URL or any string from an untrusted source is not typed data. Spec 058 §24.15 item 4 uses this for the orchestrator's planner. A filter or a detector over text does not make that text typed data (§24.15 item 10). Needs the cross-family red-team read and the operator's approval.

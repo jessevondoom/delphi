@@ -73,12 +73,18 @@
       "line": 185,
       "number": "5",
       "title": "Verification Plan"
+    },
+    {
+      "level": 2,
+      "line": 192,
+      "number": "6",
+      "title": "Amendment 003-A1 (PROPOSED, 2026-12-15): `findings` and `dispatch_intent` types"
     }
   ],
   "schema_version": 1,
   "source": {
     "path": "specs/003-collaboration-and-council.md",
-    "sha256": "e60ef64fa41ed5f91e7394a49f88d13507f7e6f0e3adaa0948a401a7c3866317"
+    "sha256": "55c69cd032aba7a35e1b08bb0fda0992406618a577a97237954725c748c426dd"
   },
   "source_status_at_hash": {
     "line": {
@@ -91,7 +97,7 @@
       },
       "text": "status: approved   # by the operator, 2026-10-24 (\"ratify all\"); whole document"
     },
-    "sha256": "e60ef64fa41ed5f91e7394a49f88d13507f7e6f0e3adaa0948a401a7c3866317",
+    "sha256": "55c69cd032aba7a35e1b08bb0fda0992406618a577a97237954725c748c426dd",
     "word": "approved"
   },
   "spec": {

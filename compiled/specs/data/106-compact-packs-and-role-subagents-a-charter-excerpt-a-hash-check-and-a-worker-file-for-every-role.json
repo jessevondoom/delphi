@@ -319,12 +319,18 @@
       "line": 542,
       "number": "15.12",
       "title": "Prior art"
+    },
+    {
+      "level": 2,
+      "line": 546,
+      "number": "16",
+      "title": "Amendment 106-A5 (PROPOSED, 2026-12-15): a generated team capability card in the orchestrator's pack"
     }
   ],
   "schema_version": 1,
   "source": {
     "path": "specs/106-compact-packs-and-role-subagents-a-charter-excerpt-a-hash-check-and-a-worker-file-for-every-role.md",
-    "sha256": "5044aee1fbce826d465afba2e7246867b0c1f31b7bf39f644494e477cc44ef72"
+    "sha256": "bee4c97673d5f44219e28eea52cf6da3a183edb2c9e987496577ded5df062c92"
   },
   "source_status_at_hash": {
     "line": {
@@ -337,7 +343,7 @@
       },
       "text": "status: approved   # by the operator, 2026-11-13, in a host session (\"approve all your plans and suggestions and go\"). The approval was given to the plan this spec carries out (workstream 2: a deterministic governance digest with the full charter by reference, `pack_hash` in `list_roles`, fetch-if-changed, agent files for every role) BEFORE this text was written; the operator has not read the text."
     },
-    "sha256": "5044aee1fbce826d465afba2e7246867b0c1f31b7bf39f644494e477cc44ef72",
+    "sha256": "bee4c97673d5f44219e28eea52cf6da3a183edb2c9e987496577ded5df062c92",
     "word": "approved"
   },
   "spec": {

@@ -542,3 +542,33 @@ The questions as they were put, with the recommendation each now takes:
 ### 15.12 Prior art
 
 The lesson comes from PostHog's Coherence (https://github.com/PostHog/coherence, MIT licence), compared with Delphi on 2026-12-05: a `PreToolUse` hook that matches the command about to run and delivers the matching skill. Its other two lessons, a briefing at session start and a stop check, are spec 135's amendment. No code is copied. Delphi differs in two ways. **Provenance:** only ratified skills and lessons are delivered, under a fixed line that names the skill and section, and the match reads only the first words of a real command, never model text, so nothing a session writes can choose what another session is told. **The permission model:** the hook only adds context. It never answers the permission question, which stays with the host's own rules and, for a Red action, the operator.
+
+## 16. Amendment 106-A5 (PROPOSED, 2026-12-15): a generated team capability card in the orchestrator's pack
+
+**Status: proposed. Not approved.** It changes what the orchestrator's pack carries and adds a generated artifact and a drift test. It changes no authority. It needs the cross-family red-team read and the operator's approval. It supports spec 058 §24.15 (E4) item 5.
+
+**Why.** The orchestrator's prompt carries names and one-line purposes, and nothing about what each peer may do. She learned by trial that the architect's host worker is read-only. Under E4 she plans from typed data and must choose a role from a table.
+
+1. **The card.** One generated block, `team-card`, with one row per servable role. Columns: role id; themed name; purpose (the manifest's `role:` line); **may write** (the manifest's `write` globs, `@worktree` shown as such); **shell** (yes or no, from the manifest's `execute` scope); **tools** (the Delphi tools in `worker_tools(role)`); **host mode** per host (`read-only worker`, `scoped writer through propose_spec` where spec 126 §15 A2 is approved and the host binds it, `inherits`); **tier** a dispatch of the role starts at; **counterweight** (GOVERNANCE §2's column); **dispatch when** (one line of at most 100 characters from the manifest); **needs a card** (`no`, `if it writes the worktree`, `yes`), computed from the same launch-plan function as E3-1.
+2. **Where it is made.** `mcp_hosts.rs` (the generator that makes worker files) gains `team_card(roles, theme, hosts)`, which reads the ratified manifests and the same functions that build worker files (`worker_tools`, `worker_denied_builtins`, `worker_denied_delphi_tools`) and the launch-plan function. No column is written by hand.
+3. **Where it is served.** In the orchestrator's pack, as Delphi-written text inside a block marked as such. It reaches the planner (E4 item 4 lists it as an input) and the reader, which can use it to set `suggested_role`. A worker file for any other role does not carry it. A `role_capabilities` tool is not added.
+4. **The budget.** The card is at most 4 KiB. The pack cap of §11 G1 item 3 (26 KiB for the orchestrator) is checked by the existing test with the card included, and the card's own test fails above 4 KiB. If the pack would exceed the cap, the "dispatch when" lines are shortened first, and the cap is never raised.
+5. **The drift test**, beside the `WORKER_ROLES` tests, fails when:
+   - the card has a row for a role that is not servable, or lacks one that is;
+   - any column differs from what the functions of item 2 give today (the test regenerates the card and compares byte for byte);
+   - a role's `write` globs in the manifest are not in its row;
+   - a row says `read-only` for a role whose generated file permits a native write tool, or says `inherits` for one whose file denies them;
+   - the themed name in a row is not the theme's name for the role, or a row shows a role id that GOVERNANCE or `list_roles` does not list (this catches a stale alias such as `integrator`);
+   - the card is over 4 KiB.
+6. **What it is not.** It is not a permission. It never widens what a role may do, and a dispatch is decided from its plan, never from the card. A stale card cannot grant a power because it is regenerated and compared.
+
+**ACs.**
+- **AC-106-A5-1:** the card regenerates byte-identically on a clean tree and the drift test passes on `main`.
+- **AC-106-A5-2:** a fixture that adds a write glob to a manifest, removes a denial from a worker file, renames a theme name, or adds an unservable role to the card fails the test.
+- **AC-106-A5-3:** the orchestrator's pack with the card is under the cap, and the card is under 4 KiB.
+- **AC-106-A5-4:** the card's "needs a card" column equals what the E3-1 plan function returns for each role.
+- **AC-106-A5-5:** no other role's pack carries the card.
+
+**Slice (one pull request): 4 to 5 h.** The generator, the pack hook, the drift test, the cap check.
+
+**Code surfaces.** `crates/delphi-engine/src/mcp_hosts.rs` (generator, `WORKER_ROLES`-adjacent tests), the orchestrator pack builder (`get_agent`), `list_roles` and `delphi_roster` (read the same table, so a stale alias fails one test), the launch-plan function of E3-1.

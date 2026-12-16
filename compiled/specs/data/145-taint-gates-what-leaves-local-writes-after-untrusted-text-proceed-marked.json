@@ -121,12 +121,18 @@
       "line": 217,
       "number": "10",
       "title": "Amendment 145-A2: a provenance record that outlives the mission (2026-11-29)"
+    },
+    {
+      "level": 2,
+      "line": 240,
+      "number": "11",
+      "title": "Amendment 145-A3 (PROPOSED, 2026-12-15): a span whose inputs are closed typed data is not tainted by them"
     }
   ],
   "schema_version": 1,
   "source": {
     "path": "specs/145-taint-gates-what-leaves-local-writes-after-untrusted-text-proceed-marked.md",
-    "sha256": "13bd9232fe35358c9e677743fe9e70ce75beba9290b0a2806d8ea08e4f52c86f"
+    "sha256": "800607d9760fc804166991c04be79f44430b7d8622232439490682e02aa7ba67"
   },
   "source_status_at_hash": {
     "line": {
@@ -139,7 +145,7 @@
       },
       "text": "status: approved   # by the operator on 2026-11-27: \"145 is approved. keep going\", approved before the red-team review of §6, which still runs before slice G is ratified"
     },
-    "sha256": "13bd9232fe35358c9e677743fe9e70ce75beba9290b0a2806d8ea08e4f52c86f",
+    "sha256": "800607d9760fc804166991c04be79f44430b7d8622232439490682e02aa7ba67",
     "word": "approved"
   },
   "spec": {
