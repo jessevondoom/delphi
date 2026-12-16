@@ -23,3 +23,11 @@ scratch/
 Thumbs.db
 /ui/dist/
 /ui/node_modules/
+
+# Local project scope for the maintainer's own Delphi instance (created by `delphi project init`; not source)
+/_index.md
+/.delphi-index/
+/plans/
+/work/
+/local/
+/research/
