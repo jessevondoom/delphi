@@ -495,19 +495,20 @@ A host's row in the host table carries `delivery_input: release-payload` once th
 - **Check-and-remove.** For each payload path:
   1. Open the file without following links and hash it from the descriptor. Record its device and inode.
   2. If the hash differs from the manifest, keep it and list it.
-  3. Rename it into the quarantine directory with a no-replace rename. Before the rename, record the intent in the removal journal (path, identity, quarantine path, state `moving`), and mark it `moved` after.
+  3. Rename it into `<root>/.delphi-removing/<run>/`, inside the recorded root and so on the same device, with a no-replace rename. Before the rename, record the intent in the removal journal (path, identity, quarantine path, state `moving`), and mark it `moved` after.
   4. Do **not** unlink yet. Check the renamed entry's device, inode, size and mtime, and hash it again.
   5. If a check fails, restore it with a no-replace rename. If the name is taken, leave it in quarantine and report its path.
   6. When all of the removal is done and the host deregistration (below) has been decided, re-hash every quarantined file. Unlink only the files whose hash, size and mtime are unchanged and that have a single link. Restore or keep the others and list them.
+  The removal journal is `removal-journal.json` in Delphi's data directory. `.delphi-removing/<run>/` is a directory Delphi created, so it is removed when empty at the end. If it is not empty it stays, and `doctor` reports it.
 
-  This excludes a competing host writer: it is either detected after the rename, or the path is skipped. A platform without a no-replace rename skips the path with a message, and removal on that platform is manual.
+  The quarantine rename and the rechecks narrow the race. They do not close it (see below). A platform without a no-replace rename skips the path with a message, and removal on that platform is manual.
 
   **What this does not exclude.** A writer that already holds the file open can still write to it before the last check. This cannot be excluded from outside the host. The final unlink comes as late as possible and only after a recheck, so the remaining window is small and only affects a host that writes a plugin file while the operator removes it. A file that cannot be safely unlinked is kept and listed.
 
   **Recovery.** After a crash, an entry in `moving` or `moved` whose file is in quarantine and whose name is absent is restored with a no-replace rename. If the name is taken it is reported. `doctor` reports a stranded quarantine directory.
 
   **Before deregistration**, Delphi re-checks every kept and quarantined file. If any file is retained, the deregistration rule of (c) applies as written.
-- **Order.** Delphi removes the plugin's manifest file first. If that manifest is kept (its digest differs, or it cannot be safely unlinked), Delphi checks for a file-preserving disable of the registration in the host table. If there is one, it runs it and continues with the other files. If there is not, **it stops**: no dependent file is removed, the kept files are listed, and the one manual command is printed. Delphi never leaves a registered tree with its manifest but without the files it depends on.
+- **Order.** Delphi removes the plugin's manifest file first. If that manifest is kept (its digest differs, or it cannot be safely unlinked), Delphi checks for a file-preserving disable of the registration in the host table. If there is one, it runs it and continues with the other files. If there is not, **it stops**: no dependent file is removed, the kept files are listed, and the one manual command is printed. Delphi never leaves a registered tree with its manifest but without the files it depends on. After the other files, Delphi removes the empty directories it created, deepest first. A directory that holds anything else stays.
 - **Deregistration.** Delphi calls the host's own deregister command only when the host table records it as file-preserving, or when nothing was retained. Otherwise it leaves the registration, keeps every retained file, and prints the manual remedy (path, what was retained and the one command to run when the operator has dealt with it). Deregistration never deletes a retained file, and a failed deregistration leaves no files touched.
 - **No capability loss.** `connect --remove` still removes everything Delphi delivered that is unchanged. A file someone else changed is kept and named.
 
