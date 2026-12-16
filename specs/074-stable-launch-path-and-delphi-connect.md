@@ -145,8 +145,6 @@ Slices, one commit each, in this order:
 
 ### 10.2 U1: one update moment
 
-> **Proposed, not approved:** amendment 074-A1 (§14) amends this section.
-
 1. **`delphi update` names a stale plugin.** After the workspace step, the program that is now installed runs the read-only E2 check for Claude Code, Copilot CLI and Codex and prints one line for each host whose Delphi plugin is `stale`, with the command that cures it, and one line when a plugin is installed and `launchable` is `no`, or is `yes` for a different `delphi` than the one just updated. It runs no host CLI, writes nothing and never changes the exit code. It prints nothing for a host with no plugin, and nothing on `--rollback`. **Limit:** Copilot CLI records no plugin release, so its plugin is never `stale` and this line never appears for Copilot; `delphi connect copilot --update` still works, but nothing tells the operator when to run it (§10.7).
 2. **`delphi connect <host> --update`.** Runs the host's own update for a plugin that is already installed, under every rule of §3 that governs an add: requirement 1 (where it may run), 2 (consent; the phrase is `UPDATE <host> <plan-hash>`), 3 to 6 (plan contents, fixed argv, executable identity, environment), 12 (offline) and 13 (audit). The argv rows:
 
@@ -280,8 +278,6 @@ This reverses part of §10.1 item 2 and §10.2 item 1 ("writes nothing"), for th
 
 ### 12.4 U3d: one question at a terminal for the marketplace hosts
 
-> **Proposed, not approved:** amendment 074-A1 (§14) amends this section.
-
 At an interactive terminal only (never headless, never when stdin is not a TTY, never under `--check`), after the lines of U3a, `delphi update` asks once per stale marketplace host (Claude Code, Copilot CLI, Codex): `update the Delphi plugin in <host> now? [y/N]`. A yes runs exactly `delphi connect <host> --update`, with its own plan and typed consent phrase: called in this process (or by executing `current_exe()`), never by looking `delphi` up on `PATH`; the answer is read from `/dev/tty` as §3 requirement 2 does; a recorded `--source` carries through and nothing in the question can change it. The question adds no authority: the default is no, and the consent of §10.2 item 2 is still the gate.
 
 ### 12.5 Slices and tests
@@ -409,34 +405,3 @@ A cross-family read (ask t_0026, served by openai gpt-6.2-sol through Copilot, s
 
 - That every Homebrew prefix (`/opt/homebrew` on Apple silicon, `/usr/local` on Intel) uses group `admin`. The `/usr/local/Caskroom` case was seen on the operator's machine; `/opt/homebrew` is usually user-owned and not group-writable, and passes today.
 - Whether a hosted macOS CI runner lets a test set an ACL (AC-U3e-4 skips the real fixture where it cannot; the injected probe still runs).
-
-## 14. Amendment 074-A1 (PROPOSED; takes effect when the operator approves it): host plugins and MCP servers (amends 074 §10.2 U1, §12.4)
-
-**Status:** proposed. Part of amendment 006-A7 (`specs/006` §9); the A7.n numbers below are its sections.
-
-**a. Resumable, idempotent `connect <host> --update`.**
-- The existing consent plan and phrase (`UPDATE <host> <plan-hash>`) are unchanged. Re-running the same command is the resume. No new command, flag or prompt.
-- Every host step is already idempotent. The change is what happens on failure:
-  - the run keeps going to the post-check where that is safe (it is read-only)
-  - it writes a `pending_update` marker into the record (`from`, `to`, `failed_step`, `at`), under the lock
-  - it prints the A7.4 contract: `step 2 of 2 (copilot plugin update) failed: …`, `state: marketplace refreshed; plugin still 0.4.1`, `repair: delphi connect copilot --update (safe to repeat)`
-- "Nothing is rolled back." is replaced by that contract.
-
-**(b) Intent, observation, resume.**
-- **Before any host command**, under `connections.lock`, `connect --update` re-hashes the plugin copy. If it equals the recorded digest `D0`, it writes (durable) `pending_update`: run id, host id, canonical host root, marketplace source and ref, plan hash, `D0`, step list. If the re-hash is not `D0`, the run is not attributable: it proceeds (the operator consented to the plan) but writes nothing to the record.
-- After each host command it re-hashes twice, 1 second apart. It appends `{step, before, after}` only when the two agree and the tree's manifest source still matches the record.
-- **Removal authority is not widened.** A partial run records nothing removable. `--remove` stays refused while the copy is not the one the record describes. Attribution that is uncertain keeps removal refused. A concurrent host updater cannot be told from this run, so no observed digest ever becomes removable on its own.
-- **Removability returns by completing:** the repair command is the same `delphi connect <host> --update`. A resume accepts the current digest only when it is `D0` or an `after` in this run's own `pending_update` (same run id and host root). When the run ends `configured` or `stale` with a verified chain of transitions from `D0`, the record advances and `pending_update` is cleared (existing §10.2 item 4 rule).
-- **Interruption before the first record write:** no host command ran, so nothing changed.
-- **Interruption between a host command and its observation write:** the record holds `D0` only. The resume cannot attribute the new digest, so it re-runs the idempotent host commands, does not advance the record, and prints the host's own manual remove command.
-- If the host is broken and the retry cannot finish, the printed manual command is the way out. That is no worse than today.
-
-**(c) Skew** is a line in `doctor` and `connect --status`: plugin behind (`info`, exit unchanged), in step (nothing), plugin ahead (`warn`). The versions come from strict parsing `^\d+\.\d+\.\d+$` of the plugin's own manifest; anything else prints `unknown`. No path, no raw metadata, and the host is named only from the fixed template ids Delphi itself wrote.
-
-**(d) Notices.**
-- **stderr line**, only when the plugin is ahead, fixed: `delphi: a newer Delphi plugin (<X.Y.Z>) is installed than this program (<A.B.C>); run: delphi update`. It carries no host name, no path and nothing read from a tool or file beyond the two parsed versions. Hosts may relay stderr, so it is never put in a protocol field.
-- **`session_brief` sentence**, once per server, only when the program file's identity (device, inode, size, mtime) changed since the server started: `Delphi's program file was replaced after this session started; restart your host session to use the replaced file.` An inode change proves a replacement, not an upgrade, so it states no versions and says nothing about newer.
-- **Both texts are fixed constants.** They are part of the brief's size budget and are the first thing dropped when it is full.
-- **With spec 062's amendment A2:** the skew check runs before project resolution and reads no project state; its text never joins an A2 diagnostic, and an A2 diagnostic never carries skew text.
-
-**e. Never run `connect --update` automatically.** The terminal question of §12.4 and the consent plan stay the only way. A non-terminal run prints the command and does not run it. This keeps the authority rule and adds no step.

@@ -226,103 +226,85 @@
     },
     {
       "level": 3,
-      "line": 612,
+      "line": 621,
       "number": null,
       "title": "A7.1 Found (code read at `47568308`)"
     },
     {
       "level": 3,
-      "line": 633,
+      "line": 642,
       "number": null,
       "title": "A7.2 The invariant (replaces nothing; adds to §4)"
     },
     {
       "level": 3,
-      "line": 643,
+      "line": 652,
       "number": null,
-      "title": "A7.3 (v2) Result states and exit codes"
+      "title": "A7.3 (v3) Exit states and the caller contract"
     },
     {
       "level": 3,
-      "line": 655,
-      "number": null,
-      "title": "Spec 120 section 14 (proposed; new, amends spec 120 §13.2): the app caller and exit 4"
-    },
-    {
-      "level": 3,
-      "line": 672,
+      "line": 667,
       "number": null,
       "title": "A7.4 The three status lines and the failure contract"
     },
     {
       "level": 3,
-      "line": 692,
+      "line": 687,
       "number": null,
-      "title": "A7.5 (v2) The program is the only commit; a durable, destination-bound journal; roll forward only"
+      "title": "A7.5 (v3) Commit, journal, receipt"
     },
     {
       "level": 3,
-      "line": 717,
+      "line": 723,
       "number": null,
-      "title": "A7.6 (v2) `install.sh`"
+      "title": "A7.7 (v3) Symlink and managed targets"
     },
     {
       "level": 3,
-      "line": 726,
+      "line": 743,
       "number": null,
-      "title": "A7.7 (v2) A symlink at the install path"
+      "title": "A7.8 (v3) Workspace refresh"
     },
     {
       "level": 3,
-      "line": 740,
+      "line": 767,
       "number": null,
-      "title": "A7.8 (v2) The workspace refresh is a transaction with a recovery rule"
+      "title": "A7.9 (v3) Locks"
     },
     {
       "level": 3,
-      "line": 763,
+      "line": 789,
       "number": null,
-      "title": "A7.9 (v2) Locks"
+      "title": "A7.10 Spec 074's amendment A1: host plugins and MCP servers (amends 074 §10.2 U1, §12.4)"
     },
     {
       "level": 3,
-      "line": 778,
-      "number": null,
-      "title": "A7.10 Amendment 074-A1: host plugins and MCP servers (amends 074 §10.2 U1, §12.4)"
-    },
-    {
-      "level": 3,
-      "line": 782,
+      "line": 793,
       "number": null,
       "title": "A7.11 (v2) Acceptance criteria"
     },
     {
       "level": 3,
-      "line": 816,
+      "line": 824,
       "number": null,
       "title": "A7.12 (v2) Tests"
     },
     {
       "level": 3,
-      "line": 827,
+      "line": 835,
       "number": null,
-      "title": "A7.13 (v2) Slices (re-estimated)"
+      "title": "A7.13 (v3) Slices (re-estimated)"
     },
     {
       "level": 3,
-      "line": 845,
-      "number": null,
-      "title": "A7.14 Coordination with spec 062's amendment A2"
-    },
-    {
-      "level": 3,
-      "line": 853,
+      "line": 848,
       "number": null,
       "title": "A7.15 What it does not change"
     },
     {
       "level": 3,
-      "line": 861,
+      "line": 856,
       "number": null,
       "title": "A7.16 Simpler alternative considered"
     }
@@ -330,7 +312,7 @@
   "schema_version": 1,
   "source": {
     "path": "specs/006-installer-and-updater.md",
-    "sha256": "843b54ee992bc4c58bb58a4187956f41d4b55016e7edf4883335565e9549fae7"
+    "sha256": "51ca43956919d122062299d48871dcc3cb540de60779629533819d91e7c299f0"
   },
   "source_status_at_hash": {
     "line": {
@@ -343,7 +325,7 @@
       },
       "text": "status: approved   # by the operator, 2026-10-23, after Council 002; amendments 004-A1, 006-A1..A6 approved by the operator 2026-10-23 to 2026-10-25 and folded in"
     },
-    "sha256": "843b54ee992bc4c58bb58a4187956f41d4b55016e7edf4883335565e9549fae7",
+    "sha256": "51ca43956919d122062299d48871dcc3cb540de60779629533819d91e7c299f0",
     "word": "approved"
   },
   "spec": {
@@ -358,10 +340,10 @@
   "summary": {
     "kind": "quote",
     "span": {
-      "end": 4363,
+      "end": 4471,
       "end_line": 32,
       "line": 28,
-      "start": 3426
+      "start": 3534
     },
     "text": "This specification defines how Delphi is packaged, distributed to multiple operators, initialized, and updated without ever corrupting operator-private memory or active worktrees:\n1. **Single-Binary Embedded Seed Packaging (`delphi` / `delphi-core`):** Shipping the compiled runtime with an embedded, hash-verified snapshot of built-in `GOVERNANCE.md`, `SPEC.md`, `REVIEW.md`, `agents/`, `skills/`, `themes/`, `templates/`, seed `context/` and `memory/` templates.\n2. **Multi-Operator Distribution Channels:** Signed binary installer (`curl -fsSL ... | sh`), Homebrew Tap, and GitHub Releases with Ed25519 / Minisign signature verification.\n3. **The Three-Zone Ownership Model:** Strict separation between **Zone 1 (Core Upstream)**, **Zone 2 (Team-Shared Context & Specs)**, and **Zone 3 (Operator-Private Memory & Worktrees)**.\n4. **Atomic Updater (`delphi update`), Team Sync (`delphi sync`), and Health Validator (`delphi doctor`).**"
   }
