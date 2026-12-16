@@ -34,199 +34,199 @@
     },
     {
       "level": 2,
-      "line": 74,
+      "line": 75,
       "number": "4",
       "title": "Slices (one per pull request; none starts before approval)"
     },
     {
       "level": 2,
-      "line": 84,
+      "line": 85,
       "number": "5",
       "title": "Testing"
     },
     {
       "level": 2,
-      "line": 88,
+      "line": 89,
       "number": "6",
       "title": "Council record and questions"
     },
     {
       "level": 2,
-      "line": 92,
+      "line": 93,
       "number": "7",
       "title": "Acceptance criteria"
     },
     {
       "level": 2,
-      "line": 96,
+      "line": 97,
       "number": "8",
       "title": "Recorded proof and build notes (C2, 2026-11-04)"
     },
     {
       "level": 2,
-      "line": 109,
+      "line": 110,
       "number": "9",
       "title": "C3 template table, proof and Council re-review (Copilot, 2026-11-04)"
     },
     {
       "level": 2,
-      "line": 123,
+      "line": 124,
       "number": "10",
       "title": "Amendment (2026-11-14): a durable install"
     },
     {
       "level": 3,
-      "line": 138,
+      "line": 139,
       "number": "10.1",
       "title": "S1: the plugin launches a stable path"
     },
     {
       "level": 3,
-      "line": 146,
+      "line": 147,
       "number": "10.2",
       "title": "U1: one update moment"
     },
     {
       "level": 3,
-      "line": 163,
+      "line": 164,
       "number": "10.3",
       "title": "U2: the hint, and the host's own auto-update"
     },
     {
       "level": 3,
-      "line": 168,
+      "line": 169,
       "number": "10.4",
       "title": "R1: the `stable` release channel"
     },
     {
       "level": 3,
-      "line": 175,
+      "line": 176,
       "number": "10.5",
       "title": "Recorded proofs (2026-11-14)"
     },
     {
       "level": 3,
-      "line": 189,
+      "line": 190,
       "number": "10.6",
       "title": "Tests"
     },
     {
       "level": 3,
-      "line": 193,
+      "line": 194,
       "number": "10.7",
       "title": "Panel review and what changed (2026-11-14)"
     },
     {
       "level": 2,
-      "line": 214,
+      "line": 215,
       "number": "11",
       "title": "Amendment (2026-11-15): the source is the installer's to name"
     },
     {
       "level": 2,
-      "line": 237,
+      "line": 238,
       "number": "12",
       "title": "Amendment (2026-12-12): every connected host in the update moment"
     },
     {
       "level": 3,
-      "line": 245,
+      "line": 246,
       "number": "12.1",
       "title": "U3a: the stale check covers every connected host (read-only)"
     },
     {
       "level": 3,
-      "line": 255,
+      "line": 256,
       "number": "12.2",
       "title": "U3b: `delphi connect codex --update`"
     },
     {
       "level": 3,
-      "line": 265,
+      "line": 266,
       "number": "12.3",
       "title": "U3c: `delphi update` refreshes the files Delphi owns in file hosts"
     },
     {
       "level": 3,
-      "line": 281,
+      "line": 282,
       "number": "12.4",
       "title": "U3d: one question at a terminal for the marketplace hosts"
     },
     {
       "level": 3,
-      "line": 287,
+      "line": 288,
       "number": "12.5",
       "title": "Slices and tests"
     },
     {
       "level": 3,
-      "line": 298,
+      "line": 299,
       "number": "12.6",
       "title": "Recorded proof (2026-12-12)"
     },
     {
       "level": 3,
-      "line": 313,
+      "line": 314,
       "number": "12.7",
       "title": "Red-team read and what changed (2026-12-12)"
     },
     {
       "level": 2,
-      "line": 337,
+      "line": 338,
       "number": "13",
       "title": "Amendment (2026-12-13): Homebrew's `admin`-group folders on macOS"
     },
     {
       "level": 3,
-      "line": 341,
+      "line": 342,
       "number": "13.1",
       "title": "Found"
     },
     {
       "level": 3,
-      "line": 347,
+      "line": 348,
       "number": "13.2",
       "title": "The rule (amends C1's safe-path rule and §10's link caution)"
     },
     {
       "level": 3,
-      "line": 363,
+      "line": 364,
       "number": "13.3",
       "title": "What it does not change"
     },
     {
       "level": 3,
-      "line": 370,
+      "line": 371,
       "number": "13.4",
       "title": "Acceptance criteria"
     },
     {
       "level": 3,
-      "line": 379,
+      "line": 380,
       "number": "13.5",
       "title": "Options considered"
     },
     {
       "level": 3,
-      "line": 389,
+      "line": 390,
       "number": "13.6",
       "title": "Slice"
     },
     {
       "level": 3,
-      "line": 397,
+      "line": 398,
       "number": "13.7",
       "title": "Red-team read and what changed (2026-12-13)"
     },
     {
       "level": 3,
-      "line": 408,
+      "line": 409,
       "number": "13.8",
       "title": "Not verified"
     },
     {
       "level": 2,
-      "line": 413,
+      "line": 414,
       "number": "14",
       "title": "Amendment 074-A1 (PROPOSED; takes effect when the operator approves it): host plugins and MCP servers (amends 074 §10.2 U1, §12.4)"
     }
@@ -234,7 +234,7 @@
   "schema_version": 1,
   "source": {
     "path": "specs/074-stable-launch-path-and-delphi-connect.md",
-    "sha256": "6ab96b9a181fbb426719d5414010816c2c5deef053bec0df72d436c8968b2848"
+    "sha256": "4f9baac3bee28d7400f215c4e254c6794c8badc4401b479d269b9def8f251443"
   },
   "source_status_at_hash": {
     "line": {
@@ -247,7 +247,7 @@
       },
       "text": "status: approved   # by the operator, 2026-11-04 (\"approve 074\"), after a Council (3 seats, 2 rounds, all APPROVE-WITH-AMENDMENTS, amendments folded in): approves L0, L1 and C1. C2 was gated on the recorded GitHub-source proof (requirement 7), recorded in §8 on 2026-11-04, and is built; C3 stays gated on its own proof and a Council re-review. Amended 2026-11-14 (§10, \"do all 4. make any needed spec adjustments.\"): approves S1, U1, U2 and R1, on a summary and without a Council. Amended 2026-11-15 (§11, \"plesse do make it configurable. on the install side too not the repo side. we want to support forks.\"): approves F1, unreviewed. Amended 2026-12-12 (§12, PR #1141, \"1141 is approved, run a red team to ensure no p0s, and merge 1141 after red team is satisfied\"): approves U3a, U3b, U3c and U3d, subject to a cross-family red-team read with no P0 open."
     },
-    "sha256": "6ab96b9a181fbb426719d5414010816c2c5deef053bec0df72d436c8968b2848",
+    "sha256": "4f9baac3bee28d7400f215c4e254c6794c8badc4401b479d269b9def8f251443",
     "word": "approved"
   },
   "spec": {
