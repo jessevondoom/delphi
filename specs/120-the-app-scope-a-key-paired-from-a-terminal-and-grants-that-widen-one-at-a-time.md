@@ -174,10 +174,11 @@ K1 to K3 need nothing from specs 112 to 119. K4 needs 112 R6 (continue) and 117 
 11. (120-A2) Whether an app-authenticated daemon-to-daemon call exists as a general call between two daemons of one home, or the hand-off needs a new small method. **Answered: none exists; block 1 needs none.**
 12. (120-A2) Whether a mission log whose daemon is not running can be read for the dedup check without taking `events/.lock`.
 13. (120-A2) Whether a legacy revoke in the gap between retirement and `mkdir` can ever succeed. After retirement the path is absent, so a legacy `load` finds no keys and the revoke finds nothing.
-14. (120-A2) A key paired through a legacy daemon during the millisecond gap of the cutover is dropped and must be paired again (the default, pending the operator, because it adds friction in a rare case). Should it instead become a pending pairing request?
+14. (120-A2) A key paired through a legacy daemon during the millisecond gap of the cutover is dropped and must be paired again (the default, pending the operator, because it adds friction in a rare case). Should it instead become a pending pairing request? The merge's **automatic intersection over a pause** (v3.13) is a default pending the operator for the same reason: an ambiguous late file can drop keys that were not revoked, at one re-pair per dropped key. The alternative is a paused cutover with a `doctor` line and the operator's confirmation, which leaves app authority unavailable until the operator acts.
 15. (120-A2) Whether the red-team accepts the refined merge rule. It departs from the "both snapshots must hold it" correction, and it only narrows the capability loss.
 16. (120-A2) Whether a daemon's `transact` is called often enough to publish deferred audit promptly. If a workspace's daemon runs idle for hours, its audit lags, which is acceptable but untested.
 17. (120-A2) Whether `paired_at` and `last_used` survive the cutover's merge unchanged. `last_used` is rewritten on every proof, so the exported value may be stale by minutes.
+18. (120-A2) Whether the `.retired*` files must be kept past `done` for forensics. They are deleted at `done`, and the `doctor` line is the only record.
 
 ## 12. Amendment (operator, 2026-11-15): the unsigned app keeps its key in a file
 
@@ -281,9 +282,11 @@ P1 changes `server.rs`'s handshake and `APP_ADMIN_METHODS`. U1 changes two gate 
       3. `mkdir app-keys.json` (mode 0500), then fsync the folder. If it fails with `EEXIST`, a legacy save landed a file in the gap. **Never delete it before `done`; whether its contents count is decided by the merge rule.** Rename it to `app-keys.json.retired.N`, read its bytes, merge them as below, rewrite the pending v2 file, and retry. After five attempts, leave v2 `pending`, serve no authority and have `doctor` name the case. A retry later picks up from the same state.
 
          **A is the bytes retired at step 1. B is a file a legacy save landed afterwards (`.retired.N`).** A newer file is **not** newer authority, and an older one is not either. The merge is **revocation wins**:
-         - **If B shares no key with A (or A is empty), B is not evidence of anything and is ignored:** A stands. **If B shares at least one key with A, B is a stale snapshot of A, and a key or grant survives only if both hold it** (revocation wins). Keys are compared by `public_key`, and grants by name.
+         - **The merge.** Start from the survivor set **S = A**. For each late file B in the order they landed, set **S = S ∩ B**: a key (by `public_key`) survives only if it is in both, and a key's grants (by name) survive only if they are in both. A key found only in a B is dropped and named by `doctor`. The result does not depend on which snapshot looks newer, and **it can never restore a key or grant that either snapshot lacks**. A legacy revoke of the last key saves an empty B, and the empty B makes S empty.
          - **A key found only in B is dropped.** It is not imported, and `doctor` names it ("a key paired during the cutover must be paired again"). The case needs a legacy daemon to pair in a gap of milliseconds, so it is rare. There is no "unapproved" state, because `delphi app approve` approves a pending pairing request and not a key that is already in a file.
          - Both files are kept until `done` and are then deleted. `doctor` reports any key or grant the merge removed.
+
+         **The cost.** An ambiguous late file costs capability, never safety. A B written from the absent window, or loaded before a later pairing, can drop keys that were not revoked. That needs a legacy daemon that started after the gate, plus a legacy write in a gap of milliseconds. `doctor` names every key dropped, and `.retired*` files stay until `done`. The operator re-pairs those keys.
 
          The cutover stays `pending` only for the reasons already listed (five failed attempts), never to wait for an operator.
       4. Rewrite v2 with `cutover: "done"` and fsync. Then remove `.retired*` and `app-keys.json.tmp`. A paused legacy save leaves a `.tmp` with old keys. It is never read as authority. If it is found after step 4 (a legacy save that finished writing late), `doctor` reports "an old build wrote to the retired key path" and removes it.
@@ -298,7 +301,18 @@ P1 changes `server.rs`'s handshake and `APP_ADMIN_METHODS`. U1 changes two gate 
       3. Write the legacy file as version 1 to a temp file, `rmdir app-keys.json`, rename the temp file into place, and fsync the folder.
       4. Print "app access needs the previous build", and keep v2 as `authority: "exported"` with the export digest.
 
-    **Resumable.** Step 1 records `export: {state: "pending", digest, file: "app-keys.json.export"}` in the v2 file. Step 3 writes the export to `app-keys.json.export`, fsyncs it, then `rmdir`s the directory and renames the export into place, fsyncs the folder, and records `export.state: "done"`. After a crash, the v2 build still serves no authority. A legacy build sees a directory and trusts nothing. `delphi app keys-restore` run again resumes from the recorded export file, after it checks its digest. A v2 daemon that finds `pending` prints "run `delphi app keys-restore` to finish".
+    **Resumable.** Step 1 records `export: {state: "pending", digest, file: "app-keys.json.export"}` in the v2 file. Step 3 writes the export to `app-keys.json.export`, fsyncs it, then `rmdir`s the directory and renames the export into place, fsyncs the folder, and records `export.state: "done"`. After a crash, the v2 build still serves no authority. A legacy build sees a directory and trusts nothing. `delphi app keys-restore` run again decides by what is at the retired path:
+
+    | At `app-keys.json` | `app-keys.json.export` | Action |
+    | :-- | :-- | :-- |
+    | a directory | present | resume: `rmdir`, rename, fsync, mark `done` |
+    | absent | present | resume: rename, fsync, mark `done` |
+    | **a regular file** | gone | **the export was already published.** Mark `done` **without touching the file**. |
+    | a directory | gone | regenerate the export from v2 and resume (v2 is still authoritative, because `exported` blocks its authority and no legacy daemon could write) |
+
+    If the file is regular, compare its keys with the recorded export digest, for information only. A difference is reported ("n changes since the export"). **It is never overwritten**, so a legacy revoke made after the rename stays. A later re-upgrade imports the current legacy file, as before.
+
+    A v2 daemon that finds `pending` prints "run `delphi app keys-restore` to finish".
 
     **Projection.** Each legacy field round-trips as itself:
       - Each exported key carries **every field `AppKey` requires**, copied from the v2 record as it was built from the legacy file: `name`, `public_key`, `paired_at` and `last_used`, which have no serde default, and `app_version`, which has one. v2 keeps all five. The export also copies the grants (plain names) and `update_auto` as its own field. A key missing any required field is not exported, and the command names it.
@@ -359,12 +373,15 @@ P1 changes `server.rs`'s handshake and `APP_ADMIN_METHODS`. U1 changes two gate 
    - A late acknowledged revoke: B, written by a legacy save acknowledged after step 1, lacks a key that A has. The key is revoked in the final v2.
    - A late stale save that would undo an A-side revoke: the key stays revoked and its grant stays removed.
    - A stale B with a revoke in A: the key stays revoked.
-   - A B written from the absent window, holding one new key: A's keys all stay, and the new key is dropped and named.
+   - The last-key revoke: A holds K, a legacy revoke saves an empty B, and K stays revoked.
+   - Two late files in a row: B1 revokes K1, and B2 is a stale snapshot that still holds K1. K1 stays revoked.
+   - B2 lacks a key paired after B2 was loaded. That key is dropped and named. The test documents the cost.
    - An empty A with a stale B: A stands empty.
    - A revoke before the downgrade: the key is not exported, and it does not return after the re-upgrade.
    - A revoke during the downgrade: it is refused after step 1, or already in v2. The key is absent either way.
    - A revoke done on the legacy build while downgraded: it is absent after the re-upgrade.
    - A crash after `authority: "exported"` and before the rename, then a re-run, completes the export once. A key with `update` and without `update_auto` stays that way after the round trip, and so does the reverse.
+   - The crash falls after the rename and before `done`. A legacy `app.revoke` removes a key. The restore retry marks `done`, leaves the file as the revoke left it, and a re-upgrade does not bring the key back.
    - The file `keys-restore` writes is loaded by the real `KeyStore::load` of a build from `main`. It returns the same keys, with `paired_at` and `last_used` intact.
    - `keys-restore` in a seat is refused.
    - The exported set is a subset of v2's live keys and grants.
@@ -379,7 +396,7 @@ P1 changes `server.rs`'s handshake and `APP_ADMIN_METHODS`. U1 changes two gate 
 
    This amendment's code is part of 062 S13b.
 8. **Coordination.** §14 is 120-A1 (#1267). This is §15. Both PRs change the front-matter `amendments:` entry and the `.json` sidecar, so whichever merges second rebases. They share no text.
-9. **Edits to earlier text.** §13 item 6 says the `--auto` record lives "in `operator/app-keys.json`". It now reads "in the key store (`operator/app-keys.v2.json` after the migration)". Readers of the old file move to the v2 file or to `transact`: `app_requests.rs:355`, `app_update.rs:605` and `doctor.rs:1039`, and readers at `server.rs:1014`, `:1325` and `:1332`. §11 gains items 4–17, this amendment's open questions. `save` keeps its signature and writes the v2 store for the 23 test callers outside the module. It is a public test-only function (`#[cfg(any(test, feature = "test-support"))]`).
+9. **Edits to earlier text.** §13 item 6 says the `--auto` record lives "in `operator/app-keys.json`". It now reads "in the key store (`operator/app-keys.v2.json` after the migration)". Readers of the old file move to the v2 file or to `transact`: `app_requests.rs:355`, `app_update.rs:605` and `doctor.rs:1039`, and readers at `server.rs:1014`, `:1325` and `:1332`. §11 gains items 4–18, this amendment's open questions. `save` keeps its signature and writes the v2 store for the 23 test callers outside the module. It is a public test-only function (`#[cfg(any(test, feature = "test-support"))]`).
 
 **Decisions taken by the `architect` (v3.5), under the operator's standing words of 2026-12-16:** "choose the lower friction / higher capability options for any outstanding choices". No `approved_by` is written.
 
@@ -439,3 +456,9 @@ P1 changes `server.rs`'s handshake and `APP_ADMIN_METHODS`. U1 changes two gate 
 1. No cross-daemon call exists. Each daemon publishes for its own workspace.
 2. A key found only in B is dropped and re-pairs. **A default pending the operator**, because it adds friction in a rare case (§11 item 14).
 3. The merge rule takes B into account only when it shares a key with A. **Pending a red-team read** (§11 item 15).
+
+**Decisions taken by the `architect` (v3.13), under the operator's standing words of 2026-12-16:** "choose the lower friction / higher capability options for any outstanding choices". No `approved_by` is written.
+
+1. The merge is an intersection with the survivor set, with no exception.
+2. Automatic intersection beats a pause. **A default pending the operator**, because it adds friction in a rare case (§11 item 14).
+3. A regular file at the retired path means the export was published, and recovery never overwrites it.
