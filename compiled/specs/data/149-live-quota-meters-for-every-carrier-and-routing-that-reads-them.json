@@ -156,7 +156,7 @@
   "schema_version": 1,
   "source": {
     "path": "specs/149-live-quota-meters-for-every-carrier-and-routing-that-reads-them.md",
-    "sha256": "79e6eb7a5bb3f9bfaf8eb3da1835fb56eb884d47778c22bddbef99a8008a87d1"
+    "sha256": "0ddd5edb9f00d9b06507f0f0f27232dea9a5f935768b804d8720ee42034faa01"
   },
   "source_status_at_hash": {
     "line": {
@@ -169,7 +169,7 @@
       },
       "text": "status: approved"
     },
-    "sha256": "79e6eb7a5bb3f9bfaf8eb3da1835fb56eb884d47778c22bddbef99a8008a87d1",
+    "sha256": "0ddd5edb9f00d9b06507f0f0f27232dea9a5f935768b804d8720ee42034faa01",
     "word": "approved"
   },
   "spec": {
