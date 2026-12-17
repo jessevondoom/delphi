@@ -376,6 +376,8 @@ fn main() {
         Some("__mcp-bridge") if ci == Some(0) => delphi_engine::bridge::run_relay(&args),
         // The Antigravity CLI's `PreToolUse` gate hook: asks the span's server whether a tool call may run.
         Some("__agy-hook") if ci == Some(0) => delphi_engine::bridge::run_agy_hook(),
+        // The Claude CLI's connector-gate hook (`PreToolUse`, and `ping` from `SessionStart`).
+        Some("__claude-hook") if ci == Some(0) => delphi_engine::bridge::run_claude_hook(&args),
         Some("lint") => cmd_lint(&args),
         Some("specs") => spec_compile::cli(&args),
         Some("forge") => forge_cmd::cli(&args),
@@ -526,7 +528,7 @@ fn main() {
 fn start_error_log(cmd: Option<&str>, args: &[String]) {
     // A host's session hook (spec 105) writes no log: it reads, prints and writes only its own marker and counter files.
     let session_hook = cmd == Some("mcp") && args.iter().any(|a| a == "--hook" || a == "--statusline");
-    if session_hook || matches!(cmd, Some("__core" | "__mcp-bridge" | "__agy-hook" | "lint" | "specs" | "check" | "docs" | "completions" | "version" | "release" | "help"))|| (cmd.is_none() && args.iter().any(|a| a == "--version")) {
+    if session_hook || matches!(cmd, Some("__core" | "__mcp-bridge" | "__agy-hook" | "__claude-hook" | "lint" | "specs" | "check" | "docs" | "completions" | "version" | "release" | "help"))|| (cmd.is_none() && args.iter().any(|a| a == "--version")) {
         delphi_core::elog::install_panic_hook("cli");
         return;
     }

@@ -745,6 +745,7 @@ pub fn build_with_model(home: &Path, ws_dir: &Path, hub: Hub, model: Option<Arc<
         task_by: Default::default(),
         task_author: Default::default(),
         sandbox_checks: Default::default(),
+        connector_hook_unverified: Default::default(),
         help_reading: Default::default(),
         help_excerpts: Default::default(),
         readonly_handoffs: Default::default(),

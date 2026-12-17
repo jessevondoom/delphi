@@ -249,6 +249,9 @@ pub enum Event {
     ToolResult { id: String, is_error: bool },
     /// What the CLI listed at init besides tools (spec 092 S2d1): slash commands, skills, agents and plugins, by name. Recorded, never a reason to stop.
     InitExtras { slash_commands: Vec<String>, skills: Vec<String>, agents: Vec<String>, plugins: Vec<String> },
+    /// What each account connector server in `system/init` exposed about its identity (§24.16 item 6): `(server, fields)`, the fields
+    /// empty when the entry carries only its name, status and source. Evidence for the binding mode; never a grant.
+    InitConnectors(Vec<(String, std::collections::BTreeMap<String, String>)>),
     Permission(Permission),
     /// One assistant message's usage (the sum of these is the live meter).
     Usage(Tokens),
@@ -273,6 +276,22 @@ pub enum Event {
     AgentVersion(String),
 }
 
+/// The identity-like fields of each account connector server (`source: "claudeai"`, or a `claude.ai …` / `claude_ai_…` name) in an
+/// init's `mcp_servers`: every string-valued field that is not one of the neutral ones the CLI always sends (`name`, `status`, `source`,
+/// and the transport and error fields). An entry with only those exposes no trusted identity (installed 2.1.351: `name`, `status`, `source`).
+fn connector_identity_of(servers: &Value) -> Vec<(String, std::collections::BTreeMap<String, String>)> {
+    const NEUTRAL: &[&str] = &["name", "status", "source", "error", "scope", "type", "transport", "command", "args", "url", "tools", "config"];
+    let Some(list) = servers.as_array() else { return vec![] };
+    list.iter()
+        .filter_map(|s| {
+            let name = s["name"].as_str()?;
+            let account = s["source"] == "claudeai" || name.starts_with("claude.ai") || name.starts_with("claude_ai_");
+            let fields = s.as_object()?.iter().filter(|(k, v)| !NEUTRAL.contains(&k.as_str()) && v.is_string()).map(|(k, v)| (k.clone(), v.as_str().unwrap_or_default().to_string())).collect();
+            account.then(|| (name.to_string(), fields))
+        })
+        .collect()
+}
+
 /// Turn one line of CLI output into events. Unknown or malformed lines yield nothing.
 pub fn parse_line(line: &str) -> Vec<Event> {
     let Ok(m) = serde_json::from_str::<Value>(line) else { return vec![] };
@@ -285,6 +304,10 @@ pub fn parse_line(line: &str) -> Vec<Event> {
                 mcp_servers: m["mcp_servers"].as_array().map(|a| a.iter().map(|s| (s["name"].as_str().unwrap_or("").to_string(), s["status"].as_str().unwrap_or("").to_string())).collect()),
             });
             let extras = (names_of(&m["slash_commands"]), names_of(&m["skills"]), names_of(&m["agents"]), names_of(&m["plugins"]));
+            let connectors = connector_identity_of(&m["mcp_servers"]);
+            if !connectors.is_empty() {
+                out.push(Event::InitConnectors(connectors));
+            }
             if !(extras.0.is_empty() && extras.1.is_empty() && extras.2.is_empty() && extras.3.is_empty()) {
                 out.push(Event::InitExtras { slash_commands: extras.0, skills: extras.1, agents: extras.2, plugins: extras.3 });
             }
@@ -1900,6 +1923,11 @@ pub(crate) mod tests {
 
     #[test]
     fn real_cli_lines_become_events() {
+        // 2.1.351's init: a connector entry holds a name, a status and a source, and no identity field.
+        let init = parse_line(r#"{"type":"system","subtype":"init","session_id":"s1","tools":["Bash"],"mcp_servers":[{"name":"delphi","status":"connected"},{"name":"claude.ai Claude Docs","status":"pending","source":"claudeai"},{"name":"claude.ai X","status":"connected","source":"claudeai","accountUuid":"a-1","n":3}]}"#);
+        let ids = init.iter().find_map(|e| if let Event::InitConnectors(l) = e { Some(l.clone()) } else { None }).expect("connectors reported");
+        assert_eq!(ids.iter().map(|(n, f)| (n.as_str(), f.len())).collect::<Vec<_>>(), [("claude.ai Claude Docs", 0), ("claude.ai X", 1)], "only account connectors, and only string identity fields");
+        assert_eq!(ids[1].1["accountUuid"], "a-1");
         let init = parse_line(r#"{"type":"system","subtype":"init","session_id":"s1","cwd":"/x","tools":["Bash"]}"#);
         assert_eq!(init, vec![Event::Init { session_id: "s1".into(), tools: vec!["Bash".into()], mcp_servers: None }]);
         let asst = parse_line(r#"{"type":"assistant","message":{"content":[{"type":"text","text":"hi"},{"type":"tool_use","id":"tu1","name":"Bash","input":{"command":"touch a"}}],"usage":{"input_tokens":4,"cache_creation_input_tokens":100,"cache_read_input_tokens":9000,"output_tokens":20}}}"#);

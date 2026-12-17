@@ -373,15 +373,51 @@ impl Binding {
     }
 }
 
-/// The Claude CLI versions known not to expose trusted provider, account or connector-instance metadata (the installed 2.1.348's
-/// `system/init` and permission requests carry none). Only these may bind by exact name; any other version, or none known, binds nothing.
-pub const NO_IDENTITY_METADATA: &[&str] = &["2.1.348"];
+/// The Claude CLI versions known not to expose trusted provider, account or connector-instance metadata (`system/init` and permission
+/// requests carry none; checked against 2.1.348 and 2.1.351, whose `mcp_servers` entries hold only `name`, `status` and `source`).
+pub const NO_IDENTITY_METADATA: &[&str] = &["2.1.348", "2.1.351"];
 
-/// The binding mode a CLI version line (`2.1.348 (Claude Code)`) allows: exact name for a version listed in [`NO_IDENTITY_METADATA`],
-/// and no binding for a version that is unknown, unlisted, or one that would expose identity metadata this build does not read.
-pub fn claude_binding_mode(version_line: Option<&str>) -> Option<BindMode> {
+/// The binding mode for a CLI version line (`2.1.351 (Claude Code)`), fixed at evaluation. A version in [`NO_IDENTITY_METADATA`] binds by
+/// exact name. Any other version is judged by what its own `system/init` showed (the seat records of this version, with the identity fields
+/// each account connector server exposed): none exposed is "known at evaluation not to expose", so exact-name mode; some exposed is
+/// identity mode. With no observation of this version, neither can be established, and no connector is named.
+pub fn claude_binding_mode(version_line: Option<&str>, seats: &[crate::inventory::SeatRecord]) -> Option<BindMode> {
     let v = version_line?.split_whitespace().next()?;
-    NO_IDENTITY_METADATA.contains(&v).then_some(BindMode::ExactName)
+    if NO_IDENTITY_METADATA.contains(&v) {
+        return Some(BindMode::ExactName);
+    }
+    let observed: Vec<&crate::inventory::SeatRecord> = seats.iter().filter(|r| r.harness == "claude" && r.cli_version.as_deref().and_then(|l| l.split_whitespace().next()) == Some(v) && !r.connector_identity.is_empty()).collect();
+    if observed.is_empty() {
+        return None;
+    }
+    Some(if observed.iter().any(|r| r.connector_identity.iter().any(|(_, f)| !f.is_empty())) { BindMode::Identity } else { BindMode::ExactName })
+}
+
+/// The `mcp__claude_ai_*` tools the account's seats reported (a seat's last launch that loaded the connectors, or its tool list), bound in
+/// the mode [`claude_binding_mode`] gives. An identity binding carries the identity fields of the connector server the tool belongs to
+/// (matched by name with every non-alphanumeric character as `_`); a tool whose server showed none is not named.
+pub fn claude_bindings_from(version_line: Option<&str>, seats: &[crate::inventory::SeatRecord]) -> Vec<Binding> {
+    let Some(mode) = claude_binding_mode(version_line, seats) else { return vec![] };
+    let norm = |s: &str| -> String { s.chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '_' }).collect() };
+    let mut tools: std::collections::BTreeSet<String> = std::collections::BTreeSet::new();
+    let mut identity: BTreeMap<String, BTreeMap<String, String>> = BTreeMap::new();
+    for seat in seats.iter().filter(|r| r.harness == "claude") {
+        tools.extend(seat.tools.iter().chain(seat.connector_tools.iter()).filter(|t| t.starts_with("mcp__claude_ai_")).cloned());
+        for (server, fields) in &seat.connector_identity {
+            identity.insert(norm(server), fields.clone());
+        }
+    }
+    match mode {
+        BindMode::ExactName => tools.iter().map(|t| Binding::exact_name(t)).collect(),
+        BindMode::Identity => tools
+            .iter()
+            .filter_map(|t| {
+                let server = t.strip_prefix("mcp__")?.split_once("__")?.0;
+                let fields = identity.get(server).filter(|f| !f.is_empty())?;
+                Some(Binding { carrier: CLAUDE.into(), tool: t.clone(), mode: BindMode::Identity, identity: fields.clone() })
+            })
+            .collect(),
+    }
 }
 
 /// The installed Claude CLI's version line, read once per minute per program (a subprocess), so an evaluation does not start one each time.
@@ -884,6 +920,12 @@ impl Plan {
     /// The grants that are not an exact row of the parity table (`parity::rows`), for this role. `propose_spec` is the one other
     /// cardless grant, under item 4's unchanged prerequisites. Any other, an account connector included, needs a card.
     pub fn off_list(&self) -> Vec<String> {
+        self.off_list_at("any", "any")
+    }
+
+    /// [`Plan::off_list`] for a launch's carrier (`claude`, `agy`, `copilot`, `codex`) and mode (`standard` or `none`): a row applies
+    /// only where all four of grant, role, carrier and mode match (§24.16 item 6). With `any` it is the envelope check.
+    pub fn off_list_at(&self, carrier: &str, mode: &str) -> Vec<String> {
         self.grants
             .keys()
             .filter(|g| {
@@ -894,7 +936,7 @@ impl Plan {
                 if self.bindings.contains_key(g.as_str()) {
                     return false;
                 }
-                !crate::parity::covers(g, &self.role)
+                !crate::parity::covers_at(g, &self.role, carrier, mode)
             })
             .cloned()
             .collect()
@@ -1413,13 +1455,35 @@ mod tests {
         assert_eq!(b[0].mode, BindMode::Identity, "the mode is never changed");
     }
 
-    /// The binding mode comes from the CLI version: only a version known to lack identity metadata binds by exact name.
+    /// The binding mode comes from the CLI version and, for a version not known to lack identity metadata, from what its own init showed.
     #[test]
     fn spec_058_e3_s1_exact_name_mode_applies_only_to_a_version_known_to_lack_identity_metadata() {
-        assert_eq!(claude_binding_mode(Some("2.1.348 (Claude Code)")), Some(BindMode::ExactName));
-        for v in [None, Some(""), Some("2.1.349 (Claude Code)"), Some("3.0.0"), Some("garbage")] {
-            assert_eq!(claude_binding_mode(v), None, "{v:?}");
+        use crate::inventory::SeatRecord;
+        let seat = |version: &str, fields: &[(&str, &str)]| SeatRecord {
+            harness: "claude".into(),
+            cli_version: Some(format!("{version} (Claude Code)")),
+            connector_identity: vec![("claude.ai Slack".into(), fields.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect())],
+            tools: vec!["mcp__claude_ai_Slack__slack_search".into()],
+            ..Default::default()
+        };
+        assert_eq!(claude_binding_mode(Some("2.1.348 (Claude Code)"), &[]), Some(BindMode::ExactName));
+        assert_eq!(claude_binding_mode(Some("2.1.351 (Claude Code)"), &[]), Some(BindMode::ExactName));
+        for v in [None, Some(""), Some("garbage")] {
+            assert_eq!(claude_binding_mode(v, &[]), None, "{v:?}");
         }
+        // An unlisted version with no observation of it: neither mode can be established.
+        assert_eq!(claude_binding_mode(Some("2.1.399 (Claude Code)"), &[]), None);
+        assert_eq!(claude_binding_mode(Some("2.1.399 (Claude Code)"), &[seat("2.1.360", &[])]), None, "another version's evidence is not this one's");
+        // Observed to expose none: exact-name mode. Observed to expose some: identity mode, bound to those values.
+        let none = [seat("2.1.399", &[])];
+        assert_eq!(claude_binding_mode(Some("2.1.399 (Claude Code)"), &none), Some(BindMode::ExactName));
+        assert_eq!(claude_bindings_from(Some("2.1.399 (Claude Code)"), &none), vec![Binding::exact_name("mcp__claude_ai_Slack__slack_search")]);
+        let some = [seat("2.1.399", &[("accountUuid", "a-1")])];
+        assert_eq!(claude_binding_mode(Some("2.1.399 (Claude Code)"), &some), Some(BindMode::Identity));
+        assert_eq!(claude_bindings_from(Some("2.1.399 (Claude Code)"), &some), vec![Binding::with_identity("mcp__claude_ai_Slack__slack_search", &[("accountUuid", "a-1")])]);
+        // A tool whose server exposed no identity is not named in identity mode.
+        let mixed = [SeatRecord { connector_identity: vec![("claude.ai Slack".into(), BTreeMap::new()), ("claude.ai Docs".into(), [("accountUuid".to_string(), "a-1".to_string())].into())], ..seat("2.1.399", &[]) }];
+        assert_eq!(claude_bindings_from(Some("2.1.399 (Claude Code)"), &mixed), vec![]);
     }
 
     /// Eligibility comes before `decide`: an ineligible required grant is refused whatever card or standing entry there is.
@@ -1435,5 +1499,54 @@ mod tests {
         // Not required: it is simply omitted and the reader is cardless.
         let p = Plan::build(&inv(), Want::new("scout", Tier::L0).grant(id(kind::DELPHI, "search_kb")).grant(id(kind::AUTO_APPROVE, "delegate")));
         assert!(p.grants().contains(&id(kind::AUTO_APPROVE, "delegate")), "eligible outside a read-only mode");
+    }
+
+    /// §24.16 item 6: a row applies only where grant, role, carrier AND mode all match; `any` asked is the envelope check only.
+    #[test]
+    fn spec_058_e3_s1_a_parity_row_applies_only_for_its_grant_role_carrier_and_mode() {
+        use crate::parity::{covers_at, row_at, Call};
+        // The grant's own carrier and mode.
+        assert!(covers_at("native:Read", "builder", "claude", "standard"));
+        assert!(!covers_at("native:Read", "builder", "claude", "none"), "the CLI's own tools are a row only in standard mode");
+        assert!(!covers_at("native:Read", "builder", "copilot", "standard"), "Copilot's own row is `view`, not Claude's `Read`");
+        assert!(!covers_at("native:Read", "builder", "agy", "standard"));
+        assert!(!covers_at("native:Read", "scout", "claude", "standard"), "another role has no row");
+        assert!(covers_at("native:view", "builder", "copilot", "standard") && !covers_at("native:view", "builder", "claude", "standard"));
+        assert!(covers_at("native:search_web", "scout", "agy", "none") && !covers_at("native:search_web", "scout", "claude", "none"));
+        assert!(covers_at("native:WebFetch", "scout", "claude", "none") && !covers_at("native:WebFetch", "scout", "agy", "none"));
+        // A row for every carrier and mode covers all of them.
+        for (c, m) in [("claude", "none"), ("agy", "standard"), ("copilot", "none"), ("codex", "standard")] {
+            assert!(covers_at("delphi:search_kb", "scout", c, m), "{c} {m}");
+        }
+        // Asked with `any`, a role's row at any carrier is found (the envelope), and the launch then asks with the real two.
+        assert!(covers_at("native:Read", "builder", "any", "any"));
+        // The call outcome a row names is `main`'s handler outcome at that carrier and mode.
+        assert_eq!(row_at("native:WebFetch", "scout", "claude", "none").unwrap().call, Call::Card("red"));
+        assert_eq!(row_at("native:search_web", "scout", "agy", "none").unwrap().call, Call::HostFiltered);
+        assert_eq!(row_at("native:TodoWrite", "builder", "claude", "standard").unwrap().call, Call::Allow);
+        assert_eq!(row_at("native:Task", "builder", "claude", "standard").unwrap().call, Call::Card("amber"));
+        assert_eq!(row_at("delphi:search_kb", "scout", "claude", "none").unwrap().call, Call::Allow);
+        assert_eq!(row_at("delphi:change_setting", "orchestrator", "agy", "none").unwrap().call, Call::Card("red"));
+        // A launch at a carrier and mode with no row for a grant is not cardless.
+        let p = Plan::build(&inv(), Want::new("scout", Tier::L0).grant(id(kind::NATIVE, "search_web")));
+        assert!(p.off_list_at("agy", "none").is_empty() && !p.off_list_at("claude", "none").is_empty());
+    }
+
+    /// E4's findings-driven operations and pointer handoffs keep their own limits: the table is not a standing entry, a source ceiling or
+    /// pointers do not make a grant cardless, and no row names `propose_spec`, a governed write for a role without it, or a connector.
+    #[test]
+    fn spec_058_e3_s1_the_parity_table_cannot_widen_what_e4s_restricted_paths_may_hold() {
+        for r in crate::parity::rows() {
+            assert!(r.grant != "delphi:propose_spec", "propose_spec is item 4's, never a row");
+            assert!(!r.grant.starts_with("connector:"), "an account connector is bound by evaluation, never a row: {}", r.grant);
+        }
+        let mut w = Want::new("scout", Tier::L1).grant(id(kind::DELPHI, "search_kb")).grant(id(kind::EXEC, "test-runner"));
+        w.pointer_ids = vec!["p1".into()];
+        w.payload_hash = Some("h".into());
+        w.source_ceiling = Some(Tier::L0);
+        let p = Plan::build(&inv(), w);
+        assert_eq!(p.off_list(), [id(kind::EXEC, "test-runner")], "an E4-restricted plan holds no grant the table does not name for the role");
+        assert!(matches!(decide(&p, None), Decision::Card { .. }));
+        assert!(matches!(decide(&p, Some(&standing_for(&p))), Decision::Card { .. }), "a source ceiling is never matched by a standing entry");
     }
 }

@@ -140,12 +140,29 @@ pub fn rows() -> &'static [Row] {
     })
 }
 
-/// The row for this grant and role, if any. Exact identity, then the role predicate.
+/// Does a launch's value (`any` when the evaluation does not know it yet) fit a row's?
+fn fits(asked: &str, row: &str) -> bool {
+    asked == "any" || row == "any" || asked == row
+}
+
+/// The row for this grant, role, carrier and launch mode, if any: exact identity, the role predicate, then the carrier (`claude`, `agy`,
+/// `copilot`, `codex`, or `any` for the API path) and the mode (`standard` for the CLI's own tools, `none`, or `any`). `any` asked
+/// matches every row, so a plan evaluated before its carrier is chosen is judged leniently once and strictly again at the launch.
+pub fn row_at(grant: &str, role: &str, carrier: &str, mode: &str) -> Option<&'static Row> {
+    rows().iter().find(|r| r.grant == grant && (matches!(r.roles, Roles::Any) || matches!(r.roles, Roles::Only(l) if l.contains(&role))) && fits(carrier, r.carrier) && fits(mode, r.mode))
+}
+
+/// The row for this grant and role at any carrier and mode (the envelope evaluation, before the launch has chosen them).
 pub fn row_for(grant: &str, role: &str) -> Option<&'static Row> {
-    rows().iter().find(|r| r.grant == grant && matches!(r.roles, Roles::Any) || r.grant == grant && matches!(r.roles, Roles::Only(l) if l.contains(&role)))
+    row_at(grant, role, "any", "any")
 }
 
 /// Does the table hold a row that covers this grant for this role?
 pub fn covers(grant: &str, role: &str) -> bool {
     row_for(grant, role).is_some()
+}
+
+/// Does the table hold a row that covers this grant for this role, carrier and launch mode?
+pub fn covers_at(grant: &str, role: &str, carrier: &str, mode: &str) -> bool {
+    row_at(grant, role, carrier, mode).is_some()
 }

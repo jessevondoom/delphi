@@ -16,7 +16,7 @@ use std::path::PathBuf;
 use std::sync::Mutex;
 
 /// What one subscription CLI reported when it last started a span.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 pub struct SeatRecord {
     pub endpoint_id: String,
     pub harness: String,
@@ -28,6 +28,17 @@ pub struct SeatRecord {
     /// Did this launch carry the Delphi bridge?
     pub bridge: bool,
     pub seen_unix: i64,
+    /// The CLI version line this start-up report came from, so identity evidence is never carried across an upgrade (§24.16 item 6).
+    #[serde(default)]
+    pub cli_version: Option<String>,
+    /// `(server, identity fields)` for each account connector server the CLI's `system/init` listed: the provider, account or instance
+    /// values it exposes, empty when it exposes none. Evidence for the binding mode, never a grant.
+    #[serde(default)]
+    pub connector_identity: Vec<(String, BTreeMap<String, String>)>,
+    /// The `mcp__claude_ai_*` tool names the last launch that loaded the account's connectors offered. A later launch that loaded none
+    /// (strict config) does not erase them: the account's connectors are a fact about the account, not about one launch.
+    #[serde(default)]
+    pub connector_tools: Vec<String>,
 }
 
 /// The records, kept in `local/harness-tools.json` so the picture survives a daemon restart.
@@ -60,14 +71,40 @@ impl Inventory {
     }
 
     /// Remember a session's start-up report. Written only when it changed, so a busy daemon does not rewrite the file per span.
-    pub fn record(&self, rec: SeatRecord) {
+    pub fn record(&self, mut rec: SeatRecord) {
         let mut seats = self.seats.lock().unwrap();
         self.refresh(&mut seats);
+        // A start-up report carries no identity evidence of its own: it arrives in a later event and is set by `record_connectors`.
+        if let (true, Some(old)) = (rec.cli_version.is_none() && rec.connector_identity.is_empty(), seats.get(&rec.endpoint_id)) {
+            rec.cli_version = old.cli_version.clone();
+            rec.connector_identity = old.connector_identity.clone();
+            rec.connector_tools = old.connector_tools.clone();
+        }
         let same = seats.get(&rec.endpoint_id).is_some_and(|old| SeatRecord { seen_unix: 0, ..old.clone() } == SeatRecord { seen_unix: 0, ..rec.clone() });
         if same {
             return;
         }
         seats.insert(rec.endpoint_id.clone(), rec);
+        self.save(&seats);
+    }
+
+    /// Set the identity evidence a seat's start-up report carried (`connector_identity`: what each account connector server exposed), with
+    /// the CLI version it came from. Nothing is written for an endpoint with no record, or when the evidence has not changed.
+    pub fn record_connectors(&self, endpoint_id: &str, cli_version: Option<String>, identity: Vec<(String, BTreeMap<String, String>)>, tools: Vec<String>) {
+        let mut seats = self.seats.lock().unwrap();
+        self.refresh(&mut seats);
+        let Some(rec) = seats.get_mut(endpoint_id) else { return };
+        // A launch that loaded no account connector (strict config) lists none and shows nothing about what the CLI exposes: keep what is known.
+        if identity.is_empty() || (rec.cli_version == cli_version && rec.connector_identity == identity && rec.connector_tools == tools) {
+            return;
+        }
+        rec.cli_version = cli_version;
+        rec.connector_identity = identity;
+        rec.connector_tools = tools;
+        self.save(&seats);
+    }
+
+    fn save(&self, seats: &BTreeMap<String, SeatRecord>) {
         if let Some(p) = &self.path {
             let list: Vec<&SeatRecord> = seats.values().collect();
             if let Ok(text) = serde_json::to_vec_pretty(&list) {
@@ -218,7 +255,7 @@ gemini = ["agy-sub"]
 "#;
 
     fn seat(id: &str, tools: &[&str]) -> SeatRecord {
-        SeatRecord { endpoint_id: id.into(), harness: "claude".into(), model: "opus".into(), tools: tools.iter().map(|s| s.to_string()).collect(), mcp_servers: vec![("delphi".into(), "connected".into())], bridge: true, seen_unix: 1 }
+        SeatRecord { endpoint_id: id.into(), harness: "claude".into(), model: "opus".into(), tools: tools.iter().map(|s| s.to_string()).collect(), mcp_servers: vec![("delphi".into(), "connected".into())], bridge: true, seen_unix: 1, ..Default::default() }
     }
 
     #[test]
@@ -287,5 +324,22 @@ gemini = ["agy-sub"]
         let names: Vec<String> = (0..60).map(|i| format!("t{}", i)).collect();
         let b = brief(&names, 24);
         assert!(b.ends_with("and 36 more") && b.starts_with("t0, t1"));
+    }
+
+    /// §24.16 item 6: the connector evidence is kept with the CLI version it came from, and a launch that loaded none (strict config)
+    /// never erases it.
+    #[test]
+    fn connector_evidence_is_kept_with_its_version_and_a_launch_that_saw_none_does_not_erase_it() {
+        let d = tempfile::tempdir().unwrap();
+        let p = d.path().join("harness-tools.json");
+        let inv = Inventory::open(p.clone());
+        inv.record_connectors("claude-sub", Some("2.1.400".into()), vec![("claude.ai Docs".into(), BTreeMap::new())], vec!["x".into()]);
+        assert!(inv.seats().is_empty(), "no record for the endpoint: nothing is invented");
+        inv.record(seat("claude-sub", &["a"]));
+        inv.record_connectors("claude-sub", Some("2.1.400".into()), vec![("claude.ai Docs".into(), BTreeMap::new())], vec!["mcp__claude_ai_Docs__s".into()]);
+        inv.record(seat("claude-sub", &["a", "b"]));
+        inv.record_connectors("claude-sub", Some("2.1.400".into()), vec![], vec![]);
+        let s = Inventory::open(p).seats();
+        assert_eq!((s[0].cli_version.as_deref(), s[0].connector_identity.len(), s[0].connector_tools.clone()), (Some("2.1.400"), 1, vec!["mcp__claude_ai_Docs__s".to_string()]), "a new record and an empty report keep the evidence");
     }
 }

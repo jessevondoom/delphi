@@ -1014,6 +1014,17 @@ impl Engine {
                 None => self.span_plan(sc).await.map_err(|e| EngineError::Invalid(e.to_string()))?,
             };
             let decision = decide(&plan, None);
+            // §24.16 item 6: a cardless plan is cardless for this launch's carrier and mode only if every grant is a row for all four keys.
+            // The envelope was judged with the carrier and mode unknown; a grant that is a row only for another carrier needs a card here.
+            if decision == crate::plan::Decision::NoCard {
+                let mode = if tools == Tools::Standard { "standard" } else { "none" };
+                // The launch gives the carrier only the native tools it has (`launch.native_tools(&carrier_native)`); a native grant of another
+                // carrier's envelope is never exposed here, so it needs no row here.
+                let off: Vec<String> = plan.off_list_at(cli.program(), mode).into_iter().filter(|g| g.strip_prefix("native:").is_none_or(|n| carrier_native.iter().any(|c| c == n))).collect();
+                if !off.is_empty() {
+                    return Ok(Err(HarnessErr::retry(format!("the plan was evaluated without a launch card, but {off:?} is not an entry of the parity table for the {} carrier in {mode} mode, so nothing was started", cli.program()))));
+                }
+            }
             let plan_hash = plan.hash();
             let launch = match plan.launch(&plan_hash) {
                 Ok(l) => l,
@@ -1026,15 +1037,11 @@ impl Engine {
             lp.native_allowlist = cli == Cli::Claude && tools == Tools::Standard;
             // Strict MCP config stays on; the plan's connectors are exact identities, and the carrier can enable none of them.
             lp.auto_approve = lp.auto_approve && launch.auto_approve();
-            // §24.16 item 6: the plan's Claude account connectors load only without `--strict-mcp-config`, which is allowed only when the
-            // fail-closed pre-effect gate is established before the objective is delivered: the permission-prompt tool is always on for the
-            // Claude carrier, and the gate sits on the manual path, so auto-approval is switched off for such a launch. Where the gate
-            // cannot be established the connectors are withheld and strict config stays on.
-            lp.claudeai_connectors = false;
-            if cli == Cli::Claude && !launch.claude_bindings().is_empty() && !launch.strict_mcp() {
-                lp.claudeai_connectors = true;
-                lp.auto_approve = false;
-            }
+            // §24.16 item 6: the plan's Claude account connectors load only without `--strict-mcp-config`, and only when the fail-closed pre-effect
+            // gate is installed before the objective is delivered: the gate is the `PreToolUse` hook on the span's bridge, which fires in every
+            // permission mode, so the launch keeps the mode (auto-approval included) it would have had without connectors. Where the bridge
+            // that carries the hook is not there, the connectors are withheld and strict config stays on; the hook's own load is proven below.
+            lp.claudeai_connectors = cli == Cli::Claude && !launch.claude_bindings().is_empty() && !launch.strict_mcp() && profile.bridge && !bridge_defs.is_empty() && self.connector_hook_unverified.lock().unwrap().is_empty();
             agy_native = if cli == Cli::Agy { launch.native_tools(&carrier_native) } else { vec![] };
             let extra = launch.extra_native(&carrier_native);
             if !extra.is_empty() {
@@ -1052,6 +1059,9 @@ impl Engine {
         let (mut _bridge, mut bridge_rx): (Option<Bridge>, Option<tokio::sync::mpsc::Receiver<BridgeCall>>) = (None, None);
         let mut gate_rx: Option<tokio::sync::mpsc::UnboundedReceiver<HookNote>> = None;
         let mut gate_policy: Option<HookPolicy> = None;
+        // The MCP servers the Claude CLI reports at init, shared with the connector gate the bridge answers for the `PreToolUse` hook.
+        let claude_servers: crate::bridge::ReportedServers = Default::default();
+        let mut connector_gate: Option<std::sync::Arc<crate::bridge::ConnectorGate>> = None;
         let (ask_tx, ask_rx_init) = tokio::sync::mpsc::channel::<HookAsk>(8);
         let mut ask_rx: Option<tokio::sync::mpsc::Receiver<HookAsk>> = None;
         // File or shell calls an agy Builder's gate allowed. Files that changed with none of these is a gate that was not there.
@@ -1098,6 +1108,13 @@ impl Engine {
                         if copilot_l1 {
                             lp.copilot_tools = bridge_defs.iter().map(|d| d.name.clone()).collect();
                         }
+                    }
+                    // The Claude carrier's connector gate: armed with the plan's bindings, and installed as a hook in the span's own `--settings`.
+                    if lp.claudeai_connectors {
+                        let g = std::sync::Arc::new(crate::bridge::ConnectorGate::new(claude_bindings.clone(), claude_servers.clone()));
+                        b.set_connector_gate(g.clone());
+                        opts.settings_json = Some(b.claude_hook_settings(opts.settings_json.as_deref(), crate::bridge::DEFAULT_HOOK_WAIT_SECS));
+                        connector_gate = Some(g);
                     }
                     (_bridge, bridge_rx) = (Some(b), Some(rx));
                 }
@@ -1168,7 +1185,6 @@ impl Engine {
             }
         }
         let native_sandbox = json!({"state": sandbox.as_str(), "setting": profile.native_sandbox.as_str(), "attended": attended});
-        let claude_servers: std::sync::Mutex<Option<Vec<(String, String)>>> = std::sync::Mutex::new(None);
         let ctl = Ctl { bridge_on, delegate, refuse_outside_reads: cli == Cli::Copilot, profile: &profile, connectors: &claude_bindings, servers: &claude_servers };
         let guard = builder.then(|| GitGuard::snapshot(&wt.as_ref().expect("builder has a worktree").git_internals()));
         let before = builder.then(|| exec::snapshot(&wt.as_ref().expect("builder has a worktree").path));
@@ -1335,7 +1351,27 @@ impl Engine {
                             break;
                         }
                     }
-                    self.inventory.record(crate::inventory::SeatRecord { endpoint_id: ep.id.clone(), harness: cli.program().into(), model: launch.model.clone(), tools: tools.clone(), mcp_servers: mcp_servers.clone().unwrap_or_default(), bridge: bridge_on, seen_unix: (self.clock_unix)() });
+                    // §24.16 item 6: the connector gate is a hook the CLI loads from `--settings`. Its `SessionStart` entry must have reached the
+                    // span's server before the model acts, or the settings were not loaded and nothing would gate a connector call: the span
+                    // ends, and later launches of this endpoint withhold the account's connectors.
+                    if let Some(g) = &connector_gate {
+                        let mut proven = g.pinged.load(std::sync::atomic::Ordering::SeqCst);
+                        for _ in 0..50 {
+                            if proven {
+                                break;
+                            }
+                            tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+                            proven = g.pinged.load(std::sync::atomic::Ordering::SeqCst);
+                        }
+                        if !proven {
+                            session.kill().await;
+                            self.connector_hook_unverified.lock().unwrap().insert(ep.id.clone());
+                            sc.m.append(sc.ev("connector.hook_unverified", json!({"seat": cli.program(), "reason": "the carrier did not run the connector gate's hook before it started", "connectors_withheld_next": true}))).await?;
+                            failure = Some(("the Claude CLI did not load the connector gate's hook, so the account's connectors are withheld from this seat until the daemon restarts; retrying without them".into(), true));
+                            break;
+                        }
+                    }
+                    self.inventory.record(crate::inventory::SeatRecord { endpoint_id: ep.id.clone(), harness: cli.program().into(), model: launch.model.clone(), tools: tools.clone(), mcp_servers: mcp_servers.clone().unwrap_or_default(), bridge: bridge_on, seen_unix: (self.clock_unix)(), ..Default::default() });
                     // A saved session can be resumed by a later span; the log is where its id is kept.
                     if persist && !session_id.is_empty() {
                         sc.m.append(sc.agent_ev("harness.session", json!({"cli": launch.program, "session_id": session_id}), ep, &launch.model)).await?;
@@ -1369,6 +1405,16 @@ impl Engine {
                     }
                     failure = Some((why, false));
                     break;
+                }
+                // §24.16 item 6: what the CLI's init exposed of each account connector's identity, kept with the version it came from, so a
+                // later evaluation can tell "this CLI shows none" (exact-name mode) from "never observed" (no connector is named).
+                Event::InitConnectors(ref list) => {
+                    if cli == Cli::Claude {
+                        let prog = launch.program.clone();
+                        let version = tokio::task::spawn_blocking(move || crate::plan::claude_version(&prog)).await.ok().flatten();
+                        let names: Vec<String> = tools_offered.iter().filter(|t| t.starts_with("mcp__claude_ai_")).cloned().collect();
+                        self.inventory.record_connectors(&ep.id, version, list.clone(), names);
+                    }
                 }
                 // Listed at init, no tool bypass seen: recorded in the log as a launch note, never a reason to stop (spec 092 S2d1).
                 Event::InitExtras { ref slash_commands, ref skills, ref agents, ref plugins } => {
@@ -1813,6 +1859,7 @@ mod tests {
             mcp_servers: vec![("claude_ai_Slack".into(), "connected".into())],
             bridge: true,
             seen_unix: 1,
+            ..Default::default()
         });
         (f, scripts)
     }
@@ -4350,7 +4397,7 @@ open(sys.argv[4], "w").write(json.dumps({"listed": [t["name"] for t in listed], 
         fs::write(&helper, MCP_CLIENT).unwrap();
         let (out, argv) = (dir.join("bridge-out.json"), dir.join("argv.txt"));
         let body = format!(
-            r#"echo '{{"type":"system","subtype":"init","session_id":"s1","tools":["mcp__delphi__{tool}"],"mcp_servers":[{{"name":"delphi","status":"{status}"}}]}}'
+            r#"{ping}echo '{{"type":"system","subtype":"init","session_id":"s1","tools":["mcp__delphi__{tool}"],"mcp_servers":[{{"name":"delphi","status":"{status}"}}]}}'
 printf '%s\n' "$@" > '{argv}'
 cfg=""; prev=""
 for a in "$@"; do if [ "$prev" = "--mcp-config" ]; then cfg="$a"; fi; prev="$a"; done
@@ -4358,6 +4405,7 @@ for a in "$@"; do if [ "$prev" = "--mcp-config" ]; then cfg="$a"; fi; prev="$a";
 echo '{{"type":"assistant","message":{{"content":[{{"type":"text","text":"Requested."}}]}}}}'
 {finish}"#,
             tool = tool,
+            ping = hook_ping(dir),
             status = mcp_status,
             argv = argv.display(),
             helper = helper.display(),
@@ -4746,9 +4794,12 @@ open(sys.argv[1], "w").write(json.dumps(out))
         let argv = fs::read_to_string(argv).unwrap();
         let args: Vec<&str> = argv.lines().collect();
         let after = |flag: &str| args[args.iter().position(|a| *a == flag).unwrap() + 1];
-        // §24.16 item 6: the plan names the account's connectors, so strict config is off, and the gate that checks every MCP call before
-        // an effect sits on the permission-prompt path: the launch runs in `manual` mode, which is the one place it is established.
-        assert_eq!((after("--permission-mode"), after("--tools")), ("manual", "WebSearch,WebFetch"));
+        // §24.16 item 6: the plan names the account's connectors, so strict config is off. The gate that checks every MCP call before an
+        // effect is a `PreToolUse` hook, which fires in every permission mode, so the launch keeps the mode it has on main (`auto`).
+        assert_eq!((after("--permission-mode"), after("--tools")), ("auto", "WebSearch,WebFetch"));
+        let settings: serde_json::Value = serde_json::from_str(after("--settings")).unwrap();
+        assert!(settings["hooks"]["PreToolUse"][0]["hooks"][0]["command"].as_str().unwrap().contains("__claude-hook"), "{settings}");
+        assert!(settings["hooks"]["SessionStart"][0]["hooks"][0]["command"].as_str().unwrap().ends_with("__claude-hook ping"), "{settings}");
         assert!(!args.contains(&"--strict-mcp-config"), "the account's own connectors load by default");
         assert!(after("--mcp-config").ends_with("mcp.json"), "and so does Delphi's bridge");
         let started = &events_of(&f, "harness.started")[0].payload;
@@ -4772,15 +4823,35 @@ open(sys.argv[1], "w").write(json.dumps(out))
         assert_eq!((started["approvals"].as_str(), started["tools"].as_str(), started["claudeai_connectors"].clone()), (Some("delphi"), Some("none"), json!(false)));
     }
 
+    /// What a real CLI does with the `SessionStart` hook of the `--settings` it is given: run it, here as a client of the span's socket
+    /// (the unit-test binary is not `delphi`, so the hook command itself cannot run). Returns the shell lines that do it.
+    fn hook_ping(dir: &std::path::Path) -> String {
+        let py = dir.join("hook_ping.py");
+        fs::write(
+            &py,
+            r#"import json, shlex, socket, sys
+c = json.loads(sys.argv[1])["hooks"]["SessionStart"][0]["hooks"][0]["command"]
+env = dict(t.split("=", 1) for t in shlex.split(c) if t.startswith("DELPHI_BRIDGE"))
+s = socket.socket(socket.AF_UNIX)
+s.connect(env["DELPHI_BRIDGE_SOCKET"])
+s.sendall((json.dumps({"token": env["DELPHI_BRIDGE_TOKEN"]}) + "\n" + json.dumps({"jsonrpc": "2.0", "id": 1, "method": "delphi/hook-ping", "params": {}}) + "\n").encode())
+s.recv(4096)
+"#,
+        )
+        .unwrap();
+        format!("st=\"\"; sp=\"\"\nfor a in \"$@\"; do if [ \"$sp\" = \"--settings\" ]; then st=\"$a\"; fi; sp=\"$a\"; done\n[ -n \"$st\" ] && python3 -I '{}' \"$st\"\n", py.display())
+    }
+
     /// A fake CLI that asks permission for one tool and records Delphi's answer.
     fn ask_cli(dir: &std::path::Path, tool: &str, input: &str, init_extra: &str) -> (String, std::path::PathBuf) {
         let answer = dir.join("answer.txt");
         let body = format!(
-            r#"echo '{{"type":"system","subtype":"init","session_id":"s1","tools":[],"mcp_servers":[{init_extra}]}}'
+            r#"{ping}echo '{{"type":"system","subtype":"init","session_id":"s1","tools":[],"mcp_servers":[{init_extra}]}}'
 echo '{{"type":"control_request","request_id":"r1","request":{{"subtype":"can_use_tool","tool_name":"{tool}","input":{input},"tool_use_id":"tu1"}}}}'
 read answer
 echo "$answer" > '{answer_file}'
 {finish}"#,
+            ping = hook_ping(dir),
             tool = tool,
             input = input,
             init_extra = init_extra,
@@ -5143,13 +5214,24 @@ echo "$answer" > '{answer_file}'
         }
     }
 
+    /// The hook's load is proved before the objective is delivered: a CLI that never runs the `SessionStart` hook is killed, the endpoint
+    /// is marked, and the connectors are withheld (strict config) from then on. It is the rare failure, not the norm.
+    #[tokio::test]
+    async fn a_cli_that_does_not_run_the_connector_hook_is_stopped_and_its_connectors_are_withheld_afterwards() {
+        let (f, _s) = fixture_account(&format!("{INIT}\n{FINISH}"), |_| {});
+        let _ = f.engine.run_task(&f.m, "architect", "Find the vendor's changelog").await;
+        assert_eq!(events_of(&f, "connector.hook_unverified").len(), 1, "the unproven hook is recorded");
+        assert!(!f.engine.connector_hook_unverified.lock().unwrap().is_empty());
+        assert!(f.engine.claude_bindings(crate::plan::Mode::default()).await.is_empty(), "no connector is named while the hook is unproven");
+    }
+
     /// A CLI version that is not known to lack identity metadata binds nothing: strict config stays on and the connectors are withheld.
     #[tokio::test]
     async fn an_unknown_cli_version_names_no_connector_and_keeps_strict_mcp_config() {
         let scripts = tempfile::tempdir().unwrap();
         let (body, _o, argv) = bridge_cli(scripts.path(), "timer", "{}", "connected");
         let (f, _s) = fixture(&body, |_| {});
-        f.engine.inventory.record(crate::inventory::SeatRecord { endpoint_id: "e".into(), harness: "claude".into(), model: "m".into(), tools: vec!["mcp__claude_ai_Slack__slack_search".into()], mcp_servers: vec![], bridge: true, seen_unix: 1 });
+        f.engine.inventory.record(crate::inventory::SeatRecord { endpoint_id: "e".into(), harness: "claude".into(), model: "m".into(), tools: vec!["mcp__claude_ai_Slack__slack_search".into()], mcp_servers: vec![], bridge: true, seen_unix: 1, ..Default::default() });
         f.engine.run_task(&f.m, "architect", "Find the vendor's changelog").await.unwrap();
         let argv = fs::read_to_string(argv).unwrap();
         assert!(argv.lines().any(|a| a == "--strict-mcp-config"), "{argv}");

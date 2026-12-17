@@ -240,6 +240,7 @@ pub struct Bridge {
     token: String,
     accept: tokio::task::JoinHandle<()>,
     program: PathBuf,
+    connector_gate: Arc<std::sync::Mutex<Option<Arc<ConnectorGate>>>>,
 }
 
 fn write_private(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
@@ -329,19 +330,50 @@ impl Bridge {
         let (tx, rx) = mpsc::channel::<BridgeCall>(16);
         let (notes, notes_rx) = mpsc::unbounded_channel::<HookNote>();
         let refusals = Arc::new(std::sync::Mutex::new(Refusals::default()));
-        let shared = Arc::new(Shared { tools: tools.iter().map(|t| mcp_tool(t, hook.is_some())).collect(), names: tools.iter().map(|t| t.name.clone()).collect(), instructions, token: token.clone(), tx, hook, notes, refusals: refusals.clone(), reminder });
+        let connector_gate: Arc<std::sync::Mutex<Option<Arc<ConnectorGate>>>> = Arc::default();
+        let shared = Arc::new(Shared { tools: tools.iter().map(|t| mcp_tool(t, hook.is_some())).collect(), names: tools.iter().map(|t| t.name.clone()).collect(), instructions, token: token.clone(), tx, hook, notes, refusals: refusals.clone(), reminder, connector_gate: connector_gate.clone() });
         let accept = tokio::spawn(async move {
             while let Ok((stream, _)) = listener.accept().await {
                 let shared = shared.clone();
                 tokio::spawn(async move { serve(stream, shared).await });
             }
         });
-        Ok((Bridge { refusals, dir, config_path, token, accept, program: program.to_path_buf() }, rx, notes_rx))
+        Ok((Bridge { refusals, dir, config_path, token, accept, program: program.to_path_buf(), connector_gate }, rx, notes_rx))
     }
 
     /// What the bridge turned away since the last call (see [`Refusals`]); the count starts again from nothing.
     pub fn take_refusals(&self) -> Refusals {
         std::mem::take(&mut *self.refusals.lock().unwrap())
+    }
+
+    /// Arm the Claude carrier's connector gate with the plan's evaluated bindings (§24.16 item 6).
+    pub fn set_connector_gate(&self, gate: Arc<ConnectorGate>) {
+        *self.connector_gate.lock().unwrap() = Some(gate);
+    }
+
+    /// The `--settings` JSON that installs the Claude carrier's gate, merged into the operator's own settings (theirs are kept; this
+    /// span's `PreToolUse` and `SessionStart` entries are added to any they have). `PreToolUse` fires in every permission mode, so the
+    /// gate does not depend on the mode the launch runs in. `SessionStart` runs the same command in `ping` mode: its arrival is the
+    /// proof, before any connector call, that the carrier loaded this settings object.
+    pub fn claude_hook_settings(&self, existing: Option<&str>, wait_secs: u64) -> String {
+        let mut root = existing.and_then(|s| serde_json::from_str::<Value>(s).ok()).filter(Value::is_object).unwrap_or_else(|| json!({}));
+        let base = format!("DELPHI_BRIDGE_SOCKET={} DELPHI_BRIDGE_TOKEN={} DELPHI_HOOK_WAIT={} {} __claude-hook", sh_quote(&self.socket().display().to_string()), sh_quote(&self.token), wait_secs, sh_quote(&self.program.display().to_string()));
+        let timeout = wait_secs.saturating_add(10).max(15);
+        if !root["hooks"].is_object() {
+            root["hooks"] = json!({});
+        }
+        for (event, matcher, command) in [("PreToolUse", ".*", base.clone()), ("SessionStart", "", format!("{base} ping"))] {
+            let list = &mut root["hooks"][event];
+            if !list.is_array() {
+                *list = json!([]);
+            }
+            let mut entry = json!({"hooks": [{"type": "command", "command": command, "timeout": timeout}]});
+            if !matcher.is_empty() {
+                entry["matcher"] = json!(matcher);
+            }
+            list.as_array_mut().expect("an array").push(entry);
+        }
+        root.to_string()
     }
 
     /// For the Antigravity CLI: write this span's `.agents/` into `dir`, a directory Delphi made for the span and the CLI
@@ -406,6 +438,51 @@ struct Shared {
     refusals: Arc<std::sync::Mutex<Refusals>>,
     /// The span's standing-limits reminder (`specs/085` §4): a second content block on the reply to a call that ran.
     reminder: Option<String>,
+    /// §24.16 item 6: the Claude carrier's account-connector gate, set once the plan's bindings are known.
+    connector_gate: Arc<std::sync::Mutex<Option<Arc<ConnectorGate>>>>,
+}
+
+/// The MCP servers (name, status) the CLI reported at start, shared with the span's loop; `None` until it has.
+pub type ReportedServers = Arc<std::sync::Mutex<Option<Vec<(String, String)>>>>;
+
+/// The fail-closed pre-effect gate of a Claude span's account connectors (§24.16 item 6), answered over the span's socket to the
+/// carrier's `PreToolUse` hook, which fires in every permission mode. It holds the evaluated bindings and nothing else.
+pub struct ConnectorGate {
+    pub bindings: Vec<crate::plan::Binding>,
+    /// The MCP servers the CLI reported at start, shared with the span's loop.
+    pub servers: ReportedServers,
+    /// Set when the carrier's `SessionStart` hook (the same settings object as the gate) reached this server: the proof the hooks loaded.
+    pub pinged: std::sync::atomic::AtomicBool,
+    /// `(tool, allowed, reason)` for each call the hook asked about, for the span's log.
+    pub verdicts: std::sync::Mutex<Vec<(String, bool, String)>>,
+}
+
+impl ConnectorGate {
+    pub fn new(bindings: Vec<crate::plan::Binding>, servers: ReportedServers) -> ConnectorGate {
+        ConnectorGate { bindings, servers, pinged: Default::default(), verdicts: Default::default() }
+    }
+
+    /// Does this tool name fall under the gate: any MCP call that is not Delphi's own (by exact prefix, so a lookalike is not), and the
+    /// CLI's resource tools that reach MCP servers indirectly.
+    pub fn applies(tool: &str) -> bool {
+        let own = tool.len() >= TOOL_PREFIX.len() && tool.is_char_boundary(TOOL_PREFIX.len()) && tool[..TOOL_PREFIX.len()] == *TOOL_PREFIX;
+        let lower = tool.to_ascii_lowercase();
+        !own && (lower.starts_with("mcp__") || lower.contains("mcpresource"))
+    }
+
+    /// `Ok` lets the call go on to the carrier's own permission flow (it never grants by itself); `Err` is the refusal.
+    pub fn verdict(&self, tool: &str) -> Result<(), String> {
+        if !Self::applies(tool) {
+            return Ok(());
+        }
+        let servers = self.servers.lock().unwrap().clone();
+        let out = match crate::plan::gate_connector_call(&self.bindings, tool, servers.as_deref(), &Default::default()) {
+            crate::plan::ConnectorCall::Refused(why) => Err(why),
+            crate::plan::ConnectorCall::Bound(_) => Ok(()),
+        };
+        self.verdicts.lock().unwrap().push((tool.chars().take(120).collect(), out.is_ok(), out.as_ref().err().cloned().unwrap_or_default()));
+        out
+    }
 }
 
 fn same_token(a: &str, b: &str) -> bool {
@@ -526,6 +603,26 @@ async fn handle(shared: &Shared, req: &Value) -> Option<Value> {
             }
             None => error(&id, -32601, "this task has no gate"),
         },
+        // The Claude carrier's `PreToolUse` connector gate (`run_claude_hook`); a span with no gate answers a refusal, never a pass.
+        "delphi/connector-gate" => {
+            let gate = shared.connector_gate.lock().unwrap().clone();
+            let tool = req["params"]["tool"].as_str().unwrap_or("");
+            let (allowed, reason) = match (gate, tool.is_empty()) {
+                (_, true) => (false, "the call names no tool".to_string()),
+                (None, _) => (false, "this task has no connector gate".to_string()),
+                (Some(g), _) => match g.verdict(tool) {
+                    Ok(()) => (true, String::new()),
+                    Err(why) => (false, why),
+                },
+            };
+            json!({"jsonrpc": "2.0", "id": id, "result": {"decision": if allowed { "allow" } else { "deny" }, "reason": reason}})
+        }
+        "delphi/hook-ping" => {
+            if let Some(g) = shared.connector_gate.lock().unwrap().as_ref() {
+                g.pinged.store(true, std::sync::atomic::Ordering::SeqCst);
+            }
+            json!({"jsonrpc": "2.0", "id": id, "result": {}})
+        }
         // The CLI probes with methods of newer protocol revisions (`server/discover`); the right answer is "no such method".
         _ => error(&id, -32601, "method not found"),
     })
@@ -643,6 +740,58 @@ fn run_agy_hook_io<R: Read + Send + 'static>(stdin: R, socket: Option<String>, t
         Err(std::sync::mpsc::RecvTimeoutError::Timeout) => agy_hook_deny("the gate timed out"),
         Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => agy_hook_deny("the gate stopped unexpectedly"),
     }
+}
+
+/// `delphi __claude-hook [ping]`: the hook the Claude CLI runs for the span's account-connector gate (§24.16 item 6). `PreToolUse` mode
+/// reads the call (JSON on stdin: `tool_name`), asks the span's server over its socket and exits 0 to let the carrier's own permission
+/// flow go on, or exits 2 with the reason on stderr, which the carrier treats as a block in every permission mode. Any failure (an
+/// unreadable call, an unreachable server, a deadline, a panic) is exit 2: it holds no policy of its own and never passes by default.
+/// `ping` mode (the `SessionStart` entry) tells the server the settings loaded, and always exits 0.
+pub fn run_claude_hook(args: &[String]) -> i32 {
+    let wait = std::time::Duration::from_secs(std::env::var("DELPHI_HOOK_WAIT").ok().and_then(|v| v.parse::<u64>().ok()).filter(|s| (1..=86_400).contains(s)).unwrap_or(DEFAULT_HOOK_WAIT_SECS));
+    let socket = std::env::var("DELPHI_BRIDGE_SOCKET").ok().filter(|s| !s.is_empty());
+    let token = std::env::var("DELPHI_BRIDGE_TOKEN").unwrap_or_default();
+    let ping = args.first().map(String::as_str) == Some("ping");
+    match run_claude_hook_io(std::io::stdin(), socket, token, wait, ping) {
+        Ok(()) => 0,
+        Err(why) => {
+            eprintln!("denied by Delphi: {why}");
+            if ping {
+                0
+            } else {
+                2
+            }
+        }
+    }
+}
+
+fn run_claude_hook_io<R: Read + Send + 'static>(stdin: R, socket: Option<String>, token: String, wait: std::time::Duration, ping: bool) -> Result<(), String> {
+    let (tx, rx) = std::sync::mpsc::channel::<Result<(), String>>();
+    std::thread::spawn(move || {
+        let res = std::panic::catch_unwind(std::panic::AssertUnwindSafe(move || -> Result<(), String> {
+            let mut payload = String::new();
+            stdin.take(1 << 20).read_to_string(&mut payload).map_err(|_| "the tool call could not be read".to_string())?;
+            let call: Value = serde_json::from_str(&payload).map_err(|_| "the tool call was not valid JSON".to_string())?;
+            let socket = socket.ok_or_else(|| "this task's gate is not configured".to_string())?;
+            let mut stream = std::os::unix::net::UnixStream::connect(&socket).map_err(|_| "the gate could not be reached".to_string())?;
+            let _ = stream.set_read_timeout(Some(wait));
+            let _ = stream.set_write_timeout(Some(wait));
+            let request = if ping { json!({"jsonrpc": "2.0", "id": 1, "method": "delphi/hook-ping", "params": {}}) } else { json!({"jsonrpc": "2.0", "id": 1, "method": "delphi/connector-gate", "params": {"tool": call["tool_name"]}}) };
+            stream.write_all(format!("{}\n{}\n", json!({"token": token}), request).as_bytes()).map_err(|_| "the gate could not be reached".to_string())?;
+            let mut line = String::new();
+            std::io::BufRead::read_line(&mut std::io::BufReader::new(&stream), &mut line).map_err(|_| "the gate did not answer".to_string())?;
+            let v: Value = serde_json::from_str(&line).map_err(|_| "the gate's answer was not understood".to_string())?;
+            if ping {
+                return if v["result"].is_object() { Ok(()) } else { Err("the gate did not answer the ping".into()) };
+            }
+            match v["result"]["decision"].as_str() {
+                Some("allow") => Ok(()),
+                _ => Err(v["result"]["reason"].as_str().filter(|r| !r.is_empty()).unwrap_or("the gate refused it").to_string()),
+            }
+        }));
+        let _ = tx.send(res.unwrap_or_else(|_| Err("the gate panicked".into())));
+    });
+    rx.recv_timeout(wait).unwrap_or_else(|_| Err("the gate timed out".into()))
 }
 
 #[cfg(test)]
@@ -1161,5 +1310,84 @@ mod tests {
         );
         assert_eq!(stalled_sock["decision"], "deny");
         assert!(t1.elapsed() < std::time::Duration::from_secs(2), "socket deadline must fire promptly");
+    }
+
+    fn gate_of(tools: &[&str]) -> Arc<ConnectorGate> {
+        let servers = tools.iter().filter_map(|t| t.strip_prefix("mcp__").and_then(|r| r.split_once("__")).map(|(s, _)| (s.to_string(), "connected".to_string()))).collect();
+        Arc::new(ConnectorGate::new(tools.iter().map(|t| crate::plan::Binding::exact_name(t)).collect(), Arc::new(std::sync::Mutex::new(Some(servers)))))
+    }
+
+    async fn gate_says(b: &Bridge, tool: &str) -> String {
+        let (mut r, mut w) = client(b, b.token()).await;
+        let v = ask(&mut r, &mut w, json!({"jsonrpc": "2.0", "id": 1, "method": "delphi/connector-gate", "params": {"tool": tool}})).await;
+        v["result"]["decision"].as_str().unwrap_or("none").to_string()
+    }
+
+    /// §24.16 item 6: the gate covers every non-Delphi MCP call, by exact prefix, and an unbound, lookalike, indirect or empty call is refused.
+    #[tokio::test]
+    async fn spec_058_e3_s1_the_connector_gate_refuses_every_mcp_call_the_plan_does_not_name() {
+        let (b, _rx) = Bridge::start(defs(), "x".into(), Path::new("/x/delphi")).await.unwrap();
+        assert_eq!(gate_says(&b, "mcp__claude_ai_Docs__search").await, "deny", "a span with no gate refuses, never passes");
+        b.set_connector_gate(gate_of(&["mcp__claude_ai_Docs__search"]));
+        let cases = [
+            ("mcp__claude_ai_Docs__search", "allow"),
+            ("mcp__claude_ai_Docs__delete", "deny"),
+            ("mcp__claude_ai_Late__search", "deny"),
+            ("mcp__other__search", "deny"),
+            ("mcp__delphix__search", "deny"),
+            ("ListMcpResourcesTool", "deny"),
+            ("ReadMcpResourceTool", "deny"),
+            ("mcp__delphi__timer", "allow"),
+            ("Bash", "allow"),
+            ("", "deny"),
+        ];
+        for (tool, want) in cases {
+            assert_eq!(gate_says(&b, tool).await, want, "{tool}");
+        }
+    }
+
+    /// An identity-mode binding cannot be proved by a hook that sees no identity, so it is refused: never passed on the name alone.
+    #[tokio::test]
+    async fn spec_058_e3_s1_an_identity_binding_is_refused_at_the_hook_which_presents_no_identity() {
+        let (b, _rx) = Bridge::start(defs(), "x".into(), Path::new("/x/delphi")).await.unwrap();
+        let tool = "mcp__claude_ai_Docs__search";
+        let servers = Arc::new(std::sync::Mutex::new(Some(vec![("claude_ai_Docs".to_string(), "connected".to_string())])));
+        b.set_connector_gate(Arc::new(ConnectorGate::new(vec![crate::plan::Binding::with_identity(tool, &[("account", "a1")])], servers)));
+        assert_eq!(gate_says(&b, tool).await, "deny");
+    }
+
+    #[tokio::test]
+    async fn spec_058_e3_s1_the_hook_settings_merge_with_the_existing_ones_in_every_mode() {
+        let (b, _rx) = Bridge::start(defs(), "x".into(), Path::new("/x/delphi")).await.unwrap();
+        let s: Value = serde_json::from_str(&b.claude_hook_settings(Some(r#"{"env":{"A":"1"},"hooks":{"PreToolUse":[{"matcher":"Bash","hooks":[]}]}}"#), 30)).unwrap();
+        assert_eq!(s["env"]["A"], "1", "the existing settings are kept");
+        let pre = s["hooks"]["PreToolUse"].as_array().unwrap();
+        assert_eq!((pre.len(), pre[0]["matcher"].as_str(), pre[1]["matcher"].as_str()), (2, Some("Bash"), Some(".*")), "the gate matches every tool and the old hook stays");
+        let cmd = pre[1]["hooks"][0]["command"].as_str().unwrap();
+        assert!(cmd.contains("__claude-hook") && cmd.contains("DELPHI_BRIDGE_TOKEN=") && !cmd.ends_with(" ping"), "{cmd}");
+        assert!(s["hooks"]["SessionStart"][0]["hooks"][0]["command"].as_str().unwrap().ends_with("__claude-hook ping"));
+        let bad: Value = serde_json::from_str(&b.claude_hook_settings(Some("not json"), 30)).unwrap();
+        assert!(bad["hooks"]["PreToolUse"].is_array(), "unreadable settings are replaced, not trusted");
+    }
+
+    #[tokio::test]
+    async fn spec_058_e3_s1_the_claude_hook_blocks_on_every_failure_and_passes_only_on_an_allow() {
+        let (b, _rx) = Bridge::start(defs(), "x".into(), Path::new("/x/delphi")).await.unwrap();
+        let g = gate_of(&["mcp__claude_ai_Docs__search"]);
+        b.set_connector_gate(g.clone());
+        let sock = b.socket().display().to_string();
+        let tok = b.token().to_string();
+        let short = std::time::Duration::from_secs(2);
+        let run = move |input: &'static str, sock: Option<String>, tok: String, ping: bool| tokio::task::spawn_blocking(move || run_claude_hook_io(std::io::Cursor::new(input), sock, tok, short, ping));
+        let call = |t: &str| -> &'static str { Box::leak(json!({"tool_name": t}).to_string().into_boxed_str()) };
+        assert!(run(call("mcp__claude_ai_Docs__search"), Some(sock.clone()), tok.clone(), false).await.unwrap().is_ok());
+        assert!(run(call("mcp__claude_ai_Docs__other"), Some(sock.clone()), tok.clone(), false).await.unwrap().is_err());
+        assert!(run("not json", Some(sock.clone()), tok.clone(), false).await.unwrap().is_err());
+        assert!(run(call("mcp__claude_ai_Docs__search"), None, tok.clone(), false).await.unwrap().is_err(), "no socket: blocked");
+        assert!(run(call("mcp__claude_ai_Docs__search"), Some(sock.clone()), "wrong".into(), false).await.unwrap().is_err(), "a wrong token: blocked");
+        assert!(!g.pinged.load(std::sync::atomic::Ordering::SeqCst));
+        assert!(run("{}", Some(sock), tok, true).await.unwrap().is_ok());
+        assert!(g.pinged.load(std::sync::atomic::Ordering::SeqCst), "the ping reaches the gate");
+        assert_eq!(g.verdicts.lock().unwrap().len(), 2, "each connector call is recorded");
     }
 }

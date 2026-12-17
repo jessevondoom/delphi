@@ -444,6 +444,14 @@ pub async fn probe_harness_full(cfg: &Config, ep: &Endpoint, program: &str, now:
                     ev = s.next(Duration::from_secs(90)) => match ev { Some(ev) => ev, None => break },
                 };
                 match ev {
+                    Event::InitConnectors(list) if cli == Cli::Claude => {
+                        if let Some(rec) = seat.as_mut() {
+                            let prog = program.to_string();
+                            rec.cli_version = tokio::task::spawn_blocking(move || crate::plan::claude_version(&prog)).await.ok().flatten();
+                            rec.connector_tools = rec.tools.iter().filter(|t| t.starts_with("mcp__claude_ai_")).cloned().collect();
+                            rec.connector_identity = list;
+                        }
+                    }
                     Event::Init { tools, mcp_servers, .. } => {
                         if let (true, Some(servers)) = (_bridge.is_some(), &mcp_servers) {
                             let state = servers.iter().find(|(n, _)| n == crate::bridge::SERVER_NAME).map(|(_, st)| st.as_str());
@@ -460,7 +468,7 @@ pub async fn probe_harness_full(cfg: &Config, ep: &Endpoint, program: &str, now:
                                 cap.notes.push(format!("account connectors loaded: {}", others.join(", ")));
                             }
                         }
-                        seat = Some(crate::inventory::SeatRecord { endpoint_id: ep.id.clone(), harness: cli.program().into(), model: model.clone(), tools, mcp_servers: mcp_servers.unwrap_or_default(), bridge: _bridge.is_some(), seen_unix: now });
+                        seat = Some(crate::inventory::SeatRecord { endpoint_id: ep.id.clone(), harness: cli.program().into(), model: model.clone(), tools, mcp_servers: mcp_servers.unwrap_or_default(), bridge: _bridge.is_some(), seen_unix: now, ..Default::default() });
                     }
                     Event::Usage(t) => cap.tokens_used += t.metered(),
                     Event::Served(m) => cap.served_model = Some(m),

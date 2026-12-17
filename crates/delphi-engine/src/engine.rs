@@ -507,6 +507,9 @@ pub struct Engine {
     /// Denial checks of the carrier's sandbox already run by this daemon (`specs/137` §4.3 item 3), by CLI, model and settings: the
     /// verdict, so a check is a model call once per daemon and sandbox configuration, never once per seat.
     pub(crate) sandbox_checks: Mutex<HashMap<String, Result<(), String>>>,
+    /// Endpoints whose Claude CLI did not prove it loaded the connector gate's hooks (§24.16 item 6): their launches withhold the
+    /// account's connectors until the daemon restarts, instead of starting them ungated.
+    pub(crate) connector_hook_unverified: Mutex<std::collections::HashSet<String>>,
     /// What each help task has read against its budget (`specs/062` §6.5), by `<mission id>/<task id>`, while it runs.
     pub(crate) help_reading: Mutex<HashMap<String, crate::help_reading::Reading>>,
     /// The excerpts a help request's brief preloaded (`specs/062` §6.5 item 2), by `<mission id>/<root handoff id>` while the task runs:
@@ -809,7 +812,7 @@ impl Engine {
     /// account's connectors in, and the span is one that acts) intersected with the account's verified inventory (the `mcp__claude_ai_`
     /// tools a Claude seat last reported). The binding mode is fixed here from the CLI version known now: a version known not to expose
     /// trusted account or instance metadata binds by exact name; any other version has no binding, so no connector is named.
-    async fn claude_bindings(&self, mode: crate::plan::Mode) -> Vec<crate::plan::Binding> {
+    pub(crate) async fn claude_bindings(&self, mode: crate::plan::Mode) -> Vec<crate::plan::Binding> {
         if mode.readonly || mode.toolless || mode.forge || mode.granted || mode.builder {
             return vec![];
         }
@@ -819,15 +822,11 @@ impl Engine {
         }
         let program = self.settings.harness_program.clone();
         let version = tokio::task::spawn_blocking(move || crate::plan::claude_version(&program)).await.ok().flatten();
-        let Some(bind) = crate::plan::claude_binding_mode(version.as_deref()) else { return vec![] };
-        let mut tools: std::collections::BTreeSet<String> = std::collections::BTreeSet::new();
-        for seat in self.inventory.seats().into_iter().filter(|r| r.harness == "claude") {
-            tools.extend(seat.tools.into_iter().filter(|t| t.starts_with("mcp__claude_ai_")));
+        // A CLI that did not prove it loaded the connector gate's hook gets no connector until the daemon restarts (rare; fails closed).
+        if !self.connector_hook_unverified.lock().unwrap().is_empty() {
+            return vec![];
         }
-        match bind {
-            crate::plan::BindMode::ExactName => tools.iter().map(|t| crate::plan::Binding::exact_name(t)).collect(),
-            crate::plan::BindMode::Identity => vec![],
-        }
+        crate::plan::claude_bindings_from(version.as_deref(), &self.inventory.seats())
     }
 
     /// The plan of a child about to start, built exactly as its own start builds it: a context made from the handoff, the role's manifest
