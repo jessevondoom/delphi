@@ -405,9 +405,9 @@ v1 total **44 hours** (S1 26, S2 5, S3 13), or 46 with the hook fallback. The ea
 19. **That bundled SQLite supports `SQLITE_OPEN_NOFOLLOW`** (3.31+), and that it creates no sidecar in `mode=ro`. Not tested on the bundled build.
 20. **A second Copilot process sharing a lock**, and whether the same user's other process can plant a lock (the same-user caveat of §10.4.1.9 stands).
 
-### 10.12 Erratum: no-create on the bundled SQLite build (DRAFT — not in force)
+### 10.12 Erratum: no-create on the bundled SQLite build (APPROVED)
 
-**Status: draft.** Proposed by the orchestrator on 2026-12-17, from the S1 builder's measurements and the cross-family red-team read of PR #1283. Until the operator approves it, §10.6 and §10.10 stay in force as written. Under them, the reader is **off** on the bundled build, because the self-test's "neither" case fails (item 1 below).
+**Status: approved** by the operator on 2026-12-17 (PR #1283, at `e73eec9c`), in their words: "1283 and 1284 are approved." and "merge 1284, 1283, 1281, and 1280". It was proposed by the orchestrator on 2026-12-17 from the S1 builder's measurements, and recorded by the orchestrator in the host session that holds the operator's turn (`specs/135` §20.3) after the cross-family `red-team` read (gpt-6.2-sol) cleared it in round 4. The approval covers the three availability limits named below. Where §10.6, §10.9, §10.10 or §10.11 differ from this section, this section governs.
 
 **Measured 2026-12-17.** The S1 builder ran this on macOS, with `rusqlite` 0.41.1 and `libsqlite3-sys` 0.39.1 `bundled`, in a scratch crate outside the repository that has since been deleted. A WAL database in a private folder was opened with the production options of §10.6.1:
 
@@ -435,14 +435,14 @@ v1 total **44 hours** (S1 26, S2 5, S3 13), or 46 with the hook fallback. The ea
 
 **(c) is chosen** under the standing words (2026-12-16): "choose the lower friction / higher capability options for any outstanding choices".
 
-**Availability limits, for the operator's approval.** Option (c) refuses three states that the approved design would have read:
+**Availability limits, approved by the operator on 2026-12-17.** Option (c) refuses three states that the approved design would have read:
 - **An empty sidecar whose mode differs from the database's** (the last row of the table). Reading it means SQLite changes the host's file metadata, which §10.6 forbids. The state can arise when the database's mode is changed after its sidecars were created, as well as when another process changes a sidecar.
 - **A `-journal` file beside the store.** A journal present at the preflight is refused. Any later attempt by SQLite to open one is refused too. SQLite treats an empty journal as absent and never opens it.
 - **A Delphi process running as root.** The reader is off.
 
 These are narrower than the approved design promised, and they are not parity with that design. Main has no session spend reader, so nothing is lost compared with main.
 
-Once approved, the texts below replace the ones they name.
+The texts below replace the ones they name.
 
 1. **§10.6 rule 1.** The sentence that begins "With `readonly_shm=1` SQLite opens the `-shm` read-only" and ends "(measured, §10.11 item 13)." becomes:
    > With `readonly_shm=1` SQLite opens the `-shm` read-only and never creates it. The reader VFS of rule 2a.d refuses every create, delete and temporary-file open. So **no file is created or removed beside the store, and no byte of the store, its `-wal` or its `-shm` is written by this reader.** The one residual is the permission-bit change named in rule 2a.d.

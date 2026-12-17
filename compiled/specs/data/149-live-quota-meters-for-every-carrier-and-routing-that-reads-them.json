@@ -156,13 +156,13 @@
       "level": 3,
       "line": 408,
       "number": "10.12",
-      "title": "Erratum: no-create on the bundled SQLite build (DRAFT — not in force)"
+      "title": "Erratum: no-create on the bundled SQLite build (APPROVED)"
     }
   ],
   "schema_version": 1,
   "source": {
     "path": "specs/149-live-quota-meters-for-every-carrier-and-routing-that-reads-them.md",
-    "sha256": "cd756082d4f79c3bc8a86781edceb75004349990a05d493033e0ac3977a30914"
+    "sha256": "a3f0ff7cfada9cf0993e91718a7f6cdae4b197f0515a8fc187a5185e79e2352b"
   },
   "source_status_at_hash": {
     "line": {
@@ -175,7 +175,7 @@
       },
       "text": "status: approved"
     },
-    "sha256": "cd756082d4f79c3bc8a86781edceb75004349990a05d493033e0ac3977a30914",
+    "sha256": "a3f0ff7cfada9cf0993e91718a7f6cdae4b197f0515a8fc187a5185e79e2352b",
     "word": "approved"
   },
   "spec": {
