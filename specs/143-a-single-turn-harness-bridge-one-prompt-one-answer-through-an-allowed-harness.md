@@ -448,14 +448,8 @@ Panel `t_0004` (a witnessed host Panel of 2026-11-25, session `host-e11ba3fe9035
 
 *(Item 7's fallback test replaced by spec 058 §24.16 item 1, DRAFT, 2026-12-16.)*
 
-**Draft replacement for item 7 (spec 058 §24.16, DRAFT; not approved).** Pending §24.16 approval, item 7 above stands unchanged. If §24.16 is approved and merged, the bullet of item 7 that begins "`claude` allowed, with the isolation unavailable" is replaced by:
+**DRAFT — not in force.** The approved item 7 above governs. If the operator expressly ratifies §24.16 and this companion text, and the ratification is merged, replace only the item 7 bullet beginning "`claude` allowed, with the isolation unavailable" with the following:
 
-   - `claude` allowed, with the isolation or memory boundary unavailable (a binary that is not self-contained, a dumpable reader, `ptrace_scope` < 2 and no non-dumpable start, SIP off, or the init event arriving only after input):
-     - `claude` receives **no raw below-threshold input** (a byte test at its stdin) and produces no E4 findings;
-     - with an eligible keyed API endpoint, the turn goes there, and that API reader may produce its own findings;
-     - with no API endpoint, the turn runs on pointers and E4's display;
-     - a turn whose inputs are all at or above the threshold still runs on `claude` as on `main`.
-
-     With validation passing, `claude` is a validated reader.
+   - With `claude` allowed but failing any required E3-3 isolation or pre-input validation check, assert at its input boundary that it receives no raw below-threshold bytes and supplies no E4 findings. With an eligible keyed API fixture, assert C2 selects it and that only a valid E4 sensor response supplies findings, to triage only. With no eligible reader, assert pointer-only operation and the labelled operator display, with no findings and no untrusted pointer in the trusted planner absent a handoff. Assert that an above-threshold turn retains normal C2 routing, including `off`, and that a positively validated `claude` is eligible under C2.
 
 **Unchanged:** §2.1 items 1 to 6 for every other caller; the allow-list, the cost cap and the pool's cooldowns apply to the talk-only turn as to any call.
