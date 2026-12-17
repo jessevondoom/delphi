@@ -972,6 +972,36 @@ impl Engine {
                 return Ok(Err(HarnessErr::retry(format!("a run with an operator authorization cannot use the {} seat: {}", cli.program(), why))));
             }
         }
+        // Spec 058 §24.14 (E3-1): the one plan of this launch, built once from what the engine offers now. The launch is then built from the
+        // plan's grant set only (allowlist form): what the plan does not name is not offered. `decide` is recorded here; no card is raised
+        // on this path (the dispatch crossing in `talk_only.rs` is where a card is asked for).
+        {
+            use crate::plan::{decide, id, kind, Inventory, Plan, Want};
+            let inventory = Inventory::current().with_engine_tools(bridge_defs.iter().map(|d| d.name.as_str())).with_native_tools(lp.native_tools.iter().map(String::as_str));
+            let mut want = Want::new(&sc.role, sc.span.ceiling());
+            want.scope.workspace = self.ws.home.display().to_string();
+            want.scope.mission = sc.m.id.clone();
+            want.grants.extend(bridge_defs.iter().map(|d| id(kind::DELPHI, &d.name)));
+            want.grants.extend(lp.native_tools.iter().map(|n| id(kind::NATIVE, n)));
+            if lp.claudeai_connectors {
+                want.grants.push(id(kind::CONNECTOR, "claudeai"));
+            }
+            if lp.auto_approve {
+                want.grants.push(id(kind::AUTO_APPROVE, "delegate"));
+            }
+            let plan = Plan::build(&inventory, want);
+            let decision = decide(&plan, None);
+            match plan.launch(&plan.hash()) {
+                Ok(launch) => {
+                    bridge_defs = launch.defs(std::mem::take(&mut bridge_defs));
+                    lp.native_tools = launch.native_tools(&lp.native_tools);
+                    let mut summary = plan.summary();
+                    summary["decision"] = json!(decision.as_str());
+                    sc.m.append(sc.ev("span.plan", summary)).await?;
+                }
+                Err(e) => return Ok(Err(HarnessErr::retry(e.to_string()))),
+            }
+        }
         let (mut _bridge, mut bridge_rx): (Option<Bridge>, Option<tokio::sync::mpsc::Receiver<BridgeCall>>) = (None, None);
         let mut gate_rx: Option<tokio::sync::mpsc::UnboundedReceiver<HookNote>> = None;
         let mut gate_policy: Option<HookPolicy> = None;
