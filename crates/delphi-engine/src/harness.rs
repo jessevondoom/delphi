@@ -102,6 +102,9 @@ pub struct LaunchProfile {
     /// The launch's connector gate (§24.16 item 6): when set, the first turn (the objective and context) is withheld until this launch's
     /// own SessionStart hook has proved itself with the launch's nonce and its own `mcp_status` report has been verified.
     pub gate: Option<GateCheck>,
+    /// A discovery launch (§24.16 item 6): start, settle the account connectors, and stop with this process's own `mcp_status` report in
+    /// [`Session::reported`]. No user message is ever written, so there is no model turn and no cost.
+    pub preflight: bool,
 }
 
 /// How one launch proves its connector gate before the objective is sent.
@@ -290,10 +293,16 @@ pub enum Event {
     /// The whole `rate_limit_event` when it carries `unifiedWindows` (`specs/149` §4.3): the free Claude meter, recorded in the quota cache.
     RateWindows(Value),
     /// The answer to Delphi's own `mcp_status` request: `(server, status)`. Only the connector wait asks.
-    McpStatus(Vec<(String, String)>),
+    /// Only a success response that carries `mcpServers` becomes one (`id` is the request it answers).
+    McpStatus { id: String, servers: Vec<(String, String)> },
     /// The same answer with what each server reported about itself: source, identity fields and tools (§24.16 item 6). This process's
     /// own report, the evidence a launch binds its connectors from.
-    McpDetail(Vec<ReportedServer>),
+    McpDetail { id: String, servers: Vec<ReportedServer> },
+    /// An answer to Delphi's `mcp_status` request that is not a success with an `mcpServers` list (an error, or a missing field): the
+    /// report is unverified, never an empty one.
+    McpUnverified { id: String },
+    /// The answer to Delphi's `get_settings` request: the CLI's effective hooks and the flags that can switch them off (§24.16 item 6).
+    SettingsReport { id: String, hooks: Option<Value>, hooks_disabled: bool },
     /// A hook of this process finished (`system/hook_response`): the stream's own proof of what ran, with its stderr.
     HookResponse { hook_event: String, stderr: String },
     /// `subtype` is the CLI's own ending (`success`, `error_max_turns`, `error_max_budget_usd`, ...); `structured` is the
@@ -409,9 +418,24 @@ pub fn parse_line(line: &str) -> Vec<Event> {
             }
         }
         Some("control_response") if m["response"]["request_id"].as_str().is_some_and(|id| id.starts_with(MCP_STATUS_ID)) => {
-            let servers = m["response"]["response"]["mcpServers"].as_array().into_iter().flatten().map(|s| (s["name"].as_str().unwrap_or("").to_string(), s["status"].as_str().unwrap_or("").to_string())).collect();
-            out.push(Event::McpStatus(servers));
-            out.push(Event::McpDetail(reported_servers(&m["response"]["response"]["mcpServers"])));
+            let id: String = m["response"]["request_id"].as_str().unwrap_or("").into();
+            if m["response"]["subtype"] == "success" && m["response"]["response"]["mcpServers"].is_array() {
+                let servers = m["response"]["response"]["mcpServers"].as_array().into_iter().flatten().map(|s| (s["name"].as_str().unwrap_or("").to_string(), s["status"].as_str().unwrap_or("").to_string())).collect();
+                out.push(Event::McpStatus { id: id.clone(), servers });
+                out.push(Event::McpDetail { id, servers: reported_servers(&m["response"]["response"]["mcpServers"]) });
+            } else {
+                out.push(Event::McpUnverified { id });
+            }
+        }
+        Some("control_response") if m["response"]["request_id"].as_str().is_some_and(|id| id.starts_with(SETTINGS_ID)) => {
+            let id: String = m["response"]["request_id"].as_str().unwrap_or("").into();
+            let eff = &m["response"]["response"]["effective"];
+            if m["response"]["subtype"] == "success" && eff.is_object() {
+                let off = eff["disableAllHooks"].as_bool().unwrap_or(false) || eff["allowManagedHooksOnly"].as_bool().unwrap_or(false);
+                out.push(Event::SettingsReport { id, hooks: eff.get("hooks").cloned(), hooks_disabled: off });
+            } else {
+                out.push(Event::SettingsReport { id, hooks: None, hooks_disabled: true });
+            }
         }
         Some("system") if m["subtype"] == "hook_response" => {
             out.push(Event::HookResponse { hook_event: m["hook_event"].as_str().unwrap_or("").into(), stderr: m["stderr"].as_str().unwrap_or("").into() });
@@ -462,6 +486,8 @@ pub fn parse_line(line: &str) -> Vec<Event> {
 
 /// The id prefix of Delphi's own `mcp_status` requests, so their answers are told from the CLI's other replies.
 const MCP_STATUS_ID: &str = "delphi-mcp-";
+/// The request id of Delphi's `get_settings` check of the effective hooks.
+const SETTINGS_ID: &str = "delphi-set-";
 
 /// How long the settle loop waits for one `mcp_status` answer before it stops asking and sends the first turn: 3 seconds in the
 /// daemon, as before, and 30 in this crate's own tests, whose stand-in answers with a shell script that starts `sed` per line and on
@@ -1520,10 +1546,12 @@ async fn settle_connectors(stdin: &mut ChildStdin, rx: &mut mpsc::Receiver<Event
         if stdin.write_all(req.as_bytes()).await.is_err() || stdin.flush().await.is_err() {
             return out;
         }
+        let want = format!("{}{}", MCP_STATUS_ID, n);
         let answer = loop {
             match tokio::time::timeout(MCP_ANSWER_WAIT, rx.recv()).await {
-                Ok(Some(Event::McpStatus(s))) => break Some(s),
-                Ok(Some(Event::McpDetail(d))) => out.detail = d,
+                Ok(Some(Event::McpStatus { id, servers })) if id == want => break Some(servers),
+                Ok(Some(Event::McpDetail { id, servers })) if id == want => out.detail = servers,
+                Ok(Some(Event::McpUnverified { id })) if id == want => break None,
                 Ok(Some(Event::HookResponse { hook_event, stderr })) => out.hooks.push((hook_event, stderr)),
                 Ok(Some(_)) => continue,
                 _ => break None,
@@ -1531,7 +1559,7 @@ async fn settle_connectors(stdin: &mut ChildStdin, rx: &mut mpsc::Receiver<Event
         };
         // The detail rides the same answer line, just behind the status.
         match tokio::time::timeout(Duration::from_millis(100), rx.recv()).await {
-            Ok(Some(Event::McpDetail(d))) => out.detail = d,
+            Ok(Some(Event::McpDetail { id, servers })) if id == want => out.detail = servers,
             Ok(Some(Event::HookResponse { hook_event, stderr })) => out.hooks.push((hook_event, stderr)),
             _ => {}
         }
@@ -1568,17 +1596,20 @@ async fn verify_gate(g: &GateCheck, stdin: &mut ChildStdin, rx: &mut mpsc::Recei
             break;
         }
         n += 1;
-        let req = json!({"type": "control_request", "request_id": format!("{}{}", MCP_STATUS_ID, n), "request": {"subtype": "mcp_status"}}).to_string() + "\n";
+        let want = format!("{}{}", MCP_STATUS_ID, n);
+        let req = json!({"type": "control_request", "request_id": want, "request": {"subtype": "mcp_status"}}).to_string() + "\n";
         if stdin.write_all(req.as_bytes()).await.is_err() || stdin.flush().await.is_err() {
             return Err("the CLI closed its input".into());
         }
         let until = (tokio::time::Instant::now() + MCP_ANSWER_WAIT).min(deadline);
         loop {
             match tokio::time::timeout_at(until, rx.recv()).await {
-                Ok(Some(Event::McpDetail(list))) => {
-                    report = Some(list);
+                Ok(Some(Event::McpDetail { id, servers })) if id == want => {
+                    report = Some(servers);
                     break;
                 }
+                // An error or a report without `mcpServers` is no report: the old one (if any) stands, and nothing is read as empty.
+                Ok(Some(Event::McpUnverified { id })) if id == want => break,
                 Ok(Some(Event::HookResponse { hook_event, stderr })) => hook_seen |= hook_event == "SessionStart" && stderr.contains(&mark),
                 Ok(Some(Event::Exit { .. })) | Ok(None) => return Err("the CLI exited before the gate was verified".into()),
                 Ok(Some(_)) => {}
@@ -1602,9 +1633,54 @@ async fn verify_gate(g: &GateCheck, stdin: &mut ChildStdin, rx: &mut mpsc::Recei
         return Err("the bridge did not receive this launch's nonce".into());
     }
     let Some(report) = report else { return Err("this process did not answer its MCP status request".into()) };
+    // PreToolUse proof, with no model turn: the CLI's own `get_settings` answer lists the hooks in force. This launch's PreToolUse entry
+    // (its command carries the launch's nonce) must be there, and nothing may have switched hooks off (`disableAllHooks`, managed-only).
+    let set_id = format!("{}{}", SETTINGS_ID, 1);
+    let req = json!({"type": "control_request", "request_id": set_id, "request": {"subtype": "get_settings"}}).to_string() + "\n";
+    if stdin.write_all(req.as_bytes()).await.is_err() || stdin.flush().await.is_err() {
+        return Err("the CLI closed its input".into());
+    }
+    let until = (tokio::time::Instant::now() + MCP_ANSWER_WAIT).min(tokio::time::Instant::now() + g.wait);
+    let settings = loop {
+        match tokio::time::timeout_at(until, rx.recv()).await {
+            Ok(Some(Event::SettingsReport { id, hooks, hooks_disabled })) if id == set_id => break Some((hooks, hooks_disabled)),
+            Ok(Some(Event::Exit { .. })) | Ok(None) => return Err("the CLI exited before the gate was verified".into()),
+            Ok(Some(_)) => {}
+            Err(_) => break None,
+        }
+    };
+    let Some((hooks, disabled)) = settings else { return Err("this process did not answer its settings request, so PreToolUse is unproven".into()) };
+    if disabled || !pretooluse_in_force(hooks.as_ref(), &g.nonce) {
+        return Err("this launch's PreToolUse hook is not in force on this seat (its settings do not list it, or hooks are disabled)".into());
+    }
     let v = crate::plan::verify_launch(&g.planned, &report);
     *g.facts.lock().unwrap() = Some(crate::bridge::LaunchFacts { servers: v.servers, verified: v.verified });
     Ok(report)
+}
+
+/// Whether the CLI's effective `hooks` hold this launch's PreToolUse gate: an entry whose matcher covers MCP tools and whose command is
+/// Delphi's `__claude-hook` carrying this launch's nonce.
+fn pretooluse_in_force(hooks: Option<&Value>, nonce: &str) -> bool {
+    if nonce.is_empty() {
+        return false;
+    }
+    hooks.and_then(|h| h["PreToolUse"].as_array()).into_iter().flatten().any(|e| {
+        let m = e["matcher"].as_str().unwrap_or("");
+        let covers = m.is_empty() || m == "*" || m == ".*" || m.starts_with("mcp__");
+        covers && e["hooks"].as_array().into_iter().flatten().any(|h| h["type"] == "command" && h["command"].as_str().is_some_and(|c| c.contains("__claude-hook") && c.contains(nonce) && !c.trim_end().ends_with(" ping")))
+    })
+}
+
+/// Discover a Claude seat's account connectors before a plan is evaluated (§24.16 item 6): start the CLI as a span would (account
+/// connectors on, settled), ask its `mcp_status`, and stop. No user message is written, so there is no model turn. The report is this
+/// process's own; `None` when the CLI could not be started or answered no status (nothing is then discovered, and no connector is named).
+pub async fn discover_connectors(program: &str, env: BTreeMap<String, String>, cwd: &std::path::Path, settle: Duration) -> Option<Vec<ReportedServer>> {
+    let profile = LaunchProfile { claudeai_connectors: true, settle, preflight: true, ..Default::default() };
+    let l = Launch { cli: Cli::Claude, program: program.into(), model: "sonnet".into(), system_prompt: String::new(), user_prompt: String::new(), cwd: cwd.to_path_buf(), tools: Tools::None, env, profile, opts: Opts::default() };
+    let mut s = Session::start(&l).await.ok()?;
+    let out = std::mem::take(&mut s.reported);
+    s.kill().await;
+    Some(out)
 }
 
 /// A running CLI session.
@@ -1856,6 +1932,10 @@ impl Session {
             settled = settle_connectors(&mut stdin, &mut rx, l.profile.settle, &l.profile.expect_servers).await;
         }
         let mut reported = settled.detail.clone();
+        // Discovery: this process's own settled report is the result; nothing is sent.
+        if l.profile.preflight {
+            return Ok(Session { child, stdin: Some(stdin), rx, pgid, exited: false, stderr_tail, stderr_task, out: None, cli: l.cli, idle_killed: false, quiet, reported });
+        }
         // §24.16 item 6: the objective is withheld until this launch's own proof and report are in. `system/init` cannot come first (the
         // CLI emits it only after a first user message), so the proof is this process's own `hook_response` carrying the launch's nonce,
         // the ping that reached the bridge with the same nonce, and this process's own `mcp_status` report. No message is sent before.
@@ -2491,10 +2571,15 @@ echo '{"type":"result","subtype":"success","result":"fin","usage":{"input_tokens
     /// A stand-in that records every stdin line, prints this launch's SessionStart `hook_response` (when `hook`), answers each `mcp_status`
     /// request with one account connector, and stops reading at the first user message.
     fn recording_cli(dir: &std::path::Path, nonce: &str, hook: bool) -> (String, std::path::PathBuf) {
+        recording_cli_with(dir, nonce, hook, "PreToolUse")
+    }
+
+    /// `event` is the hook event the fake CLI's `get_settings` answer registers our command under.
+    fn recording_cli_with(dir: &std::path::Path, nonce: &str, hook: bool, event: &str) -> (String, std::path::PathBuf) {
         let rec = dir.join("stdin.log");
         let hook_line = if hook { format!("echo '{{\"type\":\"system\",\"subtype\":\"hook_response\",\"hook_event\":\"SessionStart\",\"stdout\":\"\",\"stderr\":\"{HOOK_NONCE_MARK_TEST}{nonce}\",\"exit_code\":0}}'\n") } else { String::new() };
         let body = format!(
-            "#--read-first-done--\n{hook_line}while read line; do\n  echo \"$line\" >> '{rec}'\n  case \"$line\" in\n    *mcp_status*) id=$(echo \"$line\" | sed 's/.*\"request_id\":\"\\([^\"]*\\)\".*/\\1/'); echo '{{\"type\":\"control_response\",\"response\":{{\"subtype\":\"success\",\"request_id\":\"'\"$id\"'\",\"response\":{{\"mcpServers\":[{{\"name\":\"claude.ai Slack\",\"status\":\"connected\",\"source\":\"claudeai\",\"config\":{{\"id\":\"mcpsrv_1\"}},\"tools\":[{{\"name\":\"slack_search\"}}]}}]}}}}}}';;\n    *) break;;\n  esac\ndone\necho '{{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"result\":\"ok\"}}'\n",
+            "#--read-first-done--\n{hook_line}while read line; do\n  echo \"$line\" >> '{rec}'\n  case \"$line\" in\n    *get_settings*) id=$(echo \"$line\" | sed 's/.*\"request_id\":\"\\([^\"]*\\)\".*/\\1/'); echo '{{\"type\":\"control_response\",\"response\":{{\"subtype\":\"success\",\"request_id\":\"'\"$id\"'\",\"response\":{{\"effective\":{{\"hooks\":{{\"{event}\":[{{\"matcher\":\".*\",\"hooks\":[{{\"type\":\"command\",\"command\":\"DELPHI_HOOK_NONCE={nonce} delphi __claude-hook\"}}]}}]}}}}}}}}}}';;\n    *mcp_status*) id=$(echo \"$line\" | sed 's/.*\"request_id\":\"\\([^\"]*\\)\".*/\\1/'); echo '{{\"type\":\"control_response\",\"response\":{{\"subtype\":\"success\",\"request_id\":\"'\"$id\"'\",\"response\":{{\"mcpServers\":[{{\"name\":\"claude.ai Slack\",\"status\":\"connected\",\"source\":\"claudeai\",\"config\":{{\"id\":\"mcpsrv_1\"}},\"tools\":[{{\"name\":\"slack_search\"}}]}}]}}}}}}';;\n    *) break;;\n  esac\ndone\necho '{{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"result\":\"ok\"}}'\n",
             rec = rec.display()
         );
         (fake_cli_versioned(dir, &body, "2.1.351 (Claude Code)"), rec)
@@ -2548,6 +2633,39 @@ echo '{"type":"result","subtype":"success","result":"fin","usage":{"input_tokens
         let (prog, rec) = recording_cli(d.path(), "n-4", false);
         assert!(Session::start(&gated_launch(prog, d.path(), "n-4", true)).await.is_err());
         assert!(!std::fs::read_to_string(&rec).unwrap_or_default().contains("do it"));
+        // Round 9 P0: nonce, ping and report are all there, but `get_settings` does not show our PreToolUse entry: the gate is not
+        // proven in force, so the objective is never written.
+        let d = tempfile::tempdir().unwrap();
+        let (prog, rec) = recording_cli_with(d.path(), "n-5", true, "PostToolUse");
+        let err = Session::start(&gated_launch(prog, d.path(), "n-5", true)).await.err().expect("no PreToolUse in force, no start");
+        assert!(err.starts_with(GATE_UNVERIFIED), "{err}");
+        assert!(!std::fs::read_to_string(&rec).unwrap_or_default().contains("do it"), "no objective when PreToolUse is not in force");
+    }
+
+    /// Round 9 P0: an error answer, an answer with no `mcpServers`, and a settings answer that cannot be read are never an empty report.
+    #[test]
+    fn an_error_or_incomplete_status_answer_is_unverified_never_empty() {
+        let err = parse_line(r#"{"type":"control_response","response":{"subtype":"error","request_id":"delphi-mcp-3","error":"boom"}}"#);
+        assert_eq!(err, vec![Event::McpUnverified { id: "delphi-mcp-3".into() }]);
+        let missing = parse_line(r#"{"type":"control_response","response":{"subtype":"success","request_id":"delphi-mcp-4","response":{}}}"#);
+        assert_eq!(missing, vec![Event::McpUnverified { id: "delphi-mcp-4".into() }]);
+        let bad = parse_line(r#"{"type":"control_response","response":{"subtype":"error","request_id":"delphi-set-1"}}"#);
+        assert_eq!(bad, vec![Event::SettingsReport { id: "delphi-set-1".into(), hooks: None, hooks_disabled: true }]);
+        let ok = parse_line(r#"{"type":"control_response","response":{"subtype":"success","request_id":"delphi-set-1","response":{"effective":{"hooks":{"PreToolUse":[]},"disableAllHooks":true}}}}"#);
+        assert!(matches!(&ok[0], Event::SettingsReport { hooks_disabled: true, .. }), "{ok:?}");
+    }
+
+    /// Round 9 P0: the PreToolUse proof needs this launch's own entry, and an answer for another request id is ignored.
+    #[test]
+    fn pretooluse_is_in_force_only_with_this_launchs_entry() {
+        let hooks = json!({"PreToolUse": [{"matcher": ".*", "hooks": [{"type": "command", "command": "DELPHI_HOOK_NONCE='abc' /x/delphi __claude-hook"}]}], "SessionStart": [{"hooks": [{"type": "command", "command": "DELPHI_HOOK_NONCE='abc' /x/delphi __claude-hook ping"}]}]});
+        assert!(pretooluse_in_force(Some(&hooks), "abc"));
+        assert!(!pretooluse_in_force(Some(&hooks), "other"), "another launch's nonce");
+        assert!(!pretooluse_in_force(None, "abc"));
+        let only_start = json!({"SessionStart": hooks["SessionStart"].clone()});
+        assert!(!pretooluse_in_force(Some(&only_start), "abc"), "a SessionStart ping does not prove PreToolUse");
+        let narrow = json!({"PreToolUse": [{"matcher": "Bash", "hooks": hooks["PreToolUse"][0]["hooks"].clone()}]});
+        assert!(!pretooluse_in_force(Some(&narrow), "abc"), "a Bash-only matcher does not cover connector calls");
     }
 
     /// Round 6: the new stream events parse.
@@ -2557,7 +2675,7 @@ echo '{"type":"result","subtype":"success","result":"fin","usage":{"input_tokens
         assert_eq!(hook, vec![Event::HookResponse { hook_event: "SessionStart".into(), stderr: "delphi-gate-nonce:abc".into() }]);
         let st = parse_line(r#"{"type":"control_response","response":{"subtype":"success","request_id":"delphi-mcp-1","response":{"mcpServers":[{"name":"claude.ai Docs","status":"connected","source":"claudeai","config":{"id":"mcpsrv_9","type":"claudeai-proxy"},"tools":[{"name":"search"}]}]}}}"#);
         assert_eq!(st.len(), 2);
-        let Event::McpDetail(d) = &st[1] else { panic!("{st:?}") };
+        let Event::McpDetail { servers: d, .. } = &st[1] else { panic!("{st:?}") };
         assert_eq!((d[0].name.as_str(), d[0].source.as_deref(), d[0].identity.get("config.id").map(String::as_str), d[0].tools.clone()), ("claude.ai Docs", Some("claudeai"), Some("mcpsrv_9"), vec!["search".to_string()]));
     }
 

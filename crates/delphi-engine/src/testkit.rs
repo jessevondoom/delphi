@@ -224,6 +224,7 @@ fn assemble(t: tempfile::TempDir, root: PathBuf, steps: Vec<Step>, budget_usd: f
         task_author: Default::default(),
         sandbox_checks: Default::default(),
         connector_hook_unverified: Default::default(),
+        connector_discovered: Default::default(),
         help_reading: Default::default(),
         help_excerpts: Default::default(),
         readonly_handoffs: Default::default(),

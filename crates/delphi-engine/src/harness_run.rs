@@ -430,7 +430,10 @@ impl Engine {
         if !own && mcp_like && !closed {
             let facts = ctl.servers.lock().unwrap().clone();
             let verdict = match facts.as_ref().and_then(|f| f.verified.get(name).map(|id| (f, id))) {
-                Some((f, id)) => crate::plan::gate_connector_call(ctl.connectors, name, Some(&f.servers), id),
+                Some((f, id)) => match crate::plan::call_identity_matches(id, &p.identity) {
+                    Err(why) => crate::plan::ConnectorCall::Refused(why),
+                    Ok(()) => crate::plan::gate_connector_call(ctl.connectors, name, Some(&f.servers), id),
+                },
                 None => crate::plan::ConnectorCall::Refused(format!("`{name}` was not verified from this launch's own report")),
             };
             if let crate::plan::ConnectorCall::Refused(why) = verdict {
@@ -986,7 +989,7 @@ impl Engine {
         // Spec 092 TA-5: in a run that holds a grant a seat starts only if its own tools can be proven off for this launch. The Claude
         // seat's native list and account connectors are cleared; a Builder, agy and codex are refused (`seat_native_tools_off`).
         let connectors = connectors && !granted;
-        let mut lp = LaunchProfile { native_tools: if granted || builder || sc.readonly || sc.toolless || cli != Cli::Claude { vec![] } else { profile.native_tools.clone() }, auto_approve: delegate, claudeai_connectors: connectors, mcp_config: None, settle: self.settings.connector_settle, expect_servers, lock_down: granted && cli == Cli::Claude, single_call: false, copilot_tools: vec![], native_allowlist: false, gate: None };
+        let mut lp = LaunchProfile { native_tools: if granted || builder || sc.readonly || sc.toolless || cli != Cli::Claude { vec![] } else { profile.native_tools.clone() }, auto_approve: delegate, claudeai_connectors: connectors, mcp_config: None, settle: self.settings.connector_settle, expect_servers, lock_down: granted && cli == Cli::Claude, single_call: false, copilot_tools: vec![], native_allowlist: false, gate: None, preflight: false };
         // A forge reader on the Claude CLI: exactly its read list with `--tools`. Its working directory stays empty, so every read of
         // the copy is outside it and comes to `harness_decide` as a permission request first.
         if let (Some(f), Cli::Claude) = (&sc.forge, cli) {
@@ -1405,7 +1408,7 @@ impl Engine {
                         }
                     }
                 }
-                Event::McpStatus(_) | Event::McpDetail(_) | Event::HookResponse { .. } => {}
+                Event::McpStatus { .. } | Event::McpDetail { .. } | Event::McpUnverified { .. } | Event::SettingsReport { .. } | Event::HookResponse { .. } => {}
                 // The version the carrier's protocol server reported, which can differ from `--version` (`specs/132` §17.2 item 5).
                 Event::AgentVersion(v) => {
                     sc.m.append(sc.agent_ev("harness.agent_version", json!({"harness": cli.program(), "agent_version": self.secrets.redact(&v)}), ep, &launch.model)).await?;
@@ -1431,7 +1434,12 @@ impl Engine {
                         let names: Vec<String> = tools_offered.iter().filter(|t| t.starts_with("mcp__claude_ai_")).cloned().collect();
                         // The init lists no identity on a CLI that carries it in `mcp_status` (2.1.351: `config.id`): add what this process's own
                         // report showed for each account connector, so the next evaluation binds the version in the mode it really supports.
+                        // §24.16 item 6 (round 9): only identity this launch verified is merged, and a pinned server keeps its pin
+                        // (`record_connectors` adds servers not yet pinned and never replaces one). A server whose tools this launch's
+                        // gate rejected, or that the verdict never covered, is not merged.
+                        let verified_servers: std::collections::BTreeSet<String> = launch.profile.gate.as_ref().and_then(|g| g.facts.lock().unwrap().as_ref().map(|f| f.verified.keys().filter_map(|t| t.strip_prefix("mcp__")?.split_once("__").map(|(s, _)| s.to_string())).collect())).unwrap_or_default();
                         let mut list = list.clone();
+                        list.retain(|(name, _)| verified_servers.contains(&name.chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '_' }).collect::<String>()));
                         for (name, fields) in list.iter_mut() {
                             if let Some(r) = session.reported.iter().find(|r| &r.name == name && r.source.as_deref() == Some("claudeai")) {
                                 fields.extend(r.identity.iter().map(|(k, v)| (k.clone(), v.clone())));
@@ -4858,6 +4866,10 @@ open(sys.argv[1], "w").write(json.dumps(out))
         fs::write(
             &py,
             r#"import json, shlex, socket, sys
+if len(sys.argv) > 2:
+    # The CLI's own `get_settings` answer: the hooks of the settings it was launched with.
+    print(json.dumps({"type": "control_response", "response": {"subtype": "success", "request_id": sys.argv[3], "response": {"effective": {"hooks": json.loads(sys.argv[1])["hooks"]}}}}), flush=True)
+    sys.exit(0)
 c = json.loads(sys.argv[1])["hooks"]["SessionStart"][0]["hooks"][0]["command"]
 env = dict(t.split("=", 1) for t in shlex.split(c) if t.startswith("DELPHI_"))
 s = socket.socket(socket.AF_UNIX)
@@ -4871,7 +4883,7 @@ print(json.dumps({"type": "system", "subtype": "hook_response", "hook_event": "S
         .unwrap();
         let slack = r#"{\"name\":\"claude_ai_Slack\",\"status\":\"connected\",\"source\":\"claudeai\",\"config\":{\"id\":\"mcpsrv_1\"},\"tools\":[{\"name\":\"slack_search\"},{\"name\":\"slack_send_message\"}]}"#;
         format!(
-            "st=\"\"; sp=\"\"\nfor a in \"$@\"; do if [ \"$sp\" = \"--settings\" ]; then st=\"$a\"; fi; sp=\"$a\"; done\n[ -n \"$st\" ] && python3 -I '{py}' \"$st\"\nwhile read line; do\n  case \"$line\" in\n    *mcp_status*)\n      id=$(echo \"$line\" | sed 's/.*\"request_id\":\"\\([^\"]*\\)\".*/\\1/')\n      echo \"{{\\\"type\\\":\\\"control_response\\\",\\\"response\\\":{{\\\"subtype\\\":\\\"success\\\",\\\"request_id\\\":\\\"$id\\\",\\\"response\\\":{{\\\"mcpServers\\\":[{slack}]}}}}}}\";;\n    *'\"type\":\"user\"'*) break;;\n  esac\ndone\n#--read-first-done--\n",
+            "st=\"\"; sp=\"\"\nfor a in \"$@\"; do if [ \"$sp\" = \"--settings\" ]; then st=\"$a\"; fi; sp=\"$a\"; done\n[ -n \"$st\" ] && python3 -I '{py}' \"$st\"\nwhile read line; do\n  case \"$line\" in\n    *get_settings*)\n      id=$(echo \"$line\" | sed 's/.*\"request_id\":\"\\([^\"]*\\)\".*/\\1/')\n      python3 -I '{py}' \"$st\" settings \"$id\";;\n    *mcp_status*)\n      id=$(echo \"$line\" | sed 's/.*\"request_id\":\"\\([^\"]*\\)\".*/\\1/')\n      echo \"{{\\\"type\\\":\\\"control_response\\\",\\\"response\\\":{{\\\"subtype\\\":\\\"success\\\",\\\"request_id\\\":\\\"$id\\\",\\\"response\\\":{{\\\"mcpServers\\\":[{slack}]}}}}}}\";;\n    *'\"type\":\"user\"'*) break;;\n  esac\ndone\n#--read-first-done--\n",
             py = py.display(),
             slack = slack
         )

@@ -433,6 +433,8 @@ pub async fn probe_harness_full(cfg: &Config, ep: &Endpoint, program: &str, now:
     match Session::start(&l).await {
         Err(e) => cap.auth = format!("failed: {}", e),
         Ok(mut s) => {
+            // This process's own `mcp_status` report, taken before the model turn (§24.16 item 6): the probe's identity source.
+            let reported = std::mem::take(&mut s.reported);
             let mut got_result = false;
             loop {
                 let ev = tokio::select! {
@@ -450,6 +452,17 @@ pub async fn probe_harness_full(cfg: &Config, ep: &Endpoint, program: &str, now:
                             rec.cli_version = tokio::task::spawn_blocking(move || crate::plan::claude_version(&prog)).await.ok().flatten();
                             rec.connector_tools = rec.tools.iter().filter(|t| t.starts_with("mcp__claude_ai_")).cloned().collect();
                             rec.executable = Some(program.to_string());
+                            // §24.16 item 6 (round 9): the probe merges the identity this process's own preflight `mcp_status` reported (2.1.351
+                            // carries `config.id` there, not in the init), and records whether the CLI exposes identity at all. A server with no
+                            // connected `claudeai` report is not merged, and an absent report establishes nothing.
+                            let mut list = list;
+                            for (name, fields) in list.iter_mut() {
+                                if let Some(r) = reported.iter().find(|r| &r.name == name && r.source.as_deref() == Some("claudeai") && r.status == "connected") {
+                                    fields.extend(r.identity.iter().map(|(k, v)| (k.clone(), v.clone())));
+                                }
+                            }
+                            let verified: Vec<&(String, std::collections::BTreeMap<String, String>)> = list.iter().filter(|(n, _)| reported.iter().any(|r| &r.name == n && r.source.as_deref() == Some("claudeai") && r.status == "connected")).collect();
+                            rec.identity_exposed = (!verified.is_empty()).then(|| verified.iter().any(|(_, f)| f.keys().any(|k| k != crate::harness::SOURCE_FIELD)));
                             rec.connector_identity = list;
                         }
                     }

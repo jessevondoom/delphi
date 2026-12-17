@@ -42,6 +42,18 @@ pub struct SeatRecord {
     /// The executable the evidence came from (its path): evidence is never carried to another executable (§24.16 item 6).
     #[serde(default)]
     pub executable: Option<String>,
+    /// Whether a verified discovery (a pre-plan status report or the operator's probe) showed this CLI exposing connector identity:
+    /// `Some(true)` when an account connector carried identity fields, `Some(false)` when connected account connectors carried none,
+    /// `None` when nothing was established. Only `Some(false)` lets an unlisted version bind by exact name (§24.16 item 6).
+    #[serde(default)]
+    pub identity_exposed: Option<bool>,
+}
+
+impl SeatRecord {
+    /// Set `identity_exposed` from verified connector identity (the `source` field is not identity).
+    fn exposed_from(&mut self, identity: &[(String, BTreeMap<String, String>)]) {
+        self.identity_exposed = Some(identity.iter().any(|(_, f)| f.keys().any(|k| k != crate::harness::SOURCE_FIELD)));
+    }
 }
 
 /// The records, kept in `local/harness-tools.json` so the picture survives a daemon restart.
@@ -83,6 +95,7 @@ impl Inventory {
             rec.connector_identity = old.connector_identity.clone();
             rec.connector_tools = old.connector_tools.clone();
             rec.executable = old.executable.clone();
+            rec.identity_exposed = old.identity_exposed;
         }
         let same = seats.get(&rec.endpoint_id).is_some_and(|old| SeatRecord { seen_unix: 0, ..old.clone() } == SeatRecord { seen_unix: 0, ..rec.clone() });
         if same {
@@ -102,10 +115,54 @@ impl Inventory {
         if identity.is_empty() || (rec.executable.as_deref() == Some(executable) && rec.cli_version == cli_version && rec.connector_identity == identity && rec.connector_tools == tools) {
             return;
         }
+        // §24.16 item 6 (round 9): a pin is never replaced by a later observation. On the same executable and version, a server already
+        // pinned keeps its pinned identity; only servers not yet pinned are added. A different executable or version starts again.
+        let same = rec.executable.as_deref() == Some(executable) && rec.cli_version == cli_version;
+        let mut merged: Vec<(String, BTreeMap<String, String>)> = if same { rec.connector_identity.clone() } else { vec![] };
+        for (server, fields) in identity {
+            if !merged.iter().any(|(s, _)| *s == server) {
+                merged.push((server, fields));
+            }
+        }
+        let exposed = if same { rec.identity_exposed } else { None };
+        rec.executable = Some(executable.to_string());
+        rec.cli_version = cli_version;
+        rec.connector_identity = merged;
+        rec.connector_tools = tools;
+        rec.identity_exposed = exposed;
+        self.save(&seats);
+    }
+
+    /// Pin what an evaluation's own pre-plan discovery (or `endpoints test --probe`) verified of the seat's account connectors
+    /// (§24.16 item 6): each connected `claudeai` server's identity fields and tool names, and whether the CLI exposes identity at all.
+    /// Creates the seat's record when it has none. With `repin` false, a server already pinned on this executable and version keeps its
+    /// pin; the operator's explicit probe re-pins. Nothing is written when no account connector was reported.
+    pub fn pin_discovered(&self, endpoint_id: &str, executable: &str, cli_version: Option<String>, servers: &[crate::harness::ReportedServer], repin: bool) {
+        let account: Vec<&crate::harness::ReportedServer> = servers.iter().filter(|s| s.source.as_deref() == Some("claudeai") && s.status == "connected").collect();
+        if account.is_empty() {
+            return;
+        }
+        let mut seats = self.seats.lock().unwrap();
+        self.refresh(&mut seats);
+        let rec = seats.entry(endpoint_id.to_string()).or_insert_with(|| SeatRecord { endpoint_id: endpoint_id.to_string(), harness: "claude".into(), ..Default::default() });
+        let same = rec.executable.as_deref() == Some(executable) && rec.cli_version == cli_version;
+        let mut identity: Vec<(String, BTreeMap<String, String>)> = if same && !repin { rec.connector_identity.clone() } else { vec![] };
+        let mut tools: std::collections::BTreeSet<String> = if same && !repin { rec.connector_tools.iter().cloned().collect() } else { Default::default() };
+        for s in &account {
+            if identity.iter().any(|(n, _)| *n == s.name) {
+                continue;
+            }
+            let mut f = s.identity.clone();
+            f.insert(crate::harness::SOURCE_FIELD.to_string(), "claudeai".into());
+            identity.push((s.name.clone(), f));
+            let norm: String = s.name.chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '_' }).collect();
+            tools.extend(s.tools.iter().map(|t| format!("mcp__{norm}__{t}")));
+        }
+        rec.exposed_from(&identity);
         rec.executable = Some(executable.to_string());
         rec.cli_version = cli_version;
         rec.connector_identity = identity;
-        rec.connector_tools = tools;
+        rec.connector_tools = tools.into_iter().collect();
         self.save(&seats);
     }
 

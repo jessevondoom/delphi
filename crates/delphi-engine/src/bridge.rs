@@ -363,7 +363,7 @@ impl Bridge {
             root["hooks"] = json!({});
         }
         let nonce = self.connector_gate.lock().unwrap().as_ref().map(|g| g.nonce.clone()).unwrap_or_default();
-        for (event, matcher, command) in [("PreToolUse", ".*", base.clone()), ("SessionStart", "", format!("DELPHI_HOOK_NONCE={} {base} ping", sh_quote(&nonce)))] {
+        for (event, matcher, command) in [("PreToolUse", ".*", format!("DELPHI_HOOK_NONCE={} {base}", sh_quote(&nonce))), ("SessionStart", "", format!("DELPHI_HOOK_NONCE={} {base} ping", sh_quote(&nonce)))] {
             let list = &mut root["hooks"][event];
             if !list.is_array() {
                 *list = json!([]);
@@ -488,7 +488,7 @@ impl ConnectorGate {
     }
 
     /// `Ok` lets the call go on to the carrier's own permission flow (it never grants by itself); `Err` is the refusal.
-    pub fn verdict(&self, tool: &str) -> Result<(), String> {
+    pub fn verdict(&self, tool: &str, presented: &std::collections::BTreeMap<String, String>) -> Result<(), String> {
         if !Self::applies(tool) {
             return Ok(());
         }
@@ -498,9 +498,9 @@ impl ConnectorGate {
             None => Err("this launch has not verified its connectors".to_string()),
             Some(f) => match f.verified.get(tool) {
                 None => Err(format!("`{tool}` is not a connector this launch verified")),
-                Some(identity) => match crate::plan::gate_connector_call(&self.bindings, tool, Some(&f.servers), identity) {
-                    crate::plan::ConnectorCall::Refused(why) => Err(why),
-                    crate::plan::ConnectorCall::Bound(_) => Ok(()),
+                Some(identity) => match crate::plan::call_identity_matches(identity, presented).map(|()| crate::plan::gate_connector_call(&self.bindings, tool, Some(&f.servers), identity)) {
+                    Err(why) | Ok(crate::plan::ConnectorCall::Refused(why)) => Err(why),
+                    Ok(crate::plan::ConnectorCall::Bound(_)) => Ok(()),
                 },
             },
         };
@@ -634,10 +634,13 @@ async fn handle(shared: &Shared, req: &Value) -> Option<Value> {
             let (allowed, reason) = match (gate, tool.is_empty()) {
                 (_, true) => (false, "the call names no tool".to_string()),
                 (None, _) => (false, "this task has no connector gate".to_string()),
-                (Some(g), _) => match g.verdict(tool) {
-                    Ok(()) => (true, String::new()),
-                    Err(why) => (false, why),
-                },
+                (Some(g), _) => {
+                    let presented: std::collections::BTreeMap<String, String> = req["params"]["identity"].as_object().map(|o| o.iter().filter_map(|(k, v)| Some((k.clone(), v.as_str()?.to_string()))).collect()).unwrap_or_default();
+                    match g.verdict(tool, &presented) {
+                        Ok(()) => (true, String::new()),
+                        Err(why) => (false, why),
+                    }
+                }
             };
             json!({"jsonrpc": "2.0", "id": id, "result": {"decision": if allowed { "allow" } else { "deny" }, "reason": reason}})
         }
@@ -817,7 +820,7 @@ fn run_claude_hook_io<R: Read + Send + 'static>(stdin: R, socket: Option<String>
             let mut stream = std::os::unix::net::UnixStream::connect(&socket).map_err(|_| "the gate could not be reached".to_string())?;
             let _ = stream.set_read_timeout(Some(wait));
             let _ = stream.set_write_timeout(Some(wait));
-            let request = if ping { json!({"jsonrpc": "2.0", "id": 1, "method": "delphi/hook-ping", "params": {"nonce": nonce}}) } else { json!({"jsonrpc": "2.0", "id": 1, "method": "delphi/connector-gate", "params": {"tool": call["tool_name"]}}) };
+            let request = if ping { json!({"jsonrpc": "2.0", "id": 1, "method": "delphi/hook-ping", "params": {"nonce": nonce}}) } else { json!({"jsonrpc": "2.0", "id": 1, "method": "delphi/connector-gate", "params": {"tool": call["tool_name"], "identity": call.get("connector_identity").or_else(|| call.get("identity")).cloned().unwrap_or(Value::Null)}}) };
             stream.write_all(format!("{}\n{}\n", json!({"token": token}), request).as_bytes()).map_err(|_| "the gate could not be reached".to_string())?;
             let mut line = String::new();
             std::io::BufRead::read_line(&mut std::io::BufReader::new(&stream), &mut line).map_err(|_| "the gate did not answer".to_string())?;

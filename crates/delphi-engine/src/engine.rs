@@ -510,6 +510,9 @@ pub struct Engine {
     /// Endpoints whose Claude CLI did not prove it loaded the connector gate's hooks (§24.16 item 6): their launches withhold the
     /// account's connectors until the daemon restarts, instead of starting them ungated.
     pub(crate) connector_hook_unverified: Mutex<std::collections::HashSet<String>>,
+    /// Seats (by seat key) whose account connectors this daemon has already tried to discover before planning (§24.16 item 6): a seat is
+    /// discovered once per daemon, so a CLI that cannot answer is not started again for every plan.
+    pub(crate) connector_discovered: Mutex<std::collections::HashSet<String>>,
     /// What each help task has read against its budget (`specs/062` §6.5), by `<mission id>/<task id>`, while it runs.
     pub(crate) help_reading: Mutex<HashMap<String, crate::help_reading::Reading>>,
     /// The excerpts a help request's brief preloaded (`specs/062` §6.5 item 2), by `<mission id>/<root handoff id>` while the task runs:
@@ -839,7 +842,28 @@ impl Engine {
             }
         }
         // Stored evidence only plans which connectors to offer: this executable's, at this version, from this seat. Never pooled.
-        let evidence = crate::plan::evidence_for(&self.inventory.seats(), &exe, version.as_deref(), seat);
+        let mut evidence = crate::plan::evidence_for(&self.inventory.seats(), &exe, version.as_deref(), seat);
+        // §24.16 item 6: the identity is discovered and verified before the plan is evaluated, never at launch or on first use. A version
+        // not known to lack identity, with nothing established for this seat, is discovered now: one status report from this seat's own
+        // CLI, with no model turn, pinned into the evidence the binding is built from. Once per seat and executable per daemon.
+        if let (Some(seat), Some(v)) = (seat, version.as_deref()) {
+            if crate::plan::claude_binding_mode(Some(v), &evidence).is_none() && v.chars().next().is_some_and(|c| c.is_ascii_digit()) {
+                let key = crate::plan::seat_key(seat, &exe);
+                let first = self.connector_discovered.lock().unwrap().insert(key);
+                if first {
+                    let cfg = self.cfg.get();
+                    let env = match cfg.endpoint(seat) {
+                        Some(ep) => crate::harness::cli_env_for(&ep.credential, &profile.env_allow),
+                        None => crate::harness::cli_env_with(&profile.env_allow),
+                    };
+                    let dir = std::env::temp_dir();
+                    if let Some(servers) = crate::harness::discover_connectors(&exe, env, &dir, self.settings.connector_settle).await {
+                        self.inventory.pin_discovered(seat, &exe, Some(v.to_string()), &servers, false);
+                        evidence = crate::plan::evidence_for(&self.inventory.seats(), &exe, version.as_deref(), Some(seat));
+                    }
+                }
+            }
+        }
         crate::plan::claude_bindings_from(version.as_deref(), &evidence)
     }
 
@@ -1909,7 +1933,15 @@ impl Engine {
                             if let Some(hep) = self.route_harness(&sc) {
                                 let tools = if !sc.manifest.write.is_empty() || sc.manifest.execute.iter().any(|e| e == "agent-dispatch") { " (a harness answers in text only: this role's Delphi tools are not available there)" } else { "" };
                                 m.append(sc.ev("harness.fallback", json!({"from": "api", "to": hep.id, "reason": format!("{}{}", esc.0, tools)}))).await?;
-                                break match self.run_harness(&mut sc, &ipr, &hep).await? {
+                                let mut again = self.run_harness(&mut sc, &ipr, &hep).await?;
+                                // The same-seat strict retry also covers this path (round 9): a gate that could not be verified re-evaluates the
+                                // plan without the connectors and runs the same seat once more; it never moves on to another seat.
+                                if matches!(&again, Err(f) if f.kind == crate::harness_run::FailKind::GateUnverified && f.retryable) {
+                                    m.append(sc.ev("harness.retry", json!({"task_id": sc.task_id, "role": sc.role, "attempt": 2, "reason": "connector gate unverified; strict MCP", "via": "api_fallback"}))).await?;
+                                    sc.plan = None;
+                                    again = self.run_harness(&mut sc, &ipr, &hep).await?;
+                                }
+                                break match again {
                                     Ok(text) => Ok(text),
                                     Err(f) => Err(Escalate(format!("{}; then the {} harness: {}", esc.0, hep.id, f.reason))),
                                 };

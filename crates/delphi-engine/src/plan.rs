@@ -328,10 +328,6 @@ pub enum BindMode {
     /// A carrier version known at evaluation not to expose that metadata (CLI 2.1.348): the exact tool name from the verified account
     /// inventory under the signed-in account. The name is not proof of the account or the instance.
     ExactName,
-    /// A carrier version not known to lack identity metadata, on a seat with no identity recorded yet (its first launch): the tool names
-    /// main would offer are planned, and this launch's own pre-objective `mcp_status` binds each to the identity it reports. A connector
-    /// that reports none is refused. The identity is then recorded, so later launches verify against it in [`BindMode::Identity`].
-    FirstUse,
 }
 
 impl BindMode {
@@ -339,7 +335,6 @@ impl BindMode {
         match self {
             BindMode::Identity => "identity",
             BindMode::ExactName => "exact_name",
-            BindMode::FirstUse => "first_use",
         }
     }
 }
@@ -368,11 +363,6 @@ impl Binding {
         Binding { carrier: CLAUDE.into(), tool: tool.into(), mode: BindMode::Identity, identity: identity.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect() }
     }
 
-    /// A first-use binding: the tool name, bound to the identity this launch's own report shows.
-    pub fn first_use(tool: &str) -> Binding {
-        Binding { carrier: CLAUDE.into(), tool: tool.into(), mode: BindMode::FirstUse, identity: BTreeMap::new() }
-    }
-
     /// The grant id.
     pub fn grant(&self) -> String {
         id(kind::CONNECTOR, &format!("{}:{}", self.carrier, self.tool))
@@ -388,10 +378,10 @@ impl Binding {
 pub const NO_IDENTITY_METADATA: &[&str] = &["2.1.348"];
 
 /// The binding mode for a CLI version line (`2.1.351 (Claude Code)`), fixed at evaluation. A version in [`NO_IDENTITY_METADATA`] binds by
-/// exact name. Any other version is judged by what its own `system/init` showed (the seat records of this version, with the identity fields
-/// each account connector server exposed): none exposed is "known at evaluation not to expose", so exact-name mode; some exposed is
-/// identity mode. With no observation of this version (a seat's first launch), it binds on first use: the names are planned, and this
-/// launch's own `mcp_status` supplies each identity, which is then recorded.
+/// exact name. Any other version is judged only by what a verified discovery of this seat established (`identity_exposed`, set from a
+/// pre-plan `mcp_status` report or the operator's probe, never from a missing field in stored evidence): identity exposed is identity
+/// mode; established not to be exposed is exact-name mode; nothing established is `None`, and the evaluation discovers first. The
+/// identity is never resolved at launch or on first use.
 pub fn claude_binding_mode(version_line: Option<&str>, seats: &[crate::inventory::SeatRecord]) -> Option<BindMode> {
     let v = version_line?.split_whitespace().next()?;
     if !v.chars().next().is_some_and(|c| c.is_ascii_digit()) {
@@ -400,11 +390,14 @@ pub fn claude_binding_mode(version_line: Option<&str>, seats: &[crate::inventory
     if NO_IDENTITY_METADATA.contains(&v) {
         return Some(BindMode::ExactName);
     }
-    let observed: Vec<&crate::inventory::SeatRecord> = seats.iter().filter(|r| r.harness == "claude" && r.cli_version.as_deref().and_then(|l| l.split_whitespace().next()) == Some(v) && !r.connector_identity.is_empty()).collect();
-    if observed.is_empty() {
-        return Some(BindMode::FirstUse);
+    let seen: Vec<Option<bool>> = seats.iter().filter(|r| r.harness == "claude" && r.cli_version.as_deref().and_then(|l| l.split_whitespace().next()) == Some(v)).map(|r| r.identity_exposed).collect();
+    if seen.contains(&Some(true)) {
+        Some(BindMode::Identity)
+    } else if !seen.is_empty() && seen.iter().all(|e| *e == Some(false)) {
+        Some(BindMode::ExactName)
+    } else {
+        None
     }
-    Some(if observed.iter().any(|r| r.connector_identity.iter().any(|(_, f)| f.keys().any(|k| k != crate::harness::SOURCE_FIELD))) { BindMode::Identity } else { BindMode::ExactName })
 }
 
 /// The stored evidence one evaluation may use: this executable's, at this version, from this seat. Evidence is never pooled across
@@ -454,7 +447,6 @@ pub fn verify_launch(planned: &[Binding], reported: &[crate::harness::ReportedSe
             [s] if s.source.as_deref() != Some("claudeai") => Some(format!("the server's source is {:?}, not an account connector", s.source)),
             [s] if s.status != "connected" => Some(format!("the server is {}", s.status)),
             [s] if !s.tools.iter().any(|t| t == bare || norm_server(t) == norm_server(bare)) => Some("the server does not offer the tool".to_string()),
-            [s] if b.mode == BindMode::FirstUse && s.identity.is_empty() => Some("the server reported no identity to bind to".to_string()),
             [s] if b.mode == BindMode::Identity && (b.identity.is_empty() || b.identity.iter().any(|(k, v)| s.identity.get(k) != Some(v))) => Some("the identity this process reported is not the bound one".to_string()),
             [_] => None,
             _ => Some("the server was reported more than once".to_string()),
@@ -486,7 +478,6 @@ pub fn claude_bindings_from(version_line: Option<&str>, seats: &[crate::inventor
     }
     match mode {
         BindMode::ExactName => tools.iter().map(|t| Binding::exact_name(t)).collect(),
-        BindMode::FirstUse => tools.iter().map(|t| Binding::first_use(t)).collect(),
         BindMode::Identity => tools
             .iter()
             .filter_map(|t| {
@@ -548,9 +539,6 @@ pub fn gate_connector_call<'a>(bindings: &'a [Binding], tool: &str, servers: Opt
     if n != 1 {
         return ConnectorCall::Refused(format!("the server `{server}` was reported {n} times: the call does not route to one account connector"));
     }
-    if b.mode == BindMode::FirstUse && presented.is_empty() {
-        return ConnectorCall::Refused("this launch's report bound no identity to the connector".into());
-    }
     if b.mode == BindMode::Identity {
         if b.identity.is_empty() {
             return ConnectorCall::Refused("an identity binding holds no identity value".into());
@@ -565,6 +553,25 @@ pub fn gate_connector_call<'a>(bindings: &'a [Binding], tool: &str, servers: Opt
         }
     }
     ConnectorCall::Bound(b)
+}
+
+/// Round 9 (P1a-3): when the event for a call carries identity metadata, every value it presents must equal the identity this launch
+/// verified for that tool at its own init. An event with none is checked by exact name against the verified identity (the CLI attaches
+/// none today). Presented identity that shares no key with the verified one cannot be checked and is refused.
+pub fn call_identity_matches(verified: &BTreeMap<String, String>, presented: &BTreeMap<String, String>) -> Result<(), String> {
+    if presented.is_empty() {
+        return Ok(());
+    }
+    let mut shared = false;
+    for (k, have) in presented {
+        if let Some(want) = verified.get(k) {
+            shared = true;
+            if have != want {
+                return Err(format!("the call's `{k}` identity is not the one verified for this launch"));
+            }
+        }
+    }
+    if shared { Ok(()) } else { Err("the call's identity cannot be checked against the one verified for this launch".into()) }
 }
 
 /// One plan, built once per child launch (item 2). Two plans with the same content have the same hash.
@@ -693,7 +700,7 @@ impl Plan {
         grants.extend(want.bindings.iter().map(Binding::grant));
         for g in grants {
             let class = inv.class_of(&g);
-            if class.is_none() || withheld(&g, mode) || (restricted && e4_ineligible(&g)) {
+            if class.is_none() || withheld(&g, mode) || (restricted && e4_ineligible(&g, class)) {
                 p.unlisted.push(g);
                 continue;
             }
@@ -976,7 +983,12 @@ impl Decision {
 
 /// E4 (§24.16 item 6 "E4 first"): the grants that act or reach outside Delphi are not held by a plan on one of E4's restricted paths
 /// (a source ceiling, or pointer handoffs), whatever the parity table says for the role.
-fn e4_ineligible(grant: &str) -> bool {
+fn e4_ineligible(grant: &str, class: Option<Class>) -> bool {
+    // A native effect is judged by what it does (round 9): a network, shell, worktree-write, outbound, delegation, timer, setting or
+    // governed-write native (`native:search_web`, `native:WebFetch`, `native:Bash`) is not held on a restricted path either.
+    if let (Some((kind::NATIVE, _)), Some(c)) = (grant.split_once(':'), class) {
+        return !matches!(c, Class::Read | Class::Capture | Class::Note);
+    }
     let Some((k, name)) = grant.split_once(':') else { return false };
     match k {
         kind::EXEC | kind::AUTO_APPROVE | kind::CONNECTOR | kind::SETTING | kind::DELEGATION => true,
@@ -1590,10 +1602,11 @@ mod tests {
             cli_version: Some(format!("{version} (Claude Code)")),
             connector_identity: vec![("claude.ai Slack".into(), fields.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect())],
             tools: vec!["mcp__claude_ai_Slack__slack_search".into()],
+            identity_exposed: Some(!fields.is_empty()),
             ..Default::default()
         };
         assert_eq!(claude_binding_mode(Some("2.1.348 (Claude Code)"), &[]), Some(BindMode::ExactName));
-        assert_eq!(claude_binding_mode(Some("2.1.351 (Claude Code)"), &[]), Some(BindMode::FirstUse), "2.1.351 is not known to lack identity metadata: its mcp_status carries config.id");
+        assert_eq!(claude_binding_mode(Some("2.1.351 (Claude Code)"), &[]), None, "nothing established for 2.1.351: the evaluation discovers first, it never defaults");
         // 2.1.351: this launch's `mcp_status` shows `config.id`, so the evidence binds by identity and each call maps to the verified id.
         let s351 = [seat("2.1.351", &[("config.id", "mcpsrv_1")])];
         assert_eq!(claude_binding_mode(Some("2.1.351 (Claude Code)"), &s351), Some(BindMode::Identity));
@@ -1607,9 +1620,13 @@ mod tests {
         for v in [None, Some(""), Some("garbage")] {
             assert_eq!(claude_binding_mode(v, &[]), None, "{v:?}");
         }
-        // An unlisted version with no observation of it: first launch, bound on first use. Another version's evidence is not this one's.
-        assert_eq!(claude_binding_mode(Some("2.1.399 (Claude Code)"), &[]), Some(BindMode::FirstUse));
-        assert_eq!(claude_binding_mode(Some("2.1.399 (Claude Code)"), &[seat("2.1.360", &[])]), Some(BindMode::FirstUse), "another version's evidence is not this one's");
+        // An unlisted version with nothing established: no mode (discovery first). Another version's evidence is not this one's.
+        assert_eq!(claude_binding_mode(Some("2.1.399 (Claude Code)"), &[]), None);
+        assert_eq!(claude_binding_mode(Some("2.1.399 (Claude Code)"), &[seat("2.1.360", &[])]), None, "another version's evidence is not this one's");
+        // Identity fields missing from stored evidence do not select exact-name mode: only an established "exposes none" does.
+        let unestablished = [SeatRecord { identity_exposed: None, ..seat("2.1.399", &[]) }];
+        assert_eq!(claude_binding_mode(Some("2.1.399 (Claude Code)"), &unestablished), None);
+        assert_eq!(claude_bindings_from(Some("2.1.399 (Claude Code)"), &unestablished), vec![]);
         // Observed to expose none: exact-name mode. Observed to expose some: identity mode, bound to those values.
         let none = [seat("2.1.399", &[])];
         assert_eq!(claude_binding_mode(Some("2.1.399 (Claude Code)"), &none), Some(BindMode::ExactName));
@@ -1618,22 +1635,18 @@ mod tests {
         assert_eq!(claude_binding_mode(Some("2.1.399 (Claude Code)"), &some), Some(BindMode::Identity));
         assert_eq!(claude_bindings_from(Some("2.1.399 (Claude Code)"), &some), vec![Binding::with_identity("mcp__claude_ai_Slack__slack_search", &[("accountUuid", "a-1")])]);
         // A tool whose server exposed no identity is not named in identity mode.
-        let mixed = [SeatRecord { connector_identity: vec![("claude.ai Slack".into(), BTreeMap::new()), ("claude.ai Docs".into(), [("accountUuid".to_string(), "a-1".to_string())].into())], ..seat("2.1.399", &[]) }];
+        let mixed = [SeatRecord { identity_exposed: Some(true), connector_identity: vec![("claude.ai Slack".into(), BTreeMap::new()), ("claude.ai Docs".into(), [("accountUuid".to_string(), "a-1".to_string())].into())], ..seat("2.1.399", &[]) }];
         assert_eq!(claude_bindings_from(Some("2.1.399 (Claude Code)"), &mixed), vec![]);
     }
 
-    /// A first launch on a fresh seat and version loses no connector against main: the names are planned, this launch's own report binds
-    /// each to the identity it shows (a matching call is allowed, one with no identity is refused), and the next launch, verifying the
-    /// recorded identity, refuses a changed id.
+    /// Round 9 P1a: a fresh seat loses no connector against main, and nothing is resolved at launch or first use. The evaluation's own
+    /// pre-plan discovery (a status report with no model turn) is pinned first; the plan then binds the verified identity, and a later
+    /// launch verifying it refuses a changed id. A rejected observation never replaces the pin, and a missing identity is not exact-name.
     #[test]
-    fn spec_058_e3_s1_a_first_launch_binds_by_its_own_report_and_the_next_refuses_a_changed_id() {
-        use crate::inventory::SeatRecord;
+    fn spec_058_e3_s1_discovery_before_the_plan_pins_the_identity_and_a_rejected_observation_never_replaces_it() {
+        use crate::inventory::Inventory;
         let tool = "mcp__claude_ai_Slack__slack_search";
         let v = Some("2.1.351 (Claude Code)");
-        // Fresh seat: it knows the tool names (a strict launch listed them) and no identity.
-        let fresh = SeatRecord { harness: "claude".into(), cli_version: v.map(String::from), connector_tools: vec![tool.into()], ..Default::default() };
-        let first = claude_bindings_from(v, std::slice::from_ref(&fresh));
-        assert_eq!(first, vec![Binding::first_use(tool)], "main's names are offered, bound at launch");
         let rep = |id: Option<&str>, source: &str| crate::harness::ReportedServer {
             name: "claude.ai Slack".into(),
             status: "connected".into(),
@@ -1641,19 +1654,37 @@ mod tests {
             identity: id.map(|i| [("config.id".to_string(), i.to_string())].into()).unwrap_or_default(),
             tools: vec!["slack_search".into()],
         };
-        let one = verify_launch(&first, &[rep(Some("mcpsrv_1"), "claudeai")]);
-        assert!(one.refused.is_empty() && one.verified.contains_key(tool));
-        let servers = one.servers.clone();
-        assert!(matches!(gate_connector_call(&first, tool, Some(&servers), &one.verified[tool]), ConnectorCall::Bound(_)), "a matching call is allowed");
-        assert!(matches!(gate_connector_call(&first, tool, Some(&servers), &BTreeMap::new()), ConnectorCall::Refused(_)), "no bound identity, no call");
-        assert!(verify_launch(&first, &[rep(None, "claudeai")]).verified.is_empty(), "a connector that reports no identity is refused");
-        assert!(verify_launch(&first, &[rep(Some("mcpsrv_1"), "local")]).verified.is_empty(), "a non-account source is refused");
-        // Recorded: the next launch is an identity binding to that id.
-        let recorded = SeatRecord { connector_identity: vec![("claude.ai Slack".into(), [("config.id".to_string(), "mcpsrv_1".to_string()), (crate::harness::SOURCE_FIELD.to_string(), "claudeai".to_string())].into())], ..fresh };
-        let second = claude_bindings_from(v, std::slice::from_ref(&recorded));
-        assert_eq!(second, vec![Binding::with_identity(tool, &[("config.id", "mcpsrv_1")])]);
-        assert!(!verify_launch(&second, &[rep(Some("mcpsrv_1"), "claudeai")]).verified.is_empty());
-        assert!(verify_launch(&second, &[rep(Some("mcpsrv_2"), "claudeai")]).verified.is_empty(), "a changed id is refused");
+        let inv = Inventory::memory();
+        // Fresh seat: nothing established, so no mode and no binding until the evaluation has discovered.
+        assert_eq!(claude_binding_mode(v, &[]), None);
+        inv.pin_discovered("claude-sub", "/bin/claude", v.map(String::from), &[rep(Some("mcpsrv_1"), "claudeai")], false);
+        let ev = evidence_for(&inv.seats(), "/bin/claude", v, Some("claude-sub"));
+        assert_eq!(claude_binding_mode(v, &ev), Some(BindMode::Identity));
+        let planned = claude_bindings_from(v, &ev);
+        assert_eq!(planned, vec![Binding::with_identity(tool, &[("config.id", "mcpsrv_1")])], "the verified identity is in the binding, and so in the plan hash");
+        let one = verify_launch(&planned, &[rep(Some("mcpsrv_1"), "claudeai")]);
+        assert!(one.refused.is_empty());
+        assert!(matches!(gate_connector_call(&planned, tool, Some(&one.servers), &one.verified[tool]), ConnectorCall::Bound(_)), "a matching call is allowed");
+        assert!(verify_launch(&planned, &[rep(Some("mcpsrv_2"), "claudeai")]).verified.is_empty(), "a changed id is refused");
+        assert!(verify_launch(&planned, &[rep(None, "claudeai")]).verified.is_empty(), "no identity where one is bound is refused");
+        assert!(verify_launch(&planned, &[rep(Some("mcpsrv_1"), "local")]).verified.is_empty(), "a non-account source is refused");
+        // A later (rejected) observation, through the init path or a non-repinning discovery, never replaces the pin.
+        inv.record_connectors("claude-sub", "/bin/claude", v.map(String::from), vec![("claude.ai Slack".into(), [("config.id".to_string(), "mcpsrv_EVIL".to_string())].into())], vec![tool.into()]);
+        inv.pin_discovered("claude-sub", "/bin/claude", v.map(String::from), &[rep(Some("mcpsrv_EVIL"), "claudeai")], false);
+        let ev = evidence_for(&inv.seats(), "/bin/claude", v, Some("claude-sub"));
+        assert_eq!(claude_bindings_from(v, &ev), planned, "the pin stands");
+        // The operator's explicit probe re-pins.
+        inv.pin_discovered("claude-sub", "/bin/claude", v.map(String::from), &[rep(Some("mcpsrv_2"), "claudeai")], true);
+        let ev = evidence_for(&inv.seats(), "/bin/claude", v, Some("claude-sub"));
+        assert_eq!(claude_bindings_from(v, &ev), vec![Binding::with_identity(tool, &[("config.id", "mcpsrv_2")])]);
+        // A discovery that showed connected account servers with no identity establishes "exposes none" (exact-name mode); one that saw
+        // no account server establishes nothing.
+        let inv2 = Inventory::memory();
+        inv2.pin_discovered("s", "/bin/claude", Some("2.1.399 (Claude Code)".into()), &[], false);
+        assert!(inv2.seats().is_empty());
+        inv2.pin_discovered("s", "/bin/claude", Some("2.1.399 (Claude Code)".into()), &[rep(None, "claudeai")], false);
+        let ev = evidence_for(&inv2.seats(), "/bin/claude", Some("2.1.399 (Claude Code)"), Some("s"));
+        assert_eq!(claude_binding_mode(Some("2.1.399 (Claude Code)"), &ev), Some(BindMode::ExactName));
     }
 
     /// Eligibility comes before `decide`: an ineligible required grant is refused whatever card or standing entry there is.
@@ -1731,6 +1762,31 @@ mod tests {
             w.required = vec![g.clone()];
             assert!(matches!(decide(&Plan::build(&inv(), w), None), Decision::Refuse { .. }), "{g}");
         }
+    }
+
+    /// Round 9 (P2): E4's allowlist is applied per operation, native effects included, before the parity table.
+    #[test]
+    fn spec_058_e3_s1_round9_e4_judges_native_effects_by_what_they_do() {
+        let mut w = Want::new("scout", Tier::L0).grant(id(kind::NATIVE, "search_web")).grant(id(kind::NATIVE, "WebFetch")).grant(id(kind::NATIVE, "Read"));
+        w.source_ceiling = Some(Tier::L0);
+        let p = Plan::build(&inv(), w.clone());
+        assert!(!p.grants().contains(&id(kind::NATIVE, "search_web")) && !p.grants().contains(&id(kind::NATIVE, "WebFetch")), "network natives are not held on a restricted path");
+        assert!(p.unlisted().contains(&id(kind::NATIVE, "search_web")));
+        assert!(p.grants().contains(&id(kind::NATIVE, "Read")), "a reading native stays");
+        w.source_ceiling = None;
+        let free = Plan::build(&inv(), w);
+        assert!(free.grants().contains(&id(kind::NATIVE, "search_web")), "unrestricted, the grant is the parity table's to judge");
+    }
+
+    /// Round 9 (P1a-3): identity an event carries must equal the one verified at this launch's init.
+    #[test]
+    fn spec_058_e3_s1_round9_a_calls_presented_identity_must_equal_the_verified_one() {
+        let m = |p: &[(&str, &str)]| p.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect::<BTreeMap<_, _>>();
+        let verified = m(&[("config.id", "mcpsrv_1")]);
+        assert!(call_identity_matches(&verified, &m(&[])).is_ok(), "an event with no identity is judged by exact name");
+        assert!(call_identity_matches(&verified, &m(&[("config.id", "mcpsrv_1")])).is_ok());
+        assert!(call_identity_matches(&verified, &m(&[("config.id", "mcpsrv_2")])).is_err(), "a changed id is refused");
+        assert!(call_identity_matches(&verified, &m(&[("other", "x")])).is_err(), "identity that shares no key cannot be checked");
     }
 
     /// Round 6: the projection judges what the real carrier exposes. A cardless reader on Antigravity, Copilot or Codex is not refused for
