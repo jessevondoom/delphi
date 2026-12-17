@@ -437,7 +437,7 @@ v1 total **44 hours** (S1 26, S2 5, S3 13), or 46 with the hook fallback. The ea
 
 **Availability limits, for the operator's approval.** Option (c) refuses three states that the approved design would have read:
 - **An empty sidecar whose mode differs from the database's** (the last row of the table). Reading it means SQLite changes the host's file metadata, which §10.6 forbids. The state can arise when the database's mode is changed after its sidecars were created, as well as when another process changes a sidecar.
-- **A `-journal` file beside the store.** It is refused at the preflight, and at the open if it appears later.
+- **A `-journal` file beside the store.** A journal present at the preflight is refused. Any later attempt by SQLite to open one is refused too. SQLite treats an empty journal as absent and never opens it.
 - **A Delphi process running as root.** The reader is off.
 
 These are narrower than the approved design promised, and they are not parity with that design. Main has no session spend reader, so nothing is lost compared with main.
@@ -482,7 +482,9 @@ Once approved, the texts below replace the ones they name.
     > - **Removal cases.** Exercise the production SQLite open **and query** with AC-S23's post-preflight hook for each of the three removal cases. Verify `unreadable`, every figure null, and no create, delete or change attributable to the reader through connection close.
     > - **Both sidecars present.** Read a sentinel row that is committed only in the WAL.
     > - **Permission cases.** In separate preflight fixtures, keep both sidecars present and vary an empty, mismatched-mode `-wal` and `-shm` independently. Assert no SQLite open, and unchanged inode, size, bytes, mode, mtime and ctime.
-    > - **Journal and temp.** Exercise an existing empty `-journal`, which must be refused, and a production query forced to need temporary storage, which must stay in memory. Then introduce an empty `-journal` with a mismatched mode **after** the preflight, using the post-preflight hook: no figures are returned and the journal's metadata does not change.
+    > - **Journal and temp.** Exercise an existing empty `-journal`, which must be refused, and a production query forced to need temporary storage, which must stay in memory. Then, with the post-preflight hook, add a `-journal` **after** the preflight, in two runs:
+    >   - **An empty journal with a mismatched mode:** the read may return figures, but the journal is never opened and its metadata is unchanged.
+    >   - **A non-empty journal:** the pager reaches the refused `SQLITE_OPEN_MAIN_JOURNAL` open, no figures are returned, and the journal's bytes and metadata are unchanged.
     > - **Live writer.** A separate process appends to the WAL during the read. The reader still returns its snapshot.
     > - **File operations.** On supported bundled targets, observe file operations as well as final state: a directory listing cannot catch an unnamed or create-then-unlink temporary file.
 11. **§10.11 item 19, and the clause of item 13 that begins "The bundled build (`rusqlite` 0.41.1) and non-macOS platforms were not run",** are replaced by:
