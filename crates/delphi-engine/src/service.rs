@@ -3705,6 +3705,12 @@ impl EngineService {
         }
         // `specs/137` §4.3: a console's typed prompt is the interactive session's turn; `delphi run` says `unattended`, and so is its seat.
         let attended = !p["unattended"].as_bool().unwrap_or(false);
+        // `specs/058` §24.2 R5, third form: "yes" or "go" in an attended turn answers the dispatch that waits for it.
+        if attended && target == "orchestrator" {
+            if let Some(answered) = self.dispatch_by_words(&m, &prompt, p["typed"].as_bool().unwrap_or(false), p["shown_card"].as_str().zip(p["shown_blake3"].as_str()), by).await? {
+                return Ok(answered);
+            }
+        }
         // `specs/138b` §19.5 item 4 (OD-A8-3): an operator's typed turn, in the app or a console, ends every "Until I'm back" snooze.
         if attended {
             app_decision_lines::mark_operator_turn(&self.engine.ws.dir, crate::host_rpc::now_ms().max(0) as u64);
@@ -3729,6 +3735,65 @@ impl EngineService {
         }
         let task_id = self.spawn_task_by(&m, &target, &prompt, None, None, attended, by);
         Ok(json!({"task_id": task_id, "mission_id": m.id}))
+    }
+
+    /// The operator's own words approving a waiting dispatch (`specs/058` §24.2 R5, §24.10 item 3), or `None` when `prompt` is not
+    /// such words or no dispatch waits in this mission, so the prompt is an ordinary turn. "yes" or "go" (a trailing `.` or `!`
+    /// aside) names the one waiting dispatch; "yes <role>" names the one dispatch of that role. With more than one and no role named,
+    /// nothing is approved and the answer asks which. Words count only when typed at a console's terminal (`typed`, which `delphi
+    /// chat` sends only from a terminal); from a pipe they approve nothing, and in the app they point at the card. The words are recorded verbatim
+    /// (`dispatch.words`) before the card is answered, bound to the card's id and the hash of the plan it shows. The words answer only the
+    /// card the console says it is showing (`shown`: the card's id and plan hash, from `task.submit`'s `shown_card` and `shown_blake3`):
+    /// a "yes" typed for something else, or before the card was on the screen, never binds to whatever card happens to be waiting.
+    async fn dispatch_by_words(&self, m: &Arc<MissionState>, prompt: &str, typed: bool, shown: Option<(&str, &str)>, by: Option<&str>) -> Result<Option<Value>, RpcError> {
+        let lower = prompt.trim().trim_end_matches(['.', '!']).trim().to_ascii_lowercase();
+        let mut words = lower.split_whitespace();
+        let (Some(first), role, None) = (words.next(), words.next(), words.next()) else { return Ok(None) };
+        if !matches!(first, "yes" | "go") {
+            return Ok(None);
+        }
+        let waiting: Vec<crate::approval::Request> = self.engine.broker.pending().into_iter().filter(|r| r.mission_id == m.id && r.tool == "dispatch_agent").collect();
+        if waiting.is_empty() {
+            return Ok(None);
+        }
+        let named: Vec<&crate::approval::Request> = waiting.iter().filter(|r| shown.is_some_and(|(id, hash)| r.approval_id == id && r.payload_blake3 == hash)).filter(|r| role.is_none_or(|role| r.payload["role"].as_str().is_some_and(|x| x.eq_ignore_ascii_case(role)))).collect();
+        let list = || waiting.iter().map(|r| format!("{} ({})", r.payload["role"].as_str().unwrap_or("?"), r.approval_id)).collect::<Vec<_>>().join(", ");
+        // An app turn needs only the key's `control` grant, and answering a card needs `answer`: in the app the card is answered on the
+        // card, and the words start nothing.
+        if by.is_some() {
+            return Ok(Some(json!({"mission_id": m.id, "note": format!("a dispatch waits for your OK ({}): approve it on its card", list())})));
+        }
+        if !typed {
+            return Err(err(code::INVALID_PARAMS, format!("a dispatch waits for your OK ({}); words from a pipe approve nothing: answer it in the app or in delphi chat at a terminal", list())));
+        }
+        if shown.is_none() || (named.is_empty() && role.is_none()) {
+            return Ok(Some(json!({"mission_id": m.id, "note": format!("a dispatch waits for your OK ({}); these words were not typed at its card, so they approve nothing: answer the card", list())})));
+        }
+        let [card] = named.as_slice() else {
+            let note = if named.is_empty() { format!("no waiting dispatch is for `{}`; waiting: {}", role.unwrap_or(""), list()) } else { format!("{} dispatches wait: {}. Say which, for example \"yes {}\", or answer its card", named.len(), list(), named[0].payload["role"].as_str().unwrap_or("builder")) };
+            return Ok(Some(json!({"mission_id": m.id, "note": note})));
+        };
+        let who = by.map(String::from).unwrap_or_else(|| "operator-words".into());
+        // Three records, never one: what was typed (`words`, as typed, with the form matched against kept apart), then the answer
+        // that actually committed, or the refusal. The attempt alone is never evidence that the card was approved.
+        let mut e = EventEnvelope::new(&m.id, "dispatch.words", json!({"approval_id": card.approval_id, "payload_blake3": card.payload_blake3, "words": prompt, "matched": lower, "by": who, "outcome": "attempted"}));
+        e.task_id = Some(card.task_id.clone());
+        m.append(e).await.map_err(engine_err)?;
+        let by = format!("{who} (words)");
+        match self.engine.broker.resolve_bound(&card.workspace, &card.approval_id, &card.payload_blake3, Answer::Allow, &by) {
+            Ok(_) => {
+                let mut c = EventEnvelope::new(&m.id, "dispatch.words.committed", json!({"approval_id": card.approval_id, "payload_blake3": card.payload_blake3, "by": by}));
+                c.task_id = Some(card.task_id.clone());
+                m.append(c).await.map_err(engine_err)?;
+                Ok(Some(json!({"mission_id": m.id, "task_id": card.task_id, "approved": card.approval_id, "note": format!("approved by your words: dispatch {} ({})", card.payload["role"].as_str().unwrap_or("?"), card.approval_id)})))
+            }
+            Err(e) => {
+                let mut r = EventEnvelope::new(&m.id, "dispatch.words.refused", json!({"approval_id": card.approval_id, "payload_blake3": card.payload_blake3, "error": e.to_string()}));
+                r.task_id = Some(card.task_id.clone());
+                m.append(r).await.map_err(engine_err)?;
+                Ok(Some(json!({"mission_id": m.id, "note": format!("the dispatch was not approved: {e}")})))
+            }
+        }
     }
 
     /// Start a task in the background and track it for `task.cancel` and the snapshot. A `ceiling` starts it
@@ -5484,8 +5549,20 @@ impl EngineService {
             Some("deny") => Answer::Deny { reason: p["reason"].as_str().unwrap_or("").chars().take(500).collect() },
             _ => return Err(err(code::INVALID_PARAMS, "`decision` must be allow, allow_similar, allow_session or deny")),
         };
-        match self.engine.broker.resolve_bound(ws, id, hash, answer, by) {
-            Ok(r) => Ok(r.event_payload(id, by)),
+        // `specs/058` §24.8 P0-2(c): a dispatch plan's objective may be edited with a yes; the broker stores it with the answer, only if
+        // the answer commits. The edit is the operator's own words.
+        let edit = p["objective"].as_str().map(str::trim);
+        if edit.is_some_and(|o| o.is_empty() || o.chars().count() > 20_000) {
+            return Err(err(code::INVALID_PARAMS, "`objective` must be 1 to 20,000 characters"));
+        }
+        match self.engine.broker.resolve_bound_edit(ws, id, hash, answer, by, edit) {
+            Ok(r) => {
+                let mut v = r.event_payload(id, by);
+                if let Some(o) = edit {
+                    v["objective"] = json!(o);
+                }
+                Ok(v)
+            }
             Err(ResolveError::Gone { resolution, by }) => Err(RpcError { code: code::NOT_FOUND, message: format!("{}", ResolveError::Gone { resolution: resolution.clone(), by: by.clone() }), data: Some(json!({"by": by, "resolution": resolution.map(|r| r.event_payload(id, "")) })) }),
             Err(e) => Err(err(code::INVALID_PARAMS, e.to_string())),
         }

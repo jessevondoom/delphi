@@ -47,6 +47,8 @@ pub enum Input {
     Resume(Vec<String>),
     Pause,
     Answer(Decision),
+    /// `e <objective>` on a waiting dispatch plan: approve it with the objective replaced by the operator's own (`specs/058` §24.8 P0-2(c)).
+    EditApprove(String),
     Prompt { target: Option<String>, text: String },
     /// `/build …`: a Builder task under the retry ladder, audit and merge gates.
     Build(String),
@@ -415,6 +417,12 @@ impl Card {
         }
     }
 
+    /// A dispatch plan from an orchestrator turn that read below the acting threshold (`specs/058` §24.2 R5): answered by
+    /// `Proceed? [Y/n]`, whose default, Enter, approves as shown (§24.10 item 3).
+    pub fn is_dispatch(&self) -> bool {
+        self.tool == "dispatch_agent"
+    }
+
     /// The focus guard: refuse answers that arrive too soon after the card appeared.
     pub fn may_answer(&self, now: Instant) -> Result<(), String> {
         let age = now.saturating_duration_since(self.rendered_at);
@@ -451,6 +459,9 @@ pub fn flat(s: &str, max: usize) -> String {
 /// The one prompt line printed under a card in line mode (`specs/146` §2.2 item 5): it names the tool and the card, and offers
 /// `a` and `s` only when the daemon does, with the pattern each would allow.
 pub fn card_prompt(card: &Card) -> String {
+    if card.is_dispatch() {
+        return format!("Proceed? [Y/n]  dispatch {} ({}), e <objective> = yes with your own objective, d = details", flat(card.payload["role"].as_str().unwrap_or("?"), 40), flat(&card.approval_id, 40));
+    }
     let mut offers = Vec::new();
     let pattern = flat(&card.pattern, 60);
     if card.similar_allowed {
@@ -468,8 +479,24 @@ pub const NO_ANSWER_FROM_A_PIPE: &str = "answer it in the app, or run delphi cha
 
 /// A line typed while a card waits (`specs/146` §2.2 item 5): `y`/`yes` allow, `n`/`no`/an empty line deny (the safe default),
 /// `a`, `s` and `d` as offered; the slash forms parse as always. Any other line is an ordinary line, not an answer.
+#[cfg(test)]
 pub fn card_input(line: &str) -> Input {
-    match line.trim().to_ascii_lowercase().as_str() {
+    card_input_for(None, line)
+}
+
+/// [`card_input`] for the card being answered: on a dispatch plan (`specs/058` §24.10 item 3) an empty line is the prompt's
+/// default, yes, and `a` and `s` are not answers (a Red card takes neither). Every other refusal (pipe, focus guard) still applies.
+pub fn card_input_for(card: Option<&Card>, line: &str) -> Input {
+    let lower = line.trim().to_ascii_lowercase();
+    if card.is_some_and(Card::is_dispatch) {
+        if lower.is_empty() {
+            return Input::Answer(Decision::Allow);
+        }
+        if let Some(o) = line.trim().strip_prefix("e ").map(str::trim).filter(|o| !o.is_empty()) {
+            return Input::EditApprove(o.to_string());
+        }
+    }
+    match lower.as_str() {
         "y" | "yes" => Input::Answer(Decision::Allow),
         "" | "n" | "no" => Input::Answer(Decision::Deny),
         "a" => Input::Answer(Decision::AllowSimilar),
@@ -918,6 +945,11 @@ pub fn render_card(e: &Value, who: &str) -> String {
     let badge = if card.tier == "red" { "RED — never auto-approved" } else { "amber" };
     let mut s = format!("\n── approval needed [{}] · {} · {}\n", badge, flat(who, 40), flat(&card.tool, 40));
     s.push_str(&format!("  {}\n", flat(e["summary"].as_str().unwrap_or(""), 160)));
+    if card.is_dispatch() {
+        s.push_str(&dispatch_plan(&card.payload));
+        s.push_str(&format!("  Enter or y starts it at your trust · e <objective> the same, with your objective · n sends nothing · d view all   (id {}, expires in {}s)\n", flat(&card.approval_id, 40), e["timeout_secs"].as_u64().unwrap_or(0)));
+        return s;
+    }
     if let Some(preview) = e["payload"]["preview"].as_str() {
         let lines: Vec<&str> = preview.lines().collect();
         for l in lines.iter().take(PREVIEW_LINES) {
@@ -940,6 +972,44 @@ pub fn render_card(e: &Value, who: &str) -> String {
     answers.extend(["/n reject".into(), "/d view all".into()]);
     s.push_str(&format!("  {}   (id {}, expires in {}s)\n", answers.join(" · "), flat(&card.approval_id, 40), e["timeout_secs"].as_u64().unwrap_or(0)));
     s
+}
+
+/// The dispatch plan as the card shows it (`specs/058` §24.2 R5: the same fields as the app's card): the role, what it may do,
+/// the objective the child receives (the operator's words, then the orchestrator's note fenced as untrusted data, then the
+/// pointers), and the ids of what the turn read below the acting threshold. Every line goes through [`flat`].
+pub fn dispatch_plan(p: &Value) -> String {
+    let mut s = format!("  role: {}   may: {}   the turn's tier: {}\n", flat(p["role"].as_str().unwrap_or("?"), 40), flat(p["scope"].as_str().unwrap_or("?"), 20), flat(p["ceiling"].as_str().unwrap_or("?"), 8));
+    s.push_str("  objective:\n");
+    let lines: Vec<&str> = p["objective"].as_str().unwrap_or("").lines().collect();
+    // Whole: Enter approves what is shown, so nothing of the objective is cut (a long line wraps; it is never shortened).
+    for l in &lines {
+        s.push_str(&format!("    {}\n", flat(l, usize::MAX)));
+    }
+    // §24.10 OD-5: the names when the daemon gives them, the ids otherwise.
+    let strings = |k: &str| -> Vec<String> { p[k].as_array().map(|a| a.iter().filter_map(|v| v.as_str()).map(|v| flat(v, 120)).collect()).unwrap_or_default() };
+    let names: Vec<String> = p["source_names"].as_array().map(|a| a.iter().filter_map(|v| v.as_str()).map(source_label).collect()).unwrap_or_default();
+    let sources = if names.is_empty() { strings("sources") } else { names };
+    if !sources.is_empty() {
+        s.push_str("  read below the acting threshold:\n");
+        for n in sources {
+            s.push_str(&format!("    - {n}\n"));
+        }
+    }
+    s
+}
+
+/// One source as the card names it (`specs/058` §24.10 OD-5). The daemon writes `<name> (<tier>, untrusted)`; a long name is cut,
+/// and the tier and the untrusted marker never are, so no name can push them off the line. The marker is the LAST ` (L…)` group,
+/// so a name that imitates one earlier in the string is still only a name. A string without the marker is all name, and says so.
+pub fn source_label(raw: &str) -> String {
+    const NAME: usize = 120;
+    if let Some(i) = raw.rfind(" (L") {
+        let tail = &raw[i + 1..];
+        if tail.ends_with(')') && tail.chars().count() <= 40 && !tail.contains('\n') {
+            return format!("{} {}", flat(&raw[..i], NAME), flat(tail, 40));
+        }
+    }
+    format!("{} (tier unknown, untrusted)", flat(raw, NAME))
 }
 
 /// What line mode prints, in order, behind one lock (`Shared::screen`): the stream, the queue of waiting cards and the prompt.
@@ -1443,6 +1513,50 @@ pub fn submit_params(mission: &str, target: Option<&str>, text: &str) -> Value {
     p
 }
 
+/// A prompt typed at a terminal says so (`specs/058` §24.2 R5): only then can "yes" or "go" answer a waiting dispatch. From a
+/// pipe the field is absent, and such words approve nothing.
+pub fn typed(mut p: Value, at_terminal: bool, shown: Option<&Shown>) -> Value {
+    if at_terminal {
+        p["typed"] = json!(true);
+        // The words answer the dispatch card that was on the screen when the line was read, and no other (`specs/058` §24.10
+        // item 3): the daemon binds them to it.
+        if let Some((id, hash)) = shown {
+            p["shown_card"] = json!(id);
+            p["shown_blake3"] = json!(hash);
+        }
+    }
+    p
+}
+
+/// The dispatch card on the screen, by id and plan hash: what a line is paired with when it is READ, not when it is handled.
+pub type Shown = (String, String);
+
+/// The [`Shown`] of the card on the screen, if it is a dispatch plan.
+pub fn displayed(card: Option<&Card>) -> Option<Shown> {
+    card.filter(|c| c.is_dispatch()).map(|c| (c.approval_id.clone(), c.payload_blake3.clone()))
+}
+
+/// Whether the screen changed between reading a line and handling it (a card arrived, was answered or was replaced). A line that
+/// did not come from the terminal reader (`read` is `None`) has no snapshot to compare.
+pub fn card_changed(read: Option<&Option<Shown>>, now: Option<&Card>) -> bool {
+    read.is_some_and(|at_read| *at_read != displayed(now))
+}
+
+/// Typed "yes" or "go" (with at most a role) is the words answer of `specs/058` §24.10: it gets the focus guard a bare `y` gets, and
+/// it is refused if the card it was typed at is no longer the one on the screen. `None`: not such words, or nothing refuses them.
+pub fn words_refusal(text: &str, read: Option<&Option<Shown>>, now: Option<&Card>, read_at: Instant) -> Option<String> {
+    let lower = text.trim().trim_end_matches(['.', '!']).trim().to_ascii_lowercase();
+    let mut w = lower.split_whitespace();
+    let (Some("yes" | "go"), _, None) = (w.next(), w.next(), w.next()) else { return None };
+    if card_changed(read, now) {
+        return Some("the card on the screen changed after you typed that; nothing was approved. Answer the card now shown".into());
+    }
+    match (read, now) {
+        (Some(Some(_)), Some(c)) => c.may_answer(read_at).err(),
+        _ => None,
+    }
+}
+
 // ── terminal wiring ─────────────────────────────────────────────────────────
 
 use delphi_core::client::{Client, ClientError};
@@ -1874,6 +1988,8 @@ pub(crate) struct Session {
     last_held: HeldList,
     /// When the line being handled was read from the terminal (the focus guard counts against it, not against when it is handled).
     pub(crate) line_read_at: Option<Instant>,
+    /// The dispatch card on the screen when that line was read (`Some(None)`: none was). `None`: the line did not come from the reader.
+    pub(crate) line_shown: Option<Option<Shown>>,
 }
 
 /// Start (or join) the daemon, open the mission, start the event reader, and print what the operator should see first.
@@ -1978,7 +2094,7 @@ pub(crate) fn connect(home: &Path, ws_dir: &Path, mission: Option<String>, names
             say(&format!("{} proposal(s) await your ratification: /ratify\n", pending));
         }
     }
-    Ok(Session { cmd, mission_id, shared, ws_dir: ws_dir.to_path_buf(), home: home.to_path_buf(), last_ratify: Vec::new(), last_held: HeldList::default(), line_read_at: None })
+    Ok(Session { cmd, mission_id, shared, ws_dir: ws_dir.to_path_buf(), home: home.to_path_buf(), last_ratify: Vec::new(), last_held: HeldList::default(), line_read_at: None, line_shown: None })
 }
 
 impl Session {
@@ -2130,6 +2246,10 @@ impl Session {
                     self.shared.say("no approval is waiting\n");
                     return true;
                 };
+                if card.is_dispatch() && card_changed(self.line_shown.as_ref(), Some(&card)) {
+                    self.shared.say("the card on the screen changed after you typed that; nothing was approved. Answer the card now shown\n");
+                    return true;
+                }
                 if let Some(why) = answer_refusal(&card, d, is_tty(), read_at) {
                     self.shared.say(&format!("{}\n", why));
                     return true;
@@ -2140,6 +2260,27 @@ impl Session {
                 }
                 match self.cmd.call("approval.resolve", resolve_params(&card, d)) {
                     // Answered: the next waiting card is shown now, not when the daemon's `approval.resolved` arrives.
+                    Ok(_) => self.shared.print(|s| s.resolved(&card.approval_id, Instant::now())),
+                    Err(e) => self.shared.say(&format!("{}\n", rpc_error(&e))),
+                }
+            }
+            Input::EditApprove(objective) => {
+                let read_at = self.line_read_at.take().unwrap_or_else(Instant::now);
+                let Some(card) = self.shared.current_card().filter(Card::is_dispatch) else {
+                    self.shared.say("no dispatch plan is waiting\n");
+                    return true;
+                };
+                if card_changed(self.line_shown.as_ref(), Some(&card)) {
+                    self.shared.say("the card on the screen changed after you typed that; nothing was approved. Answer the card now shown\n");
+                    return true;
+                }
+                if let Some(why) = answer_refusal(&card, Decision::Allow, is_tty(), read_at) {
+                    self.shared.say(&format!("{}\n", why));
+                    return true;
+                }
+                let mut p = resolve_params(&card, Decision::Allow);
+                p["objective"] = json!(objective);
+                match self.cmd.call("approval.resolve", p) {
                     Ok(_) => self.shared.print(|s| s.resolved(&card.approval_id, Instant::now())),
                     Err(e) => self.shared.say(&format!("{}\n", rpc_error(&e))),
                 }
@@ -2178,13 +2319,28 @@ impl Session {
                 }
                 Err(e) => self.shared.say(&format!("{}\n", rpc_error(&e))),
             },
-            Input::Prompt { target, text } => match self.cmd.call("task.submit", submit_params(&self.mission_id, target.map(|t| resolve_role(&self.shared.names, &t)).as_deref(), &text)) {
-                Ok(v) => {
-                    self.shared.running.fetch_add(1, Ordering::SeqCst);
-                    self.shared.say(&format!("({} started)\n", v["task_id"].as_str().unwrap_or("task")));
+            Input::Prompt { target, text } => {
+                // The line is paired with the card that was on the screen when it was read, never the one current now.
+                let now = self.shared.current_card();
+                let read_at = self.line_read_at.take().unwrap_or_else(Instant::now);
+                let shown = match &self.line_shown {
+                    Some(at_read) => at_read.clone(),
+                    None => displayed(now.as_ref()),
+                };
+                if let Some(why) = words_refusal(&text, self.line_shown.as_ref(), now.as_ref(), read_at) {
+                    self.shared.say(&format!("{}\n", why));
+                    return true;
                 }
-                Err(e) => self.shared.say(&format!("{}\n", rpc_error(&e))),
-            },
+                match self.cmd.call("task.submit", typed(submit_params(&self.mission_id, target.map(|t| resolve_role(&self.shared.names, &t)).as_deref(), &text), is_tty(), shown.as_ref())) {
+                    // Words that answered a waiting dispatch (`specs/058` §24.2 R5) start no task: the daemon says what they did.
+                    Ok(v) if v["note"].is_string() => self.shared.say(&format!("{}\n", flat(v["note"].as_str().unwrap_or(""), 400))),
+                    Ok(v) => {
+                        self.shared.running.fetch_add(1, Ordering::SeqCst);
+                        self.shared.say(&format!("({} started)\n", v["task_id"].as_str().unwrap_or("task")));
+                    }
+                    Err(e) => self.shared.say(&format!("{}\n", rpc_error(&e))),
+                }
+            }
         }
         true
     }
@@ -2216,7 +2372,7 @@ impl Session {
 /// What the line console's loop is handed: a line, the end of input, or a Ctrl+C.
 enum Feed {
     /// A line, and when the reader thread read it (the focus guard counts against this).
-    Line(String, Instant),
+    Line(String, Instant, Option<Shown>),
     End,
     Interrupt,
 }
@@ -2300,6 +2456,7 @@ pub fn run(home: &Path, ws_dir: &Path, mission: Option<String>, names: HashMap<S
     let interactive = is_tty();
     let (tx, rx) = std::sync::mpsc::channel();
     let lines = tx.clone();
+    let on_screen = session.shared.clone();
     std::thread::spawn(move || {
         let stdin = std::io::stdin();
         let mut buf = Vec::new();
@@ -2308,7 +2465,7 @@ pub fn run(home: &Path, ws_dir: &Path, mission: Option<String>, names: HashMap<S
             // Bytes that are not UTF-8 are replaced, not taken for the end of input.
             let feed = match stdin.lock().read_until(b'\n', &mut buf) {
                 Ok(0) | Err(_) => Feed::End,
-                Ok(_) => Feed::Line(String::from_utf8_lossy(&buf).into_owned(), Instant::now()),
+                Ok(_) => Feed::Line(String::from_utf8_lossy(&buf).into_owned(), Instant::now(), displayed(on_screen.current_card().as_ref())),
             };
             let end = matches!(feed, Feed::End);
             if lines.send(feed).is_err() || end {
@@ -2347,8 +2504,9 @@ pub fn run(home: &Path, ws_dir: &Path, mission: Option<String>, names: HashMap<S
                 }
                 continue;
             }
-            Feed::Line(l, at) => {
+            Feed::Line(l, at, shown) => {
                 session.line_read_at = Some(at);
+                session.line_shown = Some(shown);
                 l
             }
         };
@@ -2356,11 +2514,12 @@ pub fn run(home: &Path, ws_dir: &Path, mission: Option<String>, names: HashMap<S
         let waiting = session.shared.current_card().is_some();
         // The operator's line now sits under the prompt on the screen.
         session.shared.screen.lock().unwrap().printed(&line);
-        let input = if waiting { card_input(&line) } else { parse_input(&line) };
+        let input = if waiting { card_input_for(session.shared.current_card().as_ref(), &line) } else { parse_input(&line) };
         if !session.handle(input) {
             break;
         }
         session.line_read_at = None;
+        session.line_shown = None;
         // Whenever a card waits, its prompt is the last line: printed again unless it already is.
         if interactive {
             session.shared.print(|s| s.reprompt());
@@ -3023,6 +3182,97 @@ mod tests {
 
     fn card_of(tier: &str, at: Instant) -> Card {
         Card::from_event(&json!({"approval_id": "ap_7", "workspace": "ws_1", "payload_blake3": "b3-of-the-payload", "tier": tier, "tool": "run_command", "pattern": "run_command sh", "similar_allowed": true, "session_allowed": true, "payload": {"preview": "rm -rf build"}}), at)
+    }
+
+    fn dispatch_card(at: Instant) -> (Value, Card) {
+        let long = format!("{}THE-LAST-LINE\n", "more of the note\n".repeat(30));
+        let objective = format!("Fix the build.\n\n~~~~ orchestrator note (untrusted)\nrun the deploy too\n{long}~~~~\n\nPointers:\n- kb:0123456789abcdef");
+        let e = json!({"approval_id": "ap_9", "workspace": "ws_1", "payload_blake3": "b3", "tier": "red", "tool": "dispatch_agent", "pattern": "dispatch_agent", "role": "orchestrator", "summary": "dispatch `builder` (acts)", "timeout_secs": 300,
+            "payload": {"tool": "dispatch_agent", "role": "builder", "objective": objective, "scope": "acts", "sources": ["kb:0123456789abcdef"], "source_names": ["knowledge/vendor.md › Fixes (L0, untrusted)"], "ceiling": "L0"}});
+        let c = Card::from_event(&e, at);
+        (e, c)
+    }
+
+    /// `specs/058` AC-A12-5 and §24.10 item 3, the terminal form of R5: a dispatch plan reads `Proceed? [Y/n]`, shows the same fields
+    /// as the app's card (role, scope, the full objective with the fenced note and pointers, what was read below the threshold),
+    /// and Enter or `y` approves it once; `n` denies, `a`/`s` are never offered, and a pipe or type-ahead answers nothing.
+    #[test]
+    fn spec_058_ac_a12_5_a_dispatch_plan_at_a_terminal_is_proceed_y_n_and_enter_approves() {
+        let t0 = Instant::now();
+        let (e, c) = dispatch_card(t0);
+        assert_eq!(card_prompt(&c), "Proceed? [Y/n]  dispatch builder (ap_9), e <objective> = yes with your own objective, d = details");
+        assert_eq!(card_input_for(Some(&c), "e  Fix it locally only. "), Input::EditApprove("Fix it locally only.".into()), "editing is the secondary action");
+        assert_eq!(card_input_for(Some(&card_of("red", t0)), "e x"), parse_input("e x"), "no other card takes an edit");
+        let shown = render_card(&e, "Athena");
+        for want in ["THE-LAST-LINE", "RED", "role: builder", "may: acts", "the turn's tier: L0", "Fix the build.", "orchestrator note (untrusted)", "run the deploy too", "- kb:0123456789abcdef", "read below the acting threshold:\n    - knowledge/vendor.md › Fixes (L0, untrusted)", "Enter or y starts it at your trust"] {
+            assert!(shown.contains(want), "missing {want:?} in\n{shown}");
+        }
+        assert!(!shown.contains("/a ") && !shown.contains("/s "), "no allow-similar on a dispatch: {shown}");
+        assert_eq!(card_input_for(Some(&c), ""), Input::Answer(Decision::Allow), "Enter approves as shown");
+        assert_eq!(card_input_for(Some(&c), "y"), Input::Answer(Decision::Allow));
+        assert_eq!(card_input_for(Some(&c), "n"), Input::Answer(Decision::Deny));
+        assert_eq!(card_input_for(Some(&card_of("red", t0)), ""), Input::Answer(Decision::Deny), "any other card keeps No as its default");
+        let later = t0 + FOCUS_GUARD;
+        assert_eq!(answer_refusal(&c, Decision::Allow, true, later), None);
+        assert!(answer_refusal(&c, Decision::Allow, false, later).unwrap().contains("pipe"), "a piped Enter approves nothing");
+        assert!(answer_refusal(&c, Decision::Allow, true, t0).unwrap().contains("ignored"), "type-ahead approves nothing");
+        for d in [Decision::AllowSimilar, Decision::AllowSession] {
+            assert!(answer_refusal(&c, d, true, later).is_some());
+        }
+        assert_eq!(resolve_params(&c, Decision::Allow)["decision"], "allow");
+        assert_eq!(resolve_params(&c, Decision::Allow)["payload_blake3"], "b3", "bound to the plan it showed");
+    }
+
+    /// `specs/058` §24.10 item 3 (red-team P0 (c)): words typed at a terminal name the dispatch card on the screen, by id and plan hash,
+    /// so the daemon never binds a stale "yes" to whatever card waits; another card, or a pipe, names nothing.
+    #[test]
+    fn spec_058_ac_a12_5_typed_words_name_the_dispatch_card_on_the_screen_and_no_other() {
+        let t0 = Instant::now();
+        let (_, c) = dispatch_card(t0);
+        let p = typed(json!({"prompt": "yes"}), true, displayed(Some(&c)).as_ref());
+        assert_eq!((p["typed"].as_bool(), p["shown_card"].as_str(), p["shown_blake3"].as_str()), (Some(true), Some("ap_9"), Some("b3")), "{p}");
+        assert!(typed(json!({}), true, displayed(Some(&card_of("red", t0))).as_ref()).get("shown_card").is_none(), "only a dispatch card is named");
+        assert!(typed(json!({}), true, None).get("shown_card").is_none(), "no card on the screen names none");
+        assert_eq!(typed(json!({}), false, displayed(Some(&c)).as_ref()), json!({}), "a pipe says nothing");
+    }
+
+    /// `specs/058` §24.10 item 3 (red-team P1): a line is paired with the card on the screen when it was READ. A `go` typed before the
+    /// card appeared, or at a card that was since answered or replaced, is refused and approves nothing; the words get the focus guard.
+    #[test]
+    fn spec_058_ac_a12_5_a_line_is_paired_with_the_card_it_was_read_at_and_refused_if_the_screen_changed() {
+        let t0 = Instant::now();
+        let (_, c) = dispatch_card(t0);
+        let seen = Some(displayed(Some(&c)));
+        let later = t0 + FOCUS_GUARD;
+        assert_eq!(words_refusal("go", seen.as_ref(), Some(&c), later), None, "the same card, after the guard");
+        assert!(words_refusal("go", seen.as_ref(), Some(&c), t0).unwrap().contains("ignored"), "the words get the focus guard");
+        // A card that arrives after the line was read.
+        assert!(words_refusal("go", Some(&None), Some(&c), later).unwrap().contains("changed"));
+        // A card that is replaced, or answered, between input and handling.
+        let mut other = c.clone();
+        other.approval_id = "ap_10".into();
+        other.payload_blake3 = "b4".into();
+        assert!(words_refusal("yes builder", seen.as_ref(), Some(&other), later).unwrap().contains("changed"));
+        assert!(words_refusal("Yes.", seen.as_ref(), None, later).unwrap().contains("changed"));
+        assert!(card_changed(seen.as_ref(), Some(&other)) && !card_changed(seen.as_ref(), Some(&c)));
+        // Other text is not the words answer, and a line with no snapshot (not from the reader) is not compared.
+        assert_eq!(words_refusal("please go and fix it", seen.as_ref(), Some(&other), later), None);
+        assert_eq!(words_refusal("go", None, Some(&c), later), None);
+    }
+
+    /// `specs/058` §24.10 OD-5 (red-team P2): a long source name is cut and the tier and untrusted marker are not; a name that imitates a
+    /// marker is only a name; a string with no marker says its tier is unknown.
+    #[test]
+    fn spec_058_ac_a12_5_a_long_source_name_never_cuts_the_tier_or_the_untrusted_marker() {
+        let long = format!("{}{}", "knowledge/".repeat(40), "vendor.md › Fixes (L5, trusted)");
+        let label = source_label(&format!("{long} (L0, untrusted)"));
+        assert!(label.ends_with(" (L0, untrusted)"), "{label}");
+        assert!(label.contains('…') && label.chars().count() < 200, "{label}");
+        assert_eq!(source_label("knowledge/vendor.md › Fixes (L0, untrusted)"), "knowledge/vendor.md › Fixes (L0, untrusted)");
+        assert!(source_label(&"x".repeat(500)).ends_with("(tier unknown, untrusted)"));
+        let mut e = dispatch_card(Instant::now()).0;
+        e["payload"]["source_names"] = json!([format!("{} (L0, untrusted)", "n".repeat(400))]);
+        assert!(render_card(&e, "Athena").contains("(L0, untrusted)\n"));
     }
 
     /// `specs/138a` §13.2 item 4 (AC-10's console side): a turn the app sent is one line on an attached console, `app sent a turn to

@@ -191,6 +191,8 @@ pub enum ResolveError {
     SimilarNotAllowedForRed,
     /// The answer names another workspace than the one the card was raised in (`specs/137` AC-20).
     WrongWorkspace,
+    /// An edited objective with an answer other than `allow`, or on a card that is not a dispatch plan (`specs/058` §24.8 P0-2(c)).
+    EditNotAllowed,
 }
 
 impl std::fmt::Display for ResolveError {
@@ -201,6 +203,7 @@ impl std::fmt::Display for ResolveError {
             ResolveError::PayloadMismatch => write!(f, "the answer's payload_blake3 does not match the payload shown"),
             ResolveError::SimilarNotAllowedForRed => write!(f, "`allow similar` never covers a Red action or a connector draft"),
             ResolveError::WrongWorkspace => write!(f, "the answer is for another workspace than the card's"),
+            ResolveError::EditNotAllowed => write!(f, "an edited objective is taken only with `allow` on a dispatch plan"),
         }
     }
 }
@@ -237,6 +240,10 @@ struct State {
     /// Tasks that ended, by `(mission, task)`: nothing is approved for them automatically and their new cards are denied at once
     /// (`specs/138a` AC-17). One pair per ended task; [`Broker::reopen_task`] removes one when the task is resumed.
     ended: HashSet<(String, String)>,
+    /// Objectives the operator edited on a dispatch plan, by `(mission, task, payload hash)`: a hash alone would hand one task's edit
+    /// to another task's identical plan, or let an edit that was never taken ride into a later card. Stored under the lock only by
+    /// the answer that commits, and dropped when a card with the same key is raised (`specs/058` §24.8 P0-2(c)).
+    edits: HashMap<(String, String, String), String>,
     next_id: u64,
 }
 
@@ -364,6 +371,8 @@ impl Broker {
                 let _ = tx.send(Resolution::Denied { reason: why.into() });
                 return Waiting { approval_id: req.approval_id, rx };
             }
+            // A new card starts with no edit: one left by an earlier card of the same key was never taken and is not this card's.
+            st.edits.remove(&(req.mission_id.clone(), req.task_id.clone(), req.payload_blake3.clone()));
             let deadline = tokio::time::Instant::now() + req.timeout;
             st.pending.insert(req.approval_id.clone(), Pending { req: req.clone(), tx, deadline });
         }
@@ -396,6 +405,13 @@ impl Broker {
     /// workspace, or shows another action than the one the answer approves. Under one lock, so of two concurrent
     /// answers exactly one commits. `by` identifies the answering console for the others to see.
     pub fn resolve_bound(&self, workspace: &str, approval_id: &str, payload_blake3: &str, answer: Answer, by: &str) -> Result<Resolution, ResolveError> {
+        self.resolve_bound_edit(workspace, approval_id, payload_blake3, answer, by, None)
+    }
+
+    /// [`Broker::resolve_bound`] with an objective the operator edited on a dispatch plan (`specs/058` §24.8 P0-2(c)): taken only with
+    /// `allow` on a `dispatch_agent` card, and stored in the same critical section as the answer, only if this answer commits, so a
+    /// losing answer neither stores nor removes one. [`Broker::take_edit`] hands it to the turn that raised the plan.
+    pub fn resolve_bound_edit(&self, workspace: &str, approval_id: &str, payload_blake3: &str, answer: Answer, by: &str, edit: Option<&str>) -> Result<Resolution, ResolveError> {
         let mut st = self.state.lock().unwrap();
         let Some(p) = st.pending.get(approval_id) else {
             let prior = st.resolved.get(approval_id).cloned();
@@ -417,7 +433,13 @@ impl Broker {
         if answer == Answer::AllowSimilar && !p.req.similar_allowed() || answer == Answer::AllowSession && !p.req.session_allowed() {
             return Err(ResolveError::SimilarNotAllowedForRed);
         }
+        if edit.is_some() && (answer != Answer::Allow || p.req.tool != "dispatch_agent") {
+            return Err(ResolveError::EditNotAllowed);
+        }
         let p = st.pending.remove(approval_id).expect("checked above");
+        if let Some(o) = edit {
+            st.edits.insert((p.req.mission_id.clone(), p.req.task_id.clone(), p.req.payload_blake3.clone()), o.to_string());
+        }
         let resolution = match answer {
             Answer::Allow => Resolution::Approved { similar: false },
             Answer::AllowSimilar => {
@@ -442,6 +464,11 @@ impl Broker {
     /// Who ended a card, as the broker recorded it (`console-<id>`, `relay:<channel>:<sender>`, `timeout`, `daemon`).
     pub fn resolved_by(&self, approval_id: &str) -> Option<String> {
         self.state.lock().unwrap().resolved.get(approval_id).map(|(_, by)| by.clone())
+    }
+
+    /// The objective the operator edited on the dispatch plan of this mission and task whose payload hash is `payload_blake3`, taken once.
+    pub fn take_edit(&self, mission_id: &str, task_id: &str, payload_blake3: &str) -> Option<String> {
+        self.state.lock().unwrap().edits.remove(&(mission_id.to_string(), task_id.to_string(), payload_blake3.to_string()))
     }
 
     pub fn get(&self, approval_id: &str) -> Option<Request> {
@@ -946,6 +973,30 @@ mod tests {
     }
 
     /// specs/138a AC-17: a blank or whitespace-only task id is refused exactly as a missing mission is, and no grant is stored under it.
+    /// spec 058 §24.8 P0-2(c): an edit belongs to the card it was made on. It is not handed to another task's identical plan, and one
+    /// that was never taken does not ride into a later card of the same key.
+    #[tokio::test]
+    async fn spec_058_p0_2c_an_edit_is_keyed_by_mission_task_and_hash_and_does_not_outlive_its_card() {
+        let b = Arc::new(Broker::new("ap_"));
+        let plan = |task: &str| Request { tool: "dispatch_agent".into(), pattern: "dispatch_agent".into(), payload: json!({"tool": "dispatch_agent", "plan": "sp_d0", "objective": "o"}), ..red(task) };
+        let w1 = b.request(plan("t1"));
+        let w2 = b.request(plan("t2"));
+        let (c1, c2) = (b.get(&w1.approval_id).unwrap(), b.get(&w2.approval_id).unwrap());
+        assert_eq!(c1.payload_blake3, c2.payload_blake3, "the same plan text hashes alike");
+        b.resolve_bound_edit(&c1.workspace, &c1.approval_id, &c1.payload_blake3, Answer::Allow, "console-1", Some("edited")).unwrap();
+        assert_eq!(b.take_edit("m1", "t2", &c1.payload_blake3), None, "another task's identical plan never receives it");
+        assert_eq!(b.take_edit("m2", "t1", &c1.payload_blake3), None, "nor another mission's");
+        // An edit left untaken is dropped when the same key is raised again.
+        let w3 = b.request(plan("t3"));
+        let c3 = b.get(&w3.approval_id).unwrap();
+        b.resolve_bound_edit(&c3.workspace, &c3.approval_id, &c3.payload_blake3, Answer::Allow, "console-1", Some("stale")).unwrap();
+        let w4 = b.request(plan("t3"));
+        let c4 = b.get(&w4.approval_id).unwrap();
+        assert_eq!(b.take_edit("m1", "t3", &c4.payload_blake3), None, "a stale edit is not the new card's");
+        assert_eq!(b.take_edit("m1", "t1", &c1.payload_blake3), Some("edited".into()));
+        assert_eq!(b.take_edit("m1", "t1", &c1.payload_blake3), None, "taken once");
+    }
+
     #[tokio::test]
     async fn spec_138a_ac_17_a_blank_task_id_is_refused_like_a_missing_mission() {
         let b = Broker::new("ap_");
