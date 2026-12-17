@@ -5,6 +5,7 @@ author: architect
 timestamp: 2026-11-14T00:00:00Z
 status: approved   # by the operator, 2026-11-14, in a host session: "approve 120. add to the build plan". The spec was written from the operator's direction earlier that day ("shouldn't we be able to launch in a secure scope even without user involvement by spawning the app from a terminal with a signed key exchange or similar? i agree to narrowing scope but i think we start narrow and expand explicitly in order to maintain secure operations and support a wide feature set in the app."). The operator was shown a summary of the design and its open questions, not every line. It amends an operator decision (2026-10-25, spec 005 section 2.1). Section 12 (2026-11-15) is an amendment written from the operator's words of that day; it takes effect when the operator merges its pull request.
 approved_by: operator (2026-11-14)
+amendments: "2026-12-16, PROPOSED, not approved: the consent action (§15, 120-A2), an operator-present credential and a signed single-use challenge by which an app key gets the grant `pin` without a terminal step on the profile where a second factor is enrolled. Coordinates with 120-A1 (§14, PR #1267) and spec 062's proposed amendment (PR #1264)"
 governed_by: "GOVERNANCE.md"
 review_rubric: "REVIEW.md"
 source_type: internal_generated
@@ -163,6 +164,21 @@ K1 to K3 need nothing from specs 112 to 119. K4 needs 112 R6 (continue) and 117 
 1. Are `read` and `request` the right grants to give at pairing, or should pairing give `read` only and `request` be granted by a second command?
 2. Should a key expire after 180 days unused, sooner, or never?
 3. Which grant of §5.3 should be specified next, once `request` has been used for a while?
+4. (120-A2) Whether a legacy daemon that starts while the path is briefly absent can write something other than a plain file there. For example, a directory created by its `save` path via `DirBuilder` applies to the parent, not the file.
+5. (120-A2) Whether `keys-restore` can tell an agent seat from a terminal as reliably as the other app commands.
+6. (120-A2) Linux behavior for the cutover and `rmdir` ordering.
+7. (120-A2) Whether any reader scans `local/missions/<id>/` and would trip on an `event-ids` file next to `events/`. A grep for directory listings of that folder should come first.
+8. (120-A2) Whether a mission can be deleted while its audit entry is pending, which the "mission gone" case assumes.
+9. (120-A2) Whether the numbering of `NNNNNN.jsonl` is claimed with `create_new`, and so is safe against two appenders.
+10. (120-A2) Whether `.save(` is the only spelling a source scan must catch.
+11. (120-A2) Whether an app-authenticated daemon-to-daemon call exists as a general call between two daemons of one home, or the hand-off needs a new small method. **Answered: none exists; block 1 needs none.**
+12. (120-A2) Whether a mission log whose daemon is not running can be read for the dedup check without taking `events/.lock`.
+13. (120-A2) Whether a legacy revoke in the gap between retirement and `mkdir` can ever succeed. After retirement the path is absent, so a legacy `load` finds no keys and the revoke finds nothing.
+14. (120-A2) A key paired through a legacy daemon during the millisecond gap of the cutover is dropped and must be paired again (the default, pending the operator, because it adds friction in a rare case). Should it instead become a pending pairing request? The merge's **automatic intersection over a pause** (v3.13) is a default pending the operator for the same reason: an ambiguous late file can drop keys that were not revoked, at one re-pair per dropped key. The alternative is a paused cutover with a `doctor` line and the operator's confirmation, which leaves app authority unavailable until the operator acts.
+15. **Moot: the exception was removed in v3.13.** (120-A2) Whether the red-team accepts the refined merge rule. It departs from the "both snapshots must hold it" correction, and it only narrows the capability loss.
+16. (120-A2) Whether a daemon's `transact` is called often enough to publish deferred audit promptly. If a workspace's daemon runs idle for hours, its audit lags, which is acceptable but untested.
+17. (120-A2) Whether `paired_at` and `last_used` survive the cutover's merge unchanged. `last_used` is rewritten on every proof, so the exported value may be stale by minutes.
+18. (120-A2) Whether the `.retired*` files must be kept past `done` for forensics. They are deleted at `done`, and the `doctor` line is the only record.
 
 ## 12. Amendment (operator, 2026-11-15): the unsigned app keeps its key in a file
 
@@ -363,3 +379,230 @@ P1 changes `server.rs`'s handshake and `APP_ADMIN_METHODS`. U1 changes two gate 
     - Both supplied, only the archive line printed: archive `enforced`, exe `unverified`, aggregate `unverified`. Only the archive supplied and its line printed: the aggregate is `enforced`.
 12. **Interim rule.** Until spec 006's amendment A7 (#1265) merges, no installed updater supports `DELPHI_STATUS_EXIT`, so the variable is ignored and the caller behaves as item 4. After it merges, the opt-in works through the program's own support of the variable, with no change to this PR.
 13. **Slice.** 9.5 h (9 h in v4.4, 8 h in v4.3, 6 h in v4.2, 5 h in v4, 3 h in v3): the exact-path spawn, the environment opt-in, the reconciliation and its classification, the approved identity with the digest recording and passing, the receiver contract for the digests with per-digest enforcement, the single `restart_pending` rule and the skip precedence, and the tests.
+
+## 15. Amendment 120-A2 (APPROVED): the consent action
+
+**Status: approved** by the operator on 2026-12-16 (PR #1270, at `9e6e9071`), in their words: "approve specs … 120-A2 (#1270), …" (one line that approved eleven amendments at once; the rest of it names the others). Recorded by the orchestrator in the host session that holds the operator's turn (`specs/135` §20.3), after the cross-family `red-team` read (gpt-6.2-sol) of this head cleared it.
+
+**Why.** A grant is given by the operator (§5 item 2), and a `request` asks and never approves (§4.2). Spec 062's proposed amendment (PR #1264) wants one in-app act that gives the grant `pin` with no terminal step. A method that a key calls to widen itself would let a raw caller do the same, because the daemon authenticates a key, not a click. This section adds a **consent action**, which is not a request and not a grant.
+
+1. **The consent credential.** An app has a second key pair for consent. The public half is recorded in the key's own entry in `operator/app-keys.v2.json`, with the key's `pin_epoch` and the used challenge nonces (§15 item 3a). The private half stays in `<home>/app/consent.json` (mode 0600, directory 0700) and is never sent. It is recorded **only at an operator-present act**: (a) `delphi app` pairing (§2), (b) `delphi app approve` (§13.1), where the code typed covers both public keys, or (c) a second-factor verification of the kind GOVERNANCE §5.10 describes, typed in the app, bound to this key and this home. No other path records one. A key that has none gets `consent_unavailable`.
+2. **The methods** `app.consent_begin` and `app.consent_commit`. They sit under **no grant**, in a "consent" list that the gate file names (§5 item 1). Any key may call them on its own authenticated connection, and the check applies to every key, a `read`-only key and a `request` key alike. The daemon refuses unless the key has a registered credential and the signature verifies.
+3. **The challenge.** Random 128 bits, single use, valid 60 seconds, bound to: the home id, the key's fingerprint, the grant (`pin`), the action (`allow`), the daemon's boot id, the key's `pin_epoch`, and the purpose (`pin` or `commit_spec`) and, for `commit_spec`, the binding id. The key signs its canonical encoding with the consent credential.
+
+**3a. One home-wide transaction.**
+- **Every writer of the key store** takes the home lock and re-reads the store before writing. The store is `operator/app-keys.v2.json` after the migration and `operator/app-keys.json` only before it (§3a, migration). Today every write goes through `KeyStore::save` (`crates/delphi-core/src/app_keys.rs:401`: a temp file at 0600, fsync, rename), with no file lock. The only lock is a mutex inside one daemon.
+  - `KeyStore::save` is not called by itself again. A new `KeyStore::transact(|store| …)` takes a home-wide file lock (`<home>/operator/app-keys.lock`, `flock`), re-reads the key store, applies the change, then saves.
+  - **`KeyStore::transact` is the only way to change the key store.** The writers that use it are: pair (`server.rs:1289`), approve (`:1486`), revoke (`:1517`), `delphi app grant` (including `--remove pin`, `:1557`), the prune (`:1017`), `app_prove`'s `last_used` write (`:1307`), `app.pin_remove`, consent enrollment, `app.consent_commit`, and `delphi app keys-restore` (rollback only, below).
+  - **A stale write can no longer restore a removed key.** Before this change `app_prove` loads the store, a revoke removes a key, and `app_prove` then saves its stale copy. That would resurrect the key and its grants. After this change every writer re-reads under the lock.
+  - **`app_prove` is rate-limited.** It writes `last_used` at most once per 60 seconds per key. The field is informational, so no behaviour depends on it. This keeps the lock off the proof path.
+- `KeyStore::transact` holds a home-wide file lock (`<home>/operator/app-keys.lock`, `flock`), not a daemon-local one. Under that lock it does these steps, in order:
+  1. Re-read the key store.
+  2. Check that the key is live.
+  3. Check that the key's `pin_epoch` equals the challenge's.
+  4. Check that the digest of this key's entry (its grants, fingerprint and consent record) equals the digest bound at `app.consent_begin`.
+  5. Mark the challenge nonce used, in the same write.
+  6. Apply the grant.
+  7. Add `app.consent` and `app.granted` to `pending_audit` in the same replacement, with a transaction id. They are published after the commit (the audit bullet below), never before it.
+  8. Commit as one atomic replacement (the bullet "A commit is one atomic replacement" below). Success is returned only after the rename and directory fsync.
+- A failure in 2 to 4 returns `consent_invalid` (revoked, stale epoch) or `consent_stale` (the entry changed). Nothing is written.
+- **Consent runs only when every writer honors the lock.**
+  - Each daemon of the home reports `lock_capability: 2` in its `app.hello` and `doctor` output. The daemon calls `workspaces::discover` (`workspaces.rs:250`: presence files, then sockets, then a `hello` with a 2-second timeout) and requires every daemon found to report `lock_capability: 2`. If any live daemon does not report the capability, `app.consent_begin`, `app.consent_commit` and enrollment return `consent_unavailable`, and `doctor` names the workspace to restart. These count as **not capable**, and consent returns `consent_unavailable`:
+    - a scan that was cut short;
+    - a socket with no presence file (a daemon from before spec 130);
+    - a probe that went unanswered.
+
+    `doctor` names the workspace or socket concerned. The check reruns under the home lock immediately before the migration.
+  - The app then shows the terminal text of D4 for that key. The Allow returns on its own once the daemon is restarted.
+- **The store moves to a fence a legacy writer cannot cross.**
+  - **Migration.** When `workspaces::discover` (§3a gate) finds every daemon capable, one daemon takes the home lock and migrates once.
+
+    **Cutover.** The retired path `operator/app-keys.json` becomes an empty **directory** (mode 0500). A legacy build cannot authenticate from a directory (`load` fails) and cannot write over one (`save`'s rename fails with `EISDIR`). It therefore serves no key and loses none, because the keys live in `app-keys.v2.json`. The cutover runs under the home lock, after the `workspaces::discover` gate, in this order:
+      1. Rename `app-keys.json` to `app-keys.json.retired`. These bytes are the final legacy state. A legacy write acknowledged before this rename is in them. After it, the path is absent, so a legacy `load` finds no keys.
+      2. Build `app-keys.v2.json` **from the `.retired` bytes** (merged with any v2-only data, which does not exist on a first migration). Write it with `cutover: "pending"`, fsync it and fsync the folder. It serves no authority.
+      3. `mkdir app-keys.json` (mode 0500), then fsync the folder. If it fails with `EEXIST`, a legacy save landed a file in the gap. **Never delete it before `done`; whether its contents count is decided by the merge rule.** Rename it to `app-keys.json.retired.N`, read its bytes, merge them as below, rewrite the pending v2 file, and retry. After five attempts, leave v2 `pending`, serve no authority and have `doctor` name the case. A retry later picks up from the same state.
+
+         **A is the bytes retired at step 1. B is a file a legacy save landed afterwards (`.retired.N`).** A newer file is **not** newer authority, and an older one is not either. The merge is **revocation wins**:
+         - **The merge.** Start from the survivor set **S = A**. For each late file B in the order they landed, set **S = S ∩ B**: a key (by `public_key`) survives only if it is in both, and a key's grants (by name) survive only if they are in both. A key found only in a B is dropped and named by `doctor`. The result does not depend on which snapshot looks newer, and **it can never restore a key or grant that either snapshot lacks**. A legacy revoke of the last key saves an empty B, and the empty B makes S empty.
+         - **A key found only in B is dropped.** It is not imported, and `doctor` names it ("a key paired during the cutover must be paired again"). The case needs a legacy daemon to pair in a gap of milliseconds, so it is rare. There is no "unapproved" state, because `delphi app approve` approves a pending pairing request and not a key that is already in a file.
+         - Both files are kept until `done` and are then deleted. `doctor` reports any key or grant the merge removed.
+
+         **Recovery recomputes; it never resumes a partial merge.** Before marking the cutover `done`, and on every resume, the daemon rebuilds the survivor set from A and every retained `.retired.N`, under the lock: S = A ∩ B1 ∩ … ∩ Bn. Intersection is order-free, so a crash at any step converges on the same S. The `.retired*` files are deleted only after `done` is durable.
+
+         **The cost.** An ambiguous late file costs capability, never safety. A B written from the absent window, or loaded before a later pairing, can drop keys that were not revoked. That needs a legacy daemon that started after the gate, plus a legacy write in a gap of milliseconds. `doctor` names every key dropped, and `.retired*` files stay until `done`. The operator re-pairs those keys.
+
+         The cutover stays `pending` only for the reasons already listed (five failed attempts), never to wait for an operator.
+      4. Rewrite v2 with `cutover: "done"` and fsync. Then remove `.retired*` and `app-keys.json.tmp`. A paused legacy save leaves a `.tmp` with old keys. It is never read as authority. If it is found after step 4 (a legacy save that finished writing late), `doctor` reports "an old build wrote to the retired key path" and removes it.
+
+    **No daemon serves an app authority check until `cutover` is `done`.** A daemon that starts and finds `pending` finishes from step 3 under the lock before it serves any authority check. The gate (`workspaces::discover`) runs before step 1. A legacy daemon that starts between the scan and step 3 reads either the real file or an absent path. It cannot make a v2 revoke fail, because v2 serves no authority before step 4.
+
+    **Rollback decision (lower friction):** none on the default path. Downgrading to a legacy build leaves its app access disabled, because `load` fails and it trusts no key. It does not leave it unsafe. The release note says so, and it names `delphi app keys-restore`, a terminal command that reverses the cutover. It is for rollback only and is never needed on a forward path.
+
+    **`delphi app keys-restore`** runs at a terminal only (refused inside an agent seat by the same check that covers every form of `delphi app`) and takes the home lock.
+      1. Rewrite `app-keys.v2.json` with `authority: "exported"` and fsync. From here every v2 daemon refuses all app authority, because keys are re-read on each call. An `app.revoke` or `app.grant` in flight is serialized by the lock and either finishes before this step or is refused after it.
+      2. Export from **the current v2** only the **live** (unrevoked) keys and **every grant, as its plain name**. An old build ignores names it does not know, so it carries all v2 grants and none are dropped. Consent credentials, epochs, nonces and `pending_audit` are not exported. Publish `pending_audit` first, as recovery does. Never export from a retired snapshot.
+      3. Write the legacy file as version 1 to a temp file, `rmdir app-keys.json`, rename the temp file into place, and fsync the folder.
+      4. Print "app access needs the previous build", and keep v2 as `authority: "exported"` with the export digest.
+
+    **Resumable.** Step 1 records `export: {state: "pending", digest, file: "app-keys.json.export"}` in the v2 file. Step 3 writes the export to `app-keys.json.export`, fsyncs it, then `rmdir`s the directory and renames the export into place, fsyncs the folder, and records `export.state: "done"`. After a crash, the v2 build still serves no authority. A legacy build sees a directory and trusts nothing. `delphi app keys-restore` run again decides by what is at the retired path:
+
+    | At `app-keys.json` | `app-keys.json.export` | Action |
+    | :-- | :-- | :-- |
+    | a directory | present | resume: `rmdir`, rename, fsync, mark `done` |
+    | absent | present | resume: rename, fsync, mark `done` |
+    | **a regular file** | gone | **the export was already published.** Mark `done` **without touching the file**. |
+    | a directory | gone | regenerate the export from v2 and resume (v2 is still authoritative, because `exported` blocks its authority and no legacy daemon could write) |
+
+    If the file is regular, compare its keys with the recorded export digest, for information only. A difference is reported ("n changes since the export"). **It is never overwritten**, so a legacy revoke made after the rename stays. A later re-upgrade imports the current legacy file, as before.
+
+    A v2 daemon that finds `pending` prints "run `delphi app keys-restore` to finish".
+
+    **Projection.** Each legacy field round-trips as itself:
+      - Each exported key carries **every field `AppKey` requires**, copied from the v2 record as it was built from the legacy file: `name`, `public_key`, `paired_at` and `last_used`, which have no serde default, and `app_version`, which has one. v2 keeps all five. The export also copies the grants (plain names) and `update_auto` as its own field. A key missing any required field is not exported, and the command names it.
+      - **`update_auto` is its own field** and is copied from v2's `update_auto`. It is **never** inferred from the `update` grant, and never set when v2 has none;
+      - anything v2 holds without a legacy field (consent credentials, epochs, nonces, `pending_audit`) is **not exported**. The command prints one line per kind of loss.
+
+    **Re-upgrade.** The migration finds `exported`, renames the old v2 file to `app-keys.v2.json.exported` and **never reads it as authority again**. It builds a **new** v2 from the active legacy file, with `generation` incremented. Consent data is kept only for keys still present in that legacy file.
+  - **Until the migration happens** (a legacy daemon is running) nothing changes and consent stays off, as today.
+- **A commit is one atomic replacement.** `KeyStore::transact` takes the home lock, reads `app-keys.v2.json`, applies the change (grant, epoch, nonce, entry) and writes a temp file. `transact` fsyncs the file, renames, then **fsyncs the folder**, which `save` does not do today. The cutover does the same after each of its renames and after the `mkdir`. The new `save` for test fixtures does it too. Success is returned only after that. Readers read the one file, so they never see a split snapshot.
+- **Audit is published after the commit.** Each `pending_audit` entry records `{event_id, txn, destination: {workspace, mission}, event}`. A transaction that spans several destinations writes one entry per destination. Add `event_id` to the event (`event.rs:10`), with `#[serde(default)]`, so older files without it still load. The publisher does a **synchronous append that returns its error**, replacing the background task that ignores errors. It targets the entry's `destination` and not the daemon's default mission. Dedup uses an **id index file** per destination: `<workspace>/local/missions/<id>/event-ids`, one id per line, append-only. It sits **beside** the mission's `events/` folder, not inside it, so nothing that lists `events/` sees it. A `destination` is `{workspace, mission}`, so the path is built from those two fields. The publisher creates the file on first use, with the mission's folder mode. The publisher checks it, then appends the event, fsyncs, appends the id and fsyncs. A crash between the event and the id leaves a duplicate on replay. Before the first append of an entry, the publisher records `replay_checkpoint: {segment, offset}` (the log's current end) in the `pending_audit` entry, durably. Dedup searches the log **from the checkpoint to its end** for the `event_id`, and checks the id index. No window of 64 entries is used. The entry is cleared only after the event and the id are durable. Live (non-replayed) events use the same call, so no event is lost on error. Recovery replays the remaining entries before the first authority check. **A daemon publishes only for the workspace it serves.** `pending_audit` is home-wide, and each entry names its `destination` workspace and mission. A daemon appends an entry only when the entry's workspace is its own. It does this at start, after each `transact` it commits, and when a `Locked` retry timer fires. An entry for another workspace stays pending, untouched, until a daemon that serves that workspace runs. **No daemon calls another.** There is no hand-off method and no credential for one. (The app's `stop_elsewhere` call, signed with `<home>/app/key.json`, is not reused. No daemon holds that key.) A `Locked` result is a retry and never a clear. If the mission folder is missing (the mission was deleted), the entry is cleared and `doctor` reports "audit event dropped: mission gone". It does not retry forever.
+- **Recovery runs before the first authority check.** A daemon recovers under the home lock before serving any app authority check after a start: it finishes a pending cutover (above) and publishes any `pending_audit`. This needs no new write when there is nothing pending.
+- `save` is public only under `#[cfg(any(test, feature = "test-support"))]`, and writes the v2 store. No production code calls it, and every production writer uses `transact`. A source-scan test fails if a non-test file mentions `.save(` on a key store.
+
+**3b. First enrollment of an older key's credential** (the key has no consent credential).
+- A new method pair, `app.consent_enroll_begin` and `app.consent_enroll_commit`, sits in the consent list and under no grant.
+- **Daemon-verified path.** The app generates the key's consent key pair and sends the public half. The operator types the home's second-factor code in the app (GOVERNANCE §5.10). The daemon itself verifies that code, and the app never decides it.
+- **Binding.** The enrollment challenge is bound to the key's fingerprint, the home id, the new public key, the daemon boot id and the key's `pin_epoch`. It is single use and valid 60 seconds.
+- **Attempt limits.** Five wrong codes per home in ten minutes, then a lock-out that doubles with each repeat. Every attempt is audited with the key name and outcome, never the code.
+- **No silent replacement.** A key that already has a credential gets `consent_exists`. Replacing it needs the operator at a terminal (`delphi app approve` for that key), which is an equal alternative.
+- The public half is written by `KeyStore::transact` (3a). The private half stays in `<home>/app/consent.json`.
+- One in-app dialog may combine enrollment and the Allow, with one code entry for the enrollment and the Allow signed afterwards with the new credential.
+
+4. **Scope.** Two uses, each its own purpose and each bound to exactly what it names, and nothing else:
+   - the grant `pin`, action `allow` (item 3);
+   - the action `commit_spec`, bound to **one spec binding id** (spec 107's proposed amendment, PR #1266, item 3). The signed challenge carries the binding id, the binding's sha256, its scope (repository, task, path, base commit, amendment number), **the operator's correction choice** (`none` or `same_scope`), the home id, the key's fingerprint, the daemon boot id and the purpose. Changing any of them invalidates the signature.
+     - **Supersession is rechecked when the authorization is written.** The daemon writes the authorization only if the binding is still the latest for its scope at that moment, under the lock on the authorization store. Otherwise it returns `superseded` and writes nothing.
+     - **Disabled until the gates are active.** `commit_spec` returns `consent_unavailable` while `SPEC_COMMIT_ENABLED` (spec 107's proposed amendment, PR #1266, item 1) is false in the build, or while GOVERNANCE.md at the binding's base commit does not carry the §1.4 bound-commit exception. A user of the repository without that text gets no `commit_spec`.
+     - It writes the operator authorization of 107 and nothing else, and it gives no grant. It is single use.
+
+   Another grant or action needs its own amendment (§5 item 1).
+5. **Revocation.** `delphi app grant <name> --remove pin`, `delphi app revoke <name>` and the app's `app.pin_remove` each raise the key's `pin_epoch` and delete its pending challenges. A challenge or signature from an older epoch fails `consent_invalid`. A pending Allow cannot restore a removed grant.
+6. **The limit, stated.** The consent action defeats a caller that holds the pairing key and the socket but not the consent credential. It does not defeat a process running as the operator that can read both files (§12 item 3; GOVERNANCE §5 item 13). It is a confirmation, not a defence.
+7. **Tests and slice.** The tests of 062 test 33, and these:
+   - **Race.** On two daemons sharing a home, remove the key (or `pin`) on daemon B while daemon A commits a pending Allow. Run 200 interleavings. After each run the grant is never present for a removed key, and the nonce is used at most once.
+   - **Mixed version.** With a running daemon that does not report `lock_capability` (an older build, a socket without a presence file, or an unanswered probe), `consent_begin`, `consent_commit` and enrollment return `consent_unavailable` and write nothing. After that daemon is restarted on a capable build, the same flow succeeds. Separately, a key entry changed outside the consent flow between `consent_begin` and `consent_commit` makes the commit fail `consent_stale`, through the digest of step 4.
+   - **Enrollment, tested separately from pairing:**
+     - correct code → one credential for exactly this key and home;
+     - wrong code, an expired challenge, a replayed one and a challenge for another key are each refused;
+     - the sixth attempt in the window is locked out;
+     - a key with a credential gets `consent_exists`;
+     - no path gives a second credential without the terminal act.
+   - A `commit_spec` signature does not give `pin`, and a `pin` signature does not authorize a commit. A `commit_spec` for a superseded or consumed binding id is refused. A request key and a read-only key both fail the raw call.
+   - Each of the six writers races a `consent_commit`, 200 interleavings each: no stale save restores a removed key, grant or epoch.
+   - A proof racing a revoke never resurrects the key.
+   - A `last_used` write is not made twice within 60 seconds.
+   - **Delayed legacy write.** With a registered daemon that does not report `lock_capability`, consent returns `consent_unavailable` and writes nothing. After the daemon reports the capability, the same flow succeeds. A delayed stale `save` by a capable daemon outside `transact` cannot be written, because `save` is public only under `#[cfg(any(test, feature = "test-support"))]` and no production code calls it. A source-scan test fails if a non-test file mentions `.save(` on a key store.
+   - **Legacy start after a successful scan.** After the migration, start a legacy build from `main`: a legacy build's `load` fails on the directory, trusts no key, and records none. The build from `main` is run against the cut-over home, and the test asserts an error and no keys. No app authenticates through it. Its writes to the old path change nothing in the v2 file. Repeat with a pending `pending_audit` entry: the new daemon publishes it once on its first call.
+   - **Crash points.** Inject a crash before the temp file, after the temp file, after the rename, and after the directory fsync. A restart shows the whole old state or the whole new state. The nonce is used at most once, and no pending Allow restores a removed grant.
+   - **First call after a crash.** After a crash with no write since, the first `pin` call reads one consistent file, and `pending_audit` is published exactly once.
+   - A legacy `save` is paused after writing its tmp file and before the rename. The cutover completes, then an `app.revoke` runs in v2. The legacy save is released and fails with `EISDIR`. Both the old and the new sockets then refuse the revoked key. Add three crash tests, each by the cutover's step numbers:
+     - After step 1: the path is absent and `.retired` exists. The restart rebuilds v2 from `.retired`.
+     - After step 2: v2 is `pending` and `.retired` exists. The restart finishes from step 3.
+     - After step 3: the directory exists and v2 is `pending`. The restart does step 4.
+
+     In each, nothing serves authority before `done`, and no acknowledged legacy revoke is lost.
+   - The `EISDIR` test runs on macOS, and Linux needs its own run before the cutover is enabled there. The gate treats an untested platform as not capable.
+   - A legacy `app.revoke` is acknowledged after the first migration attempt has read v1 and before the retirement. The final v2 has the key revoked, because step 2 read the retired bytes. Add a second test for the `EEXIST` case: a legacy save lands a file between steps 1 and 3, and its revoke is in the final v2 and not lost.
+   - A late acknowledged revoke: B, written by a legacy save acknowledged after step 1, lacks a key that A has. The key is revoked in the final v2.
+   - A late stale save that would undo an A-side revoke: the key stays revoked and its grant stays removed.
+   - A stale B with a revoke in A: the key stays revoked.
+   - The last-key revoke: A holds K, a legacy revoke saves an empty B, and K stays revoked.
+   - Two late files in a row: B1 revokes K1, and B2 is a stale snapshot that still holds K1. K1 stays revoked.
+   - A crash just after an empty B is retired and before the new S is saved. Recovery leaves the key revoked.
+   - B2 lacks a key paired after B2 was loaded. That key is dropped and named. The test documents the cost.
+   - An empty A with a stale B: A stands empty.
+   - A revoke before the downgrade: the key is not exported, and it does not return after the re-upgrade.
+   - A revoke during the downgrade: it is refused after step 1, or already in v2. The key is absent either way.
+   - A revoke done on the legacy build while downgraded: it is absent after the re-upgrade.
+   - A crash after `authority: "exported"` and before the rename, then a re-run, completes the export once. A key with `update` and without `update_auto` stays that way after the round trip, and so does the reverse.
+   - The crash falls after the rename and before `done`. A legacy `app.revoke` removes a key. The restore retry marks `done`, leaves the file as the revoke left it, and a re-upgrade does not bring the key back.
+   - The file `keys-restore` writes is loaded by the real `KeyStore::load` of a build from `main`. It returns the same keys, with `paired_at` and `last_used` intact.
+   - `keys-restore` in a seat is refused.
+   - The exported set is a subset of v2's live keys and grants.
+   - **Success reporting.** No path reports success before the rename and directory fsync.
+   - **Audit.** No `app.granted` appears before the commit, and a replay publishes it once.
+   - Two events are pending, one for workspace W1 and one for W2. The first append (to W1) is durable and the process crashes before its entry is cleared. After the restart, W1's mission log holds that event once, found by its `event_id` across segments. W2's event is published through W2's daemon, or stays pending if that daemon is not running. `pending_audit` ends empty once both daemons have run. Run the test against the real `local/missions/<id>/` path.
+   - "Exactly one event with that `event_id`" is counted across segments. One case has the id in the previous segment, because a new segment was claimed after the first append and before the crash.
+   - More than 64 events (and a segment rollover) land between the append and the id write. Replay still finds the event once and appends nothing.
+   - Replay from W1's daemon leaves W2's entry pending and writes nothing to W2's log. W2's daemon appends it at start, once.
+   - Change only the correction choice in an otherwise valid challenge: the signature is invalid. A binding that is superseded between `consent_begin` and `consent_commit` is refused `superseded`. With the flag off, `commit_spec` is refused.
+   - A cut scan, a socket without a presence file and an unanswered probe are each `consent_unavailable`.
+
+   This amendment's code is part of 062 S13b.
+8. **Coordination.** §14 is 120-A1 (#1267). This is §15. Both PRs change the front-matter `amendments:` entry and the `.json` sidecar, so whichever merges second rebases. They share no text.
+9. **Edits to earlier text.** §13 item 6 says the `--auto` record lives "in `operator/app-keys.json`". It now reads "in the key store (`operator/app-keys.v2.json` after the migration)". Readers of the old file move to the v2 file or to `transact`: `app_requests.rs:355`, `app_update.rs:605` and `doctor.rs:1039`, and readers at `server.rs:1014`, `:1325` and `:1332`. §11 gains items 4–18, this amendment's open questions. `save` keeps its signature and writes the v2 store for the 23 test callers outside the module. It is a public test-only function (`#[cfg(any(test, feature = "test-support"))]`).
+
+**Decisions taken by the `architect` (v3.5), under the operator's standing words of 2026-12-16:** "choose the lower friction / higher capability options for any outstanding choices". No `approved_by` is written.
+
+1. *(Superseded by v3.6 decision 1.)* **Consent waits for every daemon, with no file-format change.**
+   - A format change could make an old daemon lose keys, which is worse than waiting.
+   - The cost is that the in-app Allow shows the terminal text until each older daemon is restarted. That is friction only during the upgrade.
+2. *(Superseded by v3.6 decision 2.)* **A write-ahead journal that rolls forward**, not a single combined file. This keeps the sidecar and makes a crash recoverable.
+3. **`commit_spec` is gated on the build flag and the charter text**, not on a manual switch.
+
+**Decisions taken by the `architect` (v3.6), under the operator's standing words of 2026-12-16:** "choose the lower friction / higher capability options for any outstanding choices". No `approved_by` is written.
+
+1. **The fence is a storage move, not a scan.**
+   - A scan only observes. A durable fence has to be one that legacy writers cannot write past.
+   - The store moves to a new file, `operator/app-keys.v2.json`. *(Superseded by v3.7 decision 1.)* The old `app-keys.json` becomes an empty, valid store.
+   - A legacy daemon that starts later (or after a rollback) finds no keys there and fails safe. It writes only the old path, which nothing reads, so nothing real can be lost.
+   - I rejected "keep consent disabled until the home can enforce a fence", because that state never improves.
+2. **One file replaces the journal and the sidecar.**
+   - The v2 file holds the keys, grants, consent credentials, epochs and used nonces. One temp-fsync-rename plus a directory fsync is crash-atomic, so there is no split snapshot for readers.
+   - The journal of v3.5 is dropped.
+3. **Audit records ride in the same file** as pending entries and are published idempotently after the commit.
+
+**Decisions taken by the `architect` (v3.7), under the operator's standing words of 2026-12-16:** "choose the lower friction / higher capability options for any outstanding choices". No `approved_by` is written.
+
+1. A directory fence replaces the stub.
+2. The rollback command exists for downgrades only.
+
+**Decisions taken by the `architect` (v3.7 leftovers), under the operator's standing words of 2026-12-16:** "choose the lower friction / higher capability options for any outstanding choices". No `approved_by` is written.
+
+1. The audit dedup uses an id index plus a short tail check. The id index was chosen over a tail scan alone, because it needs no scan of the whole log. The tail check covers only the crash gap.
+2. `save` keeps its signature as a public test-only writer.
+4. The restore command exists for rollback only.
+
+**Decisions taken by the `architect` (v3.8), under the operator's standing words of 2026-12-16:** "choose the lower friction / higher capability options for any outstanding choices". No `approved_by` is written.
+
+1. **Superseded decision.** An earlier text kept the newer legacy file on a conflict. That is replaced by the merge rule above. Neither snapshot is newer authority. A revoked key or grant stays revoked, and every late file narrows the survivor set (see the merge).
+2. Restore is terminal only, with no daemon stop. Disabling v2 authority is a durable write, and daemons re-read keys every call, so none needs stopping.
+3. Re-upgrade imports the legacy state and renames the old v2 aside.
+
+**Decisions taken by the `architect` (v3.9), under the operator's standing words of 2026-12-16:** "choose the lower friction / higher capability options for any outstanding choices". No `approved_by` is written.
+
+1. `keys-restore` is **not** `widens`. It exports only keys and grants that v2 already authorizes, and it drops consent credentials. It narrows or equals, and never widens. So no widening ritual is added: terminal only, seat-refused by `delphi app`'s existing check.
+2. The audit dedup keeps `event-ids` beside `events/`, rather than naming an event file by `event_id` with `create_new`. The numbered file names are already the order readers use.
+
+**Decision taken by the `architect` (v3.10), under the operator's standing words of 2026-12-16:** "choose the lower friction / higher capability options for any outstanding choices". No `approved_by` is written.
+
+1. No new lock path or lock-stealing. A deferred append is acceptable, because audit order is not an authority check.
+
+**Decisions taken by the `architect` (v3.11), under the operator's standing words of 2026-12-16:** "choose the lower friction / higher capability options for any outstanding choices". No `approved_by` is written.
+
+1. Revocation wins on the `EEXIST` merge (a key or grant survives only if both snapshots hold it); a key only in the late file is dropped and must re-pair (see the drop rule).
+3. `keys-restore` is resumable from a recorded export file.
+4. `update_auto` is copied, never inferred.
+5. A checkpoint replaces the 64-entry window.
+
+**Decisions taken by the `architect` (v3.12), under the operator's standing words of 2026-12-16:** "choose the lower friction / higher capability options for any outstanding choices". No `approved_by` is written.
+
+1. No cross-daemon call exists. Each daemon publishes for its own workspace.
+2. A key found only in B is dropped and re-pairs. **A default pending the operator**, because it adds friction in a rare case (§11 item 14).
+3. **Superseded by v3.13 decision 1.** The merge rule takes B into account only when it shares a key with A. **Pending a red-team read** (§11 item 15).
+
+**Decisions taken by the `architect` (v3.13), under the operator's standing words of 2026-12-16:** "choose the lower friction / higher capability options for any outstanding choices". No `approved_by` is written.
+
+1. The merge is an intersection with the survivor set, with no exception.
+2. Automatic intersection beats a pause. **A default pending the operator**, because it adds friction in a rare case (§11 item 14).
+3. A regular file at the retired path means the export was published, and recovery never overwrites it.
