@@ -227,6 +227,7 @@ fn assemble(t: tempfile::TempDir, root: PathBuf, steps: Vec<Step>, budget_usd: f
         help_excerpts: Default::default(),
         readonly_handoffs: Default::default(),
         launch_plans: Default::default(),
+        span_plans: Default::default(),
         start_locks: Default::default(),
         approver_calls: Default::default(),
         pace: Default::default(),

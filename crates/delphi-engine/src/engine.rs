@@ -518,6 +518,10 @@ pub struct Engine {
     /// The plan hash a dispatched child's start must still match, by `<mission id>/<handoff id>` (`specs/058` §24.14, E3-1): what the
     /// card named, or what `decide` judged. The child's own start builds its plan again and refuses to start on any difference.
     pub(crate) launch_plans: Mutex<HashMap<String, String>>,
+    /// The one plan object of each span that has started, by `<mission id>/<handoff id>`: built where the span starts, checked there
+    /// against the hash `launch_plans` holds, and carried to the launcher (a harness seat) and the API path, which both build only
+    /// from it (`specs/058` §24.14, E3-1 items 2 and 5).
+    pub(crate) span_plans: Mutex<HashMap<String, crate::plan::Plan>>,
     /// E4 item 17C's locks: every real start of a harness child goes through them.
     pub(crate) start_locks: crate::plan::StartLocks,
     /// Model calls spent on provisional decisions, by `<mission id>/<task id>` (`[optimistic] max_approver_calls`).
@@ -658,6 +662,9 @@ pub(crate) struct SpanCtx {
     pub(crate) investigate_in: Option<(String, PathBuf)>,
     /// This span's investigation copy, made at its first command. Dropping the span deletes it.
     pub(crate) investigation: Option<exec::InvestigationGuard>,
+    /// The span's one plan (`specs/058` §24.14, E3-1), built where the span started and checked there against what a dispatch judged
+    /// or carded. A launch and the API tool table are built from it alone. `None` for a resumed span: its launch builds one.
+    pub(crate) plan: Option<crate::plan::Plan>,
 }
 
 impl SpanCtx {
@@ -721,16 +728,124 @@ impl Engine {
         self.launch_plans.lock().unwrap().insert(readonly_key(mission, handoff_id), plan_hash);
     }
 
-    /// E3-1: at the child's own start, build its plan again from the manifest as it is now and the tier it starts at, and refuse on any
-    /// difference from the hash that was judged or carded. A child with no expected hash (not dispatched) is not checked here.
-    pub(crate) fn check_expected_plan(&self, mission: &str, handoff_id: &str, role: &str, start: delphi_core::provenance::Tier, manifest: &crate::workspace::AgentManifest) -> Result<(), EngineError> {
-        let Some(expected) = self.launch_plans.lock().unwrap().remove(&readonly_key(mission, handoff_id)) else { return Ok(()) };
-        let now = crate::plan::Plan::for_child(role, start, manifest).hash();
-        if now == expected {
-            return Ok(());
+    /// The bundle agent a span runs as, as its start loads it: one that cannot be loaded gets an agent with no tools, never the host role's.
+    pub(crate) fn bundle_of(&self, handoff: &HandoffEnvelope, role: &str) -> Option<crate::bundle_load::LoadedAgent> {
+        let t = handoff.bundle_agent.as_ref()?;
+        match crate::bundle_load::agent(&self.ws, t) {
+            Ok(a) if a.host_role == role => Some(a),
+            _ => Some(crate::bundle_load::LoadedAgent { id: t.clone(), host_role: role.to_string(), block: String::new(), allowed_tools: Some(Default::default()), unmapped: vec![] }),
         }
-        Err(EngineError::Invalid(format!("{} (judged {}, now {})", crate::plan::CHANGED_PREFIX, &expected[..12.min(expected.len())], &now[..12])))
     }
+
+    /// A span's context, as its start builds it.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn span_ctx(&self, m: &Arc<MissionState>, task_id: &str, span_id: &str, depth: u32, span: Span, handoff: &HandoffEnvelope, manifest: AgentManifest, bundle_agent: Option<crate::bundle_load::LoadedAgent>, history: &[Turn], tier: String, family: String, thinking: u32) -> SpanCtx {
+        let seat_readonly = self.readonly_handoffs.lock().unwrap().contains(&readonly_key(&m.id, &handoff.handoff_id));
+        SpanCtx { served_tier: Mutex::new(None), m: m.clone(), task_id: task_id.to_string(), span_id: span_id.to_string(), role: handoff.target_agent.clone(), guard: self.guard_for(&manifest), manifest, span: span.under(self.settings.taint_table), depth, tier, family, thinking, child_escalation: None, content_ref: None, last_key: Mutex::new(None), parked: Mutex::new(None), blocked_since: Mutex::new(None), avoid_families: handoff.routing_directive.avoid_families.clone(), said_homogeneous: Mutex::new(false), harness_tried: std::sync::atomic::AtomicBool::new(false), toolless: self.toolless.lock().unwrap().contains(&handoff.handoff_id), forge_read: self.forge_reads.lock().unwrap().get(&handoff.handoff_id).cloned(), forge: None, readonly: self.readonly_tasks.lock().unwrap().contains(&readonly_key(&m.id, task_id)) || seat_readonly, output_schema: self.schemas.lock().unwrap().get(&handoff.handoff_id).cloned(), json_retry: None, half_budget: false, bundle_agent, streak: Default::default(), lp: crate::loopctl::SpanLoop::from_history(history), seats: Default::default(), council_seat: false, task: handoff.task_text(), read_noted: false, investigate_in: None, investigation: None, plan: None }
+    }
+
+    /// The CLI's own tools a carrier could give this span: the ceiling of what a launch may hold natively. A Builder's is the standard set of
+    /// every carrier that runs one; a reader's is what its profile names, and a forge reader's is its read list.
+    fn native_envelope(&self, sc: &SpanCtx) -> Vec<String> {
+        let mut out: std::collections::BTreeSet<String> = std::collections::BTreeSet::new();
+        if self.grant.get().is_some() {
+            return vec![];
+        }
+        let cfg = self.cfg.get();
+        if !sc.toolless {
+            // `agy`'s own tools are whatever its gate lets through, read-only seat or not; the Claude CLI's are given only to a seat that acts.
+            out.extend(crate::bridge::agy_native_tools(&cfg.harness.get("agy").cloned().unwrap_or_default().native_tools));
+            if !sc.readonly {
+                out.extend(cfg.harness.get("claude").cloned().unwrap_or_default().native_tools);
+            }
+            if builds(&sc.manifest) {
+                out.extend(crate::harness::NATIVE_TOOL_NAMES.iter().map(|s| s.to_string()));
+                out.extend(crate::harness::COPILOT_ACP_BUILDER_TOOLS.iter().map(|s| s.to_string()));
+                out.extend(crate::harness::COPILOT_READ_TOOLS.iter().map(|s| s.to_string()));
+            }
+        }
+        // A forge reader's read list (a council seat is tool-less otherwise).
+        if sc.forge_read.is_some() {
+            for h in ["claude", "agy"] {
+                out.extend(crate::forge_tools::read_list(&self.settings.forge_tools, h));
+            }
+        }
+        out.into_iter().collect()
+    }
+
+    /// E3-1: the span's one plan, from its role's manifest, the Delphi tools its context is offered (`span_tool_defs`, the engine's own
+    /// table, for the API path and the bridge alike), the native tools a carrier could give it and the auto-approval its profile would
+    /// run it with. A connector is granted by exact identity and none is named here, so the carrier's strict configuration stays on.
+    pub(crate) async fn span_plan(&self, sc: &SpanCtx) -> Result<crate::plan::Plan, EngineError> {
+        use crate::plan::{id, kind, Inventory, Plan, Want};
+        let defs = self.span_tool_defs_in(sc, false).await?;
+        let native = self.native_envelope(sc);
+        // The connectors configured for this role, by exact identity.
+        let connectors: Vec<String> = if sc.readonly || self.grant.get().is_some() { vec![] } else { self.cfg.get().connectors.iter().filter(|(_, c)| c.roles.contains(&sc.role)).map(|(n, _)| n.clone()).collect() };
+        let mut want = Want::from_manifest(&sc.role, sc.span.ceiling(), &sc.manifest);
+        want.scope.workspace = self.ws.home.display().to_string();
+        want.scope.mission = sc.m.id.clone();
+        want.grants.extend(defs.iter().map(|d| id(kind::DELPHI, &d.name)));
+        want.grants.extend(native.iter().map(|n| id(kind::NATIVE, n)));
+        want.grants.extend(connectors.iter().map(|c| id(kind::CONNECTOR, c)));
+        let delegates = self.cfg.get().harness.get("claude").cloned().unwrap_or_default().approvals == delphi_adapter::config::ApprovalSource::Delegate;
+        if delegates && !builds(&sc.manifest) && !sc.readonly && !sc.toolless && self.grant.get().is_none() {
+            want.grants.push(id(kind::AUTO_APPROVE, "delegate"));
+        }
+        let mut inventory = Inventory::current().with_engine_tools(defs.iter().map(|d| d.name.as_str())).with_native_tools(native.iter().map(String::as_str));
+        for c in &connectors {
+            inventory = inventory.with_connector(c);
+        }
+        Ok(Plan::build(&inventory, want))
+    }
+
+    /// The plan of a child about to start, built exactly as its own start builds it: a context made from the handoff, the role's manifest
+    /// as it is now, and the tier it starts at. The dispatch that cards or judges it and the start that checks it both call this.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) async fn plan_of_child(&self, m: &Arc<MissionState>, task_id: &str, depth: u32, handoff: &HandoffEnvelope, manifest: &AgentManifest, bundle_agent: Option<crate::bundle_load::LoadedAgent>, start: delphi_core::provenance::Tier) -> Result<crate::plan::Plan, EngineError> {
+        let role = &handoff.target_agent;
+        let tier = handoff.routing_directive.model_tier.clone().unwrap_or_else(|| self.default_tier_of(role, manifest));
+        let family = handoff.routing_directive.model_family.clone().unwrap_or_else(|| self.cfg.get().family_for_role(role).to_string());
+        let mut sc = self.span_ctx(m, task_id, "span_plan", depth, Span::with_ceiling("span_plan", start), handoff, manifest.clone(), bundle_agent, &[], tier, family, manifest.thinking_budget());
+        // What the start narrows before it offers tools: a read-only span's manifest (`drive`), a Builder's worktree and an investigator's copy.
+        if sc.readonly {
+            sc.manifest.write = Vec::new();
+            sc.guard.write_globs = Vec::new();
+            sc.manifest.execute.retain(|e| e == "agent-dispatch" || e == "org-context");
+            if self.readonly_handoffs.lock().unwrap().contains(&readonly_key(&m.id, &handoff.handoff_id)) {
+                sc.manifest.execute.retain(|e| e == "org-context");
+            }
+        }
+        if let Some(stage) = &handoff.distill {
+            crate::distill::narrow(&mut sc, stage);
+        }
+        if self.grant.get().is_none() {
+            if sc.manifest.write.iter().any(|g| g.starts_with("@worktree/")) {
+                sc.guard.zones.worktree = Some(PathBuf::from("@worktree"));
+            }
+            if investigates(&sc.manifest) {
+                sc.investigate_in = self.project_for(handoff).ok();
+            }
+        }
+        self.span_plan(&sc).await
+    }
+
+    /// E3-1: at a span's start, build its plan, refuse on any difference from the hash a dispatch judged or carded, and keep the plan for
+    /// the launcher. A span with no expected hash (a task's root, a resume) still gets its plan, and nothing is compared.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) async fn settle_plan(&self, m: &Arc<MissionState>, task_id: &str, depth: u32, handoff: &HandoffEnvelope, manifest: &AgentManifest, bundle_agent: Option<crate::bundle_load::LoadedAgent>, start: delphi_core::provenance::Tier) -> Result<(), EngineError> {
+        let key = readonly_key(&m.id, &handoff.handoff_id);
+        let plan = self.plan_of_child(m, task_id, depth, handoff, manifest, bundle_agent, start).await?;
+        if let Some(expected) = self.launch_plans.lock().unwrap().remove(&key) {
+            let now = plan.hash();
+            if now != expected {
+                return Err(EngineError::Invalid(format!("{} (judged {}, now {})", crate::plan::CHANGED_PREFIX, &expected[..12.min(expected.len())], &now[..12])));
+            }
+        }
+        self.span_plans.lock().unwrap().insert(key, plan);
+        Ok(())
+    }
+
 }
 
 /// A help task's entry in `help_reading` or `help_excerpts`, removed when the task ends, is cancelled or fails, so nothing outlives it.
@@ -1291,17 +1406,19 @@ impl Engine {
             };
             let bundle_agent = bundle_agent.or_else(|| handoff.bundle_agent.as_ref().map(|t| crate::bundle_load::LoadedAgent { id: t.clone(), host_role: role.clone(), block: String::new(), allowed_tools: Some(Default::default()), unmapped: vec![] }));
             let manifest = self.ws.load_manifest(&role)?;
-            // E3-1: a dispatched child starts only if its plan, built again from the manifest as it is now and the tier it starts at, is the
-            // one that was judged or carded.
+            // E3-1: the span's one plan is built here, from the same function the dispatch that carded it used, before the span does anything.
+            // A child whose plan is not the one that was judged or carded starts nothing; the plan is then carried to the launcher.
             if fresh {
-                self.check_expected_plan(&m.id, &handoff.handoff_id, &role, span.ceiling(), &manifest)?;
+                self.settle_plan(m, task_id, depth, &handoff, &manifest, bundle_agent.clone(), span.ceiling()).await?;
             }
             let snapshot = self.ws.load_snapshot(&role)?;
             let tier = handoff.routing_directive.model_tier.clone().unwrap_or_else(|| self.default_tier_of(&role, &manifest));
             let family = handoff.routing_directive.model_family.clone().unwrap_or_else(|| self.cfg.get().family_for_role(&role).to_string());
             let thinking = handoff.routing_directive.thinking_budget_tokens.unwrap_or_else(|| manifest.thinking_budget());
             let seat_readonly = self.readonly_handoffs.lock().unwrap().contains(&readonly_key(&m.id, &handoff.handoff_id));
-            let mut sc = SpanCtx { served_tier: Mutex::new(None), m: m.clone(), task_id: task_id.to_string(), span_id: span_id.clone(), role: role.clone(), guard: self.guard_for(&manifest), manifest, span: span.under(self.settings.taint_table), depth, tier, family, thinking, child_escalation: None, content_ref: None, last_key: Mutex::new(None), parked: Mutex::new(None), blocked_since: Mutex::new(None), avoid_families: handoff.routing_directive.avoid_families.clone(), said_homogeneous: Mutex::new(false), harness_tried: std::sync::atomic::AtomicBool::new(false), toolless: self.toolless.lock().unwrap().contains(&handoff.handoff_id), forge_read: self.forge_reads.lock().unwrap().get(&handoff.handoff_id).cloned(), forge: None, readonly: self.readonly_tasks.lock().unwrap().contains(&readonly_key(&m.id, task_id)) || seat_readonly, output_schema: self.schemas.lock().unwrap().get(&handoff.handoff_id).cloned(), json_retry: None, half_budget: false, bundle_agent, streak: Default::default(), lp: crate::loopctl::SpanLoop::from_history(&history), seats: Default::default(), council_seat: false, task: handoff.task_text(), read_noted: false, investigate_in: None, investigation: None };
+            let mut sc = self.span_ctx(m, task_id, &span_id, depth, span, &handoff, manifest, bundle_agent, &history, tier, family, thinking);
+            // The plan this span's start built and checked (a resumed span has none: its launch builds one).
+            sc.plan = self.span_plans.lock().unwrap().remove(&readonly_key(&m.id, &handoff.handoff_id));
 
             // A resumed bundle agent keeps the name its start event recorded.
             if !fresh {
@@ -1583,8 +1700,11 @@ impl Engine {
                 reminder: Some(delphi_adapter::ipr::STANDING_LIMITS.to_string()),
                 nonce,
             };
-            let defs = self.span_tool_defs(&sc).await?;
-
+            // The API tool table is the plan's: a tool the plan does not name is not offered (E3-1 item 5).
+            let defs = match &sc.plan {
+                Some(p) => p.launch(&p.hash()).map_err(|e| EngineError::Invalid(e.to_string()))?.defs(self.span_tool_defs(&sc).await?),
+                None => self.span_tool_defs(&sc).await?,
+            };
             let mut turns = history.iter().filter(|t| t.role == delphi_adapter::blocks::Role::Assistant).count() as u32;
             // A family whose first allowed endpoint is a harness runs the whole span in the subscription CLI
             // (`harness_run.rs`). If that cannot be done without repeating a side effect, the same span is
@@ -2624,6 +2744,13 @@ impl Engine {
     }
 
     pub(crate) async fn span_tool_defs(&self, sc: &SpanCtx) -> Result<Vec<ToolDef>, EngineError> {
+        self.span_tool_defs_in(sc, true).await
+    }
+
+    /// `span_tool_defs`, with or without the connectors' own tools. A plan is built without them (listing a connector reaches out, and a
+    /// connector's tools change as it is listed): it names each configured connector by identity instead, and a launch offers a
+    /// connector's tools only when the plan names that connector.
+    pub(crate) async fn span_tool_defs_in(&self, sc: &SpanCtx, connectors: bool) -> Result<Vec<ToolDef>, EngineError> {
         // Spec 092 TA-5: in a run that holds a grant no seat is offered a tool that writes files (composition: a payload written by an
         // Amber tool and then run by the authorized command).
         let granted = self.grant.get().is_some();
@@ -2675,7 +2802,7 @@ impl Engine {
         if self.offers_strategy_trace(sc) {
             defs.push(crate::strategy_trace::def());
         }
-        if !sc.readonly && !granted {
+        if connectors && !sc.readonly && !granted {
             defs.extend(self.connector_defs(sc).await?);
         }
         // A bundle agent's `tools` list only removes: what the host role lacks is not in `defs`, and what the list lacks goes.
@@ -3639,23 +3766,13 @@ impl Engine {
         if sc.depth + 1 > self.settings.max_dispatch_depth {
             return Ok((tool_result_error(format!("dispatch depth limit ({}) reached", self.settings.max_dispatch_depth)), None));
         }
-        // The taint-gated action table: a span at L1 or below needs a Red approval to dispatch (the child
-        // would inherit its taint); anything else dispatches freely.
-        // E3-1: the child's exact plan, at the tier it will start at (a child starts at its parent's ceiling). The card names its hash, and
-        // the child's own start refuses on any difference.
-        let child_manifest = self.ws.load_manifest(role)?;
-        let child_plan = crate::plan::Plan::for_child(role, sc.span.child("plan").ceiling(), &child_manifest);
-        match sc.span.gate(Action::DispatchAgent) {
-            Gate::Allow => {}
-            Gate::Deny => return Ok((tool_result_error("dispatch is not allowed from a span at this taint level"), None)),
-            Gate::Red => {
-                let payload = json!({"tool": "dispatch_agent", "role": role, "objective": objective, "ceiling": sc.span.ceiling().as_str(), "plan_hash": child_plan.hash(), "grant_set_hash": child_plan.grant_set_hash(), "start_tier": child_plan.start_tier().as_str()});
-                let summary = format!("dispatch `{}` from a span tainted at {} (the child inherits the taint)", role, sc.span.ceiling());
-                if let Some(denied) = self.ask(sc, ApprovalTier::Red, "dispatch_agent", "dispatch_agent", &summary, &payload).await? {
-                    return Ok((denied, None));
-                }
-            }
+        // The taint-gated action table still denies outright. The card is `decide`'s (E3-1): a span below the acting threshold
+        // dispatches without one only when the child's exact plan is wholly on the closed list, and is carded otherwise, whatever the
+        // legacy table says. A span at or above the threshold dispatches freely, as before.
+        if sc.span.gate(Action::DispatchAgent) == Gate::Deny {
+            return Ok((tool_result_error("dispatch is not allowed from a span at this taint level"), None));
         }
+        let child_manifest = self.ws.load_manifest(role)?;
         let pointers: Vec<ContextPointer> = args["pointers"].as_array().map(|a| a.iter().filter_map(|p| Some(ContextPointer { uri: p["uri"].as_str()?.to_string(), heading: String::new(), blake3: String::new(), reason: p["reason"].as_str()?.to_string() })).collect()).unwrap_or_default();
         let mut child = HandoffEnvelope::root(&sc.m.id, &sc.task_id, role, objective, pointers);
         child.handoff_id = format!("ho_{}_{}", sc.span_id, call_id);
@@ -3689,6 +3806,16 @@ impl Engine {
         }
         if let Err(e) = child.validate() {
             return Ok((tool_result_error(format!("invalid handoff: {}", e)), None));
+        }
+        let start = sc.span.child("plan").ceiling();
+        let bundle = self.bundle_of(&child, role);
+        let child_plan = self.plan_of_child(&sc.m.clone(), &sc.task_id.clone(), sc.depth + 1, &child, &child_manifest, bundle, start).await?;
+        if sc.span.ceiling() < crate::session::ACTING_THRESHOLD && matches!(crate::plan::decide(&child_plan, None), crate::plan::Decision::Card { .. }) {
+            let payload = json!({"tool": "dispatch_agent", "role": role, "objective": objective, "ceiling": sc.span.ceiling().as_str(), "plan_hash": child_plan.hash(), "grant_set_hash": child_plan.grant_set_hash(), "start_tier": child_plan.start_tier().as_str()});
+            let summary = format!("dispatch `{}` from a span at {} (below the acting threshold; the child inherits the taint)", role, sc.span.ceiling());
+            if let Some(denied) = self.ask(sc, ApprovalTier::Red, "dispatch_agent", "dispatch_agent", &summary, &payload).await? {
+                return Ok((denied, None));
+            }
         }
         self.introduce_agent(role);
         if let Some(ref b) = bundle_agent {
@@ -3729,7 +3856,10 @@ impl Engine {
                 let mut retry_parent = sc.span.clone();
                 retry_parent.observe_input_from(out.ceiling, &format!("the first attempt of the dispatched {role}"));
                 // The retry starts lower, so it is a different plan: its own hash, judged on its own tier.
-                self.expect_plan(&sc.m.id, &retry_child.handoff_id, crate::plan::Plan::for_child(role, retry_parent.child("plan").ceiling(), &child_manifest).hash());
+                let retry_start = retry_parent.child("plan").ceiling();
+                let retry_bundle = self.bundle_of(&retry_child, role);
+                let retry_plan = self.plan_of_child(&sc.m.clone(), &sc.task_id.clone(), sc.depth + 1, &retry_child, &child_manifest, retry_bundle, retry_start).await?;
+                self.expect_plan(&sc.m.id, &retry_child.handoff_id, retry_plan.hash());
                 out = match self.run_span(&sc.m.clone(), &sc.task_id.clone(), retry_child, Some(retry_parent), sc.depth + 1).await {
                     Err(EngineError::Invalid(e)) if e.starts_with(crate::plan::CHANGED_PREFIX) => return Ok((tool_result_error(e), None)),
                     r => r?,
@@ -5580,6 +5710,66 @@ mod tests {
         assert_eq!(events_of(&f, "dag.node.added").len(), 1, "the architect never started");
     }
 
+    /// E3-1 (review): the card and the launch are one plan. `settle_plan` is the start's check: an equal hash passes and the plan is kept
+    /// for the launcher; a changed manifest, a different tier or a hash for another plan is refused with the changed-plan error.
+    #[tokio::test]
+    async fn spec_058_e3_s1_check_expected_plan_accepts_the_same_plan_and_refuses_a_changed_one() {
+        let f = setup(vec![], 5.0, |_| {});
+        let tier = delphi_core::provenance::Tier::L3;
+        let handoff = HandoffEnvelope::root(&f.m.id, "t1", "architect", "Draft", vec![]);
+        let manifest = f.engine.ws.load_manifest("architect").unwrap();
+        let plan = f.engine.plan_of_child(&f.m, "t1", 1, &handoff, &manifest, None, tier).await.unwrap();
+        assert_eq!(plan.hash(), f.engine.plan_of_child(&f.m, "t1", 1, &handoff, &manifest, None, tier).await.unwrap().hash(), "the same inputs are the same plan");
+        let key = readonly_key(&f.m.id, &handoff.handoff_id);
+        f.engine.expect_plan(&f.m.id, &handoff.handoff_id, plan.hash());
+        f.engine.settle_plan(&f.m, "t1", 1, &handoff, &manifest, None, tier).await.unwrap();
+        assert_eq!(f.engine.span_plans.lock().unwrap().get(&key).map(|p| p.hash()), Some(plan.hash()), "the checked plan is the one carried to the launcher");
+        assert!(f.engine.launch_plans.lock().unwrap().is_empty(), "the expectation is consumed");
+        let refused = |r: Result<(), EngineError>| matches!(r, Err(EngineError::Invalid(e)) if e.starts_with(crate::plan::CHANGED_PREFIX));
+        // A different start tier.
+        f.engine.expect_plan(&f.m.id, &handoff.handoff_id, plan.hash());
+        assert!(refused(f.engine.settle_plan(&f.m, "t1", 1, &handoff, &manifest, None, delphi_core::provenance::Tier::L0).await));
+        // A manifest that changed after the card.
+        let mut wider = manifest.clone();
+        wider.execute.push("repo-mapper".into());
+        f.engine.expect_plan(&f.m.id, &handoff.handoff_id, plan.hash());
+        assert!(refused(f.engine.settle_plan(&f.m, "t1", 1, &handoff, &wider, None, tier).await));
+        // A hash that names some other plan.
+        f.engine.expect_plan(&f.m.id, &handoff.handoff_id, "0".repeat(64));
+        assert!(refused(f.engine.settle_plan(&f.m, "t1", 1, &handoff, &manifest, None, tier).await));
+    }
+
+    /// A start with a hash that does not match its plan starts nothing: no span is opened and no model is called.
+    #[tokio::test]
+    async fn spec_058_e3_s1_a_span_whose_plan_differs_from_the_carded_hash_is_refused_before_it_starts() {
+        let f = setup(vec![Step::text("never")], 5.0, |_| {});
+        let handoff = HandoffEnvelope::root(&f.m.id, "t1", "architect", "Draft", vec![]);
+        f.engine.expect_plan(&f.m.id, &handoff.handoff_id, "f".repeat(64));
+        let r = f.engine.run_span(&f.m, "t1", handoff, Some(Span::with_ceiling("sp_parent", delphi_core::provenance::Tier::L3)), 1).await;
+        assert!(matches!(r, Err(EngineError::Invalid(e)) if e.starts_with(crate::plan::CHANGED_PREFIX)));
+        assert!(events_of(&f, "dag.node.added").is_empty() && f.model.requests().is_empty());
+    }
+
+    /// E3-1 (review): `decide` is the authority on the dispatch path, over the plan the launch really holds. A role whose scope acts is
+    /// always carded. A reader is carded too when its launch holds a grant off the closed list (the web tools and the auto-approval the
+    /// carrier gives it): that is the cost of binding the card to the launch, and is a question for the spec.
+    #[tokio::test]
+    async fn spec_058_e3_s1_decide_cards_every_acting_role_and_a_reader_only_for_a_grant_its_launch_really_holds() {
+        let f = setup(vec![], 5.0, |_| {});
+        for role in crate::frontmatter::ROLES {
+            let Ok(manifest) = f.engine.ws.load_manifest(role) else { continue };
+            let handoff = HandoffEnvelope::root(&f.m.id, "t1", role, "Do it", vec![]);
+            let plan = f.engine.plan_of_child(&f.m, "t1", 1, &handoff, &manifest, None, delphi_core::provenance::Tier::L0).await.unwrap();
+            let acts = crate::talk_only::scope_of(&manifest) == crate::talk_only::Scope::Acts;
+            let carded = matches!(crate::plan::decide(&plan, None), crate::plan::Decision::Card { .. });
+            assert!(carded || !acts, "{role} acts and is never cardless");
+            if !acts && carded {
+                let g = plan.grants();
+                assert!(g.iter().any(|x| x.starts_with("native:Web") || x.starts_with("native:search_web") || x.starts_with("auto_approve:") || x.starts_with("exec:")), "{role} is carded for a reason on the list: {g:?}");
+            }
+        }
+    }
+
     /// A task from the operator, as a console message makes one, whose first model turn calls `change_setting`.
     async fn ask_for_a_setting(steps: Vec<Step>, prompt: &'static str) -> Fx {
         let f = setup(steps, 5.0, |_| {});
@@ -5724,9 +5914,14 @@ mod tests {
             |_| {},
         );
         assert_eq!(f.engine.settings.taint_table, delphi_core::provenance::TaintTable::WhatLeaves);
-        let out = f.engine.run_task(&f.m, "orchestrator", "Look at vendor").await.unwrap();
+        // E3-1: the legacy table allows this dispatch, but `decide` is the authority: the child's exact plan is off the closed list, and the
+        // span is below the acting threshold, so the dispatch is a card that names the plan's hash. On the yes the child starts at L0.
+        let task = { let (e, m) = (f.engine.clone(), f.m.clone()); tokio::spawn(async move { e.run_task(&m, "orchestrator", "Look at vendor").await }) };
+        let card = crate::testkit::pending_card_where(&f, |c| c.tool == "dispatch_agent").await.expect("a card for the dispatch");
+        assert!(card.payload["plan_hash"].as_str().is_some_and(|h| h.len() == 64) && card.payload["start_tier"] == "L0", "{}", card.payload);
+        f.engine.broker.resolve(&card.approval_id, &card.payload_blake3, Answer::Allow, "console-1").unwrap();
+        let out = task.await.unwrap().unwrap();
         assert_eq!(out.status, Status::Done);
-        assert!(events_of(&f, "approval.requested").is_empty(), "no card for the dispatch");
         let child = events_of(&f, "dag.node.added").into_iter().find(|e| e.payload["role"] == "architect").expect("a child span");
         assert_eq!(child.payload["ceiling"], "L0", "the child starts at the parent's taint");
     }
@@ -7245,9 +7440,12 @@ mod tests {
             5.0,
             what_leaves,
         );
-        let out = f.engine.run_task(&f.m, "orchestrator", "Plan from the vendored file").await.unwrap();
+        let task = { let (e, m) = (f.engine.clone(), f.m.clone()); tokio::spawn(async move { e.run_task(&m, "orchestrator", "Plan from the vendored file").await }) };
+        let card = crate::testkit::pending_card_where(&f, |c| c.tool == "dispatch_agent").await.expect("E3-1: the dispatch is carded by `decide`");
+        f.engine.broker.resolve(&card.approval_id, &card.payload_blake3, Answer::Allow, "console-1").unwrap();
+        let out = task.await.unwrap().unwrap();
         assert_eq!((out.status, out.text.as_str()), (Status::Done, "parent done"));
-        assert!(events_of(&f, "approval.requested").is_empty(), "no card: not the dispatch, not the Markdown write");
+        assert_eq!(events_of(&f, "approval.requested").len(), 1, "one card, for the dispatch: not the Markdown write");
         let child = events_of(&f, "dag.node.added").into_iter().find(|e| e.payload["role"] == "architect").unwrap();
         assert_eq!(child.payload["ceiling"], "L0", "the child starts at the parent's taint");
         let stamp = events_of(&f, "provenance.stamp").into_iter().find(|e| e.payload["path"] == "missions/m1/specs/plan.md").expect("written");

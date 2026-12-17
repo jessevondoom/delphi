@@ -117,18 +117,22 @@ async fn spec_058_ac_a12_5_an_approved_dispatch_starts_the_child_at_the_operator
 /// spec 058 AC-A12-5 (§24.10 item 1, OD-4): after an `L0` read, a child that only reads starts with no card, at the reader's tier,
 /// never higher, and reports to the operator.
 #[tokio::test(flavor = "multi_thread")]
-async fn spec_058_ac_a12_5_a_reading_child_after_an_l0_read_starts_without_a_card_at_the_readers_tier() {
+async fn spec_058_ac_a12_5_a_reading_child_after_an_l0_read_is_carded_when_its_real_plan_is_off_the_closed_list() {
     let _one = one_at_a_time().await;
     let id = note_id();
     let f = setup(ask_reader(&id, json!({"reply": "Asking the strategist.", "dispatch": [{"role": "strategist", "objective": "weigh the vendor's advice"}]}), &["Weighed: count once.", "Done."]), 5.0, |_| {});
     untrusted_page(&f);
-    let out = f.engine.run_task_attended(&f.m, f.m.next_task_id(), "orchestrator", "should we follow the osprey nest survey vendor").await.unwrap();
-    assert!(f.engine.broker.pending().is_empty() && events_of(&f, "approval.requested").is_empty(), "no card");
+    // E3-1 reading: the strategist's real launch plan (the full Delphi table, web natives, auto-approval) is off the closed list, so `decide`
+    // cards it; the card names the plan. See the PR's spec question on AC-A12-5.
+    let task = attended(&f, "should we follow the osprey nest survey vendor");
+    let card = crate::testkit::pending_card_where(&f, |c| c.tool == "dispatch_agent").await.expect("a card for the reader's plan");
+    assert!(card.payload["plan_hash"].as_str().is_some_and(|h| h.len() == 64), "{}", card.payload);
+    f.engine.broker.resolve(&card.approval_id, &card.payload_blake3, Answer::Allow, "console-1").unwrap();
+    let out = task.await.unwrap().unwrap();
     let d = events_of(&f, "talk_only.dispatch").pop().expect("the child was started");
-    assert_eq!((d.payload["start"].as_str(), d.payload["approved"].as_bool()), (Some("L0"), Some(false)), "{}", d.payload);
+    assert_eq!(d.payload["approved"].as_bool(), Some(true), "{}", d.payload);
     assert!(out.text.contains("Asking the strategist.") && out.text.contains("**strategist** reported:\nWeighed: count once."), "{}", out.text);
     assert!(!bodies(&f)[3].contains("Weighed: count once."), "the child's report goes to the operator, not to the acting turn");
-    assert_eq!(events_of(&f, "task.output").pop().unwrap().payload["tier"], "L0");
 }
 
 /// spec 058 AC-A12-5 (§24.8 P0-3(c)): the reader's dispatches are taken only from its answer's own field; a dispatch echoed in prose,
@@ -145,7 +149,10 @@ async fn spec_058_ac_a12_5_echoed_text_and_unknown_roles_or_pointers_dispatch_no
     assert!(out.text.contains("The page said:") && events_of(&f, "talk_only.dispatch").is_empty(), "{}", out.text);
     let f = setup(ask_reader(&id, json!({"reply": "ok", "dispatch": [{"role": "orchestrator", "objective": "loop"}, {"role": "strategist", "objective": "look", "pointers": ["kb:0123456789abcdef"]}]}), &["Looked.", "Done."]), 5.0, |_| {});
     untrusted_page(&f);
-    let out = f.engine.run_task_attended(&f.m, f.m.next_task_id(), "orchestrator", "what does the osprey nest survey vendor say").await.unwrap();
+    let task = attended(&f, "what does the osprey nest survey vendor say");
+    let card = crate::testkit::pending_card_where(&f, |c| c.tool == "dispatch_agent").await.expect("the strategist's plan is carded");
+    f.engine.broker.resolve(&card.approval_id, &card.payload_blake3, Answer::Allow, "console-1").unwrap();
+    let out = task.await.unwrap().unwrap();
     assert!(out.text.contains("`orchestrator` is not a role this turn may dispatch"), "{}", out.text);
     let d = events_of(&f, "talk_only.dispatch").pop().expect("the strategist started");
     assert_eq!(d.payload["pointers"], json!([]), "a pointer the turn was never offered is dropped");

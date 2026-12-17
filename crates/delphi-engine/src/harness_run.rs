@@ -972,12 +972,13 @@ impl Engine {
                 return Ok(Err(HarnessErr::retry(format!("a run with an operator authorization cannot use the {} seat: {}", cli.program(), why))));
             }
         }
-        // Spec 058 §24.14 (E3-1): the one plan of this launch, built once from everything the carrier would expose: Delphi's bridge tools, the
-        // CLI's own tools (which for a Builder are its whole standard set, and for `agy` what its gate lets through) and the account's
-        // connectors. The carrier's flags, hook policy and connector set are then built from the plan's grants alone (allowlist form), and a
-        // carrier that cannot be held to them is not started. `decide` is recorded here; the card for this path is a later slice's.
+        // Spec 058 §24.14 (E3-1): the launch is held to the span's one plan: the one its start built and checked against the hash a card or
+        // a judgment named (`settle_plan`), or, for a resumed span, one built now by the same function. That plan is the ceiling: the
+        // carrier's own wants (Delphi's bridge tools, the CLI's own tools, auto-approval) are intersected with it, never added to it, and
+        // a carrier that would expose anything the plan does not grant is not started. Every flag below comes from the plan's grants.
+        // Account connectors cannot be named by identity to a CLI kept on `--strict-mcp-config`, so none is loaded.
         let (plan, plan_hash) = {
-            use crate::plan::{decide, id, kind, Inventory, Plan, Want};
+            use crate::plan::decide;
             let carrier_native: Vec<String> = match (cli, tools) {
                 (Cli::Claude, Tools::Standard) => crate::harness::NATIVE_TOOL_NAMES.iter().map(|s| s.to_string()).collect(),
                 (Cli::Claude, _) => lp.native_tools.clone(),
@@ -989,38 +990,33 @@ impl Engine {
                 }
                 _ => vec![],
             };
-            let inventory = Inventory::current().with_engine_tools(bridge_defs.iter().map(|d| d.name.as_str())).with_native_tools(carrier_native.iter().map(String::as_str));
-            let mut want = Want::new(&sc.role, sc.span.ceiling());
-            want.scope.workspace = self.ws.home.display().to_string();
-            want.scope.mission = sc.m.id.clone();
-            want.grants.extend(bridge_defs.iter().map(|d| id(kind::DELPHI, &d.name)));
-            want.grants.extend(carrier_native.iter().map(|n| id(kind::NATIVE, n)));
-            if lp.claudeai_connectors {
-                want.grants.push(id(kind::CONNECTOR, "claudeai"));
-            }
-            if lp.auto_approve {
-                want.grants.push(id(kind::AUTO_APPROVE, "delegate"));
-            }
-            let plan = Plan::build(&inventory, want);
+            let plan = match sc.plan.clone() {
+                Some(p) => p,
+                None => self.span_plan(sc).await.map_err(|e| EngineError::Invalid(e.to_string()))?,
+            };
             let decision = decide(&plan, None);
             let plan_hash = plan.hash();
             let launch = match plan.launch(&plan_hash) {
                 Ok(l) => l,
                 Err(e) => return Ok(Err(HarnessErr::retry(e.to_string()))),
             };
-            // Every flag below comes from the launch, not from the profile or the carrier's own list.
+            let before = bridge_defs.len();
             bridge_defs = launch.defs(std::mem::take(&mut bridge_defs));
+            let dropped = before - bridge_defs.len();
             lp.native_tools = launch.native_tools(&carrier_native).into_iter().filter(|_| cli == Cli::Claude).collect();
             lp.native_allowlist = cli == Cli::Claude && tools == Tools::Standard;
-            lp.claudeai_connectors = !launch.strict_mcp();
-            lp.auto_approve = launch.auto_approve();
+            // Strict MCP config stays on; the plan's connectors are exact identities, and the carrier can enable none of them.
+            lp.claudeai_connectors = false;
+            lp.auto_approve = lp.auto_approve && launch.auto_approve();
             agy_native = if cli == Cli::Agy { launch.native_tools(&carrier_native) } else { vec![] };
             let extra = launch.extra_native(&carrier_native);
-            if !extra.is_empty() || (lp.claudeai_connectors && cli != Cli::Claude) {
-                return Ok(Err(HarnessErr::retry(crate::plan::LaunchError::Unenforceable(format!("the carrier would expose {extra:?} beyond the plan")).to_string())));
+            if !extra.is_empty() || launch.allows_connector("claudeai") {
+                return Ok(Err(HarnessErr::retry(crate::plan::LaunchError::Unenforceable(format!("the carrier would expose {extra:?} and connectors {:?} beyond what it can enforce", launch.connectors())).to_string())));
             }
             let mut summary = plan.summary();
             summary["decision"] = json!(decision.as_str());
+            summary["connectors_withheld"] = json!(connectors);
+            summary["tools_outside_plan"] = json!(dropped);
             sc.m.append(sc.ev("span.plan", summary)).await?;
             (plan, plan_hash)
         };
@@ -1182,7 +1178,7 @@ impl Engine {
         let begun_log = sc.m.clone();
         let mut session = match self
             .start_locks
-            .begin(&plan, &plan_hash, |_| async move { begun_log.append(begun_ev).await.map(|_| ()).map_err(|e| e.to_string()) }, |_| async { Session::start(&launch).await })
+            .begin(&format!("{}/{}", sc.m.id, sc.span_id), &plan, &plan_hash, |_| async move { begun_log.append(begun_ev).await.map(|_| ()).map_err(|e| e.to_string()) }, |_| async { Session::start(&launch).await })
             .await
         {
             Ok(Ok(s)) => s,
@@ -4699,10 +4695,10 @@ open(sys.argv[1], "w").write(json.dumps(out))
         let args: Vec<&str> = argv.lines().collect();
         let after = |flag: &str| args[args.iter().position(|a| *a == flag).unwrap() + 1];
         assert_eq!((after("--permission-mode"), after("--tools")), ("auto", "WebSearch,WebFetch"));
-        assert!(!args.contains(&"--strict-mcp-config"), "the account's own connectors load by default");
+        assert!(args.contains(&"--strict-mcp-config"), "E3-1: the CLI stays on its strict MCP config; the account's own connectors cannot be named to it by identity, so none loads");
         assert!(after("--mcp-config").ends_with("mcp.json"), "and so does Delphi's bridge");
         let started = &events_of(&f, "harness.started")[0].payload;
-        assert_eq!((started["approvals"].as_str(), started["tools"].as_str(), started["native_tools"].clone(), started["claudeai_connectors"].clone()), (Some("delegate"), Some("native"), json!(["WebSearch", "WebFetch"]), json!(true)));
+        assert_eq!((started["approvals"].as_str(), started["tools"].as_str(), started["native_tools"].clone(), started["claudeai_connectors"].clone()), (Some("delegate"), Some("native"), json!(["WebSearch", "WebFetch"]), json!(false)));
         assert!(argv.contains("Your own built-in tools: WebSearch, WebFetch"), "{}", argv);
     }
 
@@ -5092,7 +5088,7 @@ echo "$answer" > '{answer_file}'
         assert!(fs::read_to_string(&answer).unwrap().contains("\"behavior\":\"allow\""));
         let taint = events_of(&f, "span.taint");
         assert!(taint.iter().any(|e| e.payload["cause"] == "mcp__claude_ai_Slack__slack_search" && e.payload["ceiling"] == "L0"), "{:?}", taint.iter().map(|e| e.payload.clone()).collect::<Vec<_>>());
-        assert_eq!(events_of(&f, "harness.started")[0].payload["claudeai_connectors"], true);
+        assert_eq!(events_of(&f, "harness.started")[0].payload["claudeai_connectors"], false, "E3-1: strict MCP config stays on, so the account's connectors are withheld whatever the profile says");
         // Enabled but not listed: it may write, so it is a Red card.
         let scripts = tempfile::tempdir().unwrap();
         let (body, answer) = ask_cli(scripts.path(), "mcp__claude_ai_Slack__slack_send_message", r#"{"text":"hi"}"#, r#"{"name":"delphi","status":"connected"}"#);

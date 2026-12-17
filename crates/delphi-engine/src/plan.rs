@@ -410,12 +410,6 @@ impl Plan {
         p
     }
 
-    /// The child's plan as a dispatch builds it: its role's manifest grants, at the tier it will start at. Both dispatch paths and
-    /// the span's own start build it this way, so the hash a card names is the hash the start checks.
-    pub fn for_child(role: &str, start: Tier, manifest: &AgentManifest) -> Plan {
-        Plan::build(&Inventory::current(), Want::from_manifest(role, start, manifest))
-    }
-
     pub fn role(&self) -> &str {
         &self.role
     }
@@ -542,9 +536,10 @@ impl Launch {
         carrier_list.iter().filter(|t| self.native.contains(t.as_str())).cloned().collect()
     }
 
-    /// The Delphi tools offered: only the plan's. A tool registered after evaluation is not in the plan, so it is not offered.
+    /// The Delphi tools offered: only the plan's, and the tools of a connector the plan names (`<connector>__<tool>`). A tool registered
+    /// after evaluation is not in the plan, so it is not offered.
     pub fn defs(&self, offered: Vec<ToolDef>) -> Vec<ToolDef> {
-        offered.into_iter().filter(|d| self.delphi.contains(&d.name)).collect()
+        offered.into_iter().filter(|d| self.delphi.contains(&d.name) || d.name.split_once("__").is_some_and(|(c, _)| self.connectors.contains(c))).collect()
     }
 
     /// Does the plan name this Delphi tool? A call to any other is refused by name.
@@ -557,9 +552,15 @@ impl Launch {
         self.connectors.contains(name)
     }
 
-    /// `--strict-mcp-config` is passed unless the plan names the account's connectors: nothing outside the plan loads.
+    /// `--strict-mcp-config` is always passed: only the servers the launch itself names load, never the account's own. A connector is
+    /// granted by its exact identity (`connector:<server>`), and a carrier that cannot load just that server is refused (`connectors`).
     pub fn strict_mcp(&self) -> bool {
-        !self.allows_connector("claudeai")
+        true
+    }
+
+    /// The exact connector identities the plan names, sorted. A carrier that cannot enable exactly these is not started.
+    pub fn connectors(&self) -> Vec<String> {
+        self.connectors.iter().cloned().collect()
     }
 
     /// Does the plan hold auto-approval? A carrier started with automatic approval without it is refused.
@@ -714,23 +715,41 @@ impl std::fmt::Display for StartError {
 #[derive(Debug, Default)]
 pub struct StartLocks {
     trust: tokio::sync::RwLock<()>,
-    span: tokio::sync::Mutex<()>,
+    /// One lock per span, so two spans start side by side and only a start of the same span waits.
+    spans: Mutex<HashMap<String, std::sync::Arc<tokio::sync::Mutex<()>>>>,
 }
 
 impl StartLocks {
     /// The start, as one critical section: take the trust lock shared, take the span lock, validate `trust_deps`, write `begun` with
     /// the plan hash, then spawn. `begun` failing, or `trust_deps` failing validation, spawns nothing.
-    pub async fn begin<R, Fut, SFut>(&self, plan: &Plan, evaluated: &str, begun: impl FnOnce(String) -> Fut, spawn: impl FnOnce(Launch) -> SFut) -> Result<R, StartError>
+    pub async fn begin<R, Fut, SFut>(&self, span_key: &str, plan: &Plan, evaluated: &str, begun: impl FnOnce(String) -> Fut, spawn: impl FnOnce(Launch) -> SFut) -> Result<R, StartError>
     where
         Fut: std::future::Future<Output = Result<(), String>>,
         SFut: std::future::Future<Output = R>,
     {
-        let _trust = self.trust.read().await;
-        let _span = self.span.lock().await;
+        let lock = self.spans.lock().unwrap().entry(span_key.to_string()).or_default().clone();
+        let out = {
+            let _trust = self.trust.read().await;
+            let _span = lock.lock().await;
+            self.start_inner(plan, evaluated, begun, spawn).await
+            // Both locks drop here: the child is spawned (`spawn` is awaited), and nothing that follows (a connector settle, the first
+            // turn) is held under them.
+        };
+        let mut spans = self.spans.lock().unwrap();
+        if std::sync::Arc::strong_count(&lock) == 2 {
+            spans.remove(span_key);
+        }
+        out
+    }
+
+    async fn start_inner<R, Fut, SFut>(&self, plan: &Plan, evaluated: &str, begun: impl FnOnce(String) -> Fut, spawn: impl FnOnce(Launch) -> SFut) -> Result<R, StartError>
+    where
+        Fut: std::future::Future<Output = Result<(), String>>,
+        SFut: std::future::Future<Output = R>,
+    {
         plan.trust_deps.validate().map_err(StartError::TrustDeps)?;
         let launch = plan.launch(evaluated).map_err(StartError::Launch)?;
         begun(launch.plan_hash.clone()).await.map_err(StartError::Record)?;
-        // Both locks are held until the child has started (`spawn` is awaited), not only until it is called.
         Ok(spawn(launch).await)
     }
 
@@ -956,6 +975,7 @@ mod tests {
         let (o1, o2) = (order.clone(), order.clone());
         let r = locks
             .begin(
+                "sp_1",
                 &p,
                 &p.hash(),
                 |h| async move {
@@ -974,17 +994,40 @@ mod tests {
         // A hash that changed, a record that failed, and trust_deps that are not valid each spawn nothing.
         let spawned = std::sync::atomic::AtomicBool::new(false);
         let go = |_: Launch| async { spawned.store(true, std::sync::atomic::Ordering::SeqCst) };
-        assert!(matches!(locks.begin(&p, "stale", |_| async { Ok(()) }, go).await, Err(StartError::Launch(_))));
-        assert!(matches!(locks.begin(&p, &p.hash(), |_| async { Err("log down".to_string()) }, go).await, Err(StartError::Record(_))));
+        assert!(matches!(locks.begin("sp_1", &p, "stale", |_| async { Ok(()) }, go).await, Err(StartError::Launch(_))));
+        assert!(matches!(locks.begin("sp_1", &p, &p.hash(), |_| async { Err("log down".to_string()) }, go).await, Err(StartError::Record(_))));
         let mut bad = p.clone();
         bad.trust_deps.principal_items = vec!["x".into(), "x".into()];
-        assert!(matches!(locks.begin(&bad, &bad.hash(), |_| async { Ok(()) }, go).await, Err(StartError::TrustDeps(_))));
+        assert!(matches!(locks.begin("sp_1", &bad, &bad.hash(), |_| async { Ok(()) }, go).await, Err(StartError::TrustDeps(_))));
         assert!(!spawned.load(std::sync::atomic::Ordering::SeqCst));
         // The exclusive trust lock excludes a start while it is held.
         let w = locks.trust_exclusive().await;
-        let blocked = tokio::time::timeout(std::time::Duration::from_millis(50), locks.begin(&p, &p.hash(), |_| async { Ok(()) }, |_| async {})).await;
+        let blocked = tokio::time::timeout(std::time::Duration::from_millis(50), locks.begin("sp_1", &p, &p.hash(), |_| async { Ok(()) }, |_| async {})).await;
         assert!(blocked.is_err(), "a start waits for the trust writer");
         drop(w);
+    }
+
+    /// Review P1: a start holds its own span's lock, not an engine-wide one: two spans start together, one span's starts are serial,
+    /// and the lock is gone before whatever follows the spawn (a connector settle) runs.
+    #[tokio::test]
+    async fn spec_058_e3_s1_the_start_lock_is_per_span_and_released_after_the_spawn() {
+        let locks = std::sync::Arc::new(StartLocks::default());
+        let p = read_plan();
+        let gate = std::sync::Arc::new(tokio::sync::Notify::new());
+        let (l1, p1, g1) = (locks.clone(), p.clone(), gate.clone());
+        // Span A's spawn is held open; span B still starts.
+        let a = tokio::spawn(async move { l1.begin("sp_a", &p1, &p1.hash(), |_| async { Ok(()) }, |_| async move { g1.notified().await }).await });
+        tokio::task::yield_now().await;
+        let b = tokio::time::timeout(std::time::Duration::from_millis(500), locks.begin("sp_b", &p, &p.hash(), |_| async { Ok(()) }, |_| async { 2 })).await;
+        assert_eq!(b.expect("another span's start is not blocked"), Ok(2));
+        // The same span's second start waits for the first.
+        let again = tokio::time::timeout(std::time::Duration::from_millis(50), locks.begin("sp_a", &p, &p.hash(), |_| async { Ok(()) }, |_| async {})).await;
+        assert!(again.is_err(), "one span's starts are serial");
+        gate.notify_one();
+        a.await.unwrap().unwrap();
+        // Done: nothing is held, and the entry is gone.
+        locks.begin("sp_a", &p, &p.hash(), |_| async { Ok(()) }, |_| async {}).await.unwrap();
+        assert!(locks.spans.lock().unwrap().is_empty());
     }
 
     #[test]
@@ -1023,18 +1066,10 @@ mod tests {
             assert_ne!(p.launch(&p.hash()).unwrap(), base_launch, "{extra}");
         }
         assert!(base_launch.strict_mcp() && !base_launch.auto_approve());
-        let conn = Plan::build(&inv(), Want::new("scout", Tier::L0).grant(id(kind::CONNECTOR, "claudeai")));
+        // A connector is an exact identity, and naming one never turns the strict configuration off.
+        let conn = Plan::build(&inv().with_connector("drive"), Want::new("scout", Tier::L0).grant(id(kind::CONNECTOR, "drive")));
         let l = conn.launch(&conn.hash()).unwrap();
-        assert!(!l.strict_mcp() && l.allows_connector("claudeai"), "only a plan that names the connectors drops the strict flag");
+        assert!(l.strict_mcp() && l.allows_connector("drive") && !l.allows_connector("claudeai") && l.connectors() == ["drive"]);
         assert_eq!(l.extra_native(&["Bash".to_string()]), ["Bash"], "a carrier tool the plan does not name is reported");
-    }
-
-    #[test]
-    fn spec_058_e3_s1_the_child_plan_is_the_same_plan_at_dispatch_and_at_the_start_and_the_tier_is_in_it() {
-        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../agents");
-        let m = AgentManifest::parse(&std::fs::read_to_string(dir.join("builder").join("AGENT.md")).unwrap()).unwrap();
-        let (a, b) = (Plan::for_child("builder", Tier::L5, &m), Plan::for_child("builder", Tier::L5, &m));
-        assert_eq!(a.hash(), b.hash());
-        assert_ne!(Plan::for_child("builder", Tier::L1, &m).hash(), a.hash(), "the start tier is part of what a card approves");
     }
 }

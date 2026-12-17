@@ -383,12 +383,21 @@ impl Engine {
             let child_manifest = self.ws.load_manifest(&ask.role)?;
             let scope = scope_of(&child_manifest);
             // E3-1: the exact child plan, including the tier it starts at, is judged before any card, and the card names that plan's hash.
-            // The plan the operator's yes starts is the one at their trust (L5); with no card it is the one at the turn's own tier.
-            let base = crate::plan::Plan::for_child(&ask.role, span.ceiling(), &child_manifest);
+            // The plan the operator's yes starts is the one at their trust (L5); with no card it is the one at the turn's own tier. It is
+            // built the way the child's own start builds it (`plan_of_child`), so the start refuses on any difference.
+            let objective = child_objective(&handoff_objective, &ask.objective, &pointers, below);
+            let mut child = HandoffEnvelope::root(&m.id, task_id, &ask.role, &objective, Vec::new());
+            child.handoff_id = format!("ho_{span_id}_d{i}");
+            child.parent_span_id = span_id.clone();
+            child.caller_agent = ROLE.into();
+            if let Err(e) = child.validate() {
+                notes.push(format!("(The dispatch of `{}` was not valid: {e}.)", ask.role));
+                continue;
+            }
+            let base = self.plan_of_child(m, task_id, 1, &child, &child_manifest, None, span.ceiling()).await?;
             let needs_card = matches!(crate::plan::decide(&base, None), crate::plan::Decision::Card { .. }) || scope == Scope::Acts;
             let carded = below && needs_card;
-            let plan = if carded { crate::plan::Plan::for_child(&ask.role, Tier::L5, &child_manifest) } else { base };
-            let objective = child_objective(&handoff_objective, &ask.objective, &pointers, below);
+            let plan = if carded { self.plan_of_child(m, task_id, 1, &child, &child_manifest, None, Tier::L5).await? } else { base };
             // Where the child starts: the turn's own tier, unless the operator's yes raises it to their trust.
             let start = if carded {
                 let payload = json!({"tool": "dispatch_agent", "role": ask.role, "objective": objective, "scope": scope.as_str(), "plan_hash": plan.hash(), "grant_set_hash": plan.grant_set_hash(), "start_tier": plan.start_tier().as_str(), "sources": read_below, "ceiling": span.ceiling().as_str()});
@@ -397,8 +406,11 @@ impl Engine {
                 match self.ask_resolution(&who, ApprovalTier::Red, "dispatch_agent", "dispatch_agent", &summary, &payload, None).await? {
                     Resolution::Approved { .. } => {
                         // The plan is evaluated again where the yes is acted on: a manifest that changed while the card was open starts nothing.
-                        let again = self.ws.load_manifest(&ask.role).map(|m| crate::plan::Plan::for_child(&ask.role, plan.start_tier(), &m));
-                        if again.map(|a| a.hash()).ok().as_deref() != Some(plan.hash().as_str()) {
+                        let again = match self.ws.load_manifest(&ask.role) {
+                            Ok(mf) => self.plan_of_child(m, task_id, 1, &child, &mf, None, plan.start_tier()).await.ok(),
+                            Err(_) => None,
+                        };
+                        if again.map(|a| a.hash()).as_deref() != Some(plan.hash().as_str()) {
                             notes.push(format!("(The plan for `{}` changed while the card was open; nothing was started.)", ask.role));
                             continue;
                         }
@@ -413,14 +425,6 @@ impl Engine {
                 span.ceiling()
             };
             let parent = Span::with_ceiling(&span_id, start);
-            let mut child = HandoffEnvelope::root(&m.id, task_id, &ask.role, &objective, Vec::new());
-            child.handoff_id = format!("ho_{span_id}_d{i}");
-            child.parent_span_id = span_id.clone();
-            child.caller_agent = ROLE.into();
-            if let Err(e) = child.validate() {
-                notes.push(format!("(The dispatch of `{}` was not valid: {e}.)", ask.role));
-                continue;
-            }
             m.append(ev("talk_only.dispatch", json!({"role": ask.role, "scope": scope.as_str(), "start": start.as_str(), "approved": carded, "plan_hash": plan.hash(), "pointers": pointers}))).await?;
             self.introduce_agent(&ask.role);
             self.expect_plan(&m.id, &child.handoff_id, plan.hash());
