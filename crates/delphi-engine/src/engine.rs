@@ -1939,6 +1939,15 @@ impl Engine {
                             if let Some(hep) = self.route_harness(&sc) {
                                 let tools = if !sc.manifest.write.is_empty() || sc.manifest.execute.iter().any(|e| e == "agent-dispatch") { " (a harness answers in text only: this role's Delphi tools are not available there)" } else { "" };
                                 m.append(sc.ev("harness.fallback", json!({"from": "api", "to": hep.id, "reason": format!("{}{}", esc.0, tools)}))).await?;
+                                // The plan is evaluated again for the Claude seat that now runs the span (discovery and connector bindings, a new
+                                // hash). It is used only when it needs no card (cardless under item 3(a)); one that would need a new card is not
+                                // raised, and the API plan's own grants launch under strict MCP, so no connector is offered.
+                                if hep.harness.as_deref() == Some("claude") {
+                                    *sc.connector_seat.lock().unwrap() = Some(hep.id.clone());
+                                    if let Ok(again_plan) = self.span_plan(&sc).await {
+                                        sc.plan = crate::plan::fallback_plan(sc.plan.take(), again_plan);
+                                    }
+                                }
                                 let mut again = self.run_harness(&mut sc, &ipr, &hep).await?;
                                 // The same-seat strict retry also covers this path (round 9): a gate that could not be verified re-evaluates the
                                 // plan without the connectors and runs the same seat once more; it never moves on to another seat.

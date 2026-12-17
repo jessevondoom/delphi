@@ -5303,26 +5303,31 @@ while read line; do case "$line" in *mcp_status*) id=$(echo "$line" | sed 's/.*"
         assert_eq!(f.engine.connector_discovered.lock().unwrap().len(), 1);
     }
 
-    /// Round 10 (P1c): what the API-fallback path does with connectors, as built (see the comment in the body).
-    #[tokio::test]
-    async fn spec_058_e3_s1_round10_the_strict_retry_also_runs_on_the_api_fallback_path() {
+    /// Round 11: the API is exhausted and the span falls back to the Claude seat; returns the fixture after the span ran as `role`.
+    async fn api_fallback_run(role: &str) -> Fx {
         let scripts = tempfile::tempdir().unwrap();
         let prog = crate::harness::tests::fake_cli_versioned(scripts.path(), &format!("{INIT}\n{FINISH}"), "2.1.348 (Claude Code)");
         let f = setup_with_exec(vec![crate::model::Step::Throttle], 5.0, |s| s.harness_program = prog.clone(), |c| c.sandbox = crate::exec::SandboxMode::Off);
+        std::mem::forget(scripts);
         crate::worktree::tests::init_repo(&f.root.join("proj"), &f.root.join("git-home"));
         crate::testkit::ratify_spec(&f);
-        use_harness_with(&f, "[\"direct\", \"claude-sub\"]", "[\"direct\", \"claude-sub\"]");
+        use_harness_text(&f, "[\"direct\", \"claude-sub\"]", "[\"direct\", \"claude-sub\"]", "[harness.claude]\nnative_tools = []\n");
         f.engine.inventory.record(crate::inventory::SeatRecord { endpoint_id: "claude-sub".into(), harness: "claude".into(), model: "m".into(), tools: vec!["mcp__claude_ai_Slack__slack_search".into()], mcp_servers: vec![("claude_ai_Slack".into(), "connected".into())], bridge: true, seen_unix: 1, executable: Some(prog.clone()), cli_version: Some("2.1.348 (Claude Code)".into()), ..Default::default() });
-        let out = f.engine.run_task(&f.m, "architect", "Find the vendor's changelog").await;
-        // Observed (reported, not changed): the span's plan was evaluated at its start, for the API route, with no connector (the seat was not yet
-        // a harness). The fallback runs that plan, so it is strict MCP: no gate is installed, none can fail, and the strict retry has nothing to
-        // retry. Binding connectors on this path would need a re-evaluated plan, and so a new card; that is a production change.
-        assert_eq!(out.unwrap().text, "All done.");
+        let out = f.engine.run_task(&f.m, role, "Find the vendor's changelog").await;
+        assert!(out.is_ok(), "{out:?}");
         assert!(!events_of(&f, "harness.fallback").is_empty(), "the API was exhausted and the harness took the span");
-        assert!(events_of(&f, "connector.hook_unverified").is_empty() && events_of(&f, "harness.retry").is_empty(), "no gate, so no unverified gate and no retry");
+        f
+    }
+
+    /// Round 11, branch 2: the re-evaluated plan would need a new card (the architect's plan is carded), so none is raised: the API plan's own
+    /// grants launch under strict MCP, with no connector, no gate and no retry.
+    #[tokio::test]
+    async fn spec_058_e3_s1_round11_a_plan_needing_a_new_card_on_the_api_fallback_launches_strict_with_no_connector() {
+        let f = api_fallback_run("architect").await;
         let plans = events_of(&f, "span.plan");
         assert_eq!(plans.len(), 1);
-        assert!(plans[0].payload["connector_bindings"].as_array().unwrap().is_empty(), "strict MCP on the fallback path");
+        assert!(plans[0].payload["connector_bindings"].as_array().unwrap().is_empty(), "no connector is offered");
+        assert!(events_of(&f, "connector.hook_unverified").is_empty() && events_of(&f, "harness.retry").is_empty(), "no gate, so no retry");
         assert!(events_of(&f, "harness.started").iter().all(|e| e.payload["endpoint_id"] == json!("claude-sub")), "the same seat, no escalation");
     }
 

@@ -1089,6 +1089,16 @@ pub fn decide(plan: &Plan, standing: Option<&Standing>) -> Decision {
     Decision::Card { plan_hash: plan.hash() }
 }
 
+/// What the API-to-harness fallback launches (round 11): the plan evaluated again for the Claude seat (its connector bindings, a new hash)
+/// when that plan needs no card; otherwise the API plan's own grants, under strict MCP, so no connector is offered and no new card is raised.
+pub fn fallback_plan(api: Option<Plan>, again: Plan) -> Option<Plan> {
+    match api {
+        Some(p) if p.hash() == again.hash() => Some(p),
+        _ if decide(&again, None) == Decision::NoCard => Some(again),
+        other => other,
+    }
+}
+
 /// What a refusal at a child's start begins with, so the dispatching caller can tell it from a failure of the engine.
 pub const CHANGED_PREFIX: &str = "the child's plan changed after it was evaluated; nothing was started";
 
@@ -1200,6 +1210,22 @@ mod tests {
         }
         cards.sort();
         println!("CARDED {cards:?}");
+    }
+
+    #[test]
+    fn spec_058_e3_s1_round11_the_fallback_launches_the_reevaluated_plan_only_when_it_needs_no_card() {
+        let api = Plan::build(&inv(), Want::new("scout", Tier::L0).grant(id(kind::DELPHI, "search_kb")));
+        // Cardless and changed: the re-evaluated plan (new hash) is the one launched.
+        let cardless = Plan::build(&inv(), Want::new("scout", Tier::L0).grant(id(kind::DELPHI, "search_kb")).grant(id(kind::DELPHI, "get_skill")));
+        assert_ne!(api.hash(), cardless.hash());
+        assert_eq!(fallback_plan(Some(api.clone()), cardless.clone()).unwrap().hash(), cardless.hash());
+        // Unchanged: the API plan stands.
+        assert_eq!(fallback_plan(Some(api.clone()), api.clone()).unwrap().hash(), api.hash());
+        // It would need a new card: the API plan's grants launch, and no new card is raised.
+        let carded = Plan::build(&inv(), Want::new("scout", Tier::L0).grant(id(kind::DELPHI, "search_kb")).grant(id(kind::NATIVE, "Bash")));
+        assert!(matches!(decide(&carded, None), Decision::Card { .. }));
+        assert_eq!(fallback_plan(Some(api.clone()), carded.clone()).unwrap().hash(), api.hash());
+        assert!(fallback_plan(None, carded).is_none(), "with no API plan the launch builds its own, as before");
     }
 
     #[test]
