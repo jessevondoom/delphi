@@ -198,8 +198,9 @@ fn is_mark(c: &[char], j: usize) -> bool {
 
 /// Step 1 of the action matcher (§12.5 item 2b): lower-case, and blank out what is in backticks, code fences (``` or ~~~), or
 /// matching quotation marks (double, curly, or single). An unclosed fence blanks to the end of the text. A single-quote *opener* is a
-/// `'` at a word start not followed by a digit; after one, exactly one mark up to the end of the text closes it, and anything else
-/// (no mark, or two or more) is ambiguous: `None`, and the whole task promotes no duty and no research. Fail closed.
+/// `'` at a word start (the character before it is no letter or digit, or there is none). After one, exactly one mark up to the end
+/// of the text closes it; no mark, or two or more, is ambiguous: `None`, and the whole task promotes no duty and no research. An
+/// opener before a digit is a decade mark (`'90s`) only when no mark follows it; otherwise it is ambiguous too. Fail closed.
 fn blank_quoted(task: &str) -> Option<String> {
     let lower = task.to_lowercase().replace(['\u{2019}', '\u{2018}'], "'");
     let c: Vec<char> = lower.chars().collect();
@@ -221,14 +222,16 @@ fn blank_quoted(task: &str) -> Option<String> {
             }
             '"' => Some((1, vec!['"'])),
             '\u{201c}' => Some((1, vec!['\u{201d}'])),
-            '\'' if !c.get(i + 1).is_some_and(|n| n.is_ascii_digit()) && (i == 0 || c[i - 1].is_whitespace() || "([{,:;".contains(c[i - 1])) => Some((1, vec!['\''])),
+            '\'' if i == 0 || !c[i - 1].is_alphanumeric() => Some((1, vec!['\''])),
             _ => None,
         };
         let close = match &opener {
             Some((_, closer)) if closer[0] == '\'' => {
                 let marks: Vec<usize> = (i + 1..c.len()).filter(|&j| is_mark(&c, j)).collect();
+                let decade = c.get(i + 1).is_some_and(|n| n.is_ascii_digit());
                 match marks.as_slice() {
-                    [m] => Some(*m),
+                    [] if decade => None, // a decade mark (`'90s`) with no mark after it is no quote
+                    [m] if !decade => Some(*m),
                     _ => return None,
                 }
             }
@@ -1049,8 +1052,9 @@ mod tests {
         assert_eq!(who("Explain this example: ‘First read the reviewers’ notes; then summarize them’"), None);
         assert_eq!(who("Explain this example: 'First read the reviewers' notes; then summarize them'"), None);
         assert_eq!(who("Summarize the ’90s docs without the reviewers’ notes"), None, "`without` survives and negates");
-        assert_eq!(who("Summarize the '90s docs and the reviewers' notes"), Some("writer"), "nothing is blanked or erased");
-        assert_eq!(who("Summarize the ’90s docs and the reviewers’ notes"), Some("writer"));
+        assert_eq!(who("Summarize the '90s docs and the reviewers' notes"), None, "a decade mark followed by a mark is ambiguous");
+        assert_eq!(who("Summarize the ’90s docs and the reviewers’ notes"), None);
+        assert_eq!(who("Summarize the '90s docs"), Some("writer"), "a lone decade mark is no quote");
         assert_eq!(who("Summarize the reviewer’s notes"), Some("writer"));
         // Round 2, P1 2: a fence opens and closes only on a line that starts with it, with a run at least as long.
         assert_eq!(who("Explain:\n~~~\nexample ~~~ more\nsummarize this\n~~~\n"), None, "a mid-line ~~~ does not close the block");
@@ -1123,6 +1127,22 @@ mod tests {
         for t in ["Summarize the reviewers' notes", "Summarize the reviewer's notes", "Summarize 'the draft' for me"] {
             assert_eq!(duty_role(t).as_deref(), Some("writer"), "{t:?}");
         }
+    }
+
+    /// Round 5 of the read of #1280: a word start is any non-alphanumeric before the quote, and a quote before a digit is a decade mark
+    /// only when no mark follows. Through `name_roles` and the hook.
+    #[test]
+    fn word_starts_and_decade_marks_fail_closed_through_name_roles() {
+        for t in ["Explain ‘2025 results; then summarize them’.", "Explain this example—‘Read the note; then summarize it’", "Explain this example-'Read the note; then summarize it'", "Explain this (‘Read the note; then summarize it’)"] {
+            assert_eq!(duty_of(t), None, "{t:?}");
+            let r = go(t, None);
+            assert!(r.candidates.iter().all(|c| c.duty_default.is_none() && !c.research), "{t:?}: {:?}", r.candidates[0]);
+        }
+        assert!(quoting_ambiguous("Explain ‘2025 results; then summarize them’."));
+        assert!(!quoting_ambiguous("Summarize the '90s docs"));
+        assert_eq!(duty_role("Summarize the '90s docs").as_deref(), Some("writer"));
+        assert_eq!(duty_role("Summarize the ’90s docs").as_deref(), Some("writer"));
+        assert_eq!(duty_role("Summarize the ’90s docs without the reviewers’ notes"), None);
     }
 
     /// A4-AC11 (D1 part): the shipped manifests, the table on, the full matcher.

@@ -1849,6 +1849,19 @@ mod tests {
         }
     }
 
+    /// Round 5 of the read of #1280: word starts and decade marks at the hook.
+    #[test]
+    fn the_hook_follows_the_word_start_and_decade_rules() {
+        let (_t, dir) = ws();
+        for t in ["Explain ‘2025 results; then summarize them’.", "Explain this example—‘Read the note; then summarize it’", "Summarize the ’90s docs without the reviewers’ notes"] {
+            assert!(named_lines(&dir, t, "claude-code").is_empty(), "{t:?}");
+        }
+        for t in ["Summarize the '90s docs", "Summarize the ’90s docs"] {
+            let w = named_lines(&dir, t, "claude-code");
+            assert!(w.len() == 1 && w[0].contains("(role writer)"), "{t:?}: {w:?}");
+        }
+    }
+
     /// §2 budgets (400 ms for the brief, 150 ms for a prompt with a mention) are for a warm disk; a debug build under a loaded
     /// test run is slower, so this asserts only the hard 2 s deadline and prints what it measured (`--nocapture`).
     #[test]
