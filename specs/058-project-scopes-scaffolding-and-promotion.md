@@ -1746,6 +1746,6 @@ the findings object is delivered to the triage span only; the trusted planner's 
 **Slices (estimate):**
 - E3-S2 gains 1 to 2 h for item 3's origin propagation (5 to 7 h becomes 6 to 9 h).
 - E3-S4 gains about 1 h for item 1's withholding and its tests.
-- 126 A2-S4 gains 3 to 5 h for the atomic publication (the three routes, the pre-check and the read-back).
+- 126 A2-S4 gains 3 to 5 h for publication verification (the three routes, the pre-check and the read-back).
 
 **Unchanged:** E3-1 to E3-5 except E3-3 item 5; E3-6 except item 6's third bullet and the added item 8 test; §24.15 (E4), including item 18.
