@@ -294,7 +294,9 @@ fn alive(cancel: &AtomicBool, deadline: Instant) -> Result<(), SpendError> {
 
 #[allow(clippy::too_many_arguments)]
 fn work(store: &Path, sid: &str, cwd: Option<&str>, read_at_ms: i64, cfg: SpendConfig, deadline: Instant, cancel: &Arc<AtomicBool>, interrupt: &Arc<Mutex<Option<rusqlite::InterruptHandle>>>, hooks: &Hooks) -> Result<SpendView, SpendError> {
-    let enabled = hooks.selftest_override.unwrap_or_else(no_create_enforced);
+    // The reader VFS and its guarded `open` are installed once at process start (`install_reader`), never here: without them the
+    // reader is off.
+    let enabled = reader_installed() && hooks.selftest_override.unwrap_or_else(no_create_enforced);
     if !enabled {
         return Err(SpendError::Unreadable);
     }
@@ -318,10 +320,8 @@ fn work(store: &Path, sid: &str, cwd: Option<&str>, read_at_ms: i64, cfg: SpendC
             h();
         }
     })?;
-    // From here until the end of the read, SQLite's own opens of the three files are non-blocking and regular-file-only.
-    if !crate::spend_vfs::register() {
-        return Err(SpendError::Unreadable);
-    }
+    // From here until the end of the read, SQLite's own opens of the three files on this worker thread (and on no other thread) are
+    // non-blocking and regular-file-only.
     let _guard = crate::spend_vfs::guard(&pre.canonical);
     if let Some(h) = &hooks.after_preflight {
         h();
@@ -511,7 +511,7 @@ fn preflight_with(_store: &Path, _after_trust: &dyn Fn()) -> Result<Preflight, S
 fn open_ro(canonical: &Path, cancel: &Arc<AtomicBool>, deadline: Instant) -> Result<rusqlite::Connection, rusqlite::Error> {
     use rusqlite::{config::DbConfig, OpenFlags};
     let refused = || rusqlite::Error::SqliteFailure(rusqlite::ffi::Error::new(rusqlite::ffi::SQLITE_ERROR), None);
-    if !crate::spend_vfs::register() {
+    if !crate::spend_vfs::installed() {
         return Err(refused());
     }
     let uri = format!("file:{}?mode=ro&readonly_shm=1&vfs={}", uri_path(canonical), crate::spend_vfs::NAME);
@@ -559,10 +559,43 @@ fn map_sqlite(e: &rusqlite::Error) -> SpendError {
 // ---------------------------------------------------------------------------------------------------------------------------------
 
 /// Once per process: does this SQLite build open a WAL store with the production options without ever creating or writing a file?
-/// If not, the reader is off.
+/// If not, or if the reader VFS was not installed at start-up (`install_reader`), the reader is off. Never installs.
 pub fn no_create_enforced() -> bool {
     static RESULT: OnceLock<bool> = OnceLock::new();
-    *RESULT.get_or_init(self_test)
+    reader_installed() && *RESULT.get_or_init(self_test)
+}
+
+/// Install the reader-only VFS `delphi_ro` and its guarded `open` system call (§10.12 item 4), once per process. Without it every spend
+/// read answers `unreadable`. `false` when it could not be installed (the reader is then off).
+///
+/// # Safety
+///
+/// Call it before any other thread exists, or at least before any thread can use SQLite: it replaces a function pointer that SQLite
+/// reads, unsynchronised, on every open in the process. The `delphi` program calls it first thing in `main`.
+#[cfg(unix)]
+pub unsafe fn install_reader() -> bool {
+    // SAFETY: the caller's contract is `install`'s.
+    unsafe { crate::spend_vfs::install() }
+}
+
+/// No reader VFS off unix: the reader is off.
+///
+/// # Safety
+///
+/// None needed; `unsafe` only to match the unix signature.
+#[cfg(not(unix))]
+pub unsafe fn install_reader() -> bool {
+    false
+}
+
+#[cfg(unix)]
+fn reader_installed() -> bool {
+    crate::spend_vfs::installed()
+}
+
+#[cfg(not(unix))]
+fn reader_installed() -> bool {
+    false
 }
 
 #[cfg(not(unix))]

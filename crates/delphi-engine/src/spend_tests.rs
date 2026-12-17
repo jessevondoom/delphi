@@ -789,3 +789,42 @@ fn a_mode_change_between_the_trust_checks_and_the_recheck_is_refused() {
     let r = read_with_hooks(&f.db, "s1", None, plus(1), SpendConfig::default(), Hooks { after_trust: Some(hook), ..Default::default() });
     assert_eq!(r.unwrap_err(), SpendError::StoreUntrusted);
 }
+
+#[test]
+fn another_thread_using_sqlite_on_the_same_store_during_a_read_is_unaffected() {
+    // The guard is the reader's worker thread's alone: a connection on another thread opens and writes the very same store, while the
+    // read is between its preflight and its open, with its own flags (it is not refused, made non-blocking or read-only).
+    let f = fixture();
+    f.row("s1", None, "user", "m-a", Some(1.0), Some(1_000_000_000), T0);
+    let db = f.db.clone();
+    let hook = Box::new(move || {
+        let db = db.clone();
+        let n = std::thread::spawn(move || {
+            let c = Connection::open(&db).unwrap();
+            c.execute("INSERT INTO sessions (id, cwd) VALUES ('other-thread', '/x')", []).unwrap();
+            c.query_row("SELECT count(*) FROM sessions", [], |r| r.get::<_, i64>(0)).unwrap()
+        })
+        .join()
+        .unwrap();
+        assert_eq!(n, 1);
+    });
+    let r = read_with_hooks(&f.db, "s1", None, plus(1), SpendConfig::default(), Hooks { after_preflight: Some(hook), ..Default::default() });
+    assert_eq!(r.unwrap().units.unwrap().rows_total, Some(1.0));
+}
+
+#[test]
+fn the_reader_is_installed_first_in_main_and_never_lazily() {
+    // The `delphi` program (and so `delphi __core`, the daemon) and the `delphi-core` executable install before anything else runs.
+    for (name, src) in [("delphi", include_str!("../../delphi/src/main.rs")), ("delphi-core", include_str!("bin/delphi-core.rs"))] {
+        let body = src.split("fn main() {").nth(1).unwrap_or_else(|| panic!("{name}: no main"));
+        let first = body.lines().map(str::trim).find(|l| !l.is_empty() && !l.starts_with("//")).unwrap();
+        assert_eq!(first, "unsafe { delphi_engine::spend::install_reader() };", "{name}: the install is the first statement of main");
+    }
+    // Inside the engine, the install is reached only from `install_reader` (and the unit tests' before-main initialiser): the read path
+    // only asks whether it happened.
+    let code = include_str!("spend.rs").split("#[cfg(test)]").next().unwrap();
+    assert_eq!(code.matches("spend_vfs::install()").count(), 1, "only install_reader installs");
+    assert!(!code.contains("register()"), "no lazy registration on the read path");
+    let vfs = include_str!("spend_vfs.rs").split("#[cfg(test)]").next().unwrap();
+    assert_eq!(vfs.matches("unsafe { install() }").count(), 1, "the one other caller is the test build's before-main initialiser");
+}

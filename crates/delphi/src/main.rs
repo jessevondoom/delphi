@@ -332,6 +332,10 @@ fn release_files() -> Vec<(String, &'static [u8])> {
 }
 
 fn main() {
+    // `specs/149` §10.12 item 4: the spend reader's VFS and its guarded `open` are installed here, before any thread or runtime exists,
+    // and nowhere else (SQLite reads the replaced `open` pointer unsynchronised on every open). Failing leaves the reader off.
+    // SAFETY: first statement of `main`; no other thread exists yet.
+    unsafe { delphi_engine::spend::install_reader() };
     // `specs/109` §12.1 item 2: the release files compiled into this binary, so a host search can say whether a release file is the
     // text this binary shipped. Hashed only when a search first asks; it changes a label, never a tier.
     delphi_engine::host_labels::set_release_files(release_files);
