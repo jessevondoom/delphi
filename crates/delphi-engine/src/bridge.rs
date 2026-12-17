@@ -487,6 +487,16 @@ pub struct LaunchFacts {
     pub servers: Vec<(String, String)>,
     /// Tool name to the identity this process reported for its connector: the only connector tools a call may name.
     pub verified: std::collections::BTreeMap<String, std::collections::BTreeMap<String, String>>,
+    /// Another `PreToolUse` hook is in force on this launch (the CLI's effective settings list one besides ours), so it could rewrite a
+    /// call's input after ours judged it: the hook's decisions are not reused at the permission path.
+    pub other_pretooluse: bool,
+}
+
+/// A hash of a call's exact input, over its canonical JSON.
+pub fn input_hash(input: &Value) -> String {
+    let mut s = String::new();
+    delphi_core::canonical::canonical_json(input, &mut s);
+    blake3::hash(s.as_bytes()).to_hex().to_string()
 }
 
 /// This launch's verified connector facts; `None` until the launch has verified them (a call is then refused).
@@ -494,6 +504,9 @@ pub type ReportedServers = Arc<std::sync::Mutex<Option<LaunchFacts>>>;
 
 /// The line a launch's own SessionStart hook prints on stderr (never stdout, which would enter the model's context) on proof.
 pub const HOOK_NONCE_MARK: &str = "delphi-gate-nonce:";
+
+/// What the hook decided for one tool-use id: `(tool, input hash, (allowed, why))`.
+type DecidedCall = (String, String, (bool, String));
 
 /// The fail-closed pre-effect gate of a Claude span's account connectors (§24.16 item 6), answered over the span's socket to the
 /// carrier's `PreToolUse` hook, which fires in every permission mode. It holds the evaluated bindings and nothing else.
@@ -509,8 +522,9 @@ pub struct ConnectorGate {
     pub verdicts: std::sync::Mutex<Vec<(String, bool, String)>>,
     /// Where a call that passed the gate is put to the span's policy, in the hook (set by the launcher; none: the permission path decides).
     pub ask: std::sync::Mutex<Option<mpsc::Sender<ConnectorAsk>>>,
-    /// What the hook's policy decided, by tool-use id, so the permission path does not decide the same call twice.
-    pub decided: std::sync::Mutex<std::collections::HashMap<String, (bool, String)>>,
+    /// What the hook's policy decided, by tool-use id, bound to the tool name and a hash of the exact input it judged: `(tool, input
+    /// hash, (allowed, why))`. The permission path reuses it only for the same tool and the same input.
+    pub decided: std::sync::Mutex<std::collections::HashMap<String, DecidedCall>>,
 }
 
 impl ConnectorGate {
@@ -519,9 +533,18 @@ impl ConnectorGate {
         ConnectorGate { bindings, servers, nonce, pinged: Default::default(), verdicts: Default::default(), ask: Default::default(), decided: Default::default() }
     }
 
-    /// The decision the hook recorded for this tool-use id, taken once.
-    pub fn take_decided(&self, tool_use_id: &str) -> Option<(bool, String)> {
-        self.decided.lock().unwrap().remove(tool_use_id)
+    /// Keep the hook's decision for a call, bound to its tool-use id, tool name and the hash of its exact input.
+    pub fn record_decided(&self, tool_use_id: &str, tool: &str, input: &Value, verdict: (bool, String)) {
+        self.decided.lock().unwrap().insert(tool_use_id.to_string(), (tool.to_string(), input_hash(input), verdict));
+    }
+
+    /// The decision the hook recorded for this tool-use id, taken once, and only for the same tool and the same input: a permission request
+    /// whose tool or input differs (the CLI or another hook changed it) is decided again. When another `PreToolUse` hook is in force on this
+    /// launch (it could rewrite the input after ours ran), nothing is reused and every permission request is decided again.
+    pub fn take_decided(&self, tool_use_id: &str, tool: &str, input: &Value) -> Option<(bool, String)> {
+        let kept = self.decided.lock().unwrap().remove(tool_use_id)?;
+        let other_hook = self.servers.lock().unwrap().as_ref().is_some_and(|f| f.other_pretooluse);
+        (!other_hook && kept.0 == tool && kept.1 == input_hash(input)).then_some(kept.2)
     }
 
     /// Does this tool name fall under the gate: any MCP call that is not Delphi's own (by exact prefix, so a lookalike is not), and the
@@ -1442,7 +1465,7 @@ mod tests {
         let servers: Vec<(String, String)> = tools.iter().filter_map(|t| t.strip_prefix("mcp__").and_then(|r| r.split_once("__")).map(|(s, _)| (s.to_string(), "connected".to_string()))).collect();
         let id: std::collections::BTreeMap<String, String> = identity.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect();
         let verified = tools.iter().map(|t| (t.to_string(), id.clone())).collect();
-        Arc::new(std::sync::Mutex::new(Some(LaunchFacts { servers, verified })))
+        Arc::new(std::sync::Mutex::new(Some(LaunchFacts { servers, verified, other_pretooluse: false })))
     }
 
     fn gate_of(tools: &[&str]) -> Arc<ConnectorGate> {
@@ -1518,7 +1541,7 @@ mod tests {
             while let Some(a) = policy.recv().await {
                 let allow = a.input["q"] == "ok";
                 if let Some(id) = &a.tool_use_id {
-                    g2.decided.lock().unwrap().insert(id.clone(), (allow, "no".into()));
+                    g2.record_decided(id, &a.tool, &a.input, (allow, "no".into()));
                 }
                 seen.push((a.tool.clone(), a.tool_use_id.clone()));
                 let _ = a.reply.send((allow, if allow { String::new() } else { "no".into() }));
@@ -1540,8 +1563,17 @@ mod tests {
         let (d, why) = say(json!({"q": "bad"}), "toolu_2").await;
         assert_eq!((d.as_str(), why.as_str()), ("deny", "no"), "the policy's refusal is the hook's");
         assert_eq!(answers.await.unwrap(), vec![(tool.to_string(), Some("toolu_1".to_string())), (tool.to_string(), Some("toolu_2".to_string()))]);
-        assert_eq!(g.take_decided("toolu_1"), Some((true, "no".into())), "kept by tool-use id");
-        assert_eq!(g.take_decided("toolu_1"), None, "taken once");
+        assert_eq!(g.take_decided("toolu_1", tool, &json!({"q": "other"})), None, "a different input is decided again");
+        assert_eq!(g.take_decided("toolu_1", tool, &json!({"q": "ok"})), None, "and the entry was taken");
+        g.record_decided("toolu_1", tool, &json!({"q": "ok", "n": 1}), (true, "no".into()));
+        assert_eq!(g.take_decided("toolu_1", "mcp__claude_ai_Docs__other", &json!({"n": 1, "q": "ok"})), None, "a different tool is decided again");
+        g.record_decided("toolu_1", tool, &json!({"q": "ok", "n": 1}), (true, "no".into()));
+        assert_eq!(g.take_decided("toolu_1", tool, &json!({"n": 1, "q": "ok"})), Some((true, "no".into())), "the same tool and input (any key order) reuse it, once");
+        assert_eq!(g.take_decided("toolu_1", tool, &json!({"n": 1, "q": "ok"})), None, "taken once");
+        // Another PreToolUse hook on the launch could rewrite the input: nothing is reused.
+        g.servers.lock().unwrap().as_mut().unwrap().other_pretooluse = true;
+        g.record_decided("toolu_9", tool, &json!({"q": "ok"}), (true, String::new()));
+        assert_eq!(g.take_decided("toolu_9", tool, &json!({"q": "ok"})), None, "decided again at the permission path");
         // A call the gate refuses never reaches the policy; a policy that is gone refuses.
         assert_eq!(gate_says(&b, "mcp__claude_ai_Docs__delete").await, "deny");
         assert_eq!(say(json!({"q": "ok"}), "toolu_3").await.0, "deny", "the span's policy is no longer running");

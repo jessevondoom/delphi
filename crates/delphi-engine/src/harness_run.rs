@@ -459,7 +459,7 @@ impl Engine {
                 }
                 // The PreToolUse hook already put this call to the policy below (taint update and decision); it is not decided twice.
                 if let (Some(g), Some(id)) = (&ctl.gate, p.tool_use_id.as_deref()) {
-                    if let Some((allowed, why)) = g.take_decided(id) {
+                    if let Some((allowed, why)) = g.take_decided(id, n, &p.input) {
                         return Ok(if allowed { Decision::Allow } else { Decision::Deny(why) });
                     }
                 }
@@ -1029,6 +1029,8 @@ impl Engine {
                 Some(p) => p,
                 None => Box::pin(self.span_plan(sc)).await.map_err(|e| EngineError::Invalid(e.to_string()))?,
             };
+            // The plan that is launched stays the span's plan: the same-seat strict retry derives from it, never from a rebuild.
+            sc.plan = Some(plan.clone());
             let decision = decide(&plan, None);
             // §24.16 item 6: a cardless plan is cardless for this launch's carrier and mode only if every grant is a row for all four keys.
             // The envelope was judged with the carrier and mode unknown; a grant that is a row only for another carrier needs a card here.
@@ -1372,7 +1374,7 @@ impl Engine {
                         Decision::Deny(why) => (false, format!("denied by Delphi: {}", why)),
                     };
                     if let (Some(g), Some(id)) = (&ctl.gate, &ask.tool_use_id) {
-                        g.decided.lock().unwrap().insert(id.clone(), verdict.clone());
+                        g.record_decided(id, &ask.tool, &ask.input, verdict.clone());
                     }
                     let _ = ask.reply.send(verdict);
                     continue;
@@ -5329,6 +5331,36 @@ echo "$answer" > '{answer_file}'
         assert!(plans[1].payload["connector_bindings"].as_array().unwrap().is_empty(), "strict MCP: no bindings");
         assert_ne!(plans[0].payload["plan_hash"], plans[1].payload["plan_hash"], "the retry's plan is its own");
         assert!(events_of(&f, "harness.started").iter().all(|e| e.payload["endpoint_id"] == json!("claude-sub")), "the same seat");
+    }
+
+    /// Round 7 (card branch): a dispatched child's strict retry plan is a different plan, so it is carded for its own hash. A denied card
+    /// launches nothing (no second plan event); an approved one runs the same seat again with the strict plan.
+    #[tokio::test]
+    async fn a_dispatched_childs_strict_retry_raises_its_own_card_and_never_launches_unapproved() {
+        for approve in [false, true] {
+            let scripts = tempfile::tempdir().unwrap();
+            let body = format!("{}\n{INIT}\n{FINISH}", hook_ping(scripts.path()).replace("claude_ai_Slack", "claude_ai_Gmail").replace("slack_", "gmail_"));
+            let (f, _s) = fixture_account(&body, |_| {});
+            use_harness_profile(&f, "[harness.claude]\nclaudeai_connectors = true\n");
+            let h = crate::handoff::HandoffEnvelope::root(&f.m.id, "t_7001", "architect", "Find the vendor's changelog", vec![]);
+            let parent = delphi_core::provenance::Span::with_ceiling("parent", delphi_core::provenance::Tier::L5);
+            let task = { let e = f.engine.clone(); let m = f.m.clone(); tokio::spawn(async move { e.run_span(&m, "t_7001", h, Some(parent), 1).await }) };
+            let card = crate::testkit::pending_card_where(&f, |c| c.tool == "dispatch_agent").await.expect("the strict plan's own card");
+            let plans = events_of(&f, "span.plan");
+            assert_eq!(plans.len(), 1, "only the refused first launch has a plan so far");
+            assert_eq!(card.tier, ApprovalTier::Red);
+            let answer = if approve { Answer::Allow } else { Answer::Deny { reason: "no".into() } };
+            f.engine.broker.resolve(&card.approval_id, &card.payload_blake3, answer, "console-1").unwrap();
+            let _ = task.await.unwrap();
+            let plans = events_of(&f, "span.plan");
+            if approve {
+                assert_eq!(plans.len(), 2, "approved: the strict plan launches");
+                assert_ne!(plans[0].payload["plan_hash"], plans[1].payload["plan_hash"]);
+                assert!(plans[1].payload["connector_bindings"].as_array().unwrap().is_empty());
+            } else {
+                assert_eq!(plans.len(), 1, "denied: nothing was launched with the strict plan");
+            }
+        }
     }
 
     /// §24.16 item 6: with strict MCP off, the pre-effect gate refuses every MCP call the plan does not name, before the taint update,

@@ -403,11 +403,13 @@ pub struct FileId {
     pub ino: u64,
     pub size: u64,
     pub mtime_ns: i128,
+    /// Change time: moves on a rename-over, a chmod or a content write, and cannot be set back from userland.
+    pub ctime_ns: i128,
 }
 
 fn file_id_of(m: &std::fs::Metadata) -> FileId {
     use std::os::unix::fs::MetadataExt;
-    FileId { dev: m.dev(), ino: m.ino(), size: m.size(), mtime_ns: i128::from(m.mtime()) * 1_000_000_000 + i128::from(m.mtime_nsec()) }
+    FileId { dev: m.dev(), ino: m.ino(), size: m.size(), mtime_ns: i128::from(m.mtime()) * 1_000_000_000 + i128::from(m.mtime_nsec()), ctime_ns: i128::from(m.ctime()) * 1_000_000_000 + i128::from(m.ctime_nsec()) }
 }
 
 /// `stat` of a path now.
@@ -576,7 +578,8 @@ pub fn seat_key(seat: &str, executable: &str) -> String {
     format!("{seat}|{executable}")
 }
 
-fn norm_server(s: &str) -> String {
+/// The one name normalisation of server and tool names (every non-alphanumeric character as `_`), shared by discovery and the launch check.
+pub fn norm_server(s: &str) -> String {
     s.chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '_' }).collect()
 }
 
@@ -919,6 +922,21 @@ impl Plan {
 
     pub fn role(&self) -> &str {
         &self.role
+    }
+
+    /// The strict-MCP plan derived from this one (round 7, item 1): the same plan with the Claude account-connector bindings (their grants
+    /// and the executable that rested on them) removed, nothing else changed. It is asserted to be a subset (every grant of the result is
+    /// one of this plan's, none was added, the tier and the scope are unchanged); a result that is not one is `None`, and the caller
+    /// refuses. A plan with no binding derives itself.
+    pub fn strict_derived(&self) -> Option<Plan> {
+        let mut s = self.clone();
+        for g in self.bindings.keys() {
+            s.grants.remove(g);
+        }
+        s.bindings.clear();
+        s.exe = None;
+        let subset = s.grants.iter().all(|(g, c)| self.grants.get(g) == Some(c)) && s.grants.len() + self.bindings.len() == self.grants.len() && s.start_tier == self.start_tier && s.role == self.role && s.scope == self.scope && s.payload_hash == self.payload_hash && s.pointer_ids == self.pointer_ids && s.unlisted == self.unlisted && s.refused == self.refused;
+        subset.then_some(s)
     }
 
     pub fn start_tier(&self) -> Tier {
@@ -1359,13 +1377,23 @@ impl FallbackPlan {
     }
 }
 
-/// Choose the fallback's plan: `again` (evaluated for the Claude seat, with bindings) when it is cardless under item 3(a); otherwise the API
-/// plan, or, with none, `strict` (the same evaluation with no connector binding).
-pub fn fallback_plan(api: Option<Plan>, again: Plan, strict: Plan) -> FallbackPlan {
-    if decide(&again, None) == Decision::NoCard {
-        return FallbackPlan::Gated(again);
+/// Does the plan evaluated again for the Claude seat (with its connector bindings) need a launch card of its own? Then the card is raised
+/// for its hash (round 7, item 6) rather than the connectors being dropped.
+pub fn fallback_needs_card(again: &Plan) -> bool {
+    !again.bindings.is_empty() && matches!(decide(again, None), Decision::Card { .. })
+}
+
+/// Choose the fallback's plan: `again` (evaluated for the Claude seat, with bindings) when it is cardless under item 3(a), or when its own
+/// card (`fallback_needs_card`) was approved; otherwise, the card denied or unanswered, the API plan's grants launch strictly, or, with no
+/// API plan (a resumed span), the plan derived from `again` with the bindings removed. `None` when that derivation is not a subset.
+pub fn fallback_plan(api: Option<Plan>, again: Plan, card_approved: bool) -> Option<FallbackPlan> {
+    if decide(&again, None) == Decision::NoCard || (card_approved && fallback_needs_card(&again)) {
+        return Some(FallbackPlan::Gated(again));
     }
-    FallbackPlan::StrictOnly(api.unwrap_or(strict))
+    match api {
+        Some(a) => Some(FallbackPlan::StrictOnly(a)),
+        None => again.strict_derived().map(FallbackPlan::StrictOnly),
+    }
 }
 
 /// What a refusal at a child's start begins with, so the dispatching caller can tell it from a failure of the engine.
@@ -1484,19 +1512,40 @@ mod tests {
     #[test]
     fn spec_058_e3_s1_round11_the_fallback_launches_the_reevaluated_plan_only_when_it_needs_no_card() {
         let api = Plan::build(&inv(), Want::new("scout", Tier::L0).grant(id(kind::DELPHI, "search_kb")));
-        let strict = Plan::build(&inv(), Want::new("scout", Tier::L0).grant(id(kind::DELPHI, "search_kb")).grant(id(kind::DELPHI, "kb_search")));
         // Cardless and changed: the re-evaluated plan (new hash) is the one launched, gated.
         let cardless = Plan::build(&inv(), Want::new("scout", Tier::L0).grant(id(kind::DELPHI, "search_kb")).grant(id(kind::DELPHI, "get_skill")));
         assert_ne!(api.hash(), cardless.hash());
-        assert!(matches!(fallback_plan(Some(api.clone()), cardless.clone(), strict.clone()), FallbackPlan::Gated(p) if p.hash() == cardless.hash()));
-        // It would need a new card: the API plan's grants launch, strictly, and no new card is raised.
+        assert!(matches!(fallback_plan(Some(api.clone()), cardless.clone(), false), Some(FallbackPlan::Gated(p)) if p.hash() == cardless.hash()));
+        // It needs a new card (round 7, item 6): when the card is approved the re-evaluated plan launches; denied or unanswered, the API
+        // plan's grants launch strictly. Only a plan holding connector bindings is carded for them; one with none is not a fallback card.
         let carded = Plan::build(&inv(), Want::new("scout", Tier::L0).grant(id(kind::DELPHI, "search_kb")).grant(id(kind::NATIVE, "Bash")));
         assert!(matches!(decide(&carded, None), Decision::Card { .. }));
-        assert!(matches!(fallback_plan(Some(api.clone()), carded.clone(), strict.clone()), FallbackPlan::StrictOnly(p) if p.hash() == api.hash()));
-        // A resumed span has no API plan: the explicit strict plan (no connector binding) is launched, never the card-needing one.
-        let out = fallback_plan(None, carded.clone(), strict.clone());
-        assert!(matches!(&out, FallbackPlan::StrictOnly(p) if p.hash() == strict.hash() && p.hash() != carded.hash()));
-        assert_eq!(out.into_plan().hash(), strict.hash());
+        assert!(!fallback_needs_card(&carded), "no binding: nothing to card for");
+        assert!(matches!(fallback_plan(Some(api.clone()), carded.clone(), false), Some(FallbackPlan::StrictOnly(p)) if p.hash() == api.hash()));
+        // A resumed span has no API plan: the plan derived from the re-evaluated one (bindings removed, a subset) is launched strictly.
+        let out = fallback_plan(None, carded.clone(), false).unwrap();
+        assert!(matches!(&out, FallbackPlan::StrictOnly(p) if p.hash() == carded.strict_derived().unwrap().hash()));
+    }
+
+    /// Round 7 (items 1 and 6): the strict plan is the evaluated plan with the account-connector bindings removed, a subset of it.
+    #[test]
+    fn spec_058_e3_s1_round15_the_strict_plan_is_derived_from_the_evaluated_plan_as_a_subset() {
+        let mut want = Want::new("scout", Tier::L0).grant(id(kind::DELPHI, "search_kb"));
+        want.bindings = vec![Binding::exact_name("mcp__claude_ai_Docs__search")];
+        let mut inv = inv();
+        inv = inv.with_claude_connector("mcp__claude_ai_Docs__search");
+        let bound = Plan::build(&inv, want);
+        assert_eq!(bound.bindings().len(), 1, "the evaluated plan holds the connector");
+        let strict = bound.strict_derived().expect("a subset");
+        assert!(strict.bindings().is_empty() && strict.exe().is_none());
+        assert_ne!(strict.hash(), bound.hash());
+        assert_eq!(strict.start_tier(), bound.start_tier());
+        assert!(strict.names(kind::DELPHI).contains(&"search_kb".to_string()), "everything else is kept");
+        assert!(strict.grants().iter().all(|g| bound.grants().contains(g)), "nothing was added");
+        assert!(bound.grants().len() > strict.grants().len());
+        // The same-seat strict retry and a fallback with a carded re-evaluation both take this derivation.
+        assert_eq!(strict.strict_derived().unwrap().hash(), strict.hash(), "a plan with no binding derives itself");
+        assert!(fallback_needs_card(&bound) || decide(&bound, None) == Decision::NoCard);
     }
 
     /// Round 14 (item 3): the strict retry's fresh plan is decided on its own hash: no card launches, a card raises the normal card for that
@@ -1976,6 +2025,29 @@ mod tests {
         inv2.pin_discovered("s", "/bin/claude", Some("2.1.399 (Claude Code)".into()), &[rep(None, "claudeai")], false);
         let ev = evidence_for(&inv2.seats(), "/bin/claude", Some("2.1.399 (Claude Code)"), Some("s"));
         assert!(claude_bindings_from(Some("2.1.399 (Claude Code)"), &ev).is_empty(), "never exact-name from absent fields");
+    }
+
+    /// Round 7, item 5: discovery and the launch check count every record with the same normalised name, whatever its state or kind, and
+    /// a tool listed twice under the normalised tool name.
+    #[test]
+    fn spec_058_e3_s1_round15_discovery_and_launch_share_the_uniqueness_rule() {
+        use crate::harness::ReportedServer;
+        let tool = "mcp__claude_ai_Slack__slack_search";
+        let mk = |name: &str, source: &str, status: &str, tools: &[&str]| ReportedServer { name: name.into(), status: status.into(), source: Some(source.into()), identity: [("config.id".to_string(), "mcpsrv_1".to_string())].into(), tools: tools.iter().map(|s| s.to_string()).collect() };
+        let acct = mk("claude.ai Slack", "claudeai", "connected", &["slack_search"]);
+        // Launch: a lookalike of another kind and state under the same normalised name makes it ambiguous.
+        let look = mk("claude_ai_Slack", "user", "failed", &[]);
+        let b = [Binding::with_identity(tool, &[("config.id", "mcpsrv_1")])];
+        assert!(!verify_launch_with(&b, &[acct.clone(), look.clone()], true).refused.is_empty(), "launch: refused");
+        // Discovery: the same pair is never saved, and the report is incomplete.
+        let inv = crate::inventory::Inventory::memory();
+        let v = Some("2.1.351 (Claude Code)".to_string());
+        assert!(!inv.pin_discovered("s", "/bin/claude", v.clone(), &[acct.clone(), look], false), "discovery: ambiguous");
+        assert!(evidence_for(&inv.seats(), "/bin/claude", Some("2.1.351 (Claude Code)"), Some("s")).iter().all(|r| r.connector_tools.is_empty()));
+        // A tool listed twice under the normalised name is ambiguous on both sides.
+        let twice = mk("claude.ai Slack", "claudeai", "connected", &["slack-search", "slack_search"]);
+        assert!(!verify_launch_with(&b, std::slice::from_ref(&twice), true).refused.is_empty());
+        assert!(!inv.pin_discovered("s", "/bin/claude", v, &[twice], false));
     }
 
     /// Round 14 (items 1, 2, 5): the pin policy is the recorded row's, whatever the binding's map holds; exactly one matching tool; the executed

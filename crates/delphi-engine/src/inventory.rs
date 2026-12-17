@@ -166,8 +166,10 @@ impl Inventory {
         let mut tools: Vec<String> = if same && !repin { rec.connector_tools.clone() } else { vec![] };
         // Duplicates are counted before the usability filter (§24.17 item 2): a server reported twice, or listing one tool twice, is
         // ambiguous whatever either record says, so it is never saved, and the report is incomplete.
-        let count = |n: &str| account.iter().filter(|s| norm(&s.name) == n).count();
-        let ambiguous = |s: &crate::harness::ReportedServer| count(&norm(&s.name)) > 1 || s.tools.iter().any(|t| s.tools.iter().filter(|u| *u == t).count() > 1);
+        // The same rule as the launch check (`plan::verify_launch_with`): every record with the same normalised name counts, whatever its
+        // state or kind, and a tool listed twice under the normalised tool name is ambiguous.
+        let count = |n: &str| servers.iter().filter(|s| norm(&s.name) == n).count();
+        let ambiguous = |s: &crate::harness::ReportedServer| count(&norm(&s.name)) > 1 || s.tools.iter().any(|t| s.tools.iter().filter(|u| crate::plan::norm_server(u) == crate::plan::norm_server(t)).count() > 1);
         let reported_clean: std::collections::BTreeSet<String> = account.iter().filter(|s| !ambiguous(s) && usable(&s.identity)).map(|s| norm(&s.name)).collect();
         // Cached state: a server cached twice is a cached duplicate and is no pin; a clean, usable report removes it. An unusable earlier
         // record is replaced by a usable report; a unique usable pin is never replaced (except by `repin`, which starts afresh).

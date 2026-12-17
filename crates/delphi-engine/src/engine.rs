@@ -796,6 +796,32 @@ impl Engine {
         self.span_plan_with(sc, false).await
     }
 
+    /// The same-seat strict retry's plan and its decision (round 7, items 1 and 6): the plan is derived from the plan that was evaluated and
+    /// launched (`sc.plan`), by removing its account-connector bindings, and it must be a subset of it, or nothing is launched. It is
+    /// decided on its own hash: no card launches it; a card is raised for that hash and nothing starts unapproved; a refusal starts
+    /// nothing. A root's strict plan needs no card, once the subset check has passed (nothing dispatched it). Sets `sc.plan` to the derived
+    /// plan and returns whether to launch it.
+    pub(crate) async fn strict_retry_plan(&self, sc: &mut SpanCtx) -> Result<bool, EngineError> {
+        let Some(original) = sc.plan.clone() else { return Ok(false) };
+        let Some(derived) = original.strict_derived() else { return Ok(false) };
+        let launched_already = derived.hash() == original.hash();
+        sc.plan = Some(derived.clone());
+        // A plan with no binding is the one already decided and launched.
+        if launched_already {
+            return Ok(true);
+        }
+        Ok(match crate::plan::strict_retry_decision(&derived) {
+            crate::plan::StrictRetry::Launch => true,
+            crate::plan::StrictRetry::Refuse => false,
+            crate::plan::StrictRetry::NeedsCard if sc.depth == 0 => true,
+            crate::plan::StrictRetry::NeedsCard => {
+                let payload = json!({"tool": "dispatch_agent", "role": sc.role, "plan_hash": derived.hash(), "grant_set_hash": derived.grant_set_hash(), "start_tier": derived.start_tier().as_str(), "strict_retry": true});
+                let summary = format!("the same-seat retry of `{}` runs a plan derived from the first (strict MCP, no connectors) that needs its own launch card", sc.role);
+                self.ask(sc, ApprovalTier::Red, "dispatch_agent", "dispatch_agent", &summary, &payload).await?.is_none()
+            }
+        })
+    }
+
     /// [`Engine::span_plan`], optionally strict: no Claude account connector is bound (the plan for a launch under strict MCP).
     pub(crate) async fn span_plan_with(&self, sc: &SpanCtx, strict: bool) -> Result<crate::plan::Plan, EngineError> {
         use crate::plan::{id, kind, Inventory, Plan, Want};
@@ -1891,7 +1917,7 @@ impl Engine {
                 sc.harness_tried.store(true, std::sync::atomic::Ordering::SeqCst);
                 *sc.connector_seat.lock().unwrap() = Some(hep.id.clone());
                 self.cost_capped(&sc, &self.route_request(&sc, false), "served").await?;
-                let mut first = self.run_harness(&mut sc, &ipr, &hep).await?;
+                let mut first = Box::pin(self.run_harness(&mut sc, &ipr, &hep)).await?;
                 // The other retries below never take a stall (no `result`, no answer), so this one is not a second retry of anything.
                 let stalled_first = matches!(&first, Err(f) if f.stalled.is_some());
                 // One more try of an `agy` seat that the CLI itself failed before it used a tool, in a fresh process, on the seat's remaining
@@ -1920,29 +1946,13 @@ impl Engine {
                         // connectors (the seat's key is recorded); it never moves to another seat.
                         let mut strict_ok = true;
                         if gate_retry {
-                            // The strict plan is built here, not left to `run_harness`: a launch-pin refusal marks nothing, so a plan
-                            // evaluated the ordinary way would bind the same connectors and fail the same check.
-                            sc.plan = Box::pin(self.span_plan_with(&sc, true)).await.ok();
-                            // E3-1 item 5 (round 6, item 3): the strict plan is a different plan with its own hash, and it is decided on its own.
-                            // No card: it launches. A card: the normal card for that hash is raised and nothing starts unapproved.
-                            strict_ok = match sc.plan.clone() {
-                                None => false,
-                                Some(p) => match crate::plan::strict_retry_decision(&p) {
-                                    crate::plan::StrictRetry::Launch => true,
-                                    crate::plan::StrictRetry::Refuse => false,
-                                    // A task's root has no launch card (nothing dispatched it); a dispatched child's card named the first plan's hash.
-                                    crate::plan::StrictRetry::NeedsCard if sc.depth == 0 => true,
-                                    crate::plan::StrictRetry::NeedsCard => {
-                                        let payload = json!({"tool": "dispatch_agent", "role": sc.role, "plan_hash": p.hash(), "grant_set_hash": p.grant_set_hash(), "start_tier": p.start_tier().as_str(), "strict_retry": true});
-                                        let summary = format!("the same-seat retry of `{}` runs a fresh plan (strict MCP) that needs its own launch card", sc.role);
-                                        self.ask(&sc, ApprovalTier::Red, "dispatch_agent", "dispatch_agent", &summary, &payload).await?.is_none()
-                                    }
-                                },
-                            };
+                            // The strict plan is derived from the plan that was launched (its bindings removed, asserted a subset), decided
+                            // on its own hash and carded when it needs one; a derivation that is not a subset launches nothing.
+                            strict_ok = Box::pin(self.strict_retry_plan(&mut sc)).await?;
                         }
                         sc.half_budget = cut;
                         if strict_ok {
-                            first = self.run_harness(&mut sc, &ipr, &hep).await?;
+                            first = Box::pin(self.run_harness(&mut sc, &ipr, &hep)).await?;
                         }
                     }
                 }
@@ -1956,7 +1966,7 @@ impl Engine {
                         if let Err(f) = &first {
                             m.append(sc.ev("harness.retry", json!({"task_id": sc.task_id, "role": sc.role, "attempt": 2, "cause": "no_first_event", "endpoint": hep.id, "reason": self.secrets.redact(&f.reason).chars().take(200).collect::<String>(), "remaining_ms": left.map(|l| l.as_millis() as u64)}))).await?;
                         }
-                        first = self.run_harness(&mut sc, &ipr, &hep).await?;
+                        first = Box::pin(self.run_harness(&mut sc, &ipr, &hep)).await?;
                         if let Err(f) = &first {
                             if let Some(model) = f.stalled.clone() {
                                 let left = self.seat_deadlines.lock().unwrap().get(&handoff.handoff_id).map(|d| d.saturating_duration_since(std::time::Instant::now()));
@@ -1964,7 +1974,7 @@ impl Engine {
                                 if let (Some(next), true) = (next, left.is_none_or(|l| l >= crate::harness_run::RETRY_MIN_REMAINING)) {
                                     self.pool.record_stall(&hep.id, &model, STALL_COOLDOWN_SECS);
                                     m.append(sc.ev("harness.fallback", json!({"from": hep.id, "to": next.id, "cause": "no_first_event", "attempt": 3, "cooldown_secs": STALL_COOLDOWN_SECS, "reason": self.secrets.redact(&f.reason).chars().take(200).collect::<String>()}))).await?;
-                                    first = self.run_harness(&mut sc, &ipr, &next).await?;
+                                    first = Box::pin(self.run_harness(&mut sc, &ipr, &next)).await?;
                                     hep = next;
                                 }
                             }
@@ -2061,24 +2071,34 @@ impl Engine {
                                 let tools = if !sc.manifest.write.is_empty() || sc.manifest.execute.iter().any(|e| e == "agent-dispatch") { " (a harness answers in text only: this role's Delphi tools are not available there)" } else { "" };
                                 m.append(sc.ev("harness.fallback", json!({"from": "api", "to": hep.id, "reason": format!("{}{}", esc.0, tools)}))).await?;
                                 // The plan is evaluated again for the Claude seat that now runs the span (discovery and connector bindings, a new
-                                // hash). It is used only when it needs no card (cardless under item 3(a)); one that would need a new card is not
-                                // raised, and the API plan's own grants launch under strict MCP, so no connector is offered.
-                                // The launcher is handed exactly one plan and launches it as it is, never rebuilding it (`FallbackPlan`).
+                                // hash). Cardless under item 3(a): it launches, gated. When it needs a card for the connectors, that card is
+                                // raised for its hash (main's capability is kept); denied or unanswered, the API plan's grants launch strictly
+                                // (no connector). The launcher is handed exactly one plan and launches it as it is (`FallbackPlan`).
                                 let claude = hep.harness.as_deref() == Some("claude");
                                 if claude {
                                     *sc.connector_seat.lock().unwrap() = Some(hep.id.clone());
+                                    if let Ok(again_plan) = Box::pin(self.span_plan(&sc)).await {
+                                        let mut approved = false;
+                                        if crate::plan::fallback_needs_card(&again_plan) {
+                                            let payload = json!({"tool": "dispatch_agent", "role": sc.role, "plan_hash": again_plan.hash(), "grant_set_hash": again_plan.grant_set_hash(), "start_tier": again_plan.start_tier().as_str(), "api_fallback": true});
+                                            let summary = format!("the API path for `{}` failed; the Claude seat `{}` would run it with the account's connectors, a plan that needs its own launch card", sc.role, hep.id);
+                                            approved = self.ask(&sc, ApprovalTier::Red, "dispatch_agent", "dispatch_agent", &summary, &payload).await?.is_none();
+                                        }
+                                        match crate::plan::fallback_plan(sc.plan.take(), again_plan, approved) {
+                                            Some(p) => sc.plan = Some(p.into_plan()),
+                                            None => break Err(Escalate(format!("{}; the strict plan for the {} harness is not a subset of the evaluated one, so nothing was started", esc.0, hep.id))),
+                                        }
+                                    }
                                 }
-                                let strict_plan = if claude { Box::pin(self.span_plan_with(&sc, true)).await.ok() } else { None };
-                                if let (true, Ok(again_plan), Some(strict)) = (claude, Box::pin(self.span_plan(&sc)).await, strict_plan.clone()) {
-                                    sc.plan = Some(crate::plan::fallback_plan(sc.plan.take(), again_plan, strict).into_plan());
-                                }
-                                let mut again = self.run_harness(&mut sc, &ipr, &hep).await?;
+                                let mut again = Box::pin(self.run_harness(&mut sc, &ipr, &hep)).await?;
                                 // The same-seat strict retry also covers this path (round 9): a gate that could not be verified runs the same seat
-                                // once more with the strict plan (no connector binding); it never moves on to another seat.
+                                // once more with the plan derived from the launched one (no connector binding), decided on its own hash; it never
+                                // moves on to another seat.
                                 if matches!(&again, Err(f) if f.kind == crate::harness_run::FailKind::GateUnverified && f.retryable) {
                                     m.append(sc.ev("harness.retry", json!({"task_id": sc.task_id, "role": sc.role, "attempt": 2, "reason": "connector gate unverified; strict MCP", "via": "api_fallback"}))).await?;
-                                    sc.plan = strict_plan;
-                                    again = self.run_harness(&mut sc, &ipr, &hep).await?;
+                                    if Box::pin(self.strict_retry_plan(&mut sc)).await? {
+                                        again = Box::pin(self.run_harness(&mut sc, &ipr, &hep)).await?;
+                                    }
                                 }
                                 break match again {
                                     Ok(text) => Ok(text),

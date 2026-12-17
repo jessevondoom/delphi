@@ -1622,12 +1622,17 @@ async fn verify_gate(g: &GateCheck, stdin: &mut ChildStdin, rx: &mut mpsc::Recei
                     report = Some(servers);
                     break;
                 }
-                // An error or a report without `mcpServers` is no report: the old one (if any) stands, and nothing is read as empty.
-                Ok(Some(Event::McpUnverified { id })) if id == want => break,
+                // An error or a report without `mcpServers` for the refresh that was asked is a failed check: the older report never
+                // stands in for it (round 7), and nothing is read as empty.
+                Ok(Some(Event::McpUnverified { id })) if id == want => return Err(format!("{LAUNCH_CHECK_FAILED}: the status refresh was answered with an error or no server list")),
                 Ok(Some(Event::HookResponse { hook_event, stderr })) => hook_seen |= hook_event == "SessionStart" && stderr.contains(&mark),
                 Ok(Some(Event::Exit { .. })) | Ok(None) => return Err("the CLI exited before the gate was verified".into()),
                 Ok(Some(_)) => {}
-                Err(_) => break,
+                Err(_) => {
+                    // No correlated answer to the refresh: the report that prompted it no longer stands.
+                    report = None;
+                    break;
+                }
             }
         }
         // Hook events can still be in the pipe behind the answer.
@@ -1675,8 +1680,19 @@ async fn verify_gate(g: &GateCheck, stdin: &mut ChildStdin, rx: &mut mpsc::Recei
         let why = v.refused.iter().map(|(t, w)| format!("{t}: {w}")).collect::<Vec<_>>().join("; ");
         return Err(format!("{LAUNCH_CHECK_FAILED}: {why}"));
     }
-    *g.facts.lock().unwrap() = Some(crate::bridge::LaunchFacts { servers: v.servers, verified: v.verified });
+    let facts = crate::bridge::LaunchFacts { servers: v.servers, verified: v.verified, other_pretooluse: other_pretooluse(hooks.as_ref(), &g.pretool) };
+    *g.facts.lock().unwrap() = Some(facts);
     Ok(report)
+}
+
+/// Whether the CLI's effective hooks hold a `PreToolUse` entry besides this launch's own (the exact matcher and command): such a hook could
+/// rewrite a call's input after ours judged it.
+fn other_pretooluse(hooks: Option<&Value>, pretool: &(String, String)) -> bool {
+    let (matcher, command) = pretool;
+    hooks.and_then(|h| h["PreToolUse"].as_array()).into_iter().flatten().any(|e| {
+        let ours = e["matcher"].as_str() == Some(matcher.as_str());
+        e["hooks"].as_array().into_iter().flatten().any(|h| !(ours && h["type"] == "command" && h["command"].as_str() == Some(command.as_str())))
+    })
 }
 
 /// Whether the CLI's effective `hooks` hold this launch's PreToolUse gate: an entry whose matcher is exactly the generated one (which
@@ -2626,6 +2642,40 @@ echo '{"type":"result","subtype":"success","result":"fin","usage":{"input_tokens
         let planned = vec![crate::plan::Binding::with_identity("mcp__claude_ai_Slack__slack_search", &[("config.id", "mcpsrv_1")])];
         l.profile.gate = Some(GateCheck { nonce: nonce.into(), pretool: (".*".into(), format!("DELPHI_HOOK_NONCE={nonce} delphi __claude-hook")), pinged: std::sync::Arc::new(std::sync::atomic::AtomicBool::new(pinged)), planned, facts: Default::default(), wait: Duration::from_millis(1500), pin_required: false, exe: None });
         l
+    }
+
+    /// Round 7, item 3: a status refresh the CLI answers with an error is a failed launch check, never a fallback to an older report, and
+    /// the objective is not written.
+    #[tokio::test]
+    async fn a_status_refresh_answered_with_an_error_fails_the_launch_check_and_writes_no_objective() {
+        let d = tempfile::tempdir().unwrap();
+        let rec = d.path().join("stdin.log");
+        let body = format!(
+            "#--read-first-done--\necho '{{\"type\":\"system\",\"subtype\":\"hook_response\",\"hook_event\":\"SessionStart\",\"stdout\":\"\",\"stderr\":\"{HOOK_NONCE_MARK_TEST}n-err\",\"exit_code\":0}}'\nwhile read line; do\n  echo \"$line\" >> '{rec}'\n  case \"$line\" in\n    *mcp_status*) id=$(echo \"$line\" | sed 's/.*\"request_id\":\"\\([^\"]*\\)\".*/\\1/'); echo '{{\"type\":\"control_response\",\"response\":{{\"subtype\":\"error\",\"request_id\":\"'\"$id\"'\",\"error\":\"no\"}}}}';;\n    *) break;;\n  esac\ndone\n",
+            rec = rec.display()
+        );
+        let prog = fake_cli_versioned(d.path(), &body, "2.1.351 (Claude Code)");
+        let err = Session::start(&gated_launch(prog, d.path(), "n-err", true)).await.err().expect("an errored refresh refuses the launch");
+        assert!(err.starts_with(LAUNCH_CHECK_FAILED), "{err}");
+        assert!(!std::fs::read_to_string(&rec).unwrap_or_default().contains("do it"), "no objective");
+    }
+
+    /// Round 7, item 4: the stat identity includes ctime, so a change that leaves size and mtime alone is still seen.
+    #[test]
+    fn the_stat_identity_of_the_executable_includes_its_ctime() {
+        let d = tempfile::tempdir().unwrap();
+        let p = d.path().join("x");
+        std::fs::write(&p, "a").unwrap();
+        let before = crate::plan::stat_file(p.to_str().unwrap()).unwrap();
+        assert_eq!(crate::plan::exe_stat_drift(p.to_str().unwrap(), before), None);
+        std::thread::sleep(Duration::from_millis(20));
+        let mut perm = std::fs::metadata(&p).unwrap().permissions();
+        std::os::unix::fs::PermissionsExt::set_mode(&mut perm, 0o700);
+        std::fs::set_permissions(&p, perm).unwrap();
+        assert!(crate::plan::exe_stat_drift(p.to_str().unwrap(), before).is_some(), "a metadata-only change moves ctime");
+        let other_hook = json!({"PreToolUse": [{"matcher": ".*", "hooks": [{"type": "command", "command": "mine"}, {"type": "command", "command": "theirs"}]}]});
+        assert!(other_pretooluse(Some(&other_hook), &(".*".into(), "mine".into())), "another hook on the same matcher is another hook");
+        assert!(!other_pretooluse(Some(&json!({"PreToolUse": [{"matcher": ".*", "hooks": [{"type": "command", "command": "mine"}]}]})), &(".*".into(), "mine".into())));
     }
 
     /// Round 6 P0: the objective is written only after this launch's hook nonce, its ping and its own `mcp_status` report; before then the
