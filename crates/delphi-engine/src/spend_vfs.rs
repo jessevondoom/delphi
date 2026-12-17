@@ -14,8 +14,8 @@
 use rusqlite::ffi;
 use std::os::raw::{c_char, c_int};
 use std::ptr;
-use std::sync::atomic::{AtomicPtr, Ordering};
-use std::sync::OnceLock;
+use std::sync::atomic::{AtomicPtr, AtomicUsize, Ordering};
+use std::sync::{Mutex, OnceLock};
 
 /// The name the reader's URI carries: `vfs=delphi_ro`.
 pub(crate) const NAME: &str = "delphi_ro";
@@ -78,6 +78,97 @@ unsafe extern "C" fn ro_delete(_vfs: *mut ffi::sqlite3_vfs, _name: *const c_char
     ffi::SQLITE_IOERR_DELETE
 }
 
+// ---------------------------------------------------------------------------------------------------------------------------------
+// Safe opens of the store's own files
+// ---------------------------------------------------------------------------------------------------------------------------------
+//
+// SQLite opens the database, the WAL and the `-shm` with a plain blocking `open`, and the `-shm` outside `xOpen`. A file swapped for a
+// FIFO after the preflight would block that open for ever, with the reader's lifecycle lock held. So the base VFS's `open` system call
+// is replaced (`xSetSystemCall`, the documented seam) by one that, for the three exact paths of the read in progress and nothing else,
+// opens non-blocking, requires `fstat` to show a regular file, and then clears the non-blocking flag. Every other path (directories
+// for fsync, `/dev/urandom`, any other SQLite user in the process) goes straight to the original call.
+
+/// The three paths (database, `-wal`, `-shm`) of the read in progress, as the bytes SQLite passes to `open`. Empty when none.
+static GUARDED: Mutex<Vec<Vec<u8>>> = Mutex::new(Vec::new());
+
+/// The base VFS's own `open` system call, saved at registration (0 until then).
+static ORIG_OPEN: AtomicUsize = AtomicUsize::new(0);
+
+type OpenFn = unsafe extern "C" fn(*const c_char, c_int, c_int) -> c_int;
+
+/// Ends the guarding of the store's paths when dropped.
+pub(crate) struct Guard;
+
+/// Guard the three files of the store at `canonical` until the returned value is dropped. The caller holds the reader lifecycle lock,
+/// so at most one set is guarded at a time.
+pub(crate) fn guard(canonical: &std::path::Path) -> Guard {
+    use std::os::unix::ffi::OsStrExt;
+    let db = canonical.as_os_str().as_bytes().to_vec();
+    let with = |s: &[u8]| [db.clone(), s.to_vec()].concat();
+    let mut g = GUARDED.lock().unwrap_or_else(|p| p.into_inner());
+    *g = vec![db.clone(), with(b"-wal"), with(b"-shm")];
+    Guard
+}
+
+impl Drop for Guard {
+    fn drop(&mut self) {
+        GUARDED.lock().unwrap_or_else(|p| p.into_inner()).clear();
+    }
+}
+
+fn set_errno(e: c_int) {
+    // SAFETY: the thread's own errno location.
+    #[cfg(target_os = "macos")]
+    unsafe {
+        *libc::__error() = e;
+    }
+    // SAFETY: the thread's own errno location.
+    #[cfg(target_os = "linux")]
+    unsafe {
+        *libc::__errno_location() = e;
+    }
+    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
+    let _ = e;
+}
+
+unsafe extern "C" fn guarded_open(path: *const c_char, flags: c_int, mode: c_int) -> c_int {
+    let orig_ptr = ORIG_OPEN.load(Ordering::SeqCst);
+    if orig_ptr == 0 {
+        set_errno(libc::ENOSYS);
+        return -1;
+    }
+    // SAFETY: `orig_ptr` is the base VFS's `open` system call, saved at registration, with the contract `(path, flags, mode)`.
+    let orig: OpenFn = unsafe { std::mem::transmute::<usize, OpenFn>(orig_ptr) };
+    let guarded = !path.is_null() && {
+        // SAFETY: SQLite passes a NUL-terminated path.
+        let bytes = unsafe { std::ffi::CStr::from_ptr(path) }.to_bytes();
+        GUARDED.lock().map(|g| g.iter().any(|p| p == bytes)).unwrap_or(false)
+    };
+    if !guarded {
+        return unsafe { orig(path, flags, mode) };
+    }
+    let fd = unsafe { orig(path, flags | libc::O_NONBLOCK | libc::O_NOFOLLOW, mode) };
+    if fd < 0 {
+        return fd;
+    }
+    // SAFETY: `fd` is the descriptor just opened; `st` is plain data filled by `fstat`.
+    unsafe {
+        let mut st: libc::stat = std::mem::zeroed();
+        if libc::fstat(fd, &mut st) != 0 || (st.st_mode & libc::S_IFMT) != libc::S_IFREG {
+            libc::close(fd);
+            set_errno(libc::ENXIO);
+            return -1;
+        }
+        let fl = libc::fcntl(fd, libc::F_GETFL);
+        if fl < 0 || libc::fcntl(fd, libc::F_SETFL, fl & !libc::O_NONBLOCK) < 0 {
+            libc::close(fd);
+            set_errno(libc::EIO);
+            return -1;
+        }
+    }
+    fd
+}
+
 /// Register `delphi_ro` once. `false` when the platform VFS is missing or the registration fails: the reader is then off (rule 2a.d).
 pub(crate) fn register() -> bool {
     static REGISTERED: OnceLock<bool> = OnceLock::new();
@@ -93,6 +184,16 @@ pub(crate) fn register() -> bool {
             // there is no fallback to `unix`, `unix-dotfile` or `unix-afp`.
             let base = ffi::sqlite3_vfs_find(BASE_NAME.as_ptr());
             if base.is_null() {
+                return false;
+            }
+            // Safe opens of the store's own files (see `guarded_open`). Fail closed if the system call cannot be read or replaced.
+            let Some(get) = (*base).xGetSystemCall else { return false };
+            let Some(set) = (*base).xSetSystemCall else { return false };
+            let Some(orig) = get(base, c"open".as_ptr()) else { return false };
+            ORIG_OPEN.store(orig as usize, Ordering::SeqCst);
+            // SAFETY: SQLite's `open` system call has the fixed contract `(path, flags, mode) -> fd`; `guarded_open` has it too.
+            let ours_fn: unsafe extern "C" fn() = std::mem::transmute::<OpenFn, unsafe extern "C" fn()>(guarded_open);
+            if set(base, c"open".as_ptr(), Some(ours_fn)) != ffi::SQLITE_OK {
                 return false;
             }
             let mut ours = *base;

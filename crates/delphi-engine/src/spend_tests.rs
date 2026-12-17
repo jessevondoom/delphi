@@ -721,6 +721,46 @@ fn many_concurrent_readers_all_answer() {
     }
 }
 
+/// Replace `path` with a FIFO (the host swapping a file after the preflight).
+fn swap_for_fifo(path: &Path) {
+    use std::ffi::CString;
+    use std::os::unix::ffi::OsStrExt;
+    std::fs::remove_file(path).unwrap();
+    let c = CString::new(path.as_os_str().as_bytes()).unwrap();
+    // SAFETY: a plain mkfifo on a path in a private temp dir.
+    assert_eq!(unsafe { libc::mkfifo(c.as_ptr(), 0o600) }, 0);
+}
+
+fn fifo_after_the_preflight(suffix: &'static str) {
+    let f = cold_0644();
+    let target = sidecar(&f.db, suffix);
+    let hook = Box::new(move || swap_for_fifo(&target));
+    let t = Instant::now();
+    let r = read_with_hooks(&f.db, "s1", None, plus(1), SpendConfig::default(), Hooks { after_preflight: Some(hook), ..Default::default() });
+    assert!(t.elapsed() < Duration::from_secs(5), "SQLite's own open of a FIFO must not block ({suffix:?})");
+    assert_eq!(r.unwrap_err(), SpendError::StoreUntrusted, "{suffix:?}");
+    // The lifecycle lock was released and the guard cleared: a healthy store reads straight after.
+    let g = cold_0644();
+    let t = Instant::now();
+    assert!(g.read("s1", plus(1)).is_ok());
+    assert!(t.elapsed() < Duration::from_secs(5));
+}
+
+#[test]
+fn a_database_swapped_for_a_fifo_after_the_preflight_does_not_block() {
+    fifo_after_the_preflight("");
+}
+
+#[test]
+fn a_wal_swapped_for_a_fifo_after_the_preflight_does_not_block() {
+    fifo_after_the_preflight("-wal");
+}
+
+#[test]
+fn a_shm_swapped_for_a_fifo_after_the_preflight_does_not_block() {
+    fifo_after_the_preflight("-shm");
+}
+
 #[test]
 fn a_fifo_in_place_of_the_store_returns_quickly_and_does_not_block_the_next_reader() {
     use std::ffi::CString;

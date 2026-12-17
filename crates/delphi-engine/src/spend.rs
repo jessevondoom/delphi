@@ -318,6 +318,11 @@ fn work(store: &Path, sid: &str, cwd: Option<&str>, read_at_ms: i64, cfg: SpendC
             h();
         }
     })?;
+    // From here until the end of the read, SQLite's own opens of the three files are non-blocking and regular-file-only.
+    if !crate::spend_vfs::register() {
+        return Err(SpendError::Unreadable);
+    }
+    let _guard = crate::spend_vfs::guard(&pre.canonical);
     if let Some(h) = &hooks.after_preflight {
         h();
     }
