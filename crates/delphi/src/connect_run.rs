@@ -372,13 +372,45 @@ fn now() -> i64 {
 
 /// `connections.json`: no symlink, a directory you own at 0700, 0600, regular, at most 64 KiB, locked, replaced atomically; fails closed.
 fn update_record(delphi_home: &Path, f: impl FnOnce(&mut serde_json::Map<String, Value>) -> Result<(), String>) -> Result<(), String> {
+    let lock = RecordLock::acquire(delphi_home)?;
+    update_record_held(&lock, delphi_home, f)
+}
+
+/// How long a writer waits for the `connections` lock before it refuses (spec 074-A1 (a): never an unbounded block).
+#[cfg(not(test))]
+const LOCK_WAIT: std::time::Duration = std::time::Duration::from_secs(10);
+#[cfg(test)]
+const LOCK_WAIT: std::time::Duration = std::time::Duration::from_millis(300);
+
+/// The `connections` lock, held for as long as this value lives. `update_from` holds it across the host's update and its final record
+/// decision, so two updates of one host cannot erase each other's marker; the writes in between use [`update_record_held`].
+struct RecordLock {
+    _file: std::fs::File,
+}
+
+impl RecordLock {
+    fn acquire(delphi_home: &Path) -> Result<RecordLock, String> {
+        let op = delphi_home.join("operator");
+        private_dir(&op)?;
+        let file = std::fs::OpenOptions::new().create(true).truncate(false).write(true).mode(0o600).custom_flags(libc::O_NOFOLLOW).open(op.join("connections.lock")).map_err(|e| e.to_string())?;
+        let start = std::time::Instant::now();
+        loop {
+            // SAFETY: the descriptor is open for the call.
+            if unsafe { libc::flock(std::os::unix::io::AsRawFd::as_raw_fd(&file), libc::LOCK_EX | libc::LOCK_NB) } == 0 {
+                return Ok(RecordLock { _file: file });
+            }
+            if start.elapsed() >= LOCK_WAIT {
+                return Err("another update is running (the connections record is locked); wait for it to finish, then run this again".into());
+            }
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
+    }
+}
+
+/// [`update_record`] for a caller that already holds the lock (`_held` proves it).
+fn update_record_held(_held: &RecordLock, delphi_home: &Path, f: impl FnOnce(&mut serde_json::Map<String, Value>) -> Result<(), String>) -> Result<(), String> {
     let op = delphi_home.join("operator");
     private_dir(&op)?;
-    let lock = std::fs::OpenOptions::new().create(true).truncate(false).write(true).mode(0o600).custom_flags(libc::O_NOFOLLOW).open(op.join("connections.lock")).map_err(|e| e.to_string())?;
-    // SAFETY: the descriptor is open for the call.
-    if unsafe { libc::flock(std::os::unix::io::AsRawFd::as_raw_fd(&lock), libc::LOCK_EX) } != 0 {
-        return Err("the connections record is locked".into());
-    }
     let path = op.join("connections.json");
     let mut doc = match std::fs::symlink_metadata(&path) {
         Err(_) => serde_json::Map::new(),
@@ -395,17 +427,22 @@ fn update_record(delphi_home: &Path, f: impl FnOnce(&mut serde_json::Map<String,
         }
     };
     f(&mut doc)?;
+    // A file over the read limit would make every later read, update and remove refuse: never publish one. The old file stays.
+    let body = Value::Object(doc).to_string();
+    if body.len() as u64 > MAX_RECORD {
+        return Err("connections.json would grow past its size limit; it was left as it was".into());
+    }
     let tmp = op.join(format!("connections.json.tmp-{}", std::process::id()));
     let _ = std::fs::remove_file(&tmp);
     let mut t = std::fs::OpenOptions::new().create_new(true).write(true).mode(0o600).custom_flags(libc::O_NOFOLLOW).open(&tmp).map_err(|e| e.to_string())?;
-    t.write_all(Value::Object(doc).to_string().as_bytes()).and_then(|_| t.sync_all()).map_err(|e| e.to_string())?;
+    t.write_all(body.as_bytes()).and_then(|_| t.sync_all()).map_err(|e| e.to_string())?;
     std::fs::rename(&tmp, &path).map_err(|e| e.to_string())
 }
 
 /// Spec 074-A1 (a): set or clear the host's `pending_update` progress marker, under the record's lock. It names only which step was
 /// done; nothing reads it as authority to remove a file. A host with no record entry gets none.
-fn set_pending_update(delphi_home: &Path, host: &str, marker: Option<Value>) -> Result<(), String> {
-    update_record(delphi_home, |d| {
+fn set_pending_update(held: &RecordLock, delphi_home: &Path, host: &str, marker: Option<Value>) -> Result<(), String> {
+    update_record_held(held, delphi_home, |d| {
         if let Some(Value::Object(rec)) = d.get_mut(host) {
             match marker {
                 Some(m) => rec.insert("pending_update".into(), m),
@@ -646,6 +683,9 @@ pub fn update(t: &Template, proof: &ConsentProof, exe: &HostExe, home: &Path, de
 #[allow(clippy::too_many_arguments)]
 pub fn update_from(t: &Template, proof: &ConsentProof, exe: &HostExe, home: &Path, delphi_home: &Path, release: &str, link: &Link, source: &Source) -> Result<String, Refusal> {
     updatable_from(t, home, source).map_err(Refusal::NotAllowed)?;
+    // Spec 074-A1 (a): one hold of the `connections` lock across the host's update and the final record decision. A second update
+    // of the same record waits a bounded time and is then refused, with nothing run.
+    let lock = RecordLock::acquire(delphi_home).map_err(Refusal::NotAllowed)?;
     // Read before anything runs: the record may follow the update only if it described the copy that was installed (the
     // removal binding of §9). A record that is unreadable stops here, with the host untouched.
     let record = read_record(delphi_home, t.host).map_err(|e| Refusal::NotAllowed(format!("the connection record is unreadable ({e}); nothing was run")))?;
@@ -659,7 +699,7 @@ pub fn update_from(t: &Template, proof: &ConsentProof, exe: &HostExe, home: &Pat
     // of this host exists (a hand-installed plugin still gets no record). A write that fails does not stop the update (no new friction).
     let journaled = record.as_ref().is_some_and(|v| v.is_object());
     if journaled {
-        let _ = set_pending_update(delphi_home, t.host, Some(json!({"steps": steps.len(), "done": 0, "at": now()})));
+        let _ = set_pending_update(&lock, delphi_home, t.host, Some(json!({"steps": steps.len(), "done": 0, "at": now()})));
     }
     let mut failed = None;
     for (i, s) in steps.iter().enumerate() {
@@ -668,7 +708,7 @@ pub fn update_from(t: &Template, proof: &ConsentProof, exe: &HostExe, home: &Pat
             break;
         }
         if journaled {
-            let _ = set_pending_update(delphi_home, t.host, Some(json!({"steps": steps.len(), "done": i + 1, "at": now()})));
+            let _ = set_pending_update(&lock, delphi_home, t.host, Some(json!({"steps": steps.len(), "done": i + 1, "at": now()})));
         }
     }
     let _ = std::fs::remove_dir_all(&tmp);
@@ -680,8 +720,11 @@ pub fn update_from(t: &Template, proof: &ConsentProof, exe: &HostExe, home: &Pat
             Err(_) => format!("{} of {} steps done; the check could not be read", i, steps.len()),
         };
         let label = t.update.get(i).map(|a| a.join(" ")).unwrap_or_default();
+        // A named source the retry could not recover from the record (a hand-installed plugin, or another repository than the
+        // recorded one) is part of the repair: without it the retry would be refused or aim at the default.
+        let source_arg = if *source != Source::default() && recorded_source(delphi_home, t.host).as_ref() != Some(source) { format!(" --source {}", source.arg()) } else { String::new() };
         return Err(Refusal::Failed(format!(
-            "step {} of {} ({} {label}) failed: {m}\nstate: {state}\nrepair: delphi connect {} --update (safe to repeat){kept}\nManual commands: {}",
+            "step {} of {} ({} {label}) failed: {m}\nstate: {state}\nrepair: delphi connect {} --update{source_arg} (safe to repeat){kept}\nManual commands: {}",
             i + 1,
             steps.len(),
             t.host,
@@ -690,7 +733,7 @@ pub fn update_from(t: &Template, proof: &ConsentProof, exe: &HostExe, home: &Pat
         )));
     }
     if journaled {
-        let _ = set_pending_update(delphi_home, t.host, None);
+        let _ = set_pending_update(&lock, delphi_home, t.host, None);
     }
     let post = mcp_check::check_host(t.host, home, release).map_err(Refusal::Failed)?;
     audit(delphi_home, t, "update", exe, post.state.name());
@@ -703,7 +746,7 @@ pub fn update_from(t: &Template, proof: &ConsentProof, exe: &HostExe, home: &Pat
     };
     if record_was_true && settled {
         let content = copilot_installed(home).filter(|_| t.host == "copilot").map(|(_, d)| d);
-        update_record(delphi_home, |d| {
+        update_record_held(&lock, delphi_home, |d| {
             if let Some(Value::Object(rec)) = d.get_mut(t.host) {
                 rec.insert("plugin_release".into(), json!(plugin_release));
                 rec.insert("content_sha256".into(), json!(content));
@@ -1034,6 +1077,78 @@ mod tests {
         assert!(env.contains(&format!("PATH={SAFE_PATH}")) && !env.contains("GITHUB_TOKEN"));
         assert!(read_record(&dh, "claude-code").unwrap().is_none(), "an update of a hand-installed plugin makes no record, so it authorises no removal");
         assert!(std::fs::read_to_string(dh.join("operator/connect-audit.jsonl")).unwrap().contains("\"action\":\"update\""));
+    }
+
+    /// Spec 074-A1 (a), review of #1281, P1 1: the printed repair names a `--source` the retry could not recover from the record.
+    #[test]
+    fn a_failed_update_repair_keeps_an_explicit_source_the_record_cannot_supply() {
+        let t = tempfile::tempdir().unwrap();
+        let (home, dh) = homes(&t);
+        let exe = fake_host(&t, claude(), "plugin update");
+        std::fs::create_dir_all(home.join(".claude/plugins")).unwrap();
+        std::fs::write(home.join(".claude/plugins/known_marketplaces.json"), r#"{"delphi":{"source":{"source":"github","repo":"someone/else","ref":"main"}}}"#).unwrap();
+        std::fs::write(home.join(".claude/plugins/installed_plugins.json"), r#"{"version":2,"plugins":{"delphi@delphi":[{"scope":"user","version":"0.0.1"}]}}"#).unwrap();
+        std::fs::write(home.join(".claude/settings.json"), r#"{"enabledPlugins":{"delphi@delphi":true}}"#).unwrap();
+        let release = env!("CARGO_PKG_VERSION");
+        let fork = Source::parse("someone/else#main").unwrap();
+        let e = update_from(claude(), &consent::for_test(), &exe, &home, &dh, release, &Link::Present(String::new()), &fork).unwrap_err();
+        assert!(e.message().contains("repair: delphi connect claude-code --update --source someone/else#main (safe to repeat)"), "{}", e.message());
+        // Without a named source the repair is the plain command.
+        std::fs::write(home.join(".claude/plugins/known_marketplaces.json"), r#"{"delphi":{"source":{"source":"github","repo":"jessevondoom/delphi"}}}"#).unwrap();
+        let e = update(claude(), &consent::for_test(), &exe, &home, &dh, release, &Link::Present(String::new())).unwrap_err();
+        assert!(e.message().contains("repair: delphi connect claude-code --update (safe to repeat)"), "{}", e.message());
+    }
+
+    /// Spec 074-A1 (a), review of #1281, P1 2: a marker that would push the record past its read limit is skipped and the file is
+    /// left as it was; the update goes on and its failure contract is still printed.
+    #[test]
+    fn a_marker_that_would_overflow_the_record_is_skipped_and_the_record_stays_readable() {
+        let t = tempfile::tempdir().unwrap();
+        let (home, dh) = homes(&t);
+        let release = env!("CARGO_PKG_VERSION");
+        let ok = fake_host(&t, copilot(), "never-matches");
+        connect(copilot(), &consent::for_test(), &ok, &home, &dh, release, &Link::Present(String::new())).unwrap();
+        let path = dh.join("operator/connections.json");
+        let mut doc: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        let base = doc.to_string().len();
+        doc["pad"] = json!("x".repeat(MAX_RECORD as usize - base - 40));
+        std::fs::write(&path, doc.to_string()).unwrap();
+        let before = std::fs::read(&path).unwrap();
+        assert!(before.len() as u64 <= MAX_RECORD && before.len() as u64 + 40 > MAX_RECORD - 20, "the record is just under the limit");
+        let failing = fake_host(&t, copilot(), "plugin update");
+        let e = update(copilot(), &consent::for_test(), &failing, &home, &dh, release, &Link::Present(String::new())).unwrap_err();
+        assert!(e.message().contains("step 2 of 2") && e.message().contains("repair: delphi connect copilot --update"), "{}", e.message());
+        assert_eq!(std::fs::read(&path).unwrap(), before, "the file was not replaced");
+        assert!(read_record(&dh, "copilot").unwrap().is_some(), "the record is still readable");
+        assert!(removable(copilot(), &home, &dh).is_ok());
+    }
+
+    /// Spec 074-A1 (a), review of #1281, P1 3: an update holds the `connections` lock across the host update and the record
+    /// decision, so a second one is refused (after a bounded wait) with nothing run, and the first one's marker is not erased.
+    #[test]
+    fn a_second_update_is_refused_while_one_holds_the_connections_lock() {
+        let t = tempfile::tempdir().unwrap();
+        let (home, dh) = homes(&t);
+        let release = env!("CARGO_PKG_VERSION");
+        let ok = fake_host(&t, copilot(), "never-matches");
+        connect(copilot(), &consent::for_test(), &ok, &home, &dh, release, &Link::Present(String::new())).unwrap();
+        let log = home.join("argv.log");
+        let ran = std::fs::read_to_string(&log).unwrap().lines().count();
+        {
+            let _held = RecordLock::acquire(&dh).unwrap();
+            let e = update(copilot(), &consent::for_test(), &ok, &home, &dh, release, &Link::Present(String::new())).unwrap_err();
+            assert!(matches!(e, Refusal::NotAllowed(_)) && e.message().contains("another update is running"), "{}", e.message());
+            assert_eq!(std::fs::read_to_string(&log).unwrap().lines().count(), ran, "nothing was run");
+            // Another writer is bounded too: it refuses rather than blocks.
+            assert!(update_record(&dh, |_| Ok(())).unwrap_err().contains("another update is running"));
+        }
+        // The update's own writes reuse its one hold: a failed update leaves its marker, and the next one clears it.
+        let failing = fake_host(&t, copilot(), "plugin update");
+        update(copilot(), &consent::for_test(), &failing, &home, &dh, release, &Link::Present(String::new())).unwrap_err();
+        assert!(read_record(&dh, "copilot").unwrap().unwrap().get("pending_update").is_some());
+        let healed = fake_host(&t, copilot(), "never-matches");
+        update(copilot(), &consent::for_test(), &healed, &home, &dh, release, &Link::Present(String::new())).unwrap();
+        assert!(read_record(&dh, "copilot").unwrap().unwrap().get("pending_update").is_none());
     }
 
     /// specs/074 §12.2 (U3b): `delphi connect codex --update` runs exactly `codex plugin marketplace upgrade delphi` with the
