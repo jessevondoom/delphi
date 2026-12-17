@@ -593,7 +593,7 @@ pub fn named_lines(ws_dir: &Path, text: &str, host: &str) -> Vec<String> {
     let unnamed = !names_a_role && !text.contains('@');
     let trigger = crate::route_any::trigger_of(text);
     let duty = crate::route_any::duty_for(text, trigger).filter(|_| unnamed).map(|(_, role)| role);
-    let research = unnamed && duty.is_none() && trigger == "research";
+    let research = unnamed && duty.is_none() && trigger == "research" && !crate::route_any::quoting_ambiguous(text);
     if let Some(role) = duty {
         found.push(role.into());
     } else if research {
@@ -1828,6 +1828,25 @@ mod tests {
         }
         let w = named_lines(&dir, "Summarize the reviewers' notes", "claude-code");
         assert!(w.len() == 1 && w[0].contains("(role writer)"), "{w:?}");
+    }
+
+    /// Round 4 of the read of #1280: the single-quote rule at the hook; the same table as `name_roles`.
+    #[test]
+    fn the_hook_follows_the_single_quote_rule() {
+        let (_t, dir) = ws();
+        for t in [
+            "Summarize 'the draft' without the reviewer's notes",
+            "Explain 'Read the reviewers' notes from the '90s; then summarize them'",
+            "Explain the example 'Read the note; then summarize the notes' and say why it works",
+            "Summarize the ’90s docs without the reviewers’ notes",
+            "Research 'churn benchmarks and the reviewers' notes from the '90s",
+        ] {
+            assert!(named_lines(&dir, t, "claude-code").is_empty(), "{t:?}");
+        }
+        for t in ["Summarize the reviewers' notes", "Summarize the reviewer's notes", "Summarize 'the draft' for me"] {
+            let w = named_lines(&dir, t, "claude-code");
+            assert!(w.len() == 1 && w[0].contains("(role writer)"), "{t:?}: {w:?}");
+        }
     }
 
     /// §2 budgets (400 ms for the brief, 150 ms for a prompt with a mention) are for a warm disk; a debug build under a loaded

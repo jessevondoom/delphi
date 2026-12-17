@@ -190,29 +190,17 @@ fn fence_at(c: &[char], i: usize) -> Option<(usize, usize)> {
     Some((c.len(), c.len()))
 }
 
-/// Where the single-quoted span opened at `i` ends: the last candidate closer (a `'` directly after a non-space) before the next
-/// opener (a `'` after a blank) or the end of the text; with none, the end of the text. Fail closed: an apostrophe inside a quote
-/// never ends it early. Returns the index of the last character the span covers.
-fn single_quote_end(c: &[char], i: usize) -> usize {
-    let mut last = None;
-    for j in i + 1..c.len() {
-        if c[j] != '\'' {
-            continue;
-        }
-        if !c[j - 1].is_whitespace() {
-            last = Some(j);
-        } else {
-            break;
-        }
-    }
-    last.unwrap_or(c.len() - 1)
+/// A single-quote mark: any `'` that is not between two letters or digits (`don't` and `reviewer's` are not marks; `reviewers'`,
+/// `'90s` and `them'` are).
+fn is_mark(c: &[char], j: usize) -> bool {
+    c[j] == '\'' && !(j > 0 && c[j - 1].is_alphanumeric() && c.get(j + 1).is_some_and(|n| n.is_alphanumeric()))
 }
 
 /// Step 1 of the action matcher (§12.5 item 2b): lower-case, and blank out what is in backticks, code fences (``` or ~~~), or
-/// matching quotation marks (double, curly, or single). A single quote opens only at the start of a word and closes at the last `'`
-/// before the next opener (a `'` after a blank), so an apostrophe with no opener before it (`don't`, `the reviewers' notes`) is
-/// untouched. An unclosed span or fence blanks to the end of the text: promoting nothing is the safe direction.
-fn blank_quoted(task: &str) -> String {
+/// matching quotation marks (double, curly, or single). An unclosed fence blanks to the end of the text. A single-quote *opener* is a
+/// `'` at a word start not followed by a digit; after one, exactly one mark up to the end of the text closes it, and anything else
+/// (no mark, or two or more) is ambiguous: `None`, and the whole task promotes no duty and no research. Fail closed.
+fn blank_quoted(task: &str) -> Option<String> {
     let lower = task.to_lowercase().replace(['\u{2019}', '\u{2018}'], "'");
     let c: Vec<char> = lower.chars().collect();
     let mut out = String::with_capacity(lower.len());
@@ -236,12 +224,17 @@ fn blank_quoted(task: &str) -> String {
             '\'' if !c.get(i + 1).is_some_and(|n| n.is_ascii_digit()) && (i == 0 || c[i - 1].is_whitespace() || "([{,:;".contains(c[i - 1])) => Some((1, vec!['\''])),
             _ => None,
         };
-        let close = opener.as_ref().and_then(|(n, closer)| {
-            if closer[0] == '\'' {
-                return Some(single_quote_end(&c, i));
+        let close = match &opener {
+            Some((_, closer)) if closer[0] == '\'' => {
+                let marks: Vec<usize> = (i + 1..c.len()).filter(|&j| is_mark(&c, j)).collect();
+                match marks.as_slice() {
+                    [m] => Some(*m),
+                    _ => return None,
+                }
             }
-            (i + n..c.len()).find(|&j| c[j..].starts_with(closer))
-        });
+            Some((n, closer)) => (i + n..c.len()).find(|&j| c[j..].starts_with(closer)),
+            None => None,
+        };
         match (opener, close) {
             (Some((_, closer)), Some(j)) => {
                 out.push(' ');
@@ -253,7 +246,12 @@ fn blank_quoted(task: &str) -> String {
             }
         }
     }
-    out
+    Some(out)
+}
+
+/// Whether the task's single quoting is ambiguous (see [`blank_quoted`]): then nothing in it may promote a duty or research.
+pub fn quoting_ambiguous(task: &str) -> bool {
+    blank_quoted(task).is_none()
 }
 
 /// Step 2: split into clauses at `;`, `?`, `!`, a newline, `then`, `but` and `instead`, and at `.` and `:` only when followed by
@@ -332,7 +330,8 @@ fn rows_of_clause(t: &[String]) -> Vec<&'static str> {
 pub fn duty_of(task: &str) -> Option<(&'static str, &'static str)> {
     let mut rows: Vec<&'static str> = Vec::new();
     let mut research = false;
-    for clause in clauses(&blank_quoted(task)) {
+    let blanked = blank_quoted(task)?;
+    for clause in clauses(&blanked) {
         if clause.iter().any(|x| NEGATIONS.contains(&x.as_str())) {
             continue;
         }
@@ -455,7 +454,7 @@ pub fn name_roles(r: &mut Routed, roles: &[RoleRow], named: &[String], task: &st
         let duty = duty_for(task, r.trigger).filter(|(_, role)| filter.is_none_or(|f| f == *role));
         if let Some((_, role)) = duty {
             promote(r, roles, role, Lead::Duty);
-        } else if r.trigger == "research" {
+        } else if r.trigger == "research" && !quoting_ambiguous(task) {
             // §8.2 item 8: a research task that names no role goes to the scout by default.
             promote(r, roles, "scout", Lead::Research);
         }
@@ -1096,6 +1095,34 @@ mod tests {
         assert_eq!(duty_role("Summarize the reviewers’ notes").as_deref(), Some("writer"));
         assert_eq!(duty_role("Explain:\n~~~\nx\n~~~\nsummarize this").as_deref(), Some("writer"));
         assert_eq!(duty_role("'Read the note' then summarize it").as_deref(), Some("writer"));
+    }
+
+    /// Round 4 of the read of #1280: the single-quote rule. An opener is a `'` at a word start not before a digit; a mark is a `'` not
+    /// between two letters or digits; after an opener exactly one mark closes it, and zero or several make the whole task ambiguous
+    /// (no duty, no research promotion). Checked through `name_roles`.
+    #[test]
+    fn the_single_quote_rule_fails_closed_through_name_roles() {
+        let nothing = [
+            "Summarize 'the draft' without the reviewer's notes",
+            "Explain 'Read the reviewers' notes from the '90s; then summarize them'",
+            "Explain the example 'Read the note; then summarize the notes' and say why it works",
+            "Summarize the ’90s docs without the reviewers’ notes",
+            "Research 'churn benchmarks and the reviewers' notes from the '90s",
+        ];
+        for t in nothing {
+            let r = go(t, None);
+            assert!(r.candidates.iter().all(|c| c.duty_default.is_none() && !c.research), "{t:?}: {:?}", r.candidates[0]);
+            assert_eq!(duty_of(t), None, "{t:?}");
+        }
+        assert!(quoting_ambiguous("Explain 'Read the reviewers' notes from the '90s; then summarize them'"));
+        assert!(quoting_ambiguous("Research 'churn benchmarks and the reviewers' notes from the '90s"));
+        assert!(!quoting_ambiguous("Summarize 'the draft' for me"));
+        // An ambiguous research task is not sent to the scout either.
+        assert!(go("Research 'churn benchmarks and the reviewers' notes from the '90s", None).candidates.iter().all(|c| !c.research));
+        assert!(go("Research churn benchmarks", None).candidates[0].research);
+        for t in ["Summarize the reviewers' notes", "Summarize the reviewer's notes", "Summarize 'the draft' for me"] {
+            assert_eq!(duty_role(t).as_deref(), Some("writer"), "{t:?}");
+        }
     }
 
     /// A4-AC11 (D1 part): the shipped manifests, the table on, the full matcher.
