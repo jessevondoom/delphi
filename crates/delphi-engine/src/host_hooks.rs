@@ -405,6 +405,13 @@ pub(crate) fn persona_line(ws_dir: &Path) -> Option<String> {
 /// The brief `session-start` prints (§3), at most [`MAX_BRIEF`] characters, in the fixed order; a part with nothing to say is
 /// left out. `cwd` is the folder the host session runs in; `current` is this host session's id, whose own marker is not "last".
 pub fn brief(ws_dir: &Path, cwd: &Path, current: Option<&str>, nonce: &str) -> String {
+    brief_with(ws_dir, &Project::new(ws_dir, cwd), crate::scope::held_here(ws_dir, cwd), current, nonce)
+}
+
+/// [`brief`] with the scope given, not a folder: `project` is the session's resolved project (or home-only) and `held` is the held line
+/// of the session's launch folder, if any (`specs/062` §3.3.1). Nothing is resolved again from a path, so a placeholder folder can never
+/// select `default` or mark a research note as seen on a held launch.
+pub fn brief_with(ws_dir: &Path, project: &Project, held: Option<String>, current: Option<&str>, nonce: &str) -> String {
     let mut plain = vec![BRIEF_HEAD.to_string()];
     let markdown = crate::host_rpc::gate(ws_dir).is_ok_and(|c| c.badge_style.as_str() == "markdown");
     let packs = packs_of(ws_dir);
@@ -412,7 +419,7 @@ pub fn brief(ws_dir: &Path, cwd: &Path, current: Option<&str>, nonce: &str) -> S
         plain.push(r);
         plain.push(ADDRESS_LINE.to_string());
         // Spec 087 §13.3 item 2: the header a coordinating session uses, resolved from the active theme. A held folder gets nothing new.
-        if let (Some(p), None) = (&packs, crate::scope::held_here(ws_dir, cwd)) {
+        if let (Some(p), None) = (&packs, &held) {
             plain.push(crate::host_guidance::header_brief_line(&coordinator_line(p, markdown)));
         }
     }
@@ -420,8 +427,7 @@ pub fn brief(ws_dir: &Path, cwd: &Path, current: Option<&str>, nonce: &str) -> S
     if let Some(l) = persona_line(ws_dir) {
         plain.push(l);
     }
-    let project = Project::new(ws_dir, cwd);
-    let data = spec_lines(&project, nonce);
+    let data = spec_lines(project, nonce);
     if !data.is_empty() {
         plain.push(RULE_LINE.to_string());
     }
@@ -441,7 +447,6 @@ pub fn brief(ws_dir: &Path, cwd: &Path, current: Option<&str>, nonce: &str) -> S
     let project_id = project.active_project_id();
     // Spec 113 §4 item 4: research the last session left as files and did not hand over is said once, in fixed words and a number.
     // `specs/058` §23.2 R4: a held folder is said, and the brief marks nothing under `sessions/`.
-    let held = crate::scope::held_here(ws_dir, cwd);
     if let Some(line) = &held {
         plain.push(line.clone());
     }

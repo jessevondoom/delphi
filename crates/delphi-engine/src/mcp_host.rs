@@ -951,6 +951,8 @@ pub struct Server {
     /// The host's own name from `initialize`, used only as a label in `get_agent`'s "via" line.
     client: std::sync::Mutex<Option<String>>,
     cwd: PathBuf,
+    /// The session's immutable launch folder (`specs/062` §3.3.1 Rule 2 clause 1): the held check reads it, whatever folder the project came from.
+    launch: PathBuf,
     /// The one-off agents `spawn_agent_pack` has named in this session, so no two share a name (`specs/087` §4.3). Lives
     /// as long as the session; it is a label table, not a record of anything running.
     pool_live: std::sync::Mutex<Vec<crate::agent_pool::LiveAgent>>,
@@ -959,6 +961,11 @@ pub struct Server {
     pack_ledger: std::sync::Mutex<PackLedger>,
     /// The role this session adopted and what it told the daemon it read (`specs/109` §13.1).
     host_session: HostSession,
+    /// `specs/062` §3.3.1: what detection decided, as a host-safe note (the source and a reason code, never a project or a path).
+    scope_note: Option<String>,
+    /// The home layer and no project, by a refused named source: no call goes to the daemon (it cannot yet be told the home-only
+    /// scope or the held launch folder; its own `admit` is a later part).
+    home_only: bool,
 }
 
 /// The role the most recent successful `get_agent` adopted, with its `search_use` (`specs/109` §13.1 item 1). Requests run on workers,
@@ -1045,7 +1052,7 @@ impl Server {
         // A workspace directory is `<home>/workspaces/<name>`.
         let packs = ws.parent().and_then(Path::parent).zip(ws.file_name().and_then(|n| n.to_str())).map(|(home, name)| Packs::new(WorkspacePaths::new(home, name)));
         let cwd = std::env::current_dir().unwrap_or_else(|_| ws.to_path_buf());
-        Server { config_path: Some(ws.join("config.toml")), packs, project: Some(Project::new(ws, &cwd)), link: HostLink::for_workspace(ws, &cwd), initialized: Default::default(), client: Default::default(), cwd, pool_live: Default::default(), pack_ledger: Default::default(), host_session: Default::default() }
+        Server { config_path: Some(ws.join("config.toml")), packs, project: Some(Project::new(ws, &cwd)), link: HostLink::for_workspace(ws, &cwd), initialized: Default::default(), client: Default::default(), launch: cwd.clone(), cwd, pool_live: Default::default(), pack_ledger: Default::default(), host_session: Default::default(), scope_note: None, home_only: false }
     }
 
     /// Resolve the project from `cwd` instead of this process's working directory.
@@ -1057,13 +1064,63 @@ impl Server {
             }
         }
         self.cwd = cwd.to_path_buf();
+        self.launch = cwd.to_path_buf();
         self
+    }
+
+    /// Resolve the project from what detection decided (`crate::mcp_detect`, `specs/062` §3.3.1). `launch` is the session's launch
+    /// folder: it stays the folder the held check reads, whatever folder the project came from. A refusal is represented as home-only,
+    /// explicitly: no project is resolved from any folder, so a Delphi home inside a project cannot select that project.
+    pub fn with_detected(self, ws: &Path, launch: &Path, d: &crate::mcp_detect::Detected) -> Server {
+        let mut changed = false;
+        let mut s = match &d.folder {
+            Some(f) => {
+                let s = self.with_cwd(f);
+                // The folder was admitted for one project: a fresh resolution that does not give that same project (the registry changed
+                // in between) is refused, never applied.
+                match &d.admission {
+                    crate::scope::Admission::Project(id) if s.project.as_ref().and_then(Project::active_project_id).as_deref() != Some(id.as_str()) => {
+                        changed = true;
+                        s.home_only(ws)
+                    }
+                    _ => s,
+                }
+            }
+            None => self.home_only(ws),
+        };
+        s.launch = launch.to_path_buf();
+        s.scope_note = if changed { Some(format!("{} was not used (stale): the home layer applies and no project is selected", d.source.name())) } else { d.note() };
+        s
+    }
+
+    /// The home layer and no project, by construction, and no daemon: the daemon takes its folder from the call and cannot yet be told
+    /// "home only" or the held launch folder, so a call that would reach it is answered here instead (the daemon's own `admit` with the
+    /// recorded launch folder is a later part). Nothing is logged or written through the daemon from a home-only session.
+    fn home_only(mut self, ws: &Path) -> Server {
+        self.project = Some(Project::home_only(ws));
+        self.link = None;
+        self.cwd = Path::new("/").to_path_buf();
+        self.home_only = true;
+        self
+    }
+
+    fn no_link(&self) -> String {
+        if self.home_only {
+            "this session's project source was not used, so it has the home layer only and cannot use the daemon: fix the source or restart the server".to_string()
+        } else {
+            "no Delphi workspace resolved: run `delphi` to initialize one, or pass --workspace/--home".to_string()
+        }
+    }
+
+    /// The host-safe note about a refused named source, if any.
+    pub fn scope_note(&self) -> Option<&str> {
+        self.scope_note.as_deref()
     }
 
     /// No workspace resolved: the defaults, which are on.
     pub fn without_workspace() -> Server {
         let cwd = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
-        Server { config_path: None, packs: None, project: None, link: None, initialized: Default::default(), client: Default::default(), cwd, pool_live: Default::default(), pack_ledger: Default::default(), host_session: Default::default() }
+        Server { config_path: None, packs: None, project: None, link: None, initialized: Default::default(), client: Default::default(), launch: cwd.clone(), cwd, pool_live: Default::default(), pack_ledger: Default::default(), host_session: Default::default(), scope_note: None, home_only: false }
     }
 
     /// Read at every tool call. A workspace with no `config.toml` yet has the defaults, which are on; a file that exists but
@@ -1090,7 +1147,22 @@ impl Server {
     /// The held line for this server's folder, read at each call (`specs/058` §23.2 R4), or `None` when it is not held.
     fn held_line(&self) -> Option<String> {
         let ws = self.config_path.as_ref().and_then(|c| c.parent())?;
-        crate::scope::held_here(ws, &self.cwd)
+        crate::scope::held_here(ws, &self.launch)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn link_for_tests(&self) -> Option<&HostLink> {
+        self.link.as_ref()
+    }
+
+    #[cfg(test)]
+    pub(crate) fn held_line_for_tests(&self) -> Option<String> {
+        self.held_line()
+    }
+
+    #[cfg(test)]
+    pub(crate) fn project_description_for_tests(&self) -> Option<String> {
+        self.project.as_ref().map(Project::describe)
     }
 
     fn project(&self) -> Result<&Project, String> {
@@ -1261,13 +1333,17 @@ impl Server {
     /// fences and pointer, read from files only. It answers whether or not `[mcp] session_hooks` is on: the host chose to call it.
     pub(crate) fn session_brief(&self, nonce: &str) -> Result<String, String> {
         let ws = self.config_path.as_ref().and_then(|c| c.parent()).ok_or_else(|| "no Delphi workspace resolved: run `delphi` to initialize one, or pass --workspace/--home".to_string())?;
-        Ok(crate::host_hooks::brief(ws, &self.cwd, None, nonce))
+        let project = self.project.as_ref().ok_or_else(|| self.no_link())?;
+        // A held launch folder gets the whole brief home-only: the cached project's spec names and statuses are not read.
+        let held = self.held_line();
+        let home = held.is_some().then(|| Project::home_only(ws));
+        Ok(crate::host_hooks::brief_with(ws, home.as_ref().unwrap_or(project), held, None, nonce))
     }
 
     /// A call through the daemon's host socket; the daemon's own answer, or why it could not be asked. How long the socket waits
     /// depends on the method ([`socket_wait`]).
     fn daemon(&self, method: &str, args: &Value) -> Result<String, String> {
-        let link = self.link.as_ref().ok_or_else(|| "no Delphi workspace resolved: run `delphi` to initialize one, or pass --workspace/--home".to_string())?;
+        let link = self.link.as_ref().ok_or_else(|| self.no_link())?;
         link.call_within(method, args, socket_wait(method)).map(|v| v.to_string())
     }
 
@@ -1304,7 +1380,7 @@ impl Server {
     /// The seat's id is handed to `job` the moment it exists (`specs/104` §12 A1): a host that cancels the request, or goes away, before
     /// it has the id gets the seat stopped, and a cancelled request stops polling.
     fn ask_job(&self, first_method: &str, args: &Value, job: &Job) -> Result<String, String> {
-        let link = self.link.as_ref().ok_or_else(|| "no Delphi workspace resolved: run `delphi` to initialize one, or pass --workspace/--home".to_string())?;
+        let link = self.link.as_ref().ok_or_else(|| self.no_link())?;
         let mut first = true;
         let mut step = |v: &Value| {
             if std::mem::take(&mut first) {
@@ -2001,8 +2077,21 @@ impl Handler for Server {
 
 /// `delphi mcp`, on this process's stdin and stdout.
 pub fn run(ws: Option<&Path>) -> i32 {
+    run_with(ws, None, std::env::var_os("DELPHI_PROJECT_DIR").as_deref())
+}
+
+/// [`run`] with `--cwd` and `DELPHI_PROJECT_DIR` given (`specs/062` §3.3.1 Rule 1, sources 3 and 4), as the operating system gives them.
+pub fn run_with(ws: Option<&Path>, cwd_flag: Option<&std::ffi::OsStr>, env_dir: Option<&std::ffi::OsStr>) -> i32 {
     let server = match ws {
-        Some(w) => Server::new(w),
+        Some(w) => {
+            let launch = std::env::current_dir().unwrap_or_else(|_| w.to_path_buf());
+            let d = crate::mcp_detect::detect_os(w, &launch, cwd_flag, env_dir);
+            let server = Server::new(w).with_detected(w, &launch, &d);
+            if let Some(n) = server.scope_note() {
+                eprintln!("delphi mcp: {n}");
+            }
+            server
+        }
         None => Server::without_workspace(),
     };
     eprintln!("delphi mcp: {}, stdio; writes only through the daemon", if server.enabled() { "enabled" } else { "turned off by the operator ([mcp] enabled = false)" });
@@ -2048,6 +2137,26 @@ mod tests {
 
     fn tool(s: &mut Server, name: &str) -> Value {
         call(s, json!({"jsonrpc": "2.0", "id": 7, "method": "tools/call", "params": {"name": name, "arguments": {}}}))
+    }
+
+    /// `specs/062` §3.3.1, S13a part 1: a home-only session (a refused named source) sends nothing to the daemon. The daemon takes its
+    /// folder from the call and cannot yet be told "home only" or the held launch folder, so `search_kb` (which logs misses) and every
+    /// other daemon call is answered here; it must not reach a socket, even one that is listening.
+    #[test]
+    fn a_home_only_session_sends_no_call_to_the_daemon() {
+        let (t, dir) = real_ws();
+        let launch = t.path().join("launch");
+        std::fs::create_dir_all(&launch).unwrap();
+        let d = crate::mcp_detect::detect(&dir, &launch, Some("/no/such/dir/at/all"), None);
+        let mut s = Server::new(&dir).with_detected(&dir, &launch, &d);
+        assert!(s.link_for_tests().is_none(), "there is no socket to send to");
+        init(&mut s);
+        let r = call_tool(&mut s, "search_kb", json!({"query": "anything"}));
+        assert_eq!(r["result"]["isError"], true, "{r}");
+        assert!(text_of(&r).contains("home layer only"), "{r}");
+        // A session whose source was used keeps its daemon link.
+        let ok = crate::mcp_detect::detect(&dir, &launch, None, None);
+        assert!(Server::new(&dir).with_detected(&dir, &launch, &ok).link_for_tests().is_some());
     }
 
     /// `specs/098` §6.2, `specs/089` P7: the socket outlasts the daemon's own wait for every method that waits there. The daemon's
@@ -2494,6 +2603,67 @@ mod tests {
         std::fs::write(root.join("specs/001-a.md"), "---\nid: spec-001\nstatus: approved\n---\n# A\nthe quokka procedure\n").unwrap();
         std::fs::write(dir.join("local/projects.json"), json!({"schema": 1, "projects": {PROJ: {"project_id": PROJ, "root": root, "display_name": "proj"}}}).to_string()).unwrap();
         (t, dir, root)
+    }
+
+    /// `specs/062` §3.3.1, S13a part 1: `session_brief` is given the session's scope and the launch-held state, never a placeholder folder.
+    /// A held launch folder with a refused named source says the held line and marks no research note as seen.
+    #[test]
+    fn session_brief_on_a_held_launch_with_a_refused_source_marks_no_research_note() {
+        let (_t, dir, _) = project_ws();
+        // The project lives outside the Delphi home: the walk does not run inside it.
+        let t2 = tempfile::tempdir().unwrap();
+        let root = std::fs::canonicalize(t2.path()).unwrap().join("proj");
+        std::fs::create_dir_all(root.join("specs")).unwrap();
+        std::fs::write(dir.join("local/projects.json"), json!({"schema": 1, "projects": {PROJ: {"project_id": PROJ, "root": root, "display_name": "proj"}}}).to_string()).unwrap();
+        delphi_core::project_marker::write(&root, PROJ).unwrap();
+        let moved = root.with_file_name("proj-moved");
+        std::fs::rename(&root, &moved).unwrap();
+        let sessions = crate::host_hooks::sessions_dir(&dir);
+        std::fs::create_dir_all(&sessions).unwrap();
+        let marker = sessions.join("old.json");
+        std::fs::write(&marker, json!({"schema": 1, "project": null, "host_session": "old", "ended_ms": 5, "research_writes": 3, "delphi_calls": {}}).to_string()).unwrap();
+        let before = std::fs::read(&marker).unwrap();
+        let d = crate::mcp_detect::detect(&dir, &moved, Some("/no/such/dir/at/all"), None);
+        let s = Server::new(&dir).with_detected(&dir, &moved, &d);
+        let brief = s.session_brief("n").unwrap();
+        assert!(brief.contains("moved from its registered folder"), "the held line of the launch folder: {brief}");
+        assert!(!brief.contains("research/ folder"), "{brief}");
+        assert_eq!(std::fs::read(&marker).unwrap(), before, "nothing was marked as seen");
+    }
+
+    /// The admitted scope is applied, not a fresh resolution: if the folder now resolves to another project, the session is home-only.
+    #[test]
+    fn with_detected_refuses_a_folder_that_no_longer_resolves_to_the_admitted_project() {
+        let (_t, dir, root) = project_ws();
+        let admitted = crate::scope::ProjectId::parse(&"b".repeat(32)).unwrap();
+        let d = crate::mcp_detect::Detected { source: crate::mcp_detect::Source::Flag, folder: Some(root.clone()), admission: crate::scope::Admission::Project(admitted) };
+        let s = Server::new(&dir).with_detected(&dir, &root, &d);
+        assert_eq!(s.project_description_for_tests().unwrap(), "no registered project contains this folder (home layer only)");
+        assert!(s.link_for_tests().is_none());
+        assert!(s.scope_note().unwrap().contains("(stale)"));
+        // The matching id is applied.
+        let ok = crate::mcp_detect::Detected { admission: crate::scope::Admission::Project(crate::scope::ProjectId::parse(PROJ).unwrap()), ..d };
+        let s = Server::new(&dir).with_detected(&dir, &root, &ok);
+        assert_eq!(s.project_description_for_tests().unwrap(), format!("registered project {PROJ}"));
+    }
+
+    /// A held launch folder gets the whole brief home-only: even when the session's cached project is a healthy one with specs, none of its
+    /// spec names or statuses are read.
+    #[test]
+    fn session_brief_on_a_held_launch_reads_no_spec_of_the_cached_project() {
+        let (_t, dir, root) = project_ws();
+        let mut s = Server::new(&dir).with_cwd(&root);
+        assert!(s.session_brief("n").unwrap().contains("Project specs:"), "the fixture: the cached project has specs");
+        // The same session with a held launch folder (a copy of the project's marker in another folder).
+        let t2 = tempfile::tempdir().unwrap();
+        let held = std::fs::canonicalize(t2.path()).unwrap().join("copy");
+        std::fs::create_dir_all(&held).unwrap();
+        delphi_core::project_marker::write(&root, PROJ).unwrap();
+        delphi_core::project_marker::write(&held, PROJ).unwrap();
+        s.launch = held;
+        assert!(s.held_line_for_tests().is_some(), "the fixture: the launch folder is held");
+        let brief = s.session_brief("n").unwrap();
+        assert!(!brief.contains("Project specs:") && !brief.contains("quokka"), "{brief}");
     }
 
     /// Every file under `dirs` with its bytes.
