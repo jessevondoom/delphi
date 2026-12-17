@@ -277,6 +277,22 @@ pub fn kb_entry_event(c: &Caller, p: &Value, already: usize, kb_already: usize) 
     Ok(e)
 }
 
+/// The keys `host.propose_kb_page` takes (`specs/107` §12.3): the caller's three, which the MCP process sets, and the tool's schema.
+pub const KB_PAGE_KEYS: [&str; 8] = ["session", "tool", "cwd", "title", "body", "role", "confidence", "model"];
+
+/// Refuse a `host.propose_kb_page` call with `claims`, `sources` or any key the tool does not take, before anything is read. The page
+/// path is a strict subset of `host.propose_kb_entry`: no claim the daemon would refetch, no source list.
+pub fn kb_page_keys(p: &Value) -> Result<(), HostErr> {
+    let o = p.as_object().ok_or_else(|| HostErr::Invalid("the arguments are an object".into()))?;
+    if o.contains_key("claims") {
+        return bad("`propose_kb_page` takes no `claims`: a page is Markdown with its sources cited inline. Research with sources goes through the scout or the investigator");
+    }
+    match o.keys().find(|k| !KB_PAGE_KEYS.contains(&k.as_str())) {
+        Some(k) => bad(format!("`propose_kb_page` takes no `{}`: it takes title, body, role, confidence and model", clean("key", k, 64).unwrap_or_default())),
+        None => Ok(()),
+    }
+}
+
 /// A servable role of this workspace, by ID.
 pub fn servable_role(ws: &WorkspacePaths, role: &str) -> Result<String, HostErr> {
     let roles = Packs::new(ws.clone()).roles().map_err(HostErr::Invalid)?;

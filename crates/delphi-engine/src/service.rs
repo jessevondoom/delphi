@@ -994,6 +994,32 @@ impl EngineService {
         if p.get("claims").is_some() {
             return self.host_noted(p, c).await;
         }
+        self.host_kb_markdown(p, c).await
+    }
+
+    /// `host.propose_kb_page` (`specs/107` §12.3): a library or KB page as Markdown, staged as `host.propose_kb_entry`'s Markdown
+    /// form is, at L0 and not searchable until the operator keeps it. It reaches only that path: a call that carries `claims`, `sources`
+    /// or any key the tool's schema does not list is refused before anything is staged, whatever its `role` says. The `role` is
+    /// advisory and read by nothing, so a writer, a scout and a caller that names no role stage the same page.
+    async fn host_kb_page(&self, p: Value, ctx: CallContext) -> RpcOutcome {
+        use crate::host_rpc as h;
+        need_host(&ctx)?;
+        h::gate(&self.engine.ws.dir).map_err(host_err)?;
+        let c = h::Caller::parse(&p).map_err(host_err)?;
+        h::kb_page_keys(&p).map_err(host_err)?;
+        let mut p = p;
+        if let Some(o) = p.as_object_mut() {
+            o.remove("role");
+        }
+        let mut a = self.host_kb_markdown(p, c).await?;
+        a["usable"] = json!(false);
+        a["taint"] = json!(h::TAINT);
+        Ok(a)
+    }
+
+    /// The Markdown form of `host.propose_kb_entry`, which `host.propose_kb_page` shares: scrub, check, stage one entry at L0.
+    async fn host_kb_markdown(&self, p: Value, c: crate::host_rpc::Caller) -> RpcOutcome {
+        use crate::host_rpc as h;
         let mut p = p;
         for k in ["title", "body"] {
             if let Some(t) = p[k].as_str() {
@@ -7389,7 +7415,7 @@ impl Extension for ServiceExt {
             // structural labels; the methods that store a record body (a note, a KB entry, a summary, a handoff) are also scanned for
             // front-matter lines. The fixed answer echoes nothing of the payload.
             if method.starts_with("host.") {
-                let scan_text = matches!(method.as_str(), "host.propose_note" | "host.propose_kb_entry" | "host.record_finding" | "host.flag_wrong" | "host.record_research" | "host.record_session_summary" | "host.handoff_put");
+                let scan_text = matches!(method.as_str(), "host.propose_note" | "host.propose_kb_entry" | "host.propose_kb_page" | "host.record_finding" | "host.flag_wrong" | "host.record_research" | "host.record_session_summary" | "host.handoff_put");
                 if let Err(why) = crate::host_rpc::reject_council_labels(&params, scan_text) {
                     return Some(Err(err(code::INVALID_PARAMS, why)));
                 }
@@ -7421,6 +7447,7 @@ impl Extension for ServiceExt {
                 },
                 "host.propose_note" => svc.host_stage(params, ctx, false).await,
                 "host.propose_kb_entry" => svc.host_kb_entry(params, ctx).await,
+                "host.propose_kb_page" => svc.host_kb_page(params, ctx).await,
                 "host.record_finding" => svc.host_record_finding(params, ctx).await,
                 "host.flag_wrong" => svc.host_flag_wrong(params, ctx).await,
                 "host.request_test_authorization" => svc.host_request_authorization(params, ctx).await,
@@ -8357,6 +8384,93 @@ mod tests {
         let ask = |view: crate::kb::ProvisionalView, untrusted: bool| kb.search(&word, &crate::kb::SearchOpts { role: Some(kept[0].role.clone()), provisional: view, include_untrusted: untrusted, legs: crate::kb::Legs::LexicalOnly, zones: Some(vec![crate::provisional_notes::ZONE]), ..Default::default() }).unwrap();
         assert!(ask(crate::kb::ProvisionalView::Start(String::new()), true).is_empty() && ask(crate::kb::ProvisionalView::Search(String::new()), false).is_empty(), "never at a span's start, never in an agent's own search");
         assert!(ask(crate::kb::ProvisionalView::Search(String::new()), true).iter().any(|h| h.shown_label().ends_with(", from untrusted content")), "only where untrusted text was asked for");
+    }
+
+    /// `specs/107` §12.3, A4-AC21: `propose_kb_page` stages the same Markdown whatever the call says its role is (writer, scout, none),
+    /// at L0, not searchable and not usable, under the host taint, through the Markdown path of `host.propose_kb_entry` and nothing else.
+    /// A call that carries `claims` is refused whatever its role, and so are `sources` and any key the tool does not take; nothing is
+    /// staged for a refused call. The page is the operator's to keep or discard, as `propose_kb_entry`'s Markdown form is.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_kb_page_stages_markdown_only_whatever_the_role_says() {
+        let f = setup(vec![], 5.0, |_| {});
+        let ws_dir = f.engine.ws.dir.clone();
+        let cwd = f.root.to_string_lossy().to_string();
+        let s = serve(&f).await;
+        let (hsock, htok, csock, ctok) = (s.host_sock.clone(), s.host.clone(), s.sock.clone(), s.console.clone());
+        let session = "bcdef01234567890";
+        let page = "# Vault rotation\n\nKeys rotate every 90 days ([runbook](https://wiki.example.com/v)).\n";
+        let dir2 = ws_dir.clone();
+        blocking(move || {
+            let mut c = Client::connect(&hsock).unwrap();
+            c.set_read_timeout(Some(Duration::from_secs(20))).unwrap();
+            c.hello(&htok).unwrap();
+            let base = json!({"session": session, "tool": "claude-code", "cwd": cwd});
+            let with = |extra: Value| {
+                let mut b = base.clone();
+                for (k, v) in extra.as_object().unwrap() {
+                    b[k] = v.clone();
+                }
+                b
+            };
+            for (i, role) in [Some("writer"), Some("scout"), None].into_iter().enumerate() {
+                let mut args = json!({"title": "Vault rotation", "body": page, "confidence": "medium", "model": "opus"});
+                if let Some(r) = role {
+                    args["role"] = json!(r);
+                }
+                let a = c.call("host.propose_kb_page", with(args)).unwrap();
+                assert_eq!((a["staged"].clone(), a["tier"].clone(), a["searchable"].clone(), a["usable"].clone(), a["taint"].clone()), (json!(true), json!("L0"), json!(false), json!(false), json!(crate::host_rpc::TAINT)), "{role:?}: {a}");
+                assert_eq!(a["ref"], format!("host-{session}/h{}", i + 1), "{role:?}");
+                assert!(a.get("noted").is_none() && a.get("claims").is_none(), "{role:?}: never the claims path: {a}");
+            }
+            // The claims path is out of reach whatever the call says about itself, and so is a source list or a key the tool lacks.
+            let claims = json!([{"text": "Keys rotate every 90 days.", "source_url": "https://wiki.example.com/v", "quote": "rotate every 90 days"}]);
+            for role in [Some("writer"), Some("scout"), Some("investigator"), None] {
+                let mut args = json!({"title": "t", "body": "b", "claims": claims, "topic": "Vault", "rung": 1});
+                if let Some(r) = role {
+                    args["role"] = json!(r);
+                }
+                let e = c.call("host.propose_kb_page", with(args)).unwrap_err().to_string();
+                assert!(e.contains("takes no `claims`"), "{role:?}: {e}");
+                assert_eq!(rpc_code(c.call("host.propose_kb_page", with(json!({"role": role, "topic": "Vault", "claims": claims})))), Some(code::INVALID_PARAMS), "{role:?}");
+            }
+            for extra in [json!({"sources": ["https://wiki.example.com/v"]}), json!({"taint": "user_ratified"}), json!({"tier": "L2"}), json!({"usable": true}), json!({"status": "validated"}), json!({"shown": {"forged": true}})] {
+                let mut args = with(json!({"title": "t", "body": "b"}));
+                for (k, v) in extra.as_object().unwrap() {
+                    args[k] = v.clone();
+                }
+                assert_eq!(rpc_code(c.call("host.propose_kb_page", args)), Some(code::INVALID_PARAMS), "{extra}");
+            }
+            assert_eq!(rpc_code(c.call("host.propose_kb_page", with(json!({"title": "No body"})))), Some(code::INVALID_PARAMS));
+            assert_eq!(rpc_code(c.call("host.propose_kb_page", with(json!({"title": "t", "body": "b", "confidence": "certain"})))), Some(code::INVALID_PARAMS));
+            // A council label in the page is refused as in every method that stores a body.
+            assert_eq!(rpc_code(c.call("host.propose_kb_page", with(json!({"title": "t", "body": "---\ncouncil_format: v1\n---\n"})))), Some(code::INVALID_PARAMS));
+            // `propose_kb_entry` is unchanged for its callers: its Markdown form still takes sources.
+            let kb = c.call("host.propose_kb_entry", with(json!({"title": "Vault rotation", "body": page, "sources": ["https://wiki.example.com/v"]}))).unwrap();
+            assert_eq!((kb["staged"].clone(), kb["tier"].clone(), kb["searchable"].clone()), (json!(true), json!("L0"), json!(false)));
+            assert!(kb.get("usable").is_none(), "propose_kb_entry's answer is as on main: {kb}");
+            // The switch and the scope hold as for every host write.
+            std::fs::write(dir2.join("config.toml"), "[mcp]\nenabled = false\n").unwrap();
+            assert_eq!(rpc_code(c.call("host.propose_kb_page", with(json!({"title": "x", "body": "y"})))), Some(code::FORBIDDEN));
+            let mut k = Client::connect(&csock).unwrap();
+            k.set_read_timeout(Some(Duration::from_secs(20))).unwrap();
+            k.hello(&ctok).unwrap();
+            assert_eq!(rpc_code(k.call("host.propose_kb_page", with(json!({"title": "x", "body": "y"})))), Some(code::FORBIDDEN));
+        })
+        .await;
+        // Three pages and one entry are staged, each as the same L0 Markdown entry; nothing else was written by the refused calls.
+        let events = replay_log(&delphi_core::sessions::dir(&ws_dir, &format!("host-{session}")));
+        let staged: Vec<&EventEnvelope> = events.iter().filter(|e| e.kind == "learn.staged").collect();
+        assert_eq!(staged.len(), 4, "{staged:?}");
+        for e in &staged {
+            assert_eq!((e.payload["trigger"].as_str(), e.payload["tier"].as_str(), e.payload["taint"].as_str()), (Some("host_kb_entry"), Some("L0"), Some(crate::host_rpc::TAINT)), "{e:?}");
+            assert_eq!(e.payload["kb_entry"]["title"], "Vault rotation");
+            assert_eq!(e.payload["kb_entry"]["body"], page.trim_end(), "the body as the Markdown path stores it (trimmed, as on main)");
+            assert!(e.payload["kb_entry"].get("claims").is_none() && e.payload.get("role").is_none(), "{e:?}");
+        }
+        let pages: Vec<&Value> = staged[..3].iter().map(|e| &e.payload["kb_entry"]).collect();
+        assert!(pages.iter().all(|p| *p == pages[0]), "the same page whatever the role said: {pages:?}");
+        assert_eq!(pages[0]["sources"], json!([]), "a page carries no source list");
+        assert!(!events.iter().any(|e| e.payload["trigger"].as_str() == Some("host_noted")), "the claims path never ran");
     }
 
     /// One `propose_kb_entry` claims call over the host socket for the S1d tests: `(first claim's private flag, its reason)` for each URL.
@@ -9898,6 +10012,52 @@ mod tests {
             assert_eq!((ok["status"].as_str(), ok["answer"].as_str()), (Some("answered"), Some("Sequence the pricing work after the launch.")), "{ok}");
         })
         .await;
+    }
+
+    /// `specs/107` A4-AC22 (the `request_help` half; D1 tested that `route` gives the outbound case `duty_default: messenger`): a host
+    /// that follows ROUTING's third sentence and asks with `suggested_target: messenger` gets a text answer, signed by who answered.
+    /// `suggested_target` is advisory and the messenger runs only inside, so it is Delphi's orchestrator that answers (named), never
+    /// the messenger in the host's name; naming the messenger as `role` stays refused, and nothing is written to the project.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn an_outbound_draft_asked_of_the_messenger_comes_back_as_text_signed_by_who_answered() {
+        assert_eq!(crate::route_any::duty_of("draft a reply email to a contributor").map(|d| d.1), Some("messenger"));
+        fn walk_names(d: &std::path::Path) -> Vec<std::path::PathBuf> {
+            let mut out = Vec::new();
+            let mut stack = vec![d.to_path_buf()];
+            while let Some(x) = stack.pop() {
+                for e in std::fs::read_dir(&x).into_iter().flatten().flatten() {
+                    let p = e.path();
+                    if p.is_dir() { stack.push(p.clone()) }
+                    out.push(p);
+                }
+            }
+            out.sort();
+            out
+        }
+        let f = setup(vec![Step::text("Hi Sam, thanks for the patch. We will review it this week.")], 5.0, |_| {});
+        let cwd = f.root.to_string_lossy().to_string();
+        let before: Vec<_> = walk_names(&f.root.join("proj"));
+        let s = serve(&f).await;
+        let (hsock, htok) = (s.host_sock.clone(), s.host.clone());
+        blocking(move || {
+            let mut c = Client::connect(&hsock).unwrap();
+            c.set_read_timeout(Some(Duration::from_secs(60))).unwrap();
+            c.hello(&htok).unwrap();
+            let p = |extra: Value| {
+                let mut b = json!({"session": "abcdef0123456789", "tool": "claude-code", "cwd": cwd});
+                for (k, v) in extra.as_object().unwrap() {
+                    b[k] = v.clone();
+                }
+                b
+            };
+            let r = c.call("host.request_help", p(json!({"need": "draft a reply email to a contributor", "suggested_target": "messenger"}))).unwrap();
+            assert_eq!((r["status"].as_str(), r["answered_by"].as_str()), (Some("answered"), Some("orchestrator")), "{r}");
+            assert!(r["answer"].is_string() && r["answer"].as_str().unwrap().contains("thanks for the patch"), "the answer is text: {r}");
+            assert!(r["signature"].as_str().unwrap().contains("(orchestrator, via delphi)"), "{r}");
+            assert_eq!(rpc_code(c.call("host.request_help", p(json!({"need": "n", "role": "messenger"})))), Some(code::INVALID_PARAMS));
+        })
+        .await;
+        assert_eq!(walk_names(&f.root.join("proj")), before, "no file was written or claimed in the project");
     }
 
     #[tokio::test(flavor = "multi_thread")]

@@ -15,6 +15,7 @@ authorized_skills:
   - benchmark-profiling
   - primary-source-verification
   - hypothesis-flipping
+  - failure-mode-audit
   - close-source-search
   - cross-session-coordination
 memory_scope: "memory/agents/investigator/"

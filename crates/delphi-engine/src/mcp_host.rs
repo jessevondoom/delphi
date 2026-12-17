@@ -504,6 +504,24 @@ pub fn tools() -> Value {
             "annotations": writes("Propose a research entry to Delphi")
         },
         {
+            "name": "propose_kb_page",
+            "title": "Propose a library page for Delphi's knowledge base",
+            "description": "Hand Delphi a page you wrote for its library or knowledge base: a title and the page as Markdown, with its sources cited inline as links. It is staged for the operator's review at the lowest trust, is not usable until they accept it, and is never loaded into any agent's always-on prompt. It takes no claims and no source list: research with sources goes through the scout or the investigator. Anything you say about your role, taint, status or confidence is shown to the operator, not trusted. Changes no file in your project.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "title": {"type": "string", "minLength": 1, "maxLength": 120},
+                    "body": {"type": "string", "minLength": 1, "maxLength": 20000, "description": "The page, as Markdown. Cite sources inline as links."},
+                    "role": {"type": "string", "maxLength": 64, "description": "The Delphi role you work as (advisory, not trusted)."},
+                    "confidence": {"type": "string", "enum": ["low", "medium", "high"], "default": "low", "description": "Your own stated confidence; it is shown to the operator, not trusted."},
+                    "model": {"type": "string", "maxLength": 64, "description": "Your model name, self-reported."}
+                },
+                "required": ["title", "body"],
+                "additionalProperties": false
+            },
+            "annotations": writes("Propose a library page to Delphi")
+        },
+        {
             "name": crate::finding_record::TOOL,
             "title": "Record what an investigation concluded",
             "description": crate::finding_record::host_description(),
@@ -1293,6 +1311,7 @@ impl Server {
             }),
             "propose_note" => self.daemon("host.propose_note", args),
             "propose_kb_entry" => self.daemon("host.propose_kb_entry", args),
+            "propose_kb_page" => self.daemon("host.propose_kb_page", args),
             "record_finding" => self.daemon("host.record_finding", args),
             "flag_wrong" => self.daemon("host.flag_wrong", args),
             "request_test_authorization" => self.daemon("host.request_test_authorization", args),
@@ -2270,10 +2289,10 @@ mod tests {
         let r = call(&mut s, json!({"jsonrpc": "2.0", "id": 3, "method": "tools/list"}));
         let tools = r["result"]["tools"].as_array().unwrap();
         let names: Vec<&str> = tools.iter().map(|t| t["name"].as_str().unwrap()).collect();
-        assert_eq!(names, ["search_kb", "list_roles", "delphi_roster", "session_brief", "get_agent", "list_skills", "get_skill", "specs_status", "specs_show", "specs_list", "scaffold_status", "search_project", "search_memory", "query_memory", "kb_retrieve", "consult_orchestrator", "spawn_agent_pack", "route", "propose_note", "request_test_authorization", "propose_kb_entry", "record_finding", "flag_wrong", "propose_council_record", "record_session_summary", "handoff_put", "handoff_get", "recall_sessions", "request_help", "help_result", "council_frame", "council_open", "council_brief", "council_submit", "council_choose", "request_council", "council_status", "council_result", "request_research", "research_status", "research_result", "record_research", "capture_source", "research_feed", "cancel_job", "ask_family", "request_review", "ask_result"]);
+        assert_eq!(names, ["search_kb", "list_roles", "delphi_roster", "session_brief", "get_agent", "list_skills", "get_skill", "specs_status", "specs_show", "specs_list", "scaffold_status", "search_project", "search_memory", "query_memory", "kb_retrieve", "consult_orchestrator", "spawn_agent_pack", "route", "propose_note", "request_test_authorization", "propose_kb_entry", "propose_kb_page", "record_finding", "flag_wrong", "propose_council_record", "record_session_summary", "handoff_put", "handoff_get", "recall_sessions", "request_help", "help_result", "council_frame", "council_open", "council_brief", "council_submit", "council_choose", "request_council", "council_status", "council_result", "request_research", "research_status", "research_result", "record_research", "capture_source", "research_feed", "cancel_job", "ask_family", "request_review", "ask_result"]);
         assert_eq!(socket_wait("host.recall_sessions"), QUICK_WAIT, "recall is a quick read");
         for t in tools {
-            let writes = ["propose_note", "request_test_authorization", "propose_kb_entry", "record_finding", "flag_wrong", "propose_council_record", "record_session_summary", "handoff_put", "request_help", "request_council", "request_research", "record_research", "capture_source", "research_feed", "council_open", "council_submit", "council_choose", "cancel_job", "ask_family", "request_review"].contains(&t["name"].as_str().unwrap());
+            let writes = ["propose_note", "request_test_authorization", "propose_kb_entry", "propose_kb_page", "record_finding", "flag_wrong", "propose_council_record", "record_session_summary", "handoff_put", "request_help", "request_council", "request_research", "record_research", "capture_source", "research_feed", "council_open", "council_submit", "council_choose", "cancel_job", "ask_family", "request_review"].contains(&t["name"].as_str().unwrap());
             assert_eq!(t["annotations"]["readOnlyHint"], !writes, "{}", t["name"]);
             assert_eq!(t["annotations"]["destructiveHint"], false, "{}", t["name"]);
             // `record_research` makes the daemon fetch the public pages the host names, under its runner's rules (`specs/113` §2 item 3).
@@ -2675,8 +2694,8 @@ mod tests {
 
     /// The tools refused in a held folder (`specs/058` §23.2 R4). Every tool is in exactly one of this list and `HELD_ALLOWED`, so a
     /// tool added later fails the test below until it is classified.
-    const HELD_REFUSED: [&str; 25] = [
-        "consult_orchestrator", "spawn_agent_pack", "route", "propose_note", "request_test_authorization", "propose_kb_entry", "record_finding", "flag_wrong",
+    const HELD_REFUSED: [&str; 26] = [
+        "consult_orchestrator", "spawn_agent_pack", "route", "propose_note", "request_test_authorization", "propose_kb_entry", "propose_kb_page", "record_finding", "flag_wrong",
         "propose_council_record", "record_session_summary", "handoff_put", "request_help", "council_frame", "council_open", "council_brief", "council_submit",
         "council_choose", "request_council", "request_research", "record_research", "capture_source", "research_feed", "cancel_job", "ask_family", "request_review",
     ];

@@ -685,7 +685,10 @@ pub(crate) mod tests {
 
     // Counted again for `specs/124` S2, which rewrote the role lines and skills of the administrator, the assistant and the advocate:
     // 21 of 40 now name a role (20 before). The work-breakdown case, once the administrator's, falls to the orchestrator alone.
-    const BRIEFING_COUNTS: &str = "40 cases: {\"council_open\": 1, \"get_agent\": 21, \"request_help\": 1, \"roster: 1 role(s)\": 21, \"roster: orchestrator alone\": 19}";
+    // Counted again for `specs/107` §12 (A4 D2), which added key words to the writer's, investigator's, validator's and messenger's
+    // summaries: 20 of 40 name a role. The one case that moved, "is the claim that the library is thread safe actually true"
+    // (labeled validator), named the builder on main (0.58, a wrong role) and now falls below the adopt bar to the orchestrator alone.
+    const BRIEFING_COUNTS: &str = "40 cases: {\"council_open\": 1, \"get_agent\": 20, \"request_help\": 1, \"roster: 1 role(s)\": 20, \"roster: orchestrator alone\": 20}";
 
     fn q(text: &str) -> Query<'_> {
         Query { text, domain: None, role: None, limit: 3 }
@@ -1140,6 +1143,73 @@ pub(crate) mod tests {
         for c in controls["controls"].as_array().unwrap() {
             let t = c["task"].as_str().unwrap();
             assert!(go(t, None).candidates.iter().all(|c| c.duty_default.is_none()), "{t}");
+        }
+    }
+
+    // ---- `specs/107` §12 (107-A4), slice D2: the manifest and skill edits, measured ----
+
+    /// `specs/107` §12.6 item 10, A4-AC16: every canonical role's key words sit inside the first 1200 characters of its summary (what
+    /// the ranking reads, [`canonical_entries`]), and `messenger`'s summary carries no `gh` bridge text. The key words are each role's
+    /// title and role line, and for the roles this amendment gave new skill text, that text's lead words (§12.6 items 4, 5, 7, 8).
+    #[test]
+    fn the_key_words_fit_the_summary_cap() {
+        let roles = real_roles();
+        let entries = canonical_entries(&roles);
+        let summary = |id: &str| entries.iter().find(|e| e.host_role == id).unwrap_or_else(|| panic!("{id}")).summary.clone();
+        let added: &[(&str, &[&str])] = &[
+            ("writer", &["Write a summary, handoff note or brief for a human reader", "Write a library or KB page from records", "propose_kb_page", "Write release notes, announcements, plans and creative pieces"]),
+            ("investigator", &["Audit a script or code path (installer, updater, migration) for failure modes"]),
+            ("validator", &["Fact-check the claims in a note or page before it enters the library"]),
+            ("messenger", &["Draft GitHub issue, pull request and comment text for a person to post", "Draft a message for the outside (reply, email, issue or pull request comment, announcement)"]),
+        ];
+        let canonical = ["orchestrator", "architect", "builder", "scout", "investigator", "strategist", "red-team", "writer", "validator", "messenger", "administrator", "assistant", "advocate"];
+        for id in canonical {
+            let r = roles.iter().find(|r| r.id == id).unwrap_or_else(|| panic!("{id}"));
+            let s = summary(id);
+            assert!(s.chars().count() <= 1200, "{id}");
+            let mut keys = vec![r.title.clone(), r.purpose.clone()];
+            keys.extend(added.iter().filter(|(a, _)| *a == id).flat_map(|(_, k)| k.iter().map(|x| x.to_string())));
+            for k in keys {
+                assert!(s.contains(&k), "{id}: `{k}` is not inside the first 1200 characters of its summary: {s}");
+            }
+        }
+        let m = summary("messenger");
+        for bridge in ["gh ", "`gh`", "gh CLI", "GitHub CLI", "webhook", "Sync GitHub"] {
+            assert!(!m.contains(bridge) || m.contains("No `gh` in this build"), "messenger: `{bridge}` in {m}");
+        }
+        assert!(!m.contains("gh issue") && !m.contains("gh pr") && !m.contains("gh api"), "{m}");
+        // The writer's three lead skills come first, in that order (§12.6 item 5).
+        let w = roles.iter().find(|r| r.id == "writer").unwrap();
+        assert_eq!(&w.skills[..3], ["clarity-synthesis", "encyclopedia-synthesis", "narrative-briefing"]);
+        assert!(roles.iter().find(|r| r.id == "investigator").unwrap().skills.contains(&"failure-mode-audit".to_string()));
+    }
+
+    /// `specs/107` §12.7a: the rank alone (no duty rows, no `fact_check` default, no named role: [`route`] before [`name_roles`]) for
+    /// each frozen probe. **Measurements, never gated** (they replace A4-AC12): the test prints the target role's confidence, the role
+    /// that leads and whether the target reaches 0.55, for the pull request, and asserts only that each probe ranks something.
+    /// A4-AC15, which is gated, follows: each control keeps its winner at its baseline confidence minus at most 0.05.
+    #[test]
+    fn rank_only_measurements_and_the_controls_hold() {
+        let roles = real_roles();
+        let rank = |t: &str| route(&[], &roles, &Query { text: t, domain: None, role: None, limit: 5 }, DEFAULT_ADOPT_THRESHOLD, None);
+        let probes: Value = serde_json::from_str(include_str!("../tests/fixtures/route/probes.json")).unwrap();
+        let p: Vec<&str> = probes["probes"].as_array().unwrap().iter().map(|t| t.as_str().unwrap()).collect();
+        for (task, target) in p.iter().zip(["writer", "builder", "investigator", "messenger", "validator"]) {
+            let r = rank(task);
+            let lead = r.candidates.first().map(|c| (c.role.clone(), c.confidence)).expect("ranks something");
+            let conf = r.candidates.iter().find(|c| c.role == target).map(|c| c.confidence);
+            let reaches = conf.is_some_and(|c| c >= DEFAULT_ADOPT_THRESHOLD);
+            println!("rank-only | {task} | target {target} {} | leads {} {:.2} | reaches 0.55: {}", conf.map(|c| format!("{c:.2}")).unwrap_or_else(|| "absent".into()), lead.0, lead.1, if reaches { "yes" } else { "no" });
+        }
+        let baseline: Value = serde_json::from_str(include_str!("../tests/fixtures/route/baseline.json")).unwrap();
+        for c in baseline["controls"].as_array().unwrap() {
+            let t = c["task"].as_str().unwrap();
+            let winner = t.split_whitespace().next().unwrap();
+            let was = c["confidence"].as_f64().unwrap() as f32;
+            let top = &go(t, None).candidates[0];
+            println!("control | {t} | {} {:.2} (baseline {was:.2})", top.role, top.confidence);
+            assert_eq!(top.role, winner, "{t}");
+            assert!(top.confidence >= was - 0.05 - 1e-4, "{t}: {:.3} against a baseline of {was:.2}", top.confidence);
         }
     }
 }

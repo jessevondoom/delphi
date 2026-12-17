@@ -141,9 +141,11 @@ pub fn worker_of(role: &str, locus: &str, servable: bool) -> Option<String> {
 
 /// The name the briefing gives a role's worker (§2 item 1, §8.3 item 1): the worker of `specs/106` as the calling host starts it
 /// ([`crate::mcp_hosts::worker_agent_name`]), when [`worker_of`] says the role has one. A host Delphi cannot place gets the name the
-/// hosts other than Claude Code share.
+/// hosts other than Claude Code share. A role with no worker file on that host ([`crate::mcp_hosts::has_worker_file`]: the writer,
+/// `specs/107` §12.3) gets no worker name, so nothing names a file that is not there.
 pub fn worker_name(role: &str, locus: &str, servable: bool, host: Option<&str>) -> Option<String> {
-    worker_of(role, locus, servable).map(|_| crate::mcp_hosts::worker_agent_name(host.unwrap_or(""), role))
+    let host = host.unwrap_or("");
+    worker_of(role, locus, servable).filter(|_| crate::mcp_hosts::has_worker_file(host, role)).map(|_| crate::mcp_hosts::worker_agent_name(host, role))
 }
 
 /// The roster (§2 item 1): the canonical roles at or above the adopt threshold, best first, at most five, with the roles the task
@@ -184,6 +186,8 @@ fn hand_on(top: &Seat, host: Option<&str>) -> Value {
     };
     match worker {
         Some(w) => json!({"tool": "get_agent", "role": top.role, "worker": w, "why": format!("{who}. Start the {w} subagent for its own context (a review, a second opinion, a long task), or adopt its pack with get_agent for a short answer; it answers under its own display line")}),
+        // `specs/107` §12.3: a role that runs on the host but has no worker file there (the writer) is adopted in the main thread.
+        None if worker_of(&top.role, &top.locus, top.servable).is_some() => json!({"tool": "get_agent", "role": top.role, "why": format!("{who}. Adopt its pack with get_agent and do the work in this thread; it answers under its own display line")}),
         None => json!({"tool": "request_help", "role": top.role, "suggested_target": top.role, "why": format!("{who}. It runs only inside Delphi: ask with request_help and suggested_target {}", top.role)}),
     }
 }

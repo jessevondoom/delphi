@@ -302,6 +302,27 @@ pub const WORKER_ROLES: &[(&str, bool)] = &[
     ("advocate", false),
 ];
 
+/// The hosts whose writer worker file can be held to a per-tool list that gives it `propose_kb_page` and not `propose_kb_entry`
+/// (`specs/107` §12.3): none. The writer edits the worktree, so its worker inherits the session's tools, and the hosts differ in what
+/// can take one tool away from such a worker:
+/// - Claude Code reads a `disallowedTools` line, but its plugin's agent files are also loaded by Copilot CLI (`copilot plugin install
+///   delphi@delphi`), which ignores that line: a live check on 2026-12-17 showed the scout's worker, whose file denies `Bash`, `Edit`
+///   and every Delphi write tool, holding the shell, the edit tools and `propose_kb_entry` under Copilot.
+/// - Copilot's own agent files restrict by a `tools:` allowlist, checked live for read-only workers only (`specs/110` X3); a writer
+///   needs the edit tools, and no allowlist for those has been checked.
+/// - Antigravity's workers inherit every MCP tool (`inheritMcp: true`) and Codex's files name no tools.
+///
+/// So no host gets a writer worker file: the writer is not dispatched as a worker anywhere and works as an adopted pack in the main
+/// thread (`get_agent`). A host goes on this list only with a live check that its writer file reaches `propose_kb_page` and not
+/// `propose_kb_entry`, and `writer_worker_reaches_the_page_tool_or_has_no_file` then checks the file it gets.
+pub const WRITER_WORKER_HOSTS: &[&str] = &[];
+
+/// Whether `host` gets a worker file for `role`: every role of [`WORKER_ROLES`], except the writer on a host not in
+/// [`WRITER_WORKER_HOSTS`]. Fails closed: an unknown host gets no writer file.
+pub fn has_worker_file(host: &str, role: &str) -> bool {
+    WORKER_ROLES.iter().any(|(r, _)| *r == role) && (role != "writer" || WRITER_WORKER_HOSTS.contains(&host))
+}
+
 /// Claude Code's agent colour palette (spec 106 §12 G6 item 1), from Claude Code 2.1.325 itself: the keys of its subagent colour
 /// table (`red`, `blue`, `green`, `yellow`, `purple`, `orange`, `pink`, `cyan`), read from an agent file's `color` front-matter field.
 pub const CLAUDE_PALETTE: [&str; 8] = ["red", "blue", "green", "yellow", "purple", "orange", "pink", "cyan"];
@@ -459,7 +480,7 @@ pub fn role_agent_file(host: &str, role: &str, models: &BTreeMap<String, String>
 /// Every council role's subagent file for `host`, then every servable role's worker file (spec 106 §4).
 pub fn role_agent_files(host: &str, models: &BTreeMap<String, String>) -> Result<Vec<(PathBuf, String)>, String> {
     let mut files: Vec<(PathBuf, String)> = COUNCIL_ROLES.iter().map(|r| role_agent_file(host, r, models)).collect::<Result<_, _>>()?;
-    for (role, _) in WORKER_ROLES {
+    for (role, _) in WORKER_ROLES.iter().filter(|(r, _)| has_worker_file(host, r)) {
         files.push(worker_file(host, role, models)?);
     }
     Ok(files)
@@ -494,6 +515,11 @@ const RED_TEAM_CAPTURE_TOOLS: &[&str] = &["request_research", "research_status",
 /// them.
 const STRATEGIST_RESEARCH_TOOLS: &[&str] = &["request_research", "research_status", "research_result"];
 
+/// The writer stages a library or KB page as Markdown and leaves handoff notes (`specs/107` §12.3), and nothing else: never
+/// `propose_kb_entry`, whose claims path the daemon refetches and can store searchable at once. Read only on a host of
+/// [`WRITER_WORKER_HOSTS`], which today has none.
+const WRITER_TOOLS: &[&str] = &["propose_kb_page", "handoff_put"];
+
 /// The orchestrator's worker reads which role fits a task and what the session knows, and nothing else (`specs/126` §14 O-7): both
 /// tools dispatch nothing and change no file.
 const ORCHESTRATOR_READ_TOOLS: &[&str] = &["route", "session_brief"];
@@ -507,6 +533,7 @@ pub fn worker_tools(role: &str) -> Vec<&'static str> {
         "red-team" => RED_TEAM_CAPTURE_TOOLS,
         "strategist" => STRATEGIST_RESEARCH_TOOLS,
         "orchestrator" => ORCHESTRATOR_READ_TOOLS,
+        "writer" => WRITER_TOOLS,
         _ => &[],
     });
     out
@@ -699,6 +726,9 @@ pub fn worker_file_with(host: &str, role: &str, models: &BTreeMap<String, String
     let Some((_, inherits)) = WORKER_ROLES.iter().find(|(r, _)| *r == role) else {
         return Err(format!("`{role}` has no worker file; one of {}", WORKER_ROLES.iter().map(|(r, _)| *r).collect::<Vec<_>>().join(", ")));
     };
+    if !has_worker_file(host, role) {
+        return Err(format!("`{role}` has no worker file for `{host}`: its tools there cannot be held to the page tool (specs/107 §12.3); it works as an adopted pack"));
+    }
     let model = if matches!(host, "copilot" | "codex") { models.get(role).cloned() } else { None };
     let desc = quoted(&worker_description(role));
     let body = worker_body(role, *inherits, host, inline);
@@ -955,7 +985,7 @@ pub fn export_files_inlined(host: &str, version: &str, models: &BTreeMap<String,
     }
     if host != "codex" && AGENT_HOSTS.contains(&host) {
         files.extend(COUNCIL_ROLES.iter().map(|r| role_agent_file(host, r, models)).collect::<Result<Vec<_>, _>>()?);
-        for (role, _) in WORKER_ROLES {
+        for (role, _) in WORKER_ROLES.iter().filter(|(r, _)| has_worker_file(host, r)) {
             // `specs/147` §2.4 / AC-9: Antigravity plugins never inline workspace packs; workers call eager `get_agent` on turn 1.
             let pack = inline.filter(|_| !has_subagent_hook(host) && host != "agy").and_then(|f| f(role));
             files.push(worker_file_with(host, role, models, pack.as_ref())?);
@@ -1089,6 +1119,20 @@ pub fn write_ecosystem(repo: &Path, version: &str) -> Result<Vec<PathBuf>, Strin
 
 #[cfg(test)]
 mod tests {
+    /// The worker roles that get a file on `host` (`specs/107` §12.3: no host has a writer worker file today).
+    fn workers_on(host: &str) -> Vec<&'static (&'static str, bool)> {
+        WORKER_ROLES.iter().filter(|(r, _)| has_worker_file(host, r)).collect()
+    }
+
+    /// The lines of a worker file that decide which tools it reaches (`specs/107` §12.3, A4-AC10): `tools:`, `disallowedTools:`,
+    /// `commandExecutionPolicy:` and `inheritMcp:` in a Markdown front matter. A file with none of them (a Codex TOML, an inheriting
+    /// worker) reaches what the session reaches.
+    pub(crate) fn worker_tool_lines(text: &str) -> Vec<String> {
+        let Some(rest) = text.strip_prefix("---\n") else { return Vec::new() };
+        let fm = rest.split("\n---\n").next().unwrap_or("");
+        fm.lines().filter(|l| ["tools:", "disallowedTools:", "commandExecutionPolicy:", "inheritMcp:"].iter().any(|k| l.starts_with(k))).map(String::from).collect()
+    }
+
     use super::*;
 
     /// Spec 106 §12 G6 item 1: every worker and seat role has a palette name, the nearest by hue to its console colour; the four named
@@ -1134,7 +1178,7 @@ mod tests {
         assert!(claude_theme_overrides(false).contains(&("blue_FOR_SUBAGENTS_ONLY".to_string(), "#38bdf8")));
         assert!(claude_theme_overrides(true).contains(&("orange_FOR_SUBAGENTS_ONLY".to_string(), "#d95c09")));
         let none = BTreeMap::new();
-        for (role, _) in WORKER_ROLES {
+        for (role, _) in workers_on("claude-code") {
             assert!(CLAUDE_COLORS.iter().any(|(r, _)| r == role), "{role} has a colour");
             let (_, t) = worker_file("claude-code", role, &none).unwrap();
             assert!(t.split("\n---\n").next().unwrap().contains(claude_color_line(role).trim_end()), "{role}");
@@ -1206,7 +1250,7 @@ mod tests {
         let t = tempfile::tempdir().unwrap();
         let out = t.path().join("p");
         let w = write_export("claude-code", &out, "9.9.9").unwrap();
-        assert_eq!(w.len(), 10 + WORKER_ROLES.len(), "plugin.json, .mcp.json, the adapter, two skills, the hooks file, four seat agents and a worker per role");
+        assert_eq!(w.len(), 10 + workers_on("claude-code").len(), "plugin.json, .mcp.json, the adapter, two skills, the hooks file, four seat agents and a worker per role that has one");
         assert_eq!(std::fs::read_to_string(out.join("hooks/hooks.json")).unwrap(), crate::host_hooks::claude_hooks_json());
         // Spec 098 §4: the host adapter ships with the plugin, byte for byte what a pack header hashes.
         assert_eq!(std::fs::read_to_string(out.join("adapter.json")).unwrap(), claude_code_adapter_json());
@@ -1302,7 +1346,7 @@ mod tests {
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
         let delphi_tools: Vec<String> = crate::mcp_host::tools().as_array().unwrap().iter().filter_map(|t| t["name"].as_str().map(String::from)).collect();
         let mut missing = Vec::new();
-        for (role, _) in WORKER_ROLES {
+        for (role, _) in workers_on("claude-code") {
             let charter = std::fs::read_to_string(root.join(format!("agents/{role}/AGENT.md"))).unwrap();
             let worker = std::fs::read_to_string(root.join(format!("{PLUGIN_DIR}/agents/{role}.md"))).unwrap_or_else(|_| panic!("{role}: no committed worker file"));
             // Spec 126 §3 and §14: a denylist worker has no `tools:` line; a charter's tool must not be on its deny list instead.
@@ -1342,6 +1386,8 @@ mod tests {
                 "red-team" => with(&["request_research", "research_status", "research_result", "propose_kb_entry", "record_session_summary"]),
                 // Spec 126 §14 AC-A4: the orchestrator's worker gains two read tools and nothing else.
                 "orchestrator" => with(&["route", "session_brief"]),
+                // `specs/107` §12.3: the page tool and handoffs, never `propose_kb_entry` (read only on a host of WRITER_WORKER_HOSTS).
+                "writer" => with(&["propose_kb_page", "handoff_put"]),
                 _ => with(&[]),
             };
             assert_eq!(worker_tools(role), want, "{role}");
@@ -1367,7 +1413,7 @@ mod tests {
     #[test]
     fn the_denylist_workers_deny_their_builtins_and_exactly_the_delphi_tools_they_are_not_given() {
         let all: Vec<String> = crate::mcp_host::tools().as_array().unwrap().iter().filter_map(|t| t["name"].as_str().map(String::from)).collect();
-        for (role, _) in WORKER_ROLES {
+        for (role, _) in workers_on("claude-code") {
             let (_, t) = worker_file("claude-code", role, &none()).unwrap();
             let line = t.lines().find_map(|l| l.strip_prefix("disallowedTools: "));
             let Some(builtins) = worker_denied_builtins(role) else {
@@ -1473,7 +1519,7 @@ mod tests {
             let row = |cap: &str| adapter(h).and_then(|(_, caps)| caps.iter().find(|(c, _)| *c == cap).and_then(|(_, t)| *t));
             assert_eq!(host_search_tools(h), (row("search_web"), row("fetch")), "{h}");
         }
-        for (role, inherits) in WORKER_ROLES {
+        for (role, inherits) in workers_on("claude-code") {
             let research = matches!(*role, "scout" | "investigator");
             assert_eq!(worker_host_tools("claude-code", role), if research { vec!["WebSearch", "WebFetch"] } else { Vec::new() }, "{role}");
             assert!(worker_host_tools("codex", role).is_empty(), "{role}");
@@ -1514,7 +1560,7 @@ mod tests {
         assert!(worker_file("gemini", "architect", &none()).unwrap_err().contains("no live check"), "Gemini CLI's agent files are not shipped");
         assert!(role_agent_files("gemini", &none()).is_err() && export_files("gemini", "1.0.0").unwrap().iter().all(|(p, _)| !p.starts_with("agents")));
         for h in AGENT_HOSTS {
-            for (role, inherits) in WORKER_ROLES {
+            for (role, inherits) in workers_on(h) {
                 let (p, t) = worker_file(h, role, &none()).unwrap();
                 let want = match *h {
                     "claude-code" => format!("agents/{role}.md"),
@@ -1569,7 +1615,7 @@ mod tests {
         assert_eq!(toml["name"].as_str(), Some("delphi-builder-worker"));
         // Seat files keep their names and content beside the workers.
         let files = role_agent_files("claude-code", &none()).unwrap();
-        assert_eq!(files.len(), COUNCIL_ROLES.len() + WORKER_ROLES.len());
+        assert_eq!(files.len(), COUNCIL_ROLES.len() + workers_on("claude-code").len());
         assert_eq!(files[0], role_agent_file("claude-code", "architect", &none()).unwrap());
     }
 
@@ -1580,7 +1626,7 @@ mod tests {
     fn a6_claude_code_workers_take_the_role_id_and_seats_move_aside() {
         let files = role_agent_files("claude-code", &none()).unwrap();
         let name_of = |t: &str| t.lines().find_map(|l| l.strip_prefix("name: ")).unwrap().to_string();
-        for (role, _) in WORKER_ROLES {
+        for (role, _) in workers_on("claude-code") {
             let (p, t) = worker_file("claude-code", role, &none()).unwrap();
             assert_eq!((p.display().to_string(), name_of(&t)), (format!("agents/{role}.md"), role.to_string()));
             assert_eq!(worker_agent_name("claude-code", role), format!("delphi:{role}"));
@@ -1600,7 +1646,7 @@ mod tests {
         let names: std::collections::BTreeSet<String> = files.iter().map(|(_, t)| name_of(t)).collect();
         let paths: std::collections::BTreeSet<&PathBuf> = files.iter().map(|(p, _)| p).collect();
         assert_eq!((names.len(), paths.len()), (files.len(), files.len()), "no two Claude Code agent files share a name or a path");
-        assert_eq!(files.len(), COUNCIL_ROLES.len() + WORKER_ROLES.len());
+        assert_eq!(files.len(), COUNCIL_ROLES.len() + workers_on("claude-code").len());
         for (p, t) in &files {
             let front = t.split("\n---\n").next().unwrap();
             for banned in ["permissionMode", "hooks", "mcpServers", "claude-", "gpt-", "gemini-"] {
@@ -1617,7 +1663,16 @@ mod tests {
     fn a6_the_rename_changes_only_the_name() {
         let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/pre-a6-claude-agents");
         let files = role_agent_files("claude-code", &none()).unwrap();
-        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), files.len(), "one fixture per file");
+        // `specs/107` §12.3: a role with no worker file on this host (the writer) keeps its fixture of what main generated and is not
+        // compared; every other file is.
+        let kept = std::fs::read_dir(&dir)
+            .unwrap()
+            .filter(|e| {
+                let n = e.as_ref().unwrap().file_name().to_string_lossy().to_string();
+                n.strip_suffix("-worker.txt").is_none_or(|r| has_worker_file("claude-code", r))
+            })
+            .count();
+        assert_eq!(kept, files.len(), "one fixture per file");
         for (p, t) in files {
             let stem = p.file_stem().unwrap().to_str().unwrap().to_string();
             let (old_name, new_name) = match stem.strip_suffix("-seat") {
@@ -1627,6 +1682,12 @@ mod tests {
             let before = std::fs::read_to_string(dir.join(format!("{old_name}.txt"))).unwrap_or_else(|_| panic!("{old_name}: no fixture"));
             let old_line = format!("\nname: {old_name}\n");
             assert_eq!(before.matches(&old_line).count(), 1, "{old_name}");
+            // `specs/107` §12.3 added one tool, which every denylist worker denies under both server names; that entry is not the rename.
+            let t: String = t
+                .split('\n')
+                .map(|l| if l.starts_with("disallowedTools: ") { l.replace(", mcp__plugin_delphi_delphi__propose_kb_page", "").replace(", mcp__delphi__propose_kb_page", "") } else { l.to_string() })
+                .collect::<Vec<_>>()
+                .join("\n");
             assert_eq!(t, before.replacen(&old_line, &format!("\nname: {new_name}\n"), 1), "{}: only the name changes", p.display());
             assert_eq!(t.lines().zip(before.lines()).filter(|(a, b)| a != b).count(), 1, "{}", p.display());
         }
@@ -1701,6 +1762,208 @@ mod tests {
         }
     }
 
+    /// The Delphi tools a worker file on `host` can actually call, from what the host does with the file (`specs/107` §12.3: test
+    /// effective access, not declarations). Every host launches the worker with Delphi's whole server (no file names `mcpServers`), so
+    /// only a tool list the host honours narrows it:
+    /// - a Claude Code file's `tools:` line; never its `disallowedTools:` line, because Copilot CLI loads the same plugin file and
+    ///   ignores that line (live check, 2026-12-17);
+    /// - a Copilot file's `tools:` line (`delphi/<tool>`, `specs/110` X3);
+    /// - nothing on Antigravity (`inheritMcp: true`) or Codex (a TOML that names no tools).
+    fn reachable_delphi_tools(host: &str, text: &str) -> Vec<String> {
+        let all: Vec<String> = crate::mcp_host::tools().as_array().unwrap().iter().filter_map(|t| t["name"].as_str().map(String::from)).collect();
+        let front = text.strip_prefix("---\n").and_then(|r| r.split("\n---\n").next()).unwrap_or("");
+        let listed = front.lines().find_map(|l| l.strip_prefix("tools: "));
+        let named = |l: &str, prefixes: &[&str]| -> Vec<String> {
+            all.iter().filter(|t| l.split([',', '[', ']']).map(|x| x.trim().trim_matches('"')).any(|x| prefixes.iter().any(|p| x == format!("{p}{t}")))).cloned().collect()
+        };
+        match (host, listed) {
+            ("claude-code", Some(l)) => named(l, &DELPHI_SERVERS),
+            ("copilot", Some(l)) => named(l, &["delphi/"]),
+            _ => all,
+        }
+    }
+
+    /// `specs/107` §12.3 and A4-AC21, the worker surface: on a host that can hold a worker to a per-tool list, the writer's worker
+    /// file reaches `propose_kb_page` and not `propose_kb_entry`; on any other host no writer worker file is generated, by any path
+    /// (the file itself, the host's agent files, the export). The test records which host is in which group.
+    #[test]
+    fn writer_worker_reaches_the_page_tool_or_has_no_file() {
+        let (mut restricted, mut no_file) = (Vec::new(), Vec::new());
+        for h in AGENT_HOSTS {
+            let exported: Vec<PathBuf> = export_files(h, "9.9.9").unwrap().into_iter().map(|(p, _)| p).chain(role_agent_files(h, &none()).unwrap().into_iter().map(|(p, _)| p)).collect();
+            let writer_paths = [PathBuf::from("agents/writer.md"), PathBuf::from("agents/delphi-writer-worker.agent.md"), PathBuf::from("agents/delphi-writer-worker.md"), PathBuf::from("delphi-writer-worker.toml")];
+            if has_worker_file(h, "writer") {
+                let (p, t) = worker_file(h, "writer", &none()).unwrap();
+                let reach = reachable_delphi_tools(h, &t);
+                assert!(reach.iter().any(|t| t == "propose_kb_page"), "{h}: the writer worker reaches propose_kb_page");
+                assert!(!reach.iter().any(|t| t == "propose_kb_entry"), "{h}: the writer worker never reaches propose_kb_entry");
+                assert!(exported.contains(&p) || *h == "codex", "{h}");
+                restricted.push(*h);
+            } else {
+                assert!(worker_file(h, "writer", &none()).unwrap_err().contains("specs/107"), "{h}");
+                for p in &exported {
+                    assert!(!writer_paths.contains(p), "{h}: {} is a writer worker file", p.display());
+                }
+                assert!(role_agent_files(h, &none()).unwrap().iter().all(|(_, t)| !t.contains("name: writer\n") && !t.contains("delphi-writer-worker")), "{h}");
+                no_file.push(*h);
+            }
+        }
+        // The groups, recorded: no host restricts an editing worker's Delphi tools today (see WRITER_WORKER_HOSTS for why each).
+        assert_eq!(restricted, WRITER_WORKER_HOSTS);
+        assert!(restricted.is_empty(), "a host joins WRITER_WORKER_HOSTS only with a live check; then this line changes with it");
+        assert_eq!(no_file, AGENT_HOSTS);
+        // The committed plugin has no writer worker either, and the briefing and the prompt hook name none on any host.
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        assert!(!root.join(PLUGIN_DIR).join("agents/writer.md").exists(), "the committed Claude Code plugin has no writer worker");
+        assert!(!root.join("ecosystem/agy/delphi/agents/delphi-writer-worker.md").exists(), "the committed Antigravity plugin has no writer worker");
+        for h in AGENT_HOSTS.iter().copied().map(Some).chain([None, Some("unknown-host")]) {
+            assert_eq!(crate::briefing::worker_name("writer", "either", true, h), None, "{h:?}");
+            assert!(crate::briefing::worker_name("builder", "either", true, h).is_some(), "{h:?}: the other workers are unchanged");
+        }
+        // Why the Claude Code file cannot be the restricted one: its effective reach ignores `disallowedTools`, which is what the
+        // scout's file relies on, so a denylist would leave the writer holding `propose_kb_entry` under Copilot.
+        let (_, scout) = worker_file("claude-code", "scout", &none()).unwrap();
+        assert!(scout.contains("disallowedTools: ") && reachable_delphi_tools("claude-code", &scout).iter().any(|t| t == "propose_kb_entry"));
+        // The tools a writer worker would be held to, once a host can hold it: the page tool and handoffs, never the claims path.
+        assert!(worker_tools("writer").contains(&"propose_kb_page") && worker_tools("writer").contains(&"handoff_put") && !worker_tools("writer").contains(&"propose_kb_entry"));
+    }
+
+    /// `specs/107` §12.3, A4-AC10: the only widening is the writer's `@worktree/changelog.d/**`. Every role's manifest `write:` and
+    /// `execute:` lists equal a snapshot from `main` (`tests/fixtures/agents/scopes_main.json`) but for that entry, and every worker
+    /// file's tool lines equal a snapshot of the files `main` generated (`worker_tools_main.json`). The worker files change in two
+    /// listed ways only: the new `propose_kb_page` is denied wherever a denylist names the tools a worker is not given, and the writer's
+    /// worker file is gone on every host (the fallback of §12.3, which narrows).
+    #[test]
+    fn manifest_scopes_and_worker_tools_only_widen_as_listed() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let fixture = |name: &str| -> serde_json::Value { serde_json::from_str(&std::fs::read_to_string(root.join("crates/delphi-engine/tests/fixtures/agents").join(name)).unwrap()).unwrap() };
+        let scopes = fixture("scopes_main.json");
+        let main = scopes["roles"].as_object().unwrap();
+        let mut seen = Vec::new();
+        for e in std::fs::read_dir(root.join("agents")).unwrap().flatten() {
+            let Ok(text) = std::fs::read_to_string(e.path().join("AGENT.md")) else { continue };
+            let fm: serde_yaml::Value = serde_yaml::from_str(text.split("---").nth(1).unwrap()).unwrap();
+            let role = fm["id"].as_str().unwrap().to_string();
+            let list = |k: &str| -> Vec<String> { fm["default_access_scope"][k].as_sequence().unwrap().iter().map(|v| v.as_str().unwrap().to_string()).collect() };
+            let was = |k: &str| -> Vec<String> { main.get(&role).unwrap_or_else(|| panic!("{role}: a role main did not have")).get(k).unwrap().as_array().unwrap().iter().map(|v| v.as_str().unwrap().to_string()).collect() };
+            let mut want = was("write");
+            if role == "writer" {
+                let at = want.iter().position(|w| w == "@worktree/docs/**").unwrap() + 1;
+                want.insert(at, "@worktree/changelog.d/**".into());
+            }
+            assert_eq!(list("write"), want, "{role}: write");
+            assert_eq!(list("execute"), was("execute"), "{role}: execute");
+            seen.push(role);
+        }
+        seen.sort();
+        assert_eq!(seen, main.keys().cloned().collect::<Vec<_>>(), "the same roles as on main");
+        let workers = fixture("worker_tools_main.json");
+        let was = workers["workers"].as_object().unwrap();
+        let mut gone = Vec::new();
+        for (key, lines) in was {
+            let (h, role) = key.split_once('/').unwrap();
+            if !has_worker_file(h, role) {
+                gone.push(key.clone());
+                continue;
+            }
+            let (_, t) = worker_file(h, role, &none()).unwrap();
+            // The one listed change to a kept file: the new tool, denied (never allowed) where a denylist names what is not given.
+            let now: Vec<String> = worker_tool_lines(&t).into_iter().map(|l| if l.starts_with("disallowedTools: ") { l.split(", ").filter(|x| !x.ends_with("__propose_kb_page")).collect::<Vec<_>>().join(", ") } else { l }).collect();
+            let then: Vec<String> = lines.as_array().unwrap().iter().map(|v| v.as_str().unwrap().to_string()).collect();
+            assert_eq!(now, then, "{key}");
+            if t.contains("disallowedTools: ") {
+                assert!(worker_tool_lines(&t).iter().any(|l| l.contains("__propose_kb_page")), "{key}: the new tool is denied");
+            }
+        }
+        assert_eq!(gone, AGENT_HOSTS.iter().map(|h| format!("{h}/writer")).collect::<std::collections::BTreeSet<_>>().into_iter().collect::<Vec<_>>(), "only the writer's worker files are gone");
+        for h in AGENT_HOSTS {
+            for (role, _) in workers_on(h) {
+                assert!(was.contains_key(&format!("{h}/{role}")), "{h}/{role}: a worker file main did not have");
+            }
+        }
+    }
+
+    /// `specs/107` §12.6 items 1 to 3, A4-AC7: the builder's manifest names the bound commit (a daemon-authenticated `spec_binding` and
+    /// an `unspent` `authorization_id`, fail closed without either, the daemon commits, the closed set of changes, corrections back to
+    /// the architect, no approval fields, no merge) and its `specs/**` sentence; the writer's has the `changelog.d` scope and the
+    /// `propose_kb_page` rule; the orchestrator's has the two new bullets. No `role:` line changed (the `ROLE_LINES` drift test).
+    #[test]
+    fn the_107_a4_manifest_edits_say_what_the_spec_says() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let read = |r: &str| std::fs::read_to_string(root.join(format!("agents/{r}/AGENT.md"))).unwrap();
+        let flat = |t: &str| t.split_whitespace().collect::<Vec<_>>().join(" ");
+        let builder = flat(&read("builder"));
+        for must in [
+            "6. **Bound commit (107 §12.2, GOVERNANCE §1.4):**",
+            "ask the daemon to commit the `architect`'s bound text from the worktree with `spec_commit`",
+            "The daemon commits only with an authenticated `spec_binding` and an `unspent` `authorization_id` covering the candidate (§12.2 item 3), and if its checks pass. Without either, stop and say which.",
+            "A closed set of changes: the bound body byte for byte, the proposed-status banner, one proposed `amendments:` entry, and what compiling the body generates.",
+            "Never commit it yourself or fix the body; send corrections back to `architect`.",
+            "Check path, base commit, blob and hash first.",
+            "Refuse any approval state (§12.2 item 5) and never set approval fields.",
+            "It never merges to the base branch",
+            "You never author, reword or approve `specs/**`; the bound commit (§2 item 6) is the exception.",
+            "Also asks the daemon to commit bound spec text (`spec-commit`, §2 item 6).",
+        ] {
+            assert!(builder.to_lowercase().contains(&must.to_lowercase()), "builder: {must}");
+        }
+        assert!(!builder.contains("You never edit `specs/**`"), "the old sentence is gone");
+        let writer = flat(&read("writer"));
+        assert!(writer.contains("\"@worktree/changelog.d/**\""), "writer: the changelog.d scope");
+        assert!(writer.contains("**Library and KB pages (") && writer.contains("a proposal through `propose_kb_page`, never a hand-written file in the library"), "writer: the page rule");
+        assert!(writer.contains("Also writes library and KB page proposals, summaries, handoff notes, release notes and creative writing when no other role owns them."));
+        let orch = flat(&read("orchestrator"));
+        assert!(orch.contains("**You do not build or write** (107 §10.2, §12): no edits to code, specs, skills, manifests or docs except your mission notes, handoff records and the 135 §20.3 approval lines. Spec text goes to `architect`, committing it to `builder`, human-audience prose to `writer`, findings to `red-team` and `investigator`, outbound drafts to `messenger`; diagnose only for the brief, then dispatch."));
+        assert!(orch.contains("**Roles before generic subagents:** on a host, start the role's worker (`delphi:<role>`); use a generic host subagent only when no role fits, and say so in one line (107 §12.4)."));
+        assert!(!orch.contains("**You do not build** (107 §10.2)"), "the old bullet is replaced");
+        // The role lines, which the generated worker files carry, are as on main.
+        for (role, line) in ROLE_LINES {
+            let fm = read(role);
+            assert!(fm.contains(&format!("role: \"{line}\"")), "{role}: role line");
+        }
+    }
+
+    /// `specs/107` §12.6 item 4: no messenger skill tells the role to run `gh`, to send, post or publish. Each whole `SKILL.md` is read
+    /// (description and body); a sentence that says nothing is sent ("nothing was posted", "for a person to send") is the draft-only
+    /// role and is allowed, and every other form of the three verbs and any runnable `gh`, `curl` or mail command is refused.
+    #[test]
+    fn no_messenger_skill_runs_gh_or_sends_posts_or_publishes() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let charter = std::fs::read_to_string(root.join("agents/messenger/AGENT.md")).unwrap();
+        let fm: serde_yaml::Value = serde_yaml::from_str(charter.split("---").nth(1).unwrap()).unwrap();
+        let skills: Vec<String> = fm["authorized_skills"].as_sequence().unwrap().iter().map(|v| v.as_str().unwrap().to_string()).collect();
+        assert_eq!(skills, ["github-ops-sync", "mcp-server-integration", "external-comms-dispatch", "protocol-schema-translation"]);
+        let allowed = ["nothing was posted", "nothing was sent", "for a person to post", "for a person to send", "sends nothing", "a person will run or send", "nothing left delphi", "no `gh` in this build"];
+        let verb = regex::Regex::new(r"(?i)\b(send|sends|sending|sent|post|posts|posting|posted|publish|publishes|publishing|published)\b").unwrap();
+        let gh = regex::Regex::new(r"(?m)(^|[`$\s(])gh\s+(issue|pr|api|repo|release|run|workflow|auth|label|gist|secret)\b").unwrap();
+        for s in &skills {
+            let text = std::fs::read_to_string(root.join(format!("skills/{s}/SKILL.md"))).unwrap();
+            let mut t = text.to_lowercase();
+            for a in allowed {
+                t = t.replace(a, " ");
+            }
+            assert!(!gh.is_match(&text), "{s}: a runnable `gh` command");
+            // "webhook" and "API-client" stay where they say what the role lacks (the banner) or where data comes from (a payload).
+            for bad in ["curl ", "octokit", "smtp", "sendmail"] {
+                assert!(!t.contains(bad), "{s}: {bad}");
+            }
+            let left: Vec<&str> = verb.find_iter(&t).map(|m| m.as_str()).collect();
+            assert!(left.is_empty(), "{s}: an instruction to send, post or publish ({left:?})");
+        }
+        // The descriptions of §12.6 item 4, under 200 characters with their key words first.
+        let desc = |s: &str| -> String {
+            let t = std::fs::read_to_string(root.join(format!("skills/{s}/SKILL.md"))).unwrap();
+            let v: serde_yaml::Value = serde_yaml::from_str(t.split("---").nth(1).unwrap()).unwrap();
+            v["description"].as_str().unwrap().to_string()
+        };
+        assert_eq!(desc("external-comms-dispatch"), "Draft a message for the outside (reply, email, issue or pull request comment, announcement) into `missions/**/comms/**`, redacted, for a person to send. Sends nothing.");
+        assert_eq!(desc("github-ops-sync"), "Draft GitHub issue, pull request and comment text for a person to post. No `gh` in this build; read-only on what is shown.");
+        assert!(desc("mcp-server-integration").starts_with("Not available in this build"));
+        for s in ["external-comms-dispatch", "github-ops-sync"] {
+            assert!(desc(s).chars().count() < 200, "{s}");
+        }
+    }
+
     #[test]
     fn no_agent_file_pins_a_model_id_or_widens_what_a_seat_may_do() {
         for (h, p, t) in all_agent_files() {
@@ -1759,7 +2022,7 @@ mod tests {
         assert!(w.is_empty() && !dir.exists());
         // A yes writes the four seats and a worker per role.
         let w = install_codex_agents(&dir, &none(), false, false, &mut || true, &mut out).unwrap();
-        assert_eq!(w.len(), 4 + WORKER_ROLES.len());
+        assert_eq!(w.len(), 4 + workers_on("codex").len());
         assert!(dir.join("delphi-architect-worker.toml").is_file());
         // Unchanged: nothing to write and no question.
         let w = install_codex_agents(&dir, &none(), false, false, &mut || panic!("nothing to ask"), &mut out).unwrap();
@@ -1823,7 +2086,7 @@ mod tests {
     // read tools (a Copilot file without a list gets every tool, §8.1); a read-only Codex worker reads through exec_command only.
     #[test]
     fn role_files_use_each_hosts_tool_names_and_never_widen() {
-        for (role, inherits) in WORKER_ROLES {
+        for (role, inherits) in workers_on("copilot") {
             let (_, t) = worker_file("copilot", role, &none()).unwrap();
             let tools = t.lines().find(|l| l.starts_with("tools: "));
             assert_eq!(tools.is_none(), *inherits, "{role}");
@@ -1895,7 +2158,7 @@ mod tests {
                 assert!(!front.contains(banned), "{role}: {banned} in {front}");
             }
         }
-        for (role, inherits) in WORKER_ROLES {
+        for (role, inherits) in workers_on("agy") {
             let (p, t) = worker_file("agy", role, &none()).unwrap();
             assert_eq!(p, Path::new(&format!("agents/delphi-{role}-worker.md")));
             let front = t.split("\n---\n").next().unwrap();

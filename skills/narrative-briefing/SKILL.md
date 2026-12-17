@@ -1,6 +1,6 @@
 ---
 name: narrative-briefing
-description: "Write plans, proposals and release notes that are specific, honest and free of filler. Use for announcements and personal or project plans."
+description: "Write release notes, announcements, plans and creative pieces: specific, honest, no filler."
 authorized_agents:
   - writer
 input_schema:

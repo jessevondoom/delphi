@@ -630,7 +630,8 @@ pub fn named_lines(ws_dir: &Path, text: &str, host: &str) -> Vec<String> {
         let ident = packs.identity(&id, Some(host));
         let display = ident.display("plain", false);
         // Spec 106 §13 A6 item 5: the worker's name on this host, and in Claude Code the task description that carries the display name.
-        let worker = crate::briefing::worker_of(&id, &r.locus, r.servable).map(|_| {
+        // `specs/107` §12.3: a role with no worker file on this host (the writer) is named for adoption only.
+        let worker = crate::briefing::worker_of(&id, &r.locus, r.servable).filter(|_| crate::mcp_hosts::has_worker_file(host, &id)).map(|_| {
             let w = crate::mcp_hosts::worker_agent_name(host, &id);
             if host == "claude-code" {
                 format!("the {w} subagent (task description \"{}: <task>\")", ident.display_name)

@@ -14,7 +14,9 @@ const MEASURED: &[(&str, Option<usize>)] = &[
     // The orchestrator measured again for spec 107 A2-M1 (§10.2's four rules): 25,470 bytes, under the 26,624 bound below.
     ("orchestrator", Some(25470)),
     ("architect", Some(19559)),
-    ("builder", Some(19089)),
+    // The builder measured again for spec 107-A4 D2 (§12.6 item 2, the bound commit and the `specs/**` sentence): 21,798 bytes; the
+    // merge, CI and pull request task stays under its J5 hold (59,379 of 59,392).
+    ("builder", Some(21798)),
     ("scout", Some(20945)),
     ("investigator", Some(21253)),
     ("strategist", Some(22100)),
@@ -78,7 +80,7 @@ fn every_release_roles_compact_pack_is_smaller_than_its_full_pack_and_within_its
 // Spec 106 §14.6 (J5, AC-5): the builder's context budgets, on the repository's own files as `delphi init` seeds them.
 
 /// The builder's compact pack: its pin plus 10 percent. §14.6 wrote 19,318 (the pin of 17,562 then); the pin is `MEASURED`'s,
-/// 19,089 since `specs/134` grew the charter, so the bound is 20,997.
+/// 19,089 since `specs/134` grew the charter (bound 20,997), and 21,798 since spec 107-A4 D2 (bound 23,977).
 fn builder_pack_bound() -> usize {
     let pin = MEASURED.iter().find(|(r, _)| *r == "builder").and_then(|(_, m)| *m).unwrap();
     pin + pin / 10
