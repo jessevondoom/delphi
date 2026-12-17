@@ -420,6 +420,13 @@ pub struct TaskOutcome {
     pub text: String,
 }
 
+pub(crate) enum Discovery {
+    /// A discovery is running; a waiter wakes when its sender is dropped.
+    InFlight(tokio::sync::watch::Receiver<()>),
+    /// The last discovery failed, timed out or found nothing: none is started before `until`; the next delay is `discovery_delay(Some(delay))`.
+    Backoff { until: std::time::Instant, delay: Duration },
+}
+
 pub struct Engine {
     /// Where an approved `request_research` goes, as `(mission id, topic, requesting role)`; the service starts the job (`specs/058` §20).
     pub research_ask: std::sync::OnceLock<tokio::sync::mpsc::UnboundedSender<(String, String, String)>>,
@@ -510,9 +517,9 @@ pub struct Engine {
     /// Endpoints whose Claude CLI did not prove it loaded the connector gate's hooks (§24.16 item 6): their launches withhold the
     /// account's connectors until the daemon restarts, instead of starting them ungated.
     pub(crate) connector_hook_unverified: Mutex<std::collections::HashSet<String>>,
-    /// Seats (by seat key) whose account connectors this daemon has already tried to discover before planning (§24.16 item 6): a seat is
-    /// discovered once per daemon, so a CLI that cannot answer is not started again for every plan.
-    pub(crate) connector_discovered: Mutex<std::collections::HashSet<String>>,
+    /// Seats (by seat key) whose account connectors this daemon is discovering, or failed to discover and will retry later (§24.16 item 6).
+    /// A successful discovery leaves no entry: the pinned evidence is the cache.
+    pub(crate) connector_discovered: Mutex<HashMap<String, Discovery>>,
     /// What each help task has read against its budget (`specs/062` §6.5), by `<mission id>/<task id>`, while it runs.
     pub(crate) help_reading: Mutex<HashMap<String, crate::help_reading::Reading>>,
     /// The excerpts a help request's brief preloaded (`specs/062` §6.5 item 2), by `<mission id>/<root handoff id>` while the task runs:
@@ -786,6 +793,11 @@ impl Engine {
     /// table, for the API path and the bridge alike), the native tools a carrier could give it and the auto-approval its profile would
     /// run it with. A connector is granted by exact identity and none is named here, so the carrier's strict configuration stays on.
     pub(crate) async fn span_plan(&self, sc: &SpanCtx) -> Result<crate::plan::Plan, EngineError> {
+        self.span_plan_with(sc, false).await
+    }
+
+    /// [`Engine::span_plan`], optionally strict: no Claude account connector is bound (the plan for a launch under strict MCP).
+    pub(crate) async fn span_plan_with(&self, sc: &SpanCtx, strict: bool) -> Result<crate::plan::Plan, EngineError> {
         use crate::plan::{id, kind, Inventory, Plan, Want};
         let defs = self.span_tool_defs_in(sc, false).await?;
         let native = self.native_envelope(sc);
@@ -810,9 +822,19 @@ impl Engine {
         // The seat is the one this span is being tried on, or the one its route resolves to now: evidence is never pooled across seats.
         let seat = sc.connector_seat.lock().unwrap().clone().or_else(|| self.route_harness(sc).map(|e| e.id));
         want.bindings = match &seat {
-            Some(s) => self.claude_bindings(want.mode, Some(s)).await,
-            None => vec![],
+            Some(s) if !strict => Box::pin(self.claude_bindings(want.mode, Some(s))).await,
+            _ => vec![],
         };
+        // §24.17 item 1: the bindings rest on the executable the host selected (`settings.harness_program`: never project, objective or child
+        // input), identified by canonical path, content hash, reported version and table row, and bound into the plan hash. A binding whose
+        // executable cannot be identified is ineligible: none is offered.
+        if !want.bindings.is_empty() {
+            let program = self.settings.harness_program.clone();
+            match tokio::task::spawn_blocking(move || crate::plan::exe_identity(&program)).await.ok().flatten() {
+                Some(x) => want.exe = Some(x),
+                None => want.bindings.clear(),
+            }
+        }
         for b in &want.bindings {
             inventory = inventory.with_claude_connector(&b.tool);
         }
@@ -855,17 +877,67 @@ impl Engine {
         if let (Some(seat), Some(v), true) = (seat, version.as_deref(), claude_seat) {
             if evidence.iter().all(|r| r.connector_identity.is_empty()) && crate::plan::claude_binding_mode(Some(v)).is_some() {
                 let key = crate::plan::seat_key(seat, &exe);
-                let first = self.connector_discovered.lock().unwrap().insert(key);
-                if first {
-                    let cfg = self.cfg.get();
-                    let env = match cfg.endpoint(seat) {
-                        Some(ep) => crate::harness::cli_env_for(&ep.credential, &profile.env_allow),
-                        None => crate::harness::cli_env_with(&profile.env_allow),
-                    };
-                    let dir = std::env::temp_dir();
-                    if let Some(servers) = crate::harness::discover_connectors(&exe, env, &dir, self.settings.connector_settle).await {
-                        self.inventory.pin_discovered(seat, &exe, Some(v.to_string()), &servers, false);
+                // Shared: a concurrent evaluation awaits the one in flight instead of seeing empty bindings; a failed, timed-out or empty
+                // discovery is retried after a bounded backoff (30 s, doubling to 10 min), never cached.
+                enum Act {
+                    Wait(tokio::sync::watch::Receiver<()>),
+                    Run(tokio::sync::watch::Sender<()>, Option<Duration>),
+                    Skip,
+                }
+                let act = {
+                    let mut g = self.connector_discovered.lock().unwrap();
+                    match g.get(&key) {
+                        Some(Discovery::InFlight(rx)) => Act::Wait(rx.clone()),
+                        Some(Discovery::Backoff { until, .. }) if *until > std::time::Instant::now() => Act::Skip,
+                        other => {
+                            let prev = match other {
+                                Some(Discovery::Backoff { delay, .. }) => Some(*delay),
+                                _ => None,
+                            };
+                            let (tx, rx) = tokio::sync::watch::channel(());
+                            g.insert(key.clone(), Discovery::InFlight(rx));
+                            Act::Run(tx, prev)
+                        }
+                    }
+                };
+                match act {
+                    Act::Skip => {}
+                    Act::Wait(mut rx) => {
+                        let _ = rx.changed().await;
                         evidence = crate::plan::evidence_for(&self.inventory.seats(), &exe, version.as_deref(), Some(seat));
+                    }
+                    Act::Run(tx, prev) => {
+                        // If this future is dropped mid-discovery the guard still leaves a backoff, never a stale in-flight mark.
+                        struct Guard<'a> {
+                            map: &'a Mutex<HashMap<String, Discovery>>,
+                            key: String,
+                            prev: Option<Duration>,
+                            ok: bool,
+                            _tx: tokio::sync::watch::Sender<()>,
+                        }
+                        impl Drop for Guard<'_> {
+                            fn drop(&mut self) {
+                                let mut g = self.map.lock().unwrap();
+                                if self.ok {
+                                    g.remove(&self.key);
+                                } else {
+                                    let delay = crate::plan::discovery_delay(self.prev);
+                                    g.insert(self.key.clone(), Discovery::Backoff { until: std::time::Instant::now() + delay, delay });
+                                }
+                            }
+                        }
+                        let mut guard = Guard { map: &self.connector_discovered, key, prev, ok: false, _tx: tx };
+                        let cfg = self.cfg.get();
+                        let env = match cfg.endpoint(seat) {
+                            Some(ep) => crate::harness::cli_env_for(&ep.credential, &profile.env_allow),
+                            None => crate::harness::cli_env_with(&profile.env_allow),
+                        };
+                        let dir = std::env::temp_dir();
+                        if let Some(servers) = crate::harness::discover_connectors(&exe, env, &dir, self.settings.connector_settle).await {
+                            self.inventory.pin_discovered(seat, &exe, Some(v.to_string()), &servers, false);
+                            evidence = crate::plan::evidence_for(&self.inventory.seats(), &exe, version.as_deref(), Some(seat));
+                            guard.ok = evidence.iter().any(|r| !r.connector_identity.is_empty());
+                        }
                     }
                 }
             }
@@ -1942,18 +2014,21 @@ impl Engine {
                                 // The plan is evaluated again for the Claude seat that now runs the span (discovery and connector bindings, a new
                                 // hash). It is used only when it needs no card (cardless under item 3(a)); one that would need a new card is not
                                 // raised, and the API plan's own grants launch under strict MCP, so no connector is offered.
-                                if hep.harness.as_deref() == Some("claude") {
+                                // The launcher is handed exactly one plan and launches it as it is, never rebuilding it (`FallbackPlan`).
+                                let claude = hep.harness.as_deref() == Some("claude");
+                                if claude {
                                     *sc.connector_seat.lock().unwrap() = Some(hep.id.clone());
-                                    if let Ok(again_plan) = self.span_plan(&sc).await {
-                                        sc.plan = crate::plan::fallback_plan(sc.plan.take(), again_plan);
-                                    }
+                                }
+                                let strict_plan = if claude { Box::pin(self.span_plan_with(&sc, true)).await.ok() } else { None };
+                                if let (true, Ok(again_plan), Some(strict)) = (claude, Box::pin(self.span_plan(&sc)).await, strict_plan.clone()) {
+                                    sc.plan = Some(crate::plan::fallback_plan(sc.plan.take(), again_plan, strict).into_plan());
                                 }
                                 let mut again = self.run_harness(&mut sc, &ipr, &hep).await?;
-                                // The same-seat strict retry also covers this path (round 9): a gate that could not be verified re-evaluates the
-                                // plan without the connectors and runs the same seat once more; it never moves on to another seat.
+                                // The same-seat strict retry also covers this path (round 9): a gate that could not be verified runs the same seat
+                                // once more with the strict plan (no connector binding); it never moves on to another seat.
                                 if matches!(&again, Err(f) if f.kind == crate::harness_run::FailKind::GateUnverified && f.retryable) {
                                     m.append(sc.ev("harness.retry", json!({"task_id": sc.task_id, "role": sc.role, "attempt": 2, "reason": "connector gate unverified; strict MCP", "via": "api_fallback"}))).await?;
-                                    sc.plan = None;
+                                    sc.plan = strict_plan;
                                     again = self.run_harness(&mut sc, &ipr, &hep).await?;
                                 }
                                 break match again {

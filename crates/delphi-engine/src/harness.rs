@@ -2644,6 +2644,24 @@ echo '{"type":"result","subtype":"success","result":"fin","usage":{"input_tokens
         assert!(!std::fs::read_to_string(&rec).unwrap_or_default().contains("do it"), "no objective when PreToolUse is not in force");
     }
 
+    /// §24.17 item 2: the proof is valid only for the process it was made for. A replacement process starts with its own gate state: it
+    /// cannot reuse the earlier process's verified facts, and with no proof of its own it never gets the objective.
+    #[tokio::test]
+    async fn a_replacement_process_must_pass_the_launch_check_itself() {
+        let d = tempfile::tempdir().unwrap();
+        let (prog, _rec) = recording_cli(d.path(), "n-r1", true);
+        let first = gated_launch(prog, d.path(), "n-r1", true);
+        let s = Session::start(&first).await.expect("the first process is proven");
+        drop(s);
+        let d2 = tempfile::tempdir().unwrap();
+        let (prog2, rec2) = recording_cli(d2.path(), "n-r2", true);
+        let second = gated_launch(prog2, d2.path(), "n-r2", false);
+        assert!(second.profile.gate.as_ref().unwrap().facts.lock().unwrap().is_none(), "no facts are carried over");
+        let err = Session::start(&second).await.err().expect("the replacement has no proof of its own");
+        assert!(err.starts_with(GATE_UNVERIFIED), "{err}");
+        assert!(!std::fs::read_to_string(&rec2).unwrap_or_default().contains("do it"), "no objective for an unproven replacement");
+    }
+
     /// Round 10: discovery asks this CLI's own status and stops: it reports the account servers and writes no user message at all.
     #[tokio::test]
     async fn discover_connectors_reports_the_seats_own_servers_and_writes_no_user_message() {

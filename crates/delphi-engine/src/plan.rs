@@ -380,6 +380,79 @@ impl Binding {
 /// launch-time precheck (a mismatch withholds that connector).
 pub const NO_IDENTITY_METADATA: &[&str] = &["2.1.348", "2.1.351"];
 
+/// The releases whose table row requires a nonempty `config.id` launch pin on every exact-name binding (§24.17 item 2). A row that is
+/// in [`NO_IDENTITY_METADATA`] but not here (2.1.348, which reports no launch identifier) documents the absence and binds by name alone.
+pub const PIN_REQUIRED: &[&str] = &["2.1.351"];
+
+/// The table row a version line matches (`2.1.351 (Claude Code)` is row `2.1.351`), if the release is listed.
+pub fn exe_row(version_line: &str) -> Option<&'static str> {
+    let v = version_line.split_whitespace().next()?;
+    NO_IDENTITY_METADATA.iter().copied().find(|r| *r == v)
+}
+
+/// A launch pin that is usable: present, nonempty, bounded, and made only of identifier characters.
+fn pin_ok(v: &str) -> bool {
+    !v.is_empty() && v.len() <= 128 && v.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.' | ':'))
+}
+
+/// The Claude executable one plan was evaluated against (§24.17 item 1): its canonical path, content hash, the version it reported and the
+/// table row that version matched. It is in the plan hash; the launch rechecks the path and hash of the executable it starts.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ExeIdentity {
+    pub path: String,
+    pub sha256: String,
+    pub version: String,
+    pub row: String,
+}
+
+impl ExeIdentity {
+    pub fn canonical(&self) -> Value {
+        json!({"path": self.path, "sha256": self.sha256, "version": self.version, "row": self.row})
+    }
+}
+
+/// Resolve a program (a path, or a name looked up on `PATH`) to its canonical path and the hash of its content.
+pub fn exe_path_and_hash(program: &str) -> Option<(String, String)> {
+    let candidate = if program.contains('/') {
+        std::path::PathBuf::from(program)
+    } else {
+        std::env::split_paths(&std::env::var_os("PATH")?).map(|d| d.join(program)).find(|p| p.is_file())?
+    };
+    let path = std::fs::canonicalize(candidate).ok()?;
+    use std::io::Read;
+    let mut f = std::fs::File::open(&path).ok()?;
+    let (mut h, mut buf) = (Sha256::new(), vec![0u8; 1 << 16]);
+    loop {
+        let n = f.read(&mut buf).ok()?;
+        if n == 0 {
+            break;
+        }
+        h.update(&buf[..n]);
+    }
+    Some((path.to_string_lossy().into_owned(), hex(&h.finalize())))
+}
+
+/// §24.17 item 1: why the executable about to start is not the one `plan` was evaluated against (path or content differ), or `None` when
+/// it is the same one or the plan holds no connector binding. Always hashes the file now: nothing is cached at launch.
+pub fn exe_drift(plan: &Plan, program: &str) -> Option<String> {
+    let want = plan.exe()?;
+    match exe_path_and_hash(program) {
+        None => Some("it cannot be resolved or read now".into()),
+        Some((p, _)) if p != want.path => Some(format!("its path is now {p}, not {}", want.path)),
+        Some((_, h)) if h != want.sha256 => Some("its content changed after the plan was evaluated".into()),
+        Some(_) => None,
+    }
+}
+
+/// The identity of the Claude executable the host selected (`program` is the trusted host setting, never project or child input), with the
+/// version it reports. `None` when it cannot be resolved, hashed or read, or its release is not a table row.
+pub fn exe_identity(program: &str) -> Option<ExeIdentity> {
+    let version = claude_version(program)?;
+    let row = exe_row(&version)?.to_string();
+    let (path, sha256) = exe_path_and_hash(program)?;
+    Some(ExeIdentity { path, sha256, version, row })
+}
+
 /// The binding mode for a CLI version line (`2.1.351 (Claude Code)`), fixed at evaluation from the version alone. A version in
 /// [`NO_IDENTITY_METADATA`] binds by exact name. Any other version binds by identity, whatever stored evidence shows: exact-name mode is
 /// never inferred from absent fields, so on such a version a call with no identity metadata is refused. An unreadable version has no mode.
@@ -461,21 +534,34 @@ pub fn claude_bindings_from(version_line: Option<&str>, seats: &[crate::inventor
     let norm = |s: &str| -> String { s.chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '_' }).collect() };
     let mut tools: std::collections::BTreeSet<String> = std::collections::BTreeSet::new();
     let mut identity: BTreeMap<String, BTreeMap<String, String>> = BTreeMap::new();
+    let mut dup: std::collections::BTreeSet<String> = std::collections::BTreeSet::new();
     for seat in seats.iter().filter(|r| r.harness == "claude") {
         tools.extend(seat.tools.iter().chain(seat.connector_tools.iter()).filter(|t| t.starts_with("mcp__claude_ai_")).cloned());
         for (server, fields) in &seat.connector_identity {
-            identity.insert(norm(server), fields.iter().filter(|(k, _)| k.as_str() != crate::harness::SOURCE_FIELD).map(|(k, v)| (k.clone(), v.clone())).collect());
+            let fields: BTreeMap<String, String> = fields.iter().filter(|(k, _)| k.as_str() != crate::harness::SOURCE_FIELD).map(|(k, v)| (k.clone(), v.clone())).collect();
+            if identity.get(&norm(server)).is_some_and(|old| *old != fields) {
+                dup.insert(norm(server));
+            }
+            identity.insert(norm(server), fields);
         }
     }
     match mode {
         // Exact-name: the tool name is the binding; a pinned identity from a verified discovery rides along as the launch-time precheck.
-        BindMode::ExactName => tools
-            .iter()
-            .map(|t| {
-                let pinned = t.strip_prefix("mcp__").and_then(|r| r.split_once("__")).and_then(|(s, _)| identity.get(s)).cloned().unwrap_or_default();
-                Binding { carrier: CLAUDE.into(), tool: t.clone(), mode: BindMode::ExactName, identity: pinned }
-            })
-            .collect(),
+        // The stored evidence for this version carries a `config.id` (2.1.351 reports one): a connector then needs a non-empty pinned
+        // `config.id`, so an empty pin withholds it. A version whose evidence has none (2.1.348) binds by name alone, as before.
+        BindMode::ExactName => {
+            let pin_required = version_line.and_then(|l| l.split_whitespace().next()).is_some_and(|v| PIN_REQUIRED.contains(&v));
+            // A server the inventory lists twice with different identity is ambiguous: no binding rests on it (§24.17 item 2).
+            tools
+                .iter()
+                .map(|t| {
+                    let pinned = t.strip_prefix("mcp__").and_then(|r| r.split_once("__")).and_then(|(s, _)| identity.get(s)).cloned().unwrap_or_default();
+                    Binding { carrier: CLAUDE.into(), tool: t.clone(), mode: BindMode::ExactName, identity: pinned }
+                })
+                .filter(|b| !pin_required || b.tool.strip_prefix("mcp__").and_then(|r| r.split_once("__")).is_some_and(|(s, _)| !dup.contains(s)))
+                .filter(|b| !pin_required || b.identity.get("config.id").is_some_and(|v| pin_ok(v)))
+                .collect()
+        }
         BindMode::Identity => tools
             .iter()
             .filter_map(|t| {
@@ -578,6 +664,8 @@ pub struct Plan {
     grants: BTreeMap<String, Class>,
     /// The Claude account connectors the plan holds, with their binding mode and bound identity.
     bindings: BTreeMap<String, Binding>,
+    /// The executable the connector bindings were evaluated against; `None` when the plan holds no binding.
+    exe: Option<ExeIdentity>,
 }
 
 /// The launch mode an eligibility rule reads (§24.16: "the carrier, span mode, ceiling or another governing rule").
@@ -606,6 +694,8 @@ pub struct Want {
     pub required: Vec<String>,
     /// The Claude account connectors the evaluation verified, each with its binding mode.
     pub bindings: Vec<Binding>,
+    /// The Claude executable the bindings were evaluated against (§24.17 item 1); part of the plan only when a binding is.
+    pub exe: Option<ExeIdentity>,
     pub mode: Mode,
 }
 
@@ -670,6 +760,7 @@ impl Plan {
             refused: vec![],
             grants: BTreeMap::new(),
             bindings: BTreeMap::new(),
+            exe: None,
         };
         let mode = want.mode;
         // E4's restricted paths (a source ceiling or pointer handoffs) hold no grant that acts: they are judged before the parity table,
@@ -690,6 +781,8 @@ impl Plan {
                 p.bindings.insert(b.grant(), b);
             }
         }
+        // §24.17 item 1: the executable is part of the plan only with a binding that rests on it.
+        p.exe = if p.bindings.is_empty() { None } else { want.exe };
         p.refused = want.required.into_iter().filter(|g| !p.grants.contains_key(g)).collect();
         for l in [&mut p.pointer_ids, &mut p.unlisted, &mut p.refused] {
             l.sort();
@@ -778,7 +871,13 @@ impl Plan {
             "source_ceiling": self.source_ceiling.map(|t| t.as_str()),
             "trust_deps": self.trust_deps.canonical(),
             "inventory_version": self.inventory_version,
+            "executable": self.exe.as_ref().map(ExeIdentity::canonical),
         })
+    }
+
+    /// The executable the plan's connector bindings were evaluated against, if it holds a binding.
+    pub fn exe(&self) -> Option<&ExeIdentity> {
+        self.exe.as_ref()
     }
 
     /// The hash of the whole object.
@@ -966,7 +1065,7 @@ fn e4_ineligible(grant: &str, class: Option<Class>) -> bool {
     // Judged by what the grant does (rounds 9 and 10), across every grant kind: a network, shell, worktree-write, outbound, delegation,
     // timer, setting or connector effect (`native:search_web`, `native:Bash`, `delphi:timer`, `timer:timers`) is not held on a
     // restricted path, whatever its kind or name.
-    if matches!(class, Some(Class::Shell | Class::Network | Class::Outbound | Class::Delegation | Class::Timer | Class::Setting | Class::Connector | Class::WorktreeWrite)) {
+    if matches!(class, Some(Class::Shell | Class::Network | Class::Outbound | Class::Delegation | Class::Timer | Class::Setting | Class::Connector | Class::WorktreeWrite | Class::GovernedWrite)) {
         return true;
     }
     if let (Some((kind::NATIVE, _)), Some(c)) = (grant.split_once(':'), class) {
@@ -1089,14 +1188,41 @@ pub fn decide(plan: &Plan, standing: Option<&Standing>) -> Decision {
     Decision::Card { plan_hash: plan.hash() }
 }
 
-/// What the API-to-harness fallback launches (round 11): the plan evaluated again for the Claude seat (its connector bindings, a new hash)
-/// when that plan needs no card; otherwise the API plan's own grants, under strict MCP, so no connector is offered and no new card is raised.
-pub fn fallback_plan(api: Option<Plan>, again: Plan) -> Option<Plan> {
-    match api {
-        Some(p) if p.hash() == again.hash() => Some(p),
-        _ if decide(&again, None) == Decision::NoCard => Some(again),
-        other => other,
+/// The wait before an account-connector discovery that failed is tried again: 30 s, doubling each failure, to at most 10 minutes.
+pub fn discovery_delay(prev: Option<std::time::Duration>) -> std::time::Duration {
+    use std::time::Duration;
+    match prev {
+        None => Duration::from_secs(30),
+        Some(p) => (p * 2).min(Duration::from_secs(600)),
     }
+}
+
+/// What the API-to-harness fallback launches (round 12): the plan the launcher is handed, which it launches exactly and never rebuilds.
+#[derive(Debug, Clone)]
+pub enum FallbackPlan {
+    /// The plan evaluated again for the Claude seat (its connector bindings, a new hash), because it needs no card: it launches with the
+    /// gate and the same-seat strict retry.
+    Gated(Plan),
+    /// A plan with no connector binding: the API plan's own grants when it needs a card to add the connectors, or, with no API plan (a
+    /// resumed span), the plan evaluated strictly. No new card is raised for the connectors.
+    StrictOnly(Plan),
+}
+
+impl FallbackPlan {
+    pub fn into_plan(self) -> Plan {
+        match self {
+            FallbackPlan::Gated(p) | FallbackPlan::StrictOnly(p) => p,
+        }
+    }
+}
+
+/// Choose the fallback's plan: `again` (evaluated for the Claude seat, with bindings) when it is cardless under item 3(a); otherwise the API
+/// plan, or, with none, `strict` (the same evaluation with no connector binding).
+pub fn fallback_plan(api: Option<Plan>, again: Plan, strict: Plan) -> FallbackPlan {
+    if decide(&again, None) == Decision::NoCard {
+        return FallbackPlan::Gated(again);
+    }
+    FallbackPlan::StrictOnly(api.unwrap_or(strict))
 }
 
 /// What a refusal at a child's start begins with, so the dispatching caller can tell it from a failure of the engine.
@@ -1215,17 +1341,19 @@ mod tests {
     #[test]
     fn spec_058_e3_s1_round11_the_fallback_launches_the_reevaluated_plan_only_when_it_needs_no_card() {
         let api = Plan::build(&inv(), Want::new("scout", Tier::L0).grant(id(kind::DELPHI, "search_kb")));
-        // Cardless and changed: the re-evaluated plan (new hash) is the one launched.
+        let strict = Plan::build(&inv(), Want::new("scout", Tier::L0).grant(id(kind::DELPHI, "search_kb")).grant(id(kind::DELPHI, "kb_search")));
+        // Cardless and changed: the re-evaluated plan (new hash) is the one launched, gated.
         let cardless = Plan::build(&inv(), Want::new("scout", Tier::L0).grant(id(kind::DELPHI, "search_kb")).grant(id(kind::DELPHI, "get_skill")));
         assert_ne!(api.hash(), cardless.hash());
-        assert_eq!(fallback_plan(Some(api.clone()), cardless.clone()).unwrap().hash(), cardless.hash());
-        // Unchanged: the API plan stands.
-        assert_eq!(fallback_plan(Some(api.clone()), api.clone()).unwrap().hash(), api.hash());
-        // It would need a new card: the API plan's grants launch, and no new card is raised.
+        assert!(matches!(fallback_plan(Some(api.clone()), cardless.clone(), strict.clone()), FallbackPlan::Gated(p) if p.hash() == cardless.hash()));
+        // It would need a new card: the API plan's grants launch, strictly, and no new card is raised.
         let carded = Plan::build(&inv(), Want::new("scout", Tier::L0).grant(id(kind::DELPHI, "search_kb")).grant(id(kind::NATIVE, "Bash")));
         assert!(matches!(decide(&carded, None), Decision::Card { .. }));
-        assert_eq!(fallback_plan(Some(api.clone()), carded.clone()).unwrap().hash(), api.hash());
-        assert!(fallback_plan(None, carded).is_none(), "with no API plan the launch builds its own, as before");
+        assert!(matches!(fallback_plan(Some(api.clone()), carded.clone(), strict.clone()), FallbackPlan::StrictOnly(p) if p.hash() == api.hash()));
+        // A resumed span has no API plan: the explicit strict plan (no connector binding) is launched, never the card-needing one.
+        let out = fallback_plan(None, carded.clone(), strict.clone());
+        assert!(matches!(&out, FallbackPlan::StrictOnly(p) if p.hash() == strict.hash() && p.hash() != carded.hash()));
+        assert_eq!(out.into_plan().hash(), strict.hash());
     }
 
     #[test]
@@ -1798,6 +1926,14 @@ mod tests {
         assert!(e4_ineligible("timer:timers", None) && e4_ineligible("delphi:timer", Some(Class::Timer)));
         assert!(e4_ineligible("delphi:anything", Some(Class::Delegation)) && e4_ineligible("write:worktree", Some(Class::WorktreeWrite)));
         assert!(!e4_ineligible("delphi:search_kb", Some(Class::Read)));
+        // Round 12: a write-class Delphi grant is not held on a restricted path either (`delphi:write_file` and the artifact writers).
+        let mut wf = Want::new("scout", Tier::L0).grant(id(kind::DELPHI, "search_kb")).grant(id(kind::DELPHI, "write_file")).grant(id(kind::DELPHI, "write_report")).grant(id(kind::DELPHI, "note"));
+        let einv = inv().with_engine_tools(["write_file", "write_report"]);
+        assert!(Plan::build(&einv, wf.clone()).grants().contains(&id(kind::DELPHI, "write_file")), "held off a restricted path");
+        wf.source_ceiling = Some(Tier::L0);
+        let held = Plan::build(&einv, wf).grants();
+        assert!(!held.contains(&id(kind::DELPHI, "write_file")) && !held.contains(&id(kind::DELPHI, "write_report")), "no write-class tool on a restricted path: {held:?}");
+        assert!(held.contains(&id(kind::DELPHI, "search_kb")), "a read tool is still held: {held:?}");
         w.pointer_ids = vec!["p1".into()];
         w.source_ceiling = None;
         assert!(!Plan::build(&inv(), w).grants().contains(&id(kind::TIMER, "timers")), "pointer handoffs are restricted too");
@@ -1824,6 +1960,108 @@ mod tests {
         }
         assert_eq!(claude_binding_mode(Some("2.1.399 (Claude Code)")), Some(BindMode::Identity), "an unlisted version is never exact-name");
         assert_eq!(claude_binding_mode(Some("garbage")), None);
+    }
+
+    /// Round 12 (P1-4): when the stored evidence for the version carries a `config.id`, a connector needs a non-empty pinned one (an empty or
+    /// missing pin withholds it); evidence with no `config.id` at all binds by name alone.
+    #[test]
+    fn spec_058_e3_s1_round12_exact_name_requires_a_non_empty_pin_when_the_evidence_has_a_config_id() {
+        let rec = |ver: &str, ident: Vec<(&str, &str)>| crate::inventory::SeatRecord {
+            endpoint_id: "a".into(),
+            harness: "claude".into(),
+            executable: Some("/x/claude".into()),
+            cli_version: Some(ver.into()),
+            tools: vec!["mcp__claude_ai_Slack__slack_search".into(), "mcp__claude_ai_Docs__docs_read".into()],
+            connector_identity: ident.into_iter().map(|(s, id)| (s.to_string(), BTreeMap::from([("config.id".to_string(), id.to_string())]))).collect(),
+            ..Default::default()
+        };
+        let names = |b: Vec<Binding>| b.into_iter().map(|b| b.tool).collect::<Vec<_>>();
+        let v351 = "2.1.351 (Claude Code)";
+        assert_eq!(names(claude_bindings_from(Some(v351), &[rec(v351, vec![("claude_ai_Slack", "mcpsrv_1"), ("claude_ai_Docs", "")])])), ["mcp__claude_ai_Slack__slack_search"], "an empty pin withholds the connector");
+        assert_eq!(names(claude_bindings_from(Some(v351), &[rec(v351, vec![("claude_ai_Slack", "mcpsrv_1")])])), ["mcp__claude_ai_Slack__slack_search"], "an unpinned connector is withheld");
+        let v348 = "2.1.348 (Claude Code)";
+        assert_eq!(names(claude_bindings_from(Some(v348), &[rec(v348, vec![])])).len(), 2, "no config.id in the evidence: bound by name alone");
+        assert_eq!(claude_binding_mode(Some(v351)), Some(BindMode::ExactName), "2.1.351 stays in exact-name mode");
+    }
+
+    /// §24.17 items 2 and 4: bad evidence at evaluation makes a 2.1.351 binding ineligible (missing, empty, malformed, ambiguous: no unpinned
+    /// fallback); 2.1.348, whose row documents no launch identifier, binds by name alone; the launch check refuses a status record for a
+    /// different connector, a different or missing identifier, and a duplicate report.
+    #[test]
+    fn spec_058_e3_s1_round12_the_launch_pin_policy_and_check_follow_the_table_row() {
+        let v351 = "2.1.351 (Claude Code)";
+        let tool = "mcp__claude_ai_Slack__slack_search";
+        let rec = |ident: Vec<(&str, Vec<(&str, &str)>)>| crate::inventory::SeatRecord {
+            endpoint_id: "a".into(),
+            harness: "claude".into(),
+            executable: Some("/x/claude".into()),
+            cli_version: Some(v351.into()),
+            tools: vec![tool.into()],
+            connector_identity: ident.into_iter().map(|(s, f)| (s.to_string(), f.into_iter().map(|(k, v)| (k.to_string(), v.to_string())).collect())).collect(),
+            ..Default::default()
+        };
+        let good = [("claude_ai_Slack", vec![("config.id", "mcpsrv_1")])];
+        let pinned = Binding { identity: BTreeMap::from([("config.id".to_string(), "mcpsrv_1".to_string())]), ..Binding::exact_name(tool) };
+        assert_eq!(claude_bindings_from(Some(v351), &[rec(good.to_vec())]), vec![pinned]);
+        for (why, ident) in [
+            ("missing", vec![]),
+            ("no config.id", vec![("claude_ai_Slack", vec![("other", "x")])]),
+            ("empty", vec![("claude_ai_Slack", vec![("config.id", "")])]),
+            ("malformed", vec![("claude_ai_Slack", vec![("config.id", "mcp srv\n1")])]),
+            ("ambiguous", vec![("claude_ai_Slack", vec![("config.id", "mcpsrv_1")]), ("claude.ai Slack", vec![("config.id", "mcpsrv_2")])]),
+        ] {
+            assert!(claude_bindings_from(Some(v351), &[rec(ident)]).is_empty(), "{why}: ineligible, no unpinned fallback");
+        }
+        assert_eq!(claude_bindings_from(Some("2.1.348 (Claude Code)"), &[crate::inventory::SeatRecord { cli_version: Some("2.1.348 (Claude Code)".into()), ..rec(vec![]) }]), vec![Binding::exact_name(tool)], "a row with no launch identifier binds by name");
+        // Launch: the bound identifier must be the one this process reported for that connector.
+        let planned = [Binding::with_identity(tool, &[("config.id", "mcpsrv_1")])];
+        let srv = |name: &str, id: Option<&str>| crate::harness::ReportedServer { name: name.into(), status: "connected".into(), source: Some("claudeai".into()), identity: id.map(|i| BTreeMap::from([("config.id".to_string(), i.to_string())])).unwrap_or_default(), tools: vec!["slack_search".into()] };
+        assert!(verify_launch(&planned, &[srv("claude.ai Slack", Some("mcpsrv_1"))]).refused.is_empty());
+        assert!(!verify_launch(&planned, &[srv("claude.ai Slack", Some("mcpsrv_2"))]).refused.is_empty(), "a different identifier");
+        assert!(!verify_launch(&planned, &[srv("claude.ai Slack", None)]).refused.is_empty(), "no identifier reported");
+        assert!(!verify_launch(&planned, &[srv("claude.ai Docs", Some("mcpsrv_1"))]).refused.is_empty(), "a status record for a different connector");
+        assert!(!verify_launch(&planned, &[srv("claude.ai Slack", Some("mcpsrv_1")), srv("claude_ai_Slack", Some("mcpsrv_1"))]).refused.is_empty(), "ambiguous report");
+        assert!(!verify_launch(&planned, &[]).refused.is_empty(), "no status at all");
+    }
+
+    /// §24.17 item 1: the executable's canonical path, content hash, version and row are in the plan hash, only with a binding; the launch
+    /// recheck refuses a changed path or content; a plan without a binding has nothing to drift from.
+    #[test]
+    fn spec_058_e3_s1_round12_the_executable_identity_is_in_the_plan_hash_and_drift_is_refused() {
+        use std::io::Write;
+        let d = tempfile::tempdir().unwrap();
+        let exe = d.path().join("claude");
+        std::fs::File::create(&exe).unwrap().write_all(b"#!/bin/sh\necho one\n").unwrap();
+        let link = d.path().join("link");
+        std::os::unix::fs::symlink(&exe, &link).unwrap();
+        let (path, hash) = exe_path_and_hash(link.to_str().unwrap()).unwrap();
+        assert_eq!(path, std::fs::canonicalize(&exe).unwrap().to_string_lossy(), "the canonical path, through a symlink");
+        let id1 = ExeIdentity { path: path.clone(), sha256: hash, version: "2.1.351 (Claude Code)".into(), row: "2.1.351".into() };
+        let want = |x: Option<ExeIdentity>, bound: bool| {
+            let mut w = Want::new("scout", Tier::L0).grant(id(kind::DELPHI, "search_kb"));
+            if bound {
+                w.bindings.push(Binding::exact_name("mcp__claude_ai_Slack__slack_search"));
+            }
+            w.exe = x;
+            Plan::build(&inv().with_claude_connector("mcp__claude_ai_Slack__slack_search"), w)
+        };
+        let p1 = want(Some(id1.clone()), true);
+        assert_eq!(p1.exe(), Some(&id1));
+        for other in [ExeIdentity { path: "/other/claude".into(), ..id1.clone() }, ExeIdentity { sha256: "0".repeat(64), ..id1.clone() }, ExeIdentity { version: "2.1.348 (Claude Code)".into(), row: "2.1.348".into(), ..id1.clone() }] {
+            assert_ne!(want(Some(other), true).hash(), p1.hash(), "every field of the executable identity moves the hash");
+        }
+        assert!(want(Some(id1.clone()), false).exe().is_none(), "no binding, no executable in the plan");
+        assert_eq!(exe_drift(&p1, link.to_str().unwrap()), None, "unchanged");
+        std::fs::write(&exe, b"#!/bin/sh\necho two\n").unwrap();
+        assert!(exe_drift(&p1, link.to_str().unwrap()).is_some_and(|w| w.contains("content")), "changed content is refused");
+        assert!(exe_drift(&p1, d.path().join("gone").to_str().unwrap()).is_some(), "an unresolvable executable is refused");
+        let other = d.path().join("claude2");
+        std::fs::copy(&exe, &other).unwrap();
+        let (_, h) = exe_path_and_hash(other.to_str().unwrap()).unwrap();
+        let p2 = want(Some(ExeIdentity { path, sha256: h, ..id1 }), true);
+        assert!(exe_drift(&p2, other.to_str().unwrap()).is_some_and(|w| w.contains("path")), "the same content at another path is refused");
+        assert_eq!(exe_row("2.1.351 (Claude Code)"), Some("2.1.351"));
+        assert_eq!(exe_row("2.1.399 (Claude Code)"), None, "an unlisted release has no row");
     }
 
     /// Round 6: the projection judges what the real carrier exposes. A cardless reader on Antigravity, Copilot or Codex is not refused for

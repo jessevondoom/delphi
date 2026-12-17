@@ -1019,7 +1019,7 @@ impl Engine {
             };
             let plan = match sc.plan.clone() {
                 Some(p) => p,
-                None => self.span_plan(sc).await.map_err(|e| EngineError::Invalid(e.to_string()))?,
+                None => Box::pin(self.span_plan(sc)).await.map_err(|e| EngineError::Invalid(e.to_string()))?,
             };
             let decision = decide(&plan, None);
             // §24.16 item 6: a cardless plan is cardless for this launch's carrier and mode only if every grant is a row for all four keys.
@@ -1035,6 +1035,18 @@ impl Engine {
                 }
             }
             let plan_hash = plan.hash();
+            // §24.17 item 1: the executable about to start must be the one the plan was evaluated against (canonical path and content hash).
+            // A mismatch refuses this launch before anything starts, without changing modes; the span's fresh plan and decision follow
+            // E3-1 item 5 (the same-seat retry evaluates again).
+            if cli == Cli::Claude {
+                let (p, prog) = (plan.clone(), program.clone());
+                if let Some(why) = tokio::task::spawn_blocking(move || crate::plan::exe_drift(&p, &prog)).await.ok().flatten() {
+                    sc.m.append(sc.ev("connector.executable_changed", json!({"seat": cli.program(), "endpoint_id": ep.id, "reason": why, "objective_sent": false}))).await?;
+                    let mut err = HarnessErr::retry(format!("the Claude executable is not the one this plan was evaluated against ({why}); nothing was started"));
+                    err.kind = FailKind::GateUnverified;
+                    return Ok(Err(err));
+                }
+            }
             let launch = match plan.launch(&plan_hash) {
                 Ok(l) => l,
                 Err(e) => return Ok(Err(HarnessErr::retry(e.to_string()))),
@@ -5295,12 +5307,55 @@ while read line; do case "$line" in *mcp_status*) id=$(echo "$line" | sed 's/.*"
         assert!(f.engine.claude_bindings(mode, Some("agy-sub")).await.is_empty());
         assert!(f.engine.connector_discovered.lock().unwrap().is_empty(), "an agy seat is never probed");
         let b = f.engine.claude_bindings(mode, Some("claude-sub")).await;
-        assert_eq!(f.engine.connector_discovered.lock().unwrap().len(), 1, "the Claude seat was discovered once");
+        assert!(f.engine.connector_discovered.lock().unwrap().is_empty(), "a successful discovery leaves no mark: the evidence is the cache");
+        assert!(f.engine.inventory.seats().iter().any(|r| !r.connector_identity.is_empty()), "the Claude seat was discovered");
         assert!(b.iter().all(|x| x.mode == crate::plan::BindMode::ExactName && x.identity.get("config.id").map(String::as_str) == Some("mcpsrv_1")), "{b:?}");
         assert!(!b.is_empty(), "the discovered connector is offered, with its verified id pinned as the launch precheck");
         let again = f.engine.claude_bindings(mode, Some("claude-sub")).await;
         assert_eq!(again, b, "stable, and no second discovery");
-        assert_eq!(f.engine.connector_discovered.lock().unwrap().len(), 1);
+        assert!(f.engine.connector_discovered.lock().unwrap().is_empty());
+    }
+
+    /// Round 12 (item 2): discovery is shared and retried. Two evaluations at once run one probe and both see the bindings; a discovery that
+    /// fails is not cached (it leaves a backoff, and no probe runs inside it); once the backoff has passed a later evaluation retries.
+    #[tokio::test]
+    async fn spec_058_e3_s1_round12_discovery_is_shared_in_flight_and_a_failure_is_retried_after_a_backoff() {
+        let d = tempfile::tempdir().unwrap();
+        let (count, ok) = (d.path().join("count"), d.path().join("ok"));
+        let body = format!(
+            r#"#--read-first-done--
+while read line; do case "$line" in *mcp_status*) echo x >> {count}; if [ -f {ok} ]; then id=$(echo "$line" | sed 's/.*"request_id":"\([^"]*\)".*/\1/'); echo '{{"type":"control_response","response":{{"subtype":"success","request_id":"'"$id"'","response":{{"mcpServers":[{{"name":"claude.ai Slack","status":"connected","source":"claudeai","config":{{"id":"mcpsrv_1"}},"tools":[{{"name":"slack_search"}}]}}]}}}}}}'; fi;; *) ;; esac; done"#,
+            count = count.display(),
+            ok = ok.display()
+        );
+        let probes = || std::fs::read_to_string(&count).map(|s| s.lines().count()).unwrap_or(0);
+        let (f, _s) = fixture_account(&body, |s| s.connector_settle = Duration::from_millis(600));
+        let mode = crate::plan::Mode::default();
+        // Failing: the CLI answers nothing. Concurrent evaluations share one probe, both get nothing, and a backoff is recorded.
+        let (a, b) = tokio::join!(f.engine.claude_bindings(mode, Some("claude-sub")), f.engine.claude_bindings(mode, Some("claude-sub")));
+        assert!(a == b, "concurrent evaluations see the same bindings");
+        assert!(a.iter().all(|x| x.identity.is_empty()), "no identity was discovered: the by-name bindings carry no pin");
+        assert_eq!(probes(), 1, "one probe for two concurrent evaluations");
+        let key = f.engine.connector_discovered.lock().unwrap().keys().next().cloned().expect("a backoff is recorded");
+        assert!(matches!(f.engine.connector_discovered.lock().unwrap().get(&key), Some(crate::engine::Discovery::Backoff { delay, .. }) if *delay == Duration::from_secs(30)));
+        assert!(f.engine.claude_bindings(mode, Some("claude-sub")).await.iter().all(|x| x.identity.is_empty()));
+        assert_eq!(probes(), 1, "no probe inside the backoff");
+        // The backoff passes and the CLI now answers: the retry succeeds, the mark is cleared, and a concurrent pair shares that probe.
+        std::fs::write(&ok, "1").unwrap();
+        f.engine.connector_discovered.lock().unwrap().insert(key, crate::engine::Discovery::Backoff { until: std::time::Instant::now() - Duration::from_secs(1), delay: Duration::from_secs(30) });
+        let (a, b) = tokio::join!(f.engine.claude_bindings(mode, Some("claude-sub")), f.engine.claude_bindings(mode, Some("claude-sub")));
+        assert!(!a.is_empty() && a == b && a.iter().all(|x| x.identity.get("config.id").map(String::as_str) == Some("mcpsrv_1")), "both concurrent evaluations see the same pinned bindings: {a:?} {b:?}");
+        assert_eq!(probes(), 2, "one retry probe");
+        assert!(f.engine.connector_discovered.lock().unwrap().is_empty(), "only successful evidence is cached, and it clears the mark");
+    }
+
+    #[test]
+    fn spec_058_e3_s1_round12_the_discovery_backoff_doubles_to_ten_minutes() {
+        let s = |n| Duration::from_secs(n);
+        assert_eq!(crate::plan::discovery_delay(None), s(30));
+        assert_eq!(crate::plan::discovery_delay(Some(s(30))), s(60));
+        assert_eq!(crate::plan::discovery_delay(Some(s(300))), s(600));
+        assert_eq!(crate::plan::discovery_delay(Some(s(600))), s(600));
     }
 
     /// Round 11: the API is exhausted and the span falls back to the Claude seat; returns the fixture after the span ran as `role`.
@@ -5313,10 +5368,33 @@ while read line; do case "$line" in *mcp_status*) id=$(echo "$line" | sed 's/.*"
         crate::testkit::ratify_spec(&f);
         use_harness_text(&f, "[\"direct\", \"claude-sub\"]", "[\"direct\", \"claude-sub\"]", "[harness.claude]\nnative_tools = []\n");
         f.engine.inventory.record(crate::inventory::SeatRecord { endpoint_id: "claude-sub".into(), harness: "claude".into(), model: "m".into(), tools: vec!["mcp__claude_ai_Slack__slack_search".into()], mcp_servers: vec![("claude_ai_Slack".into(), "connected".into())], bridge: true, seen_unix: 1, executable: Some(prog.clone()), cli_version: Some("2.1.348 (Claude Code)".into()), ..Default::default() });
+        if role.starts_with("bundle:") {
+            // A real bundle agent of the red-team that lists only read tools: its plan holds none of the grants main cards.
+            crate::bundle_load::tests::add_bundle(&f.engine.ws, "acme", "plat", 10, "2026-10-01", &[("bundle.toml", "[bundle]\nschema = 1\n\n[agents.reviewer]\nrole = \"red-team\"\n"), ("agents/reviewer.md", "---\nname: reviewer\ndescription: Reads and reports.\ntools: Read, Grep\n---\nReview the change.\n")]);
+        }
         let out = f.engine.run_task(&f.m, role, "Find the vendor's changelog").await;
         assert!(out.is_ok(), "{out:?}");
         assert!(!events_of(&f, "harness.fallback").is_empty(), "the API was exhausted and the harness took the span");
         f
+    }
+
+    /// Round 11, branch 1 (end to end): a bundle agent with only read tools has a re-evaluated plan that needs no card, so the fallback launches
+    /// it with its connector bindings and the gate; the CLI never proves the hook, so the same seat is retried once under strict MCP.
+    #[tokio::test]
+    async fn spec_058_e3_s1_round11_a_cardless_plan_on_the_api_fallback_launches_with_the_gate_and_the_strict_retry() {
+        let f = api_fallback_run("bundle:plat/reviewer").await;
+        let plans = events_of(&f, "span.plan");
+        let dbg = format!("{:?}", plans.iter().map(|e| (e.payload["decision"].clone(), e.payload["connector_bindings"].clone())).collect::<Vec<_>>());
+        assert_eq!(plans.len(), 2, "the launch plan, then the strict retry's: {dbg}");
+        assert_eq!(plans[0].payload["decision"], json!("no_card"), "{dbg}");
+        assert!(!plans[0].payload["connector_bindings"].as_array().unwrap().is_empty(), "the re-evaluated plan names the account's connector: {dbg}");
+        assert_eq!(events_of(&f, "connector.hook_unverified").len(), 1, "the gate was installed and not proven");
+        let retries = events_of(&f, "harness.retry");
+        assert_eq!(retries.len(), 1, "one same-seat retry");
+        assert_eq!(retries[0].payload["via"], json!("api_fallback"));
+        assert_ne!(plans[0].payload["plan_hash"], plans[1].payload["plan_hash"], "a new plan, a new hash");
+        assert!(plans[1].payload["connector_bindings"].as_array().unwrap().is_empty(), "the retry is strict MCP");
+        assert!(events_of(&f, "harness.started").iter().all(|e| e.payload["endpoint_id"] == json!("claude-sub")), "the same seat, no escalation");
     }
 
     /// Round 11, branch 2: the re-evaluated plan would need a new card (the architect's plan is carded), so none is raised: the API plan's own
