@@ -157,23 +157,23 @@ const NEGATIONS: &[&str] = &[
 ];
 const AUDIT_SECURITY: &[&str] = &["security", "secure", "vulnerab", "exploit", "attack", "threat"];
 
-/// Whether the task holds any markup the plain-text matcher cannot read safely (§12.5 item 2b, as narrowed in review): a quotation
-/// mark of any kind or a backtick; a `'` or `’` that is not an apostrophe between two letters or digits; a quoted (`>`) or indented
-/// (4 spaces or a tab) line; a `~~~` fence; or an HTML `<code`, `<pre` or `<kbd` tag. Then the promotions this slice adds give
-/// nothing. Fail closed: the matcher reads plain text only.
+/// Whether the task is anything but plain text (§12.5 item 2b, as narrowed in review). An allowlist, so no new character class slips
+/// through: only letters (not the spacing modifier letters U+02B0 to U+02FF), digits, spaces, newlines, `. , ; : ! ? - ( ) /` and a
+/// `'` or `’` strictly between two letters are plain, and no line may begin with whitespace. Anything else is markup, and the
+/// promotions this slice adds give nothing. Fail closed.
 pub fn has_markup(task: &str) -> bool {
-    let lower = task.to_lowercase().replace(['\u{2019}', '\u{2018}'], "'");
-    let c: Vec<char> = lower.chars().collect();
-    if c.iter().any(|x| matches!(x, '"' | '\u{201c}' | '\u{201d}' | '\u{201e}' | '\u{ab}' | '\u{bb}' | '\u{2039}' | '\u{203a}' | '`')) {
-        return true;
+    let c: Vec<char> = task.chars().collect();
+    let letter = |x: char| x.is_alphabetic() && !('\u{2b0}'..='\u{2ff}').contains(&x);
+    for (j, &x) in c.iter().enumerate() {
+        let ok = letter(x)
+            || x.is_numeric()
+            || matches!(x, ' ' | '\n' | '.' | ',' | ';' | ':' | '!' | '?' | '-' | '(' | ')' | '/')
+            || matches!(x, '\'' | '\u{2019}') && j > 0 && letter(c[j - 1]) && c.get(j + 1).is_some_and(|n| letter(*n));
+        if !ok {
+            return true;
+        }
     }
-    if (0..c.len()).any(|j| c[j] == '\'' && !(j > 0 && c[j - 1].is_alphanumeric() && c.get(j + 1).is_some_and(|n| n.is_alphanumeric()))) {
-        return true;
-    }
-    if lower.contains("~~~") || lower.contains("<code") || lower.contains("<pre") || lower.contains("<kbd") {
-        return true;
-    }
-    lower.lines().any(|l| l.trim_start_matches(' ').starts_with('>') || l.starts_with('\t') || l.starts_with("    "))
+    task.split('\n').any(|l| l.starts_with(char::is_whitespace))
 }
 
 /// Whether a negation or deferral word appears anywhere in the task. Words are split on every character that is not a letter or a
@@ -1022,6 +1022,14 @@ pub(crate) mod tests {
         "Explain <code>x</code>\nsummarize this",
         "Explain <PRE>\nsummarize this",
         "Explain <kbd>x</kbd> and summarize this",
+        "Explain 「Read the note; then summarize it」",
+        "Explain:\n \tsummarize this",
+        "Explain:\n\t summarize this",
+        "Explain the donʼt rule and summarize this",
+        "Summarize the reviewer\u{2bc}s notes",
+        "Summarize this but donʼt send it",
+        "Summarize this\ttoo",
+        "Summarize this\r\nthread",
     ];
 
     /// Negation or deferral anywhere in the task, however it is joined, forbids a duty promotion.
