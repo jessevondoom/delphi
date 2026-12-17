@@ -64,7 +64,7 @@ impl Fixture {
     fn read(&self, sid: &str, at_ms: i64) -> Result<SpendView, SpendError> {
         read_copilot_spend(&self.db, sid, None, at_ms, SpendConfig::default())
     }
-    fn listing(&self) -> Vec<(String, u64, Option<std::time::SystemTime>, Vec<u8>)> {
+    fn listing(&self) -> Snap {
         snapshot(self.db.parent().unwrap())
     }
 }
@@ -86,7 +86,7 @@ fn sums_per_unit_worker_and_model() {
     assert_eq!(v.freshness, Freshness::Live);
     assert_eq!(v.units.as_ref().unwrap().rows_total, Some(1.5), "only initiator = user rows are premium requests");
     assert_eq!(v.aic.as_ref().unwrap().rows_total, Some(4.0));
-    assert_eq!(v.tokens.unwrap(), Tokens { input: 40, output: 80, cache_read: 120, cache_write: 160, reasoning: 20 });
+    assert_eq!(v.tokens.unwrap(), Tokens { input: Some(40), output: Some(80), cache_read: Some(120), cache_write: Some(160), reasoning: Some(20) });
     let w = v.by_worker.clone().unwrap();
     let main = w.iter().find(|g| g.key == "main").unwrap();
     let w1 = w.iter().find(|g| g.key == "w1").unwrap();
@@ -117,6 +117,37 @@ fn null_is_not_zero() {
     let none = f.read("nobody", plus(1)).unwrap();
     assert_eq!(none.freshness, Freshness::Missing);
     assert!(none.units.is_none() && none.aic.is_none() && none.tokens.is_none() && none.note.is_some());
+}
+
+#[test]
+fn null_tokens_are_unknown_not_zero_at_every_level() {
+    // AC-S2 (tokens): a NULL count makes that field null in the session, the worker and the model; an observed 0 stays 0.
+    let f = fixture();
+    f.row("s1", None, "user", "m-a", Some(1.0), Some(1), T0);
+    let w = f.w.as_ref().unwrap();
+    w.execute(
+        "INSERT INTO assistant_usage_events (session_id, agent_id, initiator, model, request_multiplier, total_nano_aiu, input_tokens, output_tokens, \
+         cache_read_tokens, cache_write_tokens, reasoning_tokens, created_at) VALUES ('s1','w','user','m-b',1.0,1,NULL,0,NULL,0,0,?1)",
+        rusqlite::params![T0],
+    )
+    .unwrap();
+    let v = f.read("s1", plus(1)).unwrap();
+    let t = v.tokens.unwrap();
+    assert_eq!((t.input, t.cache_read), (None, None), "unknown, never 0");
+    assert_eq!((t.output, t.cache_write, t.reasoning), (Some(20), Some(40), Some(5)), "known fields stay known");
+    let gaps = v.token_gaps.unwrap();
+    assert_eq!((gaps.input, gaps.cache_read, gaps.output), (1, 1, 0));
+    let by_w = v.by_worker.unwrap();
+    let main = by_w.iter().find(|g| g.key == "main").unwrap();
+    let wk = by_w.iter().find(|g| g.key == "w").unwrap();
+    assert_eq!(main.tokens.input, Some(10), "a complete group keeps its figure");
+    assert_eq!((wk.tokens.input, wk.tokens.output, wk.tokens.reasoning), (None, Some(0), Some(0)), "null is unknown; an observed 0 is 0");
+    assert_eq!((wk.incomplete_rows.tokens, wk.incomplete_rows.token_fields.input), (1, 1));
+    let by_m = v.by_model.unwrap();
+    assert_eq!(by_m.iter().find(|g| g.key == "m-a").unwrap().tokens.input, Some(10));
+    assert_eq!(by_m.iter().find(|g| g.key == "m-b").unwrap().tokens.input, None);
+    let json = serde_json::to_value(wk).unwrap();
+    assert!(json["tokens"]["input"].is_null() && json["tokens"]["output"] == 0);
 }
 
 #[test]
@@ -171,23 +202,39 @@ fn a_commit_to_the_wal_is_visible_at_once() {
 
 #[test]
 fn nothing_is_written_or_created() {
-    // AC-S8
+    // AC-S8: the source files' bytes, mode bits and mtimes are unchanged and no file is created, with a live writer beside them.
     let f = fixture();
     f.row("s1", None, "user", "m", Some(1.0), Some(1), T0);
-    let f = f.cold();
     let before = f.listing();
-    f.read("s1", plus(1)).unwrap();
-    assert!(f.listing() == before, "database, -wal, -shm and the folder are identical after a read");
-    // A missing sidecar is refused and nothing is created.
+    assert!(before.iter().any(|e| e.0.ends_with("-wal")) && before.iter().any(|e| e.0.ends_with("-shm")), "the fixture has both sidecars");
+    assert_eq!(f.read("s1", plus(1)).unwrap().units.unwrap().rows_total, Some(1.0));
+    assert!(f.listing() == before, "database, -wal, -shm (bytes, mode, mtime) and the folder are identical after a read");
+    // A missing `-shm` is nothing to refuse: it is never read.
     std::fs::remove_file(sidecar(&f.db, "-shm")).unwrap();
     let before = f.listing();
-    assert_eq!(f.read("s1", plus(1)).unwrap_err(), SpendError::Unreadable);
-    assert!(f.listing() == before);
-    // A read-only connection cannot write.
-    let ro = open_ro(&std::fs::canonicalize(&f.db).unwrap(), Instant::now() + Duration::from_secs(1));
-    if let Ok(c) = ro {
-        assert!(c.execute("CREATE TABLE x(y)", []).is_err());
-    }
+    assert!(f.read("s1", plus(1)).is_ok());
+    assert!(f.listing() == before, "no `-shm` is created");
+}
+
+#[test]
+fn an_empty_wal_keeps_its_mode_and_no_sidecar_is_created() {
+    // AC-S8, AC-S23: SQLite re-modes an empty `-wal` and creates a missing one when it opens the file; the reader never does.
+    use std::os::unix::fs::PermissionsExt;
+    let mut f = fixture();
+    f.row("s1", None, "user", "m", Some(1.0), Some(1), T0);
+    f.w = None; // the last connection checkpoints and removes the sidecars
+    let wal = sidecar(&f.db, "-wal");
+    let _ = std::fs::remove_file(&wal);
+    let _ = std::fs::remove_file(sidecar(&f.db, "-shm"));
+    let before = f.listing();
+    assert_eq!(f.read("s1", plus(1)).unwrap().units.unwrap().rows_total, Some(1.0));
+    assert!(f.listing() == before, "no -wal and no -shm appear");
+    std::fs::write(&wal, b"").unwrap();
+    std::fs::set_permissions(&wal, std::fs::Permissions::from_mode(0o600)).unwrap();
+    let before = f.listing();
+    assert_eq!(f.read("s1", plus(1)).unwrap().units.unwrap().rows_total, Some(1.0));
+    assert!(f.listing() == before, "the empty -wal keeps its bytes, mode and mtime");
+    assert_eq!(std::fs::metadata(&wal).unwrap().permissions().mode() & 0o777, 0o600);
 }
 
 #[test]
@@ -212,37 +259,99 @@ fn a_sidecar_removed_after_the_preflight_creates_nothing() {
             *after2.lock().unwrap() = snapshot(&dir);
         });
         let r = read_with_hooks(&f.db, "s1", None, plus(1), SpendConfig::default(), Hooks { after_preflight: Some(hook), ..Default::default() });
-        assert!(r.is_err(), "wal removed: {rm_wal}, shm removed: {rm_shm}");
-        assert!(matches!(r, Err(SpendError::Unreadable) | Err(SpendError::StoreUntrusted)), "{r:?}");
-        // When a `-wal` vanishes inside the window, SQLite itself may leave an empty one at the open: a limit of the engine, and the
-        // read is refused and discarded. With only the `-shm` gone, nothing is recreated.
-        let shm_back = sidecar(&f.db, "-shm").exists() && rm_shm;
-        assert!(!shm_back, "nothing is recreated");
-        if !rm_wal {
-            assert!(*after.lock().unwrap() == f.listing(), "the folder is as the hook left it");
+        if rm_wal {
+            assert_eq!(r.unwrap_err(), SpendError::StoreUntrusted, "the `-wal` the preflight saw is gone: changed under us");
+        } else {
+            assert!(r.is_ok(), "the `-shm` is never read, so its removal changes nothing: {r:?}");
         }
+        assert!(*after.lock().unwrap() == f.listing(), "nothing is created or changed beside the source, whatever was removed");
     }
 }
 
 #[test]
 fn a_sidecar_swapped_for_a_symlink_is_refused_and_the_planted_file_is_untouched() {
-    // AC-S23 (fourth run)
+    // AC-S23 (fourth run): the `-wal` is swapped for a symlink to a planted file after the preflight.
     let f = fixture();
     f.row("s1", None, "user", "m", Some(1.0), Some(1), T0);
     let f = f.cold();
     let planted = f.db.parent().unwrap().join("planted");
     std::fs::write(&planted, b"planted").unwrap();
-    let shm = sidecar(&f.db, "-shm");
+    let wal = sidecar(&f.db, "-wal");
     let hook = Box::new({
-        let (shm, planted) = (shm.clone(), planted.clone());
+        let (wal, planted) = (wal.clone(), planted.clone());
         move || {
-            std::fs::remove_file(&shm).unwrap();
-            std::os::unix::fs::symlink(&planted, &shm).unwrap();
+            std::fs::remove_file(&wal).unwrap();
+            std::os::unix::fs::symlink(&planted, &wal).unwrap();
         }
     });
     let r = read_with_hooks(&f.db, "s1", None, plus(1), SpendConfig::default(), Hooks { after_preflight: Some(hook), ..Default::default() });
     assert!(matches!(r, Err(SpendError::Unreadable) | Err(SpendError::StoreUntrusted)), "{r:?}");
     assert_eq!(std::fs::read(&planted).unwrap(), b"planted");
+}
+
+#[test]
+fn a_file_that_changes_during_the_copy_is_copied_once_more_then_refused() {
+    // The copy is one moment or it is not used: a changed size or mtime means one retry, and a second change is `unreadable`.
+    let mut calls = 0;
+    assert_eq!(stable_after_one_retry(|| { calls += 1; Ok(calls == 2) }), Ok(()), "changed once: the second copy is used");
+    assert_eq!(calls, 2);
+    let mut calls = 0;
+    assert_eq!(stable_after_one_retry(|| { calls += 1; Ok(false) }), Err(SpendError::Unreadable), "changed twice: refused");
+    assert_eq!(calls, 2, "exactly one retry");
+    let mut calls = 0;
+    assert_eq!(stable_after_one_retry(|| { calls += 1; Ok(true) }), Ok(()));
+    assert_eq!(calls, 1);
+    // The copy compares what it saw: size and mtime (and identity) before and after.
+    let a = Seen { dev: 1, ino: 2, len: 3, mtime: (4, 5) };
+    assert!(a != Seen { mtime: (4, 6), ..a } && a != Seen { len: 4, ..a });
+    // And it is bounded.
+    let f = fixture();
+    f.row("s1", None, "user", "m", Some(1.0), Some(1), T0);
+    let pre = preflight(&f.db).unwrap();
+    let cancel = AtomicBool::new(false);
+    let dst = f.db.parent().unwrap().join("copy.bin");
+    let far = Instant::now() + Duration::from_secs(5);
+    assert_eq!(copy_file(&pre.canonical, &dst, MAX_DB_BYTES, true, &cancel, far), Ok(true), "an idle file is copied whole and stable");
+    let _ = std::fs::remove_file(&dst);
+    assert_eq!(copy_file(&pre.canonical, &dst, 16, true, &cancel, far), Err(SpendError::Unreadable), "a file over the bound is refused");
+}
+
+#[test]
+fn after_the_deadline_the_worker_never_copies_opens_or_queries() {
+    // §10.6.2b: the `after_preflight` hook is held past the deadline and then released; the cancel flag stops the worker at its next check.
+    let f = fixture();
+    f.row("s1", None, "user", "m", Some(1.0), Some(1), T0);
+    let (release, held) = std::sync::mpsc::channel::<()>();
+    let held = Mutex::new(held);
+    let trace = Arc::new(Mutex::new(Vec::new()));
+    let hooks = Hooks {
+        after_preflight: Some(Box::new(move || {
+            let _ = held.lock().unwrap().recv();
+        })),
+        trace: Some(Arc::clone(&trace)),
+        ..Default::default()
+    };
+    let cfg = SpendConfig { deadline_ms: 50, ..SpendConfig::default() };
+    let r = read_with_hooks(&f.db, "s1", None, plus(1), cfg, hooks);
+    assert_eq!(r.unwrap_err(), SpendError::Deadline);
+    release.send(()).unwrap();
+    let end = Instant::now() + Duration::from_secs(5);
+    while !trace.lock().unwrap().contains(&"done") && Instant::now() < end {
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    let seen = trace.lock().unwrap().clone();
+    assert!(seen.contains(&"done"), "the worker finished: {seen:?}");
+    assert!(!seen.iter().any(|s| ["copy", "open", "query"].contains(s)), "no copy, open or query after the deadline: {seen:?}");
+}
+
+#[test]
+fn a_normal_read_reaches_each_stage() {
+    let f = fixture();
+    f.row("s1", None, "user", "m", Some(1.0), Some(1), T0);
+    let trace = Arc::new(Mutex::new(Vec::new()));
+    let r = read_with_hooks(&f.db, "s1", None, plus(1), SpendConfig::default(), Hooks { trace: Some(Arc::clone(&trace)), ..Default::default() });
+    assert!(r.is_ok());
+    assert_eq!(*trace.lock().unwrap(), vec!["copy", "open", "query", "done"]);
 }
 
 #[test]
@@ -356,7 +465,7 @@ fn errors_and_output_carry_only_fixed_text_and_allowlisted_fields() {
         assert!(!json.contains(bait), "{bait}");
     }
     assert!(v.by_model.unwrap()[0].key.chars().count() == ID_CAP);
-    let allowed = ["host", "schema", "source", "session_id", "read_at", "as_of", "lag_secs", "freshness", "evidence", "cutoff", "units", "aic", "tokens", "by_worker", "by_model", "note"];
+    let allowed = ["host", "schema", "source", "session_id", "read_at", "as_of", "lag_secs", "freshness", "evidence", "cutoff", "units", "aic", "tokens", "token_gaps", "by_worker", "by_model", "note"];
     let obj: serde_json::Value = serde_json::from_str(&json).unwrap();
     for k in obj.as_object().unwrap().keys() {
         assert!(allowed.contains(&k.as_str()), "{k}");
@@ -373,14 +482,17 @@ fn errors_and_output_carry_only_fixed_text_and_allowlisted_fields() {
 }
 
 #[test]
-fn no_code_path_opens_the_store_other_than_read_only_with_readonly_shm() {
-    // AC-S6, AC-S8: a source-level check that the one open is the guarded one.
+fn the_host_store_is_never_opened_with_sqlite() {
+    // AC-S6, AC-S8: a source-level check. SQLite opens only the private copy and the self-test's own fixture; the host's path never
+    // reaches `rusqlite`, which is how a WAL's `-wal` could be created or re-moded.
     let src = include_str!("spend.rs");
     let code = src.split("#[cfg(test)]").next().unwrap();
-    let opens = code.matches("Connection::open").count();
-    assert_eq!(opens, 2, "the guarded open and the self-test's own writer, nothing else");
-    assert!(code.contains("mode=ro&readonly_shm=1"));
-    assert!(!code.replace("`immutable=1`", "").contains("immutable"), "no code path says immutable");
+    assert_eq!(code.matches("Connection::open").count(), 2, "the copy's open and the self-test's own writer, nothing else");
+    assert!(code.contains("fn open_copy(db: &Path"), "the one open of host data takes the copy's path");
+    assert_eq!(code.matches("open_copy(&").count(), 2, "called with the private copy's path, in the read and in the self-test");
+    for banned in ["immutable", "mode=ro", "readonly_shm", "SQLITE_OPEN_URI"] {
+        assert!(!code.replace("`immutable`", "").replace("`-wal`", "").contains(banned) || code.lines().filter(|l| l.contains(banned)).all(|l| l.trim_start().starts_with("//")), "{banned}");
+    }
 }
 
 #[test]
