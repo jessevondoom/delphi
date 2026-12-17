@@ -420,6 +420,11 @@ pub(crate) fn acl_grants_write(fd: &std::os::fd::OwnedFd) -> bool {
     pinned::acl_grants_write(fd)
 }
 
+/// Whether an extended ACL on the open file lets another user read it (macOS; elsewhere false). Used for the delivery manifest.
+pub(crate) fn acl_grants_read(fd: &std::os::fd::OwnedFd) -> bool {
+    pinned::acl_grants_read(fd)
+}
+
 /// Directory-relative file operations under a host root, never following a symlink (spec 074 §12.3 item 1): the directory a file is
 /// in is opened once, component by component with `O_NOFOLLOW`, and the read, the temporary file and the rename all go through it.
 mod pinned {
@@ -445,6 +450,18 @@ mod pinned {
     /// Elsewhere a POSIX ACL's mask shows in the group bits, which the mode check already reads.
     #[cfg(target_os = "macos")]
     pub(super) fn acl_grants_write(fd: &OwnedFd) -> bool {
+        // WRITE_DATA, DELETE, APPEND_DATA, DELETE_CHILD, WRITE_ATTRIBUTES, WRITE_EXTATTRIBUTES, WRITE_SECURITY, CHANGE_OWNER.
+        acl_allows(fd, &[1 << 2, 1 << 4, 1 << 5, 1 << 6, 1 << 8, 1 << 10, 1 << 12, 1 << 13])
+    }
+
+    /// macOS: an extended ACL that lets another user read the file (READ_DATA, or the folder listing, which shares the bit).
+    #[cfg(target_os = "macos")]
+    pub(super) fn acl_grants_read(fd: &OwnedFd) -> bool {
+        acl_allows(fd, &[1 << 1])
+    }
+
+    #[cfg(target_os = "macos")]
+    fn acl_allows(fd: &OwnedFd, perms: &[libc::c_int]) -> bool {
         use std::ffi::c_void;
         unsafe extern "C" {
             fn acl_get_fd_np(fd: libc::c_int, ty: libc::c_int) -> *mut c_void;
@@ -456,8 +473,6 @@ mod pinned {
         }
         const ACL_TYPE_EXTENDED: libc::c_int = 0x100;
         const ACL_EXTENDED_ALLOW: libc::c_int = 1;
-        // WRITE_DATA, DELETE, APPEND_DATA, DELETE_CHILD, WRITE_ATTRIBUTES, WRITE_EXTATTRIBUTES, WRITE_SECURITY, CHANGE_OWNER.
-        const WRITES: [libc::c_int; 8] = [1 << 2, 1 << 4, 1 << 5, 1 << 6, 1 << 8, 1 << 10, 1 << 12, 1 << 13];
         // SAFETY: the ACL returned is freed once below; entries and permsets point into it and are not used after.
         unsafe {
             let acl = acl_get_fd_np(fd.as_raw_fd(), ACL_TYPE_EXTENDED);
@@ -480,7 +495,7 @@ mod pinned {
                     grants = true;
                     break;
                 }
-                if tag == ACL_EXTENDED_ALLOW && WRITES.iter().any(|&p| acl_get_perm_np(set, p) != 0) {
+                if tag == ACL_EXTENDED_ALLOW && perms.iter().any(|&p| acl_get_perm_np(set, p) != 0) {
                     grants = true;
                     break;
                 }
@@ -492,6 +507,11 @@ mod pinned {
 
     #[cfg(not(target_os = "macos"))]
     pub(super) fn acl_grants_write(_fd: &OwnedFd) -> bool {
+        false
+    }
+
+    #[cfg(not(target_os = "macos"))]
+    pub(super) fn acl_grants_read(_fd: &OwnedFd) -> bool {
         false
     }
 

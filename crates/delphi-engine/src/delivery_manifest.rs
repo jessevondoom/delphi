@@ -57,12 +57,39 @@ pub struct Payload {
 #[serde(deny_unknown_fields)]
 pub struct Manifest {
     pub host: String,
+    /// The root's real path as text. When the path is not valid UTF-8 this is only a lossy display form and `root_b64` holds the
+    /// exact bytes; use [`Manifest::root_path`] to compare.
     pub root: String,
+    /// The root's exact bytes (standard base64), present only when the path is not valid UTF-8.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub root_b64: Option<String>,
     pub root_dev: u64,
     pub root_ino: u64,
     pub source: Source,
     pub files: Vec<Payload>,
     pub state: String,
+}
+
+impl Manifest {
+    /// The root exactly as recorded: the exact bytes when stored, else the text. `None` when the bytes field is not valid base64.
+    pub fn root_path(&self) -> Option<PathBuf> {
+        use base64::Engine as _;
+        use std::os::unix::ffi::OsStringExt;
+        match &self.root_b64 {
+            Some(b) => base64::engine::general_purpose::STANDARD.decode(b).ok().map(|v| PathBuf::from(std::ffi::OsString::from_vec(v))),
+            None => Some(PathBuf::from(&self.root)),
+        }
+    }
+}
+
+/// The (text, exact-bytes) forms of a root: the bytes are stored only when the text does not round-trip.
+fn root_forms(real: &Path) -> (String, Option<String>) {
+    use base64::Engine as _;
+    use std::os::unix::ffi::OsStrExt;
+    match real.to_str() {
+        Some(s) => (s.to_string(), None),
+        None => (real.to_string_lossy().into_owned(), Some(base64::engine::general_purpose::STANDARD.encode(real.as_os_str().as_bytes()))),
+    }
 }
 
 /// A file to deliver: its relative path, content and mode.
@@ -122,7 +149,7 @@ fn bad(msg: impl Into<String>) -> std::io::Error {
 /// The folder (relative to the data directory) and file of the manifest of `host` for `root`: one folder per host and root.
 fn manifest_rel(host: &str, root: &Path) -> PathBuf {
     let host: String = host.chars().map(|c| if c.is_ascii_alphanumeric() || c == '-' { c } else { '_' }).collect();
-    let key = sha256(root.to_string_lossy().as_bytes());
+    let key = sha256(std::os::unix::ffi::OsStrExt::as_bytes(root.as_os_str()));
     Path::new("delivery").join(format!("{host}-{}", &key[..16])).join(FILE)
 }
 
@@ -189,7 +216,7 @@ fn check_dir(dir: &OwnedFd) -> std::io::Result<()> {
 }
 
 /// The same rule for the manifest file itself (the reader checks it, and the writer checks the staged file before the rename):
-/// a regular file, ours, owner-only, and with no access list that lets another user write it.
+/// a regular file, ours, owner-only, and with no access list that lets another user write or read it.
 fn check_file(fd: &OwnedFd) -> std::io::Result<()> {
     let md = meta(fd)?;
     if !md.is_file() {
@@ -203,6 +230,9 @@ fn check_file(fd: &OwnedFd) -> std::io::Result<()> {
     }
     if crate::host_install::acl_grants_write(fd) {
         return Err(bad("the delivery manifest has an access list that lets another user write it"));
+    }
+    if crate::host_install::acl_grants_read(fd) {
+        return Err(bad("the delivery manifest has an access list that lets another user read it"));
     }
     Ok(())
 }
@@ -283,6 +313,10 @@ fn stage_and_rename(dir: &OwnedFd, leaf: &std::ffi::OsStr, bytes: &[u8], mode: u
     };
     let mut f = std::fs::File::from(fd);
     let done = (|| {
+        // right after creation, before any byte is written: an access list inherited from the folder must not expose the temp copy
+        if check {
+            check_file(&OwnedFd::from(f.try_clone()?))?;
+        }
         f.write_all(bytes)?;
         f.set_permissions(std::fs::Permissions::from_mode(mode & 0o777))?;
         f.sync_all()?;
@@ -386,9 +420,11 @@ fn deliver_with(data_dir: &Path, host: &str, root: &Path, source: Source, items:
             return Err(bad(format!("{} did not read back as written; no manifest was published", p.path)).into());
         }
     }
+    let (root_text, root_b64) = root_forms(&real);
     let m = Manifest {
         host: host.to_string(),
-        root: real.to_string_lossy().into_owned(),
+        root: root_text,
+        root_b64,
         root_dev: rm.dev(),
         root_ino: rm.ino(),
         source,
@@ -448,7 +484,7 @@ pub fn authority(data_dir: &Path, host: &str, root: &Path) -> Option<Manifest> {
     let folder = walk(&data_fd, rel.parent()?, false, true).ok()?;
     let m = read_in(&folder, rel.file_name()?).ok()?;
     let md = meta(&open_dir(&real).ok()?).ok()?;
-    (m.host == host && Path::new(&m.root) == real && m.root_dev == md.dev() && m.root_ino == md.ino()).then_some(m)
+    (m.host == host && m.root_path().as_deref() == Some(real.as_path()) && m.root_dev == md.dev() && m.root_ino == md.ino()).then_some(m)
 }
 
 /// The relative paths under `root` that `old` may remove: regular files (never links, no parent a link) whose sha256 still
@@ -654,6 +690,62 @@ mod tests {
         no_acl(&path);
         assert!(check_file(&OwnedFd::from(std::fs::File::open(&path).unwrap())).is_ok());
         assert_eq!(authority(data.path(), "h", root.path()).unwrap(), m);
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn an_access_list_that_lets_another_user_read_the_manifest_is_refused_even_on_the_staged_copy() {
+        // the manifest file itself
+        let (data, root) = dirs();
+        let m = deliver(data.path(), "h", root.path(), src(), &[item("a", b"1")]).unwrap();
+        let path = manifest_path(data.path(), "h", Path::new(&m.root));
+        acl(&path, "everyone allow read");
+        assert!(read(&path).is_err());
+        assert!(authority(data.path(), "h", root.path()).is_none());
+        assert!(check_file(&OwnedFd::from(std::fs::File::open(&path).unwrap())).is_err());
+        no_acl(&path);
+        assert_eq!(authority(data.path(), "h", root.path()).unwrap(), m);
+        // a read-only inheritable list on the delivery folder passes the folder rule (it grants no write) but would give the staged
+        // copy a read entry: refused before any byte is written, nothing published, no temp file left
+        let (data, root) = dirs();
+        let rel = manifest_rel("h", &std::fs::canonicalize(root.path()).unwrap());
+        let delivery = data.path().join(rel.components().next().unwrap());
+        let folder = delivery.join(rel.components().nth(1).unwrap());
+        std::fs::create_dir_all(&folder).unwrap();
+        acl(&folder, "everyone allow list,file_inherit");
+        assert!(deliver(data.path(), "h", root.path(), src(), &[item("a", b"1")]).is_err());
+        assert!(authority(data.path(), "h", root.path()).is_none());
+        assert_eq!(std::fs::read_dir(&folder).unwrap().count(), 0, "no manifest and no temp copy");
+        no_acl(&folder);
+        let m = deliver(data.path(), "h", root.path(), src(), &[item("a", b"1")]).unwrap();
+        assert_eq!(authority(data.path(), "h", root.path()).unwrap(), m);
+    }
+
+    #[test]
+    fn a_root_that_is_not_utf8_is_recorded_losslessly_and_matched_by_bytes() {
+        use std::os::unix::ffi::OsStrExt;
+        let bad_name = std::ffi::OsStr::from_bytes(b"h\xffme");
+        // the encoding round-trips whatever the file system allows
+        let odd = Path::new("/tmp").join(bad_name);
+        let (text, b64) = root_forms(&odd);
+        assert!(b64.is_some() && text.contains('\u{FFFD}'));
+        let (data, _r) = dirs();
+        let m = Manifest { host: "h".into(), root: text, root_b64: b64, root_dev: 1, root_ino: 2, source: src(), files: vec![], state: VERIFIED.into() };
+        let back: Manifest = serde_json::from_slice(&serde_json::to_vec(&m).unwrap()).unwrap();
+        assert_eq!(back.root_path().unwrap(), odd);
+        assert_ne!(Path::new(&back.root), odd, "the text alone is lossy; the bytes decide");
+        assert!(root_forms(Path::new("/tmp/ok")).1.is_none(), "a UTF-8 root stays plain text");
+        assert_ne!(manifest_rel("h", &odd), manifest_rel("h", &Path::new("/tmp").join(std::ffi::OsStr::from_bytes(b"h\xfeme"))), "two odd roots never share a manifest");
+        // end to end, where the file system takes a non-UTF-8 name (APFS does not)
+        let base = tempfile::tempdir().unwrap();
+        let root = base.path().join(bad_name);
+        if std::fs::create_dir(&root).is_err() {
+            return;
+        }
+        let m = deliver(data.path(), "h", &root, src(), &[item("a", b"1")]).unwrap();
+        assert!(m.root_b64.is_some());
+        assert_eq!(authority(data.path(), "h", &root).unwrap(), m);
+        assert_eq!(removable(&m, &root), vec!["a".to_string()]);
     }
 
     #[test]
