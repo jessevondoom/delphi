@@ -1,7 +1,8 @@
 //! `delphi_ro`: the reader-only SQLite VFS of `specs/149` §10.12 item 4 (rule 2a.d).
 //!
-//! It delegates to the platform's `unix` VFS and changes two things, so that the spend reader can never create, delete or write a file
-//! beside the host's store:
+//! It delegates to SQLite's `unix-posix` VFS (POSIX advisory locks only; never the default `unix`, whose macOS lock finder may fall back
+//! to dot-file or proxy locks that create `<db>.lock`) and changes two things, so that the spend reader can never create, delete or
+//! write a file beside the host's store:
 //! - `xOpen` delegates only the named main database and the WAL, with `CREATE` and `READWRITE` cleared and `READONLY` set (and
 //!   `NOFOLLOW` added). Every other kind of file (the main journal, a temporary file, a super-journal), a null name, and the
 //!   `EXCLUSIVE` and `DELETEONCLOSE` flags are refused with `SQLITE_CANTOPEN` before anything is delegated.
@@ -18,6 +19,9 @@ use std::sync::OnceLock;
 
 /// The name the reader's URI carries: `vfs=delphi_ro`.
 pub(crate) const NAME: &str = "delphi_ro";
+
+/// The platform VFS this one delegates to: POSIX advisory locks only, never a dot-file or proxy lock.
+const BASE_NAME: &std::ffi::CStr = c"unix-posix";
 
 /// The platform VFS this one delegates to, set once at registration.
 static BASE: AtomicPtr<ffi::sqlite3_vfs> = AtomicPtr::new(ptr::null_mut());
@@ -74,7 +78,10 @@ pub(crate) fn register() -> bool {
             if ffi::sqlite3_initialize() != ffi::SQLITE_OK {
                 return false;
             }
-            let base = ffi::sqlite3_vfs_find(c"unix".as_ptr());
+            // POSIX advisory locks only: the default `unix` VFS may fall back to dot-file or proxy locking (`mkdir <db>.lock`) on
+            // macOS, which would create a file beside the host's store. `unix-posix` never does. If it is absent the reader is off;
+            // there is no fallback to `unix`, `unix-dotfile` or `unix-afp`.
+            let base = ffi::sqlite3_vfs_find(BASE_NAME.as_ptr());
             if base.is_null() {
                 return false;
             }
@@ -118,6 +125,24 @@ mod tests {
         assert_eq!(delegated_flags(false, ffi::SQLITE_OPEN_MAIN_DB), None, "a nameless open");
         assert_eq!(delegated_flags(true, ffi::SQLITE_OPEN_WAL | ffi::SQLITE_OPEN_EXCLUSIVE), None);
         assert_eq!(delegated_flags(true, ffi::SQLITE_OPEN_WAL | ffi::SQLITE_OPEN_DELETEONCLOSE), None);
+    }
+
+    #[test]
+    fn it_is_based_on_the_posix_lock_vfs_and_nothing_else() {
+        assert!(register());
+        // SAFETY: reads of the registered structs' names.
+        unsafe {
+            let base = BASE.load(Ordering::SeqCst);
+            assert!(!base.is_null());
+            assert_eq!(std::ffi::CStr::from_ptr((*base).zName), BASE_NAME);
+            assert_eq!(BASE_NAME.to_str().unwrap(), "unix-posix");
+            let found = ffi::sqlite3_vfs_find(c"unix-posix".as_ptr());
+            assert_eq!(base, found);
+            let ours = ffi::sqlite3_vfs_find(c"delphi_ro".as_ptr());
+            // Its own name is ours; every other callback is inherited from the base apart from open and delete.
+            assert_eq!(std::ffi::CStr::from_ptr((*ours).zName).to_str().unwrap(), NAME);
+            assert_eq!((*ours).szOsFile, (*base).szOsFile);
+        }
     }
 
     #[test]

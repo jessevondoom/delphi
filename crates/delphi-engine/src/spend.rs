@@ -219,6 +219,8 @@ pub struct SpendView {
 #[derive(Default)]
 pub(crate) struct Hooks {
     pub after_preflight: Option<Box<dyn Fn() + Send>>,
+    /// Between the trust checks and the end of the preflight (the baseline of the recheck is already fixed).
+    pub after_trust: Option<Box<dyn Fn() + Send>>,
     pub before_recheck: Option<Box<dyn Fn() + Send>>,
     pub selftest_override: Option<bool>,
     pub trace: Option<Arc<Mutex<Vec<&'static str>>>>,
@@ -278,6 +280,9 @@ pub(crate) fn read_with_hooks(store: &Path, session_id: &str, cwd: Option<&str>,
     }
 }
 
+/// The lifecycle lock of `work` (see there).
+static LIFECYCLE: Mutex<()> = Mutex::new(());
+
 /// `Err(Deadline)` once the caller has cancelled or the absolute deadline has passed.
 fn alive(cancel: &AtomicBool, deadline: Instant) -> Result<(), SpendError> {
     if cancel.load(Ordering::SeqCst) || Instant::now() >= deadline {
@@ -294,7 +299,25 @@ fn work(store: &Path, sid: &str, cwd: Option<&str>, read_at_ms: i64, cfg: SpendC
         return Err(SpendError::Unreadable);
     }
     alive(cancel, deadline)?;
-    let pre = preflight(store)?;
+    // One process-wide lock over the whole lifecycle (preflight, open, query, recheck, close): closing the preflight's descriptor
+    // drops every POSIX lock this process holds on that inode, including another reader's. Serialising the lifecycle means no other
+    // reader holds a lock while one closes. Waiting honours the deadline and the cancel flag.
+    let _lifecycle = loop {
+        match LIFECYCLE.try_lock() {
+            Ok(g) => break g,
+            Err(std::sync::TryLockError::Poisoned(p)) => break p.into_inner(),
+            Err(std::sync::TryLockError::WouldBlock) => {
+                alive(cancel, deadline)?;
+                std::thread::sleep(Duration::from_millis(2));
+            }
+        }
+    };
+    alive(cancel, deadline)?;
+    let pre = preflight_with(store, &|| {
+        if let Some(h) = &hooks.after_trust {
+            h();
+        }
+    })?;
     if let Some(h) = &hooks.after_preflight {
         h();
     }
@@ -357,27 +380,6 @@ fn sidecar(path: &Path, suffix: &str) -> std::path::PathBuf {
     s.into()
 }
 
-/// The facts of the database and both sidecars, each a regular file (not a symlink) owned by the effective user. `None` when not.
-#[cfg(unix)]
-fn source_identity(db: &Path) -> Option<Identity> {
-    use std::os::unix::fs::MetadataExt;
-    let euid = unsafe { libc::geteuid() };
-    let mut out = [Facts { dev: 0, ino: 0, uid: 0, gid: 0, mode: 0 }; 3];
-    for (i, p) in [db.to_path_buf(), sidecar(db, "-wal"), sidecar(db, "-shm")].iter().enumerate() {
-        let m = std::fs::symlink_metadata(p).ok()?;
-        if !m.file_type().is_file() || m.uid() != euid {
-            return None;
-        }
-        out[i] = Facts { dev: m.dev(), ino: m.ino(), uid: m.uid(), gid: m.gid(), mode: m.mode() & 0o777 };
-    }
-    Some(out)
-}
-
-#[cfg(not(unix))]
-fn source_identity(_db: &Path) -> Option<Identity> {
-    None
-}
-
 /// The recheck (§10.6.2a e, §10.12 item 6): the three files are what the preflight saw (type, identity, owner, group, permission bits).
 /// An observed difference is `store_untrusted`; a required file now missing is `unreadable`. A difference wins over a missing file.
 #[cfg(unix)]
@@ -415,6 +417,11 @@ struct Preflight {
 
 #[cfg(unix)]
 fn preflight(store: &Path) -> Result<Preflight, SpendError> {
+    preflight_with(store, &|| {})
+}
+
+#[cfg(unix)]
+fn preflight_with(store: &Path, after_trust: &dyn Fn()) -> Result<Preflight, SpendError> {
     use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
     let euid = unsafe { libc::geteuid() };
     // b. A privileged open may change a file's owner, so the reader is off as root (§10.12 item 2).
@@ -435,6 +442,17 @@ fn preflight(store: &Path) -> Result<Preflight, SpendError> {
     if !m.file_type().is_file() || m.uid() != euid || m.mode() & 0o022 != 0 {
         return Err(SpendError::StoreUntrusted);
     }
+    // The no-follow stat of the same path must name the very file the descriptor does.
+    let nf = std::fs::symlink_metadata(&canonical).map_err(|_| SpendError::Unreadable)?;
+    if !nf.file_type().is_file() || (nf.dev(), nf.ino()) != (m.dev(), m.ino()) {
+        return Err(SpendError::StoreUntrusted);
+    }
+    let facts_of = |s: &std::fs::Metadata| Facts { dev: s.dev(), ino: s.ino(), uid: s.uid(), gid: s.gid(), mode: s.mode() & 0o777 };
+    // The recheck baseline is exactly what the trust checks saw (the `fstat` above and the no-follow stats below), never a later sample.
+    let mut identity = [facts_of(&m); 3];
+    if facts_of(&nf) != identity[0] {
+        return Err(SpendError::StoreUntrusted);
+    }
     let parent = canonical.parent().ok_or(SpendError::StoreUntrusted)?;
     if std::fs::metadata(parent).map_err(|_| SpendError::Unreadable)?.uid() != euid {
         return Err(SpendError::StoreUntrusted);
@@ -443,12 +461,15 @@ fn preflight(store: &Path) -> Result<Preflight, SpendError> {
     // c. Preflight, an early refusal and never the guard: a missing sidecar reads as unreadable and nothing is opened. A sidecar that
     // is a symlink, or not ours, is untrusted.
     let mut empty_mismatch = false;
-    for suffix in ["-wal", "-shm"] {
+    for (i, suffix) in ["-wal", "-shm"].into_iter().enumerate() {
         match std::fs::symlink_metadata(sidecar(&canonical, suffix)) {
             Ok(sm) if !sm.file_type().is_file() || sm.uid() != euid => return Err(SpendError::StoreUntrusted),
-            // SQLite's unix open chmods a zero-length sidecar whose permission bits differ from the database's, even read-only and
-            // whatever the VFS does (§10.12). A write to the host's file is never ours to cause, so that state is refused here.
-            Ok(sm) => empty_mismatch |= sm.len() == 0 && sm.mode() & 0o777 != m.mode() & 0o777,
+            Ok(sm) => {
+                identity[i + 1] = facts_of(&sm);
+                // SQLite's unix open chmods a zero-length sidecar whose permission bits differ from the database's, even read-only and
+                // whatever the VFS does (§10.12). A write to the host's file is never ours to cause, so that state is refused here.
+                empty_mismatch |= sm.len() == 0 && sm.mode() & 0o777 != m.mode() & 0o777;
+            }
             Err(_) => return Err(SpendError::Unreadable),
         }
     }
@@ -460,12 +481,17 @@ fn preflight(store: &Path) -> Result<Preflight, SpendError> {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
         _ => return Err(SpendError::Unreadable),
     }
-    let identity = source_identity(&canonical).ok_or(SpendError::StoreUntrusted)?;
+    after_trust();
     Ok(Preflight { canonical, identity })
 }
 
 #[cfg(not(unix))]
 fn preflight(_store: &Path) -> Result<Preflight, SpendError> {
+    Err(SpendError::Unreadable)
+}
+
+#[cfg(not(unix))]
+fn preflight_with(_store: &Path, _after_trust: &dyn Fn()) -> Result<Preflight, SpendError> {
     Err(SpendError::Unreadable)
 }
 

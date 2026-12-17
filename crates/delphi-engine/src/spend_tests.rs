@@ -653,3 +653,69 @@ fn the_self_test_names_no_failed_stage_here() {
     assert_eq!(self_test_stages(dir.path()), Ok(()));
 }
 
+
+#[test]
+fn two_concurrent_readers_never_overlap_their_lifecycles() {
+    // Closing one reader's preflight descriptor would drop the POSIX locks another reader holds on the same inode, so the whole
+    // lifecycle (preflight to close) is serialised process-wide: the second reader's preflight starts only after the first has ended.
+    use std::sync::atomic::AtomicBool;
+    let f = cold_0644();
+    let (started, a_done, b_saw_a_done) = (Arc::new(AtomicBool::new(false)), Arc::new(AtomicBool::new(false)), Arc::new(AtomicBool::new(false)));
+    let ha = Hooks {
+        after_preflight: Some(Box::new({
+            let s = Arc::clone(&started);
+            move || {
+                s.store(true, Ordering::SeqCst);
+                std::thread::sleep(Duration::from_millis(300));
+            }
+        })),
+        before_recheck: Some(Box::new({
+            let d = Arc::clone(&a_done);
+            move || d.store(true, Ordering::SeqCst)
+        })),
+        ..Default::default()
+    };
+    let hb = Hooks {
+        after_trust: Some(Box::new({
+            let (d, saw) = (Arc::clone(&a_done), Arc::clone(&b_saw_a_done));
+            move || saw.store(d.load(Ordering::SeqCst), Ordering::SeqCst)
+        })),
+        ..Default::default()
+    };
+    let db = f.db.clone();
+    let a = std::thread::spawn({
+        let db = db.clone();
+        move || read_with_hooks(&db, "s1", None, plus(1), SpendConfig::default(), ha)
+    });
+    while !started.load(Ordering::SeqCst) {
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    let b = read_with_hooks(&db, "s1", None, plus(1), SpendConfig::default(), hb);
+    assert!(a.join().unwrap().is_ok() && b.is_ok(), "both readers answer");
+    assert!(b_saw_a_done.load(Ordering::SeqCst), "the second preflight began only after the first lifecycle's work was done");
+}
+
+#[test]
+fn many_concurrent_readers_all_answer() {
+    let f = cold_0644();
+    let handles: Vec<_> = (0..8)
+        .map(|_| {
+            let db = f.db.clone();
+            std::thread::spawn(move || read_copilot_spend(&db, "s1", None, plus(1), SpendConfig::default()))
+        })
+        .collect();
+    for h in handles {
+        assert!(h.join().unwrap().is_ok());
+    }
+}
+
+#[test]
+fn a_mode_change_between_the_trust_checks_and_the_recheck_is_refused() {
+    // The recheck baseline is what the trust checks saw, never a later sample: a change right after the checks is compared against it.
+    use std::os::unix::fs::PermissionsExt;
+    let f = cold_0644();
+    let wal = sidecar(&f.db, "-wal");
+    let hook = Box::new(move || std::fs::set_permissions(&wal, std::fs::Permissions::from_mode(0o640)).unwrap());
+    let r = read_with_hooks(&f.db, "s1", None, plus(1), SpendConfig::default(), Hooks { after_trust: Some(hook), ..Default::default() });
+    assert_eq!(r.unwrap_err(), SpendError::StoreUntrusted);
+}
