@@ -414,6 +414,12 @@ fn launch_bearing(path: &Path) -> bool {
     path.file_name().is_some_and(|n| n == "mcp_config.json" || n == "gemini-extension.json")
 }
 
+/// Whether an extended ACL on the open file or folder lets another user write it (macOS; elsewhere false, as the mode bits show a
+/// POSIX ACL). The one check, shared with the delivery manifest.
+pub(crate) fn acl_grants_write(fd: &std::os::fd::OwnedFd) -> bool {
+    pinned::acl_grants_write(fd)
+}
+
 /// Directory-relative file operations under a host root, never following a symlink (spec 074 §12.3 item 1): the directory a file is
 /// in is opened once, component by component with `O_NOFOLLOW`, and the read, the temporary file and the rename all go through it.
 mod pinned {
@@ -438,7 +444,7 @@ mod pinned {
     /// delete, attribute, security or owner change counts (deny entries, such as a home folder's `everyone deny delete`, do not).
     /// Elsewhere a POSIX ACL's mask shows in the group bits, which the mode check already reads.
     #[cfg(target_os = "macos")]
-    fn acl_grants_write(fd: &OwnedFd) -> bool {
+    pub(super) fn acl_grants_write(fd: &OwnedFd) -> bool {
         use std::ffi::c_void;
         unsafe extern "C" {
             fn acl_get_fd_np(fd: libc::c_int, ty: libc::c_int) -> *mut c_void;
@@ -485,7 +491,7 @@ mod pinned {
     }
 
     #[cfg(not(target_os = "macos"))]
-    fn acl_grants_write(_fd: &OwnedFd) -> bool {
+    pub(super) fn acl_grants_write(_fd: &OwnedFd) -> bool {
         false
     }
 

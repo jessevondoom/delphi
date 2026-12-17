@@ -182,11 +182,53 @@ fn check_dir(dir: &OwnedFd) -> std::io::Result<()> {
     if m.mode() & 0o022 != 0 {
         return Err(bad("a delivery manifest folder is writable by group or others"));
     }
+    if crate::host_install::acl_grants_write(dir) {
+        return Err(bad("a delivery manifest folder has an access list that lets another user write it"));
+    }
     Ok(())
 }
 
-/// Walks `rel` below `base` one component at a time with `openat(O_NOFOLLOW)`, making missing folders (owner-only) when `create`
-/// and syncing the parent after each one made. With `trusted`, every folder opened (made now or found) must pass [`check_dir`].
+/// The same rule for the manifest file itself (the reader checks it, and the writer checks the staged file before the rename):
+/// a regular file, ours, owner-only, and with no access list that lets another user write it.
+fn check_file(fd: &OwnedFd) -> std::io::Result<()> {
+    let md = meta(fd)?;
+    if !md.is_file() {
+        return Err(bad("the delivery manifest is not a regular file"));
+    }
+    if md.uid() != euid() {
+        return Err(bad("the delivery manifest is owned by someone else"));
+    }
+    if md.permissions().mode() & 0o077 != 0 {
+        return Err(bad("the delivery manifest is readable or writable by others"));
+    }
+    if crate::host_install::acl_grants_write(fd) {
+        return Err(bad("the delivery manifest has an access list that lets another user write it"));
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+thread_local! {
+    /// Test seams of [`sync_parent`]: fail the next sync, and count the syncs made.
+    static FAIL_NEXT_PARENT_SYNC: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    static PARENT_SYNCS: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+}
+
+/// Syncs a folder that gained an entry on the write path.
+fn sync_parent(dir: &OwnedFd) -> std::io::Result<()> {
+    #[cfg(test)]
+    {
+        PARENT_SYNCS.with(|c| c.set(c.get() + 1));
+        if FAIL_NEXT_PARENT_SYNC.with(|c| c.replace(false)) {
+            return Err(std::io::Error::other("injected parent sync failure"));
+        }
+    }
+    fsync_dir(dir)
+}
+
+/// Walks `rel` below `base` one component at a time with `openat(O_NOFOLLOW)`, making missing folders (owner-only) when `create`.
+/// On the creating walk every parent is synced, whether the child was made now or already there: an earlier try may have made it
+/// and failed its sync, and a retry must not skip it. With `trusted`, every folder opened must pass [`check_dir`].
 fn walk(base: &OwnedFd, rel: &Path, create: bool, trusted: bool) -> std::io::Result<OwnedFd> {
     let mut dir = base.try_clone()?;
     for c in rel.components() {
@@ -194,14 +236,13 @@ fn walk(base: &OwnedFd, rel: &Path, create: bool, trusted: bool) -> std::io::Res
         if create {
             let cn = cstr(name)?;
             // SAFETY: `cn` is a valid C string and `dir` a live descriptor.
-            if unsafe { libc::mkdirat(dir.as_raw_fd(), cn.as_ptr(), 0o700) } == 0 {
-                fsync_dir(&dir)?;
-            } else {
+            if unsafe { libc::mkdirat(dir.as_raw_fd(), cn.as_ptr(), 0o700) } != 0 {
                 let e = std::io::Error::last_os_error();
                 if e.kind() != std::io::ErrorKind::AlreadyExists {
                     return Err(e);
                 }
             }
+            sync_parent(&dir)?;
         }
         dir = openat(dir.as_raw_fd(), name, libc::O_RDONLY | libc::O_DIRECTORY | libc::O_NOFOLLOW, 0)?;
         if trusted {
@@ -224,8 +265,9 @@ fn fsync_dir(dir: &OwnedFd) -> std::io::Result<()> {
 }
 
 /// Writes `bytes` as `leaf` in `dir` through a fresh exclusive temp file in the same folder and renames it into place (the
-/// publication point). The folder is not synced here.
-fn stage_and_rename(dir: &OwnedFd, leaf: &std::ffi::OsStr, bytes: &[u8], mode: u32) -> std::io::Result<()> {
+/// publication point). The folder is not synced here. With `check`, the staged file must pass [`check_file`] before the rename, so
+/// a file the reader would refuse (for instance one that inherited an access list from its folder) is never published.
+fn stage_and_rename(dir: &OwnedFd, leaf: &std::ffi::OsStr, bytes: &[u8], mode: u32, check: bool) -> std::io::Result<()> {
     let flags = libc::O_WRONLY | libc::O_CREAT | libc::O_EXCL | libc::O_NOFOLLOW;
     let mut last = None;
     let (tmp, fd) = 'name: {
@@ -243,7 +285,11 @@ fn stage_and_rename(dir: &OwnedFd, leaf: &std::ffi::OsStr, bytes: &[u8], mode: u
     let done = (|| {
         f.write_all(bytes)?;
         f.set_permissions(std::fs::Permissions::from_mode(mode & 0o777))?;
-        f.sync_all()
+        f.sync_all()?;
+        if check {
+            check_file(&OwnedFd::from(f.try_clone()?))?;
+        }
+        Ok(())
     })();
     drop(f);
     let renamed = done.and_then(|()| {
@@ -315,7 +361,7 @@ fn deliver_with(data_dir: &Path, host: &str, root: &Path, source: Source, items:
         if is_link_at(dir, leaf) {
             return Err(bad(format!("{} is a link; Delphi does not write through it", item.path)).into());
         }
-        stage_and_rename(dir, leaf, item.bytes, item.mode)?;
+        stage_and_rename(dir, leaf, item.bytes, item.mode, false)?;
         fsync_dir(dir)?;
         files.push(Payload { path: item.path.to_string(), sha256: sha256(item.bytes), mode: item.mode & 0o777 });
     }
@@ -354,7 +400,7 @@ fn deliver_with(data_dir: &Path, host: &str, root: &Path, source: Source, items:
     if json.len() as u64 > MAX_BYTES {
         return Err(bad("the manifest would exceed its size limit; none was published").into());
     }
-    stage_and_rename(&folder, std::ffi::OsStr::new(FILE), &json, 0o600)?;
+    stage_and_rename(&folder, std::ffi::OsStr::new(FILE), &json, 0o600, true)?;
     // published: from here on a failure is no longer "nothing was published"
     let synced = if hooks.fail_manifest_sync { Err(std::io::Error::other("injected folder sync failure")) } else { fsync_dir(&folder) };
     match synced {
@@ -369,16 +415,7 @@ fn deliver_with(data_dir: &Path, host: &str, root: &Path, source: Source, items:
 fn read_in(dir: &OwnedFd, name: &std::ffi::OsStr) -> std::io::Result<Manifest> {
     check_dir(dir)?;
     let fd = openat(dir.as_raw_fd(), name, libc::O_RDONLY | libc::O_NOFOLLOW | libc::O_NONBLOCK, 0)?;
-    let md = meta(&fd)?;
-    if !md.is_file() {
-        return Err(bad("the delivery manifest is not a regular file"));
-    }
-    if md.uid() != euid() {
-        return Err(bad("the delivery manifest is owned by someone else"));
-    }
-    if md.permissions().mode() & 0o077 != 0 {
-        return Err(bad("the delivery manifest is readable or writable by others"));
-    }
+    check_file(&fd)?;
     let mut buf = Vec::new();
     std::fs::File::from(fd).take(MAX_BYTES + 1).read_to_end(&mut buf)?;
     if buf.len() as u64 > MAX_BYTES {
@@ -552,6 +589,71 @@ mod tests {
             let m = deliver(data.path(), "h", root.path(), src(), &[item("a", b"1")]).unwrap();
             assert_eq!(authority(data.path(), "h", root.path()).unwrap(), m);
         }
+    }
+
+    #[test]
+    fn a_retry_after_a_failed_parent_sync_syncs_every_parent_again_even_though_the_folders_exist() {
+        let (data, root) = dirs();
+        FAIL_NEXT_PARENT_SYNC.with(|c| c.set(true));
+        // the first sync (after the data directory gained `delivery`) fails; `delivery` now exists
+        assert!(deliver(data.path(), "h", root.path(), src(), &[item("a", b"1")]).is_err());
+        assert!(data.path().join("delivery").is_dir(), "the folder was made before its sync failed");
+        assert!(authority(data.path(), "h", root.path()).is_none());
+        // the retry meets `EEXIST` for it, and still syncs its parent, and the next one too
+        PARENT_SYNCS.with(|c| c.set(0));
+        let m = deliver(data.path(), "h", root.path(), src(), &[item("a", b"1"), item("d/e/f", b"2")]).unwrap();
+        // data dir and `delivery` for the manifest chain, then the root and `d` for the payload folders `d` and `d/e`
+        assert_eq!(PARENT_SYNCS.with(|c| c.get()), 2 + 2, "every parent on the creating walks is synced");
+        assert_eq!(authority(data.path(), "h", root.path()).unwrap(), m);
+    }
+
+    #[cfg(target_os = "macos")]
+    fn acl(path: &Path, rule: &str) {
+        let ok = std::process::Command::new("chmod").arg("+a").arg(rule).arg(path).status().unwrap().success();
+        assert!(ok, "chmod +a {rule:?} {}", path.display());
+    }
+    #[cfg(target_os = "macos")]
+    fn no_acl(path: &Path) {
+        assert!(std::process::Command::new("chmod").arg("-N").arg(path).status().unwrap().success());
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn an_access_list_that_lets_another_user_write_a_folder_or_the_manifest_is_refused_by_writer_and_reader() {
+        // a folder: on the data directory, then on the delivery folder
+        for depth in 0..2 {
+            let (data, root) = dirs();
+            let rel = manifest_rel("h", &std::fs::canonicalize(root.path()).unwrap());
+            let delivery = data.path().join(rel.components().next().unwrap());
+            let target = if depth == 0 {
+                data.path().to_path_buf()
+            } else {
+                std::fs::create_dir(&delivery).unwrap();
+                delivery.clone()
+            };
+            acl(&target, "everyone allow add_file,add_subdirectory,delete_child");
+            assert!(deliver(data.path(), "h", root.path(), src(), &[item("a", b"1")]).is_err(), "depth {depth}");
+            assert!(!root.path().join("a").exists(), "nothing was written to the root");
+            no_acl(&target);
+            let m = deliver(data.path(), "h", root.path(), src(), &[item("a", b"1")]).unwrap();
+            assert_eq!(authority(data.path(), "h", root.path()).unwrap(), m);
+            // the reader refuses the same folder once the list is back
+            acl(&target, "everyone allow add_file");
+            assert!(authority(data.path(), "h", root.path()).is_none(), "depth {depth}");
+            no_acl(&target);
+        }
+        // the manifest file: the reader refuses it, and check_file is what the writer runs on the staged file
+        let (data, root) = dirs();
+        let m = deliver(data.path(), "h", root.path(), src(), &[item("a", b"1")]).unwrap();
+        let path = manifest_path(data.path(), "h", Path::new(&m.root));
+        acl(&path, "everyone allow write");
+        assert!(read(&path).is_err());
+        assert!(authority(data.path(), "h", root.path()).is_none());
+        let fd = OwnedFd::from(std::fs::File::open(&path).unwrap());
+        assert!(check_file(&fd).is_err());
+        no_acl(&path);
+        assert!(check_file(&OwnedFd::from(std::fs::File::open(&path).unwrap())).is_ok());
+        assert_eq!(authority(data.path(), "h", root.path()).unwrap(), m);
     }
 
     #[test]
