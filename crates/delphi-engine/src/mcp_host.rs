@@ -1345,7 +1345,7 @@ impl Server {
         let settings = self.config_path.as_ref().and_then(|p| std::fs::read_to_string(p).ok()).map(|t| ra::settings_in(&t)).unwrap_or_default();
         let mut routed = ra::route(&reg.entries, &roles, &ar::Query { text: task, domain, role, limit }, settings.adopt_threshold, None);
         let ranked = ra::ranked_top(&routed);
-        ra::name_roles(&mut routed, &roles, &ra::named_in(task, &roles, Some(&packs.theme_resolver())));
+        ra::name_roles(&mut routed, &roles, &ra::named_in(task, &roles, Some(&packs.theme_resolver())), task, role);
         if let Some(link) = &self.link {
             let _ = link.call("host.route_decided", &ra::decided_facts(task, &routed, ranked.as_deref()));
         }
@@ -1443,7 +1443,7 @@ impl Server {
             .map(|(reg, rows)| {
                 let mut r = ra::route(&reg.entries, &rows, &ar::Query { text: &text, domain: None, role: None, limit: 10 }, threshold, None);
                 let resolver = packs.as_ref().map(|p| p.theme_resolver());
-                ra::name_roles(&mut r, &rows, &ra::named_in(&text, &rows, resolver.as_ref()));
+                ra::name_roles(&mut r, &rows, &ra::named_in(&text, &rows, resolver.as_ref()), &text, None);
                 r
             })
             .unwrap_or(ra::Routed { status: "no_specialist", trigger: ra::trigger_of(&text), threshold, candidates: vec![], fallback: None });

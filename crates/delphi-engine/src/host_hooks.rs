@@ -569,8 +569,8 @@ pub fn mention_lines(ws_dir: &Path, text: &str, host: &str) -> Vec<String> {
         let display = packs.identity(&id, Some(host)).display("plain", false);
         if id == "orchestrator" {
             // `specs/107` §3 items 1, 2: the same two sentences as the skill, then the pack's hash and the argument to pass.
-            let [r0, r1] = crate::host_guidance::ROUTING;
-            out.push(format!("The operator addressed {display} (role orchestrator). {r0} The pack is get_agent with role \"orchestrator\"{task}; you hold it if you have pack_hash {hash}. Print the display line before what you write as that role. {r1}"));
+            let [r0, r1, r2, r3] = crate::host_guidance::ROUTING;
+            out.push(format!("The operator addressed {display} (role orchestrator). {r0} The pack is get_agent with role \"orchestrator\"{task}; you hold it if you have pack_hash {hash}. Print the display line before what you write as that role. {r1} {r2} {r3}"));
         } else {
             out.push(format!("The operator addressed {display} (role {id}). Adopt it for this request: call get_agent with role \"{id}\"{task} unless you already hold its pack (pack_hash {hash}), and print its display line before what you write as that role."));
         }
@@ -586,8 +586,14 @@ pub fn named_lines(ws_dir: &Path, text: &str, host: &str) -> Vec<String> {
     let ids: Vec<&str> = crate::mcp_hosts::WORKER_ROLES.iter().map(|(r, _)| *r).collect();
     let mut found = crate::named_role::named(text, &crate::named_role::names(&ids, None));
     // §8.2 item 8: a research prompt that names no role (in words or by `@`) goes to the scout by default.
-    let research = found.is_empty() && !text.contains('@') && crate::route_any::trigger_of(text) == "research";
-    if research {
+    // `specs/107` §12.5: otherwise a duty row (prose to the writer, a fact-check to the validator, …) takes the task, as research does.
+    let unnamed = found.is_empty() && !text.contains('@');
+    let trigger = crate::route_any::trigger_of(text);
+    let duty = crate::route_any::duty_of(text).filter(|_| unnamed && matches!(trigger, "none" | "research")).map(|(_, role)| role);
+    let research = unnamed && duty.is_none() && trigger == "research";
+    if let Some(role) = duty {
+        found.push(role.into());
+    } else if research {
         found.push("scout".into());
     }
     if found.is_empty() {
@@ -619,7 +625,9 @@ pub fn named_lines(ws_dir: &Path, text: &str, host: &str) -> Vec<String> {
             Some(w) => format!("{w} for its own context, or get_agent with role \"{id}\"{task} for a short answer"),
             None => format!("get_agent with role \"{id}\"{task}"),
         };
-        if research {
+        if duty.is_some() {
+            out.push(format!("The operator's prompt names no role, and its task is one {display} (role {id}) takes by default when Delphi is present: unless the request is not that kind of work, hand it the work ({how}) and print its display line before what it writes."));
+        } else if research {
             let as_worker = worker.map(|w| format!("as {w} or ")).unwrap_or_default();
             out.push(format!("The operator's prompt asks for research and names no role. By default {display} (role {id}) takes research when Delphi is present: unless the request is not research, use it here, {as_worker}by adopting its pack with get_agent with role \"{id}\"{task}, and print its display line before what it writes."));
         } else {
