@@ -87,6 +87,7 @@ pub mod mcp_host;
 #[cfg(test)]
 mod mcp_test_peer;
 pub mod mcp_check;
+pub mod delivery_manifest;
 pub mod mcp_hosts;
 pub mod path_trust;
 pub mod mcp_packs;
