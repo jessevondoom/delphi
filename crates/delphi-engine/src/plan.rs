@@ -96,6 +96,22 @@ const NATIVE: &[(&str, Class)] = &[
     ("WebFetch", Class::Network),
     ("Task", Class::Delegation),
     ("Agent", Class::Delegation),
+    // The rest of the Claude CLI's standard set (`harness::NATIVE_TOOL_NAMES`), which a Builder holds.
+    ("Skill", Class::Delegation),
+    ("TodoWrite", Class::Note),
+    ("BashOutput", Class::Shell),
+    ("KillShell", Class::Shell),
+    ("SlashCommand", Class::Delegation),
+    ("ExitPlanMode", Class::Note),
+    // The Antigravity CLI's own web tools (`bridge::agy_native_tools`) and the Copilot CLI's file tools (`harness::COPILOT_ACP_BUILDER_TOOLS`).
+    ("search_web", Class::Network),
+    ("read_url_content", Class::Network),
+    ("view", Class::Read),
+    ("grep", Class::Read),
+    ("glob", Class::Read),
+    ("edit", Class::WorktreeWrite),
+    ("create", Class::WorktreeWrite),
+    ("apply_patch", Class::WorktreeWrite),
 ];
 
 /// Delphi tools (MCP and engine) that only read.
@@ -283,32 +299,26 @@ pub struct Scope {
     pub mission: String,
 }
 
-/// One plan, built once per child launch (item 2). Every list is sorted: two plans with the same content have the same hash.
+/// One plan, built once per child launch (item 2). Two plans with the same content have the same hash.
+///
+/// The grant set is the one representation: `grants` (id to class). The hash, `decide` and the launch all read it, and nothing else
+/// holds a grant, so what is hashed is what is launched. The fields are private; a plan is not edited after it is built.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Plan {
-    pub role: String,
+    role: String,
     /// `min(plan tier, source_ceiling)` where E4 sets one.
-    pub start_tier: Tier,
-    pub native_tools: Vec<String>,
-    pub delphi_tools: Vec<String>,
-    pub connectors: Vec<String>,
-    pub delegation: Vec<String>,
-    pub timers: Vec<String>,
-    pub settings: Vec<String>,
-    pub auto_approval: bool,
-    /// The manifest's write and execute forms (`write:*`, `exec:*`), which are not tools.
-    pub scopes: Vec<String>,
+    start_tier: Tier,
     /// E3-S3's payload hash; `None` until a payload is part of the launch.
-    pub payload_hash: Option<String>,
-    pub pointer_ids: Vec<String>,
-    pub scope: Scope,
+    payload_hash: Option<String>,
+    pointer_ids: Vec<String>,
+    scope: Scope,
     /// E4 item 6. `None`: no ceiling from a source.
-    pub source_ceiling: Option<Tier>,
-    pub trust_deps: TrustDeps,
-    pub inventory_version: String,
+    source_ceiling: Option<Tier>,
+    trust_deps: TrustDeps,
+    inventory_version: String,
     /// Grants asked for that the inventory does not hold. They are not in the plan, and the plan is carded.
-    pub unlisted: Vec<String>,
-    classes: BTreeMap<String, Class>,
+    unlisted: Vec<String>,
+    grants: BTreeMap<String, Class>,
 }
 
 /// What a launch is asked to hold, before the inventory has judged it.
@@ -376,14 +386,6 @@ impl Plan {
                 (None, Some(c)) => c,
                 (None, None) => Tier::L0,
             },
-            native_tools: vec![],
-            delphi_tools: vec![],
-            connectors: vec![],
-            delegation: vec![],
-            timers: vec![],
-            settings: vec![],
-            auto_approval: false,
-            scopes: vec![],
             payload_hash: want.payload_hash,
             pointer_ids: want.pointer_ids,
             scope: want.scope,
@@ -391,51 +393,72 @@ impl Plan {
             trust_deps: want.trust_deps,
             inventory_version: inv.version(),
             unlisted: vec![],
-            classes: BTreeMap::new(),
+            grants: BTreeMap::new(),
         };
         for g in want.grants {
-            let Some(class) = inv.class_of(&g) else {
-                p.unlisted.push(g);
-                continue;
-            };
-            let (k, name) = g.split_once(':').unwrap_or(("", &g));
-            let name = name.to_string();
-            let list = match k {
-                kind::NATIVE => &mut p.native_tools,
-                kind::DELPHI => &mut p.delphi_tools,
-                kind::CONNECTOR => &mut p.connectors,
-                kind::DELEGATION => &mut p.delegation,
-                kind::TIMER => &mut p.timers,
-                kind::SETTING => &mut p.settings,
-                kind::AUTO_APPROVE => {
-                    p.auto_approval = true;
-                    p.classes.insert(g, class);
-                    continue;
+            match inv.class_of(&g) {
+                Some(class) => {
+                    p.grants.insert(g, class);
                 }
-                _ => &mut p.scopes,
-            };
-            list.push(if k == kind::WRITE || k == kind::EXEC { g.clone() } else { name });
-            p.classes.insert(g, class);
+                None => p.unlisted.push(g),
+            }
         }
-        for l in [&mut p.native_tools, &mut p.delphi_tools, &mut p.connectors, &mut p.delegation, &mut p.timers, &mut p.settings, &mut p.scopes, &mut p.pointer_ids, &mut p.unlisted] {
+        for l in [&mut p.pointer_ids, &mut p.unlisted] {
             l.sort();
             l.dedup();
         }
         p
     }
 
+    /// The child's plan as a dispatch builds it: its role's manifest grants, at the tier it will start at. Both dispatch paths and
+    /// the span's own start build it this way, so the hash a card names is the hash the start checks.
+    pub fn for_child(role: &str, start: Tier, manifest: &AgentManifest) -> Plan {
+        Plan::build(&Inventory::current(), Want::from_manifest(role, start, manifest))
+    }
+
+    pub fn role(&self) -> &str {
+        &self.role
+    }
+
+    pub fn start_tier(&self) -> Tier {
+        self.start_tier
+    }
+
+    pub fn unlisted(&self) -> &[String] {
+        &self.unlisted
+    }
+
+    pub fn source_ceiling(&self) -> Option<Tier> {
+        self.source_ceiling
+    }
+
+    pub fn trust_deps(&self) -> &TrustDeps {
+        &self.trust_deps
+    }
+
+    /// The names of the plan's grants of one kind, sorted. The only way a grant list is read.
+    pub fn names(&self, k: &str) -> Vec<String> {
+        let prefix = format!("{k}:");
+        self.grants.keys().filter_map(|g| g.strip_prefix(&prefix).map(String::from)).collect()
+    }
+
+    /// Does the plan hold any grant of this class?
+    pub fn holds_class(&self, c: Class) -> bool {
+        self.grants.values().any(|x| *x == c)
+    }
+
     /// Every grant in the plan, as `<kind>:<name>`, sorted.
     pub fn grants(&self) -> Vec<String> {
-        self.classes.keys().cloned().collect()
+        self.grants.keys().cloned().collect()
     }
 
     /// The class of a grant in the plan.
     pub fn class_of(&self, grant: &str) -> Option<Class> {
-        self.classes.get(grant).copied()
+        self.grants.get(grant).copied()
     }
 
     fn grant_set(&self) -> Value {
-        let g: Vec<Value> = self.classes.iter().map(|(k, c)| json!([k, c.as_str()])).collect();
+        let g: Vec<Value> = self.grants.iter().map(|(k, c)| json!([k, c.as_str()])).collect();
         json!(g)
     }
 
@@ -478,7 +501,8 @@ impl Plan {
         if now != evaluated {
             return Err(LaunchError::HashChanged { evaluated: evaluated.into(), now });
         }
-        Ok(Launch { plan_hash: now, native: self.native_tools.iter().cloned().collect(), delphi: self.delphi_tools.iter().cloned().collect(), connectors: self.connectors.iter().cloned().collect() })
+        let set = |k: &str| self.names(k).into_iter().collect::<BTreeSet<String>>();
+        Ok(Launch { plan_hash: now, native: set(kind::NATIVE), delphi: set(kind::DELPHI), connectors: set(kind::CONNECTOR), auto_approve: !self.names(kind::AUTO_APPROVE).is_empty() })
     }
 }
 
@@ -487,12 +511,15 @@ impl Plan {
 pub enum LaunchError {
     /// The plan changed between the decision (or the card) and the launch.
     HashChanged { evaluated: String, now: String },
+    /// The carrier cannot be configured to hold exactly the plan's grants, so it is not started.
+    Unenforceable(String),
 }
 
 impl std::fmt::Display for LaunchError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             LaunchError::HashChanged { .. } => write!(f, "the plan changed after it was evaluated; nothing was started, and a new plan must be evaluated"),
+            LaunchError::Unenforceable(why) => write!(f, "the carrier cannot be held to the plan's grants, so nothing was started: {why}"),
         }
     }
 }
@@ -506,6 +533,7 @@ pub struct Launch {
     native: BTreeSet<String>,
     delphi: BTreeSet<String>,
     connectors: BTreeSet<String>,
+    auto_approve: bool,
 }
 
 impl Launch {
@@ -529,9 +557,19 @@ impl Launch {
         self.connectors.contains(name)
     }
 
-    /// The MCP configuration is always strict: only Delphi's server is named.
+    /// `--strict-mcp-config` is passed unless the plan names the account's connectors: nothing outside the plan loads.
     pub fn strict_mcp(&self) -> bool {
-        true
+        !self.allows_connector("claudeai")
+    }
+
+    /// Does the plan hold auto-approval? A carrier started with automatic approval without it is refused.
+    pub fn auto_approve(&self) -> bool {
+        self.auto_approve
+    }
+
+    /// The carrier's own tool names that are not the plan's. Empty when the carrier is held to the plan.
+    pub fn extra_native(&self, carrier_list: &[String]) -> Vec<String> {
+        carrier_list.iter().filter(|t| !self.native.contains(t.as_str())).cloned().collect()
     }
 
     /// The Delphi tool names, sorted, as the child is told them.
@@ -611,14 +649,21 @@ impl Decision {
 /// reading native tools, and (for the `architect` only, once built) `propose_spec`. Anything else, a grant not in the inventory
 /// included, is not.
 fn closed_list(plan: &Plan) -> bool {
-    if !plan.unlisted.is_empty() || plan.auto_approval {
+    if !plan.unlisted.is_empty() {
         return false;
     }
-    plan.classes.iter().all(|(g, c)| {
-        if g == "delphi:propose_spec" {
-            return plan.role == "architect" && PROPOSE_SPEC_PREREQUISITES_BUILT;
+    let role_tools = crate::mcp_hosts::worker_tools(&plan.role);
+    plan.grants.iter().all(|(g, c)| {
+        let Some((k, name)) = g.split_once(':') else { return false };
+        match k {
+            kind::DELPHI if name == "propose_spec" => plan.role == "architect" && PROPOSE_SPEC_PREREQUISITES_BUILT,
+            // By identity: the tool is one of Delphi's read or capture tools, the role's own table holds it, and its class says so.
+            kind::DELPHI => c.cardless() && *c != Class::Note && (READ_TOOLS.contains(&name) || CAPTURE_TOOLS.contains(&name)) && role_tools.contains(&name),
+            kind::WRITE => name == "note" && *c == Class::Note,
+            kind::EXEC => READING_EXECUTE.contains(&name) && *c == Class::Read,
+            // A native tool, a connector, a delegation, a timer, a setting, auto-approval: never on the list.
+            _ => false,
         }
-        c.cardless()
     })
 }
 
@@ -643,6 +688,9 @@ pub fn decide(plan: &Plan, standing: Option<&Standing>) -> Decision {
     }
     Decision::Card { plan_hash: plan.hash() }
 }
+
+/// What a refusal at a child's start begins with, so the dispatching caller can tell it from a failure of the engine.
+pub const CHANGED_PREFIX: &str = "the child's plan changed after it was evaluated; nothing was started";
 
 /// Why a start was refused.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -672,16 +720,18 @@ pub struct StartLocks {
 impl StartLocks {
     /// The start, as one critical section: take the trust lock shared, take the span lock, validate `trust_deps`, write `begun` with
     /// the plan hash, then spawn. `begun` failing, or `trust_deps` failing validation, spawns nothing.
-    pub async fn begin<R, Fut>(&self, plan: &Plan, evaluated: &str, begun: impl FnOnce(String) -> Fut, spawn: impl FnOnce(Launch) -> R) -> Result<R, StartError>
+    pub async fn begin<R, Fut, SFut>(&self, plan: &Plan, evaluated: &str, begun: impl FnOnce(String) -> Fut, spawn: impl FnOnce(Launch) -> SFut) -> Result<R, StartError>
     where
         Fut: std::future::Future<Output = Result<(), String>>,
+        SFut: std::future::Future<Output = R>,
     {
         let _trust = self.trust.read().await;
         let _span = self.span.lock().await;
         plan.trust_deps.validate().map_err(StartError::TrustDeps)?;
         let launch = plan.launch(evaluated).map_err(StartError::Launch)?;
         begun(launch.plan_hash.clone()).await.map_err(StartError::Record)?;
-        Ok(spawn(launch))
+        // Both locks are held until the child has started (`spawn` is awaited), not only until it is called.
+        Ok(spawn(launch).await)
     }
 
     /// The trust lock taken exclusively, for the writer E4 builds (a raise or a revocation): no start overlaps it.
@@ -706,7 +756,7 @@ mod tests {
     }
 
     fn read_plan() -> Plan {
-        Plan::build(&inv(), Want::new("scout", Tier::L0).grant(id(kind::DELPHI, "search_kb")).grant(id(kind::NATIVE, "Read")))
+        Plan::build(&inv(), Want::new("scout", Tier::L0).grant(id(kind::DELPHI, "search_kb")).grant(id(kind::DELPHI, "get_skill")).grant(id(kind::WRITE, "note")).grant(id(kind::EXEC, "web-search")))
     }
 
     fn standing_for(p: &Plan) -> Standing {
@@ -748,7 +798,7 @@ mod tests {
     fn spec_058_e3_s1_a_grant_missing_from_the_inventory_does_not_exist_for_the_plan_and_the_plan_is_carded() {
         let p = Plan::build(&inv(), Want::new("scout", Tier::L0).grant(id(kind::DELPHI, "search_kb")).grant(id(kind::DELPHI, "a_tool_registered_later")));
         assert_eq!(p.unlisted, ["delphi:a_tool_registered_later"]);
-        assert!(!p.delphi_tools.contains(&"a_tool_registered_later".to_string()));
+        assert!(!p.names(kind::DELPHI).contains(&"a_tool_registered_later".to_string()));
         let launch = p.launch(&p.hash()).unwrap();
         assert!(!launch.allows_delphi("a_tool_registered_later"), "denied in the child");
         assert!(matches!(decide(&p, None), Decision::Card { .. }), "an unknown grant asks, as main's scope_of does");
@@ -912,7 +962,8 @@ mod tests {
                     o1.lock().unwrap().push(format!("begun {h}"));
                     Ok(())
                 },
-                |l| {
+                |l| async move {
+                    tokio::task::yield_now().await;
                     o2.lock().unwrap().push(format!("spawn {}", l.plan_hash));
                     7
                 },
@@ -922,7 +973,7 @@ mod tests {
         assert_eq!(*order.lock().unwrap(), [format!("begun {}", p.hash()), format!("spawn {}", p.hash())]);
         // A hash that changed, a record that failed, and trust_deps that are not valid each spawn nothing.
         let spawned = std::sync::atomic::AtomicBool::new(false);
-        let go = |_: Launch| spawned.store(true, std::sync::atomic::Ordering::SeqCst);
+        let go = |_: Launch| async { spawned.store(true, std::sync::atomic::Ordering::SeqCst) };
         assert!(matches!(locks.begin(&p, "stale", |_| async { Ok(()) }, go).await, Err(StartError::Launch(_))));
         assert!(matches!(locks.begin(&p, &p.hash(), |_| async { Err("log down".to_string()) }, go).await, Err(StartError::Record(_))));
         let mut bad = p.clone();
@@ -931,7 +982,7 @@ mod tests {
         assert!(!spawned.load(std::sync::atomic::Ordering::SeqCst));
         // The exclusive trust lock excludes a start while it is held.
         let w = locks.trust_exclusive().await;
-        let blocked = tokio::time::timeout(std::time::Duration::from_millis(50), locks.begin(&p, &p.hash(), |_| async { Ok(()) }, |_| ())).await;
+        let blocked = tokio::time::timeout(std::time::Duration::from_millis(50), locks.begin(&p, &p.hash(), |_| async { Ok(()) }, |_| async {})).await;
         assert!(blocked.is_err(), "a start waits for the trust writer");
         drop(w);
     }
@@ -940,5 +991,50 @@ mod tests {
     fn spec_058_e3_s1_the_orchestrators_plan_holds_delegation_and_needs_a_card() {
         let p = role_plan("orchestrator");
         assert!(matches!(decide(&p, None), Decision::Card { .. }), "{:?}", p.grants());
+    }
+
+    /// Review P1: the closed list matches a grant by kind and identity, and a role's own table, not by class alone.
+    #[test]
+    fn spec_058_e3_s1_the_closed_list_matches_by_identity_and_the_roles_own_tools_and_a_native_read_is_carded() {
+        let card = |w: Want| matches!(decide(&Plan::build(&inv(), w), None), Decision::Card { .. });
+        assert!(!card(Want::new("scout", Tier::L0).grant(id(kind::DELPHI, "search_kb")).grant(id(kind::WRITE, "note")).grant(id(kind::EXEC, "web-search"))));
+        // A native tool of class read is not a Delphi read or capture tool: item 3(a) does not list it.
+        assert_eq!(inv().class_of("native:Read"), Some(Class::Read));
+        assert!(card(Want::new("scout", Tier::L0).grant(id(kind::DELPHI, "search_kb")).grant(id(kind::NATIVE, "Read"))));
+        // A Delphi read tool that is not on this role's table (the assistant has no capture tools; `read_file` is no worker tool).
+        assert!(card(Want::new("assistant", Tier::L0).grant(id(kind::DELPHI, "record_research"))));
+        assert!(card(Want::new("scout", Tier::L0).grant(id(kind::DELPHI, "read_file"))));
+        // An unclassified name is a governed write, and a name the lists do not carry is never cardless even when the inventory says read.
+        let wide = inv().with_engine_tools(["brand_new_tool"]);
+        assert!(matches!(decide(&Plan::build(&wide, Want::new("scout", Tier::L0).grant(id(kind::DELPHI, "brand_new_tool"))), None), Decision::Card { .. }));
+        // A manifest execute name of class read that is not a reading scope is carded.
+        assert!(card(Want::new("scout", Tier::L0).grant(id(kind::EXEC, "test-runner"))));
+    }
+
+    /// Review P1: one grant representation. Everything the launch reads is in the hash, and the launch is derived from the grants alone.
+    #[test]
+    fn spec_058_e3_s1_every_grant_the_launch_exposes_moves_the_plan_hash() {
+        let base = Plan::build(&inv(), Want::new("scout", Tier::L0).grant(id(kind::DELPHI, "search_kb")));
+        let base_launch = base.launch(&base.hash()).unwrap();
+        for extra in [id(kind::NATIVE, "Grep"), id(kind::DELPHI, "get_skill"), id(kind::CONNECTOR, "claudeai"), id(kind::AUTO_APPROVE, "delegate")] {
+            let p = Plan::build(&inv(), Want::new("scout", Tier::L0).grant(id(kind::DELPHI, "search_kb")).grant(extra.clone()));
+            assert_ne!(p.hash(), base.hash(), "{extra}");
+            assert_ne!(p.grant_set_hash(), base.grant_set_hash(), "{extra}");
+            assert_ne!(p.launch(&p.hash()).unwrap(), base_launch, "{extra}");
+        }
+        assert!(base_launch.strict_mcp() && !base_launch.auto_approve());
+        let conn = Plan::build(&inv(), Want::new("scout", Tier::L0).grant(id(kind::CONNECTOR, "claudeai")));
+        let l = conn.launch(&conn.hash()).unwrap();
+        assert!(!l.strict_mcp() && l.allows_connector("claudeai"), "only a plan that names the connectors drops the strict flag");
+        assert_eq!(l.extra_native(&["Bash".to_string()]), ["Bash"], "a carrier tool the plan does not name is reported");
+    }
+
+    #[test]
+    fn spec_058_e3_s1_the_child_plan_is_the_same_plan_at_dispatch_and_at_the_start_and_the_tier_is_in_it() {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../agents");
+        let m = AgentManifest::parse(&std::fs::read_to_string(dir.join("builder").join("AGENT.md")).unwrap()).unwrap();
+        let (a, b) = (Plan::for_child("builder", Tier::L5, &m), Plan::for_child("builder", Tier::L5, &m));
+        assert_eq!(a.hash(), b.hash());
+        assert_ne!(Plan::for_child("builder", Tier::L1, &m).hash(), a.hash(), "the start tier is part of what a card approves");
     }
 }

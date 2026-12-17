@@ -96,6 +96,9 @@ pub struct LaunchProfile {
     /// Copilot L1 (`specs/132` §6.2, C8): the bridge tools the seat is offered, by their own names. Non-empty with `mcp_config` set
     /// puts the bridge's config on the launch and narrows the CLI to exactly these tools; no native tool is offered.
     pub copilot_tools: Vec<String>,
+    /// The plan's native tools are the whole list, even under `Tools::Standard` (spec 058 E3-1): `--tools` is passed with `native_tools`, so
+    /// the CLI's standard set is not left to its own default. Set by the plan launch, never by a profile.
+    pub native_allowlist: bool,
 }
 
 /// The CLI's own tools named in `--disallowedTools` of a locked-down launch. `--tools ""` is the guard; this list only repeats it.
@@ -950,7 +953,7 @@ pub const COPILOT_NO_TOOLS: &str = "delphi-no-tools";
 pub const COPILOT_HOME_DIR: &str = ".copilot-home";
 const COPILOT_LOG_DIR: &str = ".copilot-logs";
 /// The read tools a span with `Tools::Standard` is offered. Writes and shell are denied by the CLI without an approver.
-const COPILOT_READ_TOOLS: [&str; 3] = ["view", "grep", "glob"];
+pub(crate) const COPILOT_READ_TOOLS: [&str; 3] = ["view", "grep", "glob"];
 
 /// The tools a Copilot ACP Builder is offered (`specs/132` §17.2 item 1): the reads (inside its worktree they run without asking; outside
 /// they come to Delphi's gate as permission requests, which refuses them) and the native edit tools, whose every call is a permission
@@ -1362,7 +1365,7 @@ fn args(l: &Launch) -> Vec<String> {
         a.extend(["--mcp-config".into(), cfg.display().to_string()]);
     }
     a.extend(["--model".into(), l.model.clone(), "--append-system-prompt".into(), l.system_prompt.clone()]);
-    if l.tools == Tools::None {
+    if l.tools == Tools::None || p.native_allowlist {
         a.extend(["--tools".into(), p.native_tools.join(",")]);
     }
     push_flag(&mut a, "--effort", o.effort.clone());

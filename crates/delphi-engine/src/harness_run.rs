@@ -956,11 +956,11 @@ impl Engine {
         // Servers a previous session had connected besides ours: the wait for the account's connectors holds out for them.
         let expect_servers: Vec<String> = self.inventory.seats().into_iter().find(|r| r.endpoint_id == ep.id).map(|r| r.mcp_servers.into_iter().filter(|(n, st)| n != crate::bridge::SERVER_NAME && st == "connected").map(|(n, _)| n).collect()).unwrap_or_default();
         // The CLI's own tools the span may use: for the Claude CLI they are given with `--tools`; for `agy` they are what its gate lets through.
-        let agy_native = if cli == Cli::Agy && !sc.toolless && profile.bridge { agy_native_tools(&profile.native_tools) } else { vec![] };
+        let mut agy_native = if cli == Cli::Agy && !sc.toolless && profile.bridge { agy_native_tools(&profile.native_tools) } else { vec![] };
         // Spec 092 TA-5: in a run that holds a grant a seat starts only if its own tools can be proven off for this launch. The Claude
         // seat's native list and account connectors are cleared; a Builder, agy and codex are refused (`seat_native_tools_off`).
         let connectors = connectors && !granted;
-        let mut lp = LaunchProfile { native_tools: if granted || builder || sc.readonly || sc.toolless || cli != Cli::Claude { vec![] } else { profile.native_tools.clone() }, auto_approve: delegate, claudeai_connectors: connectors, mcp_config: None, settle: self.settings.connector_settle, expect_servers, lock_down: granted && cli == Cli::Claude, single_call: false, copilot_tools: vec![] };
+        let mut lp = LaunchProfile { native_tools: if granted || builder || sc.readonly || sc.toolless || cli != Cli::Claude { vec![] } else { profile.native_tools.clone() }, auto_approve: delegate, claudeai_connectors: connectors, mcp_config: None, settle: self.settings.connector_settle, expect_servers, lock_down: granted && cli == Cli::Claude, single_call: false, copilot_tools: vec![], native_allowlist: false };
         // A forge reader on the Claude CLI: exactly its read list with `--tools`. Its working directory stays empty, so every read of
         // the copy is outside it and comes to `harness_decide` as a permission request first.
         if let (Some(f), Cli::Claude) = (&sc.forge, cli) {
@@ -972,17 +972,29 @@ impl Engine {
                 return Ok(Err(HarnessErr::retry(format!("a run with an operator authorization cannot use the {} seat: {}", cli.program(), why))));
             }
         }
-        // Spec 058 §24.14 (E3-1): the one plan of this launch, built once from what the engine offers now. The launch is then built from the
-        // plan's grant set only (allowlist form): what the plan does not name is not offered. `decide` is recorded here; no card is raised
-        // on this path (the dispatch crossing in `talk_only.rs` is where a card is asked for).
-        {
+        // Spec 058 §24.14 (E3-1): the one plan of this launch, built once from everything the carrier would expose: Delphi's bridge tools, the
+        // CLI's own tools (which for a Builder are its whole standard set, and for `agy` what its gate lets through) and the account's
+        // connectors. The carrier's flags, hook policy and connector set are then built from the plan's grants alone (allowlist form), and a
+        // carrier that cannot be held to them is not started. `decide` is recorded here; the card for this path is a later slice's.
+        let (plan, plan_hash) = {
             use crate::plan::{decide, id, kind, Inventory, Plan, Want};
-            let inventory = Inventory::current().with_engine_tools(bridge_defs.iter().map(|d| d.name.as_str())).with_native_tools(lp.native_tools.iter().map(String::as_str));
+            let carrier_native: Vec<String> = match (cli, tools) {
+                (Cli::Claude, Tools::Standard) => crate::harness::NATIVE_TOOL_NAMES.iter().map(|s| s.to_string()).collect(),
+                (Cli::Claude, _) => lp.native_tools.clone(),
+                (Cli::Agy, _) => agy_native.clone(),
+                (Cli::Copilot, Tools::Standard) if opts.app_server => crate::harness::COPILOT_ACP_BUILDER_TOOLS.iter().map(|s| s.to_string()).collect(),
+                (Cli::Copilot, Tools::Standard) => crate::harness::COPILOT_READ_TOOLS.iter().map(|s| s.to_string()).collect(),
+                (_, Tools::Standard) => {
+                    return Ok(Err(HarnessErr::retry(format!("the {} seat's own tools cannot be held to a plan's grants, so it is not started with its standard tools", cli.program()))));
+                }
+                _ => vec![],
+            };
+            let inventory = Inventory::current().with_engine_tools(bridge_defs.iter().map(|d| d.name.as_str())).with_native_tools(carrier_native.iter().map(String::as_str));
             let mut want = Want::new(&sc.role, sc.span.ceiling());
             want.scope.workspace = self.ws.home.display().to_string();
             want.scope.mission = sc.m.id.clone();
             want.grants.extend(bridge_defs.iter().map(|d| id(kind::DELPHI, &d.name)));
-            want.grants.extend(lp.native_tools.iter().map(|n| id(kind::NATIVE, n)));
+            want.grants.extend(carrier_native.iter().map(|n| id(kind::NATIVE, n)));
             if lp.claudeai_connectors {
                 want.grants.push(id(kind::CONNECTOR, "claudeai"));
             }
@@ -991,17 +1003,27 @@ impl Engine {
             }
             let plan = Plan::build(&inventory, want);
             let decision = decide(&plan, None);
-            match plan.launch(&plan.hash()) {
-                Ok(launch) => {
-                    bridge_defs = launch.defs(std::mem::take(&mut bridge_defs));
-                    lp.native_tools = launch.native_tools(&lp.native_tools);
-                    let mut summary = plan.summary();
-                    summary["decision"] = json!(decision.as_str());
-                    sc.m.append(sc.ev("span.plan", summary)).await?;
-                }
+            let plan_hash = plan.hash();
+            let launch = match plan.launch(&plan_hash) {
+                Ok(l) => l,
                 Err(e) => return Ok(Err(HarnessErr::retry(e.to_string()))),
+            };
+            // Every flag below comes from the launch, not from the profile or the carrier's own list.
+            bridge_defs = launch.defs(std::mem::take(&mut bridge_defs));
+            lp.native_tools = launch.native_tools(&carrier_native).into_iter().filter(|_| cli == Cli::Claude).collect();
+            lp.native_allowlist = cli == Cli::Claude && tools == Tools::Standard;
+            lp.claudeai_connectors = !launch.strict_mcp();
+            lp.auto_approve = launch.auto_approve();
+            agy_native = if cli == Cli::Agy { launch.native_tools(&carrier_native) } else { vec![] };
+            let extra = launch.extra_native(&carrier_native);
+            if !extra.is_empty() || (lp.claudeai_connectors && cli != Cli::Claude) {
+                return Ok(Err(HarnessErr::retry(crate::plan::LaunchError::Unenforceable(format!("the carrier would expose {extra:?} beyond the plan")).to_string())));
             }
-        }
+            let mut summary = plan.summary();
+            summary["decision"] = json!(decision.as_str());
+            sc.m.append(sc.ev("span.plan", summary)).await?;
+            (plan, plan_hash)
+        };
         let (mut _bridge, mut bridge_rx): (Option<Bridge>, Option<tokio::sync::mpsc::Receiver<BridgeCall>>) = (None, None);
         let mut gate_rx: Option<tokio::sync::mpsc::UnboundedReceiver<HookNote>> = None;
         let mut gate_policy: Option<HookPolicy> = None;
@@ -1154,9 +1176,18 @@ impl Engine {
         // `specs/143` §2.3 item 3: from before it starts until it has ended, a seat or a span holds its endpoint against bridged
         // calls. It checks nothing and waits for nothing.
         let _holds_endpoint = self.bridge.gate.seat(&ep.id);
-        let mut session = match Session::start(&launch).await {
-            Ok(s) => s,
-            Err(e) => return Ok(Err(HarnessErr::retry(e))),
+        // E4 item 17C: the real start is the critical section: both locks, trust dependencies validated, `span.begun` written with the plan
+        // hash, then the child spawned, and the locks held until it has started.
+        let begun_ev = sc.ev("span.begun", json!({"plan_hash": plan_hash}));
+        let begun_log = sc.m.clone();
+        let mut session = match self
+            .start_locks
+            .begin(&plan, &plan_hash, |_| async move { begun_log.append(begun_ev).await.map(|_| ()).map_err(|e| e.to_string()) }, |_| async { Session::start(&launch).await })
+            .await
+        {
+            Ok(Ok(s)) => s,
+            Ok(Err(e)) => return Ok(Err(HarnessErr::retry(e))),
+            Err(e) => return Ok(Err(HarnessErr::retry(e.to_string()))),
         };
         let (mut text_parts, mut final_text, mut result): (Vec<String>, Option<String>, Option<Event>) = (Vec::new(), None, None);
         let mut metered = 0u64;
@@ -5086,7 +5117,7 @@ echo "$answer" > '{answer_file}'
         let args: Vec<String> = fs::read_to_string(argv).unwrap().lines().map(String::from).collect();
         let after = |flag: &str| args[args.iter().position(|a| a == flag).unwrap() + 1].clone();
         assert_eq!(after("--permission-mode"), "manual", "a Builder is always on Delphi's rules");
-        assert!(!args.iter().any(|a| a == "--tools") && args.iter().any(|a| a == "--strict-mcp-config"), "the CLI's standard set, and no account connectors, for a Builder: {:?}", args);
+        assert!(after("--tools").split(',').any(|t| t == "Edit") && args.iter().any(|a| a == "--strict-mcp-config"), "the CLI's standard set named in the plan, and no account connectors, for a Builder: {:?}", args);
         let started = &events_of(&f, "harness.started")[0].payload;
         assert_eq!((started["tools"].as_str(), started["approvals"].as_str()), (Some("standard"), Some("delphi")));
         let offered: Vec<&str> = started["bridge"].as_array().unwrap().iter().filter_map(|v| v.as_str()).collect();

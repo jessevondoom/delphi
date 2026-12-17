@@ -515,6 +515,11 @@ pub struct Engine {
     /// Single spans narrowed to read-only, by `<mission id>/<handoff id>` (`specs/086` §6.4, `specs/062` §6): a host Panel's foreign
     /// seat opened with tools. Its task is the host's Panel, not a host-raised task, so `readonly_tasks` does not reach it.
     pub(crate) readonly_handoffs: Mutex<HashSet<String>>,
+    /// The plan hash a dispatched child's start must still match, by `<mission id>/<handoff id>` (`specs/058` §24.14, E3-1): what the
+    /// card named, or what `decide` judged. The child's own start builds its plan again and refuses to start on any difference.
+    pub(crate) launch_plans: Mutex<HashMap<String, String>>,
+    /// E4 item 17C's locks: every real start of a harness child goes through them.
+    pub(crate) start_locks: crate::plan::StartLocks,
     /// Model calls spent on provisional decisions, by `<mission id>/<task id>` (`[optimistic] max_approver_calls`).
     pub(crate) approver_calls: Mutex<HashMap<String, u32>>,
     /// How the team is spread over the providers for now (`/pace`, `specs/035` D-21). Kept in memory on purpose: it lasts until the
@@ -708,6 +713,24 @@ pub(crate) fn outbound_withheld(readonly: bool, ceiling: delphi_core::provenance
 /// (`t_0003`, `ho_t_0003_red-team_r1`), so the mission is part of it.
 pub(crate) fn readonly_key(mission: &str, id: &str) -> String {
     format!("{mission}/{id}")
+}
+
+impl Engine {
+    /// E3-1: the plan hash this child's start must match. Set by the dispatch that judged or carded the plan; consumed by the start.
+    pub(crate) fn expect_plan(&self, mission: &str, handoff_id: &str, plan_hash: String) {
+        self.launch_plans.lock().unwrap().insert(readonly_key(mission, handoff_id), plan_hash);
+    }
+
+    /// E3-1: at the child's own start, build its plan again from the manifest as it is now and the tier it starts at, and refuse on any
+    /// difference from the hash that was judged or carded. A child with no expected hash (not dispatched) is not checked here.
+    pub(crate) fn check_expected_plan(&self, mission: &str, handoff_id: &str, role: &str, start: delphi_core::provenance::Tier, manifest: &crate::workspace::AgentManifest) -> Result<(), EngineError> {
+        let Some(expected) = self.launch_plans.lock().unwrap().remove(&readonly_key(mission, handoff_id)) else { return Ok(()) };
+        let now = crate::plan::Plan::for_child(role, start, manifest).hash();
+        if now == expected {
+            return Ok(());
+        }
+        Err(EngineError::Invalid(format!("{} (judged {}, now {})", crate::plan::CHANGED_PREFIX, &expected[..12.min(expected.len())], &now[..12])))
+    }
 }
 
 /// A help task's entry in `help_reading` or `help_excerpts`, removed when the task ends, is cancelled or fails, so nothing outlives it.
@@ -1268,6 +1291,11 @@ impl Engine {
             };
             let bundle_agent = bundle_agent.or_else(|| handoff.bundle_agent.as_ref().map(|t| crate::bundle_load::LoadedAgent { id: t.clone(), host_role: role.clone(), block: String::new(), allowed_tools: Some(Default::default()), unmapped: vec![] }));
             let manifest = self.ws.load_manifest(&role)?;
+            // E3-1: a dispatched child starts only if its plan, built again from the manifest as it is now and the tier it starts at, is the
+            // one that was judged or carded.
+            if fresh {
+                self.check_expected_plan(&m.id, &handoff.handoff_id, &role, span.ceiling(), &manifest)?;
+            }
             let snapshot = self.ws.load_snapshot(&role)?;
             let tier = handoff.routing_directive.model_tier.clone().unwrap_or_else(|| self.default_tier_of(&role, &manifest));
             let family = handoff.routing_directive.model_family.clone().unwrap_or_else(|| self.cfg.get().family_for_role(&role).to_string());
@@ -3613,11 +3641,15 @@ impl Engine {
         }
         // The taint-gated action table: a span at L1 or below needs a Red approval to dispatch (the child
         // would inherit its taint); anything else dispatches freely.
+        // E3-1: the child's exact plan, at the tier it will start at (a child starts at its parent's ceiling). The card names its hash, and
+        // the child's own start refuses on any difference.
+        let child_manifest = self.ws.load_manifest(role)?;
+        let child_plan = crate::plan::Plan::for_child(role, sc.span.child("plan").ceiling(), &child_manifest);
         match sc.span.gate(Action::DispatchAgent) {
             Gate::Allow => {}
             Gate::Deny => return Ok((tool_result_error("dispatch is not allowed from a span at this taint level"), None)),
             Gate::Red => {
-                let payload = json!({"tool": "dispatch_agent", "role": role, "objective": objective, "ceiling": sc.span.ceiling().as_str()});
+                let payload = json!({"tool": "dispatch_agent", "role": role, "objective": objective, "ceiling": sc.span.ceiling().as_str(), "plan_hash": child_plan.hash(), "grant_set_hash": child_plan.grant_set_hash(), "start_tier": child_plan.start_tier().as_str()});
                 let summary = format!("dispatch `{}` from a span tainted at {} (the child inherits the taint)", role, sc.span.ceiling());
                 if let Some(denied) = self.ask(sc, ApprovalTier::Red, "dispatch_agent", "dispatch_agent", &summary, &payload).await? {
                     return Ok((denied, None));
@@ -3662,7 +3694,11 @@ impl Engine {
         if let Some(ref b) = bundle_agent {
             self.introduce_agent(b);
         }
-        let mut out = self.run_span(&sc.m.clone(), &sc.task_id.clone(), child.clone(), Some(sc.span.clone()), sc.depth + 1).await?;
+        self.expect_plan(&sc.m.id, &child.handoff_id, child_plan.hash());
+        let mut out = match self.run_span(&sc.m.clone(), &sc.task_id.clone(), child.clone(), Some(sc.span.clone()), sc.depth + 1).await {
+            Err(EngineError::Invalid(e)) if e.starts_with(crate::plan::CHANGED_PREFIX) => return Ok((tool_result_error(e), None)),
+            r => r?,
+        };
         if role == "investigator" {
             let lower = out.text.to_lowercase();
             let exhausted = lower.contains("exhausted")
@@ -3692,7 +3728,12 @@ impl Engine {
                 // first attempt ended, not at the parent's ceiling before it.
                 let mut retry_parent = sc.span.clone();
                 retry_parent.observe_input_from(out.ceiling, &format!("the first attempt of the dispatched {role}"));
-                out = self.run_span(&sc.m.clone(), &sc.task_id.clone(), retry_child, Some(retry_parent), sc.depth + 1).await?;
+                // The retry starts lower, so it is a different plan: its own hash, judged on its own tier.
+                self.expect_plan(&sc.m.id, &retry_child.handoff_id, crate::plan::Plan::for_child(role, retry_parent.child("plan").ceiling(), &child_manifest).hash());
+                out = match self.run_span(&sc.m.clone(), &sc.task_id.clone(), retry_child, Some(retry_parent), sc.depth + 1).await {
+                    Err(EngineError::Invalid(e)) if e.starts_with(crate::plan::CHANGED_PREFIX) => return Ok((tool_result_error(e), None)),
+                    r => r?,
+                };
             }
         }
         let st = match &out.status {

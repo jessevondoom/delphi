@@ -382,17 +382,28 @@ impl Engine {
             let pointers: Vec<String> = ask.pointers.iter().filter(|p| offered.contains(p)).cloned().collect();
             let child_manifest = self.ws.load_manifest(&ask.role)?;
             let scope = scope_of(&child_manifest);
-            // E3-1: one plan, one decision. The card covers the plan hash; the closed list agrees with `scope_of` for every shipped role.
-            let plan = crate::plan::Plan::build(&crate::plan::Inventory::current(), crate::plan::Want::from_manifest(&ask.role, span.ceiling(), &child_manifest));
-            let needs_card = matches!(crate::plan::decide(&plan, None), crate::plan::Decision::Card { .. }) || scope == Scope::Acts;
+            // E3-1: the exact child plan, including the tier it starts at, is judged before any card, and the card names that plan's hash.
+            // The plan the operator's yes starts is the one at their trust (L5); with no card it is the one at the turn's own tier.
+            let base = crate::plan::Plan::for_child(&ask.role, span.ceiling(), &child_manifest);
+            let needs_card = matches!(crate::plan::decide(&base, None), crate::plan::Decision::Card { .. }) || scope == Scope::Acts;
+            let carded = below && needs_card;
+            let plan = if carded { crate::plan::Plan::for_child(&ask.role, Tier::L5, &child_manifest) } else { base };
             let objective = child_objective(&handoff_objective, &ask.objective, &pointers, below);
             // Where the child starts: the turn's own tier, unless the operator's yes raises it to their trust.
-            let start = if below && needs_card {
-                let payload = json!({"tool": "dispatch_agent", "role": ask.role, "objective": objective, "scope": scope.as_str(), "plan_hash": plan.hash(), "grant_set_hash": plan.grant_set_hash(), "sources": read_below, "ceiling": span.ceiling().as_str()});
+            let start = if carded {
+                let payload = json!({"tool": "dispatch_agent", "role": ask.role, "objective": objective, "scope": scope.as_str(), "plan_hash": plan.hash(), "grant_set_hash": plan.grant_set_hash(), "start_tier": plan.start_tier().as_str(), "sources": read_below, "ceiling": span.ceiling().as_str()});
                 let summary = format!("dispatch `{}` ({}) from an orchestrator turn that read below the acting threshold", ask.role, scope.as_str());
                 let who = Asker { m, task_id, span_id: &span_id, role: ROLE };
                 match self.ask_resolution(&who, ApprovalTier::Red, "dispatch_agent", "dispatch_agent", &summary, &payload, None).await? {
-                    Resolution::Approved { .. } => Tier::L5,
+                    Resolution::Approved { .. } => {
+                        // The plan is evaluated again where the yes is acted on: a manifest that changed while the card was open starts nothing.
+                        let again = self.ws.load_manifest(&ask.role).map(|m| crate::plan::Plan::for_child(&ask.role, plan.start_tier(), &m));
+                        if again.map(|a| a.hash()).ok().as_deref() != Some(plan.hash().as_str()) {
+                            notes.push(format!("(The plan for `{}` changed while the card was open; nothing was started.)", ask.role));
+                            continue;
+                        }
+                        plan.start_tier()
+                    }
                     _ => {
                         notes.push(format!("(The dispatch of `{}` was not approved; nothing was started.)", ask.role));
                         continue;
@@ -410,9 +421,17 @@ impl Engine {
                 notes.push(format!("(The dispatch of `{}` was not valid: {e}.)", ask.role));
                 continue;
             }
-            m.append(ev("talk_only.dispatch", json!({"role": ask.role, "scope": scope.as_str(), "start": start.as_str(), "approved": below && needs_card, "plan_hash": plan.hash(), "pointers": pointers}))).await?;
+            m.append(ev("talk_only.dispatch", json!({"role": ask.role, "scope": scope.as_str(), "start": start.as_str(), "approved": carded, "plan_hash": plan.hash(), "pointers": pointers}))).await?;
             self.introduce_agent(&ask.role);
-            let out = self.run_span(m, task_id, child, Some(parent), 1).await?;
+            self.expect_plan(&m.id, &child.handoff_id, plan.hash());
+            let out = match self.run_span(m, task_id, child, Some(parent), 1).await {
+                Ok(o) => o,
+                Err(crate::mission::EngineError::Invalid(e)) if e.starts_with(crate::plan::CHANGED_PREFIX) => {
+                    notes.push(format!("(The dispatch of `{}` was refused at its start: its plan changed after it was evaluated; nothing was started.)", ask.role));
+                    continue;
+                }
+                Err(e) => return Err(e),
+            };
             let text = match &out.status {
                 Status::Done => out.text.clone(),
                 Status::Escalated(r) => format!("{}\n(the {} did not finish: {r})", out.text, ask.role),
