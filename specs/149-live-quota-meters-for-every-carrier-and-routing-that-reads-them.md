@@ -407,50 +407,77 @@ v1 total **44 hours** (S1 26, S2 5, S3 13), or 46 with the hook fallback. The ea
 
 ### 10.12 Erratum: no-create on the bundled SQLite build (DRAFT — not in force)
 
-**Status: draft.** Proposed by the orchestrator on 2026-12-17, from the S1 builder's measurements. Until the operator approves it, §10.6 and §10.10 as written stay in force. Under them the reader is **off** on the bundled build: the self-test's "neither" case fails (item 1 below).
+**Status: draft.** Proposed by the orchestrator on 2026-12-17, from the S1 builder's measurements and the cross-family red-team read of PR #1283. Until the operator approves it, §10.6 and §10.10 stay in force as written. Under them, the reader is **off** on the bundled build, because the self-test's "neither" case fails (item 1 below).
 
-**Measured 2026-12-17** (builder, macOS, `rusqlite` 0.41.1 with `libsqlite3-sys` 0.39.1 `bundled`, a scratch crate outside the repository, since deleted). A WAL database in a private folder, opened with the production options of §10.6.1:
+**Measured 2026-12-17.** The S1 builder ran this on macOS, with `rusqlite` 0.41.1 and `libsqlite3-sys` 0.39.1 `bundled`, in a scratch crate outside the repository that has since been deleted. A WAL database in a private folder was opened with the production options of §10.6.1:
 
-| Case | Production options | Plus an `xOpen` shim that clears `CREATE` and `READWRITE` and sets `READONLY` |
+| Case | Production options | Plus a prototype `xOpen` shim (clears `CREATE` and `READWRITE`, sets `READONLY`) |
 | :-- | :-- | :-- |
-| Neither sidecar | Fails (`SQLITE_CANTOPEN`, 14), and **creates an empty `-wal`** (mode 0644) | Fails (14), **nothing created** |
-| `-wal` present, no `-shm` | Fails (14), nothing created or changed | Same |
+| Neither sidecar | Fails (`SQLITE_CANTOPEN`, 14), and **creates an empty `-wal`** (0644) | Fails (14); **nothing created** |
+| `-wal` present, no `-shm` | Fails (14); nothing created or changed | Same |
 | Both present | Reads the rows; the three files keep identical bytes, modes and mtimes | Same |
 | Empty `-wal` 0600, no `-shm`, database 0644 | Fails (14); **the `-wal` mode becomes 0644** | Same: the mode still changes |
 | Empty `-wal` 0600 and empty `-shm` 0600, database 0644 | Reads; **both modes become 0644** | Same: both modes still change |
 
-So:
-1. The claim of §10.6.1, that SQLite opens a WAL database with no `-wal` "only by failing", is false on this build. It fails, but it first creates the `-wal`. With d2 as written, the reader is off everywhere it is built.
-2. SQLite changes the permission bits of a **zero-length** `-wal` or `-shm` to the database's when they differ. It does this on its own open path, whatever flags `xOpen` receives. No open flag or `xOpen` shim prevents it. The `-shm` is opened by SQLite's shared-memory code, not `xOpen`.
+**What follows from this:**
+1. §10.6.1 says SQLite opens a WAL database that has no `-wal` "only by failing". On this build that is false: the open does fail, but only after it has created the `-wal`. With d2 as written, the reader is off wherever it is built.
+2. SQLite changes the permission bits of a **zero-length** sidecar to the database's when they differ. It does this inside its own open path, whatever flags `xOpen` receives, and no open flag or `xOpen` shim prevents it. The `-shm` is opened by SQLite's shared-memory code, not through `xOpen`.
+3. The red-team read of the bundled source (`sqlite3.c`, not run) found more paths that a flag rewrite alone does not cover:
+   - a nameless temporary open (Linux `O_TMPFILE`), and `EXCLUSIVE` or `DELETEONCLOSE` requests;
+   - the pager probing an existing empty `-journal`, which can re-mode it;
+   - a pager `xDelete` for an empty database that has a WAL;
+   - `fchown` on WAL, journal and `-shm` opens when the process is privileged.
 
-Three options were considered:
-- **(a)** Keep §10.6. The reader is off, and session spend is never read. Capability lost against the approved design.
-- **(b)** Accept the creation as a residual risk.
-- **(c)** Prevent the creation at the open with an `xOpen` shim, and refuse the permission case in the preflight.
+**Options considered**
+- **(a) Keep §10.6.** The reader is off and session spend is never read.
+- **(b) Accept the creation** as a residual risk. This abandons the no-create promise.
+- **(c) Prevent creation, deletion and temporary files at the VFS, and refuse the permission cases in the preflight.**
 
-**(c) is chosen** under the standing words (2026-12-16): "choose the lower friction / higher capability options for any outstanding choices". It keeps the reader on, and it keeps "nothing is created" true at the open. The texts below replace the ones they name once approved.
+**(c) is chosen** under the standing words (2026-12-16): "choose the lower friction / higher capability options for any outstanding choices".
 
-1. **§10.6 rule 1, last sentence but one, becomes:**
-   > With `readonly_shm=1` SQLite opens the `-shm` read-only and never creates it, and through the no-create VFS of rule 2a.d SQLite cannot create any file. So **no file is created or removed beside the store, and no byte of the store, its `-wal` or its `-shm` is written by this reader** (measured on the bundled build, §10.12). The one residual effect is a change of permission bits on a zero-length sidecar, and only in the race named in rule 2a.d.
-2. **§10.6 rule 2a.c gains, after "If either is missing the answer is `unreadable` and nothing is opened.":**
-   > Record the permission bits (`mode & 0o777`) of all three files. If either sidecar has size 0 and permission bits that differ from the database's, the answer is `unreadable` and nothing is opened: SQLite would change them (§10.12 item 2).
-3. **§10.6 rule 2a.d's first sentence becomes:**
-   > Open with exactly the options of rule 1, **through `delphi_nocreate`**. This is a VFS registered once per process that delegates every method to the platform's default `unix` VFS and changes only `xOpen`: it clears `SQLITE_OPEN_CREATE` and `SQLITE_OPEN_READWRITE` and sets `SQLITE_OPEN_READONLY`, for every file SQLite opens through it.
+**Availability limit, for the operator's approval.** Option (c) refuses one state that plain SQLite would read: an empty sidecar whose mode differs from the database's (the last row of the table). Reading that state means SQLite changes the host's file metadata, which §10.6 forbids.
+- This is narrower than the approved design promised, and it is not parity with that design. Main has no session spend reader, so nothing is lost compared with main.
+- Copilot's own SQLite creates the sidecars with the database's mode, so this state needs another process to have changed them.
 
-   Then add:
-   > `readonly_shm=1` still guards the `-shm`, which SQLite opens outside `xOpen`. If the VFS cannot be registered, the reader is off (rule d2). **Residual, accepted:** if the host truncates a sidecar to zero bytes **and** changes its mode between the preflight and the open, SQLite may set that sidecar's permission bits to the database's. No byte is written and nothing is created. Rule e detects it (`store_untrusted`, no figures). The host's own files are owned by the same user, and the bits set are the database's own.
+Once approved, the texts below replace the ones they name.
 
-   The words "and never copies the store" and the rest of rule d stay.
-4. **§10.6 rule 2a.d2:**
-   - The self-test opens through `delphi_nocreate` with the production options in every case.
-   - It adds a fourth case: an empty `-wal` and an empty `-shm`, both 0600, with the database 0644. The **production preflight** must refuse it, and no mode, byte or mtime may change.
-   - The rest of d2 stands: the "neither" case must fail with nothing created, and any case that differs turns the reader off.
-5. **§10.6 rule 2a.e** rechecks the permission bits recorded in rule c as well as `(dev, ino)`. A change gives `store_untrusted`.
-6. **§10.10 OD-S18's answer becomes:**
-   > At the open: `mode=ro&readonly_shm=1` for the `-shm`, plus the `delphi_nocreate` VFS (an `xOpen` shim, about 25 lines of FFI) for every file SQLite opens through `xOpen`. Plus a preflight refusal for the permission case, and a start-up self-test that turns the reader off if the build does not behave.
+1. **§10.6 rule 1.** The sentence that begins "With `readonly_shm=1` SQLite opens the `-shm` read-only" and ends "(measured, §10.11 item 13)." becomes:
+   > With `readonly_shm=1` SQLite opens the `-shm` read-only and never creates it. The reader VFS of rule 2a.d refuses every create, delete and temporary-file open. So **no file is created or removed beside the store, and no byte of the store, its `-wal` or its `-shm` is written by this reader.** The one residual is the permission-bit change named in rule 2a.d.
+2. **§10.6 rule 2a.b.** Add at the end:
+   > If the effective user id is 0, the reader is off: SQLite may change a file's owner on a privileged open.
+3. **§10.6 rule 2a.c.** Add after "If either is missing the answer is `unreadable` and nothing is opened.":
+   > Take the database's values from rule b's `fstat`. Take each sidecar's `(dev, ino)`, size, permission bits (`mode & 0o777`), owner and group from the same no-follow stat. The answer is `unreadable`, and nothing is opened, if either sidecar has size 0 and permission bits that differ from the database's, or if a `-journal` file exists beside the store. "Nothing is opened" means no SQLite open; rule b's read-only descriptor is already open.
+4. **§10.6 rule 2a.d.** Replace the rule's text up to and including "never copies the store." with:
+   > **The open is enforced by a reader-only VFS, `delphi_ro`.** It is registered once per process and never made SQLite's default. It delegates to the platform's `unix` VFS, except:
+   > - `xOpen` refuses (`SQLITE_CANTOPEN`, before delegating) a request with no name, a temporary, transient or sub-journal kind, or the `EXCLUSIVE` or `DELETEONCLOSE` flag. Every other request is passed on with `SQLITE_OPEN_CREATE` and `SQLITE_OPEN_READWRITE` cleared and `SQLITE_OPEN_READONLY` set.
+   > - `xDelete` refuses without delegating.
+   >
+   > The connection is opened with exactly the options of rule 1 plus `vfs=delphi_ro`. Before the query, it sets `PRAGMA temp_store=MEMORY` and `SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE`, and reads both back. `readonly_shm=1` guards the `-shm`, which SQLite opens outside `xOpen`. If the VFS cannot be registered, or a setting does not read back, the reader is off (rule d2).
+   >
+   > **Answers:**
+   > - An absent required sidecar, including one lost after the preflight, or a permission-case refusal, returns `unreadable` with all figures null.
+   > - An observed identity, type, owner, group or mode trust failure returns `store_untrusted` with all figures null.
+   > - These hold through the query and the recheck, even when the connection was created.
+   > - No alternate open is attempted, and the reader never copies the store.
+   >
+   > **Residual, accepted:** The size and mode preflight is a point-in-time refusal, not a guard. At SQLite's open, a zero-length sidecar may take the database's permission bits if they differ at that moment. A change to size alone, to permissions alone, or to the file at the path can be enough. The recheck discards the figures when it observes a difference. It does not prevent or undo the change, and it can miss one that restores the recorded mode. This exception does not cover rollback journals or ownership changes: those are prevented by rule c's `-journal` refusal and rule b's root check.
 
-   It continues:
-   > `immutable=1` stays rejected (it ignores the `-wal`, §10.6.2). The earlier rejection of a VFS assumed it had to intercept the `-shm`. It does not: `readonly_shm=1` covers the `-shm`, and the shim covers only what `xOpen` creates (measured, §10.12). No operator step.
-7. **§10.9 gains AC-S25 (the bundled build).** On the bundled build, through the production code path: the first three cases of §10.12's table give the answers in its right-hand column. The last two are refused by the preflight before any open, with every mode, byte and mtime unchanged. AC-S23's "removes both" run returns `unreadable` with nothing created.
-8. **§10.11 items 13 and 19:** "Not tested on the bundled build" is replaced by "measured on the bundled build on macOS, §10.12". Item 13's sentence "With `mode=ro&readonly_shm=1` the same case failed to open and created nothing" also holds on the bundled build.
-9. **Slice S1** gains about 1 hour (the shim, its registration and the fourth self-test case). The v1 total becomes 45 hours, or 47 with the hook fallback.
+   The rest of rule d stays as written, from "All queries run inside one read transaction" on.
+5. **§10.6 rule 2a.d2.**
+   - The self-test runs through `delphi_ro` with the production options and the production query, in every case.
+   - Its cases are those of AC-S25 that can run without a host. Any case that differs turns the reader off.
+6. **§10.6 rule 2a.e.** The recheck compares size, permission bits, owner and group as well as `(dev, ino)`. A difference gives `store_untrusted`.
+7. **§10.6 rule 3a.** Add:
+   > Not needing write access is not the guarantee. Where write access exists, the reader still cannot use it: `delphi_ro` neither creates nor deletes files, and it opens none for writing.
+8. **§10.6 rule 3d.** "Any failure is `store_untrusted`." becomes "Failures map to answers as in rule 2a.d."
+9. **§10.10 OD-S18.** The answer becomes:
+   > The reader-only VFS `delphi_ro` refuses creation, deletion, temporary files and write opens. `readonly_shm=1` covers the `-shm`. A preflight refusal handles the permission case and an existing `-journal`, the reader is off as root, temporary storage is in memory, there is no checkpoint on close, and a start-up self-test turns the reader off if the build does not behave. `immutable=1` stays rejected (it ignores the `-wal`, §10.6.2). The earlier rejection of a VFS assumed the VFS had to intercept the `-shm`; it does not, because `readonly_shm=1` covers the `-shm`. No operator step.
+10. **§10.9 gains AC-S25 (the bundled build):**
+    > - **Removal cases.** Exercise the production SQLite open **and query** with AC-S23's post-preflight hook for each of the three removal cases. Verify `unreadable`, every figure null, and no create, delete or change attributable to the reader through connection close.
+    > - **Both sidecars present.** Read a sentinel row that is committed only in the WAL.
+    > - **Permission cases.** In separate preflight fixtures, keep both sidecars present and vary an empty, mismatched-mode `-wal` and `-shm` independently. Assert no SQLite open, and unchanged inode, size, bytes, mode, mtime and ctime.
+    > - **Journal and temp.** Exercise an existing empty `-journal`, which must be refused, and a production query forced to need temporary storage, which must stay in memory.
+    > - **File operations.** On supported bundled targets, observe file operations as well as final state: a directory listing cannot catch an unnamed or create-then-unlink temporary file.
+11. **§10.11 item 19, and the clause of item 13 that begins "The bundled build (`rusqlite` 0.41.1) and non-macOS platforms were not run",** are replaced by:
+    > On bundled macOS, with the WAL present and the SHM absent, `mode=ro&readonly_shm=1` failed without creating a file. With neither present, those options created an empty WAL before failing, and the prototype shim prevented that creation. The table does not verify bundled runtime `NOFOLLOW` behaviour, non-macOS behaviour, or the result with a live writer.
+12. **Slice S1** gains about 2 hours: the VFS, its registration and settings, and the AC-S25 fixtures. The v1 total becomes 46 hours, or 48 with the hook fallback.
