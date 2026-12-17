@@ -334,6 +334,8 @@ Research the operator asks for (the expand job, `specs/028` §10) is written whe
 
 ## 23. Amendment 058-A11: a moved project is held, not lost, and `delphi relink` re-points it (approved 2026-12-05)
 
+> **Proposed amendment, not approved:** [`specs/062`](062-delphi-as-host-agent-mcp-server.md) §3.3.1 (062-A2, Rule 2) makes `scope::placement` the one resolver for host roots, pointers and `search_kb`.
+
 **Status: approved.** It was approved by the operator on 2026-12-05, in three messages quoted verbatim in order:
 
 1. "yes please run a council. i approve the spec/concept. let's see what the crew thinks."
