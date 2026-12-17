@@ -1862,6 +1862,25 @@ mod tests {
         }
     }
 
+    /// Round 6 of the read of #1280: escaped and unbalanced quotes at the hook.
+    #[test]
+    fn the_hook_fails_closed_on_escaped_and_unbalanced_quotes() {
+        let (_t, dir) = ws();
+        for t in [
+            r#"Explain "The example says \"Read the note; then summarize it\"."#,
+            "Summarize the \"draft",
+            "Explain “Read the note; then summarize it",
+            "Explain `Read the note; then summarize it",
+            "Research \"churn benchmarks",
+        ] {
+            assert!(named_lines(&dir, t, "claude-code").is_empty(), "{t:?}");
+        }
+        for t in ["Summarize \"the draft\" for me", "Summarize “the draft” for me"] {
+            let w = named_lines(&dir, t, "claude-code");
+            assert!(w.len() == 1 && w[0].contains("(role writer)"), "{t:?}: {w:?}");
+        }
+    }
+
     /// §2 budgets (400 ms for the brief, 150 ms for a prompt with a mention) are for a warm disk; a debug build under a loaded
     /// test run is slower, so this asserts only the hard 2 s deadline and prints what it measured (`--nocapture`).
     #[test]

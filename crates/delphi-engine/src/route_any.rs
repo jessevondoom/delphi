@@ -200,10 +200,21 @@ fn is_mark(c: &[char], j: usize) -> bool {
 /// matching quotation marks (double, curly, or single). An unclosed fence blanks to the end of the text. A single-quote *opener* is a
 /// `'` at a word start (the character before it is no letter or digit, or there is none). After one, exactly one mark up to the end
 /// of the text closes it; no mark, or two or more, is ambiguous: `None`, and the whole task promotes no duty and no research. An
-/// opener before a digit is a decade mark (`'90s`) only when no mark follows it; otherwise it is ambiguous too. Fail closed.
+/// opener before a digit is a decade mark (`'90s`) only when no mark follows it; otherwise it is ambiguous too. A backslash before a
+/// quote, an odd number of `"`, unequal `“` and `”`, and an unmatched backtick run or double-quote opener are ambiguous as well.
+/// Fail closed.
 fn blank_quoted(task: &str) -> Option<String> {
     let lower = task.to_lowercase().replace(['\u{2019}', '\u{2018}'], "'");
     let c: Vec<char> = lower.chars().collect();
+    // An escaped quote is never a delimiter, and its presence makes the task ambiguous; so do unbalanced double quotes.
+    let quote = |x: &char| matches!(x, '"' | '\'' | '\u{201c}' | '\u{201d}');
+    if c.windows(2).any(|w| w[0] == '\\' && quote(&w[1])) {
+        return None;
+    }
+    let count = |q: char| c.iter().filter(|x| **x == q).count();
+    if count('"') % 2 == 1 || count('\u{201c}') != count('\u{201d}') {
+        return None;
+    }
     let mut out = String::with_capacity(lower.len());
     let mut i = 0;
     while i < c.len() {
@@ -235,7 +246,8 @@ fn blank_quoted(task: &str) -> Option<String> {
                     _ => return None,
                 }
             }
-            Some((n, closer)) => (i + n..c.len()).find(|&j| c[j..].starts_with(closer)),
+            // An unmatched backtick run, `"` or `“` is ambiguous.
+            Some((n, closer)) => Some((i + n..c.len()).find(|&j| c[j..].starts_with(closer))?),
             None => None,
         };
         match (opener, close) {
@@ -1143,6 +1155,33 @@ mod tests {
         assert_eq!(duty_role("Summarize the '90s docs").as_deref(), Some("writer"));
         assert_eq!(duty_role("Summarize the ’90s docs").as_deref(), Some("writer"));
         assert_eq!(duty_role("Summarize the ’90s docs without the reviewers’ notes"), None);
+    }
+
+    /// Round 6 of the read of #1280: escaped quotes, unbalanced double quotes and unmatched backticks make the task ambiguous.
+    #[test]
+    fn escaped_and_unbalanced_quotes_fail_closed_through_name_roles() {
+        let nothing = [
+            r#"Explain "The example says \"Read the note; then summarize it\"."#,
+            r"Explain 'it says \'Read the note; then summarize it\''",
+            "Explain “it says \\“Read the note; then summarize it\\””",
+            "Summarize the \"draft",
+            "Explain “Read the note; then summarize it",
+            "Explain “Read” the note; then summarize it”",
+            "Explain `Read the note; then summarize it",
+            "Explain ``Read` the note; then summarize it",
+        ];
+        for t in nothing {
+            assert!(quoting_ambiguous(t), "{t:?}");
+            assert_eq!(duty_of(t), None, "{t:?}");
+            let r = go(t, None);
+            assert!(r.candidates.iter().all(|c| c.duty_default.is_none() && !c.research), "{t:?}: {:?}", r.candidates[0]);
+        }
+        assert!(go("Research \"churn benchmarks", None).candidates.iter().all(|c| !c.research));
+        for t in ["Summarize \"the draft\" for me", "Summarize “the draft” for me", "Summarize `the draft` for me"] {
+            assert!(!quoting_ambiguous(t), "{t:?}");
+            assert_eq!(duty_role(t).as_deref(), Some("writer"), "{t:?}");
+        }
+        assert_eq!(duty_of("Explain \"Read the note; then summarize it\" and say why"), None);
     }
 
     /// A4-AC11 (D1 part): the shipped manifests, the table on, the full matcher.
