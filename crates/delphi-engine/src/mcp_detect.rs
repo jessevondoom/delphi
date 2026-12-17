@@ -40,7 +40,7 @@ impl Detected {
     pub fn note(&self) -> Option<String> {
         match (&self.admission, self.source) {
             (Admission::Project(_), _) => None,
-            (Admission::Home(_), Source::Launch) => None,
+            (Admission::Home(r), Source::Launch) => self.folder.is_none().then(|| format!("{} was not used ({}): the home layer applies and no project is selected", Source::Launch.name(), r.code())),
             (Admission::Home(r), s) => Some(format!("{} was not used ({}): the home layer applies and no project is selected", s.name(), r.code())),
         }
     }
@@ -64,8 +64,9 @@ pub fn detect(ws_dir: &Path, launch: &Path, flag: Option<&str>, env: Option<&str
         return Detected { source, folder, admission };
     }
     let admission = scope::admit(ws_dir, launch, Candidate::Folder(launch));
-    // The launch folder is kept as it is (today's behaviour): a held or unregistered launch folder resolves as it always did.
-    Detected { source: Source::Launch, folder: Some(launch.to_path_buf()), admission }
+    // The launch folder is kept as it is (today's behaviour): a held or unregistered launch folder resolves as it always did. A launch
+    // path that is not valid UTF-8 is not bound: the daemon protocol carries a folder as text and would rewrite it into another spelling.
+    Detected { source: Source::Launch, folder: launch.to_str().map(|_| launch.to_path_buf()), admission }
 }
 
 /// [`detect`] with the values as the operating system gives them. A value that is not valid UTF-8 is refused `not_admitted` before any
@@ -215,6 +216,25 @@ mod tests {
         // A valid value passes through unchanged.
         let ok = detect_os(&ws, t.path(), None, Some(lookalike.as_os_str()));
         assert!(matches!(ok.admission, Admission::Project(_)));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_launch_path_that_is_not_valid_utf8_is_not_bound() {
+        use std::os::unix::ffi::OsStrExt;
+        let t = tempfile::tempdir().unwrap();
+        let (_h, ws) = fixture(&[]);
+        let mut bytes = t.path().as_os_str().as_bytes().to_vec();
+        bytes.extend_from_slice(b"/launch\xFF");
+        let launch = PathBuf::from(std::ffi::OsStr::from_bytes(&bytes));
+        let d = detect(&ws, &launch, None, None);
+        assert_eq!((d.source, d.folder.clone()), (Source::Launch, None));
+        assert!(d.note().unwrap().contains("the launch folder was not used"), "{:?}", d.note());
+        let s = crate::mcp_host::Server::new(&ws).with_detected(&ws, &launch, &d);
+        assert!(s.link_for_tests().is_none(), "no daemon link carries the lossy spelling");
+        assert_eq!(s.project_description_for_tests().unwrap(), "no registered project contains this folder (home layer only)");
+        // A valid launch path is bound as before.
+        assert_eq!(detect(&ws, t.path(), None, None).folder.as_deref(), Some(t.path()));
     }
 
     #[test]

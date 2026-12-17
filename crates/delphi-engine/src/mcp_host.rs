@@ -1334,7 +1334,10 @@ impl Server {
     pub(crate) fn session_brief(&self, nonce: &str) -> Result<String, String> {
         let ws = self.config_path.as_ref().and_then(|c| c.parent()).ok_or_else(|| "no Delphi workspace resolved: run `delphi` to initialize one, or pass --workspace/--home".to_string())?;
         let project = self.project.as_ref().ok_or_else(|| self.no_link())?;
-        Ok(crate::host_hooks::brief_with(ws, project, self.held_line(), None, nonce))
+        // A held launch folder gets the whole brief home-only: the cached project's spec names and statuses are not read.
+        let held = self.held_line();
+        let home = held.is_some().then(|| Project::home_only(ws));
+        Ok(crate::host_hooks::brief_with(ws, home.as_ref().unwrap_or(project), held, None, nonce))
     }
 
     /// A call through the daemon's host socket; the daemon's own answer, or why it could not be asked. How long the socket waits
@@ -2642,6 +2645,25 @@ mod tests {
         let ok = crate::mcp_detect::Detected { admission: crate::scope::Admission::Project(crate::scope::ProjectId::parse(PROJ).unwrap()), ..d };
         let s = Server::new(&dir).with_detected(&dir, &root, &ok);
         assert_eq!(s.project_description_for_tests().unwrap(), format!("registered project {PROJ}"));
+    }
+
+    /// A held launch folder gets the whole brief home-only: even when the session's cached project is a healthy one with specs, none of its
+    /// spec names or statuses are read.
+    #[test]
+    fn session_brief_on_a_held_launch_reads_no_spec_of_the_cached_project() {
+        let (_t, dir, root) = project_ws();
+        let mut s = Server::new(&dir).with_cwd(&root);
+        assert!(s.session_brief("n").unwrap().contains("Project specs:"), "the fixture: the cached project has specs");
+        // The same session with a held launch folder (a copy of the project's marker in another folder).
+        let t2 = tempfile::tempdir().unwrap();
+        let held = std::fs::canonicalize(t2.path()).unwrap().join("copy");
+        std::fs::create_dir_all(&held).unwrap();
+        delphi_core::project_marker::write(&root, PROJ).unwrap();
+        delphi_core::project_marker::write(&held, PROJ).unwrap();
+        s.launch = held;
+        assert!(s.held_line_for_tests().is_some(), "the fixture: the launch folder is held");
+        let brief = s.session_brief("n").unwrap();
+        assert!(!brief.contains("Project specs:") && !brief.contains("quokka"), "{brief}");
     }
 
     /// Every file under `dirs` with its bytes.
