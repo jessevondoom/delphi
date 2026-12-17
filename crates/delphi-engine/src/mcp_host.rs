@@ -1421,7 +1421,7 @@ impl Server {
         let settings = self.config_path.as_ref().and_then(|p| std::fs::read_to_string(p).ok()).map(|t| ra::settings_in(&t)).unwrap_or_default();
         let mut routed = ra::route(&reg.entries, &roles, &ar::Query { text: task, domain, role, limit }, settings.adopt_threshold, None);
         let ranked = ra::ranked_top(&routed);
-        ra::name_roles(&mut routed, &roles, &ra::named_in(task, &roles, Some(&packs.theme_resolver())));
+        ra::name_roles(&mut routed, &roles, &ra::named_in(task, &roles, Some(&packs.theme_resolver())), task, role);
         if let Some(link) = &self.link {
             let _ = link.call("host.route_decided", &ra::decided_facts(task, &routed, ranked.as_deref()));
         }
@@ -1518,8 +1518,10 @@ impl Server {
             .and_then(|p| Some((ar::registry(p.workspace()), ra::role_rows(p).ok()?)))
             .map(|(reg, rows)| {
                 let mut r = ra::route(&reg.entries, &rows, &ar::Query { text: &text, domain: None, role: None, limit: 10 }, threshold, None);
+                // The duty eligibility (markup, negation), its trigger precedence and the named roles read the full task; the ranking and
+                // the legacy research default see only the cap, as on main.
                 let resolver = packs.as_ref().map(|p| p.theme_resolver());
-                ra::name_roles(&mut r, &rows, &ra::named_in(&text, &rows, resolver.as_ref()));
+                ra::name_roles_with(&mut r, &rows, &ra::named_in(task, &rows, resolver.as_ref()), task, None, ra::trigger_of(task));
                 r
             })
             .unwrap_or(ra::Routed { status: "no_specialist", trigger: ra::trigger_of(&text), threshold, candidates: vec![], fallback: None });
@@ -3111,6 +3113,40 @@ mod tests {
         let v = brief_of(&mut s, json!({"task": "Implement the host session recall, the transcript ingest, the briefing and the council panel specs with their tests, hooks, skills, memory, governance and review rules across the daemon and the MCP server"}));
         assert!(!v["execution_contract"]["context_pointers"].as_array().unwrap().is_empty(), "{v}");
         assert!(v["execution_contract"]["constraints"].to_string().contains("AGENTS.md names"), "this repository's AGENTS.md names its gates: {v}");
+    }
+
+    /// Round 9 of the read of #1280: the briefing's duty check reads the full task, not the 500-character ranking cap, and a role named by
+    /// its themed name wins over the duty default, in `route` and in the briefing.
+    #[test]
+    fn the_briefing_checks_duty_eligibility_on_the_full_task_and_a_themed_name_wins() {
+        let (_t, dir, root) = project_ws();
+        let mut s = Server::new(&dir).with_cwd(&root);
+        init(&mut s);
+        let roster = |s: &mut Server, task: &str| {
+            let r = call_tool(s, "consult_orchestrator", json!({"task": task}));
+            assert_eq!(r["result"]["isError"], false, "{r}");
+            let v: Value = serde_json::from_str(&text_of(&r)).unwrap();
+            v["suggested_roster"].to_string()
+        };
+        let plain = format!("Summarize this. {}", "Plain words fill the middle of the task. ".repeat(16));
+        assert!(plain.chars().count() > 500);
+        let with_negation = format!("{plain}Do not summarize it.");
+        assert!(roster(&mut s, &plain).contains("writer"), "a plain long task is still a prose task");
+        assert!(!roster(&mut s, &with_negation).contains("writer"), "a negation past the cap forbids the duty");
+        // Round 10: the trigger reads the full task too, so a `panel` trigger past the cap (`review the diff`) beats the duty, as in the hook.
+        let late_trigger = format!("{plain}Review the diff.");
+        assert_eq!(crate::route_any::trigger_of(&late_trigger), "panel");
+        assert!(!roster(&mut s, &late_trigger).contains("writer"), "a trigger past the cap takes precedence over the duty");
+        // Round 11: the legacy research default sees only the capped text, as on main: a `research` past the cap adopts no scout, and
+        // the quotation mark gives no duty.
+        let late_research = format!("Explain this passage. {}\"Research notes\"", "Plain words fill the middle of the task. ".repeat(16));
+        assert!(late_research.chars().count() > 500);
+        let late = roster(&mut s, &late_research);
+        assert!(!late.contains("writer") && !late.contains("scout"), "{late}");
+        let r: Value = serde_json::from_str(&text_of(&call_tool(&mut s, "route", json!({"task": "Odysseus: Summarize the draft"})))).unwrap();
+        let top = &r["candidates"][0];
+        assert!(top["role"] == "strategist" && top["named"] == true && top.get("duty_default").is_none(), "{r}");
+        assert!(!roster(&mut s, "Odysseus: Summarize the draft").contains("writer"));
     }
 
     fn done_of(s: &mut Server, args: Value) -> Value {

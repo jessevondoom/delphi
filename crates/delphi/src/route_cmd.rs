@@ -80,7 +80,7 @@ pub fn run(args: &[String], home: &std::path::Path, ws_dir: &std::path::Path) ->
     let role = flag("--role");
     let q = Query { text: &task, domain: domain.as_deref(), role: role.as_deref(), limit };
     let mut found = ra::route(&reg.entries, &roles, &q, threshold, emb.as_deref());
-    ra::name_roles(&mut found, &roles, &ra::named_in(&task, &roles, Some(&packs.theme_resolver())));
+    ra::name_roles(&mut found, &roles, &ra::named_in(&task, &roles, Some(&packs.theme_resolver())), &task, role.as_deref());
     if json {
         let mut out = ra::to_json(&found, &settings, reg.entries.len());
         let parts: Vec<Value> = found.candidates.iter().map(|c| serde_json::json!({"target": c.target, "lexical": c.lexical, "vector": c.vector, "penalty": c.penalty})).collect();

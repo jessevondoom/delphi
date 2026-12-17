@@ -33,11 +33,13 @@ These are the repository's own rules (its `AGENTS.md`), stated here so you do no
 - Scratch runs need `--home <tmpdir>`: bare `delphi` and `delphi init` create a real workspace under `~/.delphi`.
 ";
 
-/// The two routing passages of the orchestrator mention (`specs/107` §3 items 1, 2, 4, as amended by §8.3 item 2): the `delphi` skill,
+/// The routing passages of the orchestrator mention (`specs/107` §3 items 1, 2, 4, as amended by §8.3 item 2 and §12.6 item 11): the `delphi` skill,
 /// the prompt hook's line and `--print-claude-md` all say these, word for word (a test holds them to it).
-pub const ROUTING: [&str; 2] = [
+pub const ROUTING: [&str; 4] = [
     "On `@delphi` or the orchestrator's alias, call `consult_orchestrator` with the task (one call), adopt the orchestrator's pack with `get_agent` if you do not hold it, and print its display line. When the briefing's roster names a role other than the orchestrator, hand that role the work, as `next` says, and let it answer under its own display line; answer as the orchestrator yourself only when the roster is the orchestrator alone, or for triage, a lookup or a status question.",
     "Call `request_help` instead when the briefing's `next` names it, when the operator asks for Delphi's view or a second opinion on the plan, or when you are unsure which role should do the work: Delphi's own orchestrator answers, and its answer is advice, signed by who answered.",
+    "When `route` or the briefing returns a candidate with `duty_default`, hand that role the work as you would a role the operator named, and let it answer under its own display line; for `messenger`, which runs only inside Delphi, call `request_help` with `suggested_target: messenger` and give the operator the redacted draft in its answer, for them to send.",
+    "Do not start a generic host subagent for work a Delphi role covers; start that role's worker. Use a generic one only when no role fits, and say so.",
 ];
 
 /// The first line of every host's instruction section, of the `CLAUDE.md` template and of the `delphi` skill (`specs/110` §10 G3a):
