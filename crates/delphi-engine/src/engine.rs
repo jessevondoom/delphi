@@ -638,6 +638,9 @@ pub(crate) struct SpanCtx {
     pub(crate) readonly: bool,
     /// A harness was already tried for this span (and failed for a reason that is not a spent quota, so the pool does not know).
     pub(crate) harness_tried: std::sync::atomic::AtomicBool,
+    /// The Claude seat (endpoint id) the harness is being tried on, so the connector evidence and the "gate not verified" fallback are
+    /// keyed on that seat and its executable (§24.16 item 6), never pooled across seats.
+    pub(crate) connector_seat: Mutex<Option<String>>,
     /// The JSON Schema this span's answer must match, when its handoff named one.
     pub(crate) output_schema: Option<String>,
     /// The fixed message of a JSON-in-text answer's one retry (`specs/132` §6.1 item 4), set by the engine before that retry and
@@ -744,7 +747,7 @@ impl Engine {
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn span_ctx(&self, m: &Arc<MissionState>, task_id: &str, span_id: &str, depth: u32, span: Span, handoff: &HandoffEnvelope, manifest: AgentManifest, bundle_agent: Option<crate::bundle_load::LoadedAgent>, history: &[Turn], tier: String, family: String, thinking: u32) -> SpanCtx {
         let seat_readonly = self.readonly_handoffs.lock().unwrap().contains(&readonly_key(&m.id, &handoff.handoff_id));
-        SpanCtx { served_tier: Mutex::new(None), m: m.clone(), task_id: task_id.to_string(), span_id: span_id.to_string(), role: handoff.target_agent.clone(), guard: self.guard_for(&manifest), manifest, span: span.under(self.settings.taint_table), depth, tier, family, thinking, child_escalation: None, content_ref: None, last_key: Mutex::new(None), parked: Mutex::new(None), blocked_since: Mutex::new(None), avoid_families: handoff.routing_directive.avoid_families.clone(), said_homogeneous: Mutex::new(false), harness_tried: std::sync::atomic::AtomicBool::new(false), toolless: self.toolless.lock().unwrap().contains(&handoff.handoff_id), forge_read: self.forge_reads.lock().unwrap().get(&handoff.handoff_id).cloned(), forge: None, readonly: self.readonly_tasks.lock().unwrap().contains(&readonly_key(&m.id, task_id)) || seat_readonly, output_schema: self.schemas.lock().unwrap().get(&handoff.handoff_id).cloned(), json_retry: None, half_budget: false, bundle_agent, streak: Default::default(), lp: crate::loopctl::SpanLoop::from_history(history), seats: Default::default(), council_seat: false, task: handoff.task_text(), read_noted: false, investigate_in: None, investigation: None, plan: None }
+        SpanCtx { served_tier: Mutex::new(None), m: m.clone(), task_id: task_id.to_string(), span_id: span_id.to_string(), role: handoff.target_agent.clone(), guard: self.guard_for(&manifest), manifest, span: span.under(self.settings.taint_table), depth, tier, family, thinking, child_escalation: None, content_ref: None, last_key: Mutex::new(None), parked: Mutex::new(None), blocked_since: Mutex::new(None), avoid_families: handoff.routing_directive.avoid_families.clone(), said_homogeneous: Mutex::new(false), harness_tried: std::sync::atomic::AtomicBool::new(false), connector_seat: Mutex::new(None), toolless: self.toolless.lock().unwrap().contains(&handoff.handoff_id), forge_read: self.forge_reads.lock().unwrap().get(&handoff.handoff_id).cloned(), forge: None, readonly: self.readonly_tasks.lock().unwrap().contains(&readonly_key(&m.id, task_id)) || seat_readonly, output_schema: self.schemas.lock().unwrap().get(&handoff.handoff_id).cloned(), json_retry: None, half_budget: false, bundle_agent, streak: Default::default(), lp: crate::loopctl::SpanLoop::from_history(history), seats: Default::default(), council_seat: false, task: handoff.task_text(), read_noted: false, investigate_in: None, investigation: None, plan: None }
     }
 
     /// The CLI's own tools a carrier could give this span: the ceiling of what a launch may hold natively. A Builder's is the standard set of
@@ -801,7 +804,12 @@ impl Engine {
         }
         want.mode = crate::plan::Mode { readonly: sc.readonly, toolless: sc.toolless, forge: sc.forge.is_some() || sc.forge_read.is_some(), granted: self.grant.get().is_some(), builder: builds(&sc.manifest) };
         // E3-1 item 6: the Claude account connectors, by exact tool name from the verified account inventory, bound at evaluation.
-        want.bindings = self.claude_bindings(want.mode).await;
+        // The seat is the one this span is being tried on, or the one its route resolves to now: evidence is never pooled across seats.
+        let seat = sc.connector_seat.lock().unwrap().clone().or_else(|| self.route_harness(sc).map(|e| e.id));
+        want.bindings = match &seat {
+            Some(s) => self.claude_bindings(want.mode, Some(s)).await,
+            None => vec![],
+        };
         for b in &want.bindings {
             inventory = inventory.with_claude_connector(&b.tool);
         }
@@ -812,7 +820,7 @@ impl Engine {
     /// account's connectors in, and the span is one that acts) intersected with the account's verified inventory (the `mcp__claude_ai_`
     /// tools a Claude seat last reported). The binding mode is fixed here from the CLI version known now: a version known not to expose
     /// trusted account or instance metadata binds by exact name; any other version has no binding, so no connector is named.
-    pub(crate) async fn claude_bindings(&self, mode: crate::plan::Mode) -> Vec<crate::plan::Binding> {
+    pub(crate) async fn claude_bindings(&self, mode: crate::plan::Mode, seat: Option<&str>) -> Vec<crate::plan::Binding> {
         if mode.readonly || mode.toolless || mode.forge || mode.granted || mode.builder {
             return vec![];
         }
@@ -821,12 +829,18 @@ impl Engine {
             return vec![];
         }
         let program = self.settings.harness_program.clone();
+        let exe = program.clone();
         let version = tokio::task::spawn_blocking(move || crate::plan::claude_version(&program)).await.ok().flatten();
-        // A CLI that did not prove it loaded the connector gate's hook gets no connector until the daemon restarts (rare; fails closed).
-        if !self.connector_hook_unverified.lock().unwrap().is_empty() {
-            return vec![];
+        // A seat whose CLI did not prove this launch's gate gets no connector from its executable until the daemon restarts: keyed on the
+        // seat and the executable, so another seat or executable is not affected.
+        if let Some(seat) = seat {
+            if self.connector_hook_unverified.lock().unwrap().contains(&crate::plan::seat_key(seat, &exe)) {
+                return vec![];
+            }
         }
-        crate::plan::claude_bindings_from(version.as_deref(), &self.inventory.seats())
+        // Stored evidence only plans which connectors to offer: this executable's, at this version, from this seat. Never pooled.
+        let evidence = crate::plan::evidence_for(&self.inventory.seats(), &exe, version.as_deref(), seat);
+        crate::plan::claude_bindings_from(version.as_deref(), &evidence)
     }
 
     /// The plan of a child about to start, built exactly as its own start builds it: a context made from the handoff, the role's manifest
@@ -1745,6 +1759,7 @@ impl Engine {
             if let Some(hep) = if setup_error.is_none() && handoff.distill.is_none() { self.route_harness(&sc) } else { None } {
                 harness_tried = true;
                 sc.harness_tried.store(true, std::sync::atomic::Ordering::SeqCst);
+                *sc.connector_seat.lock().unwrap() = Some(hep.id.clone());
                 self.cost_capped(&sc, &self.route_request(&sc, false), "served").await?;
                 let mut first = self.run_harness(&mut sc, &ipr, &hep).await?;
                 // The other retries below never take a stall (no `result`, no answer), so this one is not a second retry of anything.
@@ -1758,18 +1773,24 @@ impl Engine {
                     // `retryable` already means no tool that acts was used.
                     // A cut complaint (`specs/131` S4 item 7) takes the same one retry, with half the carrier's budget.
                     let cut = f.kind == crate::harness_run::FailKind::CutComplaint;
-                    let retry_kind = (f.cli_error && f.kind != crate::harness_run::FailKind::AnswerRefused) || f.kind == crate::harness_run::FailKind::AnswerNotFound || cut;
+                    let gate_retry = f.kind == crate::harness_run::FailKind::GateUnverified;
+                    let retry_kind = gate_retry || (f.cli_error && f.kind != crate::harness_run::FailKind::AnswerRefused) || f.kind == crate::harness_run::FailKind::AnswerNotFound || cut;
                     // A span with no seat clock (a host's `request_help`, a console task) takes the retry for an empty finish only
                     // (`specs/062` §6.4, defect 2026-11-27); the retry after a CLI error stays a seat's.
                     let time_ok = match left {
                         Some(l) => l >= crate::harness_run::RETRY_MIN_REMAINING,
-                        None => f.kind == crate::harness_run::FailKind::AnswerNotFound,
+                        None => gate_retry || f.kind == crate::harness_run::FailKind::AnswerNotFound,
                     };
                     if retry_kind && f.retryable && time_ok {
                         m.append(sc.ev("harness.retry", json!({"task_id": sc.task_id, "role": sc.role, "attempt": 2, "reason": self.secrets.redact(&f.reason).chars().take(200).collect::<String>(), "remaining_ms": left.map(|l| l.as_millis() as u64), "json_retry": f.retry_note.is_some(), "budget_halved": cut}))).await?;
                         // A JSON-in-text answer that was not found or did not validate is retried with the fixed message (`specs/132`
                         // §6.1); this is the seat's one retry whatever its cause (OD-3), so a second failure is final.
                         sc.json_retry = f.retry_note.clone();
+                        // A gate that could not be verified retries on the same seat with strict MCP and a plan evaluated again without the
+                        // connectors (the seat's key is recorded); it never moves to another seat.
+                        if gate_retry {
+                            sc.plan = None;
+                        }
                         sc.half_budget = cut;
                         first = self.run_harness(&mut sc, &ipr, &hep).await?;
                     }

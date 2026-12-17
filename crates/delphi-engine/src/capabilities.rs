@@ -449,6 +449,7 @@ pub async fn probe_harness_full(cfg: &Config, ep: &Endpoint, program: &str, now:
                             let prog = program.to_string();
                             rec.cli_version = tokio::task::spawn_blocking(move || crate::plan::claude_version(&prog)).await.ok().flatten();
                             rec.connector_tools = rec.tools.iter().filter(|t| t.starts_with("mcp__claude_ai_")).cloned().collect();
+                            rec.executable = Some(program.to_string());
                             rec.connector_identity = list;
                         }
                     }

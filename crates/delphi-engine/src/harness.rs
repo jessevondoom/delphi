@@ -99,7 +99,32 @@ pub struct LaunchProfile {
     /// The plan's native tools are the whole list, even under `Tools::Standard` (spec 058 E3-1): `--tools` is passed with `native_tools`, so
     /// the CLI's standard set is not left to its own default. Set by the plan launch, never by a profile.
     pub native_allowlist: bool,
+    /// The launch's connector gate (§24.16 item 6): when set, the first turn (the objective and context) is withheld until this launch's
+    /// own SessionStart hook has proved itself with the launch's nonce and its own `mcp_status` report has been verified.
+    pub gate: Option<GateCheck>,
 }
+
+/// How one launch proves its connector gate before the objective is sent.
+#[derive(Debug, Clone)]
+pub struct GateCheck {
+    /// This launch's nonce, written into this launch's settings only.
+    pub nonce: String,
+    /// Set by the bridge when the SessionStart hook pinged it with the nonce.
+    pub pinged: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    /// The bindings planned (from stored evidence); each is verified against this process's own report.
+    pub planned: Vec<crate::plan::Binding>,
+    /// Where the verified facts go: shared with the call-time gate.
+    pub facts: crate::bridge::ReportedServers,
+    /// How long to wait for the proof and the report before the launch fails closed.
+    pub wait: Duration,
+}
+
+/// The prefix of the error a launch ends with when its gate could not be verified before the objective: nothing was sent.
+pub const GATE_UNVERIFIED: &str = "connector gate unverified";
+
+/// How long a launch waits for its own hook proof and `mcp_status` report before it fails closed (the CLI runs its SessionStart hook at
+/// start-up, before any message; the stand-ins of this crate's tests answer at once).
+pub const GATE_WAIT: Duration = Duration::from_secs(if cfg!(test) { 8 } else { 20 });
 
 /// The CLI's own tools named in `--disallowedTools` of a locked-down launch. `--tools ""` is the guard; this list only repeats it.
 /// Also the whole of a Standard-tools Claude span's `--tools` list (spec 058 E3-1), so it must hold every tool the CLI gives by default:
@@ -266,6 +291,11 @@ pub enum Event {
     RateWindows(Value),
     /// The answer to Delphi's own `mcp_status` request: `(server, status)`. Only the connector wait asks.
     McpStatus(Vec<(String, String)>),
+    /// The same answer with what each server reported about itself: source, identity fields and tools (§24.16 item 6). This process's
+    /// own report, the evidence a launch binds its connectors from.
+    McpDetail(Vec<ReportedServer>),
+    /// A hook of this process finished (`system/hook_response`): the stream's own proof of what ran, with its stderr.
+    HookResponse { hook_event: String, stderr: String },
     /// `subtype` is the CLI's own ending (`success`, `error_max_turns`, `error_max_budget_usd`, ...); `structured` is the
     /// schema-validated answer when a `json_schema` was given.
     Result { text: String, is_error: bool, stop_reason: Option<String>, total_cost_usd: f64, usage: Tokens, subtype: String, structured: Option<Value> },
@@ -280,14 +310,56 @@ pub enum Event {
 /// init's `mcp_servers`: every string-valued field that is not one of the neutral ones the CLI always sends (`name`, `status`, `source`,
 /// and the transport and error fields). An entry with only those exposes no trusted identity (installed 2.1.351: `name`, `status`, `source`).
 fn connector_identity_of(servers: &Value) -> Vec<(String, std::collections::BTreeMap<String, String>)> {
-    const NEUTRAL: &[&str] = &["name", "status", "source", "error", "scope", "type", "transport", "command", "args", "url", "tools", "config"];
     let Some(list) = servers.as_array() else { return vec![] };
     list.iter()
         .filter_map(|s| {
             let name = s["name"].as_str()?;
             let account = s["source"] == "claudeai" || name.starts_with("claude.ai") || name.starts_with("claude_ai_");
-            let fields = s.as_object()?.iter().filter(|(k, v)| !NEUTRAL.contains(&k.as_str()) && v.is_string()).map(|(k, v)| (k.clone(), v.as_str().unwrap_or_default().to_string())).collect();
+            let mut fields = identity_fields(s);
+            // The reported source is kept with the evidence (as a neutral field: it is not identity).
+            if let Some(src) = s["source"].as_str() {
+                fields.insert(SOURCE_FIELD.to_string(), src.to_string());
+            }
             account.then(|| (name.to_string(), fields))
+        })
+        .collect()
+}
+
+/// The evidence field that holds a server's reported source. It records where the server came from; it is never identity.
+pub const SOURCE_FIELD: &str = "source";
+
+/// The identity-like fields of one reported server: every field that is not one of the neutral ones the CLI always sends, plus the
+/// connector-instance id of its `config`. A value that is not a string is kept as its JSON text, never dropped.
+fn identity_fields(s: &Value) -> std::collections::BTreeMap<String, String> {
+    const NEUTRAL: &[&str] = &["name", "status", "source", "error", "scope", "type", "transport", "command", "args", "url", "tools", "config", "serverInfo", "sessionProxied", "capabilities", "instructions"];
+    let mut out: std::collections::BTreeMap<String, String> = s.as_object().into_iter().flatten().filter(|(k, v)| !NEUTRAL.contains(&k.as_str()) && !v.is_null()).map(|(k, v)| (k.clone(), v.as_str().map(str::to_string).unwrap_or_else(|| v.to_string()))).collect();
+    if let Some(id) = s["config"]["id"].as_str().filter(|i| !i.is_empty()) {
+        out.insert("config.id".into(), id.to_string());
+    }
+    out
+}
+
+/// One MCP server as the process itself reported it to `mcp_status`.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct ReportedServer {
+    pub name: String,
+    pub status: String,
+    pub source: Option<String>,
+    pub identity: std::collections::BTreeMap<String, String>,
+    /// The server's tools by bare name (the CLI's own name for the call is `mcp__<server>__<tool>`).
+    pub tools: Vec<String>,
+}
+
+fn reported_servers(list: &Value) -> Vec<ReportedServer> {
+    list.as_array()
+        .into_iter()
+        .flatten()
+        .map(|s| ReportedServer {
+            name: s["name"].as_str().unwrap_or("").to_string(),
+            status: s["status"].as_str().unwrap_or("").to_string(),
+            source: s["source"].as_str().map(str::to_string),
+            identity: identity_fields(s),
+            tools: names_of(&s["tools"]),
         })
         .collect()
 }
@@ -339,6 +411,10 @@ pub fn parse_line(line: &str) -> Vec<Event> {
         Some("control_response") if m["response"]["request_id"].as_str().is_some_and(|id| id.starts_with(MCP_STATUS_ID)) => {
             let servers = m["response"]["response"]["mcpServers"].as_array().into_iter().flatten().map(|s| (s["name"].as_str().unwrap_or("").to_string(), s["status"].as_str().unwrap_or("").to_string())).collect();
             out.push(Event::McpStatus(servers));
+            out.push(Event::McpDetail(reported_servers(&m["response"]["response"]["mcpServers"])));
+        }
+        Some("system") if m["subtype"] == "hook_response" => {
+            out.push(Event::HookResponse { hook_event: m["hook_event"].as_str().unwrap_or("").into(), stderr: m["stderr"].as_str().unwrap_or("").into() });
         }
         // Only the top-level agent's text; a subagent's deltas carry a parent and are not the answer.
         Some("stream_event") if m["parent_tool_use_id"].is_null() && m["event"]["delta"]["type"] == "text_delta" => {
@@ -1462,6 +1538,58 @@ async fn settle_connectors(stdin: &mut ChildStdin, rx: &mut mpsc::Receiver<Event
     }
 }
 
+/// Prove this launch's connector gate, with no user message sent: the launch's own SessionStart `hook_response` (stderr carries its
+/// nonce), the bridge's ping with the same nonce, and this process's own `mcp_status` report, whose connectors are verified against the
+/// planned bindings. The verified facts go to the call-time gate. Any shortfall by the deadline is an error and nothing is sent.
+async fn verify_gate(g: &GateCheck, stdin: &mut ChildStdin, rx: &mut mpsc::Receiver<Event>) -> Result<(), String> {
+    let deadline = tokio::time::Instant::now() + g.wait;
+    let mark = format!("{}{}", crate::bridge::HOOK_NONCE_MARK, g.nonce);
+    let (mut hook_seen, mut report, mut n): (bool, Option<Vec<ReportedServer>>, u32) = (false, None, 1000);
+    while tokio::time::Instant::now() < deadline {
+        let ready = hook_seen && g.pinged.load(std::sync::atomic::Ordering::SeqCst);
+        if ready && report.as_ref().is_some_and(|r| r.iter().all(|s| s.status != "pending")) {
+            break;
+        }
+        n += 1;
+        let req = json!({"type": "control_request", "request_id": format!("{}{}", MCP_STATUS_ID, n), "request": {"subtype": "mcp_status"}}).to_string() + "\n";
+        if stdin.write_all(req.as_bytes()).await.is_err() || stdin.flush().await.is_err() {
+            return Err("the CLI closed its input".into());
+        }
+        let until = (tokio::time::Instant::now() + MCP_ANSWER_WAIT).min(deadline);
+        loop {
+            match tokio::time::timeout_at(until, rx.recv()).await {
+                Ok(Some(Event::McpDetail(list))) => {
+                    report = Some(list);
+                    break;
+                }
+                Ok(Some(Event::HookResponse { hook_event, stderr })) => hook_seen |= hook_event == "SessionStart" && stderr.contains(&mark),
+                Ok(Some(Event::Exit { .. })) | Ok(None) => return Err("the CLI exited before the gate was verified".into()),
+                Ok(Some(_)) => {}
+                Err(_) => break,
+            }
+        }
+        // Hook events can still be in the pipe behind the answer.
+        while let Ok(ev) = rx.try_recv() {
+            if let Event::HookResponse { hook_event, stderr } = ev {
+                hook_seen |= hook_event == "SessionStart" && stderr.contains(&mark);
+            }
+        }
+        if !(hook_seen && g.pinged.load(std::sync::atomic::Ordering::SeqCst)) || report.as_ref().is_none_or(|r| r.iter().any(|s| s.status == "pending")) {
+            tokio::time::sleep(Duration::from_millis(200)).await;
+        }
+    }
+    if !hook_seen {
+        return Err("this launch's SessionStart hook did not report its nonce".into());
+    }
+    if !g.pinged.load(std::sync::atomic::Ordering::SeqCst) {
+        return Err("the bridge did not receive this launch's nonce".into());
+    }
+    let Some(report) = report else { return Err("this process did not answer its MCP status request".into()) };
+    let v = crate::plan::verify_launch(&g.planned, &report);
+    *g.facts.lock().unwrap() = Some(crate::bridge::LaunchFacts { servers: v.servers, verified: v.verified });
+    Ok(())
+}
+
 /// A running CLI session.
 pub struct Session {
     child: Child,
@@ -1707,6 +1835,21 @@ impl Session {
         if cli == Cli::Claude && l.profile.claudeai_connectors && !l.profile.settle.is_zero() {
             settle_connectors(&mut stdin, &mut rx, l.profile.settle, &l.profile.expect_servers).await;
         }
+        // §24.16 item 6: the objective is withheld until this launch's own proof and report are in. `system/init` cannot come first (the
+        // CLI emits it only after a first user message), so the proof is this process's own `hook_response` carrying the launch's nonce,
+        // the ping that reached the bridge with the same nonce, and this process's own `mcp_status` report. No message is sent before.
+        if let (Cli::Claude, Some(g)) = (cli, &l.profile.gate) {
+            if let Err(why) = verify_gate(g, &mut stdin, &mut rx).await {
+                // SAFETY: plain signal delivery to the process group this launcher created.
+                if pgid > 0 {
+                    unsafe {
+                        libc::kill(-pgid, libc::SIGKILL);
+                    }
+                }
+                let _ = child.kill().await;
+                return Err(format!("{GATE_UNVERIFIED}: {why}"));
+            }
+        }
         let written = match stdin.write_all(first.as_bytes()).await {
             Ok(()) => stdin.flush().await,
             Err(e) => Err(e),
@@ -1903,7 +2046,7 @@ pub(crate) mod tests {
                 writers.insert(current.clone());
             }
         }
-        let want: std::collections::BTreeSet<String> = ["decide", "settle_connectors", "start"].iter().map(|s| s.to_string()).collect();
+        let want: std::collections::BTreeSet<String> = ["decide", "settle_connectors", "start", "verify_gate"].iter().map(|s| s.to_string()).collect();
         assert_eq!(writers, want, "a new place writes to a seat's input: decide whether it can run while an approval card is open");
         let run = include_str!("harness_run.rs").split("#[cfg(test)]\nmod tests").next().unwrap();
         assert_eq!(run.matches("session.decide(").count(), 1, "the permission answer is sent from one place, inside the sequential event loop");
@@ -1926,8 +2069,10 @@ pub(crate) mod tests {
         // 2.1.351's init: a connector entry holds a name, a status and a source, and no identity field.
         let init = parse_line(r#"{"type":"system","subtype":"init","session_id":"s1","tools":["Bash"],"mcp_servers":[{"name":"delphi","status":"connected"},{"name":"claude.ai Claude Docs","status":"pending","source":"claudeai"},{"name":"claude.ai X","status":"connected","source":"claudeai","accountUuid":"a-1","n":3}]}"#);
         let ids = init.iter().find_map(|e| if let Event::InitConnectors(l) = e { Some(l.clone()) } else { None }).expect("connectors reported");
-        assert_eq!(ids.iter().map(|(n, f)| (n.as_str(), f.len())).collect::<Vec<_>>(), [("claude.ai Claude Docs", 0), ("claude.ai X", 1)], "only account connectors, and only string identity fields");
+        assert_eq!(ids.iter().map(|(n, f)| (n.as_str(), f.len())).collect::<Vec<_>>(), [("claude.ai Claude Docs", 1), ("claude.ai X", 3)], "only account connectors; the reported source and every identity field, a non-string one kept as its JSON text");
         assert_eq!(ids[1].1["accountUuid"], "a-1");
+        assert_eq!(ids[1].1["n"], "3");
+        assert_eq!(ids[1].1[SOURCE_FIELD], "claudeai");
         let init = parse_line(r#"{"type":"system","subtype":"init","session_id":"s1","cwd":"/x","tools":["Bash"]}"#);
         assert_eq!(init, vec![Event::Init { session_id: "s1".into(), tools: vec!["Bash".into()], mcp_servers: None }]);
         let asst = parse_line(r#"{"type":"assistant","message":{"content":[{"type":"text","text":"hi"},{"type":"tool_use","id":"tu1","name":"Bash","input":{"command":"touch a"}}],"usage":{"input_tokens":4,"cache_creation_input_tokens":100,"cache_read_input_tokens":9000,"output_tokens":20}}}"#);
@@ -2307,7 +2452,10 @@ echo '{"type":"result","subtype":"success","result":"fin","usage":{"input_tokens
         let p = dir.join("fake-claude");
         // A body that answers `--version` itself (an agy stand-in that reports its own version) keeps doing so.
         let v = if body.contains("--version") { String::new() } else if version.is_empty() { "case \"${1-}\" in --version) exit 0;; esac\n".to_string() } else { format!("case \"${{1-}}\" in --version) echo '{version}'; exit 0;; esac\n") };
-        std::fs::write(&p, format!("#!/bin/sh\n{v}read first\n{}\n", body)).unwrap();
+        // A body that already waits for the first user message itself (the connector gate's stand-in, which answers `mcp_status` until it
+        // arrives) is written without the wrapper's own read.
+        let read_first = if body.contains("#--read-first-done--") { "" } else { "read first\n" };
+        std::fs::write(&p, format!("#!/bin/sh\n{v}{read_first}{}\n", body)).unwrap();
         std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
         p.display().to_string()
     }

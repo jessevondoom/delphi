@@ -390,7 +390,69 @@ pub fn claude_binding_mode(version_line: Option<&str>, seats: &[crate::inventory
     if observed.is_empty() {
         return None;
     }
-    Some(if observed.iter().any(|r| r.connector_identity.iter().any(|(_, f)| !f.is_empty())) { BindMode::Identity } else { BindMode::ExactName })
+    Some(if observed.iter().any(|r| r.connector_identity.iter().any(|(_, f)| f.keys().any(|k| k != crate::harness::SOURCE_FIELD))) { BindMode::Identity } else { BindMode::ExactName })
+}
+
+/// The stored evidence one evaluation may use: this executable's, at this version, from this seat. Evidence is never pooled across
+/// seats, executables or versions (§24.16 item 6); it only plans which connectors to offer, and each launch verifies its own.
+pub fn evidence_for(seats: &[crate::inventory::SeatRecord], executable: &str, version_line: Option<&str>, endpoint: Option<&str>) -> Vec<crate::inventory::SeatRecord> {
+    let v = version_line.and_then(|l| l.split_whitespace().next());
+    seats
+        .iter()
+        .filter(|r| r.harness == "claude" && r.executable.as_deref() == Some(executable) && r.cli_version.as_deref().and_then(|l| l.split_whitespace().next()) == v && endpoint.is_none_or(|e| r.endpoint_id == e))
+        .cloned()
+        .collect()
+}
+
+/// The key a seat's "gate not verified" failure is recorded under: the seat and the executable, so another seat or executable is not affected.
+pub fn seat_key(seat: &str, executable: &str) -> String {
+    format!("{seat}|{executable}")
+}
+
+fn norm_server(s: &str) -> String {
+    s.chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '_' }).collect()
+}
+
+/// What one launch's own `mcp_status` report verified of the planned connector bindings (§24.16 item 6).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct LaunchVerdict {
+    /// Tool name to the identity this process reported for the connector that carries it: the only tools a call may name.
+    pub verified: BTreeMap<String, BTreeMap<String, String>>,
+    /// `(tool, why)` for each planned connector this process did not confirm: missing, ambiguous, not an account connector, not
+    /// connected, lacking the tool, or (identity mode) not carrying the bound identity.
+    pub refused: Vec<(String, String)>,
+    /// `(server, status)` as reported.
+    pub servers: Vec<(String, String)>,
+}
+
+/// Verify the planned bindings against what this process itself reported. A planned connector that is not exactly one connected
+/// `claudeai` server offering that tool is refused; a bound identity must match the one reported, value for value.
+pub fn verify_launch(planned: &[Binding], reported: &[crate::harness::ReportedServer]) -> LaunchVerdict {
+    let mut out = LaunchVerdict { servers: reported.iter().map(|s| (s.name.clone(), s.status.clone())).collect(), ..Default::default() };
+    for b in planned.iter().filter(|b| b.carrier == CLAUDE) {
+        let Some((server, bare)) = b.tool.strip_prefix("mcp__").and_then(|r| r.split_once("__")) else {
+            out.refused.push((b.tool.clone(), "not an MCP tool name".into()));
+            continue;
+        };
+        let same: Vec<&crate::harness::ReportedServer> = reported.iter().filter(|s| norm_server(&s.name) == server).collect();
+        let why = match same.as_slice() {
+            [] => Some("this process did not report the server".to_string()),
+            [s] if s.source.as_deref() != Some("claudeai") => Some(format!("the server's source is {:?}, not an account connector", s.source)),
+            [s] if s.status != "connected" => Some(format!("the server is {}", s.status)),
+            [s] if !s.tools.iter().any(|t| t == bare || norm_server(t) == norm_server(bare)) => Some("the server does not offer the tool".to_string()),
+            [s] if b.mode == BindMode::Identity && (b.identity.is_empty() || b.identity.iter().any(|(k, v)| s.identity.get(k) != Some(v))) => Some("the identity this process reported is not the bound one".to_string()),
+            [_] => None,
+            _ => Some("the server was reported more than once".to_string()),
+        };
+        match (why, same.as_slice()) {
+            (None, [s]) => {
+                out.verified.insert(b.tool.clone(), s.identity.clone());
+            }
+            (Some(w), _) => out.refused.push((b.tool.clone(), w)),
+            _ => {}
+        }
+    }
+    out
 }
 
 /// The `mcp__claude_ai_*` tools the account's seats reported (a seat's last launch that loaded the connectors, or its tool list), bound in
@@ -404,7 +466,7 @@ pub fn claude_bindings_from(version_line: Option<&str>, seats: &[crate::inventor
     for seat in seats.iter().filter(|r| r.harness == "claude") {
         tools.extend(seat.tools.iter().chain(seat.connector_tools.iter()).filter(|t| t.starts_with("mcp__claude_ai_")).cloned());
         for (server, fields) in &seat.connector_identity {
-            identity.insert(norm(server), fields.clone());
+            identity.insert(norm(server), fields.iter().filter(|(k, _)| k.as_str() != crate::harness::SOURCE_FIELD).map(|(k, v)| (k.clone(), v.clone())).collect());
         }
     }
     match mode {
@@ -462,11 +524,13 @@ pub fn gate_connector_call<'a>(bindings: &'a [Binding], tool: &str, servers: Opt
     if !server.starts_with("claude_ai_") {
         return ConnectorCall::Refused(format!("`{tool}` does not route to a Claude account connector"));
     }
-    if let Some(servers) = servers {
-        let n = servers.iter().filter(|(s, _)| s == server).count();
-        if n != 1 {
-            return ConnectorCall::Refused(format!("the server `{server}` was reported {n} times: the call does not route to one account connector"));
-        }
+    // This process's own report is required: a missing list is a refusal, not a skipped check.
+    let Some(servers) = servers else {
+        return ConnectorCall::Refused("this launch's server report is missing".into());
+    };
+    let n = servers.iter().filter(|(s, _)| norm_server(s) == server).count();
+    if n != 1 {
+        return ConnectorCall::Refused(format!("the server `{server}` was reported {n} times: the call does not route to one account connector"));
     }
     if b.mode == BindMode::Identity {
         if b.identity.is_empty() {
@@ -603,11 +667,14 @@ impl Plan {
             bindings: BTreeMap::new(),
         };
         let mode = want.mode;
+        // E4's restricted paths (a source ceiling or pointer handoffs) hold no grant that acts: they are judged before the parity table,
+        // so a parity row never makes one eligible. The grant is left out of the plan, and refuses the launch if it was required.
+        let restricted = p.source_ceiling.is_some() || !p.pointer_ids.is_empty();
         let mut grants = want.grants;
         grants.extend(want.bindings.iter().map(Binding::grant));
         for g in grants {
             let class = inv.class_of(&g);
-            if class.is_none() || withheld(&g, mode) {
+            if class.is_none() || withheld(&g, mode) || (restricted && e4_ineligible(&g)) {
                 p.unlisted.push(g);
                 continue;
             }
@@ -888,6 +955,17 @@ impl Decision {
     }
 }
 
+/// E4 (§24.16 item 6 "E4 first"): the grants that act or reach outside Delphi are not held by a plan on one of E4's restricted paths
+/// (a source ceiling, or pointer handoffs), whatever the parity table says for the role.
+fn e4_ineligible(grant: &str) -> bool {
+    let Some((k, name)) = grant.split_once(':') else { return false };
+    match k {
+        kind::EXEC | kind::AUTO_APPROVE | kind::CONNECTOR | kind::SETTING | kind::DELEGATION => true,
+        kind::WRITE => name != "note",
+        _ => false,
+    }
+}
+
 /// Is this grant withheld from this launch? Eligibility (§24.16): the carrier, span mode or tier does not permit it, so it is left out
 /// of the plan before `decide` runs.
 fn withheld(grant: &str, mode: Mode) -> bool {
@@ -936,10 +1014,39 @@ impl Plan {
                 if self.bindings.contains_key(g.as_str()) {
                     return false;
                 }
+                // A connector the operator configured for this role (not a Claude account connector, which is bound above) is a row of
+                // main's behaviour for a reading role: no launch card, and every call to it still runs the engine's connector gate (the
+                // role's `connectors` list, `connector_reads`, taint and the Red card of a call that may write). §24.16 item 6 parity.
+                if let Some(name) = g.strip_prefix("connector:") {
+                    if !name.starts_with(&format!("{CLAUDE}:")) && self.role != "builder" {
+                        return false;
+                    }
+                }
                 !crate::parity::covers_at(g, &self.role, carrier, mode)
             })
             .cloned()
             .collect()
+    }
+
+    /// The grants this launch's carrier and mode actually expose, judged against the parity table: the one set that exposure, the parity
+    /// check and call-time enforcement all read. A grant the carrier does not carry (Claude's auto-approval on another carrier, a Claude
+    /// account connector, a native tool the carrier has no name for) is not exposed and so is not judged; a Builder on Antigravity
+    /// exposes its file and shell tools through the hook's ask path whatever the plan names, so the plan must hold `write:worktree`.
+    pub fn projected_off_list(&self, carrier: &str, mode: &str, native_exposed: &[String], agy_builder: bool) -> Vec<String> {
+        let mut off: Vec<String> = self
+            .off_list_at(carrier, mode)
+            .into_iter()
+            .filter(|g| match g.split_once(':') {
+                Some((kind::NATIVE, n)) => native_exposed.iter().any(|c| c == n),
+                Some((kind::AUTO_APPROVE, _)) => carrier == CLAUDE,
+                Some((kind::CONNECTOR, n)) if n.starts_with(&format!("{CLAUDE}:")) => carrier == CLAUDE,
+                _ => true,
+            })
+            .collect();
+        if agy_builder && !self.grants.contains_key("write:worktree") {
+            off.push("write:worktree".into());
+        }
+        off
     }
 }
 
@@ -1544,9 +1651,40 @@ mod tests {
         w.pointer_ids = vec!["p1".into()];
         w.payload_hash = Some("h".into());
         w.source_ceiling = Some(Tier::L0);
+        let p = Plan::build(&inv(), w.clone());
+        assert!(!p.grants().contains(&id(kind::EXEC, "test-runner")), "an E4-restricted plan excludes test-runner");
+        assert_eq!(p.unlisted(), [id(kind::EXEC, "test-runner")]);
+        assert!(p.off_list().is_empty(), "what is left holds nothing the table does not name for the role");
+        // One the launch needs is refused, and a standing entry does not restore it.
+        w.required = vec![id(kind::EXEC, "test-runner")];
         let p = Plan::build(&inv(), w);
-        assert_eq!(p.off_list(), [id(kind::EXEC, "test-runner")], "an E4-restricted plan holds no grant the table does not name for the role");
-        assert!(matches!(decide(&p, None), Decision::Card { .. }));
-        assert!(matches!(decide(&p, Some(&standing_for(&p))), Decision::Card { .. }), "a source ceiling is never matched by a standing entry");
+        assert_eq!(decide(&p, None), Decision::Refuse { grants: vec![id(kind::EXEC, "test-runner")] });
+        assert!(matches!(decide(&p, Some(&standing_for(&p))), Decision::Refuse { .. }), "a source ceiling is never matched by a standing entry");
+        // A grant the parity table lists for the role is still refused when E4 makes it ineligible.
+        let listed = crate::parity::rows().iter().find(|r| (r.grant.starts_with("auto_approve:") || r.grant.starts_with("exec:")) && crate::parity::covers_at(r.grant, "scout", r.carrier, r.mode)).map(|r| r.grant.to_string());
+        if let Some(g) = listed {
+            let mut w = Want::new("scout", Tier::L1).grant(g.clone());
+            w.source_ceiling = Some(Tier::L0);
+            w.required = vec![g.clone()];
+            assert!(matches!(decide(&Plan::build(&inv(), w), None), Decision::Refuse { .. }), "{g}");
+        }
+    }
+
+    /// Round 6: the projection judges what the real carrier exposes. A cardless reader on Antigravity, Copilot or Codex is not refused for
+    /// Claude's auto-approval; an Antigravity Builder must hold `write:worktree`; evidence is keyed on seat, executable and version.
+    #[test]
+    fn spec_058_e3_s1_round6_the_projection_follows_the_carrier_and_evidence_is_not_pooled() {
+        let p = Plan::build(&inv(), Want::new("scout", Tier::L0).grant(id(kind::DELPHI, "search_kb")).grant(id(kind::AUTO_APPROVE, "delegate")));
+        for c in ["agy", "copilot", "codex"] {
+            assert!(p.projected_off_list(c, "none", &[], false).iter().all(|g| !g.starts_with("auto_approve:")), "{c}: Claude's auto-approval is not this carrier's");
+        }
+        let b = Plan::build(&inv(), Want::new("builder", Tier::L2).grant(id(kind::DELPHI, "search_kb")));
+        assert!(b.projected_off_list("agy", "standard", &[], true).contains(&"write:worktree".to_string()), "an Antigravity Builder's file tools are judged");
+        assert!(!b.projected_off_list("claude", "standard", &[], false).contains(&"write:worktree".to_string()));
+        let rec = |ep: &str, exe: &str, ver: &str| crate::inventory::SeatRecord { endpoint_id: ep.into(), harness: "claude".into(), executable: Some(exe.into()), cli_version: Some(ver.into()), ..Default::default() };
+        let seats = vec![rec("a", "/x/claude", "2.1.348 (Claude Code)"), rec("b", "/x/claude", "2.1.348 (Claude Code)"), rec("a", "/y/claude", "2.1.348 (Claude Code)"), rec("a", "/x/claude", "2.1.351 (Claude Code)")];
+        assert_eq!(evidence_for(&seats, "/x/claude", Some("2.1.348 (Claude Code)"), Some("a")).len(), 1, "one seat, one executable, one version");
+        assert_eq!(seat_key("a", "/x/claude"), "a|/x/claude");
+        assert_ne!(seat_key("a", "/x/claude"), seat_key("a", "/y/claude"));
     }
 }

@@ -39,6 +39,9 @@ pub struct SeatRecord {
     /// (strict config) does not erase them: the account's connectors are a fact about the account, not about one launch.
     #[serde(default)]
     pub connector_tools: Vec<String>,
+    /// The executable the evidence came from (its path): evidence is never carried to another executable (§24.16 item 6).
+    #[serde(default)]
+    pub executable: Option<String>,
 }
 
 /// The records, kept in `local/harness-tools.json` so the picture survives a daemon restart.
@@ -79,6 +82,7 @@ impl Inventory {
             rec.cli_version = old.cli_version.clone();
             rec.connector_identity = old.connector_identity.clone();
             rec.connector_tools = old.connector_tools.clone();
+            rec.executable = old.executable.clone();
         }
         let same = seats.get(&rec.endpoint_id).is_some_and(|old| SeatRecord { seen_unix: 0, ..old.clone() } == SeatRecord { seen_unix: 0, ..rec.clone() });
         if same {
@@ -90,14 +94,15 @@ impl Inventory {
 
     /// Set the identity evidence a seat's start-up report carried (`connector_identity`: what each account connector server exposed), with
     /// the CLI version it came from. Nothing is written for an endpoint with no record, or when the evidence has not changed.
-    pub fn record_connectors(&self, endpoint_id: &str, cli_version: Option<String>, identity: Vec<(String, BTreeMap<String, String>)>, tools: Vec<String>) {
+    pub fn record_connectors(&self, endpoint_id: &str, executable: &str, cli_version: Option<String>, identity: Vec<(String, BTreeMap<String, String>)>, tools: Vec<String>) {
         let mut seats = self.seats.lock().unwrap();
         self.refresh(&mut seats);
         let Some(rec) = seats.get_mut(endpoint_id) else { return };
         // A launch that loaded no account connector (strict config) lists none and shows nothing about what the CLI exposes: keep what is known.
-        if identity.is_empty() || (rec.cli_version == cli_version && rec.connector_identity == identity && rec.connector_tools == tools) {
+        if identity.is_empty() || (rec.executable.as_deref() == Some(executable) && rec.cli_version == cli_version && rec.connector_identity == identity && rec.connector_tools == tools) {
             return;
         }
+        rec.executable = Some(executable.to_string());
         rec.cli_version = cli_version;
         rec.connector_identity = identity;
         rec.connector_tools = tools;
@@ -333,12 +338,12 @@ gemini = ["agy-sub"]
         let d = tempfile::tempdir().unwrap();
         let p = d.path().join("harness-tools.json");
         let inv = Inventory::open(p.clone());
-        inv.record_connectors("claude-sub", Some("2.1.400".into()), vec![("claude.ai Docs".into(), BTreeMap::new())], vec!["x".into()]);
+        inv.record_connectors("claude-sub", "/bin/claude", Some("2.1.400".into()), vec![("claude.ai Docs".into(), BTreeMap::new())], vec!["x".into()]);
         assert!(inv.seats().is_empty(), "no record for the endpoint: nothing is invented");
         inv.record(seat("claude-sub", &["a"]));
-        inv.record_connectors("claude-sub", Some("2.1.400".into()), vec![("claude.ai Docs".into(), BTreeMap::new())], vec!["mcp__claude_ai_Docs__s".into()]);
+        inv.record_connectors("claude-sub", "/bin/claude", Some("2.1.400".into()), vec![("claude.ai Docs".into(), BTreeMap::new())], vec!["mcp__claude_ai_Docs__s".into()]);
         inv.record(seat("claude-sub", &["a", "b"]));
-        inv.record_connectors("claude-sub", Some("2.1.400".into()), vec![], vec![]);
+        inv.record_connectors("claude-sub", "/bin/claude", Some("2.1.400".into()), vec![], vec![]);
         let s = Inventory::open(p).seats();
         assert_eq!((s[0].cli_version.as_deref(), s[0].connector_identity.len(), s[0].connector_tools.clone()), (Some("2.1.400"), 1, vec!["mcp__claude_ai_Docs__s".to_string()]), "a new record and an empty report keep the evidence");
     }

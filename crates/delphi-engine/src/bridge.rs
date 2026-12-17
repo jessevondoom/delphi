@@ -362,7 +362,8 @@ impl Bridge {
         if !root["hooks"].is_object() {
             root["hooks"] = json!({});
         }
-        for (event, matcher, command) in [("PreToolUse", ".*", base.clone()), ("SessionStart", "", format!("{base} ping"))] {
+        let nonce = self.connector_gate.lock().unwrap().as_ref().map(|g| g.nonce.clone()).unwrap_or_default();
+        for (event, matcher, command) in [("PreToolUse", ".*", base.clone()), ("SessionStart", "", format!("DELPHI_HOOK_NONCE={} {base} ping", sh_quote(&nonce)))] {
             let list = &mut root["hooks"][event];
             if !list.is_array() {
                 *list = json!([]);
@@ -442,24 +443,40 @@ struct Shared {
     connector_gate: Arc<std::sync::Mutex<Option<Arc<ConnectorGate>>>>,
 }
 
-/// The MCP servers (name, status) the CLI reported at start, shared with the span's loop; `None` until it has.
-pub type ReportedServers = Arc<std::sync::Mutex<Option<Vec<(String, String)>>>>;
+/// What this launch's own report established, shared with the span's loop and the gate: set once, by the launch's own pre-objective
+/// verification, and never from stored evidence.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct LaunchFacts {
+    /// `(server, status)` as this process reported them.
+    pub servers: Vec<(String, String)>,
+    /// Tool name to the identity this process reported for its connector: the only connector tools a call may name.
+    pub verified: std::collections::BTreeMap<String, std::collections::BTreeMap<String, String>>,
+}
+
+/// This launch's verified connector facts; `None` until the launch has verified them (a call is then refused).
+pub type ReportedServers = Arc<std::sync::Mutex<Option<LaunchFacts>>>;
+
+/// The line a launch's own SessionStart hook prints on stderr (never stdout, which would enter the model's context) on proof.
+pub const HOOK_NONCE_MARK: &str = "delphi-gate-nonce:";
 
 /// The fail-closed pre-effect gate of a Claude span's account connectors (§24.16 item 6), answered over the span's socket to the
 /// carrier's `PreToolUse` hook, which fires in every permission mode. It holds the evaluated bindings and nothing else.
 pub struct ConnectorGate {
     pub bindings: Vec<crate::plan::Binding>,
-    /// The MCP servers the CLI reported at start, shared with the span's loop.
+    /// What this launch verified from its own report, shared with the span's loop.
     pub servers: ReportedServers,
-    /// Set when the carrier's `SessionStart` hook (the same settings object as the gate) reached this server: the proof the hooks loaded.
-    pub pinged: std::sync::atomic::AtomicBool,
+    /// This launch's own nonce, written only into this launch's settings: the ping must echo it.
+    pub nonce: String,
+    /// Set when this launch's `SessionStart` hook reached this server with this launch's nonce: the proof its hooks loaded.
+    pub pinged: Arc<std::sync::atomic::AtomicBool>,
     /// `(tool, allowed, reason)` for each call the hook asked about, for the span's log.
     pub verdicts: std::sync::Mutex<Vec<(String, bool, String)>>,
 }
 
 impl ConnectorGate {
     pub fn new(bindings: Vec<crate::plan::Binding>, servers: ReportedServers) -> ConnectorGate {
-        ConnectorGate { bindings, servers, pinged: Default::default(), verdicts: Default::default() }
+        let nonce = random_hex(16).unwrap_or_else(|_| format!("{:x}", std::process::id()));
+        ConnectorGate { bindings, servers, nonce, pinged: Default::default(), verdicts: Default::default() }
     }
 
     /// Does this tool name fall under the gate: any MCP call that is not Delphi's own (by exact prefix, so a lookalike is not), and the
@@ -475,10 +492,17 @@ impl ConnectorGate {
         if !Self::applies(tool) {
             return Ok(());
         }
-        let servers = self.servers.lock().unwrap().clone();
-        let out = match crate::plan::gate_connector_call(&self.bindings, tool, servers.as_deref(), &Default::default()) {
-            crate::plan::ConnectorCall::Refused(why) => Err(why),
-            crate::plan::ConnectorCall::Bound(_) => Ok(()),
+        let facts = self.servers.lock().unwrap().clone();
+        // Exact name, mapped to the identity this process reported for it; no verified facts (the launch has not verified) is a refusal.
+        let out = match &facts {
+            None => Err("this launch has not verified its connectors".to_string()),
+            Some(f) => match f.verified.get(tool) {
+                None => Err(format!("`{tool}` is not a connector this launch verified")),
+                Some(identity) => match crate::plan::gate_connector_call(&self.bindings, tool, Some(&f.servers), identity) {
+                    crate::plan::ConnectorCall::Refused(why) => Err(why),
+                    crate::plan::ConnectorCall::Bound(_) => Ok(()),
+                },
+            },
         };
         self.verdicts.lock().unwrap().push((tool.chars().take(120).collect(), out.is_ok(), out.as_ref().err().cloned().unwrap_or_default()));
         out
@@ -618,10 +642,20 @@ async fn handle(shared: &Shared, req: &Value) -> Option<Value> {
             json!({"jsonrpc": "2.0", "id": id, "result": {"decision": if allowed { "allow" } else { "deny" }, "reason": reason}})
         }
         "delphi/hook-ping" => {
+            // Only this launch's nonce proves this launch's hooks ran: another process, or a copy of the settings, has none.
+            let said = req["params"]["nonce"].as_str().unwrap_or("");
+            let mut ok = false;
             if let Some(g) = shared.connector_gate.lock().unwrap().as_ref() {
-                g.pinged.store(true, std::sync::atomic::Ordering::SeqCst);
+                ok = !said.is_empty() && same_token(said, &g.nonce);
+                if ok {
+                    g.pinged.store(true, std::sync::atomic::Ordering::SeqCst);
+                }
             }
-            json!({"jsonrpc": "2.0", "id": id, "result": {}})
+            if ok {
+                json!({"jsonrpc": "2.0", "id": id, "result": {}})
+            } else {
+                error(&id, -32602, "not this launch's nonce")
+            }
         }
         // The CLI probes with methods of newer protocol revisions (`server/discover`); the right answer is "no such method".
         _ => error(&id, -32601, "method not found"),
@@ -752,8 +786,15 @@ pub fn run_claude_hook(args: &[String]) -> i32 {
     let socket = std::env::var("DELPHI_BRIDGE_SOCKET").ok().filter(|s| !s.is_empty());
     let token = std::env::var("DELPHI_BRIDGE_TOKEN").unwrap_or_default();
     let ping = args.first().map(String::as_str) == Some("ping");
-    match run_claude_hook_io(std::io::stdin(), socket, token, wait, ping) {
-        Ok(()) => 0,
+    let nonce = std::env::var("DELPHI_HOOK_NONCE").unwrap_or_default();
+    match run_claude_hook_io(std::io::stdin(), socket, token, nonce.clone(), wait, ping) {
+        Ok(()) => {
+            // Proof for the launching process, which reads it from its own stream's `hook_response` stderr; never stdout (model context).
+            if ping {
+                eprintln!("{HOOK_NONCE_MARK}{nonce}");
+            }
+            0
+        }
         Err(why) => {
             eprintln!("denied by Delphi: {why}");
             if ping {
@@ -765,7 +806,7 @@ pub fn run_claude_hook(args: &[String]) -> i32 {
     }
 }
 
-fn run_claude_hook_io<R: Read + Send + 'static>(stdin: R, socket: Option<String>, token: String, wait: std::time::Duration, ping: bool) -> Result<(), String> {
+fn run_claude_hook_io<R: Read + Send + 'static>(stdin: R, socket: Option<String>, token: String, nonce: String, wait: std::time::Duration, ping: bool) -> Result<(), String> {
     let (tx, rx) = std::sync::mpsc::channel::<Result<(), String>>();
     std::thread::spawn(move || {
         let res = std::panic::catch_unwind(std::panic::AssertUnwindSafe(move || -> Result<(), String> {
@@ -776,7 +817,7 @@ fn run_claude_hook_io<R: Read + Send + 'static>(stdin: R, socket: Option<String>
             let mut stream = std::os::unix::net::UnixStream::connect(&socket).map_err(|_| "the gate could not be reached".to_string())?;
             let _ = stream.set_read_timeout(Some(wait));
             let _ = stream.set_write_timeout(Some(wait));
-            let request = if ping { json!({"jsonrpc": "2.0", "id": 1, "method": "delphi/hook-ping", "params": {}}) } else { json!({"jsonrpc": "2.0", "id": 1, "method": "delphi/connector-gate", "params": {"tool": call["tool_name"]}}) };
+            let request = if ping { json!({"jsonrpc": "2.0", "id": 1, "method": "delphi/hook-ping", "params": {"nonce": nonce}}) } else { json!({"jsonrpc": "2.0", "id": 1, "method": "delphi/connector-gate", "params": {"tool": call["tool_name"]}}) };
             stream.write_all(format!("{}\n{}\n", json!({"token": token}), request).as_bytes()).map_err(|_| "the gate could not be reached".to_string())?;
             let mut line = String::new();
             std::io::BufRead::read_line(&mut std::io::BufReader::new(&stream), &mut line).map_err(|_| "the gate did not answer".to_string())?;
@@ -1312,9 +1353,15 @@ mod tests {
         assert!(t1.elapsed() < std::time::Duration::from_secs(2), "socket deadline must fire promptly");
     }
 
+    fn facts_of(tools: &[&str], identity: &[(&str, &str)]) -> ReportedServers {
+        let servers: Vec<(String, String)> = tools.iter().filter_map(|t| t.strip_prefix("mcp__").and_then(|r| r.split_once("__")).map(|(s, _)| (s.to_string(), "connected".to_string()))).collect();
+        let id: std::collections::BTreeMap<String, String> = identity.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect();
+        let verified = tools.iter().map(|t| (t.to_string(), id.clone())).collect();
+        Arc::new(std::sync::Mutex::new(Some(LaunchFacts { servers, verified })))
+    }
+
     fn gate_of(tools: &[&str]) -> Arc<ConnectorGate> {
-        let servers = tools.iter().filter_map(|t| t.strip_prefix("mcp__").and_then(|r| r.split_once("__")).map(|(s, _)| (s.to_string(), "connected".to_string()))).collect();
-        Arc::new(ConnectorGate::new(tools.iter().map(|t| crate::plan::Binding::exact_name(t)).collect(), Arc::new(std::sync::Mutex::new(Some(servers)))))
+        Arc::new(ConnectorGate::new(tools.iter().map(|t| crate::plan::Binding::exact_name(t)).collect(), facts_of(tools, &[])))
     }
 
     async fn gate_says(b: &Bridge, tool: &str) -> String {
@@ -1346,14 +1393,19 @@ mod tests {
         }
     }
 
-    /// An identity-mode binding cannot be proved by a hook that sees no identity, so it is refused: never passed on the name alone.
+    /// Identity mode: a call is allowed by exact name when the identity this launch verified for it matches the binding, and refused
+    /// when it differs or nothing was verified.
     #[tokio::test]
-    async fn spec_058_e3_s1_an_identity_binding_is_refused_at_the_hook_which_presents_no_identity() {
+    async fn spec_058_e3_s1_an_identity_binding_is_allowed_by_exact_name_only_for_the_identity_this_launch_verified() {
         let (b, _rx) = Bridge::start(defs(), "x".into(), Path::new("/x/delphi")).await.unwrap();
         let tool = "mcp__claude_ai_Docs__search";
-        let servers = Arc::new(std::sync::Mutex::new(Some(vec![("claude_ai_Docs".to_string(), "connected".to_string())])));
-        b.set_connector_gate(Arc::new(ConnectorGate::new(vec![crate::plan::Binding::with_identity(tool, &[("account", "a1")])], servers)));
-        assert_eq!(gate_says(&b, tool).await, "deny");
+        let bind = || vec![crate::plan::Binding::with_identity(tool, &[("account", "a1")])];
+        b.set_connector_gate(Arc::new(ConnectorGate::new(bind(), facts_of(&[tool], &[("account", "a1")]))));
+        assert_eq!(gate_says(&b, tool).await, "allow");
+        b.set_connector_gate(Arc::new(ConnectorGate::new(bind(), facts_of(&[tool], &[("account", "other")]))));
+        assert_eq!(gate_says(&b, tool).await, "deny", "another identity");
+        b.set_connector_gate(Arc::new(ConnectorGate::new(bind(), Default::default())));
+        assert_eq!(gate_says(&b, tool).await, "deny", "nothing verified: refuse");
     }
 
     #[tokio::test]
@@ -1378,7 +1430,8 @@ mod tests {
         let sock = b.socket().display().to_string();
         let tok = b.token().to_string();
         let short = std::time::Duration::from_secs(2);
-        let run = move |input: &'static str, sock: Option<String>, tok: String, ping: bool| tokio::task::spawn_blocking(move || run_claude_hook_io(std::io::Cursor::new(input), sock, tok, short, ping));
+        let nonce = g.nonce.clone();
+        let run = move |input: &'static str, sock: Option<String>, tok: String, ping: bool| { let nonce = nonce.clone(); tokio::task::spawn_blocking(move || run_claude_hook_io(std::io::Cursor::new(input), sock, tok, nonce, short, ping)) };
         let call = |t: &str| -> &'static str { Box::leak(json!({"tool_name": t}).to_string().into_boxed_str()) };
         assert!(run(call("mcp__claude_ai_Docs__search"), Some(sock.clone()), tok.clone(), false).await.unwrap().is_ok());
         assert!(run(call("mcp__claude_ai_Docs__other"), Some(sock.clone()), tok.clone(), false).await.unwrap().is_err());
@@ -1386,6 +1439,9 @@ mod tests {
         assert!(run(call("mcp__claude_ai_Docs__search"), None, tok.clone(), false).await.unwrap().is_err(), "no socket: blocked");
         assert!(run(call("mcp__claude_ai_Docs__search"), Some(sock.clone()), "wrong".into(), false).await.unwrap().is_err(), "a wrong token: blocked");
         assert!(!g.pinged.load(std::sync::atomic::Ordering::SeqCst));
+        // Another process's ping (a wrong nonce) never satisfies this launch's gate.
+        let stranger = tokio::task::spawn_blocking({ let (s, t) = (sock.clone(), tok.clone()); move || run_claude_hook_io(std::io::Cursor::new("{}"), Some(s), t, "not-the-nonce".into(), short, true) }).await.unwrap();
+        assert!(stranger.is_err() && !g.pinged.load(std::sync::atomic::Ordering::SeqCst), "a ping with another nonce is refused");
         assert!(run("{}", Some(sock), tok, true).await.unwrap().is_ok());
         assert!(g.pinged.load(std::sync::atomic::Ordering::SeqCst), "the ping reaches the gate");
         assert_eq!(g.verdicts.lock().unwrap().len(), 2, "each connector call is recorded");

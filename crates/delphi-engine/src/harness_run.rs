@@ -116,6 +116,9 @@ pub(crate) enum FailKind {
     /// A Council, Panel or `ask_family` seat's answer says its prompt was cut (`specs/131` S4 item 7): it takes the seat's one retry,
     /// with half the carrier's budget.
     CutComplaint,
+    /// The launch's connector gate could not be verified before the objective (§24.16 item 6): nothing was sent. Retried once on the same
+    /// seat with strict MCP and a plan evaluated again.
+    GateUnverified,
 }
 
 /// The CLI's own error line sent as a successful answer (a "cannot load model" style message). Deliberately narrow: only the
@@ -390,7 +393,7 @@ struct Ctl<'a> {
     /// call is refused.
     connectors: &'a [crate::plan::Binding],
     /// The MCP servers the CLI reported at start (`None` until its init is read): the route check of the pre-effect gate.
-    servers: &'a std::sync::Mutex<Option<Vec<(String, String)>>>,
+    servers: &'a crate::bridge::ReportedServers,
 }
 
 impl Engine {
@@ -425,8 +428,12 @@ impl Engine {
         // With the account's connectors closed by the operator the arm below refuses an `mcp__` call by its own rule, before any effect.
         let closed = !ctl.profile.claudeai_connectors && name.starts_with("mcp__");
         if !own && mcp_like && !closed {
-            let servers = ctl.servers.lock().unwrap().clone();
-            if let crate::plan::ConnectorCall::Refused(why) = crate::plan::gate_connector_call(ctl.connectors, name, servers.as_deref(), &p.identity) {
+            let facts = ctl.servers.lock().unwrap().clone();
+            let verdict = match facts.as_ref().and_then(|f| f.verified.get(name).map(|id| (f, id))) {
+                Some((f, id)) => crate::plan::gate_connector_call(ctl.connectors, name, Some(&f.servers), id),
+                None => crate::plan::ConnectorCall::Refused(format!("`{name}` was not verified from this launch's own report")),
+            };
+            if let crate::plan::ConnectorCall::Refused(why) = verdict {
                 sc.m.append(sc.ev("connector.refused", json!({"tool": crate::authorization_grant::clean_for_log(name, 120), "reason": why}))).await?;
                 return deny(&format!("a call to `{}` is refused: {why}", crate::authorization_grant::clean_for_log(name, 80)));
             }
@@ -979,7 +986,7 @@ impl Engine {
         // Spec 092 TA-5: in a run that holds a grant a seat starts only if its own tools can be proven off for this launch. The Claude
         // seat's native list and account connectors are cleared; a Builder, agy and codex are refused (`seat_native_tools_off`).
         let connectors = connectors && !granted;
-        let mut lp = LaunchProfile { native_tools: if granted || builder || sc.readonly || sc.toolless || cli != Cli::Claude { vec![] } else { profile.native_tools.clone() }, auto_approve: delegate, claudeai_connectors: connectors, mcp_config: None, settle: self.settings.connector_settle, expect_servers, lock_down: granted && cli == Cli::Claude, single_call: false, copilot_tools: vec![], native_allowlist: false };
+        let mut lp = LaunchProfile { native_tools: if granted || builder || sc.readonly || sc.toolless || cli != Cli::Claude { vec![] } else { profile.native_tools.clone() }, auto_approve: delegate, claudeai_connectors: connectors, mcp_config: None, settle: self.settings.connector_settle, expect_servers, lock_down: granted && cli == Cli::Claude, single_call: false, copilot_tools: vec![], native_allowlist: false, gate: None };
         // A forge reader on the Claude CLI: exactly its read list with `--tools`. Its working directory stays empty, so every read of
         // the copy is outside it and comes to `harness_decide` as a permission request first.
         if let (Some(f), Cli::Claude) = (&sc.forge, cli) {
@@ -1020,7 +1027,8 @@ impl Engine {
                 let mode = if tools == Tools::Standard { "standard" } else { "none" };
                 // The launch gives the carrier only the native tools it has (`launch.native_tools(&carrier_native)`); a native grant of another
                 // carrier's envelope is never exposed here, so it needs no row here.
-                let off: Vec<String> = plan.off_list_at(cli.program(), mode).into_iter().filter(|g| g.strip_prefix("native:").is_none_or(|n| carrier_native.iter().any(|c| c == n))).collect();
+                // One projected set drives exposure, this check and call-time enforcement: only what this carrier and mode expose is judged.
+                let off: Vec<String> = plan.projected_off_list(cli.program(), mode, &carrier_native, cli == Cli::Agy && builder);
                 if !off.is_empty() {
                     return Ok(Err(HarnessErr::retry(format!("the plan was evaluated without a launch card, but {off:?} is not an entry of the parity table for the {} carrier in {mode} mode, so nothing was started", cli.program()))));
                 }
@@ -1041,7 +1049,7 @@ impl Engine {
             // gate is installed before the objective is delivered: the gate is the `PreToolUse` hook on the span's bridge, which fires in every
             // permission mode, so the launch keeps the mode (auto-approval included) it would have had without connectors. Where the bridge
             // that carries the hook is not there, the connectors are withheld and strict config stays on; the hook's own load is proven below.
-            lp.claudeai_connectors = cli == Cli::Claude && !launch.claude_bindings().is_empty() && !launch.strict_mcp() && profile.bridge && !bridge_defs.is_empty() && self.connector_hook_unverified.lock().unwrap().is_empty();
+            lp.claudeai_connectors = cli == Cli::Claude && !launch.claude_bindings().is_empty() && !launch.strict_mcp() && profile.bridge && !bridge_defs.is_empty() && !self.connector_hook_unverified.lock().unwrap().contains(&crate::plan::seat_key(&ep.id, &program));
             agy_native = if cli == Cli::Agy { launch.native_tools(&carrier_native) } else { vec![] };
             let extra = launch.extra_native(&carrier_native);
             if !extra.is_empty() {
@@ -1061,6 +1069,8 @@ impl Engine {
         let mut gate_policy: Option<HookPolicy> = None;
         // The MCP servers the Claude CLI reports at init, shared with the connector gate the bridge answers for the `PreToolUse` hook.
         let claude_servers: crate::bridge::ReportedServers = Default::default();
+        // What the sandbox check may be given: the settings as they stand before this launch's connector gate (its hooks and nonce) is added.
+        let probe_settings = opts.settings_json.clone();
         let mut connector_gate: Option<std::sync::Arc<crate::bridge::ConnectorGate>> = None;
         let (ask_tx, ask_rx_init) = tokio::sync::mpsc::channel::<HookAsk>(8);
         let mut ask_rx: Option<tokio::sync::mpsc::Receiver<HookAsk>> = None;
@@ -1114,6 +1124,8 @@ impl Engine {
                         let g = std::sync::Arc::new(crate::bridge::ConnectorGate::new(claude_bindings.clone(), claude_servers.clone()));
                         b.set_connector_gate(g.clone());
                         opts.settings_json = Some(b.claude_hook_settings(opts.settings_json.as_deref(), crate::bridge::DEFAULT_HOOK_WAIT_SECS));
+                        // The objective is withheld until this launch's own nonce, ping and `mcp_status` report are in (`Session::start`).
+                        lp.gate = Some(crate::harness::GateCheck { nonce: g.nonce.clone(), pinged: g.pinged.clone(), planned: claude_bindings.clone(), facts: claude_servers.clone(), wait: crate::harness::GATE_WAIT });
                         connector_gate = Some(g);
                     }
                     (_bridge, bridge_rx) = (Some(b), Some(rx));
@@ -1169,12 +1181,18 @@ impl Engine {
         let launch = Launch { cli, program, model, system_prompt, user_prompt, cwd, tools, env: cli_env_for(&ep.credential, &profile.env_allow), profile: lp, opts };
         // `on` only after the denial check passed for this sandbox configuration (`specs/137` §4.3 item 3); run once per daemon and kept.
         if sandbox == crate::native_sandbox::State::Requested && self.settings.native_sandbox_check && crate::native_sandbox::checkable(cli) {
+            // The check is a separate process: it never receives this launch's hook settings or nonce (only the operator's own), so
+            // nothing it runs can satisfy or observe this launch's gate.
+            let mut probe_launch = launch.clone();
+            probe_launch.opts.settings_json = probe_settings.clone();
+            probe_launch.profile.gate = None;
+            probe_launch.profile.claudeai_connectors = false;
             let key = format!("{}|{}|{}", launch.program, launch.model, operator_settings.as_deref().unwrap_or(""));
             let known = self.sandbox_checks.lock().unwrap().get(&key).cloned();
             let verdict = match known {
                 Some(v) => v,
                 None => {
-                    let v = crate::native_sandbox::check(&launch, &self.ws.home, std::time::Duration::from_secs(180)).await;
+                    let v = crate::native_sandbox::check(&probe_launch, &self.ws.home, std::time::Duration::from_secs(180)).await;
                     sc.m.append(sc.ev("native_sandbox.check", json!({"carrier": cli.program(), "passed": v.is_ok(), "reason": v.as_ref().err()}))).await?;
                     self.sandbox_checks.lock().unwrap().insert(key, v.clone());
                     v
@@ -1228,6 +1246,15 @@ impl Engine {
             .await
         {
             Ok(Ok(s)) => s,
+            Ok(Err(e)) if e.starts_with(crate::harness::GATE_UNVERIFIED) => {
+                // Nothing was sent: this seat's executable gets no connector until the daemon restarts, and the span is tried again on the
+                // same seat with strict MCP and a plan evaluated again (a different seat is not affected).
+                self.connector_hook_unverified.lock().unwrap().insert(crate::plan::seat_key(&ep.id, &launch.program));
+                sc.m.append(sc.ev("connector.hook_unverified", json!({"seat": cli.program(), "endpoint_id": ep.id, "reason": self.secrets.redact(&e), "objective_sent": false, "connectors_withheld_next": true}))).await?;
+                let mut err = HarnessErr::retry(format!("the Claude CLI did not prove this launch's connector gate before the objective ({e}); retrying on the same seat with the account's connectors withheld"));
+                err.kind = FailKind::GateUnverified;
+                return Ok(Err(err));
+            }
             Ok(Err(e)) => return Ok(Err(HarnessErr::retry(e))),
             Err(e) => return Ok(Err(HarnessErr::retry(e.to_string()))),
         };
@@ -1321,7 +1348,6 @@ impl Engine {
             match ev {
                 Event::Served(model) => served_reported = Some(model),
                 Event::Init { ref tools, ref mcp_servers, ref session_id } => {
-                    *claude_servers.lock().unwrap() = mcp_servers.clone();
                     if !tools.is_empty() {
                         tools_offered = tools.clone();
                     }
@@ -1351,25 +1377,15 @@ impl Engine {
                             break;
                         }
                     }
-                    // §24.16 item 6: the connector gate is a hook the CLI loads from `--settings`. Its `SessionStart` entry must have reached the
-                    // span's server before the model acts, or the settings were not loaded and nothing would gate a connector call: the span
-                    // ends, and later launches of this endpoint withhold the account's connectors.
-                    if let Some(g) = &connector_gate {
-                        let mut proven = g.pinged.load(std::sync::atomic::Ordering::SeqCst);
-                        for _ in 0..50 {
-                            if proven {
-                                break;
-                            }
-                            tokio::time::sleep(std::time::Duration::from_millis(100)).await;
-                            proven = g.pinged.load(std::sync::atomic::Ordering::SeqCst);
-                        }
-                        if !proven {
-                            session.kill().await;
-                            self.connector_hook_unverified.lock().unwrap().insert(ep.id.clone());
-                            sc.m.append(sc.ev("connector.hook_unverified", json!({"seat": cli.program(), "reason": "the carrier did not run the connector gate's hook before it started", "connectors_withheld_next": true}))).await?;
-                            failure = Some(("the Claude CLI did not load the connector gate's hook, so the account's connectors are withheld from this seat until the daemon restarts; retrying without them".into(), true));
-                            break;
-                        }
+                    // §24.16 item 6: this launch's gate was proved before the objective was sent (`Session::start`: its own nonce, ping and
+                    // `mcp_status` report). A launch that reached here with no verified facts is not one that was proved: it ends, nothing acts.
+                    if connector_gate.is_some() && claude_servers.lock().unwrap().is_none() {
+                        session.kill().await;
+                        self.connector_hook_unverified.lock().unwrap().insert(crate::plan::seat_key(&ep.id, &launch.program));
+                        sc.m.append(sc.ev("connector.hook_unverified", json!({"seat": cli.program(), "endpoint_id": ep.id, "reason": "the launch reached init with no verified connector facts", "connectors_withheld_next": true}))).await?;
+                        failure = Some(("the Claude CLI's connector gate was not verified for this launch; retrying on the same seat without the account's connectors".into(), true));
+                        fail_kind = FailKind::GateUnverified;
+                        break;
                     }
                     self.inventory.record(crate::inventory::SeatRecord { endpoint_id: ep.id.clone(), harness: cli.program().into(), model: launch.model.clone(), tools: tools.clone(), mcp_servers: mcp_servers.clone().unwrap_or_default(), bridge: bridge_on, seen_unix: (self.clock_unix)(), ..Default::default() });
                     // A saved session can be resumed by a later span; the log is where its id is kept.
@@ -1389,7 +1405,7 @@ impl Engine {
                         }
                     }
                 }
-                Event::McpStatus(_) => {}
+                Event::McpStatus(_) | Event::McpDetail(_) | Event::HookResponse { .. } => {}
                 // The version the carrier's protocol server reported, which can differ from `--version` (`specs/132` §17.2 item 5).
                 Event::AgentVersion(v) => {
                     sc.m.append(sc.agent_ev("harness.agent_version", json!({"harness": cli.program(), "agent_version": self.secrets.redact(&v)}), ep, &launch.model)).await?;
@@ -1413,7 +1429,7 @@ impl Engine {
                         let prog = launch.program.clone();
                         let version = tokio::task::spawn_blocking(move || crate::plan::claude_version(&prog)).await.ok().flatten();
                         let names: Vec<String> = tools_offered.iter().filter(|t| t.starts_with("mcp__claude_ai_")).cloned().collect();
-                        self.inventory.record_connectors(&ep.id, version, list.clone(), names);
+                        self.inventory.record_connectors(&ep.id, &launch.program, version, list.clone(), names);
                     }
                 }
                 // Listed at init, no tool bypass seen: recorded in the log as a launch note, never a reason to stop (spec 092 S2d1).
@@ -1847,18 +1863,20 @@ mod tests {
     fn fixture_account(cli_body: &str, tweak: impl FnOnce(&mut crate::engine::Settings)) -> (Fx, tempfile::TempDir) {
         let scripts = tempfile::tempdir().unwrap();
         let prog = crate::harness::tests::fake_cli_versioned(scripts.path(), cli_body, "2.1.348 (Claude Code)");
-        let f = setup_with_exec(vec![], 5.0, |s| { s.harness_program = prog; tweak(s); }, |c| { c.sandbox = crate::exec::SandboxMode::Off; });
+        let f = setup_with_exec(vec![], 5.0, |s| { s.harness_program = prog.clone(); tweak(s); }, |c| { c.sandbox = crate::exec::SandboxMode::Off; });
         crate::worktree::tests::init_repo(&f.root.join("proj"), &f.root.join("git-home"));
         crate::testkit::ratify_spec(&f);
         use_harness(&f);
         f.engine.inventory.record(crate::inventory::SeatRecord {
-            endpoint_id: "claude-account".into(),
+            endpoint_id: "claude-sub".into(),
             harness: "claude".into(),
             model: "m".into(),
             tools: vec!["mcp__claude_ai_Slack__slack_search".into(), "mcp__claude_ai_Slack__slack_send_message".into()],
             mcp_servers: vec![("claude_ai_Slack".into(), "connected".into())],
             bridge: true,
             seen_unix: 1,
+            executable: Some(prog.clone()),
+            cli_version: Some("2.1.348 (Claude Code)".into()),
             ..Default::default()
         });
         (f, scripts)
@@ -4823,23 +4841,32 @@ open(sys.argv[1], "w").write(json.dumps(out))
         assert_eq!((started["approvals"].as_str(), started["tools"].as_str(), started["claudeai_connectors"].clone()), (Some("delphi"), Some("none"), json!(false)));
     }
 
-    /// What a real CLI does with the `SessionStart` hook of the `--settings` it is given: run it, here as a client of the span's socket
-    /// (the unit-test binary is not `delphi`, so the hook command itself cannot run). Returns the shell lines that do it.
+    /// What a real CLI does before its first user message, as the connector gate needs it (§24.16 item 6): run the `SessionStart` hook of the
+    /// `--settings` it is given (here as a client of the span's socket with the launch's own nonce, since the unit-test binary is not
+    /// `delphi`), report the hook's result as `system/hook_response` with the nonce on its stderr, and answer each `mcp_status` request
+    /// with the account's connectors, until the first user message arrives. The marker tells `fake_cli_versioned` not to read it first.
     fn hook_ping(dir: &std::path::Path) -> String {
         let py = dir.join("hook_ping.py");
         fs::write(
             &py,
             r#"import json, shlex, socket, sys
 c = json.loads(sys.argv[1])["hooks"]["SessionStart"][0]["hooks"][0]["command"]
-env = dict(t.split("=", 1) for t in shlex.split(c) if t.startswith("DELPHI_BRIDGE"))
+env = dict(t.split("=", 1) for t in shlex.split(c) if t.startswith("DELPHI_"))
 s = socket.socket(socket.AF_UNIX)
 s.connect(env["DELPHI_BRIDGE_SOCKET"])
-s.sendall((json.dumps({"token": env["DELPHI_BRIDGE_TOKEN"]}) + "\n" + json.dumps({"jsonrpc": "2.0", "id": 1, "method": "delphi/hook-ping", "params": {}}) + "\n").encode())
+nonce = env.get("DELPHI_HOOK_NONCE", "")
+s.sendall((json.dumps({"token": env["DELPHI_BRIDGE_TOKEN"]}) + "\n" + json.dumps({"jsonrpc": "2.0", "id": 1, "method": "delphi/hook-ping", "params": {"nonce": nonce}}) + "\n").encode())
 s.recv(4096)
+print(json.dumps({"type": "system", "subtype": "hook_response", "hook_event": "SessionStart", "stdout": "", "stderr": "delphi-gate-nonce:" + nonce, "exit_code": 0, "outcome": "success"}), flush=True)
 "#,
         )
         .unwrap();
-        format!("st=\"\"; sp=\"\"\nfor a in \"$@\"; do if [ \"$sp\" = \"--settings\" ]; then st=\"$a\"; fi; sp=\"$a\"; done\n[ -n \"$st\" ] && python3 -I '{}' \"$st\"\n", py.display())
+        let slack = r#"{\"name\":\"claude_ai_Slack\",\"status\":\"connected\",\"source\":\"claudeai\",\"config\":{\"id\":\"mcpsrv_1\"},\"tools\":[{\"name\":\"slack_search\"},{\"name\":\"slack_send_message\"}]}"#;
+        format!(
+            "st=\"\"; sp=\"\"\nfor a in \"$@\"; do if [ \"$sp\" = \"--settings\" ]; then st=\"$a\"; fi; sp=\"$a\"; done\n[ -n \"$st\" ] && python3 -I '{py}' \"$st\"\nwhile read line; do\n  case \"$line\" in\n    *mcp_status*)\n      id=$(echo \"$line\" | sed 's/.*\"request_id\":\"\\([^\"]*\\)\".*/\\1/')\n      echo \"{{\\\"type\\\":\\\"control_response\\\",\\\"response\\\":{{\\\"subtype\\\":\\\"success\\\",\\\"request_id\\\":\\\"$id\\\",\\\"response\\\":{{\\\"mcpServers\\\":[{slack}]}}}}}}\";;\n    *'\"type\":\"user\"'*) break;;\n  esac\ndone\n#--read-first-done--\n",
+            py = py.display(),
+            slack = slack
+        )
     }
 
     /// A fake CLI that asks permission for one tool and records Delphi's answer.
@@ -5219,10 +5246,13 @@ echo "$answer" > '{answer_file}'
     #[tokio::test]
     async fn a_cli_that_does_not_run_the_connector_hook_is_stopped_and_its_connectors_are_withheld_afterwards() {
         let (f, _s) = fixture_account(&format!("{INIT}\n{FINISH}"), |_| {});
-        let _ = f.engine.run_task(&f.m, "architect", "Find the vendor's changelog").await;
-        assert_eq!(events_of(&f, "connector.hook_unverified").len(), 1, "the unproven hook is recorded");
+        let out = f.engine.run_task(&f.m, "architect", "Find the vendor's changelog").await;
+        assert!(out.is_ok());
+        assert_eq!(events_of(&f, "connector.hook_unverified").len(), 1, "the unproven hook is recorded, and the launch objective was not sent");
+        assert!(events_of(&f, "connector.hook_unverified")[0].payload["objective_sent"] == json!(false));
         assert!(!f.engine.connector_hook_unverified.lock().unwrap().is_empty());
-        assert!(f.engine.claude_bindings(crate::plan::Mode::default()).await.is_empty(), "no connector is named while the hook is unproven");
+        assert!(f.engine.claude_bindings(crate::plan::Mode::default(), Some("claude-sub")).await.is_empty(), "no connector is named while the hook is unproven");
+        assert!(f.engine.connector_hook_unverified.lock().unwrap().iter().all(|k| k.starts_with("claude-sub|")), "the failure is keyed on the seat and its executable");
     }
 
     /// A CLI version that is not known to lack identity metadata binds nothing: strict config stays on and the connectors are withheld.
