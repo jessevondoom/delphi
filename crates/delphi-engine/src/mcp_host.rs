@@ -1072,12 +1072,24 @@ impl Server {
     /// folder: it stays the folder the held check reads, whatever folder the project came from. A refusal is represented as home-only,
     /// explicitly: no project is resolved from any folder, so a Delphi home inside a project cannot select that project.
     pub fn with_detected(self, ws: &Path, launch: &Path, d: &crate::mcp_detect::Detected) -> Server {
+        let mut changed = false;
         let mut s = match &d.folder {
-            Some(f) => self.with_cwd(f),
+            Some(f) => {
+                let s = self.with_cwd(f);
+                // The folder was admitted for one project: a fresh resolution that does not give that same project (the registry changed
+                // in between) is refused, never applied.
+                match &d.admission {
+                    crate::scope::Admission::Project(id) if s.project.as_ref().and_then(Project::active_project_id).as_deref() != Some(id.as_str()) => {
+                        changed = true;
+                        s.home_only(ws)
+                    }
+                    _ => s,
+                }
+            }
             None => self.home_only(ws),
         };
         s.launch = launch.to_path_buf();
-        s.scope_note = d.note();
+        s.scope_note = if changed { Some(format!("{} was not used (stale): the home layer applies and no project is selected", d.source.name())) } else { d.note() };
         s
     }
 
@@ -1321,7 +1333,8 @@ impl Server {
     /// fences and pointer, read from files only. It answers whether or not `[mcp] session_hooks` is on: the host chose to call it.
     pub(crate) fn session_brief(&self, nonce: &str) -> Result<String, String> {
         let ws = self.config_path.as_ref().and_then(|c| c.parent()).ok_or_else(|| "no Delphi workspace resolved: run `delphi` to initialize one, or pass --workspace/--home".to_string())?;
-        Ok(crate::host_hooks::brief(ws, &self.cwd, None, nonce))
+        let project = self.project.as_ref().ok_or_else(|| self.no_link())?;
+        Ok(crate::host_hooks::brief_with(ws, project, self.held_line(), None, nonce))
     }
 
     /// A call through the daemon's host socket; the daemon's own answer, or why it could not be asked. How long the socket waits
@@ -2587,6 +2600,48 @@ mod tests {
         std::fs::write(root.join("specs/001-a.md"), "---\nid: spec-001\nstatus: approved\n---\n# A\nthe quokka procedure\n").unwrap();
         std::fs::write(dir.join("local/projects.json"), json!({"schema": 1, "projects": {PROJ: {"project_id": PROJ, "root": root, "display_name": "proj"}}}).to_string()).unwrap();
         (t, dir, root)
+    }
+
+    /// `specs/062` §3.3.1, S13a part 1: `session_brief` is given the session's scope and the launch-held state, never a placeholder folder.
+    /// A held launch folder with a refused named source says the held line and marks no research note as seen.
+    #[test]
+    fn session_brief_on_a_held_launch_with_a_refused_source_marks_no_research_note() {
+        let (_t, dir, _) = project_ws();
+        // The project lives outside the Delphi home: the walk does not run inside it.
+        let t2 = tempfile::tempdir().unwrap();
+        let root = std::fs::canonicalize(t2.path()).unwrap().join("proj");
+        std::fs::create_dir_all(root.join("specs")).unwrap();
+        std::fs::write(dir.join("local/projects.json"), json!({"schema": 1, "projects": {PROJ: {"project_id": PROJ, "root": root, "display_name": "proj"}}}).to_string()).unwrap();
+        delphi_core::project_marker::write(&root, PROJ).unwrap();
+        let moved = root.with_file_name("proj-moved");
+        std::fs::rename(&root, &moved).unwrap();
+        let sessions = crate::host_hooks::sessions_dir(&dir);
+        std::fs::create_dir_all(&sessions).unwrap();
+        let marker = sessions.join("old.json");
+        std::fs::write(&marker, json!({"schema": 1, "project": null, "host_session": "old", "ended_ms": 5, "research_writes": 3, "delphi_calls": {}}).to_string()).unwrap();
+        let before = std::fs::read(&marker).unwrap();
+        let d = crate::mcp_detect::detect(&dir, &moved, Some("/no/such/dir/at/all"), None);
+        let s = Server::new(&dir).with_detected(&dir, &moved, &d);
+        let brief = s.session_brief("n").unwrap();
+        assert!(brief.contains("moved from its registered folder"), "the held line of the launch folder: {brief}");
+        assert!(!brief.contains("research/ folder"), "{brief}");
+        assert_eq!(std::fs::read(&marker).unwrap(), before, "nothing was marked as seen");
+    }
+
+    /// The admitted scope is applied, not a fresh resolution: if the folder now resolves to another project, the session is home-only.
+    #[test]
+    fn with_detected_refuses_a_folder_that_no_longer_resolves_to_the_admitted_project() {
+        let (_t, dir, root) = project_ws();
+        let admitted = crate::scope::ProjectId::parse(&"b".repeat(32)).unwrap();
+        let d = crate::mcp_detect::Detected { source: crate::mcp_detect::Source::Flag, folder: Some(root.clone()), admission: crate::scope::Admission::Project(admitted) };
+        let s = Server::new(&dir).with_detected(&dir, &root, &d);
+        assert_eq!(s.project_description_for_tests().unwrap(), "no registered project contains this folder (home layer only)");
+        assert!(s.link_for_tests().is_none());
+        assert!(s.scope_note().unwrap().contains("(stale)"));
+        // The matching id is applied.
+        let ok = crate::mcp_detect::Detected { admission: crate::scope::Admission::Project(crate::scope::ProjectId::parse(PROJ).unwrap()), ..d };
+        let s = Server::new(&dir).with_detected(&dir, &root, &ok);
+        assert_eq!(s.project_description_for_tests().unwrap(), format!("registered project {PROJ}"));
     }
 
     /// Every file under `dirs` with its bytes.

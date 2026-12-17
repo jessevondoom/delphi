@@ -548,13 +548,16 @@ pub fn admit_checked(ws_dir: &Path, launch_cwd: &Path, candidate: Candidate<'_>)
                 return (Admission::Home(Refusal::NotAdmitted), None);
             }
             match std::fs::canonicalize(p) {
-                // The candidate itself must be a directory: a file would resolve to its project's root.
+                // The candidate itself must be a directory: a file would resolve to its project's root. The canonical path must be
+                // valid UTF-8: the daemon link carries a folder as text and would otherwise rewrite it into another spelling.
+                Ok(c) if c.to_str().is_none() => return (Admission::Home(Refusal::NotAdmitted), None),
                 Ok(c) if c.is_dir() => c,
                 Ok(_) => return (Admission::Home(Refusal::NotAdmitted), None),
                 Err(_) => return (Admission::Home(Refusal::Stale), None),
             }
         }
         Candidate::Project(id) => match project_root(ws_dir, id).and_then(|r| std::fs::canonicalize(r).ok()) {
+            Some(root) if root.to_str().is_none() => return (Admission::Home(Refusal::NotAdmitted), None),
             Some(root) => root,
             None => return (Admission::Home(Refusal::Stale), None),
         },
@@ -1534,6 +1537,28 @@ mod admit_tests {
         for r in [Refusal::LaunchHeld, Refusal::LaunchChanged, Refusal::Held, Refusal::Unregistered, Refusal::NotAdmitted, Refusal::Ambiguous, Refusal::Stale] {
             assert!(!r.code().is_empty() && r.code().chars().all(|c| c.is_ascii_lowercase() || c == '_'));
         }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_symlink_that_canonicalizes_to_a_non_utf8_folder_is_refused_before_binding() {
+        use std::os::unix::ffi::OsStrExt;
+        let t = tempfile::tempdir().unwrap();
+        let a = t.path().join("a");
+        let (_h, ws) = fixture(&[(&"a".repeat(32), &a)]);
+        let mut bytes = t.path().as_os_str().as_bytes().to_vec();
+        bytes.extend_from_slice(b"/odd\xFF");
+        let odd = PathBuf::from(std::ffi::OsStr::from_bytes(&bytes));
+        if std::fs::create_dir(&odd).is_err() {
+            return; // this file system refuses names that are not UTF-8 (macOS); the Linux run covers it
+        }
+        let link = t.path().join("link");
+        std::os::unix::fs::symlink(&odd, &link).unwrap();
+        let launch = t.path().join("l");
+        std::fs::create_dir_all(&launch).unwrap();
+        assert!(std::fs::canonicalize(&link).unwrap().to_str().is_none(), "the fixture canonicalizes to a non-UTF-8 path");
+        // Refused as not_admitted, not as unregistered: the check runs on the canonical path before anything is looked up.
+        assert_eq!(admit_checked(&ws, &launch, Candidate::Folder(&link)), (Admission::Home(Refusal::NotAdmitted), None));
     }
 
     #[test]
