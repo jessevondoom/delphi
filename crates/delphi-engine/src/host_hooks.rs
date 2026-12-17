@@ -608,6 +608,10 @@ pub fn named_lines(ws_dir: &Path, text: &str, host: &str) -> Vec<String> {
     let Some(packs) = packs_of(ws_dir) else { return vec![] };
     let Ok(roles) = packs.roles() else { return vec![] };
     let resolver = packs.theme_resolver();
+    // A role named by its themed display name (`Odysseus: …`) wins over the duty default, as in `route`.
+    if duty.is_some() && !crate::named_role::named(text, &crate::named_role::names(&every, Some(&resolver))).is_empty() {
+        return vec![];
+    }
     let mentioned: Vec<String> = mentions(text).iter().map(|w| resolver.resolve(w)).collect();
     let task = if get_agent_takes_task() { " and the operator's request as task" } else { "" };
     let mut out = Vec::new();
@@ -1829,6 +1833,10 @@ mod tests {
             assert!(w.len() == 1 && w[0].contains("(role writer)"), "{t:?}: {w:?}");
         }
         assert_eq!(named_lines(&dir, "Research \"churn benchmarks", "claude-code").len(), 1, "legacy research default, as on main");
+        // Round 9: a role named by its themed name wins over the duty default.
+        let o = named_lines(&dir, "Odysseus: Summarize the draft", "claude-code");
+        assert!(o.iter().all(|l| !l.contains("(role writer)")), "{o:?}");
+        assert!(named_lines(&dir, "Audit the scriptwriter's expenses", "claude-code").is_empty());
     }
 
     /// §2 budgets (400 ms for the brief, 150 ms for a prompt with a mention) are for a warm disk; a debug build under a loaded

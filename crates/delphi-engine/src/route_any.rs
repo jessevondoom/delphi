@@ -173,7 +173,22 @@ pub fn has_markup(task: &str) -> bool {
             return true;
         }
     }
-    task.split('\n').any(|l| l.starts_with(char::is_whitespace))
+    task.split('\n').any(|l| l.starts_with(char::is_whitespace) || block_marker(l))
+}
+
+/// A line that begins a Markdown block: `1. `, `1) `, `- `, a heading, a quote, or a rule made only of `-` or `=`.
+fn block_marker(l: &str) -> bool {
+    let digits = l.chars().take_while(char::is_ascii_digit).count();
+    let after_digits = l[digits..].chars();
+    let numbered = digits > 0 && {
+        let mut a = after_digits;
+        matches!(a.next(), Some('.' | ')')) && a.next().is_none_or(char::is_whitespace)
+    };
+    numbered
+        || l == "-"
+        || l.starts_with("- ")
+        || l.starts_with(['#', '>', '*', '+'])
+        || (!l.is_empty() && (l.chars().all(|c| c == '-') || l.chars().all(|c| c == '=')))
 }
 
 /// Whether a negation or deferral word appears anywhere in the task. Words are split on every character that is not a letter or a
@@ -251,9 +266,9 @@ fn rows_of_clause(t: &[String]) -> Vec<&'static str> {
         let from = if w(1) == "the" { 2 } else { 1 };
         let window = &t[from.min(t.len())..(from + 3).min(t.len())];
         let object = window.iter().enumerate().any(|(i, x)| {
-            ["installer", "updater", "install", "update", "script"].iter().any(|r| x.starts_with(r))
+            ["installer", "installers", "updater", "updaters", "install", "installs", "installing", "update", "updates", "updating", "script", "scripts"].contains(&x.as_str())
                 || x.ends_with(".sh")
-                || (x == "failure" && window.get(i + 1).is_some_and(|n| n.starts_with("mode")))
+                || (x == "failure" && window.get(i + 1).is_some_and(|n| n == "mode" || n == "modes"))
         });
         if object {
             rows.push("audit");
@@ -1023,6 +1038,12 @@ pub(crate) mod tests {
         "Explain <PRE>\nsummarize this",
         "Explain <kbd>x</kbd> and summarize this",
         "Explain 「Read the note; then summarize it」",
+        "Explain this example:\n\n1. Summarize the draft",
+        "Explain this example:\n\n1) Summarize the draft",
+        "Explain this example:\n- Summarize the draft",
+        "Explain this example:\n# Summarize the draft",
+        "Summarize the draft\n---\nthanks",
+        "Summarize the draft\n===\nthanks",
         "Explain:\n \tsummarize this",
         "Explain:\n\t summarize this",
         "Explain the donʼt rule and summarize this",
@@ -1079,7 +1100,10 @@ pub(crate) mod tests {
             assert!(!has_markup(t) && !has_negation(t), "{t:?}");
             assert_eq!(duty_role(t).as_deref(), Some(role), "{t:?}");
         }
-        // The research default is as on main: markup does not turn it off.
+        // Round 9: object words match whole words, so `scriptwriter` is no `script`.
+        assert_eq!(duty_role("Audit the scriptwriter's expenses"), None);
+        assert_eq!(duty_role("Audit the installers").as_deref(), Some("investigator"));
+        // The legacy research default is as on main: markup does not turn it off.
         assert!(go("Research \"churn benchmarks", None).candidates[0].research);
     }
 

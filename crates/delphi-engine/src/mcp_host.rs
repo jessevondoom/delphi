@@ -1443,7 +1443,8 @@ impl Server {
             .map(|(reg, rows)| {
                 let mut r = ra::route(&reg.entries, &rows, &ar::Query { text: &text, domain: None, role: None, limit: 10 }, threshold, None);
                 let resolver = packs.as_ref().map(|p| p.theme_resolver());
-                ra::name_roles(&mut r, &rows, &ra::named_in(&text, &rows, resolver.as_ref()), &text, None);
+                // The duty eligibility (markup, negation) and the named roles read the full task; only the ranking is capped.
+                ra::name_roles(&mut r, &rows, &ra::named_in(task, &rows, resolver.as_ref()), task, None);
                 r
             })
             .unwrap_or(ra::Routed { status: "no_specialist", trigger: ra::trigger_of(&text), threshold, candidates: vec![], fallback: None });
@@ -2941,6 +2942,30 @@ mod tests {
         let v = brief_of(&mut s, json!({"task": "Implement the host session recall, the transcript ingest, the briefing and the council panel specs with their tests, hooks, skills, memory, governance and review rules across the daemon and the MCP server"}));
         assert!(!v["execution_contract"]["context_pointers"].as_array().unwrap().is_empty(), "{v}");
         assert!(v["execution_contract"]["constraints"].to_string().contains("AGENTS.md names"), "this repository's AGENTS.md names its gates: {v}");
+    }
+
+    /// Round 9 of the read of #1280: the briefing's duty check reads the full task, not the 500-character ranking cap, and a role named by
+    /// its themed name wins over the duty default, in `route` and in the briefing.
+    #[test]
+    fn the_briefing_checks_duty_eligibility_on_the_full_task_and_a_themed_name_wins() {
+        let (_t, dir, root) = project_ws();
+        let mut s = Server::new(&dir).with_cwd(&root);
+        init(&mut s);
+        let roster = |s: &mut Server, task: &str| {
+            let r = call_tool(s, "consult_orchestrator", json!({"task": task}));
+            assert_eq!(r["result"]["isError"], false, "{r}");
+            let v: Value = serde_json::from_str(&text_of(&r)).unwrap();
+            v["suggested_roster"].to_string()
+        };
+        let plain = format!("Summarize this. {}", "Plain words fill the middle of the task. ".repeat(16));
+        assert!(plain.chars().count() > 500);
+        let with_negation = format!("{plain}Do not summarize it.");
+        assert!(roster(&mut s, &plain).contains("writer"), "a plain long task is still a prose task");
+        assert!(!roster(&mut s, &with_negation).contains("writer"), "a negation past the cap forbids the duty");
+        let r: Value = serde_json::from_str(&text_of(&call_tool(&mut s, "route", json!({"task": "Odysseus: Summarize the draft"})))).unwrap();
+        let top = &r["candidates"][0];
+        assert!(top["role"] == "strategist" && top["named"] == true && top.get("duty_default").is_none(), "{r}");
+        assert!(!roster(&mut s, "Odysseus: Summarize the draft").contains("writer"));
     }
 
     fn done_of(s: &mut Server, args: Value) -> Value {
