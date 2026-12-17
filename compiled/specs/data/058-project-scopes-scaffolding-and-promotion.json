@@ -340,61 +340,67 @@
     },
     {
       "level": 3,
-      "line": 796,
+      "line": 802,
       "number": "24.5",
       "title": "Slices (estimate)"
     },
     {
       "level": 3,
-      "line": 809,
+      "line": 815,
       "number": "24.6",
       "title": "Decisions for the operator"
     },
     {
       "level": 3,
-      "line": 815,
+      "line": 821,
       "number": "24.7",
       "title": "Review"
     },
     {
       "level": 3,
-      "line": 827,
+      "line": 833,
       "number": "24.8",
       "title": "Revision 3: the red-team's findings, taken (normative; where this section and §24.2 to §24.6 differ, this section wins)"
     },
     {
       "level": 3,
-      "line": 874,
+      "line": 880,
       "number": "24.9",
       "title": "Scope: Delphi-launched turns only; carriers; host sessions (revision 3a, 2026-12-15)"
     },
     {
       "level": 3,
-      "line": 882,
+      "line": 888,
       "number": "24.10",
       "title": "The operator's experience (advocate's review, 2026-12-15; revision 3b)"
     },
     {
       "level": 3,
-      "line": 899,
+      "line": 905,
       "number": "24.11",
       "title": "Decisions (2026-12-15)"
     },
     {
       "level": 3,
-      "line": 909,
+      "line": 915,
       "number": "24.12",
       "title": "Erratum 058-A12-E1: S1 stops the paste only where it causes refusals (2026-12-15)"
     },
     {
       "level": 3,
-      "line": 926,
+      "line": 932,
       "number": "24.13",
       "title": "Erratum 058-A12-E2: the chat turn goes talk-only when it needs untrusted text; read-time refusal only where Delphi cannot see (2026-12-15)"
     },
     {
       "level": 3,
-      "line": 949,
+      "line": 955,
+      "number": "24.14",
+      "title": "Erratum 058-A12-E3 (APPROVED, v5): one plan object and one launcher; the reader's note is display only; the talk-only process is isolated by the operating system and validated before input; an answer is accepted only from an authenticated client with input-origin evidence, bound to the rendered plan, and consumed once (2026-12-16)"
+    },
+    {
+      "level": 3,
+      "line": 1381,
       "number": "24.15",
       "title": "Erratum 058-A12-E4 (approved by the operator, 2026-12-16: \"1261 and 1262 are approved\"): the orchestrator is a planner over typed data; the reader is a sensor"
     }
@@ -402,7 +408,7 @@
   "schema_version": 1,
   "source": {
     "path": "specs/058-project-scopes-scaffolding-and-promotion.md",
-    "sha256": "b1acb76900e0cc68ec4e29304e744ff11992d7d04c5b8468b17199f260ce61e9"
+    "sha256": "75106e3dbeee4543016f1b9f25bb073b835be4b35d9455540f93e788e0d5b23d"
   },
   "source_status_at_hash": {
     "line": {
@@ -415,7 +421,7 @@
       },
       "text": "status: approved   # approved and ratified by the operator on 2026-10-30; this spec is the explicit authorization to amend the project-clean rule in 006"
     },
-    "sha256": "b1acb76900e0cc68ec4e29304e744ff11992d7d04c5b8468b17199f260ce61e9",
+    "sha256": "75106e3dbeee4543016f1b9f25bb073b835be4b35d9455540f93e788e0d5b23d",
     "word": "approved"
   },
   "spec": {

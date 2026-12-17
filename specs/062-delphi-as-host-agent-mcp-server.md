@@ -643,6 +643,17 @@ Total about 20 to 28 hours.
 | Q-9 | The `AGENTS.md` line above: this wording? | Decided 2026-12-03: Yes; the operator merges it at a terminal. | yes | H4 |
 | Q-10 | A request with no `context_pointers`: allowed with half the budget (as written), or refused? | Decided 2026-12-03: Allowed with half the budget; the result says pointers would have helped. | yes | H2 |
 
+### 6.6 Amendment 062-A3 (APPROVED): the refusal of an ordinary span at `L1` or lower narrows to carriers whose hook is proven and whose capabilities are validated (2026-12-15)
+
+**Status: approved** by the operator on 2026-12-16 (PR #1260, at `a211efd4`), in their words: "approve specs … 058 E3 (#1260), …" (one line that approved eleven amendments at once; the rest of it names the others). Recorded by the orchestrator in the host session that holds the operator's turn (`specs/135` §20.3), after the cross-family `red-team` read (gpt-6.2-sol) of this head cleared it. It is part of spec 058's erratum E3 (#1260), which those words approve. It follows spec 058 §24.13 (erratum 058-A12-E2), rule 2, with spec 009 amendment A3 (#1260) and spec 020 amendment A1 (#1272). It was drafted as 062-A2 and is numbered 062-A3 on approval, because #1264 gives that number to another amendment of this spec (§3.3.1 there).
+
+**What changes.** The 2026-11-01 amendment under "Harness seats" ends: "and an ordinary span at `L1` or lower is still refused." That clause is replaced by:
+
+1. **An ordinary span at `L1` or lower** is refused where the hook of its carrier is not proven (spec 020 amendment A1 rule 1, #1272: a record that covers every enabled capability and every failure of the hook, bound to the executable and the configuration, and current), or where the text reaches it by a path that bypasses Delphi's tools and hook. That is what `main` does. Where the hook is proven, a span that starts at `L1` or lower runs with the capabilities the carrier validates at the start of their effect (spec 020 amendment A1 rule 4, #1272), and a capability that is not so validated is not offered to it. A span tainted mid-way gets no new below-threshold bytes until every affected native grant is validated, disabled or drained, and otherwise gets pointers (spec 020 amendment A1 rule 4A, #1272). Delphi's own tools taint the span under spec 145, with the taint published before any byte is returned and a Delphi tool's effect started inside the span's lock (020 amendment A1 rule 3, #1272).
+2. **An attended chat turn of the orchestrator is unchanged:** below-threshold text never reaches the process that holds tools (020 amendment A1 rule 6, #1272).
+3. **A host-raised span is unchanged.** It runs with no native tools, no claude.ai connectors and no auto-approval, offered only the read-only tools above. Its ceiling stays `L0`, the answer stays untrusted, and the read-only narrowing of §6.3 and the 2026-11-21 notes (no `record_change`, `raise_decision`, `request_research` for a read-only span or a span at `federated_peer` or lower) stand. The hook's gating is never a way to widen what a host-raised span may do.
+4. This amendment widens nothing for a host session. Spec 058 §24.9 item 1 still holds: a host session's permissions are the host's.
+
 ## 7. Councils
 
 ### 7.1 `request_council`
