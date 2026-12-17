@@ -115,12 +115,18 @@
       "line": 163,
       "number": "10",
       "title": "Slices"
+    },
+    {
+      "level": 2,
+      "line": 179,
+      "number": "11",
+      "title": "Amendment 020-A1 (APPROVED): the launch refusal for a tainted span narrows to carriers whose hook is proven; what \"proven\" covers; taint is published before bytes return; permission is valid only at the start of its effect, and only where that is validated (2026-12-15)"
     }
   ],
   "schema_version": 1,
   "source": {
     "path": "specs/020-harness-tool-bridge.md",
-    "sha256": "bd54b024800223894e184bd53cf699eaa4efdf0a7d272812c914299d10ee2bea"
+    "sha256": "90ce41e9f1730d12436038f945973cb3b96c7f884c0807bff9af516f82597d7e"
   },
   "source_status_at_hash": {
     "line": {
@@ -133,7 +139,7 @@
       },
       "text": "status: approved   # by the operator, 2026-10-25: the bridge, delegated approvals as the default, the account's own connectors on by default (the amendment to D-22 in §6), and the tool inventory. Nothing here needs to be ratified by an end user."
     },
-    "sha256": "bd54b024800223894e184bd53cf699eaa4efdf0a7d272812c914299d10ee2bea",
+    "sha256": "90ce41e9f1730d12436038f945973cb3b96c7f884c0807bff9af516f82597d7e",
     "word": "approved"
   },
   "spec": {
