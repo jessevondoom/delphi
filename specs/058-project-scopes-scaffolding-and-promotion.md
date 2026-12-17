@@ -1709,10 +1709,9 @@ the findings object is delivered to the triage span only; the trusted planner's 
      - In each case the `claude` bridge is not a validated reader and receives no raw below-threshold input. Run eligibility and routing under spec 143 C2, including `off`, explicit targets, ranking and all existing filters. If an eligible keyed API endpoint serves, it may read the input with zero capabilities; only a response on E4's sensor path that passes item 2's validation supplies findings, and only to triage. The failed bridge supplies none. If no eligible reader serves, run on pointers, produce no findings, and show the raw item only on E4's operator display with its untrusted label, provenance and "send to the orchestrator" action. The trusted planner receives no untrusted pointer except through that operator-authored handoff. For an above-threshold turn the bridge remains eligible as before, subject to C2. The "context used" line names the actual outcome: "reader not isolated: used keyed API" or "reader not isolated: shown to you instead."
    - **Quality, stated (the operator asked).**
      - Where `claude` is a validated reader, nothing changes.
-     - On a machine where it is not (for example an npm install, or a Linux host without the memory boundary), a turn that needs below-threshold text answers from a keyed API endpoint if one exists. That quality depends on the endpoint's model.
-     - Without one, the turn answers from pointers. It is less informed about that text, and the operator reads the item in the display and can send it on.
+     - When `claude` is not validated, an eligible reader selected under C2 can still serve the turn. If that reader is a keyed API endpoint, answer quality depends on its model. If no eligible reader serves, the turn answers from pointers, and the operator can read the raw item in the display and hand off its pointer.
      - Turns at or above the threshold are unchanged.
-   - **Replaces** the OD-E3-2 row with: `| OD-E3-2 (v6) | \`claude\` bridge where E3-3's isolation or handshake cannot be had | (a) withhold below-threshold text: API endpoint if keyed, else pointers and E4's display; above-threshold turns unchanged; (b) \`main\`'s bridge, unvalidated | **(a)**, decided 2026-12-16 |`.
+   - **Replaces** the OD-E3-2 row with: `| OD-E3-2 (v6) | \`claude\` bridge where E3-3's isolation or handshake cannot be had | (a) withhold below-threshold text from the unvalidated bridge; route under C2, or use pointers and E4's display if no eligible reader serves; above-threshold routing unchanged; (b) \`main\`'s bridge, unvalidated | **(a)**, decided 2026-12-16 |`.
    - **Spec 143 §11 item 7:** the companion block proposes a replacement fallback test; it is not in force.
 
 2. **G-4: terminal approvals stay as they are (option (b)); `tty_totp` is not adopted.**
@@ -1729,18 +1728,18 @@ the findings object is delivered to the triage span only; the trusted planner's 
      4. Neither the line nor any derivative can answer a card, raise trust, match a standing entry, or count as approval.
    - **Adds to E3-6 item 8:** An unverified line and its plan, child, result, note and restored summary retain `origin: unverified`. A card answer does not raise their tier. A handoff carries no derived text, and none of their text, summaries, counts or status signals enters the trusted planner. An authenticated `tty_line` that satisfies E3-6 remains eligible as the operator's words under E4 item 4.
 
-4. **G-8: atomic publication of spec approvals. Authority is unchanged (OD-E3-3 stays (a)).** Spec 126 §15 rule 8's exact-transition bullet and AC-A2-10 have a draft replacement in the companion block of spec 126; it is not in force.
+4. **G-8: verification of spec-approval publication. Authority is unchanged (OD-E3-3 stays (a)).** Spec 126 §15 rule 8's exact-transition bullet and AC-A2-10 have a draft replacement in the companion block of spec 126; it is not in force.
    - **Authority** stays as in spec 126 §15 rule 8: the merge program's record of the operator's words, held outside the tree. A spec approval needs no new card, click or challenge.
-   - **Publication** binds the merge to the transition the merge program verified. The trusted publisher fixes the target ref, the base commit and the reviewed PR head. It verifies the base bytes, the proposal bytes and the actual base-to-result spec diff against the bound hashes. Then it installs by the first route that can enforce the binding:
+   - **Publication.** The publisher verifies the reviewed transition and prefers a protected ref update or qualifying merge queue. Route 3 is a head-bound forge merge with a pre-check and post-publication verification; it is not an atomic compare of the base and head. The routes are:
      1. a protected ref update that does both of the following:
         - compares the server-side base;
         - uses a forge-enforced check that the PR head still equals the reviewed head;
      2. a merge queue whose required check verifies the exact `merge_group` commit;
-     3. **the forge's merge, bound to the reviewed head** (for GitHub, `--match-head-commit <sha>`), but only when, immediately before the call, the spec file's bytes on the target ref still equal the verified base bytes.
-   - **Read-back.** After route 3, the publisher reads the spec file back from the merged commit and compares it with the verified result bytes. A mismatch means a base change raced the merge. In that case the publisher marks the approval entry `contested`, shows a line to the operator, and opens nothing on its own. The spec text that landed is not treated as approved until the operator approves it again.
+     3. **a forge merge bound to the reviewed head, with post-publication verification** (spec 126 §15 rule 8, route 3): a synchronous merge, preceded by a pre-check that the target ref and every covered spec's base bytes are as reviewed.
+   - **Read-back.** Route 3 verifies the actual predecessor-to-result transition under spec 126 §15 rule 8 before recording effective approval. Matching final bytes alone is insufficient. A mismatch or unprovable transition may leave bytes on the target branch, but the entry is contested and grants no approval.
    - No route ever skips or bypasses an existing gate.
-   - **Ordinary merges.** These requirements apply only to a merge that records a spec-approval entry. A merge that approves no spec keeps its existing spec 094 path, gates and steps.
-   - **Friction:** none. No new step, and no refusal on a repository without a merge queue.
+   - **Ordinary merges.** These requirements apply only to a merge that records or relies on a spec-approval entry under rule 8. A merge that does neither keeps its existing spec 094 path, gates and steps. This does not waive any gate on changed approved-spec bytes, protected paths or standing-policy changes.
+   - **Friction:** No new operator step on a successful merge. A repository does not need a merge queue to use route 3. A contested publication requires fresh approval of a verified transition.
 
 5. **E4 item 18 erratum: declined (the operator, 2026-12-16: "keep the terminal").** E4 item 18 stays as approved.
 

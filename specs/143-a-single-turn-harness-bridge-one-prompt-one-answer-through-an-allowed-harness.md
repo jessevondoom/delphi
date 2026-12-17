@@ -446,8 +446,6 @@ Panel `t_0004` (a witnessed host Panel of 2026-11-25, session `host-e11ba3fe9035
    - an explicit harness target (`claude`) together with an eligible API endpoint, under `on` and under `auto`: when `claude` is a validated reader, the turn goes to `claude` in both modes; when it is not, the turn goes to the API endpoint in both modes, and the "context used" line names why.
 8. **Builder verifies:** why the built `talk_only.rs` treats `auto` as `on` (the S5 handoff says it does), and which configuration names an explicit endpoint, and corrects the code to this amendment, unless the reason shows this amendment to be wrong. This amendment records the handoff's description, and I did not read the code.
 
-*(Item 7's fallback test replaced by spec 058 §24.16 item 1, DRAFT, 2026-12-16.)*
-
 **DRAFT — not in force.** The approved item 7 above governs. If the operator expressly ratifies §24.16 and this companion text, and the ratification is merged, replace only the item 7 bullet beginning "`claude` allowed, with the isolation unavailable" with the following:
 
    - With `claude` allowed but failing any required E3-3 isolation or pre-input validation check, assert at its input boundary that it receives no raw below-threshold bytes and supplies no E4 findings. With an eligible keyed API fixture, assert C2 selects it and that only a valid E4 sensor response supplies findings, to triage only. With no eligible reader, assert pointer-only operation and the labelled operator display, with no findings and no untrusted pointer in the trusted planner absent a handoff. Assert that an above-threshold turn retains normal C2 routing, including `off`, and that a positively validated `claude` is eligible under C2.
