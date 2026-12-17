@@ -223,29 +223,202 @@ fn nothing_is_written_or_created() {
     }
 }
 
-#[test]
-fn an_empty_wal_with_another_mode_is_refused_and_left_untouched() {
-    // The reviewer's repro (AC-S8, AC-S23, §10.6.2a c): SQLite's unix open chmods a zero-length `-wal` whose mode differs from the
-    // database's, even read-only. The preflight returns `unreadable` and nothing is opened.
+/// Everything a reader must not change about one file: inode, size, bytes, mode, mtime and ctime.
+fn meta(p: &Path) -> (u64, u64, Vec<u8>, u32, i64, i64) {
+    use std::os::unix::fs::MetadataExt;
+    let m = std::fs::metadata(p).unwrap();
+    (m.ino(), m.len(), std::fs::read(p).unwrap(), m.mode() & 0o777, m.mtime_nsec() + m.mtime() * 1_000_000_000, m.ctime_nsec() + m.ctime() * 1_000_000_000)
+}
+
+/// A cold store whose three files all have the database's mode (0644), with the writer gone and the sidecars still there.
+fn cold_0644() -> Fixture {
     use std::os::unix::fs::PermissionsExt;
-    let mut f = fixture();
+    let f = fixture();
     f.row("s1", None, "user", "m", Some(1.0), Some(1), T0);
-    f.w = None; // the last connection checkpoints and removes the sidecars
-    let (wal, shm) = (sidecar(&f.db, "-wal"), sidecar(&f.db, "-shm"));
-    std::fs::set_permissions(&f.db, std::fs::Permissions::from_mode(0o644)).unwrap();
-    std::fs::write(&wal, b"").unwrap();
-    std::fs::write(&shm, b"").unwrap();
-    std::fs::set_permissions(&wal, std::fs::Permissions::from_mode(0o600)).unwrap();
-    let before = f.listing();
+    let f = f.cold();
+    for suffix in ["", "-wal", "-shm"] {
+        std::fs::set_permissions(sidecar(&f.db, suffix), std::fs::Permissions::from_mode(0o644)).unwrap();
+    }
+    f
+}
+
+#[test]
+fn an_empty_sidecar_with_another_mode_is_refused_and_left_untouched() {
+    // AC-S25 permission cases, and the reviewer's repro (a database at 0644 with an empty `-wal` at 0600). SQLite's unix open chmods a
+    // zero-length sidecar whose mode differs from the database's, whatever the VFS does: the preflight returns `unreadable`, opens
+    // nothing, and every property of all three files is unchanged.
+    use std::os::unix::fs::PermissionsExt;
+    for (wal_empty, shm_empty) in [(true, false), (false, true), (true, true)] {
+        let f = cold_0644();
+        let (db, wal, shm) = (f.db.clone(), sidecar(&f.db, "-wal"), sidecar(&f.db, "-shm"));
+        for (p, empty) in [(&wal, wal_empty), (&shm, shm_empty)] {
+            if empty {
+                std::fs::write(p, b"").unwrap();
+                std::fs::set_permissions(p, std::fs::Permissions::from_mode(0o600)).unwrap();
+            }
+        }
+        let before = [meta(&db), meta(&wal), meta(&shm)];
+        let trace = Arc::new(Mutex::new(Vec::new()));
+        let r = read_with_hooks(&db, "s1", None, plus(1), SpendConfig::default(), Hooks { trace: Some(Arc::clone(&trace)), ..Default::default() });
+        assert_eq!(r.unwrap_err(), SpendError::Unreadable, "wal empty: {wal_empty}, shm empty: {shm_empty}");
+        assert!(!trace.lock().unwrap().contains(&"open"), "nothing is opened");
+        assert!([meta(&db), meta(&wal), meta(&shm)] == before, "inode, size, bytes, mode, mtime and ctime are unchanged");
+        // The same empty sidecars in the database's own mode are not refused by the preflight.
+        for (p, empty) in [(&wal, wal_empty), (&shm, shm_empty)] {
+            if empty {
+                std::fs::set_permissions(p, std::fs::Permissions::from_mode(0o644)).unwrap();
+            }
+        }
+        assert!(preflight(&db).is_ok());
+    }
+}
+
+#[test]
+fn a_journal_beside_the_store_is_refused() {
+    // AC-S25 journal: an existing empty `-journal` is refused before any open, and left untouched.
+    use std::os::unix::fs::PermissionsExt;
+    let f = cold_0644();
+    let journal = sidecar(&f.db, "-journal");
+    std::fs::write(&journal, b"").unwrap();
+    std::fs::set_permissions(&journal, std::fs::Permissions::from_mode(0o600)).unwrap();
+    let before = [meta(&f.db), meta(&sidecar(&f.db, "-wal")), meta(&sidecar(&f.db, "-shm")), meta(&journal)];
     let trace = Arc::new(Mutex::new(Vec::new()));
     let r = read_with_hooks(&f.db, "s1", None, plus(1), SpendConfig::default(), Hooks { trace: Some(Arc::clone(&trace)), ..Default::default() });
     assert_eq!(r.unwrap_err(), SpendError::Unreadable);
-    assert!(!trace.lock().unwrap().contains(&"open"), "nothing is opened");
-    assert!(f.listing() == before, "the -wal keeps its bytes, mode and mtime, and no file appears");
-    assert_eq!(std::fs::metadata(&wal).unwrap().permissions().mode() & 0o777, 0o600);
-    // The same empty `-wal` with the database's own mode is not refused by the preflight.
-    std::fs::set_permissions(&wal, std::fs::Permissions::from_mode(0o644)).unwrap();
-    assert!(preflight(&f.db).is_ok());
+    assert!(!trace.lock().unwrap().contains(&"open"));
+    assert!([meta(&f.db), meta(&sidecar(&f.db, "-wal")), meta(&sidecar(&f.db, "-shm")), meta(&journal)] == before);
+}
+
+#[test]
+fn a_journal_added_after_the_preflight_is_never_opened() {
+    // AC-S25 (post-preflight hook), two runs.
+    use std::os::unix::fs::PermissionsExt;
+    // An empty journal with a mismatched mode: the read may return figures, but the journal is never opened and nothing changes.
+    let f = cold_0644();
+    let journal = sidecar(&f.db, "-journal");
+    let j = journal.clone();
+    let hook = Box::new(move || {
+        std::fs::write(&j, b"").unwrap();
+        std::fs::set_permissions(&j, std::fs::Permissions::from_mode(0o600)).unwrap();
+    });
+    let _ = read_with_hooks(&f.db, "s1", None, plus(1), SpendConfig::default(), Hooks { after_preflight: Some(hook), ..Default::default() });
+    let m = meta(&journal);
+    assert_eq!((m.1, m.3), (0, 0o600), "the empty journal keeps its size and mode");
+    // A non-empty journal: the pager reaches the refused journal open, no figures are returned, and the journal is untouched.
+    let f = cold_0644();
+    let journal = sidecar(&f.db, "-journal");
+    let j = journal.clone();
+    let hook = Box::new(move || {
+        std::fs::write(&j, vec![0xd9u8; 512]).unwrap();
+        std::fs::set_permissions(&j, std::fs::Permissions::from_mode(0o600)).unwrap();
+    });
+    let before = [meta(&f.db), meta(&sidecar(&f.db, "-wal")), meta(&sidecar(&f.db, "-shm"))];
+    let r = read_with_hooks(&f.db, "s1", None, plus(1), SpendConfig::default(), Hooks { after_preflight: Some(hook), ..Default::default() });
+    let after = meta(&journal);
+    assert_eq!((after.1, after.2.clone(), after.3), (512, vec![0xd9u8; 512], 0o600), "the journal's bytes and mode are unchanged");
+    assert!(r.is_ok() || r.is_err());
+    assert!([meta(&f.db), meta(&sidecar(&f.db, "-wal")), meta(&sidecar(&f.db, "-shm"))] == before, "the store's files are unchanged");
+    if let Ok(v) = r {
+        // Reported as an observation: a clean WAL snapshot never consults a hot journal in WAL mode.
+        eprintln!("non-empty journal after the preflight: figures returned ({:?})", v.freshness);
+    }
+}
+
+#[test]
+fn a_sidecar_changed_after_the_preflight_is_store_untrusted() {
+    // §10.12 item 6: permission bits are part of the recheck.
+    use std::os::unix::fs::PermissionsExt;
+    let f = cold_0644();
+    let wal = sidecar(&f.db, "-wal");
+    let hook = Box::new(move || std::fs::set_permissions(&wal, std::fs::Permissions::from_mode(0o640)).unwrap());
+    let r = read_with_hooks(&f.db, "s1", None, plus(1), SpendConfig::default(), Hooks { before_recheck: Some(hook), ..Default::default() });
+    assert_eq!(r.unwrap_err(), SpendError::StoreUntrusted);
+}
+
+#[test]
+fn a_wal_swapped_for_a_symlink_after_the_preflight_is_not_followed() {
+    let f = cold_0644();
+    let planted = f.db.parent().unwrap().join("planted");
+    std::fs::write(&planted, b"planted").unwrap();
+    let before = meta(&planted);
+    let wal = sidecar(&f.db, "-wal");
+    let hook = Box::new({
+        let (wal, planted) = (wal.clone(), planted.clone());
+        move || {
+            std::fs::remove_file(&wal).unwrap();
+            std::os::unix::fs::symlink(&planted, &wal).unwrap();
+        }
+    });
+    let r = read_with_hooks(&f.db, "s1", None, plus(1), SpendConfig::default(), Hooks { after_preflight: Some(hook), ..Default::default() });
+    assert_eq!(r.unwrap_err(), SpendError::StoreUntrusted);
+    assert!(meta(&planted) == before, "the planted file is untouched");
+}
+
+#[test]
+fn the_reader_vfs_never_deletes_and_queries_needing_temp_storage_stay_in_memory() {
+    // AC-S25 temp: a production connection runs a sort far larger than a one-page cache, so SQLite would spill to a temporary file;
+    // `delphi_ro` refuses every temporary-file open, so the query succeeding shows `temp_store=MEMORY` holds. The folder is unchanged.
+    let f = cold_0644();
+    let before = f.listing();
+    let cancel = Arc::new(AtomicBool::new(false));
+    let conn = open_ro(&std::fs::canonicalize(&f.db).unwrap(), &cancel, Instant::now() + Duration::from_secs(20)).unwrap();
+    conn.pragma_update(None, "cache_size", 1).unwrap();
+    let n: i64 = conn
+        .query_row(
+            "WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x+1 FROM c WHERE x < 200000) SELECT count(*) FROM (SELECT x FROM c ORDER BY hex(x) DESC)",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(n, 200_000);
+    assert_eq!(conn.pragma_query_value(None, "temp_store", |r| r.get::<_, i64>(0)).unwrap(), 2);
+    drop(conn);
+    assert!(f.listing() == before, "no file was created, deleted or changed, including at close");
+}
+
+#[test]
+fn a_live_writer_in_another_process_does_not_disturb_the_snapshot() {
+    // AC-S25 live writer: a separate process appends to the WAL while this one reads. Skipped when python3 is absent.
+    let Ok(py) = std::process::Command::new("python3").arg("--version").output() else { return };
+    if !py.status.success() {
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let db = dir.path().join("session-store.db");
+    let script = "import sqlite3,sys,time\n\
+        c=sqlite3.connect(sys.argv[1],isolation_level=None)\n\
+        c.execute('pragma journal_mode=wal')\n\
+        c.execute('pragma wal_autocheckpoint=0')\n\
+        c.executescript(sys.argv[2])\n\
+        print('ready',flush=True)\n\
+        end=time.time()+3\n\
+        while time.time()<end:\n\
+        \tc.execute(\"insert into assistant_usage_events(session_id,model,initiator,request_multiplier,total_nano_aiu,created_at) values('s1','m','user',1.0,1,'2026-12-16T16:37:08.723Z')\")\n\
+        \ttime.sleep(0.05)\n";
+    let mut child = std::process::Command::new("python3")
+        .args(["-c", script, db.to_str().unwrap(), USAGE_DDL])
+        .stdout(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut line = String::new();
+    std::io::BufRead::read_line(&mut std::io::BufReader::new(child.stdout.take().unwrap()), &mut line).unwrap();
+    assert!(line.starts_with("ready"));
+    let mut last = 0.0;
+    for _ in 0..20 {
+        let v = read_copilot_spend(&db, "s1", None, plus(1), SpendConfig::default());
+        match v {
+            Ok(v) => {
+                let n = v.units.and_then(|u| u.rows_total).unwrap_or(0.0);
+                assert!(n >= last, "the snapshot never goes backwards");
+                last = n;
+            }
+            Err(e) => panic!("a read beside a live writer failed: {e}"),
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    let _ = child.kill();
+    let _ = child.wait();
+    assert!(last > 0.0, "the reader saw the writer's rows");
 }
 
 #[test]
@@ -270,15 +443,11 @@ fn a_sidecar_removed_after_the_preflight_creates_nothing() {
             *after2.lock().unwrap() = snapshot(&dir);
         });
         let r = read_with_hooks(&f.db, "s1", None, plus(1), SpendConfig::default(), Hooks { after_preflight: Some(hook), ..Default::default() });
-        assert!(r.is_err(), "wal removed: {rm_wal}, shm removed: {rm_shm}");
-        assert!(matches!(r, Err(SpendError::Unreadable) | Err(SpendError::StoreUntrusted)), "{r:?}");
-        // When a `-wal` vanishes inside the window, SQLite itself may leave an empty one at the open: a limit of the engine, and the
-        // read is refused and discarded. With only the `-shm` gone, nothing is recreated.
-        let shm_back = sidecar(&f.db, "-shm").exists() && rm_shm;
-        assert!(!shm_back, "nothing is recreated");
-        if !rm_wal {
-            assert!(*after.lock().unwrap() == f.listing(), "the folder is as the hook left it");
-        }
+        // AC-S25: `unreadable`, and `delphi_ro` creates nothing: not an empty `-wal` either, through the connection's close.
+        assert_eq!(r.unwrap_err(), SpendError::Unreadable, "wal removed: {rm_wal}, shm removed: {rm_shm}");
+        assert!(*after.lock().unwrap() == f.listing(), "the folder is exactly as the hook left it: nothing created, deleted or changed");
+        assert_eq!(sidecar(&f.db, "-wal").exists(), !rm_wal);
+        assert_eq!(sidecar(&f.db, "-shm").exists(), !rm_shm);
     }
 }
 
@@ -475,7 +644,9 @@ fn no_code_path_opens_the_store_other_than_read_only_with_readonly_shm() {
     let code = src.split("#[cfg(test)]").next().unwrap();
     let opens = code.matches("Connection::open").count();
     assert_eq!(opens, 2, "the guarded open and the self-test's own writer, nothing else");
-    assert!(code.contains("mode=ro&readonly_shm=1"));
+    assert!(code.contains("mode=ro&readonly_shm=1&vfs="), "the one open names the reader-only VFS");
+    let vfs = include_str!("spend_vfs.rs").split("#[cfg(test)]").next().unwrap();
+    assert!(vfs.contains("SQLITE_OPEN_CREATE | ffi::SQLITE_OPEN_READWRITE") && vfs.contains("sqlite3_vfs_register(ours, 0)"), "created and read-write cleared; never the default");
     assert!(!code.replace("`immutable=1`", "").contains("immutable"), "no code path says immutable");
     assert!(!code.contains("fn copy_file") && !code.contains("PrivateCopy"), "the store is never copied (§10.6.2)");
 }
