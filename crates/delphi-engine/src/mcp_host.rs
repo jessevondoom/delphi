@@ -178,10 +178,11 @@ pub(crate) fn council_no_answer(error: &str) -> Option<String> {
     error.starts_with("daemon_no_answer").then(|| crate::mcp_daemon::with_next(error, COUNCIL_NO_ANSWER_NEXT))
 }
 
-/// The tool definitions; also the golden of the protocol tests.
-/// `propose_kb_page`'s public arguments, checked against its input schema before the link adds the transport's own `session`, `tool`
-/// and `cwd` (review of #1287): an object, with `title` and `body`, every value a string, and no key the schema does not list. A
-/// caller's `session`, `tool` or `cwd` is refused, never silently replaced; nothing is sent to the daemon.
+/// `propose_kb_page`'s public arguments, checked against its advertised input schema before the link adds the transport's own
+/// `session`, `tool` and `cwd` (review of #1287): an object with no key the schema does not list, every required key present, and
+/// each value of its property's `type`, within its `minLength` and `maxLength` (in characters, as JSON Schema counts them) and one of
+/// its `enum` when it has one. A caller's `session`, `tool` or `cwd` is refused, never silently replaced; nothing is sent to the
+/// daemon. The limits are read from [`tools`], so what is advertised and what is enforced cannot drift.
 fn page_args(args: &Value) -> Result<(), String> {
     let t = tools();
     let schema = t.as_array().and_then(|a| a.iter().find(|x| x["name"] == "propose_kb_page")).map(|x| x["inputSchema"].clone()).unwrap_or_default();
@@ -191,17 +192,30 @@ fn page_args(args: &Value) -> Result<(), String> {
         let shown: String = k.chars().filter(|c| c.is_ascii_alphanumeric() || *c == '_').take(64).collect();
         return Err(format!("invalid arguments: `propose_kb_page` takes no `{shown}`: it takes {}", props.keys().cloned().collect::<Vec<_>>().join(", ")));
     }
-    if let Some((k, _)) = o.iter().find(|(_, v)| !v.is_string()) {
-        return Err(format!("invalid arguments: `{k}` is a string"));
-    }
     for k in schema["required"].as_array().into_iter().flatten().filter_map(Value::as_str) {
         if !o.contains_key(k) {
             return Err(format!("invalid arguments: `{k}` is required"));
         }
     }
+    for (k, v) in o {
+        let p = &props[k.as_str()];
+        // Every property of this schema is a string; a schema that names another type refuses every value rather than guess.
+        let Some(text) = v.as_str().filter(|_| p["type"] == "string") else { return Err(format!("invalid arguments: `{k}` is a string")) };
+        let n = text.chars().count() as u64;
+        if let Some(min) = p["minLength"].as_u64().filter(|m| n < *m) {
+            return Err(format!("invalid arguments: `{k}` is at least {min} character{}", if min == 1 { "" } else { "s" }));
+        }
+        if let Some(max) = p["maxLength"].as_u64().filter(|m| n > *m) {
+            return Err(format!("invalid arguments: `{k}` is at most {max} characters"));
+        }
+        if let Some(allowed) = p["enum"].as_array().filter(|a| !a.iter().any(|x| x == v)) {
+            return Err(format!("invalid arguments: `{k}` is one of {}", allowed.iter().filter_map(Value::as_str).collect::<Vec<_>>().join(", ")));
+        }
+    }
     Ok(())
 }
 
+/// The tool definitions; also the golden of the protocol tests.
 pub fn tools() -> Value {
     let annotations = |title: &str| json!({"title": title, "readOnlyHint": true, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false});
     let writes = |title: &str| json!({"title": title, "readOnlyHint": false, "destructiveHint": false, "idempotentHint": false, "openWorldHint": false});
@@ -4029,6 +4043,14 @@ mod tests {
             (with("claims", json!([])), "takes no `claims`"),
             (with("role", json!(7)), "`role` is a string"),
             (json!({"title": "No body"}), "`body` is required"),
+            (with("confidence", json!("")), "`confidence` is one of low, medium, high"),
+            (with("confidence", json!("certain")), "`confidence` is one of low, medium, high"),
+            (with("role", json!("r".repeat(65))), "`role` is at most 64 characters"),
+            (with("model", json!("m".repeat(65))), "`model` is at most 64 characters"),
+            (with("title", json!("")), "`title` is at least 1 character"),
+            (with("title", json!("t".repeat(121))), "`title` is at most 120 characters"),
+            (with("body", json!("")), "`body` is at least 1 character"),
+            (with("body", json!("b".repeat(20001))), "`body` is at most 20000 characters"),
             (json!("a page"), "takes an object"),
         ] {
             let r = call_tool(&mut s, "propose_kb_page", args.clone());
@@ -4036,6 +4058,9 @@ mod tests {
             let text = text_of(&r);
             assert!(text.starts_with("invalid arguments") && text.contains(says), "{args}: {text}");
         }
+        assert_eq!(seen.connections(), 0, "a refused call never reaches the daemon, so nothing is staged");
+        // At the limits, counted in characters as JSON Schema does (a 64-character role of two-byte characters is allowed).
+        assert!(page_args(&json!({"title": "t".repeat(120), "body": "b", "role": "é".repeat(64), "model": "m".repeat(64), "confidence": "high"})).is_ok());
         assert_eq!(seen.connections(), 0, "a refused call never reaches the daemon, so nothing is staged");
         let r = call_tool(&mut s, "propose_kb_page", with("role", json!("writer")));
         assert_eq!(r["result"]["isError"], false, "{r}");

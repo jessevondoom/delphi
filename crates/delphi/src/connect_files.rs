@@ -146,7 +146,7 @@ pub fn cmd(host: &str, status: bool, dry: bool, remove: bool, models: &BTreeMap<
                 println!("removed (retired: Delphi no longer writes a writer worker, specs/107 §12.3): {}", sanitize(&p.display().to_string()));
             }
             for p in retired.kept {
-                println!("kept, but remove it yourself: {} is a retired writer worker (specs/107 §12.3) changed since Delphi wrote it; it still gives the writer every Delphi tool", sanitize(&p.display().to_string()));
+                println!("kept, but remove it yourself: {} is a retired writer worker (specs/107 §12.3) that is not what Delphi wrote (changed, a link, or not a plain file); it may still gives the writer every Delphi tool", sanitize(&p.display().to_string()));
             }
         }
         Err(e) => {

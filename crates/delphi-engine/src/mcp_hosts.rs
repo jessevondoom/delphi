@@ -890,11 +890,20 @@ pub fn install_codex_agents(
     }
     for path in gone {
         // Checked again just before it goes: a file changed since the plan was printed is kept.
-        if retired_is_ours(path, "codex", models) {
-            std::fs::remove_file(path).map_err(|e| format!("{}: {e}", path.display()))?;
-            writeln!(out, "removed {}", path.display()).map_err(io)?;
-        } else {
-            writeln!(out, "kept {} ({RETIRED_KEPT})", path.display()).map_err(io)?;
+        // Checked, moved aside, checked again, then unlinked (`host_install::remove_if_exactly`): an entry put in its place after
+        // the check is never the one removed.
+        let text = retired_text(path, "codex", models);
+        let kept = match text {
+            Some(t) => crate::host_install::remove_if_exactly(path, &t)?,
+            None => Some(vec![path.clone()]),
+        };
+        match kept {
+            None => writeln!(out, "removed {}", path.display()).map_err(io)?,
+            Some(paths) => {
+                for p in paths {
+                    writeln!(out, "kept {} ({RETIRED_KEPT})", p.display()).map_err(io)?;
+                }
+            }
         }
     }
     Ok(written)
@@ -903,7 +912,7 @@ pub fn install_codex_agents(
 /// How an install names a retired worker file it removes (`specs/107` §12.3).
 pub const RETIRED_REMOVE: &str = "retired: Delphi no longer writes a writer worker (specs/107 §12.3); it holds what Delphi wrote and will be removed";
 /// How an install names a retired worker file it keeps because someone changed it: it still gives that worker the host's tools.
-pub const RETIRED_KEPT: &str = "retired: Delphi no longer writes a writer worker (specs/107 §12.3), but this file changed since Delphi wrote it, so it was kept; it still gives that worker every Delphi tool, so remove it yourself";
+pub const RETIRED_KEPT: &str = "retired: Delphi no longer writes a writer worker (specs/107 §12.3), but this is not what Delphi wrote (it changed, or is a link or not a plain file), so it was kept; it may still give that worker every Delphi tool, so remove it yourself";
 
 /// The retired worker files (`RETIRED_WORKER_ROLES`) present in `dir`, the folder `host`'s worker files go in, each with whether it
 /// holds exactly the bytes the release before its retirement wrote (Delphi's own, to remove) or not (kept and named). A symlink is
@@ -921,14 +930,16 @@ pub fn retired_agent_files(dir: &Path, host: &str, models: &BTreeMap<String, Str
         .collect()
 }
 
-fn retired_is_ours(path: &Path, host: &str, models: &BTreeMap<String, String>) -> bool {
-    let is_file = std::fs::symlink_metadata(path).is_ok_and(|m| m.file_type().is_file());
+/// The text the release before the retirement wrote at `path`, when `path` names one of `host`'s retired worker files.
+fn retired_text(path: &Path, host: &str, models: &BTreeMap<String, String>) -> Option<String> {
     let name = path.file_name();
-    is_file
-        && RETIRED_WORKER_ROLES
-            .iter()
-            .filter_map(|r| retired_worker_file(host, r, models))
-            .any(|(rel, text)| rel.file_name() == name && std::fs::read(path).is_ok_and(|b| b == text.as_bytes()))
+    RETIRED_WORKER_ROLES.iter().filter_map(|r| retired_worker_file(host, r, models)).find(|(rel, _)| rel.file_name() == name).map(|(_, t)| t)
+}
+
+/// Whether `path` is Delphi's own retired worker file: a regular file of this user's, read through its pinned folder without
+/// following a symlink and without blocking on a FIFO, holding exactly what the release before the retirement wrote.
+fn retired_is_ours(path: &Path, host: &str, models: &BTreeMap<String, String>) -> bool {
+    retired_text(path, host, models).is_some_and(|t| crate::host_install::holds_exactly(path, &t))
 }
 
 /// The capability names a pack uses, in the order a pack lists them (spec 098 §4). A pack names these, never Delphi's own tool names.
@@ -2150,6 +2161,25 @@ mod tests {
         install_codex_agents(&dir, &none(), false, true, &mut || panic!("nothing to ask"), &mut out).unwrap();
         let said = String::from_utf8(out).unwrap();
         assert!(writer.is_file() && said.contains(RETIRED_KEPT) && said.contains("Nothing to write"), "{said}");
+        // Review of #1287 round 2: a FIFO in its place neither blocks the plan nor the yes; it is kept and named, still a FIFO.
+        std::fs::remove_file(&writer).unwrap();
+        let c = std::ffi::CString::new(writer.as_os_str().as_encoded_bytes()).unwrap();
+        // SAFETY: a valid C string; mkfifo only creates the entry.
+        assert_eq!(unsafe { libc::mkfifo(c.as_ptr(), 0o600) }, 0);
+        let (tx, rx) = std::sync::mpsc::channel();
+        let d = dir.clone();
+        std::thread::spawn(move || {
+            let mut dry = Vec::new();
+            install_codex_agents(&d, &none(), true, false, &mut || false, &mut dry).unwrap();
+            let mut out = Vec::new();
+            install_codex_agents(&d, &none(), false, true, &mut || true, &mut out).unwrap();
+            let _ = tx.send((String::from_utf8(dry).unwrap(), String::from_utf8(out).unwrap()));
+        });
+        let (dry, said) = rx.recv_timeout(std::time::Duration::from_secs(10)).expect("a FIFO hung the Codex installer");
+        for o in [&dry, &said] {
+            assert!(o.contains(&format!("{}  ({RETIRED_KEPT})", writer.display())) && !o.contains("removed"), "{o}");
+        }
+        assert!(std::os::unix::fs::FileTypeExt::is_fifo(&std::fs::symlink_metadata(&writer).unwrap().file_type()));
     }
 
     // Spec 110 X1: one adapter per host a live check listed, every capability once, versioned and hashed; the Claude Code adapter's

@@ -834,7 +834,7 @@ fn refresh_file_hosts(args: &[String], delphi_home: &std::path::Path) {
             }
         }
         if !r.retired.kept.is_empty() {
-            println!("{host}: kept, but remove it yourself: a retired writer worker changed since Delphi wrote it, which still gives the writer every Delphi tool (specs/107 §12.3): {}", list(&r.retired.kept));
+            println!("{host}: kept, but remove it yourself: a retired writer worker that is not what Delphi wrote (changed, a link, or not a plain file), which may still give the writer every Delphi tool (specs/107 §12.3): {}", list(&r.retired.kept));
         }
         if !r.modified.is_empty() {
             println!("{host}: left as they are (changed since Delphi wrote them): {}. `delphi connect {host}` shows the replacement before it writes", list(&r.modified));
