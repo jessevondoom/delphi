@@ -951,6 +951,8 @@ pub struct Server {
     /// The host's own name from `initialize`, used only as a label in `get_agent`'s "via" line.
     client: std::sync::Mutex<Option<String>>,
     cwd: PathBuf,
+    /// The session's immutable launch folder (`specs/062` §3.3.1 Rule 2 clause 1): the held check reads it, whatever folder the project came from.
+    launch: PathBuf,
     /// The one-off agents `spawn_agent_pack` has named in this session, so no two share a name (`specs/087` §4.3). Lives
     /// as long as the session; it is a label table, not a record of anything running.
     pool_live: std::sync::Mutex<Vec<crate::agent_pool::LiveAgent>>,
@@ -1047,7 +1049,7 @@ impl Server {
         // A workspace directory is `<home>/workspaces/<name>`.
         let packs = ws.parent().and_then(Path::parent).zip(ws.file_name().and_then(|n| n.to_str())).map(|(home, name)| Packs::new(WorkspacePaths::new(home, name)));
         let cwd = std::env::current_dir().unwrap_or_else(|_| ws.to_path_buf());
-        Server { config_path: Some(ws.join("config.toml")), packs, project: Some(Project::new(ws, &cwd)), link: HostLink::for_workspace(ws, &cwd), initialized: Default::default(), client: Default::default(), cwd, pool_live: Default::default(), pack_ledger: Default::default(), host_session: Default::default(), scope_note: None }
+        Server { config_path: Some(ws.join("config.toml")), packs, project: Some(Project::new(ws, &cwd)), link: HostLink::for_workspace(ws, &cwd), initialized: Default::default(), client: Default::default(), launch: cwd.clone(), cwd, pool_live: Default::default(), pack_ledger: Default::default(), host_session: Default::default(), scope_note: None }
     }
 
     /// Resolve the project from `cwd` instead of this process's working directory.
@@ -1059,15 +1061,33 @@ impl Server {
             }
         }
         self.cwd = cwd.to_path_buf();
+        self.launch = cwd.to_path_buf();
         self
     }
 
-    /// Resolve the project from what detection decided (`crate::mcp_detect`, `specs/062` §3.3.1): the admitted folder, or, after a
-    /// refused named source, the workspace folder itself, which is in no registered project and so gives the home layer.
-    pub fn with_detected(self, ws: &Path, d: &crate::mcp_detect::Detected) -> Server {
-        let mut s = self.with_cwd(d.folder.as_deref().unwrap_or(ws));
+    /// Resolve the project from what detection decided (`crate::mcp_detect`, `specs/062` §3.3.1). `launch` is the session's launch
+    /// folder: it stays the folder the held check reads, whatever folder the project came from. A refusal is represented as home-only,
+    /// explicitly: no project is resolved from any folder, so a Delphi home inside a project cannot select that project.
+    pub fn with_detected(self, ws: &Path, launch: &Path, d: &crate::mcp_detect::Detected) -> Server {
+        let mut s = match &d.folder {
+            Some(f) => self.with_cwd(f),
+            None => self.home_only(ws),
+        };
+        s.launch = launch.to_path_buf();
         s.scope_note = d.note();
         s
+    }
+
+    /// The home layer and no project, by construction. Calls to the daemon carry the filesystem root, which lies in no registered
+    /// project, so the daemon resolves no project either (the daemon's own `admit` with the recorded launch folder is a later part).
+    fn home_only(mut self, ws: &Path) -> Server {
+        let anchor = Path::new("/");
+        self.project = Some(Project::home_only(ws));
+        if let Some(l) = self.link.as_mut() {
+            l.set_cwd(anchor);
+        }
+        self.cwd = anchor.to_path_buf();
+        self
     }
 
     /// The host-safe note about a refused named source, if any.
@@ -1078,7 +1098,7 @@ impl Server {
     /// No workspace resolved: the defaults, which are on.
     pub fn without_workspace() -> Server {
         let cwd = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
-        Server { config_path: None, packs: None, project: None, link: None, initialized: Default::default(), client: Default::default(), cwd, pool_live: Default::default(), pack_ledger: Default::default(), host_session: Default::default(), scope_note: None }
+        Server { config_path: None, packs: None, project: None, link: None, initialized: Default::default(), client: Default::default(), launch: cwd.clone(), cwd, pool_live: Default::default(), pack_ledger: Default::default(), host_session: Default::default(), scope_note: None }
     }
 
     /// Read at every tool call. A workspace with no `config.toml` yet has the defaults, which are on; a file that exists but
@@ -1105,7 +1125,17 @@ impl Server {
     /// The held line for this server's folder, read at each call (`specs/058` §23.2 R4), or `None` when it is not held.
     fn held_line(&self) -> Option<String> {
         let ws = self.config_path.as_ref().and_then(|c| c.parent())?;
-        crate::scope::held_here(ws, &self.cwd)
+        crate::scope::held_here(ws, &self.launch)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn held_line_for_tests(&self) -> Option<String> {
+        self.held_line()
+    }
+
+    #[cfg(test)]
+    pub(crate) fn project_description_for_tests(&self) -> Option<String> {
+        self.project.as_ref().map(Project::describe)
     }
 
     fn project(&self) -> Result<&Project, String> {
@@ -2025,7 +2055,7 @@ pub fn run_with(ws: Option<&Path>, cwd_flag: Option<&str>, env_dir: Option<&str>
         Some(w) => {
             let launch = std::env::current_dir().unwrap_or_else(|_| w.to_path_buf());
             let d = crate::mcp_detect::detect(w, &launch, cwd_flag, env_dir);
-            let server = Server::new(w).with_detected(w, &d);
+            let server = Server::new(w).with_detected(w, &launch, &d);
             if let Some(n) = server.scope_note() {
                 eprintln!("delphi mcp: {n}");
             }

@@ -782,3 +782,37 @@ wait "$pid"; code=$?; "$DELPHI" forge heavy done; exit "$code"
     assert!(!t.path().join(".delphi").exists(), "$HOME/.delphi is not used when DELPHI_MACHINE_DIR is set");
     assert!(!home.join("forge").exists() && !home.join("machine").exists(), "--home does not move the register");
 }
+
+/// Spec 062 §3.3.1 (A2), Rule 1 sources 3 and 4: `delphi mcp --cwd <registered project>` finds its workspace from that folder even when
+/// launched from an unregistered checkout, and a startup refusal prints no folder path (R8).
+#[test]
+fn mcp_cwd_flag_picks_the_workspace_before_the_launch_folder_and_startup_refusals_print_no_path() {
+    let (t, home) = workspace();
+    let proj = t.path().join("proj");
+    let elsewhere = t.path().join("elsewhere-checkout");
+    std::fs::create_dir_all(&elsewhere).unwrap();
+    Command::new("git").args(["init", "-q"]).current_dir(&elsewhere).status().unwrap();
+    let serve = |extra: &[&str], env: Option<&str>| {
+        let mut c = Command::new(DELPHI);
+        c.arg("mcp").args(extra).arg("--home").arg(&home).env_remove("DELPHI_WORKSPACE").env_remove("DELPHI_PROJECT_DIR").stdin(Stdio::null()).current_dir(&elsewhere);
+        if let Some(e) = env {
+            c.env("DELPHI_PROJECT_DIR", e);
+        }
+        c.output().unwrap()
+    };
+    // Honoured first: from the unregistered checkout, the flag (or the variable) finds the workspace, so the server is not the defaults-only one.
+    for o in [serve(&["--cwd", proj.to_str().unwrap()], None), serve(&[], Some(proj.to_str().unwrap()))] {
+        let err = text(&o.stderr);
+        assert!(!err.contains("serving with the defaults"), "{err}");
+        assert!(err.contains("writes only through the daemon"), "{err}");
+    }
+    // A launch from an unregistered checkout with no named source: the refusal names no path.
+    let err = text(&serve(&[], None).stderr);
+    assert!(err.contains("serving with the defaults"), "{err}");
+    assert!(!err.contains(t.path().to_str().unwrap()) && !err.contains("elsewhere-checkout"), "R8: {err}");
+    // A supplied empty `--cwd` is invalid: from inside the registered project it still gives the home layer and a note naming the flag,
+    // with no fall-through to the launch folder.
+    let o = Command::new(DELPHI).args(["mcp", "--cwd", "", "--home"]).arg(&home).env_remove("DELPHI_WORKSPACE").env_remove("DELPHI_PROJECT_DIR").stdin(Stdio::null()).current_dir(&proj).output().unwrap();
+    let err = text(&o.stderr);
+    assert!(err.contains("--cwd was not used (not_admitted)"), "{err}");
+}

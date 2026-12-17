@@ -950,7 +950,6 @@ fn cmd_init(args: &[String]) -> i32 {
 /// Find the workspace for a command: `--workspace`, `DELPHI_WORKSPACE`, or the project containing the
 /// current directory.
 fn resolve_ws(cmd: &str, args: &[String]) -> Result<(PathBuf, home::Workspace), i32> {
-    let home = home::delphi_home(flag(args, "--home").as_deref());
     let cwd = match cwd_for_resolution(args) {
         Ok(d) => d,
         Err(e) => {
@@ -958,6 +957,12 @@ fn resolve_ws(cmd: &str, args: &[String]) -> Result<(PathBuf, home::Workspace), 
             return Err(2);
         }
     };
+    resolve_ws_at(cmd, args, cwd, false)
+}
+
+/// [`resolve_ws`] from the folder `cwd`. With `quiet_paths` a refusal prints no folder path (`delphi mcp` startup, `specs/062` §3.3.1 R8).
+fn resolve_ws_at(cmd: &str, args: &[String], cwd: PathBuf, quiet_paths: bool) -> Result<(PathBuf, home::Workspace), i32> {
+    let home = home::delphi_home(flag(args, "--home").as_deref());
     let name = match home::resolve_workspace(&home, &cwd, flag(args, "--workspace")) {
         home::Resolve::Found(n) => n,
         home::Resolve::Ambiguous(v) => {
@@ -965,6 +970,10 @@ fn resolve_ws(cmd: &str, args: &[String]) -> Result<(PathBuf, home::Workspace), 
             return Err(2);
         }
         home::Resolve::NoneRegistered(_) if home.join("workspaces").join(start::DEFAULT_WORKSPACE).join("config.toml").exists() => start::DEFAULT_WORKSPACE.to_string(),
+        home::Resolve::NoneRegistered(_) if quiet_paths => {
+            eprintln!("delphi {}: no project scope contains the folder; run `delphi` to initialize Delphi or register the project", cmd);
+            return Err(2);
+        }
         home::Resolve::NoneRegistered(root) => {
             eprintln!("delphi {}: no project scope contains {}; run `delphi` to initialize Delphi or `delphi project register {}` to register it", cmd, root.display(), root.display());
             return Err(2);
@@ -973,6 +982,10 @@ fn resolve_ws(cmd: &str, args: &[String]) -> Result<(PathBuf, home::Workspace), 
         home::Resolve::NotInGitRepo if home.join("workspaces").join(start::DEFAULT_WORKSPACE).join("config.toml").exists() => start::DEFAULT_WORKSPACE.to_string(),
         home::Resolve::NotInGitRepo => {
             eprintln!("delphi {}: not inside a git repository; pass --workspace <name>, or run `delphi` to create the default workspace", cmd);
+            return Err(2);
+        }
+        home::Resolve::NoSuchWorkspace(n) if quiet_paths => {
+            eprintln!("delphi {}: no workspace named `{}`", cmd, n);
             return Err(2);
         }
         home::Resolve::NoSuchWorkspace(n) => {
@@ -1280,8 +1293,24 @@ fn cmd_mcp(args: &[String]) -> i32 {
             }
         };
     }
-    match resolve_ws("mcp", args) {
-        Ok((_, ws)) => delphi_engine::mcp_host::run_with(Some(&ws.dir), flag(args, "--cwd").as_deref(), std::env::var("DELPHI_PROJECT_DIR").ok().as_deref()),
+    // `--cwd` supplied with no value is supplied-but-empty: invalid, never absent (`specs/062` §3.3.1 Rule 2).
+    let cwd_flag = if args.iter().any(|a| a == "--cwd") { Some(flag(args, "--cwd").unwrap_or_default()) } else { None };
+    let env_dir = std::env::var_os("DELPHI_PROJECT_DIR").map(|v| v.to_string_lossy().into_owned());
+    // The named source is honoured first: the workspace is resolved from it when it names an existing absolute folder, else from the
+    // launch folder (detection then refuses it). Startup refusals print no folder path.
+    let named = cwd_flag.as_deref().or(env_dir.as_deref()).map(PathBuf::from).filter(|p| p.is_absolute()).and_then(|p| std::fs::canonicalize(p).ok()).filter(|p| p.is_dir());
+    let resolved = match named {
+        Some(folder) => resolve_ws_at("mcp", args, folder, true),
+        None => match cwd_for_resolution(args) {
+            Ok(d) => resolve_ws_at("mcp", args, d, true),
+            Err(e) => {
+                eprintln!("delphi mcp: {}", e);
+                Err(2)
+            }
+        },
+    };
+    match resolved {
+        Ok((_, ws)) => delphi_engine::mcp_host::run_with(Some(&ws.dir), cwd_flag.as_deref(), env_dir.as_deref()),
         Err(_) => {
             eprintln!("delphi mcp: serving with the defaults and no workspace");
             delphi_engine::mcp_host::run(None)

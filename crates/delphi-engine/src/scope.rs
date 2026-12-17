@@ -548,7 +548,9 @@ pub fn admit(ws_dir: &Path, launch_cwd: &Path, candidate: Candidate<'_>) -> Admi
                 return Admission::Home(Refusal::NotAdmitted);
             }
             match std::fs::canonicalize(p) {
-                Ok(c) => c,
+                // The candidate itself must be a directory: a file would resolve to its project's root.
+                Ok(c) if c.is_dir() => c,
+                Ok(_) => return Admission::Home(Refusal::NotAdmitted),
                 Err(_) => return Admission::Home(Refusal::Stale),
             }
         }
@@ -1527,6 +1529,19 @@ mod admit_tests {
         for r in [Refusal::LaunchHeld, Refusal::LaunchChanged, Refusal::Held, Refusal::Unregistered, Refusal::NotAdmitted, Refusal::Ambiguous, Refusal::Stale] {
             assert!(!r.code().is_empty() && r.code().chars().all(|c| c.is_ascii_lowercase() || c == '_'));
         }
+    }
+
+    #[test]
+    fn a_regular_file_is_not_a_candidate_even_inside_a_project() {
+        let t = tempfile::tempdir().unwrap();
+        let a = t.path().join("a");
+        let (_h, ws) = fixture(&[(&"a".repeat(32), &a)]);
+        let file = a.join("README.md");
+        std::fs::write(&file, "x").unwrap();
+        let launch = t.path().join("l");
+        std::fs::create_dir_all(&launch).unwrap();
+        assert_eq!(admit(&ws, &launch, Candidate::Folder(&file)), Admission::Home(Refusal::NotAdmitted));
+        assert_eq!(admit(&ws, &launch, Candidate::Folder(&a)), Admission::Project(id(&"a".repeat(32))));
     }
 
     #[test]

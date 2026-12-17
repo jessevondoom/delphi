@@ -293,6 +293,11 @@ impl Project {
         Project { ws_dir: ws_dir.to_path_buf(), active, root }
     }
 
+    /// The home layer and no project, resolved from no folder (`specs/062` §3.3.1: a refused source).
+    pub fn home_only(ws_dir: &Path) -> Project {
+        Project { ws_dir: ws_dir.to_path_buf(), active: Active::default(), root: None }
+    }
+
     /// Whether a mission file may be returned: its mission (`<mission>/scope`) names no project or the active one. A mission
     /// stamped with any other project, registered or not, belongs to that project's layer and is never served to this one.
     fn mission_visible(&self, rel: &str, file: &Path) -> bool {

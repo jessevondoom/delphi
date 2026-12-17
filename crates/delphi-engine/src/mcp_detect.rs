@@ -54,9 +54,10 @@ impl Detected {
     }
 }
 
-/// Resolve sources 3, 4, 5 and 7. `flag` is `--cwd`'s value and `env` is `DELPHI_PROJECT_DIR`'s; an empty value is treated as unset.
+/// Resolve sources 3, 4, 5 and 7. `flag` is `--cwd`'s value and `env` is `DELPHI_PROJECT_DIR`'s: `None` is absent, and `Some("")` is
+/// supplied but empty, which is invalid (Rule 2), so it stops detection with the home layer and falls through to nothing.
 pub fn detect(ws_dir: &Path, launch: &Path, flag: Option<&str>, env: Option<&str>) -> Detected {
-    let named = flag.filter(|s| !s.is_empty()).map(|s| (Source::Flag, s)).or_else(|| env.filter(|s| !s.is_empty()).map(|s| (Source::Env, s)));
+    let named = flag.map(|s| (Source::Flag, s)).or_else(|| env.map(|s| (Source::Env, s)));
     if let Some((source, raw)) = named {
         let p = PathBuf::from(raw);
         let admission = scope::admit(ws_dir, launch, Candidate::Folder(&p));
@@ -96,7 +97,7 @@ mod tests {
         assert_eq!((d.source, d.admission.clone()), (Source::Flag, Admission::Project(scope::ProjectId::parse("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa").unwrap())));
         let d = detect(&ws, &c, None, Some(b.to_str().unwrap()));
         assert_eq!((d.source, d.admission.clone()), (Source::Env, Admission::Project(scope::ProjectId::parse("bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb").unwrap())));
-        let d = detect(&ws, &c, Some(""), Some(""));
+        let d = detect(&ws, &c, None, None);
         assert_eq!((d.source, d.admission.clone()), (Source::Launch, Admission::Project(scope::ProjectId::parse("cccccccccccccccccccccccccccccccc").unwrap())));
         assert_eq!(d.note(), None);
     }
@@ -142,7 +143,45 @@ mod tests {
         let reg = ws.join("local/projects.json");
         let text = std::fs::read_to_string(&reg).unwrap().replace("\"display_name\"", "\"private\":true,\"display_name\"");
         std::fs::write(&reg, text).unwrap();
-        let d = detect(&ws, &other, Some(a.to_str().unwrap()), None);
-        assert_eq!(d.admission, Admission::Project(scope::ProjectId::parse("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa").unwrap()));
+        let d = detect(&ws, &a, Some(a.to_str().unwrap()), None);
+        assert_eq!(d.admission, Admission::Project(scope::ProjectId::parse(&"a".repeat(32)).unwrap()));
+    }
+
+    #[test]
+    fn a_supplied_empty_value_is_invalid_and_stops_detection() {
+        let t = tempfile::tempdir().unwrap();
+        let (a, b) = (t.path().join("a"), t.path().join("b"));
+        let (_h, ws) = fixture(&[(&"a".repeat(32), &a), (&"b".repeat(32), &b)]);
+        // An empty `--cwd` does not fall through to the variable or the launch folder, both of which are healthy projects.
+        let d = detect(&ws, &a, Some(""), Some(b.to_str().unwrap()));
+        assert_eq!((d.source, d.folder.clone(), d.admission.clone()), (Source::Flag, None, Admission::Home(Refusal::NotAdmitted)));
+        let d = detect(&ws, &a, None, Some(""));
+        assert_eq!((d.source, d.folder.clone(), d.admission.clone()), (Source::Env, None, Admission::Home(Refusal::NotAdmitted)));
+        assert!(d.note().unwrap().contains("DELPHI_PROJECT_DIR"));
+    }
+
+    #[test]
+    fn a_refusal_is_home_only_when_the_delphi_home_is_inside_a_project_and_the_held_check_keeps_the_launch_folder() {
+        let t = tempfile::tempdir().unwrap();
+        let proj = t.path().join("proj");
+        let aid = "a".repeat(32);
+        let (_h, ws) = fixture(&[(&aid, &proj)]);
+        // The workspace folder lies inside the registered project: resolving from it would select that project.
+        let inside = proj.join("dhome/workspaces/w");
+        std::fs::create_dir_all(inside.join("local")).unwrap();
+        std::fs::copy(ws.join("local/projects.json"), inside.join("local/projects.json")).unwrap();
+        assert_eq!(scope::resolve(&inside, &inside).project, Some(scope::ProjectId::parse(&aid).unwrap()), "the fixture would select the project");
+        let d = detect(&inside, &proj, Some("/no/such/dir"), None);
+        let s = crate::mcp_host::Server::new(&inside).with_detected(&inside, &proj, &d);
+        assert_eq!(s.project_description_for_tests().unwrap(), "no registered project contains this folder (home layer only)");
+        // A held launch folder stays what the held check reads, and a healthy named candidate is refused `launch_held`.
+        let held = t.path().join("held");
+        std::fs::create_dir_all(&held).unwrap();
+        delphi_core::project_marker::write(&proj, &aid).unwrap();
+        delphi_core::project_marker::write(&held, &aid).unwrap();
+        let d = detect(&ws, &held, Some(proj.to_str().unwrap()), None);
+        assert_eq!(d.admission, Admission::Home(Refusal::LaunchHeld));
+        let s = crate::mcp_host::Server::new(&ws).with_detected(&ws, &held, &d);
+        assert!(s.held_line_for_tests().is_some(), "the held launch folder is still what the held check reads");
     }
 }
