@@ -797,14 +797,15 @@ fn refresh_file_hosts(args: &[String], delphi_home: &std::path::Path) {
         let models = host_models(args, host).unwrap_or_default();
         let Ok(plan) = hi::plan(host, &root, release, launch, &models) else { continue };
         let mut r = hi::refresh_owned(&plan, &record, &stable, false, None);
-        if write && !r.rewritten.is_empty() && r.held.is_none() {
-            if let Err(e) = connect_run::audit_refresh(delphi_home, "update.refresh.start", host, release, &r.rewritten, None) {
+        if write && !(r.rewritten.is_empty() && r.retired.removed.is_empty()) && r.held.is_none() {
+            let audited: Vec<PathBuf> = r.rewritten.iter().chain(&r.retired.removed).cloned().collect();
+            if let Err(e) = connect_run::audit_refresh(delphi_home, "update.refresh.start", host, release, &audited, None) {
                 println!("{host}: Delphi's files there were not refreshed: the audit record could not be written ({})", connect_cmd::sanitize(&e));
                 continue;
             }
-            let audited = r.rewritten.clone();
             r = hi::refresh_owned(&plan, &record, &stable, true, Some(&audited));
-            if let Err(e) = connect_run::audit_refresh(delphi_home, "update.refresh", host, release, &r.rewritten, r.held.as_deref()) {
+            let done: Vec<PathBuf> = r.rewritten.iter().chain(&r.retired.removed).cloned().collect();
+            if let Err(e) = connect_run::audit_refresh(delphi_home, "update.refresh", host, release, &done, r.held.as_deref()) {
                 println!("{host}: the audit record of this refresh could not be written ({})", connect_cmd::sanitize(&e));
             }
         }
@@ -822,6 +823,18 @@ fn refresh_file_hosts(args: &[String], delphi_home: &std::path::Path) {
             } else {
                 println!("{host}: {} of Delphi's files are behind; not rewritten, because this update is not running at your own terminal. Run `delphi connect {host}`, or `delphi update` yourself", r.rewritten.len());
             }
+        }
+        if !r.retired.removed.is_empty() {
+            if write {
+                println!("{host}: removed the retired writer worker (Delphi no longer writes one, specs/107 §12.3): {}", list(&r.retired.removed));
+            } else if has("--check") {
+                println!("{host}: would remove the retired writer worker (specs/107 §12.3): {}", list(&r.retired.removed));
+            } else {
+                println!("{host}: a retired writer worker is still there (specs/107 §12.3): {}; not removed, because this update is not running at your own terminal. Run `delphi connect {host}`, or `delphi update` yourself", list(&r.retired.removed));
+            }
+        }
+        if !r.retired.kept.is_empty() {
+            println!("{host}: kept, but remove it yourself: a retired writer worker changed since Delphi wrote it, which still gives the writer every Delphi tool (specs/107 §12.3): {}", list(&r.retired.kept));
         }
         if !r.modified.is_empty() {
             println!("{host}: left as they are (changed since Delphi wrote them): {}. `delphi connect {host}` shows the replacement before it writes", list(&r.modified));

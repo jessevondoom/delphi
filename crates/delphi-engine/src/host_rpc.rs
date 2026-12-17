@@ -27,6 +27,9 @@ pub const MAX_KB_SOURCES: usize = 20;
 pub const MAX_KB_ENTRIES: usize = 25;
 /// What the daemon stamps on everything a host leaves, at ingress (`specs/098` §12 item 12). A host's own claim about trust is advisory and never read.
 pub const TAINT: &str = "external_untrusted";
+/// The taint `host.propose_kb_page` stages a page with: `specs/107` §12.3 and A4-AC21 name `federated_peer`. Like [`TAINT`] it is
+/// below what `promote` ever lifts to home memory, and the page waits L0 and unusable for the operator's review either way.
+pub const PAGE_TAINT: &str = "federated_peer";
 
 #[derive(Debug, PartialEq)]
 pub enum HostErr {

@@ -994,7 +994,7 @@ impl EngineService {
         if p.get("claims").is_some() {
             return self.host_noted(p, c).await;
         }
-        self.host_kb_markdown(p, c).await
+        self.host_kb_markdown(p, c, crate::host_rpc::TAINT).await
     }
 
     /// `host.propose_kb_page` (`specs/107` §12.3): a library or KB page as Markdown, staged as `host.propose_kb_entry`'s Markdown
@@ -1011,14 +1011,15 @@ impl EngineService {
         if let Some(o) = p.as_object_mut() {
             o.remove("role");
         }
-        let mut a = self.host_kb_markdown(p, c).await?;
+        let mut a = self.host_kb_markdown(p, c, h::PAGE_TAINT).await?;
         a["usable"] = json!(false);
-        a["taint"] = json!(h::TAINT);
+        a["taint"] = json!(h::PAGE_TAINT);
         Ok(a)
     }
 
     /// The Markdown form of `host.propose_kb_entry`, which `host.propose_kb_page` shares: scrub, check, stage one entry at L0.
-    async fn host_kb_markdown(&self, p: Value, c: crate::host_rpc::Caller) -> RpcOutcome {
+    /// `taint` is the daemon's own label for the staged entry, never the caller's.
+    async fn host_kb_markdown(&self, p: Value, c: crate::host_rpc::Caller, taint: &str) -> RpcOutcome {
         use crate::host_rpc as h;
         let mut p = p;
         for k in ["title", "body"] {
@@ -1032,6 +1033,7 @@ impl EngineService {
         let events = m.replay().map_err(engine_err)?;
         let mut e = h::kb_entry_event(&c, &p, h::proposals_in(&events), h::kb_entries_in(&events)).map_err(host_err)?;
         let id = e.payload["id"].as_str().unwrap_or("").to_string();
+        e.payload["taint"] = json!(taint);
         self.stamp_shown(&c.mission(), &mut e.payload); // specs/109 §13.1 item 2
         m.append(e).await.map_err(engine_err)?;
         Ok(json!({"staged": true, "ref": format!("{}/{}", m.id, id), "tier": "L0", "searchable": false, "next": "the operator keeps or discards it with `delphi kb review`; until then it is not in kb_search"}))
@@ -8387,7 +8389,7 @@ mod tests {
     }
 
     /// `specs/107` §12.3, A4-AC21: `propose_kb_page` stages the same Markdown whatever the call says its role is (writer, scout, none),
-    /// at L0, not searchable and not usable, under the host taint, through the Markdown path of `host.propose_kb_entry` and nothing else.
+    /// at L0, not searchable and not usable, tainted `federated_peer` (A4-AC21, review of #1287), through the Markdown path of `host.propose_kb_entry` and nothing else.
     /// A call that carries `claims` is refused whatever its role, and so are `sources` and any key the tool does not take; nothing is
     /// staged for a refused call. The page is the operator's to keep or discard, as `propose_kb_entry`'s Markdown form is.
     #[tokio::test(flavor = "multi_thread")]
@@ -8418,7 +8420,7 @@ mod tests {
                     args["role"] = json!(r);
                 }
                 let a = c.call("host.propose_kb_page", with(args)).unwrap();
-                assert_eq!((a["staged"].clone(), a["tier"].clone(), a["searchable"].clone(), a["usable"].clone(), a["taint"].clone()), (json!(true), json!("L0"), json!(false), json!(false), json!(crate::host_rpc::TAINT)), "{role:?}: {a}");
+                assert_eq!((a["staged"].clone(), a["tier"].clone(), a["searchable"].clone(), a["usable"].clone(), a["taint"].clone()), (json!(true), json!("L0"), json!(false), json!(false), json!("federated_peer")), "{role:?}: {a}");
                 assert_eq!(a["ref"], format!("host-{session}/h{}", i + 1), "{role:?}");
                 assert!(a.get("noted").is_none() && a.get("claims").is_none(), "{role:?}: never the claims path: {a}");
             }
@@ -8461,8 +8463,10 @@ mod tests {
         let events = replay_log(&delphi_core::sessions::dir(&ws_dir, &format!("host-{session}")));
         let staged: Vec<&EventEnvelope> = events.iter().filter(|e| e.kind == "learn.staged").collect();
         assert_eq!(staged.len(), 4, "{staged:?}");
-        for e in &staged {
-            assert_eq!((e.payload["trigger"].as_str(), e.payload["tier"].as_str(), e.payload["taint"].as_str()), (Some("host_kb_entry"), Some("L0"), Some(crate::host_rpc::TAINT)), "{e:?}");
+        for (i, e) in staged.iter().enumerate() {
+            // The three pages are `federated_peer` (A4-AC21); `propose_kb_entry`'s Markdown entry, the fourth, is unchanged.
+            let taint = if i < 3 { "federated_peer" } else { "external_untrusted" };
+            assert_eq!((e.payload["trigger"].as_str(), e.payload["tier"].as_str(), e.payload["taint"].as_str()), (Some("host_kb_entry"), Some("L0"), Some(taint)), "{e:?}");
             assert_eq!(e.payload["kb_entry"]["title"], "Vault rotation");
             assert_eq!(e.payload["kb_entry"]["body"], page.trim_end(), "the body as the Markdown path stores it (trimmed, as on main)");
             assert!(e.payload["kb_entry"].get("claims").is_none() && e.payload.get("role").is_none(), "{e:?}");

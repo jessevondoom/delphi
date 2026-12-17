@@ -192,6 +192,9 @@ pub struct Plan {
     /// The host's own command that adds the server (run only at a terminal on a typed `yes`); `None` where the files carry it.
     pub add_server: Option<Vec<String>>,
     pub remove_server: Option<Vec<String>>,
+    /// Worker files an earlier release wrote here and this one retires (`specs/107` §12.3), each with the text that release wrote:
+    /// removed when they still hold what Delphi wrote, kept and named otherwise ([`Retired`]).
+    pub retire: Vec<(PathBuf, String)>,
 }
 
 fn state_of(path: &Path, text: &str) -> Status {
@@ -263,12 +266,26 @@ pub fn plan(host: &str, root: &Path, version: &str, launch: &str, models: &BTree
         other => return Err(format!("`delphi connect {other}` is not one of {}", FILE_HOSTS.join(", "))),
     };
     let files = files.into_iter().map(|(path, text)| Planned { state: state_of(&path, &text), path, text }).collect();
+    let agents = match host {
+        "agy" => Some(owned.join("agents")),
+        "codex" => Some(root.join("agents")),
+        _ => None,
+    };
+    let retire = agents
+        .map(|dir| {
+            crate::mcp_hosts::RETIRED_WORKER_ROLES
+                .iter()
+                .filter_map(|r| crate::mcp_hosts::retired_worker_file(host, r, models))
+                .filter_map(|(rel, text)| rel.file_name().map(|n| (dir.join(n), text)))
+                .collect()
+        })
+        .unwrap_or_default();
     let instruction = instruction_file(host, root).map(|p| {
         let want = block(host, version);
         let state = std::fs::read_to_string(&p).map(|t| block_status(&t, &want)).unwrap_or(Status::Absent);
         (p, state, want)
     });
-    Ok(Plan { host: host.into(), root: root.to_path_buf(), files, instruction, add_server, remove_server })
+    Ok(Plan { host: host.into(), root: root.to_path_buf(), files, instruction, add_server, remove_server, retire })
 }
 
 /// The plan as the operator reads it: every path, its state, the block and the host command. Nothing has run or been written.
@@ -282,6 +299,9 @@ pub fn render(plan: &Plan) -> String {
             _ => "differs: it will be replaced (a file Delphi did not write is never touched; see below)",
         };
         o.push_str(&format!("  {}  ({note})\n", f.path.display()));
+    }
+    for (path, _) in plan.retire.iter().filter(|(p, _)| std::fs::symlink_metadata(p).is_ok()) {
+        o.push_str(&format!("  {}  (retired: Delphi no longer writes a writer worker, specs/107 §12.3; removed if it holds what Delphi wrote, else kept and named)\n", path.display()));
     }
     if let Some(cmd) = &plan.add_server {
         o.push_str(&format!("The host's own command, to add the server (run only at a terminal after you type yes):\n  {}\n", cmd.join(" ")));
@@ -330,12 +350,19 @@ pub fn write_owned(plan: &Plan) -> Result<(Vec<PathBuf>, Vec<PathBuf>), String> 
 /// As [`write_owned`], storing the install manifest at `manifest_path` when given (used by `agy` so `agy plugin validate --strict`
 /// never sees an extra manifest file inside `~/.gemini/config/plugins/delphi/`).
 pub fn write_owned_manifest(plan: &Plan, manifest_path: Option<&Path>) -> Result<(Vec<PathBuf>, Vec<PathBuf>), String> {
+    write_owned_retiring(plan, manifest_path).map(|(w, s, _)| (w, s))
+}
+
+/// As [`write_owned_manifest`], also retiring the worker files of `plan.retire` (`specs/107` §12.3) and saying what became of them.
+pub fn write_owned_retiring(plan: &Plan, manifest_path: Option<&Path>) -> Result<(Vec<PathBuf>, Vec<PathBuf>, Retired), String> {
     let owned = owned_dir(&plan.host, &plan.root);
     let legacy = owned.join(MANIFEST);
     let mpath = manifest_path.map(Path::to_path_buf).unwrap_or_else(|| legacy.clone());
     let source = manifest_source(&mpath, &legacy);
     // A record in Delphi's home is read through its pinned folder; one that fails those checks vouches for nothing (red-team read 4).
     let mut manifest = if source == mpath && mpath != legacy { pinned_record(&mpath).map(|r| r.2).unwrap_or_default() } else { read_manifest_at(source) };
+    // Before an old manifest is narrowed to this release's files below: its hash of a retired file is what vouches for removing it.
+    let retired = retire(plan, &mut manifest, true, None)?;
     if source == legacy && mpath != legacy {
         // An old manifest from the host root vouches only for this release's planned files, never for anything carried along.
         manifest.retain(|k, _| plan.files.iter().any(|f| f.path.to_string_lossy() == *k));
@@ -371,7 +398,64 @@ pub fn write_owned_manifest(plan: &Plan, manifest_path: Option<&Path>) -> Result
     if mpath != legacy {
         std::fs::remove_file(&legacy).or_else(|e| if e.kind() == std::io::ErrorKind::NotFound { Ok(()) } else { Err(e) }).map_err(|e| format!("the record is written, but the old manifest {} could not be removed: {e}", legacy.display()))?;
     }
-    Ok((written, skipped))
+    Ok((written, skipped, retired))
+}
+
+/// What an install or a refresh did, or would do, with the worker files of [`Plan::retire`] (`specs/107` §12.3).
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+pub struct Retired {
+    /// Removed (or, when not writing, would be): each held exactly what Delphi wrote, by the record's hash or the retired text.
+    pub removed: Vec<PathBuf>,
+    /// Kept: changed since Delphi wrote it, a symlink, or not this user's own. It still gives that worker its old tools, so the
+    /// operator is told to remove it.
+    pub kept: Vec<PathBuf>,
+}
+
+/// Retire the files of `plan.retire` that are there: a file is Delphi's own when it is a regular file of this user's, read without
+/// following a symlink under the host root, whose bytes hash to what `map` (the install record) says Delphi wrote or equal the text
+/// the release before the retirement wrote; it is removed (when `write`, and in `only` when given) after its hash is checked again,
+/// and its record entry dropped. Every other file found is kept and named.
+fn retire(plan: &Plan, map: &mut BTreeMap<String, String>, write: bool, only: Option<&[PathBuf]>) -> Result<Retired, String> {
+    let mut out = Retired::default();
+    for (path, text) in &plan.retire {
+        let key = path.to_string_lossy().to_string();
+        let found = std::fs::symlink_metadata(path).is_ok();
+        let (Some(parent), Some(name)) = (path.parent(), path.file_name()) else { continue };
+        let dir = is_owned(&plan.host, &plan.root, path).then(|| parent.strip_prefix(&plan.root).ok()).flatten().and_then(|rel| pinned::dir(&plan.root, rel).ok());
+        let Some(dir) = dir else {
+            if found {
+                out.kept.push(path.clone());
+            }
+            continue;
+        };
+        let Some(bytes) = pinned::read(&dir, name) else {
+            if found {
+                out.kept.push(path.clone());
+            } else {
+                map.remove(&key);
+            }
+            continue;
+        };
+        let hash = crate::workspace::hash(&bytes);
+        if map.get(&key) != Some(&hash) && bytes != text.as_bytes() {
+            out.kept.push(path.clone());
+            continue;
+        }
+        if only.is_some_and(|o| !o.contains(path)) {
+            continue;
+        }
+        if !write {
+            out.removed.push(path.clone());
+            continue;
+        }
+        if pinned::remove(&dir, name, &hash)? {
+            map.remove(&key);
+            out.removed.push(path.clone());
+        } else {
+            out.kept.push(path.clone());
+        }
+    }
+    Ok(out)
 }
 
 /// Spec 074 §12.3 item 1: the record in Delphi's home when there is one; otherwise a manifest written inside the host root before
@@ -402,6 +486,8 @@ pub struct Refresh {
     pub unrecorded: Vec<PathBuf>,
     /// Why nothing was rewritten for this host at all, when that is so.
     pub held: Option<String>,
+    /// The retired worker files (`specs/107` §12.3) removed (or, under `--check`, that would be) and kept.
+    pub retired: Retired,
 }
 
 /// The server command in a host's server declaration (Antigravity's `mcp_config.json`, Gemini CLI's `gemini-extension.json`).
@@ -550,6 +636,20 @@ mod pinned {
         Some(out)
     }
 
+    /// Remove `name` from `dir`, but only if it is still a regular file of this user's that hashes to `expect` just before the
+    /// unlink; `Ok(false)` (and nothing changed) when it is not.
+    pub fn remove(dir: &OwnedFd, name: &OsStr, expect: &str) -> Result<bool, String> {
+        if read(dir, name).is_none_or(|b| crate::workspace::hash(&b) != expect) {
+            return Ok(false);
+        }
+        let target = c(name)?;
+        // SAFETY: a valid C string relative to the open directory; unlinkat never follows a symlink in its last component.
+        if unsafe { libc::unlinkat(dir.as_raw_fd(), target.as_ptr(), 0) } != 0 {
+            return Err(format!("{}: {}", name.to_string_lossy(), std::io::Error::last_os_error()));
+        }
+        Ok(true)
+    }
+
     /// Replace `name` in `dir` with `text` by a new temporary file and a rename in that same directory, but only if the file still
     /// hashes to `expect` just before the rename; `Ok(false)` (and nothing changed) when it does not.
     pub fn replace(dir: &OwnedFd, name: &OsStr, text: &str, expect: &str) -> Result<bool, String> {
@@ -664,6 +764,22 @@ pub fn refresh_owned(plan: &Plan, record: &Path, stable: &str, write: bool, only
                 break;
             }
         }
+    }
+    if out.held.is_some() {
+        return out;
+    }
+    // `specs/107` §12.3: the worker files this release retires go too, under the same record and the same `only`.
+    match retire(plan, &mut map, write, only) {
+        Ok(r) => {
+            let changed = write && !r.removed.is_empty();
+            out.retired = r;
+            if changed {
+                if let Err(e) = serde_json::to_string_pretty(&map).map_err(|e| e.to_string()).and_then(|t| pinned::write(&record_dir, &record_name, &t)) {
+                    out.held = Some(format!("removed, but the record could not be updated ({e}); `delphi connect {}` writes it again", plan.host));
+                }
+            }
+        }
+        Err(e) => out.held = Some(e),
     }
     out
 }
@@ -1105,5 +1221,102 @@ mod tests {
 
         let (removed, kept) = remove_owned_manifest("agy", &root, Some(&mpath));
         assert!(kept.is_empty() && removed.len() == p.files.len() && !plugin.exists() && !mpath.exists());
+    }
+
+    /// `specs/107` §12.3 (review of #1287, P1): an upgrade from a pre-D2 Antigravity install retires the writer worker, whose
+    /// `inheritMcp: true` still reached `propose_kb_entry`. A reconnect and a refresh remove the file while it holds what Delphi wrote
+    /// (by the record's hash, or the retired text when unrecorded), drop it from the record, and keep and name a changed copy or a
+    /// symlink. A refresh's dry pass removes nothing.
+    #[test]
+    fn an_upgrade_from_a_pre_d2_agy_install_retires_the_writer_worker() {
+        let pre = include_str!("../tests/fixtures/agents/agy-writer-worker.pre-107d2.md");
+        assert!(pre.contains("inheritMcp: true"), "the pre-D2 file reaches every Delphi tool");
+        let t = tempfile::tempdir().unwrap();
+        let base = std::fs::canonicalize(t.path()).unwrap();
+        let root = base.join(".gemini");
+        let dh = base.join("delphi-home");
+        let record = record_path(&dh, "agy");
+        let launch = "/usr/local/bin/delphi";
+        let p = plan("agy", &root, "1.0.0", launch, &BTreeMap::new()).unwrap();
+        let writer = root.join("config/plugins/delphi/agents/delphi-writer-worker.md");
+        assert_eq!(p.retire.iter().map(|(p, _)| p.clone()).collect::<Vec<_>>(), vec![writer.clone()]);
+        assert_eq!(p.retire[0].1, pre, "the retired text is what main wrote before D2");
+        assert!(p.files.iter().all(|f| f.path != writer), "this release never writes it");
+        // A pre-D2 install: the release's files, plus the writer worker, recorded with its hash as the connect of then did.
+        let pre_d2 = |rec: bool| {
+            write_owned_manifest(&p, Some(&record)).unwrap();
+            std::fs::write(&writer, pre).unwrap();
+            if rec {
+                let mut m: BTreeMap<String, String> = serde_json::from_slice(&std::fs::read(&record).unwrap()).unwrap();
+                m.insert(writer.to_string_lossy().to_string(), crate::workspace::hash(pre.as_bytes()));
+                std::fs::write(&record, serde_json::to_string_pretty(&m).unwrap()).unwrap();
+            }
+        };
+        let recorded = || serde_json::from_slice::<BTreeMap<String, String>>(&std::fs::read(&record).unwrap()).unwrap().contains_key(&writer.to_string_lossy().to_string());
+        assert!(render(&plan("agy", &root, "1.0.0", launch, &BTreeMap::new()).unwrap()).lines().all(|l| !l.contains("retired")), "nothing to retire is not mentioned");
+
+        // Refresh (`delphi update`): the dry pass says so and removes nothing; the write removes it and drops it from the record.
+        pre_d2(true);
+        let p = plan("agy", &root, "1.0.0", launch, &BTreeMap::new()).unwrap();
+        assert!(render(&p).contains("delphi-writer-worker.md  (retired"));
+        let dry = refresh_owned(&p, &record, launch, false, None);
+        assert_eq!((dry.retired.removed.clone(), dry.held.clone()), (vec![writer.clone()], None), "{dry:?}");
+        assert!(writer.is_file() && recorded(), "a dry pass removes nothing");
+        let none = refresh_owned(&p, &record, launch, true, Some(&[]));
+        assert!(none.retired.removed.is_empty() && writer.is_file(), "outside `only` (what was audited): left");
+        let r = refresh_owned(&p, &record, launch, true, Some(std::slice::from_ref(&writer)));
+        assert_eq!((r.retired.removed, r.held), (vec![writer.clone()], None));
+        assert!(!writer.exists() && !recorded());
+
+        // Reconnect (`delphi connect agy`): recorded, then unrecorded with the retired bytes; both removed.
+        for rec in [true, false] {
+            pre_d2(rec);
+            let (_, _, ret) = write_owned_retiring(&p, Some(&record)).unwrap();
+            assert_eq!(ret, Retired { removed: vec![writer.clone()], kept: vec![] }, "recorded: {rec}");
+            assert!(!writer.exists() && !recorded());
+        }
+
+        // A copy the operator changed: kept and named, by both paths, and still there.
+        pre_d2(true);
+        std::fs::write(&writer, format!("{pre}\nmy own note\n")).unwrap();
+        let (_, _, ret) = write_owned_retiring(&p, Some(&record)).unwrap();
+        assert_eq!(ret, Retired { removed: vec![], kept: vec![writer.clone()] });
+        let r = refresh_owned(&p, &record, launch, true, None);
+        assert_eq!((r.retired.removed, r.retired.kept), (vec![], vec![writer.clone()]));
+        assert!(std::fs::read_to_string(&writer).unwrap().ends_with("my own note\n"));
+
+        // A symlink in its place, even to the retired bytes: never Delphi's own, kept and named, and its target untouched.
+        std::fs::remove_file(&writer).unwrap();
+        let elsewhere = base.join("elsewhere.md");
+        std::fs::write(&elsewhere, pre).unwrap();
+        std::os::unix::fs::symlink(&elsewhere, &writer).unwrap();
+        let (_, _, ret) = write_owned_retiring(&p, Some(&record)).unwrap();
+        assert_eq!(ret.kept, vec![writer.clone()]);
+        assert!(std::fs::symlink_metadata(&writer).unwrap().file_type().is_symlink() && elsewhere.is_file());
+    }
+
+    /// `specs/107` §12.3 (review of #1287, P1): a Codex reconnect and refresh retire a writer worker that `--agents` wrote before D2.
+    #[test]
+    fn an_upgrade_from_a_pre_d2_codex_install_retires_the_writer_worker() {
+        let t = tempfile::tempdir().unwrap();
+        let base = std::fs::canonicalize(t.path()).unwrap();
+        let root = base.join(".codex");
+        let record = record_path(&base.join("dh"), "codex");
+        let p = plan("codex", &root, "1.0.0", "/usr/local/bin/delphi", &BTreeMap::new()).unwrap();
+        let writer = root.join("agents/delphi-writer-worker.toml");
+        assert_eq!(p.retire.len(), 1);
+        assert_eq!(p.retire[0].0, writer);
+        write_owned_manifest(&p, Some(&record)).unwrap();
+        std::fs::create_dir_all(writer.parent().unwrap()).unwrap();
+        std::fs::write(&writer, &p.retire[0].1).unwrap();
+        let r = refresh_owned(&p, &record, "/usr/local/bin/delphi", true, None);
+        assert_eq!(r.retired.removed, vec![writer.clone()]);
+        assert!(!writer.exists());
+        std::fs::write(&writer, &p.retire[0].1).unwrap();
+        let (_, _, ret) = write_owned_retiring(&p, Some(&record)).unwrap();
+        assert_eq!(ret.removed, vec![writer.clone()]);
+        assert!(!writer.exists());
+        // Gemini CLI never had worker files: nothing to retire.
+        assert!(plan("gemini", &base.join(".gem"), "1.0.0", "/usr/local/bin/delphi", &BTreeMap::new()).unwrap().retire.is_empty());
     }
 }

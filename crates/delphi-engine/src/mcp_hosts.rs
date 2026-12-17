@@ -323,6 +323,22 @@ pub fn has_worker_file(host: &str, role: &str) -> bool {
     WORKER_ROLES.iter().any(|(r, _)| *r == role) && (role != "writer" || WRITER_WORKER_HOSTS.contains(&host))
 }
 
+/// The locus `route` gives `role` for a caller on `host` (`specs/107` §12.3): `inside` for a role whose worker file a release
+/// retired ([`RETIRED_WORKER_ROLES`]) and that has none on this host, where it would otherwise be `host` or `either`; the role's own
+/// locus for every other role.
+pub fn locus_on_host<'a>(host: &str, role: &str, locus: &'a str) -> &'a str {
+    locus_with_worker(has_worker_file(host, role), role, locus)
+}
+
+/// [`locus_on_host`], given whether the host has `role`'s worker file.
+pub fn locus_with_worker<'a>(has_worker: bool, role: &str, locus: &'a str) -> &'a str {
+    if RETIRED_WORKER_ROLES.contains(&role) && !has_worker && matches!(locus, "host" | "either") {
+        "inside"
+    } else {
+        locus
+    }
+}
+
 /// Claude Code's agent colour palette (spec 106 §12 G6 item 1), from Claude Code 2.1.325 itself: the keys of its subagent colour
 /// table (`red`, `blue`, `green`, `yellow`, `purple`, `orange`, `pink`, `cyan`), read from an agent file's `color` front-matter field.
 pub const CLAUDE_PALETTE: [&str; 8] = ["red", "blue", "green", "yellow", "purple", "orange", "pink", "cyan"];
@@ -729,6 +745,25 @@ pub fn worker_file_with(host: &str, role: &str, models: &BTreeMap<String, String
     if !has_worker_file(host, role) {
         return Err(format!("`{role}` has no worker file for `{host}`: its tools there cannot be held to the page tool (specs/107 §12.3); it works as an adopted pack"));
     }
+    render_worker_file(host, role, *inherits, models, inline)
+}
+
+/// The worker roles whose file an earlier release wrote and this one no longer writes (`specs/107` §12.3): the writer's.
+pub const RETIRED_WORKER_ROLES: &[&str] = &["writer"];
+
+/// The worker file of a retired role as the release before its retirement wrote it on `host`, without an inlined pack: what an
+/// upgrade compares a file it finds with, to know Delphi wrote it and nobody changed it since. `None` for a role that is not retired,
+/// or a host that never had worker files.
+pub fn retired_worker_file(host: &str, role: &str, models: &BTreeMap<String, String>) -> Option<(PathBuf, String)> {
+    let (_, inherits) = WORKER_ROLES.iter().find(|(r, _)| *r == role && RETIRED_WORKER_ROLES.contains(r))?;
+    if !AGENT_HOSTS.contains(&host) || has_worker_file(host, role) {
+        return None;
+    }
+    render_worker_file(host, role, *inherits, models, None).ok()
+}
+
+fn render_worker_file(host: &str, role: &str, inherits: bool, models: &BTreeMap<String, String>, inline: Option<&InlinePack>) -> Result<(PathBuf, String), String> {
+    let inherits = &inherits;
     let model = if matches!(host, "copilot" | "codex") { models.get(role).cloned() } else { None };
     let desc = quoted(&worker_description(role));
     let body = worker_body(role, *inherits, host, inline);
@@ -822,8 +857,14 @@ pub fn install_codex_agents(
         };
         writeln!(out, "  {}  ({note})", path.display()).map_err(io)?;
     }
+    let retired = retired_agent_files(dir, "codex", models);
+    for (path, ours) in &retired {
+        let note = if *ours { RETIRED_REMOVE } else { RETIRED_KEPT };
+        writeln!(out, "  {}  ({note})", path.display()).map_err(io)?;
+    }
     let todo: Vec<_> = plan.iter().filter(|(_, _, s)| *s != FileState::Same).collect();
-    if todo.is_empty() {
+    let gone: Vec<&PathBuf> = retired.iter().filter(|(_, ours)| *ours).map(|(p, _)| p).collect();
+    if todo.is_empty() && gone.is_empty() {
         writeln!(out, "Nothing to write.").map_err(io)?;
         return Ok(Vec::new());
     }
@@ -847,7 +888,47 @@ pub fn install_codex_agents(
         writeln!(out, "wrote {}", path.display()).map_err(io)?;
         written.push(path.clone());
     }
+    for path in gone {
+        // Checked again just before it goes: a file changed since the plan was printed is kept.
+        if retired_is_ours(path, "codex", models) {
+            std::fs::remove_file(path).map_err(|e| format!("{}: {e}", path.display()))?;
+            writeln!(out, "removed {}", path.display()).map_err(io)?;
+        } else {
+            writeln!(out, "kept {} ({RETIRED_KEPT})", path.display()).map_err(io)?;
+        }
+    }
     Ok(written)
+}
+
+/// How an install names a retired worker file it removes (`specs/107` §12.3).
+pub const RETIRED_REMOVE: &str = "retired: Delphi no longer writes a writer worker (specs/107 §12.3); it holds what Delphi wrote and will be removed";
+/// How an install names a retired worker file it keeps because someone changed it: it still gives that worker the host's tools.
+pub const RETIRED_KEPT: &str = "retired: Delphi no longer writes a writer worker (specs/107 §12.3), but this file changed since Delphi wrote it, so it was kept; it still gives that worker every Delphi tool, so remove it yourself";
+
+/// The retired worker files (`RETIRED_WORKER_ROLES`) present in `dir`, the folder `host`'s worker files go in, each with whether it
+/// holds exactly the bytes the release before its retirement wrote (Delphi's own, to remove) or not (kept and named). A symlink is
+/// never Delphi's own.
+pub fn retired_agent_files(dir: &Path, host: &str, models: &BTreeMap<String, String>) -> Vec<(PathBuf, bool)> {
+    RETIRED_WORKER_ROLES
+        .iter()
+        .filter_map(|r| retired_worker_file(host, r, models))
+        .map(|(rel, _)| dir.join(rel.file_name().map(PathBuf::from).unwrap_or(rel)))
+        .filter(|p| std::fs::symlink_metadata(p).is_ok())
+        .map(|p| {
+            let ours = retired_is_ours(&p, host, models);
+            (p, ours)
+        })
+        .collect()
+}
+
+fn retired_is_ours(path: &Path, host: &str, models: &BTreeMap<String, String>) -> bool {
+    let is_file = std::fs::symlink_metadata(path).is_ok_and(|m| m.file_type().is_file());
+    let name = path.file_name();
+    is_file
+        && RETIRED_WORKER_ROLES
+            .iter()
+            .filter_map(|r| retired_worker_file(host, r, models))
+            .any(|(rel, text)| rel.file_name() == name && std::fs::read(path).is_ok_and(|b| b == text.as_bytes()))
 }
 
 /// The capability names a pack uses, in the order a pack lists them (spec 098 §4). A pack names these, never Delphi's own tool names.
@@ -2038,6 +2119,37 @@ mod tests {
         assert_eq!(w, vec![f.clone()]);
         assert_eq!(std::fs::read_to_string(dir.join("delphi-architect.toml.delphi-bak")).unwrap(), "mine");
         assert!(std::fs::read_to_string(&f).unwrap().contains("council_brief"));
+    }
+
+    /// `specs/107` §12.3 (review of #1287, P1): `delphi mcp --install codex --agents` over a pre-D2 install retires the writer worker
+    /// it wrote then: named in the plan, removed only on a yes (never on a dry run), and kept and named when it was changed.
+    #[test]
+    fn the_codex_installer_retires_a_pre_d2_writer_worker() {
+        let t = tempfile::tempdir().unwrap();
+        let dir = t.path().join(".codex/agents");
+        let (rel, pre) = retired_worker_file("codex", "writer", &none()).unwrap();
+        assert_eq!(rel, PathBuf::from("delphi-writer-worker.toml"));
+        assert!(pre.contains("name = \"delphi-writer-worker\"") && !pre.contains("tools"), "the pre-D2 file names no tools: it reached every one");
+        assert!(retired_worker_file("codex", "architect", &none()).is_none() && retired_worker_file("gemini", "writer", &none()).is_none());
+        let writer = dir.join(&rel);
+        install_codex_agents(&dir, &none(), false, true, &mut || true, &mut Vec::new()).unwrap();
+        std::fs::write(&writer, &pre).unwrap();
+        // Dry run and no yes: named, not removed.
+        let mut out = Vec::new();
+        install_codex_agents(&dir, &none(), true, false, &mut || panic!("a dry run asks nothing"), &mut out).unwrap();
+        assert!(String::from_utf8(out).unwrap().contains(&format!("{}  ({RETIRED_REMOVE})", writer.display())));
+        install_codex_agents(&dir, &none(), false, false, &mut || false, &mut Vec::new()).unwrap();
+        assert!(writer.is_file());
+        // A yes removes it, even with nothing else to write.
+        let mut out = Vec::new();
+        assert!(install_codex_agents(&dir, &none(), false, false, &mut || true, &mut out).unwrap().is_empty());
+        assert!(!writer.exists() && String::from_utf8(out).unwrap().contains(&format!("removed {}", writer.display())));
+        // A changed copy: kept and named; with nothing else to do there is nothing to write.
+        std::fs::write(&writer, format!("{pre}# mine\n")).unwrap();
+        let mut out = Vec::new();
+        install_codex_agents(&dir, &none(), false, true, &mut || panic!("nothing to ask"), &mut out).unwrap();
+        let said = String::from_utf8(out).unwrap();
+        assert!(writer.is_file() && said.contains(RETIRED_KEPT) && said.contains("Nothing to write"), "{said}");
     }
 
     // Spec 110 X1: one adapter per host a live check listed, every capability once, versioned and hashed; the Claude Code adapter's

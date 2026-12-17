@@ -179,6 +179,29 @@ pub(crate) fn council_no_answer(error: &str) -> Option<String> {
 }
 
 /// The tool definitions; also the golden of the protocol tests.
+/// `propose_kb_page`'s public arguments, checked against its input schema before the link adds the transport's own `session`, `tool`
+/// and `cwd` (review of #1287): an object, with `title` and `body`, every value a string, and no key the schema does not list. A
+/// caller's `session`, `tool` or `cwd` is refused, never silently replaced; nothing is sent to the daemon.
+fn page_args(args: &Value) -> Result<(), String> {
+    let t = tools();
+    let schema = t.as_array().and_then(|a| a.iter().find(|x| x["name"] == "propose_kb_page")).map(|x| x["inputSchema"].clone()).unwrap_or_default();
+    let props = schema["properties"].as_object().cloned().unwrap_or_default();
+    let o = args.as_object().ok_or("invalid arguments: `propose_kb_page` takes an object")?;
+    if let Some(k) = o.keys().find(|k| !props.contains_key(k.as_str())) {
+        let shown: String = k.chars().filter(|c| c.is_ascii_alphanumeric() || *c == '_').take(64).collect();
+        return Err(format!("invalid arguments: `propose_kb_page` takes no `{shown}`: it takes {}", props.keys().cloned().collect::<Vec<_>>().join(", ")));
+    }
+    if let Some((k, _)) = o.iter().find(|(_, v)| !v.is_string()) {
+        return Err(format!("invalid arguments: `{k}` is a string"));
+    }
+    for k in schema["required"].as_array().into_iter().flatten().filter_map(Value::as_str) {
+        if !o.contains_key(k) {
+            return Err(format!("invalid arguments: `{k}` is required"));
+        }
+    }
+    Ok(())
+}
+
 pub fn tools() -> Value {
     let annotations = |title: &str| json!({"title": title, "readOnlyHint": true, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false});
     let writes = |title: &str| json!({"title": title, "readOnlyHint": false, "destructiveHint": false, "idempotentHint": false, "openWorldHint": false});
@@ -1311,7 +1334,7 @@ impl Server {
             }),
             "propose_note" => self.daemon("host.propose_note", args),
             "propose_kb_entry" => self.daemon("host.propose_kb_entry", args),
-            "propose_kb_page" => self.daemon("host.propose_kb_page", args),
+            "propose_kb_page" => page_args(args).and_then(|_| self.daemon("host.propose_kb_page", args)),
             "record_finding" => self.daemon("host.record_finding", args),
             "flag_wrong" => self.daemon("host.flag_wrong", args),
             "request_test_authorization" => self.daemon("host.request_test_authorization", args),
@@ -1361,6 +1384,8 @@ impl Server {
 
     /// A call through the daemon's host socket; the daemon's own answer, or why it could not be asked. How long the socket waits
     /// depends on the method ([`socket_wait`]).
+    /// Send `method` to the daemon. The link adds the transport's own `session`, `tool` and `cwd` over whatever `args` holds, so a
+    /// tool whose daemon method reads those keys checks its public arguments first (as [`page_args`] does).
     fn daemon(&self, method: &str, args: &Value) -> Result<String, String> {
         let link = self.link.as_ref().ok_or_else(|| self.no_link())?;
         link.call_within(method, args, socket_wait(method)).map(|v| v.to_string())
@@ -1436,7 +1461,14 @@ impl Server {
         }
         let packs = self.packs()?;
         let reg = ar::registry(packs.workspace());
-        let roles = ra::role_rows(packs)?;
+        let mut roles = ra::role_rows(packs)?;
+        // `specs/107` §12.3: a worker role with no worker file on the calling host (the writer, on every host today) cannot be
+        // dispatched there, so `route` gives it as `inside`. Derived from the host's files, never from the role's own locus; an
+        // unknown client has no writer file, so it gets `inside` too. `get_agent` still serves the pack.
+        let host = self.client.lock().unwrap().as_deref().and_then(crate::mcp_hosts::host_of_client).unwrap_or("");
+        for r in roles.iter_mut() {
+            r.locus = crate::mcp_hosts::locus_on_host(host, &r.id, &r.locus).to_string();
+        }
         let settings = self.config_path.as_ref().and_then(|p| std::fs::read_to_string(p).ok()).map(|t| ra::settings_in(&t)).unwrap_or_default();
         let mut routed = ra::route(&reg.entries, &roles, &ar::Query { text: task, domain, role, limit }, settings.adopt_threshold, None);
         let ranked = ra::ranked_top(&routed);
@@ -2527,6 +2559,38 @@ mod tests {
         let codex = text_of(&call_tool(&mut c, "get_agent", json!({"role": "architect"})));
         assert!(codex.contains("- host_adapter: codex v1") && !codex.contains("claude-code v"), "{codex}");
         assert_eq!(crate::mcp_packs::pack_hash_of(&codex), Some(held.as_str()));
+    }
+
+    /// `specs/107` §12.3 (review of #1287, P2): on a host with no writer worker file (every host today, and an unknown client),
+    /// `route` gives the writer `locus: inside`, derived from the host's worker files; the other worker roles keep their locus, and
+    /// `get_agent` still serves the writer's pack there.
+    #[test]
+    fn route_gives_the_writer_inside_where_the_host_has_no_writer_worker() {
+        let (_t, dir) = real_ws();
+        for client in ["claude-code", "codex-mcp-client", "antigravity-client", "t"] {
+            let mut s = Server::new(&dir);
+            call(&mut s, json!({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": client, "version": "1"}}}));
+            let host = crate::mcp_hosts::host_of_client(client).unwrap_or("");
+            assert!(!crate::mcp_hosts::has_worker_file(host, "writer"), "{client}");
+            let locus_of = |s: &mut Server, task: &str, role: &str| -> String {
+                let r: Value = serde_json::from_str(&text_of(&call_tool(s, "route", json!({"task": task, "role": role})))).unwrap();
+                let c = r["candidates"].as_array().unwrap().iter().find(|c| c["role"] == role).unwrap_or_else(|| panic!("{client}: no {role} in {r}")).clone();
+                c["locus"].as_str().unwrap().to_string()
+            };
+            assert_eq!(locus_of(&mut s, "@writer summarize the draft", "writer"), "inside", "{client}");
+            assert_eq!(locus_of(&mut s, "@builder implement the parser and run the tests", "builder"), "either", "{client}: other roles are unchanged");
+            let pack = text_of(&call_tool(&mut s, "get_agent", json!({"role": "writer"})));
+            assert!(pack.contains("(writer, via delphi)") && pack.contains("# Delphi agent pack: writer"), "{client}: {pack}");
+        }
+        // The rule itself: only a retired worker role on a host without its file, and never a role already `inside`.
+        assert_eq!(crate::mcp_hosts::locus_on_host("claude-code", "writer", "either"), "inside");
+        assert_eq!(crate::mcp_hosts::locus_on_host("claude-code", "writer", "host"), "inside");
+        assert_eq!(crate::mcp_hosts::locus_on_host("claude-code", "builder", "either"), "either");
+        assert_eq!(crate::mcp_hosts::locus_on_host("", "scout", "host"), "host");
+        assert_eq!(crate::mcp_hosts::locus_on_host("agy", "messenger", "inside"), "inside");
+        // A host that has the writer's worker file (one that joins WRITER_WORKER_HOSTS after a live check) keeps its locus.
+        assert_eq!(crate::mcp_hosts::locus_with_worker(true, "writer", "either"), "either");
+        assert_eq!(crate::mcp_hosts::locus_with_worker(false, "writer", "either"), "inside");
     }
 
     /// `specs/147 AC-4`: `antigravity-client` receives `host_adapter: agy v1, hash ...` in `get_agent`.
@@ -3929,6 +3993,65 @@ mod tests {
         assert!(!council.contains("council_unavailable") && !council.contains("daemon_down"), "{council}");
         let v = json_line(&council, "daemon_no_answer", "maybe");
         assert_eq!(v["next"], COUNCIL_NO_ANSWER_NEXT);
+    }
+
+    /// Review of #1287 (P2): `propose_kb_page`'s public arguments are checked against its schema before the link adds the transport's
+    /// `session`, `tool` and `cwd`. Through `tools/call`, a caller's own `session`, `tool` or `cwd` (or another unlisted key, a
+    /// non-string value, a missing body) is refused and nothing reaches the daemon; a valid call is sent once, with the transport's
+    /// own values.
+    #[test]
+    fn propose_kb_page_refuses_transport_keys_from_the_caller_and_sends_nothing() {
+        use crate::mcp_test_peer::{fake_peer, handshake};
+        let (_t, dir) = real_ws();
+        let mut s = Server::new(&dir);
+        init(&mut s);
+        let (_d, sock, seen) = fake_peer(|_, mut r, mut w, got| {
+            if handshake(&mut r, &mut w) {
+                let mut line = String::new();
+                if std::io::BufRead::read_line(&mut r, &mut line).unwrap_or(0) > 0 {
+                    got.extend_from_slice(line.as_bytes());
+                    let id = serde_json::from_str::<Value>(&line).map(|v| v["id"].clone()).unwrap_or(Value::Null);
+                    let _ = std::io::Write::write_all(&mut w, format!("{}\n", json!({"jsonrpc": "2.0", "id": id, "result": {"staged": true}})).as_bytes());
+                }
+            }
+        });
+        s.link = Some(HostLink::at(sock, &dir));
+        let page = json!({"title": "Vault rotation", "body": "# Vault\n\nKeys rotate.\n"});
+        let with = |k: &str, v: Value| {
+            let mut a = page.clone();
+            a[k] = v;
+            a
+        };
+        for (args, says) in [
+            (with("session", json!("0123456789abcdef")), "takes no `session`"),
+            (with("tool", json!("claude-code")), "takes no `tool`"),
+            (with("cwd", json!("/etc")), "takes no `cwd`"),
+            (with("claims", json!([])), "takes no `claims`"),
+            (with("role", json!(7)), "`role` is a string"),
+            (json!({"title": "No body"}), "`body` is required"),
+            (json!("a page"), "takes an object"),
+        ] {
+            let r = call_tool(&mut s, "propose_kb_page", args.clone());
+            assert_eq!(r["result"]["isError"], true, "{args}: {r}");
+            let text = text_of(&r);
+            assert!(text.starts_with("invalid arguments") && text.contains(says), "{args}: {text}");
+        }
+        assert_eq!(seen.connections(), 0, "a refused call never reaches the daemon, so nothing is staged");
+        let r = call_tool(&mut s, "propose_kb_page", with("role", json!("writer")));
+        assert_eq!(r["result"]["isError"], false, "{r}");
+        for _ in 0..200 {
+            if seen.connections() == 1 {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        assert_eq!(seen.requests(), 1, "the valid call is sent once");
+        let sent: Value = serde_json::from_slice(&seen.0.lock().unwrap()[0]).unwrap();
+        assert_eq!(sent["method"], "host.propose_kb_page");
+        let session = sent["params"]["session"].as_str().unwrap();
+        assert!(session.len() == 16 && session.bytes().all(|b| b.is_ascii_hexdigit()) && session != "0123456789abcdef", "the transport's own session: {sent}");
+        assert_eq!(sent["params"]["cwd"].as_str(), Some(&*dir.to_string_lossy()), "the transport's own cwd");
+        assert_eq!((sent["params"]["role"].as_str(), sent["params"]["title"].as_str()), (Some("writer"), Some("Vault rotation")));
     }
 
     #[test]
