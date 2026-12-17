@@ -959,6 +959,8 @@ pub struct Server {
     pack_ledger: std::sync::Mutex<PackLedger>,
     /// The role this session adopted and what it told the daemon it read (`specs/109` §13.1).
     host_session: HostSession,
+    /// `specs/062` §3.3.1: what detection decided, as a host-safe note (the source and a reason code, never a project or a path).
+    scope_note: Option<String>,
 }
 
 /// The role the most recent successful `get_agent` adopted, with its `search_use` (`specs/109` §13.1 item 1). Requests run on workers,
@@ -1045,7 +1047,7 @@ impl Server {
         // A workspace directory is `<home>/workspaces/<name>`.
         let packs = ws.parent().and_then(Path::parent).zip(ws.file_name().and_then(|n| n.to_str())).map(|(home, name)| Packs::new(WorkspacePaths::new(home, name)));
         let cwd = std::env::current_dir().unwrap_or_else(|_| ws.to_path_buf());
-        Server { config_path: Some(ws.join("config.toml")), packs, project: Some(Project::new(ws, &cwd)), link: HostLink::for_workspace(ws, &cwd), initialized: Default::default(), client: Default::default(), cwd, pool_live: Default::default(), pack_ledger: Default::default(), host_session: Default::default() }
+        Server { config_path: Some(ws.join("config.toml")), packs, project: Some(Project::new(ws, &cwd)), link: HostLink::for_workspace(ws, &cwd), initialized: Default::default(), client: Default::default(), cwd, pool_live: Default::default(), pack_ledger: Default::default(), host_session: Default::default(), scope_note: None }
     }
 
     /// Resolve the project from `cwd` instead of this process's working directory.
@@ -1060,10 +1062,23 @@ impl Server {
         self
     }
 
+    /// Resolve the project from what detection decided (`crate::mcp_detect`, `specs/062` §3.3.1): the admitted folder, or, after a
+    /// refused named source, the workspace folder itself, which is in no registered project and so gives the home layer.
+    pub fn with_detected(self, ws: &Path, d: &crate::mcp_detect::Detected) -> Server {
+        let mut s = self.with_cwd(d.folder.as_deref().unwrap_or(ws));
+        s.scope_note = d.note();
+        s
+    }
+
+    /// The host-safe note about a refused named source, if any.
+    pub fn scope_note(&self) -> Option<&str> {
+        self.scope_note.as_deref()
+    }
+
     /// No workspace resolved: the defaults, which are on.
     pub fn without_workspace() -> Server {
         let cwd = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
-        Server { config_path: None, packs: None, project: None, link: None, initialized: Default::default(), client: Default::default(), cwd, pool_live: Default::default(), pack_ledger: Default::default(), host_session: Default::default() }
+        Server { config_path: None, packs: None, project: None, link: None, initialized: Default::default(), client: Default::default(), cwd, pool_live: Default::default(), pack_ledger: Default::default(), host_session: Default::default(), scope_note: None }
     }
 
     /// Read at every tool call. A workspace with no `config.toml` yet has the defaults, which are on; a file that exists but
@@ -2001,8 +2016,21 @@ impl Handler for Server {
 
 /// `delphi mcp`, on this process's stdin and stdout.
 pub fn run(ws: Option<&Path>) -> i32 {
+    run_with(ws, None, std::env::var("DELPHI_PROJECT_DIR").ok().as_deref())
+}
+
+/// [`run`] with `--cwd` and `DELPHI_PROJECT_DIR` given (`specs/062` §3.3.1 Rule 1, sources 3 and 4).
+pub fn run_with(ws: Option<&Path>, cwd_flag: Option<&str>, env_dir: Option<&str>) -> i32 {
     let server = match ws {
-        Some(w) => Server::new(w),
+        Some(w) => {
+            let launch = std::env::current_dir().unwrap_or_else(|_| w.to_path_buf());
+            let d = crate::mcp_detect::detect(w, &launch, cwd_flag, env_dir);
+            let server = Server::new(w).with_detected(w, &d);
+            if let Some(n) = server.scope_note() {
+                eprintln!("delphi mcp: {n}");
+            }
+            server
+        }
         None => Server::without_workspace(),
     };
     eprintln!("delphi mcp: {}, stdio; writes only through the daemon", if server.enabled() { "enabled" } else { "turned off by the operator ([mcp] enabled = false)" });

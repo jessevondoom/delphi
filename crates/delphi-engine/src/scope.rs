@@ -482,6 +482,100 @@ fn path_rule(ws_dir: &Path, cwd: &Path) -> Active {
     }
 }
 
+/// What `admit` is asked about (`specs/062` §3.3.1 Rule 2): a folder (flag, environment, root, launch) or a project id (a pointer).
+#[derive(Debug, Clone, Copy)]
+pub enum Candidate<'a> {
+    Folder(&'a Path),
+    Project(&'a ProjectId),
+}
+
+/// Why a candidate gave the home layer (`specs/062` §3.3.1 Rule 2). A host is shown only the code, never a project name or a path (R8).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Refusal {
+    /// The session's launch folder is held: every candidate is refused, a healthy one included.
+    LaunchHeld,
+    /// A later call carried a different launch folder than the session recorded.
+    LaunchChanged,
+    /// The candidate folder is held.
+    Held,
+    /// The candidate is in no registered project, or the registry cannot decide.
+    Unregistered,
+    /// The candidate is registered but fails the health check (a marker problem, a duplicate registration, the default project).
+    NotAdmitted,
+    /// The host's roots named two or more different admitted projects.
+    Ambiguous,
+    /// A project was removed or its root is missing.
+    Stale,
+}
+
+impl Refusal {
+    pub fn code(self) -> &'static str {
+        match self {
+            Refusal::LaunchHeld => "launch_held",
+            Refusal::LaunchChanged => "launch_changed",
+            Refusal::Held => "held",
+            Refusal::Unregistered => "unregistered",
+            Refusal::NotAdmitted => "not_admitted",
+            Refusal::Ambiguous => "ambiguous",
+            Refusal::Stale => "stale",
+        }
+    }
+}
+
+/// The answer of [`admit`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Admission {
+    /// Admitted: the project this session may use.
+    Project(ProjectId),
+    /// The home layer, and why.
+    Home(Refusal),
+}
+
+/// `specs/062` §3.3.1 Rule 2: the one session-scope check every source passes. Pure and read-only over the registry, the marker walk and the
+/// settings, so it runs in the MCP process with no daemon and again in the daemon, where it is authoritative.
+///
+/// It is admitted as `Project(id)` only if the launch folder is not held (a held launch folder refuses every candidate, a healthy one
+/// included), and the candidate resolves through [`resolve`] to a registered project that is not the default, not held, with no
+/// diagnostic and no marker problem, and whose root exists. Privacy is not a rule here: a private project may be selected. It registers,
+/// writes and scaffolds nothing, and it never reads `Caller.cwd`.
+pub fn admit(ws_dir: &Path, launch_cwd: &Path, candidate: Candidate<'_>) -> Admission {
+    if resolve(ws_dir, launch_cwd).held.is_some() {
+        return Admission::Home(Refusal::LaunchHeld);
+    }
+    let folder: PathBuf = match candidate {
+        Candidate::Folder(p) => {
+            if !p.is_absolute() {
+                return Admission::Home(Refusal::NotAdmitted);
+            }
+            match std::fs::canonicalize(p) {
+                Ok(c) => c,
+                Err(_) => return Admission::Home(Refusal::Stale),
+            }
+        }
+        Candidate::Project(id) => match project_root(ws_dir, id).and_then(|r| std::fs::canonicalize(r).ok()) {
+            Some(root) => root,
+            None => return Admission::Home(Refusal::Stale),
+        },
+    };
+    let active = resolve(ws_dir, &folder);
+    if active.held.is_some() {
+        return Admission::Home(Refusal::Held);
+    }
+    if active.diagnostic.is_some() || active.marker_problem.is_some() {
+        return Admission::Home(Refusal::NotAdmitted);
+    }
+    match active.project {
+        Some(id) if id.as_str() != DEFAULT_PROJECT => {
+            if is_registered(ws_dir, &id) && project_root(ws_dir, &id).is_some_and(|r| r.is_dir()) {
+                Admission::Project(id)
+            } else {
+                Admission::Home(Refusal::Stale)
+            }
+        }
+        _ => Admission::Home(Refusal::Unregistered),
+    }
+}
+
 /// The host line for a held `cwd`, or `None` when it is not held (`specs/058` §23.2 R4).
 pub fn held_here(ws_dir: &Path, cwd: &Path) -> Option<String> {
     resolve(ws_dir, cwd).held.map(|h| held_line(ws_dir, &h))
@@ -1377,5 +1471,117 @@ mod tests {
         assert_eq!(held_call(&h.w1, &delphi_core::sessions::dir(&h.w1, "host-new0000001"), &moved), None, "a new session gets the project");
         // A held stamp never routes staged notes anywhere (learn::staged_target parses no id out of it).
         assert!(ProjectId::parse(&format!("held:{A}")).is_err());
+    }
+}
+
+#[cfg(test)]
+mod admit_tests {
+    use super::*;
+
+    /// `<home>/workspaces/w` with the `(id, root)` projects registered, roots created.
+    fn fixture(roots: &[(&str, &Path)]) -> (tempfile::TempDir, PathBuf) {
+        let home = tempfile::tempdir().unwrap();
+        let ws = home.path().join("workspaces/w");
+        std::fs::create_dir_all(ws.join("local")).unwrap();
+        let mut projects = serde_json::Map::new();
+        for (id, root) in roots {
+            std::fs::create_dir_all(root).unwrap();
+            projects.insert((*id).into(), serde_json::json!({"project_id": id, "root": std::fs::canonicalize(root).unwrap()}));
+        }
+        std::fs::write(ws.join("local/projects.json"), serde_json::json!({"schema": 1, "projects": projects}).to_string()).unwrap();
+        (home, ws)
+    }
+
+    fn id(s: &str) -> ProjectId {
+        ProjectId::parse(s).unwrap()
+    }
+
+    #[test]
+    fn a_registered_healthy_folder_is_admitted_and_nesting_is_unchanged() {
+        let t = tempfile::tempdir().unwrap();
+        let (outer, inner) = (t.path().join("33333333333333333333333333333333"), t.path().join("outer/inner"));
+        let (_h, ws) = fixture(&[("33333333333333333333333333333333", &outer), ("44444444444444444444444444444444", &inner)]);
+        let launch = t.path().join("elsewhere");
+        std::fs::create_dir_all(&launch).unwrap();
+        assert_eq!(admit(&ws, &launch, Candidate::Folder(&outer)), Admission::Project(id("33333333333333333333333333333333")));
+        // The most specific registered root wins, as `resolve` has always chosen.
+        assert_eq!(admit(&ws, &launch, Candidate::Folder(&inner)), Admission::Project(id("44444444444444444444444444444444")));
+        std::fs::create_dir_all(inner.join("src")).unwrap();
+        assert_eq!(admit(&ws, &launch, Candidate::Folder(&inner.join("src"))), Admission::Project(id("44444444444444444444444444444444")));
+    }
+
+    #[test]
+    fn refusals_carry_one_closed_code_each() {
+        let t = tempfile::tempdir().unwrap();
+        let (a, gone, outside) = (t.path().join("a"), t.path().join("gone"), t.path().join("outside"));
+        let (_h, ws) = fixture(&[("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", &a), ("dddddddddddddddddddddddddddddddd", &gone)]);
+        std::fs::create_dir_all(&outside).unwrap();
+        std::fs::remove_dir_all(&gone).unwrap();
+        let launch = outside.clone();
+        assert_eq!(admit(&ws, &launch, Candidate::Folder(&outside)), Admission::Home(Refusal::Unregistered));
+        assert_eq!(admit(&ws, &launch, Candidate::Folder(Path::new("rel"))), Admission::Home(Refusal::NotAdmitted));
+        assert_eq!(admit(&ws, &launch, Candidate::Folder(&gone)), Admission::Home(Refusal::Stale));
+        assert_eq!(admit(&ws, &launch, Candidate::Project(&id("dddddddddddddddddddddddddddddddd"))), Admission::Home(Refusal::Stale));
+        assert_eq!(admit(&ws, &launch, Candidate::Project(&id("eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"))), Admission::Home(Refusal::Stale));
+        assert_eq!(admit(&ws, &launch, Candidate::Project(&ProjectId::default_project())), Admission::Home(Refusal::Stale));
+        for r in [Refusal::LaunchHeld, Refusal::LaunchChanged, Refusal::Held, Refusal::Unregistered, Refusal::NotAdmitted, Refusal::Ambiguous, Refusal::Stale] {
+            assert!(!r.code().is_empty() && r.code().chars().all(|c| c.is_ascii_lowercase() || c == '_'));
+        }
+    }
+
+    #[test]
+    fn a_duplicate_registration_is_not_admitted() {
+        let t = tempfile::tempdir().unwrap();
+        let a = t.path().join("a");
+        let (_h, ws) = fixture(&[("11111111111111111111111111111111", &a), ("22222222222222222222222222222222", &a)]);
+        let launch = t.path().join("x");
+        std::fs::create_dir_all(&launch).unwrap();
+        assert_eq!(admit(&ws, &launch, Candidate::Folder(&a)), Admission::Home(Refusal::NotAdmitted));
+    }
+
+    #[test]
+    fn a_held_folder_is_refused_and_a_held_launch_folder_refuses_every_candidate() {
+        let t = tempfile::tempdir().unwrap();
+        let (a, b) = (t.path().join("a"), t.path().join("b"));
+        let (_h, ws) = fixture(&[("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", &a), ("bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", &b)]);
+        // A copy: a second folder holding the marker of a project that is live at its own root is held.
+        let held = t.path().join("held");
+        std::fs::create_dir_all(&held).unwrap();
+        delphi_core::project_marker::write(&a, "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa").unwrap();
+        delphi_core::project_marker::write(&held, "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa").unwrap();
+        assert!(resolve(&ws, &held).held.is_some(), "the fixture holds the folder");
+        assert_eq!(admit(&ws, &a, Candidate::Folder(&held)), Admission::Home(Refusal::Held));
+        // With the launch folder held, a healthy folder and a healthy project id are both refused `launch_held`.
+        assert_eq!(admit(&ws, &held, Candidate::Folder(&a)), Admission::Home(Refusal::LaunchHeld));
+        assert_eq!(admit(&ws, &held, Candidate::Project(&id("bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"))), Admission::Home(Refusal::LaunchHeld));
+    }
+
+    /// Parity (`specs/062` Rule 2, "where it runs"): the function is pure, so the MCP process and the daemon, which run the same one,
+    /// agree. Here the two spellings of one candidate, folder and project id, and a repeat call must agree on a fixture table; the
+    /// daemon-side call joins this table when the daemon calls `admit` (a later part of S13a).
+    #[test]
+    fn admit_is_pure_and_its_spellings_agree_on_a_fixture_table() {
+        let t = tempfile::tempdir().unwrap();
+        let (a, b) = (t.path().join("a"), t.path().join("b"));
+        let (_h, ws) = fixture(&[("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", &a), ("bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", &b)]);
+        let launch = t.path().join("l");
+        std::fs::create_dir_all(&launch).unwrap();
+        let before = std::fs::read(ws.join("local/projects.json")).unwrap();
+        for (pid, root) in [("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", &a), ("bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", &b)] {
+            let by_folder = admit(&ws, &launch, Candidate::Folder(root));
+            let by_id = admit(&ws, &launch, Candidate::Project(&id(pid)));
+            assert_eq!(by_folder, Admission::Project(id(pid)));
+            assert_eq!(by_folder, by_id);
+            assert_eq!(by_folder, admit(&ws, &launch, Candidate::Folder(root)), "no hidden state");
+        }
+        // A symlink to a project is the project (the folder is canonicalised first).
+        #[cfg(unix)]
+        {
+            let link = t.path().join("link");
+            std::os::unix::fs::symlink(&a, &link).unwrap();
+            assert_eq!(admit(&ws, &launch, Candidate::Folder(&link)), Admission::Project(id("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")));
+        }
+        assert_eq!(std::fs::read(ws.join("local/projects.json")).unwrap(), before, "read-only: the registry is untouched");
+        assert!(!a.join(delphi_core::project_marker::NAME).exists() && !b.join(delphi_core::project_marker::NAME).exists(), "it writes no marker");
     }
 }
