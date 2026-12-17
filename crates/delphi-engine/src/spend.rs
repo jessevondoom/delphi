@@ -571,7 +571,15 @@ fn snapshot(dir: &Path) -> Snap {
     v
 }
 
-/// The self-test's cases (§10.6.2a d2, §10.12 item 5): every open goes through `delphi_ro` with the production options. The error names
+/// The fixture schema of the self-test: the Copilot-shaped tables the production query reads (§10.2.6), as in `spend_tests`.
+const SELFTEST_DDL: &str = "CREATE TABLE sessions (id TEXT PRIMARY KEY, cwd TEXT, repository TEXT, summary TEXT, created_at TEXT);
+ CREATE TABLE assistant_usage_events (id INTEGER PRIMARY KEY AUTOINCREMENT, session_id TEXT NOT NULL, turn_index INTEGER, agent_id TEXT,
+ parent_tool_call_id TEXT, model TEXT NOT NULL, input_tokens INTEGER, output_tokens INTEGER, cache_read_tokens INTEGER,
+ cache_write_tokens INTEGER, reasoning_tokens INTEGER, total_nano_aiu INTEGER, request_multiplier REAL, initiator TEXT, api_endpoint TEXT,
+ token_details_json TEXT, created_at TEXT DEFAULT (datetime('now')), event_id TEXT);";
+
+/// The self-test's cases (§10.6.2a d2, §10.12 item 5): every open goes through `delphi_ro` with the production options, and every read
+/// is the production query on a fixture with the real schema. The error names
 /// the stage that failed (a fixed label, for the doctor line in part 3). Any case that differs turns the reader off.
 ///
 /// 1. Both present: the rows (committed only in the WAL) are read and not one byte, mode bit or mtime of the files changes.
@@ -596,7 +604,13 @@ pub(crate) fn self_test_stages(root: &Path) -> Result<(), &'static str> {
     let writer = rusqlite::Connection::open(&db_src).map_err(|_| "setup: open")?;
     writer.pragma_update(None, "journal_mode", "WAL").map_err(|_| "setup: wal")?;
     writer.pragma_update(None, "wal_autocheckpoint", 0).map_err(|_| "setup: autocheckpoint")?;
-    writer.execute_batch("CREATE TABLE t(x INTEGER); INSERT INTO t VALUES (1), (2);").map_err(|_| "setup: rows")?;
+    writer
+        .execute_batch(&format!(
+            "{SELFTEST_DDL} INSERT INTO assistant_usage_events (session_id, model, initiator, request_multiplier, total_nano_aiu, input_tokens, output_tokens, \
+             cache_read_tokens, cache_write_tokens, reasoning_tokens, created_at) VALUES \
+             ('selftest','m','user',1.0,1,1,1,1,1,1,'2026-01-01T00:00:00.000Z'), ('selftest','m','user',1.0,1,1,1,1,1,1,'2026-01-01T00:00:01.000Z');"
+        ))
+        .map_err(|_| "setup: rows")?;
     let db = cold.join("t.db");
     for suffix in ["", "-wal", "-shm"] {
         std::fs::copy(sidecar(&db_src, suffix), sidecar(&db, suffix)).map_err(|_| "setup: copy")?;
@@ -604,10 +618,14 @@ pub(crate) fn self_test_stages(root: &Path) -> Result<(), &'static str> {
     drop(writer);
     let (wal, shm) = (sidecar(&db, "-wal"), sidecar(&db, "-shm"));
     let canon = std::fs::canonicalize(&db).map_err(|_| "setup: path")?;
-    let count = |c: rusqlite::Connection| c.query_row("SELECT count(*) FROM t", [], |r| r.get::<_, i64>(0));
+    // The production query (`read_rows`: schema check plus the fixed projection) through the production open, on the real schema.
+    let read = |p: &Path| -> Result<usize, ()> {
+        let mut c = open_ro(p, &cancel, far).map_err(|_| ())?;
+        read_rows(&mut c, "selftest", None).map(|r| r.len()).map_err(|_| ())
+    };
     // Case 1: both present.
     let before = snapshot(&cold);
-    let n = preflight(&canon).map_err(|_| "both present: preflight refused").and_then(|p| open_ro(&p.canonical, &cancel, far).and_then(count).map_err(|_| "both present: read failed"))?;
+    let n = preflight(&canon).map_err(|_| "both present: preflight refused").and_then(|p| read(&p.canonical).map_err(|_| "both present: read failed"))?;
     if n != 2 {
         return Err("both present: wrong rows");
     }
@@ -617,7 +635,7 @@ pub(crate) fn self_test_stages(root: &Path) -> Result<(), &'static str> {
     // Case 2: `-wal` but no `-shm`. The open (or the first read) must fail, and no file may appear.
     std::fs::remove_file(&shm).map_err(|_| "setup: remove shm")?;
     let before = snapshot(&cold);
-    if open_ro(&canon, &cancel, far).and_then(count).is_ok() {
+    if read(&canon).is_ok() {
         return Err("no shm: read succeeded");
     }
     if snapshot(&cold) != before || shm.exists() {
@@ -626,7 +644,7 @@ pub(crate) fn self_test_stages(root: &Path) -> Result<(), &'static str> {
     // Case 3: neither sidecar. The open must fail and nothing may be created.
     std::fs::remove_file(&wal).map_err(|_| "setup: remove wal")?;
     let before = snapshot(&cold);
-    if open_ro(&canon, &cancel, far).and_then(count).is_ok() {
+    if read(&canon).is_ok() {
         return Err("neither: read succeeded");
     }
     if snapshot(&cold) != before || wal.exists() || shm.exists() {

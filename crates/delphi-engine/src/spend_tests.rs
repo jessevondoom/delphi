@@ -314,14 +314,10 @@ fn a_journal_added_after_the_preflight_is_never_opened() {
     });
     let before = [meta(&f.db), meta(&sidecar(&f.db, "-wal")), meta(&sidecar(&f.db, "-shm"))];
     let r = read_with_hooks(&f.db, "s1", None, plus(1), SpendConfig::default(), Hooks { after_preflight: Some(hook), ..Default::default() });
+    assert_eq!(r.unwrap_err(), SpendError::Unreadable, "the pager reaches the refused journal open: no figures, `unreadable`");
     let after = meta(&journal);
     assert_eq!((after.1, after.2.clone(), after.3), (512, vec![0xd9u8; 512], 0o600), "the journal's bytes and mode are unchanged");
-    assert!(r.is_ok() || r.is_err());
     assert!([meta(&f.db), meta(&sidecar(&f.db, "-wal")), meta(&sidecar(&f.db, "-shm"))] == before, "the store's files are unchanged");
-    if let Ok(v) = r {
-        // Reported as an observation: a clean WAL snapshot never consults a hot journal in WAL mode.
-        eprintln!("non-empty journal after the preflight: figures returned ({:?})", v.freshness);
-    }
 }
 
 #[test]
