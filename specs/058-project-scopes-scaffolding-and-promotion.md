@@ -1765,3 +1765,14 @@ the findings object is delivered to the triage span only; the trusted planner's 
 - E3-S1 (#1277) gains about 2 h for item 6's list and the connector hook.
 
 **Unchanged:** E3-1 to E3-5 except E3-1 item 3(a) and item 5's connector bullet, and E3-3 item 5; E3-6 except item 6's third bullet and the added item 8 test; §24.15 (E4), including item 18.
+
+### 24.17 Erratum 058-A12-E3, Part 2a (DRAFT — not in force): a Claude version that shows connector identity only at launch (2026-12-17)
+
+*(Drafted under the operator's standing words of 2026-12-16, "choose the lower friction / higher capability options for any outstanding choices", from the review of #1277.)* §24.16 item 6 allows exact-name binding only for "a Claude carrier/version known at evaluation not to expose trusted account or connector-instance metadata, such as CLI 2.1.348". Claude CLI 2.1.351 exposes a connector-instance identifier (`config.id`) in its `mcp_status` report. Its tool-call events carry no identity metadata. Under item 6 as written, 2.1.351 is in identity mode and every account-connector call is refused for missing call-time metadata. `main` allows or cards those calls, so that reading withholds every account connector on the current CLI.
+
+1. **Clarifies** item 6: for binding mode, a carrier/version "exposes" trusted metadata only when **its call events carry it**. A version whose call events carry no identity metadata may use exact-name binding, but only if it is listed by version in the checked-in table with evidence; 2.1.348 and 2.1.351 are listed.
+2. **Launch pin, required where available.** When the evaluated evidence for the version includes a connector-instance identifier (2.1.351: `config.id` in `mcp_status`), the plan records it for each exact-name binding and the plan hash covers it. Before the objective is delivered, the launch reads this process's own `mcp_status` and withholds any binding whose identifier is missing, empty or different. An empty pin never passes. This check is in addition to item 6's gate; it waives nothing there.
+3. **Accepted residual risk, unchanged in kind:** a connector rebound to a different account or instance under the same name during a span is not detected at call time. This is item 6's accepted risk. Compared with 2.1.348, the launch pin narrows it to rebinding after launch. `main` has the same limit.
+4. **Unchanged:** an unlisted version is in identity mode and refuses calls without verifiable call-time metadata. Item 6's tests apply. Add one: a 2.1.351 fixture whose launch `config.id` is missing, empty or changed withholds that connector before the objective, and none of those cases switches binding modes.
+
+**Slices:** no new estimate; this is inside E3-S1 (#1277).
