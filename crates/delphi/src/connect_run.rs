@@ -686,10 +686,13 @@ pub fn update(t: &Template, proof: &ConsentProof, exe: &HostExe, home: &Path, de
 /// [`update`] against a named source (spec 074 §11).
 #[allow(clippy::too_many_arguments)]
 pub fn update_from(t: &Template, proof: &ConsentProof, exe: &HostExe, home: &Path, delphi_home: &Path, release: &str, link: &Link, source: &Source) -> Result<String, Refusal> {
+    // An early check for fast feedback; the authoritative one is below, under the lock, because the host's state may change while
+    // another run holds it.
     updatable_from(t, home, source).map_err(Refusal::NotAllowed)?;
     // Spec 074-A1 (a): one hold of the `connections` lock across the host's update and the final record decision. A second update
     // of the same record waits a bounded time and is then refused, with nothing run.
     let lock = RecordLock::acquire(delphi_home).map_err(Refusal::NotAllowed)?;
+    updatable_from(t, home, source).map_err(Refusal::NotAllowed)?;
     // Read before anything runs: the record may follow the update only if it described the copy that was installed (the
     // removal binding of §9). A record that is unreadable stops here, with the host untouched.
     let record = read_record(delphi_home, t.host).map_err(|e| Refusal::NotAllowed(format!("the connection record is unreadable ({e}); nothing was run")))?;
@@ -1203,6 +1206,31 @@ mod tests {
         }
         remove(copilot(), &consent::for_test(), &exe, &home, &dh).unwrap();
         assert!(read_record(&dh, "copilot").unwrap().is_none());
+    }
+
+    /// Review of #1281 round 3: the authoritative `updatable_from` check runs under the lock. The host's marketplace changes while
+    /// another run holds the lock; the waiting update is then refused with nothing run and no marker written.
+    #[test]
+    fn the_update_check_is_made_again_under_the_lock() {
+        let t = tempfile::tempdir().unwrap();
+        let (home, dh) = homes(&t);
+        let release = env!("CARGO_PKG_VERSION");
+        let ok = fake_host(&t, copilot(), "never-matches");
+        connect(copilot(), &consent::for_test(), &ok, &home, &dh, release, &Link::Present(String::new())).unwrap();
+        let ran = std::fs::read_to_string(home.join("argv.log")).unwrap().lines().count();
+        let held = RecordLock::acquire(&dh).unwrap();
+        let out = std::thread::scope(|s| {
+            let waiter = s.spawn(|| update(copilot(), &consent::for_test(), &ok, &home, &dh, release, &Link::Present(String::new())));
+            std::thread::sleep(std::time::Duration::from_millis(100));
+            // The early check has passed by now; the marketplace becomes someone else's before the lock is free.
+            std::fs::write(home.join(".copilot/settings.json"), r#"{"extraKnownMarketplaces":{"delphi":{"source":{"source":"github","repo":"someone/else"}}},"enabledPlugins":{"delphi@delphi":true}}"#).unwrap();
+            drop(held);
+            waiter.join().unwrap()
+        });
+        let e = out.unwrap_err();
+        assert!(matches!(e, Refusal::NotAllowed(_)) && e.message().contains("someone/else"), "{}", e.message());
+        assert_eq!(std::fs::read_to_string(home.join("argv.log")).unwrap().lines().count(), ran, "the host was not run");
+        assert!(read_record(&dh, "copilot").unwrap().unwrap().get("pending_update").is_none(), "no marker was written");
     }
 
     /// specs/074 §12.2 (U3b): `delphi connect codex --update` runs exactly `codex plugin marketplace upgrade delphi` with the
