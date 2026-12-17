@@ -50,7 +50,7 @@ Sources: `ecosystem/README.md`, `crates/delphi-engine/src/mcp_hosts.rs`, `docs/r
 
 ## 3. Proposed slices
 
-> **Proposed amendment, not approved:** [`specs/062`](062-delphi-as-host-agent-mcp-server.md) §3.3.1 (062-A2) changes how the plugin's `delphi mcp` finds its project (the launch folder, then MCP `roots`, and a pointer the operator sets). The Copilot probe it asks for (roots, `${PWD}`) is recorded in §4.
+> **Amended by 062 §3.3.1 (062-A2, approved 2026-12-16).** The Copilot probe it asks for (roots, `${PWD}`) is recorded in §4.
 
 | Slice | Content |
 | :-- | :-- |
@@ -107,7 +107,11 @@ Consequences: hooks are viable on 1.0.123, so S3 may ship a Copilot hook file (p
 
 The Claude Code plugin copied to a scratch directory and loaded with `--plugin-dir`: its MCP server connected (48 tools), its hooks fired (session-start 928 bytes, subagent-start, subagent-stop, prompt, session-end), `delphi:architect` answered, and the `delphi` and `delphi-council` skills loaded. Copilot therefore installs the existing plugin as is. Not shown: the session brief in a scratch folder with no workspace, and the plugin's own `.mcp.json` alone (the probe also passed `--additional-mcp-config`).
 
-> **Proposed amendment, not approved:** [`specs/062`](062-delphi-as-host-agent-mcp-server.md) §3.3.1 (062-A2) asks for a probe of whether Copilot CLI offers MCP `roots` and substitutes `${PWD}` in a plugin's `.mcp.json`. The result is recorded here when it is run.
+> **Amended by 062 §3.3.1 (062-A2, approved 2026-12-16).** It asks for a probe of whether Copilot CLI offers MCP `roots` and substitutes `${PWD}` in a plugin's `.mcp.json`.
+
+| Check | Result |
+|---|---|
+| Documentation check, Copilot CLI 1.0.127, 2026-12-17 | `env` and `cwd` are documented for local servers; no `${PWD}` substitution and no `roots` are documented; the live probe (062 test 16) has not been run. |
 
 ### 4.1 Canonical role colours
 

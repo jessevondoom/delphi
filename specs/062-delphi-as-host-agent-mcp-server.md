@@ -5,7 +5,7 @@ author: architect
 timestamp: 2026-10-31T00:00:00Z
 status: approved   # §6.4 (2026-11-16) is an amendment written from the operator's words of that day and takes effect when the operator merges its pull request; by the operator, 2026-10-31 ("approve the spec if it was built on the rules you showed"): D-1..D-5 ratified; D-6..D-9 follow the architect's recommendations; Q-1..Q-5 stay open and each blocks only the slice named in §12. The text as written is approved when this pull request merges.
 approved_by: operator (2026-10-31)
-amendments: "2026-10-31, approved by the operator ('approve the spec changes as needed'): `builder` servable (D-6, §4.3, invariant 8); `route` moves from S2 to S3 (§11); 2026-11-01, asked for by the operator ('i'd like to work around this issue in the code ... since it's visible i'd rather it just work'): a host-raised span may launch in the Claude CLI harness (§6.3); 2026-11-07, approved by the operator ('approve the items in 3', after a Council review of Anthropic's context-engineering posts): search results say what they left out, and a `detail` choice (S12, §11); 2026-11-21, from the operator's words on the Stage 0 defects ('fix them all in the order you see fit'): a host's Council seats run read-only from their first turn and the host mark is keyed by mission (§7.4); 2026-11-21, the operator ('follow your recommendations'): a read-only span has no durable side effects and sends no cards to the operator (§6.3); 2026-12-16, PROPOSED, not approved (drafted by the `architect`; operator decisions D1, D2 and D4 recorded in his words): the MCP server resolves its project from the operator's word first, then from where it was launched, then from the host's roots (§3.3.1, §11 S13a and S13b, §17)"
+amendments: "2026-10-31, approved by the operator ('approve the spec changes as needed'): `builder` servable (D-6, §4.3, invariant 8); `route` moves from S2 to S3 (§11); 2026-11-01, asked for by the operator ('i'd like to work around this issue in the code ... since it's visible i'd rather it just work'): a host-raised span may launch in the Claude CLI harness (§6.3); 2026-11-07, approved by the operator ('approve the items in 3', after a Council review of Anthropic's context-engineering posts): search results say what they left out, and a `detail` choice (S12, §11); 2026-11-21, from the operator's words on the Stage 0 defects ('fix them all in the order you see fit'): a host's Council seats run read-only from their first turn and the host mark is keyed by mission (§7.4); 2026-11-21, the operator ('follow your recommendations'): a read-only span has no durable side effects and sends no cards to the operator (§6.3); 2026-12-16, PROPOSED, not approved (drafted by the `architect`; operator decisions D1, D2 and D4 recorded in his words): the MCP server resolves its project from the operator's word first, then from where it was launched, then from the host's roots (§3.3.1, §11 S13a and S13b, §17); 2026-12-17, DRAFT, not approved (architect): 062-A4, S13a part 2 roots mechanics, the 064 §5 item 3 text change, and the Copilot `.mcp.json` decision (§3.3.2)"
 governed_by: "GOVERNANCE.md"
 review_rubric: "REVIEW.md"
 source_type: internal_generated
@@ -495,6 +495,50 @@ D1, D2 and D4 rest on the operator's own words of 2026-12-16. No `approved_by` i
 - **Specs:** 062 §3.3.1, §11, §12 (Q-6a, Q-7a, Q-8a, Q-9a) and §17, and the front matter's `amendments:` and the banner line; 074 §10 and 148 §3 and §4 (one cross-reference line each); 136 §3.6 (the project section); 138a §2.1 (the `pin` grant); 146 §5 (the row above).
   - `specs/138a` line 72 (the note) and line 81 (the one-sentence `pin` exception). Those are the only 138a passages changed. They merge at the operator's terminal under 094.
   - `specs/064` §5 item 3 (the launch-first order only)
+
+### 3.3.2 Amendment 062-A4 (DRAFT, not approved, 2026-12-17): what S13a part 2 builds
+
+This amendment details Rule 1 source 6 of §3.3.1 (the client's MCP `roots`) for S13a part 2. It takes effect only when the operator approves it. No `approved_by` is written.
+
+**R-1. When roots are asked.** The server sends `roots/list` only if all of the following hold:
+
+- the client declared `capabilities.roots`;
+- no pointer or named source won or was refused. A refused named source leaves the session home-only, with no roots;
+- the launch folder gave no project;
+- the launch folder is not held. If it is held, every root would be refused `launch_held` anyway, so the server sends none.
+
+**R-2. When it is sent.** The server sends the request at once after `notifications/initialized`, not at the first tool call. The 2 s clock starts when the request is sent. A call that needs no project never waits.
+
+**R-3. A late answer.** An answer that arrives after 2 s applies at the next tool-call boundary. It never applies to a call that has already returned. Only one `roots/list` request is outstanding at a time. If a `notifications/roots/list_changed` arrives while one is outstanding, the server sends one more request after the answer arrives.
+
+**R-4. No usable answer.** No answer, an error reply and a malformed reply all count as "no roots". The roots source then shows reason `skipped`, and the session gets the home layer with a diagnostic. No new reason code is added.
+
+**R-5. Ids and the read loop.**
+
+- The server's request ids are strings of the form `"delphi-roots-<n>"`.
+- A response carrying an id the server issued goes to the roots handler. Any other response is ignored, with a note on stderr.
+- The server never drops a client message, and it dispatches requests in the order they arrive.
+- The server keeps reading stdin while a call waits.
+
+**R-6. Limits.**
+
+- A root URI longer than 4,096 bytes is refused for that root only.
+- A reply with more than 256 roots is treated as no answer (R-4).
+- Each root is checked by `admit`. If two or more different admitted projects result, the result is `ambiguous`. The same project named twice is not ambiguous.
+
+**R-7. Switching on `list_changed`.** Until S13a part 5 lands, `notifications/roots/list_changed` may only move a session out of the home layer. It never moves a session from project A to project B. Test 7 moves to part 5.
+
+**R-8. The `session_brief` line.** `session_brief` shows one line built from the resolution record: `project source: <source> (shadowed: <source> <code>, …)`.
+
+- The line never shows a path.
+- It shows no project name when the project is private or foreign.
+- The generation and pointer fields join the line in parts 3 to 5 and in S13b.
+
+**R-9. Copilot `.mcp.json`: no change in part 2.** No documentation shows `${PWD}` substitution. A literal `${PWD}` would be a refused named source, which blocks both the launch folder and roots: a capability loss. If the live check (test 16) shows that Copilot sends no roots, the pointer is the fix, per the host table.
+
+**Part 2 tests:** 1 (roots part), 2, 3, 5, 6, 15 (roots part) and 28 (roots part). Test 7 moves to part 5. Test 16 stays manual.
+
+**Simpler alternative considered:** drop the 2 s wait and always serve the home layer until roots answer. Rejected: the first call would fail where it could succeed.
 
 ### 3.4 The toggle
 
