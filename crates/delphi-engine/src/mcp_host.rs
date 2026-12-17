@@ -1442,12 +1442,14 @@ impl Server {
             .and_then(|p| Some((ar::registry(p.workspace()), ra::role_rows(p).ok()?)))
             .map(|(reg, rows)| {
                 let mut r = ra::route(&reg.entries, &rows, &ar::Query { text: &text, domain: None, role: None, limit: 10 }, threshold, None);
+                // Only the ranking is capped: the trigger, and with it the duty precedence, read the full task, as the hook does.
+                r.trigger = ra::trigger_of(task);
                 let resolver = packs.as_ref().map(|p| p.theme_resolver());
                 // The duty eligibility (markup, negation) and the named roles read the full task; only the ranking is capped.
                 ra::name_roles(&mut r, &rows, &ra::named_in(task, &rows, resolver.as_ref()), task, None);
                 r
             })
-            .unwrap_or(ra::Routed { status: "no_specialist", trigger: ra::trigger_of(&text), threshold, candidates: vec![], fallback: None });
+            .unwrap_or(ra::Routed { status: "no_specialist", trigger: ra::trigger_of(task), threshold, candidates: vec![], fallback: None });
         let (seats, alone) = b::roster(&routed, &roles);
         let (escalation, rationale) = b::level(kind, routed.trigger, ambiguity, blast_radius);
 
@@ -2962,6 +2964,10 @@ mod tests {
         let with_negation = format!("{plain}Do not summarize it.");
         assert!(roster(&mut s, &plain).contains("writer"), "a plain long task is still a prose task");
         assert!(!roster(&mut s, &with_negation).contains("writer"), "a negation past the cap forbids the duty");
+        // Round 10: the trigger reads the full task too, so a `panel` trigger past the cap (`review the diff`) beats the duty, as in the hook.
+        let late_trigger = format!("{plain}Review the diff.");
+        assert_eq!(crate::route_any::trigger_of(&late_trigger), "panel");
+        assert!(!roster(&mut s, &late_trigger).contains("writer"), "a trigger past the cap takes precedence over the duty");
         let r: Value = serde_json::from_str(&text_of(&call_tool(&mut s, "route", json!({"task": "Odysseus: Summarize the draft"})))).unwrap();
         let top = &r["candidates"][0];
         assert!(top["role"] == "strategist" && top["named"] == true && top.get("duty_default").is_none(), "{r}");

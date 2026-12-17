@@ -608,8 +608,10 @@ pub fn named_lines(ws_dir: &Path, text: &str, host: &str) -> Vec<String> {
     let Some(packs) = packs_of(ws_dir) else { return vec![] };
     let Ok(roles) = packs.roles() else { return vec![] };
     let resolver = packs.theme_resolver();
-    // A role named by its themed display name (`Odysseus: …`) wins over the duty default, as in `route`.
-    if duty.is_some() && !crate::named_role::named(text, &crate::named_role::names(&every, Some(&resolver))).is_empty() {
+    // A role named by its id or themed display name wins over the duty default, as in `route`: the roster is the loaded workspace's,
+    // local roles included, not the built-in list.
+    let roster: Vec<&str> = roles.iter().map(|r| r.id.as_str()).collect();
+    if duty.is_some() && !crate::named_role::named(text, &crate::named_role::names(&roster, Some(&resolver))).is_empty() {
         return vec![];
     }
     let mentioned: Vec<String> = mentions(text).iter().map(|w| resolver.resolve(w)).collect();
@@ -1837,6 +1839,28 @@ mod tests {
         let o = named_lines(&dir, "Odysseus: Summarize the draft", "claude-code");
         assert!(o.iter().all(|l| !l.contains("(role writer)")), "{o:?}");
         assert!(named_lines(&dir, "Audit the scriptwriter's expenses", "claude-code").is_empty());
+    }
+
+    /// Round 10 of the read of #1280: a role of this workspace's own roster, a local role included, named by its name wins over the duty
+    /// default in the hook, as in `route`.
+    #[test]
+    fn a_local_role_named_in_the_prompt_wins_over_the_duty_default() {
+        let (_t, dir) = ws();
+        let text = repo_file("agents/scout/AGENT.md").replace("scout", "compliance");
+        let logical = "agents/compliance/AGENT.md";
+        let p = dir.join("local/ratified").join(logical);
+        std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+        std::fs::write(&p, &text).unwrap();
+        let lock = dir.join("local/ratified.lock");
+        let mut l = delphi_core::lock::read(&lock).unwrap();
+        l.files.insert(logical.into(), crate::workspace::hash(text.as_bytes()));
+        delphi_core::lock::write(&lock, &l).unwrap();
+        let packs = packs_of(&dir).unwrap();
+        assert!(packs.roles().unwrap().iter().any(|r| r.id == "compliance"), "the local role is on the roster");
+        let w = named_lines(&dir, "Summarize the draft", "claude-code");
+        assert!(w.len() == 1 && w[0].contains("(role writer)"), "{w:?}");
+        let o = named_lines(&dir, "Compliance: Summarize the draft", "claude-code");
+        assert!(o.iter().all(|l| !l.contains("(role writer)")), "{o:?}");
     }
 
     /// §2 budgets (400 ms for the brief, 150 ms for a prompt with a mention) are for a warm disk; a debug build under a loaded
