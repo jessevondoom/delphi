@@ -1766,7 +1766,9 @@ the findings object is delivered to the triage span only; the trusted planner's 
 
 **Unchanged:** E3-1 to E3-5 except E3-1 item 3(a) and item 5's connector bullet, and E3-3 item 5; E3-6 except item 6's third bullet and the added item 8 test; §24.15 (E4), including item 18.
 
-### 24.17 Erratum 058-A12-E3, Part 2a (DRAFT — not in force): a Claude version that shows connector identity only at launch (2026-12-17)
+### 24.17 Erratum 058-A12-E3, Part 2a (APPROVED): a Claude version that shows connector identity only at launch (2026-12-17)
+
+**Status: approved** by the operator on 2026-12-17 (PR #1284, at `969637c6`), in their words: "1283 and 1284 are approved." and "merge 1284, 1283, 1281, and 1280". It was recorded by the orchestrator in the host session that holds the operator's turn (`specs/135` §20.3) after the cross-family `red-team` read (gpt-6.2-sol) cleared it in round 3. Where §24.16 item 6 differs from this section, this section governs.
 
 *(Drafted under the operator's standing words of 2026-12-16, "choose the lower friction / higher capability options for any outstanding choices", from the review of #1277.)* §24.16 item 6 allows exact-name binding only for "a Claude carrier/version known at evaluation not to expose trusted account or connector-instance metadata, such as CLI 2.1.348". Claude CLI 2.1.351 exposes a connector-instance identifier (`config.id`) in its `mcp_status` report. Its tool-call events carry no identity metadata. Under item 6 as written, 2.1.351 is in identity mode and every account-connector call is refused for missing call-time metadata. `main` allows or cards those calls, so that reading withholds every account connector on the current CLI.
 

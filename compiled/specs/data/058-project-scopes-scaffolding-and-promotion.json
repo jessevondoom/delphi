@@ -414,13 +414,13 @@
       "level": 3,
       "line": 1769,
       "number": "24.17",
-      "title": "Erratum 058-A12-E3, Part 2a (DRAFT — not in force): a Claude version that shows connector identity only at launch (2026-12-17)"
+      "title": "Erratum 058-A12-E3, Part 2a (APPROVED): a Claude version that shows connector identity only at launch (2026-12-17)"
     }
   ],
   "schema_version": 1,
   "source": {
     "path": "specs/058-project-scopes-scaffolding-and-promotion.md",
-    "sha256": "acfe28218f9c4562f7acffb26aba5e52d0269a2991cbac96de4e315f0fad479b"
+    "sha256": "ee3f49e2ea1e4879c74158ddda1ac453788fe3d332d2e2616e085ff8c5e1bd88"
   },
   "source_status_at_hash": {
     "line": {
@@ -433,7 +433,7 @@
       },
       "text": "status: approved   # approved and ratified by the operator on 2026-10-30; this spec is the explicit authorization to amend the project-clean rule in 006"
     },
-    "sha256": "acfe28218f9c4562f7acffb26aba5e52d0269a2991cbac96de4e315f0fad479b",
+    "sha256": "ee3f49e2ea1e4879c74158ddda1ac453788fe3d332d2e2616e085ff8c5e1bd88",
     "word": "approved"
   },
   "spec": {
