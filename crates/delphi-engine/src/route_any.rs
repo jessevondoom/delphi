@@ -843,7 +843,7 @@ mod tests {
             assert_eq!(duty_role(t).as_deref(), Some("architect"), "{t}");
         }
         // The `spec_commit` row is inert until D4 flips the constant (§12.5 gate): none of its phrases promotes `builder`.
-        assert!(!SPEC_COMMIT_ENABLED);
+        const { assert!(!SPEC_COMMIT_ENABLED) };
         for t in ["paste spec text", "commit this spec", "land the spec", "paste architect text into specs, compile, lint, draft PR"] {
             assert_eq!(duty_of(t), None, "{t}");
             assert_eq!(duty_role(t), None, "{t}");
