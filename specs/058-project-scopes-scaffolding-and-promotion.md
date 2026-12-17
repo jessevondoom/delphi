@@ -1700,7 +1700,7 @@ the findings object is delivered to the triage span only; the trusted planner's 
 
 **E4 total: 52 to 74 h** (the same as v6 within 0 to 1 h), plus 145 amendments 1 to 2 h, 106-A5 4 to 5 h, 001 follow-through 1 to 2 h. **Order (v7):** the parity gate (S2) first; E4-S7 after E3-1, E3-3, E3-6 and the protected ledger; E4-S10 after E4-S7; no raising decision ships before E4-S11 and E4-S12. Where a v7 row, AC or test differs from an earlier one, v7 governs.
 
-### 24.16 Erratum 058-A12-E3, Part 2 (DRAFT): the operator's choices on the held blocks G-2, G-4, OD-E3-5 and G-8; the E4 item 18 erratum declined (2026-12-16)
+### 24.16 Erratum 058-A12-E3, Part 2 (DRAFT): the operator's choices on the held blocks G-2, G-4, OD-E3-5 and G-8; E3-1 item 3(a) fitted to the code; the E4 item 18 erratum declined (2026-12-16)
 
 **Status: draft, not approved.** Written from the operator's answers of 2026-12-16, verbatim: "1. yes sounds reasonable but will it lower quality of output? 2. keep the terminal yes. 3. yes. 4. yes. 5. keep the terminal." The answers map, in order, to G-2, G-4, OD-E3-5, G-8 and the proposed E4 item 18 erratum. Merging this text as DRAFT does not activate it or either companion block. Activation requires the operator's recorded approval of the exact amendment and companion texts and merge of that ratification. Until then, the approved provisions in 058, 126 and 143 govern unchanged. After activation, only the provisions explicitly named here are superseded; §24.15, including E4 item 18, remains unchanged. File-level `approved` metadata does not ratify a draft section.
 
@@ -1743,9 +1743,33 @@ the findings object is delivered to the triage span only; the trusted planner's 
 
 5. **E4 item 18 erratum: declined (the operator, 2026-12-16: "keep the terminal").** E4 item 18 stays as approved.
 
+6. **E3-1 item 3(a) fitted to the code (E3-1 item 8), and connectors named by tool.** *(Drafted under the operator's standing words of 2026-12-16, "choose the lower friction / higher capability options for any outstanding choices", from the builder's grant audit on #1277.)* The approved closed list would card a reading child after a below-threshold read for grants that `main` lets it hold. That contradicts E3-1 item 1's criterion, spec 145 AC-2 and AC-5, and AC-A12-5. This item fits the list to the criterion.
+   - **Replaces** E3-1 item 3(a) with:
+     - (a) **no launch card**: every grant in the plan is one that `main` lets a span at the plan's start tier hold, and each keeps `main`'s own per-call gate unchanged:
+       - Delphi's read, capture and note tools: the role's MCP table and the engine's built-in read tools. Also taint-marked local notes and drafts under the role's manifest globs, which never overlap the governed globs of spec 126 amendment A2 rule 7;
+       - grants that `main` gates per call: outbound and network tools, write tools under their own classification, `propose_admin_action`, the shell scopes and `run_command`. Each call still meets `main`'s card or refusal, at the same colour; the launch adds none;
+       - grants that `main` admits without a card: the host-filtered `search_web` and `read_url_content` of the Agy carrier, the inert staging of `request_test_authorization`, and `auto_approve:delegate`. These are unchanged;
+       - for the `architect` only, `propose_spec`, as item 4 narrows it.
+     - Grants that `main` withholds at the plan's ceiling are left out of the plan, not carded. Examples are `record_change`, `raise_decision` and `request_research` at L1 or lower.
+   - **A launch card (item 3(c))** is needed only for a grant outside the role's ratified manifest snapshot, or for a grant that `main` refuses at that ceiling but the plan still includes.
+   - **The criterion of item 1 is unchanged.** Nothing a tainted span may already do on `main` needs a new card. Nothing it may not do becomes possible.
+   - **Plan binding is unchanged** (items 2 and 5): the plan hash, the launch from the plan as evaluated, and the refusal of a grant registered late.
+   - **Connectors** (this replaces item 5's fourth bullet for the `claude` carrier):
+     - The plan names each connector by its exact tool name.
+     - The `claude` CLI (2.1.348) cannot bind Claude account (`claudeai`) connectors by identity under a strict MCP configuration. So where the plan names one, the span's strict configuration stays off, as on `main`.
+     - The call-time hook refuses any `mcp__claude_ai_*` call that the plan does not name. For a named connector it keeps `main`'s `connector_reads` rule and `harness_connector` card rule.
+     - Where the plan names no account connector, the strict configuration is on.
+     - **Stated limit:** the schemas of unnamed account connectors are still loaded into the model's context. They cannot be called.
+   - **Tests:**
+     - Spec 145 AC-2 and AC-5 and AC-A12-5 hold as written: a reading child dispatched after a below-threshold read starts without a launch card.
+     - The child's first web call meets `main`'s card at `main`'s colour.
+     - A call to an unnamed account connector is refused by name.
+     - For every shipped role and carrier, a per-role comparison shows that a tainted dispatch's grants and per-call gates equal `main`'s.
+
 **Slices (estimate):**
 - E3-S2 gains 1 to 2 h for item 3's origin propagation (5 to 7 h becomes 6 to 9 h).
 - E3-S4 gains about 1 h for item 1's withholding and its tests.
 - 126 A2-S4 gains 3 to 5 h for publication verification (the three routes, the pre-check and the read-back).
+- E3-S1 (#1277) gains about 2 h for item 6's list and the connector hook.
 
-**Unchanged:** E3-1 to E3-5 except E3-3 item 5; E3-6 except item 6's third bullet and the added item 8 test; §24.15 (E4), including item 18.
+**Unchanged:** E3-1 to E3-5 except E3-1 item 3(a) and item 5's connector bullet, and E3-3 item 5; E3-6 except item 6's third bullet and the added item 8 test; §24.15 (E4), including item 18.

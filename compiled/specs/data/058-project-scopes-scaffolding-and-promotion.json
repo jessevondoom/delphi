@@ -408,13 +408,13 @@
       "level": 3,
       "line": 1703,
       "number": "24.16",
-      "title": "Erratum 058-A12-E3, Part 2 (DRAFT): the operator's choices on the held blocks G-2, G-4, OD-E3-5 and G-8; the E4 item 18 erratum declined (2026-12-16)"
+      "title": "Erratum 058-A12-E3, Part 2 (DRAFT): the operator's choices on the held blocks G-2, G-4, OD-E3-5 and G-8; E3-1 item 3(a) fitted to the code; the E4 item 18 erratum declined (2026-12-16)"
     }
   ],
   "schema_version": 1,
   "source": {
     "path": "specs/058-project-scopes-scaffolding-and-promotion.md",
-    "sha256": "d73a4b1e849694e92b8bba06f6f8b1e9f2508aa2a8eb49822c351b50dc9bf94f"
+    "sha256": "4d40ffe64c867010e87b82911a2bff48e11820c2f6730a4ede22318a1d88675a"
   },
   "source_status_at_hash": {
     "line": {
@@ -427,7 +427,7 @@
       },
       "text": "status: approved   # approved and ratified by the operator on 2026-10-30; this spec is the explicit authorization to amend the project-clean rule in 006"
     },
-    "sha256": "d73a4b1e849694e92b8bba06f6f8b1e9f2508aa2a8eb49822c351b50dc9bf94f",
+    "sha256": "4d40ffe64c867010e87b82911a2bff48e11820c2f6730a4ede22318a1d88675a",
     "word": "approved"
   },
   "spec": {
