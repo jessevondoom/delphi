@@ -1718,6 +1718,10 @@ fn matcher_reaches(m: &str, all: &[&str]) -> bool {
     if m.trim().is_empty() || m.trim() == "*" {
         return true;
     }
+    // Only `[A-Za-z0-9_]` names joined by `|` is the form Claude reads as an exact list: that reading alone applies.
+    if m.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '|') {
+        return m.split('|').any(|alt| all.contains(&alt));
+    }
     let name_char = |c: char| c.is_ascii_alphanumeric() || c == '_' || c == '-';
     // A string readable both as an exact list and as a regex (any list of plain names, hyphenated or not) reaches if either reading does.
     let list_reading = m.chars().all(|c| name_char(c) || c == '|' || c == ',' || c.is_whitespace());
@@ -2800,8 +2804,15 @@ echo '{"type":"result","subtype":"success","result":"fin","usage":{"input_tokens
         // Claude's grammar: comma lists with whitespace are exact names, and a JS-only class (`&&`) is outside the proven subset.
         assert!(other_pretooluse(Some(&hook("Bash, mcp__claude_ai_Slack__slack_search")), &mine, &slack), "a comma list naming the tool");
         assert!(!other_pretooluse(Some(&hook("Bash, Edit")), &mine, &slack), "a comma list not naming it");
-        // Ambiguous strings reach if either reading does: as a regex `mcp__claude` is a substring of the planned name.
-        assert!(other_pretooluse(Some(&hook("mcp__claude")), &mine, &slack), "an exact-looking prefix reaches as a regex");
+        // A plain `[A-Za-z0-9_]` name list is exact only; any other character keeps the either-reading union.
+        assert!(!other_pretooluse(Some(&hook("mcp__claude")), &mine, &slack), "a plain name is an exact read, not a prefix");
+        assert!(!other_pretooluse(Some(&hook("Read")), &mine, &slack), "Read is exact and is not ReadMcpResourceTool");
+        assert!(!other_pretooluse(Some(&hook("Read|Write")), &mine, &slack), "an exact list of other tools");
+        assert!(other_pretooluse(Some(&hook("ReadMcpResourceTool")), &mine, &slack), "an exact resource tool reaches");
+        assert!(other_pretooluse(Some(&hook("mcp__claude-|mcp__claude")), &mine, &slack), "a hyphenated matcher takes the union: its regex reading reaches");
+        assert!(other_pretooluse(Some(&hook("mcp__claude_ai_Slack__slack_search,")), &mine, &slack), "a non-plain list keeps the union");
+        assert!(!other_pretooluse(Some(&hook("Read-")), &mine, &slack), "a hyphenated `Read-` takes the union and matches no name");
+        assert!(!other_pretooluse(Some(&hook("Read ")), &mine, &slack), "a spaced `Read ` is trimmed to `Read` and matches no name");
         assert!(!other_pretooluse(Some(&hook("Bash|mcp__claude-ai")), &mine, &slack), "a hyphenated alternative not a substring is disjoint");
         assert!(other_pretooluse(Some(&hook("mcp__claude_ai_Slack-x|ai_Slack")), &mine, &slack), "a hyphenated matcher whose regex reading reaches");
         assert!(other_pretooluse(Some(&hook("Bash, x|mcp__claude")), &mine, &slack), "a comma form with a regex-reading alternative");
