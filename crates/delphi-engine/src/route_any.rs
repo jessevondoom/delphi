@@ -155,26 +155,7 @@ const POLITE_PREFIXES: &[&[&str]] = &[&["please"], &["can", "you"], &["could", "
 const NEGATIONS: &[&str] = &["don't", "dont", "never", "no", "not", "without", "skip", "avoid", "yet", "later"];
 const AUDIT_SECURITY: &[&str] = &["security", "secure", "vulnerab", "exploit", "attack", "threat"];
 
-/// Whether the `'` at `i` is an apostrophe rather than a quotation mark: between a letter or digit and a letter (`don't`,
-/// `reviewer's`), after a plural `s` and before a word (`the reviewers' notes`), or before a digit (`'90s`).
-fn is_apostrophe(c: &[char], i: usize) -> bool {
-    let prev = i.checked_sub(1).map(|p| c[p]);
-    let next = c.get(i + 1).copied();
-    if next.is_some_and(|n| n.is_ascii_digit()) {
-        return true;
-    }
-    if prev.is_some_and(|p| p.is_alphanumeric()) && next.is_some_and(|n| n.is_alphabetic()) {
-        return true;
-    }
-    if prev == Some('s') {
-        let rest = &c[i + 1..];
-        let blanks = rest.iter().take_while(|x| **x == ' ' || **x == '\t').count();
-        return blanks > 0 && rest.get(blanks).is_some_and(|x| x.is_alphanumeric());
-    }
-    false
-}
-
-/// A fenced block whose opening line starts at `i`: the index just past its closing line, if it has one. `(end, next)` are equal.
+/// A fenced block whose opening line starts at `i`: the index just past its closing line, or the end of the text when it has none.
 fn fence_at(c: &[char], i: usize) -> Option<(usize, usize)> {
     if i > 0 && c[i - 1] != '\n' {
         return None;
@@ -186,9 +167,13 @@ fn fence_at(c: &[char], i: usize) -> Option<(usize, usize)> {
         (sp <= 3 && n >= 3).then_some((k, n, at + sp + n))
     };
     let (k, n, mut at) = fence_run(i)?;
-    // The rest of the opening line (its info string).
+    // The rest of the opening line (its info string); a backtick fence's may hold no backtick, else it is inline code.
+    let info_from = at;
     while at < c.len() && c[at] != '\n' {
         at += 1;
+    }
+    if k == '`' && c[info_from..at].contains(&'`') {
+        return None;
     }
     while at < c.len() {
         let line = at + 1;
@@ -201,12 +186,32 @@ fn fence_at(c: &[char], i: usize) -> Option<(usize, usize)> {
         }
         at = c[line.min(c.len())..].iter().position(|x| *x == '\n').map_or(c.len(), |p| line + p);
     }
-    None
+    // No valid closer: the block runs to the end of the text, so nothing in it can route (fail closed).
+    Some((c.len(), c.len()))
+}
+
+/// Where the single-quoted span opened at `i` ends: the last candidate closer (a `'` directly after a non-space) before the next
+/// opener (a `'` after a blank) or the end of the text; with none, the end of the text. Fail closed: an apostrophe inside a quote
+/// never ends it early. Returns the index of the last character the span covers.
+fn single_quote_end(c: &[char], i: usize) -> usize {
+    let mut last = None;
+    for j in i + 1..c.len() {
+        if c[j] != '\'' {
+            continue;
+        }
+        if !c[j - 1].is_whitespace() {
+            last = Some(j);
+        } else {
+            break;
+        }
+    }
+    last.unwrap_or(c.len() - 1)
 }
 
 /// Step 1 of the action matcher (§12.5 item 2b): lower-case, and blank out what is in backticks, code fences (``` or ~~~), or
-/// matching quotation marks (double, curly, or single). A single quote opens a span only at the start of a word and closes only at
-/// the end of one, so an apostrophe (`don't`, `architect's`) is never a quote. An opening mark with no closing one blanks nothing.
+/// matching quotation marks (double, curly, or single). A single quote opens only at the start of a word and closes at the last `'`
+/// before the next opener (a `'` after a blank), so an apostrophe with no opener before it (`don't`, `the reviewers' notes`) is
+/// untouched. An unclosed span or fence blanks to the end of the text: promoting nothing is the safe direction.
 fn blank_quoted(task: &str) -> String {
     let lower = task.to_lowercase().replace(['\u{2019}', '\u{2018}'], "'");
     let c: Vec<char> = lower.chars().collect();
@@ -228,11 +233,14 @@ fn blank_quoted(task: &str) -> String {
             }
             '"' => Some((1, vec!['"'])),
             '\u{201c}' => Some((1, vec!['\u{201d}'])),
-            '\'' if !is_apostrophe(&c, i) && (i == 0 || c[i - 1].is_whitespace() || "([{,:;".contains(c[i - 1])) => Some((1, vec!['\''])),
+            '\'' if !c.get(i + 1).is_some_and(|n| n.is_ascii_digit()) && (i == 0 || c[i - 1].is_whitespace() || "([{,:;".contains(c[i - 1])) => Some((1, vec!['\''])),
             _ => None,
         };
         let close = opener.as_ref().and_then(|(n, closer)| {
-            (i + n..c.len()).find(|&j| c[j..].starts_with(closer) && (closer[0] != '\'' || !is_apostrophe(&c, j)))
+            if closer[0] == '\'' {
+                return Some(single_quote_end(&c, i));
+            }
+            (i + n..c.len()).find(|&j| c[j..].starts_with(closer))
         });
         match (opener, close) {
             (Some((_, closer)), Some(j)) => {
@@ -1063,6 +1071,31 @@ mod tests {
         assert_eq!(duty_role("Write a summary email to the maintainers"), None);
         assert_eq!(duty_of("write a summary of the council outcome").map(|(_, r)| r), Some("writer"));
         assert_eq!(duty_of("draft an email to the maintainers").map(|(_, r)| r), Some("messenger"));
+    }
+
+    /// Round 3 of the read of #1280, fail closed: an unclosed fence blanks to the end of the text, and a single quote that holds an
+    /// apostrophe closes at its last closer. Checked at the routing level (`name_roles`), not only in the scanner.
+    #[test]
+    fn unclosed_fences_and_quotes_with_apostrophes_fail_closed() {
+        let inert = [
+            "Explain this code:\n~~~\nsummarize this",
+            "Explain this code:\n```\nsummarize this",
+            "Explain this code:\n````\n```\nsummarize this\n```",
+            "Explain the example 'Read the note; then summarize the notes' and say why it works",
+            "Explain the example ‘Read the reviewers’ note; then summarize the notes’ and say why it works",
+            "Explain this: 'summarize the notes",
+        ];
+        for t in inert {
+            assert_eq!(duty_of(t), None, "{t:?}");
+            let r = go(t, None);
+            assert!(r.candidates.iter().all(|c| c.duty_default.is_none() && !c.research), "{t:?}: {:?}", r.candidates[0]);
+            assert_eq!(duty_role(t), None, "{t:?}");
+        }
+        // An apostrophe with no opener before it stays untouched, and a closed fence frees the text after it.
+        assert_eq!(duty_role("Summarize the reviewers' notes").as_deref(), Some("writer"));
+        assert_eq!(duty_role("Summarize the reviewers’ notes").as_deref(), Some("writer"));
+        assert_eq!(duty_role("Explain:\n~~~\nx\n~~~\nsummarize this").as_deref(), Some("writer"));
+        assert_eq!(duty_role("'Read the note' then summarize it").as_deref(), Some("writer"));
     }
 
     /// A4-AC11 (D1 part): the shipped manifests, the table on, the full matcher.

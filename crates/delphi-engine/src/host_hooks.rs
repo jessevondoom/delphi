@@ -1813,6 +1813,23 @@ mod tests {
         assert!(f.len() == 1 && f[0].contains("(role validator)"), "{f:?}");
     }
 
+    /// Round 3 of the read of #1280: the hook fails closed with `name_roles`: an unclosed fence or a quote holding an apostrophe gives no
+    /// line, while a bare apostrophe still gets the writer.
+    #[test]
+    fn the_hook_fails_closed_on_unclosed_fences_and_quotes_with_apostrophes() {
+        let (_t, dir) = ws();
+        for t in [
+            "Explain this code:\n~~~\nsummarize this",
+            "Explain this code:\n```\nsummarize this",
+            "Explain the example 'Read the note; then summarize the notes' and say why it works",
+            "Explain the example ‘Read the reviewers’ note; then summarize the notes’ and say why it works",
+        ] {
+            assert!(named_lines(&dir, t, "claude-code").is_empty(), "{t:?}");
+        }
+        let w = named_lines(&dir, "Summarize the reviewers' notes", "claude-code");
+        assert!(w.len() == 1 && w[0].contains("(role writer)"), "{w:?}");
+    }
+
     /// §2 budgets (400 ms for the brief, 150 ms for a prompt with a mention) are for a warm disk; a debug build under a loaded
     /// test run is slower, so this asserts only the hard 2 s deadline and prints what it measured (`--nocapture`).
     #[test]
