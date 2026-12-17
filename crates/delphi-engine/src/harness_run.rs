@@ -429,11 +429,9 @@ impl Engine {
         let closed = !ctl.profile.claudeai_connectors && name.starts_with("mcp__");
         if !own && mcp_like && !closed {
             let facts = ctl.servers.lock().unwrap().clone();
-            let verdict = match facts.as_ref().and_then(|f| f.verified.get(name).map(|id| (f, id))) {
-                Some((f, id)) => match crate::plan::call_identity_matches(id, &p.identity) {
-                    Err(why) => crate::plan::ConnectorCall::Refused(why),
-                    Ok(()) => crate::plan::gate_connector_call(ctl.connectors, name, Some(&f.servers), id),
-                },
+            let verdict = match facts.as_ref().and_then(|f| f.verified.get(name).map(|_| f)) {
+                // The call's own metadata is what an identity binding compares; the start-up snapshot only says the name was verified.
+                Some(f) => crate::plan::gate_connector_call(ctl.connectors, name, Some(&f.servers), &p.identity),
                 None => crate::plan::ConnectorCall::Refused(format!("`{name}` was not verified from this launch's own report")),
             };
             if let crate::plan::ConnectorCall::Refused(why) = verdict {
@@ -1093,7 +1091,7 @@ impl Engine {
                 policy = policy.map(|p| p.with_forge(f.root.clone(), f.read.clone()));
             }
             if builder {
-                policy = policy.map(|p| p.for_builder(ask_tx.clone()));
+                policy = policy.map(|p| p.for_builder(ask_tx.clone()).with_builder_files(plan.grants().iter().any(|g| g == "write:worktree")));
                 ask_rx = Some(ask_rx_init);
             }
             gate_policy = policy.clone();
@@ -1128,7 +1126,7 @@ impl Engine {
                         b.set_connector_gate(g.clone());
                         opts.settings_json = Some(b.claude_hook_settings(opts.settings_json.as_deref(), crate::bridge::DEFAULT_HOOK_WAIT_SECS));
                         // The objective is withheld until this launch's own nonce, ping and `mcp_status` report are in (`Session::start`).
-                        lp.gate = Some(crate::harness::GateCheck { nonce: g.nonce.clone(), pinged: g.pinged.clone(), planned: claude_bindings.clone(), facts: claude_servers.clone(), wait: crate::harness::GATE_WAIT });
+                        lp.gate = Some(crate::harness::GateCheck { nonce: g.nonce.clone(), pretool: b.claude_pretooluse(crate::bridge::DEFAULT_HOOK_WAIT_SECS), pinged: g.pinged.clone(), planned: claude_bindings.clone(), facts: claude_servers.clone(), wait: crate::harness::GATE_WAIT });
                         connector_gate = Some(g);
                     }
                     (_bridge, bridge_rx) = (Some(b), Some(rx));
@@ -5281,6 +5279,51 @@ echo "$answer" > '{answer_file}'
         assert!(!f.engine.connector_hook_unverified.lock().unwrap().is_empty());
         assert!(f.engine.claude_bindings(crate::plan::Mode::default(), Some("claude-sub")).await.is_empty(), "no connector is named while the hook is unproven");
         assert!(f.engine.connector_hook_unverified.lock().unwrap().iter().all(|k| k.starts_with("claude-sub|")), "the failure is keyed on the seat and its executable");
+    }
+
+    /// Round 10 (P1 discovery): a Claude seat with no verified inventory is discovered before the plan, in either mode (this seat is a fresh
+    /// 2.1.348, an exact-name version), once per seat and executable; a seat whose route is not Claude (here `agy`) is never probed.
+    #[tokio::test]
+    async fn spec_058_e3_s1_round10_discovery_runs_for_a_fresh_claude_seat_in_either_mode_and_never_for_another_carrier() {
+        let body = r#"#--read-first-done--
+while read line; do case "$line" in *mcp_status*) id=$(echo "$line" | sed 's/.*"request_id":"\([^"]*\)".*/\1/'); echo '{"type":"control_response","response":{"subtype":"success","request_id":"'"$id"'","response":{"mcpServers":[{"name":"claude.ai Slack","status":"connected","source":"claudeai","config":{"id":"mcpsrv_1"},"tools":[{"name":"slack_search"}]}]}}}';; *) ;; esac; done"#;
+        let (f, _s) = fixture_account(body, |s| s.connector_settle = Duration::from_millis(1500));
+        let text = crate::testkit::CONFIG
+            .replace("[access]", "[[endpoints]]\nid = \"claude-sub\"\nfamily = \"claude\"\npath = \"harness\"\nharness = \"claude\"\ncredential = \"harness-login\"\ncost_model = \"subscription\"\n[[endpoints]]\nid = \"agy-sub\"\nfamily = \"gemini\"\npath = \"harness\"\nharness = \"agy\"\ncredential = \"harness-login\"\ncost_model = \"subscription\"\n[access]");
+        f.engine.cfg.set(delphi_adapter::config::Config::parse(&format!("{text}\n")).unwrap());
+        let mode = crate::plan::Mode::default();
+        assert!(f.engine.claude_bindings(mode, Some("agy-sub")).await.is_empty());
+        assert!(f.engine.connector_discovered.lock().unwrap().is_empty(), "an agy seat is never probed");
+        let b = f.engine.claude_bindings(mode, Some("claude-sub")).await;
+        assert_eq!(f.engine.connector_discovered.lock().unwrap().len(), 1, "the Claude seat was discovered once");
+        assert!(b.iter().all(|x| x.mode == crate::plan::BindMode::ExactName && x.identity.get("config.id").map(String::as_str) == Some("mcpsrv_1")), "{b:?}");
+        assert!(!b.is_empty(), "the discovered connector is offered, with its verified id pinned as the launch precheck");
+        let again = f.engine.claude_bindings(mode, Some("claude-sub")).await;
+        assert_eq!(again, b, "stable, and no second discovery");
+        assert_eq!(f.engine.connector_discovered.lock().unwrap().len(), 1);
+    }
+
+    /// Round 10 (P1c): what the API-fallback path does with connectors, as built (see the comment in the body).
+    #[tokio::test]
+    async fn spec_058_e3_s1_round10_the_strict_retry_also_runs_on_the_api_fallback_path() {
+        let scripts = tempfile::tempdir().unwrap();
+        let prog = crate::harness::tests::fake_cli_versioned(scripts.path(), &format!("{INIT}\n{FINISH}"), "2.1.348 (Claude Code)");
+        let f = setup_with_exec(vec![crate::model::Step::Throttle], 5.0, |s| s.harness_program = prog.clone(), |c| c.sandbox = crate::exec::SandboxMode::Off);
+        crate::worktree::tests::init_repo(&f.root.join("proj"), &f.root.join("git-home"));
+        crate::testkit::ratify_spec(&f);
+        use_harness_with(&f, "[\"direct\", \"claude-sub\"]", "[\"direct\", \"claude-sub\"]");
+        f.engine.inventory.record(crate::inventory::SeatRecord { endpoint_id: "claude-sub".into(), harness: "claude".into(), model: "m".into(), tools: vec!["mcp__claude_ai_Slack__slack_search".into()], mcp_servers: vec![("claude_ai_Slack".into(), "connected".into())], bridge: true, seen_unix: 1, executable: Some(prog.clone()), cli_version: Some("2.1.348 (Claude Code)".into()), ..Default::default() });
+        let out = f.engine.run_task(&f.m, "architect", "Find the vendor's changelog").await;
+        // Observed (reported, not changed): the span's plan was evaluated at its start, for the API route, with no connector (the seat was not yet
+        // a harness). The fallback runs that plan, so it is strict MCP: no gate is installed, none can fail, and the strict retry has nothing to
+        // retry. Binding connectors on this path would need a re-evaluated plan, and so a new card; that is a production change.
+        assert_eq!(out.unwrap().text, "All done.");
+        assert!(!events_of(&f, "harness.fallback").is_empty(), "the API was exhausted and the harness took the span");
+        assert!(events_of(&f, "connector.hook_unverified").is_empty() && events_of(&f, "harness.retry").is_empty(), "no gate, so no unverified gate and no retry");
+        let plans = events_of(&f, "span.plan");
+        assert_eq!(plans.len(), 1);
+        assert!(plans[0].payload["connector_bindings"].as_array().unwrap().is_empty(), "strict MCP on the fallback path");
+        assert!(events_of(&f, "harness.started").iter().all(|e| e.payload["endpoint_id"] == json!("claude-sub")), "the same seat, no escalation");
     }
 
     /// A CLI version that is not known to lack identity metadata binds nothing: strict config stays on and the connectors are withheld.

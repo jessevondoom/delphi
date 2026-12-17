@@ -97,11 +97,14 @@ pub struct HookPolicy {
     /// A forge reader (`specs/135` §14.7): the CLI's own read tools on this list may run when every path they name is inside this
     /// directory (`forge_tools::gate`). Anything else of the CLI's own stays denied.
     pub forge: Option<(PathBuf, Vec<String>)>,
+    /// A Builder's file tools are asked of the loop only when the span's plan holds `write:worktree` (§24.16 item 6, the projected set that
+    /// drives the hook); without it they are denied, whatever the carrier could do.
+    pub builder_files: bool,
 }
 
 impl HookPolicy {
     pub fn new(allow_prefixes: Vec<String>, allow_names: Vec<String>) -> HookPolicy {
-        HookPolicy { allow_prefixes, allow_names, tainted: Arc::default(), sources_home: None, ask: None, forge: None }
+        HookPolicy { allow_prefixes, allow_names, tainted: Arc::default(), sources_home: None, ask: None, forge: None, builder_files: true }
     }
 
     /// This policy for a forge reader of `root` with the read tools `read`.
@@ -129,6 +132,12 @@ impl HookPolicy {
             }
         }
         self.decide(tool)
+    }
+
+    /// This policy with a Builder's file tools allowed (`true`) or denied (`false`), as the plan's projected `write:worktree` says.
+    pub fn with_builder_files(mut self, held: bool) -> HookPolicy {
+        self.builder_files = held;
+        self
     }
 
     /// This policy for a Builder, with the channel its asks go to.
@@ -165,6 +174,10 @@ impl HookPolicy {
 
 /// How long the hook waits for the gate when the span is not a Builder: a decision is instant. (The CLI's own limit on the hook is five seconds more.)
 pub const DEFAULT_HOOK_WAIT_SECS: u64 = 10;
+
+/// The matcher of the `PreToolUse` gate entry. It matches every tool name, so every non-Delphi MCP call and the indirect resource tools
+/// (`ListMcpResourcesTool`, `ReadMcpResourceTool`) reach the gate; the hook itself decides which names fall under it.
+pub const PRETOOL_MATCHER: &str = ".*";
 
 /// The Antigravity CLI's names for the CLI tools a `[harness.agy]` profile lists. The profile uses the Claude CLI's names
 /// for the web tools (`WebSearch`, `WebFetch`); an entry that is already an `agy` tool name (lower case, underscores) is
@@ -351,19 +364,30 @@ impl Bridge {
         *self.connector_gate.lock().unwrap() = Some(gate);
     }
 
+    /// The `PreToolUse` entry this bridge's settings carry: its matcher and its exact command. [`Self::claude_hook_settings`] writes it and
+    /// the launch's proof (`pretooluse_in_force`) requires it back, by string equality, in the CLI's effective hooks.
+    pub fn claude_pretooluse(&self, wait_secs: u64) -> (String, String) {
+        let nonce = self.connector_gate.lock().unwrap().as_ref().map(|g| g.nonce.clone()).unwrap_or_default();
+        (PRETOOL_MATCHER.to_string(), format!("DELPHI_HOOK_NONCE={} {}", sh_quote(&nonce), self.claude_hook_base(wait_secs)))
+    }
+
+    fn claude_hook_base(&self, wait_secs: u64) -> String {
+        format!("DELPHI_BRIDGE_SOCKET={} DELPHI_BRIDGE_TOKEN={} DELPHI_HOOK_WAIT={} {} __claude-hook", sh_quote(&self.socket().display().to_string()), sh_quote(&self.token), wait_secs, sh_quote(&self.program.display().to_string()))
+    }
+
     /// The `--settings` JSON that installs the Claude carrier's gate, merged into the operator's own settings (theirs are kept; this
     /// span's `PreToolUse` and `SessionStart` entries are added to any they have). `PreToolUse` fires in every permission mode, so the
     /// gate does not depend on the mode the launch runs in. `SessionStart` runs the same command in `ping` mode: its arrival is the
     /// proof, before any connector call, that the carrier loaded this settings object.
     pub fn claude_hook_settings(&self, existing: Option<&str>, wait_secs: u64) -> String {
         let mut root = existing.and_then(|s| serde_json::from_str::<Value>(s).ok()).filter(Value::is_object).unwrap_or_else(|| json!({}));
-        let base = format!("DELPHI_BRIDGE_SOCKET={} DELPHI_BRIDGE_TOKEN={} DELPHI_HOOK_WAIT={} {} __claude-hook", sh_quote(&self.socket().display().to_string()), sh_quote(&self.token), wait_secs, sh_quote(&self.program.display().to_string()));
+        let base = self.claude_hook_base(wait_secs);
         let timeout = wait_secs.saturating_add(10).max(15);
         if !root["hooks"].is_object() {
             root["hooks"] = json!({});
         }
         let nonce = self.connector_gate.lock().unwrap().as_ref().map(|g| g.nonce.clone()).unwrap_or_default();
-        for (event, matcher, command) in [("PreToolUse", ".*", format!("DELPHI_HOOK_NONCE={} {base}", sh_quote(&nonce))), ("SessionStart", "", format!("DELPHI_HOOK_NONCE={} {base} ping", sh_quote(&nonce)))] {
+        for (event, matcher, command) in [("PreToolUse", PRETOOL_MATCHER, self.claude_pretooluse(wait_secs).1), ("SessionStart", "", format!("DELPHI_HOOK_NONCE={} {base} ping", sh_quote(&nonce)))] {
             let list = &mut root["hooks"][event];
             if !list.is_array() {
                 *list = json!([]);
@@ -498,9 +522,9 @@ impl ConnectorGate {
             None => Err("this launch has not verified its connectors".to_string()),
             Some(f) => match f.verified.get(tool) {
                 None => Err(format!("`{tool}` is not a connector this launch verified")),
-                Some(identity) => match crate::plan::call_identity_matches(identity, presented).map(|()| crate::plan::gate_connector_call(&self.bindings, tool, Some(&f.servers), identity)) {
-                    Err(why) | Ok(crate::plan::ConnectorCall::Refused(why)) => Err(why),
-                    Ok(crate::plan::ConnectorCall::Bound(_)) => Ok(()),
+                Some(_) => match crate::plan::gate_connector_call(&self.bindings, tool, Some(&f.servers), presented) {
+                    crate::plan::ConnectorCall::Refused(why) => Err(why),
+                    crate::plan::ConnectorCall::Bound(_) => Ok(()),
                 },
             },
         };
@@ -614,7 +638,7 @@ async fn handle(shared: &Shared, req: &Value) -> Option<Value> {
                 let call = &req["params"]["toolCall"];
                 let tool = call["name"].as_str().unwrap_or("");
                 let (mut allowed, mut reason) = policy.decide_call(tool, &call["args"]);
-                if let (false, Some(ask), true) = (allowed, &policy.ask, AGY_BUILDER_TOOLS.contains(&tool)) {
+                if let (false, Some(ask), true, true) = (allowed, &policy.ask, AGY_BUILDER_TOOLS.contains(&tool), policy.builder_files) {
                     let (reply, answer) = oneshot::channel();
                     (allowed, reason) = if ask.send(HookAsk { tool: tool.to_string(), args: call["args"].clone(), reply }).await.is_err() {
                         (false, "denied by Delphi: this task has ended".to_string())
@@ -1246,6 +1270,28 @@ mod tests {
         }
     }
 
+    /// Round 10 (P2): an Agy Builder's file tools reach the approval loop only when the plan's projected `write:worktree` is held.
+    #[tokio::test]
+    async fn spec_058_e3_s1_round10_the_builder_hook_enables_file_tools_only_with_the_projected_worktree_write() {
+        for (held, want) in [(true, "allow"), (false, "deny")] {
+            let (ask_tx, mut ask_rx) = mpsc::channel::<HookAsk>(1);
+            let asked = Arc::new(std::sync::atomic::AtomicBool::new(false));
+            let seen = asked.clone();
+            tokio::spawn(async move {
+                while let Some(a) = ask_rx.recv().await {
+                    seen.store(true, std::sync::atomic::Ordering::SeqCst);
+                    let _ = a.reply.send((true, String::new()));
+                }
+            });
+            let policy = HookPolicy::new(vec![AGY_TOOL_PREFIX.into()], vec![]).for_builder(ask_tx).with_builder_files(held);
+            let (b, _calls, _notes) = Bridge::start_gated(defs(), String::new(), Path::new("/x/delphi"), Some(policy)).await.unwrap();
+            let (mut r, mut w) = client(&b, b.token()).await;
+            let resp = ask(&mut r, &mut w, json!({"jsonrpc": "2.0", "id": 1, "method": "delphi/hook", "params": {"toolCall": {"name": "write_file", "args": {"Path": "/w/a.txt"}}}})).await;
+            assert_eq!(resp["result"]["decision"], want, "held={held}: {resp}");
+            assert_eq!(asked.load(std::sync::atomic::Ordering::SeqCst), held, "a plan without write:worktree never reaches the approval loop");
+        }
+    }
+
     #[tokio::test]
     async fn a_bridge_without_a_gate_does_not_answer_the_hook() {
         let (b, _rx) = Bridge::start(defs(), String::new(), Path::new("/x/delphi")).await.unwrap();
@@ -1404,11 +1450,20 @@ mod tests {
         let tool = "mcp__claude_ai_Docs__search";
         let bind = || vec![crate::plan::Binding::with_identity(tool, &[("account", "a1")])];
         b.set_connector_gate(Arc::new(ConnectorGate::new(bind(), facts_of(&[tool], &[("account", "a1")]))));
-        assert_eq!(gate_says(&b, tool).await, "allow");
-        b.set_connector_gate(Arc::new(ConnectorGate::new(bind(), facts_of(&[tool], &[("account", "other")]))));
-        assert_eq!(gate_says(&b, tool).await, "deny", "another identity");
+        let says = |p: Value| {
+            let b = &b;
+            async move {
+                let (mut r, mut w) = client(b, b.token()).await;
+                let v = ask(&mut r, &mut w, json!({"jsonrpc": "2.0", "id": 1, "method": "delphi/connector-gate", "params": {"tool": tool, "identity": p}})).await;
+                v["result"]["decision"].as_str().unwrap_or("none").to_string()
+            }
+        };
+        assert_eq!(says(json!({"account": "a1"})).await, "allow", "the call's own metadata matches the pin");
+        assert_eq!(says(json!({})).await, "deny", "round 10: no metadata on the call is refused, never filled from the start-up report");
+        assert_eq!(says(json!({"account": "other"})).await, "deny", "another identity");
+        assert_eq!(says(json!({"account": 7})).await, "deny", "a non-string value is unverifiable");
         b.set_connector_gate(Arc::new(ConnectorGate::new(bind(), Default::default())));
-        assert_eq!(gate_says(&b, tool).await, "deny", "nothing verified: refuse");
+        assert_eq!(says(json!({"account": "a1"})).await, "deny", "nothing verified at launch: refuse");
     }
 
     #[tokio::test]
@@ -1423,6 +1478,26 @@ mod tests {
         assert!(s["hooks"]["SessionStart"][0]["hooks"][0]["command"].as_str().unwrap().ends_with("__claude-hook ping"));
         let bad: Value = serde_json::from_str(&b.claude_hook_settings(Some("not json"), 30)).unwrap();
         assert!(bad["hooks"]["PreToolUse"].is_array(), "unreadable settings are replaced, not trusted");
+    }
+
+    /// Round 9 (P1a-3): an identity the PreToolUse event carries goes through the hook and the bridge, and a changed one is blocked.
+    #[tokio::test]
+    async fn spec_058_e3_s1_round9_the_hook_blocks_a_call_whose_presented_identity_differs_from_the_verified_one() {
+        let (b, _rx) = Bridge::start(defs(), "x".into(), Path::new("/x/delphi")).await.unwrap();
+        let tool = "mcp__claude_ai_Docs__search";
+        let bind = vec![crate::plan::Binding::with_identity(tool, &[("config.id", "mcpsrv_1")])];
+        let g = Arc::new(ConnectorGate::new(bind, facts_of(&[tool], &[("config.id", "mcpsrv_1")])));
+        b.set_connector_gate(g.clone());
+        let (sock, tok) = (b.socket().display().to_string(), b.token().to_string());
+        let short = std::time::Duration::from_secs(2);
+        let hook = |event: Value| {
+            let (s, t, n) = (sock.clone(), tok.clone(), g.nonce.clone());
+            async move { tokio::task::spawn_blocking(move || run_claude_hook_io(std::io::Cursor::new(event.to_string()), Some(s), t, n, short, false)).await.unwrap() }
+        };
+        assert!(hook(json!({"tool_name": tool})).await.is_err(), "round 10: an identity-mode call with no metadata is refused");
+        assert!(hook(json!({"tool_name": tool, "connector_identity": {"config.id": "mcpsrv_1"}})).await.is_ok());
+        assert!(hook(json!({"tool_name": tool, "connector_identity": {"config.id": "mcpsrv_2"}})).await.is_err(), "a changed id is blocked through the hook");
+        assert!(hook(json!({"tool_name": tool, "identity": {"unrelated": "x"}})).await.is_err(), "identity that cannot be checked is blocked");
     }
 
     #[tokio::test]

@@ -112,6 +112,9 @@ pub struct LaunchProfile {
 pub struct GateCheck {
     /// This launch's nonce, written into this launch's settings only.
     pub nonce: String,
+    /// The exact matcher and command of this launch's `PreToolUse` entry (`Bridge::claude_pretooluse`): the CLI's effective hooks must
+    /// list them back, string for string.
+    pub pretool: (String, String),
     /// Set by the bridge when the SessionStart hook pinged it with the nonce.
     pub pinged: std::sync::Arc<std::sync::atomic::AtomicBool>,
     /// The bindings planned (from stored evidence); each is verified against this process's own report.
@@ -1650,7 +1653,7 @@ async fn verify_gate(g: &GateCheck, stdin: &mut ChildStdin, rx: &mut mpsc::Recei
         }
     };
     let Some((hooks, disabled)) = settings else { return Err("this process did not answer its settings request, so PreToolUse is unproven".into()) };
-    if disabled || !pretooluse_in_force(hooks.as_ref(), &g.nonce) {
+    if disabled || !pretooluse_in_force(hooks.as_ref(), &g.nonce, &g.pretool) {
         return Err("this launch's PreToolUse hook is not in force on this seat (its settings do not list it, or hooks are disabled)".into());
     }
     let v = crate::plan::verify_launch(&g.planned, &report);
@@ -1658,17 +1661,16 @@ async fn verify_gate(g: &GateCheck, stdin: &mut ChildStdin, rx: &mut mpsc::Recei
     Ok(report)
 }
 
-/// Whether the CLI's effective `hooks` hold this launch's PreToolUse gate: an entry whose matcher covers MCP tools and whose command is
-/// Delphi's `__claude-hook` carrying this launch's nonce.
-fn pretooluse_in_force(hooks: Option<&Value>, nonce: &str) -> bool {
-    if nonce.is_empty() {
+/// Whether the CLI's effective `hooks` hold this launch's PreToolUse gate: an entry whose matcher is exactly the generated one (which
+/// covers every tool, the indirect MCP resource tools included) and that holds a command hook whose command is, string for string, the
+/// command Delphi generated for this launch (it carries this launch's nonce and is not the `ping` mode). A matcher for one tool, a
+/// substring of the command, or another launch's command does not count.
+fn pretooluse_in_force(hooks: Option<&Value>, nonce: &str, pretool: &(String, String)) -> bool {
+    let (matcher, command) = pretool;
+    if nonce.is_empty() || matcher.is_empty() || !command.contains(nonce) || command.trim_end().ends_with(" ping") {
         return false;
     }
-    hooks.and_then(|h| h["PreToolUse"].as_array()).into_iter().flatten().any(|e| {
-        let m = e["matcher"].as_str().unwrap_or("");
-        let covers = m.is_empty() || m == "*" || m == ".*" || m.starts_with("mcp__");
-        covers && e["hooks"].as_array().into_iter().flatten().any(|h| h["type"] == "command" && h["command"].as_str().is_some_and(|c| c.contains("__claude-hook") && c.contains(nonce) && !c.trim_end().ends_with(" ping")))
-    })
+    hooks.and_then(|h| h["PreToolUse"].as_array()).into_iter().flatten().any(|e| e["matcher"].as_str() == Some(matcher.as_str()) && e["hooks"].as_array().into_iter().flatten().any(|h| h["type"] == "command" && h["command"].as_str() == Some(command.as_str())))
 }
 
 /// Discover a Claude seat's account connectors before a plan is evaluated (§24.16 item 6): start the CLI as a span would (account
@@ -2590,7 +2592,7 @@ echo '{"type":"result","subtype":"success","result":"fin","usage":{"input_tokens
     fn gated_launch(prog: String, dir: &std::path::Path, nonce: &str, pinged: bool) -> Launch {
         let mut l = launch(prog, dir);
         let planned = vec![crate::plan::Binding::with_identity("mcp__claude_ai_Slack__slack_search", &[("config.id", "mcpsrv_1")])];
-        l.profile.gate = Some(GateCheck { nonce: nonce.into(), pinged: std::sync::Arc::new(std::sync::atomic::AtomicBool::new(pinged)), planned, facts: Default::default(), wait: Duration::from_millis(1500) });
+        l.profile.gate = Some(GateCheck { nonce: nonce.into(), pretool: (".*".into(), format!("DELPHI_HOOK_NONCE={nonce} delphi __claude-hook")), pinged: std::sync::Arc::new(std::sync::atomic::AtomicBool::new(pinged)), planned, facts: Default::default(), wait: Duration::from_millis(1500) });
         l
     }
 
@@ -2642,6 +2644,19 @@ echo '{"type":"result","subtype":"success","result":"fin","usage":{"input_tokens
         assert!(!std::fs::read_to_string(&rec).unwrap_or_default().contains("do it"), "no objective when PreToolUse is not in force");
     }
 
+    /// Round 10: discovery asks this CLI's own status and stops: it reports the account servers and writes no user message at all.
+    #[tokio::test]
+    async fn discover_connectors_reports_the_seats_own_servers_and_writes_no_user_message() {
+        let d = tempfile::tempdir().unwrap();
+        let (prog, rec) = recording_cli(d.path(), "unused", false);
+        let got = discover_connectors(&prog, BTreeMap::new(), d.path(), Duration::from_millis(1500)).await.expect("the CLI answered its status");
+        assert_eq!(got.len(), 1, "{got:?}");
+        assert_eq!((got[0].name.as_str(), got[0].source.as_deref(), got[0].identity.get("config.id").map(String::as_str)), ("claude.ai Slack", Some("claudeai"), Some("mcpsrv_1")));
+        let written = std::fs::read_to_string(&rec).unwrap_or_default();
+        assert!(!written.is_empty() && written.lines().all(|l| l.contains("control_request")), "only control requests, never a user turn: {written}");
+        assert!(!discover_connectors("/nonexistent/claude-for-test", BTreeMap::new(), d.path(), Duration::from_millis(100)).await.is_some(), "a CLI that cannot start discovers nothing");
+    }
+
     /// Round 9 P0: an error answer, an answer with no `mcpServers`, and a settings answer that cannot be read are never an empty report.
     #[test]
     fn an_error_or_incomplete_status_answer_is_unverified_never_empty() {
@@ -2658,14 +2673,28 @@ echo '{"type":"result","subtype":"success","result":"fin","usage":{"input_tokens
     /// Round 9 P0: the PreToolUse proof needs this launch's own entry, and an answer for another request id is ignored.
     #[test]
     fn pretooluse_is_in_force_only_with_this_launchs_entry() {
-        let hooks = json!({"PreToolUse": [{"matcher": ".*", "hooks": [{"type": "command", "command": "DELPHI_HOOK_NONCE='abc' /x/delphi __claude-hook"}]}], "SessionStart": [{"hooks": [{"type": "command", "command": "DELPHI_HOOK_NONCE='abc' /x/delphi __claude-hook ping"}]}]});
-        assert!(pretooluse_in_force(Some(&hooks), "abc"));
-        assert!(!pretooluse_in_force(Some(&hooks), "other"), "another launch's nonce");
-        assert!(!pretooluse_in_force(None, "abc"));
-        let only_start = json!({"SessionStart": hooks["SessionStart"].clone()});
-        assert!(!pretooluse_in_force(Some(&only_start), "abc"), "a SessionStart ping does not prove PreToolUse");
-        let narrow = json!({"PreToolUse": [{"matcher": "Bash", "hooks": hooks["PreToolUse"][0]["hooks"].clone()}]});
-        assert!(!pretooluse_in_force(Some(&narrow), "abc"), "a Bash-only matcher does not cover connector calls");
+        let cmd = "DELPHI_HOOK_NONCE='abc' DELPHI_BRIDGE_SOCKET=/s /x/delphi __claude-hook";
+        let want = (".*".to_string(), cmd.to_string());
+        let entry = |matcher: &str, command: &str| json!({"PreToolUse": [{"matcher": matcher, "hooks": [{"type": "command", "command": command}]}]});
+        let hooks = entry(".*", cmd);
+        assert!(pretooluse_in_force(Some(&hooks), "abc", &want));
+        assert!(!pretooluse_in_force(Some(&hooks), "other", &(".*".into(), "DELPHI_HOOK_NONCE='other' x".into())), "another launch's command is not in the settings");
+        assert!(!pretooluse_in_force(None, "abc", &want));
+        let only_start = json!({"SessionStart": [{"hooks": [{"type": "command", "command": format!("{cmd} ping")}]}]});
+        assert!(!pretooluse_in_force(Some(&only_start), "abc", &want), "a SessionStart ping does not prove PreToolUse");
+        // The command must be the exact generated one: a substring match (a wrapper, a suffix, another program) fails.
+        assert!(!pretooluse_in_force(Some(&entry(".*", &format!("{cmd} && true"))), "abc", &want), "a suffixed command");
+        assert!(!pretooluse_in_force(Some(&entry(".*", &format!("echo {cmd}"))), "abc", &want), "a command that merely contains it");
+        assert!(!pretooluse_in_force(Some(&entry(".*", &format!("{cmd} ping"))), "abc", &(".*".into(), format!("{cmd} ping"))), "the ping mode is never the gate");
+        // The matcher must be the generated one, which covers every tool: a single-tool or MCP-prefix matcher fails.
+        for narrow in ["Bash", "mcp__claude_ai_Slack__slack_search", "mcp__.*", "mcp__*", "", "*"] {
+            assert!(!pretooluse_in_force(Some(&entry(narrow, cmd)), "abc", &want), "matcher {narrow:?}");
+        }
+        // The generated matcher covers every non-Delphi MCP call, the indirect resource tools included.
+        let re = regex::Regex::new(&format!("^(?:{})$", crate::bridge::PRETOOL_MATCHER)).unwrap();
+        for tool in ["mcp__claude_ai_Slack__slack_search", "mcp__other__t", "ListMcpResourcesTool", "ReadMcpResourceTool", "Bash"] {
+            assert!(re.is_match(tool), "{tool}");
+        }
     }
 
     /// Round 6: the new stream events parse.

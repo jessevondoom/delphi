@@ -831,6 +831,10 @@ impl Engine {
         if !profile.claudeai_connectors {
             return vec![];
         }
+        // Connectors are Claude's: a seat whose harness is another carrier is never given them (and never probed).
+        if seat.is_some_and(|s| self.cfg.get().endpoint(s).is_some_and(|ep| ep.harness.as_deref() != Some("claude"))) {
+            return vec![];
+        }
         let program = self.settings.harness_program.clone();
         let exe = program.clone();
         let version = tokio::task::spawn_blocking(move || crate::plan::claude_version(&program)).await.ok().flatten();
@@ -843,11 +847,13 @@ impl Engine {
         }
         // Stored evidence only plans which connectors to offer: this executable's, at this version, from this seat. Never pooled.
         let mut evidence = crate::plan::evidence_for(&self.inventory.seats(), &exe, version.as_deref(), seat);
-        // §24.16 item 6: the identity is discovered and verified before the plan is evaluated, never at launch or on first use. A version
-        // not known to lack identity, with nothing established for this seat, is discovered now: one status report from this seat's own
-        // CLI, with no model turn, pinned into the evidence the binding is built from. Once per seat and executable per daemon.
-        if let (Some(seat), Some(v)) = (seat, version.as_deref()) {
-            if crate::plan::claude_binding_mode(Some(v), &evidence).is_none() && v.chars().next().is_some_and(|c| c.is_ascii_digit()) {
+        // §24.16 item 6: the inventory is discovered and verified before the plan is evaluated, never at launch or on first use. The mode
+        // comes from the version alone (known here); discovery is about the inventory, so it runs in either mode whenever this Claude seat
+        // has no verified inventory: one status report from this seat's own CLI, no model turn, pinned into the evidence the binding is
+        // built from. Once per seat and executable per daemon, and only for a Claude seat (never agy, copilot or codex).
+        let claude_seat = seat.is_some_and(|s| self.cfg.get().endpoint(s).is_none_or(|ep| ep.harness.as_deref() == Some("claude")));
+        if let (Some(seat), Some(v), true) = (seat, version.as_deref(), claude_seat) {
+            if evidence.iter().all(|r| r.connector_identity.is_empty()) && crate::plan::claude_binding_mode(Some(v)).is_some() {
                 let key = crate::plan::seat_key(seat, &exe);
                 let first = self.connector_discovered.lock().unwrap().insert(key);
                 if first {

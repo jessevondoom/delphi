@@ -949,6 +949,39 @@ rpc({"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {"name": "read
         assert!(!p.read_served && p.answered, "a model that never reads is not judged Met: {p:?}");
     }
 
+    /// Round 9 (P1b): the probe merges the identity this process's own pre-turn `mcp_status` reported (the init carries none on 2.1.351),
+    /// and records whether the CLI exposes identity at all; a server that was not reported connected from the account is merged for nothing.
+    #[tokio::test]
+    async fn spec_058_e3_s1_round9_the_probe_merges_the_identity_from_its_own_preflight_status() {
+        let cfg = Config::parse(HARNESS_CFG).unwrap();
+        let ep = cfg.endpoint("sub").unwrap().clone();
+        let run = |status_server: &str| {
+            let d = tempfile::tempdir().unwrap();
+            let body = format!(
+                "#--read-first-done--\nwhile read line; do\n  case \"$line\" in\n    *mcp_status*) id=$(echo \"$line\" | sed 's/.*\"request_id\":\"\\([^\"]*\\)\".*/\\1/'); echo '{{\"type\":\"control_response\",\"response\":{{\"subtype\":\"success\",\"request_id\":\"'\"$id\"'\",\"response\":{{\"mcpServers\":[{status_server}]}}}}}}';;\n    *'\"type\":\"user\"'*) break;;\n  esac\ndone\necho '{{\"type\":\"system\",\"subtype\":\"init\",\"session_id\":\"s\",\"tools\":[\"mcp__claude_ai_Slack__slack_search\"],\"mcp_servers\":[{{\"name\":\"claude.ai Slack\",\"status\":\"connected\",\"source\":\"claudeai\"}}]}}'\necho '{{\"type\":\"result\",\"subtype\":\"success\",\"result\":\"OK\",\"usage\":{{\"input_tokens\":1,\"output_tokens\":1}}}}'\n"
+            );
+            let prog = crate::harness::tests::fake_cli_versioned(d.path(), &body, "2.1.351 (Claude Code)");
+            (d, prog)
+        };
+        let (_d, prog) = run(r#"{"name":"claude.ai Slack","status":"connected","source":"claudeai","config":{"id":"mcpsrv_1"},"tools":[{"name":"slack_search"}]}"#);
+        let (_, seat) = probe_harness_seat(&cfg, &ep, &prog, 7, Duration::from_secs(3)).await;
+        let seat = seat.expect("seat record");
+        let (name, fields) = seat.connector_identity.iter().find(|(n, _)| n == "claude.ai Slack").expect("the connector is recorded");
+        assert_eq!(name, "claude.ai Slack");
+        assert_eq!(fields.get("config.id").map(String::as_str), Some("mcpsrv_1"), "{:?}", seat.connector_identity);
+        assert_eq!(seat.identity_exposed, Some(true));
+        // A status report that carries no identity establishes that the CLI exposes none.
+        let (_d, prog) = run(r#"{"name":"claude.ai Slack","status":"connected","source":"claudeai","tools":[{"name":"slack_search"}]}"#);
+        let (_, seat) = probe_harness_seat(&cfg, &ep, &prog, 7, Duration::from_secs(3)).await;
+        let seat = seat.expect("seat record");
+        assert_eq!(seat.identity_exposed, Some(false));
+        assert!(seat.connector_identity.iter().all(|(_, f)| !f.contains_key("config.id")));
+        // No report at all (an error answer) establishes nothing either way.
+        let (_d, prog) = run(r#"{"name":"claude.ai Other","status":"failed","source":"claudeai"}"#);
+        let (_, seat) = probe_harness_seat(&cfg, &ep, &prog, 7, Duration::from_secs(3)).await;
+        assert_eq!(seat.expect("seat record").identity_exposed, None, "a connector not reported connected establishes nothing");
+    }
+
     #[tokio::test]
     async fn the_probe_says_whether_the_delphi_bridge_loaded_and_which_account_connectors_came_with_it() {
         let cfg = Config::parse(HARNESS_CFG).unwrap();
