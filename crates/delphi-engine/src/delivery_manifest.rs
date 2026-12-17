@@ -4,18 +4,26 @@
 //! (device and inode), the source (path, ref, source-tree sha256) and, for every payload file, its relative path, sha256 and
 //! mode, with state `verified`. It is the only authority for removal, so it is never built from a scan of the tree:
 //!
-//! * [`deliver`] writes every payload file itself (temp file and rename), reads each destination back and compares its hash,
-//!   and only then publishes the manifest (temp file, rename, directory fsync). A short or changed read-back publishes nothing
-//!   and leaves the previous manifest as it was.
+//! * [`deliver`] pins the root directory, walks every parent with no-follow `openat`, and creates each payload file (temp file,
+//!   rename) and reads it back by hash relative to those verified directory descriptors, so a link planted in a parent never
+//!   leads a write, a rename or a read-back out of the root. Only when every destination reads back as written does it publish
+//!   the manifest (temp file, rename, directory fsync). Any failure before the rename leaves the previous manifest as it was.
+//! * The rename is the publication point. If the directory sync after it fails, [`DeliverError::PublishedDurabilityUncertain`]
+//!   says so: the manifest is published, only its durability is unproven.
 //! * Removal authority moves only when a new verified manifest is published. A journal (`pending_update`), a retry or an
 //!   observation never moves it: [`authority`] reads the published manifest and nothing else.
 //! * After an interruption that cannot be attributed, the old manifest stays, and [`removable`] covers only the files whose
 //!   sha256 still equals the digest the old manifest recorded for them.
-//! * [`read`] is strict: no symlink, a size cap, an owner-only file, a known shape and the state `verified`.
+//! * [`read`] is strict: one no-follow, non-blocking open, then the file type, owner (the current user), permissions and the
+//!   parent's owner are checked on that descriptor, and at most `MAX_BYTES + 1` are read from it.
 
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
-use std::io::Write;
+use std::collections::HashMap;
+use std::ffi::CString;
+use std::io::{Read, Write};
+use std::os::fd::{AsRawFd, FromRawFd, OwnedFd, RawFd};
+use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::path::{Component, Path, PathBuf};
 
 /// The manifest's file name.
@@ -64,6 +72,44 @@ pub struct Item<'a> {
     pub mode: u32,
 }
 
+/// Why [`deliver`] did not return a manifest.
+#[derive(Debug)]
+pub enum DeliverError {
+    /// Nothing was published; the previous manifest, if any, stands.
+    Failed(std::io::Error),
+    /// The manifest was renamed into place (it is now the authority), but syncing its directory failed, so a crash could still
+    /// lose it. Retrying the delivery is safe and settles it.
+    PublishedDurabilityUncertain(Box<Manifest>, std::io::Error),
+}
+
+impl From<std::io::Error> for DeliverError {
+    fn from(e: std::io::Error) -> Self {
+        DeliverError::Failed(e)
+    }
+}
+
+impl std::fmt::Display for DeliverError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            DeliverError::Failed(e) => write!(f, "the delivery failed and no manifest was published: {e}"),
+            DeliverError::PublishedDurabilityUncertain(_, e) => {
+                write!(f, "the delivery manifest was published, but syncing its folder failed ({e}); its durability is uncertain, repeat the delivery")
+            }
+        }
+    }
+}
+
+impl std::error::Error for DeliverError {}
+
+/// Test seams of [`deliver_with`]; the public [`deliver`] uses none.
+#[derive(Default)]
+struct Hooks<'a> {
+    /// Runs after every payload file is written and before any is read back.
+    after_writes: Option<&'a dyn Fn()>,
+    /// Makes the sync of the manifest's folder fail.
+    fail_manifest_sync: bool,
+}
+
 /// The sha256 of `bytes`, in hex.
 pub fn sha256(bytes: &[u8]) -> String {
     Sha256::digest(bytes).iter().map(|b| format!("{b:02x}")).collect()
@@ -73,11 +119,16 @@ fn bad(msg: impl Into<String>) -> std::io::Error {
     std::io::Error::new(std::io::ErrorKind::InvalidData, msg.into())
 }
 
-/// Where the manifest of `host` for `root` lives under `data_dir`: one folder per host and root.
-pub fn manifest_path(data_dir: &Path, host: &str, root: &Path) -> PathBuf {
+/// The folder (relative to the data directory) and file of the manifest of `host` for `root`: one folder per host and root.
+fn manifest_rel(host: &str, root: &Path) -> PathBuf {
     let host: String = host.chars().map(|c| if c.is_ascii_alphanumeric() || c == '-' { c } else { '_' }).collect();
     let key = sha256(root.to_string_lossy().as_bytes());
-    data_dir.join("delivery").join(format!("{host}-{}", &key[..16])).join(FILE)
+    Path::new("delivery").join(format!("{host}-{}", &key[..16])).join(FILE)
+}
+
+/// Where the manifest of `host` for `root` lives under `data_dir`.
+pub fn manifest_path(data_dir: &Path, host: &str, root: &Path) -> PathBuf {
+    data_dir.join(manifest_rel(host, root))
 }
 
 /// A relative path that stays inside the root: normal components only.
@@ -89,89 +140,171 @@ fn checked_rel(rel: &str) -> std::io::Result<&Path> {
     Ok(p)
 }
 
-#[cfg(unix)]
-fn identity(meta: &std::fs::Metadata) -> (u64, u64) {
-    use std::os::unix::fs::MetadataExt;
-    (meta.dev(), meta.ino())
-}
-#[cfg(not(unix))]
-fn identity(_: &std::fs::Metadata) -> (u64, u64) {
-    (0, 0)
+// ---- descriptor-relative file system access -------------------------------------------------------------------------------
+
+fn cstr(name: &std::ffi::OsStr) -> std::io::Result<CString> {
+    use std::os::unix::ffi::OsStrExt;
+    CString::new(name.as_bytes()).map_err(|_| bad("a path holds a NUL byte"))
 }
 
-fn set_mode(file: &std::fs::File, mode: u32) -> std::io::Result<()> {
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        file.set_permissions(std::fs::Permissions::from_mode(mode & 0o777))?;
+fn openat(dir: RawFd, name: &std::ffi::OsStr, flags: libc::c_int, mode: u32) -> std::io::Result<OwnedFd> {
+    let c = cstr(name)?;
+    // SAFETY: `c` is a valid NUL-terminated string and the descriptor returned is owned here.
+    let fd = unsafe { libc::openat(dir, c.as_ptr(), flags | libc::O_CLOEXEC, mode as libc::c_uint) };
+    if fd < 0 {
+        return Err(std::io::Error::last_os_error());
     }
-    #[cfg(not(unix))]
-    let _ = (file, mode);
-    Ok(())
+    // SAFETY: `fd` is a fresh, valid descriptor nobody else owns.
+    Ok(unsafe { OwnedFd::from_raw_fd(fd) })
 }
 
-fn fsync_dir(dir: &Path) -> std::io::Result<()> {
-    #[cfg(unix)]
-    {
-        std::fs::File::open(dir)?.sync_all()?;
+fn meta(fd: &OwnedFd) -> std::io::Result<std::fs::Metadata> {
+    std::fs::File::from(fd.try_clone()?).metadata()
+}
+
+fn euid() -> u32 {
+    // SAFETY: geteuid has no preconditions.
+    unsafe { libc::geteuid() }
+}
+
+/// A directory opened by path (the final component never a link), to be used as the pinned base of everything after it.
+fn open_dir(path: &Path) -> std::io::Result<OwnedFd> {
+    openat(libc::AT_FDCWD, path.as_os_str(), libc::O_RDONLY | libc::O_DIRECTORY | libc::O_NOFOLLOW, 0)
+}
+
+/// Walks `rel` below `base` one component at a time with `openat(O_NOFOLLOW)`, making missing folders (owner-only) when `create`.
+fn walk(base: &OwnedFd, rel: &Path, create: bool) -> std::io::Result<OwnedFd> {
+    let mut dir = base.try_clone()?;
+    for c in rel.components() {
+        let Component::Normal(name) = c else { return Err(bad("a path is not plain and relative")) };
+        if create {
+            let cn = cstr(name)?;
+            // SAFETY: `cn` is a valid C string and `dir` a live descriptor.
+            if unsafe { libc::mkdirat(dir.as_raw_fd(), cn.as_ptr(), 0o700) } < 0 {
+                let e = std::io::Error::last_os_error();
+                if e.kind() != std::io::ErrorKind::AlreadyExists {
+                    return Err(e);
+                }
+            }
+        }
+        dir = openat(dir.as_raw_fd(), name, libc::O_RDONLY | libc::O_DIRECTORY | libc::O_NOFOLLOW, 0)?;
     }
-    #[cfg(not(unix))]
-    let _ = dir;
-    Ok(())
+    Ok(dir)
 }
 
-/// Writes `bytes` to `dest` through a fresh temp file in the same folder and renames it into place.
-fn write_atomic(dest: &Path, bytes: &[u8], mode: u32) -> std::io::Result<()> {
-    let dir = dest.parent().ok_or_else(|| bad("destination has no folder"))?;
-    std::fs::create_dir_all(dir)?;
-    let (tmp, mut f) = delphi_core::tempname::create_file(dir, ".delphi-deliver", ".tmp")?;
+fn is_link_at(dir: &OwnedFd, leaf: &std::ffi::OsStr) -> bool {
+    let Ok(c) = cstr(leaf) else { return false };
+    // SAFETY: a zeroed `stat` is valid output storage; `c` and `dir` are valid.
+    let mut st: libc::stat = unsafe { std::mem::zeroed() };
+    let r = unsafe { libc::fstatat(dir.as_raw_fd(), c.as_ptr(), &mut st, libc::AT_SYMLINK_NOFOLLOW) };
+    r == 0 && (st.st_mode & libc::S_IFMT) == libc::S_IFLNK
+}
+
+fn fsync_dir(dir: &OwnedFd) -> std::io::Result<()> {
+    std::fs::File::from(dir.try_clone()?).sync_all()
+}
+
+/// Writes `bytes` as `leaf` in `dir` through a fresh exclusive temp file in the same folder and renames it into place (the
+/// publication point). The folder is not synced here.
+fn stage_and_rename(dir: &OwnedFd, leaf: &std::ffi::OsStr, bytes: &[u8], mode: u32) -> std::io::Result<()> {
+    let flags = libc::O_WRONLY | libc::O_CREAT | libc::O_EXCL | libc::O_NOFOLLOW;
+    let mut last = None;
+    let (tmp, fd) = 'name: {
+        for _ in 0..64 {
+            let tmp = delphi_core::tempname::fresh_path(Path::new(""), ".delphi-deliver", ".tmp").into_os_string();
+            match openat(dir.as_raw_fd(), &tmp, flags, 0o600) {
+                Ok(fd) => break 'name (tmp, fd),
+                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => last = Some(e),
+                Err(e) => return Err(e),
+            }
+        }
+        return Err(last.unwrap_or_else(|| bad("no fresh temporary name")));
+    };
+    let mut f = std::fs::File::from(fd);
     let done = (|| {
         f.write_all(bytes)?;
-        set_mode(&f, mode)?;
+        f.set_permissions(std::fs::Permissions::from_mode(mode & 0o777))?;
         f.sync_all()
     })();
     drop(f);
-    if let Err(e) = done.and_then(|()| std::fs::rename(&tmp, dest)) {
-        let _ = std::fs::remove_file(&tmp);
-        return Err(e);
+    let renamed = done.and_then(|()| {
+        let (from, to) = (cstr(&tmp)?, cstr(leaf)?);
+        // SAFETY: both are valid C strings and `dir` is a live descriptor for both ends.
+        if unsafe { libc::renameat(dir.as_raw_fd(), from.as_ptr(), dir.as_raw_fd(), to.as_ptr()) } < 0 {
+            return Err(std::io::Error::last_os_error());
+        }
+        Ok(())
+    });
+    if renamed.is_err() {
+        if let Ok(c) = cstr(&tmp) {
+            // SAFETY: valid C string and live descriptor; the result is not needed.
+            unsafe { libc::unlinkat(dir.as_raw_fd(), c.as_ptr(), 0) };
+        }
     }
-    fsync_dir(dir)
+    renamed
 }
 
-/// The hash of the regular file at `path`, or `None` when it is missing, a link or not a regular file.
-fn hash_regular(path: &Path) -> Option<String> {
-    let meta = std::fs::symlink_metadata(path).ok()?;
-    if !meta.is_file() {
+/// The hash of the regular file `leaf` in `dir`, opened no-follow and non-blocking and typed on the descriptor; `None` for
+/// anything else (missing, a link, a pipe, a folder).
+fn hash_at(dir: &OwnedFd, leaf: &std::ffi::OsStr) -> Option<String> {
+    let fd = openat(dir.as_raw_fd(), leaf, libc::O_RDONLY | libc::O_NOFOLLOW | libc::O_NONBLOCK, 0).ok()?;
+    if !meta(&fd).ok()?.is_file() {
         return None;
     }
-    std::fs::read(path).ok().map(|b| sha256(&b))
+    let mut buf = Vec::new();
+    std::fs::File::from(fd).read_to_end(&mut buf).ok()?;
+    Some(sha256(&buf))
 }
 
+/// The hash of the regular file `rel` below the pinned `root`, every parent walked no-follow.
+fn hash_below(root: &OwnedFd, rel: &Path) -> Option<String> {
+    let dir = walk(root, rel.parent()?, false).ok()?;
+    hash_at(&dir, rel.file_name()?)
+}
+
+// ---- the manifest -----------------------------------------------------------------------------------------------------------
+
 /// Delivers `items` into `root`, reads every destination back by hash and, only when all match, publishes a new verified
-/// manifest at [`manifest_path`]. On any failure nothing is published and the previous manifest (if any) is untouched.
-pub fn deliver(data_dir: &Path, host: &str, root: &Path, source: Source, items: &[Item<'_>]) -> std::io::Result<Manifest> {
+/// manifest at [`manifest_path`]. On any failure before the rename nothing is published and the previous manifest is untouched.
+pub fn deliver(data_dir: &Path, host: &str, root: &Path, source: Source, items: &[Item<'_>]) -> Result<Manifest, DeliverError> {
+    deliver_with(data_dir, host, root, source, items, &Hooks::default())
+}
+
+fn deliver_with(data_dir: &Path, host: &str, root: &Path, source: Source, items: &[Item<'_>], hooks: &Hooks<'_>) -> Result<Manifest, DeliverError> {
     let real = std::fs::canonicalize(root)?;
-    let (root_dev, root_ino) = identity(&std::fs::metadata(&real)?);
+    let root_fd = open_dir(&real)?;
+    let rm = meta(&root_fd)?;
+    let mut dirs: HashMap<PathBuf, OwnedFd> = HashMap::new();
     let mut files = Vec::with_capacity(items.len());
     for item in items {
         let rel = checked_rel(item.path)?;
-        let dest = real.join(rel);
-        if std::fs::symlink_metadata(&dest).is_ok_and(|m| m.file_type().is_symlink()) {
-            return Err(bad(format!("{} is a link; Delphi does not write through it", item.path)));
+        let (parent, leaf) = (rel.parent().unwrap_or(Path::new("")), rel.file_name().ok_or_else(|| bad("a payload has no file name"))?);
+        if !dirs.contains_key(parent) {
+            dirs.insert(parent.to_path_buf(), walk(&root_fd, parent, true)?);
         }
-        write_atomic(&dest, item.bytes, item.mode)?;
+        let dir = &dirs[parent];
+        if is_link_at(dir, leaf) {
+            return Err(bad(format!("{} is a link; Delphi does not write through it", item.path)).into());
+        }
+        stage_and_rename(dir, leaf, item.bytes, item.mode)?;
+        fsync_dir(dir)?;
         files.push(Payload { path: item.path.to_string(), sha256: sha256(item.bytes), mode: item.mode & 0o777 });
     }
+    if let Some(f) = hooks.after_writes {
+        f();
+    }
     for p in &files {
-        if hash_regular(&real.join(&p.path)).as_deref() != Some(p.sha256.as_str()) {
-            return Err(bad(format!("{} did not read back as written; no manifest was published", p.path)));
+        let rel = Path::new(&p.path);
+        let dir = &dirs[rel.parent().unwrap_or(Path::new(""))];
+        if hash_at(dir, rel.file_name().unwrap_or_default()).as_deref() != Some(p.sha256.as_str()) {
+            return Err(bad(format!("{} did not read back as written; no manifest was published", p.path)).into());
         }
     }
     let m = Manifest {
         host: host.to_string(),
         root: real.to_string_lossy().into_owned(),
-        root_dev,
-        root_ino,
+        root_dev: rm.dev(),
+        root_ino: rm.ino(),
         source,
         files,
         state: VERIFIED.to_string(),
@@ -179,30 +312,43 @@ pub fn deliver(data_dir: &Path, host: &str, root: &Path, source: Source, items: 
     let mut json = serde_json::to_vec_pretty(&m).map_err(std::io::Error::other)?;
     json.push(b'\n');
     if json.len() as u64 > MAX_BYTES {
-        return Err(bad("the manifest would exceed its size limit; none was published"));
+        return Err(bad("the manifest would exceed its size limit; none was published").into());
     }
-    write_atomic(&manifest_path(data_dir, host, &real), &json, 0o600)?;
-    Ok(m)
+    let rel = manifest_rel(host, &real);
+    let folder = walk(&open_dir(data_dir)?, rel.parent().unwrap_or(Path::new("")), true)?;
+    stage_and_rename(&folder, std::ffi::OsStr::new(FILE), &json, 0o600)?;
+    // published: from here on a failure is no longer "nothing was published"
+    let synced = if hooks.fail_manifest_sync { Err(std::io::Error::other("injected folder sync failure")) } else { fsync_dir(&folder) };
+    match synced {
+        Ok(()) => Ok(m),
+        Err(e) => Err(DeliverError::PublishedDurabilityUncertain(Box::new(m), e)),
+    }
 }
 
-/// Reads a manifest strictly: a regular file (never a link), within [`MAX_BYTES`], owner-only, of the known shape, state `verified`,
-/// every payload path plain and relative.
-pub fn read(path: &Path) -> std::io::Result<Manifest> {
-    let meta = std::fs::symlink_metadata(path)?;
-    if !meta.is_file() {
+/// Reads the manifest `name` in the pinned folder `dir` strictly: one no-follow, non-blocking open; then on that descriptor the
+/// type (regular), owner (the current user) and permissions (owner-only) are checked, as is the folder's owner; at most
+/// `MAX_BYTES + 1` bytes are read from it, and more is refused. The shape is known and the state is `verified`.
+fn read_in(dir: &OwnedFd, name: &std::ffi::OsStr) -> std::io::Result<Manifest> {
+    if meta(dir)?.uid() != euid() {
+        return Err(bad("the delivery manifest's folder is owned by someone else"));
+    }
+    let fd = openat(dir.as_raw_fd(), name, libc::O_RDONLY | libc::O_NOFOLLOW | libc::O_NONBLOCK, 0)?;
+    let md = meta(&fd)?;
+    if !md.is_file() {
         return Err(bad("the delivery manifest is not a regular file"));
     }
-    if meta.len() > MAX_BYTES {
+    if md.uid() != euid() {
+        return Err(bad("the delivery manifest is owned by someone else"));
+    }
+    if md.permissions().mode() & 0o077 != 0 {
+        return Err(bad("the delivery manifest is readable or writable by others"));
+    }
+    let mut buf = Vec::new();
+    std::fs::File::from(fd).take(MAX_BYTES + 1).read_to_end(&mut buf)?;
+    if buf.len() as u64 > MAX_BYTES {
         return Err(bad("the delivery manifest is over its size limit"));
     }
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        if meta.permissions().mode() & 0o077 != 0 {
-            return Err(bad("the delivery manifest is readable or writable by others"));
-        }
-    }
-    let m: Manifest = serde_json::from_slice(&std::fs::read(path)?).map_err(|e| bad(format!("the delivery manifest is malformed: {e}")))?;
+    let m: Manifest = serde_json::from_slice(&buf).map_err(|e| bad(format!("the delivery manifest is malformed: {e}")))?;
     if m.state != VERIFIED {
         return Err(bad(format!("the delivery manifest state is {:?}, not {VERIFIED:?}", m.state)));
     }
@@ -212,21 +358,31 @@ pub fn read(path: &Path) -> std::io::Result<Manifest> {
     Ok(m)
 }
 
-/// The removal authority for `host` and `root`: the published manifest, when it reads strictly and still names this very root
-/// (same real path, same device and inode). Nothing else (journal, retry, observation) confers or moves it.
-pub fn authority(data_dir: &Path, host: &str, root: &Path) -> Option<Manifest> {
-    let real = std::fs::canonicalize(root).ok()?;
-    let m = read(&manifest_path(data_dir, host, &real)).ok()?;
-    let (dev, ino) = identity(&std::fs::metadata(&real).ok()?);
-    (m.host == host && Path::new(&m.root) == real && m.root_dev == dev && m.root_ino == ino).then_some(m)
+/// Reads a manifest strictly (see [`read_in`]); the folder holding it is opened with no-follow on its last component.
+pub fn read(path: &Path) -> std::io::Result<Manifest> {
+    let dir = open_dir(path.parent().ok_or_else(|| bad("the manifest path has no folder"))?)?;
+    read_in(&dir, path.file_name().ok_or_else(|| bad("the manifest path has no file name"))?)
 }
 
-/// The relative paths under `root` that `old` may remove: regular files (never links) whose sha256 still equals the digest
-/// `old` recorded for that path. A changed, replaced or missing file is left alone.
+/// The removal authority for `host` and `root`: the published manifest, when it reads strictly (every folder below the data
+/// directory walked no-follow) and still names this very root (same real path, same device and inode). Nothing else (journal,
+/// retry, observation) confers or moves it.
+pub fn authority(data_dir: &Path, host: &str, root: &Path) -> Option<Manifest> {
+    let real = std::fs::canonicalize(root).ok()?;
+    let rel = manifest_rel(host, &real);
+    let folder = walk(&open_dir(data_dir).ok()?, rel.parent()?, false).ok()?;
+    let m = read_in(&folder, rel.file_name()?).ok()?;
+    let md = meta(&open_dir(&real).ok()?).ok()?;
+    (m.host == host && Path::new(&m.root) == real && m.root_dev == md.dev() && m.root_ino == md.ino()).then_some(m)
+}
+
+/// The relative paths under `root` that `old` may remove: regular files (never links, no parent a link) whose sha256 still
+/// equals the digest `old` recorded for that path. A changed, replaced or missing file is left alone.
 pub fn removable(old: &Manifest, root: &Path) -> Vec<String> {
+    let Ok(root_fd) = open_dir(root) else { return Vec::new() };
     old.files
         .iter()
-        .filter(|p| checked_rel(&p.path).is_ok() && hash_regular(&root.join(&p.path)).as_deref() == Some(p.sha256.as_str()))
+        .filter(|p| checked_rel(&p.path).is_ok() && hash_below(&root_fd, Path::new(&p.path)).as_deref() == Some(p.sha256.as_str()))
         .map(|p| p.path.clone())
         .collect()
 }
@@ -234,6 +390,7 @@ pub fn removable(old: &Manifest, root: &Path) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::os::unix::fs::symlink;
 
     fn src() -> Source {
         Source { path: "/src".into(), git_ref: "main".into(), tree_sha256: "t".into() }
@@ -241,10 +398,13 @@ mod tests {
     fn item<'a>(path: &'a str, bytes: &'a [u8]) -> Item<'a> {
         Item { path, bytes, mode: 0o644 }
     }
+    fn dirs() -> (tempfile::TempDir, tempfile::TempDir) {
+        (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap())
+    }
 
     #[test]
     fn publishes_after_read_back_and_records_everything() {
-        let (data, root) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        let (data, root) = dirs();
         let m = deliver(data.path(), "copilot", root.path(), src(), &[item("a.txt", b"one"), item("d/b.txt", b"two")]).unwrap();
         assert_eq!(m.state, VERIFIED);
         assert_eq!(m.files[1].path, "d/b.txt");
@@ -252,53 +412,72 @@ mod tests {
         assert_eq!(std::fs::read(root.path().join("d/b.txt")).unwrap(), b"two");
         let back = authority(data.path(), "copilot", root.path()).unwrap();
         assert_eq!(back, m);
-        let (dev, ino) = identity(&std::fs::metadata(std::fs::canonicalize(root.path()).unwrap()).unwrap());
-        assert_eq!((back.root_dev, back.root_ino), (dev, ino));
+        let md = std::fs::metadata(std::fs::canonicalize(root.path()).unwrap()).unwrap();
+        assert_eq!((back.root_dev, back.root_ino), (md.dev(), md.ino()));
     }
 
     #[test]
     fn a_failed_delivery_publishes_nothing_and_keeps_the_old_manifest() {
-        let (data, root) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        let (data, root) = dirs();
         let old = deliver(data.path(), "h", root.path(), src(), &[item("a", b"1")]).unwrap();
-        // a payload path through a link is refused before anything is published
-        #[cfg(unix)]
-        {
-            std::os::unix::fs::symlink("/etc/hosts", root.path().join("l")).unwrap();
-            assert!(deliver(data.path(), "h", root.path(), src(), &[item("a", b"2"), item("l", b"x")]).is_err());
-        }
+        symlink("/etc/hosts", root.path().join("l")).unwrap();
+        assert!(deliver(data.path(), "h", root.path(), src(), &[item("a", b"2"), item("l", b"x")]).is_err());
         assert!(deliver(data.path(), "h", root.path(), src(), &[item("../up", b"x")]).is_err());
         assert!(deliver(data.path(), "h", root.path(), src(), &[item("/abs", b"x")]).is_err());
         assert_eq!(authority(data.path(), "h", root.path()).unwrap(), old);
     }
 
     #[test]
-    fn a_changed_destination_fails_read_back() {
-        let (root, base) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
-        let dest = base.path().join("f");
-        write_atomic(&dest, b"x", 0o644).unwrap();
-        let _ = root;
-        assert_eq!(hash_regular(&dest).unwrap(), sha256(b"x"));
-        std::fs::write(&dest, b"y").unwrap();
-        assert_ne!(hash_regular(&dest).unwrap(), sha256(b"x"));
-        #[cfg(unix)]
-        {
-            let l = base.path().join("l");
-            std::os::unix::fs::symlink(&dest, &l).unwrap();
-            assert_eq!(hash_regular(&l), None, "a link never counts as read back");
+    fn a_linked_parent_never_leads_a_write_a_rename_or_a_read_back_out_of_the_root() {
+        let (data, root) = dirs();
+        let outside = tempfile::tempdir().unwrap();
+        let old = deliver(data.path(), "h", root.path(), src(), &[item("a", b"1")]).unwrap();
+        let manifest = manifest_path(data.path(), "h", Path::new(&old.root));
+        let before = std::fs::read(&manifest).unwrap();
+        std::fs::write(outside.path().join("f"), b"outside original").unwrap();
+        symlink(outside.path(), root.path().join("sub")).unwrap();
+        for rel in ["sub/f", "sub/new", "sub/deep/f"] {
+            assert!(deliver(data.path(), "h", root.path(), src(), &[item(rel, b"payload")]).is_err(), "{rel}");
         }
+        assert_eq!(std::fs::read(outside.path().join("f")).unwrap(), b"outside original");
+        let names: Vec<_> = std::fs::read_dir(outside.path()).unwrap().map(|e| e.unwrap().file_name()).collect();
+        assert_eq!(names, vec![std::ffi::OsString::from("f")], "nothing was created outside: {names:?}");
+        assert_eq!(std::fs::read(&manifest).unwrap(), before);
+        assert_eq!(authority(data.path(), "h", root.path()).unwrap(), old);
+    }
+
+    #[test]
+    fn a_destination_changed_between_the_writes_and_the_read_back_fails_and_keeps_the_old_manifest() {
+        let (data, root) = dirs();
+        let old = deliver(data.path(), "h", root.path(), src(), &[item("a", b"1"), item("d/b", b"2")]).unwrap();
+        let before = std::fs::read(manifest_path(data.path(), "h", Path::new(&old.root))).unwrap();
+        let r = root.path().to_path_buf();
+        let tamper = move || std::fs::write(r.join("d/b"), b"changed by someone else").unwrap();
+        let hooks = Hooks { after_writes: Some(&tamper), fail_manifest_sync: false };
+        let err = deliver_with(data.path(), "h", root.path(), src(), &[item("a", b"3"), item("d/b", b"4")], &hooks).unwrap_err();
+        assert!(matches!(err, DeliverError::Failed(_)), "{err}");
+        assert_eq!(authority(data.path(), "h", root.path()).unwrap(), old);
+        assert_eq!(std::fs::read(manifest_path(data.path(), "h", Path::new(&old.root))).unwrap(), before);
+    }
+
+    #[test]
+    fn a_failed_folder_sync_after_the_rename_is_published_with_durability_uncertain() {
+        let (data, root) = dirs();
+        let hooks = Hooks { after_writes: None, fail_manifest_sync: true };
+        let err = deliver_with(data.path(), "h", root.path(), src(), &[item("a", b"1")], &hooks).unwrap_err();
+        let DeliverError::PublishedDurabilityUncertain(m, _) = &err else { panic!("{err}") };
+        assert!(err.to_string().contains("durability is uncertain"));
+        // it is published: the authority is this very manifest
+        assert_eq!(authority(data.path(), "h", root.path()).unwrap(), **m);
     }
 
     #[test]
     fn the_manifest_is_owner_only_and_leaves_no_temp_files() {
-        let (data, root) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        let (data, root) = dirs();
         deliver(data.path(), "h", root.path(), src(), &[item("a", b"1")]).unwrap();
         let real = std::fs::canonicalize(root.path()).unwrap();
         let path = manifest_path(data.path(), "h", &real);
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            assert_eq!(std::fs::metadata(&path).unwrap().permissions().mode() & 0o777, 0o600);
-        }
+        assert_eq!(std::fs::metadata(&path).unwrap().permissions().mode() & 0o777, 0o600);
         for dir in [path.parent().unwrap(), root.path()] {
             let names: Vec<_> = std::fs::read_dir(dir).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
             assert!(names.iter().all(|n| !n.contains(".tmp")), "{names:?}");
@@ -307,12 +486,11 @@ mod tests {
 
     #[test]
     fn the_strict_reader_refuses_bad_files() {
-        let (data, root) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        let (data, root) = dirs();
         let m = deliver(data.path(), "h", root.path(), src(), &[item("a", b"1")]).unwrap();
         let path = manifest_path(data.path(), "h", Path::new(&m.root));
         assert!(read(&path).is_ok());
         let good = std::fs::read_to_string(&path).unwrap();
-        // malformed, wrong state, unknown field, hostile payload path
         for text in [
             "{not json".to_string(),
             good.replace("\"verified\"", "\"pending\""),
@@ -322,35 +500,31 @@ mod tests {
             std::fs::write(&path, &text).unwrap();
             assert!(read(&path).is_err(), "{text}");
         }
-        // oversize
         std::fs::write(&path, vec![b' '; MAX_BYTES as usize + 1]).unwrap();
-        assert!(read(&path).is_err());
+        assert!(read(&path).is_err(), "oversize");
         std::fs::write(&path, &good).unwrap();
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o644)).unwrap();
-            assert!(read(&path).is_err(), "group/world access");
-            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).unwrap();
-            assert!(read(&path).is_ok());
-            let link = path.with_file_name("link.json");
-            std::os::unix::fs::symlink(&path, &link).unwrap();
-            assert!(read(&link).is_err(), "symlink");
-        }
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o644)).unwrap();
+        assert!(read(&path).is_err(), "group/world access");
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).unwrap();
+        assert!(read(&path).is_ok());
+        let link = path.with_file_name("link.json");
+        symlink(&path, &link).unwrap();
+        assert!(read(&link).is_err(), "symlink");
+        let fifo = path.with_file_name("fifo.json");
+        let c = CString::new(fifo.to_str().unwrap()).unwrap();
+        // SAFETY: valid C string; a fifo is made only to prove the reader does not block on or accept it.
+        assert_eq!(unsafe { libc::mkfifo(c.as_ptr(), 0o600) }, 0);
+        assert!(read(&fifo).is_err(), "fifo");
     }
 
     #[test]
     fn authority_needs_the_same_root_and_ignores_the_journal() {
-        let (data, root) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        let (data, root) = dirs();
         let old = deliver(data.path(), "h", root.path(), src(), &[item("a", b"1")]).unwrap();
-        // a journal file beside the manifest, even one claiming other files, changes nothing
-        let dir = manifest_path(data.path(), "h", Path::new(&old.root)).parent().unwrap().to_path_buf();
-        std::fs::write(dir.join("pending_update.json"), r#"{"files":["z"]}"#).unwrap();
-        assert_eq!(authority(data.path(), "h", root.path()).unwrap(), old);
-        // another host has none
-        assert!(authority(data.path(), "other", root.path()).is_none());
-        // a manifest that names a different identity is no authority
         let path = manifest_path(data.path(), "h", Path::new(&old.root));
+        std::fs::write(path.with_file_name("pending_update.json"), r#"{"files":["z"]}"#).unwrap();
+        assert_eq!(authority(data.path(), "h", root.path()).unwrap(), old);
+        assert!(authority(data.path(), "other", root.path()).is_none());
         let text = std::fs::read_to_string(&path).unwrap().replace(&format!("\"root_ino\": {}", old.root_ino), "\"root_ino\": 1");
         std::fs::write(&path, text).unwrap();
         assert!(authority(data.path(), "h", root.path()).is_none());
@@ -358,7 +532,7 @@ mod tests {
 
     #[test]
     fn authority_moves_only_with_a_new_verified_manifest() {
-        let (data, root) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        let (data, root) = dirs();
         let first = deliver(data.path(), "h", root.path(), src(), &[item("a", b"1")]).unwrap();
         let second = deliver(data.path(), "h", root.path(), src(), &[item("a", b"2"), item("b", b"3")]).unwrap();
         assert_ne!(first, second);
@@ -367,19 +541,21 @@ mod tests {
 
     #[test]
     fn removal_covers_only_files_still_matching_the_old_digest() {
-        let (data, root) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
-        let old = deliver(data.path(), "h", root.path(), src(), &[item("keep", b"k"), item("edit", b"e"), item("gone", b"g"), item("swap", b"s")]).unwrap();
+        let (data, root) = dirs();
+        let old = deliver(data.path(), "h", root.path(), src(), &[item("keep", b"k"), item("edit", b"e"), item("gone", b"g"), item("swap", b"s"), item("d/x", b"x")]).unwrap();
         let r = root.path();
         std::fs::write(r.join("edit"), b"user edit").unwrap();
         std::fs::remove_file(r.join("gone")).unwrap();
-        #[cfg(unix)]
-        {
-            std::fs::remove_file(r.join("swap")).unwrap();
-            std::fs::write(r.join("elsewhere"), b"s").unwrap();
-            std::os::unix::fs::symlink(r.join("elsewhere"), r.join("swap")).unwrap();
-        }
+        std::fs::remove_file(r.join("swap")).unwrap();
+        std::fs::write(r.join("elsewhere"), b"s").unwrap();
+        symlink(r.join("elsewhere"), r.join("swap")).unwrap();
+        // the folder `d` replaced by a link to a folder that holds an identical file
+        let other = tempfile::tempdir().unwrap();
+        std::fs::write(other.path().join("x"), b"x").unwrap();
+        std::fs::remove_dir_all(r.join("d")).unwrap();
+        symlink(other.path(), r.join("d")).unwrap();
         std::fs::write(r.join("unlisted"), b"mine").unwrap();
         let set = removable(&old, &std::fs::canonicalize(r).unwrap());
-        assert_eq!(set, vec!["keep".to_string()], "edited, missing, linked and unlisted files are never removable");
+        assert_eq!(set, vec!["keep".to_string()], "edited, missing, linked, link-parented and unlisted files are never removable");
     }
 }
