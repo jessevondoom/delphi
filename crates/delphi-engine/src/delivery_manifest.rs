@@ -172,15 +172,31 @@ fn open_dir(path: &Path) -> std::io::Result<OwnedFd> {
     openat(libc::AT_FDCWD, path.as_os_str(), libc::O_RDONLY | libc::O_DIRECTORY | libc::O_NOFOLLOW, 0)
 }
 
-/// Walks `rel` below `base` one component at a time with `openat(O_NOFOLLOW)`, making missing folders (owner-only) when `create`.
-fn walk(base: &OwnedFd, rel: &Path, create: bool) -> std::io::Result<OwnedFd> {
+/// The one rule for a folder that holds the manifest (the data directory and every folder below it), used by the writer and the
+/// reader alike so the writer never publishes what [`authority`] would refuse: owned by the current user, no group or other write.
+fn check_dir(dir: &OwnedFd) -> std::io::Result<()> {
+    let m = meta(dir)?;
+    if m.uid() != euid() {
+        return Err(bad("a delivery manifest folder is owned by someone else"));
+    }
+    if m.mode() & 0o022 != 0 {
+        return Err(bad("a delivery manifest folder is writable by group or others"));
+    }
+    Ok(())
+}
+
+/// Walks `rel` below `base` one component at a time with `openat(O_NOFOLLOW)`, making missing folders (owner-only) when `create`
+/// and syncing the parent after each one made. With `trusted`, every folder opened (made now or found) must pass [`check_dir`].
+fn walk(base: &OwnedFd, rel: &Path, create: bool, trusted: bool) -> std::io::Result<OwnedFd> {
     let mut dir = base.try_clone()?;
     for c in rel.components() {
         let Component::Normal(name) = c else { return Err(bad("a path is not plain and relative")) };
         if create {
             let cn = cstr(name)?;
             // SAFETY: `cn` is a valid C string and `dir` a live descriptor.
-            if unsafe { libc::mkdirat(dir.as_raw_fd(), cn.as_ptr(), 0o700) } < 0 {
+            if unsafe { libc::mkdirat(dir.as_raw_fd(), cn.as_ptr(), 0o700) } == 0 {
+                fsync_dir(&dir)?;
+            } else {
                 let e = std::io::Error::last_os_error();
                 if e.kind() != std::io::ErrorKind::AlreadyExists {
                     return Err(e);
@@ -188,6 +204,9 @@ fn walk(base: &OwnedFd, rel: &Path, create: bool) -> std::io::Result<OwnedFd> {
             }
         }
         dir = openat(dir.as_raw_fd(), name, libc::O_RDONLY | libc::O_DIRECTORY | libc::O_NOFOLLOW, 0)?;
+        if trusted {
+            check_dir(&dir)?;
+        }
     }
     Ok(dir)
 }
@@ -258,7 +277,7 @@ fn hash_at(dir: &OwnedFd, leaf: &std::ffi::OsStr) -> Option<String> {
 
 /// The hash of the regular file `rel` below the pinned `root`, every parent walked no-follow.
 fn hash_below(root: &OwnedFd, rel: &Path) -> Option<String> {
-    let dir = walk(root, rel.parent()?, false).ok()?;
+    let dir = walk(root, rel.parent()?, false, false).ok()?;
     hash_at(&dir, rel.file_name()?)
 }
 
@@ -272,15 +291,25 @@ pub fn deliver(data_dir: &Path, host: &str, root: &Path, source: Source, items: 
 
 fn deliver_with(data_dir: &Path, host: &str, root: &Path, source: Source, items: &[Item<'_>], hooks: &Hooks<'_>) -> Result<Manifest, DeliverError> {
     let real = std::fs::canonicalize(root)?;
+    // the manifest's folder chain is made and checked first, with the reader's own rule, so nothing is written to the root when
+    // the manifest could not be published (or would be refused by `authority`) anyway
+    let data_fd = open_dir(data_dir)?;
+    check_dir(&data_fd)?;
+    let rel = manifest_rel(host, &real);
+    let folder = walk(&data_fd, rel.parent().unwrap_or(Path::new("")), true, true)?;
     let root_fd = open_dir(&real)?;
     let rm = meta(&root_fd)?;
     let mut dirs: HashMap<PathBuf, OwnedFd> = HashMap::new();
+    let mut ids: HashMap<PathBuf, (u64, u64)> = HashMap::new();
     let mut files = Vec::with_capacity(items.len());
     for item in items {
         let rel = checked_rel(item.path)?;
         let (parent, leaf) = (rel.parent().unwrap_or(Path::new("")), rel.file_name().ok_or_else(|| bad("a payload has no file name"))?);
         if !dirs.contains_key(parent) {
-            dirs.insert(parent.to_path_buf(), walk(&root_fd, parent, true)?);
+            let fd = walk(&root_fd, parent, true, false)?;
+            let md = meta(&fd)?;
+            ids.insert(parent.to_path_buf(), (md.dev(), md.ino()));
+            dirs.insert(parent.to_path_buf(), fd);
         }
         let dir = &dirs[parent];
         if is_link_at(dir, leaf) {
@@ -293,10 +322,21 @@ fn deliver_with(data_dir: &Path, host: &str, root: &Path, source: Source, items:
     if let Some(f) = hooks.after_writes {
         f();
     }
+    // read-back from scratch: the root path must still name the pinned root, and every destination is reached again from the pinned
+    // root by no-follow opens, through a parent that is the very directory written into (same device and inode), then hashed
+    let again = meta(&open_dir(&real)?)?;
+    if (again.dev(), again.ino()) != (rm.dev(), rm.ino()) {
+        return Err(bad("the root no longer names the folder that was written into; no manifest was published").into());
+    }
     for p in &files {
         let rel = Path::new(&p.path);
-        let dir = &dirs[rel.parent().unwrap_or(Path::new(""))];
-        if hash_at(dir, rel.file_name().unwrap_or_default()).as_deref() != Some(p.sha256.as_str()) {
+        let parent = rel.parent().unwrap_or(Path::new(""));
+        let dir = walk(&root_fd, parent, false, false)?;
+        let md = meta(&dir)?;
+        if ids.get(parent) != Some(&(md.dev(), md.ino())) {
+            return Err(bad(format!("the folder of {} was moved or replaced during the delivery; no manifest was published", p.path)).into());
+        }
+        if hash_at(&dir, rel.file_name().unwrap_or_default()).as_deref() != Some(p.sha256.as_str()) {
             return Err(bad(format!("{} did not read back as written; no manifest was published", p.path)).into());
         }
     }
@@ -314,8 +354,6 @@ fn deliver_with(data_dir: &Path, host: &str, root: &Path, source: Source, items:
     if json.len() as u64 > MAX_BYTES {
         return Err(bad("the manifest would exceed its size limit; none was published").into());
     }
-    let rel = manifest_rel(host, &real);
-    let folder = walk(&open_dir(data_dir)?, rel.parent().unwrap_or(Path::new("")), true)?;
     stage_and_rename(&folder, std::ffi::OsStr::new(FILE), &json, 0o600)?;
     // published: from here on a failure is no longer "nothing was published"
     let synced = if hooks.fail_manifest_sync { Err(std::io::Error::other("injected folder sync failure")) } else { fsync_dir(&folder) };
@@ -329,9 +367,7 @@ fn deliver_with(data_dir: &Path, host: &str, root: &Path, source: Source, items:
 /// type (regular), owner (the current user) and permissions (owner-only) are checked, as is the folder's owner; at most
 /// `MAX_BYTES + 1` bytes are read from it, and more is refused. The shape is known and the state is `verified`.
 fn read_in(dir: &OwnedFd, name: &std::ffi::OsStr) -> std::io::Result<Manifest> {
-    if meta(dir)?.uid() != euid() {
-        return Err(bad("the delivery manifest's folder is owned by someone else"));
-    }
+    check_dir(dir)?;
     let fd = openat(dir.as_raw_fd(), name, libc::O_RDONLY | libc::O_NOFOLLOW | libc::O_NONBLOCK, 0)?;
     let md = meta(&fd)?;
     if !md.is_file() {
@@ -370,7 +406,9 @@ pub fn read(path: &Path) -> std::io::Result<Manifest> {
 pub fn authority(data_dir: &Path, host: &str, root: &Path) -> Option<Manifest> {
     let real = std::fs::canonicalize(root).ok()?;
     let rel = manifest_rel(host, &real);
-    let folder = walk(&open_dir(data_dir).ok()?, rel.parent()?, false).ok()?;
+    let data_fd = open_dir(data_dir).ok()?;
+    check_dir(&data_fd).ok()?;
+    let folder = walk(&data_fd, rel.parent()?, false, true).ok()?;
     let m = read_in(&folder, rel.file_name()?).ok()?;
     let md = meta(&open_dir(&real).ok()?).ok()?;
     (m.host == host && Path::new(&m.root) == real && m.root_dev == md.dev() && m.root_ino == md.ino()).then_some(m)
@@ -458,6 +496,62 @@ mod tests {
         assert!(matches!(err, DeliverError::Failed(_)), "{err}");
         assert_eq!(authority(data.path(), "h", root.path()).unwrap(), old);
         assert_eq!(std::fs::read(manifest_path(data.path(), "h", Path::new(&old.root))).unwrap(), before);
+    }
+
+    #[test]
+    fn a_parent_moved_and_replaced_by_an_identical_folder_during_the_delivery_fails_the_read_back() {
+        let (data, root) = dirs();
+        let old = deliver(data.path(), "h", root.path(), src(), &[item("d/b", b"2")]).unwrap();
+        let r = root.path().to_path_buf();
+        // the written folder is moved away and a new one with the same file and bytes takes its place: the hash alone would pass
+        let swap = move || {
+            std::fs::rename(r.join("d"), r.join("d-moved")).unwrap();
+            std::fs::create_dir(r.join("d")).unwrap();
+            std::fs::write(r.join("d/b"), b"4").unwrap();
+        };
+        let hooks = Hooks { after_writes: Some(&swap), fail_manifest_sync: false };
+        let err = deliver_with(data.path(), "h", root.path(), src(), &[item("d/b", b"4")], &hooks).unwrap_err();
+        assert!(matches!(err, DeliverError::Failed(_)) && err.to_string().contains("moved or replaced"), "{err}");
+        assert_eq!(authority(data.path(), "h", root.path()).unwrap(), old);
+    }
+
+    #[test]
+    fn a_root_replaced_during_the_delivery_fails_the_read_back() {
+        let (data, base) = dirs();
+        let root = base.path().join("root");
+        std::fs::create_dir(&root).unwrap();
+        let r = root.clone();
+        let swap = move || {
+            std::fs::rename(&r, r.with_file_name("root-moved")).unwrap();
+            std::fs::create_dir(&r).unwrap();
+        };
+        let hooks = Hooks { after_writes: Some(&swap), fail_manifest_sync: false };
+        let err = deliver_with(data.path(), "h", &root, src(), &[item("a", b"1")], &hooks).unwrap_err();
+        assert!(err.to_string().contains("no longer names"), "{err}");
+        assert!(authority(data.path(), "h", &root).is_none());
+    }
+
+    #[test]
+    fn a_manifest_folder_chain_that_the_reader_would_refuse_is_refused_by_the_writer_before_any_payload_is_written() {
+        // a data directory writable by others, a delivery folder found writable by others, and a manifest folder found so
+        for (depth, mode) in [(0, 0o775), (1, 0o777), (2, 0o770)] {
+            let (data, root) = dirs();
+            let mut dir = data.path().to_path_buf();
+            let rel = manifest_rel("h", &std::fs::canonicalize(root.path()).unwrap());
+            let chain: Vec<_> = rel.parent().unwrap().components().collect();
+            for c in chain.iter().take(depth) {
+                dir.push(c);
+                std::fs::create_dir(&dir).unwrap();
+            }
+            std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(mode)).unwrap();
+            assert!(deliver(data.path(), "h", root.path(), src(), &[item("a", b"1")]).is_err(), "depth {depth}");
+            assert!(!root.path().join("a").exists(), "nothing was written to the root at depth {depth}");
+            assert!(authority(data.path(), "h", root.path()).is_none());
+            // and the reader and writer agree: once it is made private again, both accept
+            std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700)).unwrap();
+            let m = deliver(data.path(), "h", root.path(), src(), &[item("a", b"1")]).unwrap();
+            assert_eq!(authority(data.path(), "h", root.path()).unwrap(), m);
+        }
     }
 
     #[test]
