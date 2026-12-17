@@ -687,10 +687,17 @@ fn two_concurrent_readers_never_overlap_their_lifecycles() {
         let db = db.clone();
         move || read_with_hooks(&db, "s1", None, plus(1), SpendConfig::default(), ha)
     });
+    // Every wait is bounded, so a failure fails instead of hanging.
+    let limit = Instant::now() + Duration::from_secs(20);
     while !started.load(Ordering::SeqCst) {
+        assert!(Instant::now() < limit, "the first reader never reached its hook");
         std::thread::sleep(Duration::from_millis(1));
     }
     let b = read_with_hooks(&db, "s1", None, plus(1), SpendConfig::default(), hb);
+    while !a.is_finished() {
+        assert!(Instant::now() < limit, "the first reader never finished");
+        std::thread::sleep(Duration::from_millis(1));
+    }
     assert!(a.join().unwrap().is_ok() && b.is_ok(), "both readers answer");
     assert!(b_saw_a_done.load(Ordering::SeqCst), "the second preflight began only after the first lifecycle's work was done");
 }
@@ -704,9 +711,32 @@ fn many_concurrent_readers_all_answer() {
             std::thread::spawn(move || read_copilot_spend(&db, "s1", None, plus(1), SpendConfig::default()))
         })
         .collect();
+    let limit = Instant::now() + Duration::from_secs(30);
     for h in handles {
+        while !h.is_finished() {
+            assert!(Instant::now() < limit, "a reader never finished");
+            std::thread::sleep(Duration::from_millis(1));
+        }
         assert!(h.join().unwrap().is_ok());
     }
+}
+
+#[test]
+fn a_fifo_in_place_of_the_store_returns_quickly_and_does_not_block_the_next_reader() {
+    use std::ffi::CString;
+    use std::os::unix::ffi::OsStrExt;
+    let dir = tempfile::tempdir().unwrap();
+    let fifo = dir.path().join("session-store.db");
+    let c = CString::new(fifo.as_os_str().as_bytes()).unwrap();
+    // SAFETY: a plain mkfifo on a path in a private temp dir.
+    assert_eq!(unsafe { libc::mkfifo(c.as_ptr(), 0o600) }, 0);
+    let t = Instant::now();
+    let r = read_copilot_spend(&fifo, "s1", None, plus(1), SpendConfig::default());
+    assert!(t.elapsed() < Duration::from_secs(5), "the preflight must not block on a FIFO");
+    assert_eq!(r.unwrap_err(), SpendError::StoreUntrusted);
+    // The lifecycle lock was released: a healthy store reads straight after.
+    let f = cold_0644();
+    assert!(f.read("s1", plus(1)).is_ok());
 }
 
 #[test]

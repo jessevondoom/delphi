@@ -20,8 +20,18 @@ use std::sync::OnceLock;
 /// The name the reader's URI carries: `vfs=delphi_ro`.
 pub(crate) const NAME: &str = "delphi_ro";
 
-/// The platform VFS this one delegates to: POSIX advisory locks only, never a dot-file or proxy lock.
+/// The platform VFS this one delegates to, chosen at compile time: it must use POSIX advisory locks only, never a dot-file or proxy
+/// lock (which would create `<db>.lock` beside the host's store).
+/// - macOS: the default `unix` VFS may fall back to dot-file or proxy locking there, so `unix-posix` is named (it exists because
+///   SQLite is built with `SQLITE_ENABLE_LOCKING_STYLE` on Apple platforms).
+/// - Other unix (Linux): locking-style is off, so `unix-posix` is not registered, and the default `unix` VFS already uses POSIX locks
+///   only, with no dot-file fallback.
+///
+/// There is no runtime fallback between them: a missing base keeps the reader off.
+#[cfg(target_os = "macos")]
 const BASE_NAME: &std::ffi::CStr = c"unix-posix";
+#[cfg(not(target_os = "macos"))]
+const BASE_NAME: &std::ffi::CStr = c"unix";
 
 /// The platform VFS this one delegates to, set once at registration.
 static BASE: AtomicPtr<ffi::sqlite3_vfs> = AtomicPtr::new(ptr::null_mut());
@@ -135,8 +145,9 @@ mod tests {
             let base = BASE.load(Ordering::SeqCst);
             assert!(!base.is_null());
             assert_eq!(std::ffi::CStr::from_ptr((*base).zName), BASE_NAME);
-            assert_eq!(BASE_NAME.to_str().unwrap(), "unix-posix");
-            let found = ffi::sqlite3_vfs_find(c"unix-posix".as_ptr());
+            let expected = if cfg!(target_os = "macos") { "unix-posix" } else { "unix" };
+            assert_eq!(BASE_NAME.to_str().unwrap(), expected);
+            let found = ffi::sqlite3_vfs_find(BASE_NAME.as_ptr());
             assert_eq!(base, found);
             let ours = ffi::sqlite3_vfs_find(c"delphi_ro".as_ptr());
             // Its own name is ours; every other callback is inherited from the base apart from open and delete.

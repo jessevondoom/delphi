@@ -431,13 +431,14 @@ fn preflight_with(store: &Path, after_trust: &dyn Fn()) -> Result<Preflight, Spe
     // a. The path comes from the daemon's host context; the final component is never a symlink.
     match std::fs::symlink_metadata(store) {
         Ok(m) if m.file_type().is_symlink() => return Err(SpendError::StoreUntrusted),
+        Ok(m) if !m.file_type().is_file() => return Err(SpendError::StoreUntrusted),
         Ok(_) => {}
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Err(SpendError::StoreMissing),
         Err(_) => return Err(SpendError::Unreadable),
     }
     let canonical = std::fs::canonicalize(store).map_err(|_| SpendError::Unreadable)?;
     // b. The database itself: a regular file, ours, not group- or world-writable, in a directory that is ours.
-    let f = std::fs::OpenOptions::new().read(true).custom_flags(libc::O_NOFOLLOW).open(&canonical).map_err(|_| SpendError::Unreadable)?;
+    let f = std::fs::OpenOptions::new().read(true).custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK).open(&canonical).map_err(|_| SpendError::Unreadable)?;
     let m = f.metadata().map_err(|_| SpendError::Unreadable)?;
     if !m.file_type().is_file() || m.uid() != euid || m.mode() & 0o022 != 0 {
         return Err(SpendError::StoreUntrusted);
