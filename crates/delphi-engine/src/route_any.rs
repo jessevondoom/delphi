@@ -406,11 +406,19 @@ pub fn route(bundle: &[RegEntry], roles: &[RoleRow], q: &Query, threshold: f32, 
 /// A duty default is promoted only when no council, red-team or panel trigger holds (they come first), and, after the caller's
 /// `route(role=…)` filter, only when its role is within it: a filtered call is never reordered by a duty row.
 pub fn name_roles(r: &mut Routed, roles: &[RoleRow], named: &[String], task: &str, filter: Option<&str>) {
+    let trigger = r.trigger;
+    name_roles_with(r, roles, named, task, filter, trigger);
+}
+
+/// [`name_roles`] with the trigger that decides duty precedence given apart from the routed trigger, which still drives the legacy
+/// research default. The briefing caps the text it ranks, so its routed trigger sees only the cap, as on main, while the duty reads
+/// the full task.
+pub fn name_roles_with(r: &mut Routed, roles: &[RoleRow], named: &[String], task: &str, filter: Option<&str>, duty_trigger: &str) {
     for role in named.iter().rev() {
         promote(r, roles, role, Lead::Named);
     }
     if named.is_empty() {
-        let duty = duty_for(task, r.trigger).filter(|(_, role)| filter.is_none_or(|f| f == *role));
+        let duty = duty_for(task, duty_trigger).filter(|(_, role)| filter.is_none_or(|f| f == *role));
         if let Some((_, role)) = duty {
             promote(r, roles, role, Lead::Duty);
         } else if r.trigger == "research" {

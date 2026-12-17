@@ -1442,14 +1442,13 @@ impl Server {
             .and_then(|p| Some((ar::registry(p.workspace()), ra::role_rows(p).ok()?)))
             .map(|(reg, rows)| {
                 let mut r = ra::route(&reg.entries, &rows, &ar::Query { text: &text, domain: None, role: None, limit: 10 }, threshold, None);
-                // Only the ranking is capped: the trigger, and with it the duty precedence, read the full task, as the hook does.
-                r.trigger = ra::trigger_of(task);
+                // The duty eligibility (markup, negation), its trigger precedence and the named roles read the full task; the ranking and
+                // the legacy research default see only the cap, as on main.
                 let resolver = packs.as_ref().map(|p| p.theme_resolver());
-                // The duty eligibility (markup, negation) and the named roles read the full task; only the ranking is capped.
-                ra::name_roles(&mut r, &rows, &ra::named_in(task, &rows, resolver.as_ref()), task, None);
+                ra::name_roles_with(&mut r, &rows, &ra::named_in(task, &rows, resolver.as_ref()), task, None, ra::trigger_of(task));
                 r
             })
-            .unwrap_or(ra::Routed { status: "no_specialist", trigger: ra::trigger_of(task), threshold, candidates: vec![], fallback: None });
+            .unwrap_or(ra::Routed { status: "no_specialist", trigger: ra::trigger_of(&text), threshold, candidates: vec![], fallback: None });
         let (seats, alone) = b::roster(&routed, &roles);
         let (escalation, rationale) = b::level(kind, routed.trigger, ambiguity, blast_radius);
 
@@ -2968,6 +2967,12 @@ mod tests {
         let late_trigger = format!("{plain}Review the diff.");
         assert_eq!(crate::route_any::trigger_of(&late_trigger), "panel");
         assert!(!roster(&mut s, &late_trigger).contains("writer"), "a trigger past the cap takes precedence over the duty");
+        // Round 11: the legacy research default sees only the capped text, as on main: a `research` past the cap adopts no scout, and
+        // the quotation mark gives no duty.
+        let late_research = format!("Explain this passage. {}\"Research notes\"", "Plain words fill the middle of the task. ".repeat(16));
+        assert!(late_research.chars().count() > 500);
+        let late = roster(&mut s, &late_research);
+        assert!(!late.contains("writer") && !late.contains("scout"), "{late}");
         let r: Value = serde_json::from_str(&text_of(&call_tool(&mut s, "route", json!({"task": "Odysseus: Summarize the draft"})))).unwrap();
         let top = &r["candidates"][0];
         assert!(top["role"] == "strategist" && top["named"] == true && top.get("duty_default").is_none(), "{r}");
