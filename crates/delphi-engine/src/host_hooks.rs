@@ -585,11 +585,14 @@ pub fn mention_lines(ws_dir: &Path, text: &str, host: &str) -> Vec<String> {
 pub fn named_lines(ws_dir: &Path, text: &str, host: &str) -> Vec<String> {
     let ids: Vec<&str> = crate::mcp_hosts::WORKER_ROLES.iter().map(|(r, _)| *r).collect();
     let mut found = crate::named_role::named(text, &crate::named_role::names(&ids, None));
+    // A role the prompt names counts even when it runs only inside Delphi (`messenger`): then no default may take the task.
+    let every: Vec<&str> = crate::frontmatter::ROLES.to_vec();
+    let names_a_role = !found.is_empty() || !crate::named_role::named(text, &crate::named_role::names(&every, None)).is_empty();
     // §8.2 item 8: a research prompt that names no role (in words or by `@`) goes to the scout by default.
     // `specs/107` §12.5: otherwise a duty row (prose to the writer, a fact-check to the validator, …) takes the task, as research does.
-    let unnamed = found.is_empty() && !text.contains('@');
+    let unnamed = !names_a_role && !text.contains('@');
     let trigger = crate::route_any::trigger_of(text);
-    let duty = crate::route_any::duty_of(text).filter(|_| unnamed && matches!(trigger, "none" | "research")).map(|(_, role)| role);
+    let duty = crate::route_any::duty_for(text, trigger).filter(|_| unnamed).map(|(_, role)| role);
     let research = unnamed && duty.is_none() && trigger == "research";
     if let Some(role) = duty {
         found.push(role.into());
@@ -1794,6 +1797,20 @@ mod tests {
         let s = named_lines(&dir, "ask the strategist to research pricing", "claude-code");
         assert!(s.len() == 1 && s[0].contains("(role strategist)"), "{s:?}");
         assert!(named_lines(&dir, "@builder research why the build is slow", "claude-code").is_empty());
+    }
+
+    /// `specs/107` §12.5 (P1 4 and P1 1 of the read of #1280): the hook's duty default yields to a role named in words, even one that runs
+    /// only inside Delphi, and to the `research` trigger, except for `fact_check`.
+    #[test]
+    fn a_duty_line_yields_to_a_named_inside_role_and_to_research() {
+        let (_t, dir) = ws();
+        let w = named_lines(&dir, "write a library page about the SECRET-PLAN", "claude-code");
+        assert!(w.len() == 1 && w[0].contains("(role writer)") && !w[0].contains("SECRET"), "{w:?}");
+        assert!(named_lines(&dir, "Summarize this; ask the messenger to review it", "claude-code").is_empty(), "messenger is named: no writer line");
+        let r = named_lines(&dir, "Summarize the research findings", "claude-code");
+        assert!(r.len() == 1 && r[0].contains("(role scout)") && r[0].contains("asks for research"), "{r:?}");
+        let f = named_lines(&dir, "fact-check claims in a research note before the library", "claude-code");
+        assert!(f.len() == 1 && f[0].contains("(role validator)"), "{f:?}");
     }
 
     /// §2 budgets (400 ms for the brief, 150 ms for a prompt with a mention) are for a warm disk; a debug build under a loaded

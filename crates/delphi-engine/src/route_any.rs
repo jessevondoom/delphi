@@ -155,25 +155,40 @@ const POLITE_PREFIXES: &[&[&str]] = &[&["please"], &["can", "you"], &["could", "
 const NEGATIONS: &[&str] = &["don't", "dont", "never", "no", "not", "without", "skip", "avoid", "yet", "later"];
 const AUDIT_SECURITY: &[&str] = &["security", "secure", "vulnerab", "exploit", "attack", "threat"];
 
-/// Step 1 of the action matcher (§12.5 item 2b): lower-case, and blank out what is in backticks, code fences or matching quotation
-/// marks. An opening mark with no closing one blanks nothing.
+/// Step 1 of the action matcher (§12.5 item 2b): lower-case, and blank out what is in backticks, code fences (``` or ~~~), or
+/// matching quotation marks (double, curly, or single). A single quote opens a span only at the start of a word and closes only at
+/// the end of one, so an apostrophe (`don't`, `architect's`) is never a quote. An opening mark with no closing one blanks nothing.
 fn blank_quoted(task: &str) -> String {
     let lower = task.to_lowercase().replace(['\u{2019}', '\u{2018}'], "'");
+    let c: Vec<char> = lower.chars().collect();
     let mut out = String::with_capacity(lower.len());
-    let mut rest = lower.as_str();
-    while let Some((i, open)) = rest.char_indices().find(|(_, c)| matches!(c, '`' | '"' | '\u{201c}')) {
-        let close = if open == '\u{201c}' { '\u{201d}' } else { open };
-        let after = &rest[i + open.len_utf8()..];
-        match after.find(close) {
-            Some(j) => {
-                out.push_str(&rest[..i]);
-                out.push(' ');
-                rest = &after[j + close.len_utf8()..];
+    let mut i = 0;
+    while i < c.len() {
+        // The opener at `i`, as its length and the closer to look for.
+        let opener: Option<(usize, Vec<char>)> = match c[i] {
+            '`' | '~' => {
+                let n = c[i..].iter().take_while(|x| **x == c[i]).count();
+                (c[i] == '`' || n >= 3).then(|| (n, vec![c[i]; n]))
             }
-            None => break,
+            '"' => Some((1, vec!['"'])),
+            '\u{201c}' => Some((1, vec!['\u{201d}'])),
+            '\'' if i == 0 || c[i - 1].is_whitespace() || "([{,:;".contains(c[i - 1]) => Some((1, vec!['\''])),
+            _ => None,
+        };
+        let close = opener.as_ref().and_then(|(n, closer)| {
+            (i + n..c.len()).find(|&j| c[j..].starts_with(closer) && (closer[0] != '\'' || c.get(j + 1).is_none_or(|x| !x.is_alphanumeric())))
+        });
+        match (opener, close) {
+            (Some((_, closer)), Some(j)) => {
+                out.push(' ');
+                i = j + closer.len();
+            }
+            _ => {
+                out.push(c[i]);
+                i += 1;
+            }
         }
     }
-    out.push_str(rest);
     out
 }
 
@@ -217,11 +232,12 @@ fn starts_with_phrase(tokens: &[String], phrase: &str) -> bool {
     tokens.len() >= p.len() && p.iter().zip(tokens).all(|(a, b)| *a == b)
 }
 
-/// The row a surviving clause (negations dropped, polite prefix removed) matches, if any.
-fn row_of_clause(t: &[String]) -> Option<&'static str> {
+/// Every row a surviving clause (negations dropped, polite prefix removed) matches. More than one is a mixed intent (§12.5 item 2c).
+fn rows_of_clause(t: &[String]) -> Vec<&'static str> {
+    let mut rows: Vec<&'static str> = Vec::new();
     for (row, phrases) in DUTY_PHRASES {
-        if (*row != "spec_commit" || SPEC_COMMIT_ENABLED) && phrases.iter().any(|p| starts_with_phrase(t, p)) {
-            return Some(row);
+        if (*row != "spec_commit" || SPEC_COMMIT_ENABLED) && phrases.iter().any(|p| starts_with_phrase(t, p)) && !rows.contains(row) {
+            rows.push(row);
         }
     }
     let w = |i: usize| t.get(i).map(String::as_str).unwrap_or("");
@@ -235,17 +251,16 @@ fn row_of_clause(t: &[String]) -> Option<&'static str> {
                 || (x == "failure" && window.get(i + 1).is_some_and(|n| n.starts_with("mode")))
         });
         if object {
-            return Some("audit");
+            rows.push("audit");
         }
     }
     // `outbound`: draft, write or compose, then a or an, up to two words, then the kind of message; or `reply to the contributor`.
-    if matches!(w(0), "draft" | "write" | "compose") && matches!(w(1), "a" | "an") && (2..=4).any(|i| matches!(w(i), "email" | "message" | "reply" | "announcement")) {
-        return Some("outbound");
+    if (matches!(w(0), "draft" | "write" | "compose") && matches!(w(1), "a" | "an") && (2..=4).any(|i| matches!(w(i), "email" | "message" | "reply" | "announcement")))
+        || starts_with_phrase(t, "reply to the contributor")
+    {
+        rows.push("outbound");
     }
-    if starts_with_phrase(t, "reply to the contributor") {
-        return Some("outbound");
-    }
-    None
+    rows
 }
 
 /// The action matcher (§12.5 item 2b, 2c): the row `(trigger, role)` a task that names no role asks for, if exactly one does.
@@ -264,7 +279,7 @@ pub fn duty_of(task: &str) -> Option<(&'static str, &'static str)> {
         if matches!(t.first().map(String::as_str), Some("research" | "investigate")) || starts_with_phrase(t, "look into") {
             research = true;
         }
-        if let Some(r) = row_of_clause(t) {
+        for r in rows_of_clause(t) {
             if !rows.contains(&r) {
                 rows.push(r);
             }
@@ -274,6 +289,12 @@ pub fn duty_of(task: &str) -> Option<(&'static str, &'static str)> {
         [r] if !research => DUTY_DEFAULTS.iter().find(|(k, _)| k == r).map(|(k, role)| (*k, *role)),
         _ => None,
     }
+}
+
+/// The duty row that applies given the trigger the task holds (§12.5 item 2d): council, red-team and panel come first and leave none;
+/// a `research` trigger yields to nothing but `fact_check`; otherwise (`none`) any live row applies.
+pub fn duty_for(task: &str, trigger: &str) -> Option<(&'static str, &'static str)> {
+    duty_of(task).filter(|(row, _)| trigger == "none" || (trigger == "research" && *row == "fact_check"))
 }
 
 /// One ranked candidate.
@@ -367,7 +388,7 @@ pub fn name_roles(r: &mut Routed, roles: &[RoleRow], named: &[String], task: &st
         promote(r, roles, role, Lead::Named);
     }
     if named.is_empty() {
-        let duty = duty_of(task).filter(|_| matches!(r.trigger, "none" | "research")).filter(|(_, role)| filter.is_none_or(|f| f == *role));
+        let duty = duty_for(task, r.trigger).filter(|(_, role)| filter.is_none_or(|f| f == *role));
         if let Some((_, role)) = duty {
             promote(r, roles, role, Lead::Duty);
         } else if r.trigger == "research" {
@@ -939,6 +960,40 @@ mod tests {
             assert_eq!(duty_role(t), None, "{t}");
         }
         assert_eq!(go("review this diff for vulnerabilities", None).trigger, "red_team");
+    }
+
+    /// The read of #1280, P1 1: under §12.5 item 2d only `fact_check` beats the `research` trigger; any other row yields to the scout.
+    #[test]
+    fn only_fact_check_beats_the_research_trigger() {
+        let r = go("Summarize the research findings", None);
+        assert!(r.trigger == "research" && r.candidates[0].role == "scout" && r.candidates[0].research && r.candidates.iter().all(|c| c.duty_default.is_none()), "{:?}", r.candidates[0]);
+        let f = go("fact-check claims in a research note before the library", None);
+        assert_eq!(f.candidates[0].duty_default.as_deref(), Some("validator"));
+        assert_eq!(duty_for("Summarize the research findings", "research"), None);
+        assert_eq!(duty_for("summarize this", "none").map(|(_, r)| r), Some("writer"));
+        assert_eq!(duty_for("summarize this", "panel"), None);
+    }
+
+    /// The read of #1280, P1 2: single-quoted spans and `~~~` fences are blanked like the other quotations, and an apostrophe is not a quote.
+    #[test]
+    fn single_quotes_and_tilde_fences_blank_like_other_quotes() {
+        let who = |t: &str| duty_of(t).map(|(_, r)| r);
+        assert_eq!(who("Explain this example: 'First read the note; then summarize it'"), None);
+        assert_eq!(who("Explain this example: 'summarize it'"), None);
+        assert_eq!(who("see ~~~\nsummarize this\n~~~"), None);
+        assert_eq!(who("see ~~~summarize this~~~"), None);
+        assert_eq!(who("summarize the architect's note and the owner's list"), Some("writer"), "apostrophes are not quotes");
+        assert_eq!(who("don't forget: summarize this"), Some("writer"));
+        assert_eq!(who("'summarize' this"), None, "a quoted word is blanked");
+    }
+
+    /// The read of #1280, P1 3: a clause that matches two rows is a mixed intent and promotes nothing (§12.5 item 2c).
+    #[test]
+    fn a_clause_matching_two_rows_promotes_nothing() {
+        assert_eq!(duty_of("Write a summary email to the maintainers"), None);
+        assert_eq!(duty_role("Write a summary email to the maintainers"), None);
+        assert_eq!(duty_of("write a summary of the council outcome").map(|(_, r)| r), Some("writer"));
+        assert_eq!(duty_of("draft an email to the maintainers").map(|(_, r)| r), Some("messenger"));
     }
 
     /// A4-AC11 (D1 part): the shipped manifests, the table on, the full matcher.
