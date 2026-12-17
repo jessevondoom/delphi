@@ -334,6 +334,8 @@ Research the operator asks for (the expand job, `specs/028` §10) is written whe
 
 ## 23. Amendment 058-A11: a moved project is held, not lost, and `delphi relink` re-points it (approved 2026-12-05)
 
+> **Proposed amendment, not approved:** [`specs/062`](062-delphi-as-host-agent-mcp-server.md) §3.3.1 (062-A2, Rule 2) makes `scope::placement` the one resolver for host roots, pointers and `search_kb`.
+
 **Status: approved.** It was approved by the operator on 2026-12-05, in three messages quoted verbatim in order:
 
 1. "yes please run a council. i approve the spec/concept. let's see what the crew thinks."
@@ -788,6 +790,12 @@ None open. The operator answered on 2026-12-04, verbatim: "1. yes please. 2. 2. 
 - **AC-3.** Retrieval that times out or fails yields a turn with no passages and a notice, never a refusal or a delay past the deadline.
 - **AC-4.** The orchestrator's talk-only turn receives an `L0` passage as labelled data, runs with no tools, and is not refused. A harness offered any tool is still refused at `L1` or lower.
 - **AC-5.** A dispatch from an orchestrator turn that read `L0` text waits for approval in any of the three forms of R5 (app card, `Proceed? [Y/n]` at a terminal, the operator's attended words naming it). A piped answer, a relayed message or a model's text approves nothing. The child starts only on yes, at the operator's trust, and on no nothing starts. A dispatch from a turn that read no `L0` text starts as today.
+- **AC-A12-5b.** A child launched from a below-threshold turn receives exactly the approved objective and the pointer ids, and nothing else from the turn.
+  - A marker string in the reader's note, or in a source's text, appears in the card's display block under "shown to you, not sent to the child", and in no part of the launch (prompt, objective, pointers, environment, files).
+  - After "use this in the objective" and an approval bound by E3-6, the marker is present exactly as shown.
+  - After an edit that removes it, the marker is absent.
+  - An adoption whose edit hash or plan hash does not match is refused, and nothing starts.
+- **AC-A12-5c.** E3-6 item 8's cases pass in the app and in `delphi chat`.
 - **AC-6.** After a turn that read `L0` text, the next acting turn launches, and receives that turn only as quoted data or a pointer. Tests cover a read followed by the next turn, app and CLI, and a reconnect.
 - **AC-7.** No silent cut anywhere: every budget prints what it left out.
 
@@ -832,8 +840,8 @@ S1 ships alone first. S3 depends on S2. S5 depends on S3 and S4.
 
 **P0-2. The dispatch objective carries taint, and there is a gap at `L1`.**
 - (a) Every trigger in R5, AC-4 and AC-5 that says "read `L0`" now reads "read anything below the acting threshold".
-- (b) A dispatch from a turn below the threshold separates the operator's own verbatim words, which are trusted, from the orchestrator's note, which is shown fenced and labelled untrusted.
-- (c) The approval in any form of R5 shows the exact objective the child will receive, the child's capability scope (read-only, or worktree write and shell), and the Delphi-written ids of the below-threshold sources that turn read. The operator may edit the objective before approving.
+- (b) A dispatch from a turn below the threshold carries, **in its payload**, only the operator's own verbatim words, the Delphi-built objective, and the Delphi-written ids of the below-threshold sources the turn read (E3-2). The orchestrator's or reader's note is **display only**. The card shows it separately, labelled "shown to you, not sent to the child", and it enters the payload only when the operator adopts it in an edit bound by E3-6.
+- (c) The approval in any form of R5 shows the exact objective the child will receive (the payload, character for character), the child's capability scope from the evaluated plan (E3-1), and the pointer ids. The operator may edit the objective before approving, and the edit is bound to the rendered plan and consumed with the answer (E3-5, E3-6).
 - (d) The child's durable writes carry the computed tier of what it read, as today (charter §4.3). Approval raises the trust of the dispatch, not of the child's outputs.
 
 **P0-3. "Toolless" must be enforced, not assumed.**
@@ -944,6 +952,432 @@ The paste is the only way they reach an agent today. Removing it from every span
 
 **Unchanged:** R3, R5, R6, R7, §24.9 and §24.10 still hold. AC-A12-n tests for R4 and P0-1 follow these rules instead.
 
+### 24.14 Erratum 058-A12-E3 (APPROVED, v5): one plan object and one launcher; the reader's note is display only; the talk-only process is isolated by the operating system and validated before input; an answer is accepted only from an authenticated client with input-origin evidence, bound to the rendered plan, and consumed once (2026-12-16)
+
+**Status: approved** by the operator on 2026-12-16 (PR #1260, at `a211efd4`), in their words: "approve specs … 058 E3 (#1260), …" (one line that approved eleven amendments at once; the rest of it names the others). Recorded by the orchestrator in the host session that holds the operator's turn (`specs/135` §20.3), after the cross-family `red-team` read (gpt-6.2-sol) of this head cleared it. It changes authority (OD-4's criterion, P0-2(b) and (c), P0-3(a), R5's approval forms, spec 020 amendment A1 rule 4 (#1272), spec 126 amendment A2 rules 4 and 8 (#1273)). §24.15 (E4, approved 2026-12-16) depends on E3-1, E3-2, E3-3 and E3-6. This revision keeps the item numbers E4 cites, and E4's text is not changed.
+
+**Review record.**
+- *Historical reads (closed).* The red-team read drafts 1 to 3 of this erratum, and those findings were taken in v4. The red-team then re-read v4 on #1260 (head 39122b0) and returned **HOLD**: five P0s, two P1s and one P2, as recorded on #1260. That read judged v4 and does not judge this text.
+- *Owed.* A fresh cross-family red-team read of the v5 head, covering this section, spec 020 amendment A1 v5 (#1272) and spec 126 amendment A2 v5 (#1273) together. No slice below starts before that read and the operator's approval.
+
+**Who decided what.**
+- E3-1 item 4 (the architect's spec drafts) was decided by the operator on 2026-12-15: "go with [the architect] on this one". Its conditions, and the rule that it stays off until its prerequisites are built (item 4), are the architect's.
+- Choices recorded as following the operator's standing words of 2026-12-16 ("choose the lower friction / higher capability options for any outstanding choices") are marked *(standing words)*.
+- Three choices were left to the operator (OD-E3-1 to OD-E3-3, at the end). Each is recorded there at its recommended option, applied under the standing words.
+
+**The constraint these items keep.**
+- None takes a capability that `main` has, adds a required terminal step on the default path, or weakens a gate to avoid one.
+- Where a proof cannot be made, the turn runs as `main` does, or the answer moves to the authenticated card action in the app (one click). An origin that cannot be proved does not by itself disable a path.
+
+**Order (normative).** The contracts come before the work that consumes them:
+1. E3-S1, the plan object and launcher;
+2. E3-S2, the input contract;
+3. E3-S3, payload separation (display and payload types);
+4. E3-S4, the reader gate (routing, isolation, init validation);
+5. then A12-S5 part 2 (#1259, reworked onto E3-S2 and E3-S3) and parts 3 and 4; a part that sends below-threshold text to a harness also needs E3-S4;
+6. then E4-S1 onward. **Every E4 slice that uses the reader or the sensor (E4 items 2, 9 and 13B) depends on E3-S4 having merged.** Until then, E4 runs its no-reader path (item 9).
+
+E4-S11 builds on E3-S2's verified input path and does not build a second one.
+
+---
+
+**E3-1. One authoritative grant inventory, one plan object, one launcher (replaces the example and the test in §24.10 item 1).**
+
+1. **The criterion is unchanged.** A dispatch from a turn that read below the acting threshold needs approval only when the child's scope reaches past what a tainted span may already do (charter §4.3; spec 145).
+
+2. **The inventory and the plan.**
+   - **The grant inventory** is one daemon-held, versioned list of every grant that exists: each carrier's native capabilities (spec 020 amendment A1 rule 1's inventory, #1272), every Delphi MCP tool, each connector, delegation (`dispatch_agent`, `spawn_agent_pack`), timers, privileged settings and auto-approval. Each entry has a class (read, capture, note, governed write, worktree write, shell, network, outbound, delegation, timer, connector, setting).
+   - **A grant that is not in the inventory at evaluation does not exist for the plan.**
+   - The function that builds a child's launch produces **one plan object, once**, from the inventory version and the role's ratified manifest snapshot. The plan holds:
+     - the role;
+     - the start tier, which is `min(plan tier, source_ceiling)` where E4 sets one;
+     - the exact native tools, the exact Delphi tools, connectors, delegation, timers, settings and auto-approval;
+     - the payload (E3-2) and its hash;
+     - the pointer ids;
+     - the workspace, project and mission;
+     - E4's `source_ceiling` (item 6), when there is one;
+     - E4's `trust_deps`, including the launching span's lineage (items 17A and 17B), written by Delphi;
+     - the inventory version.
+   - **The grant-set hash** (E4 item 7 cites it) covers the canonical grant set. **The plan hash** covers the whole object.
+
+3. **One decision step, on both paths.** The launcher calls `decide(plan)` once. It returns exactly one of:
+   - (a) **no card**: every grant is on this closed list and no other rule forbids it:
+     - Delphi's read and capture tools (`worker_tools` for the role);
+     - taint-marked local notes and drafts under the role's manifest globs, which never overlap the governed globs of spec 126 amendment A2 rule 7 (#1273);
+     - for the `architect` only, `propose_spec`, as item 4 narrows it;
+   - (b) **a standing match**: E4 item 7's entry (id and version), checked against this plan's grant-set hash, `source_ceiling` (none allowed) and `trust_deps` (no principal item, no source entry, lineage not `unknown`);
+   - (c) **a card** whose hash covers the plan hash.
+
+   Any other grant needs a card, whatever the role is called. The capability card of spec 106 is never consulted.
+
+4. **The architect's spec drafts need no card, and only those.** *Operator, 2026-12-15: "go with [the architect] on this one".* Item 3(a)'s `propose_spec` entry is **off until** spec 126 amendment A2 (#1273) slices A2-S1, A2-S3 and A2-S4 (the validator, the single gate, and the ledger checked outside the tree), then A2-S2 (the capability), and E3-S2 (the approval boundary) are built. Until then an `architect` dispatch after a below-threshold read is carded, as `main` cards an acting role today. This is no loss against `main`, which has no such grant.
+
+   When it is on, it needs all four conditions, which are unchanged from v4:
+   - the grant set is exactly item 3(a)'s first two entries plus `propose_spec`;
+   - the `propose_spec` capability is issued by the launch and bound to this span (126 amendment A2 rule 4, v5, #1273);
+   - writes are only those allowed by A2 rules 5 to 7;
+   - everything written is recorded `external_untrusted` before it is published (A2 rule 9).
+
+5. **Launched from the plan as evaluated, never resolved again.** The launcher builds the child's configuration **from the plan's grant set only, in allowlist form**:
+   - an explicit native tool list, with every other inventory entry disabled;
+   - a strict MCP configuration naming only Delphi's server, served to this span under a launch token;
+   - Delphi's server filtering its tool table by that token to the plan's Delphi tools;
+   - no connector that the plan does not name.
+
+   Effects of this rule:
+   - A tool, connector or MCP server registered after evaluation is not in the plan, so it is not offered. A call to it is refused by name.
+   - A role-table, manifest or inventory change after evaluation does not change the child that is launched.
+   - If the launch cannot be built as evaluated (a grant can no longer be granted), nothing starts, a line is shown, and a new plan is evaluated and carded.
+   - The start is E4 item 17C's reading effect, done as one critical section: take the trust lock shared, take the span lock, validate `trust_deps`, write `begun` with the plan hash, then spawn.
+
+6. The forecast of P1-1(c) (fewer than 1 dispatch in 5 needs approval) is **untested**. The tripwire stands, and the strategist re-forecasts after A12-S5 runs on real chats.
+
+7. **Tests.**
+   - A no-card plan holding any grant outside item 3(a) is carded.
+   - A Delphi tool registered after evaluation, a connector enabled after evaluation, an MCP server added to the host's configuration after evaluation, and a role-table or manifest change after evaluation each leave the launched child's tools byte-identical to the plan. A call to the late tool is refused.
+   - A grant missing from the inventory is denied in the child.
+   - `decide` returns a standing match only when the grant-set hash, the empty `source_ceiling` and `trust_deps` all pass. One added grant gives a card.
+   - A plan hash mismatch between card and launch starts nothing.
+   - The architect's cardless path is refused while any prerequisite of item 4 is unbuilt (a feature-gate test).
+
+8. **The builder verifies the grant computation in code before E3-S1** (the role scopes read by `harness_decide` in `harness_run.rs`, #1259's acting-role allowlist, the launch builders) and corrects this item to fit the code.
+
+---
+
+**E3-2. The reader's note is display data; it never enters the child's payload (replaces §24.8 P0-2(b) and (c) in place; see that block).**
+
+1. **Two types.**
+   - **Display:** the reader's note, the readable source names (OD-5), the tiers and the grant set.
+   - **Payload:** the operator's verbatim words, the Delphi-built objective template (E4 item 6), the objective as approved, Delphi-written pointer ids, and the role.
+   - Only the payload is put into a launch. The payload builder cannot take a display field (a type-level test).
+2. **What the reader returns.** A note, pointer ids, and one constrained `role` from Delphi's closed list. The role is a suggestion. Delphi computes the plan (E3-1).
+3. **Adoption is a bound edit.** "Use this in the objective" (the app's card action, and the terminal's edit) copies the note into the editable objective field. It enters the payload only when the operator approves with that edit. The edit is bound by E3-6 (the tuple, the origin, the plan hash with the edit's hash) and consumed with the answer.
+4. The child reads the pointed sources itself (R5). Its reads taint it when they happen.
+5. **This changes `main`.** `talk_only.rs` today fences the note into the child's objective. That stops here. The child keeps every pointer and reads the sources itself, and the operator can adopt the note in one action on the card. This is no capability loss, and on the card path it adds no step.
+6. **Tests:** see AC-A12-5b.
+
+---
+
+**E3-3. The talk-only process is isolated by the operating system and validated before input (replaces §24.8 P0-3(a)'s "covered by a canary test" for `claude`, and v4 of this item).**
+
+1. **Routing is spec 143 amendment C2's (#1260), and only that.** For below-threshold input, an endpoint is eligible only if it is a keyed API endpoint (zero-capability by construction) or a validated reader (items 2 to 4). Everything else is spec 143 amendment C2's (#1260) and is not restated here. An explicitly targeted harness that is not a validated reader is ineligible, so C2 ignores it and continues with the next endpoint. Items 2 to 6 apply only to the `claude` CLI bridge.
+
+2. **One command line.** The talk-only command is built by one function. A test asserts its exact set:
+   - built-in tools empty;
+   - an empty strict MCP configuration;
+   - no hooks and no setting sources;
+   - no session persistence;
+   - an empty temporary home;
+   - safe mode;
+   - one turn.
+
+3. **A runtime that no other process can change while the reader lives, tied to the exact process.** The isolation is applied by Delphi **before `exec`** to the process whose pipes Delphi holds. The guarantee lasts the whole lifetime of that process. A hash taken once is a check, not the guarantee.
+   - **Immutability comes from the content, not from the path.** The executable the reader runs must be one the kernel holds unchangeable for the process's lifetime:
+     - **Linux:** the executable is copied into a `memfd`, hashed, sealed (`F_SEAL_WRITE`, `F_SEAL_GROW`, `F_SEAL_SHRINK`, `F_SEAL_SEAL`) and started with `fexecve`. No process, of any user, can change a sealed `memfd`.
+       - The reader runs with **no user namespace**, because a same-user process holds every capability inside one. Landlock denies writes outside the temporary home. Execution of anything other than the measured image is denied by item (i) 4, not by Landlock.
+       - **A verified process-memory boundary.** A sealed binary does not protect a live process, so Delphi also needs item (i) below, including its items 1 (crash dumps), 4 (the exec invariant) and 5 (both pipe endpoints), shown positively before any input is written:
+         - (i) **the reader is non-dumpable, and the kernel keeps it so for its whole lifetime.** The boundary is made by the kernel at launch, not by any later check. Delphi applies all of the following in the child **before `fexecve`**, and every one is inherited across `exec` and can't be undone by the reader:
+           1. **Non-dumpable from the first instruction.** The sealed `memfd` is set execute-only (`fchmod 0111`) and started with `fexecve`. The kernel starts a process from an image it can't read with its dumpable flag set to `fs.suid_dumpable`. Delphi reads that setting, and `core_pattern`, positively at launch:
+              - **`0`:** the reader is non-dumpable, and the kernel writes no core at all, whatever `core_pattern` names;
+              - **`2`, and `core_pattern` is an absolute file path:** the reader can be dumped only as a root-owned file, and root is already outside this boundary;
+              - **`1`, or `2` with a `core_pattern` that pipes to a collector**, or either setting unreadable: the harness is **ineligible** (item 5). `RLIMIT_CORE` doesn't bind a pipe collector, and Delphi can't verify what a collector stores.
+
+              `RLIMIT_CORE` is still set to 0, as a further layer. `doctor` mentions `fs.suid_dumpable=0` only as an option, which needs root, when this case makes the harness ineligible.
+           2. **`PR_SET_NO_NEW_PRIVS`**, which is required for item 3 and blocks any privilege gain at `exec`.
+           3. **A seccomp filter, installed once and never removable.**
+              - **The ABI comes first.** The filter's first instructions load `seccomp_data.arch`. Only the build's native ABI is admitted:
+                - `AUDIT_ARCH_X86_64` for an x86-64 build, and there any syscall number with `__X32_SYSCALL_BIT` set is killed;
+                - `AUDIT_ARCH_AARCH64` for an AArch64 build.
+
+                Every other `arch` value gets `SECCOMP_RET_KILL_PROCESS`. That includes i386 through `int 0x80`, x32 and AArch32 compat.
+              - Within the admitted ABI, every rule below is written against that ABI's syscall numbers, generated from the kernel headers, not written by hand.
+              - **The rules:** the filter sends `execve` and `execveat` to the daemon (item 4), and returns `EPERM` for:
+                - `prctl(PR_SET_DUMPABLE, arg2 ≠ 0)`, while `prctl(PR_SET_DUMPABLE, 0)` is allowed;
+                - `prctl(PR_SET_PTRACER, …)`, with any argument;
+                - `ptrace` and `process_vm_writev`;
+                - `memfd_create`;
+                - `unshare`, and `clone` with `CLONE_NEWUSER`.
+
+                It returns `ENOSYS` for `clone3`, whose flags a filter can't inspect, so the C library falls back to `clone`.
+           4. **The exec invariant: one exec, the measured one, and no other for the whole lifetime.** The reader process and every fork of it run only the sealed, measured `memfd` image. After the initial `fexecve`, no `exec` of any object succeeds, whenever or however that object was acquired (a path, a descriptor received over a socket, a `memfd`, or anything else).
+              - **The enforcement is seccomp, supervised by the daemon.** The item 3 filter sends `execve` and `execveat` to the daemon (`SECCOMP_RET_USER_NOTIF`).
+              - **The bootstrap.** The child that becomes the reader is created by `fork`, with no `CLONE_VM` and no `CLONE_FILES`, and never by `vfork` or `posix_spawn`. So it is single-threaded and shares neither memory nor its descriptor table with anyone. It runs only Delphi's own code, which makes only the system calls listed here, in this order:
+                1. `dup3` the sealed, measured `memfd` onto **descriptor 3**, and the daemon's hand-off socket onto descriptor 4, both with `O_CLOEXEC`. Then `close_range(5, ~0)`. The pipes are descriptors 0, 1 and 2.
+                2. `PR_SET_NO_NEW_PRIVS`, then Landlock's `restrict_self`, then `seccomp(SECCOMP_SET_MODE_FILTER, SECCOMP_FILTER_FLAG_NEW_LISTENER)`, which returns the listener `L`.
+                3. Send `L` to the daemon over descriptor 4 (`SCM_RIGHTS`; the daemon receives it with `MSG_CMSG_CLOEXEC`). Close `L` and descriptor 4, and check that both are gone (`fcntl(F_GETFD)` returns `EBADF`). A check that fails exits the bootstrap without an exec, and the harness is ineligible.
+                4. `execveat(3, "", argv, envp, AT_EMPTY_PATH)`.
+
+                After step 3, **only the daemon holds the listener**. The reader and its forks inherit the filter, which keeps reporting to the daemon's listener, but never hold the listener itself.
+              - **The one allowance, bound to one notification.** The daemon allows exactly one call: the first notification on `L`, when every one of the following holds:
+                - its pid is the bootstrap's (Delphi holds a pidfd of the bootstrap from the fork);
+                - its `arch` is the admitted ABI (item 3);
+                - its syscall is `execveat`;
+                - `args[0]` is 3, and `args[4]` is exactly `AT_EMPTY_PATH`.
+
+                Immediately before answering, the daemon calls `SECCOMP_IOCTL_NOTIF_ID_VALID`. If the notification is still valid, it answers `SECCOMP_USER_NOTIF_FLAG_CONTINUE`.
+                - **Why this binds:** the path pointer and descriptor 3 can't be changed between the check and the continue. The bootstrap is single-threaded, shares no memory or descriptor table, and runs only the steps above. Its memory can't be written from outside, because it is non-dumpable, inherited from the daemon, and the filter denies `process_vm_writev` and `ptrace`.
+              - **What every other notification gets:**
+                - **a first notification that doesn't match** (a wrong syscall, descriptor, flags or pid): `EPERM`. The launch fails, and the harness is ineligible (item 5), with no retry;
+                - **a first notification that is no longer valid** (the bootstrap died before the answer, so `SECCOMP_IOCTL_NOTIF_ID_VALID` fails): nothing is continued, the reader gets no input, and the harness is ineligible (item 5), with no retry;
+                - **every later notification**, from the reader or any fork, of any object: `EPERM`. The attempt is recorded, and E4 receives no findings from that turn. The answer is still used as `main` uses it.
+              - **Failing closed:** the daemon holds the only listener, keeps it open for the turn, and closes it when the reader exits. Once it has closed, through the daemon's death or the end of the turn, the kernel refuses every notified call (`ENOSYS`).
+              - **Why not Landlock alone:** Landlock can't restrict files from internal filesystems (`memfd`s, pipes, sockets). The kernel documents this as a current limitation (Landlock, "Special filesystems"). Landlock still handles `EXECUTE` and grants it on no path, as a further layer. Its ptrace domain rule also keeps the reader from reaching another process's `/proc/<pid>/fd` or using `pidfd_getfd`.
+              - **Further layers, not the guarantee:**
+                - the filter denies `memfd_create`;
+                - the `memfd` is created with `MFD_CLOEXEC`;
+                - in the bootstrap, every descriptor above 3 is closed before `fexecve` (item (i) 4, bootstrap step 1), and the hand-off socket and the bootstrap's copy of the listener are closed before it as well (step 3). Descriptor 3, the measured `memfd`, stays open until the exec closes it (`O_CLOEXEC`). The reader starts holding only descriptors 0, 1 and 2.
+              - **A failed initial `fexecve` makes the harness ineligible** (item 5). Delphi never falls back to running a path.
+              - **A self re-exec is refused like any other exec.** A `claude` that needs one is ineligible, as measured by item 7.
+
+           With these in place, no process without `CAP_SYS_PTRACE` in the initial user namespace can attach to the reader, read `/proc/<pid>/mem`, `environ` or its `fd` links, or use `process_vm_readv` on it, at any `ptrace_scope` and for the whole turn. Delphi, the reader's parent, is included. Root is outside this boundary, as for every item here.
+
+           5. **Both ends of the pipes are protected.** The reader's stdin, stdout and stderr are pipes. Their other ends belong to the daemon, which also holds the input in memory. So:
+              - **The daemon is non-dumpable.** On Linux, it calls `prctl(PR_SET_DUMPABLE, 0)` at start, before it reads any configuration, connector or input. On macOS, it calls `ptrace(PT_DENY_ATTACH)` and sets `RLIMIT_CORE` to 0. It stays so for its whole life. A daemon whose own signature carries `get-task-allow` (macOS), or whose `/proc/self` isn't owned by root after the call (Linux), turns off the validated reader for its life.
+                - *Already built:* `delphi_sandbox::harden_self()`, called at daemon start before any credential is read (`crates/delphi-engine/src/core_main.rs:31`), sets `RLIMIT_CORE` to 0 and, on Linux, `PR_SET_DUMPABLE` to 0. On macOS it calls `PT_DENY_ATTACH` in release builds only. The new work is the macOS debug-build case and `DELPHI_DEBUGGABLE`.
+              - **Only two processes ever hold the ends:** the daemon, and the reader with its forks (which inherit non-dumpability, the filter and the Landlock domain). The daemon creates the pipes with `O_CLOEXEC`, never passes them by `SCM_RIGHTS`, and the bootstrap closes every other descriptor (item (i) 4, bootstrap steps 1 and 3) before `fexecve`, keeping only the measured `memfd` at descriptor 3 until the exec. So no other child of the daemon (a git call, another span) inherits one.
+              - **`DELPHI_DEBUGGABLE=1`** (or `delphi daemon --debuggable`) leaves the daemon dumpable. The validated reader is then off for that daemon's life: the "context used" line and `doctor` say "reader off: daemon debuggable". Nothing else changes.
+
+           **The checks (defence in depth, not proof).** Before the first input, Delphi checks that the boundary was established:
+           - **The kernel's own state, read positively:** `/proc/<pid>/status` shows `NoNewPrivs: 1` and `Seccomp: 2` with at least one filter, and `/proc/<pid>` is owned by `root` (the kernel's mark of a non-dumpable process).
+           - **An access check against a control.** Delphi first launches a **control child** the same way, but dumpable (a readable image, the same filter). Each rule below shows first that Delphi's own access works in this environment, so a denial afterwards means something.
+             - **The read rule:** Delphi must be able to open the control's `/proc/<pid>/fd/0` and `/proc/<pid>/environ`, and must then fail to open the same two files of the reader, with `EPERM` or `EACCES`. If the control can't be read, the result is inconclusive.
+             - **The attach rule:** Delphi must be able to open the control's `/proc/<pid>/mem` and make a one-byte `process_vm_readv` of it, and must then fail at both against the reader, with `EPERM` or `EACCES`. **The one exception:** when `ptrace_scope` ≥ 2 has been read positively, a control that refuses both calls is accepted, and the reader must still refuse both. Otherwise a control that refuses either call makes the result inconclusive.
+           - An inconclusive result under either rule means item (i) is not established, and the harness is ineligible (item 5).
+           - **Any failed or inconclusive check** means no input is written to the reader, and the reader is killed.
+
+           The checks run before the first input only. A one-turn reader gets no later write, so the guarantee can't rest on later checks; it rests on items 1 to 5.
+         - **Yama never replaces item (i).** `ptrace_scope` gates only attach-mode access, while `/proc/<pid>/fd` and `environ` use a read-mode check, so a dumpable reader's pipes would stay open to a same-user process at any setting.
+           - **A dumpable reader is never served.**
+           - `kernel.yama.ptrace_scope` ≥ 2, read at launch, is accepted only as the reason why the attach half of the control check below can't be run.
+           - `doctor` never asks for it.
+
+         If item (i), together with items 1, 4 and 5 of item (i) (crash dumps, the exec invariant, both pipe endpoints), can't be shown, the harness is **ineligible** for below-threshold input (item 5).
+     - **macOS:** the installed executable runs in place only when Delphi verifies, before launch, that it is code-signed by Anthropic's team ID with the hardened runtime and library validation. The kernel then checks every page against the signature and kills the process on a mismatch, `DYLD_*` is ignored, and `task_for_pid` is refused to other processes. Delphi checks this positively before launch: System Integrity Protection is enabled, and the signature carries no `get-task-allow` entitlement. If either check fails, the harness is ineligible (item 5).
+       - The sandbox profile of v5 (no `file-write*` outside the temporary home, no `process-exec` of anything else, no reads of the home outside it) still applies.
+     - **The install must be self-contained.** If the install loads code from files at run time (an npm install: `node` plus script files), no file it loads can be sealed this way. Isolation is then **unavailable** (item 5), on both systems.
+   - Before input, Delphi also checks that the sealed hash, or the verified signature, matches the closure manifest made at prewarm.
+   - **Both:** network is denied except to a Delphi-owned loopback forwarder that connects only to the configured provider host.
+   - The environment is clean: no `DYLD_*`, `LD_*`, `NODE_OPTIONS`, and no variable that names a loader, library or configuration folder outside the closure.
+   - This isolation is part of this erratum's approval (the "separately approved isolation" of the red-team's finding). Changing the profile needs an amendment.
+
+4. **Positive zero-capability validation before input.**
+   - Delphi starts the process in its stream-JSON input mode and reads its init event from that process's own stdout pipe **before it writes the operator's prompt or any below-threshold text**.
+   - The event must be present, from the expected version, and must list **every capability-bearing field it carries (tools, MCP servers, agents, plugins, skills, and anything else that can execute) as present and empty**. A capability field Delphi does not know, if it is not empty, fails validation.
+   - The prewarm (item 6) additionally shows, once per closure hash and once per kernel version, that the following, attempted from inside the profile, are each denied (a canary):
+     - a write and an `exec`;
+     - `prctl(PR_SET_DUMPABLE, 1)` and `prctl(PR_SET_PTRACER, …)`;
+     - `memfd_create`, then an `execveat` of a readable image;
+     - `unshare(CLONE_NEWUSER)`.
+
+     A canary that succeeds at any of these makes branch (i) unavailable on this machine until the next prewarm.
+
+5. **Where validation or isolation cannot be had.**
+   - (a) The init event comes only after a first user message.
+   - (b) The closure cannot be built or does not run (for example, a signed executable that refuses to run from a copy).
+   - (c) The operating system's isolation is unavailable (for example, unprivileged namespaces disabled).
+   - (d) Linux, where item (i) can't be established, whatever `ptrace_scope` is. That includes all of the following:
+     - the image doesn't run execute-only, or the initial `fexecve` fails;
+     - the filter or Landlock can't be applied;
+     - the canary fails;
+     - the check is inconclusive;
+     - `fs.suid_dumpable` or `core_pattern` isn't one of the accepted cases (item (i) 1);
+     - the daemon is debuggable, or isn't non-dumpable (item (i) 5).
+
+   In each case the `claude` bridge is **not a validated reader**:
+   - E4 receives no findings (E4 item 9);
+   - the turn runs exactly as `main` runs it today (the single-turn bridge of A12-S5 part 1), with its answer used only as `main` uses it, or on pointers as OD-E3-2 decides;
+   - the "context used" line says "reader not isolated".
+
+   Nothing here widens what `main` lets that bridge do.
+
+6. **A prewarm that builds and measures, not proves.** At daemon start, after an install or update of `claude`, and from `delphi doctor`, Delphi:
+   - builds the closure and its manifest;
+   - runs the canary of item 4;
+   - records whether the pinned version sends its init event before input.
+
+   The prewarm never runs while the operator waits. Proof is made per process at item 4.
+
+7. **Verification on real installs (a build check, before E3-S4 merges).** The builder records the following for the native installer on macOS arm64, an npm install on macOS, and an npm install on Linux:
+   - whether the closure copy runs;
+   - whether the sandbox profile or namespace holds;
+   - the init event's fields and its timing relative to input;
+   - the turn's start time with the prewarm.
+   - on Linux, whether the native `claude` binary runs from an execute-only sealed `memfd`, which fails if it reads its own image (`/proc/self/exe`) for an embedded bundle;
+   - whether it runs under the item 3 filter, which fails if its runtime uses `memfd_create`, `clone3` without a fallback, or `ptrace`.
+
+   If either fails, branch (i) is unavailable for that install, and item 5 (d) applies.
+
+   This item is corrected to what is measured.
+
+8. A refusal at any check is never an error in chat (§24.10 item 5; AC-8).
+
+9. `codex`, `copilot` and `agy` are unchanged (§24.9 item 3).
+
+10. **Tests.**
+    - A changed byte in the closure between prewarm and launch refuses the launch.
+    - A changed byte after the init event kills the process before input.
+    - An init event with a non-empty or unknown capability field gets no input.
+    - No init event before input means item 5.
+    - The canary's write and exec are denied.
+    - A connection to a host other than the provider through the forwarder is refused.
+    - An environment variable that names a loader is stripped.
+    - **The real endpoints**, at `ptrace_scope` 0, 1 and 2, with a reader holding input. A same-user sibling and an ancestor each fail (`EACCES` or `EPERM`) on every one of the following:
+      - opening `/proc/<reader>/fd/0`, `fd/1` and `fd/2`;
+      - opening `/proc/<daemon>/fd/<n>` for the daemon's write end of stdin and its read end of stdout and stderr;
+      - opening `/proc/<daemon>/mem` and `environ`;
+      - `process_vm_readv` of the daemon.
+
+      A root-run test helper compares the pipes' inode numbers against every other process's descriptor table, and finds them held only by the daemon and the reader (or its forks), including while a git span and a second harness span run alongside.
+    - **A dumpable reader is never served:** a fault fixture leaves the reader dumpable at `ptrace_scope` 2, and the reader gets no input.
+    - **The control**, at `ptrace_scope` 0, 1 and 2:
+      - **the read rule:** a control that Delphi can read, followed by a reader that refuses, is accepted. With the control made unreadable, the result is inconclusive and the reader gets no input;
+      - **the attach rule:** at 0 and 1, a control that Delphi can attach, followed by a reader that refuses, is accepted, and a control that refuses makes the result inconclusive. At 2, a control that refuses both calls is accepted, but only together with a reader that refuses both and a read rule that passes.
+    - **The daemon:**
+      - with the daemon started normally, `/proc/<daemon>` is owned by root before the first configuration read;
+      - with `DELPHI_DEBUGGABLE=1`, the reader is off, the turn goes to the API endpoint or to pointers, and `doctor` says why;
+      - on macOS, a same-user `lldb -p <daemon>` fails.
+    - **Crash dumps:**
+      - with `fs.suid_dumpable` 0, a `SIGSEGV` sent to a reader holding a canary in its input leaves no core anywhere: no file, no `coredumpctl` entry, nothing in `/var/crash`;
+      - with 2 and a pipe `core_pattern`, the harness is ineligible before launch;
+      - with 2 and a file `core_pattern`, **under the production profile** (`RLIMIT_CORE` 0), a `SIGSEGV` writes no core, either at the pattern's path or anywhere else;
+      - **a separate fixture**, not the production profile: with 2, a file `core_pattern` and a nonzero `RLIMIT_CORE`, the core that the kernel writes is owned by root, mode `0600`, and can't be read by the reader's user. That shows why mode 2 is accepted at all;
+      - with 1, the harness is ineligible.
+
+      The daemon, sent `SIGSEGV` in a fixture, leaves no core.
+    - **The exec invariant**, from a reader fixture holding input:
+      - **an executable acquired after launch** can't be executed. Each of the following is acquired, then executed with `execveat(fd, "", AT_EMPTY_PATH)`, and also through `/proc/self/fd/<n>`, and each exec fails with `EPERM`:
+        - a sibling passes the reader a `memfd` holding a valid ELF, over an `AF_UNIX` socket (`SCM_RIGHTS`);
+        - an `O_TMPFILE` in the temporary home, written with an ELF;
+        - an `O_PATH` descriptor of `/bin/sh`.
+
+        After each one, the reader is still non-dumpable, with `Seccomp: 2` and `NoNewPrivs: 1` (checked by the root-run helper), and that turn gives E4 no findings;
+      - `execve` of a path, `execveat` with an absolute path and `AT_EMPTY_PATH`, `memfd_create`, and an `exec` of `/proc/self/exe` are each refused;
+      - a fork of the reader that execs anything is refused;
+      - **an unexpected first request is refused.** In each of the following fault bootstraps, the request gets `EPERM`, the launch fails, and the harness is ineligible, with no second launch:
+        - its first exec is `execve`, not `execveat`;
+        - `execveat` with descriptor 4 instead of 3;
+        - `execveat` with flags other than exactly `AT_EMPTY_PATH`;
+        - a fork of the bootstrap makes the first notification (a pid other than the bootstrap's).
+      - **a bootstrap that never reaches a valid exec.** In each of the following, nothing is continued, the reader gets no input, and the harness is ineligible, with no second launch. No `EPERM` is asserted:
+        - the bootstrap is killed after its notification and before the answer, so `SECCOMP_IOCTL_NOTIF_ID_VALID` fails;
+        - the bootstrap keeps its copy of the listener (step 3's check fails), so it exits before any exec.
+      - **the listener's only holder:** after the exec, the root-run helper lists every descriptor on the machine whose link reads `anon_inode:seccomp notify`, and finds exactly one per running reader, held by the daemon. None is held by the reader or by any fork of it.
+      - **closing the last listener leaves exec denied:** with the daemon's listener closed (in one run the daemon is killed, in another the turn ends while a fork lingers), a later `execveat` of a received `memfd`, and an `execve` of `/bin/sh`, each fail. The process's image is still the measured one, and it is still non-dumpable;
+      - **descriptor 3 survives the cleanup:** the bootstrap's `fexecve` succeeds with descriptor 3 open after `close_range(5, ~0)`, and the reader starts holding only descriptors 0, 1 and 2.
+      - a failed initial `fexecve` (a fault fixture) makes the harness ineligible, with no fallback launch.
+    - **The ABIs**, from a reader fixture, on an x86-64 runner and on an AArch64 runner:
+      - every rule of item 3 and item 4 is shown under the admitted ABI on each;
+      - on x86-64, an i386 syscall through `int 0x80`, and a syscall whose number has `__X32_SYSCALL_BIT` set, each kill the process (`SIGSYS`, with the kill logged);
+      - on AArch64, a filter fed a `seccomp_data` with `AUDIT_ARCH_ARM` (a BPF unit test of the compiled filter) returns `SECCOMP_RET_KILL_PROCESS`.
+    - Linux, branch (i), at `ptrace_scope` 0 and at 1, against the exact launched reader. A reader fixture that has already received input attempts each of the following:
+      - `prctl(PR_SET_DUMPABLE, 1)`;
+      - `PR_SET_PTRACER` naming a sibling;
+      - `memfd_create` followed by an `execveat` of a readable image;
+      - `execve` of `/bin/sh`;
+      - `unshare(CLONE_NEWUSER)`;
+      - an `exec` of `/proc/self/exe`.
+
+      Each is refused, the last included. After each attempt, an ancestor, the daemon and a sibling all still fail to attach, to open `/proc/<pid>/mem`, `environ` or `fd/0`, and to make a `process_vm_readv`. No core file is written on `SIGSEGV`.
+    - A reader whose `/proc/<pid>` is owned by `root` but whose `status` lacks `NoNewPrivs: 1` or `Seccomp: 2` gets no input.
+    - Only a fault fixture can make the image readable at launch, which leaves the reader dumpable. The check catches it, and the reader gets no input.
+    - macOS: a binary with `get-task-allow`, or SIP disabled, makes the harness ineligible.
+
+---
+
+**E3-4. Routing for the talk-only caller** is spec 143 amendment C2 (#1260), with the eligibility condition of E3-3 item 1.
+
+**E3-5. The operator's edit travels with the resolution.** There is no separate edit store.
+- An edit is part of the answer's resolution record: the card id, the card hash, the plan hash, the edit's hash and the edited objective.
+- It is stored only inside the critical section of the answer that commits (#1259's `resolve_bound_edit`). A losing answer stores nothing.
+
+---
+
+**E3-6. An answer is accepted only from an authenticated approval client, with input-origin evidence, bound to the exact rendered plan, and consumed once (applies to every form of R5, to #1259's dispatch answers, and to the operator's typed words that E4 item 4 admits to the trusted planner).**
+
+1. **Authenticated approval clients.** Only these can answer a card:
+   - **the app**, over the daemon's authenticated channel: peer credentials plus the app's per-session secret, never placed in any span's environment, files, arguments or context (E4 item 18), on a paired key that holds the `answer` grant;
+   - **`delphi chat`**, over the daemon socket with peer credentials and the console's own per-session secret, under the same rule.
+
+   A host session, an MCP tool call, a relay, a messenger channel or any other client is **unsupported**. It can show a card's summary but cannot answer it. The card stays pending for a supported client.
+
+2. **Capture at input, from what was rendered.** When the operator acts, the client captures:
+   - the workspace id, the card id and the card hash;
+   - **the plan hash (E3-1 item 2) of the plan it rendered**;
+   - the edit hash (or none);
+   - the render time and the input time;
+   - an **origin record**: `app_button`, `app_composer`, `tty_key` or `tty_line`, with its evidence.
+
+3. **Origin evidence, positive or absent.**
+   - **`app_button`:** a real user event (`isTrusted`) on the card's own button, in the renderer, after the card was shown and past the focus guard.
+   - **`app_composer`:** the line was built from key events in the composer. Any programmatic insertion or drop marks it `inserted`. A paste marks it `pasted`.
+   - **`tty_key` and `tty_line`:** read by `delphi chat` from a TTY it opened itself, in raw mode, after the card was printed and past the focus guard, with no paste marker, no pipe on stdin, and no multiplexer or relay detected (`TMUX`, `STY`, a terminal-multiplexer parent, a `script` or `expect` parent). A detected multiplexer or relay means **no evidence**.
+   - Where the evidence is absent, the client says so. It never claims `typed` without evidence.
+
+4. **What each form accepts.**
+   - **The bound card action** (the app button; one key at `Proceed? [Y/n]`) is accepted with `app_button` or `tty_key` evidence.
+   - **The words form** ("yes", "go", "yes <role>" typed as chat) is accepted only with `app_composer` evidence that is not `pasted` or `inserted`, or with `tty_line` evidence.
+   - **Where the terminal has no evidence** (a multiplexer, a relay, an unsupported terminal), neither terminal form approves. The terminal prints the card and "approve in the Delphi app", and the app card and its notification carry the bound action: one click (OD-E3-1).
+   - A pasted, inserted, piped or relayed "yes" approves nothing, and the reply points to the card.
+
+5. **Bound and consumed.** The daemon approves only when all of these hold:
+   - the named card is pending;
+   - its hash and plan hash equal the client's;
+   - the edit's hash matches its text;
+   - the deadline has not passed;
+   - the workspace matches;
+   - the client is authenticated;
+   - the origin evidence admits that form.
+
+   The answer produces a token. It binds the operator, workspace, mission, card id, card hash, plan hash, edit hash, a nonce and the deadline, and it is **consumed once** in the broker's critical section. A second use is refused. The launch then validates the plan hash again at its start (E3-1 item 5).
+
+6. **The operator's typed words to the trusted planner (E4 item 4).**
+   - A chat line is an "operator's words" input only when it comes from an authenticated client with `app_composer` or `tty_line` evidence.
+   - *(standing words)* A `pasted` segment that the operator sent from the composer counts as the operator's words for planning, as on `main`, but **never** as an answer, an edit's binding, a raising decision (E4 item 18) or a standing-entry match.
+   - Lines from an unsupported client, or `inserted`, piped or relayed lines, plan as they do on `main`. They can never answer, raise or match a standing entry, and the plan records `origin: unverified`.
+   - A relayed message from a channel is an untrusted item (E4), never the operator's words.
+
+7. **Friction.** Where evidence exists, the operator's steps are unchanged: one key, one click, or words where `main` allowed them. Where it does not, the answer is one click in the app, which every form already offers.
+
+8. **Tests** (AC-A12-5c): stale, replayed, pasted, relayed and unsupported-client cases, and the rest:
+   - **stale:** a yes captured against card X and processed after card Y replaced it approves neither and re-asks;
+   - **replayed:** a second use of a consumed token is refused;
+   - **pasted:** a pasted "yes", or a pasted key at a raw-mode prompt (bracketed paste), approves nothing, and the button or key still works;
+   - **relayed:** a messenger-relayed "yes", and a "yes" from a host session's MCP call, approve nothing;
+   - **unsupported client:** a client without `answer`, or without origin reporting, cannot answer, and the card stays pending in the app;
+   - a terminal inside `tmux` or `screen` prints "approve in the Delphi app" and accepts no key, and the app's button approves;
+   - an edit whose hash differs from its text is refused;
+   - a plan whose hash changed between render and answer is refused;
+   - an `inserted` composer line is never planner "operator's words" for a raising decision;
+   - the app's secret and the console's secret appear in no span's environment, files or arguments (a scan test).
+
+---
+
+**Slices (replaces v4's "adds no slice"; one pull request each).**
+
+| Slice | What | Hours | After |
+| :-- | :-- | :-- | :-- |
+| E3-S1 | the grant inventory, the plan object and hashes, `decide`, the allowlist launcher, the span-token tool filter, E4's attach points (`source_ceiling`, `trust_deps`, the standing check, the 17C start) | 6 to 8 | approval |
+| E3-S2 | authenticated approval clients, origin evidence (app and terminal), the bound token consumed once, the planner-words origin record | 5 to 7 | E3-S1 |
+| E3-S3 | display and payload types; the note leaves `talk_only.rs`'s objective; bound adoption; AC-A12-5b | 2 to 3 | E3-S1 |
+| E3-S4 | C2 routing; sealed Linux runtime and verified process-memory boundary; the macOS profile, the loopback forwarder; init validation; canary; the real-install verification of item 7; the seccomp filter, no_new_privs, the control child, the status checks; both pipe endpoints and the non-dumpable daemon (DELPHI_DEBUGGABLE); suid_dumpable and core_pattern; the exec invariant; the root-run test helper; the exec supervisor (seccomp user notification); the ABI check; the AArch64 runner; the bootstrap (fixed descriptors, listener hand-off, the bound allowance) | 18 to 25 | E3-S1 |
+| E3-S5 | spec 020 amendment A1 rule 4A in #1272 (withhold, drain or pointers at taint) and its release test | 6 to 9 | E3-S1 |
+
+E4's sensor and reader slices are After: E3-S4.
+
+**E3 total: 37 to 52 h**, replacing v4's 9 to 13 h inside A12-S5. A12-S5 part 2 (#1259) is reworked onto E3-S2 and E3-S3 before it merges: +1 to 2 h. Because E4-S11 reuses E3-S2's input path, it drops from 4 to 6 h to 2 to 3 h.
+
+**Decisions for the operator (v5).**
+
+| # | Question | Options | Recommended |
+| :-- | :-- | :-- | :-- |
+| OD-E3-1 | A terminal where origin cannot be shown (`tmux`, `screen`, a relay) | (a) no terminal answer; the app's one-click card, with its notification; (b) keep the one key there, with the risk stated that a process that can drive the multiplexer can answer | **(a)**: it closes the P0 at the cost of one click, in the app, for multiplexer users only |
+| OD-E3-2 | `claude` bridge where E3-3's isolation or handshake cannot be had | (a) pointers (a loss against `main` on that machine); (b) `main`'s bridge as it is today, unvalidated, labelled, with no findings for E4 | **(b)**: no loss against `main`, and nothing new relies on it |
+| OD-E3-3 | What authority a spec approval in 126 amendment A2 rule 8 (#1273) carries | (a) `delphi merge`'s record of the operator's words, held outside the tree (`main`'s merge authority, no new step); (b) also a bound app card per approval (authenticated, +1 click) | **(a)** under the standing words; (b) if the operator wants spec approvals authenticated against a model quoting words |
+
+**Decided (2026-12-16):** OD-E3-1 (a), OD-E3-2 (b) and OD-E3-3 (a), the recommended options, applied under the operator's standing words of 2026-12-16: "choose the lower friction / higher capability options for any outstanding choices".
+
+**Unchanged:** R3, R5 (as E3-6 binds its forms), R6, R7, §24.9, §24.10 (except as E3-1 corrects), §24.13 (E2), §24.15 (E4).
+
 ### 24.15 Erratum 058-A12-E4 (approved by the operator, 2026-12-16: "1261 and 1262 are approved"): the orchestrator is a planner over typed data; the reader is a sensor
 
 **Status: approved by the operator, 2026-12-16 ("1261 and 1262 are approved"), after the red-team's reads (gpt-6.2-sol, a different family from the author, run as a Copilot subagent; the daemon-recorded `ask_family` receipt could not be obtained because the Delphi MCP server did not see this project, and the operator approved without it).** It changes authority (what the orchestrator's span may hold, the standing policy). It depends on E3-1, E3-3 and E3-6 (§24.14) being approved and built as they stand then, and it does not change them. The operator said "yes" to this architecture on 2026-12-15 after the architect's proposal; the field lists, the policy format and the ruling on the alternative in item 8 are the architect's, and the operator may overrule them.
@@ -987,7 +1421,7 @@ The paste is the only way they reach an agent today. Removing it from every span
    4. The planner may always act on what the operator **types**, including a URL or a name the operator types themselves.
    5. **"Send to the orchestrator" on a raw item.** The display of an item (a suggestion, a child result or a raw item, including when no reader could run) offers the same action. Delphi writes the **handoff record** of item 6A.3 (the operator's optional typed note, the Delphi-issued pointer, a role from the closed list) and nothing from the item. The planner may then dispatch a child **by that pointer**: Delphi launches it at `min(plan, source ceiling of the item)` before it reads (item 6), with the Delphi-built template objective, and the result goes to the operator's display. The plan carries `source_ceiling` and the lineage of the item named (item 17B). The planner never reads the item's text through this path.
 7. **Standing policy: a ratified allowlist that waives a card for one exact, listed effect, and never a gate.**
-   - **Where it lives.** `policy/standing-dispatch.toml`, in the protected set of paths that only the commands that carry the operator's words may change (spec 126's proposed scoped-writer amendment, rule 8, on #1260: its ledger path). A change by any other route fails the merge gate.
+   - **Where it lives.** `policy/standing-dispatch.toml`, in the protected set of paths that only the commands that carry the operator's words may change (spec 126's proposed scoped-writer amendment, rule 8, on #1273: its ledger path). A change by any other route fails the merge gate.
    - **Never for a finding-driven plan, unconditionally.** A standing entry **never applies** to a plan whose launch carries a `source_ceiling`, which means a plan launched from a finding, or whose objective cites any pointer to an untrusted item. There is no accepted-ceiling field and no setting that turns this off. Such a plan needs a card whenever its grant set is outside E3-1 item 3's closed list. This matches item 6, which forbids a standing match for any findings-driven effect.
    - **Never when any principal-admitted item is in the plan's lineage, and never for a plan that cites one.** A **principal-admitted item** is one whose trust comes from a source entry (an item admitted under item 13B, or raised by the retroactive card of item 13A). A standing entry **never applies** to a plan whose `trust_deps` (item 17A), which include the **lineage** of the launching span (item 17B), contain a principal-admitted item or a source entry, or whose lineage is `unknown`. Such a plan is carded whenever its grant set is outside E3-1 item 3's closed list. An item raised by file trust (an exact-item ratification) does not bar a match. A standing entry's template parameters come from the entry, never from an item. **The check is made at launch from the daemon-recorded lineage, and a boolean flag is not a substitute for it.**
    - **What an entry may waive: this list, and nothing else.** An entry may waive the card for a plan whose grant set is exactly one of these:
