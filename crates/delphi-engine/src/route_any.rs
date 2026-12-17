@@ -155,6 +155,55 @@ const POLITE_PREFIXES: &[&[&str]] = &[&["please"], &["can", "you"], &["could", "
 const NEGATIONS: &[&str] = &["don't", "dont", "never", "no", "not", "without", "skip", "avoid", "yet", "later"];
 const AUDIT_SECURITY: &[&str] = &["security", "secure", "vulnerab", "exploit", "attack", "threat"];
 
+/// Whether the `'` at `i` is an apostrophe rather than a quotation mark: between a letter or digit and a letter (`don't`,
+/// `reviewer's`), after a plural `s` and before a word (`the reviewers' notes`), or before a digit (`'90s`).
+fn is_apostrophe(c: &[char], i: usize) -> bool {
+    let prev = i.checked_sub(1).map(|p| c[p]);
+    let next = c.get(i + 1).copied();
+    if next.is_some_and(|n| n.is_ascii_digit()) {
+        return true;
+    }
+    if prev.is_some_and(|p| p.is_alphanumeric()) && next.is_some_and(|n| n.is_alphabetic()) {
+        return true;
+    }
+    if prev == Some('s') {
+        let rest = &c[i + 1..];
+        let blanks = rest.iter().take_while(|x| **x == ' ' || **x == '\t').count();
+        return blanks > 0 && rest.get(blanks).is_some_and(|x| x.is_alphanumeric());
+    }
+    false
+}
+
+/// A fenced block whose opening line starts at `i`: the index just past its closing line, if it has one. `(end, next)` are equal.
+fn fence_at(c: &[char], i: usize) -> Option<(usize, usize)> {
+    if i > 0 && c[i - 1] != '\n' {
+        return None;
+    }
+    let fence_run = |at: usize| -> Option<(char, usize, usize)> {
+        let sp = c[at..].iter().take_while(|x| **x == ' ').count();
+        let k = *c.get(at + sp).filter(|x| matches!(**x, '`' | '~'))?;
+        let n = c[at + sp..].iter().take_while(|x| **x == k).count();
+        (sp <= 3 && n >= 3).then_some((k, n, at + sp + n))
+    };
+    let (k, n, mut at) = fence_run(i)?;
+    // The rest of the opening line (its info string).
+    while at < c.len() && c[at] != '\n' {
+        at += 1;
+    }
+    while at < c.len() {
+        let line = at + 1;
+        if let Some((k2, n2, after)) = fence_run(line) {
+            let tail = c[after..].iter().take_while(|x| **x != '\n').all(|x| x.is_whitespace());
+            if k2 == k && n2 >= n && tail {
+                let end = c[after..].iter().position(|x| *x == '\n').map_or(c.len(), |p| after + p);
+                return Some((end, end));
+            }
+        }
+        at = c[line.min(c.len())..].iter().position(|x| *x == '\n').map_or(c.len(), |p| line + p);
+    }
+    None
+}
+
 /// Step 1 of the action matcher (§12.5 item 2b): lower-case, and blank out what is in backticks, code fences (``` or ~~~), or
 /// matching quotation marks (double, curly, or single). A single quote opens a span only at the start of a word and closes only at
 /// the end of one, so an apostrophe (`don't`, `architect's`) is never a quote. An opening mark with no closing one blanks nothing.
@@ -164,19 +213,26 @@ fn blank_quoted(task: &str) -> String {
     let mut out = String::with_capacity(lower.len());
     let mut i = 0;
     while i < c.len() {
+        // A fenced block opens and closes only on a line that starts with the fence (at most 3 spaces first); the run that closes is
+        // at least as long as the one that opened, and nothing but blanks follows it. Anything inside, `~~~` included, is skipped.
+        if let Some((end, next)) = fence_at(&c, i) {
+            out.push(' ');
+            i = next.max(end);
+            continue;
+        }
         // The opener at `i`, as its length and the closer to look for.
         let opener: Option<(usize, Vec<char>)> = match c[i] {
-            '`' | '~' => {
-                let n = c[i..].iter().take_while(|x| **x == c[i]).count();
-                (c[i] == '`' || n >= 3).then(|| (n, vec![c[i]; n]))
+            '`' => {
+                let n = c[i..].iter().take_while(|x| **x == '`').count();
+                Some((n, vec!['`'; n]))
             }
             '"' => Some((1, vec!['"'])),
             '\u{201c}' => Some((1, vec!['\u{201d}'])),
-            '\'' if i == 0 || c[i - 1].is_whitespace() || "([{,:;".contains(c[i - 1]) => Some((1, vec!['\''])),
+            '\'' if !is_apostrophe(&c, i) && (i == 0 || c[i - 1].is_whitespace() || "([{,:;".contains(c[i - 1])) => Some((1, vec!['\''])),
             _ => None,
         };
         let close = opener.as_ref().and_then(|(n, closer)| {
-            (i + n..c.len()).find(|&j| c[j..].starts_with(closer) && (closer[0] != '\'' || c.get(j + 1).is_none_or(|x| !x.is_alphanumeric())))
+            (i + n..c.len()).find(|&j| c[j..].starts_with(closer) && (closer[0] != '\'' || !is_apostrophe(&c, j)))
         });
         match (opener, close) {
             (Some((_, closer)), Some(j)) => {
@@ -980,8 +1036,21 @@ mod tests {
         let who = |t: &str| duty_of(t).map(|(_, r)| r);
         assert_eq!(who("Explain this example: 'First read the note; then summarize it'"), None);
         assert_eq!(who("Explain this example: 'summarize it'"), None);
-        assert_eq!(who("see ~~~\nsummarize this\n~~~"), None);
-        assert_eq!(who("see ~~~summarize this~~~"), None);
+        assert_eq!(who("see:\n~~~\nsummarize this\n~~~"), None);
+        assert_eq!(who("see ~~~summarize this~~~"), None, "mid-line tildes are no fence, and `see` leads");
+        // Round 2, P1 1: possessives and decades are apostrophes, for ' and for the curly mark.
+        assert_eq!(who("Explain this example: ‘First read the reviewers’ notes; then summarize them’"), None);
+        assert_eq!(who("Explain this example: 'First read the reviewers' notes; then summarize them'"), None);
+        assert_eq!(who("Summarize the ’90s docs without the reviewers’ notes"), None, "`without` survives and negates");
+        assert_eq!(who("Summarize the '90s docs and the reviewers' notes"), Some("writer"), "nothing is blanked or erased");
+        assert_eq!(who("Summarize the ’90s docs and the reviewers’ notes"), Some("writer"));
+        assert_eq!(who("Summarize the reviewer’s notes"), Some("writer"));
+        // Round 2, P1 2: a fence opens and closes only on a line that starts with it, with a run at least as long.
+        assert_eq!(who("Explain:\n~~~\nexample ~~~ more\nsummarize this\n~~~\n"), None, "a mid-line ~~~ does not close the block");
+        assert_eq!(who("Explain:\n```\nexample ``` more\nsummarize this\n```\n"), None, "nor does a mid-line fence of backticks");
+        assert_eq!(who("Explain:\n````\n```\nsummarize this\n````\n"), None, "a shorter run does not close a longer fence");
+        assert_eq!(who("Explain:\n   ~~~\nsummarize this\n   ~~~\n"), None, "up to 3 leading spaces");
+        assert_eq!(who("Explain:\n~~~\nx\n~~~\nsummarize this"), Some("writer"), "after the closing line the text is live");
         assert_eq!(who("summarize the architect's note and the owner's list"), Some("writer"), "apostrophes are not quotes");
         assert_eq!(who("don't forget: summarize this"), Some("writer"));
         assert_eq!(who("'summarize' this"), None, "a quoted word is blanked");
