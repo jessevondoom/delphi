@@ -402,6 +402,20 @@ fn update_record(delphi_home: &Path, f: impl FnOnce(&mut serde_json::Map<String,
     std::fs::rename(&tmp, &path).map_err(|e| e.to_string())
 }
 
+/// Spec 074-A1 (a): set or clear the host's `pending_update` progress marker, under the record's lock. It names only which step was
+/// done; nothing reads it as authority to remove a file. A host with no record entry gets none.
+fn set_pending_update(delphi_home: &Path, host: &str, marker: Option<Value>) -> Result<(), String> {
+    update_record(delphi_home, |d| {
+        if let Some(Value::Object(rec)) = d.get_mut(host) {
+            match marker {
+                Some(m) => rec.insert("pending_update".into(), m),
+                None => rec.remove("pending_update"),
+            };
+        }
+        Ok(())
+    })
+}
+
 pub fn read_record(delphi_home: &Path, host: &str) -> Result<Option<Value>, String> {
     let path = delphi_home.join("operator/connections.json");
     let Ok(m) = std::fs::symlink_metadata(&path) else { return Ok(None) };
@@ -640,17 +654,43 @@ pub fn update_from(t: &Template, proof: &ConsentProof, exe: &HostExe, home: &Pat
     let kept = if linked { " The link at ~/.local/bin/delphi was made and stays." } else { "" };
     let tmp = run_dir(delphi_home).map_err(Refusal::Failed)?;
     let r = Run { exe, home, tmp: &tmp, extra: extra_env_now(t.host) };
+    let steps = connect_cmd::argv(&exe.canonical, t.update);
+    // Spec 074-A1 (a): the journal records progress only. It confers no removal authority, and it is written only where a record
+    // of this host exists (a hand-installed plugin still gets no record). A write that fails does not stop the update (no new friction).
+    let journaled = record.as_ref().is_some_and(|v| v.is_object());
+    if journaled {
+        let _ = set_pending_update(delphi_home, t.host, Some(json!({"steps": steps.len(), "done": 0, "at": now()})));
+    }
     let mut failed = None;
-    for s in &connect_cmd::argv(&exe.canonical, t.update) {
+    for (i, s) in steps.iter().enumerate() {
         if let Err(m) = r.step(proof, s) {
-            failed = Some(m);
+            failed = Some((i, m));
             break;
+        }
+        if journaled {
+            let _ = set_pending_update(delphi_home, t.host, Some(json!({"steps": steps.len(), "done": i + 1, "at": now()})));
         }
     }
     let _ = std::fs::remove_dir_all(&tmp);
-    if let Some(m) = failed {
+    if let Some((i, m)) = failed {
         audit(delphi_home, t, "update", exe, "failed");
-        return Err(Refusal::Failed(format!("{m}. Nothing is rolled back.{kept} Manual commands: {}", t.manual_update)));
+        // The post-check is read-only, so it runs even after a failure; it only informs the state line.
+        let state = match mcp_check::check_host(t.host, home, release) {
+            Ok(c) => format!("{} of {} steps done; the check reads {}: {}", i, steps.len(), c.state.name(), sanitize(&c.detail)),
+            Err(_) => format!("{} of {} steps done; the check could not be read", i, steps.len()),
+        };
+        let label = t.update.get(i).map(|a| a.join(" ")).unwrap_or_default();
+        return Err(Refusal::Failed(format!(
+            "step {} of {} ({} {label}) failed: {m}\nstate: {state}\nrepair: delphi connect {} --update (safe to repeat){kept}\nManual commands: {}",
+            i + 1,
+            steps.len(),
+            t.host,
+            t.host,
+            t.manual_update
+        )));
+    }
+    if journaled {
+        let _ = set_pending_update(delphi_home, t.host, None);
     }
     let post = mcp_check::check_host(t.host, home, release).map_err(Refusal::Failed)?;
     audit(delphi_home, t, "update", exe, post.state.name());
@@ -1107,7 +1147,21 @@ mod tests {
         let failing = fake_host(&t2, copilot(), "plugin update");
         let e = update(copilot(), &consent::for_test(), &failing, &home2, &dh2, release, &Link::Present(String::new())).unwrap_err();
         assert!(matches!(e, Refusal::Failed(_)) && e.message().contains("copilot plugin update delphi@delphi"), "{}", e.message());
-        assert_eq!(read_record(&dh2, "copilot").unwrap(), rec_before);
+        // Spec 074-A1 (a): the A7.4 contract, and a progress-only marker that the record otherwise ignores.
+        let msg = e.message();
+        assert!(msg.contains("step 2 of 2 (copilot plugin update delphi@delphi) failed:"), "{msg}");
+        assert!(msg.contains("\nstate: 1 of 2 steps done;") && msg.contains("\nrepair: delphi connect copilot --update (safe to repeat)"), "{msg}");
+        assert!(!msg.contains("Nothing is rolled back"), "{msg}");
+        let mut rec_after = read_record(&dh2, "copilot").unwrap().unwrap();
+        let marker = rec_after.as_object_mut().unwrap().remove("pending_update").expect("the marker stays after a failure");
+        assert_eq!((marker["steps"].as_u64(), marker["done"].as_u64()), (Some(2), Some(1)));
+        assert_eq!(Some(rec_after), rec_before, "nothing but the marker changed");
+        assert!(removable(copilot(), &home2, &dh2).is_ok(), "the marker confers and removes no authority");
+        // The rerun is the resume: it completes and clears the marker.
+        let healed = fake_host(&t2, copilot(), "never-matches");
+        let out = update(copilot(), &consent::for_test(), &healed, &home2, &dh2, release, &Link::Present(String::new())).unwrap();
+        assert!(out.starts_with("updated: "), "{out}");
+        assert!(read_record(&dh2, "copilot").unwrap().unwrap().get("pending_update").is_none());
         let audit = std::fs::read_to_string(dh2.join("operator/connect-audit.jsonl")).unwrap();
         assert!(audit.lines().any(|l| l.contains("\"action\":\"update\"") && l.contains("\"result\":\"failed\"")), "{audit}");
     }
