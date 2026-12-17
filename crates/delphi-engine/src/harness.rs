@@ -1704,16 +1704,72 @@ fn other_pretooluse(hooks: Option<&Value>, pretool: &(String, String), names: &[
     hooks.and_then(|h| h["PreToolUse"].as_array()).into_iter().flatten().any(|e| {
         let m = e["matcher"].as_str().unwrap_or("");
         let ours = m == matcher.as_str();
-        let simple = !m.is_empty() && m.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '|');
-        let reaches = if m.is_empty() || m == "*" {
-            true
-        } else if simple {
-            m.split('|').any(|alt| all.contains(&alt))
-        } else {
-            regex::Regex::new(m).map_or(true, |re| all.iter().any(|t| re.is_match(t)))
-        };
+        let reaches = matcher_reaches(m, &all);
         reaches && e["hooks"].as_array().into_iter().flatten().any(|h| !(ours && h["type"] == "command" && h["command"].as_str() == Some(command.as_str())))
     })
+}
+
+/// Whether a hook matcher can match any of `names`, by Claude's grammar. Empty or `*` matches all. An exact list (letters, digits, `_`,
+/// `-`, with `|` or `,` separators and optional whitespace) matches by equality. Anything else is a JavaScript regular expression; only
+/// a small subset whose meaning is the same in Rust's `regex` is evaluated (literals, `.`, `*`, `+`, `?`, `^`, `$`, `|`, plain groups,
+/// simple character classes with no `&&`, `--`, `~~`, nesting or escapes other than `\.`). Outside it the matcher counts as reaching
+/// the connectors (fail closed), as does a pattern that does not parse.
+fn matcher_reaches(m: &str, all: &[&str]) -> bool {
+    if m.trim().is_empty() || m.trim() == "*" {
+        return true;
+    }
+    let name_char = |c: char| c.is_ascii_alphanumeric() || c == '_' || c == '-';
+    if m.chars().all(|c| name_char(c) || c == '|' || c == ',' || c.is_whitespace()) {
+        return m.split(['|', ',']).map(str::trim).any(|alt| all.contains(&alt));
+    }
+    if !regex_subset(m) {
+        return true;
+    }
+    regex::Regex::new(m).map_or(true, |re| all.iter().any(|t| re.is_match(t)))
+}
+
+/// Whether `m` lies in the regular-expression subset that means the same in JavaScript and Rust.
+fn regex_subset(m: &str) -> bool {
+    let cs: Vec<char> = m.chars().collect();
+    let mut i = 0;
+    while i < cs.len() {
+        match cs[i] {
+            c if c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | ':' | '.' | '*' | '+' | '?' | '^' | '$' | '|' | ')') => {}
+            '(' => {
+                if cs.get(i + 1) == Some(&'?') {
+                    return false;
+                }
+            }
+            '\\' => {
+                if cs.get(i + 1) != Some(&'.') {
+                    return false;
+                }
+                i += 1;
+            }
+            '[' => {
+                let mut j = i + 1;
+                if cs.get(j) == Some(&'^') {
+                    j += 1;
+                }
+                let start = j;
+                while j < cs.len() && cs[j] != ']' {
+                    let c = cs[j];
+                    let ok = c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | ':' | '.' | ' ');
+                    if !ok || (c == '-' && (cs.get(j + 1) == Some(&'-') || cs.get(j.wrapping_sub(1)) == Some(&'-'))) {
+                        return false;
+                    }
+                    j += 1;
+                }
+                if j >= cs.len() || j == start {
+                    return false;
+                }
+                i = j;
+            }
+            _ => return false,
+        }
+        i += 1;
+    }
+    true
 }
 
 /// Whether the CLI's effective `hooks` hold this launch's PreToolUse gate: an entry whose matcher is exactly the generated one (which
@@ -2739,6 +2795,14 @@ echo '{"type":"result","subtype":"success","result":"fin","usage":{"input_tokens
         assert!(other_pretooluse(Some(&hook("mcp__claude_ai_Slack__(")), &mine, &slack), "an unparseable matcher is not provably disjoint");
         assert!(!other_pretooluse(Some(&hook("mcp__claude_ai_Gmail__.*")), &mine, &slack), "another connector's scope is disjoint");
         assert!(!other_pretooluse(Some(&hook("Edit|Write")), &mine, &slack));
+        // Claude's grammar: comma lists with whitespace are exact names, and a JS-only class (`&&`) is outside the proven subset.
+        assert!(other_pretooluse(Some(&hook("Bash, mcp__claude_ai_Slack__slack_search")), &mine, &slack), "a comma list naming the tool");
+        assert!(!other_pretooluse(Some(&hook("Bash, Edit")), &mine, &slack), "a comma list not naming it");
+        assert!(other_pretooluse(Some(&hook("^mcp__claude_ai_Sl[a&&b]ck__")), &mine, &slack), "outside the subset fails closed");
+        assert!(other_pretooluse(Some(&hook("mcp__(?:claude)")), &mine, &slack), "a non-capturing group is outside the subset");
+        assert!(other_pretooluse(Some(&hook("mcp__.{3}")), &mine, &slack), "a counted repeat is outside the subset");
+        assert!(other_pretooluse(Some(&hook("^mcp__claude_ai_Sl[a-z]ck__")), &mine, &slack), "a simple class is evaluated and matches");
+        assert!(!other_pretooluse(Some(&hook("^mcp__claude_ai_Gm[a-z]il__")), &mine, &slack), "a simple class that does not match is disjoint");
     }
 
     /// Round 6 P0: the objective is written only after this launch's hook nonce, its ping and its own `mcp_status` report; before then the
