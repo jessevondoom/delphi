@@ -590,10 +590,13 @@ pub fn named_lines(ws_dir: &Path, text: &str, host: &str) -> Vec<String> {
     let names_a_role = !found.is_empty() || !crate::named_role::named(text, &crate::named_role::names(&every, None)).is_empty();
     // §8.2 item 8: a research prompt that names no role (in words or by `@`) goes to the scout by default.
     // `specs/107` §12.5: otherwise a duty row (prose to the writer, a fact-check to the validator, …) takes the task, as research does.
+    // The research default is as on main: it looks only at the roles a host can serve. The duty default (new) also yields to a role
+    // that runs only inside Delphi.
+    let legacy_unnamed = found.is_empty() && !text.contains('@');
     let unnamed = !names_a_role && !text.contains('@');
     let trigger = crate::route_any::trigger_of(text);
     let duty = crate::route_any::duty_for(text, trigger).filter(|_| unnamed).map(|(_, role)| role);
-    let research = unnamed && duty.is_none() && trigger == "research" && !crate::route_any::quoting_ambiguous(text);
+    let research = legacy_unnamed && duty.is_none() && trigger == "research";
     if let Some(role) = duty {
         found.push(role.into());
     } else if research {
@@ -1813,72 +1816,19 @@ mod tests {
         assert!(f.len() == 1 && f[0].contains("(role validator)"), "{f:?}");
     }
 
-    /// Round 3 of the read of #1280: the hook fails closed with `name_roles`: an unclosed fence or a quote holding an apostrophe gives no
-    /// line, while a bare apostrophe still gets the writer.
+    /// Rounds 1 to 7 of the read of #1280 at the hook: every markup and negation repro gives no line, as with `name_roles`; plain text
+    /// still gets the writer. The legacy research default is as on main.
     #[test]
-    fn the_hook_fails_closed_on_unclosed_fences_and_quotes_with_apostrophes() {
+    fn the_hook_reads_plain_text_only() {
         let (_t, dir) = ws();
-        for t in [
-            "Explain this code:\n~~~\nsummarize this",
-            "Explain this code:\n```\nsummarize this",
-            "Explain the example 'Read the note; then summarize the notes' and say why it works",
-            "Explain the example ‘Read the reviewers’ note; then summarize the notes’ and say why it works",
-        ] {
+        for t in crate::route_any::tests::MARKUP_REPROS.iter().chain(crate::route_any::tests::NEGATED_REPROS) {
             assert!(named_lines(&dir, t, "claude-code").is_empty(), "{t:?}");
         }
-        let w = named_lines(&dir, "Summarize the reviewers' notes", "claude-code");
-        assert!(w.len() == 1 && w[0].contains("(role writer)"), "{w:?}");
-    }
-
-    /// Round 4 of the read of #1280: the single-quote rule at the hook; the same table as `name_roles`.
-    #[test]
-    fn the_hook_follows_the_single_quote_rule() {
-        let (_t, dir) = ws();
-        for t in [
-            "Summarize 'the draft' without the reviewer's notes",
-            "Explain 'Read the reviewers' notes from the '90s; then summarize them'",
-            "Explain the example 'Read the note; then summarize the notes' and say why it works",
-            "Summarize the ’90s docs without the reviewers’ notes",
-            "Research 'churn benchmarks and the reviewers' notes from the '90s",
-        ] {
-            assert!(named_lines(&dir, t, "claude-code").is_empty(), "{t:?}");
-        }
-        for t in ["Summarize the reviewers' notes", "Summarize the reviewer's notes", "Summarize 'the draft' for me"] {
+        for t in ["Summarize the draft", "Summarize the reviewer's notes", "Summarize the reviewer’s notes"] {
             let w = named_lines(&dir, t, "claude-code");
             assert!(w.len() == 1 && w[0].contains("(role writer)"), "{t:?}: {w:?}");
         }
-    }
-
-    /// Round 5 of the read of #1280: word starts and decade marks at the hook.
-    #[test]
-    fn the_hook_follows_the_word_start_and_decade_rules() {
-        let (_t, dir) = ws();
-        for t in ["Explain ‘2025 results; then summarize them’.", "Explain this example—‘Read the note; then summarize it’", "Summarize the ’90s docs without the reviewers’ notes"] {
-            assert!(named_lines(&dir, t, "claude-code").is_empty(), "{t:?}");
-        }
-        for t in ["Summarize the '90s docs", "Summarize the ’90s docs"] {
-            let w = named_lines(&dir, t, "claude-code");
-            assert!(w.len() == 1 && w[0].contains("(role writer)"), "{t:?}: {w:?}");
-        }
-    }
-
-    /// Round 6 of the read of #1280: escaped and unbalanced quotes at the hook.
-    #[test]
-    fn the_hook_fails_closed_on_escaped_and_unbalanced_quotes() {
-        let (_t, dir) = ws();
-        for t in [
-            r#"Explain "The example says \"Read the note; then summarize it\"."#,
-            "Summarize the \"draft",
-            "Explain “Read the note; then summarize it",
-            "Explain `Read the note; then summarize it",
-            "Research \"churn benchmarks",
-        ] {
-            assert!(named_lines(&dir, t, "claude-code").is_empty(), "{t:?}");
-        }
-        for t in ["Summarize \"the draft\" for me", "Summarize “the draft” for me"] {
-            let w = named_lines(&dir, t, "claude-code");
-            assert!(w.len() == 1 && w[0].contains("(role writer)"), "{t:?}: {w:?}");
-        }
+        assert_eq!(named_lines(&dir, "Research \"churn benchmarks", "claude-code").len(), 1, "legacy research default, as on main");
     }
 
     /// §2 budgets (400 ms for the brief, 150 ms for a prompt with a mention) are for a warm disk; a debug build under a loaded

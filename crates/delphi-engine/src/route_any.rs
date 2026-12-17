@@ -152,121 +152,49 @@ const DUTY_PHRASES: &[(&str, &[&str])] = &[
 ];
 
 const POLITE_PREFIXES: &[&[&str]] = &[&["please"], &["can", "you"], &["could", "you"], &["would", "you"], &["i", "need", "you", "to"], &["let's"], &["now"], &["go", "and"]];
-const NEGATIONS: &[&str] = &["don't", "dont", "never", "no", "not", "without", "skip", "avoid", "yet", "later"];
+const NEGATIONS: &[&str] = &[
+    "don't", "dont", "never", "no", "not", "without", "skip", "avoid", "yet", "later", "stop", "instead", "rather", "unless", "except", "cannot",
+];
 const AUDIT_SECURITY: &[&str] = &["security", "secure", "vulnerab", "exploit", "attack", "threat"];
 
-/// A fenced block whose opening line starts at `i`: the index just past its closing line, or the end of the text when it has none.
-fn fence_at(c: &[char], i: usize) -> Option<(usize, usize)> {
-    if i > 0 && c[i - 1] != '\n' {
-        return None;
-    }
-    let fence_run = |at: usize| -> Option<(char, usize, usize)> {
-        let sp = c[at..].iter().take_while(|x| **x == ' ').count();
-        let k = *c.get(at + sp).filter(|x| matches!(**x, '`' | '~'))?;
-        let n = c[at + sp..].iter().take_while(|x| **x == k).count();
-        (sp <= 3 && n >= 3).then_some((k, n, at + sp + n))
-    };
-    let (k, n, mut at) = fence_run(i)?;
-    // The rest of the opening line (its info string); a backtick fence's may hold no backtick, else it is inline code.
-    let info_from = at;
-    while at < c.len() && c[at] != '\n' {
-        at += 1;
-    }
-    if k == '`' && c[info_from..at].contains(&'`') {
-        return None;
-    }
-    while at < c.len() {
-        let line = at + 1;
-        if let Some((k2, n2, after)) = fence_run(line) {
-            let tail = c[after..].iter().take_while(|x| **x != '\n').all(|x| x.is_whitespace());
-            if k2 == k && n2 >= n && tail {
-                let end = c[after..].iter().position(|x| *x == '\n').map_or(c.len(), |p| after + p);
-                return Some((end, end));
-            }
-        }
-        at = c[line.min(c.len())..].iter().position(|x| *x == '\n').map_or(c.len(), |p| line + p);
-    }
-    // No valid closer: the block runs to the end of the text, so nothing in it can route (fail closed).
-    Some((c.len(), c.len()))
-}
-
-/// A single-quote mark: any `'` that is not between two letters or digits (`don't` and `reviewer's` are not marks; `reviewers'`,
-/// `'90s` and `them'` are).
-fn is_mark(c: &[char], j: usize) -> bool {
-    c[j] == '\'' && !(j > 0 && c[j - 1].is_alphanumeric() && c.get(j + 1).is_some_and(|n| n.is_alphanumeric()))
-}
-
-/// Step 1 of the action matcher (§12.5 item 2b): lower-case, and blank out what is in backticks, code fences (``` or ~~~), or
-/// matching quotation marks (double, curly, or single). An unclosed fence blanks to the end of the text. A single-quote *opener* is a
-/// `'` at a word start (the character before it is no letter or digit, or there is none). After one, exactly one mark up to the end
-/// of the text closes it; no mark, or two or more, is ambiguous: `None`, and the whole task promotes no duty and no research. An
-/// opener before a digit is a decade mark (`'90s`) only when no mark follows it; otherwise it is ambiguous too. A backslash before a
-/// quote, an odd number of `"`, unequal `“` and `”`, and an unmatched backtick run or double-quote opener are ambiguous as well.
-/// Fail closed.
-fn blank_quoted(task: &str) -> Option<String> {
+/// Whether the task holds any markup the plain-text matcher cannot read safely (§12.5 item 2b, as narrowed in review): a quotation
+/// mark of any kind or a backtick; a `'` or `’` that is not an apostrophe between two letters or digits; a quoted (`>`) or indented
+/// (4 spaces or a tab) line; a `~~~` fence; or an HTML `<code`, `<pre` or `<kbd` tag. Then the promotions this slice adds give
+/// nothing. Fail closed: the matcher reads plain text only.
+pub fn has_markup(task: &str) -> bool {
     let lower = task.to_lowercase().replace(['\u{2019}', '\u{2018}'], "'");
     let c: Vec<char> = lower.chars().collect();
-    // An escaped quote is never a delimiter, and its presence makes the task ambiguous; so do unbalanced double quotes.
-    let quote = |x: &char| matches!(x, '"' | '\'' | '\u{201c}' | '\u{201d}');
-    if c.windows(2).any(|w| w[0] == '\\' && quote(&w[1])) {
-        return None;
+    if c.iter().any(|x| matches!(x, '"' | '\u{201c}' | '\u{201d}' | '\u{201e}' | '\u{ab}' | '\u{bb}' | '\u{2039}' | '\u{203a}' | '`')) {
+        return true;
     }
-    let count = |q: char| c.iter().filter(|x| **x == q).count();
-    if count('"') % 2 == 1 || count('\u{201c}') != count('\u{201d}') {
-        return None;
+    if (0..c.len()).any(|j| c[j] == '\'' && !(j > 0 && c[j - 1].is_alphanumeric() && c.get(j + 1).is_some_and(|n| n.is_alphanumeric()))) {
+        return true;
     }
-    let mut out = String::with_capacity(lower.len());
-    let mut i = 0;
-    while i < c.len() {
-        // A fenced block opens and closes only on a line that starts with the fence (at most 3 spaces first); the run that closes is
-        // at least as long as the one that opened, and nothing but blanks follows it. Anything inside, `~~~` included, is skipped.
-        if let Some((end, next)) = fence_at(&c, i) {
-            out.push(' ');
-            i = next.max(end);
-            continue;
-        }
-        // The opener at `i`, as its length and the closer to look for.
-        let opener: Option<(usize, Vec<char>)> = match c[i] {
-            '`' => {
-                let n = c[i..].iter().take_while(|x| **x == '`').count();
-                Some((n, vec!['`'; n]))
-            }
-            '"' => Some((1, vec!['"'])),
-            '\u{201c}' => Some((1, vec!['\u{201d}'])),
-            '\'' if i == 0 || !c[i - 1].is_alphanumeric() => Some((1, vec!['\''])),
-            _ => None,
-        };
-        let close = match &opener {
-            Some((_, closer)) if closer[0] == '\'' => {
-                let marks: Vec<usize> = (i + 1..c.len()).filter(|&j| is_mark(&c, j)).collect();
-                let decade = c.get(i + 1).is_some_and(|n| n.is_ascii_digit());
-                match marks.as_slice() {
-                    [] if decade => None, // a decade mark (`'90s`) with no mark after it is no quote
-                    [m] if !decade => Some(*m),
-                    _ => return None,
-                }
-            }
-            // An unmatched backtick run, `"` or `“` is ambiguous.
-            Some((n, closer)) => Some((i + n..c.len()).find(|&j| c[j..].starts_with(closer))?),
-            None => None,
-        };
-        match (opener, close) {
-            (Some((_, closer)), Some(j)) => {
-                out.push(' ');
-                i = j + closer.len();
-            }
-            _ => {
-                out.push(c[i]);
-                i += 1;
-            }
-        }
+    if lower.contains("~~~") || lower.contains("<code") || lower.contains("<pre") || lower.contains("<kbd") {
+        return true;
     }
-    Some(out)
+    lower.lines().any(|l| l.trim_start_matches(' ').starts_with('>') || l.starts_with('\t') || l.starts_with("    "))
 }
 
-/// Whether the task's single quoting is ambiguous (see [`blank_quoted`]): then nothing in it may promote a duty or research.
-pub fn quoting_ambiguous(task: &str) -> bool {
-    blank_quoted(task).is_none()
+/// Whether a negation or deferral word appears anywhere in the task. Words are split on every character that is not a letter or a
+/// digit, except an apostrophe between letters, so an em dash or a slash separates them. Any one forbids a duty promotion.
+fn has_negation(task: &str) -> bool {
+    let lower = task.to_lowercase().replace(['\u{2019}', '\u{2018}'], "'");
+    let c: Vec<char> = lower.chars().collect();
+    let mut word = String::new();
+    let mut words: Vec<String> = Vec::new();
+    for (j, &ch) in c.iter().enumerate() {
+        let inner = ch == '\'' && j > 0 && c[j - 1].is_alphabetic() && c.get(j + 1).is_some_and(|n| n.is_alphabetic());
+        if ch.is_alphanumeric() || inner {
+            word.push(ch);
+        } else if !word.is_empty() {
+            words.push(std::mem::take(&mut word));
+        }
+    }
+    if !word.is_empty() {
+        words.push(word);
+    }
+    words.iter().any(|w| NEGATIONS.contains(&w.as_str()) || w.ends_with("n't"))
 }
 
 /// Step 2: split into clauses at `;`, `?`, `!`, a newline, `then`, `but` and `instead`, and at `.` and `:` only when followed by
@@ -341,15 +269,16 @@ fn rows_of_clause(t: &[String]) -> Vec<&'static str> {
 }
 
 /// The action matcher (§12.5 item 2b, 2c): the row `(trigger, role)` a task that names no role asks for, if exactly one does.
-/// Reads the task text only. Two different rows, or a row and a research verb in another clause, promote nothing (2c).
+/// Reads the task text only, as plain text: markup (see [`has_markup`]) or a negation anywhere in the task gives nothing. Two
+/// different rows, or a row and a research verb in another clause, promote nothing (2c).
 pub fn duty_of(task: &str) -> Option<(&'static str, &'static str)> {
+    if has_markup(task) || has_negation(task) {
+        return None;
+    }
     let mut rows: Vec<&'static str> = Vec::new();
     let mut research = false;
-    let blanked = blank_quoted(task)?;
-    for clause in clauses(&blanked) {
-        if clause.iter().any(|x| NEGATIONS.contains(&x.as_str())) {
-            continue;
-        }
+    let lower = task.to_lowercase().replace(['\u{2019}', '\u{2018}'], "'");
+    for clause in clauses(&lower) {
         let mut t: &[String] = &clause;
         if let Some(p) = POLITE_PREFIXES.iter().find(|p| t.len() >= p.len() && p.iter().zip(t).all(|(a, b)| *a == b)) {
             t = &t[p.len()..];
@@ -469,7 +398,7 @@ pub fn name_roles(r: &mut Routed, roles: &[RoleRow], named: &[String], task: &st
         let duty = duty_for(task, r.trigger).filter(|(_, role)| filter.is_none_or(|f| f == *role));
         if let Some((_, role)) = duty {
             promote(r, roles, role, Lead::Duty);
-        } else if r.trigger == "research" && !quoting_ambiguous(task) {
+        } else if r.trigger == "research" {
             // §8.2 item 8: a research task that names no role goes to the scout by default.
             promote(r, roles, "scout", Lead::Research);
         }
@@ -677,7 +606,7 @@ pub fn parse_labeled(text: &str) -> Result<Vec<LabeledRoute>, String> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     /// The shipped roles, read from `agents/*/AGENT.md` in roster (alphabetical) order. `locus` is the manifest's, and a role
@@ -1012,7 +941,7 @@ mod tests {
         }
         assert_eq!(who("Summarize this, then draft an email"), None);
         assert_eq!(who("audit install.sh and update path for failure modes"), Some("investigator"), "a dot inside a file name does not split");
-        assert_eq!(who("Please summarize the thread. Do not write a poem."), Some("writer"), "a negated clause is dropped");
+        assert_eq!(who("Please summarize the thread. Do not write a poem."), None, "negation anywhere forbids a duty");
         assert_eq!(who("fact-check this later"), None);
         assert_eq!(who("the audit log table"), None);
     }
@@ -1052,31 +981,98 @@ mod tests {
         assert_eq!(duty_for("summarize this", "panel"), None);
     }
 
-    /// The read of #1280, P1 2: single-quoted spans and `~~~` fences are blanked like the other quotations, and an apostrophe is not a quote.
+    /// Every repro of rounds 1 to 7 of the read of #1280: markup the plain-text matcher must not read. None may promote a duty.
+    pub(crate) const MARKUP_REPROS: &[&str] = &[
+        "Explain this example: 'First read the note; then summarize it'",
+        "Explain this example: ‘First read the reviewers’ notes; then summarize them’",
+        "Explain the example 'Read the note; then summarize the notes' and say why it works",
+        "Explain this: 'summarize the notes",
+        "Summarize 'the draft' without the reviewer's notes",
+        "Summarize 'the draft' for me",
+        "Explain 'Read the reviewers' notes from the '90s; then summarize them'",
+        "Summarize the ’90s docs without the reviewers’ notes",
+        "Summarize the '90s docs",
+        "Summarize the reviewers' notes",
+        "Explain ‘2025 results; then summarize them’.",
+        "Explain this example—‘Read the note; then summarize it’",
+        "Explain this example-'Read the note; then summarize it'",
+        "Explain this (‘Read the note; then summarize it’)",
+        "Explain 世界‘Read the note; then summarize it’",
+        r#"Explain "The example says \"Read the note; then summarize it\"."#,
+        r"Explain 'it says \'Read the note; then summarize it\''",
+        "Summarize the \"draft",
+        "Summarize \"the draft\" for me",
+        "Summarize “the draft” for me",
+        "Explain “Read the note; then summarize it",
+        "Explain “Outer “inner” text; then summarize it”",
+        "Explain «Read the note; then summarize it»",
+        "Explain ‹Read the note; then summarize it›",
+        "Explain „Read the note; then summarize it“",
+        "Explain `Read the note; then summarize it",
+        "Explain ``Read` the note; then summarize it",
+        "Summarize `the draft` for me",
+        "Explain:\n~~~\nsummarize this\n~~~",
+        "Explain this code:\n~~~\nsummarize this",
+        "Explain this code:\n```\nsummarize this",
+        "Explain:\n```\nexample ``` more\nsummarize this\n```\n",
+        "Explain:\n> Read the note\n> summarize this",
+        "Explain:\n   > summarize this",
+        "Explain:\n    summarize this",
+        "Explain:\n\tsummarize this",
+        "Explain <code>x</code>\nsummarize this",
+        "Explain <PRE>\nsummarize this",
+        "Explain <kbd>x</kbd> and summarize this",
+    ];
+
+    /// Negation or deferral anywhere in the task, however it is joined, forbids a duty promotion.
+    pub(crate) const NEGATED_REPROS: &[&str] = &[
+        "Please summarize the thread. Do not write a poem.",
+        "Summarize this thread. Don't draft an email",
+        "Summarize this—without the appendix",
+        "Summarize this/never the appendix",
+        "Do not draft an email; summarize this",
+        "Skip the review, summarize this",
+        "Summarize this unless it is long",
+        "Summarize this rather than drafting",
+        "Summarize it, except the intro",
+        "Summarize it instead of copying it",
+        "Stop. Summarize this",
+        "Summarize it—avoid jargon",
+        "Summarize this, no email",
+        "Summarize this and don’t send it",
+        "Summarize this later",
+    ];
+
+    /// The read of #1280, rounds 1 to 7: the matcher reads plain text only. Markup anywhere, or a negation anywhere, gives no duty
+    /// (checked through `duty_of`, `name_roles` and the flags it sets); plain text still promotes.
     #[test]
-    fn single_quotes_and_tilde_fences_blank_like_other_quotes() {
-        let who = |t: &str| duty_of(t).map(|(_, r)| r);
-        assert_eq!(who("Explain this example: 'First read the note; then summarize it'"), None);
-        assert_eq!(who("Explain this example: 'summarize it'"), None);
-        assert_eq!(who("see:\n~~~\nsummarize this\n~~~"), None);
-        assert_eq!(who("see ~~~summarize this~~~"), None, "mid-line tildes are no fence, and `see` leads");
-        // Round 2, P1 1: possessives and decades are apostrophes, for ' and for the curly mark.
-        assert_eq!(who("Explain this example: ‘First read the reviewers’ notes; then summarize them’"), None);
-        assert_eq!(who("Explain this example: 'First read the reviewers' notes; then summarize them'"), None);
-        assert_eq!(who("Summarize the ’90s docs without the reviewers’ notes"), None, "`without` survives and negates");
-        assert_eq!(who("Summarize the '90s docs and the reviewers' notes"), None, "a decade mark followed by a mark is ambiguous");
-        assert_eq!(who("Summarize the ’90s docs and the reviewers’ notes"), None);
-        assert_eq!(who("Summarize the '90s docs"), Some("writer"), "a lone decade mark is no quote");
-        assert_eq!(who("Summarize the reviewer’s notes"), Some("writer"));
-        // Round 2, P1 2: a fence opens and closes only on a line that starts with it, with a run at least as long.
-        assert_eq!(who("Explain:\n~~~\nexample ~~~ more\nsummarize this\n~~~\n"), None, "a mid-line ~~~ does not close the block");
-        assert_eq!(who("Explain:\n```\nexample ``` more\nsummarize this\n```\n"), None, "nor does a mid-line fence of backticks");
-        assert_eq!(who("Explain:\n````\n```\nsummarize this\n````\n"), None, "a shorter run does not close a longer fence");
-        assert_eq!(who("Explain:\n   ~~~\nsummarize this\n   ~~~\n"), None, "up to 3 leading spaces");
-        assert_eq!(who("Explain:\n~~~\nx\n~~~\nsummarize this"), Some("writer"), "after the closing line the text is live");
-        assert_eq!(who("summarize the architect's note and the owner's list"), Some("writer"), "apostrophes are not quotes");
-        assert_eq!(who("don't forget: summarize this"), Some("writer"));
-        assert_eq!(who("'summarize' this"), None, "a quoted word is blanked");
+    fn markup_and_negation_anywhere_promote_no_duty() {
+        for t in MARKUP_REPROS.iter().chain(NEGATED_REPROS) {
+            assert_eq!(duty_of(t), None, "{t:?}");
+            let r = go(t, None);
+            assert!(r.candidates.iter().all(|c| c.duty_default.is_none() && !c.research), "{t:?}: {:?}", r.candidates[0]);
+            assert_eq!(duty_role(t), None, "{t:?}");
+        }
+        for t in MARKUP_REPROS {
+            assert!(has_markup(t), "{t:?}");
+        }
+        for t in NEGATED_REPROS {
+            assert!(has_negation(t), "{t:?}");
+        }
+        for (t, role) in [
+            ("Summarize the draft", "writer"),
+            ("Summarize the reviewer's notes", "writer"),
+            ("Summarize the reviewer’s notes", "writer"),
+            ("summarize the architect's note and the owner's list", "writer"),
+            ("Summarize this thread", "writer"),
+            ("Please summarize the thread.", "writer"),
+            ("Summarize this: the notes\nand the list", "writer"),
+        ] {
+            assert!(!has_markup(t) && !has_negation(t), "{t:?}");
+            assert_eq!(duty_role(t).as_deref(), Some(role), "{t:?}");
+        }
+        // The research default is as on main: markup does not turn it off.
+        assert!(go("Research \"churn benchmarks", None).candidates[0].research);
     }
 
     /// The read of #1280, P1 3: a clause that matches two rows is a mixed intent and promotes nothing (§12.5 item 2c).
@@ -1086,102 +1082,6 @@ mod tests {
         assert_eq!(duty_role("Write a summary email to the maintainers"), None);
         assert_eq!(duty_of("write a summary of the council outcome").map(|(_, r)| r), Some("writer"));
         assert_eq!(duty_of("draft an email to the maintainers").map(|(_, r)| r), Some("messenger"));
-    }
-
-    /// Round 3 of the read of #1280, fail closed: an unclosed fence blanks to the end of the text, and a single quote that holds an
-    /// apostrophe closes at its last closer. Checked at the routing level (`name_roles`), not only in the scanner.
-    #[test]
-    fn unclosed_fences_and_quotes_with_apostrophes_fail_closed() {
-        let inert = [
-            "Explain this code:\n~~~\nsummarize this",
-            "Explain this code:\n```\nsummarize this",
-            "Explain this code:\n````\n```\nsummarize this\n```",
-            "Explain the example 'Read the note; then summarize the notes' and say why it works",
-            "Explain the example ‘Read the reviewers’ note; then summarize the notes’ and say why it works",
-            "Explain this: 'summarize the notes",
-        ];
-        for t in inert {
-            assert_eq!(duty_of(t), None, "{t:?}");
-            let r = go(t, None);
-            assert!(r.candidates.iter().all(|c| c.duty_default.is_none() && !c.research), "{t:?}: {:?}", r.candidates[0]);
-            assert_eq!(duty_role(t), None, "{t:?}");
-        }
-        // An apostrophe with no opener before it stays untouched, and a closed fence frees the text after it.
-        assert_eq!(duty_role("Summarize the reviewers' notes").as_deref(), Some("writer"));
-        assert_eq!(duty_role("Summarize the reviewers’ notes").as_deref(), Some("writer"));
-        assert_eq!(duty_role("Explain:\n~~~\nx\n~~~\nsummarize this").as_deref(), Some("writer"));
-        assert_eq!(duty_role("'Read the note' then summarize it").as_deref(), Some("writer"));
-    }
-
-    /// Round 4 of the read of #1280: the single-quote rule. An opener is a `'` at a word start not before a digit; a mark is a `'` not
-    /// between two letters or digits; after an opener exactly one mark closes it, and zero or several make the whole task ambiguous
-    /// (no duty, no research promotion). Checked through `name_roles`.
-    #[test]
-    fn the_single_quote_rule_fails_closed_through_name_roles() {
-        let nothing = [
-            "Summarize 'the draft' without the reviewer's notes",
-            "Explain 'Read the reviewers' notes from the '90s; then summarize them'",
-            "Explain the example 'Read the note; then summarize the notes' and say why it works",
-            "Summarize the ’90s docs without the reviewers’ notes",
-            "Research 'churn benchmarks and the reviewers' notes from the '90s",
-        ];
-        for t in nothing {
-            let r = go(t, None);
-            assert!(r.candidates.iter().all(|c| c.duty_default.is_none() && !c.research), "{t:?}: {:?}", r.candidates[0]);
-            assert_eq!(duty_of(t), None, "{t:?}");
-        }
-        assert!(quoting_ambiguous("Explain 'Read the reviewers' notes from the '90s; then summarize them'"));
-        assert!(quoting_ambiguous("Research 'churn benchmarks and the reviewers' notes from the '90s"));
-        assert!(!quoting_ambiguous("Summarize 'the draft' for me"));
-        // An ambiguous research task is not sent to the scout either.
-        assert!(go("Research 'churn benchmarks and the reviewers' notes from the '90s", None).candidates.iter().all(|c| !c.research));
-        assert!(go("Research churn benchmarks", None).candidates[0].research);
-        for t in ["Summarize the reviewers' notes", "Summarize the reviewer's notes", "Summarize 'the draft' for me"] {
-            assert_eq!(duty_role(t).as_deref(), Some("writer"), "{t:?}");
-        }
-    }
-
-    /// Round 5 of the read of #1280: a word start is any non-alphanumeric before the quote, and a quote before a digit is a decade mark
-    /// only when no mark follows. Through `name_roles` and the hook.
-    #[test]
-    fn word_starts_and_decade_marks_fail_closed_through_name_roles() {
-        for t in ["Explain ‘2025 results; then summarize them’.", "Explain this example—‘Read the note; then summarize it’", "Explain this example-'Read the note; then summarize it'", "Explain this (‘Read the note; then summarize it’)"] {
-            assert_eq!(duty_of(t), None, "{t:?}");
-            let r = go(t, None);
-            assert!(r.candidates.iter().all(|c| c.duty_default.is_none() && !c.research), "{t:?}: {:?}", r.candidates[0]);
-        }
-        assert!(quoting_ambiguous("Explain ‘2025 results; then summarize them’."));
-        assert!(!quoting_ambiguous("Summarize the '90s docs"));
-        assert_eq!(duty_role("Summarize the '90s docs").as_deref(), Some("writer"));
-        assert_eq!(duty_role("Summarize the ’90s docs").as_deref(), Some("writer"));
-        assert_eq!(duty_role("Summarize the ’90s docs without the reviewers’ notes"), None);
-    }
-
-    /// Round 6 of the read of #1280: escaped quotes, unbalanced double quotes and unmatched backticks make the task ambiguous.
-    #[test]
-    fn escaped_and_unbalanced_quotes_fail_closed_through_name_roles() {
-        let nothing = [
-            r#"Explain "The example says \"Read the note; then summarize it\"."#,
-            r"Explain 'it says \'Read the note; then summarize it\''",
-            "Explain “it says \\“Read the note; then summarize it\\””",
-            "Summarize the \"draft",
-            "Explain “Read the note; then summarize it",
-            "Explain “Read” the note; then summarize it”",
-            "Explain `Read the note; then summarize it",
-            "Explain ``Read` the note; then summarize it",
-        ];
-        for t in nothing {
-            assert!(quoting_ambiguous(t), "{t:?}");
-            assert_eq!(duty_of(t), None, "{t:?}");
-            let r = go(t, None);
-            assert!(r.candidates.iter().all(|c| c.duty_default.is_none() && !c.research), "{t:?}: {:?}", r.candidates[0]);
-        }
-        assert!(go("Research \"churn benchmarks", None).candidates.iter().all(|c| !c.research));
-        for t in ["Summarize \"the draft\" for me", "Summarize “the draft” for me", "Summarize `the draft` for me"] {
-            assert!(!quoting_ambiguous(t), "{t:?}");
-            assert_eq!(duty_role(t).as_deref(), Some("writer"), "{t:?}");
-        }
-        assert_eq!(duty_of("Explain \"Read the note; then summarize it\" and say why"), None);
     }
 
     /// A4-AC11 (D1 part): the shipped manifests, the table on, the full matcher.
