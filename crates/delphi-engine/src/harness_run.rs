@@ -1146,7 +1146,7 @@ impl Engine {
                         let claude_wait = (self.settings.approval_timeout.as_secs() + 60).max(crate::bridge::DEFAULT_HOOK_WAIT_SECS);
                         opts.settings_json = Some(b.claude_hook_settings(opts.settings_json.as_deref(), claude_wait));
                         // The objective is withheld until this launch's own nonce, ping and `mcp_status` report are in (`Session::start`).
-                        lp.gate = Some(crate::harness::GateCheck { nonce: g.nonce.clone(), pretool: b.claude_pretooluse(claude_wait), pinged: g.pinged.clone(), planned: claude_bindings.clone(), facts: claude_servers.clone(), wait: crate::harness::GATE_WAIT, pin_required: plan.exe().is_some_and(|x| x.pin_required()), exe: plan.exe().map(|x| (x.path.clone(), x.file)) });
+                        lp.gate = Some(crate::harness::GateCheck { nonce: g.nonce.clone(), pretool: b.claude_pretooluse(claude_wait), pinged: g.pinged.clone(), planned: claude_bindings.clone(), facts: claude_servers.clone(), wait: crate::harness::GATE_WAIT, pin_required: plan.exe().is_some_and(|x| x.pin_required()), exe: plan.exe().map(|x| (x.path.clone(), x.file)), version: plan.exe().map(|x| x.version.clone()).unwrap_or_default() });
                         connector_gate = Some(g);
                     }
                     (_bridge, bridge_rx) = (Some(b), Some(rx));

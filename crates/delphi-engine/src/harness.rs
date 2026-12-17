@@ -128,6 +128,8 @@ pub struct GateCheck {
     /// The canonical path and file identity the plan recorded for the executable: `stat`-checked again right after the spawn, before
     /// anything is written to the child (§24.17 item 1).
     pub exe: Option<(String, crate::plan::FileId)>,
+    /// The release version the plan recorded for the executable (`""` when unknown): picks the hook matcher grammar ([`exact_list_grammar`]).
+    pub version: String,
 }
 
 /// The prefix of the error a launch ends with when its gate could not be verified before the objective: nothing was sent.
@@ -1684,7 +1686,7 @@ async fn verify_gate(g: &GateCheck, stdin: &mut ChildStdin, rx: &mut mpsc::Recei
     // it is not established that the permission path then sees the merged input. So that seat's connectors launch strict instead: the launch
     // is refused here and the same-seat strict retry (no connector) follows.
     let names: Vec<&str> = v.verified.keys().map(String::as_str).chain(g.planned.iter().map(|b| b.tool.as_str())).collect();
-    let other = other_pretooluse(hooks.as_ref(), &g.pretool, &names);
+    let other = other_pretooluse(hooks.as_ref(), &g.pretool, &names, exact_list_grammar(&g.version));
     if !v.verified.is_empty() && other {
         return Err(format!("{LAUNCH_CHECK_FAILED}: another PreToolUse hook reaches (or is not provably disjoint from) connector calls and could rewrite their input after Delphi decides; the connectors are not offered"));
     }
@@ -1695,35 +1697,49 @@ async fn verify_gate(g: &GateCheck, stdin: &mut ChildStdin, rx: &mut mpsc::Recei
 
 /// Whether the CLI's effective hooks hold a `PreToolUse` entry besides this launch's own (the exact matcher and command) whose matcher is
 /// not provably disjoint from the planned connector tools (`names`) and the MCP resource tools: such a hook could rewrite a call's input
-/// after ours judged it. Claude's matcher semantics: empty or `*` matches all; letters, digits, `_` and `|` only is an exact name or an
-/// alternation of exact names; anything else is a regular expression, tried unanchored (the wider reading). An unparseable matcher is
-/// treated as matching.
-fn other_pretooluse(hooks: Option<&Value>, pretool: &(String, String), names: &[&str]) -> bool {
+/// after ours judged it. Claude's matcher semantics (code.claude.com/docs/en/hooks, "Matcher patterns"): empty or `*` matches all; letters,
+/// digits, `_`, `-`, spaces, `,` and `|` only is an exact name or a list of exact names (split on `|` and `,`, trimmed), with no regex
+/// reading; anything else is a JavaScript regular expression, unanchored. `current_grammar` says the launched CLI is known to be new
+/// enough for that comma/hyphen/space exact-list grammar ([`exact_list_grammar`]); for an older or unknown version only
+/// `[A-Za-z0-9_|]` is an exact list and a comma/hyphen/space string is judged by the union of both readings. An unparseable matcher or
+/// one outside the proven regex subset is treated as matching.
+fn other_pretooluse(hooks: Option<&Value>, pretool: &(String, String), names: &[&str], current_grammar: bool) -> bool {
     let (matcher, command) = pretool;
     let all: Vec<&str> = names.iter().copied().chain(["ListMcpResourcesTool", "ReadMcpResourceTool"]).collect();
     hooks.and_then(|h| h["PreToolUse"].as_array()).into_iter().flatten().any(|e| {
         let m = e["matcher"].as_str().unwrap_or("");
         let ours = m == matcher.as_str();
-        let reaches = matcher_reaches(m, &all);
+        let reaches = matcher_reaches(m, &all, current_grammar);
         reaches && e["hooks"].as_array().into_iter().flatten().any(|h| !(ours && h["type"] == "command" && h["command"].as_str() == Some(command.as_str())))
     })
 }
 
-/// Whether a hook matcher can match any of `names`, by Claude's grammar. Empty or `*` matches all. An exact list (letters, digits, `_`,
-/// `-`, with `|` or `,` separators and optional whitespace) matches by equality. Anything else is a JavaScript regular expression; only
+/// Whether a Claude release is known to read a `PreToolUse` matcher of letters, digits, `_`, `-`, spaces, `,` and `|` as an exact list:
+/// commas arrived in 2.1.191 and hyphens in 2.1.195 (a secondary summary of the hooks reference; Anthropic's own changelog was not
+/// consulted), so 2.1.195 and later. An unknown or unparseable version is not known, and keeps the union.
+pub fn exact_list_grammar(version: &str) -> bool {
+    let mut p = version.split_whitespace().next().unwrap_or("").split('.').map(|x| x.parse::<u32>());
+    matches!((p.next(), p.next(), p.next()), (Some(Ok(a)), Some(Ok(b)), Some(Ok(c))) if (a, b, c) >= (2, 1, 195))
+}
+
+/// Whether a hook matcher can match any of `names`. Empty or `*` matches all. Where the exact-list grammar is current, an exact list
+/// matches by equality alone. Anything else is a JavaScript regular expression; only
 /// a small subset whose meaning is the same in Rust's `regex` is evaluated (literals, `.`, `*`, `+`, `?`, `^`, `$`, `|`, plain groups,
 /// simple character classes with no `&&`, `--`, `~~`, nesting or escapes other than `\.`). Outside it the matcher counts as reaching
 /// the connectors (fail closed), as does a pattern that does not parse.
-fn matcher_reaches(m: &str, all: &[&str]) -> bool {
+fn matcher_reaches(m: &str, all: &[&str], current_grammar: bool) -> bool {
     if m.trim().is_empty() || m.trim() == "*" {
         return true;
     }
-    // Only `[A-Za-z0-9_]` names joined by `|` is the form Claude reads as an exact list: that reading alone applies.
+    // Only `[A-Za-z0-9_]` names joined by `|` is an exact list in every version: that reading alone applies.
     if m.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '|') {
         return m.split('|').any(|alt| all.contains(&alt));
     }
     let name_char = |c: char| c.is_ascii_alphanumeric() || c == '_' || c == '-';
-    // A string readable both as an exact list and as a regex (any list of plain names, hyphenated or not) reaches if either reading does.
+    if current_grammar && m.chars().all(|c| name_char(c) || c == '|' || c == ',' || c == ' ') {
+        return m.split(['|', ',']).map(str::trim).any(|alt| all.contains(&alt));
+    }
+    // An older or unknown version: a string readable both as an exact list and as a regex reaches if either reading does.
     let list_reading = m.chars().all(|c| name_char(c) || c == '|' || c == ',' || c.is_whitespace());
     if list_reading && m.split(['|', ',']).map(str::trim).any(|alt| all.contains(&alt)) {
         return true;
@@ -2725,10 +2741,26 @@ echo '{"type":"result","subtype":"success","result":"fin","usage":{"input_tokens
 
     const HOOK_NONCE_MARK_TEST: &str = "delphi-gate-nonce:";
 
+    /// `other_pretooluse` for a CLI of unknown version (the union of both readings for comma/hyphen/space matchers).
+    fn other_pretooluse(hooks: Option<&Value>, pretool: &(String, String), names: &[&str]) -> bool {
+        super::other_pretooluse(hooks, pretool, names, false)
+    }
+
+    /// `other_pretooluse` for a CLI whose version is known to read the documented exact-list grammar.
+    fn other_pretooluse_current(hooks: Option<&Value>, pretool: &(String, String), names: &[&str]) -> bool {
+        super::other_pretooluse(hooks, pretool, names, true)
+    }
+
+    #[test]
+    fn the_exact_list_grammar_is_known_only_for_releases_that_read_it() {
+        assert!(exact_list_grammar("2.1.351") && exact_list_grammar("2.1.348 (Claude Code)") && exact_list_grammar("2.1.195") && exact_list_grammar("2.2.0") && exact_list_grammar("3.0.0"));
+        assert!(!exact_list_grammar("2.1.194") && !exact_list_grammar("2.0.999") && !exact_list_grammar("") && !exact_list_grammar("unknown") && !exact_list_grammar("2.1"));
+    }
+
     fn gated_launch(prog: String, dir: &std::path::Path, nonce: &str, pinged: bool) -> Launch {
         let mut l = launch(prog, dir);
         let planned = vec![crate::plan::Binding::with_identity("mcp__claude_ai_Slack__slack_search", &[("config.id", "mcpsrv_1")])];
-        l.profile.gate = Some(GateCheck { nonce: nonce.into(), pretool: (".*".into(), format!("DELPHI_HOOK_NONCE={nonce} delphi __claude-hook")), pinged: std::sync::Arc::new(std::sync::atomic::AtomicBool::new(pinged)), planned, facts: Default::default(), wait: Duration::from_millis(1500), pin_required: false, exe: None });
+        l.profile.gate = Some(GateCheck { nonce: nonce.into(), pretool: (".*".into(), format!("DELPHI_HOOK_NONCE={nonce} delphi __claude-hook")), pinged: std::sync::Arc::new(std::sync::atomic::AtomicBool::new(pinged)), planned, facts: Default::default(), wait: Duration::from_millis(1500), pin_required: false, exe: None, version: String::new() });
         l
     }
 
@@ -2817,6 +2849,15 @@ echo '{"type":"result","subtype":"success","result":"fin","usage":{"input_tokens
         assert!(other_pretooluse(Some(&hook("mcp__claude_ai_Slack-x|ai_Slack")), &mine, &slack), "a hyphenated matcher whose regex reading reaches");
         assert!(other_pretooluse(Some(&hook("Bash, x|mcp__claude")), &mine, &slack), "a comma form with a regex-reading alternative");
         assert!(other_pretooluse(Some(&hook("^mcp__claude_ai_Sl[a&&b]ck__")), &mine, &slack), "outside the subset fails closed");
+        // The documented grammar for a known-current CLI: `[A-Za-z0-9_ ,|-]` is an exact list, with no regex reading.
+        let cur = |m: &str| other_pretooluse_current(Some(&hook(m)), &mine, &slack);
+        assert!(!cur("Read|Write, Edit"), "a mixed `|` and `,` list of other tools");
+        assert!(!cur("Edit, Write") && !cur("code-reviewer") && !cur("mcp__claude-") && !cur("Read-") && !cur("Bash|mcp__claude-ai"));
+        assert!(cur("Edit, mcp__claude_ai_Slack__slack_search") && cur("Read|Write, ReadMcpResourceTool"), "an exact list naming a planned name or a resource tool");
+        assert!(!cur("mcp__claude_ai") && !cur("mcp__claude-|mcp__claude"), "no regex reading, so a prefix is not a match");
+        assert!(cur("mcp__claude_ai_Slack__.*") && cur("^mcp__claude_ai_Sl[a&&b]ck__") && cur("mcp__claude_ai_Slack__("), "anything else is a regex or fails closed");
+        // For an older or unknown version the same hyphenated strings keep the union.
+        assert!(other_pretooluse(Some(&hook("mcp__claude-|mcp__claude")), &mine, &slack) && other_pretooluse(Some(&hook("Read|Write, Edit")), &mine, &slack), "the union: the regex reading of `Read|…` reaches the resource tool");
         assert!(other_pretooluse(Some(&hook("mcp__(?:claude)")), &mine, &slack), "a non-capturing group is outside the subset");
         assert!(other_pretooluse(Some(&hook("mcp__.{3}")), &mine, &slack), "a counted repeat is outside the subset");
         assert!(other_pretooluse(Some(&hook("^mcp__claude_ai_Sl[a-z]ck__")), &mine, &slack), "a simple class is evaluated and matches");
