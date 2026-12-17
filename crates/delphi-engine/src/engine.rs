@@ -2078,14 +2078,37 @@ impl Engine {
                                 if claude {
                                     *sc.connector_seat.lock().unwrap() = Some(hep.id.clone());
                                     if let Ok(again_plan) = Box::pin(self.span_plan(&sc)).await {
-                                        let mut approved = false;
-                                        if crate::plan::fallback_needs_card(&again_plan) {
+                                        // A task root launches its fallback plan directly, as main does (every per-call approval is kept); the
+                                        // fresh-plan card applies only to a dispatched child (round 8 P2).
+                                        let mut approved = sc.depth == 0;
+                                        if sc.depth > 0 && crate::plan::fallback_needs_card(&again_plan) {
                                             let payload = json!({"tool": "dispatch_agent", "role": sc.role, "plan_hash": again_plan.hash(), "grant_set_hash": again_plan.grant_set_hash(), "start_tier": again_plan.start_tier().as_str(), "api_fallback": true});
                                             let summary = format!("the API path for `{}` failed; the Claude seat `{}` would run it with the account's connectors, a plan that needs its own launch card", sc.role, hep.id);
                                             approved = self.ask(&sc, ApprovalTier::Red, "dispatch_agent", "dispatch_agent", &summary, &payload).await?.is_none();
                                         }
+                                        let had_api_plan = sc.plan.is_some();
                                         match crate::plan::fallback_plan(sc.plan.take(), again_plan, approved) {
-                                            Some(p) => sc.plan = Some(p.into_plan()),
+                                            Some(p) => {
+                                                // A resumed child has no authorized API plan: the strict plan derived from the re-evaluated one is
+                                                // a fresh plan and goes through the child decision path before it launches (round 8 P1).
+                                                let mut launch = true;
+                                                if !had_api_plan && sc.depth > 0 && matches!(p, crate::plan::FallbackPlan::StrictOnly(_)) {
+                                                    let plan = p.clone().into_plan();
+                                                    launch = match crate::plan::strict_retry_decision(&plan) {
+                                                        crate::plan::StrictRetry::Launch => true,
+                                                        crate::plan::StrictRetry::Refuse => false,
+                                                        crate::plan::StrictRetry::NeedsCard => {
+                                                            let payload = json!({"tool": "dispatch_agent", "role": sc.role, "plan_hash": plan.hash(), "grant_set_hash": plan.grant_set_hash(), "start_tier": plan.start_tier().as_str(), "api_fallback": true, "strict": true});
+                                                            let summary = format!("the API path for `{}` failed; the Claude seat `{}` would run a strict plan (no connectors) that needs its own launch card", sc.role, hep.id);
+                                                            self.ask(&sc, ApprovalTier::Red, "dispatch_agent", "dispatch_agent", &summary, &payload).await?.is_none()
+                                                        }
+                                                    };
+                                                }
+                                                if !launch {
+                                                    break Err(Escalate(format!("{}; the strict plan for the {} harness was refused or not approved, so nothing was started", esc.0, hep.id)));
+                                                }
+                                                sc.plan = Some(p.into_plan());
+                                            }
                                             None => break Err(Escalate(format!("{}; the strict plan for the {} harness is not a subset of the evaluated one, so nothing was started", esc.0, hep.id))),
                                         }
                                     }

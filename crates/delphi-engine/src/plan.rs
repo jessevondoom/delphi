@@ -1525,6 +1525,10 @@ mod tests {
         // A resumed span has no API plan: the plan derived from the re-evaluated one (bindings removed, a subset) is launched strictly.
         let out = fallback_plan(None, carded.clone(), false).unwrap();
         assert!(matches!(&out, FallbackPlan::StrictOnly(p) if p.hash() == carded.strict_derived().unwrap().hash()));
+        // That derived plan is a fresh one for a resumed child: it does not pass through undecided. Here it needs a card (the engine raises
+        // it for a dispatched child, and launches a task root's directly); a cardless one launches.
+        assert_eq!(strict_retry_decision(&out.into_plan()), StrictRetry::NeedsCard);
+        assert_eq!(strict_retry_decision(&cardless), StrictRetry::Launch);
     }
 
     /// Round 7 (items 1 and 6): the strict plan is the evaluated plan with the account-connector bindings removed, a subset of it.

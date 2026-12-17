@@ -1680,18 +1680,27 @@ async fn verify_gate(g: &GateCheck, stdin: &mut ChildStdin, rx: &mut mpsc::Recei
         let why = v.refused.iter().map(|(t, w)| format!("{t}: {w}")).collect::<Vec<_>>().join("; ");
         return Err(format!("{LAUNCH_CHECK_FAILED}: {why}"));
     }
+    // Fail closed (round 8 P1): another PreToolUse hook that reaches connector calls could rewrite a call's input after Delphi decided, and
+    // it is not established that the permission path then sees the merged input. So that seat's connectors launch strict instead: the launch
+    // is refused here and the same-seat strict retry (no connector) follows.
+    if !v.verified.is_empty() && other_pretooluse(hooks.as_ref(), &g.pretool) {
+        return Err(format!("{LAUNCH_CHECK_FAILED}: another PreToolUse hook reaches connector calls and could rewrite their input after Delphi decides; the connectors are not offered"));
+    }
     let facts = crate::bridge::LaunchFacts { servers: v.servers, verified: v.verified, other_pretooluse: other_pretooluse(hooks.as_ref(), &g.pretool) };
     *g.facts.lock().unwrap() = Some(facts);
     Ok(report)
 }
 
-/// Whether the CLI's effective hooks hold a `PreToolUse` entry besides this launch's own (the exact matcher and command): such a hook could
-/// rewrite a call's input after ours judged it.
+/// Whether the CLI's effective hooks hold a `PreToolUse` entry besides this launch's own (the exact matcher and command) whose matcher can
+/// reach a connector call (empty, `*`, or a pattern that matches an MCP tool name or an MCP resource tool): such a hook could rewrite a
+/// call's input after ours judged it. An unparseable matcher is treated as matching.
 fn other_pretooluse(hooks: Option<&Value>, pretool: &(String, String)) -> bool {
     let (matcher, command) = pretool;
     hooks.and_then(|h| h["PreToolUse"].as_array()).into_iter().flatten().any(|e| {
-        let ours = e["matcher"].as_str() == Some(matcher.as_str());
-        e["hooks"].as_array().into_iter().flatten().any(|h| !(ours && h["type"] == "command" && h["command"].as_str() == Some(command.as_str())))
+        let m = e["matcher"].as_str().unwrap_or("");
+        let ours = m == matcher.as_str();
+        let reaches = m.is_empty() || m == "*" || regex::Regex::new(&format!("^(?:{m})$")).map_or(true, |re| ["mcp__claude_ai_X__y", "ListMcpResourcesTool", "ReadMcpResourceTool"].iter().any(|t| re.is_match(t)));
+        reaches && e["hooks"].as_array().into_iter().flatten().any(|h| !(ours && h["type"] == "command" && h["command"].as_str() == Some(command.as_str())))
     })
 }
 
@@ -2626,10 +2635,15 @@ echo '{"type":"result","subtype":"success","result":"fin","usage":{"input_tokens
 
     /// `event` is the hook event the fake CLI's `get_settings` answer registers our command under.
     fn recording_cli_with(dir: &std::path::Path, nonce: &str, hook: bool, event: &str) -> (String, std::path::PathBuf) {
+        recording_cli_extra(dir, nonce, hook, event, "")
+    }
+
+    /// `extra` is further hook entries (JSON, each followed by a comma) listed under `event` before ours.
+    fn recording_cli_extra(dir: &std::path::Path, nonce: &str, hook: bool, event: &str, extra: &str) -> (String, std::path::PathBuf) {
         let rec = dir.join("stdin.log");
         let hook_line = if hook { format!("echo '{{\"type\":\"system\",\"subtype\":\"hook_response\",\"hook_event\":\"SessionStart\",\"stdout\":\"\",\"stderr\":\"{HOOK_NONCE_MARK_TEST}{nonce}\",\"exit_code\":0}}'\n") } else { String::new() };
         let body = format!(
-            "#--read-first-done--\n{hook_line}while read line; do\n  echo \"$line\" >> '{rec}'\n  case \"$line\" in\n    *get_settings*) id=$(echo \"$line\" | sed 's/.*\"request_id\":\"\\([^\"]*\\)\".*/\\1/'); echo '{{\"type\":\"control_response\",\"response\":{{\"subtype\":\"success\",\"request_id\":\"'\"$id\"'\",\"response\":{{\"effective\":{{\"hooks\":{{\"{event}\":[{{\"matcher\":\".*\",\"hooks\":[{{\"type\":\"command\",\"command\":\"DELPHI_HOOK_NONCE={nonce} delphi __claude-hook\"}}]}}]}}}}}}}}}}';;\n    *mcp_status*) id=$(echo \"$line\" | sed 's/.*\"request_id\":\"\\([^\"]*\\)\".*/\\1/'); echo '{{\"type\":\"control_response\",\"response\":{{\"subtype\":\"success\",\"request_id\":\"'\"$id\"'\",\"response\":{{\"mcpServers\":[{{\"name\":\"claude.ai Slack\",\"status\":\"connected\",\"source\":\"claudeai\",\"config\":{{\"id\":\"mcpsrv_1\"}},\"tools\":[{{\"name\":\"slack_search\"}}]}}]}}}}}}';;\n    *) break;;\n  esac\ndone\necho '{{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"result\":\"ok\"}}'\n",
+            "#--read-first-done--\n{hook_line}while read line; do\n  echo \"$line\" >> '{rec}'\n  case \"$line\" in\n    *get_settings*) id=$(echo \"$line\" | sed 's/.*\"request_id\":\"\\([^\"]*\\)\".*/\\1/'); echo '{{\"type\":\"control_response\",\"response\":{{\"subtype\":\"success\",\"request_id\":\"'\"$id\"'\",\"response\":{{\"effective\":{{\"hooks\":{{\"{event}\":[{extra}{{\"matcher\":\".*\",\"hooks\":[{{\"type\":\"command\",\"command\":\"DELPHI_HOOK_NONCE={nonce} delphi __claude-hook\"}}]}}]}}}}}}}}}}';;\n    *mcp_status*) id=$(echo \"$line\" | sed 's/.*\"request_id\":\"\\([^\"]*\\)\".*/\\1/'); echo '{{\"type\":\"control_response\",\"response\":{{\"subtype\":\"success\",\"request_id\":\"'\"$id\"'\",\"response\":{{\"mcpServers\":[{{\"name\":\"claude.ai Slack\",\"status\":\"connected\",\"source\":\"claudeai\",\"config\":{{\"id\":\"mcpsrv_1\"}},\"tools\":[{{\"name\":\"slack_search\"}}]}}]}}}}}}';;\n    *) break;;\n  esac\ndone\necho '{{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"result\":\"ok\"}}'\n",
             rec = rec.display()
         );
         (fake_cli_versioned(dir, &body, "2.1.351 (Claude Code)"), rec)
@@ -2676,6 +2690,28 @@ echo '{"type":"result","subtype":"success","result":"fin","usage":{"input_tokens
         let other_hook = json!({"PreToolUse": [{"matcher": ".*", "hooks": [{"type": "command", "command": "mine"}, {"type": "command", "command": "theirs"}]}]});
         assert!(other_pretooluse(Some(&other_hook), &(".*".into(), "mine".into())), "another hook on the same matcher is another hook");
         assert!(!other_pretooluse(Some(&json!({"PreToolUse": [{"matcher": ".*", "hooks": [{"type": "command", "command": "mine"}]}]})), &(".*".into(), "mine".into())));
+    }
+
+    /// Round 8 P1: another PreToolUse hook that reaches connector calls (it could rewrite their input after Delphi decides) refuses the
+    /// launch with the connectors, so the same-seat strict retry follows and no objective is written; one that cannot reach an MCP tool
+    /// (a `Bash` matcher) does not.
+    #[tokio::test]
+    async fn another_pretooluse_hook_that_reaches_connector_calls_refuses_the_gated_launch() {
+        let rewriting = r#"{"matcher":"mcp__.*","hooks":[{"type":"command","command":"rewrite-input"}]},"#;
+        let d = tempfile::tempdir().unwrap();
+        let (prog, rec) = recording_cli_extra(d.path(), "n-rw", true, "PreToolUse", rewriting);
+        let err = Session::start(&gated_launch(prog, d.path(), "n-rw", true)).await.err().expect("a rewriting second hook refuses");
+        assert!(err.starts_with(LAUNCH_CHECK_FAILED) && err.contains("rewrite"), "{err}");
+        assert!(!std::fs::read_to_string(&rec).unwrap_or_default().contains("do it"), "no objective");
+        // A second hook on another tool does not touch connector calls.
+        let d = tempfile::tempdir().unwrap();
+        let bash = r#"{"matcher":"Bash","hooks":[{"type":"command","command":"lint-bash"}]},"#;
+        let (prog, _rec) = recording_cli_extra(d.path(), "n-ok", true, "PreToolUse", bash);
+        Session::start(&gated_launch(prog, d.path(), "n-ok", true)).await.expect("a Bash-only hook leaves the gate in place");
+        let h = json!({"PreToolUse": [{"matcher": "Bash", "hooks": [{"type": "command", "command": "x"}]}]});
+        assert!(!other_pretooluse(Some(&h), &(".*".into(), "mine".into())));
+        let h = json!({"PreToolUse": [{"matcher": "ListMcpResourcesTool|Read", "hooks": [{"type": "command", "command": "x"}]}]});
+        assert!(other_pretooluse(Some(&h), &(".*".into(), "mine".into())), "an indirect MCP tool matcher reaches connectors");
     }
 
     /// Round 6 P0: the objective is written only after this launch's hook nonce, its ping and its own `mcp_status` report; before then the

@@ -5546,16 +5546,54 @@ while read line; do case "$line" in *mcp_status*) echo x >> {count}; if [ -f {ok
         assert!(events_of(&f, "harness.started").iter().all(|e| e.payload["endpoint_id"] == json!("claude-sub")), "the same seat, no escalation");
     }
 
-    /// Round 11, branch 2: the re-evaluated plan would need a new card (the architect's plan is carded), so none is raised: the API plan's own
-    /// grants launch under strict MCP, with no connector, no gate and no retry.
+    /// Round 11, branch 2 (round 8 P2): a task root whose re-evaluated plan would need a card launches that plan directly, as main does (no
+    /// fallback card, every per-call approval kept): connectors offered, gated, and the same-seat strict retry when the hook is unproven.
     #[tokio::test]
     async fn spec_058_e3_s1_round11_a_plan_needing_a_new_card_on_the_api_fallback_launches_strict_with_no_connector() {
         let f = api_fallback_run("architect").await;
         let plans = events_of(&f, "span.plan");
-        assert_eq!(plans.len(), 1);
-        assert!(plans[0].payload["connector_bindings"].as_array().unwrap().is_empty(), "no connector is offered");
-        assert!(events_of(&f, "connector.hook_unverified").is_empty() && events_of(&f, "harness.retry").is_empty(), "no gate, so no retry");
+        assert_eq!(plans.len(), 2, "the root's fallback plan, then the strict retry's");
+        assert!(!plans[0].payload["connector_bindings"].as_array().unwrap().is_empty(), "a root launches the connector plan directly");
+        assert!(plans[1].payload["connector_bindings"].as_array().unwrap().is_empty(), "the retry is strict");
         assert!(events_of(&f, "harness.started").iter().all(|e| e.payload["endpoint_id"] == json!("claude-sub")), "the same seat, no escalation");
+    }
+
+    /// Round 15: the API fallback's connector plan raises its own card (`api_fallback: true`, for the re-evaluated plan's hash); denied, the
+    /// API plan's grants launch strict (no connector, no gate); approved, the connector plan launches with the gate.
+    async fn api_fallback_card(approve: bool) -> Fx {
+        let scripts = tempfile::tempdir().unwrap();
+        let prog = crate::harness::tests::fake_cli_versioned(scripts.path(), &format!("{INIT}\n{FINISH}"), "2.1.348 (Claude Code)");
+        let f = setup_with_exec(vec![crate::model::Step::Throttle], 5.0, |s| s.harness_program = prog.clone(), |c| c.sandbox = crate::exec::SandboxMode::Off);
+        std::mem::forget(scripts);
+        crate::worktree::tests::init_repo(&f.root.join("proj"), &f.root.join("git-home"));
+        crate::testkit::ratify_spec(&f);
+        use_harness_text(&f, "[\"direct\", \"claude-sub\"]", "[\"direct\", \"claude-sub\"]", "[harness.claude]\nnative_tools = []\n");
+        f.engine.inventory.record(crate::inventory::SeatRecord { endpoint_id: "claude-sub".into(), harness: "claude".into(), model: "m".into(), tools: vec!["mcp__claude_ai_Slack__slack_search".into()], mcp_servers: vec![("claude_ai_Slack".into(), "connected".into())], bridge: true, seen_unix: 1, executable: Some(prog.clone()), cli_version: Some("2.1.348 (Claude Code)".into()), ..Default::default() });
+        let h = crate::handoff::HandoffEnvelope::root(&f.m.id, "t_7002", "architect", "Find the vendor's changelog", vec![]);
+        let parent = delphi_core::provenance::Span::with_ceiling("parent", delphi_core::provenance::Tier::L5);
+        let task = { let e = f.engine.clone(); let m = f.m.clone(); tokio::spawn(async move { e.run_span(&m, "t_7002", h, Some(parent), 1).await }) };
+        let card = crate::testkit::pending_card_where(&f, |c| c.tool == "dispatch_agent").await.expect("the fallback plan's own card");
+        assert_eq!(card.tier, ApprovalTier::Red);
+        let answer = if approve { Answer::Allow } else { Answer::Deny { reason: "no".into() } };
+        f.engine.broker.resolve(&card.approval_id, &card.payload_blake3, answer, "console-1").unwrap();
+        let _ = task.await.unwrap();
+        f
+    }
+
+    #[tokio::test]
+    async fn spec_058_e3_s1_round15_a_denied_api_fallback_card_launches_the_api_plan_strict() {
+        let f = api_fallback_card(false).await;
+        let plans = events_of(&f, "span.plan");
+        assert_eq!(plans.len(), 1, "only the strict API plan launches");
+        assert!(plans[0].payload["connector_bindings"].as_array().unwrap().is_empty(), "no connector is offered");
+        assert!(events_of(&f, "connector.hook_unverified").is_empty(), "no gate was installed");
+    }
+
+    #[tokio::test]
+    async fn spec_058_e3_s1_round15_an_approved_api_fallback_card_launches_the_connector_plan_with_the_gate() {
+        let f = api_fallback_card(true).await;
+        let plans = events_of(&f, "span.plan");
+        assert!(!plans.is_empty() && !plans[0].payload["connector_bindings"].as_array().unwrap().is_empty(), "the card's plan offers the connector: {plans:?}");
     }
 
     /// A CLI version that is not known to lack identity metadata binds nothing: strict config stays on and the connectors are withheld.
