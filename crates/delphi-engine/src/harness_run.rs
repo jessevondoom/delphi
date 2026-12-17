@@ -386,6 +386,11 @@ struct Ctl<'a> {
     /// A read outside the worktree is refused, never put to the operator (a Copilot ACP seat, `specs/132` §17.2 item 2).
     refuse_outside_reads: bool,
     profile: &'a HarnessProfile,
+    /// The Claude account connectors the plan binds (§24.16 item 6). Empty: no account connector is named, so every non-Delphi MCP
+    /// call is refused.
+    connectors: &'a [crate::plan::Binding],
+    /// The MCP servers the CLI reported at start (`None` until its init is read): the route check of the pre-effect gate.
+    servers: &'a std::sync::Mutex<Option<Vec<(String, String)>>>,
 }
 
 impl Engine {
@@ -411,6 +416,20 @@ impl Engine {
                     Err(why) => Decision::Deny(why),
                 },
             });
+        }
+        // The fail-closed pre-effect gate (§24.16 item 6): every MCP call that is not Delphi's own, by exact name whatever its prefix
+        // (a lookalike such as `mcp__delphi_x__t` is not Delphi's), and the CLI's resource tools that reach MCP servers indirectly, is
+        // checked against the evaluated bindings before the taint update, `connector_reads` or any approval rule. A mismatch is refused.
+        let own = name.len() >= TOOL_PREFIX.len() && name.is_char_boundary(TOOL_PREFIX.len()) && name[..TOOL_PREFIX.len()] == *TOOL_PREFIX;
+        let mcp_like = name.to_ascii_lowercase().starts_with("mcp__") || name.to_ascii_lowercase().contains("mcpresource");
+        // With the account's connectors closed by the operator the arm below refuses an `mcp__` call by its own rule, before any effect.
+        let closed = !ctl.profile.claudeai_connectors && name.starts_with("mcp__");
+        if !own && mcp_like && !closed {
+            let servers = ctl.servers.lock().unwrap().clone();
+            if let crate::plan::ConnectorCall::Refused(why) = crate::plan::gate_connector_call(ctl.connectors, name, servers.as_deref(), &p.identity) {
+                sc.m.append(sc.ev("connector.refused", json!({"tool": crate::authorization_grant::clean_for_log(name, 120), "reason": why}))).await?;
+                return deny(&format!("a call to `{}` is refused: {why}", crate::authorization_grant::clean_for_log(name, 80)));
+            }
         }
         match name {
             // Delphi's own tool: its classification, taint gate and approval run when the call reaches the bridge
@@ -637,7 +656,7 @@ impl Engine {
         if names_gate {
             return deny("the `.agents` directory is the gate's own and is off limits");
         }
-        let p = Permission { request_id: String::new(), tool_name: name.into(), input, tool_use_id: None, blocked_path: None, description: None, acp_options: vec![] };
+        let p = Permission { request_id: String::new(), tool_name: name.into(), input, tool_use_id: None, blocked_path: None, description: None, acp_options: vec![], identity: Default::default() };
         Ok(match self.harness_decide(sc, wt, &p, ctl).await? {
             Decision::Allow => (true, String::new()),
             Decision::Deny(why) => (false, format!("denied by Delphi: {}", why)),
@@ -977,7 +996,7 @@ impl Engine {
         // carrier's own wants (Delphi's bridge tools, the CLI's own tools, auto-approval) are intersected with it, never added to it, and
         // a carrier that would expose anything the plan does not grant is not started. Every flag below comes from the plan's grants.
         // Account connectors cannot be named by identity to a CLI kept on `--strict-mcp-config`, so none is loaded.
-        let (plan, plan_hash) = {
+        let (plan, plan_hash, claude_bindings) = {
             use crate::plan::decide;
             let carrier_native: Vec<String> = match (cli, tools) {
                 (Cli::Claude, Tools::Standard) => crate::harness::NATIVE_TOOL_NAMES.iter().map(|s| s.to_string()).collect(),
@@ -1006,19 +1025,29 @@ impl Engine {
             lp.native_tools = launch.native_tools(&carrier_native).into_iter().filter(|_| cli == Cli::Claude).collect();
             lp.native_allowlist = cli == Cli::Claude && tools == Tools::Standard;
             // Strict MCP config stays on; the plan's connectors are exact identities, and the carrier can enable none of them.
-            lp.claudeai_connectors = false;
             lp.auto_approve = lp.auto_approve && launch.auto_approve();
+            // §24.16 item 6: the plan's Claude account connectors load only without `--strict-mcp-config`, which is allowed only when the
+            // fail-closed pre-effect gate is established before the objective is delivered: the permission-prompt tool is always on for the
+            // Claude carrier, and the gate sits on the manual path, so auto-approval is switched off for such a launch. Where the gate
+            // cannot be established the connectors are withheld and strict config stays on.
+            lp.claudeai_connectors = false;
+            if cli == Cli::Claude && !launch.claude_bindings().is_empty() && !launch.strict_mcp() {
+                lp.claudeai_connectors = true;
+                lp.auto_approve = false;
+            }
             agy_native = if cli == Cli::Agy { launch.native_tools(&carrier_native) } else { vec![] };
             let extra = launch.extra_native(&carrier_native);
-            if !extra.is_empty() || launch.allows_connector("claudeai") {
+            if !extra.is_empty() {
                 return Ok(Err(HarnessErr::retry(crate::plan::LaunchError::Unenforceable(format!("the carrier would expose {extra:?} and connectors {:?} beyond what it can enforce", launch.connectors())).to_string())));
             }
             let mut summary = plan.summary();
             summary["decision"] = json!(decision.as_str());
-            summary["connectors_withheld"] = json!(connectors);
+            summary["connectors_withheld"] = json!(connectors && !lp.claudeai_connectors);
+            summary["connector_bindings"] = json!(launch.claude_bindings().iter().map(|b| b.canonical()).collect::<Vec<_>>());
             summary["tools_outside_plan"] = json!(dropped);
             sc.m.append(sc.ev("span.plan", summary)).await?;
-            (plan, plan_hash)
+            let bindings = if lp.claudeai_connectors { launch.claude_bindings().to_vec() } else { vec![] };
+            (plan, plan_hash, bindings)
         };
         let (mut _bridge, mut bridge_rx): (Option<Bridge>, Option<tokio::sync::mpsc::Receiver<BridgeCall>>) = (None, None);
         let mut gate_rx: Option<tokio::sync::mpsc::UnboundedReceiver<HookNote>> = None;
@@ -1139,7 +1168,8 @@ impl Engine {
             }
         }
         let native_sandbox = json!({"state": sandbox.as_str(), "setting": profile.native_sandbox.as_str(), "attended": attended});
-        let ctl = Ctl { bridge_on, delegate, refuse_outside_reads: cli == Cli::Copilot, profile: &profile };
+        let claude_servers: std::sync::Mutex<Option<Vec<(String, String)>>> = std::sync::Mutex::new(None);
+        let ctl = Ctl { bridge_on, delegate, refuse_outside_reads: cli == Cli::Copilot, profile: &profile, connectors: &claude_bindings, servers: &claude_servers };
         let guard = builder.then(|| GitGuard::snapshot(&wt.as_ref().expect("builder has a worktree").git_internals()));
         let before = builder.then(|| exec::snapshot(&wt.as_ref().expect("builder has a worktree").path));
         let builtin = if builder { "standard" } else if native_for_note.is_empty() { "none" } else { "native" };
@@ -1275,6 +1305,7 @@ impl Engine {
             match ev {
                 Event::Served(model) => served_reported = Some(model),
                 Event::Init { ref tools, ref mcp_servers, ref session_id } => {
+                    *claude_servers.lock().unwrap() = mcp_servers.clone();
                     if !tools.is_empty() {
                         tools_offered = tools.clone();
                     }
@@ -1762,6 +1793,27 @@ mod tests {
         crate::worktree::tests::init_repo(&f.root.join("proj"), &f.root.join("git-home"));
         crate::testkit::ratify_spec(&f);
         use_harness(&f);
+        (f, scripts)
+    }
+
+    /// As [`fixture`], for a Claude CLI of a version known to expose no identity metadata (2.1.348) whose account has reported the
+    /// Slack connector's tools: the account connectors the evaluation can bind by exact name (§24.16 item 6).
+    fn fixture_account(cli_body: &str, tweak: impl FnOnce(&mut crate::engine::Settings)) -> (Fx, tempfile::TempDir) {
+        let scripts = tempfile::tempdir().unwrap();
+        let prog = crate::harness::tests::fake_cli_versioned(scripts.path(), cli_body, "2.1.348 (Claude Code)");
+        let f = setup_with_exec(vec![], 5.0, |s| { s.harness_program = prog; tweak(s); }, |c| { c.sandbox = crate::exec::SandboxMode::Off; });
+        crate::worktree::tests::init_repo(&f.root.join("proj"), &f.root.join("git-home"));
+        crate::testkit::ratify_spec(&f);
+        use_harness(&f);
+        f.engine.inventory.record(crate::inventory::SeatRecord {
+            endpoint_id: "claude-account".into(),
+            harness: "claude".into(),
+            model: "m".into(),
+            tools: vec!["mcp__claude_ai_Slack__slack_search".into(), "mcp__claude_ai_Slack__slack_send_message".into()],
+            mcp_servers: vec![("claude_ai_Slack".into(), "connected".into())],
+            bridge: true,
+            seen_unix: 1,
+        });
         (f, scripts)
     }
 
@@ -4688,17 +4740,19 @@ open(sys.argv[1], "w").write(json.dumps(out))
     async fn with_no_profile_at_all_the_cli_gets_the_full_default_equipment_and_the_organizations_policy_answers_first() {
         let scripts = tempfile::tempdir().unwrap();
         let (body, _o, argv) = bridge_cli(scripts.path(), "timer", "{}", "connected");
-        let (f, _s) = fixture(&body, |_| {});
+        let (f, _s) = fixture_account(&body, |_| {});
         // No `[harness.claude]` block: nothing was ratified, and nothing needs to be.
         f.engine.run_task(&f.m, "architect", "Find the vendor's changelog").await.unwrap();
         let argv = fs::read_to_string(argv).unwrap();
         let args: Vec<&str> = argv.lines().collect();
         let after = |flag: &str| args[args.iter().position(|a| *a == flag).unwrap() + 1];
-        assert_eq!((after("--permission-mode"), after("--tools")), ("auto", "WebSearch,WebFetch"));
-        assert!(args.contains(&"--strict-mcp-config"), "E3-1: the CLI stays on its strict MCP config; the account's own connectors cannot be named to it by identity, so none loads");
+        // §24.16 item 6: the plan names the account's connectors, so strict config is off, and the gate that checks every MCP call before
+        // an effect sits on the permission-prompt path: the launch runs in `manual` mode, which is the one place it is established.
+        assert_eq!((after("--permission-mode"), after("--tools")), ("manual", "WebSearch,WebFetch"));
+        assert!(!args.contains(&"--strict-mcp-config"), "the account's own connectors load by default");
         assert!(after("--mcp-config").ends_with("mcp.json"), "and so does Delphi's bridge");
         let started = &events_of(&f, "harness.started")[0].payload;
-        assert_eq!((started["approvals"].as_str(), started["tools"].as_str(), started["native_tools"].clone(), started["claudeai_connectors"].clone()), (Some("delegate"), Some("native"), json!(["WebSearch", "WebFetch"]), json!(false)));
+        assert_eq!((started["approvals"].as_str(), started["tools"].as_str(), started["native_tools"].clone(), started["claudeai_connectors"].clone()), (Some("delegate"), Some("native"), json!(["WebSearch", "WebFetch"]), json!(true)));
         assert!(argv.contains("Your own built-in tools: WebSearch, WebFetch"), "{}", argv);
     }
 
@@ -5068,6 +5122,40 @@ echo "$answer" > '{answer_file}'
         assert_eq!(crate::private_read::counter(&f.engine.ws.dir).held_by_inheritance, 1);
     }
 
+    /// §24.16 item 6: with strict MCP off, the pre-effect gate refuses every MCP call the plan does not name, before the taint update,
+    /// `connector_reads` or any card: an unplanned account tool, a late addition, a non-account server, a lookalike of Delphi's own,
+    /// and the MCP resource tools.
+    #[tokio::test]
+    async fn the_connector_gate_refuses_an_unplanned_or_non_account_mcp_call_before_any_effect() {
+        for tool in ["mcp__claude_ai_Drive__drive_search", "mcp__github__search", "mcp__delphi_lookalike__x", "ReadMcpResourceTool", "ListMcpResourcesTool"] {
+            let scripts = tempfile::tempdir().unwrap();
+            let (body, answer) = ask_cli(scripts.path(), tool, r#"{"query":"x"}"#, r#"{"name":"delphi","status":"connected"},{"name":"claude_ai_Slack","status":"connected"}"#);
+            let (f, _s) = fixture_account(&body, |_| {});
+            // Listed as a read: the allow list is never reached for a call the plan does not name.
+            let reads = if tool.starts_with("mcp__") { format!("connector_reads = [\"{tool}\"]\n") } else { String::new() };
+            use_harness_profile(&f, &format!("[harness.claude]\nclaudeai_connectors = true\n{reads}"));
+            f.engine.run_task(&f.m, "architect", "Search").await.unwrap();
+            let a = fs::read_to_string(&answer).unwrap();
+            assert!(a.contains("\"behavior\":\"deny\""), "{tool}: {a}");
+            assert!(f.engine.broker.pending().is_empty() && events_of(&f, "approval.requested").is_empty(), "{tool}: no card");
+            assert!(events_of(&f, "span.taint").is_empty(), "{tool}: the refusal is before the taint update");
+            assert_eq!(events_of(&f, "connector.refused").len(), 1, "{tool}");
+        }
+    }
+
+    /// A CLI version that is not known to lack identity metadata binds nothing: strict config stays on and the connectors are withheld.
+    #[tokio::test]
+    async fn an_unknown_cli_version_names_no_connector_and_keeps_strict_mcp_config() {
+        let scripts = tempfile::tempdir().unwrap();
+        let (body, _o, argv) = bridge_cli(scripts.path(), "timer", "{}", "connected");
+        let (f, _s) = fixture(&body, |_| {});
+        f.engine.inventory.record(crate::inventory::SeatRecord { endpoint_id: "e".into(), harness: "claude".into(), model: "m".into(), tools: vec!["mcp__claude_ai_Slack__slack_search".into()], mcp_servers: vec![], bridge: true, seen_unix: 1 });
+        f.engine.run_task(&f.m, "architect", "Find the vendor's changelog").await.unwrap();
+        let argv = fs::read_to_string(argv).unwrap();
+        assert!(argv.lines().any(|a| a == "--strict-mcp-config"), "{argv}");
+        assert_eq!(events_of(&f, "harness.started")[0].payload["claudeai_connectors"], false);
+    }
+
     #[tokio::test]
     async fn the_accounts_own_connectors_are_on_by_default_a_closed_door_denies_them_and_only_listed_reads_skip_the_red_card() {
         // Closed by the operator (the default is open): refused without a card.
@@ -5081,18 +5169,18 @@ echo "$answer" > '{answer_file}'
         assert!(f.engine.broker.pending().is_empty());
         // Enabled and listed as a read: allowed with no card, and the span is tainted from then on.
         let scripts = tempfile::tempdir().unwrap();
-        let (body, answer) = ask_cli(scripts.path(), "mcp__claude_ai_Slack__slack_search", r#"{"query":"outage"}"#, r#"{"name":"delphi","status":"connected"}"#);
-        let (f, _s) = fixture(&body, |_| {});
+        let (body, answer) = ask_cli(scripts.path(), "mcp__claude_ai_Slack__slack_search", r#"{"query":"outage"}"#, r#"{"name":"delphi","status":"connected"},{"name":"claude_ai_Slack","status":"connected"}"#);
+        let (f, _s) = fixture_account(&body, |_| {});
         use_harness_profile(&f, "[harness.claude]\nclaudeai_connectors = true\nconnector_reads = [\"mcp__claude_ai_Slack__slack_search\"]\n");
         f.engine.run_task(&f.m, "architect", "Search Slack").await.unwrap();
         assert!(fs::read_to_string(&answer).unwrap().contains("\"behavior\":\"allow\""));
         let taint = events_of(&f, "span.taint");
         assert!(taint.iter().any(|e| e.payload["cause"] == "mcp__claude_ai_Slack__slack_search" && e.payload["ceiling"] == "L0"), "{:?}", taint.iter().map(|e| e.payload.clone()).collect::<Vec<_>>());
-        assert_eq!(events_of(&f, "harness.started")[0].payload["claudeai_connectors"], false, "E3-1: strict MCP config stays on, so the account's connectors are withheld whatever the profile says");
+        assert_eq!(events_of(&f, "harness.started")[0].payload["claudeai_connectors"], true);
         // Enabled but not listed: it may write, so it is a Red card.
         let scripts = tempfile::tempdir().unwrap();
-        let (body, answer) = ask_cli(scripts.path(), "mcp__claude_ai_Slack__slack_send_message", r#"{"text":"hi"}"#, r#"{"name":"delphi","status":"connected"}"#);
-        let (f, _s) = fixture(&body, |_| {});
+        let (body, answer) = ask_cli(scripts.path(), "mcp__claude_ai_Slack__slack_send_message", r#"{"text":"hi"}"#, r#"{"name":"delphi","status":"connected"},{"name":"claude_ai_Slack","status":"connected"}"#);
+        let (f, _s) = fixture_account(&body, |_| {});
         use_harness_profile(&f, "[harness.claude]\nclaudeai_connectors = true\n");
         let task = { let e = f.engine.clone(); let m = f.m.clone(); tokio::spawn(async move { e.run_task(&m, "architect", "Tell Slack").await }) };
         let card = crate::testkit::pending_card_where(&f, |c| c.tool == "harness_connector").await;

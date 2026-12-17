@@ -202,6 +202,9 @@ pub struct Permission {
     /// The answers a Copilot ACP request offers, as `(optionId, kind)` (`allow_once`, `allow_always`, `reject_once`, ...): the reply
     /// names one of them by its id (`specs/132` §17). Empty for every other CLI.
     pub acp_options: Vec<(String, String)>,
+    /// The trusted provider, account or connector-instance values the CLI attached to the request, when it attaches any (§24.16 item 6).
+    /// Claude CLI 2.1.348 attaches none, so the map is empty and an identity binding can never be met by it.
+    pub identity: std::collections::BTreeMap<String, String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -341,6 +344,7 @@ pub fn parse_line(line: &str) -> Vec<Event> {
                 blocked_path: r["blocked_path"].as_str().map(String::from),
                 description: r["description"].as_str().map(String::from),
                 acp_options: vec![],
+                identity: r["connector_identity"].as_object().map(|o| o.iter().filter_map(|(k, v)| Some((k.clone(), v.as_str()?.to_string()))).collect()).unwrap_or_default(),
             }));
         }
         Some("result") => out.push(Event::Result {
@@ -566,6 +570,7 @@ impl CodexAppServer {
                     blocked_path: None,
                     description: p["reason"].as_str().map(String::from),
                     acp_options: vec![],
+                    identity: Default::default(),
                 })),
                 "item/fileChange/requestApproval" => ev.push(Event::Permission(Permission {
                     request_id: id.to_string(),
@@ -575,6 +580,7 @@ impl CodexAppServer {
                     blocked_path: p["grantRoot"].as_str().map(String::from),
                     description: p["reason"].as_str().map(String::from),
                     acp_options: vec![],
+                    identity: Default::default(),
                 })),
                 // Permissions, questions to the user, elicitations, tool calls and the older approval forms: not granted.
                 _ => send.push(json!({"id": id, "error": {"code": -32601, "message": "not supported by Delphi"}}).to_string()),
@@ -813,6 +819,7 @@ impl CopilotAcp {
                             blocked_path: path.map(String::from),
                             description,
                             acp_options: acp_options.clone(),
+                            identity: Default::default(),
                         }));
                     }
                     "execute" | "bash" | "shell" => {
@@ -827,6 +834,7 @@ impl CopilotAcp {
                             blocked_path: None,
                             description,
                             acp_options: acp_options.clone(),
+                            identity: Default::default(),
                         }));
                     }
                     "read" => {
@@ -841,6 +849,7 @@ impl CopilotAcp {
                             blocked_path: path.map(String::from),
                             description,
                             acp_options: acp_options.clone(),
+                            identity: Default::default(),
                         }));
                     }
                     _ => {
@@ -853,6 +862,7 @@ impl CopilotAcp {
                             blocked_path: None,
                             description,
                             acp_options: acp_options.clone(),
+                            identity: Default::default(),
                         }));
                     }
                 }

@@ -796,7 +796,38 @@ impl Engine {
         for c in &connectors {
             inventory = inventory.with_connector(c);
         }
+        want.mode = crate::plan::Mode { readonly: sc.readonly, toolless: sc.toolless, forge: sc.forge.is_some() || sc.forge_read.is_some(), granted: self.grant.get().is_some(), builder: builds(&sc.manifest) };
+        // E3-1 item 6: the Claude account connectors, by exact tool name from the verified account inventory, bound at evaluation.
+        want.bindings = self.claude_bindings(want.mode).await;
+        for b in &want.bindings {
+            inventory = inventory.with_claude_connector(&b.tool);
+        }
         Ok(Plan::build(&inventory, want))
+    }
+
+    /// The Claude account connectors this evaluation binds (§24.16 item 6): the role and carrier's existing policy (the profile lets the
+    /// account's connectors in, and the span is one that acts) intersected with the account's verified inventory (the `mcp__claude_ai_`
+    /// tools a Claude seat last reported). The binding mode is fixed here from the CLI version known now: a version known not to expose
+    /// trusted account or instance metadata binds by exact name; any other version has no binding, so no connector is named.
+    async fn claude_bindings(&self, mode: crate::plan::Mode) -> Vec<crate::plan::Binding> {
+        if mode.readonly || mode.toolless || mode.forge || mode.granted || mode.builder {
+            return vec![];
+        }
+        let profile = self.cfg.get().harness.get("claude").cloned().unwrap_or_default();
+        if !profile.claudeai_connectors {
+            return vec![];
+        }
+        let program = self.settings.harness_program.clone();
+        let version = tokio::task::spawn_blocking(move || crate::plan::claude_version(&program)).await.ok().flatten();
+        let Some(bind) = crate::plan::claude_binding_mode(version.as_deref()) else { return vec![] };
+        let mut tools: std::collections::BTreeSet<String> = std::collections::BTreeSet::new();
+        for seat in self.inventory.seats().into_iter().filter(|r| r.harness == "claude") {
+            tools.extend(seat.tools.into_iter().filter(|t| t.starts_with("mcp__claude_ai_")));
+        }
+        match bind {
+            crate::plan::BindMode::ExactName => tools.iter().map(|t| crate::plan::Binding::exact_name(t)).collect(),
+            crate::plan::BindMode::Identity => vec![],
+        }
     }
 
     /// The plan of a child about to start, built exactly as its own start builds it: a context made from the handoff, the role's manifest
@@ -3766,10 +3797,10 @@ impl Engine {
         if sc.depth + 1 > self.settings.max_dispatch_depth {
             return Ok((tool_result_error(format!("dispatch depth limit ({}) reached", self.settings.max_dispatch_depth)), None));
         }
-        // The taint-gated action table still denies outright. The card is `decide`'s (E3-1): a span below the acting threshold
-        // dispatches without one only when the child's exact plan is wholly on the closed list, and is carded otherwise, whatever the
-        // legacy table says. A span at or above the threshold dispatches freely, as before.
-        if sc.span.gate(Action::DispatchAgent) == Gate::Deny {
+        // The taint-gated action table keeps its own rule (main's: deny outright, or a Red card under the old table `Ratified`); `decide`
+        // adds the card E3-1 item 1 asks for, and one card answers both. §24.16 parity: nothing main allows without a card is carded.
+        let legacy = sc.span.gate(Action::DispatchAgent);
+        if legacy == Gate::Deny {
             return Ok((tool_result_error("dispatch is not allowed from a span at this taint level"), None));
         }
         let child_manifest = self.ws.load_manifest(role)?;
@@ -3810,7 +3841,11 @@ impl Engine {
         let start = sc.span.child("plan").ceiling();
         let bundle = self.bundle_of(&child, role);
         let child_plan = self.plan_of_child(&sc.m.clone(), &sc.task_id.clone(), sc.depth + 1, &child, &child_manifest, bundle, start).await?;
-        if sc.span.ceiling() < crate::session::ACTING_THRESHOLD && matches!(crate::plan::decide(&child_plan, None), crate::plan::Decision::Card { .. }) {
+        let decision = crate::plan::decide(&child_plan, None);
+        if let crate::plan::Decision::Refuse { grants } = &decision {
+            return Ok((tool_result_error(format!("dispatch `{role}` refused: the launch needs {} that this carrier or span mode does not permit", grants.join(", "))), None));
+        }
+        if legacy == Gate::Red || (sc.span.ceiling() < crate::session::ACTING_THRESHOLD && matches!(decision, crate::plan::Decision::Card { .. })) {
             let payload = json!({"tool": "dispatch_agent", "role": role, "objective": objective, "ceiling": sc.span.ceiling().as_str(), "plan_hash": child_plan.hash(), "grant_set_hash": child_plan.grant_set_hash(), "start_tier": child_plan.start_tier().as_str()});
             let summary = format!("dispatch `{}` from a span at {} (below the acting threshold; the child inherits the taint)", role, sc.span.ceiling());
             if let Some(denied) = self.ask(sc, ApprovalTier::Red, "dispatch_agent", "dispatch_agent", &summary, &payload).await? {
@@ -5750,23 +5785,22 @@ mod tests {
         assert!(events_of(&f, "dag.node.added").is_empty() && f.model.requests().is_empty());
     }
 
-    /// E3-1 (review): `decide` is the authority on the dispatch path, over the plan the launch really holds. A role whose scope acts is
-    /// always carded. A reader is carded too when its launch holds a grant off the closed list (the web tools and the auto-approval the
-    /// carrier gives it): that is the cost of binding the card to the launch, and is a question for the spec.
+    /// E3-1 item 3(a) + §24.16 item 6: a role that only reads starts without a launch card, because every grant of its real plan is an
+    /// exact row of the parity table (what main already lets a tainted span do); the roles that act card only for a grant main never lets a tainted span use without its own card.
     #[tokio::test]
-    async fn spec_058_e3_s1_decide_cards_every_acting_role_and_a_reader_only_for_a_grant_its_launch_really_holds() {
+    async fn spec_058_e3_s1_every_grant_of_a_real_role_plan_is_a_parity_row_and_a_reader_is_cardless() {
         let f = setup(vec![], 5.0, |_| {});
         for role in crate::frontmatter::ROLES {
             let Ok(manifest) = f.engine.ws.load_manifest(role) else { continue };
             let handoff = HandoffEnvelope::root(&f.m.id, "t1", role, "Do it", vec![]);
             let plan = f.engine.plan_of_child(&f.m, "t1", 1, &handoff, &manifest, None, delphi_core::provenance::Tier::L0).await.unwrap();
             let acts = crate::talk_only::scope_of(&manifest) == crate::talk_only::Scope::Acts;
-            let carded = matches!(crate::plan::decide(&plan, None), crate::plan::Decision::Card { .. });
-            assert!(carded || !acts, "{role} acts and is never cardless");
-            if !acts && carded {
-                let g = plan.grants();
-                assert!(g.iter().any(|x| x.starts_with("native:Web") || x.starts_with("native:search_web") || x.starts_with("auto_approve:") || x.starts_with("exec:")), "{role} is carded for a reason on the list: {g:?}");
+            let decision = crate::plan::decide(&plan, None);
+            assert!(!matches!(decision, crate::plan::Decision::Refuse { .. }), "{role}: nothing it requires is ineligible");
+            if !acts {
+                assert!(plan.off_list().is_empty() && decision == crate::plan::Decision::NoCard, "{role} is a reader and starts without a card: {:?}", plan.off_list());
             }
+            assert_eq!(matches!(decision, crate::plan::Decision::Card { .. }), !plan.off_list().is_empty(), "{role}: a card exactly when a grant is not a parity row");
         }
     }
 
@@ -5954,14 +5988,9 @@ mod tests {
             |_| {},
         );
         assert_eq!(f.engine.settings.taint_table, delphi_core::provenance::TaintTable::WhatLeaves);
-        // E3-1: the legacy table allows this dispatch, but `decide` is the authority: the child's exact plan is off the closed list, and the
-        // span is below the acting threshold, so the dispatch is a card that names the plan's hash. On the yes the child starts at L0.
-        let task = { let (e, m) = (f.engine.clone(), f.m.clone()); tokio::spawn(async move { e.run_task(&m, "orchestrator", "Look at vendor").await }) };
-        let card = crate::testkit::pending_card_where(&f, |c| c.tool == "dispatch_agent").await.expect("a card for the dispatch");
-        assert!(card.payload["plan_hash"].as_str().is_some_and(|h| h.len() == 64) && card.payload["start_tier"] == "L0", "{}", card.payload);
-        f.engine.broker.resolve(&card.approval_id, &card.payload_blake3, Answer::Allow, "console-1").unwrap();
-        let out = task.await.unwrap().unwrap();
+        let out = f.engine.run_task(&f.m, "orchestrator", "Look at vendor").await.unwrap();
         assert_eq!(out.status, Status::Done);
+        assert!(events_of(&f, "approval.requested").is_empty(), "no card for the dispatch");
         let child = events_of(&f, "dag.node.added").into_iter().find(|e| e.payload["role"] == "architect").expect("a child span");
         assert_eq!(child.payload["ceiling"], "L0", "the child starts at the parent's taint");
     }
@@ -7480,12 +7509,9 @@ mod tests {
             5.0,
             what_leaves,
         );
-        let task = { let (e, m) = (f.engine.clone(), f.m.clone()); tokio::spawn(async move { e.run_task(&m, "orchestrator", "Plan from the vendored file").await }) };
-        let card = crate::testkit::pending_card_where(&f, |c| c.tool == "dispatch_agent").await.expect("E3-1: the dispatch is carded by `decide`");
-        f.engine.broker.resolve(&card.approval_id, &card.payload_blake3, Answer::Allow, "console-1").unwrap();
-        let out = task.await.unwrap().unwrap();
+        let out = f.engine.run_task(&f.m, "orchestrator", "Plan from the vendored file").await.unwrap();
         assert_eq!((out.status, out.text.as_str()), (Status::Done, "parent done"));
-        assert_eq!(events_of(&f, "approval.requested").len(), 1, "one card, for the dispatch: not the Markdown write");
+        assert!(events_of(&f, "approval.requested").is_empty(), "no card: not the dispatch, not the Markdown write");
         let child = events_of(&f, "dag.node.added").into_iter().find(|e| e.payload["role"] == "architect").unwrap();
         assert_eq!(child.payload["ceiling"], "L0", "the child starts at the parent's taint");
         let stamp = events_of(&f, "provenance.stamp").into_iter().find(|e| e.payload["path"] == "missions/m1/specs/plan.md").expect("written");

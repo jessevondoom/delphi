@@ -395,7 +395,12 @@ impl Engine {
                 continue;
             }
             let base = self.plan_of_child(m, task_id, 1, &child, &child_manifest, None, span.ceiling()).await?;
-            let needs_card = matches!(crate::plan::decide(&base, None), crate::plan::Decision::Card { .. }) || scope == Scope::Acts;
+            let decided = crate::plan::decide(&base, None);
+            if let crate::plan::Decision::Refuse { grants } = &decided {
+                notes.push(format!("(The dispatch of `{}` was refused: the launch needs {} that this carrier or mode does not permit.)", ask.role, grants.join(", ")));
+                continue;
+            }
+            let needs_card = matches!(decided, crate::plan::Decision::Card { .. }) || scope == Scope::Acts;
             let carded = below && needs_card;
             let plan = if carded { self.plan_of_child(m, task_id, 1, &child, &child_manifest, None, Tier::L5).await? } else { base };
             // Where the child starts: the turn's own tier, unless the operator's yes raises it to their trust.

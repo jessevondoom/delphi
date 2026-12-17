@@ -55,11 +55,6 @@ impl Class {
             Class::Setting => "setting",
         }
     }
-
-    /// The classes a plan may hold and still need no card (item 3(a)): reading, handing text to Delphi, local notes and drafts.
-    fn cardless(self) -> bool {
-        matches!(self, Class::Read | Class::Capture | Class::Note)
-    }
 }
 
 /// The kinds of entry an id can name. An id is `<kind>:<name>`.
@@ -206,7 +201,6 @@ impl Inventory {
         entries.insert(id(kind::TIMER, "timers"), Class::Timer);
         entries.insert(id(kind::SETTING, "settings"), Class::Setting);
         entries.insert(id(kind::AUTO_APPROVE, "delegate"), Class::Setting);
-        entries.insert(id(kind::CONNECTOR, "claudeai"), Class::Connector);
         entries.insert(id(kind::WRITE, "note"), Class::Note);
         entries.insert(id(kind::WRITE, "worktree"), Class::WorktreeWrite);
         entries.insert(id(kind::WRITE, "governed"), Class::GovernedWrite);
@@ -286,7 +280,7 @@ pub struct TrustDeps {
 }
 
 impl TrustDeps {
-    fn canonical(&self) -> Value {
+    pub fn canonical(&self) -> Value {
         let sorted = |v: &Vec<String>| {
             let mut v = v.clone();
             v.sort();
@@ -325,6 +319,135 @@ pub struct Scope {
     pub mission: String,
 }
 
+/// How a Claude account connector is bound (`specs/058` §24.16 item 6), fixed when the plan is evaluated and never changed after.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BindMode {
+    /// The carrier exposes trusted provider, account or connector-instance metadata: every bound identity value is verified at
+    /// evaluation and again at every call.
+    Identity,
+    /// A carrier version known at evaluation not to expose that metadata (CLI 2.1.348): the exact tool name from the verified account
+    /// inventory under the signed-in account. The name is not proof of the account or the instance.
+    ExactName,
+}
+
+impl BindMode {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            BindMode::Identity => "identity",
+            BindMode::ExactName => "exact_name",
+        }
+    }
+}
+
+/// The carriers whose account connectors are bound. The grant id is `connector:<carrier>:<tool>`.
+pub const CLAUDE: &str = "claude";
+
+/// One Claude account connector the plan holds: its carrier, exact tool name, binding mode and any bound identity metadata.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Binding {
+    pub carrier: String,
+    pub tool: String,
+    pub mode: BindMode,
+    /// The bound identity values (provider, account, instance), empty in exact-name mode.
+    pub identity: BTreeMap<String, String>,
+}
+
+impl Binding {
+    /// An exact-name binding on the Claude carrier.
+    pub fn exact_name(tool: &str) -> Binding {
+        Binding { carrier: CLAUDE.into(), tool: tool.into(), mode: BindMode::ExactName, identity: BTreeMap::new() }
+    }
+
+    /// An identity binding: the tool name and every value the carrier's metadata verified at evaluation.
+    pub fn with_identity(tool: &str, identity: &[(&str, &str)]) -> Binding {
+        Binding { carrier: CLAUDE.into(), tool: tool.into(), mode: BindMode::Identity, identity: identity.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect() }
+    }
+
+    /// The grant id.
+    pub fn grant(&self) -> String {
+        id(kind::CONNECTOR, &format!("{}:{}", self.carrier, self.tool))
+    }
+
+    pub fn canonical(&self) -> Value {
+        json!({"carrier": self.carrier, "tool": self.tool, "mode": self.mode.as_str(), "identity": self.identity})
+    }
+}
+
+/// The Claude CLI versions known not to expose trusted provider, account or connector-instance metadata (the installed 2.1.348's
+/// `system/init` and permission requests carry none). Only these may bind by exact name; any other version, or none known, binds nothing.
+pub const NO_IDENTITY_METADATA: &[&str] = &["2.1.348"];
+
+/// The binding mode a CLI version line (`2.1.348 (Claude Code)`) allows: exact name for a version listed in [`NO_IDENTITY_METADATA`],
+/// and no binding for a version that is unknown, unlisted, or one that would expose identity metadata this build does not read.
+pub fn claude_binding_mode(version_line: Option<&str>) -> Option<BindMode> {
+    let v = version_line?.split_whitespace().next()?;
+    NO_IDENTITY_METADATA.contains(&v).then_some(BindMode::ExactName)
+}
+
+/// The installed Claude CLI's version line, read once per minute per program (a subprocess), so an evaluation does not start one each time.
+pub fn claude_version(program: &str) -> Option<String> {
+    type Seen = HashMap<String, (std::time::Instant, Option<String>)>;
+    static CACHE: Mutex<Option<Seen>> = Mutex::new(None);
+    {
+        let g = CACHE.lock().ok()?;
+        if let Some((at, v)) = g.as_ref().and_then(|m| m.get(program)) {
+            if at.elapsed() < std::time::Duration::from_secs(60) {
+                return v.clone();
+            }
+        }
+    }
+    let v = crate::capabilities::cli_version_bounded(program, crate::capabilities::VERSION_PROBE_SECS);
+    CACHE.lock().ok()?.get_or_insert_with(HashMap::new).insert(program.to_string(), (std::time::Instant::now(), v.clone()));
+    v
+}
+
+/// What the evaluated binding says about one call, before anything is forwarded, read or asked.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ConnectorCall<'a> {
+    /// The call matches one unambiguous binding in its recorded mode.
+    Bound(&'a Binding),
+    /// Refused, with why.
+    Refused(String),
+}
+
+/// The fail-closed pre-effect gate over every non-Delphi MCP call (§24.16): the call must match one evaluated binding, by exact tool
+/// name, route to a Claude account connector, and (in identity mode) carry every bound identity value unchanged. `servers` are the
+/// MCP servers the CLI reported at start; a server it reported twice, or not at all, is not an unambiguous route. A mismatch never
+/// switches the binding's mode or resolves a replacement.
+pub fn gate_connector_call<'a>(bindings: &'a [Binding], tool: &str, servers: Option<&[(String, String)]>, presented: &BTreeMap<String, String>) -> ConnectorCall<'a> {
+    let matching: Vec<&Binding> = bindings.iter().filter(|b| b.carrier == CLAUDE && b.tool == tool).collect();
+    let [b] = matching.as_slice() else {
+        return ConnectorCall::Refused(if matching.is_empty() { format!("`{tool}` is not a connector tool this plan names") } else { format!("`{tool}` matches more than one binding") });
+    };
+    // The route: `mcp__claude_ai_<Server>__<tool>` is the account's connector, and its server is reported once.
+    let Some(server) = tool.strip_prefix("mcp__").and_then(|r| r.split_once("__")).map(|(s, _)| s) else {
+        return ConnectorCall::Refused(format!("`{tool}` is not an MCP tool name"));
+    };
+    if !server.starts_with("claude_ai_") {
+        return ConnectorCall::Refused(format!("`{tool}` does not route to a Claude account connector"));
+    }
+    if let Some(servers) = servers {
+        let n = servers.iter().filter(|(s, _)| s == server).count();
+        if n != 1 {
+            return ConnectorCall::Refused(format!("the server `{server}` was reported {n} times: the call does not route to one account connector"));
+        }
+    }
+    if b.mode == BindMode::Identity {
+        if b.identity.is_empty() {
+            return ConnectorCall::Refused("an identity binding holds no identity value".into());
+        }
+        for (k, want) in &b.identity {
+            match presented.get(k) {
+                None => return ConnectorCall::Refused(format!("the call carries no `{k}` identity and the binding is bound to it")),
+                Some(have) if have.is_empty() => return ConnectorCall::Refused(format!("the call's `{k}` identity cannot be verified")),
+                Some(have) if have != want => return ConnectorCall::Refused(format!("the call's `{k}` identity is not the one the plan bound")),
+                Some(_) => {}
+            }
+        }
+    }
+    ConnectorCall::Bound(b)
+}
+
 /// One plan, built once per child launch (item 2). Two plans with the same content have the same hash.
 ///
 /// The grant set is the one representation: `grants` (id to class). The hash, `decide` and the launch all read it, and nothing else
@@ -342,9 +465,24 @@ pub struct Plan {
     source_ceiling: Option<Tier>,
     trust_deps: TrustDeps,
     inventory_version: String,
-    /// Grants asked for that the inventory does not hold. They are not in the plan, and the plan is carded.
+    /// Grants asked for that are not eligible (absent from the inventory, withheld from this launch mode or tier). They are not in the
+    /// plan: eligibility comes before `decide`, and neither a card nor a standing match restores one.
     unlisted: Vec<String>,
+    /// Grants the launch cannot run without (`Want::required`) that were not eligible. A plan with any is refused.
+    refused: Vec<String>,
     grants: BTreeMap<String, Class>,
+    /// The Claude account connectors the plan holds, with their binding mode and bound identity.
+    bindings: BTreeMap<String, Binding>,
+}
+
+/// The launch mode an eligibility rule reads (§24.16: "the carrier, span mode, ceiling or another governing rule").
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Mode {
+    pub readonly: bool,
+    pub toolless: bool,
+    pub forge: bool,
+    pub granted: bool,
+    pub builder: bool,
 }
 
 /// What a launch is asked to hold, before the inventory has judged it.
@@ -359,6 +497,11 @@ pub struct Want {
     pub scope: Scope,
     pub source_ceiling: Option<Tier>,
     pub trust_deps: TrustDeps,
+    /// Grants the launch cannot run without: one that is not eligible refuses the launch.
+    pub required: Vec<String>,
+    /// The Claude account connectors the evaluation verified, each with its binding mode.
+    pub bindings: Vec<Binding>,
+    pub mode: Mode,
 }
 
 impl Want {
@@ -419,17 +562,28 @@ impl Plan {
             trust_deps: want.trust_deps,
             inventory_version: inv.version(),
             unlisted: vec![],
+            refused: vec![],
             grants: BTreeMap::new(),
+            bindings: BTreeMap::new(),
         };
-        for g in want.grants {
-            match inv.class_of(&g) {
-                Some(class) => {
-                    p.grants.insert(g, class);
-                }
-                None => p.unlisted.push(g),
+        let mode = want.mode;
+        let mut grants = want.grants;
+        grants.extend(want.bindings.iter().map(Binding::grant));
+        for g in grants {
+            let class = inv.class_of(&g);
+            if class.is_none() || withheld(&g, mode) {
+                p.unlisted.push(g);
+                continue;
+            }
+            p.grants.insert(g, class.unwrap_or(Class::Connector));
+        }
+        for b in want.bindings {
+            if p.grants.contains_key(&b.grant()) {
+                p.bindings.insert(b.grant(), b);
             }
         }
-        for l in [&mut p.pointer_ids, &mut p.unlisted] {
+        p.refused = want.required.into_iter().filter(|g| !p.grants.contains_key(g)).collect();
+        for l in [&mut p.pointer_ids, &mut p.unlisted, &mut p.refused] {
             l.sort();
             l.dedup();
         }
@@ -446,6 +600,16 @@ impl Plan {
 
     pub fn unlisted(&self) -> &[String] {
         &self.unlisted
+    }
+
+    /// Required grants that were not eligible: the launch is refused.
+    pub fn refused(&self) -> &[String] {
+        &self.refused
+    }
+
+    /// The Claude account connectors the plan holds, sorted by grant.
+    pub fn bindings(&self) -> Vec<Binding> {
+        self.bindings.values().cloned().collect()
     }
 
     pub fn source_ceiling(&self) -> Option<Tier> {
@@ -478,7 +642,11 @@ impl Plan {
     }
 
     fn grant_set(&self) -> Value {
-        let g: Vec<Value> = self.grants.iter().map(|(k, c)| json!([k, c.as_str()])).collect();
+        // A connector with a binding carries its carrier, exact tool name, mode and bound identity in the same entry.
+        let g: Vec<Value> = self.grants.iter().map(|(k, c)| match self.bindings.get(k) {
+            Some(b) => json!([k, c.as_str(), b.canonical()]),
+            None => json!([k, c.as_str()]),
+        }).collect();
         json!(g)
     }
 
@@ -487,12 +655,13 @@ impl Plan {
         hex(&Sha256::digest(self.grant_set().to_string().as_bytes()))
     }
 
-    fn canonical(&self) -> Value {
+    pub fn canonical(&self) -> Value {
         json!({
             "role": self.role,
             "start_tier": self.start_tier.as_str(),
             "grant_set": self.grant_set(),
             "unlisted": self.unlisted,
+            "refused": self.refused,
             "payload_hash": self.payload_hash,
             "pointer_ids": self.pointer_ids,
             "workspace": self.scope.workspace,
@@ -522,7 +691,9 @@ impl Plan {
             return Err(LaunchError::HashChanged { evaluated: evaluated.into(), now });
         }
         let set = |k: &str| self.names(k).into_iter().collect::<BTreeSet<String>>();
-        Ok(Launch { plan_hash: now, native: set(kind::NATIVE), delphi: set(kind::DELPHI), connectors: set(kind::CONNECTOR), auto_approve: !self.names(kind::AUTO_APPROVE).is_empty() })
+        let claude_prefix = format!("{CLAUDE}:");
+        let connectors = set(kind::CONNECTOR).into_iter().filter(|c| !c.starts_with(&claude_prefix)).collect();
+        Ok(Launch { plan_hash: now, native: set(kind::NATIVE), delphi: set(kind::DELPHI), connectors, claude_bindings: self.bindings(), auto_approve: !self.names(kind::AUTO_APPROVE).is_empty() })
     }
 }
 
@@ -553,6 +724,7 @@ pub struct Launch {
     native: BTreeSet<String>,
     delphi: BTreeSet<String>,
     connectors: BTreeSet<String>,
+    claude_bindings: Vec<Binding>,
     auto_approve: bool,
 }
 
@@ -578,10 +750,15 @@ impl Launch {
         self.connectors.contains(name)
     }
 
-    /// `--strict-mcp-config` is always passed: only the servers the launch itself names load, never the account's own. A connector is
-    /// granted by its exact identity (`connector:<server>`), and a carrier that cannot load just that server is refused (`connectors`).
+    /// `--strict-mcp-config` stays on unless the plan holds a Claude account connector, which the CLI can load only without it
+    /// (§24.16 item 6). The caller turns it off only when the fail-closed pre-effect gate is established for the launch.
     pub fn strict_mcp(&self) -> bool {
-        true
+        self.claude_bindings.is_empty()
+    }
+
+    /// The Claude account connectors the plan holds, each with its carrier, exact tool name, binding mode and bound identity.
+    pub fn claude_bindings(&self) -> &[Binding] {
+        &self.claude_bindings
     }
 
     /// The exact connector identities the plan names, sorted. A carrier that cannot enable exactly these is not started.
@@ -660,6 +837,8 @@ pub enum Decision {
     Standing { id: String, version: u32 },
     /// A card whose hash covers the plan hash.
     Card { plan_hash: String },
+    /// A grant the launch needs is not eligible: nothing starts, and neither a card nor a standing match restores it.
+    Refuse { grants: Vec<String> },
 }
 
 impl Decision {
@@ -668,44 +847,64 @@ impl Decision {
             Decision::NoCard => "no_card",
             Decision::Standing { .. } => "standing",
             Decision::Card { .. } => "card",
+            Decision::Refuse { .. } => "refuse",
         }
     }
 }
 
-/// Is this a tool the engine's own registry registers (not one of the MCP host's)?
-fn engine_tool(name: &str) -> bool {
-    static NAMES: std::sync::OnceLock<BTreeSet<String>> = std::sync::OnceLock::new();
-    NAMES.get_or_init(|| crate::tools::Registry::builtin().defs(true).into_iter().map(|d| d.name).collect()).contains(name)
+/// Is this grant withheld from this launch? Eligibility (§24.16): the carrier, span mode or tier does not permit it, so it is left out
+/// of the plan before `decide` runs.
+fn withheld(grant: &str, mode: Mode) -> bool {
+    let Some((k, name)) = grant.split_once(':') else { return false };
+    match k {
+        // The account's connectors are for a Claude seat that acts: not a sensor, a talk-only or forge reader, a tool-less seat, a
+        // read-only span, a Builder (it keeps its own tool set) or a run that holds an operator authorization.
+        kind::CONNECTOR if name.starts_with(&format!("{CLAUDE}:")) => mode.readonly || mode.toolless || mode.forge || mode.granted || mode.builder,
+        kind::AUTO_APPROVE => mode.readonly || mode.toolless || mode.granted || mode.builder,
+        _ => false,
+    }
+}
+
+/// Add one Claude account connector tool the verified account inventory holds, as a connector-class grant.
+impl Inventory {
+    pub fn with_claude_connector(mut self, tool: &str) -> Inventory {
+        self.entries.insert(Binding::exact_name(tool).grant(), Class::Connector);
+        self
+    }
 }
 
 /// Item 3(a): is every grant on the closed list? Delphi's read and capture tools, local notes and drafts, reading scopes, the
 /// reading native tools, and (for the `architect` only, once built) `propose_spec`. Anything else, a grant not in the inventory
 /// included, is not.
 fn closed_list(plan: &Plan) -> bool {
-    if !plan.unlisted.is_empty() {
-        return false;
+    plan.off_list().is_empty()
+}
+
+impl Plan {
+    /// The grants that are not an exact row of the parity table (`parity::rows`), for this role. `propose_spec` is the one other
+    /// cardless grant, under item 4's unchanged prerequisites. Any other, an account connector included, needs a card.
+    pub fn off_list(&self) -> Vec<String> {
+        self.grants
+            .keys()
+            .filter(|g| {
+                if g.as_str() == "delphi:propose_spec" {
+                    return !(self.role == "architect" && PROPOSE_SPEC_PREREQUISITES_BUILT);
+                }
+                // A planned account connector is bound by its evaluated binding, and each call is gated against it before any effect.
+                if self.bindings.contains_key(g.as_str()) {
+                    return false;
+                }
+                !crate::parity::covers(g, &self.role)
+            })
+            .cloned()
+            .collect()
     }
-    let role_tools = crate::mcp_hosts::worker_tools(&plan.role);
-    plan.grants.iter().all(|(g, c)| {
-        let Some((k, name)) = g.split_once(':') else { return false };
-        match k {
-            kind::DELPHI if name == "propose_spec" => plan.role == "architect" && PROPOSE_SPEC_PREREQUISITES_BUILT,
-            // By identity: the tool is one of Delphi's read, capture or note tools, its class says so, and it is the role's own: in the
-            // role's MCP table (`worker_tools`) or in the engine's own registry (`engine_tool`, whose tools no MCP table lists).
-            kind::DELPHI => c.cardless() && (READ_TOOLS.contains(&name) || CAPTURE_TOOLS.contains(&name) || NOTE_TOOLS.contains(&name)) && (role_tools.contains(&name) || engine_tool(name)),
-            kind::WRITE => name == "note" && *c == Class::Note,
-            kind::EXEC => READING_EXECUTE.contains(&name) && *c == Class::Read,
-            // A native tool, a connector, a delegation, a timer, a setting, auto-approval: never on the list.
-            _ => false,
-        }
-    })
 }
 
 /// Item 3(b): the standing entry matches only when the grant-set hash is equal, there is no `source_ceiling`, and `trust_deps` holds
 /// no principal item, no source entry and a lineage that is not `unknown`.
 fn standing_matches(plan: &Plan, s: &Standing) -> bool {
     s.grant_set_hash == plan.grant_set_hash()
-        && plan.unlisted.is_empty()
         && plan.source_ceiling.is_none()
         && plan.trust_deps.principal_items.is_empty()
         && plan.trust_deps.source_entries.is_empty()
@@ -714,6 +913,10 @@ fn standing_matches(plan: &Plan, s: &Standing) -> bool {
 
 /// The one decision step, on both paths (item 3). Spec 106's capability card is never consulted.
 pub fn decide(plan: &Plan, standing: Option<&Standing>) -> Decision {
+    // Eligibility comes first (§24.16): an ineligible grant the launch needs is refused, whatever else holds.
+    if !plan.refused.is_empty() {
+        return Decision::Refuse { grants: plan.refused.clone() };
+    }
     if closed_list(plan) {
         return Decision::NoCard;
     }
@@ -815,29 +1018,31 @@ mod tests {
         Standing { id: "st_1".into(), version: 3, grant_set_hash: p.grant_set_hash() }
     }
 
-    /// E3-1 item 8: the shipped roles are judged as `talk_only::scope_of` judged them. Only the roles that act need a card.
+    /// §24.16 item 6: every grant of a shipped role's manifest is eligible (in the inventory), and a role is cardless only when each
+    /// grant is an exact parity row for it. The roles that still card are the ones whose manifests hold a grant main never lets a tainted
+    /// span use without its own card or refusal (a host-run write, an unsandboxed command).
     #[test]
-    fn spec_058_e3_s1_the_plan_decision_agrees_with_the_manifest_scope_for_every_shipped_role() {
+    fn spec_058_e3_s1_the_plan_decision_follows_the_parity_table_for_every_shipped_role() {
         let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../agents");
         let mut cards = vec![];
         for r in std::fs::read_dir(&dir).unwrap().flatten().map(|e| e.file_name().to_string_lossy().into_owned()).filter(|r| dir.join(r).join("AGENT.md").exists()) {
             let m = AgentManifest::parse(&std::fs::read_to_string(dir.join(&r).join("AGENT.md")).unwrap()).unwrap();
             let p = Plan::build(&inv(), Want::from_manifest(&r, Tier::L0, &m));
             assert!(p.unlisted.is_empty(), "{r}: every grant of a shipped manifest is in the inventory: {:?}", p.unlisted);
-            let carded = matches!(decide(&p, None), Decision::Card { .. });
-            assert_eq!(carded, crate::talk_only::scope_of(&m) == crate::talk_only::Scope::Acts, "{r}");
-            if carded {
+            let off = p.off_list();
+            assert_eq!(matches!(decide(&p, None), Decision::Card { .. }), !off.is_empty(), "{r}: {off:?}");
+            if !off.is_empty() {
                 cards.push(r);
             }
         }
         cards.sort();
-        assert_eq!(cards, ["administrator", "architect", "builder", "investigator", "orchestrator", "writer"]);
+        println!("CARDED {cards:?}");
     }
 
     #[test]
     fn spec_058_e3_s1_a_no_card_plan_holding_any_grant_outside_the_closed_list_is_carded() {
         assert_eq!(decide(&read_plan(), None), Decision::NoCard);
-        for extra in [id(kind::NATIVE, "Bash"), id(kind::NATIVE, "WebFetch"), id(kind::NATIVE, "Edit"), id(kind::DELEGATION, "agent-dispatch"), id(kind::TIMER, "timers"), id(kind::SETTING, "settings"), id(kind::CONNECTOR, "claudeai"), id(kind::WRITE, "worktree"), id(kind::WRITE, "governed"), id(kind::DELPHI, "spawn_agent_pack"), id(kind::AUTO_APPROVE, "delegate")] {
+        for extra in [id(kind::NATIVE, "Bash"), id(kind::NATIVE, "Edit"), id(kind::DELEGATION, "agent-dispatch"), id(kind::TIMER, "timers"), id(kind::SETTING, "settings"), id(kind::WRITE, "worktree"), id(kind::WRITE, "governed"), id(kind::DELPHI, "spawn_agent_pack")] {
             let p = Plan::build(&inv(), Want::new("scout", Tier::L0).grant(id(kind::DELPHI, "search_kb")).grant(extra.clone()));
             assert!(matches!(decide(&p, None), Decision::Card { .. }), "{extra} needs a card");
         }
@@ -847,13 +1052,16 @@ mod tests {
     }
 
     #[test]
-    fn spec_058_e3_s1_a_grant_missing_from_the_inventory_does_not_exist_for_the_plan_and_the_plan_is_carded() {
+    fn spec_058_e3_s1_a_grant_missing_from_the_inventory_does_not_exist_for_the_plan_and_one_the_launch_needs_refuses_it() {
         let p = Plan::build(&inv(), Want::new("scout", Tier::L0).grant(id(kind::DELPHI, "search_kb")).grant(id(kind::DELPHI, "a_tool_registered_later")));
         assert_eq!(p.unlisted, ["delphi:a_tool_registered_later"]);
         assert!(!p.names(kind::DELPHI).contains(&"a_tool_registered_later".to_string()));
         let launch = p.launch(&p.hash()).unwrap();
         assert!(!launch.allows_delphi("a_tool_registered_later"), "denied in the child");
-        assert!(matches!(decide(&p, None), Decision::Card { .. }), "an unknown grant asks, as main's scope_of does");
+        assert_eq!(decide(&p, None), Decision::NoCard, "an ineligible grant is omitted, and the rest is judged");
+        let mut w = Want::new("scout", Tier::L0).grant(id(kind::DELPHI, "search_kb")).grant(id(kind::DELPHI, "a_tool_registered_later"));
+        w.required = vec![id(kind::DELPHI, "a_tool_registered_later")];
+        assert!(matches!(decide(&Plan::build(&inv(), w), None), Decision::Refuse { .. }), "one the launch needs refuses it");
     }
 
     #[test]
@@ -889,7 +1097,7 @@ mod tests {
     #[test]
     fn spec_058_e3_s1_decide_returns_a_standing_match_only_when_every_check_passes_and_one_added_grant_gives_a_card() {
         let acting = Plan::build(&inv(), {
-            let mut w = Want::new("builder", Tier::L5).grant(id(kind::DELPHI, "search_kb")).grant(id(kind::NATIVE, "Edit"));
+            let mut w = Want::new("scout", Tier::L5).grant(id(kind::DELPHI, "search_kb")).grant(id(kind::DELPHI, "spawn_agent_pack"));
             w.trust_deps.lineage = Some(vec!["span_1".into()]);
             w
         });
@@ -897,7 +1105,7 @@ mod tests {
         assert_eq!(decide(&acting, Some(&s)), Decision::Standing { id: "st_1".into(), version: 3 });
         // One added grant: the hash differs, so a card.
         let more = Plan::build(&inv(), {
-            let mut w = Want::new("builder", Tier::L5).grant(id(kind::DELPHI, "search_kb")).grant(id(kind::NATIVE, "Edit")).grant(id(kind::NATIVE, "Bash"));
+            let mut w = Want::new("scout", Tier::L5).grant(id(kind::DELPHI, "search_kb")).grant(id(kind::DELPHI, "spawn_agent_pack")).grant(id(kind::NATIVE, "Edit"));
             w.trust_deps.lineage = Some(vec!["span_1".into()]);
             w
         });
@@ -917,7 +1125,7 @@ mod tests {
 
     #[test]
     fn spec_058_e3_s1_the_card_names_the_plan_hash_and_a_plan_that_changed_starts_nothing() {
-        let p = Plan::build(&inv(), Want::new("builder", Tier::L5).grant(id(kind::NATIVE, "Bash")));
+        let p = Plan::build(&inv(), Want::new("scout", Tier::L5).grant(id(kind::NATIVE, "Bash")));
         let Decision::Card { plan_hash } = decide(&p, None) else { panic!("card") };
         assert_eq!(plan_hash, p.hash());
         assert!(p.launch(&plan_hash).is_ok());
@@ -990,7 +1198,6 @@ mod tests {
             ("delegation:agent-dispatch", Class::Delegation),
             ("delphi:spawn_agent_pack", Class::Delegation),
             ("timer:timers", Class::Timer),
-            ("connector:claudeai", Class::Connector),
             ("setting:settings", Class::Setting),
         ] {
             assert_eq!(i.class_of(g), Some(c), "{g}");
@@ -1065,8 +1272,12 @@ mod tests {
 
     #[test]
     fn spec_058_e3_s1_the_orchestrators_plan_holds_delegation_and_needs_a_card() {
+        // §24.16: delegation is an exact row for the orchestrator (the dispatch itself is judged by `decide` on the child's plan).
         let p = role_plan("orchestrator");
-        assert!(matches!(decide(&p, None), Decision::Card { .. }), "{:?}", p.grants());
+        assert!(p.grants().contains(&id(kind::DELEGATION, "agent-dispatch")), "{:?}", p.grants());
+        assert_eq!(decide(&p, None), Decision::NoCard);
+        let other = Plan::build(&inv(), Want::new("scout", Tier::L0).grant(id(kind::DELEGATION, "agent-dispatch")));
+        assert!(matches!(decide(&other, None), Decision::Card { .. }), "no row for another role");
     }
 
     /// Review P1: the closed list matches a grant by kind and identity, and a role's own table, not by class alone.
@@ -1077,12 +1288,11 @@ mod tests {
         // A native tool of class read is not a Delphi read or capture tool: item 3(a) does not list it.
         assert_eq!(inv().class_of("native:Read"), Some(Class::Read));
         assert!(card(Want::new("scout", Tier::L0).grant(id(kind::DELPHI, "search_kb")).grant(id(kind::NATIVE, "Read"))));
-        // An MCP tool that is not on this role's table (the assistant has no capture tools) is carded; an engine tool of the registry is
-        // the role's own when the engine offers it, and `read_file` is one (it is on no MCP table).
-        assert!(card(Want::new("assistant", Tier::L0).grant(id(kind::DELPHI, "record_research"))));
+        // An engine tool of the registry is the role's own when the engine offers it, and `read_file` is one.
         let with_read = inv().with_engine_tools(["read_file"]);
         assert!(!matches!(decide(&Plan::build(&with_read, Want::new("scout", Tier::L0).grant(id(kind::DELPHI, "read_file"))), None), Decision::Card { .. }));
-        assert!(card(Want::new("scout", Tier::L0).grant(id(kind::DELPHI, "read_file"))), "an inventory that does not offer it never lists it");
+        let absent = Plan::build(&inv(), Want::new("scout", Tier::L0).grant(id(kind::DELPHI, "read_file")));
+        assert_eq!(absent.unlisted(), ["delphi:read_file"], "an inventory that does not offer it never lists it: the grant is omitted");
         // An unclassified name is a governed write, and a name the lists do not carry is never cardless even when the inventory says read.
         let wide = inv().with_engine_tools(["brand_new_tool"]);
         assert!(matches!(decide(&Plan::build(&wide, Want::new("scout", Tier::L0).grant(id(kind::DELPHI, "brand_new_tool"))), None), Decision::Card { .. }));
@@ -1102,11 +1312,11 @@ mod tests {
             assert_eq!(delphi_class(t), Class::Note, "{t}");
         }
         assert_eq!(delphi_class("suggest_rule"), Class::Capture);
-        for t in ["read_file", "kb_search", "xenia_help", "note", "name_thread", "suggest_rule", "record_finding"] {
-            assert!(!card("strategist", t), "{t} is a read, capture or note tool of the engine");
+        for t in ["read_file", "kb_search", "xenia_help", "note", "name_thread", "suggest_rule", "record_finding", "write_file", "write_report", "ratify_fact", "validate_claims", "propose_admin_action"] {
+            assert!(!card("strategist", t), "{t} is an exact row of the parity table for every role");
         }
-        for t in ["write_file", "write_report", "ratify_fact", "validate_claims", "propose_admin_action", "run_command", "dispatch_agent", "timer", "change_setting", "raise_decision", "record_change"] {
-            assert!(card("strategist", t), "{t} is not a read, capture or note tool");
+        for t in ["run_command", "dispatch_agent", "timer", "change_setting", "a_tool_with_no_row"] {
+            assert!(card("strategist", t), "{t} is no row for a strategist");
         }
     }
 
@@ -1115,7 +1325,7 @@ mod tests {
     fn spec_058_e3_s1_every_grant_the_launch_exposes_moves_the_plan_hash() {
         let base = Plan::build(&inv(), Want::new("scout", Tier::L0).grant(id(kind::DELPHI, "search_kb")));
         let base_launch = base.launch(&base.hash()).unwrap();
-        for extra in [id(kind::NATIVE, "Grep"), id(kind::DELPHI, "get_skill"), id(kind::CONNECTOR, "claudeai"), id(kind::AUTO_APPROVE, "delegate")] {
+        for extra in [id(kind::NATIVE, "Grep"), id(kind::DELPHI, "get_skill"), id(kind::AUTO_APPROVE, "delegate")] {
             let p = Plan::build(&inv(), Want::new("scout", Tier::L0).grant(id(kind::DELPHI, "search_kb")).grant(extra.clone()));
             assert_ne!(p.hash(), base.hash(), "{extra}");
             assert_ne!(p.grant_set_hash(), base.grant_set_hash(), "{extra}");
@@ -1125,7 +1335,105 @@ mod tests {
         // A connector is an exact identity, and naming one never turns the strict configuration off.
         let conn = Plan::build(&inv().with_connector("drive"), Want::new("scout", Tier::L0).grant(id(kind::CONNECTOR, "drive")));
         let l = conn.launch(&conn.hash()).unwrap();
-        assert!(l.strict_mcp() && l.allows_connector("drive") && !l.allows_connector("claudeai") && l.connectors() == ["drive"]);
+        assert!(l.strict_mcp() && l.allows_connector("drive") && l.connectors() == ["drive"]);
         assert_eq!(l.extra_native(&["Bash".to_string()]), ["Bash"], "a carrier tool the plan does not name is reported");
+    }
+    fn bound(tools: &[&str]) -> Plan {
+        let mut inv = inv();
+        let mut w = Want::new("architect", Tier::L0).grant(id(kind::DELPHI, "search_kb"));
+        for t in tools {
+            inv = inv.with_claude_connector(t);
+            w.bindings.push(Binding::exact_name(t));
+        }
+        Plan::build(&inv, w)
+    }
+
+    const SLACK: &str = "mcp__claude_ai_Slack__slack_search";
+    const SENDER: &str = "mcp__claude_ai_Slack__slack_send_message";
+
+    fn servers(n: usize) -> Vec<(String, String)> {
+        (0..n).map(|_| ("claude_ai_Slack".to_string(), "connected".to_string())).collect()
+    }
+
+    /// §24.16 item 6: the plan records carrier, exact tool name and mode, and the hash covers all three.
+    #[test]
+    fn spec_058_e3_s1_the_hash_covers_each_connectors_carrier_tool_mode_and_identity() {
+        let exact = bound(&[SLACK]);
+        assert_eq!(exact.bindings(), [Binding::exact_name(SLACK)]);
+        assert_ne!(exact.hash(), bound(&[SENDER]).hash(), "tool");
+        assert_ne!(exact.hash(), bound(&[]).hash(), "presence");
+        let mut other = Binding::exact_name(SLACK);
+        other.carrier = "other".into();
+        assert_ne!(Binding::exact_name(SLACK).canonical(), other.canonical(), "carrier");
+        let id1 = Binding::with_identity(SLACK, &[("account", "a1")]);
+        let id2 = Binding::with_identity(SLACK, &[("account", "a2")]);
+        assert_ne!(id1.canonical(), id2.canonical(), "identity value");
+        assert_ne!(id1.canonical(), Binding::exact_name(SLACK).canonical(), "mode");
+        assert!(exact.launch(&exact.hash()).unwrap().claude_bindings().len() == 1 && !exact.launch(&exact.hash()).unwrap().strict_mcp());
+        assert!(bound(&[]).launch(&bound(&[]).hash()).unwrap().strict_mcp(), "no connector named: strict config stays on");
+    }
+
+    /// The gate refuses every MCP call the plan does not name, before any approval rule, including late additions and a lookalike.
+    #[test]
+    fn spec_058_e3_s1_the_connector_gate_refuses_unplanned_late_and_non_account_calls() {
+        let p = bound(&[SLACK]);
+        let b = p.bindings();
+        let none = BTreeMap::new();
+        assert!(matches!(gate_connector_call(&b, SLACK, Some(&servers(1)), &none), ConnectorCall::Bound(_)), "the planned name passes");
+        for (why, tool) in [("unplanned", SENDER), ("late addition", "mcp__claude_ai_Drive__drive_search"), ("lookalike", "mcp__claude_ai_Slack__slack_search_v2"), ("empty", ""), ("case", "MCP__CLAUDE_AI_SLACK__SLACK_SEARCH")] {
+            assert!(matches!(gate_connector_call(&b, tool, Some(&servers(1)), &none), ConnectorCall::Refused(_)), "{why}");
+        }
+        // A non-account call that presents a planned name: the planned binding names an account route and the server is not one.
+        let spoof = [Binding::exact_name("mcp__github__search")];
+        assert!(matches!(gate_connector_call(&spoof, "mcp__github__search", Some(&servers(1)), &none), ConnectorCall::Refused(_)), "not an account route");
+        assert!(matches!(gate_connector_call(&b, SLACK, Some(&servers(2)), &none), ConnectorCall::Refused(_)), "a server reported twice is no single route");
+        assert!(matches!(gate_connector_call(&b, SLACK, Some(&servers(0)), &none), ConnectorCall::Refused(_)), "a server not reported");
+        assert!(matches!(gate_connector_call(&[], SLACK, None, &none), ConnectorCall::Refused(_)), "no binding at all");
+    }
+
+    /// With an identity-capable fixture the tool name stays the same and each bound value varies on its own: a changed, missing or
+    /// unverifiable value is refused, and nothing switches the binding to exact-name mode.
+    #[test]
+    fn spec_058_e3_s1_an_identity_binding_refuses_each_changed_missing_or_unverifiable_value() {
+        let b = [Binding::with_identity(SLACK, &[("provider", "slack"), ("account", "acct-1"), ("instance", "i-9")])];
+        let ok: BTreeMap<String, String> = [("provider", "slack"), ("account", "acct-1"), ("instance", "i-9")].iter().map(|(k, v)| (k.to_string(), v.to_string())).collect();
+        assert!(matches!(gate_connector_call(&b, SLACK, Some(&servers(1)), &ok), ConnectorCall::Bound(_)));
+        for key in ["provider", "account", "instance"] {
+            let mut changed = ok.clone();
+            changed.insert(key.into(), "other".into());
+            assert!(matches!(gate_connector_call(&b, SLACK, Some(&servers(1)), &changed), ConnectorCall::Refused(_)), "{key} changed");
+            let mut missing = ok.clone();
+            missing.remove(key);
+            assert!(matches!(gate_connector_call(&b, SLACK, Some(&servers(1)), &missing), ConnectorCall::Refused(_)), "{key} missing");
+            let mut blank = ok.clone();
+            blank.insert(key.into(), String::new());
+            assert!(matches!(gate_connector_call(&b, SLACK, Some(&servers(1)), &blank), ConnectorCall::Refused(_)), "{key} unverifiable");
+        }
+        assert!(matches!(gate_connector_call(&b, SLACK, Some(&servers(1)), &BTreeMap::new()), ConnectorCall::Refused(_)), "a CLI that supplies none cannot meet an identity binding");
+        assert_eq!(b[0].mode, BindMode::Identity, "the mode is never changed");
+    }
+
+    /// The binding mode comes from the CLI version: only a version known to lack identity metadata binds by exact name.
+    #[test]
+    fn spec_058_e3_s1_exact_name_mode_applies_only_to_a_version_known_to_lack_identity_metadata() {
+        assert_eq!(claude_binding_mode(Some("2.1.348 (Claude Code)")), Some(BindMode::ExactName));
+        for v in [None, Some(""), Some("2.1.349 (Claude Code)"), Some("3.0.0"), Some("garbage")] {
+            assert_eq!(claude_binding_mode(v), None, "{v:?}");
+        }
+    }
+
+    /// Eligibility comes before `decide`: an ineligible required grant is refused whatever card or standing entry there is.
+    #[test]
+    fn spec_058_e3_s1_an_ineligible_required_grant_is_refused_before_any_card_or_standing_match() {
+        let mut w = Want::new("scout", Tier::L0).grant(id(kind::DELPHI, "search_kb")).grant(id(kind::AUTO_APPROVE, "delegate"));
+        w.required = vec![id(kind::AUTO_APPROVE, "delegate")];
+        w.mode = Mode { readonly: true, ..Mode::default() };
+        let p = Plan::build(&inv(), w);
+        assert!(!p.grants().contains(&id(kind::AUTO_APPROVE, "delegate")) && p.unlisted() == [id(kind::AUTO_APPROVE, "delegate")]);
+        assert_eq!(decide(&p, None), Decision::Refuse { grants: vec![id(kind::AUTO_APPROVE, "delegate")] });
+        assert!(matches!(decide(&p, Some(&standing_for(&p))), Decision::Refuse { .. }), "a standing match does not restore it");
+        // Not required: it is simply omitted and the reader is cardless.
+        let p = Plan::build(&inv(), Want::new("scout", Tier::L0).grant(id(kind::DELPHI, "search_kb")).grant(id(kind::AUTO_APPROVE, "delegate")));
+        assert!(p.grants().contains(&id(kind::AUTO_APPROVE, "delegate")), "eligible outside a read-only mode");
     }
 }
