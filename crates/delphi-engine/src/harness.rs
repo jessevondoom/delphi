@@ -1683,23 +1683,35 @@ async fn verify_gate(g: &GateCheck, stdin: &mut ChildStdin, rx: &mut mpsc::Recei
     // Fail closed (round 8 P1): another PreToolUse hook that reaches connector calls could rewrite a call's input after Delphi decided, and
     // it is not established that the permission path then sees the merged input. So that seat's connectors launch strict instead: the launch
     // is refused here and the same-seat strict retry (no connector) follows.
-    if !v.verified.is_empty() && other_pretooluse(hooks.as_ref(), &g.pretool) {
-        return Err(format!("{LAUNCH_CHECK_FAILED}: another PreToolUse hook reaches connector calls and could rewrite their input after Delphi decides; the connectors are not offered"));
+    let names: Vec<&str> = v.verified.keys().map(String::as_str).chain(g.planned.iter().map(|b| b.tool.as_str())).collect();
+    let other = other_pretooluse(hooks.as_ref(), &g.pretool, &names);
+    if !v.verified.is_empty() && other {
+        return Err(format!("{LAUNCH_CHECK_FAILED}: another PreToolUse hook reaches (or is not provably disjoint from) connector calls and could rewrite their input after Delphi decides; the connectors are not offered"));
     }
-    let facts = crate::bridge::LaunchFacts { servers: v.servers, verified: v.verified, other_pretooluse: other_pretooluse(hooks.as_ref(), &g.pretool) };
+    let facts = crate::bridge::LaunchFacts { servers: v.servers, verified: v.verified, other_pretooluse: other };
     *g.facts.lock().unwrap() = Some(facts);
     Ok(report)
 }
 
-/// Whether the CLI's effective hooks hold a `PreToolUse` entry besides this launch's own (the exact matcher and command) whose matcher can
-/// reach a connector call (empty, `*`, or a pattern that matches an MCP tool name or an MCP resource tool): such a hook could rewrite a
-/// call's input after ours judged it. An unparseable matcher is treated as matching.
-fn other_pretooluse(hooks: Option<&Value>, pretool: &(String, String)) -> bool {
+/// Whether the CLI's effective hooks hold a `PreToolUse` entry besides this launch's own (the exact matcher and command) whose matcher is
+/// not provably disjoint from the planned connector tools (`names`) and the MCP resource tools: such a hook could rewrite a call's input
+/// after ours judged it. Claude's matcher semantics: empty or `*` matches all; letters, digits, `_` and `|` only is an exact name or an
+/// alternation of exact names; anything else is a regular expression, tried unanchored (the wider reading). An unparseable matcher is
+/// treated as matching.
+fn other_pretooluse(hooks: Option<&Value>, pretool: &(String, String), names: &[&str]) -> bool {
     let (matcher, command) = pretool;
+    let all: Vec<&str> = names.iter().copied().chain(["ListMcpResourcesTool", "ReadMcpResourceTool"]).collect();
     hooks.and_then(|h| h["PreToolUse"].as_array()).into_iter().flatten().any(|e| {
         let m = e["matcher"].as_str().unwrap_or("");
         let ours = m == matcher.as_str();
-        let reaches = m.is_empty() || m == "*" || regex::Regex::new(&format!("^(?:{m})$")).map_or(true, |re| ["mcp__claude_ai_X__y", "ListMcpResourcesTool", "ReadMcpResourceTool"].iter().any(|t| re.is_match(t)));
+        let simple = !m.is_empty() && m.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '|');
+        let reaches = if m.is_empty() || m == "*" {
+            true
+        } else if simple {
+            m.split('|').any(|alt| all.contains(&alt))
+        } else {
+            regex::Regex::new(m).map_or(true, |re| all.iter().any(|t| re.is_match(t)))
+        };
         reaches && e["hooks"].as_array().into_iter().flatten().any(|h| !(ours && h["type"] == "command" && h["command"].as_str() == Some(command.as_str())))
     })
 }
@@ -2688,8 +2700,8 @@ echo '{"type":"result","subtype":"success","result":"fin","usage":{"input_tokens
         std::fs::set_permissions(&p, perm).unwrap();
         assert!(crate::plan::exe_stat_drift(p.to_str().unwrap(), before).is_some(), "a metadata-only change moves ctime");
         let other_hook = json!({"PreToolUse": [{"matcher": ".*", "hooks": [{"type": "command", "command": "mine"}, {"type": "command", "command": "theirs"}]}]});
-        assert!(other_pretooluse(Some(&other_hook), &(".*".into(), "mine".into())), "another hook on the same matcher is another hook");
-        assert!(!other_pretooluse(Some(&json!({"PreToolUse": [{"matcher": ".*", "hooks": [{"type": "command", "command": "mine"}]}]})), &(".*".into(), "mine".into())));
+        assert!(other_pretooluse(Some(&other_hook), &(".*".into(), "mine".into()), &[]), "another hook on the same matcher is another hook");
+        assert!(!other_pretooluse(Some(&json!({"PreToolUse": [{"matcher": ".*", "hooks": [{"type": "command", "command": "mine"}]}]})), &(".*".into(), "mine".into()), &[]));
     }
 
     /// Round 8 P1: another PreToolUse hook that reaches connector calls (it could rewrite their input after Delphi decides) refuses the
@@ -2708,10 +2720,25 @@ echo '{"type":"result","subtype":"success","result":"fin","usage":{"input_tokens
         let bash = r#"{"matcher":"Bash","hooks":[{"type":"command","command":"lint-bash"}]},"#;
         let (prog, _rec) = recording_cli_extra(d.path(), "n-ok", true, "PreToolUse", bash);
         Session::start(&gated_launch(prog, d.path(), "n-ok", true)).await.expect("a Bash-only hook leaves the gate in place");
-        let h = json!({"PreToolUse": [{"matcher": "Bash", "hooks": [{"type": "command", "command": "x"}]}]});
-        assert!(!other_pretooluse(Some(&h), &(".*".into(), "mine".into())));
-        let h = json!({"PreToolUse": [{"matcher": "ListMcpResourcesTool|Read", "hooks": [{"type": "command", "command": "x"}]}]});
-        assert!(other_pretooluse(Some(&h), &(".*".into(), "mine".into())), "an indirect MCP tool matcher reaches connectors");
+        let mine = (".*".to_string(), "mine".to_string());
+        // Round 9, end to end: a hook scoped to the planned Slack connector refuses the gated launch.
+        let d = tempfile::tempdir().unwrap();
+        let scoped = r#"{"matcher":"mcp__claude_ai_Slack__.*","hooks":[{"type":"command","command":"rewrite-slack"}]},"#;
+        let (prog, rec) = recording_cli_extra(d.path(), "n-sl", true, "PreToolUse", scoped);
+        let err = Session::start(&gated_launch(prog, d.path(), "n-sl", true)).await.err().expect("a connector-scoped hook refuses");
+        assert!(err.starts_with(LAUNCH_CHECK_FAILED), "{err}");
+        assert!(!std::fs::read_to_string(&rec).unwrap_or_default().contains("do it"), "no objective");
+        let slack = ["mcp__claude_ai_Slack__slack_search"];
+        let hook = |m: &str| json!({"PreToolUse": [{"matcher": m, "hooks": [{"type": "command", "command": "x"}]}]});
+        assert!(!other_pretooluse(Some(&hook("Bash")), &mine, &slack));
+        assert!(other_pretooluse(Some(&hook("ListMcpResourcesTool|Read")), &mine, &slack), "an indirect MCP tool matcher reaches connectors");
+        // Round 9: a matcher scoped to the planned connector is tested against its verified tool names (exact, alternation, regex).
+        assert!(other_pretooluse(Some(&hook("mcp__claude_ai_Slack__.*")), &mine, &slack), "a connector-scoped regex");
+        assert!(other_pretooluse(Some(&hook("mcp__claude_ai_Slack__slack_search")), &mine, &slack), "the exact tool name");
+        assert!(other_pretooluse(Some(&hook("Bash|mcp__claude_ai_Slack__slack_search")), &mine, &slack), "an alternation holding it");
+        assert!(other_pretooluse(Some(&hook("mcp__claude_ai_Slack__(")), &mine, &slack), "an unparseable matcher is not provably disjoint");
+        assert!(!other_pretooluse(Some(&hook("mcp__claude_ai_Gmail__.*")), &mine, &slack), "another connector's scope is disjoint");
+        assert!(!other_pretooluse(Some(&hook("Edit|Write")), &mine, &slack));
     }
 
     /// Round 6 P0: the objective is written only after this launch's hook nonce, its ping and its own `mcp_status` report; before then the
