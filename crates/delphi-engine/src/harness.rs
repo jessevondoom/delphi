@@ -1510,41 +1510,58 @@ fn args(l: &Launch) -> Vec<String> {
 /// Wait for the account's connectors to finish loading: ask for the MCP status until nothing is pending, every server
 /// a previous session had is connected, and three answers in a row agree; or until `cap`. A CLI that does not answer a
 /// status request (a stand-in, or an older release) is not waited on.
-async fn settle_connectors(stdin: &mut ChildStdin, rx: &mut mpsc::Receiver<Event>, cap: Duration, expect: &[String]) {
+async fn settle_connectors(stdin: &mut ChildStdin, rx: &mut mpsc::Receiver<Event>, cap: Duration, expect: &[String]) -> Settled {
     let deadline = tokio::time::Instant::now() + cap;
     let (mut last, mut agree, mut n): (Option<Vec<(String, String)>>, u32, u32) = (None, 0, 0);
+    let mut out = Settled::default();
     while tokio::time::Instant::now() < deadline {
         n += 1;
         let req = json!({"type": "control_request", "request_id": format!("{}{}", MCP_STATUS_ID, n), "request": {"subtype": "mcp_status"}}).to_string() + "\n";
         if stdin.write_all(req.as_bytes()).await.is_err() || stdin.flush().await.is_err() {
-            return;
+            return out;
         }
         let answer = loop {
             match tokio::time::timeout(MCP_ANSWER_WAIT, rx.recv()).await {
                 Ok(Some(Event::McpStatus(s))) => break Some(s),
+                Ok(Some(Event::McpDetail(d))) => out.detail = d,
+                Ok(Some(Event::HookResponse { hook_event, stderr })) => out.hooks.push((hook_event, stderr)),
                 Ok(Some(_)) => continue,
                 _ => break None,
             }
         };
-        let Some(mut servers) = answer else { return };
+        // The detail rides the same answer line, just behind the status.
+        match tokio::time::timeout(Duration::from_millis(100), rx.recv()).await {
+            Ok(Some(Event::McpDetail(d))) => out.detail = d,
+            Ok(Some(Event::HookResponse { hook_event, stderr })) => out.hooks.push((hook_event, stderr)),
+            _ => {}
+        }
+        let Some(mut servers) = answer else { return out };
         servers.sort();
         let ready = servers.iter().all(|(_, st)| st != "pending") && expect.iter().all(|e| servers.iter().any(|(n, st)| n == e && st == "connected"));
         agree = if ready && last.as_ref() == Some(&servers) { agree + 1 } else { 0 };
         last = Some(servers);
         if ready && agree >= 2 {
-            return;
+            return out;
         }
         tokio::time::sleep(Duration::from_millis(600)).await;
     }
+    out
+}
+
+/// What settling the connectors saw that later steps need: this process's last server report, and the hook responses that arrived meanwhile.
+#[derive(Default)]
+struct Settled {
+    detail: Vec<ReportedServer>,
+    hooks: Vec<(String, String)>,
 }
 
 /// Prove this launch's connector gate, with no user message sent: the launch's own SessionStart `hook_response` (stderr carries its
 /// nonce), the bridge's ping with the same nonce, and this process's own `mcp_status` report, whose connectors are verified against the
 /// planned bindings. The verified facts go to the call-time gate. Any shortfall by the deadline is an error and nothing is sent.
-async fn verify_gate(g: &GateCheck, stdin: &mut ChildStdin, rx: &mut mpsc::Receiver<Event>) -> Result<(), String> {
+async fn verify_gate(g: &GateCheck, stdin: &mut ChildStdin, rx: &mut mpsc::Receiver<Event>, early: &Settled) -> Result<Vec<ReportedServer>, String> {
     let deadline = tokio::time::Instant::now() + g.wait;
     let mark = format!("{}{}", crate::bridge::HOOK_NONCE_MARK, g.nonce);
-    let (mut hook_seen, mut report, mut n): (bool, Option<Vec<ReportedServer>>, u32) = (false, None, 1000);
+    let (mut hook_seen, mut report, mut n): (bool, Option<Vec<ReportedServer>>, u32) = (early.hooks.iter().any(|(e, s)| e == "SessionStart" && s.contains(&mark)), (!early.detail.is_empty()).then(|| early.detail.clone()), 1000);
     while tokio::time::Instant::now() < deadline {
         let ready = hook_seen && g.pinged.load(std::sync::atomic::Ordering::SeqCst);
         if ready && report.as_ref().is_some_and(|r| r.iter().all(|s| s.status != "pending")) {
@@ -1587,7 +1604,7 @@ async fn verify_gate(g: &GateCheck, stdin: &mut ChildStdin, rx: &mut mpsc::Recei
     let Some(report) = report else { return Err("this process did not answer its MCP status request".into()) };
     let v = crate::plan::verify_launch(&g.planned, &report);
     *g.facts.lock().unwrap() = Some(crate::bridge::LaunchFacts { servers: v.servers, verified: v.verified });
-    Ok(())
+    Ok(report)
 }
 
 /// A running CLI session.
@@ -1608,6 +1625,8 @@ pub struct Session {
     idle_killed: bool,
     /// Complete stdout lines since the last event that parsed to no event (`specs/089` §19 item 7), shared with the reader task.
     quiet: std::sync::Arc<std::sync::atomic::AtomicU64>,
+    /// This process's own `mcp_status` server report taken before the objective was sent (empty when it took none).
+    pub reported: Vec<ReportedServer>,
 }
 
 /// Count one complete stdout line toward [`Session::quiet_lines`]: a line that gave an event resets the count, one that gave none adds to it.
@@ -1764,7 +1783,7 @@ impl Session {
                         }
                     }
                 });
-                return Ok(Session { child, stdin: None, rx, pgid, exited: false, stderr_tail, stderr_task, out: Some(out_tx), cli: l.cli, idle_killed: false, quiet });
+                return Ok(Session { child, stdin: None, rx, pgid, exited: false, stderr_tail, stderr_task, out: Some(out_tx), cli: l.cli, idle_killed: false, quiet, reported: vec![] });
             }
             let mut parser = CodexAppServer::new(&format!("{}\n\n{}\n", l.system_prompt, l.user_prompt), &l.model, &l.cwd, l.opts.effort.clone());
             let (out_tx, mut out_rx) = mpsc::channel::<String>(16);
@@ -1804,7 +1823,7 @@ impl Session {
                     }
                 }
             });
-            return Ok(Session { child, stdin: None, rx, pgid, exited: false, stderr_tail, stderr_task, out: Some(out_tx), cli: l.cli, idle_killed: false, quiet });
+            return Ok(Session { child, stdin: None, rx, pgid, exited: false, stderr_tail, stderr_task, out: Some(out_tx), cli: l.cli, idle_killed: false, quiet, reported: vec![] });
         }
         let lines_seen = quiet.clone();
         tokio::spawn(async move {
@@ -1832,22 +1851,27 @@ impl Session {
             }
         });
         // The CLI says nothing until it has a first turn, but it answers control requests: settle the connectors first.
+        let mut settled = Settled::default();
         if cli == Cli::Claude && l.profile.claudeai_connectors && !l.profile.settle.is_zero() {
-            settle_connectors(&mut stdin, &mut rx, l.profile.settle, &l.profile.expect_servers).await;
+            settled = settle_connectors(&mut stdin, &mut rx, l.profile.settle, &l.profile.expect_servers).await;
         }
+        let mut reported = settled.detail.clone();
         // §24.16 item 6: the objective is withheld until this launch's own proof and report are in. `system/init` cannot come first (the
         // CLI emits it only after a first user message), so the proof is this process's own `hook_response` carrying the launch's nonce,
         // the ping that reached the bridge with the same nonce, and this process's own `mcp_status` report. No message is sent before.
         if let (Cli::Claude, Some(g)) = (cli, &l.profile.gate) {
-            if let Err(why) = verify_gate(g, &mut stdin, &mut rx).await {
-                // SAFETY: plain signal delivery to the process group this launcher created.
-                if pgid > 0 {
-                    unsafe {
-                        libc::kill(-pgid, libc::SIGKILL);
+            match verify_gate(g, &mut stdin, &mut rx, &settled).await {
+                Ok(r) => reported = r,
+                Err(why) => {
+                    // SAFETY: plain signal delivery to the process group this launcher created.
+                    if pgid > 0 {
+                        unsafe {
+                            libc::kill(-pgid, libc::SIGKILL);
+                        }
                     }
+                    let _ = child.kill().await;
+                    return Err(format!("{GATE_UNVERIFIED}: {why}"));
                 }
-                let _ = child.kill().await;
-                return Err(format!("{GATE_UNVERIFIED}: {why}"));
             }
         }
         let written = match stdin.write_all(first.as_bytes()).await {
@@ -1864,7 +1888,7 @@ impl Session {
         };
         // `codex exec` and `copilot` read their prompt to the end of stdin, so the input closes with the one turn.
         let stdin = if !open || matches!(cli, Cli::Codex | Cli::Copilot) { None } else { Some(stdin) };
-        Ok(Session { child, stdin, rx, pgid, exited: false, stderr_tail, stderr_task, out: None, cli: l.cli, idle_killed: false, quiet })
+        Ok(Session { child, stdin, rx, pgid, exited: false, stderr_tail, stderr_task, out: None, cli: l.cli, idle_killed: false, quiet, reported })
     }
 
     /// The tail of the CLI's stderr (empty unless the error log was on when it started, or it is a single call). Raw: the caller
@@ -2462,6 +2486,79 @@ echo '{"type":"result","subtype":"success","result":"fin","usage":{"input_tokens
 
     fn launch(program: String, dir: &std::path::Path) -> Launch {
         Launch { cli: Cli::Claude, program, model: "sonnet".into(), system_prompt: "s".into(), user_prompt: "do it".into(), cwd: dir.to_path_buf(), tools: Tools::Standard, env: cli_env(), profile: Default::default(), opts: Opts::default() }
+    }
+
+    /// A stand-in that records every stdin line, prints this launch's SessionStart `hook_response` (when `hook`), answers each `mcp_status`
+    /// request with one account connector, and stops reading at the first user message.
+    fn recording_cli(dir: &std::path::Path, nonce: &str, hook: bool) -> (String, std::path::PathBuf) {
+        let rec = dir.join("stdin.log");
+        let hook_line = if hook { format!("echo '{{\"type\":\"system\",\"subtype\":\"hook_response\",\"hook_event\":\"SessionStart\",\"stdout\":\"\",\"stderr\":\"{HOOK_NONCE_MARK_TEST}{nonce}\",\"exit_code\":0}}'\n") } else { String::new() };
+        let body = format!(
+            "#--read-first-done--\n{hook_line}while read line; do\n  echo \"$line\" >> '{rec}'\n  case \"$line\" in\n    *mcp_status*) id=$(echo \"$line\" | sed 's/.*\"request_id\":\"\\([^\"]*\\)\".*/\\1/'); echo '{{\"type\":\"control_response\",\"response\":{{\"subtype\":\"success\",\"request_id\":\"'\"$id\"'\",\"response\":{{\"mcpServers\":[{{\"name\":\"claude.ai Slack\",\"status\":\"connected\",\"source\":\"claudeai\",\"config\":{{\"id\":\"mcpsrv_1\"}},\"tools\":[{{\"name\":\"slack_search\"}}]}}]}}}}}}';;\n    *) break;;\n  esac\ndone\necho '{{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"result\":\"ok\"}}'\n",
+            rec = rec.display()
+        );
+        (fake_cli_versioned(dir, &body, "2.1.351 (Claude Code)"), rec)
+    }
+
+    const HOOK_NONCE_MARK_TEST: &str = "delphi-gate-nonce:";
+
+    fn gated_launch(prog: String, dir: &std::path::Path, nonce: &str, pinged: bool) -> Launch {
+        let mut l = launch(prog, dir);
+        let planned = vec![crate::plan::Binding::with_identity("mcp__claude_ai_Slack__slack_search", &[("config.id", "mcpsrv_1")])];
+        l.profile.gate = Some(GateCheck { nonce: nonce.into(), pinged: std::sync::Arc::new(std::sync::atomic::AtomicBool::new(pinged)), planned, facts: Default::default(), wait: Duration::from_millis(1500) });
+        l
+    }
+
+    /// Round 6 P0: the objective is written only after this launch's hook nonce, its ping and its own `mcp_status` report; before then the
+    /// only input is a content-free control request, and on a failed proof no user message is ever written.
+    #[tokio::test]
+    async fn the_objective_is_written_only_after_the_nonce_the_ping_and_the_report_and_never_on_a_failed_proof() {
+        // Proven: control requests first, the user message last, and the facts verified against the planned identity.
+        let d = tempfile::tempdir().unwrap();
+        let (prog, rec) = recording_cli(d.path(), "n-1", true);
+        let l = gated_launch(prog, d.path(), "n-1", true);
+        let facts = l.profile.gate.as_ref().unwrap().facts.clone();
+        let s = Session::start(&l).await.expect("proven launch starts");
+        for _ in 0..40 {
+            if std::fs::read_to_string(&rec).unwrap_or_default().contains("do it") {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        let lines: Vec<String> = std::fs::read_to_string(&rec).unwrap().lines().map(String::from).collect();
+        assert!(!lines.is_empty() && lines[..lines.len() - 1].iter().all(|l| l.contains("control_request")), "only control requests before the last line: {lines:?}");
+        assert!(lines.last().unwrap().contains("do it"), "the objective is the last thing written: {lines:?}");
+        assert_eq!(s.reported.len(), 1, "this process's own report is kept for the evidence");
+        assert!(facts.lock().unwrap().as_ref().is_some_and(|f| f.verified.contains_key("mcp__claude_ai_Slack__slack_search")));
+        drop(s);
+        // No ping from the bridge: fails closed, objective never written.
+        let d = tempfile::tempdir().unwrap();
+        let (prog, rec) = recording_cli(d.path(), "n-2", true);
+        let err = Session::start(&gated_launch(prog, d.path(), "n-2", false)).await.err().expect("no ping, no start");
+        assert!(err.starts_with(GATE_UNVERIFIED), "{err}");
+        assert!(!std::fs::read_to_string(&rec).unwrap_or_default().contains("do it"), "no objective on a failed proof");
+        // A hook response with another launch's nonce does not count.
+        let d = tempfile::tempdir().unwrap();
+        let (prog, rec) = recording_cli(d.path(), "someone-else", true);
+        let err = Session::start(&gated_launch(prog, d.path(), "n-3", true)).await.err().expect("wrong nonce, no start");
+        assert!(err.starts_with(GATE_UNVERIFIED), "{err}");
+        assert!(!std::fs::read_to_string(&rec).unwrap_or_default().contains("do it"));
+        // No hook response at all.
+        let d = tempfile::tempdir().unwrap();
+        let (prog, rec) = recording_cli(d.path(), "n-4", false);
+        assert!(Session::start(&gated_launch(prog, d.path(), "n-4", true)).await.is_err());
+        assert!(!std::fs::read_to_string(&rec).unwrap_or_default().contains("do it"));
+    }
+
+    /// Round 6: the new stream events parse.
+    #[test]
+    fn hook_responses_and_mcp_detail_lines_become_events() {
+        let hook = parse_line(r#"{"type":"system","subtype":"hook_response","hook_event":"SessionStart","stdout":"","stderr":"delphi-gate-nonce:abc","exit_code":0,"outcome":"success"}"#);
+        assert_eq!(hook, vec![Event::HookResponse { hook_event: "SessionStart".into(), stderr: "delphi-gate-nonce:abc".into() }]);
+        let st = parse_line(r#"{"type":"control_response","response":{"subtype":"success","request_id":"delphi-mcp-1","response":{"mcpServers":[{"name":"claude.ai Docs","status":"connected","source":"claudeai","config":{"id":"mcpsrv_9","type":"claudeai-proxy"},"tools":[{"name":"search"}]}]}}}"#);
+        assert_eq!(st.len(), 2);
+        let Event::McpDetail(d) = &st[1] else { panic!("{st:?}") };
+        assert_eq!((d[0].name.as_str(), d[0].source.as_deref(), d[0].identity.get("config.id").map(String::as_str), d[0].tools.clone()), ("claude.ai Docs", Some("claudeai"), Some("mcpsrv_9"), vec!["search".to_string()]));
     }
 
     // `specs/143` §2.2 item 1: a launch with the single-call profile gets exactly the single-call arguments, whatever else its

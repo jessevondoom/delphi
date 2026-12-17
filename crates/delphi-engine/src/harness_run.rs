@@ -1429,7 +1429,15 @@ impl Engine {
                         let prog = launch.program.clone();
                         let version = tokio::task::spawn_blocking(move || crate::plan::claude_version(&prog)).await.ok().flatten();
                         let names: Vec<String> = tools_offered.iter().filter(|t| t.starts_with("mcp__claude_ai_")).cloned().collect();
-                        self.inventory.record_connectors(&ep.id, &launch.program, version, list.clone(), names);
+                        // The init lists no identity on a CLI that carries it in `mcp_status` (2.1.351: `config.id`): add what this process's own
+                        // report showed for each account connector, so the next evaluation binds the version in the mode it really supports.
+                        let mut list = list.clone();
+                        for (name, fields) in list.iter_mut() {
+                            if let Some(r) = session.reported.iter().find(|r| &r.name == name && r.source.as_deref() == Some("claudeai")) {
+                                fields.extend(r.identity.iter().map(|(k, v)| (k.clone(), v.clone())));
+                            }
+                        }
+                        self.inventory.record_connectors(&ep.id, &launch.program, version, list, names);
                     }
                 }
                 // Listed at init, no tool bypass seen: recorded in the log as a launch note, never a reason to stop (spec 092 S2d1).
@@ -5250,6 +5258,14 @@ echo "$answer" > '{answer_file}'
         assert!(out.is_ok());
         assert_eq!(events_of(&f, "connector.hook_unverified").len(), 1, "the unproven hook is recorded, and the launch objective was not sent");
         assert!(events_of(&f, "connector.hook_unverified")[0].payload["objective_sent"] == json!(false));
+        // The retry is on the same seat, with strict MCP and a plan evaluated again without the connectors; it does not escalate.
+        let retries = events_of(&f, "harness.retry");
+        assert_eq!(retries.len(), 1, "one retry");
+        let plans = events_of(&f, "span.plan");
+        assert_eq!(plans.len(), 2, "the plan is evaluated again for the retry");
+        assert!(!plans[0].payload["connector_bindings"].as_array().unwrap().is_empty(), "the first launch named the account's connector");
+        assert!(plans[1].payload["connector_bindings"].as_array().unwrap().is_empty(), "the retry names none (strict MCP)");
+        assert!(events_of(&f, "harness.started").iter().all(|e| e.payload["endpoint_id"] == json!("claude-sub")), "the same seat both times");
         assert!(!f.engine.connector_hook_unverified.lock().unwrap().is_empty());
         assert!(f.engine.claude_bindings(crate::plan::Mode::default(), Some("claude-sub")).await.is_empty(), "no connector is named while the hook is unproven");
         assert!(f.engine.connector_hook_unverified.lock().unwrap().iter().all(|k| k.starts_with("claude-sub|")), "the failure is keyed on the seat and its executable");

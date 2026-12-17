@@ -374,8 +374,8 @@ impl Binding {
 }
 
 /// The Claude CLI versions known not to expose trusted provider, account or connector-instance metadata (`system/init` and permission
-/// requests carry none; checked against 2.1.348 and 2.1.351, whose `mcp_servers` entries hold only `name`, `status` and `source`).
-pub const NO_IDENTITY_METADATA: &[&str] = &["2.1.348", "2.1.351"];
+/// requests carry none; checked against 2.1.348 only. 2.1.351 exposes `config.id` per connector through `mcp_status`, so it binds by identity).
+pub const NO_IDENTITY_METADATA: &[&str] = &["2.1.348"];
 
 /// The binding mode for a CLI version line (`2.1.351 (Claude Code)`), fixed at evaluation. A version in [`NO_IDENTITY_METADATA`] binds by
 /// exact name. Any other version is judged by what its own `system/init` showed (the seat records of this version, with the identity fields
@@ -1574,7 +1574,17 @@ mod tests {
             ..Default::default()
         };
         assert_eq!(claude_binding_mode(Some("2.1.348 (Claude Code)"), &[]), Some(BindMode::ExactName));
-        assert_eq!(claude_binding_mode(Some("2.1.351 (Claude Code)"), &[]), Some(BindMode::ExactName));
+        assert_eq!(claude_binding_mode(Some("2.1.351 (Claude Code)"), &[]), None, "2.1.351 is not known to lack identity metadata: its mcp_status carries config.id");
+        // 2.1.351: this launch's `mcp_status` shows `config.id`, so the evidence binds by identity and each call maps to the verified id.
+        let s351 = [seat("2.1.351", &[("config.id", "mcpsrv_1")])];
+        assert_eq!(claude_binding_mode(Some("2.1.351 (Claude Code)"), &s351), Some(BindMode::Identity));
+        let planned = claude_bindings_from(Some("2.1.351 (Claude Code)"), &s351);
+        assert_eq!(planned, vec![Binding::with_identity("mcp__claude_ai_Slack__slack_search", &[("config.id", "mcpsrv_1")])]);
+        let rep = |id: &str| crate::harness::ReportedServer { name: "claude.ai Slack".into(), status: "connected".into(), source: Some("claudeai".into()), identity: [("config.id".to_string(), id.to_string())].into(), tools: vec!["slack_search".into()] };
+        let ok = verify_launch(&planned, &[rep("mcpsrv_1")]);
+        assert_eq!(ok.verified.get("mcp__claude_ai_Slack__slack_search").and_then(|f| f.get("config.id")).map(String::as_str), Some("mcpsrv_1"));
+        let bad = verify_launch(&planned, &[rep("mcpsrv_2")]);
+        assert!(bad.verified.is_empty() && bad.refused.len() == 1, "a different id than the bound one is refused");
         for v in [None, Some(""), Some("garbage")] {
             assert_eq!(claude_binding_mode(v, &[]), None, "{v:?}");
         }
