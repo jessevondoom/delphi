@@ -71,11 +71,6 @@ embedded-model = ["local-embeddings"]
 name = "delphi-core"
 path = "src/bin/delphi-core.rs"
 
-# The spend reader installs its VFS before any thread exists (`specs/149` §10.12 item 4): this test's own `main` does it first.
-[[test]]
-name = "spend_reader_installed"
-harness = false
-
 [dev-dependencies]
 delphi-core = { path = "../delphi-core", features = ["test-support"] }
 delphi-docs = { path = "../delphi-docs", features = ["test-support"] }

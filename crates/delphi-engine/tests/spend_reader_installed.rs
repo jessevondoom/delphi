@@ -1,5 +1,9 @@
-//! The spend reader in a process that installs it the way the `delphi` program does: first thing in `main`, before any thread exists
-//! (`specs/149` §10.12 item 4). `harness = false`, so this `main` is the process's own and no test thread starts before the install.
+//! The spend reader in a process that installs it before any other SQLite use, as the `delphi` program does first in `main`
+//! (`specs/149` §10.12 item 4).
+//!
+//! These are ordinary libtest tests (so `cargo nextest list` and `--exact` work). Each runs its body in a fresh copy of this test binary
+//! (`current_exe`, marked by an environment variable) that runs that one test alone: there the install is the first SQLite call of the
+//! process, and no other test thread exists that could use SQLite concurrently.
 
 use delphi_engine::spend::{SpendConfig, install_reader, no_create_enforced, read_copilot_spend};
 use rusqlite::Connection;
@@ -70,19 +74,35 @@ fn other_threads_use_sqlite_unchanged_while_reads_run() {
     }
 }
 
-fn main() {
-    // SAFETY: first statement of `main`; no other thread exists yet.
-    let installed = unsafe { install_reader() };
-    assert!(installed, "the reader VFS installs on this platform");
-    // SAFETY: a second call changes nothing and returns the first outcome.
-    assert!(unsafe { install_reader() });
-    let tests: [(&str, fn()); 2] = [
-        ("reads_after_the_early_install", reads_after_the_early_install),
-        ("other_threads_use_sqlite_unchanged_while_reads_run", other_threads_use_sqlite_unchanged_while_reads_run),
-    ];
-    for (name, t) in tests {
-        t();
-        println!("test {name} ... ok");
+/// Set in the child process: install, then run the body.
+const CHILD: &str = "DELPHI_SPEND_READER_INSTALLED_CHILD";
+
+/// Run `body` in a child copy of this binary that runs only the test `name`, installing the reader first.
+fn in_child(name: &str, body: fn()) {
+    if std::env::var_os(CHILD).is_some() {
+        // SAFETY: this process runs only this one test (`--exact`, one thread), and nothing before this line used SQLite.
+        assert!(unsafe { install_reader() }, "the reader VFS installs on this platform");
+        // SAFETY: a second call changes nothing and returns the first outcome.
+        assert!(unsafe { install_reader() });
+        body();
+        return;
     }
-    println!("test result: ok. {} passed", tests.len());
+    let out = std::process::Command::new(std::env::current_exe().unwrap())
+        .args([name, "--exact", "--test-threads=1", "--nocapture"])
+        .env(CHILD, "1")
+        .output()
+        .unwrap();
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert!(out.status.success(), "child {name} failed:\n{stdout}\n{}", String::from_utf8_lossy(&out.stderr));
+    assert!(stdout.contains("1 passed"), "the child ran exactly the test {name}:\n{stdout}");
+}
+
+#[test]
+fn reads_work_after_the_install_at_process_start() {
+    in_child("reads_work_after_the_install_at_process_start", reads_after_the_early_install);
+}
+
+#[test]
+fn other_threads_use_sqlite_unchanged_while_reads_run_after_the_install() {
+    in_child("other_threads_use_sqlite_unchanged_while_reads_run_after_the_install", other_threads_use_sqlite_unchanged_while_reads_run);
 }
