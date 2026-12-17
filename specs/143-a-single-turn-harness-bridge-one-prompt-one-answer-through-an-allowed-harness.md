@@ -446,4 +446,16 @@ Panel `t_0004` (a witnessed host Panel of 2026-11-25, session `host-e11ba3fe9035
    - an explicit harness target (`claude`) together with an eligible API endpoint, under `on` and under `auto`: when `claude` is a validated reader, the turn goes to `claude` in both modes; when it is not, the turn goes to the API endpoint in both modes, and the "context used" line names why.
 8. **Builder verifies:** why the built `talk_only.rs` treats `auto` as `on` (the S5 handoff says it does), and which configuration names an explicit endpoint, and corrects the code to this amendment, unless the reason shows this amendment to be wrong. This amendment records the handoff's description, and I did not read the code.
 
+*(Item 7's fallback test replaced by spec 058 §24.16 item 1, DRAFT, 2026-12-16.)*
+
+**Draft replacement for item 7 (spec 058 §24.16, DRAFT; not approved).** Pending §24.16 approval, item 7 above stands unchanged. If §24.16 is approved and merged, the bullet of item 7 that begins "`claude` allowed, with the isolation unavailable" is replaced by:
+
+   - `claude` allowed, with the isolation or memory boundary unavailable (a binary that is not self-contained, a dumpable reader, `ptrace_scope` < 2 and no non-dumpable start, SIP off, or the init event arriving only after input):
+     - `claude` receives **no raw below-threshold input** (a byte test at its stdin) and produces no E4 findings;
+     - with an eligible keyed API endpoint, the turn goes there, and that API reader may produce its own findings;
+     - with no API endpoint, the turn runs on pointers and E4's display;
+     - a turn whose inputs are all at or above the threshold still runs on `claude` as on `main`.
+
+     With validation passing, `claude` is a validated reader.
+
 **Unchanged:** §2.1 items 1 to 6 for every other caller; the allow-list, the cost cap and the pool's cooldowns apply to the talk-only turn as to any call.

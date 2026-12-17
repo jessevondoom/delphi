@@ -1699,3 +1699,52 @@ the findings object is delivered to the triage span only; the trusted planner's 
 | E4-S12 | `trust_deps`, the lock order and modes of 17C, per-dependency versions, the `begun` record, the expiry timer, lineage for both kinds (17B) | 7 to 10 |
 
 **E4 total: 52 to 74 h** (the same as v6 within 0 to 1 h), plus 145 amendments 1 to 2 h, 106-A5 4 to 5 h, 001 follow-through 1 to 2 h. **Order (v7):** the parity gate (S2) first; E4-S7 after E3-1, E3-3, E3-6 and the protected ledger; E4-S10 after E4-S7; no raising decision ships before E4-S11 and E4-S12. Where a v7 row, AC or test differs from an earlier one, v7 governs.
+
+### 24.16 Erratum 058-A12-E3, Part 2 (DRAFT): the operator's choices on the held blocks G-2, G-4, OD-E3-5 and G-8; the E4 item 18 erratum declined (2026-12-16)
+
+**Status: draft, not approved.** Written from the operator's answers of 2026-12-16, verbatim: "1. yes sounds reasonable but will it lower quality of output? 2. keep the terminal yes. 3. yes. 4. yes. 5. keep the terminal." The answers map, in order, to G-2, G-4, OD-E3-5, G-8 and the proposed E4 item 18 erratum. This section takes effect only when the operator approves it and merges the pull request that carries it. Until then, §24.14 (E3, v5) governs unchanged. Once approved, where this section and §24.14 differ, this section wins.
+
+1. **G-2: when isolation fails, the raw text is withheld (OD-E3-2 changed to (a)).**
+   - **Replaces** E3-3 item 5, from "In each case the `claude` bridge is **not a validated reader**:" through "Nothing here widens what `main` lets that bridge do.", with:
+     - In each case the `claude` bridge is **not a validated reader**, and **no raw below-threshold text reaches it**:
+       - if a keyed API endpoint is eligible (spec 143 amendment C2), the turn goes there; it is zero-capability by construction;
+       - otherwise the turn runs on pointers, and E4's operator display shows the raw item, labelled untrusted, with "send to the orchestrator" (E4 item 9);
+       - E4 receives no findings;
+       - a turn whose inputs are all at or above the acting threshold still runs on `main`'s single-turn bridge exactly as today;
+       - the "context used" line says "reader not isolated: shown to you instead".
+   - **Quality, stated (the operator asked).**
+     - Where `claude` is a validated reader, nothing changes.
+     - On a machine where it is not (for example an npm install, or a Linux host without the memory boundary), a turn that needs below-threshold text answers from a keyed API endpoint if one exists. That quality depends on the endpoint's model.
+     - Without one, the turn answers from pointers. It is less informed about that text, and the operator reads the item in the display and can send it on.
+     - Turns at or above the threshold are unchanged.
+   - **Replaces** the OD-E3-2 row with: `| OD-E3-2 (v6) | \`claude\` bridge where E3-3's isolation or handshake cannot be had | (a) withhold below-threshold text: API endpoint if keyed, else pointers and E4's display; above-threshold turns unchanged; (b) \`main\`'s bridge, unvalidated | **(a)**, decided 2026-12-16 |`.
+   - **Spec 143 §11 item 7**: the fallback test is replaced to match (in this pull request).
+
+2. **G-4: terminal approvals stay as they are (option (b)); `tty_totp` is not adopted.**
+   - E3-6 items 3, 4, 7 and 8 stand as written. `tty_key` and `tty_line` remain the terminal evidence, and the bound one key and a typed "yes" approve from a TTY that `delphi chat` opened itself. OD-E3-1 (a) of v5 stands: where a multiplexer or relay is detected, the terminal has no evidence and the app's one-click card approves.
+   - **Accepted residual risk (the operator, 2026-12-16: "keep the terminal yes").** An agent that controls the PTY could type or read the terminal's input and output. Examples: running `delphi chat` under its own `script` or `expect` session, under a double-forked terminal emulator, or with Accessibility rights inherited from the terminal app on macOS. E3-6 item 3's checks detect some of these, but not all. So a terminal approval proves less than an `app_button` approval does. The operator accepts this to keep one key or "yes" in the terminal.
+   - **A later option:** a `tty_totp` evidence form (a code from an enrolled device, checked by the daemon against a keychain secret, bound to a printed card digest) stays open as a future amendment. It is not part of this one.
+
+3. **OD-E3-5: unverified terminal lines plan, with their origin carried and no authority (option (a)).**
+   - E3-6 item 6's first bullet stands. A line `delphi chat` reads with `tty_line` evidence is the operator's words, as under G-4 (b).
+   - **Replaces** item 6's third bullet with: a line from an unsupported client, or an `inserted`, piped or relayed line, or a terminal line without `tty_line` evidence (for example under a detected multiplexer), is **unverified operator text**, and all of the following hold:
+     1. It never enters E4's trusted planner's input set (E4 item 4): not as text, not as a summary and not as a count.
+     2. It goes to a planning span whose ceiling is below the acting threshold, tainted as untrusted under spec 145 with `origin: unverified`. E3-1's `decide()` gives that span only what any span at that ceiling holds without a card.
+     3. **Its origin travels.** Every plan, child, card, handoff, result and display row derived from it carries `origin: unverified` and the lowest tier in its lineage (E4 item 17B). Nothing derived from it becomes trusted except by the operator's verified action (`app_button`, `app_composer`, terminal evidence under item 2, or "send to the orchestrator" in the app).
+     4. It never answers, raises, matches a standing entry, or counts as an approval.
+   - **Adds** to item 8: an unverified line's plan, its child and the child's result all carry `origin: unverified`, and none of them reaches the trusted planner's input record. A `tty_line` line from the chat's own TTY does reach it.
+
+4. **G-8: authenticated approval and an atomic publish (spec 126 §15 rule 8; OD-E3-3 changed to v6).** Rule 8's **Authority** bullet, its **exact transition** bullet and AC-A2-10 are replaced in spec 126 by this pull request.
+   - A spec approval comes from the app's spec-approval card, or from the terminal challenge of E4 item 18.
+   - `M` is installed by `git push --force-with-lease=refs/heads/<base>:<base_sha>`, or by a merge queue whose required check runs on the `merge_group` commit.
+   - With neither available, the program refuses to merge a spec approval and installs nothing. It never falls back to `gh pr merge`.
+   - **Friction:** no new step for ordinary merges. On a repository that blocks direct pushes and has no merge queue, spec approvals are refused until one of the two is enabled.
+
+5. **E4 item 18 erratum: declined (the operator, 2026-12-16: "keep the terminal").** E4 item 18 stays as approved.
+
+**Slices (estimate):**
+- E3-S2 gains 1 to 2 h for item 3's origin propagation (5 to 7 h becomes 6 to 9 h).
+- E3-S4 gains about 1 h for item 1's withholding and its tests.
+- 126 A2-S4 gains 3 to 5 h for the token and the atomic install.
+
+**Unchanged:** E3-1 to E3-5 except E3-3 item 5; E3-6 except item 6's third bullet and the added item 8 test; §24.15 (E4), including item 18.

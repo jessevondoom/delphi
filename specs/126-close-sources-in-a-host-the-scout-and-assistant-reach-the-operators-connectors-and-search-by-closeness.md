@@ -293,6 +293,28 @@ The audit found the scout's defect (O-1) in more roles: a read-only worker's `to
    - **The exact transition.** For an amendment, the merge succeeds only when the spec's base bytes equal the reviewed `base_sha256`, the staged proposal equals `proposal_sha256`, and **the merge result's actual change to the spec equals `diff_sha256`**. This is checked on the result the merge would produce, not only on the head. One entry per amendment.
    - **Standing entries** (spec 058 E4 item 7) are verified against the daemon-stored decision tokens of E4 item 18, never against the file's text.
    - The builder verifies how `delphi merge` records words, and corrects this rule to fit.
+   - **Draft replacement for rule 8's Authority bullet, its exact-transition bullet and AC-A2-10 (spec 058 §24.16 item 4, DRAFT; not approved).** Pending §24.16 approval, the Authority bullet, the exact-transition bullet and AC-A2-10 as written stand unchanged. If §24.16 is approved and merged, they are replaced by the following.
+     - **Authority is an authenticated operator action bound to the exact transition.** An approval entry is made only from one of these:
+       - the app's **spec-approval card**, answered by `app_button`, or by words in the composer with `app_composer` evidence while that card is shown (spec 058 amendment A12-E3 item E3-6, #1260). The card shows the spec path, the rendered diff, `base_sha256`, `proposal_sha256` and `diff_sha256`;
+       - the terminal challenge of spec 058 §24.15 item 18, with the same card printed.
+
+       The resulting token binds the operator, the workspace, the spec path, the three hashes, the pull request, the head and a nonce, and is consumed once. `delphi merge` writes the entry into the daemon's own store only when such a token is presented. **`--operator-said` is never authority for a spec approval** (spec 094 §3: self-attested). The quoted words are kept in the entry as audit text only. A pull request that changes `approvals/**` itself is refused. A ledger line in the candidate tree is never authority. *(OD-E3-3 v6; spec 058 §24.16 item 4, DRAFT.)*
+     - Merges that approve no spec keep spec 094's attestations unchanged.
+     - **The exact transition, installed by an atomic compare.**
+       1. The merge program fixes `base_sha` and `head_sha`, builds the merge commit `M` locally with parents `(base_sha, head_sha)`, and checks `base_sha256`, `proposal_sha256` and `diff_sha256` against `M`'s tree.
+       2. It installs exactly `M` by a ref update that the server performs as a compare-and-swap on the expected base: `git push --force-with-lease=refs/heads/<base>:<base_sha> origin M:refs/heads/<base>`. The push is a fast-forward by construction, and the server refuses it unless the ref still equals `base_sha`. `head_sha` is fixed by being `M`'s parent.
+       3. Where the forge offers a merge queue whose required check runs this verification on the exact `merge_group` commit that the queue installs, that path is accepted too.
+       4. **If neither is available** (for example, branch protection forbids the operator's direct push and there is no queue), the program **refuses** to merge a spec approval, names the setting, and installs nothing. It never falls back to `gh pr merge`.
+
+       After the install, the program reads the ref back. The entry becomes `committed` only when the ref equals `M`. If the compare fails, or the head or base moves, the entry is marked `void`, and a retry starts from step 1 with a new token. A void entry is never reused.
+     - **AC-A2-10 (draft replacement):** the merge is refused, and nothing is published, when any of the following holds:
+       - the result differs from any of the three hashes;
+       - the base moves between the check and the install (the compare is refused on the server and nothing is installed);
+       - the head moves;
+       - no protected publish is available (refused, nothing installed);
+       - the token is missing, used before, or bound to another transition.
+
+       `--operator-said` alone writes no approval entry. A void entry cannot be presented again. After a moved base, the program checks the transition again and needs a new token. Two amendments to one spec need two entries and two tokens.
 9. **Provenance is persisted before publication, and missing means untrusted everywhere.**
    - Before the tool publishes a file, it writes and flushes a daemon-owned record `(path, sha256, tier = external_untrusted, capability and invocation, time)` to the daemon's storage (spec 058 §24.8 P1-2(a)). Only then does it create the file. A crash between the two leaves a record with no file, which is harmless.
    - A file under a governed path **with no record, or whose bytes do not match its record, is treated as `external_untrusted` everywhere**: in retrieval, in indexing, and in `delphi specs compile` and every other compilation, which label it untrusted and never promote it. A file's record is lifted only by the operator's ratification (the ledger of rule 8 for a spec).
