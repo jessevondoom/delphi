@@ -50,7 +50,7 @@ Sources: `ecosystem/README.md`, `crates/delphi-engine/src/mcp_hosts.rs`, `docs/r
 
 ## 3. Proposed slices
 
-> **Amended by 062 §3.3.1 (062-A2, approved 2026-12-16).** The Copilot probe it asks for (roots, `${PWD}`) is recorded in §4.
+> **Amended by 062 §3.3.1 (062-A2, approved 2026-12-16).** Section 4 records the documentation check for MCP `roots` and `${PWD}` substitution. The live Copilot probe (062 test 16) is pending; the documentation check alone does not establish runtime behavior.
 
 | Slice | Content |
 | :-- | :-- |

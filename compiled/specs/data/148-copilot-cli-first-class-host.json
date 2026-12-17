@@ -72,7 +72,7 @@
   "schema_version": 1,
   "source": {
     "path": "specs/148-copilot-cli-first-class-host.md",
-    "sha256": "8450231d4973cf7f299f7211f8d71179883bbb3f5d928782420ee8b6725302c6"
+    "sha256": "d271f2021e26436bc0acf7c83a770b2898e9b3c70f7957e3bc0ccd3b85ee3324"
   },
   "source_status_at_hash": {
     "line": {
@@ -85,7 +85,7 @@
       },
       "text": "status: approved"
     },
-    "sha256": "8450231d4973cf7f299f7211f8d71179883bbb3f5d928782420ee8b6725302c6",
+    "sha256": "d271f2021e26436bc0acf7c83a770b2898e9b3c70f7957e3bc0ccd3b85ee3324",
     "word": "approved"
   },
   "spec": {

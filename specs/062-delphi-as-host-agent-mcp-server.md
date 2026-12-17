@@ -500,6 +500,8 @@ D1, D2 and D4 rest on the operator's own words of 2026-12-16. No `approved_by` i
 
 This amendment details Rule 1 source 6 of §3.3.1 (the client's MCP `roots`) for S13a part 2. It takes effect only when the operator approves it. No `approved_by` is written.
 
+Before enabling a roots-derived project on any daemon-backed method, implement the Rule 2 and Rule 3a checks needed for that method. The daemon validates the session instance and recorded immutable launch folder, re-runs `admit`, and requires the result to match the request's captured binding before project data is read or work is started. A mismatch returns `scope_changed`; the daemon never substitutes another project by resolving `Caller.cwd`. A roots-derived call must not fall through to the legacy cwd-only daemon path. Local and daemon-backed work use the same per-call binding, including the folder and link selected for it. Keep non-roots launches unchanged. Test a registry change between local admission and daemon dispatch, and assert that no data is returned and no work is started in the replacement project.
+
 **R-1. When roots are asked.** The server sends `roots/list` only if all of the following hold:
 
 - the client declared `capabilities.roots`;
@@ -507,36 +509,23 @@ This amendment details Rule 1 source 6 of §3.3.1 (the client's MCP `roots`) for
 - the launch folder gave no project;
 - the launch folder is not held. If it is held, every root would be refused `launch_held` anyway, so the server sends none.
 
-**R-2. When it is sent.** The server sends the request at once after `notifications/initialized`, not at the first tool call. The 2 s clock starts when the request is sent. A call that needs no project never waits.
+**R-2. When it is sent.** Send the initial request immediately after `notifications/initialized` if R-1 holds. Start a monotonic 2 s deadline when the complete request is written. A project-needing call eligible for roots may wait only until that deadline; a refresh never extends a call's existing deadline. Calls that need no project never wait.
 
-**R-3. A late answer.** An answer that arrives after 2 s applies at the next tool-call boundary. It never applies to a call that has already returned. Only one `roots/list` request is outstanding at a time. If a `notifications/roots/list_changed` arrives while one is outstanding, the server sends one more request after the answer arrives.
+**R-3. Late replies and refreshes.** Keep at most one current request per connection. A current, unsuperseded reply received after the deadline may supply roots only to calls beginning after its acceptance; it never changes the binding of a call that already started. A `notifications/roots/list_changed` supersedes the older snapshot and request. If the older request is still within its 2 s window, coalesce notifications into one refresh and send it when the older request completes or its deadline expires, whichever comes first. If that window has expired, send the refresh immediately. Ignore replies to superseded or completed ids. Recheck R-1 before sending the refresh and higher-priority sources and admission before applying the reply at a tool-call boundary.
 
-**R-4. No usable answer.** No answer, an error reply and a malformed reply all count as "no roots". The roots source then shows reason `skipped`, and the session gets the home layer with a diagnostic. No new reason code is added.
+**R-4. No usable answer.** At the deadline, or on an error, malformed or oversized reply, resolve with no usable roots and report the existing code `skipped` if roots were needed. Ambiguity retains `ambiguous`. Only a still-current reply may update future calls under R-3. Test silence followed by a change notification, an obsolete reply arriving after a refresh, and an unsuperseded late reply.
 
-**R-5. Ids and the read loop.**
+**R-5. Ids and the read loop.** Use connection-local server request ids of the form `"delphi-roots-<n>"`, never reused on that connection. A JSON-RPC response, not a request or notification, is eligible for the roots handler only if its id exactly matches the current outstanding id. Accept at most one terminal response for that id. For an unmatched response, log only a fixed message; do not print the id or payload. Keep reading stdin and preserve 104 §4 dispatch, worker limits, cancellation and completion-order replies. A roots wait does not occupy a worker slot, block the reader, or delay dispatch of a request that does not need roots. Cancellation removes a waiting call without a reply; it does not cancel discovery for other calls. Test a roots-waiting call followed by `tools/list`, a home-only call and cancellation.
 
-- The server's request ids are strings of the form `"delphi-roots-<n>"`.
-- A response carrying an id the server issued goes to the roots handler. Any other response is ignored, with a note on stderr.
-- The server never drops a client message, and it dispatches requests in the order they arrive.
-- The server keeps reading stdin while a call waits.
+**R-6. Limits and root inputs.** Enforce the existing 64 KiB stdio frame cap before JSON decoding and treat a reply with more than 256 roots as unusable. Refuse an individual URI over 4,096 bytes. Accept only local `file` URIs with empty or `localhost` authority, no userinfo, port, query or fragment, and a single strict conversion to an absolute local filesystem path. Reject malformed or ambiguous encodings. Do not fetch, resolve a network authority, or use the root `name` as a path or scope hint. Only the host's session-folder list on the MCP control channel supplies roots; tool arguments, resource content and model-provided text cannot supply them. Apply Rule 2 admission to each candidate. Multiple roots for the same project are not ambiguous; multiple distinct admitted projects are.
 
-**R-6. Limits.**
+**R-7. Switching on `list_changed`.** Until S13a part 5 lands, roots may establish the first project in a session or restore that same project from home; they may not select a different project after a project has been bound, even through an intervening home-only state. Record that first project for the life of the session; timeout, ambiguity, removal and revocation do not clear it. A superseded or no-longer-admitted roots binding is not used by a new call. When roots cannot select the original project and no higher-priority source wins, use the home layer. This rule does not override higher-priority sources or change an in-flight call's binding. Test A→home→B (remains home), A→home→A (restores A if admitted), and revocation while bound to A. Defer only the positive A→B switch test to part 5.
 
-- A root URI longer than 4,096 bytes is refused for that root only.
-- A reply with more than 256 roots is treated as no answer (R-4).
-- Each root is checked by `admit`. If two or more different admitted projects result, the result is `ambiguous`. The same project named twice is not ambiguous.
-
-**R-7. Switching on `list_changed`.** Until S13a part 5 lands, `notifications/roots/list_changed` may only move a session out of the home layer. It never moves a session from project A to project B. Test 7 moves to part 5.
-
-**R-8. The `session_brief` line.** `session_brief` shows one line built from the resolution record: `project source: <source> (shadowed: <source> <code>, …)`.
-
-- The line never shows a path.
-- It shows no project name when the project is private or foreign.
-- The generation and pointer fields join the line in parts 3 to 5 and in S13b.
+**R-8. The `session_brief` line.** Render `project source: <source> (shadowed: <source> <code>, …)` using only the fixed source labels and reason codes from the captured resolution record. Roots-related diagnostics, errors and stderr use fixed text and codes only; never echo a URI, root name, filesystem path, project identifier or name, response id, or parser or filesystem error text. Keep generation and pointer fields deferred. Test with sentinel strings in root names, URIs and invalid replies, and assert none appears on stdout or stderr.
 
 **R-9. Copilot `.mcp.json`: no change in part 2.** No documentation shows `${PWD}` substitution. A literal `${PWD}` would be a refused named source, which blocks both the launch folder and roots: a capability loss. If the live check (test 16) shows that Copilot sends no roots, the pointer is the fix, per the host table.
 
-**Part 2 tests:** 1 (roots part), 2, 3, 5, 6, 15 (roots part) and 28 (roots part). Test 7 moves to part 5. Test 16 stays manual.
+**Part 2 tests:** 1 (roots part), 2, 3, 5, 6, 15 (roots part) and 28 (roots part). Only the positive A→B switch part of test 7 moves to part 5 (R-7). Test 16 stays manual.
 
 **Simpler alternative considered:** drop the 2 s wait and always serve the home layer until roots answer. Rejected: the first call would fail where it could succeed.
 

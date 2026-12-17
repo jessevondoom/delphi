@@ -72,7 +72,7 @@
   "schema_version": 1,
   "source": {
     "path": "specs/064-knowledge-retrieval-for-agents-and-mcp.md",
-    "sha256": "1f28ba28853593128ac24e608537ea5ffdc968aa14f928d013d843f57e4c6fe2"
+    "sha256": "1d0b0e60d694ef823fa745366c15282e548d766b23bff3dc49da09aac64456a1"
   },
   "source_status_at_hash": {
     "line": {
@@ -85,7 +85,7 @@
       },
       "text": "status: approved   # approved by the operator on 2026-11-01: \"draft the specs — they're approved as discussed — and begin building\""
     },
-    "sha256": "1f28ba28853593128ac24e608537ea5ffdc968aa14f928d013d843f57e4c6fe2",
+    "sha256": "1d0b0e60d694ef823fa745366c15282e548d766b23bff3dc49da09aac64456a1",
     "word": "approved"
   },
   "spec": {
