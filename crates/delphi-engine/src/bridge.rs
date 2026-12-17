@@ -64,6 +64,18 @@ pub struct HookAsk {
     pub reply: oneshot::Sender<(bool, String)>,
 }
 
+/// A connector call that passed the fail-closed gate and now waits, in the carrier's `PreToolUse` hook, for the span's own policy (the
+/// `connector_reads` taint update and the `harness_connector` decision). The hook is held open until the loop replies.
+#[derive(Debug)]
+pub struct ConnectorAsk {
+    pub tool: String,
+    pub input: Value,
+    pub tool_use_id: Option<String>,
+    pub identity: std::collections::BTreeMap<String, String>,
+    /// `(allowed, reason shown to the model when it is not)`
+    pub reply: oneshot::Sender<(bool, String)>,
+}
+
 /// The CLI's own tools a Builder's gate hands to the span's loop instead of denying. Its shell is not among them: the CLI
 /// cannot ask anyone to approve a command when it runs headless, so a Builder runs commands through Delphi's own
 /// `run_command` tool (sandboxed, classified, approved by the operator), and the gate says so when the shell is tried.
@@ -495,12 +507,21 @@ pub struct ConnectorGate {
     pub pinged: Arc<std::sync::atomic::AtomicBool>,
     /// `(tool, allowed, reason)` for each call the hook asked about, for the span's log.
     pub verdicts: std::sync::Mutex<Vec<(String, bool, String)>>,
+    /// Where a call that passed the gate is put to the span's policy, in the hook (set by the launcher; none: the permission path decides).
+    pub ask: std::sync::Mutex<Option<mpsc::Sender<ConnectorAsk>>>,
+    /// What the hook's policy decided, by tool-use id, so the permission path does not decide the same call twice.
+    pub decided: std::sync::Mutex<std::collections::HashMap<String, (bool, String)>>,
 }
 
 impl ConnectorGate {
     pub fn new(bindings: Vec<crate::plan::Binding>, servers: ReportedServers) -> ConnectorGate {
         let nonce = random_hex(16).unwrap_or_else(|_| format!("{:x}", std::process::id()));
-        ConnectorGate { bindings, servers, nonce, pinged: Default::default(), verdicts: Default::default() }
+        ConnectorGate { bindings, servers, nonce, pinged: Default::default(), verdicts: Default::default(), ask: Default::default(), decided: Default::default() }
+    }
+
+    /// The decision the hook recorded for this tool-use id, taken once.
+    pub fn take_decided(&self, tool_use_id: &str) -> Option<(bool, String)> {
+        self.decided.lock().unwrap().remove(tool_use_id)
     }
 
     /// Does this tool name fall under the gate: any MCP call that is not Delphi's own (by exact prefix, so a lookalike is not), and the
@@ -661,7 +682,22 @@ async fn handle(shared: &Shared, req: &Value) -> Option<Value> {
                 (Some(g), _) => {
                     let presented: std::collections::BTreeMap<String, String> = req["params"]["identity"].as_object().map(|o| o.iter().filter_map(|(k, v)| Some((k.clone(), v.as_str()?.to_string()))).collect()).unwrap_or_default();
                     match g.verdict(tool, &presented) {
-                        Ok(()) => (true, String::new()),
+                        Ok(()) => {
+                            // Delphi's per-call policy runs here, before the call, whether or not the CLI ever asks for permission.
+                            let tx = g.ask.lock().unwrap().clone();
+                            match tx {
+                                None => (true, String::new()),
+                                Some(tx) => {
+                                    let (reply, answer) = oneshot::channel();
+                                    let ask = ConnectorAsk { tool: tool.to_string(), input: req["params"]["input"].clone(), tool_use_id: req["params"]["tool_use_id"].as_str().map(String::from), identity: presented, reply };
+                                    if tx.send(ask).await.is_err() {
+                                        (false, "the span's policy is no longer running".to_string())
+                                    } else {
+                                        answer.await.unwrap_or((false, "the span's policy did not answer".to_string()))
+                                    }
+                                }
+                            }
+                        }
                         Err(why) => (false, why),
                     }
                 }
@@ -844,7 +880,7 @@ fn run_claude_hook_io<R: Read + Send + 'static>(stdin: R, socket: Option<String>
             let mut stream = std::os::unix::net::UnixStream::connect(&socket).map_err(|_| "the gate could not be reached".to_string())?;
             let _ = stream.set_read_timeout(Some(wait));
             let _ = stream.set_write_timeout(Some(wait));
-            let request = if ping { json!({"jsonrpc": "2.0", "id": 1, "method": "delphi/hook-ping", "params": {"nonce": nonce}}) } else { json!({"jsonrpc": "2.0", "id": 1, "method": "delphi/connector-gate", "params": {"tool": call["tool_name"], "identity": call.get("connector_identity").or_else(|| call.get("identity")).cloned().unwrap_or(Value::Null)}}) };
+            let request = if ping { json!({"jsonrpc": "2.0", "id": 1, "method": "delphi/hook-ping", "params": {"nonce": nonce}}) } else { json!({"jsonrpc": "2.0", "id": 1, "method": "delphi/connector-gate", "params": {"tool": call["tool_name"], "tool_use_id": call.get("tool_use_id").cloned().unwrap_or(Value::Null), "input": call.get("tool_input").cloned().unwrap_or(Value::Null), "identity": call.get("connector_identity").or_else(|| call.get("identity")).cloned().unwrap_or(Value::Null)}}) };
             stream.write_all(format!("{}\n{}\n", json!({"token": token}), request).as_bytes()).map_err(|_| "the gate could not be reached".to_string())?;
             let mut line = String::new();
             std::io::BufRead::read_line(&mut std::io::BufReader::new(&stream), &mut line).map_err(|_| "the gate did not answer".to_string())?;
@@ -1464,6 +1500,51 @@ mod tests {
         assert_eq!(says(json!({"account": 7})).await, "deny", "a non-string value is unverifiable");
         b.set_connector_gate(Arc::new(ConnectorGate::new(bind(), Default::default())));
         assert_eq!(says(json!({"account": "a1"})).await, "deny", "nothing verified at launch: refuse");
+    }
+
+    /// Round 14 (item 4): a matched connector call reaches the span's policy in the PreToolUse hook (no permission request involved),
+    /// its decision is returned from there, kept by tool-use id so the permission path does not ask twice, and a stopped policy refuses.
+    #[tokio::test]
+    async fn spec_058_e3_s1_round14_the_hook_puts_a_matched_call_to_the_span_policy_and_records_the_decision() {
+        let (b, _rx) = Bridge::start(defs(), "x".into(), Path::new("/x/delphi")).await.unwrap();
+        let tool = "mcp__claude_ai_Docs__search";
+        let g = gate_of(&[tool]);
+        let (tx, mut policy) = mpsc::channel::<ConnectorAsk>(4);
+        *g.ask.lock().unwrap() = Some(tx);
+        b.set_connector_gate(g.clone());
+        let g2 = g.clone();
+        let answers = tokio::spawn(async move {
+            let mut seen = vec![];
+            while let Some(a) = policy.recv().await {
+                let allow = a.input["q"] == "ok";
+                if let Some(id) = &a.tool_use_id {
+                    g2.decided.lock().unwrap().insert(id.clone(), (allow, "no".into()));
+                }
+                seen.push((a.tool.clone(), a.tool_use_id.clone()));
+                let _ = a.reply.send((allow, if allow { String::new() } else { "no".into() }));
+                if seen.len() == 2 {
+                    break;
+                }
+            }
+            seen
+        });
+        let say = |input: Value, id: &str| {
+            let (b, id) = (&b, id.to_string());
+            async move {
+                let (mut r, mut w) = client(b, b.token()).await;
+                let v = ask(&mut r, &mut w, json!({"jsonrpc": "2.0", "id": 1, "method": "delphi/connector-gate", "params": {"tool": tool, "tool_use_id": id, "input": input}})).await;
+                (v["result"]["decision"].as_str().unwrap_or("none").to_string(), v["result"]["reason"].as_str().unwrap_or("").to_string())
+            }
+        };
+        assert_eq!(say(json!({"q": "ok"}), "toolu_1").await.0, "allow");
+        let (d, why) = say(json!({"q": "bad"}), "toolu_2").await;
+        assert_eq!((d.as_str(), why.as_str()), ("deny", "no"), "the policy's refusal is the hook's");
+        assert_eq!(answers.await.unwrap(), vec![(tool.to_string(), Some("toolu_1".to_string())), (tool.to_string(), Some("toolu_2".to_string()))]);
+        assert_eq!(g.take_decided("toolu_1"), Some((true, "no".into())), "kept by tool-use id");
+        assert_eq!(g.take_decided("toolu_1"), None, "taken once");
+        // A call the gate refuses never reaches the policy; a policy that is gone refuses.
+        assert_eq!(gate_says(&b, "mcp__claude_ai_Docs__delete").await, "deny");
+        assert_eq!(say(json!({"q": "ok"}), "toolu_3").await.0, "deny", "the span's policy is no longer running");
     }
 
     #[tokio::test]

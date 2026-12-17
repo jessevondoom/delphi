@@ -821,21 +821,30 @@ impl Engine {
         // E3-1 item 6: the Claude account connectors, by exact tool name from the verified account inventory, bound at evaluation.
         // The seat is the one this span is being tried on, or the one its route resolves to now: evidence is never pooled across seats.
         let seat = sc.connector_seat.lock().unwrap().clone().or_else(|| self.route_harness(sc).map(|e| e.id));
-        want.bindings = match &seat {
-            Some(s) if !strict => Box::pin(self.claude_bindings(want.mode, Some(s))).await,
-            _ => vec![],
-        };
+        want.bindings = Vec::new();
+        let mut exe_found = None;
+        if let (Some(s), false) = (&seat, strict) {
+            let (b, x) = Box::pin(self.claude_bindings_exe(want.mode, Some(s))).await;
+            want.bindings = b;
+            exe_found = x;
+        }
         // §24.17 item 1: the bindings rest on the executable the host selected (`settings.harness_program`: never project, objective or child
-        // input), identified by canonical path, content hash, reported version and table row, and bound into the plan hash. A binding whose
-        // executable cannot be identified is ineligible: none is offered.
+        // input), resolved once by the evaluation (canonical path, device and inode, hash, reported version, table row) and bound into the
+        // plan hash. A binding whose executable cannot be identified is ineligible: none is offered.
         if !want.bindings.is_empty() {
-            let program = self.settings.harness_program.clone();
-            let x = tokio::task::spawn_blocking(move || crate::plan::exe_identity(&program)).await.ok().flatten();
+            let x = exe_found;
             // The version that bound the connectors is the version of the file hashed here, and exact-name mode needs a table row for it
-            // (§24.17 item 2); identity mode on an unlisted version keeps the bindings it verified, with no row.
+            // (§24.17 item 2); identity mode on an unlisted version keeps the bindings it verified, with no row. The pin policy is the
+            // recorded row's: a row that requires a pin never keeps a binding without a valid one.
             let mode = x.as_ref().and_then(|x| crate::plan::claude_binding_mode(Some(&x.version)));
             match x {
-                Some(x) if want.bindings.iter().all(|b| Some(b.mode) == mode && (b.mode != crate::plan::BindMode::ExactName || !x.row.is_empty())) => want.exe = Some(x),
+                Some(x)
+                    if want.bindings.iter().all(|b| {
+                        Some(b.mode) == mode && (b.mode != crate::plan::BindMode::ExactName || !x.row.is_empty()) && (!x.pin_required() || b.identity.get("config.id").is_some_and(|v| crate::plan::pin_ok(v)))
+                    }) =>
+                {
+                    want.exe = Some(x)
+                }
                 _ => want.bindings.clear(),
             }
         }
@@ -849,26 +858,37 @@ impl Engine {
     /// account's connectors in, and the span is one that acts) intersected with the account's verified inventory (the `mcp__claude_ai_`
     /// tools a Claude seat last reported). The binding mode is fixed here from the CLI version known now: a version known not to expose
     /// trusted account or instance metadata binds by exact name; any other version has no binding, so no connector is named.
+    #[cfg(test)]
     pub(crate) async fn claude_bindings(&self, mode: crate::plan::Mode, seat: Option<&str>) -> Vec<crate::plan::Binding> {
+        Box::pin(self.claude_bindings_exe(mode, seat)).await.0
+    }
+
+    /// [`Engine::claude_bindings`] with the one executable identity the evaluation resolved (§24.17 item 1): canonical path, device and
+    /// inode, hash and version, read once. Discovery, the binding and its pin policy all use that exact release's row, and the plan records
+    /// it. `None` when no connector is bound, or the executable cannot be identified.
+    pub(crate) async fn claude_bindings_exe(&self, mode: crate::plan::Mode, seat: Option<&str>) -> (Vec<crate::plan::Binding>, Option<crate::plan::ExeIdentity>) {
         if mode.readonly || mode.toolless || mode.forge || mode.granted || mode.builder {
-            return vec![];
+            return (vec![], None);
         }
         let profile = self.cfg.get().harness.get("claude").cloned().unwrap_or_default();
         if !profile.claudeai_connectors {
-            return vec![];
+            return (vec![], None);
         }
         // Connectors are Claude's: a seat whose harness is another carrier is never given them (and never probed).
         if seat.is_some_and(|s| self.cfg.get().endpoint(s).is_some_and(|ep| ep.harness.as_deref() != Some("claude"))) {
-            return vec![];
+            return (vec![], None);
         }
-        let program = self.settings.harness_program.clone();
-        let exe = program.clone();
-        let version = tokio::task::spawn_blocking(move || crate::plan::claude_version(&program)).await.ok().flatten();
+        // The executable is resolved once for this evaluation. The evidence is keyed by the host's configured program string; what is
+        // identified, discovered through and bound is the resolved file.
+        let exe = self.settings.harness_program.clone();
+        let prog = exe.clone();
+        let ident = tokio::task::spawn_blocking(move || crate::plan::exe_identity(&prog)).await.ok().flatten();
+        let version = ident.as_ref().map(|x| x.version.clone());
         // A seat whose CLI did not prove this launch's gate gets no connector from its executable until the daemon restarts: keyed on the
         // seat and the executable, so another seat or executable is not affected.
         if let Some(seat) = seat {
             if self.connector_hook_unverified.lock().unwrap().contains(&crate::plan::seat_key(seat, &exe)) {
-                return vec![];
+                return (vec![], None);
             }
         }
         // Stored evidence only plans which connectors to offer: this executable's, at this version, from this seat. Never pooled.
@@ -939,7 +959,8 @@ impl Engine {
                             None => crate::harness::cli_env_with(&profile.env_allow),
                         };
                         let dir = std::env::temp_dir();
-                        if let Some(servers) = crate::harness::discover_connectors(&exe, env, &dir, self.settings.connector_settle).await {
+                        let spawn_path = ident.as_ref().map(|x| x.path.clone()).unwrap_or_else(|| exe.clone());
+                        if let Some(servers) = crate::harness::discover_connectors(&spawn_path, env, &dir, self.settings.connector_settle).await {
                             // Only usable evidence is cached: every connected account server carries a usable pin (2.1.351: a nonempty nested
                             // `config.id`) and none is listed twice. Otherwise the mark stays as a backoff and a later evaluation retries.
                             guard.ok = self.inventory.pin_discovered(seat, &exe, Some(v.to_string()), &servers, false);
@@ -949,7 +970,7 @@ impl Engine {
                 }
             }
         }
-        crate::plan::claude_bindings_from(version.as_deref(), &evidence)
+        (crate::plan::claude_bindings_from(version.as_deref(), &evidence), ident)
     }
 
     /// The plan of a child about to start, built exactly as its own start builds it: a context made from the handoff, the role's manifest
@@ -1897,13 +1918,32 @@ impl Engine {
                         sc.json_retry = f.retry_note.clone();
                         // A gate that could not be verified retries on the same seat with strict MCP and a plan evaluated again without the
                         // connectors (the seat's key is recorded); it never moves to another seat.
+                        let mut strict_ok = true;
                         if gate_retry {
                             // The strict plan is built here, not left to `run_harness`: a launch-pin refusal marks nothing, so a plan
                             // evaluated the ordinary way would bind the same connectors and fail the same check.
                             sc.plan = Box::pin(self.span_plan_with(&sc, true)).await.ok();
+                            // E3-1 item 5 (round 6, item 3): the strict plan is a different plan with its own hash, and it is decided on its own.
+                            // No card: it launches. A card: the normal card for that hash is raised and nothing starts unapproved.
+                            strict_ok = match sc.plan.clone() {
+                                None => false,
+                                Some(p) => match crate::plan::strict_retry_decision(&p) {
+                                    crate::plan::StrictRetry::Launch => true,
+                                    crate::plan::StrictRetry::Refuse => false,
+                                    // A task's root has no launch card (nothing dispatched it); a dispatched child's card named the first plan's hash.
+                                    crate::plan::StrictRetry::NeedsCard if sc.depth == 0 => true,
+                                    crate::plan::StrictRetry::NeedsCard => {
+                                        let payload = json!({"tool": "dispatch_agent", "role": sc.role, "plan_hash": p.hash(), "grant_set_hash": p.grant_set_hash(), "start_tier": p.start_tier().as_str(), "strict_retry": true});
+                                        let summary = format!("the same-seat retry of `{}` runs a fresh plan (strict MCP) that needs its own launch card", sc.role);
+                                        self.ask(&sc, ApprovalTier::Red, "dispatch_agent", "dispatch_agent", &summary, &payload).await?.is_none()
+                                    }
+                                },
+                            };
                         }
                         sc.half_budget = cut;
-                        first = self.run_harness(&mut sc, &ipr, &hep).await?;
+                        if strict_ok {
+                            first = self.run_harness(&mut sc, &ipr, &hep).await?;
+                        }
                     }
                 }
                 // A run that produced no event at all (no output, no tool, no token) is tried once more on any CLI, and after a second

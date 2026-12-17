@@ -395,19 +395,46 @@ pub fn pin_ok(v: &str) -> bool {
     !v.is_empty() && v.len() <= 128 && v.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.' | ':'))
 }
 
-/// The Claude executable one plan was evaluated against (§24.17 item 1): its canonical path, content hash, the version it reported and the
-/// table row that version matched. It is in the plan hash; the launch rechecks the path and hash of the executable it starts.
+/// What `stat`/`fstat` says of one file: device, inode, size and modification time. Two reads of the same executable must agree on all
+/// of them (§24.17 item 1), so a file replaced by another (even with the same bytes) is not the one the plan was evaluated against.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub struct FileId {
+    pub dev: u64,
+    pub ino: u64,
+    pub size: u64,
+    pub mtime_ns: i128,
+}
+
+fn file_id_of(m: &std::fs::Metadata) -> FileId {
+    use std::os::unix::fs::MetadataExt;
+    FileId { dev: m.dev(), ino: m.ino(), size: m.size(), mtime_ns: i128::from(m.mtime()) * 1_000_000_000 + i128::from(m.mtime_nsec()) }
+}
+
+/// `stat` of a path now.
+pub fn stat_file(path: &str) -> Option<FileId> {
+    std::fs::metadata(path).ok().map(|m| file_id_of(&m))
+}
+
+/// The Claude executable one plan was evaluated against (§24.17 item 1): its canonical path, device and inode, content hash, the version
+/// it reported and the table row that version matched. Path, hash, version and row are in the plan hash; the launch rechecks the file.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ExeIdentity {
     pub path: String,
     pub sha256: String,
     pub version: String,
     pub row: String,
+    /// `fstat` of the file the hash was read from.
+    pub file: FileId,
 }
 
 impl ExeIdentity {
     pub fn canonical(&self) -> Value {
         json!({"path": self.path, "sha256": self.sha256, "version": self.version, "row": self.row})
+    }
+
+    /// Whether this release's table row requires a nonempty `config.id` launch pin on every binding. Read from the row recorded here.
+    pub fn pin_required(&self) -> bool {
+        PIN_REQUIRED.contains(&self.row.as_str())
     }
 }
 
@@ -421,9 +448,13 @@ fn resolve_exe(program: &str) -> Option<std::path::PathBuf> {
     std::fs::canonicalize(candidate).ok()
 }
 
-fn hash_file(path: &std::path::Path) -> Option<String> {
+/// Open the canonical path, hash the bytes read from that descriptor, and `fstat` it before and after the read: a file that changed while
+/// it was read yields nothing. The ctime is returned for the memo key only.
+fn open_hash(path: &std::path::Path) -> Option<(String, FileId, i128)> {
     use std::io::Read;
+    use std::os::unix::fs::MetadataExt;
     let mut f = std::fs::File::open(path).ok()?;
+    let m = f.metadata().ok()?;
     let (mut h, mut buf) = (Sha256::new(), vec![0u8; 1 << 16]);
     loop {
         let n = f.read(&mut buf).ok()?;
@@ -432,54 +463,90 @@ fn hash_file(path: &std::path::Path) -> Option<String> {
         }
         h.update(&buf[..n]);
     }
-    Some(hex(&h.finalize()))
+    let after = f.metadata().ok()?;
+    let ctime = |m: &std::fs::Metadata| i128::from(m.ctime()) * 1_000_000_000 + i128::from(m.ctime_nsec());
+    if file_id_of(&m) != file_id_of(&after) || ctime(&m) != ctime(&after) {
+        return None;
+    }
+    Some((hex(&h.finalize()), file_id_of(&m), ctime(&m)))
+}
+
+/// A program resolved once: canonical path, content hash and the `fstat` of the file that was hashed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ResolvedExe {
+    pub path: String,
+    pub sha256: String,
+    pub file: FileId,
+}
+
+type MemoKey = (String, FileId, i128);
+static EXE_MEMO: Mutex<Option<HashMap<MemoKey, String>>> = Mutex::new(None);
+
+/// Resolve a program once. With `fresh` the file is always read and hashed (the launch); otherwise a hash remembered for the same path,
+/// device, inode, size, mtime and ctime is reused (a multi-hundred-megabyte binary is not read for every evaluation). Every fresh read
+/// replaces what the memo held for that key, so a fresh check that disagrees with the memo invalidates it.
+pub fn resolve_exe_identity(program: &str, fresh: bool) -> Option<ResolvedExe> {
+    use std::os::unix::fs::MetadataExt;
+    let path = resolve_exe(program)?;
+    let p = path.to_string_lossy().into_owned();
+    if !fresh {
+        let m = std::fs::metadata(&path).ok()?;
+        let key = (p.clone(), file_id_of(&m), i128::from(m.ctime()) * 1_000_000_000 + i128::from(m.ctime_nsec()));
+        if let Some(h) = EXE_MEMO.lock().ok()?.as_ref().and_then(|m| m.get(&key)) {
+            return Some(ResolvedExe { path: p, sha256: h.clone(), file: key.1 });
+        }
+    }
+    let (sha256, file, ctime) = open_hash(&path)?;
+    EXE_MEMO.lock().ok()?.get_or_insert_with(HashMap::new).insert((p.clone(), file, ctime), sha256.clone());
+    Some(ResolvedExe { path: p, sha256, file })
 }
 
 /// The canonical path and the content hash of a program, hashed now: nothing is cached. The launch recheck uses this.
 pub fn exe_path_and_fresh_hash(program: &str) -> Option<(String, String)> {
-    let path = resolve_exe(program)?;
-    let h = hash_file(&path)?;
-    Some((path.to_string_lossy().into_owned(), h))
+    resolve_exe_identity(program, true).map(|r| (r.path, r.sha256))
 }
 
-/// The canonical path and content hash of a program for an evaluation. The hash of a file whose length and modification time are unchanged
-/// is remembered (a multi-hundred-megabyte binary is not read again for each evaluation); the launch rechecks with a fresh hash.
+/// The canonical path and content hash of a program for an evaluation (see [`resolve_exe_identity`]).
 pub fn exe_path_and_hash(program: &str) -> Option<(String, String)> {
-    type Memo = HashMap<(String, u64, u128), String>;
-    static MEMO: Mutex<Option<Memo>> = Mutex::new(None);
-    let path = resolve_exe(program)?;
-    let meta = std::fs::metadata(&path).ok()?;
-    let mtime = meta.modified().ok()?.duration_since(std::time::UNIX_EPOCH).ok()?.as_nanos();
-    let key = (path.to_string_lossy().into_owned(), meta.len(), mtime);
-    if let Some(h) = MEMO.lock().ok()?.as_ref().and_then(|m| m.get(&key)) {
-        return Some((key.0, h.clone()));
-    }
-    let h = hash_file(&path)?;
-    MEMO.lock().ok()?.get_or_insert_with(HashMap::new).insert(key.clone(), h.clone());
-    Some((key.0, h))
+    resolve_exe_identity(program, false).map(|r| (r.path, r.sha256))
 }
 
-/// §24.17 item 1: why the executable about to start is not the one `plan` was evaluated against (path or content differ), or `None` when
-/// it is the same one or the plan holds no connector binding. Always hashes the file now: nothing is cached at launch.
+/// §24.17 item 1: why the executable about to start is not the one `plan` was evaluated against (path, content, or the file's device,
+/// inode, size and modification time differ), or `None` when it is the same one or the plan holds no connector binding. Always hashes
+/// the file now: nothing is cached at launch.
 pub fn exe_drift(plan: &Plan, program: &str) -> Option<String> {
     let want = plan.exe()?;
-    match exe_path_and_fresh_hash(program) {
+    match resolve_exe_identity(program, true) {
         None => Some("it cannot be resolved or read now".into()),
-        Some((p, _)) if p != want.path => Some(format!("its path is now {p}, not {}", want.path)),
-        Some((_, h)) if h != want.sha256 => Some("its content changed after the plan was evaluated".into()),
+        Some(r) if r.path != want.path => Some(format!("its path is now {}, not {}", r.path, want.path)),
+        Some(r) if r.sha256 != want.sha256 => Some("its content changed after the plan was evaluated".into()),
+        Some(r) if r.file != want.file => Some("its file (device, inode, size or modification time) is not the one the plan was evaluated against".into()),
+        Some(_) => None,
+    }
+}
+
+/// A cheap `stat` recheck of the canonical path against the file the plan recorded: used just before the spawn and again right after it.
+pub fn exe_stat_drift(path: &str, file: FileId) -> Option<String> {
+    match stat_file(path) {
+        None => Some("it cannot be read now".into()),
+        Some(now) if now != file => Some("its device, inode, size or modification time changed".into()),
         Some(_) => None,
     }
 }
 
 /// The identity of the Claude executable the host selected (`program` is the trusted host setting, never project or child input), with the
-/// version it reports. The program is resolved once; the version is read from that same resolved file (`claude_version_of`). `None` when
-/// it cannot be resolved, hashed or read. The `row` is the table row the version matches, empty for a release the table does not list
-/// (identity mode keeps its bindings there; exact-name mode needs the row and the caller refuses without it).
+/// version it reports. The program is resolved once (canonical path, device and inode, hash from the opened file); the version is read
+/// from that same resolved file, and the file must still be the one hashed afterwards. `None` when it cannot be resolved, hashed or read.
+/// The `row` is the table row the version matches, empty for a release the table does not list (identity mode keeps its bindings there;
+/// exact-name mode needs the row and the caller refuses without it).
 pub fn exe_identity(program: &str) -> Option<ExeIdentity> {
-    let (path, sha256) = exe_path_and_hash(program)?;
-    let version = claude_version_of(&path, &sha256)?;
+    let r = resolve_exe_identity(program, false)?;
+    let version = claude_version_of(&r.path, &r.sha256)?;
+    if stat_file(&r.path) != Some(r.file) {
+        return None;
+    }
     let row = exe_row(&version).unwrap_or("").to_string();
-    Some(ExeIdentity { path, sha256, version, row })
+    Some(ExeIdentity { path: r.path, sha256: r.sha256, version, row, file: r.file })
 }
 
 /// The binding mode for a CLI version line (`2.1.351 (Claude Code)`), fixed at evaluation from the version alone. A version in
@@ -528,6 +595,13 @@ pub struct LaunchVerdict {
 /// Verify the planned bindings against what this process itself reported. A planned connector that is not exactly one connected
 /// `claudeai` server offering that tool is refused; a bound identity must match the one reported, value for value.
 pub fn verify_launch(planned: &[Binding], reported: &[crate::harness::ReportedServer]) -> LaunchVerdict {
+    verify_launch_with(planned, reported, false)
+}
+
+/// [`verify_launch`] under the pin policy of the table row the plan recorded (§24.17 item 2). With `pin_required` (a 2.1.351 row) every
+/// binding must hold a nonempty valid `config.id` and this process must report that same one, whatever else the binding's map holds; a
+/// tool the server lists more than once, or not at all, is refused.
+pub fn verify_launch_with(planned: &[Binding], reported: &[crate::harness::ReportedServer], pin_required: bool) -> LaunchVerdict {
     let mut out = LaunchVerdict { servers: reported.iter().map(|s| (s.name.clone(), s.status.clone())).collect(), ..Default::default() };
     for b in planned.iter().filter(|b| b.carrier == CLAUDE) {
         let Some((server, bare)) = b.tool.strip_prefix("mcp__").and_then(|r| r.split_once("__")) else {
@@ -535,11 +609,16 @@ pub fn verify_launch(planned: &[Binding], reported: &[crate::harness::ReportedSe
             continue;
         };
         let same: Vec<&crate::harness::ReportedServer> = reported.iter().filter(|s| norm_server(&s.name) == server).collect();
+        let offered = |s: &crate::harness::ReportedServer| s.tools.iter().filter(|t| *t == bare || norm_server(t) == norm_server(bare)).count();
+        let pinned = b.identity.get("config.id").is_some_and(|v| pin_ok(v));
         let why = match same.as_slice() {
             [] => Some("this process did not report the server".to_string()),
             [s] if s.source.as_deref() != Some("claudeai") => Some(format!("the server's source is {:?}, not an account connector", s.source)),
             [s] if s.status != "connected" => Some(format!("the server is {}", s.status)),
-            [s] if !s.tools.iter().any(|t| t == bare || norm_server(t) == norm_server(bare)) => Some("the server does not offer the tool".to_string()),
+            [s] if offered(s) == 0 => Some("the server does not offer the tool".to_string()),
+            [s] if offered(s) > 1 => Some("the server lists the tool more than once".to_string()),
+            [_] if pin_required && !pinned => Some("this release requires a nonempty launch pin and the binding holds none".to_string()),
+            [s] if pin_required && !s.identity.get("config.id").is_some_and(|v| pin_ok(v)) => Some("this process reported no usable launch pin".to_string()),
             [s] if (b.mode == BindMode::Identity && b.identity.is_empty()) || b.identity.iter().any(|(k, v)| s.identity.get(k) != Some(v)) => Some("the identity this process reported is not the bound one".to_string()),
             [_] => None,
             _ => Some("the server was reported more than once".to_string()),
@@ -1220,6 +1299,23 @@ fn standing_matches(plan: &Plan, s: &Standing) -> bool {
         && plan.trust_deps.lineage.is_some()
 }
 
+/// What the same-seat strict retry does with its own fresh plan (round 6, item 3): the plan is decided on its own hash. No card launches it,
+/// a card is raised the normal way for that hash and nothing starts unapproved, and a refusal starts nothing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum StrictRetry {
+    Launch,
+    NeedsCard,
+    Refuse,
+}
+
+pub fn strict_retry_decision(plan: &Plan) -> StrictRetry {
+    match decide(plan, None) {
+        Decision::NoCard => StrictRetry::Launch,
+        Decision::Refuse { .. } => StrictRetry::Refuse,
+        Decision::Card { .. } | Decision::Standing { .. } => StrictRetry::NeedsCard,
+    }
+}
+
 /// The one decision step, on both paths (item 3). Spec 106's capability card is never consulted.
 pub fn decide(plan: &Plan, standing: Option<&Standing>) -> Decision {
     // Eligibility comes first (§24.16): an ineligible grant the launch needs is refused, whatever else holds.
@@ -1401,6 +1497,17 @@ mod tests {
         let out = fallback_plan(None, carded.clone(), strict.clone());
         assert!(matches!(&out, FallbackPlan::StrictOnly(p) if p.hash() == strict.hash() && p.hash() != carded.hash()));
         assert_eq!(out.into_plan().hash(), strict.hash());
+    }
+
+    /// Round 14 (item 3): the strict retry's fresh plan is decided on its own hash: no card launches, a card raises the normal card for that
+    /// hash and never launches unapproved, and a refusal starts nothing.
+    #[test]
+    fn spec_058_e3_s1_round14_the_strict_retry_plan_is_decided_on_its_own_hash() {
+        let cardless = Plan::build(&inv(), Want::new("scout", Tier::L0).grant(id(kind::DELPHI, "search_kb")));
+        let carded = Plan::build(&inv(), Want::new("scout", Tier::L0).grant(id(kind::DELPHI, "search_kb")).grant(id(kind::NATIVE, "Bash")));
+        assert_eq!(strict_retry_decision(&cardless), StrictRetry::Launch);
+        assert_eq!(strict_retry_decision(&carded), StrictRetry::NeedsCard);
+        assert_ne!(cardless.hash(), carded.hash(), "each is decided on its own hash");
     }
 
     #[test]
@@ -1871,6 +1978,60 @@ mod tests {
         assert!(claude_bindings_from(Some("2.1.399 (Claude Code)"), &ev).is_empty(), "never exact-name from absent fields");
     }
 
+    /// Round 14 (items 1, 2, 5): the pin policy is the recorded row's, whatever the binding's map holds; exactly one matching tool; the executed
+    /// file is bound by device, inode, size and mtime; a stale memo is invalidated; a clean report removes a cached duplicate.
+    #[test]
+    fn spec_058_e3_s1_round14_row_pin_policy_single_tool_stat_drift_and_cached_duplicates() {
+        use crate::inventory::Inventory;
+        use std::io::Write;
+        let tool = "mcp__claude_ai_Slack__slack_search";
+        let srv = |id: Option<&str>, tools: &[&str]| crate::harness::ReportedServer {
+            name: "claude.ai Slack".into(),
+            status: "connected".into(),
+            source: Some("claudeai".into()),
+            identity: id.map(|i| [("config.id".to_string(), i.to_string())].into()).unwrap_or_default(),
+            tools: tools.iter().map(|s| s.to_string()).collect(),
+        };
+        // Item 1: with the pin required by the recorded row, an exact-name binding with an empty map refuses, and so does a report with no id.
+        let bare = [Binding::exact_name(tool)];
+        assert!(verify_launch_with(&bare, &[srv(Some("mcpsrv_1"), &["slack_search"])], false).refused.is_empty(), "a row without a pin policy accepts it");
+        assert!(!verify_launch_with(&bare, &[srv(Some("mcpsrv_1"), &["slack_search"])], true).refused.is_empty(), "a pin-required row never accepts an empty pin");
+        let pinned = [Binding::with_identity(tool, &[("config.id", "mcpsrv_1")])];
+        assert!(verify_launch_with(&pinned, &[srv(Some("mcpsrv_1"), &["slack_search"])], true).refused.is_empty());
+        assert!(!verify_launch_with(&pinned, &[srv(None, &["slack_search"])], true).refused.is_empty(), "no id reported");
+        // Item 5: exactly one matching tool.
+        assert!(!verify_launch_with(&pinned, &[srv(Some("mcpsrv_1"), &["slack_search", "slack_search"])], true).refused.is_empty(), "listed twice");
+        assert!(!verify_launch_with(&pinned, &[srv(Some("mcpsrv_1"), &[])], true).refused.is_empty(), "not listed");
+        // Item 5: a clean report removes a cached duplicate.
+        let inv = Inventory::memory();
+        let v = Some("2.1.399 (Claude Code)");
+        let mut seat = crate::inventory::SeatRecord { endpoint_id: "s".into(), harness: "claude".into(), executable: Some("/bin/claude".into()), cli_version: v.map(String::from), ..Default::default() };
+        seat.connector_tools = vec![tool.into(), tool.into()];
+        seat.tools = vec![tool.into(), tool.into()];
+        assert!(claude_bindings_from(v, std::slice::from_ref(&seat)).is_empty());
+        inv.record_connectors("s", "/bin/claude", v.map(String::from), vec![("claude.ai Slack".into(), [("config.id".to_string(), "mcpsrv_1".to_string())].into())], vec![tool.into(), tool.into()]);
+        assert!(inv.pin_discovered("s", "/bin/claude", v.map(String::from), &[srv(Some("mcpsrv_1"), &["slack_search"])], false), "a clean report is complete");
+        let ev = evidence_for(&inv.seats(), "/bin/claude", v, Some("s"));
+        assert_eq!(claude_bindings_from(v, &ev), vec![Binding::with_identity(tool, &[("config.id", "mcpsrv_1")])], "the cached duplicate is gone");
+        // Item 2: the executed file is bound by its stat; a different file with the same bytes, or a touched one, is not it.
+        let d = tempfile::tempdir().unwrap();
+        let exe = d.path().join("claude");
+        std::fs::File::create(&exe).unwrap().write_all(b"#!/bin/sh\necho one\n").unwrap();
+        let p = exe.to_str().unwrap();
+        let first = resolve_exe_identity(p, true).unwrap();
+        assert_eq!(exe_stat_drift(&first.path, first.file), None);
+        // The memo is keyed on the stat, and a fresh read always overwrites it.
+        std::fs::write(&exe, b"#!/bin/sh\necho two!\n").unwrap();
+        assert!(exe_stat_drift(&first.path, first.file).is_some(), "size or mtime changed");
+        let second = resolve_exe_identity(p, false).unwrap();
+        assert_ne!(second.sha256, first.sha256, "a memo never serves the old hash for changed content");
+        let replacement = d.path().join("claude.new");
+        std::fs::write(&replacement, b"#!/bin/sh\necho two!\n").unwrap();
+        std::fs::rename(&replacement, &exe).unwrap();
+        assert!(exe_stat_drift(&second.path, second.file).is_some(), "the same bytes in another file (another inode) are not the bound file");
+        assert!(exe_stat_drift(&d.path().join("gone").to_string_lossy(), second.file).is_some(), "an unreadable path is refused");
+    }
+
     /// Round 13 (items 3, 4, 5): the 2.1.351 pin policy, duplicates, the discovery cache's "usable only" rule, and the row requirement.
     #[test]
     fn spec_058_e3_s1_round13_duplicates_are_ambiguous_discovery_caches_only_usable_evidence_and_the_row_is_for_exact_name_only() {
@@ -2165,7 +2326,7 @@ mod tests {
         std::os::unix::fs::symlink(&exe, &link).unwrap();
         let (path, hash) = exe_path_and_hash(link.to_str().unwrap()).unwrap();
         assert_eq!(path, std::fs::canonicalize(&exe).unwrap().to_string_lossy(), "the canonical path, through a symlink");
-        let id1 = ExeIdentity { path: path.clone(), sha256: hash, version: "2.1.351 (Claude Code)".into(), row: "2.1.351".into() };
+        let id1 = ExeIdentity { file: stat_file(&path).unwrap(), path: path.clone(), sha256: hash, version: "2.1.351 (Claude Code)".into(), row: "2.1.351".into() };
         let want = |x: Option<ExeIdentity>, bound: bool| {
             let mut w = Want::new("scout", Tier::L0).grant(id(kind::DELPHI, "search_kb"));
             if bound {

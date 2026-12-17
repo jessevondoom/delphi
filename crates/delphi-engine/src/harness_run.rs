@@ -394,6 +394,8 @@ struct Ctl<'a> {
     connectors: &'a [crate::plan::Binding],
     /// The MCP servers the CLI reported at start (`None` until its init is read): the route check of the pre-effect gate.
     servers: &'a crate::bridge::ReportedServers,
+    /// This launch's connector gate: the hook's own decisions are recorded on it by tool-use id.
+    gate: Option<std::sync::Arc<crate::bridge::ConnectorGate>>,
 }
 
 impl Engine {
@@ -454,6 +456,12 @@ impl Engine {
             n if n.starts_with("mcp__") => {
                 if !ctl.profile.claudeai_connectors {
                     return deny("the account's own connectors are not enabled for this task");
+                }
+                // The PreToolUse hook already put this call to the policy below (taint update and decision); it is not decided twice.
+                if let (Some(g), Some(id)) = (&ctl.gate, p.tool_use_id.as_deref()) {
+                    if let Some((allowed, why)) = g.take_decided(id) {
+                        return Ok(if allowed { Decision::Allow } else { Decision::Deny(why) });
+                    }
                 }
                 if sc.span.observe_input(Tier::L0) {
                     sc.m.append(sc.ev("span.taint", json!({"ceiling": sc.span.ceiling().as_str(), "cause": n}))).await?;
@@ -1077,6 +1085,8 @@ impl Engine {
         // What the sandbox check may be given: the settings as they stand before this launch's connector gate (its hooks and nonce) is added.
         let probe_settings = opts.settings_json.clone();
         let mut connector_gate: Option<std::sync::Arc<crate::bridge::ConnectorGate>> = None;
+        let (conn_tx, conn_rx_init) = tokio::sync::mpsc::channel::<crate::bridge::ConnectorAsk>(8);
+        let mut conn_rx: Option<tokio::sync::mpsc::Receiver<crate::bridge::ConnectorAsk>> = None;
         let (ask_tx, ask_rx_init) = tokio::sync::mpsc::channel::<HookAsk>(8);
         let mut ask_rx: Option<tokio::sync::mpsc::Receiver<HookAsk>> = None;
         // File or shell calls an agy Builder's gate allowed. Files that changed with none of these is a gate that was not there.
@@ -1127,10 +1137,14 @@ impl Engine {
                     // The Claude carrier's connector gate: armed with the plan's bindings, and installed as a hook in the span's own `--settings`.
                     if lp.claudeai_connectors {
                         let g = std::sync::Arc::new(crate::bridge::ConnectorGate::new(claude_bindings.clone(), claude_servers.clone()));
+                        *g.ask.lock().unwrap() = Some(conn_tx.clone());
+                        conn_rx = Some(conn_rx_init);
                         b.set_connector_gate(g.clone());
-                        opts.settings_json = Some(b.claude_hook_settings(opts.settings_json.as_deref(), crate::bridge::DEFAULT_HOOK_WAIT_SECS));
+                        // The hook is held open while the operator answers a card, so it may wait that long.
+                        let claude_wait = (self.settings.approval_timeout.as_secs() + 60).max(crate::bridge::DEFAULT_HOOK_WAIT_SECS);
+                        opts.settings_json = Some(b.claude_hook_settings(opts.settings_json.as_deref(), claude_wait));
                         // The objective is withheld until this launch's own nonce, ping and `mcp_status` report are in (`Session::start`).
-                        lp.gate = Some(crate::harness::GateCheck { nonce: g.nonce.clone(), pretool: b.claude_pretooluse(crate::bridge::DEFAULT_HOOK_WAIT_SECS), pinged: g.pinged.clone(), planned: claude_bindings.clone(), facts: claude_servers.clone(), wait: crate::harness::GATE_WAIT });
+                        lp.gate = Some(crate::harness::GateCheck { nonce: g.nonce.clone(), pretool: b.claude_pretooluse(claude_wait), pinged: g.pinged.clone(), planned: claude_bindings.clone(), facts: claude_servers.clone(), wait: crate::harness::GATE_WAIT, pin_required: plan.exe().is_some_and(|x| x.pin_required()), exe: plan.exe().map(|x| (x.path.clone(), x.file)) });
                         connector_gate = Some(g);
                     }
                     (_bridge, bridge_rx) = (Some(b), Some(rx));
@@ -1208,7 +1222,7 @@ impl Engine {
             }
         }
         let native_sandbox = json!({"state": sandbox.as_str(), "setting": profile.native_sandbox.as_str(), "attended": attended});
-        let ctl = Ctl { bridge_on, delegate, refuse_outside_reads: cli == Cli::Copilot, profile: &profile, connectors: &claude_bindings, servers: &claude_servers };
+        let ctl = Ctl { bridge_on, delegate, refuse_outside_reads: cli == Cli::Copilot, profile: &profile, connectors: &claude_bindings, servers: &claude_servers, gate: connector_gate.clone() };
         let guard = builder.then(|| GitGuard::snapshot(&wt.as_ref().expect("builder has a worktree").git_internals()));
         let before = builder.then(|| exec::snapshot(&wt.as_ref().expect("builder has a worktree").path));
         let builtin = if builder { "standard" } else if native_for_note.is_empty() { "none" } else { "native" };
@@ -1346,6 +1360,21 @@ impl Engine {
                         failure = Some((why, false));
                         break;
                     }
+                    continue;
+                }
+                // A connector call that passed the gate, held in the PreToolUse hook until Delphi's policy has judged it here, even if the
+                // CLI never asks for permission (§24.16 item 6). The decision is kept by tool-use id so the permission path does not ask twice.
+                Some(ask) = async { match conn_rx.as_mut() { Some(rx) => rx.recv().await, None => std::future::pending().await } } => {
+                    let p = Permission { request_id: String::new(), tool_name: ask.tool.clone(), input: ask.input.clone(), tool_use_id: ask.tool_use_id.clone(), blocked_path: None, description: None, acp_options: vec![], identity: ask.identity.clone() };
+                    let d = Box::pin(self.harness_decide(sc, &wt, &p, &ctl)).await?;
+                    let verdict = match d {
+                        Decision::Allow => (true, String::new()),
+                        Decision::Deny(why) => (false, format!("denied by Delphi: {}", why)),
+                    };
+                    if let (Some(g), Some(id)) = (&ctl.gate, &ask.tool_use_id) {
+                        g.decided.lock().unwrap().insert(id.clone(), verdict.clone());
+                    }
+                    let _ = ask.reply.send(verdict);
                     continue;
                 }
                 // A Builder's own file or shell call, held in the gate's hook until it is judged here (`specs/020` §8.7).

@@ -164,18 +164,26 @@ impl Inventory {
         let same = rec.executable.as_deref() == Some(executable) && rec.cli_version == cli_version;
         let mut identity: Vec<(String, BTreeMap<String, String>)> = if same && !repin { rec.connector_identity.clone() } else { vec![] };
         let mut tools: Vec<String> = if same && !repin { rec.connector_tools.clone() } else { vec![] };
-        // Servers with a usable pin before this report keep it. An unusable earlier record is dropped when a usable report replaces it.
-        let reported_usable: std::collections::BTreeSet<String> = account.iter().filter(|s| usable(&s.identity)).map(|s| norm(&s.name)).collect();
-        identity.retain(|(n, f)| usable(f) || !reported_usable.contains(&norm(n)));
-        let pinned: Vec<String> = identity.iter().filter(|(_, f)| usable(f)).map(|(n, _)| norm(n)).collect();
+        // Duplicates are counted before the usability filter (§24.17 item 2): a server reported twice, or listing one tool twice, is
+        // ambiguous whatever either record says, so it is never saved, and the report is incomplete.
+        let count = |n: &str| account.iter().filter(|s| norm(&s.name) == n).count();
+        let ambiguous = |s: &crate::harness::ReportedServer| count(&norm(&s.name)) > 1 || s.tools.iter().any(|t| s.tools.iter().filter(|u| *u == t).count() > 1);
+        let reported_clean: std::collections::BTreeSet<String> = account.iter().filter(|s| !ambiguous(s) && usable(&s.identity)).map(|s| norm(&s.name)).collect();
+        // Cached state: a server cached twice is a cached duplicate and is no pin; a clean, usable report removes it. An unusable earlier
+        // record is replaced by a usable report; a unique usable pin is never replaced (except by `repin`, which starts afresh).
+        let cached_twice: std::collections::BTreeSet<String> = identity.iter().map(|(n, _)| norm(n)).filter(|n| identity.iter().filter(|(m, _)| norm(m) == *n).count() > 1).collect();
+        let dropped: std::collections::BTreeSet<String> = identity
+            .iter()
+            .filter(|(n, f)| (cached_twice.contains(&norm(n)) || !usable(f)) && reported_clean.contains(&norm(n)))
+            .map(|(n, _)| norm(n))
+            .collect();
+        identity.retain(|(n, _)| !dropped.contains(&norm(n)));
+        tools.retain(|t| !dropped.iter().any(|n| t.starts_with(&format!("mcp__{n}__"))));
+        let pinned: Vec<String> = identity.iter().filter(|(n, f)| usable(f) && !cached_twice.contains(&norm(n))).map(|(n, _)| norm(n)).collect();
         let mut complete = true;
-        let mut seen: std::collections::BTreeSet<String> = Default::default();
         for s in &account {
             let n = norm(&s.name);
-            if !seen.insert(n.clone()) {
-                complete = false;
-            }
-            if !usable(&s.identity) {
+            if ambiguous(s) || !usable(&s.identity) {
                 complete = false;
                 continue;
             }
@@ -186,6 +194,9 @@ impl Inventory {
             f.insert(crate::harness::SOURCE_FIELD.to_string(), "claudeai".into());
             identity.push((s.name.clone(), f));
             tools.extend(s.tools.iter().map(|t| format!("mcp__{n}__{t}")));
+        }
+        if !cached_twice.is_empty() && cached_twice.iter().any(|n| !dropped.contains(n)) {
+            complete = false;
         }
         tools.sort();
         if identity.is_empty() {

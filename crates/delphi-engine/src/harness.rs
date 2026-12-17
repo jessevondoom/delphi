@@ -123,6 +123,11 @@ pub struct GateCheck {
     pub facts: crate::bridge::ReportedServers,
     /// How long to wait for the proof and the report before the launch fails closed.
     pub wait: Duration,
+    /// The pin policy of the table row the plan recorded (§24.17 item 2): `true` for a row that requires a nonempty `config.id` pin.
+    pub pin_required: bool,
+    /// The canonical path and file identity the plan recorded for the executable: `stat`-checked again right after the spawn, before
+    /// anything is written to the child (§24.17 item 1).
+    pub exe: Option<(String, crate::plan::FileId)>,
 }
 
 /// The prefix of the error a launch ends with when its gate could not be verified before the objective: nothing was sent.
@@ -1662,7 +1667,7 @@ async fn verify_gate(g: &GateCheck, stdin: &mut ChildStdin, rx: &mut mpsc::Recei
     if disabled || !pretooluse_in_force(hooks.as_ref(), &g.nonce, &g.pretool) {
         return Err("this launch's PreToolUse hook is not in force on this seat (its settings do not list it, or hooks are disabled)".into());
     }
-    let v = crate::plan::verify_launch(&g.planned, &report);
+    let v = crate::plan::verify_launch_with(&g.planned, &report, g.pin_required);
     // §24.17 items 2 and 4: a binding this process's own report does not confirm (a different connector, a different or missing pin, a
     // server listed twice) refuses the launch. Nothing is published to the call-time gate and nothing is sent: the launch is not
     // started with fewer bindings than its approved plan, and the span's fresh plan and decision follow (E3-1 item 5).
@@ -1803,7 +1808,21 @@ impl Session {
         let std_cmd = plain_command(Limits { cpu_secs: None, max_file_bytes: None, max_open_files: Some(4096), proc_headroom: None }, &env, &l.program, args(l));
         let mut cmd = tokio::process::Command::from(std_cmd);
         cmd.current_dir(&l.cwd).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(if l.profile.single_call || delphi_core::elog::enabled(delphi_core::elog::Level::Error) { Stdio::piped() } else { Stdio::null() }).kill_on_drop(true);
+        // §24.17 item 1: the file about to be started is the one the plan recorded (device, inode, size, modification time), checked just
+        // before the spawn and again right after it. A child that started from anything else is killed before it is sent a word.
+        let recorded_exe = l.profile.gate.as_ref().and_then(|g| g.exe.clone());
+        if let Some((p, id)) = &recorded_exe {
+            if let Some(why) = crate::plan::exe_stat_drift(p, *id) {
+                return Err(format!("{LAUNCH_CHECK_FAILED}: the Claude executable is not the one the plan was evaluated against: {why}"));
+            }
+        }
         let mut child = cmd.spawn().map_err(|e| format!("cannot start `{}`: {}", l.program, e))?;
+        if let Some((p, id)) = &recorded_exe {
+            if let Some(why) = crate::plan::exe_stat_drift(p, *id) {
+                let _ = child.start_kill();
+                return Err(format!("{LAUNCH_CHECK_FAILED}: the Claude executable changed while it started: {why}"));
+            }
+        }
         let pgid = child.id().unwrap_or(0) as i32;
         let mut stdin = child.stdin.take().ok_or("no stdin")?;
         let stdout = child.stdout.take().ok_or("no stdout")?;
@@ -2605,7 +2624,7 @@ echo '{"type":"result","subtype":"success","result":"fin","usage":{"input_tokens
     fn gated_launch(prog: String, dir: &std::path::Path, nonce: &str, pinged: bool) -> Launch {
         let mut l = launch(prog, dir);
         let planned = vec![crate::plan::Binding::with_identity("mcp__claude_ai_Slack__slack_search", &[("config.id", "mcpsrv_1")])];
-        l.profile.gate = Some(GateCheck { nonce: nonce.into(), pretool: (".*".into(), format!("DELPHI_HOOK_NONCE={nonce} delphi __claude-hook")), pinged: std::sync::Arc::new(std::sync::atomic::AtomicBool::new(pinged)), planned, facts: Default::default(), wait: Duration::from_millis(1500) });
+        l.profile.gate = Some(GateCheck { nonce: nonce.into(), pretool: (".*".into(), format!("DELPHI_HOOK_NONCE={nonce} delphi __claude-hook")), pinged: std::sync::Arc::new(std::sync::atomic::AtomicBool::new(pinged)), planned, facts: Default::default(), wait: Duration::from_millis(1500), pin_required: false, exe: None });
         l
     }
 
@@ -2701,6 +2720,35 @@ echo '{"type":"result","subtype":"success","result":"fin","usage":{"input_tokens
         let mut l = gated_launch(prog, d.path(), "n-p4", true);
         l.profile.gate.as_mut().unwrap().planned = vec![crate::plan::Binding::with_identity(tool, &[("config.id", "mcpsrv_1")]), crate::plan::Binding::with_identity("mcp__claude_ai_Slack__slack_send_message", &[("config.id", "mcpsrv_1")])];
         let err = Session::start(&l).await.err().expect("one refusal refuses the launch");
+        assert!(err.starts_with(LAUNCH_CHECK_FAILED), "{err}");
+        assert!(!std::fs::read_to_string(&rec).unwrap_or_default().contains("do it"));
+    }
+
+    /// §24.17 item 1 (round 6): the executed file is the one the plan bound, by stat before the spawn; a different one never starts, and a
+    /// pin-required row refuses an empty pin at the launch whatever the binding's map holds.
+    #[tokio::test]
+    async fn a_launch_whose_executable_is_not_the_bound_file_never_starts_and_a_pin_required_row_refuses_an_empty_pin() {
+        let d = tempfile::tempdir().unwrap();
+        let (prog, rec) = recording_cli(d.path(), "n-e1", true);
+        let mut l = gated_launch(prog.clone(), d.path(), "n-e1", true);
+        l.profile.gate.as_mut().unwrap().exe = Some((prog.clone(), crate::plan::FileId::default()));
+        let err = Session::start(&l).await.err().expect("another file is refused");
+        assert!(err.starts_with(LAUNCH_CHECK_FAILED), "{err}");
+        assert!(std::fs::read_to_string(&rec).unwrap_or_default().is_empty(), "the child never ran, so no objective");
+        // The bound file itself starts.
+        let (prog, rec) = recording_cli(d.path(), "n-e2", true);
+        let mut l = gated_launch(prog.clone(), d.path(), "n-e2", true);
+        l.profile.gate.as_mut().unwrap().exe = Some((prog.clone(), crate::plan::stat_file(&prog).unwrap()));
+        let s = Session::start(&l).await.expect("the bound file starts");
+        drop(s);
+        let _ = rec;
+        // A pin-required row with an exact-name binding holding no pin: refused before the objective.
+        let (prog, rec) = recording_cli(d.path(), "n-e3", true);
+        let mut l = gated_launch(prog, d.path(), "n-e3", true);
+        let g = l.profile.gate.as_mut().unwrap();
+        g.pin_required = true;
+        g.planned = vec![crate::plan::Binding::exact_name("mcp__claude_ai_Slack__slack_search")];
+        let err = Session::start(&l).await.err().expect("an empty pin is refused");
         assert!(err.starts_with(LAUNCH_CHECK_FAILED), "{err}");
         assert!(!std::fs::read_to_string(&rec).unwrap_or_default().contains("do it"));
     }
