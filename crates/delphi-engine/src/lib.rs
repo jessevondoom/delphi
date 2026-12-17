@@ -198,6 +198,7 @@ pub mod pool;
 pub mod progress;
 pub mod prompt_budget;
 pub mod quota;
+pub mod spend;
 pub mod probe;
 pub mod provisional;
 pub mod provisional_notes;
