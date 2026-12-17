@@ -1,8 +1,8 @@
 //! Session spend (`specs/149` §10): what one host session has spent, read live from the host's own local store, in both units.
 //!
-//! **Slice S1, part 1 of 3.** This part is the read path of the Copilot reader: the verified, never-touch-the-host's-store read (§10.6;
-//! the reader never opens Copilot's files with SQLite, it copies the database and its `-wal` with plain reads into a private 0700 folder
-//! and opens the copy), the start-up self-test that turns the reader off if that guarantee does not hold (§10.6.2a d2), the required-column schema
+//! **Slice S1, part 1 of 3.** This part is the read path of the Copilot reader: the verified open (§10.6: `mode=ro&readonly_shm=1`,
+//! `NOFOLLOW`, a preflight that refuses what SQLite would write to, a recheck), the start-up self-test that turns the reader off if
+//! no-create is not enforced (§10.6.2a d2), the required-column schema
 //! check and the bound `sessions` check (§10.2.6), the `initiator = 'user'` units rule and the AI-credit sum (§10.2.2 a, b), tokens,
 //! `by_worker` and `by_model`, UTC time parsing of both stored forms (§10.2.1), the freshness of the rows, typed errors with fixed
 //! messages (§10.2.7), and one deadline over everything on a worker thread (§10.6.2b). Part 2 adds the checkpoint reader, the cutoff
@@ -214,8 +214,8 @@ pub struct SpendView {
     pub note: Option<String>,
 }
 
-/// Test seams (§10.9 AC-S21, AC-S23): a hook between the preflight and the copy, one before the recheck, a forced self-test result, and
-/// a trace of the stages the worker reaches (`copy`, `open`, `query`, `done`).
+/// Test seams (§10.9 AC-S21, AC-S23): a hook between the preflight and the open, one before the recheck, a forced self-test result, and
+/// a trace of the stages the worker reaches (`open`, `query`, `done`).
 #[derive(Default)]
 pub(crate) struct Hooks {
     pub after_preflight: Option<Box<dyn Fn() + Send>>,
@@ -252,7 +252,7 @@ pub(crate) fn read_with_hooks(store: &Path, session_id: &str, cwd: Option<&str>,
     let store = store.to_path_buf();
     let cwd = cwd.map(str::to_string);
     let deadline = Instant::now() + Duration::from_millis(cfg.deadline_ms);
-    // One cancel flag, independent of any connection: the caller sets it at the deadline and the worker checks it before the copy, the
+    // One cancel flag, independent of any connection: the caller sets it at the deadline and the worker checks it before the
     // open and the query, and SQLite's progress handler checks it during the query (§10.6.2b).
     let cancel = Arc::new(AtomicBool::new(false));
     let interrupt: Arc<Mutex<Option<rusqlite::InterruptHandle>>> = Arc::new(Mutex::new(None));
@@ -300,11 +300,9 @@ fn work(store: &Path, sid: &str, cwd: Option<&str>, read_at_ms: i64, cfg: SpendC
     }
     // Nothing after this point starts once the deadline has passed, however long the hook or the disk took.
     alive(cancel, deadline)?;
-    hooks.mark("copy");
-    let copy = make_copy(&pre, cancel, deadline)?;
-    alive(cancel, deadline)?;
     hooks.mark("open");
-    let mut conn = open_copy(&copy.db(), cancel, deadline).map_err(|e| map_sqlite(&e))?;
+    // d. No-create is enforced at the open itself (§10.6.2a d): the options of rule 1, and nothing else.
+    let mut conn = open_ro(&pre.canonical, cancel, deadline).map_err(|e| map_sqlite(&e))?;
     if let Ok(mut g) = interrupt.lock() {
         *g = Some(conn.get_interrupt_handle());
     }
@@ -313,18 +311,17 @@ fn work(store: &Path, sid: &str, cwd: Option<&str>, read_at_ms: i64, cfg: SpendC
     let rows = match read_rows(&mut conn, sid, cwd) {
         Ok(r) => r,
         Err(SpendError::Deadline) => return Err(SpendError::Deadline),
-        // A failed read after the source changed under the copy is a swap, not a schema fault.
+        // A failed read after the sidecars changed under us is a swap, not a schema fault.
         Err(e) => {
             drop(conn);
             return Err(if source_identity(&pre.canonical).as_ref() != Some(&pre.identity) { SpendError::StoreUntrusted } else { e });
         }
     };
     drop(conn);
-    drop(copy);
     if let Some(h) = &hooks.before_recheck {
         h();
     }
-    // A swap of the database or the `-wal` between the preflight and now discards the result (§10.6.2a e).
+    // A swap of the database or a sidecar between the open and now discards the result (§10.6.2a e).
     if source_identity(&pre.canonical).as_ref() != Some(&pre.identity) {
         return Err(SpendError::StoreUntrusted);
     }
@@ -337,8 +334,8 @@ fn work(store: &Path, sid: &str, cwd: Option<&str>, read_at_ms: i64, cfg: SpendC
 // The verified open (§10.6.2a)
 // ---------------------------------------------------------------------------------------------------------------------------------
 
-/// `(dev, ino)` of the database and of the `-wal` when there is one.
-type Identity = [Option<(u64, u64)>; 2];
+/// `(dev, ino)` of the database and both sidecars (§10.6.2a b, c).
+type Identity = [(u64, u64); 3];
 
 fn sidecar(path: &Path, suffix: &str) -> std::path::PathBuf {
     let mut s = path.as_os_str().to_os_string();
@@ -346,22 +343,20 @@ fn sidecar(path: &Path, suffix: &str) -> std::path::PathBuf {
     s.into()
 }
 
-/// The identity of the source files now: the database must be a regular file of ours, the `-wal` (when present) too. `None` when not.
+/// `(dev, ino)` of the database and both sidecars, each a regular file (not a symlink) owned by the effective user. `None` when not.
 #[cfg(unix)]
 fn source_identity(db: &Path) -> Option<Identity> {
     use std::os::unix::fs::MetadataExt;
     let euid = unsafe { libc::geteuid() };
-    let m = std::fs::symlink_metadata(db).ok()?;
-    if !m.file_type().is_file() || m.uid() != euid {
-        return None;
+    let mut out = [(0u64, 0u64); 3];
+    for (i, p) in [db.to_path_buf(), sidecar(db, "-wal"), sidecar(db, "-shm")].iter().enumerate() {
+        let m = std::fs::symlink_metadata(p).ok()?;
+        if !m.file_type().is_file() || m.uid() != euid {
+            return None;
+        }
+        out[i] = (m.dev(), m.ino());
     }
-    let wal = match std::fs::symlink_metadata(sidecar(db, "-wal")) {
-        Ok(w) if w.file_type().is_file() && w.uid() == euid => Some((w.dev(), w.ino())),
-        Ok(_) => return None,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
-        Err(_) => return None,
-    };
-    Some([Some((m.dev(), m.ino())), wal])
+    Some(out)
 }
 
 #[cfg(not(unix))]
@@ -374,13 +369,6 @@ struct Preflight {
     canonical: std::path::PathBuf,
     identity: Identity,
 }
-
-/// The source files and the open of the copy are the two places this module touches the host's store, and it never opens it with
-/// SQLite: SQLite opens a WAL database's `-wal` read-write with create and can re-mode an empty one, even for a read-only open. So the
-/// reader copies the database and its `-wal` (never the `-shm`) with plain reads into a private 0700 folder and opens the copy.
-const MAX_DB_BYTES: u64 = 512 * 1024 * 1024;
-const MAX_WAL_BYTES: u64 = 128 * 1024 * 1024;
-const CHUNK: usize = 1024 * 1024;
 
 #[cfg(unix)]
 fn preflight(store: &Path) -> Result<Preflight, SpendError> {
@@ -405,8 +393,21 @@ fn preflight(store: &Path) -> Result<Preflight, SpendError> {
         return Err(SpendError::StoreUntrusted);
     }
     drop(f);
-    // c. A `-wal` that is a symlink, or not ours, is untrusted. A missing one is fine (a checkpointed store has none). The `-shm` is
-    // never read or touched.
+    // c. Preflight, an early refusal and never the guard: a missing sidecar reads as unreadable and nothing is opened. A sidecar that
+    // is a symlink, or not ours, is untrusted.
+    for suffix in ["-wal", "-shm"] {
+        match std::fs::symlink_metadata(sidecar(&canonical, suffix)) {
+            Ok(sm) if !sm.file_type().is_file() || sm.uid() != euid => return Err(SpendError::StoreUntrusted),
+            Ok(_) => {}
+            Err(_) => return Err(SpendError::Unreadable),
+        }
+    }
+    // Rule 2c: SQLite's unix open chmods a `-wal` that is zero-length and whose permission bits differ from the database's (even for a
+    // read-only open). A write to the host's file is never ours to cause, so that state is refused here and nothing is opened.
+    let wal = std::fs::symlink_metadata(sidecar(&canonical, "-wal")).map_err(|_| SpendError::Unreadable)?;
+    if wal.len() == 0 && wal.mode() & 0o777 != m.mode() & 0o777 {
+        return Err(SpendError::Unreadable);
+    }
     let identity = source_identity(&canonical).ok_or(SpendError::StoreUntrusted)?;
     Ok(Preflight { canonical, identity })
 }
@@ -416,131 +417,35 @@ fn preflight(_store: &Path) -> Result<Preflight, SpendError> {
     Err(SpendError::Unreadable)
 }
 
-/// A private folder (0700) that is removed, with what is in it, when dropped.
-struct PrivateCopy {
-    dir: std::path::PathBuf,
-}
 
-impl PrivateCopy {
-    fn db(&self) -> std::path::PathBuf {
-        self.dir.join("session-store.db")
-    }
-}
-
-impl Drop for PrivateCopy {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.dir);
-    }
-}
-
-/// What a file looked like at one moment, taken from the open descriptor so a path swap cannot be mistaken for it.
-#[derive(PartialEq, Eq, Clone, Copy)]
-struct Seen {
-    dev: u64,
-    ino: u64,
-    len: u64,
-    mtime: (i64, i64),
-}
-
+/// The only way this module opens a store: `mode=ro&readonly_shm=1`, `NOFOLLOW`, read-only, `query_only` (§10.6.1). There is no other
+/// route, no `immutable=1`, and no copy of the file. The busy timeout is the time left on the deadline and a progress handler ends a
+/// running query at the same absolute deadline or when the cancel flag is set.
 #[cfg(unix)]
-fn seen(f: &std::fs::File) -> Result<Seen, SpendError> {
-    use std::os::unix::fs::MetadataExt;
-    let m = f.metadata().map_err(|_| SpendError::Unreadable)?;
-    if !m.file_type().is_file() {
-        return Err(SpendError::StoreUntrusted);
-    }
-    Ok(Seen { dev: m.dev(), ino: m.ino(), len: m.len(), mtime: (m.mtime(), m.mtime_nsec()) })
-}
-
-/// Copy one source file with plain reads, bounded in size, cancellable, into a new 0600 file. `Ok(false)` when the file changed while
-/// it was copied (size, mtime or identity), so the copy cannot be trusted as one moment.
-#[cfg(unix)]
-fn copy_file(src: &Path, dst: &Path, max: u64, must_exist: bool, cancel: &AtomicBool, deadline: Instant) -> Result<bool, SpendError> {
-    use std::io::{Read, Write};
-    use std::os::unix::fs::OpenOptionsExt;
-    let mut inp = match std::fs::OpenOptions::new().read(true).custom_flags(libc::O_NOFOLLOW).open(src) {
-        Ok(f) => f,
-        // A file the preflight saw and that is gone or swapped for a link now was changed under us.
-        Err(e) if must_exist && e.kind() == std::io::ErrorKind::NotFound => return Err(SpendError::StoreUntrusted),
-        Err(_) if must_exist => return Err(SpendError::StoreUntrusted),
-        Err(_) => return Err(SpendError::Unreadable),
-    };
-    let before = seen(&inp)?;
-    if before.len > max {
-        return Err(SpendError::Unreadable);
-    }
-    let mut out = std::fs::OpenOptions::new().write(true).create_new(true).mode(0o600).open(dst).map_err(|_| SpendError::Unreadable)?;
-    let mut buf = vec![0u8; CHUNK];
-    let mut total: u64 = 0;
-    loop {
-        alive(cancel, deadline)?;
-        let n = inp.read(&mut buf).map_err(|_| SpendError::Unreadable)?;
-        if n == 0 {
-            break;
-        }
-        total += n as u64;
-        if total > max {
-            return Err(SpendError::Unreadable);
-        }
-        out.write_all(&buf[..n]).map_err(|_| SpendError::Unreadable)?;
-    }
-    out.flush().map_err(|_| SpendError::Unreadable)?;
-    Ok(seen(&inp)? == before && total == before.len)
-}
-
-/// A private copy of the database and its `-wal`, tried twice: if either source changes while it is copied the first copy is thrown
-/// away and one more is made; a second change is `unreadable`.
-#[cfg(unix)]
-fn make_copy(pre: &Preflight, cancel: &AtomicBool, deadline: Instant) -> Result<PrivateCopy, SpendError> {
-    use std::os::unix::fs::DirBuilderExt;
-    static COUNTER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-    let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
-    let base = std::fs::canonicalize(std::env::temp_dir()).map_err(|_| SpendError::Unreadable)?;
-    let dir = base.join(format!("delphi-spend-{}-{nanos}-{}", std::process::id(), COUNTER.fetch_add(1, Ordering::SeqCst)));
-    std::fs::DirBuilder::new().mode(0o700).create(&dir).map_err(|_| SpendError::Unreadable)?;
-    let copy = PrivateCopy { dir };
-    let had_wal = pre.identity[1].is_some();
-    stable_after_one_retry(|| {
-        let (db, wal) = (copy.db(), sidecar(&copy.db(), "-wal"));
-        let _ = std::fs::remove_file(&db);
-        let _ = std::fs::remove_file(&wal);
-        let mut stable = copy_file(&pre.canonical, &db, MAX_DB_BYTES, true, cancel, deadline)?;
-        if had_wal {
-            stable &= copy_file(&sidecar(&pre.canonical, "-wal"), &wal, MAX_WAL_BYTES, true, cancel, deadline)?;
-        }
-        Ok(stable)
-    })?;
-    Ok(copy)
-}
-
-/// Run a copy attempt; if it reports that a source changed while it was copied, run it once more; a second change is `unreadable`.
-fn stable_after_one_retry(mut attempt: impl FnMut() -> Result<bool, SpendError>) -> Result<(), SpendError> {
-    for _ in 0..2 {
-        if attempt()? {
-            return Ok(());
-        }
-    }
-    Err(SpendError::Unreadable)
-}
-
-#[cfg(not(unix))]
-fn make_copy(_pre: &Preflight, _cancel: &AtomicBool, _deadline: Instant) -> Result<PrivateCopy, SpendError> {
-    Err(SpendError::Unreadable)
-}
-
-/// The only SQLite open in this module that reads a host's data, and it opens the private copy, never the host's file. The deadline and
-/// the cancel flag are honoured by the busy timeout and by a progress handler, so a running query ends at the absolute deadline.
-#[cfg(unix)]
-fn open_copy(db: &Path, cancel: &Arc<AtomicBool>, deadline: Instant) -> Result<rusqlite::Connection, rusqlite::Error> {
+fn open_ro(canonical: &Path, cancel: &Arc<AtomicBool>, deadline: Instant) -> Result<rusqlite::Connection, rusqlite::Error> {
     use rusqlite::OpenFlags;
-    // Read-write without create: SQLite recovers the copy's WAL index in the private folder. `query_only` forbids any write by us.
-    let flags = OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NO_MUTEX | OpenFlags::SQLITE_OPEN_NOFOLLOW;
-    let mut conn = rusqlite::Connection::open_with_flags(db, flags)?;
+    let uri = format!("file:{}?mode=ro&readonly_shm=1", uri_path(canonical));
+    let flags = OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_URI | OpenFlags::SQLITE_OPEN_NO_MUTEX | OpenFlags::SQLITE_OPEN_NOFOLLOW;
+    let mut conn = rusqlite::Connection::open_with_flags(uri, flags)?;
     conn.busy_timeout(deadline.saturating_duration_since(Instant::now()))?;
     conn.pragma_update(None, "query_only", 1)?;
     let c = Arc::clone(cancel);
-    let _ = conn.progress_handler(1000, Some(move || c.load(Ordering::SeqCst) || Instant::now() >= deadline));
+    conn.progress_handler(1000, Some(move || c.load(Ordering::SeqCst) || Instant::now() >= deadline))?;
     Ok(conn)
+}
+
+/// Percent-encode a path for a SQLite URI: every byte outside the unreserved set and `/` becomes `%HH`.
+fn uri_path(p: &Path) -> String {
+    use std::os::unix::ffi::OsStrExt;
+    let mut out = String::new();
+    for &b in p.as_os_str().as_bytes() {
+        if b.is_ascii_alphanumeric() || b"/._-~".contains(&b) {
+            out.push(b as char);
+        } else {
+            out.push_str(&format!("%{b:02X}"));
+        }
+    }
+    out
 }
 
 /// A SQLite failure as one of the allowlisted errors; the text of the failure is dropped.
@@ -557,8 +462,8 @@ fn map_sqlite(e: &rusqlite::Error) -> SpendError {
 // The start-up self-test (§10.6.2a d2)
 // ---------------------------------------------------------------------------------------------------------------------------------
 
-/// Once per process: does the copy-and-open path leave a WAL store's files exactly as they were (bytes, mode, mtime, no new file)? If
-/// not, the reader is off.
+/// Once per process: does this SQLite build open a WAL store with the production options without ever creating or writing a file?
+/// If not, the reader is off.
 pub fn no_create_enforced() -> bool {
     static RESULT: OnceLock<bool> = OnceLock::new();
     *RESULT.get_or_init(self_test)
@@ -602,51 +507,78 @@ fn snapshot(dir: &Path) -> Snap {
     v
 }
 
-/// Read the self-test table through the production path: preflight, private copy, open of the copy.
-#[cfg(unix)]
-fn selftest_count(db: &Path) -> Result<i64, &'static str> {
-    let far = Instant::now() + Duration::from_secs(5);
-    let cancel = Arc::new(AtomicBool::new(false));
-    let pre = preflight(db).map_err(|_| "preflight refused")?;
-    let copy = make_copy(&pre, &cancel, far).map_err(|_| "copy failed")?;
-    let conn = open_copy(&copy.db(), &cancel, far).map_err(|_| "open of the copy failed")?;
-    conn.query_row("SELECT count(*) FROM t", [], |r| r.get::<_, i64>(0)).map_err(|_| "query failed")
-}
-
-/// The self-test's cases, run on the production path against a store in `root`; the error names the stage that failed (a fixed label,
-/// for the doctor line in part 3). In each case the rows are read and not one byte, mode bit or mtime of the source changes and no file
-/// appears beside it: with a live writer (`-wal` and `-shm` present), with an empty `-wal` of mode 0600, and with neither sidecar.
+/// The self-test's cases (§10.6.2a d2); the error names the stage that failed (a fixed label, for the doctor line in part 3).
+///
+/// 1. `-wal` but no `-shm`: the open with the production options must fail and no file may appear.
+/// 2. Both present: the rows are read and not one byte, mode bit or mtime of the files changes.
+/// 3. Neither: the production preflight refuses and opens nothing (SQLite itself creates an empty `-wal` on that open, observed with
+///    the bundled build, so the refusal is what keeps the state untouched).
+/// 4. (d2) An empty `-wal` whose mode differs from the database's: the production preflight refuses it and the file is untouched,
+///    because SQLite's own open would chmod it.
 #[cfg(unix)]
 pub(crate) fn self_test_stages(root: &Path) -> Result<(), &'static str> {
     use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
-    let src = root.join("src");
-    std::fs::DirBuilder::new().mode(0o700).create(&src).map_err(|_| "setup: folder")?;
-    let db = src.join("t.db");
-    let writer = rusqlite::Connection::open(&db).map_err(|_| "setup: open")?;
+    let far = Instant::now() + Duration::from_secs(5);
+    let cancel = Arc::new(AtomicBool::new(false));
+    // The fixture is built by a writer in `src`, then its three files are copied (bytes, while the writer is idle) to `cold` and the
+    // writer is dropped. The reads run on the cold copy: a reader in the same process as a live writer shares the writer's
+    // read-write `-shm` mapping and would write its read-marks, which a reader in another process (the host's) never does.
+    let (src, cold) = (root.join("src"), root.join("cold"));
+    for d in [&src, &cold] {
+        std::fs::DirBuilder::new().mode(0o700).create(d).map_err(|_| "setup: folder")?;
+    }
+    let db_src = src.join("t.db");
+    let writer = rusqlite::Connection::open(&db_src).map_err(|_| "setup: open")?;
     writer.pragma_update(None, "journal_mode", "WAL").map_err(|_| "setup: wal")?;
     writer.pragma_update(None, "wal_autocheckpoint", 0).map_err(|_| "setup: autocheckpoint")?;
     writer.execute_batch("CREATE TABLE t(x INTEGER); INSERT INTO t VALUES (1), (2);").map_err(|_| "setup: rows")?;
-    let check = |label_read: &'static str, label_change: &'static str| -> Result<(), &'static str> {
-        let before = snapshot(&src);
-        if selftest_count(&db).map_err(|_| label_read)? != 2 {
-            return Err(label_read);
-        }
-        if snapshot(&src) != before {
-            return Err(label_change);
-        }
-        Ok(())
-    };
-    // Case 1: a live writer, `-wal` and `-shm` present.
-    check("live writer: read failed", "live writer: source changed")?;
-    // The writer closes: the last connection checkpoints and removes both sidecars.
+    let db = cold.join("t.db");
+    for suffix in ["", "-wal", "-shm"] {
+        std::fs::copy(sidecar(&db_src, suffix), sidecar(&db, suffix)).map_err(|_| "setup: copy")?;
+    }
     drop(writer);
-    // Case 2: an empty `-wal` of mode 0600, which a SQLite open would re-mode.
-    std::fs::OpenOptions::new().write(true).create_new(true).mode(0o600).open(sidecar(&db, "-wal")).map_err(|_| "setup: empty wal")?;
-    check("empty wal: read failed", "empty wal: source changed")?;
-    // Case 3: neither sidecar, which a SQLite open would create.
-    std::fs::remove_file(sidecar(&db, "-wal")).map_err(|_| "setup: remove wal")?;
-    let _ = std::fs::remove_file(sidecar(&db, "-shm"));
-    check("no sidecar: read failed", "no sidecar: a file appeared or changed")?;
+    let (wal, shm) = (sidecar(&db, "-wal"), sidecar(&db, "-shm"));
+    let canon = std::fs::canonicalize(&db).map_err(|_| "setup: path")?;
+    let count = |c: rusqlite::Connection| c.query_row("SELECT count(*) FROM t", [], |r| r.get::<_, i64>(0));
+    // Case 2: both present.
+    let before = snapshot(&cold);
+    let n = preflight(&canon).map_err(|_| "both present: preflight refused").and_then(|p| open_ro(&p.canonical, &cancel, far).and_then(count).map_err(|_| "both present: read failed"))?;
+    if n != 2 {
+        return Err("both present: wrong rows");
+    }
+    if snapshot(&cold) != before {
+        return Err("both present: files changed");
+    }
+    // Case 1: `-wal` but no `-shm`. The open (or the first read) must fail, and no file may appear.
+    std::fs::remove_file(&shm).map_err(|_| "setup: remove shm")?;
+    let before = snapshot(&cold);
+    if open_ro(&canon, &cancel, far).and_then(count).is_ok() {
+        return Err("no shm: read succeeded");
+    }
+    if snapshot(&cold) != before || shm.exists() {
+        return Err("no shm: a file appeared or changed");
+    }
+    // Case 3: neither sidecar. The production preflight refuses before any open, and nothing changes.
+    std::fs::remove_file(&wal).map_err(|_| "setup: remove wal")?;
+    let before = snapshot(&cold);
+    if preflight(&canon).map(|_| ()) != Err(SpendError::Unreadable) {
+        return Err("neither: not refused");
+    }
+    if snapshot(&cold) != before {
+        return Err("neither: a file appeared or changed");
+    }
+    // Case 4 (d2): an empty `-wal` with a mode unlike the database's, and an `-shm`. The preflight refuses and nothing is touched.
+    let db_mode = std::fs::metadata(&db).map_err(|_| "setup: mode")?.permissions();
+    let other = if std::os::unix::fs::PermissionsExt::mode(&db_mode) & 0o777 == 0o600 { 0o640 } else { 0o600 };
+    std::fs::OpenOptions::new().write(true).create_new(true).mode(other).open(&wal).map_err(|_| "setup: empty wal")?;
+    std::fs::OpenOptions::new().write(true).create_new(true).mode(0o600).open(&shm).map_err(|_| "setup: shm")?;
+    let before = snapshot(&cold);
+    if preflight(&canon).map(|_| ()) != Err(SpendError::Unreadable) {
+        return Err("empty wal: not refused");
+    }
+    if snapshot(&cold) != before {
+        return Err("empty wal: a file changed");
+    }
     Ok(())
 }
 

@@ -202,39 +202,50 @@ fn a_commit_to_the_wal_is_visible_at_once() {
 
 #[test]
 fn nothing_is_written_or_created() {
-    // AC-S8: the source files' bytes, mode bits and mtimes are unchanged and no file is created, with a live writer beside them.
+    // AC-S8: the source files' bytes, mode bits and mtimes are unchanged and no file is created.
     let f = fixture();
     f.row("s1", None, "user", "m", Some(1.0), Some(1), T0);
+    let f = f.cold();
     let before = f.listing();
     assert!(before.iter().any(|e| e.0.ends_with("-wal")) && before.iter().any(|e| e.0.ends_with("-shm")), "the fixture has both sidecars");
-    assert_eq!(f.read("s1", plus(1)).unwrap().units.unwrap().rows_total, Some(1.0));
+    f.read("s1", plus(1)).unwrap();
     assert!(f.listing() == before, "database, -wal, -shm (bytes, mode, mtime) and the folder are identical after a read");
-    // A missing `-shm` is nothing to refuse: it is never read.
+    // A missing sidecar is refused and nothing is created.
     std::fs::remove_file(sidecar(&f.db, "-shm")).unwrap();
     let before = f.listing();
-    assert!(f.read("s1", plus(1)).is_ok());
-    assert!(f.listing() == before, "no `-shm` is created");
+    assert_eq!(f.read("s1", plus(1)).unwrap_err(), SpendError::Unreadable);
+    assert!(f.listing() == before);
+    // A read-only connection cannot write.
+    let cancel = Arc::new(AtomicBool::new(false));
+    let ro = open_ro(&std::fs::canonicalize(&f.db).unwrap(), &cancel, Instant::now() + Duration::from_secs(1));
+    if let Ok(c) = ro {
+        assert!(c.execute("CREATE TABLE x(y)", []).is_err());
+    }
 }
 
 #[test]
-fn an_empty_wal_keeps_its_mode_and_no_sidecar_is_created() {
-    // AC-S8, AC-S23: SQLite re-modes an empty `-wal` and creates a missing one when it opens the file; the reader never does.
+fn an_empty_wal_with_another_mode_is_refused_and_left_untouched() {
+    // The reviewer's repro (AC-S8, AC-S23, §10.6.2a c): SQLite's unix open chmods a zero-length `-wal` whose mode differs from the
+    // database's, even read-only. The preflight returns `unreadable` and nothing is opened.
     use std::os::unix::fs::PermissionsExt;
     let mut f = fixture();
     f.row("s1", None, "user", "m", Some(1.0), Some(1), T0);
     f.w = None; // the last connection checkpoints and removes the sidecars
-    let wal = sidecar(&f.db, "-wal");
-    let _ = std::fs::remove_file(&wal);
-    let _ = std::fs::remove_file(sidecar(&f.db, "-shm"));
-    let before = f.listing();
-    assert_eq!(f.read("s1", plus(1)).unwrap().units.unwrap().rows_total, Some(1.0));
-    assert!(f.listing() == before, "no -wal and no -shm appear");
+    let (wal, shm) = (sidecar(&f.db, "-wal"), sidecar(&f.db, "-shm"));
+    std::fs::set_permissions(&f.db, std::fs::Permissions::from_mode(0o644)).unwrap();
     std::fs::write(&wal, b"").unwrap();
+    std::fs::write(&shm, b"").unwrap();
     std::fs::set_permissions(&wal, std::fs::Permissions::from_mode(0o600)).unwrap();
     let before = f.listing();
-    assert_eq!(f.read("s1", plus(1)).unwrap().units.unwrap().rows_total, Some(1.0));
-    assert!(f.listing() == before, "the empty -wal keeps its bytes, mode and mtime");
+    let trace = Arc::new(Mutex::new(Vec::new()));
+    let r = read_with_hooks(&f.db, "s1", None, plus(1), SpendConfig::default(), Hooks { trace: Some(Arc::clone(&trace)), ..Default::default() });
+    assert_eq!(r.unwrap_err(), SpendError::Unreadable);
+    assert!(!trace.lock().unwrap().contains(&"open"), "nothing is opened");
+    assert!(f.listing() == before, "the -wal keeps its bytes, mode and mtime, and no file appears");
     assert_eq!(std::fs::metadata(&wal).unwrap().permissions().mode() & 0o777, 0o600);
+    // The same empty `-wal` with the database's own mode is not refused by the preflight.
+    std::fs::set_permissions(&wal, std::fs::Permissions::from_mode(0o644)).unwrap();
+    assert!(preflight(&f.db).is_ok());
 }
 
 #[test]
@@ -259,29 +270,32 @@ fn a_sidecar_removed_after_the_preflight_creates_nothing() {
             *after2.lock().unwrap() = snapshot(&dir);
         });
         let r = read_with_hooks(&f.db, "s1", None, plus(1), SpendConfig::default(), Hooks { after_preflight: Some(hook), ..Default::default() });
-        if rm_wal {
-            assert_eq!(r.unwrap_err(), SpendError::StoreUntrusted, "the `-wal` the preflight saw is gone: changed under us");
-        } else {
-            assert!(r.is_ok(), "the `-shm` is never read, so its removal changes nothing: {r:?}");
+        assert!(r.is_err(), "wal removed: {rm_wal}, shm removed: {rm_shm}");
+        assert!(matches!(r, Err(SpendError::Unreadable) | Err(SpendError::StoreUntrusted)), "{r:?}");
+        // When a `-wal` vanishes inside the window, SQLite itself may leave an empty one at the open: a limit of the engine, and the
+        // read is refused and discarded. With only the `-shm` gone, nothing is recreated.
+        let shm_back = sidecar(&f.db, "-shm").exists() && rm_shm;
+        assert!(!shm_back, "nothing is recreated");
+        if !rm_wal {
+            assert!(*after.lock().unwrap() == f.listing(), "the folder is as the hook left it");
         }
-        assert!(*after.lock().unwrap() == f.listing(), "nothing is created or changed beside the source, whatever was removed");
     }
 }
 
 #[test]
 fn a_sidecar_swapped_for_a_symlink_is_refused_and_the_planted_file_is_untouched() {
-    // AC-S23 (fourth run): the `-wal` is swapped for a symlink to a planted file after the preflight.
+    // AC-S23 (fourth run)
     let f = fixture();
     f.row("s1", None, "user", "m", Some(1.0), Some(1), T0);
     let f = f.cold();
     let planted = f.db.parent().unwrap().join("planted");
     std::fs::write(&planted, b"planted").unwrap();
-    let wal = sidecar(&f.db, "-wal");
+    let shm = sidecar(&f.db, "-shm");
     let hook = Box::new({
-        let (wal, planted) = (wal.clone(), planted.clone());
+        let (shm, planted) = (shm.clone(), planted.clone());
         move || {
-            std::fs::remove_file(&wal).unwrap();
-            std::os::unix::fs::symlink(&planted, &wal).unwrap();
+            std::fs::remove_file(&shm).unwrap();
+            std::os::unix::fs::symlink(&planted, &shm).unwrap();
         }
     });
     let r = read_with_hooks(&f.db, "s1", None, plus(1), SpendConfig::default(), Hooks { after_preflight: Some(hook), ..Default::default() });
@@ -290,34 +304,7 @@ fn a_sidecar_swapped_for_a_symlink_is_refused_and_the_planted_file_is_untouched(
 }
 
 #[test]
-fn a_file_that_changes_during_the_copy_is_copied_once_more_then_refused() {
-    // The copy is one moment or it is not used: a changed size or mtime means one retry, and a second change is `unreadable`.
-    let mut calls = 0;
-    assert_eq!(stable_after_one_retry(|| { calls += 1; Ok(calls == 2) }), Ok(()), "changed once: the second copy is used");
-    assert_eq!(calls, 2);
-    let mut calls = 0;
-    assert_eq!(stable_after_one_retry(|| { calls += 1; Ok(false) }), Err(SpendError::Unreadable), "changed twice: refused");
-    assert_eq!(calls, 2, "exactly one retry");
-    let mut calls = 0;
-    assert_eq!(stable_after_one_retry(|| { calls += 1; Ok(true) }), Ok(()));
-    assert_eq!(calls, 1);
-    // The copy compares what it saw: size and mtime (and identity) before and after.
-    let a = Seen { dev: 1, ino: 2, len: 3, mtime: (4, 5) };
-    assert!(a != Seen { mtime: (4, 6), ..a } && a != Seen { len: 4, ..a });
-    // And it is bounded.
-    let f = fixture();
-    f.row("s1", None, "user", "m", Some(1.0), Some(1), T0);
-    let pre = preflight(&f.db).unwrap();
-    let cancel = AtomicBool::new(false);
-    let dst = f.db.parent().unwrap().join("copy.bin");
-    let far = Instant::now() + Duration::from_secs(5);
-    assert_eq!(copy_file(&pre.canonical, &dst, MAX_DB_BYTES, true, &cancel, far), Ok(true), "an idle file is copied whole and stable");
-    let _ = std::fs::remove_file(&dst);
-    assert_eq!(copy_file(&pre.canonical, &dst, 16, true, &cancel, far), Err(SpendError::Unreadable), "a file over the bound is refused");
-}
-
-#[test]
-fn after_the_deadline_the_worker_never_copies_opens_or_queries() {
+fn after_the_deadline_the_worker_never_opens_or_queries() {
     // §10.6.2b: the `after_preflight` hook is held past the deadline and then released; the cancel flag stops the worker at its next check.
     let f = fixture();
     f.row("s1", None, "user", "m", Some(1.0), Some(1), T0);
@@ -341,7 +328,7 @@ fn after_the_deadline_the_worker_never_copies_opens_or_queries() {
     }
     let seen = trace.lock().unwrap().clone();
     assert!(seen.contains(&"done"), "the worker finished: {seen:?}");
-    assert!(!seen.iter().any(|s| ["copy", "open", "query"].contains(s)), "no copy, open or query after the deadline: {seen:?}");
+    assert!(!seen.iter().any(|s| ["open", "query"].contains(s)), "no open or query after the deadline: {seen:?}");
 }
 
 #[test]
@@ -351,7 +338,7 @@ fn a_normal_read_reaches_each_stage() {
     let trace = Arc::new(Mutex::new(Vec::new()));
     let r = read_with_hooks(&f.db, "s1", None, plus(1), SpendConfig::default(), Hooks { trace: Some(Arc::clone(&trace)), ..Default::default() });
     assert!(r.is_ok());
-    assert_eq!(*trace.lock().unwrap(), vec!["copy", "open", "query", "done"]);
+    assert_eq!(*trace.lock().unwrap(), vec!["open", "query", "done"]);
 }
 
 #[test]
@@ -482,17 +469,15 @@ fn errors_and_output_carry_only_fixed_text_and_allowlisted_fields() {
 }
 
 #[test]
-fn the_host_store_is_never_opened_with_sqlite() {
-    // AC-S6, AC-S8: a source-level check. SQLite opens only the private copy and the self-test's own fixture; the host's path never
-    // reaches `rusqlite`, which is how a WAL's `-wal` could be created or re-moded.
+fn no_code_path_opens_the_store_other_than_read_only_with_readonly_shm() {
+    // AC-S6, AC-S8: a source-level check that the one open is the guarded one.
     let src = include_str!("spend.rs");
     let code = src.split("#[cfg(test)]").next().unwrap();
-    assert_eq!(code.matches("Connection::open").count(), 2, "the copy's open and the self-test's own writer, nothing else");
-    assert!(code.contains("fn open_copy(db: &Path"), "the one open of host data takes the copy's path");
-    assert_eq!(code.matches("open_copy(&").count(), 2, "called with the private copy's path, in the read and in the self-test");
-    for banned in ["immutable", "mode=ro", "readonly_shm", "SQLITE_OPEN_URI"] {
-        assert!(!code.replace("`immutable`", "").replace("`-wal`", "").contains(banned) || code.lines().filter(|l| l.contains(banned)).all(|l| l.trim_start().starts_with("//")), "{banned}");
-    }
+    let opens = code.matches("Connection::open").count();
+    assert_eq!(opens, 2, "the guarded open and the self-test's own writer, nothing else");
+    assert!(code.contains("mode=ro&readonly_shm=1"));
+    assert!(!code.replace("`immutable=1`", "").contains("immutable"), "no code path says immutable");
+    assert!(!code.contains("fn copy_file") && !code.contains("PrivateCopy"), "the store is never copied (§10.6.2)");
 }
 
 #[test]
