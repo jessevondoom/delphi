@@ -963,6 +963,9 @@ pub struct Server {
     host_session: HostSession,
     /// `specs/062` §3.3.1: what detection decided, as a host-safe note (the source and a reason code, never a project or a path).
     scope_note: Option<String>,
+    /// The home layer and no project, by a refused named source: no call goes to the daemon (it cannot yet be told the home-only
+    /// scope or the held launch folder; its own `admit` is a later part).
+    home_only: bool,
 }
 
 /// The role the most recent successful `get_agent` adopted, with its `search_use` (`specs/109` §13.1 item 1). Requests run on workers,
@@ -1049,7 +1052,7 @@ impl Server {
         // A workspace directory is `<home>/workspaces/<name>`.
         let packs = ws.parent().and_then(Path::parent).zip(ws.file_name().and_then(|n| n.to_str())).map(|(home, name)| Packs::new(WorkspacePaths::new(home, name)));
         let cwd = std::env::current_dir().unwrap_or_else(|_| ws.to_path_buf());
-        Server { config_path: Some(ws.join("config.toml")), packs, project: Some(Project::new(ws, &cwd)), link: HostLink::for_workspace(ws, &cwd), initialized: Default::default(), client: Default::default(), launch: cwd.clone(), cwd, pool_live: Default::default(), pack_ledger: Default::default(), host_session: Default::default(), scope_note: None }
+        Server { config_path: Some(ws.join("config.toml")), packs, project: Some(Project::new(ws, &cwd)), link: HostLink::for_workspace(ws, &cwd), initialized: Default::default(), client: Default::default(), launch: cwd.clone(), cwd, pool_live: Default::default(), pack_ledger: Default::default(), host_session: Default::default(), scope_note: None, home_only: false }
     }
 
     /// Resolve the project from `cwd` instead of this process's working directory.
@@ -1078,16 +1081,23 @@ impl Server {
         s
     }
 
-    /// The home layer and no project, by construction. Calls to the daemon carry the filesystem root, which lies in no registered
-    /// project, so the daemon resolves no project either (the daemon's own `admit` with the recorded launch folder is a later part).
+    /// The home layer and no project, by construction, and no daemon: the daemon takes its folder from the call and cannot yet be told
+    /// "home only" or the held launch folder, so a call that would reach it is answered here instead (the daemon's own `admit` with the
+    /// recorded launch folder is a later part). Nothing is logged or written through the daemon from a home-only session.
     fn home_only(mut self, ws: &Path) -> Server {
-        let anchor = Path::new("/");
         self.project = Some(Project::home_only(ws));
-        if let Some(l) = self.link.as_mut() {
-            l.set_cwd(anchor);
-        }
-        self.cwd = anchor.to_path_buf();
+        self.link = None;
+        self.cwd = Path::new("/").to_path_buf();
+        self.home_only = true;
         self
+    }
+
+    fn no_link(&self) -> String {
+        if self.home_only {
+            "this session's project source was not used, so it has the home layer only and cannot use the daemon: fix the source or restart the server".to_string()
+        } else {
+            "no Delphi workspace resolved: run `delphi` to initialize one, or pass --workspace/--home".to_string()
+        }
     }
 
     /// The host-safe note about a refused named source, if any.
@@ -1098,7 +1108,7 @@ impl Server {
     /// No workspace resolved: the defaults, which are on.
     pub fn without_workspace() -> Server {
         let cwd = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
-        Server { config_path: None, packs: None, project: None, link: None, initialized: Default::default(), client: Default::default(), launch: cwd.clone(), cwd, pool_live: Default::default(), pack_ledger: Default::default(), host_session: Default::default(), scope_note: None }
+        Server { config_path: None, packs: None, project: None, link: None, initialized: Default::default(), client: Default::default(), launch: cwd.clone(), cwd, pool_live: Default::default(), pack_ledger: Default::default(), host_session: Default::default(), scope_note: None, home_only: false }
     }
 
     /// Read at every tool call. A workspace with no `config.toml` yet has the defaults, which are on; a file that exists but
@@ -1126,6 +1136,11 @@ impl Server {
     fn held_line(&self) -> Option<String> {
         let ws = self.config_path.as_ref().and_then(|c| c.parent())?;
         crate::scope::held_here(ws, &self.launch)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn link_for_tests(&self) -> Option<&HostLink> {
+        self.link.as_ref()
     }
 
     #[cfg(test)]
@@ -1312,7 +1327,7 @@ impl Server {
     /// A call through the daemon's host socket; the daemon's own answer, or why it could not be asked. How long the socket waits
     /// depends on the method ([`socket_wait`]).
     fn daemon(&self, method: &str, args: &Value) -> Result<String, String> {
-        let link = self.link.as_ref().ok_or_else(|| "no Delphi workspace resolved: run `delphi` to initialize one, or pass --workspace/--home".to_string())?;
+        let link = self.link.as_ref().ok_or_else(|| self.no_link())?;
         link.call_within(method, args, socket_wait(method)).map(|v| v.to_string())
     }
 
@@ -1349,7 +1364,7 @@ impl Server {
     /// The seat's id is handed to `job` the moment it exists (`specs/104` §12 A1): a host that cancels the request, or goes away, before
     /// it has the id gets the seat stopped, and a cancelled request stops polling.
     fn ask_job(&self, first_method: &str, args: &Value, job: &Job) -> Result<String, String> {
-        let link = self.link.as_ref().ok_or_else(|| "no Delphi workspace resolved: run `delphi` to initialize one, or pass --workspace/--home".to_string())?;
+        let link = self.link.as_ref().ok_or_else(|| self.no_link())?;
         let mut first = true;
         let mut step = |v: &Value| {
             if std::mem::take(&mut first) {
@@ -2046,15 +2061,15 @@ impl Handler for Server {
 
 /// `delphi mcp`, on this process's stdin and stdout.
 pub fn run(ws: Option<&Path>) -> i32 {
-    run_with(ws, None, std::env::var("DELPHI_PROJECT_DIR").ok().as_deref())
+    run_with(ws, None, std::env::var_os("DELPHI_PROJECT_DIR").as_deref())
 }
 
-/// [`run`] with `--cwd` and `DELPHI_PROJECT_DIR` given (`specs/062` §3.3.1 Rule 1, sources 3 and 4).
-pub fn run_with(ws: Option<&Path>, cwd_flag: Option<&str>, env_dir: Option<&str>) -> i32 {
+/// [`run`] with `--cwd` and `DELPHI_PROJECT_DIR` given (`specs/062` §3.3.1 Rule 1, sources 3 and 4), as the operating system gives them.
+pub fn run_with(ws: Option<&Path>, cwd_flag: Option<&std::ffi::OsStr>, env_dir: Option<&std::ffi::OsStr>) -> i32 {
     let server = match ws {
         Some(w) => {
             let launch = std::env::current_dir().unwrap_or_else(|_| w.to_path_buf());
-            let d = crate::mcp_detect::detect(w, &launch, cwd_flag, env_dir);
+            let d = crate::mcp_detect::detect_os(w, &launch, cwd_flag, env_dir);
             let server = Server::new(w).with_detected(w, &launch, &d);
             if let Some(n) = server.scope_note() {
                 eprintln!("delphi mcp: {n}");
@@ -2106,6 +2121,26 @@ mod tests {
 
     fn tool(s: &mut Server, name: &str) -> Value {
         call(s, json!({"jsonrpc": "2.0", "id": 7, "method": "tools/call", "params": {"name": name, "arguments": {}}}))
+    }
+
+    /// `specs/062` §3.3.1, S13a part 1: a home-only session (a refused named source) sends nothing to the daemon. The daemon takes its
+    /// folder from the call and cannot yet be told "home only" or the held launch folder, so `search_kb` (which logs misses) and every
+    /// other daemon call is answered here; it must not reach a socket, even one that is listening.
+    #[test]
+    fn a_home_only_session_sends_no_call_to_the_daemon() {
+        let (t, dir) = real_ws();
+        let launch = t.path().join("launch");
+        std::fs::create_dir_all(&launch).unwrap();
+        let d = crate::mcp_detect::detect(&dir, &launch, Some("/no/such/dir/at/all"), None);
+        let mut s = Server::new(&dir).with_detected(&dir, &launch, &d);
+        assert!(s.link_for_tests().is_none(), "there is no socket to send to");
+        init(&mut s);
+        let r = call_tool(&mut s, "search_kb", json!({"query": "anything"}));
+        assert_eq!(r["result"]["isError"], true, "{r}");
+        assert!(text_of(&r).contains("home layer only"), "{r}");
+        // A session whose source was used keeps its daemon link.
+        let ok = crate::mcp_detect::detect(&dir, &launch, None, None);
+        assert!(Server::new(&dir).with_detected(&dir, &launch, &ok).link_for_tests().is_some());
     }
 
     /// `specs/098` §6.2, `specs/089` P7: the socket outlasts the daemon's own wait for every method that waits there. The daemon's

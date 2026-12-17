@@ -59,14 +59,25 @@ impl Detected {
 pub fn detect(ws_dir: &Path, launch: &Path, flag: Option<&str>, env: Option<&str>) -> Detected {
     let named = flag.map(|s| (Source::Flag, s)).or_else(|| env.map(|s| (Source::Env, s)));
     if let Some((source, raw)) = named {
-        let p = PathBuf::from(raw);
-        let admission = scope::admit(ws_dir, launch, Candidate::Folder(&p));
-        let folder = matches!(admission, Admission::Project(_)).then(|| std::fs::canonicalize(&p).unwrap_or(p));
+        // The folder applied is the one `admit` validated: the path is never canonicalized a second time.
+        let (admission, folder) = scope::admit_checked(ws_dir, launch, Candidate::Folder(Path::new(raw)));
         return Detected { source, folder, admission };
     }
     let admission = scope::admit(ws_dir, launch, Candidate::Folder(launch));
     // The launch folder is kept as it is (today's behaviour): a held or unregistered launch folder resolves as it always did.
     Detected { source: Source::Launch, folder: Some(launch.to_path_buf()), admission }
+}
+
+/// [`detect`] with the values as the operating system gives them. A value that is not valid UTF-8 is refused `not_admitted` before any
+/// path lookup: it is never rewritten into a spelling that could match a registered folder.
+pub fn detect_os(ws_dir: &Path, launch: &Path, flag: Option<&std::ffi::OsStr>, env: Option<&std::ffi::OsStr>) -> Detected {
+    let named = flag.map(|s| (Source::Flag, s)).or_else(|| env.map(|s| (Source::Env, s)));
+    if let Some((source, raw)) = named {
+        if raw.to_str().is_none() {
+            return Detected { source, folder: None, admission: Admission::Home(scope::Refusal::NotAdmitted) };
+        }
+    }
+    detect(ws_dir, launch, flag.and_then(|s| s.to_str()), env.and_then(|s| s.to_str()))
 }
 
 #[cfg(test)]
@@ -183,5 +194,43 @@ mod tests {
         assert_eq!(d.admission, Admission::Home(Refusal::LaunchHeld));
         let s = crate::mcp_host::Server::new(&ws).with_detected(&ws, &held, &d);
         assert!(s.held_line_for_tests().is_some(), "the held launch folder is still what the held check reads");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_value_that_is_not_valid_utf8_is_refused_before_any_path_lookup() {
+        use std::os::unix::ffi::OsStrExt;
+        let t = tempfile::tempdir().unwrap();
+        // A registered folder whose name holds U+FFFD: the lossy spelling of the bytes below.
+        let lookalike = t.path().join("p\u{FFFD}");
+        let (_h, ws) = fixture(&[("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", &lookalike)]);
+        let mut bytes = t.path().as_os_str().as_bytes().to_vec();
+        bytes.extend_from_slice(b"/p\xFF");
+        let raw = std::ffi::OsStr::from_bytes(&bytes);
+        assert_eq!(detect(&ws, t.path(), None, Some(raw.to_string_lossy().as_ref())).admission, Admission::Project(scope::ProjectId::parse("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa").unwrap()), "the fixture: the lossy spelling would match");
+        for (flag, env, source) in [(Some(raw), None, Source::Flag), (None, Some(raw), Source::Env)] {
+            let d = detect_os(&ws, t.path(), flag, env);
+            assert_eq!((d.source, d.admission.clone(), d.folder.clone()), (source, Admission::Home(Refusal::NotAdmitted), None));
+        }
+        // A valid value passes through unchanged.
+        let ok = detect_os(&ws, t.path(), None, Some(lookalike.as_os_str()));
+        assert!(matches!(ok.admission, Admission::Project(_)));
+    }
+
+    #[test]
+    fn the_folder_applied_is_the_one_admit_validated() {
+        let t = tempfile::tempdir().unwrap();
+        let a = t.path().join("a");
+        let (_h, ws) = fixture(&[("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", &a)]);
+        let link = t.path().join("link");
+        std::os::unix::fs::symlink(&a, &link).unwrap();
+        let (adm, folder) = scope::admit_checked(&ws, t.path(), Candidate::Folder(&link));
+        assert!(matches!(adm, Admission::Project(_)));
+        assert_eq!(folder.as_deref(), Some(std::fs::canonicalize(&a).unwrap().as_path()), "admit returns the canonical folder");
+        // Detection applies exactly that result, not a spelling of its own.
+        let d = detect(&ws, t.path(), Some(link.to_str().unwrap()), None);
+        assert_eq!(d.folder, folder);
+        // A refusal carries no folder.
+        assert_eq!(scope::admit_checked(&ws, t.path(), Candidate::Folder(t.path())).1, None);
     }
 }

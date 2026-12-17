@@ -538,44 +538,49 @@ pub enum Admission {
 /// included), and the candidate resolves through [`resolve`] to a registered project that is not the default, not held, with no
 /// diagnostic and no marker problem, and whose root exists. Privacy is not a rule here: a private project may be selected. It registers,
 /// writes and scaffolds nothing, and it never reads `Caller.cwd`.
-pub fn admit(ws_dir: &Path, launch_cwd: &Path, candidate: Candidate<'_>) -> Admission {
+pub fn admit_checked(ws_dir: &Path, launch_cwd: &Path, candidate: Candidate<'_>) -> (Admission, Option<PathBuf>) {
     if resolve(ws_dir, launch_cwd).held.is_some() {
-        return Admission::Home(Refusal::LaunchHeld);
+        return (Admission::Home(Refusal::LaunchHeld), None);
     }
     let folder: PathBuf = match candidate {
         Candidate::Folder(p) => {
             if !p.is_absolute() {
-                return Admission::Home(Refusal::NotAdmitted);
+                return (Admission::Home(Refusal::NotAdmitted), None);
             }
             match std::fs::canonicalize(p) {
                 // The candidate itself must be a directory: a file would resolve to its project's root.
                 Ok(c) if c.is_dir() => c,
-                Ok(_) => return Admission::Home(Refusal::NotAdmitted),
-                Err(_) => return Admission::Home(Refusal::Stale),
+                Ok(_) => return (Admission::Home(Refusal::NotAdmitted), None),
+                Err(_) => return (Admission::Home(Refusal::Stale), None),
             }
         }
         Candidate::Project(id) => match project_root(ws_dir, id).and_then(|r| std::fs::canonicalize(r).ok()) {
             Some(root) => root,
-            None => return Admission::Home(Refusal::Stale),
+            None => return (Admission::Home(Refusal::Stale), None),
         },
     };
     let active = resolve(ws_dir, &folder);
     if active.held.is_some() {
-        return Admission::Home(Refusal::Held);
+        return (Admission::Home(Refusal::Held), None);
     }
     if active.diagnostic.is_some() || active.marker_problem.is_some() {
-        return Admission::Home(Refusal::NotAdmitted);
+        return (Admission::Home(Refusal::NotAdmitted), None);
     }
     match active.project {
         Some(id) if id.as_str() != DEFAULT_PROJECT => {
             if is_registered(ws_dir, &id) && project_root(ws_dir, &id).is_some_and(|r| r.is_dir()) {
-                Admission::Project(id)
+                (Admission::Project(id), Some(folder))
             } else {
-                Admission::Home(Refusal::Stale)
+                (Admission::Home(Refusal::Stale), None)
             }
         }
-        _ => Admission::Home(Refusal::Unregistered),
+        _ => (Admission::Home(Refusal::Unregistered), None),
     }
+}
+
+/// [`admit_checked`] without the folder.
+pub fn admit(ws_dir: &Path, launch_cwd: &Path, candidate: Candidate<'_>) -> Admission {
+    admit_checked(ws_dir, launch_cwd, candidate).0
 }
 
 /// The host line for a held `cwd`, or `None` when it is not held (`specs/058` §23.2 R4).

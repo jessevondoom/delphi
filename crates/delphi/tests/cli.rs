@@ -816,3 +816,35 @@ fn mcp_cwd_flag_picks_the_workspace_before_the_launch_folder_and_startup_refusal
     let err = text(&o.stderr);
     assert!(err.contains("--cwd was not used (not_admitted)"), "{err}");
 }
+
+/// Spec 062 §3.3.1 (A2): an existing but unregistered `--cwd`, launched from a registered project with no `default` workspace, keeps the
+/// launch workspace for the home layer (it is not the defaults-only server) and says why; a non-UTF-8 `DELPHI_PROJECT_DIR` is refused
+/// the same way, and neither prints a path.
+#[test]
+fn mcp_an_unregistered_or_undecodable_named_source_keeps_the_launch_workspace_for_the_home_layer() {
+    use std::os::unix::ffi::OsStrExt;
+    let (t, home) = workspace();
+    let proj = t.path().join("proj");
+    let unregistered = t.path().join("unregistered-dir");
+    std::fs::create_dir_all(&unregistered).unwrap();
+    let base = |c: &mut Command| {
+        c.arg("--home").arg(&home).env_remove("DELPHI_WORKSPACE").env_remove("DELPHI_PROJECT_DIR").stdin(Stdio::null()).current_dir(&proj);
+    };
+    let mut c = Command::new(DELPHI);
+    c.arg("mcp").args(["--cwd", unregistered.to_str().unwrap()]);
+    base(&mut c);
+    let err = text(&c.output().unwrap().stderr);
+    assert!(!err.contains("serving with the defaults"), "{err}");
+    assert!(err.contains("--cwd was not used (unregistered)"), "{err}");
+    assert!(!err.contains("unregistered-dir") && !err.contains(t.path().to_str().unwrap()), "R8: {err}");
+    let mut bad = t.path().as_os_str().as_bytes().to_vec();
+    bad.extend_from_slice(b"/p\xFF");
+    let mut c = Command::new(DELPHI);
+    c.arg("mcp");
+    base(&mut c);
+    c.env("DELPHI_PROJECT_DIR", std::ffi::OsStr::from_bytes(&bad));
+    let err = text(&c.output().unwrap().stderr);
+    assert!(!err.contains("serving with the defaults"), "{err}");
+    assert!(err.contains("DELPHI_PROJECT_DIR was not used (not_admitted)"), "{err}");
+    assert!(!err.contains(t.path().to_str().unwrap()), "R8: {err}");
+}
