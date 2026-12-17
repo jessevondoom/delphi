@@ -102,7 +102,15 @@ pub struct LaunchProfile {
 }
 
 /// The CLI's own tools named in `--disallowedTools` of a locked-down launch. `--tools ""` is the guard; this list only repeats it.
-pub const NATIVE_TOOL_NAMES: &[&str] = &["Bash", "Read", "Write", "Edit", "MultiEdit", "Glob", "Grep", "LS", "WebFetch", "WebSearch", "Task", "Agent", "Skill", "NotebookEdit", "NotebookRead", "TodoWrite", "BashOutput", "KillShell", "SlashCommand", "ExitPlanMode"];
+/// Also the whole of a Standard-tools Claude span's `--tools` list (spec 058 E3-1), so it must hold every tool the CLI gives by default:
+/// the first line is the default set of Claude Code 2.1.348 as its own `system/init` event reports it (`claude -p … --output-format
+/// stream-json --verbose --strict-mcp-config`), and `Glob`, `Grep` and `TaskCreate` are the further tools the CLI accepts by name there.
+/// The older names after them are kept: a CLI that lacks one ignores it.
+pub const NATIVE_TOOL_NAMES: &[&str] = &[
+    "Bash", "CronCreate", "CronDelete", "CronList", "DesignSync", "Edit", "EnterWorktree", "ExitWorktree", "ListAgents", "McpTaskCheck", "Monitor", "NotebookEdit", "PushNotification", "Read", "RemoteTrigger", "ReportFindings",
+    "ScheduleWakeup", "SendMessage", "Skill", "Task", "TaskStop", "ToolSearch", "WebSearch", "Workflow", "Write", "Glob", "Grep", "TaskCreate",
+    "MultiEdit", "LS", "WebFetch", "Agent", "NotebookRead", "TodoWrite", "BashOutput", "KillShell", "SlashCommand", "ExitPlanMode",
+];
 /// The turn cap of a locked-down launch when the profile sets none.
 pub const LOCKED_MAX_TURNS: u32 = 12;
 

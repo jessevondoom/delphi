@@ -5770,6 +5770,46 @@ mod tests {
         }
     }
 
+    /// E3-1 item 4: whatever carrier runs a role, its own tool list is inside the plan's: `extra_native` is empty, so the launcher never
+    /// refuses a start for it. The carrier lists are built as `harness_run` builds them.
+    #[tokio::test]
+    async fn spec_058_e3_s1_no_current_carrier_and_role_exposes_a_native_tool_outside_the_plan() {
+        let f = setup(vec![], 5.0, |_| {});
+        let cfg = f.engine.cfg.get();
+        let claude = cfg.harness.get("claude").cloned().unwrap_or_default();
+        let agy = cfg.harness.get("agy").cloned().unwrap_or_default();
+        for role in crate::frontmatter::ROLES {
+            let Ok(manifest) = f.engine.ws.load_manifest(role) else { continue };
+            let handoff = HandoffEnvelope::root(&f.m.id, "t1", role, "Do it", vec![]);
+            let plan = f.engine.plan_of_child(&f.m, "t1", 1, &handoff, &manifest, None, delphi_core::provenance::Tier::L0).await.unwrap();
+            let launch = plan.launch(&plan.hash()).unwrap();
+            let own = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+            let mut carriers: Vec<(&str, Vec<String>)> = vec![("claude, profile tools", claude.native_tools.clone()), ("agy", crate::bridge::agy_native_tools(&agy.native_tools))];
+            if builds(&manifest) {
+                carriers.push(("claude, standard", crate::harness::NATIVE_TOOL_NAMES.iter().map(|s| s.to_string()).collect()));
+                carriers.push(("copilot, acp builder", own(&crate::harness::COPILOT_ACP_BUILDER_TOOLS)));
+                carriers.push(("copilot, standard", own(&crate::harness::COPILOT_READ_TOOLS)));
+            }
+            for (carrier, list) in carriers {
+                // A Builder's Claude launch is given no profile tools (`lp.native_tools` is empty for a Builder), and a read-only seat none either.
+                let list = if carrier == "claude, profile tools" && builds(&manifest) { vec![] } else { list };
+                assert!(launch.extra_native(&list).is_empty(), "{role} on {carrier}: {:?}", launch.extra_native(&list));
+            }
+        }
+    }
+
+    /// The default tool set of Claude Code 2.1.348, as the CLI's own `system/init` event lists it: a Standard-tools span is given
+    /// `NATIVE_TOOL_NAMES` with `--tools`, so none of these may be missing from it.
+    #[test]
+    fn spec_058_e3_s1_the_native_tool_list_holds_the_clis_whole_default_set() {
+        for t in [
+            "Bash", "CronCreate", "CronDelete", "CronList", "DesignSync", "Edit", "EnterWorktree", "ExitWorktree", "ListAgents", "McpTaskCheck", "Monitor", "NotebookEdit", "PushNotification", "Read", "RemoteTrigger", "ReportFindings",
+            "ScheduleWakeup", "SendMessage", "Skill", "Task", "TaskStop", "ToolSearch", "WebSearch", "Workflow", "Write",
+        ] {
+            assert!(crate::harness::NATIVE_TOOL_NAMES.contains(&t), "{t} is a default tool of the CLI and is not in NATIVE_TOOL_NAMES");
+        }
+    }
+
     /// A task from the operator, as a console message makes one, whose first model turn calls `change_setting`.
     async fn ask_for_a_setting(steps: Vec<Step>, prompt: &'static str) -> Fx {
         let f = setup(steps, 5.0, |_| {});

@@ -103,6 +103,23 @@ const NATIVE: &[(&str, Class)] = &[
     ("KillShell", Class::Shell),
     ("SlashCommand", Class::Delegation),
     ("ExitPlanMode", Class::Note),
+    // The default set of Claude Code 2.1.348 beyond those (`harness::NATIVE_TOOL_NAMES`), classed by what each is for. `DesignSync`,
+    // `ReportFindings` and `TaskCreate` are not classed here (their effect is not clear from the CLI): they are shell-class until they are.
+    ("CronCreate", Class::Timer),
+    ("CronDelete", Class::Timer),
+    ("CronList", Class::Timer),
+    ("ScheduleWakeup", Class::Timer),
+    ("ListAgents", Class::Read),
+    ("McpTaskCheck", Class::Read),
+    ("ToolSearch", Class::Read),
+    ("Monitor", Class::Shell),
+    ("TaskStop", Class::Shell),
+    ("EnterWorktree", Class::WorktreeWrite),
+    ("ExitWorktree", Class::WorktreeWrite),
+    ("PushNotification", Class::Outbound),
+    ("RemoteTrigger", Class::Outbound),
+    ("SendMessage", Class::Delegation),
+    ("Workflow", Class::Delegation),
     // The Antigravity CLI's own web tools (`bridge::agy_native_tools`) and the Copilot CLI's file tools (`harness::COPILOT_ACP_BUILDER_TOOLS`).
     ("search_web", Class::Network),
     ("read_url_content", Class::Network),
@@ -119,9 +136,16 @@ const READ_TOOLS: &[&str] = &[
     "get_agent", "get_skill", "list_roles", "list_skills", "specs_status", "specs_show", "specs_list", "search_project", "search_memory", "query_memory", "kb_retrieve", "search_kb", "delphi_roster",
     "session_brief", "scaffold_status", "route", "recall_sessions", "handoff_get", "help_result", "council_status", "council_result", "research_status", "research_result", "research_feed", "ask_result",
     "read_file", "read_doc", "list_dir", "search", "kb_search", "recall_memory", "xenia_search", "check",
+    // Engine tools whose own code only reads (each classifies Green/Read, `tools.rs`): `xenia_help` explains the store from a fixed text,
+    // `external_available` answers whether a tool exists, `inspect_system` reads health (`classify_inspect_system`, "side-effect free"),
+    // `strategy_trace` and `check_alignment` parse a document read through the same guarded path as `read_file`.
+    "xenia_help", "external_available", "inspect_system", "strategy_trace", "check_alignment",
 ];
+/// Delphi tools that write one inert, operator-facing record that carries the span's own tier: a lesson (`note` takes
+/// `min(span ceiling, L3)`) and a thread label (`name_thread` emits one `thread.named` event and touches nothing else).
+const NOTE_TOOLS: &[&str] = &["note", "name_thread"];
 /// Delphi tools that hand text to Delphi to stage: nothing is changed until Delphi's own gates take it.
-const CAPTURE_TOOLS: &[&str] = &["request_research", "record_research", "capture_source", "record_finding", "propose_kb_entry", "propose_note", "propose_council_record", "record_session_summary", "handoff_put"];
+const CAPTURE_TOOLS: &[&str] = &["request_research", "record_research", "capture_source", "record_finding", "propose_kb_entry", "propose_note", "propose_council_record", "record_session_summary", "handoff_put", "suggest_rule"];
 /// Delphi tools that start other work (a role, a Panel, a review, a foreign seat).
 const DELEGATION_TOOLS: &[&str] =
     &["dispatch_agent", "spawn_agent_pack", "consult_orchestrator", "request_help", "request_council", "request_review", "council_frame", "council_open", "council_brief", "council_submit", "council_choose", "request_test_authorization", "cancel_job", "ask_family"];
@@ -132,6 +156,8 @@ pub fn delphi_class(name: &str) -> Class {
         Class::Read
     } else if CAPTURE_TOOLS.contains(&name) {
         Class::Capture
+    } else if NOTE_TOOLS.contains(&name) {
+        Class::Note
     } else if DELEGATION_TOOLS.contains(&name) {
         Class::Delegation
     } else if name == "timer" {
@@ -646,6 +672,12 @@ impl Decision {
     }
 }
 
+/// Is this a tool the engine's own registry registers (not one of the MCP host's)?
+fn engine_tool(name: &str) -> bool {
+    static NAMES: std::sync::OnceLock<BTreeSet<String>> = std::sync::OnceLock::new();
+    NAMES.get_or_init(|| crate::tools::Registry::builtin().defs(true).into_iter().map(|d| d.name).collect()).contains(name)
+}
+
 /// Item 3(a): is every grant on the closed list? Delphi's read and capture tools, local notes and drafts, reading scopes, the
 /// reading native tools, and (for the `architect` only, once built) `propose_spec`. Anything else, a grant not in the inventory
 /// included, is not.
@@ -658,8 +690,9 @@ fn closed_list(plan: &Plan) -> bool {
         let Some((k, name)) = g.split_once(':') else { return false };
         match k {
             kind::DELPHI if name == "propose_spec" => plan.role == "architect" && PROPOSE_SPEC_PREREQUISITES_BUILT,
-            // By identity: the tool is one of Delphi's read or capture tools, the role's own table holds it, and its class says so.
-            kind::DELPHI => c.cardless() && *c != Class::Note && (READ_TOOLS.contains(&name) || CAPTURE_TOOLS.contains(&name)) && role_tools.contains(&name),
+            // By identity: the tool is one of Delphi's read, capture or note tools, its class says so, and it is the role's own: in the
+            // role's MCP table (`worker_tools`) or in the engine's own registry (`engine_tool`, whose tools no MCP table lists).
+            kind::DELPHI => c.cardless() && (READ_TOOLS.contains(&name) || CAPTURE_TOOLS.contains(&name) || NOTE_TOOLS.contains(&name)) && (role_tools.contains(&name) || engine_tool(name)),
             kind::WRITE => name == "note" && *c == Class::Note,
             kind::EXEC => READING_EXECUTE.contains(&name) && *c == Class::Read,
             // A native tool, a connector, a delegation, a timer, a setting, auto-approval: never on the list.
@@ -1044,14 +1077,37 @@ mod tests {
         // A native tool of class read is not a Delphi read or capture tool: item 3(a) does not list it.
         assert_eq!(inv().class_of("native:Read"), Some(Class::Read));
         assert!(card(Want::new("scout", Tier::L0).grant(id(kind::DELPHI, "search_kb")).grant(id(kind::NATIVE, "Read"))));
-        // A Delphi read tool that is not on this role's table (the assistant has no capture tools; `read_file` is no worker tool).
+        // An MCP tool that is not on this role's table (the assistant has no capture tools) is carded; an engine tool of the registry is
+        // the role's own when the engine offers it, and `read_file` is one (it is on no MCP table).
         assert!(card(Want::new("assistant", Tier::L0).grant(id(kind::DELPHI, "record_research"))));
-        assert!(card(Want::new("scout", Tier::L0).grant(id(kind::DELPHI, "read_file"))));
+        let with_read = inv().with_engine_tools(["read_file"]);
+        assert!(!matches!(decide(&Plan::build(&with_read, Want::new("scout", Tier::L0).grant(id(kind::DELPHI, "read_file"))), None), Decision::Card { .. }));
+        assert!(card(Want::new("scout", Tier::L0).grant(id(kind::DELPHI, "read_file"))), "an inventory that does not offer it never lists it");
         // An unclassified name is a governed write, and a name the lists do not carry is never cardless even when the inventory says read.
         let wide = inv().with_engine_tools(["brand_new_tool"]);
         assert!(matches!(decide(&Plan::build(&wide, Want::new("scout", Tier::L0).grant(id(kind::DELPHI, "brand_new_tool"))), None), Decision::Card { .. }));
         // A manifest execute name of class read that is not a reading scope is carded.
         assert!(card(Want::new("scout", Tier::L0).grant(id(kind::EXEC, "test-runner"))));
+    }
+
+    /// Cause B: an engine tool is classed by what its own code does, not carded for being unlisted. A reader holding only these is cardless;
+    /// a tool that writes, sends, fetches or delegates is not.
+    #[test]
+    fn spec_058_e3_s1_engine_tools_are_classed_by_what_they_do() {
+        let card = |role: &str, tool: &str| matches!(decide(&Plan::build(&inv().with_engine_tools([tool]), Want::new(role, Tier::L0).grant(id(kind::DELPHI, tool))), None), Decision::Card { .. });
+        for t in ["read_file", "read_doc", "list_dir", "search", "check", "kb_search", "recall_memory", "xenia_search", "xenia_help", "external_available", "inspect_system", "strategy_trace", "check_alignment", "verify_source"] {
+            assert_eq!(delphi_class(t), Class::Read, "{t}");
+        }
+        for t in ["note", "name_thread"] {
+            assert_eq!(delphi_class(t), Class::Note, "{t}");
+        }
+        assert_eq!(delphi_class("suggest_rule"), Class::Capture);
+        for t in ["read_file", "kb_search", "xenia_help", "note", "name_thread", "suggest_rule", "record_finding"] {
+            assert!(!card("strategist", t), "{t} is a read, capture or note tool of the engine");
+        }
+        for t in ["write_file", "write_report", "ratify_fact", "validate_claims", "propose_admin_action", "run_command", "dispatch_agent", "timer", "change_setting", "raise_decision", "record_change"] {
+            assert!(card("strategist", t), "{t} is not a read, capture or note tool");
+        }
     }
 
     /// Review P1: one grant representation. Everything the launch reads is in the hash, and the launch is derived from the grants alone.
