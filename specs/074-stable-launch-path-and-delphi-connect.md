@@ -61,6 +61,7 @@ Requirements (071 §12 plus Council round 1):
 7. **Source and release (operator decision 071 D-5(B), no pinning; live proof required before C2).** C2 may not merge until a recorded proof against the real Claude Code shows that `claude plugin marketplace add jessevondoom/delphi` (a GitHub source, not a local directory) resolves as this requirement says, and what `claude plugin update` does afterwards; where the real behaviour differs, the plan text describes the actual behaviour. The source is the constant `jessevondoom/delphi`, never operator- or agent-supplied. The plan states plainly what is fetched and when: the host resolves that repository's marketplace at connect time and tracks its releases afterwards. The plan does not claim a commit it cannot know. After the run, the E2 check reads the installed plugin release and `connect` reports it next to this binary's release. The red-team's objection to mutable release tags (071 §4, §12) stands as recorded dissent.
 8. **Preflight and ownership.** Before the plan, run the E2 read-only check. If the plugin or a `delphi` marketplace is already present (installed, disabled, stale), `connect` refuses to add it and prints `status` and the cure (`claude plugin update`/`enable`); it only adds what is absent. A record is written only after a verified success, to `$DELPHI_HOME/operator/connections.json`: host, host version as read from the host's own plugin files, plugin release, time, argv template id. A failed or partial attempt is audited (host, template id, exit status) and is never a connection record and never authorizes removal.
 9. **Removal.** `delphi connect --remove claude-code` has the same consent rules and runs `claude plugin uninstall delphi@delphi` and `claude plugin marketplace remove delphi`, and only when a connection record exists and both the plugin state (E2) and the marketplace identity (its name and source as read from the host's own state files) still match the record, which stores both. If other plugins use the `delphi` marketplace or the state differs, it refuses and prints the manual commands. After a partial add (marketplace added, install failed) `connect` reports `partial` and the exact manual cure; it does not roll back by itself.
+   *Amendment, 074-A1 (b) and (c):* the host's uninstall and marketplace-remove commands run only under the deregistration rule of (c): when the host table records them as file-preserving, or when no file was retained. The state check "still match the record" applies to the host's registry state. Which files may be removed is decided per file against the delivery manifest of (b), so an interrupted update does not turn a whole-state mismatch into a refusal. Files of the old payload still go, and the rest are listed.
 10. **File integrity.** `connections.json` is created and reopened with no symlink in any component, in a directory the user owns at 0700, file 0600, regular file, at most 64 KiB, locked, replaced atomically in the same directory, and fails closed on malformed or unsafe data.
 11. **Verify after.** The result of the E2 check is printed. `configured` is success. Any other state is reported as the check's own state (a host version the checker cannot read is `unknown`, not "failed") with the manual cure.
 12. **Offline.** With no network the host CLI fails; `connect` reports it, writes nothing of its own beyond the audit event, and does not retry.
@@ -135,6 +136,8 @@ Slices, one commit each, in this order:
 | U2 | the stale hint is recorded as proven and names `--update`; the auto-update tip | |
 | R1 | the `stable` release channel | refines 071 D-5(B) |
 
+> **Proposed amendment, not approved:** [`specs/062`](062-delphi-as-host-agent-mcp-server.md) §3.3.1 (062-A2) changes how the plugin's `delphi mcp` finds its project (roots, a pointer the operator sets). It does not change the launch path of §10.1.
+
 ### 10.1 S1: the plugin launches a stable path
 
 1. **Declaration.** The plugin's `.mcp.json` command is `${HOME}/.local/bin/delphi` (the host expands it; no shell). Each hook command is `"$HOME/.local/bin/delphi" mcp --hook <event> --host claude-code` (a hook runs through the host's shell, which expands it). Both come from the one generator, so they cannot disagree. `--print-config` is unchanged: a pasted snippet still runs a bare `delphi`, and `--absolute` still writes this binary's own path.
@@ -144,6 +147,8 @@ Slices, one commit each, in this order:
 5. **Claim limits, named.** (a) A Homebrew or custom-directory install whose plugin was installed with the host's own commands, not `delphi connect`, reads `launchable: no` until the link exists. (b) Such an install that already has the plugin and receives this release of it by a host update stops launching Delphi until the link exists; `delphi update`, `doctor` and `--check` say so and print the cure, but the host itself fails quietly. The operator accepted this in exchange for a plugin that does not depend on `PATH`; the README records that no person has run the Homebrew install. (c) Codex: `${HOME}` expansion in a plugin's command is unproven there (§10.5), so the Codex marketplace-plugin hint says so and points at `delphi connect codex`, which writes an absolute path (spec 110).
 
 ### 10.2 U1: one update moment
+
+> **Proposed, not approved:** amendment 074-A1 (§14) amends this section.
 
 1. **`delphi update` names a stale plugin.** After the workspace step, the program that is now installed runs the read-only E2 check for Claude Code, Copilot CLI and Codex and prints one line for each host whose Delphi plugin is `stale`, with the command that cures it, and one line when a plugin is installed and `launchable` is `no`, or is `yes` for a different `delphi` than the one just updated. It runs no host CLI, writes nothing and never changes the exit code. It prints nothing for a host with no plugin, and nothing on `--rollback`. **Limit:** Copilot CLI records no plugin release, so its plugin is never `stale` and this line never appears for Copilot; `delphi connect copilot --update` still works, but nothing tells the operator when to run it (§10.7).
 2. **`delphi connect <host> --update`.** Runs the host's own update for a plugin that is already installed, under every rule of §3 that governs an add: requirement 1 (where it may run), 2 (consent; the phrase is `UPDATE <host> <plan-hash>`), 3 to 6 (plan contents, fixed argv, executable identity, environment), 12 (offline) and 13 (audit). The argv rows:
@@ -267,7 +272,7 @@ This reverses part of §10.1 item 2 and §10.2 item 1 ("writes nothing"), for th
 1. **What.** After U3a, for Codex (connect install), Gemini CLI and Antigravity, `delphi update` rewrites the files in that host's Delphi install manifest whose state is `stale`, with the text this release's `connect` would write. These are exactly the files `connect` already writes "with no question asked".
    - **Only what Delphi wrote, unchanged since.** A file is rewritten only when its bytes on disk hash to the hash the manifest recorded when Delphi last wrote it (the rule `write_owned_manifest` already applies). A file that differs from its recorded hash was edited by someone else: it is reported as `modified`, left as it is, and its line names `delphi connect <host>`, whose plan shows the replacement before anything is written.
    - **No symlink anywhere on the path.** Every component from the host's root to the file is checked with `symlink_metadata`, and the root itself must be a real directory the operator owns; a symlink or a foreign owner anywhere stops the step for that host. The new text is written to a temporary file in the same verified directory and renamed over the old one.
-   - **What is written comes from the plan, not the manifest.** The files rewritten are the files of this release's `connect` plan for that host that also appear in the manifest. A manifest key only supplies a recorded hash; it is never a write target. A key with a `..`, `.` or any component that is not a normal name is refused, and the same rule applies to `--remove` (`remove_owned_manifest`), which today checks paths with `starts_with` alone.
+   - **What is written comes from the plan, not the manifest.** The files rewritten are the files of this release's `connect` plan for that host that also appear in the manifest. A manifest key only supplies a recorded hash; it is never a write target. A key with a `..`, `.` or any component that is not a normal name is refused, and the same rule applies to `--remove` (`remove_owned_manifest`), which today checks paths with `starts_with` alone. *Amendment, 074-A1 (c):* removal also opens each path without following links from the recorded root and removes through the quarantine rename. The path rule above stays as the first check.
    - **The record that vouches is in Delphi's home.** A manifest inside the folder it vouches for proves nothing: anything that can write that folder, or set `CODEX_HOME` or `GEMINI_CLI_HOME` (a `direnv` file in a cloned repository), can plant one. So U3c rewrites a host's files only when Delphi's home holds the record of that install (`operator/<host>-installed.json`, naming the host root and the hash of each path), as Antigravity's already is. `connect` for Codex and Gemini CLI writes that record from U3c on. An install whose only manifest is inside the host root (made before U3c) is reported, not rewritten, and its line names `delphi connect <host>`, which writes the record.
    - **The launch path does not change silently.** A file that embeds the launch command (Antigravity's `mcp_config.json` and `hooks.json`, Gemini CLI's `gemini-extension.json`, Codex's server entry) is rewritten only when the new command equals the one already in it, or is the stable `~/.local/bin/delphi`. Otherwise it is reported as `modified` with `delphi connect <host>`, whose plan shows the new command.
    - **Who runs it.** U3c runs only in a `delphi update` the operator started at a command line. It never runs through the app's or the daemon's update grant, the MCP server or an agent's span, by the same rule as §3 requirement 1; a run that is not at the operator's command line reports instead of writing.
@@ -277,6 +282,8 @@ This reverses part of §10.1 item 2 and §10.2 item 1 ("writes nothing"), for th
 4. **Record.** Each rewrite is an audit event, and the lines say which host was refreshed and that the host must restart its session to load it.
 
 ### 12.4 U3d: one question at a terminal for the marketplace hosts
+
+> **Proposed, not approved:** amendment 074-A1 (§14) amends this section.
 
 At an interactive terminal only (never headless, never when stdin is not a TTY, never under `--check`), after the lines of U3a, `delphi update` asks once per stale marketplace host (Claude Code, Copilot CLI, Codex): `update the Delphi plugin in <host> now? [y/N]`. A yes runs exactly `delphi connect <host> --update`, with its own plan and typed consent phrase: called in this process (or by executing `current_exe()`), never by looking `delphi` up on `PATH`; the answer is read from `/dev/tty` as §3 requirement 2 does; a recorded `--source` carries through and nothing in the question can change it. The question adds no authority: the default is no, and the consent of §10.2 item 2 is still the gate.
 
@@ -405,3 +412,219 @@ A cross-family read (ask t_0026, served by openai gpt-6.2-sol through Copilot, s
 
 - That every Homebrew prefix (`/opt/homebrew` on Apple silicon, `/usr/local` on Intel) uses group `admin`. The `/usr/local/Caskroom` case was seen on the operator's machine; `/opt/homebrew` is usually user-owned and not group-writable, and passes today.
 - Whether a hosted macOS CI runner lets a test set an ACL (AC-U3e-4 skips the real fixture where it cannot; the injected probe still runs).
+
+## 14. Amendment 074-A1 (APPROVED): host plugins and MCP servers (amends 074 §10.2 U1, §12.4)
+
+**Status: approved** by the operator on 2026-12-16 (PR #1268, at `d28798c9`), in their words: "approve specs … 074-A1 (#1268), …" (one line that approved eleven amendments at once; the rest of it names the others). Recorded by the orchestrator in the host session that holds the operator's turn (`specs/135` §20.3), after the cross-family `red-team` read (gpt-6.2-sol) of this head cleared it. Companion to spec 006's amendment A7 (#1265); the A7.n numbers below are its sections.
+
+> **Operator decision, 2026-12-16 (verbatim):** "choose the lower friction / higher capability options for any outstanding choices".
+>
+> Applied here:
+> - the legacy `--only-newer` call exits 0 once the program is installed;
+> - the spec 120 text is its own amendment, spec 120's amendment A1;
+> - spec 006's amendment A7 and 074-A1 are two PRs;
+> - the default path gets no new operator step (consent in A7.7, locks in A7.9);
+> - removal capability is kept (074-A1 (c), below).
+>
+> Applied in v4 (2026-12-16, under the same words):
+> 1. After a commit with a follow-up incomplete, the exit is 0 without `--status-exit` and 4 with it. Decided.
+> 2. An interrupted `connect --update`: confirmed. Removal is narrowed to the old payload in the unattributable-interruption window, and one `connect --update` restores it.
+> 3. A half-removed plugin tree: an open condition, to be verified at build. If a host does not skip a plugin directory without its manifest, the choice returns to the operator.
+>
+> Applied in v4.2 (2026-12-16, under the same words; none adds a step on the default path):
+> - D1. The app opts into `--status-exit` through an environment variable, `DELPHI_STATUS_EXIT=1`, not through a `--help` probe. *Why:* An old program ignores an unknown variable, so there is no probe to go stale, and the argv stays unchanged.
+> - D2. A reinstall of identical bytes does no program rename. It runs the follow-ups only. *Why:* It removes the commit ambiguity without a new witness, and it costs nothing.
+> - D3. `--review` keeps its §3.7 meaning and is not a gate. A7.5 no longer says a review can be declined. *Why:* There never was a prompt. A prompt would be new friction.
+> - D4. The host command is the only owner of the `connections` lock. *Why:* It needs no change to the host entry, so it works before #1268 merges.
+> - D5. If the plugin manifest is kept, removal of its dependent files stops. *Why:* A half-removed registered tree breaks the host, which is a worse loss than leaving files. This closes the open condition 3 of the PR decision block.
+>
+> Applied in v4.3 (2026-12-16, under the same words; none adds a step on the default path):
+> - V1. Digests travel in the child's environment, and an updater that ignores them is reported as not enforcing. *Why:* No new flag or argv change. Prevention where supported, and nothing blocked where not.
+> - V2. An approval with no digest gets the explicit version-only result. *Why:* It adds no friction and never claims more than it checked.
+> - V3. A displaced operator edit is kept until the operator moves it back, and `doctor` prints the `mv`. *Why:* No new command, and no edit is lost.
+> - V4. The tree-level decision means a stopped removal restores the whole tree. *Why:* It replaces the half-tree case with a clean state.
+>
+> Applied in v4.4 (2026-12-16, under the same words; none adds a step on the default path, and none is a real operator decision):
+> - V5. A resumed transaction completes unchecked and says so, and the digests are not enforced against it. *Friction or capability:* No friction. A new install can never strand an old one.
+> - V6. An aside copy stays when the quiescence tests do not pass, and `doctor` lists it with the command. *Friction or capability:* A small amount of leftover state, but no edit is lost.
+> - V7. A destructive host deregister never runs when files are retained. *Friction or capability:* A kept file can leave the registration present, with a printed command. That is the lesser harm, and no capability is lost.
+>
+> Open questions (the architect's v4.4 Not verified list, to be settled at build):
+> - Whether an updater can print `verified:` lines without breaking the legacy "Installed" output parse. I assume the new lines come after it.
+> - Whether `fuser` or `lsof` exists on the supported platforms. The rule falls back to "keep".
+> - Whether every host's status check can show a disabled registration. If one cannot, that host's outcome is `stop`.
+>
+> Applied in v4.5 (2026-12-16, under the same words; none adds a step on the default path, and none needs the operator):
+> - V8. Aside copies stay by default, and `doctor` offers `mv` or `rm`. *Friction:* Some leftover files and a `doctor` line. This is optional cleanup, not a required step.
+> - V9. When the manifest cannot be proven restorable, the registration stays disabled, not broken. *Friction:* The plugin is off until the next `connect --update`. That is friction on a failure path only, and it is the safe state.
+>
+> Open questions (the architect's v4.5 Not verified list, to be settled at build):
+> - Whether a host can disable a registration without deleting files, for every host.
+> - That a cross-process lock honored by editors exists. I assume none, so the "keep" default always applies.
+
+**Prerequisites.** Every unmerged reference names its PR and slice and has an interim rule.
+
+| Reference | PR and slice | Until it merges |
+| :-- | :-- | :-- |
+| Exit matrix, status lines | #1265, S1 | `connect --update` returns its current code; no status lines. |
+| Lock table (the `connections` lock) | #1265, S3 | The existing `connections.lock` is used, without a timeout change. |
+| Caller contract | #1267, spec 120's amendment A1 | Not needed here. |
+| Spec 062's amendment A2 diagnostics | PR #1264 (spec 062 §3.3.1, draft), slice S13a (project detection and startup resolution) | The notice (d) is not emitted. S8 starts only after S13a has landed or is rebased on. |
+
+**a. Resumable, idempotent `connect <host> --update`.**
+- The existing consent plan and phrase (`UPDATE <host> <plan-hash>`) are unchanged. Re-running the same command is the resume. No new command, flag or prompt.
+- Every host step is already idempotent. The change is what happens on failure:
+  - the run keeps going to the post-check where that is safe (it is read-only)
+  - it writes a `pending_update` marker into the record, under the lock
+  - it prints the A7.4 contract: `step 2 of 2 (copilot plugin update) failed: …`, `state: marketplace refreshed; plugin still 0.4.1`, `repair: delphi connect copilot --update (safe to repeat)`
+- "Nothing is rolled back." is replaced by that contract.
+
+**(b) Delivery manifest and progress.**
+
+- **Delivery manifest.** Per host and root, Delphi writes `delivery-manifest.json` in its data directory. It holds:
+  - the host;
+  - the root's realpath and identity (device and inode);
+  - the source (path, ref and the source tree's sha256);
+  - for each payload file, the relative path, sha256 and mode;
+  - the state `verified`.
+
+  It is published by temporary file and rename, and only after Delphi has written every payload file itself (by temporary file and rename) and has read back each destination file by hash. Delphi never builds it from a scan of the tree.
+- **Journal.** `pending_update` tracks progress only: which step has been done. It confers no removal authority, and a scan or two matching observations do not either. A concurrent host updater can produce matching hashes.
+- **Removal authority advances only** when a new verified manifest is published. It never moves because of the journal, a retry or an observation.
+- **After an interruption Delphi cannot attribute**, the old manifest is kept. Removal covers exactly the old-payload subset: files whose current sha256 equals a payload digest in the old manifest. A file that is in neither manifest is kept and listed with its path and the one command to remove it by hand. Plan and consent are unchanged: the existing consent plan applies.
+- **Resume.** `connect --update` is idempotent. A rerun completes the update, publishes a new verified manifest, and restores full removal. This needs no new step.
+
+**A host-produced payload becomes a delivery input only by verification against the release.** When a host's own command produces the plugin files, Delphi does not treat the tree as authoritative.
+1. Under the `connections` lock and before running the host command, Delphi snapshots the verified plugin tree. It opens the recorded root and walks it with no-follow on every component, regular files only. Each file's path and digest are recorded. A file whose digest is not the old manifest's, or that the old manifest does not list, is an operator edit. Delphi copies it to a durable conflicts directory in its data directory (temporary file, fsync, rename).
+2. It runs the host command.
+3. It reads the root again. A file whose path and digest equal the release's expected payload for that host (the plugin files this release ships) goes into the new manifest with that digest. The same bytes as Delphi's own payload carry no attribution question.
+4. **Conflicts are reported from the snapshot, not from the final tree.** A snapshot edit is reported whether the host kept it, replaced it with other content, or replaced it with the exact release bytes. The report names the path and the saved copy. A file that differs and is not in the manifest is kept and listed as before.
+5. The new manifest is published by temporary file and rename, with the directory fsynced, after the conflicts copies are durable.
+
+The snapshot is limited to the plugin tree. A symlink or a device change anywhere is skipped and listed. A cap on the file count and the total size is a constant set at build. Above it the update stops before running the host command, with the named repair.
+
+A host's row in the host table carries `delivery_input: release-payload` once this is specified for it. Until a host's row says so, `delivery_input` is `none`: removal stays narrowed to the old manifest for that host.
+
+**AC-11 (rewritten).** For an interruption at each point (before the first write, between files, after the last write and before the manifest, after the manifest and before the journal is cleared), `connect --remove` removes exactly the files that match the manifest that is current at that point, keeps and lists the rest, and never removes a file only because the journal names it.
+
+| Interrupted | Removal covers |
+| :-- | :-- |
+| Before the first write | all of the old payload |
+| Between files | the old payload that is unchanged |
+| After the last write, before the manifest | the old payload that is unchanged |
+| After the manifest, before the journal clear | the new payload |
+
+**Tests.** The table above, driven by crash injection. A host writer that changes a file to match the new payload mid-update: the file is not removable until the new manifest is published. A rerun after each interruption publishes the manifest. The host replaces an edited file with the exact release bytes: the edit is reported with its copy. A symlink in the tree is skipped. A tree above the cap stops before the host command.
+
+**(c) Removal.**
+
+- **Binding.** Removal is bound to the manifest's recorded root (realpath and identity), source and payload paths. The consent plan and the shared-marketplace check run first, unchanged.
+- **Confinement.** Each path is opened by walking from the root with `openat` and no-follow on every component. A symlink or a device change anywhere is skipped and listed.
+- **Check-and-remove.** For each payload path:
+  1. Open the file without following links and hash it from the descriptor. Record its device and inode.
+  2. If the hash differs from the manifest, keep it and list it.
+
+  **Removal is decided for the whole tree before anything is unlinked.**
+
+  1. **Plan.** Verify every payload path (confinement, hash). Decide the outcome:
+     - the manifest file is removable: `remove`;
+     - the manifest file is kept and the host table has a file-preserving disable: run it and verify it with the host's own status check. If the disable fails or cannot be verified, the outcome is `stop`.
+     - the manifest file is kept and there is no disable: `stop`.
+  2. **Stop uses the verified restore.** Nothing was unlinked. Every moved file goes back under the verified-restore rule ("Before the commit point", below), the same rule that pre-commit crash recovery uses: other files first with no-replace renames, and the manifest last, only after every other required path is verified back. The kept files are listed with the one manual command.
+  3. **Move (reversible).** Journal each move, then rename each removable file into `<root>/.delphi-removing/<run>/`, manifest first.
+  4. **Commit point, with a fresh proof.** Immediately before publishing `decision`, Delphi checks again, in the same hold of the lock:
+     - `remove`: the manifest has left the live tree. It is not at its path, and its quarantine copy is in place; or
+     - `disable`: the host's status check, run now, shows the registration disabled.
+
+     If the proof fails, the decision is `stop` and the tree is restored under the verified-restore rule (step 2). A plan older than this check is not trusted.
+  5. **Unlink (irreversible).** Re-hash and recheck every quarantined file as before. Unlink those that are unchanged. Restore or keep the others and list them.
+  6. After the other files, remove the empty directories Delphi created, deepest first. A directory that holds anything else stays.
+
+  **Recovery is one rule by phase.**
+  - **Before the commit point:** restore under the verified-restore rule: other files first, with no-replace renames. A no-replace rename that finds the name taken reports it and keeps the copy. **The manifest is restored last, and only after every other required path has been verified back.** If any path is not verified, the manifest stays in quarantine, and Delphi runs the file-preserving disable and verifies it. The report lists the paths. If no disable exists, or the disable fails or cannot be verified, the report says exactly that: the manifest is in quarantine, the registration state is not verified disabled, and it prints the one manual command. It never reports "verified disabled" without the host's status check. This applies to a normal `stop` (step 2) and to recovery alike.
+  - **After the commit point:** finish the removal. If the decision was `disable`, the registration stays disabled.
+
+  **Exception for the manifest.** The "restore or keep" rule for quarantined files does not apply to the manifest. After the commit, the manifest is never restored. Before it, it is restored only under the verification above.
+
+  The phase is read from `decision` in the removal journal, and a journal without `decision` is "before".
+
+  The removal journal is `removal-journal.json` in Delphi's data directory. `.delphi-removing/<run>/` is a directory Delphi created, so it is removed when empty at the end. If it is not empty it stays, and `doctor` reports it.
+
+  The quarantine rename and the rechecks narrow the race. They do not close it (see below). A platform without a no-replace rename skips the path with a message, and removal on that platform is manual.
+
+  **What this does not exclude.** A writer that already holds the file open can still write to it before the last check. This cannot be excluded from outside the host. The final unlink comes as late as possible and only after a recheck, so the remaining window is small and only affects a host that writes a plugin file while the operator removes it. A file that cannot be safely unlinked is kept and listed.
+
+- **Deregistration.** Immediately before running any host deregister command, in the same lock hold, Delphi rechecks that no file was kept, no move failed and no quarantine copy is unresolved (and, for the manifest, the proof of step 4 still holds).
+  - If the recheck passes, it runs the host's deregister.
+  - If it fails, or if the host has only a destructive deregister, it runs the file-preserving disable and verifies it. If there is none, it leaves the registration and prints the manual command, with the path and what was kept.
+
+  A deregistration failure after the commit keeps the decision, finishes the unlinks and reports the registration as present, with its one command. Delphi does not claim that a failed deregistration touched no files, because the host command may have changed the host's own state.
+- **No capability loss.** `connect --remove` still removes everything Delphi delivered that is unchanged. A file someone else changed is kept and named.
+
+**Tests.**
+- A symlink at the root, at a middle component and at the file.
+- A file swapped for another during the check (by a hook between hash and rename): restored or skipped.
+- A competing writer that changes content after the rename.
+- A retained file with a deregister command that is not file-preserving: the registration stays and no file is lost.
+- The manifest file removed first, and a crash after it.
+- The consent and shared-marketplace paths unchanged.
+- A writer that changes a file after the quarantine rename: the file is restored or kept.
+- A crash after the rename: recovery restores or reports it.
+- A kept manifest with no disable command: no dependent file is removed.
+- A kept manifest with a disable command: the rest is removed.
+- `doctor` reports a stranded quarantine.
+- A crash after each move and before the commit point: the tree is restored whole, with the manifest last.
+- A crash after the commit point: the removal is finished.
+- A disable command that fails: `stop`, nothing removed.
+- A disable that succeeds but is not verified: `stop`.
+- A kept manifest with a successful, verified disable: the other files are removed and the registration stays disabled.
+- The manifest move fails, so the proof fails, the decision is `stop` and the tree is restored.
+- A disable that was verified in the plan but is not verified now gives `stop`.
+- A deregistration fails after the commit, so the removal finishes and the registration is reported with the command.
+- A kept file means the destructive deregister does not run.
+- A crash after the commit never restores the manifest.
+- A `stop` (step 2) with one path that cannot be restored: the manifest stays in quarantine. With a verified disable the report says disabled. With no disable, or an unverified one, the report states the registration is not verified disabled and prints the manual command.
+- A restore where one required path cannot be returned: the manifest stays quarantined and the registration is disabled, confirmed by the host's status check (otherwise the report says it is not verified disabled). A restore with every path verified: the manifest comes back last.
+- A kept file at the recheck means no destructive deregister. A host with only a destructive deregister and a kept file leaves the registration with the command. A failed deregister after the commit finishes the removal.
+
+**(d) Skew notices.**
+
+The startup stderr and the `session_brief` notice use this fixed text, with no version, path or host name:
+
+"delphi: the plugin copy is older than this program. Run `delphi connect --status` to see which host and the update command."
+
+`connect --status` names each host and the exact update command for it. The notice never guesses a host.
+
+- `doctor` and `connect --status` may show versions, only after strict parsing: ASCII `^[0-9]{1,4}\.[0-9]{1,4}\.[0-9]{1,4}$`. Anything else shows "unknown".
+- A changed inode proves replacement, not upgrade. The notice is based on versions, not on inodes.
+
+**Tests.** The negatives of v3 (a long manifest, control characters, no path, no host). The notice names `connect --status` and no update command. Spec 062's amendment A2 diagnostics stay separate.
+
+**e. Never run `connect --update` automatically.** The terminal question of §12.4 and the consent plan stay the only way. A non-terminal run prints the command and does not run it. This keeps the authority rule and adds no step.
+
+**Acceptance criteria** (moved from spec 006's amendment A7, A7.11):
+
+- **AC-12.** `doctor` shows *plugin behind* as `info` with no exit change. It shows *plugin ahead* as `warn`.
+- **AC-13 (replaced).** The skew texts are the fixed ones above. Negative tests: a malformed or hostile plugin version, a path or newline in metadata, an ambiguous host, an inode change with an older file (a downgrade or `--rollback`), and a rebuilt file with the same version each produce only the fixed text or nothing, never a path or raw metadata. spec 062's amendment A2 diagnostics and skew text never mix.
+
+**Tests** (moved from A7.12; the `doctor` line restored from v1):
+
+- **Connect.** A fake host CLI with a failing second command, a concurrent writer that changes the copy between a command and its observation, and an interruption between each write.
+- **Skew.** The negatives of AC-13; a test that the notices are the fixed constants.
+- **`doctor` / `mcp`:** the skew classes (AC-12).
+
+**Coordination with spec 062's amendment A2** (moved from A7.14):
+
+Spec 062's amendment A2 changes how `Server::new` finds its project in `mcp_host.rs`. S8 touches the same startup path and must not change project resolution.
+- The skew check runs **before** project resolution and reads no project state.
+- It uses its own stderr line and its own sentence, separate from any A2 notice.
+- S8 starts only after A2 is approved and its slice has landed or been rebased on.
+- If A2 adds a startup banner, the two share one writer, not two.
+
+**Slices** (from the v3 table, with the v4 changes; S9, the shared crash-injection harness, stays in spec 006's amendment A7):
+
+| Slice | Content | Hours |
+| :-- | :-- | --: |
+| S7 | `connect --update` (resumable, pending record, per-file payload store); v4 delivery manifest and interruption rules (+4), check-and-remove, confinement and deregistration (+4); v4.2 host-produced payload and the conflicts copy (+4), quarantine journal, recheck and recovery (+3), the manifest stop rule (+1); v4.3 the snapshot (+1), the tree-level decision and recovery (+2); v4.4 the phase rule (+0.5), the fresh proof and the deregistration rule (+1.5); v4.5 the manifest restore rule and the single deregistration rule | 34 |
+| S8 | Skew notices, `doctor` | 4 |
+| **Total** | | **38** |

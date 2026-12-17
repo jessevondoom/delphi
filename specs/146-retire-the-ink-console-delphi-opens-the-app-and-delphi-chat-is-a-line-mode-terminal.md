@@ -276,6 +276,7 @@ Built on 2026-12-05 from `ui/src/commands.json` (52 commands), the modules of `u
 | 63 | Hand over to the inline console on a release mismatch (exit 3) | `main.tsx` | nothing to hand over to | dropped |
 | 64 | The console's half of the error log (039) | `elog.ts`, `boundary.tsx` | chat writes through the Rust log (`delphi logs`); the app logs its own errors | chat (exists) |
 | 65 | `/quit` | `run.ts` | close the window; chat `/quit` | dropped |
+| 66 | Say which project a host session works in: `/workspace set`, `show`, `clear`, `sessions` (062-A2 Rule 4, proposed) | none (new in 062-A2) | the app's selector, `delphi workspace`, and `delphi chat`'s `/workspace` | the app (proposed, not approved); chat (proposed, not approved) |
 
 ### 5.2 Summary
 

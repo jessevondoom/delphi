@@ -241,6 +241,145 @@ The operator's words, in a host session on 2026-11-19, after a plan was set out:
 
 P1 changes `server.rs`'s handshake and `APP_ADMIN_METHODS`. U1 changes two gate files and is merged by the operator at a terminal; it needs a red-team pass before merge (spec 120 §9).
 
+## 14. Update caller compatibility (120-A1)
+
+**Status: approved** by the operator on 2026-12-16 (PR #1267, at `6e1a4c57`), in their words: "approve specs … 120-A1 (#1267), …" (one line that approved eleven amendments at once; the rest of it names the others). Recorded by the orchestrator in the host session that holds the operator's turn (`specs/135` §20.3), after the cross-family `red-team` read (gpt-6.2-sol) of this head cleared it.
+
+> **Operator decision, 2026-12-16 (verbatim):** "choose the lower friction / higher capability options for any outstanding choices".
+>
+> Applied here:
+> - the legacy `--only-newer` call exits 0 once the program is installed;
+> - the spec 120 text is its own amendment, 120-A1;
+> - spec 006's amendment A7 and spec 074's amendment A1 are two PRs;
+> - the default path gets no new operator step (consent in A7.7, locks in A7.9);
+> - removal capability is kept (spec 074's amendment A1, part (c)).
+>
+> Applied in v4 (2026-12-16, under the same words):
+> 1. After a commit with a follow-up incomplete, the exit is 0 without `--status-exit` and 4 with it. Decided.
+> 2. An interrupted `connect --update`: confirmed. Removal is narrowed to the old payload in the unattributable-interruption window, and one `connect --update` restores it.
+> 3. A half-removed plugin tree: an open condition, to be verified at build. If a host does not skip a plugin directory without its manifest, the choice returns to the operator.
+>
+> Applied in v4.2 (2026-12-16, under the same words; none adds a step on the default path):
+> - D1. The app opts into `--status-exit` through an environment variable, `DELPHI_STATUS_EXIT=1`, not through a `--help` probe. *Why:* An old program ignores an unknown variable, so there is no probe to go stale, and the argv stays unchanged.
+> - D2. A reinstall of identical bytes does no program rename. It runs the follow-ups only. *Why:* It removes the commit ambiguity without a new witness, and it costs nothing.
+> - D3. `--review` keeps its §3.7 meaning and is not a gate. A7.5 no longer says a review can be declined. *Why:* There never was a prompt. A prompt would be new friction.
+> - D4. The host command is the only owner of the `connections` lock. *Why:* It needs no change to the host entry, so it works before #1268 merges.
+> - D5. If the plugin manifest is kept, removal of its dependent files stops. *Why:* A half-removed registered tree breaks the host, which is a worse loss than leaving files. This closes the open condition 3 of the PR decision block.
+>
+> Applied in v4.3 (2026-12-16, under the same words; none adds a step on the default path):
+> - V1. Digests travel in the child's environment, and an updater that ignores them is reported as not enforcing. *Why:* No new flag or argv change. Prevention where supported, and nothing blocked where not.
+> - V2. An approval with no digest gets the explicit version-only result. *Why:* It adds no friction and never claims more than it checked.
+> - V3. A displaced operator edit is kept until the operator moves it back, and `doctor` prints the `mv`. *Why:* No new command, and no edit is lost.
+> - V4. The tree-level decision means a stopped removal restores the whole tree. *Why:* It replaces the half-tree case with a clean state.
+>
+> Applied in v4.4 (2026-12-16, under the same words; none adds a step on the default path, and none is a real operator decision):
+> - V5. A resumed transaction completes unchecked and says so, and the digests are not enforced against it. *Friction or capability:* No friction. A new install can never strand an old one.
+> - V6. An aside copy stays when the quiescence tests do not pass, and `doctor` lists it with the command. *Friction or capability:* A small amount of leftover state, but no edit is lost.
+> - V7. A destructive host deregister never runs when files are retained. *Friction or capability:* A kept file can leave the registration present, with a printed command. That is the lesser harm, and no capability is lost.
+>
+> Open questions (the architect's v4.4 Not verified list, to be settled at build):
+> - Whether an updater can print `verified:` lines without breaking the legacy "Installed" output parse. I assume the new lines come after it.
+> - Whether `fuser` or `lsof` exists on the supported platforms. The rule falls back to "keep".
+> - Whether every host's status check can show a disabled registration. If one cannot, that host's outcome is `stop`.
+>
+> Applied in v4.5 (2026-12-16, under the same words; none adds a step on the default path, and none needs the operator):
+> - V8. Aside copies stay by default, and `doctor` offers `mv` or `rm`. *Friction:* Some leftover files and a `doctor` line. This is optional cleanup, not a required step.
+> - V9. When the manifest cannot be proven restorable, the registration stays disabled, not broken. *Friction:* The plugin is off until the next `connect --update`. That is friction on a failure path only, and it is the safe state.
+>
+> Open questions (the architect's v4.5 Not verified list, to be settled at build):
+> - Whether a host can disable a registration without deleting files, for every host.
+> - That a cross-process lock honored by editors exists. I assume none, so the "keep" default always applies.
+
+**Owner and companion context.** This section is the contract between the daemon's update caller (`crates/delphi-engine/src/app_update.rs`) and `delphi update`. Spec 006 (A7.3, A7.7, A7.9) and spec 074 (its amendment A1, part (c)) are companion context. They are not prerequisites: this section is complete and shippable without them. Where it names a feature of an unmerged amendment, the interim rule below applies.
+
+1. **Argv.** The standalone slice keeps the existing argv unchanged: `update --no-restart --review --only-newer --version vX --workspace WS --home H`. It passes no `--status-exit`.
+2. **Spawned identity.** The caller resolves the updater's real path once and spawns exactly that path, not a `PATH` lookup. Before the call it records that file's sha256 and `--version`.
+3. **Opt-in by environment.** The caller keeps the argv of item 1 unchanged. When it wants the status exit it sets `DELPHI_STATUS_EXIT=1` in the child's environment. A program that supports it behaves as with `--status-exit`. An older program ignores the variable. There is no help probe, and no `doctor --json` probe decides anything. Because nothing is probed, a binary replaced at the same path between the decision and the spawn cannot make the caller use a stale probe result. Whatever runs is reconciled by item 7.
+4. **Legacy exit 0.** `update --only-newer` without `--status-exit` exits 0 once the program is installed, even when a follow-up is incomplete. It prints `Installed <tag>` as today. A caller that parses only exit 0 keeps working.
+5. **With `--status-exit`**, exit 4 means "installed, follow-up incomplete". The caller shows the three status lines (`step:`, `state:`, `repair:`).
+6. **Skips.** Exit 3 means "not newer". It is a skip in this call.
+
+   **A skip does not set `restart_pending`, and it does not keep it by itself.** The flag is always re-decided by the identity rule of item 8, and that rule has precedence. After a skip (exit 3):
+   - installed identity differs from running: `restart_pending` is true, as it was before;
+   - installed identity equals running: `restart_pending` is false, so a stale pending flag is cleared.
+
+   The skip changes only the reported call outcome.
+7. **Every result is reconciled.** After any exit code, any signal, a timeout, a missing or unparseable output, and even when `Installed <tag>` parses, the caller reads the installed identity of the exact path again, read-only (`--version`, and the sha256 of the file). It decides from identity, never from the updater's output or exit code alone.
+
+   **Reconciliation classifies two things separately.**
+
+   | | Meaning |
+   | :-- | :-- |
+   | Call outcome | `success` (exit 0, or 4 with the opt-in), `skip` (exit 3), `failure` (exit 1 or another code), `ambiguous` (signal, timeout, missing output) |
+   | Binary change | `changed-to-approved`, `unchanged` (identity equals the pre-call value), `changed-other` |
+
+   The caller reports both. It does not call a result a failure because the binary is unchanged.
+
+   | Outcome | Binary | Report |
+   | :-- | :-- | :-- |
+   | skip | unchanged | a skip. `restart_pending` per the identity rule (item 8), which has precedence (item 6). |
+   | success | unchanged, equals approved | success, with `approved_verified` true. This is an identical-byte success or an already-installed one. |
+   | success | unchanged, not approved | failure ("the updater reported success, but the installed program is not the approved one") |
+   | success or exit 4 | changed to approved | success, `restart_pending` per the identity rule (item 8) |
+   | failure | unchanged | failure, no change, the retry rule of item 9 |
+   | failure or ambiguous | changed to approved | legacy post-commit: `approved_verified` true, `restart_pending` per the identity rule (item 8), follow-ups unknown |
+   | any | changed to something else | failure, reported |
+
+   - **Approved identity.** The approval of §13.2 approves a version for the platform this app runs on. At approval, the app reads the release's signature-verified checksum file (the one §13.2 already checks during the update) and records, for that platform, every digest it lists:
+     - `archive_sha256`, the digest of the release archive;
+     - `exe_sha256`, the digest of the extracted executable, when the checksum file lists it.
+
+     The caller never takes a digest from the updater's output.
+
+     The caller passes what it recorded in the child's environment: `DELPHI_EXPECT_ARCHIVE_SHA256` and `DELPHI_EXPECT_EXE_SHA256`.
+
+     **Prevention (receiver contract).** An updater that supports `DELPHI_EXPECT_ARCHIVE_SHA256` and `DELPHI_EXPECT_EXE_SHA256` checks them as follows.
+     - **Archive.** It hashes the downloaded archive before unpacking. A mismatch exits 1, with nothing staged and nothing changed.
+     - **Executable.** It hashes the staged executable in step 2 of 006 A7.5, the verification step, before any backup or journal is written. A mismatch exits 1, with nothing changed.
+     - **A pending transaction that predates the approval.** A resume has no approval to check against. A resumed run applies the expectations only if the journal records the same expected digests. Otherwise it completes the old transaction unchecked and prints "resumed an earlier install; digests not enforced". It never abandons the old transaction to enforce the new expectation.
+     - **Variables that are unset or empty.** They are skipped.
+
+     **Enforcement is never assumed.** The result carries `archive_digest` and `exe_digest`, each one of `enforced`, `unverified` or `not_supplied`. A digest is `enforced` only when the caller supplied it and the matching line (`verified: archive`, `verified: exe`) appeared. A supplied digest with no line is `unverified`. If the aggregate `digest_enforced` is kept, it is `enforced` only when every supplied digest is `enforced`, `unverified` when any supplied digest is not, and `not_supplied` when none was supplied. A missing line means unverified, and an old updater prints none. The caller does not infer enforcement from exit 0. The version-only fallback stays for approvals with no digest.
+
+     **Reporting.** After the call the caller reads the installed file:
+     - with `exe_sha256`, `approved_verified` reports `identity`, and a mismatch is reported as a wrong install (it was not prevented, because an older updater cannot check);
+     - without it, `approved_verified` reports `version`, from `--version`, and never claims more.
+8. **Separate facts.**
+   - `approved_verified`: the installed identity equals the approved release.
+   - **`restart_pending` is decided by one rule.** It is true when the installed program's identity differs from the running program's identity, and false otherwise. The exit code (0, 4 or any other) does not set it. A legacy exit 1 after a commit, an ambiguous result and an exit 4 all go through the same comparison. A skip leaves it as it was, and the rule re-evaluates it. Item 5 states the exit code only as a hint for the reported call outcome.
+   - `skipped_this_call`: this call exited 3.
+
+   They are three fields and are never merged.
+9. **No blind retry.** The caller never re-runs a mutating command because of a failed or ambiguous result alone. After reconciliation (item 7) it may offer one retry, only when the installed identity is unchanged from before the call, and only when the operator confirms. A retry is the same command. A journal left by an earlier run is resumed by that command and not by the caller. The caller does not read the journal to decide.
+10. **Acceptance criteria.**
+    - **120-AC1:** the legacy call returns 0 after install.
+    - **120-AC2:** `DELPHI_STATUS_EXIT=1` is set only when the caller wants exit 4, and an older program that ignores it behaves as legacy.
+    - **120-AC3:** A skip with installed ≠ running keeps the flag. A skip with installed = running clears it.
+    - **120-AC4:** a fake legacy program that installs and exits 1 is called once, and `restart_pending` and `approved_verified` are set separately.
+    - **120-AC5:** a program that fails before commit gets no flag change and no retry.
+    - **120-AC6:** a new updater killed right after the rename gives `approved_verified` true and `restart_pending` true, with no retry.
+    - **120-AC7:** a timeout, a signal, a missing output and an unknown exit code each take the reconciliation of item 7.
+    - **120-AC8:** a changed `PATH` between resolving the updater's path and the spawn does not change which file runs.
+    - **120-AC9:** the binary at the same path is replaced between the decision and the spawn: the result is reconciled and no stale probe is used.
+    - **120-AC10:** a legacy fake that prints a parseable `Installed <tag>` and exits 1 after the rename gives `approved_verified` and `restart_pending` from identity, and no retry.
+11. **Tests.**
+    - The `parse_installed` cases for exits 0, 1, 3 and 4.
+    - The mixed-version cases: a new caller with an old program, and an old caller with a new program.
+    - The environment table: `DELPHI_STATUS_EXIT` set or unset, against a program that supports it and one that ignores it.
+    - The same-path replacement test (120-AC9).
+    - A fake updater that renames and then kills itself (120-AC6).
+    - A release with both digests, with the archive digest only, and with neither. A staged executable that mismatches (a new updater refuses, an old one installs and the caller reports it). An approval record from before this change (version only).
+    - A success with the approved binary already installed. A success with a different installed binary. One test per row of the table.
+    - A new updater with a mismatched archive and with a mismatched executable exits 1 and changes nothing.
+    - A new updater with a matching digest prints the line, and the caller reports `enforced`.
+    - An old updater ignores the variables, and the caller reports `unverified`.
+    - A pending journal without the digests is resumed and printed as unchecked.
+    - A pending journal with the same digests is checked.
+    - Exit 0 with the installed program equal to the running one gives `restart_pending` false. Exit 1 with a changed installed program gives true. Exit 4 with a changed program gives true.
+    - Both supplied, only the archive line printed: archive `enforced`, exe `unverified`, aggregate `unverified`. Only the archive supplied and its line printed: the aggregate is `enforced`.
+12. **Interim rule.** Until spec 006's amendment A7 (#1265) merges, no installed updater supports `DELPHI_STATUS_EXIT`, so the variable is ignored and the caller behaves as item 4. After it merges, the opt-in works through the program's own support of the variable, with no change to this PR.
+13. **Slice.** 9.5 h (9 h in v4.4, 8 h in v4.3, 6 h in v4.2, 5 h in v4, 3 h in v3): the exact-path spawn, the environment opt-in, the reconciliation and its classification, the approved identity with the digest recording and passing, the receiver contract for the digests with per-digest enforcement, the single `restart_pending` rule and the skip precedence, and the tests.
+
 ## 15. Amendment 120-A2 (APPROVED): the consent action
 
 **Status: approved** by the operator on 2026-12-16 (PR #1270, at `9e6e9071`), in their words: "approve specs … 120-A2 (#1270), …" (one line that approved eleven amendments at once; the rest of it names the others). Recorded by the orchestrator in the host session that holds the operator's turn (`specs/135` §20.3), after the cross-family `red-team` read (gpt-6.2-sol) of this head cleared it.
