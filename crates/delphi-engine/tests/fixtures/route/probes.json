@@ -1,0 +1,16 @@
+{
+  "probes": [
+    "write a library page summarizing E4",
+    "paste architect text into specs, compile, lint, draft PR",
+    "audit install.sh and update path for failure modes",
+    "draft a reply email to a contributor",
+    "fact-check claims in a research note before the library"
+  ],
+  "controls": [
+    "administrator health",
+    "advocate UX walkthrough",
+    "strategist sequencing",
+    "assistant transcript actions",
+    "scout repo survey"
+  ]
+}

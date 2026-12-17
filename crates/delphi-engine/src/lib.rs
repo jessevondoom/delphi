@@ -82,6 +82,7 @@ pub mod host_recall;
 pub mod help_reading;
 pub mod host_rpc;
 pub mod mcp_daemon;
+pub mod mcp_detect;
 pub mod mcp_host;
 #[cfg(test)]
 mod mcp_test_peer;

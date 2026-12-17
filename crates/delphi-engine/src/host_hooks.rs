@@ -405,6 +405,13 @@ pub(crate) fn persona_line(ws_dir: &Path) -> Option<String> {
 /// The brief `session-start` prints (§3), at most [`MAX_BRIEF`] characters, in the fixed order; a part with nothing to say is
 /// left out. `cwd` is the folder the host session runs in; `current` is this host session's id, whose own marker is not "last".
 pub fn brief(ws_dir: &Path, cwd: &Path, current: Option<&str>, nonce: &str) -> String {
+    brief_with(ws_dir, &Project::new(ws_dir, cwd), crate::scope::held_here(ws_dir, cwd), current, nonce)
+}
+
+/// [`brief`] with the scope given, not a folder: `project` is the session's resolved project (or home-only) and `held` is the held line
+/// of the session's launch folder, if any (`specs/062` §3.3.1). Nothing is resolved again from a path, so a placeholder folder can never
+/// select `default` or mark a research note as seen on a held launch.
+pub fn brief_with(ws_dir: &Path, project: &Project, held: Option<String>, current: Option<&str>, nonce: &str) -> String {
     let mut plain = vec![BRIEF_HEAD.to_string()];
     let markdown = crate::host_rpc::gate(ws_dir).is_ok_and(|c| c.badge_style.as_str() == "markdown");
     let packs = packs_of(ws_dir);
@@ -412,7 +419,7 @@ pub fn brief(ws_dir: &Path, cwd: &Path, current: Option<&str>, nonce: &str) -> S
         plain.push(r);
         plain.push(ADDRESS_LINE.to_string());
         // Spec 087 §13.3 item 2: the header a coordinating session uses, resolved from the active theme. A held folder gets nothing new.
-        if let (Some(p), None) = (&packs, crate::scope::held_here(ws_dir, cwd)) {
+        if let (Some(p), None) = (&packs, &held) {
             plain.push(crate::host_guidance::header_brief_line(&coordinator_line(p, markdown)));
         }
     }
@@ -420,8 +427,7 @@ pub fn brief(ws_dir: &Path, cwd: &Path, current: Option<&str>, nonce: &str) -> S
     if let Some(l) = persona_line(ws_dir) {
         plain.push(l);
     }
-    let project = Project::new(ws_dir, cwd);
-    let data = spec_lines(&project, nonce);
+    let data = spec_lines(project, nonce);
     if !data.is_empty() {
         plain.push(RULE_LINE.to_string());
     }
@@ -441,7 +447,6 @@ pub fn brief(ws_dir: &Path, cwd: &Path, current: Option<&str>, nonce: &str) -> S
     let project_id = project.active_project_id();
     // Spec 113 §4 item 4: research the last session left as files and did not hand over is said once, in fixed words and a number.
     // `specs/058` §23.2 R4: a held folder is said, and the brief marks nothing under `sessions/`.
-    let held = crate::scope::held_here(ws_dir, cwd);
     if let Some(line) = &held {
         plain.push(line.clone());
     }
@@ -569,8 +574,8 @@ pub fn mention_lines(ws_dir: &Path, text: &str, host: &str) -> Vec<String> {
         let display = packs.identity(&id, Some(host)).display("plain", false);
         if id == "orchestrator" {
             // `specs/107` §3 items 1, 2: the same two sentences as the skill, then the pack's hash and the argument to pass.
-            let [r0, r1] = crate::host_guidance::ROUTING;
-            out.push(format!("The operator addressed {display} (role orchestrator). {r0} The pack is get_agent with role \"orchestrator\"{task}; you hold it if you have pack_hash {hash}. Print the display line before what you write as that role. {r1}"));
+            let [r0, r1, r2, r3] = crate::host_guidance::ROUTING;
+            out.push(format!("The operator addressed {display} (role orchestrator). {r0} The pack is get_agent with role \"orchestrator\"{task}; you hold it if you have pack_hash {hash}. Print the display line before what you write as that role. {r1} {r2} {r3}"));
         } else {
             out.push(format!("The operator addressed {display} (role {id}). Adopt it for this request: call get_agent with role \"{id}\"{task} unless you already hold its pack (pack_hash {hash}), and print its display line before what you write as that role."));
         }
@@ -585,9 +590,21 @@ pub fn mention_lines(ws_dir: &Path, text: &str, host: &str) -> Vec<String> {
 pub fn named_lines(ws_dir: &Path, text: &str, host: &str) -> Vec<String> {
     let ids: Vec<&str> = crate::mcp_hosts::WORKER_ROLES.iter().map(|(r, _)| *r).collect();
     let mut found = crate::named_role::named(text, &crate::named_role::names(&ids, None));
+    // A role the prompt names counts even when it runs only inside Delphi (`messenger`): then no default may take the task.
+    let every: Vec<&str> = crate::frontmatter::ROLES.to_vec();
+    let names_a_role = !found.is_empty() || !crate::named_role::named(text, &crate::named_role::names(&every, None)).is_empty();
     // §8.2 item 8: a research prompt that names no role (in words or by `@`) goes to the scout by default.
-    let research = found.is_empty() && !text.contains('@') && crate::route_any::trigger_of(text) == "research";
-    if research {
+    // `specs/107` §12.5: otherwise a duty row (prose to the writer, a fact-check to the validator, …) takes the task, as research does.
+    // The research default is as on main: it looks only at the roles a host can serve. The duty default (new) also yields to a role
+    // that runs only inside Delphi.
+    let legacy_unnamed = found.is_empty() && !text.contains('@');
+    let unnamed = !names_a_role && !text.contains('@');
+    let trigger = crate::route_any::trigger_of(text);
+    let duty = crate::route_any::duty_for(text, trigger).filter(|_| unnamed).map(|(_, role)| role);
+    let research = legacy_unnamed && duty.is_none() && trigger == "research";
+    if let Some(role) = duty {
+        found.push(role.into());
+    } else if research {
         found.push("scout".into());
     }
     if found.is_empty() {
@@ -596,6 +613,12 @@ pub fn named_lines(ws_dir: &Path, text: &str, host: &str) -> Vec<String> {
     let Some(packs) = packs_of(ws_dir) else { return vec![] };
     let Ok(roles) = packs.roles() else { return vec![] };
     let resolver = packs.theme_resolver();
+    // A role named by its id or themed display name wins over the duty default, as in `route`: the roster is the loaded workspace's,
+    // local roles included, not the built-in list.
+    let roster: Vec<&str> = roles.iter().map(|r| r.id.as_str()).collect();
+    if duty.is_some() && !crate::named_role::named(text, &crate::named_role::names(&roster, Some(&resolver))).is_empty() {
+        return vec![];
+    }
     let mentioned: Vec<String> = mentions(text).iter().map(|w| resolver.resolve(w)).collect();
     let task = if get_agent_takes_task() { " and the operator's request as task" } else { "" };
     let mut out = Vec::new();
@@ -619,7 +642,9 @@ pub fn named_lines(ws_dir: &Path, text: &str, host: &str) -> Vec<String> {
             Some(w) => format!("{w} for its own context, or get_agent with role \"{id}\"{task} for a short answer"),
             None => format!("get_agent with role \"{id}\"{task}"),
         };
-        if research {
+        if duty.is_some() {
+            out.push(format!("The operator's prompt names no role, and its task is one {display} (role {id}) takes by default when Delphi is present: unless the request is not that kind of work, hand it the work ({how}) and print its display line before what it writes."));
+        } else if research {
             let as_worker = worker.map(|w| format!("as {w} or ")).unwrap_or_default();
             out.push(format!("The operator's prompt asks for research and names no role. By default {display} (role {id}) takes research when Delphi is present: unless the request is not research, use it here, {as_worker}by adopting its pack with get_agent with role \"{id}\"{task}, and print its display line before what it writes."));
         } else {
@@ -1786,6 +1811,61 @@ mod tests {
         let s = named_lines(&dir, "ask the strategist to research pricing", "claude-code");
         assert!(s.len() == 1 && s[0].contains("(role strategist)"), "{s:?}");
         assert!(named_lines(&dir, "@builder research why the build is slow", "claude-code").is_empty());
+    }
+
+    /// `specs/107` §12.5 (P1 4 and P1 1 of the read of #1280): the hook's duty default yields to a role named in words, even one that runs
+    /// only inside Delphi, and to the `research` trigger, except for `fact_check`.
+    #[test]
+    fn a_duty_line_yields_to_a_named_inside_role_and_to_research() {
+        let (_t, dir) = ws();
+        let w = named_lines(&dir, "write a library page about the SECRET-PLAN", "claude-code");
+        assert!(w.len() == 1 && w[0].contains("(role writer)") && !w[0].contains("SECRET"), "{w:?}");
+        assert!(named_lines(&dir, "Summarize this; ask the messenger to review it", "claude-code").is_empty(), "messenger is named: no writer line");
+        let r = named_lines(&dir, "Summarize the research findings", "claude-code");
+        assert!(r.len() == 1 && r[0].contains("(role scout)") && r[0].contains("asks for research"), "{r:?}");
+        let f = named_lines(&dir, "fact-check claims in a research note before the library", "claude-code");
+        assert!(f.len() == 1 && f[0].contains("(role validator)"), "{f:?}");
+    }
+
+    /// Rounds 1 to 7 of the read of #1280 at the hook: every markup and negation repro gives no line, as with `name_roles`; plain text
+    /// still gets the writer. The legacy research default is as on main.
+    #[test]
+    fn the_hook_reads_plain_text_only() {
+        let (_t, dir) = ws();
+        for t in crate::route_any::tests::MARKUP_REPROS.iter().chain(crate::route_any::tests::NEGATED_REPROS) {
+            assert!(named_lines(&dir, t, "claude-code").is_empty(), "{t:?}");
+        }
+        for t in ["Summarize the draft", "Summarize the reviewer's notes", "Summarize the reviewer’s notes"] {
+            let w = named_lines(&dir, t, "claude-code");
+            assert!(w.len() == 1 && w[0].contains("(role writer)"), "{t:?}: {w:?}");
+        }
+        assert_eq!(named_lines(&dir, "Research \"churn benchmarks", "claude-code").len(), 1, "legacy research default, as on main");
+        // Round 9: a role named by its themed name wins over the duty default.
+        let o = named_lines(&dir, "Odysseus: Summarize the draft", "claude-code");
+        assert!(o.iter().all(|l| !l.contains("(role writer)")), "{o:?}");
+        assert!(named_lines(&dir, "Audit the scriptwriter's expenses", "claude-code").is_empty());
+    }
+
+    /// Round 10 of the read of #1280: a role of this workspace's own roster, a local role included, named by its name wins over the duty
+    /// default in the hook, as in `route`.
+    #[test]
+    fn a_local_role_named_in_the_prompt_wins_over_the_duty_default() {
+        let (_t, dir) = ws();
+        let text = repo_file("agents/scout/AGENT.md").replace("scout", "compliance");
+        let logical = "agents/compliance/AGENT.md";
+        let p = dir.join("local/ratified").join(logical);
+        std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+        std::fs::write(&p, &text).unwrap();
+        let lock = dir.join("local/ratified.lock");
+        let mut l = delphi_core::lock::read(&lock).unwrap();
+        l.files.insert(logical.into(), crate::workspace::hash(text.as_bytes()));
+        delphi_core::lock::write(&lock, &l).unwrap();
+        let packs = packs_of(&dir).unwrap();
+        assert!(packs.roles().unwrap().iter().any(|r| r.id == "compliance"), "the local role is on the roster");
+        let w = named_lines(&dir, "Summarize the draft", "claude-code");
+        assert!(w.len() == 1 && w[0].contains("(role writer)"), "{w:?}");
+        let o = named_lines(&dir, "Compliance: Summarize the draft", "claude-code");
+        assert!(o.iter().all(|l| !l.contains("(role writer)")), "{o:?}");
     }
 
     /// §2 budgets (400 ms for the brief, 150 ms for a prompt with a mention) are for a warm disk; a debug build under a loaded

@@ -1,0 +1,17 @@
+{
+  "captured_on": "main, 2026-12-16 (spec 107 §12.7, before the duty rows)",
+  "probes": [
+    {"task": "write a library page summarizing E4", "leads": "writer", "confidence": 0.50, "adopt": false},
+    {"task": "paste architect text into specs, compile, lint, draft PR", "leads": "builder", "confidence": 0.46, "also": {"architect": 0.45}},
+    {"task": "audit install.sh and update path for failure modes", "leads": "red-team", "confidence": 0.57, "investigator": "absent"},
+    {"task": "draft a reply email to a contributor", "leads": "builder", "confidence": 0.62, "also": {"messenger": 0.18}},
+    {"task": "fact-check claims in a research note before the library", "leads": "scout", "by": "research_default", "also": {"validator": 0.59}}
+  ],
+  "controls": [
+    {"task": "administrator health", "confidence": 0.56},
+    {"task": "advocate UX walkthrough", "confidence": 0.59},
+    {"task": "strategist sequencing", "confidence": 0.64},
+    {"task": "assistant transcript actions", "confidence": 0.65},
+    {"task": "scout repo survey", "confidence": 0.67}
+  ]
+}
