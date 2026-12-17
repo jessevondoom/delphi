@@ -547,8 +547,8 @@ pub fn tools() -> Value {
             "inputSchema": {
                 "type": "object",
                 "properties": {
-                    "title": {"type": "string", "minLength": 1, "maxLength": 120},
-                    "body": {"type": "string", "minLength": 1, "maxLength": 20000, "description": "The page, as Markdown. Cite sources inline as links."},
+                    "title": {"type": "string", "minLength": 1, "maxLength": crate::host_rpc::MAX_KB_TITLE},
+                    "body": {"type": "string", "minLength": 1, "maxLength": crate::host_rpc::MAX_KB_PAGE_BODY_CHARS, "description": "The page, as Markdown. Cite sources inline as links."},
                     "role": {"type": "string", "maxLength": 64, "description": "The Delphi role you work as (advisory, not trusted)."},
                     "confidence": {"type": "string", "enum": ["low", "medium", "high"], "default": "low", "description": "Your own stated confidence; it is shown to the operator, not trusted."},
                     "model": {"type": "string", "maxLength": 64, "description": "Your model name, self-reported."}
@@ -1208,6 +1208,11 @@ impl Server {
     #[cfg(test)]
     pub(crate) fn link_for_tests(&self) -> Option<&HostLink> {
         self.link.as_ref()
+    }
+
+    #[cfg(test)]
+    pub(crate) fn set_link_for_tests(&mut self, link: HostLink) {
+        self.link = Some(link);
     }
 
     #[cfg(test)]

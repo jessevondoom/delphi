@@ -142,11 +142,8 @@ pub fn cmd(host: &str, status: bool, dry: bool, remove: bool, models: &BTreeMap<
             for p in skipped {
                 println!("left alone (Delphi did not write it): {}", sanitize(&p.display().to_string()));
             }
-            for p in retired.removed {
-                println!("removed (retired: Delphi no longer writes a writer worker, specs/107 §12.3): {}", sanitize(&p.display().to_string()));
-            }
-            for p in retired.kept {
-                println!("kept, but remove it yourself: {} is a retired writer worker (specs/107 §12.3) that is not what Delphi wrote (changed, a link, or not a plain file); it may still gives the writer every Delphi tool", sanitize(&p.display().to_string()));
+            for line in retired.report() {
+                println!("{}", sanitize(&line));
             }
         }
         Err(e) => {

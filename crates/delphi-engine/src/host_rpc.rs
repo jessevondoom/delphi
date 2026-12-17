@@ -22,6 +22,9 @@ pub const MAX_ITEMS: usize = 10;
 pub const MAX_HANDOFF_POINTERS: usize = 20;
 pub const TRIGGERS: [&str; 4] = ["host_note", "host_summary", "host_transcript", "host_kb_entry"];
 pub const MAX_KB_BODY: usize = 20_000;
+/// The longest page body `host.propose_kb_page` takes, in characters (Unicode scalar values), as its MCP schema's `maxLength`
+/// advertises: the MCP process and the daemon count the same way (review of #1287).
+pub const MAX_KB_PAGE_BODY_CHARS: usize = 20_000;
 pub const MAX_KB_TITLE: usize = 120;
 pub const MAX_KB_SOURCES: usize = 20;
 pub const MAX_KB_ENTRIES: usize = 25;
@@ -243,6 +246,15 @@ pub fn clean_body(name: &str, s: &str, max: usize) -> Result<String, HostErr> {
     Ok(t)
 }
 
+/// [`clean_body`], capped in characters (Unicode scalar values, what JSON Schema's `maxLength` counts) instead of bytes.
+pub fn clean_body_chars(name: &str, s: &str, max: usize) -> Result<String, HostErr> {
+    let t = clean_body(name, s, usize::MAX)?;
+    if t.chars().count() > max {
+        return bad(format!("`{name}` is at most {max} characters"));
+    }
+    Ok(t)
+}
+
 /// The kept-for-review entries a mission's log already holds.
 pub fn kb_entries_in(events: &[EventEnvelope]) -> usize {
     events.iter().filter(|e| e.kind == "learn.staged" && e.payload["trigger"].as_str() == Some("host_kb_entry")).count()
@@ -251,11 +263,18 @@ pub fn kb_entries_in(events: &[EventEnvelope]) -> usize {
 /// The `learn.staged` event for `host.propose_kb_entry` (`specs/068` §5): one entry for the operator's keep-or-discard review.
 /// Staged at L0; the daemon sets author and tier, so nothing in the call can raise either.
 pub fn kb_entry_event(c: &Caller, p: &Value, already: usize, kb_already: usize) -> Result<EventEnvelope, HostErr> {
+    kb_markdown_event(c, p, already, kb_already, false)
+}
+
+/// [`kb_entry_event`] for `host.propose_kb_entry` (`page` false: the body capped at [`MAX_KB_BODY`] bytes, unchanged) or
+/// `host.propose_kb_page` (`page` true: capped at [`MAX_KB_PAGE_BODY_CHARS`] characters, as its schema advertises).
+pub fn kb_markdown_event(c: &Caller, p: &Value, already: usize, kb_already: usize, page: bool) -> Result<EventEnvelope, HostErr> {
     if kb_already >= MAX_KB_ENTRIES {
         return bad(format!("{MAX_KB_ENTRIES} entries are already waiting for the operator in this session: carry on, or ask them to run `delphi kb review`"));
     }
     let title = clean("title", p["title"].as_str().unwrap_or(""), MAX_KB_TITLE)?;
-    let body = clean_body("body", p["body"].as_str().unwrap_or(""), MAX_KB_BODY)?;
+    let raw = p["body"].as_str().unwrap_or("");
+    let body = if page { clean_body_chars("body", raw, MAX_KB_PAGE_BODY_CHARS)? } else { clean_body("body", raw, MAX_KB_BODY)? };
     let sources: Vec<String> = match p.get("sources").filter(|v| !v.is_null()) {
         None => vec![],
         Some(a) => {

@@ -994,7 +994,7 @@ impl EngineService {
         if p.get("claims").is_some() {
             return self.host_noted(p, c).await;
         }
-        self.host_kb_markdown(p, c, crate::host_rpc::TAINT).await
+        self.host_kb_markdown(p, c, crate::host_rpc::TAINT, false).await
     }
 
     /// `host.propose_kb_page` (`specs/107` §12.3): a library or KB page as Markdown, staged as `host.propose_kb_entry`'s Markdown
@@ -1011,15 +1011,16 @@ impl EngineService {
         if let Some(o) = p.as_object_mut() {
             o.remove("role");
         }
-        let mut a = self.host_kb_markdown(p, c, h::PAGE_TAINT).await?;
+        let mut a = self.host_kb_markdown(p, c, h::PAGE_TAINT, true).await?;
         a["usable"] = json!(false);
         a["taint"] = json!(h::PAGE_TAINT);
         Ok(a)
     }
 
     /// The Markdown form of `host.propose_kb_entry`, which `host.propose_kb_page` shares: scrub, check, stage one entry at L0.
-    /// `taint` is the daemon's own label for the staged entry, never the caller's.
-    async fn host_kb_markdown(&self, p: Value, c: crate::host_rpc::Caller, taint: &str) -> RpcOutcome {
+    /// `taint` is the daemon's own label for the staged entry, never the caller's; `page` caps the body in characters, as
+    /// `propose_kb_page`'s schema says, rather than `propose_kb_entry`'s bytes.
+    async fn host_kb_markdown(&self, p: Value, c: crate::host_rpc::Caller, taint: &str, page: bool) -> RpcOutcome {
         use crate::host_rpc as h;
         let mut p = p;
         for k in ["title", "body"] {
@@ -1027,11 +1028,11 @@ impl EngineService {
                 p[k] = json!(self.engine.secrets.redact(t));
             }
         }
-        h::kb_entry_event(&c, &p, 0, 0).map_err(host_err)?;
+        h::kb_markdown_event(&c, &p, 0, 0, page).map_err(host_err)?;
         let _gate = self.host_gate.lock().await;
         let m = self.mission_at(Some(&c.mission()), c.cwd.to_str()).await?;
         let events = m.replay().map_err(engine_err)?;
-        let mut e = h::kb_entry_event(&c, &p, h::proposals_in(&events), h::kb_entries_in(&events)).map_err(host_err)?;
+        let mut e = h::kb_markdown_event(&c, &p, h::proposals_in(&events), h::kb_entries_in(&events), page).map_err(host_err)?;
         let id = e.payload["id"].as_str().unwrap_or("").to_string();
         e.payload["taint"] = json!(taint);
         self.stamp_shown(&c.mission(), &mut e.payload); // specs/109 §13.1 item 2
@@ -8475,6 +8476,48 @@ mod tests {
         assert!(pages.iter().all(|p| *p == pages[0]), "the same page whatever the role said: {pages:?}");
         assert_eq!(pages[0]["sources"], json!([]), "a page carries no source list");
         assert!(!events.iter().any(|e| e.payload["trigger"].as_str() == Some("host_noted")), "the claims path never ran");
+    }
+
+    /// Review of #1287: `propose_kb_page`'s schema advertises its body limit in characters, and the MCP process and the daemon
+    /// count it the same way: 10,001 `é` (20,002 bytes) is staged end to end, through `tools/call` and the host socket; the
+    /// daemon takes 20,000 `é` and refuses 20,001, as the MCP process does. `propose_kb_entry` keeps its byte limit, as on main.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_kb_page_body_is_limited_in_characters_the_same_way_end_to_end() {
+        let f = setup(vec![], 5.0, |_| {});
+        let ws_dir = f.engine.ws.dir.clone();
+        let cwd = f.root.clone();
+        let s = serve(&f).await;
+        let (hsock, htok) = (s.host_sock.clone(), s.host.clone());
+        let wsd = ws_dir.clone();
+        let session = blocking(move || {
+            let mut m = crate::mcp_host::Server::new(&wsd);
+            m.set_link_for_tests(crate::mcp_daemon::HostLink::at(hsock.clone(), &cwd));
+            let mut call = |id: u64, method: &str, params: Value| m.handle(json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params})).unwrap();
+            call(1, "initialize", json!({"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "t", "version": "1"}}));
+            let body = "é".repeat(10_001);
+            assert_eq!(body.len(), 20_002);
+            let r = call(2, "tools/call", json!({"name": "propose_kb_page", "arguments": {"title": "Accents", "body": body}}));
+            assert_ne!(r["result"]["isError"], json!(true), "10,001 characters is within the advertised 20,000: {r}");
+            assert!(r["result"]["content"][0]["text"].as_str().unwrap_or("").contains("staged"), "{r}");
+            let r = call(3, "tools/call", json!({"name": "propose_kb_page", "arguments": {"title": "Accents", "body": "é".repeat(20_001)}}));
+            assert_eq!(r["result"]["isError"], json!(true), "{r}");
+            let session = m.link_for_tests().unwrap().session().to_string();
+            // The daemon counts characters too: 20,000 `é` (40,000 bytes) is taken, 20,001 is refused, whoever calls.
+            let mut c = Client::connect(&hsock).unwrap();
+            c.set_read_timeout(Some(Duration::from_secs(20))).unwrap();
+            c.hello(&htok).unwrap();
+            let base = |body: String| json!({"session": session, "tool": "claude-code", "cwd": cwd.to_string_lossy(), "title": "Accents", "body": body});
+            assert_eq!(c.call("host.propose_kb_page", base("é".repeat(20_000))).unwrap()["staged"], json!(true));
+            let e = c.call("host.propose_kb_page", base("é".repeat(20_001))).unwrap_err().to_string();
+            assert!(e.contains("at most 20000 characters"), "{e}");
+            // `propose_kb_entry` is unchanged: still 20,000 bytes.
+            assert!(c.call("host.propose_kb_entry", base("é".repeat(10_001))).unwrap_err().to_string().contains("at most 20000 bytes"));
+            session
+        })
+        .await;
+        let events = replay_log(&delphi_core::sessions::dir(&ws_dir, &format!("host-{session}")));
+        let bodies: Vec<usize> = events.iter().filter(|e| e.kind == "learn.staged").map(|e| e.payload["kb_entry"]["body"].as_str().unwrap_or("").chars().count()).collect();
+        assert_eq!(bodies, vec![10_001, 20_000], "the page sent through MCP and the one sent to the daemon; nothing else");
     }
 
     /// One `propose_kb_entry` claims call over the host socket for the S1d tests: `(first claim's private flag, its reason)` for each URL.

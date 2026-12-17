@@ -824,17 +824,15 @@ fn refresh_file_hosts(args: &[String], delphi_home: &std::path::Path) {
                 println!("{host}: {} of Delphi's files are behind; not rewritten, because this update is not running at your own terminal. Run `delphi connect {host}`, or `delphi update` yourself", r.rewritten.len());
             }
         }
-        if !r.retired.removed.is_empty() {
-            if write {
-                println!("{host}: removed the retired writer worker (Delphi no longer writes one, specs/107 §12.3): {}", list(&r.retired.removed));
-            } else if has("--check") {
-                println!("{host}: would remove the retired writer worker (specs/107 §12.3): {}", list(&r.retired.removed));
+        if !r.retired.removed.is_empty() && !write {
+            if has("--check") {
+                println!("{host}: would retire the writer worker (specs/107 §12.3), keeping it recoverable beside it under a private name: {}", list(&r.retired.removed));
             } else {
-                println!("{host}: a retired writer worker is still there (specs/107 §12.3): {}; not removed, because this update is not running at your own terminal. Run `delphi connect {host}`, or `delphi update` yourself", list(&r.retired.removed));
+                println!("{host}: a retired writer worker is still there (specs/107 §12.3): {}; not retired, because this update is not running at your own terminal. Run `delphi connect {host}`, or `delphi update` yourself", list(&r.retired.removed));
             }
         }
-        if !r.retired.kept.is_empty() {
-            println!("{host}: kept, but remove it yourself: a retired writer worker that is not what Delphi wrote (changed, a link, or not a plain file), which may still give the writer every Delphi tool (specs/107 §12.3): {}", list(&r.retired.kept));
+        for line in r.retired.report() {
+            println!("{host}: {}", connect_cmd::sanitize(&line));
         }
         if !r.modified.is_empty() {
             println!("{host}: left as they are (changed since Delphi wrote them): {}. `delphi connect {host}` shows the replacement before it writes", list(&r.modified));
