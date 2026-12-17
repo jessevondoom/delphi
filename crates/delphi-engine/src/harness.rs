@@ -1719,8 +1719,10 @@ fn matcher_reaches(m: &str, all: &[&str]) -> bool {
         return true;
     }
     let name_char = |c: char| c.is_ascii_alphanumeric() || c == '_' || c == '-';
-    if m.chars().all(|c| name_char(c) || c == '|' || c == ',' || c.is_whitespace()) {
-        return m.split(['|', ',']).map(str::trim).any(|alt| all.contains(&alt));
+    // A string readable both as an exact list and as a regex (any list of plain names, hyphenated or not) reaches if either reading does.
+    let list_reading = m.chars().all(|c| name_char(c) || c == '|' || c == ',' || c.is_whitespace());
+    if list_reading && m.split(['|', ',']).map(str::trim).any(|alt| all.contains(&alt)) {
+        return true;
     }
     if !regex_subset(m) {
         return true;
@@ -1734,7 +1736,7 @@ fn regex_subset(m: &str) -> bool {
     let mut i = 0;
     while i < cs.len() {
         match cs[i] {
-            c if c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | ':' | '.' | '*' | '+' | '?' | '^' | '$' | '|' | ')') => {}
+            c if c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | ':' | '.' | '*' | '+' | '?' | '^' | '$' | '|' | ')' | ',' | ' ') => {}
             '(' => {
                 if cs.get(i + 1) == Some(&'?') {
                     return false;
@@ -2798,6 +2800,11 @@ echo '{"type":"result","subtype":"success","result":"fin","usage":{"input_tokens
         // Claude's grammar: comma lists with whitespace are exact names, and a JS-only class (`&&`) is outside the proven subset.
         assert!(other_pretooluse(Some(&hook("Bash, mcp__claude_ai_Slack__slack_search")), &mine, &slack), "a comma list naming the tool");
         assert!(!other_pretooluse(Some(&hook("Bash, Edit")), &mine, &slack), "a comma list not naming it");
+        // Ambiguous strings reach if either reading does: as a regex `mcp__claude` is a substring of the planned name.
+        assert!(other_pretooluse(Some(&hook("mcp__claude")), &mine, &slack), "an exact-looking prefix reaches as a regex");
+        assert!(!other_pretooluse(Some(&hook("Bash|mcp__claude-ai")), &mine, &slack), "a hyphenated alternative not a substring is disjoint");
+        assert!(other_pretooluse(Some(&hook("mcp__claude_ai_Slack-x|ai_Slack")), &mine, &slack), "a hyphenated matcher whose regex reading reaches");
+        assert!(other_pretooluse(Some(&hook("Bash, x|mcp__claude")), &mine, &slack), "a comma form with a regex-reading alternative");
         assert!(other_pretooluse(Some(&hook("^mcp__claude_ai_Sl[a&&b]ck__")), &mine, &slack), "outside the subset fails closed");
         assert!(other_pretooluse(Some(&hook("mcp__(?:claude)")), &mine, &slack), "a non-capturing group is outside the subset");
         assert!(other_pretooluse(Some(&hook("mcp__.{3}")), &mine, &slack), "a counted repeat is outside the subset");
