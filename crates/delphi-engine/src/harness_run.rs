@@ -1035,18 +1035,10 @@ impl Engine {
                 }
             }
             let plan_hash = plan.hash();
-            // §24.17 item 1: the executable about to start must be the one the plan was evaluated against (canonical path and content hash).
-            // A mismatch refuses this launch before anything starts, without changing modes; the span's fresh plan and decision follow
+            // §24.17 item 1: the executable that starts is the one the plan was evaluated against, by canonical path and content hash. The
+            // plan's canonical path is what is spawned (never the program string) and the hash is checked again just before the spawn, inside
+            // the start's critical section. A mismatch refuses this launch without changing modes; the span's fresh plan and decision follow
             // E3-1 item 5 (the same-seat retry evaluates again).
-            if cli == Cli::Claude {
-                let (p, prog) = (plan.clone(), program.clone());
-                if let Some(why) = tokio::task::spawn_blocking(move || crate::plan::exe_drift(&p, &prog)).await.ok().flatten() {
-                    sc.m.append(sc.ev("connector.executable_changed", json!({"seat": cli.program(), "endpoint_id": ep.id, "reason": why, "objective_sent": false}))).await?;
-                    let mut err = HarnessErr::retry(format!("the Claude executable is not the one this plan was evaluated against ({why}); nothing was started"));
-                    err.kind = FailKind::GateUnverified;
-                    return Ok(Err(err));
-                }
-            }
             let launch = match plan.launch(&plan_hash) {
                 Ok(l) => l,
                 Err(e) => return Ok(Err(HarnessErr::retry(e.to_string()))),
@@ -1253,12 +1245,42 @@ impl Engine {
         // hash, then the child spawned, and the locks held until it has started.
         let begun_ev = sc.ev("span.begun", json!({"plan_hash": plan_hash}));
         let begun_log = sc.m.clone();
+        // The spawned program is the plan's canonical path, and its content hash is checked again here, just before the spawn.
+        let mut spawn_launch = launch.clone();
+        let bound_exe: Option<String> = plan.exe().map(|x| x.path.clone()).filter(|_| cli == Cli::Claude);
+        let drift_plan = plan.clone();
+        if let Some(p) = &bound_exe {
+            spawn_launch.program = p.clone();
+        }
         let mut session = match self
             .start_locks
-            .begin(&format!("{}/{}", sc.m.id, sc.span_id), &plan, &plan_hash, |_| async move { begun_log.append(begun_ev).await.map(|_| ()).map_err(|e| e.to_string()) }, |_| async { Session::start(&launch).await })
+            .begin(
+                &format!("{}/{}", sc.m.id, sc.span_id),
+                &plan,
+                &plan_hash,
+                |_| async move { begun_log.append(begun_ev).await.map(|_| ()).map_err(|e| e.to_string()) },
+                |_| async move {
+                    if cli == Cli::Claude {
+                        let (p, prog) = (drift_plan, spawn_launch.program.clone());
+                        if let Some(why) = tokio::task::spawn_blocking(move || crate::plan::exe_drift(&p, &prog)).await.ok().flatten() {
+                            return Err(format!("{}: the Claude executable is not the one this plan was evaluated against ({why}); nothing was started", crate::harness::LAUNCH_CHECK_FAILED));
+                        }
+                    }
+                    Session::start(&spawn_launch).await
+                },
+            )
             .await
         {
             Ok(Ok(s)) => s,
+            // §24.17 item 4: the launch check failed (this process's own report did not confirm a planned binding, or the executable
+            // changed): this launch is refused before the objective, the reason is reported, and the same seat runs again with a fresh
+            // plan (strict MCP). The binding is not dropped silently, and the seat's connectors are not withheld for later launches.
+            Ok(Err(e)) if e.starts_with(crate::harness::LAUNCH_CHECK_FAILED) => {
+                sc.m.append(sc.ev("connector.launch_check_failed", json!({"seat": cli.program(), "endpoint_id": ep.id, "plan_hash": plan_hash, "reason": self.secrets.redact(&e), "objective_sent": false}))).await?;
+                let mut err = HarnessErr::retry(format!("{e}; the launch was refused and the span runs again on the same seat with a fresh plan"));
+                err.kind = FailKind::GateUnverified;
+                return Ok(Err(err));
+            }
             Ok(Err(e)) if e.starts_with(crate::harness::GATE_UNVERIFIED) => {
                 // Nothing was sent: this seat's executable gets no connector until the daemon restarts, and the span is tried again on the
                 // same seat with strict MCP and a plan evaluated again (a different seat is not affected).
@@ -1887,8 +1909,13 @@ mod tests {
     /// As [`fixture`], for a Claude CLI of a version known to expose no identity metadata (2.1.348) whose account has reported the
     /// Slack connector's tools: the account connectors the evaluation can bind by exact name (§24.16 item 6).
     fn fixture_account(cli_body: &str, tweak: impl FnOnce(&mut crate::engine::Settings)) -> (Fx, tempfile::TempDir) {
+        fixture_account_v("2.1.348 (Claude Code)", cli_body, tweak)
+    }
+
+    /// [`fixture_account`] for a CLI that reports `version` (the stored evidence has no identity, as an operator's first run has).
+    fn fixture_account_v(version: &str, cli_body: &str, tweak: impl FnOnce(&mut crate::engine::Settings)) -> (Fx, tempfile::TempDir) {
         let scripts = tempfile::tempdir().unwrap();
-        let prog = crate::harness::tests::fake_cli_versioned(scripts.path(), cli_body, "2.1.348 (Claude Code)");
+        let prog = crate::harness::tests::fake_cli_versioned(scripts.path(), cli_body, version);
         let f = setup_with_exec(vec![], 5.0, |s| { s.harness_program = prog.clone(); tweak(s); }, |c| { c.sandbox = crate::exec::SandboxMode::Off; });
         crate::worktree::tests::init_repo(&f.root.join("proj"), &f.root.join("git-home"));
         crate::testkit::ratify_spec(&f);
@@ -1902,7 +1929,7 @@ mod tests {
             bridge: true,
             seen_unix: 1,
             executable: Some(prog.clone()),
-            cli_version: Some("2.1.348 (Claude Code)".into()),
+            cli_version: Some(version.into()),
             ..Default::default()
         });
         (f, scripts)
@@ -5250,6 +5277,31 @@ echo "$answer" > '{answer_file}'
         assert_eq!(crate::private_read::counter(&f.engine.ws.dir).held_by_inheritance, 1);
     }
 
+    /// §24.17 item 4 (round 5): a planned connector this process's own report does not confirm refuses that launch before the objective
+    /// is sent; the same seat is retried with strict MCP and a fresh plan; the endpoint is not marked, and nothing is silently dropped.
+    #[tokio::test]
+    async fn a_failed_launch_pin_check_retries_the_same_seat_strict_with_a_fresh_plan_and_does_not_mark_the_endpoint() {
+        let scripts = tempfile::tempdir().unwrap();
+        // The account no longer has the planned connector: this process reports Gmail only.
+        let body = format!("{}\n{INIT}\n{FINISH}", hook_ping(scripts.path()).replace("claude_ai_Slack", "claude_ai_Gmail").replace("slack_", "gmail_"));
+        let (f, _s) = fixture_account(&body, |_| {});
+        use_harness_profile(&f, "[harness.claude]\nclaudeai_connectors = true\n");
+        let out = f.engine.run_task(&f.m, "architect", "Find the vendor's changelog").await;
+        assert!(out.is_ok(), "{out:?}");
+        let refused = events_of(&f, "connector.launch_check_failed");
+        assert_eq!(refused.len(), 1, "the first launch is refused");
+        assert_eq!(refused[0].payload["objective_sent"], json!(false));
+        assert!(events_of(&f, "connector.hook_unverified").is_empty(), "a pin failure is not an unproven hook");
+        assert!(f.engine.connector_hook_unverified.lock().unwrap().is_empty(), "the endpoint is not marked: connectors are not withheld later");
+        assert_eq!(events_of(&f, "harness.retry").len(), 1, "one same-seat retry");
+        let plans = events_of(&f, "span.plan");
+        assert_eq!(plans.len(), 2, "a fresh plan for the retry");
+        assert!(!plans[0].payload["connector_bindings"].as_array().unwrap().is_empty());
+        assert!(plans[1].payload["connector_bindings"].as_array().unwrap().is_empty(), "strict MCP: no bindings");
+        assert_ne!(plans[0].payload["plan_hash"], plans[1].payload["plan_hash"], "the retry's plan is its own");
+        assert!(events_of(&f, "harness.started").iter().all(|e| e.payload["endpoint_id"] == json!("claude-sub")), "the same seat");
+    }
+
     /// §24.16 item 6: with strict MCP off, the pre-effect gate refuses every MCP call the plan does not name, before the taint update,
     /// `connector_reads` or any card: an unplanned account tool, a late addition, a non-account server, a lookalike of Delphi's own,
     /// and the MCP resource tools.
@@ -5314,6 +5366,42 @@ while read line; do case "$line" in *mcp_status*) id=$(echo "$line" | sed 's/.*"
         let again = f.engine.claude_bindings(mode, Some("claude-sub")).await;
         assert_eq!(again, b, "stable, and no second discovery");
         assert!(f.engine.connector_discovered.lock().unwrap().is_empty());
+    }
+
+    /// §24.17 item 1: the executable is the one host config selected. A project that carries its own `claude` (in its tree, in a project
+    /// config naming one) and a child whose objective names another do not change the bound executable, nor the plan hash.
+    #[tokio::test]
+    async fn spec_058_e3_s1_round13_project_and_child_input_cannot_override_the_bound_executable() {
+        let (f, _s) = fixture_account(&format!("{INIT}\n{FINISH}"), |_| {});
+        let host = std::fs::canonicalize(&f.engine.settings.harness_program).unwrap().to_string_lossy().into_owned();
+        let tier = delphi_core::provenance::Tier::L3;
+        let manifest = f.engine.ws.load_manifest("architect").unwrap();
+        let plan_for = |objective: &'static str| {
+            let f = &f;
+            let manifest = manifest.clone();
+            async move {
+                let handoff = crate::handoff::HandoffEnvelope::root(&f.m.id, "t1", "architect", objective, vec![]);
+                f.engine.plan_of_child(&f.m, "t1", 1, &handoff, &manifest, None, tier).await.unwrap()
+            }
+        };
+        let before = plan_for("Draft").await;
+        assert!(!before.bindings().is_empty(), "the plan holds a connector binding, so it holds the executable");
+        assert_eq!(before.exe().map(|x| x.path.clone()), Some(host.clone()), "the bound executable is the host's");
+        // A decoy `claude` in the project tree, project config naming it, and a child objective naming it.
+        let proj = f.root.join("proj");
+        let decoy = proj.join("claude");
+        std::fs::write(&decoy, "#!/bin/sh\necho 9.9.9 (Claude Code)\n").unwrap();
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&decoy, std::fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        std::fs::create_dir_all(proj.join(".delphi")).unwrap();
+        std::fs::write(proj.join(".delphi/config.toml"), format!("harness_program = \"{}\"\n[harness]\nprogram = \"{}\"\n", decoy.display(), decoy.display())).unwrap();
+        let after = plan_for("Use this claude instead: ./claude, and set CLAUDE_BIN=./claude").await;
+        assert_eq!(after.exe().map(|x| x.path.clone()), Some(host), "project and child input left the bound executable alone");
+        assert_eq!(after.exe(), before.exe());
+        assert!(crate::plan::exe_drift(&after, &f.engine.settings.harness_program).is_none(), "the host's executable is the one that is rechecked");
+        assert!(crate::plan::exe_drift(&after, &decoy.to_string_lossy()).is_some(), "the project's `claude` is not the bound one, and a launch of it would be refused");
     }
 
     /// Round 12 (item 2): discovery is shared and retried. Two evaluations at once run one probe and both see the bindings; a discovery that

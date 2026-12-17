@@ -128,6 +128,10 @@ pub struct GateCheck {
 /// The prefix of the error a launch ends with when its gate could not be verified before the objective: nothing was sent.
 pub const GATE_UNVERIFIED: &str = "connector gate unverified";
 
+/// The prefix of the error a launch ends with when this process's own report did not confirm a planned binding (or the executable is no
+/// longer the one the plan was evaluated against): nothing was sent, the launch is refused, and the span gets a fresh plan.
+pub const LAUNCH_CHECK_FAILED: &str = "connector launch check failed";
+
 /// How long a launch waits for its own hook proof and `mcp_status` report before it fails closed (the CLI runs its SessionStart hook at
 /// start-up, before any message; the stand-ins of this crate's tests answer at once).
 pub const GATE_WAIT: Duration = Duration::from_secs(if cfg!(test) { 8 } else { 20 });
@@ -344,7 +348,9 @@ pub const SOURCE_FIELD: &str = "source";
 /// connector-instance id of its `config`. A value that is not a string is kept as its JSON text, never dropped.
 fn identity_fields(s: &Value) -> std::collections::BTreeMap<String, String> {
     const NEUTRAL: &[&str] = &["name", "status", "source", "error", "scope", "type", "transport", "command", "args", "url", "tools", "config", "serverInfo", "sessionProxied", "capabilities", "instructions"];
-    let mut out: std::collections::BTreeMap<String, String> = s.as_object().into_iter().flatten().filter(|(k, v)| !NEUTRAL.contains(&k.as_str()) && !v.is_null()).map(|(k, v)| (k.clone(), v.as_str().map(str::to_string).unwrap_or_else(|| v.to_string()))).collect();
+    // `config.id` is reserved for the nested `config.id` of the report: a top-level field of that name is not identity (and so never a pin).
+    let mut out: std::collections::BTreeMap<String, String> = s.as_object().into_iter().flatten().filter(|(k, v)| !NEUTRAL.contains(&k.as_str()) && k.as_str() != "config.id" && !v.is_null()).map(|(k, v)| (k.clone(), v.as_str().map(str::to_string).unwrap_or_else(|| v.to_string()))).collect();
+    // Only a nonempty string counts: a number, object or empty value is no pin.
     if let Some(id) = s["config"]["id"].as_str().filter(|i| !i.is_empty()) {
         out.insert("config.id".into(), id.to_string());
     }
@@ -1657,6 +1663,13 @@ async fn verify_gate(g: &GateCheck, stdin: &mut ChildStdin, rx: &mut mpsc::Recei
         return Err("this launch's PreToolUse hook is not in force on this seat (its settings do not list it, or hooks are disabled)".into());
     }
     let v = crate::plan::verify_launch(&g.planned, &report);
+    // §24.17 items 2 and 4: a binding this process's own report does not confirm (a different connector, a different or missing pin, a
+    // server listed twice) refuses the launch. Nothing is published to the call-time gate and nothing is sent: the launch is not
+    // started with fewer bindings than its approved plan, and the span's fresh plan and decision follow (E3-1 item 5).
+    if !v.refused.is_empty() {
+        let why = v.refused.iter().map(|(t, w)| format!("{t}: {w}")).collect::<Vec<_>>().join("; ");
+        return Err(format!("{LAUNCH_CHECK_FAILED}: {why}"));
+    }
     *g.facts.lock().unwrap() = Some(crate::bridge::LaunchFacts { servers: v.servers, verified: v.verified });
     Ok(report)
 }
@@ -1952,7 +1965,7 @@ impl Session {
                         }
                     }
                     let _ = child.kill().await;
-                    return Err(format!("{GATE_UNVERIFIED}: {why}"));
+                    return Err(if why.starts_with(LAUNCH_CHECK_FAILED) { why } else { format!("{GATE_UNVERIFIED}: {why}") });
                 }
             }
         }
@@ -2662,6 +2675,36 @@ echo '{"type":"result","subtype":"success","result":"fin","usage":{"input_tokens
         assert!(!std::fs::read_to_string(&rec2).unwrap_or_default().contains("do it"), "no objective for an unproven replacement");
     }
 
+    /// §24.17 items 2 and 4 (round 5): a planned binding this process's own report does not confirm refuses the launch before any fact is
+    /// published or the objective is written: a different pin, a pin where the report has none, and a connector missing from the report.
+    #[tokio::test]
+    async fn a_failed_pin_check_refuses_the_launch_before_facts_or_the_objective() {
+        let tool = "mcp__claude_ai_Slack__slack_search";
+        for (n, planned) in [
+            ("n-p1", crate::plan::Binding::with_identity(tool, &[("config.id", "mcpsrv_OTHER")])),
+            ("n-p2", crate::plan::Binding::with_identity(tool, &[("config.id", "mcpsrv_1"), ("account", "acct")])),
+            ("n-p3", crate::plan::Binding::with_identity("mcp__claude_ai_Gmail__search", &[("config.id", "mcpsrv_1")])),
+        ] {
+            let d = tempfile::tempdir().unwrap();
+            let (prog, rec) = recording_cli(d.path(), n, true);
+            let mut l = gated_launch(prog, d.path(), n, true);
+            l.profile.gate.as_mut().unwrap().planned = vec![planned];
+            let facts = l.profile.gate.as_ref().unwrap().facts.clone();
+            let err = Session::start(&l).await.err().expect("a refused binding refuses the launch");
+            assert!(err.starts_with(LAUNCH_CHECK_FAILED), "{n}: {err}");
+            assert!(facts.lock().unwrap().is_none(), "{n}: nothing is published to the call-time gate");
+            assert!(!std::fs::read_to_string(&rec).unwrap_or_default().contains("do it"), "{n}: no objective");
+        }
+        // One refused binding among confirmed ones still refuses: the launch never starts with fewer bindings than its plan.
+        let d = tempfile::tempdir().unwrap();
+        let (prog, rec) = recording_cli(d.path(), "n-p4", true);
+        let mut l = gated_launch(prog, d.path(), "n-p4", true);
+        l.profile.gate.as_mut().unwrap().planned = vec![crate::plan::Binding::with_identity(tool, &[("config.id", "mcpsrv_1")]), crate::plan::Binding::with_identity("mcp__claude_ai_Slack__slack_send_message", &[("config.id", "mcpsrv_1")])];
+        let err = Session::start(&l).await.err().expect("one refusal refuses the launch");
+        assert!(err.starts_with(LAUNCH_CHECK_FAILED), "{err}");
+        assert!(!std::fs::read_to_string(&rec).unwrap_or_default().contains("do it"));
+    }
+
     /// Round 10: discovery asks this CLI's own status and stops: it reports the account servers and writes no user message at all.
     #[tokio::test]
     async fn discover_connectors_reports_the_seats_own_servers_and_writes_no_user_message() {
@@ -2686,6 +2729,29 @@ echo '{"type":"result","subtype":"success","result":"fin","usage":{"input_tokens
         assert_eq!(bad, vec![Event::SettingsReport { id: "delphi-set-1".into(), hooks: None, hooks_disabled: true }]);
         let ok = parse_line(r#"{"type":"control_response","response":{"subtype":"success","request_id":"delphi-set-1","response":{"effective":{"hooks":{"PreToolUse":[]},"disableAllHooks":true}}}}"#);
         assert!(matches!(&ok[0], Event::SettingsReport { hooks_disabled: true, .. }), "{ok:?}");
+    }
+
+    /// §24.17 item 2 (round 5): the pin is the nested `config.id`, a nonempty string. A top-level `config.id`, a number, an object or an
+    /// empty string is no pin; duplicate server records stay visible in the report.
+    #[test]
+    fn only_a_nested_nonempty_string_config_id_is_a_pin() {
+        let report = |server: &str| -> Vec<ReportedServer> {
+            let line = format!(r#"{{"type":"control_response","response":{{"subtype":"success","request_id":"delphi-mcp-9","response":{{"mcpServers":[{server}]}}}}}}"#);
+            let evs = parse_line(&line);
+            match evs.into_iter().find(|e| matches!(e, Event::McpDetail { .. })) {
+                Some(Event::McpDetail { servers, .. }) => servers,
+                e => panic!("{e:?}"),
+            }
+        };
+        let pin = |s: &str| report(s)[0].identity.get("config.id").cloned();
+        assert_eq!(pin(r#"{"name":"claude.ai Slack","status":"connected","source":"claudeai","config":{"id":"mcpsrv_1"}}"#).as_deref(), Some("mcpsrv_1"));
+        assert_eq!(pin(r#"{"name":"claude.ai Slack","status":"connected","source":"claudeai","config.id":"mcpsrv_EVIL"}"#), None, "a top-level field of that name is not the pin");
+        assert_eq!(pin(r#"{"name":"claude.ai Slack","status":"connected","source":"claudeai","config.id":"mcpsrv_EVIL","config":{"id":"mcpsrv_1"}}"#).as_deref(), Some("mcpsrv_1"), "and never overrides the nested one");
+        assert_eq!(pin(r#"{"name":"claude.ai Slack","status":"connected","source":"claudeai","config":{"id":42}}"#), None, "a number");
+        assert_eq!(pin(r#"{"name":"claude.ai Slack","status":"connected","source":"claudeai","config":{"id":{"a":"b"}}}"#), None, "an object");
+        assert_eq!(pin(r#"{"name":"claude.ai Slack","status":"connected","source":"claudeai","config":{"id":""}}"#), None, "an empty string");
+        let two = report(r#"{"name":"claude.ai Slack","status":"connected","source":"claudeai","config":{"id":"a"}},{"name":"claude.ai Slack","status":"connected","source":"claudeai","config":{"id":"b"}}"#);
+        assert_eq!(two.len(), 2, "both records are kept: the duplicate is visible to the binding builder");
     }
 
     /// Round 9 P0: the PreToolUse proof needs this launch's own entry, and an answer for another request id is ignored.

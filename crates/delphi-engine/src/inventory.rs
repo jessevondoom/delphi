@@ -136,34 +136,68 @@ impl Inventory {
     /// Pin what an evaluation's own pre-plan discovery (or `endpoints test --probe`) verified of the seat's account connectors
     /// (§24.16 item 6): each connected `claudeai` server's identity fields and tool names, and whether the CLI exposes identity at all.
     /// Creates the seat's record when it has none. With `repin` false, a server already pinned on this executable and version keeps its
-    /// pin; the operator's explicit probe re-pins. Nothing is written when no account connector was reported.
-    pub fn pin_discovered(&self, endpoint_id: &str, executable: &str, cli_version: Option<String>, servers: &[crate::harness::ReportedServer], repin: bool) {
+    /// pin; the operator's explicit probe re-pins. Nothing is written when no account connector was reported. Only usable evidence is
+    /// stored (§24.17 item 2): for a release that requires a launch pin, a server whose report has no valid nested `config.id` is not
+    /// recorded, and an earlier unusable record for it is replaced by a later usable one; a usable pin is never replaced except by the
+    /// operator's `repin`. A server listed twice is kept visibly twice, so the binding builder sees the ambiguity. Returns whether the
+    /// report was complete: every connected account server usable and none listed twice. An incomplete or empty report is a failure
+    /// the caller retries after a backoff.
+    pub fn pin_discovered(&self, endpoint_id: &str, executable: &str, cli_version: Option<String>, servers: &[crate::harness::ReportedServer], repin: bool) -> bool {
+        let norm = |n: &str| -> String { n.chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '_' }).collect() };
+        let release = cli_version.as_deref().and_then(|l| l.split_whitespace().next()).unwrap_or("").to_string();
+        let usable = |f: &BTreeMap<String, String>| -> bool {
+            if crate::plan::PIN_REQUIRED.contains(&release.as_str()) {
+                f.get("config.id").is_some_and(|i| crate::plan::pin_ok(i))
+            } else if crate::plan::NO_IDENTITY_METADATA.contains(&release.as_str()) {
+                true
+            } else {
+                f.keys().any(|k| k != crate::harness::SOURCE_FIELD)
+            }
+        };
         let account: Vec<&crate::harness::ReportedServer> = servers.iter().filter(|s| s.source.as_deref() == Some("claudeai") && s.status == "connected").collect();
         if account.is_empty() {
-            return;
+            return false;
         }
         let mut seats = self.seats.lock().unwrap();
         self.refresh(&mut seats);
         let rec = seats.entry(endpoint_id.to_string()).or_insert_with(|| SeatRecord { endpoint_id: endpoint_id.to_string(), harness: "claude".into(), ..Default::default() });
         let same = rec.executable.as_deref() == Some(executable) && rec.cli_version == cli_version;
         let mut identity: Vec<(String, BTreeMap<String, String>)> = if same && !repin { rec.connector_identity.clone() } else { vec![] };
-        let mut tools: std::collections::BTreeSet<String> = if same && !repin { rec.connector_tools.iter().cloned().collect() } else { Default::default() };
+        let mut tools: Vec<String> = if same && !repin { rec.connector_tools.clone() } else { vec![] };
+        // Servers with a usable pin before this report keep it. An unusable earlier record is dropped when a usable report replaces it.
+        let reported_usable: std::collections::BTreeSet<String> = account.iter().filter(|s| usable(&s.identity)).map(|s| norm(&s.name)).collect();
+        identity.retain(|(n, f)| usable(f) || !reported_usable.contains(&norm(n)));
+        let pinned: Vec<String> = identity.iter().filter(|(_, f)| usable(f)).map(|(n, _)| norm(n)).collect();
+        let mut complete = true;
+        let mut seen: std::collections::BTreeSet<String> = Default::default();
         for s in &account {
-            if identity.iter().any(|(n, _)| *n == s.name) {
+            let n = norm(&s.name);
+            if !seen.insert(n.clone()) {
+                complete = false;
+            }
+            if !usable(&s.identity) {
+                complete = false;
+                continue;
+            }
+            if pinned.contains(&n) {
                 continue;
             }
             let mut f = s.identity.clone();
             f.insert(crate::harness::SOURCE_FIELD.to_string(), "claudeai".into());
             identity.push((s.name.clone(), f));
-            let norm: String = s.name.chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '_' }).collect();
-            tools.extend(s.tools.iter().map(|t| format!("mcp__{norm}__{t}")));
+            tools.extend(s.tools.iter().map(|t| format!("mcp__{n}__{t}")));
+        }
+        tools.sort();
+        if identity.is_empty() {
+            return false;
         }
         rec.exposed_from(&identity);
         rec.executable = Some(executable.to_string());
         rec.cli_version = cli_version;
         rec.connector_identity = identity;
-        rec.connector_tools = tools.into_iter().collect();
+        rec.connector_tools = tools;
         self.save(&seats);
+        complete
     }
 
     fn save(&self, seats: &BTreeMap<String, SeatRecord>) {

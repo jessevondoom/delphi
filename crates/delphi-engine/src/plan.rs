@@ -391,7 +391,7 @@ pub fn exe_row(version_line: &str) -> Option<&'static str> {
 }
 
 /// A launch pin that is usable: present, nonempty, bounded, and made only of identifier characters.
-fn pin_ok(v: &str) -> bool {
+pub fn pin_ok(v: &str) -> bool {
     !v.is_empty() && v.len() <= 128 && v.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.' | ':'))
 }
 
@@ -411,16 +411,19 @@ impl ExeIdentity {
     }
 }
 
-/// Resolve a program (a path, or a name looked up on `PATH`) to its canonical path and the hash of its content.
-pub fn exe_path_and_hash(program: &str) -> Option<(String, String)> {
+/// Resolve a program (a path, or a name looked up on `PATH`) to its canonical path.
+fn resolve_exe(program: &str) -> Option<std::path::PathBuf> {
     let candidate = if program.contains('/') {
         std::path::PathBuf::from(program)
     } else {
         std::env::split_paths(&std::env::var_os("PATH")?).map(|d| d.join(program)).find(|p| p.is_file())?
     };
-    let path = std::fs::canonicalize(candidate).ok()?;
+    std::fs::canonicalize(candidate).ok()
+}
+
+fn hash_file(path: &std::path::Path) -> Option<String> {
     use std::io::Read;
-    let mut f = std::fs::File::open(&path).ok()?;
+    let mut f = std::fs::File::open(path).ok()?;
     let (mut h, mut buf) = (Sha256::new(), vec![0u8; 1 << 16]);
     loop {
         let n = f.read(&mut buf).ok()?;
@@ -429,14 +432,38 @@ pub fn exe_path_and_hash(program: &str) -> Option<(String, String)> {
         }
         h.update(&buf[..n]);
     }
-    Some((path.to_string_lossy().into_owned(), hex(&h.finalize())))
+    Some(hex(&h.finalize()))
+}
+
+/// The canonical path and the content hash of a program, hashed now: nothing is cached. The launch recheck uses this.
+pub fn exe_path_and_fresh_hash(program: &str) -> Option<(String, String)> {
+    let path = resolve_exe(program)?;
+    let h = hash_file(&path)?;
+    Some((path.to_string_lossy().into_owned(), h))
+}
+
+/// The canonical path and content hash of a program for an evaluation. The hash of a file whose length and modification time are unchanged
+/// is remembered (a multi-hundred-megabyte binary is not read again for each evaluation); the launch rechecks with a fresh hash.
+pub fn exe_path_and_hash(program: &str) -> Option<(String, String)> {
+    type Memo = HashMap<(String, u64, u128), String>;
+    static MEMO: Mutex<Option<Memo>> = Mutex::new(None);
+    let path = resolve_exe(program)?;
+    let meta = std::fs::metadata(&path).ok()?;
+    let mtime = meta.modified().ok()?.duration_since(std::time::UNIX_EPOCH).ok()?.as_nanos();
+    let key = (path.to_string_lossy().into_owned(), meta.len(), mtime);
+    if let Some(h) = MEMO.lock().ok()?.as_ref().and_then(|m| m.get(&key)) {
+        return Some((key.0, h.clone()));
+    }
+    let h = hash_file(&path)?;
+    MEMO.lock().ok()?.get_or_insert_with(HashMap::new).insert(key.clone(), h.clone());
+    Some((key.0, h))
 }
 
 /// §24.17 item 1: why the executable about to start is not the one `plan` was evaluated against (path or content differ), or `None` when
 /// it is the same one or the plan holds no connector binding. Always hashes the file now: nothing is cached at launch.
 pub fn exe_drift(plan: &Plan, program: &str) -> Option<String> {
     let want = plan.exe()?;
-    match exe_path_and_hash(program) {
+    match exe_path_and_fresh_hash(program) {
         None => Some("it cannot be resolved or read now".into()),
         Some((p, _)) if p != want.path => Some(format!("its path is now {p}, not {}", want.path)),
         Some((_, h)) if h != want.sha256 => Some("its content changed after the plan was evaluated".into()),
@@ -445,11 +472,13 @@ pub fn exe_drift(plan: &Plan, program: &str) -> Option<String> {
 }
 
 /// The identity of the Claude executable the host selected (`program` is the trusted host setting, never project or child input), with the
-/// version it reports. `None` when it cannot be resolved, hashed or read, or its release is not a table row.
+/// version it reports. The program is resolved once; the version is read from that same resolved file (`claude_version_of`). `None` when
+/// it cannot be resolved, hashed or read. The `row` is the table row the version matches, empty for a release the table does not list
+/// (identity mode keeps its bindings there; exact-name mode needs the row and the caller refuses without it).
 pub fn exe_identity(program: &str) -> Option<ExeIdentity> {
-    let version = claude_version(program)?;
-    let row = exe_row(&version)?.to_string();
     let (path, sha256) = exe_path_and_hash(program)?;
+    let version = claude_version_of(&path, &sha256)?;
+    let row = exe_row(&version).unwrap_or("").to_string();
     Some(ExeIdentity { path, sha256, version, row })
 }
 
@@ -535,16 +564,28 @@ pub fn claude_bindings_from(version_line: Option<&str>, seats: &[crate::inventor
     let mut tools: std::collections::BTreeSet<String> = std::collections::BTreeSet::new();
     let mut identity: BTreeMap<String, BTreeMap<String, String>> = BTreeMap::new();
     let mut dup: std::collections::BTreeSet<String> = std::collections::BTreeSet::new();
+    let mut dup_tools: std::collections::BTreeSet<String> = std::collections::BTreeSet::new();
     for seat in seats.iter().filter(|r| r.harness == "claude") {
+        // A tool or a server the record lists twice is ambiguous, whatever the two records say: it stays visible here, and no binding rests on it.
+        for list in [&seat.tools, &seat.connector_tools] {
+            let mut once: std::collections::BTreeSet<&String> = Default::default();
+            for t in list.iter().filter(|t| t.starts_with("mcp__claude_ai_")) {
+                if !once.insert(t) {
+                    dup_tools.insert(t.clone());
+                }
+            }
+        }
         tools.extend(seat.tools.iter().chain(seat.connector_tools.iter()).filter(|t| t.starts_with("mcp__claude_ai_")).cloned());
+        let mut listed: std::collections::BTreeSet<String> = Default::default();
         for (server, fields) in &seat.connector_identity {
             let fields: BTreeMap<String, String> = fields.iter().filter(|(k, _)| k.as_str() != crate::harness::SOURCE_FIELD).map(|(k, v)| (k.clone(), v.clone())).collect();
-            if identity.get(&norm(server)).is_some_and(|old| *old != fields) {
+            if !listed.insert(norm(server)) || identity.get(&norm(server)).is_some_and(|old| *old != fields) {
                 dup.insert(norm(server));
             }
             identity.insert(norm(server), fields);
         }
     }
+    tools.retain(|t| !dup_tools.contains(t) && t.strip_prefix("mcp__").and_then(|r| r.split_once("__")).is_none_or(|(s, _)| !dup.contains(s)));
     match mode {
         // Exact-name: the tool name is the binding; a pinned identity from a verified discovery rides along as the launch-time precheck.
         // The stored evidence for this version carries a `config.id` (2.1.351 reports one): a connector then needs a non-empty pinned
@@ -573,20 +614,26 @@ pub fn claude_bindings_from(version_line: Option<&str>, seats: &[crate::inventor
     }
 }
 
-/// The installed Claude CLI's version line, read once per minute per program (a subprocess), so an evaluation does not start one each time.
+/// The installed Claude CLI's version line: the program is resolved, and the version is read from that canonical file.
 pub fn claude_version(program: &str) -> Option<String> {
-    type Seen = HashMap<String, (std::time::Instant, Option<String>)>;
+    let (path, hash) = exe_path_and_hash(program)?;
+    claude_version_of(&path, &hash)
+}
+
+/// The version line a resolved executable reports, run from its canonical path and remembered by canonical path and content hash: the
+/// same bytes at the same path report the same version, and an in-place upgrade (same path, new content) is a new key. A read that
+/// failed is not remembered for more than a minute.
+pub fn claude_version_of(path: &str, sha256: &str) -> Option<String> {
+    type Seen = HashMap<(String, String), (std::time::Instant, Option<String>)>;
     static CACHE: Mutex<Option<Seen>> = Mutex::new(None);
-    {
-        let g = CACHE.lock().ok()?;
-        if let Some((at, v)) = g.as_ref().and_then(|m| m.get(program)) {
-            if at.elapsed() < std::time::Duration::from_secs(60) {
-                return v.clone();
-            }
+    let key = (path.to_string(), sha256.to_string());
+    if let Some((at, v)) = CACHE.lock().ok()?.as_ref().and_then(|m| m.get(&key)) {
+        if v.is_some() || at.elapsed() < std::time::Duration::from_secs(60) {
+            return v.clone();
         }
     }
-    let v = crate::capabilities::cli_version_bounded(program, crate::capabilities::VERSION_PROBE_SECS);
-    CACHE.lock().ok()?.get_or_insert_with(HashMap::new).insert(program.to_string(), (std::time::Instant::now(), v.clone()));
+    let v = crate::capabilities::cli_version_bounded(path, crate::capabilities::VERSION_PROBE_SECS);
+    CACHE.lock().ok()?.get_or_insert_with(HashMap::new).insert(key, (std::time::Instant::now(), v.clone()));
     v
 }
 
@@ -1822,6 +1869,88 @@ mod tests {
         inv2.pin_discovered("s", "/bin/claude", Some("2.1.399 (Claude Code)".into()), &[rep(None, "claudeai")], false);
         let ev = evidence_for(&inv2.seats(), "/bin/claude", Some("2.1.399 (Claude Code)"), Some("s"));
         assert!(claude_bindings_from(Some("2.1.399 (Claude Code)"), &ev).is_empty(), "never exact-name from absent fields");
+    }
+
+    /// Round 13 (items 3, 4, 5): the 2.1.351 pin policy, duplicates, the discovery cache's "usable only" rule, and the row requirement.
+    #[test]
+    fn spec_058_e3_s1_round13_duplicates_are_ambiguous_discovery_caches_only_usable_evidence_and_the_row_is_for_exact_name_only() {
+        use crate::inventory::Inventory;
+        let tool = "mcp__claude_ai_Slack__slack_search";
+        let rep = |id: Option<&str>| crate::harness::ReportedServer {
+            name: "claude.ai Slack".into(),
+            status: "connected".into(),
+            source: Some("claudeai".into()),
+            identity: id.map(|i| [("config.id".to_string(), i.to_string())].into()).unwrap_or_default(),
+            tools: vec!["slack_search".into()],
+        };
+        let v351 = Some("2.1.351 (Claude Code)");
+        let bind = |inv: &Inventory, v: Option<&str>| claude_bindings_from(v, &evidence_for(&inv.seats(), "/bin/claude", v, Some("s")));
+        // 2.1.351: a connected server with no usable id is a failure (retry), nothing is cached, and a later valid report is accepted.
+        let inv = Inventory::memory();
+        assert!(!inv.pin_discovered("s", "/bin/claude", v351.map(String::from), &[rep(None)], false), "no id: not complete");
+        assert!(bind(&inv, v351).is_empty());
+        assert!(!inv.pin_discovered("s", "/bin/claude", v351.map(String::from), &[rep(Some(""))], false), "an empty id: not complete");
+        assert!(bind(&inv, v351).is_empty());
+        assert!(inv.pin_discovered("s", "/bin/claude", v351.map(String::from), &[rep(Some("mcpsrv_1"))], false), "a valid report completes");
+        let b = bind(&inv, v351);
+        assert_eq!((b.len(), b[0].tool.as_str(), b[0].mode, b[0].identity.get("config.id").map(String::as_str)), (1, tool, BindMode::ExactName, Some("mcpsrv_1")), "exact-name mode with the verified pin kept for the launch precheck");
+        // A later report never replaces the verified pin, valid or not.
+        inv.pin_discovered("s", "/bin/claude", v351.map(String::from), &[rep(Some("mcpsrv_2"))], false);
+        inv.pin_discovered("s", "/bin/claude", v351.map(String::from), &[rep(None)], false);
+        let seat = inv.seats().into_iter().next().unwrap();
+        assert_eq!(seat.connector_identity.iter().filter_map(|(_, f)| f.get("config.id")).cloned().collect::<Vec<_>>(), vec!["mcpsrv_1".to_string()]);
+        // A server reported twice is kept visibly twice and is not complete.
+        let inv = Inventory::memory();
+        assert!(!inv.pin_discovered("s", "/bin/claude", v351.map(String::from), &[rep(Some("a")), rep(Some("b"))], false));
+        assert!(bind(&inv, v351).is_empty(), "an ambiguous server binds nothing");
+        // A tool listed twice within one list is ambiguous too, in every mode.
+        for v in [v351, Some("2.1.348 (Claude Code)"), Some("2.1.399 (Claude Code)")] {
+            let mut seat = crate::inventory::SeatRecord { endpoint_id: "s".into(), harness: "claude".into(), executable: Some("/bin/claude".into()), cli_version: v.map(String::from), ..Default::default() };
+            seat.tools = vec![tool.into(), tool.into()];
+            seat.connector_tools = vec![tool.into(), tool.into()];
+            seat.connector_identity = vec![("claude.ai Slack".into(), [("config.id".to_string(), "mcpsrv_1".to_string())].into())];
+            assert!(claude_bindings_from(v, &[seat]).is_empty(), "{v:?}: a duplicate tool record is ineligible");
+        }
+        // Item 5: the table row is for exact-name mode; an unlisted version has none and keeps its identity-mode bindings.
+        let inv = Inventory::memory();
+        let v399 = Some("2.1.399 (Claude Code)");
+        assert!(inv.pin_discovered("s", "/bin/claude", v399.map(String::from), &[rep(Some("mcpsrv_1"))], false));
+        assert_eq!(bind(&inv, v399), vec![Binding::with_identity(tool, &[("config.id", "mcpsrv_1")])]);
+        assert_eq!(exe_row("2.1.399 (Claude Code)"), None);
+    }
+
+    /// In-place upgrade (round 13 item 2): the same path with new content and a new version is a different identity; the version cache is
+    /// keyed by path and content hash, and the launch's drift check refuses what the plan did not bind.
+    #[test]
+    fn spec_058_e3_s1_round13_an_in_place_upgrade_changes_the_identity_and_is_refused_at_launch() {
+        use std::io::Write;
+        use std::os::unix::fs::PermissionsExt;
+        let d = tempfile::tempdir().unwrap();
+        let exe = d.path().join("claude");
+        let script = |v: &str| format!("#!/bin/sh\necho '{v} (Claude Code)'\n");
+        let put = |c: &str| {
+            let _ = std::fs::remove_file(&exe);
+            std::fs::File::create(&exe).unwrap().write_all(c.as_bytes()).unwrap();
+            std::fs::set_permissions(&exe, std::fs::Permissions::from_mode(0o755)).unwrap();
+        };
+        put(&script("2.1.348"));
+        let link = d.path().join("link");
+        std::os::unix::fs::symlink(&exe, &link).unwrap();
+        let a = exe_identity(link.to_str().unwrap()).unwrap();
+        assert_eq!(a.path, std::fs::canonicalize(&exe).unwrap().to_string_lossy(), "the canonical path, not the program string");
+        assert_eq!(a.row, "2.1.348");
+        put(&script("2.1.399"));
+        let b = exe_identity(link.to_str().unwrap()).unwrap();
+        assert_eq!(b.path, a.path, "same path");
+        assert_ne!(b.sha256, a.sha256, "new content");
+        assert_eq!(b.version, "2.1.399 (Claude Code)", "the version is read from the file now there, not from a cache of the program string");
+        assert_eq!(b.row, "", "and an unlisted release has no row");
+        assert_eq!(claude_version_of(&a.path, &a.sha256).as_deref(), Some("2.1.348 (Claude Code)"), "the cache is keyed by path and hash");
+        let mut w = Want::new("scout", Tier::L0).grant(id(kind::DELPHI, "search_kb"));
+        w.bindings.push(Binding::exact_name("mcp__claude_ai_Slack__slack_search"));
+        w.exe = Some(a.clone());
+        let p = Plan::build(&inv().with_claude_connector("mcp__claude_ai_Slack__slack_search"), w);
+        assert!(exe_drift(&p, &a.path).is_some_and(|w| w.contains("content")), "the plan bound the old content: the upgrade is refused before the spawn");
     }
 
     /// Eligibility comes before `decide`: an ineligible required grant is refused whatever card or standing entry there is.

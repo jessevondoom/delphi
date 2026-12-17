@@ -830,9 +830,13 @@ impl Engine {
         // executable cannot be identified is ineligible: none is offered.
         if !want.bindings.is_empty() {
             let program = self.settings.harness_program.clone();
-            match tokio::task::spawn_blocking(move || crate::plan::exe_identity(&program)).await.ok().flatten() {
-                Some(x) => want.exe = Some(x),
-                None => want.bindings.clear(),
+            let x = tokio::task::spawn_blocking(move || crate::plan::exe_identity(&program)).await.ok().flatten();
+            // The version that bound the connectors is the version of the file hashed here, and exact-name mode needs a table row for it
+            // (§24.17 item 2); identity mode on an unlisted version keeps the bindings it verified, with no row.
+            let mode = x.as_ref().and_then(|x| crate::plan::claude_binding_mode(Some(&x.version)));
+            match x {
+                Some(x) if want.bindings.iter().all(|b| Some(b.mode) == mode && (b.mode != crate::plan::BindMode::ExactName || !x.row.is_empty())) => want.exe = Some(x),
+                _ => want.bindings.clear(),
             }
         }
         for b in &want.bindings {
@@ -875,7 +879,9 @@ impl Engine {
         // built from. Once per seat and executable per daemon, and only for a Claude seat (never agy, copilot or codex).
         let claude_seat = seat.is_some_and(|s| self.cfg.get().endpoint(s).is_none_or(|ep| ep.harness.as_deref() == Some("claude")));
         if let (Some(seat), Some(v), true) = (seat, version.as_deref(), claude_seat) {
-            if evidence.iter().all(|r| r.connector_identity.is_empty()) && crate::plan::claude_binding_mode(Some(v)).is_some() {
+            // Discovery runs with no verified evidence, or while an earlier discovery of this seat was incomplete (its backoff mark).
+            let incomplete = self.connector_discovered.lock().unwrap().contains_key(&crate::plan::seat_key(seat, &exe));
+            if (incomplete || evidence.iter().all(|r| r.connector_identity.is_empty())) && crate::plan::claude_binding_mode(Some(v)).is_some() {
                 let key = crate::plan::seat_key(seat, &exe);
                 // Shared: a concurrent evaluation awaits the one in flight instead of seeing empty bindings; a failed, timed-out or empty
                 // discovery is retried after a bounded backoff (30 s, doubling to 10 min), never cached.
@@ -934,9 +940,10 @@ impl Engine {
                         };
                         let dir = std::env::temp_dir();
                         if let Some(servers) = crate::harness::discover_connectors(&exe, env, &dir, self.settings.connector_settle).await {
-                            self.inventory.pin_discovered(seat, &exe, Some(v.to_string()), &servers, false);
+                            // Only usable evidence is cached: every connected account server carries a usable pin (2.1.351: a nonempty nested
+                            // `config.id`) and none is listed twice. Otherwise the mark stays as a backoff and a later evaluation retries.
+                            guard.ok = self.inventory.pin_discovered(seat, &exe, Some(v.to_string()), &servers, false);
                             evidence = crate::plan::evidence_for(&self.inventory.seats(), &exe, version.as_deref(), Some(seat));
-                            guard.ok = evidence.iter().any(|r| !r.connector_identity.is_empty());
                         }
                     }
                 }
@@ -1891,7 +1898,9 @@ impl Engine {
                         // A gate that could not be verified retries on the same seat with strict MCP and a plan evaluated again without the
                         // connectors (the seat's key is recorded); it never moves to another seat.
                         if gate_retry {
-                            sc.plan = None;
+                            // The strict plan is built here, not left to `run_harness`: a launch-pin refusal marks nothing, so a plan
+                            // evaluated the ordinary way would bind the same connectors and fail the same check.
+                            sc.plan = Box::pin(self.span_plan_with(&sc, true)).await.ok();
                         }
                         sc.half_budget = cut;
                         first = self.run_harness(&mut sc, &ipr, &hep).await?;
