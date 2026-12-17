@@ -92,6 +92,7 @@ pub mod path_trust;
 pub mod mcp_packs;
 pub mod charter_excerpt;
 pub mod mcp_project;
+pub mod mcp_roots;
 pub mod spec_lookup;
 pub mod transcript;
 pub mod history_consent;

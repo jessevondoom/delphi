@@ -22,6 +22,9 @@ pub struct HostLink {
     /// The workspace this link was built for, named in `daemon_not_running` so a host that resolved the wrong one can tell
     /// (`specs/006` §3.1, erratum E1). Empty when built from a bare socket.
     workspace: String,
+    /// `specs/062` §3.3.2: the binding a roots-derived call carries (project, launch folder, generation) for the daemon's own `admit`.
+    /// `None` for every other call, which is sent exactly as before.
+    binding: Option<Value>,
 }
 
 /// 16 lowercase hex characters, unpredictable per process (`RandomState` is seeded by the OS).
@@ -43,12 +46,17 @@ impl HostLink {
     }
 
     pub fn at(sock: PathBuf, cwd: &Path) -> HostLink {
-        HostLink { sock, session: new_session(), tool: std::sync::Mutex::new("unknown".into()), cwd: cwd.to_path_buf(), workspace: String::new() }
+        HostLink { sock, session: new_session(), tool: std::sync::Mutex::new("unknown".into()), cwd: cwd.to_path_buf(), workspace: String::new(), binding: None }
     }
 
     /// A copy of this link (the same socket, session, tool and folder) to hand to a thread of its own (`specs/109` §13.1 item 3).
     pub fn detached(&self) -> HostLink {
-        HostLink { sock: self.sock.clone(), session: self.session.clone(), tool: std::sync::Mutex::new(self.tool.lock().unwrap().clone()), cwd: self.cwd.clone(), workspace: self.workspace.clone() }
+        HostLink { sock: self.sock.clone(), session: self.session.clone(), tool: std::sync::Mutex::new(self.tool.lock().unwrap().clone()), cwd: self.cwd.clone(), workspace: self.workspace.clone(), binding: self.binding.clone() }
+    }
+
+    /// The same session and tool, a folder of its own and, for a roots-derived call, the binding the daemon re-checks.
+    pub fn rebound(&self, cwd: &Path, binding: Option<Value>) -> HostLink {
+        HostLink { cwd: cwd.to_path_buf(), binding, ..self.detached() }
     }
 
     pub fn session(&self) -> &str {
@@ -120,6 +128,11 @@ impl HostLink {
         p.insert("session".into(), json!(self.session));
         p.insert("tool".into(), json!(*self.tool.lock().unwrap()));
         p.insert("cwd".into(), json!(self.cwd.to_string_lossy()));
+        // The model cannot supply a binding: it is the process's, or absent.
+        p.remove("binding");
+        if let Some(b) = &self.binding {
+            p.insert("binding".into(), b.clone());
+        }
         let id = c.send_request(method, Value::Object(p)).map_err(|e| CallError::Failed(Failure::NoAnswer, "write", e.to_string()))?;
         c.read_response(id).map_err(|e| match e {
             ClientError::Rpc { message, .. } => CallError::Answered(message),

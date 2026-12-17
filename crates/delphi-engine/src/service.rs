@@ -1765,6 +1765,19 @@ impl EngineService {
         crate::scope::held_call(ws, &delphi_core::sessions::dir(ws, &c.mission()), &c.cwd).map(|line| err(code::FORBIDDEN, line))
     }
 
+    /// `specs/062` §3.3.2: a `host.*` call that carries a binding (only a roots-derived one does) is served only if the daemon's own
+    /// `admit` of its folder, against the launch folder it names, gives the same project. Otherwise `scope_changed`, before anything is read
+    /// or started; the daemon never resolves `cwd` to another project in its place. The refusal names no project and no path.
+    fn host_binding(&self, p: &Value) -> Option<RpcError> {
+        let b = p.get("binding")?;
+        let same = (|| {
+            let id = crate::scope::ProjectId::parse(b["project"].as_str()?).ok()?;
+            let (launch, cwd) = (std::path::Path::new(b["launch"].as_str()?), std::path::Path::new(p["cwd"].as_str()?));
+            (launch.is_absolute() && crate::scope::admit(&self.engine.ws.dir, launch, crate::scope::Candidate::Folder(cwd)) == crate::scope::Admission::Project(id)).then_some(())
+        })();
+        same.is_none().then(|| err(code::FORBIDDEN, "scope_changed: the project for this call changed before it reached Delphi, so nothing was read or started. Try the call again"))
+    }
+
     fn host_project(&self, cwd: &std::path::Path) -> Option<(String, std::path::PathBuf)> {
         let ws = &self.engine.ws.dir;
         let id = crate::scope::resolve(ws, cwd).project.filter(|id| id.as_str() != crate::scope::DEFAULT_PROJECT)?;
@@ -7407,6 +7420,10 @@ impl Extension for ServiceExt {
             // host with no hooks installed its tool calls are the only sign of a session the daemon gets.
             if method.starts_with("host.") {
                 svc.engine.bridge.active((svc.engine.clock_unix)());
+                // `specs/062` §3.3.2: a roots-derived call re-runs `admit` here and must match the binding it captured.
+                if let Some(refused) = svc.host_binding(&params) {
+                    return Some(Err(refused));
+                }
                 // `specs/058` §23.2 R4: from a held folder, or a mission opened in one, only the read methods answer.
                 if let Some(refused) = svc.host_held(&method, &params) {
                     return Some(Err(refused));
@@ -9114,6 +9131,35 @@ mod tests {
             }
         }
         out
+    }
+
+    /// specs/062 §3.3.2: a call with a binding is served only while the daemon's own `admit` of its folder gives the bound project; when
+    /// the registry changed after the server's check it is `scope_changed`, with no path and no project name, and a call with no binding
+    /// is not asked.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_roots_binding_that_no_longer_admits_is_refused_before_anything_runs() {
+        let f = setup(vec![], 5.0, |_| {});
+        let s = serve(&f).await;
+        let ws_dir = f.engine.ws.dir.clone();
+        let outside = tempfile::tempdir().unwrap();
+        let base = outside.path().canonicalize().unwrap();
+        let (a, launch) = (base.join("alpha"), base.join("plain"));
+        for d in [&a, &launch] {
+            fs::create_dir_all(d).unwrap();
+        }
+        let register = |id: &str| fs::write(ws_dir.join("local/projects.json"), json!({"schema": 1, "projects": {id: {"project_id": id, "root": a, "display_name": "n", "created_unix": 1}}}).to_string()).unwrap();
+        register(PROJ_A);
+        let call = |project: &str| json!({"cwd": a.to_string_lossy(), "binding": {"project": project, "launch": launch.to_string_lossy(), "generation": 1}});
+        assert!(s.svc.host_binding(&call(PROJ_A)).is_none(), "the same project is admitted");
+        assert!(s.svc.host_binding(&json!({"cwd": a.to_string_lossy()})).is_none(), "no binding, no check");
+        // The registry changed: the folder now belongs to another project, or to none.
+        register(PROJ_B);
+        let refused = s.svc.host_binding(&call(PROJ_A)).expect("scope_changed");
+        assert_eq!(refused.code, code::FORBIDDEN);
+        assert!(refused.message.starts_with("scope_changed") && !refused.message.contains('/') && !refused.message.contains(PROJ_A) && !refused.message.contains(PROJ_B), "{}", refused.message);
+        for bad in [json!({"cwd": a.to_string_lossy(), "binding": {"project": "nope", "launch": launch.to_string_lossy()}}), json!({"cwd": a.to_string_lossy(), "binding": {"project": PROJ_B, "launch": "relative"}}), json!({"cwd": a.to_string_lossy(), "binding": 7})] {
+            assert!(s.svc.host_binding(&bad).is_some(), "{bad}");
+        }
     }
 
     /// specs/058 A11 AC-4, AC-5 (R4): from a moved private project's folder, and from a folder below a nested foreign marker, every
