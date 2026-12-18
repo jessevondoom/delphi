@@ -2559,6 +2559,8 @@ mod tests {
     /// or written.
     #[test]
     fn new_install_folders_are_writable_by_the_owner_alone_and_a_group_writable_checkout_is_refused() {
+        // A group that is not this user's private one, whatever this machine's database says (round 8 has its own test).
+        crate::host_install::pinned::hook::set_group_db(Some((None, None)));
         use std::os::unix::fs::PermissionsExt;
         let t = tempfile::tempdir().unwrap();
         let base = std::fs::canonicalize(t.path()).unwrap();
@@ -2661,6 +2663,8 @@ mod tests {
     /// owns and only its owner can write is accepted.
     #[test]
     fn an_install_folder_another_user_could_replace_is_refused() {
+        // A group that is not this user's private one, whatever this machine's database says (round 8 has its own test).
+        crate::host_install::pinned::hook::set_group_db(Some((None, None)));
         use std::os::unix::fs::PermissionsExt;
         let t = tempfile::tempdir().unwrap();
         let open = std::fs::canonicalize(t.path()).unwrap().join("open");
@@ -2679,6 +2683,50 @@ mod tests {
         }
         std::fs::set_permissions(&open, std::fs::Permissions::from_mode(0o755)).unwrap();
         assert!(!install_codex_agents(&agents, &none(), false, true, &mut || true, &mut Vec::new()).unwrap().is_empty());
+    }
+
+    /// Review of #1287 round 8: group write is refused unless the group is this user's private group: the folder's gid is the
+    /// user's primary gid, the group has the user's name, and the group database lists no other member. Each branch with a fake
+    /// database; a failed lookup is refused; other write is refused even on a private group; with the real database, macOS's
+    /// shared `staff` group is refused.
+    #[test]
+    fn group_write_is_allowed_only_on_the_users_private_group() {
+        use crate::host_install::pinned::hook;
+        use std::os::unix::fs::{MetadataExt, PermissionsExt};
+        let t = tempfile::tempdir().unwrap();
+        let dir = std::fs::canonicalize(t.path()).unwrap().join("agents");
+        std::fs::create_dir(&dir).unwrap();
+        std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o775)).unwrap();
+        let gid = std::fs::metadata(&dir).unwrap().gid();
+        let me = || "me".to_string();
+        let run = |db: hook::GroupDb| {
+            hook::set_group_db(Some(db));
+            let r = install_codex_agents(&dir, &none(), true, true, &mut || true, &mut Vec::new());
+            hook::set_group_db(None);
+            r
+        };
+        // The private group: accepted (a dry run, so nothing changes between cases).
+        assert!(run((Some((me(), gid)), Some((me(), vec![])))).is_ok());
+        assert!(run((Some((me(), gid)), Some((me(), vec![me()])))).is_ok(), "the user listed as its own member is fine");
+        let refused = |db: hook::GroupDb, why: &str| {
+            let e = run(db).unwrap_err();
+            assert!(e.contains("group or others can write it"), "{why}: {e}");
+        };
+        refused((Some((me(), gid.wrapping_add(1))), Some((me(), vec![]))), "not the primary group");
+        refused((Some((me(), gid)), Some(("staff".into(), vec![]))), "another name");
+        refused((Some((me(), gid)), Some((me(), vec!["someone".into()]))), "another member");
+        refused((None, Some((me(), vec![]))), "the user lookup failed");
+        refused((Some((me(), gid)), None), "the group lookup failed");
+        std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o777)).unwrap();
+        refused((Some((me(), gid)), Some((me(), vec![]))), "other write, even on a private group");
+        // The real database: macOS's shared staff group (gid 20) is not private.
+        #[cfg(target_os = "macos")]
+        {
+            std::os::unix::fs::chown(&dir, None, Some(20)).unwrap();
+            std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o775)).unwrap();
+            let e = install_codex_agents(&dir, &none(), true, true, &mut || true, &mut Vec::new()).unwrap_err();
+            assert!(e.contains("group or others can write it"), "{e}");
+        }
     }
 
     /// Review of #1287 round 7, P1: the recovery folder's identity is the one read from the descriptor Delphi moved a file into.

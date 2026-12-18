@@ -1016,7 +1016,7 @@ pub(crate) mod pinned {
 
     /// The folder `name` in `dir`, made if absent (`mkdirat`, 0755 less the umask: readable as on main, but never writable by group
     /// or others, review of #1287 round 7), opened without following a symlink, and only if it is this user's, its owner can write
-    /// it and group and others cannot. Only recovery and staging folders are 0700.
+    /// it and no other user can ([`group_or_other_write`]). Only recovery and staging folders are 0700.
     pub fn sub(dir: &OwnedFd, name: &OsStr) -> Result<OwnedFd, String> {
         let n = c(name)?;
         // SAFETY: a valid C string relative to an open directory.
@@ -1029,17 +1029,74 @@ pub(crate) mod pinned {
         openat(Some(dir), &n, libc::O_RDONLY | libc::O_DIRECTORY, 0).filter(|d| owned(d, libc::S_IFDIR) && !group_or_other_write(d)).ok_or_else(|| format!("{} is a symlink, not a folder of yours you can write, or one group or others can write", name.to_string_lossy()))
     }
 
-    /// Whether group or others may write `fd` by its mode bits (or it cannot be read). ACL-granted write is not looked at here.
+    /// Whether another user may write `fd` by its mode bits (or it cannot be read): other write always counts; group write counts
+    /// unless the group is this user's private group ([`private_group`]). ACL-granted write is not looked at here.
     fn group_or_other_write(fd: &OwnedFd) -> bool {
         // SAFETY: as in `ours`.
         let mut st: libc::stat = unsafe { std::mem::zeroed() };
-        unsafe { libc::fstat(fd.as_raw_fd(), &mut st) != 0 || st.st_mode & 0o022 != 0 }
+        if unsafe { libc::fstat(fd.as_raw_fd(), &mut st) } != 0 {
+            return true;
+        }
+        st.st_mode & 0o002 != 0 || (st.st_mode & 0o020 != 0 && !private_group(st.st_gid))
+    }
+
+    /// This user, from the user database: (name, primary gid).
+    fn user_entry() -> Option<(String, u32)> {
+        #[cfg(test)]
+        if let Some(db) = hook::group_db() {
+            return db.0;
+        }
+        let mut buf = vec![0 as libc::c_char; 16384];
+        // SAFETY: a zeroed passwd is a valid out-parameter; `buf` outlives every pointer read from `pw`.
+        let mut pw: libc::passwd = unsafe { std::mem::zeroed() };
+        let mut found: *mut libc::passwd = std::ptr::null_mut();
+        let r = unsafe { libc::getpwuid_r(libc::geteuid(), &mut pw, buf.as_mut_ptr(), buf.len(), &mut found) };
+        if r != 0 || found.is_null() || pw.pw_name.is_null() {
+            return None;
+        }
+        // SAFETY: a non-null name in `buf`, NUL-terminated by getpwuid_r.
+        let name = unsafe { std::ffi::CStr::from_ptr(pw.pw_name) }.to_string_lossy().to_string();
+        Some((name, pw.pw_gid as u32))
+    }
+
+    /// The group `gid`, from the group database: (name, listed members).
+    fn group_entry(gid: libc::gid_t) -> Option<(String, Vec<String>)> {
+        #[cfg(test)]
+        if let Some(db) = hook::group_db() {
+            return db.1;
+        }
+        let mut buf = vec![0 as libc::c_char; 65536];
+        // SAFETY: a zeroed group is a valid out-parameter; `buf` outlives every pointer read from `gr`.
+        let mut gr: libc::group = unsafe { std::mem::zeroed() };
+        let mut found: *mut libc::group = std::ptr::null_mut();
+        let r = unsafe { libc::getgrgid_r(gid, &mut gr, buf.as_mut_ptr(), buf.len(), &mut found) };
+        if r != 0 || found.is_null() || gr.gr_name.is_null() {
+            return None;
+        }
+        // SAFETY: the name and the NULL-terminated member list point into `buf`, NUL-terminated by getgrgid_r.
+        let name = unsafe { std::ffi::CStr::from_ptr(gr.gr_name) }.to_string_lossy().to_string();
+        let mut members = Vec::new();
+        let mut m = gr.gr_mem;
+        while !m.is_null() && unsafe { !(*m).is_null() } {
+            members.push(unsafe { std::ffi::CStr::from_ptr(*m) }.to_string_lossy().to_string());
+            m = unsafe { m.add(1) };
+        }
+        Some((name, members))
+    }
+
+    /// Whether `gid` is this user's private group, so that its write bit lets no other user in (review of #1287 round 8): it is
+    /// the user's primary group, it has the user's name, and the group database lists no member other than the user. Anything
+    /// else, including a lookup that fails, is not (macOS's shared `staff`, gid 20, is not).
+    #[allow(clippy::unnecessary_cast)] // `gid_t` is u32 on both, but not everywhere
+    fn private_group(gid: libc::gid_t) -> bool {
+        let (Some((user, primary)), Some((group, members))) = (user_entry(), group_entry(gid)) else { return false };
+        primary == gid as u32 && group == user && members.iter().all(|m| *m == user)
     }
 
     /// The directory `path` (absolute, already resolved), opened from `/` one component at a time without following a symlink. The
-    /// installer defends against other local users (review of #1287 round 7): the folder and the one above it must each be this
-    /// user's or root's, with no group or other write bit (sticky does not excuse one), and the folder must be this user's and
-    /// writable by its owner; otherwise it is refused. Folders further up, and write granted by an ACL, are not checked: known limits.
+    /// installer defends against other local users (review of #1287 rounds 7 and 8): the folder and the one above it must each be
+    /// this user's or root's, with no other write bit (sticky does not excuse one) and no group write bit unless the group is this
+    /// user's private group ([`private_group`]), and the folder must be this user's and writable by its owner; otherwise refused. Folders further up, and write granted by an ACL, are not checked: known limits.
     pub fn dir_shared(path: &Path) -> Result<OwnedFd, String> {
         let flags = libc::O_RDONLY | libc::O_DIRECTORY;
         let mut fd = openat(None, &c(OsStr::new("/"))?, flags, 0).ok_or("/ cannot be opened")?;
@@ -1057,7 +1114,7 @@ pub(crate) mod pinned {
         let guarded = |d: &OwnedFd| {
             // SAFETY: as in `ours`.
             let mut st: libc::stat = unsafe { std::mem::zeroed() };
-            unsafe { libc::fstat(d.as_raw_fd(), &mut st) == 0 && (st.st_uid == 0 || st.st_uid == libc::geteuid()) && st.st_mode & 0o022 == 0 }
+            (unsafe { libc::fstat(d.as_raw_fd(), &mut st) == 0 && (st.st_uid == 0 || st.st_uid == libc::geteuid()) }) && !group_or_other_write(d)
         };
         if parent.as_ref().is_some_and(|up| !guarded(up)) {
             return Err(format!("the folder above {} is not yours or root's, or group or others can write it, so its name cannot be trusted: Delphi installs only where no other user can rename or replace the folder (make it writable by you alone)", path.display()));
@@ -1266,6 +1323,16 @@ pub(crate) mod pinned {
         thread_local!(static HOOK: RefCell<Option<Hook>> = RefCell::new(None));
         thread_local!(static NO_EXCL: std::cell::Cell<bool> = const { std::cell::Cell::new(false) });
         thread_local!(static FAIL_PUBLISH: std::cell::Cell<bool> = const { std::cell::Cell::new(false) });
+        /// A fake user and group database, on this thread: (this user's (name, primary gid), any group's (name, members)); `None`
+        /// in either is a failed lookup.
+        pub type GroupDb = (Option<(String, u32)>, Option<(String, Vec<String>)>);
+        thread_local!(static GROUP_DB: RefCell<Option<GroupDb>> = const { RefCell::new(None) });
+        pub fn set_group_db(db: Option<GroupDb>) {
+            GROUP_DB.with(|g| *g.borrow_mut() = db);
+        }
+        pub(super) fn group_db() -> Option<GroupDb> {
+            GROUP_DB.with(|g| g.borrow().clone())
+        }
         thread_local!(static FAIL_CHMOD: std::cell::Cell<bool> = const { std::cell::Cell::new(false) });
         /// Make, on this thread, setting a replacement's permission bits fail.
         pub fn set_fail_chmod(on: bool) {
