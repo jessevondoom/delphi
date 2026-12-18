@@ -185,54 +185,83 @@ A gate that *requires* a counted review before a spec is approved or a pull requ
 
 **Status: draft.** Not in force until the operator approves it; it needs a cross-family red-team read first.
 
+Revision 2 (2026-12-18) answers red-team read t_0013: a reservation per launch on the real route, settlement and restart rules, no effect at 0, no new ask, and the cap's limit stated.
+
 **Authority.** The operator, 2026-12-18, verbatim: "we should be sure to give copilot a limit it understands — check if it can translate tokens to calls".
 
-**Why tokens do not translate.** §5's cap, `[access] standing_foreign_tokens`, counts tokens over 24 hours. Copilot does not bill by token. Each call costs the model's multiplier in premium requests: 1 for a 1x model and 15 for a 15x model, whatever the token count. (Since 2026-06-01 Copilot bills by usage, in nano AIU.) A token cap therefore says little about what a Copilot seat costs the operator. Delphi already has both numbers it needs: each model's multiplier from the Copilot catalog (`CatalogModel.multiplier`), and each seat's own meter (`premium_requests` and `nano_aiu` in the `harness.cost` event, from Copilot's `Meter` event).
+**Why tokens do not translate.** §5's cap, `[access] standing_foreign_tokens`, counts tokens over 24 hours. Copilot does not charge by token: a prompt costs the model's multiplier in premium requests (1 for a 1x model, 15 for a 15x model), whatever its tokens. The CLI reports two meters per run, `totalPremiumRequests` and `totalNanoAiu` (`specs/051` §2.4). Delphi carries them as `Event::Meter { premium_milli, nano_aiu }` (`harness.rs`) and records them in `harness.cost`. Spec 132 §6.4 keeps nano-AIU as the ledger and shows premium requests because the operator's plan screen shows them. Each model's multiplier is in the account's catalog (`model_catalog.rs`, `CatalogModel.multiplier`, an `Option`) and in the shipped seed table (`model_capabilities.toml`).
+
+**What this cap is.** It counts premium requests as the CLI meters them, the unit the operator chose. It limits what Delphi's own standing-consent seats launch. It is not a ceiling on the account's AIU or money, and not on spend outside Delphi (`GOVERNANCE.md` §5.13).
 
 **Operator decision on the value** (2026-12-18, verbatim): "make it 16 premium requests just in case". The recommended ratified value is `standing_foreign_premium_requests = 16`, beside `standing_foreign_tokens = 1000000` ("1M tokens feels like a good limit", the same day). The operator ratifies both; an agent cannot.
 
 **Change.**
-1. **New setting:** `[access] standing_foreign_premium_requests`, a non-negative number of premium requests per 24 hours. The default is **0**, which means no extra cap: only the token cap applies, as today.
-   - It lives in `[access]`, so it is read only from the ratified copy, like `standing_foreign_tokens` (§12 A4). A change takes effect after the operator ratifies it.
-   - It joins `standing_foreign_tokens` in `RESTART_KEYS`.
-2. **It applies only to standing consent.** A seat run on `operator_confirmed: true` does not count against it, as with the token cap. When `standing_foreign_tokens` is 0, standing consent is off and this setting has no effect.
-3. **Reserve before the seat starts.** For a standing-consent seat served by Copilot, Delphi reserves the served model's catalog multiplier times the number of calls the seat will make. For `ask_family` that is one call per batch. The reservation is made in the same locked step as the token reservation (§12 A2).
-   - The ledger is a second sum beside the token ledger in `standing.rs`, in premium requests to the thousandth (the 0.33x case, `specs/132` §6.4).
-   - If the model's multiplier is unknown (not in the catalog, or `multiplier: None`), the seat gets no standing consent and needs `operator_confirmed`.
-4. **Refuse whole.** If the reservation would take the last 24 hours' sum past the cap, the seat is refused with the same sentence that asks for the operator's yes. The sentence names the premium requests used today and the cap.
-   - Neither reservation is recorded. The token reservation is not kept when the premium check fails, and the reverse.
-5. **Both caps must hold.** A Copilot seat runs on standing consent only if it fits under `standing_foreign_tokens` and under `standing_foreign_premium_requests` (when that is above 0).
-6. **Settle from the meter.** When the seat ends, its premium reservation is replaced by the `premium_requests` from its `harness.cost` event, the same way `settle` replaces a token ceiling with the tokens actually used.
-   - A seat that ended with no meter reading keeps its reservation as its spend. The count does not drop to 0 for lack of a reading.
-7. **Other carriers count 0.** A seat served by claude, agy, codex or ollama adds nothing to this sum.
-8. **Shown where the token cap is shown.**
-   - `delphi doctor` gives both caps, ratified, with what was used in the last 24 hours. For example: `[access] standing_foreign_premium_requests = 30 (ratified): 4.33 premium requests used by standing-consent seats in the last 24 hours`. When the setting is 0, doctor says `no premium-request cap; the token cap alone applies`.
-   - `mcp.get`'s `standing` object gains `standing_foreign_premium_requests`, `premium_used_24h`, `premium_settled_24h` and `premium_reserved`.
-   - The answer's consent note names the premium requests used today when the seat was Copilot's.
+1. **New setting:** `[access] standing_foreign_premium_requests`, a non-negative number of premium requests per 24 hours. The default is **0**: no extra cap, and nothing in this amendment runs (no multiplier lookup, no refusal, no new ask). Only the token cap applies, as today.
+   - It lives in `[access]`, so it is read only from the ratified copy, like `standing_foreign_tokens` (§12 A4).
+   - It joins `standing_foreign_tokens` in `RESTART_KEYS` (`boot.rs`): a ratified change takes effect at the next daemon start. Item 9 shows when a restart is pending.
+2. **It applies to every standing-consent seat:** `ask_family`, a Panel's `foreign_seats`, and `host.review` (`request_review`), which also runs on standing consent (`service.rs`, `host_review`).
+   - A seat run on `operator_confirmed: true` does not count against it, as with the token cap.
+   - When `standing_foreign_tokens` is 0, standing consent is off and this setting has no effect.
+3. **Reserve at each launch, on the real route.**
+   - The ask's token reservation stays where it is (`standing_consent`, before the seats start).
+   - The premium reservation is made at each launch of the Copilot CLI for a standing-consent task. It is made after the model is fixed and checked against the catalog (the launch already refuses a model the catalog lacks, `harness_run.rs`), and before anything is written to the CLI.
+   - It is the model's multiplier × 1: a standing-consent seat is one tool-less prompt.
+   - Every launch Delphi makes is gated this way. That includes a retry (the empty-finish retry of `specs/128`), each batch of a `diff` read, and a failover into Copilot from another carrier.
+   - **Ledger.** Entries go in `standing.rs`'s file, under its one lock (`GATE`), in thousandths (`premium_milli`, as `Event::Meter`), keyed `<task>/<launch n>`.
+   - **Unknown multiplier.** If the model is absent from the cached catalog, or its `multiplier` is `None`, the launch reserves the highest multiplier in the cached catalog, or else in the shipped seed table. Only when neither lists any multiplier is the launch refused under item 4. No operator ask is added.
+   - A multiplier of 0 reserves 0.
+4. **Refusal.** A launch whose reservation would take the last 24 hours' sum past the cap is not started.
+   - Its seat ends `unanswered` with a fixed reason: `premium cap reached`, or `no multiplier known` for the case in item 3.
+   - The answer's note gives the cap, what is settled, what is reserved, and when headroom returns (the oldest entry's time plus 24 hours).
+   - A premium refusal is not a failover trigger. It never moves the seat to another carrier or a broader grant.
+   - The ask's token reservation is settled to the tokens really used, as today, so a refused launch holds no tokens.
+   - No card is raised and nothing is asked. The host may ask the operator for `operator_confirmed`, as §5 already allows.
+5. **Both caps hold.** The ask fits the token cap at admission (§12 A2), and each Copilot launch fits the premium cap (item 3).
+6. **Settle each launch from the meter.**
+   - The final reading (`result.usage.premiumRequests`, as `Event::Meter`) replaces the launch's reservation, also when it is higher.
+   - With no final reading (the CLI died, was killed, or reported only a checkpoint), the entry becomes the higher of the reservation and the last checkpoint reading.
+   - A reading of 0 premium requests with nano-AIU above 0, on a model whose multiplier is above 0, is treated as no reading and noted in the error log: absent is not zero.
+   - A launch that ended before anything was written to the CLI's stdin (refused, or failed to start) releases its reservation to 0.
+   - Settling acts only on an entry still marked reserved, as `standing::settle` does, so a second or late reading changes nothing.
+   - A reading above the reservation is recorded as spend and logged. It refuses later launches until it ages out. Delphi cannot stop charges the CLI makes inside one prompt (`specs/051` §2.4: its limits are soft); that is this cap's stated limit.
+7. **Window and restart.**
+   - An entry's time is its reservation time, and the window is 24 hours.
+   - A launch is bounded by the seat clock (600 s), so a live reservation cannot age out while it can still be charged.
+   - The ledger file survives a restart. A reservation a crashed daemon left behind counts in full until it ages out, which can only refuse more.
+8. **Other carriers count 0.** A seat served by claude, agy, codex or ollama adds nothing to this sum.
+9. **Shown where the token cap is shown.**
+   - `delphi doctor` gives each cap's value in force and, when the ratified value differs, that value with "restart the daemon to apply". It also gives settled, reserved, and when headroom returns. For example: `[access] standing_foreign_premium_requests = 16 (in force): 4.33 settled, 1 reserved in the last 24 hours`. At 0 it says `no premium-request cap; the token cap alone applies`.
+   - `mcp.get`'s `standing` object gains `premium_cap_in_force`, `premium_cap_ratified`, `premium_settled_24h`, `premium_reserved` and `premium_headroom_returns_at`.
+   - The consent note names the premium requests used today when a seat was Copilot's.
    - The console (§13 G4) is frozen (`specs/146`), so this amendment adds nothing to `ui/`. The app shows these numbers if it shows the token ones.
-9. The setting goes in the schema (`schemas/config.schema.json`), `crates/delphi/config.example.toml` and `docs/reference/config.md`.
+10. The setting goes in the schema (`schemas/config.schema.json`), `crates/delphi/config.example.toml` and `docs/reference/config.md`.
 
 **Acceptance criteria**
 
 | AC | Criterion | Test |
 | :-- | :-- | :-- |
-| 1 | At 0, the premium cap adds nothing: a Copilot seat that fits the token cap runs. | `premium_cap_zero_adds_no_limit` |
-| 2 | A Copilot seat reserves multiplier × calls, and the reservation is refused whole when it would cross the cap. | `copilot_seat_reserves_its_multiplier_and_is_refused_past_the_cap` |
-| 3 | A refusal by either cap records neither reservation. | `a_refusal_by_either_cap_records_neither_reservation` |
-| 4 | Settling replaces the reservation with the seat's `premium_requests`, including fractions; with no meter reading, the reservation stands. | `settle_uses_the_premium_requests_meter` |
-| 5 | A non-Copilot seat counts 0 premium requests. | `a_non_copilot_seat_counts_zero_premium_requests` |
-| 6 | An unknown multiplier gets no standing consent. | `unknown_multiplier_gets_no_standing_consent` |
-| 7 | Parallel reservations never pass the premium cap. | `parallel_premium_reservations_never_pass_the_cap` |
-| 8 | The value is read from the ratified copy only; an unratified edit has no effect. | `premium_cap_is_read_from_the_ratified_copy` |
-| 9 | `delphi doctor` shows both caps and the 24-hour use. | `doctor_shows_both_standing_caps` |
-| 10 | `mcp.get` carries the premium numbers. | `mcp_get_standing_carries_premium_numbers` |
-| 11 | Schema, example config and reference list the key. | existing config docs drift test |
+| 1 | At 0, nothing runs: a Copilot seat with an unknown multiplier that fits the token cap runs, with no lookup and no ask. | `premium_cap_zero_adds_no_limit` |
+| 2 | With the token cap at 0 and the premium cap above 0, there is no standing consent: today's refusal. | `token_cap_zero_turns_the_premium_cap_off` |
+| 3 | A launch reserves its multiplier. An exact fractional fit runs (for example 0.33-unit entries up to the cap), and 0.001 over is refused and not recorded. | `copilot_launch_reserves_its_multiplier_and_is_refused_past_the_cap` |
+| 4 | A premium refusal leaves only the tokens really used in the token ledger, starts no other carrier, and ends the seat `unanswered: premium cap reached`. | `a_premium_refusal_holds_no_tokens_and_does_not_fail_over` |
+| 5 | Every launch is gated: a retry, a second diff batch and a failover into Copilot each reserve, and the second batch is refused when the first used the headroom. | `every_copilot_launch_is_gated` |
+| 6 | Settling: a final reading replaces the reservation, fractions and amounts above it included; with no final reading the entry is the higher of reservation and checkpoint; 0 premium with nano-AIU above 0 keeps the reservation; a second reading changes nothing. | `settle_uses_the_final_meter_and_absent_is_not_zero` |
+| 7 | A launch that wrote nothing to the CLI releases its reservation. | `a_launch_that_never_reached_the_cli_releases_its_reservation` |
+| 8 | An unknown multiplier reserves the highest known one. With none known, the launch is refused as `no multiplier known`. | `unknown_multiplier_reserves_the_highest_known` |
+| 9 | A catalog change after a launch changes no reservation; the meter settles it. | `a_catalog_change_after_launch_changes_no_reservation` |
+| 10 | A non-Copilot seat counts 0 premium requests. | `a_non_copilot_seat_counts_zero_premium_requests` |
+| 11 | Parallel reservations never pass the cap, also with settlements running between them. | `parallel_premium_reservations_never_pass_the_cap` |
+| 12 | A restart keeps the ledger, and a live reservation does not age out before its launch can end. | `a_restart_keeps_the_premium_ledger` |
+| 13 | The value in force is the ratified one after a restart. An unratified edit has no effect, and a ratified change before a restart shows as pending. | `premium_cap_in_force_is_the_ratified_value_after_restart` |
+| 14 | `delphi doctor` shows both caps, settled, reserved and when headroom returns. | `doctor_shows_both_standing_caps` |
+| 15 | `mcp.get` carries the premium numbers of item 9. | `mcp_get_standing_carries_premium_numbers` |
+| 16 | Schema, example config and reference list the key. | existing config docs drift test |
 
-**Hours:** 5-7, as one slice.
+**Hours:** 8-10, as one slice.
 
 **Not verified.**
-- That one `ask_family` batch is exactly one premium request. Copilot may charge differently for tool loops or retries inside a call. Settling from the meter corrects the count, but the reservation could be too low.
-- Where `CatalogModel` is defined, and that the served model's multiplier is known before the seat starts. I saw only its fields in a test (`harness_run.rs:2958`).
-- That every Copilot seat emits a `Meter` event, and on which CLI versions.
-- That Copilot's nano-AIU billing still charges the published multiplier per request. I took this from the brief, not from Copilot's documentation.
+- That one tool-less prompt is charged exactly its multiplier. Retries inside the CLI may charge more; item 6 records it after the fact.
+- That every Copilot CLI version emits a final `premiumRequests` reading, and on every billing plan.
+- That Copilot's AIU billing still reports premium requests at the published multiplier. I took this from `specs/051` §2.4 and `specs/132` §6.4, not from Copilot's documentation.
+- Whether `[bridge.limits]` (`lock.rs`, "caps what one credential spends", `specs/154` §4.2) already caps Copilot spend and overlaps this setting. I did not read it.
 - No live run of any path.
