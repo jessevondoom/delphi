@@ -108,7 +108,7 @@
   "schema_version": 1,
   "source": {
     "path": "specs/104-responsive-foreign-seats-jobs-progress-concurrency-standing-consent-and-a-four-call-panel.md",
-    "sha256": "b88f4840e5d674f1cadbeebf67cb966151bba1ad93975c3e6eff22b57e4f866c"
+    "sha256": "0447339fddf17c81a5cfea8066c40e5767ccbe0a5d0a19e7426483cc6bf7745f"
   },
   "source_status_at_hash": {
     "line": {
@@ -121,7 +121,7 @@
       },
       "text": "status: approved   # by the operator, 2026-11-13, in a host session (\"approve all your plans and suggestions and go\"). The approval was given to the plan this spec carries out (workstream 6b, with the decisions of §9 as recommended) BEFORE this text was written; the operator has not read the text. Anything here that goes beyond that plan is listed in §10 and waits for the operator."
     },
-    "sha256": "b88f4840e5d674f1cadbeebf67cb966151bba1ad93975c3e6eff22b57e4f866c",
+    "sha256": "0447339fddf17c81a5cfea8066c40e5767ccbe0a5d0a19e7426483cc6bf7745f",
     "word": "approved"
   },
   "spec": {
