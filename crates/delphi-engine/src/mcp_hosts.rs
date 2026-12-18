@@ -850,8 +850,8 @@ pub fn plan_codex_agents(folder: Option<&crate::host_install::PinnedFolder>, sho
 
 /// The folder an install writes into, pinned before the question (review of #1287): its deepest existing folder, resolved and held
 /// open from `/` without following a symlink, and the folders still to be made below it, which are made after the yes through that
-/// descriptor (`mkdirat` 0755 less the umask, each checked as this user's, writable by its owner and by no group or others: the
-/// installer defends against other local users, review of #1287 round 7).
+/// descriptor (`mkdirat` 0755 less the umask, each checked as this user's, writable by its owner, and safe from other users as every
+/// folder on the path must be: the installer defends against other local users, review of #1287 rounds 7 to 9).
 pub struct InstallFolder {
     base: crate::host_install::PinnedFolder,
     rest: Vec<std::ffi::OsString>,
@@ -917,9 +917,16 @@ pub fn install_codex_agents(
         };
         writeln!(out, "  {}  ({note})", path.display()).map_err(io)?;
     }
-    let retired = target.existing().map(|f| retired_in(f, "codex", models)).unwrap_or_default();
+    // Every path printed below is checked first: the folder shown, and each folder a backup was read from, must still name what was
+    // read through the descriptor (review of #1287 round 9).
+    let retired = target.existing().map(|f| retired_in(f, "codex", models)).transpose()?.unwrap_or_default();
     // What the recovery folder holds for every agent file Delphi manages here, current and retired (review of #1287 round 5).
-    let mut recovered: Vec<(PathBuf, bool)> = target.existing().map(|f| plan.iter().flat_map(|(_, n, ..)| f.recovered(n)).collect()).unwrap_or_default();
+    let mut recovered: Vec<(PathBuf, bool)> = Vec::new();
+    if let Some(f) = target.existing() {
+        for (_, n, ..) in &plan {
+            recovered.extend(f.recovered(n)?);
+        }
+    }
     recovered.extend(retired.recovered.iter().cloned());
     if !retired.files.is_empty() {
         writeln!(out, "Retired worker files, in {}:", shown.display()).map_err(io)?;
@@ -935,6 +942,16 @@ pub fn install_codex_agents(
         writeln!(out, "  {}  ({})", p.display(), recovered_note(p, *pending)).map_err(io)?;
     }
     let mut stale: Vec<(PathBuf, String)> = plan.iter().filter(|(.., s, _)| *s == FileState::Foreign).map(|(p, ..)| (p.clone(), "not a plain file of yours, so Delphi leaves it".to_string())).collect();
+    // An unchanged agent file another user could change (group or other write, or an allow ACL) is left as it is and unresolved
+    // (review of #1287 round 9).
+    if let Some(f) = target.existing() {
+        for (p, n, ..) in plan.iter().filter(|(.., s, _)| *s == FileState::Same) {
+            if f.loose(n) {
+                writeln!(out, "  {}  (group or others can write it, or an ACL lets another user in: Delphi leaves it as it is; run `chmod go-w` on it and remove any allow ACL entry)", p.display()).map_err(io)?;
+                stale.push((p.clone(), "group or others can write it, or an ACL lets another user in".to_string()));
+            }
+        }
+    }
     let todo: Vec<_> = plan.iter().filter(|(_, _, _, s, _)| matches!(s, FileState::New | FileState::Differs)).collect();
     let gone: Vec<(&std::ffi::OsString, &String)> = retired.files.iter().filter(|(_, _, ours)| *ours).map(|(n, t, _)| (n, t)).collect();
     // Retired writer workers still in place (review of #1287 round 6): an edited or linked one now, and any the retirement below
@@ -952,6 +969,9 @@ pub fn install_codex_agents(
         Err(parts.join(". "))
     };
     if todo.is_empty() && gone.is_empty() {
+        if let Some(f) = target.existing() {
+            f.named()?;
+        }
         writeln!(out, "Nothing to write.").map_err(io)?;
         return if (stale.is_empty() && unretired.is_empty()) || dry_run { Ok(Vec::new()) } else { failed(&stale, &unretired) };
     }
@@ -1098,12 +1118,15 @@ pub struct RetiredFiles {
 /// The retired worker files (`RETIRED_WORKER_ROLES`) in `folder`, the pinned folder `host`'s worker files go in. A file is Delphi's
 /// own only when it is a regular file of this user's, read through the pinned folder without following a symlink or blocking on a
 /// FIFO, holding exactly the bytes the release before its retirement wrote.
-pub fn retired_in(folder: &crate::host_install::PinnedFolder, host: &str, models: &BTreeMap<String, String>) -> RetiredFiles {
+pub fn retired_in(folder: &crate::host_install::PinnedFolder, host: &str, models: &BTreeMap<String, String>) -> Result<RetiredFiles, String> {
     let wanted: Vec<(std::ffi::OsString, String)> =
         RETIRED_WORKER_ROLES.iter().filter_map(|r| retired_worker_file(host, r, models)).filter_map(|(rel, text)| rel.file_name().map(|n| (n.to_os_string(), text))).collect();
     let files = wanted.iter().filter(|(n, _)| folder.has(n)).map(|(n, t)| (n.clone(), t.clone(), folder.holds_exactly(n, t))).collect();
-    let recovered = wanted.iter().flat_map(|(n, _)| folder.recovered(n)).collect();
-    RetiredFiles { files, recovered }
+    let mut recovered = Vec::new();
+    for (n, _) in &wanted {
+        recovered.extend(folder.recovered(n)?);
+    }
+    Ok(RetiredFiles { files, recovered })
 }
 
 /// The capability names a pack uses, in the order a pack lists them (spec 098 §4). A pack names these, never Delphi's own tool names.
@@ -2553,14 +2576,12 @@ mod tests {
         assert_eq!(install_codex_agents(&dir, &none(), false, true, &mut || true, &mut Vec::new()).unwrap(), vec![stale.clone()]);
     }
 
-    /// Reviews of #1287 rounds 5 and 7: the installer defends against other local users. A folder Delphi makes is readable as on
-    /// main but never writable by group or others; agent files take the umask's modes, and a group-writable agent file is still
-    /// replaced (keeping its mode); a folder group or others can write, or one under such a folder, is refused, with nothing made
-    /// or written.
+    /// Reviews of #1287 rounds 5, 7 and 9: the installer defends against other local users. A folder Delphi makes is readable as on
+    /// main but never writable by group or others. Group write is always refused, with the `chmod g-w` advice a umask-002 user
+    /// needs; a group-writable agent file that differs is replaced without its group write bit; a folder group or others can
+    /// write, or one under such a folder, is refused, with nothing made or written.
     #[test]
     fn new_install_folders_are_writable_by_the_owner_alone_and_a_group_writable_checkout_is_refused() {
-        // A group that is not this user's private one, whatever this machine's database says (round 8 has its own test).
-        crate::host_install::pinned::hook::set_group_db(Some((None, None)));
         use std::os::unix::fs::PermissionsExt;
         let t = tempfile::tempdir().unwrap();
         let base = std::fs::canonicalize(t.path()).unwrap();
@@ -2569,21 +2590,21 @@ mod tests {
         std::fs::set_permissions(&shared, std::fs::Permissions::from_mode(0o2775)).unwrap();
         let dir = shared.join(".codex/agents");
         let e = install_codex_agents(&dir, &none(), false, true, &mut || true, &mut Vec::new()).unwrap_err();
-        assert!(e.contains("group or others can write it") && e.contains("writable by you alone"), "{e}");
+        assert!(e.contains("group or others can write it") && e.contains(&format!("chmod g-w,o-w {}", shared.display())) && e.contains("umask 002"), "{e}");
         assert!(!shared.join(".codex").exists(), "nothing made");
         std::fs::set_permissions(&shared, std::fs::Permissions::from_mode(0o755)).unwrap();
         install_codex_agents(&dir, &none(), false, true, &mut || true, &mut Vec::new()).unwrap();
         for d in [shared.join(".codex"), dir.clone()] {
             assert_eq!(std::fs::metadata(&d).unwrap().permissions().mode() & 0o022, 0, "{}", d.display());
         }
-        // A group-writable agent file: replaced, keeping its mode, the old file kept in a 0700 recovery folder.
+        // A group-writable agent file: replaced without group write, the old file kept in a 0700 recovery folder.
         let agent = dir.join("delphi-architect.toml");
         std::fs::write(&agent, "stale").unwrap();
         std::fs::set_permissions(&agent, std::fs::Permissions::from_mode(0o664)).unwrap();
         let mut out = Vec::new();
         assert_eq!(install_codex_agents(&dir, &none(), false, true, &mut || true, &mut out).unwrap(), vec![agent.clone()], "{}", String::from_utf8_lossy(&out));
         assert!(std::fs::read_to_string(&agent).unwrap().contains("council_brief"));
-        assert_eq!(std::fs::metadata(&agent).unwrap().permissions().mode() & 0o777, 0o664);
+        assert_eq!(std::fs::metadata(&agent).unwrap().permissions().mode() & 0o777, 0o644);
         assert_eq!(std::fs::metadata(dir.join(".delphi-retired")).unwrap().permissions().mode() & 0o777, 0o700);
         let mut out = Vec::new();
         install_codex_agents(&dir, &none(), false, true, &mut || panic!("nothing to ask"), &mut out).unwrap();
@@ -2663,8 +2684,6 @@ mod tests {
     /// owns and only its owner can write is accepted.
     #[test]
     fn an_install_folder_another_user_could_replace_is_refused() {
-        // A group that is not this user's private one, whatever this machine's database says (round 8 has its own test).
-        crate::host_install::pinned::hook::set_group_db(Some((None, None)));
         use std::os::unix::fs::PermissionsExt;
         let t = tempfile::tempdir().unwrap();
         let open = std::fs::canonicalize(t.path()).unwrap().join("open");
@@ -2685,48 +2704,126 @@ mod tests {
         assert!(!install_codex_agents(&agents, &none(), false, true, &mut || true, &mut Vec::new()).unwrap().is_empty());
     }
 
-    /// Review of #1287 round 8: group write is refused unless the group is this user's private group: the folder's gid is the
-    /// user's primary gid, the group has the user's name, and the group database lists no other member. Each branch with a fake
-    /// database; a failed lookup is refused; other write is refused even on a private group; with the real database, macOS's
-    /// shared `staff` group is refused.
+    /// Review of #1287 round 9, rule 2: every folder from `/` down is checked, not only the install folder and its parent. A
+    /// grandparent group can write, or a sticky one this user (not root) owns that others can write, is refused; a root-owned
+    /// sticky folder such as `/tmp` is accepted, since sticky stops others renaming what is in it.
     #[test]
-    fn group_write_is_allowed_only_on_the_users_private_group() {
-        use crate::host_install::pinned::hook;
-        use std::os::unix::fs::{MetadataExt, PermissionsExt};
+    fn every_folder_on_the_install_path_is_checked_and_only_a_root_owned_sticky_one_may_be_open_to_others() {
+        use std::os::unix::fs::PermissionsExt;
+        let t = tempfile::tempdir().unwrap();
+        let top = std::fs::canonicalize(t.path()).unwrap().join("top");
+        let agents = top.join("a/b/agents");
+        std::fs::create_dir_all(&agents).unwrap();
+        for d in [top.join("a"), top.join("a/b"), agents.clone()] {
+            std::fs::set_permissions(&d, std::fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        for mode in [0o775, 0o1777] {
+            std::fs::set_permissions(&top, std::fs::Permissions::from_mode(mode)).unwrap();
+            let e = install_codex_agents(&agents, &none(), false, true, &mut || true, &mut Vec::new()).unwrap_err();
+            assert!(e.contains(&format!("{} is not yours or root's, or group or others can write it", top.display())), "{mode:o}: {e}");
+            assert!(std::fs::read_dir(&agents).unwrap().next().is_none(), "{mode:o}: nothing written");
+        }
+        std::fs::set_permissions(&top, std::fs::Permissions::from_mode(0o755)).unwrap();
+        assert!(!install_codex_agents(&agents, &none(), false, true, &mut || true, &mut Vec::new()).unwrap().is_empty());
+        // Under the root-owned sticky /tmp.
+        let tmp = std::fs::canonicalize("/tmp").unwrap();
+        let md = std::fs::metadata(&tmp).unwrap();
+        assert!(std::os::unix::fs::MetadataExt::uid(&md) == 0 && md.permissions().mode() & 0o1002 == 0o1002, "/tmp is root's and sticky");
+        let t = tempfile::Builder::new().tempdir_in(&tmp).unwrap();
+        let under = std::fs::canonicalize(t.path()).unwrap().join("agents");
+        assert!(!install_codex_agents(&under, &none(), false, true, &mut || true, &mut Vec::new()).unwrap().is_empty());
+    }
+
+    /// Review of #1287 round 9, rule 2: an ACL entry that allows anything on a folder of the install path is refused; a deny-only
+    /// one, as on a macOS home folder (`everyone deny delete`), is fine.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn an_allow_acl_on_the_install_path_is_refused_and_a_deny_only_one_is_fine() {
+        let t = tempfile::tempdir().unwrap();
+        let top = std::fs::canonicalize(t.path()).unwrap().join("top");
+        let agents = top.join("agents");
+        std::fs::create_dir_all(&agents).unwrap();
+        let acl = |args: &[&str]| assert!(std::process::Command::new("/bin/chmod").args(args).arg(&top).status().unwrap().success(), "chmod {args:?}");
+        acl(&["+a", "everyone deny delete"]);
+        assert!(!install_codex_agents(&agents, &none(), false, true, &mut || true, &mut Vec::new()).unwrap().is_empty(), "deny-only passes");
+        let agent = agents.join("delphi-architect.toml");
+        std::fs::write(&agent, "stale").unwrap();
+        acl(&["+a", "everyone allow read"]);
+        let e = install_codex_agents(&agents, &none(), false, true, &mut || true, &mut Vec::new()).unwrap_err();
+        assert!(e.contains(&format!("{} is not yours or root's, or group or others can write it, or an ACL lets another user in", top.display())) && e.contains("remove any allow ACL entry"), "{e}");
+        assert_eq!(std::fs::read_to_string(&agent).unwrap(), "stale");
+        acl(&["-N"]);
+    }
+
+    /// Review of #1287 round 9, rule 3: Delphi publishes a new agent file with an explicit 0644, not the umask's mode (the staged
+    /// file is made 0600, so 0644 is only reached by the explicit mode); a replacement carries the old mode less group and other
+    /// write; an unchanged agent file another user could change is left as it is, named, and the run exits nonzero.
+    #[test]
+    fn new_files_are_0644_replacements_lose_group_write_and_a_loose_unchanged_file_is_unresolved() {
+        use std::os::unix::fs::PermissionsExt;
         let t = tempfile::tempdir().unwrap();
         let dir = std::fs::canonicalize(t.path()).unwrap().join("agents");
-        std::fs::create_dir(&dir).unwrap();
-        std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o775)).unwrap();
-        let gid = std::fs::metadata(&dir).unwrap().gid();
-        let me = || "me".to_string();
-        let run = |db: hook::GroupDb| {
-            hook::set_group_db(Some(db));
-            let r = install_codex_agents(&dir, &none(), true, true, &mut || true, &mut Vec::new());
-            hook::set_group_db(None);
-            r
-        };
-        // The private group: accepted (a dry run, so nothing changes between cases).
-        assert!(run((Some((me(), gid)), Some((me(), vec![])))).is_ok());
-        assert!(run((Some((me(), gid)), Some((me(), vec![me()])))).is_ok(), "the user listed as its own member is fine");
-        let refused = |db: hook::GroupDb, why: &str| {
-            let e = run(db).unwrap_err();
-            assert!(e.contains("group or others can write it"), "{why}: {e}");
-        };
-        refused((Some((me(), gid.wrapping_add(1))), Some((me(), vec![]))), "not the primary group");
-        refused((Some((me(), gid)), Some(("staff".into(), vec![]))), "another name");
-        refused((Some((me(), gid)), Some((me(), vec!["someone".into()]))), "another member");
-        refused((None, Some((me(), vec![]))), "the user lookup failed");
-        refused((Some((me(), gid)), None), "the group lookup failed");
-        std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o777)).unwrap();
-        refused((Some((me(), gid)), Some((me(), vec![]))), "other write, even on a private group");
-        // The real database: macOS's shared staff group (gid 20) is not private.
+        let wrote = install_codex_agents(&dir, &none(), false, true, &mut || true, &mut Vec::new()).unwrap();
+        for f in &wrote {
+            assert_eq!(std::fs::metadata(f).unwrap().permissions().mode() & 0o777, 0o644, "{}", f.display());
+        }
+        let agent = dir.join("delphi-architect.toml");
+        let text = std::fs::read_to_string(&agent).unwrap();
+        std::fs::write(&agent, "stale").unwrap();
+        std::fs::set_permissions(&agent, std::fs::Permissions::from_mode(0o666)).unwrap();
+        install_codex_agents(&dir, &none(), false, true, &mut || true, &mut Vec::new()).unwrap();
+        assert_eq!(std::fs::metadata(&agent).unwrap().permissions().mode() & 0o777, 0o644);
+        // Unchanged text, but group and others can write it.
+        std::fs::set_permissions(&agent, std::fs::Permissions::from_mode(0o666)).unwrap();
+        let mut out = Vec::new();
+        let e = install_codex_agents(&dir, &none(), false, true, &mut || panic!("nothing to ask"), &mut out).unwrap_err();
+        let said = String::from_utf8(out).unwrap();
+        assert!(said.contains(&format!("{}  (group or others can write it", agent.display())) && said.contains("Nothing to write"), "{said}");
+        assert!(e.contains(&*agent.to_string_lossy()), "{e}");
+        assert_eq!(std::fs::metadata(&agent).unwrap().permissions().mode() & 0o777, 0o666, "left as it is");
+        assert_eq!(std::fs::read_to_string(&agent).unwrap(), text);
         #[cfg(target_os = "macos")]
         {
-            std::os::unix::fs::chown(&dir, None, Some(20)).unwrap();
-            std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o775)).unwrap();
-            let e = install_codex_agents(&dir, &none(), true, true, &mut || true, &mut Vec::new()).unwrap_err();
-            assert!(e.contains("group or others can write it"), "{e}");
+            std::fs::set_permissions(&agent, std::fs::Permissions::from_mode(0o644)).unwrap();
+            install_codex_agents(&dir, &none(), false, true, &mut || panic!("nothing to ask"), &mut Vec::new()).unwrap();
+            assert!(std::process::Command::new("/bin/chmod").args(["+a", "everyone allow write"]).arg(&agent).status().unwrap().success());
+            let e = install_codex_agents(&dir, &none(), false, true, &mut || panic!("nothing to ask"), &mut Vec::new()).unwrap_err();
+            assert!(e.contains(&*agent.to_string_lossy()), "an allow ACL is unresolved too: {e}");
         }
+    }
+
+    /// Review of #1287 round 9, rule 4: before any backup path is printed, even on a run with nothing to write, each folder it was
+    /// read from must still be the one read through the descriptor; when `.delphi-retired` was swapped, the run stops, exits
+    /// nonzero, and prints no path.
+    #[test]
+    fn no_backup_path_is_printed_once_the_recovery_folder_it_was_read_from_is_swapped() {
+        let t = tempfile::tempdir().unwrap();
+        let base = std::fs::canonicalize(t.path()).unwrap();
+        let dir = base.join("agents");
+        install_codex_agents(&dir, &none(), false, true, &mut || true, &mut Vec::new()).unwrap();
+        let left = dir.join(".delphi-retired/1-1-1/delphi-architect.toml.replaced");
+        std::fs::create_dir_all(left.parent().unwrap()).unwrap();
+        std::fs::write(&left, "old").unwrap();
+        let mut out = Vec::new();
+        install_codex_agents(&dir, &none(), false, true, &mut || panic!("nothing to ask"), &mut out).unwrap();
+        assert!(String::from_utf8(out).unwrap().contains(&*left.to_string_lossy()), "listed while it is the folder read");
+        // Swapped after it was read and before its listing is printed: nothing printed, and the run exits nonzero.
+        use crate::host_install::pinned::hook;
+        let (d, away) = (dir.clone(), base.join("away"));
+        let a2 = away.clone();
+        hook::set(move |stage| {
+            if stage == hook::Stage::Listed && !a2.exists() {
+                std::fs::rename(d.join(".delphi-retired"), &a2).unwrap();
+                std::fs::create_dir(d.join(".delphi-retired")).unwrap();
+            }
+        });
+        let mut out = Vec::new();
+        let e = install_codex_agents(&dir, &none(), false, true, &mut || panic!("nothing to ask"), &mut out).unwrap_err();
+        hook::clear();
+        let said = String::from_utf8(out).unwrap();
+        assert!(e.contains("no longer names the folder Delphi read"), "{e}");
+        assert!(!said.contains(".delphi-retired/") && !said.contains("Nothing to write"), "no path printed: {said}");
+        assert_eq!(std::fs::read_to_string(away.join("1-1-1/delphi-architect.toml.replaced")).unwrap(), "old", "nothing deleted");
     }
 
     /// Review of #1287 round 7, P1: the recovery folder's identity is the one read from the descriptor Delphi moved a file into.

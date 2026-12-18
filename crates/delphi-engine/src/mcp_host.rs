@@ -4231,6 +4231,11 @@ mod tests {
         let refused = replies.iter().find(|r| r["id"] == 8).unwrap_or_else(|| panic!("no answer to the longer page: {text}"));
         assert_eq!(refused["result"]["isError"], true, "{refused}");
         assert!(refused["result"]["content"][0]["text"].as_str().unwrap().contains("`body` is at most 4800 characters"), "{refused}");
+        // The fake daemon records a connection once it has read to its end, which can be just after the answer came back.
+        let until = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        while seen.connections() == 0 && std::time::Instant::now() < until {
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
         assert_eq!(seen.requests(), 1, "only the page at the limit is passed on");
         let sent: Value = serde_json::from_slice(&seen.0.lock().unwrap()[0]).unwrap();
         assert_eq!(sent["params"]["body"].as_str(), Some("\u{1F600}".repeat(4_800).as_str()), "the body crossed whole");

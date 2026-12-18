@@ -463,7 +463,11 @@ fn retire(plan: &Plan, map: &mut BTreeMap<String, String>, write: bool, only: Op
             }
             continue;
         };
-        for (n, pending) in pinned::recovered(&dir, name) {
+        let (left, folders) = pinned::recovered(&dir, name);
+        for (rel, id) in folders {
+            same_folder(parent, &rel, id)?;
+        }
+        for (n, pending) in left {
             if pending { &mut out.pending } else { &mut out.completed }.push(parent.join(n));
         }
         let Some(bytes) = pinned::read(&dir, name) else {
@@ -821,7 +825,7 @@ pub(crate) mod pinned {
         if !exists(dir, OsStr::new(RECOVERY)) {
             return Ok(None);
         }
-        let fd = openat(Some(dir), &n, libc::O_RDONLY | libc::O_DIRECTORY, 0).filter(|d| ours(d, libc::S_IFDIR));
+        let fd = openat(Some(dir), &n, libc::O_RDONLY | libc::O_DIRECTORY, 0).filter(|d| ours(d, libc::S_IFDIR) && component_ok(d));
         fd.map(Some).ok_or_else(|| format!("{RECOVERY} is not a folder of yours that only you can write"))
     }
 
@@ -833,7 +837,7 @@ pub(crate) mod pinned {
         if unsafe { libc::mkdirat(rec.as_raw_fd(), n.as_ptr(), 0o700) } != 0 {
             return Err(format!("a run folder in {RECOVERY} could not be made: {}", std::io::Error::last_os_error()));
         }
-        let fd = openat(Some(rec), &n, libc::O_RDONLY | libc::O_DIRECTORY, 0).filter(|d| ours(d, libc::S_IFDIR)).ok_or_else(|| format!("the run folder in {RECOVERY} changed under Delphi"))?;
+        let fd = openat(Some(rec), &n, libc::O_RDONLY | libc::O_DIRECTORY, 0).filter(|d| ours(d, libc::S_IFDIR) && component_ok(d)).ok_or_else(|| format!("the run folder in {RECOVERY} changed under Delphi"))?;
         Ok((id, fd))
     }
 
@@ -912,17 +916,26 @@ pub(crate) mod pinned {
     /// What the recovery folder of `dir`, and any staging folder of Delphi's there, hold for `name`, read through the pinned folder
     /// and nowhere else: `(path relative to dir, pending)`. A `.pending` entry (a file moved aside) or a `.new` one (staged text left
     /// behind, publication unknown) is what an interrupted run left; the rest are backups earlier runs completed.
-    pub fn recovered(dir: &OwnedFd, name: &OsStr) -> Vec<(std::ffi::OsString, bool)> {
+    /// The second list is each folder read, relative to `dir`, with the device and inode of the descriptor it was read through, so
+    /// a caller can check its path still names it before printing one (review of #1287 round 9).
+    #[allow(clippy::type_complexity)]
+    pub fn recovered(dir: &OwnedFd, name: &OsStr) -> (Vec<(std::ffi::OsString, bool)>, Vec<(std::ffi::OsString, (u64, u64))>) {
         let mut out = Vec::new();
+        let mut folders = Vec::new();
         let new_name = format!("{}.new", name.to_string_lossy());
         for st in list(dir).into_iter().filter(|e| e.to_string_lossy().starts_with(STAGING)) {
-            let Some(sfd) = c(&st).ok().and_then(|n| openat(Some(dir), &n, libc::O_RDONLY | libc::O_DIRECTORY, 0)).filter(|d| ours(d, libc::S_IFDIR)) else { continue };
+            let Some(sfd) = c(&st).ok().and_then(|n| openat(Some(dir), &n, libc::O_RDONLY | libc::O_DIRECTORY, 0)).filter(|d| ours(d, libc::S_IFDIR) && component_ok(d)) else { continue };
+            let before = out.len();
             out.extend(list(&sfd).into_iter().filter(|e| e.to_string_lossy() == new_name).map(|e| (Path::new(&st).join(e).into_os_string(), true)));
+            if out.len() > before {
+                folders.extend(id(&sfd).map(|i| (st.clone(), i)));
+            }
         }
         let Ok(Some(rec)) = recovery(dir, false) else {
             out.sort();
-            return out;
+            return (out, folders);
         };
+        folders.extend(id(&rec).map(|i| (std::ffi::OsString::from(RECOVERY), i)));
         for run in list(&rec) {
             let Some(rfd) = c(&run).ok().and_then(|n| openat(Some(&rec), &n, libc::O_RDONLY | libc::O_DIRECTORY, 0)) else { continue };
             for e in list(&rfd) {
@@ -934,7 +947,9 @@ pub(crate) mod pinned {
             }
         }
         out.sort();
-        out
+        #[cfg(test)]
+        hook::at(hook::Stage::Listed);
+        (out, folders)
     }
 
     /// The names in an open folder (not `.` or `..`), read from a duplicate descriptor so `dir` itself is untouched.
@@ -980,7 +995,7 @@ pub(crate) mod pinned {
         if unsafe { libc::mkdirat(dir.as_raw_fd(), sn.as_ptr(), 0o700) } != 0 {
             return Err(format!("{label}: nowhere private to stage it: {}", std::io::Error::last_os_error()));
         }
-        let Some(sfd) = openat(Some(dir), &sn, libc::O_RDONLY | libc::O_DIRECTORY, 0).filter(|d| ours(d, libc::S_IFDIR)) else {
+        let Some(sfd) = openat(Some(dir), &sn, libc::O_RDONLY | libc::O_DIRECTORY, 0).filter(|d| ours(d, libc::S_IFDIR) && component_ok(d)) else {
             return Err(format!("{label}: the private folder it was to be staged in changed under Delphi ({} is left there)", sname.to_string_lossy()));
         };
         let (staged, target) = (c(OsStr::new(&format!("{label}.new")))?, c(name)?);
@@ -989,11 +1004,17 @@ pub(crate) mod pinned {
             libc::unlinkat(sfd.as_raw_fd(), staged.as_ptr(), 0);
             libc::unlinkat(dir.as_raw_fd(), sn.as_ptr(), libc::AT_REMOVEDIR);
         };
-        // 0666 less the umask, as `std::fs::write` makes a file on main.
-        let Some(f) = openat(Some(&sfd), &staged, libc::O_WRONLY | libc::O_CREAT | libc::O_EXCL, 0o666) else {
+        let Some(f) = openat(Some(&sfd), &staged, libc::O_WRONLY | libc::O_CREAT | libc::O_EXCL, 0o600) else {
             tidy();
             return Err(format!("{label}: could not stage the new text"));
         };
+        // An explicit 0644, not the umask's (review of #1287 round 9): no group or other write on a file Delphi publishes.
+        // SAFETY: `f` is the open staged file.
+        if unsafe { libc::fchmod(f.as_raw_fd(), 0o644) } != 0 {
+            let e = std::io::Error::last_os_error();
+            tidy();
+            return Err(format!("{label}: its permissions could not be set: {e}"));
+        }
         let mut f = std::fs::File::from(f);
         if let Err(e) = f.write_all(text.as_bytes()).and_then(|_| f.sync_all()) {
             tidy();
@@ -1016,7 +1037,7 @@ pub(crate) mod pinned {
 
     /// The folder `name` in `dir`, made if absent (`mkdirat`, 0755 less the umask: readable as on main, but never writable by group
     /// or others, review of #1287 round 7), opened without following a symlink, and only if it is this user's, its owner can write
-    /// it and no other user can ([`group_or_other_write`]). Only recovery and staging folders are 0700.
+    /// it and no other user can ([`component_ok`]). Only recovery and staging folders are 0700.
     pub fn sub(dir: &OwnedFd, name: &OsStr) -> Result<OwnedFd, String> {
         let n = c(name)?;
         // SAFETY: a valid C string relative to an open directory.
@@ -1026,107 +1047,134 @@ pub(crate) mod pinned {
                 return Err(format!("{}: {e}", name.to_string_lossy()));
             }
         }
-        openat(Some(dir), &n, libc::O_RDONLY | libc::O_DIRECTORY, 0).filter(|d| owned(d, libc::S_IFDIR) && !group_or_other_write(d)).ok_or_else(|| format!("{} is a symlink, not a folder of yours you can write, or one group or others can write", name.to_string_lossy()))
+        let d = openat(Some(dir), &n, libc::O_RDONLY | libc::O_DIRECTORY, 0).filter(|d| owned(d, libc::S_IFDIR)).ok_or_else(|| format!("{} is a symlink, or not a folder of yours you can write", name.to_string_lossy()))?;
+        if component_ok(&d) {
+            Ok(d)
+        } else {
+            Err(unsafe_component(Path::new(name)))
+        }
     }
 
-    /// Whether another user may write `fd` by its mode bits (or it cannot be read): other write always counts; group write counts
-    /// unless the group is this user's private group ([`private_group`]). ACL-granted write is not looked at here.
-    fn group_or_other_write(fd: &OwnedFd) -> bool {
+    /// Whether a folder on an install path is safe from other users (review of #1287 round 9): owned by this user or root, no group
+    /// write bit and no other write bit, unless it is a root-owned sticky folder (as `/tmp`, root's and 1777: sticky stops others
+    /// renaming what is in it), and no ACL entry that allows anything ([`acl_allows`]). Anything unreadable is unsafe.
+    fn component_ok(fd: &OwnedFd) -> bool {
         // SAFETY: as in `ours`.
         let mut st: libc::stat = unsafe { std::mem::zeroed() };
         if unsafe { libc::fstat(fd.as_raw_fd(), &mut st) } != 0 {
+            return false;
+        }
+        // SAFETY: geteuid has no preconditions.
+        let owner_ok = st.st_uid == 0 || st.st_uid == unsafe { libc::geteuid() };
+        // A root-owned sticky folder (`/tmp` is root's, 1777) may be written by group and others: sticky stops them renaming or
+        // removing what is in it.
+        let root_sticky = st.st_uid == 0 && st.st_mode & libc::S_ISVTX != 0;
+        owner_ok && (st.st_mode & 0o022 == 0 || root_sticky) && !acl_allows(fd)
+    }
+
+    /// Whether `fd` carries an ACL entry that allows anything, or that cannot be told (fail closed). macOS: any ALLOW entry of its
+    /// extended ACL (deny-only entries, such as a home folder's `everyone deny delete`, are fine). Linux: a named-user or named-group
+    /// entry with write in its `system.posix_acl_access` xattr.
+    #[cfg(target_os = "macos")]
+    fn acl_allows(fd: &OwnedFd) -> bool {
+        use std::ffi::c_void;
+        unsafe extern "C" {
+            fn acl_get_fd_np(fd: libc::c_int, ty: libc::c_int) -> *mut c_void;
+            fn acl_get_entry(acl: *mut c_void, id: libc::c_int, entry: *mut *mut c_void) -> libc::c_int;
+            fn acl_get_tag_type(entry: *mut c_void, tag: *mut libc::c_int) -> libc::c_int;
+            fn acl_free(obj: *mut c_void) -> libc::c_int;
+        }
+        // SAFETY: the ACL returned is freed once below; entries point into it and are not used after.
+        unsafe {
+            let acl = acl_get_fd_np(fd.as_raw_fd(), 0x100);
+            if acl.is_null() {
+                return std::io::Error::last_os_error().raw_os_error() != Some(libc::ENOENT);
+            }
+            let mut entry: *mut c_void = std::ptr::null_mut();
+            let mut id = 0;
+            let allows = loop {
+                if acl_get_entry(acl, id, &mut entry) != 0 {
+                    break std::io::Error::last_os_error().raw_os_error() != Some(libc::EINVAL);
+                }
+                id = -1;
+                let mut tag = 0;
+                if acl_get_tag_type(entry, &mut tag) != 0 || tag == 1 {
+                    break true;
+                }
+            };
+            acl_free(acl);
+            allows
+        }
+    }
+
+    #[cfg(target_os = "linux")]
+    fn acl_allows(fd: &OwnedFd) -> bool {
+        let mut buf = [0u8; 4096];
+        // SAFETY: `buf` is writable for its length; the name is a valid C string.
+        let n = unsafe { libc::fgetxattr(fd.as_raw_fd(), c"system.posix_acl_access".as_ptr(), buf.as_mut_ptr().cast(), buf.len()) };
+        if n < 0 {
+            return !matches!(std::io::Error::last_os_error().raw_os_error(), Some(libc::ENODATA) | Some(libc::ENOTSUP));
+        }
+        let b = &buf[..n as usize];
+        if b.len() < 4 || (b.len() - 4) % 8 != 0 {
             return true;
         }
-        st.st_mode & 0o002 != 0 || (st.st_mode & 0o020 != 0 && !private_group(st.st_gid))
+        // Entries after the 4-byte version: tag (u16), perm (u16), id (u32), little-endian. ACL_USER 0x02, ACL_GROUP 0x08, write 0x02.
+        b[4..].chunks(8).any(|e| matches!(u16::from_le_bytes([e[0], e[1]]), 0x02 | 0x08) && u16::from_le_bytes([e[2], e[3]]) & 0x02 != 0)
     }
 
-    /// This user, from the user database: (name, primary gid).
-    fn user_entry() -> Option<(String, u32)> {
-        #[cfg(test)]
-        if let Some(db) = hook::group_db() {
-            return db.0;
-        }
-        let mut buf = vec![0 as libc::c_char; 16384];
-        // SAFETY: a zeroed passwd is a valid out-parameter; `buf` outlives every pointer read from `pw`.
-        let mut pw: libc::passwd = unsafe { std::mem::zeroed() };
-        let mut found: *mut libc::passwd = std::ptr::null_mut();
-        let r = unsafe { libc::getpwuid_r(libc::geteuid(), &mut pw, buf.as_mut_ptr(), buf.len(), &mut found) };
-        if r != 0 || found.is_null() || pw.pw_name.is_null() {
-            return None;
-        }
-        // SAFETY: a non-null name in `buf`, NUL-terminated by getpwuid_r.
-        let name = unsafe { std::ffi::CStr::from_ptr(pw.pw_name) }.to_string_lossy().to_string();
-        Some((name, pw.pw_gid as u32))
+    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
+    fn acl_allows(_fd: &OwnedFd) -> bool {
+        false
     }
 
-    /// The group `gid`, from the group database: (name, listed members).
-    fn group_entry(gid: libc::gid_t) -> Option<(String, Vec<String>)> {
-        #[cfg(test)]
-        if let Some(db) = hook::group_db() {
-            return db.1;
-        }
-        let mut buf = vec![0 as libc::c_char; 65536];
-        // SAFETY: a zeroed group is a valid out-parameter; `buf` outlives every pointer read from `gr`.
-        let mut gr: libc::group = unsafe { std::mem::zeroed() };
-        let mut found: *mut libc::group = std::ptr::null_mut();
-        let r = unsafe { libc::getgrgid_r(gid, &mut gr, buf.as_mut_ptr(), buf.len(), &mut found) };
-        if r != 0 || found.is_null() || gr.gr_name.is_null() {
-            return None;
-        }
-        // SAFETY: the name and the NULL-terminated member list point into `buf`, NUL-terminated by getgrgid_r.
-        let name = unsafe { std::ffi::CStr::from_ptr(gr.gr_name) }.to_string_lossy().to_string();
-        let mut members = Vec::new();
-        let mut m = gr.gr_mem;
-        while !m.is_null() && unsafe { !(*m).is_null() } {
-            members.push(unsafe { std::ffi::CStr::from_ptr(*m) }.to_string_lossy().to_string());
-            m = unsafe { m.add(1) };
-        }
-        Some((name, members))
-    }
-
-    /// Whether `gid` is this user's private group, so that its write bit lets no other user in (review of #1287 round 8): it is
-    /// the user's primary group, it has the user's name, and the group database lists no member other than the user. Anything
-    /// else, including a lookup that fails, is not (macOS's shared `staff`, gid 20, is not).
-    #[allow(clippy::unnecessary_cast)] // `gid_t` is u32 on both, but not everywhere
-    fn private_group(gid: libc::gid_t) -> bool {
-        let (Some((user, primary)), Some((group, members))) = (user_entry(), group_entry(gid)) else { return false };
-        primary == gid as u32 && group == user && members.iter().all(|m| *m == user)
+    /// The refusal for a path component that fails [`component_ok`].
+    fn unsafe_component(p: &Path) -> String {
+        format!(
+            "{} is not yours or root's, or group or others can write it, or an ACL lets another user in: Delphi installs only along a path no other user can change (if it is yours, run `chmod g-w,o-w {}` and remove any allow ACL entry; with umask 002, folders come out group-writable)",
+            p.display(),
+            p.display()
+        )
     }
 
     /// The directory `path` (absolute, already resolved), opened from `/` one component at a time without following a symlink. The
-    /// installer defends against other local users (review of #1287 rounds 7 and 8): the folder and the one above it must each be
-    /// this user's or root's, with no other write bit (sticky does not excuse one) and no group write bit unless the group is this
-    /// user's private group ([`private_group`]), and the folder must be this user's and writable by its owner; otherwise refused. Folders further up, and write granted by an ACL, are not checked: known limits.
+    /// installer defends against other local users (review of #1287 rounds 7 to 9): every folder on the path, `/` included, must
+    /// pass [`component_ok`], and the last must be this user's and writable by its owner; otherwise it is refused.
     pub fn dir_shared(path: &Path) -> Result<OwnedFd, String> {
         let flags = libc::O_RDONLY | libc::O_DIRECTORY;
         let mut fd = openat(None, &c(OsStr::new("/"))?, flags, 0).ok_or("/ cannot be opened")?;
-        let mut parent = None;
+        let mut at = std::path::PathBuf::from("/");
+        if !component_ok(&fd) {
+            return Err(unsafe_component(&at));
+        }
         for comp in path.components() {
             match comp {
                 Component::RootDir => continue,
                 Component::Normal(n) => {
-                    let next = openat(Some(&fd), &c(n)?, flags, 0).ok_or_else(|| format!("{} changed while it was being opened (a symlink, or gone)", path.display()))?;
-                    parent = Some(std::mem::replace(&mut fd, next));
+                    fd = openat(Some(&fd), &c(n)?, flags, 0).ok_or_else(|| format!("{} changed while it was being opened (a symlink, or gone)", path.display()))?;
+                    at.push(n);
+                    if !component_ok(&fd) {
+                        return Err(unsafe_component(&at));
+                    }
                 }
                 _ => return Err(format!("{} is not a plain path", path.display())),
             }
-        }
-        let guarded = |d: &OwnedFd| {
-            // SAFETY: as in `ours`.
-            let mut st: libc::stat = unsafe { std::mem::zeroed() };
-            (unsafe { libc::fstat(d.as_raw_fd(), &mut st) == 0 && (st.st_uid == 0 || st.st_uid == libc::geteuid()) }) && !group_or_other_write(d)
-        };
-        if parent.as_ref().is_some_and(|up| !guarded(up)) {
-            return Err(format!("the folder above {} is not yours or root's, or group or others can write it, so its name cannot be trusted: Delphi installs only where no other user can rename or replace the folder (make it writable by you alone)", path.display()));
-        }
-        if !guarded(&fd) {
-            return Err(format!("{} is not yours or root's, or group or others can write it: Delphi installs only into a folder no other user can change (make it writable by you alone)", path.display()));
         }
         if owned(&fd, libc::S_IFDIR) {
             Ok(fd)
         } else {
             Err(format!("{} is not a folder of yours you can write", path.display()))
         }
+    }
+
+    /// Whether the file `name` in `dir` could be changed by another user: group or other write, or an allow ACL entry (review of
+    /// #1287 round 9). Opened without following a symlink or blocking on a FIFO; anything unreadable counts.
+    pub fn loose(dir: &OwnedFd, name: &OsStr) -> bool {
+        let Some(fd) = c(name).ok().and_then(|n| openat(Some(dir), &n, libc::O_RDONLY | libc::O_NONBLOCK, 0)) else { return true };
+        // SAFETY: as in `ours`.
+        let mut st: libc::stat = unsafe { std::mem::zeroed() };
+        let loose_mode = unsafe { libc::fstat(fd.as_raw_fd(), &mut st) != 0 || st.st_mode & 0o022 != 0 };
+        loose_mode || acl_allows(&fd)
     }
 
     /// The device and inode of an open descriptor.
@@ -1233,7 +1281,8 @@ pub(crate) mod pinned {
             if hook::fail_chmod() {
                 return Err("the new file's permissions could not be set: forced".to_string());
             }
-            if unsafe { libc::fchmod(f.as_raw_fd(), st.st_mode & 0o777) } != 0 {
+            // The old mode less group and other write (review of #1287 round 9).
+            if unsafe { libc::fchmod(f.as_raw_fd(), st.st_mode & 0o755) } != 0 {
                 return Err(format!("the new file's permissions could not be set: {}", std::io::Error::last_os_error()));
             }
             Ok(())
@@ -1318,21 +1367,13 @@ pub(crate) mod pinned {
             Done,
             /// A new file's text is staged in its private staging folder; it has not been linked into the folder yet.
             Staged,
+            /// What an earlier run left has been read; no path in it has been printed yet.
+            Listed,
         }
         type Hook = Box<dyn FnMut(Stage)>;
         thread_local!(static HOOK: RefCell<Option<Hook>> = RefCell::new(None));
         thread_local!(static NO_EXCL: std::cell::Cell<bool> = const { std::cell::Cell::new(false) });
         thread_local!(static FAIL_PUBLISH: std::cell::Cell<bool> = const { std::cell::Cell::new(false) });
-        /// A fake user and group database, on this thread: (this user's (name, primary gid), any group's (name, members)); `None`
-        /// in either is a failed lookup.
-        pub type GroupDb = (Option<(String, u32)>, Option<(String, Vec<String>)>);
-        thread_local!(static GROUP_DB: RefCell<Option<GroupDb>> = const { RefCell::new(None) });
-        pub fn set_group_db(db: Option<GroupDb>) {
-            GROUP_DB.with(|g| *g.borrow_mut() = db);
-        }
-        pub(super) fn group_db() -> Option<GroupDb> {
-            GROUP_DB.with(|g| g.borrow().clone())
-        }
         thread_local!(static FAIL_CHMOD: std::cell::Cell<bool> = const { std::cell::Cell::new(false) });
         /// Make, on this thread, setting a replacement's permission bits fail.
         pub fn set_fail_chmod(on: bool) {
@@ -1415,6 +1456,17 @@ pub struct PinnedFolder {
     strict: bool,
     /// The device and inode of the recovery folder an operation here used, from the descriptor it held (review of #1287 round 7).
     rec: std::cell::Cell<Option<(u64, u64)>>,
+}
+
+/// That `<dir>/<rel>` still names the folder with device and inode `id`, not followed, before a path in it is printed (review of
+/// #1287 round 9); an error, so the run exits nonzero, when it does not.
+fn same_folder(dir: &Path, rel: &OsStr, id: (u64, u64)) -> Result<(), String> {
+    use std::os::unix::fs::MetadataExt;
+    let p = dir.join(rel);
+    if std::fs::symlink_metadata(&p).ok().map(|m| (m.dev(), m.ino())) == Some(id) {
+        return Ok(());
+    }
+    Err(format!("{} no longer names the folder Delphi read (it was moved or replaced), so Delphi stopped before printing anything in it; nothing was deleted", p.display()))
 }
 
 /// That `<dir>/.delphi-retired` still names the recovery folder `seen` (device and inode, from the descriptor an operation held)
@@ -1529,8 +1581,19 @@ impl PinnedFolder {
     }
 
     /// What the recovery folder here already holds for `name`, found only inside it: `(path, pending)`.
-    pub fn recovered(&self, name: &OsStr) -> Vec<(PathBuf, bool)> {
-        pinned::recovered(&self.fd, name).into_iter().map(|(n, p)| (self.path.join(n), p)).collect()
+    /// The path shown, and each folder read, must still name what was read through the descriptor (review of #1287 round 9).
+    pub fn recovered(&self, name: &OsStr) -> Result<Vec<(PathBuf, bool)>, String> {
+        self.named()?;
+        let (found, folders) = pinned::recovered(&self.fd, name);
+        for (rel, id) in folders {
+            same_folder(&self.path, &rel, id)?;
+        }
+        Ok(found.into_iter().map(|(n, p)| (self.path.join(n), p)).collect())
+    }
+
+    /// Whether `name` here could be changed by another user ([`pinned::loose`]).
+    pub fn loose(&self, name: &OsStr) -> bool {
+        pinned::loose(&self.fd, name)
     }
 
     /// The bytes of `name` here, a regular file of this user's, read without following a symlink and without blocking on a FIFO.
@@ -2287,7 +2350,7 @@ mod tests {
         assert_eq!(entries(&base), vec![".delphi-retired".to_string()]);
         assert_eq!(std::fs::read_to_string(base.join(&backup)).unwrap(), ours);
         assert_eq!(std::os::unix::fs::PermissionsExt::mode(&std::fs::metadata(base.join(".delphi-retired")).unwrap().permissions()) & 0o777, 0o700);
-        assert_eq!(pinned::recovered(&dir, name), vec![(backup.clone(), false)], "a completed backup is found, inside the recovery folder");
+        assert_eq!(pinned::recovered(&dir, name).0, vec![(backup.clone(), false)], "a completed backup is found, inside the recovery folder");
         // A second retirement gets a run folder of its own; the first backup is untouched.
         std::fs::write(&file, ours).unwrap();
         let pinned::Removal::Retired { backup: second } = retire().unwrap() else { panic!("retired") };
@@ -2357,7 +2420,7 @@ mod tests {
         assert_eq!(std::fs::read_to_string(&file).unwrap(), "written after the move\n");
         assert_eq!(std::fs::read_to_string(base.join(&aside)).unwrap(), "changed mid-way\n");
         assert!(aside.to_string_lossy().starts_with(".delphi-retired/") && aside.to_string_lossy().ends_with(".pending"));
-        assert_eq!(pinned::recovered(&dir, name), vec![(aside.clone(), true)]);
+        assert_eq!(pinned::recovered(&dir, name).0, vec![(aside.clone(), true)]);
         clean(&base);
 
         // Replaced after the check, then the folder made read-only after the move, so it cannot be renamed back: a failed restore,
