@@ -234,7 +234,7 @@
       "level": 2,
       "line": 503,
       "number": "14",
-      "title": "Amendment 153-A4 (draft, 2026-12-18): a family is the served model's lineage, never the CLI's"
+      "title": "Amendment 153-A4 (approved 2026-12-18): a family is the served model's lineage, never the CLI's"
     },
     {
       "level": 2,
@@ -270,7 +270,7 @@
   "schema_version": 1,
   "source": {
     "path": "specs/153-a-spec-is-approved-only-on-a-cross-family-review-enforced-and-told-to-every-host.md",
-    "sha256": "9c15c789ea3458985101833960eb165f1da68b5e5d6fc75dd0f8546cd5462228"
+    "sha256": "ea31318f0db3079f15e43bf1ad96b8ff26d9a8c5b2ad2295fa3a5019da0b01e4"
   },
   "source_status_at_hash": {
     "line": {
@@ -283,7 +283,7 @@
       },
       "text": "status: approved"
     },
-    "sha256": "9c15c789ea3458985101833960eb165f1da68b5e5d6fc75dd0f8546cd5462228",
+    "sha256": "ea31318f0db3079f15e43bf1ad96b8ff26d9a8c5b2ad2295fa3a5019da0b01e4",
     "word": "approved"
   },
   "spec": {
@@ -298,10 +298,10 @@
   "summary": {
     "kind": "quote",
     "span": {
-      "end": 1369,
+      "end": 1516,
       "end_line": 21,
       "line": 21,
-      "start": 1280
+      "start": 1427
     },
     "text": "The operator's words, 2026-12-11, said of approving a spec or a spec amendment, verbatim:"
   }

@@ -4,7 +4,7 @@ title: "153: A spec is approved only on a cross-family review, enforced in code 
 author: architect
 timestamp: "2026-12-11T10:00:00Z"
 status: approved
-approved_by: "operator (2026-12-11); amendment 153-A2 (§12): operator (2026-12-12, PR #1152, at e02f160deeeb609c03d0e7dd0db55b11f009c842, \"approve 1152 at e02f160deeeb; I waive the red-team and strategist reads for that revision\")"   # "138a-A1 is approved as is 153"; OD-7 as recommended
+approved_by: "operator (2026-12-11); amendment 153-A2 (§12): operator (2026-12-12, PR #1152, at e02f160deeeb609c03d0e7dd0db55b11f009c842, \"approve 1152 at e02f160deeeb; I waive the red-team and strategist reads for that revision\"); amendment 153-A4 (§14): operator (2026-12-18, PR #1305, at beab9d71baac, \"approve them once they're cleared by @[red-team]\")"   # "138a-A1 is approved as is 153"; OD-7 as recommended
 reviewed_by: []   # four cross-family reads by gemini-4-argon/gemini-4-carbon-medium via ask_family (strategist seat asked red-team questions; the fourth, of this text, accepts) and a host strategist read, recorded in the Review sections; no committed review record exists yet (slice R1 builds it), so none is cited
 source_type: internal_generated
 confidence: medium
@@ -14,7 +14,7 @@ tags: [governance, review, approval, families, red-team, council, panel, lint, h
 
 # Spec 153: A spec is approved only on a cross-family review, enforced in code and told to every host
 
-> **Amendment 153-A4 (draft, 2026-12-18, §14):** a family is the served model's lineage, never the CLI's; a second family carried by the same CLI counts.
+> **Amendment 153-A4 (approved 2026-12-18 by the operator, §14):** a family is the served model's lineage, never the CLI's; a second family carried by the same CLI counts.
 
 ## 1. Scope & Objectives
 
@@ -500,9 +500,9 @@ A3-V1 merges after V0, before L1 and before CI1 (item 8). If V0 is unbuilt, the 
 No rulings at all: host-declared records never count until 153-A2 OD-A7 binds the asking family. Rejected for now, because until OD-A7 every record is host-declared, so §3.2's minimum would be unusable and every approval above 153 would rest on a waiver. If OD-A7 is built first, this amendment shrinks to items 1, 2, 5 and 8 (Panel naming and waiver binding). The Council should weigh that order.
 
 
-## 14. Amendment 153-A4 (draft, 2026-12-18): a family is the served model's lineage, never the CLI's
+## 14. Amendment 153-A4 (approved 2026-12-18): a family is the served model's lineage, never the CLI's
 
-**Status: draft.** Not in force until the operator approves it; it needs a cross-family red-team read first.
+**Status: approved.** `approved_by: operator (2026-12-18, PR #1305, at beab9d71baac)  # on the operator's words in two host sessions: in a Claude Code session, "approve them once they're cleared by @[red-team]", carried to later revisions by the chosen option "Yes, carry it (Recommended)"; in a Copilot CLI session, "approve […] 153-A4 (#1305) […] if their confirming reads find no P0" and then "carry over my approval"`, recorded by the orchestrator session that holds the first words. The quotes write the red-team role for the theme name the operator used, and elide the other amendments named in the same words. The condition was met: two cross-family red-team re-reads of revision 4 at this head (OpenAI family, via Copilot) found no P0, this session's t_0036 and the Copilot session's read posted on PR #1305. Their P1s go to the build: which stream events carry a model id, the overlap of a conflict and a mismatch, and one fixture per case in AC-8. Earlier reads: t_0012, t_0027, t_0031, and the Copilot session's reads of revisions 2 to 4. OD-C1 records the operator's acceptance of the carrier-report residual.
 
 Revision 2 (2026-12-18) answers red-team read t_0012: A4 classifies the reviewer's family only, an unmapped or unreported model is `unknown`, and the acceptance criteria are split between the `ask_family` answer now and V0's verifier.
 
