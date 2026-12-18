@@ -29,6 +29,8 @@ pub struct Project {
     ws_dir: PathBuf,
     active: Active,
     root: Option<PathBuf>,
+    /// `specs/062` §3.3.2 R-8: the project was chosen from the host's roots, so no output names it or its folder.
+    redacted: bool,
 }
 
 pub struct Doc {
@@ -290,12 +292,12 @@ impl Project {
     pub fn new(ws_dir: &Path, cwd: &Path) -> Project {
         let active = scope::resolve(ws_dir, cwd);
         let root = active.project.as_ref().and_then(|id| scope::project_root(ws_dir, id)).and_then(|r| std::fs::canonicalize(r).ok()).filter(|r| r.is_dir());
-        Project { ws_dir: ws_dir.to_path_buf(), active, root }
+        Project { ws_dir: ws_dir.to_path_buf(), active, root, redacted: false }
     }
 
     /// The home layer and no project, resolved from no folder (`specs/062` §3.3.1: a refused source).
     pub fn home_only(ws_dir: &Path) -> Project {
-        Project { ws_dir: ws_dir.to_path_buf(), active: Active::default(), root: None }
+        Project { ws_dir: ws_dir.to_path_buf(), active: Active::default(), root: None, redacted: false }
     }
 
     /// Whether a mission file may be returned: its mission (`<mission>/scope`) names no project or the active one. A mission
@@ -312,10 +314,19 @@ impl Project {
         }
     }
 
+    /// The same project, described in fixed words only (`specs/062` §3.3.2 R-8): for a project the host's roots chose.
+    pub fn redacted(mut self) -> Project {
+        self.redacted = true;
+        self
+    }
+
     /// One line for the host: which scope this folder resolved to.
     ///
     /// `specs/058` §23.2 R10: a held folder is described from `held` (never as "no project scope: …"), with no path.
     pub fn describe(&self) -> String {
+        if self.redacted && self.root.is_some() && self.active.project.is_some() {
+            return "registered project (from the host's roots)".to_string();
+        }
         if let Some(h) = &self.active.held {
             return scope::held_line(&self.ws_dir, h);
         }
@@ -463,7 +474,7 @@ impl Project {
             "initialized": is_initialized,
             "registered": is_registered,
             "workspace": self.ws_dir.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default(),
-            "working_directory": cwd.display().to_string(),
+            "working_directory": if self.redacted { "the folder the host's roots named".to_string() } else { cwd.display().to_string() },
             "scaffold_recommended": !is_initialized,
             "suggested_command": "delphi project init",
             "preview_paths": preview,

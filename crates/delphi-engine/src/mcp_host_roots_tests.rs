@@ -16,6 +16,7 @@ struct Rig {
     tx: Sender<Vec<u8>>,
     sink: Sink,
     th: Option<std::thread::JoinHandle<i32>>,
+    srv: Option<Arc<Server>>,
 }
 
 fn line(v: Value) -> Vec<u8> {
@@ -38,8 +39,22 @@ fn rig(launch: &str, roots_cap: bool, wait_ms: u64) -> Rig {
     std::fs::write(base.join("a/specs/001-a.md"), "---\nid: spec-001\nstatus: approved\n---\n# A\nthe 001-a procedure\n").unwrap();
     std::fs::write(base.join("b/specs/001-b.md"), "---\nid: spec-001\nstatus: approved\n---\n# B\nthe 001-b procedure\n").unwrap();
     register(&ws, &[(A, &base.join("a")), (B, &base.join("b"))]);
-    let r = Rig { ws, base, _t: t, tx: mpsc_dummy(), sink: Sink::default(), th: None };
-    r.boot(launch, roots_cap, wait_ms)
+    let r = Rig { ws, base, _t: t, tx: mpsc_dummy(), sink: Sink::default(), th: None, srv: None };
+    r.boot(launch, roots_cap, wait_ms, None)
+}
+
+/// [`rig`] whose daemon link goes to `sock`.
+fn rig_linked(launch: &str, wait_ms: u64, sock: PathBuf) -> Rig {
+    let t = tempfile::tempdir().unwrap();
+    let ws = crate::workspace::tests::make_workspace(t.path()).dir;
+    let base = std::fs::canonicalize(t.path()).unwrap();
+    for d in ["a/specs", "b/specs", "plain"] {
+        std::fs::create_dir_all(base.join(d)).unwrap();
+    }
+    std::fs::write(base.join("a/specs/001-a.md"), "---\nid: spec-001\nstatus: approved\n---\n# A\nthe 001-a procedure\n").unwrap();
+    register(&ws, &[(A, &base.join("a")), (B, &base.join("b"))]);
+    let r = Rig { ws, base, _t: t, tx: mpsc_dummy(), sink: Sink::default(), th: None, srv: None };
+    r.boot(launch, true, wait_ms, Some(sock))
 }
 
 fn mpsc_dummy() -> Sender<Vec<u8>> {
@@ -47,12 +62,16 @@ fn mpsc_dummy() -> Sender<Vec<u8>> {
 }
 
 impl Rig {
-    fn boot(mut self, launch: &str, roots_cap: bool, wait_ms: u64) -> Rig {
+    fn boot(mut self, launch: &str, roots_cap: bool, wait_ms: u64, sock: Option<PathBuf>) -> Rig {
         let launch = self.base.join(launch);
         let d = crate::mcp_detect::detect(&self.ws, &launch, None, None);
-        let server = Server::new(&self.ws).with_roots_wait(Duration::from_millis(wait_ms)).with_detected(&self.ws, &launch, &d);
-        let (tx, sink, th) = start_with(Arc::new(server));
-        (self.tx, self.sink, self.th) = (tx, sink, Some(th));
+        let mut server = Server::new(&self.ws).with_roots_wait(Duration::from_millis(wait_ms)).with_detected(&self.ws, &launch, &d);
+        if let Some(sock) = sock {
+            server.link = Some(HostLink::at(sock, &launch));
+        }
+        let server = Arc::new(server);
+        let (tx, sink, th) = start_with(server.clone());
+        (self.tx, self.sink, self.th, self.srv) = (tx, sink, Some(th), Some(server));
         let caps = if roots_cap { json!({"roots": {"listChanged": true}}) } else { json!({}) };
         self.send(json!({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-06-18", "capabilities": caps, "clientInfo": {"name": "t", "version": "1"}}}));
         self.send(json!({"jsonrpc": "2.0", "method": "notifications/initialized"}));
@@ -118,6 +137,24 @@ impl Rig {
     fn all_output(&self) -> String {
         self.lines().iter().map(Value::to_string).collect()
     }
+
+    fn roots(&self) -> Arc<Roots> {
+        self.srv.as_ref().unwrap().roots.clone()
+    }
+
+    /// Tool `name` as call `id`, waited for: its text.
+    fn tool(&self, id: i64, name: &str, args: Value) -> String {
+        self.send(json!({"jsonrpc": "2.0", "id": id, "method": "tools/call", "params": {"name": name, "arguments": args}}));
+        self.wait_reply(id)["result"]["content"][0]["text"].as_str().unwrap_or_default().to_string()
+    }
+
+    /// The session bound to project A by the roots, through a first `session_brief` as call 10.
+    fn bind_a(&self) {
+        self.send(json!({"jsonrpc": "2.0", "id": 10, "method": "tools/call", "params": {"name": "session_brief", "arguments": {}}}));
+        self.answer(1, json!([self.uri("a")]));
+        let brief = self.wait_reply(10)["result"]["content"][0]["text"].as_str().unwrap().to_string();
+        assert!(brief.contains("001-a") && brief.contains("project source: roots"), "{brief}");
+    }
 }
 
 #[test]
@@ -147,15 +184,31 @@ fn a_root_in_a_project_serves_a_launch_in_a_plugin_folder() {
     assert_eq!(r.roots_requests(), 1);
 }
 
+/// R-7 (P1-4): a launch folder that gives a project records it as the session's first, through the same latch as the roots. When the
+/// launch folder stops resolving, the roots may restore that project (found in another folder) but never select another; a launch
+/// folder that now gives another project is not admitted either.
 #[test]
-fn a_launch_that_stops_resolving_without_a_notification_consults_the_roots() {
+fn a_launch_project_is_latched_and_roots_may_only_restore_it() {
     let r = rig("a", true, 2_000);
     assert!(r.brief(10).contains("001-a"));
-    register(&r.ws, &[(B, &r.base.join("b"))]);
+    // A moves to another folder; the launch folder gives nothing; roots naming B stay home.
+    std::fs::create_dir_all(r.base.join("c/specs")).unwrap();
+    std::fs::write(r.base.join("c/specs/001-c.md"), "---\nid: spec-001\nstatus: approved\n---\n# C\nthe 001-c procedure\n").unwrap();
+    register(&r.ws, &[(A, &r.base.join("c")), (B, &r.base.join("b"))]);
     r.send(json!({"jsonrpc": "2.0", "id": 11, "method": "tools/call", "params": {"name": "session_brief", "arguments": {}}}));
     r.answer(1, json!([r.uri("b")]));
     let brief = r.wait_reply(11)["result"]["content"][0]["text"].as_str().unwrap().to_string();
-    assert!(brief.contains("001-b") && !brief.contains("001-a"), "the previous project's data is never reused: {brief}");
+    assert!(!brief.contains("001-b") && !brief.contains("001-a") && brief.contains("roots not_admitted"), "the launch project latched: {brief}");
+    // Roots naming A's new folder restore A.
+    r.send(json!({"jsonrpc": "2.0", "method": "notifications/roots/list_changed"}));
+    r.answer(2, json!([r.uri("c")]));
+    std::thread::sleep(Duration::from_millis(100));
+    let brief = r.brief(12);
+    assert!(brief.contains("001-c") && brief.contains("project source: roots"), "restored: {brief}");
+    // The launch folder now gives B: not the first project, so home.
+    register(&r.ws, &[(A, &r.base.join("c")), (B, &r.base.join("a"))]);
+    let brief = r.brief(13);
+    assert!(!brief.contains("001-a") && !brief.contains("001-c") && brief.contains("project source: home (shadowed: launch-folder not_admitted)"), "{brief}");
 }
 
 #[test]
@@ -330,4 +383,183 @@ fn concurrent_calls_share_one_request_and_one_binding() {
         assert!(r.wait_reply(id)["result"]["content"][0]["text"].as_str().unwrap().contains("001-a"));
     }
     assert_eq!(r.roots_requests(), 1);
+}
+
+/// 062-A4 (P1-1, P1-2): in a session whose project the roots chose, a daemon-backed tool never waits for the roots and is sent exactly
+/// as before roots: from the launch folder, with no binding, so the daemon reads and starts nothing for the roots' project.
+#[test]
+fn daemon_backed_tools_are_sent_from_the_launch_folder_with_no_binding() {
+    use std::io::{BufRead, Write};
+    let (_d, sock, seen) = crate::mcp_test_peer::fake_peer(|_, mut r, mut w, got| {
+        crate::mcp_test_peer::handshake(&mut r, &mut w);
+        let _ = r.read_until(b'\n', got);
+        let id = serde_json::from_slice::<Value>(got).map(|v| v["id"].clone()).unwrap_or(Value::Null);
+        let _ = writeln!(w, "{}", json!({"jsonrpc": "2.0", "id": id, "result": {"ok": true}}));
+    });
+    let r = rig_linked("plain", 2_000, sock);
+    r.bind_a();
+    let calls = [
+        ("request_review", json!({"branch": "main", "question": "q"})),
+        ("ask_family", json!({"family": "gpt", "question": "q", "diff": {"base": "main"}})),
+        ("search_kb", json!({"query": "q"})),
+        ("record_finding", json!({"text": "t"})),
+    ];
+    for (i, (tool, args)) in calls.iter().enumerate() {
+        let t = Instant::now();
+        r.tool(20 + i as i64, tool, args.clone());
+        assert!(t.elapsed() < Duration::from_secs(2), "{tool}");
+    }
+    let t = Instant::now();
+    while seen.requests() < calls.len() && t.elapsed() < Duration::from_secs(10) {
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    let sent: Vec<Value> = seen.0.lock().unwrap().iter().filter(|b| !b.is_empty()).map(|b| serde_json::from_slice(b).unwrap()).collect();
+    let methods: Vec<&str> = sent.iter().filter_map(|v| v["method"].as_str()).collect();
+    for m in ["host.review", "host.ask_family", "host.search_kb", "host.record_finding"] {
+        assert!(methods.contains(&m), "{m}: {methods:?}");
+    }
+    let launch = r.base.join("plain").to_string_lossy().to_string();
+    let a = r.base.join("a").to_string_lossy().to_string();
+    for v in &sent {
+        assert_eq!(v["params"]["cwd"], json!(launch), "{v}");
+        assert!(v["params"].get("binding").is_none() && !v.to_string().contains(&a), "{v}");
+    }
+}
+
+/// 062-A4: the backstop on a roots-bound server: a daemon call is refused before anything is sent, in fixed words.
+#[test]
+fn a_roots_bound_server_sends_nothing_to_the_daemon() {
+    let r = rig("plain", true, 2_000);
+    let own = r.srv.as_ref().unwrap().rebound(&r.base.join("a"), true);
+    assert_eq!(own.daemon("host.search_kb", &json!({})), Err(ROOTS_NO_DAEMON.to_string()));
+    assert_eq!(own.ask_job("host.review", &json!({}), &Job::none()), Err(ROOTS_NO_DAEMON.to_string()));
+    assert!(!ROOTS_NO_DAEMON.contains('/'));
+}
+
+/// Every tool is classified: one that needs no project, one served through the daemon (from the launch folder), or a local one that
+/// may be served from the roots' project. A tool added later fails here until it is put in one.
+#[test]
+fn every_tool_is_classified_for_the_roots() {
+    const LOCAL: [&str; 13] = ["specs_status", "specs_show", "specs_list", "scaffold_status", "search_project", "search_memory", "query_memory", "kb_retrieve", "consult_orchestrator", "route", "session_brief", "get_agent", "propose_council_record"];
+    for t in tools().as_array().unwrap() {
+        let n = t["name"].as_str().unwrap();
+        let classes = [NO_PROJECT.contains(&n), DAEMON_BACKED.contains(&n), LOCAL.contains(&n)].iter().filter(|b| **b).count();
+        assert_eq!(classes, 1, "{n}");
+    }
+}
+
+/// R-7 (P1-3): resolutions superseded three times fall back to the home layer, not to a binding published before the change.
+#[test]
+fn three_superseded_resolutions_fall_home_not_to_a_stale_binding() {
+    let r = rig("plain", true, 300);
+    r.bind_a();
+    let roots = r.roots();
+    let left = Arc::new(std::sync::Mutex::new(3usize));
+    let (r2, l2) = (roots.clone(), left.clone());
+    roots.hooks.lock().unwrap().before = Some(Arc::new(move || {
+        let mut n = l2.lock().unwrap();
+        if *n > 0 {
+            *n -= 1;
+            r2.on_list_changed();
+        }
+    }));
+    let brief = r.brief(11);
+    assert!(!brief.contains("001-a") && brief.contains("project source: home (shadowed: launch-folder unregistered, roots skipped)"), "{brief}");
+    assert_eq!(*left.lock().unwrap(), 0);
+}
+
+/// R-2, R-5 (P2-2): calls waiting for the roots hold no tool worker: with all eight waiting, a call that needs no project answers at once.
+#[test]
+fn eight_waiting_calls_do_not_starve_a_call_that_needs_no_project() {
+    let r = rig("plain", true, 5_000);
+    for id in 10..(10 + crate::mcp_serve::MAX_WORKERS as i64) {
+        r.send(json!({"jsonrpc": "2.0", "id": id, "method": "tools/call", "params": {"name": "session_brief", "arguments": {}}}));
+    }
+    r.roots_request(1);
+    std::thread::sleep(Duration::from_millis(100));
+    let t = Instant::now();
+    r.send(json!({"jsonrpc": "2.0", "id": 30, "method": "tools/call", "params": {"name": "list_roles", "arguments": {}}}));
+    r.wait_reply(30);
+    assert!(t.elapsed() < Duration::from_secs(1), "list_roles waited {:?}", t.elapsed());
+    assert!(r.reply(10).is_none(), "the briefs still wait");
+}
+
+/// R-4 (P2-3): a reply to the tracked request with both `result` and `error`, or not JSON-RPC 2.0, ends the wait at once as `skipped`
+/// and binds nothing.
+#[test]
+fn a_malformed_roots_reply_ends_the_wait_as_skipped() {
+    for bad in [json!({"jsonrpc": "2.0", "result": {"roots": []}, "error": {"code": 1, "message": "SENTINEL"}}), json!({"jsonrpc": "1.0", "result": {"roots": []}})] {
+        let r = rig("plain", true, 5_000);
+        r.send(json!({"jsonrpc": "2.0", "id": 10, "method": "tools/call", "params": {"name": "session_brief", "arguments": {}}}));
+        let mut bad = bad;
+        bad["id"] = r.roots_request(1)["id"].clone();
+        bad["result"]["roots"] = json!([r.uri("a")]);
+        let t = Instant::now();
+        r.send(bad.clone());
+        let brief = r.wait_reply(10)["result"]["content"][0]["text"].as_str().unwrap().to_string();
+        assert!(t.elapsed() < Duration::from_secs(1) && brief.contains("roots skipped") && !brief.contains("001-a"), "{bad}: {brief}");
+        assert!(!r.all_output().contains("SENTINEL"));
+    }
+}
+
+/// R-8 (P2-4): a project the roots chose is never named in any output: not its folder (a sentinel name), not its id. Its data is served.
+#[test]
+fn a_roots_project_is_never_named_in_any_output() {
+    let r = rig("plain", true, 2_000);
+    let dir = r.base.join("SENTINEL-ROOT");
+    std::fs::create_dir_all(dir.join("specs")).unwrap();
+    std::fs::write(dir.join("specs/001-s.md"), "---\nid: spec-001\nstatus: approved\n---\n# S\nthe 001-s procedure\n").unwrap();
+    std::fs::write(dir.join(".delphi-project"), "").unwrap();
+    register(&r.ws, &[(A, &dir)]);
+    crate::mcp_roots::DIAG.lock().unwrap().clear();
+    r.send(json!({"jsonrpc": "2.0", "id": 10, "method": "tools/call", "params": {"name": "session_brief", "arguments": {}}}));
+    r.answer(1, json!([{"uri": format!("file://{}", dir.display()), "name": "SENTINEL-NAME"}]));
+    assert!(r.wait_reply(10)["result"]["content"][0]["text"].as_str().unwrap().contains("001-s"));
+    let scaffold = r.tool(11, "scaffold_status", json!({}));
+    assert!(scaffold.contains("\"registered\":true"), "{scaffold}");
+    r.tool(12, "specs_status", json!({}));
+    r.tool(13, "search_project", json!({"query": "procedure"}));
+    r.tool(14, "get_agent", json!({"role": "builder", "task": "procedure"}));
+    r.tool(15, "query_memory", json!({"query": "procedure"}));
+    r.tool(16, "kb_retrieve", json!({"query": "procedure"}));
+    r.send(json!({"jsonrpc": "2.0", "id": 17, "method": "resources/list"}));
+    r.wait_reply(17);
+    let all = r.all_output();
+    assert!(!all.contains("SENTINEL") && !all.contains(A) && !all.contains(&*r.base.to_string_lossy()), "R-8: {all}");
+    let diag = crate::mcp_roots::DIAG.lock().unwrap().join("\n");
+    assert!(!diag.contains("SENTINEL") && !diag.contains(A), "{diag}");
+}
+
+/// P2-5: `resources/list` and `resources/read` use the same captured binding; a URI listed under one binding does not resolve after the
+/// binding changed, and a fresh list reads.
+#[test]
+fn a_resource_uri_is_read_only_under_the_binding_it_was_listed_under() {
+    let r = rig("plain", true, 2_000);
+    // The list waits for the roots, as a read does: it lists the roots' project, not the launch folder's nothing.
+    r.send(json!({"jsonrpc": "2.0", "id": 10, "method": "resources/list"}));
+    r.answer(1, json!([r.uri("a")]));
+    let listed = r.wait_reply(10)["result"]["resources"].clone();
+    let uri = listed.as_array().unwrap().iter().filter_map(|x| x["uri"].as_str()).find(|u| u.starts_with("delphi://project/specs/001-a.md")).expect("A's spec is listed").to_string();
+    r.send(json!({"jsonrpc": "2.0", "id": 11, "method": "resources/read", "params": {"uri": uri}}));
+    assert!(r.wait_reply(11)["result"]["contents"][0]["text"].as_str().unwrap().contains("001-a procedure"));
+    // The roots change: the old URI does not resolve, neither tagged nor bare.
+    r.send(json!({"jsonrpc": "2.0", "method": "notifications/roots/list_changed"}));
+    r.answer(2, json!([r.uri("plain")]));
+    std::thread::sleep(Duration::from_millis(100));
+    for (id, u) in [(12, uri.clone()), (13, "delphi://project/specs/001-a.md".to_string())] {
+        r.send(json!({"jsonrpc": "2.0", "id": id, "method": "resources/read", "params": {"uri": u}}));
+        let e = r.wait_reply(id);
+        assert!(e["error"]["message"].as_str().unwrap().starts_with("scope_changed"), "{e}");
+    }
+    // Restored: the old URI is still refused (the binding changed twice); a fresh list reads.
+    r.send(json!({"jsonrpc": "2.0", "method": "notifications/roots/list_changed"}));
+    r.answer(3, json!([r.uri("a")]));
+    std::thread::sleep(Duration::from_millis(100));
+    r.send(json!({"jsonrpc": "2.0", "id": 14, "method": "resources/read", "params": {"uri": uri}}));
+    assert!(r.wait_reply(14)["error"]["message"].as_str().unwrap().starts_with("scope_changed"));
+    r.send(json!({"jsonrpc": "2.0", "id": 15, "method": "resources/list"}));
+    let fresh = r.wait_reply(15)["result"]["resources"].as_array().unwrap().iter().filter_map(|x| x["uri"].as_str().map(String::from)).find(|u| u.starts_with("delphi://project/specs/001-a.md")).unwrap();
+    assert_ne!(fresh, uri);
+    r.send(json!({"jsonrpc": "2.0", "id": 16, "method": "resources/read", "params": {"uri": fresh}}));
+    assert!(r.wait_reply(16)["result"]["contents"][0]["text"].as_str().unwrap().contains("001-a procedure"));
 }

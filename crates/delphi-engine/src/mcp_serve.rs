@@ -1,4 +1,4 @@
-//! `delphi mcp` serves requests concurrently (`specs/104` §4, R3): one thread reads, each `tools/call`, `resources/read` and `prompts/get`
+//! `delphi mcp` serves requests concurrently (`specs/104` §4, R3): one thread reads, each `tools/call`, `resources/list`, `resources/read` and `prompts/get`
 //! runs on a worker (at most [`MAX_WORKERS`] at once), and every reply or notification is written whole, one line at a time, under one
 //! lock. `delphi bundle serve` keeps the sequential loop of `mcp_wire`.
 //!
@@ -38,11 +38,20 @@ pub trait Handler: Send + Sync + 'static {
     fn on_message(&self, _v: &Value) -> bool {
         false
     }
+    /// Work a request needs done before it takes a worker slot, on its own thread (`specs/062` §3.3.2 R-5: the wait for the host's
+    /// roots and the admission never hold one of the [`MAX_WORKERS`]). What it returns is handed to [`Handler::respond_prepared`].
+    fn prepare(&self, _v: &Value, _job: &Job) -> Option<Box<dyn std::any::Any + Send>> {
+        None
+    }
+    /// [`Handler::respond`] with what [`Handler::prepare`] returned.
+    fn respond_prepared(&self, v: Value, job: &Job, _prep: Option<Box<dyn std::any::Any + Send>>) -> Option<Value> {
+        self.respond(v, job)
+    }
 }
 
 /// The methods that run on a worker; everything else is answered on the reading thread, in order.
 fn on_worker(method: &str) -> bool {
-    matches!(method, "tools/call" | "resources/read" | "prompts/get")
+    matches!(method, "tools/call" | "resources/list" | "resources/read" | "prompts/get")
 }
 
 #[derive(Default)]
@@ -260,10 +269,11 @@ pub fn serve<H: Handler, R: BufRead, W: Write + Send + 'static>(handler: Arc<H>,
         *flight.alive.lock().unwrap() += 1;
         let (h, out, gate, flight, abandon, broken) = (handler.clone(), out.clone(), gate.clone(), flight.clone(), abandon.clone(), broken.clone());
         std::thread::spawn(move || {
-            gate.enter(MAX_WORKERS);
             let job = Job { slot: Some(slot.clone()), abandon: Some(abandon), out: Some(out.clone()) };
+            let prep = if job.cancelled() { None } else { h.prepare(&v, &job) };
+            gate.enter(MAX_WORKERS);
             let skip = slot.lock().unwrap().cancelled;
-            let reply = if skip { None } else { h.respond(v, &job) };
+            let reply = if skip { None } else { h.respond_prepared(v, &job, prep) };
             gate.leave();
             {
                 // The reply and the end of the slot are one step: a cancel that comes after it finds nothing to stop.
