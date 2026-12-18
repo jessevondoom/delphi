@@ -257,6 +257,9 @@ pub struct Prepared {
     baseline: Baseline,
     /// The pinned identity of the folder snapshotted, and the files and skips the latest snapshot saw (empty with no baseline).
     id: (u64, u64),
+    /// The folder snapshotted, held open until [`finish`]: while it is open its inode cannot be freed, so a folder removed and
+    /// made again at the same path (which Linux file systems may give the freed inode number) never has the pinned identity.
+    _pin: Option<OwnedFd>,
     seen: Vec<Seen>,
     skipped: Vec<(String, &'static str)>,
     /// The list of saved changes as it stands on disk (every copy verified).
@@ -795,6 +798,7 @@ pub fn prepare(data_dir: &Path, host: &str, root: &Root, limits: Limits) -> Resu
         real: real.clone(),
         baseline,
         id: (0, 0),
+        _pin: None,
         seen: Vec::new(),
         skipped: Vec::new(),
         conflicts: as_conflicts(&saved_base, &good),
@@ -802,7 +806,10 @@ pub fn prepare(data_dir: &Path, host: &str, root: &Root, limits: Limits) -> Resu
         listed,
     };
     match (&prep.baseline, opened) {
-        (Baseline::Verified(_), Some(fd)) => prep.snapshot(&fd, limits, &bad)?,
+        (Baseline::Verified(_), Some(fd)) => {
+            prep.snapshot(&fd, limits, &bad)?;
+            prep._pin = Some(fd);
+        }
         _ => {
             // no baseline: nothing is read from the folder, so a copy that no longer verifies cannot be saved again
             if let Some(b) = bad.first() {

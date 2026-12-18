@@ -451,10 +451,12 @@ fn with_no_verified_baseline_nothing_is_copied_and_no_manifest_is_made_from_the_
 }
 
 /// A manifest of a folder since replaced (the same path, another folder) confers no authority: no baseline, said so, nothing copied.
+/// The old folder is moved aside, not removed: the record's identity is the device and inode (spec 074 §14), and a removed folder's
+/// inode number may be given to the next folder made (Linux file systems do), which no check across runs can tell apart.
 #[test]
 fn a_manifest_of_a_replaced_folder_is_no_baseline() {
     let f = baseline();
-    std::fs::remove_dir_all(&f.real).unwrap();
+    std::fs::rename(&f.real, f.real.with_file_name("delphi.aside")).unwrap();
     std::fs::create_dir(&f.real).unwrap();
     std::fs::write(f.real.join("a"), b"edit").unwrap();
     let prep = f.prepare(L).unwrap();
@@ -622,4 +624,28 @@ fn a_folder_replaced_right_after_the_rename_is_reported_as_published_for_the_old
     assert!(r.note.as_deref().unwrap().contains("was published"), "{:?}", r.note);
     assert!(dm::authority(f.data.path(), "h", &f.real).is_none(), "it grants nothing over the new folder");
     assert!(r.lines().iter().any(|l| l.starts_with("repair:")));
+}
+
+/// CI on Linux (round 6 of #1290): during an update the folder snapshotted is held open, so a host that removes it and makes it
+/// again at the same path never gets its inode number back: the refresh stops before the next step and nothing is published.
+#[test]
+fn a_folder_removed_and_made_again_during_the_update_is_never_the_same_folder() {
+    let f = baseline();
+    let mut prep = f.prepare(L).unwrap();
+    assert!(prep.has_baseline());
+    let pinned = prep.id;
+    for _ in 0..8 {
+        std::fs::remove_dir_all(&f.real).unwrap();
+        std::fs::create_dir_all(f.real.join("d")).unwrap();
+        for (p, b) in [("a", &b"old a"[..]), ("d/b", b"old b"), ("c", b"old c")] {
+            std::fs::write(f.real.join(p), b).unwrap();
+        }
+        let md = std::fs::symlink_metadata(&f.real).unwrap();
+        assert_ne!((md.dev(), md.ino()), pinned, "the pinned folder's inode is still allocated");
+    }
+    assert!(matches!(prep.refresh(L), Err(Stop::Changed(_))));
+    let before = dm::authority(f.data.path(), "h", &f.real);
+    let r = finish(prep, &[("a", sha(b"old a").as_str())], src(), L);
+    assert_eq!(r.outcome, Outcome::NotPublished);
+    assert_eq!(dm::authority(f.data.path(), "h", &f.real), before, "nothing published");
 }
