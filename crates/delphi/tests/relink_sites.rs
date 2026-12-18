@@ -133,7 +133,14 @@ fn ac_9_no_method_route_or_tool_names_relink() {
     let found: Vec<String> = src
         .iter()
         .filter(|(f, _)| !f.starts_with("crates/delphi/"))
-        .flat_map(|(f, lines)| lines.iter().filter(|l| quoted.is_match(l) || l.contains("relink_commit")).map(move |l| format!("{f}: {}", l.trim())))
+        // The one exception is the relink journal's file name (`registry_lock::RELINK_JOURNAL`, `specs/138b` §20.5): the app's one writer
+        // refuses while it exists. It names a file, not a method, and the CLI's relink reads the same constant.
+        .flat_map(|(f, lines)| {
+            lines
+                .iter()
+                .filter(|l| (quoted.is_match(l) && !l.trim_start().starts_with("pub const RELINK_JOURNAL: &str = \"local/relink.journal.json\";")) || l.contains("relink_commit"))
+                .map(move |l| format!("{f}: {}", l.trim()))
+        })
         .collect();
     assert!(found.is_empty(), "{found:#?}");
 }

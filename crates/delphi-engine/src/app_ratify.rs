@@ -22,6 +22,7 @@
 
 use super::{err, EngineService};
 use crate::ratify::{self, Scope};
+use crate::ratify_commit;
 use delphi_core::lock::{access_blocks, hash, ACCESS_KEYS, PINNED_KEYS};
 use delphi_core::proto::{code, RpcError};
 use delphi_core::server::RpcOutcome;
@@ -425,9 +426,14 @@ impl EngineService {
         }
         let (h, w) = (self.engine.ws.home.clone(), self.engine.ws.dir.clone());
         let (kind, target, text, old, base) = (p.kind.clone(), p.target.clone(), p.post_text.clone(), p.old.clone(), p.base.clone());
-        let applied = tokio::task::spawn_blocking(move || apply_change(&h, &w, &kind, &target, &base, &old, &text)).await.map_err(|e| err(-32000, e.to_string()))?;
+        let commit = self.engine.ratify_commit();
+        let applied = tokio::task::spawn_blocking(move || apply_change(&h, &w, &kind, &target, &base, &old, &text, &commit)).await.map_err(|e| err(-32000, e.to_string()))?;
         let (rid, pin) = match applied {
             Ok(x) => x,
+            // §20.5: not a refusal. The daemon settles it and emits `ratify.applied` or `ratify.not_applied` once it has.
+            Err(ratify::RatifyError::Unsupported(m)) if m.starts_with(INDETERMINATE) => {
+                return Ok(json!({"indeterminate": true, "reply": INDETERMINATE, "keys": [p.target], "red": p.red, "message": format!("the change to {} may or may not be in effect; Delphi is settling it", p.target)}));
+            }
             Err(ratify::RatifyError::Stale { .. }) => return Err(refused("ratify_stale", "the file, config.toml or ratified.lock changed as it was applied; nothing was written")),
             Err(ratify::RatifyError::Unsupported(m)) if m.starts_with("ratify_") => return Err(refused_or_invalid(&m)),
             Err(e) => return Err(err(code::INVALID_PARAMS, e.to_string())),
@@ -496,15 +502,27 @@ fn refused_or_invalid(m: &str) -> RpcError {
     }
 }
 
-/// Apply a checked preview through the console's paths, all or nothing: a pinned file by [`ratify::edit_pinned_at`] (the live file, its
-/// ratified copy and its pin under the scope's lock, refused when the live file holds an edit nobody ratified); a setting by writing
-/// `config.toml` and ratifying its blocks by [`ratify::apply`] against the hash of exactly what was previewed, putting the old file back if
-/// that is refused. Returns the proposal's id, as `ratify.applied` names it, and the new pin.
-fn apply_change(home: &std::path::Path, ws: &std::path::Path, kind: &str, target: &str, base: &str, old: &str, text: &str) -> Result<(String, String), ratify::RatifyError> {
-    let scope = match kind {
-        "file" => file_target(target).map_err(ratify::RatifyError::Unsupported)?.0,
-        _ => Scope::Workspace,
-    };
+/// Apply a checked preview, all or nothing. A pinned file goes through the console's path, [`ratify::edit_pinned_at`] (the live file, its
+/// ratified copy and its pin under the scope's lock, refused when the live file holds an edit nobody ratified). A setting goes through the
+/// one writer (`specs/138b` §20.5): the registry locks, then the workspace scope's lock (waiting at most `wait`), the fence and the base
+/// checked again under them, then `config.toml`, its ratified copy and `ratified.lock` committed under a durable journal
+/// ([`ratify_commit::commit`]). Returns the proposal's id, as `ratify.applied` names it, and the new pin.
+#[allow(clippy::too_many_arguments)]
+fn apply_change(home: &std::path::Path, ws: &std::path::Path, kind: &str, target: &str, base: &str, old: &str, text: &str, commit: &Commit) -> Result<(String, String), ratify::RatifyError> {
+    if kind == "setting" {
+        let held = delphi_core::registry_lock::lock_registries_within(ws, commit.wait).map_err(|e| ratify::RatifyError::Unsupported(format!("ratify_busy: {e}")))?;
+        return ratify::with_scope_lock_for_commit(&held, home, ws, || {
+            if let Some(why) = ratify_commit::busy(ws, &commit.settle) {
+                return Err(ratify::RatifyError::Unsupported(format!("ratify_busy: {why}")));
+            }
+            let (now, _) = base_of(home, ws, kind, target).map_err(ratify::RatifyError::Unsupported)?;
+            if now != base {
+                return Err(ratify::RatifyError::Stale { reviewed: base.to_string(), now });
+            }
+            commit_setting(home, ws, target, old, text, commit)
+        })?;
+    }
+    let scope = file_target(target).map_err(ratify::RatifyError::Unsupported)?.0;
     // One step under the scope's lock: the whole base (ratified.lock and the live bytes, the path checks with it) is verified again, then
     // written, and a rollback runs before the lock is let go.
     ratify::with_scope_lock(home, ws, scope, || {
@@ -512,54 +530,60 @@ fn apply_change(home: &std::path::Path, ws: &std::path::Path, kind: &str, target
         if now != base {
             return Err(ratify::RatifyError::Stale { reviewed: base.to_string(), now });
         }
-        write_locked(home, ws, kind, target, old, text)
+        write_file_locked(home, ws, target, old, text)
     })?
 }
 
-/// [`apply_change`]'s write, the scope's lock held.
-fn write_locked(home: &std::path::Path, ws: &std::path::Path, kind: &str, target: &str, old: &str, text: &str) -> Result<(String, String), ratify::RatifyError> {
-    let stale = |now: &str| ratify::RatifyError::Stale { reviewed: old.to_string(), now: hash(now.as_bytes()) };
-    match kind {
-        "file" => {
-            let (scope, logical) = file_target(target).map_err(ratify::RatifyError::Unsupported)?;
-            let path = ratify::edit_path(home, ws, scope, logical);
-            let mut moved = None;
-            let pin = ratify::edit_pinned_locked(home, ws, scope, logical, &path, |cur| {
-                let cur = cur.unwrap_or("");
-                if hash(cur.as_bytes()) == old {
-                    Ok(text.to_string())
-                } else {
-                    moved = Some(cur.to_string());
-                    Err("stale".into())
-                }
-            });
-            let pin = match (pin, moved) {
-                (Err(_), Some(now)) => return Err(stale(&now)),
-                (r, _) => r?,
-            };
-            Ok((format!("{}:{}", if scope == Scope::Operator { "op" } else { "ws" }, logical), pin))
-        }
-        _ => {
-            let cfg = ws.join("config.toml");
-            let before = std::fs::read(&cfg).ok();
-            let now = before.as_deref().map(String::from_utf8_lossy).unwrap_or_default().into_owned();
-            if hash(now.as_bytes()) != old {
-                return Err(stale(&now));
-            }
-            delphi_core::lock::write_atomic(&cfg, text.as_bytes()).map_err(|e| ratify::RatifyError::Io(e.to_string()))?;
-            let id = format!("ws:{}", ratify::CONFIG_KEY);
-            match ratify::apply_locked(home, ws, &id, &hash(access_blocks(text).as_bytes())) {
-                Ok(pin) => Ok((id, pin)),
-                Err(e) => {
-                    let _ = match before {
-                        Some(b) => delphi_core::lock::write_atomic(&cfg, &b),
-                        None => std::fs::remove_file(&cfg),
-                    };
-                    Err(e)
-                }
-            }
-        }
+/// What the one writer needs from the daemon: how long to wait for the writer locks, its settlement state, and the filesystem it writes
+/// through (the real one; the fault shim in tests).
+pub(crate) struct Commit {
+    pub wait: std::time::Duration,
+    pub settle: std::sync::Arc<ratify_commit::Settle>,
+    pub fs: std::sync::Arc<dyn delphi_core::durable::Fs + Send + Sync>,
+}
+
+/// A setting's commit, the writer locks held and the base verified: the three files' "after" named, then committed by the one writer.
+fn commit_setting(home: &std::path::Path, ws: &std::path::Path, target: &str, old: &str, text: &str, commit: &Commit) -> Result<(String, String), ratify::RatifyError> {
+    let cfg = ws.join("config.toml");
+    let now = std::fs::read(&cfg).ok().map(|b| String::from_utf8_lossy(&b).into_owned()).unwrap_or_default();
+    if hash(now.as_bytes()) != old {
+        return Err(ratify::RatifyError::Stale { reviewed: old.to_string(), now: hash(now.as_bytes()) });
     }
+    let (changes, pin) = ratify_commit::setting_changes(home, ws, text)?;
+    let keys = vec![target.to_string()];
+    match ratify_commit::commit(commit.fs.as_ref(), ws, &commit.settle, &keys, &changes) {
+        Ok(()) => Ok((format!("ws:{}", ratify::CONFIG_KEY), pin)),
+        Err(ratify_commit::Failed::Before(m)) => Err(ratify::RatifyError::Io(m)),
+        Err(ratify_commit::Failed::CommitFailed(m)) => Err(ratify::RatifyError::Unsupported(format!("ratify_commit_failed: {m}; nothing was changed"))),
+        Err(ratify_commit::Failed::RollbackFailed(m)) => Err(ratify::RatifyError::Unsupported(format!("ratify_rollback_failed: {m}; app writes are refused until `delphi doctor --fix` settles it"))),
+        Err(ratify_commit::Failed::Indeterminate) => Err(ratify::RatifyError::Unsupported(format!("{INDETERMINATE}: {target}"))),
+    }
+}
+
+/// The word [`commit_setting`] returns for a change that may or may not be in effect; [`AppRpc::ratify_apply_checked`] answers it as a reply,
+/// not a refusal (§20.5).
+const INDETERMINATE: &str = "ratify_indeterminate";
+
+/// [`apply_change`]'s write of a pinned file, the scope's lock held.
+fn write_file_locked(home: &std::path::Path, ws: &std::path::Path, target: &str, old: &str, text: &str) -> Result<(String, String), ratify::RatifyError> {
+    let stale = |now: &str| ratify::RatifyError::Stale { reviewed: old.to_string(), now: hash(now.as_bytes()) };
+    let (scope, logical) = file_target(target).map_err(ratify::RatifyError::Unsupported)?;
+    let path = ratify::edit_path(home, ws, scope, logical);
+    let mut moved = None;
+    let pin = ratify::edit_pinned_locked(home, ws, scope, logical, &path, |cur| {
+        let cur = cur.unwrap_or("");
+        if hash(cur.as_bytes()) == old {
+            Ok(text.to_string())
+        } else {
+            moved = Some(cur.to_string());
+            Err("stale".into())
+        }
+    });
+    let pin = match (pin, moved) {
+        (Err(_), Some(now)) => return Err(stale(&now)),
+        (r, _) => r?,
+    };
+    Ok((format!("{}:{}", if scope == Scope::Operator { "op" } else { "ws" }, logical), pin))
 }
 
 #[cfg(test)]
@@ -852,7 +876,7 @@ mod tests {
         for kind in ["file", "setting"] {
             let target = if kind == "file" { "GOVERNANCE.md" } else { "update.require_signed" };
             let (_, old) = base_of(&home, &ws, kind, target).unwrap();
-            let r = apply_change(&home, &ws, kind, target, "a base that has moved", &hash(old.as_bytes()), "new text\n");
+            let r = apply_change(&home, &ws, kind, target, "a base that has moved", &hash(old.as_bytes()), "new text\n", &f.engine.ratify_commit());
             assert!(matches!(r, Err(ratify::RatifyError::Stale { .. })), "{kind}: {r:?}");
         }
         assert_eq!((std::fs::read_to_string(ws.join("team/GOVERNANCE.md")).unwrap(), std::fs::read_to_string(ws.join("config.toml")).unwrap()), (GOV.to_string(), CFG.to_string()));
@@ -912,5 +936,124 @@ mod tests {
         assert_eq!(reason(&r), "ratify_unknown", "{r:?}");
         act(&svc, "app.ratify_apply", json!({"preview_id": v["preview_id"], "hash": v["hash"]})).await.unwrap();
         assert_eq!(std::fs::read_to_string(f.engine.ws.dir.join("team/GOVERNANCE.md")).unwrap(), "# Charter\n\nRule two.\n");
+    }
+
+    // ---- specs/138b A9 §20.5: the app's `setting` apply through the one writer (AC-45) ----
+
+    use crate::ratify_commit::shim::{fail, Fault, Shim};
+
+    const SETTING: &str = "update.require_signed";
+
+    /// The one writer through `shim`, waiting at most `wait` for the writer locks.
+    fn through(f: &Fx, wait: std::time::Duration, faults: &[Fault]) -> Arc<Shim> {
+        let shim = Arc::new(Shim::with(&f.engine.ws.dir, faults));
+        *f.engine.ratify_io.lock().unwrap() = (wait, shim.clone());
+        shim
+    }
+
+    async fn apply_setting(svc: &Arc<EngineService>, value: &str) -> RpcOutcome {
+        let v = preview(svc, "setting", SETTING, value).await;
+        act(svc, "app.ratify_apply", json!({"preview_id": v["preview_id"], "hash": v["hash"]})).await
+    }
+
+    fn cfg_text(f: &Fx) -> String {
+        std::fs::read_to_string(f.engine.ws.dir.join("config.toml")).unwrap()
+    }
+
+    /// specs/138b AC-45: an app `setting` apply commits through the journal, and leaves the project pins, the markers and every other governed
+    /// file byte-identical.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn spec_138b_ac_45_an_app_setting_apply_commits_through_the_journal_and_leaves_pins_and_markers_alone() {
+        let (f, svc) = fixture(&["ratify"], |_| {});
+        let ws = f.engine.ws.dir.clone();
+        let proj = f.root.join("proj");
+        std::fs::create_dir_all(&proj).unwrap();
+        std::fs::write(proj.join(".delphi-project"), "id = \"p1\"\n").unwrap();
+        std::fs::write(ws.join("local/projects.json"), "{\"projects\":[]}\n").unwrap();
+        let kept = [proj.join(".delphi-project"), ws.join("local/projects.json"), ws.join("team/GOVERNANCE.md"), ws.join("local/ratified/GOVERNANCE.md")];
+        let before: Vec<Vec<u8>> = kept.iter().map(|p| std::fs::read(p).unwrap()).collect();
+        let shim = through(&f, delphi_core::registry_lock::LOCK_WAIT, &[]);
+        let r = apply_setting(&svc, "true").await.unwrap();
+        assert_eq!(r["applied"], "ws:config.toml#access", "{r}");
+        assert!(cfg_text(&f).contains("require_signed = true"));
+        let log = shim.log();
+        let at = |l: &str| log.iter().position(|x| x == l).unwrap_or_else(|| panic!("{l} not in {log:#?}"));
+        assert!(at("rename local/ratify.commit.json.tmp local/ratify.commit.json") < at("rename ~tmp config.toml"), "the journal is visible before any target is written");
+        assert!(at("rename ~tmp config.toml") < at("unlink local/ratify.commit.json"), "and removed after them");
+        assert!(!ws.join(delphi_core::registry_lock::COMMIT_JOURNAL).exists());
+        assert_eq!(kept.iter().map(|p| std::fs::read(p).unwrap()).collect::<Vec<_>>(), before, "pins and markers are byte-identical");
+        let lock = delphi_core::lock::read(&ws.join("local/ratified.lock")).unwrap();
+        assert_eq!(lock.files[ratify::CONFIG_KEY], hash(access_blocks(&cfg_text(&f)).as_bytes()));
+    }
+
+    /// specs/138b AC-45: an app apply waits for a writer holding the registry locks and, when the wait runs out, is refused `ratify_busy`
+    /// with nothing written; once the other writer is done, the same change applies.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn spec_138b_ac_45_an_app_apply_waits_on_the_registry_locks_and_writes_nothing_when_refused() {
+        let (f, svc) = fixture(&["ratify"], |_| {});
+        through(&f, std::time::Duration::from_millis(300), &[]);
+        let held = delphi_core::registry_lock::lock_registries(&f.engine.ws.dir).unwrap();
+        let r = apply_setting(&svc, "true").await;
+        assert_eq!(reason(&r), "ratify_busy", "{r:?}");
+        assert_eq!(cfg_text(&f), CFG);
+        drop(held);
+        apply_setting(&svc, "true").await.unwrap();
+    }
+
+    /// specs/138b AC-45: a relink in flight (its journal on disk) refuses an app apply `ratify_busy`, and the relink's files are kept.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn spec_138b_ac_45_a_relink_in_flight_refuses_the_app_apply() {
+        let (f, svc) = fixture(&["ratify"], |_| {});
+        let journal = f.engine.ws.dir.join(delphi_core::registry_lock::RELINK_JOURNAL);
+        std::fs::write(&journal, "{}").unwrap();
+        let r = apply_setting(&svc, "true").await;
+        assert_eq!(reason(&r), "ratify_busy", "{r:?}");
+        assert_eq!(cfg_text(&f), CFG);
+        assert_eq!(std::fs::read(&journal).unwrap(), b"{}");
+    }
+
+    /// One daemon retry, due now: the tick starts it, it runs to its end, and the next tick emits what it settled.
+    async fn retry(f: &Fx, svc: &Arc<EngineService>) {
+        use std::sync::atomic::Ordering::SeqCst;
+        f.engine.ratify_settle.tried.store(0, SeqCst);
+        svc.ratify_tick().await;
+        for _ in 0..500 {
+            if !f.engine.ratify_settle.running.load(SeqCst) {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+        assert!(!f.engine.ratify_settle.running.load(SeqCst), "the retry ended");
+        svc.emit_ratify_outcomes().await;
+    }
+
+    /// specs/138b AC-45: a failed republication answers `ratify_indeterminate` (not a refusal), the next apply is refused `ratify_busy`, and
+    /// with the shim healed the daemon's retry emits exactly one `ratify.resolved` with what the files show, and the fence lifts.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn spec_138b_ac_45_an_indeterminate_app_apply_is_fenced_and_settled_once_by_the_daemon() {
+        let (f, svc) = fixture(&["ratify"], |_| {});
+        let faults = [Fault { op: "fsyncdir", path: "local".into(), nth: 2, times: usize::MAX, kill: false }, Fault { nth: 1, ..fail("create", "local/ratify.commit.json.tmp") }];
+        let shim = through(&f, delphi_core::registry_lock::LOCK_WAIT, &faults);
+        let r = apply_setting(&svc, "true").await.expect("indeterminate is a reply, not a refusal");
+        assert!(r["indeterminate"] == true && r["reply"] == "ratify_indeterminate" && r["keys"] == json!([SETTING]), "{r}");
+        assert!(r["message"].as_str().unwrap().contains("may or may not be in effect"), "{r}");
+        assert!(events_of(&f, "ratify.applied").is_empty());
+        let again = apply_setting(&svc, "false").await;
+        assert_eq!(reason(&again), "ratify_busy", "{again:?}");
+        retry(&f, &svc).await;
+        assert!(events_of(&f, "ratify.resolved").is_empty(), "still failing: nothing settles");
+        shim.heal();
+        retry(&f, &svc).await;
+        let resolved = events_of(&f, "ratify.resolved");
+        assert_eq!(resolved.len(), 1, "{resolved:?}");
+        assert_eq!(resolved[0].payload["outcome"], "applied");
+        assert_eq!(resolved[0].payload["keys"], json!([SETTING]));
+        let loaded = f.engine.cfg_from.lock().unwrap().clone();
+        assert_eq!(loaded, crate::boot::LoadedFrom::read(&f.engine.ws.dir), "settling to applied reloads the daemon's configuration");
+        assert!(loaded.blocks.contains("require_signed = true"), "{}", loaded.blocks);
+        assert!(svc.notices_json().iter().any(|n| n.contains(SETTING)), "the outcome's notice is shown: {:?}", svc.notices_json());
+        retry(&f, &svc).await;
+        assert_eq!(events_of(&f, "ratify.resolved").len(), 1, "exactly once");
+        apply_setting(&svc, "false").await.expect("the fence lifted");
     }
 }

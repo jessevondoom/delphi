@@ -147,8 +147,12 @@ pub struct Steps<'a> {
     /// Step 7: `config.toml` (the path) gets these bytes.
     pub write: &'a dyn Fn(&Path, &str) -> Result<(), String>,
     /// Step 8: the ratification of `config.toml#access` at this pin, never a fresh hash.
-    pub apply: &'a dyn Fn(&Path, &Path, &str) -> Result<String, String>,
+    /// The registry locks the flow holds are passed in: the ratification takes ratify's guard under them (`specs/154` §4.2).
+    pub apply: &'a ApplyHeld<'a>,
 }
+
+/// Step 8's signature: the held registry locks, the home, the workspace folder and the pin.
+pub type ApplyHeld<'a> = dyn Fn(&delphi_core::registry_lock::RegistryLock, &Path, &Path, &str) -> Result<String, String> + 'a;
 
 /// Step 7 as it runs: the workspace folder made if it is missing, the bytes in a `0600` temp file there, `fsync`, `rename`
 /// (`registry_lock::write_config`, which refuses a symbolic link).
@@ -159,10 +163,11 @@ pub fn write_step(path: &Path, text: &str) -> Result<(), String> {
     delphi_core::registry_lock::write_config(path, text)
 }
 
-/// Step 8 as it runs: `ratify::apply` of `config.toml#access` at `pin`. It takes ratify's own guard; the caller holds the config lock.
-pub fn apply_step(home: &Path, ws_dir: &Path, pin: &str) -> Result<String, String> {
+/// Step 8 as it runs: `ratify::apply_held` of `config.toml#access` at `pin`. It takes ratify's own guard under the registry locks the
+/// caller holds, and is refused while the app's commit journal is pending (`specs/138b` §20.5).
+pub fn apply_step(held: &delphi_core::registry_lock::RegistryLock, home: &Path, ws_dir: &Path, pin: &str) -> Result<String, String> {
     use delphi_engine::ratify;
-    ratify::apply(home, ws_dir, &format!("ws:{}", ratify::CONFIG_KEY), pin).map_err(|e| e.to_string())
+    ratify::apply_held(held, home, ws_dir, &format!("ws:{}", ratify::CONFIG_KEY), pin).map_err(|e| e.to_string())
 }
 
 /// The real steps 7 and 8.
@@ -423,7 +428,7 @@ fn at_terminal(t: &Target, ui: &mut dyn Ui, env: &dyn Env, resolve: &dyn Fn(&str
         changed(ui);
         return Ok(out);
     }
-    let _config_lock = delphi_core::registry_lock::lock_registries(&o.ws_dir).map_err(|e| anyhow!("{e}; nothing was stored or written"))?;
+    let config_lock = delphi_core::registry_lock::lock_registries(&o.ws_dir).map_err(|e| anyhow!("{e}; nothing was stored or written"))?;
     let now = read_config(&cfg_path)?;
     let again = ratify::config_state(&o.home, &o.ws_dir, now.as_deref()).map_err(unreadable)?;
     if now != before || again.pin != state.pin || again.pending.is_some() {
@@ -454,7 +459,7 @@ fn at_terminal(t: &Target, ui: &mut dyn Ui, env: &dyn Env, resolve: &dyn Fn(&str
     }
 
     // 7 and 8. The bytes of step 3, then the ratification at the pin of step 3.
-    let done = (steps.write)(&cfg_path, &after).map_err(|e| format!("writing config.toml failed: {e}")).and_then(|()| (steps.apply)(&o.home, &o.ws_dir, &pin).map_err(|e| format!("ratifying the change failed: {e}")));
+    let done = (steps.write)(&cfg_path, &after).map_err(|e| format!("writing config.toml failed: {e}")).and_then(|()| (steps.apply)(&config_lock, &o.home, &o.ws_dir, &pin).map_err(|e| format!("ratifying the change failed: {e}")));
     if let Err(first) = done {
         // Still under the lock: config.toml back to the bytes of step 3, the fresh account's entry deleted.
         let config = match &before {
@@ -1662,7 +1667,7 @@ mod tests {
             write_step(p, t)?;
             Err("the disk is full".into())
         };
-        let apply_fails = |_: &Path, _: &Path, _: &str| -> Result<String, String> { Err("the lock could not be written".into()) };
+        let apply_fails = |_: &delphi_core::registry_lock::RegistryLock, _: &Path, _: &Path, _: &str| -> Result<String, String> { Err("the lock could not be written".into()) };
         let cases: [(&str, Steps); 2] = [("step 7", Steps { write: &writes_then_fails, apply: &apply_step }), ("step 8", Steps { write: &write_step, apply: &apply_fails })];
         for (step, steps) in cases {
             for config in [Some(with_old()), None] {
@@ -1730,9 +1735,9 @@ mod tests {
     fn spec_154_ac_s1c_the_applier_gets_the_pin_of_step_3() {
         let (_d, o) = ratified(Some(CLAUDE_ONLY));
         let got = RefCell::new(None);
-        let records = |h: &Path, w: &Path, pin: &str| {
+        let records = |l: &delphi_core::registry_lock::RegistryLock, h: &Path, w: &Path, pin: &str| {
             *got.borrow_mut() = Some(pin.to_string());
-            apply_step(h, w, pin)
+            apply_step(l, h, w, pin)
         };
         let log = Log::default();
         let env = Recorder { log: log.clone(), ..Default::default() };

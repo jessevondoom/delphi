@@ -188,7 +188,7 @@ pub(crate) fn read_small(path: &Path, max: u64) -> Result<Option<Vec<u8>>> {
 
 /// The journal of a relink that has not finished (`specs/058` §23.2 R6).
 pub(crate) fn journal_path(ws_dir: &Path) -> PathBuf {
-    ws_dir.join("local/relink.journal.json")
+    ws_dir.join(delphi_core::registry_lock::RELINK_JOURNAL)
 }
 
 /// The id a pending relink journal names, or `None` when there is none. An entry that is not a readable journal still counts.

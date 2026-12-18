@@ -3817,8 +3817,73 @@ impl EngineService {
                 let _ = svc.eval_tick().await;
                 svc.consolidate_tick().await;
                 svc.notices_tick().await;
+                svc.ratify_tick().await;
             }
         });
+    }
+
+    /// `specs/138b` §20.5: settle an app commit left unsettled. Every 5 s, while a phase is held or a keep record is on disk, the one
+    /// writer's retry runs under the writer locks on a blocking thread; every tick, the outcomes it settled are emitted once each, with
+    /// their notices.
+    async fn ratify_tick(self: &Arc<Self>) {
+        use std::sync::atomic::Ordering::SeqCst;
+        let settle = self.engine.ratify_settle.clone();
+        let now = (self.engine.clock_unix)();
+        if now - settle.tried.load(SeqCst) >= 5 && settle.wants_retry(&self.engine.ws.dir) && !settle.running.swap(true, SeqCst) {
+            settle.tried.store(now, SeqCst);
+            let (home, ws, s) = (self.engine.ws.home.clone(), self.engine.ws.dir.clone(), settle.clone());
+            let fs = self.engine.ratify_io.lock().unwrap().1.clone();
+            // Not awaited: the writer locks may be held for up to `LOCK_WAIT` by another writer, and no other tick waits on that. What it
+            // settles is emitted by a later tick.
+            tokio::task::spawn_blocking(move || {
+                // Cleared on the way out, panicked or not, so a retry is never left marked running.
+                struct Done(Arc<crate::ratify_commit::Settle>);
+                impl Drop for Done {
+                    fn drop(&mut self) {
+                        self.0.running.store(false, std::sync::atomic::Ordering::SeqCst);
+                    }
+                }
+                let _done = Done(s.clone());
+                let _ = crate::ratify_commit::with_writer_locks(&home, &ws, || crate::ratify_commit::settle_once(fs.as_ref(), &ws, &s));
+            });
+        }
+        self.emit_ratify_outcomes().await;
+    }
+
+    /// Emit what the one writer settled (`ratify.resolved`, `ratify.recovered`), once each, and show each one's notice.
+    pub(crate) async fn emit_ratify_outcomes(&self) {
+        let outcomes = self.engine.ratify_settle.take_outcomes();
+        if outcomes.is_empty() {
+            return;
+        }
+        let Ok(m) = self.mission_at(None, None).await else {
+            // Not lost: put back for the next tick.
+            for o in outcomes {
+                self.engine.ratify_settle.requeue(o);
+            }
+            return;
+        };
+        let mut shown = Vec::new();
+        for o in outcomes {
+            let ev = EventEnvelope::new(&m.id, o.event, json!({"outcome": o.outcome, "keys": o.keys}));
+            if m.append(ev).await.is_err() {
+                self.engine.ratify_settle.requeue(o);
+                continue;
+            }
+            shown.push(o.notice);
+        }
+        if shown.is_empty() {
+            return;
+        }
+        // A settled change may have put the after bytes in effect (an indeterminate apply did not reload): reload, as an applied
+        // change does. Reloading after a rollback reads the bytes already loaded, so it is harmless.
+        match crate::boot::reload(&self.engine) {
+            Ok(r) => self.set_notices(r.notices.into_iter().chain(r.restart).chain(shown).collect()),
+            Err(e) => {
+                shown.push(format!("Delphi could not reload its configuration after settling a change: {}", e.chars().take(200).collect::<String>()));
+                self.notices.lock().unwrap().extend(shown);
+            }
+        }
     }
 
     /// `specs/149` §4.6: refresh the quota cache. At most once per `MAX_AGE_SECS` a carrier is due, only for carriers with an allowed
@@ -4276,7 +4341,7 @@ impl EngineService {
     }
 
     /// The console's notices: the daemon's own, then today's background failures, one line a cause with its count.
-    fn notices_json(&self) -> Vec<String> {
+    pub(crate) fn notices_json(&self) -> Vec<String> {
         let mut out = self.notices.lock().unwrap().clone();
         out.extend(crate::daemon_notice::lines(&self.engine.ws.dir, (self.engine.clock_unix)()));
         out

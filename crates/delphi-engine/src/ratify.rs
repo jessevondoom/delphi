@@ -362,11 +362,71 @@ pub fn apply(home: &Path, ws_dir: &Path, id: &str, expected_blake3: &str) -> Res
     with_scope_lock(home, ws_dir, p.scope, || apply_locked(home, ws_dir, id, expected_blake3))?
 }
 
+/// [`apply`] for a caller that already holds the workspace's registry locks (`delphi bridge setup`, which holds them from its re-check to
+/// its write): the scope's lock is taken under them, and the app's commit journal is honoured as in [`with_scope_lock`].
+pub fn apply_held(held: &delphi_core::registry_lock::RegistryLock, home: &Path, ws_dir: &Path, id: &str, expected_blake3: &str) -> Result<String, RatifyError> {
+    let p = find(home, ws_dir, id)?;
+    with_scope_lock_held(held, home, ws_dir, p.scope, || apply_locked(home, ws_dir, id, expected_blake3))?
+}
+
 /// Run `f` holding the scope's ratification lock: the lock [`apply`] and [`edit_pinned_at`] take, so a caller may check and write several
 /// things as one step with the `_locked` forms (`specs/138b` §19.9 item 1).
+///
+/// For the workspace scope, whose `ratified.lock` and ratified copy the app's one writer changes together with `config.toml`
+/// (`specs/138b` §20.5), the registry locks are taken first, then the scope's lock (`specs/154` §4.2), and `f` is refused `ratify_busy`
+/// while the app's commit journal or keep record is pending. A caller that already holds the registry locks uses
+/// [`with_scope_lock_held`]: taking them again from the same process would wait on itself.
 pub fn with_scope_lock<T>(home: &Path, ws_dir: &Path, scope: Scope, f: impl FnOnce() -> T) -> Result<T, RatifyError> {
-    lock::with_lock(&layout(home, ws_dir, scope).lock_guard, f).map_err(io)
+    match scope {
+        Scope::Operator => lock::with_lock(&layout(home, ws_dir, scope).lock_guard, f).map_err(io),
+        Scope::Workspace => {
+            let held = delphi_core::registry_lock::lock_registries(ws_dir).map_err(RatifyError::Io)?;
+            with_scope_lock_held(&held, home, ws_dir, scope, f)
+        }
+    }
 }
+
+/// [`with_scope_lock`] for a caller holding the registry locks: the scope's lock, then the journal check.
+pub fn with_scope_lock_held<T>(_held: &delphi_core::registry_lock::RegistryLock, home: &Path, ws_dir: &Path, scope: Scope, f: impl FnOnce() -> T) -> Result<T, RatifyError> {
+    lock::with_lock(&layout(home, ws_dir, scope).lock_guard, || match delphi_core::registry_lock::commit_pending(ws_dir).filter(|_| scope == Scope::Workspace) {
+        Some(why) => Err(RatifyError::Unsupported(format!("ratify_busy: {why}"))),
+        None => Ok(f()),
+    })
+    .map_err(io)?
+}
+
+/// The scope's lock alone, for the app's one writer and its settlement (`crate::ratify_commit`), which hold the registry locks and are the
+/// only code that may act while the commit journal is pending.
+pub(crate) fn with_scope_lock_for_commit<T>(_held: &delphi_core::registry_lock::RegistryLock, home: &Path, ws_dir: &Path, f: impl FnOnce() -> T) -> Result<T, RatifyError> {
+    lock::with_lock(&layout(home, ws_dir, Scope::Workspace).lock_guard, f).map_err(io)
+}
+
+/// What [`plan_config_access`] returns: the ratified copy's bytes after, `ratified.lock`'s bytes after, and the pin.
+pub type ConfigAccessPlan = (Option<Vec<u8>>, Option<Vec<u8>>, String);
+
+/// What ratifying `config.toml#access` at `new_config`'s blocks writes (`specs/138b` §20.5 step 2), named before anything is written so the
+/// commit journal can hold each file's "after": the ratified copy's bytes and `ratified.lock`'s, or `None` for a file that stays as it is
+/// (a change outside the ratified blocks never advances the pin). Returns those and the pin. The caller holds the scope's lock.
+pub fn plan_config_access(home: &Path, ws_dir: &Path, new_config: &str) -> Result<ConfigAccessPlan, RatifyError> {
+    let l = layout(home, ws_dir, Scope::Workspace);
+    let mut lockfile: LockFile = lock::read(&l.lock).map_err(RatifyError::Io)?;
+    let blocks = access_blocks(new_config);
+    let h = hash(blocks.as_bytes());
+    let copy = fs::read(l.ratified.join(CONFIG_COPY)).ok();
+    let copy_after = (copy.as_deref() != Some(blocks.as_bytes())).then(|| blocks.clone().into_bytes());
+    let lock_after = if lockfile.files.get(CONFIG_KEY) == Some(&h) {
+        None
+    } else {
+        lockfile.files.insert(CONFIG_KEY.into(), h.clone());
+        Some(lock::serialize(&lockfile))
+    };
+    Ok((copy_after, lock_after, h))
+}
+
+/// The ratified copy of `config.toml#access` and the workspace's `ratified.lock`, relative to the workspace: the files besides `config.toml`
+/// that the app's one writer changes.
+pub const CONFIG_COPY_REL: &str = "local/ratified/config.access.toml";
+pub const LOCK_REL: &str = "local/ratified.lock";
 
 /// [`apply`] for a caller that already holds the scope's lock ([`with_scope_lock`]).
 pub fn apply_locked(home: &Path, ws_dir: &Path, id: &str, expected_blake3: &str) -> Result<String, RatifyError> {
@@ -606,12 +666,13 @@ pub fn reject_locked(home: &Path, ws_dir: &Path, id: &str, expected_blake3: &str
 /// Refused when the name is taken in either copy, or when the ratified copy no longer matches its pin (something is
 /// wrong with the workspace and a person should look before more is added to it).
 pub fn add_connector(ws_dir: &Path, name: &str, entry: &toml::value::Table) -> Result<(), String> {
-    let (lock_path, ratified, guard) = (ws_dir.join("local/ratified.lock"), ws_dir.join("local/ratified").join(CONFIG_COPY), ws_dir.join("locks/ratify.lock"));
+    let (lock_path, ratified) = (ws_dir.join(LOCK_REL), ws_dir.join(CONFIG_COPY_REL));
     // The registry locks first, then ratify's own guard: every caller takes them in that order (`specs/154` §4.2), so this cannot
     // deadlock with `delphi bridge setup`, which holds the config lock through its ratification. They are held from the read of the
     // live file to its write, so this cannot undo a relink's change to the project list (`specs/058` §23.2 R6).
-    let _registries = delphi_core::registry_lock::lock_registries(ws_dir)?;
-    lock::with_lock(&guard, || -> Result<(), String> {
+    // While the app's commit journal is pending, nothing is read or written: `with_scope_lock_held` refuses `ratify_busy`.
+    let registries = delphi_core::registry_lock::lock_registries(ws_dir)?;
+    with_scope_lock_held(&registries, ws_dir, ws_dir, Scope::Workspace, || -> Result<(), String> {
         let mut lockfile = lock::read(&lock_path)?;
         let old = read_text(&ratified);
         if lockfile.files.get(CONFIG_KEY).map(String::as_str) != Some(hash(old.as_bytes()).as_str()) {

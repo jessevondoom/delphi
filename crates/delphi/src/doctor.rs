@@ -78,6 +78,10 @@ pub fn run(home: &Path, ws: &Workspace, opts: &Options) -> Report {
     // 3. Taint audit: protected files match ratified.lock (drift = pending proposal), ratified
     //    copies are intact, overrides are narrow-only, and the active theme is ratified.
     check_ratified(ws, home, &tree, &mut r);
+    // `specs/138b` §20.5: a commit journal of the app's one writer that only a person can settle, or a keep still finishing.
+    if let Some((location, message)) = delphi_engine::ratify_commit::doctor_problem(&ws.dir) {
+        r.fail("3 taint-audit", location, message);
+    }
     check_overrides(ws, home, &mut r);
     check_zone_layout(ws, home, &mut r);
 

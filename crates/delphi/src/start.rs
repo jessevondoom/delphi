@@ -61,6 +61,9 @@ pub enum Remedy {
     /// Only a Claude subscription, so research and topic pages keep nothing: the bridge's token (`specs/154` §4.3). Asked with
     /// default no, and only when the shared gate allows asking.
     BridgeClaude,
+    /// An app change to `config.toml` left a commit journal whose files match neither side, or a keep record (`specs/138b` §20.5,
+    /// OD-A9-12): show each file's state and ask whether to keep the current files (the default) or restore "before".
+    RatifyJournal,
 }
 
 /// `specs/154` §4.2-§4.3: the bridge's offer, one line and the question, the same as `delphi setup` asks it.
@@ -74,6 +77,7 @@ impl Remedy {
             Remedy::Probe => "Test each model connection now (one tiny call per endpoint)?",
             Remedy::RatifyConfig => "The model access settings changed since you last ratified them. Review the change now?",
             Remedy::BridgeClaude => BRIDGE_QUESTION,
+            Remedy::RatifyJournal => "An app change to config.toml was interrupted and another write followed it. Settle it now?",
         }
     }
 
@@ -103,6 +107,8 @@ pub fn remedies(r: &Report) -> Vec<Remedy> {
             add(Remedy::ClaudeLogin);
         } else if f.check == "7 model-access" && (m.contains("probe") || m.contains("last probe")) {
             add(Remedy::Probe);
+        } else if f.check == "3 taint-audit" && (f.location == delphi_core::registry_lock::COMMIT_JOURNAL || f.location == delphi_core::registry_lock::KEEP_RECORD) {
+            add(Remedy::RatifyJournal);
         } else if f.check == "3 taint-audit" && f.location == "config.toml" && m.contains("differ from the ratified version") {
             add(Remedy::RatifyConfig);
         }
@@ -200,9 +206,80 @@ fn apply_asking(ui: &mut dyn Ui, env: &dyn setup::Env, flags: &[&str], home: &Pa
             Remedy::BridgeClaude => {
                 crate::subscription_only::run_bridge_claude(ui, env, home, &ws.dir);
             }
+            Remedy::RatifyJournal => ratify_journal(ui, &delphi_core::durable::Real, home, &ws.dir),
         }
     }
     (ran, declined)
+}
+
+/// The `RatifyJournal` remedy (`specs/138b` §20.5): each target's state shown, one choice asked, then settled under the writer locks
+/// against exactly what was shown. Asked again, with the new states, when they changed in between; never restores on "keep".
+pub(crate) fn ratify_journal(ui: &mut dyn Ui, fs: &dyn delphi_core::durable::Fs, home: &Path, ws_dir: &Path) {
+    use delphi_engine::ratify_commit::{self as rc, Choice, Resolved};
+    let settle = rc::Settle::default();
+    // First what recovery settles alone, as a start does: leftover temporary files, a keep already chosen, a journal whose files are each
+    // "before" or "after". Only a journal whose files match neither side is left for the operator's choice.
+    match rc::with_writer_locks(home, ws_dir, || rc::recover_at_start(fs, ws_dir, &settle)) {
+        Ok(Ok(())) => {}
+        Ok(Err(e)) | Err(e) => return ui.say(&format!("  nothing was changed: {e}")),
+    }
+    if settle.phase().is_some() {
+        return finish_final_unlink(ui, fs, home, ws_dir, &settle);
+    }
+    for _ in 0..5 {
+        let shown = match rc::inspect(ws_dir) {
+            Ok(Some(s)) => s,
+            Ok(None) if std::fs::symlink_metadata(ws_dir.join(delphi_core::registry_lock::KEEP_RECORD)).is_ok() => {
+                // A keep already chosen: the daemon finishes it; here, the same retry once, so a stopped daemon does not leave it.
+                let _ = rc::with_writer_locks(home, ws_dir, || rc::settle_once(fs, ws_dir, &settle));
+                finish_final_unlink(ui, fs, home, ws_dir, &settle);
+                return;
+            }
+            Ok(None) => return ui.say("  already settled; nothing was changed."),
+            Err(e) => return ui.say(&format!("  the journal cannot be read ({e}); it is kept, and app writes stay refused until it is moved aside by hand.")),
+        };
+        ui.say(&format!("  An app change to {} was interrupted. Each file now:", shown.keys.join(", ")));
+        for (path, state) in &shown.targets {
+            ui.say(&format!("    {path}: {}", state.name()));
+        }
+        let choice = if ui.yes_no("Keep the current files and discard the journal? (No restores \"before\" from the journal.)", true) { Choice::Keep } else { Choice::Restore };
+        let done = match rc::with_writer_locks(home, ws_dir, || rc::resolve(fs, ws_dir, &settle, &shown.digest, choice)) {
+            Ok(Ok(r)) => r,
+            Ok(Err(e)) | Err(e) => return ui.say(&format!("  nothing was changed: {e}")),
+        };
+        match done {
+            Resolved::AlreadySettled => return ui.say("  already settled; nothing was changed."),
+            Resolved::Changed(_) => {
+                ui.say("  The files changed since they were shown; here they are again.");
+                continue;
+            }
+            Resolved::Kept => return ui.say("  Kept the current files; the journal is discarded."),
+            Resolved::KeptFinishing => {
+                ui.say("  kept; Delphi is finishing it.");
+                return finish_final_unlink(ui, fs, home, ws_dir, &settle);
+            }
+            Resolved::NotDurable => return ui.say("  not yet durable; nothing was changed. Run `delphi doctor --fix` again."),
+            Resolved::Restored => return ui.say("  Restored \"before\"; the journal is discarded."),
+            Resolved::RestoredUnsynced => return ui.say("  Restored \"before\"; Delphi is finishing the journal's removal."),
+            Resolved::RestoreFailed(e) => return ui.say(&format!("  the restore failed ({e}); the journal is kept. Run `delphi doctor --fix` again.")),
+        }
+    }
+    ui.say("  The files kept changing; nothing was changed. Run `delphi doctor --fix` again.");
+}
+
+/// `keep_current_final_unlink` (§20.5) is held in memory only, and no daemon sees this process's memory: the remedy retries the fsync of
+/// `local/` itself, a few times, before it exits.
+fn finish_final_unlink(ui: &mut dyn Ui, fs: &dyn delphi_core::durable::Fs, home: &Path, ws_dir: &Path, settle: &delphi_engine::ratify_commit::Settle) {
+    for _ in 0..3 {
+        if settle.phase().is_none() {
+            return;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(200));
+        let _ = delphi_engine::ratify_commit::with_writer_locks(home, ws_dir, || delphi_engine::ratify_commit::settle_once(fs, ws_dir, settle));
+    }
+    if settle.phase().is_some() {
+        ui.say("  The removal is not yet durable: the files are kept; run `delphi doctor --fix` again to finish it.");
+    }
 }
 
 /// Drifted files are never ratified in bulk: each is reviewed with its diff in the console.
@@ -794,5 +871,45 @@ mod tests {
         assert!(remedies(&r).is_empty());
         assert!(drift_hint(&r).unwrap().contains("/ratify"));
         assert!(drift_hint(&Report::default()).is_none());
+    }
+
+    /// A journal of the app's one writer whose file matches neither side: `config.toml` was `old` before, the app meant `new`, and a CLI
+    /// write left `now`.
+    fn kept_journal(old: &str, new: &str, now: &str) -> (tempfile::TempDir, PathBuf, PathBuf) {
+        let t = tempfile::tempdir().unwrap();
+        let home = t.path().to_path_buf();
+        let ws = home.join("workspaces/w");
+        std::fs::create_dir_all(ws.join("local")).unwrap();
+        std::fs::write(ws.join("config.toml"), now).unwrap();
+        let hex: String = old.bytes().map(|b| format!("{b:02x}")).collect();
+        let j = serde_json::json!({"version": 1, "id": "0123456789abcdef", "keys": ["update.require_signed"], "files": [{"path": "config.toml", "before": hex, "after": blake3::hash(new.as_bytes()).to_hex().to_string()}]});
+        std::fs::write(ws.join(delphi_core::registry_lock::COMMIT_JOURNAL), serde_json::to_vec(&j).unwrap()).unwrap();
+        (t, home, ws)
+    }
+
+    /// specs/138b AC-45: `delphi doctor` lists a kept journal, `--fix` offers `RatifyJournal`, and its default keeps the CLI's bytes and
+    /// discards the journal; restoring is the other choice and puts "before" back.
+    #[test]
+    fn spec_138b_ac_45_ratify_journal_is_listed_and_its_default_keeps_the_cli_bytes() {
+        let (old, new, cli) = ("[update]\nrequire_signed = false\n", "[update]\nrequire_signed = true\n", "[update]\nrequire_signed = false\n# cli\n");
+        let (_t, home, ws) = kept_journal(old, new, cli);
+        let (location, message) = delphi_engine::ratify_commit::doctor_problem(&ws).expect("a doctor problem");
+        assert!(message.contains("config.toml: other"), "{message}");
+        let mut r = Report::default();
+        r.fail("3 taint-audit", location, message);
+        assert_eq!(remedies(&r), vec![Remedy::RatifyJournal]);
+        assert!(Remedy::RatifyJournal.default_yes());
+        let mut ui = Answers::default();
+        ratify_journal(&mut ui, &delphi_core::durable::Real, &home, &ws);
+        assert!(ui.asked.iter().any(|(q, d)| q.starts_with("Keep the current files") && *d), "{:?}", ui.asked);
+        assert!(ui.said.iter().any(|l| l.contains("config.toml: other")), "{:?}", ui.said);
+        assert_eq!(std::fs::read_to_string(ws.join("config.toml")).unwrap(), cli, "keep never restores");
+        assert!(!ws.join(delphi_core::registry_lock::COMMIT_JOURNAL).exists() && delphi_engine::ratify_commit::doctor_problem(&ws).is_none());
+        // The other choice restores "before".
+        let (_t, home, ws) = kept_journal(old, new, cli);
+        let mut ui = Answers { yes: vec![("Keep the current files", false)], ..Default::default() };
+        ratify_journal(&mut ui, &delphi_core::durable::Real, &home, &ws);
+        assert_eq!(std::fs::read_to_string(ws.join("config.toml")).unwrap(), old, "{:?}", ui.said);
+        assert!(!ws.join(delphi_core::registry_lock::COMMIT_JOURNAL).exists());
     }
 }

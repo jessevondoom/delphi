@@ -7,9 +7,8 @@
 //! its prompts: it takes them right before writing, re-reads the file and merges its own change into the fresh text
 //! ([`update_config`]).
 
-use std::io::Write;
 use std::os::fd::AsRawFd;
-use std::os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt};
+use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
@@ -42,7 +41,7 @@ pub fn home_lock_path(ws_dir: &Path) -> PathBuf {
     }
 }
 
-fn flock_file(path: &Path) -> Result<std::fs::File, String> {
+fn flock_file(path: &Path, wait: Duration) -> Result<std::fs::File, String> {
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir).map_err(|e| format!("creating {}: {e}", dir.display()))?;
     }
@@ -65,8 +64,8 @@ fn flock_file(path: &Path) -> Result<std::fs::File, String> {
         if e.raw_os_error() != Some(libc::EWOULDBLOCK) {
             return Err(format!("locking {}: {e}", path.display()));
         }
-        if start.elapsed() > LOCK_WAIT {
-            return Err(format!("another Delphi command has held {} for {}s; try again when it has finished", path.display(), LOCK_WAIT.as_secs()));
+        if start.elapsed() > wait {
+            return Err(format!("another Delphi command has held {} for {}s; try again when it has finished", path.display(), wait.as_secs()));
         }
         std::thread::sleep(Duration::from_millis(25));
     }
@@ -74,8 +73,13 @@ fn flock_file(path: &Path) -> Result<std::fs::File, String> {
 
 /// Take the home-level lock, then the workspace's. A process takes them once per write: never call this while holding them.
 pub fn lock_registries(ws_dir: &Path) -> Result<RegistryLock, String> {
-    let home = flock_file(&home_lock_path(ws_dir))?;
-    let ws = flock_file(&ws_dir.join("local/projects.lock"))?;
+    lock_registries_within(ws_dir, LOCK_WAIT)
+}
+
+/// [`lock_registries`], giving up after `wait` for each lock instead of [`LOCK_WAIT`] (tests of a held lock).
+pub fn lock_registries_within(ws_dir: &Path, wait: Duration) -> Result<RegistryLock, String> {
+    let home = flock_file(&home_lock_path(ws_dir), wait)?;
+    let ws = flock_file(&ws_dir.join("local/projects.lock"), wait)?;
     Ok(RegistryLock { _home: home, _ws: ws })
 }
 
@@ -94,34 +98,62 @@ fn symlink_refusal(path: &Path) -> String {
     format!("{} is a symbolic link; Delphi does not write its configuration through a link. Replace the link with the file itself, then run this again", path.display())
 }
 
-/// Replace `config.toml` by atomic rename, keeping its mode; refused when it is a symbolic link. The caller holds the locks.
+/// The app's commit journal (`specs/138b` §20.5): while an entry is at this name, a change to `config.toml` and the ratified copy is
+/// in flight or was interrupted, and every other writer refuses, as every writer does for `relink.journal.json`.
+pub const COMMIT_JOURNAL: &str = "local/ratify.commit.json";
+
+/// The operator's durable choice to keep the current files over a kept commit journal (`RatifyJournal`, OD-A9-12). While it exists the
+/// daemon is finishing that choice, and every other writer refuses.
+pub const KEEP_RECORD: &str = "local/ratify.keep.json";
+
+/// A relink in flight (`specs/058` §23.2 R6): while an entry is at this name, the app's one writer refuses `ratify_busy`.
+pub const RELINK_JOURNAL: &str = "local/relink.journal.json";
+
+/// Why a writer of `config.toml` or of the ratified copy must not write now: an entry at [`COMMIT_JOURNAL`] or [`KEEP_RECORD`]. Any entry
+/// counts, a link or a directory too, and an error reading the name counts as one (fail closed).
+pub fn commit_pending(ws_dir: &Path) -> Option<String> {
+    for (name, what) in [(COMMIT_JOURNAL, "an app change to config.toml did not finish"), (KEEP_RECORD, "a `delphi doctor --fix` choice over an unfinished app change is being finished")] {
+        let p = ws_dir.join(name);
+        match std::fs::symlink_metadata(&p) {
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            _ => return Some(format!("{what} ({}); Delphi settles it on its own, or run `delphi doctor --fix`, then try again", p.display())),
+        }
+    }
+    None
+}
+
+/// Replace `config.toml` by atomic rename, keeping its mode; refused when it is a symbolic link, and while the app's commit journal is
+/// pending ([`commit_pending`]). The caller holds the locks.
 pub fn write_config(path: &Path, text: &str) -> Result<(), String> {
+    if let Some(why) = commit_pending(path.parent().unwrap_or_else(|| Path::new("."))) {
+        return Err(why);
+    }
+    write_config_via(&crate::durable::Real, path, text)
+}
+
+/// [`write_config`] for the app's one writer only, inside its commit (`specs/138b` §20.5 step 2): the journal it published is pending by
+/// design, so it is not checked here. Every write goes through `fs`. A grep fence keeps every other caller out.
+pub fn write_config_in_commit(fs: &dyn crate::durable::Fs, path: &Path, text: &str) -> Result<(), String> {
+    write_config_via(fs, path, text)
+}
+
+fn write_config_via(fs: &dyn crate::durable::Fs, path: &Path, text: &str) -> Result<(), String> {
     let mode = match std::fs::symlink_metadata(path) {
         Ok(m) if m.file_type().is_symlink() => return Err(symlink_refusal(path)),
         Ok(m) => m.mode() & 0o7777,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => 0o644,
         Err(e) => return Err(format!("checking {}: {e}", path.display())),
     };
-    let dir = path.parent().unwrap_or_else(|| Path::new("."));
-    let tmp = crate::tempname::fresh_path(dir, ".config.toml", ".tmp");
-    let done = (|| -> std::io::Result<()> {
-        let mut f = std::fs::OpenOptions::new().write(true).create_new(true).mode(0o600).custom_flags(libc::O_NOFOLLOW).open(&tmp)?;
-        f.write_all(text.as_bytes())?;
-        f.set_permissions(std::fs::Permissions::from_mode(mode))?;
-        f.sync_all()?;
-        std::fs::rename(&tmp, path)?;
-        std::fs::File::open(dir)?.sync_all()
-    })();
-    if done.is_err() {
-        let _ = std::fs::remove_file(&tmp);
-    }
-    done.map_err(|e| format!("updating {}: {e}", path.display()))
+    crate::durable::replace(fs, path, text.as_bytes(), mode).map_err(|e| format!("updating {}: {e}", path.display()))
 }
 
 /// Under the locks: re-read the workspace's `config.toml`, let `change` turn the fresh text into the new text, and write that.
 /// `change` returning the text unchanged writes nothing.
 pub fn update_config(ws_dir: &Path, change: impl FnOnce(&str) -> Result<String, String>) -> Result<(), String> {
     let _lock = lock_registries(ws_dir)?;
+    if let Some(why) = commit_pending(ws_dir) {
+        return Err(why);
+    }
     let path = ws_dir.join("config.toml");
     let fresh = read_config(&path)?;
     let new = change(&fresh)?;
@@ -134,6 +166,7 @@ pub fn update_config(ws_dir: &Path, change: impl FnOnce(&str) -> Result<String, 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::os::unix::fs::PermissionsExt;
 
     /// specs/058 A11 S2 (red-team P3 #8): the writer keeps the file's mode, refuses a symbolic link and leaves its target alone.
     #[test]

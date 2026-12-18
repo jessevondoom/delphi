@@ -109,9 +109,14 @@ pub fn write_atomic(path: &Path, bytes: &[u8]) -> io::Result<()> {
 }
 
 pub fn write(path: &Path, lock: &LockFile) -> io::Result<()> {
+    write_atomic(path, &serialize(lock))
+}
+
+/// The bytes [`write`] puts on disk for `lock`: the same lock always gives the same bytes, so a writer can name them before it writes.
+pub fn serialize(lock: &LockFile) -> Vec<u8> {
     let mut root = lock.meta.clone();
     root.insert("files".into(), serde_json::Value::Object(lock.files.iter().map(|(k, v)| (k.clone(), serde_json::Value::String(v.clone()))).collect()));
-    write_atomic(path, serde_json::to_string_pretty(&serde_json::Value::Object(root)).expect("lock serializes").as_bytes())
+    serde_json::to_string_pretty(&serde_json::Value::Object(root)).expect("lock serializes").into_bytes()
 }
 
 /// Run `f` holding an exclusive advisory lock on `lock_path` (created if needed), so concurrent

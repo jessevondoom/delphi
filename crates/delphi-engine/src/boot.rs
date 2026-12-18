@@ -657,6 +657,14 @@ pub fn build(home: &Path, ws_dir: &Path, hub: Hub) -> Result<Booted, String> {
 
 /// As [`build`], optionally with a model client supplied (tests).
 pub fn build_with_model(home: &Path, ws_dir: &Path, hub: Hub, model: Option<Arc<dyn ModelClient>>) -> Result<Booted, String> {
+    // `specs/138b` §20.5: a commit an earlier daemon left unsettled is recovered under the writer locks before anything reads the
+    // configuration. A recovery that cannot run is a failed start, not a daemon reading files mid-commit.
+    let settle = Arc::new(crate::ratify_commit::Settle::default());
+    if ws_dir.join("local").is_dir() {
+        crate::ratify_commit::with_writer_locks(home, ws_dir, || crate::ratify_commit::recover_at_start(&delphi_core::durable::Real, ws_dir, &settle))
+            .and_then(|r| r)
+            .map_err(|e| format!("cannot recover an unsettled ratification commit: {}", e))?;
+    }
     // Read before the files, so a ratification made while they are read is followed later rather than missed.
     let loaded_from = LoadedFrom::read(ws_dir);
     let live_text = std::fs::read_to_string(ws_dir.join("config.toml")).map_err(|e| format!("cannot read {}/config.toml: {}", ws_dir.display(), e))?;
@@ -722,6 +730,8 @@ pub fn build_with_model(home: &Path, ws_dir: &Path, hub: Hub, model: Option<Arc<
         injected: Default::default(),
         seat_deadlines: Default::default(),
         ratify_previews: Default::default(),
+        ratify_settle: settle,
+        ratify_io: Mutex::new((delphi_core::registry_lock::LOCK_WAIT, Arc::new(delphi_core::durable::Real))),
         bundle_seen: Default::default(),
         xenia_seen: Default::default(),
         org_cache: Default::default(),
