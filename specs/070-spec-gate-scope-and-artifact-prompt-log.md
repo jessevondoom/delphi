@@ -428,31 +428,50 @@ No HB slice adds an app method or changes `app_grants.toml`. HB1 and HB5 change 
 
 **Status: draft.** Not in force until the operator approves it; it needs a cross-family red-team read first. It proposes a change to `GOVERNANCE.md` §1.3, a gate path: the operator ratifies that text and merges it at a terminal (as §7a did).
 
+Revision 2 (2026-12-18) answers red-team read t_0015: the claim about Delphi-dispatched builds is corrected, the opt-in is read from the ratified `[access]` copy, and governed paths and review rules are kept explicitly.
+
 **Authority.** The operator, 2026-12-18, verbatim: "in general, if delphi security is more rigid than the CLI tooling we're running in it risks losing the operator entirely and defeating the point of the system since the tools they work in can simply work around us. there's no point in lowering our capabilities if the security is theater only" / "and only ask if the tool would have been blocked i do not want additional operator hassle" / "apply all the findings so far".
 
 **The parity test, applied.** No Spec, No Build has three settings, and they differ:
 - **Delphi's own repository: real.** It is enforced by the repo's lint, the `Implements-Spec` trailer and the merge flow, and it is a process guarantee the operator relies on. Unchanged.
-- **Builds Delphi dispatches or runs on its own seats and tokens: real.** Unchanged.
+- **Builds Delphi dispatches or runs on its own seats and tokens: Delphi's to set, and unchanged by this amendment.** Today the rule reaches them through the builder's pack and the charter. The daemon's own check, "`status: approved` before `IsolatedBuild`", is not built: `context/invariant-enforcement.md` marks the DAG transition guard ❌. That guard belongs to `specs/003` §3.1 and is not part of this amendment. This amendment changes only the two host-facing strings below, which no dispatch path reads.
 - **A host session on an outside project: theater with a cost.** There it is advice text and nothing enforces it: the brief's `RULE_LINE` (`crates/delphi-engine/src/host_hooks.rs:39`) and the `rule` string in `specs_status` (`crates/delphi-engine/src/mcp_project.rs:390`). Its only effect is that a Delphi-equipped agent refuses or detours where the plain CLI would not. §2 of this spec already says advice that leads to code "is gated at the build, not in chat".
 
 **Change.**
-1. **Spec-gated projects.** A project outside Delphi's repository is spec-gated when the workspace lists it under `[workspace] spec_gated = ["<project name>"]`, or when `specs/external/<project>/` exists (`specs/058`).
-2. **The advice follows the gate.** The brief's `RULE_LINE` and the `specs_status` `rule` string appear only for Delphi's repository and for a spec-gated project. For any other project, `specs_status` gives `rule: "this project is not spec-gated; specs are optional"`, and `buildable` stays as information.
-3. **Proposed `GOVERNANCE.md` §1.3, first sentence** (for the operator's ratification), replacing "Builder may not implement non-trivial software (building Delphi, writing code, tests or scripts, or guiding a coding project outside Delphi) without an `approved` spec authored by Architect, reviewed by Strategist and Red-Team, and linked to the task (`Implements-Spec: specs/NNN-*.md`).":
-   > Builder may not implement non-trivial software without an `approved` spec authored by Architect, reviewed by Strategist and Red-Team, and linked to the task (`Implements-Spec: specs/NNN-*.md`), in three places: Delphi's own repository; any build Delphi dispatches or runs on its own seats and tokens; and an outside project the operator has made spec-gated (`specs/070` §10). In a host session on any other project the host's own rules apply: Delphi may offer a spec, and never refuses or delays work for want of one.
+1. **Spec-gated projects.** The session's project is the registered project (`specs/058`) whose root holds the session's `cwd`, by its registered id. It is spec-gated when any of these holds:
+   - **The operator's opt-in:** its id is in `[access] spec_gated_projects` (a list of registered project ids). It is read only from the ratified copy, as every `[access]` key is, so an unratified edit that adds or removes an id changes nothing.
+   - **Signals that only tighten:** its root has a `specs/` folder holding a spec with Delphi front matter (a `status:` line), as Delphi's own repository does; or the workspace has `specs/external/<project>/`. These can only add the advice, never remove it.
+   - **A failed lookup:** an unreadable ratified copy, or a `cwd` under two registered projects, shows the rule and logs the reason once. A failure is never read as an opt-out.
+   - A `cwd` under no registered project is not gated, unless a tightening signal holds there.
+2. **The advice follows the gate.** The brief's `RULE_LINE` and today's `specs_status` `rule` string appear only for a spec-gated project. For any other project, `specs_status` gives `rule: "this project is not spec-gated: specs are optional here (specs/070 §10); governed paths, and any spec you do follow, keep their rules"`. `buildable` is unchanged: true only for `status: approved`.
+3. **What is not relaxed, anywhere.** An ungated project waives only the spec prerequisite for otherwise permitted host-side software work. Unchanged:
+   - the governed paths and their ratification (§2.1 item 1);
+   - the location of an external project's specs (`specs/external/<project>/`);
+   - the cited-review or quoted-waiver rule wherever a spec is required (`GOVERNANCE.md` §1.3, `specs/153`);
+   - the review rubric's source (`GOVERNANCE.md` §5.2);
+   - the drift halt where a spec governs (§1.4);
+   - the builder pack Delphi serves for any seat it runs.
+4. **Proposed `GOVERNANCE.md` §1.3, first sentence** (for the operator's ratification), replacing "Builder may not implement non-trivial software (building Delphi, writing code, tests or scripts, or guiding a coding project outside Delphi) without an `approved` spec authored by Architect, reviewed by Strategist and Red-Team, and linked to the task (`Implements-Spec: specs/NNN-*.md`).":
+   > Builder may not implement non-trivial software without an `approved` spec authored by Architect, reviewed by Strategist and Red-Team, and linked to the task (`Implements-Spec: specs/NNN-*.md`), in three places: Delphi's own repository; any build Delphi dispatches or runs on its own seats and tokens; and an outside project that is spec-gated (`specs/070` §10). In a host session on any other project this prerequisite does not apply: the host's own rules decide, and Delphi may offer a spec but never refuses or delays otherwise permitted work for want of one. Nothing else in this section is relaxed there.
 
-   The rest of §1.3 is unchanged.
-4. **`AGENTS.md`, first rule,** is updated to match in the build of this amendment. AGENTS.md merges on the operator's words in chat.
+   The rest of §1.3 is unchanged, so governed paths, the external spec location and the cited review stay as written.
+5. **`AGENTS.md`, first rule,** is updated to match in the build of this amendment. AGENTS.md merges on the operator's words in chat.
 
 **Acceptance criteria**
 
 | AC | Criterion | Test |
 | :-- | :-- | :-- |
-| 070-A3-1 | The brief has no No Spec, No Build line for an outside project that is not spec-gated. | `brief_omits_the_rule_for_an_ungated_project` |
-| 070-A3-2 | The brief keeps the line for a spec-gated project and for Delphi's repository. | `brief_keeps_the_rule_for_a_spec_gated_project` |
-| 070-A3-3 | `specs_status`'s `rule` follows the gate. | `specs_status_rule_follows_the_gate` |
-| 070-A3-4 | A build Delphi dispatches still needs an approved spec. | `daemon_dispatched_build_still_needs_an_approved_spec` |
+| 070-A3-1 | The brief has no No Spec, No Build line for a registered outside project with no opt-in and no tightening signal. | `brief_omits_the_rule_for_an_ungated_project` |
+| 070-A3-2 | Four cases: Delphi's repository layout with no opt-in shows the line; the ratified list alone shows it; `specs/external/<project>/` alone shows it; neither shows nothing. | `brief_rule_follows_each_gate_source` |
+| 070-A3-3 | An unratified edit adding or removing the project in `[access] spec_gated_projects` changes nothing; a ratified one does. | `only_the_ratified_list_opts_a_project_in` |
+| 070-A3-4 | An unreadable ratified copy, or a `cwd` under two registered projects, shows the rule. | `a_lookup_failure_shows_the_rule` |
+| 070-A3-5 | `specs_status` gives the exact `rule` string of each case, and `buildable` is `status == approved` in every case. | `specs_status_rule_follows_the_gate_and_buildable_is_unchanged` |
+| 070-A3-6 | The builder pack Delphi serves (`get_agent builder`, and a seat Delphi runs) carries No Spec, No Build whatever the project's gate. | `builder_pack_keeps_the_rule_in_an_ungated_project` |
+| 070-A3-7 | In an ungated project a Delphi write to `specs/`, `memory/`, `agents/`, `skills/` or `themes/` is still refused without ratification (AC-5, rerun). | `an_ungated_project_does_not_relax_governed_paths` |
 
-**Hours:** 3-4, plus the operator's ratification of `GOVERNANCE.md` at a terminal.
+**Hours:** 4-5, plus the operator's ratification of `GOVERNANCE.md` at a terminal.
 
-**Not verified.** The daemon's build gate (whether it checks the project's spec status before a dispatched build); whether a `[workspace] spec_gated` key collides with an existing key.
+**Not verified.**
+- I did not read the dispatch code. The finding that the daemon gate is missing comes from `context/invariant-enforcement.md`, which may be stale.
+- Whether `request_help` can seat the `builder` role from a host session. `specs/098` §1 and `specs/104` §1.1 say no host-to-Delphi build path exists; AC 070-A3-6 covers the pack either way.
+- Whether the `[access]` parser accepts a new key, or refuses unknown keys.
