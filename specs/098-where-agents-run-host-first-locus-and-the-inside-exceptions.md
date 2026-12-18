@@ -15,6 +15,8 @@ tags: [spec, hosts, locus, council, panel, red-team, routing, research, builder,
 
 # Spec 098: Where agents run
 
+> **Amendment 098-A3 (draft, 2026-12-18, §22):** a WebFetch asks, rather than being denied, when the operator's source list does not parse (rejected hosts stay denied); source triage becomes a list and a digest line by default, not cards.
+
 > **Status: approved by the operator, 2026-11-10** (OD-7: 7a yes, 7b off, section 14). It amends and consolidates [`062`](062-delphi-as-host-agent-mcp-server.md), [`066`](066-mcp-research-endpoint-and-role-identity.md), [`072`](072-host-cognitive-parity-and-external-orchestration.md), [`077`](077-host-mention-routing-and-themed-alias-resolution.md), [`086`](086-outside-council-panel-and-host-subagents.md), [`091`](091-seats-families-and-outside-launch.md) and [`041`](041-agent-registry-routing-and-role-extensions.md), and amends [`052`](052-knowledge-status-capture-on-contact-and-the-digest.md) §3.1, [`040`](040-validator-role-and-fact-ratification.md) §18.2 and [`066`](066-mcp-research-endpoint-and-role-identity.md) §5 and §9.3 (a `corroborated` status and a `trusted_sources` flag). One spec, ten slices (§13; S1 ships as four pull requests).
 
 > **Amendment 098-A1 (§20) approved by the operator, 2026-12-05** (OD-1 to OD-6 as recommended, §20.8): source triage by the operator (trust this source, reject, not now) and failed fetches that cost less. S1 may be built now; S2-S4 wait for S1's measure (§20.7 item 1).
@@ -954,3 +956,46 @@ Two gaps were found while S3 and 138b K1 were built:
 ## 21. Amendment 098-A2 (approved by the operator, 2026-12-16: "1261 and 1262 are approved"): a read-only role's one write
 
 Spec 098 §12 (the cited "§12.12" does not exist; §12 and §12.1 are the home): a read-only role's one write is `record_finding`, scoped to the findings folder (spec 116 §5 items 7-10). It is not an authority change. Approved by the operator, 2026-12-16.
+
+## 22. Amendment 098-A3 (draft, 2026-12-18): a WebFetch asks when the source list does not parse, and source triage is a list
+
+**Status: draft.** Not in force until the operator approves it; it needs a cross-family red-team read first.
+
+**Authority.** The operator, 2026-12-18, verbatim: "in general, if delphi security is more rigid than the CLI tooling we're running in it risks losing the operator entirely and defeating the point of the system since the tools they work in can simply work around us. there's no point in lowering our capabilities if the security is theater only" / "and only ask if the tool would have been blocked i do not want additional operator hassle" / "relax the tooling rules to ask each time rather than block" / "apply all the findings so far".
+
+### 22.1 Part F: a WebFetch asks when the source list does not parse
+
+**Why.** §20.11 says a `trusted-sources.toml` that does not parse denies every WebFetch (`crates/delphi-engine/src/host_hooks.rs:1291-1297`, `crates/delphi-engine/src/operator_sources.rs:143-148`). The host can still fetch with `curl` in Bash, so the block mostly costs the operator. The "last list that parsed" (`last_good`) lives only in one process's memory (`operator_sources.rs:58-98`), and each hook is a fresh process, so the hook has nothing to fall back on.
+
+**Change.**
+1. §20.11's bullet "A file that does not parse denies every WebFetch" reads, from this amendment: "**A file that does not parse (098-A3):** a host listed as rejected in `trusted-sources.log.jsonl`, and not unblocked after, is still denied. Any other WebFetch gets `permissionDecision: \"ask\"`, with the reason \"the operator's source list does not parse, so Delphi cannot tell whether you rejected this host\". Delphi's own fetch paths keep R6's fail-closed rule, because they feed the knowledge base."
+2. §20 AC 17's clause "An unreadable operator file denies every WebFetch" reads: "With an unreadable operator file, a WebFetch of a host rejected in the log is denied, and any other WebFetch asks."
+3. The `rejected_hosts_line` advisory says: "…does not parse; hosts rejected earlier are still refused; fix it with `delphi sources`."
+
+The ask replaces a block one for one, so it adds no operator step.
+
+### 22.2 Part T: hosts awaiting triage are a list, not cards
+
+**Why.** R4 raises up to 5 `source` cards per research run (`crates/delphi-engine/src/source_triage.rs:15`, `CARDS_PER_RUN`). These are asks that replace no block: untrusted sources are labelled, not refused. Under the operator's rule they go. The rule that trust and reject are the operator's keystroke only (R7) stays: it decides what later counts as trusted.
+
+**Change.**
+1. R4 reads, from this amendment: "**R4. Hosts awaiting triage (098-A3).** By default (`[research] triage = \"list\"`) a run raises no card. Hosts that pass R8's thresholds are noted and shown by `delphi sources pending`, in the app's sources view, and as one line in the weekly digest (R9): up to 5 hosts with their counts, and the `delphi sources trust|reject <host>` commands. `triage = \"cards\"` restores one card of kind `source` per such host, at most 5 per run."
+2. The rest of R4 (what a card shows and never shows, where the host comes from) applies to the list too. R5 to R8 are unchanged.
+
+**Acceptance criteria**
+
+| AC | Criterion | Test |
+| :-- | :-- | :-- |
+| 098-A3-1 | With an unreadable list, a WebFetch of a host not rejected asks. | `unreadable_list_asks_for_an_unrejected_host` |
+| 098-A3-2 | With an unreadable list, a host rejected in the log is still denied. | `unreadable_list_still_denies_a_host_rejected_in_the_log` |
+| 098-A3-3 | A host unblocked after its reject is asked, not denied. | `unreadable_list_allows_a_host_unblocked_after_its_reject` |
+| 098-A3-4 | Delphi's own fetch still refuses on an unreadable list. | `daemon_fetch_still_refuses_on_an_unreadable_list` |
+| 098-A3-5 | By default a run raises no source card and lists the host. | `default_triage_raises_no_card_and_lists_the_host` |
+| 098-A3-6 | `triage = "cards"` raises cards as before. | `triage_cards_mode_raises_cards_as_before` |
+| 098-A3-7 | The pending list shows counts only, no page text. | `pending_list_shows_counts_only_no_page_text` |
+| 098-A3-8 | A list entry is trusted or rejected only by the operator's keystroke. | `a_list_entry_is_answered_only_by_keystroke` |
+| 098-A3-9 | The weekly digest carries the pending line. | `weekly_digest_lists_hosts_awaiting_triage` |
+
+**Hours:** Part F 2-3; Part T 3-4. The app's sources view may need its own slice under `app/`.
+
+**Not verified.** That the log keeps every reject and unblock needed to rebuild the rejected set without the TOML file; whether the app already shows a pending list; the digest's current format.
