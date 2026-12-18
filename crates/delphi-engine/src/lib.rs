@@ -200,6 +200,9 @@ pub mod pool;
 pub mod progress;
 pub mod prompt_budget;
 pub mod quota;
+pub mod spend;
+#[cfg(unix)]
+mod spend_vfs;
 pub mod probe;
 pub mod provisional;
 pub mod provisional_notes;
