@@ -979,7 +979,7 @@ pub struct Server {
     resolution: Option<Resolution>,
     /// `specs/062` §3.3.2: this call's project was chosen by the host's roots. Until the daemon can check a roots binding against a
     /// session record of its own (Rule 2a, 062-A4), nothing from such a call reaches a daemon-backed method: those tools are served
-    /// from the launch folder instead ([`DAEMON_BACKED`]), and [`Server::daemon`] refuses as a backstop.
+    /// from the launch folder instead (only [`PROJECT_LOCAL`] tools take a binding), and [`Server::daemon`] refuses as a backstop.
     roots_bound: bool,
 }
 
@@ -988,9 +988,23 @@ pub(crate) struct Capture {
     /// A server of its own for this call, or `None` for this one.
     own: Option<Box<Server>>,
     resolved: Option<Resolution>,
-    /// The published generation, in a session whose roots are consulted: project resource URIs carry it, so a URI listed under one
-    /// binding is not read under another.
+    /// The published generation, in a session whose roots are consulted.
     generation: Option<u64>,
+    /// The roots took part in this binding: project resource URIs carry its generation, so a URI listed under one binding is not read
+    /// under another. A binding from the launch folder alone keeps the bare URIs it had before roots.
+    tagged: bool,
+    /// The host cancelled the call while it resolved: it is not answered and published nothing (R-5).
+    cancelled: bool,
+}
+
+impl Capture {
+    fn plain(generation: Option<u64>) -> Capture {
+        Capture { own: None, resolved: None, generation, tagged: false, cancelled: false }
+    }
+
+    fn cancelled() -> Capture {
+        Capture { cancelled: true, ..Capture::plain(None) }
+    }
 }
 
 /// `specs/062` §3.3.2 R-8: the winning source and the higher sources that did not win, as fixed labels and reason codes only.
@@ -1007,18 +1021,34 @@ impl Resolution {
     }
 }
 
-/// The tools that need no project: they never wait for the host's roots (R-2).
-const NO_PROJECT: [&str; 6] = ["list_roles", "list_skills", "get_skill", "delphi_roster", "spawn_agent_pack", "cancel_job"];
+/// The classification [`PROJECT_LOCAL`] completes, checked by a test so a tool added later is put in exactly one class.
+///
+/// The tools that need no project: they never wait for the host's roots (R-2). `route` and `propose_council_record` read the
+/// workspace only (its packs, registry and Council records) and are served from the launch folder exactly as before roots.
+#[cfg(test)]
+const NO_PROJECT: [&str; 8] = ["list_roles", "list_skills", "get_skill", "delphi_roster", "spawn_agent_pack", "cancel_job", "route", "propose_council_record"];
 
 /// `specs/062` §3.3.2 (062-A4): the tools that answer through the daemon. A roots-derived project is not enabled on them until the
 /// daemon checks the session instance and its recorded launch folder (Rule 2a, Rule 3a): they are served exactly as before roots, from
 /// the launch folder, and never wait for the roots.
+#[cfg(test)]
 const DAEMON_BACKED: [&str; 29] = [
     "search_kb", "propose_note", "propose_kb_entry", "record_finding", "flag_wrong", "request_test_authorization", "record_session_summary",
     "handoff_put", "handoff_get", "recall_sessions", "request_help", "help_result", "council_frame", "council_open", "council_brief",
     "council_submit", "council_choose", "request_council", "council_status", "council_result", "request_research", "research_status",
     "research_result", "record_research", "capture_source", "research_feed", "ask_family", "request_review", "ask_result",
 ];
+
+/// The tools served from this session's project, which may be the one the host's roots chose: only these wait for the roots, and
+/// `get_agent` only with a `task`. Every other tool is served exactly as before roots: one that needs no project, and one that answers
+/// through the daemon, from the launch folder (062-A4).
+const PROJECT_LOCAL: [&str; 11] = ["specs_status", "specs_show", "specs_list", "scaffold_status", "search_project", "search_memory", "query_memory", "kb_retrieve", "consult_orchestrator", "session_brief", "get_agent"];
+
+/// Whether a tool call waits for this session's binding (R-2): the same test before the call takes a worker and when it runs.
+fn tool_needs_project(name: &str, args: &Value) -> bool {
+    let task = args.get("task").and_then(Value::as_str).is_some_and(|t| !t.trim().is_empty());
+    PROJECT_LOCAL.contains(&name) && (name != "get_agent" || task)
+}
 
 /// How a project resource URI carries the generation of the binding it was listed under.
 const BINDING_TAG: &str = "?binding=";
@@ -1206,25 +1236,24 @@ impl Server {
         self
     }
 
-    /// A server for the same session bound to `folder`: its project and its cwd, and this session's daemon link unchanged (the launch
-    /// folder, no binding). `roots`: the host's roots chose the folder, so the project is described in fixed words (R-8) and no daemon
-    /// call is made from it (062-A4). Nothing of a previous binding is reused.
-    fn rebound(&self, folder: &Path, roots: bool) -> Server {
-        let ws = self.config_path.as_ref().and_then(|c| c.parent());
+    /// A view of this session for one call, from parts already prepared: nothing is resolved here, so it may be built for a binding
+    /// without reading any folder again (R-7). `link`: this session's daemon link unchanged (the launch folder, no binding). `roots`: the
+    /// host's roots chose the project, so no daemon call is made from it with that project's data (062-A4).
+    fn view(&self, project: Project, cwd: &Path, link: bool, home_only: bool, roots: bool) -> Server {
         Server {
             config_path: self.config_path.clone(),
             packs: self.packs.clone(),
-            project: ws.map(|w| if roots { Project::new(w, folder).redacted() } else { Project::new(w, folder) }),
-            link: self.link.as_ref().map(HostLink::detached),
+            project: Some(project),
+            link: if link { self.link.as_ref().map(HostLink::detached) } else { None },
             initialized: self.initialized.clone(),
             client: self.client.clone(),
-            cwd: folder.to_path_buf(),
+            cwd: cwd.to_path_buf(),
             launch: self.launch.clone(),
             pool_live: self.pool_live.clone(),
             pack_ledger: self.pack_ledger.clone(),
             host_session: self.host_session.clone(),
             scope_note: None,
-            home_only: false,
+            home_only,
             roots: self.roots.clone(),
             scope: self.scope.clone(),
             from_launch: self.from_launch,
@@ -1233,13 +1262,10 @@ impl Server {
         }
     }
 
-    /// The home layer and no daemon, for a launch folder that now gives a project other than the session's first (R-7).
+    /// The home layer and no daemon: for a held launch folder, and for a launch folder that now gives a project other than the
+    /// session's first, or one the registry no longer confirms (R-7).
     fn home_view(&self, ws: &Path) -> Server {
-        let mut s = self.rebound(&self.launch, false);
-        s.project = Some(Project::home_only(ws));
-        s.link = None;
-        s.home_only = true;
-        s
+        self.view(Project::home_only(ws), &self.launch, false, true, false)
     }
 
     /// Whether a request needs this session's project, and so a captured binding: a tool that needs no project, a daemon-backed tool
@@ -1249,8 +1275,7 @@ impl Server {
         match v.get("method").and_then(Value::as_str) {
             Some("tools/call") => {
                 let name = params.and_then(|p| p.get("name")).and_then(Value::as_str).unwrap_or("");
-                let has_task = params.and_then(|p| p.get("arguments")).and_then(|a| a.get("task")).is_some();
-                !NO_PROJECT.contains(&name) && !DAEMON_BACKED.contains(&name) && !(name == "get_agent" && !has_task)
+                tool_needs_project(name, params.and_then(|p| p.get("arguments")).unwrap_or(&Value::Null))
             }
             Some("resources/list") => true,
             Some("resources/read") => params.and_then(|p| p.get("uri")).and_then(Value::as_str) != Some(crate::mcp_packs::CHARTER_URI),
@@ -1262,80 +1287,141 @@ impl Server {
     /// client that declared no roots, or a project named by `--cwd` or the environment, is this server unchanged. Otherwise the launch
     /// folder is re-admitted first (it is never replaced by a root) and records the session's first project like any source (R-7); only
     /// when it gives no project are the roots consulted, waiting at most the call's own deadline, which bounds the capture too (R-3).
-    /// The check that the snapshot is current, the latch, the publication and the capture are one step under the roots lock (R-7).
+    ///
+    /// Every candidate is prepared before the roots lock: the admission, and a view of exactly the admitted project (a registry that
+    /// changed since gives none, `stale`). Under the lock (R-7) only the epoch check, the cancellation check, the latch and the
+    /// publication run, and a prepared candidate is picked; nothing is read from disk there. What a call is served is always what was
+    /// published, so every fall to home, a timeout included, is a new generation.
     fn capture(&self, job: &Job) -> Capture {
-        let base = |resolved, generation| Capture { own: None, resolved, generation };
-        let Some(ws) = self.config_path.as_ref().and_then(|c| c.parent()).filter(|_| self.from_launch && self.roots.capable()) else { return base(None, None) };
-        let stale_base = || self.project.as_ref().and_then(Project::active_project_id).is_some();
+        let Some(ws) = self.config_path.as_ref().and_then(|c| c.parent()).filter(|_| self.from_launch && self.roots.capable()) else { return Capture::plain(None) };
+        let stale_base = self.project.as_ref().and_then(Project::active_project_id).is_some();
         let mut wait = CallWait::default();
         let mut shadow = "unregistered";
         for _ in 0..3 {
+            if job.cancelled() {
+                return Capture::cancelled();
+            }
             let ticket = self.scope.ticket();
-            match crate::scope::admit(ws, &self.launch, Candidate::Folder(&self.launch)) {
+            let (admission, folder) = crate::scope::admit_checked(ws, &self.launch, Candidate::Folder(&self.launch));
+            match admission {
                 Admission::Project(id) => {
                     self.roots.set_eligible(false);
-                    let same = self.project.as_ref().and_then(Project::active_project_id).as_deref() == Some(id.as_str());
-                    let published = self.roots.at_epoch(|e| self.scope.publish(ticket, e, Source::Launch, Outcome::Project(id, self.launch.clone())));
-                    let Some(p) = published else { continue };
+                    #[cfg(test)]
+                    self.roots.run_hook(|h| &h.admitted);
+                    let view = folder.and_then(|f| Project::admitted(ws, &f, &id).map(|p| (p, f)));
+                    // The base serves only the very project admitted, at the same root: a cache from startup is not trusted otherwise.
+                    let same = view.as_ref().is_some_and(|(v, _)| self.project.as_ref().is_some_and(|b| b.active_project_id().as_deref() == Some(id.as_str()) && b.root() == v.root()));
+                    let outcome = match &view {
+                        Some((_, f)) => Outcome::Project(id, f.clone()),
+                        None => Outcome::Home(Refusal::Stale.code()),
+                    };
+                    let p = match self.publish_now(Some(ticket), Source::Launch, outcome, job) {
+                        Err(_) => return Capture::cancelled(),
+                        Ok(None) => continue,
+                        Ok(Some(p)) => p,
+                    };
                     let generation = Some(p.generation);
-                    return match p.project {
-                        Some(_) if same => base(None, generation),
-                        Some(_) => Capture { own: Some(Box::new(self.rebound(&self.launch, false))), resolved: Some(Resolution { source: "launch-folder", shadowed: vec![] }), generation },
-                        None => Capture { own: Some(Box::new(self.home_view(ws))), resolved: Some(Resolution { source: "home", shadowed: vec![("launch-folder", p.reason.unwrap_or("not_admitted"))] }), generation },
+                    return match (p.project.is_some(), view) {
+                        (true, _) if same => Capture::plain(generation),
+                        (true, Some((project, _))) => Capture { own: Some(Box::new(self.view(project, &self.launch, true, false, false))), resolved: Some(Resolution { source: "launch-folder", shadowed: vec![] }), ..Capture::plain(generation) },
+                        _ => Capture { own: Some(Box::new(self.home_view(ws))), resolved: Some(Resolution { source: "home", shadowed: vec![("launch-folder", p.reason.unwrap_or("not_admitted"))] }), ..Capture::plain(generation) },
                     };
                 }
                 Admission::Home(Refusal::LaunchHeld) => {
                     self.roots.set_eligible(false);
                     let held = Refusal::LaunchHeld.code();
-                    let Some(p) = self.roots.at_epoch(|e| self.scope.publish(ticket, e, Source::Launch, Outcome::Home(held))) else { continue };
-                    return base(None, Some(p.generation));
+                    let p = match self.publish_now(Some(ticket), Source::Launch, Outcome::Home(held), job) {
+                        Err(_) => return Capture::cancelled(),
+                        Ok(None) => continue,
+                        Ok(Some(p)) => p,
+                    };
+                    // A real home-only view, built from nothing the launch folder resolves: the held line is read at call time.
+                    return Capture { own: Some(Box::new(self.home_view(ws))), resolved: Some(Resolution { source: "home", shadowed: vec![("launch-folder", held)] }), ..Capture::plain(Some(p.generation)) };
                 }
                 Admission::Home(r) => {
                     shadow = r.code();
                     self.roots.set_eligible(true);
-                    let (snap, epoch) = self.roots.snapshot_for_call(&mut wait, &|| job.cancelled());
-                    let outcome = snap.map_or(Outcome::Home("skipped"), |s| mcp_roots::admit_roots(ws, &self.launch, &s.roots));
+                    let Ok((snap, epoch)) = self.roots.snapshot_for_call(&mut wait, &|| job.cancelled()) else { return Capture::cancelled() };
+                    let admitted = snap.map(|s| mcp_roots::admit_roots(ws, &self.launch, &s.roots));
+                    #[cfg(test)]
+                    self.roots.run_hook(|h| &h.admitted);
+                    let (outcome, view) = match admitted {
+                        Some(Outcome::Project(id, f)) => match Project::admitted(ws, &f, &id) {
+                            Some(p) => (Outcome::Project(id, f), Some(p.redacted())),
+                            None => (Outcome::Home(Refusal::Stale.code()), None),
+                        },
+                        Some(o) => (o, None),
+                        None => (Outcome::Home("skipped"), None),
+                    };
+                    // Source precedence, checked again once the roots are read: a launch folder that now gives a project, or is held,
+                    // outranks them, and the call resolves again from it.
+                    if !matches!(crate::scope::admit(ws, &self.launch, Candidate::Folder(&self.launch)), Admission::Home(r) if r != Refusal::LaunchHeld) {
+                        continue;
+                    }
                     let captured = self.roots.serialized(epoch, &wait, |late| {
-                        if late {
-                            // R-3: past its own deadline, the call is `skipped`; what it found serves later calls, not this one.
-                            return Some(self.home_capture("skipped", shadow, stale_base(), self.scope.current().map(|p| p.generation)));
+                        #[cfg(test)]
+                        self.roots.run_hook(|h| &h.publish);
+                        if job.cancelled() {
+                            return Err(mcp_roots::Cancelled);
                         }
-                        self.scope.publish(ticket, epoch, Source::Roots, outcome).map(|p| self.capture_of(&p, shadow, stale_base()))
+                        // R-3: past its own deadline the call is `skipped`, and that fall to home is published like any other.
+                        Ok(self.scope.publish(ticket, epoch, Source::Roots, if late { Outcome::Home("skipped") } else { outcome }))
                     });
-                    if let Some(Some(c)) = captured {
-                        return c;
+                    match captured {
+                        None | Some(Ok(None)) => continue,
+                        Some(Err(_)) => return Capture::cancelled(),
+                        Some(Ok(Some(p))) => {
+                            return match (view, &p.folder) {
+                                (Some(project), Some(f)) if p.project.is_some() => Capture { own: Some(Box::new(self.view(project, f, true, false, true))), resolved: Some(Resolution { source: "roots", shadowed: vec![("launch-folder", shadow)] }), tagged: true, ..Capture::plain(Some(p.generation)) },
+                                _ => self.roots_home(ws, &p, shadow, stale_base),
+                            };
+                        }
                     }
                 }
             }
         }
-        // Superseded each time: the current binding only if nothing changed after it was published (R-7), else the home layer.
-        self.roots.at_epoch(|e| match self.scope.current() {
-            Some(p) if p.epoch == e && !wait.expired() => self.capture_of(&p, shadow, stale_base()),
-            p => self.home_capture("skipped", shadow, stale_base(), p.map(|p| p.generation)),
-        })
-    }
-
-    fn capture_of(&self, p: &Published, first_code: &'static str, stale_base: bool) -> Capture {
-        match (&p.project, &p.folder) {
-            (Some(_), Some(f)) => Capture { own: Some(Box::new(self.rebound(f, p.roots))), resolved: Some(Resolution { source: if p.roots { "roots" } else { "launch-folder" }, shadowed: if p.roots { vec![("launch-folder", first_code)] } else { vec![] } }), generation: Some(p.generation) },
-            _ => self.home_capture(p.reason.unwrap_or("skipped"), first_code, stale_base, Some(p.generation)),
+        // Superseded each time: the home layer, published as such (never a binding published before the change, R-7).
+        match self.publish_now(None, Source::Roots, Outcome::Home("skipped"), job) {
+            Err(_) => Capture::cancelled(),
+            Ok(p) => {
+                let p = p.expect("a ticket taken under the roots lock is never superseded");
+                self.roots_home(ws, &p, shadow, stale_base)
+            }
         }
     }
 
-    /// Home is the launch folder as `main` serves it, never the previous project's folder or link; a base that cached a project the
-    /// launch folder no longer gives is resolved afresh.
-    fn home_capture(&self, reason: &'static str, first_code: &'static str, stale_base: bool, generation: Option<u64>) -> Capture {
-        let resolved = Some(Resolution { source: "home", shadowed: vec![("launch-folder", first_code), ("roots", reason)] });
-        Capture { own: stale_base.then(|| Box::new(self.rebound(&self.launch, false))), resolved, generation }
+    /// The latch and the publication from the launch folder, or the fallback, as one step under the roots lock with the final
+    /// cancellation check. `ticket: None` takes one under the lock. `Ok(None)`: a later resolution published first.
+    fn publish_now(&self, ticket: Option<u64>, from: Source, outcome: Outcome, job: &Job) -> Result<Option<Published>, mcp_roots::Cancelled> {
+        self.roots.at_epoch(|e| {
+            #[cfg(test)]
+            self.roots.run_hook(|h| &h.publish);
+            if job.cancelled() {
+                return Err(mcp_roots::Cancelled);
+            }
+            let t = ticket.unwrap_or_else(|| self.scope.ticket());
+            Ok(self.scope.publish(t, e, from, outcome))
+        })
     }
 
-    /// The server a captured request runs on.
-    fn bind(&self, c: Capture) -> (View<'_>, Option<Resolution>, Option<u64>) {
+    /// The roots took part and no project is bound: the launch folder as `main` serves it, never the previous project's folder or
+    /// link. A base that cached a project the launch folder no longer gives serves the home layer instead, built without reading it.
+    fn roots_home(&self, ws: &Path, p: &Published, first_code: &'static str, stale_base: bool) -> Capture {
+        let resolved = Some(Resolution { source: "home", shadowed: vec![("launch-folder", first_code), ("roots", p.reason.unwrap_or("skipped"))] });
+        let own = stale_base.then(|| Box::new(self.view(Project::home_only(ws), &self.launch, true, false, false)));
+        Capture { own, resolved, tagged: true, ..Capture::plain(Some(p.generation)) }
+    }
+
+    /// The server a captured request runs on, or `None` for a call cancelled while it resolved.
+    fn bind(&self, c: Capture) -> Option<(View<'_>, Option<Resolution>, Option<u64>, bool)> {
+        if c.cancelled {
+            return None;
+        }
         let view = match c.own {
             Some(own) => View::Own(own),
             None => View::Base(self),
         };
-        (view, c.resolved, c.generation)
+        Some((view, c.resolved, c.generation, c.tagged))
     }
 
     /// The host-safe note about a refused named source, if any.
@@ -1450,9 +1536,10 @@ impl Server {
                     // research) comes from the daemon's own search, which marks this session for a claim from an internal source
                     // (`specs/115` §2 item 3) and counts what it showed. Without the daemon there is none: this process cannot mark.
                     let text = match crate::shared_research::kb_retrieve_reach(scope_val) {
-                        // 062-A4: not for a project the host's roots chose; the daemon cannot confirm it yet, so the group is not shown.
-                        Some(reach) if u == crate::host_labels::Use::Explore && !self.roots_bound => {
-                            let group = self.daemon("host.search_kb", &json!({"query": q, "limit": limit(5, 10), "use": u.as_str(), "scope": reach.as_str(), "only": "project_research"}));
+                        // 062-A4: for a project the host's roots chose, the group is the launch folder's, exactly as before roots: the
+                        // daemon is asked from the launch folder with no binding, and nothing of the roots' project is sent to it.
+                        Some(reach) if u == crate::host_labels::Use::Explore => {
+                            let group = self.launch_daemon("host.search_kb", &json!({"query": q, "limit": limit(5, 10), "use": u.as_str(), "scope": reach.as_str(), "only": "project_research"}));
                             crate::shared_research::with_research_group(&text, group.as_deref().ok(), crate::host_labels::POINTER)
                         }
                         _ => text,
@@ -1574,6 +1661,12 @@ impl Server {
         if self.roots_bound {
             return Err(ROOTS_NO_DAEMON.to_string());
         }
+        self.launch_daemon(method, args)
+    }
+
+    /// A daemon call whose arguments carry nothing of this call's project: it goes out on this session's own link (the launch folder,
+    /// no binding), so it is answered exactly as it was before roots, whatever project the roots bound the call to (062-A4).
+    fn launch_daemon(&self, method: &str, args: &Value) -> Result<String, String> {
         let link = self.link.as_ref().ok_or_else(|| self.no_link())?;
         link.call_within(method, args, socket_wait(method)).map(|v| v.to_string())
     }
@@ -1593,8 +1686,10 @@ impl Server {
 
     /// Tell the daemon, when one is running, what a local tool returned (`specs/109` §13.1 item 3): ids and labels only, at most
     /// [`crate::host_shown::MAX_REPORTED`], on a thread of its own so the tool's answer never waits for it; a failure is silent.
+    /// The reads of a project the host's roots chose are not reported: they would tell the daemon about a project it cannot confirm
+    /// (062-A4), until part 3 records the session.
     fn report_reads(&self, via: &str, mut reads: Vec<Value>) {
-        if reads.is_empty() {
+        if reads.is_empty() || self.roots_bound {
             return;
         }
         reads.truncate(crate::host_shown::MAX_REPORTED);
@@ -2181,9 +2276,10 @@ impl Server {
     }
 
     /// The binding a request needs, captured before it takes a worker (`specs/062` §3.3.2 R-5), or `None` when it needs none.
+    /// A request the envelope checks refuse never waits: it is answered at once, as before roots (R-4).
     pub(crate) fn prepare(&self, v: &Value, job: &Job) -> Option<Capture> {
         let ready = self.initialized.load(std::sync::atomic::Ordering::SeqCst) && self.enabled();
-        (ready && self.needs_binding(v)).then(|| self.capture(job))
+        (ready && self.needs_binding(v) && parse_request(v.clone()).is_ok()).then(|| self.capture(job))
     }
 
     /// [`Server::respond`] with the binding [`Server::prepare`] captured, if it did; a request that needs one and has none captures it here.
@@ -2235,8 +2331,8 @@ impl Server {
                 let token = params.get("_meta").and_then(|m| m.get("progressToken")).filter(|t| t.is_string() || t.is_number()).cloned();
                 // The binding for this call is captured once (Rule 3a), before the call took a worker: a call that needs no project, and a
                 // daemon-backed one (served from the launch folder until the daemon can check a roots binding, 062-A4), never waits for roots.
-                let needs_project = !NO_PROJECT.contains(&name) && !DAEMON_BACKED.contains(&name) && !(name == "get_agent" && args.get("task").is_none());
-                let (view, resolved, _) = if needs_project { self.bind(captured(self)) } else { (View::Base(self), None, None) };
+                let bound = if tool_needs_project(name, &args) { self.bind(captured(self)) } else { Some((View::Base(self), None, None, false)) };
+                let (view, resolved, _, _) = bound?;
                 if job.cancelled() {
                     return None;
                 }
@@ -2261,9 +2357,9 @@ impl Server {
                     return Some(ok(id, json!({"resources": []})));
                 }
                 // `specs/062` §3.3.2: the list is the captured binding's, as a read is; its URIs carry that binding's generation.
-                let (view, _, generation) = self.bind(captured(self));
+                let (view, _, generation, tagged) = self.bind(captured(self))?;
                 let mut listed = view.project.as_ref().map(Project::resources).unwrap_or_default();
-                if let Some(g) = generation {
+                if let Some(g) = generation.filter(|_| tagged) {
                     for r in &mut listed {
                         if let Some(u) = r["uri"].as_str().map(|u| format!("{u}{BINDING_TAG}{g}")) {
                             r["uri"] = json!(u);
@@ -2285,11 +2381,12 @@ impl Server {
                         Err(e) => err(id, -32602, &e),
                     });
                 }
-                let (view, _, generation) = self.bind(captured(self));
-                // A URI listed under one binding is read only under that same binding: never in another project, nor after a change.
-                let plain = match generation {
-                    None => Some(uri),
-                    Some(g) => uri.rsplit_once(BINDING_TAG).filter(|(_, t)| *t == g.to_string()).map(|(u, _)| u),
+                let (view, _, generation, tagged) = self.bind(captured(self))?;
+                // A URI listed under one binding is read only under that same binding: never in another project, nor after a change. A
+                // bare URI is one listed without the roots (as before them), read only under a binding the roots took no part in.
+                let plain = match uri.rsplit_once(BINDING_TAG) {
+                    Some((u, t)) => generation.filter(|g| t == g.to_string()).map(|_| u),
+                    None => (!tagged).then_some(uri),
                 };
                 let Some(plain) = plain else { return Some(err(id, -32602, "scope_changed: this session's project changed since the resources were listed: list them again")) };
                 match view.project.as_ref().ok_or_else(|| "no Delphi workspace resolved".to_string()).and_then(|p| p.read(plain)) {
@@ -2372,10 +2469,13 @@ impl Handler for Server {
     }
 
     /// R-5: the client's responses and its `initialized` and `list_changed` notifications, on the reader. Only protocol state changes here.
+    /// A notification changes roots state only when its whole envelope is one: a string `method`, `"jsonrpc": "2.0"`, no `id`, and
+    /// params absent or an object. Any other frame is left to the request path, which answers it as before.
     fn on_message(&self, v: &Value) -> bool {
-        match v.get("method").and_then(Value::as_str) {
-            Some("notifications/initialized") => self.roots.on_initialized(),
-            Some("notifications/roots/list_changed") => self.roots.on_list_changed(),
+        let notification = v.get("jsonrpc").and_then(Value::as_str) == Some("2.0") && v.get("id").is_none() && v.get("params").is_none_or(Value::is_object);
+        match v.get("method").map(Value::as_str) {
+            Some(Some("notifications/initialized")) if notification => self.roots.on_initialized(),
+            Some(Some("notifications/roots/list_changed")) if notification => self.roots.on_list_changed(),
             Some(_) => return false,
             // R-4: a line with an id and no method is a response; one that is not well-formed but answers the tracked request ends
             // its wait as unusable. Anything else is left to the request path, which answers it as before.

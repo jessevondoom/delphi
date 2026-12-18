@@ -260,18 +260,22 @@ impl Roots {
         let mut st = self.lock();
         st.epoch += 1;
         st.snapshot = None;
-        if st.ready() {
-            match st.tracked.as_mut() {
-                None => self.send(&mut st),
-                Some(t) if t.expired => {
-                    st.tracked = None;
-                    self.send(&mut st);
-                }
-                Some(t) => {
-                    t.superseded = true;
-                    st.refresh = true;
-                }
+        // The tracked request is retired or superseded whether or not the roots are eligible now: its payload describes roots that
+        // changed, so it is never applied. Only the sending is gated on R-1.
+        let send = match st.tracked.as_mut() {
+            None => true,
+            Some(t) if t.expired => {
+                st.tracked = None;
+                true
             }
+            Some(t) => {
+                t.superseded = true;
+                st.refresh = true;
+                false
+            }
+        };
+        if send && st.ready() {
+            self.send(&mut st);
         }
         self.cv.notify_all();
     }
@@ -324,6 +328,11 @@ impl Roots {
     }
 
     #[cfg(test)]
+    pub(crate) fn has_snapshot(&self) -> bool {
+        self.lock().snapshot.is_some()
+    }
+
+    #[cfg(test)]
     pub(crate) fn complete_held(self: &Arc<Self>, st: &mut MutexGuard<'_, St>, v: &Value) -> bool {
         Self::complete(self, st, v)
     }
@@ -347,28 +356,32 @@ impl Roots {
     /// A call that needs the project: the current snapshot, waiting at most until this call's own deadline for the first answer. `None`
     /// is "no usable roots" (`skipped`). The epoch is the one the answer belongs to. The deadline is checked first: a reply accepted after
     /// it, or found only after it, does not serve this call (R-3); it serves calls that begin after it.
-    pub fn snapshot_for_call(self: &Arc<Self>, w: &mut CallWait, cancelled: &dyn Fn() -> bool) -> (Option<Arc<Snapshot>>, u64) {
+    /// A cancelled call is told apart from one with no usable roots: it ends without a binding and publishes nothing (R-5).
+    pub fn snapshot_for_call(self: &Arc<Self>, w: &mut CallWait, cancelled: &dyn Fn() -> bool) -> Result<(Option<Arc<Snapshot>>, u64), Cancelled> {
         let mut st = self.lock();
         loop {
-            if w.expired() || cancelled() {
-                return (None, st.epoch);
+            if cancelled() {
+                return Err(Cancelled);
+            }
+            if w.expired() {
+                return Ok((None, st.epoch));
             }
             if let Some(s) = st.snapshot.as_ref().filter(|s| w.deadline.is_none_or(|d| s.accepted < d)) {
-                return (Some(s.clone()), st.epoch);
+                return Ok((Some(s.clone()), st.epoch));
             }
             if !st.ready() || st.failed || st.snapshot.is_some() {
-                return (None, st.epoch);
+                return Ok((None, st.epoch));
             }
             if w.deadline.is_none() {
                 match st.tracked.as_ref() {
                     // Silence already ended this period's discovery: later calls do not restart it (R-2).
-                    Some(t) if t.expired => return (None, st.epoch),
+                    Some(t) if t.expired => return Ok((None, st.epoch)),
                     Some(t) => w.deadline = Some(t.deadline),
                     None => {
                         self.send(&mut st);
                         match st.tracked.as_ref() {
                             Some(t) => w.deadline = Some(t.deadline),
-                            None => return (None, st.epoch),
+                            None => return Ok((None, st.epoch)),
                         }
                     }
                 }
@@ -392,26 +405,52 @@ impl Roots {
         }
         #[cfg(test)]
         self.run_hook(|h| &h.inside);
-        let out = capture(w.expired());
+        let out = locked(|| capture(w.expired()));
         drop(st);
         Some(out)
     }
 
-    /// The current roots epoch read under the same lock as `f`, for a capture that does not come from a snapshot (the fallback).
+    /// The current roots epoch read under the same lock as `f`, for a publication that does not come from a snapshot.
     pub fn at_epoch<T>(&self, f: impl FnOnce(u64) -> T) -> T {
         let st = self.lock();
-        let out = f(st.epoch);
+        let out = locked(|| f(st.epoch));
         drop(st);
         out
     }
 
     #[cfg(test)]
-    fn run_hook(&self, pick: impl Fn(&Hooks) -> &Option<Arc<dyn Fn() + Send + Sync>>) {
+    pub(crate) fn run_hook(&self, pick: impl Fn(&Hooks) -> &Option<Arc<dyn Fn() + Send + Sync>>) {
         let h = pick(&self.hooks.lock().unwrap()).clone();
         if let Some(h) = h {
             h();
         }
     }
+}
+
+/// A call ended by its host's cancellation while it resolved: it gets no binding and publishes nothing (R-5).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Cancelled;
+
+#[cfg(test)]
+thread_local! {
+    static LOCKED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// `f` as the step under the roots lock. In tests it is marked, and [`assert_unlocked`] fails any folder resolution made inside it:
+/// the step publishes and picks a prepared candidate, and reads nothing from disk (R-7).
+fn locked<T>(f: impl FnOnce() -> T) -> T {
+    #[cfg(test)]
+    let was = LOCKED.with(|l| l.replace(true));
+    let out = f();
+    #[cfg(test)]
+    LOCKED.with(|l| l.set(was));
+    out
+}
+
+/// Fails a test that resolves a folder while it holds the roots lock.
+#[cfg(test)]
+pub fn assert_unlocked() {
+    assert!(!LOCKED.with(|l| l.get()), "a folder was resolved under the roots lock");
 }
 
 /// Test hooks into [`Roots::serialized`]: `before` runs before the roots lock is taken, `inside` after the epoch check, under it.
@@ -420,6 +459,10 @@ impl Roots {
 pub(crate) struct Hooks {
     pub before: Option<Arc<dyn Fn() + Send + Sync>>,
     pub inside: Option<Arc<dyn Fn() + Send + Sync>>,
+    /// Runs once a capture has admitted a folder, before it builds the view of that project (outside the roots lock).
+    pub admitted: Option<Arc<dyn Fn() + Send + Sync>>,
+    /// Runs under the roots lock just before a capture's final cancellation check and publication.
+    pub publish: Option<Arc<dyn Fn() + Send + Sync>>,
 }
 
 /// Which source a publication comes from: the launch folder (source 5, which outranks the roots) or the roots (source 6).
@@ -607,7 +650,7 @@ mod tests {
         let (r, sent) = ready(Duration::from_secs(5));
         r.on_response(&json!({"jsonrpc": "2.0", "id": tracked_id(&sent), "result": {"roots": [{"uri": "file:///a"}]}}));
         let mut w = CallWait::default();
-        let (snap, epoch) = r.snapshot_for_call(&mut w, &|| false);
+        let (snap, epoch) = r.snapshot_for_call(&mut w, &|| false).unwrap();
         assert!(snap.is_some());
         // Before the check: the resolution is superseded.
         let r2 = r.clone();
@@ -615,7 +658,7 @@ mod tests {
         assert!(r.serialized(epoch, &w, |_| ()).is_none(), "a change before the check supersedes the resolution");
         r.hooks.lock().unwrap().before = None;
         // During the capture: the change waits until the capture is done.
-        let (snap, epoch) = r.snapshot_for_call(&mut CallWait::default(), &|| false);
+        let (snap, epoch) = r.snapshot_for_call(&mut CallWait::default(), &|| false).unwrap();
         assert!(snap.is_none(), "the change dropped the snapshot");
         let changed = Arc::new(std::sync::atomic::AtomicBool::new(false));
         let (r2, c2) = (r.clone(), changed.clone());
@@ -645,7 +688,7 @@ mod tests {
         let r2 = r.clone();
         let waiter = std::thread::spawn(move || {
             let mut w = CallWait::default();
-            let (snap, _) = r2.snapshot_for_call(&mut w, &|| false);
+            let (snap, _) = r2.snapshot_for_call(&mut w, &|| false).unwrap();
             (snap.is_some(), w.expired())
         });
         // The reader is busy (holds the state) past the call's deadline, then completes the reply.
@@ -656,10 +699,10 @@ mod tests {
         drop(st);
         let (served, expired) = waiter.join().unwrap();
         assert!(!served && expired, "the late reply served the call that timed out");
-        assert!(r.snapshot_for_call(&mut CallWait::default(), &|| false).0.is_some(), "a later call is served");
+        assert!(r.snapshot_for_call(&mut CallWait::default(), &|| false).unwrap().0.is_some(), "a later call is served");
         // A capture past the deadline is told so.
         let mut w = CallWait { deadline: Some(Instant::now()) };
-        let (_, epoch) = r.snapshot_for_call(&mut w, &|| false);
+        let (_, epoch) = r.snapshot_for_call(&mut w, &|| false).unwrap();
         assert_eq!(r.serialized(epoch, &w, |late| late), Some(true));
     }
 
@@ -677,7 +720,7 @@ mod tests {
             bad["id"] = tracked_id(&sent);
             assert!(r.on_response(&bad), "{bad}");
             let t = Instant::now();
-            let (snap, _) = r.snapshot_for_call(&mut CallWait::default(), &|| false);
+            let (snap, _) = r.snapshot_for_call(&mut CallWait::default(), &|| false).unwrap();
             assert!(snap.is_none() && t.elapsed() < Duration::from_millis(500), "{bad}");
         }
         // A line with an id that answers nothing tracked and is not a response is left to the request path.

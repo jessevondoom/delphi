@@ -314,6 +314,19 @@ impl Project {
         }
     }
 
+    /// `specs/062` §3.3.2 (R-7, Rule 3a): the project at `folder`, only if it is still exactly the admitted `id`, not held, with its
+    /// root a directory. `None` when the registry or the folder changed after admission: the caller serves no project from it.
+    pub fn admitted(ws_dir: &Path, folder: &Path, id: &scope::ProjectId) -> Option<Project> {
+        let p = Project::new(ws_dir, folder);
+        let same = p.active.project.as_ref() == Some(id) && p.active.held.is_none() && p.root.is_some();
+        same.then_some(p)
+    }
+
+    /// The canonical root of the active project, if any.
+    pub fn root(&self) -> Option<&Path> {
+        self.root.as_deref()
+    }
+
     /// The same project, described in fixed words only (`specs/062` §3.3.2 R-8): for a project the host's roots chose.
     pub fn redacted(mut self) -> Project {
         self.redacted = true;

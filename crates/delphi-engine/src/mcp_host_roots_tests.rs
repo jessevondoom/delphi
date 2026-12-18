@@ -430,22 +430,26 @@ fn daemon_backed_tools_are_sent_from_the_launch_folder_with_no_binding() {
 #[test]
 fn a_roots_bound_server_sends_nothing_to_the_daemon() {
     let r = rig("plain", true, 2_000);
-    let own = r.srv.as_ref().unwrap().rebound(&r.base.join("a"), true);
+    let a = r.base.join("a");
+    let own = r.srv.as_ref().unwrap().view(Project::new(&r.ws, &a).redacted(), &a, true, false, true);
     assert_eq!(own.daemon("host.search_kb", &json!({})), Err(ROOTS_NO_DAEMON.to_string()));
     assert_eq!(own.ask_job("host.review", &json!({}), &Job::none()), Err(ROOTS_NO_DAEMON.to_string()));
     assert!(!ROOTS_NO_DAEMON.contains('/'));
 }
 
-/// Every tool is classified: one that needs no project, one served through the daemon (from the launch folder), or a local one that
-/// may be served from the roots' project. A tool added later fails here until it is put in one.
+/// Every tool is classified: one that needs no project (the workspace-only `route` and `propose_council_record` among them), one
+/// served through the daemon (from the launch folder), or a local one that may be served from the roots' project. A tool added later
+/// fails here until it is put in one, and only the local ones take a binding.
 #[test]
 fn every_tool_is_classified_for_the_roots() {
-    const LOCAL: [&str; 13] = ["specs_status", "specs_show", "specs_list", "scaffold_status", "search_project", "search_memory", "query_memory", "kb_retrieve", "consult_orchestrator", "route", "session_brief", "get_agent", "propose_council_record"];
     for t in tools().as_array().unwrap() {
         let n = t["name"].as_str().unwrap();
-        let classes = [NO_PROJECT.contains(&n), DAEMON_BACKED.contains(&n), LOCAL.contains(&n)].iter().filter(|b| **b).count();
+        let classes = [NO_PROJECT.contains(&n), DAEMON_BACKED.contains(&n), PROJECT_LOCAL.contains(&n)].iter().filter(|b| **b).count();
         assert_eq!(classes, 1, "{n}");
+        assert_eq!(tool_needs_project(n, &json!({"task": "t"})), PROJECT_LOCAL.contains(&n), "{n}");
     }
+    assert!(NO_PROJECT.contains(&"route") && NO_PROJECT.contains(&"propose_council_record"));
+    assert!(!tool_needs_project("get_agent", &json!({})) && !tool_needs_project("get_agent", &json!({"task": " "})) && !tool_needs_project("get_agent", &json!("task")));
 }
 
 /// R-7 (P1-3): resolutions superseded three times fall back to the home layer, not to a binding published before the change.
@@ -562,4 +566,247 @@ fn a_resource_uri_is_read_only_under_the_binding_it_was_listed_under() {
     assert_ne!(fresh, uri);
     r.send(json!({"jsonrpc": "2.0", "id": 16, "method": "resources/read", "params": {"uri": fresh}}));
     assert!(r.wait_reply(16)["result"]["contents"][0]["text"].as_str().unwrap().contains("001-a procedure"));
+}
+
+
+/// The URI of A's spec in a `resources/list` reply.
+fn spec_uri(listed: &Value) -> String {
+    listed["result"]["resources"].as_array().unwrap().iter().filter_map(|x| x["uri"].as_str()).find(|u| u.starts_with("delphi://project/specs/001-")).expect("a spec is listed").to_string()
+}
+
+/// A one-shot hook: `f` runs the first time only.
+fn once(f: impl Fn() + Send + Sync + 'static) -> Arc<dyn Fn() + Send + Sync> {
+    let done = std::sync::atomic::AtomicBool::new(false);
+    Arc::new(move || {
+        if !done.swap(true, std::sync::atomic::Ordering::SeqCst) {
+            f();
+        }
+    })
+}
+
+/// R-7, Rule 3a (round 2, P1-1): the registry changes after a folder was admitted and before its view is built. The project served
+/// is exactly the one admitted, or none (`stale`): never the project the folder resolves to now. Both from the roots and from the launch.
+#[test]
+fn a_registry_change_after_admission_never_serves_another_project() {
+    // From the roots: A was admitted at folder a; then a is B's root and A's is b.
+    let r = rig("plain", true, 2_000);
+    let (ws, base) = (r.ws.clone(), r.base.clone());
+    r.roots().hooks.lock().unwrap().admitted = Some(once(move || register(&ws, &[(A, &base.join("b")), (B, &base.join("a"))])));
+    r.send(json!({"jsonrpc": "2.0", "id": 10, "method": "tools/call", "params": {"name": "session_brief", "arguments": {}}}));
+    r.answer(1, json!([r.uri("a")]));
+    let brief = r.wait_reply(10)["result"]["content"][0]["text"].as_str().unwrap().to_string();
+    assert!(!brief.contains("001-a") && !brief.contains("001-b") && brief.contains("roots stale"), "{brief}");
+    // From the launch folder: the same swap under a session launched in A.
+    let r = rig("a", true, 2_000);
+    let (ws, base) = (r.ws.clone(), r.base.clone());
+    r.roots().hooks.lock().unwrap().admitted = Some(once(move || register(&ws, &[(A, &base.join("b")), (B, &base.join("a"))])));
+    let brief = r.brief(10);
+    assert!(!brief.contains("001-a") && !brief.contains("001-b") && brief.contains("project source: home (shadowed: launch-folder stale)"), "{brief}");
+}
+
+/// A session launched in project A at a folder outside the Delphi home (markers inside the home are not judged, `specs/058`
+/// §23.3.1), so a test can hold its launch folder. The returned directory must outlive the rig.
+fn outside_rig() -> (Rig, tempfile::TempDir, PathBuf) {
+    let t = tempfile::tempdir().unwrap();
+    let ws = crate::workspace::tests::make_workspace(t.path()).dir;
+    let base = std::fs::canonicalize(t.path()).unwrap();
+    let outside = tempfile::tempdir().unwrap();
+    let a = std::fs::canonicalize(outside.path()).unwrap().join("a");
+    std::fs::create_dir_all(a.join("specs")).unwrap();
+    std::fs::write(a.join("specs/001-a.md"), "---\nid: spec-001\nstatus: approved\n---\n# A\nthe 001-a procedure\n").unwrap();
+    register(&ws, &[(A, &a)]);
+    let r = Rig { ws, base, _t: t, tx: mpsc_dummy(), sink: Sink::default(), th: None, srv: None }.boot(a.to_str().unwrap(), true, 2_000, None);
+    (r, outside, a)
+}
+
+/// R-7, `specs/058` §23.2 R4 (round 2, P1-2): a launch folder held after the session started is served a real home-only view, not
+/// the project the session cached at startup.
+#[test]
+fn a_launch_folder_held_after_start_is_served_home_only() {
+    let (r, _outside, a) = outside_rig();
+    assert!(r.tool(10, "specs_list", json!({})).contains("001-a"), "the fixture: the launch project at start");
+    std::fs::write(a.join(delphi_core::project_marker::NAME), "not an id").unwrap();
+    assert!(crate::scope::resolve(&r.ws, &a).held.is_some(), "the fixture: the launch folder is now held");
+    for (id, tool, args) in [(11, "specs_list", json!({})), (12, "search_project", json!({"query": "procedure"})), (13, "specs_status", json!({}))] {
+        let out = r.tool(id, tool, args);
+        assert!(!out.contains("001-a"), "{tool}: {out}");
+    }
+    r.send(json!({"jsonrpc": "2.0", "id": 14, "method": "resources/list"}));
+    assert!(!r.wait_reply(14).to_string().contains("001-a"));
+}
+
+/// R-3, R-7 (round 2, P2-3): a call that times out publishes its fall to home, so the late reply that restores A is a new binding and a
+/// URI listed before stays dead. A session served from its launch folder alone keeps the bare URIs it had before roots.
+#[test]
+fn a_timeout_is_published_so_a_late_reply_is_a_new_binding() {
+    let r = rig("plain", true, 400);
+    r.bind_a();
+    r.send(json!({"jsonrpc": "2.0", "id": 11, "method": "resources/list"}));
+    let uri = spec_uri(&r.wait_reply(11));
+    assert!(uri.contains(BINDING_TAG));
+    r.send(json!({"jsonrpc": "2.0", "method": "notifications/roots/list_changed"}));
+    assert!(r.brief(12).contains("roots skipped"), "the refresh went unanswered");
+    r.answer(2, json!([r.uri("a")]));
+    std::thread::sleep(Duration::from_millis(100));
+    assert!(r.brief(13).contains("001-a"), "the late reply serves later calls");
+    r.send(json!({"jsonrpc": "2.0", "id": 14, "method": "resources/read", "params": {"uri": uri}}));
+    let e = r.wait_reply(14);
+    assert!(e["error"]["message"].as_str().is_some_and(|m| m.starts_with("scope_changed")), "{e}");
+    // Launch-only: bare URIs, read bare.
+    let r = rig("a", true, 400);
+    r.send(json!({"jsonrpc": "2.0", "id": 10, "method": "resources/list"}));
+    let uri = spec_uri(&r.wait_reply(10));
+    assert!(!uri.contains(BINDING_TAG), "{uri}");
+    r.send(json!({"jsonrpc": "2.0", "id": 11, "method": "resources/read", "params": {"uri": uri}}));
+    assert!(r.wait_reply(11)["result"]["contents"][0]["text"].as_str().is_some_and(|t| t.contains("001-a procedure")));
+}
+
+/// R-4 (round 2, P2-4): a request the envelope checks refuse is answered at once and never waits for the roots.
+#[test]
+fn a_malformed_request_never_waits_for_the_roots() {
+    let r = rig("plain", true, 5_000);
+    let t = Instant::now();
+    r.send(json!({"jsonrpc": "1.0", "id": 10, "method": "tools/call", "params": {"name": "session_brief", "arguments": {}}}));
+    let e = r.wait_reply(10);
+    assert!(e["error"].is_object() && t.elapsed() < Duration::from_secs(1), "{e} after {:?}", t.elapsed());
+}
+
+/// R-5 (round 2, P2-4): a call cancelled while it resolves publishes nothing, even when the cancellation lands just before the
+/// publication: the binding and its generation are unchanged, so a URI listed before still reads.
+#[test]
+fn a_cancelled_call_publishes_nothing() {
+    let r = rig("plain", true, 5_000);
+    r.bind_a();
+    r.send(json!({"jsonrpc": "2.0", "id": 11, "method": "resources/list"}));
+    let uri = spec_uri(&r.wait_reply(11));
+    // The roots change to nothing usable; a call resolving that is cancelled at the publication step.
+    let tx = std::sync::Mutex::new(r.tx.clone());
+    r.roots().hooks.lock().unwrap().publish = Some(once(move || {
+        tx.lock().unwrap().send(line(json!({"jsonrpc": "2.0", "method": "notifications/cancelled", "params": {"requestId": 20}}))).unwrap();
+        std::thread::sleep(Duration::from_millis(300));
+    }));
+    r.send(json!({"jsonrpc": "2.0", "method": "notifications/roots/list_changed"}));
+    r.answer(2, json!([r.uri("plain")]));
+    std::thread::sleep(Duration::from_millis(100));
+    r.send(json!({"jsonrpc": "2.0", "id": 20, "method": "tools/call", "params": {"name": "session_brief", "arguments": {}}}));
+    std::thread::sleep(Duration::from_millis(600));
+    assert!(r.reply(20).is_none(), "a cancelled call is not answered");
+    // Back to A: the same binding as before, so the earlier URI still reads.
+    r.send(json!({"jsonrpc": "2.0", "method": "notifications/roots/list_changed"}));
+    r.answer(3, json!([r.uri("a")]));
+    std::thread::sleep(Duration::from_millis(100));
+    r.send(json!({"jsonrpc": "2.0", "id": 21, "method": "resources/read", "params": {"uri": uri}}));
+    let read = r.wait_reply(21);
+    assert!(read["result"]["contents"][0]["text"].as_str().is_some_and(|t| t.contains("001-a procedure")), "the cancelled call published a fall to home: {read}");
+}
+
+/// R-7 (round 2, P2-5): no folder is resolved under the roots lock (a resolution there fails the test, see `mcp_roots::locked`): the
+/// roots, the launch folder, a held launch and the fallback all answer.
+#[test]
+fn no_folder_is_resolved_under_the_roots_lock() {
+    let r = rig("plain", true, 300);
+    r.bind_a();
+    r.send(json!({"jsonrpc": "2.0", "id": 11, "method": "resources/list"}));
+    r.wait_reply(11);
+    let roots = r.roots();
+    let r2 = roots.clone();
+    let left = Arc::new(std::sync::Mutex::new(3usize));
+    roots.hooks.lock().unwrap().before = Some(Arc::new(move || {
+        let mut n = left.lock().unwrap();
+        if *n > 0 {
+            *n -= 1;
+            r2.on_list_changed();
+        }
+    }));
+    assert!(r.brief(12).contains("roots skipped"), "the fallback answers");
+    // The launch branches, a project and then a held folder, resolve nothing under the lock either.
+    let (r, _outside, a) = outside_rig();
+    assert!(r.brief(10).contains("001-a"));
+    std::fs::write(a.join(delphi_core::project_marker::NAME), "not an id").unwrap();
+    assert!(!r.brief(11).contains("001-a"));
+}
+
+/// R-3 (round 2, P2-6): a `list_changed` while the roots are not eligible still supersedes the tracked request: its late payload,
+/// which describes roots that changed, is never applied.
+#[test]
+fn a_change_while_ineligible_supersedes_the_tracked_request() {
+    let r = rig("plain", true, 5_000);
+    let first = r.roots_request(1)["id"].clone();
+    let roots = r.roots();
+    roots.set_eligible(false);
+    r.send(json!({"jsonrpc": "2.0", "method": "notifications/roots/list_changed"}));
+    std::thread::sleep(Duration::from_millis(100));
+    roots.set_eligible(true);
+    r.send(json!({"jsonrpc": "2.0", "id": first, "result": {"roots": [r.uri("a")]}}));
+    std::thread::sleep(Duration::from_millis(100));
+    assert!(!roots.has_snapshot(), "a superseded payload was applied");
+}
+
+/// R-5 (round 2, P2-7): only a well-formed notification changes roots state: one with an `id`, or not JSON-RPC 2.0, does not.
+#[test]
+fn a_malformed_notification_changes_no_roots_state() {
+    let r = rig("plain", true, 2_000);
+    r.bind_a();
+    for (i, bad) in [
+        json!({"jsonrpc": "2.0", "id": 90, "method": "notifications/roots/list_changed"}),
+        json!({"jsonrpc": "1.0", "method": "notifications/roots/list_changed"}),
+        json!({"method": "notifications/roots/list_changed"}),
+        json!({"jsonrpc": "2.0", "method": "notifications/roots/list_changed", "params": [1]}),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        r.send(bad.clone());
+        std::thread::sleep(Duration::from_millis(100));
+        assert_eq!(r.roots_requests(), 1, "{bad}");
+        let t = Instant::now();
+        assert!(r.brief(20 + i as i64).contains("001-a") && t.elapsed() < Duration::from_secs(1), "{bad}");
+    }
+}
+
+/// 062-A4 (round 2, P2-8): in a session whose project the roots chose, `kb_retrieve`'s shared research group is still asked of the
+/// daemon exactly as before roots, from the launch folder with no binding and nothing of the roots' project; the reads of the roots'
+/// project are not reported to it.
+#[test]
+fn kb_retrieve_keeps_the_launch_research_group_under_roots() {
+    use std::io::{BufRead, Write};
+    let (_d, sock, seen) = crate::mcp_test_peer::fake_peer(|_, mut r, mut w, got| {
+        crate::mcp_test_peer::handshake(&mut r, &mut w);
+        let _ = r.read_until(b'\n', got);
+        let id = serde_json::from_slice::<Value>(got).map(|v| v["id"].clone()).unwrap_or(Value::Null);
+        let _ = writeln!(w, "{}", json!({"jsonrpc": "2.0", "id": id, "result": {"results": []}}));
+    });
+    let r = rig_linked("plain", 2_000, sock);
+    r.bind_a();
+    r.tool(20, "kb_retrieve", json!({"query": "procedure", "use": "explore"}));
+    r.tool(21, "search_project", json!({"query": "procedure"}));
+    let t = Instant::now();
+    while seen.requests() < 1 && t.elapsed() < Duration::from_secs(10) {
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    std::thread::sleep(Duration::from_millis(200));
+    let sent: Vec<Value> = seen.0.lock().unwrap().iter().filter(|b| !b.is_empty()).map(|b| serde_json::from_slice(b).unwrap()).collect();
+    let search: Vec<&Value> = sent.iter().filter(|v| v["method"] == "host.search_kb").collect();
+    assert_eq!(search.len(), 1, "{sent:?}");
+    assert_eq!(search[0]["params"]["only"], json!("project_research"));
+    let launch = r.base.join("plain").to_string_lossy().to_string();
+    let a = r.base.join("a").to_string_lossy().to_string();
+    for v in &sent {
+        assert_eq!(v["params"]["cwd"], json!(launch), "{v}");
+        assert!(v["params"].get("binding").is_none() && !v.to_string().contains(&a) && v["method"] != "host.reads_seen", "{v}");
+    }
+    assert!(r.srv.as_ref().unwrap().host_session.reported.lock().unwrap().is_empty(), "the roots' reads were reported");
+}
+
+/// R-2 (round 2, P2-8): the workspace-only tools never wait for the roots.
+#[test]
+fn workspace_only_tools_do_not_wait_for_the_roots() {
+    let r = rig("plain", true, 5_000);
+    r.roots_request(1);
+    for (id, tool, args) in [(10, "route", json!({"task": "review a design"})), (11, "propose_council_record", json!({}))] {
+        let t = Instant::now();
+        r.send(json!({"jsonrpc": "2.0", "id": id, "method": "tools/call", "params": {"name": tool, "arguments": args}}));
+        r.wait_reply(id);
+        assert!(t.elapsed() < Duration::from_secs(1), "{tool} waited {:?}", t.elapsed());
+    }
 }
