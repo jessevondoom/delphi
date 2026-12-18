@@ -1183,6 +1183,11 @@ This amendment depends on the draft amendment of spec 089 in PR #1300: without i
 
 **Hours:** 15-21, plus 3-4 for the per-carrier read-mediation probe, agy's startup check included (its own slice, first; agy's part after its quota returns on 2026-12-20). The Codex probe is deferred.
 
+| Slice | Work | Hours |
+| :-- | :-- | :-- |
+| A8-S1 | Read tools for every role on Claude and on Copilot (its probe passed, #1312), filtered copy, rubric copies, budget bounds, receipts; agy stays `none (carrier)` until its probe | 15-21 |
+| A8-S2 | agy probe (startup isolation) and its reads, after agy quota returns | 3-4 |
+
 **Not verified.**
 - That `host_ask_family` in `service.rs` sets the span as toolless (taken from `specs/089` §18 rule 1).
 - That the forge reader (`ForgeSeat`, `forge_tools::gate`, the watchdog) can serve an `ask_family` span as it serves an F2 reviewer; the Panel's `readonly` path has no watchdog and is not the model.
