@@ -298,6 +298,8 @@ The sandbox is optional, and by default the harness is the operator's own `claud
 
 Revision 2 (2026-12-18) answers red-team read t_0014: the ratify card is dropped (nothing is blocked, so nothing is asked), the line shows fixed labels only, and the parity claims are limited to effects that go through Delphi.
 
+Revision 3 (2026-12-18) answers red-team reads t_0028 and the Copilot session's read posted on PR #1306: the line keeps `specs/036` R5's exception for `[update] require_signed`, the hook reads a coherent snapshot, a failed read gives one fixed line and changes nothing, no parser text or hash is ever shown, and the label order is corrected.
+
 **Authority.** The operator, 2026-12-18, verbatim: "in general, if delphi security is more rigid than the CLI tooling we're running in it risks losing the operator entirely and defeating the point of the system since the tools they work in can simply work around us. there's no point in lowering our capabilities if the security is theater only" / "and only ask if the tool would have been blocked i do not want additional operator hassle" / "apply all the findings so far".
 
 **The parity test, applied.** The security sweep of 2026-12-18 asked whether ratifying `[grades]`, `[seats] spread`, `[routing] max_cost_class` and `[search]` (`crates/delphi-core/src/lock.rs:33-55`) is theater. It is not, so all four stay pinned:
@@ -318,21 +320,25 @@ Revision 2 (2026-12-18) answers red-team read t_0014: the ratify card is dropped
    - **The host session brief.** The session-start hook computes the line itself from `config.toml`, `local/ratified.lock` and the ratified copy, with `lock::access_blocks` and the same pin comparison `effective_config` uses. Hooks never ask the daemon (`host_hooks.rs`).
    - **The daemon's notices** (`Booted.notices`), which the console and the app show.
    - **The error log, at `warn`,** once per distinct diff hash per daemon run.
-   - The line ends: "the ratified values stay in force; review with /ratify."
+   - The line ends: "the ratified values stay in force; review with /ratify." When `[update]` is among the labels it ends instead: "the ratified values stay in force, except that `[update] require_signed = true` applies from either copy (specs/036 R5); review with /ratify." Both endings are fixed text and show no value.
+ - **A coherent read.** The hook reads `local/ratified.lock`, then the ratified copy, and checks the copy's hash against the lock's `config.toml#access` entry. On a mismatch (a `/ratify` in between) it reads both once more. It reads `config.toml` last.
+ - **A read that fails.** If any of the three files cannot be read or parsed, or the copy still fails its hash, the brief carries one fixed line, "Delphi could not compare config.toml with its ratified copy; review with /ratify." When the daemon's own read fails, its notice carries the same line and its `warn` line names only which file failed (`config.toml`, `ratified.lock` or the ratified copy). No parser or OS error text, no value and no diff hash is ever shown in the brief, the notices or the log; the dedup hash stays internal.
+ - **Read-only.** Computing the line, or failing to, writes nothing, calls no daemon, ratifies nothing and changes no permission. The policy in force is `effective_config`'s either way.
 3. **No card is raised.** Nothing is blocked: the ratified values stay in force (`effective_config`), so there is nothing to ask. `/ratify`, its channels and `GOVERNANCE.md` §5.7 are unchanged.
-4. Until the operator ratifies, the ratified copy stays in force, as today.
+4. Until the operator ratifies, the ratified copy stays in force, as today, with `specs/036` R5's exception unchanged: a live `[update] require_signed = true` applies at once, and its removal waits for ratification.
 
 **Acceptance criteria**
 
 | AC | Criterion | Test |
 | :-- | :-- | :-- |
 | 009-A4-1 | An unratified edit to `[grades]` gives a notice naming `[grades]`. | `unratified_grades_edit_names_the_key` |
-| 009-A4-2 | A mixed edit of `[grades]`, `[seats] spread`, `[search]` and `[auth.corp-okta]` names exactly `[grades]`, `[search]`, `[auth]` and `[seats] spread`, in the fixed order. | `a_mixed_edit_names_each_label_and_no_subtable` |
-| 009-A4-3 | Hostile names and values (a sub-table name or a value carrying an instruction or a newline, an unpinned table) put none of their text in the brief, the notices or the log. | `hostile_names_and_values_never_reach_the_brief_or_log` |
-| 009-A4-4 | The host session brief carries the line, one line of at most 200 characters, computed without the daemon. | `brief_carries_the_unratified_config_line` |
-| 009-A4-5 | With a non-default ratified `[grades]` and a different live one, `effective_config` returns the ratified value, before and after a daemon restart. | `consumers_keep_the_ratified_value_while_an_edit_is_unratified` |
+| 009-A4-2 | A mixed edit of `[grades]`, `[seats] spread`, `[search]` and `[auth.corp-okta]` names exactly `[auth]`, `[search]`, `[grades]` and `[seats] spread`, in that order (`ACCESS_KEYS`, then `PINNED_KEYS`). | `a_mixed_edit_names_each_label_and_no_subtable` |
+| 009-A4-3 | Hostile names and values (a sub-table name or a value carrying an instruction or a newline, an unpinned table) put none of their text in the brief, the notices or the log. A malformed `config.toml`, lock or ratified copy holding a synthetic secret marker gives the fixed failure line, and neither the marker nor the diff hash appears in any of the three. | `hostile_names_and_values_never_reach_the_brief_or_log`, `a_malformed_file_gives_the_fixed_line_and_leaks_nothing` |
+| 009-A4-4 | The installed session-start hook, run as the host runs it (same user, same environment, its real paths), carries the line, one line of at most 200 characters, computed without the daemon. With the lock or the ratified copy unreadable to it, it carries the fixed failure line. A `/ratify` that lands between its reads gives the right line or the failure line, never a wrong label. | `brief_carries_the_unratified_config_line`, `installed_hook_reads_under_its_real_permissions`, `a_ratify_between_reads_never_names_a_wrong_key` |
+| 009-A4-5 | With a non-default ratified `[grades]` and a different live one, `effective_config` returns the ratified value, before and after a daemon restart. Emitting the line, or failing to, leaves the policy in force unchanged, also for an unratified `[[endpoints]]` or `[auth]` edit. | `consumers_keep_the_ratified_value_while_an_edit_is_unratified`, `the_notice_changes_no_policy` |
 | 009-A4-6 | An unratified edit raises no card, whether or not a seat ran, and logs once per diff hash per daemon run. | `an_unratified_edit_raises_no_card_and_logs_once` |
+| 009-A4-7 | `specs/036` R5 both ways: a live `require_signed = true` absent from the ratified copy is in force at once, and the line names `[update]` with the R5 ending; a live removal of a ratified `true` leaves it in force until ratified, with the same line. | `the_line_keeps_r5_both_ways` |
 
-**Hours:** 2-3.
+**Hours:** 3-4.
 
-**Not verified.** That the session-start hook can read `local/ratified.lock` and the ratified copy (permissions); how the app shows the notice.
+**Not verified.** That the session-start hook can read `local/ratified.lock` and the ratified copy (permissions; AC 009-A4-4 now proves it on the installed hook); how the app shows the notice; whether any pinned key other than `[update] require_signed` takes effect from the live file (`lock.rs` names only that one).

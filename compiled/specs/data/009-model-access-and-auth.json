@@ -126,7 +126,7 @@
   "schema_version": 1,
   "source": {
     "path": "specs/009-model-access-and-auth.md",
-    "sha256": "370589b23b959f331c2ea7276a7647f035fe38d4c283685c3609ea74663f8d43"
+    "sha256": "31972a1ab404ae2f8102771bd621637069e6a8b95197c9dc03670006fc8f005b"
   },
   "source_status_at_hash": {
     "line": {
@@ -139,7 +139,7 @@
       },
       "text": "status: approved   # by the operator, 2026-10-23, after Council 003"
     },
-    "sha256": "370589b23b959f331c2ea7276a7647f035fe38d4c283685c3609ea74663f8d43",
+    "sha256": "31972a1ab404ae2f8102771bd621637069e6a8b95197c9dc03670006fc8f005b",
     "word": "approved"
   },
   "spec": {
