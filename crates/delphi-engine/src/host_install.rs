@@ -1091,7 +1091,7 @@ pub(crate) mod pinned {
 
     /// Whether a folder on an install path is safe from other users (review of #1287 round 9): owned by this user or root, no group
     /// write bit and no other write bit, unless it is a root-owned sticky folder (as `/tmp`, root's and 1777: sticky stops others
-    /// renaming what is in it), and no ACL entry that allows anything ([`acl_allows`]). Anything unreadable is unsafe.
+    /// renaming what is in it), and no ACL entry that allows anything ([`any_allow_acl`]). Anything unreadable is unsafe.
     fn component_ok(fd: &OwnedFd) -> bool {
         // SAFETY: as in `ours`.
         let mut st: libc::stat = unsafe { std::mem::zeroed() };
@@ -1103,14 +1103,14 @@ pub(crate) mod pinned {
         // A root-owned sticky folder (`/tmp` is root's, 1777) may be written by group and others: sticky stops them renaming or
         // removing what is in it.
         let root_sticky = st.st_uid == 0 && st.st_mode & libc::S_ISVTX != 0;
-        owner_ok && (st.st_mode & 0o022 == 0 || root_sticky) && !acl_allows(fd)
+        owner_ok && (st.st_mode & 0o022 == 0 || root_sticky) && !any_allow_acl(fd)
     }
 
     /// Whether `fd` carries an ACL entry that allows anything, or that cannot be told (fail closed). macOS: any ALLOW entry of its
     /// extended ACL (deny-only entries, such as a home folder's `everyone deny delete`, are fine). Linux: a named-user or named-group
     /// entry with write in its `system.posix_acl_access` xattr.
     #[cfg(target_os = "macos")]
-    fn acl_allows(fd: &OwnedFd) -> bool {
+    fn any_allow_acl(fd: &OwnedFd) -> bool {
         use std::ffi::c_void;
         unsafe extern "C" {
             fn acl_get_fd_np(fd: libc::c_int, ty: libc::c_int) -> *mut c_void;
@@ -1144,7 +1144,7 @@ pub(crate) mod pinned {
     /// Linux (review of #1287 round 10): any named-user or named-group entry, whatever its permissions, in the access ACL or in
     /// the default ACL a folder hands to what is made in it, is refused; an ACL that cannot be read or parsed is refused too.
     #[cfg(target_os = "linux")]
-    fn acl_allows(fd: &OwnedFd) -> bool {
+    fn any_allow_acl(fd: &OwnedFd) -> bool {
         [c"system.posix_acl_access", c"system.posix_acl_default"].iter().any(|name| {
             let mut buf = [0u8; 4096];
             // SAFETY: `buf` is writable for its length; the name is a valid C string.
@@ -1167,7 +1167,7 @@ pub(crate) mod pinned {
     }
 
     #[cfg(not(any(target_os = "macos", target_os = "linux")))]
-    fn acl_allows(_fd: &OwnedFd) -> bool {
+    fn any_allow_acl(_fd: &OwnedFd) -> bool {
         false
     }
 
@@ -1217,7 +1217,7 @@ pub(crate) mod pinned {
         // SAFETY: as in `ours`.
         let mut st: libc::stat = unsafe { std::mem::zeroed() };
         let loose_mode = unsafe { libc::fstat(fd.as_raw_fd(), &mut st) != 0 || st.st_mode & 0o022 != 0 };
-        loose_mode || acl_allows(&fd)
+        loose_mode || any_allow_acl(&fd)
     }
 
     /// The device and inode of an open descriptor.
