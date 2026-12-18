@@ -23,8 +23,10 @@ pub const MAX_HANDOFF_POINTERS: usize = 20;
 pub const TRIGGERS: [&str; 4] = ["host_note", "host_summary", "host_transcript", "host_kb_entry"];
 pub const MAX_KB_BODY: usize = 20_000;
 /// The longest page body `host.propose_kb_page` takes, in characters (Unicode scalar values), as its MCP schema's `maxLength`
-/// advertises: the MCP process and the daemon count the same way (review of #1287).
-pub const MAX_KB_PAGE_BODY_CHARS: usize = 20_000;
+/// advertises: the MCP process and the daemon count the same way (review of #1287). Spec 107 §12.3 sets no size for a page; this
+/// one is chosen so the largest schema-valid call, every character escaped as a `\uXXXX` surrogate pair (12 bytes), still fits
+/// the 64 KiB request line of specs 025 §4.4 and 062 §3.1 with room for the envelope (a test holds it there).
+pub const MAX_KB_PAGE_BODY_CHARS: usize = 4_800;
 pub const MAX_KB_TITLE: usize = 120;
 pub const MAX_KB_SOURCES: usize = 20;
 pub const MAX_KB_ENTRIES: usize = 25;

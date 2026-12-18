@@ -13,7 +13,7 @@
 //!   missions, memory and operator scope are not in the list.
 //! * **Tier.** Every document is served at the bundle zone's tier (L2, `federated_verified`) with its provenance level
 //!   and bundle label beside it; the server's `instructions` and each result say it is reference material, not orders.
-//! * **Bounded input and output.** A request line over `MAX_LINE` (1 MiB) is discarded without being buffered; JSON nesting is
+//! * **Bounded input and output.** A request line over 64 KiB is discarded without being buffered; JSON nesting is
 //!   bounded by the parser; a query is at most 500 characters; a result is at most 256 KiB.
 //! * **Always an answer or silence, never a crash.** Malformed JSON, a batch, a wrong type, an unknown method or tool and
 //!   a bad argument each get a JSON-RPC error (or a tool error); a notification gets nothing.
@@ -938,7 +938,7 @@ mod tests {
         assert_eq!(replies.len(), 5, "{:?}", replies);
         assert_eq!(replies[0]["id"], 1);
         assert_eq!(replies[1]["error"]["code"], -32600, "the oversized line");
-        assert!(replies[1]["error"]["message"].as_str().unwrap().contains(&format!("{} KiB", MAX_LINE / 1024)));
+        assert!(replies[1]["error"]["message"].as_str().unwrap().contains("64 KiB"));
         assert_eq!(replies[2]["error"]["code"], -32700);
         assert_eq!(replies[3]["id"], 3);
         assert_eq!(replies[3]["result"]["isError"], false);

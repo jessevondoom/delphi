@@ -4055,7 +4055,7 @@ mod tests {
             (with("title", json!("")), "`title` is at least 1 character"),
             (with("title", json!("t".repeat(121))), "`title` is at most 120 characters"),
             (with("body", json!("")), "`body` is at least 1 character"),
-            (with("body", json!("b".repeat(20001))), "`body` is at most 20000 characters"),
+            (with("body", json!("b".repeat(4801))), "`body` is at most 4800 characters"),
             (json!("a page"), "takes an object"),
         ] {
             let r = call_tool(&mut s, "propose_kb_page", args.clone());
@@ -4121,34 +4121,52 @@ mod tests {
         }
     }
 
-    /// Review of #1287 round 4: the request line limit covers the largest request any advertised tool accepts, at the worst
-    /// escaping a client may use, with room for the envelope; and it is no larger than what the daemon's socket takes, since a
-    /// call is passed on there (re-encoded, at most 6 bytes a character, so smaller than here). A tool whose schema leaves a
-    /// string or array unbounded is named, so the limit cannot silently fall behind a new schema.
+    /// Review of #1287 rounds 4 and 5: the request line stays at 64 KiB (specs 025 §4.4 and 062 §3.1), and `propose_kb_page`'s
+    /// largest schema-valid call, at the worst escaping a client may use (12 bytes a character) and with room for the envelope,
+    /// fits it. Older tools whose schemas allow more than the line are named, exactly, so no new one can join them; so are the
+    /// older fields with no bound at all.
     #[test]
-    fn the_request_line_limit_covers_every_schema_valid_tool_call_at_worst_case_escaping() {
+    fn the_page_tool_fits_the_64_kib_line_at_worst_case_escaping_and_no_new_tool_outgrows_it() {
         const ENVELOPE: usize = 4096; // {"jsonrpc","id","method","params":{"name","arguments","_meta":{"progressToken"}}}, ids and tokens
+        assert_eq!(crate::mcp_wire::MAX_LINE, 64 * 1024, "specs 025 §4.4 and 062 §3.1");
         let mut open = Vec::new();
-        let mut biggest = (0, String::new());
-        // Two older tools advertise more than the daemon's socket (1 MiB) has ever taken in one call, at worst-case escaping:
-        // `capture_source` (20 sources of up to 256 KiB text each) and `record_research` (its answer and sources). A call that
-        // large is refused whole at the line, before anything is read or sent. That predates this limit (outside spec 107 D2)
-        // and is reported, not changed, here.
-        const OVER_BEFORE: [&str; 2] = ["capture_source", "record_research"];
-        let mut sizes = Vec::new();
+        let mut over = Vec::new();
+        let mut page_worst = 0;
         for t in tools().as_array().unwrap().iter().chain(crate::bundle_serve::tools().as_array().unwrap()) {
             let name = t["name"].as_str().unwrap().to_string();
-            sizes.push((worst_json(&t["inputSchema"], &name, &mut Vec::new()), name.clone()));
-            if OVER_BEFORE.contains(&name.as_str()) {
-                continue;
-            }
             let w = worst_json(&t["inputSchema"], &name, &mut open);
-            if w > biggest.0 {
-                biggest = (w, name);
+            if name == "propose_kb_page" {
+                page_worst = w;
+            }
+            if w + ENVELOPE > crate::mcp_wire::MAX_LINE {
+                over.push(name);
             }
         }
-        // Fields that predate this limit and still have no bound in their schema (outside spec 107 D2): the line limit is their
-        // only bound, as the 64 KiB limit was before, and their daemon methods check them. No new one may join them.
+        assert!(page_worst > 0 && page_worst + ENVELOPE <= crate::mcp_wire::MAX_LINE, "propose_kb_page can take {page_worst} bytes");
+        // The page body is the largest the line allows, to within a hundred characters.
+        assert!(page_worst + ENVELOPE + 100 * 12 > crate::mcp_wire::MAX_LINE, "{page_worst}");
+        // Tools that predate spec 107 D2 and whose schemas already allow more than 64 KiB at worst-case escaping: a call that large
+        // is refused whole at the line, before anything is read or sent, as on main. Reported, not changed, here.
+        over.sort();
+        const OVER_BEFORE: &[&str] = &[
+            "ask_family",
+            "capture_source",
+            "consult_orchestrator",
+            "council_frame",
+            "council_open",
+            "council_submit",
+            "handoff_put",
+            "propose_council_record",
+            "record_finding",
+            "record_research",
+            "record_session_summary",
+            "request_council",
+            "request_help",
+            "request_research",
+            "research_feed",
+        ];
+        assert_eq!(over, OVER_BEFORE, "a tool new to the line's overflow");
+        // Fields that predate this slice and still have no bound in their schema: the line limit is their only bound, as before.
         const OPEN_BEFORE: [&str; 7] = [
             "request_test_authorization.manifest[].argv[]",
             "request_test_authorization.manifest[].files[]",
@@ -4159,21 +4177,15 @@ mod tests {
             "search.bundle",
         ];
         open.retain(|f| !OPEN_BEFORE.contains(&f.as_str()));
-        assert!(open.is_empty(), "every string and array a new tool takes needs a bound for the line limit to cover it: {open:?}");
-        sizes.sort();
-        assert!(biggest.0 + ENVELOPE <= crate::mcp_wire::MAX_LINE, "{} can take {} bytes, over the {}-byte line limit: {sizes:?}", biggest.1, biggest.0, crate::mcp_wire::MAX_LINE);
-        eprintln!("largest schema-valid calls, worst-case escaping: {:?}", &sizes[sizes.len().saturating_sub(4)..]);
-        assert_eq!(crate::mcp_wire::MAX_LINE, delphi_core::server::MAX_LINE, "the stdio limit is the daemon's");
-        // The page tool, the reason for the round: a 20,000-character body of characters outside the BMP, all escaped.
-        let page = tools().as_array().unwrap().iter().find(|t| t["name"] == "propose_kb_page").unwrap()["inputSchema"].clone();
-        assert!(worst_json(&page, "page", &mut Vec::new()) > 64 * 1024, "the old 64 KiB limit was too small for it");
+        assert!(open.is_empty(), "every string and array a new tool takes needs a bound: {open:?}");
     }
 
-    /// Review of #1287 round 4, through the stdio framing `delphi mcp` reads (`mcp_serve::serve`, not `Server::handle`): a page of
-    /// 20,000 emoji, each escaped as a `\uXXXX` surrogate pair (about 240 KB on the line), is read whole, passed on to the daemon
-    /// once with the body intact, and answered; a line over the limit is still refused, with the limit it says.
+    /// Review of #1287 round 5, through the stdio framing `delphi mcp` reads (`mcp_serve::serve`, not `Server::handle`): at the
+    /// boundary. A page of 4,800 emoji, each escaped as a `\uXXXX` surrogate pair (57,600 bytes of body on the line), with a full
+    /// title, role and model escaped the same way, is read whole, passed on to the daemon once with the body intact, and answered;
+    /// 4,801 is refused as a tool error and never sent; a line one byte over 64 KiB is refused at the framing.
     #[test]
-    fn a_page_of_20000_escaped_emoji_crosses_the_stdio_framing_whole() {
+    fn a_page_at_the_body_limit_crosses_the_stdio_framing_whole_and_one_more_character_is_refused() {
         use crate::mcp_test_peer::{fake_peer, handshake};
         use std::sync::{Arc, Mutex};
         #[derive(Clone, Default)]
@@ -4193,31 +4205,38 @@ mod tests {
         let (_d, sock, seen) = fake_peer(|_, mut r, mut w, got| {
             if handshake(&mut r, &mut w) {
                 let mut line = String::new();
-                if std::io::BufRead::read_line(&mut r, &mut line).unwrap_or(0) > 0 {
+                while std::io::BufRead::read_line(&mut r, &mut line).unwrap_or(0) > 0 {
                     got.extend_from_slice(line.as_bytes());
                     let id = serde_json::from_str::<Value>(&line).map(|v| v["id"].clone()).unwrap_or(Value::Null);
                     let _ = std::io::Write::write_all(&mut w, format!("{}\n", json!({"jsonrpc": "2.0", "id": id, "result": {"staged": true, "path": "drafts/x.md"}})).as_bytes());
+                    line.clear();
                 }
             }
         });
         s.link = Some(HostLink::at(sock, &dir));
-        let body = "\u{1F600}".repeat(20_000);
-        let escaped = "\\uD83D\\uDE00".repeat(20_000);
-        let line = format!(r#"{{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{{"name":"propose_kb_page","arguments":{{"title":"Emoji","body":"{escaped}"}}}}}}"#);
-        assert!(line.len() > 64 * 1024 && line.len() <= crate::mcp_wire::MAX_LINE, "{}", line.len());
+        let e = |n: usize| "\\uD83D\\uDE00".repeat(n);
+        let call = |id: u64, body: &str| format!(r#"{{"jsonrpc":"2.0","id":{id},"method":"tools/call","params":{{"name":"propose_kb_page","arguments":{{"title":"{}","body":"{body}","role":"{}","model":"{}","confidence":"medium"}}}}}}"#, e(120), e(64), e(64));
+        let at = call(7, &e(4_800));
+        let past = call(8, &e(4_801));
+        assert!(at.len() > 59 * 1024 && at.len() <= crate::mcp_wire::MAX_LINE, "{}", at.len());
+        assert!(past.len() <= crate::mcp_wire::MAX_LINE, "one more character still fits the line, so the tool refuses it: {}", past.len());
         let over = format!("{}\n", "x".repeat(crate::mcp_wire::MAX_LINE + 1));
-        let input = format!("{line}\n{over}");
+        let input = format!("{at}\n{past}\n{over}");
         let out = Sink::default();
         crate::mcp_serve::serve(Arc::new(s), std::io::Cursor::new(input.into_bytes()), out.clone());
         let text = String::from_utf8(out.0.lock().unwrap().clone()).unwrap();
         let replies: Vec<Value> = text.lines().map(|l| serde_json::from_str(l).unwrap()).collect();
         let page = replies.iter().find(|r| r["id"] == 7).unwrap_or_else(|| panic!("no answer to the page: {text}"));
         assert_eq!(page["result"]["isError"], false, "{page}");
-        assert_eq!(seen.requests(), 1, "passed on once");
+        let refused = replies.iter().find(|r| r["id"] == 8).unwrap_or_else(|| panic!("no answer to the longer page: {text}"));
+        assert_eq!(refused["result"]["isError"], true, "{refused}");
+        assert!(refused["result"]["content"][0]["text"].as_str().unwrap().contains("`body` is at most 4800 characters"), "{refused}");
+        assert_eq!(seen.requests(), 1, "only the page at the limit is passed on");
         let sent: Value = serde_json::from_slice(&seen.0.lock().unwrap()[0]).unwrap();
-        assert_eq!(sent["params"]["body"].as_str(), Some(body.as_str()), "the body crossed whole");
-        let refused = replies.iter().find(|r| r["id"].is_null()).unwrap_or_else(|| panic!("the long line is answered: {text}"));
-        assert!(refused["error"]["message"].as_str().unwrap().contains(&format!("{} KiB", crate::mcp_wire::MAX_LINE / 1024)), "{refused}");
+        assert_eq!(sent["params"]["body"].as_str(), Some("\u{1F600}".repeat(4_800).as_str()), "the body crossed whole");
+        let long = replies.iter().find(|r| r["id"].is_null()).unwrap_or_else(|| panic!("the long line is answered: {text}"));
+        assert_eq!(long["error"]["code"], -32600, "{long}");
+        assert!(long["error"]["message"].as_str().unwrap().contains("64 KiB"), "{long}");
     }
 
     #[test]

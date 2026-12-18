@@ -815,10 +815,11 @@ fn render_worker_file(host: &str, role: &str, inherits: bool, models: &BTreeMap<
 pub enum FileState {
     New,
     Same,
-    /// A regular file of this user's is there with other content; installing replaces it, and the old file is moved, whole, into
-    /// the folder's recovery folder (`.delphi-retired/<run>/<name>.replaced`).
+    /// A regular file of this user's is there with other content; installing replaces it (the new text staged first), and the old
+    /// file is moved, whole, into the folder's recovery folder (`.delphi-retired/<run>/<name>.replaced`).
     Differs,
-    /// Something Delphi does not replace is there (a symlink, a FIFO, a folder, a file that is not this user's): left as it is.
+    /// Something Delphi does not replace is there (a symlink, a FIFO, a folder, a file that is not this user's): left as it is,
+    /// and the install names it as stale and exits nonzero.
     Foreign,
 }
 
@@ -849,7 +850,7 @@ pub fn plan_codex_agents(folder: Option<&crate::host_install::PinnedFolder>, sho
 
 /// The folder an install writes into, pinned before the question (review of #1287): its deepest existing folder, resolved and held
 /// open from `/` without following a symlink, and the folders still to be made below it, which are made after the yes through that
-/// descriptor (`mkdirat`, each checked as this user's and not writable by others).
+/// descriptor (`mkdirat`, with the umask's modes as on main, each checked as this user's and writable by its owner).
 pub struct InstallFolder {
     base: crate::host_install::PinnedFolder,
     rest: Vec<std::ffi::OsString>,
@@ -865,7 +866,7 @@ impl InstallFolder {
             base = up.to_path_buf();
         }
         rest.reverse();
-        Ok(InstallFolder { base: crate::host_install::PinnedFolder::pin(&base).map_err(|e| format!("{e}: Delphi writes only into a folder of yours that others cannot write"))?, rest })
+        Ok(InstallFolder { base: crate::host_install::PinnedFolder::pin_shared(&base).map_err(|e| format!("{e}: Delphi writes only into a folder of yours"))?, rest })
     }
 
     /// The folder, as resolved when it was pinned: what the operator is shown and confirms.
@@ -887,8 +888,11 @@ impl InstallFolder {
 /// Print the plan, then (unless `dry_run`) write it. `confirm` is asked once, after the exact paths are printed, unless `assume_yes`;
 /// with no yes nothing is written. The folder is pinned before anything is printed, shown resolved, and every read, write and
 /// retirement after the yes goes through that one descriptor (review of #1287), so a symlink retargeted meanwhile changes nothing.
-/// A new file is placed only if its name is still free; a changed file is replaced only if it still holds what was shown, and its
-/// old file is moved, whole, into `.delphi-retired/<run>/` beside it. Returns the paths written.
+/// A new file is placed only if its name is still free. A changed file is replaced only if it still holds what was shown: the new
+/// text is staged first, the old file moved, whole, into `.delphi-retired/<run>/` beside it, and the new one published without
+/// replacing anything; if publishing fails the old file is put back. What the recovery folder already holds for any agent file
+/// Delphi manages is reported. Returns the paths written; when an agent could not be written safely, everything else is still
+/// done and it returns an error naming each agent that stays stale (so the command exits nonzero).
 pub fn install_codex_agents(
     dir: &Path,
     models: &BTreeMap<String, String>,
@@ -897,7 +901,7 @@ pub fn install_codex_agents(
     confirm: &mut dyn FnMut() -> bool,
     out: &mut dyn std::io::Write,
 ) -> Result<Vec<PathBuf>, String> {
-    use crate::host_install::Retirement;
+    use crate::host_install::{Replacement, Retirement};
     let target = InstallFolder::pin(dir)?;
     let shown = target.path();
     let plan = plan_codex_agents(target.existing(), &shown, models)?;
@@ -908,26 +912,37 @@ pub fn install_codex_agents(
             FileState::New => "new",
             FileState::Same => "already there, unchanged",
             FileState::Differs => "DIFFERS from what Delphi would write: it will be replaced, and the old file moved into .delphi-retired/ beside it",
-            FileState::Foreign => "not a plain file of yours (a link, a FIFO, a folder): Delphi leaves it as it is",
+            FileState::Foreign => "not a plain file of yours (a link, a FIFO, a folder): Delphi leaves it as it is, and it stays stale",
         };
         writeln!(out, "  {}  ({note})", path.display()).map_err(io)?;
     }
     let retired = target.existing().map(|f| retired_in(f, "codex", models)).unwrap_or_default();
-    if !retired.files.is_empty() || !retired.recovered.is_empty() {
+    // What the recovery folder holds for every agent file Delphi manages here, current and retired (review of #1287 round 5).
+    let mut recovered: Vec<(PathBuf, bool)> = target.existing().map(|f| plan.iter().flat_map(|(_, n, ..)| f.recovered(n)).collect()).unwrap_or_default();
+    recovered.extend(retired.recovered.iter().cloned());
+    if !retired.files.is_empty() {
         writeln!(out, "Retired worker files, in {}:", shown.display()).map_err(io)?;
     }
     for (name, _, ours) in &retired.files {
         let note = if *ours { RETIRED_REMOVE } else { RETIRED_KEPT };
         writeln!(out, "  {}  ({note})", shown.join(name).display()).map_err(io)?;
     }
-    for (p, pending) in &retired.recovered {
+    if !recovered.is_empty() {
+        writeln!(out, "In the recovery folder, from earlier runs:").map_err(io)?;
+    }
+    for (p, pending) in &recovered {
         writeln!(out, "  {}  ({})", p.display(), if *pending { RETIRED_INTERRUPTED } else { RETIRED_EARLIER }).map_err(io)?;
     }
+    let mut stale: Vec<(PathBuf, String)> = plan.iter().filter(|(.., s, _)| *s == FileState::Foreign).map(|(p, ..)| (p.clone(), "not a plain file of yours, so Delphi leaves it".to_string())).collect();
     let todo: Vec<_> = plan.iter().filter(|(_, _, _, s, _)| matches!(s, FileState::New | FileState::Differs)).collect();
     let gone: Vec<(&std::ffi::OsString, &String)> = retired.files.iter().filter(|(_, _, ours)| *ours).map(|(n, t, _)| (n, t)).collect();
+    let stale_err = |stale: &[(PathBuf, String)]| -> Result<Vec<PathBuf>, String> {
+        let list: Vec<String> = stale.iter().map(|(p, why)| format!("{} ({why})", p.display())).collect();
+        Err(format!("these Codex agents stay stale: {}", list.join("; ")))
+    };
     if todo.is_empty() && gone.is_empty() {
         writeln!(out, "Nothing to write.").map_err(io)?;
-        return Ok(Vec::new());
+        return if stale.is_empty() || dry_run { Ok(Vec::new()) } else { stale_err(&stale) };
     }
     if dry_run {
         writeln!(out, "Dry run: nothing was written.").map_err(io)?;
@@ -940,34 +955,49 @@ pub fn install_codex_agents(
     let folder = target.make()?;
     let mut written = Vec::new();
     for (path, name, text, state, hash) in todo {
+        let mut not = |why: String, out: &mut dyn std::io::Write| -> Result<(), String> {
+            writeln!(out, "left {} as it is: {why}", path.display()).map_err(io)?;
+            stale.push((path.clone(), why));
+            Ok(())
+        };
         if let (FileState::Differs, Some(hash)) = (state, hash) {
-            match folder.retire_hash(name, hash, "replaced")? {
-                Retirement::Retired { backup } => writeln!(out, "moved the old {} to {}", path.display(), backup.display()).map_err(io)?,
-                Retirement::Kept => {
-                    writeln!(out, "left {} as it is: it changed after you were shown it, so it was not replaced", path.display()).map_err(io)?;
-                    continue;
+            match folder.replace(name, hash, text).map_err(|e| format!("it could not be replaced ({e})")) {
+                Err(why) => not(why, out)?,
+                Ok(Replacement::Replaced { backup }) => {
+                    writeln!(out, "wrote {} (the old file is recoverable at {})", path.display(), backup.display()).map_err(io)?;
+                    written.push(path.clone());
                 }
-                Retirement::Unmoved { why } => {
-                    writeln!(out, "left {} as it is: {why}", path.display()).map_err(io)?;
-                    continue;
+                Ok(Replacement::NotMoved(Retirement::Kept)) => not("it changed after you were shown it, so it was not replaced".into(), out)?,
+                Ok(Replacement::NotMoved(Retirement::Unmoved { why })) => not(why, out)?,
+                Ok(Replacement::NotMoved(Retirement::Conflict { aside } | Retirement::RestoreFailed { aside, .. } | Retirement::Reappeared { backup: aside } | Retirement::Retired { backup: aside })) => {
+                    not(format!("conflict, nothing lost: it changed while it was being replaced; the file Delphi moved is safe at {}", aside.display()), out)?
                 }
-                Retirement::Conflict { aside } | Retirement::RestoreFailed { aside, .. } | Retirement::Reappeared { backup: aside } => {
-                    writeln!(out, "conflict, nothing lost: {} changed while it was being replaced; the file Delphi moved is safe at {}, and Delphi wrote nothing in its place", path.display(), aside.display()).map_err(io)?;
-                    continue;
-                }
+                Ok(Replacement::Taken { backup }) => not(format!("conflict, nothing lost: something new took its name while it was being replaced and is kept; the old file is recoverable at {}", backup.display()), out)?,
+                Ok(Replacement::Restored { error }) => not(format!("the new file could not be published ({error}); the old one is back as it was"), out)?,
+                Ok(Replacement::Stranded { aside, error, back }) => not(format!("the new file could not be published ({error}) and the old one could not be put back ({back}); it is recoverable at {}", aside.display()), out)?,
             }
-        }
-        if folder.place_new(name, text)? {
-            writeln!(out, "wrote {}", path.display()).map_err(io)?;
-            written.push(path.clone());
         } else {
-            writeln!(out, "left {} as it is: something was put under its name after you were shown it", path.display()).map_err(io)?;
+            match folder.place_new(name, text) {
+                Ok(true) => {
+                    writeln!(out, "wrote {}", path.display()).map_err(io)?;
+                    written.push(path.clone());
+                }
+                Ok(false) => not("something was put under its name after you were shown it".into(), out)?,
+                Err(e) => not(format!("it could not be written: {e}"), out)?,
+            }
         }
     }
     for (name, text) in gone {
         let path = shown.join(name);
         // Through the descriptor pinned before the question: checked, moved into the recovery folder, checked again there.
-        match folder.retire(name, text, "retired")? {
+        let retirement = match folder.retire(name, text, "retired") {
+            Ok(r) => r,
+            Err(e) => {
+                writeln!(out, "left {} as it is: it could not be retired ({e}); while it is there, that worker can reach every Delphi tool", path.display()).map_err(io)?;
+                continue;
+            }
+        };
+        match retirement {
             Retirement::Retired { backup } => writeln!(out, "retired {} ({RETIRED_DONE} {})", path.display(), backup.display()).map_err(io)?,
             Retirement::Kept => writeln!(out, "left {} ({RETIRED_KEPT})", path.display()).map_err(io)?,
             Retirement::Unmoved { why } => writeln!(out, "left {} as it is: {why}; while it is there, that worker can reach every Delphi tool", path.display()).map_err(io)?,
@@ -976,7 +1006,11 @@ pub fn install_codex_agents(
             Retirement::Reappeared { backup } => writeln!(out, "conflict, nothing lost: {} was retired to {}, but something new is under its name again; both are kept", path.display(), backup.display()).map_err(io)?,
         }
     }
-    Ok(written)
+    if stale.is_empty() {
+        Ok(written)
+    } else {
+        stale_err(&stale)
+    }
 }
 
 /// How an install names a retired worker file it will retire (`specs/107` §12.3).
@@ -987,9 +1021,9 @@ pub const RETIRED_KEPT: &str = "retired: Delphi no longer writes a writer worker
 /// How an install reports where a retired file went.
 pub const RETIRED_DONE: &str = "no longer loaded by the host; recoverable at";
 /// How an install names what an interrupted earlier retirement left in the recovery folder.
-pub const RETIRED_INTERRUPTED: &str = "left by an interrupted earlier run: it holds a retired worker file as it was then, recoverable; Delphi leaves it to you";
+pub const RETIRED_INTERRUPTED: &str = "left by an interrupted earlier run: it holds a file Delphi moved aside (a retired worker, or an agent file being replaced) as it was then, recoverable; Delphi leaves it to you";
 /// How an install names a backup an earlier run completed in the recovery folder.
-pub const RETIRED_EARLIER: &str = "kept by an earlier run: a retired worker file, recoverable; Delphi leaves it to you";
+pub const RETIRED_EARLIER: &str = "kept by an earlier run: a file Delphi moved aside (a retired worker, or an agent file it replaced), recoverable; Delphi leaves it to you";
 
 /// The retired worker files of one pinned folder.
 #[derive(Default)]
@@ -2350,14 +2384,146 @@ mod tests {
             true
         };
         let mut out = Vec::new();
-        let w = install_codex_agents(&dir, &none(), false, false, &mut confirm, &mut out).unwrap();
+        let e = install_codex_agents(&dir, &none(), false, false, &mut confirm, &mut out).unwrap_err();
         let said = String::from_utf8(out).unwrap();
-        assert!(w.is_empty(), "{w:?}");
+        // Review of #1287 round 5: an agent that stays stale is named, and the command exits nonzero.
+        assert!(e.starts_with("these Codex agents stay stale:") && e.contains(&*new.to_string_lossy()) && e.contains(&*stale.to_string_lossy()), "{e}");
         assert_eq!(std::fs::read_to_string(&new).unwrap(), "the newcomer's");
         assert_eq!(std::fs::read_to_string(&stale).unwrap(), "edited after it was shown");
         assert!(said.contains(&format!("left {} as it is: something was put under its name", new.display())), "{said}");
         assert!(said.contains(&format!("left {} as it is: it changed after you were shown it", stale.display())), "{said}");
         assert!(recovery_files(&dir).is_empty(), "nothing was moved: {said}");
+    }
+
+    /// Review of #1287 round 5, item 1: a replacement stages the new text before it moves the old file, so the agent is never
+    /// missing unless the run is cut off between the move and the publish; what such a run left (`<name>.pending`, for an agent
+    /// that is not a retired role) is reported on the next run, and the missing agent is written again. A publish that fails puts
+    /// the old file back as it was; a newcomer that takes the name first is kept, and the old file is recoverable. Each of those
+    /// names the agent as stale and exits nonzero.
+    #[test]
+    fn a_codex_replacement_is_staged_first_restored_on_a_failed_publish_and_an_interrupted_one_is_reported() {
+        use crate::host_install::pinned::hook;
+        let t = tempfile::tempdir().unwrap();
+        let dir = std::fs::canonicalize(t.path()).unwrap().join("agents");
+        install_codex_agents(&dir, &none(), false, true, &mut || true, &mut Vec::new()).unwrap();
+        let agent = dir.join("delphi-architect.toml");
+        let good = std::fs::read_to_string(&agent).unwrap();
+        // Interrupted after the move: the agent is missing and its old file is `.pending` in a run folder.
+        std::fs::remove_file(&agent).unwrap();
+        std::fs::create_dir_all(dir.join(".delphi-retired/7-7-7")).unwrap();
+        let left = dir.join(".delphi-retired/7-7-7/delphi-architect.toml.pending");
+        std::fs::write(&left, "the operator's old architect").unwrap();
+        let mut out = Vec::new();
+        assert_eq!(install_codex_agents(&dir, &none(), false, true, &mut || true, &mut out).unwrap(), vec![agent.clone()]);
+        let said = String::from_utf8(out).unwrap();
+        assert!(said.contains(&format!("{}  ({RETIRED_INTERRUPTED})", left.display())), "a managed agent's leftover is reported: {said}");
+        assert_eq!(std::fs::read_to_string(&agent).unwrap(), good, "the missing agent is written again");
+        assert_eq!(std::fs::read_to_string(&left).unwrap(), "the operator's old architect", "and the leftover is left alone");
+        std::fs::remove_dir_all(dir.join(".delphi-retired")).unwrap();
+        // The new text is staged before the old file moves: at the move, it is already in the run folder.
+        std::fs::write(&agent, "stale").unwrap();
+        let d = dir.clone();
+        let staged_first = std::rc::Rc::new(std::cell::Cell::new(false));
+        let s2 = staged_first.clone();
+        hook::set(move |stage| {
+            if stage == hook::Stage::Moved {
+                s2.set(recovery_files(&d).iter().any(|p| p.to_string_lossy().ends_with("delphi-architect.toml.new") && std::fs::read_to_string(p).unwrap().contains("council_brief")));
+            }
+        });
+        assert_eq!(install_codex_agents(&dir, &none(), false, true, &mut || true, &mut Vec::new()).unwrap(), vec![agent.clone()]);
+        hook::clear();
+        assert!(staged_first.get(), "the replacement was staged before the old file moved");
+        assert_eq!(std::fs::read_to_string(&agent).unwrap(), good);
+        let names: Vec<String> = recovery_files(&dir).iter().map(|p| p.file_name().unwrap().to_string_lossy().to_string()).collect();
+        assert_eq!(names, vec!["delphi-architect.toml.replaced".to_string()], "the staged file is gone and the old one kept");
+        std::fs::remove_dir_all(dir.join(".delphi-retired")).unwrap();
+        // A publish that fails: the old file is back under its name, as it was; nothing is left in the recovery folder.
+        std::fs::write(&agent, "stale").unwrap();
+        hook::set_fail_publish(true);
+        let mut out = Vec::new();
+        let e = install_codex_agents(&dir, &none(), false, true, &mut || true, &mut out).unwrap_err();
+        hook::set_fail_publish(false);
+        let said = String::from_utf8(out).unwrap();
+        assert_eq!(std::fs::read_to_string(&agent).unwrap(), "stale");
+        assert!(e.contains(&*agent.to_string_lossy()) && said.contains("could not be published") && said.contains("the old one is back as it was"), "{e}\n{said}");
+        assert!(recovery_files(&dir).is_empty(), "{:?}", recovery_files(&dir));
+        // A newcomer takes the name between the move and the publish: it is kept, the old file is recoverable, and it is stale.
+        let a = agent.clone();
+        hook::set(move |stage| {
+            if stage == hook::Stage::Verified {
+                std::fs::write(&a, "the newcomer's").unwrap();
+            }
+        });
+        let mut out = Vec::new();
+        let e = install_codex_agents(&dir, &none(), false, true, &mut || true, &mut out).unwrap_err();
+        hook::clear();
+        let said = String::from_utf8(out).unwrap();
+        assert_eq!(std::fs::read_to_string(&agent).unwrap(), "the newcomer's");
+        let kept = recovery_files(&dir);
+        assert_eq!(kept.len(), 1, "{kept:?}");
+        assert!(kept[0].to_string_lossy().ends_with("delphi-architect.toml.replaced") && std::fs::read_to_string(&kept[0]).unwrap() == "stale", "{kept:?}");
+        assert!(e.contains(&*agent.to_string_lossy()) && said.contains("something new took its name"), "{e}\n{said}");
+    }
+
+    /// Review of #1287 round 5, item 2: replacing is its own step, not retirement's. With no exclusive rename a changed agent
+    /// cannot be replaced without risking a newer file, so it is left, named as stale, and the command exits nonzero; a missing
+    /// agent is still written (that needs no rename), and nothing else is held back.
+    #[test]
+    fn with_no_exclusive_rename_new_agents_are_written_and_a_stale_one_is_named_with_a_nonzero_exit() {
+        use crate::host_install::pinned::hook;
+        let t = tempfile::tempdir().unwrap();
+        let dir = std::fs::canonicalize(t.path()).unwrap().join("agents");
+        install_codex_agents(&dir, &none(), false, true, &mut || true, &mut Vec::new()).unwrap();
+        let (new, stale) = (dir.join("delphi-builder-worker.toml"), dir.join("delphi-architect.toml"));
+        std::fs::remove_file(&new).unwrap();
+        std::fs::write(&stale, "stale").unwrap();
+        hook::set_no_exclusive(true);
+        let mut out = Vec::new();
+        let e = install_codex_agents(&dir, &none(), false, true, &mut || true, &mut out).unwrap_err();
+        hook::set_no_exclusive(false);
+        let said = String::from_utf8(out).unwrap();
+        assert!(new.is_file() && said.contains(&format!("wrote {}", new.display())), "{said}");
+        assert_eq!(std::fs::read_to_string(&stale).unwrap(), "stale");
+        assert!(e.starts_with("these Codex agents stay stale:") && e.contains(&*stale.to_string_lossy()) && e.contains("no exclusive rename") && !e.contains(&*new.to_string_lossy()), "{e}");
+        assert!(recovery_files(&dir).is_empty());
+        // With it back, the same command brings the agent up to date and exits zero.
+        assert_eq!(install_codex_agents(&dir, &none(), false, true, &mut || true, &mut Vec::new()).unwrap(), vec![stale.clone()]);
+    }
+
+    /// Review of #1287 round 5, item 3: a public install folder keeps the umask's modes, as on main. A shared checkout's
+    /// group-writable folder and group-writable agent files are written and updated (only owner and kind are checked); the
+    /// folders Delphi makes get the same mode `create_dir_all` gives; only the recovery folder is 0700.
+    #[test]
+    fn a_shared_group_writable_install_folder_works_and_new_folders_take_the_umask() {
+        use std::os::unix::fs::PermissionsExt;
+        let t = tempfile::tempdir().unwrap();
+        let base = std::fs::canonicalize(t.path()).unwrap();
+        let shared = base.join("checkout");
+        std::fs::create_dir(&shared).unwrap();
+        std::fs::set_permissions(&shared, std::fs::Permissions::from_mode(0o2775)).unwrap();
+        let dir = shared.join(".codex/agents");
+        install_codex_agents(&dir, &none(), false, true, &mut || true, &mut Vec::new()).unwrap();
+        // The folders Delphi made have the mode the umask gives, as a folder `create_dir_all` makes now does.
+        let reference = base.join("reference");
+        std::fs::create_dir(&reference).unwrap();
+        let want = std::fs::metadata(&reference).unwrap().permissions().mode() & 0o777;
+        for d in [shared.join(".codex"), dir.clone()] {
+            assert_eq!(std::fs::metadata(&d).unwrap().permissions().mode() & 0o777, want, "{}", d.display());
+        }
+        // Group-writable folder and file: replaced, and the old file kept, in a 0700 recovery folder.
+        std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o775)).unwrap();
+        let agent = dir.join("delphi-architect.toml");
+        std::fs::write(&agent, "stale").unwrap();
+        std::fs::set_permissions(&agent, std::fs::Permissions::from_mode(0o664)).unwrap();
+        let mut out = Vec::new();
+        assert_eq!(install_codex_agents(&dir, &none(), false, true, &mut || true, &mut out).unwrap(), vec![agent.clone()], "{}", String::from_utf8_lossy(&out));
+        assert!(std::fs::read_to_string(&agent).unwrap().contains("council_brief"));
+        assert_eq!(std::fs::metadata(dir.join(".delphi-retired")).unwrap().permissions().mode() & 0o777, 0o700);
+        // And a group-writable file Delphi wrote reads as unchanged on the next run.
+        std::fs::set_permissions(&agent, std::fs::Permissions::from_mode(0o664)).unwrap();
+        let mut out = Vec::new();
+        install_codex_agents(&dir, &none(), false, true, &mut || panic!("nothing to ask"), &mut out).unwrap();
+        assert!(String::from_utf8(out).unwrap().contains("Nothing to write"));
     }
 
     // Spec 110 X1: one adapter per host a live check listed, every capability once, versioned and hashed; the Claude Code adapter's
