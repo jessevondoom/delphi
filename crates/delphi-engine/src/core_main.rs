@@ -37,6 +37,10 @@ pub fn run(args: Vec<String>) -> ! {
     if args.first().map(String::as_str) == Some("__agy-hook") {
         std::process::exit(crate::bridge::run_agy_hook());
     }
+    // The Claude CLI's connector-gate hook (`bridge.rs`): the same shape, for the span's account connectors.
+    if args.first().map(String::as_str) == Some("__claude-hook") {
+        std::process::exit(crate::bridge::run_claude_hook(&args[1..]));
+    }
     if args.first().map(String::as_str) == Some("auth") {
         let workspace = PathBuf::from(arg(&args, "--workspace").unwrap_or_else(|| die("--workspace is required")));
         std::process::exit(crate::auth_cli::run(&workspace, &args[1..]));
