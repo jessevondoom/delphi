@@ -6,8 +6,12 @@
 use serde_json::{json, Map, Value};
 use std::io::{BufRead, Write};
 
-/// Longest accepted request line. Every request these servers understand is far smaller.
-pub const MAX_LINE: usize = 64 * 1024;
+/// Longest accepted request line: the daemon's own line limit (1 MiB), since every tool call is passed on to the daemon and a
+/// longer one could not be. It covers the largest request any advertised tool accepts as compact JSON with every character
+/// escaped as `\uXXXX` (12 bytes for a character outside the Basic Multilingual Plane) plus the envelope, among them
+/// `propose_kb_page`'s 20,000-character body (review of #1287); a test derives the worst case from the schemas and holds this to
+/// it, naming the two older tools whose schemas allow more.
+pub const MAX_LINE: usize = delphi_core::server::MAX_LINE;
 /// The protocol versions spoken, newest first; a client that asks for another is answered with the first.
 pub const PROTOCOLS: [&str; 3] = ["2025-06-18", "2025-03-26", "2024-11-05"];
 
@@ -146,7 +150,7 @@ pub fn serve_lines<R: BufRead, W: Write>(mut input: R, mut output: W, handle: &m
             Ok(Line::Eof) => return 0,
             Ok(Line::Ok(b)) if b.iter().all(u8::is_ascii_whitespace) => continue,
             Ok(Line::Ok(b)) => handle(&b),
-            Ok(Line::TooLong) => Some(err(Value::Null, -32600, "invalid request: the request is over the 64 KiB limit")),
+            Ok(Line::TooLong) => Some(err(Value::Null, -32600, &format!("invalid request: the request is over the {} KiB limit", MAX_LINE / 1024))),
             Err(_) => return 1,
         };
         if let Some(r) = reply {

@@ -12,7 +12,7 @@
 //!   (`mcp_daemon.rs`), which this module never starts; the daemon applies the rules.
 //! * **The operator's switch.** `[mcp] enabled` is read before every tool call, so turning the feature off takes effect at once.
 //!   Off (or a `config.toml` that cannot be read as written) answers every tool call with `disabled_by_operator` and does nothing else.
-//! * **Bounded input.** The framing, the 64 KiB line limit and the envelope checks are `mcp_wire`'s, shared with `bundle serve`.
+//! * **Bounded input.** The framing, the line limit (`mcp_wire::MAX_LINE`) and the envelope checks are `mcp_wire`'s, shared with `bundle serve`.
 
 use crate::mcp_daemon::HostLink;
 use crate::mcp_packs::Packs;
@@ -4082,6 +4082,142 @@ mod tests {
         assert!(session.len() == 16 && session.bytes().all(|b| b.is_ascii_hexdigit()) && session != "0123456789abcdef", "the transport's own session: {sent}");
         assert_eq!(sent["params"]["cwd"].as_str(), Some(&*dir.to_string_lossy()), "the transport's own cwd");
         assert_eq!((sent["params"]["role"].as_str(), sent["params"]["title"].as_str()), (Some("writer"), Some("Vault rotation")));
+    }
+
+    /// The most bytes a schema-valid value of `s` can take as compact JSON when the client escapes every character it may
+    /// (`\uXXXX`, and a character outside the Basic Multilingual Plane as a surrogate pair: 12 bytes for one character). A string
+    /// or array with no upper bound is named in `open`.
+    fn worst_json(s: &Value, at: &str, open: &mut Vec<String>) -> usize {
+        let str_of = |chars: usize| 2 + 12 * chars;
+        if let Some(alts) = s.get("oneOf").or(s.get("anyOf")).and_then(Value::as_array) {
+            return alts.iter().map(|a| worst_json(a, at, open)).max().unwrap_or(0);
+        }
+        if let Some(e) = s.get("enum").and_then(Value::as_array) {
+            return e.iter().map(|v| v.as_str().map_or_else(|| v.to_string().len(), |t| str_of(t.chars().count()))).max().unwrap_or(0);
+        }
+        match s["type"].as_str() {
+            Some("string") => match s["maxLength"].as_u64() {
+                Some(n) => str_of(n as usize),
+                None => {
+                    open.push(at.to_string());
+                    0
+                }
+            },
+            Some("integer") | Some("number") => 32,
+            Some("boolean") => 5,
+            Some("array") => match s["maxItems"].as_u64() {
+                Some(n) => 2 + n as usize * (worst_json(&s["items"], &format!("{at}[]"), open) + 1),
+                None => {
+                    open.push(format!("{at}[]"));
+                    0
+                }
+            },
+            _ => {
+                if s.get("additionalProperties").is_some_and(|a| a != false) {
+                    open.push(format!("{at}{{*}}"));
+                }
+                2 + s["properties"].as_object().map_or(0, |p| p.iter().map(|(k, v)| str_of(k.chars().count()) + 1 + worst_json(v, &format!("{at}.{k}"), open) + 1).sum())
+            }
+        }
+    }
+
+    /// Review of #1287 round 4: the request line limit covers the largest request any advertised tool accepts, at the worst
+    /// escaping a client may use, with room for the envelope; and it is no larger than what the daemon's socket takes, since a
+    /// call is passed on there (re-encoded, at most 6 bytes a character, so smaller than here). A tool whose schema leaves a
+    /// string or array unbounded is named, so the limit cannot silently fall behind a new schema.
+    #[test]
+    fn the_request_line_limit_covers_every_schema_valid_tool_call_at_worst_case_escaping() {
+        const ENVELOPE: usize = 4096; // {"jsonrpc","id","method","params":{"name","arguments","_meta":{"progressToken"}}}, ids and tokens
+        let mut open = Vec::new();
+        let mut biggest = (0, String::new());
+        // Two older tools advertise more than the daemon's socket (1 MiB) has ever taken in one call, at worst-case escaping:
+        // `capture_source` (20 sources of up to 256 KiB text each) and `record_research` (its answer and sources). A call that
+        // large is refused whole at the line, before anything is read or sent. That predates this limit (outside spec 107 D2)
+        // and is reported, not changed, here.
+        const OVER_BEFORE: [&str; 2] = ["capture_source", "record_research"];
+        let mut sizes = Vec::new();
+        for t in tools().as_array().unwrap().iter().chain(crate::bundle_serve::tools().as_array().unwrap()) {
+            let name = t["name"].as_str().unwrap().to_string();
+            sizes.push((worst_json(&t["inputSchema"], &name, &mut Vec::new()), name.clone()));
+            if OVER_BEFORE.contains(&name.as_str()) {
+                continue;
+            }
+            let w = worst_json(&t["inputSchema"], &name, &mut open);
+            if w > biggest.0 {
+                biggest = (w, name);
+            }
+        }
+        // Fields that predate this limit and still have no bound in their schema (outside spec 107 D2): the line limit is their
+        // only bound, as the 64 KiB limit was before, and their daemon methods check them. No new one may join them.
+        const OPEN_BEFORE: [&str; 7] = [
+            "request_test_authorization.manifest[].argv[]",
+            "request_test_authorization.manifest[].files[]",
+            "propose_council_record.seats_consulted[]",
+            "council_open.foreign_seats[].family",
+            "ask_family.family",
+            "request_review.family",
+            "search.bundle",
+        ];
+        open.retain(|f| !OPEN_BEFORE.contains(&f.as_str()));
+        assert!(open.is_empty(), "every string and array a new tool takes needs a bound for the line limit to cover it: {open:?}");
+        sizes.sort();
+        assert!(biggest.0 + ENVELOPE <= crate::mcp_wire::MAX_LINE, "{} can take {} bytes, over the {}-byte line limit: {sizes:?}", biggest.1, biggest.0, crate::mcp_wire::MAX_LINE);
+        eprintln!("largest schema-valid calls, worst-case escaping: {:?}", &sizes[sizes.len().saturating_sub(4)..]);
+        assert_eq!(crate::mcp_wire::MAX_LINE, delphi_core::server::MAX_LINE, "the stdio limit is the daemon's");
+        // The page tool, the reason for the round: a 20,000-character body of characters outside the BMP, all escaped.
+        let page = tools().as_array().unwrap().iter().find(|t| t["name"] == "propose_kb_page").unwrap()["inputSchema"].clone();
+        assert!(worst_json(&page, "page", &mut Vec::new()) > 64 * 1024, "the old 64 KiB limit was too small for it");
+    }
+
+    /// Review of #1287 round 4, through the stdio framing `delphi mcp` reads (`mcp_serve::serve`, not `Server::handle`): a page of
+    /// 20,000 emoji, each escaped as a `\uXXXX` surrogate pair (about 240 KB on the line), is read whole, passed on to the daemon
+    /// once with the body intact, and answered; a line over the limit is still refused, with the limit it says.
+    #[test]
+    fn a_page_of_20000_escaped_emoji_crosses_the_stdio_framing_whole() {
+        use crate::mcp_test_peer::{fake_peer, handshake};
+        use std::sync::{Arc, Mutex};
+        #[derive(Clone, Default)]
+        struct Sink(Arc<Mutex<Vec<u8>>>);
+        impl Write for Sink {
+            fn write(&mut self, b: &[u8]) -> std::io::Result<usize> {
+                self.0.lock().unwrap().extend_from_slice(b);
+                Ok(b.len())
+            }
+            fn flush(&mut self) -> std::io::Result<()> {
+                Ok(())
+            }
+        }
+        let (_t, dir) = real_ws();
+        let mut s = Server::new(&dir);
+        init(&mut s);
+        let (_d, sock, seen) = fake_peer(|_, mut r, mut w, got| {
+            if handshake(&mut r, &mut w) {
+                let mut line = String::new();
+                if std::io::BufRead::read_line(&mut r, &mut line).unwrap_or(0) > 0 {
+                    got.extend_from_slice(line.as_bytes());
+                    let id = serde_json::from_str::<Value>(&line).map(|v| v["id"].clone()).unwrap_or(Value::Null);
+                    let _ = std::io::Write::write_all(&mut w, format!("{}\n", json!({"jsonrpc": "2.0", "id": id, "result": {"staged": true, "path": "drafts/x.md"}})).as_bytes());
+                }
+            }
+        });
+        s.link = Some(HostLink::at(sock, &dir));
+        let body = "\u{1F600}".repeat(20_000);
+        let escaped = "\\uD83D\\uDE00".repeat(20_000);
+        let line = format!(r#"{{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{{"name":"propose_kb_page","arguments":{{"title":"Emoji","body":"{escaped}"}}}}}}"#);
+        assert!(line.len() > 64 * 1024 && line.len() <= crate::mcp_wire::MAX_LINE, "{}", line.len());
+        let over = format!("{}\n", "x".repeat(crate::mcp_wire::MAX_LINE + 1));
+        let input = format!("{line}\n{over}");
+        let out = Sink::default();
+        crate::mcp_serve::serve(Arc::new(s), std::io::Cursor::new(input.into_bytes()), out.clone());
+        let text = String::from_utf8(out.0.lock().unwrap().clone()).unwrap();
+        let replies: Vec<Value> = text.lines().map(|l| serde_json::from_str(l).unwrap()).collect();
+        let page = replies.iter().find(|r| r["id"] == 7).unwrap_or_else(|| panic!("no answer to the page: {text}"));
+        assert_eq!(page["result"]["isError"], false, "{page}");
+        assert_eq!(seen.requests(), 1, "passed on once");
+        let sent: Value = serde_json::from_slice(&seen.0.lock().unwrap()[0]).unwrap();
+        assert_eq!(sent["params"]["body"].as_str(), Some(body.as_str()), "the body crossed whole");
+        let refused = replies.iter().find(|r| r["id"].is_null()).unwrap_or_else(|| panic!("the long line is answered: {text}"));
+        assert!(refused["error"]["message"].as_str().unwrap().contains(&format!("{} KiB", crate::mcp_wire::MAX_LINE / 1024)), "{refused}");
     }
 
     #[test]

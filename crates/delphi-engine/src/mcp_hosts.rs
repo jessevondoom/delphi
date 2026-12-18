@@ -815,29 +815,80 @@ fn render_worker_file(host: &str, role: &str, inherits: bool, models: &BTreeMap<
 pub enum FileState {
     New,
     Same,
-    /// A file is there with other content; installing would replace it (its content is kept beside it as `<name>.delphi-bak`).
+    /// A regular file of this user's is there with other content; installing replaces it, and the old file is moved, whole, into
+    /// the folder's recovery folder (`.delphi-retired/<run>/<name>.replaced`).
     Differs,
+    /// Something Delphi does not replace is there (a symlink, a FIFO, a folder, a file that is not this user's): left as it is.
+    Foreign,
 }
 
-/// The plan for writing Codex agent files into `dir`: each path, its text and what is there now. Reads only.
-pub fn plan_codex_agents(dir: &Path, models: &BTreeMap<String, String>) -> Result<Vec<(PathBuf, String, FileState)>, String> {
+/// One Codex agent file of a plan: where it is shown, its name in the folder, the text Delphi writes, what is there now, and the
+/// hash of what is there now when it is a regular file of this user's (what the replacement checks again after the yes).
+pub type CodexFile = (PathBuf, std::ffi::OsString, String, FileState, Option<String>);
+
+/// The plan for writing Codex agent files into `folder` (`None` when the folder is still to be made): reads only, through the
+/// pinned folder, without following a symlink or blocking on a FIFO.
+pub fn plan_codex_agents(folder: Option<&crate::host_install::PinnedFolder>, shown: &Path, models: &BTreeMap<String, String>) -> Result<Vec<CodexFile>, String> {
     Ok(role_agent_files("codex", models)?
         .into_iter()
-        .map(|(rel, text)| {
-            let path = dir.join(rel);
-            let state = match std::fs::read_to_string(&path) {
-                Ok(have) if have == text => FileState::Same,
-                Ok(_) => FileState::Differs,
-                Err(_) if path.exists() => FileState::Differs,
-                Err(_) => FileState::New,
+        .filter_map(|(rel, text)| rel.file_name().map(|n| (n.to_os_string(), text)))
+        .map(|(name, text)| {
+            let (state, hash) = match folder {
+                None => (FileState::New, None),
+                Some(f) => match f.read(&name) {
+                    Some(have) if have == text.as_bytes() => (FileState::Same, None),
+                    Some(have) => (FileState::Differs, Some(crate::workspace::hash(&have))),
+                    None if f.has(&name) => (FileState::Foreign, None),
+                    None => (FileState::New, None),
+                },
             };
-            (path, text, state)
+            (shown.join(&name), name, text, state, hash)
         })
         .collect())
 }
 
-/// Print the plan, then (unless `dry_run`) write it. `confirm` is asked once, after the exact paths are printed, unless `assume_yes`; with
-/// no yes nothing is written. A changed file is named as such and its old content is kept as `<name>.delphi-bak`. Returns the paths written.
+/// The folder an install writes into, pinned before the question (review of #1287): its deepest existing folder, resolved and held
+/// open from `/` without following a symlink, and the folders still to be made below it, which are made after the yes through that
+/// descriptor (`mkdirat`, each checked as this user's and not writable by others).
+pub struct InstallFolder {
+    base: crate::host_install::PinnedFolder,
+    rest: Vec<std::ffi::OsString>,
+}
+
+impl InstallFolder {
+    /// Pin `dir`, or its deepest folder that exists.
+    pub fn pin(dir: &Path) -> Result<InstallFolder, String> {
+        let (mut base, mut rest) = (dir.to_path_buf(), Vec::new());
+        while std::fs::symlink_metadata(&base).is_err() {
+            let (Some(n), Some(up)) = (base.file_name(), base.parent()) else { return Err(format!("{}: no folder of it exists", dir.display())) };
+            rest.push(n.to_os_string());
+            base = up.to_path_buf();
+        }
+        rest.reverse();
+        Ok(InstallFolder { base: crate::host_install::PinnedFolder::pin(&base).map_err(|e| format!("{e}: Delphi writes only into a folder of yours that others cannot write"))?, rest })
+    }
+
+    /// The folder, as resolved when it was pinned: what the operator is shown and confirms.
+    pub fn path(&self) -> PathBuf {
+        self.rest.iter().fold(self.base.path.clone(), |p, n| p.join(n))
+    }
+
+    /// The folder itself, when it already exists.
+    pub fn existing(&self) -> Option<&crate::host_install::PinnedFolder> {
+        self.rest.is_empty().then_some(&self.base)
+    }
+
+    /// The folder, made below the pinned one where it is missing, every step through a descriptor.
+    pub fn make(self) -> Result<crate::host_install::PinnedFolder, String> {
+        self.rest.iter().try_fold(self.base, |f, n| f.sub(n))
+    }
+}
+
+/// Print the plan, then (unless `dry_run`) write it. `confirm` is asked once, after the exact paths are printed, unless `assume_yes`;
+/// with no yes nothing is written. The folder is pinned before anything is printed, shown resolved, and every read, write and
+/// retirement after the yes goes through that one descriptor (review of #1287), so a symlink retargeted meanwhile changes nothing.
+/// A new file is placed only if its name is still free; a changed file is replaced only if it still holds what was shown, and its
+/// old file is moved, whole, into `.delphi-retired/<run>/` beside it. Returns the paths written.
 pub fn install_codex_agents(
     dir: &Path,
     models: &BTreeMap<String, String>,
@@ -846,32 +897,33 @@ pub fn install_codex_agents(
     confirm: &mut dyn FnMut() -> bool,
     out: &mut dyn std::io::Write,
 ) -> Result<Vec<PathBuf>, String> {
-    let plan = plan_codex_agents(dir, models)?;
+    use crate::host_install::Retirement;
+    let target = InstallFolder::pin(dir)?;
+    let shown = target.path();
+    let plan = plan_codex_agents(target.existing(), &shown, models)?;
     let io = |e: std::io::Error| e.to_string();
-    writeln!(out, "Codex agent files for Delphi (the Council Panel seats and a worker per role), into {}:", dir.display()).map_err(io)?;
-    for (path, _, state) in &plan {
+    writeln!(out, "Codex agent files for Delphi (the Council Panel seats and a worker per role), into {} (resolved and held open: what you confirm is what changes):", shown.display()).map_err(io)?;
+    for (path, _, _, state, _) in &plan {
         let note = match state {
             FileState::New => "new",
             FileState::Same => "already there, unchanged",
-            FileState::Differs => "DIFFERS from what Delphi would write: it will be replaced and the old content kept as a .delphi-bak file",
+            FileState::Differs => "DIFFERS from what Delphi would write: it will be replaced, and the old file moved into .delphi-retired/ beside it",
+            FileState::Foreign => "not a plain file of yours (a link, a FIFO, a folder): Delphi leaves it as it is",
         };
         writeln!(out, "  {}  ({note})", path.display()).map_err(io)?;
     }
-    // Review of #1287: the folder retired files are found in is resolved and pinned (held open) before the question, named in it,
-    // and every later read and retirement goes through that descriptor, so a symlink retargeted after the yes changes nothing.
-    let retired = retired_agent_files(dir, "codex", models);
-    if !retired.files.is_empty() || !retired.interrupted.is_empty() {
-        let how = if retired.folder.is_some() { "resolved and held open: what you confirm is what changes" } else { "it could not be held open safely, so nothing in it is retired" };
-        writeln!(out, "Retired worker files, in {} ({how}):", retired.path.display()).map_err(io)?;
+    let retired = target.existing().map(|f| retired_in(f, "codex", models)).unwrap_or_default();
+    if !retired.files.is_empty() || !retired.recovered.is_empty() {
+        writeln!(out, "Retired worker files, in {}:", shown.display()).map_err(io)?;
     }
     for (name, _, ours) in &retired.files {
         let note = if *ours { RETIRED_REMOVE } else { RETIRED_KEPT };
-        writeln!(out, "  {}  ({note})", retired.path.join(name).display()).map_err(io)?;
+        writeln!(out, "  {}  ({note})", shown.join(name).display()).map_err(io)?;
     }
-    for p in &retired.interrupted {
-        writeln!(out, "  {}  ({RETIRED_INTERRUPTED})", p.display()).map_err(io)?;
+    for (p, pending) in &retired.recovered {
+        writeln!(out, "  {}  ({})", p.display(), if *pending { RETIRED_INTERRUPTED } else { RETIRED_EARLIER }).map_err(io)?;
     }
-    let todo: Vec<_> = plan.iter().filter(|(_, _, s)| *s != FileState::Same).collect();
+    let todo: Vec<_> = plan.iter().filter(|(_, _, _, s, _)| matches!(s, FileState::New | FileState::Differs)).collect();
     let gone: Vec<(&std::ffi::OsString, &String)> = retired.files.iter().filter(|(_, _, ours)| *ours).map(|(n, t, _)| (n, t)).collect();
     if todo.is_empty() && gone.is_empty() {
         writeln!(out, "Nothing to write.").map_err(io)?;
@@ -885,73 +937,78 @@ pub fn install_codex_agents(
         writeln!(out, "No yes given: nothing was written.").map_err(io)?;
         return Ok(Vec::new());
     }
-    std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+    let folder = target.make()?;
     let mut written = Vec::new();
-    for (path, text, state) in todo {
-        if *state == FileState::Differs {
-            let mut bak = path.clone().into_os_string();
-            bak.push(".delphi-bak");
-            std::fs::copy(path, &bak).map_err(|e| format!("{}: {e}", path.display()))?;
-        }
-        std::fs::write(path, text).map_err(|e| format!("{}: {e}", path.display()))?;
-        writeln!(out, "wrote {}", path.display()).map_err(io)?;
-        written.push(path.clone());
-    }
-    if let Some(folder) = &retired.folder {
-        for (name, text) in gone {
-            let path = folder.path.join(name);
-            // Through the descriptor pinned before the question: checked, moved aside, checked again, kept under a private name.
-            match folder.retire(name, text)? {
-                crate::host_install::Retirement::Retired { backup } => writeln!(out, "retired {} ({RETIRED_DONE} {})", path.display(), backup.display()).map_err(io)?,
-                crate::host_install::Retirement::Kept => writeln!(out, "left {} ({RETIRED_KEPT})", path.display()).map_err(io)?,
-                crate::host_install::Retirement::Conflict { aside } => writeln!(out, "safe, not lost: {} changed while it was being retired and something new is under its name now; the changed file is at {}", path.display(), aside.display()).map_err(io)?,
-                crate::host_install::Retirement::RestoreFailed { aside, error } => writeln!(out, "safe, not lost: {} changed while it was being retired and could not be put back ({error}); it is at {}", path.display(), aside.display()).map_err(io)?,
+    for (path, name, text, state, hash) in todo {
+        if let (FileState::Differs, Some(hash)) = (state, hash) {
+            match folder.retire_hash(name, hash, "replaced")? {
+                Retirement::Retired { backup } => writeln!(out, "moved the old {} to {}", path.display(), backup.display()).map_err(io)?,
+                Retirement::Kept => {
+                    writeln!(out, "left {} as it is: it changed after you were shown it, so it was not replaced", path.display()).map_err(io)?;
+                    continue;
+                }
+                Retirement::Unmoved { why } => {
+                    writeln!(out, "left {} as it is: {why}", path.display()).map_err(io)?;
+                    continue;
+                }
+                Retirement::Conflict { aside } | Retirement::RestoreFailed { aside, .. } | Retirement::Reappeared { backup: aside } => {
+                    writeln!(out, "conflict, nothing lost: {} changed while it was being replaced; the file Delphi moved is safe at {}, and Delphi wrote nothing in its place", path.display(), aside.display()).map_err(io)?;
+                    continue;
+                }
             }
+        }
+        if folder.place_new(name, text)? {
+            writeln!(out, "wrote {}", path.display()).map_err(io)?;
+            written.push(path.clone());
+        } else {
+            writeln!(out, "left {} as it is: something was put under its name after you were shown it", path.display()).map_err(io)?;
+        }
+    }
+    for (name, text) in gone {
+        let path = shown.join(name);
+        // Through the descriptor pinned before the question: checked, moved into the recovery folder, checked again there.
+        match folder.retire(name, text, "retired")? {
+            Retirement::Retired { backup } => writeln!(out, "retired {} ({RETIRED_DONE} {})", path.display(), backup.display()).map_err(io)?,
+            Retirement::Kept => writeln!(out, "left {} ({RETIRED_KEPT})", path.display()).map_err(io)?,
+            Retirement::Unmoved { why } => writeln!(out, "left {} as it is: {why}; while it is there, that worker can reach every Delphi tool", path.display()).map_err(io)?,
+            Retirement::Conflict { aside } => writeln!(out, "conflict, nothing lost: {} changed while it was being retired and something new is under its name now; the changed file is safe at {}", path.display(), aside.display()).map_err(io)?,
+            Retirement::RestoreFailed { aside, error } => writeln!(out, "conflict, nothing lost: {} changed while it was being retired and could not be put back ({error}); it is safe at {}", path.display(), aside.display()).map_err(io)?,
+            Retirement::Reappeared { backup } => writeln!(out, "conflict, nothing lost: {} was retired to {}, but something new is under its name again; both are kept", path.display(), backup.display()).map_err(io)?,
         }
     }
     Ok(written)
 }
 
 /// How an install names a retired worker file it will retire (`specs/107` §12.3).
-pub const RETIRED_REMOVE: &str = "retired: Delphi no longer writes a writer worker (specs/107 §12.3); it holds what Delphi wrote, so it will be moved to a private name beside it, where it stays recoverable";
+pub const RETIRED_REMOVE: &str = "retired: Delphi no longer writes a writer worker (specs/107 §12.3); it holds what Delphi wrote, so it will be moved into .delphi-retired/ beside it, where it stays recoverable";
 /// How an install names a retired worker file it leaves: it may hold the operator's changes, and it still gives that worker the
 /// host's tools.
 pub const RETIRED_KEPT: &str = "retired: Delphi no longer writes a writer worker (specs/107 §12.3), but this is not what Delphi wrote (it changed, or is a link or not a plain file), so Delphi leaves it as it is; while it is there, that worker can reach every Delphi tool";
 /// How an install reports where a retired file went.
 pub const RETIRED_DONE: &str = "no longer loaded by the host; recoverable at";
-/// How an install names what an interrupted earlier retirement left.
+/// How an install names what an interrupted earlier retirement left in the recovery folder.
 pub const RETIRED_INTERRUPTED: &str = "left by an interrupted earlier run: it holds a retired worker file as it was then, recoverable; Delphi leaves it to you";
+/// How an install names a backup an earlier run completed in the recovery folder.
+pub const RETIRED_EARLIER: &str = "kept by an earlier run: a retired worker file, recoverable; Delphi leaves it to you";
 
-/// The retired worker files of one folder, found through the folder pinned before any question is asked.
+/// The retired worker files of one pinned folder.
+#[derive(Default)]
 pub struct RetiredFiles {
-    /// The folder as shown: its resolved path when it could be pinned, else as given.
-    pub path: PathBuf,
-    /// The folder, resolved and held open; `None` when it cannot be (a folder others can write, say), and then nothing is retired.
-    pub folder: Option<crate::host_install::PinnedFolder>,
     /// Each retired file present: its name, the text the release before the retirement wrote, and whether it holds exactly that.
     pub files: Vec<(std::ffi::OsString, String, bool)>,
-    /// What an interrupted earlier retirement left here.
-    pub interrupted: Vec<PathBuf>,
+    /// What the folder's recovery folder already holds for them: (path, pending). Found only inside it.
+    pub recovered: Vec<(PathBuf, bool)>,
 }
 
-/// The retired worker files (`RETIRED_WORKER_ROLES`) in `dir`, the folder `host`'s worker files go in, read through `dir` resolved
-/// and pinned. A file is Delphi's own only when it is a regular file of this user's, read through the pinned folder without
-/// following a symlink or blocking on a FIFO, holding exactly the bytes the release before its retirement wrote. In a folder that
-/// cannot be pinned, every file found is reported as not Delphi's own.
-pub fn retired_agent_files(dir: &Path, host: &str, models: &BTreeMap<String, String>) -> RetiredFiles {
+/// The retired worker files (`RETIRED_WORKER_ROLES`) in `folder`, the pinned folder `host`'s worker files go in. A file is Delphi's
+/// own only when it is a regular file of this user's, read through the pinned folder without following a symlink or blocking on a
+/// FIFO, holding exactly the bytes the release before its retirement wrote.
+pub fn retired_in(folder: &crate::host_install::PinnedFolder, host: &str, models: &BTreeMap<String, String>) -> RetiredFiles {
     let wanted: Vec<(std::ffi::OsString, String)> =
         RETIRED_WORKER_ROLES.iter().filter_map(|r| retired_worker_file(host, r, models)).filter_map(|(rel, text)| rel.file_name().map(|n| (n.to_os_string(), text))).collect();
-    match crate::host_install::PinnedFolder::pin(dir) {
-        Ok(folder) => {
-            let files = wanted.iter().filter(|(n, _)| folder.has(n)).map(|(n, t)| (n.clone(), t.clone(), folder.holds_exactly(n, t))).collect();
-            let interrupted = wanted.iter().flat_map(|(n, _)| folder.interrupted(n)).collect();
-            RetiredFiles { path: folder.path.clone(), folder: Some(folder), files, interrupted }
-        }
-        Err(_) => {
-            let files = wanted.into_iter().filter(|(n, _)| std::fs::symlink_metadata(dir.join(n)).is_ok()).map(|(n, t)| (n, t, false)).collect();
-            RetiredFiles { path: dir.to_path_buf(), folder: None, files, interrupted: vec![] }
-        }
-    }
+    let files = wanted.iter().filter(|(n, _)| folder.has(n)).map(|(n, t)| (n.clone(), t.clone(), folder.holds_exactly(n, t))).collect();
+    let recovered = wanted.iter().flat_map(|(n, _)| folder.recovered(n)).collect();
+    RetiredFiles { files, recovered }
 }
 
 /// The capability names a pack uses, in the order a pack lists them (spec 098 §4). A pack names these, never Delphi's own tool names.
@@ -2114,7 +2171,7 @@ mod tests {
     #[test]
     fn the_codex_installer_prints_first_writes_only_on_yes_and_keeps_a_changed_file() {
         let t = tempfile::tempdir().unwrap();
-        let dir = t.path().join(".codex/agents");
+        let dir = std::fs::canonicalize(t.path()).unwrap().join(".codex/agents");
         let mut out = Vec::new();
         // Dry run: paths shown, nothing written, no question asked.
         let w = install_codex_agents(&dir, &none(), true, false, &mut || panic!("a dry run asks nothing"), &mut out).unwrap();
@@ -2140,8 +2197,19 @@ mod tests {
         assert!(String::from_utf8(out2.clone()).unwrap().contains("DIFFERS"));
         let w = install_codex_agents(&dir, &none(), false, true, &mut || panic!("--yes asks nothing"), &mut out2).unwrap();
         assert_eq!(w, vec![f.clone()]);
-        assert_eq!(std::fs::read_to_string(dir.join("delphi-architect.toml.delphi-bak")).unwrap(), "mine");
+        let kept = recovery_files(&dir);
+        assert_eq!(kept.len(), 1, "{kept:?}");
+        assert!(kept[0].to_string_lossy().ends_with("delphi-architect.toml.replaced"), "{kept:?}");
+        assert_eq!(std::fs::read_to_string(&kept[0]).unwrap(), "mine");
         assert!(std::fs::read_to_string(&f).unwrap().contains("council_brief"));
+    }
+
+    /// Every file in `dir`'s recovery folder, `.delphi-retired/<run>/<name>`, sorted.
+    fn recovery_files(dir: &Path) -> Vec<PathBuf> {
+        let Ok(runs) = std::fs::read_dir(dir.join(".delphi-retired")) else { return vec![] };
+        let mut out: Vec<PathBuf> = runs.flat_map(|r| std::fs::read_dir(r.unwrap().path()).unwrap().map(|e| e.unwrap().path())).collect();
+        out.sort();
+        out
     }
 
     /// `specs/107` §12.3 (review of #1287, P1): `delphi mcp --install codex --agents` over a pre-D2 install retires the writer worker
@@ -2163,18 +2231,22 @@ mod tests {
         assert!(String::from_utf8(out).unwrap().contains(&format!("{}  ({RETIRED_REMOVE})", writer.display())));
         install_codex_agents(&dir, &none(), false, false, &mut || false, &mut Vec::new()).unwrap();
         assert!(writer.is_file());
-        // A yes retires it, even with nothing else to write: moved to a hidden private name beside it (not `*.toml`, so Codex
-        // never loads it), recoverable, and the output says where.
+        // A yes retires it, even with nothing else to write: moved into the hidden recovery folder (as `*.retired`, not `*.toml`,
+        // so Codex never loads it), recoverable, and the output says where.
         let mut out = Vec::new();
         assert!(install_codex_agents(&dir, &none(), false, false, &mut || true, &mut out).unwrap().is_empty());
         let said = String::from_utf8(out).unwrap();
-        let backups: Vec<PathBuf> = std::fs::read_dir(&dir).unwrap().map(|e| e.unwrap().path()).filter(|p| p.file_name().unwrap().to_string_lossy().starts_with(".delphi-writer-worker.toml.delphi-retired-")).collect();
+        let backups = recovery_files(&dir);
         assert_eq!(backups.len(), 1);
-        assert!(!backups[0].to_string_lossy().ends_with(".toml"));
+        assert!(backups[0].to_string_lossy().ends_with("/delphi-writer-worker.toml.retired"), "{backups:?}");
         assert_eq!(std::fs::read_to_string(&backups[0]).unwrap(), pre);
         assert!(!writer.exists() && said.contains(&format!("retired {} ({RETIRED_DONE} {})", writer.display(), backups[0].display())), "{said}");
-        assert!(said.contains(&format!("Retired worker files, in {} (resolved and held open", dir.display())), "{said}");
-        std::fs::remove_file(&backups[0]).unwrap();
+        assert!(said.contains(&format!("into {} (resolved and held open", dir.display())) && said.contains(&format!("Retired worker files, in {}", dir.display())), "{said}");
+        // A completed backup is reported on the next run, and left alone.
+        let mut out = Vec::new();
+        install_codex_agents(&dir, &none(), true, false, &mut || false, &mut out).unwrap();
+        assert!(String::from_utf8(out).unwrap().contains(&format!("{}  ({RETIRED_EARLIER})", backups[0].display())));
+        std::fs::remove_dir_all(dir.join(".delphi-retired")).unwrap();
         // A changed copy: kept and named; with nothing else to do there is nothing to write.
         std::fs::write(&writer, format!("{pre}# mine\n")).unwrap();
         let mut out = Vec::new();
@@ -2200,29 +2272,38 @@ mod tests {
             assert!(o.contains(&format!("{}  ({RETIRED_KEPT})", writer.display())) && !o.contains("retired /"), "{o}");
         }
         assert!(std::os::unix::fs::FileTypeExt::is_fifo(&std::fs::symlink_metadata(&writer).unwrap().file_type()));
-        // Review of #1287 round 3: what an interrupted retirement left is listed, recoverable, and left alone.
+        // Review of #1287 rounds 3 and 4: what an interrupted retirement left in the recovery folder is listed, recoverable, and
+        // left alone; a file beside the workers with a look-alike name is not Delphi's to report.
         std::fs::remove_file(&writer).unwrap();
-        let left = dir.join(".delphi-writer-worker.toml.delphi-retiring-1-2-3");
+        std::fs::create_dir_all(dir.join(".delphi-retired/1-2-3")).unwrap();
+        let left = dir.join(".delphi-retired/1-2-3/delphi-writer-worker.toml.pending");
         std::fs::write(&left, &pre).unwrap();
+        let lookalike = dir.join(".delphi-writer-worker.toml.delphi-retiring-1-2-3");
+        std::fs::write(&lookalike, "the operator's").unwrap();
         let mut out = Vec::new();
         install_codex_agents(&dir, &none(), false, true, &mut || true, &mut out).unwrap();
         let said = String::from_utf8(out).unwrap();
-        assert!(said.contains(&format!("{}  ({RETIRED_INTERRUPTED})", left.display())), "{said}");
+        assert!(said.contains(&format!("{}  ({RETIRED_INTERRUPTED})", left.display())) && !said.contains("delphi-retiring"), "{said}");
         assert_eq!(std::fs::read_to_string(&left).unwrap(), pre);
+        assert_eq!(std::fs::read_to_string(&lookalike).unwrap(), "the operator's");
     }
 
-    /// Review of #1287 round 3: the Codex installer resolves and pins the folder it retires in before it asks, names that folder in
-    /// the question, and retires through the pinned descriptor. An `agents` symlink retargeted while the operator is being asked
-    /// changes nothing: the folder shown is the one changed, and the folder it now points to is untouched.
+    /// Review of #1287 rounds 3 and 4: the Codex installer resolves and pins the folder before it asks, names that folder in the
+    /// question, and writes, replaces and retires through that one descriptor. An `agents` symlink retargeted while the operator is
+    /// being asked changes nothing: the folder shown gets the pending new file, the replacement of its stale file and the
+    /// retirement, and the folder the link now names is untouched.
     #[test]
     fn the_codex_installer_retires_in_the_folder_it_showed_even_if_the_link_moves_during_the_question() {
         let t = tempfile::tempdir().unwrap();
         let base = std::fs::canonicalize(t.path()).unwrap();
         let (real1, real2, agents) = (base.join("real1"), base.join("real2"), base.join("agents"));
         let (rel, pre) = retired_worker_file("codex", "writer", &none()).unwrap();
+        let (new, stale) = ("delphi-builder-worker.toml", "delphi-architect.toml");
         for r in [&real1, &real2] {
             install_codex_agents(r, &none(), false, true, &mut || true, &mut Vec::new()).unwrap();
             std::fs::write(r.join(&rel), &pre).unwrap();
+            std::fs::remove_file(r.join(new)).unwrap();
+            std::fs::write(r.join(stale), "stale").unwrap();
         }
         std::os::unix::fs::symlink(&real1, &agents).unwrap();
         let (a, r2) = (agents.clone(), real2.clone());
@@ -2237,11 +2318,46 @@ mod tests {
         install_codex_agents(&agents, &none(), false, false, &mut confirm, &mut out).unwrap();
         assert!(asked);
         let said = String::from_utf8(out).unwrap();
-        assert!(said.contains(&format!("Retired worker files, in {} (resolved and held open", real1.display())), "the question names the real folder: {said}");
-        assert!(!real1.join(&rel).exists(), "the folder shown is the one changed");
-        assert!(std::fs::read_dir(&real1).unwrap().any(|e| e.unwrap().file_name().to_string_lossy().starts_with(".delphi-writer-worker.toml.delphi-retired-")));
-        assert_eq!(std::fs::read_to_string(real2.join(&rel)).unwrap(), pre, "the folder the link now names is untouched");
-        assert!(!std::fs::read_dir(&real2).unwrap().any(|e| e.unwrap().file_name().to_string_lossy().contains(".delphi-retir")));
+        assert!(said.contains(&format!("into {} (resolved and held open", real1.display())), "the question names the real folder: {said}");
+        assert!(said.contains(&format!("{}  (new)", real1.join(new).display())) && said.contains(&format!("{}  (DIFFERS", real1.join(stale).display())), "{said}");
+        // The folder shown is the one changed: the new file written, the stale one replaced, the writer retired, both kept.
+        assert!(!real1.join(&rel).exists() && real1.join(new).is_file());
+        assert!(std::fs::read_to_string(real1.join(stale)).unwrap().contains("council_brief"));
+        let mut kept: Vec<String> = recovery_files(&real1).iter().map(|p| p.file_name().unwrap().to_string_lossy().to_string()).collect();
+        kept.sort();
+        assert_eq!(kept, vec!["delphi-architect.toml.replaced".to_string(), "delphi-writer-worker.toml.retired".to_string()]);
+        // The folder the link now names is untouched.
+        assert_eq!(std::fs::read_to_string(real2.join(&rel)).unwrap(), pre);
+        assert_eq!(std::fs::read_to_string(real2.join(stale)).unwrap(), "stale");
+        assert!(!real2.join(new).exists() && !real2.join(".delphi-retired").exists());
+    }
+
+    /// Review of #1287 round 4: what the operator confirmed is what Delphi acts on. A name that was free when shown but is taken
+    /// after the yes is left to its newcomer; a file shown as differing that changed after it was shown is not replaced. Both are
+    /// named, and nothing is lost.
+    #[test]
+    fn the_codex_installer_never_overwrites_what_changed_after_the_question() {
+        let t = tempfile::tempdir().unwrap();
+        let dir = std::fs::canonicalize(t.path()).unwrap().join("agents");
+        install_codex_agents(&dir, &none(), false, true, &mut || true, &mut Vec::new()).unwrap();
+        let (new, stale) = (dir.join("delphi-builder-worker.toml"), dir.join("delphi-architect.toml"));
+        std::fs::remove_file(&new).unwrap();
+        std::fs::write(&stale, "stale").unwrap();
+        let (n, st) = (new.clone(), stale.clone());
+        let mut confirm = || {
+            std::fs::write(&n, "the newcomer's").unwrap();
+            std::fs::write(&st, "edited after it was shown").unwrap();
+            true
+        };
+        let mut out = Vec::new();
+        let w = install_codex_agents(&dir, &none(), false, false, &mut confirm, &mut out).unwrap();
+        let said = String::from_utf8(out).unwrap();
+        assert!(w.is_empty(), "{w:?}");
+        assert_eq!(std::fs::read_to_string(&new).unwrap(), "the newcomer's");
+        assert_eq!(std::fs::read_to_string(&stale).unwrap(), "edited after it was shown");
+        assert!(said.contains(&format!("left {} as it is: something was put under its name", new.display())), "{said}");
+        assert!(said.contains(&format!("left {} as it is: it changed after you were shown it", stale.display())), "{said}");
+        assert!(recovery_files(&dir).is_empty(), "nothing was moved: {said}");
     }
 
     // Spec 110 X1: one adapter per host a live check listed, every capability once, versioned and hashed; the Claude Code adapter's

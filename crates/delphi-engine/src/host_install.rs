@@ -366,7 +366,8 @@ pub fn write_owned_retiring(plan: &Plan, manifest_path: Option<&Path>) -> Result
     let retired = retire(plan, &mut manifest, true, None)?;
     if source == legacy && mpath != legacy {
         // An old manifest from the host root vouches only for this release's planned files, never for anything carried along.
-        manifest.retain(|k, _| plan.files.iter().any(|f| f.path.to_string_lossy() == *k));
+        // A retired file it vouched for that is still not retired (unmoved, or a conflict) keeps its entry (review of #1287).
+        manifest.retain(|k, _| plan.files.iter().any(|f| f.path.to_string_lossy() == *k) || plan.retire.iter().any(|(r, _)| r.to_string_lossy() == *k));
     }
     let (mut written, mut skipped) = (Vec::new(), Vec::new());
     for f in &plan.files {
@@ -413,10 +414,16 @@ pub struct Retired {
     /// Left as it is: changed since Delphi wrote it, a symlink, a FIFO or other non-regular file, or not this user's own. It may
     /// hold the operator's own changes, so Delphi never moves it.
     pub kept: Vec<PathBuf>,
-    /// Changed while it was being retired and not back under its name: (its name, where it is safe now, why it is not back).
+    /// Delphi's own, but not moved (no exclusive rename here, or no safe recovery folder): (its name, why). Its record entry stays.
+    pub unmoved: Vec<(PathBuf, String)>,
+    /// Not done, and both entries kept: it changed while being retired and is not back under its name, or it was retired and
+    /// something new is under its name again. (Its name, where the file Delphi moved is safe now, why.) Its record entry stays.
     pub aside: Vec<(PathBuf, PathBuf, String)>,
-    /// Private names an interrupted earlier run left: each holds a retired file as it was then, recoverable.
-    pub interrupted: Vec<PathBuf>,
+    /// What the recovery folder ([`pinned::RECOVERY`]) already held for these files before this run, found only inside it:
+    /// `.pending` entries an interrupted run left, then backups earlier runs completed. Each is recoverable.
+    pub pending: Vec<PathBuf>,
+    /// See `pending`.
+    pub completed: Vec<PathBuf>,
 }
 
 impl Retired {
@@ -430,17 +437,19 @@ impl Retired {
             .map(|(p, b)| format!("retired the writer worker {} (Delphi no longer writes one, specs/107 §12.3): the host no longer loads it; it is recoverable at {}", p.display(), b.display()))
             .collect();
         out.extend(self.kept.iter().map(|p| format!("left as it is: {} is a retired writer worker (specs/107 §12.3) that is not what Delphi wrote (changed, a link, or not a plain file), so it may hold your changes; while it is there, the writer can reach every Delphi tool", p.display())));
-        out.extend(self.aside.iter().map(|(p, now, why)| format!("safe, not lost: {} changed while it was being retired and {why}; it is at {} (move it back with `mv` if you want it)", p.display(), now.display())));
-        out.extend(self.interrupted.iter().map(|p| format!("an interrupted earlier run left {}: it holds a retired writer worker as it was then, recoverable; Delphi leaves it to you", p.display())));
+        out.extend(self.unmoved.iter().map(|(p, why)| format!("left as it is: {} is a retired writer worker (specs/107 §12.3) Delphi did not move: {why}; while it is there, the writer can reach every Delphi tool", p.display())));
+        out.extend(self.aside.iter().map(|(p, now, why)| format!("conflict, nothing lost: {} {why}; the file Delphi moved is safe at {}", p.display(), now.display())));
+        out.extend(self.pending.iter().map(|p| format!("an interrupted earlier run left {}: it holds a retired writer worker as it was then, recoverable; Delphi leaves it to you", p.display())));
+        out.extend(self.completed.iter().map(|p| format!("kept from an earlier run: {} is a retired writer worker, recoverable; Delphi leaves it to you", p.display())));
         out
     }
 }
 
 /// Retire the files of `plan.retire` that are there: a file is Delphi's own when it is a regular file of this user's, read without
 /// following a symlink under the host root, whose bytes hash to what `map` (the install record) says Delphi wrote or equal the text
-/// the release before the retirement wrote; it is retired (when `write`, and in `only` when given) by [`pinned::retire`], kept under
-/// a private name, and its record entry dropped. Every other file found is left as it is and named; so is any leftover of an
-/// interrupted earlier run.
+/// the release before the retirement wrote; it is retired (when `write`, and in `only` when given) by [`pinned::retire`] into the
+/// folder's recovery folder, and its record entry dropped only when that is done. Every other file found is left as it is and named;
+/// so is what the recovery folder already held.
 fn retire(plan: &Plan, map: &mut BTreeMap<String, String>, write: bool, only: Option<&[PathBuf]>) -> Result<Retired, String> {
     let mut out = Retired::default();
     for (path, text) in &plan.retire {
@@ -454,7 +463,9 @@ fn retire(plan: &Plan, map: &mut BTreeMap<String, String>, write: bool, only: Op
             }
             continue;
         };
-        out.interrupted.extend(pinned::interrupted(&dir, name).into_iter().map(|n| parent.join(n)));
+        for (n, pending) in pinned::recovered(&dir, name) {
+            if pending { &mut out.pending } else { &mut out.completed }.push(parent.join(n));
+        }
         let Some(bytes) = pinned::read(&dir, name) else {
             if found {
                 out.kept.push(path.clone());
@@ -475,15 +486,17 @@ fn retire(plan: &Plan, map: &mut BTreeMap<String, String>, write: bool, only: Op
             out.removed.push(path.clone());
             continue;
         }
-        match Retirement::of(parent, pinned::retire(&dir, name, &hash)?) {
+        match Retirement::of(parent, pinned::retire(&dir, name, &hash, "retired")?) {
             Retirement::Retired { backup } => {
                 map.remove(&key);
                 out.removed.push(path.clone());
                 out.backups.push(backup);
             }
             Retirement::Kept => out.kept.push(path.clone()),
-            Retirement::Conflict { aside } => out.aside.push((path.clone(), aside, "something new was put under its name meanwhile, so it was not put back over that".into())),
-            Retirement::RestoreFailed { aside, error } => out.aside.push((path.clone(), aside, format!("it could not be put back ({error})"))),
+            Retirement::Conflict { aside } => out.aside.push((path.clone(), aside, "changed while it was being retired and something new was put under its name meanwhile, so it was not put back over that".into())),
+            Retirement::RestoreFailed { aside, error } => out.aside.push((path.clone(), aside, format!("changed while it was being retired and could not be put back ({error})"))),
+            Retirement::Reappeared { backup } => out.aside.push((path.clone(), backup, "was retired, but something new is under its name again, so it is not done and both are kept".into())),
+            Retirement::Unmoved { why } => out.unmoved.push((path.clone(), why)),
         }
     }
     Ok(out)
@@ -677,31 +690,28 @@ mod pinned {
         Some(out)
     }
 
+    /// The folder, in each pinned folder, that Delphi keeps what it retires or displaces in (review of #1287): one subfolder per run,
+    /// each made exclusively. Hidden, and every entry in it ends in `.pending`, `.retired` or `.replaced`, so no host loads one.
+    pub const RECOVERY: &str = ".delphi-retired";
+
     /// What [`retire`] did. Nothing is ever unlinked: every outcome leaves each byte it found somewhere the operator can reach.
     #[derive(Debug, Clone, PartialEq, Eq)]
     pub enum Removal {
-        /// It held `expect` when it was moved and checked again, and it now sits under `backup`, a private name in the same folder
-        /// (so on the same filesystem, and never a name the host loads); `name` is free.
+        /// It held `expect` when it was moved and checked again, and it is now `backup` (relative to the folder) in the recovery
+        /// folder; nothing has reappeared under `name`.
         Retired { backup: std::ffi::OsString },
         /// Nothing moved: it was not (or no longer) a regular file of this user's holding `expect`, or it was gone.
         Kept,
-        /// It changed while being retired, and something new appeared under `name` meanwhile, so it was not put back over that:
-        /// it is safe under `aside`.
+        /// It is Delphi's own, but it was left where it is: this system or filesystem has no exclusive rename, or the recovery
+        /// folder cannot be made or held safely.
+        Unmoved { why: String },
+        /// It changed between the check and the move, and something new appeared under `name` meanwhile, so it was not put back
+        /// over that: it is safe at `aside` in the recovery folder.
         Conflict { aside: std::ffi::OsString },
-        /// It changed while being retired, and putting it back failed for a reason other than a newcomer under `name` (it is a
-        /// folder where no exclusive rename exists, say): it is safe under `aside`.
+        /// It changed between the check and the move, and putting it back failed for another reason: it is safe at `aside`.
         RestoreFailed { aside: std::ffi::OsString, error: String },
-    }
-
-    /// The prefix of the private name an entry has while it is being retired: a run interrupted there leaves it under this name,
-    /// and the next run reports it ([`interrupted`]).
-    pub fn retiring_prefix(name: &OsStr) -> String {
-        format!(".{}.delphi-retiring-", name.to_string_lossy())
-    }
-
-    /// The prefix of the private name a retired entry is kept under once it is checked.
-    pub fn retired_prefix(name: &OsStr) -> String {
-        format!(".{}.delphi-retired-", name.to_string_lossy())
+        /// It was retired to `backup`, but something new is under `name` again: both are kept, and it is not reported as done.
+        Reappeared { backup: std::ffi::OsString },
     }
 
     fn unique() -> String {
@@ -709,101 +719,157 @@ mod pinned {
         format!("{}-{}-{:09}", t.as_secs(), std::process::id(), t.subsec_nanos())
     }
 
-    /// Rename `from` to `to` in `dir` only if nothing is at `to`: `renameatx_np(RENAME_EXCL)` on macOS, `renameat2(RENAME_NOREPLACE)`
-    /// on Linux (glibc). Elsewhere, or where the filesystem refuses those, a fallback that never unlinks a name the operator sees:
-    /// away from the public name (`to` a fresh private name in a folder only this user can write) a plain `renameat` after checking
-    /// `to` is free; back to the public name, `linkat` (which never replaces, and cannot link a folder) then `unlinkat` of the private
-    /// `from`. `AlreadyExists` when something is at `to`.
-    fn rename_excl(dir: &OwnedFd, from: &CString, to: &CString, to_is_private: bool) -> std::io::Result<()> {
-        let fd = dir.as_raw_fd();
-        #[cfg(test)]
-        let native = !hook::fallback();
-        #[cfg(not(test))]
-        let native = true;
-        #[cfg(target_os = "macos")]
-        // SAFETY: valid C strings relative to the same open directory; it never follows a symlink in either last component.
-        let r = native.then(|| unsafe { libc::renameatx_np(fd, from.as_ptr(), fd, to.as_ptr(), libc::RENAME_EXCL) });
-        #[cfg(all(target_os = "linux", target_env = "gnu"))]
-        // SAFETY: as above.
-        let r = native.then(|| unsafe { libc::renameat2(fd, from.as_ptr(), fd, to.as_ptr(), libc::RENAME_NOREPLACE) });
-        #[cfg(not(any(target_os = "macos", all(target_os = "linux", target_env = "gnu"))))]
-        let r: Option<libc::c_int> = { let _ = native; None };
-        if let Some(r) = r {
-            if r == 0 {
-                return Ok(());
-            }
-            let e = std::io::Error::last_os_error();
-            if !matches!(e.raw_os_error(), Some(libc::ENOTSUP) | Some(libc::EINVAL) | Some(libc::ENOSYS)) {
-                return Err(e);
-            }
-        }
-        if to_is_private {
-            // SAFETY: a zeroed stat is a valid out-parameter; names are valid C strings relative to the same open directory.
-            let mut st: libc::stat = unsafe { std::mem::zeroed() };
-            if unsafe { libc::fstatat(fd, to.as_ptr(), &mut st, libc::AT_SYMLINK_NOFOLLOW) } == 0 {
-                return Err(std::io::Error::from(std::io::ErrorKind::AlreadyExists));
-            }
-            if unsafe { libc::renameat(fd, from.as_ptr(), fd, to.as_ptr()) } != 0 {
-                return Err(std::io::Error::last_os_error());
-            }
-            return Ok(());
-        }
-        // SAFETY: as above; linkat with flags 0 links the entry itself, never a symlink's target.
-        if unsafe { libc::linkat(fd, from.as_ptr(), fd, to.as_ptr(), 0) } != 0 {
-            return Err(std::io::Error::last_os_error());
-        }
-        // `from` is a private name here: what is unlinked is never a name the operator or a host uses.
-        if unsafe { libc::unlinkat(fd, from.as_ptr(), 0) } != 0 {
-            return Err(std::io::Error::last_os_error());
-        }
-        Ok(())
+    /// Whether an error from an exclusive rename means the system or filesystem has none.
+    fn unsupported(e: &std::io::Error) -> bool {
+        matches!(e.raw_os_error(), Some(libc::ENOTSUP) | Some(libc::EINVAL) | Some(libc::ENOSYS))
     }
 
-    /// Retire `name` from `dir` only if the entry retired is the one that held `expect` (review of #1287): it is checked, renamed
-    /// (exclusively) to a private `.delphi-retiring-` name in the same folder, and that moved entry is read and hashed again. A match
-    /// is renamed to a private `.delphi-retired-` name and kept there: never unlinked, so a write through a descriptor someone held
-    /// open past the last hash is still in it. An entry put in `name`'s place after the first check is the one moved and checked, so
-    /// it fails the second check and is renamed back (exclusively: never over a newcomer), or reported where it is.
-    pub fn retire(dir: &OwnedFd, name: &OsStr, expect: &str) -> Result<Removal, String> {
-        let matches = |n: &OsStr| read(dir, n).is_some_and(|b| crate::workspace::hash(&b) == expect);
-        if !matches(name) {
+    /// Rename `from` in `fd1` to `to` in `fd2` only if nothing is at `to`: `renameatx_np(RENAME_EXCL)` on macOS, `renameat2
+    /// (RENAME_NOREPLACE)` on Linux (glibc). There is no fallback: elsewhere it fails with `ENOSYS` and the caller moves nothing.
+    fn rename_excl(fd1: &OwnedFd, from: &CString, fd2: &OwnedFd, to: &CString) -> std::io::Result<()> {
+        #[cfg(test)]
+        if hook::no_exclusive() {
+            return Err(std::io::Error::from_raw_os_error(libc::ENOSYS));
+        }
+        let (a, b) = (fd1.as_raw_fd(), fd2.as_raw_fd());
+        #[cfg(target_os = "macos")]
+        // SAFETY: valid C strings relative to open directories; it never follows a symlink in either last component.
+        let r = unsafe { libc::renameatx_np(a, from.as_ptr(), b, to.as_ptr(), libc::RENAME_EXCL) };
+        #[cfg(all(target_os = "linux", target_env = "gnu"))]
+        // SAFETY: as above.
+        let r = unsafe { libc::renameat2(a, from.as_ptr(), b, to.as_ptr(), libc::RENAME_NOREPLACE) };
+        #[cfg(not(any(target_os = "macos", all(target_os = "linux", target_env = "gnu"))))]
+        let r = {
+            let _ = (a, b, from, to);
+            return Err(std::io::Error::from_raw_os_error(libc::ENOSYS));
+        };
+        if r == 0 {
+            Ok(())
+        } else {
+            Err(std::io::Error::last_os_error())
+        }
+    }
+
+    /// The recovery folder of `dir`, opened without following a symlink and only when it is this user's and others cannot write it.
+    /// With `make`, it is made first (`mkdirat`, 0700) when absent.
+    fn recovery(dir: &OwnedFd, make: bool) -> Result<Option<OwnedFd>, String> {
+        let n = c(OsStr::new(RECOVERY))?;
+        // SAFETY: a valid C string relative to an open directory.
+        if make && unsafe { libc::mkdirat(dir.as_raw_fd(), n.as_ptr(), 0o700) } != 0 {
+            let e = std::io::Error::last_os_error();
+            if e.kind() != std::io::ErrorKind::AlreadyExists {
+                return Err(format!("{RECOVERY} could not be made: {e}"));
+            }
+        }
+        if !exists(dir, OsStr::new(RECOVERY)) {
+            return Ok(None);
+        }
+        let fd = openat(Some(dir), &n, libc::O_RDONLY | libc::O_DIRECTORY, 0).filter(|d| ours(d, libc::S_IFDIR));
+        fd.map(Some).ok_or_else(|| format!("{RECOVERY} is not a folder of yours that only you can write"))
+    }
+
+    /// A new run folder in `rec`, made exclusively (`mkdirat` fails if anything is there) and opened without following a symlink.
+    fn run_folder(rec: &OwnedFd) -> Result<(std::ffi::OsString, OwnedFd), String> {
+        let id = std::ffi::OsString::from(unique());
+        let n = c(&id)?;
+        // SAFETY: a valid C string relative to an open directory.
+        if unsafe { libc::mkdirat(rec.as_raw_fd(), n.as_ptr(), 0o700) } != 0 {
+            return Err(format!("a run folder in {RECOVERY} could not be made: {}", std::io::Error::last_os_error()));
+        }
+        let fd = openat(Some(rec), &n, libc::O_RDONLY | libc::O_DIRECTORY, 0).filter(|d| ours(d, libc::S_IFDIR)).ok_or_else(|| format!("the run folder in {RECOVERY} changed under Delphi"))?;
+        Ok((id, fd))
+    }
+
+    /// Remove the run folder `id` from `rec` if it is still empty (`AT_REMOVEDIR` never removes a folder with anything in it).
+    fn drop_if_empty(rec: &OwnedFd, id: &OsStr) {
+        if let Ok(n) = c(id) {
+            // SAFETY: a valid C string relative to an open directory.
+            unsafe { libc::unlinkat(rec.as_raw_fd(), n.as_ptr(), libc::AT_REMOVEDIR) };
+        }
+    }
+
+    /// Retire `name` from `dir` into the recovery folder, only if the entry moved is the one that held `expect` (review of #1287):
+    /// it is checked, moved by an exclusive rename into a new run folder as `<name>.pending`, read and hashed there, renamed to
+    /// `<name>.<kind>` (`retired` or `replaced`), and `name` is looked at again. Nothing is unlinked: a write through a descriptor
+    /// held open past the last hash is in the backup. An entry put in `name`'s place after the first check is the one moved, so it
+    /// fails the second check and is moved back (exclusively, never over a newcomer), or reported where it is. Without an
+    /// exclusive rename nothing moves.
+    pub fn retire(dir: &OwnedFd, name: &OsStr, expect: &str, kind: &str) -> Result<Removal, String> {
+        let matches = |d: &OwnedFd, n: &OsStr| read(d, n).is_some_and(|b| crate::workspace::hash(&b) == expect);
+        if !matches(dir, name) {
             return Ok(Removal::Kept);
         }
         #[cfg(test)]
         hook::at(hook::Stage::Checked);
-        let target = c(name)?;
-        let aside_name = std::ffi::OsString::from(format!("{}{}", retiring_prefix(name), unique()));
-        let aside = c(&aside_name)?;
-        if let Err(e) = rename_excl(dir, &target, &aside, true) {
+        let rec = match recovery(dir, true) {
+            Ok(Some(r)) => r,
+            Ok(None) => return Ok(Removal::Unmoved { why: format!("{RECOVERY} is not there") }),
+            Err(why) => return Ok(Removal::Unmoved { why }),
+        };
+        let (run, rfd) = match run_folder(&rec) {
+            Ok(r) => r,
+            Err(why) => return Ok(Removal::Unmoved { why }),
+        };
+        let rel = |n: &OsStr| -> std::ffi::OsString { Path::new(RECOVERY).join(&run).join(n).into_os_string() };
+        let pending_name = std::ffi::OsString::from(format!("{}.pending", name.to_string_lossy()));
+        let (target, pending) = (c(name)?, c(&pending_name)?);
+        if let Err(e) = rename_excl(dir, &target, &rfd, &pending) {
+            drop_if_empty(&rec, &run);
             return match e.kind() {
                 std::io::ErrorKind::NotFound => Ok(Removal::Kept),
-                _ => Err(format!("{}: could not be moved aside, so nothing changed: {e}", name.to_string_lossy())),
+                _ if unsupported(&e) => Ok(Removal::Unmoved { why: "this system or filesystem has no exclusive rename, so Delphi moves nothing".into() }),
+                _ => Err(format!("{}: could not be moved, so nothing changed: {e}", name.to_string_lossy())),
             };
         }
         #[cfg(test)]
         hook::at(hook::Stage::Moved);
-        if !matches(&aside_name) {
-            return Ok(match rename_excl(dir, &aside, &target, false) {
-                Ok(()) => Removal::Kept,
-                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => Removal::Conflict { aside: aside_name },
-                Err(e) => Removal::RestoreFailed { aside: aside_name, error: e.to_string() },
+        if !matches(&rfd, &pending_name) {
+            return Ok(match rename_excl(&rfd, &pending, dir, &target) {
+                Ok(()) => {
+                    drop_if_empty(&rec, &run);
+                    Removal::Kept
+                }
+                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => Removal::Conflict { aside: rel(&pending_name) },
+                Err(e) => Removal::RestoreFailed { aside: rel(&pending_name), error: e.to_string() },
             });
         }
         #[cfg(test)]
         hook::at(hook::Stage::Verified);
-        let backup_name = std::ffi::OsString::from(format!("{}{}", retired_prefix(name), unique()));
-        // Checked and kept: the final name says so. If even this rename fails, it stays, safe, under its retiring name, which the
-        // next run reports.
-        Ok(match rename_excl(dir, &aside, &c(&backup_name)?, true) {
-            Ok(()) => Removal::Retired { backup: backup_name },
-            Err(_) => Removal::Retired { backup: aside_name },
-        })
+        let done_name = std::ffi::OsString::from(format!("{}.{kind}", name.to_string_lossy()));
+        // If even this rename fails, it stays, safe, as `.pending`, which the next run reports.
+        let backup = match rename_excl(&rfd, &pending, &rfd, &c(&done_name)?) {
+            Ok(()) => rel(&done_name),
+            Err(_) => rel(&pending_name),
+        };
+        #[cfg(test)]
+        hook::at(hook::Stage::Done);
+        if exists(dir, name) {
+            return Ok(Removal::Reappeared { backup });
+        }
+        Ok(Removal::Retired { backup })
     }
 
-    /// The private `.delphi-retiring-` names for `name` in `dir`: what an interrupted retirement left, each holding a file as it was
-    /// then. Read through the pinned folder.
-    pub fn interrupted(dir: &OwnedFd, name: &OsStr) -> Vec<std::ffi::OsString> {
-        let prefix = retiring_prefix(name);
+    /// What the recovery folder of `dir` holds for `name`, read through the pinned folder and nowhere else: `(path relative to dir,
+    /// pending)`. A `.pending` entry is what an interrupted run left; the rest are backups earlier runs completed.
+    pub fn recovered(dir: &OwnedFd, name: &OsStr) -> Vec<(std::ffi::OsString, bool)> {
+        let Ok(Some(rec)) = recovery(dir, false) else { return vec![] };
+        let mut out = Vec::new();
+        for run in list(&rec) {
+            let Some(rfd) = c(&run).ok().and_then(|n| openat(Some(&rec), &n, libc::O_RDONLY | libc::O_DIRECTORY, 0)) else { continue };
+            for e in list(&rfd) {
+                let s = e.to_string_lossy();
+                let Some(rest) = s.strip_prefix(&*format!("{}.", name.to_string_lossy())) else { continue };
+                if ["pending", "retired", "replaced"].contains(&rest) {
+                    out.push((Path::new(RECOVERY).join(&run).join(&e).into_os_string(), rest == "pending"));
+                }
+            }
+        }
+        out.sort();
+        out
+    }
+
+    /// The names in an open folder (not `.` or `..`), read from a duplicate descriptor so `dir` itself is untouched.
+    fn list(dir: &OwnedFd) -> Vec<std::ffi::OsString> {
         let Some(fd) = openat(Some(dir), &CString::new(".").unwrap_or_default(), libc::O_RDONLY | libc::O_DIRECTORY, 0) else { return vec![] };
         let raw = std::os::fd::IntoRawFd::into_raw_fd(fd);
         // SAFETY: `raw` is an open directory descriptor; fdopendir takes ownership and closedir releases it.
@@ -814,20 +880,58 @@ mod pinned {
         }
         let mut out = Vec::new();
         loop {
-            // SAFETY: `d` is a valid DIR*; each entry is read before the next call.
+            // SAFETY: `d` is a valid DIR*; each entry is copied before the next call.
             let e = unsafe { libc::readdir(d) };
             if e.is_null() {
                 break;
             }
-            let n = unsafe { std::ffi::CStr::from_ptr((*e).d_name.as_ptr()) };
-            let n = OsStr::from_bytes(n.to_bytes());
-            if n.as_bytes().starts_with(prefix.as_bytes()) {
+            let n = OsStr::from_bytes(unsafe { std::ffi::CStr::from_ptr((*e).d_name.as_ptr()) }.to_bytes());
+            if n != "." && n != ".." {
                 out.push(n.to_os_string());
             }
         }
         unsafe { libc::closedir(d) };
         out.sort();
         out
+    }
+
+    /// Put `text` in `dir` as `name` only if nothing is there: a new temporary file, then `linkat` (which never replaces anything,
+    /// on every system), then the temporary name is unlinked. `Ok(false)` (and nothing changed) when `name` is taken.
+    pub fn place_new(dir: &OwnedFd, name: &OsStr, text: &str) -> Result<bool, String> {
+        let tmp = c(OsStr::new(&format!(".{}.delphi-new-{}", name.to_string_lossy(), unique())))?;
+        let target = c(name)?;
+        let f = openat(Some(dir), &tmp, libc::O_WRONLY | libc::O_CREAT | libc::O_EXCL, 0o644).ok_or_else(|| format!("could not create a temporary file beside {}", name.to_string_lossy()))?;
+        let mut f = std::fs::File::from(f);
+        // SAFETY: names are valid C strings relative to the same open directory; the temporary name is Delphi's own, just made.
+        let unlink = || unsafe { libc::unlinkat(dir.as_raw_fd(), tmp.as_ptr(), 0) };
+        if let Err(e) = f.write_all(text.as_bytes()).and_then(|_| f.sync_all()) {
+            unlink();
+            return Err(format!("{}: {e}", name.to_string_lossy()));
+        }
+        drop(f);
+        // SAFETY: as above; linkat with flags 0 links the entry itself and fails if `name` exists.
+        let r = unsafe { libc::linkat(dir.as_raw_fd(), tmp.as_ptr(), dir.as_raw_fd(), target.as_ptr(), 0) };
+        let e = std::io::Error::last_os_error();
+        unlink();
+        match r {
+            0 => Ok(true),
+            _ if e.kind() == std::io::ErrorKind::AlreadyExists => Ok(false),
+            _ => Err(format!("{}: {e}", name.to_string_lossy())),
+        }
+    }
+
+    /// The folder `name` in `dir`, made (`mkdirat`, 0700) if absent, opened without following a symlink, and only if it is this
+    /// user's and others cannot write it.
+    pub fn sub(dir: &OwnedFd, name: &OsStr) -> Result<OwnedFd, String> {
+        let n = c(name)?;
+        // SAFETY: a valid C string relative to an open directory.
+        if unsafe { libc::mkdirat(dir.as_raw_fd(), n.as_ptr(), 0o700) } != 0 {
+            let e = std::io::Error::last_os_error();
+            if e.kind() != std::io::ErrorKind::AlreadyExists {
+                return Err(format!("{}: {e}", name.to_string_lossy()));
+            }
+        }
+        openat(Some(dir), &n, libc::O_RDONLY | libc::O_DIRECTORY, 0).filter(|d| ours(d, libc::S_IFDIR)).ok_or_else(|| format!("{} is a symlink, or a folder others can write", name.to_string_lossy()))
     }
 
     /// Replace `name` in `dir` with `text` by a new temporary file and a rename in that same directory, but only if the file still
@@ -856,7 +960,7 @@ mod pinned {
         Ok(true)
     }
 
-    /// Test-only pause points inside [`remove`], so a test can change the folder between its steps.
+    /// Test-only pause points inside [`retire`], so a test can change the folder between its steps.
     #[cfg(test)]
     pub mod hook {
         use std::cell::RefCell;
@@ -864,20 +968,22 @@ mod pinned {
         pub enum Stage {
             /// The entry hashed to what was expected; nothing has moved yet.
             Checked,
-            /// The entry has been moved to its private name; it has not been read again.
+            /// The entry has been moved into its run folder as `<name>.pending`; it has not been read again.
             Moved,
             /// The moved entry hashed to what was expected; it has not been renamed to its kept name yet.
             Verified,
+            /// The entry has its kept name; the active name has not been looked at again yet.
+            Done,
         }
         type Hook = Box<dyn FnMut(Stage)>;
         thread_local!(static HOOK: RefCell<Option<Hook>> = RefCell::new(None));
-        thread_local!(static FALLBACK: std::cell::Cell<bool> = const { std::cell::Cell::new(false) });
-        /// Use the fallback a platform without an exclusive rename takes, on this thread.
-        pub fn set_fallback(on: bool) {
-            FALLBACK.with(|f| f.set(on));
+        thread_local!(static NO_EXCL: std::cell::Cell<bool> = const { std::cell::Cell::new(false) });
+        /// Act, on this thread, as a system with no exclusive rename.
+        pub fn set_no_exclusive(on: bool) {
+            NO_EXCL.with(|f| f.set(on));
         }
-        pub(super) fn fallback() -> bool {
-            FALLBACK.with(|f| f.get())
+        pub(super) fn no_exclusive() -> bool {
+            NO_EXCL.with(|f| f.get())
         }
         pub fn set(f: impl FnMut(Stage) + 'static) {
             HOOK.with(|h| *h.borrow_mut() = Some(Box::new(f)));
@@ -896,8 +1002,8 @@ mod pinned {
 }
 
 /// What became of one retired worker file (`specs/107` §12.3, review of #1287). Nothing is deleted: a file Delphi retires is kept
-/// under a private name in its folder, and any file that turned out not to be Delphi's is either back where it was or reported where
-/// it is now.
+/// in its folder's recovery folder ([`pinned::RECOVERY`]), and any file that turned out not to be Delphi's is either back where it
+/// was or reported where it is now.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Retirement {
     /// Delphi's own, retired: no longer under its name, and recoverable at `backup`.
@@ -908,6 +1014,10 @@ pub enum Retirement {
     Conflict { aside: PathBuf },
     /// It changed while being retired and could not be put back: it is safe at `aside`.
     RestoreFailed { aside: PathBuf, error: String },
+    /// Retired to `backup`, but something new is under its name again: both are kept; not done.
+    Reappeared { backup: PathBuf },
+    /// Delphi's own, but not moved: `why` (no exclusive rename here, or no safe recovery folder).
+    Unmoved { why: String },
 }
 
 impl Retirement {
@@ -917,6 +1027,8 @@ impl Retirement {
             pinned::Removal::Kept => Retirement::Kept,
             pinned::Removal::Conflict { aside } => Retirement::Conflict { aside: dir.join(aside) },
             pinned::Removal::RestoreFailed { aside, error } => Retirement::RestoreFailed { aside: dir.join(aside), error },
+            pinned::Removal::Reappeared { backup } => Retirement::Reappeared { backup: dir.join(backup) },
+            pinned::Removal::Unmoved { why } => Retirement::Unmoved { why },
         }
     }
 }
@@ -949,14 +1061,35 @@ impl PinnedFolder {
         pinned::exists(&self.fd, name)
     }
 
-    /// Retire `name` if, when it is moved and checked again, it is still exactly `text`.
-    pub fn retire(&self, name: &OsStr, text: &str) -> Result<Retirement, String> {
-        pinned::retire(&self.fd, name, &crate::workspace::hash(text.as_bytes())).map(|r| Retirement::of(&self.path, r)).map_err(|e| format!("{}: {e}", self.path.display()))
+    /// Move `name` into the recovery folder as `<name>.<kind>` if, when it is moved and checked again, it is still exactly `text`.
+    pub fn retire(&self, name: &OsStr, text: &str, kind: &str) -> Result<Retirement, String> {
+        self.retire_hash(name, &crate::workspace::hash(text.as_bytes()), kind)
     }
 
-    /// The private names an interrupted retirement of `name` left here: each is a file as it was then, recoverable.
-    pub fn interrupted(&self, name: &OsStr) -> Vec<PathBuf> {
-        pinned::interrupted(&self.fd, name).into_iter().map(|n| self.path.join(n)).collect()
+    /// As [`PinnedFolder::retire`], by the hash of what it must hold.
+    pub fn retire_hash(&self, name: &OsStr, hash: &str, kind: &str) -> Result<Retirement, String> {
+        pinned::retire(&self.fd, name, hash, kind).map(|r| Retirement::of(&self.path, r)).map_err(|e| format!("{}: {e}", self.path.display()))
+    }
+
+    /// What the recovery folder here already holds for `name`, found only inside it: `(path, pending)`.
+    pub fn recovered(&self, name: &OsStr) -> Vec<(PathBuf, bool)> {
+        pinned::recovered(&self.fd, name).into_iter().map(|(n, p)| (self.path.join(n), p)).collect()
+    }
+
+    /// The bytes of `name` here, a regular file of this user's, read without following a symlink and without blocking on a FIFO.
+    pub fn read(&self, name: &OsStr) -> Option<Vec<u8>> {
+        pinned::read(&self.fd, name)
+    }
+
+    /// Put `text` here as `name` only if nothing is under that name: `Ok(false)`, and nothing changed, when something is.
+    pub fn place_new(&self, name: &OsStr, text: &str) -> Result<bool, String> {
+        pinned::place_new(&self.fd, name, text).map_err(|e| format!("{}: {e}", self.path.display()))
+    }
+
+    /// The folder `name` in this one, made if absent, and pinned in turn (this user's, others cannot write it, not a symlink).
+    pub fn sub(&self, name: &OsStr) -> Result<PinnedFolder, String> {
+        let fd = pinned::sub(&self.fd, name).map_err(|e| format!("{}: {e}", self.path.display()))?;
+        Ok(PinnedFolder { path: self.path.join(name), fd })
     }
 }
 
@@ -1550,12 +1683,12 @@ mod tests {
         let r = refresh_owned(&p, &record, launch, true, Some(std::slice::from_ref(&writer)));
         assert_eq!((r.retired.removed.clone(), r.held), (vec![writer.clone()], None));
         assert!(!writer.exists() && !recorded());
-        // Not deleted (review of #1287): kept, recoverable, beside it under a hidden name no host loads.
+        // Not deleted (review of #1287): kept, recoverable, in the hidden recovery folder beside it, under a name no host loads.
         assert_eq!(r.retired.backups.len(), 1);
         assert_eq!(std::fs::read_to_string(&r.retired.backups[0]).unwrap(), pre);
         let bn = r.retired.backups[0].file_name().unwrap().to_string_lossy().to_string();
-        assert!(bn.starts_with(".delphi-writer-worker.md.delphi-retired-") && !bn.ends_with(".md") && !bn.ends_with(".toml"), "{bn}");
-        assert_eq!(r.retired.backups[0].parent(), writer.parent());
+        assert!(bn == "delphi-writer-worker.md.retired", "{bn}");
+        assert_eq!(r.retired.backups[0].parent().unwrap().parent(), Some(writer.parent().unwrap().join(".delphi-retired").as_path()));
         assert!(r.retired.report().iter().any(|l| l.contains("recoverable at") && l.contains(&bn)), "{:?}", r.retired.report());
 
         // Reconnect (`delphi connect agy`): recorded, then unrecorded with the retired bytes; both retired, each to its own backup.
@@ -1608,7 +1741,7 @@ mod tests {
         assert_eq!(r.retired.removed, vec![writer.clone()]);
         assert!(!writer.exists());
         let bn = r.retired.backups[0].file_name().unwrap().to_string_lossy().to_string();
-        assert!(bn.starts_with(".delphi-writer-worker.toml.delphi-retired-") && !bn.ends_with(".toml"), "Codex loads only agents/*.toml: {bn}");
+        assert!(bn == "delphi-writer-worker.toml.retired", "Codex loads only agents/*.toml: {bn}");
         assert_eq!(std::fs::read_to_string(&r.retired.backups[0]).unwrap(), p.retire[0].1);
         std::fs::write(&writer, &p.retire[0].1).unwrap();
         let (_, _, ret) = write_owned_retiring(&p, Some(&record)).unwrap();
@@ -1639,11 +1772,26 @@ mod tests {
         v
     }
 
-    /// Review of #1287 (rounds 2 and 3): a retired worker file is checked, renamed exclusively to a private name in the same folder,
-    /// checked again there, and kept under a private `.delphi-retired-` name: never unlinked. So a write through a descriptor opened
-    /// before the retirement and written after the last hash is still in the backup; an entry put in its place after the first check
-    /// survives under its own name; and when that entry cannot go back, it is reported where it is, as a conflict (a newcomer under
-    /// the name) or a failed restore, and is never lost.
+    /// The files in the recovery folder of `base`, as `<run>/<name>`, sorted.
+    fn recovery(base: &Path) -> Vec<String> {
+        let Ok(runs) = std::fs::read_dir(base.join(pinned::RECOVERY)) else { return vec![] };
+        let mut v: Vec<String> = runs
+            .flat_map(|r| {
+                let r = r.unwrap();
+                let run = r.file_name().to_string_lossy().into_owned();
+                std::fs::read_dir(r.path()).unwrap().map(move |e| format!("{run}/{}", e.unwrap().file_name().to_string_lossy()))
+            })
+            .collect();
+        v.sort();
+        v
+    }
+
+    /// Review of #1287 (rounds 2 to 4): a retired worker file is checked, moved by an exclusive rename into a run folder of its own,
+    /// made exclusively in the hidden recovery folder beside it, checked again there, and kept as `<name>.retired`: never unlinked.
+    /// So a write through a descriptor opened before the retirement and written after the last hash is in the backup; an entry put
+    /// in its place after the first check survives under its own name; when that entry cannot go back it is reported where it is,
+    /// as a conflict (a newcomer under the name) or a failed restore; and a name that reappears after the move is a conflict too,
+    /// with both kept.
     #[test]
     fn a_retired_file_is_kept_recoverable_and_one_replaced_after_its_check_survives() {
         use pinned::hook::{self, Stage};
@@ -1669,31 +1817,42 @@ mod tests {
                 }
             }
         };
+        let retire = || pinned::retire(&dir, name, &hash, "retired");
 
-        // Undisturbed: retired, and kept under a hidden private name beside it, holding what it held.
+        // Undisturbed: retired into `.delphi-retired/<run>/<name>.retired` (a folder only the operator can open, a name no host
+        // loads), holding what it held; nothing else is left beside it.
         std::fs::write(&file, ours).unwrap();
-        let pinned::Removal::Retired { backup } = pinned::retire(&dir, name, &hash).unwrap() else { panic!("retired") };
-        assert!(backup.to_string_lossy().starts_with(".delphi-writer-worker.md.delphi-retired-"), "{backup:?}");
-        assert_eq!(entries(&base), vec![backup.to_string_lossy().to_string()]);
+        let pinned::Removal::Retired { backup } = retire().unwrap() else { panic!("retired") };
+        let b = backup.to_string_lossy().to_string();
+        assert!(b.starts_with(".delphi-retired/") && b.ends_with("/delphi-writer-worker.md.retired"), "{b}");
+        assert_eq!(entries(&base), vec![".delphi-retired".to_string()]);
         assert_eq!(std::fs::read_to_string(base.join(&backup)).unwrap(), ours);
+        assert_eq!(std::os::unix::fs::PermissionsExt::mode(&std::fs::metadata(base.join(".delphi-retired")).unwrap().permissions()) & 0o777, 0o700);
+        assert_eq!(pinned::recovered(&dir, name), vec![(backup.clone(), false)], "a completed backup is found, inside the recovery folder");
+        // A second retirement gets a run folder of its own; the first backup is untouched.
+        std::fs::write(&file, ours).unwrap();
+        let pinned::Removal::Retired { backup: second } = retire().unwrap() else { panic!("retired") };
+        assert_ne!(Path::new(&second).parent(), Path::new(&backup).parent());
+        assert_eq!(recovery(&base).len(), 2);
         clean(&base);
 
-        // A writer holding the file open writes after the last hash: the write is in the backup, not lost with an unlink.
+        // A writer holding the file open writes after the last hash and after the final rename: the write is in the backup.
         std::fs::write(&file, ours).unwrap();
         let mut held = std::fs::OpenOptions::new().append(true).open(&file).unwrap();
         hook::set(move |s| {
-            if s == Stage::Verified {
-                std::io::Write::write_all(&mut held, b"written through an open descriptor after the hash\n").unwrap();
+            if s == Stage::Verified || s == Stage::Done {
+                std::io::Write::write_all(&mut held, format!("written through an open descriptor at {s:?}\n").as_bytes()).unwrap();
             }
         });
-        let r = pinned::retire(&dir, name, &hash);
+        let r = retire();
         hook::clear();
         let pinned::Removal::Retired { backup } = r.unwrap() else { panic!("retired") };
-        assert_eq!(std::fs::read_to_string(base.join(&backup)).unwrap(), format!("{ours}written through an open descriptor after the hash\n"));
+        assert_eq!(std::fs::read_to_string(base.join(&backup)).unwrap(), format!("{ours}written through an open descriptor at Verified\nwritten through an open descriptor at Done\n"));
         assert!(!file.exists());
         clean(&base);
 
-        // Replaced by the operator after the check, before the move: their file survives under its name, nothing beside it.
+        // Replaced by the operator after the check, before the move: their file is moved back, survives under its name, and the
+        // empty run folder is gone.
         std::fs::write(&file, ours).unwrap();
         let f = file.clone();
         hook::set(move |s| {
@@ -1701,15 +1860,14 @@ mod tests {
                 replace(&f, "the operator's own writer\n");
             }
         });
-        let r = pinned::retire(&dir, name, &hash);
+        let r = retire();
         hook::clear();
         assert_eq!(r.unwrap(), pinned::Removal::Kept);
         assert_eq!(std::fs::read_to_string(&file).unwrap(), "the operator's own writer\n");
-        assert_eq!(entries(&base), vec![name.to_string_lossy().to_string()]);
+        assert!(recovery(&base).is_empty() && std::fs::read_dir(base.join(".delphi-retired")).unwrap().next().is_none());
         clean(&base);
 
-        // A folder put in its place after the check: moved, found not to be a file, and moved back whole (a failed check, not a
-        // conflict and not a failure).
+        // A folder put in its place after the check: moved, found not to be a file, and moved back whole.
         std::fs::write(&file, ours).unwrap();
         let f = file.clone();
         hook::set(move |s| {
@@ -1719,34 +1877,32 @@ mod tests {
                 std::fs::write(f.join("inside"), "kept\n").unwrap();
             }
         });
-        let r = pinned::retire(&dir, name, &hash);
+        let r = retire();
         hook::clear();
         assert_eq!(r.unwrap(), pinned::Removal::Kept);
         assert_eq!(std::fs::read_to_string(file.join("inside")).unwrap(), "kept\n");
-        assert_eq!(entries(&base), vec![name.to_string_lossy().to_string()]);
         clean(&base);
 
         // Replaced after the check, and a newcomer written under the name after the move: a conflict. The exclusive rename never
-        // puts the changed file over the newcomer; both are intact and the changed one is named.
+        // puts the changed file over the newcomer; both are intact, and the changed one is reported, pending, in the recovery folder.
         std::fs::write(&file, ours).unwrap();
         let f = file.clone();
         hook::set(move |s| match s {
             Stage::Checked => replace(&f, "changed mid-way\n"),
             Stage::Moved => std::fs::write(&f, "written after the move\n").unwrap(),
-            Stage::Verified => panic!("never verified"),
+            _ => panic!("never verified"),
         });
-        let r = pinned::retire(&dir, name, &hash);
+        let r = retire();
         hook::clear();
         let pinned::Removal::Conflict { aside } = r.unwrap() else { panic!("a conflict") };
         assert_eq!(std::fs::read_to_string(&file).unwrap(), "written after the move\n");
         assert_eq!(std::fs::read_to_string(base.join(&aside)).unwrap(), "changed mid-way\n");
-        assert!(aside.to_string_lossy().starts_with(".delphi-writer-worker.md.delphi-retiring-"));
-        // The next look at the folder reports it as an interrupted retirement's leftover, recoverable.
-        assert_eq!(pinned::interrupted(&dir, name), vec![aside.clone()]);
+        assert!(aside.to_string_lossy().starts_with(".delphi-retired/") && aside.to_string_lossy().ends_with(".pending"));
+        assert_eq!(pinned::recovered(&dir, name), vec![(aside.clone(), true)]);
         clean(&base);
 
         // Replaced after the check, then the folder made read-only after the move, so it cannot be renamed back: a failed restore,
-        // told apart from a conflict, with the file safe under its private name. (Root ignores the mode, so not there.)
+        // told apart from a conflict, the file safe in the recovery folder. (Root ignores the mode, so not there.)
         // SAFETY: geteuid has no preconditions.
         if unsafe { libc::geteuid() } != 0 {
             std::fs::write(&file, ours).unwrap();
@@ -1754,19 +1910,33 @@ mod tests {
             hook::set(move |s| match s {
                 Stage::Checked => replace(&f, "changed mid-way\n"),
                 Stage::Moved => std::fs::set_permissions(&b, std::os::unix::fs::PermissionsExt::from_mode(0o500)).unwrap(),
-                Stage::Verified => panic!("never verified"),
+                _ => panic!("never verified"),
             });
-            let r = pinned::retire(&dir, name, &hash);
+            let r = retire();
             hook::clear();
             std::fs::set_permissions(&base, std::os::unix::fs::PermissionsExt::from_mode(0o700)).unwrap();
             let pinned::Removal::RestoreFailed { aside, error } = r.unwrap() else { panic!("a failed restore") };
-            assert!(!error.is_empty());
-            assert!(!file.exists());
+            assert!(!error.is_empty() && !file.exists());
             assert_eq!(std::fs::read_to_string(base.join(&aside)).unwrap(), "changed mid-way\n");
             clean(&base);
         }
 
-        // Gone after the check (removed by someone else): nothing to do, nothing reported retired.
+        // Retired, then something new put under the name before the end: both kept, and not a success.
+        std::fs::write(&file, ours).unwrap();
+        let f = file.clone();
+        hook::set(move |s| {
+            if s == Stage::Done {
+                std::fs::write(&f, "back again\n").unwrap();
+            }
+        });
+        let r = retire();
+        hook::clear();
+        let pinned::Removal::Reappeared { backup } = r.unwrap() else { panic!("reappeared") };
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), "back again\n");
+        assert_eq!(std::fs::read_to_string(base.join(&backup)).unwrap(), ours);
+        clean(&base);
+
+        // Gone after the check (removed by someone else): nothing to do, nothing reported retired, nothing left in recovery.
         std::fs::write(&file, ours).unwrap();
         let f = file.clone();
         hook::set(move |s| {
@@ -1774,18 +1944,25 @@ mod tests {
                 std::fs::remove_file(&f).unwrap();
             }
         });
-        let r = pinned::retire(&dir, name, &hash);
+        let r = retire();
         hook::clear();
         assert_eq!(r.unwrap(), pinned::Removal::Kept);
-        assert!(entries(&base).is_empty());
+        assert!(recovery(&base).is_empty() && !file.exists());
+        clean(&base);
 
-        // Through `retire` (reconnect): a file replaced after the check is reported kept, and survives; a conflict is reported
-        // where the changed file is, in words that say it is safe.
+        // Through `retire` (reconnect): a file replaced after the check is reported kept, and survives; a conflict and a name that
+        // reappeared are reported where the moved file is, in words that say it is safe, and keep their record entry.
         let root = base.join(".gemini");
         let record = record_path(&base.join("dh"), "agy");
         let p = plan("agy", &root, "1.0.0", "/usr/local/bin/delphi", &BTreeMap::new()).unwrap();
         let (writer, pre) = p.retire[0].clone();
         write_owned_manifest(&p, Some(&record)).unwrap();
+        let recorded = || serde_json::from_slice::<BTreeMap<String, String>>(&std::fs::read(&record).unwrap()).unwrap().contains_key(&writer.to_string_lossy().to_string());
+        let record_it = || {
+            let mut m: BTreeMap<String, String> = serde_json::from_slice(&std::fs::read(&record).unwrap()).unwrap();
+            m.insert(writer.to_string_lossy().to_string(), crate::workspace::hash(pre.as_bytes()));
+            std::fs::write(&record, serde_json::to_string_pretty(&m).unwrap()).unwrap();
+        };
         std::fs::write(&writer, &pre).unwrap();
         let w = writer.clone();
         hook::set(move |s| {
@@ -1798,102 +1975,64 @@ mod tests {
         let ret = r.unwrap().2;
         assert_eq!((ret.removed, ret.kept), (vec![], vec![writer.clone()]));
         assert_eq!(std::fs::read_to_string(&writer).unwrap(), "the operator's own writer\n");
-        std::fs::write(&writer, &pre).unwrap();
-        let w = writer.clone();
-        hook::set(move |s| match s {
-            Stage::Checked => replace(&w, "changed mid-way\n"),
-            Stage::Moved => std::fs::write(&w, "newcomer\n").unwrap(),
-            Stage::Verified => {}
-        });
-        let r = write_owned_retiring(&p, Some(&record));
-        hook::clear();
-        let ret = r.unwrap().2;
-        assert_eq!(ret.aside.len(), 1, "{ret:?}");
-        assert_eq!(ret.aside[0].0, writer);
-        assert_eq!(std::fs::read_to_string(&ret.aside[0].1).unwrap(), "changed mid-way\n");
-        let lines = ret.report();
-        assert!(lines.iter().any(|l| l.starts_with("safe, not lost") && l.contains(&ret.aside[0].1.display().to_string())), "{lines:?}");
+        for (stage, what) in [(Stage::Moved, "changed mid-way\n"), (Stage::Done, "")] {
+            std::fs::write(&writer, &pre).unwrap();
+            record_it();
+            let w = writer.clone();
+            hook::set(move |s| match (s, stage) {
+                (Stage::Checked, Stage::Moved) => replace(&w, "changed mid-way\n"),
+                (s, st) if s == st => std::fs::write(&w, "newcomer\n").unwrap(),
+                _ => {}
+            });
+            let r = write_owned_retiring(&p, Some(&record));
+            hook::clear();
+            let ret = r.unwrap().2;
+            assert_eq!((ret.removed.len(), ret.aside.len()), (0, 1), "{ret:?}");
+            assert_eq!(ret.aside[0].0, writer);
+            assert_eq!(std::fs::read_to_string(&writer).unwrap(), "newcomer\n");
+            let moved = std::fs::read_to_string(&ret.aside[0].1).unwrap();
+            assert_eq!(moved, if what.is_empty() { pre.as_str() } else { what });
+            assert!(recorded(), "not done, so the record keeps its entry ({stage:?})");
+            let lines = ret.report();
+            assert!(lines.iter().any(|l| l.starts_with("conflict, nothing lost") && l.contains(&ret.aside[0].1.display().to_string())), "{lines:?}");
+        }
     }
 
-    /// Review of #1287 round 3 (self-review): where no exclusive rename exists, the fallback keeps the same guarantees: a retired
-    /// file is kept (and a write through an open descriptor after the hash is in it), a file replaced after the check comes back
-    /// under its name, a newcomer is never replaced, and a folder put in the file's place is reported where it is, never lost.
+    /// Review of #1287 round 4: where no exclusive rename exists, nothing is retired: the file stays under its name, its record
+    /// entry stays, and the operator is told why. No fallback rename or link ever touches it.
     #[test]
-    fn the_rename_fallback_never_unlinks_a_public_name_or_replaces_a_newcomer() {
-        use pinned::hook::{self, Stage};
+    fn with_no_exclusive_rename_nothing_is_retired_and_the_file_is_reported() {
+        use pinned::hook;
         let t = tempfile::tempdir().unwrap();
         let base = std::fs::canonicalize(t.path()).unwrap();
         let dir = pinned::dir(&base, Path::new("")).unwrap();
         let name = std::ffi::OsStr::new("delphi-writer-worker.toml");
-        let file = base.join(name);
         let ours = "the bytes Delphi wrote\n";
-        let hash = crate::workspace::hash(ours.as_bytes());
-        hook::set_fallback(true);
-        std::fs::write(&file, ours).unwrap();
-        let mut held = std::fs::OpenOptions::new().append(true).open(&file).unwrap();
-        hook::set(move |s| {
-            if s == Stage::Verified {
-                std::io::Write::write_all(&mut held, b"late\n").unwrap();
-            }
-        });
-        let r = pinned::retire(&dir, name, &hash);
-        hook::clear();
-        let pinned::Removal::Retired { backup } = r.unwrap() else { panic!("retired") };
-        assert_eq!(std::fs::read_to_string(base.join(&backup)).unwrap(), format!("{ours}late\n"));
-        assert_eq!(entries(&base), vec![backup.to_string_lossy().to_string()]);
-        std::fs::remove_file(base.join(&backup)).unwrap();
-        // Replaced after the check: back under its name.
-        std::fs::write(&file, ours).unwrap();
-        let f = file.clone();
-        hook::set(move |s| {
-            if s == Stage::Checked {
-                std::fs::write(f.with_extension("tmp"), "mine\n").unwrap();
-                std::fs::rename(f.with_extension("tmp"), &f).unwrap();
-            }
-        });
-        let r = pinned::retire(&dir, name, &hash);
-        hook::clear();
-        assert_eq!(r.unwrap(), pinned::Removal::Kept);
-        assert_eq!((std::fs::read_to_string(&file).unwrap(), entries(&base)), ("mine\n".to_string(), vec![name.to_string_lossy().to_string()]));
-        // Replaced, then a newcomer under the name: a conflict, both intact.
-        std::fs::write(&file, ours).unwrap();
-        let f = file.clone();
-        hook::set(move |s| match s {
-            Stage::Checked => {
-                std::fs::write(f.with_extension("tmp"), "changed\n").unwrap();
-                std::fs::rename(f.with_extension("tmp"), &f).unwrap();
-            }
-            Stage::Moved => std::fs::write(&f, "newcomer\n").unwrap(),
-            Stage::Verified => panic!("never verified"),
-        });
-        let r = pinned::retire(&dir, name, &hash);
-        hook::clear();
-        let pinned::Removal::Conflict { aside } = r.unwrap() else { panic!("a conflict") };
-        assert_eq!((std::fs::read_to_string(&file).unwrap(), std::fs::read_to_string(base.join(&aside)).unwrap()), ("newcomer\n".to_string(), "changed\n".to_string()));
-        std::fs::remove_file(base.join(&aside)).unwrap();
-        std::fs::remove_file(&file).unwrap();
-        // A folder in its place: `linkat` cannot put a folder back, so the restore fails, told apart from a conflict, and the
-        // folder is safe under its private name.
-        std::fs::write(&file, ours).unwrap();
-        let f = file.clone();
-        hook::set(move |s| {
-            if s == Stage::Checked {
-                std::fs::remove_file(&f).unwrap();
-                std::fs::create_dir(&f).unwrap();
-                std::fs::write(f.join("inside"), "kept\n").unwrap();
-            }
-        });
-        let r = pinned::retire(&dir, name, &hash);
-        hook::clear();
-        hook::set_fallback(false);
-        let pinned::Removal::RestoreFailed { aside, .. } = r.unwrap() else { panic!("a failed restore") };
-        assert_eq!(std::fs::read_to_string(base.join(&aside).join("inside")).unwrap(), "kept\n");
-        assert!(!file.exists());
+        std::fs::write(base.join(name), ours).unwrap();
+        hook::set_no_exclusive(true);
+        let r = pinned::retire(&dir, name, &crate::workspace::hash(ours.as_bytes()), "retired");
+        let pinned::Removal::Unmoved { why } = r.unwrap() else { panic!("unmoved") };
+        assert!(why.contains("no exclusive rename"), "{why}");
+        assert_eq!(std::fs::read_to_string(base.join(name)).unwrap(), ours);
+        assert!(recovery(&base).is_empty());
+        // Through a reconnect: reported, not removed, and still recorded.
+        let root = base.join(".gemini");
+        let record = record_path(&base.join("dh"), "agy");
+        let p = plan("agy", &root, "1.0.0", "/usr/local/bin/delphi", &BTreeMap::new()).unwrap();
+        let (writer, pre) = p.retire[0].clone();
+        write_owned_manifest(&p, Some(&record)).unwrap();
+        std::fs::write(&writer, &pre).unwrap();
+        let (_, _, ret) = write_owned_retiring(&p, Some(&record)).unwrap();
+        hook::set_no_exclusive(false);
+        assert_eq!((ret.removed.clone(), ret.unmoved.len()), (vec![], 1), "{ret:?}");
+        assert!(writer.is_file());
+        assert!(ret.report().iter().any(|l| l.contains("Delphi did not move") && l.contains("no exclusive rename")), "{:?}", ret.report());
     }
 
-    /// Review of #1287 round 3: what an interrupted retirement leaves (a file under its private `.delphi-retiring-` name) is reported
-    /// on the next run, dry or not, by refresh and reconnect, and is left where it is; a file that is not the retired one's, or
-    /// another file's leftover, is not.
+    /// Review of #1287 rounds 3 and 4: what an interrupted retirement left (`<name>.pending` in a run folder of the recovery folder)
+    /// and what earlier runs completed (`<name>.retired`) are reported on the next run, dry or not, by refresh and reconnect, and
+    /// left where they are. They are looked for only inside the recovery folder: a file beside the workers with a look-alike name,
+    /// or another file's backup, is not reported.
     #[test]
     fn a_leftover_of_an_interrupted_retirement_is_reported_on_the_next_run() {
         let t = tempfile::tempdir().unwrap();
@@ -1905,22 +2044,34 @@ mod tests {
         let (writer, pre) = p.retire[0].clone();
         write_owned_manifest(&p, Some(&record)).unwrap();
         let folder = writer.parent().unwrap();
-        let left = folder.join(".delphi-writer-worker.md.delphi-retiring-1700000000-42-000000001");
+        let run = folder.join(".delphi-retired/1700000000-42-000000001");
+        std::fs::create_dir_all(&run).unwrap();
+        std::fs::set_permissions(folder.join(".delphi-retired"), std::os::unix::fs::PermissionsExt::from_mode(0o700)).unwrap();
+        let left = run.join("delphi-writer-worker.md.pending");
         std::fs::write(&left, &pre).unwrap();
-        std::fs::write(folder.join(".delphi-scout-worker.md.delphi-retiring-1"), "another file's").unwrap();
+        std::fs::write(run.join("delphi-scout-worker.md.pending"), "another file's").unwrap();
+        std::fs::write(folder.join(".delphi-writer-worker.md.delphi-retiring-1"), "the operator's look-alike").unwrap();
         // The writer itself is gone (the interrupted run had moved it): the leftover is still reported.
         let dry = refresh_owned(&p, &record, launch, false, None);
-        assert_eq!(dry.retired.interrupted, vec![left.clone()], "{dry:?}");
+        assert_eq!(dry.retired.pending, vec![left.clone()], "{dry:?}");
         let wet = refresh_owned(&p, &record, launch, true, None);
-        assert_eq!(wet.retired.interrupted, vec![left.clone()]);
+        assert_eq!(wet.retired.pending, vec![left.clone()]);
         let (_, _, ret) = write_owned_retiring(&p, Some(&record)).unwrap();
-        assert_eq!(ret.interrupted, vec![left.clone()]);
+        assert_eq!((ret.pending.clone(), ret.completed.clone()), (vec![left.clone()], vec![]));
         assert!(ret.report().iter().any(|l| l.contains("interrupted earlier run") && l.contains("recoverable")), "{:?}", ret.report());
         assert_eq!(std::fs::read_to_string(&left).unwrap(), pre, "left where it is");
-        // With the writer back, it is retired and the leftover still reported beside it.
+        // With the writer back, it is retired, the leftover still reported; the next run reports the completed backup too.
         std::fs::write(&writer, &pre).unwrap();
         let (_, _, ret) = write_owned_retiring(&p, Some(&record)).unwrap();
-        assert_eq!((ret.removed, ret.interrupted), (vec![writer.clone()], vec![left.clone()]));
+        assert_eq!((ret.removed, ret.pending), (vec![writer.clone()], vec![left.clone()]));
+        let (_, _, again) = write_owned_retiring(&p, Some(&record)).unwrap();
+        assert_eq!((again.pending.clone(), again.completed.clone()), (vec![left.clone()], ret.backups.clone()));
+        assert!(again.report().iter().any(|l| l.contains("kept from an earlier run") && l.contains(&ret.backups[0].display().to_string())), "{:?}", again.report());
+        // A recovery folder others could write vouches for nothing and is not read.
+        std::fs::set_permissions(folder.join(".delphi-retired"), std::os::unix::fs::PermissionsExt::from_mode(0o777)).unwrap();
+        let (_, _, open) = write_owned_retiring(&p, Some(&record)).unwrap();
+        assert!(open.pending.is_empty() && open.completed.is_empty(), "{open:?}");
+        std::fs::set_permissions(folder.join(".delphi-retired"), std::os::unix::fs::PermissionsExt::from_mode(0o700)).unwrap();
     }
 
     /// Review of #1287 round 2 (P2): a FIFO in a retired worker file's place never blocks retirement (the read opens `O_NONBLOCK`
@@ -1959,7 +2110,7 @@ mod tests {
         let (has, holds, r) = within_ten_seconds("the pinned folder", move || {
             let f = PinnedFolder::pin(w.parent().unwrap()).unwrap();
             let n = w.file_name().unwrap();
-            (f.has(n), f.holds_exactly(n, &text), f.retire(n, &text).unwrap())
+            (f.has(n), f.holds_exactly(n, &text), f.retire(n, &text, "retired").unwrap())
         });
         assert_eq!((has, holds, r), (true, false, Retirement::Kept));
         assert!(is_fifo(&writer));
