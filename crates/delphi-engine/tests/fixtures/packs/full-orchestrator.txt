@@ -1,5 +1,5 @@
 # Delphi agent pack: orchestrator
-- pack_hash: a29ffa301e0b44a48e189cb03e86f561
+- pack_hash: 8e0caf0f7bc1604404075da2d665e464
 - delphi_version: {version}
 - locus: either
 - search_use: explore (the default `use` of search_kb and kb_retrieve while this role is adopted; a call's own `use` wins)
@@ -121,3 +121,23 @@ Use your host's own tool for each. If your host has none, say so and go on witho
 - lesson-promotion
 - delphi-attribution
 - cross-session-coordination
+
+## Team capability card (generated)
+<delphi-generated block="team-card">
+Written by Delphi from the ratified manifests; advice, never a permission. A dispatch is decided from its plan, not from this card.
+Every role's tools include: get_agent, get_skill, list_roles, list_skills, specs_status, specs_show, specs_list, search_project, search_memory, query_memory, kb_retrieve, search_kb.
+set1 = request_research, research_status, research_result, record_research, capture_source, record_finding, propose_kb_entry, propose_note, record_session_summary.
+role | name | purpose | may write | shell | tools beyond those | host mode | tier | counterweight | dispatch when | needs a card
+administrator | Hades | Workspace Administrator | missions/**/roadmap.md, missions/**/councils/** | no | - | all: read-only worker | workhorse | none listed | Workspace health, endpoints, connectors and project setup | no, read-only plan
+advocate | Prometheus | User Experience Advocate | missions/**/ux-audit.md, missions/**/personas.md | no | - | all: read-only worker | workhorse | none listed | Walk a feature as a user: accessibility, friction and joy | no, read-only plan
+architect | Daedalus | Systems Architect | specs/**, missions/**/specs/**, missions/**/research/** | no | - | all: read-only worker | frontier | none listed | Design: a spec or amendment, a contract, a state machine, a trade-off | no, read-only plan
+assistant | Ganymede | Executive Assistant | missions/**/briefings.md, missions/**/digest.md | no | - | all: read-only worker | fast | none listed | Briefings, transcript actions and triage of what it is given | no, read-only plan
+builder | Hephaestus | Lead Engineer | @worktree/**, skills/custom/**/scripts/** | yes | - | all: inherits | workhorse | none listed | Write code and tests in an isolated worktree against an approved spec | depends on the plan; see the card
+investigator | Artemis | Precision Researcher | missions/**/research/** | yes | set1 | all: inherits | workhorse | none listed | A precise answer: bisect, benchmark, trace a bug, read a primary source | no, read-only plan
+orchestrator | Athena | Lead Orchestrator | missions/**, context/index.md, context/domains/** | no | route, session_brief | all: read-only worker | frontier | none listed | Route work, scale models, moderate a Council, coach the team | no, read-only plan
+red-team | Ares | Red Team | missions/**/councils/**, missions/**/threat-models/** | no | request_research, research_status, research_result, propose_kb_entry, record_session_summary | all: read-only worker | frontier | none listed | Attack a spec, a plan or a PR before it is approved | no, read-only plan
+scout | Argos | Broad Discovery | missions/**/research/**, context/domains/** | no | set1 | claude-code: writes notes only; copilot, codex, agy: read-only worker | fast | none listed | Broad discovery: map a repo, a literature or a set of dependencies | no, read-only plan
+strategist | Odysseus | Long-Horizon Strategist | missions/**/roadmap.md, missions/**/councils/**, missions/**/strategy/** | no | request_research, research_status, research_result | all: read-only worker | frontier | none listed | Sequence work, audit scope, plan a roadmap | no, read-only plan
+validator | Horkos | Fact-Checker | none | no | - | all: read-only worker | workhorse | none listed | Check a claim or a source before it enters the knowledge base | no, read-only plan
+writer | Apollo | Documentation Architect | @worktree/README.md, @worktree/docs/**, @worktree/changelog.d/**, missions/**/reports/**, context/domains/** | no | propose_kb_page, handoff_put | all: none | workhorse | none listed | User-facing docs, changelogs and a synthesis of findings | always
+</delphi-generated>
