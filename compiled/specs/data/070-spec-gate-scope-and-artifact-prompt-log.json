@@ -204,13 +204,13 @@
       "level": 2,
       "line": 427,
       "number": "10",
-      "title": "Amendment 070-A3 (draft, 2026-12-18): No Spec, No Build is opt-in for outside projects in a host session"
+      "title": "Amendment 070-A3 (approved 2026-12-18): No Spec, No Build is opt-in for outside projects in a host session"
     }
   ],
   "schema_version": 1,
   "source": {
     "path": "specs/070-spec-gate-scope-and-artifact-prompt-log.md",
-    "sha256": "cab26b37fa2a38a40a1862f447e1ffccc5a047d21f728c86cf2d2254c2e8ab3b"
+    "sha256": "fd331e1105aba3f0b5fb0b43343204177cc40e3bf3261042cf13fdefba85a2e5"
   },
   "source_status_at_hash": {
     "line": {
@@ -223,7 +223,7 @@
       },
       "text": "status: approved   # by the operator, 2026-11-03 (\"approve it and build\"); Council t_0001 unanimous approve-with-amendments, applied below; GOVERNANCE §1.3 ratified by the operator 2026-11-03"
     },
-    "sha256": "cab26b37fa2a38a40a1862f447e1ffccc5a047d21f728c86cf2d2254c2e8ab3b",
+    "sha256": "fd331e1105aba3f0b5fb0b43343204177cc40e3bf3261042cf13fdefba85a2e5",
     "word": "approved"
   },
   "spec": {

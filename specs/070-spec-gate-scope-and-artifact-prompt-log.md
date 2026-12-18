@@ -4,7 +4,7 @@ title: "070: Scope of No Spec, No Build, and the Artifact Prompt Log"
 author: architect
 timestamp: 2026-11-02T23:58:00Z
 status: approved   # by the operator, 2026-11-03 ("approve it and build"); Council t_0001 unanimous approve-with-amendments, applied below; GOVERNANCE §1.3 ratified by the operator 2026-11-03
-approved_by: "operator (2026-11-03); amendment 070-A1 (§9): operator (2026-12-14, PR #1220)"
+approved_by: "operator (2026-11-03); amendment 070-A1 (§9): operator (2026-12-14, PR #1220); amendment 070-A3 (§10): operator (2026-12-18, PR #1307, at 93abe57f6f2a, \"Approve now, residual stated (Recommended)\")"
 governed_by: "GOVERNANCE.md"
 review_rubric: "REVIEW.md"
 source_type: internal_generated
@@ -15,7 +15,7 @@ tags: [spec, governance, no-spec-no-build, artifacts, prompt-log, audit]
 
 # Spec 070: Scope of No Spec, No Build, and the Artifact Prompt Log
 
-> **Amendment 070-A3 (draft, 2026-12-18, §10):** No Spec, No Build stays for Delphi's repository and Delphi-dispatched builds, and becomes opt-in for outside projects in a host session; proposes the GOVERNANCE §1.3 text.
+> **Amendment 070-A3 (approved 2026-12-18 by the operator, §10):** No Spec, No Build stays for Delphi's repository and Delphi-dispatched builds, and becomes opt-in for outside projects in a host session; proposes the GOVERNANCE §1.3 text.
 
 > **Status: approved (operator, 2026-11-03).** Operator direction (2026-11-02): *No Spec, No Build* is kept in full for software and is credited for the quality of Delphi; it is not meant to gate documents, decks, images or media. Those get a prompt log instead. Everything else the system writes within its permissions stays allowed.
 > **Amendment 070-A1, §9 (approved 2026-12-14, PR #1220):** host artifact capture: artifacts that host sessions write are recorded and copied locally without asking, with their privacy label (private when unknown). §9 governs where it differs from sections 1 to 8.
@@ -424,9 +424,9 @@ The daemon makes no preview. Under §9.4 item 5's grant rule, the app draws:
 
 No HB slice adds an app method or changes `app_grants.toml`. HB1 and HB5 change the generated hooks file of 105 §6, which is not a gate path. HB5 ships for a host only if its probe passed.
 
-## 10. Amendment 070-A3 (draft, 2026-12-18): No Spec, No Build is opt-in for outside projects in a host session
+## 10. Amendment 070-A3 (approved 2026-12-18): No Spec, No Build is opt-in for outside projects in a host session
 
-**Status: draft.** Not in force until the operator approves it; it needs a cross-family red-team read first. It proposes a change to `GOVERNANCE.md` §1.3, a gate path: the operator ratifies that text and merges it at a terminal (as §7a did).
+**Status: approved.** `approved_by: operator (2026-12-18, PR #1307, at 93abe57f6f2a)  # on the operator's words, choosing "Approve now, residual stated (Recommended)"`, recorded by the orchestrator session that holds the operator's turn. The operator was asked whether to approve revision 5 with the residual below stated, or revise again, after red-team read t_0038 found a P0 in an unusual clone. Cross-family red-team reads (OpenAI family, via Copilot): t_0015, t_0029, t_0033, t_0035, t_0038, and the Copilot session's reads posted on PR #1307. Approval is not the activation of item 6: the section is in force only once item 4's text is ratified. It proposes a change to `GOVERNANCE.md` §1.3, a gate path: the operator ratifies that text and merges it at a terminal (as §7a did).
 
 Revision 2 (2026-12-18) answers red-team read t_0015: the claim about Delphi-dispatched builds is corrected, the opt-in is read from the ratified `[access]` copy, and governed paths and review rules are kept explicitly.
 
@@ -456,6 +456,7 @@ Revision 5 (2026-12-18) answers red-team read t_0035: Delphi's identity is read 
    - **Project content never turns the gate on or off.** A project that is not gated and whose root holds Delphi-style specs (a `specs/` folder with a `status:` line) gets one line in `specs_status`'s answer, `note: "this project has Delphi specs; the operator can gate it with [access] spec_gated_projects"`. Nothing is asked.
    - A `cwd` under no registered root (058 §3.2 item 4, the `default` project) is a resolved outside place and is not gated by the registry. The identity check of the first bullet still applies to it.
    - These are advice strings. A process with the operator's own reach can edit the registry, the lock and the ratified copy (`GOVERNANCE.md` §5.13). Delphi's repository is enforced by its CI, its merge flow and the `Implements-Spec` trailer, none of which reads this gate.
+   - **Accepted residual (operator, 2026-12-18).** In an unusual clone of Delphi, the identity check can run, match nothing, and the "specs optional" advice appear. Two examples: a clone that holds only a branch not descended from Delphi's root commit, and a partial clone with missing history. The operator accepted this residual and approved the amendment rather than revise again. In Delphi's repository the rule is still enforced by CI, the merge flow and the `Implements-Spec` trailer, none of which reads this gate. The build takes read t_0038's P1s: no cached negative match, no lazy fetch during the walk, and an exact ratified §1.3 rule rather than a phrase match.
 2. **The advice follows the gate.** The brief's `RULE_LINE` and today's `specs_status` `rule` string appear only for a spec-gated project. For any other project, `specs_status` gives `rule: "this project is not spec-gated: specs are optional here (specs/070 §10); Delphi's own repository, spec-gated projects, governed paths, and any spec you do follow, keep their rules"`, and the brief carries that sentence in place of `RULE_LINE`, so a session that writes into Delphi's repository from another `cwd` still reads that the rule holds there. `specs_status` judges the project of the root it is given, which is the work's target; with no project root it answers as today. `buildable` is unchanged: true only for `status: approved`.
    - **Host guidance and seats Delphi runs are told apart.** A seat Delphi runs always carries the builder pack with the rule. The pack `get_agent` serves to a host carries the ratified `GOVERNANCE.md` §1.3, which after item 4 states the scope itself. If `agents/builder/AGENT.md` states the rule without that scope, it is changed to cite §1.3 in the same ratification as item 4.
 3. **What is not relaxed, anywhere.** An ungated project waives only the spec prerequisite for otherwise permitted host-side software work. Unchanged:
