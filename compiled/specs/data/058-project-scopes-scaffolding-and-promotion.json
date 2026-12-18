@@ -426,7 +426,7 @@
       "level": 2,
       "line": 1843,
       "number": "25",
-      "title": "Amendment 058-A13: a chat turn does not resend a passage the session already holds (DRAFT, 2026-12-18, revision 2)"
+      "title": "Amendment 058-A13: a chat turn does not resend a passage the session already holds (DRAFT, 2026-12-18, revision 3)"
     },
     {
       "level": 3,
@@ -460,13 +460,13 @@
     },
     {
       "level": 3,
-      "line": 1934,
+      "line": 1937,
       "number": "25.6",
       "title": "Decisions for the operator"
     },
     {
       "level": 3,
-      "line": 1941,
+      "line": 1944,
       "number": "25.7",
       "title": "Review"
     }
@@ -474,7 +474,7 @@
   "schema_version": 1,
   "source": {
     "path": "specs/058-project-scopes-scaffolding-and-promotion.md",
-    "sha256": "76ab0882068ddfeea6d5dea1845ba0e35b86250cc617a53b9ce4cd2c6c88c6dd"
+    "sha256": "a234e6f612f96b382541f1d142f32589fbf8d27c7c8fdfbf63942e3a4a882174"
   },
   "source_status_at_hash": {
     "line": {
@@ -487,7 +487,7 @@
       },
       "text": "status: approved   # approved and ratified by the operator on 2026-10-30; this spec is the explicit authorization to amend the project-clean rule in 006"
     },
-    "sha256": "76ab0882068ddfeea6d5dea1845ba0e35b86250cc617a53b9ce4cd2c6c88c6dd",
+    "sha256": "a234e6f612f96b382541f1d142f32589fbf8d27c7c8fdfbf63942e3a4a882174",
     "word": "approved"
   },
   "spec": {
