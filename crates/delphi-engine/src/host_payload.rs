@@ -291,6 +291,15 @@ impl Prepared {
         self.bound().map(drop)
     }
 
+    /// Only the binding: the path from the trusted base still names the folder snapshotted and its record reads as it did. The
+    /// caller runs this last, immediately before starting the host. Nothing to check without a verified baseline.
+    pub fn check(&self) -> Result<(), Stop> {
+        if !self.has_baseline() {
+            return Ok(());
+        }
+        self.bound().map(drop)
+    }
+
     /// The pinned root, when the path from the trusted base still names the folder snapshotted (no-follow on every component) and
     /// the delivery record reads as it did; otherwise [`Stop::Changed`].
     fn bound(&self) -> Result<OwnedFd, Stop> {

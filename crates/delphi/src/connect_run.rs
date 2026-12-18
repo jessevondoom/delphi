@@ -314,6 +314,27 @@ fn make_link(_proof: &ConsentProof, link: &Link, home: &Path) -> Result<(), Stri
     std::os::unix::fs::symlink(target, &stable).map_err(|e| format!("the link at {} could not be made ({e}); nothing was run", sanitize(&stable.display().to_string())))
 }
 
+/// Test seam: an action run at a named point of an update step (`after_journal`, `after_hash`), to stage a race there.
+#[cfg(test)]
+type Seam = Option<(&'static str, Box<dyn FnMut()>)>;
+
+#[cfg(test)]
+thread_local! {
+    static AT: std::cell::RefCell<Seam> = const { std::cell::RefCell::new(None) };
+}
+
+/// Runs the test seam's action when it is set for `point`; nothing outside tests.
+fn at(_point: &'static str) {
+    #[cfg(test)]
+    AT.with(|a| {
+        if let Some((p, f)) = a.borrow_mut().as_mut() {
+            if *p == _point {
+                f();
+            }
+        }
+    });
+}
+
 struct Run<'a> {
     exe: &'a HostExe,
     home: &'a Path,
@@ -324,11 +345,19 @@ struct Run<'a> {
 
 impl Run<'_> {
     /// One step: recheck the digest, then exec with the fixed argv and the allowlisted environment.
-    fn step(&self, _proof: &ConsentProof, argv: &[String]) -> Result<(), String> {
+    fn step(&self, proof: &ConsentProof, argv: &[String]) -> Result<(), String> {
+        self.step_if(proof, argv, &|| Ok(()))
+    }
+
+    /// [`Run::step`], with `ready` checked last, after the digest is rechecked and immediately before the host is started: an
+    /// error there starts nothing.
+    fn step_if(&self, _proof: &ConsentProof, argv: &[String], ready: &dyn Fn() -> Result<(), String>) -> Result<(), String> {
         let now = connect_cmd::sha256_file(&self.exe.canonical)?;
         if now != self.exe.sha256 {
             return Err("the host CLI changed after the plan was shown; nothing more was run".into());
         }
+        at("after_hash");
+        ready()?;
         let status = Command::new(&argv[0])
             .args(&argv[1..])
             .env_clear()
@@ -778,7 +807,15 @@ fn update_inner(t: &Template, proof: &ConsentProof, exe: &HostExe, home: &Path, 
         if i == 0 && journaled {
             let _ = set_pending_update(&lock, delphi_home, t.host, Some(json!({"steps": steps.len(), "done": 0, "at": now()})));
         }
-        if let Err(m) = r.step(proof, s) {
+        at("after_journal");
+        // The last check of the folder and its record, after the journal write and the host CLI's digest, immediately before the
+        // host is started. The host then resolves the folder's path itself, so a replacement after this instant is not excluded
+        // here; `finish` publishes for no folder but the one snapshotted.
+        let ready = || match prepared.as_ref() {
+            Some(p) => p.check().map_err(|stop| sanitize(&stop.message(t.host))),
+            None => Ok(()),
+        };
+        if let Err(m) = r.step_if(proof, s, &ready) {
             failed = Some((i, m));
             break;
         }
@@ -1768,6 +1805,63 @@ exit 0
         assert!(lines[0].contains("the host replaced it with this release's file"), "{out}");
         let copy = PathBuf::from(lines[0].rsplit("saved at ").next().unwrap());
         assert_eq!(std::fs::read(&copy).unwrap(), b"mid edit");
+    }
+
+    /// Every delivery manifest under the operator folder, by path, with its bytes.
+    fn manifests(dh: &Path) -> Vec<(PathBuf, Vec<u8>)> {
+        fn walk(d: &Path, out: &mut Vec<(PathBuf, Vec<u8>)>) {
+            for e in std::fs::read_dir(d).into_iter().flatten().flatten() {
+                let p = e.path();
+                if e.file_type().unwrap().is_dir() {
+                    walk(&p, out);
+                } else if p.file_name().is_some_and(|n| n == "delivery-manifest.json") {
+                    out.push((p.clone(), std::fs::read(&p).unwrap()));
+                }
+            }
+        }
+        let mut out = Vec::new();
+        walk(&dh.join("operator"), &mut out);
+        out.sort();
+        out
+    }
+
+    /// Review of #1290 round 4: the last check of the plugin folder runs in the step runner, after the journal write and the host
+    /// CLI's digest, immediately before the host is started. A folder replaced during the journal write or the hashing stops the
+    /// step there: the host is not started and nothing is published.
+    #[test]
+    fn a_folder_replaced_during_the_journal_write_or_the_hashing_starts_no_host() {
+        for point in ["after_journal", "after_hash"] {
+            let t = tempfile::tempdir().unwrap();
+            let (home, dh, host, root) = release_payload_setup_full(&t, "", "");
+            let release = env!("CARGO_PKG_VERSION");
+            let before = std::fs::read_to_string(home.join("argv.log")).unwrap();
+            assert!(delivery_manifest::authority(&dh.join("operator"), "copilot", &root).is_some(), "a verified baseline");
+            let old_manifests = manifests(&dh);
+            assert!(!old_manifests.is_empty());
+            let r2 = root.clone();
+            AT.with(|a| {
+                *a.borrow_mut() = Some((
+                    point,
+                    Box::new(move || {
+                        let aside = r2.with_file_name("delphi.aside");
+                        if !aside.exists() {
+                            std::fs::rename(&r2, &aside).unwrap();
+                            std::fs::create_dir_all(r2.join(".claude-plugin")).unwrap();
+                            std::fs::write(r2.join(".mcp.json"), b"old mcp").unwrap();
+                        }
+                    }),
+                ))
+            });
+            let r = update(&COPILOT_RELEASE_PAYLOAD, &consent::for_test(), &host, &home, &dh, release, &Link::Present(String::new()));
+            AT.with(|a| *a.borrow_mut() = None);
+            let out = match &r {
+                Ok(o) => panic!("{point}: the update went on: {o}"),
+                Err(e) => e.message().to_string(),
+            };
+            assert!(out.contains("was replaced"), "{point}: {out}");
+            assert_eq!(std::fs::read_to_string(home.join("argv.log")).unwrap(), before, "{point}: the host was not started");
+            assert_eq!(manifests(&dh), old_manifests, "{point}: nothing published");
+        }
     }
 
     /// Review round 2, P2 5: the precheck's reads of the host's state are confined: a FIFO is not waited on and a file above the
