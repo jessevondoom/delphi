@@ -402,7 +402,7 @@
       "level": 2,
       "line": 1021,
       "number": null,
-      "title": "6I. Amendment 001-A10 (draft, 2026-12-18): the parity test is a core trait of the red-team"
+      "title": "6I. Amendment 001-A10 (approved 2026-12-18): the parity test is a core trait of the red-team"
     },
     {
       "level": 2,
@@ -414,7 +414,7 @@
   "schema_version": 1,
   "source": {
     "path": "specs/001-governance-and-manifests.md",
-    "sha256": "3041131df2fce3f17253cd9ee88b2491fdc0886fc571bca4794a8db618eb6308"
+    "sha256": "7b5aa19896992fecc298ec8ccb189c8d06f34ab75487ef79620e5e0195d62b83"
   },
   "source_status_at_hash": {
     "line": {
@@ -427,7 +427,7 @@
       },
       "text": "status: approved   # by the operator, 2026-10-23, after Council 002"
     },
-    "sha256": "3041131df2fce3f17253cd9ee88b2491fdc0886fc571bca4794a8db618eb6308",
+    "sha256": "7b5aa19896992fecc298ec8ccb189c8d06f34ab75487ef79620e5e0195d62b83",
     "word": "approved"
   },
   "spec": {
@@ -442,10 +442,10 @@
   "summary": {
     "kind": "quote",
     "span": {
-      "end": 2951,
+      "end": 3059,
       "end_line": 36,
       "line": 31,
-      "start": 2460
+      "start": 2568
     },
     "text": "This specification defines the machine-validated schemas and runtime contracts that enforce [GOVERNANCE.md](../GOVERNANCE.md):\n1. Declarative **Agent Manifest Schema** (`agents/<role>/AGENT.md`).\n2. Progressive-Disclosure **Skill Package Schema** (`skills/<skill>/SKILL.md` + `scripts/`).\n3. Inter-Agent **Structured Handoff Envelope** (`HandoffEnvelope`).\n4. Knowledge Base & Memory **Provenance / Information Flow Control (IFC) Frontmatter**.\n5. **Canonical Role IDs & Theme Packs** (§6)."
   }

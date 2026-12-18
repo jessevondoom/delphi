@@ -4,7 +4,7 @@ title: "001: Governance Enforcement, Agent/Skill Manifests & Handoff Schemas"
 author: architect
 timestamp: 2026-10-23T07:48:00Z
 status: approved   # by the operator, 2026-10-23, after Council 002
-approved_by: operator (2026-10-23, after Council 002; 001-A6 approved 2026-12-05; 001-A8 approved 2026-12-12, PR #1158, at 4ccfdca58a02, "approve and merge 1158"; 001-A9 approved 2026-12-18, PR #1293, at b0bc5fb5cf1f, "1293 is approved")   # line added on the operator's words, 2026-12-05 - "merge 1018 and add approved_by to spec 001"
+approved_by: operator (2026-10-23, after Council 002; 001-A6 approved 2026-12-05; 001-A8 approved 2026-12-12, PR #1158, at 4ccfdca58a02, "approve and merge 1158"; 001-A9 approved 2026-12-18, PR #1293, at b0bc5fb5cf1f, "1293 is approved"; 001-A10 approved 2026-12-18, PR #1303, at e0139f5ca91e, "approve 001-A10 (#1303), […]")   # line added on the operator's words, 2026-12-05 - "merge 1018 and add approved_by to spec 001"
 governed_by: "GOVERNANCE.md"
 review_rubric: "REVIEW.md"
 source_type: user_ratified
@@ -15,7 +15,7 @@ tags: [spec]
 
 # Spec 001: Governance Enforcement, Agent/Skill Manifests & Handoff Schemas
 
-> **Amendment 001-A10 (draft, 2026-12-18, §6I, revision 3):** the parity test (no security theater) becomes a core trait in the red-team manifest.
+> **Amendment 001-A10 (approved 2026-12-18 by the operator, §6I, revision 3):** the parity test (no security theater) becomes a core trait in the red-team manifest.
 
 > **Outside amendments:** from the bundle set (ratified 2026-10-25, `specs/022` §5): §5.1 gate (bundle add approves behavior files), §2.2 `@bundle/` paths, §2.3 precedence and `execute: ["org-context"]`, §5 `summary`/`domain` fields. Live in `specs/022` §5 and `specs/024`.
 
@@ -1018,9 +1018,9 @@ Total about 50-69 hours. The gated-tool list, the daemon's stamping input and th
 12. **Subagent marks on a tool call.** Whether Claude Code's `PreToolUse` input and Copilot's pre-tool input mark a subagent's call (Copilot reports `agentId`/`parentAgentId`), whether a pre-tool hook may refuse an MCP tool call on each host, and whether Copilot's `preMcpToolCall` metadata reaches the MCP server.
 
 
-## 6I. Amendment 001-A10 (draft, 2026-12-18): the parity test is a core trait of the red-team
+## 6I. Amendment 001-A10 (approved 2026-12-18): the parity test is a core trait of the red-team
 
-**Status: draft.** Not in force until the operator approves it. Two cross-family red-team reads (t_0009, t_0018) were answered in revisions 2 and 3. Its build is one change to `agents/red-team/AGENT.md`; the REVIEW.md and GOVERNANCE.md lines below are gate paths, merged by the operator at a terminal.
+**Status: approved.** `approved_by: operator (2026-12-18, PR #1303, at e0139f5ca91e)  # on the operator's words, "approve 001-A10 (#1303), […]"`, recorded by the orchestrator session that holds the operator's turn. Cross-family red-team reads (OpenAI family, via Copilot): t_0009, t_0018, t_0022; each was answered in a revision of this text. The quote elides the other amendments the operator approved in the same words (the full words are in the approval commit). Two cross-family red-team reads (t_0009, t_0018) were answered in revisions 2 and 3. Its build is one change to `agents/red-team/AGENT.md`; the REVIEW.md and GOVERNANCE.md lines below are gate paths, merged by the operator at a terminal.
 
 **Revision 2 (2026-12-18)** answers red-team read t_0009: the test is anchored on GOVERNANCE §5.13, a Delphi path that skips a host prompt is never parity, hygiene is not a gate, theater is withdrawn, and the ACs name where the text must arrive.
 
