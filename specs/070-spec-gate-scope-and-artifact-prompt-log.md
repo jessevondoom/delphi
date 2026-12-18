@@ -430,6 +430,8 @@ No HB slice adds an app method or changes `app_grants.toml`. HB1 and HB5 change 
 
 Revision 2 (2026-12-18) answers red-team read t_0015: the claim about Delphi-dispatched builds is corrected, the opt-in is read from the ratified `[access]` copy, and governed paths and review rules are kept explicitly.
 
+Revision 3 (2026-12-18) answers red-team reads t_0029 and the Copilot session's read posted on PR #1307: Delphi's repository is gated by its identity, not its layout or content; project content only adds a note; resolution follows `specs/058` §3.2 and an unresolved scope keeps the rule; when the amendment takes effect, and what it supersedes, are stated; and host guidance is told apart from seats Delphi runs.
+
 **Authority.** The operator, 2026-12-18, verbatim: "in general, if delphi security is more rigid than the CLI tooling we're running in it risks losing the operator entirely and defeating the point of the system since the tools they work in can simply work around us. there's no point in lowering our capabilities if the security is theater only" / "and only ask if the tool would have been blocked i do not want additional operator hassle" / "apply all the findings so far".
 
 **The parity test, applied.** No Spec, No Build has three settings, and they differ:
@@ -438,12 +440,16 @@ Revision 2 (2026-12-18) answers red-team read t_0015: the claim about Delphi-dis
 - **A host session on an outside project: theater with a cost.** There it is advice text and nothing enforces it: the brief's `RULE_LINE` (`crates/delphi-engine/src/host_hooks.rs:39`) and the `rule` string in `specs_status` (`crates/delphi-engine/src/mcp_project.rs:390`). Its only effect is that a Delphi-equipped agent refuses or detours where the plain CLI would not. §2 of this spec already says advice that leads to code "is gated at the build, not in chat".
 
 **Change.**
-1. **Spec-gated projects.** The session's project is the registered project (`specs/058`) whose root holds the session's `cwd`, by its registered id. It is spec-gated when any of these holds:
-   - **The operator's opt-in:** its id is in `[access] spec_gated_projects` (a list of registered project ids). It is read only from the ratified copy, as every `[access]` key is, so an unratified edit that adds or removes an id changes nothing.
-   - **Signals that only tighten:** its root has a `specs/` folder holding a spec with Delphi front matter (a `status:` line), as Delphi's own repository does; or the workspace has `specs/external/<project>/`. These can only add the advice, never remove it.
-   - **A failed lookup:** an unreadable ratified copy, or a `cwd` under two registered projects, shows the rule and logs the reason once. A failure is never read as an opt-out.
-   - A `cwd` under no registered project is not gated, unless a tightening signal holds there.
-2. **The advice follows the gate.** The brief's `RULE_LINE` and today's `specs_status` `rule` string appear only for a spec-gated project. For any other project, `specs_status` gives `rule: "this project is not spec-gated: specs are optional here (specs/070 §10); governed paths, and any spec you do follow, keep their rules"`. `buildable` is unchanged: true only for `status: approved`.
+1. **Spec-gated projects.** The session's project is resolved by `specs/058` §3.2 from the session's `cwd`: the most specific registered root that contains it. It is spec-gated when any of these holds:
+   - **Delphi's own repository, by identity.** The registry record carries `repo_root_commit`, computed by the daemon through `delphi-core` at registration and at each daemon start (`GOVERNANCE.md` §5.5), and it equals the constant `DELPHI_REPO_ROOT_COMMIT` in `delphi-core`. No file in the project, its layout or a sparse checkout changes this. A linked worktree inside the registered root resolves to the same project. A fork keeps the root commit and stays gated, which only tightens.
+   - **The operator's opt-in:** its id is in `[access] spec_gated_projects` (a list of registered project ids), read only through the lock-verified reader `boot::effective_config` uses, as every `[access]` key is. An unratified edit that adds or removes an id changes nothing. A valid ratified copy without the key is an empty list; a workspace with no ratified copy at all has no opt-ins.
+   - **Delphi-held specs for it:** the workspace has `specs/external/<project>/`, a governed path that changes only by ratification (§2.1 item 1).
+   - **An unresolved scope:** a 058 §3.2 item 6 failure (duplicate registrations, a corrupt entry, an inaccessible path), a registry record with no `repo_root_commit` yet, or a ratified copy that exists but is unreadable or fails its lock hash. The rule is shown and the reason logged once. A failure is never read as an opt-out.
+   - **Project content never turns the gate on or off.** A project that is not gated and whose root holds Delphi-style specs (a `specs/` folder with a `status:` line) gets one line in `specs_status`'s answer, `note: "this project has Delphi specs; the operator can gate it with [access] spec_gated_projects"`. Nothing is asked.
+   - A `cwd` under no registered root (058 §3.2 item 4, the `default` project) is a resolved outside place and is not gated.
+   - These are advice strings. A process with the operator's own reach can edit the registry, the lock and the ratified copy (`GOVERNANCE.md` §5.13). Delphi's repository is enforced by its CI, its merge flow and the `Implements-Spec` trailer, none of which reads this gate.
+2. **The advice follows the gate.** The brief's `RULE_LINE` and today's `specs_status` `rule` string appear only for a spec-gated project. For any other project, `specs_status` gives `rule: "this project is not spec-gated: specs are optional here (specs/070 §10); Delphi's own repository, spec-gated projects, governed paths, and any spec you do follow, keep their rules"`, and the brief carries that sentence in place of `RULE_LINE`, so a session that writes into Delphi's repository from another `cwd` still reads that the rule holds there. `specs_status` judges the project of the root it is given, which is the work's target; with no project root it answers as today. `buildable` is unchanged: true only for `status: approved`.
+   - **Host guidance and seats Delphi runs are told apart.** A seat Delphi runs always carries the builder pack with the rule. The pack `get_agent` serves to a host carries the ratified `GOVERNANCE.md` §1.3, which after item 4 states the scope itself. If `agents/builder/AGENT.md` states the rule without that scope, it is changed to cite §1.3 in the same ratification as item 4.
 3. **What is not relaxed, anywhere.** An ungated project waives only the spec prerequisite for otherwise permitted host-side software work. Unchanged:
    - the governed paths and their ratification (§2.1 item 1);
    - the location of an external project's specs (`specs/external/<project>/`);
@@ -456,22 +462,25 @@ Revision 2 (2026-12-18) answers red-team read t_0015: the claim about Delphi-dis
 
    The rest of §1.3 is unchanged, so governed paths, the external spec location and the cited review stay as written.
 5. **`AGENTS.md`, first rule,** is updated to match in the build of this amendment. AGENTS.md merges on the operator's words in chat.
+6. **When it takes effect, and what it supersedes.** Nothing in this section is in force, and its slice does not merge, until both the operator's approval of this amendment and the ratification of item 4's text are in force. Until then §2 and §7a govern as written. Once in force it supersedes exactly two things: §2's Software row, "unchanged and mandatory", for guiding a coding project outside Delphi in a host session on a project that is not spec-gated; and the matching clause of §7a. AC-7 (a Builder run Delphi makes with no spec is refused) and AC-9 are unchanged. The file's `status: approved` describes sections 1 to 9; a reader that judges one status per file cannot tell this draft apart from them, which is what the amendment ledger of `specs/153` §1.2 is for.
 
 **Acceptance criteria**
 
 | AC | Criterion | Test |
 | :-- | :-- | :-- |
-| 070-A3-1 | The brief has no No Spec, No Build line for a registered outside project with no opt-in and no tightening signal. | `brief_omits_the_rule_for_an_ungated_project` |
-| 070-A3-2 | Four cases: Delphi's repository layout with no opt-in shows the line; the ratified list alone shows it; `specs/external/<project>/` alone shows it; neither shows nothing. | `brief_rule_follows_each_gate_source` |
+| 070-A3-1 | The brief has no No Spec, No Build line for a registered outside project with another root commit, no opt-in and no `specs/external/<project>/`; it carries item 2's ungated sentence instead. | `brief_omits_the_rule_for_an_ungated_project` |
+| 070-A3-2 | Delphi's root commit with no opt-in shows the line, also in a sparse checkout with no `specs/` folder and in a linked worktree. A project with Delphi-style specs, another root commit and no opt-in does not, and its `specs_status` carries the note. The ratified list alone shows it; `specs/external/<project>/` alone shows it. | `brief_rule_follows_identity_not_layout`, `brief_rule_follows_each_gate_source` |
 | 070-A3-3 | An unratified edit adding or removing the project in `[access] spec_gated_projects` changes nothing; a ratified one does. | `only_the_ratified_list_opts_a_project_in` |
-| 070-A3-4 | An unreadable ratified copy, or a `cwd` under two registered projects, shows the rule. | `a_lookup_failure_shows_the_rule` |
+| 070-A3-4 | Through the real loader: a valid ratified copy without the key is an empty list; a ratified copy that is unreadable or fails its lock hash shows the rule; a 058 §3.2 item 6 failure and a record without `repo_root_commit` show the rule; nested roots resolve to the most specific one; a `cwd` under no root is not gated. | `a_lookup_failure_shows_the_rule`, `an_absent_key_is_not_a_failed_read`, `nested_roots_resolve_to_the_most_specific` |
 | 070-A3-5 | `specs_status` gives the exact `rule` string of each case, and `buildable` is `status == approved` in every case. | `specs_status_rule_follows_the_gate_and_buildable_is_unchanged` |
-| 070-A3-6 | The builder pack Delphi serves (`get_agent builder`, and a seat Delphi runs) carries No Spec, No Build whatever the project's gate. | `builder_pack_keeps_the_rule_in_an_ungated_project` |
-| 070-A3-7 | In an ungated project a Delphi write to `specs/`, `memory/`, `agents/`, `skills/` or `themes/` is still refused without ratification (AC-5, rerun). | `an_ungated_project_does_not_relax_governed_paths` |
+| 070-A3-6 | A seat Delphi runs carries No Spec, No Build whatever the project's gate. Tested separately: the pack `get_agent builder` serves to a host carries the ratified §1.3 with its scope and no unconditional rule line of its own. | `a_delphi_run_seat_keeps_the_rule_in_an_ungated_project`, `host_builder_pack_states_the_scope` |
+| 070-A3-7 | In an ungated project a Delphi write to `specs/`, `memory/`, `agents/`, `skills/` or `themes/` is still refused without ratification (AC-5, rerun). A file in the project that claims the project is ungated, or an edit of the live `[access]` table, changes no gate. | `an_ungated_project_does_not_relax_governed_paths`, `project_content_cannot_ungate` |
 
-**Hours:** 4-5, plus the operator's ratification of `GOVERNANCE.md` at a terminal.
+**Hours:** 6-8 (the root-commit identity in the registry adds 2-3), plus the operator's ratification of `GOVERNANCE.md` at a terminal.
 
 **Not verified.**
 - I did not read the dispatch code. The finding that the daemon gate is missing comes from `context/invariant-enforcement.md`, which may be stale.
 - Whether `request_help` can seat the `builder` role from a host session. `specs/098` §1 and `specs/104` §1.1 say no host-to-Delphi build path exists; AC 070-A3-6 covers the pack either way.
 - Whether the `[access]` parser accepts a new key, or refuses unknown keys.
+- Whether the `specs/058` registry record can carry `repo_root_commit`, and what computing it costs on a long history.
+- Whether `agents/builder/AGENT.md`, or a host surface other than `RULE_LINE` and the `specs_status` `rule`, states the rule without its scope.
