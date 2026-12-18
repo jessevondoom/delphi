@@ -94,6 +94,7 @@ pub mod mcp_packs;
 pub mod charter_excerpt;
 pub mod mcp_project;
 pub mod spec_lookup;
+pub mod spec_write;
 pub mod transcript;
 pub mod history_consent;
 pub mod history_manage;
@@ -150,6 +151,8 @@ pub mod coverage;
 pub mod harness_opts;
 pub mod native_sandbox;
 pub mod note_record;
+pub mod parity;
+pub mod plan;
 pub mod talk_only;
 #[cfg(test)]
 mod talk_only_tests;
@@ -200,6 +203,9 @@ pub mod pool;
 pub mod progress;
 pub mod prompt_budget;
 pub mod quota;
+pub mod spend;
+#[cfg(unix)]
+mod spend_vfs;
 pub mod probe;
 pub mod provisional;
 pub mod provisional_notes;
