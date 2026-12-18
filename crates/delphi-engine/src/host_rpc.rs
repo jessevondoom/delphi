@@ -248,13 +248,27 @@ pub fn clean_body(name: &str, s: &str, max: usize) -> Result<String, HostErr> {
     Ok(t)
 }
 
-/// [`clean_body`], capped in characters (Unicode scalar values, what JSON Schema's `maxLength` counts) instead of bytes.
+/// [`clean_body`], capped in characters (Unicode scalar values, what JSON Schema's `maxLength` counts) instead of bytes. The cap is
+/// on the text as it arrives, before control characters are replaced or whitespace trimmed (review of #1287 round 6), as the MCP
+/// process checks it, and again after.
 pub fn clean_body_chars(name: &str, s: &str, max: usize) -> Result<String, HostErr> {
+    if s.chars().count() > max {
+        return bad(format!("`{name}` is at most {max} characters"));
+    }
     let t = clean_body(name, s, usize::MAX)?;
     if t.chars().count() > max {
         return bad(format!("`{name}` is at most {max} characters"));
     }
     Ok(t)
+}
+
+/// `host.propose_kb_page`'s body as the caller sent it, before secrets are redacted or anything else changes it: at most
+/// [`MAX_KB_PAGE_BODY_CHARS`] characters, the ceiling its MCP schema advertises (review of #1287 round 6).
+pub fn kb_page_body_raw(p: &Value) -> Result<(), HostErr> {
+    match p["body"].as_str() {
+        Some(b) if b.chars().count() > MAX_KB_PAGE_BODY_CHARS => bad(format!("`body` is at most {MAX_KB_PAGE_BODY_CHARS} characters")),
+        _ => Ok(()),
+    }
 }
 
 /// The kept-for-review entries a mission's log already holds.

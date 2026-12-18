@@ -1007,6 +1007,7 @@ impl EngineService {
         h::gate(&self.engine.ws.dir).map_err(host_err)?;
         let c = h::Caller::parse(&p).map_err(host_err)?;
         h::kb_page_keys(&p).map_err(host_err)?;
+        h::kb_page_body_raw(&p).map_err(host_err)?;
         let mut p = p;
         if let Some(o) = p.as_object_mut() {
             o.remove("role");
@@ -8480,8 +8481,8 @@ mod tests {
 
     /// Review of #1287: `propose_kb_page`'s schema advertises its body limit in characters, and the MCP process and the daemon
     /// count it the same way: 4,800 `é` (9,600 bytes) is staged end to end, through `tools/call` and the host socket, and 4,801 is
-    /// refused there; the daemon takes 4,800 `é` and refuses 4,801, as the MCP process does. `propose_kb_entry` keeps its byte
-    /// limit, as on main.
+    /// refused there; the daemon takes 4,800 `é` and refuses 4,801, as the MCP process does, counting the body as sent, before it
+    /// is trimmed (round 6). `propose_kb_entry` keeps its byte limit, as on main.
     #[tokio::test(flavor = "multi_thread")]
     async fn a_kb_page_body_is_limited_in_characters_the_same_way_end_to_end() {
         let f = setup(vec![], 5.0, |_| {});
@@ -8512,6 +8513,11 @@ mod tests {
             assert_eq!(c.call("host.propose_kb_page", base("é".repeat(4_800))).unwrap()["staged"], json!(true));
             let e = c.call("host.propose_kb_page", base("é".repeat(4_801))).unwrap_err().to_string();
             assert!(e.contains("at most 4800 characters"), "{e}");
+            // Review of #1287 round 6: the ceiling is on the body as sent, before it is trimmed. 4,800 characters and trailing
+            // whitespace is refused, though trimmed it would fit; 4,797 and three spaces (4,800 as sent) is taken, and kept trimmed.
+            let e = c.call("host.propose_kb_page", base(format!("{}  \n", "é".repeat(4_800)))).unwrap_err().to_string();
+            assert!(e.contains("`body` is at most 4800 characters"), "{e}");
+            assert_eq!(c.call("host.propose_kb_page", base(format!("{}   ", "é".repeat(4_797)))).unwrap()["staged"], json!(true));
             // `propose_kb_entry` is unchanged: still 20,000 bytes.
             assert!(c.call("host.propose_kb_entry", base("é".repeat(10_001))).unwrap_err().to_string().contains("at most 20000 bytes"));
             session
@@ -8519,7 +8525,7 @@ mod tests {
         .await;
         let events = replay_log(&delphi_core::sessions::dir(&ws_dir, &format!("host-{session}")));
         let bodies: Vec<usize> = events.iter().filter(|e| e.kind == "learn.staged").map(|e| e.payload["kb_entry"]["body"].as_str().unwrap_or("").chars().count()).collect();
-        assert_eq!(bodies, vec![4_800, 4_800], "the page sent through MCP and the one sent to the daemon; nothing else");
+        assert_eq!(bodies, vec![4_800, 4_800, 4_797], "the page sent through MCP, the two the daemon took; nothing else");
     }
 
     /// One `propose_kb_entry` claims call over the host socket for the S1d tests: `(first claim's private flag, its reason)` for each URL.

@@ -872,7 +872,8 @@ pub(crate) mod pinned {
     }
 
     /// What the recovery folder of `dir` holds for `name`, read through the pinned folder and nowhere else: `(path relative to dir,
-    /// pending)`. A `.pending` entry is what an interrupted run left; the rest are backups earlier runs completed.
+    /// pending)`. A `.pending` entry (a file moved aside) or a `.new` one (text staged and never published) is what an interrupted
+    /// run left; the rest are backups earlier runs completed.
     pub fn recovered(dir: &OwnedFd, name: &OsStr) -> Vec<(std::ffi::OsString, bool)> {
         let Ok(Some(rec)) = recovery(dir, false) else { return vec![] };
         let mut out = Vec::new();
@@ -881,8 +882,8 @@ pub(crate) mod pinned {
             for e in list(&rfd) {
                 let s = e.to_string_lossy();
                 let Some(rest) = s.strip_prefix(&*format!("{}.", name.to_string_lossy())) else { continue };
-                if ["pending", "retired", "replaced"].contains(&rest) {
-                    out.push((Path::new(RECOVERY).join(&run).join(&e).into_os_string(), rest == "pending"));
+                if ["pending", "new", "retired", "replaced"].contains(&rest) {
+                    out.push((Path::new(RECOVERY).join(&run).join(&e).into_os_string(), rest == "pending" || rest == "new"));
                 }
             }
         }
@@ -917,29 +918,49 @@ pub(crate) mod pinned {
         out
     }
 
-    /// Put `text` in `dir` as `name` only if nothing is there: a new temporary file, then `linkat` (which never replaces anything,
-    /// on every system), then the temporary name is unlinked. `Ok(false)` (and nothing changed) when `name` is taken.
+    /// Put `text` in `dir` as `name` only if nothing is there (review of #1287 round 6): the text is staged as `<name>.new` in a new
+    /// run folder of the recovery folder (0700, this user's alone, made if absent), so no one else can touch the staged entry, then
+    /// linked into `dir` by `linkat` from that private folder, which never replaces anything and needs no exclusive rename. Only
+    /// Delphi's own staged entry is unlinked, and the run folder (and a recovery folder this call made) removed if empty.
+    /// `Ok(false)` (and nothing changed) when `name` is taken.
     pub fn place_new(dir: &OwnedFd, name: &OsStr, text: &str) -> Result<bool, String> {
-        let tmp = c(OsStr::new(&format!(".{}.delphi-new-{}", name.to_string_lossy(), unique())))?;
-        let target = c(name)?;
+        let label = name.to_string_lossy().to_string();
+        let had_recovery = exists(dir, OsStr::new(RECOVERY));
+        let rec = recovery(dir, true).and_then(|r| r.ok_or_else(|| format!("{RECOVERY} is not there"))).map_err(|e| format!("{label}: nowhere private to stage it: {e}"))?;
+        let tidy = |run: &OsStr| {
+            drop_if_empty(&rec, run);
+            if !had_recovery {
+                drop_if_empty(dir, OsStr::new(RECOVERY));
+            }
+        };
+        let (run, rfd) = run_folder(&rec).map_err(|e| format!("{label}: {e}"))?;
+        let (staged, target) = (c(OsStr::new(&format!("{label}.new")))?, c(name)?);
+        // SAFETY: a valid C string relative to the private run folder Delphi just made; the staged entry is Delphi's own.
+        let unstage = || unsafe { libc::unlinkat(rfd.as_raw_fd(), staged.as_ptr(), 0) };
         // 0666 less the umask, as `std::fs::write` makes a file on main.
-        let f = openat(Some(dir), &tmp, libc::O_WRONLY | libc::O_CREAT | libc::O_EXCL, 0o666).ok_or_else(|| format!("could not create a temporary file beside {}", name.to_string_lossy()))?;
+        let Some(f) = openat(Some(&rfd), &staged, libc::O_WRONLY | libc::O_CREAT | libc::O_EXCL, 0o666) else {
+            tidy(&run);
+            return Err(format!("{label}: could not stage the new text"));
+        };
         let mut f = std::fs::File::from(f);
-        // SAFETY: names are valid C strings relative to the same open directory; the temporary name is Delphi's own, just made.
-        let unlink = || unsafe { libc::unlinkat(dir.as_raw_fd(), tmp.as_ptr(), 0) };
         if let Err(e) = f.write_all(text.as_bytes()).and_then(|_| f.sync_all()) {
-            unlink();
-            return Err(format!("{}: {e}", name.to_string_lossy()));
+            unstage();
+            tidy(&run);
+            return Err(format!("{label}: {e}"));
         }
         drop(f);
-        // SAFETY: as above; linkat with flags 0 links the entry itself and fails if `name` exists.
-        let r = unsafe { libc::linkat(dir.as_raw_fd(), tmp.as_ptr(), dir.as_raw_fd(), target.as_ptr(), 0) };
+        #[cfg(test)]
+        hook::at(hook::Stage::Staged);
+        // SAFETY: valid C strings relative to open directories; linkat with flags 0 links the entry itself (never a symlink's
+        // target) and fails if `name` exists.
+        let r = unsafe { libc::linkat(rfd.as_raw_fd(), staged.as_ptr(), dir.as_raw_fd(), target.as_ptr(), 0) };
         let e = std::io::Error::last_os_error();
-        unlink();
+        unstage();
+        tidy(&run);
         match r {
             0 => Ok(true),
             _ if e.kind() == std::io::ErrorKind::AlreadyExists => Ok(false),
-            _ => Err(format!("{}: {e}", name.to_string_lossy())),
+            _ => Err(format!("{label}: {e}")),
         }
     }
 
@@ -958,22 +979,59 @@ pub(crate) mod pinned {
     }
 
     /// The directory `path` (absolute, already resolved), opened from `/` one component at a time without following a symlink; the
-    /// last must be this user's and writable by its owner, whatever its group and other bits (a public install folder).
+    /// last must be this user's and writable by its owner, whatever its group and other bits (a public install folder). Its parent
+    /// must not be writable by others (the world bits) unless it is sticky or root's, nor the folder itself unless it is sticky
+    /// (review of #1287 round 6): otherwise anyone could rename the folder, or a file in it, away and put another under its name. Folders further up, and a group that can write the parent,
+    /// are not checked: a known limit.
     pub fn dir_shared(path: &Path) -> Result<OwnedFd, String> {
         let flags = libc::O_RDONLY | libc::O_DIRECTORY;
         let mut fd = openat(None, &c(OsStr::new("/"))?, flags, 0).ok_or("/ cannot be opened")?;
+        let mut parent = None;
         for comp in path.components() {
             match comp {
                 Component::RootDir => continue,
-                Component::Normal(n) => fd = openat(Some(&fd), &c(n)?, flags, 0).ok_or_else(|| format!("{} changed while it was being opened (a symlink, or gone)", path.display()))?,
+                Component::Normal(n) => {
+                    let next = openat(Some(&fd), &c(n)?, flags, 0).ok_or_else(|| format!("{} changed while it was being opened (a symlink, or gone)", path.display()))?;
+                    parent = Some(std::mem::replace(&mut fd, next));
+                }
                 _ => return Err(format!("{} is not a plain path", path.display())),
             }
+        }
+        if let Some(up) = &parent {
+            // SAFETY: as in `ours`.
+            let mut st: libc::stat = unsafe { std::mem::zeroed() };
+            let safe = unsafe { libc::fstat(up.as_raw_fd(), &mut st) == 0 } && (st.st_uid == 0 || st.st_mode & 0o002 == 0 || st.st_mode & libc::S_ISVTX != 0);
+            if !safe {
+                return Err(format!("the folder above {} can be written by anyone and is not sticky, so its name cannot be trusted", path.display()));
+            }
+        }
+        // SAFETY: as in `ours`.
+        let mut st: libc::stat = unsafe { std::mem::zeroed() };
+        if unsafe { libc::fstat(fd.as_raw_fd(), &mut st) } == 0 && st.st_mode & 0o002 != 0 && st.st_mode & libc::S_ISVTX == 0 {
+            return Err(format!("{} can be written by anyone and is not sticky, so what is in it cannot be trusted", path.display()));
         }
         if owned(&fd, libc::S_IFDIR) {
             Ok(fd)
         } else {
             Err(format!("{} is not a folder of yours you can write", path.display()))
         }
+    }
+
+    /// The device and inode of an open descriptor.
+    #[allow(clippy::unnecessary_cast)] // `st_dev` is i32 on macOS, u64 on Linux
+    pub fn id(fd: &OwnedFd) -> Option<(u64, u64)> {
+        // SAFETY: as in `ours`.
+        let mut st: libc::stat = unsafe { std::mem::zeroed() };
+        (unsafe { libc::fstat(fd.as_raw_fd(), &mut st) } == 0).then_some((st.st_dev as u64, st.st_ino as u64))
+    }
+
+    /// The device and inode of the recovery folder under `dir`, not followed, or `None` when nothing is there.
+    #[allow(clippy::unnecessary_cast)] // `st_dev` is i32 on macOS, u64 on Linux
+    pub fn recovery_id(dir: &OwnedFd) -> Option<(u64, u64)> {
+        let n = c(OsStr::new(RECOVERY)).ok()?;
+        // SAFETY: a zeroed stat is a valid out-parameter; `n` is a valid C string relative to an open directory.
+        let mut st: libc::stat = unsafe { std::mem::zeroed() };
+        (unsafe { libc::fstatat(dir.as_raw_fd(), n.as_ptr(), &mut st, libc::AT_SYMLINK_NOFOLLOW) } == 0).then_some((st.st_dev as u64, st.st_ino as u64))
     }
 
     /// What [`swap_in`] did.
@@ -1021,6 +1079,13 @@ pub(crate) mod pinned {
         // SAFETY: a valid C string relative to the run folder Delphi just made; the staged file is Delphi's own text.
         let unstage = || unsafe { libc::unlinkat(rfd.as_raw_fd(), staged.as_ptr(), 0) };
         let f = openat(Some(&rfd), &staged, libc::O_WRONLY | libc::O_CREAT | libc::O_EXCL, 0o666).ok_or_else(|| format!("{label}: could not stage the new text"))?;
+        // The replacement keeps the old file's permission bits (review of #1287 round 6); an ACL is not carried over.
+        // SAFETY: a zeroed stat is a valid out-parameter; `target` is a valid C string relative to an open directory, not followed.
+        let mut st: libc::stat = unsafe { std::mem::zeroed() };
+        if unsafe { libc::fstatat(dir.as_raw_fd(), target.as_ptr(), &mut st, libc::AT_SYMLINK_NOFOLLOW) } == 0 {
+            // SAFETY: `f` is the open staged file.
+            unsafe { libc::fchmod(f.as_raw_fd(), st.st_mode & 0o777) };
+        }
         let mut f = std::fs::File::from(f);
         if let Err(e) = f.write_all(text.as_bytes()).and_then(|_| f.sync_all()) {
             unstage();
@@ -1121,6 +1186,8 @@ pub(crate) mod pinned {
             Verified,
             /// The entry has its kept name; the active name has not been looked at again yet.
             Done,
+            /// A new file's text is staged in its private run folder; it has not been linked into the folder yet.
+            Staged,
         }
         type Hook = Box<dyn FnMut(Stage)>;
         thread_local!(static HOOK: RefCell<Option<Hook>> = RefCell::new(None));
@@ -1248,8 +1315,26 @@ impl PinnedFolder {
         self.retire_hash(name, &crate::workspace::hash(text.as_bytes()), kind)
     }
 
+    /// Whether the path shown still names this pinned folder, and `<path>/.delphi-retired` its recovery folder (or neither is
+    /// there), by device and inode (review of #1287 round 6). Checked before each change and before success is reported: a folder
+    /// moved or replaced since it was pinned is an error, so the run exits nonzero rather than report changes under a path that
+    /// now names something else.
+    pub fn named(&self) -> Result<(), String> {
+        use std::os::unix::fs::MetadataExt;
+        let shown = std::fs::metadata(&self.path).ok().map(|m| (m.dev(), m.ino()));
+        if shown.is_none() || shown != pinned::id(&self.fd) {
+            return Err(format!("{} no longer names the folder Delphi pinned and showed you (it was moved or replaced), so Delphi stopped", self.path.display()));
+        }
+        let rec = self.path.join(pinned::RECOVERY);
+        if std::fs::symlink_metadata(&rec).ok().map(|m| (m.dev(), m.ino())) != pinned::recovery_id(&self.fd) {
+            return Err(format!("{} no longer names the recovery folder Delphi uses there, so Delphi stopped", rec.display()));
+        }
+        Ok(())
+    }
+
     /// As [`PinnedFolder::retire`], by the hash of what it must hold.
     pub fn retire_hash(&self, name: &OsStr, hash: &str, kind: &str) -> Result<Retirement, String> {
+        self.named()?;
         pinned::retire(&self.fd, name, hash, kind, self.strict).map(|r| Retirement::of(&self.path, r)).map_err(|e| format!("{}: {e}", self.path.display()))
     }
 
@@ -1257,6 +1342,7 @@ impl PinnedFolder {
     /// recovery folder ([`pinned::swap_in`]).
     pub fn replace(&self, name: &OsStr, hash: &str, text: &str) -> Result<Replacement, String> {
         let at = |n: std::ffi::OsString| self.path.join(n);
+        self.named()?;
         Ok(match pinned::swap_in(&self.fd, name, hash, text, self.strict).map_err(|e| format!("{}: {e}", self.path.display()))? {
             pinned::Replace::Replaced { backup } => Replacement::Replaced { backup: at(backup) },
             pinned::Replace::NotMoved(r) => Replacement::NotMoved(Retirement::of(&self.path, r)),
@@ -1278,11 +1364,13 @@ impl PinnedFolder {
 
     /// Put `text` here as `name` only if nothing is under that name: `Ok(false)`, and nothing changed, when something is.
     pub fn place_new(&self, name: &OsStr, text: &str) -> Result<bool, String> {
+        self.named()?;
         pinned::place_new(&self.fd, name, text).map_err(|e| format!("{}: {e}", self.path.display()))
     }
 
     /// The folder `name` in this one, made if absent, and pinned in turn (this user's, others cannot write it, not a symlink).
     pub fn sub(&self, name: &OsStr) -> Result<PinnedFolder, String> {
+        self.named()?;
         let fd = pinned::sub(&self.fd, name).map_err(|e| format!("{}: {e}", self.path.display()))?;
         Ok(PinnedFolder { path: self.path.join(name), fd, strict: false })
     }
