@@ -1795,6 +1795,16 @@ impl EngineService {
         crate::scope::held_call(ws, &delphi_core::sessions::dir(ws, &c.mission()), &c.cwd).map(|line| err(code::FORBIDDEN, line))
     }
 
+    /// `specs/062` §3.3.2 (062-A4): a roots-derived project may reach a daemon-backed method only once the daemon can check the call's
+    /// session instance and its recorded immutable launch folder and generation against a record of its own (Rule 2a, Rule 3a). That
+    /// record does not exist yet, so no call is served on a roots-derived binding: one that carries any `binding` is `scope_changed`
+    /// before anything is read, selected or started, whatever the folder or project it names. The MCP server sends none (it serves
+    /// daemon-backed tools from the launch folder, as before roots); this refuses a client that builds its own. The refusal names no
+    /// project and no path (R-8).
+    fn host_binding(&self, p: &Value) -> Option<RpcError> {
+        p.get("binding").map(|_| err(code::FORBIDDEN, "scope_changed: the project for this call could not be confirmed by Delphi, so nothing was read or started. Try the call again"))
+    }
+
     fn host_project(&self, cwd: &std::path::Path) -> Option<(String, std::path::PathBuf)> {
         let ws = &self.engine.ws.dir;
         let id = crate::scope::resolve(ws, cwd).project.filter(|id| id.as_str() != crate::scope::DEFAULT_PROJECT)?;
@@ -7437,6 +7447,10 @@ impl Extension for ServiceExt {
             // host with no hooks installed its tool calls are the only sign of a session the daemon gets.
             if method.starts_with("host.") {
                 svc.engine.bridge.active((svc.engine.clock_unix)());
+                // `specs/062` §3.3.2: a roots-derived call re-runs `admit` here and must match the binding it captured.
+                if let Some(refused) = svc.host_binding(&params) {
+                    return Some(Err(refused));
+                }
                 // `specs/058` §23.2 R4: from a held folder, or a mission opened in one, only the read methods answer.
                 if let Some(refused) = svc.host_held(&method, &params) {
                     return Some(Err(refused));
@@ -9283,6 +9297,60 @@ mod tests {
             }
         }
         out
+    }
+
+    /// specs/062 §3.3.2 (062-A4, P1-1/P1-2): with no daemon-owned session record to check it against, a call carrying a roots binding is
+    /// refused before dispatch, whatever it names, and one without a binding is not asked. A real `host.review` and a real
+    /// `host.ask_family` diff, with a binding that names the inner of two nested projects, are `scope_changed`: no mission directory, no
+    /// ask, nothing read from either repository.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_roots_binding_is_refused_before_any_daemon_method_runs() {
+        let f = setup(vec![], 5.0, |_| {});
+        let s = serve(&f).await;
+        let ws_dir = f.engine.ws.dir.clone();
+        let outside = tempfile::tempdir().unwrap();
+        let base = outside.path().canonicalize().unwrap();
+        let (outer, inner, launch) = (base.join("outer"), base.join("outer/inner"), base.join("plain"));
+        for d in [&inner, &launch] {
+            fs::create_dir_all(d).unwrap();
+        }
+        fs::write(ws_dir.join("local/projects.json"), json!({"schema": 1, "projects": {
+            PROJ_A: {"project_id": PROJ_A, "root": outer, "display_name": "n", "created_unix": 1},
+            PROJ_B: {"project_id": PROJ_B, "root": inner, "display_name": "m", "created_unix": 1}}}).to_string()).unwrap();
+        let bound = json!({"cwd": inner.to_string_lossy(), "binding": {"project": PROJ_B, "launch": launch.to_string_lossy(), "generation": 1}});
+        assert!(s.svc.host_binding(&json!({"cwd": inner.to_string_lossy()})).is_none(), "no binding, no check");
+        for b in [bound.clone(), json!({"cwd": inner.to_string_lossy(), "binding": 7}), json!({"cwd": inner.to_string_lossy(), "binding": {"project": PROJ_A, "launch": "relative"}})] {
+            let refused = s.svc.host_binding(&b).expect("scope_changed");
+            assert_eq!(refused.code, code::FORBIDDEN);
+            let m = &refused.message;
+            assert!(m.starts_with("scope_changed") && !m.contains('/') && !m.contains(PROJ_A) && !m.contains(PROJ_B), "{m}");
+        }
+        // Real dispatch over the host socket.
+        let session = "0123456789abcdef";
+        let (hsock, htok, b) = (s.host_sock.clone(), s.host.clone(), bound.clone());
+        let answers = blocking(move || {
+            let mut c = Client::connect(&hsock).unwrap();
+            c.set_read_timeout(Some(Duration::from_secs(30))).unwrap();
+            c.hello(&htok).unwrap();
+            let mut out = vec![];
+            for (method, extra) in [("host.review", json!({"branch": "main", "question": "q"})), ("host.ask_family", json!({"family": "gpt", "question": "q", "diff": {"base": "main"}}))] {
+                let mut v = b.clone();
+                v["session"] = json!(session);
+                v["tool"] = json!("t");
+                for (k, x) in extra.as_object().unwrap() {
+                    v[k] = x.clone();
+                }
+                out.push((method, format!("{:?}", c.call(method, v))));
+            }
+            out
+        })
+        .await;
+        for (method, a) in answers {
+            assert!(a.starts_with("Err") && a.contains("scope_changed"), "{method}: {a}");
+        }
+        let mission = format!("host-{session}");
+        assert!(!delphi_core::sessions::dir(&ws_dir, &mission).exists(), "no mission was opened");
+        assert!(!ws_dir.join("missions").read_dir().map(|mut d| d.any(|e| e.unwrap().file_name().to_string_lossy().contains(session))).unwrap_or(false), "no work was started");
     }
 
     /// specs/058 A11 AC-4, AC-5 (R4): from a moved private project's folder, and from a folder below a nested foreign marker, every

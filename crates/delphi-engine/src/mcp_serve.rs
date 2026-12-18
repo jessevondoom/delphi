@@ -1,4 +1,4 @@
-//! `delphi mcp` serves requests concurrently (`specs/104` §4, R3): one thread reads, each `tools/call`, `resources/read` and `prompts/get`
+//! `delphi mcp` serves requests concurrently (`specs/104` §4, R3): one thread reads, each `tools/call`, `resources/list`, `resources/read` and `prompts/get`
 //! runs on a worker (at most [`MAX_WORKERS`] at once), and every reply or notification is written whole, one line at a time, under one
 //! lock. `delphi bundle serve` keeps the sequential loop of `mcp_wire`.
 //!
@@ -31,11 +31,27 @@ pub trait Handler: Send + Sync + 'static {
     fn respond(&self, v: Value, job: &Job) -> Option<Value>;
     /// Stop the daemon job `id`: the host went away before it was given the id.
     fn abandon(&self, id: &str);
+    /// Called once, before the first line is read, with the one writer a server-initiated request goes out through.
+    fn attach(&self, _out: crate::mcp_roots::Outbound) {}
+    /// A line the client sent that is not a request: a response or a notification the handler wants (`specs/062` §3.3.2 R-5). Runs on the
+    /// reading thread, so it never blocks and never touches the filesystem. `true` means it was taken.
+    fn on_message(&self, _v: &Value) -> bool {
+        false
+    }
+    /// Work a request needs done before it takes a worker slot, on its own thread (`specs/062` §3.3.2 R-5: the wait for the host's
+    /// roots and the admission never hold one of the [`MAX_WORKERS`]). What it returns is handed to [`Handler::respond_prepared`].
+    fn prepare(&self, _v: &Value, _job: &Job) -> Option<Box<dyn std::any::Any + Send>> {
+        None
+    }
+    /// [`Handler::respond`] with what [`Handler::prepare`] returned.
+    fn respond_prepared(&self, v: Value, job: &Job, _prep: Option<Box<dyn std::any::Any + Send>>) -> Option<Value> {
+        self.respond(v, job)
+    }
 }
 
 /// The methods that run on a worker; everything else is answered on the reading thread, in order.
 fn on_worker(method: &str) -> bool {
-    matches!(method, "tools/call" | "resources/read" | "prompts/get")
+    matches!(method, "tools/call" | "resources/list" | "resources/read" | "prompts/get")
 }
 
 #[derive(Default)]
@@ -183,6 +199,17 @@ pub fn serve<H: Handler, R: BufRead, W: Write + Send + 'static>(handler: Arc<H>,
         let h = handler.clone();
         Arc::new(move |id: &str| h.abandon(id))
     };
+    {
+        let (out, broken) = (out.clone(), broken.clone());
+        handler.attach(Arc::new(move |v: &Value| {
+            let mut w = out.lock().unwrap();
+            let ok = write_line(&mut *w, v).is_ok();
+            if !ok {
+                broken.store(true, std::sync::atomic::Ordering::SeqCst);
+            }
+            ok
+        }));
+    }
     let write = |v: &Value| {
         let mut w = out.lock().unwrap();
         if write_line(&mut *w, v).is_err() {
@@ -211,6 +238,9 @@ pub fn serve<H: Handler, R: BufRead, W: Write + Send + 'static>(handler: Arc<H>,
             }
             continue;
         };
+        if handler.on_message(&v) {
+            continue;
+        }
         if let Some(id) = cancelled_id(&v) {
             let slot = flight.slots.lock().unwrap().get(&id).cloned();
             if let Some(slot) = slot {
@@ -239,10 +269,11 @@ pub fn serve<H: Handler, R: BufRead, W: Write + Send + 'static>(handler: Arc<H>,
         *flight.alive.lock().unwrap() += 1;
         let (h, out, gate, flight, abandon, broken) = (handler.clone(), out.clone(), gate.clone(), flight.clone(), abandon.clone(), broken.clone());
         std::thread::spawn(move || {
-            gate.enter(MAX_WORKERS);
             let job = Job { slot: Some(slot.clone()), abandon: Some(abandon), out: Some(out.clone()) };
+            let prep = if job.cancelled() { None } else { h.prepare(&v, &job) };
+            gate.enter(MAX_WORKERS);
             let skip = slot.lock().unwrap().cancelled;
-            let reply = if skip { None } else { h.respond(v, &job) };
+            let reply = if skip { None } else { h.respond_prepared(v, &job, prep) };
             gate.leave();
             {
                 // The reply and the end of the slot are one step: a cancel that comes after it finds nothing to stop.
@@ -292,7 +323,7 @@ pub fn serve<H: Handler, R: BufRead, W: Write + Send + 'static>(handler: Arc<H>,
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use serde_json::json;
     use std::sync::mpsc;
@@ -323,7 +354,7 @@ mod tests {
     }
 
     #[derive(Clone, Default)]
-    struct Sink(Arc<Mutex<Vec<u8>>>);
+    pub(crate) struct Sink(Arc<Mutex<Vec<u8>>>);
 
     impl Write for Sink {
         fn write(&mut self, b: &[u8]) -> std::io::Result<usize> {
@@ -337,7 +368,7 @@ mod tests {
 
     impl Sink {
         /// Every line written, each parsed on its own: a line that is not one whole JSON value fails the test.
-        fn lines(&self) -> Vec<Value> {
+        pub(crate) fn lines(&self) -> Vec<Value> {
             let text = String::from_utf8(self.0.lock().unwrap().clone()).unwrap();
             text.lines().map(|l| serde_json::from_str(l).unwrap_or_else(|e| panic!("not a whole line ({e}): {l}"))).collect()
         }
@@ -436,6 +467,11 @@ mod tests {
     }
 
     fn start(h: Arc<Fake>) -> (mpsc::Sender<Vec<u8>>, Sink, std::thread::JoinHandle<i32>) {
+        start_with(h)
+    }
+
+    /// A concurrent server on a channel for input and a buffer for output, for any handler.
+    pub(crate) fn start_with<H: Handler>(h: Arc<H>) -> (mpsc::Sender<Vec<u8>>, Sink, std::thread::JoinHandle<i32>) {
         let (tx, rx) = mpsc::channel();
         let sink = Sink::default();
         let out = sink.clone();
