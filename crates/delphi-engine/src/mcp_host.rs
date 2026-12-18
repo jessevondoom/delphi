@@ -1087,8 +1087,8 @@ const NO_PROJECT: [&str; 8] = ["list_roles", "list_skills", "get_skill", "delphi
 /// daemon checks the session instance and its recorded launch folder (Rule 2a, Rule 3a): they are served exactly as before roots, from
 /// the launch folder, and never wait for the roots.
 #[cfg(test)]
-const DAEMON_BACKED: [&str; 29] = [
-    "search_kb", "propose_note", "propose_kb_entry", "record_finding", "flag_wrong", "request_test_authorization", "record_session_summary",
+const DAEMON_BACKED: [&str; 30] = [
+    "search_kb", "propose_note", "propose_kb_entry", "propose_kb_page", "record_finding", "flag_wrong", "request_test_authorization", "record_session_summary",
     "handoff_put", "handoff_get", "recall_sessions", "request_help", "help_result", "council_frame", "council_open", "council_brief",
     "council_submit", "council_choose", "request_council", "council_status", "council_result", "request_research", "research_status",
     "research_result", "record_research", "capture_source", "research_feed", "ask_family", "request_review", "ask_result",
