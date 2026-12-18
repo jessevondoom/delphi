@@ -502,26 +502,42 @@ pub fn answer_refusal(card: &Card, d: Decision, at_terminal: bool, read_at: Inst
 
 /// Why a terminal's answer counts for nothing, or `None` (`specs/058` §24.14 E3-6 items 3 and 4): a detected multiplexer or relay
 /// gives no origin evidence, and the card is answered in the app.
-pub fn relay_refusal(env_names: &[String], parents: &[String]) -> Option<String> {
-    let probe = delphi_engine::approval_input::TtyProbe { own_tty: true, raw_key: false, after_card_and_guard: true, paste_marker: false, env_names: env_names.to_vec(), parent_names: parents.to_vec() };
+pub fn relay_refusal(env_names: &[String], parents: Option<&[String]>) -> Option<String> {
+    // an ancestry that could not be read in full is not evidence of a clean terminal: fail closed
+    let probe = delphi_engine::approval_input::TtyProbe {
+        own_tty: true,
+        raw_key: false,
+        after_card_and_guard: true,
+        paste_marker: false,
+        ancestry_known: parents.is_some(),
+        env_names: env_names.to_vec(),
+        parent_names: parents.unwrap_or_default().to_vec(),
+    };
     delphi_engine::approval_input::tty_evidence(&probe, true).err().map(|n| n.say())
 }
 
-/// The names of this process's parent processes, best effort (`ps`); empty where they cannot be read.
-fn parent_names() -> Vec<String> {
+/// The names of this process's parent processes (`ps`), or `None` when the walk failed, printed something unparseable, or ran
+/// out of depth before reaching the root: unknown ancestry is never read as a clean one.
+fn parent_names() -> Option<Vec<String>> {
     let mut out = Vec::new();
     let mut pid = std::os::unix::process::parent_id();
-    for _ in 0..8 {
+    for _ in 0..16 {
         if pid <= 1 {
-            break;
+            return Some(out);
         }
-        let Ok(o) = std::process::Command::new("ps").args(["-o", "ppid=,comm=", "-p", &pid.to_string()]).output() else { break };
+        let o = std::process::Command::new("ps").args(["-o", "ppid=,comm=", "-p", &pid.to_string()]).output().ok()?;
+        if !o.status.success() {
+            return None;
+        }
         let text = String::from_utf8_lossy(&o.stdout).trim().to_string();
-        let Some((pp, comm)) = text.split_once(char::is_whitespace) else { break };
+        let (pp, comm) = text.split_once(char::is_whitespace)?;
+        if comm.trim().is_empty() {
+            return None;
+        }
         out.push(comm.trim().to_string());
-        pid = pp.trim().parse().unwrap_or(0);
+        pid = pp.trim().parse().ok()?;
     }
-    out
+    None
 }
 
 /// The `approval.resolve` call for an answer: bound to the card's workspace, id and the blake3 of the payload it printed, so a card
@@ -2164,7 +2180,7 @@ impl Session {
                 }
                 // `specs/058` §24.14 E3-6 item 3: a terminal that cannot show where an answer came from (a multiplexer or a relay,
                 // OD-E3-1 (a)) has no evidence, so it approves nothing and points to the app.
-                if let Some(why) = relay_refusal(&std::env::vars().map(|(k, _)| k).collect::<Vec<_>>(), &parent_names()) {
+                if let Some(why) = relay_refusal(&std::env::vars().map(|(k, _)| k).collect::<Vec<_>>(), parent_names().as_deref()) {
                     self.shared.say(&format!("{why}\n"));
                     return true;
                 }
@@ -2752,11 +2768,13 @@ mod tests {
     #[test]
     fn a_multiplexer_terminal_approves_nothing_and_points_to_the_app() {
         let none: Vec<String> = vec![];
-        assert_eq!(relay_refusal(&["PATH".into()], &["zsh".into()]), None);
+        assert_eq!(relay_refusal(&["PATH".into()], Some(&["zsh".into()])), None);
         for env in ["TMUX", "STY"] {
-            assert!(relay_refusal(&[env.into()], &none).unwrap().contains("approve in the Delphi app"));
+            assert!(relay_refusal(&[env.into()], Some(&none)).unwrap().contains("approve in the Delphi app"));
         }
-        assert!(relay_refusal(&none, &["expect".into()]).is_some());
+        assert!(relay_refusal(&none, Some(&["expect".into()])).is_some());
+        // a failed, unparseable or depth-limited ancestry walk is `None`: refused, never read as clean
+        assert!(relay_refusal(&none, None).unwrap().contains("approve in the Delphi app"));
     }
 
     // ── `specs/146` §17.1 item 6 (146-A6 G4, row 71): spec 102's first-run history notice on a gated attach ─────────────────────

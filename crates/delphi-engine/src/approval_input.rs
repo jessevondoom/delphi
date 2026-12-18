@@ -102,7 +102,7 @@ impl SessionSecret {
 }
 
 /// What a connection presents, as the daemon read it.
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct Connection<'a> {
     pub kind: ClientKind,
     /// The peer's user id from the socket (peer credentials).
@@ -113,21 +113,42 @@ pub struct Connection<'a> {
     pub holds_answer: bool,
 }
 
-/// The daemon's side: its own user and the secrets it issued.
+/// The presented secret is never printed.
+impl std::fmt::Debug for Connection<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Connection").field("kind", &self.kind).field("peer_uid", &self.peer_uid).field("secret", &"..").field("holds_answer", &self.holds_answer).finish()
+    }
+}
+
+/// The daemon's side: its own user, the operator it serves and the secrets it issued.
 #[derive(Debug)]
 pub struct ClientAuth {
     daemon_uid: u32,
+    operator: String,
     app: Option<SessionSecret>,
     chat: Option<SessionSecret>,
 }
 
-/// A client that passed [`ClientAuth::authenticate`].
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Authenticated(pub ClientKind);
+/// Proof that a client passed [`ClientAuth::authenticate`]. Its fields are private and only `authenticate` builds one, so no
+/// caller can claim a kind or an operator; both come from the daemon's own state.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Authenticated {
+    kind: ClientKind,
+    operator: String,
+}
+
+impl Authenticated {
+    pub fn kind(&self) -> ClientKind {
+        self.kind
+    }
+    pub fn operator(&self) -> &str {
+        &self.operator
+    }
+}
 
 impl ClientAuth {
-    pub fn new(daemon_uid: u32, app: Option<SessionSecret>, chat: Option<SessionSecret>) -> Self {
-        Self { daemon_uid, app, chat }
+    pub fn new(daemon_uid: u32, operator: &str, app: Option<SessionSecret>, chat: Option<SessionSecret>) -> Self {
+        Self { daemon_uid, operator: operator.to_string(), app, chat }
     }
 
     /// Peer credentials, the secret of its kind and (for the app) the `answer` grant. Anything else is unsupported.
@@ -147,7 +168,7 @@ impl ClientAuth {
         if c.kind == ClientKind::App && !c.holds_answer {
             return Err(Refusal::UnsupportedClient);
         }
-        Ok(Authenticated(c.kind))
+        Ok(Authenticated { kind: c.kind, operator: self.operator.clone() })
     }
 }
 
@@ -239,6 +260,9 @@ pub struct TtyProbe {
     pub env_names: Vec<String>,
     /// Names of ancestor processes (a multiplexer, `script`, `expect`).
     pub parent_names: Vec<String>,
+    /// The whole ancestry was read, up to the init process. A failed, unparseable or depth-limited read leaves this `false`, and
+    /// the terminal then has no evidence (fail closed).
+    pub ancestry_known: bool,
 }
 
 const RELAY_ENV: [&str; 2] = ["TMUX", "STY"];
@@ -262,6 +286,10 @@ pub enum NoEvidence {
     Relayed,
     Pasted,
     TooSoon,
+    /// A bound key needs a verified raw-key event; a line read is not one.
+    NotRawKey,
+    /// The process ancestry could not be read in full.
+    UnknownAncestry,
 }
 
 /// Terminal evidence (`tty_key` for a bound key, `tty_line` for a typed line), or why there is none.
@@ -269,11 +297,17 @@ pub fn tty_evidence(p: &TtyProbe, line: bool) -> Result<Evidence, NoEvidence> {
     if !p.own_tty {
         return Err(NoEvidence::NotOwnTty);
     }
+    if !p.ancestry_known {
+        return Err(NoEvidence::UnknownAncestry);
+    }
     if p.relayed() {
         return Err(NoEvidence::Relayed);
     }
     if p.paste_marker {
         return Err(NoEvidence::Pasted);
+    }
+    if !line && !p.raw_key {
+        return Err(NoEvidence::NotRawKey);
     }
     if !p.after_card_and_guard {
         return Err(NoEvidence::TooSoon);
@@ -285,7 +319,9 @@ impl NoEvidence {
     /// What the terminal prints. A relayed terminal points to the app; the others say why the input did not count.
     pub fn say(self) -> String {
         match self {
-            NoEvidence::Relayed | NoEvidence::NotOwnTty => format!("this terminal cannot show where an answer came from: {APPROVE_IN_APP}"),
+            NoEvidence::Relayed | NoEvidence::NotOwnTty | NoEvidence::UnknownAncestry | NoEvidence::NotRawKey => {
+                format!("this terminal cannot show where an answer came from: {APPROVE_IN_APP}")
+            }
             NoEvidence::Pasted => "a pasted answer approves nothing; type it or use the card's button".into(),
             NoEvidence::TooSoon => "ignored: the card appeared a moment ago; answer again if you meant it".into(),
         }
@@ -303,9 +339,25 @@ pub enum Form {
     Words,
 }
 
-/// Whether the evidence admits the form (E3-6 item 4). `None` evidence admits neither.
-pub fn admit(form: Form, ev: Option<Evidence>) -> Result<(), Refusal> {
+impl OriginKind {
+    /// Evidence belongs to one client: the app reports `app_*`, `delphi chat` reports `tty_*`. Anything else under that client's
+    /// authentication is a claim it cannot make.
+    pub fn fits(self, client: ClientKind) -> bool {
+        match client {
+            ClientKind::App => matches!(self, OriginKind::AppButton | OriginKind::AppComposer),
+            ClientKind::Chat => matches!(self, OriginKind::TtyKey | OriginKind::TtyLine),
+            ClientKind::Unsupported => false,
+        }
+    }
+}
+
+/// Whether the evidence admits the form (E3-6 item 4) from this authenticated client. `None` evidence admits neither, and evidence
+/// of the other client's kind is refused.
+pub fn admit(form: Form, who: &Authenticated, ev: Option<Evidence>) -> Result<(), Refusal> {
     let Some(e) = ev else { return Err(Refusal::NoEvidence) };
+    if !e.kind.fits(who.kind) {
+        return Err(Refusal::WrongClient);
+    }
     let clean = !e.pasted && !e.inserted;
     let ok = match form {
         Form::BoundAction => clean && matches!(e.kind, OriginKind::AppButton | OriginKind::TtyKey),
@@ -340,6 +392,8 @@ pub enum Refusal {
     /// The plan hash at the launch differs from the one the token binds.
     PlanChanged,
     NoRandomness,
+    /// The evidence is of the other client's kind (`tty_*` under the app, `app_*` under `delphi chat`).
+    WrongClient,
 }
 
 impl Refusal {
@@ -359,6 +413,7 @@ impl Refusal {
             Refusal::Consumed => "that approval was already used",
             Refusal::PlanChanged => "the plan changed after it was approved; nothing starts",
             Refusal::NoRandomness => "no randomness for an approval token; nothing was approved",
+            Refusal::WrongClient => "this input's evidence does not belong to the client that sent it; approve in the Delphi app",
         }
     }
 }
@@ -375,18 +430,24 @@ pub struct PendingCard {
     pub workspace: String,
     pub mission: String,
     pub deadline: Instant,
+    /// A fresh daemon-issued nonce for this raising of the card. [`Ledger::raise`] sets it (whatever the caller put here) and hands
+    /// it to the client with the card; an answer must echo it, so an answer to an earlier raising of the same id and hashes is
+    /// stale.
+    pub instance: String,
 }
 
-/// What the client captured at input, from what it rendered (E3-6 item 2).
+/// What the client captured at input, from what it rendered (E3-6 item 2). The operator is not here: it comes from the
+/// authenticated client's daemon-side state.
 #[derive(Debug, Clone)]
 pub struct Submission {
     pub workspace: String,
     pub card_id: String,
     pub card_hash: String,
     pub plan_hash: String,
+    /// The card instance the client rendered ([`PendingCard::instance`]).
+    pub instance: String,
     /// The edited objective, and its hash as the client computed it. `None` when there was no edit.
     pub edit: Option<(String, String)>,
-    pub operator: String,
     pub form: Form,
     pub evidence: Option<Evidence>,
 }
@@ -395,11 +456,14 @@ pub struct Submission {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Token {
     pub operator: String,
+    pub client: ClientKind,
+    pub origin: OriginKind,
     pub workspace: String,
     pub mission: String,
     pub card_id: String,
     pub card_hash: String,
     pub plan_hash: String,
+    pub instance: String,
     pub edit_hash: Option<String>,
     pub nonce: String,
     pub deadline: Instant,
@@ -426,13 +490,18 @@ impl Ledger {
         Self::default()
     }
 
-    /// Raise a card. A card with the same workspace and mission already pending is **replaced**: an answer captured against the
-    /// earlier one is then stale and approves neither.
-    pub fn raise(&self, card: PendingCard) {
+    /// Raise a card and return its instance nonce. A card with the same workspace and mission already pending, or the same id, is
+    /// **replaced**: an answer captured against the earlier raising is then stale and approves neither, even when the id and the
+    /// hashes are the same. Live tokens of the replaced card are voided.
+    pub fn raise(&self, mut card: PendingCard) -> Result<String, Refusal> {
+        card.instance = random_hex(16).ok_or(Refusal::NoRandomness)?;
         let mut st = self.state.lock().unwrap();
-        st.pending.retain(|_, p| !(p.workspace == card.workspace && p.mission == card.mission));
-        st.live.retain(|_, t| !(t.workspace == card.workspace && t.mission == card.mission));
+        let same = |w: &str, m: &str, id: &str| (w == card.workspace && m == card.mission) || id == card.card_id;
+        st.pending.retain(|_, p| !same(&p.workspace, &p.mission, &p.card_id));
+        st.live.retain(|_, t| !same(&t.workspace, &t.mission, &t.card_id));
+        let instance = card.instance.clone();
         st.pending.insert(card.card_id.clone(), card);
+        Ok(instance)
     }
 
     /// Whether a card is still pending.
@@ -440,12 +509,16 @@ impl Ledger {
         self.state.lock().unwrap().pending.contains_key(card_id)
     }
 
-    /// Check every condition of E3-6 item 5, and issue the token.
-    pub fn answer(&self, who: Result<Authenticated, Refusal>, s: &Submission, now: Instant) -> Result<Token, Refusal> {
-        who?;
-        admit(s.form, s.evidence)?;
+    /// Check every condition of E3-6 item 5, and issue the token. `who` is the proof from [`ClientAuth::authenticate`]; the operator
+    /// and the client kind in the token come from it.
+    pub fn answer(&self, who: &Authenticated, s: &Submission, now: Instant) -> Result<Token, Refusal> {
+        admit(s.form, who, s.evidence)?;
+        let origin = s.evidence.expect("admit refused a missing evidence").kind;
         let mut st = self.state.lock().unwrap();
         let Some(card) = st.pending.get(&s.card_id).cloned() else { return Err(Refusal::Stale) };
+        if !ct_eq(&card.instance, &s.instance) {
+            return Err(Refusal::Stale);
+        }
         if card.workspace != s.workspace {
             return Err(Refusal::WrongWorkspace);
         }
@@ -467,12 +540,15 @@ impl Ledger {
         let nonce = random_hex(16).ok_or(Refusal::NoRandomness)?;
         st.pending.remove(&s.card_id);
         let token = Token {
-            operator: s.operator.clone(),
+            operator: who.operator.clone(),
+            client: who.kind,
+            origin,
             workspace: card.workspace,
             mission: card.mission,
             card_id: card.card_id,
             card_hash: card.card_hash,
             plan_hash: card.plan_hash,
+            instance: card.instance,
             edit_hash,
             nonce: nonce.clone(),
             deadline: card.deadline,
@@ -507,9 +583,15 @@ impl Ledger {
         Ok(t)
     }
 
-    /// The record of an answer, as it is logged: hashes and ids, never the edit's text or the secret.
+    /// The audit record of an answer: who (the daemon's operator), through which client kind, with which origin evidence, and the
+    /// ids and hashes. Never a secret and never the edit's text.
     pub fn record(t: &Token) -> Value {
-        json!({"card_id": t.card_id, "card_hash": t.card_hash, "plan_hash": t.plan_hash, "edit_hash": t.edit_hash, "workspace": t.workspace, "mission": t.mission, "nonce": t.nonce})
+        let client = match t.client {
+            ClientKind::App => "app",
+            ClientKind::Chat => "chat",
+            ClientKind::Unsupported => "unsupported",
+        };
+        json!({"operator": t.operator, "client": client, "origin": t.origin.as_str(), "card_id": t.card_id, "card_hash": t.card_hash, "plan_hash": t.plan_hash, "instance": t.instance, "edit_hash": t.edit_hash, "workspace": t.workspace, "mission": t.mission, "nonce": t.nonce})
     }
 }
 
@@ -528,7 +610,7 @@ pub enum LineOrigin {
 /// Classify a line.
 pub fn classify_line(who: &Result<Authenticated, Refusal>, ev: Option<Evidence>) -> LineOrigin {
     match (who, ev) {
-        (Ok(_), Some(e)) if !e.inserted && matches!(e.kind, OriginKind::AppComposer | OriginKind::TtyLine) => LineOrigin::Words { pasted: e.pasted },
+        (Ok(w), Some(e)) if e.kind.fits(w.kind) && !e.inserted && matches!(e.kind, OriginKind::AppComposer | OriginKind::TtyLine) => LineOrigin::Words { pasted: e.pasted },
         _ => LineOrigin::Unverified,
     }
 }
@@ -555,7 +637,7 @@ impl LineOrigin {
 /// restored context. It is separate from E4's trust-entry lineage. Missing provenance is `Unverified`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Derived {
-    pub origin: Option<LineOrigin>,
+    origin: Option<LineOrigin>,
 }
 
 impl Derived {
@@ -563,17 +645,25 @@ impl Derived {
     pub fn unknown() -> Self {
         Self { origin: None }
     }
-    pub fn of(origin: LineOrigin) -> Self {
-        Self { origin: Some(origin) }
+    /// A trusted root: a line from an authenticated client with evidence that fits it (§24.16 item 3). The only way to a verified
+    /// origin; there is no constructor from a bare [`LineOrigin`].
+    pub fn from_line(who: &Result<Authenticated, Refusal>, ev: Option<Evidence>) -> Self {
+        Self { origin: Some(classify_line(who, ev)) }
     }
-    /// Derive from every parent: unverified if any parent is unverified or unknown.
+    /// A line known to be unverified.
+    pub fn unverified() -> Self {
+        Self { origin: Some(LineOrigin::Unverified) }
+    }
+    /// Derive from every parent: unverified if any parent is unverified or unknown, and **unknown when there are no parents** (a
+    /// derivation with no recorded ancestry has no verified source).
     pub fn from_parents(parents: &[Derived]) -> Self {
-        let mut out = Derived::of(LineOrigin::Words { pasted: false });
-        for p in parents {
+        let Some((first, rest)) = parents.split_first() else { return Derived::unknown() };
+        let mut out = *first;
+        for p in rest {
             out = match (out.origin, p.origin) {
                 (None, _) | (_, None) => Derived::unknown(),
-                (Some(LineOrigin::Unverified), _) | (_, Some(LineOrigin::Unverified)) => Derived::of(LineOrigin::Unverified),
-                (Some(LineOrigin::Words { pasted: a }), Some(LineOrigin::Words { pasted: b })) => Derived::of(LineOrigin::Words { pasted: a || b }),
+                (Some(LineOrigin::Unverified), _) | (_, Some(LineOrigin::Unverified)) => Derived::unverified(),
+                (Some(LineOrigin::Words { pasted: a }), Some(LineOrigin::Words { pasted: b })) => Self { origin: Some(LineOrigin::Words { pasted: a || b }) },
             };
         }
         out
@@ -595,11 +685,15 @@ mod tests {
 
     fn auth() -> (ClientAuth, SessionSecret, SessionSecret) {
         let (a, c) = (SessionSecret::generate().unwrap(), SessionSecret::generate().unwrap());
-        (ClientAuth::new(UID, Some(a.clone()), Some(c.clone())), a, c)
+        (ClientAuth::new(UID, "op", Some(a.clone()), Some(c.clone())), a, c)
     }
 
-    fn app_ok(a: &ClientAuth, s: &SessionSecret) -> Result<Authenticated, Refusal> {
-        a.authenticate(&Connection { kind: ClientKind::App, peer_uid: UID, secret: s.reveal(), holds_answer: true })
+    fn app_ok(a: &ClientAuth, s: &SessionSecret) -> Authenticated {
+        a.authenticate(&Connection { kind: ClientKind::App, peer_uid: UID, secret: s.reveal(), holds_answer: true }).unwrap()
+    }
+
+    fn chat_ok(a: &ClientAuth, s: &SessionSecret) -> Authenticated {
+        a.authenticate(&Connection { kind: ClientKind::Chat, peer_uid: UID, secret: s.reveal(), holds_answer: false }).unwrap()
     }
 
     fn button() -> Option<Evidence> {
@@ -607,19 +701,25 @@ mod tests {
     }
 
     fn card(id: &str, plan: &str, now: Instant) -> PendingCard {
-        PendingCard { card_id: id.into(), card_hash: hash_text(&format!("card {id} {plan}")), plan_hash: plan.into(), workspace: "ws".into(), mission: "m1".into(), deadline: now + Duration::from_secs(60) }
+        PendingCard { card_id: id.into(), card_hash: hash_text(&format!("card {id} {plan}")), plan_hash: plan.into(), workspace: "ws".into(), mission: "m1".into(), deadline: now + Duration::from_secs(60), instance: String::new() }
+    }
+
+    /// Raise `c` and return it as the daemon holds it, with the instance it issued.
+    fn raised(l: &Ledger, c: &PendingCard) -> PendingCard {
+        PendingCard { instance: l.raise(c.clone()).unwrap(), ..c.clone() }
     }
 
     fn sub(c: &PendingCard, ev: Option<Evidence>, form: Form) -> Submission {
-        Submission { workspace: c.workspace.clone(), card_id: c.card_id.clone(), card_hash: c.card_hash.clone(), plan_hash: c.plan_hash.clone(), edit: None, operator: "op".into(), form, evidence: ev }
+        Submission { workspace: c.workspace.clone(), card_id: c.card_id.clone(), card_hash: c.card_hash.clone(), plan_hash: c.plan_hash.clone(), instance: c.instance.clone(), edit: None, form, evidence: ev }
     }
 
     #[test]
     fn only_the_app_with_answer_and_chat_authenticate() {
         let (a, app, chat) = auth();
-        assert_eq!(app_ok(&a, &app), Ok(Authenticated(ClientKind::App)));
+        assert_eq!(app_ok(&a, &app).kind(), ClientKind::App);
+        assert_eq!(app_ok(&a, &app).operator(), "op", "the operator is the daemon's");
         let ok = |kind, uid, secret: &str, ans| a.authenticate(&Connection { kind, peer_uid: uid, secret, holds_answer: ans });
-        assert_eq!(ok(ClientKind::Chat, UID, chat.reveal(), false), Ok(Authenticated(ClientKind::Chat)));
+        assert_eq!(ok(ClientKind::Chat, UID, chat.reveal(), false).unwrap().kind(), ClientKind::Chat);
         // a client without `answer`, or one that is neither, cannot answer
         assert_eq!(ok(ClientKind::App, UID, app.reveal(), false), Err(Refusal::UnsupportedClient));
         assert_eq!(ok(ClientKind::Unsupported, UID, app.reveal(), true), Err(Refusal::UnsupportedClient));
@@ -628,6 +728,9 @@ mod tests {
         assert_eq!(ok(ClientKind::App, UID, chat.reveal(), true), Err(Refusal::NotAuthenticated));
         assert_eq!(ok(ClientKind::Chat, UID, "", true), Err(Refusal::NotAuthenticated));
         assert!(!format!("{app:?}").contains(app.reveal()), "a secret is never printed");
+        // nor does the connection wrapper print the secret it carries, or the auth state that holds the secrets
+        let c = Connection { kind: ClientKind::App, peer_uid: UID, secret: app.reveal(), holds_answer: true };
+        assert!(!format!("{c:?}").contains(app.reveal()) && !format!("{a:?}").contains(app.reveal()) && !format!("{a:?}").contains(chat.reveal()));
     }
 
     #[test]
@@ -653,12 +756,22 @@ mod tests {
 
     #[test]
     fn terminal_evidence_is_positive_or_absent() {
-        let ok = TtyProbe { own_tty: true, raw_key: true, after_card_and_guard: true, ..Default::default() };
+        let ok = TtyProbe { own_tty: true, raw_key: true, after_card_and_guard: true, ancestry_known: true, ..Default::default() };
         assert_eq!(tty_evidence(&ok, false).unwrap().kind, OriginKind::TtyKey);
         assert_eq!(tty_evidence(&ok, true).unwrap().kind, OriginKind::TtyLine);
         assert_eq!(tty_evidence(&TtyProbe { own_tty: false, ..ok.clone() }, false), Err(NoEvidence::NotOwnTty));
         assert_eq!(tty_evidence(&TtyProbe { paste_marker: true, ..ok.clone() }, false), Err(NoEvidence::Pasted));
         assert_eq!(tty_evidence(&TtyProbe { after_card_and_guard: false, ..ok.clone() }, true), Err(NoEvidence::TooSoon));
+        // a bound key needs a verified raw-key event; a line read is not one, but is still a line
+        assert_eq!(tty_evidence(&TtyProbe { raw_key: false, ..ok.clone() }, false), Err(NoEvidence::NotRawKey));
+        assert_eq!(tty_evidence(&TtyProbe { raw_key: false, ..ok.clone() }, true).unwrap().kind, OriginKind::TtyLine);
+        // an ancestry that was not read in full is no evidence, whatever else is clean
+        for line in [false, true] {
+            let e = tty_evidence(&TtyProbe { ancestry_known: false, ..ok.clone() }, line);
+            assert_eq!(e, Err(NoEvidence::UnknownAncestry));
+        }
+        assert_eq!(tty_evidence(&TtyProbe { own_tty: true, raw_key: true, after_card_and_guard: true, ..Default::default() }, true), Err(NoEvidence::UnknownAncestry), "the default fails closed");
+        assert!(NoEvidence::UnknownAncestry.say().contains(APPROVE_IN_APP));
         for env in ["TMUX", "STY"] {
             let p = TtyProbe { env_names: vec![env.into()], ..ok.clone() };
             assert_eq!(tty_evidence(&p, false), Err(NoEvidence::Relayed));
@@ -672,48 +785,73 @@ mod tests {
 
     #[test]
     fn each_form_takes_its_own_evidence() {
+        let (a, app, chat) = auth();
+        let (app, chat) = (app_ok(&a, &app), chat_ok(&a, &chat));
         let e = |kind, pasted, inserted| Some(Evidence { kind, pasted, inserted });
         use OriginKind::*;
-        assert_eq!(admit(Form::BoundAction, e(AppButton, false, false)), Ok(()));
-        assert_eq!(admit(Form::BoundAction, e(TtyKey, false, false)), Ok(()));
-        assert_eq!(admit(Form::BoundAction, e(TtyLine, false, false)), Err(Refusal::WrongForm));
-        assert_eq!(admit(Form::BoundAction, e(TtyKey, true, false)), Err(Refusal::PastedOrInserted), "a pasted key approves nothing");
-        assert_eq!(admit(Form::Words, e(AppComposer, false, false)), Ok(()));
-        assert_eq!(admit(Form::Words, e(TtyLine, false, false)), Ok(()));
-        assert_eq!(admit(Form::Words, e(AppComposer, true, false)), Err(Refusal::PastedOrInserted));
-        assert_eq!(admit(Form::Words, e(AppComposer, false, true)), Err(Refusal::PastedOrInserted));
-        assert_eq!(admit(Form::Words, e(AppButton, false, false)), Err(Refusal::WrongForm));
-        assert_eq!(admit(Form::Words, None), Err(Refusal::NoEvidence));
-        assert_eq!(admit(Form::BoundAction, None), Err(Refusal::NoEvidence), "a multiplexer has no evidence: neither form approves");
+        assert_eq!(admit(Form::BoundAction, &app, e(AppButton, false, false)), Ok(()));
+        assert_eq!(admit(Form::BoundAction, &chat, e(TtyKey, false, false)), Ok(()));
+        assert_eq!(admit(Form::BoundAction, &chat, e(TtyLine, false, false)), Err(Refusal::WrongForm));
+        assert_eq!(admit(Form::BoundAction, &chat, e(TtyKey, true, false)), Err(Refusal::PastedOrInserted), "a pasted key approves nothing");
+        assert_eq!(admit(Form::Words, &app, e(AppComposer, false, false)), Ok(()));
+        assert_eq!(admit(Form::Words, &chat, e(TtyLine, false, false)), Ok(()));
+        assert_eq!(admit(Form::Words, &app, e(AppComposer, true, false)), Err(Refusal::PastedOrInserted));
+        assert_eq!(admit(Form::Words, &app, e(AppComposer, false, true)), Err(Refusal::PastedOrInserted));
+        assert_eq!(admit(Form::Words, &app, e(AppButton, false, false)), Err(Refusal::WrongForm));
+        assert_eq!(admit(Form::Words, &app, None), Err(Refusal::NoEvidence));
+        assert_eq!(admit(Form::BoundAction, &chat, None), Err(Refusal::NoEvidence), "a multiplexer has no evidence: neither form approves");
+        // evidence belongs to the client that sent it
+        assert_eq!(admit(Form::Words, &app, e(TtyLine, false, false)), Err(Refusal::WrongClient), "tty evidence under app auth");
+        assert_eq!(admit(Form::BoundAction, &app, e(TtyKey, false, false)), Err(Refusal::WrongClient));
+        assert_eq!(admit(Form::BoundAction, &chat, e(AppButton, false, false)), Err(Refusal::WrongClient), "app evidence under chat auth");
+        assert_eq!(admit(Form::Words, &chat, e(AppComposer, false, false)), Err(Refusal::WrongClient));
     }
 
     #[test]
     fn a_bound_answer_gives_one_token_consumed_once() {
         let (a, app, _) = auth();
         let (l, now) = (Ledger::new(), Instant::now());
-        let c = card("c1", "plan-a", now);
-        l.raise(c.clone());
-        let t = l.answer(app_ok(&a, &app), &sub(&c, button(), Form::BoundAction), now).unwrap();
+        let c = raised(&l, &card("c1", "plan-a", now));
+        let t = l.answer(&app_ok(&a, &app), &sub(&c, button(), Form::BoundAction), now).unwrap();
         assert_eq!((t.plan_hash.as_str(), t.workspace.as_str(), t.mission.as_str()), ("plan-a", "ws", "m1"));
         assert!(!l.is_pending("c1"));
-        assert_eq!(l.answer(app_ok(&a, &app), &sub(&c, button(), Form::BoundAction), now), Err(Refusal::Stale), "a second answer finds no card");
+        assert_eq!(l.answer(&app_ok(&a, &app), &sub(&c, button(), Form::BoundAction), now), Err(Refusal::Stale), "a second answer finds no card");
         assert!(l.consume(&t, "plan-a", now).is_ok());
         assert_eq!(l.consume(&t, "plan-a", now), Err(Refusal::Consumed), "replayed");
+    }
+
+    #[test]
+    fn a_reissued_card_refuses_an_answer_to_the_earlier_raising() {
+        let (a, app, _) = auth();
+        let (l, now) = (Ledger::new(), Instant::now());
+        let first = raised(&l, &card("c", "plan-a", now));
+        // the same id, hashes and plan, raised again with a later deadline
+        let mut again = card("c", "plan-a", now);
+        again.deadline = now + Duration::from_secs(600);
+        let second = raised(&l, &again);
+        assert_ne!(first.instance, second.instance, "each raising has its own instance");
+        assert_eq!(l.answer(&app_ok(&a, &app), &sub(&first, button(), Form::BoundAction), now), Err(Refusal::Stale), "the old answer is refused");
+        assert!(l.is_pending("c"), "the new card is still asked");
+        let t = l.answer(&app_ok(&a, &app), &sub(&second, button(), Form::BoundAction), now).unwrap();
+        // a token of the replaced raising cannot be spent either
+        let third = raised(&l, &card("c", "plan-a", now));
+        assert_ne!(third.instance, t.instance);
+        assert_eq!(l.consume(&t, "plan-a", now), Err(Refusal::Consumed), "the earlier token was voided by the reissue");
     }
 
     #[test]
     fn a_stale_answer_approves_neither_card() {
         let (a, app, _) = auth();
         let (l, now) = (Ledger::new(), Instant::now());
-        let (x, y) = (card("x", "plan-x", now), card("y", "plan-y", now));
-        l.raise(x.clone());
-        l.raise(y.clone());
-        assert_eq!(l.answer(app_ok(&a, &app), &sub(&x, button(), Form::BoundAction), now), Err(Refusal::Stale));
+        let (x, y) = (raised(&l, &card("x", "plan-x", now)), raised(&l, &card("y", "plan-y", now)));
+        assert_eq!(l.answer(&app_ok(&a, &app), &sub(&x, button(), Form::BoundAction), now), Err(Refusal::Stale));
         assert!(l.is_pending("y"), "card Y is still asked");
         // a yes captured against X cannot be carried onto Y
         let mut cross = sub(&x, button(), Form::BoundAction);
         cross.card_id = "y".into();
-        assert_eq!(l.answer(app_ok(&a, &app), &cross, now), Err(Refusal::HashMismatch));
+        assert_eq!(l.answer(&app_ok(&a, &app), &cross, now), Err(Refusal::Stale), "X's instance is not Y's");
+        cross.instance = y.instance.clone();
+        assert_eq!(l.answer(&app_ok(&a, &app), &cross, now), Err(Refusal::HashMismatch));
         assert!(l.is_pending("y"));
     }
 
@@ -721,22 +859,21 @@ mod tests {
     fn plan_edit_workspace_deadline_and_client_are_each_checked() {
         let (a, app, _) = auth();
         let (l, now) = (Ledger::new(), Instant::now());
-        let c = card("c", "plan-a", now);
-        l.raise(c.clone());
+        let c = raised(&l, &card("c", "plan-a", now));
         let mut s = sub(&c, button(), Form::BoundAction);
         s.plan_hash = "plan-b".into();
-        assert_eq!(l.answer(app_ok(&a, &app), &s, now), Err(Refusal::PlanMismatch));
+        assert_eq!(l.answer(&app_ok(&a, &app), &s, now), Err(Refusal::PlanMismatch));
         let mut s = sub(&c, button(), Form::BoundAction);
         s.edit = Some(("edited objective".into(), hash_text("another text")));
-        assert_eq!(l.answer(app_ok(&a, &app), &s, now), Err(Refusal::EditMismatch));
+        assert_eq!(l.answer(&app_ok(&a, &app), &s, now), Err(Refusal::EditMismatch));
         let mut s = sub(&c, button(), Form::BoundAction);
         s.workspace = "other".into();
-        assert_eq!(l.answer(app_ok(&a, &app), &s, now), Err(Refusal::WrongWorkspace));
+        assert_eq!(l.answer(&app_ok(&a, &app), &s, now), Err(Refusal::WrongWorkspace));
         let s = sub(&c, button(), Form::BoundAction);
-        let (nobody, _) = (a.authenticate(&Connection { kind: ClientKind::Unsupported, peer_uid: UID, secret: "", holds_answer: true }), ());
-        assert_eq!(l.answer(nobody, &s, now), Err(Refusal::UnsupportedClient));
+        let nobody = a.authenticate(&Connection { kind: ClientKind::Unsupported, peer_uid: UID, secret: "", holds_answer: true });
+        assert_eq!(nobody, Err(Refusal::UnsupportedClient), "an unsupported client gets no proof to answer with");
         assert!(l.is_pending("c"), "a refused answer leaves the card pending for a supported client");
-        assert_eq!(l.answer(app_ok(&a, &app), &s, now + Duration::from_secs(61)), Err(Refusal::Expired));
+        assert_eq!(l.answer(&app_ok(&a, &app), &s, now + Duration::from_secs(61)), Err(Refusal::Expired));
         assert!(!l.is_pending("c"));
     }
 
@@ -744,22 +881,24 @@ mod tests {
     fn an_edit_travels_with_the_answer_that_commits() {
         let (a, app, _) = auth();
         let (l, now) = (Ledger::new(), Instant::now());
-        let c = card("c", "p", now);
-        l.raise(c.clone());
+        let c = raised(&l, &card("c", "p", now));
         let mut s = sub(&c, button(), Form::BoundAction);
         s.edit = Some(("my objective".into(), hash_text("my objective")));
-        let t = l.answer(app_ok(&a, &app), &s, now).unwrap();
+        let t = l.answer(&app_ok(&a, &app), &s, now).unwrap();
         assert_eq!((t.edit.as_deref(), t.edit_hash.as_deref()), (Some("my objective"), Some(hash_text("my objective").as_str())));
-        assert!(!Ledger::record(&t).to_string().contains("my objective"), "the log carries hashes, not the text");
+        let rec = Ledger::record(&t).to_string();
+        assert!(!rec.contains("my objective"), "the log carries hashes, not the text");
+        assert!(!rec.contains(app.reveal()), "and no secret");
+        // the audit names the daemon's operator, the client kind and the origin
+        assert_eq!((t.operator.as_str(), Ledger::record(&t)["client"].as_str(), Ledger::record(&t)["origin"].as_str()), ("op", Some("app"), Some("app_button")));
     }
 
     #[test]
     fn a_plan_changed_between_approval_and_launch_starts_nothing() {
         let (a, app, _) = auth();
         let (l, now) = (Ledger::new(), Instant::now());
-        let c = card("c", "plan-a", now);
-        l.raise(c.clone());
-        let t = l.answer(app_ok(&a, &app), &sub(&c, button(), Form::BoundAction), now).unwrap();
+        let c = raised(&l, &card("c", "plan-a", now));
+        let t = l.answer(&app_ok(&a, &app), &sub(&c, button(), Form::BoundAction), now).unwrap();
         assert_eq!(l.consume(&t, "plan-z", now), Err(Refusal::PlanChanged));
         assert_eq!(l.consume(&t, "plan-a", now), Err(Refusal::Consumed), "the void approval cannot be retried");
         // a forged token with a nonce that was never issued
@@ -770,23 +909,25 @@ mod tests {
 
     #[test]
     fn a_pasted_relayed_or_unsupported_yes_approves_nothing() {
-        let (a, app, _) = auth();
+        let (a, app, chat) = auth();
         let (l, now) = (Ledger::new(), Instant::now());
-        let c = card("c", "p", now);
-        l.raise(c.clone());
+        let c = raised(&l, &card("c", "p", now));
         let pasted = Some(Evidence { kind: OriginKind::TtyLine, pasted: true, inserted: false });
-        assert_eq!(l.answer(app_ok(&a, &app), &sub(&c, pasted, Form::Words), now), Err(Refusal::PastedOrInserted));
-        assert_eq!(l.answer(app_ok(&a, &app), &sub(&c, None, Form::Words), now), Err(Refusal::NoEvidence));
+        assert_eq!(l.answer(&chat_ok(&a, &chat), &sub(&c, pasted, Form::Words), now), Err(Refusal::PastedOrInserted));
+        assert_eq!(l.answer(&app_ok(&a, &app), &sub(&c, None, Form::Words), now), Err(Refusal::NoEvidence));
+        // a tty line under the app's authentication is not the app's to claim
+        let tty = Some(Evidence { kind: OriginKind::TtyLine, pasted: false, inserted: false });
+        assert_eq!(l.answer(&app_ok(&a, &app), &sub(&c, tty, Form::Words), now), Err(Refusal::WrongClient));
         let host = a.authenticate(&Connection { kind: ClientKind::Unsupported, peer_uid: UID, secret: app.reveal(), holds_answer: true });
-        assert_eq!(l.answer(host, &sub(&c, button(), Form::BoundAction), now), Err(Refusal::UnsupportedClient));
+        assert_eq!(host, Err(Refusal::UnsupportedClient));
         assert!(l.is_pending("c"));
-        assert!(l.answer(app_ok(&a, &app), &sub(&c, button(), Form::BoundAction), now).is_ok(), "the button still works");
+        assert!(l.answer(&app_ok(&a, &app), &sub(&c, button(), Form::BoundAction), now).is_ok(), "the button still works");
     }
 
     #[test]
     fn only_authenticated_composer_or_tty_lines_are_the_operators_words() {
-        let (a, app, _) = auth();
-        let who = app_ok(&a, &app);
+        let (a, app, chat) = auth();
+        let who = Ok(app_ok(&a, &app));
         let ev = |kind, pasted, inserted| Some(Evidence { kind, pasted, inserted });
         use OriginKind::*;
         let typed = classify_line(&who, ev(AppComposer, false, false));
@@ -797,16 +938,21 @@ mod tests {
         assert_eq!(classify_line(&who, None), LineOrigin::Unverified, "a terminal under tmux has no evidence");
         assert_eq!(classify_line(&Err(Refusal::UnsupportedClient), ev(AppComposer, false, false)), LineOrigin::Unverified, "a relayed line");
         assert_eq!(classify_line(&who, ev(AppButton, false, false)), LineOrigin::Unverified);
-        assert_eq!(classify_line(&who, ev(TtyLine, false, false)).label(), "operator");
+        // evidence of the other client's kind does not make words
+        assert_eq!(classify_line(&who, ev(TtyLine, false, false)), LineOrigin::Unverified, "tty_line under app auth");
+        assert_eq!(classify_line(&Ok(chat_ok(&a, &chat)), ev(AppComposer, false, false)), LineOrigin::Unverified, "app_composer under chat auth");
+        assert_eq!(classify_line(&Ok(chat_ok(&a, &chat)), ev(TtyLine, false, false)).label(), "operator");
         assert_eq!(LineOrigin::Unverified.label(), "unverified");
         assert!(!LineOrigin::Unverified.reaches_trusted_planner() && !LineOrigin::Unverified.may_authorize());
     }
 
     #[test]
     fn unverified_origin_survives_every_derivation() {
-        let words = Derived::of(LineOrigin::Words { pasted: false });
-        let unverified = Derived::of(LineOrigin::Unverified);
-        assert!(!words.is_unverified());
+        let (a, app, _) = auth();
+        let line = Some(Evidence { kind: OriginKind::AppComposer, pasted: false, inserted: false });
+        let words = Derived::from_line(&Ok(app_ok(&a, &app)), line);
+        let unverified = Derived::from_line(&Err(Refusal::UnsupportedClient), line);
+        assert!(!words.is_unverified() && unverified.is_unverified());
         // plan -> child -> result -> summary: one unverified ancestor taints the lot
         let plan = Derived::from_parents(&[words, unverified]);
         let result = Derived::from_parents(&[plan, words]);
@@ -817,6 +963,7 @@ mod tests {
         assert!(Derived::unknown().is_unverified());
         assert!(Derived::from_parents(&[words, Derived::unknown()]).is_unverified());
         assert!(!Derived::from_parents(&[words, words]).is_unverified());
-        assert!(!Derived::from_parents(&[]).is_unverified(), "no parents: the operator's own plan");
+        assert!(Derived::from_parents(&[]).is_unverified(), "no ancestry is unverified, never the operator's words");
+        assert_eq!(Derived::from_parents(&[]).label(), "unverified");
     }
 }
