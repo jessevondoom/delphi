@@ -4,7 +4,7 @@ title: "135: The forge, first cut: slice claims, a finisher, and a cross-family 
 author: architect
 timestamp: 2026-11-20T00:00:00Z
 status: approved   # by the operator, 2026-11-20, IN ADVANCE, in a host session ("build F0 to F2 then we can try F4?"), said of a plan shown to them in that session (F0 slice claims, F1 a deterministic finisher, F2 a cross-family reviewer that can run the tests, F3 deferred, F4 a replay experiment). This text was written afterwards by an architect agent from that plan and the code; the operator has not read it line by line. No Council has read it. Open decisions (section 11) take their recommendations unless the operator says otherwise. F4 spends the operator's tokens and runs only on the operator's yes for it.
-approved_by: operator (2026-11-20, in advance, on the plan)
+approved_by: operator (2026-11-20, in advance, on the plan; 135-A8 approved 2026-12-18, PR #1301, at 381d5fb4b7aa, "approve […] 135-A8 (#1301) […]")
 governed_by: "GOVERNANCE.md"
 review_rubric: "REVIEW.md"
 source_type: internal_generated
@@ -15,7 +15,7 @@ tags: [spec, forge, build, claims, finisher, review, cross-family, sandbox, host
 
 # Spec 135: The forge, first cut: slice claims, a finisher, and a cross-family review that runs the tests
 
-> **Amendment 135-A8 (draft, 2026-12-18, §21):** every `ask_family` seat gets read tools by default, unless turned off per call or per workspace (the operator's decisions, with consent to send tracked files to the provider), equally on Claude and, each after its probe, agy and Copilot; other seats read only when the call asks; seats fail over within their family.
+> **Amendment 135-A8 (approved 2026-12-18 by the operator, §21):** every `ask_family` seat gets read tools by default, unless turned off per call or per workspace (the operator's decisions, with consent to send tracked files to the provider), equally on Claude and, each after its probe, agy and Copilot; other seats read only when the call asks; seats fail over within their family.
 
 > **Status: approved by the operator in advance, on the plan, 2026-11-20** (see the frontmatter). Built in slices F0, F1 and F2 (section 9).
 > **Amendment 135-A1 (section 15):** Approved by the operator on 2026-12-03 (in one message with the bounded-help amendment to spec 062: "… are approved as recommended"). Every open decision of 15.12 takes its recommendation. Its slices may now be claimed and built, once this text is on `main`.
@@ -1113,9 +1113,9 @@ Total about **8 to 12 hours**. D1, T1 and R1 may be one same-spec pull request u
 - **OQ-A6-5. A standing instruction's default end.** Recommend the end of the session that received it, when the operator named none. Alternative: 24 hours.
 - **OQ-A6-6. Approve as written?** Recommend yes, with the answers above.
 
-## 21. Amendment 135-A8 (draft, 2026-12-18): red-team seats with read tools, equally on agy, Copilot and Claude
+## 21. Amendment 135-A8 (approved 2026-12-18): red-team seats with read tools, equally on agy, Copilot and Claude
 
-**Status: draft.** Not in force until the operator approves it; it needs a cross-family red-team read first. If the draft of PR #1295 (which holds the tag 135-A7) merges first and takes §21, this section is renumbered.
+**Status: approved.** `approved_by: operator (2026-12-18, PR #1301, at 381d5fb4b7aa)  # on the operator's words, "approve […] 135-A8 (#1301) […]"`, recorded by the orchestrator session that holds the operator's turn. Cross-family red-team reads (OpenAI family, via Copilot): t_0007, t_0020, t_0024 (the third read was of revision 3; revision 4 answered it, and OD-A8-3, the operator's own decision, was added after it); each was answered in a revision of this text. The quote elides the other amendments the operator approved in the same words (the full words are in the approval commit). If the draft of PR #1295 (which holds the tag 135-A7) merges first and takes §21, this section is renumbered.
 
 **Revision 2 (2026-12-18)** answers red-team read t_0007: the seat reads a commit-bound copy without secrets, base-branch rubric files in diff mode, per-carrier confinement and MCP checks as the code does them, the served family checked, and failover within the seat's budget.
 
