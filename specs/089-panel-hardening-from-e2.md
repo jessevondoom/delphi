@@ -440,4 +440,8 @@ This amendment should merge before read tools are given to `ask_family` seats.
 
 **Hours:** 7-10.
 
+| Slice | Work | Hours |
+| :-- | :-- | :-- |
+| A1-S1 | The whole amendment, ACs 089-A1-1 to -8 | 7-10 |
+
 **Not verified.** That `harness_decide` resolves the path of every write it allows on every carrier (rule 2 requires it; where it does not, the write is not exempt). What the fixture of `an_agy_run_that_touches_a_project_checkout_is_discarded` allows (AC 089-A1-6). Whether every carrier reports each executed call with an id, or with its tool name and exact arguments, so it can be matched to an allow decision; a carrier that gives neither keeps the guard (rule 2). Whether the checkout guard (`harness_run.rs:1823-1856`) runs today for carriers other than agy: its message says "the agy run", and how `projects_before` is set was not read.
