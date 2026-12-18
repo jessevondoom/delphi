@@ -1903,6 +1903,8 @@ The operator's settings inventory of 2026-12-15 (a review note, not in the repos
 
 **The orchestrator's decisions on the builder's two open points (2026-12-18)**, applied as text: a `decided` receipt whose files no longer match is an operator-only state with the same keep-and-discard remedy (20.17.2 item 6); and every apply persists its binding record, or an `unbound` marker, before it publishes its journal, so the prune floor is read from disk (20.17.4 item 1, 20.17.3 item 2). These are the orchestrator's decisions on the text, not an approval.
 
+**The orchestrator's decisions on OD-A9-15 and the binding's storage (2026-12-18)**, applied as text: the binding record carries each target's expected digests, and recovery reconciles an `open` record left with no journal and no receipt from the files (20.17.4 item 5); the records live in `local/ratify.bindings.json` (20.17.4 item 1). OD-A9-15 is decided, not open. These are decisions on the text, not an approval.
+
 **Governs:** slice A9-W0 (PR #1297, its round 2 and the round that builds the `forward` intent). A9-W0 does not merge until this erratum is approved and AC-52 to AC-57 pass. A9-PB0, A9-RW0 and A9-LW1 inherit it through their dependency on A9-W0.
 
 **Amends:** §20.5 ("What an app write to `config.toml` does", the indeterminate state, the retry, start-up recovery, `RatifyJournal`), AC-45, and the A9-W0 row of §20.10.
@@ -1988,10 +1990,12 @@ The operator's settings inventory of 2026-12-15 (a review note, not in the repos
    - A journal with a durable `forward` intent that does not match "after" is an operator-only state, and it blocks startup (20.17.5 item 3).
    - `RatifyJournal` may offer a digest-bound keep-and-discard for it, even when every target is "before" or "after". It never offers a restore, and it never reports `applied`.
    - The operator's choice is recorded as `kept`, without changing the `forward` intent. The settlement then follows the keep path (§20.5 and item 4), clears the fence and allows the next start.
-6. **A `decided` receipt whose files no longer match.**
-   - When recovery cannot make a `decided` receipt `final` because the files no longer match its `files` (20.17.3 item 2), that is an operator-only state, and it blocks startup (20.17.5 item 3), like a `forward` mismatch.
-   - `RatifyJournal` offers the same digest-bound keep-and-discard, keyed by the receipt's `journal_id`. A changed digest refuses the choice.
-   - The operator's choice makes the receipt `final` with outcome `kept`, closes the bound request as `failed` (20.17.4 item 3), and leaves the files as they are.
+6. **A `decided` receipt, or an `open` binding record, whose files no longer match.**
+   - Two states are operator-only, and each blocks startup (20.17.5 item 3), like a `forward` mismatch:
+     - recovery cannot make a `decided` receipt `final` because the files no longer match its `files` (20.17.3 item 2);
+     - an `open` binding record with no journal and no receipt whose files match neither its "after" nor its "before" digests (20.17.4 item 5).
+   - `RatifyJournal` offers the same digest-bound keep-and-discard, keyed by the receipt's or the binding record's `journal_id`. A changed digest refuses the choice.
+   - The operator's choice makes the receipt `final` with outcome `kept` (writing that `final` receipt, in the binding's case), closes the bound request as `failed` (20.17.4 item 3), and leaves the files as they are.
    - It never restores a file, and it never reports `applied`.
 
 #### 20.17.3 One terminal outcome per journal
@@ -2024,15 +2028,15 @@ The operator's settings inventory of 2026-12-15 (a review note, not in the repos
    - The daemon appends an event only when the workspace's event log, across every mission, holds no terminal event with that `journal_id`. Deduplication is by `journal_id` across the workspace, never by the current mission.
    - The daemon removes an outbox entry only once its event is in the log, under the writer locks.
    - A second, different outcome offered for a `journal_id` already stored or logged is dropped. It also raises a doctor problem ("two outcomes for one app change"). The first one stands.
-5. **Accepted residual.** An ordinary commit (item 2) killed after its cleanup is durable and before its `final` receipt is stored loses that one event's notice. The files are settled, and no journal, receipt or fence remains (OD-A9-13 (c)). Every other settlement resumes delivery from its receipt (item 4). The exception waives the notice only, never audit closure.
-   - Its binding record (20.17.4 item 1) stays open, with no journal and no receipt for its `journal_id`. Its request stays `running`, and a doctor problem names it. How that request closes is OD-A9-15.
+5. **Accepted residual.** A commit with an `unbound` marker (20.17.4 item 1), killed after its cleanup is durable and before its `final` receipt is stored, loses that one event's notice. The files are settled, and no journal, receipt or fence remains (OD-A9-13 (c)). No request belongs to such a commit. The exception waives the notice only, never audit closure.
+   - An ordinary commit made for an `app.request` loses nothing in that window. Its binding record stays `open` with no journal and no receipt, and recovery reconciles it from the files (20.17.4 item 5, OD-A9-15). Every other settlement resumes delivery from its receipt (item 4).
 
 #### 20.17.4 The audit state of an indeterminate apply
 
 1. **The record.** An `app.request` whose apply replied `ratify_indeterminate` is recorded `running`, with the daemon's message. It is never recorded `done`.
-   - **Binding first.** Every apply persists its binding record under the writer locks **before** it publishes the journal: `{journal_id, request_id, state: open}` for an apply made for an `app.request`, or `{journal_id, state: unbound}` for a commit with no request. A binding can therefore never arrive after its journal.
+   - **Binding first.** Every apply persists its binding record under the writer locks **before** it publishes the journal: `{journal_id, request_id, state: open, files}` for an apply made for an `app.request`, or `{journal_id, state: unbound}` for a commit with no request. `files` names each target with its expected "before" and "after" digests. A binding can therefore never arrive after its journal.
    - A journal published without a prior binding record for its `journal_id` is refused: the publication fails and nothing is written.
-   - The binding record is stored durably through the same filesystem seam as the receipts, never served, and becomes `closed` when its request closes (item 3).
+   - The binding records live in `local/ratify.bindings.json`: mode 0600, daemon-only, never served, written under the writer locks through the same filesystem seam as the receipts (temporary file, fsync, rename, fsync `local/`). A record becomes `closed` when its request closes (items 3 and 5).
 2. **The reply carries the id.** The `ratify_indeterminate` reply also carries `journal_id`, in addition to the projected key paths of §20.5. That id is random and holds no value of the change.
 3. **Closing the row.** The binding and the `final` receipt (20.17.3 item 2) are reconciled by `journal_id` at each receipt store and after a restart, independent of the current mission. The binding is always on disk before its journal (item 1), so a receipt never precedes it. When both exist, the request moves to one of two states:
    - `done`, when the outcome is `applied`;
@@ -2040,6 +2044,11 @@ The operator's settings inventory of 2026-12-15 (a review note, not in the repos
 
    A `decided` receipt never closes the row. A lost notice (20.17.3 item 5) does not stop it from closing: closure needs the `final` receipt, not the event.
 4. **What the app shows.** "Not settled yet: …", with the message, while the request is `running`. "Applied" only for an explicit `applied`.
+5. **An `open` binding with no journal and no receipt** (OD-A9-15). On recovery, under the writer locks, such a record is reconciled from its `files`:
+   - **The files match "after":** write a `final` receipt with outcome `applied`, close the request as `done`, and emit `ratify.resolved {applied}`, deduplicated by `journal_id` (20.17.3 item 4).
+   - **The files match "before":** write a `final` receipt with outcome `not_applied`, close the request as `failed`, and emit `ratify.resolved {not_applied}`, deduplicated the same way.
+   - **Anything else:** an operator-only state, settled through the keep-and-discard of 20.17.2 item 6. It blocks the start.
+   - No request is left `running` by a lost receipt.
 
 #### 20.17.5 Only a committed snapshot is loaded
 
@@ -2073,7 +2082,8 @@ The operator's settings inventory of 2026-12-15 (a review note, not in the repos
      - a target that is "other";
      - an unreadable journal;
      - a `forward` mismatch (20.17.2 item 5);
-     - a `decided` receipt whose files no longer match (20.17.2 item 6).
+     - a `decided` receipt whose files no longer match (20.17.2 item 6);
+     - an `open` binding record with no journal and no receipt whose files match neither side (20.17.4 item 5).
 4. **One snapshot, from reading to use.**
    - Recovery, the check that the files are eligible, and the capture of the exact snapshot happen under **one** writer-lock acquisition.
    - Policy consumers use that captured snapshot. They never reopen the files.
@@ -2134,13 +2144,18 @@ The fault cases below run through the recording shim (`durable::Fs`), as AC-45's
     - **A failed store is not a store.** With the receipt's or the outbox's store failing, the failure is reported and the store retried; the journal is not unlinked before the `decided` store succeeds, and no event is queued before the outbox's. A receipt visible after a failed fsync is stored again before it is relied on.
     - **An outbox store failure, then a restart.** The restart writes the outbox entry from the `final` receipt and appends exactly one event.
     - **Across missions.** A restart whose default mission differs from the journal's appends no second event when the log already holds one for that `journal_id`.
-    - **The approved loss window.** An ordinary commit killed after its durable cleanup and before its `final` receipt: no event is appended, the files are "after", no journal or fence remains, its binding record stays open, and a doctor problem names its request.
+    - **The open binding, reconciled.** An ordinary commit made for an `app.request`, killed after its durable cleanup and before its `final` receipt, leaves its binding record `open` with no journal and no receipt. On restart, three cases:
+      - the files match "after": a `final` `applied` receipt, the request `done`, and exactly one `ratify.resolved {applied}`;
+      - the files match "before": a `final` `not_applied` receipt, the request `failed`, and exactly one `ratify.resolved {not_applied}`;
+      - one target matches neither: the start fails closed naming `delphi doctor --fix`; the keep-and-discard then writes a `final` `kept` receipt, closes the request `failed`, leaves the files unchanged, and the next start runs normally.
+      In each case a second restart appends no further event for that `journal_id`.
+    - **The approved loss window.** A commit with an `unbound` marker, killed at the same point: no event is appended, the files are "after", and no journal, receipt or fence remains.
     - **A doctor-settled journal** reaches the log exactly once, at the daemon's next tick.
     - **Restored, removal not durable.** A recovery whose restores succeed and whose journal removal is not durable emits exactly one terminal event (`ratify.recovered`), across the settlement and across a restart.
     - **A conflicting outcome.** An injected second, conflicting outcome for one `journal_id` is dropped, and a doctor problem is raised.
     - **Binding first.** A journal published without a prior binding record for its `journal_id` is refused, and nothing is written. A commit with no request publishes only after its `unbound` marker is durable.
     - **Pruning keeps the floor.** A receipt whose binding record is still `open`, that is only `decided`, that is still `delivery: pending`, or that a phase names is never pruned. A receipt whose binding record is `closed` or `unbound` and that meets the rest of the floor may be pruned.
-    - **Never served.** No `app.*` method or bridge frame contains `ratify.outcomes.json`, `ratify.receipts.json`, or their contents.
+    - **Never served.** No `app.*` method or bridge frame contains `ratify.outcomes.json`, `ratify.receipts.json`, `ratify.bindings.json`, or their contents.
 56. **AC-56 (the audit state):**
     - An indeterminate apply's request is `running`, with the message.
     - When the journal settles `applied`, the request becomes `done`. When it settles `not_applied`, `kept` or `recovered`, it becomes `failed`. Matching is by `journal_id`, and holds across a daemon restart.
@@ -2172,14 +2187,15 @@ The fault cases below run through the recording shim (`durable::Fs`), as AC-45's
 
 | ID | Question | Recommended |
 | :-- | :-- | :-- |
-| OD-A9-13 | (a) A start that finds a journal only the operator can settle: refuse the start, or start with the "before" snapshot? (b) Keep the remedy's deferral once `forward` is built? (c) Accept the one lost notice of an ordinary commit killed between its durable cleanup and its `final` receipt? It waives the notice only, not audit closure (20.17.3 item 5). | (a) refuse, because the operator must run `delphi doctor --fix` anyway, and no such journal exists on `main`; (b) keep it until A9-W0 merges, then remove it with a test that shows no opposite settlement; (c) accept it |
+| OD-A9-13 | (a) A start that finds a journal only the operator can settle: refuse the start, or start with the "before" snapshot? (b) Keep the remedy's deferral once `forward` is built? (c) Accept the one lost notice of a commit with an `unbound` marker killed between its durable cleanup and its `final` receipt? It waives the notice only, not audit closure (20.17.3 item 5). | (a) refuse, because the operator must run `delphi doctor --fix` anyway, and no such journal exists on `main`; (b) keep it until A9-W0 merges, then remove it with a test that shows no opposite settlement; (c) accept it |
 | OD-A9-14 | Among the receipts that meet the pruning floor (20.17.3 item 2), which age or count policy chooses what to prune? | keep the newest 1,000 eligible receipts, or those 30 days old or younger, whichever keeps more |
-| OD-A9-15 | An ordinary commit lost in OD-A9-13 (c)'s window leaves an open binding record with no journal and no receipt (20.17.3 item 5). How does its request close? | Not answered in this draft |
+| OD-A9-15 | An ordinary commit made for an `app.request`, killed between its durable cleanup and its `final` receipt, leaves an `open` binding record with no journal and no receipt. How does its request close? | **Decided by the orchestrator (2026-12-18), not approved:** reconcile from the binding's digests (20.17.4 item 5): "after" → `applied`, `done`; "before" → `not_applied`, `failed`; anything else → operator-only keep-and-discard, blocking the start |
 
 **The orchestrator's working answers (2026-12-18).** Recorded here for the operator to approve or change. They are not an approval, and this erratum stays a draft until the operator approves it.
 - **OD-A9-13 (a):** refuse the start. A `forward` mismatch is one of the operator-only states.
 - **OD-A9-13 (b):** keep the deferral until A9-W0 merges.
-- **OD-A9-13 (c):** accept the lost notice in the stated crash window (an ordinary commit only). Audit closure is not waived: a bound request closes from its `final` receipt.
+- **OD-A9-13 (c):** accept the lost notice in the stated crash window (a commit with an `unbound` marker only). Audit closure is not waived: a bound request closes from its `final` receipt, or by reconciliation (OD-A9-15).
+- **OD-A9-15:** reconcile the `open` binding from its digests (20.17.4 item 5).
 - **OD-A9-14:** keep the newest 1,000 eligible receipts, or those 30 days old or younger, whichever keeps more. Only receipts that meet the floor are eligible.
 - **The `ratify_indeterminate` reply gains `journal_id`** (20.17.4 item 2, widening §20.5's "only the projected key paths"): accept.
 - **`kept` audits as `failed`** (20.17.4 item 3).
