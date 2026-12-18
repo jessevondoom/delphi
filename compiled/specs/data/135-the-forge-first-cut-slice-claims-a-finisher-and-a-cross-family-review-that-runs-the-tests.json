@@ -640,79 +640,79 @@
     },
     {
       "level": 3,
-      "line": 1127,
+      "line": 1125,
       "number": "21.2",
       "title": "The key"
     },
     {
       "level": 3,
-      "line": 1152,
+      "line": 1150,
       "number": "21.3",
-      "title": "Who holds a key: the lease, not the label"
+      "title": "Who holds a key: advisory ownership, nothing secret"
     },
     {
       "level": 3,
-      "line": 1178,
+      "line": 1174,
       "number": "21.4",
       "title": "The store, and what each command does with a key"
     },
     {
       "level": 3,
-      "line": 1212,
+      "line": 1189,
       "number": "21.5",
       "title": "The session brief and §6H's presence (A7-K2)"
     },
     {
       "level": 3,
-      "line": 1229,
+      "line": 1213,
       "number": "21.6",
       "title": "Across machines: not in this amendment"
     },
     {
       "level": 3,
-      "line": 1238,
+      "line": 1222,
       "number": "21.7",
       "title": "Authority: a claim approves, merges and authorizes nothing"
     },
     {
       "level": 3,
-      "line": 1246,
+      "line": 1230,
       "number": "21.8",
       "title": "Amendment slices need their amendment's approval"
     },
     {
       "level": 3,
-      "line": 1257,
+      "line": 1247,
       "number": "21.9",
       "title": "Dependents: spec 001 amendment 001-A9 §6H (approved 2026-12-18, #1293)"
     },
     {
       "level": 3,
-      "line": 1270,
+      "line": 1260,
       "number": "21.10",
       "title": "Simpler alternatives considered"
     },
     {
       "level": 3,
-      "line": 1277,
+      "line": 1267,
       "number": "21.11",
       "title": "Slices"
     },
     {
       "level": 3,
-      "line": 1287,
+      "line": 1277,
       "number": "21.12",
       "title": "Acceptance criteria and tests"
     },
     {
       "level": 3,
-      "line": 1345,
+      "line": 1346,
       "number": "21.13",
       "title": "Open questions (recommendations)"
     },
     {
       "level": 3,
-      "line": 1352,
+      "line": 1353,
       "number": "21.14",
       "title": "What is not verified, and follow-ups"
     }
@@ -720,7 +720,7 @@
   "schema_version": 1,
   "source": {
     "path": "specs/135-the-forge-first-cut-slice-claims-a-finisher-and-a-cross-family-review-that-runs-the-tests.md",
-    "sha256": "fbf7890a65e923053876c4557d73e0c1828fc4164bb728231dec5bbdd896bf2e"
+    "sha256": "378a748a64e2815c0d2d77741907de47621a30d85ad56955ddfa98635c50adbd"
   },
   "source_status_at_hash": {
     "line": {
@@ -733,7 +733,7 @@
       },
       "text": "status: approved   # by the operator, 2026-11-20, IN ADVANCE, in a host session (\"build F0 to F2 then we can try F4?\"), said of a plan shown to them in that session (F0 slice claims, F1 a deterministic finisher, F2 a cross-family reviewer that can run the tests, F3 deferred, F4 a replay experiment). This text was written afterwards by an architect agent from that plan and the code; the operator has not read it line by line. No Council has read it. Open decisions (section 11) take their recommendations unless the operator says otherwise. F4 spends the operator's tokens and runs only on the operator's yes for it."
     },
-    "sha256": "fbf7890a65e923053876c4557d73e0c1828fc4164bb728231dec5bbdd896bf2e",
+    "sha256": "378a748a64e2815c0d2d77741907de47621a30d85ad56955ddfa98635c50adbd",
     "word": "approved"
   },
   "spec": {
@@ -748,10 +748,10 @@
   "summary": {
     "kind": "quote",
     "span": {
-      "end": 7028,
+      "end": 7113,
       "end_line": 31,
       "line": 31,
-      "start": 6710
+      "start": 6795
     },
     "text": "The idea discussed with the operator was a \"forge\": a host calls Delphi with an approved slice and gets a pull request back, built by seats of several model families. Read against what actually goes wrong, most of the value is not in many writers. It is in four recurring failures, three of which need no model at all:"
   }
