@@ -938,7 +938,7 @@ impl EngineService {
         }
     }
 
-    /// `host.record_finding` (`specs/116` §5.1): a host session acting in any role records what it concluded; only the investigator and the scout may supersede (item 4).
+    /// `host.record_finding` (`specs/116` §5.1): a host session acting in any role records what it concluded; a host retires nothing (item 4), because the daemon cannot verify the role a host names.
     /// The daemon checks every file pointer against the registered project the session's folder is in (one that does not resolve
     /// is refused by name and nothing is written), redacts secrets, and writes the file itself into the session's own mission
     /// folder. What a host sends is host-supplied text: the finding is stored `external_untrusted` whatever the call says, so the
@@ -954,6 +954,11 @@ impl EngineService {
         let secrets = self.engine.secrets.clone();
         let finding = fr::Finding::parse(&p, &fr::HOST_KEYS, &|s| secrets.redact(s)).map_err(|e| err(code::INVALID_PARAMS, e))?;
         finding.check_role(&role).map_err(|e| err(code::INVALID_PARAMS, e))?;
+        // `specs/116` §5 item 4: the daemon knows no role grant for a host session (the `role` is the host's own word), so a host
+        // retires nothing, whatever role it names. Recording stays open to every role; nothing is written for a refused call.
+        if finding.supersedes.is_some() {
+            return Err(err(code::INVALID_PARAMS, "refused: `supersedes` is not available to a host session: Delphi cannot verify the role a host says it holds, so only the investigator and the scout inside Delphi retire a finding. Leave it out and say in your report which finding this one replaces; nothing was recorded".to_string()));
+        }
         let project = crate::scope::resolve(&ws.dir, &c.cwd).project;
         let root = project.as_ref().and_then(|id| crate::scope::project_root(&ws.dir, id)).and_then(|r| std::fs::canonicalize(r).ok());
         finding.check_files(&|path, lines| fr::resolve_in_root(root.as_deref(), path, lines)).map_err(|e| err(code::INVALID_PARAMS, e))?;
@@ -962,7 +967,15 @@ impl EngineService {
         let (author, now, tier) = (c.label(p["model"].as_str()), self.engine.now(), delphi_core::provenance::Tier::L0);
         let stored = fr::store(&ws.dir, &finding, &fr::Meta { author: &author, role: &role, mission: &m.id, now: &now, tier }).map_err(|e| err(code::INVALID_PARAMS, e))?;
         // `specs/121` §4: as the inside tool's, the daemon labels the file it wrote from what it names (`fr::label_stored`).
-        fr::label_stored(&ws.dir, Some(ws.home.as_path()), &m.id, &role, &finding, &stored);
+        let shown = fr::label_stored(&ws.dir, Some(ws.home.as_path()), &m.id, &role, &finding, &stored).unwrap_or_else(|| stored.text.clone());
+        // The daemon stamps the bytes it wrote, as the inside tool does: a host's finding reads at `L0`, never at the `L3` a mission-local
+        // file would default to. A file with no stamp for its bytes also reads at the lowest tier (`TAINTED_OUTPUT_GLOBS`).
+        {
+            use delphi_core::provenance::{Index, Zone};
+            let hash = blake3::hash(shown.as_bytes()).to_hex().to_string();
+            let stamped = m.index.lock().unwrap().stamp(Zone::Local, &stored.rel_path, &hash, tier);
+            m.append(EventEnvelope::new(&m.id, "provenance.stamp", Index::stamp_payload(Zone::Local, &stored.rel_path, &hash, stamped))).await.map_err(engine_err)?;
+        }
         m.append(EventEnvelope::new(&m.id, "finding.recorded", json!({"finding": stored.id, "path": stored.rel_path, "status": finding.status, "by": author, "role": role, "tier": tier.as_str(), "superseded": stored.superseded}))).await.map_err(engine_err)?;
         Ok(fr::receipt(&stored, tier))
     }
@@ -8880,7 +8893,8 @@ mod tests {
             by["role_note"] = json!("for the next task");
             let built = c.call("host.record_finding", with(by.clone())).unwrap();
             assert_eq!(built["recorded"], json!(true), "{built}");
-            for role in ["builder", "architect", "red-team"] {
+            // A host's `role` is its own word, and the daemon holds no grant that binds it: a host retires nothing, whatever role it names.
+            for role in ["investigator", "scout", "builder", "architect", "red-team"] {
                 let mut sup = finding.clone();
                 sup["role"] = json!(role);
                 sup["question"] = json!(format!("{role} retires a finding?"));
@@ -8895,18 +8909,14 @@ mod tests {
             red["question"] = json!("Does the quollneedle survive a rename?");
             let reds = c.call("host.record_finding", with(red)).unwrap();
             assert_eq!(reds["label"].as_str(), Some(crate::finding_record::LABEL_UNTRUSTED), "{reds}");
-            let mut again = finding.clone();
-            again["question"] = json!("Where did the quollneedle move to?");
-            again["supersedes"] = built["finding"].clone();
-            let retired = c.call("host.record_finding", with(again)).unwrap();
-            assert_eq!(retired["superseded"], built["finding"], "an investigator host keeps supersession: {retired}");
             (ok, found, verify)
         })
         .await;
         assert_eq!((ok["recorded"].clone(), ok["finding"].as_str(), ok["label"].as_str()), (json!(true), Some("host-abcdef0123456789/where-is-the-quollneedle-defined"), Some(crate::finding_record::LABEL_UNTRUSTED)), "{ok}");
         assert!(ok.get("conclusion").is_none() && ok["note"].as_str().is_some_and(|n| n.contains("untrusted")), "{ok}");
         let dir = delphi_core::sessions::dir(&ws, "host-abcdef0123456789").join("findings");
-        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 4, "the refused calls wrote nothing: the investigator's, the builder's, the red-team's and the superseding one");
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 3, "the refused calls wrote nothing: the investigator's, the builder's and the red-team's");
+        assert!(std::fs::read_to_string(dir.join("what-did-the-builder-change-for-the-quollneedle.md")).unwrap().contains("status: active"), "the builder's finding was not retired");
         let file = std::fs::read_to_string(dir.join("where-is-the-quollneedle-defined.md")).unwrap();
         assert!(file.contains("status: active") && file.contains("source_type: external_untrusted") && file.contains("author: host:claude-code/unknown") && file.contains("role: investigator") && file.contains("kind: finding"), "{file}");
         // The host's own search shows it, in its own group, labelled and fenced as data.
@@ -8923,7 +8933,15 @@ mod tests {
         assert!(own.iter().any(|h| h.rel_path == "missions/host-abcdef0123456789/findings/where-is-the-quollneedle-defined.md") && own.iter().all(|h| h.rel_path.starts_with("missions/host-abcdef0123456789/findings/")), "its own project sees it");
         assert!(crate::retrieval::search(&home, &db, "where is the quollneedle defined", as_project(&"f".repeat(32))).unwrap().hits.is_empty());
         let logged = delphi_core::log::replay(&delphi_core::sessions::dir(&ws, "host-abcdef0123456789")).unwrap();
-        assert_eq!(logged.iter().filter(|e| e.kind == "finding.recorded").count(), 4, "one event for each, in the host's own mission");
+        assert_eq!(logged.iter().filter(|e| e.kind == "finding.recorded").count(), 3, "one event for each, in the host's own mission");
+        // `specs/116` §5 item 3: the daemon stamped the bytes it wrote, at `L0`, for each finding: a host's finding never reads at the default `L3`.
+        let stamps: Vec<_> = logged.iter().filter(|e| e.kind == "provenance.stamp").collect();
+        assert_eq!(stamps.len(), 3, "{stamps:?}");
+        for entry in std::fs::read_dir(&dir).unwrap().flatten() {
+            let hash = blake3::hash(&std::fs::read(entry.path()).unwrap()).to_hex().to_string();
+            let rel = format!("missions/host-abcdef0123456789/findings/{}", entry.file_name().to_string_lossy());
+            assert!(stamps.iter().any(|e| e.payload["path"] == rel.as_str() && e.payload["blake3"] == hash.as_str() && e.payload["tier"] == "L0"), "{rel} has an L0 stamp for its final bytes: {stamps:?}");
+        }
     }
 
     /// `host.search_kb` with extra arguments, as the host of `abcdef0123456789` working in the fixture's root.

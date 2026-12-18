@@ -322,6 +322,36 @@ pub struct Stored {
     pub text: String,
     /// The id of the finding this one retired, if it named one.
     pub superseded: Option<String>,
+    /// The earlier finding as rewritten (its logical path, its new text and the tier it keeps), so the caller stamps those bytes too: a
+    /// rewrite changes the hash, and a file with no stamp for its bytes reads at the lowest tier.
+    pub retired: Option<Retired>,
+}
+
+/// An earlier finding after it was marked superseded.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Retired {
+    pub rel_path: String,
+    pub text: String,
+    /// The tier its `source_type` records, at most `L3`: what the stamp keeps.
+    pub tier: Tier,
+}
+
+/// Whether `path` and every directory between the sessions folder and it is a plain entry: no symlink anywhere on the way. A
+/// finding's folder and its mission's folder are the daemon's; a link in either could carry a read or a rewrite outside it.
+fn plain_chain(ws_dir: &Path, mission: &str, path: &Path) -> bool {
+    let mdir = delphi_core::sessions::dir(ws_dir, mission);
+    let Ok(rest) = path.strip_prefix(&mdir) else { return false };
+    let mut cur = mdir;
+    if !std::fs::symlink_metadata(&cur).is_ok_and(|m| m.is_dir() && !m.file_type().is_symlink()) {
+        return false;
+    }
+    for part in rest.components() {
+        cur.push(part);
+        if !std::fs::symlink_metadata(&cur).is_ok_and(|m| !m.file_type().is_symlink()) {
+            return false;
+        }
+    }
+    true
 }
 
 fn slug(question: &str) -> String {
@@ -499,6 +529,9 @@ pub fn store(ws_dir: &Path, f: &Finding, meta: &Meta) -> Result<Stored, String> 
             let refused = |why: &str| format!("refused: `supersedes` names `{reference}`, {why}. Nothing was recorded");
             let (mission, slug) = named(reference).ok_or_else(|| refused("which is not a finding's id (`<mission>/<slug>`) or path"))?;
             let path = delphi_core::sessions::dir(ws_dir, &mission).join("findings").join(format!("{slug}.md"));
+            if !plain_chain(ws_dir, &mission, &path) {
+                return Err(refused("and there is no such finding"));
+            }
             let text = std::fs::symlink_metadata(&path).ok().filter(|m| m.is_file()).and_then(|_| std::fs::read_to_string(&path).ok()).ok_or_else(|| refused("and there is no such finding"))?;
             let (map, body) = split(&text).ok_or_else(|| refused("which is not a finding"))?;
             let get = |k: &str| map.get(serde_yaml::Value::String(k.into())).and_then(|v| v.as_str()).unwrap_or("").to_string();
@@ -522,14 +555,17 @@ pub fn store(ws_dir: &Path, f: &Finding, meta: &Meta) -> Result<Stored, String> 
     let id = format!("{}/{}", meta.mission, name);
     let text = render(f, meta, &id, earlier.as_ref().map(|e| e.0.as_str()))?;
     write_atomic(&dir.join(format!("{name}.md")), &text)?;
-    let mut superseded = None;
+    let (mut superseded, mut retired) = (None, None);
     if let Some((old_id, path, mut map, body)) = earlier {
+        let kept = tier_of(map.get(serde_yaml::Value::String("source_type".into())).and_then(|v| v.as_str()).unwrap_or("")).min(Tier::L3);
         map.insert(serde_yaml::Value::String("status".into()), serde_yaml::Value::String("superseded".into()));
         map.insert(serde_yaml::Value::String("superseded_by".into()), serde_yaml::Value::String(id.clone()));
-        write_atomic(&path, &join(map, &body)?)?;
+        let rewritten = join(map, &body)?;
+        write_atomic(&path, &rewritten)?;
+        retired = Some(Retired { rel_path: format!("missions/{}.md", old_id.replacen('/', "/findings/", 1)), text: rewritten, tier: kept });
         superseded = Some(old_id);
     }
-    Ok(Stored { rel_path: format!("missions/{}/findings/{}.md", meta.mission, name), id, text, superseded })
+    Ok(Stored { rel_path: format!("missions/{}/findings/{}.md", meta.mission, name), id, text, superseded, retired })
 }
 
 /// The operator accepted a consolidation proposal (`specs/116` §6 item 2): the finding at `earlier` (an id or a path) is superseded by
@@ -539,6 +575,9 @@ pub fn retire(ws_dir: &Path, earlier: &str, later: &str) -> Result<(), String> {
     let read = |reference: &str| -> Result<(String, PathBuf, serde_yaml::Mapping, String), String> {
         let (mission, slug) = named(reference).ok_or_else(|| format!("`{reference}` is not a finding"))?;
         let path = delphi_core::sessions::dir(ws_dir, &mission).join("findings").join(format!("{slug}.md"));
+        if !plain_chain(ws_dir, &mission, &path) {
+            return Err(format!("there is no finding `{reference}`"));
+        }
         let text = std::fs::symlink_metadata(&path).ok().filter(|m| m.is_file()).and_then(|_| std::fs::read_to_string(&path).ok()).ok_or_else(|| format!("there is no finding `{reference}`"))?;
         let (map, body) = split(&text).ok_or_else(|| format!("`{reference}` is not a finding"))?;
         Ok((format!("{mission}/{slug}"), path, map, body.to_string()))
@@ -599,7 +638,7 @@ pub const HOST_KEYS: [&str; 5] = ["session", "tool", "cwd", "role", "model"];
 /// The host tool's input: the finding, and the role the host is acting in.
 pub fn host_input_schema() -> Value {
     let mut s = input_schema();
-    s["properties"]["role"] = json!({"type": "string", "maxLength": 64, "description": "The Delphi role you are acting in (any role from list_roles). Only `investigator` and `scout` may use `supersedes`."});
+    s["properties"]["role"] = json!({"type": "string", "maxLength": 64, "description": "The Delphi role you are acting in (any role from list_roles). `supersedes` is refused for every host session."});
     s["properties"]["model"] = json!({"type": "string", "maxLength": 40, "description": "Your model's name, as a label."});
     if let Some(required) = s["required"].as_array_mut() {
         required.push(json!("role"));
@@ -609,7 +648,7 @@ pub fn host_input_schema() -> Value {
 
 /// The host tool's description: the inside tool's words, and what differs for a host.
 pub fn host_description() -> String {
-    format!("{DESCRIPTION} As a host, say which `role` you are acting in (any role). `supersedes` is honoured only in `investigator` and `scout`; in any other role it is refused. Write a file pointer as a path relative to this project's root: it is checked there, and in a folder that is not a registered project a file pointer cannot be checked and is refused. What a host records is host-supplied text: it is stored as untrusted and labelled `{LABEL_UNTRUSTED}`; search_kb shows it with that label, and Delphi's own agents are not handed it. Changes no file in your project.")
+    format!("{DESCRIPTION} As a host, say which `role` you are acting in (any role). `supersedes` is refused for a host session, whatever role it names: Delphi cannot verify a host's role, so only the investigator and the scout inside Delphi retire a finding. Write a file pointer as a path relative to this project's root: it is checked there, and in a folder that is not a registered project a file pointer cannot be checked and is refused. What a host records is host-supplied text: it is stored as untrusted and labelled `{LABEL_UNTRUSTED}`; search_kb shows it with that label, and Delphi's own agents are not handed it. Changes no file in your project.")
 }
 
 /// The input schema, shared by the inside tool and the host tool.
@@ -682,6 +721,12 @@ fn record_finding(ctx: &mut ToolCtx, args: &Value) -> ToolResult {
     let hash = blake3::hash(stored.text.as_bytes()).to_hex().to_string();
     let stamped = ctx.index.stamp(delphi_core::provenance::Zone::Local, &stored.rel_path, &hash, tier);
     ctx.stamps.push(crate::tools::Stamp { zone: delphi_core::provenance::Zone::Local, path: stored.rel_path.clone(), blake3: hash, tier: stamped });
+    // The earlier finding was rewritten to say it is superseded: its new bytes keep the tier it was stored at.
+    if let Some(old) = &stored.retired {
+        let h = blake3::hash(old.text.as_bytes()).to_hex().to_string();
+        let t = ctx.index.stamp(delphi_core::provenance::Zone::Local, &old.rel_path, &h, old.tier);
+        ctx.stamps.push(crate::tools::Stamp { zone: delphi_core::provenance::Zone::Local, path: old.rel_path.clone(), blake3: h, tier: t });
+    }
     ctx.events.push(("finding.recorded".into(), json!({"finding": stored.id, "path": stored.rel_path, "status": f.status, "by": ctx.role, "tier": tier.as_str(), "superseded": stored.superseded})));
     ToolResult::ok(receipt(&stored, tier).to_string())
 }

@@ -1733,6 +1733,12 @@ impl Engine {
                     slices.push(ContextSlice { label: p.uri.clone(), tier: "L3".into(), text });
                     continue;
                 }
+                // `specs/116` §5 item 7 and AC-16: a finding reaches another agent as the path alone. The pointer stays in the first prompt as
+                // a path; its text is never inlined here, whatever it was stored at. The agent opens it with its own `read_file`, which labels it.
+                if crate::finding_record::is_finding_path(p.uri.split('#').next().unwrap_or("").trim().trim_start_matches("./")) {
+                    slices.push(ContextSlice { label: p.uri.clone(), tier: "pointer".into(), text: "(a finding: a path only; open it with read_file to read it, labelled `agent finding, not validated`)".into() });
+                    continue;
+                }
                 let resolved = {
                     let mut idx = m.index.lock().unwrap();
                     let now = self.now();
@@ -7354,6 +7360,27 @@ mod tests {
         assert!(!body["system"].to_string().contains("escalates to the second rung"), "never in the system prompt");
         let done = events_of(&f, "retrieval.done");
         assert_eq!((done.len(), done[0].payload["hits"].clone(), done[0].payload["child"].clone()), (1, json!(1), json!(false)));
+    }
+
+    /// `specs/116` §5 item 7 and AC-16: a handoff whose context pointer names a finding reaches the next agent as the path alone. The
+    /// rendered first prompt holds the pointer and not one word of the finding, whoever the target role is; the agent opens it with
+    /// its own `read_file`.
+    #[tokio::test]
+    async fn spec_116_ac_16_a_finding_pointer_in_a_handoff_is_rendered_as_a_path_and_never_inlined() {
+        for role in ["architect", "red-team", "investigator"] {
+            let f = setup(vec![Step::text("Answered.")], 5.0, |_| {});
+            let dir = delphi_core::sessions::dir(&f.engine.ws.dir, &f.m.id).join("findings");
+            std::fs::create_dir_all(&dir).unwrap();
+            std::fs::write(dir.join("why-the-quollgate-stalls.md"), "---\nkind: finding\nstatus: active\nsource_type: internal_generated\n---\n# Why the quollgate stalls\n\nConclusion (confirmed): the quollgate stalls because the zorblatt lease never renews.\n").unwrap();
+            let uri = format!("missions/{}/findings/why-the-quollgate-stalls.md", f.m.id);
+            let pointer = crate::handoff::ContextPointer { uri: uri.clone(), heading: String::new(), blake3: String::new(), reason: "an earlier finding".into() };
+            let h = HandoffEnvelope::root(&f.m.id, "t_5002", role, "Continue the quollgate work", vec![pointer]);
+            let out = f.engine.run_span(&f.m, "t_5002", h, None, 0).await.unwrap();
+            assert_eq!(out.status, Status::Done, "{role}");
+            let user = f.model.requests()[0].body["messages"][0].to_string();
+            assert!(user.contains(&uri), "{role}: the pointer is in the first prompt as a path: {user}");
+            assert!(!user.contains("zorblatt") && !user.contains("never renews"), "{role}: the finding's text is not inlined: {user}");
+        }
     }
 
     /// `specs/055` §5: an operator's read-write span is handed a library claim as a pointer, never its text. The first request

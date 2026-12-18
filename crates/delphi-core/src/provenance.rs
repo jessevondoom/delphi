@@ -141,7 +141,9 @@ impl OriginRules {
 /// Mission-local output globs the tainted roles (scout, investigator, writer) may write. The stamp that records a
 /// span's ceiling lives only in that mission's log, so a later mission has nothing to read it from: these paths
 /// default to `L0` instead (lower-only; `specs/001` amendment 001-A4).
-pub const TAINTED_OUTPUT_GLOBS: &[&str] = &["missions/**/research/**", "missions/**/reports/**", "missions/**/artifacts/**"];
+/// A finding (`specs/116` §5) is on the list too: its file is stamped when written, and one with no stamp for its exact bytes (a host's
+/// write, a rewrite no stamp followed, a copy) reads at the lowest tier, never at the `L3` a mission-local file defaults to.
+pub const TAINTED_OUTPUT_GLOBS: &[&str] = &["missions/**/research/**", "missions/**/reports/**", "missions/**/artifacts/**", "missions/**/findings/**"];
 
 /// The tier of a file with no index entry for its current hash.
 pub fn origin_default(zone: Zone, path: &str, rules: &OriginRules, clean_at_base: bool) -> Tier {
