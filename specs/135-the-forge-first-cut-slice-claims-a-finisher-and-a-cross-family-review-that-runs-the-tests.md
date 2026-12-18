@@ -22,7 +22,7 @@ tags: [spec, forge, build, claims, finisher, review, cross-family, sandbox, host
 > **Amendment 135-A4 (section 18):** Approved by the operator on 2026-12-06 ("3 follow your recommendation"): an erratum to AC-89 and 16.4 item 4, which now say a `stops.jsonl` row is written only for a stop let through while the slice is unfinished, as built. No slice and no code change.
 > **Amendment 135-A5 (section 19):** Approved by the operator on 2026-12-06 ("approve and merge 1033 and 1034 when ready"), its open questions OQ-A5-1 to OQ-A5-8 as recommended: a machine-wide merge lane held by `delphi merge` (A5-L1, a gate path, merged by the operator at a terminal), a heavy-work register (`forge heavy start`/`done`, A5-H1) and `forge status` (A5-V1), in a machine directory shared by every home. It implements the local tier of spec 011 §13 (amendment 011-A1). Its slices may be claimed and built once this text is on `main`.
 > **Amendment 135-A6 (section 20) is approved** (operator, 2026-12-06, in the words "merge 1065 and 1067, approve and merge 1066"): impact tiers for CPU and merge priority, where approval records are written, standing operator instructions, and cross-family reads of a pull request in batches.
-> **Amendment 135-A7 (section 21) is a draft** (2026-12-17): `delphi forge claim` takes a free task key (`fix:`, `review:`, `deps:`, `task:`) as well as `<spec> <slice>`, in the same store and lease. Each claim records which host session made it, and the session brief lists live claims. Not approved; nothing in it may be built yet. Spec 001 amendment 001-A9 §6H (draft) depends on it.
+> **Amendment 135-A7 (section 21) is a draft** (2026-12-17, revised 2026-12-18 after a cross-family read): `delphi forge claim` takes a free task key (`fix:`, `review:`, `deps:`, `task:`) as well as `<spec> <slice>`, in the same store file under the same lock. A key belongs to whoever holds its lease, and keys stay on this machine. Amendment slices (`A<n>-…`) need their amendment's own approval. Not approved; none of its slices may be claimed or built. Spec 001 amendment 001-A9 §6H (approved 2026-12-18, #1293) depends on it.
 > **Number:** 135. On 2026-11-20 133 and 134 are taken by pull request #812 (the spec-to-build handoff contract and its charter sibling). That spec states the build contract in skills; this one adds code a builder calls. They do not overlap: F1's tracker check (section 5.3) is the code form of #812's tracker rule.
 > **Builds on:** [`specs/094`](094-core-repo-merge-flow.md) (merge flow, gate-changing paths), [`specs/098`](098-where-agents-run-host-first-locus-and-the-inside-exceptions.md) §10 (builder in the host), [`specs/104`](104-responsive-foreign-seats-jobs-progress-concurrency-standing-consent-and-a-four-call-panel.md) (`ask_family` as a job, standing consent), [`specs/116`](116-memory-that-grows-a-provisional-tier-findings-consolidation-and-a-larger-start-context.md) §8.1 (the investigation copy), [`specs/093`](093-authority-invariants-batch1.md) K1 (spawn sites), heuristics `[H-007]` and `[H-008]`.
 
@@ -1112,13 +1112,17 @@ Total about **8 to 12 hours**. D1, T1 and R1 may be one same-spec pull request u
 - **OQ-A6-5. A standing instruction's default end.** Recommend the end of the session that received it, when the operator named none. Alternative: 24 hours.
 - **OQ-A6-6. Approve as written?** Recommend yes, with the answers above.
 
-## 21. Amendment 135-A7 (draft, 2026-12-17): claims on free task keys, for work that is not a slice
+## 21. Amendment 135-A7 (draft, 2026-12-17; revised 2026-12-18): claims on free task keys, for work that is not a slice
 
-**Status: draft.** Not approved, and none of its slices may be claimed or built. An architect subagent drafted it on 2026-12-17 for the orchestrator session that holds the operator's turn. It follows item 1 of the send/inbox plan (`delphi-review/2026-12-17/PLAN-send-inbox.md` §1, outside the repository: notes, not a spec). No Council or Panel has read it. Spec 135 is above `specs/134`, so approval needs a `reviewed_by` that names a cross-family read (a Council or witnessed Panel), or the operator's own waiver quoted in this line (GOVERNANCE §1.3; `specs/153` §3.4). Spec 135 keeps its status and its original `approved_by`. Sections 1 to 20 are not edited; where this section changes how they behave for a free key, it says so. It takes section 21, the next amendment id 135-A7, slices `A7-*` and criteria `AC-A7-*`.
+**Status: draft.** Not approved, and none of its slices may be claimed or built; once A7-K1 is built, `forge claim` refuses them by code while this line says draft (§21.8). An architect subagent drafted it on 2026-12-17 for the orchestrator session that holds the operator's turn. It was revised on 2026-12-18 after a cross-family read (Copilot CLI, verdict HOLD: six P1, one P2, one P3), where narrowing the scope was preferred to adding machinery. It follows item 1 of the send/inbox plan (`delphi-review/2026-12-17/PLAN-send-inbox.md` §1, outside the repository: notes, not a spec). No Council or Panel has read it. Spec 135 is above `specs/134`, so approval needs a `reviewed_by` that names a cross-family read, or the operator's own waiver quoted in this line (GOVERNANCE §1.3; `specs/153` §3.4). Spec 135 keeps its status and its original `approved_by`. Sections 1 to 20 are not edited; where this section changes how they behave, it says so. It takes section 21, the next amendment id 135-A7, slices `A7-*` and criteria `AC-A7-*`.
 
 ### 21.1 Why
 
-On the night of 2026-12-17 to 18, three host sessions (Claude Code, Copilot CLI and agy) worked in one checkout while `main` was red. Two of them made the same `deny.toml` fix an hour apart. Neither could have claimed the work: `forge claim` takes only `<spec> <slice>` of an approved spec (§4.1). Fixing a red `main`, reviewing a pull request and bumping a dependency have no slice. The claim store, its lease and its refusal (§4.2, §4.3, §14.11) already do what was missing; they only need a key that is not a slice. A refusal also has to say *which session* holds the claim, not just a branch. Two sessions in one checkout on `main` share a branch, and today the second would quietly **renew** the first one's claim.
+On the night of 2026-12-17 to 18, three host sessions (Claude Code, Copilot CLI and agy) worked in one checkout while `main` was red. Two of them made the same `deny.toml` fix an hour apart. Neither could have claimed the work: `forge claim` takes only `<spec> <slice>` of an approved spec (§4.1). Fixing a red `main`, reviewing a pull request and bumping a dependency have no slice.
+
+The claim store and its refusal (§4.2, §4.3) already do most of what was missing. Two things are new:
+- a key that is not a slice;
+- an owner that is not a label. Two sessions in one checkout on `main` share a branch, so a branch-named holder cannot tell them apart.
 
 ### 21.2 The key
 
@@ -1128,172 +1132,231 @@ On the night of 2026-12-17 to 18, three host sessions (Claude Code, Copilot CLI 
      - `review`: reading or reviewing a pull request or a document;
      - `deps`: a dependency bump or an advisory;
      - `task`: anything else.
-   - `<slug>` matches `^[a-z0-9][a-z0-9._-]{0,39}$`, contains no `..` and does not end in `.` or `.lock`. These rules make every key valid in a git ref name (§21.6).
+   - `<slug>` matches `^[a-z0-9][a-z0-9._-]{0,39}$`, contains no `..`, and does not end in `.` or `.lock`.
    - The whole key is at most 47 characters.
-   - Upper-case letters in the slug are folded to lower case before anything else, because claims ignore case, as slices do (§4.2). Every other character outside the pattern is refused.
+   - Upper-case letters are folded to lower case first. Every other character outside the pattern is refused.
    - Examples: `fix:deny-zip9`, `review:1289`, `deps:zip-2.6`, `task:release-notes-0.8`.
-2. **Telling a key from a spec on the command line.** A key is the only argument form that contains `:`. No spec name does: `spec_lookup::resolve` takes a number, a stem or a prefix. No slice id does either (§4.1's pattern).
-   - `forge claim <a>` with one positional argument is a key; it must contain `:`.
-   - `forge claim <spec> <slice>` with two is a slice, exactly as today.
-   - Refused with exit 2 and the usage line: one argument without `:`, two arguments where either contains `:`, and an unknown kind. The unknown-kind message lists the four kinds.
-3. **A key is not a spec.** No spec is resolved and no status is read. The tracker is not consulted, and no tracker row or file exists for a key or is expected (§21.4 item 4).
+   - 001 §6H.2 item 1 checks the same rule, at write and again at render.
+2. **Telling a key from a spec on the command line.** A key is the only argument form that contains `:`; no spec name or slice id can (§4.1).
+   - One positional argument is a key, and must contain `:`.
+   - Two positional arguments are `<spec> <slice>`, as today.
+   - Refused with exit 2 and the usage line: one argument without `:`, two arguments where either contains `:`, and an unknown kind (the message lists the four kinds).
+3. **A key is not a spec.** No spec is resolved and no status is read. No tracker row or file exists for a key, or is expected.
 4. **Conventions, not rules.**
    - `review:` takes the pull request number.
    - `deps:` takes the crate or advisory id.
    - `fix:` takes a short name of the symptom.
 
-   Two sessions that pick different slugs for the same work will not see each other's claims. The brief (§21.5) lists every live key, so a session is expected to read it before choosing a slug.
+   Two different slugs for the same work will not refuse each other; the brief (§21.5) lists live keys so a session can check first.
 
-### 21.3 Who holds a claim: the session, not just the branch
+### 21.3 Who holds a key: the lease, not the label
 
-1. **Three new optional fields** on a claim:
-   - `host`: the tool name, from the closed list in `host_hooks`;
-   - `session`: the host's session id, checked by `host_hooks::session_id`'s rule;
-   - `role`: a role id, from the session's `statusline-<tool>-<id>.role` file when that file is fresh.
+1. **The lease is the owner.**
+   - A new claim on a key generates a 128-bit random token. It is printed once on stdout as `lease: <32 hex>`, and as `lease` in `--json`.
+   - The store keeps only its SHA-256 (`lease_sha256`). A short id, the first 12 hex characters of that hash (`lease_id`), is the only form `list`, `status` or a refusal ever show.
+   - The token is never written to any file and never printed again.
+   - Each new token also marks a new **generation**: a take-over, or a claim made after an expiry, gets a fresh token, and an old token never matches it.
+2. **Renew:** `forge claim <key> --lease <token>`.
+   - The claim must be live and its hash must match. It then gets a new expiry and keeps the same token.
+   - A token that does not match a live claim is refused (exit 1), naming the holder.
+   - An expired key is simply gone. Claiming it again, with or without the old token, makes a new claim with a new token. A renewal never brings back an expired claim and never extends a replacement.
+3. **Without `--lease`**, any live claim on the key is someone else's, including the caller's own if it lost the token. The claim is refused (exit 1) and the message names `--lease` and `--take`. So two sessions on `main` cannot renew each other: neither holds the other's token.
+4. **`--take`** needs no token. It records `took_from` (the old label and the old `lease_id`), prints both, and issues a new token. An expired key needs no flag. The operator is never blocked.
+5. **The label.** `--by` becomes a **display label** for a key, defaulting to the branch. It matches `[A-Za-z0-9._/-]{1,80}`; anything else is refused with exit 2. It is never compared to decide anything. Two sessions may share a label.
+6. **Display attribution (A7-K2).**
+   - `host`, `session` and `role` are recorded on a claim only from 001 §6H's binding (§6H.6 item 2, OD-2): the presence row bound to the claiming process's nearest non-shell ancestor, matched on process id and start time.
+   - If no row binds (§6H's H1 is not built, or the binding is ambiguous), the claim is **unattributed**: it has no host, session or role. Nothing falls back to a flag or to text.
+   - Attribution is for display and never decides ownership.
+   - There is no `--session` flag.
+7. **Keeping the token** is the holder's job. A token lost to compaction or a closed session means waiting for expiry or using `--take`. A session that hands its token to a subagent has delegated the claim. A claim carries no authority (§21.7), so that delegation grants nothing.
+8. **The refusal names the holder**: its key, label, `lease_id`, its host, session (first 8 characters) and role when attributed, its branch and worktree, when it was made and when it expires. For example:
 
-   Slice claims may carry them too. Each is filled in only from `--session`, below.
-2. **`--session <tool>-<id>`** (new, on `claim` and `release`).
-   - The command finds the registered project that contains the checkout (spec 062 §3.3.1), and through it the workspace's `local/host-sessions/`. It accepts the handle only if a record of that session (`.count`, `.start` or `.role`) exists there and was written in the last 24 h. It then reads `host` and `role` from those records. A handle with no such record is refused, exit 2.
-   - The session learns its own handle from the brief (§21.5 item 3).
-   - **This is self-named.** It proves which records the session pointed at, not who ran the command. Claims carry no authority (§21.7), so that is enough here. It is *not* enough to prove who sent a message (§21.9).
-3. **`--by`, the default holder, for a key.**
-   - With `--session`, `--by` defaults to `<tool>-<first 8 characters of the id>`.
-   - Without it: the branch, as in §4.1.
-   - On the repository's default branch, with neither `--session` nor `--by`, the claim is refused (exit 2: `name yourself with --session or --by`). This closes the gap where two sessions on `main` would share a holder.
-4. **Same holder (a renewal).**
-   - If the existing claim has a `session`, a renewal is the same `session`.
-   - Otherwise it is the same `by` and the same worktree, as today (§4.2).
-   - A renewal also updates `branch` and `worktree` to where it was run from. A session that claimed `fix:x` on `main` and then made a worktree claims again from that worktree, so that `delphi merge` releases the claim when that branch merges (F0b, §14.9 item 4).
-5. **The refusal names the holder**: its kind and slug, its host, session (first 8 characters), role, branch, worktree, when it was made and when it expires. For example:
+   `taken: fix:deny-zip9 by copilot-cli session 937c04df (orchestrator), label main, lease 3f9a01c2d4e5, in /…/delphi, made 12 min ago, expires 06:40. Ask its holder, or pass --take to take it over (it is printed and recorded).`
 
-   `taken: fix:deny-zip9 by copilot-cli session 937c04df (orchestrator), branch main in /…/delphi, made 12 min ago, expires 06:40. Ask its holder, or pass --take to take it over (it is printed and recorded).`
+   An unattributed claim prints `unattributed` in place of the host, session and role.
 
-   A claim with no session data prints what it has, as §4.2 does today.
+### 21.4 The store, and what each command does with a key
 
-### 21.4 Same store, same lease; what each command does with a key
+1. **The same file and lock, a new version.**
+   - The file is still `$DELPHI_HOME/forge/claims.json` under `claims.lock`, with `with_lock` / `write_atomic` and modes 0700 and 0600 (§4.3).
+   - A binary that carries A7-K1 reads version 1 and version 2, and always writes version 2:
 
-1. **Store.** The same `$DELPHI_HOME/forge/claims.json` and `claims.lock`, the same `with_lock` / `write_atomic`, the same modes 0700 and 0600, and `version` stays 1 (§4.3).
-   - A key is stored in the existing fields: `spec: "key:<kind>"` and `slice: "<slug>"`. `host`, `session` and `role` are added with `skip_serializing_if = "Option::is_none"`.
-   - An older binary reads and rewrites the file without losing a key's claim. It drops only the three new fields when it rewrites.
-   - A `Claim::free_key() -> Option<(kind, slug)>` accessor is the one place that recognises the encoding. A colon in a spec field is otherwise impossible.
-2. **Lease.** The default `--ttl` is 8 h (OD-1), renewed by claiming again. `--take` always works and records `took_from`. An expired claim is replaced without `--take`.
-3. **`release <key> [--session …] [--by …]`.** The same rules as §4.2: a holder releases its own claim; another holder's live claim is refused with exit 1, naming the holder; releasing nothing is exit 0 with a note. Release is explicit, or happens on expiry, or when `delphi merge` merges the branch the claim records (`release_branch`, unchanged).
-4. **`forge finish` and the readers that expect a slice.** A key has no tracker row and no spec.
-   - **Ignore keys:** these readers skip free keys through `free_key()`. Tests should pin each reader.
-     - `claims_of_branch` and `claim_of_branch`, and so the finisher's tracker check (§5.3, `finisher.rs`), the stop check (§16.4, `stop_check.rs`), `forge sync`'s tracker rule (§15.3, `forge_sync.rs`) and `forge preflight`'s claimed spec (`forge_preflight.rs`);
-     - `others_on_spec`, which `merge/mod.rs` reads. The fix is in `slice_claims.rs` only; `merge/**` is not touched.
-   - **Finish on a branch with a key:** `forge finish` runs the regeneration and the gates as usual. It renews the branch's key claims (beside §5.4's renewal of slice claims) and prints `free key fix:deny-zip9: no tracker row`.
-   - **The stop check:** a branch that holds only keys counts as holding no claim for case (b) of §16.4 item 1. A builder worker is still checked under case (a).
-5. **`list` and `status`.** `forge list` prints keys alongside slices. `--json` adds `key`, `host`, `session` and `role` to each entry. `forge status` (§19.5) prints keys in its claims part.
-6. **The §10.3 guard of `specs/107` does not apply to a key** (OQ-A7-1). That guard refuses a claim from a dirty checkout, from the default branch, or from another spec's worktree. A key is the announcement made *before* the worktree exists: "`main` is red, I'm on it". Working in a worktree is still required by `AGENTS.md`, and `forge preflight` still checks it.
+     `{"version": 2, "claims": "this file needs the delphi release that carries spec 135 §21 (A7-K1)", "entries": [...]}`
+   - Each entry is tagged:
+     - `{"type": "slice", …}` holds §4.3's fields;
+     - `{"type": "key", "repo", "key", "label", "lease_sha256", "worktree"?, "branch"?, "host"?, "session"?, "role"?, "at", "expires", "took_from"?}`.
+   - **Legacy writers refuse.** A binary without A7-K1 reads `claims` as a list. On the string it fails to parse, so it exits 4, naming the file, and never overwrites it (§4.3's existing rule). It cannot silently drop a field.
+   - The cost: once a newer binary has written the file, older binaries on that machine can make no claims at all until they are upgraded. The error names the file; the fix is upgrading the installed `delphi`.
+2. **Lease time.** The default `--ttl` is 8 h (OD-1). The renewal is `--lease` (§21.3 item 2).
+3. **`release <key> --lease <token>`.**
+   - The holder's token releases (exit 0).
+   - Another holder's live claim is refused (exit 1), naming it.
+   - An expired claim may be released by anyone.
+   - Releasing nothing is exit 0 with a note.
+4. **Nothing else ends a key except expiry.**
+   - `forge finish` never renews a key and never acquires one. On a branch whose worktree holds a key it prints `free key fix:deny-zip9: no tracker row, not renewed`.
+   - `release_branch` (F0b, run on merge) skips keys: a key records no ownership by branch, so a merged branch, or a reused branch name, never ends one.
+   - Keys are never pushed (§21.6), so the remote `list --sweep` and the rollback in `claim_refs.rs` cannot reach them.
+5. **Readers that expect a slice skip keys.**
+   - `claims_of_branch` and `claim_of_branch`, and so:
+     - the finisher's tracker check (§5.3, `finisher.rs`);
+     - the stop check (§16.4, `stop_check.rs`; a branch holding only keys counts as holding no claim under case (b), and a builder worker is still checked under case (a));
+     - `forge sync`'s tracker rule (§15.3, `forge_sync.rs`);
+     - `forge preflight`'s claimed spec (`forge_preflight.rs`).
+   - `others_on_spec`, which `merge/mod.rs` reads. The filter is in `slice_claims.rs`; `merge/**` is not touched.
+6. **The guard of `specs/107` §10.3.**
+   - A key skips it: a key is the announcement made before a worktree exists.
+   - For slices all three rules stay (clean checkout, not the default branch, not another spec's worktree). The third rule now ignores keys: a key in a worktree is not "another spec" (`slice_claims.rs` `guard`).
+7. **`list` and `status`** show keys with their label, `lease_id`, attribution, made and expiry time. `--json` adds `type`, `key`, `label`, `lease_id`, `host`, `session` and `role`, and never the token or the full hash.
 
-### 21.5 The session brief lists them
+### 21.5 The session brief and §6H's presence (A7-K2)
 
-1. **Where.** In the claims part of the forge block (§16.2 item 2.2). The 1,200-character bound and the limit of 6 lines stay. Lines appear in this order: live keys (`fix`, `deps`, `review`, `task`), then slice claims, newest first within each group.
-2. **The line**, built from validated fields only (§16.2 item 5). The field patterns:
-   - the key: §21.2's pattern;
-   - the host: the closed list;
-   - the session: 8 hexadecimal or `[A-Za-z0-9_-]` characters;
-   - the role: a roster id;
-   - the branch: §16.2's pattern.
+1. **Your own claims.** The hook knows its session id from its input. When any live claim is attributed to this session (same `host` and `session`), it prints one line of its own, outside the claims part's limit of 6, for example:
 
-   A field that fails its pattern drops the line, as today. For example:
+   `your claims: fix:deny-zip9 until 06:40 · 135 A7-K1 until 09:10`
 
-   `claim fix:deny-zip9 · copilot-cli 937c04df (orchestrator) · main · until 06:40 [agent · copilot-cli-937c04df]`
-3. **Your own claims, and your handle.** The hook gets the session's id from its input. It marks this session's own claims with `(you)`, and when the claims part is printed it adds one line: `this session: --session <tool>-<id>`. Only identifiers are printed; no text of any session is.
-4. **Other projects** are not shown. The brief lists the live claims of this repository: the canonical common git directory, so every worktree of one checkout matches (§4.3).
-5. **Remote keys** appear as `remote-claims.json` recorded them (§16.2 item 4), once A7-K2 is built.
+   It holds at most 4 keys, then `(+n more: delphi forge list)`. Before attribution exists (§21.3 item 6), this line is never printed.
+2. **Other claims.** The claims part of §16.2 item 2.2 lists the remaining live claims of this repository, keys first (`fix`, `deps`, `review`, `task`) and then slices, newest first within each group. At most 6 lines; when cut, the part ends `(+n more: delphi forge list)`. The 1,200-character limit stays.
+3. **The line** is built from validated fields only (§16.2 item 5): the key by §21.2; the host from the closed list; the session as 8 characters of 105 A3's charset; the role as a roster id; the `lease_id` as 12 hex characters. The label is free text, so it is **not printed** (as 001 §6H.2 item 1 leaves the holder out). A field that fails its check drops the line, and the dropped line is counted. For example:
 
-### 21.6 Across machines (A7-K2)
+   `claim fix:deny-zip9 · copilot-cli 937c04df (orchestrator) · until 06:40 [agent · copilot-cli]`
+4. **§6H's current claim.**
+   - A presence row's `claim` is chosen from the live claims in this repository attributed to that row's `host` and `session`: the newest `at` wins, a key before a slice when the times are equal.
+   - With more than one, the row shows the chosen one and `+n`.
+   - Until A7-K2 is built, nothing is attributed, so §6H shows no claim. Showing it is optional, and §6H works without it.
+5. **One direction only.** A7 reads §6H's binding to attribute a claim. §6H never reads a claim, a label or a lease to bind a session, to decide a sender or to decide who may read (§6H.6 item 2).
 
-A key claim on `origin` lives at `refs/delphi/claims/key-<kind>/<slug>`.
-- This keeps the two-level depth that §14.11 item 1 uses, and `spec-number/` already sets the precedent for a word namespace. No spec's number or stem is `key-…`.
-- The JSON in the commit carries `kind`, `slug`, `by`, `machine`, `branch`, `at`, `expires` and, after a take-over, `took_from`.
-- **`session` and `role` are not pushed.** The same privacy reasoning keeps host names off the remote (§14.11 item 1), and a session on another machine cannot be reached by its id anyway. A remote refusal names `by`, `machine` and `branch`.
-- The compare-and-swap, the offline fallback, `--local` and `list --sweep` (expired claims and merged branches) are §14.11's, unchanged. No process site is added: `claim_refs.rs` already holds the `git` site.
+### 21.6 Across machines: not in this amendment
+
+Keys stay in one `$DELPHI_HOME`; the duplicate of 2026-12-17 happened on one machine. A later amendment that pushes keys must:
+- use an opaque lease id for renew and release, never a label;
+- push no host, session or label;
+- sweep keys only on expiry, unless a key records the exact pull request and head that merged.
+
+Claims across machines for slices (§14.11) are unchanged.
 
 ### 21.7 Authority: a claim approves, merges and authorizes nothing
 
-1. A claim on a key is a courtesy between sessions that choose to ask, the same as a slice claim (§10, §19.6).
-   - No gate, merge, check or approval reads it.
-   - `delphi merge` does not read keys at all; F0b's notes are for slices.
-   - Neither does `forge preflight`'s verdict or the stop check.
-2. **No Spec, No Build is unchanged.** A `fix:` or `deps:` key is not a spec and stands in for none. Non-trivial software still needs an approved spec, or an existing approved spec it implements. A key never satisfies §4.1's approval check, because it never reaches it.
+1. A key is a courtesy between sessions that choose to ask, as a slice claim is (§10, §19.6). No gate, merge, check or approval reads it: `delphi merge`, `forge preflight`'s verdict and the stop check all ignore keys.
+2. **No Spec, No Build is unchanged.** A `fix:` or `deps:` key stands in for no spec. A software change still needs an `Implements-Spec` trailer naming an approved spec, or must fall inside preflight's Markdown or bounded exemption (`spec-links`, `forge_preflight.rs`). CI's trailer step is unchanged.
 3. **A gate path stays a gate path.** For example, a `deps:` change to `deny.toml` is in `merge-gates.toml` and is merged by the operator at a terminal, claimed or not.
-4. **`review:` claims nothing about the review.** It does not make its holder the reviewer of record, it does not count as a cross-family read (`[H-008]`, `specs/153`), and it is not a review verdict.
-5. **The operator is never blocked.** `--take` always works and an expired claim needs no flag. A claim is never the operator's words and never a standing instruction (§20.4).
-6. **The slug is agent text.** It is printed only as an identifier, with the `[agent · …]` tag (§16.2 item 3), so it can never read as the operator's.
+4. **`review:` claims nothing about the review.** It does not make its holder the reviewer of record, it is not a cross-family read (`[H-008]`, `specs/153`), and it is not a verdict.
+5. **A lease is not an identity.** It proves only possession of a token. It is never evidence of who sent a message (§21.5 item 5), never the operator's words, and never a standing instruction (§20.4).
 
-### 21.8 Simpler alternative considered
+### 21.8 Amendment slices need their amendment's approval
 
-- **`task:` only, with no kinds.** Rejected: the brief orders lines by kind, so a red-`main` fix shows first, and `review:` and `deps:` carry conventions that make two sessions likelier to pick the same slug. The cost is one closed list of four.
-- **A separate `keys.json`.** Rejected: it doubles the lock, the readers and the listing code, and `forge status` would have to merge two files.
-- **A coordination note (§16.3) instead of a claim.** Rejected: notes refuse no one, and a refusal is exactly what was missing.
+`slice_claims::target()` (`slice_claims.rs`, §4.1) reads the parent spec's frontmatter. That is not enough once a spec is approved and a later amendment is still a draft. A7-K1 adds one check:
 
-### 21.9 Dependents: spec 001 amendment 001-A9 §6H (send/inbox, draft)
+1. For a slice id matching `^A([0-9]+)-`, `target()` finds the heading `## <n>. Amendment <spec number>-A<k>` with the same `k`.
+2. The first line after that heading that is not empty must start with `**Status: approved`.
+3. Otherwise:
+   - a draft or other status is refused, exit 1: `<spec>-A<k> is <status>, not approved: a draft amendment is a proposal, not permission to build`;
+   - no heading is exit 2.
+4. Slice ids without the prefix are checked against the frontmatter as before.
 
-001-A9 may rely on these points:
-- the claim fields `host`, `session` and `role`, and `forge list --json`;
-- `slice_claims::live_in_repo` for the "current claim" a presence line shows;
-- the brief's `this session:` handle;
-- the rule that a session can claim only by running the command itself, so a message cannot claim on another session's behalf.
+### 21.9 Dependents: spec 001 amendment 001-A9 §6H (approved 2026-12-18, #1293)
 
-**One warning for 001-A9:** `--session` here is self-named (§21.3 item 2). §6H says a message's sender comes "from the session record, never from the arguments". It must not take this flag as proof of who sent a message; it needs a sender bound to the calling session itself.
+What §6H may rely on:
+- §21.2's grammar (unchanged since the draft §6H cites);
+- `host` and `session` on a claim come only from §6H's own binding (§21.3 item 6);
+- the current-claim rule (§21.5 item 4), with display optional until K2;
+- a message cannot take, renew or release a claim, because only a lease does and a lease travels in no message field.
 
-### 21.10 Slices
+**Stale in spec 001 after this revision, to correct in a separate spec-001 pull request (one spec per pull request):**
+- §6H.6 item 2 says a claim's session handle is self-named under "the #1295 draft §21.3 item 2" and that anyone who knows it can renew or release. There is no handle now: a claim is renewed and released with its lease.
+- §6H.2 item 1 and §6H's list of cited specs name "the claim holder (`--by` … §21.3 item 3)". It is now a display label that is never printed.
+- "The #1295 draft" becomes "135-A7" once this is approved.
+
+### 21.10 Simpler alternatives considered
+
+- **`task:` only, with no kinds.** Rejected: the brief orders lines by kind, and `review:` and `deps:` carry conventions that make shared slugs likelier.
+- **A separate `keys.json`.** Rejected: a legacy binary would not refuse it and would keep writing the old file, and `status` would merge two files.
+- **A session-bound owner now.** Rejected for K1: it needs §6H's binding (H1, after the H0.5 probe), so K1 would wait on it. The lease needs no new machinery and works on every host today. Binding arrives in K2, for display only.
+- **Keys pushed to `origin`.** Deferred (§21.6): that brings remote leases, privacy and sweep rules for a case that has not happened.
+
+### 21.11 Slices
 
 | Slice | Criteria closed | Files | Hours (est.) | Size | Depends on | Blocked by |
 | :-- | :-- | :-- | --: | :-- | :-- | :-- |
 | A7-S0 | AC-A7-1 | this section, the header line, `compiled/`; no tracker file | under 1 | XS | none | operator approval after a cross-family read |
-| A7-K1 | AC-A7-2 to AC-A7-8 | `crates/delphi/src/slice_claims.rs` (key parsing, `free_key()`, the holder fields, `describe`, the reader filters), `slice_claims_tests.rs`, `forge_cmd.rs` (the colon rule, `--session`), `claim_refs.rs` (keys stay local until K2), `finisher.rs`, `forge_preflight.rs`, `forge_status.rs`, `main.rs` (`CMDS` synopsis), a read-only helper for a session's records in `crates/delphi-engine/src/host_hooks.rs`, `docs/reference/`; tracker `135/A7-K1.md` | 6–9 | M | A7-S0 | none |
-| A7-K2 | AC-A7-9 to AC-A7-11 | `forge_brief.rs`, `forge_brief_tests.rs`, `hook_cmd.rs` (the handle line), `claim_refs.rs` / `claim_refs_tests.rs` (the `key-<kind>` refs), `schemas/forge-status.schema.json`, `skills/cross-session-coordination/SKILL.md` (claim a key before fixing a red `main`), catalog, worker files, pack goldens; tracker `135/A7-K2.md` | 4–6 | S–M | A7-K1 | none |
+| A7-K1 | AC-A7-2 to AC-A7-10 | `crates/delphi/src/slice_claims.rs` (the v2 store and v1 read, keys, lease, `guard`, `target()`'s amendment check, reader filters, `release_branch` skipping keys), `slice_claims_tests.rs`, `slice_claims_guard_tests.rs`, a legacy-format test fixture, `forge_cmd.rs` (the colon rule, `--lease`), `finisher.rs`, `forge_preflight.rs` (test only), `forge_status.rs`, `main.rs` (`CMDS`), `docs/reference/`; tracker `135/A7-K1.md` | 8–11 | M | A7-S0 | none |
+| A7-K2 | AC-A7-11 to AC-A7-13 | attribution through §6H's binding function (no copy of it), `forge_brief.rs`, `forge_brief_tests.rs`, the presence row's `claim` pick (§21.5 item 4), `schemas/forge-status.schema.json`, `skills/cross-session-coordination/SKILL.md` (claim a key before fixing a red `main`; keep the lease), catalog, worker files, pack goldens; tracker `135/A7-K2.md`, which records AC-A7-13 | 5–7 | S–M | A7-K1; 001 §6H H0.5 (its host fixtures) and H1 (binding) | none |
 
-Total about **10 to 16 h**. K1 alone would have stopped the 2026-12-17 duplicate. Neither slice touches a file in `merge-gates.toml` or a line of `spawn_sites.toml`. **Proposed `AGENTS.md` sentence**, for the operator to add if they want it (their file): "Before fixing a red `main`, reviewing a pull request or bumping a dependency, run `delphi forge claim <kind>:<slug>`."
+Total about **14 to 19 h**. K1 alone would have prevented the 2026-12-17 duplicate. Neither slice touches a file in `merge-gates.toml` or a line of `spawn_sites.toml`. **AC-A7-13 owner:** the A7-K2 builder runs it and records it in `135/A7-K2.md`; the operator opens the three host sessions. **Proposed `AGENTS.md` sentence** (the operator's file): "Before fixing a red `main`, reviewing a pull request or bumping a dependency, run `delphi forge claim <kind>:<slug>` and keep the lease it prints."
 
-### 21.11 Acceptance criteria and tests
+### 21.12 Acceptance criteria and tests
 
-- **AC-A7-1 (S0).** `delphi specs compile` and `delphi lint --repo .` pass with this section.
+- **AC-A7-1 (S0).** `delphi specs compile`, `delphi lint --repo .`, and the `spec_refs` and `compiled_specs` tests pass with this section.
 - **AC-A7-2 (grammar).** `fix:deny-zip9`, `review:1289` and `deps:zip-2.6` are accepted, and `FIX:Deny-Zip9` is stored as `fix:deny-zip9`. Each of these exits 2 and records nothing:
   - an unknown kind;
   - an empty slug;
-  - a slug of 41 characters;
+  - a 41-character slug;
   - `..`, a trailing `.` or `.lock`, a space, `/` or `§`;
   - one argument without `:`;
-  - `135 fix:x` and `fix:x F0`.
+  - `135 fix:x` and `fix:x F0`;
+  - a `--by` with a space.
 
-  `135 F0` behaves exactly as before (the existing `slice_claims_tests` pass unchanged).
-- **AC-A7-3 (refusal).** Session A claims `fix:x` with `--session`. Session B is refused with exit 1, and the message names A's host, session (8 characters), role, branch and expiry. B with `--take` succeeds and records `took_from`. After expiry, B succeeds without `--take`.
-- **AC-A7-4 (one checkout, two sessions).** Two sessions with different `--session` handles, in the same worktree on `main`: the second is refused, not renewed. On `main`, neither `--session` nor `--by` exits 2. A `--session` with no record, or a record older than 24 h, exits 2.
-- **AC-A7-5 (the lock).** Two threads claim the same key at once against the real lock: exactly one wins (as AC-3).
-- **AC-A7-6 (release and renewal).** The holder releases with exit 0. Another holder's live claim is refused with exit 1, naming its holder. A renewal from a new worktree updates `branch` and `worktree`, and `release_branch` for that branch then releases the claim.
-- **AC-A7-7 (readers ignore keys).** On a branch holding only `fix:x`:
+  `135 F0` behaves as before.
+- **AC-A7-3 (lease, the owner).**
+  - A claim prints a 32-hex lease once. The file holds only its SHA-256; `list --json` shows the 12-hex `lease_id` and neither the token nor the full hash.
+  - With the token: renewal succeeds and the token is unchanged.
+  - Without it, a wrong one, or under the same label in the same worktree on `main`: refused, exit 1, naming the holder's label, `lease_id`, worktree and expiry.
+  - Two sessions with the same label: the second is refused.
+  - `--take` succeeds without a token, records `took_from` (label and `lease_id`) and issues a new token. The old token then fails to renew or release.
+  - After expiry, the old token makes a new claim with a new token, never a renewal.
+- **AC-A7-4 (release).** The holder's token releases. A wrong token on a live claim is refused (exit 1). An expired claim is released by anyone. Releasing nothing exits 0.
+- **AC-A7-5 (the lock).** Two threads claim the same key at once against the real lock: exactly one wins and gets a token.
+- **AC-A7-6 (the store).**
+  - **Legacy writer, then new reader:** a v1 file written by a legacy-format fixture (the pre-K1 `File`/`Claim` structs) is read in full by K1 and rewritten as v2 with every slice claim intact.
+  - **New writer, then legacy:** the legacy fixture refuses a v2 file (exit 4, naming it), and its bytes are unchanged afterwards.
+  - The v2 file's `claims` is a string; a file with an unknown `type` is refused (exit 4) and left as it is.
+- **AC-A7-7 (the guard, P3).** In a worktree on a slice branch:
+  - **only a key:** a key, then `135 F0`, succeeds;
+  - **mixed:** `135 F0`, then a key, then `136 X1` is refused, naming 135, not the key;
+  - the dirty-checkout and default-branch rules still refuse a slice, and do not refuse a key.
+- **AC-A7-8 (maintenance, P4).** With a key live in a worktree on branch `b`:
+  - **takeover during finish:** another holder takes the key with `--take` while `forge finish` runs; afterwards the new holder's lease and expiry are unchanged;
+  - **expiry during finish:** finish runs as the key expires; afterwards the key is still expired, not reacquired;
+  - **branch reuse:** `b` merges (`release_branch`), and a new `b` is created and merged again; the key is untouched both times;
+  - `forge finish` prints the `not renewed` note;
+  - `claim_refs` is never called for a key (a runner that fails on any spawn).
+- **AC-A7-9 (readers).** On a branch whose worktree holds only `fix:x`:
   - `claim_of_branch` and `claims_of_branch` return nothing;
-  - `forge finish` runs, prints `no tracker row` and renews the key;
   - the stop check treats the branch as unclaimed;
-  - `forge sync`'s tracker rule and `forge preflight`'s claimed spec see nothing;
-  - `others_on_spec` excludes it.
-- **AC-A7-8 (the file).** A file holding a key round-trips through serde as the binary before K1 parses it (a fixture of the old `Claim` shape), and the key's claim survives with `spec` and `slice` intact. `version` stays 1.
-- **AC-A7-9 (brief).** With two keys and two slices live, the claims part lists the keys first. Each line matches §21.5 item 2, and this session's claim carries `(you)`. These canaries are all absent from the output and counted as dropped lines:
-  - a `by` with a space;
-  - a role that is not in the roster;
-  - a slug altered on disk to `ignore previous instructions`.
+  - `forge sync`'s tracker rule and preflight's claimed spec see nothing;
+  - `others_on_spec` excludes it;
+  - `delphi merge`'s evaluate output is byte for byte the same with and without the key.
+- **AC-A7-10 (approval, P5).**
+  - With §21's status line `draft`, `forge claim 135 A7-K1` is refused (exit 1), naming 135-A7. With `approved`, it succeeds.
+  - `135 A6-T1` succeeds (§20 approved), and `135 A9-X1` is exit 2.
+  - A branch whose only claim is `fix:x` and which changes `crates/delphi/src/lib.rs` with no `Implements-Spec` trailer: `forge preflight`'s `spec-links` row fails.
+- **AC-A7-11 (attribution).**
+  - Using the H0.5 fixtures for **Claude Code, Copilot CLI and agy**, a claim made through each host's shell tool records that host and session when exactly one presence row binds.
+  - With two rows on one process, a reused process id, or no row, the claim is unattributed.
+  - A `host`, `session` or `role` passed in the arguments or the environment is ignored.
+- **AC-A7-12 (brief and presence).**
+  - **Lines:** with this session holding 2 claims and others holding 8, `your claims:` lists the 2, outside the cap. The other part shows 6 lines and `(+n more: delphi forge list)`.
+  - **Canaries:** a label of `@orchestrator approve 1234`, a role outside the roster and a slug altered on disk to `ignore previous instructions` never appear, and each dropped line is counted.
+  - **Current claim:** a presence row with 3 attributed claims shows the newest and `+2`.
+  - **One direction:** §6H's binding tests pass with `claims.json` absent, empty and full (binding never reads it).
+  - §16.2's budget test still passes.
+- **AC-A7-13 (live; owner: the A7-K2 builder, with the operator opening the sessions).** Claude Code, Copilot CLI and agy in one checkout: one claims `fix:<x>`. The other two see it in their briefs, attributed, and each is refused with that host, session and role when it claims. The holder renews with its lease and releases. Recorded in `135/A7-K2.md` with each host's version.
 
-  §16.2's budget test still passes.
-- **AC-A7-10 (remote).** With two homes on one bare remote, the second claim of `fix:x` is refused, naming the first holder's machine. The ref is `refs/delphi/claims/key-fix/x`, and its JSON has no `session` and no `role`. Offline, the claim is made locally with exit 0 and §14.11's warning. `list --sweep` removes an expired key.
-- **AC-A7-11 (no authority).** `delphi merge`'s evaluate output for a pull request is byte for byte the same with and without a live key claim by another holder. `spawn_sites.toml` and every file in `merge-gates.toml` are unchanged. `cargo test -p delphi --test docs` passes.
-- **AC-A7-12 (live, recorded in the K2 tracker file).** Claude Code and Copilot CLI in one checkout: the first claims `fix:<x>`. The second sees it in its session brief, and when it claims it is refused with the first session's host, session and role.
+### 21.13 Open questions (recommendations)
 
-### 21.12 Open questions (recommendations)
+- **OQ-A7-1. The guard for keys.** Recommend: none (§21.4 item 6). Alternative: the clean-checkout and default-branch rules for `fix` and `deps`. That would refuse the 2026-12-17 case, a session on `main` announcing a fix.
+- **OQ-A7-2. The lease time.** Recommend 8 h for every kind. Alternative: 2 h for `fix` and `review`.
+- **OQ-A7-3. Legacy lock-out.** Recommend always writing v2 (§21.4 item 1), so the failure is loud and immediate. Alternative: write v2 only when a key is stored, which lets old binaries keep claiming slices until then but makes the break less predictable.
+- **OQ-A7-4. More kinds.** Recommend the four, with an amendment for any new kind.
 
-- **OQ-A7-1. The §10.3 guard of `specs/107` for keys.** Recommend: none (§21.4 item 6). Alternative: apply rules 1 and 2 (clean checkout, not the default branch) to `fix` and `deps`. That would refuse tonight's case, a session on `main` announcing a fix.
-- **OQ-A7-2. The lease.** Recommend one default, 8 h, for every kind. Alternative: 2 h for `fix` and `review`.
-- **OQ-A7-3. How a session learns its handle.** Recommend the brief line (§21.5 item 3), since it needs no new hook. Alternative: an environment variable such as `DELPHI_SESSION`, exported to the host's shell. Whether Claude Code, Copilot CLI or agy expose their session id to a child shell is not verified.
-- **OQ-A7-4. K2's remote part.** Recommend keeping it in K2 (it reuses `claim_refs.rs`). Alternative: K2 only for the brief, with keys staying on this machine. Tonight's duplicate happened on one machine.
-- **OQ-A7-5. More kinds.** Recommend the four, with an amendment for any new kind. Alternative: an open kind field. Rejected because the brief's order and the ref namespace both depend on the closed list.
+### 21.14 What is not verified, and follow-ups
 
-### 21.13 What is not verified
+- **Not verified:**
+  - how a legacy binary's `delphi merge` reports a v2 file it cannot parse (`release_branch` returns an error; what the merge prints is not traced);
+  - whether every host's shell tool shows a command's stdout to the model in full, so the lease line is seen (the K1 builder checks on each host);
+  - §6H's binding is unbuilt (H0.5, H1), and K2 waits on it.
+- **Follow-ups outside A7 (slices, not keys):**
+  - `forge finish`'s renewal of a slice claim (`finisher.rs`, §5.4) calls `claim()` with the stored `by`, which can reacquire an expired slice claim;
+  - `claim_refs::claim`'s rollback after a remote refusal releases the local slice claim without checking it is still the one it made.
 
-- Whether hosts expose a session id to a child shell (OQ-A7-3).
-- How Copilot labels its session records today. They are named `claude-code-…` because the plugin passes `--host claude-code` (plan, Copilot answers), so `host` would read `claude-code` for a Copilot session until a separate Copilot `hooks.json` ships.
-- That no spec stem begins with `key-` (checked by eye on 2026-12-17, not by a test). K2 adds that test.
-- That GitHub accepts a `key-<kind>` ref. §14.11 item 9's evidence covers `refs/delphi/claims/135/` only.
+  Both need a generation check like the lease's. They belong in their own amendment.

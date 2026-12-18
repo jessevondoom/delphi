@@ -630,7 +630,7 @@
       "level": 2,
       "line": 1115,
       "number": "21",
-      "title": "Amendment 135-A7 (draft, 2026-12-17): claims on free task keys, for work that is not a slice"
+      "title": "Amendment 135-A7 (draft, 2026-12-17; revised 2026-12-18): claims on free task keys, for work that is not a slice"
     },
     {
       "level": 3,
@@ -640,81 +640,87 @@
     },
     {
       "level": 3,
-      "line": 1123,
+      "line": 1127,
       "number": "21.2",
       "title": "The key"
     },
     {
       "level": 3,
-      "line": 1147,
+      "line": 1152,
       "number": "21.3",
-      "title": "Who holds a claim: the session, not just the branch"
+      "title": "Who holds a key: the lease, not the label"
     },
     {
       "level": 3,
-      "line": 1173,
+      "line": 1178,
       "number": "21.4",
-      "title": "Same store, same lease; what each command does with a key"
+      "title": "The store, and what each command does with a key"
     },
     {
       "level": 3,
-      "line": 1190,
+      "line": 1212,
       "number": "21.5",
-      "title": "The session brief lists them"
+      "title": "The session brief and §6H's presence (A7-K2)"
     },
     {
       "level": 3,
-      "line": 1207,
+      "line": 1229,
       "number": "21.6",
-      "title": "Across machines (A7-K2)"
+      "title": "Across machines: not in this amendment"
     },
     {
       "level": 3,
-      "line": 1215,
+      "line": 1238,
       "number": "21.7",
       "title": "Authority: a claim approves, merges and authorizes nothing"
     },
     {
       "level": 3,
-      "line": 1227,
+      "line": 1246,
       "number": "21.8",
-      "title": "Simpler alternative considered"
+      "title": "Amendment slices need their amendment's approval"
     },
     {
       "level": 3,
-      "line": 1233,
+      "line": 1257,
       "number": "21.9",
-      "title": "Dependents: spec 001 amendment 001-A9 §6H (send/inbox, draft)"
+      "title": "Dependents: spec 001 amendment 001-A9 §6H (approved 2026-12-18, #1293)"
     },
     {
       "level": 3,
-      "line": 1243,
+      "line": 1270,
       "number": "21.10",
+      "title": "Simpler alternatives considered"
+    },
+    {
+      "level": 3,
+      "line": 1277,
+      "number": "21.11",
       "title": "Slices"
     },
     {
       "level": 3,
-      "line": 1253,
-      "number": "21.11",
+      "line": 1287,
+      "number": "21.12",
       "title": "Acceptance criteria and tests"
     },
     {
       "level": 3,
-      "line": 1286,
-      "number": "21.12",
+      "line": 1345,
+      "number": "21.13",
       "title": "Open questions (recommendations)"
     },
     {
       "level": 3,
-      "line": 1294,
-      "number": "21.13",
-      "title": "What is not verified"
+      "line": 1352,
+      "number": "21.14",
+      "title": "What is not verified, and follow-ups"
     }
   ],
   "schema_version": 1,
   "source": {
     "path": "specs/135-the-forge-first-cut-slice-claims-a-finisher-and-a-cross-family-review-that-runs-the-tests.md",
-    "sha256": "1dbb82ab834758ecfb18901edf346f7c048e4d55c11b897c5cf7fe8c77547908"
+    "sha256": "fbf7890a65e923053876c4557d73e0c1828fc4164bb728231dec5bbdd896bf2e"
   },
   "source_status_at_hash": {
     "line": {
@@ -727,7 +733,7 @@
       },
       "text": "status: approved   # by the operator, 2026-11-20, IN ADVANCE, in a host session (\"build F0 to F2 then we can try F4?\"), said of a plan shown to them in that session (F0 slice claims, F1 a deterministic finisher, F2 a cross-family reviewer that can run the tests, F3 deferred, F4 a replay experiment). This text was written afterwards by an architect agent from that plan and the code; the operator has not read it line by line. No Council has read it. Open decisions (section 11) take their recommendations unless the operator says otherwise. F4 spends the operator's tokens and runs only on the operator's yes for it."
     },
-    "sha256": "1dbb82ab834758ecfb18901edf346f7c048e4d55c11b897c5cf7fe8c77547908",
+    "sha256": "fbf7890a65e923053876c4557d73e0c1828fc4164bb728231dec5bbdd896bf2e",
     "word": "approved"
   },
   "spec": {
@@ -742,10 +748,10 @@
   "summary": {
     "kind": "quote",
     "span": {
-      "end": 6882,
+      "end": 7028,
       "end_line": 31,
       "line": 31,
-      "start": 6564
+      "start": 6710
     },
     "text": "The idea discussed with the operator was a \"forge\": a host calls Delphi with an approved slice and gets a pull request back, built by seats of several model families. Read against what actually goes wrong, most of the value is not in many writers. It is in four recurring failures, three of which need no model at all:"
   }
