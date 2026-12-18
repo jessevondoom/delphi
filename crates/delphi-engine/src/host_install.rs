@@ -463,7 +463,7 @@ fn retire(plan: &Plan, map: &mut BTreeMap<String, String>, write: bool, only: Op
             }
             continue;
         };
-        let (left, folders) = pinned::recovered(&dir, name);
+        let (left, folders) = pinned::recovered(&dir, parent, name)?;
         for (rel, id) in folders {
             same_folder(parent, &rel, id)?;
         }
@@ -918,8 +918,10 @@ pub(crate) mod pinned {
     /// behind, publication unknown) is what an interrupted run left; the rest are backups earlier runs completed.
     /// The second list is each folder read, relative to `dir`, with the device and inode of the descriptor it was read through, so
     /// a caller can check its path still names it before printing one (review of #1287 round 9).
+    /// Each run folder under `.delphi-retired` must pass the same check as every folder on the install path ([`component_ok`],
+    /// review of #1287 round 10); one that does not is refused, named under `shown` (the path `dir` was opened as).
     #[allow(clippy::type_complexity)]
-    pub fn recovered(dir: &OwnedFd, name: &OsStr) -> (Vec<(std::ffi::OsString, bool)>, Vec<(std::ffi::OsString, (u64, u64))>) {
+    pub fn recovered(dir: &OwnedFd, shown: &Path, name: &OsStr) -> Result<(Vec<(std::ffi::OsString, bool)>, Vec<(std::ffi::OsString, (u64, u64))>), String> {
         let mut out = Vec::new();
         let mut folders = Vec::new();
         let new_name = format!("{}.new", name.to_string_lossy());
@@ -933,23 +935,29 @@ pub(crate) mod pinned {
         }
         let Ok(Some(rec)) = recovery(dir, false) else {
             out.sort();
-            return (out, folders);
+            return Ok((out, folders));
         };
         folders.extend(id(&rec).map(|i| (std::ffi::OsString::from(RECOVERY), i)));
         for run in list(&rec) {
             let Some(rfd) = c(&run).ok().and_then(|n| openat(Some(&rec), &n, libc::O_RDONLY | libc::O_DIRECTORY, 0)) else { continue };
+            let rel = Path::new(RECOVERY).join(&run);
+            if !(ours(&rfd, libc::S_IFDIR) && component_ok(&rfd)) {
+                return Err(unsafe_component(&shown.join(&rel)));
+            }
+            // Every run folder read is recorded, whether or not it held anything for `name`, so a swap of any of them is caught.
+            folders.extend(id(&rfd).map(|i| (rel.clone().into_os_string(), i)));
             for e in list(&rfd) {
                 let s = e.to_string_lossy();
                 let Some(rest) = s.strip_prefix(&*format!("{}.", name.to_string_lossy())) else { continue };
                 if ["pending", "new", "retired", "replaced"].contains(&rest) {
-                    out.push((Path::new(RECOVERY).join(&run).join(&e).into_os_string(), rest == "pending" || rest == "new"));
+                    out.push((rel.join(&e).into_os_string(), rest == "pending" || rest == "new"));
                 }
             }
         }
         out.sort();
         #[cfg(test)]
         hook::at(hook::Stage::Listed);
-        (out, folders)
+        Ok((out, folders))
     }
 
     /// The names in an open folder (not `.` or `..`), read from a duplicate descriptor so `dir` itself is untouched.
@@ -1107,20 +1115,29 @@ pub(crate) mod pinned {
         }
     }
 
+    /// Linux (review of #1287 round 10): any named-user or named-group entry, whatever its permissions, in the access ACL or in
+    /// the default ACL a folder hands to what is made in it, is refused; an ACL that cannot be read or parsed is refused too.
     #[cfg(target_os = "linux")]
     fn acl_allows(fd: &OwnedFd) -> bool {
-        let mut buf = [0u8; 4096];
-        // SAFETY: `buf` is writable for its length; the name is a valid C string.
-        let n = unsafe { libc::fgetxattr(fd.as_raw_fd(), c"system.posix_acl_access".as_ptr(), buf.as_mut_ptr().cast(), buf.len()) };
-        if n < 0 {
-            return !matches!(std::io::Error::last_os_error().raw_os_error(), Some(libc::ENODATA) | Some(libc::ENOTSUP));
-        }
-        let b = &buf[..n as usize];
+        [c"system.posix_acl_access", c"system.posix_acl_default"].iter().any(|name| {
+            let mut buf = [0u8; 4096];
+            // SAFETY: `buf` is writable for its length; the name is a valid C string.
+            let n = unsafe { libc::fgetxattr(fd.as_raw_fd(), name.as_ptr(), buf.as_mut_ptr().cast(), buf.len()) };
+            if n < 0 {
+                return !matches!(std::io::Error::last_os_error().raw_os_error(), Some(libc::ENODATA) | Some(libc::ENOTSUP));
+            }
+            named_acl_entries(&buf[..n as usize])
+        })
+    }
+
+    /// Whether a Linux `system.posix_acl_*` xattr value holds a named entry, or cannot be parsed: a 4-byte version, then 8-byte
+    /// entries of tag (u16), perm (u16) and id (u32), little-endian; ACL_USER is 0x02 and ACL_GROUP 0x08.
+    #[cfg(any(target_os = "linux", test))]
+    pub fn named_acl_entries(b: &[u8]) -> bool {
         if b.len() < 4 || (b.len() - 4) % 8 != 0 {
             return true;
         }
-        // Entries after the 4-byte version: tag (u16), perm (u16), id (u32), little-endian. ACL_USER 0x02, ACL_GROUP 0x08, write 0x02.
-        b[4..].chunks(8).any(|e| matches!(u16::from_le_bytes([e[0], e[1]]), 0x02 | 0x08) && u16::from_le_bytes([e[2], e[3]]) & 0x02 != 0)
+        b[4..].chunks(8).any(|e| matches!(u16::from_le_bytes([e[0], e[1]]), 0x02 | 0x08))
     }
 
     #[cfg(not(any(target_os = "macos", target_os = "linux")))]
@@ -1584,7 +1601,7 @@ impl PinnedFolder {
     /// The path shown, and each folder read, must still name what was read through the descriptor (review of #1287 round 9).
     pub fn recovered(&self, name: &OsStr) -> Result<Vec<(PathBuf, bool)>, String> {
         self.named()?;
-        let (found, folders) = pinned::recovered(&self.fd, name);
+        let (found, folders) = pinned::recovered(&self.fd, &self.path, name)?;
         for (rel, id) in folders {
             same_folder(&self.path, &rel, id)?;
         }
@@ -2350,7 +2367,7 @@ mod tests {
         assert_eq!(entries(&base), vec![".delphi-retired".to_string()]);
         assert_eq!(std::fs::read_to_string(base.join(&backup)).unwrap(), ours);
         assert_eq!(std::os::unix::fs::PermissionsExt::mode(&std::fs::metadata(base.join(".delphi-retired")).unwrap().permissions()) & 0o777, 0o700);
-        assert_eq!(pinned::recovered(&dir, name).0, vec![(backup.clone(), false)], "a completed backup is found, inside the recovery folder");
+        assert_eq!(pinned::recovered(&dir, Path::new("/"), name).unwrap().0, vec![(backup.clone(), false)], "a completed backup is found, inside the recovery folder");
         // A second retirement gets a run folder of its own; the first backup is untouched.
         std::fs::write(&file, ours).unwrap();
         let pinned::Removal::Retired { backup: second } = retire().unwrap() else { panic!("retired") };
@@ -2420,7 +2437,7 @@ mod tests {
         assert_eq!(std::fs::read_to_string(&file).unwrap(), "written after the move\n");
         assert_eq!(std::fs::read_to_string(base.join(&aside)).unwrap(), "changed mid-way\n");
         assert!(aside.to_string_lossy().starts_with(".delphi-retired/") && aside.to_string_lossy().ends_with(".pending"));
-        assert_eq!(pinned::recovered(&dir, name).0, vec![(aside.clone(), true)]);
+        assert_eq!(pinned::recovered(&dir, Path::new("/"), name).unwrap().0, vec![(aside.clone(), true)]);
         clean(&base);
 
         // Replaced after the check, then the folder made read-only after the move, so it cannot be renamed back: a failed restore,

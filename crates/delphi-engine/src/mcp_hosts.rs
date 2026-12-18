@@ -2826,6 +2826,91 @@ mod tests {
         assert_eq!(std::fs::read_to_string(away.join("1-1-1/delphi-architect.toml.replaced")).unwrap(), "old", "nothing deleted");
     }
 
+    /// Review of #1287 round 10, P1: each run folder under `.delphi-retired` passes the same check as every folder on the install
+    /// path; one others can write is refused, naming it, with no path in it printed. A run folder swapped after it was read is
+    /// caught by its identity before any path in it is printed.
+    #[test]
+    fn a_run_folder_others_can_write_is_refused_and_a_swapped_one_prints_nothing() {
+        use crate::host_install::pinned::hook;
+        use std::os::unix::fs::PermissionsExt;
+        let t = tempfile::tempdir().unwrap();
+        let base = std::fs::canonicalize(t.path()).unwrap();
+        let dir = base.join("agents");
+        install_codex_agents(&dir, &none(), false, true, &mut || true, &mut Vec::new()).unwrap();
+        let run = dir.join(".delphi-retired/2-2-2");
+        std::fs::create_dir_all(&run).unwrap();
+        std::fs::set_permissions(dir.join(".delphi-retired"), std::fs::Permissions::from_mode(0o700)).unwrap();
+        let left = run.join("delphi-architect.toml.replaced");
+        std::fs::write(&left, "old").unwrap();
+        std::fs::set_permissions(&run, std::fs::Permissions::from_mode(0o777)).unwrap();
+        let mut out = Vec::new();
+        let e = install_codex_agents(&dir, &none(), false, true, &mut || panic!("nothing to ask"), &mut out).unwrap_err();
+        let said = String::from_utf8(out).unwrap();
+        assert!(e.contains(&format!("{} is not yours or root's, or group or others can write it", run.display())), "{e}");
+        assert!(!said.contains(&*left.to_string_lossy()), "no path in it printed: {said}");
+        assert_eq!(std::fs::read_to_string(&left).unwrap(), "old");
+        // Safe again: listed. Then swapped after it was read: nothing printed, nonzero, nothing deleted.
+        std::fs::set_permissions(&run, std::fs::Permissions::from_mode(0o700)).unwrap();
+        let mut out = Vec::new();
+        install_codex_agents(&dir, &none(), false, true, &mut || panic!("nothing to ask"), &mut out).unwrap();
+        assert!(String::from_utf8(out).unwrap().contains(&*left.to_string_lossy()));
+        let (r2, away) = (run.clone(), base.join("away-run"));
+        let a2 = away.clone();
+        hook::set(move |stage| {
+            if stage == hook::Stage::Listed && !a2.exists() {
+                std::fs::rename(&r2, &a2).unwrap();
+                std::fs::create_dir(&r2).unwrap();
+                std::fs::set_permissions(&r2, std::fs::Permissions::from_mode(0o700)).unwrap();
+            }
+        });
+        let mut out = Vec::new();
+        let e = install_codex_agents(&dir, &none(), false, true, &mut || panic!("nothing to ask"), &mut out).unwrap_err();
+        hook::clear();
+        let said = String::from_utf8(out).unwrap();
+        assert!(e.contains("no longer names the folder Delphi read") && e.contains("2-2-2"), "{e}");
+        assert!(!said.contains(".delphi-retired/") && !said.contains("Nothing to write"), "no path printed: {said}");
+        assert_eq!(std::fs::read_to_string(away.join("delphi-architect.toml.replaced")).unwrap(), "old", "nothing deleted");
+    }
+
+    /// Review of #1287 round 10, P2: on Linux, a named-user or named-group ACL entry is refused whatever its permissions, in the
+    /// access ACL or a folder's default ACL. The xattr parser is checked on every platform; the `setfacl` run on Linux only.
+    #[test]
+    fn a_named_acl_entry_of_any_permission_is_refused() {
+        use crate::host_install::pinned::named_acl_entries;
+        let entry = |tag: u16, perm: u16| [tag.to_le_bytes(), perm.to_le_bytes()].concat().into_iter().chain(0u32.to_le_bytes()).collect::<Vec<u8>>();
+        let acl = |es: &[(u16, u16)]| 2u32.to_le_bytes().into_iter().chain(es.iter().flat_map(|&(t, p)| entry(t, p))).collect::<Vec<u8>>();
+        assert!(!named_acl_entries(&acl(&[(0x01, 6), (0x04, 4), (0x20, 4)])), "owner, group and other only");
+        assert!(named_acl_entries(&acl(&[(0x01, 6), (0x02, 4), (0x04, 4), (0x10, 4), (0x20, 4)])), "a read-only named user");
+        assert!(named_acl_entries(&acl(&[(0x01, 6), (0x04, 4), (0x08, 0), (0x10, 0), (0x20, 4)])), "a named group with nothing");
+        assert!(named_acl_entries(&[2, 0, 0]), "unparseable is refused");
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_read_only_named_acl_grant_on_the_install_path_is_refused_on_linux() {
+        let t = tempfile::tempdir().unwrap();
+        let top = std::fs::canonicalize(t.path()).unwrap().join("top");
+        let agents = top.join("agents");
+        std::fs::create_dir_all(&agents).unwrap();
+        let setfacl = |args: &[&str], at: &std::path::Path| std::process::Command::new("setfacl").args(args).arg(at).status();
+        match setfacl(&["-m", "u:0:r"], &top) {
+            Ok(s) if s.success() => {}
+            other => {
+                eprintln!("SKIPPED (not a pass): setfacl is missing or this filesystem has no ACLs ({other:?}), so the Linux ACL refusal went untested");
+                return;
+            }
+        }
+        let e = install_codex_agents(&agents, &none(), false, true, &mut || true, &mut Vec::new()).unwrap_err();
+        assert!(e.contains(&format!("{} is not yours or root's, or group or others can write it, or an ACL lets another user in", top.display())), "{e}");
+        assert!(std::fs::read_dir(&agents).unwrap().next().is_none(), "nothing written");
+        assert!(setfacl(&["-b"], &top).unwrap().success());
+        assert!(setfacl(&["-d", "-m", "g:0:r"], &top).unwrap().success());
+        let e = install_codex_agents(&agents, &none(), false, true, &mut || true, &mut Vec::new()).unwrap_err();
+        assert!(e.contains("an ACL lets another user in"), "a named default entry is refused: {e}");
+        assert!(setfacl(&["-k"], &top).unwrap().success());
+        assert!(!install_codex_agents(&agents, &none(), false, true, &mut || true, &mut Vec::new()).unwrap().is_empty(), "no ACL: installs");
+    }
+
     /// Review of #1287 round 7, P1: the recovery folder's identity is the one read from the descriptor Delphi moved a file into.
     /// If `<folder>/.delphi-retired` names another folder by the time a backup path would be reported, the run stops, exits
     /// nonzero, and reports no path; nothing is deleted.
