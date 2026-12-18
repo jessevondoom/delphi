@@ -220,7 +220,7 @@ Revision 3 (2026-12-18) answers red-team reads t_0026 and the Copilot session's 
    - Its seat ends `unanswered` with a fixed reason: `premium cap reached`, or `no multiplier known` for the case in item 3.
    - The answer's note gives the cap, what is settled, what is reserved, and when headroom returns (the oldest entry's time plus 24 hours).
    - A premium refusal is not a failover trigger. It never moves the seat to another carrier or a broader grant.
- - The refusal is local to that launch. A Panel, Council or `host.review` seat refused in a later round ends that seat `unanswered` for that round, under the venue's own round rules; earlier rounds' answers are kept. The job's token reservation is settled when the job ends, as today.
+   - The refusal is local to that launch. A Panel, Council or `host.review` seat refused in a later round ends that seat `unanswered` for that round, under the venue's own round rules; earlier rounds' answers are kept. The job's token reservation is settled when the job ends, as today.
    - The ask's token reservation is settled to the tokens really used, as today, so a refused launch holds no tokens.
    - No card is raised and nothing is asked. The host may ask the operator for `operator_confirmed`, as §5 already allows.
 5. **Both caps hold.** The ask fits the token cap at admission (§12 A2), and each Copilot launch fits the premium cap (item 3).
