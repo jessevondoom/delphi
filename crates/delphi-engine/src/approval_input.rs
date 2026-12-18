@@ -216,6 +216,9 @@ pub struct Evidence {
     pub pasted: bool,
     /// Programmatic insertion or drop into the composer.
     pub inserted: bool,
+    /// The reader could see a paste, so `pasted: false` means no paste. False on a cooked terminal line, where `pasted: false` only
+    /// means none was seen. Recorded in the audit so the gap is never hidden.
+    pub paste_observed: bool,
 }
 
 /// What the app's renderer saw of one input.
@@ -239,10 +242,10 @@ pub fn app_evidence(i: &AppInput) -> Option<Evidence> {
         return None;
     }
     if i.on_card_button {
-        return (i.after_focus_guard && !i.pasted && !i.inserted).then_some(Evidence { kind: OriginKind::AppButton, pasted: false, inserted: false });
+        return (i.after_focus_guard && !i.pasted && !i.inserted).then_some(Evidence { kind: OriginKind::AppButton, pasted: false, inserted: false, paste_observed: true });
     }
     // A composer line that was not built from key events is `inserted`, whatever else it says.
-    Some(Evidence { kind: OriginKind::AppComposer, pasted: i.pasted, inserted: i.inserted || !i.from_key_events })
+    Some(Evidence { kind: OriginKind::AppComposer, pasted: i.pasted, inserted: i.inserted || !i.from_key_events, paste_observed: true })
 }
 
 /// What `delphi chat` saw around one terminal input.
@@ -263,6 +266,12 @@ pub struct TtyProbe {
     /// The whole ancestry was read, up to the init process. A failed, unparseable or depth-limited read leaves this `false`, and
     /// the terminal then has no evidence (fail closed).
     pub ancestry_known: bool,
+    /// The reader can see a paste (bracketed paste in raw mode). A cooked line read cannot, so it has no paste evidence either way.
+    pub paste_observable: bool,
+    /// Accept a line whose paste cannot be observed (the plain line console's cooked read), recording `paste_observed: false`.
+    /// Interim, pre-existing behaviour until E3-S2 part 2 puts that console in raw mode with bracketed paste (§24.14 E3-6 item 3);
+    /// it is never set for a raw key (`tty_key`).
+    pub tolerate_cooked_line: bool,
 }
 
 const RELAY_ENV: [&str; 2] = ["TMUX", "STY"];
@@ -290,6 +299,8 @@ pub enum NoEvidence {
     NotRawKey,
     /// The process ancestry could not be read in full.
     UnknownAncestry,
+    /// The reader cannot tell a paste from typing, so a line it read is not evidence of typing.
+    PasteUnobservable,
 }
 
 /// Terminal evidence (`tty_key` for a bound key, `tty_line` for a typed line), or why there is none.
@@ -303,8 +314,14 @@ pub fn tty_evidence(p: &TtyProbe, line: bool) -> Result<Evidence, NoEvidence> {
     if p.relayed() {
         return Err(NoEvidence::Relayed);
     }
+    if !p.paste_observable && !p.tolerate_cooked_line {
+        return Err(NoEvidence::PasteUnobservable);
+    }
     if p.paste_marker {
         return Err(NoEvidence::Pasted);
+    }
+    if !line && !p.paste_observable {
+        return Err(NoEvidence::PasteUnobservable);
     }
     if !line && !p.raw_key {
         return Err(NoEvidence::NotRawKey);
@@ -312,18 +329,18 @@ pub fn tty_evidence(p: &TtyProbe, line: bool) -> Result<Evidence, NoEvidence> {
     if !p.after_card_and_guard {
         return Err(NoEvidence::TooSoon);
     }
-    Ok(Evidence { kind: if line { OriginKind::TtyLine } else { OriginKind::TtyKey }, pasted: false, inserted: false })
+    Ok(Evidence { kind: if line { OriginKind::TtyLine } else { OriginKind::TtyKey }, pasted: false, inserted: false, paste_observed: p.paste_observable })
 }
 
 impl NoEvidence {
     /// What the terminal prints. A relayed terminal points to the app; the others say why the input did not count.
     pub fn say(self) -> String {
         match self {
-            NoEvidence::Relayed | NoEvidence::NotOwnTty | NoEvidence::UnknownAncestry | NoEvidence::NotRawKey => {
+            NoEvidence::Relayed | NoEvidence::NotOwnTty | NoEvidence::UnknownAncestry | NoEvidence::NotRawKey | NoEvidence::PasteUnobservable => {
                 format!("this terminal cannot show where an answer came from: {APPROVE_IN_APP}")
             }
-            NoEvidence::Pasted => "a pasted answer approves nothing; type it or use the card's button".into(),
-            NoEvidence::TooSoon => "ignored: the card appeared a moment ago; answer again if you meant it".into(),
+            NoEvidence::Pasted => format!("a pasted answer approves nothing: {APPROVE_IN_APP}"),
+            NoEvidence::TooSoon => format!("ignored: the answer was not read after the card and its guard were shown: {APPROVE_IN_APP}"),
         }
     }
 }
@@ -458,6 +475,8 @@ pub struct Token {
     pub operator: String,
     pub client: ClientKind,
     pub origin: OriginKind,
+    /// Whether the reader could see a paste (false: a cooked terminal line).
+    pub paste_observed: bool,
     pub workspace: String,
     pub mission: String,
     pub card_id: String,
@@ -513,7 +532,8 @@ impl Ledger {
     /// and the client kind in the token come from it.
     pub fn answer(&self, who: &Authenticated, s: &Submission, now: Instant) -> Result<Token, Refusal> {
         admit(s.form, who, s.evidence)?;
-        let origin = s.evidence.expect("admit refused a missing evidence").kind;
+        let ev = s.evidence.expect("admit refused a missing evidence");
+        let (origin, paste_observed) = (ev.kind, ev.paste_observed);
         let mut st = self.state.lock().unwrap();
         let Some(card) = st.pending.get(&s.card_id).cloned() else { return Err(Refusal::Stale) };
         if !ct_eq(&card.instance, &s.instance) {
@@ -543,6 +563,7 @@ impl Ledger {
             operator: who.operator.clone(),
             client: who.kind,
             origin,
+            paste_observed,
             workspace: card.workspace,
             mission: card.mission,
             card_id: card.card_id,
@@ -591,7 +612,7 @@ impl Ledger {
             ClientKind::Chat => "chat",
             ClientKind::Unsupported => "unsupported",
         };
-        json!({"operator": t.operator, "client": client, "origin": t.origin.as_str(), "card_id": t.card_id, "card_hash": t.card_hash, "plan_hash": t.plan_hash, "instance": t.instance, "edit_hash": t.edit_hash, "workspace": t.workspace, "mission": t.mission, "nonce": t.nonce})
+        json!({"operator": t.operator, "client": client, "origin": t.origin.as_str(), "paste_observed": t.paste_observed, "card_id": t.card_id, "card_hash": t.card_hash, "plan_hash": t.plan_hash, "instance": t.instance, "edit_hash": t.edit_hash, "workspace": t.workspace, "mission": t.mission, "nonce": t.nonce})
     }
 }
 
@@ -697,7 +718,7 @@ mod tests {
     }
 
     fn button() -> Option<Evidence> {
-        Some(Evidence { kind: OriginKind::AppButton, pasted: false, inserted: false })
+        Some(Evidence { kind: OriginKind::AppButton, pasted: false, inserted: false, paste_observed: true })
     }
 
     fn card(id: &str, plan: &str, now: Instant) -> PendingCard {
@@ -749,14 +770,14 @@ mod tests {
         assert!(app_evidence(&AppInput { is_trusted: false, ..base }).is_none(), "a script's click is no evidence");
         assert!(app_evidence(&AppInput { after_focus_guard: false, ..base }).is_none());
         let line = AppInput { on_card_button: false, ..base };
-        assert_eq!(app_evidence(&line).unwrap(), Evidence { kind: OriginKind::AppComposer, pasted: false, inserted: false });
+        assert_eq!(app_evidence(&line).unwrap(), Evidence { kind: OriginKind::AppComposer, pasted: false, inserted: false, paste_observed: true });
         assert!(app_evidence(&AppInput { from_key_events: false, ..line }).unwrap().inserted);
         assert!(app_evidence(&AppInput { pasted: true, ..line }).unwrap().pasted);
     }
 
     #[test]
     fn terminal_evidence_is_positive_or_absent() {
-        let ok = TtyProbe { own_tty: true, raw_key: true, after_card_and_guard: true, ancestry_known: true, ..Default::default() };
+        let ok = TtyProbe { own_tty: true, raw_key: true, after_card_and_guard: true, ancestry_known: true, paste_observable: true, ..Default::default() };
         assert_eq!(tty_evidence(&ok, false).unwrap().kind, OriginKind::TtyKey);
         assert_eq!(tty_evidence(&ok, true).unwrap().kind, OriginKind::TtyLine);
         assert_eq!(tty_evidence(&TtyProbe { own_tty: false, ..ok.clone() }, false), Err(NoEvidence::NotOwnTty));
@@ -772,6 +793,17 @@ mod tests {
         }
         assert_eq!(tty_evidence(&TtyProbe { own_tty: true, raw_key: true, after_card_and_guard: true, ..Default::default() }, true), Err(NoEvidence::UnknownAncestry), "the default fails closed");
         assert!(NoEvidence::UnknownAncestry.say().contains(APPROVE_IN_APP));
+        // the plain line console's cooked line is tolerated for now (E3-S2 part 2 removes this), recorded as unobserved, never for a key
+        let cooked = TtyProbe { paste_observable: false, tolerate_cooked_line: true, ..ok.clone() };
+        assert!(!tty_evidence(&cooked, true).unwrap().paste_observed);
+        assert_eq!(tty_evidence(&cooked, false), Err(NoEvidence::PasteUnobservable), "a raw key is always observed");
+        assert!(tty_evidence(&ok, true).unwrap().paste_observed);
+        assert_eq!(tty_evidence(&TtyProbe { paste_marker: true, ..cooked }, true), Err(NoEvidence::Pasted));
+        // a reader that cannot see a paste gives no evidence; a seen paste, or a line not read after the guard, says to use the app
+        assert_eq!(tty_evidence(&TtyProbe { paste_observable: false, ..ok.clone() }, true), Err(NoEvidence::PasteUnobservable));
+        for n in [NoEvidence::PasteUnobservable, NoEvidence::Pasted, NoEvidence::TooSoon] {
+            assert!(n.say().contains(APPROVE_IN_APP), "{n:?}");
+        }
         for env in ["TMUX", "STY"] {
             let p = TtyProbe { env_names: vec![env.into()], ..ok.clone() };
             assert_eq!(tty_evidence(&p, false), Err(NoEvidence::Relayed));
@@ -787,7 +819,7 @@ mod tests {
     fn each_form_takes_its_own_evidence() {
         let (a, app, chat) = auth();
         let (app, chat) = (app_ok(&a, &app), chat_ok(&a, &chat));
-        let e = |kind, pasted, inserted| Some(Evidence { kind, pasted, inserted });
+        let e = |kind, pasted, inserted| Some(Evidence { kind, pasted, inserted, paste_observed: true });
         use OriginKind::*;
         assert_eq!(admit(Form::BoundAction, &app, e(AppButton, false, false)), Ok(()));
         assert_eq!(admit(Form::BoundAction, &chat, e(TtyKey, false, false)), Ok(()));
@@ -889,6 +921,7 @@ mod tests {
         let rec = Ledger::record(&t).to_string();
         assert!(!rec.contains("my objective"), "the log carries hashes, not the text");
         assert!(!rec.contains(app.reveal()), "and no secret");
+        assert_eq!(Ledger::record(&t)["paste_observed"], true);
         // the audit names the daemon's operator, the client kind and the origin
         assert_eq!((t.operator.as_str(), Ledger::record(&t)["client"].as_str(), Ledger::record(&t)["origin"].as_str()), ("op", Some("app"), Some("app_button")));
     }
@@ -912,11 +945,11 @@ mod tests {
         let (a, app, chat) = auth();
         let (l, now) = (Ledger::new(), Instant::now());
         let c = raised(&l, &card("c", "p", now));
-        let pasted = Some(Evidence { kind: OriginKind::TtyLine, pasted: true, inserted: false });
+        let pasted = Some(Evidence { kind: OriginKind::TtyLine, pasted: true, inserted: false, paste_observed: true });
         assert_eq!(l.answer(&chat_ok(&a, &chat), &sub(&c, pasted, Form::Words), now), Err(Refusal::PastedOrInserted));
         assert_eq!(l.answer(&app_ok(&a, &app), &sub(&c, None, Form::Words), now), Err(Refusal::NoEvidence));
         // a tty line under the app's authentication is not the app's to claim
-        let tty = Some(Evidence { kind: OriginKind::TtyLine, pasted: false, inserted: false });
+        let tty = Some(Evidence { kind: OriginKind::TtyLine, pasted: false, inserted: false, paste_observed: true });
         assert_eq!(l.answer(&app_ok(&a, &app), &sub(&c, tty, Form::Words), now), Err(Refusal::WrongClient));
         let host = a.authenticate(&Connection { kind: ClientKind::Unsupported, peer_uid: UID, secret: app.reveal(), holds_answer: true });
         assert_eq!(host, Err(Refusal::UnsupportedClient));
@@ -928,7 +961,7 @@ mod tests {
     fn only_authenticated_composer_or_tty_lines_are_the_operators_words() {
         let (a, app, chat) = auth();
         let who = Ok(app_ok(&a, &app));
-        let ev = |kind, pasted, inserted| Some(Evidence { kind, pasted, inserted });
+        let ev = |kind, pasted, inserted| Some(Evidence { kind, pasted, inserted, paste_observed: true });
         use OriginKind::*;
         let typed = classify_line(&who, ev(AppComposer, false, false));
         assert!(typed.reaches_trusted_planner() && typed.may_authorize());
@@ -949,7 +982,7 @@ mod tests {
     #[test]
     fn unverified_origin_survives_every_derivation() {
         let (a, app, _) = auth();
-        let line = Some(Evidence { kind: OriginKind::AppComposer, pasted: false, inserted: false });
+        let line = Some(Evidence { kind: OriginKind::AppComposer, pasted: false, inserted: false, paste_observed: true });
         let words = Derived::from_line(&Ok(app_ok(&a, &app)), line);
         let unverified = Derived::from_line(&Err(Refusal::UnsupportedClient), line);
         assert!(!words.is_unverified() && unverified.is_unverified());

@@ -500,15 +500,44 @@ pub fn answer_refusal(card: &Card, d: Decision, at_terminal: bool, read_at: Inst
     card.may_answer(read_at).err()
 }
 
-/// Why a terminal's answer counts for nothing, or `None` (`specs/058` §24.14 E3-6 items 3 and 4): a detected multiplexer or relay
-/// gives no origin evidence, and the card is answered in the app.
-pub fn relay_refusal(env_names: &[String], parents: Option<&[String]>) -> Option<String> {
-    // an ancestry that could not be read in full is not evidence of a clean terminal: fail closed
+/// What the reader observed about the line being answered (`specs/058` §24.14 E3-6 item 3). Everything defaults to "not observed",
+/// which gives no evidence.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct LineObs {
+    /// Standard input is the terminal `delphi chat` opened at attach.
+    pub own_tty: bool,
+    /// The reader can see a paste (raw mode with bracketed paste). A cooked line read cannot.
+    pub paste_observable: bool,
+    /// A paste went into this line.
+    pub pasted: bool,
+    /// The line was read after the card and its focus guard were shown.
+    pub read_after_guard: bool,
+}
+
+/// The terminal device standard input is, by name; `None` when it is not a terminal.
+pub(crate) fn tty_name() -> Option<String> {
+    // SAFETY: `ttyname` returns null or a NUL-terminated string valid until the next call; it is copied at once.
+    let p = unsafe { libc::ttyname(0) };
+    if p.is_null() {
+        return None;
+    }
+    Some(unsafe { std::ffi::CStr::from_ptr(p) }.to_string_lossy().into_owned())
+}
+
+/// Why a terminal's answer counts for nothing, or `None` (`specs/058` §24.14 E3-6 items 3 and 4): anything not observed (the
+/// ancestry, a paste, the TTY, the line read after the card and its guard) or a detected multiplexer or relay gives no origin
+/// evidence, and the card is answered in the app. Refusal-only: it never admits on its own.
+pub fn relay_refusal(env_names: &[String], parents: Option<&[String]>, obs: &LineObs) -> Option<String> {
     let probe = delphi_engine::approval_input::TtyProbe {
-        own_tty: true,
+        own_tty: obs.own_tty,
         raw_key: false,
-        after_card_and_guard: true,
-        paste_marker: false,
+        after_card_and_guard: obs.read_after_guard,
+        paste_marker: obs.pasted,
+        paste_observable: obs.paste_observable,
+        // Plain line console: a cooked line's paste is unobservable. Raw-mode bracketed paste per §24.14 E3-6 item 3 lands in
+        // E3-S2 part 2; until then it is accepted as on main, recorded as `paste_observed: false`, not widened. A seen paste
+        // on the inline console is still refused.
+        tolerate_cooked_line: true,
         ancestry_known: parents.is_some(),
         env_names: env_names.to_vec(),
         parent_names: parents.unwrap_or_default().to_vec(),
@@ -1914,6 +1943,10 @@ pub(crate) struct Session {
     last_held: HeldList,
     /// When the line being handled was read from the terminal (the focus guard counts against it, not against when it is handled).
     pub(crate) line_read_at: Option<Instant>,
+    /// What the reader observed about that line (a paste seen, whether a paste can be seen at all).
+    pub(crate) line_seen: Option<(bool, bool)>,
+    /// The terminal this console attached on; an answer must come from the same one.
+    opened_tty: Option<String>,
 }
 
 /// Start (or join) the daemon, open the mission, start the event reader, and print what the operator should see first.
@@ -2018,7 +2051,7 @@ pub(crate) fn connect(home: &Path, ws_dir: &Path, mission: Option<String>, names
             say(&format!("{} proposal(s) await your ratification: /ratify\n", pending));
         }
     }
-    Ok(Session { cmd, mission_id, shared, ws_dir: ws_dir.to_path_buf(), home: home.to_path_buf(), last_ratify: Vec::new(), last_held: HeldList::default(), line_read_at: None })
+    Ok(Session { cmd, mission_id, shared, ws_dir: ws_dir.to_path_buf(), home: home.to_path_buf(), last_ratify: Vec::new(), last_held: HeldList::default(), line_read_at: None, line_seen: None, opened_tty: tty_name() })
 }
 
 impl Session {
@@ -2180,7 +2213,9 @@ impl Session {
                 }
                 // `specs/058` §24.14 E3-6 item 3: a terminal that cannot show where an answer came from (a multiplexer or a relay,
                 // OD-E3-1 (a)) has no evidence, so it approves nothing and points to the app.
-                if let Some(why) = relay_refusal(&std::env::vars().map(|(k, _)| k).collect::<Vec<_>>(), parent_names().as_deref()) {
+                let (paste_observable, pasted) = self.line_seen.take().unwrap_or((false, false));
+                let obs = LineObs { own_tty: self.opened_tty.is_some() && self.opened_tty == tty_name(), paste_observable, pasted, read_after_guard: card.may_answer(read_at).is_ok() };
+                if let Some(why) = relay_refusal(&std::env::vars().map(|(k, _)| k).collect::<Vec<_>>(), parent_names().as_deref(), &obs) {
                     self.shared.say(&format!("{why}\n"));
                     return true;
                 }
@@ -2395,6 +2430,8 @@ pub fn run(home: &Path, ws_dir: &Path, mission: Option<String>, names: HashMap<S
             }
             Feed::Line(l, at) => {
                 session.line_read_at = Some(at);
+                // a cooked line read cannot tell a paste from typing (`paste_observable: false`); tolerated as on main until E3-S2 part 2
+                session.line_seen = Some((false, false));
                 l
             }
         };
@@ -2407,6 +2444,7 @@ pub fn run(home: &Path, ws_dir: &Path, mission: Option<String>, names: HashMap<S
             break;
         }
         session.line_read_at = None;
+        session.line_seen = None;
         // Whenever a card waits, its prompt is the last line: printed again unless it already is.
         if interactive {
             session.shared.print(|s| s.reprompt());
@@ -2768,13 +2806,36 @@ mod tests {
     #[test]
     fn a_multiplexer_terminal_approves_nothing_and_points_to_the_app() {
         let none: Vec<String> = vec![];
-        assert_eq!(relay_refusal(&["PATH".into()], Some(&["zsh".into()])), None);
+        let seen = LineObs { own_tty: true, paste_observable: true, pasted: false, read_after_guard: true };
+        assert_eq!(relay_refusal(&["PATH".into()], Some(&["zsh".into()]), &seen), None);
         for env in ["TMUX", "STY"] {
-            assert!(relay_refusal(&[env.into()], Some(&none)).unwrap().contains("approve in the Delphi app"));
+            assert!(relay_refusal(&[env.into()], Some(&none), &seen).unwrap().contains("approve in the Delphi app"));
         }
-        assert!(relay_refusal(&none, Some(&["expect".into()])).is_some());
+        assert!(relay_refusal(&none, Some(&["expect".into()]), &seen).is_some());
         // a failed, unparseable or depth-limited ancestry walk is `None`: refused, never read as clean
-        assert!(relay_refusal(&none, None).unwrap().contains("approve in the Delphi app"));
+        assert!(relay_refusal(&none, None, &seen).unwrap().contains("approve in the Delphi app"));
+    }
+
+    #[test]
+    fn a_pasted_or_unobserved_line_is_refused_and_points_to_the_app() {
+        let none: Vec<String> = vec![];
+        let seen = LineObs { own_tty: true, paste_observable: true, pasted: false, read_after_guard: true };
+        let app = "approve in the Delphi app";
+        for (why, obs) in [
+            ("a paste was seen", LineObs { pasted: true, ..seen }),
+            ("not the tty chat opened", LineObs { own_tty: false, ..seen }),
+            ("not read after the card and its guard", LineObs { read_after_guard: false, ..seen }),
+            ("nothing observed", LineObs::default()),
+        ] {
+            let said = relay_refusal(&none, Some(&none), &obs);
+            assert!(said.as_deref().is_some_and(|m| m.contains(app)), "{why}: {said:?}");
+        }
+        assert_eq!(relay_refusal(&none, Some(&none), &seen), None, "a fully observed line passes the refusal check");
+        // plain line console: a cooked read cannot see a paste; tolerated as on main until E3-S2 part 2, but nothing else is
+        let cooked = LineObs { paste_observable: false, ..seen };
+        assert_eq!(relay_refusal(&none, Some(&none), &cooked), None);
+        assert!(relay_refusal(&none, None, &cooked).is_some() && relay_refusal(&["TMUX".into()], Some(&none), &cooked).is_some());
+        assert!(relay_refusal(&none, Some(&none), &LineObs { own_tty: false, ..cooked }).is_some());
     }
 
     // ── `specs/146` §17.1 item 6 (146-A6 G4, row 71): spec 102's first-run history notice on a gated attach ─────────────────────

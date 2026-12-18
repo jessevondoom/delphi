@@ -37,6 +37,8 @@ pub struct Editor {
     history: Vec<String>,
     /// While browsing history: the index shown, and what was being typed.
     browsing: Option<(usize, String)>,
+    /// A paste went into the line being edited (cleared when the line is submitted or killed).
+    pasted: bool,
 }
 
 impl Editor {
@@ -50,6 +52,7 @@ impl Editor {
     }
 
     pub fn insert_str(&mut self, s: &str) {
+        self.pasted = true;
         for c in s.chars().filter(|c| !c.is_control() || *c == '\n' || *c == '\t') {
             self.insert(if c == '\t' { ' ' } else { c });
         }
@@ -91,6 +94,7 @@ impl Editor {
     }
 
     pub fn kill_line(&mut self) {
+        self.pasted = false;
         self.text.clear();
         self.cursor = 0;
         self.browsing = None;
@@ -104,6 +108,11 @@ impl Editor {
         while self.cursor > 0 && !self.text[self.cursor - 1].is_whitespace() {
             self.backspace();
         }
+    }
+
+    /// Whether a paste went into the line being edited.
+    pub fn was_pasted(&self) -> bool {
+        self.pasted
     }
 
     pub fn is_empty(&self) -> bool {
@@ -538,6 +547,7 @@ fn event_loop(term: &mut ratatui::DefaultTerminal, session: &mut Session, rx: &m
                 match k.code {
                     KeyCode::Enter if alt => editor.insert('\n'),
                     KeyCode::Enter => {
+                        let pasted = editor.was_pasted();
                         let text = editor.take();
                         if text.trim().is_empty() {
                             continue;
@@ -546,8 +556,14 @@ fn event_loop(term: &mut ratatui::DefaultTerminal, session: &mut Session, rx: &m
                         let echo: Vec<String> = text.lines().enumerate().map(|(i, l)| if i == 0 { format!("› {}", l) } else { format!("  {}", l) }).collect();
                         let _ = print_lines(term, &echo, width, pal);
                         let input = parse_input(&text);
+                        // raw mode with bracketed paste: a paste is seen, and the line is read now
+                        session.line_read_at = Some(Instant::now());
+                        session.line_seen = Some((true, pasted));
                         let was_permissions = matches!(input, chat::Input::Permissions(Some(_)));
-                        if !session.handle(input) {
+                        let more = session.handle(input);
+                        session.line_read_at = None;
+                        session.line_seen = None;
+                        if !more {
                             return 0;
                         }
                         if was_permissions {
@@ -639,6 +655,19 @@ mod tests {
         let mut e = typed("é日本");
         e.backspace();
         assert_eq!(e.text(), "é日", "multi-byte characters delete whole");
+    }
+
+    #[test]
+    fn a_paste_marks_the_line_until_it_is_submitted_or_cleared() {
+        let mut e = typed("y");
+        assert!(!e.was_pasted());
+        e.insert_str("y");
+        assert!(e.was_pasted(), "the paste provenance survives to the submit");
+        e.take();
+        assert!(!e.was_pasted());
+        e.insert_str("n");
+        e.kill_line();
+        assert!(!e.was_pasted());
     }
 
     #[test]
