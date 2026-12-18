@@ -184,14 +184,47 @@ fn fix_install(host_cli: &str, install: &str) -> String {
     format!("{host_cli} plugin marketplace add {}{at}{} && {host_cli} plugin {install} delphi@delphi", crate::mcp_hosts::MARKETPLACE_REPO, crate::mcp_hosts::CHANNEL)
 }
 
+/// Read a small regular file the user owns at `rel` below the anchor folder `base`, confined: every folder of `rel` opened with
+/// no-follow from its pinned parent, then the file as [`safe_read`] reads it. Used where the folder is one Delphi's update reads
+/// confined too (Copilot's, spec 074-A1 (b)), so the status pre-check and the update agree: a link anywhere below the anchor is refused.
+fn safe_read_below(base: &Path, rel: &str) -> Result<Option<Vec<u8>>, String> {
+    use crate::delivery_manifest as dm;
+    use std::os::fd::AsRawFd;
+    let rel = Path::new(rel);
+    let not_found = |e: &std::io::Error| e.kind() == std::io::ErrorKind::NotFound;
+    let Some(leaf) = rel.file_name() else { return Err("is not a plain path".into()) };
+    let base = match std::fs::canonicalize(base) {
+        Ok(b) => b,
+        Err(e) if not_found(&e) => return Ok(None),
+        Err(_) => return Err("cannot be opened (no permission)".into()),
+    };
+    let dir = match dm::open_dir(&base).and_then(|d| dm::walk(&d, rel.parent().unwrap_or(Path::new("")), false, false)) {
+        Ok(d) => d,
+        Err(e) if not_found(&e) => return Ok(None),
+        Err(_) => return Err("cannot be opened (a symlink on the way, or no permission)".into()),
+    };
+    let f = match dm::openat(dir.as_raw_fd(), leaf, libc::O_RDONLY | libc::O_NOFOLLOW | libc::O_NONBLOCK, 0) {
+        Ok(fd) => std::fs::File::from(fd),
+        Err(e) if not_found(&e) => return Ok(None),
+        Err(_) => return Err("cannot be opened (a symlink, or no permission)".into()),
+    };
+    checked_read(f)
+}
+
 /// Read a small regular file the user owns, without following a symlink or blocking on a FIFO.
 fn safe_read(path: &Path) -> Result<Option<Vec<u8>>, String> {
-    use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
+    use std::os::unix::fs::OpenOptionsExt;
     let f = match std::fs::OpenOptions::new().read(true).custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK | libc::O_CLOEXEC).open(path) {
         Ok(f) => f,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
         Err(_) => return Err("cannot be opened (a symlink, or no permission)".into()),
     };
+    checked_read(f)
+}
+
+/// The type, owner and size checks on an opened file, then its bytes (at most [`MAX_BYTES`]).
+fn checked_read(f: std::fs::File) -> Result<Option<Vec<u8>>, String> {
+    use std::os::unix::fs::MetadataExt;
     let m = f.metadata().map_err(|_| "cannot be inspected".to_string())?;
     // SAFETY: geteuid has no preconditions.
     if !m.is_file() || m.uid() != unsafe { libc::geteuid() } {
@@ -386,7 +419,7 @@ fn launch_path_in(home: &Path, install_dir: Option<&Path>, machine_dirs: &[std::
 /// (2026-12-12, throwaway HOME): `copilot plugin update delphi@delphi` rewrote that file from 0.7.0 to 0.7.1 in place. A copy with no
 /// readable release (a plugin from a local marketplace, loaded live) keeps the old answer: enabled, not compared.
 pub fn check_copilot(home: &Path, binary_release: &str) -> Check {
-    let settings = match safe_read(&home.join(".copilot/settings.json")) {
+    let settings = match safe_read_below(home, ".copilot/settings.json") {
         Ok(Some(b)) => b,
         Ok(None) => return unknown("no Copilot CLI settings were found, so this cannot be checked"),
         Err(e) => return unknown(format!("settings.json {e}")),
@@ -398,7 +431,7 @@ pub fn check_copilot(home: &Path, binary_release: &str) -> Check {
         Some(false) => return Check { state: State::Missing, detail: "the Delphi plugin is installed but disabled".into(), fix: Some(format!("copilot plugin install {PLUGIN_KEY}")) },
         None => return Check { state: State::Missing, detail: "the Delphi plugin is not installed".into(), fix: Some(fix) },
     }
-    let installed = safe_read(&home.join(".copilot/installed-plugins/delphi/delphi/.claude-plugin/plugin.json")).ok().flatten();
+    let installed = safe_read_below(home, ".copilot/installed-plugins/delphi/delphi/.claude-plugin/plugin.json").ok().flatten();
     let release = installed.and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok()).and_then(|v| v["version"].as_str().and_then(parse_release));
     match release {
         Some(r) => compare(r, binary_release, &format!("copilot plugin update {PLUGIN_KEY}")),
