@@ -20,7 +20,9 @@ const MEASURED: &[(&str, Option<usize>)] = &[
     ("scout", Some(20945)),
     ("investigator", Some(21253)),
     ("strategist", Some(22100)),
-    ("red-team", Some(20751)),
+    // The red-team measured again for spec 001-A10 (§6I: the parity test, §2 item 4 and the §3 blind spot, carried whole in the compact
+    // pack, AC 001-A10-2): 25,506 bytes.
+    ("red-team", Some(25506)),
     ("writer", Some(18029)),
     ("messenger", None),
     ("validator", Some(19292)),
