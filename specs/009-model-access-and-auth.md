@@ -4,6 +4,7 @@ title: "009: Model Access Paths, Endpoints & Authentication"
 author: architect
 timestamp: 2026-10-23T21:15:00Z
 status: approved   # by the operator, 2026-10-23, after Council 003
+approved_by: operator (2026-10-23, after Council 003; 009-A4 approved 2026-12-18, PR #1306, at e7dc44ba1c7c, "approve them once they're cleared by @[red-team]")   # line added on the operator's words, 2026-12-18
 governed_by: "GOVERNANCE.md"
 review_rubric: "REVIEW.md"
 source_type: user_ratified
@@ -14,7 +15,7 @@ tags: [spec, auth, providers]
 
 # Spec 009: Model Access Paths, Endpoints & Authentication
 
-> **Amendment 009-A4 (draft, 2026-12-18, §10):** an unratified edit to a pinned key is named in the host brief and the error log, with `/ratify` to review it; no card is raised.
+> **Amendment 009-A4 (approved 2026-12-18 by the operator, §10):** an unratified edit to a pinned key is named in the host brief and the error log, with `/ratify` to review it; no card is raised.
 
 ## 1. Scope & Objectives
 How Delphi reaches a model and proves it is allowed to. Decision **D-19**: every setup below is required in v1, and direct API keys are treated as the *least* common configuration, not the default.
@@ -292,9 +293,9 @@ The sandbox is optional, and by default the harness is the operator's own `claud
 13. **Subscription Budget Test:** a harness loop exceeding `subscription_budget_tokens` mid-stream is killed and escalated, with ledger rows marked `subscription` and `estimated` where applicable.
 14. **Council-Seat Harness Test:** a Council seat on a harness has no writable worktree and no tools, and returns only structured output.
 
-## 10. Amendment 009-A4 (draft, 2026-12-18): an unratified edit to a pinned key is named, not just ignored
+## 10. Amendment 009-A4 (approved 2026-12-18): an unratified edit to a pinned key is named, not just ignored
 
-**Status: draft.** Not in force until the operator approves it; it needs a cross-family red-team read first.
+**Status: approved.** `approved_by: operator (2026-12-18, PR #1306, at e7dc44ba1c7c)  # on the operator's words in two host sessions: in a Claude Code session, "approve them once they're cleared by @[red-team]"; in a Copilot CLI session, "approve […] 009-A4 (#1306) […] if their confirming reads find no P0" and then "carry over my approval"`, recorded by the orchestrator session that holds the first words, at the Copilot session's request. The quotes write the red-team role for the theme name the operator used, and elide the other amendments named in the same words. The condition was met: two cross-family red-team re-reads of revision 3 (OpenAI family, via Copilot) found no P0, this session's t_0032 and the Copilot session's read posted on PR #1306; each left two P1s, for the build. Earlier reads: t_0014, t_0028, and the Copilot session's read of revision 2.
 
 Revision 2 (2026-12-18) answers red-team read t_0014: the ratify card is dropped (nothing is blocked, so nothing is asked), the line shows fixed labels only, and the parity claims are limited to effects that go through Delphi.
 
