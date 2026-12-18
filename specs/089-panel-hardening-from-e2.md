@@ -15,6 +15,8 @@ tags: [spec, council, panel, mcp, host-agents, reliability, measurement]
 
 # Spec 089: Panel hardening from the E2 run
 
+> **Amendment 089-A1 (draft, 2026-12-18, §20):** a seat whose gate allowed no write and no command keeps its answer when another session changes the checkout.
+
 > **Status: approved, 2026-11-06,** on the operator's instruction to begin work on the slices. That instruction did not answer the five decisions one by one, so this spec reads it as follows (§10): OD-1, OD-2, OD-3 and OD-5 take the recommendations; **OD-4 and the E3 run are not taken** and need the operator's explicit go, because one narrows a safety guard and the other spends about 1.5M tokens. P1, P2, P3, P4a and P5 may be built now; P4b and P6 wait.
 > **Amended 2026-11-21:** OD-4 decided by the operator; the guard no longer discards a toolless seat's answer (§18).
 > **Erratum 2026-12-14 (approved, PR #1234):** the idle clock becomes a per-CLI key; agy defaults to 900 s (§19).
@@ -384,3 +386,34 @@ Everything in 13.4 waits for the operator's explicit go on OD-4 (spec 089 §10);
 - Whether diff batches run one after another or in parallel. Item 5 only matters for the first.
 - What `council_stall_secs` (120 s, `engine.rs:266`) bounds.
 - Whether agy 1.5.23 added a streaming or keepalive flag: the snapshot is 1.4.9.
+
+## 20. Amendment 089-A1 (draft, 2026-12-18): a seat that could not write keeps its answer
+
+**Status: draft.** Not in force until the operator approves it; it needs a cross-family red-team read first.
+
+**Authority.** The operator, 2026-12-18, verbatim: "in general, if delphi security is more rigid than the CLI tooling we're running in it risks losing the operator entirely and defeating the point of the system since the tools they work in can simply work around us. there's no point in lowering our capabilities if the security is theater only" / "and only ask if the tool would have been blocked i do not want additional operator hassle" / "relax the tooling rules to ask each time rather than block" / "apply all the findings so far".
+
+**Why.** The checkout guard of §18 discards a seat's answer when `git status` of a registered project changes during its run (`crates/delphi-engine/src/harness_run.rs:1823-1856`). A toolless seat already keeps its answer (§18 rule 1), and paths under `.claude/worktrees/` and paths Delphi wrote are ignored. But a seat with read tools loses its answer whenever another session edits the checkout. With several sessions working at once, that throws away good answers. Discarding an answer also undoes nothing: a write has already happened by then. The real protection is the watchdog of `specs/135` §14.7 item 4, which stops tool calls that never passed the gate.
+
+**Change.** From this amendment, §18's rules read:
+1. Every seat whose gate allowed no write and no command during the run keeps its answer: toolless seats and read-only seats (a Panel's `tools: readonly`, and `ask_family` read tools when that draft amendment of spec 135 is approved). Such a run writes `harness.checkout_changed` with `seat: "no_writes"` and `discarded: false`.
+2. That holds only when the run made no Delphi tool call outside the read set and the gate allowed no mutation (`builder_mutations == 0`).
+3. A seat whose gate allowed a write or a command keeps today's guard: its answer is discarded when the checkout changed.
+4. Unchanged: the seat's own-worktree check (lines 1815-1821) and the watchdog.
+
+The guard does not try to blame paths on the seat. A seat whose gate allowed a command runs that command outside Delphi's sandbox (`specs/137` §5.1 item 4), so its writes cannot be traced to paths.
+
+This amendment should merge before read tools are given to `ask_family` seats.
+
+**Acceptance criteria**
+
+| AC | Criterion | Test |
+| :-- | :-- | :-- |
+| 089-A1-1 | A read-only seat keeps its answer when another session writes the checkout. | `a_readonly_seat_keeps_its_answer_when_another_session_writes_the_checkout` |
+| 089-A1-2 | A read-only seat whose gate allowed a command is still discarded. | `a_readonly_seat_whose_gate_allowed_a_command_is_still_discarded` |
+| 089-A1-3 | A read-only seat that called a writing Delphi tool is still discarded. | `a_readonly_seat_that_called_a_writing_delphi_tool_is_still_discarded` |
+| 089-A1-4 | §18's existing tests still pass (one renamed "…with_writes…"). | `a_seat_with_writes_still_discards_its_answer_on_an_unrelated_checkout_write`, `an_agy_run_that_touches_a_project_checkout_is_discarded` |
+
+**Hours:** 2-3.
+
+**Not verified.** That `builder_mutations` counts every allowed write and command and nothing else; only the wording at line 1819 was read. `crates/delphi-engine/src/boot.rs:385` cites "089 §19 item 2"; §19 is the erratum of 2026-12-14.

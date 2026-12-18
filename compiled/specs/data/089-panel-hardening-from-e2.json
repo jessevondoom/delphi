@@ -10,159 +10,165 @@
     },
     {
       "level": 2,
-      "line": 26,
+      "line": 28,
       "number": "1",
       "title": "Scope and objectives"
     },
     {
       "level": 3,
-      "line": 32,
+      "line": 34,
       "number": "1.1",
       "title": "Non-goals"
     },
     {
       "level": 3,
-      "line": 38,
+      "line": 40,
       "number": "1.2",
       "title": "Simpler alternative considered"
     },
     {
       "level": 2,
-      "line": 44,
+      "line": 46,
       "number": "2",
       "title": "Evidence (from `dev/train/e2/REPORT.md` and `data/`)"
     },
     {
       "level": 2,
-      "line": 60,
+      "line": 62,
       "number": "3",
       "title": "F1: the server checks a Round 2 reply's shape when it arrives (E-1, E-8)"
     },
     {
       "level": 2,
-      "line": 82,
+      "line": 84,
       "number": "4",
       "title": "F2: the skill stops the moderator rewording the question and fixes the confirmation rule (E-2, E-3)"
     },
     {
       "level": 2,
-      "line": 101,
+      "line": 103,
       "number": "5",
       "title": "F3: scorer and record consistency, and a useful limit message (E-4, E-5)"
     },
     {
       "level": 2,
-      "line": 114,
+      "line": 116,
       "number": "6",
       "title": "F4: `agy` seat reliability (E-6)"
     },
     {
       "level": 2,
-      "line": 139,
+      "line": 141,
       "number": "7",
       "title": "F5: a finding matcher that can tell findings apart (E-7)"
     },
     {
       "level": 2,
-      "line": 154,
+      "line": 156,
       "number": "8",
       "title": "F6: an E3, only if the evidence supports it"
     },
     {
       "level": 2,
-      "line": 164,
+      "line": 166,
       "number": "9",
       "title": "Slices (one per pull request)"
     },
     {
       "level": 2,
-      "line": 181,
+      "line": 183,
       "number": "10",
       "title": "Decisions for the operator"
     },
     {
       "level": 2,
-      "line": 196,
+      "line": 198,
       "number": "11",
       "title": "Authority and trust"
     },
     {
       "level": 2,
-      "line": 203,
+      "line": 205,
       "number": "12",
       "title": "Not verified"
     },
     {
       "level": 2,
-      "line": 212,
+      "line": 214,
       "number": "13",
       "title": "P4a result (diagnosis only; no behaviour changed)"
     },
     {
       "level": 3,
-      "line": 216,
+      "line": 218,
       "number": "13.1",
       "title": "Facts read in the code"
     },
     {
       "level": 3,
-      "line": 228,
+      "line": 230,
       "number": "13.2",
       "title": "H-1: reproduced"
     },
     {
       "level": 3,
-      "line": 232,
+      "line": 234,
       "number": "13.3",
       "title": "What the logs must show to classify H-2, and how to capture it"
     },
     {
       "level": 3,
-      "line": 256,
+      "line": 258,
       "number": "13.4",
       "title": "Recommended fix design for P4b (a PROPOSAL; awaiting OD-4 and OD-2; nothing here is built)"
     },
     {
       "level": 2,
-      "line": 266,
+      "line": 268,
       "number": "14",
       "title": "P4b result (retry and a clearer message; the guard is unchanged by decision)"
     },
     {
       "level": 2,
-      "line": 279,
+      "line": 281,
       "number": "15",
       "title": "P3 result (skill wording, confirmation rule, host-reported claims)"
     },
     {
       "level": 2,
-      "line": 290,
+      "line": 292,
       "number": "16",
       "title": "P7 result (a headless host can survive the foreign seat's wait)"
     },
     {
       "level": 2,
-      "line": 306,
+      "line": 308,
       "number": "17",
       "title": "Amendment (2026-11-21): a first-event clock, one retry of a silent run, then the family's next endpoint"
     },
     {
       "level": 2,
-      "line": 321,
+      "line": 323,
       "number": "18",
       "title": "Amendment (2026-11-21): OD-4 decided; the checkout guard is narrowed by seat kind (P4b)"
     },
     {
       "level": 2,
-      "line": 335,
+      "line": 337,
       "number": "19",
       "title": "Erratum (2026-12-14): the idle clock is a per-CLI key; agy's default is 900 s"
+    },
+    {
+      "level": 2,
+      "line": 390,
+      "number": "20",
+      "title": "Amendment 089-A1 (draft, 2026-12-18): a seat that could not write keeps its answer"
     }
   ],
   "schema_version": 1,
   "source": {
     "path": "specs/089-panel-hardening-from-e2.md",
-    "sha256": "bc722323c262b2fe7a0a517b594a6d8a2c87b47531f3ee0ef680bf702dd79b1c"
+    "sha256": "6a264d57ecc0214d30bae3379f25ef53ad341a4873b577373cd6c9331297e07e"
   },
   "source_status_at_hash": {
     "line": {
@@ -175,7 +181,7 @@
       },
       "text": "status: approved   # by the operator's instruction of 2026-11-06 (\"begin work on the remaining slices\"); OD-1, OD-2, OD-3 and OD-5 take the recommendations; P4b and the E3 run wait for the operator's explicit go (§10)"
     },
-    "sha256": "bc722323c262b2fe7a0a517b594a6d8a2c87b47531f3ee0ef680bf702dd79b1c",
+    "sha256": "6a264d57ecc0214d30bae3379f25ef53ad341a4873b577373cd6c9331297e07e",
     "word": "approved"
   },
   "spec": {
@@ -190,10 +196,10 @@
   "summary": {
     "kind": "quote",
     "span": {
-      "end": 2826,
-      "end_line": 28,
-      "line": 28,
-      "start": 2343
+      "end": 2987,
+      "end_line": 30,
+      "line": 30,
+      "start": 2504
     },
     "text": "E2 asked whether a Panel run by a host's subagents is as good as a daemon Council. It could not say: only 4 of 8 questions qualified (6 needed), and the finding matcher matched nothing even between two runs of the same Council. What it did show, at a cost of 2.10M tokens, is a short list of defects that make both arms less reliable than they should be. This spec plans their fixes, in an order that spends as few model tokens as possible and measures each fix without rerunning E2."
   }
