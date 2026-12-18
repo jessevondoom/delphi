@@ -227,7 +227,8 @@ impl Roots {
     }
 
     /// Write one `roots/list` request; its deadline starts when the whole request is written (R-2). Called with the state locked, so a
-    /// reply can only be matched after the request is tracked.
+    /// reply can only be matched after the request is tracked. Known limit: the request's stdout write happens under the roots lock
+    /// (one bounded line to the host's pipe); there is no filesystem I/O under it.
     fn send(self: &Arc<Self>, st: &mut St) {
         let Some(out) = st.out.clone() else { return };
         st.next += 1;
@@ -437,7 +438,7 @@ thread_local! {
 }
 
 /// `f` as the step under the roots lock. In tests it is marked, and [`assert_unlocked`] fails any folder resolution made inside it:
-/// the step publishes and picks a prepared candidate, and reads nothing from disk (R-7).
+/// the step publishes and picks a prepared candidate, and runs no filesystem I/O (R-7).
 fn locked<T>(f: impl FnOnce() -> T) -> T {
     #[cfg(test)]
     let was = LOCKED.with(|l| l.replace(true));
@@ -463,6 +464,8 @@ pub(crate) struct Hooks {
     pub admitted: Option<Arc<dyn Fn() + Send + Sync>>,
     /// Runs under the roots lock just before a capture's final cancellation check and publication.
     pub publish: Option<Arc<dyn Fn() + Send + Sync>>,
+    /// Runs at the top of each pass of a capture, before the launch folder is admitted (outside the roots lock).
+    pub pass: Option<Arc<dyn Fn() + Send + Sync>>,
 }
 
 /// Which source a publication comes from: the launch folder (source 5, which outranks the roots) or the roots (source 6).

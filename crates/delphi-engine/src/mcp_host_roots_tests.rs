@@ -607,6 +607,12 @@ fn a_registry_change_after_admission_never_serves_another_project() {
 /// A session launched in project A at a folder outside the Delphi home (markers inside the home are not judged, `specs/058`
 /// §23.3.1), so a test can hold its launch folder. The returned directory must outlive the rig.
 fn outside_rig() -> (Rig, tempfile::TempDir, PathBuf) {
+    let (r, outside, a) = outside_rig_at("a");
+    (r, outside, a)
+}
+
+/// [`outside_rig`] launched at `<outside>/<launch>` (created); `a` is project A's root there.
+fn outside_rig_at(launch: &str) -> (Rig, tempfile::TempDir, PathBuf) {
     let t = tempfile::tempdir().unwrap();
     let ws = crate::workspace::tests::make_workspace(t.path()).dir;
     let base = std::fs::canonicalize(t.path()).unwrap();
@@ -615,7 +621,9 @@ fn outside_rig() -> (Rig, tempfile::TempDir, PathBuf) {
     std::fs::create_dir_all(a.join("specs")).unwrap();
     std::fs::write(a.join("specs/001-a.md"), "---\nid: spec-001\nstatus: approved\n---\n# A\nthe 001-a procedure\n").unwrap();
     register(&ws, &[(A, &a)]);
-    let r = Rig { ws, base, _t: t, tx: mpsc_dummy(), sink: Sink::default(), th: None, srv: None }.boot(a.to_str().unwrap(), true, 2_000, None);
+    let at = a.with_file_name(launch);
+    std::fs::create_dir_all(&at).unwrap();
+    let r = Rig { ws, base, _t: t, tx: mpsc_dummy(), sink: Sink::default(), th: None, srv: None }.boot(at.to_str().unwrap(), true, 2_000, None);
     (r, outside, a)
 }
 
@@ -774,11 +782,13 @@ fn kb_retrieve_keeps_the_launch_research_group_under_roots() {
         crate::mcp_test_peer::handshake(&mut r, &mut w);
         let _ = r.read_until(b'\n', got);
         let id = serde_json::from_slice::<Value>(got).map(|v| v["id"].clone()).unwrap_or(Value::Null);
-        let _ = writeln!(w, "{}", json!({"jsonrpc": "2.0", "id": id, "result": {"results": []}}));
+        let _ = writeln!(w, "{}", json!({"jsonrpc": "2.0", "id": id, "result": {"project_research": [{"pointer": "research/r.md", "preview": "the launch research", "status": "draft"}]}}));
     });
     let r = rig_linked("plain", 2_000, sock);
     r.bind_a();
-    r.tool(20, "kb_retrieve", json!({"query": "procedure", "use": "explore"}));
+    let out = r.tool(20, "kb_retrieve", json!({"query": "procedure", "use": "explore"}));
+    // Round 3 (P3-4): the group is labelled as the launch folder's, never as the roots' project's.
+    assert!(out.contains("the launch research") && out.contains(r#"group project_research from="launch-folder""#), "{out}");
     r.tool(21, "search_project", json!({"query": "procedure"}));
     let t = Instant::now();
     while seen.requests() < 1 && t.elapsed() < Duration::from_secs(10) {
@@ -809,4 +819,94 @@ fn workspace_only_tools_do_not_wait_for_the_roots() {
         r.wait_reply(id);
         assert!(t.elapsed() < Duration::from_secs(1), "{tool} waited {:?}", t.elapsed());
     }
+}
+
+/// R-7 (round 3, P3-1): the last pass's launch recheck finds the launch folder now held. The call does not fall back to the roots'
+/// home: it takes the launch branch once more, publishes `launch_held` and is served the home-only view, without waiting for roots.
+#[test]
+fn a_launch_folder_held_at_the_last_recheck_is_served_home_only() {
+    let (r, _outside, a) = outside_rig_at("plain");
+    let launch = a.with_file_name("plain");
+    let marker = launch.join(delphi_core::project_marker::NAME);
+    let roots = r.roots();
+    // Each roots pass makes the launch folder held after its admission, so its recheck refuses the roots; the first three passes
+    // start with it healthy again. The fourth (the extra launch pass) finds it held.
+    let (m1, m2) = (marker.clone(), marker.clone());
+    let passes = Arc::new(std::sync::Mutex::new(0usize));
+    roots.hooks.lock().unwrap().pass = Some(Arc::new(move || {
+        let mut n = passes.lock().unwrap();
+        *n += 1;
+        if *n <= 3 {
+            let _ = std::fs::remove_file(&m1);
+        }
+    }));
+    roots.hooks.lock().unwrap().admitted = Some(Arc::new(move || std::fs::write(&m2, "not an id").unwrap()));
+    r.send(json!({"jsonrpc": "2.0", "id": 10, "method": "tools/call", "params": {"name": "session_brief", "arguments": {}}}));
+    r.answer(1, json!([{"uri": format!("file://{}", a.display()), "name": "root"}]));
+    let brief = r.wait_reply(10)["result"]["content"][0]["text"].as_str().unwrap().to_string();
+    assert!(!brief.contains("001-a") && brief.contains("project source: home (shadowed: launch-folder launch_held)"), "{brief}");
+    assert_eq!(r.roots_requests(), 1);
+}
+
+/// R-4 (round 3, P3-3): a frame with an `id` whose `method` is not a string is never a request. One carrying the tracked id ends the
+/// roots wait as unusable at once; any other is dropped as malformed and answered with nothing.
+#[test]
+fn a_frame_whose_method_is_not_a_string_never_takes_the_request_path() {
+    let r = rig("plain", true, 5_000);
+    let t = Instant::now();
+    r.send(json!({"jsonrpc": "2.0", "id": 10, "method": "tools/call", "params": {"name": "session_brief", "arguments": {}}}));
+    let tracked = r.roots_request(1)["id"].clone();
+    r.send(json!({"jsonrpc": "2.0", "id": 77, "method": null}));
+    r.send(json!({"jsonrpc": "2.0", "id": tracked, "method": null}));
+    let brief = r.wait_reply(10)["result"]["content"][0]["text"].as_str().unwrap().to_string();
+    assert!(t.elapsed() < Duration::from_secs(3) && brief.contains("roots skipped"), "{:?} {brief}", t.elapsed());
+    std::thread::sleep(Duration::from_millis(200));
+    // No reply to either frame (the tracked id appears only on Delphi's own `roots/list` request).
+    assert!(!r.lines().iter().any(|l| l.get("method").is_none() && (l["id"] == json!(77) || l["id"] == tracked)), "{}", r.all_output());
+}
+
+/// R-7 (round 3, P3-5): `consult_orchestrator` reads the call's own project, the one the roots chose and admitted, never its folder
+/// resolved again: a registry that changes after the call's admission (the folder now inside another project) does not move it.
+#[test]
+fn consult_orchestrator_reads_the_project_the_roots_chose() {
+    let r = rig("plain", true, 2_000);
+    std::fs::write(r.base.join("a/AGENTS.md"), "# A\n").unwrap();
+    r.bind_a();
+    let (ws, base) = (r.ws.clone(), r.base.clone());
+    r.roots().hooks.lock().unwrap().publish = Some(once(move || register(&ws, &[(B, &base)])));
+    let out = r.tool(11, "consult_orchestrator", json!({"task": "check the procedure"}));
+    assert!(out.contains("the project's instruction file"), "{out}");
+}
+
+/// R-7 (round 3, P3-5): every `contents[].uri` of a read carries the binding it was read under, not only the first.
+#[test]
+fn every_read_content_uri_carries_its_binding() {
+    let mut r = json!({"contents": [{"uri": "delphi://project/a.md"}, {"uri": "delphi://project/b.md"}, {"text": "no uri"}]});
+    tag_contents(&mut r, None);
+    assert_eq!(r["contents"][1]["uri"], "delphi://project/b.md", "a bare read stays bare");
+    tag_contents(&mut r, Some(4));
+    assert_eq!(r["contents"][0]["uri"], format!("delphi://project/a.md{BINDING_TAG}4"));
+    assert_eq!(r["contents"][1]["uri"], format!("delphi://project/b.md{BINDING_TAG}4"));
+    assert!(r["contents"][2].get("uri").is_none_or(Value::is_null));
+}
+
+/// Test 28, roots part: a root inside an inner registered project resolves the inner project, as the path rule does; a root at a
+/// same-root duplicate registration is refused with the existing diagnostic's code and serves home.
+#[test]
+fn a_root_in_a_nested_project_resolves_the_inner_one() {
+    let r = rig("plain", true, 2_000);
+    let inner = r.base.join("a/inner");
+    std::fs::create_dir_all(inner.join("specs")).unwrap();
+    std::fs::write(inner.join("specs/001-b.md"), "---\nid: spec-001\nstatus: approved\n---\n# B\nthe 001-b procedure\n").unwrap();
+    register(&r.ws, &[(A, &r.base.join("a")), (B, &inner)]);
+    r.send(json!({"jsonrpc": "2.0", "id": 10, "method": "tools/call", "params": {"name": "session_brief", "arguments": {}}}));
+    r.answer(1, json!([r.uri("a/inner/specs")]));
+    let brief = r.wait_reply(10)["result"]["content"][0]["text"].as_str().unwrap().to_string();
+    assert!(brief.contains("001-b") && !brief.contains("001-a") && brief.contains("project source: roots"), "{brief}");
+    let r = rig("plain", true, 2_000);
+    register(&r.ws, &[(A, &r.base.join("b")), (B, &r.base.join("b"))]);
+    r.send(json!({"jsonrpc": "2.0", "id": 10, "method": "tools/call", "params": {"name": "session_brief", "arguments": {}}}));
+    r.answer(1, json!([r.uri("b")]));
+    let brief = r.wait_reply(10)["result"]["content"][0]["text"].as_str().unwrap().to_string();
+    assert!(!brief.contains("001-b") && brief.contains("roots not_admitted"), "{brief}");
 }

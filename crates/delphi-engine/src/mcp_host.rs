@@ -1053,6 +1053,22 @@ fn tool_needs_project(name: &str, args: &Value) -> bool {
 /// How a project resource URI carries the generation of the binding it was listed under.
 const BINDING_TAG: &str = "?binding=";
 
+/// The marker that opens `kb_retrieve`'s project research group ([`crate::shared_research::with_research_group`]).
+const RESEARCH_GROUP: &str = "<!-- delphi:rag:group project_research -->";
+/// The same group in a session whose project the roots chose: it is the launch folder's (062-A4, until part 3 binds the daemon).
+const LAUNCH_RESEARCH_GROUP: &str = "<!-- delphi:rag:group project_research from=\"launch-folder\" -->\nThis research group is the launch folder's, as before roots: Delphi's daemon is not told which project the host's roots chose.";
+
+/// Every `contents[].uri` of a `resources/read` result, tagged with the generation it was read under (`None`: left bare), so each URI
+/// a host takes from it reads only under that same binding, like the URI it asked for.
+fn tag_contents(r: &mut Value, generation: Option<u64>) {
+    let Some(g) = generation else { return };
+    for c in r["contents"].as_array_mut().into_iter().flatten() {
+        if let Some(u) = c["uri"].as_str().filter(|u| !u.contains(BINDING_TAG)).map(|u| format!("{u}{BINDING_TAG}{g}")) {
+            c["uri"] = json!(u);
+        }
+    }
+}
+
 /// The refusal of a daemon call from a roots-bound server (a backstop: no daemon-backed tool runs on one). Fixed words only (R-8).
 const ROOTS_NO_DAEMON: &str = "scope_changed: this project came from the host's roots, which Delphi's daemon cannot confirm yet, so nothing was sent to it. Try the call again";
 
@@ -1290,17 +1306,27 @@ impl Server {
     ///
     /// Every candidate is prepared before the roots lock: the admission, and a view of exactly the admitted project (a registry that
     /// changed since gives none, `stale`). Under the lock (R-7) only the epoch check, the cancellation check, the latch and the
-    /// publication run, and a prepared candidate is picked; nothing is read from disk there. What a call is served is always what was
+    /// publication run, and a prepared candidate is picked; no filesystem I/O runs there. What a call is served is always what was
     /// published, so every fall to home, a timeout included, is a new generation.
     fn capture(&self, job: &Job) -> Capture {
         let Some(ws) = self.config_path.as_ref().and_then(|c| c.parent()).filter(|_| self.from_launch && self.roots.capable()) else { return Capture::plain(None) };
         let stale_base = self.project.as_ref().and_then(Project::active_project_id).is_some();
         let mut wait = CallWait::default();
         let mut shadow = "unregistered";
-        for _ in 0..3 {
+        // Three passes at most (R-7: a supersession each time falls back home). A last pass whose launch recheck found the folder now
+        // gives a project, or is held, gets one more pass that takes only the launch branches and never waits for the roots.
+        let mut relaunch = false;
+        for pass in 0..4 {
+            let last = pass == 3;
+            if last && !relaunch {
+                break;
+            }
+            relaunch = false;
             if job.cancelled() {
                 return Capture::cancelled();
             }
+            #[cfg(test)]
+            self.roots.run_hook(|h| &h.pass);
             let ticket = self.scope.ticket();
             let (admission, folder) = crate::scope::admit_checked(ws, &self.launch, Candidate::Folder(&self.launch));
             match admission {
@@ -1338,6 +1364,8 @@ impl Server {
                     // A real home-only view, built from nothing the launch folder resolves: the held line is read at call time.
                     return Capture { own: Some(Box::new(self.home_view(ws))), resolved: Some(Resolution { source: "home", shadowed: vec![("launch-folder", held)] }), ..Capture::plain(Some(p.generation)) };
                 }
+                // The extra pass: the launch folder no longer outranks the roots after all; fall back home below.
+                Admission::Home(_) if last => break,
                 Admission::Home(r) => {
                     shadow = r.code();
                     self.roots.set_eligible(true);
@@ -1356,6 +1384,7 @@ impl Server {
                     // Source precedence, checked again once the roots are read: a launch folder that now gives a project, or is held,
                     // outranks them, and the call resolves again from it.
                     if !matches!(crate::scope::admit(ws, &self.launch, Candidate::Folder(&self.launch)), Admission::Home(r) if r != Refusal::LaunchHeld) {
+                        relaunch = true;
                         continue;
                     }
                     let captured = self.roots.serialized(epoch, &wait, |late| {
@@ -1540,7 +1569,9 @@ impl Server {
                         // daemon is asked from the launch folder with no binding, and nothing of the roots' project is sent to it.
                         Some(reach) if u == crate::host_labels::Use::Explore => {
                             let group = self.launch_daemon("host.search_kb", &json!({"query": q, "limit": limit(5, 10), "use": u.as_str(), "scope": reach.as_str(), "only": "project_research"}));
-                            crate::shared_research::with_research_group(&text, group.as_deref().ok(), crate::host_labels::POINTER)
+                            let text = crate::shared_research::with_research_group(&text, group.as_deref().ok(), crate::host_labels::POINTER);
+                            // Said so: the group is the launch folder's, not the project the roots chose (fixed words only, R-8).
+                            if self.roots_bound { text.replacen(RESEARCH_GROUP, LAUNCH_RESEARCH_GROUP, 1) } else { text }
                         }
                         _ => text,
                     };
@@ -1860,7 +1891,8 @@ impl Server {
         // Context pointers and memory: the project search's and the memory search's own rankers, over the task's content words.
         let query = b::query_of(task);
         let project = self.project().ok();
-        let root = project.as_ref().and_then(|p| crate::scope::resolve(p.ws_dir(), &self.cwd).project.and_then(|id| crate::scope::project_root(p.ws_dir(), &id))).filter(|r| r.is_dir());
+        // The call's own project (a roots binding's included), never the folder resolved again (`specs/062` §3.3.2 R-7).
+        let root = project.as_ref().and_then(|p| p.root().map(Path::to_path_buf)).filter(|r| r.is_dir());
         let results = |s: Result<String, String>| -> Vec<Value> { s.ok().and_then(|t| serde_json::from_str::<Value>(&t).ok()).and_then(|v| v["results"].as_array().cloned()).unwrap_or_default() };
         let (mut pointers, mut memory, mut above) = (Vec::new(), Vec::new(), false);
         let mut pointers_note = Value::Null;
@@ -2391,9 +2423,7 @@ impl Server {
                 let Some(plain) = plain else { return Some(err(id, -32602, "scope_changed: this session's project changed since the resources were listed: list them again")) };
                 match view.project.as_ref().ok_or_else(|| "no Delphi workspace resolved".to_string()).and_then(|p| p.read(plain)) {
                     Ok(mut r) => {
-                        if let Some(c) = r["contents"].get_mut(0) {
-                            c["uri"] = json!(uri);
-                        }
+                        tag_contents(&mut r, generation.filter(|_| tagged));
                         ok(id, r)
                     }
                     Err(e) => err(id, -32602, &e),
@@ -2476,6 +2506,13 @@ impl Handler for Server {
         match v.get("method").map(Value::as_str) {
             Some(Some("notifications/initialized")) if notification => self.roots.on_initialized(),
             Some(Some("notifications/roots/list_changed")) if notification => self.roots.on_list_changed(),
+            // A frame with an id whose `method` is not a string is no request: it may answer the tracked `roots/list` (malformed, which
+            // ends that wait as unusable); otherwise it is dropped as malformed, never taken down the request path.
+            Some(None) if v.get("id").is_some() => {
+                if !self.roots.on_response(v) {
+                    mcp_roots::diag("delphi mcp: ignored a malformed message");
+                }
+            }
             Some(_) => return false,
             // R-4: a line with an id and no method is a response; one that is not well-formed but answers the tracked request ends
             // its wait as unusable. Anything else is left to the request path, which answers it as before.
