@@ -4,7 +4,7 @@ title: "001: Governance Enforcement, Agent/Skill Manifests & Handoff Schemas"
 author: architect
 timestamp: 2026-10-23T07:48:00Z
 status: approved   # by the operator, 2026-10-23, after Council 002
-approved_by: operator (2026-10-23, after Council 002; 001-A6 approved 2026-12-05; 001-A8 approved 2026-12-12, PR #1158, at 4ccfdca58a02, "approve and merge 1158")   # line added on the operator's words, 2026-12-05 - "merge 1018 and add approved_by to spec 001"
+approved_by: operator (2026-10-23, after Council 002; 001-A6 approved 2026-12-05; 001-A8 approved 2026-12-12, PR #1158, at 4ccfdca58a02, "approve and merge 1158"; 001-A9 approved 2026-12-18, PR #1293, at b0bc5fb5cf1f, "1293 is approved")   # line added on the operator's words, 2026-12-05 - "merge 1018 and add approved_by to spec 001"
 governed_by: "GOVERNANCE.md"
 review_rubric: "REVIEW.md"
 source_type: user_ratified
@@ -23,7 +23,7 @@ tags: [spec]
 
 > **Amendment 001-A8 (§6G) is approved** (operator, 2026-12-12, in the words "approve and merge 1158"). It adds one core persona per role and the `[theme] persona` switch (default off).
 
-> **Amendment 001-A9 (§6H) is a draft** (2026-12-17), not yet approved. It proposes messages between host sessions through the messenger: presence, the `send_message`, `inbox` and `sessions` tools, a per-machine store keyed by the project, pointers delivered through each host's hooks after a live-host probe, and new `stop` and `pre-compact` hook events. A first cross-family red-team read (2026-12-17, verdict: changes) is answered in this revision. It needs the operator's approval before any of its slices may be claimed. The rest of this spec keeps its approval.
+> **Amendment 001-A9 (§6H) is approved** (operator, 2026-12-18, in the words "1293 is approved"). It adds messages between host sessions through the messenger: presence, the `send_message`, `inbox` and `sessions` tools, a per-machine store keyed by the project, and pointers delivered through each host's hooks. Its open decisions (§6H.12) stand at their recommendations. Its slices (§6H.14) start with H0.5, the live-host probe.
 
 ## 1. Scope & Objectives
 This specification defines the machine-validated schemas and runtime contracts that enforce [GOVERNANCE.md](../GOVERNANCE.md):
@@ -638,9 +638,9 @@ Total: about 14-20 hours.
 5. Whether a voice lint this simple catches the instruction phrasing a new theme might use. Ratifying the pack and the red-team check in §6.5 stay the real control.
 6. Whether a persona changes any seat's quality. That is the experiment's question, not this section's.
 
-## 6H. Amendment 001-A9 (draft, 2026-12-17): messages between host sessions, through the messenger
+## 6H. Amendment 001-A9 (approved 2026-12-18): messages between host sessions, through the messenger
 
-**Status: draft.** This is a proposal, not permission to build. Only the operator approves it, and only the session that holds the operator's turn may record that. An architect subagent drafted it on 2026-12-17 for the orchestrator session that holds the operator's turn. Its source is a joint plan by three host sessions (Claude Code, Copilot CLI, agy) in the operator's review folder, read as data. Two cross-family red-team reads (Gemini, 2026-12-17, both with the verdict "changes") were answered in two revisions of this text. The second read accepted the first revision's three departures: OD-13's ceiling, nonce fences, and the 094 quote check. Where this text departs from either read, it says so. No Council or Panel has read it. Spec 001 keeps its approval, and so do §6E, §6F and §6G. This section adds one `kind` to §6E.2's closed list and changes nothing else in them.
+**Status: approved.** `approved_by: operator (2026-12-18, PR #1293, at b0bc5fb5cf1f)  # on the operator's words, "1293 is approved"`, recorded by the orchestrator session that holds the operator's turn. The operator approved the text as written and did not decide the open decisions one by one, so each decision of §6H.12 stands at its recommendation until the operator changes it. An architect subagent drafted it on 2026-12-17 for the orchestrator session that holds the operator's turn. Its source is a joint plan by three host sessions (Claude Code, Copilot CLI, agy) in the operator's review folder, read as data. Two cross-family red-team reads (Gemini, 2026-12-17, both with the verdict "changes") were answered in two revisions of this text. The second read accepted the first revision's three departures: OD-13's ceiling, nonce fences, and the 094 quote check. Where this text departs from either read, it says so. No Council or Panel has read it. Spec 001 keeps its approval, and so do §6E, §6F and §6G. This section adds one `kind` to §6E.2's closed list and changes nothing else in them.
 
 **Why.** On 2026-12-17 three host sessions worked in one repository and could not reach each other. The operator carried every message by hand. Two sessions made the same fix an hour apart while `main` was red, and neither knew the other existed. §6E built the carrier: an envelope set by code, a hash, the relay line and the in-transit refusal. Nothing yet lets one host session address another, tells a session who else is live, or brings a message to a session without it polling.
 
@@ -970,7 +970,7 @@ All three tools (`send_message`, `inbox`, `sessions`) answer only a caller bound
 | AC-H19 | After `inbox` returns a message, whether `mark_read` was true or false, every gated tool for that session is stamped L0 or refused. The same holds after the MCP server restarts. `sessions` alone does not taint. Every tool in the golden tool list is classified as gated or exempt | `crates/delphi-engine/tests/session_messages.rs` `taint_persists_and_gates`, `mcp_host::tests::every_tool_classified` |
 | AC-H20 | The H0.5 report answers, for each host, each item of 6H.15 that H1, H3 or H4 relies on. It records the measured p95 of `--hook messages` (empty store, 200 rows) as numbers with the run count. It records the outcome of the multi-session cases (two sessions in two hosts; two conversations in one host app; `/clear`; parallel subagents) with the hook input and output of each committed as fixtures. AC-H10 to AC-H12 run on those fixtures | `crates/delphi/tests/docs.rs` `probe_report_complete` (checks each answer field is filled, the p95 values parse as numbers, and every fixture named exists) |
 
-### 6H.14 Slices (each one pull request; none may be claimed while this is a draft)
+### 6H.14 Slices (each one pull request; H0.5 first)
 
 | Slice | What | ACs | Hours |
 | :-- | :-- | :-- | :-- |

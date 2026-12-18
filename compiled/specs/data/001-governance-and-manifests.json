@@ -306,7 +306,7 @@
       "level": 2,
       "line": 641,
       "number": null,
-      "title": "6H. Amendment 001-A9 (draft, 2026-12-17): messages between host sessions, through the messenger"
+      "title": "6H. Amendment 001-A9 (approved 2026-12-18): messages between host sessions, through the messenger"
     },
     {
       "level": 3,
@@ -390,7 +390,7 @@
       "level": 3,
       "line": 973,
       "number": null,
-      "title": "6H.14 Slices (each one pull request; none may be claimed while this is a draft)"
+      "title": "6H.14 Slices (each one pull request; H0.5 first)"
     },
     {
       "level": 3,
@@ -408,7 +408,7 @@
   "schema_version": 1,
   "source": {
     "path": "specs/001-governance-and-manifests.md",
-    "sha256": "1ca67b422c64e80810f6b541cbf35f6ec1cd6c4c745a78f42b611612cdb0febe"
+    "sha256": "9cce10235bd6a817a6ab8c1b8bd4160405b410c762c64d7febc91f4539214b1b"
   },
   "source_status_at_hash": {
     "line": {
@@ -421,7 +421,7 @@
       },
       "text": "status: approved   # by the operator, 2026-10-23, after Council 002"
     },
-    "sha256": "1ca67b422c64e80810f6b541cbf35f6ec1cd6c4c745a78f42b611612cdb0febe",
+    "sha256": "9cce10235bd6a817a6ab8c1b8bd4160405b410c762c64d7febc91f4539214b1b",
     "word": "approved"
   },
   "spec": {
@@ -436,10 +436,10 @@
   "summary": {
     "kind": "quote",
     "span": {
-      "end": 2863,
+      "end": 2802,
       "end_line": 34,
       "line": 29,
-      "start": 2372
+      "start": 2311
     },
     "text": "This specification defines the machine-validated schemas and runtime contracts that enforce [GOVERNANCE.md](../GOVERNANCE.md):\n1. Declarative **Agent Manifest Schema** (`agents/<role>/AGENT.md`).\n2. Progressive-Disclosure **Skill Package Schema** (`skills/<skill>/SKILL.md` + `scripts/`).\n3. Inter-Agent **Structured Handoff Envelope** (`HandoffEnvelope`).\n4. Knowledge Base & Memory **Provenance / Information Flow Control (IFC) Frontmatter**.\n5. **Canonical Role IDs & Theme Packs** (§6)."
   }
