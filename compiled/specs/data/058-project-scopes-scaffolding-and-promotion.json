@@ -421,12 +421,60 @@
       "line": 1782,
       "number": "24.18",
       "title": "Erratum 058-A12-E5 (approved 2026-12-18): A12-S5 parts 3 and 4 in the spec; A12-S3 part 3b closed by E2; two meanings of `findings` (2026-12-17; revised 2026-12-18 after the red-team's HOLD on #1291)"
+    },
+    {
+      "level": 2,
+      "line": 1843,
+      "number": "25",
+      "title": "Amendment 058-A13: a chat turn does not resend a passage the session already holds (APPROVED, 2026-12-18, revision 3)"
+    },
+    {
+      "level": 3,
+      "line": 1847,
+      "number": "25.1",
+      "title": "What is true on `main` today"
+    },
+    {
+      "level": 3,
+      "line": 1856,
+      "number": "25.2",
+      "title": "Rules (hard; each with its criteria)"
+    },
+    {
+      "level": 3,
+      "line": 1887,
+      "number": "25.3",
+      "title": "Threat note"
+    },
+    {
+      "level": 3,
+      "line": 1896,
+      "number": "25.4",
+      "title": "Slices"
+    },
+    {
+      "level": 3,
+      "line": 1910,
+      "number": "25.5",
+      "title": "Acceptance criteria"
+    },
+    {
+      "level": 3,
+      "line": 1937,
+      "number": "25.6",
+      "title": "Decisions for the operator"
+    },
+    {
+      "level": 3,
+      "line": 1944,
+      "number": "25.7",
+      "title": "Review"
     }
   ],
   "schema_version": 1,
   "source": {
     "path": "specs/058-project-scopes-scaffolding-and-promotion.md",
-    "sha256": "3f62dffd976841ad3e4b7e238e2758d2f28a14db60e7067d4d765ba0823b924b"
+    "sha256": "546b975cc9eb58b9ee32c0a138d5a7784d39ef951fe916a7e439f9860ff25a54"
   },
   "source_status_at_hash": {
     "line": {
@@ -439,7 +487,7 @@
       },
       "text": "status: approved   # approved and ratified by the operator on 2026-10-30; this spec is the explicit authorization to amend the project-clean rule in 006"
     },
-    "sha256": "3f62dffd976841ad3e4b7e238e2758d2f28a14db60e7067d4d765ba0823b924b",
+    "sha256": "546b975cc9eb58b9ee32c0a138d5a7784d39ef951fe916a7e439f9860ff25a54",
     "word": "approved"
   },
   "spec": {
