@@ -109,9 +109,14 @@ pub fn write_atomic(path: &Path, bytes: &[u8]) -> io::Result<()> {
 }
 
 pub fn write(path: &Path, lock: &LockFile) -> io::Result<()> {
+    write_atomic(path, &serialize(lock))
+}
+
+/// The bytes [`write`] puts on disk for `lock`: the same lock always gives the same bytes, so a writer can name them before it writes.
+pub fn serialize(lock: &LockFile) -> Vec<u8> {
     let mut root = lock.meta.clone();
     root.insert("files".into(), serde_json::Value::Object(lock.files.iter().map(|(k, v)| (k.clone(), serde_json::Value::String(v.clone()))).collect()));
-    write_atomic(path, serde_json::to_string_pretty(&serde_json::Value::Object(root)).expect("lock serializes").as_bytes())
+    serde_json::to_string_pretty(&serde_json::Value::Object(root)).expect("lock serializes").into_bytes()
 }
 
 /// Run `f` holding an exclusive advisory lock on `lock_path` (created if needed), so concurrent
@@ -123,6 +128,32 @@ pub fn with_lock<T>(lock_path: &Path, f: impl FnOnce() -> T) -> io::Result<T> {
     let file = OpenOptions::new().create(true).truncate(false).read(true).write(true).open(lock_path)?;
     if unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX) } != 0 {
         return Err(io::Error::last_os_error());
+    }
+    let out = f();
+    drop(file); // closing releases the lock
+    Ok(out)
+}
+
+/// [`with_lock`], giving up at `deadline` (`ErrorKind::TimedOut`) instead of waiting for ever: the lock is tried without blocking every
+/// 25 ms, as the registry locks are (`specs/138b` §20.5, red-team #1297 P2-2).
+pub fn with_lock_until<T>(lock_path: &Path, deadline: std::time::Instant, f: impl FnOnce() -> T) -> io::Result<T> {
+    if let Some(dir) = lock_path.parent() {
+        fs::create_dir_all(dir)?;
+    }
+    let file = OpenOptions::new().create(true).truncate(false).read(true).write(true).open(lock_path)?;
+    loop {
+        // SAFETY: flock on a descriptor this function owns.
+        if unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } == 0 {
+            break;
+        }
+        let e = io::Error::last_os_error();
+        if e.raw_os_error() != Some(libc::EWOULDBLOCK) {
+            return Err(e);
+        }
+        if std::time::Instant::now() >= deadline {
+            return Err(io::Error::new(io::ErrorKind::TimedOut, format!("another Delphi command holds {}; try again when it has finished", lock_path.display())));
+        }
+        std::thread::sleep(std::time::Duration::from_millis(25));
     }
     let out = f();
     drop(file); // closing releases the lock

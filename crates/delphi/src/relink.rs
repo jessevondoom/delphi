@@ -409,6 +409,11 @@ fn rollback(ws_dir: &Path, j: &Journal) -> Result<()> {
 pub fn relink_commit(home: &Path, b: &Binding) -> Result<Committed> {
     let ws_dir = home.join("workspaces").join(&b.workspace);
     let _lock = home::lock_registries(&ws_dir)?;
+    // `specs/138b` §20.5 (AC-45): an app change to config.toml not yet settled fences every other writer of it. Refused before the
+    // relink writes anything, so a relink is never left half done behind `write_config`'s own refusal.
+    if let Some(why) = delphi_core::registry_lock::commit_pending(&ws_dir) {
+        bail!("{why}");
+    }
     let mut discarded = false;
     let mut finishing: Option<Journal> = None;
     if let Some(mut j) = read_journal(&ws_dir)? {

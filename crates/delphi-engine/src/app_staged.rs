@@ -320,9 +320,12 @@ impl EngineService {
             warnings.push(format!("ratified, but recording it failed: {}", e.message.chars().take(200).collect::<String>()));
         }
         if s.p.kind == Kind::ConfigAccess {
-            match crate::boot::reload(&self.engine) {
-                Ok(r) => self.set_notices(r.notices.into_iter().chain(r.restart).collect()),
-                Err(e) => warnings.push(format!("ratified, but the daemon could not reload its configuration: {}", e.chars().take(200).collect::<String>())),
+            // From a committed snapshot only (§20.17.5 item 2): while an app change is settling, the config follower loads it later.
+            let engine = Arc::clone(&self.engine);
+            match tokio::task::spawn_blocking(move || crate::boot::reload_committed(&engine, delphi_core::registry_lock::LOCK_WAIT)).await.map_err(|e| err(-32000, e.to_string()))? {
+                Some(Ok(r)) => self.set_notices(r.notices.into_iter().chain(r.restart).collect()),
+                Some(Err(e)) => warnings.push(format!("ratified, but the daemon could not reload its configuration: {}", e.chars().take(200).collect::<String>())),
+                None => warnings.push(format!("ratified, but {}", crate::boot::NOT_RELOADED)),
             }
         }
         Ok(json!({"ratified": s.entry_id, "target": s.target, "blake3": pin, "red": s.red, "warnings": warnings}))

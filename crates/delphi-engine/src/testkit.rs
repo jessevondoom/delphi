@@ -201,6 +201,8 @@ fn assemble(t: tempfile::TempDir, root: PathBuf, steps: Vec<Step>, budget_usd: f
         injected: Default::default(),
         seat_deadlines: Default::default(),
         ratify_previews: Default::default(),
+        ratify_settle: Default::default(),
+        ratify_io: std::sync::Mutex::new((delphi_core::registry_lock::LOCK_WAIT, Arc::new(delphi_core::durable::Real))),
         bundle_seen: Default::default(),
         xenia_seen: Default::default(),
         org_cache: Default::default(),

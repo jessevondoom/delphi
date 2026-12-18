@@ -69,13 +69,15 @@ pub fn session_hooks_key(ws_dir: &Path) -> Option<bool> {
 }
 
 /// Set `[mcp] session_hooks` in the workspace's `config.toml`, leaving every other byte as the operator wrote it (as
-/// [`crate::host_rpc::set_enabled`] does for `[mcp] enabled`).
+/// [`crate::host_rpc::set_enabled`] does for `[mcp] enabled`). It is a writer of `config.toml` like any other (`specs/138b` §20.5): under
+/// the registry locks it reads the file fresh and writes it through `registry_lock::write_config`, which keeps its mode, refuses a
+/// symbolic link and refuses while the app's commit journal is pending. A workspace with no `config.toml` gets one.
 pub fn set_switch(ws_dir: &Path, on: bool) -> Result<(), String> {
+    let _locks = delphi_core::registry_lock::lock_registries(ws_dir)?;
     let path = ws_dir.join("config.toml");
-    let text = match std::fs::read_to_string(&path) {
-        Ok(t) => t,
+    let text = match std::fs::symlink_metadata(&path) {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
-        Err(e) => return Err(format!("could not read config.toml: {e}")),
+        _ => delphi_core::registry_lock::read_config(&path).map_err(|e| format!("could not read config.toml: {e}"))?,
     };
     let mut doc: toml_edit::DocumentMut = text.parse().map_err(|e| format!("config.toml is not valid TOML, so it was left alone: {e}"))?;
     if !doc.contains_key("mcp") {
@@ -83,8 +85,7 @@ pub fn set_switch(ws_dir: &Path, on: bool) -> Result<(), String> {
     }
     let t = doc["mcp"].as_table_mut().ok_or("`mcp` in config.toml is not a table, so it was left alone")?;
     t["session_hooks"] = toml_edit::value(on);
-    let tmp = ws_dir.join("config.toml.tmp");
-    std::fs::write(&tmp, doc.to_string()).and_then(|_| std::fs::rename(&tmp, &path)).map_err(|e| format!("could not write config.toml: {e}"))
+    delphi_core::registry_lock::write_config(&path, &doc.to_string()).map_err(|e| format!("could not write config.toml: {e}"))
 }
 
 /// The host's hook JSON, read tolerantly: every field is optional and a field of the wrong type is absent.

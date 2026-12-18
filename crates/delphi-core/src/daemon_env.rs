@@ -273,6 +273,53 @@ pub fn for_workspace(ws_dir: &Path, launcher: &[(String, String)]) -> Vec<(Strin
     build(&plan(&trusted_blocks(ws_dir)), launcher)
 }
 
+/// How long a launcher with no [`LaunchGate`] waits for the writer's registry locks: well inside the launcher's 15 s ready wait
+/// (`spawn::START_TIMEOUT`).
+pub const SELECT_WAIT: std::time::Duration = std::time::Duration::from_secs(3);
+
+/// The start gate a launcher runs before it selects a daemon's environment (`specs/138b` §20.17.5 items 3 and 4): under one writer-lock
+/// acquisition, start-up recovery, the eligibility check, and `select` (the environment and the migration record), within one start
+/// deadline short of the launcher's ready wait. `Err` with the recovery diagnostic when the files are not a committed snapshot by then;
+/// `select` has not run. The engine registers it ([`set_launch_gate`]); this crate cannot run recovery itself.
+pub type LaunchGate = fn(home: &Path, ws_dir: &Path, select: &mut dyn FnMut()) -> Result<(), String>;
+
+static LAUNCH_GATE: std::sync::OnceLock<LaunchGate> = std::sync::OnceLock::new();
+
+/// Register the [`LaunchGate`] (once, at the binary's start).
+pub fn set_launch_gate(gate: LaunchGate) {
+    let _ = LAUNCH_GATE.set(gate);
+}
+
+/// The environment for a daemon of `ws_dir` and its migration record, selected from a committed snapshot only (`specs/138b` §20.17.5,
+/// one rule for start, reload, the credential handover and the next writer): through the registered [`LaunchGate`], which recovers and
+/// checks under the writer locks and selects inside the same acquisition. With no gate registered, under the registry locks every app
+/// commit holds and only while no app change is pending ([`crate::registry_lock::commit_pending`]). Never a daemon started without the
+/// credentials its configuration names: when the files are not a committed snapshot, `Err` with the recovery diagnostic, and no daemon is
+/// started.
+pub fn for_workspace_committed(home: &Path, ws_dir: &Path, launcher: &[(String, String)]) -> Result<Vec<(String, String)>, String> {
+    if !ws_dir.join("local").is_dir() {
+        let env = for_workspace(ws_dir, launcher);
+        record_migration(ws_dir, launcher);
+        return Ok(env);
+    }
+    if let Some(gate) = LAUNCH_GATE.get() {
+        let mut env = None;
+        gate(home, ws_dir, &mut || {
+            env = Some(for_workspace(ws_dir, launcher));
+            record_migration(ws_dir, launcher);
+        })?;
+        return env.ok_or_else(|| "the daemon's environment was not selected".to_string());
+    }
+    let held = crate::registry_lock::lock_registries_within(ws_dir, SELECT_WAIT).map_err(|e| format!("the writer's locks were not free ({e}); the daemon was not started: try again"))?;
+    if let Some(why) = crate::registry_lock::commit_pending(ws_dir) {
+        return Err(format!("{why}; the daemon was not started: run `delphi doctor --fix`"));
+    }
+    let env = for_workspace(ws_dir, launcher);
+    record_migration(ws_dir, launcher);
+    drop(held);
+    Ok(env)
+}
+
 /// The names in `launcher` that the daemon before `specs/137` used ([`USED_BEFORE`]) and that nothing now names: they no longer reach
 /// the daemon.
 pub fn dropped(blocks: &toml::Value, launcher: &[(String, String)]) -> Vec<String> {

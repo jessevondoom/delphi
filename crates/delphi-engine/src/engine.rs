@@ -459,6 +459,11 @@ pub struct Engine {
     pub(crate) seat_deadlines: Mutex<HashMap<String, std::time::Instant>>,
     /// The ratification previews the app has asked for and not yet applied, by preview id (`specs/138b` §19.9 item 1): ten minutes each, used once.
     pub(crate) ratify_previews: Mutex<HashMap<String, crate::service::app_ratify::Preview>>,
+    /// The one writer's settlement state for the app's `setting` applies (`specs/138b` §20.5): its fence phase and the outcomes still to emit.
+    pub(crate) ratify_settle: Arc<crate::ratify_commit::Settle>,
+    /// How long the one writer waits for the writer locks, and the filesystem it writes through: `LOCK_WAIT` and the real one, a short
+    /// wait and the fault shim in tests.
+    pub(crate) ratify_io: Mutex<(std::time::Duration, Arc<dyn delphi_core::durable::Fs + Send + Sync>)>,
     /// What each mission has been told about the added bundles (`bundle_events.rs`): mission id to bundle id to hash.
     pub(crate) bundle_seen: Mutex<HashMap<String, crate::bundle_events::Seen>>,
     /// What each mission has been told about the joined Xenia stores (`xenia_events.rs`): mission id to store to journal seq.
@@ -1180,6 +1185,12 @@ fn timer_def() -> ToolDef {
 }
 
 impl Engine {
+    /// What the app's one writer is handed for a `setting` apply (`specs/138b` §20.5).
+    pub(crate) fn ratify_commit(&self) -> crate::service::app_ratify::Commit {
+        let (wait, fs) = self.ratify_io.lock().unwrap().clone();
+        crate::service::app_ratify::Commit { wait, settle: self.ratify_settle.clone(), fs, engine: None, reloaded: Default::default(), bind: None, close: None, closed: Default::default() }
+    }
+
     pub fn is_interactive(&self, role: &str) -> bool {
         if self.is_forbidden(role) {
             return false;

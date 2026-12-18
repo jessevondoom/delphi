@@ -274,6 +274,7 @@ pub mod route;
 pub mod route_infer;
 pub mod customize;
 pub mod ratify;
+pub mod ratify_commit;
 pub mod ratchet;
 pub mod retro;
 pub mod trace_mine;

@@ -381,21 +381,52 @@ impl EngineService {
             return None;
         }
         let by = format!("app:{}", key);
+        // The request's id, before it acts: an apply binds its journal to it (#1298 round 4 item 1).
+        let rid = self.app_asked.lock().unwrap().next_id(crate::host_rpc::now_ms());
         let (ids, outcome) = match self.app_holds(key, grant) {
             Err(why) => (json!({}), Err(err(code::FORBIDDEN, why))),
             Ok(()) => {
                 self.last_operator.store((self.engine.clock_unix)(), std::sync::atomic::Ordering::SeqCst);
-                self.app_act_on(method, &params, &by).await
+                self.app_act_on(method, &params, &by, &rid).await
             }
         };
         // `specs/138b` §19.9 item 1: a preview writes nothing, not even this record; a refusal of one for want of the grant is recorded.
         if method == "app.ratify_preview" && outcome.is_ok() {
             return Some(outcome);
         }
-        let req = Req { id: self.app_asked.lock().unwrap().next_id(crate::host_rpc::now_ms()), key: key.to_string(), method: method.to_string(), ids };
+        let req = Req { id: rid, key: key.to_string(), method: method.to_string(), ids };
         match &outcome {
-            Ok(_) => self.app_event(&req, "done", None).await,
-            Err(e) => self.app_event(&req, "refused", Some(&e.message)).await,
+            // Red-team #1297 P1-5: an apply whose commit is indeterminate is not done; the writer settles it (`ratify.resolved`).
+            // §20.17.4: the record names the journal, and is closed (`done` or `failed`) when that journal's terminal event lands; one
+            // that landed first is closed at once.
+            // #1298 round 4 item 1: the commit bound the record and its mission to the journal before publishing it; the `running` record
+            // goes in now, and the binding's reconciliation closes it (`done` or `failed`) from the journal's final receipt, whichever
+            // lands first, across a restart and whatever mission is current.
+            Ok(v) if v["indeterminate"] == json!(true) => {
+                let mut running = req.clone();
+                running.ids["journal_id"] = v["journal_id"].clone();
+                self.app_event(&running, "running", v["message"].as_str()).await;
+                if let Some(jid) = v["journal_id"].as_str() {
+                    self.engine.ratify_settle.bound(jid);
+                }
+                let _ = self.reconcile_bindings().await;
+            }
+            // An apply's request closed under its commit's locks (§20.17.4 item 1) is not recorded again; one that could not be is
+            // recorded here, and its binding then closed by the reconciliation. A refused apply's binding is closed the same way, its
+            // `refused` record closing the request.
+            Ok(v) if v["closed"] == json!(true) => {}
+            Ok(_) => {
+                self.app_event(&req, "done", None).await;
+                if method == "app.ratify_apply" {
+                    let _ = self.reconcile_bindings().await;
+                }
+            }
+            Err(e) => {
+                self.app_event(&req, "refused", Some(&e.message)).await;
+                if method == "app.ratify_apply" {
+                    let _ = self.reconcile_bindings().await;
+                }
+            }
         }
         Some(outcome.map(|mut v| {
             v["request"] = json!(req.id);
@@ -404,7 +435,7 @@ impl EngineService {
     }
 
     /// The act itself, once the grant is held: the ids it named, for the record, and the engine's answer.
-    async fn app_act_on(self: &Arc<Self>, method: &str, params: &Value, by: &str) -> (Value, RpcOutcome) {
+    async fn app_act_on(self: &Arc<Self>, method: &str, params: &Value, by: &str, rid: &str) -> (Value, RpcOutcome) {
         let bad = |m: &str| (json!({}), Err(err(code::INVALID_PARAMS, m)));
         let Some(obj) = params.as_object() else { return bad("the parameters are one object") };
         let allowed: &[&str] = match method {
@@ -554,7 +585,7 @@ impl EngineService {
             "app.recovery_resume" => self.recovery_resume_for_app(params, by).await,
             "app.recovery_pause" => self.recovery_pause_for_app(params),
             "app.ratify_preview" => self.ratify_preview_for_app(params, by),
-            "app.ratify_apply" => self.ratify_apply_for_app(params, by).await,
+            "app.ratify_apply" => self.ratify_apply_for_app(params, by, rid).await,
             // `specs/138b` §2.3 C2: no seat (`specs/138a` §13.2 items 1 and 3). The record names the rules, or the role and the lesson's id;
             // never a rule's or a lesson's words.
             "app.retro_accept" => self.retro_accept_for_app(params, by).await,
