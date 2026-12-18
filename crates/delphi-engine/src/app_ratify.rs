@@ -358,7 +358,7 @@ impl EngineService {
     }
 
     /// `app.ratify_apply {preview_id, hash}` (`ratify`).
-    pub(super) async fn ratify_apply_for_app(&self, params: &Value, by: &str) -> (Value, RpcOutcome) {
+    pub(super) async fn ratify_apply_for_app(&self, params: &Value, by: &str, rid: &str) -> (Value, RpcOutcome) {
         let bad = |m: &str| (json!({}), Err(err(code::INVALID_PARAMS, m)));
         let Some(obj) = params.as_object() else { return bad("the parameters are one object") };
         if obj.keys().any(|k| k != "preview_id" && k != "hash") || obj.values().any(|v| !v.is_string()) {
@@ -381,11 +381,11 @@ impl EngineService {
             return (json!({"preview_id": id}), Err(refused("ratify_unknown", "no such preview, or it was used already; preview again")));
         };
         let ids = json!({"preview_id": id, "kind": p.kind, "target": p.target, "red": p.red});
-        let out = self.ratify_apply_checked(&p, given, by).await;
+        let out = self.ratify_apply_checked(&p, given, by, rid, &ids).await;
         (ids, out)
     }
 
-    async fn ratify_apply_checked(&self, p: &Preview, given: &str, by: &str) -> RpcOutcome {
+    async fn ratify_apply_checked(&self, p: &Preview, given: &str, by: &str, rid: &str, ids: &Value) -> RpcOutcome {
         if (self.engine.clock_unix)() - p.issued >= PREVIEW_SECS {
             return Err(refused("ratify_expired", "the preview is more than ten minutes old; preview again"));
         }
@@ -413,13 +413,24 @@ impl EngineService {
         }
         let (h, w) = (self.engine.ws.home.clone(), self.engine.ws.dir.clone());
         let (kind, target, text, old, base, value) = (p.kind.clone(), p.target.clone(), p.post_text.clone(), p.old.clone(), p.base.clone(), p.value.clone());
-        let commit = self.engine.ratify_commit();
-        let applied = tokio::task::spawn_blocking(move || apply_change(&h, &w, &kind, &target, &base, &old, &text, &value, &commit)).await.map_err(|e| err(-32000, e.to_string()))?;
+        let mut commit = self.engine.ratify_commit();
+        commit.engine = Some(self.engine.clone());
+        // The record an indeterminate apply leaves `running`, bound to its journal before the journal is published (#1298 round 4 item 1).
+        let key = by.strip_prefix("app:").unwrap_or(by);
+        commit.bind = Some(ratify_commit::BindTo { request: rid.to_string(), mission: m.id.clone(), record: json!({"name": key, "request": rid, "method": APPLY, "ids": ids, "state": "running"}) });
+        let (applied, reloaded) = tokio::task::spawn_blocking(move || {
+            let r = apply_change(&h, &w, &kind, &target, &base, &old, &text, &value, &commit);
+            (r, commit.reloaded.into_inner().unwrap())
+        })
+        .await
+        .map_err(|e| err(-32000, e.to_string()))?;
         let (rid, pin) = match applied {
             Ok(x) => x,
-            // §20.5: not a refusal. The daemon settles it and emits `ratify.applied` or `ratify.not_applied` once it has.
+            // §20.5: not a refusal. The daemon settles it and emits `ratify.resolved` once it has, naming the journal the reply names
+            // (§20.17.4 item 2): a random id, no value of the change.
             Err(ratify::RatifyError::Unsupported(m)) if m.starts_with(INDETERMINATE) => {
-                return Ok(json!({"indeterminate": true, "reply": INDETERMINATE, "keys": [p.target], "red": p.red, "message": format!("the change to {} may or may not be in effect; Delphi is settling it", p.target)}));
+                let journal_id = m[INDETERMINATE.len()..].strip_prefix(':').and_then(|r| r.split(':').next()).unwrap_or_default().to_string();
+                return Ok(json!({"indeterminate": true, "reply": INDETERMINATE, "keys": [p.target], "journal_id": journal_id, "red": p.red, "message": format!("the change to {} may or may not be in effect; Delphi is settling it", p.target)}));
             }
             Err(ratify::RatifyError::Stale { .. }) => return Err(refused("ratify_stale", "the file, config.toml or ratified.lock changed as it was applied; nothing was written")),
             Err(ratify::RatifyError::Unsupported(m)) if m.starts_with("ratify_") => return Err(refused_or_invalid(&m)),
@@ -431,11 +442,10 @@ impl EngineService {
         if let Err(e) = self.ratify_recorded(&m, &rid, &pin, by).await {
             warnings.push(format!("applied, but recording it failed: {}", e.message.chars().take(200).collect::<String>()));
         }
-        if p.kind == "setting" {
-            match crate::boot::reload(&self.engine) {
-                Ok(r) => self.set_notices(r.notices.into_iter().chain(r.restart).collect()),
-                Err(e) => warnings.push(format!("applied, but the daemon could not reload its configuration: {}", e.chars().take(200).collect::<String>())),
-            }
+        match reloaded {
+            Some(Ok(r)) => self.set_notices(r.notices.into_iter().chain(r.restart).collect()),
+            Some(Err(e)) => warnings.push(format!("applied, but the daemon could not reload its configuration: {}", e.chars().take(200).collect::<String>())),
+            None => {}
         }
         Ok(json!({"applied": rid, "blake3": pin, "red": p.red, "warnings": warnings}))
     }
@@ -560,7 +570,15 @@ fn apply_change(home: &std::path::Path, ws: &std::path::Path, kind: &str, target
             if expected != text {
                 return Err(Unsupported("ratify_stale: what would be written is not the approved change to the live config.toml; nothing was written".into()));
             }
-            commit_setting(home, ws, target, text, commit)
+            let out = commit_setting(home, ws, target, text, commit)?;
+            // The reload after the commit, under the same locks (§20.17.5 item 2, red-team #1297 round 3 P1-B): no other commit can come
+            // between, and it loads only from a committed snapshot.
+            #[cfg(test)]
+            tests::after_apply_commit(ws);
+            if let Some(engine) = &commit.engine {
+                *commit.reloaded.lock().unwrap() = Some(crate::boot::reload_committed_locked(engine).unwrap_or_else(|| Err(crate::boot::NOT_RELOADED.into())));
+            }
+            Ok(out)
         })
         .map_err(|e| Unsupported(format!("ratify_busy: {e}")))?;
     }
@@ -582,6 +600,11 @@ pub(crate) struct Commit {
     pub wait: std::time::Duration,
     pub settle: std::sync::Arc<ratify_commit::Settle>,
     pub fs: std::sync::Arc<dyn delphi_core::durable::Fs + Send + Sync>,
+    /// The engine to reload after a setting's commit, under the commit's locks; and what that reload gave.
+    pub engine: Option<std::sync::Arc<crate::engine::Engine>>,
+    pub reloaded: std::sync::Mutex<Option<Result<crate::boot::Reloaded, String>>>,
+    /// The request an apply is bound to.
+    pub bind: Option<ratify_commit::BindTo>,
 }
 
 /// A setting's commit, the writer locks held and the base, the pending check and the transition verified from one read: the three files'
@@ -589,12 +612,17 @@ pub(crate) struct Commit {
 fn commit_setting(home: &std::path::Path, ws: &std::path::Path, target: &str, text: &str, commit: &Commit) -> Result<(String, String), ratify::RatifyError> {
     let (changes, pin) = ratify_commit::setting_changes(home, ws, text)?;
     let keys = vec![target.to_string()];
-    match ratify_commit::commit(commit.fs.as_ref(), ws, &commit.settle, &keys, &changes) {
+    let out = ratify_commit::commit(commit.fs.as_ref(), ws, &commit.settle, &keys, &changes, commit.bind.as_ref());
+    if let Err(ratify_commit::Failed::Indeterminate(id)) = &out {
+        // Its request's binding is stored; the receipt is kept until the `running` record is in the log.
+        commit.settle.await_binding(id);
+    }
+    match out {
         Ok(()) => Ok((format!("ws:{}", ratify::CONFIG_KEY), pin)),
         Err(ratify_commit::Failed::Before(m)) => Err(ratify::RatifyError::Io(m)),
         Err(ratify_commit::Failed::CommitFailed(m)) => Err(ratify::RatifyError::Unsupported(format!("ratify_commit_failed: {m}; nothing was changed"))),
         Err(ratify_commit::Failed::RollbackFailed(m)) => Err(ratify::RatifyError::Unsupported(format!("ratify_rollback_failed: {m}; app writes are refused until `delphi doctor --fix` settles it"))),
-        Err(ratify_commit::Failed::Indeterminate) => Err(ratify::RatifyError::Unsupported(format!("{INDETERMINATE}: {target}"))),
+        Err(ratify_commit::Failed::Indeterminate(id)) => Err(ratify::RatifyError::Unsupported(format!("{INDETERMINATE}:{id}: {target}"))),
     }
 }
 
@@ -978,7 +1006,7 @@ mod tests {
 
     // ---- specs/138b A9 §20.5: the app's `setting` apply through the one writer (AC-45) ----
 
-    use crate::ratify_commit::shim::{fail, Fault, Shim};
+    use crate::ratify_commit::shim::{Fault, Shim};
 
     const SETTING: &str = "update.require_signed";
 
@@ -1070,8 +1098,7 @@ mod tests {
     #[tokio::test(flavor = "multi_thread")]
     async fn spec_138b_ac_45_an_indeterminate_app_apply_is_fenced_and_settled_once_by_the_daemon() {
         let (f, svc) = fixture(&["ratify"], |_| {});
-        let faults = [Fault { op: "fsyncdir", path: "local".into(), nth: 2, times: usize::MAX, kill: false }, Fault { nth: 1, ..fail("create", "local/ratify.commit.json.tmp") }];
-        let shim = through(&f, delphi_core::registry_lock::LOCK_WAIT, &faults);
+        let shim = through(&f, delphi_core::registry_lock::LOCK_WAIT, &indeterminate_faults());
         let r = apply_setting(&svc, "true").await.expect("indeterminate is a reply, not a refusal");
         assert!(r["indeterminate"] == true && r["reply"] == "ratify_indeterminate" && r["keys"] == json!([SETTING]), "{r}");
         assert!(r["message"].as_str().unwrap().contains("may or may not be in effect"), "{r}");
@@ -1113,6 +1140,20 @@ mod tests {
             let p = ws.join("config.toml");
             let now = std::fs::read_to_string(&p).unwrap();
             std::fs::write(p, now + &add).unwrap();
+        }
+    }
+
+    /// What to run once in a workspace right after an apply's commit, before its reload (the seam of round 3's P1-B race).
+    type AfterCommit = Box<dyn FnOnce(&Path) + Send>;
+    static AFTER_COMMIT: std::sync::Mutex<Vec<(std::path::PathBuf, AfterCommit)>> = std::sync::Mutex::new(Vec::new());
+
+    pub(super) fn after_apply_commit(ws: &Path) {
+        let run = {
+            let mut v = AFTER_COMMIT.lock().unwrap();
+            v.iter().position(|(w, _)| w == ws).map(|i| v.remove(i).1)
+        };
+        if let Some(run) = run {
+            run(ws);
         }
     }
 
@@ -1164,9 +1205,10 @@ mod tests {
         assert_eq!(cfg_text(&f), CFG);
     }
 
-    /// The faults of an indeterminate apply whose record could not be published again: no journal visible, every target "after".
-    fn indeterminate_faults() -> [Fault; 2] {
-        [Fault { op: "fsyncdir", path: "local".into(), nth: 2, times: usize::MAX, kill: false }, Fault { nth: 1, ..fail("create", "local/ratify.commit.json.tmp") }]
+    /// The faults of an indeterminate bound apply (#1298 round 4 item 1): the binding decided `forward`, the journal unlinked, and the fsync
+    /// that makes the unlink durable keeps failing. Every target is "after"; the forward cleanup is retried, never rolled back.
+    fn indeterminate_faults() -> [Fault; 1] {
+        [crate::ratify_commit::shim::fail_after("unlink local/ratify.commit.json", "fsyncdir", "local", usize::MAX)]
     }
 
     /// Red-team #1297 P1-1: the daemon's config follower sees the pin move while the change is unsettled (indeterminate: the files are
@@ -1213,6 +1255,98 @@ mod tests {
         }
         retry(&f, &svc).await;
         assert_eq!(events_of(&f, "ratify.resolved").len(), 1, "never twice");
+    }
+
+    fn requests(f: &Fx) -> Vec<serde_json::Value> {
+        events_of(f, "app.request").into_iter().filter(|e| e.payload["method"] == "app.ratify_apply").map(|e| e.payload).collect()
+    }
+
+    /// AC-56 (§20.17.4): the indeterminate reply names its journal (a random 32-hex id); the request's `running` record is bound to it,
+    /// and moves to `done` once, when its terminal event lands, in the mission its record is in, even when the daemon that settles it
+    /// has another default mission.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn spec_138b_ac_56_the_running_request_closes_once_in_its_own_mission() {
+        let (f, svc) = fixture(&["ratify"], |_| {});
+        let shim = through(&f, delphi_core::registry_lock::LOCK_WAIT, &indeterminate_faults());
+        let r = apply_setting(&svc, "true").await.unwrap();
+        let jid = r["journal_id"].as_str().unwrap().to_string();
+        assert!(jid.len() == 32 && jid.bytes().all(|b| b.is_ascii_hexdigit()), "{r}");
+        let rows = requests(&f);
+        assert_eq!(rows.iter().map(|p| p["state"].as_str().unwrap()).collect::<Vec<_>>(), ["running"], "{rows:?}");
+        assert_eq!(rows[0]["ids"]["journal_id"], jid.as_str());
+        // A daemon whose default mission is another one settles it.
+        let other = EngineService::new(f.engine.clone(), "m-other");
+        other.adopt(f.m.clone());
+        shim.heal();
+        retry(&f, &other).await;
+        retry(&f, &other).await;
+        let rows = requests(&f);
+        assert_eq!(rows.iter().map(|p| p["state"].as_str().unwrap()).collect::<Vec<_>>(), ["running", "done"], "{rows:?}");
+        assert_eq!(rows[1]["request"], rows[0]["request"]);
+        assert_eq!(rows[1]["ids"]["journal_id"], jid.as_str());
+        assert!(crate::ratify_commit::closable(&f.engine.ws.dir).is_empty());
+        let elsewhere = other.mission(None).await.unwrap().replay().unwrap();
+        assert!(elsewhere.iter().any(|e| e.kind == "ratify.resolved") && !elsewhere.iter().any(|e| e.kind == "app.request"), "the event goes to the settling daemon's mission, the record to its own");
+        retry(&f, &other).await;
+        assert_eq!(requests(&f).len(), 2, "exactly once");
+    }
+
+    /// AC-56 (§20.17.4 item 5): the terminal receipt and the `running` record are reconciled in either order. Settled before the record is
+    /// written, the closing record waits for it, then follows it.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn spec_138b_ac_56_a_receipt_before_the_running_record_waits_for_it() {
+        use crate::ratify_commit as rc;
+        let (f, svc) = fixture(&["ratify"], |_| {});
+        let ws = f.engine.ws.dir.clone();
+        let shim = through(&f, delphi_core::registry_lock::LOCK_WAIT, &indeterminate_faults());
+        let (changes, _) = rc::setting_changes(&f.engine.ws.home, &ws, &cfg_text(&f).replace("require_signed = false", "require_signed = true")).unwrap();
+        let record = json!({"name": KEY, "request": "req-early", "method": APPLY, "ids": {}, "state": "running"});
+        let bind = rc::BindTo { request: "req-early".into(), mission: f.m.id.clone(), record: record.clone() };
+        let settle = f.engine.ratify_settle.clone();
+        let out = rc::with_writer_locks(&f.engine.ws.home, &ws, || rc::commit(shim.as_ref(), &ws, &settle, &[SETTING.to_string()], &changes, Some(&bind))).unwrap();
+        let Err(rc::Failed::Indeterminate(jid)) = out else { panic!("{out:?}") };
+        settle.await_binding(&jid);
+        shim.heal();
+        retry(&f, &svc).await;
+        assert_eq!(events_of(&f, "ratify.resolved").len(), 1);
+        assert!(requests(&f).is_empty(), "the closing record waits for the running one");
+        // The running record lands late.
+        let mut running = record.clone();
+        running["ids"]["journal_id"] = json!(jid);
+        f.m.append(delphi_core::event::EventEnvelope::new(&f.m.id, crate::app_audit::REQUEST_EVENT, running)).await.unwrap();
+        settle.bound(&jid);
+        // The request's reply and the tick reconcile at once (review of round 3): one closing record.
+        tokio::join!(svc.reconcile_bindings(), svc.reconcile_bindings());
+        retry(&f, &svc).await;
+        assert_eq!(requests(&f).iter().map(|p| p["state"].as_str().unwrap()).collect::<Vec<_>>(), ["running", "done"]);
+        retry(&f, &svc).await;
+        assert_eq!(requests(&f).len(), 2, "exactly once");
+        assert_eq!(events_of(&f, "ratify.resolved").len(), 1, "exactly once");
+    }
+
+    /// Red-team #1297 round 3 P1-B (§20.17.5 item 2): the apply's reload runs only from a committed snapshot. Another change left unsettled
+    /// between the commit and the reload (here: a journal another writer left that cannot be read) is never loaded; the apply says so.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn spec_138b_ac_57_rt_r3_p1_b_the_apply_reload_never_loads_an_unsettled_change() {
+        let (f, svc) = fixture(&["ratify"], |_| {});
+        svc.config_tick();
+        through(&f, delphi_core::registry_lock::LOCK_WAIT, &[]);
+        let ws = f.engine.ws.dir.clone();
+        AFTER_COMMIT.lock().unwrap().push((
+            ws.clone(),
+            Box::new(|ws: &Path| {
+                std::fs::write(ws.join(delphi_core::registry_lock::COMMIT_JOURNAL), "not a journal").unwrap();
+            }),
+        ));
+        let before = f.engine.cfg_from.lock().unwrap().clone();
+        let r = apply_setting(&svc, "true").await.unwrap();
+        assert!(r["warnings"].as_array().unwrap().iter().any(|w| w.as_str().unwrap().contains("not reloaded")), "{r}");
+        assert_eq!(*f.engine.cfg_from.lock().unwrap(), before, "nothing loaded while another change is unsettled");
+        svc.config_tick();
+        assert_eq!(*f.engine.cfg_from.lock().unwrap(), before, "nor by the config tick");
+        std::fs::remove_file(ws.join(delphi_core::registry_lock::COMMIT_JOURNAL)).unwrap();
+        svc.config_tick();
+        assert!(f.engine.cfg_from.lock().unwrap().blocks.contains("require_signed = true"), "followed once settled");
     }
 
     /// Red-team #1297 P2-2: the wait for the writer locks bounds all three acquisitions. With both registry locks free and the ratify scope

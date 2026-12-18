@@ -228,3 +228,34 @@ fn specs_137_ac5_the_starter_launches_its_first_process_with_the_cleared_environ
     assert!(seen.lines().any(|l| l == "FOO_TOKEN=x"), "{seen}");
     assert!(!seen.lines().any(|l| l.starts_with("BAR_TOKEN=") || l.starts_with("DYLD_") || l.starts_with("DELPHI_AUTHORIZED_RUN=")), "{seen}");
 }
+
+/// specs/138b AC-57 (§20.17.5, #1298 round 2 item 3): the launcher selects the daemon's environment and records its migration only from a
+/// committed snapshot, under the writer's registry locks. While an app change is unsettled (a journal another writer left, a binding not
+/// closed) it passes no credential the configuration names and writes no migration record; settled, it does both.
+#[test]
+fn spec_138b_ac_57_the_launcher_selects_the_environment_only_from_a_committed_snapshot() {
+    let t = tempfile::tempdir().unwrap();
+    let ws = t.path().join("workspaces/w");
+    ratify(&ws, FOO_ENDPOINT);
+    let launcher = vars(&[("FOO_TOKEN", "secret"), ("PATH", "/usr/bin")]);
+    for blocker in [crate::registry_lock::COMMIT_JOURNAL, crate::registry_lock::BINDINGS] {
+        let p = ws.join(blocker);
+        std::fs::write(&p, if blocker == crate::registry_lock::BINDINGS { "[{\"state\": \"forward\"}]" } else { "{}" }).unwrap();
+        let (env, committed) = for_workspace_committed(&ws, &launcher);
+        assert!(!committed, "{blocker}");
+        assert_eq!(get(&env, "FOO_TOKEN"), None, "{blocker}: no credential from an unsettled configuration");
+        assert!(!ws.join(MIGRATION_FILE).exists(), "{blocker}: no migration record");
+        std::fs::remove_file(&p).unwrap();
+    }
+    // The writer's locks held by another process: the same, within the selection's wait.
+    let held = crate::registry_lock::lock_registries(&ws).unwrap();
+    let began = std::time::Instant::now();
+    let (env, committed) = std::thread::scope(|s| s.spawn(|| for_workspace_committed(&ws, &launcher)).join().unwrap());
+    assert!(!committed && get(&env, "FOO_TOKEN").is_none());
+    assert!(began.elapsed() < SELECT_WAIT + std::time::Duration::from_secs(2));
+    drop(held);
+    let (env, committed) = for_workspace_committed(&ws, &launcher);
+    assert!(committed);
+    assert_eq!(get(&env, "FOO_TOKEN"), Some("secret"));
+    assert!(ws.join(MIGRATION_FILE).exists());
+}

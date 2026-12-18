@@ -93,6 +93,9 @@ pub struct EngineService {
     open_gate: tokio::sync::Mutex<()>,
     /// Serializes what a host stages, so its count and its write are one step (`host_rpc.rs`).
     host_gate: tokio::sync::Mutex<()>,
+    /// Serializes [`EngineService::reconcile_bindings`]: its look for a closing record and its append are one step, so the tick and a
+    /// request's reply never both close one request (AC-56).
+    reconcile_gate: tokio::sync::Mutex<()>,
     /// What each host session was shown through the daemon since it last staged something (`specs/109` §13.1 item 2). Memory only.
     shown: Mutex<crate::host_shown::Tally>,
     /// Help requested by host sessions: the task's (mission, ID) to who asked and, once it finishes, what it answered (`specs/062` §6).
@@ -766,13 +769,16 @@ fn engine_err(e: EngineError) -> RpcError {
     err(-32000, e.to_string())
 }
 
+/// The events that settle an app change's journal (§20.17.3): one per `journal_id`.
+const TERMINAL_RATIFY: [&str; 2] = ["ratify.resolved", "ratify.recovered"];
+
 impl EngineService {
     pub fn new(engine: Arc<Engine>, default_mission: &str) -> Arc<EngineService> {
         let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<(String, String, String)>();
         let _ = engine.research_ask.set(tx);
         // One queue for every research run, under the one limits table (`specs/112` §4 item 6).
         let research_queue = crate::research_jobs::Jobs::with_limits(&engine.settings.research_limits);
-        let svc = Arc::new(EngineService { engine, aborts: Mutex::new(HashMap::new()), host_aborts: Mutex::new(HashMap::new()), default_mission: default_mission.to_string(), missions: Mutex::new(HashMap::new()), running: Arc::new(Mutex::new(HashMap::new())), notices: Mutex::new(Vec::new()), open_gate: tokio::sync::Mutex::new(()), host_gate: tokio::sync::Mutex::new(()), shown: Mutex::new(crate::host_shown::Tally::default()), helps: Arc::new(Mutex::new(HashMap::new())), asks: Arc::new(Mutex::new(HashMap::new())), recovery: Mutex::new(HashMap::new()), bundle_exe: Mutex::new(None), attest: Mutex::new(HashMap::new()), admin_card: Mutex::new(None), research: Mutex::new(None), briefs: Arc::new(Mutex::new(Briefs::default())), acquire_checked: Mutex::new(0), last_operator: Default::default(), background_checked: Default::default(), background_running: Default::default(), topics_checked: Default::default(), topics_running: Default::default(), summaries_checked: Default::default(), summaries_running: Default::default(), merge_checked: Default::default(), merge_offset: Mutex::new(None), retrieval_checked: Default::default(), eval_checked: Default::default(), research_jobs: research_queue, app_asked: Default::default(), update: Default::default(),
+        let svc = Arc::new(EngineService { engine, aborts: Mutex::new(HashMap::new()), host_aborts: Mutex::new(HashMap::new()), default_mission: default_mission.to_string(), missions: Mutex::new(HashMap::new()), running: Arc::new(Mutex::new(HashMap::new())), notices: Mutex::new(Vec::new()), open_gate: tokio::sync::Mutex::new(()), host_gate: tokio::sync::Mutex::new(()), reconcile_gate: tokio::sync::Mutex::new(()), shown: Mutex::new(crate::host_shown::Tally::default()), helps: Arc::new(Mutex::new(HashMap::new())), asks: Arc::new(Mutex::new(HashMap::new())), recovery: Mutex::new(HashMap::new()), bundle_exe: Mutex::new(None), attest: Mutex::new(HashMap::new()), admin_card: Mutex::new(None), research: Mutex::new(None), briefs: Arc::new(Mutex::new(Briefs::default())), acquire_checked: Mutex::new(0), last_operator: Default::default(), background_checked: Default::default(), background_running: Default::default(), topics_checked: Default::default(), topics_running: Default::default(), summaries_checked: Default::default(), summaries_running: Default::default(), merge_checked: Default::default(), merge_offset: Mutex::new(None), retrieval_checked: Default::default(), eval_checked: Default::default(), research_jobs: research_queue, app_asked: Default::default(), update: Default::default(),
             #[cfg(test)]
             research_web: Mutex::new(None),
             #[cfg(test)]
@@ -3850,20 +3856,64 @@ impl EngineService {
         self.emit_ratify_outcomes().await;
     }
 
+    /// Close the app requests whose binding is closed (its journal's final receipt stored) (§20.17.4; #1298 round 4 item 1): `done` for
+    /// `applied`, `failed` otherwise, appended to the mission the binding names, then the binding marked audited. Either arrival order
+    /// meets here: a binding closed before its `running` record is written waits until it is ([`rc::Settle::bound`]). A closing record
+    /// already in the log (a crash before the binding was marked) is not appended again.
+    pub(crate) async fn reconcile_bindings(&self) {
+        const AUDITED_WAIT: std::time::Duration = std::time::Duration::from_millis(500);
+        use crate::ratify_commit as rc;
+        let _one = self.reconcile_gate.lock().await;
+        let (home, ws, fs, settle) = (self.engine.ws.home.clone(), self.engine.ws.dir.clone(), self.engine.ratify_io.lock().unwrap().1.clone(), self.engine.ratify_settle.clone());
+        for (b, r) in rc::closable(&ws) {
+            if settle.awaits_binding(&b.journal_id) {
+                continue;
+            }
+            let Ok(m) = self.mission(Some(&b.mission)).await else { continue };
+            let Ok(events) = m.replay() else { continue };
+            let request = b.record["request"].clone();
+            let closed = events.iter().any(|e| e.kind == crate::app_audit::REQUEST_EVENT && e.payload["request"] == request && matches!(e.payload["state"].as_str(), Some("done" | "failed" | "refused")));
+            if !closed {
+                let applied = r.event == "ratify.resolved" && r.outcome == "applied";
+                let mut payload = b.record.clone();
+                payload["state"] = json!(if applied { "done" } else { "failed" });
+                let keys = r.keys.join(", ");
+                let why = match (r.event.as_str(), r.outcome.as_str()) {
+                    (_, "applied") => format!("the change to {keys} was applied"),
+                    (_, "kept") => format!("the change to {keys} was discarded: the current files were kept"),
+                    ("ratify.recovered", _) => format!("the change to {keys} was interrupted and not applied"),
+                    _ => format!("the change to {keys} was not applied"),
+                };
+                payload["why"] = json!(why.chars().take(200).collect::<String>());
+                if m.append(EventEnvelope::new(&m.id, crate::app_audit::REQUEST_EVENT, payload)).await.is_err() {
+                    continue;
+                }
+            }
+            let (home, ws, fs, id) = (home.clone(), ws.clone(), fs.clone(), b.journal_id.clone());
+            // A short wait, as the outbox's forgetting has: the tick and the apply's reply do not stall on another writer; a later tick marks
+            // it (the closing record already in the log is not appended again).
+            let _ = tokio::task::spawn_blocking(move || rc::with_writer_locks_within(&home, &ws, AUDITED_WAIT, || rc::audited(fs.as_ref(), &ws, &id))).await;
+        }
+    }
+
     /// Emit what the one writer settled (`ratify.resolved`, `ratify.recovered`), once each, and show each one's notice. The outcomes are
     /// this daemon's and those stored in `local/ratify.outcomes.json` (a settlement this daemon did not live to emit, or `delphi doctor
     /// --fix`'s): an event names its journal (`journal_id`), one already in the log is not appended again, and a stored outcome is forgotten
     /// only once its event is in the log (red-team #1297 P2-1).
     pub(crate) async fn emit_ratify_outcomes(&self) {
+        // (§20.17.3) A `journal_id` has one terminal event; a second, different outcome for it is dropped and kept as a doctor problem.
         use crate::ratify_commit as rc;
         let ws = self.engine.ws.dir.clone();
         let mut outcomes: Vec<rc::Outcome> = Vec::new();
         for o in self.engine.ratify_settle.take_outcomes().into_iter().chain(rc::stored_outcomes(&ws)) {
-            if !outcomes.iter().any(|x| x.same(&o)) {
+            // Deduplicated by `journal_id` across the workspace (#1298 round 3 item 2): a receipt whose delivery is accounted for is not
+            // delivered again, whichever mission its event went to.
+            if !outcomes.iter().any(|x| x.same(&o)) && !rc::delivered(&ws, &o.id) {
                 outcomes.push(o);
             }
         }
         if outcomes.is_empty() {
+            self.reconcile_bindings().await;
             return;
         }
         let Ok(m) = self.mission_at(None, None).await else {
@@ -3873,32 +3923,52 @@ impl EngineService {
             }
             return;
         };
-        let logged = |o: &rc::Outcome, events: &[EventEnvelope]| !o.id.is_empty() && events.iter().any(|e| e.kind == o.event && e.payload["journal_id"].as_str() == Some(o.id.as_str()));
-        let Ok(events) = m.replay() else {
+        // One terminal event per journal (§20.17.3 item 3): the first in the log for a `journal_id` stands, whichever event it is.
+        let logged = |o: &rc::Outcome, events: &[EventEnvelope]| -> Option<(String, String)> {
+            if o.id.is_empty() {
+                return None;
+            }
+            events.iter().find(|e| TERMINAL_RATIFY.contains(&e.kind.as_str()) && e.payload["journal_id"].as_str() == Some(o.id.as_str())).map(|e| (e.kind.clone(), e.payload["outcome"].as_str().unwrap_or("").to_string()))
+        };
+        let Ok(mut events) = m.replay() else {
             for o in outcomes {
                 self.engine.ratify_settle.requeue(o);
             }
             return;
         };
-        let (mut shown, mut done) = (Vec::new(), Vec::new());
+        let (mut shown, mut done, mut conflicts) = (Vec::new(), Vec::new(), Vec::new());
         for o in outcomes {
-            if logged(&o, &events) {
+            if let Some((event, outcome)) = logged(&o, &events) {
+                if !o.agrees(&event, &outcome) {
+                    conflicts.push(o.clone());
+                }
                 done.push(o);
                 continue;
             }
             let ev = EventEnvelope::new(&m.id, o.event, json!({"outcome": o.outcome, "keys": o.keys, "journal_id": o.id}));
-            if m.append(ev).await.is_err() {
+            if m.append(ev.clone()).await.is_err() {
                 self.engine.ratify_settle.requeue(o);
                 continue;
             }
+            events.push(ev);
             shown.push(o.notice.clone());
             done.push(o);
         }
         if !done.is_empty() {
-            // Under the writer locks, as every writer of the file; a forget that cannot run now is harmless: the events are in the log.
-            let (home, w) = (self.engine.ws.home.clone(), ws.clone());
-            let _ = tokio::task::spawn_blocking(move || rc::with_writer_locks_within(&home, &w, std::time::Duration::from_millis(500), || rc::forget_outcomes(&w, &done))).await;
+            // Under the writer locks and through the one writer's filesystem, as every writer of the file; a forget that cannot run now
+            // is harmless: the events are in the log, and none is appended twice.
+            let (home, w, fs, settle) = (self.engine.ws.home.clone(), ws.clone(), self.engine.ratify_io.lock().unwrap().1.clone(), self.engine.ratify_settle.clone());
+            let _ = tokio::task::spawn_blocking(move || {
+                rc::with_writer_locks_within(&home, &w, std::time::Duration::from_millis(500), || {
+                    for c in &conflicts {
+                        rc::note_conflict(fs.as_ref(), &w, c);
+                    }
+                    rc::forget_outcomes(fs.as_ref(), &w, &done, &settle)
+                })
+            })
+            .await;
         }
+        self.reconcile_bindings().await;
         if shown.is_empty() {
             return;
         }
@@ -6935,15 +7005,28 @@ impl EngineService {
                 // Newly ratified endpoints are live immediately; no restart. What the daemon reads only when it starts is named.
                 let mut restart = None;
                 let mut handed = Vec::new();
+                let mut warning = None;
                 if !reject && id.ends_with("#access") {
                     // Spec 137 §4.1 item 3 (137-A1): a credential the ratified blocks name and this daemon lacks, handed over by the
                     // ratifying console from its own environment, once. Held in memory only; never written, logged or put in an event.
-                    handed = crate::boot::hand_over_ratified(&self.engine.ws.dir, &p["env"], &|s| self.engine.secrets.register(s));
-                    let r = crate::boot::reload(&self.engine).map_err(|e| err(-32000, e))?;
-                    restart = r.restart.clone();
-                    self.set_notices(r.notices.into_iter().chain(r.restart).collect());
+                    // Handed over with the reload, under the writer locks and from a committed snapshot only (§20.17.5 item 2,
+                    // red-team #1297 round 3 P1-B); while an app change is settling, neither.
+                    let (engine, env) = (self.engine.clone(), p["env"].clone());
+                    let done = tokio::task::spawn_blocking(move || crate::boot::reload_committed_with(&engine, delphi_core::registry_lock::LOCK_WAIT, || crate::boot::hand_over_ratified(&engine.ws.dir, &env, &|s| engine.secrets.register(s)))).await.map_err(|e| err(-32000, e.to_string()))?;
+                    match done {
+                        Some((h, r)) => {
+                            handed = h;
+                            let r = r.map_err(|e| err(-32000, e))?;
+                            restart = r.restart.clone();
+                            self.set_notices(r.notices.into_iter().chain(r.restart).collect());
+                        }
+                        None => warning = Some(format!("ratified, but {}; no credential was handed over: ratify again to hand one over", crate::boot::NOT_RELOADED)),
+                    }
                 }
                 let mut out = json!({"id": id, "blake3": pin});
+                if let Some(w) = warning {
+                    out["warnings"] = json!([w]);
+                }
                 if let Some(r) = restart {
                     out["restart"] = json!(r);
                 }

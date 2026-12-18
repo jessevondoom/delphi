@@ -8,7 +8,8 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
 /// One injected fault: the `nth` (from 0) operation named `op` whose path (as the log names it) is `path` fails `times` times (`usize::MAX`: always).
-/// With `kill`, the failing operation and every one after it fail and change nothing.
+/// With `kill`, the failing operation and every one after it fail and change nothing. With `after`, the fault is armed only once that line
+/// is in the log, and `nth` counts from there: a fault named by the trace (red-team #1297 P2-2), not by a count a protocol change shifts.
 #[derive(Clone, Debug)]
 pub struct Fault {
     pub op: &'static str,
@@ -16,10 +17,16 @@ pub struct Fault {
     pub nth: usize,
     pub times: usize,
     pub kill: bool,
+    pub after: Option<&'static str>,
 }
 
 pub fn fail(op: &'static str, path: &str) -> Fault {
-    Fault { op, path: path.into(), nth: 0, times: usize::MAX, kill: false }
+    Fault { op, path: path.into(), nth: 0, times: usize::MAX, kill: false, after: None }
+}
+
+/// The first `op` on `path` once `line` is in the log fails (`times`: how often).
+pub fn fail_after(line: &'static str, op: &'static str, path: &str, times: usize) -> Fault {
+    Fault { after: Some(line), times, ..fail(op, path) }
 }
 
 pub fn fail_once(op: &'static str, path: &str) -> Fault {
@@ -125,8 +132,9 @@ impl Shim {
         }
         let name = self.name(p);
         let mut faults = self.faults.lock().unwrap();
+        let log = self.log.lock().unwrap().clone();
         for (f, seen) in faults.iter_mut() {
-            if f.op == op && name == f.path {
+            if f.op == op && name == f.path && f.after.is_none_or(|l| log.iter().any(|x| x == l)) {
                 *seen += 1;
                 if *seen > f.nth && f.times > 0 {
                     f.times = f.times.saturating_sub(1);
@@ -138,6 +146,12 @@ impl Shim {
                     self.log.lock().unwrap().push(format!("{shown} EIO"));
                     return Err(io::Error::from_raw_os_error(libc::EIO));
                 }
+            }
+        }
+        // Armed once its line is seen, and kept armed when the log is cleared afterwards.
+        for (f, _) in faults.iter_mut() {
+            if f.after == Some(shown.as_str()) {
+                f.after = None;
             }
         }
         self.log.lock().unwrap().push(shown);

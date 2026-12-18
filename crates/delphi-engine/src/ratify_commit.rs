@@ -50,15 +50,18 @@ pub struct Journal {
     pub id: String,
     pub keys: Vec<String>,
     pub files: Vec<Entry>,
-    /// `rollback` once an undo has been decided (red-team #1297 P1-2): the journal is published again with it, durably, before the first
-    /// restore, so whoever finds it next (start-up recovery, `delphi doctor --fix`, the daemon's retry) rolls back, even when every
-    /// target is still "after". Absent while the commit is going forward.
+    /// The decision, once one is taken (red-team #1297 P1-2, round 3 P1-A): `rollback` before the first restore, `forward` before the
+    /// journal is removed on a change recovery completes. Published again with it, durably, before acting on it, so whoever finds the
+    /// journal next (start-up recovery, `delphi doctor --fix`, the daemon's retry) takes the same decision ([`decide`]). Absent while the
+    /// commit is in flight.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub intent: Option<String>,
 }
 
-/// The one [`Journal::intent`].
+/// [`Journal::intent`]: an undo was decided.
 const ROLLBACK: &str = "rollback";
+/// [`Journal::intent`]: completing the change was decided.
+const FORWARD: &str = "forward";
 
 /// A target's identity as the operator confirmed it (`RatifyJournal`'s binding): `None` when there is no file.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -111,23 +114,122 @@ pub struct Outcome {
     pub notice: String,
 }
 
-/// Settled outcomes not yet appended as events (red-team #1297 P2-1): written when an outcome is settled, by the daemon or by
-/// `delphi doctor --fix` in its own process, and pruned by the daemon once the event is in the log. A daemon that stops in between emits
-/// them at its next start.
-pub const OUTCOMES: &str = "local/ratify.outcomes.json";
+/// The one writer's settlement store (red-team #1297 P2-1; §20.17.3 and §20.17.4, with #1298 round 2 item 5): mode 0600, daemon-only,
+/// never served. It holds the outcomes not yet appended as events (the outbox), a minimal terminal receipt for each journal settled (kept
+/// for the last [`RECEIPTS_KEPT`]), the binding of an app request left `running` to the journal it waits on, and the conflicts (a second,
+/// different outcome offered for one journal). Written under the writer locks, through the one writer's filesystem, by the daemon and by
+/// `delphi doctor --fix`.
+pub use registry_lock::{BINDINGS, OUTCOMES};
 
-#[derive(Serialize, Deserialize)]
+/// Among the receipts eligible to be pruned ([`prune`]), at least this many newest are kept, and every one this young (#1298 round 3
+/// item 5, OD-A9-14's working answer): whichever keeps more.
+#[cfg(not(test))]
+const RECEIPTS_KEPT: usize = 1000;
+#[cfg(test)]
+const RECEIPTS_KEPT: usize = 1;
+#[cfg(not(test))]
+const RECEIPTS_AGE: u64 = 30 * 24 * 3600;
+#[cfg(test)]
+const RECEIPTS_AGE: u64 = 0;
+
+#[derive(Serialize, Deserialize, Clone)]
 struct Stored {
     id: String,
     event: String,
     outcome: String,
     keys: Vec<String>,
     notice: String,
+    /// A second outcome offered for a journal whose outcome was already stored or logged (§20.17.3 item 3): never appended; kept as a
+    /// doctor problem ("two outcomes for one app change") until `delphi doctor --fix` clears it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    conflict: bool,
+}
+
+/// A journal's receipt (#1298 rounds 2 and 3). `decided`: the settlement chosen, stored before its cleanup; a decision, not a result: it
+/// releases no fence, closes no audit row and publishes no outcome, and a journal still visible for the id supersedes it. `final`: stored
+/// only once the cleanup is durable and the selected files verified under the writer locks; it alone is the terminal result.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+pub struct Receipt {
+    pub journal_id: String,
+    pub event: String,
+    pub outcome: String,
+    pub keys: Vec<String>,
+    /// `decided` or `final`.
+    pub state: String,
+    /// Each target and the blake3 it is to have once settled (`None`: absent); empty when the settlement keeps whatever is there.
+    #[serde(default)]
+    pub files: Vec<(String, Option<String>)>,
+    /// The outcome's event is in a log (`journal_id` dedups across the workspace, not one mission).
+    #[serde(default)]
+    pub delivered: bool,
+    /// When it was stored (unix seconds): only ever chooses among receipts eligible to be pruned.
+    #[serde(default)]
+    pub at: u64,
+}
+
+const DECIDED: &str = "decided";
+const FINAL: &str = "final";
+
+impl Receipt {
+    pub fn is_final(&self) -> bool {
+        self.state == FINAL
+    }
+}
+
+fn now_unix() -> u64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
+}
+
+#[derive(Serialize, Deserialize, Default)]
+struct Store {
+    #[serde(default)]
+    outbox: Vec<Stored>,
+    #[serde(default)]
+    receipts: Vec<Receipt>,
+}
+
+impl Store {
+    /// The store on disk; empty when absent. `Err` when it cannot be read or parsed: nothing then writes over it (fail closed).
+    fn load(ws: &Path) -> Result<Store, String> {
+        let p = ws.join(OUTCOMES);
+        if !present(&p) {
+            return Ok(Store::default());
+        }
+        let bytes = read_capped(&p).map_err(|e| format!("reading {}: {e}", p.display()))?;
+        serde_json::from_slice(&bytes).map_err(|e| format!("{} cannot be parsed: {e}", p.display()))
+    }
+
+    /// Written as the commit is (§20.17.3 item 2): through `fs`, a temporary file, fsync, rename, fsync `local/`.
+    fn save(&self, fs: &dyn Fs, ws: &Path) -> Result<(), String> {
+        let p = ws.join(OUTCOMES);
+        if self.outbox.is_empty() && self.receipts.is_empty() {
+            return durable::remove(fs, &p).map_err(|e| e.to_string());
+        }
+        let bytes = serde_json::to_vec_pretty(self).expect("the store serializes");
+        durable::replace(fs, &p, &bytes, 0o600).map_err(|e| e.to_string())
+    }
+
+    fn receipt(&self, id: &str) -> Option<&Receipt> {
+        self.receipts.iter().find(|r| r.journal_id == id)
+    }
 }
 
 impl Outcome {
     fn stored(&self) -> Stored {
-        Stored { id: self.id.clone(), event: self.event.into(), outcome: self.outcome.into(), keys: self.keys.clone(), notice: self.notice.clone() }
+        Stored { id: self.id.clone(), event: self.event.into(), outcome: self.outcome.into(), keys: self.keys.clone(), notice: self.notice.clone(), conflict: false }
+    }
+
+    fn receipt(&self, state: &str, files: Vec<(String, Option<String>)>) -> Receipt {
+        Receipt { journal_id: self.id.clone(), event: self.event.into(), outcome: self.outcome.into(), keys: self.keys.clone(), state: state.into(), files, delivered: false, at: now_unix() }
+    }
+
+    fn of_receipt(r: &Receipt) -> Option<Outcome> {
+        let event = ["ratify.resolved", "ratify.recovered"].into_iter().find(|e| *e == r.event)?;
+        let outcome = ["applied", "not_applied", "kept"].into_iter().find(|o| *o == r.outcome)?;
+        Some(match (event, outcome) {
+            ("ratify.recovered", _) => recovered(&r.journal_id, &r.keys),
+            (_, o) => resolved(&r.journal_id, o, &r.keys),
+        })
     }
 
     fn of_stored(s: Stored) -> Option<Outcome> {
@@ -136,34 +238,382 @@ impl Outcome {
         Some(Outcome { id: s.id, event, outcome, keys: s.keys, notice: s.notice })
     }
 
-    /// The same settlement: one journal's one event.
+    /// The same journal: one journal has one terminal outcome (§20.17.3), whichever event first named it.
     pub fn same(&self, other: &Outcome) -> bool {
-        self.id == other.id && self.event == other.event
+        self.id == other.id
+    }
+
+    /// The same terminal outcome: the same event and result. A second outcome for one journal that does not agree with the first is a
+    /// conflict ([`note_conflict`]).
+    pub fn agrees(&self, event: &str, outcome: &str) -> bool {
+        self.event == event && self.outcome == outcome
     }
 }
 
-/// The outcomes [`OUTCOMES`] holds; none when it is absent or cannot be read.
+/// The outcomes the store holds to be appended; none when it is absent or cannot be read. A conflict is never among them.
 pub fn stored_outcomes(ws: &Path) -> Vec<Outcome> {
-    let Ok(bytes) = read_capped(&ws.join(OUTCOMES)) else { return Vec::new() };
-    serde_json::from_slice::<Vec<Stored>>(&bytes).unwrap_or_default().into_iter().filter_map(Outcome::of_stored).collect()
+    Store::load(ws).unwrap_or_default().outbox.into_iter().filter(|s| !s.conflict).filter_map(Outcome::of_stored).collect()
 }
 
-fn store_outcomes(ws: &Path, all: &[Outcome]) -> Result<(), String> {
-    let p = ws.join(OUTCOMES);
-    if all.is_empty() {
-        return durable::remove(&durable::Real, &p).map_err(|e| e.to_string());
-    }
-    let bytes = serde_json::to_vec_pretty(&all.iter().map(Outcome::stored).collect::<Vec<_>>()).expect("outcomes serialize");
-    durable::replace(&durable::Real, &p, &bytes, 0o600).map_err(|e| e.to_string())
+/// The conflicts the store holds: `(journal_id, the outcome dropped)`.
+pub fn outcome_conflicts(ws: &Path) -> Vec<(String, String)> {
+    Store::load(ws).unwrap_or_default().outbox.into_iter().filter(|s| s.conflict).map(|s| (s.id, format!("{} {}", s.event, s.outcome))).collect()
 }
 
-/// Forget the outcomes whose events are in the log. The caller holds the writer locks, as every writer of [`OUTCOMES`] does.
-pub fn forget_outcomes(ws: &Path, done: &[Outcome]) -> Result<(), String> {
-    let left: Vec<Outcome> = stored_outcomes(ws).into_iter().filter(|o| !done.iter().any(|d| d.same(o))).collect();
+/// The receipt for journal `id`, if the store holds one (`decided` or `final`).
+pub fn receipt(ws: &Path, id: &str) -> Option<Receipt> {
+    Store::load(ws).ok()?.receipt(id).cloned()
+}
+
+/// Is journal `id`'s delivery durably accounted for: its final receipt says its event is in a log?
+pub fn delivered(ws: &Path, id: &str) -> bool {
+    receipt(ws, id).is_some_and(|r| r.is_final() && r.delivered)
+}
+
+/// The outcomes whose events are in the log: their outbox entries removed and their receipts marked delivered, in one store write
+/// (durable accounting for delivery); a conflict and a binding stay. Then [`prune`]. The caller holds the writer locks.
+pub fn forget_outcomes(fs: &dyn Fs, ws: &Path, done: &[Outcome], settle: &Settle) -> Result<(), String> {
     if !present(&ws.join(OUTCOMES)) {
         return Ok(());
     }
-    store_outcomes(ws, &left)
+    let mut st = Store::load(ws)?;
+    st.outbox.retain(|s| s.conflict || !done.iter().any(|d| d.id == s.id));
+    for r in st.receipts.iter_mut().filter(|r| r.is_final() && done.iter().any(|d| d.id == r.journal_id)) {
+        r.delivered = true;
+    }
+    // A binding that cannot be read keeps every receipt (fail closed).
+    if let Ok(bound) = Bound::load(ws) {
+        prune(&mut st, settle, now_unix(), &bound);
+    }
+    st.save(fs, ws)
+}
+
+/// Drop receipts only past the safety floor (#1298 round 3 item 5): final (cleanup durable), delivered, with no binding left and none that
+/// can still arrive (no indeterminate reply of this daemon still to bind, [`Settle::binding_pending`]), no outbox entry and no phase for the
+/// id. Among those, the newest [`RECEIPTS_KEPT`] and every one younger than [`RECEIPTS_AGE`] stay. Only the daemon prunes: another process
+/// cannot know what the daemon may still bind.
+// The test build's age floor is 0 (`<=` then means "this second"); clippy reads that as an extreme comparison.
+#[allow(clippy::absurd_extreme_comparisons)]
+fn prune(st: &mut Store, settle: &Settle, now: u64, bound: &[Bound]) {
+    let held = settle.held().map(|(_, j)| j.id);
+    let eligible = |r: &Receipt| {
+        r.is_final()
+            && r.delivered
+            && !bound.iter().any(|b| b.journal_id == r.journal_id)
+            && !st.outbox.iter().any(|o| o.id == r.journal_id)
+            && held.as_deref() != Some(r.journal_id.as_str())
+            && !settle.binding_pending(&r.journal_id)
+    };
+    let mut ages: Vec<(u64, String)> = st.receipts.iter().filter(|r| eligible(r)).map(|r| (r.at, r.journal_id.clone())).collect();
+    ages.sort_by_key(|a| std::cmp::Reverse(a.0));
+    let young = ages.iter().filter(|(at, _)| now.saturating_sub(*at) <= RECEIPTS_AGE).count();
+    let keep = young.max(RECEIPTS_KEPT);
+    let drop: Vec<String> = ages.into_iter().skip(keep).map(|(_, id)| id).collect();
+    st.receipts.retain(|r| !drop.contains(&r.journal_id));
+}
+
+/// Resume what a `decided` receipt left (#1298 round 3 items 1-2): with no journal for its id on disk, the cleanup is made durable (an
+/// fsync of `local/`), the files it selected verified, and only then is it made final with its outbox entry. A final receipt whose
+/// delivery is not accounted for and has no outbox entry gets one again. A decided receipt whose journal is visible waits: the journal is
+/// settled first and supersedes it. The caller holds the writer locks.
+pub fn resume_receipts(fs: &dyn Fs, ws: &Path, settle: &Settle) {
+    let Ok(st) = Store::load(ws) else { return };
+    // A journal on disk that cannot be read may name any of these: nothing is settled from the store until it is (fail closed).
+    let Ok(visible) = Journal::read(ws).map(|j| j.map(|(j, _)| j.id)) else { return };
+    let held = settle.held().map(|(_, j)| j.id);
+    for r in st.receipts {
+        if visible.as_deref() == Some(r.journal_id.as_str()) || held.as_deref() == Some(r.journal_id.as_str()) {
+            continue;
+        }
+        let Some(o) = Outcome::of_receipt(&r) else { continue };
+        if !r.is_final() {
+            if fs.fsync_dir(&local(ws)).is_err() || !verified(ws, &r.files) {
+                continue;
+            }
+            settle.finish(fs, ws, o, r.files.clone());
+        } else if !r.delivered && !stored_outcomes(ws).iter().any(|x| x.id == r.journal_id) {
+            settle.store(fs, ws, o, FINAL, r.files.clone());
+        }
+    }
+}
+
+/// Every selected file has the blake3 it is to have (`None`: absent).
+fn verified(ws: &Path, files: &[(String, Option<String>)]) -> bool {
+    files.iter().all(|(p, want)| {
+        let now = match std::fs::read(ws.join(p)) {
+            Ok(b) => Some(b3(&b)),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => None,
+            Err(_) => return false,
+        };
+        now == *want
+    })
+}
+
+/// The decided receipts the store holds that cannot yet be finalized: a problem for `delphi doctor` once no settler can finish them.
+pub fn decided_receipts(ws: &Path) -> Vec<Receipt> {
+    Store::load(ws).map(|st| st.receipts.into_iter().filter(|r| !r.is_final()).collect()).unwrap_or_default()
+}
+
+/// A second, different outcome offered for a journal whose outcome is already stored or logged (§20.17.3 item 3): dropped, and kept as a
+/// doctor problem. The caller holds the writer locks.
+pub fn note_conflict(fs: &dyn Fs, ws: &Path, o: &Outcome) {
+    let Ok(mut st) = Store::load(ws) else { return };
+    if st.outbox.iter().any(|s| s.conflict && s.id == o.id && s.event == o.event && s.outcome == o.outcome) {
+        return;
+    }
+    st.outbox.push(Stored { conflict: true, ..o.stored() });
+    if let Err(e) = st.save(fs, ws) {
+        delphi_core::elog::error("ratify", "outcome_store_failed", &e, serde_json::json!({"journal_id": o.id, "conflict": true}));
+    }
+}
+
+/// `delphi doctor --fix` clears what it reported in the store: the conflicts, and a decided receipt whose files changed after its
+/// cleanup (no journal left for it), recorded as settled with the files as they are. The caller holds the writer locks.
+pub fn clear_conflicts(fs: &dyn Fs, ws: &Path, settle: &Settle) -> Result<(), String> {
+    if !present(&ws.join(COMMIT_JOURNAL)) {
+        for r in decided_receipts(ws).into_iter().filter(|r| !verified(ws, &r.files)) {
+            if let Some(o) = Outcome::of_receipt(&r) {
+                settle.finish(fs, ws, o, Vec::new());
+            }
+        }
+    }
+    clear_foreign(fs, ws)?;
+    let mut st = Store::load(ws)?;
+    let n = st.outbox.len();
+    st.outbox.retain(|s| !s.conflict);
+    if st.outbox.len() == n {
+        return Ok(());
+    }
+    st.save(fs, ws)
+}
+
+/// What an apply is bound to (#1298 round 4 item 1): its request's id, the mission its record is in, and that record (`state` aside).
+#[derive(Clone, Debug)]
+pub struct BindTo {
+    pub request: String,
+    pub mission: String,
+    pub record: serde_json::Value,
+}
+
+const OPEN: &str = "open";
+const CLOSED: &str = "closed";
+const UNBOUND: &str = "unbound";
+
+/// A bound apply's record in [`BINDINGS`] (§20.17.4, #1298 round 4 item 1): stored before its journal is published, under the same writer
+/// lock acquisition, with each target's digests before and after (a target the change leaves as it is, too: neutral only while it still
+/// matches). `state` is the transaction's durable decision: `open` (none acted on) → `forward` | `rollback` (irrevocable once stored) →
+/// `closed` (its final receipt stored); or `unbound` (its reply was given, so no request waits on it). Only `closed` and `unbound` stop
+/// blocking ([`registry_lock::commit_pending`]).
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct Bound {
+    pub journal_id: String,
+    pub state: String,
+    pub request: String,
+    pub mission: String,
+    pub record: serde_json::Value,
+    pub keys: Vec<String>,
+    /// Each target: (path, blake3 before, blake3 after); `None` is absent.
+    pub files: Vec<(String, Option<String>, Option<String>)>,
+    /// The request's closing record is in its mission's log.
+    #[serde(default)]
+    pub audited: bool,
+    /// A `not_applied` settlement of an `open` binding found these targets neither "before" nor neutral: changed by another writer.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub foreign: Vec<String>,
+}
+
+impl Bound {
+    fn load(ws: &Path) -> Result<Vec<Bound>, String> {
+        let p = ws.join(BINDINGS);
+        if !present(&p) {
+            return Ok(Vec::new());
+        }
+        let bytes = read_capped(&p).map_err(|e| format!("reading {}: {e}", p.display()))?;
+        serde_json::from_slice(&bytes).map_err(|e| format!("{} cannot be parsed: {e}", p.display()))
+    }
+
+    /// Written durably through `fs` (a temporary file, fsync, rename, fsync `local/`). A record nothing more is needed from is dropped:
+    /// `unbound`, or `closed` with its request's record closed (and no foreign targets left to report).
+    fn save(fs: &dyn Fs, ws: &Path, all: &[Bound]) -> Result<(), String> {
+        let keep: Vec<&Bound> = all.iter().filter(|b| !(b.state == UNBOUND || (b.state == CLOSED && b.audited && b.foreign.is_empty()))).collect();
+        let p = ws.join(BINDINGS);
+        if keep.is_empty() {
+            return durable::remove(fs, &p).map_err(|e| e.to_string());
+        }
+        durable::replace(fs, &p, &serde_json::to_vec_pretty(&keep).expect("bindings serialize"), 0o600).map_err(|e| e.to_string())
+    }
+
+    fn of(ws: &Path, id: &str) -> Option<Bound> {
+        Bound::load(ws).ok()?.into_iter().find(|b| b.journal_id == id)
+    }
+
+    fn decided(&self) -> bool {
+        self.state == FORWARD || self.state == ROLLBACK
+    }
+
+    fn terminal(&self) -> bool {
+        self.state == CLOSED || self.state == UNBOUND
+    }
+
+    /// Each target now against this binding: "before", "after", or "other". A target whose before and after are one digest X is
+    /// neutral, and counts as both only while its live digest is X (#1298 round 4 item 4).
+    fn states(&self, ws: &Path) -> Vec<(String, State)> {
+        self.files
+            .iter()
+            .map(|(p, before, after)| {
+                let now = match read_target(&ws.join(p)) {
+                    Ok(b) => b.as_deref().map(b3),
+                    Err(_) => return (p.clone(), State::Other),
+                };
+                let st = if now == *after {
+                    State::After
+                } else if now == *before {
+                    State::Before
+                } else {
+                    State::Other
+                };
+                (p.clone(), st)
+            })
+            .collect()
+    }
+
+    /// Every target is `side` or neutral (before == after, and matching).
+    fn all(&self, ws: &Path, side: State) -> bool {
+        self.files.iter().zip(self.states(ws)).all(|((_, b, a), (_, st))| st == side || (b == a && st != State::Other))
+    }
+
+    /// The targets neither "before" nor a matching neutral.
+    fn not_before(&self, ws: &Path) -> Vec<String> {
+        self.files.iter().zip(self.states(ws)).filter(|((_, b, a), (_, st))| !(*st == State::Before || (b == a && *st != State::Other))).map(|(_, (p, _))| p).collect()
+    }
+
+    fn selected(&self, side: State) -> Vec<(String, Option<String>)> {
+        self.files.iter().map(|(p, b, a)| (p.clone(), if side == State::After { a.clone() } else { b.clone() })).collect()
+    }
+
+    /// A neutral target that no longer matches: another writer's.
+    fn neutral_changed(&self, ws: &Path) -> bool {
+        self.files.iter().zip(self.states(ws)).any(|((_, b, a), (_, st))| b == a && st == State::Other)
+    }
+}
+
+/// Store `b`, replacing the record for its journal. The caller holds the writer locks.
+fn put_bound(fs: &dyn Fs, ws: &Path, b: Bound) -> Result<(), String> {
+    let mut all = Bound::load(ws)?;
+    all.retain(|x| x.journal_id != b.journal_id);
+    all.push(b);
+    Bound::save(fs, ws, &all)
+}
+
+/// Move journal `id`'s binding to `state`. The decision is irrevocable (#1298 round 4 item 1): `forward` and `rollback` replace only
+/// `open`, and never each other; the same decision again is made durable (`local/` fsynced: one visible but not confirmed is confirmed).
+/// No binding: `Ok` (an unbound commit). The caller holds the writer locks.
+fn set_bound(fs: &dyn Fs, ws: &Path, id: &str, state: &str) -> Result<(), String> {
+    let mut all = Bound::load(ws)?;
+    let Some(b) = all.iter_mut().find(|b| b.journal_id == id) else { return Ok(()) };
+    if b.state == state {
+        return fs.fsync_dir(&local(ws)).map_err(|e| format!("making the binding durable: {e}"));
+    }
+    let allowed = match state {
+        FORWARD | ROLLBACK => b.state == OPEN,
+        CLOSED => !b.terminal(),
+        _ => b.state != CLOSED,
+    };
+    if !allowed {
+        return Err(format!("the change was already decided `{}`", b.state));
+    }
+    b.state = state.into();
+    Bound::save(fs, ws, &all)
+}
+
+/// The bindings whose request's record can be closed, with their final receipt: `closed`, not yet audited.
+pub fn closable(ws: &Path) -> Vec<(Bound, Receipt)> {
+    let Ok(all) = Bound::load(ws) else { return Vec::new() };
+    all.into_iter().filter(|b| b.state == CLOSED && !b.audited).filter_map(|b| receipt(ws, &b.journal_id).filter(Receipt::is_final).map(|r| (b, r))).collect()
+}
+
+/// The request's closing record is in its mission's log. The caller holds the writer locks.
+pub fn audited(fs: &dyn Fs, ws: &Path, id: &str) -> Result<(), String> {
+    let mut all = Bound::load(ws)?;
+    let Some(b) = all.iter_mut().find(|b| b.journal_id == id) else { return Ok(()) };
+    b.audited = true;
+    Bound::save(fs, ws, &all)
+}
+
+/// Settle what a binding decided when no journal is left for it (#1298 round 4 item 1; §20.17.4 item 5). Never from file bytes alone:
+/// - `open`: no decision was acted on, so `not_applied`; targets that are not "before" are reported (another writer), not settled;
+/// - `forward`: `applied` only when every target verifies "after"; otherwise the operator's;
+/// - `rollback`: `not_applied` only when every target verifies "before"; otherwise the operator's.
+///
+/// A receipt already stored decides instead: a final one closes the binding, a decided one is finished. `local/` is fsynced first, so the
+/// journal's removal is durable before any result. The caller holds the writer locks.
+pub fn reconcile_bound(fs: &dyn Fs, ws: &Path, settle: &Settle) {
+    let Ok(all) = Bound::load(ws) else { return };
+    // A journal on disk that cannot be read may name any of these: nothing is settled from the store until it is (fail closed).
+    let Ok(visible) = Journal::read(ws).map(|j| j.map(|(j, _)| j.id)) else { return };
+    let held = settle.held().map(|(_, j)| j.id);
+    for b in all.into_iter().filter(|b| !b.terminal()) {
+        if visible.as_deref() == Some(b.journal_id.as_str()) || held.as_deref() == Some(b.journal_id.as_str()) {
+            continue;
+        }
+        settle_bound(fs, ws, settle, &b);
+    }
+}
+
+/// [`reconcile_bound`] for one binding with no journal visible. `true` when it is closed.
+fn settle_bound(fs: &dyn Fs, ws: &Path, settle: &Settle, b: &Bound) -> bool {
+    if fs.fsync_dir(&local(ws)).is_err() {
+        return false;
+    }
+    if let Some(r) = receipt(ws, &b.journal_id) {
+        if !r.is_final() {
+            if let Some(o) = Outcome::of_receipt(&r) {
+                settle.finish(fs, ws, o, r.files.clone());
+            }
+        }
+    } else {
+        let (o, files, foreign) = match b.state.as_str() {
+            OPEN => (resolved(&b.journal_id, "not_applied", &b.keys), Vec::new(), b.not_before(ws)),
+            FORWARD if b.all(ws, State::After) => (resolved(&b.journal_id, "applied", &b.keys), b.selected(State::After), Vec::new()),
+            ROLLBACK if b.all(ws, State::Before) => (resolved(&b.journal_id, "not_applied", &b.keys), b.selected(State::Before), Vec::new()),
+            // The operator's (`RatifyJournal`): the binding stays, and with it the fence.
+            _ => return false,
+        };
+        if !foreign.is_empty() {
+            let mut all = Bound::load(ws).unwrap_or_default();
+            if let Some(x) = all.iter_mut().find(|x| x.journal_id == b.journal_id) {
+                x.foreign = foreign;
+            }
+            if Bound::save(fs, ws, &all).is_err() {
+                return false;
+            }
+        }
+        settle.finish(fs, ws, o, files);
+    }
+    final_for(ws, settle, &b.journal_id) && set_bound(fs, ws, &b.journal_id, CLOSED).is_ok()
+}
+
+/// A binding with no journal that only the operator can settle: decided, its targets not the side it decided.
+fn operator_bound(ws: &Path) -> Option<Bound> {
+    let visible = Journal::read(ws).ok().flatten().map(|(j, _)| j.id);
+    Bound::load(ws).ok()?.into_iter().find(|b| {
+        visible.as_deref() != Some(b.journal_id.as_str())
+            && b.decided()
+            && receipt(ws, &b.journal_id).is_none()
+            && !b.all(ws, if b.state == FORWARD { State::After } else { State::Before })
+    })
+}
+
+/// `delphi doctor --fix` clears what it reported: the targets another writer changed under an `open` binding.
+pub fn clear_foreign(fs: &dyn Fs, ws: &Path) -> Result<(), String> {
+    let mut all = Bound::load(ws)?;
+    if !all.iter().any(|b| !b.foreign.is_empty()) {
+        return Ok(());
+    }
+    for b in &mut all {
+        b.foreign.clear();
+    }
+    Bound::save(fs, ws, &all)
 }
 
 /// The daemon's unsettled state: the phase with its undo record, and the outcomes not yet emitted. One per daemon (`Engine`).
@@ -175,10 +625,19 @@ pub struct Settle {
     pub(crate) running: std::sync::atomic::AtomicBool,
 }
 
+/// The files a settlement selected, by path, with each one's digest (`None`: absent).
+type Selected = Vec<(String, Option<String>)>;
+
 #[derive(Default)]
 struct Inner {
     phase: Option<(Phase, Journal)>,
     outcomes: Vec<Outcome>,
+    /// Every outcome this process settled, one per journal (§20.17.3 item 3).
+    settled: Vec<Outcome>,
+    /// Settled outcomes whose store failed, with the files they selected: reported, and stored again ([`Settle::flush`]).
+    unstored: Vec<(Outcome, Selected)>,
+    /// Journals named by an indeterminate reply whose request's binding has not been stored yet.
+    binding_pending: std::collections::HashSet<String>,
 }
 
 impl Settle {
@@ -202,33 +661,128 @@ impl Settle {
 
     /// Put an outcome back that could not be emitted, so the next tick emits it.
     pub fn requeue(&self, o: Outcome) {
-        self.push(o);
-    }
-
-    fn push(&self, o: Outcome) {
-        self.inner.lock().unwrap().outcomes.push(o);
-    }
-
-    /// A settled outcome: written to [`OUTCOMES`] first (through the real filesystem: it is a notification, not part of the commit, so
-    /// the fault shim's log does not include it), then held for this process's next tick. The caller holds the writer locks.
-    fn emit(&self, ws: &Path, o: Outcome) {
-        let mut all = stored_outcomes(ws);
-        if !all.iter().any(|s| s.same(&o)) {
-            all.push(o.clone());
-            // Not stored: held in memory alone, so a daemon that stays up still emits it.
-            let _ = store_outcomes(ws, &all);
+        let mut inner = self.inner.lock().unwrap();
+        if !inner.outcomes.iter().any(|x| x.same(&o)) {
+            inner.outcomes.push(o);
         }
-        self.push(o);
     }
 
-    /// The outcomes settled since the last call, in order; each is returned once.
+    /// Record the settlement chosen for a journal before its cleanup (#1298 round 3 item 1): a `decided` receipt with the files it
+    /// selects. `Err` when it cannot be stored (a receipt visible after a failed store is not proof of durability): the caller does not
+    /// clean up. A journal's final receipt already stored is a second decision: skipped (`Ok`). The caller holds the writer locks.
+    fn decide_receipt(&self, fs: &dyn Fs, ws: &Path, o: &Outcome, files: Vec<(String, Option<String>)>) -> Result<(), String> {
+        let mut st = Store::load(ws)?;
+        match st.receipts.iter_mut().find(|r| r.journal_id == o.id) {
+            Some(r) if r.is_final() => return Ok(()),
+            // An earlier decision for this journal that its visible journal superseded.
+            Some(r) => *r = o.receipt(DECIDED, files),
+            None => st.receipts.push(o.receipt(DECIDED, files)),
+        }
+        st.save(fs, ws).inspect_err(|_| fs.note("receipt unstored"))
+    }
+
+    /// A settlement's result, once its cleanup is durable (§20.5, "Settled means verified and durable"): the files it selected verified,
+    /// then the receipt made `final` and the outcome put in the outbox, in one store write, then queued for the event log. One per
+    /// journal: a final receipt already stored skips a second result (a different one is a conflict, [`note_conflict`]), not a pending
+    /// delivery, which is resumed. A store that fails is reported, not counted as stored: the outcome waits in memory and
+    /// [`Settle::flush`] stores it again; a restart resumes it from the `decided` receipt ([`resume_receipts`]). The caller holds the
+    /// writer locks.
+    fn finish(&self, fs: &dyn Fs, ws: &Path, o: Outcome, files: Vec<(String, Option<String>)>) {
+        let earlier = {
+            let inner = self.inner.lock().unwrap();
+            inner.settled.iter().find(|x| x.same(&o)).map(|x| (x.event.to_string(), x.outcome.to_string()))
+        }
+        .or_else(|| Store::load(ws).ok().and_then(|st| st.receipt(&o.id).filter(|r| r.is_final()).map(|r| (r.event.clone(), r.outcome.clone()))));
+        if let Some((event, outcome)) = earlier {
+            if !o.agrees(&event, &outcome) {
+                note_conflict(fs, ws, &o);
+            }
+            return;
+        }
+        if !verified(ws, &files) {
+            // Not the files this settlement selected: not a result. The decided receipt (if any) stays for `delphi doctor`.
+            fs.note("receipt unverified");
+            return;
+        }
+        self.inner.lock().unwrap().settled.push(o.clone());
+        self.store(fs, ws, o, FINAL, files);
+    }
+
+    fn store(&self, fs: &dyn Fs, ws: &Path, o: Outcome, state: &str, files: Vec<(String, Option<String>)>) {
+        let stored = Store::load(ws).and_then(|mut st| {
+            match st.receipts.iter_mut().find(|r| r.journal_id == o.id) {
+                Some(r) if r.is_final() => {}
+                Some(r) => *r = o.receipt(state, files.clone()),
+                None => st.receipts.push(o.receipt(state, files.clone())),
+            }
+            if !st.outbox.iter().any(|s| !s.conflict && s.id == o.id) {
+                st.outbox.push(o.stored());
+            }
+            st.save(fs, ws)
+        });
+        if stored.is_ok() && state == FINAL {
+            // The transaction's decision is closed once its final receipt is stored; a failure here is closed by the reconciliation.
+            let _ = set_bound(fs, ws, &o.id, CLOSED);
+        }
+        let mut inner = self.inner.lock().unwrap();
+        match stored {
+            Ok(()) => {
+                if !inner.outcomes.iter().any(|x| x.same(&o)) {
+                    inner.outcomes.push(o);
+                }
+            }
+            Err(e) => {
+                fs.note("outcome unstored");
+                delphi_core::elog::error("ratify", "outcome_store_failed", &e, serde_json::json!({"journal_id": o.id, "event": o.event}));
+                if !inner.unstored.iter().any(|(x, _)| x.same(&o)) {
+                    inner.unstored.push((o, files));
+                }
+            }
+        }
+    }
+
+    /// Store again the outcomes whose store failed. The caller holds the writer locks.
+    pub fn flush(&self, fs: &dyn Fs, ws: &Path) {
+        let waiting = std::mem::take(&mut self.inner.lock().unwrap().unstored);
+        for (o, files) in waiting {
+            self.store(fs, ws, o, FINAL, files);
+        }
+    }
+
+    /// The outcomes settled but not yet stored: a store that failed and has not been retried successfully.
+    pub fn unstored(&self) -> Vec<Outcome> {
+        self.inner.lock().unwrap().unstored.iter().map(|(o, _)| o.clone()).collect()
+    }
+
+    /// An indeterminate reply of this daemon names journal `id`: its request's `running` record is still to be written, so its receipt
+    /// is not pruned and its closing record waits.
+    pub fn await_binding(&self, id: &str) {
+        self.inner.lock().unwrap().binding_pending.insert(id.to_string());
+    }
+
+    /// Journal `id`'s request's `running` record is written (or will never be).
+    pub fn bound(&self, id: &str) {
+        self.inner.lock().unwrap().binding_pending.remove(id);
+    }
+
+    /// Is journal `id`'s request's `running` record still to be written by this daemon?
+    pub fn awaits_binding(&self, id: &str) -> bool {
+        self.binding_pending(id)
+    }
+
+    fn binding_pending(&self, id: &str) -> bool {
+        self.inner.lock().unwrap().binding_pending.contains(id)
+    }
+
+
+    /// The outcomes stored since the last call, in order; each is returned once.
     pub fn take_outcomes(&self) -> Vec<Outcome> {
         std::mem::take(&mut self.inner.lock().unwrap().outcomes)
     }
 
-    /// Is there anything for the 5 s retry to do: a phase held in memory, or a keep record on disk?
+    /// Is there anything for the 5 s retry to do: a phase held in memory, a keep record on disk, or an outcome to store again?
     pub fn wants_retry(&self, ws: &Path) -> bool {
-        self.phase().is_some() || present(&ws.join(KEEP_RECORD))
+        self.phase().is_some() || present(&ws.join(KEEP_RECORD)) || !self.inner.lock().unwrap().unstored.is_empty() || registry_lock::commit_pending(ws).is_some()
     }
 }
 
@@ -310,7 +864,7 @@ impl Journal {
                 return Err("the commit journal holds a value that is not hex".into());
             }
         }
-        if j.version != 1 || j.files.is_empty() || j.intent.as_deref().is_some_and(|i| i != ROLLBACK) {
+        if j.version != 1 || j.files.is_empty() || j.intent.as_deref().is_some_and(|i| i != ROLLBACK && i != FORWARD) {
             return Err("the commit journal is not one this release wrote".into());
         }
         Ok(j)
@@ -332,12 +886,104 @@ impl Journal {
     /// The journal with the rollback intent: what every publication after the first is (§20.5 steps 3.2 and the retry), and what an undo
     /// publishes before its first restore.
     fn marked(&self) -> Journal {
-        Journal { intent: Some(ROLLBACK.into()), ..self.clone() }
+        self.with_intent(ROLLBACK)
     }
 
-    fn rolling_back(&self) -> bool {
-        self.intent.as_deref() == Some(ROLLBACK)
+    fn with_intent(&self, intent: &str) -> Journal {
+        Journal { intent: Some(intent.into()), ..self.clone() }
     }
+
+    /// What a republication publishes: the decision already taken, else the rollback intent.
+    fn republished(&self) -> Journal {
+        if self.intent.is_some() {
+            self.clone()
+        } else {
+            self.marked()
+        }
+    }
+}
+
+/// What a journal found on disk is settled to. One rule for every settler, under the writer locks (red-team #1297 round 3, P1-A and P1-D):
+/// a recorded intent decides; with none, every target "after" goes forward and anything else rolls back; a target that matches neither
+/// side (another writer's) is the operator's (`RatifyJournal`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Decision {
+    Forward,
+    Rollback,
+    Operator,
+}
+
+fn decide(ws: &Path, j: &Journal) -> Decision {
+    let s = states(ws, j);
+    let bound = Bound::of(ws, &j.id);
+    // "Other" first, whatever the intent (#1298 round 3 item 3), a neutral target that no longer matches among them (round 4 item 4).
+    if s.iter().any(|(b, a)| !b && !a) || bound.as_ref().is_some_and(|b| b.neutral_changed(ws)) {
+        return Decision::Operator;
+    }
+    let after = s.iter().all(|(_, a)| *a);
+    // The binding's decision is the durable one (it is stored first); a journal mark that disagrees with it is the operator's.
+    let intent = match (bound.as_ref().filter(|b| b.decided()).map(|b| b.state.as_str()), j.intent.as_deref()) {
+        (Some(b), Some(i)) if b != i => return Decision::Operator,
+        (Some(b), _) => Some(b),
+        (None, i) => i,
+    };
+    match intent {
+        Some(ROLLBACK) => Decision::Rollback,
+        Some(_) if after => Decision::Forward,
+        Some(_) => Decision::Operator,
+        None if after => Decision::Forward,
+        None => Decision::Rollback,
+    }
+}
+
+/// Whether the configuration files are a committed snapshot (§20.17.5 item 1), and if not, who settles them.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Snapshot {
+    /// No journal, no keep record, no phase held; or only a journal whose recorded intent every target already matches (its cleanup
+    /// left).
+    Committed,
+    /// A state the one writer settles on its own (a phase, a keep record, a journal whose decision is not yet recorded or carried out):
+    /// tried again.
+    Settling(String),
+    /// A state only the operator can settle (a target that is "other", a journal that cannot be read): `delphi doctor --fix`.
+    Operator(String),
+}
+
+/// What [`Snapshot`] the files on disk are, with `settle`'s phase. The caller holds the writer locks.
+pub fn snapshot(ws: &Path, settle: &Settle) -> Snapshot {
+    let j = match Journal::read(ws) {
+        Ok(j) => j,
+        Err(e) => return Snapshot::Operator(format!("an app change to config.toml did not finish, and its journal cannot be read ({e})")),
+    };
+    let keep = present(&ws.join(KEEP_RECORD));
+    let Some((j, _)) = j else {
+        return match (settle.phase(), keep) {
+            // A decided receipt is a decision whose cleanup is not yet known durable (#1298 round 3 item 1).
+            (None, false) => match decided_receipts(ws).first() {
+                None if Store::load(ws).is_err() || Bound::load(ws).is_err() => Snapshot::Operator("the record of app changes cannot be read; `delphi doctor` reports it".into()),
+                None => match (operator_bound(ws), Bound::load(ws).unwrap_or_default().into_iter().find(|b| !b.terminal())) {
+                    (Some(b), _) => Snapshot::Operator(format!("an app change to {} was decided {} but its files are not its \"{}\"; `delphi doctor --fix` keeps them as they are", keys_text(&b.keys), b.state, if b.state == FORWARD { "after" } else { "before" })),
+                    (None, Some(b)) => Snapshot::Settling(format!("an app change to {} is being settled", keys_text(&b.keys))),
+                    (None, None) => Snapshot::Committed,
+                },
+                Some(r) if verified(ws, &r.files) => Snapshot::Settling(format!("an app change to {} is being finished", keys_text(&r.keys))),
+                Some(r) => Snapshot::Operator(format!("an app change to {} was settled, but its files changed before that was recorded; `delphi doctor` reports it", keys_text(&r.keys))),
+            },
+            (Some(p), _) => Snapshot::Settling(format!("an app change to config.toml is settling ({})", p.name())),
+            (None, true) => Snapshot::Settling("a `delphi doctor --fix` choice over an app change is being finished".into()),
+        };
+    };
+    let s = states(ws, &j);
+    let named = || j.files.iter().zip(&s).map(|(e, (b, a))| format!("{}: {}", e.path, if *a { "after" } else if *b { "before" } else { "other" })).collect::<Vec<_>>().join(", ");
+    if decide(ws, &j) == Decision::Operator {
+        return Snapshot::Operator(format!("an app change to {} did not finish and was kept for you to settle ({})", keys_text(&j.keys), named()));
+    }
+    if j.intent.as_deref() == Some(FORWARD) && !s.iter().all(|(_, a)| *a) {
+        return Snapshot::Operator(format!("an app change to {} was decided forward but its files are not its \"after\" ({}); `delphi doctor --fix` keeps them and discards it", keys_text(&j.keys), named()));
+    }
+    // One activation rule for start, reload and handover (#1298 round 3 item 4): a journal blocks until its cleanup is durable, even one
+    // whose files already match its decision.
+    Snapshot::Settling(format!("an app change to {} is settling ({})", keys_text(&j.keys), named()))
 }
 
 impl Entry {
@@ -381,12 +1027,24 @@ fn states(ws: &Path, j: &Journal) -> Vec<(bool, bool)> {
         .collect()
 }
 
-fn all_after(ws: &Path, j: &Journal) -> bool {
-    states(ws, j).iter().all(|s| s.1)
+/// Each target with the blake3 it has once rolled back (`None`: absent).
+fn before_files(j: &Journal) -> Vec<(String, Option<String>)> {
+    j.files.iter().map(|e| (e.path.clone(), e.before_bytes().map(|b| b3(&b)))).collect()
 }
 
-fn all_before(ws: &Path, j: &Journal) -> bool {
-    states(ws, j).iter().all(|s| s.0)
+/// Each target with the blake3 it has once applied.
+fn after_files(j: &Journal) -> Vec<(String, Option<String>)> {
+    j.files.iter().map(|e| (e.path.clone(), e.after.clone())).collect()
+}
+
+/// The outcome journal `id` settles to: the one its receipt already records, if any (an existing receipt skips a second decision, #1298
+/// round 3 item 2), else `default`.
+fn chosen(ws: &Path, id: &str, default: Outcome) -> Outcome {
+    receipt(ws, id).and_then(|r| Outcome::of_receipt(&r)).unwrap_or(default)
+}
+
+fn all_after(ws: &Path, j: &Journal) -> bool {
+    states(ws, j).iter().all(|s| s.1)
 }
 
 fn local(ws: &Path) -> PathBuf {
@@ -460,36 +1118,50 @@ pub enum Rolled {
     IntentFailed(String),
 }
 
-/// Publish the journal again over itself with the rollback intent, durably (red-team #1297 P1-2): a temporary file created exclusively,
-/// fsynced, renamed over the journal, then `local/` fsynced. Skipped when the journal on disk already says it.
-fn mark_rollback(fs: &dyn Fs, ws: &Path, j: &Journal) -> Result<(), String> {
-    let bytes = j.marked().bytes();
+/// Publish the journal again over itself with `intent`, durably (red-team #1297 P1-2): a temporary file created exclusively, fsynced,
+/// renamed over the journal, then `local/` fsynced. When the journal on disk already says it (an earlier attempt's, perhaps visible but
+/// not durable), it is made durable instead, the file and `local/` fsynced, before anything acts on it (round 3, P1-C).
+fn mark(fs: &dyn Fs, ws: &Path, j: &Journal, intent: &str) -> Result<(), String> {
+    // A bound apply's decision is stored in its binding first, then in the journal, under the same lock acquisition (#1298 round 4
+    // item 1). Irrevocable: a binding that decided otherwise refuses this one.
+    set_bound(fs, ws, &j.id, intent)?;
+    let bytes = j.with_intent(intent).bytes();
     let (tmp, fin) = (ws.join(JOURNAL_TMP), ws.join(COMMIT_JOURNAL));
     if read_capped(&fin).is_ok_and(|now| now == bytes) {
-        return Ok(());
+        return fs.fsync_file(&fin).and_then(|()| fs.fsync_dir(&local(ws))).map_err(|e| format!("making the recorded decision in {} durable: {e}", fin.display()));
     }
     if present(&tmp) {
         fs.unlink(&tmp).map_err(|e| format!("removing {}: {e}", tmp.display()))?;
     }
     if let Err(e) = fs.create_new(&tmp, &bytes, 0o600).and_then(|()| fs.fsync_file(&tmp)).and_then(|()| fs.rename(&tmp, &fin)) {
         let _ = fs.unlink(&tmp);
-        return Err(format!("recording the rollback in {}: {e}", fin.display()));
+        return Err(format!("recording the decision in {}: {e}", fin.display()));
     }
     fs.fsync_dir(&local(ws)).map_err(|e| format!("fsyncing {}: {e}", local(ws).display()))
 }
 
 /// Restore each file from `j` (last written first), then remove the journal and fsync `local/` (§20.5, "on any error before the commit
-/// point"). Never a file before its restore, never the journal before every file. With `mark`, the rollback intent is made durable in
-/// the journal first ([`mark_rollback`]); only an undo before any data was written (every target still "before") goes without it.
-fn rollback(fs: &dyn Fs, ws: &Path, settle: &Settle, j: &Journal, mark: bool) -> Rolled {
-    if mark {
-        if let Err(why) = mark_rollback(fs, ws, j) {
+/// point"). Never a file before its restore, never the journal before every file. With `marked`, the rollback intent is made durable in
+/// the journal first ([`mark`]); only an undo before any data was written (every target still "before") goes without it.
+///
+/// `decided`: the outcome this settlement publishes. Its `decided` receipt is stored once every file is restored and before the journal's
+/// removal (#1298 round 3 item 1); when it cannot be, the journal stays visible with the rollback intent (`rollback_unsynced`). The caller
+/// finishes it ([`Settle::finish`]) only on [`Rolled::Done`].
+fn rollback(fs: &dyn Fs, ws: &Path, settle: &Settle, j: &Journal, marked: bool, decided: Option<&Outcome>) -> Rolled {
+    if marked {
+        if let Err(why) = mark(fs, ws, j, ROLLBACK) {
             return Rolled::IntentFailed(why);
         }
     }
     for e in j.files.iter().rev() {
         if let Err(why) = put(fs, ws, &e.path, e.before_bytes().as_deref()) {
             return Rolled::RestoreFailed(why);
+        }
+    }
+    if let Some(o) = decided {
+        if settle.decide_receipt(fs, ws, o, before_files(j)).is_err() {
+            settle.raise(fs, Phase::RollbackUnsynced, &j.marked());
+            return Rolled::Unsynced;
         }
     }
     let gone = !matches!(fs.unlink(&ws.join(COMMIT_JOURNAL)), Err(e) if e.kind() != io::ErrorKind::NotFound);
@@ -507,8 +1179,9 @@ pub enum Failed {
     Before(String),
     /// The commit point's fsync failed and the change was undone from the record published again: "before" (`ratify_commit_failed`).
     CommitFailed(String),
-    /// The change may or may not be in effect; the daemon settles it (`ratify_indeterminate`). Not a refusal.
-    Indeterminate,
+    /// The change may or may not be in effect; the daemon settles it (`ratify_indeterminate`). Not a refusal. With the journal's id, which
+    /// the reply carries (§20.17.4 item 2) and the terminal event names.
+    Indeterminate(String),
     /// A restore failed: the journal is kept and app writes are fenced (`ratify_rollback_failed`).
     RollbackFailed(String),
 }
@@ -529,21 +1202,33 @@ pub fn setting_changes(home: &Path, ws: &Path, text: &str) -> Result<(Changes, S
 /// `wrote`: a data write was attempted, so a target may be "after" and the rollback intent is recorded first. When it cannot be, nothing
 /// is restored, the journal stays visible and the daemon's retry rolls back (`rollback_unsynced`): the reply is indeterminate.
 fn undo(fs: &dyn Fs, ws: &Path, settle: &Settle, j: &Journal, why: String, wrote: bool) -> Failed {
-    match rollback(fs, ws, settle, j, wrote) {
+    match rollback(fs, ws, settle, j, wrote, None) {
         Rolled::Done | Rolled::Unsynced => Failed::Before(why),
         Rolled::RestoreFailed(r) => Failed::RollbackFailed(format!("{why}; restoring failed too ({r})")),
         Rolled::IntentFailed(_) => {
             settle.raise(fs, Phase::RollbackUnsynced, j);
-            Failed::Indeterminate
+            Failed::Indeterminate(j.id.clone())
         }
     }
 }
 
 /// Commit `changes` (each target's bytes after, in [`TARGETS`] order) as one unit (§20.5). The caller holds the writer locks, checked
 /// [`busy`] and the binding base under them, and computed every "after" from what it read under them. `keys` are the projected key paths.
-pub fn commit(fs: &dyn Fs, ws: &Path, settle: &Settle, keys: &[String], changes: &[(&str, Option<Vec<u8>>)]) -> Result<(), Failed> {
+pub fn commit(fs: &dyn Fs, ws: &Path, settle: &Settle, keys: &[String], changes: &[(&str, Option<Vec<u8>>)], bind: Option<&BindTo>) -> Result<(), Failed> {
+    let id = std::cell::RefCell::new(None::<String>);
+    let out = commit_inner(fs, ws, settle, keys, changes, bind, &id);
+    // A reply given now (anything but indeterminate) leaves no request waiting: the binding is released (`unbound`). When that cannot be
+    // stored it stays and blocks, and its reconciliation settles it from its decision (§20.17.4 item 5).
+    if let (Some(jid), false) = (id.into_inner(), matches!(out, Err(Failed::Indeterminate(_)))) {
+        let _ = set_bound(fs, ws, &jid, UNBOUND);
+    }
+    out
+}
+
+fn commit_inner(fs: &dyn Fs, ws: &Path, settle: &Settle, keys: &[String], changes: &[(&str, Option<Vec<u8>>)], bind: Option<&BindTo>, bound_id: &std::cell::RefCell<Option<String>>) -> Result<(), Failed> {
     clear_tmps(fs, ws).map_err(Failed::Before)?;
     let mut files = Vec::new();
+    let mut targets = Vec::new();
     for (rel, after) in changes {
         // An "after" recovery could not read back would be "other" forever: refused before anything is written, as a "before" is.
         if after.as_ref().is_some_and(|b| b.len() as u64 > MAX_TARGET) {
@@ -553,6 +1238,7 @@ pub fn commit(fs: &dyn Fs, ws: &Path, settle: &Settle, keys: &[String], changes:
             return Err(Failed::Before(format!("`{rel}` is not one of the files the app writes")));
         }
         let before = read_target(&ws.join(rel)).map_err(Failed::Before)?;
+        targets.push((rel.to_string(), before.as_deref().map(b3), after.as_deref().map(b3)));
         if before == *after {
             continue;
         }
@@ -562,8 +1248,28 @@ pub fn commit(fs: &dyn Fs, ws: &Path, settle: &Settle, keys: &[String], changes:
         fs.note("reply applied");
         return Ok(());
     }
-    let id = b3(format!("{:?}{}{:?}", std::time::SystemTime::now(), std::process::id(), keys).as_bytes())[..16].to_string();
+    // 128 bits from the operating system's random source (§20.17.3 item 1): never derived from a value of the change.
+    let id = match crate::bridge::random_hex(16) {
+        Ok(id) => id,
+        Err(e) => {
+            fs.note("reply refused");
+            return Err(Failed::Before(format!("cannot make the change's id: {e}")));
+        }
+    };
     let j = Journal { version: 1, id, keys: keys.to_vec(), files, intent: None };
+    // 0. A bound apply's binding, durably, before its journal and under the same lock acquisition (#1298 round 4 item 1): `open`.
+    if let Some(b) = bind {
+        let mut record = b.record.clone();
+        record["ids"]["journal_id"] = serde_json::json!(j.id);
+        let rec = Bound { journal_id: j.id.clone(), state: OPEN.into(), request: b.request.clone(), mission: b.mission.clone(), record, keys: keys.to_vec(), files: targets, audited: false, foreign: Vec::new() };
+        if let Err(why) = put_bound(fs, ws, rec) {
+            fs.note("reply refused");
+            // Visible but not durable, perhaps: `open` settles as `not_applied` from no journal, which is what this is.
+            *bound_id.borrow_mut() = Some(j.id.clone());
+            return Err(Failed::Before(format!("binding the change: {why}")));
+        }
+        *bound_id.borrow_mut() = Some(j.id.clone());
+    }
     // 1. The journal, durably, before any data.
     match publish(fs, ws, JOURNAL_TMP, COMMIT_JOURNAL, &j.bytes()) {
         Ok(()) => {}
@@ -584,14 +1290,41 @@ pub fn commit(fs: &dyn Fs, ws: &Path, settle: &Settle, keys: &[String], changes:
         }
         if let Err(why) = put(fs, ws, rel, after.as_deref()) {
             let out = undo(fs, ws, settle, &j, why, true);
-            fs.note(if out == Failed::Indeterminate { "reply indeterminate" } else { "reply refused" });
+            fs.note(if matches!(out, Failed::Indeterminate(_)) { "reply indeterminate" } else { "reply refused" });
             return Err(out);
         }
+    }
+    // 3. The commit point. A bound apply records `forward` first, binding then journal (#1298 round 4 item 1); from then on it is
+    // irrevocable, and a failure of the unlink or of its fsync retries the forward cleanup only: for a bound apply this overrides §20.5's
+    // rollback after a failed first-unlink fsync (E4).
+    if bind.is_some() {
+        if let Err(why) = mark(fs, ws, &j, FORWARD) {
+            if Bound::of(ws, &j.id).is_some_and(|b| b.state == FORWARD) {
+                settle.raise(fs, Phase::CommitUnsynced, &j.with_intent(FORWARD));
+                fs.note("reply indeterminate");
+                return Err(Failed::Indeterminate(j.id.clone()));
+            }
+            let out = undo(fs, ws, settle, &j, why, true);
+            fs.note(if matches!(out, Failed::Indeterminate(_)) { "reply indeterminate" } else { "reply refused" });
+            return Err(out);
+        }
+        let jf = j.with_intent(FORWARD);
+        if fs.unlink(&ws.join(COMMIT_JOURNAL)).is_ok() {
+            for _ in 0..COMMIT_FSYNC_TRIES {
+                if fs.fsync_dir(&local(ws)).is_ok() && !present(&ws.join(COMMIT_JOURNAL)) && all_after(ws, &j) {
+                    fs.note("reply applied");
+                    return Ok(());
+                }
+            }
+        }
+        settle.raise(fs, Phase::CommitUnsynced, &jf);
+        fs.note("reply indeterminate");
+        return Err(Failed::Indeterminate(j.id.clone()));
     }
     // 3. The commit point: the journal removed, and `local/` fsynced.
     if let Err(e) = fs.unlink(&ws.join(COMMIT_JOURNAL)) {
         let out = undo(fs, ws, settle, &j, format!("removing the commit journal: {e}"), true);
-        fs.note(if out == Failed::Indeterminate { "reply indeterminate" } else { "reply refused" });
+        fs.note(if matches!(out, Failed::Indeterminate(_)) { "reply indeterminate" } else { "reply refused" });
         return Err(out);
     }
     for _ in 0..COMMIT_FSYNC_TRIES {
@@ -603,13 +1336,13 @@ pub fn commit(fs: &dyn Fs, ws: &Path, settle: &Settle, keys: &[String], changes:
     // 3.2. The record again, with the rollback intent, before any restore; then the rollback.
     match publish(fs, ws, JOURNAL_TMP, COMMIT_JOURNAL, &j.marked().bytes()) {
         Ok(()) => {
-            let out = match rollback(fs, ws, settle, &j, true) {
+            let out = match rollback(fs, ws, settle, &j, true, None) {
                 Rolled::Done | Rolled::Unsynced => Failed::CommitFailed("the change could not be made durable, so it was undone".into()),
                 Rolled::RestoreFailed(r) => Failed::RollbackFailed(format!("the change could not be made durable, and undoing it failed ({r})")),
                 Rolled::IntentFailed(_) => {
                     settle.raise(fs, Phase::RollbackUnsynced, &j);
                     fs.note("reply indeterminate");
-                    return Err(Failed::Indeterminate);
+                    return Err(Failed::Indeterminate(j.id.clone()));
                 }
             };
             fs.note("reply refused");
@@ -619,7 +1352,7 @@ pub fn commit(fs: &dyn Fs, ws: &Path, settle: &Settle, keys: &[String], changes:
         Err(_) => {
             settle.raise(fs, Phase::CommitUnsynced, &j);
             fs.note("reply indeterminate");
-            Err(Failed::Indeterminate)
+            Err(Failed::Indeterminate(j.id.clone()))
         }
     }
 }
@@ -646,72 +1379,168 @@ fn recovered(id: &str, keys: &[String]) -> Outcome {
     Outcome { id: id.to_string(), event: "ratify.recovered", outcome: "not_applied", keys: keys.to_vec(), notice: format!("the change to {} was interrupted and not applied", keys_text(keys)) }
 }
 
+/// Complete a change whose files are each "after" (§20.17.1 item 5): the forward decision made durable in the journal first ([`mark`]),
+/// then the journal removed and `local/` fsynced, then `ratify.resolved {applied}`. Any failure raises `commit_unsynced` with the journal
+/// as it now stands (carrying `forward` once that is recorded): the retry finds the decision on disk, and never reverses it. `true` when
+/// settled.
+fn finish_forward(fs: &dyn Fs, ws: &Path, settle: &Settle, j: &Journal) -> bool {
+    if mark(fs, ws, j, FORWARD).is_err() {
+        settle.raise(fs, Phase::CommitUnsynced, j);
+        return false;
+    }
+    let jf = j.with_intent(FORWARD);
+    // The decision, before the cleanup (#1298 round 3 item 1); a decision is not a result.
+    let o = chosen(ws, &j.id, resolved(&j.id, "applied", &j.keys));
+    if settle.decide_receipt(fs, ws, &o, after_files(j)).is_err() {
+        settle.raise(fs, Phase::CommitUnsynced, &jf);
+        return false;
+    }
+    if fs.unlink(&ws.join(COMMIT_JOURNAL)).and_then(|()| fs.fsync_dir(&local(ws))).is_err() {
+        settle.raise(fs, Phase::CommitUnsynced, &jf);
+        return false;
+    }
+    // The result, once the cleanup is durable: the receipt final, the outcome stored. Only then is the fence lifted.
+    settle.finish(fs, ws, o, after_files(j));
+    if final_for(ws, settle, &j.id) {
+        settle.lift();
+        return true;
+    }
+    settle.raise(fs, Phase::CommitUnsynced, &jf);
+    false
+}
+
+/// Is journal `id`'s receipt final: its cleanup durable and its result stored? A final receipt visible after a store that failed (its
+/// rename done, its fsync not) is not: the outcome is still `settle`'s to store, and nothing is closed or lifted on it (#1298 round 3
+/// item 1, round 4 item 3).
+fn final_for(ws: &Path, settle: &Settle, id: &str) -> bool {
+    !settle.inner.lock().unwrap().unstored.iter().any(|(o, _)| o.id == id) && receipt(ws, id).is_some_and(|r| r.is_final())
+}
+
+/// The direction a live retry settles a visible journal to (#1298 round 2 item 2, round 3 item 3): a target matching neither side first,
+/// whatever the intent (the operator's); then a durable intent on disk; then this process's own pending rollback; then the table.
+fn retry_decision(ws: &Path, phase: Phase, disk: &Journal) -> Decision {
+    match decide(ws, disk) {
+        Decision::Operator => Decision::Operator,
+        d if disk.intent.is_some() => d,
+        _ if phase == Phase::RollbackUnsynced => Decision::Rollback,
+        d => d,
+    }
+}
+
 /// The 5 s retry (§20.5, "the retry"). The caller holds the writer locks. It reads the state first, then acts; it emits each outcome once
 /// ([`Settle::take_outcomes`]) and lifts the fence only when the outcome is verified and durable.
 pub fn settle_once(fs: &dyn Fs, ws: &Path, settle: &Settle) {
+    settle.flush(fs, ws);
     if present(&ws.join(KEEP_RECORD)) {
         keep_retry(fs, ws, settle);
         return;
     }
-    let Some((phase, j)) = settle.held() else { return };
+    let Some((phase, j)) = settle.held() else {
+        resume_receipts(fs, ws, settle);
+        reconcile_bound(fs, ws, settle);
+        return;
+    };
     let jpath = ws.join(COMMIT_JOURNAL);
     match phase {
         Phase::KeepCurrentFinalUnlink => {
             if fs.fsync_dir(&local(ws)).is_ok() {
-                settle.lift();
-                settle.emit(ws, resolved(&j.id, "kept", &j.keys));
+                let o = chosen(ws, &j.id, resolved(&j.id, "kept", &j.keys));
+                settle.finish(fs, ws, o, Vec::new());
+                if final_for(ws, settle, &j.id) {
+                    settle.lift();
+                }
             }
         }
         Phase::CommitUnsynced | Phase::RollbackUnsynced if present(&jpath) => {
-            // A journal is visible: make it durable, then roll back. Never `applied` while a journal is visible. A target another
-            // writer changed meanwhile (one that did not see the fence held in memory) is never overwritten: the case is `RatifyJournal`'s.
+            // A visible journal is not a durable one (round 3, P1-C; #1298 round 2 item 1): it is made durable before anything acts on it,
+            // and when that fails nothing is done. Then it is settled from the journal on disk ([`retry_decision`]): a decision recorded
+            // there is kept, never reversed; a target another writer changed is never overwritten.
             if fs.fsync_file(&jpath).and_then(|()| fs.fsync_dir(&local(ws))).is_err() {
                 return;
             }
-            if states(ws, &j).iter().any(|(b, a)| !b && !a) {
-                settle.lift();
-                return;
-            }
-            match rollback(fs, ws, settle, &j, true) {
-                Rolled::Done if all_before(ws, &j) && !present(&jpath) => {
-                    settle.lift();
-                    settle.emit(ws, resolved(&j.id, "not_applied", &j.keys));
+            let disk = match Journal::read(ws) {
+                Ok(Some((d, _))) => d,
+                // Gone meanwhile: the next attempt sees no journal. Unreadable: the fence on disk holds (`RatifyJournal`).
+                Ok(None) => return,
+                Err(_) => return settle.lift(),
+            };
+            match retry_decision(ws, phase, &disk) {
+                Decision::Operator => settle.lift(),
+                Decision::Forward => {
+                    finish_forward(fs, ws, settle, &disk);
                 }
-                // Not yet durable, or the intent not yet recorded: the phase stays, and the next attempt tries again.
-                Rolled::Done | Rolled::Unsynced | Rolled::IntentFailed(_) => {}
-                // The journal stays: start-up recovery or `RatifyJournal` settles it. The fence on disk holds.
-                Rolled::RestoreFailed(_) => settle.lift(),
+                Decision::Rollback => {
+                    let o = chosen(ws, &disk.id, resolved(&disk.id, "not_applied", &disk.keys));
+                    match rollback(fs, ws, settle, &disk, true, Some(&o)) {
+                        Rolled::Done => {
+                            settle.finish(fs, ws, o, before_files(&disk));
+                            if final_for(ws, settle, &disk.id) {
+                                settle.lift();
+                            } else {
+                                settle.raise(fs, Phase::RollbackUnsynced, &disk.marked());
+                            }
+                        }
+                        // Not yet durable, or the intent not yet recorded: the phase stays, and the next attempt tries again.
+                        Rolled::Unsynced => {}
+                        Rolled::IntentFailed(_) => settle.raise(fs, Phase::RollbackUnsynced, &j),
+                        // The journal stays: start-up recovery or `RatifyJournal` settles it. The fence on disk holds.
+                        Rolled::RestoreFailed(_) => settle.lift(),
+                    }
+                }
             }
         }
         Phase::CommitUnsynced | Phase::RollbackUnsynced => {
-            let s = states(ws, &j);
-            let want_after = phase == Phase::CommitUnsynced;
-            // Settled by another process meanwhile (start-up recovery in `delphi doctor --fix`, red-team #1297 P1-3): no journal, no keep
-            // record, every target on the side it chose, the opposite of this phase's. That process emitted the outcome (stored in
-            // `local/ratify.outcomes.json`); this one lifts its fence, and publishes nothing again.
-            if !s.is_empty() && s.iter().all(|(b, a)| if want_after { *b && !*a } else { *a && !*b }) {
-                settle.lift();
+            // No journal. A bound apply settles from its binding's decision, never from file bytes (#1298 round 4 item 1). A decided
+            // binding whose targets are not its side is the operator's: the binding fences on disk, so this process's phase is lifted.
+            if let Some(b) = Bound::of(ws, &j.id).filter(|b| !b.terminal() || final_for(ws, settle, &b.journal_id)) {
+                if b.terminal() || settle_bound(fs, ws, settle, &b) || operator_bound(ws).is_some_and(|o| o.journal_id == j.id) {
+                    settle.lift();
+                }
                 return;
             }
-            let matches = s.iter().all(|(b, a)| if want_after { *a } else { *b });
-            if s.iter().any(|(b, a)| !b && !a) || !matches {
-                // "Other" (a later writer), or a mix: nothing is restored. The record is published again so the case is
-                // `RatifyJournal`'s (start-up recovery's "matches neither" path, or a rollback on the next attempt for a mix).
-                if publish(fs, ws, JOURNAL_TMP, COMMIT_JOURNAL, &j.marked().bytes()).is_ok() && s.iter().any(|(b, a)| !b && !a) {
+            // An unbound commit: a receipt for this journal is the only proof it was settled (#1298 round 2 item 2): a decided one is
+            // finished here once its cleanup is durable and its files verified; a final one lifts the fence. Matching bytes alone
+            // release nothing.
+            if let Some(r) = receipt(ws, &j.id) {
+                if !r.is_final() && fs.fsync_dir(&local(ws)).is_ok() {
+                    if let Some(o) = Outcome::of_receipt(&r) {
+                        settle.finish(fs, ws, o, r.files.clone());
+                    }
+                }
+                if final_for(ws, settle, &j.id) {
+                    settle.lift();
+                }
+                return;
+            }
+            let s = states(ws, &j);
+            let want_after = phase == Phase::CommitUnsynced && j.intent.as_deref() != Some(ROLLBACK);
+            let matches = !s.is_empty() && s.iter().all(|(b, a)| if want_after { *a } else { *b });
+            if !matches {
+                // "Other", a mix, or the opposite side with no receipt (a settlement this process cannot prove): nothing is restored or
+                // discarded. A visible "other" or mix is published again for `RatifyJournal`; the opposite side keeps the fence until a
+                // restart's recovery (OD-A9-13).
+                if (s.iter().any(|(b, a)| !b && !a) || !s.iter().all(|(b, a)| if want_after { *b } else { *a }))
+                    && publish(fs, ws, JOURNAL_TMP, COMMIT_JOURNAL, &j.republished().bytes()).is_ok()
+                    && s.iter().any(|(b, a)| !b && !a)
+                {
                     settle.lift();
                 }
                 return;
             }
             if fs.fsync_dir(&local(ws)).is_err() {
+                // Published again with the decision taken: `forward` once recorded, else `rollback` (§20.17.1 items 4 and 5).
                 if want_after {
-                    let _ = publish(fs, ws, JOURNAL_TMP, COMMIT_JOURNAL, &j.marked().bytes());
+                    let _ = publish(fs, ws, JOURNAL_TMP, COMMIT_JOURNAL, &j.republished().bytes());
                 }
                 return;
             }
-            let settled = !present(&jpath) && if want_after { all_after(ws, &j) } else { all_before(ws, &j) };
-            if settled {
+            if present(&jpath) {
+                return;
+            }
+            let (o, files) = if want_after { (resolved(&j.id, "applied", &j.keys), after_files(&j)) } else { (resolved(&j.id, "not_applied", &j.keys), before_files(&j)) };
+            settle.finish(fs, ws, o, files);
+            if final_for(ws, settle, &j.id) {
                 settle.lift();
-                settle.emit(ws, resolved(&j.id, if want_after { "applied" } else { "not_applied" }, &j.keys));
             }
         }
     }
@@ -735,6 +1564,10 @@ fn keep_retry(fs: &dyn Fs, ws: &Path, settle: &Settle) {
         if fs.fsync_file(&keep).and_then(|()| fs.fsync_dir(&local(ws))).is_err() {
             return;
         }
+        let id = if rec.id.is_empty() { rec.journal_blake3[..rec.journal_blake3.len().min(16)].to_string() } else { rec.id.clone() };
+        if settle.decide_receipt(fs, ws, &resolved(&id, "kept", &rec.keys), Vec::new()).is_err() {
+            return;
+        }
         if fs.unlink(&jpath).is_err() {
             return;
         }
@@ -752,8 +1585,12 @@ fn keep_retry(fs: &dyn Fs, ws: &Path, settle: &Settle) {
         settle.raise(fs, Phase::KeepCurrentFinalUnlink, &j);
         return;
     }
-    settle.lift();
-    settle.emit(ws, resolved(&id, "kept", &rec.keys));
+    settle.finish(fs, ws, chosen(ws, &id, resolved(&id, "kept", &rec.keys)), Vec::new());
+    if final_for(ws, settle, &id) {
+        settle.lift();
+    } else {
+        settle.raise(fs, Phase::KeepCurrentFinalUnlink, &j);
+    }
 }
 
 /// Start-up recovery (§20.5, "at start"), under the writer locks and before any configuration is read. `Err` only when a leftover
@@ -772,33 +1609,53 @@ pub fn recover_at_start(fs: &dyn Fs, ws: &Path, settle: &Settle) -> Result<(), S
             fs.fsync_dir(dir).map_err(|e| format!("fsyncing {}: {e}", dir.display()))?;
         }
     }
+    settle.flush(fs, ws);
     if present(&ws.join(KEEP_RECORD)) {
         keep_retry(fs, ws, settle);
     }
-    let Ok(Some((j, _))) = Journal::read(ws) else { return Ok(()) };
+    let Ok(Some((j, _))) = Journal::read(ws) else {
+        // No journal: a decided receipt an earlier process left (killed after its cleanup, before its result) is finished, and a final
+        // one whose delivery is not accounted for is queued again (#1298 round 3 item 2).
+        resume_receipts(fs, ws, settle);
+        reconcile_bound(fs, ws, settle);
+        return Ok(());
+    };
     if present(&ws.join(KEEP_RECORD)) {
         // The keep record's binding failed: `RatifyJournal` asks again; nothing here acts on the journal.
         return Ok(());
     }
-    let s = states(ws, &j);
-    // A journal with the rollback intent is rolled back even when every target is "after" (red-team #1297 P1-2): an undo had begun, and
-    // its reply did not say applied.
-    if s.iter().all(|(_, a)| *a) && !j.rolling_back() {
-        match fs.unlink(&ws.join(COMMIT_JOURNAL)).and_then(|()| fs.fsync_dir(&local(ws))) {
-            Ok(()) => settle.emit(ws, resolved(&j.id, "applied", &j.keys)),
-            Err(_) => settle.raise(fs, Phase::CommitUnsynced, &j),
-        }
-    } else if s.iter().all(|(b, a)| *b || *a) {
-        match rollback(fs, ws, settle, &j, true) {
-            Rolled::Done => settle.emit(ws, recovered(&j.id, &j.keys)),
-            // Restored: the notice now; `rollback_unsynced` makes the removal durable and resolves `not_applied` later.
-            Rolled::Unsynced => settle.emit(ws, recovered(&j.id, &j.keys)),
-            Rolled::RestoreFailed(_) => {}
-            // Nothing restored and the journal still visible: the retry (this daemon's, or the remedy's) rolls back.
-            Rolled::IntentFailed(_) => settle.raise(fs, Phase::RollbackUnsynced, &j),
-        }
+    // The journal as found, made durable before anything acts on it (round 3, P1-C): a decision an earlier process recorded but could not
+    // make durable is not lost to a power loss after this one acted on it. When that fails nothing is decided here ([`uncommitted`]).
+    let jpath = ws.join(COMMIT_JOURNAL);
+    if fs.fsync_file(&jpath).and_then(|()| fs.fsync_dir(&local(ws))).is_err() {
+        return Ok(());
     }
-    // Any file matching neither: kept for `RatifyJournal`.
+    // The one rule ([`decide`]): a recorded intent is kept (a rollback even when every target is "after", red-team #1297 P1-2); with
+    // none, all "after" goes forward with the decision recorded first (round 3, P1-A), so a retry never reverses it.
+    match decide(ws, &j) {
+        Decision::Forward => {
+            finish_forward(fs, ws, settle, &j);
+        }
+        Decision::Rollback => {
+            let o = chosen(ws, &j.id, recovered(&j.id, &j.keys));
+            match rollback(fs, ws, settle, &j, true, Some(&o)) {
+                Rolled::Done => {
+                    settle.finish(fs, ws, o, before_files(&j));
+                    if !final_for(ws, settle, &j.id) {
+                        settle.raise(fs, Phase::RollbackUnsynced, &j.marked());
+                    }
+                }
+                // Restored, the decision stored, the removal not durable: `rollback_unsynced` finishes it, with this outcome (one per
+                // journal, §20.17.3 item 3), only once it is durable.
+                Rolled::Unsynced => {}
+                Rolled::RestoreFailed(_) => {}
+                // Nothing restored and the journal still visible: the retry (this daemon's, or the remedy's) settles it.
+                Rolled::IntentFailed(_) => settle.raise(fs, Phase::RollbackUnsynced, &j),
+            }
+        }
+        // Any file matching neither: kept for `RatifyJournal`.
+        Decision::Operator => {}
+    }
     Ok(())
 }
 
@@ -825,12 +1682,16 @@ pub struct Shown {
     pub digest: String,
     journal_blake3: String,
     ids: Vec<Identity>,
+    /// A binding with no journal: only keeping the files is offered.
+    pub bound_only: bool,
+    /// Decided forward (a `forward` journal or binding): never restored; only keeping the files is offered.
+    pub forward: bool,
 }
 
 /// The kept journal as `delphi doctor` lists it, or `None` when there is none. `Err` when it cannot be read or parsed: it is kept, and
 /// only a person can move it aside.
 pub fn inspect(ws: &Path) -> Result<Option<Shown>, String> {
-    let Some((j, jb3)) = Journal::read(ws)? else { return Ok(None) };
+    let Some((j, jb3)) = Journal::read(ws)? else { return Ok(inspect_bound(ws)) };
     let names: Vec<String> = j.files.iter().map(|e| e.path.clone()).collect();
     let ids = identities(ws, &names);
     let targets: Vec<(String, State)> = j
@@ -846,22 +1707,81 @@ pub fn inspect(ws: &Path) -> Result<Option<Shown>, String> {
         h.update(p.as_bytes());
         h.update(s.name().as_bytes());
     }
-    Ok(Some(Shown { keys: j.keys, targets, digest: h.finalize().to_hex().to_string(), journal_blake3: jb3, ids }))
+    let forward = j.intent.as_deref() == Some(FORWARD) || Bound::of(ws, &j.id).is_some_and(|b| b.state == FORWARD);
+    Ok(Some(Shown { keys: j.keys, targets, digest: h.finalize().to_hex().to_string(), journal_blake3: jb3, ids, bound_only: false, forward }))
 }
 
-/// Should `delphi doctor --fix` leave this journal to a running daemon (red-team #1297 P1-3)? Only a journal without the rollback intent
-/// whose targets are each "after" is decided differently by the two: start-up recovery calls it applied, while a daemon holding it as an
-/// unsettled phase rolls it back (its undo could not record the intent). With a daemon running, the daemon decides. Every other journal
-/// is decided the same way by both.
+/// A decided binding with no journal whose targets are not its side (#1298 round 4 item 1): shown as a journal is, bound to its record and
+/// its targets' identities. Only keeping the files as they are is offered: there is no record of the bytes to restore.
+fn inspect_bound(ws: &Path) -> Option<Shown> {
+    let b = operator_bound(ws)?;
+    let names: Vec<String> = b.files.iter().map(|(p, _, _)| p.clone()).collect();
+    let ids = identities(ws, &names);
+    let targets = b.states(ws);
+    let rb3 = b3(&serde_json::to_vec(&b).unwrap_or_default());
+    let mut h = blake3::Hasher::new();
+    h.update(rb3.as_bytes());
+    for (i, (p, st)) in ids.iter().zip(&targets) {
+        h.update(serde_json::to_string(i).unwrap_or_default().as_bytes());
+        h.update(p.as_bytes());
+        h.update(st.name().as_bytes());
+    }
+    Some(Shown { keys: b.keys, targets, digest: h.finalize().to_hex().to_string(), journal_blake3: rb3, ids, bound_only: true, forward: b.state == FORWARD })
+}
+
+/// Keep the files as they are for an operator-only binding with no journal: verified under the writer locks against what was shown, the
+/// final `kept` receipt stored, the binding closed (#1298 round 4 item 3).
+fn keep_bound(fs: &dyn Fs, ws: &Path, settle: &Settle, now: &Shown) -> Result<Resolved, String> {
+    let b = operator_bound(ws).ok_or("the change is settled already")?;
+    if fs.fsync_dir(&local(ws)).is_err() {
+        return Ok(Resolved::NotDurable);
+    }
+    let names: Vec<String> = b.files.iter().map(|(p, _, _)| p.clone()).collect();
+    if identities(ws, &names) != now.ids {
+        return Ok(Resolved::Changed(inspect(ws)?.unwrap_or_else(|| now.clone())));
+    }
+    settle.finish(fs, ws, resolved(&b.journal_id, "kept", &b.keys), Vec::new());
+    if final_for(ws, settle, &b.journal_id) {
+        Ok(Resolved::Kept)
+    } else {
+        Ok(Resolved::KeptFinishing)
+    }
+}
+
+/// Should `delphi doctor --fix` leave this journal to a running daemon (§20.17.2 item 2)? Only a journal without an intent whose targets
+/// are each "after": the one a daemon may hold as an unsettled phase this process cannot see. Every other journal is settled by the table
+/// of §20.17.1 whoever settles it. The caller holds the writer locks, and decides with the same read.
 pub fn defer_to_daemon(ws: &Path) -> bool {
     match Journal::read(ws) {
-        Ok(Some((j, _))) => !j.rolling_back() && all_after(ws, &j),
+        Ok(Some((j, _))) => j.intent.is_none() && all_after(ws, &j),
         _ => false,
     }
 }
 
 /// The doctor problem, when there is one: a commit journal or a keep record on disk, or a journal that cannot be read.
 pub fn doctor_problem(ws: &Path) -> Option<(String, String)> {
+    if let Some((id, dropped)) = outcome_conflicts(ws).into_iter().next() {
+        return Some((OUTCOMES.into(), format!("two outcomes for one app change ({id}): the first stands and `{dropped}` was dropped; `delphi doctor --fix` clears this")));
+    }
+    if let Err(e) = Store::load(ws) {
+        return Some((OUTCOMES.into(), format!("the record of settled app changes cannot be read ({e}); app changes are not reported until it is moved aside by hand")));
+    }
+    match Bound::load(ws) {
+        Err(e) => return Some((BINDINGS.into(), format!("the record binding app changes to their requests cannot be read ({e}); app writes are refused until it is moved aside by hand"))),
+        Ok(all) => {
+            if let Some(b) = all.iter().find(|b| !b.foreign.is_empty()) {
+                return Some((BINDINGS.into(), format!("an app change to {} ({}) was not applied, and {} changed meanwhile by another writer; check them, then `delphi doctor --fix` clears this", keys_text(&b.keys), b.journal_id, b.foreign.join(", "))));
+            }
+        }
+    }
+    if let Some(b) = operator_bound(ws) {
+        return Some((BINDINGS.into(), format!("an app change to {} was decided {} but its files are not its \"{}\" ({}); app writes are refused until `delphi doctor --fix` keeps the files as they are", keys_text(&b.keys), b.state, if b.state == FORWARD { "after" } else { "before" }, b.states(ws).iter().map(|(p, st)| format!("{p}: {}", st.name())).collect::<Vec<_>>().join(", "))));
+    }
+    if !present(&ws.join(COMMIT_JOURNAL)) {
+        if let Some(r) = decided_receipts(ws).into_iter().find(|r| !verified(ws, &r.files)) {
+            return Some((OUTCOMES.into(), format!("an app change to {} ({}) was settled, but its files changed before that was recorded; `delphi doctor --fix` records it as settled with the files as they are", keys_text(&r.keys), r.journal_id)));
+        }
+    }
     if present(&ws.join(KEEP_RECORD)) && !present(&ws.join(COMMIT_JOURNAL)) {
         return Some((KEEP_RECORD.into(), "an app change to config.toml was kept as it is by `delphi doctor --fix`; Delphi is finishing it, and app writes are refused until it has".into()));
     }
@@ -912,23 +1832,52 @@ pub fn resolve(fs: &dyn Fs, ws: &Path, settle: &Settle, digest: &str, choice: Ch
     if now.digest != digest {
         return Ok(Resolved::Changed(now));
     }
-    // Keeping is for files that match neither side (§20.5). A journal whose files are each "before" or "after" is recovery's to settle:
-    // keeping it would bless a half-written change.
-    if choice == Choice::Keep && !now.targets.iter().any(|(_, s)| *s == State::Other) {
-        return Err("every file is its \"before\" or its \"after\": recovery settles this journal, not a choice; nothing was changed".into());
+    if now.bound_only {
+        return match choice {
+            Choice::Restore => Err("there is no record of the bytes to restore; keep the files as they are, or leave it; nothing was changed".into()),
+            Choice::Keep => keep_bound(fs, ws, settle, &now),
+        };
     }
     let (j, _) = Journal::read(ws)?.ok_or("the commit journal went away")?;
+    // A choice supersedes only a decision that is not final (#1298 round 4 item 3): a final receipt stands.
+    if final_for(ws, settle, &j.id) {
+        return Err("this change is settled already; Delphi is removing its journal; nothing was changed".into());
+    }
+    // A journal whose `forward` decision is durable is never restored, and never reported applied unless its files are each "after"
+    // (#1298 round 2 item 4): one whose files are not is the operator's, who can only keep the files as they are and discard it.
+    let forward = now.forward;
+    if forward && choice == Choice::Restore {
+        return Err("this change was decided forward: it is never restored; keep the files as they are and discard the journal, or leave it; nothing was changed".into());
+    }
+    // Keeping is for files that match neither side (§20.5), or a forward journal that does not match "after". A journal whose files are
+    // each "before" or "after" otherwise is recovery's to settle: keeping it would bless a half-written change.
+    let forward_mismatch = forward && !now.targets.iter().all(|(_, s)| *s == State::After);
+    if choice == Choice::Keep && !forward_mismatch && !now.targets.iter().any(|(_, s)| *s == State::Other) {
+        return Err("every file is its \"before\" or its \"after\": recovery settles this journal, not a choice; nothing was changed".into());
+    }
     // A keep record whose binding no longer held is the earlier choice: it is withdrawn, durably, before this one acts.
     let keep = ws.join(KEEP_RECORD);
     if present(&keep) {
         fs.unlink(&keep).and_then(|()| fs.fsync_dir(&local(ws))).map_err(|e| format!("withdrawing the earlier choice ({}): {e}; nothing else was changed", keep.display()))?;
     }
     match choice {
-        Choice::Restore => Ok(match rollback(fs, ws, settle, &j, true) {
-            Rolled::Done => Resolved::Restored,
-            Rolled::Unsynced => Resolved::RestoredUnsynced,
-            Rolled::RestoreFailed(e) | Rolled::IntentFailed(e) => Resolved::RestoreFailed(e),
-        }),
+        Choice::Restore => {
+            // The operator's restore is this journal's outcome: `not_applied`, decided before the cleanup and final after it.
+            let o = chosen(ws, &j.id, resolved(&j.id, "not_applied", &j.keys));
+            Ok(match rollback(fs, ws, settle, &j, true, Some(&o)) {
+                Rolled::Done => {
+                    settle.finish(fs, ws, o, before_files(&j));
+                    if final_for(ws, settle, &j.id) {
+                        Resolved::Restored
+                    } else {
+                        settle.raise(fs, Phase::RollbackUnsynced, &j.marked());
+                        Resolved::RestoredUnsynced
+                    }
+                }
+                Rolled::Unsynced => Resolved::RestoredUnsynced,
+                Rolled::RestoreFailed(e) | Rolled::IntentFailed(e) => Resolved::RestoreFailed(e),
+            })
+        }
         Choice::Keep => {
             clear_tmps(fs, ws)?;
             let rec = KeepRecord { version: 1, id: j.id.clone(), journal_blake3: now.journal_blake3.clone(), keys: now.keys.clone(), targets: now.ids.clone() };
@@ -942,7 +1891,11 @@ pub fn resolve(fs: &dyn Fs, ws: &Path, settle: &Settle, digest: &str, choice: Ch
                 }
                 return Ok(Resolved::NotDurable);
             }
-            // 2. The journal's removal. From here a failure leaves the keep record, which the daemon finishes.
+            // 2. The decision (#1298 round 3 item 1), then the journal's removal. From here a failure leaves the keep record, which the
+            // daemon finishes.
+            if settle.decide_receipt(fs, ws, &resolved(&j.id, "kept", &now.keys), Vec::new()).is_err() {
+                return Ok(Resolved::KeptFinishing);
+            }
             if fs.unlink(&ws.join(COMMIT_JOURNAL)).and_then(|()| fs.fsync_dir(&local(ws))).is_err() {
                 return Ok(Resolved::KeptFinishing);
             }
@@ -954,7 +1907,17 @@ pub fn resolve(fs: &dyn Fs, ws: &Path, settle: &Settle, digest: &str, choice: Ch
                 settle.raise(fs, Phase::KeepCurrentFinalUnlink, &Journal { version: 1, id: j.id.clone(), keys: now.keys, files: Vec::new(), intent: None });
                 return Ok(Resolved::KeptFinishing);
             }
-            settle.emit(ws, resolved(&j.id, "kept", &now.keys));
+            // The kept files verified under the writer locks before the result (#1298 round 4 item 3): as they were shown.
+            let names: Vec<String> = now.ids.iter().map(|i| i.path.clone()).collect();
+            if identities(ws, &names) != now.ids {
+                settle.raise(fs, Phase::KeepCurrentFinalUnlink, &Journal { version: 1, id: j.id.clone(), keys: now.keys, files: Vec::new(), intent: None });
+                return Ok(Resolved::KeptFinishing);
+            }
+            settle.finish(fs, ws, resolved(&j.id, "kept", &now.keys), Vec::new());
+            if !final_for(ws, settle, &j.id) {
+                settle.raise(fs, Phase::KeepCurrentFinalUnlink, &Journal { version: 1, id: j.id.clone(), keys: j.keys.clone(), files: Vec::new(), intent: None });
+                return Ok(Resolved::KeptFinishing);
+            }
             Ok(Resolved::Kept)
         }
     }

@@ -273,6 +273,37 @@ pub fn for_workspace(ws_dir: &Path, launcher: &[(String, String)]) -> Vec<(Strin
     build(&plan(&trusted_blocks(ws_dir)), launcher)
 }
 
+/// How long the launcher waits for the writer's registry locks before it selects the environment as if a commit were pending: well
+/// inside the launcher's 15 s ready wait (`spawn::START_TIMEOUT`).
+pub const SELECT_WAIT: std::time::Duration = std::time::Duration::from_secs(3);
+
+/// The environment for a daemon of `ws_dir` and its migration record, selected from a committed snapshot only (`specs/138b` §20.17.5,
+/// #1298 round 2 item 3): under the registry locks every app commit holds, and only while no app change is pending
+/// ([`crate::registry_lock::commit_pending`]). Otherwise, or when the locks are not free within [`SELECT_WAIT`], the environment is built
+/// from no trusted blocks (the base names and Delphi's settings, no credential the configuration names) and no migration is recorded:
+/// the daemon's start gate then settles the change or refuses to start, and a restart once it is settled carries the credentials. `bool`:
+/// the committed selection was made.
+pub fn for_workspace_committed(ws_dir: &Path, launcher: &[(String, String)]) -> (Vec<(String, String)>, bool) {
+    if !ws_dir.join("local").is_dir() {
+        let env = for_workspace(ws_dir, launcher);
+        record_migration(ws_dir, launcher);
+        return (env, true);
+    }
+    let held = crate::registry_lock::lock_registries_within(ws_dir, SELECT_WAIT);
+    let why = match &held {
+        Err(e) => Some(format!("the writer's locks were not free ({e})")),
+        Ok(_) => crate::registry_lock::commit_pending(ws_dir),
+    };
+    if let Some(why) = why {
+        crate::elog::warn("daemon", "env_uncommitted", &format!("an app change is not settled, so the daemon starts without the credentials its configuration names: {why}"), serde_json::json!({"phase": "launch"}));
+        return (build(&plan(&toml::Value::Table(Default::default())), launcher), false);
+    }
+    let env = for_workspace(ws_dir, launcher);
+    record_migration(ws_dir, launcher);
+    drop(held);
+    (env, true)
+}
+
 /// The names in `launcher` that the daemon before `specs/137` used ([`USED_BEFORE`]) and that nothing now names: they no longer reach
 /// the daemon.
 pub fn dropped(blocks: &toml::Value, launcher: &[(String, String)]) -> Vec<String> {

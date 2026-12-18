@@ -107,7 +107,7 @@ pub fn remedies(r: &Report) -> Vec<Remedy> {
             add(Remedy::ClaudeLogin);
         } else if f.check == "7 model-access" && (m.contains("probe") || m.contains("last probe")) {
             add(Remedy::Probe);
-        } else if f.check == "3 taint-audit" && (f.location == delphi_core::registry_lock::COMMIT_JOURNAL || f.location == delphi_core::registry_lock::KEEP_RECORD) {
+        } else if f.check == "3 taint-audit" && (f.location == delphi_core::registry_lock::COMMIT_JOURNAL || f.location == delphi_core::registry_lock::KEEP_RECORD || f.location == delphi_engine::ratify_commit::OUTCOMES || f.location == delphi_engine::ratify_commit::BINDINGS) {
             add(Remedy::RatifyJournal);
         } else if f.check == "3 taint-audit" && f.location == "config.toml" && m.contains("differ from the ratified version") {
             add(Remedy::RatifyConfig);
@@ -215,22 +215,34 @@ fn apply_asking(ui: &mut dyn Ui, env: &dyn setup::Env, flags: &[&str], home: &Pa
 /// The `RatifyJournal` remedy (`specs/138b` §20.5): each target's state shown, one choice asked, then settled under the writer locks
 /// against exactly what was shown. Asked again, with the new states, when they changed in between; never restores on "keep".
 pub(crate) fn ratify_journal(ui: &mut dyn Ui, fs: &dyn delphi_core::durable::Fs, home: &Path, ws_dir: &Path) {
-    ratify_journal_with(ui, fs, home, ws_dir, crate::relink::daemon_running(home, ws_dir));
+    ratify_journal_with(ui, fs, home, ws_dir, &|| crate::relink::daemon_running(home, ws_dir));
 }
 
-/// [`ratify_journal`], told whether the workspace's daemon is running (`daemon_live`).
-fn ratify_journal_with(ui: &mut dyn Ui, fs: &dyn delphi_core::durable::Fs, home: &Path, ws_dir: &Path, daemon_live: bool) {
+/// [`ratify_journal`], with how it asks whether the workspace's daemon is running (`daemon_live`): asked under the writer locks.
+fn ratify_journal_with(ui: &mut dyn Ui, fs: &dyn delphi_core::durable::Fs, home: &Path, ws_dir: &Path, daemon_live: &dyn Fn() -> bool) {
     use delphi_engine::ratify_commit::{self as rc, Choice, Resolved};
     let settle = rc::Settle::default();
-    // Red-team #1297 P1-3: a journal the running daemon may be settling as an unsettled phase, which this process cannot see, is left to
-    // it, so the two never decide one journal oppositely.
-    if daemon_live && rc::defer_to_daemon(ws_dir) {
-        return ui.say("  the running daemon is settling this app change; nothing was changed here. Run `delphi doctor` again in a few seconds (or stop the daemon, then run `delphi doctor --fix`).");
-    }
-    // First what recovery settles alone, as a start does: leftover temporary files, a keep already chosen, a journal whose files are each
-    // "before" or "after". Only a journal whose files match neither side is left for the operator's choice.
-    match rc::with_writer_locks(home, ws_dir, || rc::recover_at_start(fs, ws_dir, &settle)) {
-        Ok(Ok(())) => {}
+    // One decision under the writer locks (§20.17.2 item 2, red-team #1297 round 3 P1-D): whether to leave the journal to a running
+    // daemon, and otherwise what recovery settles alone, as a start does (leftover temporary files, a keep already chosen, a journal the
+    // table of §20.17.1 settles). Only a journal recovery keeps is left for the operator's choice. A two outcomes conflict is reported and
+    // cleared.
+    let first = rc::with_writer_locks(home, ws_dir, || {
+        if rc::defer_to_daemon(ws_dir) && daemon_live() {
+            return Ok((true, Vec::new()));
+        }
+        let conflicts = rc::outcome_conflicts(ws_dir);
+        // The store's problems it reported (a conflict, targets another writer changed, a decided receipt whose files changed) are
+        // cleared; each clears only what it names.
+        rc::clear_conflicts(fs, ws_dir, &settle)?;
+        rc::recover_at_start(fs, ws_dir, &settle).map(|()| (false, conflicts))
+    });
+    match first {
+        Ok(Ok((true, _))) => return ui.say("  the running daemon is settling this app change; nothing was changed here. Run `delphi doctor` again in a few seconds."),
+        Ok(Ok((false, conflicts))) => {
+            for (id, dropped) in conflicts {
+                ui.say(&format!("  two outcomes were offered for one app change ({id}); the first stands, and `{dropped}` was dropped. Cleared."));
+            }
+        }
         Ok(Err(e)) | Err(e) => return ui.say(&format!("  nothing was changed: {e}")),
     }
     if settle.phase().is_some() {
@@ -252,7 +264,18 @@ fn ratify_journal_with(ui: &mut dyn Ui, fs: &dyn delphi_core::durable::Fs, home:
         for (path, state) in &shown.targets {
             ui.say(&format!("    {path}: {}", state.name()));
         }
-        let choice = if ui.yes_no("Keep the current files and discard the journal? (No restores \"before\" from the journal.)", true) { Choice::Keep } else { Choice::Restore };
+        // A change decided forward is never restored, and one with no journal left has no bytes to restore (#1298 round 2 item 4, round 4
+        // item 1): only keeping the files as they are is offered, and "no" changes nothing.
+        let choice = if shown.forward || shown.bound_only {
+            if !ui.yes_no("Keep the current files as they are and discard the interrupted change? (No leaves it as it is.)", true) {
+                return ui.say("  nothing was changed; app writes stay refused until it is settled.");
+            }
+            Choice::Keep
+        } else if ui.yes_no("Keep the current files and discard the journal? (No restores \"before\" from the journal.)", true) {
+            Choice::Keep
+        } else {
+            Choice::Restore
+        };
         let done = match rc::with_writer_locks(home, ws_dir, || rc::resolve(fs, ws_dir, &settle, &shown.digest, choice)) {
             Ok(Ok(r)) => r,
             Ok(Err(e)) | Err(e) => return ui.say(&format!("  nothing was changed: {e}")),
@@ -934,7 +957,7 @@ mod tests {
         let cfg = |ws: &Path| std::fs::read_to_string(ws.join("config.toml")).unwrap();
         let (_t, home, ws) = kept_journal(old, new, new);
         let mut ui = Answers::default();
-        ratify_journal_with(&mut ui, &delphi_core::durable::Real, &home, &ws, true);
+        ratify_journal_with(&mut ui, &delphi_core::durable::Real, &home, &ws, &|| true);
         assert!(ui.said.iter().any(|l| l.contains("running daemon is settling")), "{:?}", ui.said);
         assert!(journal(&ws).exists() && cfg(&ws) == new, "nothing was changed");
         // With the rollback intent recorded, the daemon and the remedy both roll back: the remedy does not defer.
@@ -942,11 +965,34 @@ mod tests {
         j["intent"] = "rollback".into();
         std::fs::write(journal(&ws), serde_json::to_vec(&j).unwrap()).unwrap();
         let mut ui = Answers::default();
-        ratify_journal_with(&mut ui, &delphi_core::durable::Real, &home, &ws, true);
+        ratify_journal_with(&mut ui, &delphi_core::durable::Real, &home, &ws, &|| true);
         assert!(!journal(&ws).exists() && cfg(&ws) == old, "{:?}", ui.said);
         // No daemon: recovery settles it, as a start does.
         let (_t, home, ws) = kept_journal(old, new, new);
-        ratify_journal_with(&mut Answers::default(), &delphi_core::durable::Real, &home, &ws, false);
+        ratify_journal_with(&mut Answers::default(), &delphi_core::durable::Real, &home, &ws, &|| false);
         assert!(!journal(&ws).exists() && cfg(&ws) == new);
+    }
+
+    /// Red-team #1297 round 3 P1-D (§20.17.2 item 2): whether to leave the journal to a running daemon is decided under the writer locks, in
+    /// the one acquisition that then recovers: paused at that decision, the remedy holds the locks, so a daemon cannot settle the journal
+    /// between the remedy's look and its action. Each answer is the one the files then show.
+    #[test]
+    fn spec_138b_ac_45_rt_r3_p1_d_the_deferral_is_decided_under_the_writer_locks() {
+        let (old, new) = ("[update]\nrequire_signed = false\n", "[update]\nrequire_signed = true\n");
+        for live in [true, false] {
+            let (_t, home, ws) = kept_journal(old, new, new);
+            let asked = std::cell::Cell::new(false);
+            let paused = || {
+                asked.set(true);
+                // The pause: a daemon trying to settle now waits for the remedy's locks.
+                assert!(delphi_core::registry_lock::lock_registries_within(&ws, std::time::Duration::ZERO).is_err(), "the deferral is decided under the locks");
+                assert!(ws.join(delphi_core::registry_lock::COMMIT_JOURNAL).exists(), "nothing settled it before the decision");
+                live
+            };
+            let mut ui = Answers::default();
+            ratify_journal_with(&mut ui, &delphi_core::durable::Real, &home, &ws, &paused);
+            assert!(asked.get());
+            assert_eq!(ws.join(delphi_core::registry_lock::COMMIT_JOURNAL).exists(), live, "{live}: {:?}", ui.said);
+        }
     }
 }

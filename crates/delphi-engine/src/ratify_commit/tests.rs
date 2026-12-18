@@ -1,7 +1,7 @@
 //! AC-45 (`specs/138b` §20.5): the one writer's commit, rollback, indeterminate state, settlement, start-up recovery and `RatifyJournal`,
 //! through the recording shim.
 
-use super::shim::{fail, fail_once, kill_at, Fault, Shim};
+use super::shim::{fail, fail_after, fail_once, kill_at, Fault, Shim};
 use super::*;
 use delphi_core::durable::Real;
 use delphi_core::lock::{access_blocks, hash, LockFile};
@@ -48,7 +48,7 @@ fn keys() -> Vec<String> {
 
 fn run(fx: &Fx, shim: &Shim, settle: &Settle) -> Result<(), Failed> {
     let c = changes(&fx.ws);
-    commit(shim, &fx.ws, settle, &keys(), &c)
+    commit(shim, &fx.ws, settle, &keys(), &c, None)
 }
 
 fn no_journal(ws: &Path) -> bool {
@@ -162,17 +162,25 @@ fn spec_138b_ac_45_a_kill_at_each_fault_point_then_a_restart_leaves_before_or_af
     }
 }
 
-/// `fsyncdir local` at the commit point: the journal's publication is the first (0), `ratified.lock`'s write the second (1).
-const COMMIT_FSYNC: usize = 2;
+/// The fsync of `local/` that makes the journal's removal durable (the commit point, AC-45), named by the trace: the first one after the
+/// journal's unlink, never by a count a protocol change shifts (red-team #1297 round 3 P2-2). `times`: how often it fails.
+fn commit_fsync(times: usize) -> Fault {
+    fail_after("unlink local/ratify.commit.json", "fsyncdir", "local", times)
+}
+
+/// The record's publication again after a failed commit point (§20.5 3.2), failing at `op`: named by the trace as well.
+fn republish_fails(op: &'static str) -> Fault {
+    fail_after("unlink local/ratify.commit.json", op, if op == "create" { "local/ratify.commit.json.tmp" } else { "local/ratify.commit.json" }, usize::MAX)
+}
 
 fn fsync_local(nth: usize, times: usize) -> Fault {
-    Fault { op: "fsyncdir", path: "local".into(), nth, times, kill: false }
+    Fault { op: "fsyncdir", path: "local".into(), nth, times, kill: false, after: None }
 }
 
 #[test]
 fn spec_138b_ac_45_the_commit_fsync_fails_once_and_the_retry_replies_applied() {
     let fx = fixture();
-    let (shim, settle) = (Shim::with(&fx.ws, &[fsync_local(COMMIT_FSYNC, 1)]), Settle::default());
+    let (shim, settle) = (Shim::with(&fx.ws, &[commit_fsync(1)]), Settle::default());
     run(&fx, &shim, &settle).unwrap();
     assert_eq!(snap(&fx.ws), after(&fx.ws));
     assert!(no_journal(&fx.ws) && busy(&fx.ws, &settle).is_none());
@@ -184,7 +192,7 @@ fn spec_138b_ac_45_the_commit_fsync_fails_once_and_the_retry_replies_applied() {
 fn spec_138b_ac_45_the_commit_fsync_keeps_failing_and_the_record_is_published_again_before_any_restore() {
     let fx = fixture();
     let before = snap(&fx.ws);
-    let (shim, settle) = (Shim::with(&fx.ws, &[fsync_local(COMMIT_FSYNC, COMMIT_FSYNC_TRIES)]), Settle::default());
+    let (shim, settle) = (Shim::with(&fx.ws, &[commit_fsync(COMMIT_FSYNC_TRIES)]), Settle::default());
     let out = run(&fx, &shim, &settle);
     assert!(matches!(out, Err(Failed::CommitFailed(_))), "{out:?}");
     assert_eq!(snap(&fx.ws), before);
@@ -193,18 +201,20 @@ fn spec_138b_ac_45_the_commit_fsync_keeps_failing_and_the_record_is_published_ag
     let last_eio = log.iter().rposition(|l| l == "fsyncdir local EIO").unwrap();
     let again: Vec<&str> = log[last_eio + 1..last_eio + 5].iter().map(String::as_str).collect();
     assert_eq!(again, ["create local/ratify.commit.json.tmp", "fsync local/ratify.commit.json.tmp", "rename local/ratify.commit.json.tmp local/ratify.commit.json", "fsyncdir local"], "{log:#?}");
-    assert_eq!(log[last_eio + 5..].to_vec(), [rollback_ops(), vec!["note reply refused".into()]].concat());
+    // The republished record already carries the rollback intent: marking it only re-fsyncs it before the first restore (#1298 round 2
+    // item 1).
+    let remark = vec!["fsync local/ratify.commit.json".to_string(), "fsyncdir local".into()];
+    assert_eq!(log[last_eio + 5..].to_vec(), [remark, rollback_ops(), vec!["note reply refused".into()]].concat());
 }
 
 /// The commit point's fsync always fails, and the record's publication fails too at `op`.
 fn indeterminate(fx: &Fx, op: &'static str) -> (Shim, Settle) {
-    let mut faults = vec![fsync_local(COMMIT_FSYNC, usize::MAX)];
+    let mut faults = vec![commit_fsync(usize::MAX)];
     if op != "fsyncdir" {
-        // The first create and rename of the journal are its publication; the second are the record's.
-        faults.push(Fault { nth: 1, ..fail(op, if op == "create" { "local/ratify.commit.json.tmp" } else { "local/ratify.commit.json" }) });
+        faults.push(republish_fails(op));
     }
     let (shim, settle) = (Shim::with(&fx.ws, &faults), Settle::default());
-    assert_eq!(run(fx, &shim, &settle), Err(Failed::Indeterminate));
+    assert!(matches!(run(fx, &shim, &settle), Err(Failed::Indeterminate(_))));
     let log = shim.log();
     assert!(pos(&log, "note fence commit_unsynced") < pos(&log, "note reply indeterminate"), "the fence is raised before the reply");
     assert!(busy(&fx.ws, &settle).is_some_and(|w| w.contains("commit_unsynced")), "the next app write is refused ratify_busy");
@@ -263,9 +273,8 @@ fn spec_138b_ac_45_a_republication_left_visible_rolls_back_to_not_applied_never_
 fn spec_138b_ac_45_the_rollback_fsync_fails_the_refusal_stands_and_writes_are_fenced_until_it_returns() {
     let fx = fixture();
     let before = snap(&fx.ws);
-    // config.toml's write fails once; the rollback's last fsync of `local/` (the fourth: the journal's, the rollback intent's, a
-    // restore's, the last) fails until healed.
-    let (shim, settle) = (Shim::with(&fx.ws, &[fail_once("create", "~tmp"), fsync_local(3, usize::MAX)]), Settle::default());
+    // config.toml's write fails once; the rollback's last fsync of `local/`, the one after its unlink of the journal, fails until healed.
+    let (shim, settle) = (Shim::with(&fx.ws, &[fail_once("create", "~tmp"), commit_fsync(usize::MAX)]), Settle::default());
     let out = run(&fx, &shim, &settle);
     assert!(matches!(out, Err(Failed::Before(_))), "the original refusal: {out:?}");
     assert_eq!(snap(&fx.ws), before, "every file is already before");
@@ -281,22 +290,40 @@ fn spec_138b_ac_45_the_rollback_fsync_fails_the_refusal_stands_and_writes_are_fe
 }
 
 /// Each of the unlink-fsync cases again, with a power loss in place of the healed shim: the restart finds before or after, the notice
-/// names which, and no reply is contradicted.
+/// names which, and no reply is contradicted. Each fault is named by the trace (red-team #1297 round 3 P2-2), and each case asserts its
+/// exact reply, the phase held when the power is lost, and that the fault landed where it is named.
 #[test]
 fn spec_138b_ac_45_a_power_loss_after_each_unsynced_case_never_contradicts_the_reply() {
-    type Case = (&'static str, Vec<Fault>);
-    let cases: Vec<Case> = vec![
-        ("commit fsync fails once", vec![fsync_local(COMMIT_FSYNC, 1)]),
-        ("republished and rolled back", vec![fsync_local(COMMIT_FSYNC, COMMIT_FSYNC_TRIES)]),
-        ("republication fails", vec![fsync_local(COMMIT_FSYNC, usize::MAX), Fault { nth: 1, ..fail("create", "local/ratify.commit.json.tmp") }]),
-        ("republication left visible", vec![fsync_local(COMMIT_FSYNC, usize::MAX)]),
-        ("rollback fsync fails", vec![fail_once("create", "~tmp"), fsync_local(2, usize::MAX)]),
+    struct Case {
+        name: &'static str,
+        faults: Vec<Fault>,
+        notes: &'static [&'static str],
+        phase: Option<Phase>,
+    }
+    let cases = [
+        Case { name: "commit fsync fails once", faults: vec![commit_fsync(1)], notes: &["note reply applied"], phase: None },
+        Case { name: "republished and rolled back", faults: vec![commit_fsync(COMMIT_FSYNC_TRIES)], notes: &["note reply refused"], phase: None },
+        Case { name: "republication fails", faults: vec![commit_fsync(usize::MAX), republish_fails("create")], notes: &["note fence commit_unsynced", "note reply indeterminate"], phase: Some(Phase::CommitUnsynced) },
+        Case { name: "republication left visible", faults: vec![commit_fsync(usize::MAX)], notes: &["note fence commit_unsynced", "note reply indeterminate"], phase: Some(Phase::CommitUnsynced) },
+        Case { name: "rollback fsync fails", faults: vec![fail_once("create", "~tmp"), commit_fsync(usize::MAX)], notes: &["note fence rollback_unsynced", "note reply refused"], phase: Some(Phase::RollbackUnsynced) },
     ];
-    for (name, faults) in cases {
+    for c in cases {
+        let name = c.name;
         let fx = fixture();
         let (before, after) = (snap(&fx.ws), after(&fx.ws));
-        let (shim, settle) = (Shim::with(&fx.ws, &faults), Settle::default());
+        let (shim, settle) = (Shim::with(&fx.ws, &c.faults), Settle::default());
         let out = run(&fx, &shim, &settle);
+        let log = shim.log();
+        let unlink = pos(&log, "unlink local/ratify.commit.json");
+        assert!(log[unlink + 1].starts_with("fsyncdir local"), "{name}: the fault is the fsync right after the journal's unlink: {log:#?}");
+        assert_eq!(log[unlink + 1], "fsyncdir local EIO", "{name}: {log:#?}");
+        assert_eq!(log.iter().filter(|l| l.starts_with("note ")).map(String::as_str).collect::<Vec<_>>(), c.notes, "{name}: {log:#?}");
+        assert_eq!(settle.phase(), c.phase, "{name}");
+        match (&out, c.notes.last().copied()) {
+            (Ok(()), Some("note reply applied")) | (Err(Failed::Indeterminate(_)), Some("note reply indeterminate")) => {}
+            (Err(Failed::Before(_) | Failed::CommitFailed(_)), Some("note reply refused")) => {}
+            (o, n) => panic!("{name}: replied {o:?}, traced {n:?}"),
+        }
         shim.power_loss();
         let fresh = Settle::default();
         recover_at_start(&Real, &fx.ws, &fresh).unwrap();
@@ -304,7 +331,7 @@ fn spec_138b_ac_45_a_power_loss_after_each_unsynced_case_never_contradicts_the_r
         assert!(now == before || now == after, "{name}: a mix");
         match &out {
             Ok(()) => assert_eq!(now, after, "{name}: applied means after"),
-            Err(Failed::Indeterminate) => {}
+            Err(Failed::Indeterminate(_)) => {}
             Err(_) => assert_eq!(now, before, "{name}: a refusal means before"),
         }
         let o = fresh.take_outcomes();
@@ -458,8 +485,9 @@ fn spec_138b_ac_45_ratify_journal_keep_and_restore_are_bound_to_what_was_shown()
     assert_eq!(snap(&fx.ws), snapshot);
 }
 
+/// No target was written: no rename onto one (the receipt store's and the binding record's own writes in `local/` are not restores).
 fn no_restore(log: &[String]) -> bool {
-    !log.iter().any(|l| l.starts_with("create ~tmp") || l.starts_with("create local/~tmp") || l.starts_with("create local/ratified/~tmp"))
+    !log.iter().any(|l| l.starts_with("rename ") && ["local/ratified.lock", "local/ratified/config.access.toml", " config.toml"].iter().any(|t| l.ends_with(t)))
 }
 
 #[test]
@@ -468,15 +496,16 @@ fn spec_138b_ac_45_keep_with_the_fsync_after_the_journal_unlink_failing_is_finis
     let cli = kept(&fx);
     let confirmed = snap(&fx.ws);
     let shown = inspect(&fx.ws).unwrap().unwrap();
-    // The keep record's publication fsyncs `local/` (0); the fsync after the journal's unlink is the second (1).
-    let shim = Shim::with(&fx.ws, &[fsync_local(1, usize::MAX)]);
+    // The fsync after the journal's unlink, named by the trace (red-team #1297 round 3 P2-2).
+    let shim = Shim::with(&fx.ws, &[fail_after("unlink local/ratify.commit.json", "fsyncdir", "local", usize::MAX)]);
     let settle = Settle::default();
     assert_eq!(resolve(&shim, &fx.ws, &settle, &shown.digest, Choice::Keep).unwrap(), Resolved::KeptFinishing);
     assert!(busy(&fx.ws, &settle).is_some(), "an app write is refused ratify_busy");
     shim.heal();
     shim.clear_log();
     settle_once(&shim, &fx.ws, &settle);
-    assert_eq!(shim.log(), ["fsyncdir local", "unlink local/ratify.keep.json", "fsyncdir local"]);
+    // The `decided` receipt stored before the unlink becomes `final` only after the durable cleanup (#1298 round 3 item 1).
+    assert_eq!(shim.log(), ["fsyncdir local", "unlink local/ratify.keep.json", "fsyncdir local", "create local/~tmp", "fsync local/~tmp", "rename local/~tmp local/ratify.outcomes.json", "fsyncdir local"]);
     assert_eq!(settle.take_outcomes().iter().map(|o| o.outcome).collect::<Vec<_>>(), ["kept"]);
     settle_once(&shim, &fx.ws, &settle);
     assert!(settle.take_outcomes().is_empty(), "exactly one");
@@ -491,7 +520,7 @@ fn spec_138b_ac_45_keep_then_a_power_loss_is_settled_at_start_when_the_binding_h
         let fx = fixture();
         kept(&fx);
         let shown = inspect(&fx.ws).unwrap().unwrap();
-        let shim = Shim::with(&fx.ws, &[fsync_local(1, usize::MAX)]);
+        let shim = Shim::with(&fx.ws, &[fail_after("unlink local/ratify.commit.json", "fsyncdir", "local", usize::MAX)]);
         assert_eq!(resolve(&shim, &fx.ws, &Settle::default(), &shown.digest, Choice::Keep).unwrap(), Resolved::KeptFinishing);
         if change {
             std::fs::write(fx.ws.join(TARGETS[1]), "a later writer").unwrap();
@@ -548,7 +577,7 @@ fn spec_138b_ac_45_keep_with_the_final_fsync_failing_is_keep_current_final_unlin
     kept(&fx);
     let confirmed = snap(&fx.ws);
     let shown = inspect(&fx.ws).unwrap().unwrap();
-    let shim = Shim::with(&fx.ws, &[fsync_local(2, usize::MAX)]);
+    let shim = Shim::with(&fx.ws, &[fail_after("unlink local/ratify.keep.json", "fsyncdir", "local", usize::MAX)]);
     let settle = Settle::default();
     assert_eq!(resolve(&shim, &fx.ws, &settle, &shown.digest, Choice::Keep).unwrap(), Resolved::KeptFinishing);
     assert!(!present(&fx.ws.join(COMMIT_JOURNAL)) && !present(&fx.ws.join(KEEP_RECORD)));
@@ -571,7 +600,7 @@ fn spec_138b_ac_45_keep_with_the_final_fsync_failing_is_keep_current_final_unlin
     kept(&fx);
     let confirmed = snap(&fx.ws);
     let shown = inspect(&fx.ws).unwrap().unwrap();
-    let shim = Shim::with(&fx.ws, &[fsync_local(2, usize::MAX)]);
+    let shim = Shim::with(&fx.ws, &[fail_after("unlink local/ratify.keep.json", "fsyncdir", "local", usize::MAX)]);
     assert_eq!(resolve(&shim, &fx.ws, &Settle::default(), &shown.digest, Choice::Keep).unwrap(), Resolved::KeptFinishing);
     shim.power_loss();
     assert!(present(&fx.ws.join(KEEP_RECORD)) && !present(&fx.ws.join(COMMIT_JOURNAL)));
@@ -609,7 +638,7 @@ fn spec_138b_ac_45_rt_p1_2_a_failed_rollback_never_restarts_as_applied() {
     let faults = [fail_once("unlink", "local/ratify.commit.json"), Fault { nth: 1, ..fail_once("create", "local/~tmp") }];
     let (shim, settle) = (Shim::with(&fx.ws, &faults), Settle::default());
     let out = run(&fx, &shim, &settle);
-    assert!(matches!(out, Err(Failed::RollbackFailed(_)) | Err(Failed::Indeterminate)), "{out:?}");
+    assert!(matches!(out, Err(Failed::RollbackFailed(_)) | Err(Failed::Indeterminate(_))), "{out:?}");
     assert_eq!(snap(&fx.ws), after(&fx.ws), "every target is still after: the restore failed at the first file");
     let fresh = Settle::default();
     recover_at_start(&Real, &fx.ws, &fresh).unwrap();
@@ -808,4 +837,401 @@ mod audit {
         }
         assert!(hits.is_empty(), "{hits:#?}");
     }
+}
+
+// ---- red-team #1297 round 3, erratum 138b-A9-E4 (§20.17) and #1298 rounds 2 to 4: the bound apply ----
+
+fn bind_to() -> BindTo {
+    BindTo { request: "r-1".into(), mission: "m-1".into(), record: serde_json::json!({"name": "app", "request": "r-1", "method": "app.ratify_apply", "ids": {}, "state": "running"}) }
+}
+
+fn run_bound(fx: &Fx, shim: &Shim, settle: &Settle) -> Result<(), Failed> {
+    let c = changes(&fx.ws);
+    commit(shim, &fx.ws, settle, &keys(), &c, Some(&bind_to()))
+}
+
+fn binding(ws: &Path) -> Bound {
+    let all = Bound::load(ws).unwrap();
+    assert_eq!(all.len(), 1, "{all:?}");
+    all.into_iter().next().unwrap()
+}
+
+/// A bound apply whose commit point's fsync (the first fsync of `local/` after the journal's unlink, AC-45) keeps failing: the reply is
+/// indeterminate, its fence is raised, its binding has durably decided `forward`, and every target is "after".
+fn bound_indeterminate(fx: &Fx) -> (Shim, Settle) {
+    let (shim, settle) = (Shim::with(&fx.ws, &[commit_fsync(usize::MAX)]), Settle::default());
+    let out = run_bound(fx, &shim, &settle);
+    assert!(matches!(out, Err(Failed::Indeterminate(_))), "{out:?}");
+    assert_eq!(settle.phase(), Some(Phase::CommitUnsynced));
+    assert_eq!(binding(&fx.ws).state, FORWARD);
+    assert_eq!(snap(&fx.ws), after(&fx.ws));
+    (shim, settle)
+}
+
+/// AC-45 at its exact fault position, for a bound apply (#1298 round 2 item 6, round 4 item 1: E4 overrides §20.5 here): the binding then
+/// the journal record `forward` before the unlink; the fsync after the unlink fails; the reply is indeterminate, never a refusal, and
+/// nothing is rolled back. Healed, the retry finishes forward once; after a power loss instead, start-up recovery finishes forward too.
+#[test]
+fn spec_138b_ac_45_rt_r3_a_bound_commit_point_fsync_failure_retries_forward_only() {
+    let fx = fixture();
+    let (shim, settle) = bound_indeterminate(&fx);
+    let log = shim.log();
+    let unlink = pos(&log, "unlink local/ratify.commit.json");
+    assert_eq!(log[unlink + 1], "fsyncdir local EIO", "{log:#?}");
+    let forward = log.iter().rposition(|l| l == "rename local/ratify.commit.json.tmp local/ratify.commit.json").unwrap();
+    let bound = log.iter().rposition(|l| l == "rename local/~tmp local/ratify.bindings.json").unwrap();
+    assert!(bound < forward && forward < unlink, "the binding, then the journal, record forward before the unlink: {log:#?}");
+    assert!(no_restore(&log[unlink..]), "nothing is rolled back: {log:#?}");
+    assert_eq!(log.iter().filter(|l| l.starts_with("note ")).map(String::as_str).collect::<Vec<_>>(), ["note fence commit_unsynced", "note reply indeterminate"]);
+    assert!(busy(&fx.ws, &settle).is_some());
+    // Still failing: nothing settles, nothing is restored.
+    settle_once(&shim, &fx.ws, &settle);
+    assert!(settle.take_outcomes().is_empty() && busy(&fx.ws, &settle).is_some());
+    shim.heal();
+    settle_once(&shim, &fx.ws, &settle);
+    assert_eq!(settle.take_outcomes().iter().map(|o| (o.event, o.outcome)).collect::<Vec<_>>(), [("ratify.resolved", "applied")]);
+    assert_eq!(snap(&fx.ws), after(&fx.ws));
+    assert!(busy(&fx.ws, &settle).is_none() && no_journal(&fx.ws));
+    assert!(receipt(&fx.ws, &binding(&fx.ws).journal_id).is_some_and(|r| r.is_final()));
+    settle_once(&shim, &fx.ws, &settle);
+    assert!(settle.take_outcomes().is_empty(), "exactly one");
+
+    // A power loss instead of the heal: the journal is back with its forward intent, and the start finishes it forward.
+    let fx = fixture();
+    let (shim, _) = bound_indeterminate(&fx);
+    shim.power_loss();
+    assert!(present(&fx.ws.join(COMMIT_JOURNAL)), "the unlink was never durable");
+    let (fresh, settle) = (Shim::new(&fx.ws), Settle::default());
+    recover_at_start(&fresh, &fx.ws, &settle).unwrap();
+    assert!(no_restore(&fresh.log()), "{:#?}", fresh.log());
+    assert_eq!(settle.take_outcomes().iter().map(|o| o.outcome).collect::<Vec<_>>(), ["applied"]);
+    assert_eq!(snap(&fx.ws), after(&fx.ws));
+    assert!(no_journal(&fx.ws) && busy(&fx.ws, &settle).is_none());
+}
+
+/// AC-55 (#1298 round 4 item 2): a durably committed change whose files are then reverted by another writer is the operator's, never
+/// `not_applied` inferred from the bytes.
+#[test]
+fn spec_138b_ac_55_a_durable_forward_then_reverted_files_is_operator_only() {
+    let fx = fixture();
+    let before = snap(&fx.ws);
+    let (shim, settle) = bound_indeterminate(&fx);
+    for (rel, b) in TARGETS.iter().zip(&before) {
+        std::fs::write(fx.ws.join(rel), b.as_ref().unwrap()).unwrap();
+    }
+    shim.heal();
+    settle_once(&shim, &fx.ws, &settle);
+    assert!(settle.take_outcomes().is_empty(), "no outcome is inferred from the bytes");
+    let fresh = Settle::default();
+    recover_at_start(&Real, &fx.ws, &fresh).unwrap();
+    assert!(fresh.take_outcomes().is_empty());
+    assert!(matches!(snapshot(&fx.ws, &fresh), Snapshot::Operator(_)), "{:?}", snapshot(&fx.ws, &fresh));
+    assert!(busy(&fx.ws, &fresh).is_some(), "the next writer is not admitted");
+    let (at, problem) = doctor_problem(&fx.ws).unwrap();
+    assert!(at == BINDINGS && problem.contains("decided forward"), "{problem}");
+    assert_eq!(snap(&fx.ws), before, "nothing was written");
+}
+
+/// AC-55 (#1298 round 4 item 2): a crash before the journal is published leaves an `open` binding; an edit that happens to produce the
+/// "after" bytes does not make it applied: it is `not_applied`, the edit is reported as another writer's, and the start is not blocked.
+#[test]
+fn spec_138b_ac_55_a_crash_before_publish_then_an_after_edit_is_not_applied_and_reported() {
+    let fx = fixture();
+    let shim = Shim::with(&fx.ws, &[kill_at("create", "local/ratify.commit.json.tmp")]);
+    let out = run_bound(&fx, &shim, &Settle::default());
+    assert!(out.is_err(), "{out:?}");
+    assert_eq!(binding(&fx.ws).state, OPEN);
+    assert!(!present(&fx.ws.join(COMMIT_JOURNAL)));
+    let want = after(&fx.ws);
+    for (rel, b) in TARGETS.iter().zip(&want) {
+        std::fs::write(fx.ws.join(rel), b.as_ref().unwrap()).unwrap();
+    }
+    let settle = Settle::default();
+    recover_at_start(&Real, &fx.ws, &settle).unwrap();
+    assert_eq!(settle.take_outcomes().iter().map(|o| (o.event, o.outcome)).collect::<Vec<_>>(), [("ratify.resolved", "not_applied")]);
+    assert_eq!(snap(&fx.ws), want, "nothing restored");
+    let (at, problem) = doctor_problem(&fx.ws).unwrap();
+    assert!(at == BINDINGS && problem.contains("another writer"), "{problem}");
+    assert_eq!(snapshot(&fx.ws, &settle), Snapshot::Committed, "the doctor problem does not block the start");
+    assert!(busy(&fx.ws, &settle).is_none());
+}
+
+/// #1298 round 3 item 1 and round 4 item 3: a decision whose finalization fails with no journal left (the receipt store's fsync) blocks
+/// both an activation and the next writer until its cleanup is durable.
+#[test]
+fn spec_138b_ac_55_a_failed_finalization_with_no_journal_blocks_activation_and_writes() {
+    let fx = fixture();
+    let (shim, settle) = bound_indeterminate(&fx);
+    shim.heal();
+    let shim = Shim::with(&fx.ws, &[fail_after("rename local/~tmp local/ratify.outcomes.json", "fsyncdir", "local", usize::MAX)]);
+    settle_once(&shim, &fx.ws, &settle);
+    assert!(settle.take_outcomes().is_empty(), "{:#?}", shim.log());
+    assert!(!matches!(snapshot(&fx.ws, &settle), Snapshot::Committed), "no activation");
+    assert!(busy(&fx.ws, &settle).is_some(), "no write");
+    assert!(registry_lock::commit_pending(&fx.ws).is_some(), "another process's writer is refused too");
+    let fresh = Settle::default();
+    assert!(!matches!(snapshot(&fx.ws, &fresh), Snapshot::Committed), "nor after a restart");
+    shim.heal();
+    settle_once(&shim, &fx.ws, &settle);
+    assert_eq!(settle.take_outcomes().iter().map(|o| o.outcome).collect::<Vec<_>>(), ["applied"]);
+    assert_eq!(snapshot(&fx.ws, &settle), Snapshot::Committed);
+    assert!(busy(&fx.ws, &settle).is_none());
+}
+
+/// #1298 round 4 item 4: the `RatifyJournal` keep with the journal present and its cleanup's fsync faulted is never final: its receipt
+/// stays `decided` and the fence stays until the cleanup is durable; then it is final once.
+#[test]
+fn spec_138b_ac_54_the_remedys_keep_with_its_cleanup_fsync_faulted_is_not_final() {
+    let fx = fixture();
+    kept(&fx);
+    let shown = inspect(&fx.ws).unwrap().unwrap();
+    let id = Journal::read(&fx.ws).unwrap().unwrap().0.id;
+    let shim = Shim::with(&fx.ws, &[fail_after("unlink local/ratify.keep.json", "fsyncdir", "local", usize::MAX)]);
+    let settle = Settle::default();
+    assert_eq!(resolve(&shim, &fx.ws, &settle, &shown.digest, Choice::Keep).unwrap(), Resolved::KeptFinishing);
+    assert!(receipt(&fx.ws, &id).is_some_and(|r| !r.is_final()), "decided, not final");
+    assert!(settle.take_outcomes().is_empty());
+    assert!(busy(&fx.ws, &settle).is_some() && !matches!(snapshot(&fx.ws, &settle), Snapshot::Committed));
+    shim.heal();
+    settle_once(&shim, &fx.ws, &settle);
+    assert_eq!(settle.take_outcomes().iter().map(|o| o.outcome).collect::<Vec<_>>(), ["kept"]);
+    assert!(receipt(&fx.ws, &id).is_some_and(|r| r.is_final()));
+    assert!(busy(&fx.ws, &settle).is_none());
+}
+
+/// #1298 round 4 item 5: a target the change leaves as it is (before and after one digest) is neutral only while it still matches; changed
+/// by another writer meanwhile, it is "other", and the change is the operator's.
+#[test]
+fn spec_138b_ac_55_a_neutral_target_that_changed_is_other() {
+    let fx = fixture();
+    // The lock and the ratified copy change; config.toml is left as it is: a neutral target.
+    let c: Vec<(&str, Option<Vec<u8>>)> = changes(&fx.ws).into_iter().map(|(r, b)| if r == "config.toml" { (r, std::fs::read(fx.ws.join(r)).ok()) } else { (r, b) }).collect();
+    let (shim, settle) = (Shim::with(&fx.ws, &[commit_fsync(usize::MAX)]), Settle::default());
+    assert!(matches!(commit(&shim, &fx.ws, &settle, &keys(), &c, Some(&bind_to())), Err(Failed::Indeterminate(_))));
+    let b = binding(&fx.ws);
+    assert!(b.files.iter().any(|(p, x, y)| p == "config.toml" && x == y), "the neutral target is bound: {b:?}");
+    std::fs::write(fx.ws.join("config.toml"), "# another writer\n").unwrap();
+    shim.heal();
+    settle_once(&shim, &fx.ws, &settle);
+    assert!(settle.take_outcomes().is_empty(), "never applied over another writer's change");
+    assert!(matches!(snapshot(&fx.ws, &settle), Snapshot::Operator(_)), "{:?}", snapshot(&fx.ws, &settle));
+}
+
+/// Red-team #1297 round 3 P2-1 (§20.17.3): one terminal outcome per journal. A start-up rollback whose last fsync fails emits nothing; the
+/// next start finishes it with the same outcome, once; a third start emits nothing.
+#[test]
+fn spec_138b_ac_55_one_terminal_outcome_per_journal_across_restarts() {
+    let fx = fixture();
+    let before = snap(&fx.ws);
+    // A journal left visible with every target "after" and the rollback intent.
+    let (shim, _) = indeterminate(&fx, "fsyncdir");
+    shim.heal();
+    let first = Shim::with(&fx.ws, &[commit_fsync(usize::MAX)]);
+    let s1 = Settle::default();
+    recover_at_start(&first, &fx.ws, &s1).unwrap();
+    assert!(s1.take_outcomes().is_empty(), "an unsynced start-up rollback emits nothing: {:#?}", first.log());
+    let s2 = Settle::default();
+    recover_at_start(&Real, &fx.ws, &s2).unwrap();
+    let o = s2.take_outcomes();
+    assert_eq!(o.len(), 1, "{o:?}");
+    assert_eq!(o[0].outcome, "not_applied");
+    assert_eq!(stored_outcomes(&fx.ws).len(), 1, "one in the outbox");
+    let s3 = Settle::default();
+    recover_at_start(&Real, &fx.ws, &s3).unwrap();
+    assert!(s3.take_outcomes().is_empty(), "exactly one");
+    assert_eq!(stored_outcomes(&fx.ws).len(), 1);
+    assert_eq!(snap(&fx.ws), before);
+}
+
+/// Red-team #1297 round 3 P1-C (§20.17.1 item 3): a decision marked visible but not confirmed durable is fsynced again, journal then
+/// `local/`, before the first restore, by a process that did not mark it; then a power loss keeps what was done.
+#[test]
+fn spec_138b_ac_52_a_visible_unconfirmed_mark_is_fsynced_before_the_first_restore() {
+    let fx = fixture();
+    let before = snap(&fx.ws);
+    let (shim, _) = indeterminate(&fx, "fsyncdir");
+    shim.heal();
+    // The restart: a fresh process, which did not mark it.
+    let fresh = Shim::new(&fx.ws);
+    recover_at_start(&fresh, &fx.ws, &Settle::default()).unwrap();
+    let log = fresh.log();
+    let first_restore = log.iter().position(|l| l.starts_with("rename ") && !l.contains("ratify.")).unwrap();
+    let (f, d) = (pos(&log, "fsync local/ratify.commit.json"), pos(&log, "fsyncdir local"));
+    assert!(f < d && d < first_restore, "{log:#?}");
+    fresh.power_loss();
+    assert_eq!(snap(&fx.ws), before);
+    assert!(no_journal(&fx.ws));
+}
+
+/// §20.17.3 item 1: a journal's id is 128 random bits, 32 hex digits, never derived from the change.
+#[test]
+fn spec_138b_ac_55_the_journal_id_is_random() {
+    let ids: Vec<String> = (0..2)
+        .map(|_| {
+            let fx = fixture();
+            let (shim, _) = bound_indeterminate(&fx);
+            drop(shim);
+            binding(&fx.ws).journal_id
+        })
+        .collect();
+    for id in &ids {
+        assert!(id.len() == 32 && id.bytes().all(|b| b.is_ascii_hexdigit()), "{id}");
+    }
+    assert_ne!(ids[0], ids[1], "the same change twice has two ids");
+}
+
+/// #1298 round 3 item 3 and round 4 item 3: an `other` target blocks every automatic action, whatever the intent: a journal marked
+/// `rollback` restores nothing when one of its targets is another writer's.
+#[test]
+fn spec_138b_ac_53_other_blocks_a_rollback_intent_too() {
+    let fx = fixture();
+    let (shim, settle) = indeterminate(&fx, "fsyncdir");
+    assert_eq!(Journal::read(&fx.ws).unwrap().unwrap().0.intent.as_deref(), Some(ROLLBACK));
+    std::fs::write(fx.ws.join("config.toml"), "# another writer\n").unwrap();
+    let now = snap(&fx.ws);
+    shim.heal();
+    shim.clear_log();
+    settle_once(&shim, &fx.ws, &settle);
+    assert!(no_restore(&shim.log()), "{:#?}", shim.log());
+    assert!(settle.take_outcomes().is_empty());
+    assert_eq!(snap(&fx.ws), now);
+    assert!(matches!(snapshot(&fx.ws, &settle), Snapshot::Operator(_)));
+}
+
+/// The home a start gate locks under, for a fixture's workspace (`<home>/workspaces/w`).
+fn home(fx: &Fx) -> PathBuf {
+    fx.ws.parent().unwrap().parent().unwrap().to_path_buf()
+}
+
+/// Red-team #1297 round 3 P1-A (§20.17.5 item 3, #1298 round 2 item 3): a start whose recovery cannot finish a durably forward change (its
+/// journal's unlink fails at start) builds nothing: no snapshot, so no policy and no setting read only at start; the forward decision
+/// survives the failed cleanup, so nothing is rolled back; once the cleanup succeeds, the start is built from the committed "after".
+#[test]
+fn spec_138b_ac_57_rt_r3_p1_a_a_start_whose_recovery_cannot_settle_builds_nothing() {
+    let fx = fixture();
+    let (shim, _) = bound_indeterminate(&fx);
+    shim.power_loss();
+    assert!(present(&fx.ws.join(COMMIT_JOURNAL)));
+    let start = Shim::with(&fx.ws, &[fail("unlink", "local/ratify.commit.json")]);
+    let settle = Settle::default();
+    let began = std::time::Instant::now();
+    let out = crate::boot::start_gate_within(&home(&fx), &fx.ws, &settle, &start, std::time::Duration::from_millis(300));
+    let err = out.err().expect("no snapshot while the change is unsettled");
+    assert!(err.contains("doctor --fix"), "{err}");
+    assert!(began.elapsed() < std::time::Duration::from_secs(3), "one deadline bounds it");
+    assert!(no_restore(&start.log()), "the forward decision is kept: {:#?}", start.log());
+    assert_eq!(Journal::read(&fx.ws).unwrap().unwrap().0.intent.as_deref(), Some(FORWARD));
+    assert_eq!(snap(&fx.ws), after(&fx.ws));
+    // The next start, the cleanup now working: built from the committed "after", once.
+    start.heal();
+    let snapshot = crate::boot::start_gate_within(&home(&fx), &fx.ws, &settle, &start, std::time::Duration::from_millis(300)).unwrap();
+    assert!(snapshot.text.contains("env:K2"), "{}", snapshot.text);
+    assert_eq!(settle.take_outcomes().iter().map(|o| o.outcome).collect::<Vec<_>>(), ["applied"]);
+    assert!(no_restore(&start.log()));
+}
+
+/// AC-57 (OD-A9-13 a, §20.17.5 item 3): a start whose recovery leaves a change only the operator can settle (a target another writer
+/// changed) refuses at once, before any policy is built, and names `delphi doctor --fix`; nothing is written.
+#[test]
+fn spec_138b_ac_57_a_start_refuses_at_once_while_the_operator_must_settle() {
+    let fx = fixture();
+    let (shim, _) = indeterminate(&fx, "fsyncdir");
+    shim.heal();
+    std::fs::write(fx.ws.join("config.toml"), "# another writer\n").unwrap();
+    let now = snap(&fx.ws);
+    let start = Shim::new(&fx.ws);
+    let began = std::time::Instant::now();
+    let err = crate::boot::start_gate_within(&home(&fx), &fx.ws, &Settle::default(), &start, std::time::Duration::from_secs(5)).err().expect("refused");
+    assert!(began.elapsed() < std::time::Duration::from_secs(2), "at once, not at the deadline");
+    assert!(err.contains("doctor --fix"), "{err}");
+    assert!(no_restore(&start.log()), "{:#?}", start.log());
+    assert_eq!(snap(&fx.ws), now);
+}
+
+/// #1298 round 2 item 3: the start gate's one deadline bounds its lock waits too: the writer locks held by another writer end the start
+/// with its reason, within the limit, rather than at the launcher's timeout.
+#[test]
+fn spec_138b_ac_57_the_start_gate_lock_wait_is_inside_its_one_deadline() {
+    let fx = fixture();
+    let held = registry_lock::lock_registries(&fx.ws).unwrap();
+    let limit = std::time::Duration::from_millis(300);
+    let began = std::time::Instant::now();
+    let err = std::thread::scope(|s| s.spawn(|| crate::boot::start_gate_within(&home(&fx), &fx.ws, &Settle::default(), &Real, limit).err()).join().unwrap()).expect("refused");
+    assert!(began.elapsed() < limit + std::time::Duration::from_secs(1), "{:?}", began.elapsed());
+    assert!(err.contains("writer locks"), "{err}");
+    drop(held);
+    assert!(crate::boot::start_gate_within(&home(&fx), &fx.ws, &Settle::default(), &Real, limit).is_ok());
+}
+
+/// §20.17.5 item 2: every reload of a running daemon goes through the committed-snapshot gate. The unchecked load is called from
+/// `boot.rs`'s gate alone; a new caller anywhere else fails this fence.
+#[test]
+fn spec_138b_ac_57_the_unchecked_reload_has_one_caller() {
+    let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    let mut stack = vec![src];
+    let mut hits = Vec::new();
+    while let Some(d) = stack.pop() {
+        for e in std::fs::read_dir(&d).unwrap().flatten() {
+            let p = e.path();
+            if p.is_dir() {
+                stack.push(p);
+            } else if p.extension().is_some_and(|x| x == "rs") {
+                let text = std::fs::read_to_string(&p).unwrap();
+                for (n, line) in text.lines().enumerate() {
+                    if line.contains("reload_unchecked(") && !line.trim_start().starts_with("//") && !line.contains("contains(\"reload_unchecked(\")") {
+                        hits.push(format!("{}:{}", p.file_name().unwrap().to_string_lossy(), n + 1));
+                    }
+                }
+            }
+        }
+    }
+    assert!(hits.iter().all(|h| h.starts_with("boot.rs:")), "{hits:?}");
+    assert_eq!(hits.len(), 3, "the definition and the two calls inside the committed-snapshot gate: {hits:?}");
+}
+
+/// AC-55 "never served", as a source fence (#1298 round 3: both files): the outbox and the binding record are read by this module alone,
+/// and by the daemon's event delivery, so no `app.*` method or bridge frame names them. A partial check: it does not prove that no generic file read can reach `local/`.
+#[test]
+fn spec_138b_ac_55_the_outbox_and_the_bindings_are_read_by_this_module_alone() {
+    let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    let mut stack = vec![src];
+    let mut hits = Vec::new();
+    while let Some(d) = stack.pop() {
+        for e in std::fs::read_dir(&d).unwrap().flatten() {
+            let p = e.path();
+            if p.is_dir() {
+                stack.push(p);
+            } else if p.extension().is_some_and(|x| x == "rs") && !p.ends_with("ratify_commit.rs") && !p.ends_with("ratify_commit/tests.rs") {
+                let text = std::fs::read_to_string(&p).unwrap();
+                for (n, line) in text.lines().enumerate() {
+                    let code = line.trim_start();
+                    // The daemon's own delivery (`Service::emit_ratify_outcomes`) reads the outbox to append its events: the one reader allowed.
+                    let delivery = p.ends_with("service.rs") && code.contains("rc::stored_outcomes(&ws)");
+                    if !delivery && !code.starts_with("//") && ["::OUTCOMES", "::BINDINGS", "ratify.outcomes", "ratify.bindings", "Bound::load", "stored_outcomes("].iter().any(|w| code.contains(w)) {
+                        hits.push(format!("{}:{}", p.display(), n + 1));
+                    }
+                }
+            }
+        }
+    }
+    assert!(hits.is_empty(), "{hits:?}");
+}
+
+/// Review of round 3 (fail closed): a bound apply killed after its first data write leaves an `open` binding and a journal with no intent;
+/// that journal then unreadable, no recovery settles the binding from the store (it would say `not_applied` over "after" bytes), nothing is
+/// emitted, and the start stays the operator's.
+#[test]
+fn spec_138b_ac_55_an_unreadable_journal_settles_no_binding() {
+    let fx = fixture();
+    let shim = Shim::with(&fx.ws, &[kill_at("create", "local/ratified/~tmp")]);
+    assert!(run_bound(&fx, &shim, &Settle::default()).is_err());
+    assert_eq!(binding(&fx.ws).state, OPEN);
+    assert!(present(&fx.ws.join(COMMIT_JOURNAL)));
+    std::fs::write(fx.ws.join(COMMIT_JOURNAL), "{not json").unwrap();
+    let settle = Settle::default();
+    let _ = recover_at_start(&Real, &fx.ws, &settle);
+    settle_once(&Real, &fx.ws, &settle);
+    assert!(settle.take_outcomes().is_empty() && stored_outcomes(&fx.ws).is_empty(), "nothing emitted");
+    assert_eq!(binding(&fx.ws).state, OPEN, "the binding is left open");
+    assert!(!matches!(snapshot(&fx.ws, &settle), Snapshot::Committed));
 }

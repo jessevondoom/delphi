@@ -124,8 +124,34 @@ pub fn commit_pending(ws_dir: &Path) -> Option<String> {
             _ => return Some(format!("{what} ({}); Delphi settles it on its own, or run `delphi doctor --fix`, then try again", p.display())),
         }
     }
+    // `specs/138b` §20.17.5 (#1298 round 4 item 2): one set of durable blockers for every activation and every writer. A binding record
+    // whose decision is not closed, or a `decided` receipt (a decision whose cleanup is not known durable), blocks as a journal does. A
+    // record that cannot be read blocks (fail closed).
+    let blocked = |name: &str, list: &str, field: &str, open: &[&str]| -> Option<String> {
+        let p = ws_dir.join(name);
+        let bytes = match std::fs::read(&p) {
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return None,
+            Err(e) => return Some(format!("{} cannot be read ({e})", p.display())),
+            Ok(b) => b,
+        };
+        let v: serde_json::Value = match serde_json::from_slice(&bytes) {
+            Ok(v) => v,
+            Err(e) => return Some(format!("{} cannot be parsed ({e})", p.display())),
+        };
+        let rows = if list.is_empty() { v.as_array() } else { v[list].as_array() };
+        rows.into_iter().flatten().any(|r| r[field].as_str().is_some_and(|s| open.contains(&s))).then(|| format!("an app change to config.toml is being settled ({})", p.display()))
+    };
+    if let Some(why) = blocked(BINDINGS, "", "state", &["open", "forward", "rollback"]).or_else(|| blocked(OUTCOMES, "receipts", "state", &["decided"])) {
+        return Some(format!("{why}; Delphi settles it on its own, or run `delphi doctor --fix`, then try again"));
+    }
     None
 }
+
+/// The app's one writer's binding record (`specs/138b` §20.17.4, #1298 round 4): each journal's request and durable decision.
+pub const BINDINGS: &str = "local/ratify.bindings.json";
+
+/// The app's one writer's settlement store: the outbox, the receipts and the conflicts (§20.17.3).
+pub const OUTCOMES: &str = "local/ratify.outcomes.json";
 
 /// Replace `config.toml` by atomic rename, keeping its mode; refused when it is a symbolic link, and while the app's commit journal is
 /// pending ([`commit_pending`]). The caller holds the locks.
