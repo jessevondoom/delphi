@@ -391,29 +391,40 @@ Everything in 13.4 waits for the operator's explicit go on OD-4 (spec 089 §10);
 
 **Status: draft.** Not in force until the operator approves it; it needs a cross-family red-team read first.
 
+**Revision 2 (2026-12-18)** answers red-team read t_0006: a role-independent count of allowed mutations replaces `builder_mutations`, the read set is defined, an ungated native call revokes the exemption, writes confined to the seat's worktree keep the answer, and the ACs use the real gate path.
+
 **Authority.** The operator, 2026-12-18, verbatim: "in general, if delphi security is more rigid than the CLI tooling we're running in it risks losing the operator entirely and defeating the point of the system since the tools they work in can simply work around us. there's no point in lowering our capabilities if the security is theater only" / "and only ask if the tool would have been blocked i do not want additional operator hassle" / "relax the tooling rules to ask each time rather than block" / "apply all the findings so far".
 
 **Why.** The checkout guard of §18 discards a seat's answer when `git status` of a registered project changes during its run (`crates/delphi-engine/src/harness_run.rs:1823-1856`). A toolless seat already keeps its answer (§18 rule 1), and paths under `.claude/worktrees/` and paths Delphi wrote are ignored. But a seat with read tools loses its answer whenever another session edits the checkout. With several sessions working at once, that throws away good answers. Discarding an answer also undoes nothing: a write has already happened by then. The real protection is the watchdog of `specs/135` §14.7 item 4, which stops tool calls that never passed the gate.
 
 **Change.** From this amendment, §18's rules read:
-1. Every seat whose gate allowed no write and no command during the run keeps its answer: toolless seats and read-only seats (a Panel's `tools: readonly`, and `ask_family` read tools when that draft amendment of spec 135 is approved). Such a run writes `harness.checkout_changed` with `seat: "no_writes"` and `discarded: false`.
-2. That holds only when the run made no Delphi tool call outside the read set and the gate allowed no mutation (`builder_mutations == 0`).
-3. A seat whose gate allowed a write or a command keeps today's guard: its answer is discarded when the checkout changed.
+1. **A seat that could not change the checkout keeps its answer.** That is any seat whose run meets rule 2: toolless seats, read-only seats (a Panel's `tools: readonly`, a read-only `ask_family` seat), and seats whose only allowed mutations were file writes in their own worktree. When the checkout changed during its run, it writes `harness.checkout_changed` with `discarded: false` and `seat: "toolless"` (as §18) or `seat: "no_writes"`.
+2. **What the run may have done, counted for every seat and carrier.** A new per-run counter, `allowed_mutations`, counts calls that ran after Delphi allowed them and are outside the read set:
+   - a Delphi bridge call whose tool is not in `READ_ONLY_TOOLS`;
+   - a native call the gate allowed (Claude's or Copilot's permission request, the agy hook's decision, an agy Builder's held call) whose tool is not on the carrier's read list (`Read`, `Grep`, `Glob`, `LS`, `NotebookRead`; agy's `view_file`, `read_file`, `list_dir`, `find_by_name`, `grep_search`; Copilot's read tools).
+   A refused call counts nothing. `builder_mutations` keeps its present meaning and serves only the own-worktree check. Rule 1 holds only when every counted call was a file write whose path the gate checked inside the seat's own worktree (outside the project checkout, GOVERNANCE §5.1), and no native call ran without a gate decision: the watchdog (`specs/135` §14.7 rule 4) found none where it runs, and on agy every tool call the run reported has a gate decision (`gate_decisions`).
+3. **A seat whose gate allowed a command keeps today's guard:** its answer is discarded when the checkout changed during its run. A command runs outside Delphi's sandbox (`specs/137` §5.1 item 4), so its writes cannot be told apart from another session's, and an answer about a tree the seat may have changed is not a clean review record. This guard asks nothing and blocks nothing (OD-A1-1).
 4. Unchanged: the seat's own-worktree check (lines 1815-1821) and the watchdog.
 
 The guard does not try to blame paths on the seat. A seat whose gate allowed a command runs that command outside Delphi's sandbox (`specs/137` §5.1 item 4), so its writes cannot be traced to paths.
 
 This amendment should merge before read tools are given to `ask_family` seats.
 
+**Simpler alternative considered.** Run every read-only seat in a read-only copy and drop the guard for it. The draft amendment of spec 135 (PR #1301) does that for `ask_family`, but it does not cover Panel seats or seats with write tools, and the guard watches the registered checkout whatever the seat's directory, so the rules above are still needed.
+
+**OD-A1-1. Commands.** Recommended: rule 3 as written. Alternative: a seat whose gate allowed a command also keeps its answer, and the advisory marks it `seat: "ran_commands"` so a Panel record shows it. That saves a re-run when another session edits during an approved command, at the cost of a record that may describe a tree the seat itself changed.
+
 **Acceptance criteria**
 
 | AC | Criterion | Test |
 | :-- | :-- | :-- |
-| 089-A1-1 | A read-only seat keeps its answer when another session writes the checkout. | `a_readonly_seat_keeps_its_answer_when_another_session_writes_the_checkout` |
-| 089-A1-2 | A read-only seat whose gate allowed a command is still discarded. | `a_readonly_seat_whose_gate_allowed_a_command_is_still_discarded` |
-| 089-A1-3 | A read-only seat that called a writing Delphi tool is still discarded. | `a_readonly_seat_that_called_a_writing_delphi_tool_is_still_discarded` |
-| 089-A1-4 | §18's existing tests still pass (one renamed "…with_writes…"). | `a_seat_with_writes_still_discards_its_answer_on_an_unrelated_checkout_write`, `an_agy_run_that_touches_a_project_checkout_is_discarded` |
+| 089-A1-1 | A toolless seat and a read-only seat each keep their answer when another session writes the checkout during the run, and each writes `harness.checkout_changed` with `discarded: false` (`seat: "toolless"`, `seat: "no_writes"`). | `a_seat_that_could_not_write_keeps_its_answer_and_writes_the_advisory` |
+| 089-A1-2 | A read-only seat whose command was allowed through the real gate path (a scripted carrier's permission request decided by `harness_decide`, no mocked counter) is discarded when the checkout changed, and kept when it did not. | `a_seat_whose_gate_allowed_a_command_is_discarded_only_when_the_checkout_changed` |
+| 089-A1-3 | A seat that ran a writing Delphi tool is discarded when the checkout changed; a writing call the bridge or gate refused counts nothing, and that seat keeps its answer on an unrelated write. | `a_refused_write_counts_nothing_and_an_allowed_one_revokes_the_exemption` |
+| 089-A1-4 | A seat whose only allowed calls were writes the gate placed in its own worktree keeps its answer on an unrelated checkout write. | `worktree_writes_alone_keep_the_answer` |
+| 089-A1-5 | An agy run that reports a tool call with no gate decision does not get the exemption. | `an_undecided_agy_call_revokes_the_exemption` |
+| 089-A1-6 | §18's tests pass. `an_agy_run_that_touches_a_project_checkout_is_discarded` passes with its fixture's tool grant unchanged; no fixture is moved to a wider grant to stay green (GOVERNANCE §1.4). §18's architect characterization test is split: with an allowed command it is still discarded; with no allowed mutation it keeps its answer (rule 1). | `a_seat_whose_gate_allowed_a_command_still_discards_its_answer_on_an_unrelated_checkout_write`, `an_agy_run_that_touches_a_project_checkout_is_discarded` |
 
-**Hours:** 2-3.
+**Hours:** 4-6.
 
-**Not verified.** That `builder_mutations` counts every allowed write and command and nothing else; only the wording at line 1819 was read. `crates/delphi-engine/src/boot.rs:385` cites "089 §19 item 2"; §19 is the erratum of 2026-12-14.
+**Not verified.** That `harness_decide` checks the path of every write it allows inside the seat's worktree on every carrier (rule 2 assumes it; where it does not, such a write counts as a command). What the fixture of `an_agy_run_that_touches_a_project_checkout_is_discarded` allows: if rule 1 now keeps its answer, the builder stops and asks (GOVERNANCE §1.4). Copilot's read-tool names.
