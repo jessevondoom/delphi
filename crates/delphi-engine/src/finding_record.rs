@@ -1,7 +1,7 @@
 //! Findings: what an investigation concluded (`specs/116` §5). (Not `findings.rs`, which groups a red-team review's findings.)
 //!
-//! `record_finding` is the one way a finding is written. The investigator and the scout call it inside the daemon; a host session
-//! acting in one of those roles calls the MCP tool of the same name, which reaches `host.record_finding`. Either way the caller sends
+//! `record_finding` is the one way a finding is written. Every role calls it inside the daemon (`specs/116` §5 as amended); a host
+//! session acting in any role calls the MCP tool of the same name, which reaches `host.record_finding`. Either way the caller sends
 //! words and pointers and the daemon does the rest: it checks that every evidence pointer into a file resolves (one that does not is
 //! refused by name and nothing is written), renders the file, and writes `missions/<id>/findings/<slug>.md` itself. No agent's file
 //! tools can write that folder (`delphi_core::pathguard`), so a file there is always one this module made.
@@ -30,8 +30,9 @@ pub const ZONE: &str = "findings";
 pub const LABEL: &str = "agent finding, not validated";
 /// The label of a finding stored below `internal_generated`: a span that had read untrusted content wrote it, or a host did.
 pub const LABEL_UNTRUSTED: &str = "agent finding, not validated, from untrusted content";
-/// The roles that record findings.
-pub const ROLES: [&str; 2] = ["investigator", "scout"];
+/// The roles that recorded findings before `specs/116` §5 was amended to give every role the tool, and the hosts acting in them: the
+/// only callers whose `supersedes` is honoured (§5 item 4). Every other role records a finding and retires none.
+pub const SUPERSEDING_ROLES: [&str; 2] = ["investigator", "scout"];
 /// What an investigation may conclude.
 pub const STATUSES: [&str; 4] = ["confirmed", "likely", "ruled_out", "open"];
 
@@ -48,7 +49,7 @@ pub const MAX_PER_MISSION: usize = 50;
 pub const HOST_PREVIEW: usize = 800;
 /// Most bytes of a file read to check a pointer's lines.
 const MAX_CHECK_BYTES: usize = 4 * 1024 * 1024;
-const KEYS: [&str; 7] = ["question", "conclusion", "status", "evidence", "ruled_out", "how_verified", "supersedes"];
+const KEYS: [&str; 8] = ["question", "conclusion", "status", "evidence", "ruled_out", "how_verified", "supersedes", "role_note"];
 
 /// Whether a logical path is a finding's: exactly `missions/<id>/findings/<name>.md`. The index files such a path under [`ZONE`];
 /// the path guard refuses every agent write to it.
@@ -114,6 +115,8 @@ pub struct Finding {
     pub how_verified: String,
     /// An earlier finding's id (`<mission>/<slug>`), its path or its pointer.
     pub supersedes: Option<String>,
+    /// One line saying what the finding is for (`specs/116` §5 item 1). It is the writer's words, never evidence.
+    pub role_note: Option<String>,
 }
 
 fn one_line(s: &str) -> String {
@@ -210,7 +213,21 @@ impl Finding {
             Value::Null => None,
             v => Some(text(v, "supersedes", MAX_POINTER, false)?),
         };
-        Ok(Finding { question, conclusion, status, evidence, ruled_out, how_verified, supersedes })
+        let role_note = match &args["role_note"] {
+            Value::Null => None,
+            v => Some(text(v, "role_note", MAX_LINE, false)?),
+        };
+        Ok(Finding { question, conclusion, status, evidence, ruled_out, how_verified, supersedes, role_note })
+    }
+
+    /// `specs/116` §5 item 4: `supersedes` is honoured for the investigator, the scout and hosts acting in them, and refused, with the
+    /// field named and nothing written, for every other role (the read-only architect and red-team among them). The check names no
+    /// target, so a cross-mission target and a path escape are never reached by a role that may not supersede.
+    pub fn check_role(&self, role: &str) -> Result<(), String> {
+        if self.supersedes.is_some() && !SUPERSEDING_ROLES.contains(&role) {
+            return Err(format!("refused: `supersedes` is not available to the {role} role, which records findings and retires none. Leave it out; nothing was recorded"));
+        }
+        Ok(())
     }
 
     /// Check every evidence pointer into a file with `resolve` (the path, and the lines when the pointer names them). The first
@@ -442,6 +459,9 @@ pub fn render(f: &Finding, meta: &Meta, id: &str, supersedes: Option<&str>) -> R
     }
     map.insert(serde_yaml::Value::String("tags".into()), serde_yaml::Value::Sequence(vec![serde_yaml::Value::String("finding".into())]));
     let mut body = format!("# {}\n\nConclusion ({}): {}\n", f.question, f.status.replace('_', " "), f.conclusion);
+    if let Some(n) = &f.role_note {
+        body.push_str(&format!("\nWhat this is for (the writer's note, not evidence): {n}\n"));
+    }
     if !f.evidence.is_empty() {
         body.push_str("\n## Evidence\n\n");
         for e in &f.evidence {
@@ -579,7 +599,7 @@ pub const HOST_KEYS: [&str; 5] = ["session", "tool", "cwd", "role", "model"];
 /// The host tool's input: the finding, and the role the host is acting in.
 pub fn host_input_schema() -> Value {
     let mut s = input_schema();
-    s["properties"]["role"] = json!({"type": "string", "enum": ROLES, "description": "The Delphi role you are acting in."});
+    s["properties"]["role"] = json!({"type": "string", "description": "The Delphi role you are acting in (any role from list_roles). Only `investigator` and `scout` may use `supersedes`."});
     s["properties"]["model"] = json!({"type": "string", "maxLength": 40, "description": "Your model's name, as a label."});
     if let Some(required) = s["required"].as_array_mut() {
         required.push(json!("role"));
@@ -589,7 +609,7 @@ pub fn host_input_schema() -> Value {
 
 /// The host tool's description: the inside tool's words, and what differs for a host.
 pub fn host_description() -> String {
-    format!("{DESCRIPTION} As a host, say which `role` you are acting in (`investigator` or `scout`). Write a file pointer as a path relative to this project's root: it is checked there, and in a folder that is not a registered project a file pointer cannot be checked and is refused. What a host records is host-supplied text: it is stored as untrusted and labelled `{LABEL_UNTRUSTED}`; search_kb shows it with that label, and Delphi's own agents are not handed it. Changes no file in your project.")
+    format!("{DESCRIPTION} As a host, say which `role` you are acting in (any role). `supersedes` is honoured only in `investigator` and `scout`; in any other role it is refused. Write a file pointer as a path relative to this project's root: it is checked there, and in a folder that is not a registered project a file pointer cannot be checked and is refused. What a host records is host-supplied text: it is stored as untrusted and labelled `{LABEL_UNTRUSTED}`; search_kb shows it with that label, and Delphi's own agents are not handed it. Changes no file in your project.")
 }
 
 /// The input schema, shared by the inside tool and the host tool.
@@ -613,13 +633,14 @@ pub fn input_schema() -> Value {
                 "evidence": {"type": "string", "maxLength": MAX_LINE, "description": "One line: the evidence against it."}
             }}},
             "how_verified": {"type": "string", "maxLength": MAX_HOW, "description": "How the conclusion was checked, or that it was not."},
-            "supersedes": {"type": "string", "maxLength": MAX_POINTER, "description": "The id (`<mission>/<slug>`) or path of an earlier finding this one replaces."}
+            "supersedes": {"type": "string", "maxLength": MAX_POINTER, "description": "The id (`<mission>/<slug>`) or path of an earlier finding this one replaces. Investigator and scout only; refused for any other role."},
+            "role_note": {"type": "string", "maxLength": MAX_LINE, "description": "Optional, one line: what this finding is for. It is not evidence."}
         }
     })
 }
 
 /// What the tool is for, in the words both the inside agent and a host read.
-pub const DESCRIPTION: &str = "Record what an investigation concluded, so a later investigation finds it instead of starting again. Investigator and scout only. Give the `question`, the `conclusion`, a `status` (`confirmed`, `likely`, `ruled_out` or `open`), the `evidence` (each a pointer with one line of what it shows: a file as `path#L10-L20`, a commit, a command with the hash of its output, or a source id), the hypotheses you `ruled_out` with the evidence against each, and `how_verified`. End every investigation with it, including when the answer was not found: record that as `open` with what was ruled out. Delphi checks that every file pointer exists and refuses the finding, naming the pointer, when one does not. It writes the file itself, labelled `agent finding, not validated`; you cannot set its author, tier or label, and recording a finding validates nothing. `supersedes` names an earlier finding this one replaces: the earlier one leaves the default search and links to this one.";
+pub const DESCRIPTION: &str = "Record what an investigation concluded, so a later investigation finds it instead of starting again. Every role may call it. Give the `question`, the `conclusion`, a `status` (`confirmed`, `likely`, `ruled_out` or `open`), the `evidence` (each a pointer with one line of what it shows: a file as `path#L10-L20`, a commit, a command with the hash of its output, or a source id), the hypotheses you `ruled_out` with the evidence against each, and `how_verified`. The investigator and the scout end every investigation with it, including when the answer was not found (`open`, with what was ruled out); every other role ends a task with one, saying what it did or concluded with pointers to what it changed or read. Optional `role_note` is one line saying what the finding is for; it is not evidence. Delphi checks that every file pointer exists and refuses the finding, naming the pointer, when one does not. It writes the file itself, labelled `agent finding, not validated`; you cannot set its author, tier or label, and recording a finding validates nothing. `supersedes` names an earlier finding this one replaces: the earlier one leaves the default search and links to this one. Only the investigator and the scout may use it; any other role is refused with `supersedes` named.";
 
 /// Recording writes one file in the mission's own folder, which only the daemon writes: it never asks.
 fn classify(tool: &str, args: &Value) -> Result<Classified, ToolError> {
@@ -631,10 +652,7 @@ fn classify(tool: &str, args: &Value) -> Result<Classified, ToolError> {
 
 /// The inside tool: the role comes from the daemon's tool context, the tier from the span, the path from the mission.
 fn record_finding(ctx: &mut ToolCtx, args: &Value) -> ToolResult {
-    if !ROLES.contains(&ctx.role) {
-        return ToolResult::err("only the investigator and the scout record findings; use `note` to leave something for the operator");
-    }
-    let f = match Finding::parse(args, &[], &|s| s.to_string()) {
+    let f = match Finding::parse(args, &[], &|s| s.to_string()).and_then(|f| f.check_role(ctx.role).map(|()| f)) {
         Ok(f) => f,
         Err(e) => return ToolResult::err(e),
     };
