@@ -14,6 +14,8 @@ tags: [governance, review, approval, families, red-team, council, panel, lint, h
 
 # Spec 153: A spec is approved only on a cross-family review, enforced in code and told to every host
 
+> **Amendment 153-A4 (draft, 2026-12-18, §14):** a family is the served model's lineage, never the CLI's; a second family carried by the same CLI counts.
+
 ## 1. Scope & Objectives
 
 The operator's words, 2026-12-11, said of approving a spec or a spec amendment, verbatim:
@@ -496,6 +498,34 @@ A3-V1 merges after V0, before L1 and before CI1 (item 8). If V0 is unbuilt, the 
 ### 13.7 Simpler Alternative Considered
 
 No rulings at all: host-declared records never count until 153-A2 OD-A7 binds the asking family. Rejected for now, because until OD-A7 every record is host-declared, so §3.2's minimum would be unusable and every approval above 153 would rest on a waiver. If OD-A7 is built first, this amendment shrinks to items 1, 2, 5 and 8 (Panel naming and waiver binding). The Council should weigh that order.
+
+
+## 14. Amendment 153-A4 (draft, 2026-12-18): a family is the served model's lineage, never the CLI's
+
+**Status: draft.** Not in force until the operator approves it; it needs a cross-family red-team read first.
+
+**Authority.** The operator, 2026-12-18, verbatim: "i'd prefer if red team seats could run equally well on agy, copilot, or claude — and formally recognize that if a single CLI has multiple families (like copilot) then a true second family counts too even if run from the same CLI".
+
+**What it states.** §2 item 1 says two carriers of one lineage are one family. This amendment states the converse as a rule:
+1. **One CLI can carry several families.** A carrier (a CLI or endpoint) is not a family. Copilot CLI, for example, serves Claude, GPT and Gemini models. Which family served a seat is decided only from the seat's `served_model` in its receipt, through the family table (`specs/091` SR-2), never from the carrier, the endpoint name or the CLI the asking session runs in.
+2. **A true second family counts, whatever carried it.** A `red-team` read served by a Gemini model through Copilot counts as cross-family for a Claude author and a Claude asker, exactly as one served through agy does. A read served by a Claude model through Copilot does not count for them, whatever CLI carried it.
+3. **The same CLI as the asker does not matter.** A host session running in Copilot CLI may ask for a read that Copilot serves on another family's model; it counts when the served family differs from `author_family` and `asking_family` (§2, OD-6).
+4. **What must hold for it to count.** The receipt carries a `served_model` that the family table maps to a known family (not `unknown`), as today. A carrier that does not report the model it served (`served_model` absent) cannot give a counting read, whatever family was requested. A substitution the receipt shows (`family_substituted`) is judged by the served family, as today.
+
+The code already decides the family this way (`crates/delphi-engine/src/service.rs` `ask_lineage`: the served families from the receipts, resolved through the table, against the host family). This amendment makes it a rule that later changes must keep.
+
+**Acceptance criteria**
+
+| AC | Criterion | Test |
+| :-- | :-- | :-- |
+| 153-A4-1 | A read whose receipt shows a Gemini model served through a Copilot endpoint counts as cross-family for a Claude asker and author. | `copilot_carried_gemini_read_counts_for_claude` |
+| 153-A4-2 | A read whose receipt shows a Claude model served through Copilot does not count for a Claude asker. | `copilot_carried_claude_read_is_same_family` |
+| 153-A4-3 | A receipt without `served_model` gives no counting read, whatever family was requested. | `receipt_without_served_model_never_counts` |
+| 153-A4-4 | The verifier's result does not change when only the carrier or endpoint name changes. | `family_ignores_carrier_and_endpoint` |
+
+**Hours:** 1-2 (the tests; the code already behaves this way, unverified for the verifier in `spec_review`).
+
+**Not verified.** That `spec_review::verify` reads families from receipts the same way `ask_lineage` does; that every Copilot seat's receipt carries `served_model` (the model survey of 2026-11-20 found the served model equal to the requested one on 14 paid calls).
 
 ## Review of 2026-12-11, first read
 
