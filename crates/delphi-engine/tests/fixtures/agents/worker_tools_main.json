@@ -1,0 +1,131 @@
+{
+  "captured_on": "main",
+  "workers": {
+    "agy/administrator": [
+      "inheritMcp: true",
+      "commandExecutionPolicy: off",
+      "tools: [read_file]"
+    ],
+    "agy/advocate": [
+      "inheritMcp: true",
+      "commandExecutionPolicy: off",
+      "tools: [read_file]"
+    ],
+    "agy/architect": [
+      "inheritMcp: true",
+      "commandExecutionPolicy: off",
+      "tools: [read_file]"
+    ],
+    "agy/assistant": [
+      "inheritMcp: true",
+      "commandExecutionPolicy: off",
+      "tools: [read_file]"
+    ],
+    "agy/builder": [
+      "inheritMcp: true"
+    ],
+    "agy/investigator": [
+      "inheritMcp: true"
+    ],
+    "agy/orchestrator": [
+      "inheritMcp: true",
+      "commandExecutionPolicy: off",
+      "tools: [read_file]"
+    ],
+    "agy/red-team": [
+      "inheritMcp: true",
+      "commandExecutionPolicy: off",
+      "tools: [read_file]"
+    ],
+    "agy/scout": [
+      "inheritMcp: true",
+      "commandExecutionPolicy: off",
+      "tools: [read_file, search_web]"
+    ],
+    "agy/strategist": [
+      "inheritMcp: true",
+      "commandExecutionPolicy: off",
+      "tools: [read_file]"
+    ],
+    "agy/validator": [
+      "inheritMcp: true",
+      "commandExecutionPolicy: off",
+      "tools: [read_file]"
+    ],
+    "agy/writer": [
+      "inheritMcp: true"
+    ],
+    "claude-code/administrator": [
+      "tools: Read, Grep, Glob, mcp__plugin_delphi_delphi__get_agent, mcp__plugin_delphi_delphi__get_skill, mcp__plugin_delphi_delphi__list_roles, mcp__plugin_delphi_delphi__list_skills, mcp__plugin_delphi_delphi__specs_status, mcp__plugin_delphi_delphi__specs_show, mcp__plugin_delphi_delphi__specs_list, mcp__plugin_delphi_delphi__search_project, mcp__plugin_delphi_delphi__search_memory, mcp__plugin_delphi_delphi__query_memory, mcp__plugin_delphi_delphi__kb_retrieve, mcp__plugin_delphi_delphi__search_kb, mcp__delphi__get_agent, mcp__delphi__get_skill, mcp__delphi__list_roles, mcp__delphi__list_skills, mcp__delphi__specs_status, mcp__delphi__specs_show, mcp__delphi__specs_list, mcp__delphi__search_project, mcp__delphi__search_memory, mcp__delphi__query_memory, mcp__delphi__kb_retrieve, mcp__delphi__search_kb"
+    ],
+    "claude-code/advocate": [
+      "disallowedTools: Edit, Write, Bash, NotebookEdit, Agent, mcp__plugin_delphi_delphi__ask_family, mcp__plugin_delphi_delphi__ask_result, mcp__plugin_delphi_delphi__cancel_job, mcp__plugin_delphi_delphi__capture_source, mcp__plugin_delphi_delphi__consult_orchestrator, mcp__plugin_delphi_delphi__council_brief, mcp__plugin_delphi_delphi__council_choose, mcp__plugin_delphi_delphi__council_frame, mcp__plugin_delphi_delphi__council_open, mcp__plugin_delphi_delphi__council_result, mcp__plugin_delphi_delphi__council_status, mcp__plugin_delphi_delphi__council_submit, mcp__plugin_delphi_delphi__delphi_roster, mcp__plugin_delphi_delphi__flag_wrong, mcp__plugin_delphi_delphi__handoff_get, mcp__plugin_delphi_delphi__handoff_put, mcp__plugin_delphi_delphi__help_result, mcp__plugin_delphi_delphi__propose_council_record, mcp__plugin_delphi_delphi__propose_kb_entry, mcp__plugin_delphi_delphi__propose_note, mcp__plugin_delphi_delphi__recall_sessions, mcp__plugin_delphi_delphi__record_finding, mcp__plugin_delphi_delphi__record_research, mcp__plugin_delphi_delphi__record_session_summary, mcp__plugin_delphi_delphi__request_council, mcp__plugin_delphi_delphi__request_help, mcp__plugin_delphi_delphi__request_research, mcp__plugin_delphi_delphi__request_review, mcp__plugin_delphi_delphi__request_test_authorization, mcp__plugin_delphi_delphi__research_feed, mcp__plugin_delphi_delphi__research_result, mcp__plugin_delphi_delphi__research_status, mcp__plugin_delphi_delphi__route, mcp__plugin_delphi_delphi__scaffold_status, mcp__plugin_delphi_delphi__session_brief, mcp__plugin_delphi_delphi__spawn_agent_pack, mcp__delphi__ask_family, mcp__delphi__ask_result, mcp__delphi__cancel_job, mcp__delphi__capture_source, mcp__delphi__consult_orchestrator, mcp__delphi__council_brief, mcp__delphi__council_choose, mcp__delphi__council_frame, mcp__delphi__council_open, mcp__delphi__council_result, mcp__delphi__council_status, mcp__delphi__council_submit, mcp__delphi__delphi_roster, mcp__delphi__flag_wrong, mcp__delphi__handoff_get, mcp__delphi__handoff_put, mcp__delphi__help_result, mcp__delphi__propose_council_record, mcp__delphi__propose_kb_entry, mcp__delphi__propose_note, mcp__delphi__recall_sessions, mcp__delphi__record_finding, mcp__delphi__record_research, mcp__delphi__record_session_summary, mcp__delphi__request_council, mcp__delphi__request_help, mcp__delphi__request_research, mcp__delphi__request_review, mcp__delphi__request_test_authorization, mcp__delphi__research_feed, mcp__delphi__research_result, mcp__delphi__research_status, mcp__delphi__route, mcp__delphi__scaffold_status, mcp__delphi__session_brief, mcp__delphi__spawn_agent_pack"
+    ],
+    "claude-code/architect": [
+      "disallowedTools: Edit, Write, Bash, NotebookEdit, Agent, mcp__plugin_delphi_delphi__ask_family, mcp__plugin_delphi_delphi__ask_result, mcp__plugin_delphi_delphi__cancel_job, mcp__plugin_delphi_delphi__capture_source, mcp__plugin_delphi_delphi__consult_orchestrator, mcp__plugin_delphi_delphi__council_brief, mcp__plugin_delphi_delphi__council_choose, mcp__plugin_delphi_delphi__council_frame, mcp__plugin_delphi_delphi__council_open, mcp__plugin_delphi_delphi__council_result, mcp__plugin_delphi_delphi__council_status, mcp__plugin_delphi_delphi__council_submit, mcp__plugin_delphi_delphi__delphi_roster, mcp__plugin_delphi_delphi__flag_wrong, mcp__plugin_delphi_delphi__handoff_get, mcp__plugin_delphi_delphi__handoff_put, mcp__plugin_delphi_delphi__help_result, mcp__plugin_delphi_delphi__propose_council_record, mcp__plugin_delphi_delphi__propose_kb_entry, mcp__plugin_delphi_delphi__propose_note, mcp__plugin_delphi_delphi__recall_sessions, mcp__plugin_delphi_delphi__record_finding, mcp__plugin_delphi_delphi__record_research, mcp__plugin_delphi_delphi__record_session_summary, mcp__plugin_delphi_delphi__request_council, mcp__plugin_delphi_delphi__request_help, mcp__plugin_delphi_delphi__request_research, mcp__plugin_delphi_delphi__request_review, mcp__plugin_delphi_delphi__request_test_authorization, mcp__plugin_delphi_delphi__research_feed, mcp__plugin_delphi_delphi__research_result, mcp__plugin_delphi_delphi__research_status, mcp__plugin_delphi_delphi__route, mcp__plugin_delphi_delphi__scaffold_status, mcp__plugin_delphi_delphi__session_brief, mcp__plugin_delphi_delphi__spawn_agent_pack, mcp__delphi__ask_family, mcp__delphi__ask_result, mcp__delphi__cancel_job, mcp__delphi__capture_source, mcp__delphi__consult_orchestrator, mcp__delphi__council_brief, mcp__delphi__council_choose, mcp__delphi__council_frame, mcp__delphi__council_open, mcp__delphi__council_result, mcp__delphi__council_status, mcp__delphi__council_submit, mcp__delphi__delphi_roster, mcp__delphi__flag_wrong, mcp__delphi__handoff_get, mcp__delphi__handoff_put, mcp__delphi__help_result, mcp__delphi__propose_council_record, mcp__delphi__propose_kb_entry, mcp__delphi__propose_note, mcp__delphi__recall_sessions, mcp__delphi__record_finding, mcp__delphi__record_research, mcp__delphi__record_session_summary, mcp__delphi__request_council, mcp__delphi__request_help, mcp__delphi__request_research, mcp__delphi__request_review, mcp__delphi__request_test_authorization, mcp__delphi__research_feed, mcp__delphi__research_result, mcp__delphi__research_status, mcp__delphi__route, mcp__delphi__scaffold_status, mcp__delphi__session_brief, mcp__delphi__spawn_agent_pack"
+    ],
+    "claude-code/assistant": [
+      "disallowedTools: Edit, Write, Bash, NotebookEdit, Agent, WebSearch, WebFetch, mcp__plugin_delphi_delphi__ask_family, mcp__plugin_delphi_delphi__ask_result, mcp__plugin_delphi_delphi__cancel_job, mcp__plugin_delphi_delphi__capture_source, mcp__plugin_delphi_delphi__consult_orchestrator, mcp__plugin_delphi_delphi__council_brief, mcp__plugin_delphi_delphi__council_choose, mcp__plugin_delphi_delphi__council_frame, mcp__plugin_delphi_delphi__council_open, mcp__plugin_delphi_delphi__council_result, mcp__plugin_delphi_delphi__council_status, mcp__plugin_delphi_delphi__council_submit, mcp__plugin_delphi_delphi__delphi_roster, mcp__plugin_delphi_delphi__flag_wrong, mcp__plugin_delphi_delphi__handoff_get, mcp__plugin_delphi_delphi__handoff_put, mcp__plugin_delphi_delphi__help_result, mcp__plugin_delphi_delphi__propose_council_record, mcp__plugin_delphi_delphi__propose_kb_entry, mcp__plugin_delphi_delphi__propose_note, mcp__plugin_delphi_delphi__recall_sessions, mcp__plugin_delphi_delphi__record_finding, mcp__plugin_delphi_delphi__record_research, mcp__plugin_delphi_delphi__record_session_summary, mcp__plugin_delphi_delphi__request_council, mcp__plugin_delphi_delphi__request_help, mcp__plugin_delphi_delphi__request_research, mcp__plugin_delphi_delphi__request_review, mcp__plugin_delphi_delphi__request_test_authorization, mcp__plugin_delphi_delphi__research_feed, mcp__plugin_delphi_delphi__research_result, mcp__plugin_delphi_delphi__research_status, mcp__plugin_delphi_delphi__route, mcp__plugin_delphi_delphi__scaffold_status, mcp__plugin_delphi_delphi__session_brief, mcp__plugin_delphi_delphi__spawn_agent_pack, mcp__delphi__ask_family, mcp__delphi__ask_result, mcp__delphi__cancel_job, mcp__delphi__capture_source, mcp__delphi__consult_orchestrator, mcp__delphi__council_brief, mcp__delphi__council_choose, mcp__delphi__council_frame, mcp__delphi__council_open, mcp__delphi__council_result, mcp__delphi__council_status, mcp__delphi__council_submit, mcp__delphi__delphi_roster, mcp__delphi__flag_wrong, mcp__delphi__handoff_get, mcp__delphi__handoff_put, mcp__delphi__help_result, mcp__delphi__propose_council_record, mcp__delphi__propose_kb_entry, mcp__delphi__propose_note, mcp__delphi__recall_sessions, mcp__delphi__record_finding, mcp__delphi__record_research, mcp__delphi__record_session_summary, mcp__delphi__request_council, mcp__delphi__request_help, mcp__delphi__request_research, mcp__delphi__request_review, mcp__delphi__request_test_authorization, mcp__delphi__research_feed, mcp__delphi__research_result, mcp__delphi__research_status, mcp__delphi__route, mcp__delphi__scaffold_status, mcp__delphi__session_brief, mcp__delphi__spawn_agent_pack"
+    ],
+    "claude-code/builder": [],
+    "claude-code/investigator": [],
+    "claude-code/orchestrator": [
+      "tools: Read, Grep, Glob, mcp__plugin_delphi_delphi__get_agent, mcp__plugin_delphi_delphi__get_skill, mcp__plugin_delphi_delphi__list_roles, mcp__plugin_delphi_delphi__list_skills, mcp__plugin_delphi_delphi__specs_status, mcp__plugin_delphi_delphi__specs_show, mcp__plugin_delphi_delphi__specs_list, mcp__plugin_delphi_delphi__search_project, mcp__plugin_delphi_delphi__search_memory, mcp__plugin_delphi_delphi__query_memory, mcp__plugin_delphi_delphi__kb_retrieve, mcp__plugin_delphi_delphi__search_kb, mcp__plugin_delphi_delphi__route, mcp__plugin_delphi_delphi__session_brief, mcp__delphi__get_agent, mcp__delphi__get_skill, mcp__delphi__list_roles, mcp__delphi__list_skills, mcp__delphi__specs_status, mcp__delphi__specs_show, mcp__delphi__specs_list, mcp__delphi__search_project, mcp__delphi__search_memory, mcp__delphi__query_memory, mcp__delphi__kb_retrieve, mcp__delphi__search_kb, mcp__delphi__route, mcp__delphi__session_brief"
+    ],
+    "claude-code/red-team": [
+      "disallowedTools: Edit, Write, Bash, NotebookEdit, Agent, mcp__plugin_delphi_delphi__ask_family, mcp__plugin_delphi_delphi__ask_result, mcp__plugin_delphi_delphi__cancel_job, mcp__plugin_delphi_delphi__capture_source, mcp__plugin_delphi_delphi__consult_orchestrator, mcp__plugin_delphi_delphi__council_brief, mcp__plugin_delphi_delphi__council_choose, mcp__plugin_delphi_delphi__council_frame, mcp__plugin_delphi_delphi__council_open, mcp__plugin_delphi_delphi__council_result, mcp__plugin_delphi_delphi__council_status, mcp__plugin_delphi_delphi__council_submit, mcp__plugin_delphi_delphi__delphi_roster, mcp__plugin_delphi_delphi__flag_wrong, mcp__plugin_delphi_delphi__handoff_get, mcp__plugin_delphi_delphi__handoff_put, mcp__plugin_delphi_delphi__help_result, mcp__plugin_delphi_delphi__propose_council_record, mcp__plugin_delphi_delphi__propose_note, mcp__plugin_delphi_delphi__recall_sessions, mcp__plugin_delphi_delphi__record_finding, mcp__plugin_delphi_delphi__record_research, mcp__plugin_delphi_delphi__request_council, mcp__plugin_delphi_delphi__request_help, mcp__plugin_delphi_delphi__request_review, mcp__plugin_delphi_delphi__request_test_authorization, mcp__plugin_delphi_delphi__research_feed, mcp__plugin_delphi_delphi__route, mcp__plugin_delphi_delphi__scaffold_status, mcp__plugin_delphi_delphi__session_brief, mcp__plugin_delphi_delphi__spawn_agent_pack, mcp__delphi__ask_family, mcp__delphi__ask_result, mcp__delphi__cancel_job, mcp__delphi__capture_source, mcp__delphi__consult_orchestrator, mcp__delphi__council_brief, mcp__delphi__council_choose, mcp__delphi__council_frame, mcp__delphi__council_open, mcp__delphi__council_result, mcp__delphi__council_status, mcp__delphi__council_submit, mcp__delphi__delphi_roster, mcp__delphi__flag_wrong, mcp__delphi__handoff_get, mcp__delphi__handoff_put, mcp__delphi__help_result, mcp__delphi__propose_council_record, mcp__delphi__propose_note, mcp__delphi__recall_sessions, mcp__delphi__record_finding, mcp__delphi__record_research, mcp__delphi__request_council, mcp__delphi__request_help, mcp__delphi__request_review, mcp__delphi__request_test_authorization, mcp__delphi__research_feed, mcp__delphi__route, mcp__delphi__scaffold_status, mcp__delphi__session_brief, mcp__delphi__spawn_agent_pack"
+    ],
+    "claude-code/scout": [
+      "disallowedTools: Edit, Bash, NotebookEdit, Agent, mcp__plugin_delphi_delphi__ask_family, mcp__plugin_delphi_delphi__ask_result, mcp__plugin_delphi_delphi__cancel_job, mcp__plugin_delphi_delphi__consult_orchestrator, mcp__plugin_delphi_delphi__council_brief, mcp__plugin_delphi_delphi__council_choose, mcp__plugin_delphi_delphi__council_frame, mcp__plugin_delphi_delphi__council_open, mcp__plugin_delphi_delphi__council_result, mcp__plugin_delphi_delphi__council_status, mcp__plugin_delphi_delphi__council_submit, mcp__plugin_delphi_delphi__delphi_roster, mcp__plugin_delphi_delphi__flag_wrong, mcp__plugin_delphi_delphi__handoff_get, mcp__plugin_delphi_delphi__handoff_put, mcp__plugin_delphi_delphi__help_result, mcp__plugin_delphi_delphi__propose_council_record, mcp__plugin_delphi_delphi__recall_sessions, mcp__plugin_delphi_delphi__request_council, mcp__plugin_delphi_delphi__request_help, mcp__plugin_delphi_delphi__request_review, mcp__plugin_delphi_delphi__request_test_authorization, mcp__plugin_delphi_delphi__research_feed, mcp__plugin_delphi_delphi__route, mcp__plugin_delphi_delphi__scaffold_status, mcp__plugin_delphi_delphi__session_brief, mcp__plugin_delphi_delphi__spawn_agent_pack, mcp__delphi__ask_family, mcp__delphi__ask_result, mcp__delphi__cancel_job, mcp__delphi__consult_orchestrator, mcp__delphi__council_brief, mcp__delphi__council_choose, mcp__delphi__council_frame, mcp__delphi__council_open, mcp__delphi__council_result, mcp__delphi__council_status, mcp__delphi__council_submit, mcp__delphi__delphi_roster, mcp__delphi__flag_wrong, mcp__delphi__handoff_get, mcp__delphi__handoff_put, mcp__delphi__help_result, mcp__delphi__propose_council_record, mcp__delphi__recall_sessions, mcp__delphi__request_council, mcp__delphi__request_help, mcp__delphi__request_review, mcp__delphi__request_test_authorization, mcp__delphi__research_feed, mcp__delphi__route, mcp__delphi__scaffold_status, mcp__delphi__session_brief, mcp__delphi__spawn_agent_pack"
+    ],
+    "claude-code/strategist": [
+      "disallowedTools: Edit, Write, Bash, NotebookEdit, Agent, mcp__plugin_delphi_delphi__ask_family, mcp__plugin_delphi_delphi__ask_result, mcp__plugin_delphi_delphi__cancel_job, mcp__plugin_delphi_delphi__capture_source, mcp__plugin_delphi_delphi__consult_orchestrator, mcp__plugin_delphi_delphi__council_brief, mcp__plugin_delphi_delphi__council_choose, mcp__plugin_delphi_delphi__council_frame, mcp__plugin_delphi_delphi__council_open, mcp__plugin_delphi_delphi__council_result, mcp__plugin_delphi_delphi__council_status, mcp__plugin_delphi_delphi__council_submit, mcp__plugin_delphi_delphi__delphi_roster, mcp__plugin_delphi_delphi__flag_wrong, mcp__plugin_delphi_delphi__handoff_get, mcp__plugin_delphi_delphi__handoff_put, mcp__plugin_delphi_delphi__help_result, mcp__plugin_delphi_delphi__propose_council_record, mcp__plugin_delphi_delphi__propose_kb_entry, mcp__plugin_delphi_delphi__propose_note, mcp__plugin_delphi_delphi__recall_sessions, mcp__plugin_delphi_delphi__record_finding, mcp__plugin_delphi_delphi__record_research, mcp__plugin_delphi_delphi__record_session_summary, mcp__plugin_delphi_delphi__request_council, mcp__plugin_delphi_delphi__request_help, mcp__plugin_delphi_delphi__request_review, mcp__plugin_delphi_delphi__request_test_authorization, mcp__plugin_delphi_delphi__research_feed, mcp__plugin_delphi_delphi__route, mcp__plugin_delphi_delphi__scaffold_status, mcp__plugin_delphi_delphi__session_brief, mcp__plugin_delphi_delphi__spawn_agent_pack, mcp__delphi__ask_family, mcp__delphi__ask_result, mcp__delphi__cancel_job, mcp__delphi__capture_source, mcp__delphi__consult_orchestrator, mcp__delphi__council_brief, mcp__delphi__council_choose, mcp__delphi__council_frame, mcp__delphi__council_open, mcp__delphi__council_result, mcp__delphi__council_status, mcp__delphi__council_submit, mcp__delphi__delphi_roster, mcp__delphi__flag_wrong, mcp__delphi__handoff_get, mcp__delphi__handoff_put, mcp__delphi__help_result, mcp__delphi__propose_council_record, mcp__delphi__propose_kb_entry, mcp__delphi__propose_note, mcp__delphi__recall_sessions, mcp__delphi__record_finding, mcp__delphi__record_research, mcp__delphi__record_session_summary, mcp__delphi__request_council, mcp__delphi__request_help, mcp__delphi__request_review, mcp__delphi__request_test_authorization, mcp__delphi__research_feed, mcp__delphi__route, mcp__delphi__scaffold_status, mcp__delphi__session_brief, mcp__delphi__spawn_agent_pack"
+    ],
+    "claude-code/validator": [
+      "disallowedTools: Edit, Write, Bash, NotebookEdit, Agent, mcp__plugin_delphi_delphi__ask_family, mcp__plugin_delphi_delphi__ask_result, mcp__plugin_delphi_delphi__cancel_job, mcp__plugin_delphi_delphi__capture_source, mcp__plugin_delphi_delphi__consult_orchestrator, mcp__plugin_delphi_delphi__council_brief, mcp__plugin_delphi_delphi__council_choose, mcp__plugin_delphi_delphi__council_frame, mcp__plugin_delphi_delphi__council_open, mcp__plugin_delphi_delphi__council_result, mcp__plugin_delphi_delphi__council_status, mcp__plugin_delphi_delphi__council_submit, mcp__plugin_delphi_delphi__delphi_roster, mcp__plugin_delphi_delphi__flag_wrong, mcp__plugin_delphi_delphi__handoff_get, mcp__plugin_delphi_delphi__handoff_put, mcp__plugin_delphi_delphi__help_result, mcp__plugin_delphi_delphi__propose_council_record, mcp__plugin_delphi_delphi__propose_kb_entry, mcp__plugin_delphi_delphi__propose_note, mcp__plugin_delphi_delphi__recall_sessions, mcp__plugin_delphi_delphi__record_finding, mcp__plugin_delphi_delphi__record_research, mcp__plugin_delphi_delphi__record_session_summary, mcp__plugin_delphi_delphi__request_council, mcp__plugin_delphi_delphi__request_help, mcp__plugin_delphi_delphi__request_research, mcp__plugin_delphi_delphi__request_review, mcp__plugin_delphi_delphi__request_test_authorization, mcp__plugin_delphi_delphi__research_feed, mcp__plugin_delphi_delphi__research_result, mcp__plugin_delphi_delphi__research_status, mcp__plugin_delphi_delphi__route, mcp__plugin_delphi_delphi__scaffold_status, mcp__plugin_delphi_delphi__session_brief, mcp__plugin_delphi_delphi__spawn_agent_pack, mcp__delphi__ask_family, mcp__delphi__ask_result, mcp__delphi__cancel_job, mcp__delphi__capture_source, mcp__delphi__consult_orchestrator, mcp__delphi__council_brief, mcp__delphi__council_choose, mcp__delphi__council_frame, mcp__delphi__council_open, mcp__delphi__council_result, mcp__delphi__council_status, mcp__delphi__council_submit, mcp__delphi__delphi_roster, mcp__delphi__flag_wrong, mcp__delphi__handoff_get, mcp__delphi__handoff_put, mcp__delphi__help_result, mcp__delphi__propose_council_record, mcp__delphi__propose_kb_entry, mcp__delphi__propose_note, mcp__delphi__recall_sessions, mcp__delphi__record_finding, mcp__delphi__record_research, mcp__delphi__record_session_summary, mcp__delphi__request_council, mcp__delphi__request_help, mcp__delphi__request_research, mcp__delphi__request_review, mcp__delphi__request_test_authorization, mcp__delphi__research_feed, mcp__delphi__research_result, mcp__delphi__research_status, mcp__delphi__route, mcp__delphi__scaffold_status, mcp__delphi__session_brief, mcp__delphi__spawn_agent_pack"
+    ],
+    "claude-code/writer": [],
+    "codex/administrator": [],
+    "codex/advocate": [],
+    "codex/architect": [],
+    "codex/assistant": [],
+    "codex/builder": [],
+    "codex/investigator": [],
+    "codex/orchestrator": [],
+    "codex/red-team": [],
+    "codex/scout": [],
+    "codex/strategist": [],
+    "codex/validator": [],
+    "codex/writer": [],
+    "copilot/administrator": [
+      "tools: [\"read\", \"search\", \"delphi/get_agent\", \"delphi/get_skill\", \"delphi/list_roles\", \"delphi/list_skills\", \"delphi/specs_status\", \"delphi/specs_show\", \"delphi/specs_list\", \"delphi/search_project\", \"delphi/search_memory\", \"delphi/query_memory\", \"delphi/kb_retrieve\", \"delphi/search_kb\"]"
+    ],
+    "copilot/advocate": [
+      "tools: [\"read\", \"search\", \"delphi/get_agent\", \"delphi/get_skill\", \"delphi/list_roles\", \"delphi/list_skills\", \"delphi/specs_status\", \"delphi/specs_show\", \"delphi/specs_list\", \"delphi/search_project\", \"delphi/search_memory\", \"delphi/query_memory\", \"delphi/kb_retrieve\", \"delphi/search_kb\"]"
+    ],
+    "copilot/architect": [
+      "tools: [\"read\", \"search\", \"delphi/get_agent\", \"delphi/get_skill\", \"delphi/list_roles\", \"delphi/list_skills\", \"delphi/specs_status\", \"delphi/specs_show\", \"delphi/specs_list\", \"delphi/search_project\", \"delphi/search_memory\", \"delphi/query_memory\", \"delphi/kb_retrieve\", \"delphi/search_kb\"]"
+    ],
+    "copilot/assistant": [
+      "tools: [\"read\", \"search\", \"delphi/get_agent\", \"delphi/get_skill\", \"delphi/list_roles\", \"delphi/list_skills\", \"delphi/specs_status\", \"delphi/specs_show\", \"delphi/specs_list\", \"delphi/search_project\", \"delphi/search_memory\", \"delphi/query_memory\", \"delphi/kb_retrieve\", \"delphi/search_kb\"]"
+    ],
+    "copilot/builder": [],
+    "copilot/investigator": [],
+    "copilot/orchestrator": [
+      "tools: [\"read\", \"search\", \"delphi/get_agent\", \"delphi/get_skill\", \"delphi/list_roles\", \"delphi/list_skills\", \"delphi/specs_status\", \"delphi/specs_show\", \"delphi/specs_list\", \"delphi/search_project\", \"delphi/search_memory\", \"delphi/query_memory\", \"delphi/kb_retrieve\", \"delphi/search_kb\", \"delphi/route\", \"delphi/session_brief\"]"
+    ],
+    "copilot/red-team": [
+      "tools: [\"read\", \"search\", \"delphi/get_agent\", \"delphi/get_skill\", \"delphi/list_roles\", \"delphi/list_skills\", \"delphi/specs_status\", \"delphi/specs_show\", \"delphi/specs_list\", \"delphi/search_project\", \"delphi/search_memory\", \"delphi/query_memory\", \"delphi/kb_retrieve\", \"delphi/search_kb\", \"delphi/request_research\", \"delphi/research_status\", \"delphi/research_result\", \"delphi/propose_kb_entry\", \"delphi/record_session_summary\"]"
+    ],
+    "copilot/scout": [
+      "tools: [\"read\", \"search\", \"web_fetch\", \"delphi/get_agent\", \"delphi/get_skill\", \"delphi/list_roles\", \"delphi/list_skills\", \"delphi/specs_status\", \"delphi/specs_show\", \"delphi/specs_list\", \"delphi/search_project\", \"delphi/search_memory\", \"delphi/query_memory\", \"delphi/kb_retrieve\", \"delphi/search_kb\", \"delphi/request_research\", \"delphi/research_status\", \"delphi/research_result\", \"delphi/record_research\", \"delphi/capture_source\", \"delphi/record_finding\", \"delphi/propose_kb_entry\", \"delphi/propose_note\", \"delphi/record_session_summary\"]"
+    ],
+    "copilot/strategist": [
+      "tools: [\"read\", \"search\", \"delphi/get_agent\", \"delphi/get_skill\", \"delphi/list_roles\", \"delphi/list_skills\", \"delphi/specs_status\", \"delphi/specs_show\", \"delphi/specs_list\", \"delphi/search_project\", \"delphi/search_memory\", \"delphi/query_memory\", \"delphi/kb_retrieve\", \"delphi/search_kb\", \"delphi/request_research\", \"delphi/research_status\", \"delphi/research_result\"]"
+    ],
+    "copilot/validator": [
+      "tools: [\"read\", \"search\", \"delphi/get_agent\", \"delphi/get_skill\", \"delphi/list_roles\", \"delphi/list_skills\", \"delphi/specs_status\", \"delphi/specs_show\", \"delphi/specs_list\", \"delphi/search_project\", \"delphi/search_memory\", \"delphi/query_memory\", \"delphi/kb_retrieve\", \"delphi/search_kb\"]"
+    ],
+    "copilot/writer": []
+  }
+}

@@ -1,0 +1,137 @@
+{
+  "captured_from": "origin/main e5e26fe78",
+  "note": "specs/107 \u00a712.3, A4-AC10: every role's manifest write and execute lists on main, before 107-A4 D2",
+  "roles": {
+    "administrator": {
+      "write": [
+        "missions/**/roadmap.md",
+        "missions/**/councils/**"
+      ],
+      "execute": [
+        "org-context",
+        "inspect-system",
+        "propose-admin-action"
+      ]
+    },
+    "advocate": {
+      "write": [
+        "missions/**/ux-audit.md",
+        "missions/**/personas.md"
+      ],
+      "execute": [
+        "org-context"
+      ]
+    },
+    "architect": {
+      "write": [
+        "specs/**",
+        "missions/**/specs/**",
+        "missions/**/research/**"
+      ],
+      "execute": [
+        "org-context"
+      ]
+    },
+    "assistant": {
+      "write": [
+        "missions/**/briefings.md",
+        "missions/**/digest.md"
+      ],
+      "execute": [
+        "org-context"
+      ]
+    },
+    "builder": {
+      "write": [
+        "@worktree/**",
+        "skills/custom/**/scripts/**"
+      ],
+      "execute": [
+        "shell-worktree-scoped",
+        "test-runner",
+        "git-worktree",
+        "cli-harness-delegate"
+      ]
+    },
+    "investigator": {
+      "write": [
+        "missions/**/research/**"
+      ],
+      "execute": [
+        "ast-search",
+        "git-bisect-readonly",
+        "benchmark-runner",
+        "scoped-web-verify",
+        "shell-worktree-scoped",
+        "git-worktree"
+      ]
+    },
+    "messenger": {
+      "write": [
+        "missions/**/comms/**"
+      ],
+      "execute": []
+    },
+    "orchestrator": {
+      "write": [
+        "missions/**",
+        "context/index.md",
+        "context/domains/**"
+      ],
+      "execute": [
+        "agent-dispatch",
+        "timers",
+        "org-context",
+        "settings",
+        "inspect-system"
+      ]
+    },
+    "red-team": {
+      "write": [
+        "missions/**/councils/**",
+        "missions/**/threat-models/**"
+      ],
+      "execute": [
+        "org-context"
+      ]
+    },
+    "scout": {
+      "write": [
+        "missions/**/research/**",
+        "context/domains/**"
+      ],
+      "execute": [
+        "repo-mapper",
+        "web-search",
+        "dependency-auditor"
+      ]
+    },
+    "strategist": {
+      "write": [
+        "missions/**/roadmap.md",
+        "missions/**/councils/**",
+        "missions/**/strategy/**"
+      ],
+      "execute": [
+        "org-context"
+      ]
+    },
+    "validator": {
+      "write": [],
+      "execute": [
+        "web-search",
+        "daemon-fetch",
+        "kb-search"
+      ]
+    },
+    "writer": {
+      "write": [
+        "@worktree/README.md",
+        "@worktree/docs/**",
+        "missions/**/reports/**",
+        "context/domains/**"
+      ],
+      "execute": []
+    }
+  }
+}

@@ -1,6 +1,6 @@
 ---
 name: clarity-synthesis
-description: "Turn dense research, specs or logs into a clear brief for a human reader: the answer, the reasons, the decisions needed. Use when handing findings to the operator."
+description: "Write a summary, handoff note or brief for a human reader: the answer, the reasons, the decisions needed."
 authorized_agents:
   - writer
 input_schema:

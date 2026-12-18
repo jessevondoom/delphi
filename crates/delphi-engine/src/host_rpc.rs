@@ -22,11 +22,19 @@ pub const MAX_ITEMS: usize = 10;
 pub const MAX_HANDOFF_POINTERS: usize = 20;
 pub const TRIGGERS: [&str; 4] = ["host_note", "host_summary", "host_transcript", "host_kb_entry"];
 pub const MAX_KB_BODY: usize = 20_000;
+/// The longest page body `host.propose_kb_page` takes, in characters (Unicode scalar values), as its MCP schema's `maxLength`
+/// advertises: the MCP process and the daemon count the same way (review of #1287). Spec 107 §12.3 sets no size for a page; this
+/// one is chosen so the largest schema-valid call, every character escaped as a `\uXXXX` surrogate pair (12 bytes), still fits
+/// the 64 KiB request line of specs 025 §4.4 and 062 §3.1 with room for the envelope (a test holds it there).
+pub const MAX_KB_PAGE_BODY_CHARS: usize = 4_800;
 pub const MAX_KB_TITLE: usize = 120;
 pub const MAX_KB_SOURCES: usize = 20;
 pub const MAX_KB_ENTRIES: usize = 25;
 /// What the daemon stamps on everything a host leaves, at ingress (`specs/098` §12 item 12). A host's own claim about trust is advisory and never read.
 pub const TAINT: &str = "external_untrusted";
+/// The taint `host.propose_kb_page` stages a page with: `specs/107` §12.3 and A4-AC21 name `federated_peer`. Like [`TAINT`] it is
+/// below what `promote` ever lifts to home memory, and the page waits L0 and unusable for the operator's review either way.
+pub const PAGE_TAINT: &str = "federated_peer";
 
 #[derive(Debug, PartialEq)]
 pub enum HostErr {
@@ -240,6 +248,29 @@ pub fn clean_body(name: &str, s: &str, max: usize) -> Result<String, HostErr> {
     Ok(t)
 }
 
+/// [`clean_body`], capped in characters (Unicode scalar values, what JSON Schema's `maxLength` counts) instead of bytes. The cap is
+/// on the text as it arrives, before control characters are replaced or whitespace trimmed (review of #1287 round 6), as the MCP
+/// process checks it, and again after.
+pub fn clean_body_chars(name: &str, s: &str, max: usize) -> Result<String, HostErr> {
+    if s.chars().count() > max {
+        return bad(format!("`{name}` is at most {max} characters"));
+    }
+    let t = clean_body(name, s, usize::MAX)?;
+    if t.chars().count() > max {
+        return bad(format!("`{name}` is at most {max} characters"));
+    }
+    Ok(t)
+}
+
+/// `host.propose_kb_page`'s body as the caller sent it, before secrets are redacted or anything else changes it: at most
+/// [`MAX_KB_PAGE_BODY_CHARS`] characters, the ceiling its MCP schema advertises (review of #1287 round 6).
+pub fn kb_page_body_raw(p: &Value) -> Result<(), HostErr> {
+    match p["body"].as_str() {
+        Some(b) if b.chars().count() > MAX_KB_PAGE_BODY_CHARS => bad(format!("`body` is at most {MAX_KB_PAGE_BODY_CHARS} characters")),
+        _ => Ok(()),
+    }
+}
+
 /// The kept-for-review entries a mission's log already holds.
 pub fn kb_entries_in(events: &[EventEnvelope]) -> usize {
     events.iter().filter(|e| e.kind == "learn.staged" && e.payload["trigger"].as_str() == Some("host_kb_entry")).count()
@@ -248,11 +279,18 @@ pub fn kb_entries_in(events: &[EventEnvelope]) -> usize {
 /// The `learn.staged` event for `host.propose_kb_entry` (`specs/068` §5): one entry for the operator's keep-or-discard review.
 /// Staged at L0; the daemon sets author and tier, so nothing in the call can raise either.
 pub fn kb_entry_event(c: &Caller, p: &Value, already: usize, kb_already: usize) -> Result<EventEnvelope, HostErr> {
+    kb_markdown_event(c, p, already, kb_already, false)
+}
+
+/// [`kb_entry_event`] for `host.propose_kb_entry` (`page` false: the body capped at [`MAX_KB_BODY`] bytes, unchanged) or
+/// `host.propose_kb_page` (`page` true: capped at [`MAX_KB_PAGE_BODY_CHARS`] characters, as its schema advertises).
+pub fn kb_markdown_event(c: &Caller, p: &Value, already: usize, kb_already: usize, page: bool) -> Result<EventEnvelope, HostErr> {
     if kb_already >= MAX_KB_ENTRIES {
         return bad(format!("{MAX_KB_ENTRIES} entries are already waiting for the operator in this session: carry on, or ask them to run `delphi kb review`"));
     }
     let title = clean("title", p["title"].as_str().unwrap_or(""), MAX_KB_TITLE)?;
-    let body = clean_body("body", p["body"].as_str().unwrap_or(""), MAX_KB_BODY)?;
+    let raw = p["body"].as_str().unwrap_or("");
+    let body = if page { clean_body_chars("body", raw, MAX_KB_PAGE_BODY_CHARS)? } else { clean_body("body", raw, MAX_KB_BODY)? };
     let sources: Vec<String> = match p.get("sources").filter(|v| !v.is_null()) {
         None => vec![],
         Some(a) => {
@@ -275,6 +313,22 @@ pub fn kb_entry_event(c: &Caller, p: &Value, already: usize, kb_already: usize) 
         "kb_entry": {"title": title, "body": body, "sources": sources, "confidence": confidence}}));
     e.agent = None;
     Ok(e)
+}
+
+/// The keys `host.propose_kb_page` takes (`specs/107` §12.3): the caller's three, which the MCP process sets, and the tool's schema.
+pub const KB_PAGE_KEYS: [&str; 8] = ["session", "tool", "cwd", "title", "body", "role", "confidence", "model"];
+
+/// Refuse a `host.propose_kb_page` call with `claims`, `sources` or any key the tool does not take, before anything is read. The page
+/// path is a strict subset of `host.propose_kb_entry`: no claim the daemon would refetch, no source list.
+pub fn kb_page_keys(p: &Value) -> Result<(), HostErr> {
+    let o = p.as_object().ok_or_else(|| HostErr::Invalid("the arguments are an object".into()))?;
+    if o.contains_key("claims") {
+        return bad("`propose_kb_page` takes no `claims`: a page is Markdown with its sources cited inline. Research with sources goes through the scout or the investigator");
+    }
+    match o.keys().find(|k| !KB_PAGE_KEYS.contains(&k.as_str())) {
+        Some(k) => bad(format!("`propose_kb_page` takes no `{}`: it takes title, body, role, confidence and model", clean("key", k, 64).unwrap_or_default())),
+        None => Ok(()),
+    }
 }
 
 /// A servable role of this workspace, by ID.

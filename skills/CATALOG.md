@@ -99,6 +99,7 @@ The seven kinds that judge one document (`dag`, `handoff`, `provenance`, `rules`
 | `benchmark-profiling` | Runs statistical microbenchmarks (percentiles, memory, tokens) with significance tests. | instructions |
 | `primary-source-verification` | Fact-checks specific claims, benchmarks, or APIs against primary sources. | instructions |
 | `hypothesis-flipping` | Inverts axioms and formulates contrarian test hypotheses when debugging dead-ends. | instructions |
+| `failure-mode-audit` | Audits a script or code path (installer, updater, migration) for failure modes and the state each leaves (`specs/107` §12.6). | instructions |
 
 ### 5. **Scout** (Broad Scout & Landscape Cartographer)
 | Skill | Purpose | Backing |

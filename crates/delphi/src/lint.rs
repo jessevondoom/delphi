@@ -1519,8 +1519,9 @@ pub fn write_glob_error(role: &str, glob: &str) -> Option<String> {
     if let Some(rest) = lower.strip_prefix("@worktree/") {
         return match role {
             "builder" => None,
-            "writer" if rest == "readme.md" || rest.starts_with("docs/") => None,
-            _ => bad("only builder (and writer, for README.md and docs/**) may write `@worktree/**`"),
+            // `specs/107` §12.6 item 3: the writer also writes release-note fragments, `changelog.d/**`, and nothing else new.
+            "writer" if rest == "readme.md" || rest.starts_with("docs/") || rest.starts_with("changelog.d/") => None,
+            _ => bad("only builder (and writer, for README.md, docs/** and changelog.d/**) may write `@worktree/**`"),
         };
     }
     if lower.starts_with("@project/") {
@@ -1768,6 +1769,12 @@ mod tests {
     fn write_glob_rules() {
         assert!(write_glob_error("builder", "@worktree/**").is_none());
         assert!(write_glob_error("writer", "@worktree/docs/**").is_none());
+        // `specs/107` §12.6 item 3 (A4-AC10): the writer's one new scope, and nothing next to it.
+        assert!(write_glob_error("writer", "@worktree/changelog.d/**").is_none());
+        for wider in ["@worktree/**", "@worktree/changelog.dx/**", "@worktree/changelog.d/../src/**", "@worktree/src/**", "@worktree/CHANGELOG.md"] {
+            assert!(write_glob_error("writer", wider).is_some(), "{wider}");
+        }
+        assert!(write_glob_error("scout", "@worktree/changelog.d/**").is_some());
         assert!(write_glob_error("red-team", "@worktree/**").is_some());
         assert!(write_glob_error("builder", "@worktree/.git/hooks/x").is_some());
         assert!(write_glob_error("messenger", ".github/**").is_some());

@@ -767,7 +767,9 @@ fn the_plugin_and_marketplace_files_are_what_the_release_generates() {
     assert!(!repo.join("ecosystem/agy/delphi/sidecars").exists() && !repo.join("ecosystem/agy/delphi/hooks/hooks.json").exists());
     let agy_agents = repo.join("ecosystem/agy/delphi/agents");
     let agy_names: Vec<String> = std::fs::read_dir(&agy_agents).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
-    assert_eq!(agy_names.len(), 16, "twelve workers and four seats in ecosystem/agy/delphi/agents: {agy_names:?}");
+    // `specs/107` §12.3: the writer has no worker on agy (its worker would inherit every Delphi tool), so eleven workers.
+    assert_eq!(agy_names.len(), 15, "eleven workers and four seats in ecosystem/agy/delphi/agents: {agy_names:?}");
+    assert!(!agy_names.iter().any(|n| n.contains("writer")), "{agy_names:?}");
     std::fs::write(scratch.path().join("ecosystem/README.md"), "edited by hand").unwrap();
     let c = Command::new(DELPHI).args(["docs", "ecosystem", "--check", "--repo", scratch.path().to_str().unwrap()]).output().unwrap();
     assert!(!c.status.success(), "a hand edit must fail the check");
@@ -775,7 +777,9 @@ fn the_plugin_and_marketplace_files_are_what_the_release_generates() {
     // Spec 106 §13 A6-AC7: the Claude Code workers carry the role ID, the seats moved aside, and no file from before A6 is left.
     let agents = repo.join("ecosystem/claude-code/delphi/agents");
     let names: Vec<String> = std::fs::read_dir(&agents).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
-    for role in ["orchestrator", "architect", "builder", "scout", "investigator", "strategist", "red-team", "writer", "validator", "administrator", "assistant", "advocate"] {
+    // `specs/107` §12.3: the writer has no worker file (Copilot CLI loads this plugin and does not honour its deny list).
+    assert!(!names.iter().any(|n| n == "writer.md"), "{names:?}");
+    for role in ["orchestrator", "architect", "builder", "scout", "investigator", "strategist", "red-team", "validator", "administrator", "assistant", "advocate"] {
         let t = std::fs::read_to_string(agents.join(format!("{role}.md"))).unwrap_or_else(|_| panic!("{role}: no worker file"));
         assert!(t.starts_with(&format!("---\nname: {role}\n")), "{role}");
     }
@@ -783,7 +787,7 @@ fn the_plugin_and_marketplace_files_are_what_the_release_generates() {
         assert!(std::fs::read_to_string(agents.join(format!("{seat}-seat.md"))).unwrap().starts_with(&format!("---\nname: {seat}-seat\n")), "{seat}");
     }
     assert!(!names.iter().any(|n| n.ends_with("-worker.md")), "a worker file from before A6 is left: {names:?}");
-    assert_eq!(names.len(), 16, "twelve workers and four seats: {names:?}");
+    assert_eq!(names.len(), 15, "eleven workers and four seats: {names:?}");
 }
 
 /// Spec 106 §13 A6-AC8: `AGENTS.md` states the task-description convention for a role's subagent, with a placeholder and no theme

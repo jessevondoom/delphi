@@ -1,6 +1,6 @@
 ---
 name: fact-validation
-description: "Advisory: say whether a claim is true, and what you would conclude, from independent reputable corroboration. Writes nothing; never marks it validated. Use when about to cite a read claim as fact."
+description: "Fact-check the claims in a note or page before it enters the library. Advisory: whether each is true, from independent reputable corroboration. Writes nothing; never marks it validated."
 authorized_agents:
   - validator
 input_schema:

@@ -12,7 +12,7 @@
 //!   (`mcp_daemon.rs`), which this module never starts; the daemon applies the rules.
 //! * **The operator's switch.** `[mcp] enabled` is read before every tool call, so turning the feature off takes effect at once.
 //!   Off (or a `config.toml` that cannot be read as written) answers every tool call with `disabled_by_operator` and does nothing else.
-//! * **Bounded input.** The framing, the 64 KiB line limit and the envelope checks are `mcp_wire`'s, shared with `bundle serve`.
+//! * **Bounded input.** The framing, the line limit (`mcp_wire::MAX_LINE`) and the envelope checks are `mcp_wire`'s, shared with `bundle serve`.
 
 use crate::mcp_daemon::HostLink;
 use crate::mcp_packs::Packs;
@@ -180,6 +180,43 @@ pub const COUNCIL_NO_ANSWER_NEXT: &str = "Do not ask again: the Council may have
 /// `request_council`'s answer to `daemon_no_answer`: the same two lines with the Council's own `next`, or `None` for any other error.
 pub(crate) fn council_no_answer(error: &str) -> Option<String> {
     error.starts_with("daemon_no_answer").then(|| crate::mcp_daemon::with_next(error, COUNCIL_NO_ANSWER_NEXT))
+}
+
+/// `propose_kb_page`'s public arguments, checked against its advertised input schema before the link adds the transport's own
+/// `session`, `tool` and `cwd` (review of #1287): an object with no key the schema does not list, every required key present, and
+/// each value of its property's `type`, within its `minLength` and `maxLength` (in characters, as JSON Schema counts them) and one of
+/// its `enum` when it has one. A caller's `session`, `tool` or `cwd` is refused, never silently replaced; nothing is sent to the
+/// daemon. The limits are read from [`tools`], so what is advertised and what is enforced cannot drift.
+fn page_args(args: &Value) -> Result<(), String> {
+    let t = tools();
+    let schema = t.as_array().and_then(|a| a.iter().find(|x| x["name"] == "propose_kb_page")).map(|x| x["inputSchema"].clone()).unwrap_or_default();
+    let props = schema["properties"].as_object().cloned().unwrap_or_default();
+    let o = args.as_object().ok_or("invalid arguments: `propose_kb_page` takes an object")?;
+    if let Some(k) = o.keys().find(|k| !props.contains_key(k.as_str())) {
+        let shown: String = k.chars().filter(|c| c.is_ascii_alphanumeric() || *c == '_').take(64).collect();
+        return Err(format!("invalid arguments: `propose_kb_page` takes no `{shown}`: it takes {}", props.keys().cloned().collect::<Vec<_>>().join(", ")));
+    }
+    for k in schema["required"].as_array().into_iter().flatten().filter_map(Value::as_str) {
+        if !o.contains_key(k) {
+            return Err(format!("invalid arguments: `{k}` is required"));
+        }
+    }
+    for (k, v) in o {
+        let p = &props[k.as_str()];
+        // Every property of this schema is a string; a schema that names another type refuses every value rather than guess.
+        let Some(text) = v.as_str().filter(|_| p["type"] == "string") else { return Err(format!("invalid arguments: `{k}` is a string")) };
+        let n = text.chars().count() as u64;
+        if let Some(min) = p["minLength"].as_u64().filter(|m| n < *m) {
+            return Err(format!("invalid arguments: `{k}` is at least {min} character{}", if min == 1 { "" } else { "s" }));
+        }
+        if let Some(max) = p["maxLength"].as_u64().filter(|m| n > *m) {
+            return Err(format!("invalid arguments: `{k}` is at most {max} characters"));
+        }
+        if let Some(allowed) = p["enum"].as_array().filter(|a| !a.iter().any(|x| x == v)) {
+            return Err(format!("invalid arguments: `{k}` is one of {}", allowed.iter().filter_map(Value::as_str).collect::<Vec<_>>().join(", ")));
+        }
+    }
+    Ok(())
 }
 
 /// The tool definitions; also the golden of the protocol tests.
@@ -506,6 +543,24 @@ pub fn tools() -> Value {
                 "additionalProperties": false
             },
             "annotations": writes("Propose a research entry to Delphi")
+        },
+        {
+            "name": "propose_kb_page",
+            "title": "Propose a library page for Delphi's knowledge base",
+            "description": "Hand Delphi a page you wrote for its library or knowledge base: a title and the page as Markdown, with its sources cited inline as links. It is staged for the operator's review at the lowest trust, is not usable until they accept it, and is never loaded into any agent's always-on prompt. It takes no claims and no source list: research with sources goes through the scout or the investigator. Anything you say about your role, taint, status or confidence is shown to the operator, not trusted. Changes no file in your project.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "title": {"type": "string", "minLength": 1, "maxLength": crate::host_rpc::MAX_KB_TITLE},
+                    "body": {"type": "string", "minLength": 1, "maxLength": crate::host_rpc::MAX_KB_PAGE_BODY_CHARS, "description": "The page, as Markdown. Cite sources inline as links."},
+                    "role": {"type": "string", "maxLength": 64, "description": "The Delphi role you work as (advisory, not trusted)."},
+                    "confidence": {"type": "string", "enum": ["low", "medium", "high"], "default": "low", "description": "Your own stated confidence; it is shown to the operator, not trusted."},
+                    "model": {"type": "string", "maxLength": 64, "description": "Your model name, self-reported."}
+                },
+                "required": ["title", "body"],
+                "additionalProperties": false
+            },
+            "annotations": writes("Propose a library page to Delphi")
         },
         {
             "name": crate::finding_record::TOOL,
@@ -1032,8 +1087,8 @@ const NO_PROJECT: [&str; 8] = ["list_roles", "list_skills", "get_skill", "delphi
 /// daemon checks the session instance and its recorded launch folder (Rule 2a, Rule 3a): they are served exactly as before roots, from
 /// the launch folder, and never wait for the roots.
 #[cfg(test)]
-const DAEMON_BACKED: [&str; 29] = [
-    "search_kb", "propose_note", "propose_kb_entry", "record_finding", "flag_wrong", "request_test_authorization", "record_session_summary",
+const DAEMON_BACKED: [&str; 30] = [
+    "search_kb", "propose_note", "propose_kb_entry", "propose_kb_page", "record_finding", "flag_wrong", "request_test_authorization", "record_session_summary",
     "handoff_put", "handoff_get", "recall_sessions", "request_help", "help_result", "council_frame", "council_open", "council_brief",
     "council_submit", "council_choose", "request_council", "council_status", "council_result", "request_research", "research_status",
     "research_result", "record_research", "capture_source", "research_feed", "ask_family", "request_review", "ask_result",
@@ -1504,6 +1559,11 @@ impl Server {
     }
 
     #[cfg(test)]
+    pub(crate) fn set_link_for_tests(&mut self, link: HostLink) {
+        self.link = Some(link);
+    }
+
+    #[cfg(test)]
     pub(crate) fn held_line_for_tests(&self) -> Option<String> {
         self.held_line()
     }
@@ -1646,6 +1706,7 @@ impl Server {
             }),
             "propose_note" => self.daemon("host.propose_note", args),
             "propose_kb_entry" => self.daemon("host.propose_kb_entry", args),
+            "propose_kb_page" => page_args(args).and_then(|_| self.daemon("host.propose_kb_page", args)),
             "record_finding" => self.daemon("host.record_finding", args),
             "flag_wrong" => self.daemon("host.flag_wrong", args),
             "request_test_authorization" => self.daemon("host.request_test_authorization", args),
@@ -1695,6 +1756,8 @@ impl Server {
 
     /// A call through the daemon's host socket; the daemon's own answer, or why it could not be asked. How long the socket waits
     /// depends on the method ([`socket_wait`]).
+    /// Send `method` to the daemon. The link adds the transport's own `session`, `tool` and `cwd` over whatever `args` holds, so a
+    /// tool whose daemon method reads those keys checks its public arguments first (as [`page_args`] does).
     /// On a server the host's roots bound, only [`unbound_research`] goes out (062-A4).
     fn daemon(&self, method: &str, args: &Value) -> Result<String, String> {
         if self.roots_bound && !unbound_research(method, args) {
@@ -1780,7 +1843,14 @@ impl Server {
         }
         let packs = self.packs()?;
         let reg = ar::registry(packs.workspace());
-        let roles = ra::role_rows(packs)?;
+        let mut roles = ra::role_rows(packs)?;
+        // `specs/107` §12.3: a worker role with no worker file on the calling host (the writer, on every host today) cannot be
+        // dispatched there, so `route` gives it as `inside`. Derived from the host's files, never from the role's own locus; an
+        // unknown client has no writer file, so it gets `inside` too. `get_agent` still serves the pack.
+        let host = self.client.lock().unwrap().as_deref().and_then(crate::mcp_hosts::host_of_client).unwrap_or("");
+        for r in roles.iter_mut() {
+            r.locus = crate::mcp_hosts::locus_on_host(host, &r.id, &r.locus).to_string();
+        }
         let settings = self.config_path.as_ref().and_then(|p| std::fs::read_to_string(p).ok()).map(|t| ra::settings_in(&t)).unwrap_or_default();
         let mut routed = ra::route(&reg.entries, &roles, &ar::Query { text: task, domain, role, limit }, settings.adopt_threshold, None);
         let ranked = ra::ranked_top(&routed);
@@ -2723,10 +2793,10 @@ mod tests {
         let r = call(&mut s, json!({"jsonrpc": "2.0", "id": 3, "method": "tools/list"}));
         let tools = r["result"]["tools"].as_array().unwrap();
         let names: Vec<&str> = tools.iter().map(|t| t["name"].as_str().unwrap()).collect();
-        assert_eq!(names, ["search_kb", "list_roles", "delphi_roster", "session_brief", "get_agent", "list_skills", "get_skill", "specs_status", "specs_show", "specs_list", "scaffold_status", "search_project", "search_memory", "query_memory", "kb_retrieve", "consult_orchestrator", "spawn_agent_pack", "route", "propose_note", "request_test_authorization", "propose_kb_entry", "record_finding", "flag_wrong", "propose_council_record", "record_session_summary", "handoff_put", "handoff_get", "recall_sessions", "request_help", "help_result", "council_frame", "council_open", "council_brief", "council_submit", "council_choose", "request_council", "council_status", "council_result", "request_research", "research_status", "research_result", "record_research", "capture_source", "research_feed", "cancel_job", "ask_family", "request_review", "ask_result"]);
+        assert_eq!(names, ["search_kb", "list_roles", "delphi_roster", "session_brief", "get_agent", "list_skills", "get_skill", "specs_status", "specs_show", "specs_list", "scaffold_status", "search_project", "search_memory", "query_memory", "kb_retrieve", "consult_orchestrator", "spawn_agent_pack", "route", "propose_note", "request_test_authorization", "propose_kb_entry", "propose_kb_page", "record_finding", "flag_wrong", "propose_council_record", "record_session_summary", "handoff_put", "handoff_get", "recall_sessions", "request_help", "help_result", "council_frame", "council_open", "council_brief", "council_submit", "council_choose", "request_council", "council_status", "council_result", "request_research", "research_status", "research_result", "record_research", "capture_source", "research_feed", "cancel_job", "ask_family", "request_review", "ask_result"]);
         assert_eq!(socket_wait("host.recall_sessions"), QUICK_WAIT, "recall is a quick read");
         for t in tools {
-            let writes = ["propose_note", "request_test_authorization", "propose_kb_entry", "record_finding", "flag_wrong", "propose_council_record", "record_session_summary", "handoff_put", "request_help", "request_council", "request_research", "record_research", "capture_source", "research_feed", "council_open", "council_submit", "council_choose", "cancel_job", "ask_family", "request_review"].contains(&t["name"].as_str().unwrap());
+            let writes = ["propose_note", "request_test_authorization", "propose_kb_entry", "propose_kb_page", "record_finding", "flag_wrong", "propose_council_record", "record_session_summary", "handoff_put", "request_help", "request_council", "request_research", "record_research", "capture_source", "research_feed", "council_open", "council_submit", "council_choose", "cancel_job", "ask_family", "request_review"].contains(&t["name"].as_str().unwrap());
             assert_eq!(t["annotations"]["readOnlyHint"], !writes, "{}", t["name"]);
             assert_eq!(t["annotations"]["destructiveHint"], false, "{}", t["name"]);
             // `record_research` makes the daemon fetch the public pages the host names, under its runner's rules (`specs/113` §2 item 3).
@@ -2963,6 +3033,38 @@ mod tests {
         assert_eq!(crate::mcp_packs::pack_hash_of(&codex), Some(held.as_str()));
     }
 
+    /// `specs/107` §12.3 (review of #1287, P2): on a host with no writer worker file (every host today, and an unknown client),
+    /// `route` gives the writer `locus: inside`, derived from the host's worker files; the other worker roles keep their locus, and
+    /// `get_agent` still serves the writer's pack there.
+    #[test]
+    fn route_gives_the_writer_inside_where_the_host_has_no_writer_worker() {
+        let (_t, dir) = real_ws();
+        for client in ["claude-code", "codex-mcp-client", "antigravity-client", "t"] {
+            let mut s = Server::new(&dir);
+            call(&mut s, json!({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": client, "version": "1"}}}));
+            let host = crate::mcp_hosts::host_of_client(client).unwrap_or("");
+            assert!(!crate::mcp_hosts::has_worker_file(host, "writer"), "{client}");
+            let locus_of = |s: &mut Server, task: &str, role: &str| -> String {
+                let r: Value = serde_json::from_str(&text_of(&call_tool(s, "route", json!({"task": task, "role": role})))).unwrap();
+                let c = r["candidates"].as_array().unwrap().iter().find(|c| c["role"] == role).unwrap_or_else(|| panic!("{client}: no {role} in {r}")).clone();
+                c["locus"].as_str().unwrap().to_string()
+            };
+            assert_eq!(locus_of(&mut s, "@writer summarize the draft", "writer"), "inside", "{client}");
+            assert_eq!(locus_of(&mut s, "@builder implement the parser and run the tests", "builder"), "either", "{client}: other roles are unchanged");
+            let pack = text_of(&call_tool(&mut s, "get_agent", json!({"role": "writer"})));
+            assert!(pack.contains("(writer, via delphi)") && pack.contains("# Delphi agent pack: writer"), "{client}: {pack}");
+        }
+        // The rule itself: only a retired worker role on a host without its file, and never a role already `inside`.
+        assert_eq!(crate::mcp_hosts::locus_on_host("claude-code", "writer", "either"), "inside");
+        assert_eq!(crate::mcp_hosts::locus_on_host("claude-code", "writer", "host"), "inside");
+        assert_eq!(crate::mcp_hosts::locus_on_host("claude-code", "builder", "either"), "either");
+        assert_eq!(crate::mcp_hosts::locus_on_host("", "scout", "host"), "host");
+        assert_eq!(crate::mcp_hosts::locus_on_host("agy", "messenger", "inside"), "inside");
+        // A host that has the writer's worker file (one that joins WRITER_WORKER_HOSTS after a live check) keeps its locus.
+        assert_eq!(crate::mcp_hosts::locus_with_worker(true, "writer", "either"), "either");
+        assert_eq!(crate::mcp_hosts::locus_with_worker(false, "writer", "either"), "inside");
+    }
+
     /// `specs/147 AC-4`: `antigravity-client` receives `host_adapter: agy v1, hash ...` in `get_agent`.
     #[test]
     fn get_agent_serves_agy_adapter_header_for_antigravity_client() {
@@ -3128,8 +3230,8 @@ mod tests {
 
     /// The tools refused in a held folder (`specs/058` §23.2 R4). Every tool is in exactly one of this list and `HELD_ALLOWED`, so a
     /// tool added later fails the test below until it is classified.
-    const HELD_REFUSED: [&str; 25] = [
-        "consult_orchestrator", "spawn_agent_pack", "route", "propose_note", "request_test_authorization", "propose_kb_entry", "record_finding", "flag_wrong",
+    const HELD_REFUSED: [&str; 26] = [
+        "consult_orchestrator", "spawn_agent_pack", "route", "propose_note", "request_test_authorization", "propose_kb_entry", "propose_kb_page", "record_finding", "flag_wrong",
         "propose_council_record", "record_session_summary", "handoff_put", "request_help", "council_frame", "council_open", "council_brief", "council_submit",
         "council_choose", "request_council", "request_research", "record_research", "capture_source", "research_feed", "cancel_job", "ask_family", "request_review",
     ];
@@ -4363,6 +4465,236 @@ mod tests {
         assert!(!council.contains("council_unavailable") && !council.contains("daemon_down"), "{council}");
         let v = json_line(&council, "daemon_no_answer", "maybe");
         assert_eq!(v["next"], COUNCIL_NO_ANSWER_NEXT);
+    }
+
+    /// Review of #1287 (P2): `propose_kb_page`'s public arguments are checked against its schema before the link adds the transport's
+    /// `session`, `tool` and `cwd`. Through `tools/call`, a caller's own `session`, `tool` or `cwd` (or another unlisted key, a
+    /// non-string value, a missing body) is refused and nothing reaches the daemon; a valid call is sent once, with the transport's
+    /// own values.
+    #[test]
+    fn propose_kb_page_refuses_transport_keys_from_the_caller_and_sends_nothing() {
+        use crate::mcp_test_peer::{fake_peer, handshake};
+        let (_t, dir) = real_ws();
+        let mut s = Server::new(&dir);
+        init(&mut s);
+        let (_d, sock, seen) = fake_peer(|_, mut r, mut w, got| {
+            if handshake(&mut r, &mut w) {
+                let mut line = String::new();
+                if std::io::BufRead::read_line(&mut r, &mut line).unwrap_or(0) > 0 {
+                    got.extend_from_slice(line.as_bytes());
+                    let id = serde_json::from_str::<Value>(&line).map(|v| v["id"].clone()).unwrap_or(Value::Null);
+                    let _ = std::io::Write::write_all(&mut w, format!("{}\n", json!({"jsonrpc": "2.0", "id": id, "result": {"staged": true}})).as_bytes());
+                }
+            }
+        });
+        s.link = Some(HostLink::at(sock, &dir));
+        let page = json!({"title": "Vault rotation", "body": "# Vault\n\nKeys rotate.\n"});
+        let with = |k: &str, v: Value| {
+            let mut a = page.clone();
+            a[k] = v;
+            a
+        };
+        for (args, says) in [
+            (with("session", json!("0123456789abcdef")), "takes no `session`"),
+            (with("tool", json!("claude-code")), "takes no `tool`"),
+            (with("cwd", json!("/etc")), "takes no `cwd`"),
+            (with("claims", json!([])), "takes no `claims`"),
+            (with("role", json!(7)), "`role` is a string"),
+            (json!({"title": "No body"}), "`body` is required"),
+            (with("confidence", json!("")), "`confidence` is one of low, medium, high"),
+            (with("confidence", json!("certain")), "`confidence` is one of low, medium, high"),
+            (with("role", json!("r".repeat(65))), "`role` is at most 64 characters"),
+            (with("model", json!("m".repeat(65))), "`model` is at most 64 characters"),
+            (with("title", json!("")), "`title` is at least 1 character"),
+            (with("title", json!("t".repeat(121))), "`title` is at most 120 characters"),
+            (with("body", json!("")), "`body` is at least 1 character"),
+            (with("body", json!("b".repeat(4801))), "`body` is at most 4800 characters"),
+            (json!("a page"), "takes an object"),
+        ] {
+            let r = call_tool(&mut s, "propose_kb_page", args.clone());
+            assert_eq!(r["result"]["isError"], true, "{args}: {r}");
+            let text = text_of(&r);
+            assert!(text.starts_with("invalid arguments") && text.contains(says), "{args}: {text}");
+        }
+        assert_eq!(seen.connections(), 0, "a refused call never reaches the daemon, so nothing is staged");
+        // At the limits, counted in characters as JSON Schema does (a 64-character role of two-byte characters is allowed).
+        assert!(page_args(&json!({"title": "t".repeat(120), "body": "b", "role": "é".repeat(64), "model": "m".repeat(64), "confidence": "high"})).is_ok());
+        assert_eq!(seen.connections(), 0, "a refused call never reaches the daemon, so nothing is staged");
+        let r = call_tool(&mut s, "propose_kb_page", with("role", json!("writer")));
+        assert_eq!(r["result"]["isError"], false, "{r}");
+        for _ in 0..200 {
+            if seen.connections() == 1 {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        assert_eq!(seen.requests(), 1, "the valid call is sent once");
+        let sent: Value = serde_json::from_slice(&seen.0.lock().unwrap()[0]).unwrap();
+        assert_eq!(sent["method"], "host.propose_kb_page");
+        let session = sent["params"]["session"].as_str().unwrap();
+        assert!(session.len() == 16 && session.bytes().all(|b| b.is_ascii_hexdigit()) && session != "0123456789abcdef", "the transport's own session: {sent}");
+        assert_eq!(sent["params"]["cwd"].as_str(), Some(&*dir.to_string_lossy()), "the transport's own cwd");
+        assert_eq!((sent["params"]["role"].as_str(), sent["params"]["title"].as_str()), (Some("writer"), Some("Vault rotation")));
+    }
+
+    /// The most bytes a schema-valid value of `s` can take as compact JSON when the client escapes every character it may
+    /// (`\uXXXX`, and a character outside the Basic Multilingual Plane as a surrogate pair: 12 bytes for one character). A string
+    /// or array with no upper bound is named in `open`.
+    fn worst_json(s: &Value, at: &str, open: &mut Vec<String>) -> usize {
+        let str_of = |chars: usize| 2 + 12 * chars;
+        if let Some(alts) = s.get("oneOf").or(s.get("anyOf")).and_then(Value::as_array) {
+            return alts.iter().map(|a| worst_json(a, at, open)).max().unwrap_or(0);
+        }
+        if let Some(e) = s.get("enum").and_then(Value::as_array) {
+            return e.iter().map(|v| v.as_str().map_or_else(|| v.to_string().len(), |t| str_of(t.chars().count()))).max().unwrap_or(0);
+        }
+        match s["type"].as_str() {
+            Some("string") => match s["maxLength"].as_u64() {
+                Some(n) => str_of(n as usize),
+                None => {
+                    open.push(at.to_string());
+                    0
+                }
+            },
+            Some("integer") | Some("number") => 32,
+            Some("boolean") => 5,
+            Some("array") => match s["maxItems"].as_u64() {
+                Some(n) => 2 + n as usize * (worst_json(&s["items"], &format!("{at}[]"), open) + 1),
+                None => {
+                    open.push(format!("{at}[]"));
+                    0
+                }
+            },
+            _ => {
+                if s.get("additionalProperties").is_some_and(|a| a != false) {
+                    open.push(format!("{at}{{*}}"));
+                }
+                2 + s["properties"].as_object().map_or(0, |p| p.iter().map(|(k, v)| str_of(k.chars().count()) + 1 + worst_json(v, &format!("{at}.{k}"), open) + 1).sum())
+            }
+        }
+    }
+
+    /// Review of #1287 rounds 4 and 5: the request line stays at 64 KiB (specs 025 §4.4 and 062 §3.1), and `propose_kb_page`'s
+    /// largest schema-valid call, at the worst escaping a client may use (12 bytes a character) and with room for the envelope,
+    /// fits it. Older tools whose schemas allow more than the line are named, exactly, so no new one can join them; so are the
+    /// older fields with no bound at all.
+    #[test]
+    fn the_page_tool_fits_the_64_kib_line_at_worst_case_escaping_and_no_new_tool_outgrows_it() {
+        const ENVELOPE: usize = 4096; // {"jsonrpc","id","method","params":{"name","arguments","_meta":{"progressToken"}}}, ids and tokens
+        assert_eq!(crate::mcp_wire::MAX_LINE, 64 * 1024, "specs 025 §4.4 and 062 §3.1");
+        let mut open = Vec::new();
+        let mut over = Vec::new();
+        let mut page_worst = 0;
+        for t in tools().as_array().unwrap().iter().chain(crate::bundle_serve::tools().as_array().unwrap()) {
+            let name = t["name"].as_str().unwrap().to_string();
+            let w = worst_json(&t["inputSchema"], &name, &mut open);
+            if name == "propose_kb_page" {
+                page_worst = w;
+            }
+            if w + ENVELOPE > crate::mcp_wire::MAX_LINE {
+                over.push(name);
+            }
+        }
+        assert!(page_worst > 0 && page_worst + ENVELOPE <= crate::mcp_wire::MAX_LINE, "propose_kb_page can take {page_worst} bytes");
+        // The page body is the largest the line allows, to within a hundred characters.
+        assert!(page_worst + ENVELOPE + 100 * 12 > crate::mcp_wire::MAX_LINE, "{page_worst}");
+        // Tools that predate spec 107 D2 and whose schemas already allow more than 64 KiB at worst-case escaping: a call that large
+        // is refused whole at the line, before anything is read or sent, as on main. Reported, not changed, here.
+        over.sort();
+        const OVER_BEFORE: &[&str] = &[
+            "ask_family",
+            "capture_source",
+            "consult_orchestrator",
+            "council_frame",
+            "council_open",
+            "council_submit",
+            "handoff_put",
+            "propose_council_record",
+            "record_finding",
+            "record_research",
+            "record_session_summary",
+            "request_council",
+            "request_help",
+            "request_research",
+            "research_feed",
+        ];
+        assert_eq!(over, OVER_BEFORE, "a tool new to the line's overflow");
+        // Fields that predate this slice and still have no bound in their schema: the line limit is their only bound, as before.
+        const OPEN_BEFORE: [&str; 7] = [
+            "request_test_authorization.manifest[].argv[]",
+            "request_test_authorization.manifest[].files[]",
+            "propose_council_record.seats_consulted[]",
+            "council_open.foreign_seats[].family",
+            "ask_family.family",
+            "request_review.family",
+            "search.bundle",
+        ];
+        open.retain(|f| !OPEN_BEFORE.contains(&f.as_str()));
+        assert!(open.is_empty(), "every string and array a new tool takes needs a bound: {open:?}");
+    }
+
+    /// Review of #1287 round 5, through the stdio framing `delphi mcp` reads (`mcp_serve::serve`, not `Server::handle`): at the
+    /// boundary. A page of 4,800 emoji, each escaped as a `\uXXXX` surrogate pair (57,600 bytes of body on the line), with a full
+    /// title, role and model escaped the same way, is read whole, passed on to the daemon once with the body intact, and answered;
+    /// 4,801 is refused as a tool error and never sent; a line one byte over 64 KiB is refused at the framing.
+    #[test]
+    fn a_page_at_the_body_limit_crosses_the_stdio_framing_whole_and_one_more_character_is_refused() {
+        use crate::mcp_test_peer::{fake_peer, handshake};
+        use std::sync::{Arc, Mutex};
+        #[derive(Clone, Default)]
+        struct Sink(Arc<Mutex<Vec<u8>>>);
+        impl Write for Sink {
+            fn write(&mut self, b: &[u8]) -> std::io::Result<usize> {
+                self.0.lock().unwrap().extend_from_slice(b);
+                Ok(b.len())
+            }
+            fn flush(&mut self) -> std::io::Result<()> {
+                Ok(())
+            }
+        }
+        let (_t, dir) = real_ws();
+        let mut s = Server::new(&dir);
+        init(&mut s);
+        let (_d, sock, seen) = fake_peer(|_, mut r, mut w, got| {
+            if handshake(&mut r, &mut w) {
+                let mut line = String::new();
+                while std::io::BufRead::read_line(&mut r, &mut line).unwrap_or(0) > 0 {
+                    got.extend_from_slice(line.as_bytes());
+                    let id = serde_json::from_str::<Value>(&line).map(|v| v["id"].clone()).unwrap_or(Value::Null);
+                    let _ = std::io::Write::write_all(&mut w, format!("{}\n", json!({"jsonrpc": "2.0", "id": id, "result": {"staged": true, "path": "drafts/x.md"}})).as_bytes());
+                    line.clear();
+                }
+            }
+        });
+        s.link = Some(HostLink::at(sock, &dir));
+        let e = |n: usize| "\\uD83D\\uDE00".repeat(n);
+        let call = |id: u64, body: &str| format!(r#"{{"jsonrpc":"2.0","id":{id},"method":"tools/call","params":{{"name":"propose_kb_page","arguments":{{"title":"{}","body":"{body}","role":"{}","model":"{}","confidence":"medium"}}}}}}"#, e(120), e(64), e(64));
+        let at = call(7, &e(4_800));
+        let past = call(8, &e(4_801));
+        assert!(at.len() > 59 * 1024 && at.len() <= crate::mcp_wire::MAX_LINE, "{}", at.len());
+        assert!(past.len() <= crate::mcp_wire::MAX_LINE, "one more character still fits the line, so the tool refuses it: {}", past.len());
+        let over = format!("{}\n", "x".repeat(crate::mcp_wire::MAX_LINE + 1));
+        let input = format!("{at}\n{past}\n{over}");
+        let out = Sink::default();
+        crate::mcp_serve::serve(Arc::new(s), std::io::Cursor::new(input.into_bytes()), out.clone());
+        let text = String::from_utf8(out.0.lock().unwrap().clone()).unwrap();
+        let replies: Vec<Value> = text.lines().map(|l| serde_json::from_str(l).unwrap()).collect();
+        let page = replies.iter().find(|r| r["id"] == 7).unwrap_or_else(|| panic!("no answer to the page: {text}"));
+        assert_eq!(page["result"]["isError"], false, "{page}");
+        let refused = replies.iter().find(|r| r["id"] == 8).unwrap_or_else(|| panic!("no answer to the longer page: {text}"));
+        assert_eq!(refused["result"]["isError"], true, "{refused}");
+        assert!(refused["result"]["content"][0]["text"].as_str().unwrap().contains("`body` is at most 4800 characters"), "{refused}");
+        // The fake daemon records a connection once it has read to its end, which can be just after the answer came back.
+        let until = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        while seen.connections() == 0 && std::time::Instant::now() < until {
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        assert_eq!(seen.requests(), 1, "only the page at the limit is passed on");
+        let sent: Value = serde_json::from_slice(&seen.0.lock().unwrap()[0]).unwrap();
+        assert_eq!(sent["params"]["body"].as_str(), Some("\u{1F600}".repeat(4_800).as_str()), "the body crossed whole");
+        let long = replies.iter().find(|r| r["id"].is_null()).unwrap_or_else(|| panic!("the long line is answered: {text}"));
+        assert_eq!(long["error"]["code"], -32600, "{long}");
+        assert!(long["error"]["message"].as_str().unwrap().contains("64 KiB"), "{long}");
     }
 
     #[test]
