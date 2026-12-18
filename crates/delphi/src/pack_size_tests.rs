@@ -291,3 +291,22 @@ fn an_unratified_theme_value_never_reaches_the_card() {
     assert!(!card.contains("ZZ-Forged-Name"), "an unratified theme value reached the card");
     assert!(card.contains(&name), "the ratified name is there");
 }
+
+/// §16.1 item 6: when the operator's home copy of the theme is not what was ratified, the workspace's ratified copy gives the names, not
+/// the built-in theme.
+#[test]
+fn a_custom_theme_gives_its_ratified_names_even_when_the_home_copy_changes() {
+    let t = tempfile::tempdir().unwrap();
+    let home = t.path().join("home");
+    let greek = delphi_core::theme_names::DEFAULT_THEME_TEXT.to_string();
+    let builtin = delphi_core::theme_names::ThemeResolver::default().display_name("builder");
+    std::fs::create_dir_all(home.join("themes/mine")).unwrap();
+    std::fs::write(home.join("themes/mine/theme.md"), greek.replace(&builtin, "Ratified-Builder")).unwrap();
+    init(&InitOptions { home: home.clone(), workspace: "w".into(), projects: vec![], theme: "mine".into() }).unwrap();
+    let packs = Packs::new(WorkspacePaths::new(&home, "w"));
+    let card = packs.team_card().unwrap();
+    assert!(card.contains("Ratified-Builder") && !card.contains(&builtin), "the ratified custom name is on the card");
+    std::fs::write(home.join("themes/mine/theme.md"), greek.replace(&builtin, "Forged-Builder")).unwrap();
+    let card = packs.team_card().unwrap();
+    assert!(card.contains("Ratified-Builder") && !card.contains("Forged-Builder") && !card.contains(&builtin), "the workspace's ratified copy answers, not the built-in theme");
+}

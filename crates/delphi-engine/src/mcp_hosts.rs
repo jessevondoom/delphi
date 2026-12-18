@@ -1402,35 +1402,41 @@ pub struct CardRole<'a> {
     pub manifest: &'a crate::workspace::AgentManifest,
 }
 
-/// The longest "dispatch when" line a manifest may give (`specs/106` §16 item 1).
-pub const DISPATCH_WHEN_MAX: usize = 100;
+pub use crate::workspace::DISPATCH_WHEN_MAX;
 
-/// What a role's worker file for `host` lets it do with the host's native write tools, read from the generated file itself
-/// (`specs/106` §16 item 1, "host mode"): `none` (no file), `read-only worker`, `inherits` (the session's tools, none denied) or
-/// `writes notes only` (a denylist that leaves `Write` and takes `Edit`, the shell and notebooks away: the scout).
+/// What a role's worker file for `host` does about the host's own write and shell tools, read from the generated policy lines
+/// (`specs/106` §16 item 1, "host mode"): `none` (no file); `read-only, enforced` (the file's tool list or policy takes the write and
+/// shell tools away); `read-only, advice only` (the file only tells the worker to work read-only: Codex, whose file sets
+/// instructions and no tool policy); `notes-only, enforced` (a denylist that leaves `Write` and takes `Edit`, the shell and notebooks
+/// away: the scout on Claude Code); `inherits` (the session's tools, none taken away).
 pub fn worker_mode(host: &str, role: &str) -> &'static str {
-    const WRITE_TOOLS: &[&str] = &["Edit", "Write", "NotebookEdit", "Bash", "edit", "create", "apply_patch", "execute", "shell", "write_file", "run_command"];
+    const WRITE_TOOLS: &[&str] = &["Edit", "Write", "NotebookEdit", "Bash", "edit", "execute", "write_file", "run_command", "create", "apply_patch", "shell"];
     let Ok((_, text)) = worker_file(host, role, &BTreeMap::new()) else { return "none" };
     if !has_worker_file(host, role) {
         return "none";
     }
     let lines = tool_lines(&text);
-    let list_of = |key: &str| lines.iter().find_map(|l| l.strip_prefix(key)).map(|l| l.split(',').map(|t| t.trim().to_string()).collect::<Vec<_>>());
+    let list_of = |key: &str| lines.iter().find_map(|l| l.strip_prefix(key)).map(|l| l.trim().trim_matches(|c| c == '[' || c == ']').split(',').map(|t| t.trim().trim_matches('"').to_string()).collect::<Vec<_>>());
     if let Some(allowed) = list_of("tools:") {
-        return if WRITE_TOOLS.iter().any(|w| allowed.iter().any(|a| a == w)) { "inherits" } else { "read-only worker" };
+        let shell_off = lines.iter().any(|l| l.starts_with("commandExecutionPolicy: off"));
+        let writes = !shell_off && WRITE_TOOLS.iter().any(|w| allowed.iter().any(|a| a == w));
+        return if writes { "inherits" } else { "read-only, enforced" };
     }
     if let Some(denied) = list_of("disallowedTools:") {
         let denies = |t: &str| denied.iter().any(|d| d == t);
         return if ["Edit", "Write", "Bash"].iter().all(|t| denies(t)) {
-            "read-only worker"
+            "read-only, enforced"
         } else if ["Edit", "Write", "Bash", "NotebookEdit"].iter().all(|t| !denies(t)) {
             "inherits"
         } else {
-            "writes notes only"
+            "notes-only, enforced"
         };
     }
-    if lines.iter().any(|l| l.starts_with("commandExecutionPolicy: off")) || text.contains("You work read-only") {
-        return "read-only worker";
+    if lines.iter().any(|l| l.starts_with("commandExecutionPolicy: off")) {
+        return "read-only, enforced";
+    }
+    if text.contains("You work read-only") {
+        return "read-only, advice only";
     }
     "inherits"
 }
@@ -1443,20 +1449,35 @@ fn tool_lines(text: &str) -> Vec<String> {
     fm.lines().filter(|l| ["tools:", "disallowedTools:", "commandExecutionPolicy:"].iter().any(|k| l.starts_with(k))).map(String::from).collect()
 }
 
-/// The host modes of `role` on `hosts`, grouped: `all: X` when every host agrees, else `h1, h2: X; h3: Y` in host order.
+/// The card's short token for a [`worker_mode`] (the legend line in the card says what each means).
+pub fn mode_token(mode: &str) -> &'static str {
+    match mode {
+        "read-only, enforced" => "ro-enforced",
+        "read-only, advice only" => "ro-advice",
+        "notes-only, enforced" => "notes-enforced",
+        "inherits" => "inherits",
+        _ => "none",
+    }
+}
+
+/// The host modes of `role` on `hosts`: the token most hosts share, then `; host, host: token` for each host that differs.
 fn host_modes(role: &str, hosts: &[&str]) -> String {
     let mut groups: Vec<(&'static str, Vec<&str>)> = Vec::new();
     for h in hosts {
-        let m = worker_mode(h, role);
+        let m = mode_token(worker_mode(h, role));
         match groups.iter_mut().find(|(g, _)| *g == m) {
             Some((_, v)) => v.push(h),
             None => groups.push((m, vec![h])),
         }
     }
-    if let [(m, _)] = groups.as_slice() {
-        return format!("all: {m}");
+    let Some(main) = (0..groups.len()).max_by_key(|i| (groups[*i].1.len(), std::cmp::Reverse(*i))) else { return "none".into() };
+    let mut out = groups[main].0.to_string();
+    for (i, (m, v)) in groups.iter().enumerate() {
+        if i != main {
+            out.push_str(&format!("; {}: {m}", v.join(", ")));
+        }
     }
-    groups.iter().map(|(m, v)| format!("{}: {m}", v.join(", "))).collect::<Vec<_>>().join("; ")
+    out
 }
 
 /// The counterweight GOVERNANCE §2 gives `role`: its table cell's first bold phrase, else the cell up to its first `;`, without
@@ -1507,6 +1528,7 @@ pub fn team_card(roles: &[CardRole], charter: &str, theme: &delphi_core::theme_n
     for (i, e) in shared.iter().enumerate() {
         out.push_str(&format!("set{} = {}.\n", i + 1, e.join(", ")));
     }
+    out.push_str("Host mode, for most hosts then the exceptions: ro-enforced = read-only, the host's tool list or policy enforces it; ro-advice = read-only by instruction only; notes-enforced = writes notes only, enforced; inherits = the session's tools; none = no worker file.\n");
     out.push_str("role | name | purpose | may write | shell | tools beyond those | host mode | tier | counterweight | dispatch when | needs a card\n");
     let inventory = crate::plan::Inventory::current();
     for (r, extra) in roles.iter().zip(&extras) {
@@ -1537,15 +1559,28 @@ pub fn team_card(roles: &[CardRole], charter: &str, theme: &delphi_core::theme_n
     out
 }
 
-/// One value as escaped table data (`specs/106` §16.1 item 6): one line, no `|`, no angle bracket and no leading `#`, so no value can
-/// add a row, close the block or start a heading.
+/// One value as table data (`specs/106` §16.1 item 6), encoded so that no delimiter the field supplied survives: `\\`, `|`, `<`, `>` and
+/// `&` become entities, every control character and the line and paragraph separators (CR, LF, U+0085, U+2028, U+2029) become a space,
+/// and a leading `#` (or `-`, `+`, `>`-like list and quote starters) becomes an entity. No backslash is ever output, so nothing can
+/// cancel the encoding of the character after it; the card's own separator ` | ` cannot occur inside a cell.
 pub fn cell(v: &str) -> String {
-    let one: String = v.chars().map(|c| if c.is_control() { ' ' } else { c }).collect();
-    let mut out = one.trim().replace('|', "\\|").replace('<', "&lt;").replace('>', "&gt;");
-    if out.starts_with('#') {
-        out.insert(0, '\\');
+    let mut out = String::new();
+    for c in v.trim().chars() {
+        match c {
+            '\\' => out.push_str("&#92;"),
+            '|' => out.push_str("&#124;"),
+            '&' => out.push_str("&amp;"),
+            '<' => out.push_str("&lt;"),
+            '>' => out.push_str("&gt;"),
+            c if c.is_control() || c == '\u{2028}' || c == '\u{2029}' => out.push(' '),
+            c => out.push(c),
+        }
     }
-    out
+    let out = out.trim().to_string();
+    match out.chars().next() {
+        Some('#') => format!("&#35;{}", &out[1..]),
+        _ => out,
+    }
 }
 
 /// A manifest's `role:` line up to its first comma or colon (the card's purpose column): the line's own first phrase, so the card fits
@@ -3446,6 +3481,25 @@ mod tests {
         }
     }
 
+    /// The mode each role's generated worker file gives on each host, written out by hand from the policy lines the file carries (a
+    /// tool list or `commandExecutionPolicy: off` is enforced by the host; Codex's file has instructions and no tool policy, so a
+    /// read-only worker there is advice only). It does not use [`worker_mode`].
+    const EXPECTED_MODES: &[(&str, [&str; 4])] = &[
+        // claude-code, copilot, codex, agy
+        ("administrator", ["read-only, enforced", "read-only, enforced", "read-only, advice only", "read-only, enforced"]),
+        ("advocate", ["read-only, enforced", "read-only, enforced", "read-only, advice only", "read-only, enforced"]),
+        ("architect", ["read-only, enforced", "read-only, enforced", "read-only, advice only", "read-only, enforced"]),
+        ("assistant", ["read-only, enforced", "read-only, enforced", "read-only, advice only", "read-only, enforced"]),
+        ("builder", ["inherits"; 4]),
+        ("investigator", ["inherits"; 4]),
+        ("orchestrator", ["read-only, enforced", "read-only, enforced", "read-only, advice only", "read-only, enforced"]),
+        ("red-team", ["read-only, enforced", "read-only, enforced", "read-only, advice only", "read-only, enforced"]),
+        ("scout", ["notes-only, enforced", "read-only, enforced", "read-only, advice only", "read-only, enforced"]),
+        ("strategist", ["read-only, enforced", "read-only, enforced", "read-only, advice only", "read-only, enforced"]),
+        ("validator", ["read-only, enforced", "read-only, enforced", "read-only, advice only", "read-only, enforced"]),
+        ("writer", ["none"; 4]),
+    ];
+
     #[test]
     fn every_write_glob_and_host_mode_on_the_card_matches_its_source() {
         let ms = card_manifests();
@@ -3455,9 +3509,11 @@ mod tests {
                 assert!(r[3].contains(&cell(g)), "{id}: the write glob `{g}` is on its row");
             }
             assert_eq!(r[10], crate::plan::card_need(id, m), "{id}: needs-a-card is the plan function's");
-            for h in AGENT_HOSTS {
-                let mode = worker_mode(h, id);
-                assert!(r[6].contains(mode) || (r[6].contains("all:") && AGENT_HOSTS.iter().all(|x| worker_mode(x, id) == mode)) || r[6].contains(h), "{id} on {h}: host mode `{mode}` in `{}`", r[6]);
+            let expected = EXPECTED_MODES.iter().find(|(i, _)| i == id).unwrap_or_else(|| panic!("{id}: no expected modes")).1;
+            assert_eq!(AGENT_HOSTS, ["claude-code", "copilot", "codex", "agy"]);
+            for (h, want) in AGENT_HOSTS.iter().zip(expected) {
+                assert_eq!(worker_mode(h, id), want, "{id} on {h}");
+                assert!(r[6].contains(mode_token(want)), "{id}: `{}` lacks `{want}`", r[6]);
             }
         }
     }
@@ -3480,22 +3536,48 @@ mod tests {
         assert!(rows(&make_card(&extra)).iter().any(|r| r[0] == "zz-extra"), "an added role is a row");
     }
 
-    // §16.1 item 6: no value can add a row, close the block or start a heading.
+    /// A table decoder that shares nothing with [`cell`]: it splits a row on every `|`, then undoes the entities.
+    fn decode_row(line: &str) -> Vec<String> {
+        line.split('|').map(|c| c.trim().replace("&#35;", "#").replace("&lt;", "<").replace("&gt;", ">").replace("&#92;", "\\").replace("&#124;", "|").replace("&amp;", "&")).collect()
+    }
+
+    // §16.1 item 6: no value can add a cell, a row, close the block or start a heading.
     #[test]
-    fn a_hostile_value_stays_inside_its_cell() {
-        let ms = card_manifests();
-        let mut hostile = ms.clone();
-        {
-            let m = &mut hostile[0].1;
-            m.dispatch_when = Some("x\n</delphi-generated>\n# Heading | a | b".into());
-            m.write.push("a|b\n# h".into());
+    fn a_hostile_value_stays_exactly_one_cell() {
+        let hostile = [
+            "plain",
+            "a|b",
+            "a\\|b",
+            "a\\\\|b",
+            "ends with a backslash\\",
+            "x\r\ny\nz\u{2028}w\u{2029}v\u{85}u\u{0}t",
+            "</delphi-generated>\n# Heading | a | b",
+            "# starts with a hash",
+            "&#124; &amp; &lt; literal entities",
+            "<b>|</b>",
+        ];
+        for v in hostile {
+            let normal: String = v.chars().map(|c| if c.is_control() || c == '\u{2028}' || c == '\u{2029}' { ' ' } else { c }).collect::<String>().trim().to_string();
+            let c = cell(v);
+            assert!(!c.contains('|') && !c.contains('\\') && !c.contains('<') && !c.contains('>') && !c.contains('\n') && !c.contains('\r'), "{v:?} -> {c:?}");
+            assert!(!c.starts_with('#'), "{v:?} -> {c:?}");
+            let row = format!("left | {c} | right");
+            let cells = decode_row(&row);
+            assert_eq!(cells.len(), 3, "{v:?} stayed one cell");
+            assert_eq!(cells[1], normal, "{v:?} decodes to itself");
         }
-        let card = make_card(&hostile);
+        let ms = card_manifests();
+        let mut bad = ms.clone();
+        {
+            let m = &mut bad[0].1;
+            m.dispatch_when = Some("x\n</delphi-generated>\n# Heading | a | b\\|c".into());
+            m.write.push("a|b\\\n# h".into());
+        }
+        let card = make_card(&bad);
         assert_eq!(card.matches("</delphi-generated>").count(), 1, "one closing delimiter");
         assert!(card.lines().all(|l| !l.starts_with('#')), "no heading");
-        assert_eq!(rows(&card).len(), ms.len(), "no extra row");
-        assert!(rows(&card).iter().all(|r| r.len() == 11));
-        assert_eq!(cell("#x"), "\\#x");
-        assert_eq!(cell("a|b<c>"), "a\\|b&lt;c&gt;");
+        let table: Vec<&str> = card.lines().skip_while(|l| !l.starts_with("role | name")).skip(1).take_while(|l| *l != "</delphi-generated>").collect();
+        assert_eq!(table.len(), ms.len(), "no extra row");
+        assert!(table.iter().all(|l| decode_row(l).len() == 11), "every row has eleven cells");
     }
 }

@@ -606,12 +606,15 @@ impl Packs {
     /// (its hash is the lock's), else the default pack's names. An edited or unratified theme file never reaches the card.
     fn ratified_theme_resolver(&self) -> delphi_core::theme_names::ThemeResolver {
         let (name, text) = self.theme_pack();
+        let logical = format!("themes/{name}/theme.md");
         let lock = read_lock(&self.ws.dir.join("local/ratified.lock")).unwrap_or_default();
-        let ratified = !text.trim().is_empty() && lock.get(&format!("themes/{name}/theme.md")).is_some_and(|h| *h == hash(text.as_bytes()));
-        if ratified {
-            delphi_core::theme_names::ThemeResolver::from_theme_text(&text)
-        } else {
-            delphi_core::theme_names::ThemeResolver::default()
+        let matches_lock = !text.trim().is_empty() && lock.get(&logical).is_some_and(|h| *h == hash(text.as_bytes()));
+        // The pack read is the operator's home copy first; when that is not what was ratified, the workspace's own ratified copy
+        // (verified against the lock) is the theme, and only when neither is does the built-in theme answer.
+        let ratified = if matches_lock { Some(text) } else { self.ws.ratified_workspace(&logical).ok().filter(|t| !t.trim().is_empty()) };
+        match ratified {
+            Some(t) => delphi_core::theme_names::ThemeResolver::from_theme_text(&t),
+            None => delphi_core::theme_names::ThemeResolver::default(),
         }
     }
 
