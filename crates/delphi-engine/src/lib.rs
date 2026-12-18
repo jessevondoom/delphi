@@ -94,6 +94,7 @@ pub mod mcp_packs;
 pub mod charter_excerpt;
 pub mod mcp_project;
 pub mod spec_lookup;
+pub mod spec_write;
 pub mod transcript;
 pub mod history_consent;
 pub mod history_manage;
