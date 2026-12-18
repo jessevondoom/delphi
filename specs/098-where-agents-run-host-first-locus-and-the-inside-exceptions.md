@@ -1036,4 +1036,9 @@ Nothing asks: a broken file adds no operator step. Only the rare both-lost case 
 
 **Hours:** Part F 7-9; Part T 5-7. The app's sources view and any list-mode app write are a spec 138/151 slice, not counted here.
 
+| Slice | Work | Hours |
+| :-- | :-- | :-- |
+| A3-F1 | Part F: a broken source list, the snapshot fallback, the stale marker, the fetch inventory gate | 7-9 |
+| A3-T1 | Part T: source triage as a list | 5-7 |
+
 **Not verified.** Whether the app already shows a pending list; the digest's current format; how R8 holds a `not_now` answer per host today; that every source fetch goes through `fact_fetch` (the module note and its boundary test say so; item 5's inventory checks it before the release); whether `[research] triage` is read only when the daemon starts; that `verify_source::host_of` drops a `user@` part (`source_triage::host_of` drops a numeric port; its user-part handling was not read); which grant today's app card answer checks.
