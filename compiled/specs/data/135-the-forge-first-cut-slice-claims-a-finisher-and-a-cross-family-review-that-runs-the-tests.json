@@ -721,12 +721,132 @@
       "line": 1446,
       "number": "22.14",
       "title": "What is not verified, and follow-ups"
+    },
+    {
+      "level": 2,
+      "line": 1457,
+      "number": "23",
+      "title": "Amendment 135-A9 (draft, 2026-12-18): load-aware build slots, and a clean of merged worktrees"
+    },
+    {
+      "level": 3,
+      "line": 1463,
+      "number": "23.1",
+      "title": "Why"
+    },
+    {
+      "level": 3,
+      "line": 1479,
+      "number": "23.2",
+      "title": "Part L: bands, slots and the job count"
+    },
+    {
+      "level": 4,
+      "line": 1481,
+      "number": "23.2.1",
+      "title": "Configuration (`[forge]`), with defaults from the core count"
+    },
+    {
+      "level": 4,
+      "line": 1498,
+      "number": "23.2.2",
+      "title": "The band"
+    },
+    {
+      "level": 4,
+      "line": 1511,
+      "number": "23.2.3",
+      "title": "`delphi forge slot take | release | renew | status`"
+    },
+    {
+      "level": 4,
+      "line": 1539,
+      "number": "23.2.4",
+      "title": "`forge finish --gates` takes a slot"
+    },
+    {
+      "level": 4,
+      "line": 1550,
+      "number": "23.2.5",
+      "title": "It never stops or signals another process"
+    },
+    {
+      "level": 4,
+      "line": 1556,
+      "number": "23.2.6",
+      "title": "The skill: `skills/load-aware-scheduling/SKILL.md` (A9-L3)"
+    },
+    {
+      "level": 3,
+      "line": 1590,
+      "number": "23.3",
+      "title": "Part C: `delphi forge clean`"
+    },
+    {
+      "level": 4,
+      "line": 1592,
+      "number": "23.3.1",
+      "title": "Where it lives, and why not in `delphi merge cleanup`"
+    },
+    {
+      "level": 4,
+      "line": 1606,
+      "number": "23.3.2",
+      "title": "The command"
+    },
+    {
+      "level": 4,
+      "line": 1628,
+      "number": "23.3.3",
+      "title": "A worktree is removed only when every one of these holds"
+    },
+    {
+      "level": 4,
+      "line": 1650,
+      "number": "23.3.4",
+      "title": "What it does on removal, and the report"
+    },
+    {
+      "level": 4,
+      "line": 1662,
+      "number": "23.3.5",
+      "title": "The administrator's teaching line (A9-C2)"
+    },
+    {
+      "level": 3,
+      "line": 1670,
+      "number": "23.4",
+      "title": "Authority"
+    },
+    {
+      "level": 3,
+      "line": 1681,
+      "number": "23.5",
+      "title": "Slices"
+    },
+    {
+      "level": 3,
+      "line": 1694,
+      "number": "23.6",
+      "title": "Acceptance criteria and tests"
+    },
+    {
+      "level": 3,
+      "line": 1717,
+      "number": "23.7",
+      "title": "Not verified"
+    },
+    {
+      "level": 3,
+      "line": 1730,
+      "number": "23.8",
+      "title": "Open decisions for the operator (take the recommendation unless the operator says otherwise)"
     }
   ],
   "schema_version": 1,
   "source": {
     "path": "specs/135-the-forge-first-cut-slice-claims-a-finisher-and-a-cross-family-review-that-runs-the-tests.md",
-    "sha256": "c61f5cd38b98da61cc6c949f7cbfd852a6d8f8feb8ed905cb20ca096f3894ff8"
+    "sha256": "39c37cce08d0c7667d79fd73fcdf3edabb431c14b2240992d8575f2877323ca8"
   },
   "source_status_at_hash": {
     "line": {
@@ -739,7 +859,7 @@
       },
       "text": "status: approved   # by the operator, 2026-11-20, IN ADVANCE, in a host session (\"build F0 to F2 then we can try F4?\"), said of a plan shown to them in that session (F0 slice claims, F1 a deterministic finisher, F2 a cross-family reviewer that can run the tests, F3 deferred, F4 a replay experiment). This text was written afterwards by an architect agent from that plan and the code; the operator has not read it line by line. No Council has read it. Open decisions (section 11) take their recommendations unless the operator says otherwise. F4 spends the operator's tokens and runs only on the operator's yes for it."
     },
-    "sha256": "c61f5cd38b98da61cc6c949f7cbfd852a6d8f8feb8ed905cb20ca096f3894ff8",
+    "sha256": "39c37cce08d0c7667d79fd73fcdf3edabb431c14b2240992d8575f2877323ca8",
     "word": "approved"
   },
   "spec": {

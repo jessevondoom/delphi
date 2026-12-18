@@ -1453,3 +1453,287 @@ Total about **13 to 17 h**. K1 alone would have prevented the 2026-12-17 duplica
   - `claim_refs::claim`'s rollback after a remote refusal releases the local slice claim without checking it is still the one it made.
 
   Both need §22.3 item 1's split between acquire and renew, and a generation. They belong in their own amendment.
+
+## 23. Amendment 135-A9 (draft, 2026-12-18): load-aware build slots, and a clean of merged worktrees
+
+**Status: draft.** An architect subagent drafted this on 2026-12-18 for the orchestrator session that holds the operator's turn. It is a proposal, not permission to build (§22.8): no slice `A9-*` may be claimed until the operator approves it. Spec 135 is above `specs/134`, so approval needs a `reviewed_by` that names a cross-family `red-team` read, or the operator's own waiver quoted in the approval line (GOVERNANCE §1.3; `specs/153` §3.4). That read is required and is spent without asking (`AGENTS.md`). No Council or Panel has read this. Spec 135 keeps its status and its original `approved_by`. Sections 1 to 22 are not edited; where this section changes how they behave, it says so. This section takes §23, the amendment id 135-A9, slices `A9-*`, criteria `AC-A9-*` and open decisions `OD-A9-*`. If another draft takes 135-A9 first, this one is renumbered.
+
+The operator's words, in a host session on 2026-12-18, verbatim: "let's teach @[orchestrator] about the load aware scheduling as a skill, or ideally a part of the forge tools. clean any worktrees you can. it's worth teaching @[administrator] or the forge to clean merged worktrees in a given project too". The two mentions named the roles by their theme names; they are written here as role IDs, as lint requires. Also the operator's parity rule of the same day: "only ask if the tool would have been blocked i do not want additional operator hassle". This amendment therefore adds **no prompt and no card**. `--dry-run` is the preview.
+
+### 23.1 Why
+
+1. **Load.** Today the sessions follow a manual protocol. They read the 1-minute load on this 8-core machine and work in three bands:
+   - under 12: cargo is allowed, in at most 2 slots machine-wide, each with `CARGO_BUILD_JOBS=3`;
+   - 12 to 30: API work only;
+   - over 30: host subagent drafting only.
+
+   They claim a slot by editing a shared file, `BUILD-SLOTS.md`, from two CLIs. A file edited by hand has no lock, and a slot outlives a session that dies. On 2026-12-18 the daemon's `ask_family` timed out at a 1-minute load above about 40. The heavy-work register (§19.4) records who builds, but it has no capacity, reads the 5-minute load, and sets no job count.
+2. **Worktrees.** `delphi merge` removes a merged pull request's worktrees at merge time (spec 094 §3.3, `crates/delphi/src/merge/cleanup.rs`). Some worktrees stay behind:
+   - one it kept because a process was in it or it was dirty;
+   - one whose pull request merged elsewhere (another machine, or the GitHub web page);
+   - one whose pull request was closed unmerged;
+   - a detached worktree.
+
+   `delphi merge cleanup --merged` sweeps only the 100 most recent merged pull requests. It is in a gate path, refuses non-dry runs inside a Delphi seat, and knows nothing of claims or live sessions. Worktrees accumulate, each with its own `target/`, and the disk fills.
+
+### 23.2 Part L: bands, slots and the job count
+
+#### 23.2.1 Configuration (`[forge]`), with defaults from the core count
+
+`cores` is the logical core count (`hw.ncpu`, or `available_parallelism`), the same number the load average is measured against.
+
+| Key | Default | On 8 cores | Meaning |
+| :-- | :-- | --: | :-- |
+| `build_slots` | `max(1, cores / 4)` | 2 | Cargo runs allowed at once, machine-wide. |
+| `build_load` | `1.5 × cores` | 12 | Under this, the band is `build`. |
+| `host_only_load` | `3.75 × cores` | 30 | Over this, the band is `host-only`. |
+| `build_jobs` | `max(1, floor(0.75 × cores / build_slots))` | 3 | `CARGO_BUILD_JOBS` for each slot, so all slots together use about 3/4 of the cores. |
+| `slot_expect` | `30m` (at most `4h`) | 30m | A slot's default expected time; it lapses at twice this (as §19.4 item 1). |
+
+- Each key takes a number or `"auto"`, and `"auto"` is the default. Values are checked: slots at least 1, jobs at least 1, `build_load < host_only_load`.
+- The keys go in `crates/delphi/config.example.toml`, `crates/delphi-adapter/src/config.rs`, `schemas/config.schema.json` and `docs/reference/config.md`.
+- `delphi forge slot status` prints each value and whether it came from `auto` or from configuration.
+- **The §19.4 keys.** `heavy_start_load` and `heavy_pause_load` stay readable. When `build_load` is not set, `heavy start` keeps its 5-minute check exactly as today (OD-A9-3).
+
+#### 23.2.2 The band
+
+Bands are read from `getloadavg`, through `forge_heavy::Machine::load` (already a trait, faked in tests):
+
+| Band | When | What an agent does |
+| :-- | :-- | :-- |
+| `build` | 1-minute load under `build_load` | May take a slot and run cargo. Also works its API queue. |
+| `api` | from `build_load` to `host_only_load` | No new cargo. A running slot holder finishes: a running `cargo test` is never paused (§17, the skill). Works the API queue: reads, drafting, specs, `forge preflight`, merges through the lane (§19.3), CI watching (`delphi ci why`, `gh run watch`), daemon asks (`ask_family`, `request_review`). |
+| `host-only` | 1-minute load over `host_only_load` | No daemon asks: they time out (evidence 23.1 item 1). No merges and no cargo. Only drafting by host subagents, from files already read. |
+
+- **Taking a slot needs both the 1-minute and the 5-minute load under `build_load`.** A momentary dip in the 1-minute load does not start a build in a busy period. A move to a busier band takes effect at once (OD-A9-2).
+- **How the band is read.** `delphi forge slot status [--json]` prints the band, the three loads, the core count, the configured values and the live slots. `delphi forge status` (§19.5) gains the band in its load part, and `--json` gains `load.band`. Its verdict words (`room`, `wait`, `pause your own heavy work`) are kept for one release, then replaced by the band (OD-A9-3).
+
+#### 23.2.3 `delphi forge slot take | release | renew | status`
+
+```
+delphi forge slot take <what> [--pid <pid>] [--expect <dur>] [--wait <dur>] [--tier <1-5>] [--by <holder>] [--force] [--json] [--repo <dir>]
+delphi forge slot renew [<id>] [--expect <dur>] [--by <holder>] [--json]
+delphi forge slot release [<id>] [--by <holder>] [--json]
+delphi forge slot status [--json]
+```
+
+1. **One store, the heavy-work register.**
+   - A slot is an entry in `<machine_dir>/heavy.json` (§19.2, §19.4) with an optional `slot: true` and `jobs: <n>`, under the same lock and atomic write.
+   - **Capacity counts every live entry**, slot or plain `heavy start`. Heavy work is heavy whichever command recorded it.
+   - So an older binary that rewrites the file and drops the new fields frees no capacity: the entry still counts.
+   - `heavy.json` stays at version 1, and nothing migrates (the §22.10 lesson).
+2. **`take` checks, under the lock:**
+   - the band (23.2.2), and that the live entries number fewer than `build_slots`;
+   - with both met: records the entry and prints `slot <id> taken: <what>, jobs <n>, ~<N> min (pid <pid>, load <1-min>/<5-min>)` and the `export CARGO_BUILD_JOBS=<n>` line;
+   - otherwise: refused, exit 1, naming the band and each live entry, as `heavy start` does;
+   - `--wait <dur>` polls every 10 s up to that time before refusing (default 0; at most 30 min);
+   - `--force` records anyway, with the warning line of §19.4 item 3. The skill teaches agents never to use it.
+3. **Who holds it.**
+   - `--pid` records the cargo process: the slot is held for **one cargo run**. This is the three-line pattern of §19.4 item 2, with `slot take` in place of `heavy start`.
+   - Without `--pid`, the holder is the nearest non-shell ancestor (§19.4 item 2), normally the session's own process: the slot is held for **a whole build**, across several cargo runs.
+4. **Released when the holder dies.** Every read under the lock drops an entry whose PID is not alive, a reused PID included (`machine::pid_alive` with its start time), or whose `until` has passed. It prints `cleared stale slot <id>`. A dead session frees its slot at the next read by anyone.
+5. **`renew`** moves the holder's `until` (new `--expect`), only while the entry is live and owned by the caller. Otherwise it is refused, exit 1, file unchanged. A renew never takes a slot.
+6. **`release`** removes the holder's entry by `<id>`, or the newest one. Another holder's live entry is refused, exit 1. A dead or expired one may be removed by anyone.
+7. **Exit codes:** 0 ok; 1 refused; 2 usage (a bad `--tier`, `--expect` or `--wait`); 4 a malformed file, named and left untouched.
+
+#### 23.2.4 `forge finish --gates` takes a slot
+
+1. Before the first gate, `finish --gates` takes a slot as a whole-build holder: its own PID, `what` = `gates <branch>`, expect `25m`.
+   - It waits up to `--slot-wait <dur>`, default 10 min, printing once `waiting for a build slot (<k>/<n> held: …; band <band>)`.
+   - If no slot frees, it is refused, exit 1, and **no gate runs**. `--body` records `gates: not run (no build slot)`.
+2. **Liveness follows the child.** For each cargo step the entry's `pid` is updated under the lock to that child's PID and start time, with `owner_pid` = the finisher. The entry is live while either is alive. A killed finisher whose cargo child survives keeps its slot until the child ends.
+3. **What the gates get.** Each cargo child runs with `CARGO_BUILD_JOBS=<build_jobs>` in its environment, in addition to `AGENTS.md`'s `CARGO_INCREMENTAL=0` and `CARGO_PROFILE_DEV_DEBUG=0`. Niceness 19 is set for the finisher's own children only, before they run (`setpriority` in `pre_exec`).
+   - **No new process start site.** `spawn_sites.toml` keeps its existing `operator-cli` entries (§14.4); only the environment and the niceness change.
+4. The slot is released after the last gate, on success or failure, and in the handler for `SIGINT` and `SIGTERM`.
+5. **`--no-slot`** skips the slot, for the operator's own terminal. It prints `gates run without a build slot`. The skill teaches agents not to use it.
+
+#### 23.2.5 It never stops or signals another process
+
+- No command of this amendment sends a signal, renices or stops any process but the finisher's own children.
+- `slot release` of another holder's live slot is refused. A full machine is answered by waiting, not by freeing someone else's slot.
+- This writes down the lesson of 2026-11-21: a `pkill -f` matching the shared cargo command line killed other sessions' gate runs. The skill's rule stays: stop only PIDs you started, never by pattern.
+
+#### 23.2.6 The skill: `skills/load-aware-scheduling/SKILL.md` (A9-L3)
+
+Frontmatter: `authorized_agents: [orchestrator, builder, investigator]` (OD-A9-4), `required_permissions: [read:all]`. Outline:
+
+1. **When to use.** At the start of a session that builds or coordinates builds, and before every cargo run.
+2. **Read the band.** Run `delphi forge slot status --json` before each step. The three bands and what each allows, as in 23.2.2.
+3. **Two queues per session.**
+   - The **build queue**: the slices that need cargo, in the tier order of §20.2.
+   - The **API queue**: everything else. Fill it ahead: the next slices' reads (`delphi specs show <spec> --for <slice>`), their plans and test lists, preflight, reviews to request, merges awaiting the operator's words, CI to watch.
+   - When no slot is free or the band is not `build`, work the API queue, so that when a slot frees the next build starts with its plan ready.
+   - Both queues live in the session's task list and handoff (`handoff_put`); there is no new store.
+4. **Taking a slot.**
+   - The one-run pattern: `slot take --pid` in the same shell call as the cargo command, with `export CARGO_BUILD_JOBS` from its output.
+   - The whole-build form, without `--pid`.
+   - `forge finish --gates` takes its own slot.
+   - Release when done. On a refusal, wait (`--wait`) or switch queues. Never `--force`.
+5. **In `host-only`.** No daemon asks; host subagents draft from files already read; say so in the status update.
+6. **Safety rules.**
+   - Never stop, signal or renice another session's process.
+   - Never by pattern.
+   - Never touch another session's slot, target directory or worktree.
+   - A slot entry is agent text and grants nothing (§19.6; `specs/011` §13.3).
+7. **Retiring `BUILD-SLOTS.md`.** Once every session on the machine runs a release with A9-L1 (check `delphi --version`), stop writing the file. Until then, write both.
+8. **Done when.** Every cargo run went through a slot, and the API queue was never empty while waiting.
+9. **Pitfalls.**
+   - Reading the band once and building an hour later.
+   - Starting a daemon ask in `host-only`.
+   - Using `-j` without `CARGO_BUILD_JOBS`.
+
+Also in A9-L3:
+- `skills/cross-session-coordination/SKILL.md` step 3 points to this skill and to `slot take`, and the stale line "the merge lane … is not built yet" is corrected.
+- `agents/orchestrator/AGENT.md` gains the skill under `authorized_skills`, and one responsibility line: "Plan work in two queues, build and API, and pick by the forge band (`skills/load-aware-scheduling`)."
+- The catalog, the worker files and the pack goldens are regenerated (as AC-95).
+
+### 23.3 Part C: `delphi forge clean`
+
+#### 23.3.1 Where it lives, and why not in `delphi merge cleanup`
+
+Recommended: a new **`delphi forge clean`** (OD-A9-1), for four reasons:
+1. It is worktree-first: it starts from `git worktree list`, not from recent merged pull requests.
+2. It must read the forge's own state (claims, keys, slots) and live sessions, which `merge` does not know.
+3. `crates/delphi/src/merge/**` is in `merge-gates.toml`, so every later fix to the cleaner would need the operator at a terminal.
+4. It covers closed and detached worktrees, which `merge cleanup` deliberately never touches.
+
+**What it does not duplicate.**
+- It never deletes a remote branch.
+- It never uses `git branch -D` or an ancestry proof to justify one. Both stay in `merge cleanup` (spec 094 §3.3).
+- `forge clean` does not call `merge::cleanup`, and `merge/**` is unchanged.
+- The overlap is about 20 lines of `git worktree list --porcelain` parsing, kept in the new `crates/delphi/src/forge_clean.rs`.
+
+#### 23.3.2 The command
+
+```
+delphi forge clean [--project <path>] [--dry-run] [--include-detached] [--quiet-for <dur>] [--json]
+```
+
+1. **The project.** `--project` is a checkout or any of its worktrees (default: the current directory's repository). It resolves to the common git directory (§4.3) and lists every worktree of that repository, and only those.
+2. **Facts, read once:**
+   - `git fetch --prune --quiet origin`;
+   - one `gh pr list --state all --limit 500 --json number,state,headRefName,headRefOid` call (offline: no PR facts, below);
+   - `git worktree list --porcelain`.
+3. **The class of each worktree:**
+
+| Class | When | Removed? |
+| :-- | :-- | :-- |
+| `main` | the main worktree | Never. |
+| `merged` | its branch's newest PR is `MERGED` and the branch tip equals that PR's `headRefOid`; or, with no PR facts, the tip is an ancestor of `origin/<default>` | Yes, if 23.3.3 holds. |
+| `closed` | its branch's newest PR is `CLOSED` (unmerged) and the tip equals `headRefOid` | Yes, if 23.3.3 holds. The local branch is usually kept: `-d` refuses unmerged commits. |
+| `moved` | a PR exists, but the tip is not its `headRefOid` | Never; reported. |
+| `active` | an open PR, or a branch with no PR that is not merged | Never; listed. |
+| `detached` | no branch | Only with `--include-detached`, and then only if 23.3.3 holds. |
+
+#### 23.3.3 A worktree is removed only when every one of these holds
+
+1. **No uncommitted work.**
+   - `git status --porcelain --untracked-files=normal` is empty. Ignored build output such as `target/` does not count.
+   - No rebase, merge, cherry-pick or bisect is in progress in that worktree's git directory.
+   - The worktree is not locked (`git worktree lock`).
+2. **No unpushed work.**
+   - `git rev-list --count <tip> --not --remotes` is 0;
+   - or the tip equals the `headRefOid` that GitHub recorded for the PR, which GitHub keeps as `refs/pull/<n>/head` even after the branch is deleted (the squash-merge case).
+3. **No live forge claim on it.**
+   - No live slice claim (§4.3) whose `worktree` is this path or whose `branch` is its branch.
+   - No live key (§22.4) owned by this worktree, or by a session bound to it.
+   - No live slot or heavy entry (23.2.3) whose holder's working directory is inside it.
+4. **Not the current directory of a live session.**
+   - No live process of the same user has its working directory inside the worktree. This is read with `proc_pidinfo(PROC_PIDVNODEPATHINFO)` on macOS and `/proc/<pid>/cwd` on Linux. No process is started for it.
+   - The keep line names the PID and the process name, never its arguments.
+   - The `delphi` process's own directory counts.
+5. **Quiet.** Nothing in the worktree's git directory (`HEAD`, `index`, `logs/HEAD`) and no tracked file has changed within `--quiet-for` (default `[forge] clean_quiet_for`, 2 h; OD-A9-5). This catches a host session whose process does not keep its directory inside the worktree while idle.
+6. **Not the main checkout.**
+
+The first failing condition is printed as the keep reason. The operator's rule that a clean never removes another session's active worktree is conditions 3 to 5, with condition 1 as a fallback.
+
+#### 23.3.4 What it does on removal, and the report
+
+1. The size is measured before removal: `st_blocks × 512` over the tree, without following symlinks or crossing devices.
+2. `git worktree remove <path>`, **never `--force`**. If git refuses, the worktree is kept and git's reason printed.
+3. `git branch -d -- <branch>`, **never `-D`**. When `-d` refuses (after a merge on GitHub the local base is stale and the upstream is gone, which is why `merge cleanup` proves ancestry first; see `cleanup.rs` `local_step`), the branch is kept, and the line says: `kept branch <b>: git branch -d refused; for a merged PR, 'delphi merge cleanup <n>' removes it after proving it is in origin/<base>`.
+4. One `git worktree prune` at the end.
+5. **The report.** One line per worktree (removed, would remove, kept with its reason, or listed), then `freed <size> in <k> worktrees; kept <m>; listed <j>`. `--json` gives `{project, worktrees: [{path, branch, class, pr, action, reason, bytes}], freed_bytes}`, with a schema in `schemas/forge-clean.schema.json`. Paths and branch names are printed through `xenia_terminal::tame`.
+6. **`--dry-run`** prints the same report with `would remove` and changes nothing; its fetch updates remote-tracking refs only. **No prompt and no `--yes`** (the parity rule).
+7. **Inside a Delphi seat** (`inside_an_agent_seat`), a run without `--dry-run` is refused with exit 2, as `merge cleanup` does. A host session's shell is not a seat.
+8. **Exit codes:** 0 (keeps included); 1 a removal step failed; 2 usage; 4 git or the store unreadable.
+9. **Process start sites.** Its `git` and `gh` calls are new start sites in `crates/delphi/tests/spawn_sites.toml`, class `operator-cli`. §14.4 calls that file a gate file, while §20.6 item 6 says it is outside `merge-gates.toml`; whichever holds decides whether A9-C1 merges in chat or at a terminal (23.7).
+
+#### 23.3.5 The administrator's teaching line (A9-C2)
+
+`agents/administrator/AGENT.md` §2 gains one item:
+
+> **Disk and worktrees:** when the disk is filling or worktrees pile up, run `delphi forge clean --project <path> --dry-run` and report what would be freed and why each kept worktree stays. Name the command without `--dry-run` as the one next step. The session doing the work (the `orchestrator`) runs it; no card is needed, because the command refuses everything that is not safe (`specs/135` §23.3).
+
+The `workspace-administration` skill gains the same pointer. The catalog, the worker files and the pack goldens are regenerated.
+
+### 23.4 Authority
+
+1. **Coordination, not authority** (§19.6, `specs/011` §13.3). A slot grants nothing. No gate, merge or approval reads it. Its `what` is agent text.
+2. **No new prompt and no new card** (the parity rule). `forge clean` removes only what git itself removes without `--force`, and deletes only branches that `git branch -d` deletes, on the operator's own machine. These are acts the host session could already do.
+3. **It never widens reach.**
+   - No remote branch is deleted.
+   - No process is signalled.
+   - No file outside the named project's worktrees is removed.
+   - Nothing runs inside a Delphi seat but `--dry-run`.
+4. **Not in `merge-gates.toml`.** Neither part touches `merge/**`. A9-L2 changes only the environment of the existing gate commands.
+
+### 23.5 Slices
+
+| Slice | Criteria closed | Files | Hours (est.) | Depends on | Blocked by |
+| :-- | :-- | :-- | --: | :-- | :-- |
+| A9-S0 | AC-A9-1 | this section, `compiled/`; no tracker file | under 1 | none | operator approval after a cross-family read |
+| A9-L1 | AC-A9-2 to AC-A9-7 | `crates/delphi/src/forge_slots.rs` and `forge_slots_tests.rs` (new); `forge_heavy.rs` (optional `slot`, `jobs`, `owner_pid`); `forge_status.rs` (band); `forge_cmd.rs`; `main.rs` (`CMDS`); the `[forge]` keys of 23.2.1 in the four config files; `schemas/forge-status.schema.json`; `docs/reference/`; tracker `135/A9-L1.md` | 5-7 | A9-S0 | none |
+| A9-L2 | AC-A9-8, AC-A9-9 | the F1b gate runner (`finisher.rs` or its gates module), its tests, `--slot-wait` and `--no-slot` in `CMDS`, `docs/reference/`; tracker `135/A9-L2.md` | 2-3 | A9-L1 | none, unless the runner's spawn entry must change (§14.4: then it merges at a terminal) |
+| A9-L3 | AC-A9-10 | `skills/load-aware-scheduling/SKILL.md` (new), `skills/cross-session-coordination/SKILL.md`, `agents/orchestrator/AGENT.md`, `skills/CATALOG.md`, `docs/reference/catalog.md`, the worker files, the pack goldens; tracker `135/A9-L3.md` | 1-2 | A9-L1 | none |
+| A9-C1 | AC-A9-11 to AC-A9-17 | `crates/delphi/src/forge_clean.rs` and `forge_clean_tests.rs` (new), `machine.rs` (process working directories), `forge_cmd.rs`, `main.rs`, `[forge] clean_quiet_for`, `schemas/forge-clean.schema.json`, `crates/delphi/tests/spawn_sites.toml`, `docs/reference/`; tracker `135/A9-C1.md` | 6-8 | A9-S0 | spawn-site gate question (23.3.4 item 9) |
+| A9-C2 | AC-A9-18 | `agents/administrator/AGENT.md`, `skills/workspace-administration/SKILL.md`, catalog, worker files, pack goldens; tracker `135/A9-C2.md` | under 1 | A9-C1 | none |
+
+Total about **15 to 21 hours**. L1, L2 and L3 may be one same-spec bundle, and C1 and C2 another, under the bundle rule. C1 is the riskiest (it deletes) and goes last in its bundle.
+
+### 23.6 Acceptance criteria and tests
+
+| AC | Criterion | Test |
+| :-- | :-- | :-- |
+| AC-A9-1 | `delphi specs compile`, `delphi lint --repo .`, and the `spec_refs` and `compiled_specs` tests pass with this section. | existing tests |
+| AC-A9-2 | With `"auto"`, 2, 4, 8 and 16 cores give slots 1/1/2/4, build load 3/6/12/24, host-only load 7.5/15/30/60 and jobs 1/3/3/3; explicit values win; `build_load >= host_only_load` is refused at load. | `slot_defaults_follow_the_core_count` |
+| AC-A9-3 | With faked loads, the band is `build`, `api` or `host-only` at the boundaries; a slot is refused when only the 1-minute load is under `build_load`. | `band_is_read_from_the_one_minute_load`, `slot_take_needs_both_loads_under_build_load` |
+| AC-A9-4 | With 2 slots, a third `take` is refused (exit 1), naming both holders and the band; a plain `heavy start` entry counts toward capacity; two threads taking the last slot at once: exactly one wins. | `slot_take_refuses_past_capacity`, `heavy_entries_count_toward_slots`, `slot_take_race_has_one_winner` |
+| AC-A9-5 | A slot whose PID is dead, reused (other start time) or past `until` is cleared at the next read; an older binary's rewrite that drops `slot` still counts the entry. | `dead_holder_frees_its_slot`, `dropped_slot_field_still_counts` |
+| AC-A9-6 | `renew` of one's own live slot moves `until`; of another's, or of a dead one, is refused and leaves the file byte for byte unchanged; `release` of another's live slot is refused. | `slot_renew_and_release_only_by_holder` |
+| AC-A9-7 | No forge slot code path sends a signal: a fake process table records no `kill`, `setpriority` or stop call for any PID but the test's own child. | `slots_never_signal_another_process` |
+| AC-A9-8 | `finish --gates` with no free slot waits for `--slot-wait`, then exits 1 and runs no gate; with a slot, each cargo child sees `CARGO_BUILD_JOBS=<jobs>`, the entry's `pid` follows the child, and the slot is released on success, on failure and on `SIGTERM`. | `finish_gates_takes_a_slot_and_sets_jobs`, `finish_gates_without_a_slot_runs_no_gate` |
+| AC-A9-9 | `spawn_sites.toml` gains no site from L2. | `spawn_sites` test unchanged |
+| AC-A9-10 | `delphi check skill skills/load-aware-scheduling` passes; the orchestrator's pack lists it; the catalog, worker files and goldens match (as AC-95). | `check skill`, docs and golden tests |
+| AC-A9-11 | In a fixture repository with a fake `gh`: a merged clean worktree is removed, its branch deleted by `-d` or kept with the pointer line, `prune` runs once, and the freed size is reported. | `clean_removes_a_merged_clean_worktree` |
+| AC-A9-12 | Each of these is kept, with its reason: uncommitted changes, an untracked file, a rebase in progress, a locked worktree, unpushed commits, a live slice claim, a live key, a live process whose working directory is inside, a change within `--quiet-for`, and the main worktree. | `clean_keeps_each_unsafe_worktree` (one case per reason) |
+| AC-A9-13 | A squash-merged branch whose tip equals the PR's `headRefOid` counts as pushed; a tip that moved after the PR is class `moved` and kept. | `clean_trusts_the_merged_head_not_a_moved_tip` |
+| AC-A9-14 | A detached worktree is listed and never removed without `--include-detached`; with it, the same conditions apply. | `clean_detached_only_with_the_flag` |
+| AC-A9-15 | `--dry-run` changes no worktree, branch or file (tree hash and `git worktree list` unchanged) and prints `would remove`; no run reads stdin. | `clean_dry_run_changes_nothing_and_never_prompts` |
+| AC-A9-16 | No `--force`, no `-D` and no `push --delete` appears in any git call (a recording runner). | `clean_never_forces_or_deletes_remote` |
+| AC-A9-17 | A non-dry run with `DELPHI_SEAT` set exits 2; `--json` validates against `schemas/forge-clean.schema.json`; a hostile branch name with escape characters prints tamed. | `clean_refused_in_a_seat`, `clean_json_validates`, `clean_tames_names` |
+| AC-A9-18 | The administrator's pack contains the line of 23.3.5; worker files and goldens match. | golden tests |
+
+### 23.7 Not verified
+
+- **`git worktree remove` without `--force` and ignored files.** The draft assumes it removes a worktree whose only extra files are ignored (`target/`) and refuses only untracked or modified ones. C1's first test settles it.
+- **Whether a host session keeps its process's working directory inside an entered worktree while idle.** Condition 5 (quiet) assumes it may not.
+- Whether 001 §6H's presence rows record a working directory that condition 3 could use.
+- `BUILD-SLOTS.md` is a shared file outside the repository, one line per slot (`<cli>: <slice> start HH:MM`); its retirement (23.2.6 item 7) names it by that format.
+- The file that holds F1b's gate runner, and whether setting `CARGO_BUILD_JOBS` and niceness there changes its `spawn_sites.toml` entry.
+- Whether `spawn_sites.toml` is a gate file today: §14.4 says so, §20.6 item 6 says it is outside `merge-gates.toml`.
+- That `gh pr list --limit 500` covers every branch of a long-lived checkout. Branches older than that fall back to the ancestry rule.
+- The 1-minute load at which daemon asks fail on machines other than this one. 30 on 8 cores comes from one day's observation (about 40 failed).
+- That `build_jobs` with 3/4 of the cores keeps the 1-minute load under `build_load` with both slots busy.
+- That a 2 h quiet window does not leave many dead worktrees in practice.
+
+### 23.8 Open decisions for the operator (take the recommendation unless the operator says otherwise)
+
+- **OD-A9-1. Where the clean lives.** Recommend `delphi forge clean` (23.3.1). Alternative: `delphi merge cleanup --worktrees`, which keeps one cleaner but puts every change in a gate path and loses the forge's claim and session state.
+- **OD-A9-2. Starting a build needs both loads under the threshold.** Recommend: both the 1-minute and the 5-minute load under `build_load` to take a slot, and the 1-minute load alone for the band. Alternative: the 1-minute load only, as the manual protocol does; it starts builds in a lull and flaps.
+- **OD-A9-3. The §19.4 keys and verdicts.** Recommend: keep `heavy_start_load`, `heavy_pause_load` and the status verdict words for one release, then make `heavy start` use the band and remove the old keys in an erratum. Alternative: switch now.
+- **OD-A9-4. Who gets the skill.** Recommend the `orchestrator`, `builder` and `investigator` (the roles that run cargo or plan it). Alternative: the `orchestrator` only, as the operator named.
+- **OD-A9-5. The quiet window.** Recommend 2 h. Alternative: none (process working directories only), which is riskier for idle sessions; or 24 h, which is safer but slower to free disk.
+- **OD-A9-6. `-d` only.** Recommend keeping the operator's "never `-D`" literally in `forge clean`, pointing merged branches that `-d` refuses to `delphi merge cleanup <n>`. Alternative: let `forge clean` delete with `-D` after the same ancestry proof `merge cleanup` uses. That frees more and asks nothing, but it is the verb the operator excluded.
+- **OD-A9-7. The administrator role and the real run.** Recommend: the administrator role runs `--dry-run` and names the command; the orchestrator runs it, as 23.3.5 says. Alternative: amend the role's "changes nothing by itself" so the administrator runs `forge clean` itself, still with no card.
+- **OD-A9-8. Approve as written?** Recommend yes after the required cross-family `red-team` read, with the answers above.
