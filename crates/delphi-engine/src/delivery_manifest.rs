@@ -142,12 +142,12 @@ pub fn sha256(bytes: &[u8]) -> String {
     Sha256::digest(bytes).iter().map(|b| format!("{b:02x}")).collect()
 }
 
-fn bad(msg: impl Into<String>) -> std::io::Error {
+pub(crate) fn bad(msg: impl Into<String>) -> std::io::Error {
     std::io::Error::new(std::io::ErrorKind::InvalidData, msg.into())
 }
 
 /// The folder (relative to the data directory) and file of the manifest of `host` for `root`: one folder per host and root.
-fn manifest_rel(host: &str, root: &Path) -> PathBuf {
+pub(crate) fn manifest_rel(host: &str, root: &Path) -> PathBuf {
     let host: String = host.chars().map(|c| if c.is_ascii_alphanumeric() || c == '-' { c } else { '_' }).collect();
     let key = sha256(std::os::unix::ffi::OsStrExt::as_bytes(root.as_os_str()));
     Path::new("delivery").join(format!("{host}-{}", &key[..16])).join(FILE)
@@ -159,7 +159,7 @@ pub fn manifest_path(data_dir: &Path, host: &str, root: &Path) -> PathBuf {
 }
 
 /// A relative path that stays inside the root: normal components only.
-fn checked_rel(rel: &str) -> std::io::Result<&Path> {
+pub(crate) fn checked_rel(rel: &str) -> std::io::Result<&Path> {
     let p = Path::new(rel);
     if rel.is_empty() || !p.components().all(|c| matches!(c, Component::Normal(_))) {
         return Err(bad(format!("payload path {rel:?} is not a plain relative path")));
@@ -169,12 +169,12 @@ fn checked_rel(rel: &str) -> std::io::Result<&Path> {
 
 // ---- descriptor-relative file system access -------------------------------------------------------------------------------
 
-fn cstr(name: &std::ffi::OsStr) -> std::io::Result<CString> {
+pub(crate) fn cstr(name: &std::ffi::OsStr) -> std::io::Result<CString> {
     use std::os::unix::ffi::OsStrExt;
     CString::new(name.as_bytes()).map_err(|_| bad("a path holds a NUL byte"))
 }
 
-fn openat(dir: RawFd, name: &std::ffi::OsStr, flags: libc::c_int, mode: u32) -> std::io::Result<OwnedFd> {
+pub(crate) fn openat(dir: RawFd, name: &std::ffi::OsStr, flags: libc::c_int, mode: u32) -> std::io::Result<OwnedFd> {
     let c = cstr(name)?;
     // SAFETY: `c` is a valid NUL-terminated string and the descriptor returned is owned here.
     let fd = unsafe { libc::openat(dir, c.as_ptr(), flags | libc::O_CLOEXEC, mode as libc::c_uint) };
@@ -185,7 +185,7 @@ fn openat(dir: RawFd, name: &std::ffi::OsStr, flags: libc::c_int, mode: u32) -> 
     Ok(unsafe { OwnedFd::from_raw_fd(fd) })
 }
 
-fn meta(fd: &OwnedFd) -> std::io::Result<std::fs::Metadata> {
+pub(crate) fn meta(fd: &OwnedFd) -> std::io::Result<std::fs::Metadata> {
     std::fs::File::from(fd.try_clone()?).metadata()
 }
 
@@ -195,13 +195,13 @@ fn euid() -> u32 {
 }
 
 /// A directory opened by path (the final component never a link), to be used as the pinned base of everything after it.
-fn open_dir(path: &Path) -> std::io::Result<OwnedFd> {
+pub(crate) fn open_dir(path: &Path) -> std::io::Result<OwnedFd> {
     openat(libc::AT_FDCWD, path.as_os_str(), libc::O_RDONLY | libc::O_DIRECTORY | libc::O_NOFOLLOW, 0)
 }
 
 /// The one rule for a folder that holds the manifest (the data directory and every folder below it), used by the writer and the
 /// reader alike so the writer never publishes what [`authority`] would refuse: owned by the current user, no group or other write.
-fn check_dir(dir: &OwnedFd) -> std::io::Result<()> {
+pub(crate) fn check_dir(dir: &OwnedFd) -> std::io::Result<()> {
     let m = meta(dir)?;
     if m.uid() != euid() {
         return Err(bad("a delivery manifest folder is owned by someone else"));
@@ -259,7 +259,7 @@ fn sync_parent(dir: &OwnedFd) -> std::io::Result<()> {
 /// Walks `rel` below `base` one component at a time with `openat(O_NOFOLLOW)`, making missing folders (owner-only) when `create`.
 /// On the creating walk every parent is synced, whether the child was made now or already there: an earlier try may have made it
 /// and failed its sync, and a retry must not skip it. With `trusted`, every folder opened must pass [`check_dir`].
-fn walk(base: &OwnedFd, rel: &Path, create: bool, trusted: bool) -> std::io::Result<OwnedFd> {
+pub(crate) fn walk(base: &OwnedFd, rel: &Path, create: bool, trusted: bool) -> std::io::Result<OwnedFd> {
     let mut dir = base.try_clone()?;
     for c in rel.components() {
         let Component::Normal(name) = c else { return Err(bad("a path is not plain and relative")) };
@@ -290,14 +290,14 @@ fn is_link_at(dir: &OwnedFd, leaf: &std::ffi::OsStr) -> bool {
     r == 0 && (st.st_mode & libc::S_IFMT) == libc::S_IFLNK
 }
 
-fn fsync_dir(dir: &OwnedFd) -> std::io::Result<()> {
+pub(crate) fn fsync_dir(dir: &OwnedFd) -> std::io::Result<()> {
     std::fs::File::from(dir.try_clone()?).sync_all()
 }
 
 /// Writes `bytes` as `leaf` in `dir` through a fresh exclusive temp file in the same folder and renames it into place (the
 /// publication point). The folder is not synced here. With `check`, the staged file must pass [`check_file`] before the rename, so
 /// a file the reader would refuse (for instance one that inherited an access list from its folder) is never published.
-fn stage_and_rename(dir: &OwnedFd, leaf: &std::ffi::OsStr, bytes: &[u8], mode: u32, check: bool) -> std::io::Result<()> {
+pub(crate) fn stage_and_rename(dir: &OwnedFd, leaf: &std::ffi::OsStr, bytes: &[u8], mode: u32, check: bool) -> std::io::Result<()> {
     let flags = libc::O_WRONLY | libc::O_CREAT | libc::O_EXCL | libc::O_NOFOLLOW;
     let mut last = None;
     let (tmp, fd) = 'name: {
@@ -373,10 +373,7 @@ fn deliver_with(data_dir: &Path, host: &str, root: &Path, source: Source, items:
     let real = std::fs::canonicalize(root)?;
     // the manifest's folder chain is made and checked first, with the reader's own rule, so nothing is written to the root when
     // the manifest could not be published (or would be refused by `authority`) anyway
-    let data_fd = open_dir(data_dir)?;
-    check_dir(&data_fd)?;
-    let rel = manifest_rel(host, &real);
-    let folder = walk(&data_fd, rel.parent().unwrap_or(Path::new("")), true, true)?;
+    let folder = manifest_folder(data_dir, host, &real)?;
     let root_fd = open_dir(&real)?;
     let rm = meta(&root_fd)?;
     let mut dirs: HashMap<PathBuf, OwnedFd> = HashMap::new();
@@ -431,18 +428,45 @@ fn deliver_with(data_dir: &Path, host: &str, root: &Path, source: Source, items:
         files,
         state: VERIFIED.to_string(),
     };
+    publish(&folder, m, hooks.fail_manifest_sync)
+}
+
+/// Publishes `m` in its pinned, checked `folder`: temp file, the reader's file rule on the staged copy, rename, folder fsync.
+fn publish(folder: &OwnedFd, m: Manifest, fail_sync: bool) -> Result<Manifest, DeliverError> {
     let mut json = serde_json::to_vec_pretty(&m).map_err(std::io::Error::other)?;
     json.push(b'\n');
     if json.len() as u64 > MAX_BYTES {
         return Err(bad("the manifest would exceed its size limit; none was published").into());
     }
-    stage_and_rename(&folder, std::ffi::OsStr::new(FILE), &json, 0o600, true)?;
+    stage_and_rename(folder, std::ffi::OsStr::new(FILE), &json, 0o600, true)?;
     // published: from here on a failure is no longer "nothing was published"
-    let synced = if hooks.fail_manifest_sync { Err(std::io::Error::other("injected folder sync failure")) } else { fsync_dir(&folder) };
+    let synced = if fail_sync { Err(std::io::Error::other("injected folder sync failure")) } else { fsync_dir(folder) };
     match synced {
         Ok(()) => Ok(m),
         Err(e) => Err(DeliverError::PublishedDurabilityUncertain(Box::new(m), e)),
     }
+}
+
+/// The pinned, checked folder that holds the manifest of `host` for the real root `real` (made when missing, every parent synced).
+pub(crate) fn manifest_folder(data_dir: &Path, host: &str, real: &Path) -> std::io::Result<OwnedFd> {
+    let data_fd = open_dir(data_dir)?;
+    check_dir(&data_fd)?;
+    let rel = manifest_rel(host, real);
+    walk(&data_fd, rel.parent().unwrap_or(Path::new("")), true, true)
+}
+
+/// Spec 074-A1 (b), a host-produced payload: publishes a verified manifest for files the host's own command wrote. The caller
+/// ([`crate::host_payload::finish`]) passes only files it read back, no-follow from the pinned root whose identity is `root_id`,
+/// with the digest of the release's expected payload for that path (or the digest the previous verified manifest recorded for
+/// it): never a file only because a scan found it. Published by temp file, rename and folder fsync, like [`deliver`].
+pub(crate) fn publish_verified(data_dir: &Path, host: &str, real: &Path, root_id: (u64, u64), source: Source, files: Vec<Payload>) -> Result<Manifest, DeliverError> {
+    for p in &files {
+        checked_rel(&p.path)?;
+    }
+    let folder = manifest_folder(data_dir, host, real)?;
+    let (root_text, root_b64) = root_forms(real);
+    let m = Manifest { host: host.to_string(), root: root_text, root_b64, root_dev: root_id.0, root_ino: root_id.1, source, files, state: VERIFIED.to_string() };
+    publish(&folder, m, false)
 }
 
 /// Reads the manifest `name` in the pinned folder `dir` strictly: one no-follow, non-blocking open; then on that descriptor the

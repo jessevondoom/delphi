@@ -1,0 +1,4 @@
+---
+section: Changed
+---
+- **A host-produced plugin tree becomes removable only after it is verified against the release** (spec 074-A1, S7 part 3 of 6): before the host's update command, `connect <host> --update` snapshots the tree under the verified manifest, durably copies operator-edited files to a `conflicts/` folder, and stops before running anything when the tree is above the size cap or cannot be read. Symlinks, other devices and non-regular files are skipped and listed. After the command, only files whose bytes match the release's build-time sha256 table (or the old manifest) enter the new manifest; edits are reported with their copies. The host table gains `delivery_input`, `none` for every host today, so no host changes behaviour yet. Nothing to type or confirm. Not verified against a real host.

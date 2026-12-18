@@ -72,6 +72,41 @@ pub struct Template {
     pub writes: &'static str,
     pub manual_remove: &'static str,
     pub manual_update: &'static str,
+    /// Spec 074-A1 (b): whether the plugin files the host's own command produces become a delivery input (by verification
+    /// against the release's payload) or not. `None` until the spec names the host: removal stays narrowed to the old manifest.
+    pub delivery_input: DeliveryInput,
+}
+
+/// Spec 074-A1 (b): the host table's `delivery_input`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DeliveryInput {
+    /// The host's own plugin files are never a delivery input; nothing about the update changes.
+    None,
+    /// `release-payload`: under the `connections` lock and before the host command, the verified plugin tree is snapshotted and
+    /// every operator edit copied durably; after it, the files that equal the release's expected payload enter a new verified
+    /// delivery manifest (`delphi_engine::host_payload`).
+    ReleasePayload,
+}
+
+mod release_payload {
+    include!(concat!(env!("OUT_DIR"), "/release_payload.rs"));
+}
+
+/// The release's expected plugin payload for `host` (path and sha256 of every file), from the checked-in plugin tree this release
+/// ships, hashed at build time. The marketplace hosts install the one tree the `delphi` marketplace publishes; a host with no tree
+/// (a file host, whose files Delphi writes itself) has no expected payload.
+pub fn release_payload(host: &str) -> Option<&'static [(&'static str, &'static str)]> {
+    let tree = match host {
+        "claude-code" | "copilot" | "codex" => "claude-code",
+        _ => return None,
+    };
+    release_payload::RELEASE_PAYLOAD.iter().find(|(name, _)| *name == tree).map(|(_, files)| *files)
+}
+
+/// The folder the host's own command writes the plugin into, where it is a fixed path: Copilot's installed copy. `None` where the
+/// folder is versioned by the host (Claude Code's and Codex's caches name the release), so no fixed root is known.
+pub fn plugin_root(host: &str, home: &Path) -> Option<PathBuf> {
+    (host == "copilot").then(|| home.join(".copilot/installed-plugins/delphi/delphi"))
 }
 
 pub const TEMPLATES: [Template; 2] = [
@@ -91,6 +126,7 @@ pub const TEMPLATES: [Template; 2] = [
         // Proven on Claude Code 2.1.325 to refresh a stale marketplace clone by itself (spec 074 §10.5).
         update: &[&["plugin", "update", "delphi@delphi"]],
         manual_update: "claude plugin update delphi@delphi",
+        delivery_input: DeliveryInput::None,
     },
     Template {
         host: "copilot",
@@ -106,6 +142,7 @@ pub const TEMPLATES: [Template; 2] = [
         // Both proven to run on Copilot CLI 1.0.111; whether the second refreshes the catalog alone was not established.
         update: &[&["plugin", "marketplace", "update", "delphi"], &["plugin", "update", "delphi@delphi"]],
         manual_update: "copilot plugin marketplace update delphi && copilot plugin update delphi@delphi",
+        delivery_input: DeliveryInput::None,
     },
 ];
 
@@ -127,6 +164,7 @@ pub const CODEX_UPDATE_TEMPLATE: Template = Template {
     writes: "Codex's folder (CODEX_HOME, else ~/.codex): its marketplace snapshot under .tmp/marketplaces/delphi/ and the plugin cache under plugins/cache/delphi/",
     manual_remove: "codex plugin remove delphi@delphi && codex plugin marketplace remove delphi",
     manual_update: delphi_engine::mcp_check::CODEX_UPDATE,
+    delivery_input: DeliveryInput::None,
 };
 
 /// The template `delphi connect <host> --update` uses: a host's full template, or Codex's update row.
