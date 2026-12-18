@@ -526,49 +526,49 @@
     },
     {
       "level": 4,
-      "line": 1908,
+      "line": 1910,
       "number": "20.17.1",
       "title": "The journal's intent"
     },
     {
       "level": 4,
-      "line": 1968,
+      "line": 1971,
       "number": "20.17.2",
       "title": "The remedy: `RatifyJournal` and `delphi doctor --fix`"
     },
     {
       "level": 4,
-      "line": 1987,
+      "line": 1990,
       "number": "20.17.3",
       "title": "One terminal outcome per journal"
     },
     {
       "level": 4,
-      "line": 2014,
+      "line": 2022,
       "number": "20.17.4",
       "title": "The audit state of an indeterminate apply"
     },
     {
       "level": 4,
-      "line": 2026,
+      "line": 2034,
       "number": "20.17.5",
       "title": "Only a committed snapshot is loaded"
     },
     {
       "level": 4,
-      "line": 2064,
+      "line": 2071,
       "number": "20.17.6",
       "title": "Acceptance criteria"
     },
     {
       "level": 4,
-      "line": 2136,
+      "line": 2151,
       "number": "20.17.7",
       "title": "Simpler alternative considered"
     },
     {
       "level": 4,
-      "line": 2143,
+      "line": 2158,
       "number": "20.17.8",
       "title": "Decision for the operator"
     }
@@ -576,7 +576,7 @@
   "schema_version": 1,
   "source": {
     "path": "specs/138b-the-app-control-plane-cut-2-parity-with-the-console-research-cards-and-hardening.md",
-    "sha256": "c680c36668d02000aac1db81e9d102b719d06aea9cfd01d72bbee02386ca4967"
+    "sha256": "6b7de12060e488e096510a3d4b4ad37a6501c7cbe179bb4576b5cd301697013c"
   },
   "source_status_at_hash": {
     "line": {
@@ -589,7 +589,7 @@
       },
       "text": "status: approved"
     },
-    "sha256": "c680c36668d02000aac1db81e9d102b719d06aea9cfd01d72bbee02386ca4967",
+    "sha256": "6b7de12060e488e096510a3d4b4ad37a6501c7cbe179bb4576b5cd301697013c",
     "word": "approved"
   },
   "spec": {

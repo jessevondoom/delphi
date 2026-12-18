@@ -1817,7 +1817,7 @@ If the bridge needs a new window command for these reads, it is listed in `egres
 
 ### 20.14 Review
 - Red-team read (cross-family, 2026-12-16): hold all eight slices; P0, P1-a, P1-b, P1-c, P2. Each is answered by erratum E2 (§20.15). E2 itself is unreviewed: its re-read is owed before A9-W0, A9-T2, A9-CR1 and A9-LW1 (§20.10). No read is cited in `reviewed_by`.
-- Erratum E4 (§20.17, draft, 2026-12-18): the cross-family `red-team` read of #1298 returned HOLD with six findings, adopted by the orchestrator and applied in round 2. The re-read of the round-2 text is owed before A9-W0 merges. No read is cited in `reviewed_by`.
+- Erratum E4 (§20.17, draft, 2026-12-18): the cross-family `red-team` read of #1298 returned HOLD with six findings, adopted by the orchestrator and applied in round 2. The re-read at `989622312` returned HOLD on the receipt's lifecycle, answered in round 3. The re-read of the round-3 text is owed before A9-W0 merges. No read is cited in `reviewed_by`.
 
 ### 20.15 Erratum 138b-A9-E2 (approved, 2026-12-16): the red-team read, answered
 It keeps OD-A9-1 (a), OD-A9-2 shown only and OD-A9-3 not now, and applies the operator's words of 2026-12-16. Against `main` it removes nothing: every key the app can edit on `main` stays editable, and the default pairing (`read`, `request`, plus the `private` offer) needs no new step.
@@ -1897,7 +1897,9 @@ The operator's settings inventory of 2026-12-15 (a review note, not in the repos
 
 **Status: draft.** Not approved. `reviewed_by`: none. The cross-family `red-team` read of PR #1297 at `07a4a3780` asked for spec approval of the protocol state that slice A9-W0's round 2 added. This erratum names that state. It governs where it differs from §20.5 and AC-45. It needs its own cross-family `red-team` read before A9-W0 merges.
 
-**Round 2 (2026-12-18).** The cross-family `red-team` read of #1298 returned HOLD with six findings. The orchestrator adopted all six, and this text applies them: durable, not visible, intent (20.17.1 item 3); which rule wins (item 9 and the table); one snapshot from reading to use (20.17.5); a legal remedy for a `forward` mismatch (20.17.2 item 5); audit closure by a stored receipt (20.17.3, 20.17.4); and the exact fault for AC-45's rollback power-loss case (20.17.6). The re-read of this text is owed.
+**Round 2 (2026-12-18).** The cross-family `red-team` read of #1298 returned HOLD with six findings. The orchestrator adopted all six, and this text applies them: durable, not visible, intent (20.17.1 item 3); which rule wins (item 9 and the table); one snapshot from reading to use (20.17.5); a legal remedy for a `forward` mismatch (20.17.2 item 5); audit closure by a stored receipt (20.17.3, 20.17.4); and the exact fault for AC-45's rollback power-loss case (20.17.6). Its re-read is round 3's HOLD, below.
+
+**Round 3 (2026-12-18).** The `red-team` re-read at `989622312` returned HOLD on the receipt's lifecycle. The orchestrator adopted five findings, and this text applies them: a receipt is `decided` before the cleanup and `final` only after it (20.17.3 item 2); an existing receipt skips a second decision, not pending delivery (20.17.3 item 4); an "other" target blocks every automatic settlement, whatever the intent (20.17.1 item 9 and the table); boot and reload share one activation rule (20.17.5); and receipts are pruned only above a safety floor (20.17.3 item 2, OD-A9-14). The re-read of this text is owed.
 
 **Governs:** slice A9-W0 (PR #1297, its round 2 and the round that builds the `forward` intent). A9-W0 does not merge until this erratum is approved and AC-52 to AC-57 pass. A9-PB0, A9-RW0 and A9-LW1 inherit it through their dependency on A9-W0.
 
@@ -1928,7 +1930,7 @@ The operator's settings inventory of 2026-12-15 (a review note, not in the repos
    - Every republication of a journal that has no `forward` intent carries `rollback`.
 5. **`forward`: recorded before the cleanup.**
    - Recovery, the retry or the remedy may find a journal with no intent whose targets are all "after". Before unlinking it, they record `forward`.
-   - The cleanup then follows: unlink the journal, fsync `local/`. `ratify.resolved {outcome: "applied"}` is still sent only after that fsync has returned (§20.5, "Settled means verified and durable").
+   - The cleanup then follows: unlink the journal, fsync `local/`. `ratify.resolved {outcome: "applied"}` is still sent only after that fsync has returned (§20.5, "Settled means verified and durable"), and only from a `final` receipt (20.17.3 item 2).
    - Once `forward` is durable, a failure of either the unlink or its fsync of `local/` retries the forward cleanup only. The phase held is `commit_unsynced`, carrying `forward`. Every republication in that phase carries `forward`.
    - A party that finds a journal marked `forward` never restores a file.
 6. **When the intent can't be recorded** (any call of item 3 fails):
@@ -1940,28 +1942,29 @@ The operator's settings inventory of 2026-12-15 (a review note, not in the repos
    - the rollback intent not recorded, nothing restored, and the journal visible (item 6).
 8. **Settled elsewhere.**
    - A daemon may hold `commit_unsynced` or `rollback_unsynced` for a journal that another process has since settled. That process is `delphi doctor --fix`, under the same writer locks.
-   - The daemon sees no journal and no keep record. It lifts its fence only when a durable terminal receipt for the same `journal_id` is stored (20.17.3 item 2). Then it emits nothing, and publishes nothing again: the settling process stored the outcome.
+   - The daemon sees no journal and no keep record. It lifts its fence only when a `final` receipt for the same `journal_id` is stored (20.17.3 item 2). A `decided` receipt is not enough. Then it emits nothing, and publishes nothing again: the settling process stored the outcome.
    - Targets whose bytes match the other side from its phase are not enough. Without the receipt, the fence stays.
 9. **Which rule wins.** Under the writer locks:
-   - a durable intent for this `journal_id` wins;
+   - **first, identity and target states.** The journal's identity and every target's state are checked before any direction applies. Any "other" target blocks automatic restore and automatic discard, whatever the intent, pending or durable. The journal is handed to `RatifyJournal`;
+   - then a durable intent for this `journal_id` wins;
    - absent one, a live retry with a pending rollback decision (item 6) retries recording `rollback`;
    - startup or offline recovery without that decision uses the target-state table below;
    - once `forward` is durable, a failure of either the unlink or its fsync of `local/` retries the forward cleanup only.
 
-**Recovery and retry table** (replaces the list under "At start" in §20.5, and the visible-journal case of "The retry"). In every row, "other" means a target that matches neither its "before" bytes nor its "after" hash. The `intent` column counts only a durable intent (item 3). The rows apply in item 9's order: a durable intent first, then a live retry's pending rollback decision, then the target states.
+**Recovery and retry table** (replaces the list under "At start" in §20.5, and the visible-journal case of "The retry"). In every row, "other" means a target that matches neither its "before" bytes nor its "after" hash. The `intent` column counts only a durable intent (item 3). The rows apply in item 9's order, top to bottom: identity and "other" targets first, then a durable intent, then a live retry's pending rollback decision, then the target states.
 
 | What is found, under the writer locks | `intent` | Action | Outcome emitted |
 | :-- | :-- | :-- | :-- |
-| a `ratify.keep.json` | any | the `keep_current_unsynced` retry first (§20.5) | `ratify.resolved {kept}` |
+| a journal that cannot be read, or an unknown `intent` | — | kept; doctor problem; fence | none |
+| any target "other" | any, a pending rollback decision included | nothing restored or removed, nothing discarded; kept for `RatifyJournal` (OD-A9-12); with `forward`, the start is blocked as for a `forward` mismatch | none until settled |
+| a `ratify.keep.json` | any | the `keep_current_unsynced` retry (§20.5), whose binding check refuses an "other" target | `ratify.resolved {kept}` |
+| any target "before" | `forward` | nothing restored or removed; operator-only: blocks start; `RatifyJournal` offers only keep-and-discard (20.17.2 item 5) | none until settled |
 | a journal held by a live retry with a pending rollback decision (item 6) | none | retry recording `rollback`, then restore, unlink, fsync | `ratify.resolved {not_applied}` |
 | every target "after" | none | record `forward`, then unlink and fsync `local/` | `ratify.resolved {applied}`, after the fsync |
 | every target "after" | `forward` | unlink and fsync `local/` | `ratify.resolved {applied}`, after the fsync |
 | every target "after" | `rollback` | restore (§20.5's rollback order), unlink, fsync `local/` | `ratify.recovered` |
 | each target "before" or "after", not all "after" | none | record `rollback`, then restore, unlink, fsync | `ratify.recovered` |
 | each target "before" or "after", not all "after" | `rollback` | restore, unlink, fsync | `ratify.recovered` |
-| any target "before" | `forward` | nothing restored or removed; operator-only: blocks start; `RatifyJournal` offers only keep-and-discard (20.17.2 item 5) | none until settled |
-| any target "other" | any | nothing restored or removed; kept for `RatifyJournal` (OD-A9-12); with `forward`, as the row above | none until settled |
-| a journal that cannot be read, or an unknown `intent` | — | kept; doctor problem; fence | none |
 
 **What changed in the table:** §20.5's "every file equals its 'after' hash → applied" now holds **only for a journal without a durable `rollback` intent, and not held by a live retry's pending rollback decision**.
 
@@ -1990,44 +1993,48 @@ The operator's settings inventory of 2026-12-15 (a review note, not in the repos
    - Each journal carries an `id`: 128 bits from the operating system's random source, as 32 hex characters. A keep record carries the `id` of its journal.
    - `ratify.resolved` and `ratify.recovered` carry `{outcome, keys, journal_id}`.
    - `journal_id` is never derived from a value of the change.
-2. **The terminal receipt `local/ratify.receipts.json`.**
-   - Mode 0600, daemon-only, never served. It is a list of minimal receipts `{journal_id, outcome}`, written under the writer locks through the same filesystem seam as the outbox.
-   - A settlement stores the receipt once the files are settled (after the restores and their fsyncs for an undo, after the durable `forward` mark or keep record otherwise) and **before** the journal's unlink. A failed store is reported and retried; the journal is not unlinked until the store has succeeded.
-   - A receipt is never derived from matching bytes alone. It is what releases a fence held for the same `journal_id` (20.17.1 item 8), and what closes an audit record (20.17.4).
-   - How long a receipt is kept is OD-A9-14.
+2. **The receipt `local/ratify.receipts.json`: `decided`, then `final`.**
+   - Mode 0600, daemon-only, never served. It is a list of receipts `{journal_id, state, outcome, files, delivery}`, written under the writer locks through the same filesystem seam as the outbox (temporary file, fsync, rename, fsync `local/`). `files` names each selected target with the hash its decided direction leaves. `delivery` is `pending` or `logged`.
+   - **`decided`.** A settlement by the retry, recovery or the remedy stores a `decided` receipt once the files are settled (after the restores and their fsyncs for an undo, after the durable `forward` mark or keep record otherwise) and **before** the journal's unlink. A pre-cleanup receipt records a decision, not a terminal result. It cannot release a fence, close an audit row, or publish an outcome.
+   - **`final`.** The receipt becomes `final` only after the cleanup is durable (the unlink, and the fsync of `local/` after it, have returned) and the selected files are verified against `files` under the writer locks. Only a `final` receipt releases a fence held for its `journal_id` (20.17.1 item 8), closes an audit row (20.17.4), or lets its outcome be published.
+   - **An ordinary commit.** The first unlink of an ordinary commit stays governed by §20.5. It creates no `decided` receipt, and no irrevocable `applied` receipt while a rollback is still possible. Its receipt is written `final` once its cleanup is durable and its files are verified.
+   - **A store counts only when durable.** A failed store is reported and retried; the journal is not unlinked until a `decided` store has succeeded. A receipt visible after a failed store is not proof of durability: it is stored again before anything relies on it.
+   - **A `decided` receipt with no journal** (a kill after the unlink): recovery fsyncs `local/`, verifies the files against `files` under the writer locks, and makes the receipt `final`. If the files don't match, the receipt stays `decided`, the fence stays, and a doctor problem is raised.
+   - A receipt is never derived from matching bytes alone.
+   - **Pruning.** A receipt is pruned only when all of these hold: it is `final` (its cleanup is durable); every request bound to it is durably closed, or no binding can still arrive (the apply that published its journal has ended, and no indeterminate reply for it is outstanding); its delivery is durably accounted for (`delivery: logged`); and no phase still names its `journal_id`. An age or count rule (OD-A9-14) only chooses among the receipts that meet this floor.
 3. **The outbox `local/ratify.outcomes.json`.**
    - Mode 0600, daemon-only, never served.
    - It is a list of `{journal_id, event, outcome, keys, notice}`.
    - It is written under the writer locks, through the same filesystem seam as the commit (temporary file, fsync, rename, fsync `local/`).
    - The daemon and `delphi doctor --fix` both write it.
-   - An outcome is stored there **before** it is queued for the event log.
+   - An outcome is stored there **before** it is queued for the event log, and only from a `final` receipt.
    - A store that fails is reported and retried. It is never treated as a successful store.
+   - When the event is in the log, under the writer locks, the daemon sets the receipt's `delivery` to `logged` and then removes the outbox entry.
 4. **One per journal.**
    - Each `journal_id` gets exactly one terminal event: `ratify.resolved {applied | not_applied | kept}` or `ratify.recovered`.
    - A recovery that restored the files but could not make the journal's removal durable emits `ratify.recovered`. Its later `rollback_unsynced` settlement lifts the fence and emits nothing more.
-   - A settlement of a journal whose receipt is already stored only finishes the cleanup. It stores no second receipt and emits nothing more.
-   - The daemon appends an event only when the log holds no terminal event with that `journal_id`.
+   - **An existing receipt skips a second decision, not pending delivery.** A settlement of a journal whose receipt is already stored makes no second decision and stores no second receipt. Recovery resumes the cleanup, the step to `final`, and any outstanding outbox write. It stays silent only when delivery is already durably accounted for (`delivery: logged`, or an outbox entry stored) or the narrow exception of item 5 applies.
+   - The daemon appends an event only when the workspace's event log, across every mission, holds no terminal event with that `journal_id`. Deduplication is by `journal_id` across the workspace, never by the current mission.
    - The daemon removes an outbox entry only once its event is in the log, under the writer locks.
    - A second, different outcome offered for a `journal_id` already stored or logged is dropped. It also raises a doctor problem ("two outcomes for one app change"). The first one stands.
-5. **Accepted residual.** A crash after a settlement's last fsync, and before its outbox entry is stored, loses that one event's notice. The files are settled, and no journal or fence remains (OD-A9-13 (c)). It does not lose the receipt, which was stored before the unlink, so the audit record still closes (20.17.4).
+5. **Accepted residual.** An ordinary commit (item 2) killed after its cleanup is durable and before its `final` receipt is stored loses that one event's notice. The files are settled, and no journal, receipt or fence remains (OD-A9-13 (c)). No request is bound to such a commit: its reply was already sent, and a bound request is always settled through a `decided` receipt. Every other settlement resumes delivery from its receipt (item 4). The exception waives the notice only, never audit closure.
 
 #### 20.17.4 The audit state of an indeterminate apply
 
 1. **The record.** An `app.request` whose apply replied `ratify_indeterminate` is recorded `running`, with the daemon's message. It is never recorded `done`.
    - The request-to-journal binding (`request_id`, `journal_id`) is persisted durably with that record, before the reply is sent.
 2. **The reply carries the id.** The `ratify_indeterminate` reply also carries `journal_id`, in addition to the projected key paths of §20.5. That id is random and holds no value of the change.
-3. **Closing the row.** The binding and the terminal receipt (20.17.3 item 2) are reconciled by `journal_id`, in either arrival order, at each store and after a restart, independent of the current mission. When both exist, the request moves to one of two states:
+3. **Closing the row.** The binding and the `final` receipt (20.17.3 item 2) are reconciled by `journal_id`, in either arrival order, at each store and after a restart, independent of the current mission. When both exist, the request moves to one of two states:
    - `done`, when the outcome is `applied`;
    - `failed`, when it is `not_applied`, `kept` or `recovered`. The outcome's notice is the message.
 
-   A lost notice (20.17.3 item 5) does not stop the row from closing: closure needs the receipt, not the event.
+   A `decided` receipt never closes the row. A lost notice (20.17.3 item 5) does not stop it from closing: closure needs the `final` receipt, not the event.
 4. **What the app shows.** "Not settled yet: …", with the message, while the request is `running`. "Applied" only for an explicit `applied`.
 
 #### 20.17.5 Only a committed snapshot is loaded
 
-1. **What a committed snapshot is.** The configuration files are a committed snapshot when either of these holds:
-   - no commit journal and no keep record is on disk, and no phase is held;
-   - the only journal on disk carries an intent that every target already matches (`forward` with all "after", or `rollback` with all "before"), so only its cleanup is left.
+1. **What a committed snapshot is.** The configuration files are a committed snapshot only when no commit journal and no keep record is on disk, and no phase is held. A journal whose targets all match its intent, with only its cleanup left, is not one.
+   - **One activation rule.** For startup, reload and the credential handover alike, a journal, a keep record or an unsettled phase blocks activation until its cleanup is durable. The eligible snapshot is captured under the same writer-lock acquisition that checked it (item 4).
 2. **Every reload in a running daemon goes through `reload_committed`.** These are:
    - the config follower (`follow_ratified`);
    - the reload after a settlement;
@@ -2042,7 +2049,7 @@ The operator's settings inventory of 2026-12-15 (a review note, not in the repos
    - No code path calls `boot::reload` directly.
 3. **The start gate.**
    - At start, start-up recovery runs under the writer locks before anything reads the configuration (§20.5).
-   - **Activation waits for cleanup.** A journal, a keep record or an unsettled phase blocks activation until its cleanup succeeds. At start, a journal whose only remaining step is its cleanup (item 1) is not yet enough.
+   - **Activation waits for durable cleanup** (item 1's rule).
    - No policy-dependent start-up work runs until then. That work is:
      - building the effective configuration and the routing and access policy;
      - `[validator]`'s effective mode and its migration snapshot (§20.6 item 2);
@@ -2076,6 +2083,7 @@ The fault cases below run through the recording shim (`durable::Fs`), as AC-45's
       - the journal is visible, the phase is `rollback_unsynced`, and the next app write is refused `ratify_busy`;
       - with the shim healed, exactly one `ratify.resolved {not_applied}` arrives, and the fence lifts;
       - with a power loss instead, the restart leaves the files as a set on "before" or on "after", and the notice names which.
+    - **A live pending rollback with an "other" target.** A live retry holding a pending rollback decision finds one target "other": nothing is restored or discarded, the journal is kept for `RatifyJournal`, the fence stays, and the bound request stays `running`.
     - **Republications carry the intent.** Every republication in a `commit_unsynced` phase that came from an app commit carries `rollback`.
     - **The intent never changes.** A journal marked `rollback` is never re-marked `forward`, and the reverse. A journal whose `intent` is `"maybe"` is kept, with a doctor problem and the fence.
 53. **AC-53 (the forward intent):**
@@ -2105,20 +2113,26 @@ The fault cases below run through the recording shim (`durable::Fs`), as AC-45's
 55. **AC-55 (one outcome per journal):**
     - **The payload.** Every `ratify.resolved` and `ratify.recovered` carries a `journal_id` of 32 hex characters.
     - **Crash points.**
+      - A kill immediately after the `decided` receipt is persisted: the restart resumes the cleanup, makes the receipt `final`, and appends exactly one event.
+      - A kill after the unlink and before the receipt is `final`: the restart verifies, finalizes, and appends exactly one event.
       - A kill after the outbox store and before the event's append: the restart appends exactly one event.
       - A kill after the append and before the outbox entry is removed: the restart appends none, and removes the entry.
+    - **`decided` is not `final`.** The receipt store's fsync and, separately, the fsync of `local/` after the unlink return `EIO`. In each run the fence stays, the bound audit row stays `running`, and no outcome is published.
     - **Through the shim.** The outbox's and the receipts' writes go through the shim, and a failed store leaves no partial file.
-    - **A failed store is not a store.** With the receipt's or the outbox's store failing, the failure is reported and the store retried; the journal is not unlinked before the receipt's store succeeds, and no event is queued before the outbox's.
-    - **The approved loss window.** A kill after the settlement's last fsync and before the outbox store: no event is appended for that journal, the receipt is present, and the bound request still closes.
+    - **A failed store is not a store.** With the receipt's or the outbox's store failing, the failure is reported and the store retried; the journal is not unlinked before the `decided` store succeeds, and no event is queued before the outbox's. A receipt visible after a failed fsync is stored again before it is relied on.
+    - **An outbox store failure, then a restart.** The restart writes the outbox entry from the `final` receipt and appends exactly one event.
+    - **Across missions.** A restart whose default mission differs from the journal's appends no second event when the log already holds one for that `journal_id`.
+    - **The approved loss window.** An ordinary commit killed after its durable cleanup and before its `final` receipt: no event is appended, the files are "after", no journal or fence remains, and no request is bound to it.
     - **A doctor-settled journal** reaches the log exactly once, at the daemon's next tick.
     - **Restored, removal not durable.** A recovery whose restores succeed and whose journal removal is not durable emits exactly one terminal event (`ratify.recovered`), across the settlement and across a restart.
     - **A conflicting outcome.** An injected second, conflicting outcome for one `journal_id` is dropped, and a doctor problem is raised.
-    - **Never served.** No `app.*` method or bridge frame contains `ratify.outcomes.json` or its contents.
+    - **Pruning keeps the floor.** A prune attempted before a binding arrives keeps the receipt; when the binding arrives, the request closes. A receipt that is only `decided`, still `delivery: pending`, or named by a phase is never pruned.
+    - **Never served.** No `app.*` method or bridge frame contains `ratify.outcomes.json`, `ratify.receipts.json`, or their contents.
 56. **AC-56 (the audit state):**
     - An indeterminate apply's request is `running`, with the message.
     - When the journal settles `applied`, the request becomes `done`. When it settles `not_applied`, `kept` or `recovered`, it becomes `failed`. Matching is by `journal_id`, and holds across a daemon restart.
-    - **Both arrival orders.** The receipt stored before the binding, and the binding before the receipt: both close the request the same way.
-    - **The loss window.** With the notice lost (AC-55's kill), the request still closes from the receipt.
+    - **Both arrival orders.** The `final` receipt stored before the binding, and the binding before the receipt: both close the request the same way. A `decided` receipt closes nothing.
+    - **No bound request in the loss window.** AC-55's kills on a retry's settlement each close the bound request after the restart.
     - **Another mission.** Replay after a restart whose default mission differs from the request's closes the request in its own mission.
     - The app shows "Not settled yet" until then, and "Applied" only for an explicit `applied` (#1297's app test, kept).
 57. **AC-57 (committed reloads and the start gate):**
@@ -2131,7 +2145,8 @@ The fault cases below run through the recording shim (`durable::Fs`), as AC-45's
     - **Starting with an operator-only state.** With an "other" journal, an unreadable one, or a `forward` mismatch, the start fails closed and names `delphi doctor --fix`. The test asserts that `validator.migration.json` is not written, no hook is started, no watcher is armed, no credential is handed over, and the launcher sets no environment and selects no migration.
     - **The real launcher.** Through the real launcher, a state that settles by itself and does not settle before the start deadline returns the recovery diagnostic before the launcher's ready deadline, with no policy work started.
     - **The console handover.** The console's credential handover waits for the gate, and uses the captured snapshot.
-    - **Starting with only a cleanup left.** A start whose journal is marked `forward` and whose targets are all "after" runs the cleanup first; activation follows only once the cleanup has succeeded. With the cleanup failing until the deadline, the start returns the recovery diagnostic.
+    - **A running reload with only a cleanup left.** A running daemon finds a journal marked `forward` whose targets all match, and whose unlink keeps failing. Every reload site loads nothing, `cfg_from` is unchanged, and callers other than the follower are told "not reloaded".
+    - **Starting with only a cleanup left.** A start whose journal is marked `forward` and whose targets are all "after" runs the cleanup first; activation follows only once the cleanup is durable. With the cleanup failing until the deadline, the start returns the recovery diagnostic.
 
 #### 20.17.7 Simpler alternative considered
 
@@ -2144,13 +2159,14 @@ The fault cases below run through the recording shim (`durable::Fs`), as AC-45's
 
 | ID | Question | Recommended |
 | :-- | :-- | :-- |
-| OD-A9-13 | (a) A start that finds a journal only the operator can settle: refuse the start, or start with the "before" snapshot? (b) Keep the remedy's deferral once `forward` is built? (c) Accept the one lost notice between a settlement and its outbox store? It waives the notice only, not audit closure (20.17.3 item 5). | (a) refuse, because the operator must run `delphi doctor --fix` anyway, and no such journal exists on `main`; (b) keep it until A9-W0 merges, then remove it with a test that shows no opposite settlement; (c) accept it |
-| OD-A9-14 | How long is a terminal receipt (20.17.3 item 2) kept: until every request bound to it is closed and no phase names it, or for a fixed count or age? | Not answered in this draft; the architect proposes it before approval |
+| OD-A9-13 | (a) A start that finds a journal only the operator can settle: refuse the start, or start with the "before" snapshot? (b) Keep the remedy's deferral once `forward` is built? (c) Accept the one lost notice of an ordinary commit killed between its durable cleanup and its `final` receipt? It waives the notice only, not audit closure (20.17.3 item 5). | (a) refuse, because the operator must run `delphi doctor --fix` anyway, and no such journal exists on `main`; (b) keep it until A9-W0 merges, then remove it with a test that shows no opposite settlement; (c) accept it |
+| OD-A9-14 | Among the receipts that meet the pruning floor (20.17.3 item 2), which age or count policy chooses what to prune? | keep the newest 1,000 eligible receipts, or those 30 days old or younger, whichever keeps more |
 
 **The orchestrator's working answers (2026-12-18).** Recorded here for the operator to approve or change. They are not an approval, and this erratum stays a draft until the operator approves it.
 - **OD-A9-13 (a):** refuse the start. A `forward` mismatch is one of the operator-only states.
 - **OD-A9-13 (b):** keep the deferral until A9-W0 merges.
-- **OD-A9-13 (c):** accept the lost notice in the stated crash window. Audit closure is not waived: the request closes from the stored receipt.
+- **OD-A9-13 (c):** accept the lost notice in the stated crash window (an ordinary commit only). Audit closure is not waived: a bound request closes from its `final` receipt.
+- **OD-A9-14:** keep the newest 1,000 eligible receipts, or those 30 days old or younger, whichever keeps more. Only receipts that meet the floor are eligible.
 - **The `ratify_indeterminate` reply gains `journal_id`** (20.17.4 item 2, widening §20.5's "only the projected key paths"): accept.
 - **`kept` audits as `failed`** (20.17.4 item 3).
 - **Reloads other than the follower** wait `LOCK_WAIT`, and may answer "not reloaded: an app change is settling" (20.17.5 item 2), the console's reload method included.
