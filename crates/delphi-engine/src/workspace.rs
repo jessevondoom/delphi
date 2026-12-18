@@ -78,6 +78,10 @@ pub struct AgentManifest {
     /// The role's one working clause for the persona slot (`specs/001` §6G.1 item 1), the same in every theme; `None` when the manifest
     /// gives none. Read only when `[theme] persona` is on.
     pub persona_core: Option<String>,
+    /// The manifest's `role:` line: the role's purpose in a phrase (empty when absent).
+    pub purpose: String,
+    /// The manifest's one-line `dispatch_when` (spec 106 §16, A5), read by the team capability card; `None` when it gives none.
+    pub dispatch_when: Option<String>,
     /// The instruction body (everything after the frontmatter), with the `inside-only` marker lines removed and what they
     /// surround kept: what Delphi's own agents read (`specs/106` §11 G1).
     pub body: String,
@@ -126,6 +130,8 @@ impl AgentManifest {
             body: strip_inside_only_markers(body).trim().to_string(),
             host_body: body.trim().to_string(),
             persona_core: fm.get("persona_core").and_then(|v| v.as_str()).map(|s| s.trim().to_string()).filter(|s| !s.is_empty()),
+            purpose: fm.get("role").and_then(|v| v.as_str()).map(|s| s.trim().to_string()).unwrap_or_default(),
+            dispatch_when: fm.get("dispatch_when").and_then(|v| v.as_str()).map(|s| s.trim().to_string()).filter(|s| !s.is_empty()),
         })
     }
 
