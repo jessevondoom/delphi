@@ -1133,7 +1133,7 @@ Total about **8 to 12 hours**. D1, T1 and R1 may be one same-spec pull request u
 5. **Unchanged:** the yes rule (`operator_confirmed`, or standing consent per `specs/104` §5), `max_foreign_seats` and `max_foreign_tokens`. The receipt gains a `tools` field. The seat still dispatches nothing.
 6. **Families.** Which family served a seat is decided from the served model through the family table (`specs/091` SR-2), never from the CLI that carried it; the draft amendment of spec 153 opened alongside this one states it as a rule.
 
-This amendment depends on the draft 089-A1 (PR #1300): without it, a read-only seat's answer is discarded whenever another session edits a checkout.
+This amendment depends on the draft amendment of spec 089 in PR #1300: without it, a read-only seat's answer is discarded whenever another session edits a checkout.
 
 **Acceptance criteria**
 
