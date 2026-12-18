@@ -306,7 +306,7 @@ impl Registry {
         for spec in crate::artifacts::specs() {
             r.register(spec);
         }
-        // `record_finding` (`specs/116` §5): offered to every role like the other built-ins, and refused to all but the two that investigate.
+        // `record_finding` (`specs/116` §5): offered to every role like the other built-ins; only the investigator and the scout may name `supersedes`.
         for spec in crate::finding_record::specs() {
             r.register(spec);
         }
@@ -1423,24 +1423,34 @@ fn classify_write(tool: &str, args: &Value) -> Result<Classified, ToolError> {
 
 /// Map a logical path to (zone, path inside the zone) for provenance.
 pub(crate) fn zone_of(logical: &str) -> (Zone, String) {
-    let l = logical.trim_start_matches("./");
-    if let Some(rest) = l.strip_prefix("@project/") {
+    // The one logical path the guard opens: NFC, `.` and empty segments dropped, and every zone prefix matched without regard to case
+    // (the guard folds case, and a case-insensitive disk opens `Missions/…` as `missions/…`). Provenance classifies and looks up this
+    // spelling, never the caller's, so an equivalent spelling cannot miss a stamp or a tainted glob.
+    let l = delphi_core::pathguard::canonical(logical).unwrap_or_else(|_| logical.trim_start_matches("./").to_string());
+    fn strip_ci<'a>(s: &'a str, p: &str) -> Option<&'a str> {
+        s.get(..p.len()).filter(|h| h.eq_ignore_ascii_case(p)).map(|_| &s[p.len()..])
+    }
+    if let Some(rest) = strip_ci(&l, "@project/") {
         let inner = rest.split_once('/').map(|(_, r)| r).unwrap_or("");
         return (Zone::Project, inner.to_string());
     }
-    if let Some(rest) = l.strip_prefix("@worktree/") {
+    if let Some(rest) = strip_ci(&l, "@worktree/") {
         return (Zone::Worktree, rest.to_string());
     }
-    if let Some(rest) = l.strip_prefix("@bundle/") {
+    if let Some(rest) = strip_ci(&l, "@bundle/") {
         return (Zone::Bundle, rest.to_string());
     }
-    if l.starts_with("missions/") || l.starts_with("memory/") || l.starts_with("scratch/") || l.starts_with("summaries/") {
-        return (Zone::Local, l.to_string());
+    for p in ["missions/", "memory/", "scratch/", "summaries/"] {
+        if let Some(rest) = strip_ci(&l, p) {
+            return (Zone::Local, format!("{p}{rest}"));
+        }
     }
-    if l.starts_with("specs/") || l.starts_with("context/") {
-        return (Zone::Team, l.to_string());
+    for p in ["specs/", "context/"] {
+        if let Some(rest) = strip_ci(&l, p) {
+            return (Zone::Team, format!("{p}{rest}"));
+        }
     }
-    (Zone::Release, l.to_string())
+    (Zone::Release, l)
 }
 
 /// Whether a worktree path (relative to the worktree) is one the host runs outside the sandbox: the merge flow's table
@@ -1559,14 +1569,15 @@ pub(crate) fn denied(d: Denied) -> ToolResult {
 }
 
 fn project_root(ctx: &ToolCtx, logical: &str) -> Option<std::path::PathBuf> {
-    let name = logical.trim_start_matches("./").strip_prefix("@project/")?.split('/').next()?.to_lowercase();
+    let canon = delphi_core::pathguard::canonical(logical).ok()?;
+    let name = canon.get(.."@project/".len()).filter(|h| h.eq_ignore_ascii_case("@project/")).map(|_| &canon["@project/".len()..])?.split('/').next()?.to_lowercase();
     ctx.guard.zones.projects.iter().find(|(n, _)| n.to_lowercase() == name).map(|(_, p)| p.clone())
 }
 
 /// Tier of the exact content just read; also lowers the span's ceiling if it is external input.
 pub(crate) fn observe(ctx: &mut ToolCtx, logical: &str, bytes: &[u8]) -> Tier {
     // A stored connector result is someone else's content, whatever the file's hash says (`specs/010` §5.1).
-    if logical.starts_with("@payload/") {
+    if delphi_core::pathguard::canonical(logical).map(|c| c.to_lowercase().starts_with("@payload/")).unwrap_or_else(|_| logical.starts_with("@payload/")) {
         ctx.span.observe_input_from(Tier::L0, logical);
         return Tier::L0;
     }
@@ -2744,6 +2755,16 @@ mod tests {
         (t, ws, guard)
     }
 
+    /// The guard a dispatch of `role` gets: the role's own manifest, read from `agents/<role>/AGENT.md`, and for a read-only dispatch
+    /// (an architect or a red-team seat in the daemon's read-only span) no write scope at all, as `Engine::drive` narrows it.
+    fn role_guard(base: &Guard, role: &str, readonly: bool) -> Guard {
+        let text = fs::read_to_string(format!("{}/../../agents/{role}/AGENT.md", env!("CARGO_MANIFEST_DIR"))).unwrap();
+        let m = crate::workspace::AgentManifest::parse(&text).unwrap();
+        assert_eq!(m.id, role);
+        let z = &base.zones;
+        Guard { zones: Zones { local: z.local.clone(), team: z.team.clone(), base: z.base.clone(), ratified: z.ratified.clone(), worktree: None, projects: vec![], bundles: vec![], payload: None }, role: role.into(), read_globs: m.read.clone(), write_globs: if readonly { vec![] } else { m.write.clone() }, protected: HashSet::new() }
+    }
+
     /// One tool call as `role` in `mission`: the result and the events it asked for.
     fn call_in(guard: &Guard, span: &mut Span, role: &str, mission: &str, tool: &str, args: Value) -> (ToolResult, Vec<(String, Value)>) {
         let (mut index, rules) = (Index::new(), OriginRules::with_defaults());
@@ -2784,8 +2805,7 @@ mod tests {
     }
 
     /// `specs/116` AC-6: `record_finding` writes an active, indexed file; a second investigation's `kb_search` on the same question
-    /// returns it with its text; a pointer to a missing file is refused, by name. Only the investigator and the scout record, and no
-    /// file tool can write the findings folder.
+    /// returns it with its text; a pointer to a missing file is refused, by name. No file tool can write the findings folder.
     #[test]
     fn spec_116_a_recorded_finding_is_found_with_its_text_by_a_later_investigation() {
         let (_t, ws, guard) = finding_ws(&[("m1", ""), ("m2", "")]);
@@ -2798,8 +2818,6 @@ mod tests {
             assert!(r.is_error && r.content.contains(&format!("`{bad}`")) && r.content.contains("does not resolve") && ev.is_empty(), "{}", r.content);
         }
         assert!(!ws.join("local/sessions/m1/findings").exists(), "a refused finding writes nothing");
-        let builder = call_in(&guard, &mut span, "builder", "m1", "record_finding", ladder_finding()).0;
-        assert!(builder.is_error && builder.content.contains("only the investigator and the scout"), "{}", builder.content);
         assert!(matches!(guard.check_policy("missions/m1/findings/forged.md", delphi_core::pathguard::Access::Write), Err(Denied::NeverWritable(_))), "the file tools cannot write a finding");
 
         let (r, ev) = call_in(&guard, &mut span, "investigator", "m1", "record_finding", ladder_finding());
@@ -2814,10 +2832,230 @@ mod tests {
         let found = call_in(&guard, &mut span, "scout", "m2", "kb_search", json!({"query": question})).0.content;
         assert!(found.contains("missions/m1/findings/why-does-the-retry-ladder-stall-at-rung-three.md#L") && found.contains("[agent finding, not validated]"), "{found}");
         assert!(found.contains("Conclusion (confirmed): The backoff timer is reset on every 429, so rung three never elapses."), "with its text: {found}");
-        // And a span that starts on the same subject is handed it.
+    }
+
+    /// `specs/116` AC-14: a builder, an architect and a red-team `record_finding` each write an active, indexed file; a pointer to a
+    /// missing file is refused for each and writes nothing.
+    #[test]
+    fn spec_116_ac_14_a_builder_an_architect_and_a_red_team_each_write_an_active_indexed_finding() {
+        let (_t, ws, guard) = finding_ws(&[("m1", ""), ("m2", "")]);
+        let mut span = Span::root("sp1");
+        for (i, role) in ["builder", "architect", "red-team"].into_iter().enumerate() {
+            // The real manifest's scope; the architect and the red-team are read-only dispatches, with no write scope at all.
+            let guard = role_guard(&guard, role, role != "builder");
+            if role != "builder" {
+                for target in ["missions/m1/findings/forged.md", "missions/m1/research/x.md", "notes.md"] {
+                    assert!(call_in(&guard, &mut span, role, "m1", "write_file", json!({"path": target, "content": "x"})).0.is_error, "{role} cannot write {target}");
+                }
+            }
+            let mut bad = ladder_finding();
+            bad["question"] = json!(format!("{role} cites a missing file?"));
+            bad["evidence"][0]["pointer"] = json!("context/gone.md#L1");
+            let (r, ev) = call_in(&guard, &mut span, role, "m1", "record_finding", bad);
+            assert!(r.is_error && r.content.contains("`context/gone.md#L1`") && ev.is_empty(), "{role}: {}", r.content);
+            let mut ok = ladder_finding();
+            ok["question"] = json!(format!("What did the {role} conclude about the quollstore {i}?"));
+            ok["conclusion"] = json!(format!("The {role} found the quollstore{i} holds a stale lease."));
+            ok["role_note"] = json!("so the next task need not read the ladder again");
+            let (r, ev) = call_in(&guard, &mut span, role, "m1", "record_finding", ok);
+            assert!(!r.is_error, "{role}: {}", r.content);
+            let v: Value = serde_json::from_str(&r.content).unwrap();
+            assert_eq!((v["status"].as_str(), v["label"].as_str()), (Some("active"), Some("agent finding, not validated")), "{role}");
+            assert_eq!((ev.len(), ev[0].0.as_str(), &ev[0].1["by"]), (1, "finding.recorded", &json!(role)));
+            let file = fs::read_to_string(ws.join("local/sessions/m1").join(v["path"].as_str().unwrap().trim_start_matches("missions/m1/"))).unwrap();
+            assert!(file.contains("status: active") && file.contains("kind: finding") && file.contains(&format!("author: {role}")) && file.contains("source_type: internal_generated"), "{role}: {file}");
+            assert!(file.contains("not evidence): so the next task"), "the role note is kept, labelled as the writer's own words: {file}");
+            let found = call_in(&guard, &mut span, "strategist", "m2", "kb_search", json!({"query": format!("quollstore{i} stale lease")})).0.content;
+            assert!(found.contains("missions/m1/findings/") && found.contains("[agent finding, not validated]"), "{role} is indexed: {found}");
+        }
+        assert_eq!(fs::read_dir(ws.join("local/sessions/m1/findings")).unwrap().count(), 3, "a refused finding wrote nothing");
+    }
+
+    /// `specs/116` AC-15: a red-team finding is retrieved labelled `agent finding, not validated`, and nothing about validation
+    /// changes: the file is `status: active`, carries no `validated` mark, and a `confirmed` is the finding's own status only.
+    #[test]
+    fn spec_116_ac_15_a_red_team_finding_is_labelled_and_validates_nothing() {
+        let (_t, ws, guard) = finding_ws(&[("m1", ""), ("m2", "")]);
+        let mut span = Span::root("sp1");
+        let before = fs::read_to_string(ws.join("team/context/ladder.md")).unwrap();
+        let mut f = ladder_finding();
+        f["question"] = json!("Does the plan survive a lease that expires mid-write?");
+        f["conclusion"] = json!("The quollcheck shows the plan loses the write when the lease expires mid-write.");
+        let (r, _) = call_in(&guard, &mut span, "red-team", "m1", "record_finding", f);
+        assert!(!r.is_error, "{}", r.content);
+        let found = call_in(&guard, &mut span, "builder", "m2", "kb_search", json!({"query": "quollcheck lease expires mid-write"})).0.content;
+        assert!(found.contains("[agent finding, not validated]") && found.contains("quollcheck"), "{found}");
+        let v: Value = serde_json::from_str(&r.content).unwrap();
+        let file = fs::read_to_string(ws.join("local/sessions/m1").join(v["path"].as_str().unwrap().trim_start_matches("missions/m1/"))).unwrap();
+        assert!(file.contains("finding_status: confirmed") && file.contains("status: active") && !file.contains("validated: true") && !file.contains("status: validated") && !file.contains("reviewed_by") && !file.contains("approved"), "{file}");
+        assert_eq!(fs::read_to_string(ws.join("team/context/ladder.md")).unwrap(), before, "no other file changed");
+        assert!(!ws.join("ratified").read_dir().unwrap().any(|_| true), "no validation state was written");
+    }
+
+    /// `specs/116` AC-16: a finding's text is in no span-start passage and no per-turn retrieval; it reaches another agent only as the
+    /// path the tool returned, or by that agent's own explicit search.
+    #[test]
+    fn spec_116_ac_16_a_finding_reaches_another_agent_only_by_pointer_or_explicit_search() {
+        let (_t, ws, guard) = finding_ws(&[("m1", ""), ("m2", "")]);
+        let mut span = Span::root("sp1");
+        let (r, _) = call_in(&guard, &mut span, "builder", "m1", "record_finding", ladder_finding());
+        let v: Value = serde_json::from_str(&r.content).unwrap();
+        let path = v["path"].as_str().unwrap().to_string();
         let home = ws.parent().unwrap().parent().unwrap().to_path_buf();
-        let start = crate::retrieval::span_start(&home, &ws.join("local/state.db"), "m2", "Explain why the retry ladder stalls at rung three", "architect", Default::default(), false).expect("start passages");
-        assert!(start.text.contains("missions/m1/findings/") && start.text.contains("[agent finding, not validated]"), "{}", start.text);
+        let db = ws.join("local/state.db");
+        let asked = "Explain why the retry ladder stalls at rung three";
+        let budget = crate::turn_retrieval::TurnBudget { chars: 8000, provisional: false };
+        let (mut seen_start, mut seen_turn) = (false, false);
+        for role in ["architect", "builder", "red-team", "investigator", "scout"] {
+            let text = crate::retrieval::span_start(&home, &db, "m2", asked, role, crate::retrieval::StartBudget { passages: 8, chars: 8000, ..Default::default() }, false).map(|s| s.text).unwrap_or_default();
+            seen_start |= text.contains("context/ladder.md");
+            assert!(!text.contains("/findings/") && !text.contains("agent finding") && !text.contains("never elapses"), "{role}: {text}");
+            // The same on each later turn, asked as the daemon asks it, not read off the zone constants.
+            let turn = crate::turn_retrieval::turn(&home, &db, "m2", asked, role, budget, std::time::Instant::now()).map(|t| t.text).unwrap_or_default();
+            seen_turn |= turn.contains("context/ladder.md");
+            assert!(!turn.contains("/findings/") && !turn.contains("agent finding") && !turn.contains("never elapses"), "{role}: {turn}");
+        }
+        assert!(seen_start && seen_turn, "the control: the trusted page the finding cites is retrieved automatically ({seen_start}, {seen_turn})");
+        // The pointer the tool returned is a path the next agent reads with its own tool; an explicit search finds it too.
+        assert_eq!(path, "missions/m1/findings/why-does-the-retry-ladder-stall-at-rung-three.md");
+        assert!(call_in(&guard, &mut span, "architect", "m2", "kb_search", json!({"query": "why does the retry ladder stall at rung three"})).0.content.contains(&path));
+    }
+
+    /// `specs/116` §5 item 3: a finding's bytes are stamped when the daemon writes them, and again when a later finding rewrites the
+    /// file to say it is superseded; a file with no stamp for its exact bytes reads at the lowest tier, never at the `L3` a mission file
+    /// would default to. What a fresh span's own `read_file` reports is the tier, not the frontmatter.
+    #[test]
+    fn spec_116_a_findings_bytes_are_stamped_and_a_finding_without_a_stamp_reads_at_the_lowest_tier() {
+        let pa = "a".repeat(32);
+        let (_t, ws, guard) = finding_ws(&[("m1", &pa), ("m2", &pa)]);
+        let (rules, mut index) = (OriginRules::with_defaults(), Index::new());
+        let stamps = std::cell::RefCell::new(Vec::new());
+        let record = |mission: &str, role: &str, f: Value, index: &mut Index| -> Value {
+            let mut span = Span::root("sp1");
+            let mut ctx = ToolCtx { guard: &guard, span: &mut span, index, rules: &rules, probe: &AssumeClean, role, mission_id: mission, now_rfc3339: "2026-11-14T00:00:00Z", stamps: vec![], events: vec![], held_by_default: false };
+            let r = run(&mut ctx, "record_finding", &f);
+            assert!(!r.is_error, "{}", r.content);
+            stamps.borrow_mut().append(&mut ctx.stamps);
+            serde_json::from_str(&r.content).unwrap()
+        };
+        let first = record("m1", "investigator", ladder_finding(), &mut index);
+        let path = first["path"].as_str().unwrap().to_string();
+        let on_disk = |p: &str| fs::read(ws.join("local/sessions").join(p.trim_start_matches("missions/"))).unwrap();
+        let hash = |b: &[u8]| blake3::hash(b).to_hex().to_string();
+        assert!(stamps.borrow().iter().any(|s| s.path == path && s.blake3 == hash(&on_disk(&path))), "the final bytes, after the daemon labelled them, are stamped: {stamps:?} {path}");
+        // A fresh span reading the file directly: with the stamp it reads at the tier it was stamped at; with none (a host's write, a
+        // copy, a rewrite no stamp followed) it reads at `L0`, and the span's ceiling is lowered with it.
+        let read_tier = |index: &mut Index, p: &str| -> (String, Tier) {
+            let mut span = Span::root("sp9");
+            let mut ctx = ToolCtx { guard: &guard, span: &mut span, index, rules: &rules, probe: &AssumeClean, role: "builder", mission_id: "m2", now_rfc3339: "t", stamps: vec![], events: vec![], held_by_default: false };
+            let r = run(&mut ctx, "read_file", &json!({"path": p}));
+            assert!(!r.is_error, "{}", r.content);
+            let line = r.content.lines().next().unwrap().to_string();
+            (line, span.ceiling())
+        };
+        let stamped = stamps.borrow().iter().find(|s| s.path == path).unwrap().tier;
+        let (line, _) = read_tier(&mut index, &path);
+        assert!(line.contains(&format!("tier {stamped} ")) && stamped >= Tier::L1, "{line}");
+        let (line, ceiling) = read_tier(&mut Index::new(), &path);
+        assert!(line.contains("tier L0 ") && ceiling == Tier::L0, "no stamp, lowest tier: {line}");
+
+        // Superseding rewrites the earlier file; its new bytes keep the tier it had, and an unstamped copy of them does not.
+        let mut newer = ladder_finding();
+        newer["conclusion"] = json!("The pool clears the timer.");
+        newer["supersedes"] = first["finding"].clone();
+        let n = stamps.borrow().len();
+        let second = record("m2", "scout", newer, &mut index);
+        let st = stamps.borrow().clone();
+        let rewritten = st[n..].iter().find(|s| s.path == path).unwrap_or_else(|| panic!("the rewritten earlier finding is stamped: {:?}", &st[n..])).clone();
+        assert_eq!((rewritten.blake3.clone(), rewritten.tier), (hash(&on_disk(&path)), stamped), "the rewrite keeps the tier");
+        assert!(st[n..].iter().any(|s| s.path == second["path"].as_str().unwrap()), "and the new finding is stamped");
+        let (line, _) = read_tier(&mut index, &path);
+        assert!(line.contains(&format!("tier {stamped} ")), "{line}");
+        let (line, _) = read_tier(&mut Index::new(), &path);
+        assert!(line.contains("tier L0 "), "an unstamped rewrite fails closed: {line}");
+
+        // One logical path serves the open, the stamp lookup and the tainted-glob match: an equivalent spelling reads at the tier the
+        // canonical one does (the stamped tier with the stamp, `L0` without it), never at the default `L3` or a zone it is not in.
+        let mission = path.split('/').nth(1).unwrap().to_string();
+        let name = path.rsplit('/').next().unwrap().to_string();
+        let spellings = [format!("./{path}"), path.replacen("missions/", "missions//", 1), path.replacen("/findings/", "//findings/", 1), format!("missions/./{mission}/findings/./{name}"), format!(".//{path}"), format!("missions/{mission}/findings///{name}")];
+        for sp in &spellings {
+            let (line, _) = read_tier(&mut index, sp);
+            assert!(line.contains(&format!("tier {stamped} ")), "{sp}: with the stamp: {line}");
+            let (line, ceiling) = read_tier(&mut Index::new(), sp);
+            assert!(line.contains("tier L0 ") && ceiling == Tier::L0, "{sp}: with none: {line}");
+        }
+        // A zone prefix in another case is still the same zone (the guard folds case), so it never falls to the release default.
+        for sp in ["Missions/m1/findings/x.md", "MISSIONS/m1/./findings/x.md", "./Missions//m1/findings/x.md"] {
+            assert_eq!(zone_of(sp), (Zone::Local, "missions/m1/findings/x.md".to_string()), "{sp}");
+            assert_eq!(index.tier_of(Zone::Local, &zone_of(sp).1, "00", &rules, true), Tier::L0, "{sp}");
+        }
+    }
+
+    /// `specs/116` §5 item 4 (review of #1322): a `supersedes` target is resolved under the daemon's own folders without following a
+    /// symlink on the way (the mission's folder or its `findings`); it is refused before the new finding is written, and the file the
+    /// link points at is not rewritten.
+    #[test]
+    fn spec_116_a_supersedes_target_behind_a_symlinked_ancestor_is_refused_before_anything_is_written() {
+        let pa = "a".repeat(32);
+        let (_t, ws, guard) = finding_ws(&[("m1", &pa), ("m3", &pa)]);
+        let mut span = Span::root("sp1");
+        let first: Value = serde_json::from_str(&call_in(&guard, &mut span, "investigator", "m1", "record_finding", ladder_finding()).0.content).unwrap();
+        let sessions = ws.join("local/sessions");
+        let victim = sessions.join("m1/findings/why-does-the-retry-ladder-stall-at-rung-three.md");
+        let before = fs::read_to_string(&victim).unwrap();
+        // `m2/findings` is a link to m1's folder; `m4` is a link to m1 itself.
+        fs::create_dir_all(sessions.join("m2")).unwrap();
+        fs::write(sessions.join("m2/scope"), &pa).unwrap();
+        std::os::unix::fs::symlink(sessions.join("m1/findings"), sessions.join("m2/findings")).unwrap();
+        std::os::unix::fs::symlink(sessions.join("m1"), sessions.join("m4")).unwrap();
+        for target in ["m2/why-does-the-retry-ladder-stall-at-rung-three", "m4/why-does-the-retry-ladder-stall-at-rung-three", "missions/m4/findings/why-does-the-retry-ladder-stall-at-rung-three.md"] {
+            let mut f = ladder_finding();
+            f["conclusion"] = json!("A newer conclusion.");
+            f["supersedes"] = json!(target);
+            let (r, ev) = call_in(&guard, &mut span, "investigator", "m3", "record_finding", f);
+            assert!(r.is_error && r.content.contains("`supersedes`") && ev.is_empty(), "{target}: {}", r.content);
+            assert!(!ws.join("local/sessions/m3/findings").exists() || fs::read_dir(ws.join("local/sessions/m3/findings")).unwrap().count() == 0, "{target}: nothing was written");
+            assert_eq!(fs::read_to_string(&victim).unwrap(), before, "{target}: the linked file is untouched");
+        }
+        // The plain route to the same file still works for an investigator.
+        let mut f = ladder_finding();
+        f["conclusion"] = json!("A newer conclusion.");
+        f["supersedes"] = first["finding"].clone();
+        assert!(!call_in(&guard, &mut span, "investigator", "m3", "record_finding", f).0.is_error);
+    }
+
+    /// `specs/116` AC-17 (inside): a read-only role's `supersedes` is refused with the field named and nothing written, whatever it
+    /// points at (another mission, an escape, an absolute path); an investigator supersedes a finding of another mission of its project.
+    #[test]
+    fn spec_116_ac_17_supersedes_is_refused_for_every_role_that_had_no_record_finding() {
+        let pa = "a".repeat(32);
+        let (_t, ws, guard) = finding_ws(&[("m1", &pa), ("m2", &pa)]);
+        let mut span = Span::root("sp1");
+        let first: Value = serde_json::from_str(&call_in(&guard, &mut span, "investigator", "m1", "record_finding", ladder_finding()).0.content).unwrap();
+        let count = || fs::read_dir(ws.join("local/sessions/m2/findings")).map(|d| d.count()).unwrap_or(0);
+        for role in ["architect", "red-team", "builder", "strategist", "writer"] {
+            let guard = role_guard(&guard, role, matches!(role, "architect" | "red-team"));
+            for target in [first["finding"].as_str().unwrap(), "../m1/findings/x", "/etc/passwd", "m1/../../x"] {
+                let mut f = ladder_finding();
+                f["supersedes"] = json!(target);
+                let (r, ev) = call_in(&guard, &mut span, role, "m2", "record_finding", f);
+                assert!(r.is_error && r.content.contains("`supersedes`") && ev.is_empty(), "{role} {target}: {}", r.content);
+            }
+        }
+        assert_eq!(count(), 0, "a refused call wrote nothing");
+        assert!(fs::read_to_string(ws.join("local/sessions/m1/findings/why-does-the-retry-ladder-stall-at-rung-three.md")).unwrap().contains("status: active"), "the earlier finding is untouched");
+        // An investigator supersedes a finding in a different mission of the same project; the old one is marked superseded.
+        let mut f = ladder_finding();
+        f["conclusion"] = json!("The pool clears the timer, not the ladder.");
+        f["supersedes"] = first["finding"].clone();
+        let (r, _) = call_in(&guard, &mut span, "investigator", "m2", "record_finding", f.clone());
+        assert!(!r.is_error && r.content.contains("\"superseded\""), "{}", r.content);
+        assert!(fs::read_to_string(ws.join("local/sessions/m1/findings/why-does-the-retry-ladder-stall-at-rung-three.md")).unwrap().contains("status: superseded"));
+        // A path escape is still refused for the investigator, and so is a target in another project.
+        let mut esc = ladder_finding();
+        esc["supersedes"] = json!("../m1/findings/x");
+        assert!(call_in(&guard, &mut span, "scout", "m2", "record_finding", esc).0.is_error);
     }
 
     /// `specs/116` §5.4: a finding that names `supersedes` retires the earlier one from the default search; the earlier file stays

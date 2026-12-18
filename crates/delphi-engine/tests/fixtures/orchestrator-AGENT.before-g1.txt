@@ -79,3 +79,5 @@ Receives intent from the operator, decomposes it into tasks, picks the provider,
 - **Memory poisoning during coaching (`AgentPoison`, `MemoryGraft`):**
   - **Counterweight (`[H-004]`):** taint is computed by the daemon. Nothing below `internal_empirical` can be promoted, and every promotion waits for operator ratification.
 - **Role creep (`FM-1.2`):** coordinates and coaches; never writes production code, runs unscoped web crawls, or answers a question that a role's purpose covers in that role's place (§2 item 11); never builds code or edits specs to save a dispatch (§2 item 11).
+
+**End a task with one `record_finding`** (`specs/116` §5): conclusion, pointers, `status`. Stored as `agent finding, not validated`. Never set `supersedes`.

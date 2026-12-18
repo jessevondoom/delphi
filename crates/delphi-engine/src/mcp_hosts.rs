@@ -504,7 +504,8 @@ pub fn role_agent_files(host: &str, models: &BTreeMap<String, String>) -> Result
 
 // ---- Worker subagents: a role in its own context (spec 106 §4) ----
 
-/// Delphi's read-only tools a read-only worker may call (spec 106 A4), beside the seats' read-only built-ins.
+/// Delphi's read-only tools a read-only worker may call (spec 106 A4), beside the seats' read-only built-ins. [`worker_tools`] adds
+/// `record_finding` to every role's list (`specs/116` §5 item 10).
 const WORKER_READ_TOOLS: &[&str] = &["get_agent", "get_skill", "list_roles", "list_skills", "specs_status", "specs_show", "specs_list", "search_project", "search_memory", "query_memory", "kb_retrieve", "search_kb"];
 
 /// The `tools:` line of a read-only Copilot CLI file (spec 110 X3): Copilot's read and search tools, the host's own search and fetch
@@ -552,6 +553,11 @@ pub fn worker_tools(role: &str) -> Vec<&'static str> {
         "writer" => WRITER_TOOLS,
         _ => &[],
     });
+    // `specs/116` §5 item 10: every role's list gains `record_finding`, the one write a read-only role holds (new files only, in a
+    // findings folder the daemon resolves; it is a best-effort end-of-task step, not a gate).
+    if !out.contains(&"record_finding") {
+        out.push("record_finding");
+    }
     out
 }
 
@@ -1649,13 +1655,46 @@ mod tests {
         assert!(missing.is_empty(), "a charter names a Delphi tool its worker cannot call (regenerate with `delphi docs ecosystem --write` after changing mcp_hosts::worker_tools): {missing:?}");
     }
 
+    /// `specs/116` §5 item 10: every role's worker may call `record_finding`, on every host that has the role's worker, and the
+    /// committed Claude Code files do not deny it.
+    #[test]
+    fn every_roles_worker_lists_record_finding() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        for (role, _) in WORKER_ROLES {
+            assert!(worker_tools(role).contains(&"record_finding"), "{role}");
+            for h in AGENT_HOSTS {
+                if !has_worker_file(h, role) {
+                    continue;
+                }
+                let (_, t) = worker_file(h, role, &none()).unwrap();
+                let denies = t.lines().any(|l| l.starts_with("disallowedTools: ") && l.contains("__record_finding"));
+                assert!(!denies, "{h}/{role}: denies it");
+                // An allowlist file names it; a file that inherits every tool or denies by list needs no name.
+                if *h == "claude-code" && t.contains("\ntools: ") {
+                    assert!(t.contains("record_finding"), "{h}/{role}: an allowlist names it");
+                }
+            }
+            let committed = root.join(format!("{PLUGIN_DIR}/agents/{role}.md"));
+            if let Ok(text) = std::fs::read_to_string(committed) {
+                assert!(!text.lines().any(|l| l.starts_with("disallowedTools: ") && l.contains("__record_finding")), "{role}: the committed worker denies it");
+            }
+        }
+    }
+
     /// `specs/124` §16 item 4 (AC-12): the strategist's worker holds exactly the read tools and the three that ask the scout and read
     /// the answer back; no fetch, search, write or recording tool. Every other role's list is what it was before (spec 113 §4).
     #[test]
     fn the_strategists_worker_gains_three_research_tools_and_no_other_role_changes() {
-        let with = |extra: &[&'static str]| WORKER_READ_TOOLS.iter().chain(extra).copied().collect::<Vec<_>>();
+        // `specs/116` §5 item 10: every role's list also holds `record_finding`, last unless the role's capture tools list it.
+        let with = |extra: &[&'static str]| {
+            let mut v = WORKER_READ_TOOLS.iter().chain(extra).copied().collect::<Vec<_>>();
+            if !v.contains(&"record_finding") {
+                v.push("record_finding");
+            }
+            v
+        };
         assert_eq!(worker_tools("strategist"), with(&["request_research", "research_status", "research_result"]));
-        for gone in ["record_research", "capture_source", "record_finding", "propose_kb_entry", "propose_note", "record_session_summary", "research_feed"] {
+        for gone in ["record_research", "capture_source", "propose_kb_entry", "propose_note", "record_session_summary", "research_feed"] {
             assert!(!worker_tools("strategist").contains(&gone), "{gone}");
         }
         for (role, _) in WORKER_ROLES {
@@ -1962,11 +2001,16 @@ mod tests {
             let old_line = format!("\nname: {old_name}\n");
             assert_eq!(before.matches(&old_line).count(), 1, "{old_name}");
             // `specs/107` §12.3 added one tool, which every denylist worker denies under both server names; that entry is not the rename.
-            let t: String = t
-                .split('\n')
-                .map(|l| if l.starts_with("disallowedTools: ") { l.replace(", mcp__plugin_delphi_delphi__propose_kb_page", "").replace(", mcp__delphi__propose_kb_page", "") } else { l.to_string() })
-                .collect::<Vec<_>>()
-                .join("\n");
+            // `specs/116` §5 item 10 added another to every role's list (allowed, or no longer denied); it is left out of both sides.
+            let plain = |text: &str| -> String {
+                text.split('\n')
+                    .map(|l| l.replace(", mcp__plugin_delphi_delphi__record_finding", "").replace(", mcp__delphi__record_finding", ""))
+                    .map(|l| if l.starts_with("disallowedTools: ") { l.replace(", mcp__plugin_delphi_delphi__propose_kb_page", "").replace(", mcp__delphi__propose_kb_page", "") } else { l })
+                    .collect::<Vec<_>>()
+                    .join("\n")
+            };
+            let t = plain(&t);
+            let before = plain(&before);
             assert_eq!(t, before.replacen(&old_line, &format!("\nname: {new_name}\n"), 1), "{}: only the name changes", p.display());
             assert_eq!(t.lines().zip(before.lines()).filter(|(a, b)| a != b).count(), 1, "{}", p.display());
         }
@@ -2147,8 +2191,11 @@ mod tests {
             }
             let (_, t) = worker_file(h, role, &none()).unwrap();
             // The one listed change to a kept file: the new tool, denied (never allowed) where a denylist names what is not given.
-            let now: Vec<String> = worker_tool_lines(&t).into_iter().map(|l| if l.starts_with("disallowedTools: ") { l.split(", ").filter(|x| !x.ends_with("__propose_kb_page")).collect::<Vec<_>>().join(", ") } else { l }).collect();
-            let then: Vec<String> = lines.as_array().unwrap().iter().map(|v| v.as_str().unwrap().to_string()).collect();
+            // The second listed change (`specs/116` §5 item 10): every role's list gains `record_finding`. It is left out of both sides, so
+            // this test still pins every other tool; `every_roles_worker_lists_record_finding` pins this one.
+            let plain = |l: String| -> String { l.replace(", \"delphi/record_finding\"", "").split(", ").filter(|x| !x.ends_with("record_finding")).collect::<Vec<_>>().join(", ") };
+            let now: Vec<String> = worker_tool_lines(&t).into_iter().map(|l| if l.starts_with("disallowedTools: ") { l.split(", ").filter(|x| !x.ends_with("__propose_kb_page")).collect::<Vec<_>>().join(", ") } else { l }).map(plain).collect();
+            let then: Vec<String> = lines.as_array().unwrap().iter().map(|v| v.as_str().unwrap().to_string()).map(plain).collect();
             assert_eq!(now, then, "{key}");
             if t.contains("disallowedTools: ") {
                 assert!(worker_tool_lines(&t).iter().any(|l| l.contains("__propose_kb_page")), "{key}: the new tool is denied");
