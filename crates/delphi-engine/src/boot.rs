@@ -498,16 +498,10 @@ pub fn reload_committed_locked(engine: &Engine) -> Option<Result<Reloaded, Strin
 }
 
 /// How often the start gate tries a commit that settles on its own, and for how long (§20.17.5 item 3).
-#[cfg(not(test))]
-const GATE_EVERY: std::time::Duration = std::time::Duration::from_secs(5);
-#[cfg(test)]
-const GATE_EVERY: std::time::Duration = std::time::Duration::from_millis(50);
+const GATE_EVERY: std::time::Duration = if cfg!(test) { std::time::Duration::from_millis(50) } else { std::time::Duration::from_secs(5) };
 /// One start deadline for recovery, every lock wait and the snapshot, short of the launcher's 15 s ready wait (`spawn::START_TIMEOUT`,
 /// #1298 round 2 item 3), so a start that cannot settle fails with its reason rather than a launcher timeout.
-#[cfg(not(test))]
-const GATE_LIMIT: std::time::Duration = std::time::Duration::from_secs(12);
-#[cfg(test)]
-const GATE_LIMIT: std::time::Duration = std::time::Duration::from_millis(400);
+const GATE_LIMIT: std::time::Duration = if cfg!(test) { std::time::Duration::from_millis(400) } else { std::time::Duration::from_secs(12) };
 
 /// The configuration a start is built from, captured under the start gate's writer locks (#1298 round 2 item 3): policy consumers use it
 /// and do not reopen the files.

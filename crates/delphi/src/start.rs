@@ -215,7 +215,14 @@ fn apply_asking(ui: &mut dyn Ui, env: &dyn setup::Env, flags: &[&str], home: &Pa
 /// The `RatifyJournal` remedy (`specs/138b` §20.5): each target's state shown, one choice asked, then settled under the writer locks
 /// against exactly what was shown. Asked again, with the new states, when they changed in between; never restores on "keep".
 pub(crate) fn ratify_journal(ui: &mut dyn Ui, fs: &dyn delphi_core::durable::Fs, home: &Path, ws_dir: &Path) {
-    ratify_journal_with(ui, fs, home, ws_dir, &|| crate::relink::daemon_running(home, ws_dir));
+    ratify_journal_with(ui, fs, home, ws_dir, &|| daemon_live(home, ws_dir));
+}
+
+/// Whether the workspace's daemon is running, from its presence record (the same reading `delphi relink` makes).
+fn daemon_live(home: &Path, ws_dir: &Path) -> bool {
+    let Ok(layout) = delphi_core::spawn::layout(home, ws_dir) else { return false };
+    let now = delphi_core::time::parse_rfc3339(&delphi_core::time::now_rfc3339()).unwrap_or(0);
+    delphi_core::presence::running_facts(delphi_core::presence::read(&layout.presence).as_ref(), ws_dir, now).is_some()
 }
 
 /// [`ratify_journal`], with how it asks whether the workspace's daemon is running (`daemon_live`): asked under the writer locks.
