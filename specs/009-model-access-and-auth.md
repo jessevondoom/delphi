@@ -14,6 +14,8 @@ tags: [spec, auth, providers]
 
 # Spec 009: Model Access Paths, Endpoints & Authentication
 
+> **Amendment 009-A4 (draft, 2026-12-18, §10):** an unratified edit to a pinned key is named in the brief and raises one ratify card, instead of a console-only notice.
+
 ## 1. Scope & Objectives
 How Delphi reaches a model and proves it is allowed to. Decision **D-19**: every setup below is required in v1, and direct API keys are treated as the *least* common configuration, not the default.
 
@@ -289,3 +291,35 @@ The sandbox is optional, and by default the harness is the operator's own `claud
 12. **Approval Spoof Test:** a second sandboxed process presenting a captured MCP token gets nothing, because the token is single-use and span-bound.
 13. **Subscription Budget Test:** a harness loop exceeding `subscription_budget_tokens` mid-stream is killed and escalated, with ledger rows marked `subscription` and `estimated` where applicable.
 14. **Council-Seat Harness Test:** a Council seat on a harness has no writable worktree and no tools, and returns only structured output.
+
+## 10. Amendment 009-A4 (draft, 2026-12-18): an unratified edit to a pinned key is named, not just ignored
+
+**Status: draft.** Not in force until the operator approves it; it needs a cross-family red-team read first.
+
+**Authority.** The operator, 2026-12-18, verbatim: "in general, if delphi security is more rigid than the CLI tooling we're running in it risks losing the operator entirely and defeating the point of the system since the tools they work in can simply work around us. there's no point in lowering our capabilities if the security is theater only" / "and only ask if the tool would have been blocked i do not want additional operator hassle" / "apply all the findings so far".
+
+**The parity test, applied.** The security sweep of 2026-12-18 asked whether ratifying `[grades]`, `[seats] spread`, `[routing] max_cost_class` and `[search]` (`crates/delphi-core/src/lock.rs:33-55`) is theater. It is not, so all four stay pinned:
+- `[grades]` and `[routing] max_cost_class` decide how Delphi spends tokens on model classes;
+- `[seats] spread` decides how many model families sit on a Council, which shapes rulings that are later trusted;
+- `[search]` names who receives the daemon's queries, sent with the operator's keys, whose results become knowledge-base records. A host's own WebSearch does not have that reach.
+
+**What is wrong today.** The sweep said an unratified edit is ignored silently. It is not silent: `effective_config` pushes "config.toml has unratified endpoint/access changes; the last ratified settings stay in force (/ratify to review)" (`crates/delphi-engine/src/boot.rs:531`). But that notice reaches only `Booted.notices`, which a console shows when it attaches. It does not name the changed key, and an operator working host-first may never see it.
+
+**Change.**
+1. The notice names each changed table or pinned key, for example `[grades]` or `[seats] spread`.
+2. The same line goes into the host session brief and, once per distinct diff hash, into the error log at `warn`.
+3. If no ratify card is open for that diff hash, the daemon raises **one** `ratify` card, answered by `/ratify` or in the app with the `ratify` grant (`GOVERNANCE.md` §5.7). This replaces an ignore the operator could not see; it is not a new ask where nothing was blocked.
+4. An unanswered card keeps today's behaviour: the ratified copy stays in force.
+
+**Acceptance criteria**
+
+| AC | Criterion | Test |
+| :-- | :-- | :-- |
+| 009-A4-1 | An unratified edit to `[grades]` produces a notice naming `[grades]`. | `unratified_grades_edit_names_the_key` |
+| 009-A4-2 | One ratify card per distinct diff hash, never more. | `one_ratify_card_per_diff_hash` |
+| 009-A4-3 | The host session brief carries the unratified-config line. | `brief_carries_the_unratified_config_line` |
+| 009-A4-4 | With the card unanswered, the ratified copy stays in force. | `unanswered_card_keeps_the_ratified_copy` |
+
+**Hours:** 2-3.
+
+**Not verified.** Whether a ratify card kind for config already exists; how the app shows it.
