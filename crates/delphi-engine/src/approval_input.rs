@@ -357,6 +357,10 @@ pub enum Form {
 }
 
 impl OriginKind {
+    /// A terminal origin (`tty_key` or `tty_line`).
+    pub fn is_tty(self) -> bool {
+        matches!(self, OriginKind::TtyKey | OriginKind::TtyLine)
+    }
     /// Evidence belongs to one client: the app reports `app_*`, `delphi chat` reports `tty_*`. Anything else under that client's
     /// authentication is a claim it cannot make.
     pub fn fits(self, client: ClientKind) -> bool {
@@ -374,6 +378,10 @@ pub fn admit(form: Form, who: &Authenticated, ev: Option<Evidence>) -> Result<()
     let Some(e) = ev else { return Err(Refusal::NoEvidence) };
     if !e.kind.fits(who.kind) {
         return Err(Refusal::WrongClient);
+    }
+    // strict sink: a terminal answer whose paste could not be observed is no evidence (the cooked-line tolerance is chat's alone)
+    if e.kind.is_tty() && !e.paste_observed {
+        return Err(Refusal::PasteUnobserved);
     }
     let clean = !e.pasted && !e.inserted;
     let ok = match form {
@@ -411,6 +419,8 @@ pub enum Refusal {
     NoRandomness,
     /// The evidence is of the other client's kind (`tty_*` under the app, `app_*` under `delphi chat`).
     WrongClient,
+    /// A terminal answer whose reader could not observe a paste: refused at the ledger.
+    PasteUnobserved,
 }
 
 impl Refusal {
@@ -430,6 +440,7 @@ impl Refusal {
             Refusal::Consumed => "that approval was already used",
             Refusal::PlanChanged => "the plan changed after it was approved; nothing starts",
             Refusal::NoRandomness => "no randomness for an approval token; nothing was approved",
+            Refusal::PasteUnobserved => "this terminal could not show whether the answer was pasted; approve in the Delphi app",
             Refusal::WrongClient => "this input's evidence does not belong to the client that sent it; approve in the Delphi app",
         }
     }
@@ -631,7 +642,7 @@ pub enum LineOrigin {
 /// Classify a line.
 pub fn classify_line(who: &Result<Authenticated, Refusal>, ev: Option<Evidence>) -> LineOrigin {
     match (who, ev) {
-        (Ok(w), Some(e)) if e.kind.fits(w.kind) && !e.inserted && matches!(e.kind, OriginKind::AppComposer | OriginKind::TtyLine) => LineOrigin::Words { pasted: e.pasted },
+        (Ok(w), Some(e)) if e.kind.fits(w.kind) && !e.inserted && !(e.kind.is_tty() && !e.paste_observed) && matches!(e.kind, OriginKind::AppComposer | OriginKind::TtyLine) => LineOrigin::Words { pasted: e.pasted },
         _ => LineOrigin::Unverified,
     }
 }
@@ -837,6 +848,12 @@ mod tests {
         assert_eq!(admit(Form::BoundAction, &app, e(TtyKey, false, false)), Err(Refusal::WrongClient));
         assert_eq!(admit(Form::BoundAction, &chat, e(AppButton, false, false)), Err(Refusal::WrongClient), "app evidence under chat auth");
         assert_eq!(admit(Form::Words, &chat, e(AppComposer, false, false)), Err(Refusal::WrongClient));
+        // strict sinks: a terminal answer whose paste was not observed is refused, here and as words
+        let cooked = |kind| Some(Evidence { kind, pasted: false, inserted: false, paste_observed: false });
+        assert_eq!(admit(Form::Words, &chat, cooked(TtyLine)), Err(Refusal::PasteUnobserved));
+        assert_eq!(admit(Form::BoundAction, &chat, cooked(TtyKey)), Err(Refusal::PasteUnobserved));
+        assert_eq!(classify_line(&Ok(chat.clone()), cooked(TtyLine)), LineOrigin::Unverified, "an unobserved paste is no words");
+        assert!(Refusal::PasteUnobserved.say().contains(APPROVE_IN_APP));
     }
 
     #[test]
