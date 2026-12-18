@@ -4,7 +4,7 @@ title: "058: Project scopes, scaffolding, indexes and promotion to shared memory
 author: architect
 timestamp: 2026-10-30T00:00:00Z
 status: approved   # approved and ratified by the operator on 2026-10-30; this spec is the explicit authorization to amend the project-clean rule in 006
-approved_by: operator (2026-10-30)   # amendment 058-A11 (§23): operator 2026-12-05, "i approve the spec/concept"; "merge 983"; "yeah go with B"; amendment 058-A12 (§24, revision 3b): operator 2026-12-15, "yes to both of your recommendations and 058-A12 is approved now. S1 can ship first."
+approved_by: operator (2026-10-30)   # amendment 058-A11 (§23): operator 2026-12-05, "i approve the spec/concept"; "merge 983"; "yeah go with B"; amendment 058-A12 (§24, revision 3b): operator 2026-12-15, "yes to both of your recommendations and 058-A12 is approved now. S1 can ship first."; erratum 058-A12-E5 (§24.18): operator 2026-12-18, "approve 058-A12-E5"; amendment 058-A13 (§25, revision 3): operator 2026-12-18, "approve 058-A13 once it has no p0 issues", met by the red-team re-read of revision 3 (0 P0) at 5a3390941
 reviewed_by: [council:t_0012, council:t_0001]   # 058-A12: daemon Council t_0001 of session host-7c197921d47b8a0f on revision 1, record committed as missions/host-7c197921d47b8a0f/councils/001-follow-daedalus-project-layer-recommenda.md; plus the cross-family red-team read ask_family t_0002 (gemini-4-carbon-medium) on revision 2, folded in §24.8 (no committed record: specs/153 R1). Amendment 058-A11 only: daemon Council of session host-0d4e33d74b032f73, 2026-12-05, record committed as missions/2026-12-04-moved-projects-058-a11/councils/006-review-proposed-amendment-058-a11-23-of.md
 governed_by: "GOVERNANCE.md"
 review_rubric: "REVIEW.md"
@@ -808,7 +808,7 @@ None open. The operator answered on 2026-12-04, verbatim: "1. yes please. 2. 2. 
 | A12-S2 | investigator: does Delphi record each project note's writing span? | §24.1 item 3 | 1 |
 | A12-S3 | retrieval on every turn over every store, with Delphi-written pointers and tiers from Delphi's record | R2, R3, AC-2, AC-3 | 4-6 |
 | A12-S4 | per-turn tiers in the session history | R6, AC-6; spec 030 §5 amendment | 3-4 |
-| A12-S5 | the orchestrator's talk-only turn and the dispatch card | R4, R5, AC-4, AC-5; amendments to specs 009, 020 and 062 §6.3 | 5-8 |
+| A12-S5 | the orchestrator's talk-only turn and the dispatch card | R4, R5, AC-4, AC-5; amendments to specs 009, 020 and 062 §6.3; parts 3 and 4: §24.18 | 5-8 (revision 2, historical; revised by §24.8, §24.10 and §24.14; parts 3, 4 and 4b: §24.18) |
 
 S1 ships alone first. S3 depends on S2. S5 depends on S3 and S4.
 
@@ -1778,3 +1778,169 @@ the findings object is delivered to the triage span only; the trusted planner's 
 4. **Failure and parity.** An unlisted or unverified release cannot use exact-name mode. Identity mode remains subject to §24.16 item 6’s evaluation and call-time refusals. If a binding in the evaluated plan fails its launch check, refuse that launch before delivering the objective, report the reason, and follow E3-1 item 5 for any fresh plan and decision. Do not remove the binding from the approved plan, reuse its approval for a different plan, or switch modes. Keep item 6’s tests. Add coverage for bad evidence at evaluation and launch, a status record for a different connector, and a replacement process. For verified, unchanged 2.1.351 bindings, demonstrate against pinned `main` that both the `connector_reads` and `harness_connector` paths retain their existing outcomes and taint behavior, with no added operator step.
 
 **Slices:** no new estimate; this is inside E3-S1 (#1277).
+
+### 24.18 Erratum 058-A12-E5 (approved 2026-12-18): A12-S5 parts 3 and 4 in the spec; A12-S3 part 3b closed by E2; two meanings of `findings` (2026-12-17; revised 2026-12-18 after the red-team's HOLD on #1291)
+
+**Status: approved** by the operator on 2026-12-18, verbatim: "approve 058-A12-E5" (PR #1291, at `81c2383fb`, after the cross-family `red-team` read returned CLEAR). Recorded in the session that holds the operator's turn (135 §20.3). It changes no rule or authority of §24.2 to §24.17. It places work those sections already require into parts, keeps §24.14's order, and names acceptance cases.
+
+1. **A12-S5 parts 3 and 4** (one pull request each, plus the activation step 4b). Parts 1 and 2 are as the tracker records. §24.14's order holds: parts 3 and 4 come after E3-S4.
+
+| Part | Scope | Hours (est.) | After |
+| :-- | :-- | --: | :-- |
+| A12-S5.3 | §24.10 item 5 (the expandable "context used" line: used and left out, by count, store, tier and Delphi id only, §24.8 P2-1(a)); item 6 (a carrier's limit, once, in Settings › Connectors & CLIs, with its fix, under spec 151); item 8 (AC-A12-8) | 2 to 3 | A12-S5.2, E3-S4 |
+| A12-S5.4 | §24.13 rule 2 as spec 020-A1 (§11) carries it out: rules 1 to 4 and 6 to 10, with **rule 5 off**; the composed gate (item 2); not rule 4A (E3-S5) | 11 to 15 | E3-S4 |
+| A12-S5.4b | activation: rule 5 on | 2 to 3 | A12-S5.4, E3-S5 |
+
+   Rules 1 and 3 (the proven-hook record; taint published before bytes, under the span lock) are built once: by A12-S5.4, or by E3-S5 if it lands first; the other reuses them. E3-S5's row in §24.14 is unchanged.
+
+   **Shipped mode (rule 5 off).** The launch refusal for a span that starts at L1 or lower stays on every carrier. During a run, a Delphi-owned read that would lower a span's ceiling returns its text only when every ceiling-dependent native capability the span holds above the new ceiling (020-A1 rule 4) is **disabled** for the span or **validated at effect start** on a current proven record. The ceiling and epoch are published first (rule 3), and only then are the bytes returned. Otherwise the read returns Delphi-written pointers, the ceiling does not drop, and nothing is shown as an error. This applies rule 4A's *validated* and *disabled* branches without its *drained* branch, which E3-S5 adds. It is §24.13 rule 2 item 3 ("where Delphi cannot gate"), not a new rule. On a carrier without a current proven record, no capability counts as validated. The orchestrator's attended chat turn always gets pointers (020-A1 rule 6).
+
+   **A12-S5.4 acceptance:**
+   - (a) *Shipped mode (rule 5 off):*
+     - (i) a span that starts at L1 or lower is refused at launch, on every carrier;
+     - (ii) the attended chat turn never receives below-threshold text in a tool result;
+     - (iii) a below-threshold native read on a carrier without a proven hook gets pointers, with no error shown;
+     - (iv) **mid-run:** a span starts at L3. A Delphi-owned read of `L0` text then:
+       - with shell offered to the span and a hook `allow` outstanding for a native shell call whose effect has not started: returns pointers, and the ceiling stays, when shell is not validated at effect start (proven carrier and unproven carrier, both);
+       - with the same outstanding `allow`, on a fixture carrier that validates shell at effect start: returns the text after the new ceiling is published, and the pending effect does not start;
+       - in a separate fixture where shell was never offered to the span and no shell grant exists ("disabled", 020-A1 rule 4A): returns the text after the new ceiling is published;
+     - (v) the tests that part 3b broke are run under (a). Each passes, or is listed in the pull request with the native capability that kept its text back. The count is recorded before merge.
+   - (b) *Conformance of the inactive path, isolated* (a test configuration that enables rule 5 in the test only; no release build can set it): 020-A1's test list, except its release test.
+   - (c) *The composed gate* (item 2), with rule 5 off.
+   - (d) *Carried from A12-S3 part 3a's review:*
+     - a tool-level `kb_search` test on a fixture that registers a project layer;
+     - what a layer pointer's `size` measures (the matched passage's, today) is stated and tested.
+
+   **A12-S5.4b acceptance (activation):**
+   - 020-A1's release test (rule 4A) passes;
+   - with E3-S5 merged and rule 5 on, on a proven carrier: a span that starts at L1 or lower launches; the drained branch returns text where (a)(iv) returned pointers; (a)(v)'s list is re-run and its count recorded;
+   - every effect above the lowered ceiling is denied or carded;
+   - on a carrier that is not proven, (a) still holds.
+
+2. **One effective gate per launch, by carrier.** The effective gate is the single Delphi `PreToolUse` entry this launch installs: this launch's nonce, matcher `.*`, answered by the span's bridge. It is proven in force by `pretooluse_in_force` before the objective is sent.
+   - **Claude with account connectors:** #1277's entry (`__claude-hook`). On each call, #1277's connector decision runs first, unchanged, against the plan's evaluated bindings. Then 020-A1's ceiling decision runs. A deny from either blocks the call. No second entry is added, so #1277's overlap refusal still fires for any other hook.
+   - **Claude without connectors:** the same entry is installed (today #1277 installs it only with connectors). The connector step has no bindings and passes nothing as a connector call; the ceiling step runs as above. When the entry is not proven in force, the launch is **not** refused for that alone: it runs on `main`'s path as an unproven carrier (020-A1 rule 2), with no hook-dependent grant, no below-threshold bytes during the run (pointers, per item 1's shipped mode), and no approval reused for a changed plan. Only a launch that depends on the hook (a hook-dependent grant, or account connectors as above) is refused when the entry is not proven in force.
+   - **Other supported carriers** (`agy`, `codex`, `copilot`): the effective gate is the carrier's one Delphi hook where spec 020 §8.3 installs one, otherwise none.
+   - **Coverage is part of the proof.** The record of 020-A1 rule 1 is made for this effective gate, keyed to its configuration, and must classify and reach every capability in the carrier's inventory. Anything not covered makes the carrier **unproven**: no gate, a gate that does not reach a capability, a failure mode that fails open (spec 020 §8.3 records this for `agy` 1.5.27), or an entry not proven in force. #1277's launch evidence is separate and unchanged.
+
+   Tests, with rule 5 off:
+   - `connector_reads` and `harness_connector` keep #1277's outcomes and taint behaviour (the pinned-`main` comparison of §24.17);
+   - a foreign `PreToolUse` hook still refuses the connector launch;
+   - a ceiling deny and a connector deny each block the call alone;
+   - **without connectors:** a Claude launch with no bindings has the entry proven in force, and a native call above the span's ceiling is denied by it. With the entry removed from the effective settings, an above-threshold launch with no hook-dependent grant still starts as unproven (as on `main`), gets pointers for below-threshold reads, and holds no hook-dependent grant; a launch that needs a hook-dependent grant is refused;
+   - a carrier whose gate misses a capability in its inventory records as unproven.
+
+3. **AC-A12-8** keeps §24.10 item 8's scope: every case of §24.2 to §24.9, in the app and in `delphi chat`. Every case asserts a reply, with no refusal or error shown in its place. Each case also asserts the prohibitions that apply to it:
+   - (i) where the orchestrator's attended turn handled below-threshold material: no raw below-threshold text reached that turn's tool-holding process (only pointers, or the talk-only process);
+   - (ii) where an effect was attempted: it ran only with the authority required at its start (the span's ceiling, or an approval bound to it), not with authority granted before a later drop;
+   - (iii) where a dispatch occurred: no child started without approval **when its evaluated plan requires approval** (OD-4, E3-1).
+
+   **A control that is allowed without a card, and its pair:** after a below-threshold read, a dispatch whose exact evaluated plan (for the actual carrier and mode) returns `NoCard` under E3-1 and §24.16 starts with no card at the reader's tier; the test asserts that no approval was asked. Its pair is the same dispatch with one off-list grant added to the evaluated plan; that one requires a card and does not start without approval. A role's name or a "read-only" label is never the test's criterion; the evaluated plan is. A case from §24.12 onward is added to AC-A12-8, by name, in the pull request of the slice that builds it.
+
+4. **A12-S3 part 3b is closed by E2.** §24.8 P0-1's read-time refusal in every span that holds a tool was replaced by §24.13 rule 2, which the operator approved on 2026-12-15. §24.13 rule 2 governs; it is built as A12-S5.4 and A12-S5.4b. Part 3b is not built, and its work-in-progress patch is not landed. On approval of this erratum, A12-S3 is complete with parts 1 to 3a, and its state becomes built.
+
+5. **Two things are called `findings`.** In §24.15 and spec 003-A1 §6, `findings` is the reader's typed sensor object (closed schema, validated by Delphi, delivered only to the triage span). It is not the `findings` knowledge zone of spec 116 §5 (the files `record_finding` writes, given to every role by 106-A8). The two share only the name.
+## 25. Amendment 058-A13: a chat turn does not resend a passage the session already holds (APPROVED, 2026-12-18, revision 3)
+
+**Status: approved, 2026-12-18.** Operator, verbatim: "approve 058-A13 once it has no p0 issues". The condition was met by the cross-family red-team re-read of revision 3 at 5a3390941 (0 P0, 1 P1; the P1, AC-2(d) and AC-3 disagreeing on the rest count, is fixed by S1 before it builds). Recorded by the orchestrator, whose session holds the operator's words. Operator, 2026-12-18, verbatim: "let's please add the skip repeats feature that seems like the most valuable for an orchestrator." Design by the architect; written by the writer. §24 (058-A12) has errata E1 to E5 on `main` (E5, §24.18, approved 2026-12-18, concerns A12-S5 parts 3 and 4 and A12-S3 part 3b); this amendment depends on none of them beyond A12-S3 part 2.
+
+### 25.1 What is true on `main` today
+
+1. `turn_retrieval::turn` (A12-S3, part 2) retrieves on every chat turn. It builds the turn's text from ranked hits, within `[retrieval] turn_chars` (default 8,000, at most 16,000, 0 for none), at most two text passages per document, and one pointer per below-threshold document. What does not fit is counted in one line.
+2. It keeps no memory of what an earlier turn of the same session was given. The same question in the next turn sends the same passages again (the A12-S3 test `ac_a12_2_every_turn_retrieves_and_what_does_not_fit_is_counted` relies on it). In a long session the same few passages fill the budget every turn, and newer matches are cut and counted instead.
+3. A passage at or above the acting threshold (`internal_generated`, `L3`) goes in as text. A passage below it goes in as a Delphi-written pointer: id (`kb:` and a hash of the path), store, tier, date, size. Tiers come from Delphi's records (R3).
+4. The record of a turn's retrieval, `retrieval.done`, carries `hits`, `pointers`, `more`, `bytes`, `ms`, `mode` and `notice`. It holds no query text.
+5. A talk-only turn (A12-S5) runs in a new harness process, and is handed the text behind each pointer in memory only (`Turn::held`).
+6. Delphi has no signal today that a host compacted its conversation. The Copilot CLI `preCompact` hook was checked on 2026-12-18 on Copilot CLI 1.0.128: it fires with a `trigger` and a `transcriptPath`, and there is no `sessionStart` with `source: compact`. Claude Code has `PreCompact`. Both are named as the `pre-compact` hook in spec 001's host-hook list (subject to its OD-16, which this amendment does not settle); this amendment reads that hook and adds no new route.
+
+### 25.2 Rules (hard; each with its criteria)
+
+- **R1. A text passage already delivered in this session may be replaced by a pointer, but only when R4 verifies that its earlier representation is still in the model's input.** Otherwise the turn renders the passage exactly as A12-S3 does today (the normal rendering). The pointer is Delphi's own line: the passage's Delphi id, its store, its current tier, and the words "already shown, turn N". It is never left out without a line.
+  - Only text passages are replaced. A below-threshold pointer that A12-S3 already writes is left unchanged in this release (a pointer is already small, and "already sent" would be ambiguous for it). It is neither remembered nor replaced, and it does not enter the sent set.
+  - The line counts against `turn_chars` at its own length. A repeat line is used only when it is shorter than the passage's own line would have been; if it is not shorter, the passage is rendered normally. The characters it saves go to the next-ranked passages that are new, in rank order, as they would have been if the repeat had never matched. The budget, the two-per-document cap and the rest-count of A12-S3 apply as before. A repeat line does not use one of a document's two text places, and there is at most one repeat line for each passage.
+  - `kb_search` is unchanged. It returns passage text whenever asked, with the gates of A12-E2 and A12-E3 applying to that read exactly as they do today; a repeat line grants nothing a read does not.
+- **R2. The repeat key is the content and the tier, not the id.**
+  - The key is a hash of the canonical delivered bytes (below) together with the tier Delphi holds for the passage now. Canonical bytes: the one line that A12-S3 builds for the passage as text (`- <pointer> [<label>…]: <body>\n`, with the whitespace of the body collapsed), before any repeat substitution, any truncation for the budget, and the heading. Pointers have no canonical bytes because they are not remembered.
+  - A changed hash (edited, re-indexed, re-chunked, a changed label or project) is not a repeat. A changed tier, up or down, is not a repeat. Two passages with one id and different text are two passages.
+- **R3. What is remembered, and for how long.**
+  - The daemon keeps, per daemon-owned generation (R5), a sent set. An entry holds the hash, the tier, the Delphi id, the store, and the number of the turn that delivered the passage as text.
+  - An entry is written only for a representation actually delivered as text to the model's input on a committed turn. A repeat line, a pointer, a count and a notice are not deliveries and write nothing. A repeat line never refreshes the entry's turn number or age: the original delivery's turn is the one a later line names.
+  - The set never holds the query, the prompt, passage text, a title or a file name. It is bounded by entry count and by age (a fake clock in tests). When either bound is passed the oldest entries are dropped. A dropped, expired, restarted or never-recorded entry is unknown, and an unknown passage is rendered normally. The set lives in the daemon's memory, is not written to disk and does not survive a restart.
+- **R4. Continuity is verified, never inferred (R4 governs R5).**
+  - Delphi skips a repeat only when, for this request, it checks that the exact earlier representation survives in the final assembled input: after the per-turn filtering of A12-S4 (§24.2 R6) and after the history is trimmed and assembled for the carrier. The earlier turn's text must be present in that final input, in the turn the entry names, with the same canonical bytes.
+  - A session id, a transcript entry, a carrier's statement about a turn, an unexpired window, an unexpired age, or the quiet of a hook route is never proof. A later amendment may enable an opaque carrier only on trusted evidence tied to the exact request and to the exact passage representation (its canonical bytes) as retained after filtering and truncation.
+  - When Delphi composes the history itself, it checks the assembled messages. When the history is a resumed host conversation or any other history Delphi cannot read (an opaque carrier), nothing is verified, and nothing is a repeat. Opaque carriers stay disabled in the first release, even through explicit config; a carrier's statement that a turn is in its context is never proof, since only a summary of the turn may survive. A new harness process for each turn (the talk-only turn) verifies nothing, so it renders normally.
+  - Any failure of the check, including a check that cannot run, gives the normal rendering for that passage. A silent host compaction inside the window therefore costs a resend, never an omission.
+- **R5. Resets are hints; the generation is Delphi's.**
+  - Each chat session has a daemon-owned generation, made by the daemon when the session or its model conversation starts and replaced by the daemon when a reset applies. A sent set belongs to one generation. An update that names an invalidated or unknown generation is rejected and writes nothing.
+  - The Copilot CLI `preCompact` hook and the Claude Code `PreCompact` hook are invalidation hints. A hint is bound to the workspace, the session and the generation it names, and is ignored if any of the three is not the daemon's own and current. A hint clears that generation's set and replaces the generation. The order is fixed: a turn commits its deliveries to a generation only if that generation is still current at the commit; a hint that arrives while a turn is being assembled wins, and the turn's deliveries are dropped, not written to the new generation.
+  - Neither a hint nor the lack of one establishes continuity (R4 does) and neither changes any permission, tier or gate (GOVERNANCE §5.11 and §5.13: this feature can only send more, never trust more).
+  - A host with no signal still relies on R4. `repeat_window_turns` is an extra bound on top of R4, never a substitute for it.
+  - Any other event that loses the model's earlier text also replaces the generation: a new session, a history trim, a resume Delphi cannot show holds the earlier turns.
+- **R6. A repeat never lends trust, and taint comes from what the model can see: one minimum over the whole effective input.**
+  - The tier on a repeat line is the tier Delphi holds now, never the earlier one. The line is Delphi's own words and carries no passage text, title or file name.
+  - A turn's tier (`Turn.tier`), its gates and everything computed from them (the acting lane, talk-only, dispatch approval under R5 of §24.2, handling marks, `note_given`) are computed from one set: the effective input, which is every passage text the model will see in this request, namely this turn's fresh passages and every earlier passage text that survives in the retained history after A12-S4 filtering, whether or not any of it is also the subject of a repeat line. The turn's tier is the single minimum over that whole set. There is no second rule for repeated text. A repeat line is not evidence that text survives and removes nothing from the computation.
+  - When the retained history cannot be inspected, or the provenance of a retained entry (its tier or its record) is missing or invalid, the computation fails closed under A12-S4: that entry is taken at the lowest tier and the gates follow.
+- **R7. The setting, and nothing can enable skipping before the safeguards.** `[retrieval] skip_repeats`, a boolean. S1 ships inert: the key and the code exist, but nothing is remembered or replaced on any carrier, and a `true` in the config does nothing, until the R4 checks (S2) and the R6 computation (S3) and their acceptance criteria have all merged. There is no early-enable exception for any carrier. After S2, S3 and S4 have merged, the default is `true` for carriers whose history Delphi composes itself, and opaque carriers stay disabled. `false` restores the A12-S3 behaviour exactly. Three bounds are configurable, each with a hard maximum, and a value above its maximum is refused when the config loads, as `turn_chars` is.
+- **R8. Counts only in the record.** `retrieval.done` gains `repeats_skipped` (passages replaced by a repeat line), `chars_reclaimed` (the characters of those passages' own lines less the characters of the repeat lines), and `sent_set_size` (entries held for the generation after the turn). Only delivered representations are counted. Nothing else about the set is recorded, and no query, hash or text.
+
+### 25.3 Threat note
+
+1. **A pointer must carry no passage content.** A repeat line's fields are Delphi's id, the store, the tier and a turn number. If it were built from the passage's title, heading or path, a hostile note would get its words into every later turn. The test is in S1 and reads the whole request.
+2. **A repeat must not borrow trust, and must not erase it.** An untrusted passage that matches an earlier trusted one by id, or replaces it after an edit, is sent under its own tier and hash. Equally, a repeat line must not hide that earlier text is still in the model's input: taint is computed from that input (R6).
+3. **A prior delivery is not current visibility.** The sent set proves what Delphi once sent, not what the model sees now. The harm of a wrong skip is a worse answer or a wrong taint, so R4 verifies the final input and every doubt resends.
+4. **Hints are not authority.** A host event may be forged, replayed, stale, or for another session. It can only make Delphi forget (send more), never remember or trust more, and it is bound to a daemon-owned generation (R5).
+5. **State is data about what the operator was shown.** The set holds hashes and ids only, never query text, and is not persisted or readable by any tool or role. A hash of a short passage may be guessable by someone holding the corpus.
+6. **No authority is added.** The amendment removes bytes from a turn. It opens no tool, grants no tier, approves nothing, and sends nothing outside the daemon. The hook route it reads is the existing one.
+
+### 25.4 Slices
+
+| Slice | Does | Rules and criteria | Hours | Needs |
+| :-- | :-- | :-- | :-- | :-- |
+| A13-S0 | this amendment; the red-team read | | done when approved | |
+| A13-S1 | the sent set, the canonical bytes and key, the repeat line and its budget accounting, **shipped inert** (nothing remembered or replaced, whatever the config says, until S2, S3 and S4 land) | R1 to R3, R7; AC-A13-1 to AC-A13-4, AC-A13-14 | 4 to 6 | A13-S0 |
+| A13-S2 | continuity verified on the final assembled input; the generation; hints, ordering and races; bounds | R3 to R5; AC-A13-5 to AC-A13-11 | 4 to 5 | A13-S1 |
+| A13-S3 | taint and gates from the effective input; tier in the key | R2, R6; AC-A13-12 to AC-A13-16 | 3 to 4 | A13-S1 |
+| A13-S4 | `[retrieval]` keys, example config, reference table, schema, `retrieval.done` counts, changelog entry; the default flips on only when S2 and S3 have merged with their tests | R7, R8; AC-A13-17 to AC-A13-19 | 2 to 3 | A13-S1 |
+
+About 13 to 18 hours. S2 to S4 may run in either order after S1. Each is its own pull request. S1 never turns the feature on, and no carrier can enable it, even through explicit config, until S2, S3 and S4 and their acceptance criteria have all merged (R7). No gate-changing path is touched (S2 reads the hook route; it does not change a gate).
+
+**Where S4 changes things.** `[retrieval] skip_repeats` (bool), `repeat_window_turns` (default 8, at most 64), `repeat_max_entries` (default 256, at most 2048) and `repeat_ttl_minutes` (default 120, at most 1440): `crates/delphi-adapter/src/config.rs` (the struct, its default and its load-time bounds, as for `turn_chars`), `crates/delphi/config.example.toml`, `docs/reference/config.md`, and `schemas/config.schema.json`, with a test that the example and the schema parse the same keys.
+
+### 25.5 Acceptance criteria
+
+Each test names its criterion (`specs/058 A13 AC-n`, per `specs/133` §2.1). Each criterion passes only on the exact condition given; "passes" means the assertion on the text that reaches the model, not on the sent set.
+
+- **AC-A13-1.** With a fixture of one document whose canonical line is L characters, the same question in two turns of one session, verified continuity: turn 2's text contains one repeat line for it ("already shown, turn 1") and the passage body exactly once in the whole assembled input.
+- **AC-A13-2.** Exact-budget fixtures, with a repeat line of length r and a passage line of length p: (a) r < p, and the budget fits turn 2 only if the saving is used: the next-ranked new passage is included and the total is at most `turn_chars`; (b) r = p: the passage is rendered normally and no repeat line is written; (c) r > p: the same as (b); (d) the budget fits the repeat line but not the original, with 4 ranked eligible hits of which 1 is a repeat: the repeat line and the next-ranked new passages that fit are written, the total is at most `turn_chars`, and the rest count is exactly the number of the other ranked eligible hits that the actual render left unrepresented, asserted as an exact integer.
+- **AC-A13-3.** The rest count is defined once: the number of documents with a ranked eligible hit that the actual render leaves unrepresented, by neither text, pointer nor repeat line. A skipped passage that has its repeat line is represented and is never counted. The count equals the A12-S3 count for the same turn rendered normally, less each new passage the saving let in, and the test asserts the exact integer in a fixture with a known number of hits. Every skipped passage has its line.
+- **AC-A13-4.** An edit that changes the canonical bytes (body, label or project) between turns gives the passage in full. A file touched with the canonical bytes unchanged is a repeat. A repeat line does not change the entry's turn number or age: turn 3 names turn 1 even after turn 2 showed the line.
+- **AC-A13-5.** Loss inside the window: turn 1 delivers a passage; the final assembled input of turn 2 no longer contains it (history trimmed, A12-S4 filtering, or a carrier that dropped it), and no reset hint has arrived. Turn 2 renders the passage normally, and the test asserts the passage body is in the request. The same with the window and the age unexpired. A retained turn whose passage is missing from it (the turn is in the history; a summary or a truncation lost the passage) is not verified: the passage is rendered normally.
+- **AC-A13-6.** A carrier whose history Delphi cannot read (a resumed host conversation, a new process for each turn, a session Delphi did not start) verifies nothing: every passage is rendered normally, whatever the sent set holds.
+- **AC-A13-7.** A session id, a transcript entry, an unexpired window or a quiet hook route, given alone, never makes a repeat. A carrier's explicit statement that the turn is in context does not either: an opaque carrier stays disabled, even with `skip_repeats = true`.
+- **AC-A13-8.** The Copilot `preCompact` and the Claude Code `PreCompact` hints for the current generation clear the set and replace the generation; the next turn renders normally. A hint for another session, another workspace, an unknown generation or an invalidated one changes nothing and writes nothing.
+- **AC-A13-9.** A replayed hint (the same hint twice) acts once. A hint that arrives while a turn is assembling wins: that turn's deliveries are not written to the new generation, and the next turn renders normally.
+- **AC-A13-9a.** Failed delivery (R3, R8): a turn whose deliveries do not commit (the turn fails, is refused, or its generation is replaced first) writes no entries and changes none of `repeats_skipped`, `chars_reclaimed` or `sent_set_size`, and the next turn renders normally.
+- **AC-A13-10.** On a host with no signal, an entry older than `repeat_window_turns` turns, or past its age on a fake clock, is rendered normally even if R4's check would pass. More entries than `repeat_max_entries` drop the oldest first. A daemon restart leaves no set and the next turn renders normally.
+- **AC-A13-11.** A host event, with or without a signal, changes no permission, tier, gate or approval, and never causes a passage to be omitted.
+- **AC-A13-12.** Retained L3: an `L3` passage is in the retained history and the fresh copy is a repeat line. The turn's tier, the acting lane, and the gates are the same as if the text had been given again, and the test checks the gates, not only `Turn.tier`.
+- **AC-A13-12a.** Mixed history: retained history holds an unrelated passage at `L3` and a passage at `L4` that this turn also matches (its fresh copy is a repeat line), and the fresh passages include one at `L5`. The turn's tier is `L3`, one minimum over all three, and the test pins the tier, every gate (acting lane, dispatch approval, talk-only) and the output marks (`note_given`, handling marks) to exactly those `L3` values, the same as if the `L4` text had been given again.
+- **AC-A13-12b.** Opaque history: a retained entry whose tier or provenance is missing or invalid, and a history that cannot be inspected, fail closed under A12-S4: the entry counts at the lowest tier, and the test pins the resulting tier and gates. Nothing is skipped for that history (R4).
+- **AC-A13-13.** Below-threshold text on the acting lane: a passage that is below the acting threshold and still in retained history on an acting turn is handled exactly as `main` handles it (A12-S4, E2). A repeat line does not change that outcome in either direction.
+- **AC-A13-14.** `skip_repeats = false`, and S1 as shipped (inert), give the A12-S3 text byte for byte and `retrieval.done` shows `repeats_skipped: 0`.
+- **AC-A13-15.** A passage sent at `L3`, then re-recorded at `L0`, is not a repeat. The test inspects the effective history and the gates: the `L3` text still in history keeps counting at `L3`, and the new copy is a below-threshold pointer under R3 of §24.2. A passage first sent only as a pointer, then ratified at `L3`, is sent as text and is not a repeat.
+- **AC-A13-16.** A repeat line carries only id, store, tier and turn number. A marker string put in a passage's text, title and file name appears in no repeat line, and in the full assembled request only where A12-S3 would place it. An untrusted passage with the id of an earlier trusted one is never given that tier.
+- **AC-A13-17.** A below-threshold pointer is written by A12-S3's code unchanged, with a repeat or not, and enters no sent set.
+- **AC-A13-18.** `retrieval.done` carries `repeats_skipped`, `chars_reclaimed` and `sent_set_size` as integers, counting only delivered representations, and no query, passage text or hash. A turn with no skip reports zero for the first two.
+- **AC-A13-19.** Each new key loads with its default, and a value above its maximum, a negative value or a misspelt key is refused with the key named. The example config, the reference table and the schema list all four keys.
+
+### 25.6 Decisions for the operator
+
+- **OD-1 (settled in this revision by the red-team's advice).** Below-threshold pointers are left unchanged in the first release (R1). Replacing them is a later amendment if the counts show a need.
+- **OD-2.** The defaults: window 8 turns, 256 entries, 120 minutes. They are guesses; the counts of R8 are how they are tuned after S4 ships.
+- **OD-3.** Whether a host session that Delphi did not launch (§24.9) is out of scope, as this draft says. Hooks in such a session reach the daemon, but A13 changes only what a daemon-launched turn is given, and R4 makes such a session verify nothing.
+- **OD-4.** Whether, and on what evidence, an opaque carrier may ever be enabled. This revision says not in the first release; a later amendment needs trusted evidence tied to the exact request and the exact passage representation after filtering and truncation, not evidence that a turn is in context.
+
+### 25.7 Review
+
+Revision 1 (`510a700c`): the `red-team` read (gpt-6.2-sol, cross-family to the Claude author), posted on #1308 by the `orchestrator` on the red-team's behalf: 2 P0, 3 P1, P2s. Revision 2 (`0319e5ab`) answered them and was re-read the same way: 2 P0, 2 P1. Revision 3 (this text) answers those: P0-1 by R6's single minimum and AC-A13-12a and 12b, P0-2 by R7's removal of the early-enable exception, P1-1 by R4 and OD-4 and AC-A13-5, P1-2 by AC-A13-2(d), AC-A13-3 and AC-A13-9a. It has not been re-read. Still required before approval: the red-team's read of revision 3 and the strategist's scope audit.

@@ -424,105 +424,159 @@
     },
     {
       "level": 3,
-      "line": 1129,
+      "line": 1130,
       "number": "20.1",
       "title": "What is true on `main` today (verified at `4a3bf18f`)"
     },
     {
       "level": 3,
-      "line": 1167,
+      "line": 1168,
       "number": "20.2",
       "title": "B1: a read of this workspace's configuration (`app.config_get`)"
     },
     {
       "level": 3,
-      "line": 1222,
+      "line": 1223,
       "number": "20.3",
       "title": "B2: the eight rows named without a value"
     },
     {
       "level": 3,
-      "line": 1239,
+      "line": 1240,
       "number": "20.4",
       "title": "B3: quota meters in the app (`app.quota_get`)"
     },
     {
       "level": 3,
-      "line": 1257,
+      "line": 1258,
       "number": "20.5",
       "title": "B4: every other key, by `config.toml` section"
     },
     {
       "level": 3,
-      "line": 1487,
+      "line": 1488,
       "number": "20.6",
       "title": "The sources made to agree"
     },
     {
       "level": 3,
-      "line": 1537,
+      "line": 1538,
       "number": "20.7",
       "title": "Erratum 138b-A9-E1: an agent's staged change needs `review` and `ratify`"
     },
     {
       "level": 3,
-      "line": 1550,
+      "line": 1551,
       "number": "20.8",
       "title": "Authority and threats"
     },
     {
       "level": 3,
-      "line": 1571,
+      "line": 1572,
       "number": "20.9",
       "title": "Acceptance criteria"
     },
     {
       "level": 3,
-      "line": 1745,
+      "line": 1746,
       "number": "20.10",
       "title": "Slices and effort"
     },
     {
       "level": 3,
-      "line": 1773,
+      "line": 1774,
       "number": "20.11",
       "title": "Options considered"
     },
     {
       "level": 3,
-      "line": 1784,
+      "line": 1785,
       "number": "20.12",
       "title": "Decisions for the operator"
     },
     {
       "level": 3,
-      "line": 1801,
+      "line": 1802,
       "number": "20.13",
       "title": "Build-time checks and what is not verified"
     },
     {
       "level": 3,
-      "line": 1817,
+      "line": 1818,
       "number": "20.14",
       "title": "Review"
     },
     {
       "level": 3,
-      "line": 1820,
+      "line": 1822,
       "number": "20.15",
       "title": "Erratum 138b-A9-E2 (approved, 2026-12-16): the red-team read, answered"
     },
     {
       "level": 3,
-      "line": 1859,
+      "line": 1861,
       "number": "20.16",
       "title": "The settings inventory's gaps A1 to A6, as A9 slices (part of erratum E2)"
+    },
+    {
+      "level": 3,
+      "line": 1896,
+      "number": "20.17",
+      "title": "Erratum 138b-A9-E4 (approved 2026-12-18): the one writer's decided intent, one outcome per journal, and committed reloads"
+    },
+    {
+      "level": 4,
+      "line": 1926,
+      "number": "20.17.1",
+      "title": "The journal's intent"
+    },
+    {
+      "level": 4,
+      "line": 1994,
+      "number": "20.17.2",
+      "title": "The remedy: `RatifyJournal` and `delphi doctor --fix`"
+    },
+    {
+      "level": 4,
+      "line": 2046,
+      "number": "20.17.3",
+      "title": "One terminal outcome per journal"
+    },
+    {
+      "level": 4,
+      "line": 2079,
+      "number": "20.17.4",
+      "title": "The audit state of an indeterminate apply"
+    },
+    {
+      "level": 4,
+      "line": 2105,
+      "number": "20.17.5",
+      "title": "Only a committed snapshot is loaded"
+    },
+    {
+      "level": 4,
+      "line": 2152,
+      "number": "20.17.6",
+      "title": "Acceptance criteria"
+    },
+    {
+      "level": 4,
+      "line": 2257,
+      "number": "20.17.7",
+      "title": "Simpler alternative considered"
+    },
+    {
+      "level": 4,
+      "line": 2264,
+      "number": "20.17.8",
+      "title": "Decision for the operator"
     }
   ],
   "schema_version": 1,
   "source": {
     "path": "specs/138b-the-app-control-plane-cut-2-parity-with-the-console-research-cards-and-hardening.md",
-    "sha256": "3a2a93e39f34173918e9c1222e988792dfa70d0ebaf1b5c3f70c689aebbc523c"
+    "sha256": "b6209a1316447a0af42b0b598decc6ae36a3bf15eaff2f90e7a674eb2a18ee3a"
   },
   "source_status_at_hash": {
     "line": {
@@ -535,7 +589,7 @@
       },
       "text": "status: approved"
     },
-    "sha256": "3a2a93e39f34173918e9c1222e988792dfa70d0ebaf1b5c3f70c689aebbc523c",
+    "sha256": "b6209a1316447a0af42b0b598decc6ae36a3bf15eaff2f90e7a674eb2a18ee3a",
     "word": "approved"
   },
   "spec": {
@@ -550,10 +604,10 @@
   "summary": {
     "kind": "quote",
     "span": {
-      "end": 6615,
+      "end": 6692,
       "end_line": 33,
       "line": 33,
-      "start": 6142
+      "start": 6219
     },
     "text": "The operator's goal is unchanged from 138a (2026-11-21): the desktop app becomes Delphi's primary human interface. 138a gave it the minimum: answer any card, stop work, see work, drive, start a workspace. Spec 146 decided to delete the Ink console once nothing it does is lost, and listed what the app still lacks (146 §5.1): 18 gap rows, plus 8 rows it assigned to \"138b's listed items\" (146 §5.2). Its OD-8 put the 18 gaps into this spec as its first group (146 §5.4)."
   }

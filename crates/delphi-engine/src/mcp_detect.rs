@@ -17,6 +17,15 @@ pub enum Source {
 }
 
 impl Source {
+    /// The fixed label of `specs/062` §3.3.1 Rule 5 for the `session_brief` line.
+    pub fn label(self) -> &'static str {
+        match self {
+            Source::Flag => "flag",
+            Source::Env => "env",
+            Source::Launch => "launch-folder",
+        }
+    }
+
     pub fn name(self) -> &'static str {
         match self {
             Source::Flag => "--cwd",
