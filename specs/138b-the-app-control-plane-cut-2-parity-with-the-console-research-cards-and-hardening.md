@@ -1094,7 +1094,7 @@ Options considered: none; this records the code as merged and what it owes. Simp
 
 ## 20. Amendment 138b-A9 (approved 2026-12-15): Settings serves config.toml: a masked read, quota meters, live keys in the app, and the sources made to agree
 
-**Status: approved** by the operator on 2026-12-15, verbatim: "1253 is approved with your suggestions." The suggestions taken are the recommended answers in the decisions table below: OD-A9-1 (a), pin `[validator]` with the lowering-only live rule; OD-A9-2, `mission_budget_usd` is shown only until a token-denominated mission budget exists; OD-A9-3, not now. Recorded in the session that holds the operator's turn (135 §20.3). **The cross-family red-team read is done** (verdict: hold all eight build slices; one P0, three P1, one P2). Erratum 138b-A9-E2 (§20.15) is approved by the operator on 2026-12-16 (PR #1271, at `2ccf3d5c`), in their words: "approve specs … 138b-A9 (#1271), …" (one line that approved eleven amendments at once; the rest of it names the others), after the cross-family `red-team` read (gpt-6.2-sol) of that head cleared it. It answers every finding, and it governs where it differs from §20.1 to §20.14. The operator's standing words of 2026-12-16 apply to every choice E2 makes: "choose the lower friction / higher capability options for any outstanding choices". The bounds are no loss of capability against `main`, no new step on the default path, and Settings editable from the app wherever that is safe. **Layout:** until A9-S0 commits the reworked prototype (§20.15 item 8), §20.5's written layout governs. The file now at that path (#1188) decides nothing that §20.5 states.
+**Status: approved** by the operator on 2026-12-15, verbatim: "1253 is approved with your suggestions." The suggestions taken are the recommended answers in the decisions table below: OD-A9-1 (a), pin `[validator]` with the lowering-only live rule; OD-A9-2, `mission_budget_usd` is shown only until a token-denominated mission budget exists; OD-A9-3, not now. Recorded in the session that holds the operator's turn (135 §20.3). **The cross-family red-team read is done** (verdict: hold all eight build slices; one P0, three P1, one P2). Erratum 138b-A9-E2 (§20.15) is approved by the operator on 2026-12-16 (PR #1271, at `2ccf3d5c`), in their words: "approve specs … 138b-A9 (#1271), …" (one line that approved eleven amendments at once; the rest of it names the others), after the cross-family `red-team` read (gpt-6.2-sol) of that head cleared it. It answers every finding, and it governs where it differs from §20.1 to §20.14. The operator's standing words of 2026-12-16 apply to every choice E2 makes: "choose the lower friction / higher capability options for any outstanding choices". The bounds are no loss of capability against `main`, no new step on the default path, and Settings editable from the app wherever that is safe. **Layout:** until A9-S0 commits the reworked prototype (§20.15 item 8), §20.5's written layout governs. The file now at that path (#1188) decides nothing that §20.5 states. **Erratum 138b-A9-E4 (§20.17) is a draft:** not approved and not reviewed. For slice A9-W0 it governs §20.5 and AC-45 where they differ.
 
 **The operator's words (2026-12-15, verbatim):**
 1. "please draft any specs to cover gaps"
@@ -1104,6 +1104,7 @@ Options considered: none; this records the code as merged and what it owes. Simp
 - §19.9 items 2 and 3 and erratum E2 item 9: the `setting` kind also covers a closed list of live (unratified) keys (§20.3, §20.5).
 - §19.9 item 3's wording on `[harness.*] command` and "permissions" (§20.6).
 - §19.9 item 6: an agent's staged change needs `review` and `ratify` (erratum §20.7).
+- §20.5 and AC-45, for slice A9-W0: the journal's intent, one outcome per journal, committed reloads and the start gate (erratum E4, §20.17, a draft).
 - §18.2 P8's "Settings still changes nothing", already superseded by §19.9 for ratified keys, now superseded for the live keys of §20.5 too.
 - `specs/151`:
   - §2.5: the layout (§20.5);
@@ -1749,7 +1750,7 @@ Ordered so that the reads come first and the writes after. A slice that adds a m
 | Slice | Criteria closed | Files | Lines (est.) | Hours | Depends on | Blocked by |
 | :-- | :-- | :-- | --: | --: | :-- | :-- |
 | A9-S0 | (this section, E2) | this file, `compiled/`, tracker; the pinned prototype committed | (docs) | — | none | E2's approval |
-| **A9-W0 (new)** | AC-45 | `app_ratify.rs` (`write_locked` through `registry_lock`, the commit journal, rollback, the indeterminate state, the background settlement, the "after" hashes, `ratify_busy`, the phase, verified settling, republication by rename, the keep_current_unsynced phase and ratify.keep.json, the `keep_current_final_unlink` phase), `ratify.rs` (`apply_locked` returns its errors), `boot.rs` (recovery at start), the other writers' journal check, `host_hooks.rs` (`set_switch` through `registry_lock::write_config`), `doctor.rs` (`RatifyJournal`), fault tests | 220-320 | 15-18.5 | A9-S0 | a `red-team` read (it changes R1 as built) |
+| **A9-W0 (new)** | AC-45, AC-52 to AC-57 (E4, §20.17) | `app_ratify.rs` (`write_locked` through `registry_lock`, the commit journal, rollback, the indeterminate state, the background settlement, the "after" hashes, `ratify_busy`, the phase, verified settling, republication by rename, the keep_current_unsynced phase and ratify.keep.json, the `keep_current_final_unlink` phase), `ratify.rs` (`apply_locked` returns its errors), `boot.rs` (recovery at start), the other writers' journal check, `host_hooks.rs` (`set_switch` through `registry_lock::write_config`), `doctor.rs` (`RatifyJournal`), `app_staged.rs` (its reload through `reload_committed`), `service.rs` (the reloads through `reload_committed`, the outcome outbox), `app_requests.rs` (the indeterminate request's audit state), `app/src/screens/Ratify.tsx` ("Not settled yet"), fault tests | 220-320 | 15-18.5 | A9-S0 | a `red-team` read (it changes R1 as built); E4's own cross-family `red-team` read (§20.17) |
 | **A9-PX0 (new)** | AC-50, AC-27 (wording) | `app_ratify.rs` (`preview_setting`, the apply reply, the error, warning and notice templates), `settings_class.rs` (the projection core: the classes of §20.2 item 3 for the ratified blocks and `exec.env`), `app_keys.rs` (`FEATURES`: `ratify_preview.projected`), `service.rs` (notices), `app/src-tauri/src/bridge.rs` (`ratify_call`'s fence), `app/src-tauri/src/client.rs` (`FEATURES` gains `ratify_preview.projected`, so the feature reaches the window; the builder's code check of 2026-12-16), `app/src/ratify.ts` and `app/src/screens/Ratify.tsx` (the gate, "you typed"), tests at the bridge | 260-360 | 7-10 | A9-S0 | a `red-team` read, shared with A9-W0 (both change R1 as built) |
 | **A9-TX0 (new)** | AC-48 | `app/src/screens/Settings.tsx` (strings and doc comments), `app/test/` | 30-60 | 1-2 | none | E2's approval |
 | **A9-RW0 (new)** | AC-49 | `app/src/ratify.ts`, `app/src/screens/Ratify.tsx`, `Settings.tsx`, `app/test/` | 120-180 | 4-6 | A9-W0, A9-PX0 | none |
@@ -1816,6 +1817,7 @@ If the bridge needs a new window command for these reads, it is listed in `egres
 
 ### 20.14 Review
 - Red-team read (cross-family, 2026-12-16): hold all eight slices; P0, P1-a, P1-b, P1-c, P2. Each is answered by erratum E2 (§20.15). E2 itself is unreviewed: its re-read is owed before A9-W0, A9-T2, A9-CR1 and A9-LW1 (§20.10). No read is cited in `reviewed_by`.
+- Erratum E4 (§20.17, draft, 2026-12-18) is unreviewed. Its cross-family `red-team` read is owed before A9-W0 merges.
 
 ### 20.15 Erratum 138b-A9-E2 (approved, 2026-12-16): the red-team read, answered
 It keeps OD-A9-1 (a), OD-A9-2 shown only and OD-A9-3 not now, and applies the operator's words of 2026-12-16. Against `main` it removes nothing: every key the app can edit on `main` stays editable, and the default pairing (`read`, `request`, plus the `private` offer) needs no new step.
@@ -1890,3 +1892,214 @@ The operator's settings inventory of 2026-12-15 (a review note, not in the repos
 - It depends on A9-W0 and A9-PX0:
   - on A9-W0, so that the new named routes into R1's apply go through the one writer;
   - on A9-PX0, so that no new row draws R1's preview until the preview is projected.
+
+### 20.17 Erratum 138b-A9-E4 (draft, 2026-12-18): the one writer's decided intent, one outcome per journal, and committed reloads
+
+**Status: draft.** Not approved. `reviewed_by`: none. The cross-family `red-team` read of PR #1297 at `07a4a3780` asked for spec approval of the protocol state that slice A9-W0's round 2 added. This erratum names that state. It governs where it differs from §20.5 and AC-45. It needs its own cross-family `red-team` read before A9-W0 merges.
+
+**Governs:** slice A9-W0 (PR #1297, its round 2 and the round that builds the `forward` intent). A9-W0 does not merge until this erratum is approved and AC-52 to AC-57 pass. A9-PB0, A9-RW0 and A9-LW1 inherit it through their dependency on A9-W0.
+
+**Amends:** §20.5 ("What an app write to `config.toml` does", the indeterminate state, the retry, start-up recovery, `RatifyJournal`), AC-45, and the A9-W0 row of §20.10.
+
+**It changes no step's order in §20.5's commit.** It adds state that the commit, the retry, recovery and the remedy must agree on, so that no two parties can settle one journal in opposite directions.
+
+#### 20.17.1 The journal's intent
+
+1. **The field.** `ratify.commit.json` gains an optional field, `intent`. It is either `rollback` or `forward`.
+   - When the field is absent, the commit is going forward and no settlement has been decided.
+   - Any other value makes the journal unreadable. It is then kept, a doctor problem is raised, and app writes are refused `ratify_busy` (§20.5).
+2. **Decided once.** The intent goes from absent to one value, and never changes after that.
+   - Whoever settles a journal reads it under the writer locks first. This is start-up recovery, the daemon's 5 s retry, or `RatifyJournal`.
+   - A journal that carries an intent is settled in that direction only.
+   - A mark that would contradict an intent already on disk is never written.
+3. **How a mark is recorded.**
+   - Write `local/ratify.commit.json.tmp` exclusively, with mode 0600. It holds the same `id`, `keys` and `files`, and the new `intent`.
+   - Fsync it, rename it over the journal, then fsync `local/`.
+   - This is the only rename that replaces the journal. The first publication, and every republication after an unlink, still use a rename that can't replace (§20.5 step 1).
+   - A mark counts as recorded only when both fsyncs have returned.
+4. **`rollback`: recorded before the undo.**
+   - Once any data write has been attempted, `rollback` is recorded before the first restore.
+   - This covers every undo: an error before the commit point, step 3.2, the retry, recovery, and the remedy's "restore before".
+   - Only an undo where no data write was attempted goes without it. Every target is still "before" in that case.
+   - Every republication of a journal that has no `forward` intent carries `rollback`.
+5. **`forward`: recorded before the cleanup.**
+   - Recovery, the retry or the remedy may find a journal with no intent whose targets are all "after". Before unlinking it, they record `forward`.
+   - The cleanup then follows: unlink the journal, fsync `local/`. `ratify.resolved {outcome: "applied"}` is still sent only after that fsync has returned (§20.5, "Settled means verified and durable").
+   - When the cleanup after `forward` fails, the phase held is `commit_unsynced`, carrying `forward`. Every republication in that phase carries `forward`.
+   - A party that finds a journal marked `forward` never restores a file.
+6. **When the intent can't be recorded** (any call of item 3 fails):
+   - **For `rollback`:** nothing is restored, and the journal stays visible as it was. The phase `rollback_unsynced` is raised before the reply. The reply is `ratify_indeterminate`: not the original refusal, and not `ratify_rollback_failed`. Recovery may still settle an unmarked all-"after" journal as `applied`, so a refusal would be contradicted.
+   - **For `forward`:** nothing is unlinked, and no outcome is emitted. The journal stays visible and unmarked, and the next attempt (the retry, or the start gate of item 20.17.5) runs the same table again.
+7. **`rollback_unsynced` now means "an undo is decided, and not yet durably finished".** It covers two cases:
+   - the files restored and the journal unlinked, but the unlink not durable (§20.5);
+   - the rollback intent not recorded, nothing restored, and the journal visible (item 6).
+8. **Settled elsewhere.**
+   - A daemon may hold `commit_unsynced` or `rollback_unsynced` for a journal that another process has since settled. That process is `delphi doctor --fix`, under the same writer locks.
+   - The daemon sees no journal, no keep record, and every target on the other side from its phase.
+   - It lifts its fence, emits nothing, and publishes nothing again. The settling process stored the outcome (20.17.3).
+
+**Recovery and retry table** (replaces the list under "At start" in §20.5, and the visible-journal case of "The retry"). In every row, "other" means a target that matches neither its "before" bytes nor its "after" hash.
+
+| What is found, under the writer locks | `intent` | Action | Outcome emitted |
+| :-- | :-- | :-- | :-- |
+| a `ratify.keep.json` | any | the `keep_current_unsynced` retry first (§20.5) | `ratify.resolved {kept}` |
+| every target "after" | none | record `forward`, then unlink and fsync `local/` | `ratify.resolved {applied}`, after the fsync |
+| every target "after" | `forward` | unlink and fsync `local/` | `ratify.resolved {applied}`, after the fsync |
+| every target "after" | `rollback` | restore (§20.5's rollback order), unlink, fsync `local/` | `ratify.recovered` |
+| each target "before" or "after", not all "after" | none | record `rollback`, then restore, unlink, fsync | `ratify.recovered` |
+| each target "before" or "after", not all "after" | `rollback` | restore, unlink, fsync | `ratify.recovered` |
+| any target "before" | `forward` | nothing restored or removed; kept for `RatifyJournal` | none until settled |
+| any target "other" | any | nothing restored or removed; kept for `RatifyJournal` (OD-A9-12) | none until settled |
+| a journal that cannot be read, or an unknown `intent` | — | kept; doctor problem; fence | none |
+
+**What changed in the table:** §20.5's "every file equals its 'after' hash → applied" now holds **only for a journal without the `rollback` intent**.
+
+#### 20.17.2 The remedy: `RatifyJournal` and `delphi doctor --fix`
+
+1. **The remedy runs recovery first.** Under the writer locks, it runs start-up recovery (the table above). Only a journal that recovery keeps is offered to the operator's choice. A choice to keep, when every target is "before" or "after", is refused, and nothing is changed.
+2. **It defers to a running daemon.**
+   - The remedy takes the writer locks, then decides, under those same locks, whether the workspace's daemon is running and what the journal says.
+   - With a daemon running and a journal that has no intent and every target "after", the remedy changes nothing. It says: "the running daemon is settling this app change; nothing was changed here. Run `delphi doctor` again in a few seconds."
+   - Every other journal is settled by the remedy as the table says. A daemon that exits between the check and the message leaves the journal to its next start, which is safe.
+   - A decision taken before the locks are held is not a deferral.
+3. **`Resolved::KeepMayFinish`, a fifth remedy result.** It joins "kept", "kept; Delphi is finishing it", "not yet durable; nothing was changed" and "already settled".
+   - It arises when the keep record was published (its rename happened) but its fsync failed, and withdrawing it (unlink, then fsync `local/`) is not durable either.
+   - The journal stays, and so does the fence.
+   - The remedy says: "your choice to keep the current files could not be confirmed, nor withdrawn: it may still take effect when Delphi finishes it. Run `delphi doctor` again to see where it stands."
+   - When the withdrawal is durable, the result is "not yet durable; nothing was changed", as before.
+4. **The keep retry makes the choice durable first.** Before unlinking a visible journal, it fsyncs `ratify.keep.json` and then `local/`.
+
+#### 20.17.3 One terminal outcome per journal
+
+1. **`journal_id`.**
+   - Each journal carries an `id`: 128 bits from the operating system's random source, as 32 hex characters. A keep record carries the `id` of its journal.
+   - `ratify.resolved` and `ratify.recovered` carry `{outcome, keys, journal_id}`.
+   - `journal_id` is never derived from a value of the change.
+2. **The outbox `local/ratify.outcomes.json`.**
+   - Mode 0600, daemon-only, never served.
+   - It is a list of `{journal_id, event, outcome, keys, notice}`.
+   - It is written under the writer locks, through the same filesystem seam as the commit (temporary file, fsync, rename, fsync `local/`).
+   - The daemon and `delphi doctor --fix` both write it.
+   - An outcome is stored there **before** it is queued for the event log.
+3. **One per journal.**
+   - Each `journal_id` gets exactly one terminal event: `ratify.resolved {applied | not_applied | kept}` or `ratify.recovered`.
+   - A recovery that restored the files but could not make the journal's removal durable emits `ratify.recovered`. Its later `rollback_unsynced` settlement lifts the fence and emits nothing more.
+   - The daemon appends an event only when the log holds no terminal event with that `journal_id`.
+   - The daemon removes an outbox entry only once its event is in the log, under the writer locks.
+   - A second, different outcome offered for a `journal_id` already stored or logged is dropped. It also raises a doctor problem ("two outcomes for one app change"). The first one stands.
+4. **Accepted residual.** A crash after a settlement's last fsync, and before its outbox entry is stored, loses that one event. The files are settled, and no journal or fence remains (OD-A9-13 (c)).
+
+#### 20.17.4 The audit state of an indeterminate apply
+
+1. **The record.** An `app.request` whose apply replied `ratify_indeterminate` is recorded `running`, with the daemon's message. It is never recorded `done`.
+2. **The reply carries the id.** The `ratify_indeterminate` reply also carries `journal_id`, in addition to the projected key paths of §20.5. That id is random and holds no value of the change.
+3. **Closing the row.** When that journal's terminal event is appended, the request moves to one of two states:
+   - `done`, when the outcome is `applied`;
+   - `failed`, when it is `not_applied`, `kept` or `recovered`. The event's notice is the message.
+4. **What the app shows.** "Not settled yet: …", with the message, while the request is `running`. "Applied" only for an explicit `applied`.
+
+#### 20.17.5 Only a committed snapshot is loaded
+
+1. **What a committed snapshot is.** The configuration files are a committed snapshot when either of these holds:
+   - no commit journal and no keep record is on disk, and no phase is held;
+   - the only journal on disk carries an intent that every target already matches (`forward` with all "after", or `rollback` with all "before"), so only its cleanup is left.
+2. **Every reload in a running daemon goes through `reload_committed`.** These are:
+   - the config follower (`follow_ratified`);
+   - the reload after a settlement;
+   - the reload after an app apply;
+   - `app_staged`'s reload;
+   - the console's reload method;
+   - `reload_config`.
+
+   `reload_committed` takes the writer locks within a bounded wait: 200 ms for the follower, and `LOCK_WAIT` for the others. It loads only from a committed snapshot.
+   - **Otherwise** it loads nothing, and what the running configuration was built from (`cfg_from`) is left as it was. The follower tries again on its next tick. Any other caller is told "not reloaded: an app change is settling".
+   - **A caller that already holds the writer locks** uses `reload_committed`'s locked form, which makes the same check without taking the locks again.
+   - No code path calls `boot::reload` directly.
+3. **The start gate.**
+   - At start, start-up recovery runs under the writer locks before anything reads the configuration (§20.5).
+   - No policy-dependent start-up work runs until the files are a committed snapshot. That work is:
+     - building the effective configuration and the routing and access policy;
+     - `[validator]`'s effective mode and its migration snapshot (§20.6 item 2);
+     - the hooks and the command runner;
+     - the scheduler's and the watchers' wakes;
+     - serving tools that read policy.
+   - **A state that settles by itself** is retried at start, every 5 s, up to `LOCK_WAIT`: a phase, or a journal whose intent could not yet be recorded. This uses the table of 20.17.1.
+   - **A state only the operator can settle** ends the start, which fails closed with the doctor problem and `delphi doctor --fix` named. This is a target that is "other", or an unreadable journal (OD-A9-13 (a)).
+
+#### 20.17.6 Acceptance criteria
+
+The fault cases below run through the recording shim (`durable::Fs`), as AC-45's do.
+
+52. **AC-52 (the rollback intent):**
+    - **The undo's order.** An undo after a data write shows, in the shim, the mark's create, fsync, rename (which replaces the journal) and fsync of `local/`, all before the first restore. An undo before any data write shows no mark.
+    - **A marked journal at restart.** A journal marked `rollback`, with every target "after", is restored at restart. The event is `ratify.recovered`, never `applied`.
+    - **Each mark call made to fail.** Each of the mark's four calls returns `EIO` in turn. In every run:
+      - the reply is `ratify_indeterminate` and nothing is restored;
+      - the journal is visible, the phase is `rollback_unsynced`, and the next app write is refused `ratify_busy`;
+      - with the shim healed, exactly one `ratify.resolved {not_applied}` arrives, and the fence lifts;
+      - with a power loss instead, the restart leaves the files as a set on "before" or on "after", and the notice names which.
+    - **Republications carry the intent.** Every republication in a `commit_unsynced` phase that came from an app commit carries `rollback`.
+    - **The intent never changes.** A journal marked `rollback` is never re-marked `forward`, and the reverse. A journal whose `intent` is `"maybe"` is kept, with a doctor problem and the fence.
+53. **AC-53 (the forward intent):**
+    - **The order at start.** Start-up recovery on an unmarked all-"after" journal shows exactly this order: the mark (`forward`), the unlink, the fsync of `local/`, then `ratify.resolved {applied}`.
+    - **Its cleanup made to fail** (the tension that round 2 recorded and left unchanged). The fsync after recovery's unlink returns `EIO`:
+      - the phase is `commit_unsynced`, carrying `forward`;
+      - with the shim healed, the retry ends in `applied`;
+      - while the fsync keeps failing, every republication carries `forward`;
+      - with a power loss instead, the journal comes back marked `forward`, and the next recovery finishes it forward;
+      - in no run is any target restored.
+    - **The mark made to fail at start.** Nothing is unlinked or emitted. The gate retries, and the second attempt settles the journal as `applied`.
+    - **A daemon that finds a `forward` mark.** A daemon holding `rollback_unsynced` finds a visible journal marked `forward`. It finishes the journal forward and restores nothing.
+    - **A `forward` mark that no longer matches.** A journal marked `forward`, one of whose targets is "before" or "other", is kept for `RatifyJournal`. Nothing is restored or removed.
+54. **AC-54 (the remedy):**
+    - **Deferral.** With a daemon running and an unmarked all-"after" journal, `delphi doctor --fix` changes nothing and prints the deferral line.
+    - **Deferral is decided under the locks.**
+      - A test holds the writer locks, then marks the journal `rollback`, then releases the locks. The remedy, waiting meanwhile, does not defer: it rolls back.
+      - The reverse: an unmarked all-"after" journal appears while the remedy waits. It defers.
+    - **No daemon.** With no daemon running, the remedy settles the journal as `applied`, and stores the outcome. The next daemon start appends exactly one event for it.
+    - **`KeepMayFinish`.**
+      - The keep record's rename succeeds, its fsync of `local/` fails, and so do the withdrawal's unlink and fsync. The result is `KeepMayFinish`: the journal and the fence stay.
+      - With the shim healed, the daemon's keep retry fsyncs the record and then `local/` before it unlinks the journal. Exactly one `ratify.resolved {kept}` follows.
+      - When the withdrawal is durable instead, the result is "not yet durable; nothing was changed", and no keep record appears after a power loss.
+55. **AC-55 (one outcome per journal):**
+    - **The payload.** Every `ratify.resolved` and `ratify.recovered` carries a `journal_id` of 32 hex characters.
+    - **Crash points.**
+      - A kill after the outbox store and before the event's append: the restart appends exactly one event.
+      - A kill after the append and before the outbox entry is removed: the restart appends none, and removes the entry.
+    - **Through the shim.** The outbox's writes go through the shim, and a failed store leaves no partial file.
+    - **A doctor-settled journal** reaches the log exactly once, at the daemon's next tick.
+    - **Restored, removal not durable.** A recovery whose restores succeed and whose journal removal is not durable emits exactly one terminal event (`ratify.recovered`), across the settlement and across a restart.
+    - **A conflicting outcome.** An injected second, conflicting outcome for one `journal_id` is dropped, and a doctor problem is raised.
+    - **Never served.** No `app.*` method or bridge frame contains `ratify.outcomes.json` or its contents.
+56. **AC-56 (the audit state):**
+    - An indeterminate apply's request is `running`, with the message.
+    - When the journal settles `applied`, the request becomes `done`. When it settles `not_applied` or `kept`, it becomes `failed`. Matching is by `journal_id`, and holds across a daemon restart.
+    - The app shows "Not settled yet" until then, and "Applied" only for an explicit `applied` (#1297's app test, kept).
+57. **AC-57 (committed reloads and the start gate):**
+    - **Each reload site.** Each site of 20.17.5 item 2 is tried with a journal on disk, with a keep record on disk, and with a phase held. Each time it loads nothing, and `cfg_from` is unchanged.
+    - **The follower under a held lock.** With the writer locks held by another process, the follower gives up after 200 ms, and loads on the tick after the locks are released.
+    - **A grep fence.** It fails if `boot::reload` is called anywhere except inside `reload_committed`.
+    - **No deadlock.** The apply's reload after its commit uses the locked form, and does not deadlock while the locks are held.
+    - **Starting with an "other" journal.** The start fails closed and names `delphi doctor --fix`. The test asserts that `validator.migration.json` is not written, no hook is started, and no watcher is armed.
+    - **Starting with only a cleanup left.** A start whose journal is marked `forward` and whose targets are all "after", with only the cleanup left, starts normally.
+
+#### 20.17.7 Simpler alternative considered
+
+- **Drop the deferral of 20.17.2 item 2.**
+  - With the `forward` intent decided once, under the locks, and every party honouring the first mark, the daemon and the remedy can no longer settle one journal in opposite directions.
+  - Kept for now because #1297 builds the deferral and its test, and it costs one check. OD-A9-13 (b) asks whether to remove it.
+- **A new phase name instead of reusing `rollback_unsynced`.** Rejected: both cases are "an undo is decided, and not durably finished", and the retry handles them the same way (a visible journal is rolled back; otherwise the fsync is retried).
+
+#### 20.17.8 Decision for the operator
+
+| ID | Question | Recommended |
+| :-- | :-- | :-- |
+| OD-A9-13 | (a) A start that finds a journal only the operator can settle: refuse the start, or start with the "before" snapshot? (b) Keep the remedy's deferral once `forward` is built? (c) Accept the one lost event between a settlement and its outbox store? | (a) refuse, because the operator must run `delphi doctor --fix` anyway, and no such journal exists on `main`; (b) keep it until A9-W0 merges, then remove it with a test that shows no opposite settlement; (c) accept it |
+
+**The orchestrator's working answers (2026-12-18).** Recorded here for the operator to approve or change. They are not an approval, and this erratum stays a draft until the operator approves it.
+- **OD-A9-13 (a):** refuse the start.
+- **OD-A9-13 (b):** keep the deferral until A9-W0 merges.
+- **OD-A9-13 (c):** accept the lost event.
+- **The `ratify_indeterminate` reply gains `journal_id`** (20.17.4 item 2, widening §20.5's "only the projected key paths"): accept.
+- **`kept` audits as `failed`** (20.17.4 item 3).
+- **Reloads other than the follower** wait `LOCK_WAIT`, and may answer "not reloaded: an app change is settling" (20.17.5 item 2), the console's reload method included.
