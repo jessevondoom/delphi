@@ -522,7 +522,7 @@
       "level": 3,
       "line": 1896,
       "number": "20.17",
-      "title": "Erratum 138b-A9-E4 (draft, 2026-12-18): the one writer's decided intent, one outcome per journal, and committed reloads"
+      "title": "Erratum 138b-A9-E4 (approved 2026-12-18): the one writer's decided intent, one outcome per journal, and committed reloads"
     },
     {
       "level": 4,
@@ -576,7 +576,7 @@
   "schema_version": 1,
   "source": {
     "path": "specs/138b-the-app-control-plane-cut-2-parity-with-the-console-research-cards-and-hardening.md",
-    "sha256": "5134b14e437ef19ab8e2c7b23a4fcca5e5f29e569f05cfec8a42ecb253d2663e"
+    "sha256": "b6209a1316447a0af42b0b598decc6ae36a3bf15eaff2f90e7a674eb2a18ee3a"
   },
   "source_status_at_hash": {
     "line": {
@@ -589,7 +589,7 @@
       },
       "text": "status: approved"
     },
-    "sha256": "5134b14e437ef19ab8e2c7b23a4fcca5e5f29e569f05cfec8a42ecb253d2663e",
+    "sha256": "b6209a1316447a0af42b0b598decc6ae36a3bf15eaff2f90e7a674eb2a18ee3a",
     "word": "approved"
   },
   "spec": {
@@ -604,10 +604,10 @@
   "summary": {
     "kind": "quote",
     "span": {
-      "end": 6615,
+      "end": 6692,
       "end_line": 33,
       "line": 33,
-      "start": 6142
+      "start": 6219
     },
     "text": "The operator's goal is unchanged from 138a (2026-11-21): the desktop app becomes Delphi's primary human interface. 138a gave it the minimum: answer any card, stop work, see work, drive, start a workspace. Spec 146 decided to delete the Ink console once nothing it does is lost, and listed what the app still lacks (146 §5.1): 18 gap rows, plus 8 rows it assigned to \"138b's listed items\" (146 §5.2). Its OD-8 put the 18 gaps into this spec as its first group (146 §5.4)."
   }
