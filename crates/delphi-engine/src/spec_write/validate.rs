@@ -83,7 +83,7 @@ pub fn check_content(content: &str, status: StatusRule) -> Result<(), String> {
     let fm = doc.frontmatter.ok_or("the file has no frontmatter")?;
     check_keys(&Value::Mapping(fm.clone()))?;
     for k in REVISION_KEYS {
-        if fm.keys().any(|key| key.as_str().is_some_and(|s| normal_key(s) == k)) {
+        if fm.keys().any(|key| key.as_str().is_some_and(|s| normal_key(s) == normal_key(k))) {
             return Err(format!("the frontmatter has `{}`, which only the tool writes, for a revision", k));
         }
     }
@@ -91,9 +91,9 @@ pub fn check_content(content: &str, status: StatusRule) -> Result<(), String> {
     check_lines(content)
 }
 
-/// A key as compared for duplicates: lower case, white space removed, `-` read as `_`.
+/// A key as compared: lower case, with white space, `_` and `-` removed.
 fn normal_key(k: &str) -> String {
-    k.chars().filter(|c| !c.is_whitespace()).map(|c| if c == '-' { '_' } else { c.to_ascii_lowercase() }).collect()
+    k.chars().filter(|c| !c.is_whitespace() && *c != '_' && *c != '-').map(|c| c.to_ascii_lowercase()).collect()
 }
 
 /// No duplicate key, no two keys that differ only in case or white space, no non-string key, no tag and no `approved_by`
@@ -112,8 +112,11 @@ fn check_mapping(m: &Mapping) -> Result<(), String> {
     for (k, v) in m {
         let k = k.as_str().ok_or("the frontmatter has a key that is not a string")?;
         let n = normal_key(k);
-        if n == "approved_by" {
+        if n == "approvedby" {
             return Err("the frontmatter has an `approved_by` key; only the session that holds the operator's words writes one".into());
+        }
+        if n == "status" && k != "status" {
+            return Err(format!("the frontmatter has `{}`; the status key is spelled exactly `status`", k));
         }
         if !seen.insert(n) {
             return Err(format!("the frontmatter has the key `{}` twice, or two keys that differ only in case or white space", k));
@@ -206,17 +209,15 @@ fn check_status(yaml: &str, fm: &Mapping, rule: StatusRule) -> Result<(), String
     }
 }
 
-/// Rule 6, last bullet: no line that, ignoring indentation, `>`, `**`, repeated spaces and case, begins with `approved_by:`,
-/// `status: approved` or `status: ratified`. Lines are split at every character that can end one.
+/// Rule 6, last bullet: no line that, ignoring indentation, quote, list, heading and table markers, `*`/`_`/`` ` `` emphasis,
+/// `-`, spaces and case, begins with `approved_by:`, `status: approved` or `status: ratified`. A table cell's `|` reads as `:`.
+/// Lines are split at every character that can end one.
 fn check_lines(content: &str) -> Result<(), String> {
     for line in content.split(|c| c == '\n' || HIDDEN_BREAKS.contains(&c)) {
-        let plain = line.replace("**", "");
-        let plain = plain.trim_start_matches(|c: char| c.is_whitespace() || c == '>');
-        let words = plain.split_whitespace().collect::<Vec<_>>().join(" ").to_lowercase();
-        for bad in ["approved_by:", "approved_by :", "status: approved", "status: ratified", "status : approved", "status : ratified"] {
-            if words.starts_with(bad) {
-                return Err(format!("the file has a line that begins with `{}`; only the session that holds the operator's words writes one", bad));
-            }
+        let plain: String = line.to_lowercase().chars().filter(|c| !matches!(c, '*' | '_' | '`' | '-') && !c.is_whitespace()).collect();
+        let plain = plain.trim_start_matches(|c: char| matches!(c, '>' | '#' | '|' | '+' | '.' | ')') || c.is_ascii_digit()).replace('|', ":");
+        if ["approvedby:", "status:approved", "status:ratified"].iter().any(|bad| plain.starts_with(bad)) {
+            return Err("the file has a line that reads as an approval (`approved_by:`, `status: approved` or `status: ratified`); only the session that holds the operator's words writes one".into());
         }
     }
     Ok(())

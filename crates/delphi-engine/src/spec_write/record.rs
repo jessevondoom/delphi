@@ -11,6 +11,7 @@ use std::io::{BufRead, Write};
 use std::os::fd::AsRawFd;
 use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
+use std::time::Instant;
 
 /// Where the records are kept, relative to the workspace directory.
 pub const RECORD_FILE: &str = "local/provenance-spec-writes.jsonl";
@@ -99,18 +100,27 @@ impl Store {
         }
     }
 
-    /// Take the per-path lock for `path` in `project`, waiting for a holder to release it. Delphi's own promotion commands take
-    /// the same lock (rule 5), so the daemon's writers of one path are serialized.
-    pub fn lock(&self, project: &str, path: &str) -> std::io::Result<PathLock> {
+    /// Take the per-path lock for `path` in `project`, waiting for a holder to release it until `deadline`. Delphi's own
+    /// promotion commands take the same lock (rule 5), so the daemon's writers of one path are serialized.
+    pub fn lock(&self, project: &str, path: &str, deadline: Option<Instant>) -> std::io::Result<PathLock> {
         let dir = self.ws_dir.join(LOCK_DIR);
         std::fs::create_dir_all(&dir)?;
         let name = blake3::hash(format!("{}\n{}", project, path).as_bytes()).to_hex().to_string();
         let file = OpenOptions::new().create(true).truncate(false).write(true).mode(0o600).custom_flags(libc::O_NOFOLLOW).open(dir.join(name))?;
-        // SAFETY: flock on a descriptor this function owns; it is released when the file is closed.
-        if unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX) } != 0 {
-            return Err(std::io::Error::last_os_error());
+        loop {
+            // SAFETY: flock on a descriptor this function owns; it is released when the file is closed.
+            if unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } == 0 {
+                return Ok(PathLock { _file: file });
+            }
+            let e = std::io::Error::last_os_error();
+            if e.raw_os_error() != Some(libc::EWOULDBLOCK) {
+                return Err(e);
+            }
+            if deadline.is_some_and(|d| Instant::now() >= d) {
+                return Err(std::io::Error::new(std::io::ErrorKind::TimedOut, "another writer held it until the deadline"));
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
         }
-        Ok(PathLock { _file: file })
     }
 }
 

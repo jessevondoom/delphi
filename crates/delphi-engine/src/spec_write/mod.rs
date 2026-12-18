@@ -24,6 +24,11 @@ use std::time::Instant;
 /// The governed globs (rule 7): every write to one goes through this validator and writer.
 pub const GOVERNED_GLOBS: [&str; 2] = ["specs/**", "missions/**/specs/**"];
 
+/// Whether rule 9's read side is built: a file under a governed glob with no record is untrusted in retrieval, indexing and
+/// `delphi specs compile`. A2-S1 builds only the write side ([`Store::trust`] is not wired anywhere), so `propose_spec` must not
+/// be registered as a tool while this is `false`; a test fails if any source outside this module names the tool.
+pub const PROPOSE_SPEC_READ_SIDE_BUILT: bool = false;
+
 /// What the caller asks to write (rule 2).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Kind {
@@ -103,6 +108,9 @@ pub fn propose(store: &Store, policy: &PolicySnapshot, b: &Binding, path: &str, 
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn propose_with(store: &Store, policy: &PolicySnapshot, b: &Binding, path: &str, content: &str, kind: &Kind, deadline: Option<Instant>, between: rooted::Between) -> Result<Written, String> {
     validate::check_path(path)?;
+    if let Some(why) = delphi_core::pathguard::never_writable(path) {
+        return Err(format!("`{}` is never writable by an agent: {}", path, why));
+    }
     if let Some(m) = mission_of(path) {
         if m != b.mission {
             return Err(format!("the path names mission `{}`; this call is bound to mission `{}`", m, b.mission));
@@ -126,12 +134,12 @@ pub(crate) fn propose_with(store: &Store, policy: &PolicySnapshot, b: &Binding, 
                 return Err("an amendment names the spec it amends by its number or file name".into());
             }
         }
-        Kind::ResearchNote if !delphi_core::pathguard::glob_match("missions/**/research/**", path) => {
-            return Err("a research note is written under `missions/<mission>/research/`".into());
+        Kind::ResearchNote if !path.starts_with(&format!("missions/{}/research/", b.mission)) || governed(path) => {
+            return Err(format!("a research note is written under `missions/{}/research/`, outside the spec paths", b.mission));
         }
         _ => {}
     }
-    let _lock = store.lock(&b.project, path).map_err(|e| format!("the per-path lock could not be taken: {}", e))?;
+    let _lock = store.lock(&b.project, path, deadline).map_err(|e| format!("the per-path lock could not be taken: {}", e))?;
     if *kind == Kind::Revision {
         return revise(store, policy, b, path, content, deadline, between);
     }
@@ -153,7 +161,7 @@ pub(crate) fn propose_with(store: &Store, policy: &PolicySnapshot, b: &Binding, 
         },
         revises: None,
         base_sha256: None,
-        policy: policy.hash.clone(),
+        policy: policy.hash().into(),
         at: now(),
     };
     rooted::create_exclusive(&b.project_root, path, content.as_bytes(), deadline, || store.append(&rec).map_err(|e| e.to_string()), between).map_err(|e| e.to_string())?;
@@ -163,11 +171,14 @@ pub(crate) fn propose_with(store: &Store, policy: &PolicySnapshot, b: &Binding, 
 /// A revision: a new staged file `<name>.rev-<n>.md` under `missions/<mission>/specs/revisions/`, naming the file it revises,
 /// its generation and the hash of the bytes it revises. The revised file is never touched (rule 5).
 fn revise(store: &Store, policy: &PolicySnapshot, b: &Binding, path: &str, content: &str, deadline: Option<Instant>, between: rooted::Between) -> Result<Written, String> {
-    match store.latest(&b.project, path) {
-        Some(r) if r.capability == b.capability => {}
-        _ => return Err("a revision is only of a file this capability created".into()),
+    // The bytes on disk must be the ones this capability's latest record names: a create that lost a race recorded bytes that
+    // were never published, and gives no right to revise the other writer's file.
+    let mine = "a revision is only of a file this capability created, with the bytes it recorded";
+    let base = rooted::read(&b.project_root, path, validate::MAX_BYTES).map_err(|_| mine.to_string())?;
+    match store.trust(&b.project, path, &base) {
+        Trust::Recorded(r) if r.capability == b.capability => {}
+        _ => return Err(mine.into()),
     }
-    let base = rooted::read(&b.project_root, path, validate::MAX_BYTES).map_err(|e| format!("the file to revise cannot be read: {}", e))?;
     let base_sha = sha256(&base);
     let file = path.rsplit('/').next().unwrap_or(path).trim_end_matches(".md");
     let stem = match file.rsplit_once(".rev-") {
@@ -187,6 +198,11 @@ fn revise(store: &Store, policy: &PolicySnapshot, b: &Binding, path: &str, conte
             return Err(format!("`{}` is outside the architect's ratified write globs", staged));
         }
         let bytes = format!("---\nrevises: {}\nrevision: {}\nbase_sha256: {}\n{}", path, n, base_sha, &content[4..]);
+        if bytes.len() > validate::MAX_BYTES {
+            return Err(format!("the revision with its header is {} bytes, over the limit of {} (512 KiB)", bytes.len(), validate::MAX_BYTES));
+        }
+        // The staged name's own lock, so its temporary file is this writer's alone.
+        let _staged_lock = store.lock(&b.project, &staged, deadline).map_err(|e| format!("the per-path lock could not be taken: {}", e))?;
         let digest = sha256(bytes.as_bytes());
         let rec = Record {
             project: b.project.clone(),
@@ -199,7 +215,7 @@ fn revise(store: &Store, policy: &PolicySnapshot, b: &Binding, path: &str, conte
             amends: None,
             revises: Some(path.into()),
             base_sha256: Some(base_sha.clone()),
-            policy: policy.hash.clone(),
+            policy: policy.hash().into(),
             at: now(),
         };
         match rooted::create_exclusive(&b.project_root, &staged, bytes.as_bytes(), deadline, || store.append(&rec).map_err(|e| e.to_string()), between) {

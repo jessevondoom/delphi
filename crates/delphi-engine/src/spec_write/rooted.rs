@@ -73,15 +73,24 @@ pub fn read(root: &Path, rel: &str, max: usize) -> Result<Vec<u8>, WriteError> {
 /// Create `rel` under `root` with `bytes`, failing if it exists. `record` runs after the checks and before anything is
 /// created; if it fails, nothing is created.
 pub(crate) fn create_exclusive(root: &Path, rel: &str, bytes: &[u8], deadline: Option<Instant>, record: impl FnOnce() -> Result<(), String>, between: Between) -> Result<(), WriteError> {
+    let late = || deadline.is_some_and(|d| Instant::now() >= d);
+    if late() {
+        return Err(WriteError::Timeout); // before any directory is made
+    }
     let r = resolve_nofollow_opts(root, rel, Access::Write, &Default::default(), true).map_err(denied)?;
     if r.file.is_some() {
         return Err(WriteError::Exists);
     }
+    if late() {
+        return Err(WriteError::Timeout); // before the record
+    }
     record().map_err(WriteError::Record)?;
     let dirfd = r.dir.as_raw_fd();
-    static COUNTER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-    let tmp = format!(".{}.delphi-spec-tmp-{}-{}", r.name, std::process::id(), COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed));
-    let tmpc = CString::new(tmp).map_err(|_| WriteError::Io("nul in name".into()))?;
+    // One temporary name per published name: the caller holds that name's lock, so a file left under it by a writer that
+    // crashed is stale and is removed first.
+    let tmpc = CString::new(format!(".{}.delphi-spec-tmp", r.name)).map_err(|_| WriteError::Io("nul in name".into()))?;
+    // SAFETY: unlinkat of the temporary name in the held directory; it removes a name, never follows one.
+    unsafe { libc::unlinkat(dirfd, tmpc.as_ptr(), 0) };
     let namec = CString::new(r.name.as_bytes()).map_err(|_| WriteError::Io("nul in name".into()))?;
     // SAFETY: openat on a directory descriptor this function holds, with a NUL-terminated name.
     let fd = unsafe { libc::openat(dirfd, tmpc.as_ptr(), libc::O_WRONLY | libc::O_CREAT | libc::O_EXCL | libc::O_NOFOLLOW | libc::O_CLOEXEC, 0o644 as libc::c_uint) };
@@ -102,7 +111,7 @@ pub(crate) fn create_exclusive(root: &Path, rel: &str, bytes: &[u8], deadline: O
     if let Some(hook) = between {
         hook();
     }
-    if deadline.is_some_and(|d| Instant::now() >= d) {
+    if late() {
         remove_tmp();
         return Err(WriteError::Timeout);
     }

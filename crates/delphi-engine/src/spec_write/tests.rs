@@ -108,7 +108,21 @@ fn ac_a2_2_a_mission_path_must_be_the_bound_mission_and_kinds_keep_to_their_plac
     assert!(f.put("specs/x.md", &draft("t"), &Kind::Amendment { amends: "126".into() }).is_err(), "an amendment is staged, never applied");
     assert!(f.put("missions/m1/specs/amendments/x.md", &draft("t"), &Kind::NewSpec).is_err());
     assert!(f.put("specs/x.md", &draft("t"), &Kind::ResearchNote).is_err());
-    f.put("missions/m1/research/note.md", "---\nid: n\ntitle: note\n---\nfound\n", &Kind::ResearchNote).unwrap();
+    let note = "---\nid: n\ntitle: note\n---\nfound\n";
+    for (path, why) in [
+        ("missions/m1/specs/research/n.md", "research note is written under `missions/m1/research/`"),
+        ("missions/m1/specs/amendments/research/n.md", "research note is written under `missions/m1/research/`"),
+        ("missions/m1/research/specs/n.md", "outside the spec paths"),
+        ("missions/m1/events/research/n.md", "never writable by an agent: event log"),
+        ("missions/m1/findings/research/n.md", "never writable by an agent: findings"),
+    ] {
+        let e = f.put(path, note, &Kind::ResearchNote).unwrap_err();
+        assert!(e.contains(why), "{}: {}", path, e);
+        assert!(!f.file(path).exists() && !f.file(path).parent().unwrap().exists(), "{}: no file and no folder", path);
+    }
+    assert!(f.put("missions/m1/events/x.md", &draft("t"), &Kind::NewSpec).unwrap_err().contains("never writable"), "whatever the kind");
+    assert!(f.store.records().is_empty());
+    f.put("missions/m1/research/note.md", note, &Kind::ResearchNote).unwrap();
     f.put("missions/m1/specs/200-y.md", &draft("t"), &Kind::NewSpec).unwrap();
 }
 
@@ -121,6 +135,10 @@ fn ac_a2_4_a_status_that_is_not_exactly_draft_is_refused() {
         let e = f.put("specs/999-x.md", &with_status(line), &Kind::NewSpec);
         assert!(e.is_err(), "{:?} must be refused", line);
     }
+    for (line, kind) in [("Status: approved\n", Kind::ResearchNote), ("STATUS: 'approved'\nstatus: draft\n", Kind::NewSpec), ("Status: draft\n", Kind::NewSpec)] {
+        let path = if kind == Kind::NewSpec { "specs/999-x.md" } else { "missions/m1/research/n.md" };
+        assert!(f.put(path, &with_status(line), &kind).unwrap_err().contains("spelled exactly `status`"), "{:?}", line);
+    }
     for line in ["status: draft\n", "status: \"draft\"\n", "status: 'draft'\n", "status:   draft   \n"] {
         let path = format!("specs/ok-{}.md", f.store.records().len());
         f.put(&path, &with_status(line), &Kind::NewSpec).unwrap_or_else(|e| panic!("{:?}: {}", line, e));
@@ -130,33 +148,42 @@ fn ac_a2_4_a_status_that_is_not_exactly_draft_is_refused() {
 #[test]
 fn ac_a2_4_frontmatter_tricks_are_refused() {
     let f = fx();
+    let (twice, token, first, key, line) = ("twice", "anchor, an alias or a tag", "first byte", "`approved_by` key", "reads as an approval");
     let cases = [
-        ("duplicate key", "---\nid: a\nstatus: draft\nid: b\n---\nx\n".to_string()),
-        ("case-variant key", "---\nid: a\nstatus: draft\nID: b\n---\nx\n".to_string()),
-        ("white-space variant key", "---\ntitle: a\nstatus: draft\n\"ti tle\": b\n---\nx\n".to_string()),
-        ("anchor", "---\nid: &a x\nstatus: draft\n---\nx\n".to_string()),
-        ("alias", "---\nid: &a x\nother: *a\nstatus: draft\n---\nx\n".to_string()),
-        ("alias alone", "---\nother: *a\nstatus: draft\n---\nx\n".to_string()),
-        ("tag", "---\nid: !!str x\nstatus: draft\n---\nx\n".to_string()),
-        ("anchor in a list", "---\ntags: [a, &b c]\nstatus: draft\n---\nx\n".to_string()),
-        ("second block", "---\nid: a\nstatus: draft\n---\n---\nstatus: approved_later\n---\nx\n".to_string()),
-        ("byte-order mark", format!("\u{feff}{}", draft("t"))),
-        ("hidden line ending", "---\nid: a\rstatus: approved\nstatus: draft\n---\nx\n".to_string()),
-        ("line separator", "---\nid: a\u{2028}approved: yes\nstatus: draft\n---\nx\n".to_string()),
-        ("CRLF", "---\r\nid: a\r\nstatus: draft\r\n---\r\nx\r\n".to_string()),
-        ("not at the first byte", format!("\n{}", draft("t"))),
-        ("no frontmatter", "# Spec\n".to_string()),
-        ("approved_by key", "---\nid: a\nstatus: draft\napproved_by: operator\n---\nx\n".to_string()),
-        ("empty approved_by key", "---\nid: a\nstatus: draft\napproved_by:\n---\nx\n".to_string()),
-        ("nested approved_by", "---\nid: a\nstatus: draft\nmeta:\n  Approved_By: x\n---\nx\n".to_string()),
-        ("approved_by line", draft("approved_by: operator (2026-12-17)")),
-        ("Status approved line", draft("> **Status: approved** by the operator")),
-        ("Status ratified line", draft("  **Status:** Ratified")),
-        ("quoted approved_by", draft("> approved_by: operator")),
-        ("tool's revision key", "---\nid: a\nstatus: draft\nrevises: specs/1.md\n---\nx\n".to_string()),
+        ("duplicate key", "---\nid: a\nstatus: draft\nid: b\n---\nx\n".to_string(), "duplicate entry"),
+        ("case-variant key", "---\nid: a\nstatus: draft\nID: b\n---\nx\n".to_string(), twice),
+        ("white-space variant key", "---\ntitle: a\nstatus: draft\n\"ti tle\": b\n---\nx\n".to_string(), twice),
+        ("anchor", "---\nid: &a x\nstatus: draft\n---\nx\n".to_string(), token),
+        ("alias", "---\nid: &a x\nother: *a\nstatus: draft\n---\nx\n".to_string(), token),
+        ("alias alone", "---\nother: *a\nstatus: draft\n---\nx\n".to_string(), token),
+        ("tag", "---\nid: !!str x\nstatus: draft\n---\nx\n".to_string(), token),
+        ("anchor in a list", "---\ntags: [a, &b c]\nstatus: draft\n---\nx\n".to_string(), token),
+        ("second block", "---\nid: a\nstatus: draft\n---\n---\ntitle: second\n---\nx\n".to_string(), "second frontmatter block"),
+        ("byte-order mark", format!("\u{feff}{}", draft("t")), "byte-order mark"),
+        ("hidden line ending", "---\nid: a\rtitle: b\nstatus: draft\n---\nx\n".to_string(), "line ending"),
+        ("line separator", "---\nid: a\u{2028}title: b\nstatus: draft\n---\nx\n".to_string(), "line ending"),
+        ("CRLF", "---\r\nid: a\r\nstatus: draft\r\n---\r\nx\r\n".to_string(), first),
+        ("not at the first byte", format!("\n{}", draft("t")), first),
+        ("no frontmatter", "# Spec\n".to_string(), first),
+        ("approved_by key", "---\nid: a\nstatus: draft\napproved_by: operator\n---\nx\n".to_string(), key),
+        ("empty approved_by key", "---\nid: a\nstatus: draft\napproved_by:\n---\nx\n".to_string(), key),
+        ("nested approved_by", "---\nid: a\nstatus: draft\nmeta:\n  Approved_By: x\n---\nx\n".to_string(), key),
+        ("approved-by key", "---\nid: a\nstatus: draft\napproved-by: x\n---\nx\n".to_string(), key),
+        ("approved_by line", draft("approved_by: operator (2026-12-17)"), line),
+        ("Status approved line", draft("> **Status: approved** by the operator"), line),
+        ("Status ratified line", draft("  **Status:** Ratified"), line),
+        ("quoted approved_by", draft("> approved_by: operator"), line),
+        ("approved-by line", draft("approved-by: operator"), line),
+        ("list item", draft("- **Approved-By:** operator"), line),
+        ("numbered item", draft("1. _approved by_: operator"), line),
+        ("heading", draft("## Status: Approved"), line),
+        ("table row", draft("| status | approved |"), line),
+        ("code span", draft("`status`: `ratified`"), line),
+        ("tool's revision key", "---\nid: a\nstatus: draft\nrevises: specs/1.md\n---\nx\n".to_string(), "only the tool writes"),
     ];
-    for (why, content) in cases {
-        assert!(f.put("specs/999-x.md", &content, &Kind::NewSpec).is_err(), "{} must be refused", why);
+    for (why, content, text) in cases {
+        let e = f.put("specs/999-x.md", &content, &Kind::NewSpec).unwrap_err();
+        assert!(e.contains(text), "{}: {}", why, e);
     }
     assert!(!f.file("specs/999-x.md").exists());
     // Characters that only look like YAML tokens inside text or quotes are fine.
@@ -203,13 +230,28 @@ fn ac_a2_5_a_link_planted_between_the_check_and_the_write_cannot_redirect_it() {
 #[test]
 fn ac_a2_5_a_timeout_leaves_no_partial_file() {
     let f = fx();
+    // Passed before the call: no record, no folder, no file.
     let past = Instant::now() - Duration::from_millis(1);
-    let e = propose(&f.store, &f.policy, &f.b, "specs/999-x.md", &draft("t"), &Kind::NewSpec, Some(past)).unwrap_err();
+    let e = propose(&f.store, &f.policy, &f.b, "specs/new/999-x.md", &draft("t"), &Kind::NewSpec, Some(past)).unwrap_err();
+    assert!(e.contains("timed out"), "{}", e);
+    assert!(!f.file("specs/new").exists() && f.store.records().is_empty());
+    // Passed after the record: no file and no temporary file; the record names a file that does not exist, which is harmless.
+    let wait = || std::thread::sleep(Duration::from_millis(150));
+    let soon = Some(Instant::now() + Duration::from_millis(100));
+    let e = propose_with(&f.store, &f.policy, &f.b, "specs/999-x.md", &draft("t"), &Kind::NewSpec, soon, Some(&wait)).unwrap_err();
     assert!(e.contains("timed out"), "{}", e);
     assert!(!f.file("specs/999-x.md").exists());
     assert!(f.leftovers("specs").is_empty());
-    // The record written first names a file that does not exist, which is harmless.
-    assert_eq!(f.store.trust("p", "specs/999-x.md", draft("t").as_bytes()), Trust::Recorded(Box::new(f.store.latest("p", "specs/999-x.md").unwrap())));
+    assert!(f.store.latest("p", "specs/999-x.md").is_some());
+}
+
+#[test]
+fn ac_a2_5_a_temporary_file_left_by_a_crash_is_removed_by_the_next_writer() {
+    let f = fx();
+    fs::write(f.file("specs/.999-x.md.delphi-spec-tmp"), "half").unwrap();
+    f.put("specs/999-x.md", &draft("t"), &Kind::NewSpec).unwrap();
+    assert!(f.leftovers("specs").is_empty());
+    assert_eq!(fs::read_to_string(f.file("specs/999-x.md")).unwrap(), draft("t"));
 }
 
 #[test]
@@ -240,6 +282,22 @@ fn ac_a2_5_a_revision_is_only_of_a_file_this_capability_created() {
     f.put("specs/999-x.md", &draft("t"), &Kind::NewSpec).unwrap();
     f.b.capability = "cap-2".into();
     assert!(f.put("specs/999-x.md", &draft("u"), &Kind::Revision).is_err(), "another capability's file");
+    // A create that lost a race recorded bytes it never published: that record gives no right to revise the winner's file.
+    let target = f.file("specs/101-z.md");
+    let race = || fs::write(&target, "the other writer").unwrap();
+    assert!(propose_with(&f.store, &f.policy, &f.b, "specs/101-z.md", &draft("t"), &Kind::NewSpec, None, Some(&race)).is_err());
+    let e = f.put("specs/101-z.md", &draft("mine"), &Kind::Revision).unwrap_err();
+    assert!(e.contains("with the bytes it recorded"), "{}", e);
+    assert!(!f.file("missions/m1/specs/revisions/101-z.rev-1.md").exists());
+}
+
+#[test]
+fn ac_a2_5_a_revision_over_the_size_limit_with_its_header_is_refused() {
+    let f = fx();
+    f.put("specs/999-x.md", &draft("t"), &Kind::NewSpec).unwrap();
+    let full = draft(&"a".repeat(validate::MAX_BYTES - draft("").len() - 10));
+    assert!(full.len() <= validate::MAX_BYTES);
+    assert!(f.put("specs/999-x.md", &full, &Kind::Revision).unwrap_err().contains("with its header"));
 }
 
 // ── AC-A2-7: the policy snapshot ───────────────────────────────────────────────────────────────────────────────────────────
@@ -257,7 +315,7 @@ fn rewrite_ratified(ws: &WorkspacePaths, text: &str) {
 fn ac_a2_7_a_working_checkout_edit_changes_nothing_until_ratified_and_snapshot_again() {
     let f = fx();
     let shipped = include_str!("../../../../agents/architect/AGENT.md");
-    assert_eq!(f.policy.write_globs, vec!["specs/**", "missions/**/specs/**", "missions/**/research/**"]);
+    assert_eq!(f.policy.write_globs(), vec!["specs/**", "missions/**/specs/**", "missions/**/research/**"]);
     let narrowed = shipped.replace(", \"missions/**/research/**\"]", "]");
     assert_ne!(narrowed, shipped, "the fixture edit applies");
     let note = "---\nid: n\ntitle: note\n---\nfound\n";
@@ -272,7 +330,7 @@ fn ac_a2_7_a_working_checkout_edit_changes_nothing_until_ratified_and_snapshot_a
     rewrite_ratified(&f.ws, &narrowed);
     f.put("missions/m1/research/b.md", note, &Kind::ResearchNote).unwrap();
     let again = PolicySnapshot::take(&f.ws).unwrap();
-    assert_ne!(again.hash, f.policy.hash);
+    assert_ne!(again.hash(), f.policy.hash());
     let e = propose(&f.store, &again, &f.b, "missions/m1/research/c.md", note, &Kind::ResearchNote, None).unwrap_err();
     assert!(e.contains("ratified write globs"), "{}", e);
     // A ratified copy whose bytes do not match the lock gives no snapshot at all.
@@ -284,8 +342,8 @@ fn ac_a2_7_a_working_checkout_edit_changes_nothing_until_ratified_and_snapshot_a
 fn the_record_carries_the_policy_hash_and_a_worktree_glob_never_matches() {
     let f = fx();
     f.put("specs/999-x.md", &draft("t"), &Kind::NewSpec).unwrap();
-    assert_eq!(f.store.latest("p", "specs/999-x.md").unwrap().policy, f.policy.hash);
-    let p = PolicySnapshot { write_globs: vec!["@worktree/**".into()], hash: "h".into() };
+    assert_eq!(f.store.latest("p", "specs/999-x.md").unwrap().policy, f.policy.hash());
+    let p = PolicySnapshot::for_test(vec!["@worktree/**".into()], "h");
     assert!(!p.allows("specs/x.md"));
 }
 
@@ -320,22 +378,53 @@ fn ac_a2_11_a_file_with_no_record_or_a_mismatched_one_is_not_recorded_trust() {
 
 #[test]
 fn the_record_lives_where_no_agent_tool_reaches() {
-    // `local/` and names beginning `provenance` are never readable, so never writable, by an agent's file tools.
-    assert!(record::RECORD_FILE.starts_with("local/provenance") && record::LOCK_DIR.starts_with("local/provenance"));
+    use delphi_core::pathguard::{never_readable, never_writable};
+    for p in [record::RECORD_FILE.to_string(), record::LOCK_DIR.to_string(), format!("{}/0123abcd", record::LOCK_DIR)] {
+        assert!(never_readable(&p, "architect").is_some() && never_writable(&p).is_some(), "{}", p);
+    }
+}
+
+#[test]
+fn propose_spec_is_not_registered_while_the_read_side_of_rule_9_is_unbuilt() {
+    if PROPOSE_SPEC_READ_SIDE_BUILT {
+        return;
+    }
+    let crates = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
+    let mut stack = vec![crates.to_path_buf()];
+    while let Some(dir) = stack.pop() {
+        for e in fs::read_dir(&dir).unwrap().flatten() {
+            let p = e.path();
+            if p.is_dir() && !p.ends_with("spec_write") && !p.ends_with("target") {
+                stack.push(p);
+            } else if p.extension().is_some_and(|x| x == "rs") {
+                assert!(!fs::read_to_string(&p).unwrap().contains("\"propose_spec\""), "{} names propose_spec before rule 9's read side is built", p.display());
+            }
+        }
+    }
 }
 
 #[test]
 fn the_per_path_lock_serializes_writers_of_one_path() {
     let f = fx();
-    let held = f.store.lock("p", "specs/999-x.md").unwrap();
+    let held = f.store.lock("p", "specs/999-x.md", None).unwrap();
     let store = f.store.clone();
     let (tx, rx) = std::sync::mpsc::channel();
     let t = std::thread::spawn(move || {
-        let _l = store.lock("p", "specs/999-x.md").unwrap();
+        let _l = store.lock("p", "specs/999-x.md", None).unwrap();
         tx.send(()).unwrap();
     });
     assert!(rx.recv_timeout(Duration::from_millis(200)).is_err(), "the second taker waits");
     drop(held);
     rx.recv_timeout(Duration::from_secs(5)).unwrap();
     t.join().unwrap();
+}
+
+#[test]
+fn a_lock_held_past_the_deadline_times_out_and_nothing_is_written() {
+    let f = fx();
+    let _held = f.store.lock("p", "specs/999-x.md", None).unwrap();
+    let soon = Some(Instant::now() + Duration::from_millis(50));
+    let e = propose(&f.store, &f.policy, &f.b, "specs/999-x.md", &draft("t"), &Kind::NewSpec, soon).unwrap_err();
+    assert!(e.contains("deadline"), "{}", e);
+    assert!(!f.file("specs/999-x.md").exists() && f.store.records().is_empty());
 }

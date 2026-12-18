@@ -12,9 +12,9 @@ pub const ROLE: &str = "architect";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PolicySnapshot {
-    pub write_globs: Vec<String>,
+    write_globs: Vec<String>,
     /// blake3 of the ratified manifest's bytes the globs were read from.
-    pub hash: String,
+    hash: String,
 }
 
 impl PolicySnapshot {
@@ -27,6 +27,19 @@ impl PolicySnapshot {
             return Err(LoadError::Invalid(format!("the ratified manifest for `{}` declares id `{}`", ROLE, m.id)));
         }
         Ok(PolicySnapshot { write_globs: m.write, hash: blake3::hash(text.as_bytes()).to_hex().to_string() })
+    }
+
+    #[cfg(test)]
+    pub(crate) fn for_test(write_globs: Vec<String>, hash: &str) -> PolicySnapshot {
+        PolicySnapshot { write_globs, hash: hash.into() }
+    }
+
+    pub fn write_globs(&self) -> &[String] {
+        &self.write_globs
+    }
+
+    pub fn hash(&self) -> &str {
+        &self.hash
     }
 
     /// Whether `path` is one the snapshot lets the tool write. A `@worktree` or other zone glob never matches a project path.
