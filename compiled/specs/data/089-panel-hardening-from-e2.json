@@ -168,7 +168,7 @@
   "schema_version": 1,
   "source": {
     "path": "specs/089-panel-hardening-from-e2.md",
-    "sha256": "d2144b337e45df754b794c56617999e0d0e5675ee828599ae65413563a271d19"
+    "sha256": "2f6129ee3db9bd3b39cc49e8699c13b5d527b3b39bd000158be311453b7bdb71"
   },
   "source_status_at_hash": {
     "line": {
@@ -181,7 +181,7 @@
       },
       "text": "status: approved   # by the operator's instruction of 2026-11-06 (\"begin work on the remaining slices\"); OD-1, OD-2, OD-3 and OD-5 take the recommendations; P4b and the E3 run wait for the operator's explicit go (§10)"
     },
-    "sha256": "d2144b337e45df754b794c56617999e0d0e5675ee828599ae65413563a271d19",
+    "sha256": "2f6129ee3db9bd3b39cc49e8699c13b5d527b3b39bd000158be311453b7bdb71",
     "word": "approved"
   },
   "spec": {
