@@ -332,6 +332,10 @@ fn release_files() -> Vec<(String, &'static [u8])> {
 }
 
 fn main() {
+    // `specs/149` §10.12 item 4: the spend reader's VFS and its guarded `open` are installed here, before any thread or runtime exists,
+    // and nowhere else (SQLite reads the replaced `open` pointer unsynchronised on every open). Failing leaves the reader off.
+    // SAFETY: first statement of `main`; no other thread exists yet.
+    unsafe { delphi_engine::spend::install_reader() };
     // `specs/109` §12.1 item 2: the release files compiled into this binary, so a host search can say whether a release file is the
     // text this binary shipped. Hashed only when a search first asks; it changes a label, never a tier.
     delphi_engine::host_labels::set_release_files(release_files);
@@ -376,6 +380,8 @@ fn main() {
         Some("__mcp-bridge") if ci == Some(0) => delphi_engine::bridge::run_relay(&args),
         // The Antigravity CLI's `PreToolUse` gate hook: asks the span's server whether a tool call may run.
         Some("__agy-hook") if ci == Some(0) => delphi_engine::bridge::run_agy_hook(),
+        // The Claude CLI's connector-gate hook (`PreToolUse`, and `ping` from `SessionStart`).
+        Some("__claude-hook") if ci == Some(0) => delphi_engine::bridge::run_claude_hook(&args),
         Some("lint") => cmd_lint(&args),
         Some("specs") => spec_compile::cli(&args),
         Some("forge") => forge_cmd::cli(&args),
@@ -526,7 +532,7 @@ fn main() {
 fn start_error_log(cmd: Option<&str>, args: &[String]) {
     // A host's session hook (spec 105) writes no log: it reads, prints and writes only its own marker and counter files.
     let session_hook = cmd == Some("mcp") && args.iter().any(|a| a == "--hook" || a == "--statusline");
-    if session_hook || matches!(cmd, Some("__core" | "__mcp-bridge" | "__agy-hook" | "lint" | "specs" | "check" | "docs" | "completions" | "version" | "release" | "help"))|| (cmd.is_none() && args.iter().any(|a| a == "--version")) {
+    if session_hook || matches!(cmd, Some("__core" | "__mcp-bridge" | "__agy-hook" | "__claude-hook" | "lint" | "specs" | "check" | "docs" | "completions" | "version" | "release" | "help"))|| (cmd.is_none() && args.iter().any(|a| a == "--version")) {
         delphi_core::elog::install_panic_hook("cli");
         return;
     }
