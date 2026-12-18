@@ -168,6 +168,15 @@ file = "crates/delphi-sandbox/src/lib.rs"
 count = 3
 class = "sandbox"
 
+# The build script (spec 074 §14 (b)): at compile time, in the source checkout being built, `git -C <repo root> rev-parse
+# --show-toplevel`, `rev-parse --git-path index` and `ls-files -z -- <shipped tree>`, to check that `release-payload.list` names
+# exactly the tracked files of each shipped plugin tree. Read-only, every argument a constant or a path from the build's own
+# manifest dir; `GIT_DIR` and `GIT_WORK_TREE` removed. No git, or another top level, skips the check (the list alone decides).
+[[site]]
+file = "crates/delphi/build.rs"
+count = 1
+class = "git"
+
 [[site]]
 file = "crates/delphi/src/app_cmd.rs"
 count = 1

@@ -117,16 +117,20 @@ pub(crate) mod build_payload;
 
 #[cfg(test)]
 mod payload_list_tests {
-    use super::build_payload::{parse, table, LIST, TREES};
+    use super::build_payload::{membership, parse, pin, table, LIST, TREES};
     use std::path::Path;
 
     fn repo() -> &'static Path {
         Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."))
     }
 
-    /// Review of #1290, P2 9: the list names exactly the tracked files of each shipped tree, so the table is what the release
-    /// ships and nothing else (an untracked `.DS_Store` or backup cannot enter it). Skipped outside a git work tree (a source
-    /// tarball), where the build still hashes only the list.
+    fn table_at(root: &Path, list: &str) -> Result<String, String> {
+        table(&pin(root).unwrap(), root, &parse(list)?, &mut |_| {})
+    }
+
+    /// Review of #1290, P2 9 and round 2 P2 2: the list names exactly the tracked files of each shipped tree, so the table is what
+    /// the release ships and nothing else (an untracked `.DS_Store` or backup cannot enter it); the build script enforces the same
+    /// inside a git checkout. Skipped outside a git work tree (a source tarball), where the build still hashes only the list.
     #[test]
     fn the_payload_list_is_exactly_the_tracked_files_of_each_shipped_tree() {
         let list = parse(&std::fs::read_to_string(repo().join(LIST)).unwrap()).unwrap();
@@ -136,21 +140,17 @@ mod payload_list_tests {
                 eprintln!("not a git work tree; skipped");
                 return;
             };
-            let prefix = format!("{dir}/");
-            let mut tracked: Vec<String> = out.stdout.split(|b| *b == 0).filter(|s| !s.is_empty()).map(|s| String::from_utf8(s.to_vec()).unwrap().strip_prefix(&prefix).unwrap().to_string()).collect();
-            tracked.sort();
-            let mut listed: Vec<String> = list.iter().filter(|(t, _)| t == tree).map(|(_, p)| p.clone()).collect();
-            listed.sort();
-            assert_eq!(listed, tracked, "{LIST} must name exactly the tracked files of {dir}");
+            let tracked: Vec<String> = out.stdout.split(|b| *b == 0).filter(|s| !s.is_empty()).map(|s| String::from_utf8(s.to_vec()).unwrap()).collect();
+            membership(&list, tree, &tracked).unwrap();
         }
-        // and the compiled table is exactly the list
+        // and the compiled table is exactly the list, hashed as the build hashes it
         let compiled = super::release_payload("claude-code").unwrap();
         let mut names: Vec<&str> = compiled.iter().map(|(p, _)| *p).collect();
         names.sort_unstable();
         let mut want: Vec<&str> = list.iter().map(|(_, p)| p.as_str()).collect();
         want.sort_unstable();
         assert_eq!(names, want);
-        let generated = table(repo(), &list, &mut |_| {}).unwrap();
+        let generated = table(&pin(repo()).unwrap(), repo(), &list, &mut |_| {}).unwrap();
         for (p, sha) in compiled {
             assert!(generated.contains(&format!("({p:?}, {sha:?})")), "{p}");
         }
@@ -169,8 +169,25 @@ mod payload_list_tests {
     #[test]
     fn a_file_on_disk_that_the_list_does_not_name_never_enters_the_table() {
         let t = tree_with(&[("a.md", b"a"), (".DS_Store", b"junk"), ("agents/x.md~", b"backup")]);
-        let out = table(t.path(), &parse("claude-code a.md\n").unwrap(), &mut |_| {}).unwrap();
+        let out = table_at(t.path(), "claude-code a.md\n").unwrap();
         assert!(out.contains("\"a.md\"") && !out.contains("DS_Store") && !out.contains("x.md~"), "{out}");
+    }
+
+    /// Round 2 P2 2: membership is exact both ways, and a configured tree with no listed file is refused (an empty table would
+    /// make every host file unverifiable).
+    #[test]
+    fn membership_is_exact_and_an_empty_tree_is_refused() {
+        let dir = TREES[0].1;
+        let list = parse("claude-code a.md\nclaude-code sub/b.md\n").unwrap();
+        let tracked = |names: &[&str]| names.iter().map(|n| format!("{dir}/{n}")).collect::<Vec<_>>();
+        assert!(membership(&list, "claude-code", &tracked(&["a.md", "sub/b.md"])).is_ok());
+        let e = membership(&list, "claude-code", &tracked(&["a.md", "sub/b.md", "c.md"])).unwrap_err();
+        assert!(e.contains("c.md"), "tracked but unlisted is named: {e}");
+        let e = membership(&list, "claude-code", &tracked(&["a.md"])).unwrap_err();
+        assert!(e.contains("sub/b.md"), "listed but untracked is named: {e}");
+        assert!(membership(&list, "claude-code", &["elsewhere/a.md".to_string()]).is_err());
+        let t = tree_with(&[("a.md", b"a")]);
+        assert!(table_at(t.path(), "# nothing\n").unwrap_err().contains("names no file"));
     }
 
     #[test]
@@ -181,15 +198,35 @@ mod payload_list_tests {
         assert_eq!(parse("# c\n\nclaude-code a.md\n").unwrap(), vec![("claude-code".to_string(), "a.md".to_string())]);
         let t = tree_with(&[("a.md", b"a")]);
         let dir = t.path().join(TREES[0].1);
-        assert!(table(t.path(), &parse("claude-code missing.md").unwrap(), &mut |_| {}).is_err(), "a missing file");
+        assert!(table_at(t.path(), "claude-code missing.md").is_err(), "a missing file");
         std::os::unix::fs::symlink(dir.join("a.md"), dir.join("link.md")).unwrap();
-        assert!(table(t.path(), &parse("claude-code link.md").unwrap(), &mut |_| {}).is_err(), "a link");
+        assert!(table_at(t.path(), "claude-code link.md").is_err(), "a link");
         std::fs::create_dir(dir.join("sub")).unwrap();
-        assert!(table(t.path(), &parse("claude-code sub").unwrap(), &mut |_| {}).is_err(), "a folder");
+        assert!(table_at(t.path(), "claude-code sub").is_err(), "a folder");
         std::fs::write(dir.join("sub/b.md"), b"b").unwrap();
         std::os::unix::fs::symlink(dir.join("sub"), dir.join("lsub")).unwrap();
-        assert!(table(t.path(), &parse("claude-code lsub/b.md").unwrap(), &mut |_| {}).is_err(), "a link on the way");
-        assert!(table(t.path(), &parse("claude-code sub/b.md").unwrap(), &mut |_| {}).is_ok());
+        assert!(table_at(t.path(), "claude-code lsub/b.md").is_err(), "a link on the way");
+        let fifo = std::ffi::CString::new(dir.join("pipe").as_os_str().as_encoded_bytes()).unwrap();
+        // SAFETY: a valid NUL-terminated path.
+        assert_eq!(unsafe { libc::mkfifo(fifo.as_ptr(), 0o600) }, 0);
+        assert!(table_at(t.path(), "claude-code pipe").is_err(), "a FIFO is refused without blocking");
+        assert!(table_at(t.path(), "claude-code sub/b.md").is_ok());
+    }
+
+    /// Round 2 P2 1: everything is read below the pinned root, so a root path relinked after the pin reads nothing of the new target.
+    #[test]
+    fn the_table_is_read_from_the_pinned_root() {
+        let t = tree_with(&[("a.md", b"a")]);
+        let other = tree_with(&[("a.md", b"evil")]);
+        let link_dir = tempfile::tempdir().unwrap();
+        let link = link_dir.path().join("repo");
+        std::os::unix::fs::symlink(t.path(), &link).unwrap();
+        let pinned = pin(&link).unwrap();
+        std::fs::remove_file(&link).unwrap();
+        std::os::unix::fs::symlink(other.path(), &link).unwrap();
+        let out = table(&pinned, &link, &parse("claude-code a.md").unwrap(), &mut |_| {}).unwrap();
+        let sha_a = "ca978112ca1bbdcafac231b39a23dc4da786eff8147c4e72b9807785afee48bb";
+        assert!(out.contains(sha_a), "hashed the pinned tree's bytes: {out}");
     }
 }
 
@@ -757,14 +794,18 @@ pub fn cmd(args: &[String]) -> i32 {
             return 2;
         }
     };
+    let mut ack = None;
     let result = if remove {
         connect_run::remove(t, &proof, &exe, home, &delphi_home)
     } else if update {
-        connect_run::update_from(t, &proof, &exe, home, &delphi_home, release, &link, &source)
+        // Spec 074-A1 (b): the list of saved changes is cleared only after the result naming every copy has been printed.
+        let (r, a) = connect_run::update_from_acked(t, &proof, &exe, home, &delphi_home, release, &link, &source);
+        ack = a;
+        r
     } else {
         connect_run::connect_from(t, &proof, &exe, home, &delphi_home, release, &link, &source)
     };
-    match result {
+    let code = match result {
         Ok(m) => {
             println!("{m}");
             print_hook_line();
@@ -788,7 +829,13 @@ pub fn cmd(args: &[String]) -> i32 {
                 1
             }
         }
+    };
+    if let Some(a) = ack {
+        if let Err(e) = a.clear() {
+            eprintln!("delphi connect: {e}");
+        }
     }
+    code
 }
 
 #[cfg(test)]

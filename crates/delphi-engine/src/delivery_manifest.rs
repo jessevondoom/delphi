@@ -502,6 +502,26 @@ pub fn read(path: &Path) -> std::io::Result<Manifest> {
     read_in(&dir, path.file_name().ok_or_else(|| bad("the manifest path has no file name"))?)
 }
 
+/// Reads the regular file `rel` below the folder `base` (a trusted anchor, such as the home folder), confined: every component of
+/// `rel` opened with no-follow from its pinned parent, the file opened no-follow and non-blocking, its type checked on that very
+/// descriptor (a FIFO, device, folder or link is refused, never read), and at most `max` bytes read (more is refused).
+pub fn read_below(base: &Path, rel: &Path, max: u64) -> std::io::Result<Vec<u8>> {
+    let base = std::fs::canonicalize(base)?;
+    let p = checked_rel(rel.to_str().ok_or_else(|| bad("a path that is not UTF-8"))?)?;
+    let leaf = p.file_name().ok_or_else(|| bad("a path with no file name"))?;
+    let dir = walk(&open_dir(&base)?, p.parent().unwrap_or(Path::new("")), false, false)?;
+    let fd = openat(dir.as_raw_fd(), leaf, libc::O_RDONLY | libc::O_NOFOLLOW | libc::O_NONBLOCK, 0)?;
+    if !meta(&fd)?.is_file() {
+        return Err(bad("not a regular file"));
+    }
+    let mut buf = Vec::new();
+    std::fs::File::from(fd).take(max.saturating_add(1)).read_to_end(&mut buf)?;
+    if buf.len() as u64 > max {
+        return Err(bad("over its size limit"));
+    }
+    Ok(buf)
+}
+
 /// The removal authority for `host` and `root`: the published manifest, when it reads strictly (every folder below the data
 /// directory walked no-follow) and still names this very root (same real path, same device and inode). Nothing else (journal,
 /// retry, observation) confers or moves it.

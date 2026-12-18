@@ -50,7 +50,7 @@ fn an_edit_the_host_replaces_with_the_exact_release_bytes_is_reported_with_its_c
     std::fs::write(f.real.join("a"), b"my edit").unwrap();
     let (na, nb) = (sha(b"new a"), sha(b"new b"));
     let expected = [("a", na.as_str()), ("d/b", nb.as_str())];
-    let prep = f.prepare(&expected, L).unwrap();
+    let mut prep = f.prepare(&expected, L).unwrap();
     assert!(prep.has_baseline());
     assert_eq!(prep.conflicts.len(), 1);
     // the copy is durable before the host command runs, owner-only, and listed beside the manifest
@@ -58,7 +58,8 @@ fn an_edit_the_host_replaces_with_the_exact_release_bytes_is_reported_with_its_c
     assert_eq!(std::fs::read(&copy).unwrap(), b"my edit");
     assert_eq!(std::fs::metadata(&copy).unwrap().permissions().mode() & 0o777, 0o600);
     assert!(f.list_path().exists());
-    prep.revalidate(L).unwrap();
+    prep.refresh(&expected, L).unwrap();
+    assert_eq!(prep.conflicts.len(), 1, "a refresh with nothing changed saves nothing twice");
     // the host writes the release's exact bytes over the edit
     std::fs::write(f.real.join("a"), b"new a").unwrap();
     let r = finish(prep, &expected, src(), L);
@@ -73,7 +74,9 @@ fn an_edit_the_host_replaces_with_the_exact_release_bytes_is_reported_with_its_c
     let m = r.manifest.as_ref().expect("a new verified manifest");
     assert!(m.files.iter().any(|p| p.path == "a" && p.sha256 == na && p.source.is_none()));
     assert_eq!(&dm::authority(f.data.path(), "h", &f.real).unwrap(), m);
-    assert!(!f.list_path().exists(), "the list is cleared once the manifest is published");
+    assert!(f.list_path().exists(), "the list stays until the caller has shown the report");
+    r.ack().expect("settled, with a list").clear().unwrap();
+    assert!(!f.list_path().exists(), "the list is cleared once the report was shown");
     assert!(copy.exists(), "the copies stay");
 }
 
@@ -103,7 +106,9 @@ fn every_fate_of_an_edit_is_reported_and_only_release_or_old_verified_bytes_ente
     let listed: Vec<_> = m.files.iter().map(|p| p.path.as_str()).collect();
     assert_eq!(listed, ["e"], "only the release's bytes (and old verified bytes) are delivery inputs");
     assert_eq!(r.unlisted, ["a", "d/b", "mine"]);
-    assert!(r.lines().iter().any(|l| l.starts_with("kept: mine") && l.contains("rm -- '")));
+    // Review round 2, P2 9: kept files are listed only; no command is printed
+    assert!(r.lines().iter().any(|l| l.starts_with("kept: mine")));
+    assert!(r.lines().iter().all(|l| !l.contains("rm ")), "{:?}", r.lines());
 }
 
 #[test]
@@ -267,21 +272,28 @@ fn a_rerun_after_an_interruption_before_publication_reports_the_saved_edit_with_
     assert_eq!(r.outcome, Outcome::Published);
     assert_eq!((r.conflicts[0].0.path.as_str(), r.conflicts[0].1), ("a", After::ReplacedWithRelease));
     assert_eq!(std::fs::read(&r.conflicts[0].0.copy).unwrap(), b"my edit");
+    r.ack().unwrap().clear().unwrap();
     assert!(!f.list_path().exists());
 }
 
-/// Review of #1290, P2 1: a file that vanishes, or a change after the snapshot, refuses: nothing is skipped silently, and the host
-/// command does not run on a tree that differs from the one saved.
+/// Review round 2, P2 4: an edit made after the first snapshot (during an earlier host step) is copied durably by the refresh
+/// right before the next step, and reported; a folder replaced, or a record changed, stops the update there.
 #[test]
-fn a_change_after_the_snapshot_stops_the_update_before_the_host_command() {
+fn a_change_after_the_snapshot_is_saved_by_the_refresh_and_a_replaced_folder_stops() {
     let f = baseline();
-    let prep = f.prepare(&[], L).unwrap();
+    let mut prep = f.prepare(&[], L).unwrap();
+    assert!(prep.conflicts.is_empty());
     std::fs::write(f.real.join("c"), b"late edit").unwrap();
-    let stop = prep.revalidate(L).unwrap_err();
-    assert!(matches!(stop, Stop::Changed(_)) && stop.message("h").contains("nothing was run"), "{stop:?}");
+    prep.refresh(&[], L).unwrap();
+    assert_eq!(prep.conflicts.len(), 1);
+    assert_eq!(std::fs::read(&prep.conflicts[0].copy).unwrap(), b"late edit", "saved before the next step runs");
+    assert!(read_list(&dm::manifest_folder(f.data.path(), "h", &f.real).unwrap()).unwrap().iter().any(|s| s.path == "c"), "and listed durably");
+    std::fs::remove_file(f.real.join("c")).unwrap();
+    let r = finish(prep, &[], src(), L);
+    assert_eq!((r.conflicts[0].0.path.as_str(), r.conflicts[0].1), ("c", After::Gone));
     // the folder replaced by another one with the same files
     let f = baseline();
-    let prep = f.prepare(&[], L).unwrap();
+    let mut prep = f.prepare(&[], L).unwrap();
     let moved = f.real.with_file_name("moved");
     std::fs::rename(&f.real, &moved).unwrap();
     std::fs::create_dir(&f.real).unwrap();
@@ -290,7 +302,99 @@ fn a_change_after_the_snapshot_stops_the_update_before_the_host_command() {
     }
     std::fs::create_dir(f.real.join("d")).unwrap();
     std::fs::copy(moved.join("d/b"), f.real.join("d/b")).unwrap();
-    assert!(matches!(prep.revalidate(L), Err(Stop::Changed(_))));
+    let stop = prep.refresh(&[], L).unwrap_err();
+    assert!(matches!(stop, Stop::Changed(_)) && stop.message("h").contains("nothing was run"), "{stop:?}");
+    // the record changed under the update
+    let f = baseline();
+    let mut prep = f.prepare(&[], L).unwrap();
+    dm::deliver(f.data.path(), "h", &f.real, src_b(), &[item("a", b"old a")]).unwrap();
+    assert!(matches!(prep.refresh(&[], L), Err(Stop::Changed(_))));
+}
+
+/// Review round 2, P2 3: a host step that replaces the plugin folder with a real folder holding a file with an old-only digest
+/// (bytes only the old manifest vouched for) takes over no removal authority: nothing is published, and the old record stays.
+#[test]
+fn a_folder_replaced_by_the_host_is_never_published() {
+    let f = baseline();
+    let na = sha(b"new a");
+    let expected = [("a", na.as_str())];
+    let prep = f.prepare(&expected, L).unwrap();
+    let path = dm::manifest_path(f.data.path(), "h", &f.real);
+    let before = std::fs::read(&path).unwrap();
+    std::fs::rename(&f.real, f.real.with_file_name("gone")).unwrap();
+    std::fs::create_dir(&f.real).unwrap();
+    std::fs::write(f.real.join("a"), b"new a").unwrap();
+    std::fs::write(f.real.join("c"), b"old c").unwrap();
+    let r = finish(prep, &expected, src(), L);
+    assert_eq!(r.outcome, Outcome::NotPublished, "{:?}", r.note);
+    assert!(r.manifest.is_none() && !r.settled() && r.ack().is_none());
+    assert!(r.note.as_deref().unwrap().contains("replaced"));
+    assert_eq!(std::fs::read(&path).unwrap(), before, "the previous record stays as it was");
+    let old = dm::authority(f.data.path(), "h", &f.real);
+    assert!(old.is_none_or(|m| dm::removable(&m, &f.real).is_empty()), "the old record grants nothing over the new folder");
+}
+
+/// Review round 2, P2 6: a list above the reader's limit is never written; the previous list stays.
+#[test]
+fn a_list_above_the_readers_limit_is_refused_and_the_previous_one_stays() {
+    let f = baseline();
+    let one = vec![Saved { path: "a".into(), sha256: sha(b"x"), run: "r".into() }];
+    write_list(f.data.path(), "h", &f.real, &one).unwrap();
+    let big: Vec<Saved> = (0..40_000).map(|i| Saved { path: format!("some/long/path/to/a/file/number/{i:08}"), sha256: sha(b"x"), run: "20991231T000000Z-1".into() }).collect();
+    assert!(list_json(&big, dm::MAX_BYTES).is_err());
+    assert!(write_list(f.data.path(), "h", &f.real, &big).is_err());
+    let folder = dm::manifest_folder(f.data.path(), "h", &f.real).unwrap();
+    assert_eq!(read_list(&folder).unwrap().len(), 1, "the previous list stays");
+}
+
+/// Review round 2, P2 7: on a rerun every saved copy is verified again under the pinned folder. A copy altered or made readable
+/// to others is saved again from the folder while the file still holds the change; otherwise the update stops with its path.
+#[test]
+fn a_saved_copy_that_no_longer_verifies_is_saved_again_or_stops() {
+    let f = baseline();
+    std::fs::write(f.real.join("a"), b"my edit").unwrap();
+    let first = f.prepare(&[], L).unwrap();
+    let copy = first.conflicts[0].copy.clone();
+    drop(first);
+    std::fs::set_permissions(&copy, std::fs::Permissions::from_mode(0o644)).unwrap();
+    let again = f.prepare(&[], L).unwrap();
+    assert_eq!(again.conflicts.len(), 1, "{:?}", again.conflicts);
+    let saved = &again.conflicts[0].copy;
+    assert_eq!(std::fs::read(saved).unwrap(), b"my edit");
+    assert_eq!(std::fs::metadata(saved).unwrap().permissions().mode() & 0o777, 0o600, "a private copy again");
+    drop(again);
+    // the copy altered, and the file no longer holds the change
+    let f = baseline();
+    std::fs::write(f.real.join("a"), b"my edit").unwrap();
+    let first = f.prepare(&[], L).unwrap();
+    let copy = first.conflicts[0].copy.clone();
+    drop(first);
+    std::fs::write(&copy, b"tampered").unwrap();
+    std::fs::write(f.real.join("a"), b"old a").unwrap();
+    let stop = f.prepare(&[], L).unwrap_err();
+    assert!(matches!(&stop, Stop::Unusable { path, .. } if *path == copy), "{stop:?}");
+}
+
+/// Review round 2, P2 8: an interruption after publication and before the report was shown: the list is still there, so the rerun
+/// reports the saved change again with a valid copy; only once that report is shown is the list cleared.
+#[test]
+fn an_interruption_after_publication_reports_the_saved_change_again() {
+    let f = baseline();
+    std::fs::write(f.real.join("a"), b"my edit").unwrap();
+    let na = sha(b"new a");
+    let expected = [("a", na.as_str())];
+    let prep = f.prepare(&expected, L).unwrap();
+    std::fs::write(f.real.join("a"), b"new a").unwrap();
+    let r = finish(prep, &expected, src(), L);
+    assert_eq!(r.outcome, Outcome::Published);
+    drop(r); // interrupted before the report was shown
+    let again = f.prepare(&expected, L).unwrap();
+    assert_eq!(again.conflicts.len(), 1);
+    assert_eq!(std::fs::read(&again.conflicts[0].copy).unwrap(), b"my edit");
+    let r = finish(again, &expected, src(), L);
+    assert_eq!((r.conflicts[0].0.path.as_str(), r.conflicts[0].1), ("a", After::ReplacedWithRelease));
+    r.ack().unwrap().clear().unwrap();
+    assert!(f.prepare(&expected, L).unwrap().conflicts.is_empty(), "reported once more, then settled");
 }
 
 #[cfg(target_os = "linux")]
@@ -333,7 +437,8 @@ fn with_no_verified_baseline_nothing_is_copied_and_no_manifest_is_made_from_the_
     let a = sha(b"whatever");
     let prep = prepare(data.path(), "h", &root, &[("a", a.as_str())], L).unwrap();
     assert!(!prep.has_baseline() && prep.conflicts.is_empty());
-    prep.revalidate(L).unwrap();
+    let mut prep = prep;
+    prep.refresh(&[("a", a.as_str())], L).unwrap();
     let r = finish(prep, &[("a", a.as_str())], src(), L);
     assert_eq!(r.outcome, Outcome::NoBaseline);
     assert!(r.settled() && r.manifest.is_none() && r.note.is_some());
@@ -355,14 +460,13 @@ fn a_manifest_of_a_replaced_folder_is_no_baseline() {
     assert!(r.note.as_deref().unwrap().contains("was replaced"));
 }
 
-/// Review of #1290, P2 8: the removal command is printed only where it is byte-exact; any other path is listed without one.
+/// Review round 2, P2 9: a kept file is listed, escaped, and never with a command.
 #[test]
-fn a_removal_command_is_given_only_for_a_path_it_names_exactly() {
-    let root = Path::new("/srv/plug");
-    assert_eq!(kept_line(root, "it's"), "kept: it's is not this release's file, so it is not in the delivery record; to remove it by hand: rm -- '/srv/plug/it'\\''s'");
-    for odd in ["new\nline", "tab\there", "caf\u{e9}", "bidi\u{202e}txt"] {
-        let l = kept_line(root, odd);
-        assert!(!l.contains("rm --") && !l.contains('\n') && !l.contains('\u{202e}'), "{l:?}");
+fn a_kept_file_is_listed_without_a_command() {
+    for odd in ["it's", "new\nline", "tab\there", "bidi\u{202e}txt"] {
+        let r = Report { host: "h".into(), data_dir: PathBuf::new(), real: PathBuf::new(), listed: false, conflicts: Vec::new(), skipped: Vec::new(), unlisted: vec![odd.into()], manifest: None, outcome: Outcome::Published, note: None };
+        let l = &r.lines()[0];
+        assert!(l.starts_with("kept: ") && !l.contains("rm ") && !l.contains('\n') && !l.contains('\u{202e}'), "{l:?}");
     }
 }
 
