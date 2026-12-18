@@ -324,17 +324,17 @@
       "level": 2,
       "line": 960,
       "number": "22",
-      "title": "Amendment 098-A3 (draft, 2026-12-18): a WebFetch asks when the source list does not parse, and source triage is a list"
+      "title": "Amendment 098-A3 (draft, 2026-12-18): a broken source list no longer stops a host's WebFetch, and source triage is a list"
     },
     {
       "level": 3,
-      "line": 966,
+      "line": 968,
       "number": "22.1",
-      "title": "Part F: a WebFetch asks when the source list does not parse"
+      "title": "Part F: a broken source list denies only hosts already rejected"
     },
     {
       "level": 3,
-      "line": 977,
+      "line": 980,
       "number": "22.2",
       "title": "Part T: hosts awaiting triage are a list, not cards"
     }
@@ -342,7 +342,7 @@
   "schema_version": 1,
   "source": {
     "path": "specs/098-where-agents-run-host-first-locus-and-the-inside-exceptions.md",
-    "sha256": "3af3bb491c0d85021fea5b53ba6911ef93278dc7d8cb2bad31b550de4aced7e6"
+    "sha256": "8e10b19f0878f90e9693ac5fed74b63c0f6da97913687024e8bdbb6f7771854c"
   },
   "source_status_at_hash": {
     "line": {
@@ -355,7 +355,7 @@
       },
       "text": "status: approved   # by the operator, 2026-11-10 (\"approve spec 098\"): the text as written. OD-1 to OD-6 and OD-8 to OD-11 of section 14 take their recommendations. OD-7 (inside fetch) was decided by the operator the same day (\"7a yes, 7b off\"): 7a is approved, 7b is off and not built. A review with a completed red-team Round 2 (section 17) was not run before approval. The text takes effect when this pull request merges."
     },
-    "sha256": "3af3bb491c0d85021fea5b53ba6911ef93278dc7d8cb2bad31b550de4aced7e6",
+    "sha256": "8e10b19f0878f90e9693ac5fed74b63c0f6da97913687024e8bdbb6f7771854c",
     "word": "approved"
   },
   "spec": {
@@ -370,10 +370,10 @@
   "summary": {
     "kind": "quote",
     "span": {
-      "end": 3014,
+      "end": 3078,
       "end_line": 26,
       "line": 26,
-      "start": 2633
+      "start": 2697
     },
     "text": "When an operator works in a host (Claude Code, Copilot CLI, Codex, `agy`) and calls Delphi, the work should happen **in the host**, with the host's full tools and skills, and Delphi should supply the persona, method, specs, knowledge, memory and the checks the host cannot do for itself. Delphi runs a role **inside** only where its audit trail or its model families are the point."
   }

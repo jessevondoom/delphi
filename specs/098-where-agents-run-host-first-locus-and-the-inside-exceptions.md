@@ -15,7 +15,7 @@ tags: [spec, hosts, locus, council, panel, red-team, routing, research, builder,
 
 # Spec 098: Where agents run
 
-> **Amendment 098-A3 (draft, 2026-12-18, §22):** a WebFetch asks, rather than being denied, when the operator's source list does not parse (rejected hosts stay denied); source triage becomes a list and a digest line by default, not cards.
+> **Amendment 098-A3 (draft, 2026-12-18, §22):** when the operator's source list does not parse, a host's WebFetch is no longer denied: hosts rejected in the last list that parsed stay denied, and every other fetch passes untouched. Source triage becomes a list and a digest line by default, not cards.
 
 > **Status: approved by the operator, 2026-11-10** (OD-7: 7a yes, 7b off, section 14). It amends and consolidates [`062`](062-delphi-as-host-agent-mcp-server.md), [`066`](066-mcp-research-endpoint-and-role-identity.md), [`072`](072-host-cognitive-parity-and-external-orchestration.md), [`077`](077-host-mention-routing-and-themed-alias-resolution.md), [`086`](086-outside-council-panel-and-host-subagents.md), [`091`](091-seats-families-and-outside-launch.md) and [`041`](041-agent-registry-routing-and-role-extensions.md), and amends [`052`](052-knowledge-status-capture-on-contact-and-the-digest.md) §3.1, [`040`](040-validator-role-and-fact-ratification.md) §18.2 and [`066`](066-mcp-research-endpoint-and-role-identity.md) §5 and §9.3 (a `corroborated` status and a `trusted_sources` flag). One spec, ten slices (§13; S1 ships as four pull requests).
 
@@ -957,45 +957,57 @@ Two gaps were found while S3 and 138b K1 were built:
 
 Spec 098 §12 (the cited "§12.12" does not exist; §12 and §12.1 are the home): a read-only role's one write is `record_finding`, scoped to the findings folder (spec 116 §5 items 7-10). It is not an authority change. Approved by the operator, 2026-12-16.
 
-## 22. Amendment 098-A3 (draft, 2026-12-18): a WebFetch asks when the source list does not parse, and source triage is a list
+## 22. Amendment 098-A3 (draft, 2026-12-18): a broken source list no longer stops a host's WebFetch, and source triage is a list
 
 **Status: draft.** Not in force until the operator approves it; it needs a cross-family red-team read first.
 
+**Revision 2 (2026-12-18)** answers red-team read t_0008: a last-good snapshot replaces the log fallback, unrejected hosts pass with no decision instead of an ask, missing, unreadable and unparseable are told apart, list mode keeps "not now", and only the terminal and a `ratify`-granted app may trust or reject.
+
 **Authority.** The operator, 2026-12-18, verbatim: "in general, if delphi security is more rigid than the CLI tooling we're running in it risks losing the operator entirely and defeating the point of the system since the tools they work in can simply work around us. there's no point in lowering our capabilities if the security is theater only" / "and only ask if the tool would have been blocked i do not want additional operator hassle" / "relax the tooling rules to ask each time rather than block" / "apply all the findings so far".
 
-### 22.1 Part F: a WebFetch asks when the source list does not parse
+### 22.1 Part F: a broken source list denies only hosts already rejected
 
 **Why.** §20.11 says a `trusted-sources.toml` that does not parse denies every WebFetch (`crates/delphi-engine/src/host_hooks.rs:1291-1297`, `crates/delphi-engine/src/operator_sources.rs:143-148`). The host can still fetch with `curl` in Bash, so the block mostly costs the operator. The "last list that parsed" (`last_good`) lives only in one process's memory (`operator_sources.rs:58-98`), and each hook is a fresh process, so the hook has nothing to fall back on.
 
 **Change.**
-1. §20.11's bullet "A file that does not parse denies every WebFetch" reads, from this amendment: "**A file that does not parse (098-A3):** a host listed as rejected in `trusted-sources.log.jsonl`, and not unblocked after, is still denied. Any other WebFetch gets `permissionDecision: \"ask\"`, with the reason \"the operator's source list does not parse, so Delphi cannot tell whether you rejected this host\". Delphi's own fetch paths keep R6's fail-closed rule, because they feed the knowledge base."
-2. §20 AC 17's clause "An unreadable operator file denies every WebFetch" reads: "With an unreadable operator file, a WebFetch of a host rejected in the log is denied, and any other WebFetch asks."
-3. The `rejected_hosts_line` advisory says: "…does not parse; hosts rejected earlier are still refused; fix it with `delphi sources`."
+1. §20.11's bullet "A file that does not parse denies every WebFetch" reads, from this amendment: "**A list that does not parse or cannot be read (098-A3):** the hook denies a host that the last list that parsed rejected, and a subdomain it covers, with the usual reason. Every other WebFetch passes untouched, to the host's own approvals, as when the list parses: the hook returns no decision, never `allow` and never `ask`. A missing file is an empty list (`operator_sources::stamp`), not a broken one. Delphi's own fetch paths keep R6's fail-closed rule, because they feed the knowledge base." This supersedes §20.11's OD-7 for the host hook only.
+2. **The last list that parsed is kept on disk.** Whenever the daemon, a hook or `delphi sources` parses the operator's file cleanly and its bytes differ from `operator/trusted-sources.last-good.toml`, it writes them there under the home's lock (`.trusted-sources.lock`): a temporary file renamed into place, mode 0600, refused through a symlink. A hook that cannot take the lock within its deadline skips the write. A hook that finds the file broken reads the snapshot. A snapshot that is missing, unreadable or does not parse gives an empty rejected set, so the hook passes every WebFetch and the advisory says so. `apply` already refuses to change a file that does not parse, so no reject made through Delphi is lost while it is broken. **Stated limit:** a reject typed by hand in the same save that breaks the file has never parsed, and is not enforced until the file is fixed. The log is not read for this, because hand edits are not in it.
+3. §20 AC 17's clause "An unreadable operator file denies every WebFetch" reads: "With an operator file that does not parse or cannot be read, a WebFetch of a host rejected in the last list that parsed is denied, and any other WebFetch passes with no decision."
+4. The brief's `rejected_hosts_line`, with a broken file: "Advisory: the operator's source list does not parse; hosts rejected in the last list that parsed are still refused: <hosts>. Fix it with `delphi sources`." With no snapshot: "Advisory: the operator's source list does not parse, and no earlier list is kept; fix it with `delphi sources`." It no longer says not to fetch.
 
-The ask replaces a block one for one, so it adds no operator step.
+Nothing asks: a broken file adds no operator step.
 
 ### 22.2 Part T: hosts awaiting triage are a list, not cards
 
 **Why.** R4 raises up to 5 `source` cards per research run (`crates/delphi-engine/src/source_triage.rs:15`, `CARDS_PER_RUN`). These are asks that replace no block: untrusted sources are labelled, not refused. Under the operator's rule they go. The rule that trust and reject are the operator's keystroke only (R7) stays: it decides what later counts as trusted.
 
 **Change.**
-1. R4 reads, from this amendment: "**R4. Hosts awaiting triage (098-A3).** By default (`[research] triage = \"list\"`) a run raises no card. Hosts that pass R8's thresholds are noted and shown by `delphi sources pending`, in the app's sources view, and as one line in the weekly digest (R9): up to 5 hosts with their counts, and the `delphi sources trust|reject <host>` commands. `triage = \"cards\"` restores one card of kind `source` per such host, at most 5 per run."
-2. The rest of R4 (what a card shows and never shows, where the host comes from) applies to the list too. R5 to R8 are unchanged.
+1. R4 reads, from this amendment: "**R4. Hosts awaiting triage (098-A3).** By default (`[research] triage = \"list\"`) a run raises no card. Hosts that pass R8's thresholds are noted and shown by `delphi sources pending` and as one line in the weekly digest (R9). Each host is shown in its ASCII form as `source_triage::host_of` gives it (lower case, IDNA punycode, no port or user part), with the Unicode form beside it, drawn inert, only when the two differ. The operator answers an entry with the card's three choices as commands: `delphi sources trust <host> --kind <kind>` (no default kind, R5), `delphi sources reject <host>`, and `delphi sources not-now <host>`, which has the effect of a card's `not_now` answer. `triage = \"cards\"` restores one card of kind `source` per such host, at most 5 per run."
+2. **R7 in list mode.** Trust and reject change what later counts as trusted, so they are written only by `delphi sources` at a terminal and by a paired app whose key holds the `ratify` grant (GOVERNANCE §5.7). No MCP tool, host-seat tool, relay answer or provisional approver (§5.9, §5.10) can write them. The terminal command asks nothing more, because a typed confirmation defends nothing against a process with the operator's reach (§5.13). `not-now` writes nothing to the operator's file.
+3. **R9** gains the line: "<n> hosts await triage: <up to 5 hosts, each with its count>; `delphi sources pending` lists them."
+4. The rest of R4 (what a card shows and never shows, where the host comes from) applies to the list too. R5, R6 and R8 are unchanged. §20's card acceptance criteria apply when `triage = "cards"`.
+5. **The app.** A pending list in the app's sources view is a requirement for spec 138/151, built there with its own grant row; this amendment's slices do not build it.
+
+**Simpler alternatives considered.** (a) Fall back to the log: rejected, because hand-made rejects are not logged (`apply` is the only logged path). (b) Ask on every unrejected host when the file is broken (revision 1): rejected, because it adds a prompt where nothing was blocked. (c) Remove card mode: it is kept as an opt-in because it is built and tested; removal can follow if nobody turns it on.
 
 **Acceptance criteria**
 
 | AC | Criterion | Test |
 | :-- | :-- | :-- |
-| 098-A3-1 | With an unreadable list, a WebFetch of a host not rejected asks. | `unreadable_list_asks_for_an_unrejected_host` |
-| 098-A3-2 | With an unreadable list, a host rejected in the log is still denied. | `unreadable_list_still_denies_a_host_rejected_in_the_log` |
-| 098-A3-3 | A host unblocked after its reject is asked, not denied. | `unreadable_list_allows_a_host_unblocked_after_its_reject` |
-| 098-A3-4 | Delphi's own fetch still refuses on an unreadable list. | `daemon_fetch_still_refuses_on_an_unreadable_list` |
-| 098-A3-5 | By default a run raises no source card and lists the host. | `default_triage_raises_no_card_and_lists_the_host` |
-| 098-A3-6 | `triage = "cards"` raises cards as before. | `triage_cards_mode_raises_cards_as_before` |
-| 098-A3-7 | The pending list shows counts only, no page text. | `pending_list_shows_counts_only_no_page_text` |
-| 098-A3-8 | A list entry is trusted or rejected only by the operator's keystroke. | `a_list_entry_is_answered_only_by_keystroke` |
-| 098-A3-9 | The weekly digest carries the pending line. | `weekly_digest_lists_hosts_awaiting_triage` |
+| 098-A3-1 | With an unparseable list, the hook's answer for a host not in the snapshot's rejects is no decision (empty output), never `allow` or `ask`. | `unparseable_list_passes_an_unrejected_host_with_no_decision` |
+| 098-A3-2 | With an unparseable list, a host rejected in the snapshot, and a subdomain it covers, are denied with the usual reason. | `unparseable_list_still_denies_a_host_rejected_in_the_last_good_list` |
+| 098-A3-3 | A host unblocked before the file broke (absent from the snapshot's rejects) gets no decision, never `allow`. | `unparseable_list_passes_a_host_unblocked_before_it_broke` |
+| 098-A3-4 | An unreadable file (permission denied) behaves as an unparseable one; a missing file is an empty list and the brief has no advisory. | `unreadable_is_broken_and_missing_is_empty` |
+| 098-A3-5 | A clean parse whose bytes differ writes the snapshot under the lock, never through a symlink; a reject typed by hand that parsed once is denied after the file breaks; with no snapshot every fetch passes. | `last_good_snapshot_keeps_a_hand_made_reject` |
+| 098-A3-6 | Delphi's own fetch still refuses on a broken list, and only source fetches read the block. | `daemon_fetch_still_refuses_on_an_unparseable_list`; `only_source_fetches_and_corroboration_read_the_block` (unchanged) |
+| 098-A3-7 | The brief's advisory on a broken list names the snapshot's rejected hosts, or says no earlier list is kept, and never says not to fetch. | `rejected_hosts_line_on_a_broken_list_names_the_last_good_rejects` |
+| 098-A3-8 | By default a run raises no source card, and only a host past R8's thresholds is listed. | `default_triage_raises_no_card_and_lists_only_hosts_past_r8` |
+| 098-A3-9 | `triage = "cards"` raises cards as before. | `triage_cards_mode_raises_cards_as_before` |
+| 098-A3-10 | The pending list shows counts only, no page text; an IDN host is shown in punycode with its Unicode form beside it, and a host with a port, user part or control character never enters the list. | `pending_list_shows_counts_and_ascii_hosts_only` |
+| 098-A3-11 | `delphi sources not-now <host>` removes it from the list and the digest as a card's `not_now` does, and writes nothing to the operator's file. | `not_now_in_list_mode_matches_the_card_answer` |
+| 098-A3-12 | Trust and reject are written by `delphi sources` and by an app key with the `ratify` grant only; every tool in the golden MCP tool list, a relay answer, a provisional approver and an app key without `ratify` are refused. | `list_triage_writes_only_through_the_terminal_or_a_ratify_grant` |
+| 098-A3-13 | The weekly digest's line names at most 5 hosts with their counts. | `weekly_digest_lists_at_most_five_hosts_awaiting_triage` |
 
-**Hours:** Part F 2-3; Part T 3-4. The app's sources view may need its own slice under `app/`.
+**Hours:** Part F 3-4; Part T 4-6. The app's sources view is a spec 138/151 slice, not counted here.
 
-**Not verified.** That the log keeps every reject and unblock needed to rebuild the rejected set without the TOML file; whether the app already shows a pending list; the digest's current format.
+**Not verified.** Whether the app already shows a pending list; the digest's current format; how R8 holds a `not_now` answer per host today; that every source fetch goes through `fact_fetch` (the module note and its boundary test say so).
