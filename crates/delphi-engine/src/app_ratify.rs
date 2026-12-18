@@ -1394,4 +1394,114 @@ mod tests {
         assert_eq!(cfg_text(&f), CFG);
         drop(held);
     }
+
+    // ---- round 4 (§20.17, final E4): service-level reconciliation, the sync apply's closure, workspace-wide deduplication ----
+
+    /// A binding's state, by journal id.
+    fn binding_state(f: &Fx, jid: &str) -> Option<String> {
+        crate::ratify_commit::Bound::records(&f.engine.ws.dir).into_iter().find(|b| b.journal_id == jid).map(|b| b.state)
+    }
+
+    /// Round 4 (the reconcile serialization, §20.17.4 item 3): two reconciliations that overlap, the first paused after it read the log
+    /// and before it appends, close the request once: the second waits for the writer locks, then finds the binding closed.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn spec_138b_ac_56_r4_overlapping_reconciliations_close_the_request_once() {
+        use crate::ratify_commit as rc;
+        let (f, svc) = fixture(&["ratify"], |_| {});
+        let ws = f.engine.ws.dir.clone();
+        let shim = through(&f, delphi_core::registry_lock::LOCK_WAIT, &indeterminate_faults());
+        let (changes, _) = rc::setting_changes(&f.engine.ws.home, &ws, &cfg_text(&f).replace("require_signed = false", "require_signed = true")).unwrap();
+        let record = json!({"name": KEY, "request": "req-overlap", "method": APPLY, "ids": {}, "state": "running"});
+        let bind = rc::BindTo { request: "req-overlap".into(), mission: f.m.id.clone(), record: record.clone() };
+        let settle = f.engine.ratify_settle.clone();
+        let out = rc::with_writer_locks(&f.engine.ws.home, &ws, || rc::commit(shim.as_ref(), &ws, &settle, &[SETTING.to_string()], &changes, Some(&bind))).unwrap();
+        let Err(rc::Failed::Indeterminate(jid)) = out else { panic!("{out:?}") };
+        settle.await_binding(&jid);
+        shim.heal();
+        retry(&f, &svc).await;
+        assert!(requests(&f).is_empty(), "no running record yet: nothing closes");
+        let mut running = record.clone();
+        running["ids"]["journal_id"] = json!(jid);
+        f.m.append(delphi_core::event::EventEnvelope::new(&f.m.id, crate::app_audit::REQUEST_EVENT, running)).await.unwrap();
+        settle.bound(&jid);
+        assert_eq!(rc::closable(&ws, &settle).len(), 1, "one closable binding");
+        *svc.reconcile_pause.lock().unwrap() = Some(std::time::Duration::from_millis(300));
+        let (a, b) = tokio::join!(svc.reconcile_bindings(), svc.reconcile_bindings());
+        *svc.reconcile_pause.lock().unwrap() = None;
+        assert_eq!(a + b, 1, "one closing record between the two");
+        assert_eq!(requests(&f).iter().map(|p| p["state"].as_str().unwrap()).collect::<Vec<_>>(), ["running", "done"]);
+        assert_eq!(binding_state(&f, &jid).as_deref(), Some("closed"));
+    }
+
+    /// Round 4 item 1 (§20.17.4 items 1 and 3): a synchronous apply closes its request under its commit's locks: the reply says so, the
+    /// request has one `done` record, the binding is `closed` before the reply, the terminal event is quiet, and the next apply is admitted.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn spec_138b_ac_55_r4_a_sync_apply_closes_its_request_under_its_commit() {
+        let (f, svc) = fixture(&["ratify"], |_| {});
+        through(&f, delphi_core::registry_lock::LOCK_WAIT, &[]);
+        let r = apply_setting(&svc, "true").await.unwrap();
+        assert_eq!(r["closed"], true, "{r}");
+        let rows = requests(&f);
+        assert_eq!(rows.iter().map(|p| p["state"].as_str().unwrap()).collect::<Vec<_>>(), ["done"], "{rows:?}");
+        let all = crate::ratify_commit::Bound::records(&f.engine.ws.dir);
+        assert_eq!(all.len(), 1, "{all:?}");
+        assert_eq!(all[0].state, "closed", "{all:?}");
+        let jid = all[0].journal_id.clone();
+        svc.emit_ratify_outcomes().await;
+        let terminal: Vec<_> = f.m.replay().unwrap().into_iter().filter(|e| e.kind.starts_with("ratify.") && e.payload["journal_id"] == jid.as_str()).collect();
+        assert_eq!(terminal.len(), 1, "{terminal:?}");
+        assert!(!svc.notices_json().iter().any(|n| n.contains(SETTING)), "quiet: the reply told it: {:?}", svc.notices_json());
+        assert_eq!(requests(&f).len(), 1, "not recorded again");
+        apply_setting(&svc, "false").await.expect("the next writer is admitted");
+    }
+
+    /// Round 4 item 4 (§20.17.3 item 4): a terminal event is deduplicated by `journal_id` across every mission in the workspace. Logged in
+    /// another mission, an outcome whose delivery is not yet accounted for is not appended again in this one.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn spec_138b_ac_55_r4_terminal_events_are_deduplicated_across_the_workspace() {
+        use std::sync::atomic::Ordering::SeqCst;
+        let (f, svc) = fixture(&["ratify"], |_| {});
+        let ws = f.engine.ws.dir.clone();
+        let shim = through(&f, delphi_core::registry_lock::LOCK_WAIT, &indeterminate_faults());
+        let r = apply_setting(&svc, "true").await.unwrap();
+        let jid = r["journal_id"].as_str().unwrap().to_string();
+        shim.heal();
+        f.engine.ratify_settle.tried.store(0, SeqCst);
+        crate::ratify_commit::with_writer_locks(&f.engine.ws.home, &ws, || crate::ratify_commit::settle_once(shim.as_ref(), &ws, &f.engine.ratify_settle)).unwrap();
+        let lost = f.engine.ratify_settle.take_outcomes();
+        assert_eq!(lost.len(), 1, "{lost:?}");
+        // Another daemon, with another default mission, delivers it from the store.
+        let other = EngineService::new(f.engine.clone(), "m-other");
+        other.adopt(f.m.clone());
+        other.emit_ratify_outcomes().await;
+        let m_other = other.mission(None).await.unwrap();
+        let elsewhere = || m_other.replay().unwrap().into_iter().filter(|e| e.kind == "ratify.resolved" && e.payload["journal_id"] == jid.as_str()).count();
+        assert_eq!(elsewhere(), 1, "delivered in the other mission");
+        assert!(events_of(&f, "ratify.resolved").is_empty());
+        // Its delivery record lost (as if the forget never ran), and this daemon still holds the outcome it did not emit.
+        let rp = ws.join("local/ratify.receipts.json");
+        let mut receipts: Value = serde_json::from_str(&std::fs::read_to_string(&rp).unwrap()).unwrap();
+        let mut reset = 0;
+        fn walk(v: &mut Value, jid: &str, n: &mut usize) {
+            match v {
+                Value::Object(o) if o.get("journal_id").and_then(Value::as_str) == Some(jid) && o.contains_key("delivery") => {
+                    o.insert("delivery".into(), json!("pending"));
+                    *n += 1;
+                }
+                Value::Object(o) => o.values_mut().for_each(|x| walk(x, jid, n)),
+                Value::Array(a) => a.iter_mut().for_each(|x| walk(x, jid, n)),
+                _ => {}
+            }
+        }
+        walk(&mut receipts, &jid, &mut reset);
+        assert_eq!(reset, 1, "the receipt is held: {receipts}");
+        std::fs::write(&rp, receipts.to_string()).unwrap();
+        assert!(!crate::ratify_commit::delivered(&ws, &jid));
+        for o in lost {
+            f.engine.ratify_settle.requeue(o);
+        }
+        svc.emit_ratify_outcomes().await;
+        assert!(events_of(&f, "ratify.resolved").is_empty(), "not appended again in this mission");
+        assert_eq!(elsewhere(), 1, "one terminal event in the workspace");
+    }
 }

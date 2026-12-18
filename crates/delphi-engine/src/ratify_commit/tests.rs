@@ -1556,7 +1556,7 @@ fn spec_138b_ac_57_r4_the_launch_gate_never_selects_while_a_commit_is_pending() 
     kept(&fx);
     let mut selected = 0;
     let began = std::time::Instant::now();
-    let err = crate::boot::launch_gate(&home(&fx), &fx.ws, &mut || selected += 1).err().expect("refused");
+    let err = crate::boot::launch_gate(&home(&fx), &fx.ws, &mut || selected += 1).expect_err("refused");
     assert!(began.elapsed() < std::time::Duration::from_secs(5));
     assert!(err.contains("doctor --fix"), "{err}");
     assert_eq!(selected, 0);
@@ -1564,4 +1564,50 @@ fn spec_138b_ac_57_r4_the_launch_gate_never_selects_while_a_commit_is_pending() 
     resolve(&Real, &fx.ws, &Settle::default(), &shown.digest, Choice::Keep).unwrap();
     crate::boot::launch_gate(&home(&fx), &fx.ws, &mut || selected += 1).unwrap();
     assert_eq!(selected, 1);
+}
+
+/// Round 4 item 2 (§20.17.1 item 9): the `decided` `kept` receipt alone, with no keep file left to fall back on, still takes precedence over
+/// the binding's `forward` at start: the keep is finished against the approved digests, and the journal is never settled forward.
+#[test]
+fn spec_138b_ac_54_r4_a_decided_kept_receipt_with_no_keep_file_still_takes_precedence_at_start() {
+    let fx = fixture();
+    forward_mismatch(&fx);
+    let shown = inspect(&fx.ws).unwrap().unwrap();
+    let kill = Fault { kill: true, ..fail_after("rename local/~tmp local/ratify.receipts.json", "create", "local/~tmp", 1) };
+    let _ = resolve(&Shim::with(&fx.ws, &[kill]), &fx.ws, &Settle::default(), &shown.digest, Choice::Keep);
+    assert!(receipt(&fx.ws, &shown.id).is_some_and(|r| r.is_kept() && !r.is_final()));
+    assert_eq!(binding(&fx.ws).state, FORWARD);
+    std::fs::remove_file(fx.ws.join(KEEP_RECORD)).unwrap();
+    let confirmed = snap(&fx.ws);
+    let (fresh, settle) = (Shim::new(&fx.ws), Settle::default());
+    recover_at_start(&fresh, &fx.ws, &settle).unwrap();
+    assert!(no_restore(&fresh.log()), "{:#?}", fresh.log());
+    assert_eq!(snap(&fx.ws), confirmed);
+    assert_eq!(settle.take_outcomes().iter().map(|o| o.outcome).collect::<Vec<_>>(), ["kept"], "never applied");
+    assert_eq!(binding(&fx.ws).state, KEPT);
+    assert!(no_journal(&fx.ws));
+}
+
+/// Round 4 item 3 (§20.17.3 item 2): a `decided` receipt with no journal (killed after the durable unlink, before `final`) whose files
+/// then changed is never finalized by start-up recovery: it stays `decided`, nothing is emitted, and the start is the operator's.
+#[test]
+fn spec_138b_ac_54_r4_a_decided_receipt_with_no_journal_is_verified_before_it_is_final() {
+    let fx = fixture();
+    let (shim, _) = bound_indeterminate(&fx);
+    let id = binding(&fx.ws).journal_id;
+    // A power loss brings the unsynced journal back; the start's recovery decides forward, removes the journal durably, and is killed
+    // before its `final` receipt.
+    shim.power_loss();
+    assert!(present(&fx.ws.join(COMMIT_JOURNAL)));
+    let kill = Fault { kill: true, ..fail_after("unlink local/ratify.commit.json", "create", "local/~tmp", 1) };
+    let retry = Shim::with(&fx.ws, &[kill]);
+    recover_at_start(&retry, &fx.ws, &Settle::default()).unwrap();
+    assert!(no_journal(&fx.ws), "{:#?}", retry.log());
+    assert!(receipt(&fx.ws, &id).is_some_and(|r| !r.is_final()), "killed before final: {:#?}", retry.log());
+    std::fs::write(fx.ws.join("config.toml"), "[mcp]\nsession_hooks = false\n").unwrap();
+    let fresh = Settle::default();
+    recover_at_start(&Real, &fx.ws, &fresh).unwrap();
+    assert!(fresh.take_outcomes().is_empty());
+    assert!(receipt(&fx.ws, &id).is_some_and(|r| !r.is_final()), "not finalized as the files are");
+    assert!(matches!(snapshot(&fx.ws, &fresh), Snapshot::Operator(_)));
 }

@@ -498,6 +498,12 @@ impl Bound {
         Bound::load(ws).ok()?.into_iter().find(|b| b.journal_id == id)
     }
 
+    /// Every binding record (tests outside this module read them only through here).
+    #[cfg(test)]
+    pub(crate) fn records(ws: &Path) -> Vec<Bound> {
+        Bound::load(ws).unwrap_or_default()
+    }
+
     /// `forward` or `rollback`: a direction decided.
     fn decided(&self) -> bool {
         self.state == FORWARD || self.state == ROLLBACK
