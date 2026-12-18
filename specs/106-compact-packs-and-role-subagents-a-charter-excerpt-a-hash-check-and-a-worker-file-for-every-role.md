@@ -575,9 +575,9 @@ The lesson comes from PostHog's Coherence (https://github.com/PostHog/coherence,
 
 **Code surfaces.** `crates/delphi-engine/src/mcp_hosts.rs` (generator, `WORKER_ROLES`-adjacent tests), the orchestrator pack builder (`get_agent`), `list_roles` and `delphi_roster` (read the same table, so a stale alias fails one test), the launch-plan function of E3-1.
 
-### 16.1 Erratum 106-A5-E1 (draft, 2026-12-18): the card has its own budget beside the pack cap
+### 16.1 Erratum 106-A5-E1 (approved by the operator, 2026-12-18: "1317 is approved once it has no p0 issues"): the card has its own budget beside the pack cap
 
-**Status: draft, not approved.** Found while building 106-A5. Item 4 assumed the orchestrator's pack had room for the card under the 26 KiB cap of §11 G1 item 3, but it does not. The measured figures, on `main` at `aac693927`:
+**Status: approved by the operator, 2026-12-18 ("1317 is approved once it has no p0 issues"), after the red-team's reads: revision 1 found 0 P0 and 3 P1; revision 2 found 0 P0 and 1 P1, which revision 3 fixes (gpt-6.2-sol subagent; no daemon receipt).** approved_by: operator (2026-12-18). Found while building 106-A5. Item 4 assumed the orchestrator's pack had room for the card under the 26 KiB cap of §11 G1 item 3, but it does not. The measured figures, on `main` at `aac693927`:
 
 | Measure | Bytes |
 | :-- | --: |
@@ -600,7 +600,14 @@ Shortening the "dispatch when" lines, the remedy item 4 names, recovers at most 
 5. **Where the checks run:** these are release-fixture checks, run in the existing pack-size test on its clean fixture, not runtime limits. The pack builder's runtime ceiling is unchanged.
    - Tests cover each boundary at the limit and one byte over.
    - They include a case where the total passes but one part fails.
-6. **Field sources:** every field of the card comes from the repository's manifests, the built-in tool tables, or the workspace theme that the operator has ratified. Each value is rendered as escaped table data, so no value can add a row, close the block or start a heading. A test shows that an unratified theme value never reaches the card.
+6. **Field sources:** each field of the card comes from the source items 1 and 2 of this section name for it, and from nothing else:
+   - the repository's role manifests;
+   - the built-in tool tables (`worker_tools`);
+   - the ratified charter (`GOVERNANCE.md` §2, for counterweight);
+   - the E3-1 launch-plan function (for "needs a card");
+   - the workspace theme the operator has ratified (for themed names).
+
+   Each value is rendered as escaped table data, so no value can add a row, close the block or start a heading. A test shows that an unratified theme value never reaches the card.
 7. §11 G1 item 3 and the earlier AC-106-A5-3 are superseded for a pack carrying the card, by this erratum and the revised AC below. For every other role's pack, and for the orchestrator's pack without the card, they stand as written.
 
 **Options considered.**
