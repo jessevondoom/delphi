@@ -504,7 +504,9 @@ pub(crate) mod tests {
         assert_eq!(markers(shipped), 12, "six marked blocks");
         assert_eq!(markers(before), 0);
         // The manifest with its marker lines stripped is the base manifest, byte for byte.
-        assert_eq!(strip_inside_only_markers(shipped), before);
+        // Spec 106 §16 (A5) added a `dispatch_when:` frontmatter line afterwards; it is not a marker and not a body word.
+        let without_dispatch: String = strip_inside_only_markers(shipped).lines().filter(|l| !l.starts_with("dispatch_when:")).map(|l| format!("{l}\n")).collect();
+        assert_eq!(without_dispatch, before);
         // What the daemon's own prompt assembly reads (`body`, used for the IPR) is the body before the change; the host's copy keeps the markers.
         let (now, then) = (AgentManifest::parse(shipped).unwrap(), AgentManifest::parse(before).unwrap());
         assert_eq!(now.body, then.body);
