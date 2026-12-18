@@ -4,7 +4,7 @@ title: "058: Project scopes, scaffolding, indexes and promotion to shared memory
 author: architect
 timestamp: 2026-10-30T00:00:00Z
 status: approved   # approved and ratified by the operator on 2026-10-30; this spec is the explicit authorization to amend the project-clean rule in 006
-approved_by: operator (2026-10-30)   # amendment 058-A11 (§23): operator 2026-12-05, "i approve the spec/concept"; "merge 983"; "yeah go with B"; amendment 058-A12 (§24, revision 3b): operator 2026-12-15, "yes to both of your recommendations and 058-A12 is approved now. S1 can ship first."
+approved_by: operator (2026-10-30)   # amendment 058-A11 (§23): operator 2026-12-05, "i approve the spec/concept"; "merge 983"; "yeah go with B"; amendment 058-A12 (§24, revision 3b): operator 2026-12-15, "yes to both of your recommendations and 058-A12 is approved now. S1 can ship first."; erratum 058-A12-E5 (§24.18): operator 2026-12-18, "approve 058-A12-E5"
 reviewed_by: [council:t_0012, council:t_0001]   # 058-A12: daemon Council t_0001 of session host-7c197921d47b8a0f on revision 1, record committed as missions/host-7c197921d47b8a0f/councils/001-follow-daedalus-project-layer-recommenda.md; plus the cross-family red-team read ask_family t_0002 (gemini-4-carbon-medium) on revision 2, folded in §24.8 (no committed record: specs/153 R1). Amendment 058-A11 only: daemon Council of session host-0d4e33d74b032f73, 2026-12-05, record committed as missions/2026-12-04-moved-projects-058-a11/councils/006-review-proposed-amendment-058-a11-23-of.md
 governed_by: "GOVERNANCE.md"
 review_rubric: "REVIEW.md"
@@ -1779,9 +1779,9 @@ the findings object is delivered to the triage span only; the trusted planner's 
 
 **Slices:** no new estimate; this is inside E3-S1 (#1277).
 
-### 24.18 Erratum 058-A12-E5 (DRAFT): A12-S5 parts 3 and 4 in the spec; A12-S3 part 3b closed by E2; two meanings of `findings` (2026-12-17; revised 2026-12-18 after the red-team's HOLD on #1291)
+### 24.18 Erratum 058-A12-E5 (approved 2026-12-18): A12-S5 parts 3 and 4 in the spec; A12-S3 part 3b closed by E2; two meanings of `findings` (2026-12-17; revised 2026-12-18 after the red-team's HOLD on #1291)
 
-**Status: draft.** Not approved; nothing here may be built until the operator approves it. It changes no rule or authority of §24.2 to §24.17. It places work those sections already require into parts, keeps §24.14's order, and names acceptance cases.
+**Status: approved** by the operator on 2026-12-18, verbatim: "approve 058-A12-E5" (PR #1291, at `81c2383fb`, after the cross-family `red-team` read returned CLEAR). Recorded in the session that holds the operator's turn (135 §20.3). It changes no rule or authority of §24.2 to §24.17. It places work those sections already require into parts, keeps §24.14's order, and names acceptance cases.
 
 1. **A12-S5 parts 3 and 4** (one pull request each, plus the activation step 4b). Parts 1 and 2 are as the tracker records. §24.14's order holds: parts 3 and 4 come after E3-S4.
 
