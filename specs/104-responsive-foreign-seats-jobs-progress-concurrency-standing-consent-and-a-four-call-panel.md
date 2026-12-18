@@ -15,6 +15,8 @@ tags: [spec, hosts, mcp, council, panel, seats, families, progress, concurrency]
 
 # Spec 104: Responsive foreign seats
 
+> **Amendment 104-A1 (draft, 2026-12-18, §14):** a second standing cap in Copilot's own unit, premium requests per 24 hours (operator's value: 16), beside the token cap.
+
 > **Status: approved in advance, 2026-11-13** (see the frontmatter: the plan was approved, the text was not read).
 > **Extends:** [`specs/098`](098-where-agents-run-host-first-locus-and-the-inside-exceptions.md) §6.2 (`ask_family`) and §19 (status and cancel), [`specs/091`](091-seats-families-and-outside-launch.md) (seats and the `[seats]` budget), [`specs/086`](086-outside-council-panel-and-host-subagents.md) and [`specs/089`](089-panel-hardening-from-e2.md) (the Panel), [`specs/062`](062-delphi-as-host-agent-mcp-server.md) §3 (the MCP server).
 > **Origin:** a review of the host path on 2026-11-13 (read from code, not run).
@@ -178,3 +180,59 @@ A gate that *requires* a counted review before a spec is approved or a pull requ
 | :-- | :-- | --: |
 | G4 | the two console additions | 4-6 |
 | G5 | the card line and the lint check | 4-6 |
+
+## 14. Amendment 104-A1 (draft, 2026-12-18): a standing cap in premium requests for Copilot seats
+
+**Status: draft.** Not in force until the operator approves it; it needs a cross-family red-team read first.
+
+**Authority.** The operator, 2026-12-18, verbatim: "we should be sure to give copilot a limit it understands — check if it can translate tokens to calls".
+
+**Why tokens do not translate.** §5's cap, `[access] standing_foreign_tokens`, counts tokens over 24 hours. Copilot does not bill by token. Each call costs the model's multiplier in premium requests: 1 for a 1x model and 15 for a 15x model, whatever the token count. (Since 2026-06-01 Copilot bills by usage, in nano AIU.) A token cap therefore says little about what a Copilot seat costs the operator. Delphi already has both numbers it needs: each model's multiplier from the Copilot catalog (`CatalogModel.multiplier`), and each seat's own meter (`premium_requests` and `nano_aiu` in the `harness.cost` event, from Copilot's `Meter` event).
+
+**Operator decision on the value** (2026-12-18, verbatim): "make it 16 premium requests just in case". The recommended ratified value is `standing_foreign_premium_requests = 16`, beside `standing_foreign_tokens = 1000000` ("1M tokens feels like a good limit", the same day). The operator ratifies both; an agent cannot.
+
+**Change.**
+1. **New setting:** `[access] standing_foreign_premium_requests`, a non-negative number of premium requests per 24 hours. The default is **0**, which means no extra cap: only the token cap applies, as today.
+   - It lives in `[access]`, so it is read only from the ratified copy, like `standing_foreign_tokens` (§12 A4). A change takes effect after the operator ratifies it.
+   - It joins `standing_foreign_tokens` in `RESTART_KEYS`.
+2. **It applies only to standing consent.** A seat run on `operator_confirmed: true` does not count against it, as with the token cap. When `standing_foreign_tokens` is 0, standing consent is off and this setting has no effect.
+3. **Reserve before the seat starts.** For a standing-consent seat served by Copilot, Delphi reserves the served model's catalog multiplier times the number of calls the seat will make. For `ask_family` that is one call per batch. The reservation is made in the same locked step as the token reservation (§12 A2).
+   - The ledger is a second sum beside the token ledger in `standing.rs`, in premium requests to the thousandth (the 0.33x case, `specs/132` §6.4).
+   - If the model's multiplier is unknown (not in the catalog, or `multiplier: None`), the seat gets no standing consent and needs `operator_confirmed`.
+4. **Refuse whole.** If the reservation would take the last 24 hours' sum past the cap, the seat is refused with the same sentence that asks for the operator's yes. The sentence names the premium requests used today and the cap.
+   - Neither reservation is recorded. The token reservation is not kept when the premium check fails, and the reverse.
+5. **Both caps must hold.** A Copilot seat runs on standing consent only if it fits under `standing_foreign_tokens` and under `standing_foreign_premium_requests` (when that is above 0).
+6. **Settle from the meter.** When the seat ends, its premium reservation is replaced by the `premium_requests` from its `harness.cost` event, the same way `settle` replaces a token ceiling with the tokens actually used.
+   - A seat that ended with no meter reading keeps its reservation as its spend. The count does not drop to 0 for lack of a reading.
+7. **Other carriers count 0.** A seat served by claude, agy, codex or ollama adds nothing to this sum.
+8. **Shown where the token cap is shown.**
+   - `delphi doctor` gives both caps, ratified, with what was used in the last 24 hours. For example: `[access] standing_foreign_premium_requests = 30 (ratified): 4.33 premium requests used by standing-consent seats in the last 24 hours`. When the setting is 0, doctor says `no premium-request cap; the token cap alone applies`.
+   - `mcp.get`'s `standing` object gains `standing_foreign_premium_requests`, `premium_used_24h`, `premium_settled_24h` and `premium_reserved`.
+   - The answer's consent note names the premium requests used today when the seat was Copilot's.
+   - The console (§13 G4) is frozen (`specs/146`), so this amendment adds nothing to `ui/`. The app shows these numbers if it shows the token ones.
+9. The setting goes in the schema (`schemas/config.schema.json`), `crates/delphi/config.example.toml` and `docs/reference/config.md`.
+
+**Acceptance criteria**
+
+| AC | Criterion | Test |
+| :-- | :-- | :-- |
+| 1 | At 0, the premium cap adds nothing: a Copilot seat that fits the token cap runs. | `premium_cap_zero_adds_no_limit` |
+| 2 | A Copilot seat reserves multiplier × calls, and the reservation is refused whole when it would cross the cap. | `copilot_seat_reserves_its_multiplier_and_is_refused_past_the_cap` |
+| 3 | A refusal by either cap records neither reservation. | `a_refusal_by_either_cap_records_neither_reservation` |
+| 4 | Settling replaces the reservation with the seat's `premium_requests`, including fractions; with no meter reading, the reservation stands. | `settle_uses_the_premium_requests_meter` |
+| 5 | A non-Copilot seat counts 0 premium requests. | `a_non_copilot_seat_counts_zero_premium_requests` |
+| 6 | An unknown multiplier gets no standing consent. | `unknown_multiplier_gets_no_standing_consent` |
+| 7 | Parallel reservations never pass the premium cap. | `parallel_premium_reservations_never_pass_the_cap` |
+| 8 | The value is read from the ratified copy only; an unratified edit has no effect. | `premium_cap_is_read_from_the_ratified_copy` |
+| 9 | `delphi doctor` shows both caps and the 24-hour use. | `doctor_shows_both_standing_caps` |
+| 10 | `mcp.get` carries the premium numbers. | `mcp_get_standing_carries_premium_numbers` |
+| 11 | Schema, example config and reference list the key. | existing config docs drift test |
+
+**Hours:** 5-7, as one slice.
+
+**Not verified.**
+- That one `ask_family` batch is exactly one premium request. Copilot may charge differently for tool loops or retries inside a call. Settling from the meter corrects the count, but the reservation could be too low.
+- Where `CatalogModel` is defined, and that the served model's multiplier is known before the seat starts. I saw only its fields in a test (`harness_run.rs:2958`).
+- That every Copilot seat emits a `Meter` event, and on which CLI versions.
+- That Copilot's nano-AIU billing still charges the published multiplier per request. I took this from the brief, not from Copilot's documentation.
+- No live run of any path.
