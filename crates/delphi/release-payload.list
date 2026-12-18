@@ -18,7 +18,6 @@ claude-code agents/scout.md
 claude-code agents/strategist-seat.md
 claude-code agents/strategist.md
 claude-code agents/validator.md
-claude-code agents/writer.md
 claude-code hooks/hooks.json
 claude-code skills/delphi-council/SKILL.md
 claude-code skills/delphi/SKILL.md
