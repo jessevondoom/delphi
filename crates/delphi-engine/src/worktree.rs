@@ -218,6 +218,10 @@ impl DiffSummary {
     }
 }
 
+/// Rust files a `build.rs` in this repository compiles in (`include!`, `#[path]`, `mod`), listed by path: a change to one is a
+/// change to the build script.
+const BUILD_SCRIPT_HELPERS: &[&str] = &["crates/delphi/build_payload.rs"];
+
 /// Files that run on the operator's machine, outside any sandbox, once merged and opened by an IDE, a
 /// shell or git (`specs/008` §4). `extra` is the configurable `host_exec_paths` list (path prefixes or
 /// `*.ext` globs).
@@ -226,6 +230,10 @@ pub fn is_host_exec(path: &str, extra: &[String]) -> bool {
     let name = p.rsplit('/').next().unwrap_or(p);
     let lower = name.to_lowercase();
     if name == "build.rs" || lower == "makefile" || lower == "gnumakefile" || lower == ".envrc" || lower == ".gitattributes" || lower == ".gitmodules" || lower.starts_with("rust-toolchain") {
+        return true;
+    }
+    // Code a build script compiles in runs at build time like the script itself: Delphi's own `build.rs` helper (spec 074 S7).
+    if BUILD_SCRIPT_HELPERS.contains(&p) {
         return true;
     }
     if p.starts_with(".github/") || p.starts_with(".vscode/") || p.starts_with(".idea/") || p.starts_with(".cargo/config") || p.contains("/.cargo/config") {
@@ -1073,6 +1081,33 @@ pub(crate) mod tests {
         for p in ["Makefile", "sub/Makefile", ".envrc", ".gitattributes", ".gitmodules", "rust-toolchain.toml", ".cargo/config.toml", "crates/a/build.rs", ".vscode/tasks.json", ".idea/x.xml"] {
             assert!(is_host_exec(p, &[]), "{}", p);
         }
+    }
+
+    /// Review of #1290 rounds 3 and 4: Delphi's build-script helper is host-executed like the script, by its registered path, so a
+    /// diff touching only it is Red; an unrelated Rust file outside `src/` stays unflagged.
+    #[test]
+    fn a_change_to_only_the_build_scripts_helper_is_flagged() {
+        assert!(is_host_exec("crates/delphi/build_payload.rs", &[]) && is_host_exec("./crates/delphi/build_payload.rs", &[]));
+        for p in ["fixtures/x.rs", "crates/a/gen/mod.rs", "crates/delphi/src/build_payload.rs", "build_payload.rs"] {
+            assert!(!is_host_exec(p, &[]), "{p}");
+        }
+        let (_d, p, w) = fx();
+        fs::create_dir_all(p.join("crates/delphi")).unwrap();
+        fs::create_dir_all(p.join("fixtures")).unwrap();
+        fs::write(p.join("crates/delphi/build_payload.rs"), "pub fn a() {}\n").unwrap();
+        fs::write(p.join("fixtures/x.rs"), "pub fn x() {}\n").unwrap();
+        for args in [vec!["add", "--all"], vec!["commit", "--quiet", "-m", "build"]] {
+            let mut c = git_command(None, None, &p.parent().unwrap().join("gh"));
+            c.arg("-C").arg(&p).args(&args);
+            run(c, "setup").unwrap();
+        }
+        let wt = w.create(&p, "t_0009").unwrap();
+        fs::write(wt.path.join("crates/delphi/build_payload.rs"), "pub fn a() { /* changed */ }\n").unwrap();
+        fs::write(wt.path.join("fixtures/x.rs"), "pub fn x() { /* changed */ }\n").unwrap();
+        wt.commit_all("helper and fixture", "builder").unwrap().unwrap();
+        let d = wt.diff(&[]).unwrap();
+        let flagged: Vec<&str> = d.host_exec().iter().map(|f| f.path.as_str()).collect();
+        assert_eq!(flagged, ["crates/delphi/build_payload.rs"]);
     }
 
     /// `specs/147 AC-1`: agent-config directories (case-folded, any depth) and `.mcp.json` are Red host-exec paths.

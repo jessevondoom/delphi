@@ -88,6 +88,7 @@ pub mod mcp_host;
 mod mcp_test_peer;
 pub mod mcp_check;
 pub mod delivery_manifest;
+pub mod host_payload;
 pub mod mcp_hosts;
 pub mod path_trust;
 pub mod mcp_packs;

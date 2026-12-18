@@ -72,6 +72,151 @@ pub struct Template {
     pub writes: &'static str,
     pub manual_remove: &'static str,
     pub manual_update: &'static str,
+    /// Spec 074-A1 (b): whether the plugin files the host's own command produces become a delivery input (by verification
+    /// against the release's payload) or not. `None` until the spec names the host: removal stays narrowed to the old manifest.
+    pub delivery_input: DeliveryInput,
+}
+
+/// Spec 074-A1 (b): the host table's `delivery_input`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DeliveryInput {
+    /// The host's own plugin files are never a delivery input; nothing about the update changes.
+    None,
+    /// `release-payload`: under the `connections` lock and before the host command, the verified plugin tree is snapshotted and
+    /// every operator edit copied durably; after it, the files that equal the release's expected payload enter a new verified
+    /// delivery manifest (`delphi_engine::host_payload`).
+    ReleasePayload,
+}
+
+mod release_payload {
+    include!(concat!(env!("OUT_DIR"), "/release_payload.rs"));
+}
+
+/// The release's expected plugin payload for `host` (path and sha256 of every file), from the checked-in plugin tree this release
+/// ships, hashed at build time. The marketplace hosts install the one tree the `delphi` marketplace publishes; a host with no tree
+/// (a file host, whose files Delphi writes itself) has no expected payload.
+pub fn release_payload(host: &str) -> Option<&'static [(&'static str, &'static str)]> {
+    let tree = match host {
+        "claude-code" | "copilot" | "codex" => "claude-code",
+        _ => return None,
+    };
+    release_payload::RELEASE_PAYLOAD.iter().find(|(name, _)| *name == tree).map(|(_, files)| *files)
+}
+
+/// The folder the host's own command writes the plugin into, relative to the home folder (which anchors it: every component below
+/// is opened with no-follow), where it is a fixed path: Copilot's installed copy. `None` where the folder is versioned by the host
+/// (Claude Code's and Codex's caches name the release), so no fixed root is known.
+pub fn plugin_root(host: &str) -> Option<&'static str> {
+    (host == "copilot").then_some(".copilot/installed-plugins/delphi/delphi")
+}
+
+/// The generator of the release's expected payload, shared with `build.rs`, so its refusals are tested here.
+#[cfg(test)]
+#[path = "../build_payload.rs"]
+pub(crate) mod build_payload;
+
+#[cfg(test)]
+mod payload_list_tests {
+    use super::build_payload::{membership, parse, pin, table, LIST, TREES};
+    use std::path::Path;
+
+    fn repo() -> &'static Path {
+        Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."))
+    }
+
+    fn table_at(root: &Path, list: &str) -> Result<String, String> {
+        table(&pin(root).unwrap(), root, &parse(list)?, &mut |_| {})
+    }
+
+    /// The compiled table is exactly the checked-in list, hashed as the build hashes it. That the list names exactly the tracked
+    /// files of each shipped tree is `tests/release_payload_list.rs`.
+    #[test]
+    fn the_compiled_table_is_exactly_the_list_hashed_as_the_build_hashes_it() {
+        let list = parse(&std::fs::read_to_string(repo().join(LIST)).unwrap()).unwrap();
+        let compiled = super::release_payload("claude-code").unwrap();
+        let mut names: Vec<&str> = compiled.iter().map(|(p, _)| *p).collect();
+        names.sort_unstable();
+        let mut want: Vec<&str> = list.iter().map(|(_, p)| p.as_str()).collect();
+        want.sort_unstable();
+        assert_eq!(names, want);
+        let generated = table(&pin(repo()).unwrap(), repo(), &list, &mut |_| {}).unwrap();
+        for (p, sha) in compiled {
+            assert!(generated.contains(&format!("({p:?}, {sha:?})")), "{p}");
+        }
+    }
+
+    fn tree_with(files: &[(&str, &[u8])]) -> tempfile::TempDir {
+        let t = tempfile::tempdir().unwrap();
+        for (p, b) in files {
+            let f = t.path().join(TREES[0].1).join(p);
+            std::fs::create_dir_all(f.parent().unwrap()).unwrap();
+            std::fs::write(f, b).unwrap();
+        }
+        t
+    }
+
+    #[test]
+    fn a_file_on_disk_that_the_list_does_not_name_never_enters_the_table() {
+        let t = tree_with(&[("a.md", b"a"), (".DS_Store", b"junk"), ("agents/x.md~", b"backup")]);
+        let out = table_at(t.path(), "claude-code a.md\n").unwrap();
+        assert!(out.contains("\"a.md\"") && !out.contains("DS_Store") && !out.contains("x.md~"), "{out}");
+    }
+
+    /// Round 2 P2 2: membership is exact both ways, and a configured tree with no listed file is refused (an empty table would
+    /// make every host file unverifiable).
+    #[test]
+    fn membership_is_exact_and_an_empty_tree_is_refused() {
+        let dir = TREES[0].1;
+        let list = parse("claude-code a.md\nclaude-code sub/b.md\n").unwrap();
+        let tracked = |names: &[&str]| names.iter().map(|n| format!("{dir}/{n}")).collect::<Vec<_>>();
+        assert!(membership(&list, "claude-code", &tracked(&["a.md", "sub/b.md"])).is_ok());
+        let e = membership(&list, "claude-code", &tracked(&["a.md", "sub/b.md", "c.md"])).unwrap_err();
+        assert!(e.contains("c.md"), "tracked but unlisted is named: {e}");
+        let e = membership(&list, "claude-code", &tracked(&["a.md"])).unwrap_err();
+        assert!(e.contains("sub/b.md"), "listed but untracked is named: {e}");
+        assert!(membership(&list, "claude-code", &["elsewhere/a.md".to_string()]).is_err());
+        let t = tree_with(&[("a.md", b"a")]);
+        assert!(table_at(t.path(), "# nothing\n").unwrap_err().contains("names no file"));
+    }
+
+    #[test]
+    fn the_list_refuses_what_is_not_a_plain_listed_regular_file() {
+        for bad in ["other a.md", "claude-code ../a.md", "claude-code /a.md", "claude-code a//b", "claude-code a/", "claude-code", "claude-code a.md\nclaude-code a.md"] {
+            assert!(parse(bad).is_err(), "{bad:?}");
+        }
+        assert_eq!(parse("# c\n\nclaude-code a.md\n").unwrap(), vec![("claude-code".to_string(), "a.md".to_string())]);
+        let t = tree_with(&[("a.md", b"a")]);
+        let dir = t.path().join(TREES[0].1);
+        assert!(table_at(t.path(), "claude-code missing.md").is_err(), "a missing file");
+        std::os::unix::fs::symlink(dir.join("a.md"), dir.join("link.md")).unwrap();
+        assert!(table_at(t.path(), "claude-code link.md").is_err(), "a link");
+        std::fs::create_dir(dir.join("sub")).unwrap();
+        assert!(table_at(t.path(), "claude-code sub").is_err(), "a folder");
+        std::fs::write(dir.join("sub/b.md"), b"b").unwrap();
+        std::os::unix::fs::symlink(dir.join("sub"), dir.join("lsub")).unwrap();
+        assert!(table_at(t.path(), "claude-code lsub/b.md").is_err(), "a link on the way");
+        let fifo = std::ffi::CString::new(dir.join("pipe").as_os_str().as_encoded_bytes()).unwrap();
+        // SAFETY: a valid NUL-terminated path.
+        assert_eq!(unsafe { libc::mkfifo(fifo.as_ptr(), 0o600) }, 0);
+        assert!(table_at(t.path(), "claude-code pipe").is_err(), "a FIFO is refused without blocking");
+        assert!(table_at(t.path(), "claude-code sub/b.md").is_ok());
+    }
+
+    /// Round 2 P2 1: everything is read below the pinned root, so a root path relinked after the pin reads nothing of the new target.
+    #[test]
+    fn the_table_is_read_from_the_pinned_root() {
+        let t = tree_with(&[("a.md", b"a")]);
+        let other = tree_with(&[("a.md", b"evil")]);
+        let link_dir = tempfile::tempdir().unwrap();
+        let link = link_dir.path().join("repo");
+        std::os::unix::fs::symlink(t.path(), &link).unwrap();
+        let pinned = pin(&link).unwrap();
+        std::fs::remove_file(&link).unwrap();
+        std::os::unix::fs::symlink(other.path(), &link).unwrap();
+        let out = table(&pinned, &link, &parse("claude-code a.md").unwrap(), &mut |_| {}).unwrap();
+        let sha_a = "ca978112ca1bbdcafac231b39a23dc4da786eff8147c4e72b9807785afee48bb";
+        assert!(out.contains(sha_a), "hashed the pinned tree's bytes: {out}");
+    }
 }
 
 pub const TEMPLATES: [Template; 2] = [
@@ -91,6 +236,7 @@ pub const TEMPLATES: [Template; 2] = [
         // Proven on Claude Code 2.1.325 to refresh a stale marketplace clone by itself (spec 074 §10.5).
         update: &[&["plugin", "update", "delphi@delphi"]],
         manual_update: "claude plugin update delphi@delphi",
+        delivery_input: DeliveryInput::None,
     },
     Template {
         host: "copilot",
@@ -106,6 +252,7 @@ pub const TEMPLATES: [Template; 2] = [
         // Both proven to run on Copilot CLI 1.0.111; whether the second refreshes the catalog alone was not established.
         update: &[&["plugin", "marketplace", "update", "delphi"], &["plugin", "update", "delphi@delphi"]],
         manual_update: "copilot plugin marketplace update delphi && copilot plugin update delphi@delphi",
+        delivery_input: DeliveryInput::None,
     },
 ];
 
@@ -127,6 +274,7 @@ pub const CODEX_UPDATE_TEMPLATE: Template = Template {
     writes: "Codex's folder (CODEX_HOME, else ~/.codex): its marketplace snapshot under .tmp/marketplaces/delphi/ and the plugin cache under plugins/cache/delphi/",
     manual_remove: "codex plugin remove delphi@delphi && codex plugin marketplace remove delphi",
     manual_update: delphi_engine::mcp_check::CODEX_UPDATE,
+    delivery_input: DeliveryInput::None,
 };
 
 /// The template `delphi connect <host> --update` uses: a host's full template, or Codex's update row.
@@ -635,14 +783,18 @@ pub fn cmd(args: &[String]) -> i32 {
             return 2;
         }
     };
+    let mut ack = None;
     let result = if remove {
         connect_run::remove(t, &proof, &exe, home, &delphi_home)
     } else if update {
-        connect_run::update_from(t, &proof, &exe, home, &delphi_home, release, &link, &source)
+        // Spec 074-A1 (b): the list of saved changes is cleared only after the result naming every copy has been printed.
+        let (r, a) = connect_run::update_from_acked(t, &proof, &exe, home, &delphi_home, release, &link, &source);
+        ack = a;
+        r
     } else {
         connect_run::connect_from(t, &proof, &exe, home, &delphi_home, release, &link, &source)
     };
-    match result {
+    let code = match result {
         Ok(m) => {
             println!("{m}");
             print_hook_line();
@@ -666,7 +818,13 @@ pub fn cmd(args: &[String]) -> i32 {
                 1
             }
         }
+    };
+    if let Some(a) = ack {
+        if let Err(e) = connect_run::clear_saved(&delphi_home, a) {
+            eprintln!("delphi connect: {e}");
+        }
     }
+    code
 }
 
 #[cfg(test)]
