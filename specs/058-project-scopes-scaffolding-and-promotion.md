@@ -1778,3 +1778,95 @@ the findings object is delivered to the triage span only; the trusted planner's 
 4. **Failure and parity.** An unlisted or unverified release cannot use exact-name mode. Identity mode remains subject to §24.16 item 6’s evaluation and call-time refusals. If a binding in the evaluated plan fails its launch check, refuse that launch before delivering the objective, report the reason, and follow E3-1 item 5 for any fresh plan and decision. Do not remove the binding from the approved plan, reuse its approval for a different plan, or switch modes. Keep item 6’s tests. Add coverage for bad evidence at evaluation and launch, a status record for a different connector, and a replacement process. For verified, unchanged 2.1.351 bindings, demonstrate against pinned `main` that both the `connector_reads` and `harness_connector` paths retain their existing outcomes and taint behavior, with no added operator step.
 
 **Slices:** no new estimate; this is inside E3-S1 (#1277).
+
+## 25. Amendment 058-A13: a chat turn does not resend a passage the session already holds (DRAFT, 2026-12-18)
+
+**Status: draft.** Not approved, and nothing in it may be built until the operator approves it. The frontmatter of this file is unchanged. Operator, 2026-12-18, verbatim: "let's please add the skip repeats feature that seems like the most valuable for an orchestrator." Design by the architect; written by the writer. It needs the usual red-team read and the strategist's scope audit before approval. §24 (058-A12) has errata E1 to E4, E3 part 2 and E3 part 2a on `main`; there is no E5, and this amendment does not depend on one.
+
+### 25.1 What is true on `main` today
+
+1. `turn_retrieval::turn` (A12-S3, part 2) retrieves on every chat turn. It builds the turn's text from ranked hits, within `[retrieval] turn_chars` (default 8,000, at most 16,000, 0 for none), at most two text passages per document, and one pointer per below-threshold document. What does not fit is counted in one line.
+2. It keeps no memory of what an earlier turn of the same session was given. The same question in the next turn sends the same passages again (the A12-S3 test `ac_a12_2_every_turn_retrieves_and_what_does_not_fit_is_counted` relies on it). In a long session the same few passages fill the budget every turn, and newer matches are cut and counted instead.
+3. A passage at or above the acting threshold (`internal_generated`, `L3`) goes in as text. A passage below it goes in as a Delphi-written pointer: id (`kb:` and a hash of the path), store, tier, date, size. Tiers come from Delphi's records (R3).
+4. The record of a turn's retrieval, `retrieval.done`, carries `hits`, `pointers`, `more`, `bytes`, `ms`, `mode` and `notice`. It holds no query text.
+5. A talk-only turn (A12-S5) runs in a new harness process, and is handed the text behind each pointer in memory only (`Turn::held`).
+6. Delphi has no signal today that a host compacted its conversation. The Copilot CLI `preCompact` hook was checked on 2026-12-18 on Copilot CLI 1.0.128: it fires with a `trigger` and a `transcriptPath`, and there is no `sessionStart` with `source: compact`. Claude Code has `PreCompact`. Both are named as the `pre-compact` hook in spec 001's host-hook list (subject to its OD-16, which this amendment does not settle); this amendment reads that hook and adds no new route.
+
+### 25.2 Rules (hard; each with its criteria)
+
+- **R1. A passage already sent in this session is not sent again; a pointer takes its place.**
+  - A passage counts as sent when an earlier turn of the same chat session was given it, as text or as a pointer, and that turn's content is still in what the model is given (R6).
+  - In its place the turn gets one line that Delphi writes: the passage's Delphi id, its store, its current tier, and the turn number it was sent in ("already sent, turn N"). It is never left out without a line: a repeat is always visible in the turn's text.
+  - The line counts against `turn_chars` at its own length. The characters it does not take are used by the next-ranked passages that are new, in rank order, as they would have been if the repeat had never matched. The budget, the two-per-document cap and the rest-count of A12-S3 apply as before. A repeat line does not use one of a document's two text places.
+  - `kb_search` is unchanged: it returns passage text whenever asked, repeat or not. The line says so in the one fixed wording the heading already uses.
+- **R2. The repeat key is the content and the tier, not the id.**
+  - The key is a hash of the passage exactly as it is sent (the line after Delphi's formatting, with the tier label, and for a pointer, the pointer's own fields) together with the tier Delphi holds for it now.
+  - A changed hash (the file was edited, re-indexed, re-chunked, or its date or size changed) is not a repeat. A changed tier, up or down, is not a repeat.
+  - Two passages with the same id and different text are two passages.
+- **R3. What is remembered, and for how long.**
+  - The daemon keeps, per chat session, a sent set. An entry holds the hash, the tier, the Delphi id, the store, and the turn number. It never holds the query, the prompt, the passage text, a title or a file name.
+  - The set is bounded by entry count and by age. When either bound is passed, the oldest entries are dropped. A dropped, expired, restarted or never-recorded entry is unknown, and an unknown passage is sent in full. Unknown always fails toward resending.
+  - The set lives in the daemon's memory, is not written to disk and is not carried across a daemon restart.
+- **R4. A repeat requires that the model still has the earlier text (continuity).** A repeat is skipped only when the earlier turn's text is in the history this turn's model is given: a history Delphi composes itself, or a resumed host conversation that Delphi knows holds it. When Delphi cannot show that (a new harness process for each turn, as the talk-only turn runs; a history trimmed under R6 of §24.2; a session Delphi did not start), nothing is a repeat. This is why the talk-only turn resends today and keeps doing so.
+- **R5. Compaction and other resets clear the set.**
+  - A host's own signal that it compacted clears that session's set at once: the Copilot CLI `preCompact` hook and the Claude Code `PreCompact` hook, each delivered to the daemon through the existing hook route and bound to the session it names. A signal that names no known session clears nothing and is ignored.
+  - A host with no such signal gets a window instead: an entry older than `repeat_window_turns` turns is unknown. This is the only protection on such a host, so it is set low.
+  - Any other event that loses the model's earlier text also clears the set: a new session, a history trim, a session resume that Delphi cannot show holds the earlier turns.
+- **R6. A repeat never lends trust.**
+  - The tier on a repeat line is the tier Delphi holds now, never the earlier one. A passage below the acting threshold is never made to look like the text an earlier turn held at a higher tier, and the earlier turn's higher tier does not raise this turn.
+  - A repeat line is Delphi's own words. It sets no tier on the span (`Turn.tier` is computed from text passages in this turn only), as pointers do today.
+  - A pointer line, whether new or a repeat, carries no passage text, no title and no file name (R3 of §24.2 stands).
+- **R7. The setting.** `[retrieval] skip_repeats`, a boolean, default `true`. `false` restores the A12-S3 behaviour exactly: nothing is remembered. Three bounds are configurable, each with a hard maximum, and a value above its maximum is refused when the config loads, as `turn_chars` is.
+- **R8. Counts only in the record.** `retrieval.done` gains `repeats_skipped` (how many passages were replaced by a repeat line), `chars_reclaimed` (the characters of those passages less the characters of their lines) and `sent_set_size` (entries held for the session after this turn). Nothing else about the set is recorded.
+
+### 25.3 Threat note
+
+1. **A pointer must carry no passage content.** A pointer's fields are Delphi's id, the store, the tier and a turn number: all written by Delphi. If a repeat line were built from the passage's title, heading or path, a hostile note would get its words into every later turn. The test is in S1.
+2. **A repeat must not borrow trust.** An untrusted passage that matches an earlier trusted one by id, or that replaces it after an edit, must be sent under its own tier and its own hash. The key includes both, and R6 forbids the line carrying anything but the current tier.
+3. **A reset that fails to happen hides context.** The harm of a skipped passage the model no longer has is a worse answer, not a wider reach. So every doubt resends. Even so, a bug that resets too rarely is a quiet failure; S2 tests each reset and `sent_set_size` makes the state visible.
+4. **State is data about what the operator was shown.** The set holds hashes and ids only, never query text, and is not persisted. A hash of a short passage may be guessable by someone holding the corpus, and the set is not readable by any tool or role.
+5. **No authority is added.** The amendment removes bytes from a turn. It opens no tool, grants no tier, approves nothing, and sends nothing outside the daemon. The hook route it reads is the existing one.
+
+### 25.4 Slices
+
+| Slice | Does | Rules and criteria | Hours | Needs |
+| :-- | :-- | :-- | :-- | :-- |
+| A13-S0 | this amendment; the red-team read | | done when approved | |
+| A13-S1 | the per-session sent set in the daemon, the repeat key, the "already sent, turn N" line, the budget accounting, continuity | R1, R2, R4, R6; AC-A13-1 to AC-A13-5 | 4 to 6 | A13-S0 |
+| A13-S2 | resets: the Copilot `preCompact` and Claude Code `PreCompact` signals, the window for a host with none, bounds, restart, unknown | R3, R5; AC-A13-6 to AC-A13-9 | 3 to 4 | A13-S1 |
+| A13-S3 | tier interaction: tier in the key, no borrowed trust, pointer lines for below-threshold passages, the talk-only turn | R2, R6; AC-A13-10 to AC-A13-12 | 2 to 3 | A13-S1 |
+| A13-S4 | `[retrieval]` keys, `config.example.toml`, `docs/reference/config.md`, `schemas/config.schema.json`, `retrieval.done` counts, changelog entry | R7, R8; AC-A13-13 to AC-A13-15 | 2 to 3 | A13-S1 |
+
+About 11 to 16 hours. S2, S3 and S4 may run in either order after S1. Each is its own pull request. No gate-changing path is touched (S2 reads the hook route; it does not change a gate).
+
+**Where S4 changes things.** `[retrieval] skip_repeats` (bool, default `true`), `repeat_window_turns` (default 8, at most 64), `repeat_max_entries` (default 256, at most 2048) and `repeat_ttl_minutes` (default 120, at most 1440): `crates/delphi-adapter/src/config.rs` (the struct, its default and its load-time bounds, as for `turn_chars`), `crates/delphi/config.example.toml`, `docs/reference/config.md`, and `schemas/config.schema.json`, with a test that the example and the schema parse the same keys.
+
+### 25.5 Acceptance criteria
+
+Each test names its criterion (`specs/058 A13 AC-n`, per `specs/133` §2.1).
+
+- **AC-A13-1.** The same question in two turns of one session: the second turn's text holds one "already sent, turn 1" line for each passage the first sent, and the passage text only once in the session.
+- **AC-A13-2.** The characters a repeat line saves go to new passages: with a budget that fits three passages, a second turn whose top two are repeats and whose third and fourth are new carries both new passages, inside the budget, and the line total counted against `turn_chars`.
+- **AC-A13-3.** A repeat is never silent: the repeat line is present for every skipped passage, and the turn's rest-count still names what did not fit.
+- **AC-A13-4.** A file edited between turns, so its chunk text changes, is sent in full again. The same file touched but unchanged in text is a repeat.
+- **AC-A13-5.** A turn whose earlier text is not in the model's history (a new process for each turn; a trimmed history; a session Delphi did not start) resends everything.
+- **AC-A13-6.** After the Copilot `preCompact` signal for the session, the next turn resends every passage. The same with the Claude Code `PreCompact` signal. A signal naming another session changes nothing.
+- **AC-A13-7.** On a host with no compaction signal, an entry older than `repeat_window_turns` turns is resent.
+- **AC-A13-8.** More entries than `repeat_max_entries`, or older than `repeat_ttl_minutes`, are dropped oldest first and resent when next matched.
+- **AC-A13-9.** A daemon restart empties every set; the next turn resends.
+- **AC-A13-10.** A passage sent at `L3`, then re-recorded at `L0`, is not a repeat: it is now a below-threshold pointer with its current tier. A passage sent as a pointer at `L0` and now ratified at `L3` is sent as text.
+- **AC-A13-11.** A repeat line carries only the id, store, tier and turn number: a marker string in a passage's text, title or file name appears in no repeat line. An untrusted passage with the same id as an earlier trusted one is never shown with the earlier tier.
+- **AC-A13-12.** A repeat line adds nothing to `Turn.tier`: a turn that holds only repeat lines and pointers does not lower the span, as today. The talk-only turn resends and keeps `held`.
+- **AC-A13-13.** `skip_repeats = false` gives the A12-S3 text byte for byte, and `retrieval.done` shows `repeats_skipped: 0`.
+- **AC-A13-14.** `retrieval.done` carries `repeats_skipped`, `chars_reclaimed` and `sent_set_size` as integers and no query, passage text or hash.
+- **AC-A13-15.** Each new key loads with its default, and a value above its maximum, a negative value or a misspelt key is refused with the key named. The example config, the reference table and the schema list all four keys.
+
+### 25.6 Decisions for the operator
+
+- **OD-1.** Whether a below-threshold pointer that repeats is also replaced by a repeat line (this draft says yes: it saves little per line but keeps one rule). The alternative leaves pointers as A12-S3 writes them.
+- **OD-2.** The defaults: window 8 turns, 256 entries, 120 minutes. They are guesses; the counts of R8 are how they are tuned after S4 ships.
+- **OD-3.** Whether a host session that Delphi did not launch (§24.9: only served over MCP) is out of scope, as this draft says. Hooks in such a session reach the daemon, but A13 changes only what a daemon-launched turn is given.
+
+### 25.7 Review
+
+Not yet read. Required before approval: the cross-family red-team read of §25.3, and the strategist's scope audit of the four slices.
