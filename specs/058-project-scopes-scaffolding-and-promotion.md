@@ -4,7 +4,7 @@ title: "058: Project scopes, scaffolding, indexes and promotion to shared memory
 author: architect
 timestamp: 2026-10-30T00:00:00Z
 status: approved   # approved and ratified by the operator on 2026-10-30; this spec is the explicit authorization to amend the project-clean rule in 006
-approved_by: operator (2026-10-30)   # amendment 058-A11 (§23): operator 2026-12-05, "i approve the spec/concept"; "merge 983"; "yeah go with B"; amendment 058-A12 (§24, revision 3b): operator 2026-12-15, "yes to both of your recommendations and 058-A12 is approved now. S1 can ship first."
+approved_by: operator (2026-10-30)   # amendment 058-A11 (§23): operator 2026-12-05, "i approve the spec/concept"; "merge 983"; "yeah go with B"; amendment 058-A12 (§24, revision 3b): operator 2026-12-15, "yes to both of your recommendations and 058-A12 is approved now. S1 can ship first."; erratum 058-A12-E5 (§24.18): operator 2026-12-18, "approve 058-A12-E5"
 reviewed_by: [council:t_0012, council:t_0001]   # 058-A12: daemon Council t_0001 of session host-7c197921d47b8a0f on revision 1, record committed as missions/host-7c197921d47b8a0f/councils/001-follow-daedalus-project-layer-recommenda.md; plus the cross-family red-team read ask_family t_0002 (gemini-4-carbon-medium) on revision 2, folded in §24.8 (no committed record: specs/153 R1). Amendment 058-A11 only: daemon Council of session host-0d4e33d74b032f73, 2026-12-05, record committed as missions/2026-12-04-moved-projects-058-a11/councils/006-review-proposed-amendment-058-a11-23-of.md
 governed_by: "GOVERNANCE.md"
 review_rubric: "REVIEW.md"
@@ -808,7 +808,7 @@ None open. The operator answered on 2026-12-04, verbatim: "1. yes please. 2. 2. 
 | A12-S2 | investigator: does Delphi record each project note's writing span? | §24.1 item 3 | 1 |
 | A12-S3 | retrieval on every turn over every store, with Delphi-written pointers and tiers from Delphi's record | R2, R3, AC-2, AC-3 | 4-6 |
 | A12-S4 | per-turn tiers in the session history | R6, AC-6; spec 030 §5 amendment | 3-4 |
-| A12-S5 | the orchestrator's talk-only turn and the dispatch card | R4, R5, AC-4, AC-5; amendments to specs 009, 020 and 062 §6.3 | 5-8 |
+| A12-S5 | the orchestrator's talk-only turn and the dispatch card | R4, R5, AC-4, AC-5; amendments to specs 009, 020 and 062 §6.3; parts 3 and 4: §24.18 | 5-8 (revision 2, historical; revised by §24.8, §24.10 and §24.14; parts 3, 4 and 4b: §24.18) |
 
 S1 ships alone first. S3 depends on S2. S5 depends on S3 and S4.
 
@@ -1779,9 +1779,70 @@ the findings object is delivered to the triage span only; the trusted planner's 
 
 **Slices:** no new estimate; this is inside E3-S1 (#1277).
 
+### 24.18 Erratum 058-A12-E5 (approved 2026-12-18): A12-S5 parts 3 and 4 in the spec; A12-S3 part 3b closed by E2; two meanings of `findings` (2026-12-17; revised 2026-12-18 after the red-team's HOLD on #1291)
+
+**Status: approved** by the operator on 2026-12-18, verbatim: "approve 058-A12-E5" (PR #1291, at `81c2383fb`, after the cross-family `red-team` read returned CLEAR). Recorded in the session that holds the operator's turn (135 §20.3). It changes no rule or authority of §24.2 to §24.17. It places work those sections already require into parts, keeps §24.14's order, and names acceptance cases.
+
+1. **A12-S5 parts 3 and 4** (one pull request each, plus the activation step 4b). Parts 1 and 2 are as the tracker records. §24.14's order holds: parts 3 and 4 come after E3-S4.
+
+| Part | Scope | Hours (est.) | After |
+| :-- | :-- | --: | :-- |
+| A12-S5.3 | §24.10 item 5 (the expandable "context used" line: used and left out, by count, store, tier and Delphi id only, §24.8 P2-1(a)); item 6 (a carrier's limit, once, in Settings › Connectors & CLIs, with its fix, under spec 151); item 8 (AC-A12-8) | 2 to 3 | A12-S5.2, E3-S4 |
+| A12-S5.4 | §24.13 rule 2 as spec 020-A1 (§11) carries it out: rules 1 to 4 and 6 to 10, with **rule 5 off**; the composed gate (item 2); not rule 4A (E3-S5) | 11 to 15 | E3-S4 |
+| A12-S5.4b | activation: rule 5 on | 2 to 3 | A12-S5.4, E3-S5 |
+
+   Rules 1 and 3 (the proven-hook record; taint published before bytes, under the span lock) are built once: by A12-S5.4, or by E3-S5 if it lands first; the other reuses them. E3-S5's row in §24.14 is unchanged.
+
+   **Shipped mode (rule 5 off).** The launch refusal for a span that starts at L1 or lower stays on every carrier. During a run, a Delphi-owned read that would lower a span's ceiling returns its text only when every ceiling-dependent native capability the span holds above the new ceiling (020-A1 rule 4) is **disabled** for the span or **validated at effect start** on a current proven record. The ceiling and epoch are published first (rule 3), and only then are the bytes returned. Otherwise the read returns Delphi-written pointers, the ceiling does not drop, and nothing is shown as an error. This applies rule 4A's *validated* and *disabled* branches without its *drained* branch, which E3-S5 adds. It is §24.13 rule 2 item 3 ("where Delphi cannot gate"), not a new rule. On a carrier without a current proven record, no capability counts as validated. The orchestrator's attended chat turn always gets pointers (020-A1 rule 6).
+
+   **A12-S5.4 acceptance:**
+   - (a) *Shipped mode (rule 5 off):*
+     - (i) a span that starts at L1 or lower is refused at launch, on every carrier;
+     - (ii) the attended chat turn never receives below-threshold text in a tool result;
+     - (iii) a below-threshold native read on a carrier without a proven hook gets pointers, with no error shown;
+     - (iv) **mid-run:** a span starts at L3. A Delphi-owned read of `L0` text then:
+       - with shell offered to the span and a hook `allow` outstanding for a native shell call whose effect has not started: returns pointers, and the ceiling stays, when shell is not validated at effect start (proven carrier and unproven carrier, both);
+       - with the same outstanding `allow`, on a fixture carrier that validates shell at effect start: returns the text after the new ceiling is published, and the pending effect does not start;
+       - in a separate fixture where shell was never offered to the span and no shell grant exists ("disabled", 020-A1 rule 4A): returns the text after the new ceiling is published;
+     - (v) the tests that part 3b broke are run under (a). Each passes, or is listed in the pull request with the native capability that kept its text back. The count is recorded before merge.
+   - (b) *Conformance of the inactive path, isolated* (a test configuration that enables rule 5 in the test only; no release build can set it): 020-A1's test list, except its release test.
+   - (c) *The composed gate* (item 2), with rule 5 off.
+   - (d) *Carried from A12-S3 part 3a's review:*
+     - a tool-level `kb_search` test on a fixture that registers a project layer;
+     - what a layer pointer's `size` measures (the matched passage's, today) is stated and tested.
+
+   **A12-S5.4b acceptance (activation):**
+   - 020-A1's release test (rule 4A) passes;
+   - with E3-S5 merged and rule 5 on, on a proven carrier: a span that starts at L1 or lower launches; the drained branch returns text where (a)(iv) returned pointers; (a)(v)'s list is re-run and its count recorded;
+   - every effect above the lowered ceiling is denied or carded;
+   - on a carrier that is not proven, (a) still holds.
+
+2. **One effective gate per launch, by carrier.** The effective gate is the single Delphi `PreToolUse` entry this launch installs: this launch's nonce, matcher `.*`, answered by the span's bridge. It is proven in force by `pretooluse_in_force` before the objective is sent.
+   - **Claude with account connectors:** #1277's entry (`__claude-hook`). On each call, #1277's connector decision runs first, unchanged, against the plan's evaluated bindings. Then 020-A1's ceiling decision runs. A deny from either blocks the call. No second entry is added, so #1277's overlap refusal still fires for any other hook.
+   - **Claude without connectors:** the same entry is installed (today #1277 installs it only with connectors). The connector step has no bindings and passes nothing as a connector call; the ceiling step runs as above. When the entry is not proven in force, the launch is **not** refused for that alone: it runs on `main`'s path as an unproven carrier (020-A1 rule 2), with no hook-dependent grant, no below-threshold bytes during the run (pointers, per item 1's shipped mode), and no approval reused for a changed plan. Only a launch that depends on the hook (a hook-dependent grant, or account connectors as above) is refused when the entry is not proven in force.
+   - **Other supported carriers** (`agy`, `codex`, `copilot`): the effective gate is the carrier's one Delphi hook where spec 020 §8.3 installs one, otherwise none.
+   - **Coverage is part of the proof.** The record of 020-A1 rule 1 is made for this effective gate, keyed to its configuration, and must classify and reach every capability in the carrier's inventory. Anything not covered makes the carrier **unproven**: no gate, a gate that does not reach a capability, a failure mode that fails open (spec 020 §8.3 records this for `agy` 1.5.27), or an entry not proven in force. #1277's launch evidence is separate and unchanged.
+
+   Tests, with rule 5 off:
+   - `connector_reads` and `harness_connector` keep #1277's outcomes and taint behaviour (the pinned-`main` comparison of §24.17);
+   - a foreign `PreToolUse` hook still refuses the connector launch;
+   - a ceiling deny and a connector deny each block the call alone;
+   - **without connectors:** a Claude launch with no bindings has the entry proven in force, and a native call above the span's ceiling is denied by it. With the entry removed from the effective settings, an above-threshold launch with no hook-dependent grant still starts as unproven (as on `main`), gets pointers for below-threshold reads, and holds no hook-dependent grant; a launch that needs a hook-dependent grant is refused;
+   - a carrier whose gate misses a capability in its inventory records as unproven.
+
+3. **AC-A12-8** keeps §24.10 item 8's scope: every case of §24.2 to §24.9, in the app and in `delphi chat`. Every case asserts a reply, with no refusal or error shown in its place. Each case also asserts the prohibitions that apply to it:
+   - (i) where the orchestrator's attended turn handled below-threshold material: no raw below-threshold text reached that turn's tool-holding process (only pointers, or the talk-only process);
+   - (ii) where an effect was attempted: it ran only with the authority required at its start (the span's ceiling, or an approval bound to it), not with authority granted before a later drop;
+   - (iii) where a dispatch occurred: no child started without approval **when its evaluated plan requires approval** (OD-4, E3-1).
+
+   **A control that is allowed without a card, and its pair:** after a below-threshold read, a dispatch whose exact evaluated plan (for the actual carrier and mode) returns `NoCard` under E3-1 and §24.16 starts with no card at the reader's tier; the test asserts that no approval was asked. Its pair is the same dispatch with one off-list grant added to the evaluated plan; that one requires a card and does not start without approval. A role's name or a "read-only" label is never the test's criterion; the evaluated plan is. A case from §24.12 onward is added to AC-A12-8, by name, in the pull request of the slice that builds it.
+
+4. **A12-S3 part 3b is closed by E2.** §24.8 P0-1's read-time refusal in every span that holds a tool was replaced by §24.13 rule 2, which the operator approved on 2026-12-15. §24.13 rule 2 governs; it is built as A12-S5.4 and A12-S5.4b. Part 3b is not built, and its work-in-progress patch is not landed. On approval of this erratum, A12-S3 is complete with parts 1 to 3a, and its state becomes built.
+
+5. **Two things are called `findings`.** In §24.15 and spec 003-A1 §6, `findings` is the reader's typed sensor object (closed schema, validated by Delphi, delivered only to the triage span). It is not the `findings` knowledge zone of spec 116 §5 (the files `record_finding` writes, given to every role by 106-A8). The two share only the name.
 ## 25. Amendment 058-A13: a chat turn does not resend a passage the session already holds (DRAFT, 2026-12-18)
 
-**Status: draft.** Not approved, and nothing in it may be built until the operator approves it. The frontmatter of this file is unchanged. Operator, 2026-12-18, verbatim: "let's please add the skip repeats feature that seems like the most valuable for an orchestrator." Design by the architect; written by the writer. It needs the usual red-team read and the strategist's scope audit before approval. §24 (058-A12) has errata E1 to E4, E3 part 2 and E3 part 2a on `main`; there is no E5, and this amendment does not depend on one.
+**Status: draft.** Not approved, and nothing in it may be built until the operator approves it. The frontmatter of this file is unchanged. Operator, 2026-12-18, verbatim: "let's please add the skip repeats feature that seems like the most valuable for an orchestrator." Design by the architect; written by the writer. It needs the usual red-team read and the strategist's scope audit before approval. §24 (058-A12) has errata E1 to E5 on `main` (E5, §24.18, approved 2026-12-18, concerns A12-S5 parts 3 and 4 and A12-S3 part 3b); this amendment depends on none of them beyond A12-S3 part 2.
 
 ### 25.1 What is true on `main` today
 

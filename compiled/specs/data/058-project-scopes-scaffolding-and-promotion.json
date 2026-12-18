@@ -417,50 +417,56 @@
       "title": "Erratum 058-A12-E3, Part 2a (APPROVED): a Claude version that shows connector identity only at launch (2026-12-17)"
     },
     {
-      "level": 2,
+      "level": 3,
       "line": 1782,
+      "number": "24.18",
+      "title": "Erratum 058-A12-E5 (approved 2026-12-18): A12-S5 parts 3 and 4 in the spec; A12-S3 part 3b closed by E2; two meanings of `findings` (2026-12-17; revised 2026-12-18 after the red-team's HOLD on #1291)"
+    },
+    {
+      "level": 2,
+      "line": 1843,
       "number": "25",
       "title": "Amendment 058-A13: a chat turn does not resend a passage the session already holds (DRAFT, 2026-12-18)"
     },
     {
       "level": 3,
-      "line": 1786,
+      "line": 1847,
       "number": "25.1",
       "title": "What is true on `main` today"
     },
     {
       "level": 3,
-      "line": 1795,
+      "line": 1856,
       "number": "25.2",
       "title": "Rules (hard; each with its criteria)"
     },
     {
       "level": 3,
-      "line": 1822,
+      "line": 1883,
       "number": "25.3",
       "title": "Threat note"
     },
     {
       "level": 3,
-      "line": 1830,
+      "line": 1891,
       "number": "25.4",
       "title": "Slices"
     },
     {
       "level": 3,
-      "line": 1844,
+      "line": 1905,
       "number": "25.5",
       "title": "Acceptance criteria"
     },
     {
       "level": 3,
-      "line": 1864,
+      "line": 1925,
       "number": "25.6",
       "title": "Decisions for the operator"
     },
     {
       "level": 3,
-      "line": 1870,
+      "line": 1931,
       "number": "25.7",
       "title": "Review"
     }
@@ -468,7 +474,7 @@
   "schema_version": 1,
   "source": {
     "path": "specs/058-project-scopes-scaffolding-and-promotion.md",
-    "sha256": "d24e50b1a9436b19ea2489fc52d9a071e1cc6344b44886e39d14228b413d88f6"
+    "sha256": "bd075413e89ef18353e5e8b8667b5fe170b69f5d4caa4effc79d13d2492e6735"
   },
   "source_status_at_hash": {
     "line": {
@@ -481,7 +487,7 @@
       },
       "text": "status: approved   # approved and ratified by the operator on 2026-10-30; this spec is the explicit authorization to amend the project-clean rule in 006"
     },
-    "sha256": "d24e50b1a9436b19ea2489fc52d9a071e1cc6344b44886e39d14228b413d88f6",
+    "sha256": "bd075413e89ef18353e5e8b8667b5fe170b69f5d4caa4effc79d13d2492e6735",
     "word": "approved"
   },
   "spec": {
