@@ -1069,6 +1069,13 @@ fn tag_contents(r: &mut Value, generation: Option<u64>) {
     }
 }
 
+/// The one daemon call a roots-bound server still makes: `kb_retrieve`'s project research group, whose arguments carry nothing of the
+/// roots' project. It goes out on the session's own link (the launch folder, no binding), so it is answered exactly as on `main`, and
+/// the group is labelled as the launch folder's (062-A4; part 3 binds the daemon).
+fn unbound_research(method: &str, args: &Value) -> bool {
+    method == "host.search_kb" && args.get("only").and_then(Value::as_str) == Some("project_research")
+}
+
 /// The refusal of a daemon call from a roots-bound server (a backstop: no daemon-backed tool runs on one). Fixed words only (R-8).
 const ROOTS_NO_DAEMON: &str = "scope_changed: this project came from the host's roots, which Delphi's daemon cannot confirm yet, so nothing was sent to it. Try the call again";
 
@@ -1568,7 +1575,7 @@ impl Server {
                         // 062-A4: for a project the host's roots chose, the group is the launch folder's, exactly as before roots: the
                         // daemon is asked from the launch folder with no binding, and nothing of the roots' project is sent to it.
                         Some(reach) if u == crate::host_labels::Use::Explore => {
-                            let group = self.launch_daemon("host.search_kb", &json!({"query": q, "limit": limit(5, 10), "use": u.as_str(), "scope": reach.as_str(), "only": "project_research"}));
+                            let group = self.daemon("host.search_kb", &json!({"query": q, "limit": limit(5, 10), "use": u.as_str(), "scope": reach.as_str(), "only": "project_research"}));
                             let text = crate::shared_research::with_research_group(&text, group.as_deref().ok(), crate::host_labels::POINTER);
                             // Said so: the group is the launch folder's, not the project the roots chose (fixed words only, R-8).
                             if self.roots_bound { text.replacen(RESEARCH_GROUP, LAUNCH_RESEARCH_GROUP, 1) } else { text }
@@ -1688,16 +1695,12 @@ impl Server {
 
     /// A call through the daemon's host socket; the daemon's own answer, or why it could not be asked. How long the socket waits
     /// depends on the method ([`socket_wait`]).
+    /// On a server the host's roots bound, only [`unbound_research`] goes out (062-A4).
     fn daemon(&self, method: &str, args: &Value) -> Result<String, String> {
-        if self.roots_bound {
+        if self.roots_bound && !unbound_research(method, args) {
             return Err(ROOTS_NO_DAEMON.to_string());
         }
-        self.launch_daemon(method, args)
-    }
-
-    /// A daemon call whose arguments carry nothing of this call's project: it goes out on this session's own link (the launch folder,
-    /// no binding), so it is answered exactly as it was before roots, whatever project the roots bound the call to (062-A4).
-    fn launch_daemon(&self, method: &str, args: &Value) -> Result<String, String> {
+        // This session's own link: the launch folder, no binding, so the daemon answers as it did before roots.
         let link = self.link.as_ref().ok_or_else(|| self.no_link())?;
         link.call_within(method, args, socket_wait(method)).map(|v| v.to_string())
     }
