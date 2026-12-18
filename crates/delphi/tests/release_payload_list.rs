@@ -1,7 +1,7 @@
 //! Spec 074-A1 (b), S7 part 3: the checked-in `release-payload.list` names exactly the tracked files of each plugin tree the release
 //! ships, so the build's expected payload is what the release ships and nothing else (an untracked `.DS_Store` or an editor's
 //! backup cannot enter it, and a tracked file cannot be left out). `build.rs` starts no process, so this check lives here, where CI
-//! runs it on every pull request. Only a genuine source archive (no `.git` at the repository root or above) skips it, and never
+//! runs it on every pull request. Only a genuine source archive (no `.git` at the repository root) skips it, and never
 //! when `CI` is set; inside a checkout any git failure fails it. The build still hashes only the list.
 
 #[path = "../build_payload.rs"]
@@ -19,9 +19,10 @@ fn git(args: &[&str]) -> std::io::Result<std::process::Output> {
     Command::new("git").arg("-C").arg(repo()).args(args).env_remove("GIT_DIR").env_remove("GIT_WORK_TREE").env_remove("GIT_INDEX_FILE").output()
 }
 
-/// A genuine source archive: no `.git` (folder, or a work tree's file) at the repository root or anywhere above it.
+/// A genuine source archive: no `.git` (a folder, or a linked work tree's file) at the repository root itself. A `.git` above it
+/// (an archive unpacked inside another repository) does not make it a checkout of this one.
 fn source_archive() -> bool {
-    !repo().ancestors().any(|d| d.join(".git").symlink_metadata().is_ok())
+    repo().join(".git").symlink_metadata().is_err()
 }
 
 #[test]
@@ -29,7 +30,7 @@ fn the_payload_list_is_exactly_the_tracked_files_of_each_shipped_tree() {
     if source_archive() {
         // in CI the checkout is always there: a missing `.git` is a broken checkout, never a skip
         assert!(std::env::var_os("CI").is_none(), "CI is set but {} has no `.git`: the membership check cannot run", repo().display());
-        eprintln!("a source archive (no `.git` here or above); skipped (the build hashes only the list)");
+        eprintln!("a source archive (no `.git` at the repository root); skipped (the build hashes only the list)");
         return;
     }
     // inside a checkout every git failure is a failure, never a skip
