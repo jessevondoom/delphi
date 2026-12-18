@@ -310,91 +310,97 @@
     },
     {
       "level": 3,
-      "line": 657,
+      "line": 660,
       "number": null,
       "title": "6H.1 What exists today"
     },
     {
       "level": 3,
-      "line": 674,
+      "line": 679,
       "number": null,
       "title": "6H.2 Presence"
     },
     {
       "level": 3,
-      "line": 683,
+      "line": 708,
       "number": null,
       "title": "6H.3 The tools"
     },
     {
       "level": 3,
-      "line": 703,
+      "line": 743,
       "number": null,
       "title": "6H.4 The store"
     },
     {
       "level": 3,
-      "line": 719,
+      "line": 765,
       "number": null,
       "title": "6H.5 Delivery"
     },
     {
       "level": 3,
-      "line": 737,
+      "line": 785,
       "number": null,
       "title": "6H.6 Rules in code"
     },
     {
       "level": 3,
-      "line": 755,
+      "line": 813,
       "number": null,
       "title": "6H.7 Display"
     },
     {
       "level": 3,
-      "line": 763,
+      "line": 821,
       "number": null,
       "title": "6H.8 Hooks per host, and the end-of-turn and compaction events"
     },
     {
       "level": 3,
-      "line": 783,
+      "line": 841,
       "number": null,
       "title": "6H.9 Authority"
     },
     {
       "level": 3,
-      "line": 798,
+      "line": 863,
       "number": null,
       "title": "6H.10 Dependencies and what is out"
     },
     {
       "level": 3,
-      "line": 808,
+      "line": 874,
       "number": null,
-      "title": "6H.11 Decisions (open, with recommendations)"
+      "title": "6H.11 Simpler alternative considered (GOVERNANCE §2)"
     },
     {
       "level": 3,
-      "line": 827,
+      "line": 878,
       "number": null,
-      "title": "6H.12 Acceptance criteria (each mapped to its test, spec 133)"
+      "title": "6H.12 Decisions (open, with recommendations)"
     },
     {
       "level": 3,
-      "line": 848,
+      "line": 907,
       "number": null,
-      "title": "6H.13 Slices (each one pull request; none may be claimed while this is a draft)"
+      "title": "6H.13 Acceptance criteria (each mapped to its test, spec 133)"
     },
     {
       "level": 3,
-      "line": 861,
+      "line": 932,
       "number": null,
-      "title": "6H.14 Not verified"
+      "title": "6H.14 Slices (each one pull request; none may be claimed while this is a draft)"
+    },
+    {
+      "level": 3,
+      "line": 946,
+      "number": null,
+      "title": "6H.15 Not verified"
     },
     {
       "level": 2,
-      "line": 885,
+      "line": 973,
       "number": "7",
       "title": "Verification Plan"
     }
@@ -402,7 +408,7 @@
   "schema_version": 1,
   "source": {
     "path": "specs/001-governance-and-manifests.md",
-    "sha256": "99c95beb32c4ad63fa2af04a064d97fdb9a26fc231fb82941e663c0d78d41a2d"
+    "sha256": "4775cc51e6d4e13943944172e19ba6a1796895808365f2dadd70b16e03c4da33"
   },
   "source_status_at_hash": {
     "line": {
@@ -415,7 +421,7 @@
       },
       "text": "status: approved   # by the operator, 2026-10-23, after Council 002"
     },
-    "sha256": "99c95beb32c4ad63fa2af04a064d97fdb9a26fc231fb82941e663c0d78d41a2d",
+    "sha256": "4775cc51e6d4e13943944172e19ba6a1796895808365f2dadd70b16e03c4da33",
     "word": "approved"
   },
   "spec": {
@@ -430,10 +436,10 @@
   "summary": {
     "kind": "quote",
     "span": {
-      "end": 2764,
+      "end": 2863,
       "end_line": 34,
       "line": 29,
-      "start": 2273
+      "start": 2372
     },
     "text": "This specification defines the machine-validated schemas and runtime contracts that enforce [GOVERNANCE.md](../GOVERNANCE.md):\n1. Declarative **Agent Manifest Schema** (`agents/<role>/AGENT.md`).\n2. Progressive-Disclosure **Skill Package Schema** (`skills/<skill>/SKILL.md` + `scripts/`).\n3. Inter-Agent **Structured Handoff Envelope** (`HandoffEnvelope`).\n4. Knowledge Base & Memory **Provenance / Information Flow Control (IFC) Frontmatter**.\n5. **Canonical Role IDs & Theme Packs** (§6)."
   }
