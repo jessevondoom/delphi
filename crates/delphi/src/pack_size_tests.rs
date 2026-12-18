@@ -21,7 +21,7 @@ const MEASURED: &[(&str, Option<usize>)] = &[
     ("investigator", Some(21253)),
     ("strategist", Some(22100)),
     ("red-team", Some(20751)),
-    ("writer", Some(18029)),
+    ("writer", Some(20135)), // 18,029 before spec 116 G5-all-roles added the `record_finding` paragraph to every charter
     ("messenger", None),
     ("validator", Some(19292)),
     ("administrator", Some(20167)),
@@ -105,7 +105,7 @@ const TASK_SKILLS: [&str; 4] = ["git-pr-packaging", "git-merge-and-conflict-reso
 const OVER_AT_J5: &[(&str, usize)] = &[
     ("skill git-merge-and-conflict-resolution", 12_288), // 11,818 measured after the trim (12,505 at J5)
     ("skill agentic-ci-cd-strategy", 15_360),            // 14,910 measured after the trim (15,291 at J5)
-    ("the merge, CI and pull request task", 59_392),     // 57,699 measured after the trim (58,135 at J5)
+    ("the merge, CI and pull request task", 59_904),     // 57,699 measured after the trim (58,135 at J5); 59,848 with the spec 116 G5-all-roles charter paragraph
 ];
 
 /// One measured budget: what, its bytes, its bound.

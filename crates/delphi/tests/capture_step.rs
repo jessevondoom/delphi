@@ -46,7 +46,8 @@ fn both_charters_end_with_a_capture_step_that_only_stages() {
             assert!(step.contains(must), "{role}: the capture step lacks {must:?}");
         }
         // The host tools that stage are not on these roles' worker lists (`specs/113` §4), so the charter must not promise them.
-        for tool in ["propose_note", "suggest_rule", "record_finding", "record_session_summary"] {
+        // (`record_finding` is not on the list: every role's worker holds it, `specs/116` §5 item 10.)
+        for tool in ["propose_note", "suggest_rule", "record_session_summary"] {
             assert!(!charter.contains(&format!("`{tool}`")), "{role}: names `{tool}`, which the role does not hold");
         }
         // No write scope reaches a ratified file or a role's memory.

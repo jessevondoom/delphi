@@ -599,7 +599,7 @@ pub const HOST_KEYS: [&str; 5] = ["session", "tool", "cwd", "role", "model"];
 /// The host tool's input: the finding, and the role the host is acting in.
 pub fn host_input_schema() -> Value {
     let mut s = input_schema();
-    s["properties"]["role"] = json!({"type": "string", "description": "The Delphi role you are acting in (any role from list_roles). Only `investigator` and `scout` may use `supersedes`."});
+    s["properties"]["role"] = json!({"type": "string", "maxLength": 64, "description": "The Delphi role you are acting in (any role from list_roles). Only `investigator` and `scout` may use `supersedes`."});
     s["properties"]["model"] = json!({"type": "string", "maxLength": 40, "description": "Your model's name, as a label."});
     if let Some(required) = s["required"].as_array_mut() {
         required.push(json!("role"));
