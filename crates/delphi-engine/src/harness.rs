@@ -96,10 +96,63 @@ pub struct LaunchProfile {
     /// Copilot L1 (`specs/132` §6.2, C8): the bridge tools the seat is offered, by their own names. Non-empty with `mcp_config` set
     /// puts the bridge's config on the launch and narrows the CLI to exactly these tools; no native tool is offered.
     pub copilot_tools: Vec<String>,
+    /// The plan's native tools are the whole list, even under `Tools::Standard` (spec 058 E3-1): `--tools` is passed with `native_tools`, so
+    /// the CLI's standard set is not left to its own default. Set by the plan launch, never by a profile.
+    pub native_allowlist: bool,
+    /// The launch's connector gate (§24.16 item 6): when set, the first turn (the objective and context) is withheld until this launch's
+    /// own SessionStart hook has proved itself with the launch's nonce and its own `mcp_status` report has been verified.
+    pub gate: Option<GateCheck>,
+    /// A discovery launch (§24.16 item 6): start, settle the account connectors, and stop with this process's own `mcp_status` report in
+    /// [`Session::reported`]. No user message is ever written, so there is no model turn and no cost.
+    pub preflight: bool,
 }
 
+/// How one launch proves its connector gate before the objective is sent.
+#[derive(Debug, Clone)]
+pub struct GateCheck {
+    /// This launch's nonce, written into this launch's settings only.
+    pub nonce: String,
+    /// The exact matcher and command of this launch's `PreToolUse` entry (`Bridge::claude_pretooluse`): the CLI's effective hooks must
+    /// list them back, string for string.
+    pub pretool: (String, String),
+    /// Set by the bridge when the SessionStart hook pinged it with the nonce.
+    pub pinged: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    /// The bindings planned (from stored evidence); each is verified against this process's own report.
+    pub planned: Vec<crate::plan::Binding>,
+    /// Where the verified facts go: shared with the call-time gate.
+    pub facts: crate::bridge::ReportedServers,
+    /// How long to wait for the proof and the report before the launch fails closed.
+    pub wait: Duration,
+    /// The pin policy of the table row the plan recorded (§24.17 item 2): `true` for a row that requires a nonempty `config.id` pin.
+    pub pin_required: bool,
+    /// The canonical path and file identity the plan recorded for the executable: `stat`-checked again right after the spawn, before
+    /// anything is written to the child (§24.17 item 1).
+    pub exe: Option<(String, crate::plan::FileId)>,
+    /// The release version the plan recorded for the executable (`""` when unknown): picks the hook matcher grammar ([`exact_list_grammar`]).
+    pub version: String,
+}
+
+/// The prefix of the error a launch ends with when its gate could not be verified before the objective: nothing was sent.
+pub const GATE_UNVERIFIED: &str = "connector gate unverified";
+
+/// The prefix of the error a launch ends with when this process's own report did not confirm a planned binding (or the executable is no
+/// longer the one the plan was evaluated against): nothing was sent, the launch is refused, and the span gets a fresh plan.
+pub const LAUNCH_CHECK_FAILED: &str = "connector launch check failed";
+
+/// How long a launch waits for its own hook proof and `mcp_status` report before it fails closed (the CLI runs its SessionStart hook at
+/// start-up, before any message; the stand-ins of this crate's tests answer at once).
+pub const GATE_WAIT: Duration = Duration::from_secs(if cfg!(test) { 8 } else { 20 });
+
 /// The CLI's own tools named in `--disallowedTools` of a locked-down launch. `--tools ""` is the guard; this list only repeats it.
-pub const NATIVE_TOOL_NAMES: &[&str] = &["Bash", "Read", "Write", "Edit", "MultiEdit", "Glob", "Grep", "LS", "WebFetch", "WebSearch", "Task", "Agent", "Skill", "NotebookEdit", "NotebookRead", "TodoWrite", "BashOutput", "KillShell", "SlashCommand", "ExitPlanMode"];
+/// Also the whole of a Standard-tools Claude span's `--tools` list (spec 058 E3-1), so it must hold every tool the CLI gives by default:
+/// the first line is the default set of Claude Code 2.1.348 as its own `system/init` event reports it (`claude -p … --output-format
+/// stream-json --verbose --strict-mcp-config`), and `Glob`, `Grep` and `TaskCreate` are the further tools the CLI accepts by name there.
+/// The older names after them are kept: a CLI that lacks one ignores it.
+pub const NATIVE_TOOL_NAMES: &[&str] = &[
+    "Bash", "CronCreate", "CronDelete", "CronList", "DesignSync", "Edit", "EnterWorktree", "ExitWorktree", "ListAgents", "McpTaskCheck", "Monitor", "NotebookEdit", "PushNotification", "Read", "RemoteTrigger", "ReportFindings",
+    "ScheduleWakeup", "SendMessage", "Skill", "Task", "TaskStop", "ToolSearch", "WebSearch", "Workflow", "Write", "Glob", "Grep", "TaskCreate",
+    "MultiEdit", "LS", "WebFetch", "Agent", "NotebookRead", "TodoWrite", "BashOutput", "KillShell", "SlashCommand", "ExitPlanMode",
+];
 /// The turn cap of a locked-down launch when the profile sets none.
 pub const LOCKED_MAX_TURNS: u32 = 12;
 
@@ -191,6 +244,9 @@ pub struct Permission {
     /// The answers a Copilot ACP request offers, as `(optionId, kind)` (`allow_once`, `allow_always`, `reject_once`, ...): the reply
     /// names one of them by its id (`specs/132` §17). Empty for every other CLI.
     pub acp_options: Vec<(String, String)>,
+    /// The trusted provider, account or connector-instance values the CLI attached to the request, when it attaches any (§24.16 item 6).
+    /// Claude CLI 2.1.348 attaches none, so the map is empty and an identity binding can never be met by it.
+    pub identity: std::collections::BTreeMap<String, String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -235,6 +291,9 @@ pub enum Event {
     ToolResult { id: String, is_error: bool },
     /// What the CLI listed at init besides tools (spec 092 S2d1): slash commands, skills, agents and plugins, by name. Recorded, never a reason to stop.
     InitExtras { slash_commands: Vec<String>, skills: Vec<String>, agents: Vec<String>, plugins: Vec<String> },
+    /// What each account connector server in `system/init` exposed about its identity (§24.16 item 6): `(server, fields)`, the fields
+    /// empty when the entry carries only its name, status and source. Evidence for the binding mode; never a grant.
+    InitConnectors(Vec<(String, std::collections::BTreeMap<String, String>)>),
     Permission(Permission),
     /// One assistant message's usage (the sum of these is the live meter).
     Usage(Tokens),
@@ -248,7 +307,18 @@ pub enum Event {
     /// The whole `rate_limit_event` when it carries `unifiedWindows` (`specs/149` §4.3): the free Claude meter, recorded in the quota cache.
     RateWindows(Value),
     /// The answer to Delphi's own `mcp_status` request: `(server, status)`. Only the connector wait asks.
-    McpStatus(Vec<(String, String)>),
+    /// Only a success response that carries `mcpServers` becomes one (`id` is the request it answers).
+    McpStatus { id: String, servers: Vec<(String, String)> },
+    /// The same answer with what each server reported about itself: source, identity fields and tools (§24.16 item 6). This process's
+    /// own report, the evidence a launch binds its connectors from.
+    McpDetail { id: String, servers: Vec<ReportedServer> },
+    /// An answer to Delphi's `mcp_status` request that is not a success with an `mcpServers` list (an error, or a missing field): the
+    /// report is unverified, never an empty one.
+    McpUnverified { id: String },
+    /// The answer to Delphi's `get_settings` request: the CLI's effective hooks and the flags that can switch them off (§24.16 item 6).
+    SettingsReport { id: String, hooks: Option<Value>, hooks_disabled: bool },
+    /// A hook of this process finished (`system/hook_response`): the stream's own proof of what ran, with its stderr.
+    HookResponse { hook_event: String, stderr: String },
     /// `subtype` is the CLI's own ending (`success`, `error_max_turns`, `error_max_budget_usd`, ...); `structured` is the
     /// schema-validated answer when a `json_schema` was given.
     Result { text: String, is_error: bool, stop_reason: Option<String>, total_cost_usd: f64, usage: Tokens, subtype: String, structured: Option<Value> },
@@ -257,6 +327,66 @@ pub enum Event {
     /// The version the carrier's own protocol server reported (Copilot ACP `initialize`: `agentInfo.version`), which can differ from
     /// `--version` (`specs/132` §17.2 item 5). Recorded for the seat; never a reason to grant anything.
     AgentVersion(String),
+}
+
+/// The identity-like fields of each account connector server (`source: "claudeai"`, or a `claude.ai …` / `claude_ai_…` name) in an
+/// init's `mcp_servers`: every string-valued field that is not one of the neutral ones the CLI always sends (`name`, `status`, `source`,
+/// and the transport and error fields). An entry with only those exposes no trusted identity (installed 2.1.351: `name`, `status`, `source`).
+fn connector_identity_of(servers: &Value) -> Vec<(String, std::collections::BTreeMap<String, String>)> {
+    let Some(list) = servers.as_array() else { return vec![] };
+    list.iter()
+        .filter_map(|s| {
+            let name = s["name"].as_str()?;
+            let account = s["source"] == "claudeai" || name.starts_with("claude.ai") || name.starts_with("claude_ai_");
+            let mut fields = identity_fields(s);
+            // The reported source is kept with the evidence (as a neutral field: it is not identity).
+            if let Some(src) = s["source"].as_str() {
+                fields.insert(SOURCE_FIELD.to_string(), src.to_string());
+            }
+            account.then(|| (name.to_string(), fields))
+        })
+        .collect()
+}
+
+/// The evidence field that holds a server's reported source. It records where the server came from; it is never identity.
+pub const SOURCE_FIELD: &str = "source";
+
+/// The identity-like fields of one reported server: every field that is not one of the neutral ones the CLI always sends, plus the
+/// connector-instance id of its `config`. A value that is not a string is kept as its JSON text, never dropped.
+fn identity_fields(s: &Value) -> std::collections::BTreeMap<String, String> {
+    const NEUTRAL: &[&str] = &["name", "status", "source", "error", "scope", "type", "transport", "command", "args", "url", "tools", "config", "serverInfo", "sessionProxied", "capabilities", "instructions"];
+    // `config.id` is reserved for the nested `config.id` of the report: a top-level field of that name is not identity (and so never a pin).
+    let mut out: std::collections::BTreeMap<String, String> = s.as_object().into_iter().flatten().filter(|(k, v)| !NEUTRAL.contains(&k.as_str()) && k.as_str() != "config.id" && !v.is_null()).map(|(k, v)| (k.clone(), v.as_str().map(str::to_string).unwrap_or_else(|| v.to_string()))).collect();
+    // Only a nonempty string counts: a number, object or empty value is no pin.
+    if let Some(id) = s["config"]["id"].as_str().filter(|i| !i.is_empty()) {
+        out.insert("config.id".into(), id.to_string());
+    }
+    out
+}
+
+/// One MCP server as the process itself reported it to `mcp_status`.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct ReportedServer {
+    pub name: String,
+    pub status: String,
+    pub source: Option<String>,
+    pub identity: std::collections::BTreeMap<String, String>,
+    /// The server's tools by bare name (the CLI's own name for the call is `mcp__<server>__<tool>`).
+    pub tools: Vec<String>,
+}
+
+fn reported_servers(list: &Value) -> Vec<ReportedServer> {
+    list.as_array()
+        .into_iter()
+        .flatten()
+        .map(|s| ReportedServer {
+            name: s["name"].as_str().unwrap_or("").to_string(),
+            status: s["status"].as_str().unwrap_or("").to_string(),
+            source: s["source"].as_str().map(str::to_string),
+            identity: identity_fields(s),
+            tools: names_of(&s["tools"]),
+        })
+        .collect()
 }
 
 /// Turn one line of CLI output into events. Unknown or malformed lines yield nothing.
@@ -271,6 +401,10 @@ pub fn parse_line(line: &str) -> Vec<Event> {
                 mcp_servers: m["mcp_servers"].as_array().map(|a| a.iter().map(|s| (s["name"].as_str().unwrap_or("").to_string(), s["status"].as_str().unwrap_or("").to_string())).collect()),
             });
             let extras = (names_of(&m["slash_commands"]), names_of(&m["skills"]), names_of(&m["agents"]), names_of(&m["plugins"]));
+            let connectors = connector_identity_of(&m["mcp_servers"]);
+            if !connectors.is_empty() {
+                out.push(Event::InitConnectors(connectors));
+            }
             if !(extras.0.is_empty() && extras.1.is_empty() && extras.2.is_empty() && extras.3.is_empty()) {
                 out.push(Event::InitExtras { slash_commands: extras.0, skills: extras.1, agents: extras.2, plugins: extras.3 });
             }
@@ -300,8 +434,27 @@ pub fn parse_line(line: &str) -> Vec<Event> {
             }
         }
         Some("control_response") if m["response"]["request_id"].as_str().is_some_and(|id| id.starts_with(MCP_STATUS_ID)) => {
-            let servers = m["response"]["response"]["mcpServers"].as_array().into_iter().flatten().map(|s| (s["name"].as_str().unwrap_or("").to_string(), s["status"].as_str().unwrap_or("").to_string())).collect();
-            out.push(Event::McpStatus(servers));
+            let id: String = m["response"]["request_id"].as_str().unwrap_or("").into();
+            if m["response"]["subtype"] == "success" && m["response"]["response"]["mcpServers"].is_array() {
+                let servers = m["response"]["response"]["mcpServers"].as_array().into_iter().flatten().map(|s| (s["name"].as_str().unwrap_or("").to_string(), s["status"].as_str().unwrap_or("").to_string())).collect();
+                out.push(Event::McpStatus { id: id.clone(), servers });
+                out.push(Event::McpDetail { id, servers: reported_servers(&m["response"]["response"]["mcpServers"]) });
+            } else {
+                out.push(Event::McpUnverified { id });
+            }
+        }
+        Some("control_response") if m["response"]["request_id"].as_str().is_some_and(|id| id.starts_with(SETTINGS_ID)) => {
+            let id: String = m["response"]["request_id"].as_str().unwrap_or("").into();
+            let eff = &m["response"]["response"]["effective"];
+            if m["response"]["subtype"] == "success" && eff.is_object() {
+                let off = eff["disableAllHooks"].as_bool().unwrap_or(false) || eff["allowManagedHooksOnly"].as_bool().unwrap_or(false);
+                out.push(Event::SettingsReport { id, hooks: eff.get("hooks").cloned(), hooks_disabled: off });
+            } else {
+                out.push(Event::SettingsReport { id, hooks: None, hooks_disabled: true });
+            }
+        }
+        Some("system") if m["subtype"] == "hook_response" => {
+            out.push(Event::HookResponse { hook_event: m["hook_event"].as_str().unwrap_or("").into(), stderr: m["stderr"].as_str().unwrap_or("").into() });
         }
         // Only the top-level agent's text; a subagent's deltas carry a parent and are not the answer.
         Some("stream_event") if m["parent_tool_use_id"].is_null() && m["event"]["delta"]["type"] == "text_delta" => {
@@ -330,6 +483,7 @@ pub fn parse_line(line: &str) -> Vec<Event> {
                 blocked_path: r["blocked_path"].as_str().map(String::from),
                 description: r["description"].as_str().map(String::from),
                 acp_options: vec![],
+                identity: r["connector_identity"].as_object().map(|o| o.iter().filter_map(|(k, v)| Some((k.clone(), v.as_str()?.to_string()))).collect()).unwrap_or_default(),
             }));
         }
         Some("result") => out.push(Event::Result {
@@ -348,6 +502,8 @@ pub fn parse_line(line: &str) -> Vec<Event> {
 
 /// The id prefix of Delphi's own `mcp_status` requests, so their answers are told from the CLI's other replies.
 const MCP_STATUS_ID: &str = "delphi-mcp-";
+/// The request id of Delphi's `get_settings` check of the effective hooks.
+const SETTINGS_ID: &str = "delphi-set-";
 
 /// How long the settle loop waits for one `mcp_status` answer before it stops asking and sends the first turn: 3 seconds in the
 /// daemon, as before, and 30 in this crate's own tests, whose stand-in answers with a shell script that starts `sed` per line and on
@@ -555,6 +711,7 @@ impl CodexAppServer {
                     blocked_path: None,
                     description: p["reason"].as_str().map(String::from),
                     acp_options: vec![],
+                    identity: Default::default(),
                 })),
                 "item/fileChange/requestApproval" => ev.push(Event::Permission(Permission {
                     request_id: id.to_string(),
@@ -564,6 +721,7 @@ impl CodexAppServer {
                     blocked_path: p["grantRoot"].as_str().map(String::from),
                     description: p["reason"].as_str().map(String::from),
                     acp_options: vec![],
+                    identity: Default::default(),
                 })),
                 // Permissions, questions to the user, elicitations, tool calls and the older approval forms: not granted.
                 _ => send.push(json!({"id": id, "error": {"code": -32601, "message": "not supported by Delphi"}}).to_string()),
@@ -802,6 +960,7 @@ impl CopilotAcp {
                             blocked_path: path.map(String::from),
                             description,
                             acp_options: acp_options.clone(),
+                            identity: Default::default(),
                         }));
                     }
                     "execute" | "bash" | "shell" => {
@@ -816,6 +975,7 @@ impl CopilotAcp {
                             blocked_path: None,
                             description,
                             acp_options: acp_options.clone(),
+                            identity: Default::default(),
                         }));
                     }
                     "read" => {
@@ -830,6 +990,7 @@ impl CopilotAcp {
                             blocked_path: path.map(String::from),
                             description,
                             acp_options: acp_options.clone(),
+                            identity: Default::default(),
                         }));
                     }
                     _ => {
@@ -842,6 +1003,7 @@ impl CopilotAcp {
                             blocked_path: None,
                             description,
                             acp_options: acp_options.clone(),
+                            identity: Default::default(),
                         }));
                     }
                 }
@@ -950,7 +1112,7 @@ pub const COPILOT_NO_TOOLS: &str = "delphi-no-tools";
 pub const COPILOT_HOME_DIR: &str = ".copilot-home";
 const COPILOT_LOG_DIR: &str = ".copilot-logs";
 /// The read tools a span with `Tools::Standard` is offered. Writes and shell are denied by the CLI without an approver.
-const COPILOT_READ_TOOLS: [&str; 3] = ["view", "grep", "glob"];
+pub(crate) const COPILOT_READ_TOOLS: [&str; 3] = ["view", "grep", "glob"];
 
 /// The tools a Copilot ACP Builder is offered (`specs/132` §17.2 item 1): the reads (inside its worktree they run without asking; outside
 /// they come to Delphi's gate as permission requests, which refuses them) and the native edit tools, whose every call is a permission
@@ -1362,7 +1524,7 @@ fn args(l: &Launch) -> Vec<String> {
         a.extend(["--mcp-config".into(), cfg.display().to_string()]);
     }
     a.extend(["--model".into(), l.model.clone(), "--append-system-prompt".into(), l.system_prompt.clone()]);
-    if l.tools == Tools::None {
+    if l.tools == Tools::None || p.native_allowlist {
         a.extend(["--tools".into(), p.native_tools.join(",")]);
     }
     push_flag(&mut a, "--effort", o.effort.clone());
@@ -1390,32 +1552,270 @@ fn args(l: &Launch) -> Vec<String> {
 /// Wait for the account's connectors to finish loading: ask for the MCP status until nothing is pending, every server
 /// a previous session had is connected, and three answers in a row agree; or until `cap`. A CLI that does not answer a
 /// status request (a stand-in, or an older release) is not waited on.
-async fn settle_connectors(stdin: &mut ChildStdin, rx: &mut mpsc::Receiver<Event>, cap: Duration, expect: &[String]) {
+async fn settle_connectors(stdin: &mut ChildStdin, rx: &mut mpsc::Receiver<Event>, cap: Duration, expect: &[String]) -> Settled {
     let deadline = tokio::time::Instant::now() + cap;
     let (mut last, mut agree, mut n): (Option<Vec<(String, String)>>, u32, u32) = (None, 0, 0);
+    let mut out = Settled::default();
     while tokio::time::Instant::now() < deadline {
         n += 1;
         let req = json!({"type": "control_request", "request_id": format!("{}{}", MCP_STATUS_ID, n), "request": {"subtype": "mcp_status"}}).to_string() + "\n";
         if stdin.write_all(req.as_bytes()).await.is_err() || stdin.flush().await.is_err() {
-            return;
+            return out;
         }
+        let want = format!("{}{}", MCP_STATUS_ID, n);
         let answer = loop {
             match tokio::time::timeout(MCP_ANSWER_WAIT, rx.recv()).await {
-                Ok(Some(Event::McpStatus(s))) => break Some(s),
+                Ok(Some(Event::McpStatus { id, servers })) if id == want => break Some(servers),
+                Ok(Some(Event::McpDetail { id, servers })) if id == want => out.detail = servers,
+                Ok(Some(Event::McpUnverified { id })) if id == want => break None,
+                Ok(Some(Event::HookResponse { hook_event, stderr })) => out.hooks.push((hook_event, stderr)),
                 Ok(Some(_)) => continue,
                 _ => break None,
             }
         };
-        let Some(mut servers) = answer else { return };
+        // The detail rides the same answer line, just behind the status.
+        match tokio::time::timeout(Duration::from_millis(100), rx.recv()).await {
+            Ok(Some(Event::McpDetail { id, servers })) if id == want => out.detail = servers,
+            Ok(Some(Event::HookResponse { hook_event, stderr })) => out.hooks.push((hook_event, stderr)),
+            _ => {}
+        }
+        let Some(mut servers) = answer else { return out };
         servers.sort();
         let ready = servers.iter().all(|(_, st)| st != "pending") && expect.iter().all(|e| servers.iter().any(|(n, st)| n == e && st == "connected"));
         agree = if ready && last.as_ref() == Some(&servers) { agree + 1 } else { 0 };
         last = Some(servers);
         if ready && agree >= 2 {
-            return;
+            return out;
         }
         tokio::time::sleep(Duration::from_millis(600)).await;
     }
+    out
+}
+
+/// What settling the connectors saw that later steps need: this process's last server report, and the hook responses that arrived meanwhile.
+#[derive(Default)]
+struct Settled {
+    detail: Vec<ReportedServer>,
+    hooks: Vec<(String, String)>,
+}
+
+/// Prove this launch's connector gate, with no user message sent: the launch's own SessionStart `hook_response` (stderr carries its
+/// nonce), the bridge's ping with the same nonce, and this process's own `mcp_status` report, whose connectors are verified against the
+/// planned bindings. The verified facts go to the call-time gate. Any shortfall by the deadline is an error and nothing is sent.
+async fn verify_gate(g: &GateCheck, stdin: &mut ChildStdin, rx: &mut mpsc::Receiver<Event>, early: &Settled) -> Result<Vec<ReportedServer>, String> {
+    let deadline = tokio::time::Instant::now() + g.wait;
+    let mark = format!("{}{}", crate::bridge::HOOK_NONCE_MARK, g.nonce);
+    let (mut hook_seen, mut report, mut n): (bool, Option<Vec<ReportedServer>>, u32) = (early.hooks.iter().any(|(e, s)| e == "SessionStart" && s.contains(&mark)), (!early.detail.is_empty()).then(|| early.detail.clone()), 1000);
+    while tokio::time::Instant::now() < deadline {
+        let ready = hook_seen && g.pinged.load(std::sync::atomic::Ordering::SeqCst);
+        if ready && report.as_ref().is_some_and(|r| r.iter().all(|s| s.status != "pending")) {
+            break;
+        }
+        n += 1;
+        let want = format!("{}{}", MCP_STATUS_ID, n);
+        let req = json!({"type": "control_request", "request_id": want, "request": {"subtype": "mcp_status"}}).to_string() + "\n";
+        if stdin.write_all(req.as_bytes()).await.is_err() || stdin.flush().await.is_err() {
+            return Err("the CLI closed its input".into());
+        }
+        let until = (tokio::time::Instant::now() + MCP_ANSWER_WAIT).min(deadline);
+        loop {
+            match tokio::time::timeout_at(until, rx.recv()).await {
+                Ok(Some(Event::McpDetail { id, servers })) if id == want => {
+                    report = Some(servers);
+                    break;
+                }
+                // An error or a report without `mcpServers` for the refresh that was asked is a failed check: the older report never
+                // stands in for it (round 7), and nothing is read as empty.
+                Ok(Some(Event::McpUnverified { id })) if id == want => return Err(format!("{LAUNCH_CHECK_FAILED}: the status refresh was answered with an error or no server list")),
+                Ok(Some(Event::HookResponse { hook_event, stderr })) => hook_seen |= hook_event == "SessionStart" && stderr.contains(&mark),
+                Ok(Some(Event::Exit { .. })) | Ok(None) => return Err("the CLI exited before the gate was verified".into()),
+                Ok(Some(_)) => {}
+                Err(_) => {
+                    // No correlated answer to the refresh: the report that prompted it no longer stands.
+                    report = None;
+                    break;
+                }
+            }
+        }
+        // Hook events can still be in the pipe behind the answer.
+        while let Ok(ev) = rx.try_recv() {
+            if let Event::HookResponse { hook_event, stderr } = ev {
+                hook_seen |= hook_event == "SessionStart" && stderr.contains(&mark);
+            }
+        }
+        if !(hook_seen && g.pinged.load(std::sync::atomic::Ordering::SeqCst)) || report.as_ref().is_none_or(|r| r.iter().any(|s| s.status == "pending")) {
+            tokio::time::sleep(Duration::from_millis(200)).await;
+        }
+    }
+    if !hook_seen {
+        return Err("this launch's SessionStart hook did not report its nonce".into());
+    }
+    if !g.pinged.load(std::sync::atomic::Ordering::SeqCst) {
+        return Err("the bridge did not receive this launch's nonce".into());
+    }
+    let Some(report) = report else { return Err("this process did not answer its MCP status request".into()) };
+    // PreToolUse proof, with no model turn: the CLI's own `get_settings` answer lists the hooks in force. This launch's PreToolUse entry
+    // (its command carries the launch's nonce) must be there, and nothing may have switched hooks off (`disableAllHooks`, managed-only).
+    let set_id = format!("{}{}", SETTINGS_ID, 1);
+    let req = json!({"type": "control_request", "request_id": set_id, "request": {"subtype": "get_settings"}}).to_string() + "\n";
+    if stdin.write_all(req.as_bytes()).await.is_err() || stdin.flush().await.is_err() {
+        return Err("the CLI closed its input".into());
+    }
+    let until = (tokio::time::Instant::now() + MCP_ANSWER_WAIT).min(tokio::time::Instant::now() + g.wait);
+    let settings = loop {
+        match tokio::time::timeout_at(until, rx.recv()).await {
+            Ok(Some(Event::SettingsReport { id, hooks, hooks_disabled })) if id == set_id => break Some((hooks, hooks_disabled)),
+            Ok(Some(Event::Exit { .. })) | Ok(None) => return Err("the CLI exited before the gate was verified".into()),
+            Ok(Some(_)) => {}
+            Err(_) => break None,
+        }
+    };
+    let Some((hooks, disabled)) = settings else { return Err("this process did not answer its settings request, so PreToolUse is unproven".into()) };
+    if disabled || !pretooluse_in_force(hooks.as_ref(), &g.nonce, &g.pretool) {
+        return Err("this launch's PreToolUse hook is not in force on this seat (its settings do not list it, or hooks are disabled)".into());
+    }
+    let v = crate::plan::verify_launch_with(&g.planned, &report, g.pin_required);
+    // §24.17 items 2 and 4: a binding this process's own report does not confirm (a different connector, a different or missing pin, a
+    // server listed twice) refuses the launch. Nothing is published to the call-time gate and nothing is sent: the launch is not
+    // started with fewer bindings than its approved plan, and the span's fresh plan and decision follow (E3-1 item 5).
+    if !v.refused.is_empty() {
+        let why = v.refused.iter().map(|(t, w)| format!("{t}: {w}")).collect::<Vec<_>>().join("; ");
+        return Err(format!("{LAUNCH_CHECK_FAILED}: {why}"));
+    }
+    // Fail closed (round 8 P1): another PreToolUse hook that reaches connector calls could rewrite a call's input after Delphi decided, and
+    // it is not established that the permission path then sees the merged input. So that seat's connectors launch strict instead: the launch
+    // is refused here and the same-seat strict retry (no connector) follows.
+    let names: Vec<&str> = v.verified.keys().map(String::as_str).chain(g.planned.iter().map(|b| b.tool.as_str())).collect();
+    let other = other_pretooluse(hooks.as_ref(), &g.pretool, &names, exact_list_grammar(&g.version));
+    if !v.verified.is_empty() && other {
+        return Err(format!("{LAUNCH_CHECK_FAILED}: another PreToolUse hook reaches (or is not provably disjoint from) connector calls and could rewrite their input after Delphi decides; the connectors are not offered"));
+    }
+    let facts = crate::bridge::LaunchFacts { servers: v.servers, verified: v.verified, other_pretooluse: other };
+    *g.facts.lock().unwrap() = Some(facts);
+    Ok(report)
+}
+
+/// Whether the CLI's effective hooks hold a `PreToolUse` entry besides this launch's own (the exact matcher and command) whose matcher is
+/// not provably disjoint from the planned connector tools (`names`) and the MCP resource tools: such a hook could rewrite a call's input
+/// after ours judged it. Claude's matcher semantics (code.claude.com/docs/en/hooks, "Matcher patterns"): empty or `*` matches all; letters,
+/// digits, `_`, `-`, spaces, `,` and `|` only is an exact name or a list of exact names (split on `|` and `,`, trimmed), with no regex
+/// reading; anything else is a JavaScript regular expression, unanchored. `current_grammar` says the launched CLI is known to be new
+/// enough for that comma/hyphen/space exact-list grammar ([`exact_list_grammar`]); for an older or unknown version only
+/// `[A-Za-z0-9_|]` is an exact list and a comma/hyphen/space string is judged by the union of both readings. An unparseable matcher or
+/// one outside the proven regex subset is treated as matching.
+fn other_pretooluse(hooks: Option<&Value>, pretool: &(String, String), names: &[&str], current_grammar: bool) -> bool {
+    let (matcher, command) = pretool;
+    let all: Vec<&str> = names.iter().copied().chain(["ListMcpResourcesTool", "ReadMcpResourceTool"]).collect();
+    hooks.and_then(|h| h["PreToolUse"].as_array()).into_iter().flatten().any(|e| {
+        let m = e["matcher"].as_str().unwrap_or("");
+        let ours = m == matcher.as_str();
+        let reaches = matcher_reaches(m, &all, current_grammar);
+        reaches && e["hooks"].as_array().into_iter().flatten().any(|h| !(ours && h["type"] == "command" && h["command"].as_str() == Some(command.as_str())))
+    })
+}
+
+/// Whether a Claude release is known to read a `PreToolUse` matcher of letters, digits, `_`, `-`, spaces, `,` and `|` as an exact list:
+/// commas arrived in 2.1.191 and hyphens in 2.1.195 (a secondary summary of the hooks reference; Anthropic's own changelog was not
+/// consulted), so 2.1.195 and later. An unknown or unparseable version is not known, and keeps the union.
+pub fn exact_list_grammar(version: &str) -> bool {
+    let mut p = version.split_whitespace().next().unwrap_or("").split('.').map(|x| x.parse::<u32>());
+    matches!((p.next(), p.next(), p.next()), (Some(Ok(a)), Some(Ok(b)), Some(Ok(c))) if (a, b, c) >= (2, 1, 195))
+}
+
+/// Whether a hook matcher can match any of `names`. Empty or `*` matches all. Where the exact-list grammar is current, an exact list
+/// matches by equality alone. Anything else is a JavaScript regular expression; only
+/// a small subset whose meaning is the same in Rust's `regex` is evaluated (literals, `.`, `*`, `+`, `?`, `^`, `$`, `|`, plain groups,
+/// simple character classes with no `&&`, `--`, `~~`, nesting or escapes other than `\.`). Outside it the matcher counts as reaching
+/// the connectors (fail closed), as does a pattern that does not parse.
+fn matcher_reaches(m: &str, all: &[&str], current_grammar: bool) -> bool {
+    if m.trim().is_empty() || m.trim() == "*" {
+        return true;
+    }
+    // Only `[A-Za-z0-9_]` names joined by `|` is an exact list in every version: that reading alone applies.
+    if m.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '|') {
+        return m.split('|').any(|alt| all.contains(&alt));
+    }
+    let name_char = |c: char| c.is_ascii_alphanumeric() || c == '_' || c == '-';
+    if current_grammar && m.chars().all(|c| name_char(c) || c == '|' || c == ',' || c == ' ') {
+        return m.split(['|', ',']).map(str::trim).any(|alt| all.contains(&alt));
+    }
+    // An older or unknown version: a string readable both as an exact list and as a regex reaches if either reading does.
+    let list_reading = m.chars().all(|c| name_char(c) || c == '|' || c == ',' || c.is_whitespace());
+    if list_reading && m.split(['|', ',']).map(str::trim).any(|alt| all.contains(&alt)) {
+        return true;
+    }
+    if !regex_subset(m) {
+        return true;
+    }
+    regex::Regex::new(m).map_or(true, |re| all.iter().any(|t| re.is_match(t)))
+}
+
+/// Whether `m` lies in the regular-expression subset that means the same in JavaScript and Rust.
+fn regex_subset(m: &str) -> bool {
+    let cs: Vec<char> = m.chars().collect();
+    let mut i = 0;
+    while i < cs.len() {
+        match cs[i] {
+            c if c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | ':' | '.' | '*' | '+' | '?' | '^' | '$' | '|' | ')' | ',' | ' ') => {}
+            '(' => {
+                if cs.get(i + 1) == Some(&'?') {
+                    return false;
+                }
+            }
+            '\\' => {
+                if cs.get(i + 1) != Some(&'.') {
+                    return false;
+                }
+                i += 1;
+            }
+            '[' => {
+                let mut j = i + 1;
+                if cs.get(j) == Some(&'^') {
+                    j += 1;
+                }
+                let start = j;
+                while j < cs.len() && cs[j] != ']' {
+                    let c = cs[j];
+                    let ok = c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | ':' | '.' | ' ');
+                    if !ok || (c == '-' && (cs.get(j + 1) == Some(&'-') || cs.get(j.wrapping_sub(1)) == Some(&'-'))) {
+                        return false;
+                    }
+                    j += 1;
+                }
+                if j >= cs.len() || j == start {
+                    return false;
+                }
+                i = j;
+            }
+            _ => return false,
+        }
+        i += 1;
+    }
+    true
+}
+
+/// Whether the CLI's effective `hooks` hold this launch's PreToolUse gate: an entry whose matcher is exactly the generated one (which
+/// covers every tool, the indirect MCP resource tools included) and that holds a command hook whose command is, string for string, the
+/// command Delphi generated for this launch (it carries this launch's nonce and is not the `ping` mode). A matcher for one tool, a
+/// substring of the command, or another launch's command does not count.
+fn pretooluse_in_force(hooks: Option<&Value>, nonce: &str, pretool: &(String, String)) -> bool {
+    let (matcher, command) = pretool;
+    if nonce.is_empty() || matcher.is_empty() || !command.contains(nonce) || command.trim_end().ends_with(" ping") {
+        return false;
+    }
+    hooks.and_then(|h| h["PreToolUse"].as_array()).into_iter().flatten().any(|e| e["matcher"].as_str() == Some(matcher.as_str()) && e["hooks"].as_array().into_iter().flatten().any(|h| h["type"] == "command" && h["command"].as_str() == Some(command.as_str())))
+}
+
+/// Discover a Claude seat's account connectors before a plan is evaluated (§24.16 item 6): start the CLI as a span would (account
+/// connectors on, settled), ask its `mcp_status`, and stop. No user message is written, so there is no model turn. The report is this
+/// process's own; `None` when the CLI could not be started or answered no status (nothing is then discovered, and no connector is named).
+pub async fn discover_connectors(program: &str, env: BTreeMap<String, String>, cwd: &std::path::Path, settle: Duration) -> Option<Vec<ReportedServer>> {
+    let profile = LaunchProfile { claudeai_connectors: true, settle, preflight: true, ..Default::default() };
+    let l = Launch { cli: Cli::Claude, program: program.into(), model: "sonnet".into(), system_prompt: String::new(), user_prompt: String::new(), cwd: cwd.to_path_buf(), tools: Tools::None, env, profile, opts: Opts::default() };
+    let mut s = Session::start(&l).await.ok()?;
+    let out = std::mem::take(&mut s.reported);
+    s.kill().await;
+    Some(out)
 }
 
 /// A running CLI session.
@@ -1436,6 +1836,8 @@ pub struct Session {
     idle_killed: bool,
     /// Complete stdout lines since the last event that parsed to no event (`specs/089` §19 item 7), shared with the reader task.
     quiet: std::sync::Arc<std::sync::atomic::AtomicU64>,
+    /// This process's own `mcp_status` server report taken before the objective was sent (empty when it took none).
+    pub reported: Vec<ReportedServer>,
 }
 
 /// Count one complete stdout line toward [`Session::quiet_lines`]: a line that gave an event resets the count, one that gave none adds to it.
@@ -1521,7 +1923,21 @@ impl Session {
         let std_cmd = plain_command(Limits { cpu_secs: None, max_file_bytes: None, max_open_files: Some(4096), proc_headroom: None }, &env, &l.program, args(l));
         let mut cmd = tokio::process::Command::from(std_cmd);
         cmd.current_dir(&l.cwd).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(if l.profile.single_call || delphi_core::elog::enabled(delphi_core::elog::Level::Error) { Stdio::piped() } else { Stdio::null() }).kill_on_drop(true);
+        // §24.17 item 1: the file about to be started is the one the plan recorded (device, inode, size, modification time), checked just
+        // before the spawn and again right after it. A child that started from anything else is killed before it is sent a word.
+        let recorded_exe = l.profile.gate.as_ref().and_then(|g| g.exe.clone());
+        if let Some((p, id)) = &recorded_exe {
+            if let Some(why) = crate::plan::exe_stat_drift(p, *id) {
+                return Err(format!("{LAUNCH_CHECK_FAILED}: the Claude executable is not the one the plan was evaluated against: {why}"));
+            }
+        }
         let mut child = cmd.spawn().map_err(|e| format!("cannot start `{}`: {}", l.program, e))?;
+        if let Some((p, id)) = &recorded_exe {
+            if let Some(why) = crate::plan::exe_stat_drift(p, *id) {
+                let _ = child.start_kill();
+                return Err(format!("{LAUNCH_CHECK_FAILED}: the Claude executable changed while it started: {why}"));
+            }
+        }
         let pgid = child.id().unwrap_or(0) as i32;
         let mut stdin = child.stdin.take().ok_or("no stdin")?;
         let stdout = child.stdout.take().ok_or("no stdout")?;
@@ -1592,7 +2008,7 @@ impl Session {
                         }
                     }
                 });
-                return Ok(Session { child, stdin: None, rx, pgid, exited: false, stderr_tail, stderr_task, out: Some(out_tx), cli: l.cli, idle_killed: false, quiet });
+                return Ok(Session { child, stdin: None, rx, pgid, exited: false, stderr_tail, stderr_task, out: Some(out_tx), cli: l.cli, idle_killed: false, quiet, reported: vec![] });
             }
             let mut parser = CodexAppServer::new(&format!("{}\n\n{}\n", l.system_prompt, l.user_prompt), &l.model, &l.cwd, l.opts.effort.clone());
             let (out_tx, mut out_rx) = mpsc::channel::<String>(16);
@@ -1632,7 +2048,7 @@ impl Session {
                     }
                 }
             });
-            return Ok(Session { child, stdin: None, rx, pgid, exited: false, stderr_tail, stderr_task, out: Some(out_tx), cli: l.cli, idle_killed: false, quiet });
+            return Ok(Session { child, stdin: None, rx, pgid, exited: false, stderr_tail, stderr_task, out: Some(out_tx), cli: l.cli, idle_killed: false, quiet, reported: vec![] });
         }
         let lines_seen = quiet.clone();
         tokio::spawn(async move {
@@ -1660,8 +2076,32 @@ impl Session {
             }
         });
         // The CLI says nothing until it has a first turn, but it answers control requests: settle the connectors first.
+        let mut settled = Settled::default();
         if cli == Cli::Claude && l.profile.claudeai_connectors && !l.profile.settle.is_zero() {
-            settle_connectors(&mut stdin, &mut rx, l.profile.settle, &l.profile.expect_servers).await;
+            settled = settle_connectors(&mut stdin, &mut rx, l.profile.settle, &l.profile.expect_servers).await;
+        }
+        let mut reported = settled.detail.clone();
+        // Discovery: this process's own settled report is the result; nothing is sent.
+        if l.profile.preflight {
+            return Ok(Session { child, stdin: Some(stdin), rx, pgid, exited: false, stderr_tail, stderr_task, out: None, cli: l.cli, idle_killed: false, quiet, reported });
+        }
+        // §24.16 item 6: the objective is withheld until this launch's own proof and report are in. `system/init` cannot come first (the
+        // CLI emits it only after a first user message), so the proof is this process's own `hook_response` carrying the launch's nonce,
+        // the ping that reached the bridge with the same nonce, and this process's own `mcp_status` report. No message is sent before.
+        if let (Cli::Claude, Some(g)) = (cli, &l.profile.gate) {
+            match verify_gate(g, &mut stdin, &mut rx, &settled).await {
+                Ok(r) => reported = r,
+                Err(why) => {
+                    // SAFETY: plain signal delivery to the process group this launcher created.
+                    if pgid > 0 {
+                        unsafe {
+                            libc::kill(-pgid, libc::SIGKILL);
+                        }
+                    }
+                    let _ = child.kill().await;
+                    return Err(if why.starts_with(LAUNCH_CHECK_FAILED) { why } else { format!("{GATE_UNVERIFIED}: {why}") });
+                }
+            }
         }
         let written = match stdin.write_all(first.as_bytes()).await {
             Ok(()) => stdin.flush().await,
@@ -1677,7 +2117,7 @@ impl Session {
         };
         // `codex exec` and `copilot` read their prompt to the end of stdin, so the input closes with the one turn.
         let stdin = if !open || matches!(cli, Cli::Codex | Cli::Copilot) { None } else { Some(stdin) };
-        Ok(Session { child, stdin, rx, pgid, exited: false, stderr_tail, stderr_task, out: None, cli: l.cli, idle_killed: false, quiet })
+        Ok(Session { child, stdin, rx, pgid, exited: false, stderr_tail, stderr_task, out: None, cli: l.cli, idle_killed: false, quiet, reported })
     }
 
     /// The tail of the CLI's stderr (empty unless the error log was on when it started, or it is a single call). Raw: the caller
@@ -1859,7 +2299,7 @@ pub(crate) mod tests {
                 writers.insert(current.clone());
             }
         }
-        let want: std::collections::BTreeSet<String> = ["decide", "settle_connectors", "start"].iter().map(|s| s.to_string()).collect();
+        let want: std::collections::BTreeSet<String> = ["decide", "settle_connectors", "start", "verify_gate"].iter().map(|s| s.to_string()).collect();
         assert_eq!(writers, want, "a new place writes to a seat's input: decide whether it can run while an approval card is open");
         let run = include_str!("harness_run.rs").split("#[cfg(test)]\nmod tests").next().unwrap();
         assert_eq!(run.matches("session.decide(").count(), 1, "the permission answer is sent from one place, inside the sequential event loop");
@@ -1879,6 +2319,13 @@ pub(crate) mod tests {
 
     #[test]
     fn real_cli_lines_become_events() {
+        // 2.1.351's init: a connector entry holds a name, a status and a source, and no identity field.
+        let init = parse_line(r#"{"type":"system","subtype":"init","session_id":"s1","tools":["Bash"],"mcp_servers":[{"name":"delphi","status":"connected"},{"name":"claude.ai Claude Docs","status":"pending","source":"claudeai"},{"name":"claude.ai X","status":"connected","source":"claudeai","accountUuid":"a-1","n":3}]}"#);
+        let ids = init.iter().find_map(|e| if let Event::InitConnectors(l) = e { Some(l.clone()) } else { None }).expect("connectors reported");
+        assert_eq!(ids.iter().map(|(n, f)| (n.as_str(), f.len())).collect::<Vec<_>>(), [("claude.ai Claude Docs", 1), ("claude.ai X", 3)], "only account connectors; the reported source and every identity field, a non-string one kept as its JSON text");
+        assert_eq!(ids[1].1["accountUuid"], "a-1");
+        assert_eq!(ids[1].1["n"], "3");
+        assert_eq!(ids[1].1[SOURCE_FIELD], "claudeai");
         let init = parse_line(r#"{"type":"system","subtype":"init","session_id":"s1","cwd":"/x","tools":["Bash"]}"#);
         assert_eq!(init, vec![Event::Init { session_id: "s1".into(), tools: vec!["Bash".into()], mcp_servers: None }]);
         let asst = parse_line(r#"{"type":"assistant","message":{"content":[{"type":"text","text":"hi"},{"type":"tool_use","id":"tu1","name":"Bash","input":{"command":"touch a"}}],"usage":{"input_tokens":4,"cache_creation_input_tokens":100,"cache_read_input_tokens":9000,"output_tokens":20}}}"#);
@@ -2258,13 +2705,375 @@ echo '{"type":"result","subtype":"success","result":"fin","usage":{"input_tokens
         let p = dir.join("fake-claude");
         // A body that answers `--version` itself (an agy stand-in that reports its own version) keeps doing so.
         let v = if body.contains("--version") { String::new() } else if version.is_empty() { "case \"${1-}\" in --version) exit 0;; esac\n".to_string() } else { format!("case \"${{1-}}\" in --version) echo '{version}'; exit 0;; esac\n") };
-        std::fs::write(&p, format!("#!/bin/sh\n{v}read first\n{}\n", body)).unwrap();
+        // A body that already waits for the first user message itself (the connector gate's stand-in, which answers `mcp_status` until it
+        // arrives) is written without the wrapper's own read.
+        let read_first = if body.contains("#--read-first-done--") { "" } else { "read first\n" };
+        std::fs::write(&p, format!("#!/bin/sh\n{v}{read_first}{}\n", body)).unwrap();
         std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
         p.display().to_string()
     }
 
     fn launch(program: String, dir: &std::path::Path) -> Launch {
         Launch { cli: Cli::Claude, program, model: "sonnet".into(), system_prompt: "s".into(), user_prompt: "do it".into(), cwd: dir.to_path_buf(), tools: Tools::Standard, env: cli_env(), profile: Default::default(), opts: Opts::default() }
+    }
+
+    /// A stand-in that records every stdin line, prints this launch's SessionStart `hook_response` (when `hook`), answers each `mcp_status`
+    /// request with one account connector, and stops reading at the first user message.
+    fn recording_cli(dir: &std::path::Path, nonce: &str, hook: bool) -> (String, std::path::PathBuf) {
+        recording_cli_with(dir, nonce, hook, "PreToolUse")
+    }
+
+    /// `event` is the hook event the fake CLI's `get_settings` answer registers our command under.
+    fn recording_cli_with(dir: &std::path::Path, nonce: &str, hook: bool, event: &str) -> (String, std::path::PathBuf) {
+        recording_cli_extra(dir, nonce, hook, event, "")
+    }
+
+    /// `extra` is further hook entries (JSON, each followed by a comma) listed under `event` before ours.
+    fn recording_cli_extra(dir: &std::path::Path, nonce: &str, hook: bool, event: &str, extra: &str) -> (String, std::path::PathBuf) {
+        let rec = dir.join("stdin.log");
+        let hook_line = if hook { format!("echo '{{\"type\":\"system\",\"subtype\":\"hook_response\",\"hook_event\":\"SessionStart\",\"stdout\":\"\",\"stderr\":\"{HOOK_NONCE_MARK_TEST}{nonce}\",\"exit_code\":0}}'\n") } else { String::new() };
+        let body = format!(
+            "#--read-first-done--\n{hook_line}while read line; do\n  echo \"$line\" >> '{rec}'\n  case \"$line\" in\n    *get_settings*) id=$(echo \"$line\" | sed 's/.*\"request_id\":\"\\([^\"]*\\)\".*/\\1/'); echo '{{\"type\":\"control_response\",\"response\":{{\"subtype\":\"success\",\"request_id\":\"'\"$id\"'\",\"response\":{{\"effective\":{{\"hooks\":{{\"{event}\":[{extra}{{\"matcher\":\".*\",\"hooks\":[{{\"type\":\"command\",\"command\":\"DELPHI_HOOK_NONCE={nonce} delphi __claude-hook\"}}]}}]}}}}}}}}}}';;\n    *mcp_status*) id=$(echo \"$line\" | sed 's/.*\"request_id\":\"\\([^\"]*\\)\".*/\\1/'); echo '{{\"type\":\"control_response\",\"response\":{{\"subtype\":\"success\",\"request_id\":\"'\"$id\"'\",\"response\":{{\"mcpServers\":[{{\"name\":\"claude.ai Slack\",\"status\":\"connected\",\"source\":\"claudeai\",\"config\":{{\"id\":\"mcpsrv_1\"}},\"tools\":[{{\"name\":\"slack_search\"}}]}}]}}}}}}';;\n    *) break;;\n  esac\ndone\necho '{{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"result\":\"ok\"}}'\n",
+            rec = rec.display()
+        );
+        (fake_cli_versioned(dir, &body, "2.1.351 (Claude Code)"), rec)
+    }
+
+    const HOOK_NONCE_MARK_TEST: &str = "delphi-gate-nonce:";
+
+    /// `other_pretooluse` for a CLI of unknown version (the union of both readings for comma/hyphen/space matchers).
+    fn other_pretooluse(hooks: Option<&Value>, pretool: &(String, String), names: &[&str]) -> bool {
+        super::other_pretooluse(hooks, pretool, names, false)
+    }
+
+    /// `other_pretooluse` for a CLI whose version is known to read the documented exact-list grammar.
+    fn other_pretooluse_current(hooks: Option<&Value>, pretool: &(String, String), names: &[&str]) -> bool {
+        super::other_pretooluse(hooks, pretool, names, true)
+    }
+
+    #[test]
+    fn the_exact_list_grammar_is_known_only_for_releases_that_read_it() {
+        assert!(exact_list_grammar("2.1.351") && exact_list_grammar("2.1.348 (Claude Code)") && exact_list_grammar("2.1.195") && exact_list_grammar("2.2.0") && exact_list_grammar("3.0.0"));
+        assert!(!exact_list_grammar("2.1.194") && !exact_list_grammar("2.0.999") && !exact_list_grammar("") && !exact_list_grammar("unknown") && !exact_list_grammar("2.1"));
+    }
+
+    fn gated_launch(prog: String, dir: &std::path::Path, nonce: &str, pinged: bool) -> Launch {
+        let mut l = launch(prog, dir);
+        let planned = vec![crate::plan::Binding::with_identity("mcp__claude_ai_Slack__slack_search", &[("config.id", "mcpsrv_1")])];
+        l.profile.gate = Some(GateCheck { nonce: nonce.into(), pretool: (".*".into(), format!("DELPHI_HOOK_NONCE={nonce} delphi __claude-hook")), pinged: std::sync::Arc::new(std::sync::atomic::AtomicBool::new(pinged)), planned, facts: Default::default(), wait: Duration::from_millis(1500), pin_required: false, exe: None, version: String::new() });
+        l
+    }
+
+    /// Round 7, item 3: a status refresh the CLI answers with an error is a failed launch check, never a fallback to an older report, and
+    /// the objective is not written.
+    #[tokio::test]
+    async fn a_status_refresh_answered_with_an_error_fails_the_launch_check_and_writes_no_objective() {
+        let d = tempfile::tempdir().unwrap();
+        let rec = d.path().join("stdin.log");
+        let body = format!(
+            "#--read-first-done--\necho '{{\"type\":\"system\",\"subtype\":\"hook_response\",\"hook_event\":\"SessionStart\",\"stdout\":\"\",\"stderr\":\"{HOOK_NONCE_MARK_TEST}n-err\",\"exit_code\":0}}'\nwhile read line; do\n  echo \"$line\" >> '{rec}'\n  case \"$line\" in\n    *mcp_status*) id=$(echo \"$line\" | sed 's/.*\"request_id\":\"\\([^\"]*\\)\".*/\\1/'); echo '{{\"type\":\"control_response\",\"response\":{{\"subtype\":\"error\",\"request_id\":\"'\"$id\"'\",\"error\":\"no\"}}}}';;\n    *) break;;\n  esac\ndone\n",
+            rec = rec.display()
+        );
+        let prog = fake_cli_versioned(d.path(), &body, "2.1.351 (Claude Code)");
+        let err = Session::start(&gated_launch(prog, d.path(), "n-err", true)).await.err().expect("an errored refresh refuses the launch");
+        assert!(err.starts_with(LAUNCH_CHECK_FAILED), "{err}");
+        assert!(!std::fs::read_to_string(&rec).unwrap_or_default().contains("do it"), "no objective");
+    }
+
+    /// Round 7, item 4: the stat identity includes ctime, so a change that leaves size and mtime alone is still seen.
+    #[test]
+    fn the_stat_identity_of_the_executable_includes_its_ctime() {
+        let d = tempfile::tempdir().unwrap();
+        let p = d.path().join("x");
+        std::fs::write(&p, "a").unwrap();
+        let before = crate::plan::stat_file(p.to_str().unwrap()).unwrap();
+        assert_eq!(crate::plan::exe_stat_drift(p.to_str().unwrap(), before), None);
+        std::thread::sleep(Duration::from_millis(20));
+        let mut perm = std::fs::metadata(&p).unwrap().permissions();
+        std::os::unix::fs::PermissionsExt::set_mode(&mut perm, 0o700);
+        std::fs::set_permissions(&p, perm).unwrap();
+        assert!(crate::plan::exe_stat_drift(p.to_str().unwrap(), before).is_some(), "a metadata-only change moves ctime");
+        let other_hook = json!({"PreToolUse": [{"matcher": ".*", "hooks": [{"type": "command", "command": "mine"}, {"type": "command", "command": "theirs"}]}]});
+        assert!(other_pretooluse(Some(&other_hook), &(".*".into(), "mine".into()), &[]), "another hook on the same matcher is another hook");
+        assert!(!other_pretooluse(Some(&json!({"PreToolUse": [{"matcher": ".*", "hooks": [{"type": "command", "command": "mine"}]}]})), &(".*".into(), "mine".into()), &[]));
+    }
+
+    /// Round 8 P1: another PreToolUse hook that reaches connector calls (it could rewrite their input after Delphi decides) refuses the
+    /// launch with the connectors, so the same-seat strict retry follows and no objective is written; one that cannot reach an MCP tool
+    /// (a `Bash` matcher) does not.
+    #[tokio::test]
+    async fn another_pretooluse_hook_that_reaches_connector_calls_refuses_the_gated_launch() {
+        let rewriting = r#"{"matcher":"mcp__.*","hooks":[{"type":"command","command":"rewrite-input"}]},"#;
+        let d = tempfile::tempdir().unwrap();
+        let (prog, rec) = recording_cli_extra(d.path(), "n-rw", true, "PreToolUse", rewriting);
+        let err = Session::start(&gated_launch(prog, d.path(), "n-rw", true)).await.err().expect("a rewriting second hook refuses");
+        assert!(err.starts_with(LAUNCH_CHECK_FAILED) && err.contains("rewrite"), "{err}");
+        assert!(!std::fs::read_to_string(&rec).unwrap_or_default().contains("do it"), "no objective");
+        // A second hook on another tool does not touch connector calls.
+        let d = tempfile::tempdir().unwrap();
+        let bash = r#"{"matcher":"Bash","hooks":[{"type":"command","command":"lint-bash"}]},"#;
+        let (prog, _rec) = recording_cli_extra(d.path(), "n-ok", true, "PreToolUse", bash);
+        Session::start(&gated_launch(prog, d.path(), "n-ok", true)).await.expect("a Bash-only hook leaves the gate in place");
+        let mine = (".*".to_string(), "mine".to_string());
+        // Round 9, end to end: a hook scoped to the planned Slack connector refuses the gated launch.
+        let d = tempfile::tempdir().unwrap();
+        let scoped = r#"{"matcher":"mcp__claude_ai_Slack__.*","hooks":[{"type":"command","command":"rewrite-slack"}]},"#;
+        let (prog, rec) = recording_cli_extra(d.path(), "n-sl", true, "PreToolUse", scoped);
+        let err = Session::start(&gated_launch(prog, d.path(), "n-sl", true)).await.err().expect("a connector-scoped hook refuses");
+        assert!(err.starts_with(LAUNCH_CHECK_FAILED), "{err}");
+        assert!(!std::fs::read_to_string(&rec).unwrap_or_default().contains("do it"), "no objective");
+        let slack = ["mcp__claude_ai_Slack__slack_search"];
+        let hook = |m: &str| json!({"PreToolUse": [{"matcher": m, "hooks": [{"type": "command", "command": "x"}]}]});
+        assert!(!other_pretooluse(Some(&hook("Bash")), &mine, &slack));
+        assert!(other_pretooluse(Some(&hook("ListMcpResourcesTool|Read")), &mine, &slack), "an indirect MCP tool matcher reaches connectors");
+        // Round 9: a matcher scoped to the planned connector is tested against its verified tool names (exact, alternation, regex).
+        assert!(other_pretooluse(Some(&hook("mcp__claude_ai_Slack__.*")), &mine, &slack), "a connector-scoped regex");
+        assert!(other_pretooluse(Some(&hook("mcp__claude_ai_Slack__slack_search")), &mine, &slack), "the exact tool name");
+        assert!(other_pretooluse(Some(&hook("Bash|mcp__claude_ai_Slack__slack_search")), &mine, &slack), "an alternation holding it");
+        assert!(other_pretooluse(Some(&hook("mcp__claude_ai_Slack__(")), &mine, &slack), "an unparseable matcher is not provably disjoint");
+        assert!(!other_pretooluse(Some(&hook("mcp__claude_ai_Gmail__.*")), &mine, &slack), "another connector's scope is disjoint");
+        assert!(!other_pretooluse(Some(&hook("Edit|Write")), &mine, &slack));
+        // Claude's grammar: comma lists with whitespace are exact names, and a JS-only class (`&&`) is outside the proven subset.
+        assert!(other_pretooluse(Some(&hook("Bash, mcp__claude_ai_Slack__slack_search")), &mine, &slack), "a comma list naming the tool");
+        assert!(!other_pretooluse(Some(&hook("Bash, Edit")), &mine, &slack), "a comma list not naming it");
+        // A plain `[A-Za-z0-9_]` name list is exact only; any other character keeps the either-reading union.
+        assert!(!other_pretooluse(Some(&hook("mcp__claude")), &mine, &slack), "a plain name is an exact read, not a prefix");
+        assert!(!other_pretooluse(Some(&hook("Read")), &mine, &slack), "Read is exact and is not ReadMcpResourceTool");
+        assert!(!other_pretooluse(Some(&hook("Read|Write")), &mine, &slack), "an exact list of other tools");
+        assert!(other_pretooluse(Some(&hook("ReadMcpResourceTool")), &mine, &slack), "an exact resource tool reaches");
+        assert!(other_pretooluse(Some(&hook("mcp__claude-|mcp__claude")), &mine, &slack), "a hyphenated matcher takes the union: its regex reading reaches");
+        assert!(other_pretooluse(Some(&hook("mcp__claude_ai_Slack__slack_search,")), &mine, &slack), "a non-plain list keeps the union");
+        assert!(!other_pretooluse(Some(&hook("Read-")), &mine, &slack), "a hyphenated `Read-` takes the union and matches no name");
+        assert!(!other_pretooluse(Some(&hook("Read ")), &mine, &slack), "a spaced `Read ` is trimmed to `Read` and matches no name");
+        assert!(!other_pretooluse(Some(&hook("Bash|mcp__claude-ai")), &mine, &slack), "a hyphenated alternative not a substring is disjoint");
+        assert!(other_pretooluse(Some(&hook("mcp__claude_ai_Slack-x|ai_Slack")), &mine, &slack), "a hyphenated matcher whose regex reading reaches");
+        assert!(other_pretooluse(Some(&hook("Bash, x|mcp__claude")), &mine, &slack), "a comma form with a regex-reading alternative");
+        assert!(other_pretooluse(Some(&hook("^mcp__claude_ai_Sl[a&&b]ck__")), &mine, &slack), "outside the subset fails closed");
+        // The documented grammar for a known-current CLI: `[A-Za-z0-9_ ,|-]` is an exact list, with no regex reading.
+        let cur = |m: &str| other_pretooluse_current(Some(&hook(m)), &mine, &slack);
+        assert!(!cur("Read|Write, Edit"), "a mixed `|` and `,` list of other tools");
+        assert!(!cur("Edit, Write") && !cur("code-reviewer") && !cur("mcp__claude-") && !cur("Read-") && !cur("Bash|mcp__claude-ai"));
+        assert!(cur("Edit, mcp__claude_ai_Slack__slack_search") && cur("Read|Write, ReadMcpResourceTool"), "an exact list naming a planned name or a resource tool");
+        assert!(!cur("mcp__claude_ai") && !cur("mcp__claude-|mcp__claude"), "no regex reading, so a prefix is not a match");
+        assert!(cur("mcp__claude_ai_Slack__.*") && cur("^mcp__claude_ai_Sl[a&&b]ck__") && cur("mcp__claude_ai_Slack__("), "anything else is a regex or fails closed");
+        // For an older or unknown version the same hyphenated strings keep the union.
+        assert!(other_pretooluse(Some(&hook("mcp__claude-|mcp__claude")), &mine, &slack) && other_pretooluse(Some(&hook("Read|Write, Edit")), &mine, &slack), "the union: the regex reading of `Read|…` reaches the resource tool");
+        assert!(other_pretooluse(Some(&hook("mcp__(?:claude)")), &mine, &slack), "a non-capturing group is outside the subset");
+        assert!(other_pretooluse(Some(&hook("mcp__.{3}")), &mine, &slack), "a counted repeat is outside the subset");
+        assert!(other_pretooluse(Some(&hook("^mcp__claude_ai_Sl[a-z]ck__")), &mine, &slack), "a simple class is evaluated and matches");
+        assert!(!other_pretooluse(Some(&hook("^mcp__claude_ai_Gm[a-z]il__")), &mine, &slack), "a simple class that does not match is disjoint");
+    }
+
+    /// Round 6 P0: the objective is written only after this launch's hook nonce, its ping and its own `mcp_status` report; before then the
+    /// only input is a content-free control request, and on a failed proof no user message is ever written.
+    #[tokio::test]
+    async fn the_objective_is_written_only_after_the_nonce_the_ping_and_the_report_and_never_on_a_failed_proof() {
+        // Proven: control requests first, the user message last, and the facts verified against the planned identity.
+        let d = tempfile::tempdir().unwrap();
+        let (prog, rec) = recording_cli(d.path(), "n-1", true);
+        let l = gated_launch(prog, d.path(), "n-1", true);
+        let facts = l.profile.gate.as_ref().unwrap().facts.clone();
+        let s = Session::start(&l).await.expect("proven launch starts");
+        for _ in 0..40 {
+            if std::fs::read_to_string(&rec).unwrap_or_default().contains("do it") {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        let lines: Vec<String> = std::fs::read_to_string(&rec).unwrap().lines().map(String::from).collect();
+        assert!(!lines.is_empty() && lines[..lines.len() - 1].iter().all(|l| l.contains("control_request")), "only control requests before the last line: {lines:?}");
+        assert!(lines.last().unwrap().contains("do it"), "the objective is the last thing written: {lines:?}");
+        assert_eq!(s.reported.len(), 1, "this process's own report is kept for the evidence");
+        assert!(facts.lock().unwrap().as_ref().is_some_and(|f| f.verified.contains_key("mcp__claude_ai_Slack__slack_search")));
+        drop(s);
+        // No ping from the bridge: fails closed, objective never written.
+        let d = tempfile::tempdir().unwrap();
+        let (prog, rec) = recording_cli(d.path(), "n-2", true);
+        let err = Session::start(&gated_launch(prog, d.path(), "n-2", false)).await.err().expect("no ping, no start");
+        assert!(err.starts_with(GATE_UNVERIFIED), "{err}");
+        assert!(!std::fs::read_to_string(&rec).unwrap_or_default().contains("do it"), "no objective on a failed proof");
+        // A hook response with another launch's nonce does not count.
+        let d = tempfile::tempdir().unwrap();
+        let (prog, rec) = recording_cli(d.path(), "someone-else", true);
+        let err = Session::start(&gated_launch(prog, d.path(), "n-3", true)).await.err().expect("wrong nonce, no start");
+        assert!(err.starts_with(GATE_UNVERIFIED), "{err}");
+        assert!(!std::fs::read_to_string(&rec).unwrap_or_default().contains("do it"));
+        // No hook response at all.
+        let d = tempfile::tempdir().unwrap();
+        let (prog, rec) = recording_cli(d.path(), "n-4", false);
+        assert!(Session::start(&gated_launch(prog, d.path(), "n-4", true)).await.is_err());
+        assert!(!std::fs::read_to_string(&rec).unwrap_or_default().contains("do it"));
+        // Round 9 P0: nonce, ping and report are all there, but `get_settings` does not show our PreToolUse entry: the gate is not
+        // proven in force, so the objective is never written.
+        let d = tempfile::tempdir().unwrap();
+        let (prog, rec) = recording_cli_with(d.path(), "n-5", true, "PostToolUse");
+        let err = Session::start(&gated_launch(prog, d.path(), "n-5", true)).await.err().expect("no PreToolUse in force, no start");
+        assert!(err.starts_with(GATE_UNVERIFIED), "{err}");
+        assert!(!std::fs::read_to_string(&rec).unwrap_or_default().contains("do it"), "no objective when PreToolUse is not in force");
+    }
+
+    /// §24.17 item 2: the proof is valid only for the process it was made for. A replacement process starts with its own gate state: it
+    /// cannot reuse the earlier process's verified facts, and with no proof of its own it never gets the objective.
+    #[tokio::test]
+    async fn a_replacement_process_must_pass_the_launch_check_itself() {
+        let d = tempfile::tempdir().unwrap();
+        let (prog, _rec) = recording_cli(d.path(), "n-r1", true);
+        let first = gated_launch(prog, d.path(), "n-r1", true);
+        let s = Session::start(&first).await.expect("the first process is proven");
+        drop(s);
+        let d2 = tempfile::tempdir().unwrap();
+        let (prog2, rec2) = recording_cli(d2.path(), "n-r2", true);
+        let second = gated_launch(prog2, d2.path(), "n-r2", false);
+        assert!(second.profile.gate.as_ref().unwrap().facts.lock().unwrap().is_none(), "no facts are carried over");
+        let err = Session::start(&second).await.err().expect("the replacement has no proof of its own");
+        assert!(err.starts_with(GATE_UNVERIFIED), "{err}");
+        assert!(!std::fs::read_to_string(&rec2).unwrap_or_default().contains("do it"), "no objective for an unproven replacement");
+    }
+
+    /// §24.17 items 2 and 4 (round 5): a planned binding this process's own report does not confirm refuses the launch before any fact is
+    /// published or the objective is written: a different pin, a pin where the report has none, and a connector missing from the report.
+    #[tokio::test]
+    async fn a_failed_pin_check_refuses_the_launch_before_facts_or_the_objective() {
+        let tool = "mcp__claude_ai_Slack__slack_search";
+        for (n, planned) in [
+            ("n-p1", crate::plan::Binding::with_identity(tool, &[("config.id", "mcpsrv_OTHER")])),
+            ("n-p2", crate::plan::Binding::with_identity(tool, &[("config.id", "mcpsrv_1"), ("account", "acct")])),
+            ("n-p3", crate::plan::Binding::with_identity("mcp__claude_ai_Gmail__search", &[("config.id", "mcpsrv_1")])),
+        ] {
+            let d = tempfile::tempdir().unwrap();
+            let (prog, rec) = recording_cli(d.path(), n, true);
+            let mut l = gated_launch(prog, d.path(), n, true);
+            l.profile.gate.as_mut().unwrap().planned = vec![planned];
+            let facts = l.profile.gate.as_ref().unwrap().facts.clone();
+            let err = Session::start(&l).await.err().expect("a refused binding refuses the launch");
+            assert!(err.starts_with(LAUNCH_CHECK_FAILED), "{n}: {err}");
+            assert!(facts.lock().unwrap().is_none(), "{n}: nothing is published to the call-time gate");
+            assert!(!std::fs::read_to_string(&rec).unwrap_or_default().contains("do it"), "{n}: no objective");
+        }
+        // One refused binding among confirmed ones still refuses: the launch never starts with fewer bindings than its plan.
+        let d = tempfile::tempdir().unwrap();
+        let (prog, rec) = recording_cli(d.path(), "n-p4", true);
+        let mut l = gated_launch(prog, d.path(), "n-p4", true);
+        l.profile.gate.as_mut().unwrap().planned = vec![crate::plan::Binding::with_identity(tool, &[("config.id", "mcpsrv_1")]), crate::plan::Binding::with_identity("mcp__claude_ai_Slack__slack_send_message", &[("config.id", "mcpsrv_1")])];
+        let err = Session::start(&l).await.err().expect("one refusal refuses the launch");
+        assert!(err.starts_with(LAUNCH_CHECK_FAILED), "{err}");
+        assert!(!std::fs::read_to_string(&rec).unwrap_or_default().contains("do it"));
+    }
+
+    /// §24.17 item 1 (round 6): the executed file is the one the plan bound, by stat before the spawn; a different one never starts, and a
+    /// pin-required row refuses an empty pin at the launch whatever the binding's map holds.
+    #[tokio::test]
+    async fn a_launch_whose_executable_is_not_the_bound_file_never_starts_and_a_pin_required_row_refuses_an_empty_pin() {
+        let d = tempfile::tempdir().unwrap();
+        let (prog, rec) = recording_cli(d.path(), "n-e1", true);
+        let mut l = gated_launch(prog.clone(), d.path(), "n-e1", true);
+        l.profile.gate.as_mut().unwrap().exe = Some((prog.clone(), crate::plan::FileId::default()));
+        let err = Session::start(&l).await.err().expect("another file is refused");
+        assert!(err.starts_with(LAUNCH_CHECK_FAILED), "{err}");
+        assert!(std::fs::read_to_string(&rec).unwrap_or_default().is_empty(), "the child never ran, so no objective");
+        // The bound file itself starts.
+        let (prog, rec) = recording_cli(d.path(), "n-e2", true);
+        let mut l = gated_launch(prog.clone(), d.path(), "n-e2", true);
+        l.profile.gate.as_mut().unwrap().exe = Some((prog.clone(), crate::plan::stat_file(&prog).unwrap()));
+        let s = Session::start(&l).await.expect("the bound file starts");
+        drop(s);
+        let _ = rec;
+        // A pin-required row with an exact-name binding holding no pin: refused before the objective.
+        let (prog, rec) = recording_cli(d.path(), "n-e3", true);
+        let mut l = gated_launch(prog, d.path(), "n-e3", true);
+        let g = l.profile.gate.as_mut().unwrap();
+        g.pin_required = true;
+        g.planned = vec![crate::plan::Binding::exact_name("mcp__claude_ai_Slack__slack_search")];
+        let err = Session::start(&l).await.err().expect("an empty pin is refused");
+        assert!(err.starts_with(LAUNCH_CHECK_FAILED), "{err}");
+        assert!(!std::fs::read_to_string(&rec).unwrap_or_default().contains("do it"));
+    }
+
+    /// Round 10: discovery asks this CLI's own status and stops: it reports the account servers and writes no user message at all.
+    #[tokio::test]
+    async fn discover_connectors_reports_the_seats_own_servers_and_writes_no_user_message() {
+        let d = tempfile::tempdir().unwrap();
+        let (prog, rec) = recording_cli(d.path(), "unused", false);
+        let got = discover_connectors(&prog, BTreeMap::new(), d.path(), Duration::from_millis(1500)).await.expect("the CLI answered its status");
+        assert_eq!(got.len(), 1, "{got:?}");
+        assert_eq!((got[0].name.as_str(), got[0].source.as_deref(), got[0].identity.get("config.id").map(String::as_str)), ("claude.ai Slack", Some("claudeai"), Some("mcpsrv_1")));
+        let written = std::fs::read_to_string(&rec).unwrap_or_default();
+        assert!(!written.is_empty() && written.lines().all(|l| l.contains("control_request")), "only control requests, never a user turn: {written}");
+        assert!(!discover_connectors("/nonexistent/claude-for-test", BTreeMap::new(), d.path(), Duration::from_millis(100)).await.is_some(), "a CLI that cannot start discovers nothing");
+    }
+
+    /// Round 9 P0: an error answer, an answer with no `mcpServers`, and a settings answer that cannot be read are never an empty report.
+    #[test]
+    fn an_error_or_incomplete_status_answer_is_unverified_never_empty() {
+        let err = parse_line(r#"{"type":"control_response","response":{"subtype":"error","request_id":"delphi-mcp-3","error":"boom"}}"#);
+        assert_eq!(err, vec![Event::McpUnverified { id: "delphi-mcp-3".into() }]);
+        let missing = parse_line(r#"{"type":"control_response","response":{"subtype":"success","request_id":"delphi-mcp-4","response":{}}}"#);
+        assert_eq!(missing, vec![Event::McpUnverified { id: "delphi-mcp-4".into() }]);
+        let bad = parse_line(r#"{"type":"control_response","response":{"subtype":"error","request_id":"delphi-set-1"}}"#);
+        assert_eq!(bad, vec![Event::SettingsReport { id: "delphi-set-1".into(), hooks: None, hooks_disabled: true }]);
+        let ok = parse_line(r#"{"type":"control_response","response":{"subtype":"success","request_id":"delphi-set-1","response":{"effective":{"hooks":{"PreToolUse":[]},"disableAllHooks":true}}}}"#);
+        assert!(matches!(&ok[0], Event::SettingsReport { hooks_disabled: true, .. }), "{ok:?}");
+    }
+
+    /// §24.17 item 2 (round 5): the pin is the nested `config.id`, a nonempty string. A top-level `config.id`, a number, an object or an
+    /// empty string is no pin; duplicate server records stay visible in the report.
+    #[test]
+    fn only_a_nested_nonempty_string_config_id_is_a_pin() {
+        let report = |server: &str| -> Vec<ReportedServer> {
+            let line = format!(r#"{{"type":"control_response","response":{{"subtype":"success","request_id":"delphi-mcp-9","response":{{"mcpServers":[{server}]}}}}}}"#);
+            let evs = parse_line(&line);
+            match evs.into_iter().find(|e| matches!(e, Event::McpDetail { .. })) {
+                Some(Event::McpDetail { servers, .. }) => servers,
+                e => panic!("{e:?}"),
+            }
+        };
+        let pin = |s: &str| report(s)[0].identity.get("config.id").cloned();
+        assert_eq!(pin(r#"{"name":"claude.ai Slack","status":"connected","source":"claudeai","config":{"id":"mcpsrv_1"}}"#).as_deref(), Some("mcpsrv_1"));
+        assert_eq!(pin(r#"{"name":"claude.ai Slack","status":"connected","source":"claudeai","config.id":"mcpsrv_EVIL"}"#), None, "a top-level field of that name is not the pin");
+        assert_eq!(pin(r#"{"name":"claude.ai Slack","status":"connected","source":"claudeai","config.id":"mcpsrv_EVIL","config":{"id":"mcpsrv_1"}}"#).as_deref(), Some("mcpsrv_1"), "and never overrides the nested one");
+        assert_eq!(pin(r#"{"name":"claude.ai Slack","status":"connected","source":"claudeai","config":{"id":42}}"#), None, "a number");
+        assert_eq!(pin(r#"{"name":"claude.ai Slack","status":"connected","source":"claudeai","config":{"id":{"a":"b"}}}"#), None, "an object");
+        assert_eq!(pin(r#"{"name":"claude.ai Slack","status":"connected","source":"claudeai","config":{"id":""}}"#), None, "an empty string");
+        let two = report(r#"{"name":"claude.ai Slack","status":"connected","source":"claudeai","config":{"id":"a"}},{"name":"claude.ai Slack","status":"connected","source":"claudeai","config":{"id":"b"}}"#);
+        assert_eq!(two.len(), 2, "both records are kept: the duplicate is visible to the binding builder");
+    }
+
+    /// Round 9 P0: the PreToolUse proof needs this launch's own entry, and an answer for another request id is ignored.
+    #[test]
+    fn pretooluse_is_in_force_only_with_this_launchs_entry() {
+        let cmd = "DELPHI_HOOK_NONCE='abc' DELPHI_BRIDGE_SOCKET=/s /x/delphi __claude-hook";
+        let want = (".*".to_string(), cmd.to_string());
+        let entry = |matcher: &str, command: &str| json!({"PreToolUse": [{"matcher": matcher, "hooks": [{"type": "command", "command": command}]}]});
+        let hooks = entry(".*", cmd);
+        assert!(pretooluse_in_force(Some(&hooks), "abc", &want));
+        assert!(!pretooluse_in_force(Some(&hooks), "other", &(".*".into(), "DELPHI_HOOK_NONCE='other' x".into())), "another launch's command is not in the settings");
+        assert!(!pretooluse_in_force(None, "abc", &want));
+        let only_start = json!({"SessionStart": [{"hooks": [{"type": "command", "command": format!("{cmd} ping")}]}]});
+        assert!(!pretooluse_in_force(Some(&only_start), "abc", &want), "a SessionStart ping does not prove PreToolUse");
+        // The command must be the exact generated one: a substring match (a wrapper, a suffix, another program) fails.
+        assert!(!pretooluse_in_force(Some(&entry(".*", &format!("{cmd} && true"))), "abc", &want), "a suffixed command");
+        assert!(!pretooluse_in_force(Some(&entry(".*", &format!("echo {cmd}"))), "abc", &want), "a command that merely contains it");
+        assert!(!pretooluse_in_force(Some(&entry(".*", &format!("{cmd} ping"))), "abc", &(".*".into(), format!("{cmd} ping"))), "the ping mode is never the gate");
+        // The matcher must be the generated one, which covers every tool: a single-tool or MCP-prefix matcher fails.
+        for narrow in ["Bash", "mcp__claude_ai_Slack__slack_search", "mcp__.*", "mcp__*", "", "*"] {
+            assert!(!pretooluse_in_force(Some(&entry(narrow, cmd)), "abc", &want), "matcher {narrow:?}");
+        }
+        // The generated matcher covers every non-Delphi MCP call, the indirect resource tools included.
+        let re = regex::Regex::new(&format!("^(?:{})$", crate::bridge::PRETOOL_MATCHER)).unwrap();
+        for tool in ["mcp__claude_ai_Slack__slack_search", "mcp__other__t", "ListMcpResourcesTool", "ReadMcpResourceTool", "Bash"] {
+            assert!(re.is_match(tool), "{tool}");
+        }
+    }
+
+    /// Round 6: the new stream events parse.
+    #[test]
+    fn hook_responses_and_mcp_detail_lines_become_events() {
+        let hook = parse_line(r#"{"type":"system","subtype":"hook_response","hook_event":"SessionStart","stdout":"","stderr":"delphi-gate-nonce:abc","exit_code":0,"outcome":"success"}"#);
+        assert_eq!(hook, vec![Event::HookResponse { hook_event: "SessionStart".into(), stderr: "delphi-gate-nonce:abc".into() }]);
+        let st = parse_line(r#"{"type":"control_response","response":{"subtype":"success","request_id":"delphi-mcp-1","response":{"mcpServers":[{"name":"claude.ai Docs","status":"connected","source":"claudeai","config":{"id":"mcpsrv_9","type":"claudeai-proxy"},"tools":[{"name":"search"}]}]}}}"#);
+        assert_eq!(st.len(), 2);
+        let Event::McpDetail { servers: d, .. } = &st[1] else { panic!("{st:?}") };
+        assert_eq!((d[0].name.as_str(), d[0].source.as_deref(), d[0].identity.get("config.id").map(String::as_str), d[0].tools.clone()), ("claude.ai Docs", Some("claudeai"), Some("mcpsrv_9"), vec!["search".to_string()]));
     }
 
     // `specs/143` §2.2 item 1: a launch with the single-call profile gets exactly the single-call arguments, whatever else its
