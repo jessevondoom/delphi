@@ -589,21 +589,32 @@ The lesson comes from PostHog's Coherence (https://github.com/PostHog/coherence,
 
 Shortening the "dispatch when" lines, the remedy item 4 names, recovers at most 719 bytes against a gap of about 3,700. Without this erratum, the card would have to be dropped, or the orchestrator's charter excerpt cut by about 14%.
 
-**The rule, replacing item 4's last sentence:**
+**The rule. It replaces item 4 entirely and, for the orchestrator's pack only, §11 G1 item 3's 26 KiB check as applied to a pack carrying the card:**
 
-1. The card has its own budget of 4 KiB, checked by its own test, as before.
-2. The 26 KiB cap of §11 G1 item 3 applies to the orchestrator's pack **without the card**, measured by the existing test with the card's block removed. That cap is not raised.
-3. A second assertion holds the whole pack at or under 26 KiB plus 4 KiB (30,720 bytes). Neither the card nor the rest of the pack can borrow the other's room.
-4. If either budget would be exceeded, the "dispatch when" lines are shortened first, as before.
+1. **The base pack** is the orchestrator's compact pack as `Packs::pack_for` renders it before the card block is inserted. It is measured in UTF-8 bytes, before the MCP display line and any task passages are added. Every existing check on the compact pack applies to the base pack, unchanged: the 26 KiB cap of §11 G1 item 3 (26,624 bytes) and the measured-pin-plus-10-percent check of §9 (`crates/delphi/src/pack_size_tests.rs`). Neither is raised.
+2. **The card block** is everything the insertion adds: its heading, its delimiters, separators and rows. It is charged to the card and is at most 4 KiB (4,096 bytes), checked by the card's own test.
+3. **The whole pack**, base plus card block, is at most 30,720 bytes. Neither part can borrow the other's room, because items 1 and 2 bind each part separately.
+4. **When a check fails:**
+   - If the card is over its budget, its "dispatch when" text is shortened first.
+   - If the base is over, the base check fails and base content is trimmed in its own change. Shortening the card never compensates for the base.
+5. **Where the checks run:** these are release-fixture checks, run in the existing pack-size test on its clean fixture, not runtime limits. The pack builder's runtime ceiling is unchanged.
+   - Tests cover each boundary at the limit and one byte over.
+   - They include a case where the total passes but one part fails.
+6. **Field sources:** every field of the card comes from the repository's manifests, the built-in tool tables, or the workspace theme that the operator has ratified. Each value is rendered as escaped table data, so no value can add a row, close the block or start a heading. A test shows that an unratified theme value never reaches the card.
+7. §11 G1 item 3 and the earlier AC-106-A5-3 are superseded for a pack carrying the card, by this erratum and the revised AC below. For every other role's pack, and for the orchestrator's pack without the card, they stand as written.
 
 **Options considered.**
 - (a) Cut about 3.7 KB of the orchestrator's charter excerpt. Rejected: it loses guidance the pack was sized to keep, to make room for derived data.
 - (b) Serve the card only as a resource the orchestrator reads on demand. Rejected: E4 item 4 needs it in the planner's input, and §16 item 3 serves it inline.
-- (c) Drop a column. Rejected: each column is one item 6 drift-tests.
+- (c) Drop a column. Rejected: each column is one that item 5's drift test checks, and no single column saves enough.
 
 **Authority.** Unchanged. The card stays advisory (item 7). Only the size bound of a text block moves.
 
-**AC-106-A5-3, revised:** the orchestrator's pack without the card is at or under 26 KiB, the card is at or under 4 KiB, and the whole pack is at or under 30 KiB.
+**AC-106-A5-3, revised (supersedes the AC-106-A5-3 above):**
+- the base pack passes the 26 KiB cap and its measured-pin check;
+- the card block is at most 4,096 bytes;
+- the whole pack is at most 30,720 bytes;
+- each check fails one byte over its limit, and a total that passes does not hide a failing part.
 
 ## 17. Amendment 106-A8 (approved by the operator, 2026-12-16: "1261 and 1262 are approved"): `record_finding` for every role
 
