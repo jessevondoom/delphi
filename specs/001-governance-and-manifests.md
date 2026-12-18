@@ -25,6 +25,8 @@ tags: [spec]
 
 > **Amendment 001-A9 (§6H) is approved** (operator, 2026-12-18, in the words "1293 is approved"). It adds messages between host sessions through the messenger: presence, the `send_message`, `inbox` and `sessions` tools, a per-machine store keyed by the project, and pointers delivered through each host's hooks. Its open decisions (§6H.12) stand at their recommendations. Its slices (§6H.14) start with H0.5, the live-host probe.
 
+> **Erratum 001-A9-E1 (draft, 2026-12-18):** corrects §6H with a code reading and the H0.5 probe of Claude Code, Copilot CLI and agy: the taint gate, the files the MCP process writes, presence with several claims, subagent refusal and presence, the operator-prompt budget, and the probe items; see §6H.16.
+
 ## 1. Scope & Objectives
 This specification defines the machine-validated schemas and runtime contracts that enforce [GOVERNANCE.md](../GOVERNANCE.md):
 1. Declarative **Agent Manifest Schema** (`agents/<role>/AGENT.md`).
@@ -675,7 +677,7 @@ Total: about 14-20 hours.
 5. **Claims are per machine and need no daemon**: `$DELPHI_HOME/forge/claims.json` under `claims.lock` (`crates/delphi/src/slice_claims.rs`), and they cover slices only.
 6. **The daemon link is optional.** The in-process MCP server answers `unknown: the daemon is not running` without it (`crates/delphi-engine/src/mcp_host.rs:1602`). A design that needs the daemon would fail exactly when the operator has not started it.
 7. **Host tool results already carry a trust label.** Results of `specs_show` and `search_project` carry `"trust": "external_untrusted"` or a `source_type`.
-8. **The MCP process writes one file today.** `mcp_host.rs`'s module note says it writes only the `get_agent` role record under `local/host-sessions`. Everything else that writes goes through the daemon's host socket (`mcp_daemon.rs`): `propose_note`, `record_session_summary`, `handoff_put`, `propose_council_record`, `record_research`, `capture_source` and others. This amendment widens where the MCP process writes: it also writes the message store (6H.4), without the daemon. §6H.9 item 4 and OD-21 say so, and the module note changes with H1.
+8. **The MCP process writes two files itself today.** The module note of `mcp_host.rs` (lines 10-12) says it writes only the `get_agent` role record under `local/host-sessions`, and that note is out of date. `propose_council_record` also writes its agenda file, `missions/agendas/agenda-*.md`, itself (`crates/delphi-engine/src/mcp_host.rs:1849`, the write at `:1915-1921`). The file's front matter stamps `source_type: external_untrusted` and `tier: L0`. Everything else that writes goes through the daemon's host socket (`mcp_daemon.rs`): `propose_note`, `record_session_summary`, `handoff_put`, `record_research`, `capture_source` and others. This amendment widens where the MCP process writes: it also writes the message store (6H.4), without the daemon. §6H.9 item 4 and OD-21 say so. H1 corrects the module note to name all three.
 
 ### 6H.2 Presence
 
@@ -689,8 +691,8 @@ Total: about 14-20 hours.
      - `ended_ms` and `superseded_by` (absent until set);
      - `role` (6H.6 item 3);
      - `started_ms` and `last_active_ms`;
-     - `claim`.
-   - **`claim` is checked at write and again at render, and shows the claim's key only, never its holder.** It is either:
+     - `claims`: every claim key the session holds, as a list. No key is marked current.
+   - **Each claim key is checked at write and again at render, and shows the key only, never its holder.** Each is either:
      - a slice claim `<spec> <slice>` read from `claims.json` (spec `[0-9]{3}`, slice `[A-Za-z0-9.-]{1,16}`); or
      - a free task key, once 135 allows them (6H.10 item 2).
 
@@ -700,7 +702,7 @@ Total: about 14-20 hours.
      - the whole key is at most 47 characters, folded to lower case;
      - anything else is refused.
 
-     At render, this section runs its own check, the same rule again. A key that fails it is left out of the line, never printed.
+     At render, this section runs its own check, the same rule again. A key that fails it is left out of the line, never printed, and is not counted. The keys that pass are sorted in byte order of the folded key. At most 3 are shown, then `+N` for the rest. Presence shows claims for display only: binding (6H.6 item 2) never reads them.
 
      The claim holder (`--by`, 135 §4.1; the #1295 draft §21.3 item 3) is free text and is **never** printed in a presence line or a pointer. The row's own `session` already says which session it is.
    - **Supersession only on an explicit signal.** A `session-start` with a new session id on the same `host_pid` and `host_started` supersedes an older row only in two cases:
@@ -708,11 +710,13 @@ Total: about 14-20 hours.
      - the older row has `ended_ms`.
 
      In every other case both rows stay, and a tool call from that process binds to neither (6H.6 item 2). Two concurrent conversations in one host app fail closed: neither can take the other's identity.
+   - **A subagent writes no row.** A hook call the host marks as a subagent's (6H.6 item 6) never writes or refreshes a presence row, on any host. On Copilot a subagent's own prompt carries its own `sessionId` (H0.5), and a row for it on the parent's process would lock the parent out.
+   - **Resume.** A `session-start` can come from a different process for a session id that already has a row: on Claude Code, `--resume` runs the same id in a new process (H0.5). The row then moves to the new process only if the old process is no longer running. If the old process still runs, the row is marked superseded and neither process binds.
    - **Two clocks.**
      - *Shown as live* (the brief, `sessions`, a `project` fan-out): `last_active_ms` is within the display window (30 minutes, OD-17), and the row is neither superseded nor ended.
      - *Bindable*: the row is neither superseded nor ended, and its (`host_pid`, `host_started`) process is still running, however old `last_active_ms` is. A long turn never locks itself out.
    - **"Recently live"** (for `to: session:<id>`) means a row of this project that is not superseded and whose `ended_ms` is absent or within the 7-day expiry (OD-4).
-2. **In the brief.** The session brief gains one line per other live session in this project, built from fixed words and the validated fields above. Example: `other session 3f9a01: copilot-cli, role orchestrator, active 4 min ago, claim 135 T2`. No text a session wrote appears there (105 A1).
+2. **In the brief.** The session brief gains one line per other live session in this project, built from fixed words and the validated fields above. Example: `other session 3f9a01: copilot-cli, role orchestrator, active 4 min ago, claims 135 T2, fix:main-red`. No text a session wrote appears there (105 A1).
 3. **A tool, `sessions`,** returns the same rows as data, labelled `external_untrusted`. It needs no daemon, and it answers only a bound caller (6H.6 item 2).
 
 ### 6H.3 The tools
@@ -749,7 +753,7 @@ All three tools (`send_message`, `inbox`, `sessions`) answer only a caller bound
    - `to.session` is always one session, because `project` fans out.
    - `in_reply_to`, when given, must name an envelope in this project's store that was addressed to the sender.
 4. **Scope.** §6E.5 item 3 holds, for the subject and the body alike.
-   - Both are checked by `messenger_route` with `leaves_scope` always set, whatever the workspaces of the two sessions. No workspace comparison is needed, and a `project` fan-out may reach several workspaces at once. The names passed are those of every registered project except this one (6H.15 item 9).
+   - Both are checked by `messenger_route` with `leaves_scope` always set, whatever the workspaces of the two sessions. No workspace comparison is needed, and a `project` fan-out may reach several workspaces at once. The names passed come from the H1 helper `scope::other_project_names`: the names that `scope::project_entries` (`crates/delphi-engine/src/scope.rs:373`) returns for the sender's workspace, minus the entry this project resolves to, the way the handoff path finds its project (`crates/delphi-engine/src/service.rs:3048`). If the registry is missing, there are no foreign names. If it exists but cannot be trusted (`project_entries` then returns nothing), the send is refused rather than sent unchecked. A project registered only in a receiver's workspace is not in the list. That is a known limit.
    - Either is refused whole with R8's line if it holds an absolute path, a `~/` path, a project name foreign to the receiver, or a relative path with a `..` component.
    - Paths relative to the repository root without `..` pass.
 
@@ -811,15 +815,22 @@ All three tools (`send_message`, `inbox`, `sessions`) answer only a caller bound
    - Every envelope is `source: agent`. `messenger_route::wrap` uses `Origin::Agent`, and `OperatorWords` cannot be built outside `delphi-core`. A body that quotes the operator is agent text.
    - Delphi cannot see what entered a host session's context, so a message from a host session is stamped `source_type: external_untrusted` (L0) in its `sent` row, whatever the sender's own reading. Nothing a sender writes can raise it (GOVERNANCE §4.3, H-004).
    - `inbox` and `sessions` results carry that label. The tier is a field of the store row, not of the envelope, so §6E.2's schema is unchanged beyond `kind`.
-   - **What reading lowers.** Delphi has no trust ceiling over a host session: the host's own permissions govern it (`specs/098`, `specs/137`). What Delphi lowers is its own. Once the store holds a `taint` row for a session (6H.3 item 2), the MCP server treats every **gated tool** called by that session as L0, until the session's row has `ended_ms` (OD-13, H-004).
-     - The gated tools are a closed list, a constant in code: `propose_note`, `record_session_summary`, `handoff_put`, `propose_council_record`, `record_research` and `capture_source`, plus any other tool that writes through the daemon into a store that can be promoted or reloaded. H2's builder completes the list from the golden tool list.
-     - A test fails if any tool in the golden tool list is not classified as gated or exempt, so a new write tool cannot slip past.
-     - For a gated call, the MCP server passes `tainted: true` and the daemon stamps the write `external_untrusted`. Where a tool's daemon path takes no such input (unverified per tool, 6H.15 item 6), the tool is refused for that session instead.
+   - **What reading changes.** Delphi has no trust ceiling over a host session: the host's own permissions govern it (`specs/098`, `specs/137`). Everything a host session writes through Delphi is already stamped `external_untrusted` (L0) when it arrives, and any trust it claims is ignored (`crates/delphi-engine/src/host_rpc.rs:28-29`). So reading a message cannot raise what the session writes. What reading changes is what the session may start through Delphi. Once the store holds a `taint` row for a session (6H.3 item 2), the MCP server refuses that session's **gated tools** until its row has `ended_ms` (OD-13, H-004). The refusal reads: `messenger: <tool> is not available after this session read another session's message; ask the operator`.
+     - The gated tools are a closed list, a constant in code:
+       - `request_test_authorization`, the one host write stamped above L0 (`HOST_TAINT = Tier::L1`, `crates/delphi-engine/src/authorization.rs:443-444`, used at `crates/delphi-engine/src/service.rs:916`);
+       - the tools that spend tokens or start Delphi work: `ask_family`, `request_review`, `request_research`, `request_help`, `request_council`, `council_open` and `research_feed`, which hands results to a daemon research job and moves it on (`specs/119` §2.1 item 5);
+       - `council_choose`, which records a Council's ruling, the step a message claiming to quote the operator would aim at.
+     - The rest are exempt, each with its reason as a comment in code:
+       - every read-only tool;
+       - the L0 writes `propose_note`, `record_session_summary`, `propose_kb_entry`, `record_finding`, `flag_wrong`, `handoff_put`, `propose_council_record`, `record_research` and `capture_source`. Their daemon fetches follow the daemon's own rules, and the host can fetch the same page itself;
+       - `council_submit`, which adds a seat's text to a Council already open and spends nothing;
+       - `cancel_job`, which only stops work, so a tainted session can still stop its own spending.
+     - A test fails if any tool in the golden tool list (`crates/delphi-engine/src/mcp_host.rs:2266-2285`, 48 tools) is not classified as gated or exempt, so a new tool cannot slip past. A second test fails if any exempt write is not stamped `external_untrusted` whatever trust it claims. A write that cannot be shown stamped that way is gated instead.
      - The check reads the store on every call, so it survives an MCP restart.
      - `sessions` does not taint: it returns only validated fields (6H.2).
    - No tool, gate or merge path reads an envelope or a message body as an approval, a merge instruction, an `--operator-said` quote, a card's answer or a claim (6H.9).
 2. **The sender, and the reader, come from Delphi** (OD-2).
-   - The `session-start` hook records, beside the presence row, the host process's id and start time. It finds the host as the nearest ancestor of the hook process that is not a shell. Where the host's hook input carries its own session id (Copilot's `sessionId`, Claude Code's `session_id`, agy's `conversationId`), that id is the row's `session`.
+   - The `session-start` hook records, beside the presence row, the host process's id and start time. It finds the host as the nearest ancestor of the hook process that is not a shell. Where the host's hook input carries its own session id (Copilot's `sessionId`, Claude Code's `session_id`, agy's `conversationId`), that id is the row's `session`. It is always read from the hook's input, never from the environment: Copilot's `COPILOT_AGENT_SESSION_ID` is inherited from an outer session (H0.5). H0.5 verified binding by process on all three hosts: the hook's nearest non-shell ancestor is the host process, and `delphi mcp` is that process's direct child.
    - The MCP server finds its host the same way: the nearest ancestor that is not a shell, with its id and start time. It binds to the one *bindable* row (6H.2 item 1) with both values equal. It checks again on every tool call, so supersession or `ended_ms` takes effect at once.
    - No bindable row, or more than one, refuses `send_message`, `inbox` and `sessions` alike. Two concurrent conversations in one host process therefore get no messaging until one ends, or until the probe finds a host signal that tells them apart (OD-2). A reused process id with a different start time matches nothing.
    - Nothing in the arguments or the body can name a sender or a reader.
@@ -831,12 +842,23 @@ All three tools (`send_message`, `inbox`, `sessions`) answer only a caller bound
    - **Budget since the operator spoke:** a session may send at most 6 envelopes since its last operator prompt (OD-14).
      - The `prompt` hook resets the budget only for an event the host marks as the operator's own prompt.
      - On agy, a `PreInvocation` with `invocationNum > 0` never resets it (147 §2.5 item 3 already ignores those events for `prompt`).
-     - For each host, H0.5 must settle how a hook tells an operator prompt from an automated wakeup before H1 builds the budget. Until then, every turn-start `prompt` event resets it, and the two hourly caps are the backstop.
+     - No host marks an operator prompt in a field of its own (H0.5). The reset therefore uses a host-specific check, done in memory and never stored (105 §4 item 4). It is a weak signal, and the two hourly caps are the real limit:
+       - Claude Code: a `UserPromptSubmit` whose prompt starts with `<agent-message from=` is a subagent result and does not reset the budget. The prefix is the host's wording, not a contract.
+       - Copilot: only a `userPromptSubmitted` without `parentAgentId` resets it. Background-notification wakeups are untested.
+       - agy: a `PreInvocation` with `invocationNum == 0` resets it only when `lastUserInput` is non-empty and its salted hash differs from the one stored under 147 §2.5 item 3. A subagent start carries an empty `lastUserInput` (H0.5). What a timed wakeup carries is unverified.
    - Over any limit the call is refused with the limit, the count and when it frees. `in_reply_to` is kept for threading only and limits nothing.
 5. **The operator sees everything.** `delphi messages [--project <path>] [--all] [--json]` prints every message of a project's store, read or not, including expired and refused ones, with the relay line and the body fenced as agent text. It needs no daemon and cannot send (OD-15). The app and `delphi chat` must show the same (6H.7), with the relay line of §6E.4.
 6. **Host subagents** share their parent's MCP server, so the server cannot tell a subagent's call from the parent's (OD-12). Only the host can, so the refusal sits in the host's own pre-tool hook, call by call:
-   - The `pre-tool` hook on `send_message`, `inbox` and `sessions` refuses the call when the host's hook input marks it as a subagent's: Claude Code's subagent tool calls and Copilot's `agentId`/`parentAgentId` (Copilot reports this; unverified, 6H.15 item 12). The parent's own calls pass, however many subagents are running, so an orchestrator with background builders keeps messaging.
-   - Where a host gives no such mark, a subagent acts as its parent: it can send as the parent and read its messages. agy's subagent hook runs are gated out (147 §2.5 item 3), so this holds for agy today; H0.5 settles it for each host, and 6H.9 item 5 states the limit.
+   - The `pre-tool` hook on `send_message`, `inbox` and `sessions` refuses the call when the host's hook input marks it as a subagent's: each host's mark is listed below. The parent's own calls pass, however many subagents are running, so an orchestrator with background builders keeps messaging.
+     - Claude Code: a `PreToolUse` with `agent_id` and `agent_type`, which the parent's own calls never carry (verified by H0.5).
+     - agy: hook input with `conversationId` different from `rootConversationId`, or with no `rootConversationId` (verified by H0.5 on the agy CLI).
+     - Copilot: hook input with `parentAgentId`, or a `sessionId` other than the bound row's session. A Copilot subagent's own events carry its own `sessionId`, equal to its `agentId`, plus `parentAgentId` (verified by H0.5 on its prompt and stop events). Its `preToolUse` was not shown (6H.15 item 12).
+     - Copilot's built-in explore subagents get no MCP tools, so they cannot call these tools at all. Custom `delphi:<role>` agents can.
+   - Where a host gives no such mark, a subagent acts as its parent: it can send as the parent and read its messages. 6H.9 item 5 states the limit.
+     - **agy needs a pre-tool entry and a 147 note.** agy's hooks file has no `PreToolUse` entry today. H2 adds one for `send_message`, `inbox` and `sessions`.
+     - 147 §2.5 item 3's root-session gate makes every agy subagent hook run exit 0 with empty stdout and no writes. That would let a subagent's call through unchecked. So the messaging check runs before that gate, for this one case: a refusal and one `subagent` row in the message store.
+     - The gate stays as it is for every other event, `session-start` included. A subagent runs under the parent's `agy` process, so a row for it would lock the parent out (6H.2 item 1).
+     - This changes what 147 §2.5 item 3 says, so it needs a one-line note in 147, in its own pull request. H2 waits for it.
    - A refused call writes a `subagent` row (the host and the refusal, no message text), so `delphi messages` shows the attempt.
    - The session is never refused as a whole because a subagent is running. An earlier revision did that; it left an orchestrator with long-running background subagents unable to message for hours, which is the costlier failure.
 7. **The tamper refusal** of §6E.3 item 2 runs at `inbox` and at `delphi messages` (which shows the refusal line in place of the body).
@@ -856,10 +878,10 @@ All three tools (`send_message`, `inbox`, `sessions`) answer only a caller bound
    - Claude Code: `--host claude-code`, unchanged.
    - agy: `--host agy`.
    - Copilot CLI: a new file passing `--host copilot-cli`, added to the host IDs and `CLIENT_NAMES`. After that, Copilot's records and presence rows name their host.
-   - `delphi connect` and `delphi mcp --check <host>` (105 A7) report the file.
-   - The probe (H0.5) must show whether Copilot would run both its own file and the Claude Code plugin's. If it would, the Copilot file ships only with a guard: a `--host claude-code` hook running in a Copilot process exits at once, before it reads or writes anything. That means no store row, no session file, no counter, no `header-miss` and no output. How a hook tells it is in a Copilot process is itself a probe item (6H.15 item 2).
+   - `delphi connect` and `delphi mcp --check <host>` (105 A7) report the file. All three hosts load hooks only at session start (H0.5). A hooks file that `delphi connect` installs or changes therefore takes effect in new sessions only, and `delphi connect` says so.
+   - The probe (H0.5) must show whether Copilot would run both its own file and the Claude Code plugin's. If it would, the Copilot file ships only with a guard: a `--host claude-code` hook running in a Copilot process exits at once, before it reads or writes anything. That means no store row, no session file, no counter, no `header-miss` and no output. A hook tells it is in a Copilot process from `COPILOT_CLI` or `COPILOT_HOOK_DIR` in its environment (H0.5). It never relies on `CLAUDE_PROJECT_DIR`, which Copilot also sets. Whether Copilot runs both files is still unverified (6H.15 item 2).
 2. **`stop`** (Claude Code `Stop`, Copilot `agentStop`, agy `Stop`). Subject to OD-16, which may move it to a 105 amendment.
-   - At the end of a main session's turn, it checks whether the last reply opened with the session's role display line (087 §12), read under 105 A3's transcript rule within the deadline.
+   - At the end of a main session's turn, it checks whether the last reply opened with the session's role display line (087 §12), taken on Claude Code from the hook input's `last_assistant_message` (H0.5). Copilot's `agentStop` (`transcriptPath`, `stopReason`, `stop_hook_active`) and agy's `Stop` (`transcriptPath`, `terminationReason`, `continuationActive`) carry no last message. On those hosts it is read from the transcript under 105 A3's rule, within the deadline.
    - It **records only**: a missed header increments `local/host-sessions/<tool>-<id>.header-miss`. The brief and `delphi doctor` show it as a count. It never blocks, because 135 OD-13 (a main session's `Stop` is not checked) is the operator's decision (OD-11).
    - When the host says a continuation is already running (Claude Code `stop_hook_active`, agy `continuationActive`), it does nothing.
    - It sends no message and reads none.
@@ -867,7 +889,7 @@ All three tools (`send_message`, `inbox`, `sessions`) answer only a caller bound
    - A hook has no model, so it cannot write a handoff's content. It writes a marker of fixed fields: the session's role, its allowlisted claim, the unread count, and the time.
    - The `session-start` hook with `source: compact`, which the hooks already parse, then reprints the role's display line, the claim and the unread pointer. That is where a header lost to compaction comes back.
    - The model's own `handoff_put` before compaction stays guidance, not code.
-   - agy has no compaction event in its file (6H.15).
+   - agy has no compaction event (H0.5, from agy's hook documentation). Copilot's `preCompact` is untested (6H.15 item 2). On Claude Code, `/compact` fires `PreCompact` (`trigger`), then a `SubagentStop` with an empty `agent_type`, which is the compaction itself, then `SessionStart` with `source: compact` and the same session id (H0.5). Any subagent count or check skips a `SubagentStop` whose `agent_type` is empty.
 4. `EVENTS` grows from six to nine: `messages`, `stop`, `pre-compact`. The module's statement that a hook never blocks stays true.
 
 ### 6H.9 Authority
@@ -889,16 +911,18 @@ All three tools (`send_message`, `inbox`, `sessions`) answer only a caller bound
 
    A check in `delphi merge` and ratification that a quote matches the operator's own recorded prompts belongs to spec 094 and is a dependency, not part of this design (6H.10 item 4, OD-18). 105 §4 item 4 stores no prompt text today.
 3. **No trust raised.** Message text is L0 (6H.6 item 1). `route` and `xenia_tier` decide display only.
-4. **Nothing new may act.** Today the MCP process writes one file and sends every other write through the daemon (6H.1 item 8). It now also writes, and reads, one folder in the Delphi home: the message store. That widens where it writes, not what anything may do. The folder holds messages, presence and taint rows, all L0, and no gate reads it (OD-21). They add no route outside this machine, no network endpoint and no dispatch. Hooks still print only fixed words and validated fields (105 §8). The `messenger` role never runs.
+4. **Nothing new may act.** Today the MCP process writes two files itself, the `get_agent` role record and a Council agenda file, and sends every other write through the daemon (6H.1 item 8). It now also writes, and reads, one folder in the Delphi home: the message store. That widens where it writes, not what anything may do. The folder holds messages, presence and taint rows, all L0. No approval, merge, claim, card or spec-092 path reads it. The only check that reads it is the taint check of 6H.6 item 1, and that check can only refuse (OD-21). They add no route outside this machine, no network endpoint and no dispatch. Hooks still print only fixed words and validated fields (105 §8). The `messenger` role never runs.
 5. **Not a boundary.** Every session runs as the operator, so a process running as the operator can write the store. Binding (6H.6 item 2) stops one model from claiming another session's name through Delphi's tools. It does not defend against a local process, under the parity posture of `specs/137`. Two known gaps remain:
    - two conversations in one host process get no messaging at all, rather than a wrong identity (6H.2 item 1);
-   - on a host whose hook input does not mark a subagent's call (agy today), a subagent acts as its parent (6H.6 item 6).
+   - on a host whose hook input does not mark a subagent's call (Copilot until a probe shows the mark on a subagent's `preToolUse`; the Antigravity IDE and app, whose hooks were not probed), a subagent acts as its parent (6H.6 item 6). Claude Code and the agy CLI mark a subagent's call (H0.5).
 
 ### 6H.10 Dependencies and what is out
 
 1. **Project resolution for `delphi mcp`** (Copilot's and agy's MCP servers found the wrong workspace on 2026-12-17) belongs to `specs/062`, amendment 062-A2 §3.3.1 (PR #1264), with the roots mechanics in 062-A4 (PR #1285), built in slice S13a: part 1 is PR #1278 (merged), part 2 PR #1288 (open). This amendment needs it and does not redesign it. 062-A2 §3.3.1 names `--cwd` and `DELPHI_PROJECT_DIR` as sources "set in the host's configuration" but does not require Delphi's exported host configs to set them, and has no mismatch report (checked 2026-12-17). Two items are therefore asked of 062, in a 062 amendment:
    - `delphi mcp --check <host>` reports a mismatch between the workspace or project the MCP server resolves and the one the hooks resolve (the `--check` flag itself exists, 105 A7);
    - each host's exported MCP config passes the project folder: `--cwd`, or for agy, whose `mcp_config.json` has no `cwd` key, `DELPHI_PROJECT_DIR` in `env`.
+
+   A code reading for H0.5 (2026-12-18) found that `delphi mcp` already resolves its workspace from `--cwd`, then `DELPHI_PROJECT_DIR`, then the folder it was started in. When the working folder cannot be read, it falls back to `$PWD`, then `$CLAUDE_PROJECT_DIR` (`crates/delphi/src/main.rs:1298-1322`, `crates/delphi-engine/src/mcp_detect.rs:59-72`, `crates/delphi/src/home.rs:561-572`). So H1 needs no new resolution order from 062, only the two items above: host configs that pass the project folder, and the `--check` report.
 
    Slice H1 waits for S13a and for that 062 amendment's export-config and `--check` items.
 2. **Claims for free task keys** (`forge claim fix:<key>`, `review:<pr>`) belong to `specs/135` §4, through the #1295 draft amendment, a separate pull request (one spec per pull request). Presence shows a claim's key through the checks of 6H.2 item 1, and never its holder.
@@ -915,8 +939,8 @@ All three tools (`send_message`, `inbox`, `sessions`) answer only a caller bound
   - one file per message (no lock, harder expiry);
   - a SQLite file (a new dependency for a few hundred rows).
 - **OD-2. Binding a tool call to a session.** Recommendation: bind to the host process found as the nearest non-shell ancestor, matched on id **and** start time. The row's `session` is the host's own session id from the hook input. A newer row supersedes an older one on the same process only on an explicit replacement signal (`source: clear`) or after the old row's `session-end`. Otherwise both rows stay and binding fails closed.
-  - Copilot reports one `copilot` process per session as the MCP server's parent, with subagents sharing it and `sessionId` on hook input. If the probe confirms that, Copilot's binding is exact.
-  - Claude Code's `/clear` keeps the process and changes the session, which the `source: clear` signal handles.
+  - Copilot: H0.5 verified one `copilot` process per session as the parent of both the hook and `delphi mcp`, with `sessionId` on hook input. A subagent's events carry its own `sessionId` under the same process, which is why a subagent writes no row (6H.2 item 1).
+  - Claude Code's `/clear` keeps the process and changes the session. H0.5 verified it: `SessionEnd` with `reason: clear`, then `SessionStart` with `source: clear` and a new id in the same `claude` process. `ps -o lstart` reads a process's start time to the second, with no extra permission. A resume runs an existing id in a new process (6H.2 item 1).
   - Two concurrent conversations in one host app are a probe case. They get no messaging until a host signal tells them apart.
 
   Alternatives:
@@ -930,20 +954,25 @@ All three tools (`send_message`, `inbox`, `sessions`) answer only a caller bound
 - **OD-5. Does push need the daemon?** Recommendation: **yes, and only push.** Store, tools, hooks and `delphi messages` work without it. Push, the event-log mirror and its backfill need the daemon running.
 - **OD-6. The new `kind`.** Recommendation: add `message` to the closed list under schema 1. No reader outside this repository exists. Alternative: reuse `coordination_note`, whose 200-character limit (135 §16.3) is too small.
 - **OD-7. Body limit.** Recommendation: 2,000 characters. A longer text goes in a file the receiver can read, with the message pointing to its path relative to the repository.
-- **OD-8. Mid-turn surfaces and their cost.** Recommendation: none until H0.5 measures them; then a surface is wired only where `--hook messages` has a p95 of at most 50 ms. For Claude Code, a second `PreToolUse` entry for every tool (`.*`). Alternative: `Bash|WebFetch|Read|Edit|Write` only.
+- **OD-8. Mid-turn surfaces and their cost.** Recommendation: none until H0.5 measures them; then a surface is wired only where `--hook messages` has a p95 of at most 50 ms. For Claude Code, a second `PreToolUse` entry for every tool (`.*`). Alternative: `Bash|WebFetch|Read|Edit|Write` only. H0.5 measured Claude Code with Delphi 0.7.4 over 50 runs, with no store yet: `--hook pre-tool` p95 36 ms, `--hook prompt` p95 81 ms. The hook process alone is under the bar. The p95 of `--hook messages` with an empty store and with 200 rows is measured in H3, before any mid-turn entry is wired.
 - **OD-9. agy operator-only notices** (`metadata.user_markdown`). Recommendation: **not used** until a live probe overturns 147 §2.5 item 4's A0 P6 finding.
 - **OD-10. The switch.** Recommendation: `[mcp] session_messages`, default on. The tools cost a few hundred tokens of tool list per session. Alternative: default off.
 - **OD-11. `stop` blocking.** Recommendation: **record only**. Refusing the stop once for a missing header would reverse 135 OD-13, which only the operator can do, in a 135 amendment.
 - **OD-12. Subagents.** Recommendation: refuse a messaging call in the host's `pre-tool` hook only when the host marks that call as a subagent's, and otherwise let it through. Where a host gives no mark, a subagent acts as its parent, a stated limit (6H.6 item 6). Alternative, rejected: refuse every messaging call of a session while any of its subagents is active (the previous revision). It blocks the parent too, because one MCP server cannot tell the two apart, and an orchestrator with background builders would lose messaging for hours (Copilot's report, 2026-12-18). Alternative two: have a host hook tag the MCP request (Copilot's `preMcpToolCall` may adjust request metadata; unverified that it reaches the server), so the server labels the envelope `via subagent` instead of refusing.
-- **OD-13. The taint tier.** Recommendation: every host-session message is `external_untrusted` (L0). An `inbox` call writes a lasting `taint` row before it returns anything, and from then on the closed list of gated tools is stamped L0, or refused where it cannot be stamped, for that session until it ends (6H.6 item 1). Delphi claims no ceiling over the host session itself; the red-team read asked for one, and Delphi has no mechanism for it. Alternative: the sender session's own tier, which Delphi cannot see.
-- **OD-14. The budget since the operator spoke.** Recommendation: 6 envelopes, reset by an operator prompt. Which hosts let a hook tell an operator prompt from an automated wakeup is unverified; until the probe answers it, every `prompt` event resets the budget.
+- **OD-13. The taint tier.** Recommendation: every host-session message is `external_untrusted` (L0). An `inbox` call writes a lasting `taint` row before it returns anything. From then on, that session's gated tools (6H.6 item 1) are refused until it ends: the one write stamped above L0, the tools that spend or start Delphi work, and `council_choose`. Its other writes need no new stamp, because every host write is already L0 when it arrives (`crates/delphi-engine/src/host_rpc.rs:28-29`; erratum 001-A9-E1). Delphi claims no ceiling over the host session itself. The red-team read asked for one, and Delphi has no mechanism for it. Alternative: the sender session's own tier, which Delphi cannot see. Alternative two: refuse every write tool after a read, which blocks a session's own notes and handoffs for no gain in trust.
+- **OD-14. The budget since the operator spoke.** Recommendation: 6 envelopes. A turn that looks like the operator's resets it, judged by the checks for each host in 6H.6 item 4. Those checks are in memory and never stored:
+  - the `<agent-message from=` prefix on Claude Code;
+  - no `parentAgentId` on Copilot;
+  - an empty or unchanged `lastUserInput` on agy.
+
+  No host marks an operator prompt in a field of its own (H0.5), so the budget is at best a weak signal. The two hourly caps are the real limit. Alternative: drop the budget and keep only the caps.
 - **OD-15. May the operator send from `delphi messages`?** Recommendation: **no, not in this amendment.** The operator speaks in each session directly. A send from the operator would be the first `source: operator` envelope and needs the recorded-words constructor §6E.2 item 3 describes, which is its own change.
 - **OD-16. `stop` and `pre-compact` here or in 105.** Recommendation: **move them to a 105 amendment.** Hook events are 105's, the header rule is 087's, and messaging does not need either. Keep in this one only the unread pointer in `session-start` with `source: compact`. If the operator prefers one place, they stay here as slice H4.
 - **OD-17. The presence window.** Recommendation: 30 minutes since `last_active_ms`, for display only. Binding uses process liveness instead (6H.2 item 1). A session idle longer is shown as gone, and a `session:` message to it still waits in the store until expiry. Alternative: 10 minutes, which drops sessions whose operator is reading.
 - **OD-18. Quote checks in merge and ratification.** Recommendation: a separate 094 amendment, with 105 recording a per-session hash of operator prompts. A quote is usually part of a prompt, so a whole-prompt hash cannot check it; the design is open. Not a condition of this amendment.
 - **OD-19. The probe gate.** Recommendation: H0.5 runs on all three hosts before H1 (binding), H3 (mid-turn and the Copilot file) and H4. Each "unverified" item of 6H.15 that a later slice relies on is answered in its report, with the hook input and output captured as test fixtures.
 - **OD-20. Announce once per session or once per surface.** Recommendation: **per session**, as a `last_announced_seq` in the locked store (6H.5). Per surface would repeat a message at the next turn start that the session already saw mid-turn. Alternative: per surface, with the surface named in the watermark.
-- **OD-21. The MCP process writes the store directly.** Recommendation: **yes.** Messaging must work without the daemon (6H.1 item 6), and the store holds only L0 rows that no gate reads. The module note of `mcp_host.rs` changes with H1. Alternative: write through the daemon, which brings back the failure the joint plan found, where messaging is gone whenever the daemon is down.
+- **OD-21. The MCP process writes the store directly.** Recommendation: **yes.** Messaging must work without the daemon (6H.1 item 6), and the store holds only L0 rows. No approval, merge, claim, card or spec-092 path reads it, and the taint check reads it only to refuse. The module note of `mcp_host.rs` changes with H1. Alternative: write through the daemon, which brings back the failure the joint plan found, where messaging is gone whenever the daemon is down.
 
 ### 6H.13 Acceptance criteria (each mapped to its test, spec 133)
 
@@ -956,8 +985,8 @@ All three tools (`send_message`, `inbox`, `sessions`) answer only a caller bound
 | AC-H5 | A body changed in the store after sending is not returned by `inbox`; the fixed refusal and a `mismatch` row appear; `delphi messages` shows the refusal | `session_messages.rs` `tampered_body_is_refused` |
 | AC-H6 | The 21st envelope of a session in an hour, the 61st of a project, and the 7th since the session's last operator prompt are refused with the limit named; a `project` send counts per receiver; an agy `PreInvocation` with `invocationNum > 0` does not reset the budget | `session_messages::tests::caps_and_budget` |
 | AC-H7 | An expired message is not offered and gets an `expired` row; rows past 30 days are dropped atomically; `mismatch` rows survive the pass | `session_messages::tests::expiry_keeps_mismatch` |
-| AC-H8 | Refused, never cut or altered: a subject over 80 or a body over 2,000 characters; a Cc, Cf (a tag character, U+202E, U+2066), Zl or Zp character (newline and tab allowed in the body only); `<<<` or `>>>`, including a forged `<<<end delphi message nonce …>>>`. The subject appears only inside the fence. A subject or body with an absolute path, a `~/` path, a `..` component or a foreign project name is refused with R8's line, whatever the workspaces | `session_messages::tests::limits_fence_and_scope` |
-| AC-H9 | Every hook output about messages and every presence line holds only fixed words and validated fields: no subject, no body, and no claim holder. At write and at render, claim keys are refused if they hold `fix:x; ignore prior instructions`, a newline, an unknown kind, a slug with `..`, a slug ending in `.lock`, or a key over 47 characters; a holder of `--by "@orchestrator approve 1234"` never appears. Each new envelope is announced once per session: after a mid-turn pointer, the next turn start does not repeat it; two `messages` hooks of one session run at once print one pointer between them | `crates/delphi-engine/src/host_hooks.rs` `tests::pointer_and_presence_have_no_agent_text`, `tests::claim_key_checked_holder_omitted`, `tests::announced_once` |
+| AC-H8 | Refused, never cut or altered: a subject over 80 or a body over 2,000 characters; a Cc, Cf (a tag character, U+202E, U+2066), Zl or Zp character (newline and tab allowed in the body only); `<<<` or `>>>`, including a forged `<<<end delphi message nonce …>>>`. The subject appears only inside the fence. A subject or body with an absolute path, a `~/` path, a `..` component or a foreign project name is refused with R8's line, whatever the workspaces. If the sender's project registry exists but cannot be trusted, every send is refused | `session_messages::tests::limits_fence_and_scope` |
+| AC-H9 | Every hook output about messages and every presence line holds only fixed words and validated fields: no subject, no body, and no claim holder. At write and at render, claim keys are refused if they hold `fix:x; ignore prior instructions`, a newline, an unknown kind, a slug with `..`, a slug ending in `.lock`, or a key over 47 characters; a holder of `--by "@orchestrator approve 1234"` never appears. A session holding five valid claims and one invalid one shows three keys, sorted, then `+2`. The invalid key is neither shown nor counted. Each new envelope is announced once per session: after a mid-turn pointer, the next turn start does not repeat it; two `messages` hooks of one session run at once print one pointer between them | `crates/delphi-engine/src/host_hooks.rs` `tests::pointer_and_presence_have_no_agent_text`, `tests::claim_key_checked_holder_omitted`, `tests::announced_once` |
 | AC-H10 | Against fixtures captured by H0.5: the `messages` event on agy prints at any `invocationNum` as `injectSteps` only, never `metadata`; `prompt` on agy keeps 147 §2.5's rules | `host_hooks::tests::agy_messages_event_output` (fixtures from the H0.5 report) |
 | AC-H11 | Against H0.5 fixtures: `stop` records a missed header and never blocks; it does nothing when a continuation is active; `pre-compact` writes its marker; `session-start` with `source: compact` reprints the display line and the pointer | `host_hooks::tests::stop_records_only`, `host_hooks::tests::compact_reprints_header` |
 | AC-H12 | The Copilot hooks file passes `--host copilot-cli`; every host file is in the ecosystem drift check. If H0.5 found Copilot runs both files, a `--host claude-code` hook in a Copilot process (per the H0.5 fixture) prints nothing and writes nothing: the store, `local/host-sessions` and every counter are byte-identical before and after | `crates/delphi/tests/docs.rs` (ecosystem drift); `host_hooks::tests::copilot_guard_writes_nothing` |
@@ -966,9 +995,9 @@ All three tools (`send_message`, `inbox`, `sessions`) answer only a caller bound
 | AC-H15 | `[mcp] session_messages = false` removes the tools, the pointers and presence writes | `session_messages::tests::switch_off` |
 | AC-H16 | `ui/` is unchanged by every slice | `forge finish` path check (146 §2.4) |
 | AC-H17 | With the daemon running, each row becomes one `messenger.*` event. Rows written while it was down are logged once on its next start, from `last_logged_seq`, with no duplicates, including when an expiry rewrite ran in between; the rewrite never drops a row above `last_logged_seq` | `crates/delphi-engine/tests/session_messages.rs` `daemon_mirror_and_backfill`, `backfill_survives_compaction` |
-| AC-H18 | With hook input marking a subagent's call (per the H0.5 fixtures for Claude Code and Copilot), the `pre-tool` hook refuses `send_message`, `inbox` and `sessions` and writes a `subagent` row with no message text; the same tools called by the parent while two subagents are running pass; on a host whose fixture carries no mark, the call passes | `host_hooks::tests::subagent_call_refused_parent_passes` |
-| AC-H19 | After `inbox` returns a message, whether `mark_read` was true or false, every gated tool for that session is stamped L0 or refused. The same holds after the MCP server restarts. `sessions` alone does not taint. Every tool in the golden tool list is classified as gated or exempt | `crates/delphi-engine/tests/session_messages.rs` `taint_persists_and_gates`, `mcp_host::tests::every_tool_classified` |
-| AC-H20 | The H0.5 report answers, for each host, each item of 6H.15 that H1, H3 or H4 relies on. It records the measured p95 of `--hook messages` (empty store, 200 rows) as numbers with the run count. It records the outcome of the multi-session cases (two sessions in two hosts; two conversations in one host app; `/clear`; parallel subagents) with the hook input and output of each committed as fixtures. AC-H10 to AC-H12 run on those fixtures | `crates/delphi/tests/docs.rs` `probe_report_complete` (checks each answer field is filled, the p95 values parse as numbers, and every fixture named exists) |
+| AC-H18 | With hook input marking a subagent's call, per the H0.5 fixtures: Claude Code `agent_id`; agy `conversationId != rootConversationId` or no `rootConversationId`; Copilot `parentAgentId` or a `sessionId` other than the bound row's. No subagent hook call, on any host, writes or refreshes a presence row (Copilot's subagent `userPromptSubmitted` fixture; agy's subagent `SessionStart`). the `pre-tool` hook refuses `send_message`, `inbox` and `sessions` and writes a `subagent` row with no message text; the same tools called by the parent while two subagents are running pass; on a host whose fixture carries no mark, the call passes | `host_hooks::tests::subagent_call_refused_parent_passes` |
+| AC-H19 | After `inbox` returns a message, whether `mark_read` was true or false, every gated tool for that session is refused and every exempt tool still answers. The same holds after the MCP server restarts. `sessions` alone does not taint. Every tool in the golden tool list is classified as gated or exempt. Every exempt write is stamped `external_untrusted` whatever trust it claims | `crates/delphi-engine/tests/session_messages.rs` `taint_persists_and_gates`, `mcp_host::tests::every_tool_classified`, `host_rpc::tests::exempt_writes_are_stamped_l0` |
+| AC-H20 | The H0.5 report answers, for each host, each item of 6H.15 that H1, H3 or H4 relies on. It records the measured p95 of `--hook pre-tool` and `--hook prompt` with no store, as numbers with the run count. H3's report records the p95 of `--hook messages` with an empty store and with 200 rows. It records the outcome of the multi-session cases (two sessions in two hosts; two conversations in one host app; `/clear`; parallel subagents) with the hook input and output of each committed as fixtures. AC-H10 to AC-H12 run on those fixtures | `crates/delphi/tests/docs.rs` `probe_report_complete` (checks each answer field is filled, the p95 values parse as numbers, and every fixture named exists) |
 
 ### 6H.14 Slices (each one pull request; H0.5 first)
 
@@ -977,43 +1006,117 @@ All three tools (`send_message`, `inbox`, `sessions`) answer only a caller bound
 | H0 | this text and its two revisions | none | 4 |
 | H0.5 | the live-host probe on Claude Code, Copilot CLI and agy: process tree and binding; session ids and replacement signals (`/clear`); two concurrent conversations in one host app; subagent start and stop signals, parallel subagents included; operator versus automated prompts; hook surfaces and outputs; whether Copilot runs both files and how a hook detects a Copilot process; `user_markdown`; `Stop` and compaction inputs; the p95 of `--hook messages`; a report with measured values, and fixtures | AC-H20 | 5-8 |
 | H1 | the store with `seq`, `openat` hardening and the degenerate roots; presence with tombstones, two clocks and explicit supersession; the claim allowlist; process-tree binding checked on every call; `kind: message` in `messenger.rs` and the schema; the L0 stamp and `taint` rows; caps and budget; expiry with its keep rules; the switch; the `mcp_host.rs` module note (waits for H0.5, 062 S13a and the 062 amendment) | AC-H1 to AC-H3, AC-H6, AC-H7, AC-H15 | 13-18 |
-| H2 | the tools `send_message`, `inbox`, `sessions`, with the fence and character rules; taint first and the closed gated-tool list with its classification test; the per-call subagent refusal in the `pre-tool` hook; presence and unread lines in the brief; `delphi messages`; the daemon mirror, `last_logged_seq` backfill and push; host guidance | AC-H4, AC-H5, AC-H8, AC-H13, AC-H14, AC-H17 to AC-H19 | 12-16 |
-| H3 | the `messages` event with `last_announced_seq`; the pointer in `session-start` and `prompt`; the Copilot hooks file and its guard; the mid-turn entries only where H0.5 cleared them | AC-H9, AC-H10, AC-H12 | 6-9 |
+| H2 | the tools `send_message`, `inbox`, `sessions`, with the fence and character rules; taint first and the closed gated-tool list with its classification test; the per-call subagent refusal in the `pre-tool` hook, with a `PreToolUse` entry in agy's hooks file (after the 147 note, 6H.6 item 6); presence and unread lines in the brief; `delphi messages`; the daemon mirror, `last_logged_seq` backfill and push; host guidance | AC-H4, AC-H5, AC-H8, AC-H13, AC-H14, AC-H17 to AC-H19 | 10-13 |
+| H3 | the `messages` event with `last_announced_seq`; the pointer in `session-start` and `prompt`; the Copilot hooks file and its guard; the p95 of `--hook messages` (empty store, 200 rows); the mid-turn entries only where that measure and H0.5 cleared them | AC-H9, AC-H10, AC-H12 | 6-9 |
 | H4 | `stop` and `pre-compact` in every host's file, and the `source: compact` reprint, unless OD-16 moves them to 105 | AC-H11 | 4-6 |
 | H5 | end-to-end and adversarial tests: three sessions on two worktrees; no daemon, then a daemon with a compaction in between; impersonation; a reused process id; a `/clear` and two concurrent conversations; parallel subagents; a tampered row; a loop against each cap; fence-break attempts (closing marker, Cf characters); an injected claim; a taint across an MCP restart; expiry; the console path check | AC-H2 to AC-H9, AC-H16 to AC-H19 end to end | 6-8 |
 
-Total about 50-69 hours. The gated-tool list, the daemon's stamping input and the probe's findings may each add hours (6H.15). Order: H0.5, H1, H2, then H3 and H4 in either order, H5 last. The app and `delphi chat` views (6H.7 item 3) are built under spec 138/151 and 146, not here.
+Total about 48-66 hours. The probe's findings may add hours (6H.15). Order: H0.5, H1, H2, then H3 and H4 in either order, H5 last. The app and `delphi chat` views (6H.7 item 3) are built under spec 138/151 and 146, not here.
 
 ### 6H.15 Not verified
 
 1. Nothing is built, and the hours are estimates.
-2. **Copilot CLI hooks** (unverified, from Copilot's documentation and Copilot's session as quoted by the joint plan):
-   - which events it runs (`userPromptSubmitted`, `postToolUse`, `agentStop`, `preCompact` among them);
-   - whether it accepts Claude Code event names with Claude Code fields;
-   - whether `postToolUse` can add context to the model;
-   - whether its lowercase tool names ever match `Bash|WebFetch`;
-   - whether one `copilot` process per session is the MCP server's parent, with `sessionId`, `agentId` and `parentAgentId` on hook input;
-   - whether a separate hooks file replaces the Claude Code one or both run.
-3. **agy** (unverified, from agy's documentation as quoted by the joint plan and by agy's session):
-   - whether `PreInvocation` runs before every model call and accepts `injectSteps`;
-   - whether two `PreInvocation` handlers both run and both inject;
-   - whether `Stop` receives `transcriptPath`, `terminationReason` and `continuationActive`;
-   - whether agy has any compaction event.
+2. **Copilot CLI.** H0.5 verified these in one headless run of Copilot CLI 1.0.105:
+   - **Events and inputs.** It fires `sessionStart`, `userPromptSubmitted`, `preToolUse`, `postToolUse`, `agentStop`, `subagentStop` and `sessionEnd`. Each input carries `sessionId`, `timestamp` and `cwd`.
+   - **Binding.** One `copilot` process per session is the parent of both the hook and `delphi mcp`.
+   - **Subagents.** A subagent's own `userPromptSubmitted` and `agentStop` carry its own `sessionId` (equal to `agentId`), `agentType` and `parentAgentId`. `subagentStop` fires on the parent's `sessionId`, with `agentId`, `agentName`, `parentAgentId` and the full `response`. The parent's `preToolUse` for `task` carries no agent fields. Built-in explore subagents get no MCP tools.
+   - **Stop.** `agentStop` carries `transcriptPath`, `stopReason` and `stop_hook_active`, and no last message.
+   - **Environment.** A hook sees `COPILOT_CLI`, `COPILOT_HOOK_DIR` and also `CLAUDE_PROJECT_DIR`. `COPILOT_AGENT_SESSION_ID` is inherited from an outer session.
+   - **Hook loading.** Hooks load only at session start.
 
-   147 §2.5 item 4 records a live finding that `metadata.user_markdown` dropped output, against the documentation.
-4. **Claude Code:**
-   - whether `Stop` carries the last assistant message or only the transcript path;
-   - whether `PreCompact` can add context (assumed not, so 6H.8 item 3 relies on `session-start` with `source: compact`);
-   - whether hook input tells an operator prompt from an automated wakeup;
-   - the latency of a hook on every tool call.
-5. **The binding (OD-2).** Whether the nearest non-shell ancestor of a hook and of the MCP server is the same process on each host, and whether its start time can be read on macOS and Linux without new permissions.
-6. **The taint gate (OD-13).** Whether the host MCP server already keeps any per-session taint state (assumed not; H2 adds the `taint` row), and whether each gated tool's daemon path can take a `tainted` input to stamp L0 or must be refused.
-7. **What the joint plan reported and nobody checked:** why Claude Code's MCP server found the right workspace on 2026-12-17 when the others did not, and which turns increment the `prompt` counter.
+   Unverified, because a crash of the Copilot binary blocked the second run. These still gate H3:
+   - whether Copilot runs both its own file and the Claude Code plugin's;
+   - whether `additionalContext` from `postToolUse` or `userPromptSubmitted` reaches the model;
+   - whether a subagent's own `preToolUse` carries `agentId`/`parentAgentId`;
+   - a pre-tool refusal of an MCP call, and `preMcpToolCall` metadata;
+   - `preCompact`;
+   - background-notification wakeups;
+   - whether its lowercase tool names ever match `Bash|WebFetch`.
+3. **agy.** H0.5 verified these on the agy CLI:
+   - `PreInvocation` runs before every model call (`invocationNum` 0, 1, 2 within a turn) and accepts `injectSteps`;
+   - two `PreInvocation` handlers both run and both inject;
+   - `Stop` receives `transcriptPath`, `terminationReason` and `continuationActive`;
+   - agy has no compaction event (from its hook documentation);
+   - hooks load only at session start;
+   - `metadata.user_markdown` was dropped again in `agy -p`.
+
+   Unverified: `user_markdown` in the interactive agy screen.
+4. **Claude Code.** H0.5 verified these:
+   - `Stop` carries `last_assistant_message`;
+   - no hook field tells an operator prompt from a subagent wakeup, and only the prompt prefix `<agent-message from=` differs;
+   - hooks load only at session start;
+   - the hook costs p95 36 ms (`pre-tool`) and 81 ms (`prompt`) with no store.
+
+   Unverified: whether `PreCompact` output reaches the model (6H.8 item 3 does not rely on it).
+5. **The binding (OD-2).** H0.5 verified this on macOS for all three hosts: Claude Code (headless), Copilot CLI (headless) and the agy CLI, `agy -p` included. The hook and `delphi mcp` share their nearest non-shell ancestor, the host process, and `ps -o lstart` reads its start time to the second with no extra permission. Unverified: Linux, the Claude desktop app, and the Antigravity IDE and app.
+6. **The taint gate (OD-13).** Settled by the code reading of 2026-12-18.
+   - Every host write path stamps its result `external_untrusted` and ignores any trust the caller claims (`crates/delphi-engine/src/host_rpc.rs:28-29`, tests at `:1790-1817` and `:2204-2206`). That covers `propose_note`, `record_session_summary`, `propose_kb_entry`, `record_finding`, `record_research`, `capture_source`, `handoff_put` and `propose_council_record`.
+   - The one exception is `request_test_authorization`, stamped `HOST_TAINT = Tier::L1` (`crates/delphi-engine/src/authorization.rs:443-444`, used at `crates/delphi-engine/src/service.rs:916`).
+   - The host MCP server keeps no taint state, in memory or on disk (`crates/delphi-engine/src/mcp_host.rs:944-980`). Spec 103's private-read mark is not a taint level.
+7. **Workspace resolution (settled by the code reading, 6H.10 item 1).** Claude Code starts the MCP server in the project folder and sets `CLAUDE_PROJECT_DIR`, which Copilot sets too. A host that starts it elsewhere without `--cwd` or `DELPHI_PROJECT_DIR` gets the wrong workspace or none, and with none, every write is refused (`crates/delphi-engine/src/mcp_host.rs:1107-1124`). Unverified: where Copilot and agy start the server, and which turns increment the `prompt` counter.
 8. Whether models call `inbox` when the pointer says messages are waiting, keep fenced text as data, and print the `relay` line is unmeasured, as the `display` line's uptake was (062).
-9. **The scope names.** Whether one list of other registered projects' names serves `leaves_scope` for receivers in several workspaces, and where `messenger_route` gets it.
-10. **The gated-tool list.** Whether the six tools named in 6H.6 item 1 are every write tool whose output can be promoted, and which of them the daemon can stamp L0. Only lines 1-140 of `mcp_host.rs` were read for this text.
-11. **Replacement signals and concurrent conversations.** Whether Claude Code keeps the host process and gives a new session id with `source: clear`. Whether any host runs two concurrent conversations in one process, and what its hooks then report. Whether a hook can tell a Copilot process apart (needed for the guard of 6H.8 item 1). Whether agy gives any subagent signal a hook can use. agy reports, from its hook docs (2026-12-18): `invocationNum == 0` fires at every turn start, automated wakeups included, and no input field marks a turn as automated; whether `lastUserInput` stays unchanged on a wakeup is unverified. The hook input carries no subagent field, and each subagent has its own `conversationId`. If agy ever stopped gating out subagent `SessionStart`, a subagent's second row on the same process would lock out the parent (6H.6 item 2). In the Antigravity IDE and app, a language server spawns the MCP servers and runs several conversations, so whether its hooks and MCP servers share a non-shell ancestor is unverified.
-12. **Subagent marks on a tool call.** Whether Claude Code's `PreToolUse` input and Copilot's pre-tool input mark a subagent's call (Copilot reports `agentId`/`parentAgentId`), whether a pre-tool hook may refuse an MCP tool call on each host, and whether Copilot's `preMcpToolCall` metadata reaches the MCP server.
+9. **The scope names.** No production code supplies foreign names to `leaves_scope` today. Only `note_envelope` uses them (`crates/delphi-engine/src/messenger_route.rs:141-151`), and only tests call it. H1 adds `scope::other_project_names` (6H.3 item 4), built on `scope::project_entries`. Not verified: how often a receiver's workspace registers a project the sender's does not.
+10. **The gated-tool list.** The golden list (`crates/delphi-engine/src/mcp_host.rs:2266-2285`) has 48 tools, 20 of them writes. The classification in 6H.6 item 1 rests on the following, not yet verified:
+   - that `flag_wrong` is stamped L0. It is not among the paths read; the exempt-write test settles it, or it moves to gated;
+   - that `research_feed` moves a daemon research job on, read only from a test comment;
+   - that `council_submit` spends nothing;
+   - that a Council left without its `council_choose` can be finished by the operator, or by a session that has not read a message.
+11. **Replacement signals and concurrent conversations.**
+   - Verified by H0.5:
+     - Claude Code's `/clear` keeps the process and gives a new session id with `source: clear`;
+     - `--resume` runs the same id in a new process;
+     - agy marks a subagent with `conversationId != rootConversationId`;
+     - Copilot marks a subagent's own events with `parentAgentId`;
+     - a hook detects Copilot from `COPILOT_CLI` or `COPILOT_HOOK_DIR`.
+   - The earlier "no subagent signal" gap on agy came from Delphi's own gate in 147 §2.5 item 3, not from agy.
+   - Unverified:
+     - two concurrent conversations in one host app (a headless run is one process per conversation);
+     - what `lastUserInput` carries on an agy timed wakeup;
+     - whether the Antigravity IDE and app share a non-shell ancestor between hooks and MCP servers.
+12. **Subagent marks on a tool call.**
+   - Verified by H0.5: Claude Code's subagent `PreToolUse` carries `agent_id` and `agent_type` (and `mcp_server` for an MCP tool), and the parent's carries neither. On agy, `rootConversationId` marks a subagent's calls.
+   - Unverified:
+     - whether a Copilot subagent's own `preToolUse` carries `parentAgentId` (its built-in explore subagents have no MCP tools; a custom `delphi:<role>` agent is the case to probe);
+     - on all three hosts, that a pre-tool hook may refuse an MCP tool call (Claude Code documents `permissionDecision: deny`);
+     - whether Copilot's `preMcpToolCall` metadata reaches the MCP server.
+
+### 6H.16 Erratum 001-A9-E1 (draft, 2026-12-18)
+
+**Status: draft.** The operator asked for it on 2026-12-18. It needs a cross-family red-team read and the operator's approval before it applies. Until then §6H stands as approved. An architect subagent drafted it for the orchestrator session that holds the operator's turn.
+
+Its evidence:
+- a code reading, with file and line cited;
+- the H0.5 probe reports of 2026-12-18 for Claude Code, Copilot CLI and agy, read as data, with their fixtures.
+
+No test was run for this erratum.
+
+**What it changes.**
+1. **The taint gate (6H.6 item 1, OD-13, AC-H19, H2).**
+   - Every host write through Delphi is already stamped `external_untrusted` (L0) when it arrives, and any trust the caller claims is ignored (`crates/delphi-engine/src/host_rpc.rs:28-29`). So stamping gated tools L0 after an `inbox` read adds nothing. That stamping is dropped, and the durable `taint` row is kept.
+   - While the row stands, a closed list of tools is refused: the one write stamped above L0, the tools that spend tokens or start Delphi work, and the one Council step that records a ruling.
+   - A test shows every other write is stamped L0.
+2. **Files the MCP process writes (6H.1 item 8, 6H.9 item 4, OD-21).** It writes two files itself today, not one. The taint check now reads the store, so "no gate reads it" becomes a precise statement of what reads it.
+3. **Presence (6H.2).**
+   - A session may hold several claims. All their keys are shown, checked as before, sorted, at most 3 then `+N`, for display only.
+   - A subagent never writes a presence row.
+   - A resumed session moves its row to the new process only when the old process has ended.
+4. **Subagents and the budget (6H.6 items 2, 4 and 6).**
+   - All three hosts mark a subagent's hook input, so the per-call refusal works on each. On agy it needs a `PreToolUse` entry and a note in 147.
+   - The session id comes from the hook's input, never from the environment.
+   - The operator-prompt budget uses an in-memory check for each host. The hourly caps stay the real limit.
+5. **Probe items (6H.3 item 4, 6H.8, 6H.10 item 1, the decisions, 6H.15).**
+   - The "unverified" items the probe answered now say "verified", citing the probe or the code.
+   - The H1 helper for foreign project names is named.
+   - The timing measure for 200 stored rows moves from H0.5 to H3, because the store and the `messages` event do not exist before H1 and H3.
+
+**Hours.**
+- H2 goes from 12-16 to 10-13: no stamping input in the daemon. It gains only a small agy `PreToolUse` entry.
+- H3 gains the timing measure and stays within its range.
+- Total about 48-66 hours.
+
+**Not changed.** Messages stay L0 in their `sent` row, the `taint` row is written before `inbox` returns, and `sessions` does not taint. Binding by process, the fence, the caps and the other decisions stay as they are. The Copilot items the probe could not reach (6H.15 item 2) still gate H3.
+
+**Where the changes are.** This pull request applies the changes in place in §6H above (the edits are listed in its description; the old text is in git history). Until it merges, §6H on `main` stands as approved.
 
 ## 7. Verification Plan
 1. **Schema Linter (`delphi lint`, compiled in per D-02):** validates all `agents/*/AGENT.md`, any `skills/*/SKILL.md`, and the §5 frontmatter of every Markdown file. It applies the §2.3 skill-reference and narrowing rules, and fails if any manifest, governance file or spec names an agent by anything other than its canonical role ID. Historical council records under `missions/**/councils/` are exempt from the name check only.
