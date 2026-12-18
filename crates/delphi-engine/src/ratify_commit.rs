@@ -50,7 +50,15 @@ pub struct Journal {
     pub id: String,
     pub keys: Vec<String>,
     pub files: Vec<Entry>,
+    /// `rollback` once an undo has been decided (red-team #1297 P1-2): the journal is published again with it, durably, before the first
+    /// restore, so whoever finds it next (start-up recovery, `delphi doctor --fix`, the daemon's retry) rolls back, even when every
+    /// target is still "after". Absent while the commit is going forward.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub intent: Option<String>,
 }
+
+/// The one [`Journal::intent`].
+const ROLLBACK: &str = "rollback";
 
 /// A target's identity as the operator confirmed it (`RatifyJournal`'s binding): `None` when there is no file.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -63,6 +71,9 @@ pub struct Identity {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct KeepRecord {
     pub version: u32,
+    /// The journal's id, which the `kept` outcome names (red-team #1297 P2-1). Absent in a record an earlier build wrote.
+    #[serde(default)]
+    pub id: String,
     pub journal_blake3: String,
     pub keys: Vec<String>,
     pub targets: Vec<Identity>,
@@ -92,10 +103,67 @@ impl Phase {
 /// What settling emits: `ratify.resolved {outcome}` or `ratify.recovered`, with the projected key paths and the notice for the operator.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Outcome {
+    /// The journal's id: an event names it as `journal_id`, so the outcome is appended once however often it is offered.
+    pub id: String,
     pub event: &'static str,
     pub outcome: &'static str,
     pub keys: Vec<String>,
     pub notice: String,
+}
+
+/// Settled outcomes not yet appended as events (red-team #1297 P2-1): written when an outcome is settled, by the daemon or by
+/// `delphi doctor --fix` in its own process, and pruned by the daemon once the event is in the log. A daemon that stops in between emits
+/// them at its next start.
+pub const OUTCOMES: &str = "local/ratify.outcomes.json";
+
+#[derive(Serialize, Deserialize)]
+struct Stored {
+    id: String,
+    event: String,
+    outcome: String,
+    keys: Vec<String>,
+    notice: String,
+}
+
+impl Outcome {
+    fn stored(&self) -> Stored {
+        Stored { id: self.id.clone(), event: self.event.into(), outcome: self.outcome.into(), keys: self.keys.clone(), notice: self.notice.clone() }
+    }
+
+    fn of_stored(s: Stored) -> Option<Outcome> {
+        let event = ["ratify.resolved", "ratify.recovered"].into_iter().find(|e| *e == s.event)?;
+        let outcome = ["applied", "not_applied", "kept"].into_iter().find(|o| *o == s.outcome)?;
+        Some(Outcome { id: s.id, event, outcome, keys: s.keys, notice: s.notice })
+    }
+
+    /// The same settlement: one journal's one event.
+    pub fn same(&self, other: &Outcome) -> bool {
+        self.id == other.id && self.event == other.event
+    }
+}
+
+/// The outcomes [`OUTCOMES`] holds; none when it is absent or cannot be read.
+pub fn stored_outcomes(ws: &Path) -> Vec<Outcome> {
+    let Ok(bytes) = read_capped(&ws.join(OUTCOMES)) else { return Vec::new() };
+    serde_json::from_slice::<Vec<Stored>>(&bytes).unwrap_or_default().into_iter().filter_map(Outcome::of_stored).collect()
+}
+
+fn store_outcomes(ws: &Path, all: &[Outcome]) -> Result<(), String> {
+    let p = ws.join(OUTCOMES);
+    if all.is_empty() {
+        return durable::remove(&durable::Real, &p).map_err(|e| e.to_string());
+    }
+    let bytes = serde_json::to_vec_pretty(&all.iter().map(Outcome::stored).collect::<Vec<_>>()).expect("outcomes serialize");
+    durable::replace(&durable::Real, &p, &bytes, 0o600).map_err(|e| e.to_string())
+}
+
+/// Forget the outcomes whose events are in the log. The caller holds the writer locks, as every writer of [`OUTCOMES`] does.
+pub fn forget_outcomes(ws: &Path, done: &[Outcome]) -> Result<(), String> {
+    let left: Vec<Outcome> = stored_outcomes(ws).into_iter().filter(|o| !done.iter().any(|d| d.same(o))).collect();
+    if !present(&ws.join(OUTCOMES)) {
+        return Ok(());
+    }
+    store_outcomes(ws, &left)
 }
 
 /// The daemon's unsettled state: the phase with its undo record, and the outcomes not yet emitted. One per daemon (`Engine`).
@@ -134,11 +202,23 @@ impl Settle {
 
     /// Put an outcome back that could not be emitted, so the next tick emits it.
     pub fn requeue(&self, o: Outcome) {
-        self.emit(o);
+        self.push(o);
     }
 
-    fn emit(&self, o: Outcome) {
+    fn push(&self, o: Outcome) {
         self.inner.lock().unwrap().outcomes.push(o);
+    }
+
+    /// A settled outcome: written to [`OUTCOMES`] first (through the real filesystem: it is a notification, not part of the commit, so
+    /// the fault shim's log does not include it), then held for this process's next tick. The caller holds the writer locks.
+    fn emit(&self, ws: &Path, o: Outcome) {
+        let mut all = stored_outcomes(ws);
+        if !all.iter().any(|s| s.same(&o)) {
+            all.push(o.clone());
+            // Not stored: held in memory alone, so a daemon that stays up still emits it.
+            let _ = store_outcomes(ws, &all);
+        }
+        self.push(o);
     }
 
     /// The outcomes settled since the last call, in order; each is returned once.
@@ -172,8 +252,15 @@ fn present(p: &Path) -> bool {
 /// Take the writer locks in their order (`specs/154` §4.2): both registry locks, then the workspace's ratify scope lock. Neither is
 /// checked against the commit journal: the one writer and its settlement are the code that acts while it is pending.
 pub fn with_writer_locks<T>(home: &Path, ws: &Path, f: impl FnOnce() -> T) -> Result<T, String> {
-    let held = registry_lock::lock_registries(ws)?;
-    ratify::with_scope_lock_for_commit(&held, home, ws, f).map_err(|e| e.to_string())
+    with_writer_locks_within(home, ws, registry_lock::LOCK_WAIT, f)
+}
+
+/// [`with_writer_locks`], giving up after `wait` for all three locks together (red-team #1297 P2-2): one deadline, so a held scope lock
+/// cannot add its own wait to the registry locks'.
+pub fn with_writer_locks_within<T>(home: &Path, ws: &Path, wait: std::time::Duration, f: impl FnOnce() -> T) -> Result<T, String> {
+    let deadline = std::time::Instant::now() + wait;
+    let held = registry_lock::lock_registries_until(ws, wait, deadline)?;
+    ratify::with_scope_lock_for_commit_until(&held, home, ws, deadline, f).map_err(|e| e.to_string())
 }
 
 fn hex(b: &[u8]) -> String {
@@ -223,7 +310,7 @@ impl Journal {
                 return Err("the commit journal holds a value that is not hex".into());
             }
         }
-        if j.version != 1 || j.files.is_empty() {
+        if j.version != 1 || j.files.is_empty() || j.intent.as_deref().is_some_and(|i| i != ROLLBACK) {
             return Err("the commit journal is not one this release wrote".into());
         }
         Ok(j)
@@ -240,6 +327,16 @@ impl Journal {
 
     fn bytes(&self) -> Vec<u8> {
         serde_json::to_vec_pretty(self).expect("a journal serializes")
+    }
+
+    /// The journal with the rollback intent: what every publication after the first is (§20.5 steps 3.2 and the retry), and what an undo
+    /// publishes before its first restore.
+    fn marked(&self) -> Journal {
+        Journal { intent: Some(ROLLBACK.into()), ..self.clone() }
+    }
+
+    fn rolling_back(&self) -> bool {
+        self.intent.as_deref() == Some(ROLLBACK)
     }
 }
 
@@ -359,11 +456,37 @@ pub enum Rolled {
     Unsynced,
     /// A restore failed: the journal stays, and with it the fence.
     RestoreFailed(String),
+    /// The rollback intent could not be made durable ([`mark_rollback`]): nothing was restored, and the journal stays visible.
+    IntentFailed(String),
+}
+
+/// Publish the journal again over itself with the rollback intent, durably (red-team #1297 P1-2): a temporary file created exclusively,
+/// fsynced, renamed over the journal, then `local/` fsynced. Skipped when the journal on disk already says it.
+fn mark_rollback(fs: &dyn Fs, ws: &Path, j: &Journal) -> Result<(), String> {
+    let bytes = j.marked().bytes();
+    let (tmp, fin) = (ws.join(JOURNAL_TMP), ws.join(COMMIT_JOURNAL));
+    if read_capped(&fin).is_ok_and(|now| now == bytes) {
+        return Ok(());
+    }
+    if present(&tmp) {
+        fs.unlink(&tmp).map_err(|e| format!("removing {}: {e}", tmp.display()))?;
+    }
+    if let Err(e) = fs.create_new(&tmp, &bytes, 0o600).and_then(|()| fs.fsync_file(&tmp)).and_then(|()| fs.rename(&tmp, &fin)) {
+        let _ = fs.unlink(&tmp);
+        return Err(format!("recording the rollback in {}: {e}", fin.display()));
+    }
+    fs.fsync_dir(&local(ws)).map_err(|e| format!("fsyncing {}: {e}", local(ws).display()))
 }
 
 /// Restore each file from `j` (last written first), then remove the journal and fsync `local/` (§20.5, "on any error before the commit
-/// point"). Never a file before its restore, never the journal before every file.
-fn rollback(fs: &dyn Fs, ws: &Path, settle: &Settle, j: &Journal) -> Rolled {
+/// point"). Never a file before its restore, never the journal before every file. With `mark`, the rollback intent is made durable in
+/// the journal first ([`mark_rollback`]); only an undo before any data was written (every target still "before") goes without it.
+fn rollback(fs: &dyn Fs, ws: &Path, settle: &Settle, j: &Journal, mark: bool) -> Rolled {
+    if mark {
+        if let Err(why) = mark_rollback(fs, ws, j) {
+            return Rolled::IntentFailed(why);
+        }
+    }
     for e in j.files.iter().rev() {
         if let Err(why) = put(fs, ws, &e.path, e.before_bytes().as_deref()) {
             return Rolled::RestoreFailed(why);
@@ -403,10 +526,16 @@ pub fn setting_changes(home: &Path, ws: &Path, text: &str) -> Result<(Changes, S
 }
 
 /// The undo for a failure before the commit point, mapped to the reply: the original error when the files are "before" (fenced or not).
-fn undo(fs: &dyn Fs, ws: &Path, settle: &Settle, j: &Journal, why: String) -> Failed {
-    match rollback(fs, ws, settle, j) {
+/// `wrote`: a data write was attempted, so a target may be "after" and the rollback intent is recorded first. When it cannot be, nothing
+/// is restored, the journal stays visible and the daemon's retry rolls back (`rollback_unsynced`): the reply is indeterminate.
+fn undo(fs: &dyn Fs, ws: &Path, settle: &Settle, j: &Journal, why: String, wrote: bool) -> Failed {
+    match rollback(fs, ws, settle, j, wrote) {
         Rolled::Done | Rolled::Unsynced => Failed::Before(why),
         Rolled::RestoreFailed(r) => Failed::RollbackFailed(format!("{why}; restoring failed too ({r})")),
+        Rolled::IntentFailed(_) => {
+            settle.raise(fs, Phase::RollbackUnsynced, j);
+            Failed::Indeterminate
+        }
     }
 }
 
@@ -434,7 +563,7 @@ pub fn commit(fs: &dyn Fs, ws: &Path, settle: &Settle, keys: &[String], changes:
         return Ok(());
     }
     let id = b3(format!("{:?}{}{:?}", std::time::SystemTime::now(), std::process::id(), keys).as_bytes())[..16].to_string();
-    let j = Journal { version: 1, id, keys: keys.to_vec(), files };
+    let j = Journal { version: 1, id, keys: keys.to_vec(), files, intent: None };
     // 1. The journal, durably, before any data.
     match publish(fs, ws, JOURNAL_TMP, COMMIT_JOURNAL, &j.bytes()) {
         Ok(()) => {}
@@ -443,7 +572,7 @@ pub fn commit(fs: &dyn Fs, ws: &Path, settle: &Settle, keys: &[String], changes:
             return Err(Failed::Before(why));
         }
         Err((true, why)) => {
-            let out = undo(fs, ws, settle, &j, why);
+            let out = undo(fs, ws, settle, &j, why, false);
             fs.note("reply refused");
             return Err(out);
         }
@@ -454,15 +583,15 @@ pub fn commit(fs: &dyn Fs, ws: &Path, settle: &Settle, keys: &[String], changes:
             continue;
         }
         if let Err(why) = put(fs, ws, rel, after.as_deref()) {
-            let out = undo(fs, ws, settle, &j, why);
-            fs.note("reply refused");
+            let out = undo(fs, ws, settle, &j, why, true);
+            fs.note(if out == Failed::Indeterminate { "reply indeterminate" } else { "reply refused" });
             return Err(out);
         }
     }
     // 3. The commit point: the journal removed, and `local/` fsynced.
     if let Err(e) = fs.unlink(&ws.join(COMMIT_JOURNAL)) {
-        let out = undo(fs, ws, settle, &j, format!("removing the commit journal: {e}"));
-        fs.note("reply refused");
+        let out = undo(fs, ws, settle, &j, format!("removing the commit journal: {e}"), true);
+        fs.note(if out == Failed::Indeterminate { "reply indeterminate" } else { "reply refused" });
         return Err(out);
     }
     for _ in 0..COMMIT_FSYNC_TRIES {
@@ -471,12 +600,17 @@ pub fn commit(fs: &dyn Fs, ws: &Path, settle: &Settle, keys: &[String], changes:
             return Ok(());
         }
     }
-    // 3.2. The record again, before any restore; then the rollback.
-    match publish(fs, ws, JOURNAL_TMP, COMMIT_JOURNAL, &j.bytes()) {
+    // 3.2. The record again, with the rollback intent, before any restore; then the rollback.
+    match publish(fs, ws, JOURNAL_TMP, COMMIT_JOURNAL, &j.marked().bytes()) {
         Ok(()) => {
-            let out = match rollback(fs, ws, settle, &j) {
+            let out = match rollback(fs, ws, settle, &j, true) {
                 Rolled::Done | Rolled::Unsynced => Failed::CommitFailed("the change could not be made durable, so it was undone".into()),
                 Rolled::RestoreFailed(r) => Failed::RollbackFailed(format!("the change could not be made durable, and undoing it failed ({r})")),
+                Rolled::IntentFailed(_) => {
+                    settle.raise(fs, Phase::RollbackUnsynced, &j);
+                    fs.note("reply indeterminate");
+                    return Err(Failed::Indeterminate);
+                }
             };
             fs.note("reply refused");
             Err(out)
@@ -498,18 +632,18 @@ fn keys_text(keys: &[String]) -> String {
     }
 }
 
-fn resolved(outcome: &'static str, keys: &[String]) -> Outcome {
+fn resolved(id: &str, outcome: &'static str, keys: &[String]) -> Outcome {
     let k = keys_text(keys);
     let notice = match outcome {
         "applied" => format!("the change to {k} is in effect"),
         "not_applied" => format!("the change to {k} was not applied"),
         _ => format!("the files were kept as they are; the interrupted change to {k} was discarded"),
     };
-    Outcome { event: "ratify.resolved", outcome, keys: keys.to_vec(), notice }
+    Outcome { id: id.to_string(), event: "ratify.resolved", outcome, keys: keys.to_vec(), notice }
 }
 
-fn recovered(keys: &[String]) -> Outcome {
-    Outcome { event: "ratify.recovered", outcome: "not_applied", keys: keys.to_vec(), notice: format!("the change to {} was interrupted and not applied", keys_text(keys)) }
+fn recovered(id: &str, keys: &[String]) -> Outcome {
+    Outcome { id: id.to_string(), event: "ratify.recovered", outcome: "not_applied", keys: keys.to_vec(), notice: format!("the change to {} was interrupted and not applied", keys_text(keys)) }
 }
 
 /// The 5 s retry (§20.5, "the retry"). The caller holds the writer locks. It reads the state first, then acts; it emits each outcome once
@@ -525,7 +659,7 @@ pub fn settle_once(fs: &dyn Fs, ws: &Path, settle: &Settle) {
         Phase::KeepCurrentFinalUnlink => {
             if fs.fsync_dir(&local(ws)).is_ok() {
                 settle.lift();
-                settle.emit(resolved("kept", &j.keys));
+                settle.emit(ws, resolved(&j.id, "kept", &j.keys));
             }
         }
         Phase::CommitUnsynced | Phase::RollbackUnsynced if present(&jpath) => {
@@ -538,12 +672,13 @@ pub fn settle_once(fs: &dyn Fs, ws: &Path, settle: &Settle) {
                 settle.lift();
                 return;
             }
-            match rollback(fs, ws, settle, &j) {
+            match rollback(fs, ws, settle, &j, true) {
                 Rolled::Done if all_before(ws, &j) && !present(&jpath) => {
                     settle.lift();
-                    settle.emit(resolved("not_applied", &j.keys));
+                    settle.emit(ws, resolved(&j.id, "not_applied", &j.keys));
                 }
-                Rolled::Done | Rolled::Unsynced => {}
+                // Not yet durable, or the intent not yet recorded: the phase stays, and the next attempt tries again.
+                Rolled::Done | Rolled::Unsynced | Rolled::IntentFailed(_) => {}
                 // The journal stays: start-up recovery or `RatifyJournal` settles it. The fence on disk holds.
                 Rolled::RestoreFailed(_) => settle.lift(),
             }
@@ -551,25 +686,32 @@ pub fn settle_once(fs: &dyn Fs, ws: &Path, settle: &Settle) {
         Phase::CommitUnsynced | Phase::RollbackUnsynced => {
             let s = states(ws, &j);
             let want_after = phase == Phase::CommitUnsynced;
+            // Settled by another process meanwhile (start-up recovery in `delphi doctor --fix`, red-team #1297 P1-3): no journal, no keep
+            // record, every target on the side it chose, the opposite of this phase's. That process emitted the outcome (stored in
+            // `local/ratify.outcomes.json`); this one lifts its fence, and publishes nothing again.
+            if !s.is_empty() && s.iter().all(|(b, a)| if want_after { *b && !*a } else { *a && !*b }) {
+                settle.lift();
+                return;
+            }
             let matches = s.iter().all(|(b, a)| if want_after { *a } else { *b });
             if s.iter().any(|(b, a)| !b && !a) || !matches {
                 // "Other" (a later writer), or a mix: nothing is restored. The record is published again so the case is
                 // `RatifyJournal`'s (start-up recovery's "matches neither" path, or a rollback on the next attempt for a mix).
-                if publish(fs, ws, JOURNAL_TMP, COMMIT_JOURNAL, &j.bytes()).is_ok() && s.iter().any(|(b, a)| !b && !a) {
+                if publish(fs, ws, JOURNAL_TMP, COMMIT_JOURNAL, &j.marked().bytes()).is_ok() && s.iter().any(|(b, a)| !b && !a) {
                     settle.lift();
                 }
                 return;
             }
             if fs.fsync_dir(&local(ws)).is_err() {
                 if want_after {
-                    let _ = publish(fs, ws, JOURNAL_TMP, COMMIT_JOURNAL, &j.bytes());
+                    let _ = publish(fs, ws, JOURNAL_TMP, COMMIT_JOURNAL, &j.marked().bytes());
                 }
                 return;
             }
             let settled = !present(&jpath) && if want_after { all_after(ws, &j) } else { all_before(ws, &j) };
             if settled {
                 settle.lift();
-                settle.emit(resolved(if want_after { "applied" } else { "not_applied" }, &j.keys));
+                settle.emit(ws, resolved(&j.id, if want_after { "applied" } else { "not_applied" }, &j.keys));
             }
         }
     }
@@ -587,6 +729,12 @@ fn keep_retry(fs: &dyn Fs, ws: &Path, settle: &Settle) {
         if b3(&jb) != rec.journal_blake3 || identities(ws, &names) != rec.targets {
             return;
         }
+        // The choice durable before the journal goes (red-team #1297 P1-4): a record whose publication was never confirmed is made so
+        // first, so the journal is never removed on a choice a power loss could still take back.
+        let keep = ws.join(KEEP_RECORD);
+        if fs.fsync_file(&keep).and_then(|()| fs.fsync_dir(&local(ws))).is_err() {
+            return;
+        }
         if fs.unlink(&jpath).is_err() {
             return;
         }
@@ -598,13 +746,14 @@ fn keep_retry(fs: &dyn Fs, ws: &Path, settle: &Settle) {
         Err(e) if e.kind() != io::ErrorKind::NotFound => return,
         _ => {}
     }
-    let j = Journal { version: 1, id: String::new(), keys: rec.keys.clone(), files: Vec::new() };
+    let id = if rec.id.is_empty() { rec.journal_blake3[..rec.journal_blake3.len().min(16)].to_string() } else { rec.id.clone() };
+    let j = Journal { version: 1, id: id.clone(), keys: rec.keys.clone(), files: Vec::new(), intent: None };
     if fs.fsync_dir(&local(ws)).is_err() {
         settle.raise(fs, Phase::KeepCurrentFinalUnlink, &j);
         return;
     }
     settle.lift();
-    settle.emit(resolved("kept", &rec.keys));
+    settle.emit(ws, resolved(&id, "kept", &rec.keys));
 }
 
 /// Start-up recovery (§20.5, "at start"), under the writer locks and before any configuration is read. `Err` only when a leftover
@@ -632,17 +781,21 @@ pub fn recover_at_start(fs: &dyn Fs, ws: &Path, settle: &Settle) -> Result<(), S
         return Ok(());
     }
     let s = states(ws, &j);
-    if s.iter().all(|(_, a)| *a) {
+    // A journal with the rollback intent is rolled back even when every target is "after" (red-team #1297 P1-2): an undo had begun, and
+    // its reply did not say applied.
+    if s.iter().all(|(_, a)| *a) && !j.rolling_back() {
         match fs.unlink(&ws.join(COMMIT_JOURNAL)).and_then(|()| fs.fsync_dir(&local(ws))) {
-            Ok(()) => settle.emit(resolved("applied", &j.keys)),
+            Ok(()) => settle.emit(ws, resolved(&j.id, "applied", &j.keys)),
             Err(_) => settle.raise(fs, Phase::CommitUnsynced, &j),
         }
     } else if s.iter().all(|(b, a)| *b || *a) {
-        match rollback(fs, ws, settle, &j) {
-            Rolled::Done => settle.emit(recovered(&j.keys)),
+        match rollback(fs, ws, settle, &j, true) {
+            Rolled::Done => settle.emit(ws, recovered(&j.id, &j.keys)),
             // Restored: the notice now; `rollback_unsynced` makes the removal durable and resolves `not_applied` later.
-            Rolled::Unsynced => settle.emit(recovered(&j.keys)),
+            Rolled::Unsynced => settle.emit(ws, recovered(&j.id, &j.keys)),
             Rolled::RestoreFailed(_) => {}
+            // Nothing restored and the journal still visible: the retry (this daemon's, or the remedy's) rolls back.
+            Rolled::IntentFailed(_) => settle.raise(fs, Phase::RollbackUnsynced, &j),
         }
     }
     // Any file matching neither: kept for `RatifyJournal`.
@@ -696,6 +849,17 @@ pub fn inspect(ws: &Path) -> Result<Option<Shown>, String> {
     Ok(Some(Shown { keys: j.keys, targets, digest: h.finalize().to_hex().to_string(), journal_blake3: jb3, ids }))
 }
 
+/// Should `delphi doctor --fix` leave this journal to a running daemon (red-team #1297 P1-3)? Only a journal without the rollback intent
+/// whose targets are each "after" is decided differently by the two: start-up recovery calls it applied, while a daemon holding it as an
+/// unsettled phase rolls it back (its undo could not record the intent). With a daemon running, the daemon decides. Every other journal
+/// is decided the same way by both.
+pub fn defer_to_daemon(ws: &Path) -> bool {
+    match Journal::read(ws) {
+        Ok(Some((j, _))) => !j.rolling_back() && all_after(ws, &j),
+        _ => false,
+    }
+}
+
 /// The doctor problem, when there is one: a commit journal or a keep record on disk, or a journal that cannot be read.
 pub fn doctor_problem(ws: &Path) -> Option<(String, String)> {
     if present(&ws.join(KEEP_RECORD)) && !present(&ws.join(COMMIT_JOURNAL)) {
@@ -731,6 +895,9 @@ pub enum Resolved {
     KeptFinishing,
     /// The keep record could not be made durable: the journal stays, nothing changed ("not yet durable; nothing was changed").
     NotDurable,
+    /// The keep record could not be made durable, and withdrawing it could not be either (red-team #1297 P1-4): the journal stays, but
+    /// the record may still be on disk, and Delphi may yet finish the choice ("may still take effect").
+    KeepMayFinish,
     /// Every file is "before", and the journal removed durably.
     Restored,
     /// Every file is "before", but the journal's removal is not yet durable (`rollback_unsynced`).
@@ -757,19 +924,21 @@ pub fn resolve(fs: &dyn Fs, ws: &Path, settle: &Settle, digest: &str, choice: Ch
         fs.unlink(&keep).and_then(|()| fs.fsync_dir(&local(ws))).map_err(|e| format!("withdrawing the earlier choice ({}): {e}; nothing else was changed", keep.display()))?;
     }
     match choice {
-        Choice::Restore => Ok(match rollback(fs, ws, settle, &j) {
+        Choice::Restore => Ok(match rollback(fs, ws, settle, &j, true) {
             Rolled::Done => Resolved::Restored,
             Rolled::Unsynced => Resolved::RestoredUnsynced,
-            Rolled::RestoreFailed(e) => Resolved::RestoreFailed(e),
+            Rolled::RestoreFailed(e) | Rolled::IntentFailed(e) => Resolved::RestoreFailed(e),
         }),
         Choice::Keep => {
             clear_tmps(fs, ws)?;
-            let rec = KeepRecord { version: 1, journal_blake3: now.journal_blake3.clone(), keys: now.keys.clone(), targets: now.ids.clone() };
+            let rec = KeepRecord { version: 1, id: j.id.clone(), journal_blake3: now.journal_blake3.clone(), keys: now.keys.clone(), targets: now.ids.clone() };
             // 1. The choice, durably; on any failure nothing else is done.
             if let Err((visible, _)) = publish(fs, ws, KEEP_TMP, KEEP_RECORD, &serde_json::to_vec_pretty(&rec).expect("a keep record serializes")) {
-                // A record that is visible but not durable is withdrawn again, so nothing acts on a choice that was not recorded.
-                if visible {
-                    let _ = fs.unlink(&keep);
+                // A record that is visible but not durable is withdrawn again, durably, so nothing acts on a choice that was not recorded.
+                // A withdrawal that is not known to be durable is not "nothing changed" (red-team #1297 P1-4): the daemon may still act
+                // on the record.
+                if visible && fs.unlink(&keep).and_then(|()| fs.fsync_dir(&local(ws))).is_err() {
+                    return Ok(Resolved::KeepMayFinish);
                 }
                 return Ok(Resolved::NotDurable);
             }
@@ -782,10 +951,10 @@ pub fn resolve(fs: &dyn Fs, ws: &Path, settle: &Settle, digest: &str, choice: Ch
                 return Ok(Resolved::KeptFinishing);
             }
             if fs.fsync_dir(&local(ws)).is_err() {
-                settle.raise(fs, Phase::KeepCurrentFinalUnlink, &Journal { version: 1, id: String::new(), keys: now.keys, files: Vec::new() });
+                settle.raise(fs, Phase::KeepCurrentFinalUnlink, &Journal { version: 1, id: j.id.clone(), keys: now.keys, files: Vec::new(), intent: None });
                 return Ok(Resolved::KeptFinishing);
             }
-            settle.emit(resolved("kept", &now.keys));
+            settle.emit(ws, resolved(&j.id, "kept", &now.keys));
             Ok(Resolved::Kept)
         }
     }

@@ -3850,9 +3850,19 @@ impl EngineService {
         self.emit_ratify_outcomes().await;
     }
 
-    /// Emit what the one writer settled (`ratify.resolved`, `ratify.recovered`), once each, and show each one's notice.
+    /// Emit what the one writer settled (`ratify.resolved`, `ratify.recovered`), once each, and show each one's notice. The outcomes are
+    /// this daemon's and those stored in `local/ratify.outcomes.json` (a settlement this daemon did not live to emit, or `delphi doctor
+    /// --fix`'s): an event names its journal (`journal_id`), one already in the log is not appended again, and a stored outcome is forgotten
+    /// only once its event is in the log (red-team #1297 P2-1).
     pub(crate) async fn emit_ratify_outcomes(&self) {
-        let outcomes = self.engine.ratify_settle.take_outcomes();
+        use crate::ratify_commit as rc;
+        let ws = self.engine.ws.dir.clone();
+        let mut outcomes: Vec<rc::Outcome> = Vec::new();
+        for o in self.engine.ratify_settle.take_outcomes().into_iter().chain(rc::stored_outcomes(&ws)) {
+            if !outcomes.iter().any(|x| x.same(&o)) {
+                outcomes.push(o);
+            }
+        }
         if outcomes.is_empty() {
             return;
         }
@@ -3863,23 +3873,41 @@ impl EngineService {
             }
             return;
         };
-        let mut shown = Vec::new();
+        let logged = |o: &rc::Outcome, events: &[EventEnvelope]| !o.id.is_empty() && events.iter().any(|e| e.kind == o.event && e.payload["journal_id"].as_str() == Some(o.id.as_str()));
+        let Ok(events) = m.replay() else {
+            for o in outcomes {
+                self.engine.ratify_settle.requeue(o);
+            }
+            return;
+        };
+        let (mut shown, mut done) = (Vec::new(), Vec::new());
         for o in outcomes {
-            let ev = EventEnvelope::new(&m.id, o.event, json!({"outcome": o.outcome, "keys": o.keys}));
+            if logged(&o, &events) {
+                done.push(o);
+                continue;
+            }
+            let ev = EventEnvelope::new(&m.id, o.event, json!({"outcome": o.outcome, "keys": o.keys, "journal_id": o.id}));
             if m.append(ev).await.is_err() {
                 self.engine.ratify_settle.requeue(o);
                 continue;
             }
-            shown.push(o.notice);
+            shown.push(o.notice.clone());
+            done.push(o);
+        }
+        if !done.is_empty() {
+            // Under the writer locks, as every writer of the file; a forget that cannot run now is harmless: the events are in the log.
+            let (home, w) = (self.engine.ws.home.clone(), ws.clone());
+            let _ = tokio::task::spawn_blocking(move || rc::with_writer_locks_within(&home, &w, std::time::Duration::from_millis(500), || rc::forget_outcomes(&w, &done))).await;
         }
         if shown.is_empty() {
             return;
         }
         // A settled change may have put the after bytes in effect (an indeterminate apply did not reload): reload, as an applied
-        // change does. Reloading after a rollback reads the bytes already loaded, so it is harmless.
-        match crate::boot::reload(&self.engine) {
-            Ok(r) => self.set_notices(r.notices.into_iter().chain(r.restart).chain(shown).collect()),
-            Err(e) => {
+        // change does, from a committed snapshot only (red-team #1297 P1-1). When that cannot be had now, the config follower loads it.
+        match crate::boot::reload_committed(&self.engine, std::time::Duration::from_millis(200)) {
+            Some(Ok(r)) => self.set_notices(r.notices.into_iter().chain(r.restart).chain(shown).collect()),
+            None => self.notices.lock().unwrap().extend(shown),
+            Some(Err(e)) => {
                 shown.push(format!("Delphi could not reload its configuration after settling a change: {}", e.chars().take(200).collect::<String>()));
                 self.notices.lock().unwrap().extend(shown);
             }

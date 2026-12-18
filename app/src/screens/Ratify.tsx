@@ -11,6 +11,21 @@ import type { Conn } from '../types.ts';
  * step, no default focus, and Apply counts only 500 ms after the diff is drawn (the nonce's own guard, `useArmed`). A secret has no Apply.
  * Without `ratify`, the terminal command that gives it stands where Apply would. Nothing here moves: no clock of its own, no animation.
  */
+/**
+ * What an apply's answer says (`specs/138b` §20.5, red-team #1297 P1-5). "Applied" only for an explicit `applied` answer; an answer the
+ * daemon marks indeterminate (`ratify_indeterminate`) is not settled yet and is shown in the daemon's words; any other answer is not
+ * read as applied.
+ */
+function appliedWords(r: unknown, target: string): string {
+  const o = r && typeof r === 'object' ? (r as Record<string, unknown>) : {};
+  if (o.indeterminate === true || o.reply === 'ratify_indeterminate') {
+    const m = typeof o.message === 'string' && o.message ? ` ${o.message}` : '';
+    return `Not settled yet: the daemon is still settling this change.${m}`;
+  }
+  if (o.applied === true || (typeof o.applied === 'string' && o.applied)) return `Applied: ${target}.`;
+  return 'The daemon\'s answer does not say the change was applied: check these settings again.';
+}
+
 export function RatifySettings({ bridge, conn }: { bridge: Bridge | null; conn: Conn }) {
   const cannot = ratifyCannot(bridge ? bridge.kind : null, conn) || (bridge?.ratifyPreview && bridge.ratifyApply ? '' : 'This window cannot change settings: edit config.toml at a terminal, then `/ratify`.');
   const [editing, setEditing] = useState<string | null>(null);
@@ -44,7 +59,7 @@ export function RatifySettings({ bridge, conn }: { bridge: Bridge | null; conn: 
     if (!nonce) return;
     setBusy(true);
     bridge.ratifyApply({ preview_id: preview.id, hash: preview.hash, nonce }).then(
-      () => { setSaid(`Applied: ${preview.target}.`); setPreview(null); setEditing(null); setBusy(false); },
+      (r: unknown) => { setSaid(appliedWords(r, preview.target)); setPreview(null); setEditing(null); setBusy(false); },
       (e: unknown) => {
         const r = refusalOf(e);
         setPreview(null);

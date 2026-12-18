@@ -263,8 +263,9 @@ fn spec_138b_ac_45_a_republication_left_visible_rolls_back_to_not_applied_never_
 fn spec_138b_ac_45_the_rollback_fsync_fails_the_refusal_stands_and_writes_are_fenced_until_it_returns() {
     let fx = fixture();
     let before = snap(&fx.ws);
-    // config.toml's write fails once; the rollback's last fsync of `local/` (the third) fails until healed.
-    let (shim, settle) = (Shim::with(&fx.ws, &[fail_once("create", "~tmp"), fsync_local(2, usize::MAX)]), Settle::default());
+    // config.toml's write fails once; the rollback's last fsync of `local/` (the fourth: the journal's, the rollback intent's, a
+    // restore's, the last) fails until healed.
+    let (shim, settle) = (Shim::with(&fx.ws, &[fail_once("create", "~tmp"), fsync_local(3, usize::MAX)]), Settle::default());
     let out = run(&fx, &shim, &settle);
     assert!(matches!(out, Err(Failed::Before(_))), "the original refusal: {out:?}");
     assert_eq!(snap(&fx.ws), before, "every file is already before");
@@ -528,9 +529,15 @@ fn spec_138b_ac_45_a_keep_record_that_cannot_be_made_durable_changes_nothing() {
         let files = snap(&fx.ws);
         let shown = inspect(&fx.ws).unwrap().unwrap();
         let shim = Shim::with(&fx.ws, std::slice::from_ref(&f));
-        assert_eq!(resolve(&shim, &fx.ws, &Settle::default(), &shown.digest, Choice::Keep).unwrap(), Resolved::NotDurable, "{f:?}");
+        let got = resolve(&shim, &fx.ws, &Settle::default(), &shown.digest, Choice::Keep).unwrap();
         assert_eq!(std::fs::read(fx.ws.join(COMMIT_JOURNAL)).unwrap(), journal, "{f:?}: the journal is untouched");
-        assert_eq!(snap(&fx.ws), files, "{f:?}");
+        if f.op == "fsyncdir" {
+            // The record was published and its withdrawal cannot be made durable either (red-team #1297 P1-4): never "nothing changed".
+            assert_eq!(got, Resolved::KeepMayFinish, "{f:?}");
+        } else {
+            assert_eq!(got, Resolved::NotDurable, "{f:?}");
+            assert_eq!(snap(&fx.ws), files, "{f:?}");
+        }
     }
 }
 
@@ -588,6 +595,69 @@ fn spec_138b_ac_45_a_relink_journal_or_a_kept_journal_fences_app_writes() {
         assert!(busy(&fx.ws, &settle).is_some_and(|w| w.contains(name.rsplit('/').next().unwrap())), "{name}: any entry counts, a dangling link too");
         std::fs::remove_file(fx.ws.join(name)).unwrap();
     }
+}
+
+// ---- red-team #1297 round 2 ----
+
+/// Red-team #1297 P1-2: the journal's unlink fails (so the commit point is never reached) and then the first restore fails. The reply is not
+/// `applied`, so a restart must not settle the change as applied even though every target is still "after": the rollback's intent was
+/// recorded before the first restore, and start-up recovery honours it.
+#[test]
+fn spec_138b_ac_45_rt_p1_2_a_failed_rollback_never_restarts_as_applied() {
+    let fx = fixture();
+    let before = snap(&fx.ws);
+    let faults = [fail_once("unlink", "local/ratify.commit.json"), Fault { nth: 1, ..fail_once("create", "local/~tmp") }];
+    let (shim, settle) = (Shim::with(&fx.ws, &faults), Settle::default());
+    let out = run(&fx, &shim, &settle);
+    assert!(matches!(out, Err(Failed::RollbackFailed(_)) | Err(Failed::Indeterminate)), "{out:?}");
+    assert_eq!(snap(&fx.ws), after(&fx.ws), "every target is still after: the restore failed at the first file");
+    let fresh = Settle::default();
+    recover_at_start(&Real, &fx.ws, &fresh).unwrap();
+    assert_eq!(snap(&fx.ws), before, "the restart finishes the rollback");
+    assert_eq!(fresh.take_outcomes().iter().map(|o| (o.event, o.outcome)).collect::<Vec<_>>(), [("ratify.recovered", "not_applied")]);
+    assert!(no_journal(&fx.ws));
+}
+
+/// Red-team #1297 P1-3: an indeterminate commit whose record is visible again. Whoever settles it first, `delphi doctor --fix` (start-up
+/// recovery in its own process) or the daemon's retry, the outcome is the same.
+#[test]
+fn spec_138b_ac_45_rt_p1_3_doctor_before_the_first_retry_decides_as_the_daemon_does() {
+    let settled = |doctor_first: bool| {
+        let fx = fixture();
+        let (shim, settle) = indeterminate(&fx, "fsyncdir");
+        shim.heal();
+        let doctor = Settle::default();
+        if doctor_first {
+            recover_at_start(&Real, &fx.ws, &doctor).unwrap();
+        }
+        settle_once(&shim, &fx.ws, &settle);
+        let outs: Vec<&str> = doctor.take_outcomes().into_iter().chain(settle.take_outcomes()).map(|o| o.outcome).collect();
+        (snap(&fx.ws), outs, busy(&fx.ws, &settle).is_none())
+    };
+    let (daemon_files, daemon_outs, daemon_free) = settled(false);
+    let (doctor_files, doctor_outs, doctor_free) = settled(true);
+    assert_eq!(doctor_files, daemon_files, "the same files whoever settles first");
+    assert!(daemon_outs.iter().all(|o| *o == "not_applied") && doctor_outs.iter().all(|o| *o == "not_applied"), "daemon {daemon_outs:?}, doctor {doctor_outs:?}");
+    assert!(daemon_free && doctor_free);
+}
+
+/// Red-team #1297 P1-4: the keep record is published but its fsync fails, and withdrawing it fails too. The remedy must not say "nothing was
+/// changed" when the daemon's next tick will act on that record; and the retry makes the record durable before it removes the journal.
+#[test]
+fn spec_138b_ac_45_rt_p1_4_a_keep_whose_withdrawal_failed_is_not_nothing_changed() {
+    let fx = fixture();
+    kept(&fx);
+    let shown = inspect(&fx.ws).unwrap().unwrap();
+    let shim = Shim::with(&fx.ws, &[fsync_local(0, 1), fail("unlink", "local/ratify.keep.json")]);
+    let r = resolve(&shim, &fx.ws, &Settle::default(), &shown.digest, Choice::Keep).unwrap();
+    assert!(present(&fx.ws.join(KEEP_RECORD)), "the withdrawal failed: the record is still there");
+    let tick = Shim::new(&fx.ws);
+    settle_once(&tick, &fx.ws, &Settle::default());
+    let log = tick.log();
+    if let Some(gone) = log.iter().position(|l| l == "unlink local/ratify.commit.json") {
+        assert!(log[..gone].iter().any(|l| l == "fsyncdir local"), "the keep record is made durable before the journal goes: {log:#?}");
+    }
+    assert!(r != Resolved::NotDurable || present(&fx.ws.join(COMMIT_JOURNAL)), "\"nothing was changed\" ({r:?}), yet the next tick removed the journal");
 }
 
 /// The audit of AC-45: each writer of `config.toml` or of the ratified copy takes both registry locks before the ratify lock, and is refused

@@ -203,6 +203,9 @@ pub(crate) struct Preview {
     old: String,
     post: String,
     post_text: String,
+    /// A setting's approved value, as the preview parsed it: the apply checks, under the writer locks, that `post_text` is the live text
+    /// with exactly this one transition (red-team #1297 P0). Empty for a file.
+    value: String,
     hash: String,
     issued: i64,
     secret: bool,
@@ -281,31 +284,15 @@ impl EngineService {
             return Err(refused("ratify_unsupported", "a setting is one plain value; a table, in a list or not, is edited at a terminal"));
         }
         let (home, ws) = (&self.engine.ws.home, &self.engine.ws.dir);
+        // One read of config.toml (red-team #1297 P0): the pending check, the diff and the binding base all come from these bytes, so an
+        // edit landing between two reads can be neither hidden in the diff nor blessed by the apply.
+        let (base, live) = setting_base(home, ws).map_err(|m| refused_or_invalid(&m))?;
+        #[cfg(test)]
+        tests::after_preview_read(ws);
         // Another change to the ratified blocks waiting for /ratify would be blessed with this one: it is answered at a terminal first.
-        let live = std::fs::read_to_string(ws.join("config.toml")).ok();
-        match ratify::config_state(home, ws, live.as_deref()) {
-            Ok(c) if c.pending.is_none() => {}
-            Ok(c) => return Err(refused("ratify_pending", &format!("{}; ratify or reject it at a terminal first", c.pending.unwrap_or("")))),
-            Err(e) => return Err(refused("ratify_pending", &e)),
-        }
-        let (base, old_text) = base_of(home, ws, "setting", target).map_err(|m| refused_or_invalid(&m))?;
-        let mut doc: toml_edit::DocumentMut = old_text.parse().map_err(|_| refused("ratify_unsupported", "config.toml cannot be read as TOML"))?;
-        let mut table = doc.as_table_mut();
-        for s in &segs[..segs.len() - 1] {
-            if !table.contains_key(s) {
-                let mut t = toml_edit::Table::new();
-                t.set_implicit(true);
-                table.insert(s, toml_edit::Item::Table(t));
-            }
-            table = match table.get_mut(s).and_then(|i| i.as_table_mut()) {
-                Some(t) => t,
-                None => return Err(refused("ratify_unsupported", "the key passes through a value or a list of tables; edit it at a terminal")),
-            };
-        }
-        let last = segs[segs.len() - 1];
-        let old_value = table.get(last).map(|i| i.to_string().trim().to_string());
-        table.insert(last, toml_edit::Item::Value(value));
-        let new_text = doc.to_string();
+        pending_refusal(home, ws, live.as_deref()).map_err(|(w, m)| refused(w, &m))?;
+        let old_text = live.unwrap_or_default();
+        let (new_text, old_value) = set_value(&old_text, &segs, value).map_err(|m| refused("ratify_unsupported", m))?;
         let (old_shown, old_secret) = masked(self, old_value.as_deref().unwrap_or("(not set)"));
         let (new_shown, new_secret) = masked(self, proposed.trim());
         let (diff, diff_secret) = masked_diff(self, &full_diff(&access_blocks(&old_text), &access_blocks(&new_text)));
@@ -322,7 +309,7 @@ impl EngineService {
             lines.push(format!("config.toml would not load with this change ({}); it cannot be applied.", masked(self, &problems.join("; ")).0.chars().take(300).collect::<String>()));
         }
         lines.push("config.toml is written, and its ratified blocks' copy and pin in ratified.lock advance with it; the daemon reloads its configuration.".into());
-        self.store_preview(by, "setting", target, base, hash(old_text.as_bytes()), new_text, diff, lines, secret, invalid.is_some(), red)
+        self.store_preview(by, "setting", target, base, hash(old_text.as_bytes()), new_text, diff, lines, secret, invalid.is_some(), red, proposed.trim())
     }
 
     fn preview_file(&self, target: &str, proposed: &str, by: &str) -> RpcOutcome {
@@ -342,11 +329,11 @@ impl EngineService {
             format!("{target}: {added} lines added, {removed} removed."),
             "The live file, its ratified copy and its pin in ratified.lock are written together; agents read the new text from their next task.".into(),
         ];
-        self.store_preview(by, "file", target, base, hash(old_text.as_bytes()), proposed.to_string(), diff, lines, secret, false, red)
+        self.store_preview(by, "file", target, base, hash(old_text.as_bytes()), proposed.to_string(), diff, lines, secret, false, red, "")
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn store_preview(&self, by: &str, kind: &str, target: &str, base: String, old: String, post_text: String, diff: String, mut lines: Vec<String>, secret: bool, invalid: bool, red: bool) -> RpcOutcome {
+    fn store_preview(&self, by: &str, kind: &str, target: &str, base: String, old: String, post_text: String, diff: String, mut lines: Vec<String>, secret: bool, invalid: bool, red: bool, value: &str) -> RpcOutcome {
         if red {
             lines.insert(0, "Widens what agents can reach.".into());
         }
@@ -365,7 +352,7 @@ impl EngineService {
                 let Some(oldest) = store.iter().min_by_key(|(_, p)| p.issued).map(|(k, _)| k.clone()) else { break };
                 store.remove(&oldest);
             }
-            store.insert(preview_id.clone(), Preview { id: preview_id.clone(), by: by.into(), kind: kind.into(), target: target.into(), base, old, post: post.clone(), post_text, hash: h.clone(), issued: now, secret, invalid, red });
+            store.insert(preview_id.clone(), Preview { id: preview_id.clone(), by: by.into(), kind: kind.into(), target: target.into(), base, old, post: post.clone(), post_text, value: value.into(), hash: h.clone(), issued: now, secret, invalid, red });
         }
         Ok(json!({"preview_id": preview_id, "hash": h, "kind": kind, "target": target, "red": red, "apply": !secret && !invalid, "diff": diff, "what_changes": lines, "expires_in": PREVIEW_SECS}))
     }
@@ -425,9 +412,9 @@ impl EngineService {
             return Err(refused("ratify_denied", &format!("the deny hook `{hook}` refused it: {}", why.chars().take(200).collect::<String>())));
         }
         let (h, w) = (self.engine.ws.home.clone(), self.engine.ws.dir.clone());
-        let (kind, target, text, old, base) = (p.kind.clone(), p.target.clone(), p.post_text.clone(), p.old.clone(), p.base.clone());
+        let (kind, target, text, old, base, value) = (p.kind.clone(), p.target.clone(), p.post_text.clone(), p.old.clone(), p.base.clone(), p.value.clone());
         let commit = self.engine.ratify_commit();
-        let applied = tokio::task::spawn_blocking(move || apply_change(&h, &w, &kind, &target, &base, &old, &text, &commit)).await.map_err(|e| err(-32000, e.to_string()))?;
+        let applied = tokio::task::spawn_blocking(move || apply_change(&h, &w, &kind, &target, &base, &old, &text, &value, &commit)).await.map_err(|e| err(-32000, e.to_string()))?;
         let (rid, pin) = match applied {
             Ok(x) => x,
             // §20.5: not a refusal. The daemon settles it and emits `ratify.applied` or `ratify.not_applied` once it has.
@@ -458,27 +445,66 @@ impl EngineService {
 /// at the apply, and again under the scope's lock just before the write. A target whose path runs through a symbolic link, or whose name
 /// differs only in case from one on disk or in the lock, is refused here ([`ratify::path_safe`]).
 fn base_of(home: &std::path::Path, ws: &std::path::Path, kind: &str, target: &str) -> Result<(String, String), String> {
-    let (scope, live) = match kind {
-        "setting" => {
-            let cfg = ws.join("config.toml");
-            if std::fs::symlink_metadata(&cfg).is_ok_and(|m| m.file_type().is_symlink()) {
-                return Err("ratify_unsupported: config.toml is a symbolic link; edit it at a terminal".into());
-            }
-            (Scope::Workspace, std::fs::read_to_string(cfg).unwrap_or_default())
-        }
-        _ => {
-            let (scope, logical) = file_target(target)?;
-            ratify::path_safe(home, ws, scope, logical).map_err(|m| format!("ratify_unsupported: {m}"))?;
-            let served = ratify::served_path(home, ws, scope, logical).unwrap_or_else(|| ratify::edit_path(home, ws, scope, logical));
-            (scope, std::fs::read_to_string(served).unwrap_or_default())
-        }
-    };
+    if kind == "setting" {
+        return setting_base(home, ws).map(|(b, live)| (b, live.unwrap_or_default()));
+    }
+    let (scope, logical) = file_target(target)?;
+    ratify::path_safe(home, ws, scope, logical).map_err(|m| format!("ratify_unsupported: {m}"))?;
+    let served = ratify::served_path(home, ws, scope, logical).unwrap_or_else(|| ratify::edit_path(home, ws, scope, logical));
+    let live = std::fs::read_to_string(served).unwrap_or_default();
+    Ok((base_hash(home, ws, scope, &live), live))
+}
+
+fn base_hash(home: &std::path::Path, ws: &std::path::Path, scope: Scope, live: &str) -> String {
     let mut h = blake3::Hasher::new();
     let lock = ratify::lock_bytes(home, ws, scope);
     h.update(&(lock.len() as u64).to_le_bytes());
     h.update(&lock);
     h.update(live.as_bytes());
-    Ok((h.finalize().to_hex().to_string(), live))
+    h.finalize().to_hex().to_string()
+}
+
+/// A setting's base and the `config.toml` text it was computed from, from one read (red-team #1297 P0): the preview's pending check, its
+/// diff and its binding, and the apply's checks under the writer locks, each use the one text this returns. `None`: there is no
+/// `config.toml` (its base hashes as the empty text, as before).
+fn setting_base(home: &std::path::Path, ws: &std::path::Path) -> Result<(String, Option<String>), String> {
+    let cfg = ws.join("config.toml");
+    if std::fs::symlink_metadata(&cfg).is_ok_and(|m| m.file_type().is_symlink()) {
+        return Err("ratify_unsupported: config.toml is a symbolic link; edit it at a terminal".into());
+    }
+    let live = std::fs::read_to_string(cfg).ok();
+    Ok((base_hash(home, ws, Scope::Workspace, live.as_deref().unwrap_or("")), live))
+}
+
+/// Refused (`ratify_pending`) while another change to the ratified blocks of `live` waits for /ratify, or the ratified copy no longer
+/// agrees with its pin: an app apply would bless it with its own. Run at the preview and again under the writer locks.
+fn pending_refusal(home: &std::path::Path, ws: &std::path::Path, live: Option<&str>) -> Result<(), (&'static str, String)> {
+    match ratify::config_state(home, ws, live) {
+        Ok(c) if c.pending.is_none() => Ok(()),
+        Ok(c) => Err(("ratify_pending", format!("{}; ratify or reject it at a terminal first", c.pending.unwrap_or("")))),
+        Err(e) => Err(("ratify_pending", e)),
+    }
+}
+
+/// `old_text` with the key at `segs` set to `value` (its parents made implicit tables when absent), and the key's old value as written.
+fn set_value(old_text: &str, segs: &[&str], value: toml_edit::Value) -> Result<(String, Option<String>), &'static str> {
+    let mut doc: toml_edit::DocumentMut = old_text.parse().map_err(|_| "config.toml cannot be read as TOML")?;
+    let mut table = doc.as_table_mut();
+    for s in &segs[..segs.len() - 1] {
+        if !table.contains_key(s) {
+            let mut t = toml_edit::Table::new();
+            t.set_implicit(true);
+            table.insert(s, toml_edit::Item::Table(t));
+        }
+        table = match table.get_mut(s).and_then(|i| i.as_table_mut()) {
+            Some(t) => t,
+            None => return Err("the key passes through a value or a list of tables; edit it at a terminal"),
+        };
+    }
+    let last = segs[segs.len() - 1];
+    let old_value = table.get(last).map(|i| i.to_string().trim().to_string());
+    table.insert(last, toml_edit::Item::Value(value));
+    Ok((doc.to_string(), old_value))
 }
 
 /// Does a TOML value hold an inline table, at any depth (in a list too)? A setting is one plain value: a table would replace a block's keys.
@@ -504,23 +530,39 @@ fn refused_or_invalid(m: &str) -> RpcError {
 
 /// Apply a checked preview, all or nothing. A pinned file goes through the console's path, [`ratify::edit_pinned_at`] (the live file, its
 /// ratified copy and its pin under the scope's lock, refused when the live file holds an edit nobody ratified). A setting goes through the
-/// one writer (`specs/138b` §20.5): the registry locks, then the workspace scope's lock (waiting at most `wait`), the fence and the base
-/// checked again under them, then `config.toml`, its ratified copy and `ratified.lock` committed under a durable journal
-/// ([`ratify_commit::commit`]). Returns the proposal's id, as `ratify.applied` names it, and the new pin.
+/// one writer (`specs/138b` §20.5): the registry locks, then the workspace scope's lock (all three within `wait`), the fence checked again
+/// under them, then one read of `config.toml` from which the base, the pending check and the approved transition are all verified
+/// (red-team #1297 P0), then `config.toml`, its ratified copy and `ratified.lock` committed under a durable journal
+/// ([`ratify_commit::commit`]). `value` is a setting's approved value: `text` must be that read's text with this one key set to it.
+/// Returns the proposal's id, as `ratify.applied` names it, and the new pin.
 #[allow(clippy::too_many_arguments)]
-fn apply_change(home: &std::path::Path, ws: &std::path::Path, kind: &str, target: &str, base: &str, old: &str, text: &str, commit: &Commit) -> Result<(String, String), ratify::RatifyError> {
+fn apply_change(home: &std::path::Path, ws: &std::path::Path, kind: &str, target: &str, base: &str, old: &str, text: &str, value: &str, commit: &Commit) -> Result<(String, String), ratify::RatifyError> {
+    use ratify::RatifyError::{Stale, Unsupported};
     if kind == "setting" {
-        let held = delphi_core::registry_lock::lock_registries_within(ws, commit.wait).map_err(|e| ratify::RatifyError::Unsupported(format!("ratify_busy: {e}")))?;
-        return ratify::with_scope_lock_for_commit(&held, home, ws, || {
+        let segs = setting_target(target).map_err(Unsupported)?;
+        let approved = || value.trim().parse::<toml_edit::Value>().map_err(|_| Unsupported("ratify_unsupported: the approved value is not one TOML value".into()));
+        approved()?;
+        return ratify_commit::with_writer_locks_within(home, ws, commit.wait, || {
             if let Some(why) = ratify_commit::busy(ws, &commit.settle) {
-                return Err(ratify::RatifyError::Unsupported(format!("ratify_busy: {why}")));
+                return Err(Unsupported(format!("ratify_busy: {why}")));
             }
-            let (now, _) = base_of(home, ws, kind, target).map_err(ratify::RatifyError::Unsupported)?;
+            // One read: everything checked below and everything written is computed from these bytes.
+            let (now, live) = setting_base(home, ws).map_err(Unsupported)?;
             if now != base {
-                return Err(ratify::RatifyError::Stale { reviewed: base.to_string(), now });
+                return Err(Stale { reviewed: base.to_string(), now });
             }
-            commit_setting(home, ws, target, old, text, commit)
-        })?;
+            pending_refusal(home, ws, live.as_deref()).map_err(|(w, m)| Unsupported(format!("{w}: {m}")))?;
+            let live = live.unwrap_or_default();
+            if hash(live.as_bytes()) != old {
+                return Err(Stale { reviewed: old.to_string(), now: hash(live.as_bytes()) });
+            }
+            let (expected, _) = set_value(&live, &segs, approved()?).map_err(|m| Unsupported(format!("ratify_unsupported: {m}")))?;
+            if expected != text {
+                return Err(Unsupported("ratify_stale: what would be written is not the approved change to the live config.toml; nothing was written".into()));
+            }
+            commit_setting(home, ws, target, text, commit)
+        })
+        .map_err(|e| Unsupported(format!("ratify_busy: {e}")))?;
     }
     let scope = file_target(target).map_err(ratify::RatifyError::Unsupported)?.0;
     // One step under the scope's lock: the whole base (ratified.lock and the live bytes, the path checks with it) is verified again, then
@@ -542,13 +584,9 @@ pub(crate) struct Commit {
     pub fs: std::sync::Arc<dyn delphi_core::durable::Fs + Send + Sync>,
 }
 
-/// A setting's commit, the writer locks held and the base verified: the three files' "after" named, then committed by the one writer.
-fn commit_setting(home: &std::path::Path, ws: &std::path::Path, target: &str, old: &str, text: &str, commit: &Commit) -> Result<(String, String), ratify::RatifyError> {
-    let cfg = ws.join("config.toml");
-    let now = std::fs::read(&cfg).ok().map(|b| String::from_utf8_lossy(&b).into_owned()).unwrap_or_default();
-    if hash(now.as_bytes()) != old {
-        return Err(ratify::RatifyError::Stale { reviewed: old.to_string(), now: hash(now.as_bytes()) });
-    }
+/// A setting's commit, the writer locks held and the base, the pending check and the transition verified from one read: the three files'
+/// "after" named, then committed by the one writer.
+fn commit_setting(home: &std::path::Path, ws: &std::path::Path, target: &str, text: &str, commit: &Commit) -> Result<(String, String), ratify::RatifyError> {
     let (changes, pin) = ratify_commit::setting_changes(home, ws, text)?;
     let keys = vec![target.to_string()];
     match ratify_commit::commit(commit.fs.as_ref(), ws, &commit.settle, &keys, &changes) {
@@ -876,7 +914,7 @@ mod tests {
         for kind in ["file", "setting"] {
             let target = if kind == "file" { "GOVERNANCE.md" } else { "update.require_signed" };
             let (_, old) = base_of(&home, &ws, kind, target).unwrap();
-            let r = apply_change(&home, &ws, kind, target, "a base that has moved", &hash(old.as_bytes()), "new text\n", &f.engine.ratify_commit());
+            let r = apply_change(&home, &ws, kind, target, "a base that has moved", &hash(old.as_bytes()), "new text\n", "true", &f.engine.ratify_commit());
             assert!(matches!(r, Err(ratify::RatifyError::Stale { .. })), "{kind}: {r:?}");
         }
         assert_eq!((std::fs::read_to_string(ws.join("team/GOVERNANCE.md")).unwrap(), std::fs::read_to_string(ws.join("config.toml")).unwrap()), (GOV.to_string(), CFG.to_string()));
@@ -1038,6 +1076,10 @@ mod tests {
         assert!(r["indeterminate"] == true && r["reply"] == "ratify_indeterminate" && r["keys"] == json!([SETTING]), "{r}");
         assert!(r["message"].as_str().unwrap().contains("may or may not be in effect"), "{r}");
         assert!(events_of(&f, "ratify.applied").is_empty());
+        // Red-team #1297 P1-5: the audit records the indeterminate apply as still running, never done.
+        let audit: Vec<_> = events_of(&f, "app.request").into_iter().filter(|e| e.payload["method"] == "app.ratify_apply").collect();
+        assert_eq!(audit.len(), 1, "{audit:?}");
+        assert_eq!(audit[0].payload["state"], "running", "{audit:?}");
         let again = apply_setting(&svc, "false").await;
         assert_eq!(reason(&again), "ratify_busy", "{again:?}");
         retry(&f, &svc).await;
@@ -1055,5 +1097,139 @@ mod tests {
         retry(&f, &svc).await;
         assert_eq!(events_of(&f, "ratify.resolved").len(), 1, "exactly once");
         apply_setting(&svc, "false").await.expect("the fence lifted");
+    }
+
+    // ---- red-team #1297 round 2, P0: an approval ratifies exactly the diff it showed ----
+
+    /// Text to append to a workspace's `config.toml` right after the preview reads it, once (the seam of the P0 race).
+    static AFTER_READ: std::sync::Mutex<Vec<(std::path::PathBuf, String)>> = std::sync::Mutex::new(Vec::new());
+
+    pub(super) fn after_preview_read(ws: &Path) {
+        let add = {
+            let mut v = AFTER_READ.lock().unwrap();
+            v.iter().position(|(w, _)| w == ws).map(|i| v.remove(i).1)
+        };
+        if let Some(add) = add {
+            let p = ws.join("config.toml");
+            let now = std::fs::read_to_string(&p).unwrap();
+            std::fs::write(p, now + &add).unwrap();
+        }
+    }
+
+    fn pinned(f: &Fx) -> String {
+        delphi_core::lock::read(&f.engine.ws.dir.join("local/ratified.lock")).unwrap().files[ratify::CONFIG_KEY].clone()
+    }
+
+    /// Red-team #1297 P0: an unrelated, unratified change to a ratified block that lands while the preview reads config.toml is neither
+    /// hidden in the diff nor ratified by the apply.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn spec_138b_ac_45_rt_p0_an_edit_landing_inside_the_preview_is_never_ratified_by_the_apply() {
+        let (f, svc) = fixture(&["ratify"], |_| {});
+        through(&f, delphi_core::registry_lock::LOCK_WAIT, &[]);
+        let sneak = "\n[harness]\nfirst_event_secs = 7\n";
+        AFTER_READ.lock().unwrap().push((f.engine.ws.dir.clone(), sneak.into()));
+        let v = preview(&svc, "setting", SETTING, "true").await;
+        assert!(cfg_text(&f).contains("first_event_secs = 7"), "the seam ran");
+        let r = act(&svc, "app.ratify_apply", json!({"preview_id": v["preview_id"], "hash": v["hash"]})).await;
+        assert!(r.is_err(), "the apply is refused: {r:?}");
+        assert_ne!(pinned(&f), hash(access_blocks(&cfg_text(&f)).as_bytes()), "the unratified edit is not ratified");
+        assert_eq!(pinned(&f), hash(access_blocks(CFG).as_bytes()), "the pin is where it was");
+    }
+
+    /// Red-team #1297 P0: the pending check runs again under the writer locks: a ratified copy that no longer agrees with its pin after the
+    /// preview refuses the apply, and nothing is written.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn spec_138b_ac_45_rt_p0_the_pending_check_runs_again_under_the_writer_locks() {
+        let (f, svc) = fixture(&["ratify"], |_| {});
+        through(&f, delphi_core::registry_lock::LOCK_WAIT, &[]);
+        let v = preview(&svc, "setting", SETTING, "true").await;
+        let copy = f.engine.ws.dir.join("local/ratified").join(ratify::CONFIG_COPY);
+        std::fs::write(&copy, "[update]\nrequire_signed = false\n[exec]\nallow = [\"sh\"]\n").unwrap();
+        let r = act(&svc, "app.ratify_apply", json!({"preview_id": v["preview_id"], "hash": v["hash"]})).await;
+        assert_eq!(reason(&r), "ratify_pending", "{r:?}");
+        assert_eq!(cfg_text(&f), CFG, "nothing was written");
+        assert_eq!(pinned(&f), hash(access_blocks(CFG).as_bytes()));
+    }
+
+    /// Red-team #1297 P0: under the writer locks the post-state must be the live text with exactly the approved transition; any other text is
+    /// refused and nothing is written.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn spec_138b_ac_45_rt_p0_a_post_state_other_than_the_approved_transition_is_refused() {
+        let (f, _svc) = fixture(&["ratify"], |_| {});
+        let (home, ws) = (f.engine.ws.home.clone(), f.engine.ws.dir.clone());
+        let (base, old) = base_of(&home, &ws, "setting", SETTING).unwrap();
+        let tampered = "[update]\nrequire_signed = true\n[exec]\nallow = [\"sh\"]\n";
+        let r = apply_change(&home, &ws, "setting", SETTING, &base, &hash(old.as_bytes()), tampered, "true", &f.engine.ratify_commit());
+        assert!(r.is_err(), "{r:?}");
+        assert_eq!(cfg_text(&f), CFG);
+    }
+
+    /// The faults of an indeterminate apply whose record could not be published again: no journal visible, every target "after".
+    fn indeterminate_faults() -> [Fault; 2] {
+        [Fault { op: "fsyncdir", path: "local".into(), nth: 2, times: usize::MAX, kill: false }, Fault { nth: 1, ..fail("create", "local/ratify.commit.json.tmp") }]
+    }
+
+    /// Red-team #1297 P1-1: the daemon's config follower sees the pin move while the change is unsettled (indeterminate: the files are
+    /// "after", the fence is up). The normal config tick keeps the old policy until the change is settled, then follows it.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn spec_138b_ac_45_rt_p1_1_the_config_tick_never_loads_an_unsettled_change() {
+        let (f, svc) = fixture(&["ratify"], |_| {});
+        svc.config_tick();
+        let shim = through(&f, delphi_core::registry_lock::LOCK_WAIT, &indeterminate_faults());
+        let r = apply_setting(&svc, "true").await.unwrap();
+        assert_eq!(r["reply"], "ratify_indeterminate", "{r}");
+        assert!(cfg_text(&f).contains("require_signed = true"), "the files are after");
+        svc.config_tick();
+        let loaded = f.engine.cfg_from.lock().unwrap().clone();
+        assert!(loaded.blocks.contains("require_signed = false"), "the old policy stays while the change is unsettled: {}", loaded.blocks);
+        shim.heal();
+        retry(&f, &svc).await;
+        svc.config_tick();
+        assert!(f.engine.cfg_from.lock().unwrap().blocks.contains("require_signed = true"), "settled: followed");
+    }
+
+    /// Red-team #1297 P2-1: a settled outcome survives a daemon that stops before emitting it, and is emitted exactly once, even when the
+    /// daemon stops after the event was appended but before it forgot the outcome.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn spec_138b_ac_45_rt_p2_1_settlement_events_are_crash_safe_and_single_shot() {
+        use std::sync::atomic::Ordering::SeqCst;
+        let (f, svc) = fixture(&["ratify"], |_| {});
+        let shim = through(&f, delphi_core::registry_lock::LOCK_WAIT, &indeterminate_faults());
+        apply_setting(&svc, "true").await.unwrap();
+        shim.heal();
+        // The retry settles; the daemon stops before any tick emits it: what it held in memory is gone.
+        f.engine.ratify_settle.tried.store(0, SeqCst);
+        crate::ratify_commit::with_writer_locks(&f.engine.ws.home, &f.engine.ws.dir, || crate::ratify_commit::settle_once(shim.as_ref(), &f.engine.ws.dir, &f.engine.ratify_settle)).unwrap();
+        let lost = f.engine.ratify_settle.take_outcomes();
+        assert_eq!(lost.len(), 1, "{lost:?}");
+        assert!(events_of(&f, "ratify.resolved").is_empty());
+        // The next daemon's ticks emit it once.
+        retry(&f, &svc).await;
+        retry(&f, &svc).await;
+        assert_eq!(events_of(&f, "ratify.resolved").len(), 1, "emitted once after the restart");
+        // Appended, but the daemon stopped before it forgot the outcome: a later tick does not append it again.
+        for o in lost {
+            f.engine.ratify_settle.requeue(o);
+        }
+        retry(&f, &svc).await;
+        assert_eq!(events_of(&f, "ratify.resolved").len(), 1, "never twice");
+    }
+
+    /// Red-team #1297 P2-2: the wait for the writer locks bounds all three acquisitions. With both registry locks free and the ratify scope
+    /// lock held by another writer, the apply is refused `ratify_busy` within the wait and writes nothing.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn spec_138b_ac_45_rt_p2_2_the_lock_wait_bounds_the_scope_lock_too() {
+        let (f, svc) = fixture(&["ratify"], |_| {});
+        through(&f, std::time::Duration::from_millis(300), &[]);
+        let p = f.engine.ws.dir.join("locks/ratify.lock");
+        std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+        let held = std::fs::OpenOptions::new().create(true).truncate(false).read(true).write(true).open(&p).unwrap();
+        use std::os::fd::AsRawFd;
+        assert_eq!(unsafe { libc::flock(held.as_raw_fd(), libc::LOCK_EX) }, 0);
+        let r = tokio::time::timeout(std::time::Duration::from_secs(10), apply_setting(&svc, "true")).await;
+        let r = r.expect("the apply gave up within the wait");
+        assert_eq!(reason(&r), "ratify_busy", "{r:?}");
+        assert_eq!(cfg_text(&f), CFG);
+        drop(held);
     }
 }

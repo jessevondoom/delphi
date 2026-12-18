@@ -658,7 +658,7 @@ fn report(home: &Path, ws_name: &str, c: &Committed) -> Vec<String> {
     lines
 }
 
-fn daemon_running(home: &Path, ws_dir: &Path) -> bool {
+pub(crate) fn daemon_running(home: &Path, ws_dir: &Path) -> bool {
     let Ok(layout) = delphi_core::spawn::layout(home, ws_dir) else { return false };
     let now = delphi_core::time::parse_rfc3339(&delphi_core::time::now_rfc3339()).unwrap_or(0);
     delphi_core::presence::running_facts(delphi_core::presence::read(&layout.presence).as_ref(), ws_dir, now).is_some()

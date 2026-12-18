@@ -41,7 +41,7 @@ pub fn home_lock_path(ws_dir: &Path) -> PathBuf {
     }
 }
 
-fn flock_file(path: &Path, wait: Duration) -> Result<std::fs::File, String> {
+fn flock_file(path: &Path, wait: Duration, deadline: Instant) -> Result<std::fs::File, String> {
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir).map_err(|e| format!("creating {}: {e}", dir.display()))?;
     }
@@ -54,7 +54,6 @@ fn flock_file(path: &Path, wait: Duration) -> Result<std::fs::File, String> {
         .custom_flags(libc::O_NOFOLLOW)
         .open(path)
         .map_err(|e| format!("opening the lock {}: {e}", path.display()))?;
-    let start = Instant::now();
     loop {
         // SAFETY: flock on a descriptor this function owns.
         if unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } == 0 {
@@ -64,7 +63,7 @@ fn flock_file(path: &Path, wait: Duration) -> Result<std::fs::File, String> {
         if e.raw_os_error() != Some(libc::EWOULDBLOCK) {
             return Err(format!("locking {}: {e}", path.display()));
         }
-        if start.elapsed() > wait {
+        if Instant::now() >= deadline {
             return Err(format!("another Delphi command has held {} for {}s; try again when it has finished", path.display(), wait.as_secs()));
         }
         std::thread::sleep(Duration::from_millis(25));
@@ -76,10 +75,16 @@ pub fn lock_registries(ws_dir: &Path) -> Result<RegistryLock, String> {
     lock_registries_within(ws_dir, LOCK_WAIT)
 }
 
-/// [`lock_registries`], giving up after `wait` for each lock instead of [`LOCK_WAIT`] (tests of a held lock).
+/// [`lock_registries`], giving up after `wait` in all instead of [`LOCK_WAIT`] (tests of a held lock).
 pub fn lock_registries_within(ws_dir: &Path, wait: Duration) -> Result<RegistryLock, String> {
-    let home = flock_file(&home_lock_path(ws_dir), wait)?;
-    let ws = flock_file(&ws_dir.join("local/projects.lock"), wait)?;
+    lock_registries_until(ws_dir, wait, Instant::now() + wait)
+}
+
+/// [`lock_registries`] against one `deadline` for both locks (`specs/138b` §20.5, red-team #1297 P2-2): a caller that takes a third lock
+/// after them passes the same deadline on, so the whole acquisition is bounded by one wait. `wait` names the bound in the refusal.
+pub fn lock_registries_until(ws_dir: &Path, wait: Duration, deadline: Instant) -> Result<RegistryLock, String> {
+    let home = flock_file(&home_lock_path(ws_dir), wait, deadline)?;
+    let ws = flock_file(&ws_dir.join("local/projects.lock"), wait, deadline)?;
     Ok(RegistryLock { _home: home, _ws: ws })
 }
 

@@ -394,6 +394,8 @@ impl EngineService {
         }
         let req = Req { id: self.app_asked.lock().unwrap().next_id(crate::host_rpc::now_ms()), key: key.to_string(), method: method.to_string(), ids };
         match &outcome {
+            // Red-team #1297 P1-5: an apply whose commit is indeterminate is not done; the writer settles it (`ratify.resolved`).
+            Ok(v) if v["indeterminate"] == json!(true) => self.app_event(&req, "running", v["message"].as_str()).await,
             Ok(_) => self.app_event(&req, "done", None).await,
             Err(e) => self.app_event(&req, "refused", Some(&e.message)).await,
         }

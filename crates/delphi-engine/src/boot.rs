@@ -455,7 +455,26 @@ pub fn follow_ratified(engine: &Engine) -> Option<Result<Reloaded, String>> {
     if engine.cfg_from.lock().unwrap_or_else(|e| e.into_inner()).pin == access_pin(&engine.ws.dir) {
         return None;
     }
-    Some(reload(engine))
+    reload_committed(engine, FOLLOW_WAIT)
+}
+
+/// How long the config follower waits for the writer locks before it leaves the look to the next tick.
+const FOLLOW_WAIT: std::time::Duration = std::time::Duration::from_millis(200);
+
+/// [`reload`] from a committed snapshot only (`specs/138b` §20.5, red-team #1297 P1-1): under the writer locks, and not while an app
+/// commit is in flight or unsettled (its journal or the keep record on disk, or a phase this daemon holds). `None` when the locks are not
+/// free within `wait` or a commit is unsettled: nothing is loaded and what the configuration was built from is left as it was, so the
+/// next look tries again.
+pub fn reload_committed(engine: &Engine, wait: std::time::Duration) -> Option<Result<Reloaded, String>> {
+    let ws = &engine.ws.dir;
+    crate::ratify_commit::with_writer_locks_within(&engine.ws.home, ws, wait, || {
+        if engine.ratify_settle.phase().is_some() || delphi_core::registry_lock::commit_pending(ws).is_some() {
+            return None;
+        }
+        Some(reload(engine))
+    })
+    .ok()
+    .flatten()
 }
 
 /// The ratified tables a running daemon reads only when it starts (into its settings, its command runner and its hooks). A ratified

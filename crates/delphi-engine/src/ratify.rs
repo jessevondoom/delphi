@@ -396,9 +396,10 @@ pub fn with_scope_lock_held<T>(_held: &delphi_core::registry_lock::RegistryLock,
 }
 
 /// The scope's lock alone, for the app's one writer and its settlement (`crate::ratify_commit`), which hold the registry locks and are the
-/// only code that may act while the commit journal is pending.
-pub(crate) fn with_scope_lock_for_commit<T>(_held: &delphi_core::registry_lock::RegistryLock, home: &Path, ws_dir: &Path, f: impl FnOnce() -> T) -> Result<T, RatifyError> {
-    lock::with_lock(&layout(home, ws_dir, Scope::Workspace).lock_guard, f).map_err(io)
+/// only code that may act while the commit journal is pending. It gives up at `deadline`, the one the registry locks were taken against
+/// (red-team #1297 P2-2).
+pub(crate) fn with_scope_lock_for_commit_until<T>(_held: &delphi_core::registry_lock::RegistryLock, home: &Path, ws_dir: &Path, deadline: std::time::Instant, f: impl FnOnce() -> T) -> Result<T, RatifyError> {
+    lock::with_lock_until(&layout(home, ws_dir, Scope::Workspace).lock_guard, deadline, f).map_err(io)
 }
 
 /// What [`plan_config_access`] returns: the ratified copy's bytes after, `ratified.lock`'s bytes after, and the pin.
