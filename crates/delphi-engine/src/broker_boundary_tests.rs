@@ -317,7 +317,7 @@ async fn ac17_approving_a_card_does_not_raise_the_taint_of_the_inputs_behind_it(
     let f = setup(
         vec![
             Step::tool("a", "read_file", json!({"path": "@project/app/vendor/x.js"})),
-            Step::tool("b", "write_file", json!({"path": "specs/009-from-vendor.md", "content": FORGED})),
+            Step::tool("b", "write_file", json!({"path": "specs/009-from-vendor.md", "content": FORGED.replace("status: ratified", "status: draft")})),
             Step::tool("c", "write_file", json!({"path": "missions/m1/research/after.md", "content": "# After\n"})),
             Step::text("drafted"),
             Step::tool("d", "read_file", json!({"path": "specs/009-from-vendor.md"})),

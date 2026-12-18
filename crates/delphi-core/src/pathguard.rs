@@ -27,6 +27,8 @@ pub enum Denied {
     GitSegment,
     NeverReadable(String),
     NeverWritable(String),
+    /// A governed spec path (`specs/126` §15 rule 7): written only through `propose_spec`'s validator and rooted writer.
+    Governed(String),
     NotInScope,
     NoZone,
     Escapes,
@@ -202,6 +204,22 @@ pub fn never_writable(key: &str) -> Option<String> {
     None
 }
 
+/// The governed globs (`specs/126` §15 rule 7): `specs/**` and `missions/**/specs/**`. A write to one is made only by the validator and
+/// rooted writer of `propose_spec`; every other Delphi-run write tool is denied it.
+pub const GOVERNED_GLOBS: [&str; 2] = ["specs/**", "missions/**/specs/**"];
+
+/// Whether a case-folded logical path is governed.
+pub fn is_governed(key: &str) -> bool {
+    GOVERNED_GLOBS.iter().any(|g| glob_match(g, key))
+}
+
+/// Why a governed path may not be written through the guard (rule 7), or `None`. The guard is the one gate every Delphi-run file
+/// write tool goes through (`write_file`, the artifact tools), so it denies the path whatever the role's write globs say; the spec
+/// validator writes through its own rooted writer, never through the guard. An approved spec is not rewritten in place by any tool.
+pub fn governed_write(key: &str) -> Option<String> {
+    is_governed(key).then(|| "a governed spec path is written only through `propose_spec`, which validates it; an approved spec is never rewritten in place: stage an amendment".to_string())
+}
+
 /// NFC-normalize, reject absolute/`..`/empty, and drop `.` segments. Returns the path in its
 /// original case; policy is applied to `to_lowercase()` of it.
 pub fn canonical(logical: &str) -> Result<String, Denied> {
@@ -348,6 +366,12 @@ impl Guard {
     /// Policy shared by every operation: canonicalize, fold case, apply the deny lists and the role's
     /// globs, and map to exactly one zone root. Returns (root, inner path in that zone).
     fn plan(&self, logical: &str, access: Access, is_dir: bool) -> Result<(PathBuf, String), Denied> {
+        self.plan_with(logical, access, is_dir, false)
+    }
+
+    /// [`Guard::plan`], where `via_validator` lets a governed path through the write policy. Only the file write tool calls it that
+    /// way (see [`Guard::governed_target`]), and it then writes through `propose_spec`'s validator and rooted writer.
+    fn plan_with(&self, logical: &str, access: Access, is_dir: bool, via_validator: bool) -> Result<(PathBuf, String), Denied> {
         let path = canonical(logical)?;
         let key = path.to_lowercase();
         // The deny lists are written for paths *under* a zone (`operator/…`), so a directory is checked
@@ -359,6 +383,9 @@ impl Guard {
         if access == Access::Write {
             if let Some(why) = never_writable(&key) {
                 return Err(Denied::NeverWritable(why));
+            }
+            if let Some(why) = governed_write(&key).filter(|_| !via_validator) {
+                return Err(Denied::Governed(why));
             }
         }
         if !self.in_scope(&key, access) {
@@ -377,6 +404,17 @@ impl Guard {
     /// an action before the operator is asked about it.
     pub fn check_policy(&self, logical: &str, access: Access) -> Result<(), Denied> {
         self.plan(logical, access, false).map(|_| ())
+    }
+
+    /// The zone root and the path inside it for a governed `logical` path, under every other policy rule (the role's globs, the deny
+    /// lists, the zone). The caller must write it only through `propose_spec`'s validator and create-exclusive writer (`specs/126` §15
+    /// rule 7), never through [`Guard::write_atomic`], which denies a governed path.
+    pub fn governed_target(&self, logical: &str) -> Result<(PathBuf, String), Denied> {
+        let key = canonical(logical)?.to_lowercase();
+        if !is_governed(&key) {
+            return Err(Denied::NotLogical(logical.into()));
+        }
+        self.plan_with(logical, Access::Write, false, true)
     }
 
     /// Open a directory for reading under the same policy as [`Guard::check`].
@@ -462,6 +500,9 @@ impl Guard {
         if access == Access::Write {
             if let Some(why) = never_writable(&key) {
                 return Err(Denied::NeverWritable(why));
+            }
+            if let Some(why) = governed_write(&key) {
+                return Err(Denied::Governed(why));
             }
         }
         if !self.in_scope(&key, access) {

@@ -6,11 +6,14 @@
 //! [`Binding`]: the project root from the daemon's project record, never the process's folder, the host's `cwd` or an
 //! argument.
 
+pub mod overlap;
 pub mod policy;
 pub mod record;
 pub mod rooted;
 pub mod validate;
 
+#[cfg(test)]
+mod gate_tests;
 #[cfg(test)]
 mod tests;
 
@@ -22,7 +25,7 @@ use std::path::PathBuf;
 use std::time::Instant;
 
 /// The governed globs (rule 7): every write to one goes through this validator and writer.
-pub const GOVERNED_GLOBS: [&str; 2] = ["specs/**", "missions/**/specs/**"];
+pub const GOVERNED_GLOBS: [&str; 2] = delphi_core::pathguard::GOVERNED_GLOBS;
 
 /// Whether rule 9's read side is built: a file under a governed glob with no record is untrusted in retrieval, indexing and
 /// `delphi specs compile`. A2-S1 builds only the write side ([`Store::trust`] is not wired anywhere), so `propose_spec` must not

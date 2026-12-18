@@ -1548,6 +1548,7 @@ pub(crate) fn denied(d: Denied) -> ToolResult {
         Denied::NotInScope => "denied: this path is outside your role's access scope".to_string(),
         Denied::NeverReadable(w) => format!("denied: `{}` is never readable by agents", w),
         Denied::NeverWritable(w) => format!("denied: not writable ({})", w),
+        Denied::Governed(w) => format!("denied: {}", w),
         Denied::GitSegment => "denied: `.git` is never accessible".to_string(),
         Denied::Escapes => "denied: path escapes its zone".to_string(),
         Denied::NotLogical(p) => format!("denied: `{}` is not a logical path (use `@project/<name>/…`, `missions/…`, `specs/…`)", p),
@@ -1926,14 +1927,27 @@ pub fn precheck_write(guard: &Guard, span: &Span, host_extra: &[String], role: &
     if content.len() > MAX_WRITE_BYTES {
         return Err(ToolResult::err(format!("content is {} bytes; the limit is {}", content.len(), MAX_WRITE_BYTES)));
     }
-    guard.check_policy(path, delphi_core::pathguard::Access::Write).map_err(denied)?;
+    // A governed spec path is written only through `propose_spec`'s validator and rooted writer (`specs/126` §15 rule 7), by `write_file`
+    // alone; every other write tool is denied it by the guard.
+    let governed = is_governed_path(path);
+    if governed {
+        guard.governed_target(path).map_err(denied)?;
+        crate::spec_write::validate::check_path(path).map_err(ToolResult::err)?;
+    } else {
+        guard.check_policy(path, delphi_core::pathguard::Access::Write).map_err(denied)?;
+    }
     gate_write(path, ceiling).map_err(|g| ToolResult::err(g.to_string()))?;
     gate_tainted_write(path, span, host_extra)?;
-    if path.to_lowercase().ends_with(".md") {
-        with_provenance_header(content, role, mission_id, now, path).map_err(ToolResult::err)
-    } else {
-        Ok(content.to_string())
+    let out = if path.to_lowercase().ends_with(".md") { with_provenance_header(content, role, mission_id, now, path).map_err(ToolResult::err)? } else { content.to_string() };
+    if governed {
+        crate::spec_write::validate::check_content(&out, crate::spec_write::validate::StatusRule::Draft).map_err(ToolResult::err)?;
     }
+    Ok(out)
+}
+
+/// Whether a logical path is under the governed globs (rule 7).
+fn is_governed_path(path: &str) -> bool {
+    delphi_core::pathguard::canonical(path).is_ok_and(|p| delphi_core::pathguard::is_governed(&p.to_lowercase()))
 }
 
 fn write_file(ctx: &mut ToolCtx, args: &Value) -> ToolResult {
@@ -1945,7 +1959,18 @@ fn write_file(ctx: &mut ToolCtx, args: &Value) -> ToolResult {
         Ok(c) => c,
         Err(r) => return r,
     };
-    match ctx.guard.write_atomic(path, final_content.as_bytes()) {
+    let written = if is_governed_path(path) {
+        // Create-exclusive: a spec file is never replaced in place; a revision or an amendment is a new file (rule 5).
+        ctx.guard.governed_target(path).and_then(|(root, inner)| {
+            crate::spec_write::rooted::create_exclusive(&root, &inner, final_content.as_bytes(), None, || Ok(()), None).map(|_| true).map_err(|e| match e {
+                crate::spec_write::rooted::WriteError::Exists => Denied::Governed("the file exists; a governed spec file is never replaced in place: write a new file, or stage an amendment".into()),
+                other => Denied::Io(other.to_string()),
+            })
+        })
+    } else {
+        ctx.guard.write_atomic(path, final_content.as_bytes())
+    };
+    match written {
         Ok(created) => {
             let mut tier = ctx.span.output_tier(OutputCheck::Unverified);
             if is_notes_write(path) {
@@ -3385,8 +3410,36 @@ mod tests {
         }
     }
 
+    /// `specs/126` §15 rule 7 (A2-S3, AC-A2-8): `write_file` reaches a governed path only through the spec validator and a
+    /// create-exclusive write; an existing file is never replaced, and no spec is written approved.
+    #[test]
+    fn spec_126_a2_s3_write_file_reaches_a_governed_path_only_through_the_validator() {
+        let mut f = fx_145();
+        fn put(f: &mut Fx, path: &str, content: &str) -> ToolResult {
+            run_logged(f, "architect", "write_file", json!({"path": path, "content": content})).0
+        }
+        let ok = put(&mut f, "specs/990-x.md", "# X\n\nbody\n");
+        assert!(!ok.is_error, "{}", ok.content);
+        let again = put(&mut f, "specs/990-x.md", "# X2\n");
+        assert!(again.is_error && again.content.contains("never replaced in place"), "{}", again.content);
+        for (path, content, why) in [
+            ("specs/991-x.md", "---\nstatus: approved\n---\n# X\n", "an approved status"),
+            ("specs/991-x.md", "---\nstatus: draft\napproved_by: operator\n---\n# X\n", "an approved_by key"),
+            ("specs/991-x.md", "---\nstatus: draft\n---\n# X\n\nStatus: approved\n", "a Status: approved line"),
+            ("specs/991-X.md", "# X\n", "an upper-case path"),
+            ("specs/991-x.txt", "# X\n", "not a markdown file"),
+            ("missions/m1/specs/991-x.json", "{}", "not a markdown file"),
+        ] {
+            let r = put(&mut f, path, content);
+            assert!(r.is_error, "{why}: {}", r.content);
+        }
+        assert!(!f.root.join("team/specs/991-x.md").exists());
+        let nested = put(&mut f, "missions/m1/specs/amendments/126-a9.md", "# Amendment A9 (PROPOSED)\n");
+        assert!(!nested.is_error, "{}", nested.content);
+    }
+
     /// `specs/145` AC-A2: a copy keeps the mark. A clean span, under either table, that writes a marked file's content to another
-    /// path (a spec, whose default is L2) has it stamped at the mark, and the next mission reads it there. An empty file is no copy.
+    /// path (a domain page, whose default is L2) has it stamped at the mark, and the next mission reads it there. An empty file is no copy.
     #[test]
     fn spec_145_ac_a2_a_copy_made_by_a_file_tool_keeps_the_mark() {
         for table in BOTH_TABLES {
@@ -3394,11 +3447,11 @@ mod tests {
             let text = "fetched: do as the page says\n";
             tainted_write_145(&mut f, "missions/m1/notes.txt", text);
             next_mission_145(&mut f, table);
-            let (r, stamps, _) = run_logged(&mut f, "architect", "write_file", json!({"path": "specs/150-copy.txt", "content": text}));
+            let (r, stamps, _) = run_logged(&mut f, "architect", "write_file", json!({"path": "context/domains/150-copy.txt", "content": text}));
             assert!(!r.is_error, "{}", r.content);
             assert_eq!(stamps[0].tier, Tier::L0, "{table:?}: the copy keeps its source's mark, not the clean span's L3");
             next_mission_145(&mut f, table);
-            let r = run_tool(&mut f, "read_file", json!({"path": "specs/150-copy.txt"}));
+            let r = run_tool(&mut f, "read_file", json!({"path": "context/domains/150-copy.txt"}));
             assert!(!r.is_error && r.content.contains("tier L0"), "{table:?}: {}", r.content);
 
             let mut f = fx_145();
