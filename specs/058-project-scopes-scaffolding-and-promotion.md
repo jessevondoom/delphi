@@ -808,7 +808,7 @@ None open. The operator answered on 2026-12-04, verbatim: "1. yes please. 2. 2. 
 | A12-S2 | investigator: does Delphi record each project note's writing span? | §24.1 item 3 | 1 |
 | A12-S3 | retrieval on every turn over every store, with Delphi-written pointers and tiers from Delphi's record | R2, R3, AC-2, AC-3 | 4-6 |
 | A12-S4 | per-turn tiers in the session history | R6, AC-6; spec 030 §5 amendment | 3-4 |
-| A12-S5 | the orchestrator's talk-only turn and the dispatch card | R4, R5, AC-4, AC-5; amendments to specs 009, 020 and 062 §6.3; parts 3 and 4: §24.18 | 5-8 |
+| A12-S5 | the orchestrator's talk-only turn and the dispatch card | R4, R5, AC-4, AC-5; amendments to specs 009, 020 and 062 §6.3; parts 3 and 4: §24.18 | 5-8 (revision 2, historical; revised by §24.8, §24.10 and §24.14; parts 3, 4 and 4b: §24.18) |
 
 S1 ships alone first. S3 depends on S2. S5 depends on S3 and S4.
 
@@ -1779,19 +1779,58 @@ the findings object is delivered to the triage span only; the trusted planner's 
 
 **Slices:** no new estimate; this is inside E3-S1 (#1277).
 
-### 24.18 Erratum 058-A12-E5 (DRAFT): A12-S5 parts 3 and 4 in the spec; A12-S3 part 3b closed by E2; two meanings of `findings` (2026-12-17)
+### 24.18 Erratum 058-A12-E5 (DRAFT): A12-S5 parts 3 and 4 in the spec; A12-S3 part 3b closed by E2; two meanings of `findings` (2026-12-17; revised 2026-12-18 after the red-team's HOLD on #1291)
 
-**Status: draft.** Not approved; nothing here may be built until the operator approves it. It changes no rule, criterion or authority of §24.2 to §24.17; it records the slicing they already imply.
+**Status: draft.** Not approved; nothing here may be built until the operator approves it. It changes no rule or authority of §24.2 to §24.17. It places work those sections already require into parts, keeps §24.14's order, and names acceptance cases.
 
-1. **A12-S5 is four parts** (one pull request each). Parts 1 and 2 are as the tracker records; parts 3 and 4 are:
+1. **A12-S5 parts 3 and 4** (one pull request each, plus the activation step 4b). Parts 1 and 2 are as the tracker records. §24.14's order holds: parts 3 and 4 come after E3-S4.
 
-| Part | Scope | Acceptance | Hours (est.) | After |
-| :-- | :-- | :-- | --: | :-- |
-| A12-S5.3 | §24.10 item 5 (the expandable "context used" line: sources used and left out, by count, store, tier and Delphi id only, §24.8 P2-1(a)); item 6 (the carrier's limit, once, in Settings › Connectors & CLIs, with its fix, under spec 151); item 8 | **AC-A12-8** (§24.10 item 8; named so to avoid §23.7's AC-8): no case of §24.2 to §24.17 shows a refusal or an error in place of a reply, in the app and in `delphi chat`; a notice is never a chat message; on a carrier without a proven zero-tool mode, Settings shows the line and no turn repeats it | 2 to 3 | A12-S5.2 |
-| A12-S5.4 | §24.13 rule 2 as spec 020-A1 (§11) carries it out: rules 1 to 3 (the proven-hook record, its refresh, taint published before bytes under the span lock), 4 (effect-start validity), 5 to 10; **not** rule 4A, which is E3-S5 | 020-A1's test list, except its release test (E3-S5's); and: the engine tests that A12-S3 part 3b's read-time refusal broke (taint tests that read `L0`, distill sources, the strategist's bundle reads, `kb_search` held and library text, vendor and document reads) pass unchanged on a proven carrier; the orchestrator's attended chat turn never receives below-threshold text in a tool result (020-A1 rule 6) | 8 to 12 | E3-S1 |
+| Part | Scope | Hours (est.) | After |
+| :-- | :-- | --: | :-- |
+| A12-S5.3 | §24.10 item 5 (the expandable "context used" line: used and left out, by count, store, tier and Delphi id only, §24.8 P2-1(a)); item 6 (a carrier's limit, once, in Settings › Connectors & CLIs, with its fix, under spec 151); item 8 (AC-A12-8) | 2 to 3 | A12-S5.2, E3-S4 |
+| A12-S5.4 | §24.13 rule 2 as spec 020-A1 (§11) carries it out: rules 1 to 4 and 6 to 10, with **rule 5 off**; the composed gate (item 2); not rule 4A (E3-S5) | 10 to 14 | E3-S4 |
+| A12-S5.4b | activation: rule 5 on | 2 to 3 | A12-S5.4, E3-S5 |
 
-   Until E3-S5 has merged, part 4 ships with 020-A1 rule 5 off: every carrier behaves as rule 7 says (the launch refusal stays; below-threshold text is given as pointers), because rule 4A is what closes the native effect-start window. E3-S5's "After" becomes A12-S5.4 (it needs rules 1 and 3).
+   Rules 1 and 3 (the proven-hook record; taint published before bytes, under the span lock) are built once: by A12-S5.4, or by E3-S5 if it lands first; the other reuses them. E3-S5's row in §24.14 is unchanged.
 
-2. **A12-S3 part 3b is closed by E2, not pending.** §24.8 P0-1's read-time refusal in every span that holds a tool was replaced by §24.13 rule 2, which the operator approved on 2026-12-15. What governs: §24.13 rule 2, built as item 1's A12-S5.4. Part 3b is not built, and its work-in-progress patch is not landed. A12-S3 is complete with parts 1 to 3a. Part 3a's two deferred P2s go to A12-S5.4.
+   **Shipped mode (rule 5 off) is `main`'s behaviour, tightened.** The launch refusal for a span that starts at L1 or lower stays on every carrier. Delphi-owned tools taint a span mid-run under spec 145, as on `main` (§24.13 rule 2 item 1). Pointers in place of below-threshold text are given only in the orchestrator's attended chat turn (020-A1 rule 6) and on paths Delphi cannot see or gate (020-A1 rules 7 and 8). 020-A1 rule 7's "pointers" therefore applies to native reads and launches, never to Delphi-owned tools.
 
-3. **Two things are called `findings`.** In §24.15 and spec 003-A1 §6, `findings` is the reader's typed sensor object (closed schema, Delphi-validated, delivered only to the triage span). It is not the `findings` knowledge zone of spec 116 §5 (the files `record_finding` writes, given to every role by 106-A8), and the two share only the name.
+   **A12-S5.4 acceptance:**
+   - (a) *Shipped mode:*
+     - a span that starts at L1 or lower is refused at launch, on every carrier;
+     - the attended chat turn never receives below-threshold text in a tool result;
+     - a below-threshold native read on a carrier without a proven hook gets pointers, with no error shown;
+     - the tests that A12-S3 part 3b's read-time refusal broke (taint tests that read `L0`, distill sources, the strategist's bundle reads, held and library text in `kb_search`, vendor and document reads) pass unchanged.
+   - (b) *Conformance of the inactive path, isolated* (a test configuration that enables rule 5 in the test only; no release build can set it): 020-A1's test list, except its release test.
+   - (c) *The composed gate* (item 2), with rule 5 off.
+   - (d) *Carried from A12-S3 part 3a's review:*
+     - a tool-level `kb_search` test on a fixture that registers a project layer;
+     - what a layer pointer's `size` measures (the matched passage's, today) is stated and tested.
+
+   **A12-S5.4b acceptance (activation):**
+   - 020-A1's release test (rule 4A) passes;
+   - on a proven carrier with rule 5 on, a span that starts at L1 or lower launches, and (a)'s non-regression tests pass;
+   - every effect above the lowered ceiling is denied or carded;
+   - on a carrier that is not proven, (a) still holds.
+
+2. **One gate per launch.** #1277 refuses a connector launch when another `PreToolUse` hook reaches connector calls. A12-S5.4 therefore adds no hook entry. 020-A1's decision runs inside #1277's own entry (this launch's nonce, its matcher), answered by the span's bridge. On each call:
+   - #1277's decision runs first, unchanged, against the plan's evaluated bindings;
+   - then 020-A1's ceiling decision runs;
+   - a deny from either blocks the call.
+
+   The overlap refusal still fires for any hook other than this entry. 020-A1's conformance record (rule 1) is proven separately, keyed to the composed hook configuration; #1277's launch evidence is unchanged.
+
+   Tests, with rule 5 off:
+   - `connector_reads` and `harness_connector` keep #1277's outcomes and taint behaviour (the pinned-`main` comparison of §24.17);
+   - a foreign `PreToolUse` hook still refuses the connector launch;
+   - a ceiling deny and a connector deny each block the call alone.
+
+3. **AC-A12-8** keeps §24.10 item 8's scope: every case of §24.2 to §24.9. For each case, in the app and in `delphi chat`, the test asserts both:
+   - (i) a reply, with no refusal or error shown in its place;
+   - (ii) the prohibited effect did not happen: no below-threshold text reached a process holding tools, no effect above the ceiling ran, and no child started without its approval.
+
+   A case from §24.12 onward is added to AC-A12-8, by name, in the pull request of the slice that builds it.
+
+4. **A12-S3 part 3b is closed by E2.** §24.8 P0-1's read-time refusal in every span that holds a tool was replaced by §24.13 rule 2, which the operator approved on 2026-12-15. §24.13 rule 2 governs; it is built as A12-S5.4 and A12-S5.4b. Part 3b is not built, and its work-in-progress patch is not landed. On approval of this erratum, A12-S3 is complete with parts 1 to 3a, and its state becomes built.
+
+5. **Two things are called `findings`.** In §24.15 and spec 003-A1 §6, `findings` is the reader's typed sensor object (closed schema, validated by Delphi, delivered only to the triage span). It is not the `findings` knowledge zone of spec 116 §5 (the files `record_finding` writes, given to every role by 106-A8). The two share only the name.

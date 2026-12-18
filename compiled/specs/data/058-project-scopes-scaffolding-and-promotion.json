@@ -420,13 +420,13 @@
       "level": 3,
       "line": 1782,
       "number": "24.18",
-      "title": "Erratum 058-A12-E5 (DRAFT): A12-S5 parts 3 and 4 in the spec; A12-S3 part 3b closed by E2; two meanings of `findings` (2026-12-17)"
+      "title": "Erratum 058-A12-E5 (DRAFT): A12-S5 parts 3 and 4 in the spec; A12-S3 part 3b closed by E2; two meanings of `findings` (2026-12-17; revised 2026-12-18 after the red-team's HOLD on #1291)"
     }
   ],
   "schema_version": 1,
   "source": {
     "path": "specs/058-project-scopes-scaffolding-and-promotion.md",
-    "sha256": "bfc7ec58e42095f8618a16f75b5f279867165a6f33ea3455a1bcb56bad5123d1"
+    "sha256": "cbef4b3c0a8764c2bad4fdac4642db4ffddeeb251e4a81ef801b8e4175496209"
   },
   "source_status_at_hash": {
     "line": {
@@ -439,7 +439,7 @@
       },
       "text": "status: approved   # approved and ratified by the operator on 2026-10-30; this spec is the explicit authorization to amend the project-clean rule in 006"
     },
-    "sha256": "bfc7ec58e42095f8618a16f75b5f279867165a6f33ea3455a1bcb56bad5123d1",
+    "sha256": "cbef4b3c0a8764c2bad4fdac4642db4ffddeeb251e4a81ef801b8e4175496209",
     "word": "approved"
   },
   "spec": {
