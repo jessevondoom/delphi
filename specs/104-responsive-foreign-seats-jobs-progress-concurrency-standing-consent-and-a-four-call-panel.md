@@ -4,7 +4,7 @@ title: "104: Responsive foreign seats: `ask_family` as a job, progress while a h
 author: architect
 timestamp: 2026-11-13T00:00:00Z
 status: approved   # by the operator, 2026-11-13, in a host session ("approve all your plans and suggestions and go"). The approval was given to the plan this spec carries out (workstream 6b, with the decisions of §9 as recommended) BEFORE this text was written; the operator has not read the text. Anything here that goes beyond that plan is listed in §10 and waits for the operator.
-approved_by: operator (2026-11-13, in advance, on the plan)
+approved_by: operator (2026-11-13, in advance, on the plan; 104-A1 approved 2026-12-18, PR #1304, "Fix both, approve, residual stated (Recommended)")
 governed_by: "GOVERNANCE.md"
 review_rubric: "REVIEW.md"
 source_type: internal_generated
@@ -15,7 +15,7 @@ tags: [spec, hosts, mcp, council, panel, seats, families, progress, concurrency]
 
 # Spec 104: Responsive foreign seats
 
-> **Amendment 104-A1 (draft, 2026-12-18, §14):** a second standing cap in Copilot's own unit, premium requests per 24 hours (operator's value: 16), beside the token cap.
+> **Amendment 104-A1 (approved 2026-12-18 by the operator, §14):** a second standing cap in Copilot's own unit, premium requests per 24 hours (operator's value: 16), beside the token cap.
 
 > **Status: approved in advance, 2026-11-13** (see the frontmatter: the plan was approved, the text was not read).
 > **Extends:** [`specs/098`](098-where-agents-run-host-first-locus-and-the-inside-exceptions.md) §6.2 (`ask_family`) and §19 (status and cancel), [`specs/091`](091-seats-families-and-outside-launch.md) (seats and the `[seats]` budget), [`specs/086`](086-outside-council-panel-and-host-subagents.md) and [`specs/089`](089-panel-hardening-from-e2.md) (the Panel), [`specs/062`](062-delphi-as-host-agent-mcp-server.md) §3 (the MCP server).
@@ -181,9 +181,9 @@ A gate that *requires* a counted review before a spec is approved or a pull requ
 | G4 | the two console additions | 4-6 |
 | G5 | the card line and the lint check | 4-6 |
 
-## 14. Amendment 104-A1 (draft, 2026-12-18): a standing cap in premium requests for Copilot seats
+## 14. Amendment 104-A1 (approved 2026-12-18): a standing cap in premium requests for Copilot seats
 
-**Status: draft.** Not in force until the operator approves it; it needs a cross-family red-team read first.
+**Status: approved.** `approved_by: operator (2026-12-18, PR #1304, revision 7 on 85180cc0a380)  # on the operator's words, choosing "Fix both, approve, residual stated (Recommended)"`, recorded by the orchestrator session that holds the operator's turn. The operator was asked, after red-team read t_0039 found two P0s in revision 6, whether to add both fixes and approve with the residual stated; this revision is that text. Cross-family red-team reads (OpenAI family, via Copilot): t_0013, t_0026, t_0030, t_0034, t_0037, t_0039, and the Copilot session's reads posted on PR #1304. Its P1s, including whether the 600-second seat clock bounds charging after a daemon crash, go to the build.
 
 Revision 2 (2026-12-18) answers red-team read t_0013: a reservation per launch on the real route, settlement and restart rules, no effect at 0, no new ask, and the cap's limit stated.
 
@@ -194,6 +194,8 @@ Revision 4 (2026-12-18) answers red-team read t_0030: every launch reserves at l
 Revision 5 (2026-12-18) answers red-team read t_0034: a launch that ends without a usable meter pauses standing-consent Copilot launches until a meter reads or 24 hours pass, so a mispriced model cannot keep being admitted; a final below the highest valid checkpoint (not only the last) is unusable.
 
 Revision 6 (2026-12-18) answers red-team read t_0037: only one standing-consent Copilot launch may be unresolved at a time, so parallel launches cannot each overspend before the pause; at startup every reserved entry counts as unresolved, so a restart keeps the pause; the highest valid checkpoint is kept in every case; AC 18 matches the pause.
+
+Revision 7 (2026-12-18) answers red-team read t_0039: the unresolved state is a durable record apart from the counted amount, so a no-meter pause survives a restart; a final above the reservation pauses standing-consent Copilot launches for 24 hours; and the residual, an overshoot of at most one launch, is stated and was accepted by the operator.
 
 **Authority.** The operator, 2026-12-18, verbatim: "we should be sure to give copilot a limit it understands — check if it can translate tokens to calls".
 
@@ -237,6 +239,9 @@ Revision 6 (2026-12-18) answers red-team read t_0037: only one standing-consent 
    - **No meter pauses the cap.** A launch that ends with no usable final reading cannot be bounded: its model may be billed above its listed multiplier. After it, the daemon refuses every standing-consent Copilot launch with the reason `premium charge unbounded` until either a usable final reading arrives for that launch or 24 hours pass from its `charge_by`, whichever is first. Seats on `operator_confirmed` are unaffected, and nothing asks. Stated limit: a model billed above its listed multiplier whose CLI does emit a final reading is settled by that reading; one launch without a meter can still spend above its reservation once.
    - **One unresolved launch at a time.** A standing-consent Copilot launch is unresolved from its reservation until a usable final reading for it is durably recorded, or until its `charge_by` plus 24 hours. While one is unresolved, a second standing-consent Copilot launch is refused before anything is written to its stdin, with the reason `premium launch unresolved`. Seats on `operator_confirmed` are unaffected, and nothing asks. This bounds an unmetered, mispriced charge to one launch at a time. The cost: standing-consent Copilot seats run one after another, not in parallel.
    - **A restart keeps the pause.** At startup, every entry still marked reserved might have reached stdin, so it is unresolved and pauses standing-consent Copilot launches as `premium charge unbounded` until a usable final reading for it is recorded or its `charge_by` plus 24 hours pass. A settlement that could not be written before a crash leaves its entry reserved, so the same rule covers it.
+   - **The unresolved state is its own record.** Each entry carries `unresolved: true | false`, written durably apart from its counted amount. A launch that ends with no usable final reading is settled to its counted amount (item 6) and keeps `unresolved: true`, so the pause survives a restart. A late usable final for the same launch sets it to `false`, also on a settled entry, and may only raise its amount. The pause lifts when no entry is unresolved, or when the entry ages out at `charge_by` plus 24 hours.
+   - **An overrun pauses too.** When a usable final reading is above the launch's reservation, the daemon refuses every standing-consent Copilot launch as `premium overrun` for 24 hours from that reading. The pause is durable and survives a restart. Seats on `operator_confirmed` are unaffected, and nothing asks.
+   - **Accepted residual (operator, 2026-12-18).** The cap is not a hard ceiling. Copilot reports a launch's real price only after the launch, so one mispriced launch can spend above its reservation, and the cap can be overshot by at most that one launch. After it, standing-consent Copilot launches pause, as above. The operator accepted this and approved the amendment, with the words "Fix both, approve, residual stated (Recommended)".
    - With no final value (the CLI died, was killed, reported only checkpoints, or the field was absent), the entry becomes the higher of the reservation and the highest valid checkpoint.
    - A reading of 0 premium requests with nano-AIU above 0, on a model whose multiplier is above 0, is treated as no reading and noted in the error log: absent is not zero.
    - A launch that ended before anything was written to the CLI's stdin (refused, or failed to start) releases its reservation to 0.
@@ -279,9 +284,10 @@ Revision 6 (2026-12-18) answers red-team read t_0037: only one standing-consent 
 | 18 | Stale zero: a model listed at 0 in both the catalog and the seed table, whose CLI reports no final meter (or only nano-AIU), reserves and keeps 1 premium request per launch. The first such launch pauses standing-consent Copilot launches (item 6), so the second is refused as `premium charge unbounded`. A usable final reading of 0 settles one to 0. | `a_stale_zero_multiplier_with_no_meter_still_reserves_one` |
 | 20 | A model listed at 1x whose launch ends with no final meter: the next standing-consent Copilot launch is refused as `premium charge unbounded` until a usable final reading arrives or 24 hours pass after `charge_by`; an `operator_confirmed` seat still runs. Checkpoints 8, then 1, then a final 1 settle to 8. | `no_meter_pauses_standing_copilot_launches`, `a_final_below_the_highest_checkpoint_is_unusable` |
 | 21 | With one standing-consent Copilot launch reserved and unresolved, a second is refused as `premium launch unresolved` before its stdin is written; an `operator_confirmed` seat runs. After a crash with a reserved entry, the restarted daemon refuses standing-consent Copilot launches as `premium charge unbounded` until a usable final is recorded or `charge_by` plus 24 hours pass; the same after a failed settlement write and a crash. Checkpoints 8 then 1 then end of stream keep 8. | `one_unresolved_standing_copilot_launch_at_a_time`, `a_restart_keeps_the_unbounded_pause`, `the_highest_checkpoint_is_kept_without_a_final` |
+| 22 | A launch ends with no final and is written as settled with `unresolved: true`; after a restart the next standing-consent Copilot launch is refused as `premium charge unbounded`; a late usable final clears it. A launch reserving 1 with a usable final of 15 makes the next standing-consent Copilot launch refused as `premium overrun` for 24 hours, also after a restart. | `the_unresolved_state_survives_a_restart`, `an_overrun_pauses_standing_copilot_launches` |
 | 19 | With a cap of 16, an entry of 1 expiring first and one of 15 later, a refused 2-unit launch's note gives the later expiry, and `premium_headroom_returns_at` gives the earlier one. | `headroom_time_is_when_this_launch_fits` |
 
-**Hours:** 13-15, as one slice (the typed meter, the strict and durable ledger, and the round tests add 2; the floor, `charge_by`, the unwritable-settlement refusal and the headroom time add 1).
+**Hours:** 14-16, as one slice (the typed meter, the strict and durable ledger, and the round tests add 2; the floor, `charge_by`, the unwritable-settlement refusal and the headroom time add 1).
 
 **Not verified.**
 - That one tool-less prompt is charged exactly its multiplier. Retries inside the CLI may charge more; item 6 records it after the fact.

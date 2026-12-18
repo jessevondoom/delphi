@@ -102,13 +102,13 @@
       "level": 2,
       "line": 184,
       "number": "14",
-      "title": "Amendment 104-A1 (draft, 2026-12-18): a standing cap in premium requests for Copilot seats"
+      "title": "Amendment 104-A1 (approved 2026-12-18): a standing cap in premium requests for Copilot seats"
     }
   ],
   "schema_version": 1,
   "source": {
     "path": "specs/104-responsive-foreign-seats-jobs-progress-concurrency-standing-consent-and-a-four-call-panel.md",
-    "sha256": "d87ab58cd49a2c7ff68c41247f38b1836fc708141d9685a53af9c0730a99d00f"
+    "sha256": "9ab81288c06ff6ef4f83dcd5c3e2267e27ec2b53e325d77d1f1f15bf459824d9"
   },
   "source_status_at_hash": {
     "line": {
@@ -121,7 +121,7 @@
       },
       "text": "status: approved   # by the operator, 2026-11-13, in a host session (\"approve all your plans and suggestions and go\"). The approval was given to the plan this spec carries out (workstream 6b, with the decisions of §9 as recommended) BEFORE this text was written; the operator has not read the text. Anything here that goes beyond that plan is listed in §10 and waits for the operator."
     },
-    "sha256": "d87ab58cd49a2c7ff68c41247f38b1836fc708141d9685a53af9c0730a99d00f",
+    "sha256": "9ab81288c06ff6ef4f83dcd5c3e2267e27ec2b53e325d77d1f1f15bf459824d9",
     "word": "approved"
   },
   "spec": {
@@ -136,10 +136,10 @@
   "summary": {
     "kind": "quote",
     "span": {
-      "end": 2160,
+      "end": 2268,
       "end_line": 28,
       "line": 28,
-      "start": 1983
+      "start": 2091
     },
     "text": "A host that asks Delphi for another model family should get the answer, see that something is happening while it waits, and not need seventeen tool calls to hold a Panel. Today:"
   }
