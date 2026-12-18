@@ -406,7 +406,7 @@
     },
     {
       "level": 2,
-      "line": 1070,
+      "line": 1072,
       "number": "7",
       "title": "Verification Plan"
     }
@@ -414,7 +414,7 @@
   "schema_version": 1,
   "source": {
     "path": "specs/001-governance-and-manifests.md",
-    "sha256": "090c76ee7d82616443204af5064d81edb378ed27145b0f2c4039211305ace152"
+    "sha256": "3041131df2fce3f17253cd9ee88b2491fdc0886fc571bca4794a8db618eb6308"
   },
   "source_status_at_hash": {
     "line": {
@@ -427,7 +427,7 @@
       },
       "text": "status: approved   # by the operator, 2026-10-23, after Council 002"
     },
-    "sha256": "090c76ee7d82616443204af5064d81edb378ed27145b0f2c4039211305ace152",
+    "sha256": "3041131df2fce3f17253cd9ee88b2491fdc0886fc571bca4794a8db618eb6308",
     "word": "approved"
   },
   "spec": {
