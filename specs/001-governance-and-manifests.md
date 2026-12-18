@@ -647,7 +647,7 @@ Total: about 14-20 hours.
 **Why spec 001 owns it.** §6E owns the messenger envelope, its routes and the relay line. This section adds one route user (session-to-session messages) and the surfaces that carry them. The envelope is deterministic code. It is not the `messenger` role: that role's model is never invoked here and never sends a message (§6E.2 item 4). This section cites, and does not change:
 - `specs/105` (session hooks; §8 and A1: a hook prints no text another session wrote; §4 item 4: a prompt is never stored);
 - `specs/135` §4 (claims) and §16.4 with OD-13 (a main session's `Stop` is not checked);
-- `specs/135`, amendment 135-A7 (draft, PR #1295; written "135-A7 (draft)" below) §21.2, §21.3, §21.7 and §21.9 (claim keys, holders and handles);
+- `specs/135`, the draft amendment of PR #1295 (written "the #1295 draft" below; its amendment number is set when it is approved) §21.2, §21.3, §21.7 and §21.9 (claim keys, holders and handles);
 - `specs/147` §2.5 (agy hooks);
 - `specs/062` §3.3, its amendment 062-A2 §3.3.1 and slice S13a (project resolution for `delphi mcp`);
 - `specs/094` (merges and `--operator-said`);
@@ -694,7 +694,7 @@ Total: about 14-20 hours.
      - a slice claim `<spec> <slice>` read from `claims.json` (spec `[0-9]{3}`, slice `[A-Za-z0-9.-]{1,16}`); or
      - a free task key, once 135 allows them (6H.10 item 2).
 
-     **Free task keys** are written under 135-A7 (draft) §21.2 item 1:
+     **Free task keys** are written under the #1295 draft §21.2 item 1:
      - the kind is one of `fix | review | deps | task`;
      - the slug matches `^[a-z0-9][a-z0-9._-]{0,39}$`, holds no `..`, and does not end in `.` or `.lock`;
      - the whole key is at most 47 characters, folded to lower case;
@@ -702,7 +702,7 @@ Total: about 14-20 hours.
 
      At render, this section runs its own check, the same rule again. A key that fails it is left out of the line, never printed.
 
-     The claim holder (`--by`, 135 §4.1; 135-A7 (draft) §21.3 item 3) is free text and is **never** printed in a presence line or a pointer. The row's own `session` already says which session it is.
+     The claim holder (`--by`, 135 §4.1; the #1295 draft §21.3 item 3) is free text and is **never** printed in a presence line or a pointer. The row's own `session` already says which session it is.
    - **Supersession only on an explicit signal.** A `session-start` with a new session id on the same `host_pid` and `host_started` supersedes an older row only in two cases:
      - the new start says it replaces one (`source: clear`, which `host_hooks::Input` already parses, or the equivalent the probe finds for each host);
      - the older row has `ended_ms`.
@@ -823,7 +823,7 @@ All three tools (`send_message`, `inbox`, `sessions`) answer only a caller bound
    - The MCP server finds its host the same way: the nearest ancestor that is not a shell, with its id and start time. It binds to the one *bindable* row (6H.2 item 1) with both values equal. It checks again on every tool call, so supersession or `ended_ms` takes effect at once.
    - No bindable row, or more than one, refuses `send_message`, `inbox` and `sessions` alike. Two concurrent conversations in one host process therefore get no messaging until one ends, or until the probe finds a host signal that tells them apart (OD-2). A reused process id with a different start time matches nothing.
    - Nothing in the arguments or the body can name a sender or a reader.
-   - **A claim is never evidence of a sender.** Under 135-A7 (draft) §21.3 item 2 a session handle for a claim is self-named, so any process that knows it, a subagent included, can renew or release that claim. That is by design, since a claim carries no authority (135-A7 (draft) §21.7, §21.9). Binding uses the process tree and the host's session id only. No claim, claim holder or claim handle is ever read to decide who sent or may read a message.
+   - **A claim is never evidence of a sender.** Under the #1295 draft §21.3 item 2 a session handle for a claim is self-named, so any process that knows it, a subagent included, can renew or release that claim. That is by design, since a claim carries no authority (the #1295 draft §21.7, §21.9). Binding uses the process tree and the host's session id only. No claim, claim holder or claim handle is ever read to decide who sent or may read a message.
 3. **The sender's role** is the role the session last adopted through `get_agent`, recorded by the MCP server in the presence row. With none adopted it is shown as `role unknown`, never a default role. It decides display only.
 4. **Loops.**
    - **Per session:** at most 20 envelopes in any rolling hour (OD-3a). A `project` send counts one per receiver.
@@ -901,7 +901,7 @@ All three tools (`send_message`, `inbox`, `sessions`) answer only a caller bound
    - each host's exported MCP config passes the project folder: `--cwd`, or for agy, whose `mcp_config.json` has no `cwd` key, `DELPHI_PROJECT_DIR` in `env`.
 
    Slice H1 waits for S13a and for that 062 amendment's export-config and `--check` items.
-2. **Claims for free task keys** (`forge claim fix:<key>`, `review:<pr>`) belong to `specs/135` §4, through amendment 135-A7 (draft), a separate pull request (one spec per pull request). Presence shows a claim's key through the checks of 6H.2 item 1, and never its holder.
+2. **Claims for free task keys** (`forge claim fix:<key>`, `review:<pr>`) belong to `specs/135` §4, through the #1295 draft amendment, a separate pull request (one spec per pull request). Presence shows a claim's key through the checks of 6H.2 item 1, and never its holder.
 3. **A2A** (the Agent2Agent protocol) was considered and rejected for the local tier: a host session is not an addressable server, and A2A would open a network endpoint to join two terminals on one machine. It may fit Xenia's federated tier (`specs/011`) later.
 4. **Quote checks in merge and ratification** (`specs/094`, and 105 for recording what they would check against): a separate amendment, not a condition of this one (OD-18).
 
