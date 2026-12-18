@@ -126,7 +126,7 @@
   "schema_version": 1,
   "source": {
     "path": "specs/009-model-access-and-auth.md",
-    "sha256": "6a5c017d6de230375fd39e13fdf14158faca3e72bf3f31058847744d2d97cc4b"
+    "sha256": "370589b23b959f331c2ea7276a7647f035fe38d4c283685c3609ea74663f8d43"
   },
   "source_status_at_hash": {
     "line": {
@@ -139,7 +139,7 @@
       },
       "text": "status: approved   # by the operator, 2026-10-23, after Council 003"
     },
-    "sha256": "6a5c017d6de230375fd39e13fdf14158faca3e72bf3f31058847744d2d97cc4b",
+    "sha256": "370589b23b959f331c2ea7276a7647f035fe38d4c283685c3609ea74663f8d43",
     "word": "approved"
   },
   "spec": {
@@ -154,10 +154,10 @@
   "summary": {
     "kind": "quote",
     "span": {
-      "end": 852,
+      "end": 862,
       "end_line": 20,
       "line": 20,
-      "start": 655
+      "start": 665
     },
     "text": "How Delphi reaches a model and proves it is allowed to. Decision **D-19**: every setup below is required in v1, and direct API keys are treated as the *least* common configuration, not the default."
   }

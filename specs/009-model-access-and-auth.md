@@ -14,7 +14,7 @@ tags: [spec, auth, providers]
 
 # Spec 009: Model Access Paths, Endpoints & Authentication
 
-> **Amendment 009-A4 (draft, 2026-12-18, §10):** an unratified edit to a pinned key is named in the brief and raises one ratify card, instead of a console-only notice.
+> **Amendment 009-A4 (draft, 2026-12-18, §10):** an unratified edit to a pinned key is named in the host brief and the error log, with `/ratify` to review it; no card is raised.
 
 ## 1. Scope & Objectives
 How Delphi reaches a model and proves it is allowed to. Decision **D-19**: every setup below is required in v1, and direct API keys are treated as the *least* common configuration, not the default.
@@ -296,30 +296,43 @@ The sandbox is optional, and by default the harness is the operator's own `claud
 
 **Status: draft.** Not in force until the operator approves it; it needs a cross-family red-team read first.
 
+Revision 2 (2026-12-18) answers red-team read t_0014: the ratify card is dropped (nothing is blocked, so nothing is asked), the line shows fixed labels only, and the parity claims are limited to effects that go through Delphi.
+
 **Authority.** The operator, 2026-12-18, verbatim: "in general, if delphi security is more rigid than the CLI tooling we're running in it risks losing the operator entirely and defeating the point of the system since the tools they work in can simply work around us. there's no point in lowering our capabilities if the security is theater only" / "and only ask if the tool would have been blocked i do not want additional operator hassle" / "apply all the findings so far".
 
 **The parity test, applied.** The security sweep of 2026-12-18 asked whether ratifying `[grades]`, `[seats] spread`, `[routing] max_cost_class` and `[search]` (`crates/delphi-core/src/lock.rs:33-55`) is theater. It is not, so all four stay pinned:
-- `[grades]` and `[routing] max_cost_class` decide how Delphi spends tokens on model classes;
-- `[seats] spread` decides how many model families sit on a Council, which shapes rulings that are later trusted;
-- `[search]` names who receives the daemon's queries, sent with the operator's keys, whose results become knowledge-base records. A host's own WebSearch does not have that reach.
+- `[grades]` and `[routing] max_cost_class` decide which model class serves a role on seats Delphi runs. They govern the spend Delphi makes on its own dispatch, not the account: a host can still pick a model and spend from the same account without Delphi.
+- `[seats] spread` decides how many model families sit on a Delphi Council, whose record later counts as review (`specs/153`). A host can convene its own panel, but that is not a Delphi Council record.
+- `[search]` names who receives the daemon's queries, sent with the daemon's credentials, whose results become knowledge-base records through the daemon's write path. A host's own WebSearch reaches neither.
 
 **What is wrong today.** The sweep said an unratified edit is ignored silently. It is not silent: `effective_config` pushes "config.toml has unratified endpoint/access changes; the last ratified settings stay in force (/ratify to review)" (`crates/delphi-engine/src/boot.rs:531`). But that notice reaches only `Booted.notices`, which a console shows when it attaches. It does not name the changed key, and an operator working host-first may never see it.
 
 **Change.**
-1. The notice names each changed table or pinned key, for example `[grades]` or `[seats] spread`.
-2. The same line goes into the host session brief and, once per distinct diff hash, into the error log at `warn`.
-3. If no ratify card is open for that diff hash, the daemon raises **one** `ratify` card, answered by `/ratify` or in the app with the `ratify` grant (`GOVERNANCE.md` §5.7). This replaces an ignore the operator could not see; it is not a new ask where nothing was blocked.
-4. An unanswered card keeps today's behaviour: the ratified copy stays in force.
+1. **The notice names what changed, in fixed labels only.**
+   - A label is `[<table>]` for a table of `lock::ACCESS_KEYS`, or `[<table>] <key>` for a pair of `lock::PINNED_KEYS`, in that list's order.
+   - A change inside a sub-table shows as its top-level label (`[auth.corp-okta]` shows as `[auth]`).
+   - No value, sub-table name, endpoint id or diff text is shown, and a table outside those lists is not named, since it is not pinned.
+   - One line, at most 200 characters. Past the limit it ends with "and N more".
+   - With no ratified copy at all, today's fixed sentence stays.
+2. **Where it goes.**
+   - **The host session brief.** The session-start hook computes the line itself from `config.toml`, `local/ratified.lock` and the ratified copy, with `lock::access_blocks` and the same pin comparison `effective_config` uses. Hooks never ask the daemon (`host_hooks.rs`).
+   - **The daemon's notices** (`Booted.notices`), which the console and the app show.
+   - **The error log, at `warn`,** once per distinct diff hash per daemon run.
+   - The line ends: "the ratified values stay in force; review with /ratify."
+3. **No card is raised.** Nothing is blocked: the ratified values stay in force (`effective_config`), so there is nothing to ask. `/ratify`, its channels and `GOVERNANCE.md` §5.7 are unchanged.
+4. Until the operator ratifies, the ratified copy stays in force, as today.
 
 **Acceptance criteria**
 
 | AC | Criterion | Test |
 | :-- | :-- | :-- |
-| 009-A4-1 | An unratified edit to `[grades]` produces a notice naming `[grades]`. | `unratified_grades_edit_names_the_key` |
-| 009-A4-2 | One ratify card per distinct diff hash, never more. | `one_ratify_card_per_diff_hash` |
-| 009-A4-3 | The host session brief carries the unratified-config line. | `brief_carries_the_unratified_config_line` |
-| 009-A4-4 | With the card unanswered, the ratified copy stays in force. | `unanswered_card_keeps_the_ratified_copy` |
+| 009-A4-1 | An unratified edit to `[grades]` gives a notice naming `[grades]`. | `unratified_grades_edit_names_the_key` |
+| 009-A4-2 | A mixed edit of `[grades]`, `[seats] spread`, `[search]` and `[auth.corp-okta]` names exactly `[grades]`, `[search]`, `[auth]` and `[seats] spread`, in the fixed order. | `a_mixed_edit_names_each_label_and_no_subtable` |
+| 009-A4-3 | Hostile names and values (a sub-table name or a value carrying an instruction or a newline, an unpinned table) put none of their text in the brief, the notices or the log. | `hostile_names_and_values_never_reach_the_brief_or_log` |
+| 009-A4-4 | The host session brief carries the line, one line of at most 200 characters, computed without the daemon. | `brief_carries_the_unratified_config_line` |
+| 009-A4-5 | With a non-default ratified `[grades]` and a different live one, `effective_config` returns the ratified value, before and after a daemon restart. | `consumers_keep_the_ratified_value_while_an_edit_is_unratified` |
+| 009-A4-6 | An unratified edit raises no card, whether or not a seat ran, and logs once per diff hash per daemon run. | `an_unratified_edit_raises_no_card_and_logs_once` |
 
 **Hours:** 2-3.
 
-**Not verified.** Whether a ratify card kind for config already exists; how the app shows it.
+**Not verified.** That the session-start hook can read `local/ratified.lock` and the ratified copy (permissions); how the app shows the notice.
