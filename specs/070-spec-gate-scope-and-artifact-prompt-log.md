@@ -15,6 +15,8 @@ tags: [spec, governance, no-spec-no-build, artifacts, prompt-log, audit]
 
 # Spec 070: Scope of No Spec, No Build, and the Artifact Prompt Log
 
+> **Amendment 070-A3 (draft, 2026-12-18, §10):** No Spec, No Build stays for Delphi's repository and Delphi-dispatched builds, and becomes opt-in for outside projects in a host session; proposes the GOVERNANCE §1.3 text.
+
 > **Status: approved (operator, 2026-11-03).** Operator direction (2026-11-02): *No Spec, No Build* is kept in full for software and is credited for the quality of Delphi; it is not meant to gate documents, decks, images or media. Those get a prompt log instead. Everything else the system writes within its permissions stays allowed.
 > **Amendment 070-A1, §9 (approved 2026-12-14, PR #1220):** host artifact capture: artifacts that host sessions write are recorded and copied locally without asking, with their privacy label (private when unknown). §9 governs where it differs from sections 1 to 8.
 
@@ -421,3 +423,36 @@ The daemon makes no preview. Under §9.4 item 5's grant rule, the app draws:
 | | **Part B total** | | **21-30 + 1-2** | |
 
 No HB slice adds an app method or changes `app_grants.toml`. HB1 and HB5 change the generated hooks file of 105 §6, which is not a gate path. HB5 ships for a host only if its probe passed.
+
+## 10. Amendment 070-A3 (draft, 2026-12-18): No Spec, No Build is opt-in for outside projects in a host session
+
+**Status: draft.** Not in force until the operator approves it; it needs a cross-family red-team read first. It proposes a change to `GOVERNANCE.md` §1.3, a gate path: the operator ratifies that text and merges it at a terminal (as §7a did).
+
+**Authority.** The operator, 2026-12-18, verbatim: "in general, if delphi security is more rigid than the CLI tooling we're running in it risks losing the operator entirely and defeating the point of the system since the tools they work in can simply work around us. there's no point in lowering our capabilities if the security is theater only" / "and only ask if the tool would have been blocked i do not want additional operator hassle" / "apply all the findings so far".
+
+**The parity test, applied.** No Spec, No Build has three settings, and they differ:
+- **Delphi's own repository: real.** It is enforced by the repo's lint, the `Implements-Spec` trailer and the merge flow, and it is a process guarantee the operator relies on. Unchanged.
+- **Builds Delphi dispatches or runs on its own seats and tokens: real.** Unchanged.
+- **A host session on an outside project: theater with a cost.** There it is advice text and nothing enforces it: the brief's `RULE_LINE` (`crates/delphi-engine/src/host_hooks.rs:39`) and the `rule` string in `specs_status` (`crates/delphi-engine/src/mcp_project.rs:390`). Its only effect is that a Delphi-equipped agent refuses or detours where the plain CLI would not. §2 of this spec already says advice that leads to code "is gated at the build, not in chat".
+
+**Change.**
+1. **Spec-gated projects.** A project outside Delphi's repository is spec-gated when the workspace lists it under `[workspace] spec_gated = ["<project name>"]`, or when `specs/external/<project>/` exists (`specs/058`).
+2. **The advice follows the gate.** The brief's `RULE_LINE` and the `specs_status` `rule` string appear only for Delphi's repository and for a spec-gated project. For any other project, `specs_status` gives `rule: "this project is not spec-gated; specs are optional"`, and `buildable` stays as information.
+3. **Proposed `GOVERNANCE.md` §1.3, first sentence** (for the operator's ratification), replacing "Builder may not implement non-trivial software (building Delphi, writing code, tests or scripts, or guiding a coding project outside Delphi) without an `approved` spec authored by Architect, reviewed by Strategist and Red-Team, and linked to the task (`Implements-Spec: specs/NNN-*.md`).":
+   > Builder may not implement non-trivial software without an `approved` spec authored by Architect, reviewed by Strategist and Red-Team, and linked to the task (`Implements-Spec: specs/NNN-*.md`), in three places: Delphi's own repository; any build Delphi dispatches or runs on its own seats and tokens; and an outside project the operator has made spec-gated (`specs/070` §10). In a host session on any other project the host's own rules apply: Delphi may offer a spec, and never refuses or delays work for want of one.
+
+   The rest of §1.3 is unchanged.
+4. **`AGENTS.md`, first rule,** is updated to match in the build of this amendment. AGENTS.md merges on the operator's words in chat.
+
+**Acceptance criteria**
+
+| AC | Criterion | Test |
+| :-- | :-- | :-- |
+| 070-A3-1 | The brief has no No Spec, No Build line for an outside project that is not spec-gated. | `brief_omits_the_rule_for_an_ungated_project` |
+| 070-A3-2 | The brief keeps the line for a spec-gated project and for Delphi's repository. | `brief_keeps_the_rule_for_a_spec_gated_project` |
+| 070-A3-3 | `specs_status`'s `rule` follows the gate. | `specs_status_rule_follows_the_gate` |
+| 070-A3-4 | A build Delphi dispatches still needs an approved spec. | `daemon_dispatched_build_still_needs_an_approved_spec` |
+
+**Hours:** 3-4, plus the operator's ratification of `GOVERNANCE.md` at a terminal.
+
+**Not verified.** The daemon's build gate (whether it checks the project's spec status before a dispatched build); whether a `[workspace] spec_gated` key collides with an existing key.
