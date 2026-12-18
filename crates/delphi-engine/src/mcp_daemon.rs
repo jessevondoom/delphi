@@ -120,6 +120,8 @@ impl HostLink {
         p.insert("session".into(), json!(self.session));
         p.insert("tool".into(), json!(*self.tool.lock().unwrap()));
         p.insert("cwd".into(), json!(self.cwd.to_string_lossy()));
+        // `specs/062` §3.3.2: no call carries a roots binding until the daemon can check one (Rule 2a); the model cannot supply one.
+        p.remove("binding");
         let id = c.send_request(method, Value::Object(p)).map_err(|e| CallError::Failed(Failure::NoAnswer, "write", e.to_string()))?;
         c.read_response(id).map_err(|e| match e {
             ClientError::Rpc { message, .. } => CallError::Answered(message),
