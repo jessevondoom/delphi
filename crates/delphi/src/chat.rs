@@ -500,6 +500,30 @@ pub fn answer_refusal(card: &Card, d: Decision, at_terminal: bool, read_at: Inst
     card.may_answer(read_at).err()
 }
 
+/// Why a terminal's answer counts for nothing, or `None` (`specs/058` §24.14 E3-6 items 3 and 4): a detected multiplexer or relay
+/// gives no origin evidence, and the card is answered in the app.
+pub fn relay_refusal(env_names: &[String], parents: &[String]) -> Option<String> {
+    let probe = delphi_engine::approval_input::TtyProbe { own_tty: true, raw_key: false, after_card_and_guard: true, paste_marker: false, env_names: env_names.to_vec(), parent_names: parents.to_vec() };
+    delphi_engine::approval_input::tty_evidence(&probe, true).err().map(|n| n.say())
+}
+
+/// The names of this process's parent processes, best effort (`ps`); empty where they cannot be read.
+fn parent_names() -> Vec<String> {
+    let mut out = Vec::new();
+    let mut pid = std::os::unix::process::parent_id();
+    for _ in 0..8 {
+        if pid <= 1 {
+            break;
+        }
+        let Ok(o) = std::process::Command::new("ps").args(["-o", "ppid=,comm=", "-p", &pid.to_string()]).output() else { break };
+        let text = String::from_utf8_lossy(&o.stdout).trim().to_string();
+        let Some((pp, comm)) = text.split_once(char::is_whitespace) else { break };
+        out.push(comm.trim().to_string());
+        pid = pp.trim().parse().unwrap_or(0);
+    }
+    out
+}
+
 /// The `approval.resolve` call for an answer: bound to the card's workspace, id and the blake3 of the payload it printed, so a card
 /// whose action changed since is refused by the daemon.
 pub fn resolve_params(card: &Card, d: Decision) -> Value {
@@ -2138,6 +2162,12 @@ impl Session {
                     self.shared.say(&details(&card));
                     return true;
                 }
+                // `specs/058` §24.14 E3-6 item 3: a terminal that cannot show where an answer came from (a multiplexer or a relay,
+                // OD-E3-1 (a)) has no evidence, so it approves nothing and points to the app.
+                if let Some(why) = relay_refusal(&std::env::vars().map(|(k, _)| k).collect::<Vec<_>>(), &parent_names()) {
+                    self.shared.say(&format!("{why}\n"));
+                    return true;
+                }
                 match self.cmd.call("approval.resolve", resolve_params(&card, d)) {
                     // Answered: the next waiting card is shown now, not when the daemon's `approval.resolved` arrives.
                     Ok(_) => self.shared.print(|s| s.resolved(&card.approval_id, Instant::now())),
@@ -2718,6 +2748,16 @@ fn untokened_daemon(sock: &Path, action: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_multiplexer_terminal_approves_nothing_and_points_to_the_app() {
+        let none: Vec<String> = vec![];
+        assert_eq!(relay_refusal(&["PATH".into()], &["zsh".into()]), None);
+        for env in ["TMUX", "STY"] {
+            assert!(relay_refusal(&[env.into()], &none).unwrap().contains("approve in the Delphi app"));
+        }
+        assert!(relay_refusal(&none, &["expect".into()]).is_some());
+    }
 
     // ── `specs/146` §17.1 item 6 (146-A6 G4, row 71): spec 102's first-run history notice on a gated attach ─────────────────────
 
