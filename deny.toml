@@ -34,13 +34,6 @@ ignore = [
     { id = "RUSTSEC-2026-0099", reason = "imap's rustls-webpki 0.102.8: wildcard name constraints; needs an imap upgrade; revisit by 2027-05-22" },
     { id = "RUSTSEC-2026-0104", reason = "imap's rustls-webpki 0.102.8: reachable panic parsing a CRL; the relay does not use CRLs; needs an imap upgrade; revisit by 2027-05-22" },
     { id = "RUSTSEC-2026-0382", reason = "imap's rustls-webpki 0.102.8: may accept distrusted intermediates; needs an imap upgrade; revisit by 2027-05-22" },
-    # zip 8.6.0 comes only from candle-core, which reads .npz and pickle entries by name (candle-core npy.rs, pickle.rs) and
-    # never calls ZipArchive::extract or ZipStreamReader::extract, the functions these four advisories are about. Delphi's own
-    # code does not use zip at all.
-    { id = "RUSTSEC-2026-0367", reason = "zip: SUID/SGID on extract(); candle-core never calls extract(); revisit by 2027-02-07" },
-    { id = "RUSTSEC-2026-0368", reason = "zip: extract() symlink targets; candle-core never calls extract(); revisit by 2027-02-07" },
-    { id = "RUSTSEC-2026-0369", reason = "zip: extract() permissions through symlinks; candle-core never calls extract(); revisit by 2027-02-07" },
-    { id = "RUSTSEC-2026-0429", reason = "zip: extract() aborts on a large symlink entry; candle-core never calls extract(); revisit by 2027-02-07" },
     # Unmaintained crates with no safe upgrade, each pulled in by something we do not control.
     { id = "RUSTSEC-2026-0543", reason = "chrono: declared unmaintained 2026-11-17, no safe upgrade; via imap (the relay) and rmcp (the MCP adapter), not a vulnerability; revisit by 2027-01-17" },
     { id = "RUSTSEC-2024-0436", reason = "paste: unmaintained proc-macro, build-time only, via candle-core's gemm; revisit by 2027-02-07" },
