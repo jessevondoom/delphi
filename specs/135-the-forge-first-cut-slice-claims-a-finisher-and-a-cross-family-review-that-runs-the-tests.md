@@ -1151,18 +1151,19 @@ What was missing is a key that is not a slice, and a claim command that refuses 
 
 1. **Three forms, each with one meaning.** They are decided under `keys.lock`, against the current time:
    - **Acquire: `forge claim <key>`.** Succeeds only if the key has no live claim. A live claim is refused (exit 1), **including one with the caller's own owner**, and the message names the holder (item 5) and the two other forms. An expired claim is replaced. Every acquisition gets a new **generation** `gen` from a counter in the file that only goes up and is never reused, even after a release.
-   - **Renew: `forge claim <key> --renew [--gen <n>]`.** Succeeds only if the claim is live, its owner matches the caller (item 2), and, when `--gen` is given, its generation equals `n`. It moves the expiry and keeps `gen`. Otherwise it is refused (exit 1) and the file is left byte for byte unchanged. That covers a missing, released, expired or replaced claim, a different owner, and a different generation. A renewal never acquires.
+   - **Renew: `forge claim <key> --renew --gen <n>`.** `--gen` is required (without it, exit 2): `n` is the generation the caller observed when it acquired or took the key. Renew succeeds only if the claim is live, its owner matches the caller (item 2), and its generation equals `n`, all checked under `keys.lock`. It moves the expiry and keeps `gen`. Otherwise it is refused (exit 1) and the file is left byte for byte unchanged. That covers a missing, released, expired or replaced claim, a different owner, and a different generation. A renewal never acquires.
    - **Take: `forge claim <key> --take`.** Succeeds whatever holds the key. It records `took_from` (the old owner as displayed, and the old `gen`), prints both, and starts a new generation.
-   - `--renew` with `--take` is exit 2. `--ttl` goes with acquire, renew or take.
+   - `--renew` with `--take` is exit 2. `--ttl` goes with acquire, renew or take. Acquire and take print the new `gen`, and `forge list` shows it. A generation is not secret; it only says which acquisition an operation means.
 2. **The owner is what Delphi can see locally, and it is advisory.**
    - **K1:** the owner is the pair (label, worktree). The label is `--by`, defaulting to the branch, and matches `[A-Za-z0-9._/-]{1,80}` (anything else is exit 2). The worktree is the checkout's top-level directory.
    - **K2:** when 001 §6H's binding (§6H.6 item 2, OD-2) binds the calling process to exactly one presence row, the owner is that row's (host, session), and the label is shown beside it. When no row binds, or more than one does, the owner stays (label, worktree). Nothing reads a host or session from a flag, an argument or free text. A host's environment counts only where §6H's H0.5 fixtures record it as the source the binding uses.
    - Owners are compared exactly. A (host, session) owner and a (label, worktree) owner never match.
-3. **Release: `forge release <key>`.** Succeeds when the caller's owner matches, or when the claim has expired (exit 0). Another owner's live claim is refused (exit 1), naming it. Releasing nothing exits 0 with a note. To end someone else's live claim, use `forge claim <key> --take` and then release: the take is the record.
+   - **A binding change never converts an owner.** If a key was acquired as (label, worktree) and its caller later binds to one row as (host, session), or the reverse (one row, then none or two), the key is no longer the caller's. Its `--renew` and `release` are refused (exit 1), and the message names the recorded owner and says to use `--take` (recorded, with `took_from`) or wait for expiry. Nothing rewrites a recorded owner.
+3. **Release: `forge release <key> --gen <n>`.** `--gen` is required (without it, exit 2). Under `keys.lock`, release succeeds when the claim's generation equals `n` and either the caller's owner matches or the claim has expired (exit 0). A claim of another generation is refused (exit 1) and the file is left byte for byte unchanged, **even with the same owner**: a delayed release never ends a later acquisition. Another owner's live claim is refused (exit 1), naming it. Releasing nothing exits 0 with a note. To end someone else's live claim, use `forge claim <key> --take` and then release: the take is the record.
 4. **Nothing is secret, and nothing needs to be.** No token is generated, stored, printed or passed in arguments; transcripts and logs show only the key, owner, label, `gen` and times.
 5. **The refusal names the holder**: its key, owner, label, `gen`, branch and worktree, when it was made and when it expires. For example:
 
-   `taken: fix:deny-zip9 by copilot-cli session 937c04df (orchestrator), label main, gen 7, in /…/delphi, made 12 min ago, expires 06:40. If it is yours: --renew. Otherwise ask its holder, or pass --take (printed and recorded).`
+   `taken: fix:deny-zip9 by copilot-cli session 937c04df (orchestrator), label main, gen 7, in /…/delphi, made 12 min ago, expires 06:40. If it is yours: --renew --gen 7. Otherwise ask its holder, or pass --take (printed and recorded).`
 
    A claim owned by a label shows `label main in /…/delphi` in place of the host and session.
 6. **What ownership is, and what it is not.**
@@ -1285,21 +1286,22 @@ Total about **13 to 17 h**. K1 alone would have prevented the 2026-12-17 duplica
   - one argument without `:`;
   - `135 fix:x` and `fix:x F0`;
   - a `--by` with a space;
-  - `--renew --take`.
+  - `--renew --take`;
+  - `--renew` without `--gen`, and `forge release <key>` without `--gen`.
 
   `135 F0` behaves as before.
 - **AC-A7-3 (acquire, renew, take).**
   - **Acquire:** acquiring a live key is refused (exit 1) when the owner differs, and also when it is the same owner (same label and worktree). Each refusal names the holder and the forms.
   - **Renew:** the owner's renewal moves the expiry and keeps `gen`. Each of these is refused (exit 1) and leaves `keys.json` byte for byte unchanged:
     - a different owner;
-    - `--gen` of an older generation;
+    - `--gen` of an older generation, including a **same-owner replacement**: the owner's generation 7 is released (or expires), the same owner (same label and worktree) acquires generation 8, then a delayed `--renew --gen 7` runs;
     - after expiry (the clock is moved past it);
     - after a release;
     - after another owner's `--take`.
   - **Take:** `--take` records `took_from` and starts a new `gen`. The old owner's renewal is then refused.
   - Generations go up across a release and a new acquisition, and are never reused.
   - No output, file or argument holds a token: a test scans stdout, stderr, `keys.json` and `--json` for 32-hex strings and finds none.
-- **AC-A7-4 (release).** The owner releases. A different owner's live claim is refused (exit 1); after `--take`, the taker releases. An expired claim is released by anyone. Releasing nothing exits 0.
+- **AC-A7-4 (release).** The owner releases with its `--gen`. **Delayed release:** after the same owner's generation 7 ends and it acquires generation 8, `release --gen 7` is refused (exit 1) and leaves `keys.json` byte for byte unchanged; `release --gen 8` succeeds. A different owner's live claim is refused (exit 1); after `--take`, the taker releases. An expired claim is released by anyone. Releasing nothing exits 0.
 - **AC-A7-5 (the lock).** Two threads acquire the same key at once against the real `keys.lock`: exactly one wins.
 - **AC-A7-6 (coexistence with legacy binaries, through the real CLI).**
   - With slice claims in `claims.json`, running each key command through the built `delphi` binary (acquire, renew, take, release, list) leaves `claims.json`'s bytes and mtime unchanged.
@@ -1310,8 +1312,8 @@ Total about **13 to 17 h**. K1 alone would have prevented the 2026-12-17 duplica
   - **only a key:** a key, then `135 F0`, succeeds;
   - **mixed:** `135 F0`, then a key, then `136 X1` is refused, naming 135;
   - the dirty-checkout and default-branch rules still refuse a slice, and do not refuse a key.
-- **AC-A7-8 (maintenance).** With a key live and owned in a worktree on branch `b`, `keys.json`'s bytes are unchanged across each of these:
-  - `forge finish` (which prints the `not renewed` note), including while another owner takes the key and while it expires;
+- **AC-A7-8 (maintenance).** With a key live and owned in a worktree on branch `b`, none of these makes a write of its own to `keys.json` (a spy on the store's writer records none from them). With no concurrent key command, `keys.json`'s bytes are unchanged:
+  - `forge finish` (which prints the `not renewed` note). When another owner's `--take` overlaps it, the final record equals the taker's committed record. When the key expires during it, the record is unchanged;
   - a merge of `b` (`release_branch`);
   - creating `b` again and merging it a second time;
   - `forge list --sweep`.
@@ -1333,6 +1335,7 @@ Total about **13 to 17 h**. K1 alone would have prevented the 2026-12-17 duplica
 - **AC-A7-11 (owner via binding).**
   - Using the H0.5 fixtures for **Claude Code, Copilot CLI and agy**, a key acquired through each host's shell tool is owned by that host and session when exactly one presence row binds. A second session of the same host is a different owner: its `--renew` is refused, and only its `--take` succeeds.
   - With two rows on one process, a reused process id, or no row, the owner is (label, worktree).
+  - **Binding transitions:** a key acquired with no row bound (owner label, worktree). Once one row binds the same process, its `--renew --gen` and `release --gen` are refused (exit 1, naming the recorded owner, file unchanged), and `--take` succeeds with `took_from`. The reverse (one row bound at acquisition, then two rows) behaves the same. No recorded owner changes without a take.
   - A `host`, `session` or `role` given in the arguments, or in any environment variable that the H0.5 fixtures do not record as the binding's source, is ignored.
 - **AC-A7-12 (brief, presence and status).**
   - **Lines:** with this session owning 2 keys and others holding 8 claims, `your keys:` lists the 2, outside the cap. The other part shows 6 lines and `(+n more: delphi forge list)`.

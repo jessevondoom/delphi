@@ -652,67 +652,67 @@
     },
     {
       "level": 3,
-      "line": 1174,
+      "line": 1175,
       "number": "21.4",
       "title": "The store, and what each command does with a key"
     },
     {
       "level": 3,
-      "line": 1189,
+      "line": 1190,
       "number": "21.5",
       "title": "The session brief and §6H's presence (A7-K2)"
     },
     {
       "level": 3,
-      "line": 1213,
+      "line": 1214,
       "number": "21.6",
       "title": "Across machines: not in this amendment"
     },
     {
       "level": 3,
-      "line": 1222,
+      "line": 1223,
       "number": "21.7",
       "title": "Authority: a claim approves, merges and authorizes nothing"
     },
     {
       "level": 3,
-      "line": 1230,
+      "line": 1231,
       "number": "21.8",
       "title": "Amendment slices need their amendment's approval"
     },
     {
       "level": 3,
-      "line": 1247,
+      "line": 1248,
       "number": "21.9",
       "title": "Dependents: spec 001 amendment 001-A9 §6H (approved 2026-12-18, #1293)"
     },
     {
       "level": 3,
-      "line": 1260,
+      "line": 1261,
       "number": "21.10",
       "title": "Simpler alternatives considered"
     },
     {
       "level": 3,
-      "line": 1267,
+      "line": 1268,
       "number": "21.11",
       "title": "Slices"
     },
     {
       "level": 3,
-      "line": 1277,
+      "line": 1278,
       "number": "21.12",
       "title": "Acceptance criteria and tests"
     },
     {
       "level": 3,
-      "line": 1346,
+      "line": 1349,
       "number": "21.13",
       "title": "Open questions (recommendations)"
     },
     {
       "level": 3,
-      "line": 1353,
+      "line": 1356,
       "number": "21.14",
       "title": "What is not verified, and follow-ups"
     }
@@ -720,7 +720,7 @@
   "schema_version": 1,
   "source": {
     "path": "specs/135-the-forge-first-cut-slice-claims-a-finisher-and-a-cross-family-review-that-runs-the-tests.md",
-    "sha256": "378a748a64e2815c0d2d77741907de47621a30d85ad56955ddfa98635c50adbd"
+    "sha256": "828acda9fcd9b3e015dae5051e38611126da2981556715e596674f1236c41dea"
   },
   "source_status_at_hash": {
     "line": {
@@ -733,7 +733,7 @@
       },
       "text": "status: approved   # by the operator, 2026-11-20, IN ADVANCE, in a host session (\"build F0 to F2 then we can try F4?\"), said of a plan shown to them in that session (F0 slice claims, F1 a deterministic finisher, F2 a cross-family reviewer that can run the tests, F3 deferred, F4 a replay experiment). This text was written afterwards by an architect agent from that plan and the code; the operator has not read it line by line. No Council has read it. Open decisions (section 11) take their recommendations unless the operator says otherwise. F4 spends the operator's tokens and runs only on the operator's yes for it."
     },
-    "sha256": "378a748a64e2815c0d2d77741907de47621a30d85ad56955ddfa98635c50adbd",
+    "sha256": "828acda9fcd9b3e015dae5051e38611126da2981556715e596674f1236c41dea",
     "word": "approved"
   },
   "spec": {
