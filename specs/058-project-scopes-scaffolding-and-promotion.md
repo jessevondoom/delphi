@@ -808,7 +808,7 @@ None open. The operator answered on 2026-12-04, verbatim: "1. yes please. 2. 2. 
 | A12-S2 | investigator: does Delphi record each project note's writing span? | §24.1 item 3 | 1 |
 | A12-S3 | retrieval on every turn over every store, with Delphi-written pointers and tiers from Delphi's record | R2, R3, AC-2, AC-3 | 4-6 |
 | A12-S4 | per-turn tiers in the session history | R6, AC-6; spec 030 §5 amendment | 3-4 |
-| A12-S5 | the orchestrator's talk-only turn and the dispatch card | R4, R5, AC-4, AC-5; amendments to specs 009, 020 and 062 §6.3 | 5-8 |
+| A12-S5 | the orchestrator's talk-only turn and the dispatch card | R4, R5, AC-4, AC-5; amendments to specs 009, 020 and 062 §6.3; parts 3 and 4: §24.18 | 5-8 |
 
 S1 ships alone first. S3 depends on S2. S5 depends on S3 and S4.
 
@@ -1778,3 +1778,20 @@ the findings object is delivered to the triage span only; the trusted planner's 
 4. **Failure and parity.** An unlisted or unverified release cannot use exact-name mode. Identity mode remains subject to §24.16 item 6’s evaluation and call-time refusals. If a binding in the evaluated plan fails its launch check, refuse that launch before delivering the objective, report the reason, and follow E3-1 item 5 for any fresh plan and decision. Do not remove the binding from the approved plan, reuse its approval for a different plan, or switch modes. Keep item 6’s tests. Add coverage for bad evidence at evaluation and launch, a status record for a different connector, and a replacement process. For verified, unchanged 2.1.351 bindings, demonstrate against pinned `main` that both the `connector_reads` and `harness_connector` paths retain their existing outcomes and taint behavior, with no added operator step.
 
 **Slices:** no new estimate; this is inside E3-S1 (#1277).
+
+### 24.18 Erratum 058-A12-E5 (DRAFT): A12-S5 parts 3 and 4 in the spec; A12-S3 part 3b closed by E2; two meanings of `findings` (2026-12-17)
+
+**Status: draft.** Not approved; nothing here may be built until the operator approves it. It changes no rule, criterion or authority of §24.2 to §24.17; it records the slicing they already imply.
+
+1. **A12-S5 is four parts** (one pull request each). Parts 1 and 2 are as the tracker records; parts 3 and 4 are:
+
+| Part | Scope | Acceptance | Hours (est.) | After |
+| :-- | :-- | :-- | --: | :-- |
+| A12-S5.3 | §24.10 item 5 (the expandable "context used" line: sources used and left out, by count, store, tier and Delphi id only, §24.8 P2-1(a)); item 6 (the carrier's limit, once, in Settings › Connectors & CLIs, with its fix, under spec 151); item 8 | **AC-A12-8** (§24.10 item 8; named so to avoid §23.7's AC-8): no case of §24.2 to §24.17 shows a refusal or an error in place of a reply, in the app and in `delphi chat`; a notice is never a chat message; on a carrier without a proven zero-tool mode, Settings shows the line and no turn repeats it | 2 to 3 | A12-S5.2 |
+| A12-S5.4 | §24.13 rule 2 as spec 020-A1 (§11) carries it out: rules 1 to 3 (the proven-hook record, its refresh, taint published before bytes under the span lock), 4 (effect-start validity), 5 to 10; **not** rule 4A, which is E3-S5 | 020-A1's test list, except its release test (E3-S5's); and: the engine tests that A12-S3 part 3b's read-time refusal broke (taint tests that read `L0`, distill sources, the strategist's bundle reads, `kb_search` held and library text, vendor and document reads) pass unchanged on a proven carrier; the orchestrator's attended chat turn never receives below-threshold text in a tool result (020-A1 rule 6) | 8 to 12 | E3-S1 |
+
+   Until E3-S5 has merged, part 4 ships with 020-A1 rule 5 off: every carrier behaves as rule 7 says (the launch refusal stays; below-threshold text is given as pointers), because rule 4A is what closes the native effect-start window. E3-S5's "After" becomes A12-S5.4 (it needs rules 1 and 3).
+
+2. **A12-S3 part 3b is closed by E2, not pending.** §24.8 P0-1's read-time refusal in every span that holds a tool was replaced by §24.13 rule 2, which the operator approved on 2026-12-15. What governs: §24.13 rule 2, built as item 1's A12-S5.4. Part 3b is not built, and its work-in-progress patch is not landed. A12-S3 is complete with parts 1 to 3a. Part 3a's two deferred P2s go to A12-S5.4.
+
+3. **Two things are called `findings`.** In §24.15 and spec 003-A1 §6, `findings` is the reader's typed sensor object (closed schema, Delphi-validated, delivered only to the triage span). It is not the `findings` knowledge zone of spec 116 §5 (the files `record_finding` writes, given to every role by 106-A8), and the two share only the name.
