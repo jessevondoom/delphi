@@ -2992,6 +2992,58 @@ mod tests {
         }
     }
 
+    /// `specs/116` §5 (review of #1322): a supersession rewrite never raises a tier. It keeps the verified stamp of the bytes it replaced
+    /// (an exact hash, at most `L3`) and `L0` when those had none, whatever the file's own frontmatter says.
+    #[test]
+    fn spec_116_a_supersession_rewrite_keeps_only_a_verified_tier_never_the_frontmatters() {
+        let pa = "a".repeat(32);
+        let (_t, ws, guard) = finding_ws(&[("m1", &pa), ("m3", &pa)]);
+        let rules = OriginRules::with_defaults();
+        let dir = ws.join("local/sessions/m1/findings");
+        fs::create_dir_all(&dir).unwrap();
+        // Hand-written, with no stamp anywhere, and claiming the tier of Delphi's own agent.
+        fs::write(dir.join("claimed.md"), "---\nkind: finding\nstatus: active\nsource_type: internal_generated\nauthor: investigator\n---\n# Claimed\n\nA finding nobody stamped.\n").unwrap();
+        let path = "missions/m1/findings/claimed.md";
+        let tier_of_read = |index: &mut Index| -> String {
+            let mut span = Span::root("sp9");
+            let mut ctx = ToolCtx { guard: &guard, span: &mut span, index, rules: &rules, probe: &AssumeClean, role: "builder", mission_id: "m3", now_rfc3339: "t", stamps: vec![], events: vec![], held_by_default: false };
+            let r = run(&mut ctx, "read_file", &json!({"path": path}));
+            assert!(!r.is_error, "{}", r.content);
+            r.content.lines().next().unwrap().to_string()
+        };
+        let mut index = Index::new();
+        assert!(tier_of_read(&mut index).contains("tier L0 "), "an unstamped file reads at the lowest tier, whatever it says");
+        let mut f = ladder_finding();
+        f["supersedes"] = json!("m1/claimed");
+        let mut span = Span::root("sp1");
+        let mut ctx = ToolCtx { guard: &guard, span: &mut span, index: &mut index, rules: &rules, probe: &AssumeClean, role: "investigator", mission_id: "m3", now_rfc3339: "2026-11-14T00:00:00Z", stamps: vec![], events: vec![], held_by_default: false };
+        let r = run(&mut ctx, "record_finding", &f);
+        assert!(!r.is_error, "{}", r.content);
+        let stamps = std::mem::take(&mut ctx.stamps);
+        let old = stamps.iter().find(|s| s.path == path).expect("the rewritten file is stamped");
+        assert_eq!(old.tier, Tier::L0, "{stamps:?}");
+        assert!(fs::read_to_string(dir.join("claimed.md")).unwrap().contains("status: superseded"));
+        let line = tier_of_read(&mut index);
+        assert!(line.contains("tier L0 "), "the rewrite did not raise it: {line}");
+    }
+
+    /// Policy folds case (a zone prefix, a glob), but a stamp is keyed on the path as the guard opens it, spelled as it was: two
+    /// case-variant paths are two files on a case-sensitive disk and carry their own stamps, never one.
+    #[test]
+    fn spec_116_a_stamp_is_keyed_on_the_path_as_spelled_and_case_variants_keep_their_own() {
+        let rules = OriginRules::with_defaults();
+        let mut index = Index::new();
+        let (lower, upper) = (zone_of("missions/m1/findings/a.md"), zone_of("Missions/m1/Findings/A.md"));
+        assert_eq!((lower.1.as_str(), upper.1.as_str()), ("missions/m1/findings/a.md", "missions/m1/Findings/A.md"), "the zone prefix is the guard's; the rest is as spelled");
+        index.stamp(lower.0, &lower.1, "h1", Tier::L2);
+        index.stamp(upper.0, &upper.1, "h1", Tier::L1);
+        assert_eq!(index.tier_of(lower.0, &lower.1, "h1", &rules, true), Tier::L2);
+        assert_eq!(index.tier_of(upper.0, &upper.1, "h1", &rules, true), Tier::L1);
+        // No stamp for a spelling: the folded glob still holds it at the lowest tier.
+        let other = zone_of("MISSIONS/m1/FINDINGS/a.md");
+        assert_eq!(index.tier_of(other.0, &other.1, "h1", &rules, true), Tier::L0);
+    }
+
     /// `specs/116` §5 item 4 (review of #1322): a `supersedes` target is resolved under the daemon's own folders without following a
     /// symlink on the way (the mission's folder or its `findings`); it is refused before the new finding is written, and the file the
     /// link points at is not rewritten.

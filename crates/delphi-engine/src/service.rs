@@ -973,7 +973,11 @@ impl EngineService {
             // A supersession rewrote the earlier finding: its new bytes keep the tier it was stored at.
             if let Some(old) = &stored.retired {
                 let h = blake3::hash(old.text.as_bytes()).to_hex().to_string();
-                let t = m.index.lock().unwrap().stamp(Zone::Local, &old.rel_path, &h, old.tier);
+                let t = {
+                    let mut idx = m.index.lock().unwrap();
+                    let keep = fr::carried(idx.lookup(Zone::Local, &old.rel_path, &old.preimage_blake3));
+                    idx.stamp(Zone::Local, &old.rel_path, &h, keep)
+                };
                 m.append(EventEnvelope::new(&m.id, "provenance.stamp", Index::stamp_payload(Zone::Local, &old.rel_path, &h, t))).await.map_err(engine_err)?;
             }
         }
@@ -5521,14 +5525,20 @@ impl EngineService {
             crate::digest_review::Pick::Consolidation(c) => {
                 // `specs/116` §6 item 3: the operator's answer at a console is the only thing that applies a proposal; none writes a
                 // lesson, a heuristic or a rule.
+                // An accepted retirement rewrites the older finding. Its new bytes are stamped at the tier the bytes it replaced were verified
+                // at (an exact-hash stamp this mission holds), at most `L3`, and `L0` when there is none: a rewrite never raises a tier, and the
+                // file's own `source_type` is not a stamp (`specs/116` §5).
+                let retiring = (action == "accept" && c.kind == crate::consolidate::Kind::Superseded).then(|| c.items.first().and_then(|r| crate::finding_record::read_finding(&self.engine.ws.dir, r)).map(|pre| (pre, c.items[0].clone()))).flatten();
                 let done = crate::consolidate::act(&self.engine.ws.dir, c, action, &now);
-                // An accepted retirement rewrote the older finding: stamp its new bytes at the tier it was stored at (`specs/116` §5), so
-                // they do not fall to the lowest tier a file with no stamp for its bytes reads at.
-                if done.is_ok() && action == "accept" && c.kind == crate::consolidate::Kind::Superseded {
-                    if let Some(old) = c.items.first().and_then(|r| crate::finding_record::stamp_target(&self.engine.ws.dir, r)) {
+                if let (true, Some((pre, reference))) = (done.is_ok(), retiring) {
+                    if let Some(old) = crate::finding_record::read_finding(&self.engine.ws.dir, &reference) {
                         use delphi_core::provenance::{Index, Zone};
                         let h = blake3::hash(old.text.as_bytes()).to_hex().to_string();
-                        let t = m.index.lock().unwrap().stamp(Zone::Local, &old.rel_path, &h, old.tier);
+                        let t = {
+                            let mut idx = m.index.lock().unwrap();
+                            let keep = crate::finding_record::carried(idx.lookup(Zone::Local, &pre.rel_path, &pre.preimage_blake3));
+                            idx.stamp(Zone::Local, &old.rel_path, &h, keep)
+                        };
                         m.append(EventEnvelope::new(&m.id, "provenance.stamp", Index::stamp_payload(Zone::Local, &old.rel_path, &h, t))).await.map_err(engine_err)?;
                     }
                 }

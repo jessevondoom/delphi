@@ -339,8 +339,15 @@ pub struct Stored {
 pub struct Retired {
     pub rel_path: String,
     pub text: String,
-    /// The tier its `source_type` records, at most `L3`: what the stamp keeps.
-    pub tier: Tier,
+    /// The hash of the bytes the file held before the rewrite. The tier the rewrite is stamped at is the verified stamp of exactly
+    /// these bytes (never the file's frontmatter), at most `L3`, and `L0` when there is none: see [`carried`].
+    pub preimage_blake3: String,
+}
+
+/// The tier a rewrite keeps: the verified stamp of the bytes it replaced, at most `L3`; `L0` when those bytes had no stamp. A rewrite never
+/// raises a tier, and a file's own `source_type` is its writer's word, not a stamp.
+pub fn carried(verified: Option<Tier>) -> Tier {
+    verified.unwrap_or(Tier::L0).min(Tier::L3)
 }
 
 /// Whether `path` and every directory between the sessions folder and it is a plain entry: no symlink anywhere on the way. A
@@ -554,7 +561,7 @@ pub fn store(ws_dir: &Path, f: &Finding, meta: &Meta) -> Result<Stored, String> 
             if tier_of(&get("source_type")) > meta.tier.min(Tier::L3) {
                 return Err(refused("which is stored at a higher tier than this finding would be: a finding cannot retire one more trusted than itself"));
             }
-            Some((format!("{mission}/{slug}"), path, map, body.to_string()))
+            Some((format!("{mission}/{slug}"), path, map, body.to_string(), blake3::hash(text.as_bytes()).to_hex().to_string()))
         }
     };
     let base = slug(&f.question);
@@ -563,13 +570,13 @@ pub fn store(ws_dir: &Path, f: &Finding, meta: &Meta) -> Result<Stored, String> 
     let text = render(f, meta, &id, earlier.as_ref().map(|e| e.0.as_str()))?;
     write_atomic(&dir.join(format!("{name}.md")), &text)?;
     let (mut superseded, mut retired) = (None, None);
-    if let Some((old_id, path, mut map, body)) = earlier {
-        let kept = tier_of(map.get(serde_yaml::Value::String("source_type".into())).and_then(|v| v.as_str()).unwrap_or("")).min(Tier::L3);
+    if let Some((old_id, path, mut map, body, old_hash)) = earlier {
+        let preimage_blake3 = old_hash;
         map.insert(serde_yaml::Value::String("status".into()), serde_yaml::Value::String("superseded".into()));
         map.insert(serde_yaml::Value::String("superseded_by".into()), serde_yaml::Value::String(id.clone()));
         let rewritten = join(map, &body)?;
         write_atomic(&path, &rewritten)?;
-        retired = Some(Retired { rel_path: format!("missions/{}.md", old_id.replacen('/', "/findings/", 1)), text: rewritten, tier: kept });
+        retired = Some(Retired { rel_path: format!("missions/{}.md", old_id.replacen('/', "/findings/", 1)), text: rewritten, preimage_blake3 });
         superseded = Some(old_id);
     }
     Ok(Stored { rel_path: format!("missions/{}/findings/{}.md", meta.mission, name), id, text, superseded, retired })
@@ -607,19 +614,19 @@ pub fn retire(ws_dir: &Path, earlier: &str, later: &str) -> Result<(), String> {
     write_atomic(&old_path, &join(old, &body)?)
 }
 
-/// The finding at `reference` as it now reads on disk, with the tier its `source_type` records (at most `L3`): what the operator's
-/// retirement ([`retire`]) stamps its rewritten bytes at, so they keep the tier they had instead of falling to the lowest. `None`
-/// when the file is not a plain finding file.
-pub fn stamp_target(ws_dir: &Path, reference: &str) -> Option<Retired> {
+/// The finding at `reference` as it reads on disk now, with the hash of those bytes as `preimage_blake3`. The operator's retirement
+/// ([`retire`]) is read before it runs (its hash names the bytes whose verified stamp the rewrite carries) and after (the bytes to stamp).
+/// `None` when the file is not a plain finding file.
+pub fn read_finding(ws_dir: &Path, reference: &str) -> Option<Retired> {
     let (mission, slug) = named(reference)?;
     let path = delphi_core::sessions::dir(ws_dir, &mission).join("findings").join(format!("{slug}.md"));
     if !plain_chain(ws_dir, &mission, &path) {
         return None;
     }
     let text = std::fs::symlink_metadata(&path).ok().filter(|m| m.is_file()).and_then(|_| std::fs::read_to_string(&path).ok())?;
-    let (map, _) = split(&text)?;
-    let tier = tier_of(map.get(serde_yaml::Value::String("source_type".into())).and_then(|v| v.as_str()).unwrap_or("")).min(Tier::L3);
-    Some(Retired { rel_path: format!("missions/{mission}/findings/{slug}.md"), text, tier })
+    split(&text)?;
+    let preimage_blake3 = blake3::hash(text.as_bytes()).to_hex().to_string();
+    Some(Retired { rel_path: format!("missions/{mission}/findings/{slug}.md"), text, preimage_blake3 })
 }
 
 /// `specs/121` §4: a stored finding takes the handling traits of what it names and of its source evidence, and notes what its span
@@ -743,10 +750,12 @@ fn record_finding(ctx: &mut ToolCtx, args: &Value) -> ToolResult {
     let hash = blake3::hash(stored.text.as_bytes()).to_hex().to_string();
     let stamped = ctx.index.stamp(delphi_core::provenance::Zone::Local, &stored.rel_path, &hash, tier);
     ctx.stamps.push(crate::tools::Stamp { zone: delphi_core::provenance::Zone::Local, path: stored.rel_path.clone(), blake3: hash, tier: stamped });
-    // The earlier finding was rewritten to say it is superseded: its new bytes keep the tier it was stored at.
+    // The earlier finding was rewritten to say it is superseded: its new bytes keep the tier the bytes it replaced were verified at
+    // (an exact-hash stamp), at most `L3`, and `L0` when those had none. A rewrite never raises a tier.
     if let Some(old) = &stored.retired {
         let h = blake3::hash(old.text.as_bytes()).to_hex().to_string();
-        let t = ctx.index.stamp(delphi_core::provenance::Zone::Local, &old.rel_path, &h, old.tier);
+        let keep = carried(ctx.index.lookup(delphi_core::provenance::Zone::Local, &old.rel_path, &old.preimage_blake3));
+        let t = ctx.index.stamp(delphi_core::provenance::Zone::Local, &old.rel_path, &h, keep);
         ctx.stamps.push(crate::tools::Stamp { zone: delphi_core::provenance::Zone::Local, path: old.rel_path.clone(), blake3: h, tier: t });
     }
     ctx.events.push(("finding.recorded".into(), json!({"finding": stored.id, "path": stored.rel_path, "status": f.status, "by": ctx.role, "tier": tier.as_str(), "superseded": stored.superseded})));
@@ -869,23 +878,22 @@ mod tests {
     }
 
     /// `specs/116` §5 (review of #1322): the operator's retirement rewrites the older file, and what it stamps is those bytes at the tier
-    /// the finding was stored at, so a rewrite does not make a finding read at the lowest tier.
+    /// the replaced bytes were verified at (never the file's own `source_type`), and `L0` when they had no stamp.
     #[test]
-    fn an_operator_retirement_names_the_rewritten_bytes_and_the_tier_they_keep() {
+    fn an_operator_retirement_names_the_rewritten_bytes_and_keeps_only_a_verified_tier() {
         let (_t, ws) = ws();
         let first = store(&ws, &finding(sample()).unwrap(), &meta("m1", Tier::L5)).unwrap();
         let mut again = sample();
         again["question"] = json!("Is the reset in the pool?");
         let second = store(&ws, &finding(again).unwrap(), &meta("m1", Tier::L5)).unwrap();
         retire(&ws, &first.id, &second.id).unwrap();
-        let target = stamp_target(&ws, &first.id).unwrap();
-        assert_eq!((target.rel_path.as_str(), target.tier), (first.rel_path.as_str(), Tier::L3));
+        let target = read_finding(&ws, &first.id).unwrap();
+        assert_eq!(target.rel_path, first.rel_path);
         let on_disk = std::fs::read_to_string(ws.join("local/sessions/m1/findings/why-does-the-retry-ladder-stall-at-rung-three.md")).unwrap();
         assert!(target.text == on_disk && on_disk.contains("status: superseded"), "{on_disk}");
-        assert!(stamp_target(&ws, "m1/no-such-finding").is_none() && stamp_target(&ws, "../m1/x").is_none());
-        // A host's finding keeps the lowest tier.
-        let host = store(&ws, &finding({ let mut v = sample(); v["question"] = json!("What did the host see?"); v }).unwrap(), &meta("m1", Tier::L0)).unwrap();
-        assert_eq!(stamp_target(&ws, &host.id).unwrap().tier, Tier::L0);
+        assert!(read_finding(&ws, "m1/no-such-finding").is_none() && read_finding(&ws, "../m1/x").is_none());
+        // What a rewrite keeps is the verified stamp of the bytes it replaced, never the file's own word: none, and `L0`; and never above `L3`.
+        assert_eq!((carried(None), carried(Some(Tier::L2)), carried(Some(Tier::L5))), (Tier::L0, Tier::L2, Tier::L3));
     }
 
     #[test]
