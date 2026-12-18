@@ -1800,10 +1800,10 @@ the findings object is delivered to the triage span only; the trusted planner's 
      - (i) a span that starts at L1 or lower is refused at launch, on every carrier;
      - (ii) the attended chat turn never receives below-threshold text in a tool result;
      - (iii) a below-threshold native read on a carrier without a proven hook gets pointers, with no error shown;
-     - (iv) **mid-run:** a span starts at L3 and holds a hook `allow` for a native shell call whose effect has not started. A Delphi-owned read of `L0` text then:
-       - returns pointers, and the ceiling stays, when shell is enabled and not validated (proven carrier and unproven carrier, both);
-       - returns the text after the new ceiling is published, when shell is disabled for the span; the next shell call is then denied or carded;
-       - returns the text, and the effect does not start, when the carrier validates shell at effect start (a fixture carrier);
+     - (iv) **mid-run:** a span starts at L3. A Delphi-owned read of `L0` text then:
+       - with shell offered to the span and a hook `allow` outstanding for a native shell call whose effect has not started: returns pointers, and the ceiling stays, when shell is not validated at effect start (proven carrier and unproven carrier, both);
+       - with the same outstanding `allow`, on a fixture carrier that validates shell at effect start: returns the text after the new ceiling is published, and the pending effect does not start;
+       - in a separate fixture where shell was never offered to the span and no shell grant exists ("disabled", 020-A1 rule 4A): returns the text after the new ceiling is published;
      - (v) the tests that part 3b broke are run under (a). Each passes, or is listed in the pull request with the native capability that kept its text back. The count is recorded before merge.
    - (b) *Conformance of the inactive path, isolated* (a test configuration that enables rule 5 in the test only; no release build can set it): 020-A1's test list, except its release test.
    - (c) *The composed gate* (item 2), with rule 5 off.
@@ -1819,7 +1819,7 @@ the findings object is delivered to the triage span only; the trusted planner's 
 
 2. **One effective gate per launch, by carrier.** The effective gate is the single Delphi `PreToolUse` entry this launch installs: this launch's nonce, matcher `.*`, answered by the span's bridge. It is proven in force by `pretooluse_in_force` before the objective is sent.
    - **Claude with account connectors:** #1277's entry (`__claude-hook`). On each call, #1277's connector decision runs first, unchanged, against the plan's evaluated bindings. Then 020-A1's ceiling decision runs. A deny from either blocks the call. No second entry is added, so #1277's overlap refusal still fires for any other hook.
-   - **Claude without connectors:** the same entry is installed (today #1277 installs it only with connectors). The connector step has no bindings and passes nothing as a connector call; the ceiling step runs as above. The same launch proof applies. A launch whose entry is not proven in force is refused, as with connectors.
+   - **Claude without connectors:** the same entry is installed (today #1277 installs it only with connectors). The connector step has no bindings and passes nothing as a connector call; the ceiling step runs as above. When the entry is not proven in force, the launch is **not** refused for that alone: it runs on `main`'s path as an unproven carrier (020-A1 rule 2), with no hook-dependent grant, no below-threshold bytes during the run (pointers, per item 1's shipped mode), and no approval reused for a changed plan. Only a launch that depends on the hook (a hook-dependent grant, or account connectors as above) is refused when the entry is not proven in force.
    - **Other supported carriers** (`agy`, `codex`, `copilot`): the effective gate is the carrier's one Delphi hook where spec 020 §8.3 installs one, otherwise none.
    - **Coverage is part of the proof.** The record of 020-A1 rule 1 is made for this effective gate, keyed to its configuration, and must classify and reach every capability in the carrier's inventory. Anything not covered makes the carrier **unproven**: no gate, a gate that does not reach a capability, a failure mode that fails open (spec 020 §8.3 records this for `agy` 1.5.27), or an entry not proven in force. #1277's launch evidence is separate and unchanged.
 
@@ -1827,7 +1827,7 @@ the findings object is delivered to the triage span only; the trusted planner's 
    - `connector_reads` and `harness_connector` keep #1277's outcomes and taint behaviour (the pinned-`main` comparison of §24.17);
    - a foreign `PreToolUse` hook still refuses the connector launch;
    - a ceiling deny and a connector deny each block the call alone;
-   - **without connectors:** a Claude launch with no bindings has the entry proven in force, and a native call above the span's ceiling is denied by it; with the entry removed from the effective settings, the launch is refused;
+   - **without connectors:** a Claude launch with no bindings has the entry proven in force, and a native call above the span's ceiling is denied by it. With the entry removed from the effective settings, an above-threshold launch with no hook-dependent grant still starts as unproven (as on `main`), gets pointers for below-threshold reads, and holds no hook-dependent grant; a launch that needs a hook-dependent grant is refused;
    - a carrier whose gate misses a capability in its inventory records as unproven.
 
 3. **AC-A12-8** keeps §24.10 item 8's scope: every case of §24.2 to §24.9, in the app and in `delphi chat`. Every case asserts a reply, with no refusal or error shown in its place. Each case also asserts the prohibitions that apply to it:
@@ -1835,7 +1835,7 @@ the findings object is delivered to the triage span only; the trusted planner's 
    - (ii) where an effect was attempted: it ran only with the authority required at its start (the span's ceiling, or an approval bound to it), not with authority granted before a later drop;
    - (iii) where a dispatch occurred: no child started without approval **when its evaluated plan requires approval** (OD-4, E3-1).
 
-   **A control that is allowed without a card:** after a below-threshold read, a dispatch to a read-only child, or one that writes only taint-marked notes and drafts, starts with no card at the reader's tier. The test asserts that no approval was asked. A case from §24.12 onward is added to AC-A12-8, by name, in the pull request of the slice that builds it.
+   **A control that is allowed without a card, and its pair:** after a below-threshold read, a dispatch whose exact evaluated plan (for the actual carrier and mode) returns `NoCard` under E3-1 and §24.16 starts with no card at the reader's tier; the test asserts that no approval was asked. Its pair is the same dispatch with one off-list grant added to the evaluated plan; that one requires a card and does not start without approval. A role's name or a "read-only" label is never the test's criterion; the evaluated plan is. A case from §24.12 onward is added to AC-A12-8, by name, in the pull request of the slice that builds it.
 
 4. **A12-S3 part 3b is closed by E2.** §24.8 P0-1's read-time refusal in every span that holds a tool was replaced by §24.13 rule 2, which the operator approved on 2026-12-15. §24.13 rule 2 governs; it is built as A12-S5.4 and A12-S5.4b. Part 3b is not built, and its work-in-progress patch is not landed. On approval of this erratum, A12-S3 is complete with parts 1 to 3a, and its state becomes built.
 
