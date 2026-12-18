@@ -4,7 +4,7 @@ title: "089: Panel hardening from the E2 run: a server-side Round 2 shape check,
 author: architect
 timestamp: 2026-11-06T22:00:00Z
 status: approved   # by the operator's instruction of 2026-11-06 ("begin work on the remaining slices"); OD-1, OD-2, OD-3 and OD-5 take the recommendations; P4b and the E3 run wait for the operator's explicit go (§10)
-approved_by: "operator (2026-11-06); erratum §19 (idle clock): operator (2026-12-14, PR #1234, \"the revised erratum work is approved.\")"
+approved_by: "operator (2026-11-06); erratum §19 (idle clock): operator (2026-12-14, PR #1234, \"the revised erratum work is approved.\"); 089-A1 approved 2026-12-18, PR #1300, at f95c5d829a0a, \"approve […] 089-A1 (#1300), […]\""
 governed_by: "GOVERNANCE.md"
 review_rubric: "REVIEW.md"
 source_type: internal_generated
@@ -15,7 +15,7 @@ tags: [spec, council, panel, mcp, host-agents, reliability, measurement]
 
 # Spec 089: Panel hardening from the E2 run
 
-> **Amendment 089-A1 (draft, 2026-12-18, §20):** with complete gate evidence, a seat whose gate allowed no write outside its own worktree keeps its answer when another session changes the checkout; a seat whose gate allowed a command, and no write outside its own worktree, keeps it, flagged; a known write outside its worktree, and incomplete evidence, keep the guard.
+> **Amendment 089-A1 (approved 2026-12-18 by the operator, §20):** with complete gate evidence, a seat whose gate allowed no write outside its own worktree keeps its answer when another session changes the checkout; a seat whose gate allowed a command, and no write outside its own worktree, keeps it, flagged; a known write outside its worktree, and incomplete evidence, keep the guard.
 
 > **Status: approved, 2026-11-06,** on the operator's instruction to begin work on the slices. That instruction did not answer the five decisions one by one, so this spec reads it as follows (§10): OD-1, OD-2, OD-3 and OD-5 take the recommendations; **OD-4 and the E3 run are not taken** and need the operator's explicit go, because one narrows a safety guard and the other spends about 1.5M tokens. P1, P2, P3, P4a and P5 may be built now; P4b and P6 wait.
 > **Amended 2026-11-21:** OD-4 decided by the operator; the guard no longer discards a toolless seat's answer (§18).
@@ -387,9 +387,9 @@ Everything in 13.4 waits for the operator's explicit go on OD-4 (spec 089 §10);
 - What `council_stall_secs` (120 s, `engine.rs:266`) bounds.
 - Whether agy 1.5.23 added a streaming or keepalive flag: the snapshot is 1.4.9.
 
-## 20. Amendment 089-A1 (draft, 2026-12-18): a seat that could not write keeps its answer
+## 20. Amendment 089-A1 (approved 2026-12-18): a seat that could not write keeps its answer
 
-**Status: draft.** Not in force until the operator approves it; it needs a cross-family red-team read first.
+**Status: approved.** `approved_by: operator (2026-12-18, PR #1300, at f95c5d829a0a)  # on the operator's words, "approve […] 089-A1 (#1300), […]"`, recorded by the orchestrator session that holds the operator's turn. Cross-family red-team reads (OpenAI family, via Copilot): t_0006, t_0019, t_0023 (the third read was of revision 3; revision 4 answered it); each was answered in a revision of this text. The quote elides the other amendments the operator approved in the same words (the full words are in the approval commit).
 
 **Revision 2 (2026-12-18)** answers red-team read t_0006: a role-independent count of allowed mutations replaces `builder_mutations`, the read set is defined, an ungated native call revokes the exemption, writes confined to the seat's worktree keep the answer, and the ACs use the real gate path.
 
