@@ -15,6 +15,8 @@ tags: [spec]
 
 # Spec 001: Governance Enforcement, Agent/Skill Manifests & Handoff Schemas
 
+> **Amendment 001-A10 (draft, 2026-12-18, §6I):** the parity test (no security theater) becomes a core trait in the red-team manifest.
+
 > **Outside amendments:** from the bundle set (ratified 2026-10-25, `specs/022` §5): §5.1 gate (bundle add approves behavior files), §2.2 `@bundle/` paths, §2.3 precedence and `execute: ["org-context"]`, §5 `summary`/`domain` fields. Live in `specs/022` §5 and `specs/024`.
 
 > **Amendment 001-A6 (§6E) is approved.** Approved by the operator on 2026-12-05 ("for 138b and 1015 follow the current recommendations"), with every open question decided as recommended (§6E.7). Its slices (§6E.9) may be claimed and built once this text is on `main`. The rest of this spec keeps its approval.
@@ -1014,6 +1016,38 @@ Total about 50-69 hours. The gated-tool list, the daemon's stamping input and th
 10. **The gated-tool list.** Whether the six tools named in 6H.6 item 1 are every write tool whose output can be promoted, and which of them the daemon can stamp L0. Only lines 1-140 of `mcp_host.rs` were read for this text.
 11. **Replacement signals and concurrent conversations.** Whether Claude Code keeps the host process and gives a new session id with `source: clear`. Whether any host runs two concurrent conversations in one process, and what its hooks then report. Whether a hook can tell a Copilot process apart (needed for the guard of 6H.8 item 1). Whether agy gives any subagent signal a hook can use. agy reports, from its hook docs (2026-12-18): `invocationNum == 0` fires at every turn start, automated wakeups included, and no input field marks a turn as automated; whether `lastUserInput` stays unchanged on a wakeup is unverified. The hook input carries no subagent field, and each subagent has its own `conversationId`. If agy ever stopped gating out subagent `SessionStart`, a subagent's second row on the same process would lock out the parent (6H.6 item 2). In the Antigravity IDE and app, a language server spawns the MCP servers and runs several conversations, so whether its hooks and MCP servers share a non-shell ancestor is unverified.
 12. **Subagent marks on a tool call.** Whether Claude Code's `PreToolUse` input and Copilot's pre-tool input mark a subagent's call (Copilot reports `agentId`/`parentAgentId`), whether a pre-tool hook may refuse an MCP tool call on each host, and whether Copilot's `preMcpToolCall` metadata reaches the MCP server.
+
+
+## 6I. Amendment 001-A10 (draft, 2026-12-18): the parity test is a core trait of the red-team
+
+**Status: draft.** Not in force until the operator approves it; it needs a cross-family red-team read first. Its build is one change to `agents/red-team/AGENT.md`; the REVIEW.md and GOVERNANCE.md lines below are gate paths, merged by the operator at a terminal.
+
+**Authority.** The operator, 2026-12-18, verbatim: "teach @[red-team] the theater lesson. it will make his reviews more effetive. ensure it's a core trait not an optional user lesson" (the operator named the role by its theme display name; files carry the role ID). The lesson is the operator's principle of the same day, verbatim: "in general, if delphi security is more rigid than the CLI tooling we're running in it risks losing the operator entirely and defeating the point of the system since the tools they work in can simply work around us. there's no point in lowering our capabilities if the security is theater only", and "and only ask if the tool would have been blocked i do not want additional operator hassle".
+
+**Why a core trait.** A lesson in `memory/agents/red-team/lessons.md` is coaching the operator may or may not ratify, and a foreign-family seat may not load it. The role's manifest is its behaviour on every carrier (§6, `persona_core`, 001-A8). On 2026-12-18 a cross-family red-team read (ask `t_0003`) ranked as P0 a gate on two fetch tools that the host could route around with its own fetch; the operator reversed it as theater. Red-team reads should apply this test themselves.
+
+**Change.**
+1. **`agents/red-team/AGENT.md` §2 gains item 4:**
+   > 4. **The parity test (no security theater):** before you propose a gate, refusal, card, confirmation or cap, ask whether the host CLI the operator works in (Claude Code, Copilot CLI, agy, Codex) can do the same thing itself, unguarded or behind its own normal prompt. If it can, the gate is theater: it costs the operator and protects nothing, because the work moves to the host's own tool. Do not propose it, and where an existing gate fails the test, report that as a finding whose remediation is to drop or narrow it. A gate is real only where it guards what Delphi alone owns: its authority (approvals, merges, spec status, spec-092 authorizations, ratification), its other-family tokens and seats, records later trusted or reloaded (knowledge base, lessons, skills, Council rulings), or reach the daemon has that the host lacks. Name which one in the finding. Where a real gate is needed, prefer an ask that replaces an existing block, and never propose an ask where nothing was blocked. The charter invariants are not subject to this test: never widen authority, never let an agent approve its own action, never let content read from outside raise its own trust, and Red actions still ask.
+2. **`agents/red-team/AGENT.md` §3 gains a blind spot:**
+   > - **Security theater:** a red-team rewarded for finding risk proposes gates the host already routes around, and the operator stops using Delphi.
+   >   - **Counterweight (the parity test, §2 item 4):** every finding that proposes a gate names the Delphi-owned thing it guards or the host path it closes; a finding that cannot is withdrawn.
+3. **Proposed REVIEW.md §1 line** (gate path; the operator merges it at a terminal): "A finding that proposes a gate on something the host CLI does unguarded is theater: at most `P2`, marked `theater`, unless it names reach the daemon has and the host lacks."
+4. **Proposed GOVERNANCE.md §2 table, `red-team` row** (gate path; the operator ratifies it): blind spots read "Unbounded contrarianism, endless review loops; security theater", and the counterweight adds "; **parity test:** a proposed gate names the Delphi-owned thing it guards".
+
+`persona_core` is unchanged (it is capped at 240 characters, §6I does not need it).
+
+**Acceptance criteria**
+
+| AC | Criterion | Test |
+| :-- | :-- | :-- |
+| 001-A10-1 | The red-team manifest carries §2 item 4 and the §3 blind spot, and still passes the manifest lint. | `delphi lint` (manifest checks); `crates/delphi/tests/docs.rs` catalog drift |
+| 001-A10-2 | `get_agent` for `red-team`, and the brief a foreign red-team seat receives, include the parity test text. | `red_team_pack_carries_the_parity_test` |
+| 001-A10-3 | Nothing else in the manifest's frontmatter changes (access scope, skills, budget). | `red_team_manifest_frontmatter_unchanged` |
+
+**Hours:** 1-2 for the build; the REVIEW.md and GOVERNANCE.md lines are the operator's at a terminal.
+
+**Not verified.** That a foreign-family `ask_family` seat's brief is built from `AGENT.md` §2 and §3 in full (the read of 2026-12-18 named `agents/red-team/AGENT.md`, `context/heuristics.md` and `lessons.md` as its sources, which suggests it is); the exact test names.
 
 ## 7. Verification Plan
 1. **Schema Linter (`delphi lint`, compiled in per D-02):** validates all `agents/*/AGENT.md`, any `skills/*/SKILL.md`, and the §5 frontmatter of every Markdown file. It applies the §2.3 skill-reference and narrowing rules, and fails if any manifest, governance file or spec names an agent by anything other than its canonical role ID. Historical council records under `missions/**/councils/` are exempt from the name check only.
