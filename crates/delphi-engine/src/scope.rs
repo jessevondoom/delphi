@@ -446,6 +446,8 @@ pub fn is_registered(ws_dir: &Path, id: &ProjectId) -> bool {
 /// The path rule chooses; then `specs/058` §23.3.1's [`placement`] may only narrow: a held folder drops the chosen layer (the
 /// `default` project included) to home-only and sets `held`. It never substitutes another project (R1).
 pub fn resolve(ws_dir: &Path, cwd: &Path) -> Active {
+    #[cfg(test)]
+    crate::mcp_roots::assert_unlocked();
     let mut active = path_rule(ws_dir, cwd);
     if let Ok(canonical) = std::fs::canonicalize(cwd) {
         if let Some((held, malformed)) = placement_full(home_of(ws_dir).as_deref(), ws_dir, &canonical) {

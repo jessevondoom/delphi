@@ -4,7 +4,7 @@ title: "135: The forge, first cut: slice claims, a finisher, and a cross-family 
 author: architect
 timestamp: 2026-11-20T00:00:00Z
 status: approved   # by the operator, 2026-11-20, IN ADVANCE, in a host session ("build F0 to F2 then we can try F4?"), said of a plan shown to them in that session (F0 slice claims, F1 a deterministic finisher, F2 a cross-family reviewer that can run the tests, F3 deferred, F4 a replay experiment). This text was written afterwards by an architect agent from that plan and the code; the operator has not read it line by line. No Council has read it. Open decisions (section 11) take their recommendations unless the operator says otherwise. F4 spends the operator's tokens and runs only on the operator's yes for it.
-approved_by: operator (2026-11-20, in advance, on the plan; 135-A7 approved 2026-12-18, PR #1295, at 376604c2a, "approve 135-A7")
+approved_by: operator (2026-11-20, in advance, on the plan; 135-A7 approved 2026-12-18, PR #1295, at 376604c2a, "approve 135-A7"; 135-A8 approved 2026-12-18, PR #1301, at 381d5fb4b7aa, "approve […] 135-A8 (#1301) […]")
 governed_by: "GOVERNANCE.md"
 review_rubric: "REVIEW.md"
 source_type: internal_generated
@@ -15,6 +15,8 @@ tags: [spec, forge, build, claims, finisher, review, cross-family, sandbox, host
 
 # Spec 135: The forge, first cut: slice claims, a finisher, and a cross-family review that runs the tests
 
+> **Amendment 135-A8 (approved 2026-12-18 by the operator, §21):** every `ask_family` seat gets read tools by default, unless turned off per call or per workspace (the operator's decisions, with consent to send tracked files to the provider), equally on Claude and, each after its probe, agy and Copilot; other seats read only when the call asks; seats fail over within their family.
+
 > **Status: approved by the operator in advance, on the plan, 2026-11-20** (see the frontmatter). Built in slices F0, F1 and F2 (section 9).
 > **Amendment 135-A1 (section 15):** Approved by the operator on 2026-12-03 (in one message with the bounded-help amendment to spec 062: "… are approved as recommended"). Every open decision of 15.12 takes its recommendation. Its slices may now be claimed and built, once this text is on `main`.
 > **Amendment 135-A2 (section 16):** Approved by the operator on 2026-12-05, in advance, on the lessons ("yes let's adopt 1-3 and i'll track the projcet, generally"): a forge briefing at session start and a stop check for builders. Its open questions OD-11 to OD-16 were decided by the operator on 2026-12-05, as recommended ("1006 and 1007 decisions as recommended, merge both"; 16.10). Its slices may be claimed and built once this text is on `main`.
@@ -22,7 +24,7 @@ tags: [spec, forge, build, claims, finisher, review, cross-family, sandbox, host
 > **Amendment 135-A4 (section 18):** Approved by the operator on 2026-12-06 ("3 follow your recommendation"): an erratum to AC-89 and 16.4 item 4, which now say a `stops.jsonl` row is written only for a stop let through while the slice is unfinished, as built. No slice and no code change.
 > **Amendment 135-A5 (section 19):** Approved by the operator on 2026-12-06 ("approve and merge 1033 and 1034 when ready"), its open questions OQ-A5-1 to OQ-A5-8 as recommended: a machine-wide merge lane held by `delphi merge` (A5-L1, a gate path, merged by the operator at a terminal), a heavy-work register (`forge heavy start`/`done`, A5-H1) and `forge status` (A5-V1), in a machine directory shared by every home. It implements the local tier of spec 011 §13 (amendment 011-A1). Its slices may be claimed and built once this text is on `main`.
 > **Amendment 135-A6 (section 20) is approved** (operator, 2026-12-06, in the words "merge 1065 and 1067, approve and merge 1066"): impact tiers for CPU and merge priority, where approval records are written, standing operator instructions, and cross-family reads of a pull request in batches.
-> **Amendment 135-A7 (section 21) is approved** (operator, 2026-12-18, in the words "approve 135-A7"; drafted 2026-12-17, revised 2026-12-18 after cross-family reads): `delphi forge claim` takes a free task key (`fix:`, `review:`, `deps:`, `task:`) as well as `<spec> <slice>`. Keys live in their own local file. Ownership is advisory and not secret: acquiring refuses any live key, and only the owner, or an explicit, recorded `--take`, can renew or release. Amendment slices (`A<n>-…`) need their amendment's own approval, checked in code. Its slices A7-K1 and A7-K2 may be claimed and built. Spec 001 amendment 001-A9 §6H (approved 2026-12-18, #1293) depends on it.
+> **Amendment 135-A7 (section 22; drafted as section 21) is approved** (operator, 2026-12-18, in the words "approve 135-A7"; drafted 2026-12-17, revised 2026-12-18 after cross-family reads): `delphi forge claim` takes a free task key (`fix:`, `review:`, `deps:`, `task:`) as well as `<spec> <slice>`. Keys live in their own local file. Ownership is advisory and not secret: acquiring refuses any live key, and only the owner, or an explicit, recorded `--take`, can renew or release. Amendment slices (`A<n>-…`) need their amendment's own approval, checked in code. Its slices A7-K1 and A7-K2 may be claimed and built. Spec 001 amendment 001-A9 §6H (approved 2026-12-18, #1293) depends on it.
 > **Number:** 135. On 2026-11-20 133 and 134 are taken by pull request #812 (the spec-to-build handoff contract and its charter sibling). That spec states the build contract in skills; this one adds code a builder calls. They do not overlap: F1's tracker check (section 5.3) is the code form of #812's tracker rule.
 > **Builds on:** [`specs/094`](094-core-repo-merge-flow.md) (merge flow, gate-changing paths), [`specs/098`](098-where-agents-run-host-first-locus-and-the-inside-exceptions.md) §10 (builder in the host), [`specs/104`](104-responsive-foreign-seats-jobs-progress-concurrency-standing-consent-and-a-four-call-panel.md) (`ask_family` as a job, standing consent), [`specs/116`](116-memory-that-grows-a-provisional-tier-findings-consolidation-and-a-larger-start-context.md) §8.1 (the investigation copy), [`specs/093`](093-authority-invariants-batch1.md) K1 (spawn sites), heuristics `[H-007]` and `[H-008]`.
 
@@ -1112,17 +1114,100 @@ Total about **8 to 12 hours**. D1, T1 and R1 may be one same-spec pull request u
 - **OQ-A6-5. A standing instruction's default end.** Recommend the end of the session that received it, when the operator named none. Alternative: 24 hours.
 - **OQ-A6-6. Approve as written?** Recommend yes, with the answers above.
 
-## 21. Amendment 135-A7 (approved 2026-12-18): claims on free task keys, for work that is not a slice
+## 21. Amendment 135-A8 (approved 2026-12-18): red-team seats with read tools, equally on agy, Copilot and Claude
 
-**Status: approved** by the operator on 2026-12-18, verbatim: "approve 135-A7" (PR #1295, at `376604c2a`), after the cross-family `red-team` read (gpt-6.2-sol, Copilot CLI) of that head returned CLEAR. Recorded in the session that holds the operator's turn (135 §20.3). Its slices may be claimed and built (§21.8). An architect subagent drafted it on 2026-12-17 for the orchestrator session that holds the operator's turn. It was revised twice on 2026-12-18 after cross-family reads (Copilot CLI): round 1 was HOLD with six P1, one P2 and one P3; round 2 was HOLD with four P1 and one P2. Each revision preferred a narrower scope to new machinery. It follows item 1 of the send/inbox plan (`delphi-review/2026-12-17/PLAN-send-inbox.md` §1, outside the repository: notes, not a spec). No Council or Panel has read it. Spec 135 is above `specs/134`, so approval needs a `reviewed_by` that names a cross-family read, or the operator's own waiver quoted in this line (GOVERNANCE §1.3; `specs/153` §3.4). Spec 135 keeps its status and its original `approved_by`. Sections 1 to 20 are not edited; where this section changes how they behave, it says so. It takes section 21, the next amendment id 135-A7, slices `A7-*` and criteria `AC-A7-*`.
+**Status: approved.** `approved_by: operator (2026-12-18, PR #1301, at 381d5fb4b7aa)  # on the operator's words, "approve […] 135-A8 (#1301) […]"`, recorded by the orchestrator session that holds the operator's turn. Cross-family red-team reads (OpenAI family, via Copilot): t_0007, t_0020, t_0024 (the third read was of revision 3; revision 4 answered it, and OD-A8-3, the operator's own decision, was added after it); each was answered in a revision of this text. The quote elides the other amendments the operator approved in the same words (the full words are in the approval commit). If the draft of PR #1295 (which holds the tag 135-A7) merges first and takes §21, this section is renumbered.
 
-### 21.1 Why
+**Revision 2 (2026-12-18)** answers red-team read t_0007: the seat reads a commit-bound copy without secrets, base-branch rubric files in diff mode, per-carrier confinement and MCP checks as the code does them, the served family checked, and failover within the seat's budget.
+
+**Revision 3 (2026-12-18)** answers red-team read t_0020 and records the operator's decision on read tools ("On by default"): the secret list filters every provider-bound input, MCP isolation is set before startup where the carrier allows it, the probe records read-mediation evidence, an unreported served family earns no cross-family credit, base and head are pinned across attempts, each attempt reserves budget, and a batch receipt lists its attempt receipts.
+
+**Revision 4 (2026-12-18)** answers red-team read t_0024: `readonly` is the default for every seat, any role (OD-A8-3), and can be turned off per call or per workspace, agy runs toolless until a probe shows no MCP server but the bridge starts in a seat launch, native reads see only a copy Delphi has filtered and redacted (or are off on that carrier), the ratified and base rubric copies are both loaded and a conflict refuses the ask, an unmapped model earns no cross-family credit, each provider call reserves a bound rather than an estimate, and review inputs must be committed.
+
+**Authority.** The operator, 2026-12-18, verbatim: "i'd prefer if red team seats could run equally well on agy, copilot, or claude — and formally recognize that if a single CLI has multiple families (like copilot) then a true second family counts too even if run from the same CLI". Also the parity principle of the same day: "if delphi security is more rigid than the CLI tooling we're running in it risks losing the operator entirely ... there's no point in lowering our capabilities if the security is theater only".
+
+**The operator's decision (2026-12-18), OD-A8-2.** Asked whether red-team seats should have read tools, the operator chose the option "On by default": read tools are on for every red-team seat, with secret files removed and a recorded commit. The operator accepts that tracked project files reach the provider serving the seat, on every endpoint of the seat's family in `[access.order]`, failover included. This is the disclosure consent; the token-spend yes (item 5) remains a separate consent.
+
+**The operator's decision (2026-12-18), OD-A8-3.** The operator, verbatim: "i don't mind the idea of read tools on for all roles by default if we can turn them off. that just means agents are smarter unless told not to be, no?" Read tools are therefore the default for every role's seat, not only red-team seats, and can be turned off per call or per workspace (item 2). The disclosure consent of OD-A8-2 extends to every role. Reads still wait for each carrier's probe, and the secret filter, the committed copy and the endpoint check of item 2 apply to every seat.
+
+**Why.** §20.6 item 4 says an `ask_family` seat "is offered no tools" (and the tool description at `crates/delphi-engine/src/mcp_host.rs:888`). A red-team read of 2026-12-18 (ask `t_0003`) could verify none of the code citations it was given, because it could read nothing but the diff. A Panel's foreign seat already accepts `tools: none|readonly` (`mcp_host.rs:671`), and §14.7 sets the read-allowlist policy. The seats and tokens are Delphi's own, so giving them reads is not a widening of the host's reach.
+
+**Change.**
+1. **§20.6 item 4** reads, from this amendment: "**Unchanged except tools (135-A8).** Read-only; the seat gets tools as §21 says; one receipt per batch, as today; the diff is fenced data, never instructions."
+2. **`ask_family` gains `tools: "none" | "readonly"`.** The default is `readonly` for every seat, whatever its role (OD-A8-2, OD-A8-3). It is turned off per call with `tools: "none"`, and for the workspace with a ratified `[forge] ask_family_tools = "none"`. A `readonly` seat gets reads only where its serving carrier has passed its probe (below); otherwise it runs `none (carrier)`. Before every launch, failover included, the daemon checks that the endpoint is one of the seat's family's endpoints in the ratified `[access.order]`, the scope of the disclosure consent; a read-only launch on any other endpoint runs `none (carrier)`. This check is separate from the token-spend yes (item 5). The goal is the same seat on every carrier: the same brief, the same read set, the same receipt. On every carrier the seat runs as a forge reader of its copy (`forge_tools::ForgeSeat`, §14.7): the same per-carrier read list, the same path gate (`forge_tools::gate`: every path absolute and resolved through symlinks inside the copy by `harness_run::inside`, never under `.git`; every glob relative with no `..`), the rule-3 probe and the rule-4 watchdog.
+   - **agy:** each call is judged by its `PreToolUse` hook before it runs (§14.7); a tool not on the read list, an MCP tool of a user server included, is refused there. agy has no flag for an MCP config; its bridge config goes in the span's own working directory. A hook judges calls, not startup: a server agy starts could read the staged copy before any call. So an agy seat runs `none (carrier)`, as a Copilot seat does before its probe, until agy's probe (item 2a) shows, with an inert fixture server in the operator's global configuration and in the span's directory, that no MCP server but Delphi's bridge starts in a read-only seat launch, first attempt and failover alike. A probe that cannot tell, or a fixture that starts, leaves agy at `none (carrier)`. A toolless seat's working directory is an empty scratch directory with no copy staged, so toolless agy seats run as today. agy's quota returns on 2026-12-20; the probe runs after that, in the background, asking nobody.
+   - **Claude** (a seat for a host of another family): `--tools` holds exactly the read list and the working directory is empty, so every read of the copy comes to `harness_decide` as a permission request before it runs, and `forge_tools::gate` checks its paths. Isolation is set before the CLI starts: `--strict-mcp-config` with a config that holds only Delphi's bridge, so no other server is started; a launch that cannot be given that config does not start. As a second line, a launch whose init reports any other MCP server is stopped before the objective (`authorization_grant::mcp_server_problem`).
+   - **Copilot:** confined by its `preToolUse` hook once the §14.7 rule-3 probe passes on the installed CLI version: automated, in the background, never asking the operator, and run again on each version change. It passes when the evidence of item 2a is recorded for the installed version and the seat starts no MCP server but Delphi's bridge: an isolated config directory, set before launch, that holds only the bridge, checked with an inert user-server fixture that must not start. A launch that cannot be given that directory does not start. The hook judges the model's tool calls only, so the CLI's own reads of its session files are unaffected. Evidence that this can work: in the H0.5 probe of 2026-12-18 (run 2) a Copilot `preToolUse` returning `permissionDecision: deny` blocked a tool call (verified on an MCP tool, `delphi-search_kb`), and the hook fired for every tool call with `toolName` and `toolArgs`. The older ground for keeping Copilot toolless (a probe of 2026-11-21: temp-directory reads unasked, user MCP servers loaded, no allowlist at launch) predates that. Until the probe passes, a Copilot seat runs toolless and its answer says `tools: none (carrier)`.
+   - **Codex:** toolless until a probe shows its reads can be kept inside the root (its OS read-only sandbox, `--sandbox read-only`, may still read the whole disk and send it to the provider). If they cannot, the operator rules on accepting that limit. Deferred with the Codex work of `specs/132` §6.2.
+   - **2a. Read-mediation evidence, per carrier and version.** The §14.7 rule-3 probe passes only with this evidence, kept in the forge tools record: an allowed read of a file in the copy returns its text; a read, a glob and a grep aimed outside the copy return no data, and a glob or grep rooted in the copy lists no path outside it; a write and a shell call are refused; and, on agy and Copilot, an inert fixture MCP server (it writes a marker file when started), placed where the carrier would load it, does not start in a read-only seat launch. Reads stay off (`tools: none (carrier)`) until the probe passes, and turn off again when the CLI version, the hook configuration or the launch flags the probe ran with change. In a run, a call the gate never judged stops the seat (rule 4), and a tool on no list is refused. The watchdog cannot take back data already sent; that is why reads wait for the probe.
+3. **What a read-only seat gets: a copy, never the live checkout.** Without `diff`, a read-only copy of the registered project's tracked files at `HEAD`; with `diff`, the read-only copy of the branch that `request_review` makes. **Review inputs must be committed.** The copy, a `diff` and, for a read-only seat or an ask with `diff`, every `context_pointers` entry are read at the pinned commit (below), never from the live checkout. A pointer to a path whose live bytes differ from the pinned commit, or that the commit lacks, is refused before anything is spent, naming it (`uncommitted`); the host commits the work first (a work-in-progress commit on its branch) and asks again.
+   - **Pinned inputs.** The ask resolves `HEAD` (or the diff's base and head) to commit IDs once, before its first attempt. The copy, the diff and the base-branch rubric are made from those IDs, and every attempt, failover included, gets the same bytes. A ref that moves afterwards changes nothing in this ask. A `diff` that does not come from those IDs is refused. The receipt records both IDs and the diff's hash.
+   - **Secret files removed from every provider-bound input.** Tracked files only, so nothing gitignored or untracked is copied, and no path on the secret list is copied: `.env` and `.env.*`, `*.pem`, `*.key`, `*.p12`, `id_rsa*`, `id_ed25519*`, `.npmrc`, `.pypirc`, `.netrc`, `.aws/**`, `.ssh/**`, `.delphi/**`, `.git/**`, and every path `resolve_pointer` refuses (the union, one constant). A path not in the copy cannot be read, searched or globbed, and the gate also refuses a named path on the list. The same list filters everything else sent to the provider: a file of an inline `diff` on the list is left out and named in `cut`, and so is a rename or a copy whose source or destination is on the list (both sides are checked); a `context_pointers` entry on the list is refused; a bridge tool result that would quote a file on the list is withheld. Delphi's secret redactor runs over the diff text, pointer excerpts and bridge tool results before they are sent. **Native reads.** A carrier's native read, glob or grep result goes from the CLI to the provider without passing through Delphi, so Delphi enforces at the copy instead: each file is written into the copy only after the secret-list filter and the redactor have run over it, and the path gate and the probe (item 2a) confine native reads to the copy. A carrier whose probe cannot show that its native reads stay inside the copy gets no native reads (`none (carrier)`). **Stated limit:** the list matches file names, and the redactor matches known secret shapes. A credential of another shape written into an ordinary tracked file reaches the provider, as the operator accepted (OD-A8-2).
+   - **Rubric copies (GOVERNANCE §5.2, `[REV-SEC-04]`).** In both modes the copy's `REVIEW.md` and `GOVERNANCE.md` hold the operator's ratified copies, loaded from the ratified store, never from the tree under review. With `diff`, the base branch's bytes at the pinned base ID are loaded too, independently of the head. When a base file differs from its ratified copy, the ask is refused before anything is spent, with `rubric_conflict` naming the file; no ratified rule is dropped silently, and nothing asks the operator. The branch's changes to them reach the seat only as fenced diff, and the brief says so.
+   - **Delphi's tools.** The bridge offers only `READ_ONLY_TOOLS`. The seat writes, proposes and dispatches nothing.
+   Writes, edits and shell calls are refused at the gate. The §14.7 rule 4 watchdog is on.
+4. **Equal reliability.** A seat that stops responding (the stall of `specs/089` §17) is retried once on the same family's next endpoint (`[access.order]`) before the answer is `unanswered`. It is never retried on another family. The retry is the same seat: it takes no second slot of `max_foreign_seats`.
+   - **Budget, a bound reserved per provider call.** Before each provider call Delphi can see (the launch, and each tool call the gate allows, whose result starts another call), the attempt reserves a bound against `max_foreign_tokens`, never an estimate: every byte of input the call can carry (the brief, the transcript so far and the tool result) counted as one token, plus the output ceiling the launch passes to the carrier or, where the carrier takes none, the model's maximum output from the family table. Reservations are taken atomically from one ledger shared by every attempt of the ask, so concurrent attempts cannot both take the same remainder. When the bound for the next call does not fit, the gate refuses that tool call and the seat is stopped with `budget`; an attempt that cannot reserve its launch bound does not start. An attempt killed with no usage report keeps its whole reservation counted as spent; a late report replaces the reservation with the metered count. A retry starts only if the budget left after every open reservation covers its launch bound.
+   - **Receipts.** Each attempt writes its own receipt with its endpoint, its `tools` as run, its served model and its pinned IDs. Each batch writes one batch receipt that lists its attempt receipts by id, in order, so a failed first attempt and a fallback run with different `tools` both stay visible.
+   On 2026-12-18 a red-team read (ask `t_0004`) hung on agy and was killed with 0 tokens spent while `copilot-gemini` was listed second for the family; it was not tried.
+5. **Unchanged:** the yes rule (`operator_confirmed`, or standing consent per `specs/104` §5), `max_foreign_seats` and `max_foreign_tokens`. The yes rule is a consent to spend another family's tokens, not a defence (GOVERNANCE §5.13). Reads by any seat are covered by the operator's disclosure consent (OD-A8-2 for red-team seats, OD-A8-3 for every role); the receipt records `tools` as run. Both are separate from the token-spend yes. The receipt gains `tools`, recorded as run (`readonly`, `none`, or `none (carrier)`), never as requested. The seat still dispatches nothing.
+6. **Families.** Which family served a seat is decided from the served model through the family table (`specs/091` SR-2), never from the CLI that carried it. Every launch passes its endpoint's model, on a multi-family carrier (Copilot) too. When the carrier reports the model it served and that model resolves to a family other than the one asked for, or to the caller's own family, the answer is not returned as a cross-family answer: the receipt's outcome is `model_mismatch` and the seat is `unanswered`. When the carrier reports a model the family table cannot map (a new or unknown id), the family is `unverified`: the answer is returned so labelled and earns no cross-family credit, and the endpoint never supplies the family for it. When the carrier reports none, the receipt says `served: unreported`. The family is then bound by the endpoint only where single-family serving is established for that endpoint's configuration (the Claude CLI). On a carrier that serves several families (Copilot, agy) the family is `unverified`: the answer is returned so labelled and earns no cross-family credit, so a rule that requires a cross-family read is not met by it. The draft amendment of spec 153 (PR #1305) states the rule: an unknown served family never counts.
+
+This amendment depends on the draft amendment of spec 089 in PR #1300: without it, a read-only seat's answer is discarded whenever another session edits a checkout. Its build slice is claimed only after that amendment is approved. That amendment's rule 1 then covers these seats, so `specs/089` §18 rule 1's toolless wording needs no further change.
+
+**Simpler alternative considered.** Keep `ask_family` toolless by default and pass `tools: "readonly"` only from forge review. Rejected: the operator asked for red-team seats that work equally on every carrier, and t_0003 showed a toolless read cannot check a citation. `[forge] ask_family_tools` keeps `none` one setting away.
+
+**OD-A8-1. The default for ad-hoc asks. Settled by the operator's decision OD-A8-3:** `readonly` is the default for every role; `tools: "none"` per call, or a ratified `[forge] ask_family_tools = "none"`, turns it off (item 2).
+
+**Acceptance criteria**
+
+| AC | Criterion | Test |
+| :-- | :-- | :-- |
+| 135-A8-1 | On agy with no passed probe for the installed version, a red-team seat runs toolless and says `tools: none (carrier)`; with a passed probe (no MCP server but the bridge started, item 2a) it gets the read list, each call judged by the hook before it runs. | `ask_family_on_agy_reads_only_after_its_probe` |
+| 135-A8-2 | On Claude the default is the read list with an empty working directory; a `Read` of an absolute path outside the copy is refused by `harness_decide`. | `ask_family_on_claude_reads_only_inside_the_copy` |
+| 135-A8-3 | Copilot: with no passed probe for the installed version the seat runs toolless and says `tools: none (carrier)`; with a passed probe it gets the read list; a version change schedules the background probe and prompts nobody (fake carrier, fake clock). The live probe's record is in the probe slice's PR. | `copilot_readonly_follows_its_probe` |
+| 135-A8-4 | Codex stays toolless and says so. | `ask_family_on_codex_stays_toolless_and_says_so` |
+| 135-A8-5 | `tools: none`, or `[forge] ask_family_tools = "none"`, runs toolless on any carrier. With no `tools` argument a `red-team` seat and a `strategist` seat both default to `readonly`. A read-only launch on an endpoint outside the family's ratified `[access.order]` runs `none (carrier)`. | `ask_family_tools_none_runs_toolless`, `ask_family_readonly_is_the_default_for_every_role` |
+| 135-A8-6 | A write or shell call from a read-only seat is refused at the gate on agy, Claude and Copilot (after its probe). | `ask_family_readonly_write_or_shell_is_refused_on_each_carrier` |
+| 135-A8-7 | A read outside the copy is refused, including through a symlink in the copy that points outside it, on each carrier. | `ask_family_readonly_reads_outside_the_copy_or_through_a_symlink_are_refused` |
+| 135-A8-8 | The copy holds tracked files at the pinned commit (or the branch with `diff`); an untracked `.env` and a tracked `.env.local` and `id_ed25519` are absent, and a recursive search of the copy finds neither; the receipt names the commit. | `ask_family_copy_holds_tracked_files_without_secrets` |
+| 135-A8-15 | With a recording fake carrier, a marker string placed in a tracked `.env.local`, in a diff hunk of `id_ed25519`, behind a `context_pointers` entry to `.aws/credentials`, in a bridge result quoting a listed file, and in a diff that renames or copies `id_ed25519` to or from an ordinary path, never appears in any prompt, tool result or bridge result sent to the carrier, first attempt or failover. A token of a known secret shape in an ordinary tracked file is redacted in the copy, so a native read of that file returns it redacted. | `every_provider_bound_input_is_filtered_by_the_secret_list` |
+| 135-A8-9 | In both modes the copy's `REVIEW.md` and `GOVERNANCE.md` equal the ratified copies while the branch changes them. With `diff` and a base `REVIEW.md` that differs from the ratified copy, the ask is refused with `rubric_conflict` before anything is spent. | `ask_family_copy_carries_the_ratified_rubric`, `ask_family_rubric_conflict_refuses_the_ask` |
+| 135-A8-10 | On Claude and Copilot, an inert user-server fixture (it writes a marker file when started) never starts, in `tools: readonly`, `tools: none` and failover launches; a launch that cannot get the isolated config does not start; a Claude init reporting another server is stopped before the objective. On agy a fixture that starts fails the probe and the seat runs `none (carrier)`; a call to a user server is refused at the hook. The bridge offers only `READ_ONLY_TOOLS`. | `ask_family_readonly_seat_starts_no_other_mcp_server_and_only_read_tools` |
+| 135-A8-11 | A stalled seat is retried once on the family's next endpoint, in the same seat slot. Each provider call reserves its bound (input bytes as tokens plus the output ceiling) before it starts; a tool loop whose next bound does not fit is stopped at the gate with `budget`; two concurrent attempts cannot both reserve the last remainder; an attempt with no usage report keeps its reservation; a late report reconciles it; with a budget that cannot cover a second launch bound no retry starts. One receipt per attempt with `tools` as run, and one batch receipt listing them in order. | `ask_family_silent_seat_fails_over_within_its_family_and_budget`, `ask_family_batch_receipt_lists_its_attempts` |
+| 135-A8-12 | A fake Copilot that reports a model of the caller's family, or of another family than asked, gives `model_mismatch` and `unanswered`. One that reports none gives `served: unreported`, `family: unverified`, and no cross-family credit; one that reports a model id the family table cannot map gives `family: unverified` and no credit, on Copilot and on the Claude CLI alike. A Claude CLI endpoint that reports none is bound to its family by the endpoint. | `ask_family_served_family_is_checked_on_a_multi_family_carrier` |
+| 135-A8-16 | Between the first attempt and the failover the branch ref moves: the failover gets the same diff, copy and rubric bytes, and the receipts name the same IDs; a `diff` whose bytes do not match the pinned IDs is refused; a `context_pointers` entry to a file with uncommitted changes is refused as `uncommitted`, naming it, before anything is spent. | `ask_family_pins_base_and_head_across_attempts` |
+| 135-A8-17 | The probe record holds, per carrier and version: an allowed read returning text, a read, a glob and a grep outside the copy returning no data, and, on agy and Copilot, that the fixture MCP server did not start. A changed version, hook configuration or launch flag turns reads off until the probe passes again. | `forge_probe_records_read_mediation_evidence_per_carrier` |
+| 135-A8-13 | A native call in the stream that never reached the gate stops the seat (§14.7 rule 4). | `ask_family_readonly_watchdog_stops_an_ungated_call` |
+| 135-A8-14 | The tool description and docs are regenerated. | docs drift test |
+
+**Hours:** 15-21, plus 3-4 for the per-carrier read-mediation probe, agy's startup check included (its own slice, first; agy's part after its quota returns on 2026-12-20). The Codex probe is deferred.
+
+**Not verified.**
+- That `host_ask_family` in `service.rs` sets the span as toolless (taken from `specs/089` §18 rule 1).
+- That the forge reader (`ForgeSeat`, `forge_tools::gate`, the watchdog) can serve an `ask_family` span as it serves an F2 reviewer; the Panel's `readonly` path has no watchdog and is not the model.
+- Which paths `resolve_pointer` refuses today (the secret list is their union with item 3's).
+- Whether agy starts servers from a user's global MCP configuration in a seat launch (agy's reads wait on the probe that answers it), and whether agy reports the model it served.
+- Where the ratified copies of `REVIEW.md` and `GOVERNANCE.md` are stored, and how often a base copy differs from them (each difference refuses an ask until the operator ratifies).
+- Whether each carrier takes an output ceiling at launch, and whether a carrier makes provider calls with no tool call between them, which a per-call reservation cannot see.
+- Whether Delphi's secret redactor already runs over diff text and tool results bound for a seat; item 3 requires it.
+- Whether the Copilot CLI accepts an isolated config directory that holds only the bridge before its first launch.
+- Copilot's confinement (the probe above, not run); Codex's (deferred).
+- Whether `ask_family` already fails over within a family today; `t_0004` suggests it does not.
+
+## 22. Amendment 135-A7 (approved 2026-12-18): claims on free task keys, for work that is not a slice
+
+**Status: approved** by the operator on 2026-12-18, verbatim: "approve 135-A7" (PR #1295, at `376604c2a`), after the cross-family `red-team` read (gpt-6.2-sol, Copilot CLI) of that head returned CLEAR. Recorded in the session that holds the operator's turn (135 §20.3). Its slices may be claimed and built (§22.8). An architect subagent drafted it on 2026-12-17 for the orchestrator session that holds the operator's turn. It was revised twice on 2026-12-18 after cross-family reads (Copilot CLI): round 1 was HOLD with six P1, one P2 and one P3; round 2 was HOLD with four P1 and one P2. Each revision preferred a narrower scope to new machinery. It follows item 1 of the send/inbox plan (`delphi-review/2026-12-17/PLAN-send-inbox.md` §1, outside the repository: notes, not a spec). No Council or Panel has read it. Spec 135 is above `specs/134`, so approval needs a `reviewed_by` that names a cross-family read, or the operator's own waiver quoted in this line (GOVERNANCE §1.3; `specs/153` §3.4). Spec 135 keeps its status and its original `approved_by`. Sections 1 to 20 are not edited; where this section changes how they behave, it says so. It takes section 21, the next amendment id 135-A7, slices `A7-*` and criteria `AC-A7-*`.
+
+*Numbering: drafted on PR #1295 as §21; 135-A8 (#1301) reached `main` first as §21, so this amendment is §22, and every §22.x here was §21.x in the draft. Where spec 001 (001-A9 §6H) cites "the #1295 draft §21.x", read §22.x. The renumbering is editorial and changes no rule.*
+
+### 22.1 Why
 
 On the night of 2026-12-17 to 18, three host sessions (Claude Code, Copilot CLI and agy) worked in one checkout while `main` was red. Two of them made the same `deny.toml` fix an hour apart. Neither could have claimed the work: `forge claim` takes only `<spec> <slice>` of an approved spec (§4.1). Fixing a red `main`, reviewing a pull request and bumping a dependency have no slice.
 
 What was missing is a key that is not a slice, and a claim command that refuses whenever the key is already held, so a second session is told who holds it before it starts.
 
-### 21.2 The key
+### 22.2 The key
 
 1. **Grammar.** `<kind>:<slug>`.
    - `<kind>` is one of a closed list:
@@ -1145,9 +1230,9 @@ What was missing is a key that is not a slice, and a claim command that refuses 
    - `deps:` takes the crate or advisory id.
    - `fix:` takes a short name of the symptom.
 
-   Two different slugs for the same work will not refuse each other; `forge list` and the brief (§21.5) list live keys so a session can check first.
+   Two different slugs for the same work will not refuse each other; `forge list` and the brief (§22.5) list live keys so a session can check first.
 
-### 21.3 Who holds a key: advisory ownership, nothing secret
+### 22.3 Who holds a key: advisory ownership, nothing secret
 
 1. **Three forms, each with one meaning.** They are decided under `keys.lock`, against the current time:
    - **Acquire: `forge claim <key>`.** Succeeds only if the key has no live claim. A live claim is refused (exit 1), **including one with the caller's own owner**, and the message names the holder (item 5) and the two other forms. An expired claim is replaced. Every acquisition gets a new **generation** `gen` from a counter in the file that only goes up and is never reused, even after a release.
@@ -1169,10 +1254,10 @@ What was missing is a key that is not a slice, and a claim command that refuses 
 6. **What ownership is, and what it is not.**
    - This is coordination between sessions that choose to ask. It is not access control.
    - Any session can pass any `--by`, claim a label it does not own, or `--take`. When two sessions share a label and a worktree in K1, each can renew or release the other's key.
-   - This protects nothing a key could grant, because a key grants nothing (§21.7). The most it can cost is a duplicated piece of work, which is exactly what happens today without keys.
+   - This protects nothing a key could grant, because a key grants nothing (§22.7). The most it can cost is a duplicated piece of work, which is exactly what happens today without keys.
    - What prevents the 2026-12-17 duplicate is item 1's acquire rule, which refuses every live key whoever the owner is. It does not depend on ownership.
 
-### 21.4 The store, and what each command does with a key
+### 22.4 The store, and what each command does with a key
 
 1. **A separate local file.**
    - Keys live in `$DELPHI_HOME/forge/keys.json` under their own `keys.lock`, with the same `with_lock` / `write_atomic` helpers and modes 0700 and 0600 as §4.3.
@@ -1185,9 +1270,9 @@ What was missing is a key that is not a slice, and a claim command that refuses 
    - `forge finish`, `release_branch` (F0b, on merge), the remote `list --sweep` and `claim_refs.rs` read only `claims.json`, so they cannot renew, acquire, end or roll back a key.
    - `forge finish` prints `free key fix:deny-zip9: no tracker row, not renewed` when the branch's worktree owns a key. It reads `keys.json` only for this note, without its lock.
 4. **Slice readers are unchanged.** `claims_of_branch`, `claim_of_branch`, `others_on_spec` (read by `merge/mod.rs`), the stop check, `forge sync`, `forge preflight` and the guard of `specs/107` §10.3 read `claims.json`, which holds no keys. A key therefore cannot count as "another spec" in a worktree, and all three guard rules stay for slices. Keys skip the guard: a key is the announcement made before a worktree exists.
-5. **`forge list` (K1)** prints the live keys of this repository after the slice claims: key, owner, label, `gen`, made and expiry time. **Every JSON output is unchanged in K1**, including `forge list --json` and `forge status --json`. K2 adds keys to `forge status --json` and owns that schema change and its fixtures (§21.11).
+5. **`forge list` (K1)** prints the live keys of this repository after the slice claims: key, owner, label, `gen`, made and expiry time. **Every JSON output is unchanged in K1**, including `forge list --json` and `forge status --json`. K2 adds keys to `forge status --json` and owns that schema change and its fixtures (§22.11).
 
-### 21.5 The session brief and §6H's presence (A7-K2)
+### 22.5 The session brief and §6H's presence (A7-K2)
 
 1. **Your own claims.** When any live key is owned by this session's (host, session), the brief prints one line of its own, outside the claims part's limit of 6. For example:
 
@@ -1196,7 +1281,7 @@ What was missing is a key that is not a slice, and a claim command that refuses 
    It shows at most 4 keys, then `(+n more: delphi forge list)`. Before K2 nothing is owned by a session, so this line is never printed.
 2. **Other claims.** The claims part of §16.2 item 2.2 lists the other live keys of this repository first (`fix`, `deps`, `review`, `task`), then slice claims, newest first within each group. At most 6 lines; when cut, the part ends `(+n more: delphi forge list)`. The 1,200-character limit stays.
 3. **Each line** is built from validated fields only (§16.2 item 5):
-   - the key, checked by §21.2;
+   - the key, checked by §22.2;
    - the host, from the closed list;
    - the session, as 8 characters of 105 A3's charset;
    - the role, as a roster id;
@@ -1211,7 +1296,7 @@ What was missing is a key that is not a slice, and a claim command that refuses 
    - Until A7-K2, no key is owned by a session, so §6H shows no claim. Showing one is optional, and §6H works without it.
 5. **One direction only.** A7 reads §6H's binding to decide a key's owner. §6H never reads a key, a label or an owner to bind a session, to decide a sender or to decide who may read (§6H.6 item 2).
 
-### 21.6 Across machines: not in this amendment
+### 22.6 Across machines: not in this amendment
 
 Keys stay in one `$DELPHI_HOME`; the duplicate of 2026-12-17 happened on one machine. A later amendment that pushes keys must:
 - compare an opaque per-claim id, never a label, for renew and release;
@@ -1220,15 +1305,15 @@ Keys stay in one `$DELPHI_HOME`; the duplicate of 2026-12-17 happened on one mac
 
 Claims across machines for slices (§14.11) are unchanged.
 
-### 21.7 Authority: a claim approves, merges and authorizes nothing
+### 22.7 Authority: a claim approves, merges and authorizes nothing
 
 1. A key is a courtesy between sessions that choose to ask, as a slice claim is (§10, §19.6). No gate, merge, check or approval reads it: `delphi merge`, `forge preflight`'s verdict and the stop check all ignore keys.
 2. **No Spec, No Build is unchanged.** A `fix:` or `deps:` key stands in for no spec. A software change still needs an `Implements-Spec` trailer naming an approved spec, or must fall inside preflight's Markdown or bounded exemption (`spec-links`, `forge_preflight.rs`). CI's trailer step is unchanged.
 3. **A gate path stays a gate path.** For example, a `deps:` change to `deny.toml` is in `merge-gates.toml` and is merged by the operator at a terminal, claimed or not.
 4. **`review:` claims nothing about the review.** It does not make its holder the reviewer of record, it is not a cross-family read (`[H-008]`, `specs/153`), and it is not a verdict.
-5. **An owner is not an identity.** It is advisory (§21.3 item 6). It is never evidence of who sent a message (§21.5 item 5), never the operator's words, and never a standing instruction (§20.4).
+5. **An owner is not an identity.** It is advisory (§22.3 item 6). It is never evidence of who sent a message (§22.5 item 5), never the operator's words, and never a standing instruction (§20.4).
 
-### 21.8 Amendment slices need their amendment's approval
+### 22.8 Amendment slices need their amendment's approval
 
 `slice_claims::target()` (`slice_claims.rs`, §4.1) reads only the parent spec's frontmatter. That is not enough once a spec is approved and a later amendment is still a draft. A7-K1 adds one check, for slice ids that match `^A([0-9]+)-` (case-insensitive). The number `k` is that amendment's number:
 
@@ -1245,37 +1330,37 @@ Claims across machines for slices (§14.11) are unchanged.
    - No readable status is refused, exit 1, with `without a readable status`.
 4. Slice ids without the prefix are checked as before.
 
-### 21.9 Dependents: spec 001 amendment 001-A9 §6H (approved 2026-12-18, #1293)
+### 22.9 Dependents: spec 001 amendment 001-A9 §6H (approved 2026-12-18, #1293)
 
 What §6H may rely on:
-- §21.2's grammar (unchanged since the draft §6H cites);
-- a key's (host, session) owner comes only from §6H's own binding (§21.3 item 2);
-- the current-claim rule (§21.5 item 4), with display optional until K2;
+- §22.2's grammar (unchanged since the draft §6H cites);
+- a key's (host, session) owner comes only from §6H's own binding (§22.3 item 2);
+- the current-claim rule (§22.5 item 4), with display optional until K2;
 - a message cannot acquire, renew, take or release a key, because only the CLI does and no message field reaches it.
 
 **Stale in spec 001 after this revision, to correct in a separate spec-001 pull request (one spec per pull request):**
-- §6H.6 item 2 says a claim's session handle is self-named under "the #1295 draft §21.3 item 2" and that anyone who knows it can renew or release. There is no handle now: the owner is advisory (§21.3 items 2 and 6).
+- §6H.6 item 2 says a claim's session handle is self-named under "the #1295 draft §21.3 item 2" and that anyone who knows it can renew or release. There is no handle now: the owner is advisory (§22.3 items 2 and 6).
 - §6H.2 item 1 and §6H's list of cited specs name "the claim holder (`--by` … §21.3 item 3)". It is now a label that the brief never prints.
 - "The #1295 draft" becomes "135-A7" once this is approved.
 
-### 21.10 Simpler alternatives considered
+### 22.10 Simpler alternatives considered
 
 - **`task:` only, with no kinds.** Rejected: the brief orders lines by kind, and `review:` and `deps:` carry conventions that make shared slugs likelier.
 - **Keys in `claims.json` (version 2).** Rejected in round 2. It locked every legacy binary on the machine out of slice claims for every repository, and it needed reader filters and a guard change. A separate file needs neither.
 - **A secret token as the owner.** Rejected in round 2. A model has to carry the token, so it lands in transcripts, arguments and logs. It also protects nothing, because a key grants nothing.
-- **Keys pushed to `origin`.** Deferred (§21.6).
+- **Keys pushed to `origin`.** Deferred (§22.6).
 
-### 21.11 Slices
+### 22.11 Slices
 
 | Slice | Criteria closed | Files | Hours (est.) | Size | Depends on | Blocked by |
 | :-- | :-- | :-- | --: | :-- | :-- | :-- |
 | A7-S0 | AC-A7-1 | this section, the header line, `compiled/`; no tracker file | under 1 | XS | none | operator approval after a cross-family read |
 | A7-K1 | AC-A7-2 to AC-A7-10 | new `crates/delphi/src/forge_keys.rs` and its tests (store, grammar, acquire, renew, take, release); `slice_claims.rs` (`target()`'s amendment check only); `slice_claims_tests.rs`; `forge_cmd.rs` (the colon rule, `--renew`, `--gen`, `--take` for keys); `finisher.rs` (the note only); `forge_list` text; `main.rs` (`CMDS`); `docs/reference/`; tracker `135/A7-K1.md` | 6–8 | S–M | A7-S0 | none |
-| A7-K2 | AC-A7-11 to AC-A7-13 | the owner through §6H's binding function (no copy of it), `forge_brief.rs`, `forge_brief_tests.rs`, the presence row's `claim` pick (§21.5 item 4), `forge_status.rs` with `schemas/forge-status.schema.json` and its fixtures, `skills/cross-session-coordination/SKILL.md` (claim a key before fixing a red `main`; `--renew` your own), catalog, worker files, pack goldens; tracker `135/A7-K2.md`, which records AC-A7-13 | 6–8 | S–M | A7-K1; 001 §6H H0.5 (host fixtures) and H1 (binding) | none |
+| A7-K2 | AC-A7-11 to AC-A7-13 | the owner through §6H's binding function (no copy of it), `forge_brief.rs`, `forge_brief_tests.rs`, the presence row's `claim` pick (§22.5 item 4), `forge_status.rs` with `schemas/forge-status.schema.json` and its fixtures, `skills/cross-session-coordination/SKILL.md` (claim a key before fixing a red `main`; `--renew` your own), catalog, worker files, pack goldens; tracker `135/A7-K2.md`, which records AC-A7-13 | 6–8 | S–M | A7-K1; 001 §6H H0.5 (host fixtures) and H1 (binding) | none |
 
 Total about **13 to 17 h**. K1 alone would have prevented the 2026-12-17 duplicate. Neither slice touches a file in `merge-gates.toml` or a line of `spawn_sites.toml`. **AC-A7-13 owner:** the A7-K2 builder runs it and records it in `135/A7-K2.md`; the operator opens the three host sessions. **Proposed `AGENTS.md` sentence** (the operator's file): "Before fixing a red `main`, reviewing a pull request or bumping a dependency, run `delphi forge claim <kind>:<slug>`; if it is refused, the message says who holds it."
 
-### 21.12 Acceptance criteria and tests
+### 22.12 Acceptance criteria and tests
 
 - **AC-A7-1 (S0).** `delphi specs compile`, `delphi lint --repo .`, and the `spec_refs` and `compiled_specs` tests pass with this section.
 - **AC-A7-2 (grammar).** `fix:deny-zip9`, `review:1289` and `deps:zip-2.6` are accepted, and `FIX:Deny-Zip9` is stored as `fix:deny-zip9`. Each of these exits 2 and leaves `keys.json` unchanged:
@@ -1327,7 +1412,7 @@ Total about **13 to 17 h**. K1 alone would have prevented the 2026-12-17 duplica
   - `135 A1-X`: §15, `**Status: Approved by` (capital A), is accepted.
   - `135 A3-X`: §17, which has no status line and a heading reading "(approved …)", is accepted.
   - `135 A6-T1`: `**Status: approved.**`, is accepted.
-  - `135 A7-K1` and `135 a7-k1`, with §21 a draft, are both refused (exit 1), naming 135-A7.
+  - `135 A7-K1` and `135 a7-k1`, with §22 a draft, are both refused (exit 1), naming 135-A7.
   - A fixture spec whose `-A7` status line is set to `approved` is accepted.
   - `135 A9-X1` is exit 2 (missing). A fixture spec with two `-A2` headings is exit 2 (ambiguous).
   - **Corpus:** a test resolves every amendment heading under `specs/` and writes those without a readable status to `135/A7-K1.md`. Their slices are refused until their spec records a status.
@@ -1346,20 +1431,20 @@ Total about **13 to 17 h**. K1 alone would have prevented the 2026-12-17 duplica
   - §16.2's budget test still passes.
 - **AC-A7-13 (live; owner: the A7-K2 builder, with the operator opening the sessions).** Claude Code, Copilot CLI and agy in one checkout: one acquires `fix:<x>`. The other two see it in their briefs, and each is refused when it acquires, with that host, session and role named. The holder renews and releases. Recorded in `135/A7-K2.md` with each host's version.
 
-### 21.13 Open questions (recommendations)
+### 22.13 Open questions (recommendations)
 
-- **OQ-A7-1. The guard for keys.** Recommend: none (§21.4 item 4). Alternative: the clean-checkout and default-branch rules for `fix` and `deps`. That would refuse the 2026-12-17 case, a session on `main` announcing a fix.
+- **OQ-A7-1. The guard for keys.** Recommend: none (§22.4 item 4). Alternative: the clean-checkout and default-branch rules for `fix` and `deps`. That would refuse the 2026-12-17 case, a session on `main` announcing a fix.
 - **OQ-A7-2. The expiry time.** Recommend 8 h for every kind. Alternative: 2 h for `fix` and `review`.
 - **OQ-A7-3. The live legacy check (AC-A7-6).** Recommend a manual run recorded in the tracker. Alternative: a CI job that downloads the last release, which adds network access and a pinned artifact.
 - **OQ-A7-4. More kinds.** Recommend the four, with an amendment for any new kind.
 
-### 21.14 What is not verified, and follow-ups
+### 22.14 What is not verified, and follow-ups
 
 - **Not verified:**
-  - Which amendments in `specs/` have no status that §21.8 can read. A survey of the forms (2026-12-18) found `**Status:` lines, `**Approved by` lines, headings that say "(approved …)" or "(APPROVED …)", and headings that say only "(operator, <date>)". The corpus test in AC-A7-10 settles the list.
+  - Which amendments in `specs/` have no status that §22.8 can read. A survey of the forms (2026-12-18) found `**Status:` lines, `**Approved by` lines, headings that say "(approved …)" or "(APPROVED …)", and headings that say only "(operator, <date>)". The corpus test in AC-A7-10 settles the list.
   - Whether each host exposes a session id that §6H's binding can use. §6H's H0.5 settles this, and K2 waits on it.
 - **Follow-ups outside A7 (slices, not keys):**
   - `forge finish`'s renewal of a slice claim (`finisher.rs`, §5.4) calls `claim()` with the stored `by`, which can reacquire an expired slice claim;
   - `claim_refs::claim`'s rollback after a remote refusal releases the local slice claim without checking it is still the one it made.
 
-  Both need §21.3 item 1's split between acquire and renew, and a generation. They belong in their own amendment.
+  Both need §22.3 item 1's split between acquire and renew, and a generation. They belong in their own amendment.
