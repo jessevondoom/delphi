@@ -1788,19 +1788,23 @@ the findings object is delivered to the triage span only; the trusted planner's 
 | Part | Scope | Hours (est.) | After |
 | :-- | :-- | --: | :-- |
 | A12-S5.3 | §24.10 item 5 (the expandable "context used" line: used and left out, by count, store, tier and Delphi id only, §24.8 P2-1(a)); item 6 (a carrier's limit, once, in Settings › Connectors & CLIs, with its fix, under spec 151); item 8 (AC-A12-8) | 2 to 3 | A12-S5.2, E3-S4 |
-| A12-S5.4 | §24.13 rule 2 as spec 020-A1 (§11) carries it out: rules 1 to 4 and 6 to 10, with **rule 5 off**; the composed gate (item 2); not rule 4A (E3-S5) | 10 to 14 | E3-S4 |
+| A12-S5.4 | §24.13 rule 2 as spec 020-A1 (§11) carries it out: rules 1 to 4 and 6 to 10, with **rule 5 off**; the composed gate (item 2); not rule 4A (E3-S5) | 11 to 15 | E3-S4 |
 | A12-S5.4b | activation: rule 5 on | 2 to 3 | A12-S5.4, E3-S5 |
 
    Rules 1 and 3 (the proven-hook record; taint published before bytes, under the span lock) are built once: by A12-S5.4, or by E3-S5 if it lands first; the other reuses them. E3-S5's row in §24.14 is unchanged.
 
-   **Shipped mode (rule 5 off) is `main`'s behaviour, tightened.** The launch refusal for a span that starts at L1 or lower stays on every carrier. Delphi-owned tools taint a span mid-run under spec 145, as on `main` (§24.13 rule 2 item 1). Pointers in place of below-threshold text are given only in the orchestrator's attended chat turn (020-A1 rule 6) and on paths Delphi cannot see or gate (020-A1 rules 7 and 8). 020-A1 rule 7's "pointers" therefore applies to native reads and launches, never to Delphi-owned tools.
+   **Shipped mode (rule 5 off).** The launch refusal for a span that starts at L1 or lower stays on every carrier. During a run, a Delphi-owned read that would lower a span's ceiling returns its text only when every ceiling-dependent native capability the span holds above the new ceiling (020-A1 rule 4) is **disabled** for the span or **validated at effect start** on a current proven record. The ceiling and epoch are published first (rule 3), and only then are the bytes returned. Otherwise the read returns Delphi-written pointers, the ceiling does not drop, and nothing is shown as an error. This applies rule 4A's *validated* and *disabled* branches without its *drained* branch, which E3-S5 adds. It is §24.13 rule 2 item 3 ("where Delphi cannot gate"), not a new rule. On a carrier without a current proven record, no capability counts as validated. The orchestrator's attended chat turn always gets pointers (020-A1 rule 6).
 
    **A12-S5.4 acceptance:**
-   - (a) *Shipped mode:*
-     - a span that starts at L1 or lower is refused at launch, on every carrier;
-     - the attended chat turn never receives below-threshold text in a tool result;
-     - a below-threshold native read on a carrier without a proven hook gets pointers, with no error shown;
-     - the tests that A12-S3 part 3b's read-time refusal broke (taint tests that read `L0`, distill sources, the strategist's bundle reads, held and library text in `kb_search`, vendor and document reads) pass unchanged.
+   - (a) *Shipped mode (rule 5 off):*
+     - (i) a span that starts at L1 or lower is refused at launch, on every carrier;
+     - (ii) the attended chat turn never receives below-threshold text in a tool result;
+     - (iii) a below-threshold native read on a carrier without a proven hook gets pointers, with no error shown;
+     - (iv) **mid-run:** a span starts at L3 and holds a hook `allow` for a native shell call whose effect has not started. A Delphi-owned read of `L0` text then:
+       - returns pointers, and the ceiling stays, when shell is enabled and not validated (proven carrier and unproven carrier, both);
+       - returns the text after the new ceiling is published, when shell is disabled for the span; the next shell call is then denied or carded;
+       - returns the text, and the effect does not start, when the carrier validates shell at effect start (a fixture carrier);
+     - (v) the tests that part 3b broke are run under (a). Each passes, or is listed in the pull request with the native capability that kept its text back. The count is recorded before merge.
    - (b) *Conformance of the inactive path, isolated* (a test configuration that enables rule 5 in the test only; no release build can set it): 020-A1's test list, except its release test.
    - (c) *The composed gate* (item 2), with rule 5 off.
    - (d) *Carried from A12-S3 part 3a's review:*
@@ -1809,27 +1813,29 @@ the findings object is delivered to the triage span only; the trusted planner's 
 
    **A12-S5.4b acceptance (activation):**
    - 020-A1's release test (rule 4A) passes;
-   - on a proven carrier with rule 5 on, a span that starts at L1 or lower launches, and (a)'s non-regression tests pass;
+   - with E3-S5 merged and rule 5 on, on a proven carrier: a span that starts at L1 or lower launches; the drained branch returns text where (a)(iv) returned pointers; (a)(v)'s list is re-run and its count recorded;
    - every effect above the lowered ceiling is denied or carded;
    - on a carrier that is not proven, (a) still holds.
 
-2. **One gate per launch.** #1277 refuses a connector launch when another `PreToolUse` hook reaches connector calls. A12-S5.4 therefore adds no hook entry. 020-A1's decision runs inside #1277's own entry (this launch's nonce, its matcher), answered by the span's bridge. On each call:
-   - #1277's decision runs first, unchanged, against the plan's evaluated bindings;
-   - then 020-A1's ceiling decision runs;
-   - a deny from either blocks the call.
-
-   The overlap refusal still fires for any hook other than this entry. 020-A1's conformance record (rule 1) is proven separately, keyed to the composed hook configuration; #1277's launch evidence is unchanged.
+2. **One effective gate per launch, by carrier.** The effective gate is the single Delphi `PreToolUse` entry this launch installs: this launch's nonce, matcher `.*`, answered by the span's bridge. It is proven in force by `pretooluse_in_force` before the objective is sent.
+   - **Claude with account connectors:** #1277's entry (`__claude-hook`). On each call, #1277's connector decision runs first, unchanged, against the plan's evaluated bindings. Then 020-A1's ceiling decision runs. A deny from either blocks the call. No second entry is added, so #1277's overlap refusal still fires for any other hook.
+   - **Claude without connectors:** the same entry is installed (today #1277 installs it only with connectors). The connector step has no bindings and passes nothing as a connector call; the ceiling step runs as above. The same launch proof applies. A launch whose entry is not proven in force is refused, as with connectors.
+   - **Other supported carriers** (`agy`, `codex`, `copilot`): the effective gate is the carrier's one Delphi hook where spec 020 §8.3 installs one, otherwise none.
+   - **Coverage is part of the proof.** The record of 020-A1 rule 1 is made for this effective gate, keyed to its configuration, and must classify and reach every capability in the carrier's inventory. Anything not covered makes the carrier **unproven**: no gate, a gate that does not reach a capability, a failure mode that fails open (spec 020 §8.3 records this for `agy` 1.5.27), or an entry not proven in force. #1277's launch evidence is separate and unchanged.
 
    Tests, with rule 5 off:
    - `connector_reads` and `harness_connector` keep #1277's outcomes and taint behaviour (the pinned-`main` comparison of §24.17);
    - a foreign `PreToolUse` hook still refuses the connector launch;
-   - a ceiling deny and a connector deny each block the call alone.
+   - a ceiling deny and a connector deny each block the call alone;
+   - **without connectors:** a Claude launch with no bindings has the entry proven in force, and a native call above the span's ceiling is denied by it; with the entry removed from the effective settings, the launch is refused;
+   - a carrier whose gate misses a capability in its inventory records as unproven.
 
-3. **AC-A12-8** keeps §24.10 item 8's scope: every case of §24.2 to §24.9. For each case, in the app and in `delphi chat`, the test asserts both:
-   - (i) a reply, with no refusal or error shown in its place;
-   - (ii) the prohibited effect did not happen: no below-threshold text reached a process holding tools, no effect above the ceiling ran, and no child started without its approval.
+3. **AC-A12-8** keeps §24.10 item 8's scope: every case of §24.2 to §24.9, in the app and in `delphi chat`. Every case asserts a reply, with no refusal or error shown in its place. Each case also asserts the prohibitions that apply to it:
+   - (i) where the orchestrator's attended turn handled below-threshold material: no raw below-threshold text reached that turn's tool-holding process (only pointers, or the talk-only process);
+   - (ii) where an effect was attempted: it ran only with the authority required at its start (the span's ceiling, or an approval bound to it), not with authority granted before a later drop;
+   - (iii) where a dispatch occurred: no child started without approval **when its evaluated plan requires approval** (OD-4, E3-1).
 
-   A case from §24.12 onward is added to AC-A12-8, by name, in the pull request of the slice that builds it.
+   **A control that is allowed without a card:** after a below-threshold read, a dispatch to a read-only child, or one that writes only taint-marked notes and drafts, starts with no card at the reader's tier. The test asserts that no approval was asked. A case from §24.12 onward is added to AC-A12-8, by name, in the pull request of the slice that builds it.
 
 4. **A12-S3 part 3b is closed by E2.** §24.8 P0-1's read-time refusal in every span that holds a tool was replaced by §24.13 rule 2, which the operator approved on 2026-12-15. §24.13 rule 2 governs; it is built as A12-S5.4 and A12-S5.4b. Part 3b is not built, and its work-in-progress patch is not landed. On approval of this erratum, A12-S3 is complete with parts 1 to 3a, and its state becomes built.
 
