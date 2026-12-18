@@ -1067,6 +1067,10 @@ Total about 50-69 hours. The gated-tool list, the daemon's stamping input and th
 
 **Hours:** 3-5 for the build, its four tests and the case table, plus 1 for the live check of 001-A10-6 (18 seat reads: 9 cases, 2 families); the REVIEW.md and GOVERNANCE.md lines are the operator's at a terminal. Revision 3's text took about 1 hour.
 
+| Slice | Work | Hours |
+| :-- | :-- | :-- |
+| A10-S1 | `agents/red-team/AGENT.md` §2 item 4 and §3 blind spot, ACs 001-A10-1 to -5, and the live check 001-A10-6 | 4-6 |
+
 **Not verified.** That a daemon seat's IPR uses the manifest's full body (the reads t_0007 and t_0009 say they held the AGENT.md and the charter; the IPR builder was not read). What `AgentManifest::host_body` drops beyond inside-only sections. The reads cite charter v0.10 while `main` is v0.11, so the trait reaches a workspace's seats only after a release and the operator's `delphi update`. The test file names are proposals. How a reviewer can see a host's effective policy for a session: Claude Code layers managed, user, project and local settings plus a permission mode; the equivalents for Copilot CLI, agy and Codex were not checked. If that evidence is rarely available, most parity findings will land in the unknown case, and the trait will withdraw less theater than the operator intends; 001-A10-6 is the first measure of it. Whether seats decide the nine cases reliably beyond one run is unmeasured.
 
 ## 7. Verification Plan

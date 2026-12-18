@@ -2665,6 +2665,43 @@ pub(crate) mod tests {
         assert!(last["tools"].as_array().is_none_or(|a| a.is_empty()), "a toolless seat is offered nothing: {}", last["tools"]);
     }
 
+    // `specs/001` §6I AC 001-A10-3: the system sections of a daemon red-team seat on another family, run as `host.ask_family` runs it
+    // (`panel_foreign_run_seat`, tool-less, Round 1), carry the parity test whole: §2 item 4 and the §3 blind spot of the ratified manifest.
+    // The seat's role block is the manifest body `load_manifest` reads (engine.rs, the span's `Ipr`), so this is the brief a seat receives.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn ask_family_red_team_seat_brief_carries_the_parity_test() {
+        let f = crate::testkit::setup(vec![], 50.0, |_| {});
+        two_families(&f);
+        f.model.respond_with(|_| Step::text("OPTION: x\nmy stance"));
+        let tid = f.m.next_task_id();
+        let mut created = EventEnvelope::new(&f.m.id, "task.created", json!({"prompt": "q", "target": "ask_family", "flow": "council", "venue": "panel", "seat": "red-team"}));
+        created.task_id = Some(tid.clone());
+        f.m.append(created).await.unwrap();
+        let st = f.engine.panel_foreign_run_seat(&f.m, &tid, "A host agent asks for your advice. Proposition: q".into(), "q", "red-team", "gemini", 1, None, true).await;
+        assert!(matches!(&st, Stance::Said(t) if t.contains("my stance")), "{st:?}");
+        let reqs = f.model.requests();
+        let req = reqs.last().unwrap();
+        // Every string of the request, whatever the provider's dialect puts the system sections under; the role block is found by its tag.
+        fn strings(v: &Value, out: &mut Vec<String>) {
+            match v {
+                Value::String(s) => out.push(s.clone()),
+                Value::Array(a) => a.iter().for_each(|x| strings(x, out)),
+                Value::Object(o) => o.values().for_each(|x| strings(x, out)),
+                _ => {}
+            }
+        }
+        let mut all = Vec::new();
+        strings(&req.body, &mut all);
+        let system = all.into_iter().filter(|s| s.contains("<role nonce=")).collect::<Vec<_>>().join("\n");
+        assert!(!system.is_empty(), "no role section in the seat's request: {}", req.body);
+        for text in crate::mcp_packs::tests::red_team_parity_texts() {
+            assert!(system.contains(&text), "the seat's system sections lack, whole: {text}");
+        }
+        for phrase in crate::mcp_packs::tests::RED_TEAM_PARITY_PHRASES {
+            assert!(system.contains(phrase), "the seat's system sections lack `{phrase}`");
+        }
+    }
+
     /// Run a whole daemon Council whose red-team Round 1 seat tries to write a file shaped like a Council record. Returns the tools each
     /// Round 1 and synthesis request was offered, and the text that followed the write.
     async fn council_seat_tries_a_write(host: bool) -> (Fx, Vec<(String, Vec<String>)>, String, &'static str) {

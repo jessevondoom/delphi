@@ -17,6 +17,8 @@ pub mod assign;
 pub mod corroboration;
 pub mod fact_check;
 pub mod fact_fetch;
+#[cfg(test)]
+mod fetch_inventory_tests;
 pub mod finding_record;
 pub mod findings;
 pub mod library;

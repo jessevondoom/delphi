@@ -173,7 +173,10 @@ fn images_host(url: &str) -> String {
 /// `root` is the folder the entries live in; pictures go beside them. Blocking: it makes requests.
 #[allow(clippy::too_many_arguments)]
 pub fn process(transport: &dyn Transport, list: &TrustedList, root: &Path, host: &str, page_url: &str, html_body: &str, md: &str, per_entry: usize, job_left: usize) -> Outcome {
-    process_some(transport, list, root, host, page_url, html_body, md, per_entry, job_left, None, false)
+    // `specs/098` §22.1 item 5: every picture request reads the operator's block (see `keep_for_source`).
+    let installed = crate::operator_sources::installed();
+    let guarded = crate::operator_sources::Guarded { inner: transport, home: installed.as_deref() };
+    process_some(&guarded, list, root, host, page_url, html_body, md, per_entry, job_left, None, false)
 }
 
 /// [`process`], judging only the pictures whose addresses are in `named` when it is given (a host's `record_research` names the
@@ -297,7 +300,12 @@ pub fn keep_for_source(lib: &crate::library::Library, id: &str, page_url: &str, 
     let md = html::to_markdown_with_images(html_body, page_url, 200_000).markdown;
     let stage = lib.root().join(".staging").join(format!("pictures-{}-{}", id, std::process::id()));
     let _ = std::fs::remove_dir_all(&stage);
-    let done = process_some(rules.transport, rules.list, &stage, &host, page_url, html_body, &md, rules.per_source, rules.left, named, rules.svg);
+    // `specs/098` §22.1 item 5: a picture is a source fetch, so each request and redirect hop reads the operator's block, and a list
+    // that does not parse or cannot be read refuses it, as `fact_fetch` does. The home is the one this process installed, else the
+    // library's own (`<home>/library`).
+    let installed = crate::operator_sources::installed();
+    let guarded = crate::operator_sources::Guarded { inner: rules.transport, home: installed.as_deref().or_else(|| lib.root().parent()) };
+    let done = process_some(&guarded, rules.list, &stage, &host, page_url, html_body, &md, rules.per_source, rules.left, named, rules.svg);
     out.fetched = done.fetched;
     let retrieved = delphi_core::time::now_rfc3339();
     let records: Vec<serde_json::Value> = done

@@ -103,6 +103,8 @@ fn summary_view(lib: &Library, id: &str) -> Value {
 }
 
 pub fn cli(args: &[String], home: &Path) -> i32 {
+    // `specs/098` §22.1 item 2: `delphi sources` refreshes the last-good snapshot when it sees a clean parse of the operator's list.
+    let _ = delphi_engine::operator_sources::standing(home);
     let lib = Library::in_home(home);
     let rest = &args[args.len().min(1)..];
     match args.first().map(String::as_str) {
