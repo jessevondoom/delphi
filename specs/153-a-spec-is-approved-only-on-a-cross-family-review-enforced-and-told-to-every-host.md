@@ -504,28 +504,47 @@ No rulings at all: host-declared records never count until 153-A2 OD-A7 binds th
 
 **Status: draft.** Not in force until the operator approves it; it needs a cross-family red-team read first.
 
+Revision 2 (2026-12-18) answers red-team read t_0012: A4 classifies the reviewer's family only, an unmapped or unreported model is `unknown`, and the acceptance criteria are split between the `ask_family` answer now and V0's verifier.
+
 **Authority.** The operator, 2026-12-18, verbatim: "i'd prefer if red team seats could run equally well on agy, copilot, or claude — and formally recognize that if a single CLI has multiple families (like copilot) then a true second family counts too even if run from the same CLI".
 
 **What it states.** §2 item 1 says two carriers of one lineage are one family. This amendment states the converse as a rule:
 1. **One CLI can carry several families.** A carrier (a CLI or endpoint) is not a family. Copilot CLI, for example, serves Claude, GPT and Gemini models. Which family served a seat is decided only from the seat's `served_model` in its receipt, through the family table (`specs/091` SR-2), never from the carrier, the endpoint name or the CLI the asking session runs in.
-2. **A true second family counts, whatever carried it.** A `red-team` read served by a Gemini model through Copilot counts as cross-family for a Claude author and a Claude asker, exactly as one served through agy does. A read served by a Claude model through Copilot does not count for them, whatever CLI carried it.
-3. **The same CLI as the asker does not matter.** A host session running in Copilot CLI may ask for a read that Copilot serves on another family's model; it counts when the served family differs from `author_family` and `asking_family` (§2, OD-6).
-4. **What must hold for it to count.** The receipt carries a `served_model` that the family table maps to a known family (not `unknown`), as today. A carrier that does not report the model it served (`served_model` absent) cannot give a counting read, whatever family was requested. A substitution the receipt shows (`family_substituted`) is judged by the served family, as today.
+2. **A true second family is cross-family, whatever carried it.** A `red-team` read served by a Gemini model through Copilot is cross-family for a Claude author and a Claude asker, exactly as one served through agy is. A read served by a Claude model through Copilot is not, whatever CLI carried it. Being cross-family is one condition of §3.2; every other condition stays (item 5).
+3. **The same CLI as the asker does not matter.** A host session running in Copilot CLI may ask for a read that Copilot serves on another family's model. That read is cross-family when the served family differs from `author_family` and from `asking_family` (§2, OD-6).
+4. **The served identity.**
+   - The receipt's served model is what the carrier reported (`carrier_claimed`, `seat.rs`; `specs/091` SR-1), never the model's own words and never the request. This holds for every carrier alike: A4 ranks no carrier's report above another's and adds no trust to any.
+   - It must be a concrete model id that the family table maps to one known family. An alias or router label the table does not map (for example `auto`) is `unknown`.
+   - A receipt with no carrier-reported model is `unknown`, whatever was requested.
+   - A substitution the receipt shows is judged by the served family. Requested Gemini and served Claude is the same family as a Claude author, never cross-family.
+   - Copilot names the model at launch and checks it against the one its stream reports (`harness.rs`, `Cli::Copilot`; `specs/051` S1).
+   - **Residual:** a carrier that reports the requested model while serving another defeats this, on any carrier. Delphi has no stronger evidence of the served model than the carrier's report.
+5. **What A4 does not change.** It changes how the reviewer's family is classified, and nothing else.
+   - `author_family` stays declared (§2 item 1).
+   - `asking_family` stays the host's own word until 153-A2 OD-A7 (§12.2 item 6).
+   - 153-A2 item 6's fail-closed rule (no host-declared record counts) and 153-A3's rulings stand.
+   - A read that is cross-family under A4 but fails any of those is not approval evidence.
 
-The code already decides the family this way (`crates/delphi-engine/src/service.rs` `ask_lineage`: the served families from the receipts, resolved through the table, against the host family). This amendment makes it a rule that later changes must keep.
+Today the `ask_family` answer computes `cross_family` from the receipts' served families through the table, against the host family (`service.rs`, `host_ask_family`, which calls `ask_lineage`). `spec_review::verify` is not built yet (V0), so for the verifier this is a rule V0 must follow.
 
 **Acceptance criteria**
 
 | AC | Criterion | Test |
 | :-- | :-- | :-- |
-| 153-A4-1 | A read whose receipt shows a Gemini model served through a Copilot endpoint counts as cross-family for a Claude asker and author. | `copilot_carried_gemini_read_counts_for_claude` |
-| 153-A4-2 | A read whose receipt shows a Claude model served through Copilot does not count for a Claude asker. | `copilot_carried_claude_read_is_same_family` |
-| 153-A4-3 | A receipt without `served_model` gives no counting read, whatever family was requested. | `receipt_without_served_model_never_counts` |
-| 153-A4-4 | The verifier's result does not change when only the carrier or endpoint name changes. | `family_ignores_carrier_and_endpoint` |
+| 153-A4-1 | `ask_family`, with a receipt of a Gemini model served through Copilot and a Claude host, answers `cross_family: true`. | `copilot_carried_gemini_read_is_cross_family_for_a_claude_host` |
+| 153-A4-2 | The same with a Claude model served through Copilot answers `cross_family: false`. | `copilot_carried_claude_read_is_same_family` |
+| 153-A4-3 | A receipt with no reported model gives `family_served: unknown` and never `cross_family: true`, whatever was requested. | `receipt_without_served_model_is_unknown_whatever_was_requested` |
+| 153-A4-4 | An alias or router label the table does not map is `unknown`, never cross-family. | `an_unmapped_alias_or_router_label_is_unknown` |
+| 153-A4-5 | Requested Gemini, served Claude, Claude host: `family_substituted: true` and `cross_family: false`. | `a_disclosed_substitution_is_judged_by_the_served_family` |
+| 153-A4-6 | Changing only the carrier or endpoint name of the same receipt changes no lineage. | `family_ignores_carrier_and_endpoint` |
+| 153-A4-7 (V0) | In `spec_review::verify` fixtures, with every other §3.2 condition met: a Copilot-carried Gemini record counts for a Claude author and asker; a reviewer family equal to the author's alone does not; equal to the asker's alone does not; a missing served model with a foreign requested model does not; a host-declared record does not, whatever its served family (§12.2 item 6). | `verify_counts_a_second_family_on_the_same_cli`, `verify_refuses_reviewer_equal_to_author`, `verify_refuses_reviewer_equal_to_asker`, `verify_refuses_missing_served_identity`, `verify_a4_lifts_no_provenance_rule` |
 
-**Hours:** 1-2 (the tests; the code already behaves this way, unverified for the verifier in `spec_review`).
+**Hours:** 2-3: 1-2 for A4-1 to A4-6 on the `ask_family` path, and about 1 inside V0 for A4-7.
 
-**Not verified.** That `spec_review::verify` reads families from receipts the same way `ask_lineage` does; that every Copilot seat's receipt carries `served_model` (the model survey of 2026-11-20 found the served model equal to the requested one on 14 paid calls).
+**Not verified.**
+- The body of `ask_lineage`. I saw where it is called, not its code.
+- That every Copilot receipt carries a reported model on fallback. The survey of 2026-11-20 found served equal to requested on 14 paid calls.
+- Whether the workspace override `model-families.toml` is read only from a ratified copy. `seat.rs` `FamilyTable::load` reads it from the workspace folder; I did not see a pin check in the lines I read. If no such check exists, an edit there could relabel a family, and that is a follow-up for 153, not part of A4.
 
 ## Review of 2026-12-11, first read
 

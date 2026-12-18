@@ -238,31 +238,31 @@
     },
     {
       "level": 2,
-      "line": 530,
+      "line": 549,
       "number": null,
       "title": "Review of 2026-12-11, first read"
     },
     {
       "level": 2,
-      "line": 543,
+      "line": 562,
       "number": null,
       "title": "Review of 2026-12-11, second read"
     },
     {
       "level": 2,
-      "line": 556,
+      "line": 575,
       "number": null,
       "title": "Review of 2026-12-11, third read"
     },
     {
       "level": 2,
-      "line": 565,
+      "line": 584,
       "number": null,
       "title": "Review of 2026-12-11, strategist read"
     },
     {
       "level": 2,
-      "line": 576,
+      "line": 595,
       "number": null,
       "title": "Review of 2026-12-11, fourth read"
     }
@@ -270,7 +270,7 @@
   "schema_version": 1,
   "source": {
     "path": "specs/153-a-spec-is-approved-only-on-a-cross-family-review-enforced-and-told-to-every-host.md",
-    "sha256": "9553cbfe518a09cc02c366bf2077f04b277b20976f98deaca53087c0dfc9a47e"
+    "sha256": "09fccdb2c0e9a3514e759519f29ea695ae07322b3a24ee615cefef4ccb92181a"
   },
   "source_status_at_hash": {
     "line": {
@@ -283,7 +283,7 @@
       },
       "text": "status: approved"
     },
-    "sha256": "9553cbfe518a09cc02c366bf2077f04b277b20976f98deaca53087c0dfc9a47e",
+    "sha256": "09fccdb2c0e9a3514e759519f29ea695ae07322b3a24ee615cefef4ccb92181a",
     "word": "approved"
   },
   "spec": {
