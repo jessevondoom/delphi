@@ -270,7 +270,7 @@
   "schema_version": 1,
   "source": {
     "path": "specs/153-a-spec-is-approved-only-on-a-cross-family-review-enforced-and-told-to-every-host.md",
-    "sha256": "1678e9f2a09140a7ffa4e8d7c177421aced67df10fb6eeac2c8130c327eb3f49"
+    "sha256": "9c15c789ea3458985101833960eb165f1da68b5e5d6fc75dd0f8546cd5462228"
   },
   "source_status_at_hash": {
     "line": {
@@ -283,7 +283,7 @@
       },
       "text": "status: approved"
     },
-    "sha256": "1678e9f2a09140a7ffa4e8d7c177421aced67df10fb6eeac2c8130c327eb3f49",
+    "sha256": "9c15c789ea3458985101833960eb165f1da68b5e5d6fc75dd0f8546cd5462228",
     "word": "approved"
   },
   "spec": {
