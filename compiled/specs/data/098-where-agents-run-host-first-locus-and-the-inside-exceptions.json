@@ -324,7 +324,7 @@
       "level": 2,
       "line": 960,
       "number": "22",
-      "title": "Amendment 098-A3 (draft, 2026-12-18): a broken source list no longer stops a host's WebFetch, and source triage is a list"
+      "title": "Amendment 098-A3 (approved 2026-12-18): a broken source list no longer stops a host's WebFetch, and source triage is a list"
     },
     {
       "level": 3,
@@ -342,7 +342,7 @@
   "schema_version": 1,
   "source": {
     "path": "specs/098-where-agents-run-host-first-locus-and-the-inside-exceptions.md",
-    "sha256": "c397eb7bd43da178def2bdd6cfbd7f97cdd292f2400c7bd7740ba7df836355bf"
+    "sha256": "4b997b5b3fda61f2bff93d8cb54bdaaf31912bb262cdee1e6b3ea1eaa32c9b65"
   },
   "source_status_at_hash": {
     "line": {
@@ -355,7 +355,7 @@
       },
       "text": "status: approved   # by the operator, 2026-11-10 (\"approve spec 098\"): the text as written. OD-1 to OD-6 and OD-8 to OD-11 of section 14 take their recommendations. OD-7 (inside fetch) was decided by the operator the same day (\"7a yes, 7b off\"): 7a is approved, 7b is off and not built. A review with a completed red-team Round 2 (section 17) was not run before approval. The text takes effect when this pull request merges."
     },
-    "sha256": "c397eb7bd43da178def2bdd6cfbd7f97cdd292f2400c7bd7740ba7df836355bf",
+    "sha256": "4b997b5b3fda61f2bff93d8cb54bdaaf31912bb262cdee1e6b3ea1eaa32c9b65",
     "word": "approved"
   },
   "spec": {
@@ -370,10 +370,10 @@
   "summary": {
     "kind": "quote",
     "span": {
-      "end": 3161,
+      "end": 3270,
       "end_line": 26,
       "line": 26,
-      "start": 2780
+      "start": 2889
     },
     "text": "When an operator works in a host (Claude Code, Copilot CLI, Codex, `agy`) and calls Delphi, the work should happen **in the host**, with the host's full tools and skills, and Delphi should supply the persona, method, specs, knowledge, memory and the checks the host cannot do for itself. Delphi runs a role **inside** only where its audit trail or its model families are the point."
   }

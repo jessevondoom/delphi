@@ -4,7 +4,7 @@ title: "098: Where agents run: host first, the inside exceptions (Council, panel
 author: architect
 timestamp: 2026-11-10T00:00:00Z
 status: approved   # by the operator, 2026-11-10 ("approve spec 098"): the text as written. OD-1 to OD-6 and OD-8 to OD-11 of section 14 take their recommendations. OD-7 (inside fetch) was decided by the operator the same day ("7a yes, 7b off"): 7a is approved, 7b is off and not built. A review with a completed red-team Round 2 (section 17) was not run before approval. The text takes effect when this pull request merges.
-approved_by: operator (2026-11-10)
+approved_by: operator (2026-11-10; 098-A3 approved 2026-12-18, PR #1302, at 7c5845930157, "approve […] and 098-A3 (#1302)")
 governed_by: "GOVERNANCE.md"
 review_rubric: "REVIEW.md"
 source_type: internal_generated
@@ -15,7 +15,7 @@ tags: [spec, hosts, locus, council, panel, red-team, routing, research, builder,
 
 # Spec 098: Where agents run
 
-> **Amendment 098-A3 (draft, 2026-12-18, §22):** when the operator's source list does not parse, a host's WebFetch is no longer denied: hosts rejected in the last list that parsed stay denied, and every other fetch passes untouched; only when that last list is lost too is every WebFetch denied, with a repair line. Source triage becomes a list and a digest line by default, not cards.
+> **Amendment 098-A3 (approved 2026-12-18 by the operator, §22):** when the operator's source list does not parse, a host's WebFetch is no longer denied: hosts rejected in the last list that parsed stay denied, and every other fetch passes untouched; only when that last list is lost too is every WebFetch denied, with a repair line. Source triage becomes a list and a digest line by default, not cards.
 
 > **Status: approved by the operator, 2026-11-10** (OD-7: 7a yes, 7b off, section 14). It amends and consolidates [`062`](062-delphi-as-host-agent-mcp-server.md), [`066`](066-mcp-research-endpoint-and-role-identity.md), [`072`](072-host-cognitive-parity-and-external-orchestration.md), [`077`](077-host-mention-routing-and-themed-alias-resolution.md), [`086`](086-outside-council-panel-and-host-subagents.md), [`091`](091-seats-families-and-outside-launch.md) and [`041`](041-agent-registry-routing-and-role-extensions.md), and amends [`052`](052-knowledge-status-capture-on-contact-and-the-digest.md) §3.1, [`040`](040-validator-role-and-fact-ratification.md) §18.2 and [`066`](066-mcp-research-endpoint-and-role-identity.md) §5 and §9.3 (a `corroborated` status and a `trusted_sources` flag). One spec, ten slices (§13; S1 ships as four pull requests).
 
@@ -957,9 +957,9 @@ Two gaps were found while S3 and 138b K1 were built:
 
 Spec 098 §12 (the cited "§12.12" does not exist; §12 and §12.1 are the home): a read-only role's one write is `record_finding`, scoped to the findings folder (spec 116 §5 items 7-10). It is not an authority change. Approved by the operator, 2026-12-16.
 
-## 22. Amendment 098-A3 (draft, 2026-12-18): a broken source list no longer stops a host's WebFetch, and source triage is a list
+## 22. Amendment 098-A3 (approved 2026-12-18): a broken source list no longer stops a host's WebFetch, and source triage is a list
 
-**Status: draft.** Not in force until the operator approves it; it needs a cross-family red-team read first.
+**Status: approved.** `approved_by: operator (2026-12-18, PR #1302, at 7c5845930157)  # on the operator's words, "approve […] and 098-A3 (#1302)"`, recorded by the orchestrator session that holds the operator's turn. Cross-family red-team reads (OpenAI family, via Copilot): t_0008, t_0021, t_0025 (the third read was of revision 3; revision 4 answered it); each was answered in a revision of this text. The quote elides the other amendments the operator approved in the same words (the full words are in the approval commit).
 
 **Revision 2 (2026-12-18)** answers red-team read t_0008: a last-good snapshot replaces the log fallback, unrejected hosts pass with no decision instead of an ask, missing, unreadable and unparseable are told apart, list mode keeps "not now", and only the terminal and a `ratify`-granted app may trust or reject.
 
