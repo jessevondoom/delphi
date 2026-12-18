@@ -391,7 +391,7 @@ fn start_inner(opts: &SpawnOptions, launcher: &[(String, String)], want: Want, b
     }
     let (id, secret) = crate::handoff::new_attempt()?;
     // From a committed snapshot only (`specs/138b` §20.17.5): selected under the writer's registry locks.
-    let (env, _) = crate::daemon_env::for_workspace_committed(opts.workspace, launcher);
+    let env = crate::daemon_env::for_workspace_committed(opts.home, opts.workspace, launcher).map_err(io::Error::other)?;
     let hp = crate::handoff::path(&l, &id);
     // A service manager cannot be given the environment without writing it into the job: it travels in the handoff file.
     let carried = (backend != Backend::Setsid).then(|| env.clone());

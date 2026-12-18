@@ -409,10 +409,24 @@ impl EngineService {
                 if let Some(jid) = v["journal_id"].as_str() {
                     self.engine.ratify_settle.bound(jid);
                 }
-                self.reconcile_bindings().await;
+                let _ = self.reconcile_bindings().await;
             }
-            Ok(_) => self.app_event(&req, "done", None).await,
-            Err(e) => self.app_event(&req, "refused", Some(&e.message)).await,
+            // An apply's request closed under its commit's locks (§20.17.4 item 1) is not recorded again; one that could not be is
+            // recorded here, and its binding then closed by the reconciliation. A refused apply's binding is closed the same way, its
+            // `refused` record closing the request.
+            Ok(v) if v["closed"] == json!(true) => {}
+            Ok(_) => {
+                self.app_event(&req, "done", None).await;
+                if method == "app.ratify_apply" {
+                    let _ = self.reconcile_bindings().await;
+                }
+            }
+            Err(e) => {
+                self.app_event(&req, "refused", Some(&e.message)).await;
+                if method == "app.ratify_apply" {
+                    let _ = self.reconcile_bindings().await;
+                }
+            }
         }
         Some(outcome.map(|mut v| {
             v["request"] = json!(req.id);

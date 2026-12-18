@@ -418,9 +418,10 @@ impl EngineService {
         // The record an indeterminate apply leaves `running`, bound to its journal before the journal is published (#1298 round 4 item 1).
         let key = by.strip_prefix("app:").unwrap_or(by);
         commit.bind = Some(ratify_commit::BindTo { request: rid.to_string(), mission: m.id.clone(), record: json!({"name": key, "request": rid, "method": APPLY, "ids": ids, "state": "running"}) });
-        let (applied, reloaded) = tokio::task::spawn_blocking(move || {
+        commit.close = Some((m.clone(), tokio::runtime::Handle::current()));
+        let (applied, reloaded, closed) = tokio::task::spawn_blocking(move || {
             let r = apply_change(&h, &w, &kind, &target, &base, &old, &text, &value, &commit);
-            (r, commit.reloaded.into_inner().unwrap())
+            (r, commit.reloaded.into_inner().unwrap(), commit.closed.into_inner())
         })
         .await
         .map_err(|e| err(-32000, e.to_string()))?;
@@ -447,7 +448,7 @@ impl EngineService {
             Some(Err(e)) => warnings.push(format!("applied, but the daemon could not reload its configuration: {}", e.chars().take(200).collect::<String>())),
             None => {}
         }
-        Ok(json!({"applied": rid, "blake3": pin, "red": p.red, "warnings": warnings}))
+        Ok(json!({"applied": rid, "blake3": pin, "red": p.red, "warnings": warnings, "closed": closed}))
     }
 }
 
@@ -570,7 +571,13 @@ fn apply_change(home: &std::path::Path, ws: &std::path::Path, kind: &str, target
             if expected != text {
                 return Err(Unsupported("ratify_stale: what would be written is not the approved change to the live config.toml; nothing was written".into()));
             }
-            let out = commit_setting(home, ws, target, text, commit)?;
+            let out = commit_setting(home, ws, target, text, commit);
+            // Applied or refused, the reply tells the outcome: its request closed now, under the same locks, after its final receipt
+            // and before its binding (§20.17.4 item 1). A refusal is closed by the request's `refused` record instead.
+            if out.is_ok() {
+                close_now(ws, commit);
+            }
+            let out = out?;
             // The reload after the commit, under the same locks (§20.17.5 item 2, red-team #1297 round 3 P1-B): no other commit can come
             // between, and it loads only from a committed snapshot.
             #[cfg(test)]
@@ -605,6 +612,27 @@ pub(crate) struct Commit {
     pub reloaded: std::sync::Mutex<Option<Result<crate::boot::Reloaded, String>>>,
     /// The request an apply is bound to.
     pub bind: Option<ratify_commit::BindTo>,
+    /// Its mission, and the runtime to append to it from the commit's thread: the request is closed under the commit's locks once its
+    /// final receipt is stored (§20.17.4 items 1 and 3), so its binding never outlives the reply as a blocker.
+    pub close: Option<(std::sync::Arc<crate::mission::MissionState>, tokio::runtime::Handle)>,
+    /// Whether that closure was made (the reply then says so, and the request's own record is not written again).
+    pub closed: std::sync::atomic::AtomicBool,
+}
+
+/// Close the bound request of an apply that was committed (`done`), the writer locks held: its final receipt stored, then its closing
+/// record appended unless one is in its log, then its binding `closed` ([`ratify_commit::close_request`]).
+fn close_now(ws: &std::path::Path, commit: &Commit) {
+    let (Some((m, handle)), Some(bind)) = (&commit.close, &commit.bind) else { return };
+    let Some((b, _)) = ratify_commit::closable(ws, &commit.settle).into_iter().find(|(b, _)| b.request == bind.request) else { return };
+    ratify_commit::close_request(commit.fs.as_ref(), ws, &commit.settle, &b.journal_id, &|b, rec| {
+        let events = m.replay().map_err(|e| e.to_string())?;
+        if ratify_commit::request_closed(&events, &b.record["request"]) {
+            return Ok(false);
+        }
+        handle.block_on(m.append(delphi_core::event::EventEnvelope::new(&m.id, crate::app_audit::REQUEST_EVENT, rec))).map(|_| true).map_err(|e| e.to_string())
+    });
+    let closed = ratify_commit::receipt(ws, &b.journal_id).is_some_and(|r| r.is_final()) && !ratify_commit::closable(ws, &commit.settle).iter().any(|(x, _)| x.journal_id == b.journal_id);
+    commit.closed.store(closed, std::sync::atomic::Ordering::SeqCst);
 }
 
 /// A setting's commit, the writer locks held and the base, the pending check and the transition verified from one read: the three files'
@@ -1284,7 +1312,7 @@ mod tests {
         assert_eq!(rows.iter().map(|p| p["state"].as_str().unwrap()).collect::<Vec<_>>(), ["running", "done"], "{rows:?}");
         assert_eq!(rows[1]["request"], rows[0]["request"]);
         assert_eq!(rows[1]["ids"]["journal_id"], jid.as_str());
-        assert!(crate::ratify_commit::closable(&f.engine.ws.dir).is_empty());
+        assert!(crate::ratify_commit::closable(&f.engine.ws.dir, &f.engine.ratify_settle).is_empty());
         let elsewhere = other.mission(None).await.unwrap().replay().unwrap();
         assert!(elsewhere.iter().any(|e| e.kind == "ratify.resolved") && !elsewhere.iter().any(|e| e.kind == "app.request"), "the event goes to the settling daemon's mission, the record to its own");
         retry(&f, &other).await;

@@ -93,9 +93,9 @@ pub struct EngineService {
     open_gate: tokio::sync::Mutex<()>,
     /// Serializes what a host stages, so its count and its write are one step (`host_rpc.rs`).
     host_gate: tokio::sync::Mutex<()>,
-    /// Serializes [`EngineService::reconcile_bindings`]: its look for a closing record and its append are one step, so the tick and a
-    /// request's reply never both close one request (AC-56).
-    reconcile_gate: tokio::sync::Mutex<()>,
+    /// A test's pause inside [`EngineService::reconcile_bindings`], between the log's read and the closing record's append.
+    #[cfg(test)]
+    pub(crate) reconcile_pause: Mutex<Option<std::time::Duration>>,
     /// What each host session was shown through the daemon since it last staged something (`specs/109` §13.1 item 2). Memory only.
     shown: Mutex<crate::host_shown::Tally>,
     /// Help requested by host sessions: the task's (mission, ID) to who asked and, once it finishes, what it answered (`specs/062` §6).
@@ -778,7 +778,9 @@ impl EngineService {
         let _ = engine.research_ask.set(tx);
         // One queue for every research run, under the one limits table (`specs/112` §4 item 6).
         let research_queue = crate::research_jobs::Jobs::with_limits(&engine.settings.research_limits);
-        let svc = Arc::new(EngineService { engine, aborts: Mutex::new(HashMap::new()), host_aborts: Mutex::new(HashMap::new()), default_mission: default_mission.to_string(), missions: Mutex::new(HashMap::new()), running: Arc::new(Mutex::new(HashMap::new())), notices: Mutex::new(Vec::new()), open_gate: tokio::sync::Mutex::new(()), host_gate: tokio::sync::Mutex::new(()), reconcile_gate: tokio::sync::Mutex::new(()), shown: Mutex::new(crate::host_shown::Tally::default()), helps: Arc::new(Mutex::new(HashMap::new())), asks: Arc::new(Mutex::new(HashMap::new())), recovery: Mutex::new(HashMap::new()), bundle_exe: Mutex::new(None), attest: Mutex::new(HashMap::new()), admin_card: Mutex::new(None), research: Mutex::new(None), briefs: Arc::new(Mutex::new(Briefs::default())), acquire_checked: Mutex::new(0), last_operator: Default::default(), background_checked: Default::default(), background_running: Default::default(), topics_checked: Default::default(), topics_running: Default::default(), summaries_checked: Default::default(), summaries_running: Default::default(), merge_checked: Default::default(), merge_offset: Mutex::new(None), retrieval_checked: Default::default(), eval_checked: Default::default(), research_jobs: research_queue, app_asked: Default::default(), update: Default::default(),
+        let svc = Arc::new(EngineService { engine, aborts: Mutex::new(HashMap::new()), host_aborts: Mutex::new(HashMap::new()), default_mission: default_mission.to_string(), missions: Mutex::new(HashMap::new()), running: Arc::new(Mutex::new(HashMap::new())), notices: Mutex::new(Vec::new()), open_gate: tokio::sync::Mutex::new(()), host_gate: tokio::sync::Mutex::new(()), #[cfg(test)]
+            reconcile_pause: Mutex::new(None),
+            shown: Mutex::new(crate::host_shown::Tally::default()), helps: Arc::new(Mutex::new(HashMap::new())), asks: Arc::new(Mutex::new(HashMap::new())), recovery: Mutex::new(HashMap::new()), bundle_exe: Mutex::new(None), attest: Mutex::new(HashMap::new()), admin_card: Mutex::new(None), research: Mutex::new(None), briefs: Arc::new(Mutex::new(Briefs::default())), acquire_checked: Mutex::new(0), last_operator: Default::default(), background_checked: Default::default(), background_running: Default::default(), topics_checked: Default::default(), topics_running: Default::default(), summaries_checked: Default::default(), summaries_running: Default::default(), merge_checked: Default::default(), merge_offset: Mutex::new(None), retrieval_checked: Default::default(), eval_checked: Default::default(), research_jobs: research_queue, app_asked: Default::default(), update: Default::default(),
             #[cfg(test)]
             research_web: Mutex::new(None),
             #[cfg(test)]
@@ -3856,44 +3858,43 @@ impl EngineService {
         self.emit_ratify_outcomes().await;
     }
 
-    /// Close the app requests whose binding is closed (its journal's final receipt stored) (§20.17.4; #1298 round 4 item 1): `done` for
-    /// `applied`, `failed` otherwise, appended to the mission the binding names, then the binding marked audited. Either arrival order
-    /// meets here: a binding closed before its `running` record is written waits until it is ([`rc::Settle::bound`]). A closing record
-    /// already in the log (a crash before the binding was marked) is not appended again.
-    pub(crate) async fn reconcile_bindings(&self) {
-        const AUDITED_WAIT: std::time::Duration = std::time::Duration::from_millis(500);
+    /// Close the app requests whose journal's final receipt is stored (§20.17.4 items 1 and 3): `done` for `applied`, `failed` otherwise,
+    /// appended to the mission the binding names, then the binding `closed` (receipt, request, binding, in that order). Either arrival
+    /// order meets here: a receipt final before the indeterminate reply's `running` record is written waits until it is
+    /// ([`rc::Settle::bound`]). Each closure runs under the writer locks ([`rc::close_request`]): the log's read, the append and the
+    /// binding's close are one step, so two reconciliations (a tick's and a reply's) never both append. Returns how many closing records
+    /// it appended.
+    pub(crate) async fn reconcile_bindings(&self) -> usize {
+        const CLOSE_WAIT: std::time::Duration = std::time::Duration::from_millis(500);
         use crate::ratify_commit as rc;
-        let _one = self.reconcile_gate.lock().await;
         let (home, ws, fs, settle) = (self.engine.ws.home.clone(), self.engine.ws.dir.clone(), self.engine.ratify_io.lock().unwrap().1.clone(), self.engine.ratify_settle.clone());
-        for (b, r) in rc::closable(&ws) {
-            if settle.awaits_binding(&b.journal_id) {
-                continue;
-            }
+        let mut appended = 0;
+        for (b, _) in rc::closable(&ws, &settle) {
             let Ok(m) = self.mission(Some(&b.mission)).await else { continue };
-            let Ok(events) = m.replay() else { continue };
-            let request = b.record["request"].clone();
-            let closed = events.iter().any(|e| e.kind == crate::app_audit::REQUEST_EVENT && e.payload["request"] == request && matches!(e.payload["state"].as_str(), Some("done" | "failed" | "refused")));
-            if !closed {
-                let applied = r.event == "ratify.resolved" && r.outcome == "applied";
-                let mut payload = b.record.clone();
-                payload["state"] = json!(if applied { "done" } else { "failed" });
-                let keys = r.keys.join(", ");
-                let why = match (r.event.as_str(), r.outcome.as_str()) {
-                    (_, "applied") => format!("the change to {keys} was applied"),
-                    (_, "kept") => format!("the change to {keys} was discarded: the current files were kept"),
-                    ("ratify.recovered", _) => format!("the change to {keys} was interrupted and not applied"),
-                    _ => format!("the change to {keys} was not applied"),
-                };
-                payload["why"] = json!(why.chars().take(200).collect::<String>());
-                if m.append(EventEnvelope::new(&m.id, crate::app_audit::REQUEST_EVENT, payload)).await.is_err() {
-                    continue;
-                }
+            let (home, ws, fs, settle, id, handle) = (home.clone(), ws.clone(), fs.clone(), settle.clone(), b.journal_id.clone(), tokio::runtime::Handle::current());
+            #[cfg(test)]
+            let pause = *self.reconcile_pause.lock().unwrap();
+            let one = tokio::task::spawn_blocking(move || {
+                rc::with_writer_locks_within(&home, &ws, CLOSE_WAIT, || {
+                    rc::close_request(fs.as_ref(), &ws, &settle, &id, &|b, rec| {
+                        let events = m.replay().map_err(|e| e.to_string())?;
+                        if rc::request_closed(&events, &b.record["request"]) {
+                            return Ok(false);
+                        }
+                        #[cfg(test)]
+                        if let Some(d) = pause {
+                            std::thread::sleep(d);
+                        }
+                        handle.block_on(m.append(EventEnvelope::new(&m.id, crate::app_audit::REQUEST_EVENT, rec))).map(|_| true).map_err(|e| e.to_string())
+                    })
+                })
+            })
+            .await;
+            if matches!(one, Ok(Ok(true))) {
+                appended += 1;
             }
-            let (home, ws, fs, id) = (home.clone(), ws.clone(), fs.clone(), b.journal_id.clone());
-            // A short wait, as the outbox's forgetting has: the tick and the apply's reply do not stall on another writer; a later tick marks
-            // it (the closing record already in the log is not appended again).
-            let _ = tokio::task::spawn_blocking(move || rc::with_writer_locks_within(&home, &ws, AUDITED_WAIT, || rc::audited(fs.as_ref(), &ws, &id))).await;
         }
+        appended
     }
 
     /// Emit what the one writer settled (`ratify.resolved`, `ratify.recovered`), once each, and show each one's notice. The outcomes are
@@ -3913,7 +3914,7 @@ impl EngineService {
             }
         }
         if outcomes.is_empty() {
-            self.reconcile_bindings().await;
+            let _ = self.reconcile_bindings().await;
             return;
         }
         let Ok(m) = self.mission_at(None, None).await else {
@@ -3930,12 +3931,16 @@ impl EngineService {
             }
             events.iter().find(|e| TERMINAL_RATIFY.contains(&e.kind.as_str()) && e.payload["journal_id"].as_str() == Some(o.id.as_str())).map(|e| (e.kind.clone(), e.payload["outcome"].as_str().unwrap_or("").to_string()))
         };
-        let Ok(mut events) = m.replay() else {
+        // Deduplicated by `journal_id` across the workspace (§20.17.3 item 4): every mission's log, not only the current one. A log that
+        // cannot be read keeps them all queued (fail closed): an event is never appended twice.
+        let others: Option<Vec<EventEnvelope>> = delphi_core::sessions::dirs(&ws).into_iter().filter(|(id, _)| *id != m.id).map(|(_, d)| delphi_core::log::replay(&d).ok()).collect::<Option<Vec<_>>>().map(|v| v.into_iter().flatten().filter(|e| TERMINAL_RATIFY.contains(&e.kind.as_str())).collect());
+        let (Ok(mut events), Some(others)) = (m.replay(), others) else {
             for o in outcomes {
                 self.engine.ratify_settle.requeue(o);
             }
             return;
         };
+        events.extend(others);
         let (mut shown, mut done, mut conflicts) = (Vec::new(), Vec::new(), Vec::new());
         for o in outcomes {
             if let Some((event, outcome)) = logged(&o, &events) {
@@ -3951,7 +3956,10 @@ impl EngineService {
                 continue;
             }
             events.push(ev);
-            shown.push(o.notice.clone());
+            // A commit whose reply told its outcome is logged with no notice: nothing to show.
+            if !o.notice.is_empty() {
+                shown.push(o.notice.clone());
+            }
             done.push(o);
         }
         if !done.is_empty() {
@@ -3968,7 +3976,7 @@ impl EngineService {
             })
             .await;
         }
-        self.reconcile_bindings().await;
+        let _ = self.reconcile_bindings().await;
         if shown.is_empty() {
             return;
         }

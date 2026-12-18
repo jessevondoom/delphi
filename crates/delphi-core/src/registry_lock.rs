@@ -141,7 +141,7 @@ pub fn commit_pending(ws_dir: &Path) -> Option<String> {
         let rows = if list.is_empty() { v.as_array() } else { v[list].as_array() };
         rows.into_iter().flatten().any(|r| r[field].as_str().is_some_and(|s| open.contains(&s))).then(|| format!("an app change to config.toml is being settled ({})", p.display()))
     };
-    if let Some(why) = blocked(BINDINGS, "", "state", &["open", "forward", "rollback"]).or_else(|| blocked(OUTCOMES, "receipts", "state", &["decided"])) {
+    if let Some(why) = blocked(BINDINGS, "", "state", &["open", "forward", "rollback", "kept"]).or_else(|| blocked(RECEIPTS, "", "state", &["decided"])) {
         return Some(format!("{why}; Delphi settles it on its own, or run `delphi doctor --fix`, then try again"));
     }
     None
@@ -150,8 +150,11 @@ pub fn commit_pending(ws_dir: &Path) -> Option<String> {
 /// The app's one writer's binding record (`specs/138b` §20.17.4, #1298 round 4): each journal's request and durable decision.
 pub const BINDINGS: &str = "local/ratify.bindings.json";
 
-/// The app's one writer's settlement store: the outbox, the receipts and the conflicts (§20.17.3).
+/// The app's one writer's outbox (`specs/138b` §20.17.3 item 3): the outcomes not yet in the event log, and the conflicts.
 pub const OUTCOMES: &str = "local/ratify.outcomes.json";
+
+/// The app's one writer's receipts (`specs/138b` §20.17.3 item 2): one per journal, `decided` then `final`.
+pub const RECEIPTS: &str = "local/ratify.receipts.json";
 
 /// Replace `config.toml` by atomic rename, keeping its mode; refused when it is a symbolic link, and while the app's commit journal is
 /// pending ([`commit_pending`]). The caller holds the locks.

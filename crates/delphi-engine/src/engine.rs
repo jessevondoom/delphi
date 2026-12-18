@@ -850,7 +850,7 @@ impl Engine {
     /// What the app's one writer is handed for a `setting` apply (`specs/138b` §20.5).
     pub(crate) fn ratify_commit(&self) -> crate::service::app_ratify::Commit {
         let (wait, fs) = self.ratify_io.lock().unwrap().clone();
-        crate::service::app_ratify::Commit { wait, settle: self.ratify_settle.clone(), fs, engine: None, reloaded: Default::default(), bind: None }
+        crate::service::app_ratify::Commit { wait, settle: self.ratify_settle.clone(), fs, engine: None, reloaded: Default::default(), bind: None, close: None, closed: Default::default() }
     }
 
     pub fn is_interactive(&self, role: &str) -> bool {

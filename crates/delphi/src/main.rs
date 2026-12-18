@@ -335,6 +335,9 @@ fn main() {
     // `specs/109` §12.1 item 2: the release files compiled into this binary, so a host search can say whether a release file is the
     // text this binary shipped. Hashed only when a search first asks; it changes a label, never a tier.
     delphi_engine::host_labels::set_release_files(release_files);
+    // `specs/138b` §20.17.5: a daemon this binary launches gets its environment from a committed snapshot only, selected under the
+    // engine's start gate (recovery, eligibility, selection: one writer-lock acquisition).
+    delphi_core::daemon_env::set_launch_gate(delphi_engine::boot::launch_gate);
     // `specs/006` §3.1, erratum E1: a working folder that was deleted under a running host (a worktree removed and recreated)
     // cannot be read; move to the folder the shell or host says it is (`$PWD`, then `$CLAUDE_PROJECT_DIR`) so every command resolves
     // from where the operator is. With neither, `resolve_ws` refuses with a message instead of picking `default`.

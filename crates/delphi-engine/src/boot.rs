@@ -537,19 +537,36 @@ pub(crate) fn start_gate(home: &Path, ws_dir: &Path, settle: &crate::ratify_comm
 }
 
 pub(crate) fn start_gate_within(home: &Path, ws_dir: &Path, settle: &crate::ratify_commit::Settle, fs: &dyn delphi_core::durable::Fs, limit: std::time::Duration) -> Result<StartSnapshot, String> {
+    gate_within(home, ws_dir, settle, fs, limit, &mut || StartSnapshot::capture(ws_dir))
+}
+
+/// The launcher's start gate ([`delphi_core::daemon_env::LaunchGate`], §20.17.5 items 3 and 4): the daemon's own rule, run by the
+/// launcher before it selects the daemon's environment and its migration record (`select`), inside the same writer-lock acquisition and
+/// within the same start deadline, short of the launcher's ready wait. Registered by the binary at its start.
+pub fn launch_gate(home: &Path, ws_dir: &Path, select: &mut dyn FnMut()) -> Result<(), String> {
+    gate_within(home, ws_dir, &crate::ratify_commit::Settle::default(), &delphi_core::durable::Real, GATE_LIMIT, &mut || {
+        select();
+        Ok(())
+    })
+}
+
+/// [`start_gate_within`]'s loop, `capture` run under the gate's writer locks once the files are a committed snapshot.
+pub(crate) fn gate_within<T>(home: &Path, ws_dir: &Path, settle: &crate::ratify_commit::Settle, fs: &dyn delphi_core::durable::Fs, limit: std::time::Duration, capture: &mut dyn FnMut() -> Result<T, String>) -> Result<T, String> {
     use crate::ratify_commit::{self as rc, Snapshot};
     let began = std::time::Instant::now();
     let late = |why: &str| format!("{why}, and it did not settle within {} s; Delphi does not start until it is: run `delphi doctor --fix`", limit.as_secs_f32().round());
     loop {
         let left = limit.saturating_sub(began.elapsed());
-        let state = rc::with_writer_locks_within(home, ws_dir, left, || -> Result<Result<StartSnapshot, Snapshot>, String> {
+        let state = rc::with_writer_locks_within(home, ws_dir, left, || -> Result<Result<T, Snapshot>, String> {
             if settle.phase().is_some() {
                 rc::settle_once(fs, ws_dir, settle);
             } else {
                 rc::recover_at_start(fs, ws_dir, settle)?;
             }
+            // What recovery settled closes its request, then its binding (§20.17.4 item 1): a binding left open would block the start.
+            rc::close_requests_offline(fs, ws_dir, settle);
             match rc::snapshot(ws_dir, settle) {
-                Snapshot::Committed => Ok(Ok(StartSnapshot::capture(ws_dir)?)),
+                Snapshot::Committed => Ok(Ok(capture()?)),
                 other => Ok(Err(other)),
             }
         });

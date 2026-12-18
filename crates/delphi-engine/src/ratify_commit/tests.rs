@@ -70,12 +70,22 @@ fn write_ops(dir: &str, file: &str) -> Vec<String> {
     vec![format!("create {tmp}"), format!("fsync {tmp}"), format!("rename {tmp} {target}"), format!("fsyncdir {}", if dir == "." { "." } else { dir })]
 }
 
+/// The durable record of a settled commit, after its reply (§20.17.3 items 2 and 3): the `final` receipt, then the outbox entry.
+fn receipt_ops() -> Vec<String> {
+    let mut v = write_ops("local", "ratify.receipts.json");
+    v.extend(write_ops("local", "ratify.outcomes.json"));
+    v
+}
+
 fn commit_ops() -> Vec<String> {
-    let mut v = vec!["create local/ratify.commit.json.tmp".to_string(), "fsync local/ratify.commit.json.tmp".into(), "rename local/ratify.commit.json.tmp local/ratify.commit.json".into(), "fsyncdir local".into()];
+    // The `unbound` marker, durable before the journal is published (§20.17.4 item 1).
+    let mut v = write_ops("local", "ratify.bindings.json");
+    v.extend(["create local/ratify.commit.json.tmp".to_string(), "fsync local/ratify.commit.json.tmp".into(), "rename local/ratify.commit.json.tmp local/ratify.commit.json".into(), "fsyncdir local".into()]);
     v.extend(write_ops(".", "config.toml"));
     v.extend(write_ops("local/ratified", "config.access.toml"));
     v.extend(write_ops("local", "ratified.lock"));
     v.extend(["unlink local/ratify.commit.json".to_string(), "fsyncdir local".into(), "note reply applied".into()]);
+    v.extend(receipt_ops());
     v
 }
 
@@ -97,30 +107,28 @@ fn spec_138b_ac_45_the_commit_runs_in_exactly_the_protocol_order() {
     assert!(no_journal(&fx.ws) && no_tmp(&fx.ws) && busy(&fx.ws, &settle).is_none());
 }
 
-/// The five fault points of AC-45, as the shim names the operation that fails there.
-fn points() -> Vec<(&'static str, &'static str, &'static str)> {
+/// The five fault points of AC-45, each named by the trace (the operation that fails there, after the line that precedes it), never by
+/// a count that a protocol change shifts (the `unbound` marker's write now comes first).
+fn points() -> Vec<(&'static str, &'static str, &'static str, &'static str)> {
     vec![
-        ("after the journal", "create", "~tmp"),
-        ("after config.toml", "create", "local/ratified/~tmp"),
-        ("after the ratified copy", "create", "local/~tmp"),
-        ("after ratified.lock", "fsyncdir", "local#1"),
-        ("before the journal's removal", "unlink", "local/ratify.commit.json"),
+        ("after the journal", "rename local/ratify.commit.json.tmp local/ratify.commit.json", "create", "~tmp"),
+        ("after config.toml", "rename ~tmp config.toml", "create", "local/ratified/~tmp"),
+        ("after the ratified copy", "rename local/ratified/~tmp local/ratified/config.access.toml", "create", "local/~tmp"),
+        ("after ratified.lock", "rename local/~tmp local/ratified.lock", "fsyncdir", "local"),
+        ("before the journal's removal", "rename local/~tmp local/ratified.lock", "unlink", "local/ratify.commit.json"),
     ]
 }
 
-/// A fault at a point: `path#n` names the `n`th such operation (`local#1`: `ratified.lock`'s directory fsync, after the journal's).
-fn point_fault(op: &'static str, path: &str, kill: bool) -> Fault {
-    let (path, nth) = path.split_once('#').map(|(p, n)| (p, n.parse().unwrap())).unwrap_or((path, 0));
-    let f = if kill { kill_at(op, path) } else { fail_once(op, path) };
-    Fault { nth, ..f }
+fn point_fault(after: &'static str, op: &'static str, path: &str, kill: bool) -> Fault {
+    Fault { kill, ..fail_after(after, op, path, 1) }
 }
 
 #[test]
 fn spec_138b_ac_45_an_error_at_each_fault_point_leaves_before_and_the_rollback_runs_in_order() {
-    for (point, op, path) in points() {
+    for (point, at, op, path) in points() {
         let fx = fixture();
         let before = snap(&fx.ws);
-        let (shim, settle) = (Shim::with(&fx.ws, &[point_fault(op, path, false)]), Settle::default());
+        let (shim, settle) = (Shim::with(&fx.ws, &[point_fault(at, op, path, false)]), Settle::default());
         let out = run(&fx, &shim, &settle);
         assert!(matches!(out, Err(Failed::Before(_))), "{point}: {out:?}");
         assert_eq!(snap(&fx.ws), before, "{point}: a refusal means before");
@@ -128,21 +136,24 @@ fn spec_138b_ac_45_an_error_at_each_fault_point_leaves_before_and_the_rollback_r
         assert!(busy(&fx.ws, &settle).is_none(), "{point}");
         // The rollback: the restores, the journal's unlink, the fsync of `local/`, then the reply.
         let log = shim.log();
-        let tail: Vec<String> = log[log.len() - rollback_ops().len() - 1..].to_vec();
+        let tail: Vec<String> = log[log.len() - rollback_ops().len() - 1 - receipt_ops().len()..].to_vec();
         let mut want = rollback_ops();
         want.push("note reply refused".into());
+        want.extend(receipt_ops());
         assert_eq!(tail, want, "{point}: {log:#?}");
-        // No data write before the first fsync of `local/`.
-        assert!(pos(&log, "fsyncdir local") < log.iter().position(|l| l.starts_with("create ~tmp") || l.starts_with("create local/~tmp") || l.starts_with("create local/ratified/~tmp")).unwrap(), "{point}");
+        // No target written before the journal is durable: before it only the `unbound` marker is renamed into place.
+        let j = pos(&log, "rename local/ratify.commit.json.tmp local/ratify.commit.json");
+        assert_eq!(log[j + 1], "fsyncdir local", "{point}");
+        assert!(log[..j].iter().filter(|l| l.starts_with("rename ")).all(|l| l == "rename local/~tmp local/ratify.bindings.json" || l == "rename local/ratify.commit.json.tmp local/ratify.commit.json"), "{point}: {log:#?}");
     }
 }
 
 #[test]
 fn spec_138b_ac_45_a_kill_at_each_fault_point_then_a_restart_leaves_before_or_after() {
-    for (point, op, path) in points() {
+    for (point, at, op, path) in points() {
         let fx = fixture();
         let (before, after) = (snap(&fx.ws), after(&fx.ws));
-        let (shim, settle) = (Shim::with(&fx.ws, &[point_fault(op, path, true)]), Settle::default());
+        let (shim, settle) = (Shim::with(&fx.ws, &[point_fault(at, op, path, true)]), Settle::default());
         let out = run(&fx, &shim, &settle);
         assert!(out.is_err(), "{point}: a killed commit never replies applied");
         // The restart: a fresh daemon, the real file system.
@@ -185,7 +196,9 @@ fn spec_138b_ac_45_the_commit_fsync_fails_once_and_the_retry_replies_applied() {
     assert_eq!(snap(&fx.ws), after(&fx.ws));
     assert!(no_journal(&fx.ws) && busy(&fx.ws, &settle).is_none());
     let log = shim.log();
-    assert_eq!(&log[log.len() - 3..], ["fsyncdir local EIO", "fsyncdir local", "note reply applied"]);
+    let n = log.len() - receipt_ops().len();
+    assert_eq!(&log[n - 3..n], ["fsyncdir local EIO", "fsyncdir local", "note reply applied"]);
+    assert_eq!(&log[n..], receipt_ops());
 }
 
 #[test]
@@ -204,7 +217,7 @@ fn spec_138b_ac_45_the_commit_fsync_keeps_failing_and_the_record_is_published_ag
     // The republished record already carries the rollback intent: marking it only re-fsyncs it before the first restore (#1298 round 2
     // item 1).
     let remark = vec!["fsync local/ratify.commit.json".to_string(), "fsyncdir local".into()];
-    assert_eq!(log[last_eio + 5..].to_vec(), [remark, rollback_ops(), vec!["note reply refused".into()]].concat());
+    assert_eq!(log[last_eio + 5..].to_vec(), [remark, rollback_ops(), vec!["note reply refused".into()], receipt_ops()].concat());
 }
 
 /// The commit point's fsync always fails, and the record's publication fails too at `op`.
@@ -371,10 +384,13 @@ fn spec_138b_ac_45_a_retry_whose_files_became_other_restores_nothing_and_hands_o
     shim.heal();
     shim.clear_log();
     settle_once(&shim, &fx.ws, &settle);
-    assert!(!shim.log().iter().any(|l| l.starts_with("create ~tmp") || l.starts_with("create local/~tmp") || l.starts_with("create local/ratified/~tmp")), "nothing restored: {:#?}", shim.log());
+    assert!(no_restore(&shim.log()), "nothing restored: {:#?}", shim.log());
     assert_eq!(std::fs::read_to_string(fx.ws.join("config.toml")).unwrap(), cli);
     assert!(settle.take_outcomes().is_empty());
-    assert!(doctor_problem(&fx.ws).is_some_and(|(at, _)| at == COMMIT_JOURNAL), "the doctor problem is RatifyJournal's");
+    // No journal is visible (its republication failed): the unbound commit's decision is a `decided` receipt that its files do not
+    // match, the operator's only (§20.17.4 item 5, #1297 round 4 item 6), offered as the digest-bound keep-and-discard.
+    assert!(doctor_problem(&fx.ws).is_some_and(|(at, p)| at == registry_lock::RECEIPTS && p.contains("keep")), "{:?}", doctor_problem(&fx.ws));
+    assert!(matches!(snapshot(&fx.ws, &settle), Snapshot::Operator(_)));
     assert!(busy(&fx.ws, &settle).is_some());
 }
 
@@ -505,7 +521,8 @@ fn spec_138b_ac_45_keep_with_the_fsync_after_the_journal_unlink_failing_is_finis
     shim.clear_log();
     settle_once(&shim, &fx.ws, &settle);
     // The `decided` receipt stored before the unlink becomes `final` only after the durable cleanup (#1298 round 3 item 1).
-    assert_eq!(shim.log(), ["fsyncdir local", "unlink local/ratify.keep.json", "fsyncdir local", "create local/~tmp", "fsync local/~tmp", "rename local/~tmp local/ratify.outcomes.json", "fsyncdir local"]);
+    // The keep record went with the journal, before the fsync that failed: the retry makes the cleanup durable, then finalizes.
+    assert_eq!(shim.log(), [vec!["fsyncdir local".to_string()], receipt_ops()].concat());
     assert_eq!(settle.take_outcomes().iter().map(|o| o.outcome).collect::<Vec<_>>(), ["kept"]);
     settle_once(&shim, &fx.ws, &settle);
     assert!(settle.take_outcomes().is_empty(), "exactly one");
@@ -595,7 +612,8 @@ fn spec_138b_ac_45_keep_with_the_final_fsync_failing_is_keep_current_final_unlin
     assert_eq!(snap(&fx.ws), confirmed);
     assert!(no_restore(&shim.log()));
 
-    // A power loss instead: the keep record reappears and is settled at start without asking.
+    // A power loss instead: the journal and the keep record reappear (their unlinks share the one fsync that failed), and the durable
+    // `decided` `kept` receipt settles them at start without asking (§20.17.2 item 6).
     let fx = fixture();
     kept(&fx);
     let confirmed = snap(&fx.ws);
@@ -603,7 +621,8 @@ fn spec_138b_ac_45_keep_with_the_final_fsync_failing_is_keep_current_final_unlin
     let shim = Shim::with(&fx.ws, &[fail_after("unlink local/ratify.keep.json", "fsyncdir", "local", usize::MAX)]);
     assert_eq!(resolve(&shim, &fx.ws, &Settle::default(), &shown.digest, Choice::Keep).unwrap(), Resolved::KeptFinishing);
     shim.power_loss();
-    assert!(present(&fx.ws.join(KEEP_RECORD)) && !present(&fx.ws.join(COMMIT_JOURNAL)));
+    assert!(present(&fx.ws.join(KEEP_RECORD)) && present(&fx.ws.join(COMMIT_JOURNAL)));
+    assert!(receipt(&fx.ws, &shown.id).is_some_and(|r| r.is_kept() && !r.is_final()), "the decided kept receipt is durable");
     let (fresh, settle) = (Shim::new(&fx.ws), Settle::default());
     recover_at_start(&fresh, &fx.ws, &settle).unwrap();
     assert_eq!(settle.take_outcomes().iter().map(|o| o.outcome).collect::<Vec<_>>(), ["kept"]);
@@ -635,7 +654,7 @@ fn spec_138b_ac_45_a_relink_journal_or_a_kept_journal_fences_app_writes() {
 fn spec_138b_ac_45_rt_p1_2_a_failed_rollback_never_restarts_as_applied() {
     let fx = fixture();
     let before = snap(&fx.ws);
-    let faults = [fail_once("unlink", "local/ratify.commit.json"), Fault { nth: 1, ..fail_once("create", "local/~tmp") }];
+    let faults = [fail_once("unlink", "local/ratify.commit.json"), fail_after("unlink local/ratify.commit.json EIO", "create", "local/~tmp", 1)];
     let (shim, settle) = (Shim::with(&fx.ws, &faults), Settle::default());
     let out = run(&fx, &shim, &settle);
     assert!(matches!(out, Err(Failed::RollbackFailed(_)) | Err(Failed::Indeterminate(_))), "{out:?}");
@@ -856,6 +875,13 @@ fn binding(ws: &Path) -> Bound {
     all.into_iter().next().unwrap()
 }
 
+/// The reconciliation's step after a bound commit settles (§20.17.4 items 1 and 3): its request's closing record (a stand-in log here),
+/// then the binding `closed`. Until then the binding blocks the next writer and every activation (§20.17.5 item 1).
+fn close_req(fx: &Fx, settle: &Settle) -> bool {
+    let id = binding(&fx.ws).journal_id;
+    close_request(&Real, &fx.ws, settle, &id, &|_, _| Ok(true))
+}
+
 /// A bound apply whose commit point's fsync (the first fsync of `local/` after the journal's unlink, AC-45) keeps failing: the reply is
 /// indeterminate, its fence is raised, its binding has durably decided `forward`, and every target is "after".
 fn bound_indeterminate(fx: &Fx) -> (Shim, Settle) {
@@ -891,8 +917,12 @@ fn spec_138b_ac_45_rt_r3_a_bound_commit_point_fsync_failure_retries_forward_only
     settle_once(&shim, &fx.ws, &settle);
     assert_eq!(settle.take_outcomes().iter().map(|o| (o.event, o.outcome)).collect::<Vec<_>>(), [("ratify.resolved", "applied")]);
     assert_eq!(snap(&fx.ws), after(&fx.ws));
-    assert!(busy(&fx.ws, &settle).is_none() && no_journal(&fx.ws));
+    assert!(no_journal(&fx.ws));
     assert!(receipt(&fx.ws, &binding(&fx.ws).journal_id).is_some_and(|r| r.is_final()));
+    assert!(busy(&fx.ws, &settle).is_some(), "the binding is not closed until its request is");
+    assert!(close_req(&fx, &settle));
+    assert!(busy(&fx.ws, &settle).is_none());
+    assert_eq!(binding(&fx.ws).state, CLOSED);
     settle_once(&shim, &fx.ws, &settle);
     assert!(settle.take_outcomes().is_empty(), "exactly one");
 
@@ -906,7 +936,7 @@ fn spec_138b_ac_45_rt_r3_a_bound_commit_point_fsync_failure_retries_forward_only
     assert!(no_restore(&fresh.log()), "{:#?}", fresh.log());
     assert_eq!(settle.take_outcomes().iter().map(|o| o.outcome).collect::<Vec<_>>(), ["applied"]);
     assert_eq!(snap(&fx.ws), after(&fx.ws));
-    assert!(no_journal(&fx.ws) && busy(&fx.ws, &settle).is_none());
+    assert!(no_journal(&fx.ws) && close_req(&fx, &settle) && busy(&fx.ws, &settle).is_none());
 }
 
 /// AC-55 (#1298 round 4 item 2): a durably committed change whose files are then reverted by another writer is the operator's, never
@@ -952,6 +982,7 @@ fn spec_138b_ac_55_a_crash_before_publish_then_an_after_edit_is_not_applied_and_
     assert_eq!(snap(&fx.ws), want, "nothing restored");
     let (at, problem) = doctor_problem(&fx.ws).unwrap();
     assert!(at == BINDINGS && problem.contains("another writer"), "{problem}");
+    assert!(close_req(&fx, &settle));
     assert_eq!(snapshot(&fx.ws, &settle), Snapshot::Committed, "the doctor problem does not block the start");
     assert!(busy(&fx.ws, &settle).is_none());
 }
@@ -974,6 +1005,7 @@ fn spec_138b_ac_55_a_failed_finalization_with_no_journal_blocks_activation_and_w
     shim.heal();
     settle_once(&shim, &fx.ws, &settle);
     assert_eq!(settle.take_outcomes().iter().map(|o| o.outcome).collect::<Vec<_>>(), ["applied"]);
+    assert!(close_req(&fx, &settle));
     assert_eq!(snapshot(&fx.ws, &settle), Snapshot::Committed);
     assert!(busy(&fx.ws, &settle).is_none());
 }
@@ -1234,4 +1266,302 @@ fn spec_138b_ac_55_an_unreadable_journal_settles_no_binding() {
     assert!(settle.take_outcomes().is_empty() && stored_outcomes(&fx.ws).is_empty(), "nothing emitted");
     assert_eq!(binding(&fx.ws).state, OPEN, "the binding is left open");
     assert!(!matches!(snapshot(&fx.ws, &settle), Snapshot::Committed));
+}
+
+// ---- #1297 round 4: the final E4 text (§20.17) ----
+
+/// A bound apply durably decided `forward` whose journal came back after a power loss, and whose `config.toml` another writer then
+/// changed: the operator's (§20.17.2 item 5). Returns the other writer's bytes.
+fn forward_mismatch(fx: &Fx) -> String {
+    let (shim, _) = bound_indeterminate(fx);
+    shim.power_loss();
+    assert!(present(&fx.ws.join(COMMIT_JOURNAL)));
+    // Another process that ignores the fence (a hand edit).
+    let cli = "[[endpoints]]\nid = \"bridge\"\nfamily = \"claude\"\npath = \"cli\"\n";
+    std::fs::write(fx.ws.join("config.toml"), cli).unwrap();
+    assert!(matches!(snapshot(&fx.ws, &Settle::default()), Snapshot::Operator(_)));
+    cli.to_string()
+}
+
+/// Round 4 item 1 (§20.17.4 items 1 and 3): a binding is `closed` only after its `final` receipt and then its request's durable closure.
+/// A settled bound commit keeps its decision (`forward`) and blocks the next writer and every activation until its request is closed; a
+/// closure that could not be appended leaves it so; before its final receipt nothing is appended and the binding cannot close.
+#[test]
+fn spec_138b_ac_55_r4_a_binding_closes_only_after_its_final_receipt_then_its_request() {
+    let fx = fixture();
+    let settle = Settle::default();
+    run_bound(&fx, &Shim::new(&fx.ws), &settle).unwrap();
+    let id = binding(&fx.ws).journal_id;
+    assert!(receipt(&fx.ws, &id).is_some_and(|r| r.is_final()));
+    assert_eq!(binding(&fx.ws).state, FORWARD, "settled, not closed");
+    assert!(busy(&fx.ws, &settle).is_some() && registry_lock::commit_pending(&fx.ws).is_some());
+    assert!(matches!(snapshot(&fx.ws, &settle), Snapshot::Settling(_)));
+    assert!(!close_request(&Real, &fx.ws, &settle, &id, &|_, _| Err("the log cannot be written".into())));
+    assert_eq!(binding(&fx.ws).state, FORWARD, "no durable request closure, no closed binding");
+    assert!(close_req(&fx, &settle));
+    assert_eq!(binding(&fx.ws).state, CLOSED);
+    assert!(busy(&fx.ws, &settle).is_none() && registry_lock::commit_pending(&fx.ws).is_none());
+    assert_eq!(snapshot(&fx.ws, &settle), Snapshot::Committed);
+
+    // Before its final receipt: the binding cannot close, and no closing record is appended.
+    let fx = fixture();
+    let (_shim, settle) = bound_indeterminate(&fx);
+    let id = binding(&fx.ws).journal_id;
+    assert!(close_bound(&Real, &fx.ws, &settle, &id).is_err());
+    let asked = std::cell::Cell::new(false);
+    assert!(!close_request(&Real, &fx.ws, &settle, &id, &|_, _| {
+        asked.set(true);
+        Ok(true)
+    }));
+    assert!(!asked.get(), "no closing record before the final receipt");
+    assert_eq!(binding(&fx.ws).state, FORWARD);
+}
+
+/// Round 4 item 2 (§20.17.2 item 6): the keep stores its `decided` `kept` receipt with the approved digests, then the binding `kept`,
+/// before it removes any marker; it ends with one `kept` outcome, the other writer's bytes untouched, and the binding closable.
+#[test]
+fn spec_138b_ac_54_r4_the_keep_stores_decided_kept_then_the_binding_before_any_marker_goes() {
+    let fx = fixture();
+    let cli = forward_mismatch(&fx);
+    let confirmed = snap(&fx.ws);
+    let shown = inspect(&fx.ws).unwrap().unwrap();
+    assert!(shown.forward, "a forward mismatch offers only the keep");
+    let (shim, settle) = (Shim::new(&fx.ws), Settle::default());
+    assert_eq!(resolve(&shim, &fx.ws, &settle, &shown.digest, Choice::Keep).unwrap(), Resolved::Kept);
+    let log = shim.log();
+    let decided = pos(&log, "rename local/~tmp local/ratify.receipts.json");
+    let bound = decided + log[decided..].iter().position(|l| l == "rename local/~tmp local/ratify.bindings.json").expect("the binding moves to kept");
+    let first_unlink = log.iter().position(|l| l.starts_with("unlink ")).unwrap();
+    assert!(decided < bound && bound < first_unlink, "{log:#?}");
+    assert!(no_restore(&log));
+    assert_eq!(settle.take_outcomes().iter().map(|o| o.outcome).collect::<Vec<_>>(), ["kept"]);
+    let r = receipt(&fx.ws, &shown.id).unwrap();
+    assert!(r.is_final() && r.is_kept());
+    let digest = |rel: &str| std::fs::read(fx.ws.join(rel)).ok().map(|b| b3(&b));
+    assert_eq!(r.files, TARGETS.iter().map(|t| (t.to_string(), digest(t))).collect::<Vec<_>>(), "the approved digests, not before or after");
+    assert_eq!(binding(&fx.ws).state, KEPT);
+    assert!(close_req(&fx, &settle));
+    assert_eq!(binding(&fx.ws).state, CLOSED);
+    assert!(no_journal(&fx.ws) && busy(&fx.ws, &settle).is_none());
+    assert_eq!(snap(&fx.ws), confirmed);
+    assert_eq!(std::fs::read_to_string(fx.ws.join("config.toml")).unwrap(), cli);
+}
+
+/// Round 4 item 2: killed after the `decided` `kept` receipt and before the binding moved. The receipt alone takes precedence over the
+/// binding's `forward` and over the journal's mark: the restart finishes the keep, compared with the approved digests, and never goes
+/// forward. Had the files changed since the choice, the resumed keep is the operator's, and nothing is finalized.
+#[test]
+fn spec_138b_ac_54_r4_a_decided_kept_receipt_alone_takes_precedence_and_resumes_against_the_approved_digests() {
+    for changed in [false, true] {
+        let fx = fixture();
+        forward_mismatch(&fx);
+        let shown = inspect(&fx.ws).unwrap().unwrap();
+        let kill = Fault { kill: true, ..fail_after("rename local/~tmp local/ratify.receipts.json", "create", "local/~tmp", 1) };
+        let shim = Shim::with(&fx.ws, &[kill]);
+        let _ = resolve(&shim, &fx.ws, &Settle::default(), &shown.digest, Choice::Keep);
+        assert_eq!(binding(&fx.ws).state, FORWARD, "killed before the binding moved");
+        assert!(receipt(&fx.ws, &shown.id).is_some_and(|r| r.is_kept() && !r.is_final()));
+        assert!(present(&fx.ws.join(COMMIT_JOURNAL)));
+        if changed {
+            std::fs::write(fx.ws.join(TARGETS[1]), "a later writer").unwrap();
+        }
+        let confirmed = snap(&fx.ws);
+        let (fresh, settle) = (Shim::new(&fx.ws), Settle::default());
+        recover_at_start(&fresh, &fx.ws, &settle).unwrap();
+        assert!(no_restore(&fresh.log()), "{changed}: {:#?}", fresh.log());
+        assert_eq!(snap(&fx.ws), confirmed, "{changed}");
+        if changed {
+            assert!(settle.take_outcomes().is_empty());
+            assert!(receipt(&fx.ws, &shown.id).is_some_and(|r| !r.is_final()), "nothing finalized");
+            assert!(matches!(snapshot(&fx.ws, &settle), Snapshot::Operator(_)));
+            assert!(doctor_problem(&fx.ws).is_some_and(|(at, _)| at == registry_lock::RECEIPTS));
+        } else {
+            assert_eq!(settle.take_outcomes().iter().map(|o| o.outcome).collect::<Vec<_>>(), ["kept"], "never applied");
+            assert_eq!(binding(&fx.ws).state, KEPT);
+            assert!(no_journal(&fx.ws));
+        }
+    }
+}
+
+/// Round 4 item 2: a `kept` binding without a `kept` receipt is the operator's alone: nothing settles it, the start and the next writer
+/// are refused, and doctor reports it.
+#[test]
+fn spec_138b_ac_54_r4_a_kept_binding_without_its_receipt_is_operator_only() {
+    let fx = fixture();
+    let (_shim, settle) = bound_indeterminate(&fx);
+    let id = binding(&fx.ws).journal_id;
+    set_bound(&Real, &fx.ws, &id, KEPT).unwrap();
+    let files = snap(&fx.ws);
+    settle_once(&Real, &fx.ws, &settle);
+    let fresh = Settle::default();
+    recover_at_start(&Real, &fx.ws, &fresh).unwrap();
+    assert!(settle.take_outcomes().is_empty() && fresh.take_outcomes().is_empty());
+    assert!(matches!(snapshot(&fx.ws, &fresh), Snapshot::Operator(_)));
+    assert!(busy(&fx.ws, &fresh).is_some() && registry_lock::commit_pending(&fx.ws).is_some());
+    assert!(doctor_problem(&fx.ws).is_some_and(|(at, _)| at == BINDINGS));
+    assert_eq!(snap(&fx.ws), files);
+    assert_eq!(binding(&fx.ws).state, KEPT);
+}
+
+/// Round 4 item 2: a keep file alone (killed after it was published, before its `decided` `kept` receipt) becomes durable only through
+/// fsync, then verify, then `decided: kept`; a keep file whose files no longer match is the operator's.
+#[test]
+fn spec_138b_ac_54_r4_a_keep_file_alone_is_fsynced_verified_then_decided() {
+    for changed in [false, true] {
+        let fx = fixture();
+        kept(&fx);
+        let shown = inspect(&fx.ws).unwrap().unwrap();
+        let kill = Fault { kill: true, ..fail_after("rename local/ratify.keep.json.tmp local/ratify.keep.json", "create", "local/~tmp", 1) };
+        let _ = resolve(&Shim::with(&fx.ws, &[kill]), &fx.ws, &Settle::default(), &shown.digest, Choice::Keep);
+        assert!(present(&fx.ws.join(KEEP_RECORD)) && receipt(&fx.ws, &shown.id).is_none(), "a keep file alone");
+        if changed {
+            std::fs::write(fx.ws.join(TARGETS[1]), "a later writer").unwrap();
+        }
+        let confirmed = snap(&fx.ws);
+        let (fresh, settle) = (Shim::new(&fx.ws), Settle::default());
+        recover_at_start(&fresh, &fx.ws, &settle).unwrap();
+        let log = fresh.log();
+        assert!(no_restore(&log));
+        assert_eq!(snap(&fx.ws), confirmed);
+        if changed {
+            assert!(settle.take_outcomes().is_empty() && receipt(&fx.ws, &shown.id).is_none(), "{log:#?}");
+            assert!(matches!(snapshot(&fx.ws, &settle), Snapshot::Operator(_)));
+            assert!(present(&fx.ws.join(KEEP_RECORD)));
+        } else {
+            let decided = pos(&log, "rename local/~tmp local/ratify.receipts.json");
+            assert!(pos(&log, "fsync local/ratify.keep.json") < decided && log[..decided].iter().any(|l| l == "fsyncdir local"), "{log:#?}");
+            assert_eq!(settle.take_outcomes().iter().map(|o| o.outcome).collect::<Vec<_>>(), ["kept"]);
+            assert!(no_journal(&fx.ws) && busy(&fx.ws, &settle).is_none());
+        }
+    }
+}
+
+/// Round 4 item 3 (§20.17.2 item 6): a `decided` receipt whose files no longer match is never finalized as the files are, by a retry, a
+/// restart or doctor: it is the operator's digest-bound keep-and-discard, which blocks the start until chosen; a restore is refused.
+#[test]
+fn spec_138b_ac_54_r4_doctor_never_finalizes_an_unverified_decided_receipt() {
+    let fx = fixture();
+    let (shim, settle) = indeterminate(&fx, "create");
+    std::fs::write(fx.ws.join("config.toml"), "[mcp]\nsession_hooks = false\n").unwrap();
+    shim.heal();
+    settle_once(&shim, &fx.ws, &settle);
+    let id = Bound::load(&fx.ws).unwrap()[0].journal_id.clone();
+    let fresh = Settle::default();
+    recover_at_start(&Real, &fx.ws, &fresh).unwrap();
+    assert!(settle.take_outcomes().is_empty() && fresh.take_outcomes().is_empty());
+    assert!(receipt(&fx.ws, &id).is_some_and(|r| !r.is_final()), "not finalized");
+    assert!(matches!(snapshot(&fx.ws, &fresh), Snapshot::Operator(_)), "it blocks the start");
+    let files = snap(&fx.ws);
+    let shown = inspect(&fx.ws).unwrap().unwrap();
+    assert!(shown.bound_only && shown.id == id);
+    assert!(resolve(&Real, &fx.ws, &fresh, &shown.digest, Choice::Restore).is_err());
+    assert!(receipt(&fx.ws, &id).is_some_and(|r| !r.is_final()));
+    assert_eq!(resolve(&Real, &fx.ws, &fresh, &shown.digest, Choice::Keep).unwrap(), Resolved::Kept);
+    let r = receipt(&fx.ws, &id).unwrap();
+    assert!(r.is_final() && r.is_kept());
+    assert_eq!(snap(&fx.ws), files);
+    assert_eq!(snapshot(&fx.ws, &fresh), Snapshot::Committed, "an unbound commit has no binding to close");
+}
+
+/// Round 4 item 5 (§20.17.4 item 1): the `unbound` marker is durable before the journal is published, under the same locks; a journal
+/// with no binding record is refused and nothing is written; a marker that cannot be stored refuses the change before any write.
+#[test]
+fn spec_138b_ac_55_r4_unbound_is_stored_before_publish_and_a_journal_without_a_binding_is_refused() {
+    let fx = fixture();
+    let shim = Shim::new(&fx.ws);
+    let j = Journal { version: 1, id: "0".repeat(32), keys: keys(), files: Vec::new(), intent: None };
+    assert!(publish_journal(&shim, &fx.ws, &j).is_err());
+    assert!(!present(&fx.ws.join(COMMIT_JOURNAL)) && !present(&fx.ws.join(JOURNAL_TMP)));
+    assert_eq!(shim.log(), ["note publish refused"]);
+
+    let fx = fixture();
+    let before = snap(&fx.ws);
+    let shim = Shim::with(&fx.ws, &[fail("rename", "local/ratify.bindings.json")]);
+    assert!(matches!(run(&fx, &shim, &Settle::default()), Err(Failed::Before(_))));
+    assert!(!shim.log().iter().any(|l| l.contains("ratify.commit.json")), "{:#?}", shim.log());
+    assert_eq!(snap(&fx.ws), before);
+    assert!(no_journal(&fx.ws));
+}
+
+/// Round 4 item 6 (§20.17.4 item 5's table): an unbound commit left indeterminate with no journal, whose files are now the opposite side
+/// (every target "before") and with no receipt, is the operator's: no `not_applied` is inferred, and a restart (no phase left in memory)
+/// still refuses to start rather than finding nothing.
+#[test]
+fn spec_138b_ac_55_r4_the_opposite_side_with_no_receipt_is_operator_only() {
+    let fx = fixture();
+    let before = snap(&fx.ws);
+    let (shim, settle) = indeterminate(&fx, "create");
+    assert!(!present(&fx.ws.join(COMMIT_JOURNAL)));
+    for (rel, b) in TARGETS.iter().zip(&before) {
+        std::fs::write(fx.ws.join(rel), b.as_ref().unwrap()).unwrap();
+    }
+    shim.heal();
+    settle_once(&shim, &fx.ws, &settle);
+    assert!(settle.take_outcomes().is_empty(), "no outcome inferred from the bytes");
+    let fresh = Settle::default();
+    recover_at_start(&Real, &fx.ws, &fresh).unwrap();
+    assert!(fresh.take_outcomes().is_empty());
+    assert!(matches!(snapshot(&fx.ws, &fresh), Snapshot::Operator(_)), "{:?}", snapshot(&fx.ws, &fresh));
+    assert!(busy(&fx.ws, &fresh).is_some());
+    assert!(doctor_problem(&fx.ws).is_some_and(|(at, _)| at == registry_lock::RECEIPTS));
+    assert_eq!(snap(&fx.ws), before);
+}
+
+fn stored(id: &str, state: &str, delivery: &str, at: u64) -> Receipt {
+    Receipt { journal_id: id.into(), event: "ratify.resolved".into(), outcome: "applied".into(), keys: keys(), state: state.into(), files: Vec::new(), delivery: delivery.into(), quiet: false, at }
+}
+
+fn bound_as(id: &str, state: &str) -> Bound {
+    Bound { journal_id: id.into(), state: state.into(), ..Default::default() }
+}
+
+/// Round 4 item 8 (§20.17.3 item 2, OD-A9-14): pruning only above the floor (final, binding `closed` or `unbound`, delivery logged, no
+/// phase), then the newest 1,000 or every one younger than 30 days, whichever keeps more (the test build: the newest 1, or this second).
+#[test]
+fn spec_138b_ac_55_r4_receipt_pruning_keeps_the_floor_then_the_larger_of_count_and_age() {
+    let now = 1_000_000;
+    let mut st = Store {
+        outbox: Vec::new(),
+        receipts: vec![
+            stored("a", FINAL, LOGGED, now - 100),
+            stored("b", FINAL, LOGGED, now - 50),
+            stored("c", FINAL, LOGGED, now - 10),
+            stored("open", FINAL, LOGGED, 1),
+            stored("decided", DECIDED, LOGGED, 1),
+            stored("pending", FINAL, "pending", 1),
+            stored("held", FINAL, LOGGED, 1),
+            stored("nobinding", FINAL, LOGGED, 1),
+        ],
+    };
+    let bound = vec![bound_as("a", CLOSED), bound_as("b", CLOSED), bound_as("c", UNBOUND), bound_as("open", OPEN), bound_as("decided", CLOSED), bound_as("pending", CLOSED), bound_as("held", CLOSED)];
+    let settle = Settle::default();
+    settle.raise(&Real, Phase::CommitUnsynced, &Journal { version: 1, id: "held".into(), keys: keys(), files: Vec::new(), intent: None });
+    prune(&mut st, &settle, now, &bound);
+    let ids = |st: &Store| st.receipts.iter().map(|r| r.journal_id.clone()).collect::<Vec<_>>();
+    assert_eq!(ids(&st), ["c", "open", "decided", "pending", "held", "nobinding"], "below the floor stays; above it, the newest one");
+    // Two younger than the age floor: both stay, more than the count keeps.
+    st.receipts.extend([stored("d", FINAL, LOGGED, now), stored("e", FINAL, LOGGED, now)]);
+    let mut bound = bound;
+    bound.extend([bound_as("d", CLOSED), bound_as("e", CLOSED)]);
+    prune(&mut st, &settle, now, &bound);
+    assert_eq!(ids(&st), ["open", "decided", "pending", "held", "nobinding", "d", "e"]);
+}
+
+/// Round 4 item 7 (§20.17.5): the launcher's gate runs the daemon's rule. While only the operator can settle a commit it returns the
+/// recovery diagnostic within the start deadline and never selects an environment (no daemon without its credentials); settled, it
+/// selects once, under the same locks.
+#[test]
+fn spec_138b_ac_57_r4_the_launch_gate_never_selects_while_a_commit_is_pending() {
+    let fx = fixture();
+    kept(&fx);
+    let mut selected = 0;
+    let began = std::time::Instant::now();
+    let err = crate::boot::launch_gate(&home(&fx), &fx.ws, &mut || selected += 1).err().expect("refused");
+    assert!(began.elapsed() < std::time::Duration::from_secs(5));
+    assert!(err.contains("doctor --fix"), "{err}");
+    assert_eq!(selected, 0);
+    let shown = inspect(&fx.ws).unwrap().unwrap();
+    resolve(&Real, &fx.ws, &Settle::default(), &shown.digest, Choice::Keep).unwrap();
+    crate::boot::launch_gate(&home(&fx), &fx.ws, &mut || selected += 1).unwrap();
+    assert_eq!(selected, 1);
 }

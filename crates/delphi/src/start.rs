@@ -107,7 +107,7 @@ pub fn remedies(r: &Report) -> Vec<Remedy> {
             add(Remedy::ClaudeLogin);
         } else if f.check == "7 model-access" && (m.contains("probe") || m.contains("last probe")) {
             add(Remedy::Probe);
-        } else if f.check == "3 taint-audit" && (f.location == delphi_core::registry_lock::COMMIT_JOURNAL || f.location == delphi_core::registry_lock::KEEP_RECORD || f.location == delphi_engine::ratify_commit::OUTCOMES || f.location == delphi_engine::ratify_commit::BINDINGS) {
+        } else if f.check == "3 taint-audit" && (f.location == delphi_core::registry_lock::COMMIT_JOURNAL || f.location == delphi_core::registry_lock::KEEP_RECORD || f.location == delphi_engine::ratify_commit::OUTCOMES || f.location == delphi_engine::ratify_commit::RECEIPTS || f.location == delphi_engine::ratify_commit::BINDINGS) {
             add(Remedy::RatifyJournal);
         } else if f.check == "3 taint-audit" && f.location == "config.toml" && m.contains("differ from the ratified version") {
             add(Remedy::RatifyConfig);
@@ -233,8 +233,11 @@ fn ratify_journal_with(ui: &mut dyn Ui, fs: &dyn delphi_core::durable::Fs, home:
         let conflicts = rc::outcome_conflicts(ws_dir);
         // The store's problems it reported (a conflict, targets another writer changed, a decided receipt whose files changed) are
         // cleared; each clears only what it names.
-        rc::clear_conflicts(fs, ws_dir, &settle)?;
-        rc::recover_at_start(fs, ws_dir, &settle).map(|()| (false, conflicts))
+        rc::clear_conflicts(fs, ws_dir)?;
+        let out = rc::recover_at_start(fs, ws_dir, &settle).map(|()| (false, conflicts));
+        // What recovery settled closes its request, then its binding (§20.17.4 item 1).
+        rc::close_requests_offline(fs, ws_dir, &settle);
+        out
     });
     match first {
         Ok(Ok((true, _))) => return ui.say("  the running daemon is settling this app change; nothing was changed here. Run `delphi doctor` again in a few seconds."),
@@ -253,7 +256,10 @@ fn ratify_journal_with(ui: &mut dyn Ui, fs: &dyn delphi_core::durable::Fs, home:
             Ok(Some(s)) => s,
             Ok(None) if std::fs::symlink_metadata(ws_dir.join(delphi_core::registry_lock::KEEP_RECORD)).is_ok() => {
                 // A keep already chosen: the daemon finishes it; here, the same retry once, so a stopped daemon does not leave it.
-                let _ = rc::with_writer_locks(home, ws_dir, || rc::settle_once(fs, ws_dir, &settle));
+                let _ = rc::with_writer_locks(home, ws_dir, || {
+                    rc::settle_once(fs, ws_dir, &settle);
+                    rc::close_requests_offline(fs, ws_dir, &settle);
+                });
                 finish_final_unlink(ui, fs, home, ws_dir, &settle);
                 return;
             }
@@ -276,7 +282,11 @@ fn ratify_journal_with(ui: &mut dyn Ui, fs: &dyn delphi_core::durable::Fs, home:
         } else {
             Choice::Restore
         };
-        let done = match rc::with_writer_locks(home, ws_dir, || rc::resolve(fs, ws_dir, &settle, &shown.digest, choice)) {
+        let done = match rc::with_writer_locks(home, ws_dir, || {
+            let r = rc::resolve(fs, ws_dir, &settle, &shown.digest, choice);
+            rc::close_requests_offline(fs, ws_dir, &settle);
+            r
+        }) {
             Ok(Ok(r)) => r,
             Ok(Err(e)) | Err(e) => return ui.say(&format!("  nothing was changed: {e}")),
         };
@@ -309,7 +319,10 @@ fn finish_final_unlink(ui: &mut dyn Ui, fs: &dyn delphi_core::durable::Fs, home:
             return;
         }
         std::thread::sleep(std::time::Duration::from_millis(200));
-        let _ = delphi_engine::ratify_commit::with_writer_locks(home, ws_dir, || delphi_engine::ratify_commit::settle_once(fs, ws_dir, settle));
+        let _ = delphi_engine::ratify_commit::with_writer_locks(home, ws_dir, || {
+            delphi_engine::ratify_commit::settle_once(fs, ws_dir, settle);
+            delphi_engine::ratify_commit::close_requests_offline(fs, ws_dir, settle);
+        });
     }
     if settle.phase().is_some() {
         ui.say("  The removal is not yet durable: the files are kept; run `delphi doctor --fix` again to finish it.");
