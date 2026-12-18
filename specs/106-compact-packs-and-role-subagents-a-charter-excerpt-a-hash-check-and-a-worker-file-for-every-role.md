@@ -575,6 +575,36 @@ The lesson comes from PostHog's Coherence (https://github.com/PostHog/coherence,
 
 **Code surfaces.** `crates/delphi-engine/src/mcp_hosts.rs` (generator, `WORKER_ROLES`-adjacent tests), the orchestrator pack builder (`get_agent`), `list_roles` and `delphi_roster` (read the same table, so a stale alias fails one test), the launch-plan function of E3-1.
 
+### 16.1 Erratum 106-A5-E1 (draft, 2026-12-18): the card has its own budget beside the pack cap
+
+**Status: draft, not approved.** Found while building 106-A5. Item 4 assumed the orchestrator's pack had room for the card under the 26 KiB cap of §11 G1 item 3, but it does not. The measured figures, on `main` at `aac693927`:
+
+| Measure | Bytes |
+| :-- | --: |
+| The orchestrator's compact pack without the card | 26,446 |
+| The cap | 26,624 |
+| Headroom | 178 |
+| The card, compacted to item 1's columns | 3,808 |
+| Every "dispatch when" line together | 719 |
+
+Shortening the "dispatch when" lines, the remedy item 4 names, recovers at most 719 bytes against a gap of about 3,700. Without this erratum, the card would have to be dropped, or the orchestrator's charter excerpt cut by about 14%.
+
+**The rule, replacing item 4's last sentence:**
+
+1. The card has its own budget of 4 KiB, checked by its own test, as before.
+2. The 26 KiB cap of §11 G1 item 3 applies to the orchestrator's pack **without the card**, measured by the existing test with the card's block removed. That cap is not raised.
+3. A second assertion holds the whole pack at or under 26 KiB plus 4 KiB (30,720 bytes). Neither the card nor the rest of the pack can borrow the other's room.
+4. If either budget would be exceeded, the "dispatch when" lines are shortened first, as before.
+
+**Options considered.**
+- (a) Cut about 3.7 KB of the orchestrator's charter excerpt. Rejected: it loses guidance the pack was sized to keep, to make room for derived data.
+- (b) Serve the card only as a resource the orchestrator reads on demand. Rejected: E4 item 4 needs it in the planner's input, and §16 item 3 serves it inline.
+- (c) Drop a column. Rejected: each column is one item 6 drift-tests.
+
+**Authority.** Unchanged. The card stays advisory (item 7). Only the size bound of a text block moves.
+
+**AC-106-A5-3, revised:** the orchestrator's pack without the card is at or under 26 KiB, the card is at or under 4 KiB, and the whole pack is at or under 30 KiB.
+
 ## 17. Amendment 106-A8 (approved by the operator, 2026-12-16: "1261 and 1262 are approved"): `record_finding` for every role
 
 The worker-file tool list gains `record_finding` for every role (spec 116 §5 items 2, 4, 10). Approved by the operator, 2026-12-16.
