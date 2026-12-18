@@ -820,7 +820,10 @@ kill "$ncpid" 2>/dev/null; wait "$ncpid" 2>/dev/null"#,
         assert_eq!(started["tools"], "standard");
         assert!(!started["bridge"].as_array().unwrap().iter().any(|v| v == "run_command"));
         let argv = fs::read_to_string(&args).unwrap();
-        assert!(!argv.lines().any(|l| l == "--tools"), "{argv}");
+        // The standard set is now named in the plan and passed explicitly (E3-1), so it is the same set, not a wider one.
+        let lines: Vec<&str> = argv.lines().collect();
+        let tools = lines[lines.iter().position(|l| *l == "--tools").expect("--tools is explicit") + 1];
+        assert!(tools.contains("Edit") && !tools.contains("mcp__"), "{argv}");
     }
 }
 

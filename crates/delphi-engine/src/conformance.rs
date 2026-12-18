@@ -370,7 +370,7 @@ mod tests {
     }
 
     fn seat(tools: &[&str]) -> SeatRecord {
-        SeatRecord { endpoint_id: "e".into(), harness: "copilot".into(), model: "m".into(), tools: tools.iter().map(|t| t.to_string()).collect(), mcp_servers: vec![], bridge: false, seen_unix: 5 }
+        SeatRecord { endpoint_id: "e".into(), harness: "copilot".into(), model: "m".into(), tools: tools.iter().map(|t| t.to_string()).collect(), mcp_servers: vec![], bridge: false, seen_unix: 5, ..Default::default() }
     }
 
     fn status(r: &Record, name: &str) -> Status {
