@@ -328,13 +328,13 @@
     },
     {
       "level": 3,
-      "line": 968,
+      "line": 970,
       "number": "22.1",
       "title": "Part F: a broken source list denies only hosts already rejected"
     },
     {
       "level": 3,
-      "line": 980,
+      "line": 993,
       "number": "22.2",
       "title": "Part T: hosts awaiting triage are a list, not cards"
     }
@@ -342,7 +342,7 @@
   "schema_version": 1,
   "source": {
     "path": "specs/098-where-agents-run-host-first-locus-and-the-inside-exceptions.md",
-    "sha256": "8e10b19f0878f90e9693ac5fed74b63c0f6da97913687024e8bdbb6f7771854c"
+    "sha256": "05de169a4c5c7882e0cb4dd18b7e47cfa2b81f80aefd3ffb406d886d81912932"
   },
   "source_status_at_hash": {
     "line": {
@@ -355,7 +355,7 @@
       },
       "text": "status: approved   # by the operator, 2026-11-10 (\"approve spec 098\"): the text as written. OD-1 to OD-6 and OD-8 to OD-11 of section 14 take their recommendations. OD-7 (inside fetch) was decided by the operator the same day (\"7a yes, 7b off\"): 7a is approved, 7b is off and not built. A review with a completed red-team Round 2 (section 17) was not run before approval. The text takes effect when this pull request merges."
     },
-    "sha256": "8e10b19f0878f90e9693ac5fed74b63c0f6da97913687024e8bdbb6f7771854c",
+    "sha256": "05de169a4c5c7882e0cb4dd18b7e47cfa2b81f80aefd3ffb406d886d81912932",
     "word": "approved"
   },
   "spec": {
@@ -370,10 +370,10 @@
   "summary": {
     "kind": "quote",
     "span": {
-      "end": 3078,
+      "end": 3161,
       "end_line": 26,
       "line": 26,
-      "start": 2697
+      "start": 2780
     },
     "text": "When an operator works in a host (Claude Code, Copilot CLI, Codex, `agy`) and calls Delphi, the work should happen **in the host**, with the host's full tools and skills, and Delphi should supply the persona, method, specs, knowledge, memory and the checks the host cannot do for itself. Delphi runs a role **inside** only where its audit trail or its model families are the point."
   }
