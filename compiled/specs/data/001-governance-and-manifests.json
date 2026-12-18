@@ -346,73 +346,73 @@
     },
     {
       "level": 3,
-      "line": 902,
+      "line": 896,
       "number": null,
       "title": "6H.7 Display"
     },
     {
       "level": 3,
-      "line": 910,
+      "line": 904,
       "number": null,
       "title": "6H.8 Hooks per host, and the end-of-turn and compaction events"
     },
     {
       "level": 3,
-      "line": 930,
+      "line": 924,
       "number": null,
       "title": "6H.9 Authority"
     },
     {
       "level": 3,
-      "line": 955,
+      "line": 949,
       "number": null,
       "title": "6H.10 Dependencies and what is out"
     },
     {
       "level": 3,
-      "line": 968,
+      "line": 962,
       "number": null,
       "title": "6H.11 Simpler alternative considered (GOVERNANCE §2)"
     },
     {
       "level": 3,
-      "line": 972,
+      "line": 966,
       "number": null,
       "title": "6H.12 Decisions (open, with recommendations)"
     },
     {
       "level": 3,
-      "line": 1018,
+      "line": 1009,
       "number": null,
       "title": "6H.13 Acceptance criteria (each mapped to its test, spec 133)"
     },
     {
       "level": 3,
-      "line": 1045,
+      "line": 1036,
       "number": null,
       "title": "6H.14 Slices (each one pull request; H0.5 first)"
     },
     {
       "level": 3,
-      "line": 1060,
+      "line": 1051,
       "number": null,
       "title": "6H.15 Not verified"
     },
     {
       "level": 3,
-      "line": 1129,
+      "line": 1119,
       "number": null,
       "title": "6H.16 Erratum 001-A9-E1 (draft, 2026-12-18)"
     },
     {
       "level": 3,
-      "line": 1186,
+      "line": 1177,
       "number": null,
       "title": "6H.17 Keeping trust despite messaging (draft, 2026-12-18; not a decision)"
     },
     {
       "level": 2,
-      "line": 1230,
+      "line": 1221,
       "number": "7",
       "title": "Verification Plan"
     }
@@ -420,7 +420,7 @@
   "schema_version": 1,
   "source": {
     "path": "specs/001-governance-and-manifests.md",
-    "sha256": "9c8efc267a147d29a9936065ade661efd06fc0971efa9198e250bd4214cf9db9"
+    "sha256": "11a6fde83ae0d63a40d2e5b046117cbdf64217263fa597629e7c809654d4fc69"
   },
   "source_status_at_hash": {
     "line": {
@@ -433,7 +433,7 @@
       },
       "text": "status: approved   # by the operator, 2026-10-23, after Council 002"
     },
-    "sha256": "9c8efc267a147d29a9936065ade661efd06fc0971efa9198e250bd4214cf9db9",
+    "sha256": "11a6fde83ae0d63a40d2e5b046117cbdf64217263fa597629e7c809654d4fc69",
     "word": "approved"
   },
   "spec": {
