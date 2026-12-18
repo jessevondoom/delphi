@@ -889,7 +889,7 @@ All three tools (`send_message`, `inbox`, `sessions`) answer only a caller bound
    - A hook has no model, so it cannot write a handoff's content. It writes a marker of fixed fields: the session's role, its allowlisted claim, the unread count, and the time.
    - The `session-start` hook with `source: compact`, which the hooks already parse, then reprints the role's display line, the claim and the unread pointer. That is where a header lost to compaction comes back.
    - The model's own `handoff_put` before compaction stays guidance, not code.
-   - agy has no compaction event (H0.5, from agy's hook documentation). Copilot's `preCompact` is untested (6H.15 item 2). On Claude Code, `/compact` fires `PreCompact` (`trigger`), then a `SubagentStop` with an empty `agent_type`, which is the compaction itself, then `SessionStart` with `source: compact` and the same session id (H0.5). Any subagent count or check skips a `SubagentStop` whose `agent_type` is empty.
+   - agy has no compaction event (H0.5, from agy's hook documentation). Copilot fires `preCompact` (`trigger`, `customInstructions`) but no `sessionStart` with `source: compact` (H0.5 run 2). So on Copilot, `pre-compact` writes the marker as on the other hosts, and the reprint is printed by the next `userPromptSubmitted` that finds the marker, then the marker is cleared. On Claude Code, `/compact` fires `PreCompact` (`trigger`), then a `SubagentStop` with an empty `agent_type`, which is the compaction itself, then `SessionStart` with `source: compact` and the same session id (H0.5). Any subagent count or check skips a `SubagentStop` whose `agent_type` is empty.
 4. `EVENTS` grows from six to nine: `messages`, `stop`, `pre-compact`. The module's statement that a hook never blocks stays true.
 
 ### 6H.9 Authority
@@ -1026,10 +1026,9 @@ Total about 48-66 hours. The probe's findings may add hours (6H.15). Order: H0.5
 
    Unverified, because a crash of the Copilot binary blocked the second run. These still gate H3:
    - whether Copilot runs both its own file and the Claude Code plugin's;
-   - whether `additionalContext` from `postToolUse` or `userPromptSubmitted` reaches the model;
+   - whether `additionalContext` from `userPromptSubmitted` reaches the model (from `postToolUse` it does: H0.5 run 2, appended to the tool result mid-turn);
    - whether a subagent's own `preToolUse` carries `agentId`/`parentAgentId`;
-   - a pre-tool refusal of an MCP call, and `preMcpToolCall` metadata;
-   - `preCompact`;
+   - whether `preMcpToolCall` `metadata` output has any effect. The event fires with `serverName` and the unprefixed `toolName`; a `preToolUse` `permissionDecision: deny` does block an MCP tool (both H0.5 run 2). `preCompact` fires with `trigger` and `customInstructions`, and no `sessionStart` with `source: compact` follows (H0.5 run 2);
    - background-notification wakeups;
    - whether its lowercase tool names ever match `Bash|WebFetch`.
 3. **agy.** H0.5 verified these on the agy CLI:
@@ -1077,7 +1076,7 @@ Total about 48-66 hours. The probe's findings may add hours (6H.15). Order: H0.5
    - Verified by H0.5: Claude Code's subagent `PreToolUse` carries `agent_id` and `agent_type` (and `mcp_server` for an MCP tool), and the parent's carries neither. On agy, `rootConversationId` marks a subagent's calls.
    - Unverified:
      - whether a Copilot subagent's own `preToolUse` carries `parentAgentId` (its built-in explore subagents have no MCP tools; a custom `delphi:<role>` agent is the case to probe);
-     - on all three hosts, that a pre-tool hook may refuse an MCP tool call (Claude Code documents `permissionDecision: deny`);
+     - on Claude Code and agy, that a pre-tool hook may refuse an MCP tool call (Claude Code documents `permissionDecision: deny`). On Copilot it was verified (H0.5 run 2: `preToolUse` deny blocked `delphi-search_kb`);
      - whether Copilot's `preMcpToolCall` metadata reaches the MCP server.
 
 ### 6H.16 Erratum 001-A9-E1 (draft, 2026-12-18)
