@@ -1,6 +1,7 @@
 ---
 state: built
 date: 2026-12-18
+eval_waived: the only ranking change is the one spec 116 §4.3 and AC-16 require, removing the findings zone from automatic span-start and per-turn retrieval; no other zone's query, scoring or order changes; the before-and-after kb eval run was not made in this build
 title: "`record_finding` for every dispatched role and for hosts in any role (§5 as amended, AC-14 to AC-17)"
 ---
 
