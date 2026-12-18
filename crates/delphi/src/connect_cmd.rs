@@ -103,10 +103,94 @@ pub fn release_payload(host: &str) -> Option<&'static [(&'static str, &'static s
     release_payload::RELEASE_PAYLOAD.iter().find(|(name, _)| *name == tree).map(|(_, files)| *files)
 }
 
-/// The folder the host's own command writes the plugin into, where it is a fixed path: Copilot's installed copy. `None` where the
-/// folder is versioned by the host (Claude Code's and Codex's caches name the release), so no fixed root is known.
-pub fn plugin_root(host: &str, home: &Path) -> Option<PathBuf> {
-    (host == "copilot").then(|| home.join(".copilot/installed-plugins/delphi/delphi"))
+/// The folder the host's own command writes the plugin into, relative to the home folder (which anchors it: every component below
+/// is opened with no-follow), where it is a fixed path: Copilot's installed copy. `None` where the folder is versioned by the host
+/// (Claude Code's and Codex's caches name the release), so no fixed root is known.
+pub fn plugin_root(host: &str) -> Option<&'static str> {
+    (host == "copilot").then_some(".copilot/installed-plugins/delphi/delphi")
+}
+
+/// The generator of the release's expected payload, shared with `build.rs`, so its refusals are tested here.
+#[cfg(test)]
+#[path = "../build_payload.rs"]
+pub(crate) mod build_payload;
+
+#[cfg(test)]
+mod payload_list_tests {
+    use super::build_payload::{parse, table, LIST, TREES};
+    use std::path::Path;
+
+    fn repo() -> &'static Path {
+        Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."))
+    }
+
+    /// Review of #1290, P2 9: the list names exactly the tracked files of each shipped tree, so the table is what the release
+    /// ships and nothing else (an untracked `.DS_Store` or backup cannot enter it). Skipped outside a git work tree (a source
+    /// tarball), where the build still hashes only the list.
+    #[test]
+    fn the_payload_list_is_exactly_the_tracked_files_of_each_shipped_tree() {
+        let list = parse(&std::fs::read_to_string(repo().join(LIST)).unwrap()).unwrap();
+        for (tree, dir) in TREES {
+            let out = std::process::Command::new("git").arg("-C").arg(repo()).args(["ls-files", "-z", "--"]).arg(dir).output();
+            let Some(out) = out.ok().filter(|o| o.status.success()) else {
+                eprintln!("not a git work tree; skipped");
+                return;
+            };
+            let prefix = format!("{dir}/");
+            let mut tracked: Vec<String> = out.stdout.split(|b| *b == 0).filter(|s| !s.is_empty()).map(|s| String::from_utf8(s.to_vec()).unwrap().strip_prefix(&prefix).unwrap().to_string()).collect();
+            tracked.sort();
+            let mut listed: Vec<String> = list.iter().filter(|(t, _)| t == tree).map(|(_, p)| p.clone()).collect();
+            listed.sort();
+            assert_eq!(listed, tracked, "{LIST} must name exactly the tracked files of {dir}");
+        }
+        // and the compiled table is exactly the list
+        let compiled = super::release_payload("claude-code").unwrap();
+        let mut names: Vec<&str> = compiled.iter().map(|(p, _)| *p).collect();
+        names.sort_unstable();
+        let mut want: Vec<&str> = list.iter().map(|(_, p)| p.as_str()).collect();
+        want.sort_unstable();
+        assert_eq!(names, want);
+        let generated = table(repo(), &list, &mut |_| {}).unwrap();
+        for (p, sha) in compiled {
+            assert!(generated.contains(&format!("({p:?}, {sha:?})")), "{p}");
+        }
+    }
+
+    fn tree_with(files: &[(&str, &[u8])]) -> tempfile::TempDir {
+        let t = tempfile::tempdir().unwrap();
+        for (p, b) in files {
+            let f = t.path().join(TREES[0].1).join(p);
+            std::fs::create_dir_all(f.parent().unwrap()).unwrap();
+            std::fs::write(f, b).unwrap();
+        }
+        t
+    }
+
+    #[test]
+    fn a_file_on_disk_that_the_list_does_not_name_never_enters_the_table() {
+        let t = tree_with(&[("a.md", b"a"), (".DS_Store", b"junk"), ("agents/x.md~", b"backup")]);
+        let out = table(t.path(), &parse("claude-code a.md\n").unwrap(), &mut |_| {}).unwrap();
+        assert!(out.contains("\"a.md\"") && !out.contains("DS_Store") && !out.contains("x.md~"), "{out}");
+    }
+
+    #[test]
+    fn the_list_refuses_what_is_not_a_plain_listed_regular_file() {
+        for bad in ["other a.md", "claude-code ../a.md", "claude-code /a.md", "claude-code a//b", "claude-code a/", "claude-code", "claude-code a.md\nclaude-code a.md"] {
+            assert!(parse(bad).is_err(), "{bad:?}");
+        }
+        assert_eq!(parse("# c\n\nclaude-code a.md\n").unwrap(), vec![("claude-code".to_string(), "a.md".to_string())]);
+        let t = tree_with(&[("a.md", b"a")]);
+        let dir = t.path().join(TREES[0].1);
+        assert!(table(t.path(), &parse("claude-code missing.md").unwrap(), &mut |_| {}).is_err(), "a missing file");
+        std::os::unix::fs::symlink(dir.join("a.md"), dir.join("link.md")).unwrap();
+        assert!(table(t.path(), &parse("claude-code link.md").unwrap(), &mut |_| {}).is_err(), "a link");
+        std::fs::create_dir(dir.join("sub")).unwrap();
+        assert!(table(t.path(), &parse("claude-code sub").unwrap(), &mut |_| {}).is_err(), "a folder");
+        std::fs::write(dir.join("sub/b.md"), b"b").unwrap();
+        std::os::unix::fs::symlink(dir.join("sub"), dir.join("lsub")).unwrap();
+        assert!(table(t.path(), &parse("claude-code lsub/b.md").unwrap(), &mut |_| {}).is_err(), "a link on the way");
+        assert!(table(t.path(), &parse("claude-code sub/b.md").unwrap(), &mut |_| {}).is_ok());
+    }
 }
 
 pub const TEMPLATES: [Template; 2] = [

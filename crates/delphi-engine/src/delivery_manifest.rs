@@ -50,6 +50,11 @@ pub struct Payload {
     pub path: String,
     pub sha256: String,
     pub mode: u32,
+    /// Where this file's verified bytes came from, when that is not the manifest's own `source`: an entry carried forward from an
+    /// earlier verified manifest keeps that manifest's provenance (spec 074-A1 (b), S7 part 3), so old bytes are never credited
+    /// to a newer source.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source: Option<Source>,
 }
 
 /// The published record.
@@ -217,7 +222,7 @@ pub(crate) fn check_dir(dir: &OwnedFd) -> std::io::Result<()> {
 
 /// The same rule for the manifest file itself (the reader checks it, and the writer checks the staged file before the rename):
 /// a regular file, ours, owner-only, and with no access list that lets another user write or read it.
-fn check_file(fd: &OwnedFd) -> std::io::Result<()> {
+pub(crate) fn check_file(fd: &OwnedFd) -> std::io::Result<()> {
     let md = meta(fd)?;
     if !md.is_file() {
         return Err(bad("the delivery manifest is not a regular file"));
@@ -394,7 +399,7 @@ fn deliver_with(data_dir: &Path, host: &str, root: &Path, source: Source, items:
         }
         stage_and_rename(dir, leaf, item.bytes, item.mode, false)?;
         fsync_dir(dir)?;
-        files.push(Payload { path: item.path.to_string(), sha256: sha256(item.bytes), mode: item.mode & 0o777 });
+        files.push(Payload { path: item.path.to_string(), sha256: sha256(item.bytes), mode: item.mode & 0o777, source: None });
     }
     if let Some(f) = hooks.after_writes {
         f();
@@ -472,7 +477,7 @@ pub(crate) fn publish_verified(data_dir: &Path, host: &str, real: &Path, root_id
 /// Reads the manifest `name` in the pinned folder `dir` strictly: one no-follow, non-blocking open; then on that descriptor the
 /// type (regular), owner (the current user) and permissions (owner-only) are checked, as is the folder's owner; at most
 /// `MAX_BYTES + 1` bytes are read from it, and more is refused. The shape is known and the state is `verified`.
-fn read_in(dir: &OwnedFd, name: &std::ffi::OsStr) -> std::io::Result<Manifest> {
+pub(crate) fn read_in(dir: &OwnedFd, name: &std::ffi::OsStr) -> std::io::Result<Manifest> {
     check_dir(dir)?;
     let fd = openat(dir.as_raw_fd(), name, libc::O_RDONLY | libc::O_NOFOLLOW | libc::O_NONBLOCK, 0)?;
     check_file(&fd)?;

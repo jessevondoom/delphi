@@ -700,18 +700,27 @@ pub fn update_from(t: &Template, proof: &ConsentProof, exe: &HostExe, home: &Pat
     let record_was_true = record.as_ref().is_some_and(|rec| record_describes_installed(t, rec, home));
     // Spec 074-A1 (b): for a host whose row says `delivery_input: release-payload`, the verified plugin tree is snapshotted and every
     // operator edit copied durably, under this lock and before anything changes; a tree above the cap stops here, with nothing run.
-    // A host whose row says `none` (every host today) skips this entirely: nothing changes for it.
-    let payload = delivery_payload(t, home);
+    // A host whose row says `none` (every host today) skips this entirely: nothing changes for it. A row that opts in without the
+    // folder or the payload it needs refuses here, before anything runs; it is never read as an opt-out.
+    let payload = delivery_payload(t, home).map_err(Refusal::NotAllowed)?;
     let prepared = match &payload {
-        Some((root, _)) => Some(host_payload::prepare(&delphi_home.join("operator"), t.host, root, PAYLOAD_LIMITS).map_err(|s| Refusal::NotAllowed(sanitize(&s.message(t.host))))?),
+        Some((root, expected)) => Some(host_payload::prepare(&delphi_home.join("operator"), t.host, root, expected, PAYLOAD_LIMITS).map_err(|s| Refusal::NotAllowed(sanitize(&s.message(t.host))))?),
         None => None,
     };
-    let saved = prepared.as_ref().map(|p| p.conflicts.iter().map(|c| format!("\nchanged before this update: {}; your version is saved at {}", sanitize(&c.path), sanitize(&c.copy.display().to_string()))).collect::<String>()).unwrap_or_default();
+    let saved = prepared.as_ref().map(|p| p.conflicts.iter().map(|c| format!("\nchanged before this update: {}; your version is saved at {}", sanitize(&c.path.escape_debug().to_string()), sanitize(&c.copy.to_string_lossy().escape_debug().to_string()))).collect::<String>()).unwrap_or_default();
     let linked = planned_link(proof, link, home, delphi_home, t, exe).map_err(Refusal::Failed)?;
     let kept = if linked { " The link at ~/.local/bin/delphi was made and stays." } else { "" };
     let tmp = run_dir(delphi_home).map_err(Refusal::Failed)?;
     let r = Run { exe, home, tmp: &tmp, extra: extra_env_now(t.host) };
     let steps = connect_cmd::argv(&exe.canonical, t.update);
+    // Spec 074-A1 (b): right before the host command, the plugin folder still binds to the one snapshotted and reads exactly as it
+    // did; otherwise nothing runs (the saved copies stay, and a rerun reports them again).
+    if let Some(p) = &prepared {
+        if let Err(s) = p.revalidate(PAYLOAD_LIMITS) {
+            let _ = std::fs::remove_dir_all(&tmp);
+            return Err(Refusal::NotAllowed(format!("{}{kept}{saved}", sanitize(&s.message(t.host)))));
+        }
+    }
     // Spec 074-A1 (a): the journal records progress only. It confers no removal authority, and it is written only where a record
     // of this host exists (a hand-installed plugin still gets no record). A write that fails does not stop the update (no new friction).
     let journaled = record.as_ref().is_some_and(|v| v.is_object());
@@ -753,14 +762,18 @@ pub fn update_from(t: &Template, proof: &ConsentProof, exe: &HostExe, home: &Pat
     }
     // Spec 074-A1 (b) steps 3 to 5: verify the host's tree against the release's payload, report the snapshot's conflicts, and
     // publish the new verified manifest (after the conflicts copies, which are already durable, and before the journal is cleared).
-    let delivered = match (prepared, &payload) {
+    // The journal is cleared only once the delivery is settled (a manifest published and synced, or deliberately none); otherwise it
+    // stays, the list of saved changes stays, and the result names the repair and the copies.
+    let delivery = match (prepared, &payload) {
         (Some(prep), Some((_, expected))) => {
             let src = delivery_manifest::Source { path: source.repo.clone(), git_ref: marketplace_ref(t.host, home).unwrap_or_default(), tree_sha256: host_payload::table_sha256(expected) };
-            host_payload::finish(prep, expected, src, PAYLOAD_LIMITS).lines().iter().map(|l| format!("\n{}", sanitize(l))).collect::<String>()
+            Some(host_payload::finish(prep, expected, src, PAYLOAD_LIMITS))
         }
-        _ => String::new(),
+        _ => None,
     };
-    if journaled {
+    let delivered = delivery.as_ref().map(|r| r.lines().iter().map(|l| format!("\n{}", sanitize(l))).collect::<String>()).unwrap_or_default();
+    let delivery_settled = delivery.as_ref().is_none_or(|r| r.settled());
+    if journaled && delivery_settled {
         let _ = set_pending_update(&lock, delphi_home, t.host, None);
     }
     let post = mcp_check::check_host(t.host, home, release).map_err(Refusal::Failed)?;
@@ -785,11 +798,16 @@ pub fn update_from(t: &Template, proof: &ConsentProof, exe: &HostExe, home: &Pat
         })
         .map_err(|e| Refusal::Partial(format!("updated, but the record could not be rewritten ({e}); `--remove` may refuse")))?;
     }
-    match post.state {
+    let result = match post.state {
         State::Configured => Ok(format!("updated: {}; this binary is {release}.{record_note}{delivered}", sanitize(&post.detail))),
         // The host ran cleanly and the plugin is still older: the marketplace has not published this binary's release.
         State::Stale => Ok(format!("the host's update ran, and the plugin is still behind this binary ({}): the `delphi` marketplace has not published release {release} yet.{record_note}{delivered}", sanitize(&post.detail))),
         _ => Err(Refusal::Partial(format!("the commands ran, but the check reads {}: {}. {}{delivered}", post.state.name(), sanitize(&post.detail), post.fix.as_deref().map(sanitize).unwrap_or_else(|| format!("see `delphi connect {} --status`", t.host))))),
+    };
+    // An unsettled delivery is never reported as a clean update: the result is partial, with the repair line `delivered` carries.
+    match result {
+        Ok(text) if !delivery_settled => Err(Refusal::Partial(format!("the host's update ran, but its delivery record is not settled. {text}"))),
+        r => r,
     }
 }
 
@@ -799,13 +817,24 @@ const PAYLOAD_LIMITS: host_payload::Limits = host_payload::Limits::RELEASE;
 #[cfg(test)]
 const PAYLOAD_LIMITS: host_payload::Limits = host_payload::Limits { entries: 64, bytes: 64 * 1024 };
 
-/// The plugin folder and the release's expected payload of a host whose row says `delivery_input: release-payload`; `None` for
-/// a `none` row, or a host with no fixed folder or no shipped tree.
-fn delivery_payload(t: &Template, home: &Path) -> Option<(PathBuf, &'static [(&'static str, &'static str)])> {
+type Expected = &'static [(&'static str, &'static str)];
+
+/// The plugin folder (anchored at the home folder) and the release's expected payload of a host whose row says
+/// `delivery_input: release-payload`; `None` only for a `none` row. A row that opts in for a host with no fixed folder or no shipped
+/// tree is an incomplete configuration: it refuses, with the manual commands, rather than silently skipping the snapshot.
+fn delivery_payload(t: &Template, home: &Path) -> Result<Option<(host_payload::Root, Expected)>, String> {
     if t.delivery_input != DeliveryInput::ReleasePayload {
-        return None;
+        return Ok(None);
     }
-    Some((connect_cmd::plugin_root(t.host, home)?, connect_cmd::release_payload(t.host)?))
+    match (connect_cmd::plugin_root(t.host), connect_cmd::release_payload(t.host)) {
+        (Some(rel), Some(expected)) => Ok(Some((host_payload::Root { base: home.to_path_buf(), rel: PathBuf::from(rel) }, expected))),
+        (rel, _) => Err(format!(
+            "{}'s row says its plugin files become a delivery input, but this release knows no {} for it; nothing was run. Manual commands: {}",
+            t.host,
+            if rel.is_none() { "fixed plugin folder" } else { "shipped payload" },
+            t.manual_update
+        )),
+    }
 }
 
 pub fn remove_plan(t: &Template, exe: &HostExe) -> String {
@@ -1521,18 +1550,23 @@ exit 0
     /// A connected Copilot whose plugin folder has a verified delivery manifest of an older payload, and a fake host whose update
     /// writes this release's exact `.mcp.json` (copied from the shipped tree).
     fn release_payload_setup(t: &tempfile::TempDir) -> (PathBuf, PathBuf, HostExe, PathBuf) {
+        release_payload_setup_with(t, "")
+    }
+
+    /// [`release_payload_setup`], with `then` appended to the fake host's update.
+    fn release_payload_setup_with(t: &tempfile::TempDir, then: &str) -> (PathBuf, PathBuf, HostExe, PathBuf) {
         let (home, dh) = homes(t);
         let exe = fake_host(t, copilot(), "never-matches");
         let release = env!("CARGO_PKG_VERSION");
         connect(copilot(), &consent::for_test(), &exe, &home, &dh, release, &Link::Present(String::new())).unwrap();
-        let root = connect_cmd::plugin_root("copilot", &home).unwrap();
+        let root = home.join(connect_cmd::plugin_root("copilot").unwrap());
         let old: Vec<(String, Vec<u8>)> = vec![(".mcp.json".into(), b"old mcp".to_vec()), (".claude-plugin/plugin.json".into(), std::fs::read(root.join(".claude-plugin/plugin.json")).unwrap())];
         let items: Vec<delivery_manifest::Item<'_>> = old.iter().map(|(p, b)| delivery_manifest::Item { path: p, bytes: b, mode: 0o644 }).collect();
         delivery_manifest::deliver(&dh.join("operator"), "copilot", &root, delivery_manifest::Source { path: SOURCE.into(), git_ref: CHANNEL.into(), tree_sha256: "old".into() }, &items).unwrap();
         let mcp = shipped(".mcp.json");
         let rel = env!("CARGO_PKG_VERSION");
         let action = format!(
-            r#"d="$HOME/.copilot/installed-plugins/delphi/delphi"; mkdir -p "$d/.claude-plugin"; echo '{{"version":"{rel}"}}' > "$d/.claude-plugin/plugin.json"; cp '{}' "$d/.mcp.json""#,
+            r#"d="$HOME/.copilot/installed-plugins/delphi/delphi"; mkdir -p "$d/.claude-plugin"; echo '{{"version":"{rel}"}}' > "$d/.claude-plugin/plugin.json"; cp '{}' "$d/.mcp.json"{then}"#,
             mcp.display()
         );
         let host = fake_host_with(t, copilot(), "never-matches", Some(&action));
@@ -1604,7 +1638,8 @@ exit 0
         assert!(!manifest.parent().unwrap().join("conflicts").exists(), "nothing was copied");
     }
 
-    /// The build-time table is the checked-in tree, byte for byte; a host with no shipped tree has no expected payload.
+    /// The build-time table is the checked-in tree's listed files, byte for byte (the list is checked against `git ls-files` in
+    /// `connect_cmd`); a host with no shipped tree has no expected payload.
     #[test]
     fn the_release_payload_table_is_the_shipped_tree() {
         let table = connect_cmd::release_payload("claude-code").unwrap();
@@ -1612,15 +1647,45 @@ exit 0
         for (p, sha) in table {
             assert_eq!(delivery_manifest::sha256(&std::fs::read(shipped(p)).unwrap()), *sha, "{p}");
         }
+        assert!(table.iter().all(|(p, _)| !p.ends_with(".DS_Store")));
         assert_eq!(connect_cmd::release_payload("copilot"), Some(table));
         assert!(connect_cmd::release_payload("gemini").is_none() && connect_cmd::release_payload("agy").is_none());
-        let mut on_disk = Vec::new();
-        for e in walkdir::WalkDir::new(shipped("")).into_iter().flatten().filter(|e| e.file_type().is_file()) {
-            on_disk.push(e.path().strip_prefix(shipped("")).unwrap().to_string_lossy().into_owned());
-        }
-        on_disk.sort();
-        let mut listed: Vec<String> = table.iter().map(|(p, _)| p.to_string()).collect();
-        listed.sort();
-        assert_eq!(listed, on_disk);
+    }
+
+    /// Review of #1290, P2 3: a row that opts in without a fixed plugin folder (or a shipped payload) is an incomplete
+    /// configuration, not an opt-out: it refuses before the host command, with the manual commands.
+    #[test]
+    fn an_incomplete_release_payload_row_refuses_before_the_host_command() {
+        static CLAUDE_RELEASE_PAYLOAD: Template = Template { delivery_input: DeliveryInput::ReleasePayload, ..connect_cmd::TEMPLATES[0] };
+        let t = tempfile::tempdir().unwrap();
+        let (home, dh) = homes(&t);
+        let exe = fake_host(&t, claude(), "never-matches");
+        let release = env!("CARGO_PKG_VERSION");
+        connect(claude(), &consent::for_test(), &exe, &home, &dh, release, &Link::Present(String::new())).unwrap();
+        let before = std::fs::read_to_string(home.join("argv.log")).unwrap();
+        let e = update(&CLAUDE_RELEASE_PAYLOAD, &consent::for_test(), &exe, &home, &dh, release, &Link::Present(String::new())).unwrap_err();
+        assert!(matches!(e, Refusal::NotAllowed(_)) && e.message().contains("no fixed plugin folder") && e.message().contains("nothing was run"), "{}", e.message());
+        assert_eq!(std::fs::read_to_string(home.join("argv.log")).unwrap(), before, "the host command never ran");
+        assert!(read_record(&dh, "claude-code").unwrap().unwrap().get("pending_update").is_none());
+    }
+
+    /// Review of #1290, P2 4: when the delivery is not settled (here the host turned the plugin folder into a link, so no manifest
+    /// is published), the progress marker stays, the result is partial, and it names the repair and the saved copy.
+    #[test]
+    fn an_unsettled_delivery_keeps_the_marker_and_names_the_repair_and_the_copy() {
+        let t = tempfile::tempdir().unwrap();
+        let (home, dh, host, root) = release_payload_setup_with(&t, r#"; mv "$d" "$d.moved"; ln -s "$d.moved" "$d""#);
+        std::fs::write(root.join(".mcp.json"), b"my own edit").unwrap();
+        let manifest = delivery_manifest::manifest_path(&dh.join("operator"), "copilot", &std::fs::canonicalize(&root).unwrap());
+        let before = std::fs::read(&manifest).unwrap();
+        let release = env!("CARGO_PKG_VERSION");
+        let e = update(&COPILOT_RELEASE_PAYLOAD, &consent::for_test(), &host, &home, &dh, release, &Link::Present(String::new())).unwrap_err();
+        let Refusal::Partial(out) = &e else { panic!("{e:?}") };
+        assert!(out.contains("repair: delphi connect copilot --update"), "{out}");
+        let line = out.lines().find(|l| l.starts_with("changed before this update: .mcp.json")).unwrap_or_else(|| panic!("{out}"));
+        let copy = PathBuf::from(line.rsplit("saved at ").next().unwrap());
+        assert_eq!(std::fs::read(&copy).unwrap(), b"my own edit");
+        assert!(read_record(&dh, "copilot").unwrap().unwrap().get("pending_update").is_some(), "the marker stays until the delivery settles");
+        assert_eq!(std::fs::read(&manifest).unwrap(), before, "the old manifest stays");
     }
 }

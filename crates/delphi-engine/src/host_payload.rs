@@ -3,35 +3,43 @@
 //!
 //! When a host's own command writes the plugin files, Delphi does not treat the tree it finds as authoritative:
 //!
-//! 1. [`prepare`], under the caller's `connections` lock and before the host command, snapshots the verified plugin tree: it opens
-//!    the root the previous verified manifest recorded and walks it with no-follow on every component, regular files only, each
-//!    file's path and digest recorded. A file whose digest is not the old manifest's, or that the old manifest does not list, is an
-//!    operator edit: its bytes are copied to a durable conflicts folder in Delphi's data directory (temporary file, fsync, rename,
-//!    every folder synced) before the host command may run.
-//! 2. The caller runs the host command.
-//! 3. [`finish`] reads the root again. A file whose path and digest equal the release's expected payload for that host goes into the
-//!    new manifest with that digest; a file still holding the bytes the old verified manifest recorded keeps its entry (those are
-//!    Delphi's verified bytes too, so an update that changed nothing loses no removal coverage). Nothing else does.
-//! 4. Conflicts are reported from the snapshot, not from the final tree: an edit is reported whether the host kept it, replaced it
-//!    with other content, or replaced it with the exact release bytes, with the path and the saved copy. A file that differs and is
-//!    not in the manifest is kept and listed.
-//! 5. The new manifest is published (temporary file, rename, folder fsync) after the conflicts copies are durable, which [`prepare`]
-//!    already made them.
+//! 1. [`prepare`], under the caller's `connections` lock and before the host command, snapshots the verified plugin tree. The
+//!    plugin folder is a [`Root`]: a trusted base (the home folder) and a relative path below it, opened with no-follow on every
+//!    component, and every folder below it is opened no-follow from its pinned parent. Each regular file's path and digest are
+//!    recorded. A file whose digest is not the old manifest's, or that the old manifest does not list, is an operator edit: its
+//!    bytes are copied to a durable conflicts folder in Delphi's data directory (temporary file checked like the manifest, fsync,
+//!    rename, every folder synced), and the list of saved changes is written durably beside the manifest, before the host command
+//!    may run. A snapshot that cannot be made completely (a name that is not UTF-8, an entry that vanished or changed between the
+//!    look and the open, a read that failed) or durably refuses: nothing runs.
+//! 2. The caller calls [`Prepared::revalidate`] right before the host command (the root still binds to the folder snapshotted, and
+//!    the tree and the record are unchanged), then runs it.
+//! 3. [`finish`] opens the root again from the trusted base and reads it. A file whose path and digest equal the release's expected
+//!    payload for that host enters the new manifest with that digest; a file still holding the bytes the old verified manifest
+//!    recorded keeps its entry under its original provenance (so an update that changed nothing loses no removal coverage, and old
+//!    bytes are never credited to the new source). Nothing else does.
+//! 4. Conflicts are reported from the snapshot, not from the final tree, including those an interrupted earlier run saved: an edit
+//!    is reported whether the host kept it, replaced it with other content, or replaced it with the exact release bytes, with the
+//!    path and the saved copy. A file that differs and is not in the manifest is kept and listed.
+//! 5. Right before publication the root's binding is checked again; the new manifest is then published (temporary file, rename,
+//!    folder fsync) after the conflicts copies are durable, which [`prepare`] already made them. Only then is the list of saved
+//!    changes cleared.
 //!
 //! A symlink, a device change or anything that is not a regular file is skipped and listed, never followed or copied. The snapshot
-//! is bounded by [`Limits::RELEASE`]: above it [`prepare`] stops before the host command, with the named repair.
+//! is bounded by [`Limits::RELEASE`], checked while each folder is read: above it [`prepare`] stops before the host command.
 //!
-//! With no previous verified manifest there is no verified baseline: nothing is snapshotted or copied, no manifest is published,
-//! and no removal authority comes from a scan.
+//! Only real absence is "no verified baseline": no manifest for this host and folder, or a manifest that names a folder since
+//! replaced (it confers no removal authority either way). Then nothing is snapshotted or copied, no manifest is published, and no
+//! removal authority comes from a scan. A manifest or list that is present but unusable refuses before the host command.
 
 use crate::delivery_manifest::{self as dm, Manifest, Payload, Source};
+use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::{CStr, OsStr, OsString};
 use std::io::Read;
 use std::os::fd::{AsRawFd, OwnedFd};
 use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::MetadataExt;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 
 /// The bound on a snapshot of a plugin tree: every entry counts against `entries`, every regular file's size against `bytes`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -43,6 +51,31 @@ pub struct Limits {
 impl Limits {
     /// The constant set at build (spec 074-A1 (b)): far above the plugin the release ships (a few dozen small files).
     pub const RELEASE: Limits = Limits { entries: 4096, bytes: 64 * 1024 * 1024 };
+}
+
+/// The plugin folder: `rel` below the trusted folder `base` (the home folder). `base` is the anchor; every component of `rel` is
+/// opened with no-follow from its pinned parent, so a link anywhere below the base is never followed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Root {
+    pub base: PathBuf,
+    pub rel: PathBuf,
+}
+
+impl Root {
+    /// The real path of the base, and the folder's real path below it.
+    fn real(&self) -> std::io::Result<(PathBuf, PathBuf)> {
+        let base = std::fs::canonicalize(&self.base)?;
+        let real = base.join(&self.rel);
+        Ok((base, real))
+    }
+}
+
+/// Opens `rel` below the real base `base`, no-follow on every component.
+fn open_root(base: &Path, rel: &Path) -> std::io::Result<OwnedFd> {
+    if !rel.components().all(|c| matches!(c, Component::Normal(_))) {
+        return Err(dm::bad("the plugin folder is not a plain path below its base"));
+    }
+    dm::walk(&dm::open_dir(base)?, rel, false, false)
 }
 
 /// One regular file read from the tree.
@@ -66,6 +99,8 @@ struct Tree {
 #[derive(Debug)]
 enum WalkError {
     OverCap,
+    /// The tree could not be read completely: the path and why.
+    Incomplete(String),
     Io(std::io::Error),
 }
 
@@ -75,13 +110,27 @@ impl From<std::io::Error> for WalkError {
     }
 }
 
-/// Why [`prepare`] stopped. The host command must not run.
+impl WalkError {
+    fn text(&self) -> String {
+        match self {
+            WalkError::OverCap => "it holds more than the snapshot limit".into(),
+            WalkError::Incomplete(s) => s.clone(),
+            WalkError::Io(e) => e.to_string(),
+        }
+    }
+}
+
+/// Why [`prepare`] or [`Prepared::revalidate`] stopped. The host command must not run.
 #[derive(Debug)]
 pub enum Stop {
     /// The plugin tree is above [`Limits`]; nothing was copied.
     OverCap { root: PathBuf, limits: Limits },
-    /// The snapshot or an operator edit's copy could not be made durable.
-    Io(String),
+    /// The snapshot could not be made completely, or an operator edit's copy could not be made durable.
+    Incomplete(String),
+    /// A record of Delphi's own (the delivery manifest, or the list of saved changes) is present but unusable.
+    Unusable { what: String, path: PathBuf },
+    /// The plugin folder or its record changed between the snapshot and the host command.
+    Changed(String),
 }
 
 impl Stop {
@@ -90,16 +139,23 @@ impl Stop {
         match self {
             Stop::OverCap { root, limits } => format!(
                 "the plugin folder {} holds more than {} entries or {} MiB, the most Delphi snapshots before an update; nothing was run. Repair: move what you added out of that folder, then run `delphi connect {host} --update` again",
-                root.display(),
+                show(root),
                 limits.entries,
                 limits.bytes / (1024 * 1024)
             ),
-            Stop::Io(e) => format!("Delphi could not save a copy of the plugin folder's changed files before the update ({e}); nothing was run. Repair: run `delphi connect {host} --update` again"),
+            Stop::Incomplete(e) => format!("Delphi could not read the plugin folder completely, or could not save a copy of your changes, before the update ({e}); nothing was run. Repair: run `delphi connect {host} --update` again"),
+            Stop::Unusable { what, path } => format!("{what} ({}); nothing was run. Repair: move that file or folder aside (it is Delphi's own record), then run `delphi connect {host} --update` again", show(path)),
+            Stop::Changed(e) => format!("the plugin folder changed while Delphi saved your changes ({e}); nothing was run. Repair: run `delphi connect {host} --update` again"),
         }
     }
 }
 
-/// An operator edit found by the snapshot, with the durable copy of its bytes.
+/// A path for display only (never a command): every control or unusual character escaped.
+fn show(p: &Path) -> String {
+    p.to_string_lossy().escape_debug().to_string()
+}
+
+/// An operator edit found by a snapshot, with the durable copy of its bytes.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Conflict {
     pub path: String,
@@ -120,6 +176,8 @@ pub enum After {
     Gone,
     /// The folder could not be read back after the host command.
     Unknown,
+    /// There is no verified baseline to read the folder against.
+    NotChecked,
 }
 
 impl After {
@@ -130,8 +188,39 @@ impl After {
             After::Replaced => "the host replaced it with other content",
             After::Gone => "the host removed it",
             After::Unknown => "the folder could not be read back after the update",
+            After::NotChecked => "not checked: the folder has no delivery record to compare with",
         }
     }
+}
+
+/// The baseline a snapshot is read against.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Baseline {
+    /// No manifest for this host and folder.
+    Absent,
+    /// A manifest names this folder's path, but the folder there now is another one (or none): it confers no authority.
+    Replaced,
+    /// The published manifest of this very folder.
+    Verified(Box<Manifest>),
+}
+
+/// The list of saved changes, kept beside the manifest from the snapshot until a manifest is published (or the update ends with no
+/// baseline): a rerun after an interruption reports them again. It names copies; it confers no removal authority.
+const LIST: &str = "pending-conflicts.json";
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SavedList {
+    conflicts: Vec<Saved>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Saved {
+    path: String,
+    sha256: String,
+    /// The run folder below `conflicts/` that holds the copy.
+    run: String,
 }
 
 /// The state between the snapshot and the host command; hand it to [`finish`].
@@ -139,25 +228,67 @@ impl After {
 pub struct Prepared {
     host: String,
     data_dir: PathBuf,
-    /// The root's real path; `None` when it does not exist or cannot be resolved.
-    real: Option<PathBuf>,
-    /// The previous verified manifest: the baseline. `None`: no verified baseline.
-    old: Option<Manifest>,
-    pub conflicts: Vec<Conflict>,
+    root: Root,
+    real: PathBuf,
+    baseline: Baseline,
+    /// The pinned identity, files and skips the snapshot saw (empty with no baseline).
+    id: (u64, u64),
+    seen: Vec<Seen>,
     skipped: Vec<(String, &'static str)>,
+    /// Every saved change to report: those of an interrupted earlier run, then this snapshot's.
+    pub conflicts: Vec<Conflict>,
+    /// Whether a list of saved changes is on disk.
+    listed: bool,
 }
 
 impl Prepared {
-    /// Whether a verified baseline (a previous verified manifest for this host and root) was found.
+    /// Whether a verified baseline (the published manifest of this very folder) was found.
     pub fn has_baseline(&self) -> bool {
-        self.old.is_some()
+        matches!(self.baseline, Baseline::Verified(_))
     }
+
+    /// Right before the host command: the root still binds (from the trusted base, no-follow) to the folder snapshotted, the tree
+    /// reads exactly as the snapshot did, and the record is the one read. Anything else stops the update with nothing run.
+    pub fn revalidate(&self, limits: Limits) -> Result<(), Stop> {
+        let Baseline::Verified(old) = &self.baseline else { return Ok(()) };
+        let changed = |e: String| Stop::Changed(e);
+        let (base, _) = self.root.real().map_err(|e| changed(format!("the home folder: {e}")))?;
+        let fd = open_root(&base, &self.root.rel).map_err(|e| changed(format!("{}: {e}", show(&self.real))))?;
+        let tree = read_tree(&fd, limits, &|_, _| false).map_err(|e| match e {
+            WalkError::OverCap => Stop::OverCap { root: self.real.clone(), limits },
+            e => changed(e.text()),
+        })?;
+        if tree.id != self.id {
+            return Err(changed(format!("{} was replaced", show(&self.real))));
+        }
+        if tree.files != self.seen || tree.skipped != self.skipped {
+            return Err(changed("a file in it changed".into()));
+        }
+        match read_baseline(&self.data_dir, &self.host, &self.real) {
+            Ok(Some(m)) if m == **old => Ok(()),
+            _ => Err(changed("its delivery record changed".into())),
+        }
+    }
+}
+
+/// How the delivery record ended.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Outcome {
+    /// A new verified manifest was published and synced.
+    Published,
+    /// There was no verified baseline, deliberately: nothing was published, and none was due.
+    NoBaseline,
+    /// A manifest was published, but its folder's sync failed: a rerun settles it.
+    PublishedUnsynced,
+    /// No manifest was published; the previous one stays. A rerun is the repair.
+    NotPublished,
 }
 
 /// What the update did to the delivery record.
 #[derive(Debug)]
 pub struct Report {
-    /// Operator edits from the snapshot, with what the host did to each.
+    host: String,
+    /// Operator edits from the snapshot (and from an interrupted earlier run), with what the host did to each.
     pub conflicts: Vec<(Conflict, After)>,
     /// Paths skipped and why (a link, another device, not a regular file).
     pub skipped: Vec<(String, &'static str)>,
@@ -165,36 +296,51 @@ pub struct Report {
     pub unlisted: Vec<String>,
     /// The new verified manifest, when one was published.
     pub manifest: Option<Manifest>,
-    /// Why no manifest was published, when none was.
+    pub outcome: Outcome,
+    /// Why no manifest was published, when none was, or what is left to settle.
     pub note: Option<String>,
     /// The root the report's paths are relative to.
-    pub root: Option<PathBuf>,
+    pub root: PathBuf,
 }
 
 impl Report {
-    /// The report as lines for the operator: each conflict with its copy, each skipped path, each kept file with the one command
-    /// that removes it by hand, and why no manifest was published.
+    /// Whether the update's delivery work is done: a manifest published and synced, or deliberately none. Until then the caller
+    /// keeps its progress marker, and the list of saved changes stays for the rerun.
+    pub fn settled(&self) -> bool {
+        matches!(self.outcome, Outcome::Published | Outcome::NoBaseline)
+    }
+
+    /// The report as lines for the operator: each conflict with its copy, each skipped path, each kept file (with the one command
+    /// that removes it by hand, only where that command can be shown byte-exact), why no manifest was published, and the repair.
     pub fn lines(&self) -> Vec<String> {
         let mut o = Vec::new();
-        let root = self.root.as_deref().unwrap_or(Path::new(""));
         for (c, after) in &self.conflicts {
-            o.push(format!("changed before this update: {} ({}); your version is saved at {}", c.path, after.text(), c.copy.display()));
+            o.push(format!("changed before this update: {} ({}); your version is saved at {}", c.path.escape_debug(), after.text(), show(&c.copy)));
         }
         for (p, why) in &self.skipped {
-            o.push(format!("skipped: {p} ({why})"));
+            o.push(format!("skipped: {} ({why})", p.escape_debug()));
         }
         for p in &self.unlisted {
-            o.push(format!("kept: {p} is not this release's file, so it is not in the delivery record; to remove it by hand: rm {}", shell_quote(&root.join(p))));
+            o.push(kept_line(&self.root, p));
         }
         if let Some(n) = &self.note {
             o.push(n.clone());
+        }
+        if !self.settled() {
+            o.push(format!("repair: delphi connect {} --update (safe to repeat; your saved copies are kept and reported again)", self.host));
         }
         o
     }
 }
 
-fn shell_quote(p: &Path) -> String {
-    format!("'{}'", p.to_string_lossy().replace('\'', "'\\''"))
+/// The line for a kept file. A removal command is given only when the full path is plain printable ASCII, so what is shown is the
+/// exact path and the command removes exactly that file; any other path is listed, escaped for display, with no command.
+fn kept_line(root: &Path, rel: &str) -> String {
+    let full = root.join(rel);
+    match full.to_str().filter(|s| s.chars().all(|c| c.is_ascii_graphic() || c == ' ')) {
+        Some(s) => format!("kept: {rel} is not this release's file, so it is not in the delivery record; to remove it by hand: rm -- '{}'", s.replace('\'', r"'\''")),
+        None => format!("kept: {} is not this release's file, so it is not in the delivery record (its path holds characters that cannot be shown exactly, so no removal command is given)", rel.escape_debug()),
+    }
 }
 
 // ---- reading a tree --------------------------------------------------------------------------------------------------------
@@ -210,13 +356,20 @@ fn errno_ptr() -> *mut libc::c_int {
     unsafe { libc::__errno_location() }
 }
 
-/// The names in the pinned folder `dir`, read through a fresh descriptor of it (so `dir` keeps its own offset).
-fn names(dir: &OwnedFd) -> std::io::Result<Vec<OsString>> {
+/// `st_dev` as the `u64` [`MetadataExt::dev`] gives (it is `i32` on macOS and `u64` on Linux).
+#[allow(clippy::unnecessary_cast)]
+fn dev_of(st: &libc::stat) -> u64 {
+    st.st_dev as u64
+}
+
+/// The names in the pinned folder `dir`, read through a fresh descriptor of it (so `dir` keeps its own offset). More than `budget`
+/// names stops the read there, before anything is collected or sorted: [`WalkError::OverCap`].
+fn names(dir: &OwnedFd, budget: usize) -> Result<Vec<OsString>, WalkError> {
     let fd = dm::openat(dir.as_raw_fd(), OsStr::new("."), libc::O_RDONLY | libc::O_DIRECTORY, 0)?;
     // SAFETY: `fd` is a fresh, owned directory descriptor; fdopendir takes it over and closedir releases it.
     let d = unsafe { libc::fdopendir(fd.as_raw_fd()) };
     if d.is_null() {
-        return Err(std::io::Error::last_os_error());
+        return Err(std::io::Error::last_os_error().into());
     }
     std::mem::forget(fd);
     let mut out = Vec::new();
@@ -228,13 +381,17 @@ fn names(dir: &OwnedFd) -> std::io::Result<Vec<OsString>> {
         if e.is_null() {
             // SAFETY: as above.
             let err = unsafe { *errno_ptr() };
-            break if err == 0 { Ok(()) } else { Err(std::io::Error::from_raw_os_error(err)) };
+            break if err == 0 { Ok(()) } else { Err(WalkError::Io(std::io::Error::from_raw_os_error(err))) };
         }
         // SAFETY: `d_name` of a live entry is a NUL-terminated name.
         let name = unsafe { CStr::from_ptr((*e).d_name.as_ptr()) }.to_bytes();
-        if name != b"." && name != b".." {
-            out.push(OsStr::from_bytes(name).to_os_string());
+        if name == b"." || name == b".." {
+            continue;
         }
+        if out.len() >= budget {
+            break Err(WalkError::OverCap);
+        }
+        out.push(OsStr::from_bytes(name).to_os_string());
     };
     // SAFETY: `d` is live and closed once.
     unsafe { libc::closedir(d) };
@@ -252,52 +409,45 @@ fn lstat_at(dir: &OwnedFd, name: &OsStr) -> std::io::Result<libc::stat> {
     Ok(st)
 }
 
-/// Reads the tree below `real` from scratch: the root opened no-follow and pinned, every folder below it opened no-follow from
-/// its pinned parent, regular files only, all on the root's device. Links, other devices, non-regular files, names that are not
-/// UTF-8 and entries that changed between the look and the open are skipped and listed. `keep` decides, by path and digest,
-/// whose bytes to return. Above `limits` the walk stops with [`WalkError::OverCap`].
-fn read_tree(real: &Path, limits: Limits, keep: &dyn Fn(&str, &str) -> bool) -> Result<Tree, WalkError> {
-    let root = dm::open_dir(real)?;
-    let rm = dm::meta(&root)?;
+/// Reads the tree below the pinned folder `root` from scratch: every folder opened no-follow from its pinned parent, regular files
+/// only, all on the root's device. Links, other devices and non-regular files are skipped and listed. The read is complete or it
+/// fails: a name that is not UTF-8, an entry that vanished, or one that changed between the look and the open is
+/// [`WalkError::Incomplete`]. `keep` decides, by path and digest, whose bytes to return. Above `limits` the walk stops with
+/// [`WalkError::OverCap`], counted while each folder is read.
+fn read_tree(root: &OwnedFd, limits: Limits, keep: &dyn Fn(&str, &str) -> bool) -> Result<Tree, WalkError> {
+    let rm = dm::meta(root)?;
     let mut tree = Tree { id: (rm.dev(), rm.ino()), ..Tree::default() };
     let (mut entries, mut bytes) = (0usize, 0u64);
-    let mut stack: Vec<(String, OwnedFd)> = vec![(String::new(), root)];
+    let mut stack: Vec<(String, OwnedFd)> = vec![(String::new(), root.try_clone()?)];
     while let Some((prefix, dir)) = stack.pop() {
-        let mut list = names(&dir)?;
+        let mut list = names(&dir, limits.entries.saturating_sub(entries))?;
+        entries += list.len();
         list.sort();
         for name in list {
-            entries += 1;
-            if entries > limits.entries {
-                return Err(WalkError::OverCap);
-            }
             let Some(text) = name.to_str() else {
-                tree.skipped.push((format!("{prefix}{}", name.to_string_lossy()), "a name that is not UTF-8"));
-                continue;
+                return Err(WalkError::Incomplete(format!("{prefix}{} has a name that is not UTF-8", name.to_string_lossy().escape_debug())));
             };
             let rel = format!("{prefix}{text}");
+            let shown = rel.escape_debug().to_string();
             let st = match lstat_at(&dir, &name) {
                 Ok(st) => st,
-                Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
-                Err(e) => return Err(e.into()),
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Err(WalkError::Incomplete(format!("{shown} vanished while it was read"))),
+                Err(e) => return Err(WalkError::Incomplete(format!("{shown}: {e}"))),
             };
             let kind = st.st_mode & libc::S_IFMT;
             if kind == libc::S_IFLNK {
                 tree.skipped.push((rel, "a link; not followed"));
                 continue;
             }
-            if st.st_dev as u64 != tree.id.0 {
+            if dev_of(&st) != tree.id.0 {
                 tree.skipped.push((rel, "on another device; not followed"));
                 continue;
             }
             if kind == libc::S_IFDIR {
-                let Ok(sub) = dm::openat(dir.as_raw_fd(), &name, libc::O_RDONLY | libc::O_DIRECTORY | libc::O_NOFOLLOW, 0) else {
-                    tree.skipped.push((rel, "a folder that changed while it was read"));
-                    continue;
-                };
+                let sub = dm::openat(dir.as_raw_fd(), &name, libc::O_RDONLY | libc::O_DIRECTORY | libc::O_NOFOLLOW, 0).map_err(|e| WalkError::Incomplete(format!("{shown} could not be opened ({e})")))?;
                 let m = dm::meta(&sub)?;
-                if (m.dev(), m.ino()) != (st.st_dev as u64, st.st_ino as u64) {
-                    tree.skipped.push((rel, "a folder that changed while it was read"));
-                    continue;
+                if m.dev() != dev_of(&st) || m.ino() != st.st_ino {
+                    return Err(WalkError::Incomplete(format!("{shown} changed while it was read")));
                 }
                 stack.push((format!("{rel}/"), sub));
                 continue;
@@ -306,18 +456,14 @@ fn read_tree(real: &Path, limits: Limits, keep: &dyn Fn(&str, &str) -> bool) -> 
                 tree.skipped.push((rel, "not a regular file"));
                 continue;
             }
-            let Ok(fd) = dm::openat(dir.as_raw_fd(), &name, libc::O_RDONLY | libc::O_NOFOLLOW | libc::O_NONBLOCK, 0) else {
-                tree.skipped.push((rel, "a file that changed while it was read"));
-                continue;
-            };
+            let fd = dm::openat(dir.as_raw_fd(), &name, libc::O_RDONLY | libc::O_NOFOLLOW | libc::O_NONBLOCK, 0).map_err(|e| WalkError::Incomplete(format!("{shown} could not be opened ({e})")))?;
             let m = dm::meta(&fd)?;
-            if !m.is_file() || (m.dev(), m.ino()) != (st.st_dev as u64, st.st_ino as u64) {
-                tree.skipped.push((rel, "a file that changed while it was read"));
-                continue;
+            if !m.is_file() || m.dev() != dev_of(&st) || m.ino() != st.st_ino {
+                return Err(WalkError::Incomplete(format!("{shown} changed while it was read")));
             }
             let room = limits.bytes.saturating_sub(bytes);
             let mut buf = Vec::new();
-            std::fs::File::from(fd).take(room + 1).read_to_end(&mut buf)?;
+            std::fs::File::from(fd).take(room + 1).read_to_end(&mut buf).map_err(|e| WalkError::Incomplete(format!("{shown} could not be read ({e})")))?;
             bytes += buf.len() as u64;
             if bytes > limits.bytes {
                 return Err(WalkError::OverCap);
@@ -334,11 +480,96 @@ fn read_tree(real: &Path, limits: Limits, keep: &dyn Fn(&str, &str) -> bool) -> 
     Ok(tree)
 }
 
-// ---- the conflicts copies --------------------------------------------------------------------------------------------------
+// ---- Delphi's own records ---------------------------------------------------------------------------------------------------
 
-/// Copies each kept file into a fresh run folder below the manifest's folder (`conflicts/<run>/<path>`): temporary file, fsync,
-/// rename, then every folder on the way synced. Returns the conflicts with their copies.
-fn save_copies(data_dir: &Path, host: &str, real: &Path, kept: &BTreeMap<String, Vec<u8>>) -> std::io::Result<Vec<Conflict>> {
+/// The manifest folder of `host` for `real`, when it exists (every folder walked no-follow and checked); `None` only when a part
+/// of it is missing.
+fn existing_folder(data_dir: &Path, host: &str, real: &Path) -> std::io::Result<Option<OwnedFd>> {
+    let not_found = |e: &std::io::Error| e.kind() == std::io::ErrorKind::NotFound;
+    let data_fd = match dm::open_dir(data_dir) {
+        Ok(f) => f,
+        Err(e) if not_found(&e) => return Ok(None),
+        Err(e) => return Err(e),
+    };
+    dm::check_dir(&data_fd)?;
+    let rel = dm::manifest_rel(host, real);
+    match dm::walk(&data_fd, rel.parent().unwrap_or(Path::new("")), false, true) {
+        Ok(f) => Ok(Some(f)),
+        Err(e) if not_found(&e) => Ok(None),
+        Err(e) => Err(e),
+    }
+}
+
+/// The manifest of `host` for `real`, read strictly: `Ok(None)` only when it is absent; one that is unreadable, malformed, not
+/// private or naming another host or folder is an error.
+fn read_baseline(data_dir: &Path, host: &str, real: &Path) -> std::io::Result<Option<Manifest>> {
+    let Some(folder) = existing_folder(data_dir, host, real)? else { return Ok(None) };
+    let m = match dm::read_in(&folder, OsStr::new(dm::FILE)) {
+        Ok(m) => m,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(e) => return Err(e),
+    };
+    if m.host != host || m.root_path().as_deref() != Some(real) {
+        return Err(dm::bad("the delivery manifest names another host or folder"));
+    }
+    Ok(Some(m))
+}
+
+/// The list of saved changes, read strictly; empty when absent.
+fn read_list(folder: &OwnedFd) -> std::io::Result<Vec<Saved>> {
+    let fd = match dm::openat(folder.as_raw_fd(), OsStr::new(LIST), libc::O_RDONLY | libc::O_NOFOLLOW | libc::O_NONBLOCK, 0) {
+        Ok(fd) => fd,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(e) => return Err(e),
+    };
+    dm::check_file(&fd)?;
+    let mut buf = Vec::new();
+    std::fs::File::from(fd).take(dm::MAX_BYTES + 1).read_to_end(&mut buf)?;
+    if buf.len() as u64 > dm::MAX_BYTES {
+        return Err(dm::bad("the list of saved changes is over its size limit"));
+    }
+    let list: SavedList = serde_json::from_slice(&buf).map_err(|e| dm::bad(format!("the list of saved changes is malformed: {e}")))?;
+    for s in &list.conflicts {
+        dm::checked_rel(&s.path)?;
+        if s.run.is_empty() || s.run.contains('/') || s.run.starts_with('.') {
+            return Err(dm::bad("the list of saved changes names a run folder that is not plain"));
+        }
+    }
+    Ok(list.conflicts)
+}
+
+/// Writes the list of saved changes beside the manifest (checked staged file, rename, folder fsync).
+fn write_list(data_dir: &Path, host: &str, real: &Path, list: &[Saved]) -> std::io::Result<()> {
+    let folder = dm::manifest_folder(data_dir, host, real)?;
+    let mut json = serde_json::to_vec_pretty(&SavedList { conflicts: list.to_vec() }).map_err(std::io::Error::other)?;
+    json.push(b'\n');
+    dm::stage_and_rename(&folder, OsStr::new(LIST), &json, 0o600, true)?;
+    dm::fsync_dir(&folder)
+}
+
+/// Removes the list of saved changes (the copies stay); absent is done.
+fn clear_list(data_dir: &Path, host: &str, real: &Path) -> std::io::Result<()> {
+    let Some(folder) = existing_folder(data_dir, host, real)? else { return Ok(()) };
+    let c = dm::cstr(OsStr::new(LIST))?;
+    // SAFETY: valid C string and live descriptor.
+    if unsafe { libc::unlinkat(folder.as_raw_fd(), c.as_ptr(), 0) } != 0 {
+        let e = std::io::Error::last_os_error();
+        if e.kind() != std::io::ErrorKind::NotFound {
+            return Err(e);
+        }
+    }
+    dm::fsync_dir(&folder)
+}
+
+/// Where the run folders of saved copies live.
+fn conflicts_base(data_dir: &Path, host: &str, real: &Path) -> PathBuf {
+    dm::manifest_path(data_dir, host, real).parent().map(|p| p.join("conflicts")).unwrap_or_default()
+}
+
+/// Copies each kept file into a fresh run folder below the manifest's folder (`conflicts/<run>/<path>`): a temporary file checked
+/// like the manifest (owner-only, no access list that lets another user read or write it), fsync, rename, then every folder on the
+/// way synced. Returns the run folder's name and the saved entries.
+fn save_copies(data_dir: &Path, host: &str, real: &Path, kept: &BTreeMap<String, Vec<u8>>) -> std::io::Result<Vec<Saved>> {
     if kept.is_empty() {
         return Ok(Vec::new());
     }
@@ -360,100 +591,199 @@ fn save_copies(data_dir: &Path, host: &str, real: &Path, kept: &BTreeMap<String,
         }
     }
     let run = run.ok_or_else(|| std::io::Error::other("no fresh name for the conflicts folder"))?;
+    let run_text = run.to_str().ok_or_else(|| dm::bad("a run folder name that is not UTF-8"))?.to_string();
     dm::fsync_dir(&conflicts)?;
     let run_fd = dm::walk(&conflicts, Path::new(&run), false, true)?;
-    let base = dm::manifest_path(data_dir, host, real).parent().map(|p| p.join("conflicts").join(&run)).unwrap_or_default();
     let mut out = Vec::new();
     for (rel, bytes) in kept {
-        let p = Path::new(rel);
+        let p = dm::checked_rel(rel)?;
         let parent = p.parent().unwrap_or(Path::new(""));
         let dir = dm::walk(&run_fd, parent, true, true)?;
-        let leaf = p.file_name().ok_or_else(|| std::io::Error::other("a path with no file name"))?;
-        dm::stage_and_rename(&dir, leaf, bytes, 0o600, false)?;
+        let leaf = p.file_name().ok_or_else(|| dm::bad("a path with no file name"))?;
+        dm::stage_and_rename(&dir, leaf, bytes, 0o600, true)?;
         dm::fsync_dir(&dir)?;
-        out.push(Conflict { path: rel.clone(), copy: base.join(p), sha256: dm::sha256(bytes) });
+        out.push(Saved { path: rel.clone(), sha256: dm::sha256(bytes), run: run_text.clone() });
     }
     dm::fsync_dir(&run_fd)?;
     Ok(out)
 }
 
+fn as_conflicts(base: &Path, list: &[Saved]) -> Vec<Conflict> {
+    list.iter().map(|s| Conflict { path: s.path.clone(), copy: base.join(&s.run).join(&s.path), sha256: s.sha256.clone() }).collect()
+}
+
 // ---- the two phases ---------------------------------------------------------------------------------------------------------
 
-/// Step 1: under the caller's `connections` lock and before the host command. With a verified baseline (the published manifest
-/// of `host` for `root`), snapshot the tree and copy every operator edit durably. On [`Stop`] the host command must not run.
-pub fn prepare(data_dir: &Path, host: &str, root: &Path, limits: Limits) -> Result<Prepared, Stop> {
-    let real = std::fs::canonicalize(root).ok();
-    let old = real.as_deref().and_then(|r| dm::authority(data_dir, host, r));
-    let mut prep = Prepared { host: host.to_string(), data_dir: data_dir.to_path_buf(), real, old, conflicts: Vec::new(), skipped: Vec::new() };
-    let (Some(real), Some(old)) = (prep.real.clone(), prep.old.as_ref()) else { return Ok(prep) };
-    let digests: BTreeMap<&str, &str> = old.files.iter().map(|p| (p.path.as_str(), p.sha256.as_str())).collect();
-    let is_edit = |path: &str, sha: &str| digests.get(path) != Some(&sha);
-    let tree = match read_tree(&real, limits, &is_edit) {
-        Ok(t) => t,
-        Err(WalkError::OverCap) => return Err(Stop::OverCap { root: real, limits }),
-        Err(WalkError::Io(e)) => return Err(Stop::Io(e.to_string())),
+/// Step 1: under the caller's `connections` lock and before the host command. With a verified baseline (the published manifest of
+/// `host` for this very folder), snapshot the tree and copy every operator edit durably, then write the list of saved changes. A
+/// list left by an interrupted earlier run is read and kept: its changes are reported again, and a file it saved that now holds the
+/// saved bytes or the release's bytes (`expected`) is not copied twice. On [`Stop`] the host command must not run.
+pub fn prepare(data_dir: &Path, host: &str, root: &Root, expected: &[(&str, &str)], limits: Limits) -> Result<Prepared, Stop> {
+    let (base, real) = root.real().map_err(|e| Stop::Incomplete(format!("the home folder {}: {e}", show(&root.base))))?;
+    let record = dm::manifest_path(data_dir, host, &real);
+    let unusable = |what: &str, e: std::io::Error, path: &Path| Stop::Unusable { what: format!("{what} is unusable: {e}"), path: path.to_path_buf() };
+    let folder = existing_folder(data_dir, host, &real).map_err(|e| unusable("Delphi's delivery record folder for this plugin folder", e, record.parent().unwrap_or(&record)))?;
+    let old = read_baseline(data_dir, host, &real).map_err(|e| unusable("the delivery manifest of this plugin folder", e, &record))?;
+    let earlier = match &folder {
+        Some(f) => read_list(f).map_err(|e| unusable("the list of your changes saved by an interrupted update", e, &record.with_file_name(LIST)))?,
+        None => Vec::new(),
     };
-    if tree.id != (old.root_dev, old.root_ino) {
-        // the root changed between the authority check and the snapshot: no baseline for this run
-        prep.old = None;
-        return Ok(prep);
+    let saved_base = conflicts_base(data_dir, host, &real);
+    let opened = match open_root(&base, &root.rel) {
+        Ok(fd) => Some(fd),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+        Err(e) => return Err(Stop::Incomplete(format!("the plugin folder {} could not be opened without following a link ({e})", show(&real)))),
+    };
+    let baseline = match (old, &opened) {
+        (None, _) => Baseline::Absent,
+        (Some(_), None) => Baseline::Replaced,
+        (Some(m), Some(fd)) => {
+            let md = dm::meta(fd).map_err(|e| Stop::Incomplete(e.to_string()))?;
+            if (md.dev(), md.ino()) == (m.root_dev, m.root_ino) { Baseline::Verified(Box::new(m)) } else { Baseline::Replaced }
+        }
+    };
+    let mut prep = Prepared {
+        host: host.to_string(),
+        data_dir: data_dir.to_path_buf(),
+        root: root.clone(),
+        real: real.clone(),
+        baseline,
+        id: (0, 0),
+        seen: Vec::new(),
+        skipped: Vec::new(),
+        conflicts: as_conflicts(&saved_base, &earlier),
+        listed: !earlier.is_empty(),
+    };
+    let (Baseline::Verified(old), Some(fd)) = (&prep.baseline, opened) else { return Ok(prep) };
+    let digests: BTreeMap<String, String> = old.files.iter().map(|p| (p.path.clone(), p.sha256.clone())).collect();
+    let release: BTreeMap<&str, &str> = expected.iter().copied().collect();
+    let saved: BTreeSet<(&str, &str)> = earlier.iter().map(|s| (s.path.as_str(), s.sha256.as_str())).collect();
+    let saved_paths: BTreeSet<&str> = earlier.iter().map(|s| s.path.as_str()).collect();
+    let is_edit = |path: &str, sha: &str| {
+        let verified = digests.get(path).map(String::as_str) == Some(sha);
+        let already = saved.contains(&(path, sha)) || (saved_paths.contains(path) && release.get(path) == Some(&sha));
+        !verified && !already
+    };
+    let tree = read_tree(&fd, limits, &is_edit).map_err(|e| match e {
+        WalkError::OverCap => Stop::OverCap { root: real.clone(), limits },
+        e => Stop::Incomplete(format!("{}: {}", show(&real), e.text())),
+    })?;
+    let new = save_copies(data_dir, host, &real, &tree.kept).map_err(|e| Stop::Incomplete(e.to_string()))?;
+    if !new.is_empty() {
+        let all: Vec<Saved> = earlier.iter().chain(&new).cloned().collect();
+        write_list(data_dir, host, &real, &all).map_err(|e| Stop::Incomplete(e.to_string()))?;
+        prep.listed = true;
+        prep.conflicts.extend(as_conflicts(&saved_base, &new));
     }
-    prep.conflicts = save_copies(data_dir, host, &real, &tree.kept).map_err(|e| Stop::Io(e.to_string()))?;
+    prep.id = tree.id;
+    prep.seen = tree.files;
     prep.skipped = tree.skipped;
     Ok(prep)
 }
 
 /// Steps 3 to 5, after the host command: verify the tree against `expected` (the release's payload for this host, path and
-/// sha256), report the snapshot's conflicts with what the host did to each, and publish the new verified manifest.
+/// sha256), report the saved conflicts with what the host did to each, check the root's binding again, and publish the new verified
+/// manifest. The list of saved changes is cleared only once the outcome is settled.
 pub fn finish(prep: Prepared, expected: &[(&str, &str)], source: Source, limits: Limits) -> Report {
-    let mut report = Report { conflicts: Vec::new(), skipped: prep.skipped.clone(), unlisted: Vec::new(), manifest: None, note: None, root: prep.real.clone() };
-    let (Some(real), Some(old)) = (prep.real.as_deref(), prep.old.as_ref()) else {
-        // no verified baseline: nothing was snapshotted or copied, and no removal authority comes from what is there now
-        report.note = Some("no delivery record of this plugin folder existed before this update, so none is made from what is there now; its files are kept and listed at removal".into());
-        return report;
+    let mut report = Report { host: prep.host.clone(), conflicts: Vec::new(), skipped: prep.skipped.clone(), unlisted: Vec::new(), manifest: None, outcome: Outcome::NotPublished, note: None, root: prep.real.clone() };
+    let clear = |report: &mut Report| {
+        if prep.listed {
+            if let Err(e) = clear_list(&prep.data_dir, &prep.host, &prep.real) {
+                let more = format!("the list of your saved changes could not be cleared ({e}), so the next update reports them again");
+                report.note = Some(match report.note.take() {
+                    Some(n) => format!("{n}; {more}"),
+                    None => more,
+                });
+            }
+        }
     };
-    let after = match read_tree(real, limits, &|_, _| false) {
-        Ok(t) => t,
-        Err(e) => {
-            let why = match e {
-                WalkError::OverCap => "the plugin folder grew past the snapshot limit".to_string(),
-                WalkError::Io(e) => e.to_string(),
-            };
-            report.note = Some(format!("the plugin folder could not be read back after the update ({why}); the previous delivery record stays"));
-            report.conflicts = prep.conflicts.into_iter().map(|c| (c, After::Unknown)).collect();
+    let old = match &prep.baseline {
+        Baseline::Verified(m) => (**m).clone(),
+        absent => {
+            // no verified baseline: nothing was snapshotted or copied now, and no removal authority comes from what is there
+            report.conflicts = prep.conflicts.iter().cloned().map(|c| (c, After::NotChecked)).collect();
+            report.note = Some(if *absent == Baseline::Absent {
+                "no delivery record of this plugin folder existed before this update, so none is made from what is there now; its files are kept and listed at removal".into()
+            } else {
+                "the plugin folder was replaced since its delivery record was made, so that record no longer applies and none is made from what is there now; its files are kept and listed at removal".into()
+            });
+            report.outcome = Outcome::NoBaseline;
+            clear(&mut report);
             return report;
         }
     };
+    let not_published = |mut report: Report, conflicts: Vec<(Conflict, After)>, why: String| {
+        report.conflicts = conflicts;
+        report.note = Some(format!("{why}; no delivery record was published and the previous one stays"));
+        report.outcome = Outcome::NotPublished;
+        report
+    };
+    let unknown: Vec<(Conflict, After)> = prep.conflicts.iter().cloned().map(|c| (c, After::Unknown)).collect();
+    let base = match prep.root.real() {
+        Ok((base, _)) => base,
+        Err(e) => return not_published(report, unknown, format!("the home folder could not be read after the update ({e})")),
+    };
+    let fd = match open_root(&base, &prep.root.rel) {
+        Ok(fd) => fd,
+        Err(e) => return not_published(report, unknown, format!("the plugin folder could not be opened without following a link after the update ({e})")),
+    };
+    let after = match read_tree(&fd, limits, &|_, _| false) {
+        Ok(t) => t,
+        Err(e) => return not_published(report, unknown, format!("the plugin folder could not be read back completely after the update ({})", e.text())),
+    };
     let release: BTreeMap<&str, &str> = expected.iter().copied().collect();
-    let previous: BTreeMap<&str, &str> = old.files.iter().map(|p| (p.path.as_str(), p.sha256.as_str())).collect();
+    let previous: BTreeMap<&str, &Payload> = old.files.iter().map(|p| (p.path.as_str(), p)).collect();
     let now: BTreeMap<&str, &Seen> = after.files.iter().map(|s| (s.path.as_str(), s)).collect();
     let mut files = Vec::new();
     for s in &after.files {
         let p = s.path.as_str();
-        if release.get(p) == Some(&s.sha256.as_str()) || previous.get(p) == Some(&s.sha256.as_str()) {
-            files.push(Payload { path: s.path.clone(), sha256: s.sha256.clone(), mode: s.mode });
+        if release.get(p) == Some(&s.sha256.as_str()) {
+            files.push(Payload { path: s.path.clone(), sha256: s.sha256.clone(), mode: s.mode, source: None });
+        } else if let Some(o) = previous.get(p).filter(|o| o.sha256 == s.sha256) {
+            // old verified bytes keep the provenance they were verified under, never the new source
+            let was = o.source.clone().unwrap_or_else(|| old.source.clone());
+            files.push(Payload { path: s.path.clone(), sha256: s.sha256.clone(), mode: s.mode, source: (was != source).then_some(was) });
         } else {
             report.unlisted.push(s.path.clone());
         }
     }
-    for c in prep.conflicts {
-        let state = match now.get(c.path.as_str()) {
-            None => After::Gone,
-            Some(s) if s.sha256 == c.sha256 => After::Kept,
-            Some(s) if release.get(c.path.as_str()) == Some(&s.sha256.as_str()) => After::ReplacedWithRelease,
-            Some(_) => After::Replaced,
-        };
-        report.conflicts.push((c, state));
-    }
+    let fates: Vec<(Conflict, After)> = prep
+        .conflicts
+        .iter()
+        .cloned()
+        .map(|c| {
+            let state = match now.get(c.path.as_str()) {
+                None => After::Gone,
+                Some(s) if s.sha256 == c.sha256 => After::Kept,
+                Some(s) if release.get(c.path.as_str()) == Some(&s.sha256.as_str()) => After::ReplacedWithRelease,
+                Some(_) => After::Replaced,
+            };
+            (c, state)
+        })
+        .collect();
     let seen: BTreeSet<(String, &'static str)> = report.skipped.iter().cloned().chain(after.skipped.iter().cloned()).collect();
     report.skipped = seen.into_iter().collect();
-    match dm::publish_verified(&prep.data_dir, &prep.host, real, after.id, source, files) {
-        Ok(m) => report.manifest = Some(m),
-        Err(dm::DeliverError::PublishedDurabilityUncertain(m, e)) => {
-            report.note = Some(format!("the delivery record was published, but syncing its folder failed ({e}); run the update again to settle it"));
-            report.manifest = Some(*m);
+    // the root's binding, again, right before publication: the path from the trusted base still names the folder just read
+    let bound = open_root(&base, &prep.root.rel).and_then(|f| dm::meta(&f)).map(|m| (m.dev(), m.ino()));
+    if bound.ok() != Some(after.id) {
+        return not_published(report, fates, "the plugin folder was moved or replaced while it was read back".into());
+    }
+    report.conflicts = fates;
+    match dm::publish_verified(&prep.data_dir, &prep.host, &prep.real, after.id, source, files) {
+        Ok(m) => {
+            report.manifest = Some(m);
+            report.outcome = Outcome::Published;
+            clear(&mut report);
         }
-        Err(e) => report.note = Some(format!("{e}; the previous delivery record stays")),
+        Err(dm::DeliverError::PublishedDurabilityUncertain(m, e)) => {
+            report.note = Some(format!("the delivery record was published, but syncing its folder failed ({e})"));
+            report.manifest = Some(*m);
+            report.outcome = Outcome::PublishedUnsynced;
+        }
+        Err(e) => {
+            let conflicts = std::mem::take(&mut report.conflicts);
+            return not_published(report, conflicts, e.to_string());
+        }
     }
     report
 }
@@ -466,176 +796,4 @@ pub fn table_sha256(expected: &[(&str, &str)]) -> String {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use std::os::unix::fs::{symlink, PermissionsExt};
-
-    const L: Limits = Limits { entries: 64, bytes: 64 * 1024 };
-
-    fn src() -> Source {
-        Source { path: "owner/repo".into(), git_ref: "stable".into(), tree_sha256: "t".into() }
-    }
-    fn item<'a>(path: &'a str, bytes: &'a [u8]) -> dm::Item<'a> {
-        dm::Item { path, bytes, mode: 0o644 }
-    }
-    /// A data directory and a plugin root holding a verified old payload (`a`, `d/b`, `c`).
-    fn baseline() -> (tempfile::TempDir, tempfile::TempDir, PathBuf) {
-        let (data, root) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
-        dm::deliver(data.path(), "h", root.path(), src(), &[item("a", b"old a"), item("d/b", b"old b"), item("c", b"old c")]).unwrap();
-        let real = std::fs::canonicalize(root.path()).unwrap();
-        (data, root, real)
-    }
-    fn sha(b: &[u8]) -> String {
-        dm::sha256(b)
-    }
-
-    #[test]
-    fn an_edit_the_host_replaces_with_the_exact_release_bytes_is_reported_with_its_copy() {
-        let (data, _root, real) = baseline();
-        std::fs::write(real.join("a"), b"my edit").unwrap();
-        let prep = prepare(data.path(), "h", &real, L).unwrap();
-        assert!(prep.has_baseline());
-        assert_eq!(prep.conflicts.len(), 1);
-        // the copy is durable before the host command runs, owner-only
-        let copy = prep.conflicts[0].copy.clone();
-        assert_eq!(std::fs::read(&copy).unwrap(), b"my edit");
-        assert_eq!(std::fs::metadata(&copy).unwrap().permissions().mode() & 0o777, 0o600);
-        // the host writes the release's exact bytes over the edit
-        std::fs::write(real.join("a"), b"new a").unwrap();
-        let (na, nb) = (sha(b"new a"), sha(b"new b"));
-        let expected = [("a", na.as_str()), ("d/b", nb.as_str())];
-        let r = finish(prep, &expected, src(), L);
-        assert_eq!(r.conflicts.len(), 1, "the edit is reported from the snapshot, though the final file is the release's");
-        assert_eq!((r.conflicts[0].0.path.as_str(), r.conflicts[0].1), ("a", After::ReplacedWithRelease));
-        assert_eq!(std::fs::read(&r.conflicts[0].0.copy).unwrap(), b"my edit", "the copy keeps the edit");
-        let lines = r.lines().join("\n");
-        assert!(lines.contains("changed before this update: a") && lines.contains(&copy.display().to_string()), "{lines}");
-        let m = r.manifest.expect("a new verified manifest");
-        assert!(m.files.iter().any(|p| p.path == "a" && p.sha256 == na));
-        assert_eq!(dm::authority(data.path(), "h", &real).unwrap(), m);
-    }
-
-    #[test]
-    fn every_fate_of_an_edit_is_reported_and_only_release_or_old_verified_bytes_enter_the_manifest() {
-        let (data, _root, real) = baseline();
-        std::fs::write(real.join("a"), b"edit a").unwrap();
-        std::fs::write(real.join("d/b"), b"edit b").unwrap();
-        std::fs::write(real.join("c"), b"edit c").unwrap();
-        std::fs::write(real.join("mine"), b"unlisted").unwrap();
-        let prep = prepare(data.path(), "h", &real, L).unwrap();
-        let paths: Vec<_> = prep.conflicts.iter().map(|c| c.path.as_str()).collect();
-        assert_eq!(paths, ["a", "c", "d/b", "mine"], "an edit, and a file the old manifest does not list, are both copied");
-        // the host keeps `a`, overwrites `d/b` with other bytes, removes `c`, adds the release's `e`, and leaves `mine`
-        std::fs::write(real.join("d/b"), b"host other").unwrap();
-        std::fs::remove_file(real.join("c")).unwrap();
-        std::fs::write(real.join("e"), b"new e").unwrap();
-        let ne = sha(b"new e");
-        let nb = sha(b"new b");
-        let r = finish(prep, &[("e", ne.as_str()), ("d/b", nb.as_str())], src(), L);
-        let fates: BTreeMap<_, _> = r.conflicts.iter().map(|(c, a)| (c.path.as_str(), *a)).collect();
-        assert_eq!(fates["a"], After::Kept);
-        assert_eq!(fates["d/b"], After::Replaced);
-        assert_eq!(fates["c"], After::Gone);
-        assert_eq!(fates["mine"], After::Kept);
-        let m = r.manifest.as_ref().unwrap();
-        let listed: Vec<_> = m.files.iter().map(|p| p.path.as_str()).collect();
-        assert_eq!(listed, ["e"], "only the release's bytes (and old verified bytes) are delivery inputs");
-        assert_eq!(r.unlisted, ["a", "d/b", "mine"]);
-        assert!(r.lines().iter().any(|l| l.starts_with("kept: mine") && l.contains("rm '")));
-    }
-
-    #[test]
-    fn an_update_that_changed_nothing_keeps_the_old_verified_files_removable() {
-        let (data, _root, real) = baseline();
-        let prep = prepare(data.path(), "h", &real, L).unwrap();
-        assert!(prep.conflicts.is_empty());
-        let r = finish(prep, &[], src(), L);
-        let m = r.manifest.unwrap();
-        assert_eq!(m.files.len(), 3, "no removal capability is lost when the host published nothing new");
-        assert_eq!(dm::removable(&m, &real).len(), 3);
-    }
-
-    #[test]
-    fn a_symlink_in_the_tree_is_skipped_and_listed_never_followed_or_copied() {
-        let (data, _root, real) = baseline();
-        let outside = tempfile::tempdir().unwrap();
-        std::fs::write(outside.path().join("secret"), b"outside").unwrap();
-        symlink(outside.path().join("secret"), real.join("link-file")).unwrap();
-        symlink(outside.path(), real.join("d/link-dir")).unwrap();
-        let prep = prepare(data.path(), "h", &real, L).unwrap();
-        assert!(prep.conflicts.is_empty(), "a link is not an edit to copy: {:?}", prep.conflicts);
-        let r = finish(prep, &[], src(), L);
-        let skipped: Vec<_> = r.skipped.iter().map(|(p, _)| p.as_str()).collect();
-        assert_eq!(skipped, ["d/link-dir", "link-file"]);
-        assert!(r.skipped.iter().all(|(_, why)| why.contains("link")));
-        assert!(r.manifest.as_ref().unwrap().files.iter().all(|p| !p.path.contains("link")));
-        assert!(r.lines().iter().any(|l| l == "skipped: link-file (a link; not followed)"));
-    }
-
-    #[test]
-    fn a_fifo_is_skipped_without_blocking() {
-        let (data, _root, real) = baseline();
-        let c = std::ffi::CString::new(real.join("fifo").to_str().unwrap()).unwrap();
-        // SAFETY: valid C string.
-        assert_eq!(unsafe { libc::mkfifo(c.as_ptr(), 0o600) }, 0);
-        let prep = prepare(data.path(), "h", &real, L).unwrap();
-        assert!(prep.conflicts.is_empty());
-        let r = finish(prep, &[], src(), L);
-        assert_eq!(r.skipped, vec![("fifo".to_string(), "not a regular file")]);
-    }
-
-    #[test]
-    fn a_tree_above_the_cap_stops_before_the_host_command_and_copies_nothing() {
-        // too many entries
-        let (data, _root, real) = baseline();
-        for i in 0..8 {
-            std::fs::write(real.join(format!("extra{i}")), b"x").unwrap();
-        }
-        let few = Limits { entries: 8, bytes: 1 << 20 };
-        let stop = prepare(data.path(), "h", &real, few).unwrap_err();
-        assert!(matches!(stop, Stop::OverCap { .. }));
-        let msg = stop.message("copilot");
-        assert!(msg.contains("nothing was run") && msg.contains("delphi connect copilot --update"), "{msg}");
-        let folder = dm::manifest_path(data.path(), "h", &real).parent().unwrap().to_path_buf();
-        assert!(!folder.join("conflicts").exists(), "nothing was copied");
-        // too many bytes
-        let (data, _root, real) = baseline();
-        std::fs::write(real.join("big"), vec![b'x'; 2048]).unwrap();
-        let small = Limits { entries: 64, bytes: 1024 };
-        assert!(matches!(prepare(data.path(), "h", &real, small), Err(Stop::OverCap { .. })));
-    }
-
-    #[test]
-    fn a_concurrent_writer_matching_the_new_payload_is_not_removable_until_the_new_manifest_is_published() {
-        let (data, _root, real) = baseline();
-        let prep = prepare(data.path(), "h", &real, L).unwrap();
-        // mid-update, a writer (the host's own updater, or anyone) makes `a` match the new payload exactly
-        std::fs::write(real.join("a"), b"new a").unwrap();
-        let old = dm::authority(data.path(), "h", &real).unwrap();
-        assert!(!dm::removable(&old, &real).contains(&"a".to_string()), "matching bytes confer no removal authority before publication");
-        let na = sha(b"new a");
-        let r = finish(prep, &[("a", na.as_str())], src(), L);
-        let now = dm::authority(data.path(), "h", &real).unwrap();
-        assert_eq!(Some(&now), r.manifest.as_ref());
-        assert!(dm::removable(&now, &real).contains(&"a".to_string()), "once the new manifest is published it is removable");
-    }
-
-    #[test]
-    fn with_no_verified_baseline_nothing_is_copied_and_no_manifest_is_made_from_the_tree() {
-        let (data, root) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
-        std::fs::write(root.path().join("a"), b"whatever").unwrap();
-        let prep = prepare(data.path(), "h", root.path(), L).unwrap();
-        assert!(!prep.has_baseline() && prep.conflicts.is_empty());
-        let a = sha(b"whatever");
-        let r = finish(prep, &[("a", a.as_str())], src(), L);
-        assert!(r.manifest.is_none() && r.note.is_some());
-        assert!(dm::authority(data.path(), "h", root.path()).is_none());
-        assert_eq!(std::fs::read_dir(data.path()).unwrap().count(), 0, "nothing written to the data directory");
-    }
-
-    #[test]
-    fn the_table_digest_ignores_order() {
-        assert_eq!(table_sha256(&[("a", "1"), ("b", "2")]), table_sha256(&[("b", "2"), ("a", "1")]));
-        assert_ne!(table_sha256(&[("a", "1")]), table_sha256(&[("a", "2")]));
-    }
-}
+mod tests;
