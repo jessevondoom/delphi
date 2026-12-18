@@ -44,6 +44,27 @@ use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::MetadataExt;
 use std::path::{Component, Path, PathBuf};
 
+/// Test seam: an action run at a named point (`after_scan`, `before_rename`, `after_rename`), to stage a race there.
+#[cfg(test)]
+type Seam = Option<(&'static str, Box<dyn FnMut()>)>;
+
+#[cfg(test)]
+thread_local! {
+    static AT: std::cell::RefCell<Seam> = const { std::cell::RefCell::new(None) };
+}
+
+/// Runs the test seam's action when it is set for `point`; nothing outside tests.
+fn at(_point: &'static str) {
+    #[cfg(test)]
+    AT.with(|a| {
+        if let Some((p, f)) = a.borrow_mut().as_mut() {
+            if *p == _point {
+                f();
+            }
+        }
+    });
+}
+
 /// The bound on a snapshot of a plugin tree: every entry counts against `entries`, every regular file's size against `bytes`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Limits {
@@ -242,8 +263,8 @@ pub struct Prepared {
     saved: Vec<Saved>,
     /// Every saved change to report: those of an interrupted earlier run, then those of this run's snapshots.
     pub conflicts: Vec<Conflict>,
-    /// Whether a list of saved changes is on disk.
-    listed: bool,
+    /// The digest of the list of saved changes on disk, as this run last read or wrote it (its generation); `None` when there is none.
+    listed: Option<String>,
 }
 
 impl Prepared {
@@ -254,10 +275,26 @@ impl Prepared {
 
     /// Right before each host step that may write the payload: the root still binds (from the trusted base, no-follow) to the
     /// folder first snapshotted, and the record is the one read; then a fresh snapshot is taken against the same baseline, and any
-    /// change since the last one (an operator's edit during an earlier step) is copied durably and listed before the step runs.
-    /// A root replaced, a record changed, or a snapshot that cannot be made completely or durably stops the update there.
-    pub fn refresh(&mut self, expected: &[(&str, &str)], limits: Limits) -> Result<(), Stop> {
-        let Baseline::Verified(old) = &self.baseline else { return Ok(()) };
+    /// change since the last one (an operator's edit during an earlier step) is copied durably and listed; then, after that scan and
+    /// at the boundary of the host step, the root and the record are checked again. A root replaced, a record changed, or a snapshot
+    /// that cannot be made completely or durably stops the update there.
+    ///
+    /// The host resolves the folder's path itself when it runs, so a replacement in the instant between the last check and the host's
+    /// own open cannot be excluded from here; [`finish`] refuses to publish for any folder but the one snapshotted.
+    pub fn refresh(&mut self, limits: Limits) -> Result<(), Stop> {
+        if !self.has_baseline() {
+            return Ok(());
+        }
+        let fd = self.bound()?;
+        self.snapshot(&fd, limits, &[])?;
+        at("after_scan");
+        self.bound().map(drop)
+    }
+
+    /// The pinned root, when the path from the trusted base still names the folder snapshotted (no-follow on every component) and
+    /// the delivery record reads as it did; otherwise [`Stop::Changed`].
+    fn bound(&self) -> Result<OwnedFd, Stop> {
+        let Baseline::Verified(old) = &self.baseline else { return Err(Stop::Changed("no verified record".into())) };
         let changed = |e: String| Stop::Changed(e);
         let (base, _) = self.root.real().map_err(|e| changed(format!("the home folder: {e}")))?;
         let fd = open_root(&base, &self.root.rel).map_err(|e| changed(format!("{}: {e}", show(&self.real))))?;
@@ -266,22 +303,21 @@ impl Prepared {
             return Err(changed(format!("{} was replaced", show(&self.real))));
         }
         match read_baseline(&self.data_dir, &self.host, &self.real) {
-            Ok(Some(m)) if m == **old => {}
-            _ => return Err(changed("its delivery record changed".into())),
+            Ok(Some(m)) if m == **old => Ok(fd),
+            _ => Err(changed("its delivery record changed".into())),
         }
-        self.snapshot(&fd, expected, limits, &[])
     }
 
     /// Reads the pinned folder `fd` against the verified baseline, copies every operator edit not already saved (a digest that is
-    /// neither the old manifest's nor the release's for that path), and writes the list of saved changes before returning. `bad`
+    /// not the old manifest's for that path: spec 074-A1 (b) defines the backup set against the old manifest alone; the incoming
+    /// release is only for verification after the host ran), and writes the list of saved changes before returning. `bad`
     /// are saved entries whose copy no longer verifies: each is saved again from the folder when it still holds those bytes, and
     /// otherwise the update stops with the copy's path.
-    fn snapshot(&mut self, fd: &OwnedFd, expected: &[(&str, &str)], limits: Limits, bad: &[Saved]) -> Result<(), Stop> {
+    fn snapshot(&mut self, fd: &OwnedFd, limits: Limits, bad: &[Saved]) -> Result<(), Stop> {
         let Baseline::Verified(old) = &self.baseline else { return Ok(()) };
         let digests: BTreeMap<&str, &str> = old.files.iter().map(|p| (p.path.as_str(), p.sha256.as_str())).collect();
-        let release: BTreeMap<&str, &str> = expected.iter().copied().collect();
         let saved: BTreeSet<(&str, &str)> = self.saved.iter().map(|s| (s.path.as_str(), s.sha256.as_str())).collect();
-        let is_edit = |path: &str, sha: &str| digests.get(path) != Some(&sha) && release.get(path) != Some(&sha) && !saved.contains(&(path, sha));
+        let is_edit = |path: &str, sha: &str| digests.get(path) != Some(&sha) && !saved.contains(&(path, sha));
         let tree = read_tree(fd, limits, &is_edit).map_err(|e| match e {
             WalkError::OverCap => Stop::OverCap { root: self.real.clone(), limits },
             e => Stop::Incomplete(format!("{}: {}", show(&self.real), e.text())),
@@ -298,8 +334,7 @@ impl Prepared {
         let new = save_copies(&self.data_dir, &self.host, &self.real, &tree.kept).map_err(|e| Stop::Incomplete(e.to_string()))?;
         if !new.is_empty() || !bad.is_empty() {
             let all: Vec<Saved> = self.saved.iter().chain(&new).cloned().collect();
-            write_list(&self.data_dir, &self.host, &self.real, &all).map_err(|e| Stop::Incomplete(e.to_string()))?;
-            self.listed = true;
+            self.listed = Some(write_list(&self.data_dir, &self.host, &self.real, &all).map_err(|e| Stop::Incomplete(e.to_string()))?);
             self.conflicts = as_conflicts(&base, &all);
             self.saved = all;
         }
@@ -319,6 +354,9 @@ pub enum Outcome {
     NoBaseline,
     /// A manifest was published, but its folder's sync failed: a rerun settles it.
     PublishedUnsynced,
+    /// A manifest was published for the folder snapshotted, but the path no longer names that folder: the manifest names the folder
+    /// that was there, by identity, and grants nothing over the new one. A rerun takes it from there.
+    PublishedFolderChanged,
     /// No manifest was published; the previous one stays. A rerun is the repair.
     NotPublished,
 }
@@ -329,7 +367,7 @@ pub struct Report {
     host: String,
     data_dir: PathBuf,
     real: PathBuf,
-    listed: bool,
+    listed: Option<String>,
     /// Operator edits from the snapshots (and from an interrupted earlier run), with what the host did to each.
     pub conflicts: Vec<(Conflict, After)>,
     /// Paths skipped and why (a link, another device, not a regular file).
@@ -373,23 +411,29 @@ impl Report {
     }
 
     /// The step that clears the list of saved changes, for the caller to take once this report has been shown: only for a settled
-    /// outcome, and only when a list is on disk. Until it is taken, a rerun reports the saved changes again.
+    /// outcome, and only when a list is on disk. It is bound to the list's generation (the digest of the bytes this run read or
+    /// wrote). Until it is taken, a rerun reports the saved changes again.
     pub fn ack(&self) -> Option<Ack> {
-        (self.settled() && self.listed).then(|| Ack { data_dir: self.data_dir.clone(), host: self.host.clone(), real: self.real.clone() })
+        let generation = self.listed.clone().filter(|_| self.settled())?;
+        Some(Ack { data_dir: self.data_dir.clone(), host: self.host.clone(), real: self.real.clone(), generation })
     }
 }
 
-/// Clears the list of saved changes once the report naming them has been shown (the copies stay).
+/// Clears the list of saved changes once the report naming them has been shown (the copies stay), only if the list on disk is still
+/// the generation that report named. The caller holds the lock every writer of the list holds (the `connections` lock), so the
+/// compare and the removal are one step for them.
 #[derive(Debug)]
 pub struct Ack {
     data_dir: PathBuf,
     host: String,
     real: PathBuf,
+    generation: String,
 }
 
 impl Ack {
+    /// Removes the list when it is still the generation this report named; a newer list (a later run's) is left for its own report.
     pub fn clear(self) -> Result<(), String> {
-        clear_list(&self.data_dir, &self.host, &self.real).map_err(|e| format!("the list of your saved changes could not be cleared ({e}); the next update reports them again"))
+        clear_list(&self.data_dir, &self.host, &self.real, &self.generation).map_err(|e| format!("the list of your saved changes could not be cleared ({e}); the next update reports them again"))
     }
 }
 
@@ -565,11 +609,11 @@ fn read_baseline(data_dir: &Path, host: &str, real: &Path) -> std::io::Result<Op
     Ok(Some(m))
 }
 
-/// The list of saved changes, read strictly; empty when absent.
-fn read_list(folder: &OwnedFd) -> std::io::Result<Vec<Saved>> {
+/// The list's raw bytes, read strictly (no-follow, non-blocking, a regular owner-only file, capped); `None` when absent.
+fn list_bytes(folder: &OwnedFd) -> std::io::Result<Option<Vec<u8>>> {
     let fd = match dm::openat(folder.as_raw_fd(), OsStr::new(LIST), libc::O_RDONLY | libc::O_NOFOLLOW | libc::O_NONBLOCK, 0) {
         Ok(fd) => fd,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
         Err(e) => return Err(e),
     };
     dm::check_file(&fd)?;
@@ -578,6 +622,12 @@ fn read_list(folder: &OwnedFd) -> std::io::Result<Vec<Saved>> {
     if buf.len() as u64 > dm::MAX_BYTES {
         return Err(dm::bad("the list of saved changes is over its size limit"));
     }
+    Ok(Some(buf))
+}
+
+/// The list of saved changes, read strictly, with its generation (the digest of its bytes); empty and `None` when absent.
+fn read_list(folder: &OwnedFd) -> std::io::Result<(Vec<Saved>, Option<String>)> {
+    let Some(buf) = list_bytes(folder)? else { return Ok((Vec::new(), None)) };
     let list: SavedList = serde_json::from_slice(&buf).map_err(|e| dm::bad(format!("the list of saved changes is malformed: {e}")))?;
     for s in &list.conflicts {
         dm::checked_rel(&s.path)?;
@@ -585,7 +635,7 @@ fn read_list(folder: &OwnedFd) -> std::io::Result<Vec<Saved>> {
             return Err(dm::bad("the list of saved changes names a run folder that is not plain"));
         }
     }
-    Ok(list.conflicts)
+    Ok((list.conflicts, Some(dm::sha256(&buf))))
 }
 
 /// The list's bytes, refused above the reader's own limit ([`dm::MAX_BYTES`]), so a list is never written that a rerun would refuse.
@@ -598,12 +648,14 @@ fn list_json(list: &[Saved], max: u64) -> std::io::Result<Vec<u8>> {
     Ok(json)
 }
 
-/// Writes the list of saved changes beside the manifest (size checked first, then a checked staged file, rename, folder fsync).
-fn write_list(data_dir: &Path, host: &str, real: &Path, list: &[Saved]) -> std::io::Result<()> {
+/// Writes the list of saved changes beside the manifest (size checked first, then a checked staged file, rename, folder fsync), and
+/// returns its generation (the digest of the bytes written).
+fn write_list(data_dir: &Path, host: &str, real: &Path, list: &[Saved]) -> std::io::Result<String> {
     let json = list_json(list, dm::MAX_BYTES)?;
     let folder = dm::manifest_folder(data_dir, host, real)?;
     dm::stage_and_rename(&folder, OsStr::new(LIST), &json, 0o600, true)?;
-    dm::fsync_dir(&folder)
+    dm::fsync_dir(&folder)?;
+    Ok(dm::sha256(&json))
 }
 
 /// Whether the saved copy of `s` is intact: opened under the pinned manifest folder with no-follow on every component, a regular,
@@ -622,9 +674,14 @@ fn copy_ok(folder: &OwnedFd, s: &Saved, max: u64) -> bool {
     check().unwrap_or(false)
 }
 
-/// Removes the list of saved changes (the copies stay); absent is done.
-fn clear_list(data_dir: &Path, host: &str, real: &Path) -> std::io::Result<()> {
+/// Removes the list of saved changes (the copies stay) when its bytes are still the generation `generation`; absent, or another
+/// generation (a later run's list), is left as it is.
+fn clear_list(data_dir: &Path, host: &str, real: &Path, generation: &str) -> std::io::Result<()> {
     let Some(folder) = existing_folder(data_dir, host, real)? else { return Ok(()) };
+    match list_bytes(&folder)? {
+        Some(buf) if dm::sha256(&buf) == generation => {}
+        _ => return Ok(()),
+    }
     let c = dm::cstr(OsStr::new(LIST))?;
     // SAFETY: valid C string and live descriptor.
     if unsafe { libc::unlinkat(folder.as_raw_fd(), c.as_ptr(), 0) } != 0 {
@@ -694,17 +751,16 @@ fn as_conflicts(base: &Path, list: &[Saved]) -> Vec<Conflict> {
 /// list left by an interrupted earlier run is read and kept, each copy verified again (a copy that no longer verifies is saved again
 /// from the folder, or the update stops): its changes are reported again, and nothing it saved is copied twice. On [`Stop`] the host
 /// command must not run.
-pub fn prepare(data_dir: &Path, host: &str, root: &Root, expected: &[(&str, &str)], limits: Limits) -> Result<Prepared, Stop> {
+pub fn prepare(data_dir: &Path, host: &str, root: &Root, limits: Limits) -> Result<Prepared, Stop> {
     let (base, real) = root.real().map_err(|e| Stop::Incomplete(format!("the home folder {}: {e}", show(&root.base))))?;
     let record = dm::manifest_path(data_dir, host, &real);
     let unusable = |what: &str, e: std::io::Error, path: &Path| Stop::Unusable { what: format!("{what} is unusable: {e}"), path: path.to_path_buf() };
     let folder = existing_folder(data_dir, host, &real).map_err(|e| unusable("Delphi's delivery record folder for this plugin folder", e, record.parent().unwrap_or(&record)))?;
     let old = read_baseline(data_dir, host, &real).map_err(|e| unusable("the delivery manifest of this plugin folder", e, &record))?;
-    let earlier = match &folder {
+    let (earlier, listed) = match &folder {
         Some(f) => read_list(f).map_err(|e| unusable("the list of your changes saved by an interrupted update", e, &record.with_file_name(LIST)))?,
-        None => Vec::new(),
+        None => (Vec::new(), None),
     };
-    let listed = !earlier.is_empty();
     let (good, bad): (Vec<Saved>, Vec<Saved>) = match &folder {
         Some(f) => earlier.into_iter().partition(|s| copy_ok(f, s, limits.bytes)),
         None => (Vec::new(), earlier),
@@ -737,7 +793,7 @@ pub fn prepare(data_dir: &Path, host: &str, root: &Root, expected: &[(&str, &str
         listed,
     };
     match (&prep.baseline, opened) {
-        (Baseline::Verified(_), Some(fd)) => prep.snapshot(&fd, expected, limits, &bad)?,
+        (Baseline::Verified(_), Some(fd)) => prep.snapshot(&fd, limits, &bad)?,
         _ => {
             // no baseline: nothing is read from the folder, so a copy that no longer verifies cannot be saved again
             if let Some(b) = bad.first() {
@@ -833,14 +889,22 @@ pub fn finish(prep: Prepared, expected: &[(&str, &str)], source: Source, limits:
         .collect();
     let seen: BTreeSet<(String, &'static str)> = report.skipped.iter().cloned().chain(after.skipped.iter().cloned()).collect();
     report.skipped = seen.into_iter().collect();
-    // the original binding, right before publication and again after the rename: the path from the trusted base still names the
-    // folder first snapshotted
+    // the original binding, right before publication, again at the rename boundary (after the staged manifest is synced, before it
+    // is renamed into place) and once more after the rename: the path from the trusted base still names the folder first snapshotted
     let bound = || open_root(&base, &prep.root.rel).and_then(|f| dm::meta(&f)).map(|m| (m.dev(), m.ino())).ok();
     if bound() != Some(prep.id) {
         return not_published(report, fates, "the plugin folder was moved or replaced while it was read back".into());
     }
     report.conflicts = fates;
-    match dm::publish_verified(&prep.data_dir, &prep.host, &prep.real, prep.id, source, files) {
+    let ready = || {
+        at("before_rename");
+        if bound() == Some(prep.id) {
+            Ok(())
+        } else {
+            Err(dm::bad("the plugin folder was moved or replaced before its delivery record was published"))
+        }
+    };
+    match dm::publish_verified(&prep.data_dir, &prep.host, &prep.real, prep.id, source, files, &ready) {
         Ok(m) => {
             report.manifest = Some(m);
             report.outcome = Outcome::Published;
@@ -855,10 +919,11 @@ pub fn finish(prep: Prepared, expected: &[(&str, &str)], source: Source, limits:
             return not_published(report, conflicts, e.to_string());
         }
     }
+    at("after_rename");
     if bound() != Some(prep.id) {
-        // the record names the folder snapshotted, by identity, so it grants nothing over whatever now stands at the path
-        report.note = Some("the plugin folder was replaced while the delivery record was published; the record names the folder that was there and grants nothing over the new one".into());
-        report.outcome = Outcome::NotPublished;
+        // published, honestly: the record names the folder snapshotted, by identity, so it grants nothing over what now stands there
+        report.note = Some("the new delivery record was published, but the plugin folder was moved or replaced right after; the record names the folder that was there and grants nothing over the new one".into());
+        report.outcome = Outcome::PublishedFolderChanged;
     }
     report
 }

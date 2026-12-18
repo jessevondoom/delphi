@@ -1,7 +1,7 @@
 //! The release's expected plugin payload (spec 074-A1 (b), S7 part 3), generated from an explicit, checked-in list of the files
 //! the release ships (`crates/delphi/release-payload.list`), never from whatever happens to be on disk: an untracked file in the
-//! tree (`.DS_Store`, an editor's backup) cannot enter the table. Shared by `build.rs` and the tests (which check the list against
-//! `git ls-files`; the build script checks the same inside a git checkout). Everything is read through one pinned descriptor of the
+//! tree (`.DS_Store`, an editor's backup) cannot enter the table. Shared by `build.rs` and the tests (`tests/release_payload_list.rs`
+//! checks the list against `git ls-files`; the build script starts no process). Everything is read through one pinned descriptor of the
 //! repository root: each folder is opened with no-follow from its pinned parent, each file with no-follow and without blocking,
 //! checked to be a regular file, and hashed from that same descriptor, so the file checked is the file hashed. Any error (an
 //! unknown tree, a path that is not plain, a duplicate, a configured tree with no listed file, a missing file, a link anywhere on

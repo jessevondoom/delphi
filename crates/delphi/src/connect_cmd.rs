@@ -128,22 +128,11 @@ mod payload_list_tests {
         table(&pin(root).unwrap(), root, &parse(list)?, &mut |_| {})
     }
 
-    /// Review of #1290, P2 9 and round 2 P2 2: the list names exactly the tracked files of each shipped tree, so the table is what
-    /// the release ships and nothing else (an untracked `.DS_Store` or backup cannot enter it); the build script enforces the same
-    /// inside a git checkout. Skipped outside a git work tree (a source tarball), where the build still hashes only the list.
+    /// The compiled table is exactly the checked-in list, hashed as the build hashes it. That the list names exactly the tracked
+    /// files of each shipped tree is `tests/release_payload_list.rs`.
     #[test]
-    fn the_payload_list_is_exactly_the_tracked_files_of_each_shipped_tree() {
+    fn the_compiled_table_is_exactly_the_list_hashed_as_the_build_hashes_it() {
         let list = parse(&std::fs::read_to_string(repo().join(LIST)).unwrap()).unwrap();
-        for (tree, dir) in TREES {
-            let out = std::process::Command::new("git").arg("-C").arg(repo()).args(["ls-files", "-z", "--"]).arg(dir).output();
-            let Some(out) = out.ok().filter(|o| o.status.success()) else {
-                eprintln!("not a git work tree; skipped");
-                return;
-            };
-            let tracked: Vec<String> = out.stdout.split(|b| *b == 0).filter(|s| !s.is_empty()).map(|s| String::from_utf8(s.to_vec()).unwrap()).collect();
-            membership(&list, tree, &tracked).unwrap();
-        }
-        // and the compiled table is exactly the list, hashed as the build hashes it
         let compiled = super::release_payload("claude-code").unwrap();
         let mut names: Vec<&str> = compiled.iter().map(|(p, _)| *p).collect();
         names.sort_unstable();
@@ -831,7 +820,7 @@ pub fn cmd(args: &[String]) -> i32 {
         }
     };
     if let Some(a) = ack {
-        if let Err(e) = a.clear() {
+        if let Err(e) = connect_run::clear_saved(&delphi_home, a) {
             eprintln!("delphi connect: {e}");
         }
     }

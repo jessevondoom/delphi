@@ -702,9 +702,17 @@ pub fn update(t: &Template, proof: &ConsentProof, exe: &HostExe, home: &Path, de
 pub fn update_from(t: &Template, proof: &ConsentProof, exe: &HostExe, home: &Path, delphi_home: &Path, release: &str, link: &Link, source: &Source) -> Result<String, Refusal> {
     let (result, ack) = update_from_acked(t, proof, exe, home, delphi_home, release, link, source);
     if let Some(a) = ack {
-        let _ = a.clear();
+        let _ = clear_saved(delphi_home, a);
     }
     result
+}
+
+/// Spec 074-A1 (b): clears the list of saved changes once the report naming them has been shown, under the `connections` lock that
+/// every update holds while it writes the list, and only when the list is still the generation that report named: an older report
+/// never clears a newer run's list. A lock that cannot be had leaves the list, and the next update reports the copies again.
+pub fn clear_saved(delphi_home: &Path, ack: host_payload::Ack) -> Result<(), String> {
+    let _lock = RecordLock::acquire(delphi_home).map_err(|e| format!("the list of your saved changes was left for the next update to report again ({e})"))?;
+    ack.clear()
 }
 
 /// [`update_from`], with the step that clears the list of saved changes (spec 074-A1 (b)) left to the caller: it is taken only
@@ -740,7 +748,7 @@ fn update_inner(t: &Template, proof: &ConsentProof, exe: &HostExe, home: &Path, 
     // folder or the payload it needs refuses here, before anything runs; it is never read as an opt-out.
     let payload = delivery_payload(t, home).map_err(Refusal::NotAllowed)?;
     let mut prepared = match &payload {
-        Some((root, expected)) => Some(host_payload::prepare(&delphi_home.join("operator"), t.host, root, expected, PAYLOAD_LIMITS).map_err(|s| Refusal::NotAllowed(sanitize(&s.message(t.host))))?),
+        Some((root, _)) => Some(host_payload::prepare(&delphi_home.join("operator"), t.host, root, PAYLOAD_LIMITS).map_err(|s| Refusal::NotAllowed(sanitize(&s.message(t.host))))?),
         None => None,
     };
     let linked = planned_link(proof, link, home, delphi_home, t, exe).map_err(|e| Refusal::Failed(format!("{e}{}", saved_lines(&prepared))))?;
@@ -756,8 +764,8 @@ fn update_inner(t: &Template, proof: &ConsentProof, exe: &HostExe, home: &Path, 
         // Spec 074-A1 (b): right before each host step (every step may write the payload), the plugin folder still binds to the one
         // snapshotted and its record is unchanged; a change since the last snapshot (an edit during an earlier step) is copied
         // durably first. Before the first step a refusal runs nothing; later it stops the update there, with the copies reported.
-        if let (Some(p), Some((_, expected))) = (prepared.as_mut(), &payload) {
-            if let Err(stop) = p.refresh(expected, PAYLOAD_LIMITS) {
+        if let Some(p) = prepared.as_mut() {
+            if let Err(stop) = p.refresh(PAYLOAD_LIMITS) {
                 let m = sanitize(&stop.message(t.host));
                 if i == 0 {
                     let _ = std::fs::remove_dir_all(&tmp);

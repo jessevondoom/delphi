@@ -228,6 +228,11 @@ pub fn is_host_exec(path: &str, extra: &[String]) -> bool {
     if name == "build.rs" || lower == "makefile" || lower == "gnumakefile" || lower == ".envrc" || lower == ".gitattributes" || lower == ".gitmodules" || lower.starts_with("rust-toolchain") {
         return true;
     }
+    // A Rust file outside a crate's `src/`, `tests/`, `benches/` and `examples/` is code a build script compiles in (`mod helper;`
+    // beside `build.rs` resolves to `helper.rs` or `helper/mod.rs` there): it runs at build time like the script itself.
+    if p.ends_with(".rs") && !p.split('/').any(|c| matches!(c, "src" | "tests" | "benches" | "examples")) {
+        return true;
+    }
     if p.starts_with(".github/") || p.starts_with(".vscode/") || p.starts_with(".idea/") || p.starts_with(".cargo/config") || p.contains("/.cargo/config") {
         return true;
     }
@@ -241,6 +246,37 @@ pub fn is_host_exec(path: &str, extra: &[String]) -> bool {
         Some(ext) => p.ends_with(&format!(".{}", ext)),
         None => p == e || p.starts_with(&format!("{}/", e.trim_end_matches('/'))),
     })
+}
+
+/// The repository paths a build script at `script` names in `include!("...")` or `#[path = "..."]`, resolved against its folder
+/// (`..` folded; a path that climbs out of the repository is dropped).
+fn build_script_refs(script: &str, text: &str) -> Vec<String> {
+    let dir: Vec<&str> = script.rsplit_once('/').map(|(d, _)| d.split('/').collect()).unwrap_or_default();
+    let mut out = Vec::new();
+    for marker in ["include!(", "#[path"] {
+        for (i, _) in text.match_indices(marker) {
+            let rest = &text[i + marker.len()..];
+            let Some(open) = rest.find('"') else { continue };
+            if !rest[..open].chars().all(|c| c.is_whitespace() || c == '=') {
+                continue;
+            }
+            let Some(len) = rest[open + 1..].find('"') else { continue };
+            let lit = &rest[open + 1..open + 1 + len];
+            let mut parts: Vec<&str> = if lit.starts_with('/') { continue } else { dir.clone() };
+            let mut ok = true;
+            for c in lit.split('/') {
+                match c {
+                    "" | "." => {}
+                    ".." => ok &= parts.pop().is_some(),
+                    c => parts.push(c),
+                }
+            }
+            if ok && !parts.is_empty() {
+                out.push(parts.join("/"));
+            }
+        }
+    }
+    out
 }
 
 /// A `package.json` runs code through its `scripts` (and lifecycle hooks), so a change to that object is
@@ -443,6 +479,15 @@ impl Worktree {
                 modes.insert(path.to_string(), dst.to_string());
             }
         }
+        // Files a build script at `HEAD` pulls in by name (`include!("...")`, `#[path = "..."]`) run at build time too, wherever they are.
+        let mut c = self.git();
+        c.args(["ls-tree", "-r", "-z", "--name-only", "HEAD"]);
+        let tree = run(c, "ls-tree")?;
+        let build_refs: std::collections::HashSet<String> = tree
+            .split('\0')
+            .filter(|p| p.rsplit('/').next() == Some("build.rs"))
+            .flat_map(|b| self.show("HEAD", b).map(|text| build_script_refs(b, &text)).unwrap_or_default())
+            .collect();
         let mut files = Vec::new();
         for rec in numstat.split('\0').filter(|s| !s.is_empty()) {
             let mut parts = rec.splitn(3, '\t');
@@ -450,7 +495,7 @@ impl Worktree {
             if path.is_empty() {
                 continue;
             }
-            let mut host = is_host_exec(path, host_exec_paths);
+            let mut host = is_host_exec(path, host_exec_paths) || build_refs.contains(path);
             if !host && path.rsplit('/').next() == Some("package.json") {
                 host = package_scripts_changed(self.show(&self.base_sha, path).as_deref(), self.show("HEAD", path).as_deref());
             }
@@ -1073,6 +1118,37 @@ pub(crate) mod tests {
         for p in ["Makefile", "sub/Makefile", ".envrc", ".gitattributes", ".gitmodules", "rust-toolchain.toml", ".cargo/config.toml", "crates/a/build.rs", ".vscode/tasks.json", ".idea/x.xml"] {
             assert!(is_host_exec(p, &[]), "{}", p);
         }
+    }
+
+    /// Review of #1290 round 3: a build script's helper is host-executed like the script. A Rust file beside `build.rs` (outside
+    /// `src/`, `tests/`, `benches/`, `examples/`) is flagged by its path; one the script names by `include!` or `#[path]` is
+    /// flagged by the diff, even under `src/`. A diff that touches only the helper is Red.
+    #[test]
+    fn a_change_to_only_a_build_scripts_helper_is_flagged() {
+        for p in ["crates/delphi/build_payload.rs", "build_helper.rs", "crates/a/gen/mod.rs"] {
+            assert!(is_host_exec(p, &[]), "{p}");
+        }
+        for p in ["crates/a/src/lib.rs", "crates/a/tests/t.rs", "crates/a/benches/b.rs", "crates/a/examples/e.rs", "src/main.rs"] {
+            assert!(!is_host_exec(p, &[]), "{p}");
+        }
+        assert_eq!(build_script_refs("crates/a/build.rs", "include!(\"src/gen.rs\");\n#[path = \"../shared/x.rs\"]\nmod x;\ninclude!(concat!(env!(\"OUT_DIR\"), \"/o.rs\"));\n#[path=\"/abs.rs\"] mod y;"), ["crates/a/src/gen.rs", "crates/shared/x.rs"]);
+        let (_d, p, w) = fx();
+        fs::create_dir_all(p.join("src")).unwrap();
+        fs::write(p.join("build.rs"), "mod helper;\ninclude!(\"src/gen.rs\");\nfn main() {}\n").unwrap();
+        fs::write(p.join("helper.rs"), "pub fn a() {}\n").unwrap();
+        fs::write(p.join("src/gen.rs"), "pub fn g() {}\n").unwrap();
+        for args in [vec!["add", "--all"], vec!["commit", "--quiet", "-m", "build"]] {
+            let mut c = git_command(None, None, &p.parent().unwrap().join("gh"));
+            c.arg("-C").arg(&p).args(&args);
+            run(c, "setup").unwrap();
+        }
+        let wt = w.create(&p, "t_0009").unwrap();
+        fs::write(wt.path.join("helper.rs"), "pub fn a() { /* changed */ }\n").unwrap();
+        fs::write(wt.path.join("src/gen.rs"), "pub fn g() { /* changed */ }\n").unwrap();
+        wt.commit_all("helpers only", "builder").unwrap().unwrap();
+        let d = wt.diff(&[]).unwrap();
+        let flagged: Vec<&str> = d.host_exec().iter().map(|f| f.path.as_str()).collect();
+        assert_eq!(flagged, ["helper.rs", "src/gen.rs"]);
     }
 
     /// `specs/147 AC-1`: agent-config directories (case-folded, any depth) and `.mcp.json` are Red host-exec paths.

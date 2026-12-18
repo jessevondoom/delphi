@@ -303,6 +303,12 @@ pub(crate) fn fsync_dir(dir: &OwnedFd) -> std::io::Result<()> {
 /// publication point). The folder is not synced here. With `check`, the staged file must pass [`check_file`] before the rename, so
 /// a file the reader would refuse (for instance one that inherited an access list from its folder) is never published.
 pub(crate) fn stage_and_rename(dir: &OwnedFd, leaf: &std::ffi::OsStr, bytes: &[u8], mode: u32, check: bool) -> std::io::Result<()> {
+    stage_and_rename_if(dir, leaf, bytes, mode, check, &|| Ok(()))
+}
+
+/// [`stage_and_rename`], with `ready` asked once the staged file is complete and synced, immediately before the rename: an error
+/// there removes the staged file and renames nothing.
+pub(crate) fn stage_and_rename_if(dir: &OwnedFd, leaf: &std::ffi::OsStr, bytes: &[u8], mode: u32, check: bool, ready: &dyn Fn() -> std::io::Result<()>) -> std::io::Result<()> {
     let flags = libc::O_WRONLY | libc::O_CREAT | libc::O_EXCL | libc::O_NOFOLLOW;
     let mut last = None;
     let (tmp, fd) = 'name: {
@@ -331,7 +337,7 @@ pub(crate) fn stage_and_rename(dir: &OwnedFd, leaf: &std::ffi::OsStr, bytes: &[u
         Ok(())
     })();
     drop(f);
-    let renamed = done.and_then(|()| {
+    let renamed = done.and_then(|()| ready()).and_then(|()| {
         let (from, to) = (cstr(&tmp)?, cstr(leaf)?);
         // SAFETY: both are valid C strings and `dir` is a live descriptor for both ends.
         if unsafe { libc::renameat(dir.as_raw_fd(), from.as_ptr(), dir.as_raw_fd(), to.as_ptr()) } < 0 {
@@ -433,17 +439,17 @@ fn deliver_with(data_dir: &Path, host: &str, root: &Path, source: Source, items:
         files,
         state: VERIFIED.to_string(),
     };
-    publish(&folder, m, hooks.fail_manifest_sync)
+    publish(&folder, m, hooks.fail_manifest_sync, &|| Ok(()))
 }
 
 /// Publishes `m` in its pinned, checked `folder`: temp file, the reader's file rule on the staged copy, rename, folder fsync.
-fn publish(folder: &OwnedFd, m: Manifest, fail_sync: bool) -> Result<Manifest, DeliverError> {
+fn publish(folder: &OwnedFd, m: Manifest, fail_sync: bool, ready: &dyn Fn() -> std::io::Result<()>) -> Result<Manifest, DeliverError> {
     let mut json = serde_json::to_vec_pretty(&m).map_err(std::io::Error::other)?;
     json.push(b'\n');
     if json.len() as u64 > MAX_BYTES {
         return Err(bad("the manifest would exceed its size limit; none was published").into());
     }
-    stage_and_rename(folder, std::ffi::OsStr::new(FILE), &json, 0o600, true)?;
+    stage_and_rename_if(folder, std::ffi::OsStr::new(FILE), &json, 0o600, true, ready)?;
     // published: from here on a failure is no longer "nothing was published"
     let synced = if fail_sync { Err(std::io::Error::other("injected folder sync failure")) } else { fsync_dir(folder) };
     match synced {
@@ -463,15 +469,16 @@ pub(crate) fn manifest_folder(data_dir: &Path, host: &str, real: &Path) -> std::
 /// Spec 074-A1 (b), a host-produced payload: publishes a verified manifest for files the host's own command wrote. The caller
 /// ([`crate::host_payload::finish`]) passes only files it read back, no-follow from the pinned root whose identity is `root_id`,
 /// with the digest of the release's expected payload for that path (or the digest the previous verified manifest recorded for
-/// it): never a file only because a scan found it. Published by temp file, rename and folder fsync, like [`deliver`].
-pub(crate) fn publish_verified(data_dir: &Path, host: &str, real: &Path, root_id: (u64, u64), source: Source, files: Vec<Payload>) -> Result<Manifest, DeliverError> {
+/// it): never a file only because a scan found it. Published by temp file, rename and folder fsync, like [`deliver`]; `ready` is
+/// asked immediately before the rename (the caller's last check that the root still binds), and an error there publishes nothing.
+pub(crate) fn publish_verified(data_dir: &Path, host: &str, real: &Path, root_id: (u64, u64), source: Source, files: Vec<Payload>, ready: &dyn Fn() -> std::io::Result<()>) -> Result<Manifest, DeliverError> {
     for p in &files {
         checked_rel(&p.path)?;
     }
     let folder = manifest_folder(data_dir, host, real)?;
     let (root_text, root_b64) = root_forms(real);
     let m = Manifest { host: host.to_string(), root: root_text, root_b64, root_dev: root_id.0, root_ino: root_id.1, source, files, state: VERIFIED.to_string() };
-    publish(&folder, m, false)
+    publish(&folder, m, false, ready)
 }
 
 /// Reads the manifest `name` in the pinned folder `dir` strictly: one no-follow, non-blocking open; then on that descriptor the
