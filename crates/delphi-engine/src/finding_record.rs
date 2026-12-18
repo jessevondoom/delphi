@@ -58,6 +58,13 @@ pub fn is_finding_path(rel: &str) -> bool {
     seg.len() == 4 && seg[0] == "missions" && !seg[1].is_empty() && seg[2] == "findings" && seg[3].ends_with(".md")
 }
 
+/// Whether a context pointer (`path` or `path#Lstart-Lend`) names a finding, by the logical path the guard would open: normalised
+/// (`./`, doubled slashes and case folded, a `..` refused) before it is classified, so an equivalent spelling is still a finding's.
+pub fn is_finding_pointer(uri: &str) -> bool {
+    let path = uri.split('#').next().unwrap_or("").trim();
+    delphi_core::pathguard::canonical(path).map(|c| is_finding_path(&c.to_lowercase())).unwrap_or(false)
+}
+
 /// What an evidence pointer points at (`specs/116` §5.1).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum EvidenceKind {
@@ -600,6 +607,21 @@ pub fn retire(ws_dir: &Path, earlier: &str, later: &str) -> Result<(), String> {
     write_atomic(&old_path, &join(old, &body)?)
 }
 
+/// The finding at `reference` as it now reads on disk, with the tier its `source_type` records (at most `L3`): what the operator's
+/// retirement ([`retire`]) stamps its rewritten bytes at, so they keep the tier they had instead of falling to the lowest. `None`
+/// when the file is not a plain finding file.
+pub fn stamp_target(ws_dir: &Path, reference: &str) -> Option<Retired> {
+    let (mission, slug) = named(reference)?;
+    let path = delphi_core::sessions::dir(ws_dir, &mission).join("findings").join(format!("{slug}.md"));
+    if !plain_chain(ws_dir, &mission, &path) {
+        return None;
+    }
+    let text = std::fs::symlink_metadata(&path).ok().filter(|m| m.is_file()).and_then(|_| std::fs::read_to_string(&path).ok())?;
+    let (map, _) = split(&text)?;
+    let tier = tier_of(map.get(serde_yaml::Value::String("source_type".into())).and_then(|v| v.as_str()).unwrap_or("")).min(Tier::L3);
+    Some(Retired { rel_path: format!("missions/{mission}/findings/{slug}.md"), text, tier })
+}
+
 /// `specs/121` §4: a stored finding takes the handling traits of what it names and of its source evidence, and notes what its span
 /// (`<mission>/<role>`) was given and did not use; its frontmatter shows them, and the new text is returned when it changed. Nothing
 /// the finding's own fields say lowers them, and a failure labels nothing and never fails the record.
@@ -638,7 +660,7 @@ pub const HOST_KEYS: [&str; 5] = ["session", "tool", "cwd", "role", "model"];
 /// The host tool's input: the finding, and the role the host is acting in.
 pub fn host_input_schema() -> Value {
     let mut s = input_schema();
-    s["properties"]["role"] = json!({"type": "string", "maxLength": 64, "description": "The Delphi role you are acting in (any role from list_roles). `supersedes` is refused for every host session."});
+    s["properties"]["role"] = json!({"type": "string", "maxLength": 64, "description": "The Delphi role you are acting in (any role from list_roles). `supersedes` is honoured only when the role is investigator or scout."});
     s["properties"]["model"] = json!({"type": "string", "maxLength": 40, "description": "Your model's name, as a label."});
     if let Some(required) = s["required"].as_array_mut() {
         required.push(json!("role"));
@@ -648,7 +670,7 @@ pub fn host_input_schema() -> Value {
 
 /// The host tool's description: the inside tool's words, and what differs for a host.
 pub fn host_description() -> String {
-    format!("{DESCRIPTION} As a host, say which `role` you are acting in (any role). `supersedes` is refused for a host session, whatever role it names: Delphi cannot verify a host's role, so only the investigator and the scout inside Delphi retire a finding. Write a file pointer as a path relative to this project's root: it is checked there, and in a folder that is not a registered project a file pointer cannot be checked and is refused. What a host records is host-supplied text: it is stored as untrusted and labelled `{LABEL_UNTRUSTED}`; search_kb shows it with that label, and Delphi's own agents are not handed it. Changes no file in your project.")
+    format!("{DESCRIPTION} As a host, say which `role` you are acting in (any role). `supersedes` is honoured only for the investigator and the scout roles, and a host's finding is untrusted, so it can retire only a finding stored at the same untrusted tier. Write a file pointer as a path relative to this project's root: it is checked there, and in a folder that is not a registered project a file pointer cannot be checked and is refused. What a host records is host-supplied text: it is stored as untrusted and labelled `{LABEL_UNTRUSTED}`; search_kb shows it with that label, and Delphi's own agents are not handed it. Changes no file in your project.")
 }
 
 /// The input schema, shared by the inside tool and the host tool.
@@ -844,6 +866,26 @@ mod tests {
         assert_eq!((scope_word(Some("0123456789abcdef0123456789abcdef\n")), scope_word(Some("default")), scope_word(Some("../x")), scope_word(None)), ("0123456789abcdef0123456789abcdef".to_string(), String::new(), String::new(), String::new()));
         assert!(r["note"].as_str().unwrap().contains("does not return it") && r.get("conclusion").is_none());
         assert!(store(&ws, &f, &meta("nope", Tier::L5)).is_err() && store(&ws, &f, &meta("../m1", Tier::L5)).is_err());
+    }
+
+    /// `specs/116` §5 (review of #1322): the operator's retirement rewrites the older file, and what it stamps is those bytes at the tier
+    /// the finding was stored at, so a rewrite does not make a finding read at the lowest tier.
+    #[test]
+    fn an_operator_retirement_names_the_rewritten_bytes_and_the_tier_they_keep() {
+        let (_t, ws) = ws();
+        let first = store(&ws, &finding(sample()).unwrap(), &meta("m1", Tier::L5)).unwrap();
+        let mut again = sample();
+        again["question"] = json!("Is the reset in the pool?");
+        let second = store(&ws, &finding(again).unwrap(), &meta("m1", Tier::L5)).unwrap();
+        retire(&ws, &first.id, &second.id).unwrap();
+        let target = stamp_target(&ws, &first.id).unwrap();
+        assert_eq!((target.rel_path.as_str(), target.tier), (first.rel_path.as_str(), Tier::L3));
+        let on_disk = std::fs::read_to_string(ws.join("local/sessions/m1/findings/why-does-the-retry-ladder-stall-at-rung-three.md")).unwrap();
+        assert!(target.text == on_disk && on_disk.contains("status: superseded"), "{on_disk}");
+        assert!(stamp_target(&ws, "m1/no-such-finding").is_none() && stamp_target(&ws, "../m1/x").is_none());
+        // A host's finding keeps the lowest tier.
+        let host = store(&ws, &finding({ let mut v = sample(); v["question"] = json!("What did the host see?"); v }).unwrap(), &meta("m1", Tier::L0)).unwrap();
+        assert_eq!(stamp_target(&ws, &host.id).unwrap().tier, Tier::L0);
     }
 
     #[test]

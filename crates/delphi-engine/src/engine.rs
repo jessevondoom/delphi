@@ -1735,7 +1735,7 @@ impl Engine {
                 }
                 // `specs/116` §5 item 7 and AC-16: a finding reaches another agent as the path alone. The pointer stays in the first prompt as
                 // a path; its text is never inlined here, whatever it was stored at. The agent opens it with its own `read_file`, which labels it.
-                if crate::finding_record::is_finding_path(p.uri.split('#').next().unwrap_or("").trim().trim_start_matches("./")) {
+                if crate::finding_record::is_finding_pointer(&p.uri) {
                     slices.push(ContextSlice { label: p.uri.clone(), tier: "pointer".into(), text: "(a finding: a path only; open it with read_file to read it, labelled `agent finding, not validated`)".into() });
                     continue;
                 }
@@ -7368,18 +7368,22 @@ mod tests {
     #[tokio::test]
     async fn spec_116_ac_16_a_finding_pointer_in_a_handoff_is_rendered_as_a_path_and_never_inlined() {
         for role in ["architect", "red-team", "investigator"] {
-            let f = setup(vec![Step::text("Answered.")], 5.0, |_| {});
+            let f = setup((0..6).map(|_| Step::text("Answered.")).collect(), 5.0, |_| {});
             let dir = delphi_core::sessions::dir(&f.engine.ws.dir, &f.m.id).join("findings");
             std::fs::create_dir_all(&dir).unwrap();
             std::fs::write(dir.join("why-the-quollgate-stalls.md"), "---\nkind: finding\nstatus: active\nsource_type: internal_generated\n---\n# Why the quollgate stalls\n\nConclusion (confirmed): the quollgate stalls because the zorblatt lease never renews.\n").unwrap();
-            let uri = format!("missions/{}/findings/why-the-quollgate-stalls.md", f.m.id);
-            let pointer = crate::handoff::ContextPointer { uri: uri.clone(), heading: String::new(), blake3: String::new(), reason: "an earlier finding".into() };
-            let h = HandoffEnvelope::root(&f.m.id, "t_5002", role, "Continue the quollgate work", vec![pointer]);
-            let out = f.engine.run_span(&f.m, "t_5002", h, None, 0).await.unwrap();
-            assert_eq!(out.status, Status::Done, "{role}");
-            let user = f.model.requests()[0].body["messages"][0].to_string();
-            assert!(user.contains(&uri), "{role}: the pointer is in the first prompt as a path: {user}");
-            assert!(!user.contains("zorblatt") && !user.contains("never renews"), "{role}: the finding's text is not inlined: {user}");
+            let m = f.m.id.clone();
+            // Every equivalent spelling of the path is a finding's: none is inlined.
+            let spellings = [format!("missions/{m}/findings/why-the-quollgate-stalls.md"), format!("./missions/{m}/findings/why-the-quollgate-stalls.md"), format!("missions//{m}/findings//why-the-quollgate-stalls.md"), format!("missions/{m}/./findings/why-the-quollgate-stalls.md"), format!("Missions/{m}/Findings/why-the-quollgate-stalls.md"), format!("missions/{m}/findings/why-the-quollgate-stalls.md#L1-L3")];
+            for (n, uri) in spellings.iter().enumerate() {
+                let pointer = crate::handoff::ContextPointer { uri: uri.clone(), heading: String::new(), blake3: String::new(), reason: "an earlier finding".into() };
+                let h = HandoffEnvelope::root(&f.m.id, &format!("t_50{n}"), role, "Continue the quollgate work", vec![pointer]);
+                let out = f.engine.run_span(&f.m, &format!("t_50{n}"), h, None, 0).await.unwrap();
+                assert_eq!(out.status, Status::Done, "{role} {uri}");
+                let user = f.model.requests().last().unwrap().body["messages"][0].to_string();
+                assert!(user.contains(uri.as_str()), "{role}: the pointer is in the first prompt as a path: {user}");
+                assert!(!user.contains("zorblatt") && !user.contains("never renews"), "{role} {uri}: the finding's text is not inlined: {user}");
+            }
         }
     }
 

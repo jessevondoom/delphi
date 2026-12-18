@@ -1423,24 +1423,34 @@ fn classify_write(tool: &str, args: &Value) -> Result<Classified, ToolError> {
 
 /// Map a logical path to (zone, path inside the zone) for provenance.
 pub(crate) fn zone_of(logical: &str) -> (Zone, String) {
-    let l = logical.trim_start_matches("./");
-    if let Some(rest) = l.strip_prefix("@project/") {
+    // The one logical path the guard opens: NFC, `.` and empty segments dropped, and every zone prefix matched without regard to case
+    // (the guard folds case, and a case-insensitive disk opens `Missions/…` as `missions/…`). Provenance classifies and looks up this
+    // spelling, never the caller's, so an equivalent spelling cannot miss a stamp or a tainted glob.
+    let l = delphi_core::pathguard::canonical(logical).unwrap_or_else(|_| logical.trim_start_matches("./").to_string());
+    fn strip_ci<'a>(s: &'a str, p: &str) -> Option<&'a str> {
+        s.get(..p.len()).filter(|h| h.eq_ignore_ascii_case(p)).map(|_| &s[p.len()..])
+    }
+    if let Some(rest) = strip_ci(&l, "@project/") {
         let inner = rest.split_once('/').map(|(_, r)| r).unwrap_or("");
         return (Zone::Project, inner.to_string());
     }
-    if let Some(rest) = l.strip_prefix("@worktree/") {
+    if let Some(rest) = strip_ci(&l, "@worktree/") {
         return (Zone::Worktree, rest.to_string());
     }
-    if let Some(rest) = l.strip_prefix("@bundle/") {
+    if let Some(rest) = strip_ci(&l, "@bundle/") {
         return (Zone::Bundle, rest.to_string());
     }
-    if l.starts_with("missions/") || l.starts_with("memory/") || l.starts_with("scratch/") || l.starts_with("summaries/") {
-        return (Zone::Local, l.to_string());
+    for p in ["missions/", "memory/", "scratch/", "summaries/"] {
+        if let Some(rest) = strip_ci(&l, p) {
+            return (Zone::Local, format!("{p}{rest}"));
+        }
     }
-    if l.starts_with("specs/") || l.starts_with("context/") {
-        return (Zone::Team, l.to_string());
+    for p in ["specs/", "context/"] {
+        if let Some(rest) = strip_ci(&l, p) {
+            return (Zone::Team, format!("{p}{rest}"));
+        }
     }
-    (Zone::Release, l.to_string())
+    (Zone::Release, l)
 }
 
 /// Whether a worktree path (relative to the worktree) is one the host runs outside the sandbox: the merge flow's table
@@ -1559,14 +1569,15 @@ pub(crate) fn denied(d: Denied) -> ToolResult {
 }
 
 fn project_root(ctx: &ToolCtx, logical: &str) -> Option<std::path::PathBuf> {
-    let name = logical.trim_start_matches("./").strip_prefix("@project/")?.split('/').next()?.to_lowercase();
+    let canon = delphi_core::pathguard::canonical(logical).ok()?;
+    let name = canon.get(.."@project/".len()).filter(|h| h.eq_ignore_ascii_case("@project/")).map(|_| &canon["@project/".len()..])?.split('/').next()?.to_lowercase();
     ctx.guard.zones.projects.iter().find(|(n, _)| n.to_lowercase() == name).map(|(_, p)| p.clone())
 }
 
 /// Tier of the exact content just read; also lowers the span's ceiling if it is external input.
 pub(crate) fn observe(ctx: &mut ToolCtx, logical: &str, bytes: &[u8]) -> Tier {
     // A stored connector result is someone else's content, whatever the file's hash says (`specs/010` §5.1).
-    if logical.starts_with("@payload/") {
+    if delphi_core::pathguard::canonical(logical).map(|c| c.to_lowercase().starts_with("@payload/")).unwrap_or_else(|_| logical.starts_with("@payload/")) {
         ctx.span.observe_input_from(Tier::L0, logical);
         return Tier::L0;
     }
@@ -2962,6 +2973,23 @@ mod tests {
         assert!(line.contains(&format!("tier {stamped} ")), "{line}");
         let (line, _) = read_tier(&mut Index::new(), &path);
         assert!(line.contains("tier L0 "), "an unstamped rewrite fails closed: {line}");
+
+        // One logical path serves the open, the stamp lookup and the tainted-glob match: an equivalent spelling reads at the tier the
+        // canonical one does (the stamped tier with the stamp, `L0` without it), never at the default `L3` or a zone it is not in.
+        let mission = path.split('/').nth(1).unwrap().to_string();
+        let name = path.rsplit('/').next().unwrap().to_string();
+        let spellings = [format!("./{path}"), path.replacen("missions/", "missions//", 1), path.replacen("/findings/", "//findings/", 1), format!("missions/./{mission}/findings/./{name}"), format!(".//{path}"), format!("missions/{mission}/findings///{name}")];
+        for sp in &spellings {
+            let (line, _) = read_tier(&mut index, sp);
+            assert!(line.contains(&format!("tier {stamped} ")), "{sp}: with the stamp: {line}");
+            let (line, ceiling) = read_tier(&mut Index::new(), sp);
+            assert!(line.contains("tier L0 ") && ceiling == Tier::L0, "{sp}: with none: {line}");
+        }
+        // A zone prefix in another case is still the same zone (the guard folds case), so it never falls to the release default.
+        for sp in ["Missions/m1/findings/x.md", "MISSIONS/m1/./findings/x.md", "./Missions//m1/findings/x.md"] {
+            assert_eq!(zone_of(sp), (Zone::Local, "missions/m1/findings/x.md".to_string()), "{sp}");
+            assert_eq!(index.tier_of(Zone::Local, &zone_of(sp).1, "00", &rules, true), Tier::L0, "{sp}");
+        }
     }
 
     /// `specs/116` §5 item 4 (review of #1322): a `supersedes` target is resolved under the daemon's own folders without following a
