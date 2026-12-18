@@ -293,7 +293,8 @@ impl Roots {
     }
 
     fn complete(me: &Arc<Self>, st: &mut St, v: &Value) -> bool {
-        let shaped = v.get("result").is_some() != v.get("error").is_some() && v.get("jsonrpc").and_then(Value::as_str) == Some("2.0");
+        // A reply carries no `method` at all: a tracked frame with one (even `null`) ends the wait as unusable and is never applied.
+        let shaped = v.get("result").is_some() != v.get("error").is_some() && v.get("jsonrpc").and_then(Value::as_str) == Some("2.0") && v.get("method").is_none();
         let tracked = st.tracked.as_ref().is_some_and(|t| v.get("id").and_then(Value::as_str) == Some(t.id.as_str()));
         if !tracked {
             if v.get("result").is_none() && v.get("error").is_none() {

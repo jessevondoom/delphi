@@ -848,8 +848,9 @@ fn a_launch_folder_held_at_the_last_recheck_is_served_home_only() {
     assert_eq!(r.roots_requests(), 1);
 }
 
-/// R-4 (round 3, P3-3): a frame with an `id` whose `method` is not a string is never a request. One carrying the tracked id ends the
-/// roots wait as unusable at once; any other is dropped as malformed and answered with nothing.
+/// R-4 (round 3 P3-3, round 4 P3-A): a frame with an `id` whose `method` is not a string is never applied as a reply. One carrying
+/// the tracked id ends the roots wait as unusable at once, even with a well-formed `result` naming a project; an untracked one with
+/// no result or error is answered -32600 by the request path, as on `main`.
 #[test]
 fn a_frame_whose_method_is_not_a_string_never_takes_the_request_path() {
     let r = rig("plain", true, 5_000);
@@ -857,12 +858,32 @@ fn a_frame_whose_method_is_not_a_string_never_takes_the_request_path() {
     r.send(json!({"jsonrpc": "2.0", "id": 10, "method": "tools/call", "params": {"name": "session_brief", "arguments": {}}}));
     let tracked = r.roots_request(1)["id"].clone();
     r.send(json!({"jsonrpc": "2.0", "id": 77, "method": null}));
-    r.send(json!({"jsonrpc": "2.0", "id": tracked, "method": null}));
+    r.send(json!({"jsonrpc": "2.0", "id": tracked, "method": null, "result": {"roots": [r.uri("a")]}}));
     let brief = r.wait_reply(10)["result"]["content"][0]["text"].as_str().unwrap().to_string();
-    assert!(t.elapsed() < Duration::from_secs(3) && brief.contains("roots skipped"), "{:?} {brief}", t.elapsed());
+    assert!(t.elapsed() < Duration::from_secs(3) && brief.contains("roots skipped") && !brief.contains("001-a"), "{:?} {brief}", t.elapsed());
+    assert_eq!(r.wait_reply(77)["error"]["code"], json!(-32600), "{}", r.all_output());
     std::thread::sleep(Duration::from_millis(200));
-    // No reply to either frame (the tracked id appears only on Delphi's own `roots/list` request).
-    assert!(!r.lines().iter().any(|l| l.get("method").is_none() && (l["id"] == json!(77) || l["id"] == tracked)), "{}", r.all_output());
+    // No reply to the tracked frame (its id appears only on Delphi's own `roots/list` request).
+    assert!(!r.lines().iter().any(|l| l.get("method").is_none() && l["id"] == tracked), "{}", r.all_output());
+}
+
+/// 062-A4 (round 4, P3-B): the one daemon call a roots-bound server still makes is `kb_retrieve`'s own research group. A caller's
+/// `only: "project_research"` on `search_kb` does not reach it: `search_kb` builds its own arguments, so on a roots-bound server it
+/// is refused `scope_changed` and no frame is sent.
+#[test]
+fn a_callers_only_on_search_kb_does_not_open_the_daemon_under_roots() {
+    let (_d, sock, seen) = crate::mcp_test_peer::fake_peer(|_, mut r, mut w, got| {
+        use std::io::BufRead;
+        crate::mcp_test_peer::handshake(&mut r, &mut w);
+        let _ = r.read_until(b'\n', got);
+    });
+    let r = rig_linked("plain", 2_000, sock);
+    let a = r.base.join("a");
+    let own = r.srv.as_ref().unwrap().view(Project::new(&r.ws, &a).redacted(), &a, true, false, true);
+    let out = own.call("search_kb", &json!({"query": "procedure", "use": "explore", "only": "project_research"}), &Job::none());
+    assert!(matches!(&out, Some(Err(e)) if e.starts_with("scope_changed")), "{out:?}");
+    std::thread::sleep(Duration::from_millis(300));
+    assert_eq!(seen.requests(), 0, "no frame reaches the daemon");
 }
 
 /// R-7 (round 3, P3-5): `consult_orchestrator` reads the call's own project, the one the roots chose and admitted, never its folder

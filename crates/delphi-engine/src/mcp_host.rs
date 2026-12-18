@@ -2509,17 +2509,11 @@ impl Handler for Server {
         match v.get("method").map(Value::as_str) {
             Some(Some("notifications/initialized")) if notification => self.roots.on_initialized(),
             Some(Some("notifications/roots/list_changed")) if notification => self.roots.on_list_changed(),
-            // A frame with an id whose `method` is not a string is no request: it may answer the tracked `roots/list` (malformed, which
-            // ends that wait as unusable); otherwise it is dropped as malformed, never taken down the request path.
-            Some(None) if v.get("id").is_some() => {
-                if !self.roots.on_response(v) {
-                    mcp_roots::diag("delphi mcp: ignored a malformed message");
-                }
-            }
+            // R-4: a line with an id and no method, or a method that is not a string, may be a response: one that answers the tracked
+            // request ends its wait (unusable unless it is a well-formed reply, which has no `method`), and an untracked one with a
+            // result or an error is ignored. Anything else is left to the request path, which answers it as before (-32600).
+            None | Some(None) if v.get("id").is_some() => return self.roots.on_response(v),
             Some(_) => return false,
-            // R-4: a line with an id and no method is a response; one that is not well-formed but answers the tracked request ends
-            // its wait as unusable. Anything else is left to the request path, which answers it as before.
-            None if v.get("id").is_some() => return self.roots.on_response(v),
             None => return false,
         }
         true
