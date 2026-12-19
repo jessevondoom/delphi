@@ -1947,6 +1947,8 @@ impl Engine {
             // tried by the family's API endpoints; and the other way round when every API endpoint is down.
             let mut harness_tried = false;
             let mut harness_result: Option<Result<String, Escalate>> = None;
+            // An `ask_family` seat's stalled endpoint whose next endpoint (089 §17) was skipped for being outside the family's list (P2-3).
+            let mut ask_failover_from: Option<String> = None;
             // A distill span never runs in a subscription CLI: that CLI has tools of its own that the narrowed guard does not govern.
             if let Some(hep) = if setup_error.is_none() && handoff.distill.is_none() { self.route_harness(&sc) } else { None } {
                 harness_tried = true;
@@ -2007,6 +2009,9 @@ impl Engine {
                             if let Some(model) = f.stalled.clone() {
                                 let left = self.seat_deadlines.lock().unwrap().get(&handoff.handoff_id).map(|d| d.saturating_duration_since(std::time::Instant::now()));
                                 let next = self.route_harness_after(&sc, &hep.id, &model);
+                                if next.is_none() && sc.ask.is_some() {
+                                    ask_failover_from = Some(hep.id.clone());
+                                }
                                 if let (Some(next), true) = (next, left.is_none_or(|l| l >= crate::harness_run::RETRY_MIN_REMAINING)) {
                                     self.pool.record_stall(&hep.id, &model, STALL_COOLDOWN_SECS);
                                     m.append(sc.ev("harness.fallback", json!({"from": hep.id, "to": next.id, "cause": "no_first_event", "attempt": 3, "cooldown_secs": STALL_COOLDOWN_SECS, "reason": self.secrets.redact(&f.reason).chars().take(200).collect::<String>()}))).await?;
@@ -2024,10 +2029,13 @@ impl Engine {
                     }
                     Err(f) => harness_result = Some(Err(Escalate(f.reason))),
                 }
-            } else if sc.ask.is_some() && setup_error.is_none() && handoff.distill.is_none() {
-                // An `ask_family` seat whose route picks another family's CLI (P1-2 of the #1351 review): no CLI starts. The family's own
-                // API endpoint may still serve it; with none, the outcome says why. (Out of line: this future is deep in the stack.)
-                if let Some(why) = Box::pin(self.ask_route_refused(&sc)).await? {
+            }
+            // An `ask_family` seat's refusals: a route that picked another family's CLI (P1-2 of the #1351 review: no CLI starts, the
+            // family's own API endpoint may still serve it, with none the outcome says why) and a skipped next endpoint (P2-3). One
+            // out-of-line await for both: this future is deep in the stack.
+            let route_check = !harness_tried && sc.ask.is_some() && setup_error.is_none() && handoff.distill.is_none();
+            if route_check || ask_failover_from.is_some() {
+                if let Some(why) = Box::pin(self.ask_refusals(&sc, ask_failover_from.take(), route_check)).await? {
                     harness_result = Some(Err(Escalate(why)));
                 }
             }
@@ -2979,7 +2987,7 @@ impl Engine {
     }
 
     /// The harness endpoint the resolver would use for this span now, if its pick is one (and needs no confirmation).
-    /// An `ask_family` seat is never routed to an endpoint outside its family's ratified `[access.order]` (`specs/135` §21 item 4; P1-2
+    /// An `ask_family` seat is never routed to an endpoint outside its family's ratified endpoint list (`Config::endpoints_for`; `specs/135` §21 item 4; P1-2
     /// of the #1351 review): [`Self::ask_foreign_harness`] says why when that is all the route had.
     pub(crate) fn route_harness(&self, sc: &SpanCtx) -> Option<Endpoint> {
         self.route_harness_any(sc).filter(|e| sc.ask.as_ref().is_none_or(|a| a.endpoint_ok(&e.id)))
@@ -2994,15 +3002,22 @@ impl Engine {
         route.key().and_then(|k| cfg.endpoint(&k.endpoint_id)).filter(|e| e.path == delphi_adapter::config::AccessPath::Harness).cloned()
     }
 
-    /// For an `ask_family` seat whose route picks a harness endpoint outside its family's ratified `[access.order]`: why no CLI starts.
+    /// For an `ask_family` seat whose route picks a harness endpoint outside its family's ratified endpoint list: why no CLI starts.
     pub(crate) fn ask_foreign_harness(&self, sc: &SpanCtx) -> Option<String> {
         let a = sc.ask.as_ref()?;
         self.route_harness_any(sc).filter(|e| !a.endpoint_ok(&e.id)).map(|e| ask_foreign_reason(a, &e))
     }
 
-    /// An `ask_family` seat whose harness route is another family's endpoint: the `ask.refused` event, and the reason the span ends with
-    /// when no API endpoint of the family can serve it (`None` when the route is fine or the family's API route takes over).
-    async fn ask_route_refused(&self, sc: &SpanCtx) -> Result<Option<String>, EngineError> {
+    /// An `ask_family` seat whose harness route (`route_check`) is another family's endpoint: the `ask.refused` event, and the reason the
+    /// span ends with when no API endpoint of the family can serve it (`None` when the route is fine or the family's API route takes over).
+    /// `failover_from`: the stalled endpoint whose next endpoint was skipped (one `ask.refused` event of stage `failover`).
+    async fn ask_refusals(&self, sc: &SpanCtx, failover_from: Option<String>, route_check: bool) -> Result<Option<String>, EngineError> {
+        if let Some(from) = failover_from {
+            sc.m.append(sc.ev("ask.refused", ask_refused("failover", &from, "no other endpoint of the family's ratified endpoint list can take the stalled seat; another family's CLI is never started"))).await?;
+        }
+        if !route_check {
+            return Ok(None);
+        }
         let Some(why) = self.ask_foreign_harness(sc) else { return Ok(None) };
         sc.m.append(sc.ev("ask.refused", ask_refused("route", "", &why))).await?;
         Ok((!(self.has_api_route(sc) && self.api_route_in_ask_family(sc))).then_some(why))
@@ -4255,10 +4270,10 @@ pub(crate) fn ask_refused(stage: &str, endpoint: &str, reason: &str) -> Value {
     v
 }
 
-/// Why an `ask_family` seat is not served by `ep`: it is not one of the family's endpoints in the ratified `[access.order]` (`specs/135`
+/// Why an `ask_family` seat is not served by `ep`: it is not in the family's ratified endpoint list (`Config::endpoints_for`; `specs/135`
 /// §21 item 4: failover stays within the family).
 pub(crate) fn ask_foreign_reason(a: &crate::ask_seat::AskSeat, ep: &Endpoint) -> String {
-    format!("an ask_family seat of family `{}` is not served by endpoint `{}` (family `{}`): it is not one of the family's endpoints in the ratified [access.order], and failover stays within the family", a.family, ep.id, ep.family)
+    format!("an ask_family seat of family `{}` is not served by endpoint `{}` (family `{}`): it is not in the family's ratified endpoint list ([access] order, then the family's other allowed endpoints), and failover stays within the family", a.family, ep.id, ep.family)
 }
 
 #[cfg(test)]

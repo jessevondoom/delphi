@@ -805,7 +805,7 @@ impl Engine {
     /// Run the whole span in the subscription CLI.
     pub(crate) async fn run_harness(self: &Arc<Self>, sc: &mut SpanCtx, ipr: &Ipr, ep: &Endpoint) -> Result<Result<String, HarnessErr>, EngineError> {
         // `specs/135` §21 item 4 (P1-2 of the #1351 review): an `ask_family` seat starts no CLI outside its family's ratified
-        // `[access.order]`, whichever path chose the endpoint.
+        // endpoint list (`Config::endpoints_for`), whichever path chose the endpoint.
         if let Some(reason) = sc.ask.as_ref().filter(|a| !a.endpoint_ok(&ep.id)).map(|a| crate::engine::ask_foreign_reason(a, ep)) {
             Box::pin(sc.m.append(sc.ev("ask.refused", crate::engine::ask_refused("launch", &ep.id, &reason)))).await?;
             return Ok(Err(HarnessErr { reason, retryable: false, ..HarnessErr::retry("") }));
@@ -1009,7 +1009,7 @@ impl Engine {
         }
         // An `ask_family` seat (`specs/135` §21, A8-S1b): its CLI's own read tools on the staged copy, on this launch only when it is the
         // seat's first (every retry and failover runs tool-less, decision 3b), on a carrier with reads built (the Claude CLI), on an
-        // endpoint of the family in the ratified `[access.order]`, and with a passed probe holding the read-mediation evidence for the
+        // endpoint in the family's ratified endpoint list (`Config::endpoints_for`), and with a passed probe holding the read-mediation evidence for the
         // current launch flags (no grace). Anything else runs `none (carrier)`. The gate, the path checks and the watchdog are the forge
         // reader's (§14.7).
         let mut ask_pending: Option<Option<String>> = None;
@@ -1021,7 +1021,7 @@ impl Engine {
                 let access = if !crate::ask_inputs::carrier_reads_ready(harness) {
                     Access::BridgeOnly(format!("{harness} has no reads built for ask_family seats (spec 135 section 21)"))
                 } else if !ask.endpoint_ok(&ep.id) {
-                    Access::BridgeOnly(format!("endpoint `{}` is not one of the family's endpoints in the ratified [access.order]", ep.id))
+                    Access::BridgeOnly(format!("endpoint `{}` is not in the family's ratified endpoint list ([access] order, then the family's other allowed endpoints)", ep.id))
                 } else if read.is_empty() {
                     Access::BridgeOnly(format!("[forge.tools.{harness}] read is empty"))
                 } else if !ft::copy_is_closed(&root) {
@@ -4794,6 +4794,46 @@ echo '{"event":"result","result":{"status":"SUCCESS","response":"","usage":{"inp
         tokio::join!(seat(f), drive).0
     }
 
+    /// P2-3 of the #1351 review: an `ask_family` seat whose stalled endpoint's next one (089 §17) is outside the seat's list is not moved
+    /// there; one `ask.refused` event of stage `failover` says so.
+    #[tokio::test]
+    async fn an_ask_seat_is_not_moved_to_an_endpoint_outside_its_list_and_says_so() {
+        let scripts = tempfile::tempdir().unwrap();
+        let count = scripts.path().join("count");
+        let f = stall_fx(silent_agy(scripts.path(), &count, 2), true, Duration::from_secs(300));
+        let ask = crate::ask_seat::AskSeat::new("gemini", crate::ask_inputs::Tools::None, vec!["agy-sub".into()], None, crate::ask_seat::Ledger::new(10_000_000), json!({}));
+        let run = async {
+            let tid = f.m.next_task_id();
+            let mut created = delphi_core::event::EventEnvelope::new(&f.m.id, "task.created", json!({"prompt": "q", "target": "ask_family", "flow": "council"}));
+            created.task_id = Some(tid.clone());
+            f.m.append(created).await.unwrap();
+            f.engine.panel_foreign_run_ask(&f.m, &tid, "q".into(), "q", "architect", "gemini", vec![], ask.clone()).await
+        };
+        let drive = async {
+            let until = std::time::Instant::now() + crate::testkit::LIVENESS;
+            for k in 1..=2 {
+                let mark = scripts.path().join(format!("silent-{k}"));
+                while !mark.exists() {
+                    assert!(std::time::Instant::now() < until, "the stand-in's run {k} never went quiet");
+                    tokio::time::sleep(Duration::from_millis(10)).await;
+                }
+                tokio::time::pause();
+                while receipts(&f).len() < k {
+                    assert!(std::time::Instant::now() < until, "run {k} was never given up on");
+                    tokio::time::sleep(Duration::from_millis(250)).await;
+                }
+                tokio::time::resume();
+            }
+        };
+        let (st, _) = tokio::join!(run, drive);
+        assert!(matches!(&st, crate::council::Stance::Abstained(_)), "{st:?}");
+        assert_eq!(starts(&count), 2, "the first run and its retry on agy-sub; agy-b is never started");
+        assert!(events_of(&f, "harness.fallback").iter().all(|e| e.payload["to"] != "agy-b"));
+        let refused: Vec<_> = events_of(&f, "ask.refused").into_iter().filter(|e| e.payload["stage"] == "failover").collect();
+        assert_eq!(refused.len(), 1, "{refused:?}");
+        assert_eq!(refused[0].payload["endpoint"].as_str(), Some("agy-sub"));
+    }
+
     /// A Gemini family of `agy` endpoints in `[access] order` (`second`: a second one after `agy-sub`), with the [`STALL_CLOCK`].
     fn stall_fx(prog: String, second: bool, idle: Duration) -> Fx {
         let f = setup_with_exec(vec![], 5.0, |s| { s.agy_program = prog; s.harness_first_event = STALL_CLOCK; s.harness_idle = idle; }, |c| c.sandbox = crate::exec::SandboxMode::Off);
@@ -6539,7 +6579,7 @@ while read line; do case "$line" in *mcp_status*) echo x >> {count}; if [ -f {ok
         ask_seat_in(f, copy, cap, requested, &["claude-sub"]).await
     }
 
-    /// [`ask_seat_on`] with the family's ratified `[access.order]` given.
+    /// [`ask_seat_on`] with the family's ratified endpoint list given.
     async fn ask_seat_in(f: &Fx, copy: Option<&std::path::Path>, cap: u64, requested: crate::ask_inputs::Tools, order: &[&str]) -> (crate::council::Stance, std::sync::Arc<crate::ask_seat::AskSeat>) {
         let seat = crate::ask_seat::AskSeat::new("claude", requested, order.iter().map(|e| e.to_string()).collect(), copy.map(std::path::Path::to_path_buf), crate::ask_seat::Ledger::new(cap), json!({"project": "proj", "base": "b1", "head": "h1", "diff_hash": "sha256:00"}));
         let tid = f.m.next_task_id();
@@ -6750,7 +6790,7 @@ while read line; do case "$line" in *mcp_status*) echo x >> {count}; if [ -f {ok
     }
 
     /// P1-2 of the #1351 review (`specs/135` §21 item 4): a seat whose family has no harness endpoint the route may take (the one it
-    /// picks is not in the family's ratified `[access.order]`) starts no CLI at all, and its outcome says why.
+    /// picks is not in the family's ratified endpoint list) starts no CLI at all, and its outcome says why.
     #[tokio::test]
     async fn ask_family_seat_never_starts_a_cli_outside_its_family_order() {
         let (d, copy) = review_copy();
@@ -6761,9 +6801,31 @@ while read line; do case "$line" in *mcp_status*) echo x >> {count}; if [ -f {ok
         let (st, seat) = ask_seat_in(&f, Some(&copy), 10_000_000, crate::ask_inputs::Tools::Readonly, &["claude-elsewhere"]).await;
         assert!(!count.exists(), "no CLI was started");
         assert!(seat.launches.lock().unwrap().is_empty(), "no launch");
-        assert!(matches!(&st, crate::council::Stance::Abstained(w) if w.contains("access.order") && w.contains("claude-sub")), "{st:?}");
+        assert!(matches!(&st, crate::council::Stance::Abstained(w) if w.contains("ratified endpoint list") && w.contains("claude-sub")), "{st:?}");
         let refused = events_of(&f, "ask.refused");
         assert!(refused.iter().any(|e| e.payload["stage"] == "route" && e.payload["reason"].as_str().is_some_and(|r| r.contains("claude-sub"))), "{refused:?}");
+    }
+
+    /// P2-4 of the #1351 review: `run_harness` itself refuses an endpoint outside the seat's list, whichever path chose it: an
+    /// `ask.refused` event of stage `launch`, a non-retryable error, and no CLI started.
+    #[tokio::test]
+    async fn run_harness_refuses_an_endpoint_outside_the_ask_seats_list() {
+        let (d, _copy) = review_copy();
+        let count = d.path().join("count");
+        let body = format!("n=$(cat '{c}' 2>/dev/null || echo 0)\necho $((n+1)) > '{c}'\n{INIT}\n{FINISH}", c = count.display());
+        let (f, _s) = fixture(&body, |_| {});
+        let tid = f.m.next_task_id();
+        let handoff = crate::handoff::HandoffEnvelope::root(&f.m.id, &tid, "red-team", "q", vec![]);
+        let manifest = f.engine.ws.load_manifest("red-team").unwrap();
+        let mut sc = f.engine.span_ctx(&f.m, &tid, "s_refuse", 0, delphi_core::provenance::Span::with_ceiling("s_refuse", Tier::L3), &handoff, manifest, None, &[], "fast".into(), "claude".into(), 0);
+        sc.ask = Some(crate::ask_seat::AskSeat::new("claude", crate::ask_inputs::Tools::Readonly, vec!["claude-elsewhere".into()], None, crate::ask_seat::Ledger::new(1_000_000), json!({})));
+        let ep = f.engine.cfg.get().endpoint("claude-sub").expect("the fixture's harness endpoint").clone();
+        let ipr = Ipr { governance: "G".into(), role: "R".into(), skills: None, persona: None, guidance: None, heuristics: "H".into(), bundle_skills: None, lessons: "L".into(), context_slices: vec![], contract: "c".into(), reminder: None, nonce: "n".into() };
+        let err = f.engine.run_harness(&mut sc, &ipr, &ep).await.unwrap().expect_err("refused");
+        assert!(!err.retryable && err.reason.contains("claude-sub") && err.reason.contains("ratified endpoint list"), "{}", err.reason);
+        assert!(!count.exists(), "no CLI was started");
+        let refused = events_of(&f, "ask.refused");
+        assert!(refused.iter().any(|e| e.payload["stage"] == "launch" && e.payload["endpoint"] == "claude-sub"), "{refused:?}");
     }
 
     /// specs/135 AC-A8-11 (receipts): one receipt per attempt, and the batch receipt lists them by id, in order.

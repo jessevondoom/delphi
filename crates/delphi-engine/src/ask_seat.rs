@@ -284,7 +284,8 @@ pub struct AskSeat {
     pub family: String,
     /// What the host asked for, or the ratified `[forge] ask_family_tools`.
     pub requested: crate::ask_inputs::Tools,
-    /// The endpoints of the family in the ratified `[access.order]`: a read-only launch anywhere else runs `none (carrier)`.
+    /// The family's ratified endpoint list (`Config::endpoints_for`: `[access] order`, then the family's other allowed endpoints): a
+    /// read-only launch anywhere else runs `none (carrier)`, and the seat is served by no endpoint outside it.
     pub order: Vec<String>,
     /// The staged copy, taken by the first launch only (decision 3b).
     read: Mutex<Option<PathBuf>>,

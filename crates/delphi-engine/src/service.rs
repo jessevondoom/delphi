@@ -2455,7 +2455,7 @@ impl EngineService {
     }
 
     /// Whether an `ask_family` seat of `family` would read on its first launch (`specs/135` §21, decision 3b): its predicted first
-    /// endpoint is a carrier with reads built (the Claude CLI), in the family's ratified `[access.order]`, and that CLI's installed
+    /// endpoint is a carrier with reads built (the Claude CLI), in the family's ratified endpoint list, and that CLI's installed
     /// version has a passed probe with complete read-mediation evidence. A prediction; `run_harness` decides with the launch's own key.
     async fn ask_first_reads(&self, family: &str, order: &[String]) -> bool {
         use crate::forge_tools as ft;

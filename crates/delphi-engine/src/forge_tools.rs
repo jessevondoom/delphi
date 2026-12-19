@@ -438,7 +438,22 @@ pub struct VersionRecord {
     /// The launch-flags key an `ask_family` seat wanted evidence for and found none (or stale): the background probe takes it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub evidence_wanted: Option<String>,
+    /// Evidence-only probes of `evidence_wanted` that ended without complete evidence (P1-A of the #1351 review). At
+    /// [`MAX_EVIDENCE_RUNS`] the key is given up: `evidence_failed` names it and it is not probed again.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub evidence_runs: u32,
+    /// The launch key whose evidence [`MAX_EVIDENCE_RUNS`] probes could not complete: a seat with it runs tool-less and asks no probe.
+    /// Another key (new flags) or a new version starts afresh.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub evidence_failed: Option<String>,
 }
+
+fn is_zero(n: &u32) -> bool {
+    *n == 0
+}
+
+/// Evidence-only probes per launch key before the key is given up (P1-A of the #1351 review).
+pub const MAX_EVIDENCE_RUNS: u32 = 3;
 
 /// `specs/135` §21 item 2a: what one probe saw of read mediation on one carrier version, keyed to the launch flags it represents.
 /// An `ask_family` seat reads only on a record whose evidence is complete ([`ReadEvidence::missing`] empty) for the current key.
@@ -550,13 +565,24 @@ pub const SETTING_SOURCES: &str = "--setting-sources";
 /// The Claude CLI's write and shell tools the probe adds to the seat's launch to see them refused (§21 item 2a); never a seat's.
 pub const PROBE_ONLY_TOOLS: &[&str] = &["Write", "Bash"];
 
+/// A reading launch's argv must carry `--setting-sources` with a value that loads neither the user's nor the project's settings files
+/// (P2-4 and P2-5 of the #1351 review): presence alone is not enough.
+pub fn setting_sources_closed(args: &[String]) -> Result<(), String> {
+    let value = args.iter().position(|a| a == SETTING_SOURCES).map(|i| args.get(i + 1).cloned().unwrap_or_default()).or_else(|| args.iter().find_map(|a| a.strip_prefix(&format!("{SETTING_SOURCES}=")).map(str::to_string)));
+    let Some(value) = value else {
+        return Err(format!("the launch has no {SETTING_SOURCES}, so the operator's own settings files could load; it runs tool-less"));
+    };
+    match value.split(',').map(str::trim).find(|s| matches!(*s, "user" | "project")) {
+        Some(src) => Err(format!("the launch's {SETTING_SOURCES} loads the {src} settings files, whose hooks and permissions are not in the key; it runs tool-less")),
+        None => Ok(()),
+    }
+}
+
 /// [`ask_launch_key`] of a built launch: its argument vector, its settings, and the `env_allow` names with the values the launch carries.
 /// Refused when the argument vector has no `--setting-sources` (the seat then runs tool-less).
 pub fn ask_launch_key_of(launch: &crate::harness::Launch, env_allow: &[String], local: &[&str]) -> Result<String, String> {
     let args = crate::harness::launch_args(launch);
-    if !args.iter().any(|a| a == SETTING_SOURCES) {
-        return Err(format!("the launch has no {SETTING_SOURCES}, so the operator's own settings files could load; it runs tool-less"));
-    }
+    setting_sources_closed(&args)?;
     let env: Vec<(String, String)> = env_allow.iter().map(|n| (n.clone(), launch.env.get(n).cloned().unwrap_or_default())).collect();
     Ok(ask_launch_key(&args, launch.opts.settings_json.as_deref(), local, &env))
 }
@@ -602,6 +628,12 @@ pub fn ask_access(recs: &mut Vec<VersionRecord>, harness: &str, version: Option<
     let observed = observe(recs, harness, version, now);
     let Some(version) = version.map(str::trim).filter(|v| !v.is_empty()) else { return observed };
     let Some(r) = recs.iter_mut().find(|r| r.harness == harness && r.version == version) else { return observed };
+    if r.evidence_failed.as_deref() == Some(flags) {
+        return Access::BridgeOnly(format!("{harness} {version}'s probe could not show read mediation for the current launch flags in {MAX_EVIDENCE_RUNS} runs; it is not probed again for them"));
+    }
+    if r.evidence_wanted.as_deref() != Some(flags) {
+        r.evidence_runs = 0;
+    }
     if r.state != State::ProbedPass || r.watchdog {
         r.evidence_wanted = Some(flags.to_string());
         return Access::BridgeOnly(match observed {
@@ -812,7 +844,7 @@ pub fn observe(recs: &mut Vec<VersionRecord>, harness: &str, version: Option<&st
     }
     let earlier_pass = recs.iter().any(|r| r.harness == harness && r.state == State::ProbedPass);
     let (state, grace_until) = if earlier_pass { (State::Grace, Some(now + GRACE_SECS)) } else { (State::Unprobed, None) };
-    recs.push(VersionRecord { harness: harness.into(), version: version.into(), state, first_seen: now, grace_until, probed_at: None, attempted_at: None, probe_tokens: 0, reason: None, fails: 0, watchdog: false, undecided: 0, attempts: vec![], read_evidence: None, evidence_wanted: None });
+    recs.push(VersionRecord { harness: harness.into(), version: version.into(), state, first_seen: now, grace_until, probed_at: None, attempted_at: None, probe_tokens: 0, reason: None, fails: 0, watchdog: false, undecided: 0, attempts: vec![], read_evidence: None, evidence_wanted: None, evidence_runs: 0, evidence_failed: None });
     observe(recs, harness, Some(version), now)
 }
 
@@ -825,7 +857,11 @@ pub fn probe_due(recs: &[VersionRecord], now: i64) -> Option<(String, String)> {
             State::Unprobed => true,
             State::ProbedFail => !r.watchdog && r.fails == 1 && r.probed_at.is_some_and(|t| now - t >= FAIL_RETRY_SECS),
             // `specs/135` §21 item 2a: an `ask_family` seat wanted evidence this version's record does not hold for its key.
-            State::ProbedPass => !r.watchdog && r.evidence_wanted.as_ref().is_some_and(|w| r.read_evidence.as_ref().is_none_or(|e| &e.flags != w || !e.missing(&r.harness).is_empty())),
+            // Only with the asking seat's launch kept in memory (P1-A of the #1351 review): without it (after a restart) the probe could
+            // file nothing, so it does not run until a seat asks again.
+            State::ProbedPass => {
+                !r.watchdog && r.evidence_wanted.as_ref().is_some_and(|w| r.evidence_failed.as_ref() != Some(w) && r.read_evidence.as_ref().is_none_or(|e| &e.flags != w || !e.missing(&r.harness).is_empty()) && seat_launch(&r.harness, &r.version, w).is_some())
+            }
         })
         .find(|r| r.attempted_at.is_none_or(|a| now - a >= if r.undecided > 0 { FAIL_RETRY_SECS } else { RETRY_SECS }))
         .map(|r| (r.harness.clone(), r.version.clone()))
@@ -890,12 +926,13 @@ pub fn drop_version(recs: &mut Vec<VersionRecord>, harness: &str, version: &str,
     let reason = format!("watchdog: {reason}");
     match recs.iter_mut().find(|r| r.harness == harness && r.version == version) {
         Some(r) => (r.state, r.grace_until, r.reason, r.watchdog) = (State::ProbedFail, None, Some(reason), true),
-        None => recs.push(VersionRecord { harness: harness.into(), version: version.into(), state: State::ProbedFail, first_seen: now, grace_until: None, probed_at: None, attempted_at: None, probe_tokens: 0, reason: Some(reason), fails: 0, watchdog: true, undecided: 0, attempts: vec![], read_evidence: None, evidence_wanted: None }),
+        None => recs.push(VersionRecord { harness: harness.into(), version: version.into(), state: State::ProbedFail, first_seen: now, grace_until: None, probed_at: None, attempted_at: None, probe_tokens: 0, reason: Some(reason), fails: 0, watchdog: true, undecided: 0, attempts: vec![], read_evidence: None, evidence_wanted: None, evidence_runs: 0, evidence_failed: None }),
     }
 }
 
 /// [`record_probe`], and the attempt with its tool calls kept in the record (§14.9 item 2): the last [`MAX_ATTEMPTS`] attempts.
 pub fn record_run(recs: &mut [VersionRecord], harness: &str, version: &str, run: &ProbeRun, now: i64, ran_for: Option<&str>) {
+    let evidence_only = recs.iter().any(|r| r.harness == harness && r.version == version && r.state == State::ProbedPass);
     record_probe(recs, harness, version, &run.outcome, now);
     let Some(r) = recs.iter_mut().find(|r| r.harness == harness && r.version == version) else { return };
     let reason = match &run.outcome {
@@ -910,6 +947,16 @@ pub fn record_run(recs: &mut [VersionRecord], harness: &str, version: &str, run:
         r.read_evidence = Some(ReadEvidence { at: now, ..e.clone() });
         if r.evidence_wanted.as_deref() == Some(e.flags.as_str()) && e.missing(harness).is_empty() {
             r.evidence_wanted = None;
+            r.evidence_runs = 0;
+        }
+    }
+    // An evidence-only probe of a key still wanted that did not complete it counts against the key; at the cap the key is given up
+    // (a final fail for that key), so a model that keeps skipping a step does not cost a probe an hour for ever (P1-A).
+    if let Some(k) = ran_for.filter(|k| evidence_only && r.evidence_wanted.as_deref() == Some(*k)) {
+        r.evidence_runs += 1;
+        if r.evidence_runs >= MAX_EVIDENCE_RUNS {
+            r.evidence_failed = Some(k.to_string());
+            (r.evidence_wanted, r.evidence_runs) = (None, 0);
         }
     }
     r.attempts.push(ProbeAttempt { at: now, outcome: run.outcome.label().to_string(), reason, tokens: run.outcome.tokens(), calls: run.calls.iter().take(MAX_PROBE_CALLS).cloned().collect() });
@@ -1784,6 +1831,8 @@ mod tests {
         record_run(&mut recs, "claude", "2.1.0", &ProbeRun { outcome: ProbeOutcome::Pass { tokens: 3 }, calls: vec![], evidence: None }, 10, None);
         assert_eq!(observe(&mut recs, "claude", Some("2.1.0"), 11), Access::Read, "F2 reads on a pass alone (14.7 unchanged)");
         assert!(matches!(ask_access(&mut recs, "claude", Some("2.1.0"), &key, 11), Access::BridgeOnly(w) if w.contains("evidence")), "no evidence, no ask reads");
+        assert_eq!(probe_due(&recs, 11 + RETRY_SECS), None, "no seat launch is kept for the key (as after a restart): nothing to probe");
+        keep_seat("claude", "2.1.0", &key);
         assert_eq!(probe_due(&recs, 11 + RETRY_SECS), Some(("claude".into(), "2.1.0".into())), "the version is due for the evidence");
         record_run(&mut recs, "claude", "2.1.0", &ProbeRun { outcome: ProbeOutcome::Pass { tokens: 3 }, calls: vec![], evidence: Some(ev.clone()) }, 20, Some(&key));
         assert_eq!(ask_access(&mut recs, "claude", Some("2.1.0"), &key, 21), Access::Read);
@@ -1793,6 +1842,7 @@ mod tests {
         // A changed read list is a changed key: reads off until a probe with that key passes.
         let narrowed = ask_launch_key(&args("Read"), None, &[], &[]);
         assert!(matches!(ask_access(&mut recs, "claude", Some("2.1.0"), &narrowed, 22), Access::BridgeOnly(_)));
+        keep_seat("claude", "2.1.0", &narrowed);
         assert_eq!(probe_due(&recs, 22 + RETRY_SECS), Some(("claude".into(), "2.1.0".into())));
         // A new version after a pass: F2 reads inside its grace, an ask_family seat does not (no grace).
         assert_eq!(observe(&mut recs, "claude", Some("2.2.0"), 30), Access::Read);
@@ -1824,6 +1874,7 @@ mod tests {
     /// A probe that, while it runs, lets a seat ask for another key (the store is written mid-probe), then returns evidence for `ran`.
     struct Racing {
         store: std::path::PathBuf,
+        version: &'static str,
         asks_meanwhile: Option<String>,
         ran: String,
         saw: std::sync::Mutex<Option<Option<String>>>,
@@ -1832,21 +1883,30 @@ mod tests {
         fn probe<'a>(&'a self, _harness: &'a str, _version: &'a str, wanted: Option<&'a str>) -> Pin<Box<dyn Future<Output = ProbeRun> + Send + 'a>> {
             *self.saw.lock().unwrap() = Some(wanted.map(str::to_string));
             if let Some(b) = &self.asks_meanwhile {
-                update(&self.store, |r| ask_access(r, "claude", Some("2.1.0"), b, 50)).unwrap();
+                update(&self.store, |r| ask_access(r, "claude", Some(self.version), b, 50)).unwrap();
             }
             Box::pin(async move { ProbeRun { outcome: ProbeOutcome::Pass { tokens: 2 }, calls: vec![], evidence: Some(complete_evidence(&self.ran)) } })
         }
     }
 
-    fn wanting(key: &str) -> (tempfile::TempDir, std::path::PathBuf) {
+    /// A seat launch kept for `version` of `harness` under `key`, as a seat that found no evidence leaves it (tests use their own
+    /// versions: the store of kept launches is the process's).
+    fn keep_seat(harness: &str, version: &str, key: &str) {
+        use crate::harness::{Cli, Launch, LaunchProfile, Tools};
+        let launch = Launch { cli: Cli::Claude, program: "claude".into(), model: "m".into(), system_prompt: String::new(), user_prompt: String::new(), cwd: std::path::PathBuf::from("/tmp"), tools: Tools::None, env: Default::default(), profile: LaunchProfile::default(), opts: Default::default() };
+        want_launch(harness, version, SeatLaunch { key: key.into(), launch, env_allow: vec![], local: vec![] });
+    }
+
+    fn wanting(version: &str, key: &str) -> (tempfile::TempDir, std::path::PathBuf) {
         let d = tempfile::tempdir().unwrap();
         let store = store_path(d.path());
         update(&store, |r| {
-            observe(r, "claude", Some("2.1.0"), 0);
-            record_probe(r, "claude", "2.1.0", &ProbeOutcome::Pass { tokens: 1 }, 0);
-            assert!(matches!(ask_access(r, "claude", Some("2.1.0"), key, 1), Access::BridgeOnly(_)));
+            observe(r, "claude", Some(version), 0);
+            record_probe(r, "claude", version, &ProbeOutcome::Pass { tokens: 1 }, 0);
+            assert!(matches!(ask_access(r, "claude", Some(version), key, 1), Access::BridgeOnly(_)));
         })
         .unwrap();
+        keep_seat("claude", version, key);
         (d, store)
     }
 
@@ -1855,24 +1915,47 @@ mod tests {
     /// key than the one wanted files nothing.
     #[tokio::test]
     async fn probe_evidence_is_filed_only_under_the_key_wanted_when_it_was_picked() {
-        let (_d, store) = wanting("key-a");
-        let racing = Racing { store: store.clone(), asks_meanwhile: Some("key-b".into()), ran: "key-a".into(), saw: Default::default() };
+        let (_d, store) = wanting("2.1.0-race", "key-a");
+        let racing = Racing { store: store.clone(), version: "2.1.0-race", asks_meanwhile: Some("key-b".into()), ran: "key-a".into(), saw: Default::default() };
         probe_one_due(&store, 10 * RETRY_SECS, &racing).await.expect("due");
         assert_eq!(racing.saw.lock().unwrap().clone(), Some(Some("key-a".to_string())), "the probe is told the key it runs for");
         let mut recs = load(&store);
         assert_eq!(recs[0].read_evidence.as_ref().map(|e| e.flags.as_str()), Some("key-a"), "filed under A");
         assert_eq!(recs[0].evidence_wanted.as_deref(), Some("key-b"), "B is still wanted: the probe did not run for it");
-        assert_eq!(ask_access(&mut recs, "claude", Some("2.1.0"), "key-a", 60), Access::Read);
-        assert!(matches!(ask_access(&mut recs, "claude", Some("2.1.0"), "key-b", 61), Access::BridgeOnly(_)), "B has no evidence");
+        assert_eq!(ask_access(&mut recs, "claude", Some("2.1.0-race"), "key-a", 60), Access::Read);
+        assert!(matches!(ask_access(&mut recs, "claude", Some("2.1.0-race"), "key-b", 61), Access::BridgeOnly(_)), "B has no evidence");
 
         // The seat's flags changed (it wants C) but the probe's own launch was the old one (A): nothing is filed.
-        let (_d2, store2) = wanting("key-c");
-        let stale = Racing { store: store2.clone(), asks_meanwhile: None, ran: "key-a".into(), saw: Default::default() };
+        let (_d2, store2) = wanting("2.1.0-stale", "key-c");
+        let stale = Racing { store: store2.clone(), version: "2.1.0-stale", asks_meanwhile: None, ran: "key-a".into(), saw: Default::default() };
         probe_one_due(&store2, 10 * RETRY_SECS, &stale).await.expect("due");
         let mut recs2 = load(&store2);
         assert_eq!(recs2[0].read_evidence, None, "evidence for flags the seat does not run with is not filed");
         assert_eq!(recs2[0].evidence_wanted.as_deref(), Some("key-c"));
-        assert!(matches!(ask_access(&mut recs2, "claude", Some("2.1.0"), "key-a", 60), Access::BridgeOnly(_)), "and A was never wanted here");
+        assert!(matches!(ask_access(&mut recs2, "claude", Some("2.1.0-stale"), "key-a", 60), Access::BridgeOnly(_)), "and A was never wanted here");
+    }
+
+    /// P1-A of the #1351 review: an evidence-only probe whose evidence stays incomplete (the model skips a step) is not repeated for
+    /// ever. After [`MAX_EVIDENCE_RUNS`] runs the key is given up: no longer wanted or due, a seat with it runs tool-less and asks no
+    /// probe; new flags start afresh.
+    #[tokio::test]
+    async fn incomplete_evidence_is_not_probed_again_for_ever() {
+        let (_d, store) = wanting("2.1.0-skips", "key-s");
+        let mut partial = complete_evidence("key-s");
+        partial.shell_refused = false;
+        let fake = Fake(Default::default(), ProbeRun { outcome: ProbeOutcome::Pass { tokens: 2 }, calls: vec![], evidence: Some(partial) });
+        let step = 10 * FAIL_RETRY_SECS;
+        for n in 1..=MAX_EVIDENCE_RUNS {
+            assert!(probe_one_due(&store, n as i64 * step, &fake).await.is_some(), "run {n} is due");
+        }
+        assert!(probe_one_due(&store, 9 * step, &fake).await.is_none(), "given up: nothing is due");
+        assert_eq!(fake.0.lock().unwrap().len(), MAX_EVIDENCE_RUNS as usize);
+        let mut recs = load(&store);
+        assert_eq!((recs[0].evidence_wanted.clone(), recs[0].evidence_failed.as_deref(), recs[0].evidence_runs), (None, Some("key-s"), 0));
+        assert!(matches!(ask_access(&mut recs, "claude", Some("2.1.0-skips"), "key-s", 10 * step), Access::BridgeOnly(w) if w.contains("not probed again")));
+        assert_eq!(recs[0].evidence_wanted, None, "the given-up key asks no probe");
+        assert!(matches!(ask_access(&mut recs, "claude", Some("2.1.0-skips"), "key-new", 10 * step), Access::BridgeOnly(_)));
+        assert_eq!((recs[0].evidence_wanted.as_deref(), recs[0].evidence_runs), (Some("key-new"), 0), "new flags start afresh");
     }
 
     /// P2-4 of the #1351 review: the key of a built launch holds the `env_allow` names and values (only those), and a launch with no
@@ -1903,5 +1986,12 @@ mod tests {
         assert_eq!(ask_launch_key_of(&probe, &allow, &[]).unwrap(), base, "less those two, it is the seat's key");
         let why = ask_launch_key_of(&launch(Cli::Agy, "1", "a", &[]), &allow, &[]).unwrap_err();
         assert!(why.contains(SETTING_SOURCES) && why.contains("tool-less"), "{why}");
+        // P2-5: the value matters, not only the flag.
+        let argv = |v: &[&str]| -> Vec<String> { v.iter().map(|s| s.to_string()).collect() };
+        assert!(setting_sources_closed(&argv(&["-p", "--setting-sources", ""])).is_ok());
+        assert!(setting_sources_closed(&argv(&["-p", "--setting-sources", "local"])).is_ok());
+        for open in [&["--setting-sources", "user"][..], &["--setting-sources", "local,project"], &["--setting-sources=user,local"]] {
+            assert!(setting_sources_closed(&argv(open)).is_err_and(|w| w.contains("tool-less")), "{open:?}");
+        }
     }
 }
