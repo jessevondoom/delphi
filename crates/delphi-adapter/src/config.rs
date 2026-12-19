@@ -363,6 +363,59 @@ pub struct QuotaConfig {
     pub max_age_secs: Option<i64>,
 }
 
+/// The keys of `[forge]` that `delphi forge clean` reads (`specs/135` §24.5 and its erratum E1). Read from the operator's
+/// `config.toml` only, never from a project's files. A value outside its range is refused when the configuration loads.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ForgeCleanConfig {
+    /// `disk_clean_percent`: the disk use, in percent of a filesystem, above which the skill cleans before building (50 to 99).
+    pub disk_clean_percent: u32,
+    /// `cache_globs`: the build-cache locations reported; each expanded from `~` only.
+    pub cache_globs: Vec<String>,
+    /// `cache_idle_hours`: a cache modified more recently than this is kept (1 to 720).
+    pub cache_idle_hours: u32,
+}
+
+impl Default for ForgeCleanConfig {
+    fn default() -> Self {
+        ForgeCleanConfig { disk_clean_percent: 85, cache_globs: vec!["~/.cache/delphi-target-*".into(), "~/.cache/delphi-*-target".into()], cache_idle_hours: 24 }
+    }
+}
+
+impl ForgeCleanConfig {
+    /// The three keys of a parsed `config.toml`; absent keys take their defaults, a bad value is an error naming the key.
+    pub fn of_config(root: &toml::Value) -> Result<ForgeCleanConfig, Vec<String>> {
+        let mut c = ForgeCleanConfig::default();
+        let mut errs = Vec::new();
+        let f = root.get("forge");
+        let int = |k: &str| f.and_then(|f| f.get(k));
+        if let Some(v) = int("disk_clean_percent") {
+            match v.as_integer().filter(|n| (50..=99).contains(n)) {
+                Some(n) => c.disk_clean_percent = n as u32,
+                None => errs.push(format!("[forge] disk_clean_percent = {} is not valid: a whole number from 50 to 99 (85 is the default)", v)),
+            }
+        }
+        if let Some(v) = int("cache_idle_hours") {
+            match v.as_integer().filter(|n| (1..=720).contains(n)) {
+                Some(n) => c.cache_idle_hours = n as u32,
+                None => errs.push(format!("[forge] cache_idle_hours = {} is not valid: a whole number from 1 to 720 (24 is the default)", v)),
+            }
+        }
+        if let Some(v) = int("cache_globs") {
+            match v.as_array().map(|a| a.iter().map(|x| x.as_str().filter(|s| !s.is_empty()).map(str::to_string)).collect::<Option<Vec<String>>>()) {
+                Some(Some(g)) => c.cache_globs = g,
+                _ => errs.push("[forge] cache_globs must be a list of non-empty strings (paths, `~` expanded, `*` and `?` in a name)".into()),
+            }
+        }
+        if errs.is_empty() { Ok(c) } else { Err(errs) }
+    }
+
+    /// As [`ForgeCleanConfig::of_config`], from a `config.toml` text.
+    pub fn of_config_text(text: &str) -> Result<ForgeCleanConfig, Vec<String>> {
+        let root: toml::Value = toml::from_str(text).map_err(|e| vec![format!("config.toml is not valid TOML: {}", e)])?;
+        ForgeCleanConfig::of_config(&root)
+    }
+}
+
 /// The shipped family table (`specs/091` SR-2), the one list of family names: a new family is a table entry, never a change to
 /// routing or to this check (`specs/056` §3.6, `specs/132` OD-5). A workspace's own `model-families.toml` is read by the engine.
 const SHIPPED_FAMILY_TABLE: &str = include_str!("../../delphi-engine/src/model_families.toml");
@@ -1968,6 +2021,9 @@ impl Config {
             Ok(m) => cfg.theme.persona = m,
             Err(e) => errs.push(e),
         }
+        if let Err(e) = ForgeCleanConfig::of_config(&root) {
+            errs.extend(e);
+        }
         // `[harness]` also carries scalar settings of its own (`subscription_budget_tokens`); only its sub-tables are profiles.
         if let Some(h) = root.get("harness").and_then(|h| h.as_table()) {
             for (name, v) in h.iter().filter(|(_, v)| v.is_table()) {
@@ -3372,6 +3428,38 @@ mod bridge_jobs_tests {
         ] {
             let e = Config::parse(&format!("{}\n{}", super::tests::SAMPLE, bad)).unwrap_err().join("; ");
             assert!(e.contains(want), "{bad}: {e}");
+        }
+    }
+}
+
+#[cfg(test)]
+mod forge_clean_config_tests {
+    use super::*;
+
+    /// specs/135 AC-A10-11: `[forge] disk_clean_percent` defaults to 85, takes 50 to 99, and 49 or 100 is refused at load; erratum
+    /// E1's `cache_globs` and `cache_idle_hours` (1 to 720) likewise.
+    #[test]
+    fn disk_clean_percent_config() {
+        let with = |extra: &str| Config::parse(&format!("{}\n{}", super::tests::SAMPLE, extra));
+        assert!(with("").is_ok());
+        let d = ForgeCleanConfig::of_config_text("").unwrap();
+        assert_eq!((d.disk_clean_percent, d.cache_idle_hours), (85, 24));
+        assert_eq!(d.cache_globs, vec!["~/.cache/delphi-target-*", "~/.cache/delphi-*-target"]);
+        let c = ForgeCleanConfig::of_config_text("[forge]\ndisk_clean_percent = 50\ncache_idle_hours = 720\ncache_globs = [\"~/x-*\"]\n").unwrap();
+        assert_eq!((c.disk_clean_percent, c.cache_idle_hours, c.cache_globs.clone()), (50, 720, vec!["~/x-*".to_string()]));
+        assert_eq!(ForgeCleanConfig::of_config_text("[forge]\ndisk_clean_percent = 99\n").unwrap().disk_clean_percent, 99);
+        for (bad, want) in [
+            ("[forge]\ndisk_clean_percent = 49\n", "disk_clean_percent = 49 is not valid"),
+            ("[forge]\ndisk_clean_percent = 100\n", "disk_clean_percent = 100 is not valid"),
+            ("[forge]\ndisk_clean_percent = \"85\"\n", "disk_clean_percent"),
+            ("[forge]\ncache_idle_hours = 0\n", "cache_idle_hours = 0 is not valid"),
+            ("[forge]\ncache_idle_hours = 721\n", "cache_idle_hours = 721"),
+            ("[forge]\ncache_globs = \"~/x\"\n", "cache_globs must be a list"),
+            ("[forge]\ncache_globs = [1]\n", "cache_globs must be a list"),
+        ] {
+            let e = with(bad).unwrap_err().join("; ");
+            assert!(e.contains(want), "{bad}: {e}");
+            assert!(ForgeCleanConfig::of_config_text(bad).is_err(), "{bad}");
         }
     }
 }

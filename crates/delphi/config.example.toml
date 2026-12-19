@@ -175,6 +175,11 @@ per_watch_max_wakes_per_day = 10
 # stop_check = true                 # a builder subagent that stops with its claimed slice unfinished is refused once (specs/135 section 16.4); false turns it off. Read at each stop
 # heavy_start_load = 13             # `delphi forge heavy start` is refused at a 5-minute load at or over this (specs/135 section 19.4; 1 to 1024); --force records anyway
 # heavy_pause_load = 20             # over this (1- and 5-minute load) hold new heavy starts; pause your own build or clippy between steps, never a running cargo test (1 to 1024)
+# delphi forge clean (specs/135 section 24 and its erratum E1) reports merged worktrees and stale build caches and prints the commands
+# for your host to run; Delphi deletes nothing. Read from this file only, never from a project's files.
+# disk_clean_percent = 85           # above this disk use on a filesystem, the skill cleans that filesystem before building (50 to 99)
+# cache_globs = ["~/.cache/delphi-target-*", "~/.cache/delphi-*-target"]   # build caches reported (`~` expanded, `*` and `?` in a name); only tagged ones (CACHEDIR.TAG) can be removed
+# cache_idle_hours = 24             # a cache modified more recently than this is kept (1 to 720)
 # The reviewer's own read tools on the copy (specs/135 section 14.7), per CLI. Unset: the defaults below. A list can only pick from the
 # CLI's read tools (anything else is dropped); [] turns them off. Each call is checked by Delphi's gate (on the list, every path inside the
 # copy) before it runs. A CLI version gets them once a background probe passed, or for 5 days after an update while the daemon probes it
