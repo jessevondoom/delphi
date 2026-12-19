@@ -5701,6 +5701,7 @@ impl EngineService {
     /// - The app's `trusted` and `on_button` are the renderer's report; the bridge attests only `past_guard`. A one-use confirmation
     ///   minted in the Tauri side's trusted UI and verified by the daemon is not built.
     /// - `approval.relay_resolve` (below) can allow a non-Red card through `resolve_bound` without the gate.
+    ///
     /// A denial is never gated.
     pub(crate) fn resolve_card(&self, p: &Value, by: &str, client: ClientKind) -> RpcOutcome {
         // Bound to the card, its workspace and the exact action shown (`specs/137` AC-20).
