@@ -782,7 +782,7 @@ Only cut exact duplicate sentences, with no markers. That saves about 0.5 KB; X1
 ### 18.10 Erratum 106-A9-E1 (draft): S1's estimate, AC 4's orchestrator bound, and X10's punctuation
 
 **Status: draft.** Two facts found while building A9 (#1361, branch `build/106-a9-pack-compaction` at `2b3d2333e`). Not yet approved. No bound is raised and no authority changes.
-- **Reviews.** Cross-family red-team reads t_0014 and t_0015: changes, no P0. Answered in this revision. The approval needs this revision's read to come back with no P0.
+- **Reviews.** Cross-family red-team reads t_0014, t_0015 and t_0016: changes, no P0 in any. t_0016's two remaining items (who checks the merge candidate; one canonical record) are folded in without a further read.
 - **Approval record.** E1's approval is its own. The session holding the operator's words records it in this heading and as a separate clause of the frontmatter's `approved_by`. A9's status line and its clause in `approved_by` do not change.
 - **What it replaces.** Exactly three passages of §18, given in items 1 to 3. Nothing else in §18 changes. That includes AC 4's other sentences: A9's re-measure and §9 update in its own pull request, and the re-measure from the combined tree in S9.
 
@@ -796,6 +796,7 @@ Only cut exact duplicate sentences, with no markers. That saves about 0.5 KB; X1
    - **The operative bound.** The operative bound is AC 4's orchestrator bound as it stands on `main` when S9 is rebased: 27,556, or lower where a later change has lowered it.
      - Two kinds of change can lower it: one that drops item 11's "once built", and one that trims the base pack.
      - Each such change records its own before and after measurement and its new bound in its own pull request. S9 does not count it, as a saving or as growth.
+   - **The canonical record.** The orchestrator's operative bound on `main` is the orchestrator constant in `crates/delphi/src/pack_size_tests.rs`, with its comment naming the change that set it and that change's measurement. Every change that moves the bound updates that constant and its comment in its own pull request: the item-11 drop, a trim, or S9. §9's row and S9's tracker file are historical copies; where either differs from the constant, the constant governs.
    - **Paired measurements.** S9's pull request measures the orchestrator's base pack twice, on its final rebased tree:
      - (a) with S9's approved edits;
      - (b) on the same tree with only S9's approved edits reverted.
@@ -804,8 +805,9 @@ Only cut exact duplicate sentences, with no markers. That saves about 0.5 KB; X1
    - **Over the base cap.** If (a) is over 27,648 bytes, S9 does not merge. A separate change that trims the base lands first (§16.1 item 4). The card is never shortened to make room, and no pin or bound is moved to get past the failure.
    - **Within the cap but over the operative bound.** If (b) is within the operative bound and (a) is over it but within 27,648, then (a) becomes AC 4's orchestrator bound. This erratum, once approved, is the authority for that move; no further change to `specs/106` is needed.
      - **Where it is recorded:** S9's tracker file (`missions/2026-10-23-foundational-design/tracker/087/S9.md`) records (a), (b), the delta, the operative bound it replaces and the commit measured. The size test's orchestrator constant is set to (a), with a comment naming this item and that tracker file.
-     - **In §9:** the next change to `specs/106` copies these into §9 as their own row, "AC 4 orchestrator bound, set by S9 under 106-A9-E1". The routine re-measure of §9's table neither creates that row nor changes it.
+     - **In §9:** the next change to `specs/106` copies these into §9 as their own row, "AC 4 orchestrator bound, set by S9 under 106-A9-E1". The routine re-measure of §9's table neither creates that row nor changes it (a historical copy; the constant governs).
    - **Within the operative bound.** If (a) is within the operative bound, the bound does not move. The tracker still records (a), (b) and the delta.
+   - **Checked on the merge candidate.** Before S9 merges, its pull request's reviewer re-runs (a) and (b) on the exact commit that will merge. The reviewer then checks that the size test's orchestrator constant and the tracker's figures match them, and records that commit in the tracker. The check is stale once the base or the head changes, for example when the item-11 drop lands after the review, and must be re-run before the merge. S9's author does not perform this check.
 
 3. **X10's replacement string.** In §18.2 X10, the replacement reads: "; it follows the Scout's rule." becomes " (charter §4.3, `[H-004]`)." Applied word for word, the approved string left this line in `agents/validator/AGENT.md` (line 48):
 
