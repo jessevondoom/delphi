@@ -165,6 +165,10 @@ pub fn settings_from(root: &toml::Value) -> Settings {
     if let Some(n) = research_int("triage_snooze_days") {
         s.triage.snooze_days = n.min(365);
     }
+    // `specs/098` §22.2: "list" or "cards"; anything else keeps the default, the list.
+    if let Some(m) = root.get("research").and_then(|r| r.get("triage")).and_then(|v| v.as_str()).and_then(crate::source_triage::Mode::parse) {
+        s.triage_mode = m;
+    }
     // `specs/114` §3 item 3: when a new question continues a topic Delphi has. A share of the question's content words (above 0, at
     // most 1) and a retrieval score (0 to 1); anything else keeps the default.
     let bar = |key: &str| root.get("research").and_then(|r| r.get(key)).and_then(|v| v.as_float().or_else(|| v.as_integer().map(|n| n as f64)));
@@ -1171,6 +1175,11 @@ mod tests {
         let t = settings_from(&toml::from_str("[research]\ntriage_min_runs = 4\ntriage_min_claims = 9\ntriage_snooze_days = 900\n").unwrap()).triage;
         assert_eq!((t.min_runs, t.min_claims, t.snooze_days), (4, 9, 365));
         assert_eq!(settings_from(&toml::from_str("[research]\ntriage_min_runs = 0\ntriage_min_claims = \"x\"\n").unwrap()).triage, Default::default());
+        // `[research] triage` (specs/098 §22.2): the list by default; "cards" restores the cards; anything else keeps the list.
+        use crate::source_triage::Mode;
+        assert_eq!(settings_from(&toml::from_str("").unwrap()).triage_mode, Mode::List);
+        assert_eq!(settings_from(&toml::from_str("[research]\ntriage = \"cards\"\n").unwrap()).triage_mode, Mode::Cards);
+        assert_eq!(settings_from(&toml::from_str("[research]\ntriage = \"Cards\"\n").unwrap()).triage_mode, Mode::List);
         // `[research] thin_below` (specs/098 §7.5 item 4): default 3, a positive integer, capped at 50; anything else keeps the default.
         assert_eq!(settings_from(&toml::from_str("").unwrap()).thin_below, 3);
         assert_eq!(settings_from(&toml::from_str("[research]\nthin_below = 5\n").unwrap()).thin_below, 5);

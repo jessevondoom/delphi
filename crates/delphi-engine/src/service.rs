@@ -788,6 +788,8 @@ impl EngineService {
             panels: Arc::new(Mutex::new(HashMap::new())),
             connect_plans: crate::app_connect::ConnectPlans::default(),
         });
+        // `specs/098` §22.2 item 2: a daemon that starts in list mode expires the open `source` cards.
+        expire_source_cards_at_start(&svc.engine.ws.dir, svc.engine.settings.triage_mode);
         // An approved `request_research` card (`specs/058` §20): the mission's own scope decides where the pages go.
         if tokio::runtime::Handle::try_current().is_ok() {
             let weak = Arc::downgrade(&svc);
@@ -1119,7 +1121,7 @@ impl EngineService {
         let picked = n::verified_public(&parsed.claims, &verdicts);
         let kept: Vec<crate::source_triage::KeptClaim<'_>> = picked.iter().map(|(urls, quotes)| crate::source_triage::KeptClaim { urls, quotes, contested: false, disproved: false }).collect();
         let untrusted = |h: &str| !trusted_hosts.iter().any(|t| t == h);
-        raise_source_cards(&m, &self.engine.ws.dir, &reference, &crate::source_triage::count(&kept), &self.engine.settings.triage, &untrusted).await;
+        raise_source_cards(&m, &self.engine.ws.dir, &reference, &crate::source_triage::count(&kept), &self.engine.settings.triage, self.engine.settings.triage_mode, &untrusted).await;
         Ok(json!({"noted": true, "ref": reference, "status": "noted", "taint": "external_untrusted", "private": private, "searchable": true,
             "claims": verdicts.iter().map(|v| json!({"private": v.private, "reason": v.reason})).collect::<Vec<_>>(),
             "note": "stored at once, labelled noted and not validated. An entry is public only when Delphi itself fetched your source_url and found your quote in the page. The daemon fetches trusted-list hosts and, when the operator has turned the wider fetch on, a URL that one of this session's research searches returned; anything else stays private to this install."}))
@@ -1572,7 +1574,7 @@ impl EngineService {
                 if let Some(t) = &triage {
                     let list = web.list.clone();
                     let untrusted = move |h: &str| list.lookup(h).is_none() && !list.blocks(h);
-                    raise_source_cards(m, &wsd, &rid, &crate::source_triage::from_json(t), &engine.settings.triage, &untrusted).await;
+                    raise_source_cards(m, &wsd, &rid, &crate::source_triage::from_json(t), &engine.settings.triage, engine.settings.triage_mode, &untrusted).await;
                 }
                 // `specs/098` §20.10 D1b: the pages this run could not reach go on one `fetch_request` card for the operator.
                 if let Some(t) = &fetch_topic {
@@ -4812,6 +4814,11 @@ impl EngineService {
         if rec.raise.kind == "source" && surface != "console" {
             return Err(err(code::INVALID_PARAMS, "a source card is answered on its own card (Trust this source?), not here"));
         }
+        // `specs/098` §22.2 item 2: in list mode a source card's answer is refused from every surface and writes nothing; the mode is
+        // the one the daemon holds when the answer is committed, whenever the card was raised.
+        if rec.raise.kind == "source" && self.engine.settings.triage_mode == crate::source_triage::Mode::List {
+            return Err(err(code::INVALID_PARAMS, crate::source_triage::LIST_MODE));
+        }
         if rec.raise.kind == "source" && choice != "not_now" {
             return Err(err(code::INVALID_PARAMS, crate::source_triage::KEYSTROKE_ONLY));
         }
@@ -6108,7 +6115,7 @@ impl EngineService {
         let sources = crate::fact_sources::SourceList::new(self.engine.cfg.get().validator.sources.clone());
         let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
         let refresh = self.engine.settings.research_refresh;
-        let snooze_days = self.engine.settings.triage.snooze_days;
+        let thresholds = self.engine.settings.triage;
         let due = tokio::task::spawn_blocking(move || {
             // Held pages the operator's list now trusts go in first (the automatic pass, default scope only), so they are not counted as waiting.
             let _ = run_pass(&ws, &home, &crate::research_pending::Held::Pending, &sources);
@@ -6116,7 +6123,7 @@ impl EngineService {
             // Research topics that are due (`specs/112` §5.2) are said in the same message. They are only listed: nothing is run.
             d.due_topics = crate::research_record::due_topics(&ws, &home, &refresh).len();
             // Source triage's measures (`specs/098` §20.3 R9), said in the same weekly message.
-            d.triage = crate::research_digest_triage::collect(&ws, &home, now as i64, snooze_days);
+            d.triage = crate::research_digest_triage::collect(&ws, &home, now as i64, &thresholds);
             crate::research_digest::due(&ws, &d, now).then(|| {
                 crate::research_digest::mark(&ws, now);
                 d
@@ -7513,20 +7520,21 @@ pub(crate) static TRANSCRIPT_ROOT: Mutex<Option<std::path::PathBuf>> = Mutex::ne
 /// The workspace's source triage state is read, changed and written by one writer at a time.
 pub(crate) static SOURCE_TRIAGE: Mutex<()> = Mutex::new(());
 
-/// Source triage at the end of a run (`specs/098` §20.3 R4, R8): count each untrusted host the run kept pages from as seen, and raise
-/// a `source` card for each host due one, in the mission the run belongs to. Counts and fixed words only; the raise goes through the
-/// same admission as any raised decision (its id, an update of the open card for the same host, the cap on open decisions). A failure
-/// here is not the run's.
-pub(crate) async fn raise_source_cards(m: &Arc<MissionState>, ws_dir: &std::path::Path, run_id: &str, counts: &std::collections::BTreeMap<String, crate::source_triage::HostCount>, t: &crate::source_triage::Thresholds, untrusted: &(dyn Fn(&str) -> bool + Sync)) {
+/// Source triage at the end of a run (`specs/098` §20.3 R4, R8): count each untrusted host the run kept pages from as seen, and, in
+/// `[research] triage = "cards"` mode only, raise a `source` card for each host due one, in the mission the run belongs to. In list
+/// mode, the default (§22.2), the host is noted and nothing is raised: `delphi sources pending` and the weekly digest list it. Counts
+/// and fixed words only; the raise goes through the same admission as any raised decision (its id, an update of the open card for the
+/// same host, the cap on open decisions). A failure here is not the run's.
+pub(crate) async fn raise_source_cards(m: &Arc<MissionState>, ws_dir: &std::path::Path, run_id: &str, counts: &std::collections::BTreeMap<String, crate::source_triage::HostCount>, t: &crate::source_triage::Thresholds, mode: crate::source_triage::Mode, untrusted: &(dyn Fn(&str) -> bool + Sync)) {
     use crate::source_triage as st;
     let now = delphi_core::time::now_rfc3339();
     let offers = {
         let _g = SOURCE_TRIAGE.lock().unwrap_or_else(|e| e.into_inner());
-        let mut state = st::State::load(ws_dir);
-        let offers = st::after_run(&mut state, run_id, counts, &now, t, untrusted);
-        let _ = state.save(ws_dir);
-        offers
+        st::update(ws_dir, |state| (true, st::after_run(state, run_id, counts, &now, t, untrusted))).unwrap_or_default()
     };
+    if mode == st::Mode::List {
+        return;
+    }
     let mut raised: Vec<(String, String)> = Vec::new();
     for o in &offers {
         let Ok(events) = m.replay() else { break };
@@ -7541,14 +7549,29 @@ pub(crate) async fn raise_source_cards(m: &Arc<MissionState>, ws_dir: &std::path
     }
     if !raised.is_empty() {
         let _g = SOURCE_TRIAGE.lock().unwrap_or_else(|e| e.into_inner());
-        let mut state = st::State::load(ws_dir);
-        for (host, id) in raised {
-            if let Some(e) = state.hosts.get_mut(&host) {
-                e.card = Some((id, m.id.clone(), now.clone()));
+        let _ = st::update(ws_dir, |state| {
+            for (host, id) in raised {
+                if let Some(e) = state.hosts.get_mut(&host) {
+                    e.card = Some((id, m.id.clone(), now.clone()));
+                }
             }
-        }
-        let _ = state.save(ws_dir);
+            (true, ())
+        });
     }
+}
+
+/// A daemon that starts in list mode closes every open `source` card as R8's 14-day expiry closes one (`specs/098` §22.2 item 2): the
+/// host stays noted and appears in `delphi sources pending`. How many were closed; a failure to read or write changes nothing.
+pub(crate) fn expire_source_cards_at_start(ws_dir: &std::path::Path, mode: crate::source_triage::Mode) -> usize {
+    if mode != crate::source_triage::Mode::List || !crate::source_triage::path(ws_dir).exists() {
+        return 0;
+    }
+    let _g = SOURCE_TRIAGE.lock().unwrap_or_else(|e| e.into_inner());
+    crate::source_triage::update(ws_dir, |state| {
+        let n = state.expire_cards();
+        (n > 0, n)
+    })
+    .unwrap_or(0)
 }
 
 /// The host's transcript root for `host.ingest_transcript`.
@@ -13196,16 +13219,16 @@ mod tests {
     // only, which snoozes the host; trust and reject are refused there and change nothing.
     #[tokio::test(flavor = "multi_thread")]
     async fn a_run_raises_a_counts_only_source_card_and_the_console_may_answer_not_now_only() {
-        use crate::source_triage::{HostCount, State, Thresholds};
-        let f = setup(vec![Step::text("Nothing.")], 5.0, |_| {});
+        use crate::source_triage::{HostCount, Mode, State, Thresholds};
+        let f = setup(vec![Step::text("Nothing.")], 5.0, |s| s.triage_mode = Mode::Cards);
         let ws = f.engine.ws.dir.clone();
         let counts = std::collections::BTreeMap::from([
             ("pub.example".to_string(), HostCount { pages: 2, claims: 4, quotes_found: 4, contested: 1, disproved: 0 }),
             ("trusted.example".to_string(), HostCount { pages: 1, claims: 9, ..Default::default() }),
         ]);
         let untrusted = |h: &str| h != "trusted.example";
-        raise_source_cards(&f.m, &ws, "r-t_0001", &counts, &Thresholds::default(), &untrusted).await;
-        raise_source_cards(&f.m, &ws, "r-t_0001", &counts, &Thresholds::default(), &untrusted).await;
+        raise_source_cards(&f.m, &ws, "r-t_0001", &counts, &Thresholds::default(), Mode::Cards, &untrusted).await;
+        raise_source_cards(&f.m, &ws, "r-t_0001", &counts, &Thresholds::default(), Mode::Cards, &untrusted).await;
         let raised = events_of(&f, "decision.raised");
         assert_eq!(raised.len(), 1, "one card, for the untrusted host only, and not again while it is open");
         assert_eq!(State::load(&ws).hosts["pub.example"].card.as_ref().map(|c| c.0.as_str()), Some("rd_001"));
@@ -16731,8 +16754,8 @@ mod tests {
     #[tokio::test(flavor = "multi_thread")]
     async fn spec_098_a1_s3_the_app_answers_a_source_card_once_bound_to_what_it_showed() {
         use crate::operator_sources as ops;
-        use crate::source_triage::{HostCount, Thresholds};
-        let f = setup(vec![], 5.0, |_| {});
+        use crate::source_triage::{HostCount, Mode, Thresholds};
+        let f = setup(vec![], 5.0, |s| s.triage_mode = Mode::Cards);
         let svc = EngineService::new(f.engine.clone(), "m1");
         svc.adopt(f.m.clone());
         app_key_holds(&f, &["read", "answer"]);
@@ -16741,7 +16764,7 @@ mod tests {
             ("farm.example".to_string(), HostCount { pages: 2, claims: 4, quotes_found: 4, contested: 0, disproved: 0 }),
             ("pub.example".to_string(), HostCount { pages: 1, claims: 3, quotes_found: 3, ..Default::default() }),
         ]);
-        raise_source_cards(&f.m, &ws, "r-t_0001", &counts, &Thresholds::default(), &|_| true).await;
+        raise_source_cards(&f.m, &ws, "r-t_0001", &counts, &Thresholds::default(), Mode::Cards, &|_| true).await;
         let cards = svc.sources_cards().await.unwrap();
         let card = |h: &str| cards["cards"].as_array().unwrap().iter().find(|c| c["host"] == h).cloned().unwrap_or_else(|| panic!("{cards}"));
         let farm = card("farm.example");
@@ -16795,6 +16818,154 @@ mod tests {
         assert!(svc.sources_cards().await.unwrap()["cards"].as_array().unwrap().is_empty());
         let blocked = svc.sources_blocked().unwrap();
         assert!(blocked["hosts"].as_array().unwrap().iter().any(|h| h == "pub.example"), "{blocked}");
+    }
+
+    /// Counts for the 098-A3 Part T tests: one host past R8's thresholds (4 claims), one below them (1 claim, 1 run).
+    fn part_t_counts() -> std::collections::BTreeMap<String, crate::source_triage::HostCount> {
+        use crate::source_triage::HostCount;
+        std::collections::BTreeMap::from([
+            ("past.example".to_string(), HostCount { pages: 2, claims: 4, quotes_found: 4, ..Default::default() }),
+            ("below.example".to_string(), HostCount { pages: 1, claims: 1, ..Default::default() }),
+        ])
+    }
+
+    /// `specs/098` AC 098-A3-8: by default (`triage = "list"`) a run raises no source card; both hosts are noted, and only the one past
+    /// R8's thresholds is listed.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn default_triage_raises_no_card_and_lists_only_hosts_past_r8() {
+        use crate::source_triage::{pending, Mode, State};
+        let f = setup(vec![], 5.0, |_| {});
+        assert_eq!(f.engine.settings.triage_mode, Mode::List, "the list is the default");
+        let ws = f.engine.ws.dir.clone();
+        raise_source_cards(&f.m, &ws, "r-t_0001", &part_t_counts(), &f.engine.settings.triage, f.engine.settings.triage_mode, &|_| true).await;
+        assert!(events_of(&f, "decision.raised").is_empty(), "no card");
+        let st = State::load(&ws);
+        assert!(st.hosts.contains_key("past.example") && st.hosts.contains_key("below.example") && st.hosts.values().all(|h| h.card.is_none()), "{st:?}");
+        let listed = pending(&st, &delphi_core::time::now_rfc3339(), &f.engine.settings.triage, &|_| true);
+        assert_eq!(listed.iter().map(|p| p.host.as_str()).collect::<Vec<_>>(), ["past.example"]);
+        let svc = EngineService::new(f.engine.clone(), "m1");
+        assert!(svc.sources_cards().await.unwrap()["cards"].as_array().unwrap().is_empty(), "nothing for the app's card view");
+    }
+
+    /// `specs/098` AC 098-A3-9: `triage = "cards"` raises a card per host past the thresholds, as §20.3 R4 did.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn triage_cards_mode_raises_cards_as_before() {
+        use crate::source_triage::{Mode, State};
+        let f = setup(vec![], 5.0, |s| s.triage_mode = Mode::Cards);
+        let ws = f.engine.ws.dir.clone();
+        raise_source_cards(&f.m, &ws, "r-t_0001", &part_t_counts(), &f.engine.settings.triage, f.engine.settings.triage_mode, &|_| true).await;
+        let raised = events_of(&f, "decision.raised");
+        assert_eq!(raised.len(), 1, "one card, for the host past the thresholds");
+        assert_eq!((raised[0].payload["kind"].as_str(), raised[0].payload["related"].as_str()), (Some("source"), Some("past.example")));
+        assert!(State::load(&ws).hosts["past.example"].card.is_some());
+        let svc = EngineService::new(f.engine.clone(), "m1");
+        svc.adopt(f.m.clone());
+        let cards = svc.sources_cards().await.unwrap();
+        assert_eq!(cards["cards"].as_array().unwrap().len(), 1, "a daemon starting in cards mode leaves the card open: {cards}");
+    }
+
+    /// `specs/098` AC 098-A3-12: in list mode trust and reject are written by `delphi sources` at a terminal only. The app's card answer
+    /// (any choice) and the console's `not now` are refused and write nothing; no MCP tool (the golden list, which is also what a host
+    /// seat is served) and no app method can write them; the daemon's only writer of the operator's file is the app's source-card answer,
+    /// which list mode refuses. In `triage = "cards"` mode the app's card answer behaves as today.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn list_triage_writes_only_through_the_terminal() {
+        use crate::operator_sources as ops;
+        use crate::source_triage::{Mode, State, Thresholds, LIST_MODE};
+        let f = setup(vec![], 5.0, |_| {});
+        let (ws, home) = (f.engine.ws.dir.clone(), f.engine.ws.home.clone());
+        let svc = EngineService::new(f.engine.clone(), "m1");
+        svc.adopt(f.m.clone());
+        app_key_holds(&f, &["read", "answer", "control", "review", "private"]);
+        // A card as cards mode raises one (a config switched to the list after it was raised; no restart yet).
+        raise_source_cards(&f.m, &ws, "r-t_0001", &part_t_counts(), &Thresholds::default(), Mode::Cards, &|_| true).await;
+        let st = State::load(&ws);
+        let (id, mission, _) = st.hosts["past.example"].card.clone().expect("raised");
+        let rec = crate::decision_raised::fold(&f.m.replay().unwrap()).into_iter().find(|r| r.id == id).unwrap();
+        let hash = rec.payload_blake3.clone();
+        for (choice, kind) in [("trust", Some("news")), ("reject", None), ("not_now", None)] {
+            let mut p = json!({"approval_id": format!("raised:{id}"), "mission_id": mission, "payload_blake3": hash, "workspace": "ws", "decision": choice});
+            if let Some(k) = kind {
+                p["kind"] = json!(k);
+            }
+            let e = app_answers(&svc, p).await.unwrap_err();
+            assert!(e.code == code::INVALID_PARAMS && e.message == LIST_MODE, "{choice}: {e:?}");
+        }
+        let e = svc.resolve_raised(&f.m, &format!("raised:{id}"), "not_now", &hash, "", &[], "console-1", "console").await.unwrap_err();
+        assert!(e.code == code::INVALID_PARAMS && e.message == LIST_MODE, "the console's not now: {e:?}");
+        assert_eq!(app_do(&svc, "app.decision_resolve", json!({"id": format!("raised:{id}"), "choice_id": "not_now", "payload_blake3": hash})).await.unwrap_err().code, code::INVALID_PARAMS, "the app's generic answer");
+        assert!(!ops::file(&home).exists() && !ops::log_file(&home).exists(), "nothing written to the operator's file");
+        assert_eq!(State::load(&ws), st, "nor to the triage state");
+        assert!(events_of(&f, "decision.resolved").is_empty(), "nor to the mission");
+
+        // No MCP tool names a source write.
+        let tools = crate::mcp_host::tools();
+        let names: Vec<&str> = tools.as_array().into_iter().flatten().chain(tools["tools"].as_array().into_iter().flatten()).filter_map(|t| t["name"].as_str()).collect();
+        assert!(!names.is_empty());
+        for n in &names {
+            assert!(!["trust", "reject", "not_now", "triage", "untrust", "unblock"].iter().any(|w| n.contains(w)), "MCP tool {n}");
+        }
+        // No app method is a list-mode write: the only `sources.*` methods are the three reads.
+        let methods: Vec<&str> = delphi_core::app_keys::all_methods().into_iter().map(|(_, m)| m).collect();
+        assert!(methods.contains(&"app.approval_resolve"));
+        let sources: Vec<&str> = methods.iter().copied().filter(|m| m.contains("source") && !m.starts_with("library.")).collect();
+        assert_eq!(sources, delphi_core::app_keys::SOURCE_READS.to_vec(), "{methods:?}");
+        assert!(!methods.iter().any(|m| m.contains("triage") || m.contains("not_now") || m.contains("trust")), "{methods:?}");
+        // The daemon's only writer of the operator's file is the source card's answer (`source_answer`), refused above in list mode.
+        let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+        let mut writers = Vec::new();
+        for entry in std::fs::read_dir(&src).unwrap() {
+            let path = entry.unwrap().path();
+            let Ok(text) = std::fs::read_to_string(&path) else { continue };
+            let live = text.split("#[cfg(test)]").next().unwrap_or("");
+            let name = path.file_name().unwrap().to_string_lossy().to_string();
+            // A `*_tests.rs` file is a test module (`#[cfg(test)] #[path = ...]`), never built into the daemon.
+            if name != "operator_sources.rs" && !name.ends_with("_tests.rs") && (live.contains("apply_to_home(") || live.contains("operator_sources::apply(")) {
+                writers.push(name);
+            }
+        }
+        assert_eq!(writers, ["source_answer.rs"], "the daemon's writers of the operator's file");
+
+        // In cards mode the app's answer behaves as today: it is taken and writes the reject.
+        let g = setup(vec![], 5.0, |s| s.triage_mode = Mode::Cards);
+        let gsvc = EngineService::new(g.engine.clone(), "m1");
+        gsvc.adopt(g.m.clone());
+        app_key_holds(&g, &["read", "answer"]);
+        raise_source_cards(&g.m, &g.engine.ws.dir, "r-t_0001", &part_t_counts(), &Thresholds::default(), Mode::Cards, &|_| true).await;
+        let card = gsvc.sources_cards().await.unwrap()["cards"][0].clone();
+        let ok = app_answers(&gsvc, json!({"approval_id": card["id"], "mission_id": card["mission_id"], "payload_blake3": card["payload_blake3"], "workspace": "ws", "decision": "reject"})).await.unwrap();
+        assert_eq!((ok["host"].as_str(), ok["changed"].as_bool()), (Some("past.example"), Some(true)), "{ok}");
+        assert!(ops::blocked_hosts(&g.engine.ws.home).unwrap().iter().any(|h| h == "past.example"));
+    }
+
+    /// `specs/098` AC 098-A3-18: a card raised in cards mode and answered from the app after the daemon starts in list mode is refused
+    /// and writes nothing; the start expired the open `source` cards (the host stays noted and listed).
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_late_card_answer_in_list_mode_changes_nothing() {
+        use crate::operator_sources as ops;
+        use crate::source_triage::{pending, Mode, State, Thresholds};
+        let f = setup(vec![], 5.0, |_| {});
+        let (ws, home) = (f.engine.ws.dir.clone(), f.engine.ws.home.clone());
+        app_key_holds(&f, &["read", "answer"]);
+        // Raised while the daemon was in cards mode; the app read the card then.
+        raise_source_cards(&f.m, &ws, "r-t_0001", &part_t_counts(), &Thresholds::default(), Mode::Cards, &|_| true).await;
+        let (id, mission, _) = State::load(&ws).hosts["past.example"].card.clone().expect("raised");
+        let hash = crate::decision_raised::fold(&f.m.replay().unwrap()).into_iter().find(|r| r.id == id).unwrap().payload_blake3;
+        // The daemon starts again, in list mode (the fixture's settings): the open card is expired.
+        assert_eq!(expire_source_cards_at_start(&ws, Mode::Cards), 0, "cards mode expires nothing");
+        let svc = EngineService::new(f.engine.clone(), "m1");
+        svc.adopt(f.m.clone());
+        let st = State::load(&ws);
+        assert!(st.hosts["past.example"].card.is_none(), "expired at the start: {st:?}");
+        assert!(svc.sources_cards().await.unwrap()["cards"].as_array().unwrap().is_empty());
+        assert_eq!(pending(&st, &delphi_core::time::now_rfc3339(), &Thresholds::default(), &|_| true).iter().map(|p| p.host.as_str()).collect::<Vec<_>>(), ["past.example"], "still noted, now listed");
+        for choice in ["reject", "not_now"] {
+            let e = app_answers(&svc, json!({"approval_id": format!("raised:{id}"), "mission_id": mission, "payload_blake3": hash, "workspace": "ws", "decision": choice})).await.unwrap_err();
+            assert_eq!(e.code, code::INVALID_PARAMS, "{choice}: {e:?}");
+        }
+        assert!(!ops::file(&home).exists() && !ops::log_file(&home).exists(), "nothing written to the operator's file");
+        assert!(events_of(&f, "decision.resolved").is_empty());
+        assert_eq!(State::load(&ws), st, "nor to the triage state");
     }
 
     /// AC-3: of a console answer and an app answer sent at once, exactly one commits (20 rounds).
