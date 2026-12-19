@@ -265,12 +265,96 @@
       "line": 402,
       "number": "13.8",
       "title": "What is not verified"
+    },
+    {
+      "level": 2,
+      "line": 408,
+      "number": "14",
+      "title": "Amendment 087-A3: one header per message, and roles that answer the operator themselves (2026-12-19)"
+    },
+    {
+      "level": 3,
+      "line": 416,
+      "number": "14.1",
+      "title": "The operator's words"
+    },
+    {
+      "level": 3,
+      "line": 424,
+      "number": "14.2",
+      "title": "Why"
+    },
+    {
+      "level": 3,
+      "line": 435,
+      "number": "14.3",
+      "title": "The rule"
+    },
+    {
+      "level": 3,
+      "line": 479,
+      "number": "14.4",
+      "title": "Noise control"
+    },
+    {
+      "level": 3,
+      "line": 496,
+      "number": "14.5",
+      "title": "What hosts can do"
+    },
+    {
+      "level": 3,
+      "line": 518,
+      "number": "14.6",
+      "title": "Authority (unchanged)"
+    },
+    {
+      "level": 3,
+      "line": 526,
+      "number": "14.7",
+      "title": "Where it is said"
+    },
+    {
+      "level": 3,
+      "line": 546,
+      "number": "14.8",
+      "title": "Options considered"
+    },
+    {
+      "level": 3,
+      "line": 554,
+      "number": "14.9",
+      "title": "Pack budget and merge order"
+    },
+    {
+      "level": 3,
+      "line": 565,
+      "number": "14.10",
+      "title": "Acceptance criteria (each with its test, spec 133)"
+    },
+    {
+      "level": 3,
+      "line": 585,
+      "number": "14.11",
+      "title": "Slices"
+    },
+    {
+      "level": 3,
+      "line": 594,
+      "number": "14.12",
+      "title": "Decisions for the operator"
+    },
+    {
+      "level": 3,
+      "line": 604,
+      "number": "14.13",
+      "title": "What is not verified"
     }
   ],
   "schema_version": 1,
   "source": {
     "path": "specs/087-agent-identity-badges-and-name-pool.md",
-    "sha256": "66910523dd88b6726ac35436910e86795e841ad218aa39f6ffbd6669110f1295"
+    "sha256": "374841019f023d757b77c8bd6c25b106dad510338f7a5e5f0639f79bad87f347"
   },
   "source_status_at_hash": {
     "line": {
@@ -283,7 +367,7 @@
       },
       "text": "status: approved   # by the operator, 2026-11-06 (answers to OD-1 and OD-5 given; OD-2 to OD-4 take the recommendations, §10)"
     },
-    "sha256": "66910523dd88b6726ac35436910e86795e841ad218aa39f6ffbd6669110f1295",
+    "sha256": "374841019f023d757b77c8bd6c25b106dad510338f7a5e5f0639f79bad87f347",
     "word": "approved"
   },
   "spec": {
@@ -298,10 +382,10 @@
   "summary": {
     "kind": "quote",
     "span": {
-      "end": 2269,
+      "end": 2436,
       "end_line": 27,
       "line": 27,
-      "start": 1877
+      "start": 2044
     },
     "text": "Several agents answering one question improves quality and puts a specialist on each issue. It also does something else: the operator reads *who* is speaking to learn that the framing has changed, which concern is being raised, and how the agents are interacting. When names and badges stay visible, that context carries through a long exchange. When they do not, the operator sees one voice."
   }
