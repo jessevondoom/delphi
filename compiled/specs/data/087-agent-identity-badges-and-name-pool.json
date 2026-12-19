@@ -354,7 +354,7 @@
   "schema_version": 1,
   "source": {
     "path": "specs/087-agent-identity-badges-and-name-pool.md",
-    "sha256": "8bf72f3f37df81d4b9e0bce9c07b1dadd36e25f504f966584cd3a4e855e57654"
+    "sha256": "d1f3bda795d9f2db359acbbe103149554898779f8963cc0151c4ded53707547b"
   },
   "source_status_at_hash": {
     "line": {
@@ -367,7 +367,7 @@
       },
       "text": "status: approved   # by the operator, 2026-11-06 (answers to OD-1 and OD-5 given; OD-2 to OD-4 take the recommendations, §10)"
     },
-    "sha256": "8bf72f3f37df81d4b9e0bce9c07b1dadd36e25f504f966584cd3a4e855e57654",
+    "sha256": "d1f3bda795d9f2db359acbbe103149554898779f8963cc0151c4ded53707547b",
     "word": "approved"
   },
   "spec": {
@@ -382,10 +382,10 @@
   "summary": {
     "kind": "quote",
     "span": {
-      "end": 2269,
+      "end": 2412,
       "end_line": 27,
       "line": 27,
-      "start": 1877
+      "start": 2020
     },
     "text": "Several agents answering one question improves quality and puts a specialist on each issue. It also does something else: the operator reads *who* is speaking to learn that the framing has changed, which concern is being raised, and how the agents are interacting. When names and badges stay visible, that context carries through a long exchange. When they do not, the operator sees one voice."
   }
