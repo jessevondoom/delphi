@@ -274,79 +274,79 @@
     },
     {
       "level": 3,
-      "line": 412,
+      "line": 416,
       "number": "14.1",
       "title": "The operator's words"
     },
     {
       "level": 3,
-      "line": 420,
+      "line": 424,
       "number": "14.2",
       "title": "Why"
     },
     {
       "level": 3,
-      "line": 426,
+      "line": 437,
       "number": "14.3",
       "title": "The rule"
     },
     {
       "level": 3,
-      "line": 460,
+      "line": 488,
       "number": "14.4",
       "title": "Noise control"
     },
     {
       "level": 3,
-      "line": 470,
+      "line": 508,
       "number": "14.5",
       "title": "What hosts can do"
     },
     {
       "level": 3,
-      "line": 492,
+      "line": 538,
       "number": "14.6",
       "title": "Authority (unchanged)"
     },
     {
       "level": 3,
-      "line": 500,
+      "line": 546,
       "number": "14.7",
       "title": "Where it is said"
     },
     {
       "level": 3,
-      "line": 519,
+      "line": 565,
       "number": "14.8",
       "title": "Options considered"
     },
     {
       "level": 3,
-      "line": 527,
+      "line": 578,
       "number": "14.9",
       "title": "Pack budget"
     },
     {
       "level": 3,
-      "line": 534,
+      "line": 585,
       "number": "14.10",
       "title": "Acceptance criteria (each with its test, spec 133)"
     },
     {
       "level": 3,
-      "line": 552,
+      "line": 612,
       "number": "14.11",
       "title": "Slices"
     },
     {
       "level": 3,
-      "line": 568,
+      "line": 621,
       "number": "14.12",
       "title": "Decisions for the operator"
     },
     {
       "level": 3,
-      "line": 577,
+      "line": 629,
       "number": "14.13",
       "title": "What is not verified"
     }
@@ -354,7 +354,7 @@
   "schema_version": 1,
   "source": {
     "path": "specs/087-agent-identity-badges-and-name-pool.md",
-    "sha256": "dfee06a58b0999617cd1caf512685d7f1e65231e68cf0dd82803b4425c77a296"
+    "sha256": "9dd904dc23d0e8ec675a67cbdec6b4536b26805be71333ff6884f3aa6336ea4d"
   },
   "source_status_at_hash": {
     "line": {
@@ -367,7 +367,7 @@
       },
       "text": "status: approved   # by the operator, 2026-11-06 (answers to OD-1 and OD-5 given; OD-2 to OD-4 take the recommendations, §10)"
     },
-    "sha256": "dfee06a58b0999617cd1caf512685d7f1e65231e68cf0dd82803b4425c77a296",
+    "sha256": "9dd904dc23d0e8ec675a67cbdec6b4536b26805be71333ff6884f3aa6336ea4d",
     "word": "approved"
   },
   "spec": {
