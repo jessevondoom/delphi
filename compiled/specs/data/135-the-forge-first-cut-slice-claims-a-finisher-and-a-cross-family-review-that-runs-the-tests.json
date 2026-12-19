@@ -820,153 +820,69 @@
     },
     {
       "level": 3,
-      "line": 2177,
+      "line": 2005,
       "number": "24.1",
-      "title": "Why"
+      "title": "The design in three parts"
     },
     {
       "level": 3,
-      "line": 2187,
+      "line": 2011,
       "number": "24.2",
-      "title": "The rule: delete, trash or keep"
+      "title": "The rule: remove or keep"
     },
     {
       "level": 3,
-      "line": 2199,
+      "line": 2039,
       "number": "24.3",
-      "title": "Where it lives, and when it runs"
+      "title": "The command"
     },
     {
       "level": 3,
-      "line": 2259,
+      "line": 2060,
       "number": "24.4",
-      "title": "The command and its facts"
+      "title": "Who deletes, and on what authority"
     },
     {
       "level": 3,
-      "line": 2335,
+      "line": 2068,
       "number": "24.5",
-      "title": "Classes and outcomes"
+      "title": "The skill"
     },
     {
       "level": 3,
-      "line": 2358,
+      "line": 2078,
       "number": "24.6",
-      "title": "Work on main, and the delete"
+      "title": "`delphi merge cleanup`"
     },
     {
       "level": 3,
-      "line": 2391,
+      "line": 2082,
       "number": "24.7",
-      "title": "Guards: a live session keeps the worktree"
+      "title": "Superseded decisions"
     },
     {
       "level": 3,
-      "line": 2416,
+      "line": 2094,
       "number": "24.8",
-      "title": "The trash"
-    },
-    {
-      "level": 5,
-      "line": 2420,
-      "number": null,
-      "title": "Link layouts"
-    },
-    {
-      "level": 5,
-      "line": 2462,
-      "number": null,
-      "title": "Moving a worktree to the trash"
-    },
-    {
-      "level": 5,
-      "line": 2500,
-      "number": "1",
-      "title": "The manifest"
-    },
-    {
-      "level": 5,
-      "line": 2522,
-      "number": null,
-      "title": "1a. The trash ledger"
-    },
-    {
-      "level": 5,
-      "line": 2549,
-      "number": "2",
-      "title": "Recovery: idempotent, bound to identity, guarded, and only this transaction's own lock"
-    },
-    {
-      "level": 5,
-      "line": 2628,
-      "number": "3",
-      "title": "Restore"
-    },
-    {
-      "level": 5,
-      "line": 2638,
-      "number": "4",
-      "title": "Interruption"
-    },
-    {
-      "level": 5,
-      "line": 2664,
-      "number": "5",
-      "title": "Listing"
-    },
-    {
-      "level": 5,
-      "line": 2672,
-      "number": "6",
-      "title": "Purge"
-    },
-    {
-      "level": 3,
-      "line": 2746,
-      "number": "24.9",
-      "title": "Report, dry run, seats and exit codes"
-    },
-    {
-      "level": 3,
-      "line": 2817,
-      "number": "24.10",
-      "title": "The administrator's teaching line (A10-C2)"
-    },
-    {
-      "level": 3,
-      "line": 2825,
-      "number": "24.11",
-      "title": "Authority"
-    },
-    {
-      "level": 3,
-      "line": 2858,
-      "number": "24.12",
       "title": "Slices"
     },
     {
       "level": 3,
-      "line": 2894,
-      "number": "24.13",
+      "line": 2101,
+      "number": "24.9",
       "title": "Acceptance criteria and tests"
     },
     {
       "level": 3,
-      "line": 2943,
-      "number": "24.14",
+      "line": 2121,
+      "number": "24.10",
       "title": "Not verified"
-    },
-    {
-      "level": 3,
-      "line": 3002,
-      "number": "24.15",
-      "title": "Open decisions for the operator (take the recommendation unless the operator says otherwise)"
     }
   ],
   "schema_version": 1,
   "source": {
     "path": "specs/135-the-forge-first-cut-slice-claims-a-finisher-and-a-cross-family-review-that-runs-the-tests.md",
-    "sha256": "a2aedf23e29b6a8f5a265741da7ddbcc6a308d79a5187cff8a990bfa1008dc50"
+    "sha256": "687e62ebcce0b77240e07569cabb213599f1deb8de7f05111a5d9f1c21a8a7a3"
   },
   "source_status_at_hash": {
     "line": {
@@ -979,7 +895,7 @@
       },
       "text": "status: approved   # by the operator, 2026-11-20, IN ADVANCE, in a host session (\"build F0 to F2 then we can try F4?\"), said of a plan shown to them in that session (F0 slice claims, F1 a deterministic finisher, F2 a cross-family reviewer that can run the tests, F3 deferred, F4 a replay experiment). This text was written afterwards by an architect agent from that plan and the code; the operator has not read it line by line. No Council has read it. Open decisions (section 11) take their recommendations unless the operator says otherwise. F4 spends the operator's tokens and runs only on the operator's yes for it."
     },
-    "sha256": "a2aedf23e29b6a8f5a265741da7ddbcc6a308d79a5187cff8a990bfa1008dc50",
+    "sha256": "687e62ebcce0b77240e07569cabb213599f1deb8de7f05111a5d9f1c21a8a7a3",
     "word": "approved"
   },
   "spec": {
