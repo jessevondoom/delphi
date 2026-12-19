@@ -3771,10 +3771,19 @@ mod tests {
             let from = m.find("## 4. Source ladder").unwrap_or_else(|| panic!("{role}: the manifest has no source ladder section"));
             m[from..].to_string()
         };
+        // `specs/106 AC-106-A9-1`: the seven ladder roles' compact pack carries the ladder with its inside-only blocks dropped, the
+        // same function the pack uses, and the full pack carries it whole (markers stripped, every word kept). Equality, not a subset.
+        let full_pack = |s: &mut Server, role: &str| text_of(&call_tool(s, "get_agent", json!({"role": role, "detail": "full"})));
+        for role in ["scout", "investigator", "red-team", "strategist", "administrator", "assistant", "advocate"] {
+            let ladder = ladder_of(role);
+            let compact = pack(&mut s, role);
+            assert!(compact.contains(crate::mcp_packs::drop_inside_only(&ladder).trim_end()), "{role}: the compact pack does not carry its manifest's ladder, inside-only blocks dropped");
+            assert!(!compact.contains("inside-only"), "{role}: the compact pack carries a marker");
+            let full = full_pack(&mut s, role);
+            assert!(full.contains(crate::workspace::strip_inside_only_markers(&ladder).trim_end()), "{role}: the full pack does not carry its manifest's whole ladder");
+        }
         for role in ["scout", "investigator", "red-team"] {
             let served = pack(&mut s, role);
-            let ladder = ladder_of(role);
-            assert!(served.contains(ladder.trim_end()), "{role}: the served pack does not carry its manifest's ladder verbatim");
             for must in ["Knowledge base, always first", "Trusted sources", "Close sources", "The wider world", "not_connected", "not_approved", "no_results", "refused_by_host", "`propose_kb_entry`"] {
                 assert!(served.contains(must), "{role} lacks {must}");
             }
