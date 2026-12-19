@@ -349,7 +349,7 @@ impl Broker {
     /// Raise an approval and start its timeout. The returned [`Waiting`] resolves with the answer.
     pub fn request(self: &Arc<Self>, mut req: Request) -> Waiting {
         let (tx, rx) = oneshot::channel();
-        {
+        let deadline = {
             let mut st = self.state.lock().unwrap();
             if req.approval_id.is_empty() {
                 st.next_id += 1;
@@ -372,19 +372,27 @@ impl Broker {
             }
             let deadline = tokio::time::Instant::now() + req.timeout;
             st.pending.insert(req.approval_id.clone(), Pending { req: req.clone(), tx, deadline });
-        }
-        self.gate.raise(&req, req.timeout);
+            // The ledger's card and the request's codes change in the same critical section as the pending card (the broker's lock is
+            // held), so a challenge or an attempt never sees the new card with the old instance, or the reverse.
+            self.gate.raise(&req, req.timeout);
+            deadline
+        };
         let (me, id, timeout) = (self.clone(), req.approval_id.clone(), req.timeout);
         tokio::spawn(async move {
             tokio::time::sleep(timeout).await;
-            me.expire(&id);
+            me.expire(&id, deadline);
         });
         Waiting { approval_id: req.approval_id, rx }
     }
 
-    fn expire(&self, approval_id: &str) {
-        self.gate.withdraw(approval_id);
+    /// The timer of one generation of a card: a card raised again under the same id has its own deadline, so an earlier timer firing
+    /// ends nothing of the later one (neither the card nor its ledger entry and codes).
+    fn expire(&self, approval_id: &str, deadline: tokio::time::Instant) {
         let mut st = self.state.lock().unwrap();
+        if st.pending.get(approval_id).is_none_or(|p| p.deadline != deadline) {
+            return;
+        }
+        self.gate.withdraw(approval_id);
         if let Some(p) = st.pending.remove(approval_id) {
             st.resolved.insert(approval_id.to_string(), (Resolution::TimedOut, "timeout".into()));
             let _ = p.tx.send(Resolution::TimedOut);
@@ -477,9 +485,11 @@ impl Broker {
         self.state.lock().unwrap().resolved.get(approval_id).map(|(_, by)| by.clone())
     }
 
-    /// Whether a pending card's deadline has passed (an answer then reports it timed out).
-    pub(crate) fn deadline_passed(&self, approval_id: &str) -> bool {
-        self.state.lock().unwrap().pending.get(approval_id).is_some_and(|p| tokio::time::Instant::now() >= p.deadline)
+    /// Run `f` on a pending card that has not expired, under the broker's lock: the card cannot be raised again, answered or ended
+    /// while `f` runs. `None` when the card is not pending or its deadline has passed.
+    pub(crate) fn under_pending<R>(&self, approval_id: &str, f: impl FnOnce(&Request) -> R) -> Option<R> {
+        let st = self.state.lock().unwrap();
+        st.pending.get(approval_id).filter(|p| tokio::time::Instant::now() < p.deadline).map(|p| f(&p.req))
     }
 
     pub fn get(&self, approval_id: &str) -> Option<Request> {

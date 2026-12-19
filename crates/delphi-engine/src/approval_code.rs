@@ -88,8 +88,6 @@ pub fn ct_equal(a: &str, b: &str) -> bool {
 struct Request {
     /// Every code drawn for this request, to exclude from the next draw.
     codes: Vec<String>,
-    /// Cards raised for this request (the card and each replacement).
-    cards: usize,
     strikes: u8,
 }
 
@@ -152,7 +150,7 @@ impl Challenges {
     /// A card was raised (or raised again): the request keeps its strikes and its drawn codes, the previous code stops working.
     pub fn raised(&self, card_id: &str) {
         let mut st = self.state.lock().unwrap();
-        st.reqs.entry(card_id.to_string()).or_default().cards += 1;
+        st.reqs.entry(card_id.to_string()).or_default();
     }
 
     /// The request ended (answered, denied, timed out): nothing of it is kept.
@@ -167,11 +165,15 @@ impl Challenges {
     pub fn offer(&self, card_id: &str, instance: &str, session: u64) -> Result<String, CodeRefusal> {
         let mut st = self.state.lock().unwrap();
         let Some(req) = st.reqs.get(card_id) else { return Err(CodeRefusal::NoTerminalEvidence) };
-        if req.strikes >= STRIKES || req.cards > MAX_CODES {
+        if req.strikes >= STRIKES {
             return Err(CodeRefusal::NoTerminalEvidence);
         }
         if let Some(l) = st.live.get(card_id).filter(|l| l.instance == instance) {
             return if l.session == session && !l.withdrawn { Ok(l.code.clone()) } else { Err(CodeRefusal::NoTerminalEvidence) };
+        }
+        // The cap is on codes drawn, counted directly: a 9th draw is never made, whatever the replacements in between.
+        if req.codes.len() >= MAX_CODES {
+            return Err(CodeRefusal::NoTerminalEvidence);
         }
         let Some(code) = draw(self.rng, &req.codes) else { return Err(CodeRefusal::NoTerminalEvidence) };
         st.reqs.get_mut(card_id).expect("checked above").codes.push(code.clone());
@@ -180,10 +182,11 @@ impl Challenges {
     }
 
     /// End the challenge for good, if `session` is the one that received it. Whether it was acknowledged.
-    pub fn withdraw(&self, card_id: &str, session: u64) -> bool {
+    /// With `instance`, only that generation's challenge is ended: a withdraw meant for an earlier card never ends a later one's.
+    pub fn withdraw(&self, card_id: &str, session: u64, instance: Option<&str>) -> bool {
         let mut st = self.state.lock().unwrap();
         match st.live.get_mut(card_id) {
-            Some(l) if l.session == session => {
+            Some(l) if l.session == session && instance.is_none_or(|i| i == l.instance) => {
                 l.withdrawn = true;
                 true
             }
@@ -328,9 +331,29 @@ mod tests {
         assert_eq!(ch.offer("c", "i1", 2), Err(CodeRefusal::NoTerminalEvidence));
         assert_eq!(ch.precheck("c", "i1", 2), Err(CodeRefusal::WrongSession));
         assert_eq!(ch.precheck("c", "i2", 1), Err(CodeRefusal::CardReplaced));
-        assert!(!ch.withdraw("c", 2), "only the session that received it can withdraw");
-        assert!(ch.withdraw("c", 1));
+        assert!(!ch.withdraw("c", 2, None), "only the session that received it can withdraw");
+        assert!(ch.withdraw("c", 1, None));
         assert_eq!(ch.precheck("c", "i1", 1), Err(CodeRefusal::NoTerminalEvidence));
         assert_eq!(ch.offer("c", "i1", 1), Err(CodeRefusal::NoTerminalEvidence));
+    }
+    #[test]
+    fn the_cap_counts_codes_drawn_and_a_withdraw_names_its_generation() {
+        let ch = Challenges::new();
+        // replacements nobody asked a code for do not use up the cap: eight draws are made, the ninth is not
+        for n in 1..=20 {
+            ch.raised("c");
+            if n % 2 == 0 && n <= 16 {
+                assert!(ch.offer("c", &format!("i{n}"), 1).is_ok(), "draw {}", n / 2);
+            }
+        }
+        assert_eq!(ch.offer("c", "i18", 1), Err(CodeRefusal::NoTerminalEvidence), "the 9th draw is refused");
+        let ch = Challenges::new();
+        ch.raised("w");
+        ch.offer("w", "old", 1).unwrap();
+        ch.raised("w");
+        let code = ch.offer("w", "new", 1).unwrap();
+        assert!(!ch.withdraw("w", 1, Some("old")), "a withdraw for the earlier card does not end the later one");
+        assert_eq!(ch.offer("w", "new", 1).unwrap(), code);
+        assert!(ch.withdraw("w", 1, Some("new")));
     }
 }

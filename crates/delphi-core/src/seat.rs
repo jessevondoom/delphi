@@ -15,12 +15,13 @@ pub fn may_drive(scope: Scope) -> bool {
 }
 
 /// Requests that change state, checked on a driver connection against the seat's generation when they commit (§3.2 item 6): a card
-/// answer, a turn, a cancel, `/ratify`, a setting, the budget and the permission mode, a rewind, a timer. Reads are not fenced.
+/// answer (and a card code's challenge, attempt and withdraw, `specs/058` §26.3), a turn, a cancel, `/ratify`, a setting, the budget and the permission mode, a rewind, a timer. Reads are not fenced.
 /// `decision.reply` is left out: it waits for a model, and a take would wait behind it.
 /// No `app.*` method is here (`specs/136` §13 item 3): only a console holds the seat, and the app's turns are ordered per mission
 /// (`specs/138a` §13.2 item 2), not by the seat's generation.
-pub const FENCED: [&str; 24] = [
-    "task.submit", "task.cancel", "session.new", "session.solo", "approval.resolve", "decision.resolve", "decision.confirm",
+pub const FENCED: [&str; 27] = [
+    "task.submit", "task.cancel", "session.new", "session.solo", "approval.resolve", "approval.challenge", "approval.attempt",
+    "approval.challenge_withdraw", "decision.resolve", "decision.confirm",
     "ratify.apply", "ratify.reject", "pending.ratify", "pending.discard", "pending.pass", "settings.set", "settings.accept",
     "settings.dismiss", "permissions.set", "permissions.revoke", "budget.set", "mission.rewind", "retro.accept", "retro.reject",
     "answer.accept", "timer.set", "timer.cancel",

@@ -1186,6 +1186,30 @@ async fn specs_136_ac_3_and_15_clients_without_driver_attach_beside_the_seat() {
 
 // specs/136 136-A1 §12.2 item 1 (F4): each seat-only method from a connection without `driver` is refused `driver_seat_required` once
 // enforcement is on, and admitted as today before; the methods of §3.2 item 11a are never refused for want of a seat.
+// specs/058 §26.3 (a Council-grade fence for the card code): `approval.challenge`, `approval.attempt` and `approval.challenge_withdraw`
+// commit under the driver seat's read lock like `approval.resolve`, so a console that lost the seat to a take sends none of them.
+#[tokio::test(flavor = "multi_thread")]
+async fn spec_058_a14_the_card_code_rpcs_are_fenced_by_the_driver_seat() {
+    let methods = ["approval.challenge", "approval.attempt", "approval.challenge_withdraw"];
+    assert!(methods.iter().all(|m| delphi_core::seat::FENCED.contains(m)));
+    let (f, ext) = seat_fixture(Duration::ZERO, |_| {}).await;
+    let (mut old, _) = claim(&f, 'a', "command", None, false).unwrap();
+    for m in methods {
+        assert_eq!(old.call(m, json!({"card_id": "ap_1"})).unwrap()["committed"], m, "{m} from the seat");
+    }
+    let (mut new, g) = claim(&f, 'b', "command", None, true).unwrap();
+    assert_eq!(g, 2);
+    for m in methods {
+        assert!(old.call(m, json!({"card_id": "ap_1"})).is_err(), "{m}: the displaced console sends nothing");
+        assert_eq!(new.call(m, json!({"card_id": "ap_1"})).unwrap()["committed"], m, "{m} from the new holder");
+    }
+    let commits = ext.commits.lock().unwrap().clone();
+    for m in methods {
+        assert_eq!(commits.iter().filter(|(c, n)| c == m && *n == 1).count(), 1, "{m}: one commit under the old generation, before the take");
+        assert_eq!(commits.iter().filter(|(c, n)| c == m && *n == 2).count(), 1, "{m}: one under the new");
+    }
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn specs_136_f4_seat_only_methods_need_a_driver_connection_once_enforced() {
     let (f, _) = seat_fixture(Duration::ZERO, |c| c.seat_required = true).await;

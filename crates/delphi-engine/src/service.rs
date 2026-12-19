@@ -5796,7 +5796,7 @@ impl EngineService {
     fn approval_challenge_withdraw(&self, p: Value, ctx: CallContext) -> RpcOutcome {
         need_console(&ctx)?;
         let Some(id) = p["card_id"].as_str() else { return Err(err(code::INVALID_PARAMS, "`card_id` is required")) };
-        if self.engine.broker.challenge_withdraw(id, ctx.client_id) {
+        if self.engine.broker.challenge_withdraw(id, ctx.client_id, p["instance"].as_str()) {
             Ok(json!({"withdrawn": true}))
         } else {
             Err(attempt_error("wrong_session"))
@@ -12984,6 +12984,108 @@ mod tests {
         assert!(matches!(marked.wait().await, crate::approval::Resolution::Denied { .. }));
         assert!(matches!(marked2.wait().await, crate::approval::Resolution::Approved { .. }));
         assert!(matches!(plain.wait().await, crate::approval::Resolution::Approved { .. }));
+    }
+
+    /// `specs/058` §26.3 and §26.4, at the daemon boundary: who may be sent a code, a reissued card against a withdraw and an attempt,
+    /// a right guess against a third wrong one, and the code nowhere but the challenge's own reply. (A race of two attempts needs two
+    /// connections, and only the challenged one may attempt: the daemon takes one connection's requests in order, so the order is
+    /// the test's.) The driver handoff is `spec_058_a14_the_card_code_rpcs_are_fenced_by_the_driver_seat`.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn spec_058_a14_the_card_code_rpcs_at_the_daemon_boundary() {
+        use crate::approval::{Request, Tier};
+        let f = setup(vec![Step::text("x")], 5.0, |_| {});
+        let s = serve(&f).await;
+        let mk = |id: &str| Request { approval_id: id.into(), mission_id: "m1".into(), task_id: "t_0001".into(), span_id: "sp1".into(), role: "architect".into(), tier: Tier::Amber, tool: "write_file".into(), pattern: "write_file".into(), worktree: None, summary: "write the plan".into(), payload: json!({"tool": "write_file"}), payload_blake3: String::new(), timeout: Duration::from_secs(60), workspace: String::new() };
+        let broker = f.engine.broker.clone();
+        let (a, b) = (broker.request(mk("ap_a")), broker.request(mk("ap_b")));
+        let wsid = broker.workspace().to_string();
+        let h = tokio::runtime::Handle::current();
+        let (sock, tok, nsock, ntok, rsock, rtok, hsock, htok) = (s.sock.clone(), s.console.clone(), s.narrator_sock.clone(), s.narrator.clone(), s.relay_sock.clone(), s.relay.clone(), s.host_sock.clone(), s.host.clone());
+        let b2 = broker.clone();
+        let seen = blocking(move || {
+            let _g = h.enter();
+            let attach = |sock: &PathBuf, tok: &str| {
+                let mut c = Client::connect(sock).unwrap();
+                c.set_read_timeout(Some(Duration::from_secs(10))).unwrap();
+                c.hello(tok).unwrap();
+                c
+            };
+            let reason = |r: Result<Value, ClientError>| match r {
+                Err(ClientError::Rpc { code: c, data, .. }) => (Some(c), data.and_then(|d| d["reason"].as_str().map(String::from))),
+                Ok(_) => (None, Some("ok".into())),
+                Err(_) => (None, None),
+            };
+            let report = json!({"stdin_tty": true, "stdout_tty": true, "env": ["PATH"], "parents": ["zsh"]});
+            // no authenticated console: a wrong token is refused at hello, and no other socket has these methods
+            let mut bad = Client::connect(&sock).unwrap();
+            assert!(bad.hello("not-the-token").is_err());
+            for (sk, tk) in [(&nsock, &ntok), (&rsock, &rtok), (&hsock, &htok)] {
+                let mut c = attach(sk, tk);
+                for m in ["approval.challenge", "approval.attempt", "approval.challenge_withdraw"] {
+                    let (code, why) = reason(c.call(m, json!({"card_id": "ap_a", "report": report, "card_hash": "x", "plan_hash": "x", "action": "once", "code": "2222"})));
+                    assert!(code.is_some() && why.as_deref() != Some("ok"), "{m} on a scope that is not the console's");
+                }
+            }
+            let mut c1 = attach(&sock, &tok);
+            let card_of = |c: &mut Client, id: &str| c.call("approval.list", json!({})).unwrap().as_array().unwrap().iter().find(|x| x["approval_id"] == id).cloned().unwrap();
+            // a peer that is the daemon's own process (as a span's tool is) is sent no code; a relayed terminal neither
+            assert_eq!(reason(c1.call("approval.challenge", json!({"card_id": "ap_a", "report": report}))), (Some(code::FORBIDDEN), Some("no_terminal_evidence".into())), "the daemon's own descendant");
+            b2.allow_any_peer();
+            for env in [json!(["TMUX"]), json!(["SSH_TTY"]), json!(["STY"])] {
+                assert_eq!(reason(c1.call("approval.challenge", json!({"card_id": "ap_a", "report": {"stdin_tty": true, "stdout_tty": true, "env": env, "parents": ["zsh"]}}))), (Some(code::FORBIDDEN), Some("no_terminal_evidence".into())), "{env}");
+            }
+            assert_eq!(reason(c1.call("approval.challenge", json!({"card_id": "ap_a", "report": {"stdin_tty": true, "stdout_tty": true, "env": [], "parents": ["sshd"]}}))).1.as_deref(), Some("no_terminal_evidence"));
+            let mut all_replies = String::new();
+            // card a: a code; a reissue of the same id with the same hashes; the old code, withdraw and attempt are all refused
+            let ca = card_of(&mut c1, "ap_a");
+            let code1 = c1.call("approval.challenge", json!({"card_id": "ap_a", "report": report})).unwrap()["code"].as_str().unwrap().to_string();
+            assert_eq!(code1.len(), 4);
+            let _again = b2.request(mk("ap_a"));
+            let ca2 = card_of(&mut c1, "ap_a");
+            assert_eq!((ca["payload_blake3"].clone(), ca["plan_hash"].clone()), (ca2["payload_blake3"].clone(), ca2["plan_hash"].clone()));
+            assert_ne!(ca["instance"], ca2["instance"], "a reissue is a new instance");
+            let attempt = |c: &mut Client, card: &Value, id: &str, action: &str, code: &str| c.call("approval.attempt", json!({"card_id": id, "workspace": wsid, "card_hash": card["payload_blake3"], "plan_hash": card["plan_hash"], "action": action, "code": code}));
+            let r = attempt(&mut c1, &ca, "ap_a", "once", &code1);
+            all_replies.push_str(&format!("{r:?}"));
+            assert_eq!(reason(r).1.as_deref(), Some("card_replaced"), "the old code answers nothing of the reissued card");
+            assert!(c1.call("approval.challenge_withdraw", json!({"card_id": "ap_a", "instance": ca["instance"]})).is_err(), "a withdraw naming the old generation ends nothing");
+            let code2 = c1.call("approval.challenge", json!({"card_id": "ap_a", "report": report})).unwrap()["code"].as_str().unwrap().to_string();
+            assert_ne!(code1, code2, "the reissue excludes the earlier code of the request");
+            assert_eq!(c1.call("approval.challenge_withdraw", json!({"card_id": "ap_a", "instance": ca2["instance"]})).unwrap()["withdrawn"], true);
+            let r = attempt(&mut c1, &ca2, "ap_a", "once", &code2);
+            all_replies.push_str(&format!("{r:?}"));
+            assert_eq!(reason(r).1.as_deref(), Some("no_terminal_evidence"), "withdrawn for good");
+            // card b: a right guess against a third wrong one, in each order, on one connection and another that was not challenged
+            let cb = card_of(&mut c1, "ap_b");
+            let code_b = c1.call("approval.challenge", json!({"card_id": "ap_b", "report": report})).unwrap()["code"].as_str().unwrap().to_string();
+            let wrong = if code_b == "2222" { "3333" } else { "2222" };
+            let mut c2 = attach(&sock, &tok);
+            assert_eq!(reason(attempt(&mut c2, &cb, "ap_b", "once", &code_b)).1.as_deref(), Some("wrong_session"), "another connection holds no code");
+            for _ in 0..2 {
+                let r = attempt(&mut c1, &cb, "ap_b", "once", wrong);
+                all_replies.push_str(&format!("{r:?}"));
+                assert_eq!(reason(r).1.as_deref(), Some("card_code_mismatch"));
+            }
+            let r = attempt(&mut c1, &cb, "ap_b", "once", wrong);
+            all_replies.push_str(&format!("{r:?}"));
+            assert_eq!(reason(r).1.as_deref(), Some("card_code_mismatch"), "the third wrong code");
+            let r = attempt(&mut c1, &cb, "ap_b", "once", &code_b);
+            all_replies.push_str(&format!("{r:?}"));
+            assert_eq!(reason(r).1.as_deref(), Some("strikes_spent"), "the right code after the third wrong one");
+            // the code is in the challenge's own replies only (checked below against the logs), never in the card lists
+            let lists = format!("{}{}", c1.call("approval.list", json!({})).unwrap(), c2.call("session.snapshot", json!({"mission_id": "m1"})).unwrap());
+            all_replies.push_str(&lists);
+            assert!(!all_replies.contains(&code1) && !all_replies.contains(&code2) && !all_replies.contains(&code_b), "no reply but the challenge's carries a code");
+            (vec![code1, code2, code_b], wrong.to_string())
+        })
+        .await;
+        let mut hits = Vec::new();
+        for code in &seen.0 {
+            files_mentioning(&f.root, code, &mut hits);
+        }
+        assert!(hits.is_empty(), "no code is in any file under the workspace or home: {hits:?}");
+        assert!(broker.get("ap_b").is_some(), "the app can still answer a card whose terminal budget is spent");
+        drop((a, b));
     }
 
     #[tokio::test(flavor = "multi_thread")]

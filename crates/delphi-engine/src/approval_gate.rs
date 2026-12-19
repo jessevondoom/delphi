@@ -203,18 +203,21 @@ impl Broker {
     /// An approving answer through the gate. `kind` is the client the daemon's own channel check established. Refused answers leave
     /// the card pending; the broker's bound check still runs last, so a card answered or ended first reports who won.
     pub fn resolve_gated(&self, kind: ClientKind, form: Form, evidence: Option<Evidence>, a: &Asked<'_>, answer: Answer, by: &str) -> Result<Resolution, GateError> {
-        self.resolve_gated_with(kind, form, evidence, a, answer, by, None)
+        self.resolve_gated_with(kind, form, evidence, a, answer, by, None, None)
     }
 
     /// [`Broker::resolve_gated`] with more fields for the audit record (never a secret).
     #[allow(clippy::too_many_arguments)]
-    pub(crate) fn resolve_gated_with(&self, kind: ClientKind, form: Form, evidence: Option<Evidence>, a: &Asked<'_>, answer: Answer, by: &str, extra: Option<Value>) -> Result<Resolution, GateError> {
+    pub(crate) fn resolve_gated_with(&self, kind: ClientKind, form: Form, evidence: Option<Evidence>, a: &Asked<'_>, answer: Answer, by: &str, extra: Option<Value>, check: Option<&dyn Fn(&Request) -> Result<(), Refusal>>) -> Result<Resolution, GateError> {
         let who = self.gate.who(kind, true).map_err(GateError::Refused)?;
         let s = Submission { workspace: a.workspace.into(), card_id: a.id.into(), card_hash: a.hash.into(), plan_hash: a.plan_hash.into(), instance: a.instance.into(), edit: None, form, evidence };
         // Run under the broker's lock after its own checks: the ledger's token is spent only for an answer that will commit, and the
         // audit record is stored with the winning resolution (a refused answer leaves the card pending; a loser leaves no record).
         let mut step = |card: &Request| -> Result<Value, Refusal> {
             let now = Instant::now();
+            if let Some(check) = check {
+                check(card)?;
+            }
             let token = self.gate.ledger.answer(&who, &s, now)?;
             self.gate.ledger.consume(&token, &plan_hash_of(card), now)?;
             let mut rec = Ledger::record(&token);
@@ -225,6 +228,9 @@ impl Broker {
             }
             if let (Some(Value::Object(more)), Some(obj)) = (&extra, rec.as_object_mut()) {
                 obj.extend(more.clone());
+                if check.is_some() {
+                    obj.insert("strikes".into(), json!(self.gate.codes.strikes(a.id)));
+                }
             }
             Ok(rec)
         };
@@ -240,8 +246,18 @@ impl Broker {
             return Err(no);
         }
         let _order = self.gate.attempts.lock().unwrap();
-        let (Some(_), Some(instance)) = (self.get(id), self.gate.ledger.instance_of(id)) else { return Err(no) };
-        self.gate.codes.offer(id, &instance, session)
+        // Under the broker's lock: the card's instance and the code drawn for it are of the same generation.
+        self.under_pending(id, |_| match self.gate.ledger.instance_of(id) {
+            Some(instance) => self.gate.codes.offer(id, &instance, session),
+            None => Err(no),
+        })
+        .unwrap_or(Err(no))
+    }
+
+    /// Tests that cannot give a real peer process (the test process is the daemon's own) let any peer be eligible.
+    #[cfg(test)]
+    pub(crate) fn allow_any_peer(&self) {
+        self.gate.any_peer.store(true, std::sync::atomic::Ordering::SeqCst);
     }
 
     fn peer_allowed(&self, peer: Option<i32>) -> bool {
@@ -253,9 +269,9 @@ impl Broker {
     }
 
     /// `approval.challenge_withdraw`: end the challenge for good, if `session` is the one that received it.
-    pub fn challenge_withdraw(&self, id: &str, session: u64) -> bool {
+    pub fn challenge_withdraw(&self, id: &str, session: u64, instance: Option<&str>) -> bool {
         let _order = self.gate.attempts.lock().unwrap();
-        self.gate.codes.withdraw(id, session)
+        self.gate.codes.withdraw(id, session, instance)
     }
 
     /// `approval.attempt`: one step in the broker's critical section (`specs/058` §26.3 item 4). The card must be pending, the session the
@@ -265,41 +281,46 @@ impl Broker {
     pub fn attempt(&self, session: u64, a: &Attempt<'_>, by: &str) -> Result<Resolution, AttemptError> {
         let _order = self.gate.attempts.lock().unwrap();
         let gone = AttemptError::Reason("card_resolved");
-        let (Some(card), Some(instance)) = (self.get(a.id), self.gate.ledger.instance_of(a.id)) else { return Err(gone) };
-        self.gate.codes.precheck(a.id, &instance, session)?;
-        if card.workspace != a.workspace {
-            return Err(AttemptError::Reason("wrong_workspace"));
-        }
-        if card.payload_blake3 != a.card_hash {
-            return Err(AttemptError::Reason("card_changed"));
-        }
-        if plan_hash_of(&card) != a.plan_hash {
-            return Err(AttemptError::Reason("plan_changed"));
-        }
         if !a.edit_hash.is_empty() {
             return Err(AttemptError::Reason("edit_mismatch"));
         }
-        if self.deadline_passed(a.id) {
-            return Err(AttemptError::Reason("card_expired"));
-        }
         let answer = match a.action {
             "once" => Answer::Allow,
-            "similar" if card.similar_allowed() => Answer::AllowSimilar,
-            "session" if card.session_allowed() => Answer::AllowSession,
-            // Red, or a card whose `similar` or `session` would create an E4 standing-policy entry (not built: those go to the app)
-            "similar" | "session" => return Err(AttemptError::Reason("action_not_allowed")),
+            "similar" => Answer::AllowSimilar,
+            "session" => Answer::AllowSession,
             _ => return Err(AttemptError::Reason("unknown_action")),
         };
-        self.gate.codes.compare(a.id, a.code)?;
-        let strikes = self.gate.codes.strikes(a.id);
+        let Some(instance) = self.gate.ledger.instance_of(a.id) else { return Err(gone) };
+        // Every check that depends on the card's current state runs inside the broker's critical section (the card cannot be raised
+        // again between a check and the answer): the instance, the session, the strikes, the plan, then the code itself.
+        let why = std::cell::Cell::new(None::<AttemptError>);
+        let check = |card: &Request| -> Result<(), Refusal> {
+            let no = |e: AttemptError| {
+                why.set(Some(e));
+                Refusal::Stale
+            };
+            if self.gate.ledger.instance_of(a.id).as_deref() != Some(instance.as_str()) {
+                return Err(no(AttemptError::Reason("card_replaced")));
+            }
+            self.gate.codes.precheck(a.id, &instance, session).map_err(|e| no(e.into()))?;
+            if plan_hash_of(card) != a.plan_hash {
+                return Err(no(AttemptError::Reason("plan_changed")));
+            }
+            self.gate.codes.compare(a.id, a.code).map_err(|e| no(e.into()))
+        };
         let ev = Evidence { kind: OriginKind::TtyCardCode, pasted: false, inserted: false, paste_observed: true };
         let asked = Asked { workspace: a.workspace, id: a.id, hash: a.card_hash, plan_hash: a.plan_hash, instance: &instance };
-        let extra = json!({"code_matched": true, "strikes": strikes, "action": a.action});
-        match self.resolve_gated_with(ClientKind::Chat, Form::BoundAction, Some(ev), &asked, answer, by, Some(extra)) {
+        // The strike count is read inside the step too, after the comparison, so the record is the budget at the winning attempt.
+        let extra = json!({"code_matched": true, "action": a.action});
+        match self.resolve_gated_with(ClientKind::Chat, Form::BoundAction, Some(ev), &asked, answer, by, Some(extra), Some(&check)) {
             Ok(r) => Ok(r),
+            Err(GateError::Resolve(ResolveError::Gone { resolution: Some(Resolution::TimedOut), .. })) => Err(AttemptError::Reason("card_expired")),
             Err(GateError::Resolve(ResolveError::Gone { .. })) => Err(gone),
+            Err(GateError::Resolve(ResolveError::PayloadMismatch)) => Err(AttemptError::Reason("card_changed")),
+            Err(GateError::Resolve(ResolveError::WrongWorkspace)) => Err(AttemptError::Reason("wrong_workspace")),
+            Err(GateError::Resolve(ResolveError::SimilarNotAllowedForRed)) => Err(AttemptError::Reason("action_not_allowed")),
             Err(GateError::Resolve(_)) => Err(AttemptError::Reason("card_changed")),
-            Err(GateError::Refused(_)) => Err(AttemptError::Reason("no_terminal_evidence")),
+            Err(GateError::Refused(_)) => Err(why.take().unwrap_or(AttemptError::Reason("no_terminal_evidence"))),
         }
     }
 
@@ -546,8 +567,8 @@ mod tests {
         let mut a = attempt_of(&c, "once", &code);
         a.card_hash = "other";
         assert_eq!(reason(b.attempt(7, &a, "c")), "card_changed");
-        assert!(!b.challenge_withdraw(&r.approval_id, 8), "only the session that was challenged may withdraw");
-        assert!(b.challenge_withdraw(&r.approval_id, 7));
+        assert!(!b.challenge_withdraw(&r.approval_id, 8, None), "only the session that was challenged may withdraw");
+        assert!(b.challenge_withdraw(&r.approval_id, 7, None));
         assert_eq!(reason(b.attempt(7, &attempt_of(&c, "once", &code), "c")), "no_terminal_evidence", "withdrawn for good");
         assert!(b.challenge(&r.approval_id, 7, Some(1), &console_report()).is_err());
         assert!(b.resolve_gated(ClientKind::App, Form::BoundAction, button(), &asked(&c), Answer::Allow, "app:k").is_ok(), "the app still can");
@@ -562,6 +583,55 @@ mod tests {
         let code = b.challenge(&r.approval_id, 7, Some(1), &console_report()).unwrap();
         b.gate.raise(&r, Duration::from_secs(120));
         assert_eq!(reason(b.attempt(7, &attempt_of(&c, "once", &code), "c")), "card_replaced");
+    }
+
+    /// Reissued under the same id with the same hashes and a new deadline: an answer made for the earlier card is refused, an earlier
+    /// card's timer ends nothing of the later one, and the strikes carry over.
+    #[tokio::test(start_paused = true)]
+    async fn the_same_card_raised_again_with_the_same_hashes_refuses_the_old_answer_and_keeps_the_budget() {
+        let b = Broker::new("ap_");
+        open_peers(&b);
+        let r = Request { timeout: Duration::from_secs(60), ..card(&b, "t1") };
+        let (id, c1) = (r.approval_id.clone(), b.card(&r));
+        let code1 = b.challenge(&id, 7, Some(1), &console_report()).unwrap();
+        let wrong = if code1 == "2222" { "3333" } else { "2222" };
+        assert_eq!(reason(b.attempt(7, &attempt_of(&c1, "once", wrong), "c")), "card_code_mismatch");
+        // the same id, payload and plan: a new generation with a new deadline
+        let _w = b.request(Request { timeout: Duration::from_secs(120), ..r.clone() });
+        let c2 = b.card(&r);
+        assert_ne!(c1["instance"], c2["instance"]);
+        assert_eq!(c1["payload_blake3"], c2["payload_blake3"]);
+        assert_eq!(reason(b.attempt(7, &attempt_of(&c1, "once", &code1), "c")), "card_replaced", "the old code is void");
+        let code2 = b.challenge(&id, 7, Some(1), &console_report()).unwrap();
+        assert_ne!(code1, code2, "a replacement excludes every earlier code of the request");
+        assert_eq!(reason(b.attempt(7, &attempt_of(&c1, "once", &code2), "c")), "card_replaced", "an answer bound to the old instance never answers the new card");
+        // the first generation's timer fires at 60 s and ends nothing of the second
+        tokio::time::sleep(Duration::from_secs(61)).await;
+        assert!(b.get(&id).is_some(), "the earlier timer did not end the later card");
+        assert_eq!(b.gate.codes.strikes(&id), 1, "strikes carried over, and the earlier timer did not clear them");
+        assert_eq!(reason(b.attempt(7, &attempt_of(&c2, "once", &code2), "c")), "ok");
+    }
+
+    #[tokio::test]
+    async fn a_withdraw_names_its_generation_and_the_ninth_draw_is_never_made() {
+        let b = Broker::new("ap_");
+        open_peers(&b);
+        let r = card(&b, "t1");
+        let id = r.approval_id.clone();
+        let old = b.card(&r)["instance"].as_str().unwrap().to_string();
+        b.challenge(&id, 7, Some(1), &console_report()).unwrap();
+        let _w = b.request(r.clone());
+        let code = b.challenge(&id, 7, Some(1), &console_report()).unwrap();
+        assert!(!b.challenge_withdraw(&id, 7, Some(&old)), "a withdraw for the earlier card ends nothing of the later one");
+        let c = b.card(&r);
+        assert_eq!(reason(b.attempt(7, &attempt_of(&c, "once", &code), "c")), "ok");
+        let r = card(&b, "t2");
+        for n in 1..=9 {
+            let again = b.request(r.clone());
+            let _ = again;
+            let got = b.challenge(&r.approval_id, 7, Some(1), &console_report());
+            assert_eq!(got.is_ok(), n <= 8, "draw {n}");
+        }
     }
 
     #[tokio::test]
