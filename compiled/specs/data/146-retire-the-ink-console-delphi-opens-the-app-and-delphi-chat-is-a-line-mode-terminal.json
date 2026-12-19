@@ -406,25 +406,25 @@
     },
     {
       "level": 3,
-      "line": 1153,
+      "line": 1172,
       "number": "18.3",
       "title": "Acceptance criteria"
     },
     {
       "level": 3,
-      "line": 1172,
+      "line": 1210,
       "number": "18.4",
       "title": "Slices"
     },
     {
       "level": 3,
-      "line": 1176,
+      "line": 1214,
       "number": "18.5",
       "title": "Options considered"
     },
     {
       "level": 3,
-      "line": 1183,
+      "line": 1221,
       "number": "18.6",
       "title": "Review"
     }
@@ -432,7 +432,7 @@
   "schema_version": 1,
   "source": {
     "path": "specs/146-retire-the-ink-console-delphi-opens-the-app-and-delphi-chat-is-a-line-mode-terminal.md",
-    "sha256": "d23566defaa99f69cdba66dee7434238d0741eb52a31c47719b139e73cc2461e"
+    "sha256": "692ab14b0ce8f0e8475aa50adc43ebe39311c8bd781708a874870967573dd085"
   },
   "source_status_at_hash": {
     "line": {
@@ -445,7 +445,7 @@
       },
       "text": "status: approved"
     },
-    "sha256": "d23566defaa99f69cdba66dee7434238d0741eb52a31c47719b139e73cc2461e",
+    "sha256": "692ab14b0ce8f0e8475aa50adc43ebe39311c8bd781708a874870967573dd085",
     "word": "approved"
   },
   "spec": {
