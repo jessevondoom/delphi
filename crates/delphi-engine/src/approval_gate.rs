@@ -21,8 +21,12 @@ use std::time::Instant;
 /// displayed but is not security-relevant: it is not bound. (For a broker card the action that runs is the request object itself,
 /// so the check at launch (`Ledger::consume`) re-derives this hash from it; a dispatch plan is re-evaluated at its own launch, E3-1.)
 pub fn plan_hash_of(r: &Request) -> String {
-    if let Some(h) = r.payload["plan_hash"].as_str().filter(|h| !h.is_empty()) {
-        return h.to_string();
+    // Only a dispatch card's plan hash is taken from its payload: the engine builds those payloads and computes the hash itself
+    // (E3-1). Any other card's payload is not trusted to name its own plan hash.
+    if r.tool == "dispatch_agent" {
+        if let Some(h) = r.payload["plan_hash"].as_str().filter(|h| !h.is_empty()) {
+            return h.to_string();
+        }
     }
     let fields = [r.tool.as_str(), r.pattern.as_str(), &format!("{:?}", r.tier), r.worktree.as_deref().unwrap_or(""), r.workspace.as_str(), r.payload_blake3.as_str()];
     hash_text(&serde_json::to_string(&fields).unwrap_or_default())
@@ -65,6 +69,11 @@ impl Gate {
 
     pub(crate) fn withdraw(&self, id: &str) {
         self.ledger.withdraw(id);
+    }
+
+    /// Keep the audit record of the answer that is committing (called under the broker's lock).
+    pub(crate) fn store_origin(&self, id: &str, rec: Value) {
+        self.origins.lock().unwrap().insert(id.into(), rec);
     }
 
     /// The daemon vouches for a client whose own channel it has already checked (the app's paired key with `answer`, the console's
@@ -115,29 +124,22 @@ impl Broker {
     /// the card pending; the broker's bound check still runs last, so a card answered or ended first reports who won.
     pub fn resolve_gated(&self, kind: ClientKind, form: Form, evidence: Option<Evidence>, a: &Asked<'_>, answer: Answer, by: &str) -> Result<Resolution, GateError> {
         let who = self.gate.who(kind, true).map_err(GateError::Refused)?;
-        let Some(card) = self.get(a.id).filter(|_| !self.bound_fails(a.workspace, a.id, a.hash)) else {
-            return self.resolve_bound(a.workspace, a.id, a.hash, answer, by).map_err(GateError::Resolve);
-        };
         let s = Submission { workspace: a.workspace.into(), card_id: a.id.into(), card_hash: a.hash.into(), plan_hash: a.plan_hash.into(), instance: a.instance.into(), edit: None, form, evidence };
-        let now = Instant::now();
-        let token = self.gate.ledger.answer(&who, &s, now).map_err(GateError::Refused)?;
-        self.gate.ledger.consume(&token, &plan_hash_of(&card), now).map_err(GateError::Refused)?;
-        // The audit record is stored before the answer commits, so the waiter that wakes on the commit always finds it (an answer that
-        // then loses its race takes the record back).
-        let mut rec = Ledger::record(&token);
-        if kind == ClientKind::App {
-            // What the daemon cannot check itself: the window's `trusted` and `on_button` are the renderer's own report (§24.14 E3-6
-            // item 3 wants a confirmation minted in the Tauri side's trusted UI; that is not built). Only `past_guard` is the bridge's.
-            rec["renderer_claims"] = json!(["trusted", "on_button"]);
-        }
-        self.gate.origins.lock().unwrap().insert(a.id.into(), rec);
-        match self.resolve_bound(a.workspace, a.id, a.hash, answer, by) {
-            Ok(r) => Ok(r),
-            Err(e) => {
-                self.gate.origins.lock().unwrap().remove(a.id);
-                Err(GateError::Resolve(e))
+        // Run under the broker's lock after its own checks: the ledger's token is spent only for an answer that will commit, and the
+        // audit record is stored with the winning resolution (a refused answer leaves the card pending; a loser leaves no record).
+        let mut step = |card: &Request| -> Result<Value, Refusal> {
+            let now = Instant::now();
+            let token = self.gate.ledger.answer(&who, &s, now)?;
+            self.gate.ledger.consume(&token, &plan_hash_of(card), now)?;
+            let mut rec = Ledger::record(&token);
+            if kind == ClientKind::App {
+                // What the daemon cannot check itself: the window's `trusted` and `on_button` are the renderer's own report (§24.14
+                // E3-6 item 3 wants a confirmation minted in the Tauri side's trusted UI; that is not built). Only `past_guard` is the bridge's.
+                rec["renderer_claims"] = json!(["trusted", "on_button"]);
             }
-        }
+            Ok(rec)
+        };
+        self.resolve_with(a.workspace, a.id, a.hash, answer, by, Some(&mut step))
     }
 
     /// The audit record of a card's gated answer (operator, client, origin, `paste_observed`, ids and hashes; no secret), once.
@@ -230,7 +232,7 @@ mod tests {
         }
         assert_eq!(plan_hash_of(&Request { summary: "other words".into(), ..r.clone() }), plan_hash_of(&r), "the summary is the agent's words");
         assert!(shown["instance"].as_str().is_some_and(|i| i.len() == 32));
-        let dispatch = Request { payload: json!({"tool": "dispatch_agent", "plan_hash": "ph1"}), ..r };
+        let dispatch = Request { tool: "dispatch_agent".into(), payload: json!({"tool": "dispatch_agent", "plan_hash": "ph1"}), ..r };
         assert_eq!(plan_hash_of(&dispatch), "ph1", "a dispatch card binds the plan it shows");
     }
 
@@ -300,5 +302,42 @@ mod tests {
         assert!(matches!(wrong_client, Err(GateError::Refused(Refusal::WrongClient))), "a terminal's evidence under the app's channel");
         assert!(line(seen(whole)).is_ok());
         assert_eq!(b.take_origin(&r.approval_id).unwrap()["client"], "chat");
+    }
+
+    #[tokio::test]
+    async fn a_deny_or_a_timeout_that_wins_leaves_no_origin_and_a_refused_decision_leaves_the_card_answerable() {
+        let b = Broker::new("ap_");
+        // a deny wins: nothing gated committed, so there is no origin to find
+        let r = card(&b, "t1");
+        let c = b.card(&r);
+        assert!(b.resolve(&r.approval_id, &r.payload_blake3, Answer::Deny { reason: "no".into() }, "console-1").is_ok());
+        let late = b.resolve_gated(ClientKind::App, Form::BoundAction, button(), &asked(&c), Answer::Allow, "app:k");
+        assert!(matches!(late, Err(GateError::Resolve(ResolveError::Gone { .. }))), "{late:?}");
+        assert!(b.take_origin(&r.approval_id).is_none(), "the losing answer left no origin");
+        // a timeout wins
+        let w = b.request(Request { timeout: Duration::from_millis(20), ..b.get(&card(&b, "t2").approval_id).unwrap() });
+        let id = w.approval_id.clone();
+        assert_eq!(w.wait().await, Resolution::TimedOut);
+        assert!(b.take_origin(&id).is_none(), "a timeout leaves no origin");
+        // a decision the card refuses (allow-similar on a Red card) is refused by the broker before the ledger token is spent
+        let red = b.request(Request { tier: Tier::Red, ..b.get(&card(&b, "t3").approval_id).unwrap() });
+        let red_id = red.approval_id.clone();
+        let rr = b.get(&red_id).unwrap();
+        let rc = b.card(&rr);
+        let refused = b.resolve_gated(ClientKind::App, Form::BoundAction, button(), &asked(&rc), Answer::AllowSimilar, "app:k");
+        assert!(matches!(refused, Err(GateError::Resolve(ResolveError::SimilarNotAllowedForRed))), "{refused:?}");
+        assert!(b.take_origin(&red_id).is_none());
+        assert!(b.resolve_gated(ClientKind::App, Form::BoundAction, button(), &asked(&rc), Answer::Allow, "app:k").is_ok(), "the card is still answerable through the gate");
+        assert!(b.take_origin(&red_id).is_some());
+    }
+
+    #[tokio::test]
+    async fn only_a_dispatch_card_names_its_own_plan_hash() {
+        let b = Broker::new("ap_");
+        let r = card(&b, "t1");
+        let forged = Request { payload: json!({"path": "x", "plan_hash": "forged"}), ..r.clone() };
+        assert_ne!(plan_hash_of(&forged), "forged", "a tool card's payload does not choose its plan hash");
+        let dispatch = Request { tool: "dispatch_agent".into(), payload: json!({"plan_hash": "ph1"}), ..r };
+        assert_eq!(plan_hash_of(&dispatch), "ph1");
     }
 }

@@ -24,6 +24,7 @@
 //!   its [`Reopened`] guard lives, and ends the task again when the guard drops, on every exit path (an error, a panic, or a
 //!   future that is cancelled), so a reopened task can never be left open (`specs/138a` §14.8 item 16, fix F4).
 
+use crate::approval_input::Refusal;
 use crate::tools::{ActionKind, Classified, ToolTier};
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -399,34 +400,51 @@ impl Broker {
     /// approves; it is refused when the card has expired or was already answered (`Gone`), belongs to another
     /// workspace, or shows another action than the one the answer approves. Under one lock, so of two concurrent
     /// answers exactly one commits. `by` identifies the answering console for the others to see.
-    /// Whether the pending card is not the one asked about (another workspace or action) or is past its deadline: the bound check
-    /// then reports it, so the gate never turns these into a refusal about evidence.
-    pub(crate) fn bound_fails(&self, workspace: &str, id: &str, hash: &str) -> bool {
-        let st = self.state.lock().unwrap();
-        st.pending.get(id).is_some_and(|p| p.req.workspace != workspace || p.req.payload_blake3 != hash || tokio::time::Instant::now() >= p.deadline)
+    pub fn resolve_bound(&self, workspace: &str, approval_id: &str, payload_blake3: &str, answer: Answer, by: &str) -> Result<Resolution, ResolveError> {
+        self.resolve_with(workspace, approval_id, payload_blake3, answer, by, None).map_err(|e| match e {
+            crate::approval_gate::GateError::Resolve(e) => e,
+            crate::approval_gate::GateError::Refused(_) => unreachable!("no gate step was given"),
+        })
     }
 
-    pub fn resolve_bound(&self, workspace: &str, approval_id: &str, payload_blake3: &str, answer: Answer, by: &str) -> Result<Resolution, ResolveError> {
+    /// [`Broker::resolve_bound`] with an optional gate step (`specs/058` §24.14 E3-6). Every broker check (pending, workspace,
+    /// deadline, payload, decision) runs first, under the broker's lock; only then does the gate step run (it spends the ledger's
+    /// token) and return the audit record of the answer, which is stored in the same critical section as the winning resolution. A
+    /// refused step leaves the card pending and answerable; an answer that loses, or a deny or a timeout that wins, leaves no record.
+    pub(crate) fn resolve_with(
+        &self,
+        workspace: &str,
+        approval_id: &str,
+        payload_blake3: &str,
+        answer: Answer,
+        by: &str,
+        gate_step: Option<&mut dyn FnMut(&Request) -> Result<Value, Refusal>>,
+    ) -> Result<Resolution, crate::approval_gate::GateError> {
+        use crate::approval_gate::GateError;
         let mut st = self.state.lock().unwrap();
         let Some(p) = st.pending.get(approval_id) else {
             let prior = st.resolved.get(approval_id).cloned();
-            return Err(ResolveError::Gone { resolution: prior.as_ref().map(|(r, _)| r.clone()), by: prior.map(|(_, b)| b) });
+            return Err(GateError::Resolve(ResolveError::Gone { resolution: prior.as_ref().map(|(r, _)| r.clone()), by: prior.map(|(_, b)| b) }));
         };
         if p.req.workspace != workspace {
-            return Err(ResolveError::WrongWorkspace);
+            return Err(GateError::Resolve(ResolveError::WrongWorkspace));
         }
         if tokio::time::Instant::now() >= p.deadline {
             // Expired: end it here as the timer would, so a late answer never wins a race against a slow timer.
             let p = st.pending.remove(approval_id).expect("checked above");
             st.resolved.insert(approval_id.to_string(), (Resolution::TimedOut, "timeout".into()));
             let _ = p.tx.send(Resolution::TimedOut);
-            return Err(ResolveError::Gone { resolution: Some(Resolution::TimedOut), by: Some("timeout".into()) });
+            return Err(GateError::Resolve(ResolveError::Gone { resolution: Some(Resolution::TimedOut), by: Some("timeout".into()) }));
         }
         if p.req.payload_blake3 != payload_blake3 {
-            return Err(ResolveError::PayloadMismatch);
+            return Err(GateError::Resolve(ResolveError::PayloadMismatch));
         }
         if answer == Answer::AllowSimilar && !p.req.similar_allowed() || answer == Answer::AllowSession && !p.req.session_allowed() {
-            return Err(ResolveError::SimilarNotAllowedForRed);
+            return Err(GateError::Resolve(ResolveError::SimilarNotAllowedForRed));
+        }
+        if let Some(step) = gate_step {
+            let rec = step(&p.req).map_err(GateError::Refused)?;
+            self.gate.store_origin(approval_id, rec);
         }
         let p = st.pending.remove(approval_id).expect("checked above");
         let resolution = match answer {
