@@ -397,12 +397,18 @@
       "line": 774,
       "number": "18.9",
       "title": "What is not verified"
+    },
+    {
+      "level": 3,
+      "line": 781,
+      "number": "18.10",
+      "title": "Erratum 106-A9-E1 (draft): the orchestrator's size bound in AC 4, and X10's punctuation"
     }
   ],
   "schema_version": 1,
   "source": {
     "path": "specs/106-compact-packs-and-role-subagents-a-charter-excerpt-a-hash-check-and-a-worker-file-for-every-role.md",
-    "sha256": "704302c9aa87152310b9e98383b5c703d55488fbb859a78cc9da30afbda039c4"
+    "sha256": "975991dc8e6d77ad4c2c0b333af377afe2834b5cf0aef2bd602f3365fa3f0b38"
   },
   "source_status_at_hash": {
     "line": {
@@ -415,7 +421,7 @@
       },
       "text": "status: approved   # by the operator, 2026-11-13, in a host session (\"approve all your plans and suggestions and go\"). The approval was given to the plan this spec carries out (workstream 2: a deterministic governance digest with the full charter by reference, `pack_hash` in `list_roles`, fetch-if-changed, agent files for every role) BEFORE this text was written; the operator has not read the text."
     },
-    "sha256": "704302c9aa87152310b9e98383b5c703d55488fbb859a78cc9da30afbda039c4",
+    "sha256": "975991dc8e6d77ad4c2c0b333af377afe2834b5cf0aef2bd602f3365fa3f0b38",
     "word": "approved"
   },
   "spec": {
