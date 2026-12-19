@@ -24,7 +24,7 @@ tags: [spec, console, tui, app, control-plane, chat, ci, retirement]
 > **Amendment 146-A3 (§14) was approved by the operator on 2026-12-11:** "146-A3 is approved, but run the red team review to ensure there are no p0s". It reclasses rows 10, 22, 28, 29, 30, 41 and 43 (138b C1-C3) to `terminal` with named commands, so R1 no longer waits on C1-C3; 138b P4b and P6 go ahead.
 > **Amendment 146-A4 (§15) was approved by the operator on 2026-12-11** ("yes i approve 146-A4 and please do run red team passes"): row 9 (timers) is kept at a terminal (chat `/timer`, `delphi timers`); the app has no timers, and 138b P6 is narrowed to the restart banner.
 > **Amendment 146-A5 (§16) was approved by the operator on 2026-12-12** ("1139 and 1140 are approved, merge them. 1137 has conflicts — get it ready and i'll merge it"): row 12 is met by the app's in-place "Show all"; rows 40 and 53 are brought into the app by 138b's new slices P8 and P9 (138b-A7).
-> **Amendment 146-A7 (§18) is a draft** (2026-12-18), not yet approved: while an approval card waits, `delphi chat` reads in raw mode with bracketed paste on, so a terminal "yes" carries the paste evidence spec 058 E3-6 item 3 requires.
+> **Amendment 146-A7 (§18) is a draft** (2026-12-18, revision 6), not yet approved: a card that `delphi chat` can allow carries a 4-character code, and the terminal allows only with `y <code>`. The console stays in line mode with no paste markers. It pairs with 058-A14.
 
 ---
 
@@ -1102,7 +1102,7 @@ A cross-family red-team read (t_0008, openai gpt-6.2-sol, 2026-12-13) found **no
 | P2: hints must reach a working command | The hint test parses against `CMDS`; G3's dependency on P4a is named |
 
 
-## 18. Amendment 146-A7 (draft, 2026-12-18): raw mode and bracketed paste while a card waits
+## 18. Amendment 146-A7 (draft, 2026-12-18, revision 6): a terminal allow needs the card code
 
 **Status: draft.** This is a proposal and not permission. It takes effect only when the operator approves it, after a cross-family red-team read (§18.6).
 - **Drafted** on 2026-12-18 by the orchestrator session, after the builder of spec 058 E3-S2 part 2 found that the two specs conflict.
@@ -1117,200 +1117,104 @@ A cross-family red-team read (t_0008, openai gpt-6.2-sol, 2026-12-13) found **no
 
 So under 058 the terminal "yes" cannot carry evidence, and once approvals go through the ledger (058 E3-S2 part 2), `delphi chat` could no longer answer a card at all. AC-3 would then fail.
 
-### 18.2 The correction
+### 18.2 The correction (revision 6: a card code, not paste markers)
 
-**Two states.** The *terminal hold* runs from when `delphi chat` starts setting up the terminal for a card until it has finished restoring it. While the hold lasts, one reader owns terminal input. It reads from the TTY that `delphi chat` opened itself (`/dev/tty`), in raw mode (non-canonical, no echo). *Armed* is a narrower state inside the hold: the only time when bytes can form an answer. §2.2 item 1 stands unchanged outside a hold.
+Revisions 1 to 5 tried to prove a terminal "yes" was typed by using raw mode and bracketed paste. Five red-team reads found that a terminal can't prove either of two things: that it frames every paste, and that leftover pasted input can't reach the shell after `delphi chat` exits. So on 2026-12-18 the operator chose a different design: "short code works. 4 characters, letters and numbers". Revision 6 is that design. Amendment 058-A14 (058 §26) changes the evidence rule to match.
 
-1. **Starting a hold.** A hold starts when a card's prompt line has been printed and every eligibility check in item 5 has passed. It ends when the card has been answered, withdrawn, replaced or has expired, and no drain or quarantine (item 3) is active.
-   - **The handshake.** The reader saves the TTY mode and asks the terminal for its bracketed-paste state with the DECRQM request `ESC[?2004$p`. It then writes `ESC[?2004h` and asks again. Both queries go to the `/dev/tty` that is being read.
-   - **Which replies count.** A *reply recognizer* sits in front of every other parser for the whole hold. It accepts exactly one well-formed `ESC[?2004;Ps$y` per outstanding query stage, each within 200 ms of its query.
-     - The first reply must report a state that can be restored: `Ps` 1 or 2. That reply records the *prior paste state*.
-     - The second reply must report the mode set: `Ps` 1.
-   - **Anything else means no evidence for the session.** That includes a missing, late, split, malformed, duplicate or unsolicited report, or a `Ps` of 0, 3 or 4. Terminal answers stay off until `delphi chat` exits, so a late reply can never affect another card. Item 5's line is printed.
-   - **Report bytes never reach a parser.** After any query has been sent, line mode removes every DECRQM report sequence from its input before parsing, for the rest of the session. So a reply that completes after the hold ends never reaches ordinary chat or a slash command.
-   - **The mode bit is not trusted alone.** DECRQM shows only that the mode bit is set, not that pastes are actually framed. Evidence also needs a terminal listed in `chat::PASTE_FRAMING_TERMINALS` (item 5).
-2. **Arming.** The 300 ms focus guard counts from when the prompt line was flushed **and** the handshake succeeded.
-   - **Every byte passes the paste-frame tracker.** That covers every byte read after `ESC[?2004h`; none is flushed unread while paste mode is on.
-   - **The guard needs silence.** It restarts on every input byte. It never elapses while a frame is open, a drain or quarantine (item 3) is active, or an escape sequence is unfinished.
-   - **When the guard elapses,** the reader drains whatever input is queued: it reads it through the tracker, not with `TCIFLUSH`, and discards the content.
-     - If that read finds even one byte, the guard starts again. The reader arms only after a drain finds nothing, at the end of a fresh 300 ms of silence.
-     - On arming, the line parser is reset; the tracker keeps its state. If the queue can't be read, terminal answers are off (item 5).
-   - **An answer counts** only if every byte of it was read while armed, for that card.
-   - **Anything discarded before arming** is never an answer and never a prompt. If any input was discarded, the prompt line is printed again.
-   - **A partial line** when the card is replaced or withdrawn, or at resume, is discarded the same way.
-3. **A paste is never an answer and never a prompt.** Paste rejection covers the whole frame, from `ESC[200~` to `ESC[201~`, across newlines and reads.
-   - Every byte inside a frame is discarded, and none reaches the answer parser, ordinary chat or a slash command. An opening marker disarms the reader.
-   - **A complete frame:** one line says `pasted text does not answer a card: type it`. The reader is then unarmed, with a fresh guard (item 2), so the same card can still take a typed answer.
-   - **An incomplete frame** (no `ESC[201~` yet) puts the reader into a *drain*: it discards every byte until `ESC[201~`. Silence never ends a drain.
-   - **The 2 s deadline.** If the end marker hasn't arrived within 2 s of the opening marker, the paste is *unresolved*. Terminal answers for that card are off. One line says `paste did not end: answer this card in the Delphi app`. The drain becomes a *quarantine*, which keeps discarding until `ESC[201~`.
-   - **While a drain or quarantine is active:**
-     - The hold doesn't end: card expiry, withdrawal or replacement changes nothing about it.
-     - No byte reaches ordinary chat, and no card can arm.
-     - Cards that arrive are printed with item 5's line.
-   - **The 10 s deadline.** A quarantine that reaches 10 s from the opening marker ends `delphi chat`: it restores the terminal (item 4), prints `unfinished paste: delphi chat stopped so no part of it is read`, and exits with status 1. Restarting it is the way back. Bytes still arriving after the exit go to the terminal, as they would with any program that has exited; no Delphi parser reads them.
-   - **A frame that can't be parsed** is treated as an incomplete frame.
-4. **Stop, resume and exit.** These events end a hold at once, whatever state the reader is in:
-   - the Ctrl+C or Ctrl+Z byte
-   - SIGTSTP, SIGINT, SIGTERM or SIGHUP from outside
-   - an error return
-   - an unwinding panic
-
-   Ending a hold restores the saved TTY mode and the prior paste state, writing `ESC[?2004l` only if the prior state was off. Then comes `TCIFLUSH`, then the event's own action:
-   - **Ctrl+C** keeps its §2.2 item 3 meaning: it cancels the running task, or leaves on a second press within two seconds.
-   - **Ctrl+Z** stops the process with SIGSTOP. The signals act as they normally would.
-   - **On SIGCONT,** if a drain or quarantine was active, `delphi chat` exits as at the 10 s deadline before any parser gets input. Otherwise, a new hold (item 1, with a fresh handshake and guard) starts only if `delphi chat` is the terminal's foreground process again **and** the same card is still pending and unexpired. In every other case it stays in line mode.
-   - **Partial setup:** if any step of item 1 fails after the TTY mode changed or `ESC[?2004h` was written, both are rolled back before item 5 applies.
-   - **A failed restore write** is reported on stderr.
-   - **Not guaranteed:** an abort, SIGKILL or a lost terminal can't be caught, and the mode may be left changed. This is stated, not hidden.
-5. **When no evidence is possible, `delphi chat` doesn't answer.** In each case below it prints the card and `approve in the Delphi app, or run delphi chat directly in a supported local terminal (not inside tmux, screen or ssh)`. It takes no answer, by letter or slash form, and the card takes its normal course (OD-4).
-   - **Before any query is written,** in any of these cases:
-     - Standard input or output is not a terminal.
-     - `TERM` is unset or `dumb`.
-     - **The terminal isn't on the supported list.** The terminal program, from `TERM_PROGRAM` and its version, is not in `chat::PASTE_FRAMING_TERMINALS`. Each entry lists a terminal and a minimum version, with recorded evidence that it frames every paste and removes or neutralises `ESC[201~` inside pasted content. The list starts with the terminals verified in slice 2a's pull request, and adding an entry is a reviewed change to that table.
-     - **A multiplexer or relay is detected** (058 E3-6 item 3), by any of these:
-       - `TMUX`, `STY`, `SSH_CONNECTION`, `SSH_CLIENT` or `SSH_TTY` set
-       - a multiplexer, `script`, `expect`, `sshd`, `mosh-server` or `telnetd` process among the parents, checked even when no variable is set
-     - **The parent chain can't be read.** Not knowing is treated as a relay.
-     - Terminal answers are already off for the session (item 1).
-   - **During the handshake:** raw mode, a query or the enable write fails, or the handshake fails (item 1).
-   - **After arming would start:** the arming read fails, or a paste is unresolved or in quarantine (item 3).
-
-   `NO_COLOR` is a colour preference and does **not** turn any of this off. An unsupported, unconfirmed or remote terminal supplies no evidence, as 058 E3-6 item 3 and §24.16 (G-4) require. This amendment accepts no residual risk for such terminals.
-6. **Echo and feedback.** Output stays append-only: no cursor movement, erase or alternate screen, and no colour during a hold.
-   - `delphi chat` echoes printable characters itself, and Enter ends the line.
-   - Backspace drops the last character and prints `answer so far: <text>` on a new line, so the active text is never ambiguous.
-   - **Streamed reply text is held while a line is being typed at a card,** so echo and stream never interleave. The held text is printed when:
-     - the line ends
-     - the hold ends for any reason
-     - 2 seconds pass with no keystroke
-
-     A partial line is then shown again as `answer so far: <text>`.
-   - **The held text is bounded at 64 KiB.** Past that, it is saved whole, as §2.2 item 4 does for a long reply, and one line names `/more`.
-7. **Unchanged:**
-   - the answer letters and their meaning, the slash forms and the default deny (§2.2 item 5)
-   - the payload hash on the answer and the refusal of a changed action
+1. **§2.2 item 1 stands unchanged.** `delphi chat` stays in line mode and reads cooked lines. It never writes bracketed-paste, cursor or erase sequences. AC-1 is unchanged.
+2. **Every card that `delphi chat` can answer carries a card code** of 4 characters. The characters come from the 31-character alphabet `23456789ABCDEFGHJKMNPQRSTUVWXYZ`: digits and capital letters, without `0 1 I L O`, which look alike or sound alike to a screen reader.
+   - The daemon draws each code from the operating system's secure random source when it creates the card, and draws a fresh one when the card is replaced.
+   - The code is bound to the card id and its plan hash.
+   - Where the code is held, sent and recorded is set by 058 §26.2.
+3. **The prompt line names the code.**
+   - Amber and other non-Red cards: `allow? type y 4KQ7 to allow  (a 4KQ7 = similar, s 4KQ7 = this session, d = details, Enter = deny)`.
+   - Red cards: `allow? type y 4KQ7 to allow  (d = details, Enter = deny)`.
+   - The code is also printed spaced out, on its own line, for a screen reader: `code: 4 K Q 7`.
+4. **What counts as an answer.**
+   - **Allowing needs the code.** That is `y`, `yes`, `a` or `s`, or the slash forms `/y /a /s`, followed by a space and the code. The code matches case-insensitively, and spaces around it are ignored.
+   - **Denying and details need no code.** That is `n`, `no`, an empty line, `d`, and the slash forms `/n /d`.
+   - **An allow word with no code, or a wrong code,** is not an answer. One line says `that code doesn't match this card: type y and the code shown`, and the prompt is printed again.
+   - **Three wrong codes for one card** turn terminal answers off for that card. `delphi chat` prints `approve this card in the Delphi app`, and the card can no longer be allowed from the terminal.
+   - **Any other line** is handled as an ordinary line, as §2.2 item 5 says today, and the prompt is printed again.
+   - **The focus guard stays.** A line that arrives within 300 ms of the card is ignored as an answer.
+5. **Where the terminal has no evidence,** under 058 §26 item 4, `delphi chat` prints the card without the code, followed by `approve in the Delphi app, or run delphi chat directly in a terminal (not inside tmux, screen or ssh)`. Only deny and details work there. The card takes its normal course (OD-4).
+6. **Unchanged:**
+   - the answer letters and their meaning
+   - the default deny
+   - the payload hash on the answer, and the refusal of a changed action
    - "Red cards always ask the operator"
-   - every rule of §2.2, except item 1's ban on bracketed-paste sequences during a hold. During a hold, the only control sequences allowed are the DECRQM query `ESC[?2004$p` and the two mode sequences `ESC[?2004h` and `ESC[?2004l`.
+   - every rule of §2.2 except item 5's prompt text and its allow forms
 
-**Threat model.**
-- These supply no evidence:
-  - a real pipe
-  - a detected relay or remote login
-  - a terminal that isn't on the list, or doesn't confirm the mode
-  - an unresolved paste
-- An undetected process that controls a supported local terminal's input can still send bytes that look typed. That includes a forged DECRQM reply, a forged `TERM_PROGRAM`, and a frame with its markers removed. 058 §24.16 (G-4) accepts this residual risk for ordinary E3-6 approvals only.
-- This amendment does not extend that acceptance to E4 trust or standing-policy decisions, or to any terminal-only gate.
+**Threat model.** The code defeats any text written before the card existed. That covers a pasted "yes", a piped or scripted "yes", and text an agent prepared or injected. None of these can know a code drawn after they were written.
 
-**What it changes for the operator:** a card is answered in the app, or in `delphi chat` run directly in a supported local terminal. That rules out answering inside tmux or screen, over ssh or another relay, and on a terminal that isn't on the list.
-- `delphi chat` still drives work everywhere: prompts, commands and streaming.
-- If neither the app nor a supported terminal is available, a card times out and is denied, as any unanswered card is.
-- §1.3's promise of terminal coverage for cards is amended to hold only for a supported local terminal. 058 E3-6 item 3 already requires this; this amendment makes 146 say so.
+A paste that contains the current code had to be copied from this card, so it is the operator's own act. What remains is a process that can read the operator's screen or terminal output and also write to its input. That is G-4's undetected process controlling terminal I/O (058 §24.16). This amendment accepts it for ordinary E3-6 approvals only, not for E4 trust decisions, standing-policy decisions or any terminal-only gate.
+
+A detected multiplexer still gives no evidence, because a multiplexer can expose the screen to another process, for example through `tmux capture-pane`.
+
+**What it changes for the operator:**
+- To allow a card at the terminal, type `y` and the 4-character code. Denying still takes one key.
+- Inside tmux or screen, or over ssh, a card is answered in the app or in `delphi chat` run directly in a terminal. `delphi chat` inside tmux still drives work.
+- §1.3's promise of terminal coverage for cards holds for a direct terminal.
 
 ### 18.3 Acceptance criteria
 
-The tests run `delphi chat` under a pseudo-terminal with an emulator test double that answers DECRQM and is listed in a test-only `PASTE_FRAMING_TERMINALS`, unless a case says otherwise. Timing uses an injected clock with controlled scheduling, not wall-clock sleeps. No case puts a keystroke on a guard boundary.
+- **AC-1 is unchanged.** `spec_146_ac_1_chat_writes_lines_only_and_never_moves_the_cursor` still checks that no bracketed-paste, cursor or erase sequence is written, with a card shown and answered.
+- **AC-A7-1 (the code allows; nothing else does).** The test is `spec_146_a7_a_card_is_allowed_only_with_its_code`, with a card whose code is fixed by a test seam.
+  - **These allow,** each recording `tty_line` evidence with `code_matched: true`:
+    - `y 4KQ7`
+    - `yes 4kq7`
+    - `/y 4KQ7`
+    - `a 4KQ7` and `s 4KQ7`, on an Amber card
+  - **These send no `approval.resolve`, and print the mismatch line and the prompt again:**
+    - `y`
+    - `yes`
+    - `/y`
+    - `y 4KQ8`
+    - `y 4KQ` and `y 4KQ77`
+    - a pasted `y 4KQ7\n` sent before the card was printed
+  - **On a Red card,** `a 4KQ7` and `s 4KQ7` are refused, as today.
+- **AC-A7-2 (deny and details need no code).** `n`, `no`, an empty line, `/n`, `d` and `/d` work as AC-3 says today.
+- **AC-A7-3 (three strikes).** The test is `spec_146_a7_three_wrong_codes_end_terminal_answers_for_the_card`. After three wrong codes, the next `y 4KQ7` sends nothing, and the app-only line is printed. A different, later card still takes its own code.
+- **AC-A7-4 (the code stays private).** The test is `spec_146_a7_the_card_code_is_not_in_any_record`. A card is shown and allowed. Then its code string is searched for in all of these:
+  - the daemon's event log and the ledger entry
+  - the transcript record
+  - the MCP card summary
+  - the app's card payload
+  - the host session's view
 
-- **AC-A7-1 (replaces AC-1's ban on bracketed paste).** The test is `spec_146_ac_1_chat_writes_lines_only_and_never_moves_the_cursor`, changed to match. With `NO_COLOR=1`, it runs a session that sends a prompt, streams a reply, shows a card, answers it and leaves.
-  - The only ESC bytes are `ESC[?2004$p`, `ESC[?2004h` and `ESC[?2004l`. Each one falls inside a hold, and none falls between arming and the end of the answer.
-  - There is no bare carriage return.
-  - A second run without `NO_COLOR` checks:
-    - that no control sequence appears other than colour (§2.2 item 9) and those three
-    - that nothing during a hold is coloured
-- **AC-A7-2 (paste refused whole; replies kept out).** The test is `spec_146_a7_a_pasted_answer_is_refused`. Every case below sends no `approval.resolve`, dispatches no prompt or command, and lets no byte reach the answer parser or ordinary chat.
-  - **Complete frames:** `ESC[200~y\rESC[201~`, the multiline `ESC[200~hello\ry\r/y\rESC[201~`, and the same frame split across reads. Each prints the refusal, and the **same** card takes a typed `y` after a fresh guard.
-  - **An incomplete frame, then the card withdrawn:** `ESC[200~hello\ry\r` with no end. The withdrawn card isn't prompted again. The trailing bytes `y\r/y\rhi\r` reach neither ordinary chat nor a replacement card, whether they arrive at once or after 1 s of silence.
-  - **A frame across the cutoff:** `ESC[200~` at 250 ms after the handshake, then `y\r/y\rESC[201~` 100 ms later. The guard hasn't elapsed, and the reader isn't armed.
-  - **A frame past the deadlines:** `ESC[200~y\r`, then `y\r` every 400 ms. At 2 s the unresolved-paste line is printed, and a replacement card prints item 5's line. At 10 s `delphi chat` exits with status 1, the terminal restored.
-  - **Replies out of turn:** a duplicate, malformed or unsolicited report, and a split report that completes after the hold has ended and line mode has resumed. Each turns terminal answers off for the session, and none reaches a parser.
-- **AC-A7-3 (arming).** The test is `spec_146_a7_answers_belong_to_one_armed_interval`. In each case below no answer is taken and the prompt line is printed again:
-  - `y\r` queued before the prompt
-  - a `y` typed at 100 ms after the handshake, with Enter at 200 ms
-  - `y\r` typed during the guard, with the reader held back so it reads the bytes only after the guard elapses
-  - a byte that the final drain finds, after which the guard restarts in full before arming
-  - a partial `y` when the card is replaced
-
-  A `y` typed 100 ms after arming answers.
-- **AC-A7-4 (stopping ends the hold).** The test is `spec_146_a7_mode_is_restored_and_rearmed`. After each case below, the TTY is in its saved mode and the paste state is its prior state, with the prior state both off and on, and no `ESC[?2004l` is written when the prior state was on.
-  - the Ctrl+C byte at a waiting card
-  - the Ctrl+Z byte
-  - `kill` with SIGTSTP
-  - `kill` with SIGINT
-  - a forced read error
-  - an unwinding panic
-  - a failed enable write
-
-  Three more conditions:
-  - **SIGTSTP during a drain** that never goes quiet (a byte every 100 ms) restores the terminal when the signal is handled, not at a deadline. On SIGCONT, `delphi chat` exits before any parser reads.
-  - **Card expiry during that drain** doesn't end the hold. The tail reaches no parser.
-  - **After a stop with no drain,** the next hold starts only on resume as the foreground process. A card that expired while stopped doesn't start one.
-- **AC-A7-5 (no evidence, no answer).** The test is `spec_146_a7_no_evidence_means_no_terminal_answer`. Each case prints item 5's line, and no answer is taken, by letter or slash form.
-  - **Rejected before setup:** no query and no mode write in any of these cases:
-    - `TERM=dumb`
-    - `TMUX` set
-    - `STY` set
-    - `SSH_TTY` set
-    - a `script` parent with no variable set
-    - an `sshd` parent with no variable set (a remote PTY)
-    - a parent chain that can't be read
-    - a `TERM_PROGRAM` not on the list
-    - stdin not a terminal
-    - stdout not a terminal
-  - **Failed during the handshake:** only the queries, the enable and the rollback are written, and the TTY ends in its saved mode with the prior paste state. The cases:
-    - a listed emulator that ignores DECRQM
-    - one that reports `Ps` 0 or 4
-    - one that reports the mode reset after `ESC[?2004h`
-  - **A mode-bit-only emulator:** it reports `Ps` 1 but delivers a paste without framing, and is absent from the list. It is rejected before setup, because it isn't on the list.
-- **AC-A7-6 (held output is released).** The test is `spec_146_a7_held_stream_is_released`. A reply streams while `y` is half-typed. The held text prints:
-  - on Enter
-  - when the card is withdrawn with no Enter
-  - after 2 s with no keystroke, followed by `answer so far: y`
-
-  Held text over 64 KiB is saved, and `/more` is named.
-- **AC-3 carries forward in full** at an armed prompt, through the raw reader:
-  - `y` allows; `n` or an empty line denies
-  - `d` shows details
-  - `a` and `s` work only on a non-Red card
-  - each slash form `/y /a /s /n /d` works
-  - any other line is handled as an ordinary line, and the card's prompt line is printed again under it
-  - the payload hash binds the answer, and a changed action is refused
-- **The transcript is pinned.** A golden transcript covers a Backspace correction, a paste refusal, a held-stream release and a re-prompt. It gets one named screen-reader walkthrough (VoiceOver), recorded as a check in the parity ledger (§12.3).
+  It appears in none of them, and appears only in the `delphi chat` client's stdout.
+- **AC-A7-5 (no evidence, no code).** The test is `spec_146_a7_no_evidence_means_no_code_and_no_allow`. In each case below, the card is printed without the code, the app-or-direct-terminal line follows, and `y <code>`, using the code the daemon holds, sends nothing. The cases:
+  - `TMUX` set
+  - `STY` set
+  - `SSH_TTY` set
+  - a `script` parent with no variable set
+  - stdin not a terminal
+- **AC-3 carries forward** with the allow forms of item 4. The payload hash still binds the answer, and a changed action is still refused.
+- **The transcript is pinned.** A golden transcript covers a wrong code, a re-prompt and an allow. It gets one named screen-reader walkthrough (VoiceOver), recorded as a check in the parity ledger (§12.3).
 
 ### 18.4 Slices
 
-No new slice. The work is spec 058 E3-S2 part 2a, the raw-mode reader:
-- It changes AC-1's test and adds the AC-A7 tests in `crates/delphi/tests/chat_line.rs`.
-- It adds `chat::PASTE_FRAMING_TERMINALS`, with recorded evidence for each entry.
+No new slice. The work is spec 058 E3-S2 part 2a, now *the card code*:
+- the daemon draws, holds and checks the code (058 §26)
+- `delphi chat` prints the code and reads `y <code>`
+- the AC-A7 tests go in `crates/delphi/tests/chat_line.rs`
 
-No gate path changes.
+No raw-mode reader is built. No gate path changes.
 
 ### 18.5 Options considered
 
-- **The plain console never answers a card.** It would always say "approve in the Delphi app". That keeps AC-1 as written, but it drops the terminal "yes" the operator kept (058 §24.16) and rewrites AC-3. Rejected.
-- **Keep cooked lines, with no paste evidence.** This contradicts 058 E3-6 item 3, and the ledger would refuse every terminal answer. Rejected.
-- **Spot a paste by timing,** a burst of bytes. That is a heuristic, not the positive evidence E3-6 asks for. Rejected.
-- **Trust the paste mode without confirming it,** or trust the DECRQM mode bit alone. Neither proves that a paste is framed. Rejected in revisions 3 and 5.
-- **Arm after a quiet period alone.** Silence doesn't prove that a paste frame ended. Rejected in revision 4.
-- **A per-card typed code instead of paste evidence,** such as a short code printed on the card. That would defeat pre-made pastes without depending on the terminal. But 058 E3-6 item 3 names raw mode and paste markers as the evidence, so this would need a 058 amendment. Not taken here; it is recorded for the operator.
-- **Chosen:** raw mode and bracketed paste, only on supported local terminals and only while a card waits. The mode is confirmed by DECRQM, framing is kept across the cutoff, an unresolved paste fails closed, and the terminal is restored to its prior state on every caught exit.
+- **The plain console never answers a card.** That drops the terminal "yes" the operator kept (058 §24.16). Rejected.
+- **Keep cooked lines, with no evidence.** That contradicts 058 E3-6. Rejected.
+- **Raw mode and bracketed paste** (revisions 1 to 5). Five red-team reads, the last two receipted (`ask_family` t_0002 and t_0003), found that a terminal can't prove framing or isolate leftover input. Rejected by the operator on 2026-12-18.
+- **Spot a paste by timing.** That is a heuristic, not evidence. Rejected.
+- **Chosen:** a 4-character card code, drawn after the card exists and shown only on the operator's terminal. The operator chose it on 2026-12-18.
 
 ### 18.6 Review
 
-**Reads 1 to 3 have no receipts.** They were run by the orchestrator session through a red-team subagent on openai gpt-6.2-sol, and posted on PR #1330. **Read 4 has a Delphi cross-family receipt:** `ask_family` t_0002, seat red-team, served by the openai family on `gpt-6.2-sol`, with `cross_family: true`.
-
-| Read | Revision read | Verdict |
+| Read | Revision | Verdict |
 | :-- | :-- | :-- |
-| 1 | first draft | changes, P0 1 · P1 3 · P2 2 |
-| 2 | `9c9ade936` | changes, P0 1 · P1 3 · P2 2 |
-| 3 | `32c406339` | changes, P0 1 · P1 2 · P2 1 |
-| 4, receipted | `377395709` | changes, P0 2 · P1 3 · P2 1; answered in revision 5 |
+| 1 to 3 | revisions 1 to 3 (paste markers) | changes; run by the orchestrator's red-team subagent on openai gpt-6.2-sol, not receipted |
+| 4 | revision 4, `377395709` | changes, P0 2 · P1 3 · P2 1; receipted, `ask_family` t_0002 (openai, gpt-6.2-sol, cross-family) |
+| 5 | revision 5, `547d16cdb` | changes, P0 2 · P1 4; receipted, `ask_family` t_0003 (openai, gpt-6.2-sol, cross-family) |
 
-| Finding (read 4) | Answer (revision 5) |
-| :-- | :-- |
-| P0: the handshake proves the mode bit, not framing | §18.2 items 1 and 5: evidence also needs a terminal on `PASTE_FRAMING_TERMINALS`, with recorded evidence of framing and of how it handles a delimiter inside pasted content; AC-A7-5 adds a mode-bit-only emulator |
-| P0: contradictory cleanup on card expiry | §18.2 items 3 and 4: expiry, withdrawal or replacement never ends a drain or quarantine; a stop or exit ends the hold at once; on SIGCONT after a drain or quarantine, `delphi chat` exits before any parser reads; a quarantine has a 10 s deadline that also exits; AC-A7-4 |
-| P1: late DECRQM replies after the fallback | §18.2 item 1: a failed handshake turns terminal answers off for the session, and line mode removes DECRQM reports from its input for the rest of the session; AC-A7-2 adds a split report that completes after the hold |
-| P1: the relay checks don't establish a direct TTY | §18.2 item 5: `SSH_*` variables and the `sshd`, `mosh-server` and `telnetd` parents are rejected, and a parent chain that can't be read counts as a relay; AC-A7-5 adds a remote PTY with no variables, and a parent chain that can't be read |
-| P1: the cutoff transition isn't pinned | §18.2 item 2: arming needs a final drain that finds nothing, or the guard restarts; the AC preamble uses an injected clock with no boundary keystrokes; AC-A7-3 |
-| P2: "armed interval" means two things | the terminal hold and the armed state are now separate terms, and AC-A7-1 checks output ordering against both |
-
-A receipted read of revision 5 is required before approval.
+Revision 6 replaces that design. A receipted cross-family read of revision 6, together with 058-A14, is required. The operator's approval ("1330 is approved", 2026-12-18) takes effect once that read finds no P0.

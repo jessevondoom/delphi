@@ -469,12 +469,42 @@
       "line": 1944,
       "number": "25.7",
       "title": "Review"
+    },
+    {
+      "level": 2,
+      "line": 1948,
+      "number": "26",
+      "title": "Amendment 058-A14: a terminal allow is proven by a card code, not by paste markers (draft, 2026-12-18)"
+    },
+    {
+      "level": 3,
+      "line": 1952,
+      "number": "26.1",
+      "title": "Why"
+    },
+    {
+      "level": 3,
+      "line": 1956,
+      "number": "26.2",
+      "title": "The change"
+    },
+    {
+      "level": 3,
+      "line": 1983,
+      "number": "26.3",
+      "title": "Acceptance criteria (058 side)"
+    },
+    {
+      "level": 3,
+      "line": 1990,
+      "number": "26.4",
+      "title": "Review"
     }
   ],
   "schema_version": 1,
   "source": {
     "path": "specs/058-project-scopes-scaffolding-and-promotion.md",
-    "sha256": "546b975cc9eb58b9ee32c0a138d5a7784d39ef951fe916a7e439f9860ff25a54"
+    "sha256": "c15b5dce0f6da06af393d2a83c5c7863b2d15e142a174232919c8921ba035220"
   },
   "source_status_at_hash": {
     "line": {
@@ -487,7 +517,7 @@
       },
       "text": "status: approved   # approved and ratified by the operator on 2026-10-30; this spec is the explicit authorization to amend the project-clean rule in 006"
     },
-    "sha256": "546b975cc9eb58b9ee32c0a138d5a7784d39ef951fe916a7e439f9860ff25a54",
+    "sha256": "c15b5dce0f6da06af393d2a83c5c7863b2d15e142a174232919c8921ba035220",
     "word": "approved"
   },
   "spec": {
