@@ -137,10 +137,12 @@ impl AgentManifest {
             dispatch_when: match fm.get("dispatch_when") {
                 None => None,
                 Some(v) => {
-                    let t = v.as_str().ok_or_else(|| LoadError::Invalid("`dispatch_when` is not a string".into()))?.trim();
-                    if t.chars().count() > DISPATCH_WHEN_MAX || t.chars().any(|c| c.is_control() || c == '\u{2028}' || c == '\u{2029}') {
+                    let raw = v.as_str().ok_or_else(|| LoadError::Invalid("`dispatch_when` is not a string".into()))?;
+                    // The decoded value is checked before it is trimmed, so an escaped newline or a padded 101st character is refused.
+                    if raw.chars().count() > DISPATCH_WHEN_MAX || raw.chars().any(|c| c.is_control() || c == '\u{2028}' || c == '\u{2029}') {
                         return Err(LoadError::Invalid(format!("`dispatch_when` is one line of at most {DISPATCH_WHEN_MAX} characters")));
                     }
+                    let t = raw.trim();
                     Some(t.to_string()).filter(|t| !t.is_empty())
                 }
             },
@@ -710,5 +712,9 @@ pub(crate) mod tests {
         assert!(with("\"one\\ntwo\"").is_err(), "a newline in a double-quoted value");
         assert!(with("|\n  one\n  two").is_err(), "a block scalar of two lines");
         assert!(with("\"a\\u2028b\"").is_err(), "a line separator");
+        assert!(with(&format!("\"{} \"", "a".repeat(100))).is_err(), "100 characters and a trailing space is 101 before trimming");
+        assert!(with(&format!("\" {}\"", "a".repeat(99))).is_ok(), "99 characters and a leading space is 100");
+        assert!(with("\"ends with an escaped newline\\n\"").is_err(), "an escaped newline at the end is not trimmed away");
+        assert!(with("\"\\tx\"").is_err(), "an escaped tab");
     }
 }

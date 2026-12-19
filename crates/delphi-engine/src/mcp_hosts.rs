@@ -1407,7 +1407,7 @@ pub use crate::workspace::DISPATCH_WHEN_MAX;
 /// What a role's worker file for `host` does about the host's own write and shell tools, read from the generated policy lines
 /// (`specs/106` §16 item 1, "host mode"): `none` (no file); `read-only, enforced` (the file's tool list or policy takes the write and
 /// shell tools away); `read-only, advice only` (the file only tells the worker to work read-only: Codex, whose file sets
-/// instructions and no tool policy); `notes-only, enforced` (a denylist that leaves `Write` and takes `Edit`, the shell and notebooks
+/// instructions and no tool policy); `notes-only, advice only` (a denylist that leaves `Write` and takes `Edit`, the shell and notebooks; native `Write` stays, so the notes-only limit is instruction only, spec 126 §3
 /// away: the scout on Claude Code); `inherits` (the session's tools, none taken away).
 pub fn worker_mode(host: &str, role: &str) -> &'static str {
     const WRITE_TOOLS: &[&str] = &["Edit", "Write", "NotebookEdit", "Bash", "edit", "execute", "write_file", "run_command", "create", "apply_patch", "shell"];
@@ -1429,7 +1429,7 @@ pub fn worker_mode(host: &str, role: &str) -> &'static str {
         } else if ["Edit", "Write", "Bash", "NotebookEdit"].iter().all(|t| !denies(t)) {
             "inherits"
         } else {
-            "notes-only, enforced"
+            "notes-only, advice only"
         };
     }
     if lines.iter().any(|l| l.starts_with("commandExecutionPolicy: off")) {
@@ -1454,7 +1454,7 @@ pub fn mode_token(mode: &str) -> &'static str {
     match mode {
         "read-only, enforced" => "ro-enforced",
         "read-only, advice only" => "ro-advice",
-        "notes-only, enforced" => "notes-enforced",
+        "notes-only, advice only" => "notes-advice",
         "inherits" => "inherits",
         _ => "none",
     }
@@ -1528,7 +1528,7 @@ pub fn team_card(roles: &[CardRole], charter: &str, theme: &delphi_core::theme_n
     for (i, e) in shared.iter().enumerate() {
         out.push_str(&format!("set{} = {}.\n", i + 1, e.join(", ")));
     }
-    out.push_str("Host mode, for most hosts then the exceptions: ro-enforced = read-only, the host's tool list or policy enforces it; ro-advice = read-only by instruction only; notes-enforced = writes notes only, enforced; inherits = the session's tools; none = no worker file.\n");
+    out.push_str("Host mode, for most hosts then the exceptions: ro-enforced = read-only, the host's tool list or policy enforces it; ro-advice = read-only by instruction only; notes-advice = native Write stays, notes only by instruction; inherits = the session's tools; none = no worker file.\n");
     out.push_str("role | name | purpose | may write | shell | tools beyond those | host mode | tier | counterweight | dispatch when | needs a card\n");
     let inventory = crate::plan::Inventory::current();
     for (r, extra) in roles.iter().zip(&extras) {
@@ -3494,7 +3494,7 @@ mod tests {
         ("investigator", ["inherits"; 4]),
         ("orchestrator", ["read-only, enforced", "read-only, enforced", "read-only, advice only", "read-only, enforced"]),
         ("red-team", ["read-only, enforced", "read-only, enforced", "read-only, advice only", "read-only, enforced"]),
-        ("scout", ["notes-only, enforced", "read-only, enforced", "read-only, advice only", "read-only, enforced"]),
+        ("scout", ["notes-only, advice only", "read-only, enforced", "read-only, advice only", "read-only, enforced"]),
         ("strategist", ["read-only, enforced", "read-only, enforced", "read-only, advice only", "read-only, enforced"]),
         ("validator", ["read-only, enforced", "read-only, enforced", "read-only, advice only", "read-only, enforced"]),
         ("writer", ["none"; 4]),
@@ -3511,9 +3511,27 @@ mod tests {
             assert_eq!(r[10], crate::plan::card_need(id, m), "{id}: needs-a-card is the plan function's");
             let expected = EXPECTED_MODES.iter().find(|(i, _)| i == id).unwrap_or_else(|| panic!("{id}: no expected modes")).1;
             assert_eq!(AGENT_HOSTS, ["claude-code", "copilot", "codex", "agy"]);
+            // Decode the rendered cell: the mode most hosts share, then `; host, host: token` for each exception.
+            let token = |mode: &str| match mode {
+                "read-only, enforced" => "ro-enforced",
+                "read-only, advice only" => "ro-advice",
+                "notes-only, advice only" => "notes-advice",
+                "inherits" => "inherits",
+                "none" => "none",
+                other => panic!("{other}"),
+            };
+            let mut parts = r[6].split("; ");
+            let default = parts.next().unwrap().to_string();
+            let mut shown: BTreeMap<&str, String> = AGENT_HOSTS.iter().map(|h| (*h, default.clone())).collect();
+            for exc in parts {
+                let (hosts, tok) = exc.split_once(": ").unwrap_or_else(|| panic!("{id}: exception `{exc}`"));
+                for h in hosts.split(", ") {
+                    assert!(shown.insert(h, tok.to_string()).is_some(), "{id}: unknown host `{h}`");
+                }
+            }
             for (h, want) in AGENT_HOSTS.iter().zip(expected) {
                 assert_eq!(worker_mode(h, id), want, "{id} on {h}");
-                assert!(r[6].contains(mode_token(want)), "{id}: `{}` lacks `{want}`", r[6]);
+                assert_eq!(shown[h], token(want), "{id} on {h}: the rendered row `{}`", r[6]);
             }
         }
     }

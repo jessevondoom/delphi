@@ -611,7 +611,15 @@ impl Packs {
         let matches_lock = !text.trim().is_empty() && lock.get(&logical).is_some_and(|h| *h == hash(text.as_bytes()));
         // The pack read is the operator's home copy first; when that is not what was ratified, the workspace's own ratified copy
         // (verified against the lock) is the theme, and only when neither is does the built-in theme answer.
-        let ratified = if matches_lock { Some(text) } else { self.ws.ratified_workspace(&logical).ok().filter(|t| !t.trim().is_empty()) };
+        // The name is checked as `persona::theme_pack` checks it before it is a path, and must have a lock entry before a file is opened.
+        let safe = name.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_');
+        let ratified = if matches_lock {
+            Some(text)
+        } else if safe && !name.is_empty() && lock.contains_key(&logical) {
+            self.ws.ratified_workspace(&logical).ok().filter(|t| !t.trim().is_empty())
+        } else {
+            None
+        };
         match ratified {
             Some(t) => delphi_core::theme_names::ThemeResolver::from_theme_text(&t),
             None => delphi_core::theme_names::ThemeResolver::default(),

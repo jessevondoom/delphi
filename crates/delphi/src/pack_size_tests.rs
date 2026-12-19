@@ -310,3 +310,24 @@ fn a_custom_theme_gives_its_ratified_names_even_when_the_home_copy_changes() {
     let card = packs.team_card().unwrap();
     assert!(card.contains("Ratified-Builder") && !card.contains("Forged-Builder") && !card.contains(&builtin), "the workspace's ratified copy answers, not the built-in theme");
 }
+
+/// §16.1 item 6: a hostile theme name is never a path. `../x` has a lock entry and a file at the path it would make, and neither is read.
+#[test]
+fn a_hostile_theme_name_never_reaches_a_path_or_the_card() {
+    let (t, packs) = seeded_packs();
+    let ws = t.path().join("home/workspaces/w");
+    let cfg = std::fs::read_to_string(ws.join("config.toml")).unwrap();
+    assert!(cfg.contains("name = \"greek\""));
+    std::fs::write(ws.join("config.toml"), cfg.replacen("name = \"greek\"", "name = \"../x\"", 1)).unwrap();
+    let builtin = delphi_core::theme_names::ThemeResolver::default().display_name("builder");
+    let forged = delphi_core::theme_names::DEFAULT_THEME_TEXT.replace(&builtin, "Traversal-Builder");
+    std::fs::create_dir_all(ws.join("local/ratified/x")).unwrap();
+    std::fs::write(ws.join("local/ratified/x/theme.md"), &forged).unwrap();
+    let lock_path = ws.join("local/ratified.lock");
+    let mut lock: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&lock_path).unwrap()).unwrap();
+    lock["files"]["themes/../x/theme.md"] = delphi_core::lock::hash(forged.as_bytes()).into();
+    std::fs::write(&lock_path, serde_json::to_string_pretty(&lock).unwrap()).unwrap();
+    let card = packs.team_card().unwrap();
+    assert!(!card.contains("Traversal-Builder"), "a traversing theme name reached a file");
+    assert!(card.contains(&builtin), "the built-in theme answers");
+}
