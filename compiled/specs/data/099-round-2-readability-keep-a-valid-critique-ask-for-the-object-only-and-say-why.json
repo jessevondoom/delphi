@@ -94,57 +94,69 @@
     },
     {
       "level": 3,
-      "line": 150,
+      "line": 151,
       "number": "8.2",
       "title": "Non-goals"
     },
     {
       "level": 3,
-      "line": 156,
+      "line": 158,
       "number": "8.3",
       "title": "Design"
     },
     {
       "level": 4,
-      "line": 164,
+      "line": 172,
       "number": "8.3.1",
       "title": "Should the window be raised? (recommendation)"
     },
     {
       "level": 3,
-      "line": 169,
+      "line": 177,
       "number": "8.4",
       "title": "Simpler alternative considered"
     },
     {
       "level": 3,
-      "line": 173,
+      "line": 181,
       "number": "8.5",
       "title": "Acceptance criteria"
     },
     {
       "level": 3,
-      "line": 186,
+      "line": 193,
       "number": "8.6",
-      "title": "Slices"
-    },
-    {
-      "level": 3,
-      "line": 195,
-      "number": "8.7",
-      "title": "Not verified"
+      "title": "Verification Plan"
     },
     {
       "level": 3,
       "line": 202,
+      "number": "8.7",
+      "title": "Slices"
+    },
+    {
+      "level": 3,
+      "line": 211,
       "number": "8.8",
+      "title": "Not verified"
+    },
+    {
+      "level": 3,
+      "line": 218,
+      "number": "8.9",
+      "title": "Options considered and review"
+    },
+    {
+      "level": 3,
+      "line": 233,
+      "number": "8.10",
       "title": "Open decisions"
     }
   ],
   "schema_version": 1,
   "source": {
     "path": "specs/099-round-2-readability-keep-a-valid-critique-ask-for-the-object-only-and-say-why.md",
-    "sha256": "30b48d4f98f6d7f5c258fddb91c3fba06c7c09309581bea06ba4f229af3cad05"
+    "sha256": "7e000d6571f3703390c5b8d75750fda92647fa2e054eaf67467b6db5670cbeaa"
   },
   "source_status_at_hash": {
     "line": {
@@ -157,7 +169,7 @@
       },
       "text": "status: approved   # by the operator, 2026-11-10 (\"build the round 2 fix first please yes\") for the five-point fix the operator was shown, and again after it was merged and read (\"approve spec 099 and spec 100\", 2026-11-10)."
     },
-    "sha256": "30b48d4f98f6d7f5c258fddb91c3fba06c7c09309581bea06ba4f229af3cad05",
+    "sha256": "7e000d6571f3703390c5b8d75750fda92647fa2e054eaf67467b6db5670cbeaa",
     "word": "approved"
   },
   "spec": {
