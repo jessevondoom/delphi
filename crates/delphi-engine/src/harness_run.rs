@@ -1245,6 +1245,13 @@ impl Engine {
                 o.insert("context_cut".into(), cut.clone());
             }
         }
+        // `specs/089` §20 E1: the watchdog's arming acknowledgement, written before `harness.started` and before the CLI starts, so before
+        // the first tool call can be admitted.
+        let mut trail = crate::gate_evidence::Trail::default();
+        if watchdog.is_some() {
+            trail.armed();
+            sc.m.append(sc.ev("forge.watchdog", json!({"ack": "armed", "task_id": sc.task_id}))).await?;
+        }
         sc.m.append(sc.agent_ev("harness.started", started, ep, &launch.model)).await?;
         // The flags a granted launch relies on (`--disable-slash-commands`, `--disallowedTools`, `--max-turns`) are the 2.1 line's: the CLI's
         // version is read first, and a CLI that will not say or is older is not started (the other seat or the API serves the span).
@@ -1335,6 +1342,9 @@ impl Engine {
         // Every decision the daemon's gate made for this run (`specs/131` S4 item 6): calls the CLI made that the daemon never decided
         // mean the hook did not reach it.
         let mut gate_decisions = 0u32;
+        // `specs/089` §20 E1: calls the `agy` gate allowed that were neither on the forge reader's read list nor a Delphi tool in the
+        // reading set.
+        let mut allowed_off_read_list = 0u32;
         // `specs/089` §20 rule 2: every call Delphi allowed outside the read set, counted when the gate allows it, and the evidence that
         // each executed call the stream reports passed the gate.
         let mut evidence = crate::gate_evidence::Evidence::default();
@@ -1358,6 +1368,7 @@ impl Engine {
                 biased;
                 Some(call) = async { match bridge_rx.as_mut() { Some(rx) => rx.recv().await, None => std::future::pending().await } } => {
                     any_tool = true;
+                    trail.call();
                     if !READ_ONLY_TOOLS.contains(&call.name.as_str()) {
                         used_tools = true;
                     }
@@ -1394,6 +1405,7 @@ impl Engine {
                 // A connector call that passed the gate, held in the PreToolUse hook until Delphi's policy has judged it here, even if the
                 // CLI never asks for permission (§24.16 item 6). The decision is kept by tool-use id so the permission path does not ask twice.
                 Some(ask) = async { match conn_rx.as_mut() { Some(rx) => rx.recv().await, None => std::future::pending().await } } => {
+                    trail.call();
                     let p = Permission { request_id: String::new(), tool_name: ask.tool.clone(), input: ask.input.clone(), tool_use_id: ask.tool_use_id.clone(), blocked_path: None, description: None, acp_options: vec![], identity: ask.identity.clone() };
                     let d = Box::pin(self.harness_decide(sc, &wt, &p, &ctl)).await?;
                     let verdict = match d {
@@ -1416,6 +1428,7 @@ impl Engine {
                 }
                 // A Builder's own file or shell call, held in the gate's hook until it is judged here (`specs/020` §8.7).
                 Some(ask) = async { match ask_rx.as_mut() { Some(rx) => rx.recv().await, None => std::future::pending().await } } => {
+                    trail.call();
                     let verdict = self.agy_builder_decide(sc, &wt, &ask.tool, &ask.args, &ctl).await?;
                     if verdict.0 && ask.tool != "read_file" {
                         builder_mutations += 1;
@@ -1432,11 +1445,16 @@ impl Engine {
                 // Each decision the `agy` gate makes is logged (the Delphi tools are logged as bridge calls when they run).
                 Some(note) = async { match gate_rx.as_mut() { Some(rx) => rx.recv().await, None => std::future::pending().await } } => {
                     gate_decisions += 1;
+                    trail.call();
                     if let Some(w) = watchdog.as_mut() {
                         w.gate_decided(&note.tool, None, note.allowed);
                     }
                     if note.allowed {
                         gate_allowed += 1;
+                        let on_read_list = sc.forge.as_ref().is_some_and(|f| f.read.contains(&note.tool)) || note.tool.strip_prefix(AGY_TOOL_PREFIX).is_some_and(|t| READ_ONLY_TOOLS.contains(&t));
+                        if !on_read_list {
+                            allowed_off_read_list += 1;
+                        }
                         evidence.allowed(None, &note.tool, &note.args);
                         // A Delphi tool is counted when its call reaches the bridge, by its own kind; a Builder's file call where it was judged.
                         let judged_by_loop = builder && crate::bridge::AGY_BUILDER_TOOLS.contains(&note.tool.as_str());
@@ -1583,6 +1601,7 @@ impl Engine {
                     text_parts.push(t);
                 }
                 Event::ToolUse { id, name, input } => {
+                    trail.call();
                     if let Some(w) = watchdog.as_mut() {
                         w.saw_use(&id, &name, &input);
                     }
@@ -1632,6 +1651,7 @@ impl Engine {
                     }
                 }
                 Event::Permission(p) => {
+                    trail.call();
                     let d = self.harness_decide(sc, &wt, &p, &ctl).await?;
                     if let Some(w) = watchdog.as_mut() {
                         w.gate_decided(&p.tool_name, p.tool_use_id.as_deref(), matches!(d, Decision::Allow));
@@ -1767,6 +1787,14 @@ impl Engine {
         let cut_suspected = complained || crate::seat::tokens_suggest_cut(counts["prompt_bytes"].as_u64(), usage_in);
         session.kill().await;
         evidence.finish();
+        // `specs/089` §20 E1: the watchdog's final acknowledgement, only when the run's completion report arrived, the watchdog never fired,
+        // nothing it saw is still pending, nothing arrived that it never saw, and the run was not cut off by the idle clock.
+        if let Some(w) = watchdog.as_ref() {
+            if result.is_some() && w.finish().is_ok() && !session.idle_killed() {
+                trail.final_report();
+                sc.m.append(sc.ev("forge.watchdog", json!({"ack": "final", "task_id": sc.task_id, "pending": 0, "lost": 0}))).await?;
+            }
+        }
         // No event, no tool, no token, and killed by the first-event clock: nothing was spent, so another try repeats nothing.
         let stalled = !seen_event && !any_tool && metered == 0 && result.is_none() && session.idle_killed();
         // What the bridge turned away by itself (a tool the span was not offered, a connection without the token) is
@@ -1906,21 +1934,26 @@ impl Engine {
                         notes.push(format!("ignored {} paths Delphi wrote itself", owned));
                     }
                     let note = notes.join("; ");
-                    // `specs/089` §18 (OD-4) as amended by §20 (089-A1): with complete gate evidence, a seat whose gate allowed no write
-                    // outside its own worktree keeps its answer (`toolless`, `no_writes`), and one whose gate also allowed a command keeps it
-                    // flagged (`allowed_commands`); a known write outside the worktree, a tool on no list, or incomplete evidence keep the
-                    // discard. A toolless seat is §18 rule 2's: no Delphi tool called and the gate allowed nothing.
+                    // `specs/089` §18 (OD-4) as amended by §20 (089-A1) and narrowed by erratum E1: a toolless span keeps its answer
+                    // (`toolless`) when it reported no call and was allowed nothing; an agy forge reader with complete evidence whose gate
+                    // allowed only reads on its list keeps it (`no_writes`); everything else keeps the discard.
                     let counts = evidence.counts;
+                    // A forge reader is also marked toolless for Delphi's tools (`council::panel_foreign_run_seat_reading`); the span
+                    // marked toolless in §18's sense is the one offered no tool at all (`harness.started` `tools: "none"`).
                     let verdict = crate::gate_evidence::verdict(&crate::gate_evidence::Facts {
-                        toolless_clean: sc.toolless && !any_tool && gate_allowed == 0,
+                        toolless_marked: sc.toolless && sc.forge.is_none(),
+                        reported_any_call: any_tool || gate_decisions > 0,
+                        gate_allowed,
+                        agy_forge_reader: cli == Cli::Agy && sc.forge.is_some(),
                         gated: gate_rx.is_some(),
-                        watchdog_ran: watchdog.is_some(),
+                        trail: trail.check(),
+                        allowed_off_read_list,
                         problem: evidence.problem(),
                         counts,
                     });
                     let kept = match &verdict {
                         crate::gate_evidence::Verdict::Keep(seat) if !only_ignored => {
-                            let advisory: String = self.secrets.redact(&crate::gate_evidence::advisory(seat, &paths_note(&paths))).chars().take(600).collect();
+                            let advisory: String = self.secrets.redact(&crate::gate_evidence::advisory(&paths_note(&paths))).chars().take(600).collect();
                             batch.push(sc.ev("harness.checkout_changed", json!({"task_id": sc.task_id, "seat": seat, "discarded": false, "changed_paths": redacted, "ignored_count": ignored, "own_writes_count": owned, "allowed_mutations": counts.allowed_mutations, "note": note, "advisory": advisory})));
                             true
                         }
@@ -3701,9 +3734,17 @@ for i, c in enumerate(json.loads(sys.argv[1])):
         assert_eq!((a["seat"].clone(), a["discarded"].clone(), a["changed_paths"].clone(), a["allowed_mutations"].clone()), (json!("no_writes"), json!(false), json!(["written-by-someone-else.txt"]), json!(0)), "{a}");
         assert!(events_of(&f, "harness.checkout_guard").is_empty());
         assert_eq!(events_of(&f, "forge.tools")[0].payload["access"], "read");
+        // E1: both watchdog acknowledgements, the arming one before `harness.started`.
+        let log = f.m.replay().unwrap();
+        let at = |pred: &dyn Fn(&delphi_core::event::EventEnvelope) -> bool| log.iter().position(pred).unwrap();
+        let armed = at(&|e| e.kind == "forge.watchdog" && e.payload["ack"] == "armed");
+        let fin = at(&|e| e.kind == "forge.watchdog" && e.payload["ack"] == "final");
+        assert!(armed < at(&|e| e.kind == "harness.started") && armed < fin, "armed first");
+        assert_eq!((log[fin].payload["pending"].clone(), log[fin].payload["lost"].clone()), (json!(0), json!(0)));
     }
 
-    /// AC 089-A1-3 (second part): a write the gate refused counts nothing, and the read-only seat keeps its answer as `no_writes`.
+    /// AC 089-A1-3 (refusal half, E1): a write and a command the `agy` gate refused count nothing, and the forge reader keeps its answer
+    /// as `no_writes`.
     #[tokio::test]
     async fn a_refused_write_counts_nothing() {
         if !have_python() {
@@ -3712,7 +3753,7 @@ for i, c in enumerate(json.loads(sys.argv[1])):
         let (f, s) = a1_seat(
             |copy| {
                 let lib = copy.join("src/lib.rs").display().to_string();
-                json!([{"tool": "write_to_file", "args": {"TargetFile": lib, "CodeContent": "x"}}, {"tool": "view_file", "args": {"AbsolutePath": lib}}])
+                json!([{"tool": "write_to_file", "args": {"TargetFile": lib, "CodeContent": "x"}}, {"tool": "run_command", "args": {"CommandLine": "touch x"}}, {"tool": "view_file", "args": {"AbsolutePath": lib}}])
             },
             true,
             false,
@@ -3721,12 +3762,15 @@ for i, c in enumerate(json.loads(sys.argv[1])):
         assert!(kept_with_advisory(&s), "{s:?}");
         let a = &events_of(&f, "harness.checkout_changed")[0].payload;
         assert_eq!((a["seat"].clone(), a["allowed_mutations"].clone()), (json!("no_writes"), json!(0)), "{a}");
-        assert!(events_of(&f, "harness.gate").iter().any(|e| e.payload["tool"] == "write_to_file" && e.payload["decision"] == "deny"));
+        for t in ["write_to_file", "run_command"] {
+            assert!(events_of(&f, "harness.gate").iter().any(|e| e.payload["tool"] == t && e.payload["decision"] == "deny"), "{t}");
+        }
     }
 
-    /// AC 089-A1-3 (first part), through the real bridge: a Delphi tool that writes outside the seat's worktree (an orchestrator's
-    /// `timer`), allowed and run, is a known write: the answer is discarded when the checkout changed, `harness.checkout_guard` with
-    /// `discarded: true`, the write counted.
+    /// AC 089-A1-3 (bridge half), through the real bridge: a Delphi tool that writes outside the seat's worktree (an orchestrator's
+    /// `timer`), allowed and run, is counted as a mutation and the answer is discarded when the checkout changed (`harness.checkout_guard`,
+    /// `discarded: true`). A forge reader is never offered a Delphi tool (`council::panel_foreign_run_seat_reading`), so the seat here is
+    /// not one; `gate_evidence::tests::the_verdict_follows_rules_one_to_three` shows the same count discards a forge reader.
     #[tokio::test]
     async fn an_allowed_write_outside_the_worktree_keeps_the_discard() {
         if !have_python() {
@@ -3751,10 +3795,10 @@ for i, c in enumerate(json.loads(sys.argv[1])):
         assert_eq!((g["discarded"].clone(), g["allowed_mutations"].clone(), g["known_writes"].clone()), (json!(true), json!(1), json!(1)), "{g}");
     }
 
-    /// AC 089-A1-5: each of these keeps the guard. A nominally toolless seat whose stream reports a call that ran with no gate decision;
-    /// a seat with tools whose watchdog did not run (a Panel read-only seat that is not a forge reader); a reader whose report ended
-    /// before its call's result; equal totals where the executed call is not the one allowed; a call reported executed after its denial
-    /// (the §14.7 rule 4 watchdog stops that seat itself).
+    /// AC 089-A1-5 (as E1 amends it): each of these keeps the guard. A span marked toolless whose stream reports a call (here one that
+    /// ran with no gate decision); a seat with tools and no watchdog (a Panel read-only seat that is not a forge reader, outside E1's
+    /// scope); a reader whose report ended before its call's result (no final acknowledgement either); equal totals where the executed
+    /// call is not the one allowed; a call reported executed after its denial (the §14.7 rule 4 watchdog stops that seat itself).
     #[tokio::test]
     async fn incomplete_gate_evidence_keeps_the_guard() {
         if !have_python() {
@@ -3762,11 +3806,13 @@ for i, c in enumerate(json.loads(sys.argv[1])):
         }
         let lib = |copy: &std::path::Path| copy.join("src/lib.rs").display().to_string();
         let (f, s) = a1_seat(|_| json!([{"tool": "run_command", "args": {"CommandLine": "ls"}, "hook": false}]), false, true).await;
-        assert!(discarded(&f, &s)["why"].as_str().unwrap().contains("matches no allow decision"));
+        assert!(discarded(&f, &s)["why"].as_str().unwrap().contains("marked toolless reported a tool call"));
         let (f, s) = a1_seat(|_| json!([]), false, false).await;
-        assert!(discarded(&f, &s)["why"].as_str().unwrap().contains("watchdog"));
+        assert!(discarded(&f, &s)["why"].as_str().unwrap().contains("only an agy forge reader"));
+        assert!(events_of(&f, "forge.watchdog").is_empty(), "no watchdog, no acknowledgement");
         let (f, s) = a1_seat(|c| json!([{"tool": "view_file", "args": {"AbsolutePath": lib(c)}, "state": "none"}]), true, false).await;
         assert!(discarded(&f, &s)["why"].as_str().unwrap().contains("ended before"));
+        assert!(!events_of(&f, "forge.watchdog").iter().any(|e| e.payload["ack"] == "final"), "no final acknowledgement with a call pending");
         let (f, s) = a1_seat(|c| json!([{"tool": "view_file", "args": {"AbsolutePath": lib(c)}, "report_args": {"AbsolutePath": c.display().to_string()}}]), true, false).await;
         assert!(discarded(&f, &s)["why"].as_str().unwrap().contains("matches no allow decision"));
         let (f, s) = a1_seat(|c| json!([{"tool": "write_to_file", "args": {"TargetFile": lib(c), "CodeContent": "x"}, "state": "DONE"}]), true, false).await;

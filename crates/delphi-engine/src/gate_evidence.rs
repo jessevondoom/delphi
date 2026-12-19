@@ -1,9 +1,11 @@
 //! What a harness run's gate allowed, and whether the evidence that every executed call passed the gate is complete
 //! (`specs/089` §20, amendment 089-A1).
 //!
-//! The checkout guard (`harness_run`) reads this when a registered project changed during a run: a seat that could not write keeps
-//! its answer, a seat whose gate allowed a command keeps it flagged, and a known write outside the seat's worktree, a tool on no
-//! list, or incomplete evidence keep the discard of §18 rule 3. Nothing here asks the operator or blocks a call.
+//! The checkout guard (`harness_run`) reads this when a registered project changed during a run. As narrowed by erratum E1: a toolless
+//! span keeps its answer as §18 says, an `agy` forge reader whose gate allowed only reads on its list keeps it with complete evidence
+//! (both watchdog acknowledgements, each executed call matched to its allow), and every other seat keeps the discard of §18 rule 3.
+//! Allowed commands and own-worktree writes are counted but no longer keep an answer (deferred by E1). Nothing here asks the operator
+//! or blocks a call.
 
 use serde_json::Value;
 use std::collections::HashMap;
@@ -176,10 +178,51 @@ impl Evidence {
     }
 }
 
+/// The watchdog's two acknowledgements in a span (`specs/089` §20 E1): armed before the first tool call is admitted, and the final
+/// completion report consumed with nothing lost or pending and no stop between them.
+#[derive(Debug, Default)]
+pub struct Trail {
+    armed: bool,
+    call_before_armed: bool,
+    final_report: bool,
+}
+
+impl Trail {
+    /// The watchdog is armed (its acknowledgement is written before `harness.started`).
+    pub fn armed(&mut self) {
+        self.armed = true;
+    }
+
+    /// A tool call reached the run (a gate decision, a bridge call, a stream report or a permission request).
+    pub fn call(&mut self) {
+        if !self.armed {
+            self.call_before_armed = true;
+        }
+    }
+
+    /// The watchdog consumed the final completion report.
+    pub fn final_report(&mut self) {
+        self.final_report = true;
+    }
+
+    /// Both acknowledgements, in order.
+    pub fn check(&self) -> Result<(), String> {
+        if !self.armed {
+            Err("the watchdog was not armed for this seat".into())
+        } else if self.call_before_armed {
+            Err("a tool call reached the run before the watchdog was armed".into())
+        } else if !self.final_report {
+            Err("the watchdog did not acknowledge the final report".into())
+        } else {
+            Ok(())
+        }
+    }
+}
+
 /// What the checkout guard does with a run's answer when a registered checkout changed during it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Verdict {
-    /// Kept, with the advisory's `seat` value: `toolless`, `no_writes` or `allowed_commands`.
+    /// Kept, with the advisory's `seat` value: `toolless` or `no_writes`.
     Keep(&'static str),
     /// Discarded (§18 rule 3), with why the exemption did not hold.
     Discard(String),
@@ -188,47 +231,55 @@ pub enum Verdict {
 /// The facts the verdict reads.
 #[derive(Debug, Clone)]
 pub struct Facts<'a> {
-    /// §18 rule 2: a toolless seat that called no Delphi tool and whose gate allowed nothing.
-    pub toolless_clean: bool,
+    /// The span is marked toolless (§18): it was offered no tool of any kind.
+    pub toolless_marked: bool,
+    /// The run reported any tool call: a stream report, a bridge call or a gate decision, allowed or not.
+    pub reported_any_call: bool,
+    /// Calls the gate allowed.
+    pub gate_allowed: u32,
+    /// An `agy` forge reader (`specs/135` §14.7): `forge.tools` gave access `read` and `harness.started` carries `forge_read`.
+    pub agy_forge_reader: bool,
     /// A gate was in force for every tool the carrier could run.
     pub gated: bool,
-    /// The `specs/135` §14.7 rule 4 watchdog ran for this run (it stops the run itself when it sees an ungated call).
-    pub watchdog_ran: bool,
+    /// The watchdog's two acknowledgements ([`Trail::check`] and the watchdog's own finish).
+    pub trail: Result<(), String>,
+    /// Calls the gate allowed that were neither on the seat's read list nor a Delphi tool in the reading set.
+    pub allowed_off_read_list: u32,
     pub problem: Option<&'a str>,
     pub counts: Counts,
 }
 
-/// `specs/089` §20 rules 1-3.
+/// `specs/089` §20 rules 1-3 as narrowed by erratum E1.
 pub fn verdict(f: &Facts) -> Verdict {
+    // §18 unchanged for a toolless span, and it never falls through to the forge-reader exemption.
+    if f.toolless_marked {
+        return if !f.reported_any_call && f.gate_allowed == 0 && f.problem.is_none() {
+            Verdict::Keep("toolless")
+        } else {
+            Verdict::Discard("a span marked toolless reported a tool call".into())
+        };
+    }
+    if !f.agy_forge_reader {
+        return Verdict::Discard("only an agy forge reader may keep its answer with tools (089 §20 E1)".into());
+    }
     if let Some(p) = f.problem {
         return Verdict::Discard(format!("the gate evidence is incomplete: {p}"));
     }
     if !f.gated {
         return Verdict::Discard("no gate was in force for the carrier's tools".into());
     }
-    if f.toolless_clean && f.counts.allowed_mutations == 0 {
-        return Verdict::Keep("toolless");
+    if let Err(why) = &f.trail {
+        return Verdict::Discard(format!("the watchdog evidence is incomplete: {why}"));
     }
-    if !f.watchdog_ran {
-        return Verdict::Discard("the watchdog (specs/135 §14.7 rule 4) did not run for this seat".into());
+    if f.allowed_off_read_list > 0 || f.counts.allowed_mutations > 0 {
+        return Verdict::Discard(format!("the gate allowed {} call(s) off the seat's read list and {} mutation(s)", f.allowed_off_read_list, f.counts.allowed_mutations));
     }
-    if f.counts.known_writes > 0 {
-        return Verdict::Discard(format!("the gate allowed {} write(s) outside the seat's worktree or tool(s) on no list", f.counts.known_writes));
-    }
-    if f.counts.commands > 0 {
-        Verdict::Keep("allowed_commands")
-    } else {
-        Verdict::Keep("no_writes")
-    }
+    Verdict::Keep("no_writes")
 }
 
 /// The advisory line a kept answer carries (the Panel record and the `ask_family` answer), for the paths note given.
-pub fn advisory(seat: &str, paths: &str) -> String {
-    if seat == "allowed_commands" {
-        format!("the gate allowed commands during this seat's run and the checkout changed: {paths}; Delphi cannot tell whether those commands made these changes, so this answer may describe a tree the seat changed")
-    } else {
-        format!("the checkout changed during this seat's run: {paths}; the seat's gate allowed no write outside its own worktree")
-    }
+pub fn advisory(paths: &str) -> String {
+    format!("the checkout changed during this seat's run: {paths}; the seat's gate allowed no write outside its own worktree")
 }
 
 #[cfg(test)]
@@ -236,8 +287,9 @@ mod tests {
     use super::*;
     use serde_json::json;
 
+    /// An agy forge reader with complete evidence and nothing counted.
     fn facts(counts: Counts) -> Facts<'static> {
-        Facts { toolless_clean: false, gated: true, watchdog_ran: true, problem: None, counts }
+        Facts { toolless_marked: false, reported_any_call: true, gate_allowed: 1, agy_forge_reader: true, gated: true, trail: Ok(()), allowed_off_read_list: 0, problem: None, counts }
     }
 
     /// AC 089-A1-7 (the counting rule every carrier's path calls): a read on any carrier's list counts nothing, a command and a write
@@ -334,23 +386,76 @@ mod tests {
     #[test]
     fn the_verdict_follows_rules_one_to_three() {
         let none = Counts::default();
-        assert_eq!(verdict(&Facts { toolless_clean: true, watchdog_ran: false, ..facts(none) }), Verdict::Keep("toolless"));
+        let toolless = Facts { toolless_marked: true, reported_any_call: false, gate_allowed: 0, agy_forge_reader: false, gated: false, trail: Err("x".into()), ..facts(none) };
+        assert_eq!(verdict(&toolless), Verdict::Keep("toolless"));
         assert_eq!(verdict(&facts(none)), Verdict::Keep("no_writes"));
+        // E1: worktree writes and allowed commands no longer keep the answer.
         let mut wt = Counts::default();
         wt.add(Kind::Write { exempt: true });
-        assert_eq!(verdict(&facts(wt)), Verdict::Keep("no_writes"), "writes in its own worktree alone");
-        let mut cmd = wt;
+        assert!(matches!(verdict(&facts(wt)), Verdict::Discard(_)), "worktree writes are deferred (E1)");
+        let mut cmd = Counts::default();
         cmd.add(Kind::Command);
-        assert_eq!(verdict(&facts(cmd)), Verdict::Keep("allowed_commands"));
-        let mut out = cmd;
-        out.add(Kind::Write { exempt: false });
-        assert!(matches!(verdict(&facts(out)), Verdict::Discard(_)), "a known write outside the worktree keeps the discard");
+        assert!(matches!(verdict(&facts(cmd)), Verdict::Discard(_)), "an allowed command is deferred (E1)");
+        let mut bridge = Counts::default();
+        bridge.add(bridge_kind("set_timer", &crate::tools::SEAT_READING_TOOLS).unwrap());
+        assert!(matches!(verdict(&facts(bridge)), Verdict::Discard(_)), "an allowed bridge write");
         let mut unknown = Counts::default();
         unknown.add(Kind::Unknown);
         assert!(matches!(verdict(&facts(unknown)), Verdict::Discard(_)));
-        assert!(matches!(verdict(&Facts { watchdog_ran: false, ..facts(none) }), Verdict::Discard(w) if w.contains("watchdog")));
+        assert!(matches!(verdict(&Facts { allowed_off_read_list: 1, ..facts(none) }), Verdict::Discard(w) if w.contains("off the seat's read list")));
         assert!(matches!(verdict(&Facts { gated: false, ..facts(none) }), Verdict::Discard(_)));
-        assert!(matches!(verdict(&Facts { problem: Some("x"), toolless_clean: true, ..facts(none) }), Verdict::Discard(w) if w.contains("incomplete")));
-        assert!(advisory("allowed_commands", "a.txt").contains("gate allowed commands") && advisory("no_writes", "a.txt").contains("allowed no write outside its own worktree"));
+        assert!(matches!(verdict(&Facts { problem: Some("x"), ..facts(none) }), Verdict::Discard(w) if w.contains("incomplete")));
+        assert!(advisory("a.txt").contains("allowed no write outside its own worktree"));
+    }
+
+    /// E1 scope: only an agy forge reader takes the exemption. A Claude or Copilot seat with tools (no checkout guard runs for them
+    /// today; the guard sets `agy_forge_reader` only for `Cli::Agy` with a forge seat) and an agy seat that is not a forge reader keep
+    /// the discard with otherwise complete evidence.
+    #[test]
+    fn only_an_agy_forge_reader_takes_the_exemption() {
+        let none = Counts::default();
+        assert!(matches!(verdict(&Facts { agy_forge_reader: false, ..facts(none) }), Verdict::Discard(w) if w.contains("only an agy forge reader")));
+        assert_eq!(verdict(&facts(none)), Verdict::Keep("no_writes"));
+    }
+
+    /// AC 089-A1-5 (E1): a span marked toolless that reports any call is discarded, even with forge-reader evidence and both watchdog
+    /// acknowledgements, so the toolless marker decides; with no call and nothing allowed it keeps its answer as `toolless`.
+    #[test]
+    fn a_toolless_span_that_reports_a_call_is_discarded_even_with_forge_reader_evidence() {
+        let none = Counts::default();
+        let overlap = Facts { toolless_marked: true, ..facts(none) };
+        assert_eq!(verdict(&Facts { toolless_marked: false, ..overlap.clone() }), Verdict::Keep("no_writes"), "otherwise eligible");
+        assert!(matches!(verdict(&overlap), Verdict::Discard(w) if w.contains("marked toolless")));
+        assert!(matches!(verdict(&Facts { gate_allowed: 0, ..overlap.clone() }), Verdict::Discard(_)), "a reported call alone");
+        assert!(matches!(verdict(&Facts { reported_any_call: false, ..overlap.clone() }), Verdict::Discard(_)), "an allowed call alone");
+        assert_eq!(verdict(&Facts { reported_any_call: false, gate_allowed: 0, ..overlap }), Verdict::Keep("toolless"));
+    }
+
+    /// AC 089-A1-5 (E1): a forge reader with no arming acknowledgement, a call before it, or no final acknowledgement keeps the guard.
+    #[test]
+    fn a_forge_reader_without_an_arming_acknowledgement_keeps_the_guard() {
+        let none = Counts::default();
+        let mut t = Trail::default();
+        t.call();
+        t.armed();
+        t.final_report();
+        assert!(t.check().unwrap_err().contains("before the watchdog was armed"));
+        let mut never = Trail::default();
+        never.final_report();
+        assert!(never.check().unwrap_err().contains("not armed"));
+        assert!(matches!(verdict(&Facts { trail: never.check(), ..facts(none) }), Verdict::Discard(w) if w.contains("watchdog")));
+    }
+
+    #[test]
+    fn a_forge_reader_without_a_final_report_acknowledgement_keeps_the_guard() {
+        let none = Counts::default();
+        let mut t = Trail::default();
+        t.armed();
+        t.call();
+        assert!(t.check().unwrap_err().contains("final report"));
+        assert!(matches!(verdict(&Facts { trail: t.check(), ..facts(none) }), Verdict::Discard(w) if w.contains("watchdog")));
+        t.final_report();
+        assert_eq!(t.check(), Ok(()));
+        assert_eq!(verdict(&Facts { trail: t.check(), ..facts(none) }), Verdict::Keep("no_writes"));
     }
 }
