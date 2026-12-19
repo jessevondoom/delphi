@@ -474,8 +474,7 @@ pub fn write_artifact(ctx: &mut ToolCtx, target: &Target, bytes: &[u8], tool: &s
     let hash = blake3::hash(bytes).to_hex().to_string();
     // A copy of a marked file keeps its mark (`specs/145` 145-A2): the index says the tier it was stamped at. Stamped before the
     // bytes are published, so they are never visible without a mark.
-    let pre = crate::tools::stamp_before(ctx, resolved, bytes, tier);
-    let (created, opened) = match ctx.guard.write_atomic_opened(resolved, bytes) {
+    let (created, opened, pre) = match crate::tools::write_stamped(ctx, resolved, bytes, tier) {
         Ok(c) => c,
         Err(d) => return denied(d),
     };
@@ -515,9 +514,8 @@ pub fn write_artifact(ctx: &mut ToolCtx, target: &Target, bytes: &[u8], tool: &s
         Ok(s) => s,
         Err(e) => return ToolResult::err(format!("the artifact was written but its provenance record could not be: {}", e)),
     };
-    let spre = crate::tools::stamp_before(ctx, side, sidecar.as_bytes(), tier);
-    let sopened = match ctx.guard.write_atomic_opened(side, sidecar.as_bytes()) {
-        Ok((_, o)) => o,
+    let (sopened, spre) = match crate::tools::write_stamped(ctx, side, sidecar.as_bytes(), tier) {
+        Ok((_, o, p)) => (o, p),
         Err(d) => return denied(d),
     };
     if crate::tools::stamp_after(ctx, side, &sopened, &spre).is_none() {

@@ -1502,11 +1502,30 @@ pub(crate) fn stamp_before(ctx: &mut ToolCtx, logical: &str, bytes: &[u8], tier:
     Prestamp { zone, key, hash, tier }
 }
 
+/// Write `bytes` at `logical` with the stamp made first ([`stamp_before`]): once the rename has published them, the stamp is queued for
+/// the mission log whatever verification then finds, so a database rebuilt from the log still holds the mark. A write refused before
+/// the rename queues nothing.
+pub(crate) fn write_stamped(ctx: &mut ToolCtx, logical: &str, bytes: &[u8], tier: Tier) -> Result<(bool, delphi_core::pathguard::Opened, Prestamp), delphi_core::pathguard::Denied> {
+    write_stamped_with(ctx, logical, bytes, tier, &|| {})
+}
+
+/// [`write_stamped`], running `after_rename` once the bytes are published and before they are verified (a seam for tests).
+pub(crate) fn write_stamped_with(ctx: &mut ToolCtx, logical: &str, bytes: &[u8], tier: Tier, after_rename: &dyn Fn()) -> Result<(bool, delphi_core::pathguard::Opened, Prestamp), delphi_core::pathguard::Denied> {
+    let pre = stamp_before(ctx, logical, bytes, tier);
+    let published = std::cell::Cell::new(false);
+    let r = ctx.guard.write_atomic_opened_with(logical, bytes, &|| {
+        published.set(true);
+        after_rename();
+    });
+    if published.get() {
+        ctx.stamps.push(Stamp { zone: pre.zone, path: pre.key.clone(), blake3: pre.hash.clone(), tier: pre.tier });
+    }
+    r.map(|(created, opened)| (created, opened, pre))
+}
+
 /// Stamp the written file under the identity of what was opened, unless that is the key already stamped; its tier. `None` when the
 /// identity is unresolved (the pre-write stamp and its content mark still hold).
 pub(crate) fn stamp_after(ctx: &mut ToolCtx, logical: &str, opened: &delphi_core::pathguard::Opened, pre: &Prestamp) -> Option<Tier> {
-    // The pre-write stamp is logged once the bytes are published (a refused write logs none), whether or not the identity resolves.
-    ctx.stamps.push(Stamp { zone: pre.zone, path: pre.key.clone(), blake3: pre.hash.clone(), tier: pre.tier });
     let (zone, key) = stamp_key(logical, opened)?;
     if zone == pre.zone && key == pre.key {
         return Some(pre.tier);
@@ -2033,9 +2052,8 @@ fn write_file(ctx: &mut ToolCtx, args: &Value) -> ToolResult {
         tier = tier.min(Tier::L3);
     }
     // A copy of a marked file keeps its mark (`specs/145` 145-A2): the index says the tier it was stamped at.
-    let pre = stamp_before(ctx, path, final_content.as_bytes(), tier);
-    match ctx.guard.write_atomic_opened(path, final_content.as_bytes()) {
-        Ok((created, opened)) => {
+    match write_stamped(ctx, path, final_content.as_bytes(), tier) {
+        Ok((created, opened, pre)) => {
             let Some(tier) = stamp_after(ctx, path, &opened, &pre) else {
                 return ToolResult::err(format!("{path}: its identity could not be established after the write; it is stamped by its bytes only"));
             };
@@ -3286,17 +3304,57 @@ mod tests {
         // A write that cannot be verified (the target is replaced right after the rename) has already been stamped, so what is
         // published reads at the write's own tier wherever it sits.
         let body = b"written at L0\n";
-        let pre = stamp_before(&mut tool_ctx(&guard, &mut Span::root("sp9"), &mut index, &rules), "missions/m1/research/w.md", body, Tier::L0);
         let swap = dir.join("research/w.md");
-        let failed = guard.write_atomic_opened_with("missions/m1/research/w.md", body, &|| {
+        let failed = write_stamped_with(&mut tool_ctx(&guard, &mut Span::root("sp9"), &mut index, &rules), "missions/m1/research/w.md", body, Tier::L0, &|| {
             fs::remove_file(&swap).unwrap();
             fs::write(&swap, body).unwrap();
         });
         assert!(failed.is_err(), "the write is refused when the target is not the file written");
-        drop(pre);
         assert!(tier_of(&mut index, "missions/m1/research/w.md").contains("tier L0 "), "published bytes keep the write's stamp");
         fs::rename(&swap, dir.join("research/w2.md")).unwrap();
         assert!(tier_of(&mut index, "missions/m1/research/w2.md").contains("tier L0 "));
+    }
+
+    /// `specs/116` §5 (review of #1322): the mark of a write whose verification failed after the rename is in the mission log, so a
+    /// database rebuilt from the log reads the published bytes at the tier they were stamped at, on a path whose default is L3.
+    #[test]
+    fn spec_116_a_published_but_unverified_write_leaves_a_replayable_mark() {
+        let pa = "a".repeat(32);
+        let (_t, ws, guard) = finding_ws(&[("m1", &pa), ("m3", &pa)]);
+        let guard = Guard { write_globs: vec!["missions/**".into()], ..guard };
+        let rules = OriginRules::with_defaults();
+        let body = b"untrusted notes\n";
+        let swap = ws.join("local/sessions/m1/notes.md");
+        let mut index = Index::new();
+        let mut span = Span::root("sp9");
+        let mut ctx = tool_ctx(&guard, &mut span, &mut index, &rules);
+        let r = write_stamped_with(&mut ctx, "missions/m1/notes.md", body, Tier::L0, &|| {
+            fs::remove_file(&swap).unwrap();
+            fs::write(&swap, body).unwrap();
+        });
+        assert!(r.is_err(), "the write is refused when the target is not the file written");
+        let logged = std::mem::take(&mut ctx.stamps);
+        assert_eq!(logged.len(), 1, "the published bytes' mark is queued for the log: {logged:?}");
+        // A refused write that never reached the rename queues nothing.
+        let denied = write_stamped(&mut ctx, "specs/999.md", b"x", Tier::L0);
+        assert!(denied.is_err() && ctx.stamps.is_empty());
+        // A fresh index, rebuilt from the log alone.
+        let mut rebuilt = Index::new();
+        for st in &logged {
+            let e = delphi_core::event::EventEnvelope::new("m1", "provenance.stamp", Index::stamp_payload(st.zone, &st.path, &st.blake3, st.tier));
+            rebuilt.apply_event(&e);
+        }
+        let mut span2 = Span::root("sp10");
+        let mut ctx2 = tool_ctx(&guard, &mut span2, &mut rebuilt, &rules);
+        let r = run(&mut ctx2, "read_file", &json!({"path": "missions/m1/notes.md"}));
+        assert!(!r.is_error, "{}", r.content);
+        assert!(r.content.lines().next().unwrap().contains("tier L0 "), "{}", r.content);
+        // The same file with no mark reads at its path's default.
+        let mut empty = Index::new();
+        let mut span3 = Span::root("sp11");
+        let mut ctx3 = tool_ctx(&guard, &mut span3, &mut empty, &rules);
+        let r = run(&mut ctx3, "read_file", &json!({"path": "missions/m1/notes.md"}));
+        assert!(r.content.lines().next().unwrap().contains("tier L3 "), "{}", r.content);
     }
 
     /// `specs/116` §5 (review of #1322): the key follows the descriptor that was opened, not the caller's spelling of the path.
