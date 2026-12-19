@@ -1349,6 +1349,33 @@ pub fn decide(plan: &Plan, standing: Option<&Standing>) -> Decision {
     Decision::Card { plan_hash: plan.hash() }
 }
 
+/// What the team capability card (`specs/106` §16, A5) says about a launch card for `role`, from the role's possible plans, each decided
+/// by [`decide`]: the plan its manifest gives, and the read-only span's plan (the manifest with no write scope and only `agent-dispatch`
+/// and `org-context` left of `execute`, as `plan_of_child` narrows it). Never a bare `no`: approval depends on the plan and on whether a
+/// principal-admitted item is in context. The label is advice and decides nothing; the launcher decides from the evaluated plan.
+pub fn card_need(role: &str, m: &AgentManifest) -> &'static str {
+    let carded = |m: &AgentManifest| {
+        let p = Plan::build(&Inventory::current(), Want::from_manifest(role, Tier::L0, m));
+        (matches!(decide(&p, None), Decision::Card { .. }), p)
+    };
+    let (full_carded, full) = carded(m);
+    if !full_carded {
+        return "no, read-only plan";
+    }
+    let mut read_only = m.clone();
+    read_only.write = Vec::new();
+    read_only.execute.retain(|e| e == "agent-dispatch" || e == "org-context");
+    if carded(&read_only).0 {
+        return "always";
+    }
+    let only_worktree_or_shell = full.off_list().iter().all(|g| matches!(full.class_of(g), Some(Class::WorktreeWrite | Class::Shell)));
+    if only_worktree_or_shell {
+        "yes, if the plan writes the worktree or uses a shell"
+    } else {
+        "depends on the plan; see the card"
+    }
+}
+
 /// The wait before an account-connector discovery that failed is tried again: 30 s, doubling each failure, to at most 10 minutes.
 pub fn discovery_delay(prev: Option<std::time::Duration>) -> std::time::Duration {
     use std::time::Duration;

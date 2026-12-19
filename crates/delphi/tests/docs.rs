@@ -195,6 +195,62 @@ fn every_agent_and_skill_manifest_satisfies_its_schema() {
     assert!(agents >= 9 && skills >= 40, "found {} agents and {} skills", agents, skills);
 }
 
+/// `specs/106` §16 (A5): the schema and the runtime parser agree on `dispatch_when`. One table of values runs against both.
+#[test]
+fn dispatch_when_is_judged_the_same_by_the_schema_and_the_parser() {
+    let schema: Value = serde_json::from_str(&std::fs::read_to_string(root().join("schemas/agent-manifest.schema.json")).unwrap()).unwrap();
+    let validator = jsonschema::validator_for(&schema).unwrap();
+    let base = frontmatter(&root().join("agents").join("builder").join("AGENT.md"));
+    let a = |n: usize| "a".repeat(n);
+    let cases: Vec<(String, bool)> = vec![
+        (a(1), true),
+        (a(100), true),
+        (a(101), false),
+        (format!(" {}", a(99)), true),
+        (format!(" {}", a(100)), false),
+        (format!("{} ", a(100)), false),
+        (format!("{} ", a(99)), true),
+        ("two words, a colon: and a hash #".into(), true),
+        ("".into(), false),
+        (" ".into(), false),
+        ("\u{a0}".into(), false),
+        ("\u{3000}".into(), false),
+        ("one\ntwo".into(), false),
+        ("one\n".into(), false),
+        ("one\rtwo".into(), false),
+        ("one\ttwo".into(), false),
+        ("\u{0}".into(), false),
+        ("one\u{7f}".into(), false),
+        ("one\u{85}two".into(), false),
+        ("one\u{2028}two".into(), false),
+        ("one\u{2029}two".into(), false),
+        ("\u{feff}one".into(), false),
+        ("\u{e9}t\u{e9}".into(), true),
+        ("\u{1f600}".into(), true),
+        ("a".repeat(100).replace('a', "\u{1f600}"), true),
+        ("a".repeat(101).replace('a', "\u{1f600}"), false),
+    ];
+    for (v, want) in cases {
+        let mut doc = base.clone();
+        doc["dispatch_when"] = json!(v);
+        let by_schema = validator.is_valid(&doc);
+        // The value reaches the parser as a JSON string, which is a YAML double-quoted scalar.
+        let text = format!("---\nid: x\ndispatch_when: {}\n---\n", serde_json::to_string(&v).unwrap());
+        let by_parser = delphi_engine::workspace::AgentManifest::parse(&text).map(|m| m.dispatch_when.as_deref() == Some(v.trim())).unwrap_or(false);
+        assert_eq!(by_schema, want, "schema, {v:?}");
+        assert_eq!(by_parser, want, "parser, {v:?}");
+    }
+    // A non-string is refused by both; an absent field is fine for both.
+    let mut doc = base.clone();
+    doc["dispatch_when"] = json!(7);
+    assert!(!validator.is_valid(&doc));
+    assert!(delphi_engine::workspace::AgentManifest::parse("---\nid: x\ndispatch_when: 7\n---\n").is_err());
+    let mut doc = base.clone();
+    doc.as_object_mut().unwrap().remove("dispatch_when");
+    assert!(validator.is_valid(&doc));
+    assert_eq!(delphi_engine::workspace::AgentManifest::parse("---\nid: x\n---\n").unwrap().dispatch_when, None);
+}
+
 /// `specs/109` §13.1 item 1: `search_use` is `explore` or `verify`. `specs/116` §8.4: the two checking roles say `explore` (they read
 /// unvalidated research on their first rung and ask for `verify`); `verify` is still a valid value.
 #[test]

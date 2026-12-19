@@ -7,7 +7,7 @@ use crate::slice_claims::{self, Out};
 use std::path::PathBuf;
 
 /// Flags that take a value, so a value is never read as a positional word.
-const VALUE_FLAGS: [&str; 12] = ["--project", "--repo", "--home", "--by", "--ttl", "--spec", "--slice", "--wait", "--section", "--expect", "--pid", "--tier"];
+const VALUE_FLAGS: [&str; 13] = ["--project", "--repo", "--home", "--by", "--ttl", "--spec", "--slice", "--wait", "--section", "--expect", "--pid", "--tier", "--slot-wait"];
 
 fn positionals(args: &[String]) -> Vec<String> {
     let mut out = Vec::new();
@@ -29,7 +29,7 @@ fn has(args: &[String], f: &str) -> bool {
 }
 
 pub fn usage() -> &'static str {
-    "usage: delphi forge claim <spec> <slice> [--by <holder>] [--ttl <dur>] [--take] [--local] [--repo <dir>] [--home <dir>]\n       delphi forge claim --spec-number [--by <holder>] [--ttl <dur>] [--local] [--repo <dir>] [--home <dir>]\n       delphi forge release <spec> <slice> [--by <holder>] [--local] [--repo <dir>] [--home <dir>]\n       delphi forge release --spec-number <NNN> [--by <holder>] [--repo <dir>]\n       delphi forge list [--all] [--json] [--sweep] [--local] [--repo <dir>] [--home <dir>]\n       delphi forge finish [--check] [--gates [--fast-only]] [--spec <spec> --slice <slice>] [--body] [--repo <dir>] [--home <dir>]\n       delphi forge tracker [--spec <spec>] [--repo <dir>]\n       delphi forge tracker migrate [--spec <spec> | --section <heading>] [--dry-run] [--repo <dir>]\n       delphi forge ready <PR> [--wait <dur>] [--repo <dir>]\n       delphi forge preflight <PR> [--json] [--repo <dir>] [--home <dir>]\n       delphi forge sync [<PR>] [--continue | --abort] [--push] [--json] [--repo <dir>] [--home <dir>]\n       delphi forge stops [--all] [--json] [--repo <dir>] [--home <dir>]\n       delphi forge heavy start <what> [--expect <dur>] [--pid <pid>] [--tier <1-5>] [--by <holder>] [--force] [--json] [--repo <dir>] [--home <dir>]\n       delphi forge heavy done [<id>] [--by <holder>] [--json] [--repo <dir>]\n       delphi forge slot take <what> [--expect <dur>] [--wait <dur>] [--tier <1-5>] [--by <label>] [--force] [--json] [--repo <dir>] [--home <dir>]\n       delphi forge slot renew [<id>] [--expect <dur>] [--json] [--repo <dir>] [--home <dir>]\n       delphi forge slot release [<id>] [--json] [--home <dir>]\n       delphi forge slot status [--json] [--repo <dir>] [--home <dir>]\n       delphi forge status [--json] [--repo <dir>] [--home <dir>]\n       delphi forge clean [--project <path>] [--json] [--home <dir>]\n       delphi forge clean --check <path> <tip> <branch>\n       delphi forge clean --check-cache <path>"
+    "usage: delphi forge claim <spec> <slice> [--by <holder>] [--ttl <dur>] [--take] [--local] [--repo <dir>] [--home <dir>]\n       delphi forge claim --spec-number [--by <holder>] [--ttl <dur>] [--local] [--repo <dir>] [--home <dir>]\n       delphi forge release <spec> <slice> [--by <holder>] [--local] [--repo <dir>] [--home <dir>]\n       delphi forge release --spec-number <NNN> [--by <holder>] [--repo <dir>]\n       delphi forge list [--all] [--json] [--sweep] [--local] [--repo <dir>] [--home <dir>]\n       delphi forge finish [--check] [--gates [--fast-only] [--slot-wait <dur> | --no-slot]] [--spec <spec> --slice <slice>] [--body] [--repo <dir>] [--home <dir>]\n       delphi forge tracker [--spec <spec>] [--repo <dir>]\n       delphi forge tracker migrate [--spec <spec> | --section <heading>] [--dry-run] [--repo <dir>]\n       delphi forge ready <PR> [--wait <dur>] [--repo <dir>]\n       delphi forge preflight <PR> [--json] [--repo <dir>] [--home <dir>]\n       delphi forge sync [<PR>] [--continue | --abort] [--push] [--json] [--repo <dir>] [--home <dir>]\n       delphi forge stops [--all] [--json] [--repo <dir>] [--home <dir>]\n       delphi forge heavy start <what> [--expect <dur>] [--pid <pid>] [--tier <1-5>] [--by <holder>] [--force] [--json] [--repo <dir>] [--home <dir>]\n       delphi forge heavy done [<id>] [--by <holder>] [--json] [--repo <dir>]\n       delphi forge slot take <what> [--expect <dur>] [--wait <dur>] [--tier <1-5>] [--by <label>] [--force] [--json] [--repo <dir>] [--home <dir>]\n       delphi forge slot renew [<id>] [--expect <dur>] [--json] [--repo <dir>] [--home <dir>]\n       delphi forge slot release [<id>] [--json] [--home <dir>]\n       delphi forge slot status [--json] [--repo <dir>] [--home <dir>]\n       delphi forge status [--json] [--repo <dir>] [--home <dir>]\n       delphi forge clean [--project <path>] [--json] [--home <dir>]\n       delphi forge clean --check <path> <tip> <branch>\n       delphi forge clean --check-cache <path>"
 }
 
 fn now() -> i64 {
@@ -73,7 +73,11 @@ pub fn exec(args: &[String]) -> Out {
         Some("list") if pos.is_empty() => crate::claim_refs::list(&repo, &home, has(rest, "--all"), has(rest, "--json"), has(rest, "--sweep"), has(rest, "--local"), now()),
         Some("finish") if pos.is_empty() => {
             let (spec, slice) = (crate::flag(rest, "--spec"), crate::flag(rest, "--slice"));
-            crate::finisher::finish(&crate::finisher::FinishReq { repo: &repo, home: &home, check: has(rest, "--check"), spec: spec.as_deref(), slice: slice.as_deref(), body: has(rest, "--body"), gates: has(rest, "--gates") || has(rest, "--fast-only"), fast_only: has(rest, "--fast-only"), now: now() })
+            let slot_wait_secs = match minutes(rest, "--slot-wait") {
+                Ok(x) => x.unwrap_or(crate::finisher_slot::DEFAULT_SLOT_WAIT_SECS),
+                Err(e) => return usage_err(&e),
+            };
+            crate::finisher::finish(&crate::finisher::FinishReq { repo: &repo, home: &home, check: has(rest, "--check"), spec: spec.as_deref(), slice: slice.as_deref(), body: has(rest, "--body"), gates: has(rest, "--gates") || has(rest, "--fast-only"), fast_only: has(rest, "--fast-only"), slot_wait_secs, no_slot: has(rest, "--no-slot"), now: now() })
         }
         Some("tracker") if pos == ["migrate"] => {
             let f = crate::tracker_migrate::Filter { spec: crate::flag(rest, "--spec"), section: crate::flag(rest, "--section") };

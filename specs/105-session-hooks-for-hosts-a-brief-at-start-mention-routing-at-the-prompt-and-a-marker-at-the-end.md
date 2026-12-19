@@ -4,7 +4,7 @@ title: "105: Session hooks for hosts: a brief at session start, mention routing 
 author: architect
 timestamp: 2026-11-13T00:00:00Z
 status: approved   # by the operator, 2026-11-13, in a host session ("approve all your plans and suggestions and go"). The approval was given to the plan this spec carries out (workstream 1, hooks opt-in, read-only at start, a summary and handoff at the end) BEFORE this text was written; the operator has not read the text. What goes beyond that plan is listed in §10.
-approved_by: operator (2026-11-13, in advance, on the plan)
+approved_by: operator (2026-11-13, in advance, on the plan; 105-A11 approved 2026-12-19, PR #1337, at b77c7e440, "approve … 105-A11 at b77c7e440, …" (an excerpt: one line approved several specs; the rest of it names the others))
 governed_by: "GOVERNANCE.md"
 review_rubric: "REVIEW.md"
 source_type: internal_generated
@@ -158,3 +158,122 @@ This reverses OD-1 of §9 (the row there says so and is kept). `[mcp] session_ho
 ## 14. Amendment 105-A10 (approved by the operator, 2026-12-16: "1261 and 1262 are approved"): `record_finding` at the end of a task
 
 Add `record_finding` beside `record_session_summary` as a best-effort end-of-task call (spec 116 §5 item 10). The hook still prints no text another session wrote. Approved by the operator, 2026-12-16.
+
+## 15. Amendment 105-A11 (approved 2026-12-19): the end-of-turn and compaction events, and the adopted role after a compaction
+
+**Status: approved** by the operator on 2026-12-19 (PR #1337, at b77c7e440), in their words: "approve … 105-A11 at b77c7e440, …". The rest of spec 105, and amendment 105-A10 (§14), keep their approval. Nothing in this section takes effect until the operator approves it. An architect subagent drafted the role-line part on 2026-12-19 from lessons recorded by host sessions; the writer merged it with the two events below and checked every code citation at `main` a6c80e813, and revised it after a cross-family red-team read and a re-read (15.9). It applies to every Delphi install and every host Delphi writes a hooks file for.
+
+**Why 105 owns this.** Amendment 001-A9 (spec 001 §6H, approved by the operator on 2026-12-18; it records that each of its open decisions stands at its recommendation until the operator changes it) specified two hook events, `stop` and `pre-compact` (§6H.8 items 2 and 3), "subject to OD-16". OD-16 recommends moving them to a 105 amendment: hook events are 105's, the header rule is 087's, and messaging needs neither. This section is that amendment. It takes over §6H.8 items 2 and 3 and adds the adopted role to the compaction reprint. **001-A9 keeps only the unread pointer in a `session-start` with `source: compact`**: its slice H4 (§6H.14) shrinks to that pointer, and the `stop` and `pre-compact` halves of AC-H11 move here. Messages, presence, the store and the `messages` event stay 001-A9's, and nothing here changes them. Draft PR #1299 (erratum 001-A9-E1, open) also edits §6H.8; 15.3 says who owns what, whatever the merge order.
+
+### 15.1 What exists (at `main` a6c80e813)
+
+1. **Six events, none at end of turn or compaction.** `EVENTS` is `session-start`, `prompt`, `session-end`, `subagent-start`, `subagent-stop`, `pre-tool` (`crates/delphi-engine/src/host_hooks.rs:27`).
+2. **A compaction prints the same brief.** The dispatcher (`crates/delphi/src/hook_cmd.rs:50-60`) prints `host_hooks::brief` on every `session-start`, whatever its `source`. On `source: compact` it also runs `clear_commands` (`host_hooks.rs:1253-1259`), so command advice may come back once (spec 106 §15.4 item 4). §3 above says the brief is printed again on `compact` or `resume`; that is what happens.
+3. **The brief carries only the orchestrator's header.** `brief_with` (`host_hooks.rs:415-459`) adds the coordinating session's header line from `coordinator_line` (`:422-425`), which is always the orchestrator's display line (`:289-292`). A session that adopted another role is not reminded of it after a compaction, though Delphi records the adoption: the prompt hook writes `statusline-<tool>-<session id>.role` and `get_agent` writes a per-folder record (`host_hooks.rs:732-752`), each holding a servable role ID and a time. The per-folder record is shared by every session in that folder.
+4. **The pack hash is already computed in a hook.** The prompt hook's mention line names the role's compact pack hash (`compact_pack_hash`, `host_hooks.rs:573`).
+5. **The hooks files.** Claude Code: `SessionStart`, `UserPromptSubmit`, `SessionEnd`, `SubagentStart`, `SubagentStop`, `PreToolUse` (`CLAUDE_EVENTS`, `host_hooks.rs:1330-1338`); no `Stop` or `PreCompact`. Copilot CLI: `sessionStart`, `userPromptSubmitted`, `sessionEnd`, run with `--host copilot` (`COPILOT_EVENTS` and `copilot_hooks_json`, `:1365-1379`). agy: `SessionStart` and `PreInvocation` (`agy_hooks_json_with`, `:1413-1432`); the dispatcher acts on `PreInvocation` only at `invocationNum` 0 (`hook_cmd.rs:65-68`).
+6. **What the hosts send is being probed.** 001-A9's slice H0.5 (§6H.14) probes `Stop` and compaction inputs on Claude Code, Copilot CLI and agy and commits the hook input and output as fixtures. Draft PR #1299 reports results from it: on Claude Code a `/compact` fires `PreCompact`, then a `SubagentStop` with an empty `agent_type`, then `SessionStart` with `source: compact`; Copilot fires `preCompact` but no `sessionStart` with `source: compact`; agy has no compaction event. Those are a draft's findings, not yet approved, and this section relies on them only through the H0.5 fixtures.
+
+### 15.2 Design
+
+1. **Binding: one workspace, one host, one session.** Every record this section reads or writes is keyed by the workspace the hook resolved, the host ID (`--host`) and the host's session ID from the hook input (checked against 105 A3's charset). There is no per-folder fallback: the per-folder record that `get_agent` writes (15.1 item 3) is never read here, because two sessions in one folder would see each other's role. A hook whose input has no valid session ID reads and writes nothing of this section. A session B therefore never gets session A's role line or marker. The unread pointer is 001-A9's and binds through its own presence row (§6H.6 item 2).
+2. **`stop`** (Claude Code `Stop`, Copilot `agentStop`, agy `Stop`), owned here from 001-A9 §6H.8 item 2, made bounded:
+   - It reads **only the hook input**. Where the input carries the last reply (Claude Code's `last_assistant_message`, per the draft H0.5 report), it checks whether the reply opened with the session's role display line (087 §12). Where it does not (Copilot, agy, per the same report), `stop` does nothing: no transcript is read.
+   - It writes at most one small counter, `local/host-sessions/<host>-<session>.header-miss`, best effort, within 105 §2's 2 s deadline. A write that fails or is slow is dropped.
+   - It prints nothing, ever, and decides nothing: it never blocks (135 OD-13; 001-A9 OD-11), sends or reads no message, and does nothing while the host reports a continuation. The count is shown only by `delphi doctor` and in the brief as a number.
+3. **`pre-compact`** (Claude Code `PreCompact`, Copilot `preCompact`), owned here from 001-A9 §6H.8 item 3: it writes a marker of fixed fields (the session's role ID if a session record exists, its claim key as 001-A9 §6H.2 item 1 shows it, the time, and, once 001-A9's H1 exists, the unread count), keyed as item 1, written to a temporary name and renamed into place. A second callback before the marker is consumed overwrites it; it never adds a second one. Where the hook input carries a stable event ID (A11-S0 records which hosts send one), the marker holds it. The model's own `handoff_put` before compaction stays guidance, not code.
+4. **The role after a compaction.** On a `session-start` with `source: compact` or `resume`, when the session record (item 1) names a servable role other than the orchestrator, the brief's header line is that role's display line from the active theme, followed by fixed words: `You were working as <display> (role <id>). Call get_agent with role "<id>"; you hold it if your pack_hash is <hash>. Print that display line before what you write as that role.` The role ID is checked against the servable roles; the display line comes from ratified theme files; the hash is the compact pack hash (15.1 item 4). The record's own bytes are never printed. With no session record, an unknown role or the orchestrator, the brief is unchanged. A role adopted only through `get_agent`, with no mention at a prompt, has no session record and gets no line: a stated limit, chosen over the folder fallback.
+5. **Wiring per host, gated on the probe trace.** No host gets item 4's delivery path, A11-S1's included, until A11-S0 has a committed trace for it showing the event fires and its output reaches the model. The code keeps one list of probed hosts, each entry naming its committed trace fixture; a host or event not on the list keeps today's brief, and a test fails if an entry's fixture is missing:
+   - where the host fires a `session-start` with `source: compact` (Claude Code, per the draft report), item 4 runs there;
+   - where it fires a pre-compaction event but no such start (Copilot, per the draft report), the next `prompt` of the same session that finds the marker consumes it atomically: it renames the marker to a name of its own, and only the hook whose rename succeeds prints item 4's line and then deletes the renamed file. Two prompts racing print the line once. A compaction the host cancels leaves a marker, so one redundant reminder line may follow; that costs a line and nothing else;
+   - **late duplicates.** A duplicate callback that arrives after the marker was consumed is recognised only where the host sends a stable event ID: the consuming hook keeps the last consumed ID for the session, and a marker with that ID is deleted without a line. Where the host sends no such ID, a late duplicate writes a new marker and yields one more reminder line. This section promises at most one line per marker, not exactly one line per compaction;
+   - a `SubagentStop` with an empty `agent_type` is the compaction itself on Claude Code (draft report): every subagent count or check skips it.
+6. **agy has no compaction event** (draft report). OD-1 is a heuristic, not a detection: if the operator takes it, the `prompt` hook prints item 4's reminder on the first turn after more than N minutes since the session's last prompt, at most once a gap. It will sometimes remind a session that was not compacted.
+7. **Pre-compaction advice to the model**, only on a host whose A11-S0 trace shows a pre-compaction hook's output reaches the model (001-A9 §6H.15 item 4 assumes it does not on Claude Code): one fixed line, `Before context is compacted: call handoff_put with what is open, and any irreversible step taken and its backup.` Elsewhere nothing is printed.
+8. **`EVENTS` grows by two** here, `stop` and `pre-compact`; `messages` is 001-A9's. Every rule of §2 and §8 holds: exit 0 always, the 400 ms, 150 ms and 2 s budgets, `[mcp] session_hooks`, and only ratified text, fixed words and validated fields printed.
+
+### 15.3 Ownership against 001-A9 (no merge order leaves two owners)
+
+Ownership follows the operator's approval of this section, not the order in which pull requests merge:
+
+- **Before this section is approved,** 001-A9 §6H.8 items 2 and 3, the `stop` and `pre-compact` halves of AC-H11 and slice H4 stand as written there, under OD-16's own fallback ("they stay here as slice H4").
+- **Once it is approved,** those items, those halves of AC-H11 and the `stop` and `pre-compact` parts of H4 belong to this section and nowhere else. 001-A9 keeps, as H4 and as the remaining half of AC-H11, only the unread pointer in a `session-start` with `source: compact`. A one-line pointer in 001-A9's next erratum (draft PR #1299, or the one after it) records the transfer; until it lands, this paragraph governs.
+- No slice of either spec builds `stop` or `pre-compact` while the other one owns them.
+
+### 15.4 Simpler alternative considered
+
+**The role line alone (item 4) on Claude Code, with no new event.** Claude Code already runs `session-start` after a compaction (15.1 item 2), so item 4 alone brings the header back there with no new hook. It is slice A11-S1 and can be built first. It is not the whole answer because Copilot does not fire that start after a compaction (draft report), agy has no compaction event, and a missed header would still go unrecorded without `stop`.
+
+### 15.5 Acceptance criteria
+
+| AC | Criterion | Test |
+| :-- | :-- | :-- |
+| AC-A11-1 | A `session-start` with `source: compact` and a session record for `architect` prints the architect's display line, the fixed words and its compact pack hash; with no session record, or one for the orchestrator, the brief is byte-identical to today's | `host_hooks::tests::compact_brief_restores_the_adopted_role` |
+| AC-A11-2 | Binding: a folder record for `architect` written by `get_agent`, and a session record of another session ID, another host or another workspace, each leave session B's brief unchanged; an input with no valid session ID reads and writes nothing | `host_hooks::tests::role_line_binds_to_workspace_host_and_session` |
+| AC-A11-3 | A session record holding an unknown role, a non-servable role or arbitrary bytes prints the orchestrator's line and none of the record's bytes | `host_hooks::tests::role_line_is_ratified_text` |
+| AC-A11-4 | `stop` prints nothing in every case; reads only its input (no transcript, even when one is named); records a miss only where the input carries the last reply; does nothing while a continuation is active; with a read-only or missing sessions folder, and with a write held past the deadline, it exits 0 within 2 s and prints nothing | `host_hooks::tests::stop_is_bounded_and_silent` |
+| AC-A11-5 | `pre-compact` writes one marker of fixed fields; a duplicate callback before consumption leaves one marker; on a host with no post-compaction start, the next `prompt` of the same session prints the role line once and deletes the marker, and another session's `prompt` does neither; two `prompt` hooks racing on one marker print one line; a marker left by a cancelled compaction yields one reminder and no more; a late duplicate with the consumed event ID yields no line, and one without an event ID yields at most one | `host_hooks::tests::pre_compact_marker_once_per_session`, `host_hooks::tests::marker_consumed_atomically_and_late_duplicates` |
+| AC-A11-6 | A `SubagentStop` with an empty `agent_type` is not counted as a subagent | `host_hooks::tests::compaction_subagent_stop_is_skipped` |
+| AC-A11-7 | A host's delivery path (A11-S1's role line included) and the pre-compaction advice are wired only where its A11-S0 trace is committed: a compact start from a host or event not on the probed list prints today's brief byte for byte, and an entry whose trace fixture is missing fails the test; the advice is fixed text with no session text | `host_hooks::tests::delivery_follows_the_probe_trace`, `host_hooks::tests::pre_compact_line_is_fixed` |
+| AC-A11-8 (OD-1 only) | The agy reminder prints once after a gap longer than N minutes and not again in that gap | `host_hooks::tests::agy_gap_reminder_once` |
+| AC-A11-9 | Each host's hooks file carries the events wired for it; the ecosystem drift check covers them | `crates/delphi/tests/docs.rs` (ecosystem drift) |
+
+### 15.6 Verification Plan
+
+| Item | How it is verified |
+| :-- | :-- |
+| AC-A11-1 to AC-A11-3 | unit tests in `host_hooks.rs` with a temporary workspace, a ratified theme, and role records written by `record_role` for several sessions, hosts and workspaces |
+| AC-A11-4 to AC-A11-8 | unit tests in `host_hooks.rs` on the hook input fixtures of 001-A9's H0.5 report and A11-S0's traces, one set per host; storage faults made with a read-only folder and a held lock |
+| AC-A11-9 | the ecosystem drift check in `crates/delphi/tests/docs.rs` |
+| Live | whether a model resumes its role after a compaction is measured on each host after A11-S1, not proven by a test (15.8) |
+| Gates | `cargo test --workspace --locked`, `cargo clippy --workspace --all-targets --locked -- -D warnings`, `delphi lint --repo .` |
+
+### 15.7 Slices
+
+| Slice | What | ACs | Hours |
+| :-- | :-- | :-- | --: |
+| A11-S0 | this text; per host, a committed trace of the compaction and stop events: which fire (a cancelled compaction and a duplicate callback included), what their input carries, and whether a pre-compaction hook's output and the reprinted role line reach the model. It reuses 001-A9's H0.5 fixtures where they answer | none | 3-4 |
+| A11-S1 | the role line on a compact or resume start, bound as item 1 (no new event), enabled only for hosts on the probed list | AC-A11-1 to AC-A11-3 | 3-4 |
+| A11-S2 | bounded `stop` in every host file where A11-S0 shows it | AC-A11-4, AC-A11-9 | 2-3 |
+| A11-S3 | `pre-compact`, the marker, the next-prompt reprint and the `SubagentStop` skip | AC-A11-5, AC-A11-6 | 3-5 |
+| A11-S4 | the pre-compaction advice, where A11-S0 shows delivery | AC-A11-7 | 1-2 |
+| A11-S5 | the agy gap reminder, only if OD-1 is yes | AC-A11-8 | 2-3 |
+
+Every slice after A11-S0 waits for A11-S0's trace on each host it enables; A11-S1 may merge with a host list holding only the hosts already traced.
+
+### 15.8 Not verified
+
+- Every host behaviour cited from draft PR #1299 (15.1 item 6). It is a draft's report of the H0.5 probe.
+- Whether a pre-compaction hook's output reaches the model on any host (001-A9 §6H.15 item 4).
+- Whether a model that reads the reprinted role line resumes speaking as that role. Measured, not proven by a test.
+- How often a role is adopted through `get_agent` alone, without a prompt mention, and so gets no line (item 4's stated limit).
+
+### 15.9 Options considered and review
+
+**Options.** (1) The role line alone on Claude Code (15.4; slice A11-S1). (2) Read the per-folder role record as a fallback (the first draft's silent assumption): rejected after review, because two sessions in one folder would get each other's role. (3) The session-bound role line, bounded `stop` and `pre-compact`, wired per host on probe traces (chosen).
+
+**Cross-family red-team read t_0004** (Copilot carrier, `gpt-6.2-sol`, verdict `changes`), and how each finding was handled:
+
+| Finding | Handling |
+| :-- | :-- |
+| P0: role and marker records must bind to the exact workspace, host and session, with no per-folder fallback | Changed: 15.2 item 1 keys every record by workspace, host and session ID, never reads the folder record, and reads nothing without a valid session ID; AC-A11-2 tests session B against A's records. The cost (a role adopted only through `get_agent` gets no line) is stated in item 4 |
+| P1: make the 001-A9 §6H.8 / OD-16 transfer explicit | Changed: new 15.3 makes ownership follow approval, names what H4 and AC-H11 keep, and forbids building the events under both specs |
+| P1: `stop` must be bounded with no model-facing or decision output; test slow or unavailable storage | Changed: `stop` reads only its input (no transcript), writes one counter best effort, prints nothing and decides nothing (15.2 item 2); AC-A11-4 covers read-only, missing and held storage |
+| P1: gate each host's delivery on the S0 trace; cover a cancelled compaction and duplicate callbacks; call agy's reminder a heuristic | Changed: 15.2 items 5 and 7 and AC-A11-7 gate delivery on committed traces; a cancelled compaction costs one reminder and duplicates are idempotent (items 3 and 5, AC-A11-5); item 6 names the agy reminder a heuristic |
+
+**Cross-family red-team re-read t_0009** (verdict: earlier P0s resolved, no new P0), and how each finding was handled:
+
+| Finding | Handling |
+| :-- | :-- |
+| P1: make the per-host probe trace an explicit prerequisite for enabling S1 on that host; test that an unprobed path stays off | Changed: 15.2 item 5 keeps one list of probed hosts, each naming its trace fixture, and A11-S1 enables only hosts on it (15.7); AC-A11-7 tests that an unprobed host's compact start prints today's brief and that a missing fixture fails |
+| P1: consume the marker atomically; say how late duplicates are recognised, or document the limit | Changed: the marker is written by rename and consumed by rename, so one hook prints (15.2 items 3 and 5); a late duplicate is recognised only by a stable host event ID, and without one the stated limit is at most one line per marker, not exactly once; AC-A11-5 covers the race and both late-duplicate cases |
+
+No guard was added against a process with the operator's own reach: the binding keeps one model session from receiving another's line through Delphi's hooks; it is not a boundary against the operator's own processes, which can write these files (§8).
+
+### 15.10 Open decisions
+
+| # | Decision | Recommendation | Reversible |
+| :-- | :-- | :-- | :-- |
+| OD-1 | The agy gap reminder (a heuristic) | only after A11-S0 confirms agy has no compaction event; then at most once a gap, N = 30 minutes | yes |
+| OD-2 | Print the role line on `resume` as well as `compact` | yes: a resumed session may have lost the header the same way | yes |
+| OD-3 | `stop` records only | carried from 001-A9 OD-11 unchanged; blocking would reverse 135 OD-13, which only the operator can do in a 135 amendment | yes |

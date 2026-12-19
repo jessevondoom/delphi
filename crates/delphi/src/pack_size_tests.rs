@@ -12,24 +12,26 @@ const MEASURED: &[(&str, Option<usize>)] = &[
     // The earlier sizes (spec 106 P2, spec 109 Q6, G1, and spec 124 S2/S3 for six roles) are in git history; spec 106 §9's table
     // still shows the sizes before spec 124, and spec 134 amends no spec by text.
     // The orchestrator measured again for spec 107 A2-M1 (§10.2's four rules): 25,470 bytes, under the 26,624 bound below.
-    ("orchestrator", Some(25470)),
-    ("architect", Some(19559)),
+    ("orchestrator", Some(26769)),
+    // Every role measured again for `specs/070`-A3's charter §1.3 sentence (PR #1329; 322 bytes in every role's excerpt), with that
+    // sentence applied, so the pins hold after it merges (spec 106 §11 G1 item 3, Erratum 2).
+    ("architect", Some(21034)),
     // The builder measured again for spec 107-A4 D2 (§12.6 item 2, the bound commit and the `specs/**` sentence): 21,798 bytes; the
     // merge, CI and pull request task stays under its J5 hold (59,379 of 59,392; 58,943 since `agentic-ci-cd-strategy` dropped
     // incident and measurement asides, kept in `specs/` and history, so charter §1.3's amendment fits).
-    ("builder", Some(21798)),
-    ("scout", Some(20945)),
-    ("investigator", Some(21253)),
-    ("strategist", Some(22100)),
+    ("builder", Some(22120)),
+    ("scout", Some(22762)),
+    ("investigator", Some(22712)),
+    ("strategist", Some(23509)),
     // The red-team measured again for spec 001-A10 (§6I: the parity test, §2 item 4 and the §3 blind spot, carried whole in the compact
     // pack, AC 001-A10-2): 25,506 bytes.
-    ("red-team", Some(25506)),
-    ("writer", Some(18029)),
+    ("red-team", Some(26208)),
+    ("writer", Some(20031)),
     ("messenger", None),
-    ("validator", Some(19292)),
-    ("administrator", Some(20167)),
-    ("assistant", Some(20182)),
-    ("advocate", Some(20250)),
+    ("validator", Some(20717)),
+    ("administrator", Some(21576)),
+    ("assistant", Some(21591)),
+    ("advocate", Some(21659)),
 ];
 
 #[test]
@@ -43,8 +45,8 @@ fn every_release_roles_compact_pack_is_smaller_than_its_full_pack_and_within_its
     let mut report = Vec::new();
     let mut over = Vec::new();
     for (role, measured) in MEASURED {
-        let compact = packs.pack_for(role, false, Detail::Compact, Some("claude-code"));
-        let full = packs.pack_for(role, false, Detail::Full, Some("claude-code"));
+        let compact = packs.base_pack_for(role, false, Detail::Compact, Some("claude-code"));
+        let full = packs.base_pack_for(role, false, Detail::Full, Some("claude-code"));
         let Some(measured) = measured else {
             assert!(compact.unwrap_err().starts_with("not_servable"), "{role}");
             report.push(format!("| `{role}` | not served | not served |"));
@@ -65,9 +67,9 @@ fn every_release_roles_compact_pack_is_smaller_than_its_full_pack_and_within_its
     assert!(excerpt.len() < charter.len() / 2, "the excerpt is under half the charter (A3)");
     assert!(over.is_empty(), "{} (spec 106 §9; measure again and update MEASURED and §9 if the growth is intended)", over.join("; "));
     // A3 as amended by spec 106 §11 G1 and its 2026-12-12 erratum: the orchestrator's compact pack is at most 26 KiB.
-    let orchestrator = packs.pack_for("orchestrator", false, Detail::Compact, Some("claude-code")).unwrap();
+    let orchestrator = packs.base_pack_for("orchestrator", false, Detail::Compact, Some("claude-code")).unwrap();
     // The marked blocks are gone from the compact pack and the host-facing "Outside runs" guidance stays; the full pack keeps all of it.
-    let full = packs.pack_for("orchestrator", false, Detail::Full, Some("claude-code")).unwrap();
+    let full = packs.base_pack_for("orchestrator", false, Detail::Full, Some("claude-code")).unwrap();
     for gone in ["name_thread", "inspect_system", "`timers`", "`rationale` says what happened", "<!-- inside-only", "<!-- /inside-only"] {
         assert!(!orchestrator.contains(gone), "the compact pack still has `{gone}`");
     }
@@ -77,13 +79,14 @@ fn every_release_roles_compact_pack_is_smaller_than_its_full_pack_and_within_its
     // Names only in a compact skill index, with the line that says where the descriptions are; the full pack's index is unchanged.
     assert!(orchestrator.contains("- task-decomposition\n") && !orchestrator.contains("- task-decomposition:") && orchestrator.contains("(`list_skills` gives each skill's description.)"));
     assert!(full.contains("- task-decomposition: ") && !full.contains("`list_skills` gives each"));
-    assert!(orchestrator.len() <= 26_624, "the orchestrator's compact pack is {} bytes, over 26,624 (spec 106 §11 G1, erratum 2026-12-12)", orchestrator.len());
+    assert!(orchestrator.len() <= 27_648, "the orchestrator's base pack is {} bytes, over 27,648 (spec 106 §11 G1 item 3, §16.1 item 1, Erratum 2)", orchestrator.len());
 }
 
 // Spec 106 §14.6 (J5, AC-5): the builder's context budgets, on the repository's own files as `delphi init` seeds them.
 
 /// The builder's compact pack: its pin plus 10 percent. §14.6 wrote 19,318 (the pin of 17,562 then); the pin is `MEASURED`'s,
-/// 19,089 since `specs/134` grew the charter (bound 20,997), and 21,798 since spec 107-A4 D2 (bound 23,977).
+/// 19,089 since `specs/134` grew the charter (bound 20,997), 21,798 since spec 107-A4 D2 (bound 23,977), and 22,120 since
+/// `specs/070`-A3's charter §1.3 sentence (bound 24,332).
 fn builder_pack_bound() -> usize {
     let pin = MEASURED.iter().find(|(r, _)| *r == "builder").and_then(|(_, m)| *m).unwrap();
     pin + pin / 10
@@ -226,4 +229,111 @@ fn every_shipped_command_section_and_the_largest_delivery_are_within_their_bound
     report.push(format!("every trigger at once: {} bytes, {} pieces", all.len(), keys.len()));
     eprintln!("{}", report.join("\n"));
     assert!(all.len() <= ct::MAX_OUTPUT);
+}
+
+// Spec 106 §16 (amendment A5): the generated team capability card, on a workspace `delphi init` seeds from this repository.
+
+fn seeded_packs() -> (tempfile::TempDir, Packs) {
+    let t = tempfile::tempdir().unwrap();
+    let home = t.path().join("home");
+    init(&InitOptions { home: home.clone(), workspace: "w".into(), projects: vec![], theme: "greek".into() }).unwrap();
+    let packs = Packs::new(WorkspacePaths::new(&home, "w"));
+    (t, packs)
+}
+
+/// AC-106-A5-1, -3 and -5, as spec 106 §16.1 revises them: the base pack keeps its cap, the card block is at most 4,096 bytes, the whole pack
+/// at most 31,744 (Erratum 2); the card regenerates byte for byte; no other role's pack carries it.
+#[test]
+fn the_orchestrators_pack_carries_the_team_card_within_budget_and_no_other_pack_does() {
+    use delphi_engine::mcp_packs::card_budget_faults;
+    let (_t, packs) = seeded_packs();
+    let card = packs.team_card().unwrap();
+    assert_eq!(card, packs.team_card().unwrap(), "the card regenerates byte for byte");
+    for detail in [Detail::Compact, Detail::Full] {
+        let pack = packs.pack_for("orchestrator", false, detail, Some("claude-code")).unwrap();
+        let base = packs.base_pack_for("orchestrator", false, detail, Some("claude-code")).unwrap();
+        assert!(pack.contains(&card), "{detail:?}: the orchestrator's pack has the card whole");
+        assert!(!base.contains("team-card"), "{detail:?}: the base pack is the pack before the card");
+        let block = pack.len() - base.len();
+        eprintln!("{detail:?}: base {} + card block {block} (card {}) = {}", base.len(), card.len(), pack.len());
+        if detail == Detail::Compact {
+            let faults = card_budget_faults(base.len(), block, pack.len());
+            assert!(faults.is_empty(), "{faults:?}: shorten the manifests' `dispatch_when` lines for a card fault; trim the base in its own change for a base fault");
+        }
+    }
+    for r in packs.roles().unwrap().into_iter().filter(|r| r.servable && r.id != "orchestrator") {
+        for detail in [Detail::Compact, Detail::Full] {
+            let pack = packs.pack_for(&r.id, false, detail, Some("claude-code")).unwrap();
+            assert!(!pack.contains("team-card") && !pack.contains("<delphi-generated"), "{}: no other role's pack carries the card", r.id);
+        }
+    }
+}
+
+/// AC-106-A5-3: each budget fails one byte over its limit and passes at it, and a passing total never hides a failing part.
+#[test]
+fn each_pack_budget_is_checked_on_its_own_at_the_limit_and_one_byte_over() {
+    use delphi_engine::mcp_packs::{card_budget_faults as f, BASE_PACK_CAP as B, CARD_BLOCK_MAX as C, WHOLE_PACK_MAX as W};
+    assert_eq!((B, C, W), (27_648, 4_096, 31_744));
+    assert!(f(B, C, W).is_empty(), "each at its limit passes");
+    assert_eq!(f(B + 1, 0, B + 1).len(), 1, "base one over");
+    assert_eq!(f(B, C + 1, W).len(), 1, "block one over");
+    assert_eq!(f(B, C, W + 1).len(), 1, "whole one over");
+    assert_eq!(f(B + 1, C - 1, W - 1).len(), 1, "the total passes, the base fails");
+    assert_eq!(f(B - 1000, C + 1, B - 1000 + C + 1).len(), 1, "the total passes, the block fails");
+}
+
+/// §16.1 item 6: a theme the operator has not ratified never reaches the card.
+#[test]
+fn an_unratified_theme_value_never_reaches_the_card() {
+    let (t, packs) = seeded_packs();
+    let home = t.path().join("home");
+    let theme = delphi_core::theme_names::DEFAULT_THEME_TEXT.to_string();
+    let name = delphi_core::theme_names::ThemeResolver::default().display_name("builder");
+    let forged = theme.replace(&name, "ZZ-Forged-Name");
+    assert_ne!(forged, theme, "the fixture changed the builder's name");
+    std::fs::create_dir_all(home.join("themes/greek")).unwrap();
+    std::fs::write(home.join("themes/greek/theme.md"), forged).unwrap();
+    let card = packs.team_card().unwrap();
+    assert!(!card.contains("ZZ-Forged-Name"), "an unratified theme value reached the card");
+    assert!(card.contains(&name), "the ratified name is there");
+}
+
+/// §16.1 item 6: when the operator's home copy of the theme is not what was ratified, the workspace's ratified copy gives the names, not
+/// the built-in theme.
+#[test]
+fn a_custom_theme_gives_its_ratified_names_even_when_the_home_copy_changes() {
+    let t = tempfile::tempdir().unwrap();
+    let home = t.path().join("home");
+    let greek = delphi_core::theme_names::DEFAULT_THEME_TEXT.to_string();
+    let builtin = delphi_core::theme_names::ThemeResolver::default().display_name("builder");
+    std::fs::create_dir_all(home.join("themes/mine")).unwrap();
+    std::fs::write(home.join("themes/mine/theme.md"), greek.replace(&builtin, "Ratified-Builder")).unwrap();
+    init(&InitOptions { home: home.clone(), workspace: "w".into(), projects: vec![], theme: "mine".into() }).unwrap();
+    let packs = Packs::new(WorkspacePaths::new(&home, "w"));
+    let card = packs.team_card().unwrap();
+    assert!(card.contains("Ratified-Builder") && !card.contains(&builtin), "the ratified custom name is on the card");
+    std::fs::write(home.join("themes/mine/theme.md"), greek.replace(&builtin, "Forged-Builder")).unwrap();
+    let card = packs.team_card().unwrap();
+    assert!(card.contains("Ratified-Builder") && !card.contains("Forged-Builder") && !card.contains(&builtin), "the workspace's ratified copy answers, not the built-in theme");
+}
+
+/// §16.1 item 6: a hostile theme name is never a path. `../x` has a lock entry and a file at the path it would make, and neither is read.
+#[test]
+fn a_hostile_theme_name_never_reaches_a_path_or_the_card() {
+    let (t, packs) = seeded_packs();
+    let ws = t.path().join("home/workspaces/w");
+    let cfg = std::fs::read_to_string(ws.join("config.toml")).unwrap();
+    assert!(cfg.contains("name = \"greek\""));
+    std::fs::write(ws.join("config.toml"), cfg.replacen("name = \"greek\"", "name = \"../x\"", 1)).unwrap();
+    let builtin = delphi_core::theme_names::ThemeResolver::default().display_name("builder");
+    let forged = delphi_core::theme_names::DEFAULT_THEME_TEXT.replace(&builtin, "Traversal-Builder");
+    std::fs::create_dir_all(ws.join("local/ratified/x")).unwrap();
+    std::fs::write(ws.join("local/ratified/x/theme.md"), &forged).unwrap();
+    let lock_path = ws.join("local/ratified.lock");
+    let mut lock: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&lock_path).unwrap()).unwrap();
+    lock["files"]["themes/../x/theme.md"] = delphi_core::lock::hash(forged.as_bytes()).into();
+    std::fs::write(&lock_path, serde_json::to_string_pretty(&lock).unwrap()).unwrap();
+    let card = packs.team_card().unwrap();
+    assert!(!card.contains("Traversal-Builder"), "a traversing theme name reached a file");
+    assert!(card.contains(&builtin), "the built-in theme answers");
 }
