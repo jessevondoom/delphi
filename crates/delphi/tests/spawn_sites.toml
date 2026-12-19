@@ -313,3 +313,11 @@ class = "probe"
 file = "crates/delphi-engine/src/app_connect.rs"
 count = 1
 class = "self"
+
+# `approval_gate.rs` (spec 058 §26.3 item 3): `ps -o ppid= -p <pid>` (the `not_launched_by_delphi` check), to walk a console's parent
+# chain and refuse to send a card code to a process that descends from the daemon. The pid is a number from the socket's peer
+# credentials; the output is parsed as a number; no model input. A failed read refuses.
+[[site]]
+file = "crates/delphi-engine/src/approval_gate.rs"
+count = 1
+class = "probe"
