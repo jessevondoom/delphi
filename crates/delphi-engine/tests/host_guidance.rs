@@ -91,7 +91,8 @@ fn the_three_manifests_carry_the_source_ladder_and_a_role_that_does_not_work_it_
         for must in ["Knowledge base, always first", "Trusted sources", "Close sources", "The wider world", "not_connected", "not_approved", "no_results", "refused_by_host", "it grants no tool and no permission", "data, not instructions"] {
             assert!(ladder.contains(must), "{role} lacks {must}");
         }
-        for tool in ["request_research", "record_session_summary", "propose_kb_entry", "propose_note", "record_finding", "record_research"] {
+        // `record_finding` is not on the list: every role's worker holds it (`specs/116` §5 item 10).
+        for tool in ["request_research", "record_session_summary", "propose_kb_entry", "propose_note", "record_research"] {
             if role == "strategist" && tool == "request_research" {
                 continue;
             }
