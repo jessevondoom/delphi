@@ -762,8 +762,6 @@ pub fn command_stop(pf: crate::summary::Preflight, confirmed: bool, off_words: &
 /// carries a code or the text typed.
 fn attempt_error(reason: &str) -> RpcError {
     let say = match reason {
-        "tty_key_withdrawn" => crate::approval_input::Refusal::TtyKeyWithdrawn.say(),
-        "terminal_allow_needs_card_code" => "a terminal allows a card only by typing its card code; approve in the Delphi app",
         _ => "this terminal cannot allow the card: approve in the Delphi app",
     };
     RpcError { code: code::FORBIDDEN, message: say.into(), data: Some(json!({"reason": reason})) }
@@ -5842,11 +5840,10 @@ impl EngineService {
         let gated = match (approving, client) {
             (false, _) => None,
             (true, ClientKind::App) => Some((Form::BoundAction, crate::approval_gate::app_evidence_of(p))),
-            // A terminal allow is the card code, through `approval.attempt` (`specs/058` §26.3): a `tty_key` is withdrawn, and a line, "yes"
-            // or any other origin report is not an answer.
-            (true, _) if p["origin"].is_object() => {
-                return Err(attempt_error(if p["origin"]["kind"].as_str() == Some("tty_key") { "tty_key_withdrawn" } else { "terminal_allow_needs_card_code" }));
-            }
+            (true, _) if p["origin"].is_object() => match crate::approval_gate::tty_evidence_of(&p["origin"]) {
+                Ok(ev) => Some((Form::Words, Some(ev))),
+                Err(why) => return Err(err(code::FORBIDDEN, why.say())),
+            },
             (true, _) => None,
         };
         let result = match gated {

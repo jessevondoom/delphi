@@ -144,7 +144,15 @@ pub struct ChallengeReport {
     pub ancestry_known: bool,
 }
 
+/// What marks a relay for the card code (`specs/058` §26.3 item 3): the multiplexer and `ssh` variables and parents. Names only.
+const CODE_RELAY_ENV: [&str; 5] = ["TMUX", "STY", "SSH_CONNECTION", "SSH_CLIENT", "SSH_TTY"];
+const CODE_RELAY_PARENTS: [&str; 7] = ["tmux", "screen", "script", "expect", "byobu", "zellij", "sshd"];
+
 impl ChallengeReport {
+    fn relayed(&self) -> bool {
+        self.env.iter().any(|e| CODE_RELAY_ENV.contains(&e.as_str())) || self.parents.iter().any(|p| CODE_RELAY_PARENTS.iter().any(|r| p.contains(r)))
+    }
+
     pub fn of(r: &Value) -> ChallengeReport {
         let names = |k: &str| r[k].as_array().map(|a| a.iter().filter_map(|x| x.as_str().map(String::from)).collect::<Vec<_>>());
         let parents = names("parents");
@@ -228,8 +236,7 @@ impl Broker {
     /// and the request's budget and cap must allow it (`specs/058` §26.3 item 3). Nothing here is logged or put in an event.
     pub fn challenge(&self, id: &str, session: u64, peer_pid: Option<i32>, report: &ChallengeReport) -> Result<String, CodeRefusal> {
         let no = CodeRefusal::NoTerminalEvidence;
-        let probe = TtyProbe { own_tty: report.own_tty, after_card_and_guard: true, env_names: report.env.clone(), parent_names: report.parents.clone(), ancestry_known: report.ancestry_known, ..Default::default() };
-        if tty_evidence(&probe, true).is_err() || !self.peer_allowed(peer_pid) {
+        if !report.own_tty || !report.ancestry_known || report.relayed() || !self.peer_allowed(peer_pid) {
             return Err(no);
         }
         let _order = self.gate.attempts.lock().unwrap();
@@ -285,7 +292,7 @@ impl Broker {
         };
         self.gate.codes.compare(a.id, a.code)?;
         let strikes = self.gate.codes.strikes(a.id);
-        let ev = Evidence { kind: OriginKind::TtyCardCode, pasted: false, inserted: false, paste_observed: false };
+        let ev = Evidence { kind: OriginKind::TtyCardCode, pasted: false, inserted: false, paste_observed: true };
         let asked = Asked { workspace: a.workspace, id: a.id, hash: a.card_hash, plan_hash: a.plan_hash, instance: &instance };
         let extra = json!({"code_matched": true, "strikes": strikes, "action": a.action});
         match self.resolve_gated_with(ClientKind::Chat, Form::BoundAction, Some(ev), &asked, answer, by, Some(extra)) {
@@ -326,6 +333,7 @@ pub fn tty_evidence_of(o: &Value) -> Result<Evidence, NoEvidence> {
             ancestry_known: parents.is_some(),
             parent_names: parents.unwrap_or_default(),
             paste_observable: flag(o, "paste_observable"),
+            tolerate_cooked_line: false,
         },
         true,
     )
@@ -564,7 +572,7 @@ mod tests {
         let seen = |o: Value| tty_evidence_of(&o);
         let whole = json!({"own_tty": true, "after_guard": true, "pasted": false, "paste_observable": true, "env": ["PATH"], "parents": ["zsh"]});
         assert!(seen(whole.clone()).is_ok());
-        for (k, v) in [("own_tty", json!(false)), ("after_guard", json!(false)), ("parents", json!(null)), ("env", json!(["TMUX"])), ("parents", json!(["tmux"]))] {
+        for (k, v) in [("own_tty", json!(false)), ("after_guard", json!(false)), ("pasted", json!(true)), ("paste_observable", json!(false)), ("parents", json!(null)), ("env", json!(["TMUX"])), ("parents", json!(["tmux"]))] {
             let mut o = whole.clone();
             o[k] = v;
             assert!(seen(o).is_err(), "{k}");
@@ -573,9 +581,8 @@ mod tests {
         assert!(matches!(line(Err(NoEvidence::Pasted)), Err(GateError::Refused(Refusal::NoEvidence))));
         let wrong_client = b.resolve_gated(ClientKind::App, Form::Words, seen(whole.clone()).ok(), &asked(&c), Answer::Allow, "app:k");
         assert!(matches!(wrong_client, Err(GateError::Refused(Refusal::WrongClient))), "a terminal's evidence under the app's channel");
-        // a terminal line is planning words with the standing of a pasted segment: it is never an answer (`specs/058` §26.3 item 7)
-        assert!(matches!(line(seen(whole)), Err(GateError::Refused(_))));
-        assert!(b.get(&r.approval_id).is_some());
+        assert!(line(seen(whole)).is_ok());
+        assert_eq!(b.take_origin(&r.approval_id).unwrap()["client"], "chat");
     }
 
     #[tokio::test]

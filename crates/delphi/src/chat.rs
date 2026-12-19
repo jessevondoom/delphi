@@ -564,6 +564,7 @@ pub fn relay_refusal(env_names: &[String], parents: Option<&[String]>, obs: &Lin
         // Plain line console: a cooked line's paste is unobservable. Raw-mode bracketed paste per §24.14 E3-6 item 3 lands in
         // E3-S2 part 2; until then it is accepted as on main, recorded as `paste_observed: false`, not widened. A seen paste
         // on the inline console is still refused.
+        tolerate_cooked_line: obs.cooked,
         ancestry_known: parents.is_some(),
         env_names: env_names.to_vec(),
         parent_names: parents.unwrap_or_default().to_vec(),
