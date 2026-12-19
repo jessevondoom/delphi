@@ -337,12 +337,66 @@
       "line": 630,
       "number": "17",
       "title": "Amendment 106-A8 (approved by the operator, 2026-12-16: \"1261 and 1262 are approved\"): `record_finding` for every role"
+    },
+    {
+      "level": 2,
+      "line": 634,
+      "number": "18",
+      "title": "Amendment 106-A9: compacting the role packs without losing a rule (draft, 2026-12-19; release 0.7.5)"
+    },
+    {
+      "level": 3,
+      "line": 640,
+      "number": "18.1",
+      "title": "Why"
+    },
+    {
+      "level": 3,
+      "line": 644,
+      "number": "18.2",
+      "title": "The changes"
+    },
+    {
+      "level": 3,
+      "line": 699,
+      "number": "18.3",
+      "title": "Net effect"
+    },
+    {
+      "level": 3,
+      "line": 703,
+      "number": "18.4",
+      "title": "Acceptance criteria (each with its test, spec 133)"
+    },
+    {
+      "level": 3,
+      "line": 734,
+      "number": "18.5",
+      "title": "Slice"
+    },
+    {
+      "level": 3,
+      "line": 742,
+      "number": "18.6",
+      "title": "Required review"
+    },
+    {
+      "level": 3,
+      "line": 752,
+      "number": "18.7",
+      "title": "Simpler alternative considered"
+    },
+    {
+      "level": 3,
+      "line": 756,
+      "number": "18.8",
+      "title": "What is not verified"
     }
   ],
   "schema_version": 1,
   "source": {
     "path": "specs/106-compact-packs-and-role-subagents-a-charter-excerpt-a-hash-check-and-a-worker-file-for-every-role.md",
-    "sha256": "32231c40a90c0814b368e8a82e29fdceb6777c1904ae7f0d6fe056a5e0b473b8"
+    "sha256": "b58c8354c637dbd2c7493f4a4d41a7dc81825ca6791318bf0d1d9560c5d0ab8a"
   },
   "source_status_at_hash": {
     "line": {
@@ -355,7 +409,7 @@
       },
       "text": "status: approved   # by the operator, 2026-11-13, in a host session (\"approve all your plans and suggestions and go\"). The approval was given to the plan this spec carries out (workstream 2: a deterministic governance digest with the full charter by reference, `pack_hash` in `list_roles`, fetch-if-changed, agent files for every role) BEFORE this text was written; the operator has not read the text."
     },
-    "sha256": "32231c40a90c0814b368e8a82e29fdceb6777c1904ae7f0d6fe056a5e0b473b8",
+    "sha256": "b58c8354c637dbd2c7493f4a4d41a7dc81825ca6791318bf0d1d9560c5d0ab8a",
     "word": "approved"
   },
   "spec": {
