@@ -40,37 +40,37 @@
     },
     {
       "level": 3,
-      "line": 90,
+      "line": 99,
       "number": "5.1",
       "title": "The transition"
     },
     {
       "level": 2,
-      "line": 94,
+      "line": 103,
       "number": "6",
       "title": "Acceptance criteria"
     },
     {
       "level": 2,
-      "line": 108,
+      "line": 117,
       "number": "7",
       "title": "Verification Plan"
     },
     {
       "level": 2,
-      "line": 118,
+      "line": 127,
       "number": "8",
       "title": "Slices"
     },
     {
       "level": 2,
-      "line": 129,
+      "line": 138,
       "number": "9",
       "title": "Open decisions"
     },
     {
       "level": 2,
-      "line": 136,
+      "line": 145,
       "number": "10",
       "title": "Not verified"
     }
@@ -78,7 +78,7 @@
   "schema_version": 1,
   "source": {
     "path": "specs/156-a-charter-manifest-or-skill-change-is-told-its-pack-cost-before-ci.md",
-    "sha256": "19425480bf8ae20ad4c45b0b3e39485df382019d5f891bf1a48dac99ccc0ab44"
+    "sha256": "b464c7006d491a3e79e78ce093cdc459404b11eccb896add3c6fa47c3ecc080b"
   },
   "source_status_at_hash": {
     "line": {
@@ -91,7 +91,7 @@
       },
       "text": "status: draft"
     },
-    "sha256": "19425480bf8ae20ad4c45b0b3e39485df382019d5f891bf1a48dac99ccc0ab44",
+    "sha256": "b464c7006d491a3e79e78ce093cdc459404b11eccb896add3c6fa47c3ecc080b",
     "word": "draft"
   },
   "spec": {
