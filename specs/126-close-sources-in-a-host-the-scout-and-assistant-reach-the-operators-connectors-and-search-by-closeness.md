@@ -284,7 +284,7 @@ The audit found the scout's defect (O-1) in more roles: a read-only worker's `to
    - The tool refuses any added line that, ignoring indentation, `>`, `**` and case, begins with `approved_by:` or with `Status: approved` or `Status: ratified`. This is a guard, not a proof; review (REVIEW.md) and `specs/135` §20.3 stay in force.
 7. **One gate for every write to a governed path.**
    - The **governed globs** are `specs/**` and `missions/**/specs/**`. Every Delphi-run write tool (the file write tool, the note and draft tools, a role's marked local writes, `propose_note` and any other) that targets a governed path **goes through the same validator and rooted writer of rules 5 and 6, or is denied**. A tool that does not use the validator cannot write a governed path.
-   - **The generic grants must not overlap the governed globs.** A role's grant for notes and drafts (the cardless list of spec 058 E3-1 item 3, #1260) and any manifest `write` glob that a general write tool may use must be disjoint from the governed globs; the architect's own `specs/**` glob is exercised only through `propose_spec` and the validator. The drift test computes the overlap for every role and fails on any other.
+   - *(Superseded by §16, A3: reviewed overlaps.)* **The generic grants must not overlap the governed globs.** A role's grant for notes and drafts (the cardless list of spec 058 E3-1 item 3, #1260) and any manifest `write` glob that a general write tool may use must be disjoint from the governed globs; the architect's own `specs/**` glob is exercised only through `propose_spec` and the validator. The drift test computes the overlap for every role and fails on any other.
    - **An approved spec is not rewritten in place by any tool.** A Delphi-run span that today rewrites an approved spec's bytes through a general write tool is denied, and stages an amendment (rule 8) instead. The builder verifies whether `main` allows that rewrite. If it does, this rule closes it, and the operator should know that it narrows that one path.
 8. **Approval is checked against authority outside the candidate tree, from a trusted base, against the exact transition merged.**
    - **Authority.** An approval entry is written by `delphi merge` (or the approve step that takes the same words) at the moment it runs, into the daemon's own store: the spec path, `base_sha256`, `proposal_sha256` and `diff_sha256` **computed by the merge program** (base bytes from the base branch, result bytes from the pull request's head, the diff between them), the operator's words verbatim, the session and the time. It is then appended to `approvals/ledger.jsonl` by the merge program alone. A pull request that changes `approvals/**` itself is refused. A ledger line in the candidate tree is never authority. *(OD-E3-3 in spec 058 decides whether an approval also needs the bound app card.)*
@@ -322,7 +322,7 @@ The audit found the scout's defect (O-1) in more roles: a read-only worker's `to
     - a file that permits a shell belongs to a role with a shell scope or `@worktree` write globs, and has no `tools:` line;
     - the builder's, writer's and investigator's Claude Code files each deny `propose_spec` under both server names;
     - no generated worker file, pack, `get_agent` reply or reach sentence carries a capability value, names one, or tells the worker to pass one;
-    - no role's generic write grants overlap the governed globs (rule 7);
+    - no role's generic write grants overlap the governed globs (rule 7); *(under §16, A3: no unlisted overlap)*
     - every host's file for a role that does not list `propose_spec` is byte-identical to today's, apart from the one denial line of the inheriting files.
     No assertion in this test names a role except the explicit exception table.
 
@@ -353,11 +353,11 @@ The audit found the scout's defect (O-1) in more roles: a read-only worker's `to
 
   A Delphi-run span launched from a plan for any role other than `architect` gets none either. A `delphi:architect` start with the generated file gets the capability.
 - **AC-A2-7:** a change to `agents/architect/AGENT.md` in a working checkout does not change what the tool allows until the manifest is ratified and the snapshot taken again.
-- **AC-A2-8:** every other Delphi write tool is refused a governed path unless it goes through the validator; a generic grant overlapping the governed globs fails the drift test; a Delphi-run span cannot rewrite an approved spec in place.
+- *(The overlap clause is superseded by AC-A3-1 under §16, A3.)* **AC-A2-8:** every other Delphi write tool is refused a governed path unless it goes through the validator; a generic grant overlapping the governed globs fails the drift test; a Delphi-run span cannot rewrite an approved spec in place.
 - **AC-A2-9:** a pull request that adds a ledger line itself is refused. An approved spec whose bytes differ from its base-pinned or ledger hash fails lint and the gate. The ledger and pin are read from the base branch, never the head. The legacy pin covers every spec approved when it is built.
 - *(Superseded by the in-force AC-A2-10 under rule 8, spec 058 §24.16.)* **AC-A2-10:** the merge is refused when the result's change to the spec differs from `diff_sha256`, the base differs from `base_sha256`, or the proposal differs from `proposal_sha256`. A base that changed since review needs a new entry. Two amendments to one spec need two entries.
 - **AC-A2-11:** every file the tool writes has an `external_untrusted` record written and flushed before the file exists; a file with no record, or with a mismatched one, is untrusted in retrieval, indexing and `delphi specs compile`.
-- **AC-A2-12:** the drift test of rule 12 passes on `main`, and fails when a fixture adds `Write` to the strategist's file, adds a worktree glob to the architect's manifest, lists `propose_spec` for the builder, removes the inheriting files' denial, or adds a generic write grant that overlaps a governed glob.
+- *(The overlap clause is superseded by AC-A3-1 under §16, A3.)* **AC-A2-12:** the drift test of rule 12 passes on `main`, and fails when a fixture adds `Write` to the strategist's file, adds a worktree glob to the architect's manifest, lists `propose_spec` for the builder, removes the inheriting files' denial, or adds a generic write grant that overlaps a governed glob.
 - **AC-A2-13:** the reach report shows the read-only line for a host that carries no Delphi tools or cannot bind the capability.
 
 **Slices (one per pull request; estimate 20 to 28 hours). Order: A2-S1, A2-S3, A2-S4, then A2-S2, then A2-S5. No `propose_spec` is reachable by any worker or span before A2-S1, A2-S3 and A2-S4 have merged.**
@@ -370,3 +370,31 @@ The audit found the scout's defect (O-1) in more roles: a read-only worker's `to
 **What this does not change.** Nothing here gives any worker a shell, a native file-writing tool or a network write it does not hold today. The scout's unscoped `Write` is recorded and not changed. The builder, writer and investigator keep their tools, and gain one denial. GOVERNANCE §1.3 and §1.4 and `specs/135` §20.3 are not amended; §20.3 gains a pointer. The architect works in the session's own working tree, and the session reviews, runs the checks and commits.
 
 **Not verified.** Whether `main` lets a Delphi-run span rewrite an approved spec in place (rule 7); that the host passes a connection or subagent identity the daemon can bind (rule 4); that the operator-words commands can append to the ledger (rule 8); that `delphi specs compile` has a point at which tier can be attached (rule 9); that a host's permission prompt appears for a Delphi tool call.
+
+## 16. Amendment A3 (APPROVED, 2026-12-19): reviewed grant overlaps (rule 7, AC-A2-8)
+
+**Status: approved** by the operator on 2026-12-19 (PR #1346, at `6cb88440c`), in their words: "approve 126-A3". Recorded by the orchestrator in the host session that holds the operator's turn (`specs/135` §20.3), after the cross-family `red-team` read (gpt-6.2-sol) accepted this head on its third round. Earlier, the operator had chosen among three options shown in the session: "go with option 3, your recommendation." References #1325 (A2-S3).
+
+**Why.** A2 rule 7 requires every generic write grant to be disjoint from the governed globs `specs/**` and `missions/**/specs/**`, the architect's `propose_spec` authority apart. The grant glob syntax has no exclusion, and a mission may be named `specs`, so `missions/*/<anything>` also meets `missions/**/specs/**`. 19 manifest grants across 11 roles cannot be made disjoint (the orchestrator's `missions/**`; `missions/**/councils/**` for the administrator, red-team and strategist; and others). They are listed in the overlap table of `spec_write/gate_tests.rs` in #1325.
+
+**Change.** Effective on approval, only the overlap clauses of rule 7's second bullet, rule 12's drift bullet, AC-A2-8 and AC-A2-12 are replaced by this; their other clauses (denial unless the write uses the A2 validator and rooted writer, no in-place rewrite of an approved spec, the other drift fixtures) stand. A generic write grant may overlap a governed glob only when all four hold:
+
+- (a) **Listed.** It is a row of one reviewed overlap table in code. A row is keyed by role, grant source (manifest, worker file or cardless grant), grant glob and governed glob, and carries a reason.
+- (b) **Proven denied.** Every row has a witness path in the intersection, built as bytes and validated against both runtime patterns, and a test showing that the runtime guard denies it to every generic write tool.
+- (c) **Unlisted fails.** The reviewed rows must equal the computed intersections exactly: a missing, stale, duplicate or invalid row fails the drift gate (rule 12), so adding a row is a reviewed change in a pull request.
+- (d) **The guard holds regardless of grants.** Every generic write tool is denied every governed path whatever the grants say. The architect's `specs/**` glob is exercised only through `propose_spec` and the validator.
+
+Rows are drift exceptions only. Runtime authorization never consults the table, so a row grants nothing.
+
+A **generic write tool** is every operation Delphi dispatches that can directly or indirectly change a file at a governed destination, except the A2-validated `propose_spec` route. The production dispatcher puts every route in exactly one class: generic write tool, `propose_spec` (the A2-validated route, its own class), or non-writer. The class follows enforced capability, not a label: a non-writer route cannot obtain a write capability for any file, so a writer mislabeled as a non-writer cannot write at all. An unclassified route fails CI, so a new handler cannot escape (b) or AC-A3-2.
+
+**Acceptance.**
+- **AC-A3-1:** the table is the only source of permitted overlaps, and it equals the computed intersections (role, grant source, grant glob, governed glob), cardless grants included. A fixture that adds an unlisted overlap fails the drift test; a missing, stale, duplicate or reasonless row fails; a listed row whose witness does not match both patterns or is not denied fails its test.
+- **AC-A3-2:** every generic write tool is exercised through the production dispatcher with valid inputs and every grant at its widest. It is denied a path in each governed glob, the governed file is unchanged afterwards, and a non-governed positive control on the same tool succeeds.
+- **AC-A3-3:** a dispatcher route not in exactly one of the three classes fails CI, and a route classed as a non-writer that tries to write any file is refused by the write capability, not merely by its label.
+
+**Cost.** Safety rests on the guard, not on disjointness: a guard bug could be reached through a broad grant, which disjoint grants would not have reached. AC-A3-2 and AC-A3-3 test the guard on every writer through dispatch to offset that; the witness tests of (b) are regression checks, not a proof of all-path denial.
+
+**Later, not built now.** Exclusion syntax in grants (for example `missions/**` except `**/specs/**`) is the preferred cleanup for a later release; it would let the grants become disjoint and the table shrink.
+
+**Slices.** None new. A2-S3 (#1325) builds this; its table and witness tests are the A3 mechanism.
