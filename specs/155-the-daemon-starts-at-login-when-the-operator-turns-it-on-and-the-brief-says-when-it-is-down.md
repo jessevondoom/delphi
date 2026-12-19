@@ -3,8 +3,9 @@ id: spec-155-daemon-login-service
 title: "155: The daemon starts at login when the operator turns it on, and the session brief says when it is down"
 author: architect
 timestamp: "2026-12-19T00:00:00Z"
-status: draft
-reviewed_by: []   # no Council, Panel or cross-family read yet
+status: approved   # by the operator, 2026-12-19
+approved_by: operator (approved 2026-12-19, PR #1338, at 36deb6bb0, "approve 099-A1 at 90c42c7d3, 105-A11 at b77c7e440, 155 at 36deb6bb0 and 156 at 32a56d7a8")
+reviewed_by: [red-team]   # cross-family red-team reads t_0005 and t_0010 (Copilot, gpt-6.2-sol); no Council or Panel
 source_type: internal_generated
 confidence: medium   # every code fact below was read at main a6c80e813; nothing was run, and no login item has been tried on a real login
 source_mission: 2026-12-19-host-lessons
@@ -14,7 +15,7 @@ amends: "specs/137 §4.2 and AC-11: the rule that nothing is written to ~/Librar
 
 # Spec 155: The daemon starts at login when the operator turns it on
 
-> **Status: draft.** Nothing here may be built before the operator approves it. It amends spec 137 §4.2 and AC-11 (approved 2026-12-01), which needs the operator's approval as a spec change in its own right (OD-1). It applies to every Delphi install on macOS and Linux.
+> **Status: approved** by the operator on 2026-12-19 (PR #1338, at 36deb6bb0), in their words: "approve 099-A1 at 90c42c7d3, 105-A11 at b77c7e440, 155 at 36deb6bb0 and 156 at 32a56d7a8". It amends spec 137 §4.2 and AC-11 (approved 2026-12-01), which needs the operator's approval as a spec change in its own right (OD-1). It applies to every Delphi install on macOS and Linux.
 
 ## 1. Scope and problem
 
