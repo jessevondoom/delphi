@@ -414,7 +414,7 @@
       "level": 3,
       "line": 1194,
       "number": "18.4",
-      "title": "Slices"
+      "title": "Where the work goes (no new slice)"
     },
     {
       "level": 3,
@@ -432,7 +432,7 @@
   "schema_version": 1,
   "source": {
     "path": "specs/146-retire-the-ink-console-delphi-opens-the-app-and-delphi-chat-is-a-line-mode-terminal.md",
-    "sha256": "6448b2a28c67985d14b4b9f22d431a429dccc8cb187e8f910c3972b335201101"
+    "sha256": "095acc5dd6d25cfc4094b594847d4a54aba6edbeb9b9f2b8abb1e0ae0909785b"
   },
   "source_status_at_hash": {
     "line": {
@@ -445,7 +445,7 @@
       },
       "text": "status: approved"
     },
-    "sha256": "6448b2a28c67985d14b4b9f22d431a429dccc8cb187e8f910c3972b335201101",
+    "sha256": "095acc5dd6d25cfc4094b594847d4a54aba6edbeb9b9f2b8abb1e0ae0909785b",
     "word": "approved"
   },
   "spec": {

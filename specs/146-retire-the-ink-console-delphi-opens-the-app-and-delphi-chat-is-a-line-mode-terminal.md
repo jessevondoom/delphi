@@ -1191,7 +1191,7 @@ Revisions 1 to 5 tried to prove a terminal "yes" was typed by using raw mode and
 - **The transcript is pinned.** A golden transcript, marked synthetic and using the test seam's fixed code, covers a `yes` hint, a wrong code, a re-prompt and an allow.
 - **The screen-reader walkthrough** (VoiceOver), recorded as a check in the parity ledger (§12.3), passes when the operator, without looking at the screen: hears the card's action and scope and all four characters of the code; enters the code as spoken, with spaces; hears the mismatch line after a wrong code and the strikes left; and allows the card on the next try.
 
-### 18.4 Slices
+### 18.4 Where the work goes (no new slice)
 
 No new slice. The work is spec 058 E3-S2 part 2a, now *the card code*:
 - the daemon's challenge and attempt paths, drawing and strikes (058 §26)
