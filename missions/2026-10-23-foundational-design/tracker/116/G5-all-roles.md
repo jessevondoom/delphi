@@ -21,6 +21,8 @@ Fourth red-team hold (same branch): the tier a rewrite keeps is the effective ti
 
 Fifth red-team hold (same branch): the guard folds the mission prefix and maps it to `sessions/`, so `zone_of` collapses every spelling of `missions/` to one provenance key and keeps case only in the components after it; the other prefixes are opened as spelled and keep their case in the key.
 
+Sixth red-team hold (same branch): reads and writes key a file's stamp by its on-disk spelling (`tools::identity`, found component by component under the guard's zone root), so two spellings a case-insensitive volume opens as one file are one key; a file that does not exist yet keeps `zone_of`'s key. The test detects the volume's case behaviour and asserts the other branch on a case-sensitive one.
+
 Named follow-ups, deferred on purpose:
 
 - **Host supersession role bound by the daemon.** A host's `supersedes` is gated on the role the host reports, as on main; spec 116 §5 item 4 and AC-17 keep that. The follow-up is a role the daemon binds to a host session, and `supersedes` honoured only for that.

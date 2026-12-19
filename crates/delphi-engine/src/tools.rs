@@ -1458,6 +1458,56 @@ pub(crate) fn zone_of(logical: &str) -> (Zone, String) {
     (Zone::Release, l)
 }
 
+/// The provenance identity of the file a logical path opens: its zone and a key that is one for the file, whatever case the caller
+/// spelled it in. [`zone_of`] is the policy key (zone prefixes folded, the rest as spelled); on a case-insensitive volume `M1/Notes.md`
+/// and `m1/notes.md` open one file, so a key taken from the spelling would miss the stamp made under the other. For a file that exists
+/// the key is its on-disk spelling, found component by component: a name the directory lists as spelled is kept, and one that is not
+/// listed but opens (a case-insensitive volume) is the one listed name that matches it without regard to case. A file that does not
+/// exist yet, a path outside the stamped zones, and a name with no single match keep [`zone_of`]'s key.
+pub(crate) fn identity(guard: &delphi_core::pathguard::Guard, logical: &str) -> (Zone, String) {
+    let (zone, rel) = zone_of(logical);
+    let local = &guard.zones.local;
+    let (root, prefix, inner): (std::path::PathBuf, &str, String) = match zone {
+        Zone::Local => match rel.strip_prefix("missions/") {
+            Some(rest) => {
+                let id = rest.split('/').next().unwrap_or("");
+                let legacy = !id.is_empty() && local.join("missions").join(id).exists();
+                (local.join(if legacy { "missions" } else { "sessions" }), "missions/", rest.to_string())
+            }
+            None => (local.clone(), "", rel.clone()),
+        },
+        Zone::Team => (guard.zones.team.clone(), "", rel.clone()),
+        Zone::Worktree => match &guard.zones.worktree {
+            Some(w) => (w.clone(), "", rel.clone()),
+            None => return (zone, rel),
+        },
+        _ => return (zone, rel),
+    };
+    let mut dir = root;
+    let mut key: Vec<String> = Vec::new();
+    for seg in inner.split('/').filter(|c| !c.is_empty()) {
+        if std::fs::symlink_metadata(dir.join(seg)).is_err() {
+            return (zone, rel);
+        }
+        let names: Vec<String> = match std::fs::read_dir(&dir) {
+            Ok(rd) => rd.filter_map(|e| e.ok()).filter_map(|e| e.file_name().into_string().ok()).collect(),
+            Err(_) => return (zone, rel),
+        };
+        let name = if names.iter().any(|n| n == seg) {
+            seg.to_string()
+        } else {
+            let hits: Vec<&String> = names.iter().filter(|n| n.to_lowercase() == seg.to_lowercase()).collect();
+            match hits.as_slice() {
+                [one] => (*one).clone(),
+                _ => return (zone, rel),
+            }
+        };
+        dir = dir.join(&name);
+        key.push(name);
+    }
+    (zone, format!("{prefix}{}", key.join("/")))
+}
+
 /// Whether a worktree path (relative to the worktree) is one the host runs outside the sandbox: the merge flow's table
 /// ([`crate::worktree::is_host_exec`], GOVERNANCE §5.5), also matched case-folded, since a folded path names the same file on a
 /// case-insensitive disk (`.GitHub/workflows/x.yml` is `.github/workflows/x.yml` there).
@@ -1586,7 +1636,7 @@ pub(crate) fn observe(ctx: &mut ToolCtx, logical: &str, bytes: &[u8]) -> Tier {
         ctx.span.observe_input_from(Tier::L0, logical);
         return Tier::L0;
     }
-    let (zone, rel) = zone_of(logical);
+    let (zone, rel) = identity(ctx.guard, logical);
     let hash = blake3::hash(bytes).to_hex().to_string();
     let clean = match (zone, project_root(ctx, logical)) {
         (Zone::Project, Some(root)) => ctx.probe.clean_at_base(&root, &rel),
@@ -1968,7 +2018,7 @@ fn write_file(ctx: &mut ToolCtx, args: &Value) -> ToolResult {
                 // What the span wrote as notes is at most generated content, never more trusted than its writer (`specs/064` §6.3).
                 tier = tier.min(Tier::L3);
             }
-            let (zone, rel) = zone_of(path);
+            let (zone, rel) = identity(ctx.guard, path);
             let hash = blake3::hash(final_content.as_bytes()).to_hex().to_string();
             // A copy of a marked file keeps its mark (`specs/145` 145-A2): the index says the tier it was stamped at.
             let tier = ctx.index.stamp(zone, &rel, &hash, tier);
@@ -3081,6 +3131,41 @@ mod tests {
             let r = run(&mut ctx, "read_file", &json!({"path": sp}));
             assert!(!r.is_error, "{sp}: {}", r.content);
             assert!(r.content.lines().next().unwrap().contains("tier L0 "), "{sp}: {}", r.content);
+        }
+    }
+
+    /// `specs/116` §5 (review of #1322): the provenance key is the file's on-disk spelling when it exists. On a case-insensitive volume
+    /// two spellings open one file and read at its stamp; on a case-sensitive one they are two files and two keys.
+    #[test]
+    fn spec_116_a_file_reads_at_its_stamp_under_any_spelling_the_volume_opens_as_one_file() {
+        let pa = "a".repeat(32);
+        let (_t, ws, guard) = finding_ws(&[("m1", &pa), ("m3", &pa)]);
+        let rules = OriginRules::with_defaults();
+        let folder = ws.join("local/sessions/m1");
+        fs::create_dir_all(folder.join("Sub")).unwrap();
+        fs::write(folder.join("Sub/Notes.md"), "plain notes\n").unwrap();
+        let insensitive = folder.join("sub/notes.md").exists();
+        let hash = blake3::hash(b"plain notes\n").to_hex().to_string();
+        let (zone, key) = identity(&guard, "missions/m1/Sub/Notes.md");
+        assert_eq!(key, "missions/m1/Sub/Notes.md", "the on-disk spelling");
+        let mut index = Index::new();
+        index.stamp(zone, &key, &hash, Tier::L0);
+        let read = |index: &mut Index, sp: &str| {
+            let mut span = Span::root("sp9");
+            let mut ctx = ToolCtx { guard: &guard, span: &mut span, index, rules: &rules, probe: &AssumeClean, role: "builder", mission_id: "m3", now_rfc3339: "t", stamps: vec![], events: vec![], held_by_default: false };
+            run(&mut ctx, "read_file", &json!({"path": sp}))
+        };
+        for sp in ["missions/m1/Sub/Notes.md", "missions/m1/sub/notes.md", "Missions/M1/SUB/NOTES.md"] {
+            let exact = sp == "missions/m1/Sub/Notes.md";
+            let r = read(&mut index, sp);
+            if exact || insensitive {
+                assert!(!r.is_error, "{sp}: {}", r.content);
+                assert!(r.content.lines().next().unwrap().contains("tier L0 "), "{sp}: one file, one key: {}", r.content);
+                assert_eq!(identity(&guard, sp).1, key, "{sp}");
+            } else {
+                assert!(r.is_error, "{sp}: on a case-sensitive volume this is another file, and there is none: {}", r.content);
+                assert_ne!(identity(&guard, sp).1, key, "{sp}: a separate key");
+            }
         }
     }
 

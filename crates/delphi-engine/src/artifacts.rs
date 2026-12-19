@@ -10,7 +10,7 @@
 //!   tier (a binary cannot carry the front matter `write_file` embeds), and the file is stamped in the
 //!   provenance index at the span's ceiling, so an artifact built from untrusted input stays untrusted.
 
-use crate::tools::{denied, observe, str_arg, with_provenance_header, zone_of, ActionKind, Classified, Stamp, ToolCtx, ToolError, ToolExec, ToolResult, ToolSpec, ToolTier};
+use crate::tools::{denied, observe, str_arg, with_provenance_header, ActionKind, Classified, Stamp, ToolCtx, ToolError, ToolExec, ToolResult, ToolSpec, ToolTier};
 use delphi_adapter::claude::ToolDef;
 use delphi_docs::{chart, diagram, htmlkinds, htmlpage, sheetwriter};
 use delphi_core::pathguard::{Access, Guard};
@@ -473,7 +473,7 @@ pub fn write_artifact(ctx: &mut ToolCtx, target: &Target, bytes: &[u8], tool: &s
     };
     let tier = ctx.span.output_tier(OutputCheck::Unverified);
     let hash = blake3::hash(bytes).to_hex().to_string();
-    let (zone, rel) = zone_of(resolved);
+    let (zone, rel) = crate::tools::identity(ctx.guard, resolved);
     // A copy of a marked file keeps its mark (`specs/145` 145-A2): the index says the tier it was stamped at.
     let tier = ctx.index.stamp(zone, &rel, &hash, tier);
     ctx.stamps.push(Stamp { zone, path: rel, blake3: hash.clone(), tier });
@@ -514,7 +514,7 @@ pub fn write_artifact(ctx: &mut ToolCtx, target: &Target, bytes: &[u8], tool: &s
         return denied(d);
     }
     let shash = blake3::hash(sidecar.as_bytes()).to_hex().to_string();
-    let (szone, srel) = zone_of(side);
+    let (szone, srel) = crate::tools::identity(ctx.guard, side);
     let stier = ctx.index.stamp(szone, &srel, &shash, tier);
     ctx.stamps.push(Stamp { zone: szone, path: srel, blake3: shash, tier: stier });
     ToolResult::ok(format!("{}; provenance record: {}", head, side))
