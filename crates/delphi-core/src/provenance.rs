@@ -141,7 +141,9 @@ impl OriginRules {
 /// Mission-local output globs the tainted roles (scout, investigator, writer) may write. The stamp that records a
 /// span's ceiling lives only in that mission's log, so a later mission has nothing to read it from: these paths
 /// default to `L0` instead (lower-only; `specs/001` amendment 001-A4).
-pub const TAINTED_OUTPUT_GLOBS: &[&str] = &["missions/**/research/**", "missions/**/reports/**", "missions/**/artifacts/**"];
+/// A finding (`specs/116` §5) is on the list too: its file is stamped when written, and one with no stamp for its exact bytes (a host's
+/// write, a rewrite no stamp followed, a copy) reads at the lowest tier, never at the `L3` a mission-local file defaults to.
+pub const TAINTED_OUTPUT_GLOBS: &[&str] = &["missions/**/research/**", "missions/**/reports/**", "missions/**/artifacts/**", "missions/**/findings/**"];
 
 /// The tier of a file with no index entry for its current hash.
 pub fn origin_default(zone: Zone, path: &str, rules: &OriginRules, clean_at_base: bool) -> Tier {
@@ -162,7 +164,7 @@ pub fn origin_default(zone: Zone, path: &str, rules: &OriginRules, clean_at_base
         Zone::Xenia => Tier::L0,
         // An imported summary page is someone's text whatever its frontmatter says (`specs/068` §6.3); its bibliography is the schema-checked view that reads without the taint.
         Zone::Local if path.starts_with("summaries/") && !path.ends_with(".bib.md") => Tier::L0,
-        Zone::Local if TAINTED_OUTPUT_GLOBS.iter().any(|g| glob_match(g, path)) => Tier::L0,
+        Zone::Local if TAINTED_OUTPUT_GLOBS.iter().any(|g| glob_match(g, &path.to_lowercase())) => Tier::L0,
         Zone::Local | Zone::Worktree => Tier::L3,
     }
 }
@@ -175,6 +177,21 @@ pub fn origin_default(zone: Zone, path: &str, rules: &OriginRules, clean_at_base
 pub struct Index {
     map: HashMap<(String, String, String), Tier>,
     record: Option<Arc<Record>>,
+    journal: Option<Journal>,
+}
+
+/// Where a stamp is made durable before the bytes it covers are published: the daemon's mission appends it to its log (written and
+/// fsynced) and returns, so a crash after the rename still leaves the mark in the log a rebuild reads.
+#[derive(Clone)]
+pub struct Journal(pub Arc<JournalFn>);
+
+/// What a [`Journal`] calls with a stamp's payload.
+pub type JournalFn = dyn Fn(&serde_json::Value) -> Result<(), String> + Send + Sync;
+
+impl std::fmt::Debug for Journal {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Journal")
+    }
 }
 
 impl Index {
@@ -201,6 +218,31 @@ impl Index {
         tier
     }
 
+    /// Where [`Index::stamp_durable`] makes a stamp durable first. Only the daemon's mission state calls it.
+    pub fn set_journal(&mut self, journal: Journal) {
+        self.journal = Some(journal);
+    }
+
+    /// Whether stamps are made durable in a journal (`stamp_durable` then logs them itself).
+    pub fn has_journal(&self) -> bool {
+        self.journal.is_some()
+    }
+
+    /// [`Index::stamp`], with the stamp made durable in the journal first (`specs/116` §5, review of #1322): a write stamps before its
+    /// rename publishes the bytes, so a crash after the rename leaves the mark in the log. A journal failure is returned and nothing
+    /// is stamped; the caller does not publish. Without a journal this is `stamp`.
+    pub fn stamp_durable(&mut self, zone: Zone, path: &str, blake3: &str, tier: Tier) -> Result<Tier, String> {
+        let Some(journal) = self.journal.clone() else {
+            return Ok(self.stamp(zone, path, blake3, tier));
+        };
+        let tier = match self.content_mark(zone, blake3) {
+            Some(m) => tier.min(m),
+            None => tier,
+        };
+        (journal.0)(&Index::stamp_payload(zone, path, blake3, tier))?;
+        Ok(self.stamp(zone, path, blake3, tier))
+    }
+
     /// The lowest mark (`L1` or below) on content hashing to `blake3` in a zone spans write, in this mission or in the record.
     fn content_mark(&self, zone: Zone, blake3: &str) -> Option<Tier> {
         if !crate::provenance_record::covers(zone) {
@@ -223,6 +265,12 @@ impl Index {
     /// Frontmatter is never consulted.
     pub fn tier_of(&self, zone: Zone, path: &str, blake3: &str, rules: &OriginRules, clean_at_base: bool) -> Tier {
         let tier = self.lookup(zone, path, blake3).unwrap_or_else(|| origin_default(zone, path, rules, clean_at_base));
+        // A file keeps the mark its bytes carry wherever they now sit (a rename within the zone drops the path's stamp but not the
+        // content's): `specs/145` 145-A2's copy rule, applied on read. It only ever lowers.
+        let tier = match self.content_mark(zone, blake3) {
+            Some(m) => tier.min(m),
+            None => tier,
+        };
         match self.record.as_ref().and_then(|r| r.mark(zone, path, blake3).cap()) {
             Some(cap) => tier.min(cap),
             None => tier,

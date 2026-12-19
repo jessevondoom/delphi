@@ -157,6 +157,9 @@ pub mod coverage;
 pub mod harness_opts;
 pub mod native_sandbox;
 pub mod note_record;
+pub mod reader_findings;
+#[cfg(test)]
+mod reader_findings_tests;
 pub mod parity;
 pub mod plan;
 pub mod approval_input;
