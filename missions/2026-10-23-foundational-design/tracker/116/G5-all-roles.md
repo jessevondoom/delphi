@@ -35,6 +35,8 @@ Eleventh red-team hold (same branch): queue-then-flush is not durable, so the pr
 
 Twelfth red-team hold (same branch): a lock inversion. A tool holds the index and journaled a stamp by waiting for the append gate, while a commit holds the gate and waits for the index. `journal_stamp` now takes neither: it appends and fsyncs under the log lock only, and parks the stored event in `journaled` (under that lock, so no later append can be applied before it); `write_and_apply`, which holds the gate, applies the parked events with its own in `seq` order. The only order anywhere is gate, then index. A concurrent test races 25 journaled stamps (index held) against 25 commits on two threads and checks they finish well inside 5 s with a contiguous log.
 
+Thirteenth red-team hold (same branch): the secret watermark. `write_and_apply` advanced `registered` before the blocking append installed the new literals under the log lock, so a journaled stamp taking the lock first could skip registration and write a fresh credential unredacted. Both paths now call `install_secrets`, which reads and advances the watermark only under the log lock and after the literals are installed. Tested by registering a fresh secret each round and journaling a stamp that names it against a commit, on two threads; the log never holds it.
+
 Named follow-ups, deferred on purpose:
 
 - **Host supersession role bound by the daemon.** A host's `supersedes` is gated on the role the host reports, as on main; spec 116 §5 item 4 and AC-17 keep that. The follow-up is a role the daemon binds to a host session, and `supersedes` honoured only for that.
