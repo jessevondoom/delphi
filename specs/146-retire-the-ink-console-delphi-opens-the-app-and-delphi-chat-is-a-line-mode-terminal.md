@@ -1220,7 +1220,7 @@ No new slice. The work is spec 058 E3-S2 part 2a (the raw-mode reader), which ch
 
 ### 18.6 Review
 
-A cross-family red-team read (Ares, openai gpt-6.2-sol, 2026-12-18) of the first draft returned **request changes, P0 1 · P1 3 · P2 2**. Each finding is answered in this revision:
+A cross-family red-team read (red-team, openai gpt-6.2-sol, 2026-12-18) of the first draft returned **request changes, P0 1 · P1 3 · P2 2**. Each finding is answered in this revision:
 
 | Finding | Answer |
 | :-- | :-- |

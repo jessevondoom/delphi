@@ -432,7 +432,7 @@
   "schema_version": 1,
   "source": {
     "path": "specs/146-retire-the-ink-console-delphi-opens-the-app-and-delphi-chat-is-a-line-mode-terminal.md",
-    "sha256": "692ab14b0ce8f0e8475aa50adc43ebe39311c8bd781708a874870967573dd085"
+    "sha256": "d8cb4728653732f32964b20853369521985433016930a5930bb2a3622e056494"
   },
   "source_status_at_hash": {
     "line": {
@@ -445,7 +445,7 @@
       },
       "text": "status: approved"
     },
-    "sha256": "692ab14b0ce8f0e8475aa50adc43ebe39311c8bd781708a874870967573dd085",
+    "sha256": "d8cb4728653732f32964b20853369521985433016930a5930bb2a3622e056494",
     "word": "approved"
   },
   "spec": {
