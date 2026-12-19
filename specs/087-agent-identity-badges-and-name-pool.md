@@ -404,3 +404,179 @@ The format of the line is 087-A1 (§12.2).
 - **Whether a host's model obeys.** That is the host's choice (§5.5).
 - **Whether `initialize` instructions reach the model at all.** MCP clients differ here. Claude Code passes them; Codex and Copilot are not verified.
 - **Whether the rule lasts a long session better than before.** That is expected, not measured.
+
+## 14. Amendment 087-A3: one header per message, and roles that answer the operator themselves (2026-12-19)
+
+**Status: draft.** Asked for by the operator on 2026-12-19, in a host session. Written by the architect; no Council has read it. Its required review is the cross-family red-team read (§14.10). It changes guidance text, one hook's text and two hook behaviours. It changes no authority, gate or permission (§14.6). It supersedes, where they differ: §12.2 item 5's last sentence, §13.2 item 2's last sentence and §13.2 item 3's second bullet; and, in `specs/001`, the §6E.4 item 2 sentences on passing a worker's result on "in its own voice" and the subagent clauses of §6E.6 items 1 to 3 (OD-3).
+
+### 14.1 The operator's words
+
+Verbatim, except that theme display names are replaced by role IDs in brackets (§13.1's convention):
+
+1. "relaying the agent name inlinr reinforces context. so there should only ever be one agent name header per message. ideally the incoming message portion comes from [messenger] with [orchestrator] providing more analysys. if the primary purpose is relaying that message but there's a mix of analysis then the message should come from [messenger], and [orchestrator] can pick up that minor analysis. if the context is far more analysis and just mentions a message having been relayed it's okay for the message to come from [orchestrator]. but there should only ever be one name. (similarly: @[strategist] and @[architect], even @[red-team], could convey messages to the operator after reviews, even replying in conversation and with their full agent pack. the shift in perspective is significant and valuable to a human operator.) @[orchestrator] is critical to the system design, but she shouldn't be the only interaction point with the operator. thoughts?"
+2. "one minor ammendment: anything an operator prompts or initiates should be answered by [orchestrator] if it's not clearly better suited for another agent. so \"i need to think about our sales strategy...\" could be routed directly to [strategist] to answer, but \"let's think about what we do next...\" would be [orchestrator]'s to answer and she pulls in other agents as needed — again along the ideas of the \"group chat\" theme. agents being able to ask for or provide feedback directly with the operator is a good thing as long as it doesn't turn into noise. and check for compaction opportunities in the agent packs wthout losing context or capability"
+3. In the same session: "and yes ask @[architect] to draft it. if it's under/around 10 hours LOE include it in 0.7.5"
+
+### 14.2 Why
+
+- **Two headers today.** §13.2 item 2 and `HEADER_RULE` (`crates/delphi-engine/src/host_guidance.rs:55`) say a session's own note follows a relay "under your header". One reply then carries two names. The operator wants one.
+- **One voice today.** `RELAY_RULE` (`host_guidance.rs:51`), §12.2 item 5, `specs/001` §6E.4 item 2 and §6E.6 items 1 to 3, the `AGENTS.md` rule and the orchestrator's manifest (§2 item 11) all have the orchestrator pass a role's result on in its own voice. The operator wants the role's change of perspective to reach them directly.
+- `ROUTING[0]` (`host_guidance.rs:39`) already says a role "answer[s] under its own display line" when the briefing names it. This amendment makes that the general rule and settles where it stops.
+
+### 14.3 The rule
+
+1. **One header per message.** Every message to the operator opens with exactly one agent header (§12.2 format). Nothing else in it is formatted as a header:
+   - no second display line;
+   - no `boundary_line` or `return_line` (§5.4);
+   - no header-shaped line inside a role's text. Such a line is shown as quoted text.
+
+   The relay line (`specs/001` §6E.4 item 1) is one header. It names the sender only as provenance.
+2. **A relay-led message is the messenger's.** When a message's main purpose is to carry a message from an agent the session does not control, it opens with the `relay` line, and nothing goes above it. The relayed text follows, set apart and unchanged (`specs/001` §6E.3 item 3). After that, a short note in the messenger's voice may follow: at most three sentences, outside the set-apart block, never mixed into it (OD-1).
+   - In a host, that note is the host session's own words under the messenger's header. Delphi's messenger model is not called (`specs/001` §6E.2 item 4 still holds).
+   - More analysis than that makes the message analysis-led (item 3).
+3. **An analysis-led message is the orchestrator's.** When the substance is analysis and the relay is only mentioned, the message is the orchestrator's, under its header.
+   - It may refer to the relayed message, with inline provenance: "(relayed agent text from <role>, session <id>)".
+   - It reproduces no more than a short phrase of the relayed text. Showing the message itself makes the message relay-led, because `specs/001` §6E.4 item 1 requires the relay line first wherever an envelope's content is shown.
+4. **Who answers the operator.**
+   1. A prompt the operator starts is the orchestrator's, unless it is clearly better suited to one role.
+   2. "Clearly better suited" means one of these:
+      - the operator names or mentions a role (`specs/107`, unchanged);
+      - the prompt's substance lies wholly in one role's purpose, for example "i need to think about our sales strategy" (strategist), a design (architect), an attack on a plan (red-team), research (scout).
+   3. That role answers in its own voice, under its own header, with its own pack (OD-6). On a host this is its `delphi:<role>` worker, or the pack adopted in place for a short answer.
+   4. Coordination, sequencing, status and multi-domain prompts stay with the orchestrator, for example "let's think about what we do next". The orchestrator pulls roles in and puts their points in its own message with inline attribution ("the strategist's view: ..."), not under their headers.
+   5. When unsure, the orchestrator answers and names, in one line, the role it could hand the prompt to.
+5. **The role keeps the thread.** When a role's review or analysis is the substance of a reply, that role answers under its own header, and follow-ups in that thread stay with it until one of these happens:
+   - the operator redirects;
+   - the prompt is coordination or status (item 4.4);
+   - the role's purpose no longer covers it.
+
+   The answering role says in its first sentence why it has the work, so the operator can redirect it. This replaces the orchestrator's separate "who is answering and why" line (manifest §2 item 11).
+6. **A role's result is not re-voiced.** The orchestrator no longer reports its own subagents' results in its own voice.
+   - A role's result that is the substance of a reply goes out as that role's message: its header, its words as written or near verbatim (§14.5 item 2).
+   - It carries no relay line, because it is `internal` traffic (`specs/001` §6E.4 item 2, first two sentences, unchanged).
+   - Results from several roles that the orchestrator combines are an analysis-led orchestrator message (item 3).
+7. **Council and Panel cards.** A ruling card stays one message under the orchestrator's header. The seat labels inside the card are attributions inside a structured card, not message headers (OD-2).
+
+### 14.4 Noise control
+
+1. A role other than the orchestrator writes to the operator only when it has one of these:
+   - a finding the operator should see;
+   - a question only the operator can answer;
+   - an answer to a prompt the role holds (§14.3 items 4 and 5).
+2. At most one message per task unless the operator asks for more. At most one question per message.
+3. No status chatter: no "starting", "working on", "done" or progress messages from a role. Status, plans, progress and "what next" are the orchestrator's.
+4. A role that has nothing that meets item 1 says nothing to the operator. Its result returns to the orchestrator, which decides whether it is worth a message.
+
+### 14.5 What hosts can do
+
+1. **Claude Code: what is enforced and what is only advised.**
+
+   | Hook | What it can do here | Status |
+   | :-- | :-- | :-- |
+   | `SessionStart` (`host_hooks::brief`, `host_hooks.rs:408-459`) | Adds context. It carries `header_brief_line`, reworded (§14.7). | advises |
+   | `UserPromptSubmit` (`mention_lines`, `named_lines`, `host_hooks.rs:555-657`) | Adds context per mentioned or named role. It already says "the {id} answers, not the orchestrator" (`host_hooks.rs:653`). Unchanged: no line on every prompt (087-A2 OD-1 stands; OD-4). | advises |
+   | `SubagentStart` (`subagent_pack`, `identity_preamble`, `host_hooks.rs:677-723`) | Adds context to the worker. The preamble gains the sentence of §14.7 item 4, outside the pack, so it costs no pack bytes. | advises |
+   | `PostToolUse` on the subagent tool (new, S10) | Adds context to the **main** model right after a `delphi:<role>` worker returns: "Present this as the <role>'s message: open with <display line>, then its words as written; add nothing of yours in that reply (`specs/087` §14)." Fixed words and the resolved display line only. The subagent's text is never echoed. Fires only when `worker_role()` (`host_hooks.rs:666`) matches the subagent type. | advises (strongest timing) |
+   | `SubagentStop` (S11, beside the builder stop check, `crates/delphi/src/stop_check.rs`) | For a `delphi:<role>` worker whose last message does not start with its display line (plain or markdown, bold markers ignored), refuses the stop once, with fixed words, so the worker restates under its header. The next stop always goes through, as does any stop with `stop_hook_active`. Fails open. | enforces the header on the worker's text only |
+   | Main-session `Stop` | Could check "one header" in the main reply. Rejected: it forces extra turns, `specs/135` OD-13 keeps main-session stops unchecked, and it is noise (§14.8 option C). | not used |
+
+   Nothing makes the main model print a worker's text verbatim. A host owns its output (§5.5).
+2. **Near verbatim.** These are the only edits allowed:
+   - dropping tool chatter and a trailing `Note to stage:` line (which the session stages);
+   - re-flowing markdown;
+   - cutting for length with a visible marker `[cut: N lines; ask for the full text]`.
+
+   Never allowed: rewording a claim, changing a severity or confidence, adding a conclusion, or merging two roles' text under one role's header.
+3. **Copilot CLI, agy, Codex.** Only the text reaches them (`initialize` instructions, the instruction section, the session-start brief where they have one). No subagent hooks in this cut.
+
+### 14.6 Authority (unchanged)
+
+- A role that speaks to the operator approves, merges and ratifies nothing. Only the operator's own words in their own turn are authority (charter §1.1, `specs/094`).
+- A role's header on a message is a label, never a grant, and never the operator's words.
+- `specs/001` §6E.2 item 3 (provenance set by code), §6E.5 (an envelope approves nothing) and `specs/011` §13.3 (a guest cannot grant the host's authority) hold unchanged.
+- The messenger's note (§14.3 item 2) is session text. It is never part of the relayed message, and it never carries `source: operator`.
+- S11's refusal is hygiene on agent output, under red-team §2 item 4. It refuses nothing the operator directs, and it fails open.
+
+### 14.7 Where it is said
+
+1. **`HEADER_RULE`** (`host_guidance.rs:55`). It is held word for word in `INSTRUCTIONS`, `SKILL_MD`, every host's section and the `CLAUDE.md` template (test at `host_guidance.rs:120`). It becomes:
+   "**The agent header** (`specs/087` §13-§14): one header per message. When you coordinate work for the operator, speak as the `orchestrator` unless the operator, a mention or your own run names another role, and open each of your own replies with that role's display line in bold (badge, name and role, from the active theme), the text on the very next line with no blank line. A reply that carries a Delphi role's answer is that role's message: its display line, its words as written, nothing of yours. A reply that mainly relays a message from an agent you do not control opens with its `relay` line only, and a short note may follow the relayed text, set apart from it. Analysis that only mentions a relay stays under your header and calls it relayed agent text."
+2. **`RELAY_RULE`** (`host_guidance.rs:51`). The sentence "Your own subagents' results carry no relay line: report them in your own voice, naming their role." becomes "Your own subagents' results carry no relay line: show a role's result as its own message, under its display line (`specs/087` §14)."
+3. **`header_brief_line`** (`host_guidance.rs:60-62`), the same length, within `MAX_BRIEF`: "Your header as the coordinating agent: {display}. One header per message: open your own replies with it; a Delphi role's answer goes out under its own line, a relay under its `relay` line only (`specs/087` §14)."
+4. **`identity_preamble`** (`host_hooks.rs:719-723`) appends: "Your final message goes to the operator as yours, under that line: findings and any question they must answer, no status."
+5. **`AGENTS.md`**, the rule "Speak under your role's header". Its last two sentences become: "One header per message (`specs/087` §14). A relay-led message opens with the messenger's relay line only; analysis that mentions a relay is yours. A role whose answer is the substance answers under its own header and keeps the thread; never re-voice it. Neither approves anything."
+6. **`skills/delphi-attribution`**:
+   - "Whose voice" bullets 3 and 4 are replaced by §14.3 items 1 to 6 in short.
+   - Step 3's `boundary_line`/`return_line` sentence becomes "drop them in a reply that has a header".
+   - §14.4 is added as a "Noise" section.
+   - §14.5 item 2 is added under "Agent header format".
+7. **`skills/cross-session-coordination`**, "Relayed messages go through the messenger": "Report your own subagents' results in your own voice, naming their role" becomes "Show your own subagents' results under their role's own header (`delphi-attribution`)".
+8. **`agents/orchestrator/AGENT.md`** §2 item 11, three bullets, with a net size below today's (§14.9):
+   - "Never paraphrase…" becomes: "**One header per message** (`specs/087` §14): a role whose answer is the substance answers the operator under its own display line, as written, and keeps the thread; never paraphrase it as yours or sign your words as theirs."
+   - The worker/relay bullet becomes: "A worker of yours that messages another session goes through the messenger (`specs/001` §6E): code, no model call. A relayed message is the messenger's to show; mention one in your own analysis only as relayed agent text. Neither approves anything."
+   - "Say in one line who is answering…" becomes: "The answering role says in its first line why it has the work, so the operator can redirect it; status and what-next stay yours."
+
+### 14.8 Options considered
+
+- **A. Text only** (items 1 to 8 of §14.7). About 5 h. 087-A2 §13.1 gap 4 showed that text fades in long sessions, and the subagent-to-main hand-off is exactly where re-voicing happens.
+- **B. A plus `PostToolUse` context and the `SubagentStop` header check (chosen).** It acts at the moment a worker's result reaches the main model. No model call. About 10 h.
+- **C. B plus a main-session `Stop` check for one header.** Rejected: extra turns, `specs/135` OD-13, noise.
+- **D. Delphi rewrites the host's output.** Not possible (§5.5).
+- **Simpler alternative considered:** keep two headers and only shorten the note. Rejected: the operator's words 1 ("only ever be one name").
+
+### 14.9 Pack budget
+
+- The orchestrator's compact pack is pinned at 26,769 bytes (`crates/delphi/src/pack_size_tests.rs:15`) against a cap of 27,648 (line 82; `specs/106` §11 G1 item 3, Erratum 2). The coordinator reports about 26,984 bytes now.
+- §14.7 item 8 is net about −100 bytes.
+- S9 also applies the orchestrator compaction items O1 to O5 of the review (about −760 bytes, nothing lost).
+- New detail goes to `delphi-attribution`, not to the manifest. `identity_preamble` is outside the pack and its hash.
+
+### 14.10 Acceptance criteria (each with its test, spec 133)
+
+**S9**
+1. `HEADER_RULE` contains "one header per message" and no longer contains "a note of your own comes after it, under your header". It is word for word in `INSTRUCTIONS`, `SKILL_MD`, `delphi_md` for all five hosts and `claude_md_template()` (`host_guidance` test `the_header_rule_is_said_word_for_word_in_every_place_a_host_reads`, updated).
+2. `RELAY_RULE` no longer contains "report them in your own voice" and does contain "under its display line" (new `host_guidance` test `the_relay_rule_gives_a_subagent_its_own_header`). The `delphi` skill and every host section still carry it word for word.
+3. The session-start brief carries the new `header_brief_line` and stays within `MAX_BRIEF`. A held folder gets nothing new (`host_hooks` brief tests).
+4. The output of `subagent_pack` and `inline_pack` carries the new preamble sentence. Regenerated worker files are not `stale` under `delphi mcp --check` (`host_hooks` tests; the ecosystem drift check).
+5. `AGENTS.md` no longer contains "reported in your voice" (an assertion beside the existing test that holds `REPO_RULES` to `AGENTS.md`). `delphi lint --repo .` passes.
+6. Both skills pass `delphi check skill`. Catalog and ecosystem files are regenerated (`cargo test -p delphi --test docs`).
+7. The orchestrator's compact pack is ≤ 27,648 bytes and ≤ its size before S9. `MEASURED` is re-measured (`pack_size_tests`). The orchestrator manifest's before-G1 fixture (106 §11 G1 item 1) is re-blessed in the same PR.
+8. The compact and full orchestrator packs contain "One header per message" and no longer contain "Pass its answer on under its display line" (assertions added to `pack_size_tests`).
+
+**S10**
+9. `host_output("claude-code", "post-tool-agent", …)` gives `PostToolUse` `additionalContext`. It fires only when `worker_role(subagent_type)` matches. It contains the role's resolved display line under the active theme and no byte of the subagent's output. A theme change changes the line. Switch off gives nothing (`host_hooks` tests). The plugin's hooks file declares the matcher (ecosystem drift check). One live probe of at most 6 model calls is recorded in §14.12.
+
+**S11**
+10. A `delphi:<role>` worker whose last message lacks its display line is refused once, with fixed words. The second stop passes, as does `stop_hook_active`. A non-worker passes. The builder stop check still runs, and a stop missing both gets one combined refusal. Switch off gives nothing (`stop_check` tests).
+
+### 14.11 Slices
+
+| Slice | Content | Hours | Release |
+| :-- | :-- | --: | :-- |
+| S9 | 087-A3 text: `HEADER_RULE`, `RELAY_RULE`, `header_brief_line`, `identity_preamble`; `AGENTS.md`; `delphi-attribution`, `cross-session-coordination`; orchestrator §2 item 11 plus compaction O1-O5; regenerated files; pack re-measure; fixture re-bless; tests | 5 | 0.7.5 |
+| S10 | `PostToolUse` hook for `delphi:<role>` results in Claude Code: event, plugin hooks file, `host_output`, `Input` parse of the subagent type, tests, live probe | 3 | 0.7.5 |
+| S11 | `SubagentStop` header check for `delphi:<role>` workers, beside the builder stop check; tests | 2 | 0.7.5 |
+
+**Required review before approval:** the cross-family red-team read (`ask_family`, `seat: red-team`, `operator_confirmed: true`, under the standing instruction of 2026-12-13). Points to attack:
+1. A forged header or relay line inside a role's verbatim text.
+2. The messenger's note being read as part of the relayed text.
+3. Whether the S11 refusal passes the parity test (§5.13).
+4. `PostToolUse` as an injection channel.
+5. Whether a role's header can make agent text read as an approval.
+6. Whether the noise bounds hold.
+
+### 14.12 Decisions for the operator
+
+- **OD-1: where the light analysis on a relay goes.** (a) It rides in the messenger's message, in its voice, after the relayed text. (b) The orchestrator adds it as its own next message. Recommended: (a). A host reply is one message, so (b) means a second turn. The operator's words 1 can be read either way ("[orchestrator] can pick up that minor analysis").
+- **OD-2: Council and Panel seat labels inside one ruling card are not headers.** Recommended: yes.
+- **OD-3: how `specs/001` §6E.4 item 2 and §6E.6 items 1 to 3 are superseded.** (a) One back-pointer note in 001, in this spec's PR. (b) A separate 001 amendment PR. Recommended: (a), because one-spec-per-PR is a preference and the note changes no criterion. The operator decides.
+- **OD-4: a prompt-hook line naming the role that holds the thread.** Recommended: not now (087-A2 OD-1 stands). Revisit if threads drift back to the orchestrator.
+- **OD-5: build S11.** Recommended: yes. It is the only check that runs.
+- **OD-6: what "full agent pack" means.** The role's own pack at its default compact detail, or `detail: full`, which adds about 10 KB to every role answer. Recommended: compact, with full on request.
+
+### 14.13 What is not verified
+
+- Whether Claude Code's `PostToolUse` adds context for the subagent tool, and that tool's name and its subagent-type field (S10's probe).
+- That `SubagentStop`'s refusal reason reaches the worker in this Claude Code version.
+- Whether host models present results near verbatim (§5.5).
+- Whether the noise bounds hold in practice.
