@@ -368,7 +368,12 @@ mod tests {
             assert_eq!(hook_output(&hargs, "pre-tool", "claude-code", fetch("https://b.example/").as_bytes()), None, "another host passes untouched");
             assert_eq!(hook_output(&hargs, "pre-tool", "copilot", fetch("https://a.example/").as_bytes()), None, "only Claude Code's hook decides");
             std::fs::write(delphi_engine::operator_sources::file(h.path()), "[[source]\nnot toml").unwrap();
-            assert!(hook_output(&hargs, "pre-tool", "claude-code", fetch("https://b.example/").as_bytes()).is_some_and(|o| o.contains("\"deny\"")), "OD-7: a broken list denies every WebFetch");
+            // `specs/098` §22.1: a broken list denies only what the last list that parsed rejected (recorded by the hooks above).
+            assert_eq!(hook_output(&hargs, "pre-tool", "claude-code", fetch("https://b.example/").as_bytes()), None, "098-A3: another host passes with no decision");
+            assert!(hook_output(&hargs, "pre-tool", "claude-code", fetch("https://www.a.example/").as_bytes()).is_some_and(|o| o.contains("\"deny\"") && o.contains("delphi sources unblock a.example")), "098-A3: the last good list's reject holds");
+            // Both lost: the snapshot gone too, every WebFetch is denied with the repair line (OD-A3-1).
+            std::fs::remove_file(delphi_engine::operator_sources::snapshot_file(h.path())).unwrap();
+            assert!(hook_output(&hargs, "pre-tool", "claude-code", fetch("https://b.example/").as_bytes()).is_some_and(|o| o.contains("\"deny\"") && o.contains("move it aside")), "OD-A3-1");
         }
         let bash = |cmd: &str| format!("{{\"session_id\": \"s1\", \"cwd\": \"{home}\", \"hook_event_name\": \"PreToolUse\", \"tool_name\": \"Bash\", \"tool_input\": {{\"command\": \"{cmd}\"}}}}");
         let out = hook_output(&args, "pre-tool", "claude-code", bash("git commit -m x").as_bytes()).expect("the section");

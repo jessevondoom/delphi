@@ -4,7 +4,7 @@ title: "153: A spec is approved only on a cross-family review, enforced in code 
 author: architect
 timestamp: "2026-12-11T10:00:00Z"
 status: approved
-approved_by: "operator (2026-12-11); amendment 153-A2 (§12): operator (2026-12-12, PR #1152, at e02f160deeeb609c03d0e7dd0db55b11f009c842, \"approve 1152 at e02f160deeeb; I waive the red-team and strategist reads for that revision\")"   # "138a-A1 is approved as is 153"; OD-7 as recommended
+approved_by: "operator (2026-12-11); amendment 153-A2 (§12): operator (2026-12-12, PR #1152, at e02f160deeeb609c03d0e7dd0db55b11f009c842, \"approve 1152 at e02f160deeeb; I waive the red-team and strategist reads for that revision\"); amendment 153-A4 (§14): operator (2026-12-18, PR #1305, at beab9d71baac, \"approve them once they're cleared by @[red-team]\")"   # "138a-A1 is approved as is 153"; OD-7 as recommended
 reviewed_by: []   # four cross-family reads by gemini-4-argon/gemini-4-carbon-medium via ask_family (strategist seat asked red-team questions; the fourth, of this text, accepts) and a host strategist read, recorded in the Review sections; no committed review record exists yet (slice R1 builds it), so none is cited
 source_type: internal_generated
 confidence: medium
@@ -13,6 +13,8 @@ tags: [governance, review, approval, families, red-team, council, panel, lint, h
 ---
 
 # Spec 153: A spec is approved only on a cross-family review, enforced in code and told to every host
+
+> **Amendment 153-A4 (approved 2026-12-18 by the operator, §14):** a family is the served model's lineage, never the CLI's; a second family carried by the same CLI counts.
 
 ## 1. Scope & Objectives
 
@@ -496,6 +498,75 @@ A3-V1 merges after V0, before L1 and before CI1 (item 8). If V0 is unbuilt, the 
 ### 13.7 Simpler Alternative Considered
 
 No rulings at all: host-declared records never count until 153-A2 OD-A7 binds the asking family. Rejected for now, because until OD-A7 every record is host-declared, so §3.2's minimum would be unusable and every approval above 153 would rest on a waiver. If OD-A7 is built first, this amendment shrinks to items 1, 2, 5 and 8 (Panel naming and waiver binding). The Council should weigh that order.
+
+
+## 14. Amendment 153-A4 (approved 2026-12-18): a family is the served model's lineage, never the CLI's
+
+**Status: approved.** `approved_by: operator (2026-12-18, PR #1305, at beab9d71baac)  # on the operator's words in two host sessions: in a Claude Code session, "approve them once they're cleared by @[red-team]", carried to later revisions by the chosen option "Yes, carry it (Recommended)"; in a Copilot CLI session, "approve […] 153-A4 (#1305) […] if their confirming reads find no P0" and then "carry over my approval"`, recorded by the orchestrator session that holds the first words. The quotes write the red-team role for the theme name the operator used, and elide the other amendments named in the same words. The condition was met: two cross-family red-team re-reads of revision 4 at this head (OpenAI family, via Copilot) found no P0, this session's t_0036 and the Copilot session's read posted on PR #1305. Their P1s go to the build: which stream events carry a model id, the overlap of a conflict and a mismatch, and one fixture per case in AC-8. Earlier reads: t_0012, t_0027, t_0031, and the Copilot session's reads of revisions 2 to 4. OD-C1 records the operator's acceptance of the carrier-report residual.
+
+Revision 2 (2026-12-18) answers red-team read t_0012: A4 classifies the reviewer's family only, an unmapped or unreported model is `unknown`, and the acceptance criteria are split between the `ask_family` answer now and V0's verifier.
+
+Revision 3 (2026-12-18) answers red-team reads t_0027 and the Copilot session's read posted on PR #1305: families are resolved through the shipped table only, never the workspace override; a carrier's missing model or disclosed fallback is never cross-family evidence; the stages of host-declared evidence are stated; a provenance ruling vouches for no served identity; and registering a multi-family CLI never sets the asking family.
+
+Revision 4 (2026-12-18) answers red-team read t_0031: the operator accepted the residual that a carrier-reported model counts (OD-C1); conflicting model reports in one stream make the served model `unknown` and the read ineligible; a foreign disclosed fallback never counts; and a `counts` ruling is tested to permit only an otherwise eligible record. The Copilot session's read of revision 3 (posted on PR #1305) found that a disclosed mismatch must stay the `model_mismatch` error of `specs/051` and `specs/091`, not a returned substitution; item 4 now says so.
+
+**Authority.** The operator, 2026-12-18, verbatim: "i'd prefer if red team seats could run equally well on agy, copilot, or claude — and formally recognize that if a single CLI has multiple families (like copilot) then a true second family counts too even if run from the same CLI".
+
+**What it states.** §2 item 1 says two carriers of one lineage are one family. This amendment states the converse as a rule:
+1. **One CLI can carry several families.** A carrier (a CLI or endpoint) is not a family. Copilot CLI, for example, serves Claude, GPT and Gemini models. Which family served a seat is decided only from the seat's `served_model` in its receipt, through the family table (`specs/091` SR-2), never from the carrier, the endpoint name or the CLI the asking session runs in.
+   - **Which table.** `cross_family` and every approval check (§3, V0) resolve families through the shipped table only (`crates/delphi-engine/src/model_families.toml`, gated by CI1 and read by CI from the base branch). The workspace override `model-families.toml` may serve routing and display. It never changes `cross_family` or the verifier, and a model only the override knows is `unknown` for them. The author's, the asker's and the reviewer's families resolve on that one table.
+2. **A true second family is cross-family, whatever carried it.** A `red-team` read served by a Gemini model through Copilot is cross-family for a Claude author and a Claude asker, exactly as one served through agy is. A read served by a Claude model through Copilot is not, whatever CLI carried it. Being cross-family is one condition of §3.2; every other condition stays (item 5).
+3. **The same CLI as the asker does not matter.** A host session running in Copilot CLI may ask for a read that Copilot serves on another family's model. That read is cross-family when the served family differs from `author_family` and from `asking_family` (§2, OD-6).
+4. **The served identity.**
+   - The receipt's served model is what the carrier reported (`carrier_claimed`, `seat.rs`; `specs/091` SR-1), never the model's own words and never the request. This holds for every carrier alike: A4 ranks no carrier's report above another's and adds no trust to any.
+   - It must be a concrete model id that the family table maps to one known family. An alias or router label the table does not map (for example `auto`) is `unknown`.
+   - A receipt with no carrier-reported model is `unknown`, whatever was requested.
+   - A substitution the receipt shows is judged by the served family. Requested Gemini and served Claude is the same family as a Claude author, never cross-family.
+   - Copilot names the model at launch and checks it against the one its stream reports (`harness.rs`, `Cli::Copilot`; `specs/051` S1).
+   - **Which report binds.** Every event in the launch's stream that names a model is a report. Which Copilot events carry one is not verified, and the slice lists them from fixtures. The model the launch named is not a report. The served model is bound only when every report of the launch names the same concrete model id. When reports name two or more models (for example a Gemini report early and a Claude report with the answer), the served model is `unknown`, and the receipt keeps the ids as `served_model_reports`. The read is not eligible: it is never `cross_family: true` and never counted, with or without a ruling.
+   - **From stream to answer.** When the stream reports no model, the receipt has no served model and the read is `unknown`. When the stream reports another model than the launch named (a mismatch the carrier disclosed), the seat ends with `model_mismatch`, an error, as `specs/051`'s parser and `specs/091` already make it (`harness.rs`, `Event::Result` with `subtype: "model_mismatch"`; the seat event's `outcome: "model_mismatch"`). No answer is returned as review evidence. The receipt records the requested and the served model, and a `model_mismatch` seat never counts and is never `cross_family: true`. A4 changes nothing in that rule.
+   - **Accepted residual (OD-C1).** A carrier-reported model counts as the served identity, through the shipped family table, without proof that the carrier served it. A carrier that reports one model while serving another defeats this on any carrier. For example, if a carrier reported Gemini and served Claude, a Claude author and asker could get a qualifying record from their own family. Delphi has no evidence bound to the answer that is stronger than the carrier's report. The operator accepted this residual on 2026-12-18 (OD-C1), so that red-team reads stay usable on agy, Copilot and Claude alike. A4 ranks no carrier's report above another's.
+5. **What A4 does not change.** It changes how the reviewer's family is classified, and nothing else.
+   - `author_family` stays declared (§2 item 1).
+   - `asking_family` stays the host's own word until 153-A2 OD-A7 (§12.2 item 6).
+   - 153-A2 item 6's fail-closed rule (no host-declared record counts) and 153-A3's rulings stand.
+   - A read that is cross-family under A4 but fails any of those is not approval evidence.
+   - **Stages.** Until §13 is approved, no host-declared record counts, and an approval above 153 rests on a waiver (§12.2 item 6). Once §13 is in force, a host-declared record counts only with its own `counts` entry (§13.2 items 3 and 4). Once OD-A7 is built, a record whose asking family the daemon derived is not host-declared. A4 adds no stage and changes none.
+   - **A provenance ruling vouches for no reviewer.** A `counts` entry (§13.2) lifts only the asker's provenance. The served identity is judged by item 4 whatever any ruling says. Once §13 is in force, a matching `counts` entry makes an otherwise eligible host-declared record count. It never rescues a missing, unmapped or conflicting served identity, or a substituted read (153-A4-9).
+   - **For OD-A7, when it is built.** A registered host connection authenticates the carrier, not the model behind it. For a CLI that carries several families (item 1), registration alone never sets `asking_family` or raises `asking_family_source`; that needs a session model established apart from the carrier's name. OD-A7's amendment carries the negative test: a Copilot-registered session with no such model stays host-declared or unknown.
+
+Today the `ask_family` answer computes `cross_family` from the receipts' served families through the table, against the host family (`service.rs`, `host_ask_family`, which calls `ask_lineage`). `spec_review::verify` is not built yet (V0), so for the verifier this is a rule V0 must follow.
+
+**Decisions (153-A4).** These are numbered OD-C<n>, since OD-A<n> and OD-B<n> belong to 153-A2 and 153-A3.
+
+| OD | Question | Recommendation |
+| :-- | :-- | :-- |
+| OD-C1 | Red-team read t_0031 (P0): a carrier's report of the model it served counts as cross-family evidence without proof. Require evidence bound to the answer for automatic counting, or accept the residual? | Accept the residual: "A carrier-reported model counts, through the shipped family table; the risk is stated in the spec. Red-team reads stay usable on agy, Copilot and Claude alike." (item 4). Rejected: evidence bound to the answer, which no carrier offers today, so every approval above 153 would rest on a waiver. |
+
+**OD-C1 answered by the operator, 2026-12-18** (verbatim: "Accept the residual (Recommended)"): as recommended.
+
+**Acceptance criteria**
+
+| AC | Criterion | Test |
+| :-- | :-- | :-- |
+| 153-A4-1 | `ask_family`, with a receipt of a Gemini model served through Copilot and a Claude host, answers `cross_family: true`. | `copilot_carried_gemini_read_is_cross_family_for_a_claude_host` |
+| 153-A4-2 | The same with a Claude model served through Copilot answers `cross_family: false`. | `copilot_carried_claude_read_is_same_family` |
+| 153-A4-3 | A receipt with no reported model gives `family_served: unknown` and never `cross_family: true`, whatever was requested. | `receipt_without_served_model_is_unknown_whatever_was_requested` |
+| 153-A4-4 | An alias or router label the table does not map is `unknown`, never cross-family. | `an_unmapped_alias_or_router_label_is_unknown` |
+| 153-A4-5 | Requested Gemini, served Claude, Claude host: `family_substituted: true` and `cross_family: false`. | `a_disclosed_substitution_is_judged_by_the_served_family` |
+| 153-A4-6 | Changing only the carrier or endpoint name of the same receipt changes no lineage. | `family_ignores_carrier_and_endpoint` |
+| 153-A4-7 (V0) | In `spec_review::verify` fixtures, with every other §3.2 condition met: a Copilot-carried Gemini record counts for a Claude author and asker; a reviewer family equal to the author's alone does not; equal to the asker's alone does not; a missing served model with a foreign requested model does not; a served `auto` (present, unmapped) with requested Gemini does not; a served model that only the workspace override maps to a foreign family does not; a host-declared record does not, whatever its served family (§12.2 item 6); a disclosed fallback whose served family is foreign to both author and asker (`family_substituted: true`) does not; a record whose served model is `unknown` from conflicting stream reports does not. | `verify_counts_a_second_family_on_the_same_cli`, `verify_refuses_reviewer_equal_to_author`, `verify_refuses_reviewer_equal_to_asker`, `verify_refuses_missing_served_identity`, `verify_refuses_an_unmapped_served_id_whatever_was_requested`, `verify_ignores_the_workspace_family_override`, `verify_a4_lifts_no_provenance_rule`, `verify_refuses_a_foreign_substitution`, `verify_refuses_conflicting_served_reports` |
+| 153-A4-8 | From Copilot stream fixtures to the answer: a stream with no model gives `family_served: unknown`; a stream reporting another model than the launch named ends the seat with `model_mismatch` (an error, no answer returned as evidence, never `cross_family: true`), with both models in the receipt; an override that maps a Claude model to another family changes no `cross_family`; a stream that reports a Gemini model and then a Claude model with the answer gives `family_served: unknown`, `served_model_reports` with both ids, and never `cross_family: true`. | `copilot_stream_without_model_is_unknown`, `copilot_model_mismatch_is_an_error_and_never_counts`, `cross_family_ignores_the_workspace_override`, `copilot_conflicting_model_reports_are_unknown` |
+| 153-A4-9 (V0, A3-V1) | Stage by stage, with a host-declared record that is otherwise eligible (served model mapped and foreign to author and asker, one consistent report, no substitution). Before §13 is in force it does not count (§12.2 item 6). Once A3-V1 is built, it counts with a matching `counts` entry. The same matching entry does not make count: the record with no served model, with an unmapped served id, with conflicting reports, or with `family_substituted: true`. | `verify_stages_a_host_declared_record`, `verify_counts_entry_permits_an_eligible_record`, `verify_counts_entry_rescues_no_served_identity`, `verify_counts_entry_rescues_no_substitution` |
+
+**Hours:** 4-6: 2-3 for A4-1 to A4-6 and A4-8 on the `ask_family` path (resolution through the shipped table only, the stream fixtures and the conflict rule), about 1 inside V0 for A4-7, and about 1 for A4-9 (its V0 half in V0, its ruling half in A3-V1).
+
+**Not verified.**
+- The body of `ask_lineage`. I saw where it is called, not its code.
+- That every Copilot receipt carries a reported model on fallback. The survey of 2026-11-20 found served equal to requested on 14 paid calls.
+- Whether `FamilyTable::load` has a pin check I did not see. Item 1 no longer depends on it: `cross_family` and the verifier ignore the override either way.
+- What the Copilot harness does today on a launch-versus-stream mismatch (refuse, or record the stream's model). Item 4 fixes what the receipt must say; the slice adapts the harness if it differs.
+- Which events of a Copilot (or agy, or Claude) stream carry a model id. Item 4's binding rule needs every one of them; a missed one could hide a conflict.
 
 ## Review of 2026-12-11, first read
 

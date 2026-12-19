@@ -3268,7 +3268,7 @@ mod tests {
         fs::write(dir.join("a.md"), "marked notes\n").unwrap();
         fs::write(dir.join("other.md"), "different notes\n").unwrap();
         let mut index = Index::new();
-        index.stamp(Zone::Local, "missions/m1/a.md", &blake3::hash(b"marked notes\n").to_hex().to_string(), Tier::L0);
+        index.stamp(Zone::Local, "missions/m1/a.md", blake3::hash(b"marked notes\n").to_hex().as_ref(), Tier::L0);
         let tier_of = |index: &mut Index, p: &str| {
             let mut span = Span::root("sp9");
             let mut ctx = tool_ctx(&guard, &mut span, index, &rules);

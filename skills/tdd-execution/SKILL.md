@@ -35,6 +35,7 @@ Tests written after the code prove only that the code does what it does. Write t
 
 ## Steps
 1. Pick one acceptance criterion. Write the smallest test that expresses it.
+1a. **Ambiguity stops the slice before code.** If the criterion can be read two ways and the two readings would behave differently (a different output, refusal, data shape, interface or authority), write no code. Report, as your whole answer: the criterion, the two readings in one line each, what each would change, and the question that settles it. An erratum to the spec is cheaper than rework. Wording that changes no behaviour does not stop you (`spec-driven-build` step 7).
 2. **Red.** Run the test and read the failure. It must fail for the reason you expect; a test that fails to compile or errors on setup is not red yet.
 3. **Green.** Write the simplest change that passes. Do not add behaviour no test asks for.
 4. **Refactor.** With the suite green, remove duplication and improve names. Run the suite again.

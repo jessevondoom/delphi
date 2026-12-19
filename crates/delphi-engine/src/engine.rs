@@ -138,6 +138,9 @@ pub struct Settings {
     pub review_context_chars: usize,
     /// `[forge] pr_read_max_batches` (`specs/135` §20.6 item 3): the most seats one `ask_family` read of a diff runs (1 to 16).
     pub pr_read_max_batches: usize,
+    /// `[forge] ask_family_tools` (`specs/135` §21 item 2), ratified (`lock::PINNED_KEYS`): `none` turns an `ask_family` seat's read
+    /// tools off for the workspace; anything else keeps the default, `readonly`.
+    pub ask_family_tools: String,
     /// `[forge.tools.<harness>] read` (`specs/135` §14.7 rule 1): a carrier's read list for forge seats, when configured; the shipped
     /// default otherwise (`forge_tools::read_list`, which keeps only the carrier's known read tools).
     pub forge_tools: BTreeMap<String, Vec<String>>,
@@ -150,6 +153,9 @@ pub struct Settings {
     /// `[research] triage_min_runs`, `triage_min_claims` and `triage_snooze_days` (`specs/098` §20.3 R8): when a host the research
     /// runs keep pages from is first offered to the operator as a source, and how long `not now` silences it. Defaults 2, 3 and 30.
     pub triage: crate::source_triage::Thresholds,
+    /// `[research] triage` (`specs/098` §22.2): `"list"` (the default) raises no source card and lists the hosts for
+    /// `delphi sources pending`; `"cards"` raises a card per host as §20.3 R4 did. Read when the daemon starts.
+    pub triage_mode: crate::source_triage::Mode,
     /// `[research] continue_overlap` and `continue_score` (`specs/114` §3 item 3): when a new question is the same research as a
     /// topic Delphi has, so the run continues that topic. Defaults: half of the question's content words, a retrieval score of 0.003.
     pub continue_bar: crate::research_method::ContinueBar,
@@ -274,10 +280,12 @@ impl Default for Settings {
             review_diff_chars: crate::review_job::DEFAULT_DIFF_CHARS,
             review_context_chars: crate::review_job::DEFAULT_CONTEXT_CHARS,
             pr_read_max_batches: crate::review_job::DEFAULT_PR_READ_BATCHES,
+            ask_family_tools: "readonly".into(),
             forge_tools: Default::default(),
             thin_below: 3,
             recall_max: 3,
             triage: Default::default(),
+            triage_mode: Default::default(),
             continue_bar: Default::default(),
             archive: Default::default(),
             chain: Default::default(),
@@ -1749,7 +1757,9 @@ impl Engine {
                 };
                 match resolved {
                     // What a distill span reads has been through the redactor and the step 8 scan's masks first.
-                    Ok((text, tier)) => slices.push(ContextSlice { label: p.uri.clone(), tier: tier.as_str().into(), text: if handoff.distill.is_some() { self.secrets.redact(&crate::distill::mask(&self.ws.dir, &text)) } else { text } }),
+                    // `specs/135` §21 item 3 (A8-S1a): a tool-less seat's pointer excerpts (an `ask_family` or foreign Panel seat's, bound
+                    // for another provider) pass the redactor too.
+                    Ok((text, tier)) => slices.push(ContextSlice { label: p.uri.clone(), tier: tier.as_str().into(), text: if handoff.distill.is_some() { self.secrets.redact(&crate::distill::mask(&self.ws.dir, &text)) } else if sc.toolless { self.secrets.redact(&text) } else { text } }),
                     Err(e) => slices.push(ContextSlice { label: p.uri.clone(), tier: "unavailable".into(), text: format!("(could not be read: {})", e) }),
                 }
             }
@@ -3888,7 +3898,7 @@ impl Engine {
                 // Spec 103 M4: remember which mission this card belongs to (a card record names only its task), so the relay's card list and
                 // its answer find a mark kept under the mission. It records an id pair and nothing from the card.
                 crate::private_read::note_card_raised(&id, &who.m.id);
-                let mut p = raised.event_payload();
+                let mut p = self.broker.card(raised);
                 if let Some(prev) = &reraised_from {
                     p["reraised_from"] = json!(prev);
                 }
@@ -3905,7 +3915,12 @@ impl Engine {
                 Resolution::TimedOut => "timeout".to_string(),
                 _ => answered_by.unwrap_or_else(|| "console".to_string()),
             };
-            who.m.append(ev("approval.resolved", resolution.event_payload(&id, &by))).await?;
+            let mut resolved = resolution.event_payload(&id, &by);
+            // An answer that went through the approval gate carries its origin record (operator, client, origin, ids; no secret).
+            if let Some(origin) = self.broker.take_origin(&id) {
+                resolved["origin"] = origin;
+            }
+            who.m.append(ev("approval.resolved", resolved)).await?;
             if matches!(resolution, Resolution::Approved { .. }) {
                 crate::bundle_cited::emit(who.m, who.task_id, "approval").await?;
             }

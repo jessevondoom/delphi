@@ -4,7 +4,7 @@ title: "106: Compact packs and role subagents: a charter excerpt, a hash check, 
 author: architect
 timestamp: 2026-11-13T00:00:00Z
 status: approved   # by the operator, 2026-11-13, in a host session ("approve all your plans and suggestions and go"). The approval was given to the plan this spec carries out (workstream 2: a deterministic governance digest with the full charter by reference, `pack_hash` in `list_roles`, fetch-if-changed, agent files for every role) BEFORE this text was written; the operator has not read the text.
-approved_by: "operator (2026-11-13, in advance, on the plan; erratum to §11 G1 item 3, 2026-12-12: \"approve a 106 erratum raising the orchestrator pack cap to 26 KiB\")"
+approved_by: "operator (2026-11-13, in advance, on the plan; erratum to §11 G1 item 3, 2026-12-12: \"approve a 106 erratum raising the orchestrator pack cap to 26 KiB\"; Erratum 2 to §11 G1 item 3 and §16.1, 2026-12-19, PR #1342, at 0f7a9bbd0: \"approve 106 erratum 2 at 0f7a9bbd0\")"
 governed_by: "GOVERNANCE.md"
 review_rubric: "REVIEW.md"
 source_type: internal_generated
@@ -187,6 +187,8 @@ The operator asked on 2026-11-14 for approaches to the gaps left after the first
 3. The size test then asserts the bound the amended spec set: the orchestrator's compact pack is at most 24,576 bytes. §9 is re-measured for all roles.
 
    **Erratum (operator, 2026-12-12): the bound is 26,624 bytes (26 KiB).** In the operator's words: "approve a 106 erratum raising the orchestrator pack cap to 26 KiB". Amendment 107-A2 (slice A2-M1) adds four orchestrator rules that measured the compact pack at 25,470 bytes in their tightest wording, against 24,576. The raise is for the orchestrator's compact pack only; no other role's bound changes. The size test asserts at most 26,624 bytes.
+
+   **Erratum 2 (approved by the operator, 2026-12-19, PR #1342, at 0f7a9bbd0: "approve 106 erratum 2 at 0f7a9bbd0"): the bound is 27,648 bytes (27 KiB).** `specs/070`-A3's charter §1.3 sentence (PR #1329) adds 322 bytes to every role's charter excerpt. With it, the orchestrator's compact pack measures 26,769 bytes on `main` at `3f1ec1fa7`, 145 over 26,624. Measured without it: 26,447. Asked how to unblock #1329, the operator chose "Raise cap to 27 KiB (Recommended)" over trimming the orchestrator's manifest or shortening the approved sentence. This text is the erratum that choice asks for. The operator approved it before the cross-family red-team read had run (the model quota was exhausted until 2026-12-20 01:22); their earlier instruction for this erratum was "1342 wait but waive on failure". No Council or Panel. The raise is for the orchestrator's compact pack only. The size test asserts at most 27,648 bytes, and the orchestrator's §9 pin moves to its measured 26,769. The other roles' pins are re-measured with the sentence applied (§9; `crates/delphi/src/pack_size_tests.rs`), which also fixes the writer's pin-plus-10% check that #1329 fails (20,031 against 19,831). The whole-pack bound of §16.1 item 3 rises by the same 1 KiB, so the card's room is unchanged (§16.1, Erratum 2 note).
 
 | Slice | Content | Hours |
 | :-- | :-- | --: |
@@ -574,6 +576,56 @@ The lesson comes from PostHog's Coherence (https://github.com/PostHog/coherence,
 **Slice (one pull request): 4 to 5 h.** The generator, the pack hook, the drift test, the cap check.
 
 **Code surfaces.** `crates/delphi-engine/src/mcp_hosts.rs` (generator, `WORKER_ROLES`-adjacent tests), the orchestrator pack builder (`get_agent`), `list_roles` and `delphi_roster` (read the same table, so a stale alias fails one test), the launch-plan function of E3-1.
+
+### 16.1 Erratum 106-A5-E1 (approved by the operator, 2026-12-18: "1317 is approved once it has no p0 issues"): the card has its own budget beside the pack cap
+
+**Status: approved by the operator, 2026-12-18 ("1317 is approved once it has no p0 issues"), after the red-team's reads: revision 1 found 0 P0 and 3 P1; revision 2 found 0 P0 and 1 P1, which revision 3 fixes (gpt-6.2-sol subagent; no daemon receipt).** approved_by: operator (2026-12-18). Found while building 106-A5. Item 4 assumed the orchestrator's pack had room for the card under the 26 KiB cap of §11 G1 item 3, but it does not. The measured figures, on `main` at `aac693927`:
+
+| Measure | Bytes |
+| :-- | --: |
+| The orchestrator's compact pack without the card | 26,446 |
+| The cap | 26,624 |
+| Headroom | 178 |
+| The card, compacted to item 1's columns | 3,808 |
+| Every "dispatch when" line together | 719 |
+
+Shortening the "dispatch when" lines, the remedy item 4 names, recovers at most 719 bytes against a gap of about 3,700. Without this erratum, the card would have to be dropped, or the orchestrator's charter excerpt cut by about 14%.
+
+**The rule. It replaces item 4 entirely and, for the orchestrator's pack only, §11 G1 item 3's 26 KiB check as applied to a pack carrying the card:**
+
+1. **The base pack** is the orchestrator's compact pack as `Packs::pack_for` renders it before the card block is inserted. It is measured in UTF-8 bytes, before the MCP display line and any task passages are added. Every existing check on the compact pack applies to the base pack, unchanged: the 26 KiB cap of §11 G1 item 3 (26,624 bytes) and the measured-pin-plus-10-percent check of §9 (`crates/delphi/src/pack_size_tests.rs`). Neither is raised.
+2. **The card block** is everything the insertion adds: its heading, its delimiters, separators and rows. It is charged to the card and is at most 4 KiB (4,096 bytes), checked by the card's own test.
+3. **The whole pack**, base plus card block, is at most 30,720 bytes. Neither part can borrow the other's room, because items 1 and 2 bind each part separately.
+
+   **Erratum 2 note (approved with Erratum 2, 2026-12-19).** With §11 G1 item 3's Erratum 2, the 26 KiB cap in item 1 reads 27 KiB (27,648 bytes), and the whole pack in item 3 is at most 31,744 bytes. The card's own 4 KiB bound (item 2) does not change. Without the second raise, the base pack at 26,769 plus a 3,808-byte card would leave 143 bytes under 30,720, and any later orchestrator rule would fail the whole-pack check instead of the base cap. The constants in slice 106-A5's code (`BASE_PACK_CAP`, `WHOLE_PACK_MAX`) follow these numbers, in whichever of the two pull requests merges second.
+4. **When a check fails:**
+   - If the card is over its budget, its "dispatch when" text is shortened first.
+   - If the base is over, the base check fails and base content is trimmed in its own change. Shortening the card never compensates for the base.
+5. **Where the checks run:** these are release-fixture checks, run in the existing pack-size test on its clean fixture, not runtime limits. The pack builder's runtime ceiling is unchanged.
+   - Tests cover each boundary at the limit and one byte over.
+   - They include a case where the total passes but one part fails.
+6. **Field sources:** each field of the card comes from the source items 1 and 2 of this section name for it, and from nothing else:
+   - the repository's role manifests;
+   - the built-in tool tables (`worker_tools`);
+   - the ratified charter (`GOVERNANCE.md` §2, for counterweight);
+   - the E3-1 launch-plan function (for "needs a card");
+   - the workspace theme the operator has ratified (for themed names).
+
+   Each value is rendered as escaped table data, so no value can add a row, close the block or start a heading. A test shows that an unratified theme value never reaches the card.
+7. §11 G1 item 3 and the earlier AC-106-A5-3 are superseded for a pack carrying the card, by this erratum and the revised AC below. For every other role's pack, and for the orchestrator's pack without the card, they stand as written.
+
+**Options considered.**
+- (a) Cut about 3.7 KB of the orchestrator's charter excerpt. Rejected: it loses guidance the pack was sized to keep, to make room for derived data.
+- (b) Serve the card only as a resource the orchestrator reads on demand. Rejected: E4 item 4 needs it in the planner's input, and §16 item 3 serves it inline.
+- (c) Drop a column. Rejected: each column is one that item 5's drift test checks, and no single column saves enough.
+
+**Authority.** Unchanged. The card stays advisory (item 7). Only the size bound of a text block moves.
+
+**AC-106-A5-3, revised (supersedes the AC-106-A5-3 above):**
+- the base pack passes the 26 KiB cap and its measured-pin check;
+- the card block is at most 4,096 bytes;
+- the whole pack is at most 30,720 bytes;
+- each check fails one byte over its limit, and a total that passes does not hide a failing part.
 
 ## 17. Amendment 106-A8 (approved by the operator, 2026-12-16: "1261 and 1262 are approved"): `record_finding` for every role
 

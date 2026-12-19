@@ -662,6 +662,70 @@ mod tests {
         fetch_snapshot(&policy_for(&[addr]), &format!("http://{}/", addr)).await.unwrap();
     }
 
+    /// Make the operator's file unreadable: no read permission, or, where the tests run as a user who reads it anyway, a directory.
+    fn make_unreadable(home: &std::path::Path) {
+        use std::os::unix::fs::PermissionsExt;
+        let f = crate::operator_sources::file(home);
+        let _ = std::fs::remove_file(&f);
+        std::fs::write(&f, "# unreadable\n").unwrap();
+        std::fs::set_permissions(&f, std::fs::Permissions::from_mode(0o000)).unwrap();
+        if std::fs::read(&f).is_ok() {
+            std::fs::remove_file(&f).unwrap();
+            std::fs::create_dir(&f).unwrap();
+        }
+    }
+
+    fn unbreak(home: &std::path::Path, text: &str) {
+        let f = crate::operator_sources::file(home);
+        if f.is_dir() {
+            std::fs::remove_dir(&f).unwrap();
+        }
+        let _ = std::fs::remove_file(&f);
+        std::fs::write(&f, text).unwrap();
+    }
+
+    /// `specs/098` AC 098-A3-6: Delphi's own fetch entry points keep R6's fail-closed rule while the host's hook falls back on the last
+    /// good list (§22.1 item 1): with an unparseable and with an unreadable list, the first request and a redirect hop are refused with
+    /// nothing sent, through every public entry of the fetcher; corroboration keeps the last list that parsed.
+    #[tokio::test]
+    async fn daemon_fetch_still_refuses_on_an_unparseable_or_unreadable_list() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        let home = tempfile::tempdir().unwrap();
+        let h = home.path().to_path_buf();
+        std::fs::create_dir_all(h.join("operator")).unwrap();
+        let clean = "[[source]]\nhost = \"bad.example\"\nreuse = \"full\"\nblock = true\n";
+        unbreak(&h, clean);
+        let _ = crate::operator_sources::standing(&h);
+        type Breaker = fn(&std::path::Path);
+        let breaks: [(&str, Breaker); 2] = [("unparseable", |h| std::fs::write(crate::operator_sources::file(h), "[[source]\nnot toml").unwrap()), ("unreadable", make_unreadable)];
+        for (what, break_it) in breaks {
+            unbreak(&h, clean);
+            let hits = Arc::new(AtomicUsize::new(0));
+            let (hc, hb) = (hits.clone(), h.clone());
+            // The first page redirects within its origin, and the list breaks while it answers: the hop must not be sent.
+            let addr = serve(Arc::new(move |path, _| {
+                hc.fetch_add(1, Ordering::SeqCst);
+                match path {
+                    "/hop" => {
+                        break_it(&hb);
+                        response("302 Found", &[("Location", "/next")], b"")
+                    }
+                    _ => html("<p>sent</p>"),
+                }
+            }));
+            let policy = policy_for(&[addr]).with_operator_home(&h);
+            let e = fetch_snapshot(&policy, &format!("http://{addr}/hop")).await.unwrap_err();
+            assert_eq!(e.refusal, Refusal::Blocked(crate::operator_sources::UNREADABLE), "{what}: the hop");
+            assert_eq!(hits.load(Ordering::SeqCst), 1, "{what}: only the first request was sent");
+            // Broken now: every entry refuses before its first request.
+            assert_eq!(fetch_snapshot(&policy, &format!("http://{addr}/")).await.unwrap_err().refusal, Refusal::Blocked(crate::operator_sources::UNREADABLE), "{what}");
+            assert_eq!(fetch_catalog(&policy, &format!("http://{addr}/")).await.unwrap_err().refusal, Refusal::Blocked(crate::operator_sources::UNREADABLE), "{what}");
+            assert_eq!(fetch_snapshot_checked(&policy, &format!("http://{addr}/")).await.unwrap_err().refusal, Refusal::Blocked(crate::operator_sources::UNREADABLE), "{what}");
+            assert_eq!(hits.load(Ordering::SeqCst), 1, "{what}: nothing more was sent");
+            assert!(crate::operator_sources::rejects(&h, "www.bad.example") && !crate::operator_sources::rejects(&h, "good.example"), "{what}: corroboration");
+        }
+    }
+
     #[tokio::test]
     async fn a_redirect_to_a_private_address_is_blocked_and_recorded() {
         let addr = serve(Arc::new(|_, _| response("302 Found", &[("Location", "http://169.254.169.254/latest/meta-data/")], b"")));

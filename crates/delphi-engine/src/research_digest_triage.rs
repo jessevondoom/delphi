@@ -7,7 +7,8 @@
 //!   trusted when it was captured (`trusted_entry` in its meta);
 //! - triage answers by choice: the operator log's card answers this week, and the snoozes `not now` began this week;
 //! - hosts trusted by triage and rejected, in all, from the operator's file;
-//! - claims disproved this week, by the host of their sources.
+//! - claims disproved this week, by the host of their sources;
+//! - the hosts awaiting triage (`specs/098` §22.2 item 3): how many, and up to five with their counts, for `delphi sources pending`.
 //!
 //! Hosts are shown as data (`observe::sanitize`).
 
@@ -44,12 +45,14 @@ pub struct Triage {
     pub disproved: Vec<(String, u64)>,
     /// §20.7 item 2, once it applies: the mix of all answers so far, and whether the operator now decides if triage continues.
     pub stop: Option<(BTreeMap<String, u64>, bool)>,
+    /// §22.2 item 3: the hosts awaiting triage now, most claims first (the line names at most five).
+    pub awaiting: Vec<crate::source_triage::Pending>,
 }
 
 impl Triage {
     /// Is there anything this week worth a line?
     pub fn has_news(&self) -> bool {
-        self.runs > 0 || self.answers.values().sum::<u64>() > 0 || !self.disproved.is_empty() || self.stop.as_ref().is_some_and(|(_, decide)| *decide)
+        self.runs > 0 || self.answers.values().sum::<u64>() > 0 || !self.disproved.is_empty() || self.stop.as_ref().is_some_and(|(_, decide)| *decide) || !self.awaiting.is_empty()
     }
 }
 
@@ -57,7 +60,8 @@ fn within(at: Option<&str>, now: i64) -> bool {
     at.and_then(delphi_core::time::parse_rfc3339).is_some_and(|t| t <= now && now - t < WEEK)
 }
 
-pub fn collect(ws: &Path, home: &Path, now: i64, snooze_days: i64) -> Triage {
+pub fn collect(ws: &Path, home: &Path, now: i64, thresholds: &crate::source_triage::Thresholds) -> Triage {
+    let snooze_days = thresholds.snooze_days;
     let mut t = Triage::default();
 
     for (_, rec) in crate::research_record::list(ws) {
@@ -111,7 +115,8 @@ pub fn collect(ws: &Path, home: &Path, now: i64, snooze_days: i64) -> Triage {
             seen(choice, at, &mut t);
         }
     }
-    for s in crate::source_triage::State::load(ws).hosts.values() {
+    let state = crate::source_triage::State::load(ws);
+    for s in state.hosts.values() {
         if let Some(until) = s.snoozed_until.as_deref().and_then(delphi_core::time::parse_rfc3339) {
             seen("not_now", until - snooze_days * DAY, &mut t);
         }
@@ -129,6 +134,12 @@ pub fn collect(ws: &Path, home: &Path, now: i64, snooze_days: i64) -> Triage {
             t.rejected_total = list.blocked_hosts().len() as u64;
         }
     }
+
+    // §22.2 item 3: a host on a trusted list or rejected since it was noted no longer awaits triage. With lists that cannot be read,
+    // nothing is left out (a host listed that is already decided only costs a line).
+    let lists = crate::research_setup::lists(ws, home).ok();
+    let untrusted = |h: &str| lists.as_ref().is_none_or(|l| l.lookup(h).is_none() && !l.blocks(h));
+    t.awaiting = crate::source_triage::pending(&state, &delphi_core::time::format_unix_millis(now, 0), thresholds, &untrusted);
     t
 }
 
@@ -150,6 +161,9 @@ pub fn text(t: &Triage) -> String {
     if !t.disproved.is_empty() {
         let hosts: Vec<String> = t.disproved.iter().map(|(h, n)| format!("{} ({n})", crate::observe::sanitize(h))).collect();
         out.push(format!("Claims disproved, by host: {}.", hosts.join(", ")));
+    }
+    if let Some(line) = crate::source_triage::digest_line(&t.awaiting) {
+        out.push(line);
     }
     if let Some((all, decide)) = &t.stop {
         out.push(format!("All answers so far: {}.", mix(all)));
@@ -207,7 +221,7 @@ mod tests {
         let until = delphi_core::time::format_unix_millis(now() + 28 * DAY, 0);
         write(&ws.join("research/source-triage.json"), &json!({"hosts": {"e.example": {"runs": 2, "claims": 3, "snoozed_until": until}}}).to_string());
 
-        let t = collect(ws, home, now(), 30);
+        let t = collect(ws, home, now(), &Default::default());
         assert_eq!((t.runs, t.run_steps, t.failed_fetches), (2, 25, 3));
         assert_eq!(t.answers, BTreeMap::from([("trust".into(), 1), ("reject".into(), 1), ("not_now".into(), 1)]));
         assert_eq!((t.trusted_total, t.rejected_total), (1, 1));
@@ -217,17 +231,45 @@ mod tests {
         assert!(said.contains("Cards answered: trust 1, reject 1, not now 1. Trusted by triage in all: 1; rejected: 1."), "{said}");
 
         // A month after the first answer, with mostly trust: the stop rule asks the operator.
-        let t = collect(ws, home, now() + 20 * DAY, 30);
+        let t = collect(ws, home, now() + 20 * DAY, &Default::default());
         let (all, decide) = t.stop.clone().expect("30 days since the first answer");
         assert_eq!(all.values().sum::<u64>(), 4);
         assert!(decide, "fewer than 5 answered");
         assert!(text(&t).contains("you decide whether source triage continues"), "{}", text(&t));
     }
 
+    /// `specs/098` AC 098-A3-13: the weekly digest's line names at most five hosts awaiting triage, each with its count, and says how
+    /// many there are; a host the operator trusted or rejected since, or one below R8's thresholds, is not counted.
+    #[test]
+    fn weekly_digest_lists_at_most_five_hosts_awaiting_triage() {
+        let (ws, home) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        let (ws, home) = (ws.path(), home.path());
+        let mut hosts = serde_json::Map::new();
+        for i in 0..7u32 {
+            hosts.insert(format!("h{i}.example"), json!({"runs": 1, "claims": 3 + i, "last_run": "r"}));
+        }
+        hosts.insert("below.example".into(), json!({"runs": 1, "claims": 1, "last_run": "r"}));
+        hosts.insert("trusted.example".into(), json!({"runs": 5, "claims": 50, "last_run": "r"}));
+        hosts.insert("rejected.example".into(), json!({"runs": 5, "claims": 40, "last_run": "r"}));
+        write(&ws.join("research/source-triage.json"), &json!({"version": 1, "hosts": hosts}).to_string());
+        write(
+            &crate::operator_sources::file(home),
+            "[[source]]\nhost = \"trusted.example\"\nkind = \"news\"\nfetch = \"observed\"\nexact = true\nreuse = \"summary-only\"\n\n[[source]]\nhost = \"rejected.example\"\nreuse = \"full\"\nblock = true\n",
+        );
+        let t = collect(ws, home, now(), &Default::default());
+        assert_eq!(t.awaiting.len(), 7, "{:?}", t.awaiting);
+        assert!(t.has_news(), "hosts awaiting triage are worth the weekly line");
+        let said = text(&t);
+        assert!(said.contains("7 hosts await triage: h6.example (9), h5.example (8), h4.example (7), h3.example (6), h2.example (5); `delphi sources pending` lists them."), "{said}");
+        for absent in ["h1.example", "h0.example", "below.example", "trusted.example", "rejected.example"] {
+            assert!(!said.contains(absent), "{absent} in {said}");
+        }
+    }
+
     #[test]
     fn nothing_on_disk_says_nothing() {
         let (ws, home) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
-        let t = collect(ws.path(), home.path(), now(), 30);
+        let t = collect(ws.path(), home.path(), now(), &Default::default());
         assert_eq!(t, Triage::default());
         assert_eq!(text(&t), "");
     }

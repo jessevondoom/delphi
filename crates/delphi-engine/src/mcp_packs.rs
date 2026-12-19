@@ -734,7 +734,7 @@ impl Packs {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::workspace::tests::make_workspace;
     use std::fs;
@@ -1189,5 +1189,37 @@ mod tests {
         fs::write(p.ws.dir.join("base/skills/tdd-execution/SKILL.md"), "changed").unwrap();
         assert!(p.skill("tdd-execution").unwrap_err().contains("does not match its lock entry"));
         assert!(p.skills().unwrap().is_empty());
+    }
+
+    /// The red-team's parity test (`specs/001` §6I, 001-A10), verbatim from its manifest: §2 item 4 and the §3 "Security theater" blind
+    /// spot. Shared with the seat-brief test in `council.rs`.
+    pub(crate) fn red_team_parity_texts() -> [String; 2] {
+        let m = include_str!("../../../agents/red-team/AGENT.md");
+        let cut = |from: &str, to: &str| -> String {
+            let i = m.find(from).unwrap_or_else(|| panic!("the red-team manifest lacks {from}"));
+            let j = m[i..].find(to).unwrap_or_else(|| panic!("the red-team manifest lacks {to} after {from}")) + i;
+            m[i..j].trim_end().to_string()
+        };
+        [cut("4. **The parity test (no security theater", "\n## 3."), cut("- **Security theater:**", "\n## 4.")]
+    }
+
+    /// The phrases `specs/001` §6I AC 001-A10-1 names.
+    pub(crate) const RED_TEAM_PARITY_PHRASES: [&str; 8] = ["GOVERNANCE §5.13", "effective policy", "never replaces an effective host denial", "Unknown is not permission", "§5.4", "rejects legitimate work", "is not a gate", "is withdrawn"];
+
+    // `specs/001` §6I AC 001-A10-2: `get_agent` for the red-team carries the parity test (§2 item 4 and the §3 blind spot) whole, at both
+    // details: neither text is marked inside-only, so the compact pack does not drop it.
+    #[test]
+    fn red_team_pack_carries_the_parity_test() {
+        let (_t, p) = fixture();
+        let compact = p.pack_for("red-team", false, Detail::Compact, Some("claude-code")).unwrap();
+        let full = p.pack_for("red-team", false, Detail::Full, Some("claude-code")).unwrap();
+        for (detail, pack) in [("compact", &compact), ("full", &full)] {
+            for text in red_team_parity_texts() {
+                assert!(text.len() > 200 && pack.contains(&text), "the {detail} pack lacks, whole: {text}");
+            }
+            for phrase in RED_TEAM_PARITY_PHRASES {
+                assert!(pack.contains(phrase), "the {detail} pack lacks `{phrase}`");
+            }
+        }
     }
 }
