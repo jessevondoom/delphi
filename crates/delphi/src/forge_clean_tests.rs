@@ -163,13 +163,15 @@ pub(crate) struct FakeSys {
     pub procs: RefCell<Result<Vec<UserProc>, String>>,
     pub mounts: Vec<PathBuf>,
     pub disk: Vec<(PathBuf, PathBuf, u32)>,
+    /// Paths under which the disk use cannot be read.
+    pub disk_fails: Vec<PathBuf>,
     pub alive: Vec<i32>,
     pub cwd: PathBuf,
 }
 
 impl FakeSys {
     fn new(fx: &Fx) -> FakeSys {
-        FakeSys { procs: RefCell::new(Ok(vec![])), mounts: vec![PathBuf::from("/")], disk: vec![], alive: vec![], cwd: fx.root.clone() }
+        FakeSys { procs: RefCell::new(Ok(vec![])), mounts: vec![PathBuf::from("/")], disk: vec![], disk_fails: vec![], alive: vec![], cwd: fx.root.clone() }
     }
 }
 
@@ -182,6 +184,9 @@ impl Sys for FakeSys {
     }
     fn disk(&self, path: &Path) -> Result<(PathBuf, u32), String> {
         let p = canon(path);
+        if self.disk_fails.iter().any(|f| p.starts_with(f)) {
+            return Err(format!("{}: statfs failed", p.display()));
+        }
         Ok(self.disk.iter().find(|(pre, ..)| p.starts_with(pre)).map(|(_, m, pct)| (m.clone(), *pct)).unwrap_or((PathBuf::from("/fake"), 50)))
     }
     fn alive(&self, pid: i32, _start: u64) -> bool {
@@ -796,6 +801,26 @@ fn disk_line_and_limit() {
     assert!(text.starts_with("disk: 40% used on /m2 (limit 85%)\ndisk: 90% used on /m1 (limit 85%) above the limit\n"), "{text}");
     fx.cfg.disk_clean_percent = 95;
     assert_eq!(fx.report(&sys)["disk"][1]["above_limit"], false);
+    // A filesystem whose use cannot be read keeps a line, never dropped (red-team P2-3).
+    sys.disk_fails = vec![canon(&a)];
+    let v = fx.report(&sys);
+    let bad = v["disk"].as_array().unwrap().iter().find(|d| d["mount"] == a.to_string_lossy().as_ref()).unwrap_or_else(|| panic!("{v}"));
+    assert_eq!((bad["percent"].clone(), bad["above_limit"].clone()), (Value::Null, json!(false)));
+    assert!(schema().is_valid(&v), "{v}");
+    let text = report(&fx.req(false), &mut fx.runner(), &sys).out;
+    assert!(text.contains(&format!("disk: use unreadable for {} (", a.display())), "{text}");
+}
+
+/// specs/135 AC-A10-6b, red-team P2-1: a checkout with no local `refs/remotes/origin/HEAD` has nothing to compare the remote's
+/// default with, so every worktree is kept with `default branch uncertain`.
+#[test]
+fn absent_origin_head_keeps() {
+    let fx = Fx::new();
+    let (p, tip) = fx.merged("noh");
+    fx.git(&fx.main, &["symbolic-ref", "--delete", "refs/remotes/origin/HEAD"]);
+    let sys = FakeSys::new(&fx);
+    assert_eq!(reason(&fx.report(&sys), &p), "default branch uncertain");
+    assert_eq!(check(&fx, &sys, &p, &tip, "noh"), 1);
 }
 
 // ---------------------------------------------------------------- caches (erratum E1, AC-A10-14)
@@ -889,6 +914,12 @@ fn each_keep_cache_reason() {
         assert_eq!(cache_reason(&v, &d(n)), want, "{n}");
     }
     assert_eq!(cache_reason(&v, &fx.user_home.join("viadir/delphi-target-real")), "not a plain directory");
+    // A process or descriptor table that cannot be read keeps a stale, tagged cache (red-team P1-1).
+    let stale = c.join("delphi-target-stale");
+    tagged(&stale);
+    *sys.procs.borrow_mut() = Err("open files of process 9 x".into());
+    assert_eq!(cache_reason(&fx.report(&sys), &stale), "unreadable");
+    assert_eq!(super::check_cache(&fx.req(false), &stale, &sys).code, 1);
 }
 
 /// specs/135 AC-A10-14 (erratum E1): a directory outside the globs is never listed.

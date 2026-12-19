@@ -184,11 +184,13 @@ fn remote_head(r: &mut dyn Runner, dir: &Path) -> Result<(String, String), Strin
     }
 }
 
-/// True unless the local `refs/remotes/origin/HEAD` names a branch other than `default` (§24.2).
+/// True only when the local `refs/remotes/origin/HEAD` names `default` (§24.2); absent or another branch is `default branch
+/// uncertain`.
 fn local_head_agrees(r: &mut dyn Runner, dir: &Path, default: &str) -> Result<bool, String> {
     match git_code(r, dir, &["symbolic-ref", "-q", "refs/remotes/origin/HEAD"])? {
         (0, out, _) => Ok(String::from_utf8_lossy(&out).trim() == format!("refs/remotes/origin/{}", default)),
-        (1, ..) => Ok(true),
+        // Absent: nothing to compare the remote's answer with, so it is not taken as agreement (red-team P2-1).
+        (1, ..) => Ok(false),
         (c, _, e) => Err(format!("symbolic-ref exited {}: {}", c, first_line(&e))),
     }
 }
@@ -888,14 +890,25 @@ pub fn report(req: &Req, r: &mut dyn Runner, sys: &dyn Sys) -> Out {
     };
     let main = c.main.to_string_lossy().into_owned();
     // Disk, per filesystem holding a worktree, the common git directory or a listed cache.
-    let mut disks: Vec<(String, u32)> = Vec::new();
+    // A filesystem whose use cannot be read keeps a line of its own, named by the path that failed (red-team P2-3).
+    let mut disks: Vec<(String, Result<u32, String>)> = Vec::new();
     let mut mount_of = |p: &Path| -> Option<String> {
-        let (m, pct) = sys.disk(p).ok()?;
-        let m = m.to_string_lossy().into_owned();
-        if !disks.iter().any(|(x, _)| *x == m) {
-            disks.push((m.clone(), pct));
+        match sys.disk(p) {
+            Ok((m, pct)) => {
+                let m = m.to_string_lossy().into_owned();
+                if !disks.iter().any(|(x, _)| *x == m) {
+                    disks.push((m.clone(), Ok(pct)));
+                }
+                Some(m)
+            }
+            Err(e) => {
+                let at = p.to_string_lossy().into_owned();
+                if !disks.iter().any(|(x, _)| *x == at) {
+                    disks.push((at, Err(e)));
+                }
+                None
+            }
         }
-        Some(m)
     };
     mount_of(&c.common);
     let mut rows = Vec::new();
@@ -918,7 +931,7 @@ pub fn report(req: &Req, r: &mut dyn Runner, sys: &dyn Sys) -> Out {
     let limit = req.cfg.disk_clean_percent;
     if req.json {
         let doc = json!({
-            "disk": disks.iter().map(|(m, p)| json!({"mount": m, "percent": p, "limit": limit, "above_limit": *p > limit})).collect::<Vec<_>>(),
+            "disk": disks.iter().map(|(m, p)| json!({"mount": m, "percent": p.as_ref().ok(), "limit": limit, "above_limit": p.as_ref().is_ok_and(|p| *p > limit)})).collect::<Vec<_>>(),
             "fetch": {"ok": c.fetch_error.is_none(), "error": c.fetch_error},
             "rows": rows.iter().map(|w| json!({"path": w.path, "branch": w.branch, "mount": w.mount, "verdict": if w.reason.is_none() { "remove" } else { "keep" }, "reason": w.reason, "commands": w.commands})).collect::<Vec<_>>(),
             "caches": cache_rows.iter().map(|k| json!({"path": k.path, "bytes": k.bytes, "mount": k.mount, "verdict": if k.reason.is_none() { "remove-cache" } else { "keep-cache" }, "reason": k.reason, "commands": k.commands})).collect::<Vec<_>>(),
@@ -927,7 +940,10 @@ pub fn report(req: &Req, r: &mut dyn Runner, sys: &dyn Sys) -> Out {
     }
     let mut out = String::new();
     for (m, p) in &disks {
-        out.push_str(&format!("disk: {}% used on {} (limit {}%){}\n", p, tame(m), limit, if *p > limit { " above the limit" } else { "" }));
+        match p {
+            Ok(p) => out.push_str(&format!("disk: {}% used on {} (limit {}%){}\n", p, tame(m), limit, if *p > limit { " above the limit" } else { "" })),
+            Err(e) => out.push_str(&format!("disk: use unreadable for {} ({}) (limit {}%)\n", tame(m), tame(e), limit)),
+        }
     }
     if let Some(e) = &c.fetch_error {
         out.push_str(&format!("fetch failed: {}\n", tame(e)));

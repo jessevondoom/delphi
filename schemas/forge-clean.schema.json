@@ -16,7 +16,7 @@
         "required": ["mount", "percent", "limit", "above_limit"],
         "properties": {
           "mount": { "type": "string" },
-          "percent": { "type": "integer", "minimum": 0, "maximum": 100, "description": "Used over used plus available, rounded up, as df shows it." },
+          "percent": { "type": ["integer", "null"], "minimum": 0, "maximum": 100, "description": "Used over used plus available, rounded up, as df shows it; null when the use could not be read, and then mount is the path whose filesystem failed and above_limit is false." },
           "limit": { "type": "integer", "minimum": 50, "maximum": 99, "description": "[forge] disk_clean_percent." },
           "above_limit": { "type": "boolean", "description": "percent is above limit on this mount: the skill cleans this mount's remove and remove-cache rows before building." }
         }

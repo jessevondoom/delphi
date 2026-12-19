@@ -96,9 +96,20 @@ impl Fx {
     }
 }
 
-fn line_of<'a>(v: &'a Value, key: &str, p: &Path) -> &'a str {
+/// The printed line of a row, or `None` when this machine's own process table cannot be fully read. Then the rule "a failed read
+/// keeps" must have kept the row with no command (a Linux host with a non-dumpable `systemd --user` of the same user is one: its
+/// `/proc/<pid>/cwd` cannot be read), and the rest of the test, which needs a line, is skipped and said so.
+fn line_of(v: &Value, key: &str, p: &Path) -> Option<String> {
     let r = v[key].as_array().unwrap().iter().find(|r| r["path"] == p.to_string_lossy().as_ref()).unwrap_or_else(|| panic!("no row for {} in {v}", p.display()));
-    r["commands"][0].as_str().unwrap_or_else(|| panic!("no command for {}: {r}", p.display()))
+    if let Some(c) = r["commands"][0].as_str() {
+        return Some(c.to_string());
+    }
+    let reason = r["reason"].as_str().unwrap_or("");
+    let machine_unreadable = reason.starts_with("ownership unknown (process ") || reason.starts_with("ownership unknown (open files ") || (key == "caches" && reason == "unreadable");
+    assert!(machine_unreadable, "no command for {}: {r}", p.display());
+    assert!(r["commands"].as_array().unwrap().is_empty() && r["verdict"].as_str().unwrap().starts_with("keep"), "{r}");
+    eprintln!("skipped the printed-line part: this machine's process table is not fully readable ({reason}), so the row is kept, as the rule says");
+    None
 }
 
 /// specs/135 AC-A10-2: the printed line, run as the host runs it, removes the directory and its registration, ignored files
@@ -112,7 +123,7 @@ fn printed_commands_remove_the_worktree() {
     std::fs::write(p.join(".env"), "SECRET=1").unwrap();
     std::fs::write(p.join("notes.txt"), "mine").unwrap();
     let v = fx.report();
-    let line = line_of(&v, "rows", &p).to_string();
+    let Some(line) = line_of(&v, "rows", &p) else { return };
     let o = fx.sh(&line);
     assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
     assert!(!p.exists(), "the worktree directory is gone, ignored files included");
@@ -126,7 +137,7 @@ fn printed_line_refuses_after_a_tracked_edit() {
     let fx = Fx::new();
     let p = fx.merged("ed");
     let v = fx.report();
-    let line = line_of(&v, "rows", &p).to_string();
+    let Some(line) = line_of(&v, "rows", &p) else { return };
     std::fs::write(p.join("ed.txt"), "changed\n").unwrap();
     let o = fx.sh(&line);
     assert_eq!(o.status.code(), Some(1), "{}", String::from_utf8_lossy(&o.stderr));
@@ -149,8 +160,8 @@ fn printed_cache_line_removes_only_it() {
         assert!(o.status.success());
     }
     let v = fx.report();
-    let line = line_of(&v, "caches", &q).to_string();
-    let tline = line_of(&v, "caches", &touched).to_string();
+    let Some(line) = line_of(&v, "caches", &q) else { return };
+    let Some(tline) = line_of(&v, "caches", &touched) else { return };
     let o = fx.sh(&line);
     assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
     assert!(!q.exists() && sib.exists() && touched.exists());
