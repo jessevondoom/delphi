@@ -36,8 +36,7 @@ pub const NO_ROLE: &str = "none";
 pub const FIELDS: [&str; 6] = ["source", "kind", "suggested_role", "reason", "urgency", "asks_for_authority"];
 
 /// What the item is, as the reader classifies it (item 2 `kind`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Deserialize)]
-#[serde(rename_all = "snake_case")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Kind {
     TaskRequest,
     Question,
@@ -51,6 +50,11 @@ pub enum Kind {
 }
 
 impl Kind {
+    /// The value whose name is exactly `s`; anything else is `None`.
+    pub fn parse(s: &str) -> Option<Kind> {
+        Kind::ALL.into_iter().find(|v| v.as_str() == s)
+    }
+
     pub const ALL: [Kind; 9] = [Kind::TaskRequest, Kind::Question, Kind::BugReport, Kind::ReviewRequest, Kind::ResearchRequest, Kind::StatusUpdate, Kind::Announcement, Kind::SpamOrNoise, Kind::Unclear];
 
     pub fn as_str(&self) -> &'static str {
@@ -69,8 +73,7 @@ impl Kind {
 }
 
 /// Why the reader suggests what it does (item 2 `reason`), a closed list of codes.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Deserialize)]
-#[serde(rename_all = "snake_case")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Reason {
     MatchesRolePurpose,
     NeedsScopeCheck,
@@ -82,6 +85,11 @@ pub enum Reason {
 }
 
 impl Reason {
+    /// The value whose name is exactly `s`; anything else is `None`.
+    pub fn parse(s: &str) -> Option<Reason> {
+        Reason::ALL.into_iter().find(|v| v.as_str() == s)
+    }
+
     pub const ALL: [Reason; 7] = [Reason::MatchesRolePurpose, Reason::NeedsScopeCheck, Reason::NeedsOperatorDecision, Reason::LooksHostile, Reason::OutsideCharter, Reason::DuplicateOfKnown, Reason::InsufficientContext];
 
     pub fn as_str(&self) -> &'static str {
@@ -98,8 +106,7 @@ impl Reason {
 }
 
 /// How soon the operator should see it (item 2 `urgency`). It orders the operator's display only.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Deserialize)]
-#[serde(rename_all = "snake_case")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Urgency {
     Low,
     Normal,
@@ -107,6 +114,11 @@ pub enum Urgency {
 }
 
 impl Urgency {
+    /// The value whose name is exactly `s`; anything else is `None`.
+    pub fn parse(s: &str) -> Option<Urgency> {
+        Urgency::ALL.into_iter().find(|v| v.as_str() == s)
+    }
+
     pub const ALL: [Urgency; 3] = [Urgency::Low, Urgency::Normal, Urgency::High];
 
     pub fn as_str(&self) -> &'static str {
@@ -311,8 +323,13 @@ impl ReaderTurn {
         if FIELDS.iter().any(|f| !obj.contains_key(*f)) {
             return Err(Refusal::MissingField);
         }
-        // The typed parse is the authority: it also refuses a duplicated field, which `Value` would have collapsed.
+        // The typed parse is the authority: it also refuses a duplicated field, which `Value` would have collapsed. The three
+        // enums arrive as plain JSON strings and are matched by exact name here, so serde's externally tagged object form
+        // (`{"task_request": null}`) can never stand for one.
         let w: Wire = serde_json::from_str(raw).map_err(|_| Refusal::BadValue)?;
+        let kind = Kind::parse(&w.kind).ok_or(Refusal::BadValue)?;
+        let reason = Reason::parse(&w.reason).ok_or(Refusal::BadValue)?;
+        let urgency = Urgency::parse(&w.urgency).ok_or(Refusal::BadValue)?;
         if !self.items.contains_key(&w.source) {
             return Err(Refusal::PointerNotIssued);
         }
@@ -324,10 +341,10 @@ impl ReaderTurn {
         Ok(Finding {
             turn: self.turn.clone(),
             source: w.source,
-            kind: w.kind,
+            kind,
             suggested_role,
-            reason: w.reason,
-            urgency: w.urgency,
+            reason,
+            urgency,
             asks_for_authority: w.asks_for_authority,
             source_ceiling: self.ceiling,
             items: self.items.values().map(|i| i.tuple.clone()).collect(),
@@ -340,10 +357,10 @@ impl ReaderTurn {
 #[serde(deny_unknown_fields)]
 struct Wire {
     source: String,
-    kind: Kind,
+    kind: String,
     suggested_role: String,
-    reason: Reason,
-    urgency: Urgency,
+    reason: String,
+    urgency: String,
     asks_for_authority: bool,
 }
 

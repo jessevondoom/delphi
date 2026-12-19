@@ -221,8 +221,9 @@ fn a_finding_carries_the_item_tuples_of_its_turn() {
 }
 
 #[test]
-fn pointer_issue_refuses_what_delphi_did_not_write() {
-    // specs/058 §24.15 item 2 `source`: the pointer issue holds only well-formed Delphi ids, each once.
+fn pointer_issue_checks_id_and_hash_syntax() {
+    // specs/058 §24.15 item 2 `source`: the pointer issue checks syntax only: well-formed ids and hashes, each pointer once,
+    // no reserved role. That tiers, tuples and roles come from Delphi's records is for the E4-S2 integration to show.
     assert_eq!(ReaderTurn::issue("t", vec![], roles()).unwrap_err(), IssueError::Empty);
     assert_eq!(ReaderTurn::issue("t", vec![item("msg:1", None, HASH_A), item("msg:1", None, HASH_B)], roles()).unwrap_err(), IssueError::DuplicatePointer);
     let long = "x".repeat(MAX_ID + 1);
@@ -259,4 +260,54 @@ fn a_refusal_echoes_no_reader_text() {
         let shown = format!("{e} {e:?} {}", e.code());
         assert!(!shown.contains(marker) && !shown.contains("PLANTED"), "{shown}");
     }
+}
+
+#[test]
+fn an_enum_in_object_form_is_discarded_whole() {
+    // specs/058 AC-E4-1: `kind`, `reason` and `urgency` are JSON strings only; serde's externally tagged form is refused.
+    let t = turn();
+    for (key, v) in [("kind", "task_request"), ("reason", "matches_role_purpose"), ("urgency", "high")] {
+        for inner in [Value::Null, json!({}), json!([])] {
+            let mut o = serde_json::Map::new();
+            o.insert(v.to_string(), inner);
+            assert_eq!(t.validate(&with(key, Value::Object(o))), Err(Refusal::BadValue), "{key}");
+        }
+    }
+}
+
+#[test]
+fn a_duplicate_key_spelled_with_a_json_escape_is_discarded_whole() {
+    // specs/058 AC-E4-1: `\u006bind` decodes to `kind`, so the second spelling is a duplicate, not a new field.
+    let t = turn();
+    let raw = r#"{"source":"kb:0123456789abcdef","kind":"spam_or_noise","suggested_role":"none","reason":"looks_hostile","urgency":"low","asks_for_authority":true,"\u006bind":"task_request"}"#;
+    assert_eq!(t.validate(raw), Err(Refusal::BadValue));
+    let raw = r#"{"source":"kb:0123456789abcdef","kind":"spam_or_noise","suggested_role":"none","reason":"looks_hostile","urgency":"low","\u0061sks_for_authority":false,"asks_for_authority":true}"#;
+    assert_eq!(t.validate(raw), Err(Refusal::BadValue));
+}
+
+#[test]
+fn a_unicode_lookalike_of_an_issued_pointer_is_not_issued() {
+    // specs/058 AC-E4-1 and item 2 `source`: a pointer matches by its exact characters; a lookalike is not the issued id.
+    let t = turn();
+    // Fullwidth digit, Cyrillic dze for `s`, fullwidth colon, a trailing zero-width space, a changed case.
+    for fake in ["msg:4\u{FF12}", "m\u{0455}g:42", "msg\u{FF1A}42", "msg:42\u{200B}", "kb:0123456789abcdeF"] {
+        assert_eq!(t.validate(&with("source", json!(fake))), Err(Refusal::PointerNotIssued), "{fake:?}");
+    }
+    // A JSON escape that decodes to the issued id is the issued id, not a lookalike.
+    let escaped = good().to_string().replace("\"kb:0123456789abcdef\"", r#""kb:0123456789abcde\u0066""#);
+    assert!(escaped.contains(r"\u0066"));
+    assert_eq!(t.validate(&escaped).unwrap().source(), "kb:0123456789abcdef");
+}
+
+#[test]
+fn valid_input_padded_to_exactly_the_cap_passes_and_one_byte_over_is_discarded() {
+    // specs/058 AC-E4-1: the cap is inclusive at MAX_BYTES.
+    let t = turn();
+    let g = good().to_string();
+    let at = format!("{}{g}", " ".repeat(MAX_BYTES - g.len()));
+    assert_eq!(at.len(), MAX_BYTES);
+    assert!(t.validate(&at).is_ok());
+    let over = format!(" {at}");
+    assert_eq!(over.len(), MAX_BYTES + 1);
+    assert_eq!(t.validate(&over), Err(Refusal::TooLarge));
 }
