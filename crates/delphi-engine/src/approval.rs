@@ -241,6 +241,9 @@ struct State {
     next_id: u64,
 }
 
+/// The gate's step inside a broker resolution: spends the ledger's token and returns the answer's audit record.
+pub(crate) type GateStep<'a> = dyn FnMut(&Request) -> Result<Value, Refusal> + 'a;
+
 pub struct Broker {
     state: Mutex<State>,
     prefix: String,
@@ -418,7 +421,7 @@ impl Broker {
         payload_blake3: &str,
         answer: Answer,
         by: &str,
-        gate_step: Option<&mut dyn FnMut(&Request) -> Result<Value, Refusal>>,
+        gate_step: Option<&mut GateStep<'_>>,
     ) -> Result<Resolution, crate::approval_gate::GateError> {
         use crate::approval_gate::GateError;
         let mut st = self.state.lock().unwrap();
