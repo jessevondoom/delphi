@@ -4,7 +4,7 @@ title: "099: Round 2 readability: keep a seat's valid critique, ignore Markdown 
 author: architect
 timestamp: 2026-11-10T00:00:00Z
 status: approved   # by the operator, 2026-11-10 ("build the round 2 fix first please yes") for the five-point fix the operator was shown, and again after it was merged and read ("approve spec 099 and spec 100", 2026-11-10).
-approved_by: operator (2026-11-10)
+approved_by: operator (2026-11-10; 099-A1 approved 2026-12-19, PR #1336, at 90c42c7d3, "approve 099-A1 at 90c42c7d3, 105-A11 at b77c7e440, 155 at 36deb6bb0 and 156 at 32a56d7a8")
 governed_by: "GOVERNANCE.md"
 review_rubric: "REVIEW.md"
 source_type: internal_generated
@@ -79,7 +79,7 @@ This follows the 089 Panel pattern (two rejections) but allows one turn, because
 1. The `council.critique` event and the ruling card name a **cause** from a closed list: `conflicting_block`, `no_recommendation`, `empty`, `declined`, `abstained`. They show whether the first critique was kept ("kept; conflicting block dropped") or the reply was unreadable, with a pointer to the record section that holds the text.
 2. **An excerpt that the cap cut says so.** The cap is in `tools::read_pointer`, which turns each context pointer of a daemon seat's handoff into a slice: 400 lines with no range, a 400-line window for a range, and 256 KiB of bytes read. When a cap cut the text, the slice ends with one fixed line: `[excerpt cut: lines 1 to N of M; read the rest with read_file]`, or, when the byte cap applied, a line that says so in bytes. A range the caller chose that fits inside the window gets no notice. The seats of Council `t_0006` read spec 098 only up to about its section 15.1 (line 400) and never said how much was cut. A Panel's seats read pointers with their own tools (`council_brief` attaches none), so no notice applies there.
 
-   *Note, 2026-12-19: draft amendment 099-A1 (§8) proposes changes to this item. Until it is approved, this item stands as written.*
+   *Note, 2026-12-19: amendment 099-A1 (§8, approved 2026-12-19) changes this item.*
 
 ## 3. Authority invariants (what the tests prove)
 
@@ -128,9 +128,9 @@ No slice here is verified by a live run. The three Councils above are the eviden
 - **Decided by the operator, 2026-11-10:** build the Round 2 fix first.
 - **Not verified:** whether the `agy` carrier's structured-output mode can suppress trailing prose (R2's tests use a fake model, not the carrier); whether one repair turn is enough; the token cost of the repair turn, which is a second full span for that seat (the red-team seat made 33 tool calls in one Round 2), so a repair is expensive until the "no tools" request is enforced or the span is resumed instead of restarted.
 
-## 8. Amendment 099-A1 (draft): pointer windows a seat can act on
+## 8. Amendment 099-A1 (approved 2026-12-19): pointer windows a seat can act on
 
-**Status: draft.** Not approved. The rest of spec 099 keeps its approval of 2026-11-10; nothing in this section takes effect until the operator approves it. It amends §2 R3 item 2. An architect subagent drafted it on 2026-12-19 from lessons recorded by host sessions. The writer filed it, checked every code citation below at `main` a6c80e813, and revised it after a cross-family red-team read and a re-read (8.9). It applies to every Delphi install: the window, the notice and the pointer schema are the same everywhere.
+**Status: approved** by the operator on 2026-12-19 (PR #1336, at 90c42c7d3), in their words: "approve 099-A1 at 90c42c7d3, 105-A11 at b77c7e440, 155 at 36deb6bb0 and 156 at 32a56d7a8". The rest of spec 099 keeps its approval of 2026-11-10; nothing in this section takes effect until the operator approves it. It amends §2 R3 item 2. An architect subagent drafted it on 2026-12-19 from lessons recorded by host sessions. The writer filed it, checked every code citation below at `main` a6c80e813, and revised it after a cross-family red-team read and a re-read (8.9). It applies to every Delphi install: the window, the notice and the pointer schema are the same everywhere.
 
 ### 8.1 Problem
 

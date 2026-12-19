@@ -84,7 +84,7 @@
       "level": 2,
       "line": 131,
       "number": "8",
-      "title": "Amendment 099-A1 (draft): pointer windows a seat can act on"
+      "title": "Amendment 099-A1 (approved 2026-12-19): pointer windows a seat can act on"
     },
     {
       "level": 3,
@@ -156,7 +156,7 @@
   "schema_version": 1,
   "source": {
     "path": "specs/099-round-2-readability-keep-a-valid-critique-ask-for-the-object-only-and-say-why.md",
-    "sha256": "24027bc8eff4c2bb8c3d017f827ad5c14e6508baf5e1c4066e97709708b78f55"
+    "sha256": "7f9434f6b3833d3ea6efc58e9e03f89fdc2f7ec19912c182d4c9b4400e0a724d"
   },
   "source_status_at_hash": {
     "line": {
@@ -169,7 +169,7 @@
       },
       "text": "status: approved   # by the operator, 2026-11-10 (\"build the round 2 fix first please yes\") for the five-point fix the operator was shown, and again after it was merged and read (\"approve spec 099 and spec 100\", 2026-11-10)."
     },
-    "sha256": "24027bc8eff4c2bb8c3d017f827ad5c14e6508baf5e1c4066e97709708b78f55",
+    "sha256": "7f9434f6b3833d3ea6efc58e9e03f89fdc2f7ec19912c182d4c9b4400e0a724d",
     "word": "approved"
   },
   "spec": {
@@ -184,10 +184,10 @@
   "summary": {
     "kind": "quote",
     "span": {
-      "end": 1578,
+      "end": 1722,
       "end_line": 22,
       "line": 22,
-      "start": 1390
+      "start": 1534
     },
     "text": "A daemon Council escalates when a seat's Round 2 cannot be read. For the red-team seat it has happened every time it was raised lately, and the cause is the reader, not the seat's silence."
   }
