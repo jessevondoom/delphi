@@ -157,6 +157,7 @@ pub mod native_sandbox;
 pub mod note_record;
 pub mod parity;
 pub mod plan;
+pub mod approval_input;
 pub mod talk_only;
 #[cfg(test)]
 mod talk_only_tests;
