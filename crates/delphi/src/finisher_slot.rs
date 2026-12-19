@@ -80,7 +80,12 @@ pub fn take(a: &TakeArgs, m: &dyn Machine, clock: &dyn Fn() -> i64, sleep: &mut 
                 ..Entry::default()
             };
             let before = slots::capacity(file, acct, snap, a.setup);
-            match slots::admit(file, acct, snap, a.setup, load, cand, false, now, notes) {
+            // Attribution as it is with this finisher's entry recorded, so the `cargo run` that launched it is not charged
+            // beside the finisher's own slot (A9-L2, Needs an erratum).
+            let mut with_cand = forge_heavy::File { version: file.version, entries: file.entries.clone() };
+            with_cand.entries.push(cand.clone());
+            let acct = slots::account(snap, &with_cand, &m.daemons());
+            match slots::admit(file, &acct, snap, a.setup, load, cand, false, now, notes) {
                 Ok(_) => Ok((Ok(FinisherSlot { dir: a.dir.to_path_buf(), id, owner, expect_min: EXPECT_MIN }), true)),
                 Err(why) => Ok((Err::<FinisherSlot, Refused>((why, before.used, before.slots, file.entries.iter().map(|e| e.what.clone()).collect())), false)),
             }

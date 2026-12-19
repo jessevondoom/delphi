@@ -338,7 +338,22 @@ impl Acct {
 /// (E1 item 2: a current inner root takes precedence). From each seed the walk goes down, stopping at any root.
 pub fn account(snap: &Snapshot, file: &File, daemons: &[(i32, i64)]) -> Acct {
     let alive = |pid: i32, start: u64| snap.procs.get(&pid).is_some_and(|p| p.start == start);
-    let finishers = file.entries.iter().filter_map(|e| e.owner.as_ref()).filter(|o| o.kind == "finisher" && alive(o.pid, o.started)).map(Owner::key).collect();
+    let finishers: BTreeSet<Key> = file.entries.iter().filter_map(|e| e.owner.as_ref()).filter(|o| o.kind == "finisher" && alive(o.pid, o.started)).map(Owner::key).collect();
+    // The ancestors of each live finisher that owns an entry (A9-L2, Needs an erratum): a `cargo run … forge finish --gates`
+    // launcher is not charged while the finisher it started lives, since the finisher's own slot carries its gates.
+    let mut launchers: BTreeSet<i32> = BTreeSet::new();
+    for (fpid, _) in &finishers {
+        let mut cur = snap.procs.get(fpid).map(|p| p.ppid).unwrap_or(0);
+        for _ in 0..WALK_MAX {
+            if cur <= 1 || !launchers.insert(cur) {
+                break;
+            }
+            match snap.procs.get(&cur) {
+                Some(q) => cur = q.ppid,
+                None => break,
+            }
+        }
+    }
     let roots = Roots { snap, daemons, finishers };
     let mut pids: Vec<i32> = snap.procs.keys().copied().collect();
     pids.sort_unstable();
@@ -409,6 +424,9 @@ pub fn account(snap: &Snapshot, file: &File, daemons: &[(i32, i64)]) -> Acct {
             }
             false
         };
+        if launchers.contains(&pid) {
+            continue;
+        }
         if (p.exe == "cargo" && !nested()) || sticky.contains(&(pid, p.start)) {
             top.entry(r).or_default().insert(pid);
         }

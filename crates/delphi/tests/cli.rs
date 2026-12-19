@@ -766,6 +766,30 @@ fn no_slot_refused_in_a_seat() {
     assert!(text(&o.stderr).contains("--no-slot is refused inside a Delphi seat") && text(&o.stdout).is_empty(), "{}", text(&o.stderr));
     assert!(!machine.exists(), "no register was touched");
     assert!(std::fs::read_dir(&repo).unwrap().next().is_none(), "nothing was written in the checkout");
+    // `--slot-wait <dur>` takes a value (it is not read as a subcommand): the same refusal, and a bad value is a usage error.
+    let finish = |extra: &[&str]| {
+        Command::new(DELPHI)
+            .args(["forge", "finish", "--gates"])
+            .args(extra)
+            .arg("--repo")
+            .arg(&repo)
+            .arg("--home")
+            .arg(&home)
+            .env("DELPHI_SEAT", "1")
+            .env("DELPHI_MACHINE_DIR", &machine)
+            .env_remove("DELPHI_WORKSPACE")
+            .stdin(Stdio::null())
+            .current_dir(t.path())
+            .output()
+            .unwrap()
+    };
+    let o = finish(&["--slot-wait", "5m", "--no-slot"]);
+    assert_eq!(o.status.code(), Some(2), "{}", text(&o.stderr));
+    assert!(text(&o.stderr).contains("--no-slot is refused inside a Delphi seat") && !text(&o.stderr).contains("subcommand"), "{}", text(&o.stderr));
+    let o = finish(&["--slot-wait", "soon", "--no-slot"]);
+    assert_eq!(o.status.code(), Some(2), "{}", text(&o.stderr));
+    assert!(!text(&o.stderr).contains("subcommand") && !text(&o.stderr).contains("--no-slot is refused"), "a bad duration is its own usage error: {}", text(&o.stderr));
+    assert!(!machine.exists());
 }
 
 /// specs/135 AC-A5-6 and AC-A5-7: the skill's three-line pattern (§19.4 item 2), run in a shell against a short process, leaves

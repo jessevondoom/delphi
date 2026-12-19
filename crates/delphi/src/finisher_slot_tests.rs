@@ -253,7 +253,8 @@ fn finisher_renews_between_gates() {
     assert!(s2.renew(&m, NOW + 3600).is_err(), "past until with no build process: gone");
 }
 
-/// The renewal thread itself renews while the gates run, and stops when they end (§23.2.5 item 2).
+/// The renewal thread (§23.2.5 item 2) is told to stop when the gates end: `with_renewer` returns the gates' value at once, not
+/// after the thread's 5-minute tick. (The renewal itself is `FinisherSlot::renew`, tested in `finisher_renews_between_gates`.)
 #[test]
 fn the_renewal_thread_stops_with_the_gates() {
     let t = tempfile::tempdir().unwrap();
@@ -319,20 +320,70 @@ const MIN_EXPECT_FOR_TEST: u32 = 10;
 #[test]
 fn finisher_sets_niceness_only_in_its_children() {
     let t = tempfile::tempdir().unwrap();
-    let cmd = GateCmd { program: "/bin/sh".into(), args: vec!["-c".into(), "echo nice=$(ps -o nice= -p $$ | tr -d ' '); echo jobs=$CARGO_BUILD_JOBS".into()], env: Vec::new() };
+    let cmd = GateCmd { program: "/bin/sh".into(), args: vec!["-c".into(), "echo nice=$(ps -o nice= -p $$ | tr -d ' '); echo jobs=$CARGO_BUILD_JOBS; echo slot=${DELPHI_SLOT_ID:-none}".into()], env: Vec::new() };
     // SAFETY: getpriority only reads this process's own priority.
     let mine = || unsafe { libc::getpriority(libc::PRIO_PROCESS as _, 0) };
     let before = mine();
     let mut pids = Vec::new();
-    let r = fg::SystemRunner.run_child(t.path(), &cmd, &[("CARGO_BUILD_JOBS".into(), "3".into())], &mut |p| {
+    let r = fg::SystemRunner.run_child(t.path(), &cmd, &[("CARGO_BUILD_JOBS".into(), "3".into()), ("DELPHI_SLOT_ID".into(), "s-x".into())], &mut |p| {
         pids.push(p);
         Ok(())
     });
-    assert!(r.started && r.ok && r.output.contains("nice=19") && r.output.contains("jobs=3"), "{r:?}");
+    assert!(r.started && r.ok && r.output.contains("nice=19") && r.output.contains("jobs=3") && r.output.contains("slot=none"), "the real child has no DELPHI_SLOT_ID: {r:?}");
     assert_eq!(pids.len(), 1, "the child was reported right after its spawn");
     assert_eq!(mine(), before, "this process keeps its own priority");
     let plain = fg::SystemRunner.run(t.path(), &cmd);
     assert!(plain.output.contains(&format!("nice={}", before)), "{plain:?}");
     let failed = fg::SystemRunner.run_child(t.path(), &cmd, &[], &mut |_| Err("register locked (faked)".into()));
     assert!(failed.started && !failed.ok && failed.output.contains("nice=19") && failed.output.contains("could not record this process (register locked (faked))"), "{failed:?}");
+}
+
+/// Needs an erratum (A9-L2, red-team P1-2): started as `AGENTS.md` says (`cargo run … forge finish --gates`), the parent `cargo`
+/// is not charged beside the finisher's slot while the finisher lives, so with `build_slots` 1 the finisher can take its slot.
+#[test]
+fn cargo_run_launcher_is_not_charged_beside_its_finisher() {
+    let t = tempfile::tempdir().unwrap();
+    let m = M::new();
+    let cfg = slots::Config::from_text("[forge]\nbuild_slots = 1\n", 8).unwrap();
+    let setup = Setup { cfg, legacy: Vec::new(), legacy_note: None, legacy_unparsed: 0 };
+    // claude 100 → bash 101 → cargo 400 (`cargo run`) → delphi 500 (the finisher).
+    m.add(400, 101, "cargo", 40);
+    m.reparent(500, 400);
+    let slot = take(&args(t.path(), &setup, 0), &m, &|| NOW, &mut |_| {}, &mut Vec::new()).expect("the launcher is not charged");
+    // Its cargo children are the finisher's; the capacity in use stays 1.
+    m.add(510, 500, "cargo", 951);
+    m.add(511, 510, "rustc", 952);
+    slot.record_child(510, &m, NOW).unwrap();
+    let file = register(t.path());
+    let snap = m.snapshot().unwrap();
+    let acct = slots::account(&snap, &file, &[]);
+    assert_eq!(slots::capacity(&file, &acct, &snap, &setup).used, 1);
+    // Another finisher is refused at 1 of 1, not 2.
+    m.me(600);
+    let why = take(&args(t.path(), &setup, 0), &m, &|| NOW, &mut |_| {}, &mut Vec::new()).unwrap_err();
+    assert!(why.contains("1 of 1 in use, 2 with this one"), "{why}");
+    // Once the finisher is gone, the `cargo run` is charged again (as unreserved under its host session).
+    m.kill(510);
+    m.kill(511);
+    m.kill(500);
+    let mut file = register(t.path());
+    file.entries.clear();
+    let acct = slots::account(&snap_of(&m), &file, &[]);
+    assert_eq!(slots::capacity(&file, &acct, &snap_of(&m), &setup).used, 1, "the bare cargo 400 is charged");
+}
+
+fn snap_of(m: &M) -> Snapshot {
+    m.snapshot().unwrap()
+}
+
+/// Red-team P2-1: a fast-tier gate the slot held back reports the band, not "the fast tier failed".
+#[test]
+fn a_band_held_fast_tier_reports_the_band() {
+    let held = fg::GateResult { shown: "cargo clippy -p a".into(), state: State::Held { why: "band api".into() }, flaky: Vec::new() };
+    let passed = fg::GateResult { shown: "cargo test -p a".into(), state: State::Passed, flaky: Vec::new() };
+    let t = fg::Tiered { selection: crate::finisher_fast::Selection::Crates { crates: vec!["a".into()], why: Vec::new() }, fast: vec![passed, held], full: None, fast_only: false, docs: false };
+    let r = fg::report_tiered(&t);
+    assert!(r.contains("full gates: not run (band api)") && !r.contains("the fast tier failed"), "{r}");
+    let c = fg::checked_lines_tiered(&t, Path::new("/bin/delphi"), Path::new("/r"));
+    assert!(c.contains("(not run: band api)") && !c.contains("the fast tier failed"), "{c}");
 }

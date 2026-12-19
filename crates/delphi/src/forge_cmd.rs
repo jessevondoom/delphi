@@ -6,7 +6,7 @@ use crate::slice_claims::{self, Out};
 use std::path::PathBuf;
 
 /// Flags that take a value, so a value is never read as a positional word.
-const VALUE_FLAGS: [&str; 11] = ["--repo", "--home", "--by", "--ttl", "--spec", "--slice", "--wait", "--section", "--expect", "--pid", "--tier"];
+const VALUE_FLAGS: [&str; 12] = ["--repo", "--home", "--by", "--ttl", "--spec", "--slice", "--wait", "--section", "--expect", "--pid", "--tier", "--slot-wait"];
 
 fn positionals(args: &[String]) -> Vec<String> {
     let mut out = Vec::new();

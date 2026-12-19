@@ -85,7 +85,8 @@ fn system_run(repo: &Path, cmd: &GateCmd, extra: &[(String, String)], nice: bool
         Err(e) => return Ran { started: false, ok: false, output: format!("cannot open the gate log {}: {}", log.display(), e) },
     };
     let mut command = std::process::Command::new(&cmd.program);
-    command.args(&cmd.args).envs(cmd.env.iter().copied()).envs(extra.iter().map(|(k, v)| (k.as_str(), v.as_str()))).current_dir(repo).stdin(std::process::Stdio::null()).stdout(file).stderr(err_file);
+    // A gate's child never carries a slot id (spec 135 AC-A9-8): removed last, whatever the caller's environment or `extra` hold.
+    command.args(&cmd.args).envs(cmd.env.iter().copied()).envs(extra.iter().map(|(k, v)| (k.as_str(), v.as_str()))).env_remove("DELPHI_SLOT_ID").current_dir(repo).stdin(std::process::Stdio::null()).stdout(file).stderr(err_file);
     #[cfg(unix)]
     if nice {
         use std::os::unix::process::CommandExt;
@@ -402,6 +403,19 @@ pub struct Tiered {
 }
 
 impl Tiered {
+    /// Why the build slot held a fast-tier gate back (`band api`, a lost slot), if it did (spec 135 §23.2.5).
+    pub fn fast_held(&self) -> Option<&str> {
+        self.fast.iter().find_map(|g| match &g.state {
+            State::Held { why } => Some(why.as_str()),
+            _ => None,
+        })
+    }
+
+    /// Why the full gates did not run after the fast tier: the slot's reason when it held a gate back, else a failure.
+    pub fn fast_stop(&self) -> String {
+        self.fast_held().map(str::to_string).unwrap_or_else(|| "the fast tier failed".into())
+    }
+
     /// Whether every gate that had to run ran and passed (with `--fast-only` the full gates do not have to run here).
     pub fn passed(&self) -> bool {
         let ok = |rs: &[GateResult]| rs.iter().all(|g| g.state == State::Passed);
@@ -497,7 +511,7 @@ pub fn report_tiered(t: &Tiered) -> String {
             s.push_str(FAST_ONLY_NOTE);
             s.push('\n');
         }
-        None => s.push_str("full gates: not run (the fast tier failed)\n"),
+        None => s.push_str(&format!("full gates: not run ({})\n", t.fast_stop())),
     }
     s
 }
@@ -512,7 +526,11 @@ pub fn checked_lines_tiered(t: &Tiered, exe: &Path, repo: &Path) -> String {
     match &t.full {
         Some(f) => s.push_str(&checked_lines(f)),
         None => {
-            let why = if t.fast_only { "not run: --fast-only; required before you commit or push" } else { "not run: the fast tier failed" };
+            let why = match t.fast_held() {
+                Some(h) => format!("not run: {}", h),
+                None if t.fast_only => "not run: --fast-only; required before you commit or push".into(),
+                None => "not run: the fast tier failed".into(),
+            };
             for c in commands(exe, repo) {
                 s.push_str(&format!("- [ ] `{}` ({})\n", shown(&c), why));
             }
