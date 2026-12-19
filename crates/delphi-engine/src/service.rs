@@ -12747,7 +12747,7 @@ mod tests {
 
     #[tokio::test(flavor = "multi_thread")]
     async fn a_relay_is_sent_cards_and_outcomes_but_never_what_an_agent_says() {
-        let f = setup(vec![Step::tool("w1", "write_file", json!({"path": "specs/009-relay.md", "content": "# Relay\nbody"})), Step::text("A very private model reply.")], 5.0, |_| {});
+        let f = setup(vec![Step::tool("w1", "write_file", json!({"path": "missions/m1/research/009-relay.json", "content": "# Relay\nbody"})), Step::text("A very private model reply.")], 5.0, |_| {});
         let s = serve(&f).await;
         let (c_sock, r_sock, c_tok, r_tok) = (s.sock.clone(), s.relay_sock.clone(), s.console.clone(), s.relay.clone());
         let kinds = blocking(move || {
@@ -12787,7 +12787,7 @@ mod tests {
             assert!(delphi_core::hub::RELAY_EVENTS.contains(&k.as_str()), "a relay was sent `{}`", k);
         }
         assert!(kinds.contains(&"approval.requested".to_string()) && kinds.contains(&"approval.resolved".to_string()) && kinds.contains(&"task.completed".to_string()), "{:?}", kinds);
-        assert!(f.root.join("workspaces/w/team/specs/009-relay.md").exists(), "the relay's answer approved the write");
+        assert!(f.root.join("workspaces/w/local/missions/m1/research/009-relay.json").exists(), "the relay's answer approved the write");
         let resolved = events_of(&f, "approval.resolved");
         assert_eq!(resolved[0].payload["by"], "relay:email:me@example.com", "the log says who answered: {}", resolved[0].payload);
     }
@@ -12797,7 +12797,7 @@ mod tests {
     /// relay can deny it but not allow it.
     #[tokio::test(flavor = "multi_thread")]
     async fn a_marked_tasks_relay_events_carry_no_agent_written_text() {
-        let f = setup(vec![Step::tool("w1", "write_file", json!({"path": "specs/009-relay.md", "content": "# Relay\nbody"})), Step::text("A very private model reply.")], 5.0, |_| {});
+        let f = setup(vec![Step::tool("w1", "write_file", json!({"path": "missions/m1/research/009-relay.json", "content": "# Relay\nbody"})), Step::text("A very private model reply.")], 5.0, |_| {});
         crate::private_read::mark(&f.engine.ws.dir, "t_0001", "entry-1", 100).unwrap();
         let s = serve(&f).await;
         let (c_sock, r_sock, c_tok, r_tok) = (s.sock.clone(), s.relay_sock.clone(), s.console.clone(), s.relay.clone());
@@ -12840,7 +12840,7 @@ mod tests {
         assert!(denied, "denying stays open");
         let cards = listed.as_array().unwrap();
         assert!(cards.iter().all(|c| c["summary"] == crate::private_read::RELAY_PHRASE && c["withheld"] == true), "the relay's card list agrees with its stream: {listed}");
-        assert!(!f.root.join("workspaces/w/team/specs/009-relay.md").exists(), "nothing was written: the relay denied it");
+        assert!(!f.root.join("workspaces/w/local/missions/m1/research/009-relay.json").exists(), "nothing was written: the relay denied it");
         let logged = events_of(&f, "approval.requested");
         assert!(logged[0].payload["summary"].as_str().unwrap().contains("009-relay"), "the log keeps the real card: {}", logged[0].payload);
     }
@@ -14243,7 +14243,7 @@ mod tests {
     #[tokio::test(flavor = "multi_thread")]
     async fn approval_cards_are_answered_over_rpc_with_bound_payloads_and_first_answer_wins() {
         // Also specs/137 AC-20 over the console socket: workspace-bound, action-bound, one answer commits.
-        let f = setup(vec![Step::tool("w1", "write_file", json!({"path": "specs/009-new.md", "content": "# New"})), Step::text("Drafted.")], 5.0, |_| {});
+        let f = setup(vec![Step::tool("w1", "write_file", json!({"path": "missions/m1/research/009-new.json", "content": "# New"})), Step::text("Drafted.")], 5.0, |_| {});
         let s = serve(&f).await;
         let (sock, tok) = (s.sock.clone(), s.console.clone());
         let (wrong, a, b, final_text) = blocking(move || {
@@ -14285,13 +14285,13 @@ mod tests {
         assert_eq!(a.unwrap()["resolution"], "approved");
         assert_eq!(rpc_code(b), Some(code::NOT_FOUND), "the second answer arrives too late");
         assert_eq!(final_text, "Drafted.");
-        assert!(f.root.join("workspaces/w/team/specs/009-new.md").exists());
+        assert!(f.root.join("workspaces/w/local/missions/m1/research/009-new.json").exists());
         assert_eq!(events_of(&f, "approval.resolved").len(), 1);
     }
 
     #[tokio::test(flavor = "multi_thread")]
     async fn cancelling_a_task_waiting_on_an_approval_ends_it_cleanly_and_it_is_never_offered_again() {
-        let f = setup(vec![Step::tool("w1", "write_file", json!({"path": "specs/009-new.md", "content": "# New"})), Step::text("Drafted.")], 5.0, |_| {});
+        let f = setup(vec![Step::tool("w1", "write_file", json!({"path": "missions/m1/research/009-new.json", "content": "# New"})), Step::text("Drafted.")], 5.0, |_| {});
         let s = serve(&f).await;
         let (sock, tok) = (s.sock.clone(), s.console.clone());
         let (cancelled, again, snap) = blocking(move || {
@@ -14327,7 +14327,7 @@ mod tests {
         let resolved = events_of(&f, "approval.resolved");
         assert_eq!((resolved.len(), resolved[0].payload["resolution"].as_str()), (1, Some("expired")));
         assert!(events_of(&f, "task.output").is_empty(), "no reply is produced after a cancel");
-        assert!(!f.root.join("workspaces/w/team/specs/009-new.md").exists(), "the action that was waiting never ran");
+        assert!(!f.root.join("workspaces/w/local/missions/m1/research/009-new.json").exists(), "the action that was waiting never ran");
         let rec = crate::recovery::rebuild_with(&f.m.replay().unwrap(), &|_| None);
         assert!(rec.tasks.values().all(|t| t.completed), "recovery never offers a cancelled task");
     }
@@ -14980,7 +14980,7 @@ mod tests {
 
     #[tokio::test(flavor = "multi_thread")]
     async fn permissions_round_trip_and_the_snapshot_reports_pending_work() {
-        let f = setup(vec![Step::tool("w1", "write_file", json!({"path": "specs/009-new.md", "content": "x"})), Step::text("done")], 5.0, |_| {});
+        let f = setup(vec![Step::tool("w1", "write_file", json!({"path": "missions/m1/research/009-new.json", "content": "x"})), Step::text("done")], 5.0, |_| {});
         let s = serve(&f).await;
         let (sock, tok) = (s.sock.clone(), s.console.clone());
         let snap = blocking(move || {

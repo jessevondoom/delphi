@@ -47,7 +47,7 @@ mod tests {
     }
 
     fn spec_write() -> Vec<Step> {
-        vec![Step::tool("w1", "write_file", json!({"path": "specs/009-hook.md", "content": "# Hook\nbody"})), Step::text("Understood.")]
+        vec![Step::tool("w1", "write_file", json!({"path": "missions/m1/research/009-hook.json", "content": "# Hook\nbody"})), Step::text("Understood.")]
     }
 
     async fn pending_card(f: &Fx) -> Option<crate::approval::Request> {
@@ -66,7 +66,7 @@ mod tests {
         let out = f.engine.run_task(&f.m, "architect", "Draft a spec").await.unwrap();
         assert_eq!(out.status, Status::Done);
         assert!(f.engine.broker.pending().is_empty() && events_of(&f, "approval.requested").is_empty(), "no card: the operator was not even asked");
-        assert!(!f.root.join("workspaces/w/team/specs/009-hook.md").exists());
+        assert!(!f.root.join("workspaces/w/local/missions/m1/research/009-hook.md").exists());
         let told = f.model.requests()[1].body["messages"].to_string();
         assert!(told.contains("blocked by the hook `no-specs`") && told.contains("specs are written by hand here"), "{}", told);
         let ev = events_of(&f, "hook.denied");
@@ -85,7 +85,7 @@ mod tests {
         task.await.unwrap().unwrap();
         let seen: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&log).unwrap()).unwrap();
         assert_eq!((seen["tool"].as_str(), seen["tier"].as_str(), seen["role"].as_str()), (Some("write_file"), Some("amber"), Some("architect")));
-        assert!(seen["summary"].as_str().unwrap().contains("specs/009-hook.md") && seen["payload"]["path"] == "specs/009-hook.md");
+        assert!(seen["summary"].as_str().unwrap().contains("missions/m1/research/009-hook.json") && seen["payload"]["path"] == "missions/m1/research/009-hook.json");
         assert!(events_of(&f, "hook.denied").is_empty());
     }
 

@@ -379,7 +379,7 @@ fn walkdir_files(root: &Path) -> Vec<PathBuf> {
 
 #[test]
 fn a_draft_spec_waits_for_the_operator_and_the_focus_guard_and_binding_hold() {
-    let m = mock(vec![reply_tool("w1", "write_file", json!({"path": "specs/009-e2e.md", "content": "# E2E spec\nbody"})), reply_text("Drafted specs/009-e2e.md.")]);
+    let m = mock(vec![reply_tool("w1", "write_file", json!({"path": "missions/m1/research/009-e2e.json", "content": "# E2E spec\nbody"})), reply_text("Drafted missions/m1/research/009-e2e.json.")]);
     let e = setup(m.port);
     // A card is answered only at a terminal (spec 146 OD-4), so this session runs on a pty, in line mode, with the slash forms.
     let mut s = PtyConsole::start(&e.home, &["chat", "--workspace", "e2e"], 40, 120);
@@ -391,11 +391,11 @@ fn a_draft_spec_waits_for_the_operator_and_the_focus_guard_and_binding_hold() {
 
     s.type_keys("@architect Draft a spec called 009-e2e\r");
     s.wait_for("approval needed [amber]");
-    s.wait_for("write specs/009-e2e.md");
+    s.wait_for("write missions/m1/research/009-e2e.json");
     // Answering at once is ignored by the focus guard; the file does not exist.
     s.type_keys("/y\r");
     s.wait_for("ignored: the card appeared");
-    assert!(!e.ws.join("team/specs/009-e2e.md").exists());
+    assert!(!e.ws.join("local/sessions/m1/research/009-e2e.json").exists());
     std::thread::sleep(Duration::from_millis(400));
     s.type_keys("/d\r");
     s.wait_for("\"preview\"");
@@ -405,8 +405,8 @@ fn a_draft_spec_waits_for_the_operator_and_the_focus_guard_and_binding_hold() {
     s.type_keys("/quit\r");
     let out = String::from_utf8_lossy(&s.bytes.lock().unwrap()).into_owned();
     assert_eq!(s.wait_exit(), 0, "{}", out);
-    let spec = std::fs::read_to_string(e.ws.join("team/specs/009-e2e.md")).unwrap();
-    assert!(spec.contains("author: architect") && spec.contains("source_type: internal_generated") && spec.contains("# E2E spec"), "{}", spec);
+    let spec = std::fs::read_to_string(e.ws.join("local/sessions/m1/research/009-e2e.json")).unwrap();
+    assert!(spec.contains("# E2E spec"), "{}", spec);
     // The model never saw a reason to think it approved itself: the second request carries the tool result.
     assert_eq!(m.seen.lock().unwrap().len(), 2);
     kill_daemon(pid_in(&out));
@@ -1206,7 +1206,7 @@ fn the_left_deck_is_the_knowledge_window_and_a_finished_span_never_shows_in_the_
 /// Spec 146 §2.5: R1 deletes this test with the console it drives. Replaced by: chat_line.rs `spec_146_ac_5_stop_cancels_a_task_waiting_on_a_card_and_nothing_runs` and `spec_146_ac_5_ctrl_c_at_idle_leaves_and_the_daemon_stays`.
 #[test]
 fn the_inline_console_stops_a_task_with_esc_and_asks_before_ctrl_c_throws_anything_away() {
-    let m = mock(vec![reply_tool("w1", "write_file", json!({"path": "specs/009-e2e.md", "content": "# E2E spec"}))]);
+    let m = mock(vec![reply_tool("w1", "write_file", json!({"path": "missions/m1/research/009-e2e.json", "content": "# E2E spec"}))]);
     let e = setup(m.port);
     let mut c = PtyConsole::start(&e.home, &["chat", "--inline", "--workspace", "e2e"], 24, 100);
     c.wait_for("shortcuts: ?");
@@ -1230,7 +1230,7 @@ fn the_inline_console_stops_a_task_with_esc_and_asks_before_ctrl_c_throws_anythi
     c.type_keys("\x1b");
     c.wait_for("stopping");
     c.wait_for("■ stopped");
-    assert!(!e.ws.join("team/specs/009-e2e.md").exists(), "the action that was waiting never ran");
+    assert!(!e.ws.join("local/sessions/m1/research/009-e2e.json").exists(), "the action that was waiting never ran");
     // Idle with text typed: Ctrl+C asks and keeps the text.
     c.type_keys("abc");
     std::thread::sleep(Duration::from_millis(200));
@@ -1271,7 +1271,7 @@ fn the_full_screen_console_asks_before_ctrl_c_throws_a_draft_away() {
 /// Spec 146 §2.5: R1 deletes this test with the console it drives. Replaced by: chat_line.rs `spec_146_ac_5_stop_cancels_a_task_waiting_on_a_card_and_nothing_runs`.
 #[test]
 fn esc_stops_a_task_waiting_on_an_approval_in_the_full_screen_console_and_nothing_runs() {
-    let m = mock(vec![reply_tool("w1", "write_file", json!({"path": "specs/009-e2e.md", "content": "# never written"})), reply_text("Drafted.")]);
+    let m = mock(vec![reply_tool("w1", "write_file", json!({"path": "missions/m1/research/009-e2e.json", "content": "# never written"})), reply_text("Drafted.")]);
     let e = setup(m.port);
     let Some(wrapper) = ui_launcher(e._t.path()) else { return };
     let envs = [("DELPHI_UI", wrapper.to_str().unwrap())];
@@ -1303,7 +1303,7 @@ fn esc_stops_a_task_waiting_on_an_approval_in_the_full_screen_console_and_nothin
     std::thread::sleep(Duration::from_millis(500));
     let screen = c.visible();
     assert!(!screen.contains("esc to stop") && screen.contains("delphi v"), "{}", screen);
-    assert!(!e.ws.join("team/specs/009-e2e.md").exists(), "the action that was waiting never ran");
+    assert!(!e.ws.join("local/sessions/m1/research/009-e2e.json").exists(), "the action that was waiting never ran");
     // The card's own one-time brief (specs/044 §7) is a request too; the queued message is the one that must not have been sent.
     let chat = m.seen.lock().unwrap().iter().filter(|s| !s.body.to_string().contains("You write the brief of one decision")).count();
     assert_eq!(chat, 1, "the queued message was never sent");
@@ -1411,7 +1411,7 @@ fn a_console_of_another_release_hands_over_to_the_inline_console() {
 /// Spec 146 §2.5: R1 deletes this test with the console it drives. Replaced by: chat_line.rs `spec_146_ac_3_a_card_is_answered_inline_bound_to_its_payload` and `spec_146_t1_permissions_and_budget_change_at_a_terminal_and_read_back`; the app: app_socket.rs `spec_138a_ac_3_an_app_answer_is_bound_like_a_console_answer`.
 #[test]
 fn the_decision_inbox_approves_one_card_bound_to_its_payload_and_shift_tab_changes_the_mode() {
-    let m = mock(vec![reply_tool("w1", "write_file", json!({"path": "specs/009-e2e.md", "content": "# E2E spec\nbody"})), reply_text("Drafted specs/009-e2e.md.")]);
+    let m = mock(vec![reply_tool("w1", "write_file", json!({"path": "missions/m1/research/009-e2e.json", "content": "# E2E spec\nbody"})), reply_text("Drafted missions/m1/research/009-e2e.json.")]);
     let e = setup(m.port);
     let Some(launcher) = ui_launcher(e._t.path()) else { return };
     let envs = [("DELPHI_UI", launcher.to_str().unwrap())];
@@ -1443,13 +1443,13 @@ fn the_decision_inbox_approves_one_card_bound_to_its_payload_and_shift_tab_chang
     c.type_keys("\r");
     c.wait_for("NO RECOMMENDATION");
     c.wait_for("Approve once");
-    assert!(!e.ws.join("team/specs/009-e2e.md").exists(), "nothing is written before the answer");
+    assert!(!e.ws.join("local/sessions/m1/research/009-e2e.json").exists(), "nothing is written before the answer");
     std::thread::sleep(Duration::from_millis(400)); // the guard, from when the detail opened
     c.type_keys("1");
     c.wait_for("Nothing needs you");
     c.type_keys("\x1b");
-    c.wait_for("Drafted specs/009-e2e.md.");
-    assert!(std::fs::read_to_string(e.ws.join("team/specs/009-e2e.md")).unwrap().contains("# E2E spec"));
+    c.wait_for("Drafted missions/m1/research/009-e2e.json.");
+    assert!(std::fs::read_to_string(e.ws.join("local/sessions/m1/research/009-e2e.json")).unwrap().contains("# E2E spec"));
     // The reply can appear a frame before the status line settles, so wait for it rather than assert on one snapshot.
     c.wait_for("delphi v");
     assert_eq!(c.ctrl_c_out(), 0);
@@ -1527,7 +1527,7 @@ fn research_panels_search_the_knowledge_base_cite_into_the_prompt_and_pin_to_the
 /// Spec 146 §2.5: R1 deletes this test with the console it drives. Replaced by: chat_line.rs `spec_146_ac_1_chat_writes_lines_only_and_never_moves_the_cursor` and `spec_146_ac_3_a_card_is_answered_inline_bound_to_its_payload`.
 #[test]
 fn a_scripted_session_through_the_full_screen_console_ends_with_the_terminal_given_back() {
-    let m = mock(vec![reply_tool("w1", "write_file", json!({"path": "specs/009-e2e.md", "content": "# never written"})), reply_text("Understood, nothing was written.")]);
+    let m = mock(vec![reply_tool("w1", "write_file", json!({"path": "missions/m1/research/009-e2e.json", "content": "# never written"})), reply_text("Understood, nothing was written.")]);
     let e = setup(m.port);
     let Some(wrapper) = ui_launcher(e._t.path()) else {
         return;
@@ -1566,7 +1566,7 @@ fn a_scripted_session_through_the_full_screen_console_ends_with_the_terminal_giv
         assert!(Instant::now() < settled, "the reply never finished:\n{}", c.everything());
         std::thread::sleep(Duration::from_millis(60));
     }
-    assert!(!e.ws.join("team/specs/009-e2e.md").exists(), "the denied action never ran");
+    assert!(!e.ws.join("local/sessions/m1/research/009-e2e.json").exists(), "the denied action never ran");
 
     // Arrows edit a prompt that has text and move between decks when it is empty; Shift+arrows always move a deck.
     c.type_keys("abc");
@@ -1769,7 +1769,7 @@ fn delphi_run_answers_a_task_with_no_terminal_and_reports_a_summary() {
 
 #[test]
 fn delphi_run_denies_a_card_by_default_and_reports_it_and_a_policy_can_allow_amber() {
-    let write = || reply_tool("w1", "write_file", json!({"path": "specs/009-e2e.md", "content": "# E2E spec\nbody"}));
+    let write = || reply_tool("w1", "write_file", json!({"path": "missions/m1/research/009-e2e.json", "content": "# E2E spec\nbody"}));
     // Run 1: --on-card deny (the default). The model is told no; nothing is written.
     let m = mock(vec![write(), reply_text("I could not write the spec.")]);
     let e = setup(m.port);
@@ -1779,22 +1779,22 @@ fn delphi_run_denies_a_card_by_default_and_reports_it_and_a_policy_can_allow_amb
     let s = summary_of(&out);
     assert_eq!((s["cards"]["total"].as_u64(), s["cards"]["denied"].as_u64()), (Some(1), Some(1)), "{}", s);
     assert_eq!(s["cards"]["list"][0]["tool"], "write_file");
-    assert!(!e.ws.join("team/specs/009-e2e.md").exists(), "a denied card writes nothing");
+    assert!(!e.ws.join("local/sessions/m1/research/009-e2e.json").exists(), "a denied card writes nothing");
 }
 
 #[test]
 fn delphi_run_with_a_policy_allows_exactly_the_amber_tool_it_names() {
-    let write = || reply_tool("w1", "write_file", json!({"path": "specs/009-e2e.md", "content": "# E2E spec\nbody"}));
-    let m = mock(vec![write(), reply_text("Drafted specs/009-e2e.md.")]);
+    let write = || reply_tool("w1", "write_file", json!({"path": "missions/m1/research/009-e2e.json", "content": "# E2E spec\nbody"}));
+    let m = mock(vec![write(), reply_text("Drafted missions/m1/research/009-e2e.json.")]);
     let e = setup(m.port);
     ratify_and_stop(&e);
     let policy = e._t.path().join("policy.toml");
-    std::fs::write(&policy, "[[allow]]\ntool = \"write_file\"\npattern = \"write_file specs/*\"\n").unwrap();
+    std::fs::write(&policy, "[[allow]]\ntool = \"write_file\"\npattern = \"write_file missions/m1/research/*\"\n").unwrap();
     let (code, out, err) = delphi_run(&e, &["@architect Draft a spec called 009-e2e", "--json", "--timeout", "90s", "--on-card", &format!("policy:{}", policy.display())]);
     assert_eq!(code, 0, "stdout:\n{}\nstderr:\n{}", out, err);
     let s = summary_of(&out);
     assert_eq!((s["cards"]["allowed"].as_u64(), s["cards"]["denied"].as_u64()), (Some(1), Some(0)), "{}", s);
-    assert!(e.ws.join("team/specs/009-e2e.md").exists(), "the allowed card ran");
+    assert!(e.ws.join("local/sessions/m1/research/009-e2e.json").exists(), "the allowed card ran");
 }
 
 #[test]
@@ -1957,7 +1957,7 @@ fn a_card_goes_out_by_email_a_forged_reply_is_ignored_and_the_real_one_approves_
     let sent = Arc::new(Mutex::new(Vec::<String>::new()));
     let inbox: Inbox = Arc::new(Mutex::new(Vec::new()));
     let (smtp, imap) = (fake_smtp(sent.clone()), fake_imap(inbox.clone()));
-    let m = mock(vec![reply_tool("w1", "write_file", json!({"path": "specs/009-relay.md", "content": "# Relay\nbody"})), reply_text("Drafted specs/009-relay.md.")]);
+    let m = mock(vec![reply_tool("w1", "write_file", json!({"path": "missions/m1/research/009-relay.json", "content": "# Relay\nbody"})), reply_text("Drafted missions/m1/research/009-relay.json.")]);
     let e = setup(m.port);
     let cfg = std::fs::read_to_string(e.ws.join("config.toml")).unwrap();
     std::fs::write(e.ws.join("config.toml"), format!("{}{}", cfg, relay_block(smtp, imap))).unwrap();
@@ -1986,7 +1986,7 @@ fn a_card_goes_out_by_email_a_forged_reply_is_ignored_and_the_real_one_approves_
         assert!(Instant::now() < deadline, "no card email arrived; relay shows:\n{}", relay.everything());
         std::thread::sleep(Duration::from_millis(100));
     };
-    assert!(card_mail.contains("To: me@example.com") && card_mail.contains("write specs/009-relay.md") && card_mail.contains("Auto-Submitted: auto-generated"), "{}", card_mail);
+    assert!(card_mail.contains("To: me@example.com") && card_mail.contains("write missions/m1/research/009-relay.json") && card_mail.contains("Auto-Submitted: auto-generated"), "{}", card_mail);
     assert!(!card_mail.contains("# Relay"), "the file's content stays home by default");
     let token = card_mail.split("APPROVE ").nth(1).unwrap().chars().take(32).collect::<String>();
     assert_eq!(token.len(), 32);
@@ -2002,7 +2002,7 @@ fn a_card_goes_out_by_email_a_forged_reply_is_ignored_and_the_real_one_approves_
     let s = summary_of(&stdout);
     assert_eq!((s["cards"]["allowed"].as_u64(), s["cards"]["left"].as_u64()), (Some(1), Some(0)), "{}", s);
     assert!(s["cards"]["list"][0]["reason"].as_str().unwrap().contains("relay:email:me@example.com"), "the log names the channel and sender: {}", s);
-    assert!(e.ws.join("team/specs/009-relay.md").exists(), "the emailed approval ran the write");
+    assert!(e.ws.join("local/sessions/m1/research/009-relay.json").exists(), "the emailed approval ran the write");
 
     // The forgery was ignored (the operator was told once that a message claiming to be them failed authentication),
     // and the real reply used the code; both were marked read. Had the forgery been accepted, the real reply would

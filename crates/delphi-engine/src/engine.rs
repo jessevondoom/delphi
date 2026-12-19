@@ -5628,7 +5628,7 @@ mod tests {
     // The operator's request: the running agent and its model, from the events the daemon really writes.
     #[tokio::test]
     async fn the_observer_shows_a_running_agent_and_its_model_from_the_real_event_stream() {
-        let f = setup(vec![Step::tool("w1", "write_file", json!({"path": "specs/009-new.md", "content": "# New"})), Step::text("Drafted.")], 5.0, |_| {});
+        let f = setup(vec![Step::tool("w1", "write_file", json!({"path": "missions/m1/research/009-new.json", "content": "# New"})), Step::text("Drafted.")], 5.0, |_| {});
         let fold = |f: &Fx| {
             let mut st = crate::observe::ObserverState::new(&f.engine.settings.enabled_agents);
             for e in f.m.replay().unwrap().into_iter().filter(|e| crate::observe::KINDS.contains(&e.kind.as_str())) {
@@ -5784,17 +5784,17 @@ mod tests {
 
     #[tokio::test]
     async fn writing_a_draft_spec_asks_the_operator_and_an_approved_write_lands_with_a_provenance_header() {
-        let f = setup(vec![Step::tool("w1", "write_file", json!({"path": "specs/009-new.md", "content": "# New spec\nbody"})), Step::text("Drafted.")], 5.0, |_| {});
+        let f = setup(vec![Step::tool("w1", "write_file", json!({"path": "missions/m1/research/009-new.json", "content": "# New spec\nbody"})), Step::text("Drafted.")], 5.0, |_| {});
         let task = { let e = f.engine.clone(); let m = f.m.clone(); tokio::spawn(async move { e.run_task(&m, "architect", "Draft a spec").await }) };
         let card = wait_for_card(&f).await;
-        assert_eq!((card.tier, card.tool.as_str(), card.pattern.as_str()), (ApprovalTier::Amber, "write_file", "write_file specs/*"));
-        assert!(!f.root.join("workspaces/w/team/specs/009-new.md").exists(), "nothing is written before the answer");
+        assert_eq!((card.tier, card.tool.as_str(), card.pattern.as_str()), (ApprovalTier::Amber, "write_file", "write_file missions/m1/research/*"));
+        assert!(!f.root.join("workspaces/w/local/missions/m1/research/009-new.json").exists(), "nothing is written before the answer");
         f.engine.broker.resolve(&card.approval_id, &card.payload_blake3, Answer::Allow, "console-1").unwrap();
         let out = task.await.unwrap().unwrap();
         assert_eq!(out.status, Status::Done);
         let results: Vec<String> = events_of(&f, "tool.result").iter().map(|e| e.payload["content"].to_string()).collect();
-        let written = fs::read_to_string(f.root.join("workspaces/w/team/specs/009-new.md")).unwrap_or_else(|e| panic!("{} / tool results: {:?}", e, results));
-        assert!(written.contains("author: architect") && written.contains("source_type: internal_generated") && written.contains("status: draft") && written.contains("# New spec"), "{}", written);
+        let written = fs::read_to_string(f.root.join("workspaces/w/local/missions/m1/research/009-new.json")).unwrap_or_else(|e| panic!("{} / tool results: {:?}", e, results));
+        assert!(written.contains("# New spec"), "{}", written); // the draft header is `propose_spec`'s now, not this tool's
         let k = kinds(&f);
         assert!(k.contains(&"approval.requested".to_string()) && k.contains(&"approval.resolved".to_string()) && k.contains(&"provenance.stamp".to_string()));
         assert_eq!(events_of(&f, "approval.resolved")[0].payload["resolution"], "approved");
@@ -5802,19 +5802,19 @@ mod tests {
 
     #[tokio::test]
     async fn a_denied_or_timed_out_write_never_happens_and_the_model_is_told_not_to_retry() {
-        let f = setup(vec![Step::tool("w1", "write_file", json!({"path": "specs/009-new.md", "content": "x"})), Step::text("Understood.")], 5.0, |_| {});
+        let f = setup(vec![Step::tool("w1", "write_file", json!({"path": "missions/m1/research/009-new.json", "content": "x"})), Step::text("Understood.")], 5.0, |_| {});
         let task = { let e = f.engine.clone(); let m = f.m.clone(); tokio::spawn(async move { e.run_task(&m, "architect", "Draft a spec").await }) };
         let card = wait_for_card(&f).await;
         f.engine.broker.resolve(&card.approval_id, &card.payload_blake3, Answer::Deny { reason: "not now".into() }, "console-1").unwrap();
         assert_eq!(task.await.unwrap().unwrap().status, Status::Done);
-        assert!(!f.root.join("workspaces/w/team/specs/009-new.md").exists());
+        assert!(!f.root.join("workspaces/w/local/missions/m1/research/009-new.json").exists());
         let second = f.model.requests()[1].body["messages"].to_string();
         assert!(second.contains("The operator denied this action: not now") && second.contains("is_error"), "{}", second);
 
-        let g = setup(vec![Step::tool("w1", "write_file", json!({"path": "specs/009-new.md", "content": "x"})), Step::text("Understood.")], 5.0, |s| s.approval_timeout = Duration::from_millis(60));
+        let g = setup(vec![Step::tool("w1", "write_file", json!({"path": "missions/m1/research/009-new.json", "content": "x"})), Step::text("Understood.")], 5.0, |s| s.approval_timeout = Duration::from_millis(60));
         let out = g.engine.run_task(&g.m, "architect", "Draft a spec").await.unwrap();
         assert_eq!(out.status, Status::Done);
-        assert!(!g.root.join("workspaces/w/team/specs/009-new.md").exists(), "no console attached: the timeout denied it");
+        assert!(!g.root.join("workspaces/w/local/missions/m1/research/009-new.json").exists(), "no console attached: the timeout denied it");
         assert!(g.model.requests()[1].body["messages"].to_string().contains("timed out"));
         assert_eq!(events_of(&g, "approval.resolved")[0].payload["resolution"], "timed_out");
     }
@@ -5826,7 +5826,7 @@ mod tests {
 
     #[tokio::test]
     async fn away_mode_re_raises_a_timed_out_card_under_a_new_id_and_the_old_id_stays_dead() {
-        let f = setup(vec![Step::tool("w1", "write_file", json!({"path": "specs/009-park.md", "content": "# Parked\nbody"})), Step::text("Drafted.")], 5.0, |s| {
+        let f = setup(vec![Step::tool("w1", "write_file", json!({"path": "missions/m1/research/009-park.json", "content": "# Parked\nbody"})), Step::text("Drafted.")], 5.0, |s| {
             s.approval_timeout = Duration::from_millis(120);
             s.approval_park_max = Duration::from_secs(30);
         });
@@ -5839,11 +5839,11 @@ mod tests {
         // A late answer to the dead card is refused, whoever sends it and whatever it says.
         let late = f.engine.broker.resolve(&first.approval_id, &first.payload_blake3, Answer::Allow, "relay-email");
         assert!(matches!(late, Err(crate::approval::ResolveError::Gone { resolution: Some(Resolution::TimedOut), .. })), "{:?}", late);
-        assert!(!f.root.join("workspaces/w/team/specs/009-park.md").exists(), "nothing ran while parked");
+        assert!(!f.root.join("workspaces/w/local/missions/m1/research/009-park.json").exists(), "nothing ran while parked");
         // Only the fresh card can approve it.
         f.engine.broker.resolve(&second.approval_id, &second.payload_blake3, Answer::Allow, "relay-email").unwrap();
         assert_eq!(task.await.unwrap().unwrap().status, Status::Done);
-        assert!(f.root.join("workspaces/w/team/specs/009-park.md").exists());
+        assert!(f.root.join("workspaces/w/local/missions/m1/research/009-park.json").exists());
         let req = events_of(&f, "approval.requested");
         assert!(req.len() >= 2 && req.last().unwrap().payload["reraised_from"].is_string(), "the re-raise says what it replaces");
         assert!(!events_of(&f, "approval.parked").is_empty());
@@ -5852,7 +5852,7 @@ mod tests {
 
     #[tokio::test]
     async fn away_mode_still_denies_once_the_park_window_is_used_up() {
-        let f = setup(vec![Step::tool("w1", "write_file", json!({"path": "specs/009-park.md", "content": "x"})), Step::text("Understood.")], 5.0, |s| {
+        let f = setup(vec![Step::tool("w1", "write_file", json!({"path": "missions/m1/research/009-park.json", "content": "x"})), Step::text("Understood.")], 5.0, |s| {
             // A card is re-raised only while `parked + timeout <= park_max`. The margin (350 ms before the first
             // re-raise) must outlast a loaded CI runner's timer jitter; at 60 ms / 200 ms it was 80 ms and the test
             // saw a single ask on Ubuntu. Nominally the cards are asked at 0, 100, ... 700 ms, so 8 is the cap; timer
@@ -5862,7 +5862,7 @@ mod tests {
         });
         let out = f.engine.run_task(&f.m, "architect", "Draft a spec").await.unwrap();
         assert_eq!(out.status, Status::Done);
-        assert!(!f.root.join("workspaces/w/team/specs/009-park.md").exists());
+        assert!(!f.root.join("workspaces/w/local/missions/m1/research/009-park.json").exists());
         let asked = events_of(&f, "approval.requested").len();
         assert!((2..=8).contains(&asked), "re-raised a few times and then stopped: {}", asked);
         assert!(f.model.requests()[1].body["messages"].to_string().contains("timed out"), "the model is finally told it was denied");
@@ -5871,7 +5871,7 @@ mod tests {
 
     #[tokio::test]
     async fn without_a_park_window_a_timeout_ends_the_wait_as_before() {
-        let f = setup(vec![Step::tool("w1", "write_file", json!({"path": "specs/009-park.md", "content": "x"})), Step::text("Understood.")], 5.0, |s| s.approval_timeout = Duration::from_millis(60));
+        let f = setup(vec![Step::tool("w1", "write_file", json!({"path": "missions/m1/research/009-park.json", "content": "x"})), Step::text("Understood.")], 5.0, |s| s.approval_timeout = Duration::from_millis(60));
         f.engine.run_task(&f.m, "architect", "Draft a spec").await.unwrap();
         assert_eq!(events_of(&f, "approval.requested").len(), 1);
         assert!(events_of(&f, "approval.parked").is_empty());
@@ -5880,7 +5880,7 @@ mod tests {
     #[tokio::test]
     async fn allow_similar_covers_the_next_write_in_the_same_task_only() {
         let f = setup(
-            vec![Step::tool("w1", "write_file", json!({"path": "specs/009-a.md", "content": "a"})), Step::tool("w2", "write_file", json!({"path": "specs/009-b.md", "content": "b"})), Step::text("Both drafted.")],
+            vec![Step::tool("w1", "write_file", json!({"path": "missions/m1/research/009-a.json", "content": "a"})), Step::tool("w2", "write_file", json!({"path": "missions/m1/research/009-b.json", "content": "b"})), Step::text("Both drafted.")],
             5.0,
             |_| {},
         );
@@ -5889,7 +5889,7 @@ mod tests {
         f.engine.broker.resolve(&card.approval_id, &card.payload_blake3, Answer::AllowSimilar, "console-1").unwrap();
         assert_eq!(task.await.unwrap().unwrap().status, Status::Done);
         assert_eq!(events_of(&f, "approval.requested").len(), 1, "the second write didn't ask");
-        assert!(f.root.join("workspaces/w/team/specs/009-a.md").exists() && f.root.join("workspaces/w/team/specs/009-b.md").exists());
+        assert!(f.root.join("workspaces/w/local/missions/m1/research/009-a.json").exists() && f.root.join("workspaces/w/local/missions/m1/research/009-b.json").exists());
         assert!(f.engine.broker.allow_similar().is_empty(), "the grant ended with the task");
         let _ = Mode::Default;
     }
@@ -6825,7 +6825,7 @@ mod tests {
     #[tokio::test]
     async fn bundle_cited_is_written_when_a_bundle_file_was_read_and_a_card_is_then_approved() {
         use crate::bundle_load::tests::add_bundle;
-        let f = setup(vec![Step::tool("r1", "read_file", json!({"path": "@bundle/acme/plat/knowledge/a.md"})), Step::tool("w1", "write_file", json!({"path": "specs/009-new.md", "content": "# New spec\nbody"})), Step::text("Drafted.")], 5.0, |_| {});
+        let f = setup(vec![Step::tool("r1", "read_file", json!({"path": "@bundle/acme/plat/knowledge/a.md"})), Step::tool("w1", "write_file", json!({"path": "missions/m1/research/009-new.json", "content": "# New spec\nbody"})), Step::text("Drafted.")], 5.0, |_| {});
         add_bundle(&f.engine.ws, "acme", "plat", 10, "2026-10-01", &[("knowledge/a.md", "---\nid: a\n---\n# A\n\nThe quokka procedure.\n")]);
         let task = { let e = f.engine.clone(); let m = f.m.clone(); tokio::spawn(async move { e.run_task(&m, "architect", "Draft a spec").await }) };
         let card = wait_for_card(&f).await;
@@ -6837,7 +6837,7 @@ mod tests {
         assert_eq!((cited[0].payload["org"].as_str(), cited[0].payload["name"].as_str(), cited[0].payload["accepted_by"].as_str()), (Some("acme"), Some("plat"), Some("approval")));
         assert_eq!(cited[0].payload["files"], json!(["knowledge/a.md"]));
         assert!(!cited[0].payload.to_string().contains("quokka"), "names, never text");
-        let g = setup(vec![Step::tool("w1", "write_file", json!({"path": "specs/009-new.md", "content": "# New spec\nbody"})), Step::text("Drafted.")], 5.0, |_| {});
+        let g = setup(vec![Step::tool("w1", "write_file", json!({"path": "missions/m1/research/009-new.json", "content": "# New spec\nbody"})), Step::text("Drafted.")], 5.0, |_| {});
         let task = { let e = g.engine.clone(); let m = g.m.clone(); tokio::spawn(async move { e.run_task(&m, "architect", "Draft a spec").await }) };
         let card = wait_for_card(&g).await;
         g.engine.broker.resolve(&card.approval_id, &card.payload_blake3, Answer::Allow, "console-1").unwrap();
@@ -7067,7 +7067,7 @@ mod tests {
     // Multi-threaded: after the simulated death a detached commit may still be finishing, and `restart` blocks this thread.
     #[tokio::test(flavor = "multi_thread")]
     async fn an_unanswered_approval_dies_with_the_daemon_and_the_action_is_asked_about_again() {
-        let f = setup(vec![Step::tool("w1", "write_file", json!({"path": "specs/009-new.md", "content": "# New"}))], 5.0, |_| {});
+        let f = setup(vec![Step::tool("w1", "write_file", json!({"path": "missions/m1/research/009-new.json", "content": "# New"}))], 5.0, |_| {});
         let task = { let e = f.engine.clone(); let m = f.m.clone(); tokio::spawn(async move { e.run_task(&m, "architect", "Draft a spec").await }) };
         let card = wait_for_card(&f).await;
         kill(task).await;
@@ -7078,16 +7078,16 @@ mod tests {
         let expired = events_of(&f2, "approval.resolved");
         assert_eq!((expired[0].payload["resolution"].as_str(), expired[0].payload["by"].as_str()), (Some("expired"), Some("recovery")));
         assert!(plan.items[0].action.contains("finishes 1 tool call"), "{}", plan.items[0].action);
-        assert!(!f2.root.join("workspaces/w/team/specs/009-new.md").exists(), "nothing was granted, so nothing was written");
+        assert!(!f2.root.join("workspaces/w/local/missions/m1/research/009-new.json").exists(), "nothing was granted, so nothing was written");
 
         let task = { let e = f2.engine.clone(); let m = f2.m.clone(); let rec = plan.rec.clone(); tokio::spawn(async move { e.resume_task(&m, &rec, "t_0001").await }) };
         let again = wait_for_card(&f2).await;
         assert_ne!(again.approval_id, card.approval_id, "a new card, not the dead one");
-        assert!(!f2.root.join("workspaces/w/team/specs/009-new.md").exists(), "still not written before an answer");
+        assert!(!f2.root.join("workspaces/w/local/missions/m1/research/009-new.json").exists(), "still not written before an answer");
         f2.engine.broker.resolve(&again.approval_id, &again.payload_blake3, Answer::Allow, "console-1").unwrap();
         let out = task.await.unwrap().unwrap();
         assert_eq!(out.status, Status::Done);
-        assert!(f2.root.join("workspaces/w/team/specs/009-new.md").exists());
+        assert!(f2.root.join("workspaces/w/local/missions/m1/research/009-new.json").exists());
         // The read-only ledger of what happened: requested, expired, requested, approved.
         let kinds: Vec<String> = f2.m.replay().unwrap().iter().filter(|e| e.kind.starts_with("approval.")).map(|e| format!("{}:{}", e.kind, e.payload["resolution"].as_str().unwrap_or(""))).collect();
         assert_eq!(kinds, vec!["approval.requested:", "approval.resolved:expired", "approval.requested:", "approval.resolved:approved"]);
@@ -7114,7 +7114,7 @@ mod tests {
 
     #[tokio::test]
     async fn status_md_follows_the_mission_through_a_crash_and_its_recovery() {
-        let f = setup(vec![Step::tool("w1", "write_file", json!({"path": "specs/009-new.md", "content": "# New"}))], 5.0, |_| {});
+        let f = setup(vec![Step::tool("w1", "write_file", json!({"path": "missions/m1/research/009-new.json", "content": "# New"}))], 5.0, |_| {});
         let task = { let e = f.engine.clone(); let m = f.m.clone(); tokio::spawn(async move { e.run_task(&m, "architect", "Draft a spec for retries").await }) };
         let card = wait_for_card(&f).await;
         let path = f.root.join("workspaces/w/local/missions/m1/status.md");
@@ -7230,7 +7230,7 @@ mod tests {
 
     #[tokio::test]
     async fn old_large_arguments_are_trimmed_and_recoverable() {
-        let steps: Vec<Step> = (0..6).map(|i| Step::tool(&format!("w{}", i), "write_file", json!({"path": format!("specs/009-{}.md", i), "content": format!("{} {}", i, "body ".repeat(600))}))).chain(std::iter::once(Step::text("done"))).collect();
+        let steps: Vec<Step> = (0..6).map(|i| Step::tool(&format!("w{}", i), "write_file", json!({"path": format!("missions/m1/research/009-{}.json", i), "content": format!("{} {}", i, "body ".repeat(600))}))).chain(std::iter::once(Step::text("done"))).collect();
         let f = setup(steps, 5.0, |s| {
             s.loop_cfg.trim_arguments_kb = 1;
             s.loop_cfg.keep_recent_turns = 2;
@@ -7757,7 +7757,7 @@ mod tests {
             vec![
                 Step::tool("r1", "read_file", json!({"path": "@project/app/vendor/x.js"})),
                 Step::tool("d1", "dispatch_agent", json!({"role": "architect", "objective": "Write the plan"})),
-                Step::tool("w1", "write_file", json!({"path": "missions/m1/specs/plan.md", "content": "# Plan\n"})),
+                Step::tool("w1", "write_file", json!({"path": "missions/m1/research/plan.md", "content": "# Plan\n"})),
                 Step::text("child done"),
                 Step::text("parent done"),
             ],
@@ -7769,13 +7769,13 @@ mod tests {
         assert!(events_of(&f, "approval.requested").is_empty(), "no card: not the dispatch, not the Markdown write");
         let child = events_of(&f, "dag.node.added").into_iter().find(|e| e.payload["role"] == "architect").unwrap();
         assert_eq!(child.payload["ceiling"], "L0", "the child starts at the parent's taint");
-        let stamp = events_of(&f, "provenance.stamp").into_iter().find(|e| e.payload["path"] == "missions/m1/specs/plan.md").expect("written");
+        let stamp = events_of(&f, "provenance.stamp").into_iter().find(|e| e.payload["path"] == "missions/m1/research/plan.md").expect("written");
         assert_eq!(stamp.payload["tier"], "L0");
         let n = notices(&f);
         assert_eq!(n.len(), 1, "{n:?}");
         assert_eq!(n[0].span_id.as_deref(), child.payload["node_id"].as_str());
-        assert_eq!(n[0].payload["text"], "wrote after untrusted text: missions/m1/specs/plan.md (taint L0, from @project/app/vendor/x.js)");
-        assert!(f.root.join("workspaces/w/local/missions/m1/specs/plan.md").exists());
+        assert_eq!(n[0].payload["text"], "wrote after untrusted text: missions/m1/research/plan.md (taint L0, from @project/app/vendor/x.js)");
+        assert!(f.root.join("workspaces/w/local/missions/m1/research/plan.md").exists());
     }
 
     /// Pinned to the old table (`TaintTable::Ratified`), which this test exists to keep, through the engine: the same dispatch is the
@@ -7799,7 +7799,7 @@ mod tests {
         f.engine.broker.resolve(&card.approval_id, &card.payload_blake3, Answer::Deny { reason: "no".into() }, "console-1").unwrap();
         assert_eq!(task.await.unwrap().unwrap().status, Status::Done);
         let last = f.model.requests().last().unwrap().body["messages"].to_string();
-        assert!(last.contains("provenance gate"), "the write is refused: {last}");
+        assert!(last.contains("propose_spec"), "the write is refused as governed, whatever the taint: {last}");
         assert!(notices(&f).is_empty() && !f.root.join("workspaces/w/local/missions/m1/specs/plan.md").exists());
     }
 
@@ -7837,13 +7837,13 @@ mod tests {
         let model = f.model.clone();
         wait_until("the second call to be in flight", || model.requests().len() == 2).await;
         kill(task).await;
-        let f2 = f.restart(vec![Step::tool("w1", "write_file", json!({"path": "missions/m1/specs/after.md", "content": "# After\n"})), Step::text("done")]);
+        let f2 = f.restart(vec![Step::tool("w1", "write_file", json!({"path": "missions/m1/research/after.md", "content": "# After\n"})), Step::text("done")]);
         assert_eq!(f2.engine.settings.taint_table, delphi_core::provenance::TaintTable::WhatLeaves, "the test's switch survives the restart");
         let plan = f2.engine.recover_mission(&f2.m).await.unwrap().expect("there is work to recover");
         assert!(plan.items[0].action.contains("retries its interrupted turn"), "{}", plan.items[0].action);
         let out = f2.engine.resume_task(&f2.m, &plan.rec, "t_0001").await.unwrap();
         assert_eq!(out.status, Status::Done, "{}", out.text);
-        let stamp = events_of(&f2, "provenance.stamp").into_iter().find(|e| e.payload["path"] == "missions/m1/specs/after.md").expect("written");
+        let stamp = events_of(&f2, "provenance.stamp").into_iter().find(|e| e.payload["path"] == "missions/m1/research/after.md").expect("written");
         assert_eq!(stamp.payload["tier"], "L0", "the resumed span is still at L0");
         assert_eq!(notices(&f2).len(), 1);
     }
@@ -7946,9 +7946,9 @@ mod tests {
             let f = builder_145(
                 vec![
                     Step::tool("r1", "read_file", json!({"path": "@project/app/vendor/x.js"})),
-                    Step::tool("w1", "write_file", json!({"path": "missions/m1/specs/plan.md", "content": "# Plan\nRun the command.\n"})),
+                    Step::tool("w1", "write_file", json!({"path": "missions/m1/research/plan.md", "content": "# Plan\nRun the command.\n"})),
                     Step::text("planned"),
-                    Step::tool("r2", "read_file", json!({"path": "missions/m1/specs/plan.md"})),
+                    Step::tool("r2", "read_file", json!({"path": "missions/m1/research/plan.md"})),
                     Step::tool("c1", "run_command", json!({"argv": argv})),
                     Step::text("built"),
                 ],
@@ -7959,7 +7959,7 @@ mod tests {
             }
             allow_every_card(&f);
             f.engine.run_task(&f.m, "architect", "Plan from the vendored file").await.unwrap();
-            assert_eq!(events_of(&f, "provenance.stamp").into_iter().find(|e| e.payload["path"] == "missions/m1/specs/plan.md").unwrap().payload["tier"], "L0");
+            assert_eq!(events_of(&f, "provenance.stamp").into_iter().find(|e| e.payload["path"] == "missions/m1/research/plan.md").unwrap().payload["tier"], "L0");
             assert_eq!(f.engine.run_task(&f.m, "builder", BUILD_PROMPT).await.unwrap().status, Status::Done);
             let builder = span_of(&f, "builder", 0);
             assert_eq!(events_of(&f, "dag.node.added").into_iter().find(|e| e.payload["role"] == "builder").unwrap().payload["ceiling"], "L5", "the builder starts clean");

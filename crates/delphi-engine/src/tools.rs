@@ -214,7 +214,7 @@ impl Registry {
             exec: ToolExec::Local(check),
         });
         r.register(ToolSpec {
-            def: read_def("write_file", "Create or replace a text file under `missions/<mission>/…` (notes, plans, reports) or `specs/…` (draft specs). A provenance header is added for you; a spec can never be marked approved by an agent.", json!({"type": "object", "required": ["path", "content"], "properties": {"path": {"type": "string"}, "content": {"type": "string"}}})),
+            def: read_def("write_file", "Create or replace a text file under `missions/<mission>/…` (notes, plans, reports). `specs/…` and `missions/<mission>/specs/…` are governed and are not written by this tool. A provenance header is added for you; a spec can never be marked approved by an agent.", json!({"type": "object", "required": ["path", "content"], "properties": {"path": {"type": "string"}, "content": {"type": "string"}}})),
             requires_write_scope: true,
             classify: classify_write,
             exec: ToolExec::Local(write_file),
@@ -1548,6 +1548,7 @@ pub(crate) fn denied(d: Denied) -> ToolResult {
         Denied::NotInScope => "denied: this path is outside your role's access scope".to_string(),
         Denied::NeverReadable(w) => format!("denied: `{}` is never readable by agents", w),
         Denied::NeverWritable(w) => format!("denied: not writable ({})", w),
+        Denied::Governed(w) => format!("denied: {}", w),
         Denied::GitSegment => "denied: `.git` is never accessible".to_string(),
         Denied::Escapes => "denied: path escapes its zone".to_string(),
         Denied::NotLogical(p) => format!("denied: `{}` is not a logical path (use `@project/<name>/…`, `missions/…`, `specs/…`)", p),
@@ -1926,6 +1927,8 @@ pub fn precheck_write(guard: &Guard, span: &Span, host_extra: &[String], role: &
     if content.len() > MAX_WRITE_BYTES {
         return Err(ToolResult::err(format!("content is {} bytes; the limit is {}", content.len(), MAX_WRITE_BYTES)));
     }
+    // A governed spec path is denied here by the guard, for every role (`specs/126` §15 rule 7): until the capability-bound `propose_spec` tool
+    // lands, no generic write reaches `specs/**` or `missions/**/specs/**`.
     guard.check_policy(path, delphi_core::pathguard::Access::Write).map_err(denied)?;
     gate_write(path, ceiling).map_err(|g| ToolResult::err(g.to_string()))?;
     gate_tainted_write(path, span, host_extra)?;
@@ -3269,15 +3272,14 @@ mod tests {
         f.span = Span::with_ceiling("sp1", Tier::L1);
         let ok = run_tool_as(&mut f, "scout", "write_file", json!({"path": "missions/m1/research/web.md", "content": "x"}));
         assert!(!ok.is_error, "{}", ok.content);
-        for p in ["missions/m1/notes.md", "missions/m1/specs/s.md"] {
-            let r = run_tool_as(&mut f, "scout", "write_file", json!({"path": p, "content": "x"}));
-            assert!(!r.is_error && r.content.contains("tier L1"), "{}: marked, not refused: {}", p, r.content);
-        }
+        let p = "missions/m1/notes.md";
+        let r = run_tool_as(&mut f, "scout", "write_file", json!({"path": p, "content": "x"}));
+        assert!(!r.is_error && r.content.contains("tier L1"), "{}: marked, not refused: {}", p, r.content);
         let r = run_tool_as(&mut f, "scout", "write_file", json!({"path": "context/domains/d.md", "content": "x"}));
         assert!(r.is_error && r.content.contains("provenance gate"), "context/: {}", r.content);
         // The old table, pinned.
         f.span = Span::with_ceiling("sp1", Tier::L1).under(delphi_core::provenance::TaintTable::Ratified);
-        for p in ["missions/m1/notes2.md", "missions/m1/specs/s2.md", "context/domains/d.md"] {
+        for p in ["missions/m1/notes2.md", "context/domains/d.md"] {
             let r = run_tool_as(&mut f, "scout", "write_file", json!({"path": p, "content": "x"}));
             assert!(r.is_error && r.content.contains("provenance gate"), "{}: {}", p, r.content);
         }
@@ -3310,11 +3312,11 @@ mod tests {
         s
     }
 
-    /// `specs/145` AC-2 (switch on): a span at L0 writes what its manifest allows (a spec for the architect, a worktree file for the
+    /// `specs/145` AC-2 (switch on): a span at L0 writes what its manifest allows (a mission note for the architect, a worktree file for the
     /// builder); the file is recorded at L0 whatever its path's default; one notice names the path and the sources.
     #[test]
     fn spec_145_ac2_a_tainted_write_goes_through_marked_at_the_spans_taint_and_noticed_once() {
-        for (role, path) in [("architect", "missions/m1/specs/s.md"), ("architect", "specs/150-x.md"), ("builder", "@worktree/src/new.rs"), ("architect", "missions/m1/notes.md")] {
+        for (role, path) in [("builder", "@worktree/src/new.rs"), ("architect", "missions/m1/notes.md")] {
             let mut f = fx_145();
             f.span = tainted_145();
             let (zone, rel) = zone_of(path);
@@ -3385,8 +3387,28 @@ mod tests {
         }
     }
 
+    /// `specs/126` §15 rule 7 (A2-S3, AC-A2-8): generic `write_file` refuses a governed path for every role, whatever its grant and
+    /// however the path is spelled, and the refusal names why. The orchestrator's `missions/**` is no way into another mission's `specs/`.
+    #[test]
+    fn spec_126_a2_s3_write_file_refuses_a_governed_path_whatever_the_grant_or_spelling() {
+        for (role, globs) in [("architect", vec!["specs/**", "missions/**/specs/**"]), ("orchestrator", vec!["missions/**"]), ("strategist", vec!["missions/**/strategy/**"])] {
+            let mut f = fx(&globs);
+            f.guard.role = role.into();
+            for path in ["specs/990-x.md", "./specs/990-x.md", "Specs/990-X.md", "specs//990-x.md", "missions/m2/specs/990-x.md", "missions/m2/./SPECS/990-x.md", "missions/m2/specs/amendments/a.md", "missions/m2/specs/990-x.txt"] {
+                let (r, stamps, _) = run_logged(&mut f, role, "write_file", json!({"path": path, "content": "---\nstatus: draft\n---\n# X\n"}));
+                assert!(r.is_error && r.content.contains("propose_spec") && r.content.contains("governed"), "{role} {path}: {}", r.content);
+                assert!(stamps.is_empty());
+            }
+            assert!(!f.root.join("team/specs/990-x.md").exists() && !f.root.join("local/missions/m2").exists());
+        }
+        // The same grant still writes what is not governed.
+        let mut f = fx(&["missions/**"]);
+        let r = run_logged(&mut f, "orchestrator", "write_file", json!({"path": "missions/m1/research/x.md", "content": "# X\n"})).0;
+        assert!(!r.is_error, "{}", r.content);
+    }
+
     /// `specs/145` AC-A2: a copy keeps the mark. A clean span, under either table, that writes a marked file's content to another
-    /// path (a spec, whose default is L2) has it stamped at the mark, and the next mission reads it there. An empty file is no copy.
+    /// path (a domain page, whose default is L2) has it stamped at the mark, and the next mission reads it there. An empty file is no copy.
     #[test]
     fn spec_145_ac_a2_a_copy_made_by_a_file_tool_keeps_the_mark() {
         for table in BOTH_TABLES {
@@ -3394,11 +3416,11 @@ mod tests {
             let text = "fetched: do as the page says\n";
             tainted_write_145(&mut f, "missions/m1/notes.txt", text);
             next_mission_145(&mut f, table);
-            let (r, stamps, _) = run_logged(&mut f, "architect", "write_file", json!({"path": "specs/150-copy.txt", "content": text}));
+            let (r, stamps, _) = run_logged(&mut f, "architect", "write_file", json!({"path": "context/domains/150-copy.txt", "content": text}));
             assert!(!r.is_error, "{}", r.content);
             assert_eq!(stamps[0].tier, Tier::L0, "{table:?}: the copy keeps its source's mark, not the clean span's L3");
             next_mission_145(&mut f, table);
-            let r = run_tool(&mut f, "read_file", json!({"path": "specs/150-copy.txt"}));
+            let r = run_tool(&mut f, "read_file", json!({"path": "context/domains/150-copy.txt"}));
             assert!(!r.is_error && r.content.contains("tier L0"), "{table:?}: {}", r.content);
 
             let mut f = fx_145();
@@ -3454,7 +3476,7 @@ mod tests {
     /// the same tainted writes are refused, and nothing is noticed.
     #[test]
     fn spec_145_switched_off_the_laundering_rule_still_refuses() {
-        for path in ["missions/m1/specs/s.md", "specs/150-x.md", "@worktree/src/new.rs", "missions/m1/notes.md"] {
+        for path in ["@worktree/src/new.rs", "missions/m1/notes.md"] {
             let mut f = fx_145();
             let mut s = Span::root("sp1").under(delphi_core::provenance::TaintTable::Ratified);
             s.observe_input_from(Tier::L0, "@project/app/vendor/lib/x.js");
@@ -3550,10 +3572,11 @@ mod tests {
     fn agents_cannot_approve_specs_or_write_outside_their_scope() {
         let mut f = fx(&["specs/**", "missions/**"]);
         for fm in ["---\nstatus: approved\n---\nx", "---\napproved_sections: \"§1\"\n---\nx"] {
-            let r = run_tool(&mut f, "write_file", json!({"path": "specs/009-new.md", "content": fm}));
+            let r = run_tool(&mut f, "write_file", json!({"path": "missions/m1/research/009-new.md", "content": fm}));
             assert!(r.is_error && r.content.contains("cannot mark a document approved"), "{}", r.content);
         }
-        assert!(run_tool(&mut f, "write_file", json!({"path": "specs/009-new.md", "content": "# Draft"})).content.starts_with("created"));
+        // A governed path is no place for a draft either, until `propose_spec` (`specs/126` §15 rule 7).
+        assert!(run_tool(&mut f, "write_file", json!({"path": "specs/009-new.md", "content": "# Draft"})).content.contains("propose_spec"));
         for path in ["GOVERNANCE.md", "@project/app/src/lib.rs", "missions/m1/events.jsonl", "agents/builder/AGENT.md", "context/heuristics.md"] {
             let r = run_tool(&mut f, "write_file", json!({"path": path, "content": "x"}));
             assert!(r.is_error, "{} must not be writable: {}", path, r.content);

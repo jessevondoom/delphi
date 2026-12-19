@@ -25,7 +25,7 @@ const MAX_MEMBERS: usize = 200;
 /// Directories an agent could mistake for a place to put a deliverable.
 const OTHER_ROOTS: [&str; 6] = ["specs", "context", "memory", "skills", "agents", "themes"];
 /// Mission folders tried, in order, for a plain path; the first one the role may write wins.
-const MISSION_FOLDERS: [&str; 7] = ["artifacts", "reports", "research", "specs", "comms", "councils", "threat-models"];
+const MISSION_FOLDERS: [&str; 6] = ["artifacts", "reports", "research", "comms", "councils", "threat-models"];
 
 const TOOLS: &[&str] = &["write_archive", "write_html", "write_chart", "write_report", "write_deck", "write_sheet", "write_diagram"];
 
@@ -1156,7 +1156,11 @@ mod tests {
         let mut f = fx(&["missions/**"]);
         f.span.observe_input(Tier::L0);
         let mut args = page_args();
+        // A governed spec path is no artifact folder: no artifact tool writes there (`specs/126` §15 rule 7).
         args["path"] = json!("missions/m1/specs/report.html");
+        let (r, _) = run_tool(&mut f, "write_html", args.clone());
+        assert!(r.is_error && r.content.contains("propose_spec"), "{}", r.content);
+        args["path"] = json!("missions/m1/research/report.html");
         let (r, stamps) = run_tool(&mut f, "write_html", args.clone());
         assert!(!r.is_error && r.content.contains("tier L0"), "marked, not refused: {}", r.content);
         assert!(!stamps.is_empty() && stamps.iter().all(|s| s.tier == Tier::L0), "the file and its sidecar carry the span's taint");
@@ -1164,6 +1168,7 @@ mod tests {
         let mut f = fx(&["missions/**"]);
         f.span = f.span.clone().under(delphi_core::provenance::TaintTable::Ratified);
         f.span.observe_input(Tier::L0);
+        args["path"] = json!("missions/m1/comms/report.html");
         let (r, _) = run_tool(&mut f, "write_html", args);
         assert!(r.is_error && r.content.contains("provenance gate"), "{}", r.content);
         let (ok, _) = run_tool(&mut f, "write_html", page_args());
