@@ -52,39 +52,111 @@
     },
     {
       "level": 2,
-      "line": 82,
+      "line": 84,
       "number": "3",
       "title": "Authority invariants (what the tests prove)"
     },
     {
       "level": 2,
-      "line": 91,
+      "line": 93,
       "number": "4",
       "title": "Slices (one pull request each)"
     },
     {
       "level": 2,
-      "line": 100,
+      "line": 102,
       "number": "5",
       "title": "Acceptance criteria"
     },
     {
       "level": 2,
-      "line": 113,
+      "line": 115,
       "number": "6",
       "title": "Verification Plan"
     },
     {
       "level": 2,
-      "line": 124,
+      "line": 126,
       "number": "7",
       "title": "Decisions and what is not verified"
+    },
+    {
+      "level": 2,
+      "line": 131,
+      "number": "8",
+      "title": "Amendment 099-A1 (approved 2026-12-19): pointer windows a seat can act on"
+    },
+    {
+      "level": 3,
+      "line": 135,
+      "number": "8.1",
+      "title": "Problem"
+    },
+    {
+      "level": 3,
+      "line": 151,
+      "number": "8.2",
+      "title": "Non-goals"
+    },
+    {
+      "level": 3,
+      "line": 158,
+      "number": "8.3",
+      "title": "Design"
+    },
+    {
+      "level": 4,
+      "line": 174,
+      "number": "8.3.1",
+      "title": "Should the window be raised? (recommendation)"
+    },
+    {
+      "level": 3,
+      "line": 179,
+      "number": "8.4",
+      "title": "Simpler alternative considered"
+    },
+    {
+      "level": 3,
+      "line": 183,
+      "number": "8.5",
+      "title": "Acceptance criteria"
+    },
+    {
+      "level": 3,
+      "line": 196,
+      "number": "8.6",
+      "title": "Verification Plan"
+    },
+    {
+      "level": 3,
+      "line": 205,
+      "number": "8.7",
+      "title": "Slices"
+    },
+    {
+      "level": 3,
+      "line": 214,
+      "number": "8.8",
+      "title": "Not verified"
+    },
+    {
+      "level": 3,
+      "line": 221,
+      "number": "8.9",
+      "title": "Options considered and review"
+    },
+    {
+      "level": 3,
+      "line": 243,
+      "number": "8.10",
+      "title": "Open decisions"
     }
   ],
   "schema_version": 1,
   "source": {
     "path": "specs/099-round-2-readability-keep-a-valid-critique-ask-for-the-object-only-and-say-why.md",
-    "sha256": "c913851c0a19941afc26ac3477d2458784ab54acc4a7aed875c529547361c411"
+    "sha256": "08d2442fba53933a4dfa0dd46ac95b3c9516c107b222497fcfb16b56cc9c8f2a"
   },
   "source_status_at_hash": {
     "line": {
@@ -97,7 +169,7 @@
       },
       "text": "status: approved   # by the operator, 2026-11-10 (\"build the round 2 fix first please yes\") for the five-point fix the operator was shown, and again after it was merged and read (\"approve spec 099 and spec 100\", 2026-11-10)."
     },
-    "sha256": "c913851c0a19941afc26ac3477d2458784ab54acc4a7aed875c529547361c411",
+    "sha256": "08d2442fba53933a4dfa0dd46ac95b3c9516c107b222497fcfb16b56cc9c8f2a",
     "word": "approved"
   },
   "spec": {
@@ -112,10 +184,10 @@
   "summary": {
     "kind": "quote",
     "span": {
-      "end": 1578,
+      "end": 1745,
       "end_line": 22,
       "line": 22,
-      "start": 1390
+      "start": 1557
     },
     "text": "A daemon Council escalates when a seat's Round 2 cannot be read. For the red-team seat it has happened every time it was raised lately, and the cause is the reader, not the seat's silence."
   }

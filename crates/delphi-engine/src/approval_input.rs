@@ -539,6 +539,18 @@ impl Ledger {
         self.state.lock().unwrap().pending.contains_key(card_id)
     }
 
+    /// The instance nonce of a pending card: what the card shows the client, which must echo it in its answer.
+    pub fn instance_of(&self, card_id: &str) -> Option<String> {
+        self.state.lock().unwrap().pending.get(card_id).map(|c| c.instance.clone())
+    }
+
+    /// A card that ended another way (denied, timed out, taken back) is no longer answerable, and its live tokens are void.
+    pub fn withdraw(&self, card_id: &str) {
+        let mut st = self.state.lock().unwrap();
+        st.pending.remove(card_id);
+        st.live.retain(|_, t| t.card_id != card_id);
+    }
+
     /// Check every condition of E3-6 item 5, and issue the token. `who` is the proof from [`ClientAuth::authenticate`]; the operator
     /// and the client kind in the token come from it.
     pub fn answer(&self, who: &Authenticated, s: &Submission, now: Instant) -> Result<Token, Refusal> {

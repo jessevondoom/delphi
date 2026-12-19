@@ -146,7 +146,7 @@ pub struct MissionState {
     hub: Hub,
     ledger: Arc<Mutex<Ledger>>,
     secrets: Arc<SecretRegistry>,
-    registered: AtomicU64,
+    registered: Arc<AtomicU64>,
     /// Serializes reserve decisions so parallel spans can't jointly overshoot the cap.
     pub reserve_gate: tokio::sync::Mutex<()>,
     /// Micro-USD reserved or spent per role this mission, kept for `[routing.reserve]` slices (`specs/056`): a reservation counts until released.
@@ -166,6 +166,11 @@ pub struct MissionState {
     notes: Mutex<Option<Arc<crate::provisional_notes::Tap>>>,
     /// One episode harvest at a time per mission, so the per-mission quota holds (`specs/108` M4).
     harvest_gate: Arc<Mutex<()>>,
+    /// The task, span and role whose tool is running (set under the index lock, which a tool holds), so a stamp made durable from
+    /// inside the tool names them (`journal_stamp`).
+    journal_who: Mutex<Option<(String, String, String)>>,
+    /// Stamps a tool appended to the log from inside itself (`journal_stamp`), not yet applied to the ledger, status and budget.
+    journaled: Mutex<Vec<EventEnvelope>>,
     /// Harvests started and not yet finished.
     harvest_pending: Arc<AtomicU64>,
 }
@@ -173,6 +178,18 @@ pub struct MissionState {
 /// Highest trailing number among `prefix`-ed ids seen in `events` (so ids never repeat after a restart).
 fn max_suffix(events: &[EventEnvelope], pick: impl Fn(&EventEnvelope) -> Option<String>, prefix: &str) -> u64 {
     events.iter().filter_map(&pick).filter_map(|id| id.strip_prefix(prefix).and_then(|n| n.rsplit('_').next().map(String::from)).and_then(|n| n.parse::<u64>().ok())).max().unwrap_or(0)
+}
+
+/// Install the runtime secrets the log's redactor does not know yet. The watermark is read, and advanced, only here under the log
+/// lock and only after the literals are installed, so an append that takes the lock next never sees a count ahead of the redactor
+/// (a path that skipped registration would write a newly registered credential to disk unredacted).
+fn install_secrets(l: &mut EventLog, secrets: &SecretRegistry, registered: &AtomicU64) {
+    let literals = secrets.snapshot();
+    let known = registered.load(Ordering::SeqCst) as usize;
+    for lit in literals.iter().skip(known) {
+        l.redactor_mut().register_literal(lit);
+    }
+    registered.store(literals.len() as u64, Ordering::SeqCst);
 }
 
 impl MissionState {
@@ -199,7 +216,7 @@ impl MissionState {
             index.attach(delphi_core::provenance_record::Record::for_workspace(&ws));
         }
         ledger.lock().unwrap().catch_up(dir)?;
-        Ok(Arc::new(MissionState {
+        let m = Arc::new(MissionState {
             id: id.to_string(),
             dir: dir.to_path_buf(),
             next_task: AtomicU64::new(max_suffix(&events, |e| e.task_id.clone(), "t_")),
@@ -212,7 +229,7 @@ impl MissionState {
             hub,
             ledger,
             secrets,
-            registered: AtomicU64::new(0),
+            registered: Arc::new(AtomicU64::new(0)),
             reserve_gate: tokio::sync::Mutex::new(()),
             role_spend: Mutex::new(std::collections::BTreeMap::new()),
             append_gate: tokio::sync::Mutex::new(()),
@@ -221,8 +238,39 @@ impl MissionState {
             history: Mutex::new(None),
             notes: Mutex::new(None),
             harvest_gate: Arc::new(Mutex::new(())),
+            journal_who: Mutex::new(None),
+            journaled: Mutex::new(Vec::new()),
             harvest_pending: Arc::new(AtomicU64::new(0)),
-        }))
+        });
+        // `specs/116` §5 (review of #1322): a write's stamp is appended to this log, written and fsynced, before the write publishes.
+        let weak = Arc::downgrade(&m);
+        m.index.lock().unwrap().set_journal(delphi_core::provenance::Journal(Arc::new(move |payload| match weak.upgrade() {
+            Some(m) => m.journal_stamp(payload.clone()),
+            None => Err("the mission is closed".to_string()),
+        })));
+        Ok(m)
+    }
+
+    /// Name the task, span and role of the tool about to run (or `None` once it has), for the stamps it makes durable.
+    pub fn set_journal_who(&self, who: Option<(String, String, String)>) {
+        *self.journal_who.lock().unwrap() = who;
+    }
+
+    /// Append one `provenance.stamp` to the log (written and fsynced) from inside a running tool, which holds the index. It never
+    /// takes the append gate: a commit holds the gate while it waits for the index, so waiting for the gate here, index in hand,
+    /// would deadlock the two. The lock order is the commit's (gate, then index); this path takes neither. The stored event is
+    /// parked in `journaled`, under the log lock so no later append can be applied before it, and the next commit applies it to the
+    /// ledger, status and budget in `seq` order with its own events (`write_and_apply`).
+    pub fn journal_stamp(&self, payload: serde_json::Value) -> Result<(), String> {
+        let mut l = self.log.lock().unwrap();
+        install_secrets(&mut l, &self.secrets, &self.registered);
+        let mut e = EventEnvelope::new(&self.id, "provenance.stamp", payload);
+        if let Some((task, span, role)) = self.journal_who.lock().unwrap().clone() {
+            (e.task_id, e.span_id, e.agent) = (Some(task), Some(span), Some(role));
+        }
+        let stored = l.append_batch_stored(vec![e]).map_err(|e| e.to_string())?;
+        self.journaled.lock().unwrap().extend(stored);
+        Ok(())
     }
 
     /// Install the project-history tap (`specs/102` S3). Without one, or with `[history] enabled` off, no record is written.
@@ -461,21 +509,20 @@ impl MissionState {
 
     async fn write_and_apply(&self, events: Vec<EventEnvelope>) -> Result<Vec<EventEnvelope>, EngineError> {
         let log = self.log.clone();
-        let known = self.registered.load(Ordering::SeqCst) as usize;
-        let literals = self.secrets.snapshot();
-        let new_literals: Vec<String> = literals.iter().skip(known).cloned().collect();
-        self.registered.store(literals.len() as u64, Ordering::SeqCst);
+        let (secrets, registered) = (self.secrets.clone(), self.registered.clone());
         let stored = tokio::task::spawn_blocking(move || -> Result<Vec<EventEnvelope>, LogError> {
             let mut l = log.lock().unwrap();
-            for lit in &new_literals {
-                l.redactor_mut().register_literal(lit);
-            }
+            install_secrets(&mut l, &secrets, &registered);
             l.append_batch_stored(events)
         })
         .await
         .map_err(|e| EngineError::Join(e.to_string()))??;
         let mut rewrite = false;
-        for e in &stored {
+        // Stamps a tool journaled from inside itself come first in `seq` order: the ledger takes events strictly in order.
+        let mut all = std::mem::take(&mut *self.journaled.lock().unwrap());
+        all.extend(stored.iter().cloned());
+        all.sort_by_key(|e| e.seq);
+        for e in &all {
             self.budget.lock().unwrap().apply_event(e, &|_| None);
             self.index.lock().unwrap().apply_event(e);
             self.status.lock().unwrap().apply(e);
@@ -763,6 +810,88 @@ mod tests {
         assert_eq!(s.iter().map(|e| e.seq).collect::<Vec<_>>(), vec![1, 2]);
         let second = MissionState::open(t.path(), "m1", Hub::new(), Arc::new(Mutex::new(Ledger::open_in_memory().unwrap())), SecretRegistry::new(), 5.0);
         assert!(matches!(second, Err(EngineError::Log(LogError::Locked(_)))));
+    }
+
+    /// `specs/116` §5 (review of #1322): a stamp made durably is in the log at once (no flush), the log stays in order for the next
+    /// append, and a mission reopened from that log reads the mark.
+    #[tokio::test]
+    async fn spec_116_a_durable_stamp_is_in_the_log_before_anything_else_is_appended() {
+        use delphi_core::provenance::{OriginRules, Tier, Zone};
+        let t = tempfile::tempdir().unwrap();
+        let dir = t.path().join("local/sessions/m1");
+        let rules = OriginRules::with_defaults();
+        let (m, _, _) = open(&dir);
+        let tier = m.index.lock().unwrap().stamp_durable(Zone::Local, "missions/m1/notes.md", "h1", Tier::L0).unwrap();
+        assert_eq!(tier, Tier::L0);
+        let kinds: Vec<_> = m.replay().unwrap().into_iter().map(|e| e.kind).collect();
+        assert_eq!(kinds.iter().filter(|k| *k == "provenance.stamp").count(), 1, "{kinds:?}");
+        m.append(EventEnvelope::new("m1", "provenance.stamp", Index::stamp_payload(Zone::Local, "missions/m1/other.md", "h2", Tier::L3))).await.unwrap();
+        drop(m);
+        let (m2, _, _) = open(&dir);
+        assert_eq!(m2.index.lock().unwrap().tier_of(Zone::Local, "missions/m1/notes.md", "h1", &rules, true), Tier::L0, "rebuilt from the log");
+    }
+
+    /// `specs/116` §5 (review of #1322): a tool journals a stamp holding the index while a commit holds the append gate and waits for
+    /// the index; the two must not wait on each other. 25 of each race on two threads: all finish well inside the old 5 s refusal,
+    /// every event is in the log in order, and the next commit still applies cleanly.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn spec_116_a_stamp_journaled_under_the_index_does_not_deadlock_with_a_commit() {
+        use delphi_core::provenance::{Tier, Zone};
+        let t = tempfile::tempdir().unwrap();
+        let (m, _, _) = open(&t.path().join("local/sessions/m1"));
+        let started = std::time::Instant::now();
+        let writer = {
+            let m = m.clone();
+            std::thread::spawn(move || {
+                for i in 0..25 {
+                    let mut idx = m.index.lock().unwrap();
+                    idx.stamp_durable(Zone::Local, &format!("missions/m1/n{i}.md"), &format!("h{i}"), Tier::L0).expect("the stamp is journaled, never refused");
+                }
+            })
+        };
+        for i in 0..25 {
+            m.append(EventEnvelope::new("m1", "mission.note", json!({"n": i}))).await.unwrap();
+        }
+        writer.join().unwrap();
+        assert!(started.elapsed() < std::time::Duration::from_secs(4), "took {:?}", started.elapsed());
+        m.append(EventEnvelope::new("m1", "mission.note", json!({"n": "last"}))).await.unwrap();
+        let seqs: Vec<u64> = m.replay().unwrap().iter().map(|e| e.seq).collect();
+        assert_eq!(seqs, (1..=51).collect::<Vec<u64>>());
+    }
+
+    /// `specs/116` §5 (review of #1322): a secret registered after the log opened is installed under the log lock by whichever append
+    /// takes it first, so a stamp journaled concurrently with a commit never writes it to disk unredacted, in either order.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn spec_116_a_secret_registered_while_a_stamp_is_journaled_is_redacted_on_disk() {
+        use delphi_core::provenance::{Tier, Zone};
+        let t = tempfile::tempdir().unwrap();
+        let (m, _, secrets) = open(&t.path().join("local/sessions/m1"));
+        let mut all = Vec::new();
+        for i in 0..30 {
+            let secret = format!("runtime-secret-token-{i:04}-abcdefghij");
+            secrets.register(&secret);
+            all.push(secret.clone());
+            let barrier = Arc::new(std::sync::Barrier::new(2));
+            let writer = {
+                let (m, barrier, secret) = (m.clone(), barrier.clone(), secret.clone());
+                std::thread::spawn(move || {
+                    barrier.wait();
+                    m.index.lock().unwrap().stamp_durable(Zone::Local, &format!("missions/m1/{secret}.md"), "h", Tier::L0).unwrap();
+                })
+            };
+            barrier.wait();
+            m.append(EventEnvelope::new("m1", "mission.note", json!({"text": format!("holds {secret}")}))).await.unwrap();
+            writer.join().unwrap();
+        }
+        m.append(EventEnvelope::new("m1", "mission.note", json!({"text": "last"}))).await.unwrap();
+        let mut raw = String::new();
+        for f in std::fs::read_dir(m.dir.join("events")).unwrap() {
+            raw.push_str(&std::fs::read_to_string(f.unwrap().path()).unwrap());
+        }
+        assert!(raw.contains("provenance.stamp"));
+        for secret in all {
+            assert!(!raw.contains(&secret), "{secret} reached the log unredacted");
+        }
     }
 
     /// `specs/145` 145-A2: a mission of a workspace stamps into the workspace's record, and the next mission's index reads the mark;

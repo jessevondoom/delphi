@@ -1,12 +1,12 @@
 //! `delphi forge ...` (spec 135): slice claims (F0), the finisher (F1) and the heavy-work register (A5-H1, `forge_heavy.rs`) and
-//! `forge status` (A5-V1, `forge_status.rs`). No
+//! `forge status` (A5-V1, `forge_status.rs`) and the build slots (A9-L1, `forge_slots.rs`). No
 //! daemon; a process only with `finish --gates` (F1b, `finisher_gates.rs`).
 
 use crate::slice_claims::{self, Out};
 use std::path::PathBuf;
 
 /// Flags that take a value, so a value is never read as a positional word.
-const VALUE_FLAGS: [&str; 11] = ["--repo", "--home", "--by", "--ttl", "--spec", "--slice", "--wait", "--section", "--expect", "--pid", "--tier"];
+const VALUE_FLAGS: [&str; 12] = ["--repo", "--home", "--by", "--ttl", "--spec", "--slice", "--wait", "--section", "--expect", "--pid", "--tier", "--slot-wait"];
 
 fn positionals(args: &[String]) -> Vec<String> {
     let mut out = Vec::new();
@@ -28,7 +28,7 @@ fn has(args: &[String], f: &str) -> bool {
 }
 
 pub fn usage() -> &'static str {
-    "usage: delphi forge claim <spec> <slice> [--by <holder>] [--ttl <dur>] [--take] [--local] [--repo <dir>] [--home <dir>]\n       delphi forge claim --spec-number [--by <holder>] [--ttl <dur>] [--local] [--repo <dir>] [--home <dir>]\n       delphi forge release <spec> <slice> [--by <holder>] [--local] [--repo <dir>] [--home <dir>]\n       delphi forge release --spec-number <NNN> [--by <holder>] [--repo <dir>]\n       delphi forge list [--all] [--json] [--sweep] [--local] [--repo <dir>] [--home <dir>]\n       delphi forge finish [--check] [--gates [--fast-only]] [--spec <spec> --slice <slice>] [--body] [--repo <dir>] [--home <dir>]\n       delphi forge tracker [--spec <spec>] [--repo <dir>]\n       delphi forge tracker migrate [--spec <spec> | --section <heading>] [--dry-run] [--repo <dir>]\n       delphi forge ready <PR> [--wait <dur>] [--repo <dir>]\n       delphi forge preflight <PR> [--json] [--repo <dir>] [--home <dir>]\n       delphi forge sync [<PR>] [--continue | --abort] [--push] [--json] [--repo <dir>] [--home <dir>]\n       delphi forge stops [--all] [--json] [--repo <dir>] [--home <dir>]\n       delphi forge heavy start <what> [--expect <dur>] [--pid <pid>] [--tier <1-5>] [--by <holder>] [--force] [--json] [--repo <dir>] [--home <dir>]\n       delphi forge heavy done [<id>] [--by <holder>] [--json] [--repo <dir>]\n       delphi forge status [--json] [--repo <dir>] [--home <dir>]"
+    "usage: delphi forge claim <spec> <slice> [--by <holder>] [--ttl <dur>] [--take] [--local] [--repo <dir>] [--home <dir>]\n       delphi forge claim --spec-number [--by <holder>] [--ttl <dur>] [--local] [--repo <dir>] [--home <dir>]\n       delphi forge release <spec> <slice> [--by <holder>] [--local] [--repo <dir>] [--home <dir>]\n       delphi forge release --spec-number <NNN> [--by <holder>] [--repo <dir>]\n       delphi forge list [--all] [--json] [--sweep] [--local] [--repo <dir>] [--home <dir>]\n       delphi forge finish [--check] [--gates [--fast-only] [--slot-wait <dur> | --no-slot]] [--spec <spec> --slice <slice>] [--body] [--repo <dir>] [--home <dir>]\n       delphi forge tracker [--spec <spec>] [--repo <dir>]\n       delphi forge tracker migrate [--spec <spec> | --section <heading>] [--dry-run] [--repo <dir>]\n       delphi forge ready <PR> [--wait <dur>] [--repo <dir>]\n       delphi forge preflight <PR> [--json] [--repo <dir>] [--home <dir>]\n       delphi forge sync [<PR>] [--continue | --abort] [--push] [--json] [--repo <dir>] [--home <dir>]\n       delphi forge stops [--all] [--json] [--repo <dir>] [--home <dir>]\n       delphi forge heavy start <what> [--expect <dur>] [--pid <pid>] [--tier <1-5>] [--by <holder>] [--force] [--json] [--repo <dir>] [--home <dir>]\n       delphi forge heavy done [<id>] [--by <holder>] [--json] [--repo <dir>]\n       delphi forge slot take <what> [--expect <dur>] [--wait <dur>] [--tier <1-5>] [--by <label>] [--force] [--json] [--repo <dir>] [--home <dir>]\n       delphi forge slot renew [<id>] [--expect <dur>] [--json] [--repo <dir>] [--home <dir>]\n       delphi forge slot release [<id>] [--json] [--home <dir>]\n       delphi forge slot status [--json] [--repo <dir>] [--home <dir>]\n       delphi forge status [--json] [--repo <dir>] [--home <dir>]"
 }
 
 fn now() -> i64 {
@@ -72,7 +72,11 @@ pub fn exec(args: &[String]) -> Out {
         Some("list") if pos.is_empty() => crate::claim_refs::list(&repo, &home, has(rest, "--all"), has(rest, "--json"), has(rest, "--sweep"), has(rest, "--local"), now()),
         Some("finish") if pos.is_empty() => {
             let (spec, slice) = (crate::flag(rest, "--spec"), crate::flag(rest, "--slice"));
-            crate::finisher::finish(&crate::finisher::FinishReq { repo: &repo, home: &home, check: has(rest, "--check"), spec: spec.as_deref(), slice: slice.as_deref(), body: has(rest, "--body"), gates: has(rest, "--gates") || has(rest, "--fast-only"), fast_only: has(rest, "--fast-only"), now: now() })
+            let slot_wait_secs = match minutes(rest, "--slot-wait") {
+                Ok(x) => x.unwrap_or(crate::finisher_slot::DEFAULT_SLOT_WAIT_SECS),
+                Err(e) => return usage_err(&e),
+            };
+            crate::finisher::finish(&crate::finisher::FinishReq { repo: &repo, home: &home, check: has(rest, "--check"), spec: spec.as_deref(), slice: slice.as_deref(), body: has(rest, "--body"), gates: has(rest, "--gates") || has(rest, "--fast-only"), fast_only: has(rest, "--fast-only"), slot_wait_secs, no_slot: has(rest, "--no-slot"), now: now() })
         }
         Some("tracker") if pos == ["migrate"] => {
             let f = crate::tracker_migrate::Filter { spec: crate::flag(rest, "--spec"), section: crate::flag(rest, "--section") };
@@ -115,9 +119,10 @@ pub fn exec(args: &[String]) -> Out {
         Some("stops") if pos.is_empty() => crate::stop_check::list(&repo, &home, has(rest, "--all"), has(rest, "--json")),
         Some("status") if pos.is_empty() => crate::forge_status::status(
             &crate::forge_status::Req { repo: &repo, home: &home, machine_dir: &crate::machine::machine_dir(), cores: crate::machine::cores(), json: has(rest, "--json"), now: now() },
-            &crate::forge_heavy::RealMachine,
+            &crate::forge_heavy::HostMachine { home: home.clone() },
         ),
         Some("heavy") => heavy(rest, &pos, &repo, &home, by.as_deref(), &usage_err),
+        Some("slot") => slot(rest, &pos, &repo, &home, by.as_deref(), &usage_err),
         _ => usage_err("name a subcommand"),
     }
 }
@@ -125,7 +130,7 @@ pub fn exec(args: &[String]) -> Out {
 /// `forge heavy start|done` (spec 135 §19.4): the machine-wide heavy-work register, in the machine directory (never the home).
 fn heavy(rest: &[String], pos: &[String], repo: &std::path::Path, home: &std::path::Path, by: Option<&str>, usage_err: &dyn Fn(&str) -> Out) -> Out {
     use crate::forge_heavy as h;
-    let m = h::RealMachine;
+    let m = h::HostMachine { home: home.to_path_buf() };
     let facts = slice_claims::git_facts(repo).ok();
     let holder = match h::holder(by, facts.as_ref().and_then(|f| f.branch.as_deref()), &m) {
         Ok(b) => b,
@@ -152,7 +157,11 @@ fn heavy(rest: &[String], pos: &[String], repo: &std::path::Path, home: &std::pa
                 Some(_) => return usage_err("--tier is 1 to 5 (spec 135 §20.2)"),
             };
             let thresholds = h::thresholds(home, repo);
-            h::start(&h::StartReq { dir: &dir, what, expect_min, pid, by: holder, repo: facts.map(|f| f.common.display().to_string()), force: has(rest, "--force"), json, thresholds, now: now(), tier }, &m)
+            let setup = match crate::forge_slots::setup(home, repo, crate::machine::cores()) {
+                Ok(s) => s,
+                Err(e) => return usage_err(&e),
+            };
+            h::start(&h::StartReq { dir: &dir, what, expect_min, pid, by: holder, repo: facts.map(|f| f.common.display().to_string()), force: has(rest, "--force"), json, thresholds, now: now(), tier, setup: &setup }, &m)
         }
         Some("done") => {
             let id = match pos {
@@ -163,6 +172,75 @@ fn heavy(rest: &[String], pos: &[String], repo: &std::path::Path, home: &std::pa
             h::done(&dir, id, &holder, json, now(), &m)
         }
         _ => usage_err("heavy takes start or done"),
+    }
+}
+
+fn minutes(rest: &[String], flag: &str) -> Result<Option<u64>, String> {
+    match crate::flag(rest, flag).map(|t| crate::run::parse_duration(&t)) {
+        None => Ok(None),
+        Some(Ok(d)) => Ok(Some(d.as_secs())),
+        Some(Err(e)) => Err(e),
+    }
+}
+
+/// `forge slot take|renew|release|status` (spec 135 §23.2.3): build slots in the machine directory. No verb starts cargo or
+/// prints anything for cargo to carry: the agent runs literal bare `cargo …` itself (§23.2.4).
+fn slot(rest: &[String], pos: &[String], repo: &std::path::Path, home: &std::path::Path, by: Option<&str>, usage_err: &dyn Fn(&str) -> Out) -> Out {
+    use crate::forge_slots as s;
+    if crate::flag(rest, "--pid").is_some() || has(rest, "--pid") || has(rest, "--export") {
+        return Out { code: 2, out: String::new(), err: "delphi forge slot: no --pid and no --export (spec 135 §23.2.4): take a slot, then run literal bare `cargo …` as its own command in the foreground, renew by the printed time, and release when it has ended".into() };
+    }
+    let m = crate::forge_heavy::HostMachine { home: home.to_path_buf() };
+    let dir = crate::machine::machine_dir();
+    let json = has(rest, "--json");
+    // The configuration is loaded only by the verbs that need it: take and status refuse a bad key (exit 2); renew falls
+    // back to the defaults with a note, since a renewal must not fail on a later config edit; release reads none.
+    let load_setup = || s::setup(home, repo, crate::machine::cores());
+    let expect = match minutes(rest, "--expect") {
+        Ok(x) => x.map(|v| v.div_ceil(60).min(u32::MAX as u64) as u32),
+        Err(e) => return usage_err(&e),
+    };
+    let id = |i: usize| pos.get(i).map(String::as_str);
+    match pos.first().map(String::as_str) {
+        Some("take") => {
+            let [_, what] = pos else { return usage_err("slot take takes one <what> (quote it)") };
+            let wait = match minutes(rest, "--wait") {
+                Ok(x) => x.unwrap_or(0),
+                Err(e) => return usage_err(&e),
+            };
+            let tier = match crate::flag(rest, "--tier").map(|t| t.parse::<u8>()) {
+                None => None,
+                Some(Ok(t)) if crate::forge_heavy::TIERS.contains(&t) => Some(t),
+                Some(_) => return usage_err("--tier is 1 to 5 (spec 135 §20.2)"),
+            };
+            let facts = slice_claims::git_facts(repo).ok();
+            let label = by.map(str::to_string).or_else(|| facts.as_ref().and_then(|f| f.branch.clone())).filter(|b| crate::forge_heavy::valid_holder(b)).unwrap_or_else(|| "session".into());
+            let setup = match load_setup() {
+                Ok(x) => x,
+                Err(e) => return usage_err(&e),
+            };
+            let r = s::TakeReq { dir: &dir, what, expect_min: expect, wait_secs: wait, tier, by: label, repo: facts.map(|f| f.common.display().to_string()), force: has(rest, "--force"), json, setup: &setup, now: now() };
+            s::take(&r, &m, &mut |_, secs| std::thread::sleep(std::time::Duration::from_secs(secs)))
+        }
+        Some("renew") if pos.len() <= 2 => match load_setup() {
+            Ok(setup) => s::renew(&dir, id(1), expect, json, &setup, now(), &m),
+            Err(e) => {
+                let mut o = s::renew(&dir, id(1), expect, json, &s::Setup::auto(crate::machine::cores()), now(), &m);
+                o.err = format!("note: {}; the band was read with the default [forge] values\n{}", e, o.err);
+                o
+            }
+        },
+        Some("release") if pos.len() <= 2 => s::release(&dir, id(1), json, now(), &m),
+        Some("status") if pos.len() == 1 => {
+            let cargo_home = std::env::var_os("CARGO_HOME").map(PathBuf::from).unwrap_or_else(|| std::env::var_os("HOME").map(PathBuf::from).unwrap_or_default().join(".cargo"));
+            let repo_abs = std::fs::canonicalize(repo).unwrap_or_else(|_| repo.to_path_buf());
+            let setup = match load_setup() {
+                Ok(x) => x,
+                Err(e) => return usage_err(&e),
+            };
+            s::status(&s::StatusReq { dir: &dir, repo: &repo_abs, cargo_home, env_jobs: std::env::var("CARGO_BUILD_JOBS").ok(), setup: &setup, json, now: now() }, &m)
+        }
+        _ => usage_err("slot takes take <what>, renew [<id>], release [<id>] or status"),
     }
 }
 
@@ -229,5 +307,22 @@ mod tests {
         }
         assert_eq!(exec(&v(&["heavy", "done", "a", "b"])).code, 2);
         assert_eq!(exec(&v(&["status", "x"])).code, 2);
+        assert_eq!(exec(&v(&["slot"])).code, 2);
+        assert_eq!(exec(&v(&["slot", "take"])).code, 2);
+        assert_eq!(exec(&v(&["slot", "renew", "a", "b"])).code, 2);
+    }
+
+    #[test]
+    fn slot_take_has_no_pid_or_export() {
+        // specs/135 AC-A9-19: --pid and --export are usage errors that name the recipe and record nothing.
+        let t = tempfile::tempdir().unwrap();
+        for extra in [&["--pid", "123"][..], &["--export"][..]] {
+            let mut a = v(&["slot", "take", "x", "--home"]);
+            a.push(t.path().display().to_string());
+            a.extend(extra.iter().map(|s| s.to_string()));
+            let o = exec(&a);
+            assert_eq!(o.code, 2, "{:?}", extra);
+            assert!(o.err.contains("literal bare `cargo …`"), "{}", o.err);
+        }
     }
 }
