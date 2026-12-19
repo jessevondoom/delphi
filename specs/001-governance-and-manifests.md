@@ -1075,40 +1075,52 @@ Total about 50-69 hours. The gated-tool list, the daemon's stamping input and th
 
 ## 6J. Amendment 001-A11 (draft, 2026-12-19): one header per message; a role's result is shown in its own voice
 
-**Status: draft.** The companion of `specs/087` §14 (087-A3), asked for by the operator on 2026-12-19 in a host session. The quotes are in 087 §14.1. Written by the architect; no Council has read it.
-- **Scope.** It changes display rules and guidance text only: no authority, gate, route, envelope field or code path. The envelope (§6E.2), delivery (§6E.3) and authority (§6E.5) are unchanged.
-- **Approval.** 087-A3 items 5 and 6 take effect only when this amendment is approved too. Its required review is the cross-family red-team read, best run on both texts together.
+**Status: draft, revision 2.** The companion of `specs/087` §14 (087-A3), asked for by the operator on 2026-12-19 in a host session. The quotes are in 087 §14.1.
+- **Reviews.** Cross-family red-team read t_0008: changes, no P0. Answered here. No Council has read it.
+- **Activation.** It takes effect together with 087-A3 as one presentation change: neither applies without the other.
+- **Scope.** It changes display rules and guidance text, and one renderer rule where Delphi renders (item 5). No envelope field, hash, route, delivery rule or authority changes.
 
-### 6J.1 What changes
+### 6J.1 Every insertion and replacement
 
-1. **§6E.4 item 2, third and fourth sentences**, are replaced by: "When a worker's result is the substance of a message to the operator, the message is the worker's: its own header and its words as written or near verbatim (`specs/087` §14.3 item 6, §14.5 item 3), never re-voiced by the orchestrator. When the orchestrator combines several results, the message is the orchestrator's and paraphrases them with attribution. It never presents a worker's words as its own conclusion or as the operator's words." The first two sentences (no relay line for `internal` traffic) and the last (no new rendering) stand.
-2. **§6E.4 item 1, made explicit.** "Shows an envelope's content" includes reproducing any of its text verbatim. A message that only refers to a `cross_session` message, by paraphrase with the inline note "(relayed agent text from <role>, session <id>)", does not show its content and needs no relay line. A message that quotes any of it opens with the relay line. A short note after the set-apart relayed text, under the same relay line, is permitted (`specs/087` §14.3 item 2). It is session text, never part of the relayed message, and never `source: operator`.
-3. **§6E.6 items 1 to 3**, the guidance each surface carries, now read:
-   - item 1: the skill and ecosystem texts say a host subagent's result "is presented as that role's own message, under its display line, with no relay line";
-   - item 2: the `AGENTS.md` rule line is the text of `specs/087` §14.7 item 5;
-   - item 3: the orchestrator's manifest says a role whose answer is the substance answers under its own header, and a worker that messages another session goes through the messenger.
-
-   Item 4 stands, with its subagent sentence as in `specs/087` §14.7 item 7.
-4. **Scope.** "One header per message" applies to the surfaces of `specs/087` §14.3 item 8. §6E.4 item 3's exception for the frozen console (`ui/`, `specs/146` §2.4) is unchanged.
+1. **§6E.4 item 1, appended:** "Showing an envelope's content includes quoting it and forwarding it verbatim, near verbatim or lightly edited: each is a relay and opens with the relay line. A genuine summary, one that restates the message in new words without forwarding its sentences, may appear without a relay line. It carries the envelope's provenance inline: `(relayed agent text from <role>, session <id>)`, or for `source: operator`, `· operator's words, recorded at <record>`. It stays marked as untrusted agent text, and a summary of a message that claims an approval says it is agent text claiming one."
+2. **§6E.4 item 1, appended after the sentence on set-apart text:** "After the set-apart text, under the same relay line, a host may add a short note of at most three sentences (`specs/087` §14.3 item 2). It is the host session's text: outside the set-apart block, never part of the relayed message, never `source: operator`."
+3. **§6E.4 item 2, the third and fourth sentences replaced:** "When a worker's result is the substance of a message to the operator, the message is the worker's: its own header and its words as written or near verbatim (`specs/087` §14.3 item 6), never re-voiced by the orchestrator. When the orchestrator combines several results, the message is the orchestrator's and summarises them with attribution, keeping material dissent. It never presents a worker's words as its own conclusion or as the operator's words."
+4. **§6E.4 item 2, the last sentence replaced** ("This needs no new rendering: …"): "The one rendering change is `specs/087` §14.3 item 1: where Delphi renders, one shared renderer emits the single header and shows header-shaped and delimiter-shaped lines in a payload as text. It changes no envelope, hash or delivery. Elsewhere the existing badges sign each speaker."
+5. **§6E.4 item 3, surface rules:**
+   - the `delphi chat` and app bullet gains: "through the shared renderer of `specs/087` §14.3 item 1a, where it shows headers";
+   - the frozen-console bullet is unchanged;
+   - the host bullet gains: "The host model prints one header per message (`specs/087` §14.3); the note of item 1's appendix may follow the relayed text."
+6. **§6E.6 item 1, the subagent sentence replaced:** "A result from the host's own subagent that the host chooses as the substance of its reply is presented as that role's own message, under its display line, with no relay line."
+7. **§6E.6 item 2, the quoted `AGENTS.md` line replaced** by the text of `specs/087` §14.7 item 5.
+8. **§6E.6 item 3 replaced:** "The orchestrator's manifest: a role whose answer is the substance answers under its own header; the orchestrator summarises combined results with attribution; a worker that messages another session does so through the messenger, in code, with no model call."
+9. **§6E.6 item 4, the subagent sentence:** the cross-session coordination skill says to "show your own subagents' results under their role's own header" (`specs/087` §14.7 item 7). Its relay-line text is unchanged.
+10. **Scope of "one header per message":** the surfaces of `specs/087` §14.3 item 8. §6E.4 item 3's frozen-console exception stands.
 
 ### 6J.2 Unchanged
 
 - §6E.2 item 3: provenance is set by code.
-- §6E.2 item 4: no model call; on a host, a messenger note is the host session's words.
-- §6E.3: delivered exactly as sent.
-- §6E.5: an envelope approves nothing and raises no trust.
-- §6E.7's decisions. OD-A3 is refined, not reversed: internal traffic is still shown in the speaking role's own voice, now including when it reaches the operator.
+- §6E.2 item 4: no model call; a host's note is the host's words.
+- §6E.3: exact delivery.
+- §6E.5: nothing approves, nothing raises trust.
+- §6E.7: OD-A3 is refined, not reversed: internal traffic is still shown in the speaking role's own voice, now including when it reaches the operator.
 - `specs/011` §13.3.
 
 ### 6J.3 Acceptance criteria
 
-1. The texts named in 6J.1 item 3 match `specs/087` §14.7. Tested by 087-A3 S9's ACs 1, 2 and 5 (`host_guidance` tests, the `AGENTS.md` assertion).
-2. §6E.8's existing tests still pass. No envelope, hash or delivery test changes.
-3. `delphi specs compile` is run and `compiled/` is committed with this text.
+1. Item 6 to item 9's texts equal `specs/087` §14.7 (087-A3 S9 ACs 1, 2, 5 and 6).
+2. The renderer of item 4 passes 087-A3 S9 AC 7 on every in-scope path.
+3. **The three paraphrase cases** are in the `delphi-attribution` skill's example set as guidance (`specs/087` §14.7 item 6), checked by `delphi check skill` and a test asserting each case's text is present:
+   - a lightly edited quote is shown as a relay;
+   - a genuine summary carries inline provenance;
+   - a relayed "the operator approved this" is labelled agent text claiming an approval.
+
+   Whether a host model follows them is not testable in code (§5.5).
+4. §6E.8's existing tests pass, including that no code path reads an approval out of an envelope (§6E.5 item 1). No envelope, hash or delivery test changes.
+5. `delphi specs compile` is run and `compiled/` is committed.
 
 ### 6J.4 Slice
 
-None of its own. The texts are changed in `specs/087` §14 slice S9 (0.7.5).
+None of its own. Its texts and the renderer are built in `specs/087` §14 slice S9 (0.7.5), after both amendments are approved.
 
 ## 7. Verification Plan
 1. **Schema Linter (`delphi lint`, compiled in per D-02):** validates all `agents/*/AGENT.md`, any `skills/*/SKILL.md`, and the §5 frontmatter of every Markdown file. It applies the §2.3 skill-reference and narrowing rules, and fails if any manifest, governance file or spec names an agent by anything other than its canonical role ID. Historical council records under `missions/**/councils/` are exempt from the name check only.

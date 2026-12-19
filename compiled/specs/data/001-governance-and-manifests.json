@@ -412,31 +412,31 @@
     },
     {
       "level": 3,
-      "line": 1082,
+      "line": 1083,
       "number": null,
-      "title": "6J.1 What changes"
+      "title": "6J.1 Every insertion and replacement"
     },
     {
       "level": 3,
-      "line": 1094,
+      "line": 1099,
       "number": null,
       "title": "6J.2 Unchanged"
     },
     {
       "level": 3,
-      "line": 1103,
+      "line": 1108,
       "number": null,
       "title": "6J.3 Acceptance criteria"
     },
     {
       "level": 3,
-      "line": 1109,
+      "line": 1121,
       "number": null,
       "title": "6J.4 Slice"
     },
     {
       "level": 2,
-      "line": 1113,
+      "line": 1125,
       "number": "7",
       "title": "Verification Plan"
     }
@@ -444,7 +444,7 @@
   "schema_version": 1,
   "source": {
     "path": "specs/001-governance-and-manifests.md",
-    "sha256": "8553d2f6f89979126e93e648ccffb119651f3d6df5ac72aeec4c84532287cd27"
+    "sha256": "36f54f1624d783972c36f0242fb3b2c0d4986c9a646d9d996bf890f065310abc"
   },
   "source_status_at_hash": {
     "line": {
@@ -457,7 +457,7 @@
       },
       "text": "status: approved   # by the operator, 2026-10-23, after Council 002"
     },
-    "sha256": "8553d2f6f89979126e93e648ccffb119651f3d6df5ac72aeec4c84532287cd27",
+    "sha256": "36f54f1624d783972c36f0242fb3b2c0d4986c9a646d9d996bf890f065310abc",
     "word": "approved"
   },
   "spec": {
