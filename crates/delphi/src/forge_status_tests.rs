@@ -39,7 +39,7 @@ fn heavy(fx: &Fx, m: &Fake, what: &str, pid: i32, by: &str) {
 }
 
 fn heavy_at(fx: &Fx, m: &Fake, what: &str, pid: i32, by: &str, tier: Option<u8>, at: i64) {
-    let r = StartReq { dir: &fx.machine, what, expect_min: 25, pid: Some(pid), by: by.into(), repo: None, force: true, json: false, thresholds: Thresholds::default(), now: at, tier };
+    let r = StartReq { dir: &fx.machine, what, expect_min: 25, pid: Some(pid), by: by.into(), repo: None, force: true, json: false, thresholds: Thresholds::default(), now: at, tier, setup: &crate::forge_heavy::tests::SETUP };
     assert_eq!(start(&r, m).code, 0);
 }
 
@@ -71,7 +71,7 @@ fn ac_a5_9_status_prints_each_part_with_its_tag_and_drops_the_stale_entry() {
     assert_eq!(o.code, 0, "{}", o.err);
     let lines: Vec<&str> = o.out.lines().collect();
     assert!(lines[0].starts_with("Delphi forge status for this machine at ") && lines[0].ends_with(HEADER), "{}", o.out);
-    assert!(lines[1].starts_with("load 25.00 21.00 12.00 (1, 5, 15 min) on 8 cores: hold new heavy starts; pause only your own build or clippy between steps, never a running cargo test"), "{}", o.out);
+    assert!(lines[1].starts_with("load 25.00 21.00 12.00 (1, 5, 15 min) on 8 cores: band api; hold new heavy starts; pause only your own build or clippy between steps, never a running cargo test"), "{}", o.out);
     assert!(o.out.contains("\nmerge lane: free\n"), "{}", o.out);
     let h: Vec<&&str> = lines.iter().filter(|l| l.trim_start().starts_with("h_")).collect();
     assert_eq!(h.len(), 1, "the stale entry is dropped: {}", o.out);
@@ -87,7 +87,7 @@ fn ac_a5_9_empty_parts_are_left_out_and_the_room_verdict_shows() {
     let m = Fake::new(3.0);
     let o = run(&fx, &m, false);
     assert_eq!(o.code, 0, "{}", o.err);
-    assert!(o.out.contains(": room (new heavy work starts under 13; pause between steps over 20)"), "{}", o.out);
+    assert!(o.out.contains(" cores: band build; room (new heavy work starts under 13; pause between steps over 20)"), "{}", o.out);
     assert!(!o.out.contains("heavy work (") && !o.out.contains("claims on"), "{}", o.out);
     assert!(!fx.machine.exists() && !fx.home.exists(), "a status with nothing to read writes nothing");
 }
@@ -120,6 +120,7 @@ fn ac_a5_10_json_validates_and_a_field_failing_its_pattern_drops_and_counts() {
     let errs: Vec<String> = schema().iter_errors(&v).map(|e| e.to_string()).collect();
     assert!(errs.is_empty(), "{errs:?}\n{v}");
     assert_eq!(v["load"]["verdict"], "room");
+    assert_eq!(v["load"]["band"], "build", "specs/135 §23.2.2: forge status gains the band");
     assert_eq!(v["lane"]["state"], "free");
     assert_eq!(v["heavy"][0]["what"], "cargo 'test' now");
     assert_eq!(v["claims"]["local"].as_array().unwrap().len(), 1);

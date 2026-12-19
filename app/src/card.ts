@@ -13,6 +13,8 @@ import type { Conn, Envelope, OState } from './types.ts';
 export type Card = {
   approval_id: string; task_id: string; role: string; tier: string; tool: string; pattern: string; summary: string;
   payload: unknown; payload_blake3: string; workspace: string; timeout_secs: number; similar_allowed: boolean; session_allowed: boolean;
+  /** The plan hash and the instance nonce the daemon showed with the card (spec 058 §24.14 E3-6 item 2); an approving answer echoes both. */
+  plan_hash: string; instance: string;
   /** The arguments as the app's bridge wrote them from the daemon's JSON, one field each in the hash's order (`payload_fields`): a
    * number is the daemon's own digits, not what JavaScript makes of them. Absent from the sample bridge. */
   fields?: Field[];
@@ -33,7 +35,7 @@ export function cardsOf(list: unknown): Card[] {
       approval_id: str(c.approval_id), task_id: str(c.task_id), role: str(c.role), tier: str(c.tier), tool: str(c.tool), pattern: str(c.pattern),
       summary: str(c.summary), payload: c.payload ?? null, payload_blake3: str(c.payload_blake3), workspace: str(c.workspace),
       timeout_secs: typeof c.timeout_secs === 'number' && Number.isFinite(c.timeout_secs) ? c.timeout_secs : 0,
-      similar_allowed: c.similar_allowed === true, session_allowed: c.session_allowed === true,
+      similar_allowed: c.similar_allowed === true, session_allowed: c.session_allowed === true, plan_hash: str(c.plan_hash), instance: str(c.instance),
       ...(Array.isArray(c.payload_fields) && c.payload_fields.every((f) => Array.isArray(f) && f.length === 2 && typeof f[0] === 'string' && typeof f[1] === 'string')
         ? { fields: (c.payload_fields as [string, string][]).map(([name, value]) => ({ name, value })) } : {}),
     }];
@@ -97,10 +99,16 @@ export function raisedWords(card: Card): string {
 export const REASON_MAX = 500;
 
 /** What the window sends for an answer: the card's ids, the answer, and for a denial what the operator typed in the reason field. */
-export type AnswerArg = { approval_id: string; workspace: string; payload_blake3: string; decision: Decision; reason?: string; nonce?: string };
+export type AnswerArg = { approval_id: string; workspace: string; payload_blake3: string; decision: Decision; reason?: string; nonce?: string; instance?: string; plan_hash?: string; trusted?: boolean };
 /** `nonce`: the card's nonce from the bridge (spec 138b §2.5 H2); the bridge checks it and takes it out before the daemon is asked. */
-export function answerArg(card: Card, decision: Decision, typed: string, nonce?: string | null): AnswerArg {
+/** `trusted`: the button press's `isTrusted` (spec 058 §24.14 E3-6 item 3). An approving answer also carries the card's instance and plan hash. */
+export function answerArg(card: Card, decision: Decision, typed: string, nonce?: string | null, trusted?: boolean): AnswerArg {
   const base: AnswerArg = { approval_id: card.approval_id, workspace: card.workspace, payload_blake3: card.payload_blake3, decision };
+  if (decision !== 'deny') {
+    if (card.instance) base.instance = card.instance;
+    if (card.plan_hash) base.plan_hash = card.plan_hash;
+    if (trusted !== undefined) base.trusted = trusted;
+  }
   const reason = decision === 'deny' ? typedLine(typed, REASON_MAX) : '';
   if (reason) base.reason = reason;
   if (nonce) base.nonce = nonce;

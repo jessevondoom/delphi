@@ -645,6 +645,9 @@ impl Worktree {
     }
 }
 
+/// A diff read at pinned IDs ([`Worktrees::investigation_diff_pinned`]): the base ID, the head ID, the diff, and each file's paths.
+pub type PinnedDiff = (String, String, String, Vec<Vec<String>>);
+
 /// A throwaway copy of a project for an investigation (`specs/116` §8.1).
 ///
 /// It is a repository of its own, not a linked worktree of the project: the project's objects are fetched into it by the daemon,
@@ -759,6 +762,82 @@ impl Worktrees {
             run(c, if stat { "diff --stat" } else { "diff" })
         };
         Ok((diff(true)?, diff(false)?))
+    }
+
+    /// `specs/135` §21 item 3 (A8-S1a): [`Worktrees::investigation_diff`] from commit IDs resolved once. Returns the base ID, the head
+    /// ID, the diff `base_id...head_id`, and the paths of each file of that diff in its order, from `--name-status -z` on the same IDs
+    /// and options (unquoted, whatever the name), so the secret list never depends on parsing a diff header.
+    pub fn investigation_diff_pinned(&self, inv: &Investigation, base: &str, branch: &str) -> Result<PinnedDiff, GitError> {
+        for b in [base, branch] {
+            if !valid_branch(b) {
+                return Err(GitError::Failed { args: "branch".into(), stderr: format!("`{}` is not a branch name Delphi accepts", b.chars().take(80).collect::<String>()) });
+            }
+        }
+        let home = self.home()?.to_path_buf();
+        let id = |b: &str| -> Result<String, GitError> {
+            let mut c = git_command(Some(&inv.git_dir), Some(&inv.tree), &home);
+            c.args(["rev-parse", "--verify", "--quiet"]).arg(format!("refs/heads/{b}^{{commit}}"));
+            run(c, "rev-parse").map(|s| s.trim().to_string()).map_err(|_| GitError::Failed { args: "branch".into(), stderr: format!("the project has no branch `{b}`") })
+        };
+        let (base_id, head_id) = (id(base)?, id(branch)?);
+        let mut c = git_command(Some(&inv.git_dir), Some(&inv.tree), &home);
+        // Renames and copies are found (copies from unchanged files too), so the secret list can judge both sides of each (§21 item 3).
+        c.args(["-c", "core.quotePath=false", "diff", "--no-color", "--no-ext-diff", "--no-textconv", "--find-renames", "--find-copies-harder"]).arg(format!("{base_id}...{head_id}")).arg("--");
+        let diff = run(c, "diff")?;
+        let mut c = git_command(Some(&inv.git_dir), Some(&inv.tree), &home);
+        c.args(["diff", "--no-ext-diff", "--no-textconv", "--find-renames", "--find-copies-harder", "--name-status", "-z"]).arg(format!("{base_id}...{head_id}")).arg("--");
+        let names = run(c, "diff --name-status")?;
+        // `-z`: `<status>\0<path>\0`, and for a rename or copy `<Rnn|Cnn>\0<from>\0<to>\0`.
+        let (mut files, mut it) = (Vec::new(), names.split('\0').filter(|s| !s.is_empty()));
+        while let Some(status) = it.next() {
+            let n = if status.starts_with('R') || status.starts_with('C') { 2 } else { 1 };
+            files.push((0..n).filter_map(|_| it.next().map(String::from)).collect());
+        }
+        Ok((base_id, head_id, diff, files))
+    }
+
+    /// The bytes of `path` at commit `rev` in an investigation copy (`specs/135` §21 E1.1 item 4): `None` only when git lists no such
+    /// path in that commit's tree. Any other failure (an ID that does not resolve, a missing object) is an error, never absence.
+    pub fn investigation_blob(&self, inv: &Investigation, rev: &str, path: &str) -> Result<Option<Vec<u8>>, GitError> {
+        let home = self.home()?.to_path_buf();
+        let mut c = git_command(Some(&inv.git_dir), Some(&inv.tree), &home);
+        c.args(["ls-tree", "-z", &format!("{rev}^{{tree}}"), "--", path]);
+        if run(c, "ls-tree")?.is_empty() {
+            return Ok(None);
+        }
+        let mut c = git_command(Some(&inv.git_dir), Some(&inv.tree), &home);
+        c.args(["cat-file", "blob", &format!("{rev}:{path}")]);
+        let out = c.output().map_err(|e| GitError::Io(format!("cannot run git: {e}")))?;
+        if !out.status.success() {
+            return Err(GitError::Failed { args: "cat-file".into(), stderr: String::from_utf8_lossy(&out.stderr).trim().chars().take(300).collect() });
+        }
+        Ok(Some(out.stdout))
+    }
+
+    /// `specs/135` §21 item 3 (A8-S1a): the tracked regular files of commit `rev`, written into the empty directory `dest`, each only
+    /// after `keep(path)` (the secret list) and `filter` (the redactor) have run over it. Symbolic links and submodules are never
+    /// written, nothing untracked or ignored is read, and nothing under `.git` is. Returns the paths written, in tree order.
+    pub fn investigation_filtered_copy(&self, inv: &Investigation, rev: &str, dest: &Path, keep: &dyn Fn(&str) -> bool, filter: &dyn Fn(Vec<u8>) -> Vec<u8>) -> Result<Vec<String>, GitError> {
+        let home = self.home()?.to_path_buf();
+        let mut c = git_command(Some(&inv.git_dir), Some(&inv.tree), &home);
+        c.args(["ls-tree", "-r", "-z", &format!("{rev}^{{tree}}")]);
+        let list = run(c, "ls-tree")?;
+        let mut written = Vec::new();
+        for entry in list.split('\0').filter(|e| !e.is_empty()) {
+            // `<mode> <type> <object>\t<path>`: regular files only (100644, 100755).
+            let Some((meta, path)) = entry.split_once('\t') else { continue };
+            if !(meta.starts_with("100644 blob ") || meta.starts_with("100755 blob ")) || !keep(path) {
+                continue;
+            }
+            let Some(bytes) = self.investigation_blob(inv, rev, path)? else { continue };
+            let to = dest.join(path);
+            if let Some(dir) = to.parent() {
+                std::fs::create_dir_all(dir).map_err(|e| GitError::Io(e.to_string()))?;
+            }
+            std::fs::write(&to, filter(bytes)).map_err(|e| GitError::Io(e.to_string()))?;
+            written.push(path.to_string());
+        }
+        Ok(written)
     }
 
     /// Delete every investigation copy `live` does not name: what a daemon that died left behind.

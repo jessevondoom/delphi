@@ -1959,6 +1959,12 @@ impl Config {
                 Err(e) => errs.push(format!("[retrieval]: {}", e)),
             }
         }
+        // `specs/135` §21 item 2: `[forge] ask_family_tools` is `readonly` or `none`; anything else is refused, never read as the default.
+        if let Some(v) = root.get("forge").and_then(|f| f.get("ask_family_tools")) {
+            if !matches!(v.as_str(), Some("readonly" | "none")) {
+                errs.push("[forge] ask_family_tools: \"readonly\" or \"none\" (specs/135 §21 item 2)".to_string());
+            }
+        }
         if let Some(v) = root.get("projects") {
             match v.clone().try_into::<ProjectsConfig>() {
                 Ok(v) if !RESEARCH_SHARING.contains(&v.research_sharing.as_str()) => errs.push("[projects] research_sharing: \"project\" or \"workspace\" (specs/115 §2)".to_string()),

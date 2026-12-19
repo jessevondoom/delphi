@@ -86,7 +86,8 @@ export type BodyProps = {
   armed: boolean;
   onShowAll: (field: string) => void;
   onReason: (typed: string) => void;
-  onAnswer: (d: Decision) => void;
+  /** `trusted`: the click's `isTrusted`; a press the page made up is not one (spec 058 §24.14 E3-6 item 3). */
+  onAnswer: (d: Decision, trusted: boolean) => void;
 };
 
 /** The card as drawn: pure, from its props. */
@@ -142,7 +143,7 @@ export function CardBody(p: BodyProps) {
             const covers = d === 'allow' ? null : coversWords(card, d);
             return (
               <div key={d} className="answer">
-                <button type="button" className="btn" {...guard} disabled={sending} onClick={() => p.onAnswer(d)}>{DECISION_LABEL[d]}</button>
+                <button type="button" className="btn" {...guard} disabled={sending} onClick={(e) => p.onAnswer(d, e.isTrusted)}>{DECISION_LABEL[d]}</button>
                 {covers && <span className="covers">{covers.lead}<span className="mono"><Inert s={card.pattern} letters /></span>{covers.tail}</span>}
               </div>
             );
@@ -152,7 +153,7 @@ export function CardBody(p: BodyProps) {
               <span className="caps">Reason (optional, sent with Deny)</span>
               <input type="text" maxLength={REASON_MAX} value={p.reason} onChange={(e) => p.onReason(e.target.value)} disabled={sending} />
             </label>
-            <button type="button" className="btn" {...guard} disabled={sending} onClick={() => p.onAnswer('deny')}>{DECISION_LABEL.deny}</button>
+            <button type="button" className="btn" {...guard} disabled={sending} onClick={(e) => p.onAnswer('deny', e.isTrusted)}>{DECISION_LABEL.deny}</button>
           </div>
           {!p.armed && <span className="sr-only">The buttons take a click in a moment.</span>}
         </div>
@@ -256,12 +257,12 @@ export function CardView({ bridge, info, conn, state, events, light, id, oldDaem
     return () => clearInterval(t);
   }, [still]);
 
-  const send = (d: Decision) => {
+  const send = (d: Decision, trusted = false) => {
     if (!bridge || !card || card === 'gone' || !guard.current?.accepts() || !nonce || inFlight.current || outcome?.kind === 'sending') return;
     inFlight.current = true;
     setOutcome({ kind: 'sending', decision: d });
     setNonce(null);
-    bridge.answer(answerArg(card, d, reason, nonce)).then(
+    bridge.answer(answerArg(card, d, reason, nonce, trusted)).then(
       (reply) => { inFlight.current = false; setOutcome(outcomeOf(reply, d)); },
       (e: unknown) => { inFlight.current = false; const o = refusedOf(e); if (o.kind === 'old-daemon') onOldDaemon(); setOutcome(o); },
     );
