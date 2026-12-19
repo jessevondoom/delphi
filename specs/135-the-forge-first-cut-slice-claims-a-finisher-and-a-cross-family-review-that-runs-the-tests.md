@@ -1456,7 +1456,7 @@ Total about **13 to 17 h**. K1 alone would have prevented the 2026-12-17 duplica
 
 ## 23. Amendment 135-A9 (draft, 2026-12-18): load-aware build slots
 
-**Status: draft, revision 17.** An architect subagent drafted this on 2026-12-18 for the orchestrator session that holds the operator's turn. It is a proposal, not permission to build (§22.8): no slice `A9-*` may be claimed until the operator approves it. On 2026-12-18 the operator split the earlier 135-A9 in two, verbatim: "Split, approve L first (Recommended)". This section is the load part: the bands, the build slots, `forge finish --gates` taking a slot, and the load-aware-scheduling skill. The clean of merged worktrees is now §24, amendment 135-A10.
+**Status: draft, revision 18.** An architect subagent drafted this on 2026-12-18 for the orchestrator session that holds the operator's turn. It is a proposal, not permission to build (§22.8): no slice `A9-*` may be claimed until the operator approves it. On 2026-12-18 the operator split the earlier 135-A9 in two, verbatim: "Split, approve L first (Recommended)". This section is the load part: the bands, the build slots, `forge finish --gates` taking a slot, and the load-aware-scheduling skill. The clean of merged worktrees is now §24, amendment 135-A10.
 
 **Approval needs the operator's own words, including a waiver.** Spec 135 is above `specs/134`, so GOVERNANCE §1.3 asks that its review be cited. It names three ways: a Council record, a witnessed Panel record, or the operator's own waiver. On the review rule the operator answered, verbatim: "Waiver in my approval (Recommended)". So this amendment is approved only by the operator's own words in `approved_by`, quoting an explicit waiver of the Council review and naming the cross-family `red-team` reads as the review.
 
@@ -1477,7 +1477,8 @@ Those reads are tied to the text they read, as `specs/153` §3.1 binds a read to
 - t_0066 read revision 14 (verdict "changes", no P0);
 - t_0068 read revision 15 (verdict "changes", no P0);
 - t_0069 read revision 16 (verdict "changes", no P0);
-- revision 17 needs a delta read bound to its exact head, recorded with the full commit SHA (`since: t_0069`). It is required, and it is spent without asking (`AGENTS.md`). An approval cites the read of the head it approves, with that read's full commit SHA, never an older one.
+- t_0070 read revision 17 (verdict "changes", no P0);
+- revision 18 needs a delta read bound to its exact head, recorded with the full commit SHA (`since: t_0070`). It is required, and it is spent without asking (`AGENTS.md`). An approval cites the read of the head it approves, with that read's full commit SHA, never an older one.
 
 The waiver and the approval are the operator's acts (§1.1). This draft writes neither, and no subagent writes `approved_by`, a waiver or a status flip (§20.3). No Council or Panel has read this. `specs/153`'s verifier does not judge this text (`specs/153` §1.2, §3.6).
 
@@ -1546,7 +1547,9 @@ Spec 135 keeps its status and its original `approved_by`. Sections 1 to 22 are n
 
 **Revision 17 (2026-12-18)** answers red-team read t_0069 (verdict "changes", no P0) by removing the launcher-identity scheme of revisions 14 to 16. Each read of it (t_0066, t_0068, t_0069) found a new gap: argument parsing, interpreter roots, upgrade detection, and the row key. It guarded against under-counting, which is not a safety failure here: slots grant nothing, cargo is always judged by the host, and the load-average band still governs uncounted load. So the eligibility rule is back to the fixed host-CLI name and A9-L1's real attribution record per host CLI, with the residual (a host that changes its launch layout later) stated in AC-A9-39. No process argument is read (23.3 item 3, AC-A9-7).
 
-Three reads in a row (t_0063, t_0064, t_0065) found no P0. Revision 14 still needs a delta read of its exact head (OD-A9-8).
+**Revision 18 (2026-12-18)** answers red-team read t_0070 (verdict "changes", no P0): the recipe, `take`'s output (AC-A9-32) and the record (AC-A9-39) now agree on one lookup, the host-CLI name with cargo run from the host's ordinary foreground shell tool; a name more than one host runs under is ambiguous and never passing, and generic interpreter names are never on the list; a stale sentence asking for a revision-14 read is removed.
+
+Three reads in a row (t_0063, t_0064, t_0065) found no P0.
 
 This section's estimate is now about **9 to 15 hours**: the environment read, the parity record and its check, and the untracked ids are gone, and a process-table snapshot with nearest-root attribution is added.
 
@@ -1706,7 +1709,7 @@ A slot is a reservation for cargo invocations run one at a time, held by a sessi
 - A cargo started without a take is charged only as `unreserved`, at reads while it lives, and reserves nothing.
 - A build process never seen before it leaves the tree is counted only by the load band.
 
-**Build eligibility.** Under this skill an agent builds only when the launcher name and version `slot take` prints, and the shell mode it is about to use, is a host CLI whose name A9-L1's attribution record lists as passing (AC-A9-39). With the record missing or failed, it keeps to API work even when `slot take` succeeds, because its cargo might not be charged to the reservation.
+**Build eligibility.** Under this skill an agent builds, with cargo run from its host's ordinary foreground shell tool, only when the host-CLI name `slot take` prints is one A9-L1's attribution record lists as passing (AC-A9-39). With the record missing or failed, it keeps to API work even when `slot take` succeeds, because its cargo might not be charged to the reservation.
 
 **No session root.** Where `slot take` answers `no session root`, the agent reports it and, under this skill, keeps to API work: it runs no build until its host's layout is supported (an erratum adding its executable name). This is advice; the host still decides what the agent may run (OD-A9-15).
 
@@ -1840,7 +1843,7 @@ AC-A9-11 to AC-A9-18 and AC-A9-22 to AC-A9-29 moved to §24 as `AC-A10-*`. AC-A9
 | AC-A9-36 | Cargo's configuration. With no `build.jobs` in the faked cargo configuration chain and no `CARGO_BUILD_JOBS` in the environment, `slot status` prints the hint naming `[build] jobs = <build_jobs>` and `~/.cargo/config.toml`, and `--json` carries `cargo_jobs: null`. With `jobs` set to `build_jobs`, there is no hint. With another value, the hint names both. No slot command writes, creates or locks any cargo configuration file. | `status_hints_when_cargo_jobs_unset`, `slots_never_write_cargo_config` |
 | AC-A9-37 | Nearest-root attribution. A cargo under a host session nested in another session's shell is attributed to the nested root only, and charged once. A cargo spawned by a live finisher is attributed to the finisher's entry, not to the host session above it, and charged once. A cargo whose ancestors include no root (the operator's own terminal) is attributed to no root and charged nothing. | `nested_session_cargo_charged_once`, `finisher_children_are_the_finishers`, `rootless_cargo_is_uncharged` |
 | AC-A9-38 | One figure. On the same faked process table and register, `slot take`'s admission, `heavy start`'s admission and `slot status --json`'s `capacity.used` agree, computed by one function. `slot status` labels the figure a snapshot with its time. | `status_and_admission_share_one_capacity` |
-| AC-A9-39 | Attribution end to end, recorded by A9-L1 in its tracker before A9-L3 ships: for each supported host CLI on the fixed list (Claude Code, Copilot CLI, agy, Codex where installed), a real `slot take` followed by a bare `cargo check` from the same host tool, in its ordinary foreground shell tool, is shown by `slot status` under that session's root while it runs. A host CLI where it is not is listed as failing, and the skill sends it to API work. **Residual, stated:** a host that changes how it launches commands after the record (an upgrade, a background or helper mode) may leave its cargo unattributed. The slot is advisory and grants nothing, so the effect is under-counted load, which the load-average band still governs; A9-L1's record is refreshed by an erratum when a host's layout is known to change. | recorded check on real hosts |
+| AC-A9-39 | Attribution end to end, recorded by A9-L1 in its tracker before A9-L3 ships: for each supported host CLI on the fixed list (Claude Code, Copilot CLI, agy, Codex where installed), a real `slot take` followed by a bare `cargo check` from the same host tool, in its ordinary foreground shell tool, is shown by `slot status` under that session's root while it runs. A host CLI where it is not is listed as failing, and the skill sends it to API work. **Residual, stated:** a host that changes how it launches commands after the record (an upgrade, a background or helper mode) may leave its cargo unattributed. The slot is advisory and grants nothing, so the effect is under-counted load, which the load-average band still governs; A9-L1's record is refreshed by an erratum when a host's layout is known to change. **Shared names are unsupported.** A name on the fixed list that more than one host on this machine runs under (two hosts both seen as `node`, say) is listed as ambiguous, never as passing, whatever any one run shows; the skill sends every host under that name to API work. Generic interpreter names (`node`, `python3`, `bun`, `deno`) are never added to the fixed list. A test gives one passing and one failing host sharing a name, and the name resolves to API work. | recorded check on real hosts, `shared_name_is_ambiguous` |
 
 ### 23.6 Not verified
 
@@ -1878,7 +1881,7 @@ OD-A9-1, 5, 6, 7, 9, 10, 12 and 13 moved to §24, and their numbers are not reus
   - Recommend the `orchestrator`, `builder` and `investigator`: the roles that run cargo or plan it.
   - Alternative: the `orchestrator` only, as the operator named.
 - **OD-A9-8. Approve as written?**
-  - Recommend yes, once a cross-family `red-team` delta read of the head being approved (revision 17 or later, `since: t_0069`, cited with the full commit SHA it read) answers `accept`, or `changes` with no new P0, with the answers recorded.
+  - Recommend yes, once a cross-family `red-team` delta read of the head being approved (revision 18 or later, `since: t_0070`, cited with the full commit SHA it read) answers `accept`, or `changes` with no new P0, with the answers recorded.
   - The approval is the operator's own words in `approved_by`, quoting an explicit waiver of the Council review and naming the reads as the review (Status paragraph).
 - **OD-A9-11. Split the clean into its own amendment.** Answered by the operator, verbatim: "Split, approve L first (Recommended)". The clean is §24 (135-A10).
 - **OD-A9-14. A wrapper that starts cargo: reversed in revision 5; no tag since revision 11.**
