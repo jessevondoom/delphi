@@ -169,6 +169,8 @@ pub struct MissionState {
     /// The task, span and role whose tool is running (set under the index lock, which a tool holds), so a stamp made durable from
     /// inside the tool names them (`journal_stamp`).
     journal_who: Mutex<Option<(String, String, String)>>,
+    /// Stamps a tool appended to the log from inside itself (`journal_stamp`), not yet applied to the ledger, status and budget.
+    journaled: Mutex<Vec<EventEnvelope>>,
     /// Harvests started and not yet finished.
     harvest_pending: Arc<AtomicU64>,
 }
@@ -225,6 +227,7 @@ impl MissionState {
             notes: Mutex::new(None),
             harvest_gate: Arc::new(Mutex::new(())),
             journal_who: Mutex::new(None),
+            journaled: Mutex::new(Vec::new()),
             harvest_pending: Arc::new(AtomicU64::new(0)),
         });
         // `specs/116` §5 (review of #1322): a write's stamp is appended to this log, written and fsynced, before the write publishes.
@@ -241,41 +244,25 @@ impl MissionState {
         *self.journal_who.lock().unwrap() = who;
     }
 
-    /// Append one `provenance.stamp` to the log and apply it to everything but the index, from inside a running tool (which holds the
-    /// index: `Index::stamp_durable` makes the entry itself). Takes the append gate so the log, the ledger and the status stay in `seq`
-    /// order, waiting for a commit in flight; a gate that stays busy refuses the write rather than publish unlogged bytes.
+    /// Append one `provenance.stamp` to the log (written and fsynced) from inside a running tool, which holds the index. It never
+    /// takes the append gate: a commit holds the gate while it waits for the index, so waiting for the gate here, index in hand,
+    /// would deadlock the two. The lock order is the commit's (gate, then index); this path takes neither. The stored event is
+    /// parked in `journaled`, under the log lock so no later append can be applied before it, and the next commit applies it to the
+    /// ledger, status and budget in `seq` order with its own events (`write_and_apply`).
     pub fn journal_stamp(&self, payload: serde_json::Value) -> Result<(), String> {
-        let mut waited = 0u32;
-        let _gate = loop {
-            match self.append_gate.try_lock() {
-                Ok(g) => break g,
-                Err(_) if waited < 5000 => {
-                    waited += 1;
-                    std::thread::sleep(std::time::Duration::from_millis(1));
-                }
-                Err(_) => return Err("the mission log is busy".to_string()),
-            }
-        };
         let known = self.registered.load(Ordering::SeqCst) as usize;
         let literals = self.secrets.snapshot();
-        let stored = {
-            let mut l = self.log.lock().unwrap();
-            for lit in literals.iter().skip(known) {
-                l.redactor_mut().register_literal(lit);
-            }
-            self.registered.store(literals.len() as u64, Ordering::SeqCst);
-            let mut e = EventEnvelope::new(&self.id, "provenance.stamp", payload);
-            if let Some((task, span, role)) = self.journal_who.lock().unwrap().clone() {
-                (e.task_id, e.span_id, e.agent) = (Some(task), Some(span), Some(role));
-            }
-            l.append_batch_stored(vec![e]).map_err(|e| e.to_string())?
-        };
-        for e in &stored {
-            self.budget.lock().unwrap().apply_event(e, &|_| None);
-            self.status.lock().unwrap().apply(e);
-            self.ledger.lock().unwrap().apply(e).map_err(|e| e.to_string())?;
-            self.hub.publish_event(&serde_json::to_value(e).expect("events serialize"));
+        let mut l = self.log.lock().unwrap();
+        for lit in literals.iter().skip(known) {
+            l.redactor_mut().register_literal(lit);
         }
+        self.registered.store(literals.len() as u64, Ordering::SeqCst);
+        let mut e = EventEnvelope::new(&self.id, "provenance.stamp", payload);
+        if let Some((task, span, role)) = self.journal_who.lock().unwrap().clone() {
+            (e.task_id, e.span_id, e.agent) = (Some(task), Some(span), Some(role));
+        }
+        let stored = l.append_batch_stored(vec![e]).map_err(|e| e.to_string())?;
+        self.journaled.lock().unwrap().extend(stored);
         Ok(())
     }
 
@@ -529,7 +516,11 @@ impl MissionState {
         .await
         .map_err(|e| EngineError::Join(e.to_string()))??;
         let mut rewrite = false;
-        for e in &stored {
+        // Stamps a tool journaled from inside itself come first in `seq` order: the ledger takes events strictly in order.
+        let mut all = std::mem::take(&mut *self.journaled.lock().unwrap());
+        all.extend(stored.iter().cloned());
+        all.sort_by_key(|e| e.seq);
+        for e in &all {
             self.budget.lock().unwrap().apply_event(e, &|_| None);
             self.index.lock().unwrap().apply_event(e);
             self.status.lock().unwrap().apply(e);
@@ -836,6 +827,34 @@ mod tests {
         drop(m);
         let (m2, _, _) = open(&dir);
         assert_eq!(m2.index.lock().unwrap().tier_of(Zone::Local, "missions/m1/notes.md", "h1", &rules, true), Tier::L0, "rebuilt from the log");
+    }
+
+    /// `specs/116` §5 (review of #1322): a tool journals a stamp holding the index while a commit holds the append gate and waits for
+    /// the index; the two must not wait on each other. 25 of each race on two threads: all finish well inside the old 5 s refusal,
+    /// every event is in the log in order, and the next commit still applies cleanly.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn spec_116_a_stamp_journaled_under_the_index_does_not_deadlock_with_a_commit() {
+        use delphi_core::provenance::{Tier, Zone};
+        let t = tempfile::tempdir().unwrap();
+        let (m, _, _) = open(&t.path().join("local/sessions/m1"));
+        let started = std::time::Instant::now();
+        let writer = {
+            let m = m.clone();
+            std::thread::spawn(move || {
+                for i in 0..25 {
+                    let mut idx = m.index.lock().unwrap();
+                    idx.stamp_durable(Zone::Local, &format!("missions/m1/n{i}.md"), &format!("h{i}"), Tier::L0).expect("the stamp is journaled, never refused");
+                }
+            })
+        };
+        for i in 0..25 {
+            m.append(EventEnvelope::new("m1", "mission.note", json!({"n": i}))).await.unwrap();
+        }
+        writer.join().unwrap();
+        assert!(started.elapsed() < std::time::Duration::from_secs(4), "took {:?}", started.elapsed());
+        m.append(EventEnvelope::new("m1", "mission.note", json!({"n": "last"}))).await.unwrap();
+        let seqs: Vec<u64> = m.replay().unwrap().iter().map(|e| e.seq).collect();
+        assert_eq!(seqs, (1..=51).collect::<Vec<u64>>());
     }
 
     /// `specs/145` 145-A2: a mission of a workspace stamps into the workspace's record, and the next mission's index reads the mark;
