@@ -761,10 +761,7 @@ pub fn command_stop(pf: crate::summary::Preflight, confirmed: bool, off_words: &
 /// An `approval.challenge` or `approval.attempt` refusal: forbidden, with the reason and the line that says where to approve. It never
 /// carries a code or the text typed.
 fn attempt_error(reason: &str) -> RpcError {
-    let say = match reason {
-        _ => "this terminal cannot allow the card: approve in the Delphi app",
-    };
-    RpcError { code: code::FORBIDDEN, message: say.into(), data: Some(json!({"reason": reason})) }
+    RpcError { code: code::FORBIDDEN, message: "this terminal cannot allow the card: approve in the Delphi app".into(), data: Some(json!({"reason": reason})) }
 }
 
 fn need_console(ctx: &CallContext) -> Result<(), RpcError> {
