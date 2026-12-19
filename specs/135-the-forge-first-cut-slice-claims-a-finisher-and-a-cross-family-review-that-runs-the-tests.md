@@ -1992,7 +1992,7 @@ OD-A9-1, 5, 6, 7, 9, 10, 12 and 13 moved to §24, and their numbers are not reus
 
 ## 24. Amendment 135-A10 (draft, 2026-12-18): cleaning merged worktrees
 
-**Status: draft, revision 8.** This revision is a complete rewrite that answers the operator's words below. An architect subagent wrote it on 2026-12-18 for the orchestrator session that holds the operator's turn. It is a proposal, not permission to build (§22.8): no slice `A10-*` may be claimed until the operator approves it. The approval is the operator's own words in `approved_by`, quoting an explicit waiver of the Council review and naming the cross-family `red-team` read as the review (GOVERNANCE §1.3; the operator's answer, verbatim: "Waiver in my approval (Recommended)"). This draft writes no approval, no waiver and no status flip (§20.3).
+**Status: draft, revision 9.** Revision 8 was a complete rewrite that answers the operator's words below; revision 9 answers its read, t_0090 (a recheck bound into each printed line, submodules kept, the report non-authorizing, the default branch verified, maintenance off in the fetch, disk per mount). An architect subagent wrote it on 2026-12-18 for the orchestrator session that holds the operator's turn. It is a proposal, not permission to build (§22.8): no slice `A10-*` may be claimed until the operator approves it. The approval is the operator's own words in `approved_by`, quoting an explicit waiver of the Council review and naming the cross-family `red-team` read as the review (GOVERNANCE §1.3; the operator's answer, verbatim: "Waiver in my approval (Recommended)"). This draft writes no approval, no waiver and no status flip (§20.3).
 
 **The reads.** The reads t_0054 to t_0083 covered revisions 1 to 7, the deleting design (a trash, a ledger, crash recovery, a GOVERNANCE §5.4 boundary). None of those parts is left, so those reads are superseded. One new cross-family `red-team` read of this revision is required before approval, in files of at most 400 lines (the tool serves at most 400 lines per file). It is spent without asking (`AGENTS.md`).
 
@@ -2021,19 +2021,20 @@ A worktree is `remove` only when all of these hold. Otherwise it is `keep`, with
 | No live process of the same user has its working directory inside it. The line names the PID and process name, never arguments. | `process inside (<pid> <name>)` |
 | It is not the main checkout and not the current directory of the `delphi` process. | `main checkout`, `current directory` |
 | It has a branch, is not locked, has no rebase, merge, cherry-pick or bisect in progress, and its directory exists. | `detached`, `locked`, `operation in progress`, `directory missing` |
+| It has no populated submodule (`git submodule status --recursive` lists none initialised). A submodule's own edits are invisible to the superproject's status and index, so a populated one keeps the worktree. | `populated submodule` |
 | Every store and process table above could be read. | `ownership unknown (<what>)` |
 | Its path and branch hold no control character, so the printed command is exact. | `unprintable path` |
 
 **Untracked and ignored files do not block removal.** The operator decided earlier, verbatim: "Yes, delete everything".
 
-**Work on origin/main.** `<default>` is the branch that `refs/remotes/origin/HEAD` names, or `main` when that ref is absent. Either proof is enough:
+**Work on origin/main.** `<default>` is the branch the remote names now: `git ls-remote --symref origin HEAD`, read in the same run as the fetch. If that fails, or the local `refs/remotes/origin/HEAD` names another branch, every worktree is kept with `default branch uncertain`. Either proof is enough:
 - **A merged pull request.** `gh pr list --repo <owner>/<name> --head <branch> --state merged --json number,headRefOid,baseRefName,mergeCommit,isCrossRepository` returns a row where all of these hold:
   - `isCrossRepository` is `false`;
   - `baseRefName` is `<default>`;
   - `mergeCommit.oid` is reachable from `origin/<default>`;
   - the tip equals `headRefOid`, or the tip is an ancestor of `origin/<default>`.
 
-  `<owner>/<name>` comes from `git remote get-url origin`. A null field, or a `gh` failure, fails this proof.
+  `<owner>/<name>` and the host come from `git remote get-url origin`, and `gh` is called with `--repo <host>/<owner>/<name>`, so the lookup is bound to that remote's host. A remote that is not a GitHub URL, a null field, or a `gh` failure fails this proof.
 - **Pushed and gone.** No pull request exists, the tip is an ancestor of `origin/<default>`, and the branch's configured upstream is absent from `git ls-remote --heads origin`. A branch with no upstream is kept: it cannot be told apart from a new worktree.
 
 ### 24.3 The command
@@ -2043,23 +2044,31 @@ delphi forge clean [--project <path>] [--json]
 ~~~
 
 1. **The project.** `--project` takes a checkout or any of its worktrees (default: the current directory's repository). Every worktree in `git worktree list --porcelain` is judged. No other repository is touched.
-2. **The fetch, first.** `git -c core.hooksPath=/dev/null fetch --no-tags --no-prune --no-write-fetch-head --no-recurse-submodules --refmap= origin +refs/heads/<default>:refs/remotes/origin/<default>`. It writes only that ref, its reflog and new objects, and nothing outside `refs/remotes/origin/*`. **If the fetch fails,** the report says `fetch failed: <error>`, every worktree is `keep: fetch failed`, and no command is printed. Inside a sandbox that has no network, this is what happens.
+2. **The fetch, first.** `git -c core.hooksPath=/dev/null -c maintenance.auto=false -c gc.auto=0 -c fetch.writeCommitGraph=false fetch --no-auto-maintenance --no-auto-gc --no-write-commit-graph --no-tags --no-prune --no-write-fetch-head --no-recurse-submodules --refmap= origin +refs/heads/<default>:refs/remotes/origin/<default>`. It writes only that ref, its reflog and new objects, and nothing outside `refs/remotes/origin/*`; no maintenance, gc or commit-graph write runs. A shallow repository (`git rev-parse --is-shallow-repository`) keeps every worktree with `shallow repository`. The command is therefore a fetch plus a report, not read-only; it never changes a worktree or a local branch. **If the fetch fails,** the report says `fetch failed: <error>`, every worktree is `keep: fetch failed`, and no command is printed. Inside a sandbox that has no network, this is what happens.
 3. **Reads.** Every git read runs with `GIT_OPTIONAL_LOCKS=0`, so `git status` does not rewrite the index. A read that fails keeps that worktree with `unreadable (<read>)`.
-4. **The report.** The first line gives disk use: `disk: <p>% used on <mount> (limit <n>%)`. Here `<p>` comes from `statvfs` of the filesystem that holds the common git directory, and `<n>` is `[forge] disk_clean_percent`. Then one row per worktree, then the commands for every `remove` row, in order, single-quoted:
+4. **The report.** The first line gives disk use: `disk: <p>% used on <mount> (limit <n>%)`. Here `<p>` comes from `statvfs`, one line per filesystem that holds a worktree or the common git directory, each row naming its mount, and `<n>` is `[forge] disk_clean_percent`. `above_limit` is per mount. Then one row per worktree, then the commands for every `remove` row, in order, single-quoted:
 
    ~~~
    git -C '<main checkout>' worktree remove --force '<path>'
    git -C '<main checkout>' branch -d '<branch>'
    ~~~
 
-   `--force` is needed because of the ignored and untracked files, and it is safe only because the checks of 24.2 passed. `git branch -d` may refuse a squash-merged branch. The branch is then left, and it costs no disk space. `delphi merge cleanup <n>` removes it with spec 094's proof.
-5. **`--json`** prints the same data: `disk {percent, mount, limit, above_limit}`, `fetch {ok, error}`, and `rows [{path, branch, verdict, reason, commands}]`. It is validated against `schemas/forge-clean.schema.json`.
+   In fact each `remove` row's first command is bound to what was inspected, as one shell line that rechecks just before it deletes:
+
+   ~~~
+   test "$(git -C '<path>' rev-parse HEAD)" = '<tip>' && test "$(git -C '<path>' symbolic-ref -q HEAD)" = 'refs/heads/<branch>' && git -C '<path>' diff --quiet HEAD -- && test -z "$(git -C '<path>' ls-files -v | grep -E '^([a-z]|S) ')" && git -C '<main checkout>' worktree remove --force '<path>'
+   ~~~
+
+   If the tip, the branch, a tracked change or a hidden flag changed since the report, the line deletes nothing. `--force` is needed because of the ignored and untracked files, and it is safe only because the checks of 24.2 passed and this recheck holds. A claim taken between the report and the line is not rechecked: the skill runs the line straight after the report, and that gap is accepted with the late process of 24.4. `git branch -d` may refuse a squash-merged branch. The branch is then left, and it costs no disk space. `delphi merge cleanup <n>` removes it with spec 094's proof.
+5. **`--json`** prints the same data: `disk [{mount, percent, limit, above_limit}]`, each row's `mount`, `fetch {ok, error}`, and `rows [{path, branch, verdict, reason, commands}]`. It is validated against `schemas/forge-clean.schema.json`.
 6. **Exit codes.** 0 once a report is printed, including when every worktree is kept. 4 when the repository or `git worktree list` cannot be read; then no command is printed.
 7. **Processes.** It starts `git` and `gh` only, recorded in `crates/delphi/tests/spawn_sites.toml`. It signals nothing and never reads stdin.
 
 ### 24.4 Who deletes, and on what authority
 
 The agent's host runs the printed commands as the agent's own host commands, and its host judges them. Delphi grants nothing and runs no delete. So there is no GOVERNANCE §5.4 exception, no boundary, no trash, no ledger, no crash recovery and no charter change. §5.4 governs what Delphi's own paths do, and this amendment adds no Delphi path that deletes.
+
+**The report authorizes nothing.** A `remove` row is a fact, not a permission. The printed lines are run only from a host shell the agent's host already lets it use and judges (Claude Code's Bash, Copilot's shell, agy's shell), exactly as when the operator asks by hand. A Delphi seat, a bridge worker or any path that runs through Delphi's tool gate never runs them on the report's word: there they stay subject to the gate's own decision (GOVERNANCE §5.4, §5.5), and the skill says so. Taint rules are unchanged.
 
 Two residuals are accepted, by the operator's "i don't want a safety net just keep the disk clean":
 - **A crash during a delete** leaves what plain git leaves: a partly deleted tree, or a stale registration that `git worktree prune` clears. The next report keeps it (`unreadable` or `directory missing`), and the operator or an agent clears it by hand.
@@ -2071,6 +2080,8 @@ A new section, "Cleaning merged worktrees", goes in `skills/worktree-isolation/S
 - run `delphi forge clean` after each of their merges, then run the printed commands. The operator, verbatim: "clean on every merge. once everything is on main we don't need to be precious about it";
 - run it on demand, when the operator asks for a clean;
 - run it before taking a build slot (§23), and when its disk line shows usage above the limit (`above_limit: true`), run the printed commands before building. The operator, verbatim: "if the disk is above a configurable limit for space — let's call it 85% for now — that an agent could automatically purge…";
+- run the printed lines only from its host's own shell, never through a Delphi tool or seat, and straight after the report;
+- under disk pressure, act only on `remove` rows on the mount that is above the limit;
 - delete only worktrees the report marks `remove`, and touch nothing else: no `target/` directories, no other projects, no `keep` rows, no `git worktree prune`.
 
 `[forge] disk_clean_percent` is an integer from 50 to 99, default 85. A value outside that range is refused when the configuration loads.
@@ -2109,13 +2120,14 @@ All rows use real git with fixture repositories and a fake `gh`.
 | AC-A10-3 | A merge-commit merge, and a no-PR branch whose upstream was deleted, are `remove`. A no-PR branch that is an ancestor of `origin/main` with no upstream (a new worktree) is `keep: not on origin/main`. | `merge_commit_and_gone_upstream_remove`, `fresh_branch_is_kept` |
 | AC-A10-4 | Not on main, one case each, all kept: an open PR, a closed PR, commits after the merged PR not on main, a PR into `release/1.0`, a fork's PR (`isCrossRepository: true`), a row with a null field. | `not_on_main_keeps` (one case each) |
 | AC-A10-5 | One case per remaining keep reason of 24.2, each kept with its reason and no command printed: uncommitted change, live claim, key, slot, process inside, main checkout, current directory, detached, locked, operation in progress, directory missing, ownership unknown, unprintable path. | `each_keep_reason` (one case each) |
+| AC-A10-6b | Between report and execution, a tracked edit is made in one `remove` worktree and another's tip moves: each printed line deletes nothing. A worktree with an initialised submodule holding an edit, with `submodule.<name>.ignore=all`, is `keep: populated submodule`. A remote whose default branch moved from `main` to `trunk` while the local `origin/HEAD` still names `main` keeps every worktree with `default branch uncertain`. | `printed_line_rechecks`, `populated_submodule_keeps`, `moved_default_keeps` |
 | AC-A10-6 | Hidden flags: an edited file marked assume-unchanged, one marked skip-worktree, and a flag with no edit. `git status` is clean for all three, and each is `keep: hidden tracked change (<path>)`. | `assume_unchanged_keeps`, `skip_worktree_keeps`, `flag_without_edit_keeps` |
 | AC-A10-7 | A failed fetch (unreachable remote) keeps every worktree with `fetch failed`, prints no command, and exits 0. A failing `gh` keeps every worktree that needs the PR proof. | `failed_fetch_keeps_everything`, `failed_gh_keeps` |
 | AC-A10-8 | The report writes nothing. Snapshots (path, type, size, content hash) of every file under the common git directory and every worktree, taken before and after a run, differ only in `refs/remotes/origin/<default>`, its reflog, and new files under `objects/`. Each worktree's `index` keeps its bytes and mtime. A recording runner shows no `worktree remove`, `prune` or `lock`, no `branch`, no `update-index`, and `GIT_OPTIONAL_LOCKS=0` on every read. | `report_writes_nothing`, `report_runs_no_mutating_git` |
-| AC-A10-9 | The fetch's write set. With `remote.origin.prune=true`, `tagOpt=--tags`, an extra refspec `+refs/heads/*:refs/remotes/mirror/*` and a `reference-transaction` hook, a `for-each-ref` snapshot changes only `refs/remotes/origin/<default>`, no tag is added or removed, and the hook's marker file is absent. | `fetch_writes_only_origin_default` |
+| AC-A10-9 | The fetch's write set. With `remote.origin.prune=true`, `tagOpt=--tags`, an extra refspec `+refs/heads/*:refs/remotes/mirror/*` and a `reference-transaction` hook, `maintenance.auto=true`, `gc.auto=1` and `fetch.writeCommitGraph=true`, no `objects/info/commit-graph*` or maintenance lock appears, a `for-each-ref` snapshot changes only `refs/remotes/origin/<default>`, no tag is added or removed, and the hook's marker file is absent. | `fetch_writes_only_origin_default` |
 | AC-A10-10 | `--json` validates against `schemas/forge-clean.schema.json` and carries the same rows and commands as the text. A branch name with quotes or escape characters prints tamed, and its command is quoted exactly. | `clean_json_validates`, `clean_quotes_and_tames` |
-| AC-A10-11 | With a faked `statvfs`, the disk line and `above_limit` follow `disk_clean_percent`. The default is 85, and 49 or 100 is refused at load. | `disk_line_and_limit`, `disk_clean_percent_config` |
-| AC-A10-12 | `skills/worktree-isolation/SKILL.md` has the section of 24.5, naming the merge, on-demand and disk triggers and "only `remove` rows". The catalog, worker files and pack goldens match. | golden tests |
+| AC-A10-11 | With a faked `statvfs` and worktrees on two mounts, one disk line per mount appears and `above_limit` follows `disk_clean_percent` per mount. The default is 85, and 49 or 100 is refused at load. | `disk_line_and_limit`, `disk_clean_percent_config` |
+| AC-A10-12 | `skills/worktree-isolation/SKILL.md` has the section of 24.5, naming the merge, on-demand and disk triggers, "only `remove` rows", "only from the host's own shell, never through a Delphi tool or seat", and the per-mount rule. The catalog, worker files and pack goldens match. | golden tests |
 | AC-A10-13 | `docs/reference/cli.md`, `delphi.1`, `catalog.md` and `config.md` are regenerated. `merge cleanup`'s existing tests pass unchanged, and the slice's diff touches no path under `crates/delphi/src/merge/` (recorded in the tracker). | `cargo test -p delphi --test docs`, existing merge tests |
 
 ### 24.10 Not verified

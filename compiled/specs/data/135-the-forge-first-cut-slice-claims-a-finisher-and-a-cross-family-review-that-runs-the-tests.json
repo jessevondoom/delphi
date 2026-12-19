@@ -832,49 +832,49 @@
     },
     {
       "level": 3,
-      "line": 2039,
+      "line": 2040,
       "number": "24.3",
       "title": "The command"
     },
     {
       "level": 3,
-      "line": 2060,
+      "line": 2067,
       "number": "24.4",
       "title": "Who deletes, and on what authority"
     },
     {
       "level": 3,
-      "line": 2068,
+      "line": 2077,
       "number": "24.5",
       "title": "The skill"
     },
     {
       "level": 3,
-      "line": 2078,
+      "line": 2089,
       "number": "24.6",
       "title": "`delphi merge cleanup`"
     },
     {
       "level": 3,
-      "line": 2082,
+      "line": 2093,
       "number": "24.7",
       "title": "Superseded decisions"
     },
     {
       "level": 3,
-      "line": 2094,
+      "line": 2105,
       "number": "24.8",
       "title": "Slices"
     },
     {
       "level": 3,
-      "line": 2101,
+      "line": 2112,
       "number": "24.9",
       "title": "Acceptance criteria and tests"
     },
     {
       "level": 3,
-      "line": 2121,
+      "line": 2133,
       "number": "24.10",
       "title": "Not verified"
     }
@@ -882,7 +882,7 @@
   "schema_version": 1,
   "source": {
     "path": "specs/135-the-forge-first-cut-slice-claims-a-finisher-and-a-cross-family-review-that-runs-the-tests.md",
-    "sha256": "687e62ebcce0b77240e07569cabb213599f1deb8de7f05111a5d9f1c21a8a7a3"
+    "sha256": "0f2c4c1ca558db1b54d3cdf6f54e75027627c32ef624ee962c78599d56506185"
   },
   "source_status_at_hash": {
     "line": {
@@ -895,7 +895,7 @@
       },
       "text": "status: approved   # by the operator, 2026-11-20, IN ADVANCE, in a host session (\"build F0 to F2 then we can try F4?\"), said of a plan shown to them in that session (F0 slice claims, F1 a deterministic finisher, F2 a cross-family reviewer that can run the tests, F3 deferred, F4 a replay experiment). This text was written afterwards by an architect agent from that plan and the code; the operator has not read it line by line. No Council has read it. Open decisions (section 11) take their recommendations unless the operator says otherwise. F4 spends the operator's tokens and runs only on the operator's yes for it."
     },
-    "sha256": "687e62ebcce0b77240e07569cabb213599f1deb8de7f05111a5d9f1c21a8a7a3",
+    "sha256": "0f2c4c1ca558db1b54d3cdf6f54e75027627c32ef624ee962c78599d56506185",
     "word": "approved"
   },
   "spec": {
