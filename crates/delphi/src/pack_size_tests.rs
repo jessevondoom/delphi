@@ -383,7 +383,15 @@ fn the_ladder_keeps_its_host_rules_in_every_compact_pack_whatever_the_markers_sa
     for role in LADDER_ROLES {
         let compact = packs.base_pack_for(role, false, Detail::Compact, Some("claude-code")).unwrap();
         let full = packs.base_pack_for(role, false, Detail::Full, Some("claude-code")).unwrap();
-        for must in ["When a tool or a rung is missing, name the rung you could not use and why, and go on.", "`not_connected`, `not_approved`, `no_results`, `refused_by_host`"] {
+        // Each rung's host text survives the inside-only blocks around it (rungs 1, 3 and 4; rung 2 carries no marker).
+        for must in [
+            "When a tool or a rung is missing, name the rung you could not use and why, and go on.",
+            "`not_connected`, `not_approved`, `no_results`, `refused_by_host`",
+            "`knowledge_status`: `kb_retrieve`, `search_kb` and `search_memory` in a host.",
+            "**Trusted sources.**",
+            "through your host's own search and connector tools. You approve nothing, and you do not ask Delphi for access to them.",
+            "then the open web. In a host, use the host's search and fetch tools.",
+        ] {
             assert!(compact.contains(must), "{role}: the compact pack lacks {must:?}");
         }
         assert!(!compact.contains("Inside Delphi this rung is not available"), "{role}: the compact pack still says what only holds inside Delphi");
@@ -409,7 +417,11 @@ fn every_compact_pack_keeps_its_safety_text_after_the_compaction() {
         }
     };
     for role in packs.roles().unwrap().into_iter().map(|r| r.id) {
-        let Ok(pack) = packs.base_pack_for(&role, false, Detail::Compact, Some("claude-code")) else { continue }; // the messenger is not served
+        let pack = match packs.base_pack_for(&role, false, Detail::Compact, Some("claude-code")) {
+            Ok(pack) => pack,
+            Err(e) if e.starts_with("not_servable") => continue, // the messenger is not served
+            Err(e) => panic!("{role}: the compact pack failed: {e}"),
+        };
         check(
             &role,
             &pack,
