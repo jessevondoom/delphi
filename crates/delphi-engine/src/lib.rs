@@ -160,6 +160,7 @@ pub mod note_record;
 pub mod parity;
 pub mod plan;
 pub mod approval_input;
+pub mod approval_gate;
 pub mod talk_only;
 #[cfg(test)]
 mod talk_only_tests;

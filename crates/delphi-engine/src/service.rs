@@ -5,6 +5,8 @@
 //! authenticated the connection; this layer decides what each scope may do.
 
 use crate::approval::{Answer, Mode, ResolveError};
+use crate::approval_gate::{Asked, GateError};
+use crate::approval_input::{ClientKind, Form};
 use crate::engine::{Engine, RecoveryPlan};
 use crate::mission::{EngineError, MissionState};
 use delphi_core::event::EventEnvelope;
@@ -3796,7 +3798,7 @@ impl EngineService {
     }
 
     fn pending_json(&self) -> Value {
-        Value::Array(self.engine.broker.pending().iter().map(|r| r.event_payload()).collect())
+        Value::Array(self.engine.broker.pending().iter().map(|r| self.engine.broker.card(r)).collect())
     }
 
     /// The pending cards as a caller of this scope is sent them. A relay gets what the stream gave it: the agent-written text of a card whose
@@ -4938,7 +4940,7 @@ impl EngineService {
         let events = m.replay().map_err(|e| err(-32000, e.to_string()))?;
         let at: std::collections::HashMap<u64, String> = events.iter().filter(|e| e.kind == "decision.provisional").map(|e| (e.seq, e.timestamp.clone())).collect();
         let ledger: Vec<_> = crate::provisional::ledger_all(&events).into_iter().map(|d| { let t = at.get(&d.seq).cloned().unwrap_or_default(); (d, t) }).collect();
-        let cards: Vec<Value> = self.engine.broker.pending().iter().map(|r| r.event_payload()).collect();
+        let cards: Vec<Value> = self.engine.broker.pending().iter().map(|r| self.engine.broker.card(r)).collect();
         let mut list = crate::decision_model::list(&cards, &ledger);
         // What agents raised and the operator has not answered (`specs/044` §4.4), in the same order: Red, Amber, then the rest.
         list.extend(crate::decision_raised::open_entries(&events));
@@ -5757,12 +5759,23 @@ impl EngineService {
 
     fn approval_resolve(&self, p: Value, ctx: CallContext) -> RpcOutcome {
         need_console(&ctx)?;
-        self.resolve_card(&p, &format!("console-{}", ctx.client_id))
+        self.resolve_card(&p, &format!("console-{}", ctx.client_id), ClientKind::Chat)
     }
 
     /// A card answered by `by` (`console-<id>`, or `app:<key name>` for the app's `app.approval_resolve`, `specs/138a` §2.2): the same
     /// answers, the same refusals and the same bound check for either, so an app answer is exactly a console answer with another `by`.
-    pub(crate) fn resolve_card(&self, p: &Value, by: &str) -> RpcOutcome {
+    ///
+    /// `specs/058` §24.14 E3-6: an approving answer from the app must carry the renderer's evidence (`trusted`, `on_button`,
+    /// `past_guard`) and the card's `instance` and `plan_hash`, and goes through the approval gate. **Known gaps (part 2a and later):**
+    /// - A console approval is gated only when it carries an `origin` report, so an absent `origin` takes the legacy `resolve_bound`
+    ///   branch: **terminal enforcement is not in this change.** Part 2a (spec 058 §26, spec 146 §18) makes the `tty_card_code` origin
+    ///   mandatory for every terminal allow and closes that branch.
+    /// - The app's `trusted` and `on_button` are the renderer's report; the bridge attests only `past_guard`. A one-use confirmation
+    ///   minted in the Tauri side's trusted UI and verified by the daemon is not built.
+    /// - `approval.relay_resolve` (below) can allow a non-Red card through `resolve_bound` without the gate.
+    ///
+    /// A denial is never gated.
+    pub(crate) fn resolve_card(&self, p: &Value, by: &str, client: ClientKind) -> RpcOutcome {
         // Bound to the card, its workspace and the exact action shown (`specs/137` AC-20).
         let (Some(id), Some(hash), Some(ws)) = (p["approval_id"].as_str(), p["payload_blake3"].as_str(), p["workspace"].as_str()) else {
             return Err(err(code::INVALID_PARAMS, "`approval_id`, `workspace` and `payload_blake3` are required"));
@@ -5774,7 +5787,28 @@ impl EngineService {
             Some("deny") => Answer::Deny { reason: p["reason"].as_str().unwrap_or("").chars().take(500).collect() },
             _ => return Err(err(code::INVALID_PARAMS, "`decision` must be allow, allow_similar, allow_session or deny")),
         };
-        match self.engine.broker.resolve_bound(ws, id, hash, answer, by) {
+        let approving = !matches!(answer, Answer::Deny { .. });
+        let gated = match (approving, client) {
+            (false, _) => None,
+            (true, ClientKind::App) => Some((Form::BoundAction, crate::approval_gate::app_evidence_of(p))),
+            (true, _) if p["origin"].is_object() => match crate::approval_gate::tty_evidence_of(&p["origin"]) {
+                Ok(ev) => Some((Form::Words, Some(ev))),
+                Err(why) => return Err(err(code::FORBIDDEN, why.say())),
+            },
+            (true, _) => None,
+        };
+        let result = match gated {
+            None => self.engine.broker.resolve_bound(ws, id, hash, answer, by),
+            Some((form, ev)) => {
+                let asked = Asked { workspace: ws, id, hash, plan_hash: p["plan_hash"].as_str().unwrap_or(""), instance: p["instance"].as_str().unwrap_or("") };
+                match self.engine.broker.resolve_gated(client, form, ev, &asked, answer, by) {
+                    Ok(r) => Ok(r),
+                    Err(GateError::Refused(r)) => return Err(err(code::FORBIDDEN, r.say())),
+                    Err(GateError::Resolve(e)) => Err(e),
+                }
+            }
+        };
+        match result {
             Ok(r) => Ok(r.event_payload(id, by)),
             Err(ResolveError::Gone { resolution, by }) => Err(RpcError { code: code::NOT_FOUND, message: format!("{}", ResolveError::Gone { resolution: resolution.clone(), by: by.clone() }), data: Some(json!({"by": by, "resolution": resolution.map(|r| r.event_payload(id, "")) })) }),
             Err(e) => Err(err(code::INVALID_PARAMS, e.to_string())),
@@ -5786,6 +5820,10 @@ impl EngineService {
     /// "allow similar"), and **cannot allow a Red card**, whatever the channel, so a stolen mailbox or chat
     /// account can deny anything but approve only what the operator already treats as routine. The answer is
     /// still bound to the payload hash and still loses to an earlier answer or a timeout.
+    ///
+    /// **Known gap** (`specs/058` §24.14 E3-6, not closed by the approval gate): an allow through this method commits through
+    /// `resolve_bound` without the ledger, so it carries no origin evidence, no instance and no plan hash. Its limits above (non-Red,
+    /// no merge, no withheld card, step-up for Red) are its only guard until the relay is routed through the gate.
     fn approval_relay_resolve(&self, p: Value, ctx: CallContext) -> RpcOutcome {
         if ctx.scope != Scope::Relay {
             return Err(err(code::FORBIDDEN, "this method is for the relay scope; the console uses approval.resolve"));
@@ -16799,8 +16837,42 @@ mod tests {
         json!({"approval_id": id, "workspace": ws, "payload_blake3": hash, "decision": decision})
     }
 
-    async fn app_answers(svc: &Arc<EngineService>, p: Value) -> RpcOutcome {
+    /// An answer as the app sends one: an approval carries the card's instance and plan hash and a trusted press on the button (the
+    /// bridge's guard has passed), unless the test already put its own evidence in.
+    async fn app_answers(svc: &Arc<EngineService>, mut p: Value) -> RpcOutcome {
+        let live = p["approval_id"].as_str().and_then(|id| svc.engine.broker.get(id)).map(|r| svc.engine.broker.card(&r));
+        if let (Some(card), true, None) = (live, p["decision"] != "deny", p.get("trusted")) {
+            p["instance"] = card["instance"].clone();
+            p["plan_hash"] = card["plan_hash"].clone();
+            for k in ["trusted", "on_button", "past_guard"] {
+                p[k] = json!("1");
+            }
+        }
         svc.app_act(APP_KEY, "app.approval_resolve", p).await.expect("an answer method")
+    }
+
+    /// `specs/058` §24.14 E3-6: an approving app answer without the renderer's evidence, or with another card's instance, is refused and
+    /// the card stays pending; a denial needs none.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn spec_058_e3_an_app_approval_needs_the_evidence_and_the_instance() {
+        use crate::approval::Tier as T;
+        let f = setup(vec![], 5.0, |_| {});
+        let svc = EngineService::new(f.engine.clone(), "m1");
+        svc.adopt(f.m.clone());
+        app_key_holds(&f, &["read", "answer"]);
+        let (_w, id, hash, ws) = raise(&f, T::Amber, "write_file", "write_file specs/**", json!({"path": "specs/009-a.md"}), Duration::from_secs(60));
+        let bare = svc.app_act(APP_KEY, "app.approval_resolve", answer(&id, &ws, &hash, "allow")).await.unwrap();
+        assert_eq!(bare.unwrap_err().code, code::FORBIDDEN, "no evidence");
+        let mut stale = answer(&id, &ws, &hash, "allow");
+        for k in ["trusted", "on_button", "past_guard"] {
+            stale[k] = json!("1");
+        }
+        stale["instance"] = json!("old");
+        stale["plan_hash"] = json!(hash);
+        assert_eq!(svc.app_act(APP_KEY, "app.approval_resolve", stale).await.unwrap().unwrap_err().code, code::FORBIDDEN, "another instance");
+        assert!(f.engine.broker.get(&id).is_some(), "still pending");
+        let denied = app_answers(&svc, answer(&id, &ws, &hash, "deny")).await.unwrap();
+        assert_eq!(denied["resolution"].as_str(), Some("denied"));
     }
 
     /// AC-3: an app answer goes through `resolve_bound` as a console answer does: refused for another workspace, a changed action, a card

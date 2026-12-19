@@ -381,6 +381,10 @@ pub struct Card {
     /// The card's workspace: echoed in the answer, which the daemon binds to it (`specs/137` AC-20).
     pub workspace: String,
     pub payload_blake3: String,
+    /// The plan hash and the instance nonce the daemon showed with the card (`specs/058` §24.14 E3-6 item 2): an approving answer
+    /// from an inline console echoes them. A card from an older daemon has neither, and an answer then goes the old way.
+    pub plan_hash: String,
+    pub instance: String,
     pub tier: String,
     pub payload: Value,
     /// When the card was last shown as the one being answered: the focus guard counts from here.
@@ -403,6 +407,8 @@ impl Card {
             approval_id: payload["approval_id"].as_str().unwrap_or("").into(),
             workspace: payload["workspace"].as_str().unwrap_or("").into(),
             payload_blake3: payload["payload_blake3"].as_str().unwrap_or("").into(),
+            plan_hash: payload["plan_hash"].as_str().unwrap_or("").into(),
+            instance: payload["instance"].as_str().unwrap_or("").into(),
             payload: payload["payload"].clone(),
             rendered_at: now,
             tool: payload["tool"].as_str().unwrap_or("?").into(),
@@ -564,6 +570,14 @@ pub fn relay_refusal(env_names: &[String], parents: Option<&[String]>, obs: &Lin
         parent_names: parents.unwrap_or_default().to_vec(),
     };
     delphi_engine::approval_input::tty_evidence(&probe, true).err().map(|n| n.say())
+}
+
+/// What the reader observed about an answered line, as the daemon's gate takes it (`approval_gate::tty_evidence_of`). Ancestry that
+/// could not be read is `null`, which the daemon takes as no evidence.
+fn origin_report(env: &[String], parents: Option<&[String]>, obs: &LineObs) -> Value {
+    // Only the variables a multiplexer sets are named; the rest of the environment stays here.
+    let env: Vec<&String> = env.iter().filter(|n| matches!(n.as_str(), "TMUX" | "STY")).collect();
+    json!({"own_tty": obs.own_tty, "after_guard": obs.read_after_guard, "pasted": obs.pasted, "paste_observable": obs.paste_observable, "env": env, "parents": parents})
 }
 
 /// The names of this process's parent processes (`ps`), or `None` when the walk failed, printed something unparseable, or ran
@@ -2237,11 +2251,20 @@ impl Session {
                 // `specs/058` §24.14 E3-6 item 3: a terminal that cannot show where an answer came from (a multiplexer or a relay,
                 // OD-E3-1 (a)) has no evidence, so it approves nothing and points to the app.
                 let obs = obs_of(self.line_seen.take(), self.opened_tty.is_some() && self.opened_tty == tty_name(), card.may_answer(read_at).is_ok());
-                if let Some(why) = relay_refusal(&std::env::vars().map(|(k, _)| k).collect::<Vec<_>>(), parent_names().as_deref(), &obs) {
+                let (env, parents) = (std::env::vars().map(|(k, _)| k).collect::<Vec<_>>(), parent_names());
+                if let Some(why) = relay_refusal(&env, parents.as_deref(), &obs) {
                     self.shared.say(&format!("{why}\n"));
                     return true;
                 }
-                match self.cmd.call("approval.resolve", resolve_params(&card, d)) {
+                // An approving answer from a reader that saw its line (the inline console) reports what it saw, and the daemon's gate
+                // decides on it; the plain line console's cooked read reports nothing and answers as on main until part 2a.
+                let mut params = resolve_params(&card, d);
+                if !obs.cooked && d != Decision::Deny {
+                    params["instance"] = json!(card.instance);
+                    params["plan_hash"] = json!(card.plan_hash);
+                    params["origin"] = origin_report(&env, parents.as_deref(), &obs);
+                }
+                match self.cmd.call("approval.resolve", params) {
                     // Answered: the next waiting card is shown now, not when the daemon's `approval.resolved` arrives.
                     Ok(_) => self.shared.print(|s| s.resolved(&card.approval_id, Instant::now())),
                     Err(e) => self.shared.say(&format!("{}\n", rpc_error(&e))),
@@ -2876,6 +2899,19 @@ mod tests {
         assert!(relay_refusal(&none, Some(&none), &LineObs { pasted: true, ..cooked }).is_some(), "a seen paste is refused even when cooked");
         assert!(relay_refusal(&none, None, &cooked).is_some() && relay_refusal(&["TMUX".into()], Some(&none), &cooked).is_some());
         assert!(relay_refusal(&none, Some(&none), &LineObs { own_tty: false, ..cooked }).is_some());
+    }
+
+    /// `specs/058` §24.14 E3-6: the origin an inline console sends names only multiplexer variables and what its reader saw; a seen
+    /// paste and unreadable ancestry are carried as they were, not made clean.
+    #[test]
+    fn spec_058_e3_the_origin_report_carries_what_the_reader_saw_and_no_environment() {
+        let seen = LineObs { cooked: false, own_tty: true, paste_observable: true, pasted: false, read_after_guard: true };
+        let env = vec!["PATH".to_string(), "TMUX".to_string(), "SECRET_TOKEN".to_string()];
+        let o = origin_report(&env, Some(&["zsh".to_string()]), &seen);
+        assert_eq!(o, json!({"own_tty": true, "after_guard": true, "pasted": false, "paste_observable": true, "env": ["TMUX"], "parents": ["zsh"]}));
+        let pasted = origin_report(&env, None, &LineObs { pasted: true, ..seen });
+        assert_eq!((pasted["pasted"].as_bool(), pasted["parents"].is_null()), (Some(true), true));
+        assert!(!o.to_string().contains("SECRET_TOKEN"));
     }
 
     // ── `specs/146` §17.1 item 6 (146-A6 G4, row 71): spec 102's first-run history notice on a gated attach ─────────────────────
