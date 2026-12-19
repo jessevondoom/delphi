@@ -859,6 +859,18 @@ pub const UNANIMOUS: &str = "Unanimous — no unresolved P0/P1 (Red-Team concurs
 
 /// Deterministic escalation (`specs/003` §4.1): any unresolved P0, conflicting recommendations, or a
 /// Red-Team that did not take part or did not concur without saying why. An agent does not decide this.
+/// `specs/089` §20 rules 1 and 3: a Panel or `ask_family` seat whose answer was kept although the checkout changed during its run carries
+/// the advisory line (`harness.checkout_changed` of this seat's run, written after `from`). A seat that answers a schema (a Round 2
+/// critique) does not: a line after its object would make it unreadable, and the event keeps the advisory.
+fn with_checkout_advisory(m: &MissionState, task_id: &str, role: &str, from: usize, st: Stance) -> Stance {
+    let Stance::Said(text) = st else { return st };
+    let line = m.replay().ok().and_then(|evs| evs.iter().skip(from).rev().find(|e| e.kind == "harness.checkout_changed" && e.task_id.as_deref() == Some(task_id) && e.agent.as_deref() == Some(role)).and_then(|e| e.payload["advisory"].as_str().map(String::from)));
+    match line {
+        Some(l) => Stance::Said(format!("{text}\n\n[{l}]")),
+        None => Stance::Said(text),
+    }
+}
+
 pub fn decide(round2: &Round2) -> Decision {
     let mut unresolved = Vec::new();
     for (seat, c) in round2 {
@@ -1690,7 +1702,10 @@ impl Engine {
         };
         // Only a seat that is tool-less for Delphi's tools and reads no peer text can be a forge reader.
         let _reads = read_root.filter(|_| tools_none && stances.is_none()).map(|r| crate::forge_tools::ReadMark::new(&self.forge_reads, h.handoff_id.clone(), r.to_path_buf()));
-        self.run_seat(m, task_id, h, slices, schema, self.settings.council_seat_timeout).await
+        let from = m.replay().map(|e| e.len()).unwrap_or(0);
+        let answers_in_text = schema.is_none();
+        let st = self.run_seat(m, task_id, h, slices, schema, self.settings.council_seat_timeout).await;
+        if answers_in_text { with_checkout_advisory(m, task_id, role, from, st) } else { st }
     }
 
     /// One tool-less Round 1 seat that reads `slices` besides its pointers: a batch of a branch's diff for `ask_family` (`specs/135`
@@ -1700,7 +1715,9 @@ impl Engine {
     pub async fn panel_foreign_run_seat_slices(self: &Arc<Self>, m: &Arc<MissionState>, task_id: &str, panel_brief: String, proposition: &str, role: &str, family: &str, slices: Vec<ContextSlice>) -> Stance {
         let plan = SeatPlan { role: role.to_string(), family: family.to_string(), avoid: vec![], tier: Some(self.role_default_tier(role)) };
         let h = self.council_handoff(m, task_id, role, "r1", &plan, panel_brief, pointers_from_prompt(proposition));
-        self.run_seat_toolless(m, task_id, h, slices, None, self.settings.council_seat_timeout).await
+        let from = m.replay().map(|e| e.len()).unwrap_or(0);
+        let st = self.run_seat_toolless(m, task_id, h, slices, None, self.settings.council_seat_timeout).await;
+        with_checkout_advisory(m, task_id, role, from, st)
     }
 
     /// A host Panel's Round 1 has released (`specs/086` §4): the stances join the log as a daemon Council's do, and the plan is recorded
