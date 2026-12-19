@@ -4,7 +4,7 @@ title: "135: The forge, first cut: slice claims, a finisher, and a cross-family 
 author: architect
 timestamp: 2026-11-20T00:00:00Z
 status: approved   # by the operator, 2026-11-20, IN ADVANCE, in a host session ("build F0 to F2 then we can try F4?"), said of a plan shown to them in that session (F0 slice claims, F1 a deterministic finisher, F2 a cross-family reviewer that can run the tests, F3 deferred, F4 a replay experiment). This text was written afterwards by an architect agent from that plan and the code; the operator has not read it line by line. No Council has read it. Open decisions (section 11) take their recommendations unless the operator says otherwise. F4 spends the operator's tokens and runs only on the operator's yes for it.
-approved_by: operator (2026-11-20, in advance, on the plan; 135-A7 approved 2026-12-18, PR #1295, at 376604c2a, "approve 135-A7"; 135-A8 approved 2026-12-18, PR #1301, at 381d5fb4b7aa, "approve […] 135-A8 (#1301) […]")
+approved_by: operator (2026-11-20, in advance, on the plan; 135-A7 approved 2026-12-18, PR #1295, at 376604c2a, "approve 135-A7"; 135-A8 approved 2026-12-18, PR #1301, at 381d5fb4b7aa, "approve […] 135-A8 (#1301) […]"; 135-A8 erratum E1 approved 2026-12-18, PR #1331, at 108b796e9bbae9dc802673a3f476700c69105ff7, "approve 135-A8 erratum E1 at 108b796 with the Council waiver")
 governed_by: "GOVERNANCE.md"
 review_rubric: "REVIEW.md"
 source_type: internal_generated
@@ -1200,7 +1200,7 @@ This amendment depends on the draft amendment of spec 089 in PR #1300: without i
 - Copilot's confinement (the probe above, not run); Codex's (deferred).
 - Whether `ask_family` already fails over within a family today; `t_0004` suggests it does not.
 
-**Erratum E1 (draft, 2026-12-18).** A builder stopped before writing code on A8-S1 because §21 leaves four things open. This erratum changes a rule in item 3 and the slice table, so it binds only once approved, as an amendment does (cross-family read first). Where it differs from the text above, it wins.
+**Erratum E1 (approved 2026-12-18 by the operator, at 108b796, in the words "approve 135-A8 erratum E1 at 108b796 with the Council waiver"; Council review waived by those words; cross-family reads t_0084 to t_0089, the last with no P0, its P1 folded in at that head).** A builder stopped before writing code on A8-S1 because §21 leaves four things open. This erratum changes a rule in item 3 and the slice table; it is approved as above. Where it differs from the text above, it wins.
 
 **E1.1 Rubric copies: both copies are enforced, and drift is recorded, not refused (replaces the last two sentences of item 3's "Rubric copies").**
 1. *What the seat gets.* The copy's `REVIEW.md` and `GOVERNANCE.md` are the copies the workspace's ratified store holds for the registered project being read (GOVERNANCE §5.2, `[REV-SEC-04]`). They are never taken from the tree under review. This holds for a seat with reads and for a toolless one.
