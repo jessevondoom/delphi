@@ -4,7 +4,7 @@ title: "001: Governance Enforcement, Agent/Skill Manifests & Handoff Schemas"
 author: architect
 timestamp: 2026-10-23T07:48:00Z
 status: approved   # by the operator, 2026-10-23, after Council 002
-approved_by: operator (2026-10-23, after Council 002; 001-A6 approved 2026-12-05; 001-A8 approved 2026-12-12, PR #1158, at 4ccfdca58a02, "approve and merge 1158"; 001-A9 approved 2026-12-18, PR #1293, at b0bc5fb5cf1f, "1293 is approved"; 001-A10 approved 2026-12-18, PR #1303, at e0139f5ca91e, "approve 001-A10 (#1303), […]"; 001-A11 approved 2026-12-19, PR #1350, at 0fb22d998, "approve 087-A3 at 425524276, 001-A11 at 0fb22d998 and 106-A9 at 83b68b565, and skip A9b")   # line added on the operator's words, 2026-12-05 - "merge 1018 and add approved_by to spec 001"
+approved_by: operator (2026-10-23, after Council 002; 001-A6 approved 2026-12-05; 001-A8 approved 2026-12-12, PR #1158, at 4ccfdca58a02, "approve and merge 1158"; 001-A9 approved 2026-12-18, PR #1293, at b0bc5fb5cf1f, "1293 is approved"; 001-A10 approved 2026-12-18, PR #1303, at e0139f5ca91e, "approve 001-A10 (#1303), […]"; 001-A11 approved 2026-12-19, PR #1350, at 0fb22d998, "approve … 001-A11 at 0fb22d998 …" (an excerpt: one line approved several specs; the rest of it names the others))   # line added on the operator's words, 2026-12-05 - "merge 1018 and add approved_by to spec 001"
 governed_by: "GOVERNANCE.md"
 review_rubric: "REVIEW.md"
 source_type: user_ratified
@@ -1075,7 +1075,7 @@ Total about 50-69 hours. The gated-tool list, the daemon's stamping input and th
 
 ## 6J. Amendment 001-A11 (approved 2026-12-19): one header per message; a role's result is shown in its own voice
 
-**Status: approved** by the operator on 2026-12-19 (PR #1350, at 0fb22d998), in their words: "approve 087-A3 at 425524276, 001-A11 at 0fb22d998 and 106-A9 at 83b68b565, and skip A9b". Revision 2. The companion of `specs/087` §14 (`specs/087` §14), asked for by the operator on 2026-12-19 in a host session. The quotes are in `specs/087` §14.1.
+**Status: approved** by the operator on 2026-12-19 (PR #1350, at 0fb22d998), in their words: "approve … 001-A11 at 0fb22d998 …". Revision 2. The companion of `specs/087` §14 (`specs/087` §14), asked for by the operator on 2026-12-19 in a host session. The quotes are in `specs/087` §14.1.
 - **Reviews.** Cross-family red-team read t_0008: changes, no P0. Answered here. No Council has read it.
 - **Activation.** It takes effect together with `specs/087` §14 as one presentation change: neither applies without the other.
 - **Scope.** It changes display rules and guidance text, and one renderer rule where Delphi renders (item 5). No envelope field, hash, route, delivery rule or authority changes.
