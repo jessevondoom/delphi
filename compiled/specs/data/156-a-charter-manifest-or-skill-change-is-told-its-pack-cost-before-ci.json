@@ -16,55 +16,61 @@
     },
     {
       "level": 2,
-      "line": 35,
+      "line": 39,
       "number": "2",
       "title": "Non-goals"
     },
     {
       "level": 2,
-      "line": 41,
+      "line": 46,
       "number": "3",
       "title": "Design"
     },
     {
       "level": 2,
-      "line": 49,
+      "line": 68,
       "number": "4",
       "title": "Simpler alternative considered"
     },
     {
       "level": 2,
-      "line": 53,
+      "line": 72,
       "number": "5",
-      "title": "Options considered"
+      "title": "Options considered and review"
+    },
+    {
+      "level": 3,
+      "line": 90,
+      "number": "5.1",
+      "title": "The transition"
     },
     {
       "level": 2,
-      "line": 59,
+      "line": 94,
       "number": "6",
       "title": "Acceptance criteria"
     },
     {
       "level": 2,
-      "line": 70,
+      "line": 108,
       "number": "7",
       "title": "Verification Plan"
     },
     {
       "level": 2,
-      "line": 79,
+      "line": 118,
       "number": "8",
       "title": "Slices"
     },
     {
       "level": 2,
-      "line": 90,
+      "line": 129,
       "number": "9",
       "title": "Open decisions"
     },
     {
       "level": 2,
-      "line": 97,
+      "line": 136,
       "number": "10",
       "title": "Not verified"
     }
@@ -72,7 +78,7 @@
   "schema_version": 1,
   "source": {
     "path": "specs/156-a-charter-manifest-or-skill-change-is-told-its-pack-cost-before-ci.md",
-    "sha256": "66edd5ade33de4ac1013135a92f74ef268472487db9d9028d7a47bec9458c8f6"
+    "sha256": "19425480bf8ae20ad4c45b0b3e39485df382019d5f891bf1a48dac99ccc0ab44"
   },
   "source_status_at_hash": {
     "line": {
@@ -85,7 +91,7 @@
       },
       "text": "status: draft"
     },
-    "sha256": "66edd5ade33de4ac1013135a92f74ef268472487db9d9028d7a47bec9458c8f6",
+    "sha256": "19425480bf8ae20ad4c45b0b3e39485df382019d5f891bf1a48dac99ccc0ab44",
     "word": "draft"
   },
   "spec": {
@@ -100,11 +106,11 @@
   "summary": {
     "kind": "quote",
     "span": {
-      "end": 1101,
+      "end": 1230,
       "end_line": 20,
       "line": 20,
-      "start": 881
+      "start": 976
     },
-    "text": "Scope: one way to measure what each role's pack costs, read by both the existing size test and a new read-only command, and a report of the change a branch makes before it reaches CI. The bounds themselves do not change."
+    "text": "Scope: one way to measure what each role's pack costs, read by both the existing size test and a new read-only command, and a report of the change a branch makes before it reaches CI. The bounds themselves do not change, and only the operator raises one."
   }
 }

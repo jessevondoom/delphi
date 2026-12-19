@@ -6,29 +6,33 @@ timestamp: "2026-12-19T00:00:00Z"
 status: draft
 reviewed_by: []   # no Council, Panel or cross-family read yet
 source_type: internal_generated
-confidence: medium   # every code fact below was read at main 3f1ec1fa7; the time a base-ref measure takes is not measured
+confidence: medium   # every code fact below was read at main a6c80e813; the time a base-ref measure takes is not measured
 source_mission: 2026-12-19-host-lessons
 tags: [packs, sizes, charter, skills, manifests, forge, finish, ci, tooling]
 ---
 
 # Spec 156: Pack cost before CI
 
-> **Status: draft.** Nothing here may be built before the operator approves it. Parts 3.2 and 3.4 apply to every Delphi install; parts 3.1, 3.3 and 3.5 concern Delphi's own repository, where the pack sizes are pinned by a test.
+> **Status: draft.** Nothing here may be built before the operator approves it. §3 item 3 applies to every Delphi install, and item 4 to any repository with Delphi's layout; items 1, 2, 5 and 6 concern Delphi's own repository, where the pack sizes are pinned by a test. Revised after one cross-family red-team read (§5).
 
 ## 1. Scope and problem
 
-Scope: one way to measure what each role's pack costs, read by both the existing size test and a new read-only command, and a report of the change a branch makes before it reaches CI. The bounds themselves do not change.
+Scope: one way to measure what each role's pack costs, read by both the existing size test and a new read-only command, and a report of the change a branch makes before it reaches CI. The bounds themselves do not change, and only the operator raises one.
 
 Every compact pack carries the charter excerpt, the role's manifest body, its heuristics and lessons, and its skill index (spec 106 §3). Any change to those files changes what every host session loads.
 
-**In Delphi's own repository the sizes are pinned** by `crates/delphi/src/pack_size_tests.rs` (at `main` 3f1ec1fa7):
+**In Delphi's own repository the sizes are pinned** by `crates/delphi/src/pack_size_tests.rs` (at `main` a6c80e813):
 
-- every release role's compact pack at its measured size plus 10 percent (`:57`), with the measured sizes in `MEASURED` (`:10-33`);
-- the orchestrator's compact pack at 26,624 bytes (`:80`);
-- the builder's compact pack at its pin plus 10 percent (`builder_pack_bound`, `:87-90`), each builder skill without a path or topic trigger at 8,192 bytes (`SKILL_BOUND`, `:94`), each skill section at 8,192 (`SECTION_BOUND`, `:92`), and the merge, CI and pull request task at 32,768 (`TASK_BOUND`, `:96`);
-- three items over their bound held at a ceiling instead (`OVER_AT_J5`, `:108-112`), the task among them at 59,392 bytes.
+- every release role's compact pack at its pin plus 10 percent (`:59`), with the pins in `MEASURED` (`:10-34`); the orchestrator's pin is 26,769 bytes (`:15`);
+- the orchestrator's compact pack also under a hard cap of 27,648 bytes (`:82`; spec 106 §11 G1 item 3, Erratum 2). Both checks apply;
+- the builder's compact pack at its pin plus 10 percent (`builder_pack_bound`, `:90-93`), each builder skill without a path or topic trigger at 8,192 bytes (`SKILL_BOUND`, `:97`), each skill section at 8,192 (`SECTION_BOUND`, `:95`), and the merge, CI and pull request task at 32,768 (`TASK_BOUND`, `:99`);
+- three items over their bound held at a ceiling instead (`OVER_AT_J5`, `:111-115`), the task among them at 59,392 bytes; `budget_faults` (`:121-138`) fails an entry that is back within its bound or no longer measured.
 
-The sizes are printed only with `eprintln!` (`:64`, `:197`, `:227`), which a passing `cargo test` hides. A contributor learns that a change crossed a bound when the test fails, locally or in CI. Host sessions reported that a one-sentence charter change failed CI twice in one day, once on a hold and once on a +10 percent bound, with no warning beforehand (a session report, not checked against CI history).
+The sizes are printed only with `eprintln!` (`:66`, `:200`, `:230`), which a passing `cargo test` hides. A contributor learns that a change crossed a bound when the test fails, locally or in CI. Host sessions reported that a one-sentence charter change failed CI twice in one day, once on a hold and once on a +10 percent bound, with no warning beforehand (a session report, not checked against CI history).
+
+**Nothing stops a branch from raising its own bound.** The bounds are constants in an ordinary source file; a branch that grows a pack can raise the constant in the same diff, and the test then passes.
+
+**No one Delphi command pushes a branch.** `delphi forge finish` writes the pull-request body and pushes nothing (`crates/delphi/src/finisher.rs`). Branches reach the remote through the contributor's own `git push`, `delphi forge sync --push` (`crates/delphi/src/forge_sync.rs:559`), `delphi merge`'s refresh (`crates/delphi/src/merge/refresh.rs:442`), and the daemon's worktree pull request (`crates/delphi-engine/src/worktree.rs:586`, with hooks off). A check "before the push" has no single place to live.
 
 **In any install** the same question exists without the test: an operator who edits their workspace's charter, a role's lessons or a skill changes what every host session loads, and nothing tells them by how much.
 
@@ -36,44 +40,79 @@ The sizes are printed only with `eprintln!` (`:64`, `:197`, `:227`), which a pas
 
 - No change to any bound or hold (spec 106 §3 item 7, §9 and §14.6 own them).
 - No automatic trimming of any text.
-- No new gate in CI: the test stays the gate.
+- No new merge gate beyond listing one data file in `merge-gates.toml`: the test stays the check.
+- No stop at push time (1, last two paragraphs): the report comes earlier and CI decides.
 
 ## 3. Design
 
-1. **One measure, one budget file (Delphi's own repository).** The measured sizes, bounds and holds move from test constants into `crates/delphi/pack-budgets.toml`: per role, its measured size and bound; per builder task and skill, its bound and hold. The test and the command below both read it through one function, `pack_budget::measure(home, budgets) -> Vec<Measure>`, so the two cannot drift. The test keeps every assertion it has today, including the rule that an `OVER_AT_J5` entry already within its bound fails until it is removed (`budget_faults`, `pack_size_tests.rs:118-135`).
-2. **`delphi packs size [--workspace <name>] [--role <id>] [--json]`, for any install.** It builds each servable role's compact and full pack from the workspace's ratified files and prints `role, compact bytes, full bytes`. When a budget file applies (Delphi's own repository, or `[packs] budgets = "<path>"` in the operator's config, OD-2), it also prints each bound, the headroom and the holds. It is read-only, writes nothing and needs no daemon.
-3. **`--against <git-ref>`, in a repository that seeds packs** (Delphi's own, or one with a `delphi init`-compatible layout). It builds the packs from a temporary checkout of `<ref>` and from the working tree, with the same `init` the test uses, and prints a delta per role and per builder task and skill: `base, head, delta, bound, headroom`. A line that would fail the test is marked `would fail`, with the test's own message.
-4. **In the finish step.** `delphi forge finish --body` runs the measure against the merge base when the diff touches `GOVERNANCE.md`, `REVIEW.md`, `agents/**`, `skills/**`, `context/heuristics.md` or a theme, prints the table, and puts it in the pull-request body. A `would fail` line stops `finish` before the push, with `next: trim, or measure again and update pack-budgets.toml and spec 106 §9`. `delphi forge preflight` prints the same table for an open pull request.
-5. **The test reports headroom.** On failure, the assertion message carries the whole table of head sizes and bounds, so a CI log shows every near miss at once, not only the first.
+1. **One budget file, raised only through the operator (Delphi's own repository).**
+   - The pins, bounds and holds move from test constants into `crates/delphi/pack-budgets.toml`, size numbers only. Every assertion that is not a number stays in test code: which roles and inputs are measured, the pin plus 10 percent rule, the hard cap rule, and `budget_faults`' rules.
+   - The file is listed in `merge-gates.toml`, so a change to it merges only with the operator at a terminal, and it is a change to spec 106 §9, which the operator approves.
+   - **A pull request is measured against the base's budgets.** The CI step (in `.github/`, itself a gated path) reads the file from the pull request's base commit with `git show <base>:crates/delphi/pack-budgets.toml` and passes it to the test, so a raise in the branch does not turn a fail into a pass. A push to `main` and a release build read the file at the commit being built, which reached `main` through the gate. A local `cargo test` reads the working tree's file and says so in its report.
+   - This does not make the test tamper-proof: a branch could also change the test code. That is ordinary code review, as today. The file move makes a raise visible and gated; it adds no guard beyond that.
+2. **The file is checked as strictly as the constants were.**
+   - Keys are unique; a duplicate is an error, not "last one wins".
+   - Coverage is exact against lists the test builds independently of the file: the servable roles from the seeded workspace, and the builder's skills, sections and task from its manifest. A measured item with no entry is an error; an entry with nothing measured is an error (stale). `messenger`, which has no pin today, is an explicit entry with no pin.
+   - An unknown key or a value that is not a positive integer is an error.
+   - One function, `pack_budget::measure(home, budgets) -> Vec<Measure>`, serves the test and the command below, so the two cannot drift.
+3. **`delphi packs size [--workspace <name>] [--role <id>] [--json]`, for any install.** It builds each servable role's compact and full pack from the workspace's ratified files and prints `role, compact bytes, full bytes`. It is read-only, writes nothing and needs no daemon. When a budget file applies, it also prints each bound, the headroom and the holds:
+   - in Delphi's own repository, `crates/delphi/pack-budgets.toml`;
+   - in any other install, only the file `[packs] budgets = "<path>"` names in the operator's config (OD-2). An operator's budgets are advisory: they label lines `over`, and nothing fails, blocks or exits non-zero because of them.
+4. **`--against <git-ref>`: blobs as data, nothing checked out or built.** The installed binary reads, with `git -c core.hooksPath=/dev/null cat-file --batch` (no filters, no textconv, no hooks), only blobs at an allowlist of paths in `<ref>`: `GOVERNANCE.md`, `REVIEW.md`, `agents/**`, `skills/**`, `context/heuristics.md`, `themes/**` and the budget file. A tree entry that is a symlink (mode 120000) or a submodule is refused by name, never followed. It builds both sets of packs in memory with its own pack builder and prints a delta per role and per builder task and skill: `base, head, delta, bound, headroom`, with the bounds from item 1's selection. No program from `<ref>` runs. A line that would fail the test is marked `would fail`, with the test's own message. When `<ref>` has no budget file, the report shows sizes and deltas without bounds and says so.
+5. **Where the report shows.**
+   - `delphi forge finish --body` measures against the merge base when the diff touches `GOVERNANCE.md`, `REVIEW.md`, `agents/**`, `skills/**`, `context/heuristics.md`, a theme or the budget file, and puts the table in the pull-request body. It reports; it does not stop.
+   - `delphi forge preflight <PR>` prints the same table for an open pull request.
+   - A diff that changes the budget file, alone or with other files, gets one more line: `pack budgets changed: a change to spec 106 §9; it merges only with the operator at a terminal, and CI measures this branch against the base's budgets until then.`
+6. **The test reports headroom.** On failure, the assertion message carries the whole table of sizes and bounds and names the budget file it read (base, commit or working tree), so a CI log shows every near miss at once.
 
 ## 4. Simpler alternative considered
 
-**Print the table on success.** Change the test to print its report with `println!` under `--nocapture`, or write it to a file, and tell contributors to run `cargo test -p delphi pack_size` before a charter or skill change. It is nearly free and helps the contributor who remembers to run it. It is not the whole answer because it shows head sizes, not the change a branch makes; it needs a cargo build, which an operator editing their own workspace does not have; and nothing reminds anyone to run it. Item 5 is part of slice S1.
+**Print the table on success.** Change the test to print its report with `println!` under `--nocapture`, or write it to a file, and tell contributors to run `cargo test -p delphi pack_size` before a charter or skill change. It is nearly free and helps the contributor who remembers to run it. It is not the whole answer because it shows head sizes, not the change a branch makes; it needs a cargo build, which an operator editing their own workspace does not have; nothing reminds anyone to run it; and a branch can still raise its own bound. Item 6 is part of slice S1.
 
-## 5. Options considered
+## 5. Options considered and review
 
-1. **A shared measure, a command and a finish-step line (chosen).** Conventional; tested by AC-1 to AC-6.
-2. **Remove the constraint that sizes are checked only after the change:** a pre-commit hook that runs the measure on every commit touching the listed paths. Rejected as the default because Delphi does not install git hooks in a contributor's repository, and an operator's workspace has no commits. Its test would be a commit of a grown skill that is refused locally.
+1. **A gated budget file, a shared measure, a command and a report (chosen).** Tested by AC-1 to AC-9.
+2. **Remove the constraint that sizes are checked only after the change:** a pre-commit hook that runs the measure on every commit touching the listed paths. Rejected because Delphi does not install git hooks in a contributor's repository, the daemon's worktree push turns hooks off, and an operator's workspace has no commits. Its test would be a commit of a grown skill that is refused locally.
 3. **Inversion, budgets as data the packs obey:** the pack builder trims the skill index or lessons to fit the bound at serve time. Rejected: it would change what a role is told without anyone seeing it, which is the opposite of the goal. Its test would be a pack that stays under its bound as a skill grows.
+4. **Keep the constants in the test** and add only the command and the report. Simpler, but a branch could still raise its own bound unseen, the finding below.
+
+**Cross-family red-team read t_0006** (Copilot carrier, `gpt-6.2-sol`, verdict `changes`), and how each finding was handled:
+
+| Finding | Handling |
+| :-- | :-- |
+| P0: the branch could raise its own budget | Changed: the file is gated in `merge-gates.toml` and a change to it is a 106 §9 change the operator approves; pull-request CI reads the base's file (3 item 1); AC-7 shows an unapproved raise does not turn a fail into a pass. Operator workspace budgets are advisory (3 item 3). The limit is stated: the test code itself is reviewed as today |
+| P0: `--against` must not check out or build | Changed: allowlisted blobs read with `cat-file` as data by the installed binary; no hooks, filters, textconv, symlinks or submodules, and nothing from the ref runs (3 item 4, AC-4) |
+| P0: parity of assertions | Changed: unique keys, exact coverage against independently built lists, errors for missing, stale and malformed entries; non-size rules stay in code (3 item 2); AC-8 adds negative migration tests |
+| P1: update to the 27,648 cap and 26,769 pin; keep both checks | Changed (1, 3 item 1, AC-2) |
+| P1: find the real push caller; `finish --body` does not push; cover budget-only changes | There is no single push caller (1); the stop before push is dropped in favour of a report in `finish` and `preflight`, with CI deciding (3 item 5; OD-1 now asks only whether to report); a budget-only diff gets its own line (AC-5) |
+| P1: budget selection for release CI, ordinary installs and a base without the file | Specified in 3 items 1, 3 and 4; AC-9 |
+
+### 5.1 The transition
+
+S1 introduces the file. Its base has none, so for that one pull request CI uses the head's file, says so, and the file's entry in `merge-gates.toml` means the operator merges it at a terminal; S1 also must show (AC-2) that every number in the file equals the constant it replaces.
 
 ## 6. Acceptance criteria
 
 | AC | Criterion | Test |
 | :-- | :-- | :-- |
-| AC-1 | The test and the command read the same budget file; changing a bound there changes both | `pack_budget::tests::one_source_for_test_and_command` |
-| AC-2 | Every existing assertion of `pack_size_tests.rs` still holds, now reading the file | the existing tests of `pack_size_tests.rs` |
-| AC-3 | `packs size` lists every servable role with compact and full bytes on a fresh `init`, and works in a workspace with no budget file | `crates/delphi/tests/packs_size.rs` `lists_every_role_without_budgets` |
-| AC-4 | `--against` reports a delta per role and marks `would fail` for a change that passes a bound or a hold | `packs_size.rs` `against_marks_a_change_that_would_fail` (a fixture charter grown by 2 KiB) |
-| AC-5 | `forge finish --body` puts the table in the body when the diff touches the listed paths, adds nothing otherwise, and stops before the push on `would fail` | `crates/delphi/src/finisher.rs` `tests::pack_cost_table_for_charter_diffs` |
-| AC-6 | The test's failure message carries the whole table | `pack_size_tests::the_failure_message_carries_the_table` |
+| AC-1 | The test and the command read the same budget file through one function; changing a bound there changes both | `pack_budget::tests::one_source_for_test_and_command` |
+| AC-2 | Every existing assertion of `pack_size_tests.rs` still holds, now reading the file, including the 26,769 pin plus 10 percent and the 27,648 hard cap for the orchestrator; in S1 every number in the file equals the constant it replaces | the existing tests of `pack_size_tests.rs`; `pack_budget::tests::migration_preserves_every_number` |
+| AC-3 | `packs size` lists every servable role with compact and full bytes on a fresh `init`, works with no budget file, and an operator's `[packs] budgets` file labels lines `over` without a non-zero exit | `crates/delphi/tests/packs_size.rs` `lists_every_role_and_operator_budgets_are_advisory` |
+| AC-4 | `--against` reports a delta per role and marks `would fail` for a change that passes a bound or a hold; it runs no hook (a planted `post-checkout` and a `filter` in `.gitattributes` never run), refuses a symlink and a submodule in the allowlist by name, reads nothing outside it, and leaves the working tree and index unchanged | `packs_size.rs` `against_reads_blobs_as_data` (a fixture charter grown by 2 KiB) |
+| AC-5 | `forge finish --body` puts the table in the body when the diff touches the listed paths, adds nothing otherwise, and adds the budget line when the budget file changed, alone or not; `forge preflight` prints the same table | `crates/delphi/src/finisher.rs` `tests::pack_cost_table_for_charter_and_budget_diffs`, `forge_preflight::tests::pack_cost_table` |
+| AC-6 | The test's failure message carries the whole table and names the budget file it read | `pack_size_tests::the_failure_message_carries_the_table` |
+| AC-7 | A pack grown past its base bound, with the bound raised in the same branch, fails when measured against the base's budgets | `pack_budget::tests::an_unapproved_raise_does_not_pass` |
+| AC-8 | A duplicate key, a missing role, a stale role, a missing or stale builder skill, a non-integer value and an unknown key each fail with a message naming it | `pack_budget::tests::malformed_budgets_fail_by_name` |
+| AC-9 | Budget selection: base file for a pull request, the built commit's file for `main` and a release, the working tree locally, none for an ordinary install without `[packs] budgets`, and a base without the file reported as such | `pack_budget::tests::budget_selection` |
 
 ## 7. Verification Plan
 
 | Item | How it is verified |
 | :-- | :-- |
-| AC-1, AC-2, AC-6 | unit tests in `crates/delphi`, run with `cargo test --locked -p delphi pack_size` and `pack_budget` |
-| AC-3, AC-4 | integration tests on a temporary home and a temporary git repository with two commits |
-| AC-5 | a finisher test with a stand-in gate runner and a diff that touches `skills/**` |
+| AC-1, AC-2, AC-6 to AC-9 | unit tests in `crates/delphi`, run with `cargo test --locked -p delphi pack_size` and `pack_budget` |
+| AC-3, AC-4 | integration tests on a temporary home and a temporary git repository with two commits, a planted hook, a filter and a symlink |
+| AC-5 | finisher and preflight tests with a diff that touches `skills/**`, and one that touches only the budget file |
+| The CI step | the `.github/` change in S1 is reviewed by the operator at the terminal (a gated path); a pull request in S1's review that raises a bound shows the failure |
 | Gates | `cargo test --workspace --locked`, `cargo clippy --workspace --all-targets --locked -- -D warnings`, `delphi lint --repo .`, `delphi check spec` on this file, and `cargo test -p delphi --test docs` after S2 adds a command |
 
 ## 8. Slices
@@ -81,22 +120,23 @@ The sizes are printed only with `eprintln!` (`:64`, `:197`, `:227`), which a pas
 | Slice | What | ACs | Hours |
 | :-- | :-- | :-- | --: |
 | S0 | this text | none | 2 |
-| S1 | `pack-budgets.toml`, `pack_budget::measure`, the test reads it and reports the table on failure | AC-1, AC-2, AC-6 | 4-6 |
-| S2 | `delphi packs size` and `--json`, `CMDS`, the generated reference | AC-3 | 4-5 |
-| S3 | `--against`; the `forge finish` and `forge preflight` lines | AC-4, AC-5 | 5-8 |
+| S1 | `pack-budgets.toml` with its checks, `pack_budget::measure`, the test reads it and reports the table on failure, the CI step that passes the base's file, the `merge-gates.toml` entry | AC-1, AC-2, AC-6 to AC-9 | 6-8 |
+| S2 | `delphi packs size` and `--json`, operator budgets, `CMDS`, the generated reference | AC-3 | 4-5 |
+| S3 | `--against` from blobs; the `forge finish` and `forge preflight` tables | AC-4, AC-5 | 6-9 |
 
-S1 touches only test code and a data file in `crates/delphi`. None of the slices touches a path in `merge-gates.toml`.
+S1 touches `merge-gates.toml` and `.github/`, both gated paths, so it merges only with the operator at a terminal. S2 and S3 touch no gated path.
 
 ## 9. Open decisions
 
 | # | Decision | Recommendation | Reversible |
 | :-- | :-- | :-- | :-- |
-| OD-1 | `finish` stops on `would fail`, or only warns | stop | yes |
-| OD-2 | Offer `[packs] budgets` to operators for their own workspaces | yes, as a read-only report | yes |
+| OD-1 | `finish` stops on `would fail`, or only reports | only report: `finish` does not push (1), so a stop would protect nothing CI does not | yes |
+| OD-2 | Offer `[packs] budgets` to operators for their own workspaces | yes, as an advisory report | yes |
 
 ## 10. Not verified
 
-- That building packs from a temporary checkout of the base is fast enough for `finish` (estimated at seconds, not measured).
-- Which pack inputs exist beyond those spec 106 §3 names. The command measures built packs, not files, so a missed input still shows in the numbers.
+- That the pack builder can build from an in-memory file set; S3 may need a file-source seam in it. Not checked.
+- That reading blobs and building packs twice is fast enough for `finish` (estimated at seconds, not measured).
+- Which pack inputs exist beyond those spec 106 §3 names and the allowlist in 3 item 4. A missed input would not change in `--against`'s base side; AC-4's fixture covers the named ones only.
 - How `forge preflight` treats a pull request whose diff touches only the listed paths and cites no spec. S3 must not depend on it.
-- The current size of the merge, CI and pull request task against its 59,392-byte hold. The comment at `pack_size_tests.rs:17-19` records 59,379 and then 58,943; the pull request that files this spec records the size the test measured on that day.
+- The CI job's exact way of finding the base commit (`github.event.pull_request.base.sha` or a merge base); S1 decides and the operator reviews it.
