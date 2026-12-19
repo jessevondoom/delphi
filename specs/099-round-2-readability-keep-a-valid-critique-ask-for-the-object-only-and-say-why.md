@@ -130,7 +130,7 @@ No slice here is verified by a live run. The three Councils above are the eviden
 
 ## 8. Amendment 099-A1 (draft): pointer windows a seat can act on
 
-**Status: draft.** Not approved. The rest of spec 099 keeps its approval of 2026-11-10; nothing in this section takes effect until the operator approves it. It amends §2 R3 item 2. An architect subagent drafted it on 2026-12-19 from lessons recorded by host sessions. The writer filed it, checked every code citation below at `main` a6c80e813, and revised it after one cross-family red-team read (8.9). It applies to every Delphi install: the window, the notice and the pointer schema are the same everywhere.
+**Status: draft.** Not approved. The rest of spec 099 keeps its approval of 2026-11-10; nothing in this section takes effect until the operator approves it. It amends §2 R3 item 2. An architect subagent drafted it on 2026-12-19 from lessons recorded by host sessions. The writer filed it, checked every code citation below at `main` a6c80e813, and revised it after a cross-family red-team read and a re-read (8.9). It applies to every Delphi install: the window, the notice and the pointer schema are the same everywhere.
 
 ### 8.1 Problem
 
@@ -158,16 +158,18 @@ What is true at `main` a6c80e813:
 ### 8.3 Design
 
 1. **The descriptions say how (first).** `ask_family`, `request_council`, `council_open`, `council_frame` and `handoff_put` each carry one sentence: "a range goes in the uri, `path#L401-L800`; one pointer shows at most 400 lines; a longer file takes several ranged pointers".
-2. **An unknown pointer field is named, not refused.** A pointer item with a key other than `uri` and `reason` is still accepted and read exactly as today, so no existing caller breaks. The answer opens with one fixed line naming each ignored key, for example: ``pointer field `lines` was ignored; put a range in the uri, as path#L401-L800``. The key is shown only if it matches `[A-Za-z0-9_]{1,32}`; any other key is counted, not shown. The check is in the daemon, in `pointer_args` and in `handoff_from`, so it covers the MCP path and any other caller of the host socket alike; the MCP process adds nothing of its own. Refusal is OD-2, opt-in and later.
+2. **An unknown pointer field is named, not refused.** A pointer item with a key other than `uri` and `reason` is still accepted and read exactly as today, so no existing caller breaks. The answer's preamble (item 6) carries one fixed line naming each ignored key, for example: ``pointer field `lines` was ignored; put a range in the uri, as path#L401-L800``. The key is shown only if it matches `[A-Za-z0-9_]{1,32}`; any other key is counted, not shown. The check is in the daemon, in `pointer_args` and in `handoff_from`, so it covers the MCP path and any other caller of the host socket alike; the MCP process adds nothing of its own. Refusal is OD-2, opt-in and later.
 3. **`read_pointer` reports what it cut, and of which kind.** It returns, beside the text, a `PointerCut` or none:
    - `requested: (a, b)` as the caller asked (`b` absent when no range), and `shown: (a, b)` as returned;
-   - `kind`: `line_window` (the 400-line window stopped short of the request) or `byte_prefix` (the request reaches past the first 256 KiB read);
-   - `next`: a ranged URI the caller can pass, **only** when it can work, that is, when the next lines start inside the prefix read. A `byte_prefix` cut has no `next`: the notice says that the rest of the file is past the read limit and cannot be reached through a pointer.
-   - A range that starts past the prefix is reported as a `byte_prefix` cut with nothing shown, not as "past the end of the file".
+   - **Complete lines first.** Only complete lines inside the 256 KiB prefix are reachable; a line that the prefix ends in the middle of is never shown, in part or whole.
+   - `kind`: `line_window` when the 400-line window stopped and at least one further complete line of the request lies inside the prefix; `byte_prefix` only when no further complete line of the request can be reached, because the request goes on past the last complete line of the prefix. When both caps apply, the line window decides first: the caller pages with `next` through every reachable line, and only the last page reports `byte_prefix`;
+   - `next`: on a `line_window` cut, the ranged URI of the next reachable lines, which always works. A `byte_prefix` cut has no `next`: the notice says that the rest of the file is past the read limit and cannot be reached through a pointer.
+   - A range that starts past the last complete line of the prefix is reported as a `byte_prefix` cut with nothing shown, not as "past the end of the file".
    - Only what was omitted from the request is reported. A range that fits inside the window gets nothing.
    - The carrier-budget cut stays where it is (`context_cut`); it is a third kind and is not merged into this record.
 4. **The notice fits the reader.** For a seat with no file-reading tool, the last line of a cut excerpt names no tool: `[excerpt cut: lines a to b of the lines asked for; this seat cannot read more; the caller can pass <next>]`, or for a `byte_prefix` cut, `...; the rest is past the 256 KiB read limit`. For a seat with a file-reading tool the line is unchanged. The reader kind comes from the seat's actual tool grant, not from an argument.
-5. **The host is told first.** The seat's receipt gains `pointer_cuts: [...]` (the URI's path, the numbers and the kind; never file text). An `ask_family` or `request_council` answer, and the answer of a daemon-run foreign seat of `council_open`, opens with one fixed line when any pointer was cut: `N pointer(s) were cut: <path> (lines a..b of the lines asked for; next: <next> | past the read limit), ...`.
+5. **The host is told first.** The seat's receipt gains `pointer_cuts: [...]` (the URI's path, the numbers and the kind; never file text). An `ask_family` or `request_council` answer, and the answer of a daemon-run foreign seat of `council_open`, carries in its preamble (item 6) one fixed line when any pointer was cut: `N pointer(s) were cut: <path> (lines a..b of the lines asked for; next: <next> | past the read limit), ...`.
+6. **One preamble, in a fixed order.** Items 2 and 5 each add a line before the answer; neither replaces the other. The preamble is, in this order and each only when it applies: (a) the ignored-key line, (b) the cut line, then (c) a blank line and the answer. With neither, there is no preamble and the answer is byte-identical to today's.
 
 #### 8.3.1 Should the window be raised? (recommendation)
 
@@ -183,11 +185,12 @@ Only item 1: document the `#L` form in the tool descriptions and in the skills. 
 | AC | Criterion | Test |
 | :-- | :-- | :-- |
 | AC-A1-1 | The five tool descriptions carry the `#L` sentence; the golden tool list is updated | `mcp_host::tests::pointer_tools_document_the_range_form` |
-| AC-A1-2 | A pointer with `lines` (or any key other than `uri` and `reason`) is read exactly as without it, and the answer's first line names the key; a key outside `[A-Za-z0-9_]{1,32}` is counted, not shown; the same holds through `handoff_put` and through a direct host-socket call that skips the MCP process | `host_rpc::tests::unknown_pointer_keys_are_named_not_refused`, `service::tests::ignored_pointer_key_is_named_on_direct_ingress` |
+| AC-A1-2 | A pointer with `lines` (or any key other than `uri` and `reason`) is read exactly as without it, and the preamble's ignored-key line names it; a key outside `[A-Za-z0-9_]{1,32}` is counted, not shown; the same holds through `handoff_put` and through a direct host-socket call that skips the MCP process | `host_rpc::tests::unknown_pointer_keys_are_named_not_refused`, `service::tests::ignored_pointer_key_is_named_on_direct_ingress` |
 | AC-A1-3 | `read_pointer` returns a `line_window` cut with a working `next` for a long file; a `byte_prefix` cut with no `next` for a range that reaches past 256 KiB; a `byte_prefix` cut with nothing shown, not "past the end of the file", for a range that starts past it; and none for a range inside the window | `tools::tests::pointer_cut_kinds_and_next_only_when_reachable` |
+| AC-A1-3b | Both caps together: on a file of several thousand long lines whose 256 KiB prefix ends in the middle of a line, following `next` from line 1 shows every complete line of the prefix exactly once, no partial line, `line_window` on every page but the last, and `byte_prefix` with no `next` on the last | `tools::tests::both_caps_page_complete_lines_then_report_the_prefix` |
 | AC-A1-4 | A toolless reader's cut excerpt names no tool; a reader with a file-reading tool keeps today's notice | `tools::tests::cut_notice_by_reader_kind` |
 | AC-A1-5 | A denied pointer produces its error and no `PointerCut` | `tools::tests::denied_pointer_is_not_cut_metadata` |
-| AC-A1-6 | The receipt carries `pointer_cuts` with paths, numbers and kinds only, and an `ask_family` answer with a cut pointer opens with the fixed line | `harness_run::tests::receipt_records_pointer_cuts_without_text`, `service::tests::ask_answer_opens_with_the_cut_line` |
+| AC-A1-6 | The receipt carries `pointer_cuts` with paths, numbers and kinds only, and an `ask_family` answer with a cut pointer carries the fixed cut line; with an ignored key and a cut pointer together, the preamble is the ignored-key line, then the cut line, then a blank line and the answer | `harness_run::tests::receipt_records_pointer_cuts_without_text`, `service::tests::ask_answer_opens_with_the_cut_line`, `service::tests::preamble_order_keeps_both_notices` |
 | AC-A1-7 (OD-1 only) | With the key on and room in the budget a ranged pointer shows up to 1,000 lines; without room, or with the key off, 400; the guard and the byte cap are unchanged | `tools::tests::window_widens_only_when_opted_in_and_within_the_budget` |
 
 ### 8.6 Verification Plan
@@ -195,7 +198,7 @@ Only item 1: document the `#L` form in the tool descriptions and in the skills. 
 | Item | How it is verified |
 | :-- | :-- |
 | AC-A1-1, AC-A1-2 | unit tests in `mcp_host.rs` and `host_rpc.rs`; a daemon test that calls the host socket directly |
-| AC-A1-3 to AC-A1-5 | unit tests in `tools.rs` on fixture files of 300 lines, 1,000 lines and over 256 KiB, and a guarded path |
+| AC-A1-3 to AC-A1-5 | unit tests in `tools.rs` on fixture files of 300 lines, 1,000 lines and over 256 KiB (one whose 256 KiB prefix ends mid-line), and a guarded path |
 | AC-A1-6 | a harness test with a fake carrier and an `ask_family` service test |
 | Gates | `cargo test --workspace --locked`, `cargo clippy --workspace --all-targets --locked -- -D warnings`, `delphi lint --repo .` |
 
@@ -227,6 +230,13 @@ Only item 1: document the `#L` form in the tool descriptions and in the skills. 
 | P0: refusing unknown pointer keys breaks existing callers | Changed: an unknown key is accepted, read as today and named in the answer's first line (8.3 item 2); refusal is opt-in and later (OD-2). Covers `pointer_args`, `handoff_from` and direct daemon ingress (AC-A1-2) |
 | P1: the window reads a capped byte prefix before selecting lines, so a next range past it cannot work | Changed: `PointerCut` records the requested and shown bounds and the kind (`line_window`, `byte_prefix`; the carrier cut stays `context_cut`); `next` is offered only when reachable; only what was omitted is reported (8.1 item 2, 8.3 item 3, AC-A1-3) |
 | P1: keep the wider window opt-in with guards, taint and byte caps unchanged; denied pointers are not cut metadata | Changed: OD-1 is an opt-in config key, off by default, guards and caps unchanged (8.3.1, AC-A1-7); a denied pointer yields no `PointerCut` (8.2, AC-A1-5) |
+
+**Cross-family red-team re-read t_0009** (verdict: earlier P0s resolved, no new P0), and how each finding was handled:
+
+| Finding | Handling |
+| :-- | :-- |
+| P1: with both caps, page complete reachable lines first and report the byte-prefix cut only when no further complete line can be reached; test both caps and a prefix that ends mid-line | Changed: 8.3 item 3 shows complete lines only, lets the line window decide first, and reports `byte_prefix` only on the last reachable page; new AC-A1-3b covers both caps and a mid-line prefix end |
+| P1: items 2 and 5 both claimed the answer's first line | Changed: new 8.3 item 6 defines one preamble in a fixed order (ignored-key line, cut line, blank line, answer); AC-A1-6 tests the combined case |
 
 No guard was added that a process with the operator's own reach could bypass: the change only makes what the seat saw visible to the caller.
 

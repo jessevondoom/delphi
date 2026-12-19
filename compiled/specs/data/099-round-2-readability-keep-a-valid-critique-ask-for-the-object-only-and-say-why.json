@@ -106,49 +106,49 @@
     },
     {
       "level": 4,
-      "line": 172,
+      "line": 174,
       "number": "8.3.1",
       "title": "Should the window be raised? (recommendation)"
     },
     {
       "level": 3,
-      "line": 177,
+      "line": 179,
       "number": "8.4",
       "title": "Simpler alternative considered"
     },
     {
       "level": 3,
-      "line": 181,
+      "line": 183,
       "number": "8.5",
       "title": "Acceptance criteria"
     },
     {
       "level": 3,
-      "line": 193,
+      "line": 196,
       "number": "8.6",
       "title": "Verification Plan"
     },
     {
       "level": 3,
-      "line": 202,
+      "line": 205,
       "number": "8.7",
       "title": "Slices"
     },
     {
       "level": 3,
-      "line": 211,
+      "line": 214,
       "number": "8.8",
       "title": "Not verified"
     },
     {
       "level": 3,
-      "line": 218,
+      "line": 221,
       "number": "8.9",
       "title": "Options considered and review"
     },
     {
       "level": 3,
-      "line": 233,
+      "line": 243,
       "number": "8.10",
       "title": "Open decisions"
     }
@@ -156,7 +156,7 @@
   "schema_version": 1,
   "source": {
     "path": "specs/099-round-2-readability-keep-a-valid-critique-ask-for-the-object-only-and-say-why.md",
-    "sha256": "7e000d6571f3703390c5b8d75750fda92647fa2e054eaf67467b6db5670cbeaa"
+    "sha256": "24027bc8eff4c2bb8c3d017f827ad5c14e6508baf5e1c4066e97709708b78f55"
   },
   "source_status_at_hash": {
     "line": {
@@ -169,7 +169,7 @@
       },
       "text": "status: approved   # by the operator, 2026-11-10 (\"build the round 2 fix first please yes\") for the five-point fix the operator was shown, and again after it was merged and read (\"approve spec 099 and spec 100\", 2026-11-10)."
     },
-    "sha256": "7e000d6571f3703390c5b8d75750fda92647fa2e054eaf67467b6db5670cbeaa",
+    "sha256": "24027bc8eff4c2bb8c3d017f827ad5c14e6508baf5e1c4066e97709708b78f55",
     "word": "approved"
   },
   "spec": {
