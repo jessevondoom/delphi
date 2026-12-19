@@ -93,12 +93,19 @@ fn after_scheme(url: &str) -> Option<&str> {
 
 /// The host part of an `https` address, for the card and the log. `None` when it is empty or the address carries credentials.
 pub fn host_of(url: &str) -> Option<&str> {
-    let rest = after_scheme(url)?;
-    let authority = rest.split(['/', '?', '#']).next()?;
-    if authority.is_empty() || authority.contains('@') {
+    let authority = authority_of(url)?;
+    if authority.contains('@') {
         return None;
     }
     Some(authority)
+}
+
+/// The whole authority of an `https` address, a `user@` part included; `None` when it is empty. [`host_of`] refuses an address with
+/// a user part; source triage lists such an address by its host name (`specs/098` §22.2 item 1, `source_triage::host_of`).
+pub fn authority_of(url: &str) -> Option<&str> {
+    let rest = after_scheme(url)?;
+    let authority = rest.split(['/', '?', '#']).next()?;
+    (!authority.is_empty()).then_some(authority)
 }
 
 /// One character as it is compared: lower case, with typographic quotes and dashes as their plain forms.
