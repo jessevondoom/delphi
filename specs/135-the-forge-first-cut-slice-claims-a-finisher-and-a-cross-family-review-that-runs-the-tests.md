@@ -1200,6 +1200,64 @@ This amendment depends on the draft amendment of spec 089 in PR #1300: without i
 - Copilot's confinement (the probe above, not run); Codex's (deferred).
 - Whether `ask_family` already fails over within a family today; `t_0004` suggests it does not.
 
+**Erratum E1 (draft, 2026-12-18).** A builder stopped before writing code on A8-S1 because §21 leaves four things open. This erratum changes a rule in item 3 and the slice table, so it binds only once approved, as an amendment does (cross-family read first). Where it differs from the text above, it wins.
+
+**E1.1 Rubric copies: drift is recorded, not refused (replaces the last two sentences of item 3's "Rubric copies").**
+1. *What the seat gets.* The copy's `REVIEW.md` and `GOVERNANCE.md` are the copies the workspace's ratified store holds for the registered project being read (GOVERNANCE §5.2, `[REV-SEC-04]`). They are never taken from the tree under review. This holds for a seat with reads and for a toolless one.
+2. *Drift.* With `diff`, each file is compared with the base's bytes at the pinned base ID; without `diff`, with the pinned `HEAD`. A file that differs is not a refusal. The receipt records `rubric_drift: [{file, lines}]`, where `lines` counts the added and removed lines of a unified diff between the two. The answer shows that drift to the host, and the brief names the drifted files so the seat knows the tree's copies are not the rubric. The branch's own changes to these files still reach the seat only as fenced diff. Ground: the operator's parity principle (§21, Authority). The ratified copies already differ from this repository (`REVIEW.md` by 4 lines, `GOVERNANCE.md` by 28), so a refusal would block every `ask_family` with `diff` here, and nothing about the read would get safer.
+3. *Other registered projects.* Each project gets its own ratified copies. Delphi's rubric is never put into another project's copy. A project with no ratified copy of a file gets that file's tracked bytes as an ordinary file, and the receipt records `rubric: none` for it. Overall, the receipt records `rubric: {REVIEW.md: ratified|none, GOVERNANCE.md: ratified|none}`.
+4. *Missing base file.* If the base (or pinned `HEAD`) has no `REVIEW.md` or `GOVERNANCE.md`, that is not drift and not a conflict. The ratified copy is still loaded.
+5. The `rubric_conflict` refusal is removed.
+
+*Alternative:* refuse with `rubric_conflict` only when the ask is a required review (the cross-family red-team read before an approval, or the F2 review of a 4- or 5-slice bundle), and record drift on every other ask. The cost: required reads in this repository stay blocked until the operator ratifies the current files. Not recommended.
+
+**AC-A8-9 (rewritten).** In both modes the copy's `REVIEW.md` and `GOVERNANCE.md` equal the ratified copies while the branch changes them. A base `REVIEW.md` that differs from the ratified copy by 4 lines gives `rubric_drift: [{file: "REVIEW.md", lines: 4}]` in the receipt and the answer, and the ask runs. A base with no `GOVERNANCE.md` gives no drift entry. A second registered project with no ratified copies gets its own tracked files and `rubric: none`, and none of Delphi's rubric bytes. Tests: `ask_family_copy_carries_the_ratified_rubric`, `ask_family_rubric_drift_is_recorded_not_refused`, `ask_family_other_project_gets_its_own_rubric_or_none`.
+
+**E1.2 Copilot starts at `none (carrier)` (corrects the slice row).** The row's "Copilot (its probe passed, #1312)" is wrong. #1312's verdict was "UNKNOWN → conditional". Its item 5 passes only if Delphi itself refuses a launch whose `COPILOT_HOME` is not the isolated directory Delphi made, and a Copilot hook that times out fails open. Nothing in the crates yet builds a Copilot `preToolUse` gate, an isolated `COPILOT_HOME` launch or an automated probe, and `forge_tools::carrier_problem("copilot")` treats Copilot as tool-less. So:
+- A8-S1 leaves every Copilot seat at `none (carrier)` and builds no Copilot reads.
+- A new slice, **A8-S3** (after A8-S1), builds the rest:
+  - Copilot's `preToolUse` hook, with its own deadline shorter than the CLI's hook timeout and an explicit `deny` when that deadline passes;
+  - a launch into an isolated `COPILOT_HOME` that holds only the bridge, which Delphi checks before launch and refuses if it fails;
+  - the hook's call to the daemon to reserve each provider call's bound (item 4), as agy's hook in `bridge.rs` does;
+  - the change to `carrier_problem`;
+  - the automated probe of AC-A8-3 and AC-A8-17 for Copilot.
+- Copilot reads turn on only when that probe passes for the installed version.
+- Whichever of A8-S2 and A8-S3 lands first builds the probe record of item 2a; the other adds its own carrier to it.
+
+**E1.3 Order inside A8-S1, and which acceptance criteria each part closes.**
+- *(a) Inputs and receipts, every seat still `none (carrier)`:* the filtered copy pinned at the commit (the secret list and the redactor on every input bound for the provider, and uncommitted pointers refused); the `tools` argument; `[forge] ask_family_tools`; the endpoint check against `[access.order]`; the rubric copies of E1.1; and receipts recording `tools` as run. Closes: AC-A8-4, -5, -8, -9 (rewritten), -15, the pinning and `uncommitted` clauses of -16, the toolless clause of -1, and -14 for what it changes.
+- *(b) Claude reads:*
+  - `--tools` set to the read list, with an empty working directory;
+  - MCP isolation: `--strict-mcp-config` with a config holding only the bridge, plus the startup check of reported MCP servers (`mcp_server_problem`);
+  - failover within the family;
+  - the shared budget ledger;
+  - the served-family checks;
+  - the watchdog on `ask_family` seats;
+  - Claude's probe record under item 2a.
+
+  Closes: AC-A8-2, -11, -12, -13, the failover clause of -16, the Claude parts of -6, -7, -10 and -17, and -14.
+- *Left to A8-S2 (agy):* AC-A8-1 (probe clause), and the agy parts of -6, -7, -10 and -17. *Left to A8-S3 (Copilot):* AC-A8-3, and the Copilot parts of -6, -7, -10 and -17.
+- *Two PRs under one slice: not supported today.* The tracker file's `pr` is one integer (`schemas/tracker-slice.schema.json`, no other fields allowed). A `--by-slice` quote carries "each slice once" and refuses a slice that has already merged. Merge cleanup also releases the branch's claim. So a second PR for A8-S1 would be refused under the operator's current words.
+- *Recommendation:* split into **A8-S1a** (part a) and **A8-S1b** (part b), with S1b after S1a. This needs new merge words from the operator naming A8-S1a and A8-S1b (or words naming the PR numbers). The words "A8-S1 and A8-S2" do not cover them, and no session may read them as if they did.
+- *Alternative that keeps the current words:* one PR for A8-S1 with two commits, (a) then (b), each passing the gates. It is refused if the PR goes past the `--by-slice` limit of about 1,200 hand-written lines, which an 11-15 hour slice may.
+
+**E1.4 Hours (replaces the slice table).**
+
+| Slice | Work | Hours |
+| :-- | :-- | :-- |
+| A8-S1a | E1.3 (a): filtered pinned copy, `tools` and its config key, endpoint check, rubric copies (E1.1), receipts; every seat `none (carrier)` | 5-7 |
+| A8-S1b | E1.3 (b): Claude reads, MCP isolation, failover, budget ledger, served family, watchdog, Claude probe record | 6-8 |
+| A8-S3 | Copilot hook with its own deadline and deny, isolated `COPILOT_HOME`, budget call, `carrier_problem`, automated probe | 6-8 |
+
+A8-S2 (agy, 3-4 hours) is unchanged in the table above. A8-S1 drops from 15-21 to 11-15, and its row above is replaced by A8-S1a and A8-S1b once E1 is approved. A8-S3 costs more than the Copilot share it removes, because it carries probe work the old row took as done by #1312. The total goes from 18-25 to 20-27.
+
+**Not verified (E1).**
+- The drift line counts (4 and 28) and the ratified-store path: taken from the builder's report; I did not read them.
+- Where the ratified store keeps copies for a registered project other than Delphi, or whether it keeps any.
+- #1312's verdict and conditions, the `carrier_problem("copilot")` hard-coding, and agy's budget call in `bridge.rs`: taken from the brief; I read no code.
+- The `--by-slice` rules ("each slice once", the refusal of an already-merged slice, the line limit): read in `docs/guides/merging-core-changes.md`, not in the merge code.
+- Whether Copilot's hook timeout can be set, and how long it is by default.
+
 ## 22. Amendment 135-A7 (approved 2026-12-18): claims on free task keys, for work that is not a slice
 
 **Status: approved** by the operator on 2026-12-18, verbatim: "approve 135-A7" (PR #1295, at `376604c2a`), after the cross-family `red-team` read (gpt-6.2-sol, Copilot CLI) of that head returned CLEAR. Recorded in the session that holds the operator's turn (135 §20.3). Its slices may be claimed and built (§22.8). An architect subagent drafted it on 2026-12-17 for the orchestrator session that holds the operator's turn. It was revised twice on 2026-12-18 after cross-family reads (Copilot CLI): round 1 was HOLD with six P1, one P2 and one P3; round 2 was HOLD with four P1 and one P2. Each revision preferred a narrower scope to new machinery. It follows item 1 of the send/inbox plan (`delphi-review/2026-12-17/PLAN-send-inbox.md` §1, outside the repository: notes, not a spec). No Council or Panel has read it. Spec 135 is above `specs/134`, so approval needs a `reviewed_by` that names a cross-family read, or the operator's own waiver quoted in this line (GOVERNANCE §1.3; `specs/153` §3.4). Spec 135 keeps its status and its original `approved_by`. Sections 1 to 20 are not edited; where this section changes how they behave, it says so. It takes section 21, the next amendment id 135-A7, slices `A7-*` and criteria `AC-A7-*`.
