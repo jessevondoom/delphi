@@ -505,6 +505,8 @@ pub struct Engine {
     pub(crate) toolless: Mutex<HashSet<String>>,
     /// Tool-less handoffs that are forge readers (`specs/135` §14.7), by handoff id, with the review copy they may read.
     pub(crate) forge_reads: Mutex<HashMap<String, PathBuf>>,
+    /// `ask_family` seats (`specs/135` §21, A8-S1b), by handoff id: the staged copy their first launch may read and the ask's budget.
+    pub(crate) ask_seats: Mutex<HashMap<String, std::sync::Arc<crate::ask_seat::AskSeat>>>,
     /// The operator prompt behind each operator-rooted task (by `<mission id>/<task id>`), for the artifact prompt log (`specs/070` §3). Tasks a timer, a host or another agent started have none.
     pub(crate) operator_prompts: Mutex<HashMap<String, String>>,
     /// Tasks raised by a host agent (`specs/062` §6.3, §7), by `<mission id>/<task id>`: every span of one, dispatched or not, runs
@@ -657,6 +659,8 @@ pub(crate) struct SpanCtx {
     pub(crate) forge_read: Option<PathBuf>,
     /// Set by `run_harness` when the read tools were given: what the gate and the watchdog hold the seat to.
     pub(crate) forge: Option<crate::forge_tools::ForgeSeat>,
+    /// An `ask_family` seat's context (`specs/135` §21, A8-S1b): its staged copy, `tools` as asked, and the ask's budget ledger.
+    pub(crate) ask: Option<std::sync::Arc<crate::ask_seat::AskSeat>>,
     /// This span belongs to a host-originated task: no writes, no commands, no timers, no settings, no connectors.
     pub(crate) readonly: bool,
     /// A harness was already tried for this span (and failed for a reason that is not a spent quota, so the pool does not know).
@@ -770,7 +774,7 @@ impl Engine {
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn span_ctx(&self, m: &Arc<MissionState>, task_id: &str, span_id: &str, depth: u32, span: Span, handoff: &HandoffEnvelope, manifest: AgentManifest, bundle_agent: Option<crate::bundle_load::LoadedAgent>, history: &[Turn], tier: String, family: String, thinking: u32) -> SpanCtx {
         let seat_readonly = self.readonly_handoffs.lock().unwrap().contains(&readonly_key(&m.id, &handoff.handoff_id));
-        SpanCtx { served_tier: Mutex::new(None), m: m.clone(), task_id: task_id.to_string(), span_id: span_id.to_string(), role: handoff.target_agent.clone(), guard: self.guard_for(&manifest), manifest, span: span.under(self.settings.taint_table), depth, tier, family, thinking, child_escalation: None, content_ref: None, last_key: Mutex::new(None), parked: Mutex::new(None), blocked_since: Mutex::new(None), avoid_families: handoff.routing_directive.avoid_families.clone(), said_homogeneous: Mutex::new(false), harness_tried: std::sync::atomic::AtomicBool::new(false), connector_seat: Mutex::new(None), toolless: self.toolless.lock().unwrap().contains(&handoff.handoff_id), forge_read: self.forge_reads.lock().unwrap().get(&handoff.handoff_id).cloned(), forge: None, readonly: self.readonly_tasks.lock().unwrap().contains(&readonly_key(&m.id, task_id)) || seat_readonly, output_schema: self.schemas.lock().unwrap().get(&handoff.handoff_id).cloned(), json_retry: None, half_budget: false, bundle_agent, streak: Default::default(), lp: crate::loopctl::SpanLoop::from_history(history), seats: Default::default(), council_seat: false, task: handoff.task_text(), read_noted: false, investigate_in: None, investigation: None, plan: None }
+        SpanCtx { served_tier: Mutex::new(None), m: m.clone(), task_id: task_id.to_string(), span_id: span_id.to_string(), role: handoff.target_agent.clone(), guard: self.guard_for(&manifest), manifest, span: span.under(self.settings.taint_table), depth, tier, family, thinking, child_escalation: None, content_ref: None, last_key: Mutex::new(None), parked: Mutex::new(None), blocked_since: Mutex::new(None), avoid_families: handoff.routing_directive.avoid_families.clone(), said_homogeneous: Mutex::new(false), harness_tried: std::sync::atomic::AtomicBool::new(false), connector_seat: Mutex::new(None), toolless: self.toolless.lock().unwrap().contains(&handoff.handoff_id), forge_read: self.forge_reads.lock().unwrap().get(&handoff.handoff_id).cloned(), forge: None, ask: self.ask_seats.lock().unwrap().get(&handoff.handoff_id).cloned(), readonly: self.readonly_tasks.lock().unwrap().contains(&readonly_key(&m.id, task_id)) || seat_readonly, output_schema: self.schemas.lock().unwrap().get(&handoff.handoff_id).cloned(), json_retry: None, half_budget: false, bundle_agent, streak: Default::default(), lp: crate::loopctl::SpanLoop::from_history(history), seats: Default::default(), council_seat: false, task: handoff.task_text(), read_noted: false, investigate_in: None, investigation: None, plan: None }
     }
 
     /// The CLI's own tools a carrier could give this span: the ceiling of what a launch may hold natively. A Builder's is the standard set of
@@ -794,7 +798,7 @@ impl Engine {
             }
         }
         // A forge reader's read list (a council seat is tool-less otherwise).
-        if sc.forge_read.is_some() {
+        if sc.forge_read.is_some() || sc.ask.as_ref().is_some_and(|a| a.may_read()) {
             for h in ["claude", "agy"] {
                 out.extend(crate::forge_tools::read_list(&self.settings.forge_tools, h));
             }
@@ -856,7 +860,7 @@ impl Engine {
         for c in &connectors {
             inventory = inventory.with_connector(c);
         }
-        want.mode = crate::plan::Mode { readonly: sc.readonly, toolless: sc.toolless, forge: sc.forge.is_some() || sc.forge_read.is_some(), granted: self.grant.get().is_some(), builder: builds(&sc.manifest) };
+        want.mode = crate::plan::Mode { readonly: sc.readonly, toolless: sc.toolless, forge: sc.forge.is_some() || sc.forge_read.is_some() || sc.ask.as_ref().is_some_and(|a| a.may_read()), granted: self.grant.get().is_some(), builder: builds(&sc.manifest) };
         // E3-1 item 6: the Claude account connectors, by exact tool name from the verified account inventory, bound at evaluation.
         // The seat is the one this span is being tried on, or the one its route resolves to now: evidence is never pooled across seats.
         let seat = sc.connector_seat.lock().unwrap().clone().or_else(|| self.route_harness(sc).map(|e| e.id));
@@ -2547,6 +2551,15 @@ impl Engine {
                 let body_bytes = serde_json::to_vec(&compiled.body).map(|b| b.len()).unwrap_or(0) as u64;
                 let system_bytes = serde_json::to_vec(delphi_adapter::system_of(ep, &compiled.body)).map(|b| b.len()).unwrap_or(0) as u64;
                 let amount = price.worst_case_micro(body_bytes, system_bytes, max_tokens);
+                // `specs/135` §21 item 4: an `ask_family` seat on the API route (089 §17's last step) reserves each turn's bound from the
+                // ask's ledger too: the request's bytes as tokens plus the turn's `max_tokens`. Without it the turn is not sent.
+                let ask_attempt = match &sc.ask {
+                    None => None,
+                    Some(a) => match crate::ask_seat::Attempt::launch(&a.ledger, body_bytes, max_tokens) {
+                        Ok(t) => Some(t),
+                        Err(why) => return Ok(Err(Escalate(why))),
+                    },
+                };
 
                 // Reserve before dispatch; the gate makes parallel spans see each other's reservations.
                 let rid = {
@@ -2592,6 +2605,10 @@ impl Engine {
                     }
                 };
                 let result = self.model.call(ep, &model_id, &compiled, &mut on_event).await;
+                if let (Some(t), Ok(done)) = (ask_attempt, &result) {
+                    let u = &done.usage;
+                    t.finish(Some(u.input_tokens + u.cache_read_tokens + u.cache_write_tokens + u.output_tokens + u.thinking_tokens));
+                }
                 match result {
                     Ok(done) => {
                         let payload = done.usage.to_payload_for(delphi_adapter::provider_for(ep), Some(&price), amount as f64 / 1e6, Some(rid.clone()), "ok", "reported");

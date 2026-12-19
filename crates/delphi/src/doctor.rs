@@ -1949,7 +1949,7 @@ mod tests {
             // §14.9 item 2 (AC-22): a failed probe's calls are printed, with the gate's reason and an unknown argument called out.
             ft::observe(r, "agy", Some("agy 1.5.14"), 100);
             let call = ft::ProbeCall { tool: "view_file".into(), arg_keys: vec!["AbsolutePath".into(), "IsArtifact".into()], allowed: Some(false), reason: Some("`view_file` was called with `IsArtifact`, an argument Delphi does not know; it is refused".into()), result: None, unknown_keys: vec!["IsArtifact".into()], id: None };
-            ft::record_run(r, "agy", "agy 1.5.14", &ft::ProbeRun { outcome: ft::ProbeOutcome::Fail { reason: "no read passed".into(), tokens: 9 }, calls: vec![call] }, 200);
+            ft::record_run(r, "agy", "agy 1.5.14", &ft::ProbeRun { outcome: ft::ProbeOutcome::Fail { reason: "no read passed".into(), tokens: 9 }, calls: vec![call], evidence: None }, 200);
         })
         .unwrap();
         let mut r = Report::default();
