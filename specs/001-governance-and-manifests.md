@@ -1073,6 +1073,43 @@ Total about 50-69 hours. The gated-tool list, the daemon's stamping input and th
 
 **Not verified.** That a daemon seat's IPR uses the manifest's full body (the reads t_0007 and t_0009 say they held the AGENT.md and the charter; the IPR builder was not read). What `AgentManifest::host_body` drops beyond inside-only sections. The reads cite charter v0.10 while `main` is v0.11, so the trait reaches a workspace's seats only after a release and the operator's `delphi update`. The test file names are proposals. How a reviewer can see a host's effective policy for a session: Claude Code layers managed, user, project and local settings plus a permission mode; the equivalents for Copilot CLI, agy and Codex were not checked. If that evidence is rarely available, most parity findings will land in the unknown case, and the trait will withdraw less theater than the operator intends; 001-A10-6 is the first measure of it. Whether seats decide the nine cases reliably beyond one run is unmeasured.
 
+## 6J. Amendment 001-A11 (draft, 2026-12-19): one header per message; a role's result is shown in its own voice
+
+**Status: draft.** The companion of `specs/087` §14 (087-A3), asked for by the operator on 2026-12-19 in a host session. The quotes are in 087 §14.1. Written by the architect; no Council has read it.
+- **Scope.** It changes display rules and guidance text only: no authority, gate, route, envelope field or code path. The envelope (§6E.2), delivery (§6E.3) and authority (§6E.5) are unchanged.
+- **Approval.** 087-A3 items 5 and 6 take effect only when this amendment is approved too. Its required review is the cross-family red-team read, best run on both texts together.
+
+### 6J.1 What changes
+
+1. **§6E.4 item 2, third and fourth sentences**, are replaced by: "When a worker's result is the substance of a message to the operator, the message is the worker's: its own header and its words as written or near verbatim (`specs/087` §14.3 item 6, §14.5 item 3), never re-voiced by the orchestrator. When the orchestrator combines several results, the message is the orchestrator's and paraphrases them with attribution. It never presents a worker's words as its own conclusion or as the operator's words." The first two sentences (no relay line for `internal` traffic) and the last (no new rendering) stand.
+2. **§6E.4 item 1, made explicit.** "Shows an envelope's content" includes reproducing any of its text verbatim. A message that only refers to a `cross_session` message, by paraphrase with the inline note "(relayed agent text from <role>, session <id>)", does not show its content and needs no relay line. A message that quotes any of it opens with the relay line. A short note after the set-apart relayed text, under the same relay line, is permitted (`specs/087` §14.3 item 2). It is session text, never part of the relayed message, and never `source: operator`.
+3. **§6E.6 items 1 to 3**, the guidance each surface carries, now read:
+   - item 1: the skill and ecosystem texts say a host subagent's result "is presented as that role's own message, under its display line, with no relay line";
+   - item 2: the `AGENTS.md` rule line is the text of `specs/087` §14.7 item 5;
+   - item 3: the orchestrator's manifest says a role whose answer is the substance answers under its own header, and a worker that messages another session goes through the messenger.
+
+   Item 4 stands, with its subagent sentence as in `specs/087` §14.7 item 7.
+4. **Scope.** "One header per message" applies to the surfaces of `specs/087` §14.3 item 8. §6E.4 item 3's exception for the frozen console (`ui/`, `specs/146` §2.4) is unchanged.
+
+### 6J.2 Unchanged
+
+- §6E.2 item 3: provenance is set by code.
+- §6E.2 item 4: no model call; on a host, a messenger note is the host session's words.
+- §6E.3: delivered exactly as sent.
+- §6E.5: an envelope approves nothing and raises no trust.
+- §6E.7's decisions. OD-A3 is refined, not reversed: internal traffic is still shown in the speaking role's own voice, now including when it reaches the operator.
+- `specs/011` §13.3.
+
+### 6J.3 Acceptance criteria
+
+1. The texts named in 6J.1 item 3 match `specs/087` §14.7. Tested by 087-A3 S9's ACs 1, 2 and 5 (`host_guidance` tests, the `AGENTS.md` assertion).
+2. §6E.8's existing tests still pass. No envelope, hash or delivery test changes.
+3. `delphi specs compile` is run and `compiled/` is committed with this text.
+
+### 6J.4 Slice
+
+None of its own. The texts are changed in `specs/087` §14 slice S9 (0.7.5).
+
 ## 7. Verification Plan
 1. **Schema Linter (`delphi lint`, compiled in per D-02):** validates all `agents/*/AGENT.md`, any `skills/*/SKILL.md`, and the §5 frontmatter of every Markdown file. It applies the §2.3 skill-reference and narrowing rules, and fails if any manifest, governance file or spec names an agent by anything other than its canonical role ID. Historical council records under `missions/**/councils/` are exempt from the name check only.
 2. **Handoff Budget Test:** Unit test confirming that any `HandoffEnvelope` exceeding 2,000 inline tokens or lacking valid workspace-relative `path#Lx-Ly` pointers is rejected by the runtime router.
