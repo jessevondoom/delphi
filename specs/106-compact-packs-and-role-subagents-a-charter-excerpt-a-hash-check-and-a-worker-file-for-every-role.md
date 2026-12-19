@@ -729,7 +729,7 @@ About −2.5 KB across the served packs without A9b, about −3.7 KB with it. No
      - an operator or team rule titled "Keep Reasoning Signatures" is kept;
      - the blocks adjacent to H-003 (H-002, H-004) are byte-identical before and after.
    - `load_snapshot` is unchanged.
-5. **AC-106-A9-4, measured.** `MEASURED` is re-measured in A9's own pull request, and again from the combined tree in 087-A3 S9 (§18.5). §9 gains the new sizes. Every compact pack is ≤ its pre-A9 size. The orchestrator stays ≤ 27,648 bytes.
+5. **AC-106-A9-4, measured.** `MEASURED` is re-measured in A9's own pull request, and again from the combined tree in `specs/087` §14 S9 (§18.5). §9 gains the new sizes. Every compact pack is ≤ its pre-A9 size. The orchestrator stays ≤ 27,648 bytes.
 6. **AC-106-A9-5, goldens re-blessed where they pin,** in A9's own pull request after its diff review, and again in S9 after the combined review (§18.5):
    - `crates/delphi-engine/tests/fixtures/packs/full-{architect,builder,orchestrator,validator}.txt` (`DELPHI_BLESS_PACKS=1`; `mcp_packs.rs:785-797`);
    - `tests/fixtures/persona/pack-{full,compact}-{architect,red-team,advocate}.txt` (`DELPHI_BLESS_PERSONA=1`; `mcp_packs.rs:802-821`);
