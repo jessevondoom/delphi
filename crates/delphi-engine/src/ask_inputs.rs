@@ -85,36 +85,45 @@ pub fn tools_as_run(requested: Tools, carrier: Option<&str>, endpoint_ok: bool) 
     }
 }
 
-/// A unified diff without the files on the secret list (§21 item 3): a file block is left out when any path it names is listed, the
-/// source and the destination of a rename or a copy included. Returns the diff kept and the paths left out, in order.
-pub fn filter_diff(diff: &str) -> (String, Vec<String>) {
-    let (mut kept, mut cut, mut block) = (String::new(), Vec::new(), Vec::new());
+/// A unified diff without the files on the secret list (§21 item 3). `files` holds the paths of each file block in order, from git's
+/// `--name-status -z` on the same IDs (never parsed from the diff text). A block is cut when any of its paths is listed, the source
+/// and the destination of a rename or a copy included, and also when it cannot be matched to its entry (a quoted or unparsable
+/// header), so a name git quotes fails closed. When the counts differ every block is cut. Returns the diff kept and every path cut.
+pub fn filter_diff(diff: &str, files: &[Vec<String>]) -> (String, Vec<String>) {
+    let (mut kept, mut blocks): (String, Vec<String>) = (String::new(), Vec::new());
     for line in diff.split_inclusive('\n') {
         if line.starts_with("diff --git ") {
-            flush(&mut block, &mut kept, &mut cut);
+            blocks.push(String::new());
         }
-        if block.is_empty() && !line.starts_with("diff --git ") {
-            kept.push_str(line);
+        match blocks.last_mut() {
+            Some(b) => b.push_str(line),
+            None => kept.push_str(line),
+        }
+    }
+    let mut cut: Vec<String> = Vec::new();
+    let name = |paths: &[String], cut: &mut Vec<String>| {
+        for p in paths {
+            if !cut.contains(p) {
+                cut.push(p.clone());
+            }
+        }
+    };
+    if blocks.len() != files.len() {
+        for f in files {
+            name(f, &mut cut);
+        }
+        return (kept, cut);
+    }
+    for (block, paths) in blocks.iter().zip(files) {
+        let lines: Vec<&str> = block.split_inclusive('\n').collect();
+        let seen = block_paths(&lines);
+        if paths.is_empty() || paths.iter().any(|p| secret_listed(p) || !seen.contains(p)) {
+            name(paths, &mut cut);
         } else {
-            block.push(line);
+            kept.push_str(block);
         }
     }
-    flush(&mut block, &mut kept, &mut cut);
     (kept, cut)
-}
-
-/// One file block of [`filter_diff`]: kept whole, or cut and named.
-fn flush(block: &mut Vec<&str>, kept: &mut String, cut: &mut Vec<String>) {
-    if block.is_empty() {
-        return;
-    }
-    let paths = block_paths(block);
-    if paths.iter().any(|p| secret_listed(p)) {
-        cut.push(paths.last().cloned().unwrap_or_default());
-    } else {
-        block.iter().for_each(|l| kept.push_str(l));
-    }
-    block.clear();
 }
 
 /// Every path a diff block's header names: each split of `diff --git a/<x> b/<y>`, the `---`/`+++` lines and the rename and copy lines.
@@ -389,11 +398,17 @@ pub fn receipt_counts(receipt: &Value, target: &ReviewTarget, issued: &[Value], 
     Ok(())
 }
 
-/// Whether `project` is the workspace's home project, the repository it was created for: the first of `[workspace] projects` (E2
-/// item 2). Only its rubric is the ratified store's.
-pub fn is_home_project(projects: &[(String, std::path::PathBuf)], project: &Path) -> bool {
+/// Whether `project` is the workspace's home project, the repository it was created for (E2 item 2); only its rubric is the ratified
+/// store's. No workspace records which project it was created for (`delphi init` writes only the `[workspace] projects` list), so it
+/// is known only when exactly one project is registered. With more than one, it fails closed: `Err` says why, and no project gets
+/// the ratified rubric, since giving it to the wrong one would make Delphi's rubric another project's (E1.1 item 3).
+pub fn is_home_project(projects: &[(String, std::path::PathBuf)], project: &Path) -> Result<bool, String> {
     let canon = |p: &Path| std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
-    projects.first().is_some_and(|(_, root)| canon(root) == canon(project))
+    match projects {
+        [] => Ok(false),
+        [(_, root)] => Ok(canon(root) == canon(project)),
+        many => Err(format!("no ratified rubric is loaded for any project: the workspace has {} projects and no record of the one it was created for (spec 135 section 21 E2 item 2)", many.len())),
+    }
 }
 
 /// The first `context_pointers` entry on the secret list, as the refusal (§21 item 3: "a `context_pointers` entry on the list is
@@ -402,12 +417,13 @@ pub fn listed_pointer(pointers: &Value) -> Result<(), String> {
     for p in pointers.as_array().into_iter().flatten() {
         let uri = p["uri"].as_str().unwrap_or("");
         let path = uri.split('#').next().unwrap_or("");
-        let rel = match path.strip_prefix("@project/") {
+        // Every zone (`@project/<name>/..`, `@worktree/..`, any other): the path after the zone name is judged; the list's names match
+        // the last segment and its directories any segment, so the zone's own first segment changes nothing.
+        let rel = match path.strip_prefix('@') {
             Some(rest) => rest.split_once('/').map_or("", |(_, r)| r),
             None => path,
         };
-        // Another zone (`@worktree/..`) is not a project file and is judged where it is read.
-        if (!path.starts_with('@') || path.starts_with("@project/")) && !rel.is_empty() && secret_listed(rel) {
+        if !rel.is_empty() && secret_listed(rel) {
             return Err(format!("context pointer `{}` names a file on the secret list (spec 135 §21 item 3): it is never sent to another family. Nothing was spent", uri.chars().take(120).collect::<String>()));
         }
     }
@@ -489,13 +505,27 @@ mod tests {
             "diff --git a/c.p12 b/c.p12\nBinary files a/c.p12 and b/c.p12 differ\n".to_string(),
         ]
         .concat();
-        let (kept, cut) = filter_diff(&diff);
+        let v = |p: &[&str]| p.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        let files = vec![v(&["src/a.rs"]), v(&["keys/id_ed25519"]), v(&["keys/id_ed25519", "notes.txt"]), v(&["docs/x.md", ".env.local"]), v(&["c.p12"])];
+        let (kept, cut) = filter_diff(&diff, &files);
         assert!(!kept.contains(MARKER) && !kept.contains("id_ed25519") && !kept.contains("c.p12"), "{kept}");
         assert!(kept.starts_with("preamble\n") && kept.contains("+KEEP in src/a.rs"), "{kept}");
-        assert_eq!(cut, ["keys/id_ed25519", "notes.txt", ".env.local", "c.p12"]);
+        assert_eq!(cut, ["keys/id_ed25519", "notes.txt", "docs/x.md", ".env.local", "c.p12"], "every path of a cut block is named");
+        // A header git quotes (a non-ASCII name) is matched to no entry: the block is cut, listed or not, and never parsed for a path.
+        let quoted = format!("diff --git \"a/.aws/cr\\303\\251dentials\" \"b/.aws/cr\\303\\251dentials\"\n--- \"a/.aws/cr\\303\\251dentials\"\n+++ \"b/.aws/cr\\303\\251dentials\"\n@@ -1 +1 @@\n-a\n+{MARKER}\n");
+        let other = format!("diff --git \"a/docs/caf\\303\\251.md\" \"b/docs/caf\\303\\251.md\"\n@@ -1 +1 @@\n-a\n+{MARKER}\n");
+        let (kept, cut) = filter_diff(&format!("{quoted}{other}"), &[v(&[".aws/crédentials"]), v(&["docs/café.md"])]);
+        assert!(!kept.contains(MARKER), "{kept}");
+        assert_eq!(cut, [".aws/crédentials", "docs/café.md"]);
+        // Counts that do not match cut everything.
+        let (kept, cut) = filter_diff(&diff, &files[..2]);
+        assert!(!kept.contains("KEEP") && cut == ["src/a.rs", "keys/id_ed25519"], "{kept} {cut:?}");
         assert!(listed_pointer(&json!([{"uri": "@project/app/.aws/credentials", "reason": "r"}])).unwrap_err().contains("secret list"));
         assert!(listed_pointer(&json!([{"uri": ".env.local#L1-L2", "reason": "r"}])).is_err());
         assert!(listed_pointer(&json!([{"uri": "@project/app/src/lib.rs#L1-L9", "reason": "r"}])).is_ok());
+        assert!(listed_pointer(&json!([{"uri": "@worktree/t1/.aws/credentials", "reason": "r"}])).is_err(), "every zone is judged");
+        assert!(listed_pointer(&json!([{"uri": "@worktree/id_rsa", "reason": "r"}])).is_err());
+        assert!(listed_pointer(&json!([{"uri": "@worktree/t1/src/a.rs", "reason": "r"}])).is_ok());
     }
 
     /// specs/135 AC-A8-8, AC-A8-15 (copy clause): the copy holds the tracked files of the pinned commit; an untracked `.env`, a tracked
@@ -642,13 +672,17 @@ mod tests {
     /// specs/135 AC-A8-9 (E2 item 2): only the first of `[workspace] projects` is the home project; any other is `rubric: none`.
     #[test]
     fn only_the_home_project_has_the_ratified_rubric() {
-        let projects = vec![("delphi".to_string(), std::path::PathBuf::from("/w/delphi")), ("other".to_string(), std::path::PathBuf::from("/w/other"))];
-        assert!(is_home_project(&projects, Path::new("/w/delphi")));
-        assert!(!is_home_project(&projects, Path::new("/w/other")) && !is_home_project(&[], Path::new("/w/delphi")));
+        let one = vec![("delphi".to_string(), std::path::PathBuf::from("/w/delphi"))];
+        assert_eq!((is_home_project(&one, Path::new("/w/delphi")), is_home_project(&one, Path::new("/w/other")), is_home_project(&[], Path::new("/w/delphi"))), (Ok(true), Ok(false), Ok(false)));
+        // Two projects and no record of the creation project: fail closed, no project gets the ratified rubric, and the note says why.
+        let two = vec![one[0].clone(), ("other".to_string(), std::path::PathBuf::from("/w/other"))];
+        for p in ["/w/delphi", "/w/other"] {
+            assert!(is_home_project(&two, Path::new(p)).unwrap_err().contains("2 projects and no record"), "{p}");
+        }
         let s = store(&[("REVIEW.md", RATIFIED), ("GOVERNANCE.md", "# Gov\n")]);
         let sp = s.path();
-        let home = load_rubric(is_home_project(&projects, Path::new("/w/delphi")).then_some(sp.as_path()), None, &redact).unwrap();
-        let other = load_rubric(is_home_project(&projects, Path::new("/w/other")).then_some(sp.as_path()), None, &redact).unwrap();
+        let home = load_rubric(is_home_project(&one, Path::new("/w/delphi")).unwrap().then_some(sp.as_path()), None, &redact).unwrap();
+        let other = load_rubric(is_home_project(&two, Path::new("/w/delphi")).unwrap_or(false).then_some(sp.as_path()), None, &redact).unwrap();
         assert_eq!((home.label(), other.label()), (json!({"REVIEW.md": "ratified", "GOVERNANCE.md": "ratified"}), json!({"REVIEW.md": "none", "GOVERNANCE.md": "none"})));
         assert!(!other.slices().iter().any(|x| x.text.contains("P0: data loss")), "none of the home project's rubric bytes");
     }

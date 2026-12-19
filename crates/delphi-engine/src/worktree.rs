@@ -762,8 +762,9 @@ impl Worktrees {
     }
 
     /// `specs/135` §21 item 3 (A8-S1a): [`Worktrees::investigation_diff`] from commit IDs resolved once. Returns the base ID, the head
-    /// ID and the diff `base_id...head_id`, so the diff comes from those IDs and a ref that moves afterwards changes nothing read.
-    pub fn investigation_diff_pinned(&self, inv: &Investigation, base: &str, branch: &str) -> Result<(String, String, String), GitError> {
+    /// ID, the diff `base_id...head_id`, and the paths of each file of that diff in its order, from `--name-status -z` on the same IDs
+    /// and options (unquoted, whatever the name), so the secret list never depends on parsing a diff header.
+    pub fn investigation_diff_pinned(&self, inv: &Investigation, base: &str, branch: &str) -> Result<(String, String, String, Vec<Vec<String>>), GitError> {
         for b in [base, branch] {
             if !valid_branch(b) {
                 return Err(GitError::Failed { args: "branch".into(), stderr: format!("`{}` is not a branch name Delphi accepts", b.chars().take(80).collect::<String>()) });
@@ -778,9 +779,18 @@ impl Worktrees {
         let (base_id, head_id) = (id(base)?, id(branch)?);
         let mut c = git_command(Some(&inv.git_dir), Some(&inv.tree), &home);
         // Renames and copies are found (copies from unchanged files too), so the secret list can judge both sides of each (§21 item 3).
-        c.args(["diff", "--no-color", "--no-ext-diff", "--no-textconv", "--find-renames", "--find-copies-harder"]).arg(format!("{base_id}...{head_id}")).arg("--");
+        c.args(["-c", "core.quotePath=false", "diff", "--no-color", "--no-ext-diff", "--no-textconv", "--find-renames", "--find-copies-harder"]).arg(format!("{base_id}...{head_id}")).arg("--");
         let diff = run(c, "diff")?;
-        Ok((base_id, head_id, diff))
+        let mut c = git_command(Some(&inv.git_dir), Some(&inv.tree), &home);
+        c.args(["diff", "--no-ext-diff", "--no-textconv", "--find-renames", "--find-copies-harder", "--name-status", "-z"]).arg(format!("{base_id}...{head_id}")).arg("--");
+        let names = run(c, "diff --name-status")?;
+        // `-z`: `<status>\0<path>\0`, and for a rename or copy `<Rnn|Cnn>\0<from>\0<to>\0`.
+        let (mut files, mut it) = (Vec::new(), names.split('\0').filter(|s| !s.is_empty()));
+        while let Some(status) = it.next() {
+            let n = if status.starts_with('R') || status.starts_with('C') { 2 } else { 1 };
+            files.push((0..n).filter_map(|_| it.next().map(String::from)).collect());
+        }
+        Ok((base_id, head_id, diff, files))
     }
 
     /// The bytes of `path` at commit `rev` in an investigation copy (`specs/135` §21 E1.1 item 4): `None` only when git lists no such

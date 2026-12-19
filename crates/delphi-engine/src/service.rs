@@ -508,6 +508,8 @@ struct DiffRead {
     secret_cut: Vec<String>,
     /// The rubric a review carries (E1.1, E2 items 2 and 4).
     rubric: crate::ask_inputs::Rubric,
+    /// Why no project got the ratified rubric, when the home project cannot be told (E2 item 2, failing closed).
+    rubric_note: Option<String>,
 }
 
 impl DiffRead {
@@ -2250,6 +2252,10 @@ impl EngineService {
             // and whether the answer could count as a required review (informational until A8-W1).
             let rubric = read.as_ref().map_or(crate::ask_inputs::Rubric::NotSent, |r| r.rubric.clone());
             let ask_receipt = crate::ask_inputs::AskReceipt { ask_id: &tid, project: plain_project.as_deref(), pinned: read.as_ref().map(|r| &r.pinned), tools_requested, tools: tools_run, rubric: &rubric, answer: answer.as_deref() }.to_value();
+            let mut ask_receipt = ask_receipt;
+            if let Some(note) = read.as_ref().and_then(|r| r.rubric_note.as_deref()) {
+                ask_receipt["rubric_note"] = json!(note);
+            }
             let mut issued = EventEnvelope::new(&mm.id, "ask.receipt", ask_receipt.clone());
             issued.task_id = Some(tid.clone());
             let finished = match finished {
@@ -2335,22 +2341,25 @@ impl EngineService {
         let n = COPIES.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         let key = format!("af{}", &blake3::hash(format!("{}/{}/{}/{}", c.session, d.branch, n, (self.engine.clock_unix)()).as_bytes()).to_hex()[..24]);
         // Spec 135 §21 E2 item 2: the ratified rubric belongs to the workspace's home project, the first of `[workspace] projects`.
-        let home = crate::ask_inputs::is_home_project(&self.engine.projects, &project);
+        let (home, rubric_note) = match crate::ask_inputs::is_home_project(&self.engine.projects, &project) {
+            Ok(home) => (home, None),
+            Err(why) => (false, Some(why)),
+        };
         let (exec, branch, base) = (self.engine.exec.clone(), d.branch.clone(), d.base.clone());
         // §21 item 3: base and head resolved to commit IDs once; the diff and the base's rubric files are read at those IDs.
         type BaseFiles = Vec<(&'static str, Result<Option<Vec<u8>>, String>)>;
-        let (base_id, head_id, diff, base_files) = tokio::task::spawn_blocking(move || {
+        let (base_id, head_id, diff, names, base_files) = tokio::task::spawn_blocking(move || {
             let guard = exec.open_investigation_at(&key, &project, Some(&branch)).map_err(|e| e.to_string())?;
-            let (b, h, diff) = exec.worktrees.investigation_diff_pinned(&guard.inv, &base, &branch).map_err(|e| e.to_string())?;
+            let (b, h, diff, names) = exec.worktrees.investigation_diff_pinned(&guard.inv, &base, &branch).map_err(|e| e.to_string())?;
             let files: BaseFiles = crate::ask_inputs::RUBRIC_FILES.iter().map(|n| (*n, exec.worktrees.investigation_blob(&guard.inv, &b, n).map_err(|e| e.to_string()))).collect();
-            Ok::<_, String>((b, h, diff, files))
+            Ok::<_, String>((b, h, diff, names, files))
         })
         .await
         .unwrap_or_else(|e| Err(e.to_string()))
         .map_err(|e| bad(self.engine.secrets.redact(&format!("cannot read the diff of branch `{}` against `{}`: {e}", d.branch, d.base))))?;
         let pinned = crate::ask_inputs::Pinned::new(&project_name, &base_id, &head_id, &diff);
         // §21 item 3: the secret list, then the redactor, over the diff text before it is batched for any provider.
-        let (diff, secret_cut) = crate::ask_inputs::filter_diff(&diff);
+        let (diff, secret_cut) = crate::ask_inputs::filter_diff(&diff, &names);
         let diff = rj::filter_diff(&self.engine.secrets.redact(&diff), &d.paths);
         // E1.1, E2 item 4: a diff ask is a review, so it carries the rubric; filtered like every input, refused if that would change it.
         let read_base: crate::ask_inputs::BaseRead = &|n: &str| base_files.iter().find(|(f, _)| *f == n).map_or(Ok(None), |(_, r)| r.clone());
@@ -2365,7 +2374,7 @@ impl EngineService {
         let budget = crate::prompt_budget::budget(self.engine.cfg.get().harness.values().filter_map(|h| h.max_prompt_bytes).filter(|n| *n > 0).min());
         // The rubric rides with every batch, so it comes out of each batch's share of the budget.
         let batched = rj::batch_diff(&diff, rj::batch_bytes(budget).saturating_sub(rubric.bytes()).max(1_000), self.engine.settings.pr_read_max_batches);
-        Ok(DiffRead { branch: d.branch.clone(), base: d.base.clone(), project: project_name, batched, max_batches: self.engine.settings.pr_read_max_batches, pinned, secret_cut, rubric })
+        Ok(DiffRead { branch: d.branch.clone(), base: d.base.clone(), project: project_name, batched, max_batches: self.engine.settings.pr_read_max_batches, pinned, secret_cut, rubric, rubric_note })
     }
 
     /// `host.review` (`specs/135` §6, slice F2): a review of the branch checked out at the host's `cwd` by a seat of another family. Delphi
@@ -15916,6 +15925,12 @@ mod tests {
         std::fs::write(f.root.join("proj/id_ed25519"), format!("{MARK} key\n")).unwrap();
         let wt = diff_branch(&f);
         std::fs::write(wt.join(".env.local"), format!("TOKEN={MARK}\n")).unwrap();
+        // A listed path git quotes in a diff header (a non-ASCII name): judged from `--name-status -z`, never from the header.
+        std::fs::create_dir_all(wt.join(".aws")).unwrap();
+        std::fs::write(wt.join(".aws/cr\u{e9}dentials"), format!("{MARK}\n")).unwrap();
+        // A pointer excerpt bound for the seat: a token of a known shape in an ordinary file is redacted before it is sent.
+        let token = format!("ghp_{}", "q".repeat(30));
+        std::fs::write(f.root.join("proj/src/token.rs"), format!("const T: &str = \"{token}\";\n")).unwrap();
         let git = |args: &[&str]| {
             let out = std::process::Command::new("git").arg("-C").arg(&wt).args(["-c", "user.name=t", "-c", "user.email=t@localhost.invalid", "-c", "commit.gpgSign=false"]).args(args).env("GIT_CONFIG_GLOBAL", "/dev/null").env("GIT_CONFIG_NOSYSTEM", "1").output().unwrap();
             assert!(out.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&out.stderr));
@@ -15932,7 +15947,7 @@ mod tests {
         let (refused, got) = blocking(move || {
             let mut c = host_client(&hsock, &htok);
             let refused = c.call("host.ask_family", pbody(&cwd, json!({"question": "Safe?", "model": "claude-opus", "operator_confirmed": true, "context_pointers": [{"uri": ".aws/credentials", "reason": "r"}]}))).unwrap_err().to_string();
-            let got = ask(&mut c, pbody(&cwd, json!({"question": "Is this change safe?", "model": "claude-opus", "seat": "red-team", "operator_confirmed": true, "diff": {"branch": "wt-feature"}})));
+            let got = ask(&mut c, pbody(&cwd, json!({"question": "Is this change safe?", "model": "claude-opus", "seat": "red-team", "operator_confirmed": true, "diff": {"branch": "wt-feature"}, "context_pointers": [{"uri": "@project/app/src/token.rs", "reason": "r"}]})));
             (refused, got)
         })
         .await;
@@ -15945,11 +15960,15 @@ mod tests {
         assert_eq!(r["rubric_snapshot"]["base/GOVERNANCE.md"], json!("none"), "the base has no GOVERNANCE.md: no drift entry, no copy");
         assert_eq!(r["required_eligible"]["reason"], json!("rubric drift"), "{r}");
         let cut = got["cut"]["files"].as_array().unwrap();
-        for name in [".env.local", "renamed-key.txt"] {
-            assert!(cut.iter().any(|c| c == name), "{name} in {cut:?}");
+        for name in [".env.local", "id_ed25519", "renamed-key.txt", ".aws/cr\u{e9}dentials"] {
+            assert!(cut.iter().any(|c| c == name), "{name} in {cut:?}: every path of a cut block is named");
         }
+        assert_eq!(got["tools"], "none (carrier)", "{got}");
+        assert!(got["note"].as_str().unwrap().contains("tools as run: none (carrier)"), "{got}");
+        // The recording fake carrier: every prompt sent, first to last.
         let bodies: Vec<String> = f.model.requests().iter().map(|q| q.body.to_string()).collect();
-        assert!(!bodies.is_empty() && bodies.iter().all(|b| !b.contains(MARK)), "no listed file reaches the carrier");
+        assert!(!bodies.is_empty() && bodies.iter().all(|b| !b.contains(MARK)), "no listed file reaches the carrier, by diff or by name");
+        assert!(bodies.iter().all(|b| !b.contains(&token)) && bodies.iter().any(|b| b.contains("src/token.rs") && b.contains("[REDACTED]")), "the pointer excerpt is redacted");
         assert!(bodies.iter().all(|b| b.contains("RATIFIED-RUBRIC-CANARY") && b.contains("BASE-RUBRIC-CANARY") && b.contains("Both rubrics are enforced")), "every batch carries both rubrics");
         let issued = ask_events(&ws_dir, "ask.receipt");
         assert_eq!(issued, vec![r.clone()]);

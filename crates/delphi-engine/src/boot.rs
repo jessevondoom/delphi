@@ -1156,7 +1156,12 @@ mod tests {
         }
         // specs/135 AC-A8-5: `[forge] ask_family_tools`, `readonly` by default; only `none` changes it.
         assert_eq!((d.ask_family_tools.as_str(), settings_from(&toml::from_str("[forge]\nask_family_tools = \"none\"\n").unwrap()).ask_family_tools.as_str()), ("readonly", "none"));
-        assert_eq!(settings_from(&toml::from_str("[forge]\nask_family_tools = \"write\"\n").unwrap()).ask_family_tools, "readonly");
+        let errs = delphi_adapter::config::Config::parse("[forge]\nask_family_tools = \"write\"\n").err().unwrap_or_default();
+        assert!(errs.iter().any(|e| e.contains("[forge] ask_family_tools")), "a value other than readonly or none is refused at load: {errs:?}");
+        for ok in ["none", "readonly"] {
+            let errs = delphi_adapter::config::Config::parse(&format!("[forge]\nask_family_tools = \"{ok}\"\n")).err().unwrap_or_default();
+            assert!(!errs.iter().any(|e| e.contains("ask_family_tools")), "{ok}: {errs:?}");
+        }
         assert!(delphi_core::lock::PINNED_KEYS.contains(&("forge", "ask_family_tools")), "ratified: read from the ratified copy only");
         for bad in ["review_commands = [[]]", "review_commands = [\"cargo test\"]", "review_commands = [[1]]", "review_diff_chars = 10", "review_diff_chars = 9000000"] {
             let s = settings_from(&toml::from_str(&format!("[forge]\n{bad}\n")).unwrap());
@@ -1306,6 +1311,23 @@ mod tests {
         assert_eq!(read(w.path(), "[seats]\nmax_foreign_seats = 2\n"), (false, 2), "nor does removing it");
         let none = tempfile::tempdir().unwrap();
         assert_eq!(read(none.path(), "[seats]\nspread = \"two\"\n"), (true, 1), "with nothing ratified a live \"two\" does not narrow a Council");
+    }
+
+    // specs/135 AC-A8-5: `[forge] ask_family_tools` counts only from the ratified copy; a live edit changes nothing.
+    #[test]
+    fn ask_family_tools_counts_only_from_the_ratified_copy() {
+        let w = tempfile::tempdir().unwrap();
+        let blocks = access_blocks("[forge]\nask_family_tools = \"none\"\n");
+        fs::create_dir_all(w.path().join("local/ratified")).unwrap();
+        let mut l = lock::LockFile::default();
+        l.files.insert(crate::ratify::CONFIG_KEY.into(), hash(blocks.as_bytes()));
+        lock::write(&w.path().join("local/ratified.lock"), &l).unwrap();
+        fs::write(w.path().join("local/ratified").join(crate::ratify::CONFIG_COPY), &blocks).unwrap();
+        let read = |dir: &Path, live: &str| settings_from(&toml::from_str(&effective_config(dir, live).unwrap().0).unwrap()).ask_family_tools;
+        assert_eq!(read(w.path(), "[forge]\nask_family_tools = \"readonly\"\n"), "none", "the ratified value, not the live edit");
+        assert_eq!(read(w.path(), ""), "none");
+        let none = tempfile::tempdir().unwrap();
+        assert_eq!(read(none.path(), "[forge]\nask_family_tools = \"none\"\n"), "readonly", "an unratified live value counts for nothing");
     }
 
     // specs/056 §10.5 test 3: a live edit of `[routing] max_cost_class` changes nothing until it is ratified; the rest of `[routing]`
