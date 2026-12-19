@@ -620,6 +620,8 @@ Required before approval: the cross-family red-team read, done as t_0007 on revi
 
 ### 14.12 Decisions for the operator
 
+**Answered by the operator, 2026-12-19, in a host session, verbatim: "agree with all recommendations".** OD-1 (a), OD-2 yes, OD-3 a companion `specs/001` amendment in its own pull request, OD-4 not now, OD-5 compact with full on request. This answers the decisions; it does not approve the amendment.
+
 - **OD-1: where a relay's light analysis goes.** (a) In the messenger's message, after the relayed text. (b) In the orchestrator's next message. Recommended: (a), because a host reply is one message.
 - **OD-2: seat labels inside a ruling card are not headers.** Recommended: yes.
 - **OD-3: the change to `specs/001` is normative, not a back-pointer.** §14.3 items 5 and 6 replace §6E.4 item 2's third and fourth sentences (passing a worker's result on "in its own voice"). §14.7 rewrites the texts §6E.6 items 1 to 3 prescribe, including the `AGENTS.md` line that item 2 quotes. §14.3 item 3 makes §6E.4 item 1's "content shown" test explicit: paraphrase only. Recommended: a companion `specs/001` amendment in its own spec pull request, read with this one, so that neither takes effect without the other. The alternative is the operator allowing both specs in one pull request.

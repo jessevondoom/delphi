@@ -346,7 +346,7 @@
     },
     {
       "level": 3,
-      "line": 629,
+      "line": 631,
       "number": "14.13",
       "title": "What is not verified"
     }
@@ -354,7 +354,7 @@
   "schema_version": 1,
   "source": {
     "path": "specs/087-agent-identity-badges-and-name-pool.md",
-    "sha256": "9dd904dc23d0e8ec675a67cbdec6b4536b26805be71333ff6884f3aa6336ea4d"
+    "sha256": "28cc7bb170ceb0a2e372f743f711f08386a8250a0708239c5f8647a61562977b"
   },
   "source_status_at_hash": {
     "line": {
@@ -367,7 +367,7 @@
       },
       "text": "status: approved   # by the operator, 2026-11-06 (answers to OD-1 and OD-5 given; OD-2 to OD-4 take the recommendations, §10)"
     },
-    "sha256": "9dd904dc23d0e8ec675a67cbdec6b4536b26805be71333ff6884f3aa6336ea4d",
+    "sha256": "28cc7bb170ceb0a2e372f743f711f08386a8250a0708239c5f8647a61562977b",
     "word": "approved"
   },
   "spec": {
