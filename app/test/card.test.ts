@@ -116,7 +116,7 @@ test('spec 138a AC-5 buttons ignore input for 500 ms after draw and layout chang
   const src = readFileSync(new URL('../src/screens/Card.tsx', import.meta.url), 'utf8');
   assert.ok(!/autoFocus|\.focus\(/.test(src), 'the card view never moves the focus');
   // A click goes through the guard before anything is sent.
-  assert.match(src, /const send = \(d: Decision\) => \{\n\s+if \([^)]*!guard\.current\?\.accepts\(\)/);
+  assert.match(src, /const send = \(d: Decision, trusted = false\) => \{\n\s+if \([^)]*!guard\.current\?\.accepts\(\)/);
   // The card is opened by a click only, and the list it is opened from never reorders: oldest first.
   for (const file of ['../src/App.tsx', '../src/screens/Activity.tsx']) {
     const s = readFileSync(new URL(file, import.meta.url), 'utf8');
@@ -292,7 +292,7 @@ test('spec 138b AC-17 an answer carries the card\'s nonce, a nonce refusal leave
   // The view: a click counts only with a nonce, the nonce is spent by the answer, and it is re-armed on a layout change or a move.
   const view = readFileSync(new URL('../src/screens/Card.tsx', import.meta.url), 'utf8');
   assert.match(view, /const armed = guard\.current\.accepts\(\) && !!nonce;/);
-  assert.match(view, /setNonce\(null\);\n\s+bridge\.answer\(answerArg\(card, d, reason, nonce\)\)/);
+  assert.match(view, /setNonce\(null\);\n\s+bridge\.answer\(answerArg\(card, d, reason, nonce, trusted\)\)/);
   assert.match(view, /\}, \[layout, actable, shift\]\);/);
   assert.match(view, /const moved = \(\) => \{ guard\.current\?\.moved\(\); setShift\(/);
   assert.match(view, /outcome\?\.kind !== 'sending';/, 'never re-armed while an answer carrying the nonce is on its way');

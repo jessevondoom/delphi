@@ -51,6 +51,12 @@ A spec is the contract Builder implements and Red-Team attacks. It should be sho
 
 No shell? Call the `check` tool with `kind: spec` and the draft's path; it returns the same verdict.
 
+## When review rounds keep finding new P0s
+1. **Count the rounds on one draft.** If a third red-team round finds new P0s in places earlier rounds did not touch, stop adding guards. More guards on a design that keeps opening new holes is a sign the design is wrong, not that it is nearly done.
+2. **Apply the parity rule first** (`specs/137` §2; `GOVERNANCE.md` §5.13). For each guard you were about to add, ask whether a process with the operator's own reach (the host agent beside Delphi) could simply do the guarded thing directly. If it could, the guard is friction, not security: drop it, or state it as a confirmation of intent. The operator, 2026-12-18, verbatim (`specs/070`): "in general, if delphi security is more rigid than the CLI tooling we're running in it risks losing the operator entirely and defeating the point of the system since the tools they work in can simply work around us. there's no point in lowering our capabilities if the security is theater only".
+3. **Take a design question to the operator, not a fourth revision.** In at most ten lines: what the draft tries to do; the findings of the last two rounds, one line each; two or three simpler designs (one that drops a capability, one that moves the boundary to where Delphi's own broker already holds); your recommendation. Wait for the answer before writing revision four.
+4. **Record it.** The findings that led to the redesign go under "Options considered", with the round each came from.
+
 ## Done when
 The check passes, every criterion is testable, the simpler alternative is a real alternative, and "Options considered" holds three options that differ in mechanism, each with a test.
 
