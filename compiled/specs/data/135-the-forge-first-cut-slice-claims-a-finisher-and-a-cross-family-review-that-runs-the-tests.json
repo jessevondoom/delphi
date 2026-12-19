@@ -730,223 +730,223 @@
     },
     {
       "level": 3,
-      "line": 1550,
+      "line": 1555,
       "number": "23.1",
       "title": "Why"
     },
     {
       "level": 3,
-      "line": 1563,
+      "line": 1568,
       "number": "23.2",
       "title": "Bands, slots and the job count"
     },
     {
       "level": 4,
-      "line": 1565,
+      "line": 1570,
       "number": "23.2.1",
       "title": "Configuration (`[forge]`), with defaults from the core count"
     },
     {
       "level": 4,
-      "line": 1588,
+      "line": 1593,
       "number": "23.2.2",
       "title": "The band"
     },
     {
       "level": 4,
-      "line": 1604,
+      "line": 1609,
       "number": "23.2.3",
       "title": "`delphi forge slot take | renew | release | status`"
     },
     {
       "level": 4,
-      "line": 1683,
+      "line": 1693,
       "number": "23.2.4",
       "title": "The recipe: take, run bare cargo, release"
     },
     {
       "level": 4,
-      "line": 1705,
+      "line": 1715,
       "number": "23.2.5",
       "title": "`forge finish --gates` takes a slot"
     },
     {
       "level": 4,
-      "line": 1725,
+      "line": 1735,
       "number": "23.2.6",
       "title": "It never stops or signals another process"
     },
     {
       "level": 4,
-      "line": 1731,
+      "line": 1741,
       "number": "23.2.7",
       "title": "The skill: `skills/load-aware-scheduling/SKILL.md` (A9-L3)"
     },
     {
       "level": 3,
-      "line": 1778,
+      "line": 1788,
       "number": "23.3",
       "title": "Authority"
     },
     {
       "level": 3,
-      "line": 1796,
+      "line": 1806,
       "number": "23.4",
       "title": "Slices"
     },
     {
       "level": 3,
-      "line": 1807,
+      "line": 1817,
       "number": "23.5",
       "title": "Acceptance criteria and tests"
     },
     {
       "level": 3,
-      "line": 1837,
+      "line": 1847,
       "number": "23.6",
       "title": "Not verified"
     },
     {
       "level": 3,
-      "line": 1859,
+      "line": 1869,
       "number": "23.7",
       "title": "Open decisions for the operator (take the recommendation unless the operator says otherwise)"
     },
     {
       "level": 2,
-      "line": 1895,
+      "line": 1905,
       "number": "24",
       "title": "Amendment 135-A10 (draft, 2026-12-18): cleaning merged worktrees"
     },
     {
       "level": 3,
-      "line": 2005,
+      "line": 2015,
       "number": "24.1",
       "title": "Why"
     },
     {
       "level": 3,
-      "line": 2015,
+      "line": 2025,
       "number": "24.2",
       "title": "The rule: delete, trash or keep"
     },
     {
       "level": 3,
-      "line": 2026,
+      "line": 2036,
       "number": "24.3",
       "title": "Where it lives, and when it runs"
     },
     {
       "level": 3,
-      "line": 2065,
+      "line": 2075,
       "number": "24.4",
       "title": "The command and its facts"
     },
     {
       "level": 3,
-      "line": 2114,
+      "line": 2124,
       "number": "24.5",
       "title": "Classes and outcomes"
     },
     {
       "level": 3,
-      "line": 2135,
+      "line": 2145,
       "number": "24.6",
       "title": "Work on main, and the delete"
     },
     {
       "level": 3,
-      "line": 2165,
+      "line": 2175,
       "number": "24.7",
       "title": "Guards: a live session keeps the worktree"
     },
     {
       "level": 3,
-      "line": 2190,
+      "line": 2200,
       "number": "24.8",
       "title": "The trash"
     },
     {
       "level": 5,
-      "line": 2194,
+      "line": 2204,
       "number": null,
       "title": "Moving a worktree to the trash"
     },
     {
       "level": 5,
-      "line": 2224,
+      "line": 2234,
       "number": "1",
       "title": "The manifest"
     },
     {
       "level": 5,
-      "line": 2245,
+      "line": 2255,
       "number": "2",
       "title": "Recovery: idempotent, bound to identity, guarded, and only this transaction's own lock"
     },
     {
       "level": 5,
-      "line": 2299,
+      "line": 2309,
       "number": "3",
       "title": "Restore"
     },
     {
       "level": 5,
-      "line": 2309,
+      "line": 2319,
       "number": "4",
       "title": "Interruption"
     },
     {
       "level": 5,
-      "line": 2334,
+      "line": 2344,
       "number": "5",
       "title": "Listing"
     },
     {
       "level": 5,
-      "line": 2342,
+      "line": 2352,
       "number": "6",
       "title": "Purge"
     },
     {
       "level": 3,
-      "line": 2403,
+      "line": 2413,
       "number": "24.9",
       "title": "Report, dry run, seats and exit codes"
     },
     {
       "level": 3,
-      "line": 2465,
+      "line": 2475,
       "number": "24.10",
       "title": "The administrator's teaching line (A10-C2)"
     },
     {
       "level": 3,
-      "line": 2473,
+      "line": 2483,
       "number": "24.11",
       "title": "Authority"
     },
     {
       "level": 3,
-      "line": 2498,
+      "line": 2508,
       "number": "24.12",
       "title": "Slices"
     },
     {
       "level": 3,
-      "line": 2524,
+      "line": 2534,
       "number": "24.13",
       "title": "Acceptance criteria and tests"
     },
     {
       "level": 3,
-      "line": 2566,
+      "line": 2576,
       "number": "24.14",
       "title": "Not verified"
     },
     {
       "level": 3,
-      "line": 2599,
+      "line": 2609,
       "number": "24.15",
       "title": "Open decisions for the operator (take the recommendation unless the operator says otherwise)"
     }
@@ -954,7 +954,7 @@
   "schema_version": 1,
   "source": {
     "path": "specs/135-the-forge-first-cut-slice-claims-a-finisher-and-a-cross-family-review-that-runs-the-tests.md",
-    "sha256": "8c609c96810cbd9b7319bff214af1db543688cf9351315b6e0c6d86680e51fde"
+    "sha256": "29dbc8c4c9cf32006f7851bce23c08a6f5c93619eccbab1aeb8b2daee84508de"
   },
   "source_status_at_hash": {
     "line": {
@@ -967,7 +967,7 @@
       },
       "text": "status: approved   # by the operator, 2026-11-20, IN ADVANCE, in a host session (\"build F0 to F2 then we can try F4?\"), said of a plan shown to them in that session (F0 slice claims, F1 a deterministic finisher, F2 a cross-family reviewer that can run the tests, F3 deferred, F4 a replay experiment). This text was written afterwards by an architect agent from that plan and the code; the operator has not read it line by line. No Council has read it. Open decisions (section 11) take their recommendations unless the operator says otherwise. F4 spends the operator's tokens and runs only on the operator's yes for it."
     },
-    "sha256": "8c609c96810cbd9b7319bff214af1db543688cf9351315b6e0c6d86680e51fde",
+    "sha256": "29dbc8c4c9cf32006f7851bce23c08a6f5c93619eccbab1aeb8b2daee84508de",
     "word": "approved"
   },
   "spec": {
