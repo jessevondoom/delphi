@@ -222,6 +222,9 @@ pub struct HookNote {
     pub reason: String,
     /// The call's argument names (never their values), at most [`MAX_NOTE_KEYS`], each cut to 40 characters.
     pub arg_keys: Vec<String>,
+    /// The call's exact arguments, kept in memory only and never logged: an executed call the stream reports is matched to this
+    /// decision by tool name and exact arguments when the carrier gives no call id (`specs/089` §20 rule 2).
+    pub args: Value,
 }
 
 /// The most argument names a [`HookNote`] keeps.
@@ -690,7 +693,7 @@ async fn handle(shared: &Shared, req: &Value) -> Option<Value> {
                         answer.await.unwrap_or((false, "denied by Delphi: this task ended before the call was judged".to_string()))
                     };
                 }
-                let _ = shared.notes.send(HookNote { tool: tool.to_string(), allowed, summary: summarize_args(&call["args"]), reason: if allowed { String::new() } else { reason.chars().take(300).collect() }, arg_keys: arg_keys(&call["args"]) });
+                let _ = shared.notes.send(HookNote { tool: tool.to_string(), allowed, summary: summarize_args(&call["args"]), reason: if allowed { String::new() } else { reason.chars().take(300).collect() }, arg_keys: arg_keys(&call["args"]), args: call["args"].clone() });
                 json!({"jsonrpc": "2.0", "id": id, "result": {"decision": if allowed { "allow" } else { "deny" }, "reason": reason}})
             }
             None => error(&id, -32601, "this task has no gate"),
@@ -1298,7 +1301,7 @@ mod tests {
         let nameless = ask(&mut r, &mut w, json!({"jsonrpc": "2.0", "id": 6, "method": "delphi/hook", "params": {}})).await;
         assert_eq!(nameless["result"]["decision"], "deny", "a payload without a tool is refused, not waved through");
         let seen: Vec<HookNote> = std::iter::from_fn(|| notes.try_recv().ok()).collect();
-        assert_eq!(seen[0], HookNote { tool: "mcp_delphibridge_b_timer".into(), allowed: true, summary: String::new(), reason: String::new(), arg_keys: vec!["note".into()] });
+        assert_eq!(seen[0], HookNote { tool: "mcp_delphibridge_b_timer".into(), allowed: true, summary: String::new(), reason: String::new(), arg_keys: vec!["note".into()], args: seen[0].args.clone() });
         assert_eq!((seen[1].tool.as_str(), seen[1].allowed, seen[1].summary.as_str()), ("run_command", false, "echo leaked > proof.txt"));
         // `specs/135` §14.9 item 2: a refusal carries the gate's reason and the argument names, never their values.
         assert!(seen[1].reason.contains("run_command") && seen[1].arg_keys == vec!["CommandLine".to_string()], "{:?}", seen[1]);

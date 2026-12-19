@@ -141,6 +141,7 @@ pub mod finalize;
 pub mod merge_class;
 pub mod checks;
 pub mod frontmatter;
+pub mod gate_evidence;
 pub mod gates;
 pub mod emergency;
 pub mod emergency_run;
@@ -157,6 +158,7 @@ pub mod native_sandbox;
 pub mod note_record;
 pub mod parity;
 pub mod plan;
+pub mod approval_input;
 pub mod talk_only;
 #[cfg(test)]
 mod talk_only_tests;
