@@ -774,13 +774,40 @@ impl Engine {
         Ok((sc.child_escalation.take(), refused))
     }
 
+    /// `specs/135` §21 item 2a: whether a built reading `ask_family` launch keeps its read tools, by its own key; with no evidence for
+    /// the key, the launch is kept for the background probe (P1-1 of the #1351 review). Returns the access and the key (empty when the
+    /// launch has none).
+    fn ask_launch_access(&self, launch: &Launch, env_allow: &[String], harness: &str, version: Option<&str>) -> (crate::forge_tools::Access, String) {
+        use crate::forge_tools::{self as ft, Access};
+        let (home, ws_dir) = (self.ws.home.display().to_string(), self.ws.dir.display().to_string());
+        let key = match ft::ask_launch_key_of(launch, env_allow, &[home.as_str(), ws_dir.as_str()]) {
+            Ok(k) => k,
+            Err(why) => return (Access::BridgeOnly(why), String::new()),
+        };
+        let now = (self.clock_unix)();
+        let access = match ft::update(&ft::store_path(&self.ws.dir), |r| ft::ask_access(r, harness, version, &key, now)) {
+            Ok(Access::Read) => Access::Read,
+            Ok(Access::BridgeOnly(why)) => {
+                // The probe runs this launch (the seat's own builder, plus its write and shell tools) for this key.
+                if let Some(v) = version {
+                    let mut kept = launch.clone();
+                    // Its prompts are per-launch values (masked in the key) and carry the ask's text: not kept.
+                    (kept.profile.gate, kept.system_prompt, kept.user_prompt) = (None, String::new(), String::new());
+                    ft::want_launch(harness, v, ft::SeatLaunch { key: key.clone(), launch: kept, env_allow: env_allow.to_vec(), local: vec![home, ws_dir] });
+                }
+                Access::BridgeOnly(why)
+            }
+            Err(e) => Access::BridgeOnly(format!("the forge tools record could not be read: {e}")),
+        };
+        (access, key)
+    }
+
     /// Run the whole span in the subscription CLI.
     pub(crate) async fn run_harness(self: &Arc<Self>, sc: &mut SpanCtx, ipr: &Ipr, ep: &Endpoint) -> Result<Result<String, HarnessErr>, EngineError> {
         // `specs/135` §21 item 4 (P1-2 of the #1351 review): an `ask_family` seat starts no CLI outside its family's ratified
         // `[access.order]`, whichever path chose the endpoint.
-        if let Some(a) = sc.ask.as_ref().filter(|a| !a.endpoint_ok(&ep.id)) {
-            let reason = crate::engine::ask_foreign_reason(a, ep);
-            sc.m.append(sc.ev("ask.refused", json!({"stage": "launch", "endpoint": ep.id, "reason": reason}))).await?;
+        if let Some(reason) = sc.ask.as_ref().filter(|a| !a.endpoint_ok(&ep.id)).map(|a| crate::engine::ask_foreign_reason(a, ep)) {
+            Box::pin(sc.m.append(sc.ev("ask.refused", crate::engine::ask_refused("launch", &ep.id, &reason)))).await?;
             return Ok(Err(HarnessErr { reason, retryable: false, ..HarnessErr::retry("") }));
         }
         let Some(cli) = ep.harness.as_deref().and_then(Cli::from_harness) else {
@@ -1253,29 +1280,11 @@ impl Engine {
         // the flags this launch was actually built with (its argument vector, the per-launch values masked, and its settings). With no
         // such evidence nothing starts: the seat is built again, tool-less, in the same slot (the copy was taken, so it cannot read).
         if let (Some(version), Some(ask)) = (ask_pending.take(), sc.ask.clone()) {
-            use crate::forge_tools::{self as ft, Access};
+            use crate::forge_tools::Access;
             let harness = cli.program();
-            let (home, ws_dir) = (self.ws.home.display().to_string(), self.ws.dir.display().to_string());
-            let keyed = ft::ask_launch_key_of(&launch, &profile.env_allow, &[home.as_str(), ws_dir.as_str()]);
-            let key = keyed.clone().unwrap_or_default();
-            let now = (self.clock_unix)();
-            let access = match keyed {
-                Err(why) => Access::BridgeOnly(why),
-                Ok(key) => match ft::update(&ft::store_path(&self.ws.dir), |r| ft::ask_access(r, harness, version.as_deref(), &key, now)) {
-                    Ok(Access::Read) => Access::Read,
-                    Ok(Access::BridgeOnly(why)) => {
-                        // The probe runs this launch (the seat's own builder, plus its write and shell tools) for this key (P1-1).
-                        if let Some(v) = version.as_deref() {
-                            let mut kept = launch.clone();
-                            // Its prompts are per-launch values (masked in the key) and carry the ask's text: not kept.
-                            (kept.profile.gate, kept.system_prompt, kept.user_prompt) = (None, String::new(), String::new());
-                            ft::want_launch(harness, v, ft::SeatLaunch { key: key.clone(), launch: kept, env_allow: profile.env_allow.clone(), local: vec![home.clone(), ws_dir.clone()] });
-                        }
-                        Access::BridgeOnly(why)
-                    }
-                    Err(e) => Access::BridgeOnly(format!("the forge tools record could not be read: {e}")),
-                },
-            };
+            // Kept out of this future's state (a sync helper): the launch clone it keeps for the probe would otherwise enlarge every
+            // seat's stack.
+            let (access, key) = self.ask_launch_access(&launch, &profile.env_allow, harness, version.as_deref());
             let read = sc.forge.as_ref().map(|f| f.read.clone()).unwrap_or_default();
             let reason = match &access {
                 Access::BridgeOnly(w) => Some(w.clone()),

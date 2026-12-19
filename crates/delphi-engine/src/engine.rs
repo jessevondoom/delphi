@@ -2007,10 +2007,6 @@ impl Engine {
                             if let Some(model) = f.stalled.clone() {
                                 let left = self.seat_deadlines.lock().unwrap().get(&handoff.handoff_id).map(|d| d.saturating_duration_since(std::time::Instant::now()));
                                 let next = self.route_harness_after(&sc, &hep.id, &model);
-                                if next.is_none() && sc.ask.is_some() {
-                                    // 089 §17's next endpoint is taken only inside the family's ratified `[access.order]` (P1-2).
-                                    m.append(sc.ev("ask.refused", json!({"stage": "failover", "from": hep.id, "reason": "no other endpoint of the family's ratified [access.order] can take the stalled seat; another family's CLI is never started"}))).await?;
-                                }
                                 if let (Some(next), true) = (next, left.is_none_or(|l| l >= crate::harness_run::RETRY_MIN_REMAINING)) {
                                     self.pool.record_stall(&hep.id, &model, STALL_COOLDOWN_SECS);
                                     m.append(sc.ev("harness.fallback", json!({"from": hep.id, "to": next.id, "cause": "no_first_event", "attempt": 3, "cooldown_secs": STALL_COOLDOWN_SECS, "reason": self.secrets.redact(&f.reason).chars().take(200).collect::<String>()}))).await?;
@@ -2028,11 +2024,10 @@ impl Engine {
                     }
                     Err(f) => harness_result = Some(Err(Escalate(f.reason))),
                 }
-            } else if let Some(why) = if setup_error.is_none() && handoff.distill.is_none() { self.ask_foreign_harness(&sc) } else { None } {
+            } else if sc.ask.is_some() && setup_error.is_none() && handoff.distill.is_none() {
                 // An `ask_family` seat whose route picks another family's CLI (P1-2 of the #1351 review): no CLI starts. The family's own
-                // API endpoint may still serve it; with none, the outcome says why.
-                m.append(sc.ev("ask.refused", json!({"stage": "route", "reason": why}))).await?;
-                if !(self.has_api_route(&sc) && self.api_route_in_ask_family(&sc)) {
+                // API endpoint may still serve it; with none, the outcome says why. (Out of line: this future is deep in the stack.)
+                if let Some(why) = Box::pin(self.ask_route_refused(&sc)).await? {
                     harness_result = Some(Err(Escalate(why)));
                 }
             }
@@ -3003,6 +2998,14 @@ impl Engine {
     pub(crate) fn ask_foreign_harness(&self, sc: &SpanCtx) -> Option<String> {
         let a = sc.ask.as_ref()?;
         self.route_harness_any(sc).filter(|e| !a.endpoint_ok(&e.id)).map(|e| ask_foreign_reason(a, &e))
+    }
+
+    /// An `ask_family` seat whose harness route is another family's endpoint: the `ask.refused` event, and the reason the span ends with
+    /// when no API endpoint of the family can serve it (`None` when the route is fine or the family's API route takes over).
+    async fn ask_route_refused(&self, sc: &SpanCtx) -> Result<Option<String>, EngineError> {
+        let Some(why) = self.ask_foreign_harness(sc) else { return Ok(None) };
+        sc.m.append(sc.ev("ask.refused", ask_refused("route", "", &why))).await?;
+        Ok((!(self.has_api_route(sc) && self.api_route_in_ask_family(sc))).then_some(why))
     }
 
     /// The harness endpoint this span would take if the pair `(endpoint_id, model_id)` were cooling down: the family's next endpoint in
@@ -4240,6 +4243,16 @@ impl Engine {
         };
         Ok((Self::dispatch_result(target, &st, &out.text), Some((out.ceiling, st))))
     }
+}
+
+/// The payload of an `ask.refused` event (built out of line: the span futures that emit it are deep in the stack).
+#[inline(never)]
+pub(crate) fn ask_refused(stage: &str, endpoint: &str, reason: &str) -> Value {
+    let mut v = json!({"stage": stage, "reason": reason});
+    if !endpoint.is_empty() {
+        v["endpoint"] = json!(endpoint);
+    }
+    v
 }
 
 /// Why an `ask_family` seat is not served by `ep`: it is not one of the family's endpoints in the ratified `[access.order]` (`specs/135`
