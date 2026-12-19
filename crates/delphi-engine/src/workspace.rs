@@ -138,12 +138,13 @@ impl AgentManifest {
                 None => None,
                 Some(v) => {
                     let raw = v.as_str().ok_or_else(|| LoadError::Invalid("`dispatch_when` is not a string".into()))?;
-                    // The decoded value is checked before it is trimmed, so an escaped newline or a padded 101st character is refused.
-                    if raw.chars().count() > DISPATCH_WHEN_MAX || raw.chars().any(|c| c.is_control() || c == '\u{2028}' || c == '\u{2029}') {
-                        return Err(LoadError::Invalid(format!("`dispatch_when` is one line of at most {DISPATCH_WHEN_MAX} characters")));
+                    // The decoded value is checked before it is trimmed, so an escaped newline or a padded 101st character is refused. An empty
+                    // or blank value is refused too (the schema's `minLength` and `\S`), never read as absent: leave the field out instead.
+                    // These are the same rules as `schemas/agent-manifest.schema.json`, and one case table runs against both (`tests/docs.rs`).
+                    if raw.chars().count() > DISPATCH_WHEN_MAX || raw.chars().any(|c| c.is_control() || matches!(c, '\u{2028}' | '\u{2029}' | '\u{feff}')) || raw.trim().is_empty() {
+                        return Err(LoadError::Invalid(format!("`dispatch_when` is one non-blank line of at most {DISPATCH_WHEN_MAX} characters")));
                     }
-                    let t = raw.trim();
-                    Some(t.to_string()).filter(|t| !t.is_empty())
+                    Some(raw.trim().to_string())
                 }
             },
         })

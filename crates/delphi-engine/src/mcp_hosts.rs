@@ -1452,7 +1452,7 @@ fn tool_lines(text: &str) -> Vec<String> {
 /// The card's short token for a [`worker_mode`] (the legend line in the card says what each means).
 pub fn mode_token(mode: &str) -> &'static str {
     match mode {
-        "read-only, enforced" => "ro-enforced",
+        "read-only, enforced" => "ro",
         "read-only, advice only" => "ro-advice",
         "notes-only, advice only" => "notes-advice",
         "inherits" => "inherits",
@@ -1523,12 +1523,12 @@ pub fn team_card(roles: &[CardRole], charter: &str, theme: &delphi_core::theme_n
     }
     let mut out = String::new();
     out.push_str("<delphi-generated block=\"team-card\">\n");
-    out.push_str("Written by Delphi from the ratified manifests; advice, never a permission. A dispatch is decided from its plan, not from this card.\n");
+    out.push_str("Generated from the ratified manifests. Advice, never a permission: a dispatch is decided from its plan.\n");
     out.push_str(&format!("Every role's tools include: {}.\n", WORKER_READ_TOOLS.join(", ")));
     for (i, e) in shared.iter().enumerate() {
         out.push_str(&format!("set{} = {}.\n", i + 1, e.join(", ")));
     }
-    out.push_str("Host mode, for most hosts then the exceptions: ro-enforced = read-only, the host's tool list or policy enforces it; ro-advice = read-only by instruction only; notes-advice = native Write stays, notes only by instruction; inherits = the session's tools; none = no worker file.\n");
+    out.push_str("Host mode (most hosts; then exceptions): ro = read-only, enforced by the host; ro-advice = read-only by instruction; notes-advice = native Write stays, notes by instruction; inherits = session tools; none = no worker file.\n");
     out.push_str("role | name | purpose | may write | shell | tools beyond those | host mode | tier | counterweight | dispatch when | needs a card\n");
     let inventory = crate::plan::Inventory::current();
     for (r, extra) in roles.iter().zip(&extras) {
@@ -1542,13 +1542,13 @@ pub fn team_card(roles: &[CardRole], charter: &str, theme: &delphi_core::theme_n
         let fields = [
             r.id.to_string(),
             theme.display_name(r.id),
-            short_purpose(&m.purpose),
+            m.purpose.clone(),
             if m.write.is_empty() { "none".to_string() } else { m.write.join(", ") },
             if shell { "yes" } else { "no" }.to_string(),
             tools,
             host_modes(r.id, hosts),
             m.tier().to_string(),
-            counterweight(charter, r.id),
+            counterweight(charter, r.id).replace("none listed", "-"),
             clip(m.dispatch_when.as_deref().unwrap_or(""), DISPATCH_WHEN_MAX),
             crate::plan::card_need(r.id, m).to_string(),
         ];
@@ -1581,12 +1581,6 @@ pub fn cell(v: &str) -> String {
         Some('#') => format!("&#35;{}", &out[1..]),
         _ => out,
     }
-}
-
-/// A manifest's `role:` line up to its first comma or colon (the card's purpose column): the line's own first phrase, so the card fits
-/// 4 KiB. The whole line is in the role's pack.
-pub fn short_purpose(role_line: &str) -> String {
-    role_line.split([',', ':']).next().unwrap_or("").trim().to_string()
 }
 
 #[cfg(test)]
@@ -3478,6 +3472,8 @@ mod tests {
         for r in rows(&card) {
             assert_eq!(r.len(), 11, "{}: eleven columns", r[0]);
             assert_eq!(r[1], cell(&theme.display_name(&r[0])), "{}: the themed name matches the theme", r[0]);
+            let m = &ms.iter().find(|(i, _)| *i == r[0]).unwrap().1;
+            assert_eq!(r[2], cell(&m.purpose), "{}: the purpose column is the manifest's whole role line", r[0]);
         }
     }
 
@@ -3513,7 +3509,7 @@ mod tests {
             assert_eq!(AGENT_HOSTS, ["claude-code", "copilot", "codex", "agy"]);
             // Decode the rendered cell: the mode most hosts share, then `; host, host: token` for each exception.
             let token = |mode: &str| match mode {
-                "read-only, enforced" => "ro-enforced",
+                "read-only, enforced" => "ro",
                 "read-only, advice only" => "ro-advice",
                 "notes-only, advice only" => "notes-advice",
                 "inherits" => "inherits",
