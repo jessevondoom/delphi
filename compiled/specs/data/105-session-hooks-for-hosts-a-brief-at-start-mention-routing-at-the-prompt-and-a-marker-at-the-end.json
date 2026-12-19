@@ -124,49 +124,49 @@
     },
     {
       "level": 3,
-      "line": 194,
+      "line": 195,
       "number": "15.3",
       "title": "Ownership against 001-A9 (no merge order leaves two owners)"
     },
     {
       "level": 3,
-      "line": 202,
+      "line": 203,
       "number": "15.4",
       "title": "Simpler alternative considered"
     },
     {
       "level": 3,
-      "line": 206,
+      "line": 207,
       "number": "15.5",
       "title": "Acceptance criteria"
     },
     {
       "level": 3,
-      "line": 220,
+      "line": 221,
       "number": "15.6",
       "title": "Verification Plan"
     },
     {
       "level": 3,
-      "line": 230,
+      "line": 231,
       "number": "15.7",
       "title": "Slices"
     },
     {
       "level": 3,
-      "line": 243,
+      "line": 244,
       "number": "15.8",
       "title": "Not verified"
     },
     {
       "level": 3,
-      "line": 250,
+      "line": 251,
       "number": "15.9",
       "title": "Options considered and review"
     },
     {
       "level": 3,
-      "line": 265,
+      "line": 273,
       "number": "15.10",
       "title": "Open decisions"
     }
@@ -174,7 +174,7 @@
   "schema_version": 1,
   "source": {
     "path": "specs/105-session-hooks-for-hosts-a-brief-at-start-mention-routing-at-the-prompt-and-a-marker-at-the-end.md",
-    "sha256": "cbcf9a70264bd4b1e3e32d67aae09ba34caecc9f4dacc5ef21a3e4708ccdafb5"
+    "sha256": "8a3024dae1cfa96eeefeabce69be33f068cd869c6bf4865fc4d8fdcea6c7d6da"
   },
   "source_status_at_hash": {
     "line": {
@@ -187,7 +187,7 @@
       },
       "text": "status: approved   # by the operator, 2026-11-13, in a host session (\"approve all your plans and suggestions and go\"). The approval was given to the plan this spec carries out (workstream 1, hooks opt-in, read-only at start, a summary and handoff at the end) BEFORE this text was written; the operator has not read the text. What goes beyond that plan is listed in §10."
     },
-    "sha256": "cbcf9a70264bd4b1e3e32d67aae09ba34caecc9f4dacc5ef21a3e4708ccdafb5",
+    "sha256": "8a3024dae1cfa96eeefeabce69be33f068cd869c6bf4865fc4d8fdcea6c7d6da",
     "word": "approved"
   },
   "spec": {
