@@ -177,6 +177,21 @@ pub fn origin_default(zone: Zone, path: &str, rules: &OriginRules, clean_at_base
 pub struct Index {
     map: HashMap<(String, String, String), Tier>,
     record: Option<Arc<Record>>,
+    journal: Option<Journal>,
+}
+
+/// Where a stamp is made durable before the bytes it covers are published: the daemon's mission appends it to its log (written and
+/// fsynced) and returns, so a crash after the rename still leaves the mark in the log a rebuild reads.
+#[derive(Clone)]
+pub struct Journal(pub Arc<JournalFn>);
+
+/// What a [`Journal`] calls with a stamp's payload.
+pub type JournalFn = dyn Fn(&serde_json::Value) -> Result<(), String> + Send + Sync;
+
+impl std::fmt::Debug for Journal {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Journal")
+    }
 }
 
 impl Index {
@@ -201,6 +216,31 @@ impl Index {
             r.note(zone, path, blake3, tier);
         }
         tier
+    }
+
+    /// Where [`Index::stamp_durable`] makes a stamp durable first. Only the daemon's mission state calls it.
+    pub fn set_journal(&mut self, journal: Journal) {
+        self.journal = Some(journal);
+    }
+
+    /// Whether stamps are made durable in a journal (`stamp_durable` then logs them itself).
+    pub fn has_journal(&self) -> bool {
+        self.journal.is_some()
+    }
+
+    /// [`Index::stamp`], with the stamp made durable in the journal first (`specs/116` §5, review of #1322): a write stamps before its
+    /// rename publishes the bytes, so a crash after the rename leaves the mark in the log. A journal failure is returned and nothing
+    /// is stamped; the caller does not publish. Without a journal this is `stamp`.
+    pub fn stamp_durable(&mut self, zone: Zone, path: &str, blake3: &str, tier: Tier) -> Result<Tier, String> {
+        let Some(journal) = self.journal.clone() else {
+            return Ok(self.stamp(zone, path, blake3, tier));
+        };
+        let tier = match self.content_mark(zone, blake3) {
+            Some(m) => tier.min(m),
+            None => tier,
+        };
+        (journal.0)(&Index::stamp_payload(zone, path, blake3, tier))?;
+        Ok(self.stamp(zone, path, blake3, tier))
     }
 
     /// The lowest mark (`L1` or below) on content hashing to `blake3` in a zone spans write, in this mission or in the record.

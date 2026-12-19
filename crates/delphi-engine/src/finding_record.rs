@@ -739,14 +739,14 @@ fn record_finding(ctx: &mut ToolCtx, args: &Value) -> ToolResult {
     }
     let hash = blake3::hash(stored.text.as_bytes()).to_hex().to_string();
     let stamped = ctx.index.stamp(delphi_core::provenance::Zone::Local, &stored.rel_path, &hash, tier);
-    ctx.stamps.push(crate::tools::Stamp { zone: delphi_core::provenance::Zone::Local, path: stored.rel_path.clone(), blake3: hash, tier: stamped });
+    ctx.stamps.push(crate::tools::Stamp { zone: delphi_core::provenance::Zone::Local, path: stored.rel_path.clone(), blake3: hash, tier: stamped, logged: false });
     // The earlier finding was rewritten to say it is superseded: its new bytes keep the tier the bytes it replaced were verified at
     // (an exact-hash stamp), at most `L3`, and `L0` when those had none. A rewrite never raises a tier.
     if let Some(old) = &stored.retired {
         let h = blake3::hash(old.text.as_bytes()).to_hex().to_string();
         let keep = carried(ctx.index, ctx.rules, old);
         let t = ctx.index.stamp(delphi_core::provenance::Zone::Local, &old.rel_path, &h, keep);
-        ctx.stamps.push(crate::tools::Stamp { zone: delphi_core::provenance::Zone::Local, path: old.rel_path.clone(), blake3: h, tier: t });
+        ctx.stamps.push(crate::tools::Stamp { zone: delphi_core::provenance::Zone::Local, path: old.rel_path.clone(), blake3: h, tier: t, logged: false });
     }
     ctx.events.push(("finding.recorded".into(), json!({"finding": stored.id, "path": stored.rel_path, "status": f.status, "by": ctx.role, "tier": tier.as_str(), "superseded": stored.superseded})));
     ToolResult::ok(receipt(&stored, tier).to_string())

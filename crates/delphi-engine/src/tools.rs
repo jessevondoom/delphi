@@ -133,6 +133,9 @@ pub struct Stamp {
     pub path: String,
     pub blake3: String,
     pub tier: Tier,
+    /// The mission log already holds it (made durable before the rename, `Index::stamp_durable`): the engine does not log it again,
+    /// but the stamp still tells it what the call wrote.
+    pub logged: bool,
 }
 
 pub struct ToolCtx<'a> {
@@ -1492,33 +1495,38 @@ pub(crate) struct Prestamp {
     key: String,
     hash: String,
     tier: Tier,
+    /// The mission log already holds this stamp (a journal made it durable), so nothing is queued for the log again.
+    logged: bool,
 }
 
 /// Stamp `bytes` about to be written at `logical`; returns what to hand to [`stamp_after`].
-pub(crate) fn stamp_before(ctx: &mut ToolCtx, logical: &str, bytes: &[u8], tier: Tier) -> Prestamp {
+pub(crate) fn stamp_before(ctx: &mut ToolCtx, logical: &str, bytes: &[u8], tier: Tier) -> Result<Prestamp, String> {
     let (zone, key) = zone_of(logical);
     let hash = blake3::hash(bytes).to_hex().to_string();
-    let tier = ctx.index.stamp(zone, &key, &hash, tier);
-    Prestamp { zone, key, hash, tier }
+    // Durable in the mission log (written and fsynced) before anything is published: an orphaned stamp for a write that then fails
+    // only lowers trust on bytes never published.
+    let tier = ctx.index.stamp_durable(zone, &key, &hash, tier).map_err(|e| format!("the stamp could not be made durable, so nothing was written: {e}"))?;
+    Ok(Prestamp { zone, key, hash, tier, logged: ctx.index.has_journal() })
 }
 
-/// Write `bytes` at `logical` with the stamp made first ([`stamp_before`]): once the rename has published them, the stamp is queued for
-/// the mission log whatever verification then finds, so a database rebuilt from the log still holds the mark. A write refused before
-/// the rename queues nothing.
+/// Write `bytes` at `logical` with the stamp made first ([`stamp_before`]): the stamp is appended to the mission log, written and
+/// fsynced, before the rename (`Index::stamp_durable`), and a failure there refuses the write; once the rename has published the bytes
+/// the write logs exactly one stamp: the durable one carries the span, and the copy queued once the bytes are published is marked
+/// `logged`, so the engine knows what was written but does not log it again. A write refused before the rename queues nothing.
 pub(crate) fn write_stamped(ctx: &mut ToolCtx, logical: &str, bytes: &[u8], tier: Tier) -> Result<(bool, delphi_core::pathguard::Opened, Prestamp), delphi_core::pathguard::Denied> {
     write_stamped_with(ctx, logical, bytes, tier, &|| {})
 }
 
 /// [`write_stamped`], running `after_rename` once the bytes are published and before they are verified (a seam for tests).
 pub(crate) fn write_stamped_with(ctx: &mut ToolCtx, logical: &str, bytes: &[u8], tier: Tier, after_rename: &dyn Fn()) -> Result<(bool, delphi_core::pathguard::Opened, Prestamp), delphi_core::pathguard::Denied> {
-    let pre = stamp_before(ctx, logical, bytes, tier);
+    let pre = stamp_before(ctx, logical, bytes, tier).map_err(delphi_core::pathguard::Denied::Io)?;
     let published = std::cell::Cell::new(false);
     let r = ctx.guard.write_atomic_opened_with(logical, bytes, &|| {
         published.set(true);
         after_rename();
     });
     if published.get() {
-        ctx.stamps.push(Stamp { zone: pre.zone, path: pre.key.clone(), blake3: pre.hash.clone(), tier: pre.tier });
+        ctx.stamps.push(Stamp { zone: pre.zone, path: pre.key.clone(), blake3: pre.hash.clone(), tier: pre.tier, logged: pre.logged });
     }
     r.map(|(created, opened)| (created, opened, pre))
 }
@@ -1531,7 +1539,7 @@ pub(crate) fn stamp_after(ctx: &mut ToolCtx, logical: &str, opened: &delphi_core
         return Some(pre.tier);
     }
     let tier = ctx.index.stamp(zone, &key, &pre.hash, pre.tier);
-    ctx.stamps.push(Stamp { zone, path: key, blake3: pre.hash.clone(), tier });
+    ctx.stamps.push(Stamp { zone, path: key, blake3: pre.hash.clone(), tier, logged: false });
     Some(tier)
 }
 
@@ -3355,6 +3363,61 @@ mod tests {
         let mut ctx3 = tool_ctx(&guard, &mut span3, &mut empty, &rules);
         let r = run(&mut ctx3, "read_file", &json!({"path": "missions/m1/notes.md"}));
         assert!(r.content.lines().next().unwrap().contains("tier L3 "), "{}", r.content);
+    }
+
+    /// `specs/116` §5 (review of #1322): the stamp is appended to the log and fsynced before the rename, so a crash after the rename
+    /// (the ctx dropped, nothing flushed) still leaves it in the log a rebuild reads; a journal that fails stops the write.
+    #[test]
+    fn spec_116_the_stamp_is_in_the_log_before_the_rename_and_a_crash_after_it_loses_nothing() {
+        use delphi_core::event::EventEnvelope;
+        use delphi_core::log::{replay, EventLog, LogOptions};
+        let pa = "a".repeat(32);
+        let (_t, ws, guard) = finding_ws(&[("m1", &pa), ("m3", &pa)]);
+        let guard = Guard { write_globs: vec!["missions/**".into()], ..guard };
+        let rules = OriginRules::with_defaults();
+        let logdir = tempfile::tempdir().unwrap();
+        let log = std::sync::Arc::new(std::sync::Mutex::new(EventLog::open(logdir.path(), LogOptions::default()).unwrap()));
+        let sink = log.clone();
+        let mut index = Index::new();
+        index.set_journal(delphi_core::provenance::Journal(std::sync::Arc::new(move |p| sink.lock().unwrap().append(EventEnvelope::new("m1", "provenance.stamp", p.clone())).map(|_| ()).map_err(|e| e.to_string()))));
+        let body = b"untrusted notes\n";
+        let target = ws.join("local/sessions/m1/notes.md");
+        let seen_before_rename = std::cell::Cell::new(0usize);
+        let ctx_stamps_after_crash = std::cell::Cell::new(usize::MAX);
+        {
+            let mut span = Span::root("sp9");
+            let mut ctx = tool_ctx(&guard, &mut span, &mut index, &rules);
+            let r = write_stamped_with(&mut ctx, "missions/m1/notes.md", body, Tier::L0, &|| {
+                // Right after the rename, before verification: the log already holds the stamp, and the file is published.
+                seen_before_rename.set(replay(logdir.path()).unwrap().iter().filter(|e| e.kind == "provenance.stamp").count());
+                assert!(target.exists());
+                fs::remove_file(&target).unwrap();
+                fs::write(&target, body).unwrap();
+            });
+            assert!(r.is_err());
+            ctx_stamps_after_crash.set(ctx.stamps.iter().filter(|s| !s.logged).count());
+            // The crash: the ctx is dropped with nothing flushed.
+        }
+        assert_eq!(replay(logdir.path()).unwrap().iter().filter(|e| e.kind == "provenance.stamp").count(), 1, "exactly one stamp is logged for the write");
+        assert_eq!(seen_before_rename.get(), 1, "the stamp was durable before verification, before the tool returned");
+        assert!(ctx_stamps_after_crash.get() == 0, "nothing is left for the engine to log again");
+        let mut rebuilt = Index::new();
+        for e in replay(logdir.path()).unwrap() {
+            rebuilt.apply_event(&e);
+        }
+        let mut span2 = Span::root("sp10");
+        let mut ctx2 = tool_ctx(&guard, &mut span2, &mut rebuilt, &rules);
+        let r = run(&mut ctx2, "read_file", &json!({"path": "missions/m1/notes.md"}));
+        assert!(!r.is_error && r.content.lines().next().unwrap().contains("tier L0 "), "{}", r.content);
+
+        // A journal that fails stops the write: nothing is published and nothing is stamped.
+        let mut index = Index::new();
+        index.set_journal(delphi_core::provenance::Journal(std::sync::Arc::new(|_| Err("disk full".to_string()))));
+        let mut span3 = Span::root("sp11");
+        let mut ctx3 = tool_ctx(&guard, &mut span3, &mut index, &rules);
+        let r = write_stamped(&mut ctx3, "missions/m1/never.md", b"x", Tier::L0);
+        assert!(matches!(r, Err(delphi_core::pathguard::Denied::Io(ref m)) if m.contains("disk full")));
+        assert!(!ws.join("local/sessions/m1/never.md").exists() && ctx3.stamps.is_empty());
     }
 
     /// `specs/116` §5 (review of #1322): the key follows the descriptor that was opened, not the caller's spelling of the path.

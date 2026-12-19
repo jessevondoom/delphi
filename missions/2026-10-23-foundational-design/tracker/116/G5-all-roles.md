@@ -31,6 +31,8 @@ Ninth red-team hold (same branch): a rename within the zone drops a path's stamp
 
 Tenth red-team hold (same branch): the pre-write stamp is queued for the mission log as soon as the rename has published the bytes, whether or not verification then succeeds (`tools::write_stamped`, used by `write_file` and both artifact writes), so a database rebuilt from the log still holds the mark; a write refused before the rename queues nothing. Tested on a path whose default is L3, with a fresh index rebuilt from the logged stamp.
 
+Eleventh red-team hold (same branch): queue-then-flush is not durable, so the pre-write stamp is now appended to the mission log, written and fsynced, before the rename (`Index::stamp_durable` through a `Journal` the mission installs; `MissionState::journal_stamp` takes the append gate, applies the event to the log, budget, status and ledger in `seq` order and leaves the index to the caller, which holds it). A journal failure, or a gate busy for 5 s, refuses the write before anything is published; a stamp orphaned by a write that then fails before the rename only lowers trust on bytes never published. The durable event carries the task, span and role, so the later queued copy is marked `logged` and the engine does not log it again: each write logs exactly one stamp (without a journal, as in unit tests, the queued stamp is the only one). Tested by a crash after the rename with nothing flushed, rebuilt from the log alone.
+
 Named follow-ups, deferred on purpose:
 
 - **Host supersession role bound by the daemon.** A host's `supersedes` is gated on the role the host reports, as on main; spec 116 §5 item 4 and AC-17 keep that. The follow-up is a role the daemon binds to a host session, and `supersedes` honoured only for that.

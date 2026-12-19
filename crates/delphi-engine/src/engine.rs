@@ -3343,7 +3343,9 @@ impl Engine {
             let mut idx = sc.m.index.lock().unwrap();
             let now = self.now();
             let mut ctx = ToolCtx { guard: &sc.guard, span: &mut sc.span, index: &mut idx, rules: &self.rules, probe: &*self.probe, role: &sc.role, mission_id: &sc.m.id, now_rfc3339: &now, stamps: vec![], events: vec![], held_by_default: crate::retrieval::held_for(self.settings.taint_table, &sc.role, &sc.manifest.write, &sc.manifest.execute) };
+            sc.m.set_journal_who(Some((sc.task_id.clone(), sc.span_id.clone(), sc.role.clone())));
             let r = self.tools.run(&mut ctx, name, args);
+            sc.m.set_journal_who(None);
             (r, std::mem::take(&mut ctx.stamps), std::mem::take(&mut ctx.events))
         };
         // A raised decision gets its id and meets the mission's limit here, against the log (`decision_raised::admit`).
@@ -3400,7 +3402,7 @@ impl Engine {
             }
         }
         self.log_artifact_prompts(sc, name, &stamps, &result.content);
-        let mut events: Vec<EventEnvelope> = stamps.iter().map(|s| sc.ev("provenance.stamp", delphi_core::provenance::Index::stamp_payload(s.zone, &s.path, &s.blake3, s.tier))).collect();
+        let mut events: Vec<EventEnvelope> = stamps.iter().filter(|s| !s.logged).map(|s| sc.ev("provenance.stamp", delphi_core::provenance::Index::stamp_payload(s.zone, &s.path, &s.blake3, s.tier))).collect();
         events.extend(asked.into_iter().map(|(kind, payload)| sc.ev(&kind, payload)));
         if sc.span.ceiling() != before {
             // The notice of a later tainted write names what tainted the span; a tool that did not say what it read is named itself.

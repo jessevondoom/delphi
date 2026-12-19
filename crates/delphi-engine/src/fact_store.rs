@@ -146,7 +146,7 @@ impl FactStore {
         let mut f = std::fs::OpenOptions::new().write(true).create_new(true).open(&path).map_err(|e| if e.kind() == std::io::ErrorKind::AlreadyExists { StoreError::Exists(rel.clone()) } else { StoreError::Io(e.to_string()) })?;
         f.write_all(text.as_bytes()).map_err(|e| StoreError::Io(e.to_string()))?;
         let blake3 = blake3::hash(text.as_bytes()).to_hex().to_string();
-        Ok(Written { id: id.into(), path: rel.clone(), stamp: Stamp { zone: Zone::Local, path: rel, blake3, tier: FACT_TIER } })
+        Ok(Written { id: id.into(), path: rel.clone(), stamp: Stamp { zone: Zone::Local, path: rel, blake3, tier: FACT_TIER, logged: false } })
     }
 
     /// Write what a finished run supports, if it supports anything: a fact for `Ratifiable`, an attribution for
@@ -192,7 +192,7 @@ impl FactStore {
         let rel = format!("{}/{}.md", FACTS_DIR, id);
         std::fs::write(self.dir().join(format!("{}.md", id)), &out).map_err(|e| StoreError::Io(e.to_string()))?;
         let blake3 = blake3::hash(out.as_bytes()).to_hex().to_string();
-        Ok(Written { id: id.into(), path: rel.clone(), stamp: Stamp { zone: Zone::Local, path: rel, blake3, tier: FACT_TIER } })
+        Ok(Written { id: id.into(), path: rel.clone(), stamp: Stamp { zone: Zone::Local, path: rel, blake3, tier: FACT_TIER, logged: false } })
     }
 
     fn ids(&self) -> Vec<String> {
@@ -217,7 +217,7 @@ impl FactStore {
         let rel = format!("{}/{}.md", FACTS_DIR, id);
         std::fs::write(self.dir().join(format!("{}.md", id)), &out).map_err(|e| StoreError::Io(e.to_string()))?;
         let blake3 = blake3::hash(out.as_bytes()).to_hex().to_string();
-        Ok(Written { id: id.into(), path: rel.clone(), stamp: Stamp { zone: Zone::Local, path: rel, blake3, tier: FACT_TIER } })
+        Ok(Written { id: id.into(), path: rel.clone(), stamp: Stamp { zone: Zone::Local, path: rel, blake3, tier: FACT_TIER, logged: false } })
     }
 
     fn batch_of(&self, id: &str) -> Option<String> {

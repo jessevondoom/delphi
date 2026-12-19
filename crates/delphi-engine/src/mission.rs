@@ -166,6 +166,9 @@ pub struct MissionState {
     notes: Mutex<Option<Arc<crate::provisional_notes::Tap>>>,
     /// One episode harvest at a time per mission, so the per-mission quota holds (`specs/108` M4).
     harvest_gate: Arc<Mutex<()>>,
+    /// The task, span and role whose tool is running (set under the index lock, which a tool holds), so a stamp made durable from
+    /// inside the tool names them (`journal_stamp`).
+    journal_who: Mutex<Option<(String, String, String)>>,
     /// Harvests started and not yet finished.
     harvest_pending: Arc<AtomicU64>,
 }
@@ -199,7 +202,7 @@ impl MissionState {
             index.attach(delphi_core::provenance_record::Record::for_workspace(&ws));
         }
         ledger.lock().unwrap().catch_up(dir)?;
-        Ok(Arc::new(MissionState {
+        let m = Arc::new(MissionState {
             id: id.to_string(),
             dir: dir.to_path_buf(),
             next_task: AtomicU64::new(max_suffix(&events, |e| e.task_id.clone(), "t_")),
@@ -221,8 +224,59 @@ impl MissionState {
             history: Mutex::new(None),
             notes: Mutex::new(None),
             harvest_gate: Arc::new(Mutex::new(())),
+            journal_who: Mutex::new(None),
             harvest_pending: Arc::new(AtomicU64::new(0)),
-        }))
+        });
+        // `specs/116` §5 (review of #1322): a write's stamp is appended to this log, written and fsynced, before the write publishes.
+        let weak = Arc::downgrade(&m);
+        m.index.lock().unwrap().set_journal(delphi_core::provenance::Journal(Arc::new(move |payload| match weak.upgrade() {
+            Some(m) => m.journal_stamp(payload.clone()),
+            None => Err("the mission is closed".to_string()),
+        })));
+        Ok(m)
+    }
+
+    /// Name the task, span and role of the tool about to run (or `None` once it has), for the stamps it makes durable.
+    pub fn set_journal_who(&self, who: Option<(String, String, String)>) {
+        *self.journal_who.lock().unwrap() = who;
+    }
+
+    /// Append one `provenance.stamp` to the log and apply it to everything but the index, from inside a running tool (which holds the
+    /// index: `Index::stamp_durable` makes the entry itself). Takes the append gate so the log, the ledger and the status stay in `seq`
+    /// order, waiting for a commit in flight; a gate that stays busy refuses the write rather than publish unlogged bytes.
+    pub fn journal_stamp(&self, payload: serde_json::Value) -> Result<(), String> {
+        let mut waited = 0u32;
+        let _gate = loop {
+            match self.append_gate.try_lock() {
+                Ok(g) => break g,
+                Err(_) if waited < 5000 => {
+                    waited += 1;
+                    std::thread::sleep(std::time::Duration::from_millis(1));
+                }
+                Err(_) => return Err("the mission log is busy".to_string()),
+            }
+        };
+        let known = self.registered.load(Ordering::SeqCst) as usize;
+        let literals = self.secrets.snapshot();
+        let stored = {
+            let mut l = self.log.lock().unwrap();
+            for lit in literals.iter().skip(known) {
+                l.redactor_mut().register_literal(lit);
+            }
+            self.registered.store(literals.len() as u64, Ordering::SeqCst);
+            let mut e = EventEnvelope::new(&self.id, "provenance.stamp", payload);
+            if let Some((task, span, role)) = self.journal_who.lock().unwrap().clone() {
+                (e.task_id, e.span_id, e.agent) = (Some(task), Some(span), Some(role));
+            }
+            l.append_batch_stored(vec![e]).map_err(|e| e.to_string())?
+        };
+        for e in &stored {
+            self.budget.lock().unwrap().apply_event(e, &|_| None);
+            self.status.lock().unwrap().apply(e);
+            self.ledger.lock().unwrap().apply(e).map_err(|e| e.to_string())?;
+            self.hub.publish_event(&serde_json::to_value(e).expect("events serialize"));
+        }
+        Ok(())
     }
 
     /// Install the project-history tap (`specs/102` S3). Without one, or with `[history] enabled` off, no record is written.
@@ -763,6 +817,25 @@ mod tests {
         assert_eq!(s.iter().map(|e| e.seq).collect::<Vec<_>>(), vec![1, 2]);
         let second = MissionState::open(t.path(), "m1", Hub::new(), Arc::new(Mutex::new(Ledger::open_in_memory().unwrap())), SecretRegistry::new(), 5.0);
         assert!(matches!(second, Err(EngineError::Log(LogError::Locked(_)))));
+    }
+
+    /// `specs/116` §5 (review of #1322): a stamp made durably is in the log at once (no flush), the log stays in order for the next
+    /// append, and a mission reopened from that log reads the mark.
+    #[tokio::test]
+    async fn spec_116_a_durable_stamp_is_in_the_log_before_anything_else_is_appended() {
+        use delphi_core::provenance::{OriginRules, Tier, Zone};
+        let t = tempfile::tempdir().unwrap();
+        let dir = t.path().join("local/sessions/m1");
+        let rules = OriginRules::with_defaults();
+        let (m, _, _) = open(&dir);
+        let tier = m.index.lock().unwrap().stamp_durable(Zone::Local, "missions/m1/notes.md", "h1", Tier::L0).unwrap();
+        assert_eq!(tier, Tier::L0);
+        let kinds: Vec<_> = m.replay().unwrap().into_iter().map(|e| e.kind).collect();
+        assert_eq!(kinds.iter().filter(|k| *k == "provenance.stamp").count(), 1, "{kinds:?}");
+        m.append(EventEnvelope::new("m1", "provenance.stamp", Index::stamp_payload(Zone::Local, "missions/m1/other.md", "h2", Tier::L3))).await.unwrap();
+        drop(m);
+        let (m2, _, _) = open(&dir);
+        assert_eq!(m2.index.lock().unwrap().tier_of(Zone::Local, "missions/m1/notes.md", "h1", &rules, true), Tier::L0, "rebuilt from the log");
     }
 
     /// `specs/145` 145-A2: a mission of a workspace stamps into the workspace's record, and the next mission's index reads the mark;
