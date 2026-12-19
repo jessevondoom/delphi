@@ -47,8 +47,8 @@ fn tag(holder: &str) -> String {
     format!("[agent · {}]", holder)
 }
 
-fn valid_id(s: &str) -> bool {
-    s.len() == 10 && s.starts_with("h_") && s[2..].bytes().all(|b| b.is_ascii_hexdigit())
+pub(crate) fn valid_id(s: &str) -> bool {
+    (s.len() == 10 && s.starts_with("h_") && s[2..].bytes().all(|b| b.is_ascii_hexdigit())) || crate::forge_slots::valid_id(s)
 }
 
 fn valid_time(s: &str) -> bool {
@@ -122,6 +122,8 @@ pub fn status(r: &Req, m: &dyn Machine) -> Out {
     let t = forge_heavy::thresholds(r.home, r.repo);
     let load = m.load();
     let v = verdict(load, t);
+    // The band of §23.2.2 (A9-L1); the verdict words stay one release (OD-A9-3). A bad `[forge]` key shows as unknown here.
+    let band = crate::forge_slots::Config::from_text(&forge_heavy::config_text(r.home, r.repo).unwrap_or_default(), r.cores).ok().map(|c| crate::forge_slots::band(load, &c).key()).unwrap_or("unknown");
     let (mut heavy, cleared) = match forge_heavy::live(r.machine_dir, r.now, m) {
         Ok(x) => x,
         Err(e) => return Out { code: 4, out: String::new(), err: format!("delphi forge status: {}", e) },
@@ -150,7 +152,7 @@ pub fn status(r: &Req, m: &dyn Machine) -> Out {
         let l = |i: usize| load.map(|l| json!((l[i] * 100.0).round() / 100.0)).unwrap_or(Value::Null);
         let doc = json!({
             "at": at,
-            "load": {"one": l(0), "five": l(1), "fifteen": l(2), "cores": r.cores, "verdict": v, "start_load": t.start, "pause_load": t.pause},
+            "load": {"one": l(0), "five": l(1), "fifteen": l(2), "cores": r.cores, "verdict": v, "band": band, "start_load": t.start, "pause_load": t.pause},
             "lane": lane_json,
             "heavy": heavy_rows.iter().map(|(_, v)| v.clone()).collect::<Vec<_>>(),
             "claims": {"local": claim_rows.iter().map(|(_, v)| v.clone()).collect::<Vec<_>>(), "remote": [], "remote_read_at": null},
@@ -161,7 +163,7 @@ pub fn status(r: &Req, m: &dyn Machine) -> Out {
     }
     let mut out = format!("Delphi forge status for this machine at {}. {}\n", at, HEADER);
     match load {
-        Some([a, b, c]) => out.push_str(&format!("load {:.2} {:.2} {:.2} (1, 5, 15 min) on {} cores: {} (new heavy work starts under {}; pause between steps over {})\n", a, b, c, r.cores, verdict_words(v), t.start, t.pause)),
+        Some([a, b, c]) => out.push_str(&format!("load {:.2} {:.2} {:.2} (1, 5, 15 min) on {} cores: band {}; {} (new heavy work starts under {}; pause between steps over {})\n", a, b, c, r.cores, band, verdict_words(v), t.start, t.pause)),
         None => out.push_str(&format!("load: {} on {} cores\n", verdict_words(v), r.cores)),
     }
     out.push_str(&format!("{}\n", lane_line));
