@@ -108,7 +108,7 @@
       "level": 2,
       "line": 162,
       "number": "15",
-      "title": "Amendment 105-A11 (draft): the end-of-turn and compaction events, and the adopted role after a compaction"
+      "title": "Amendment 105-A11 (approved 2026-12-19): the end-of-turn and compaction events, and the adopted role after a compaction"
     },
     {
       "level": 3,
@@ -174,7 +174,7 @@
   "schema_version": 1,
   "source": {
     "path": "specs/105-session-hooks-for-hosts-a-brief-at-start-mention-routing-at-the-prompt-and-a-marker-at-the-end.md",
-    "sha256": "8a3024dae1cfa96eeefeabce69be33f068cd869c6bf4865fc4d8fdcea6c7d6da"
+    "sha256": "61974d7c7e11c0037947b8a8196230353bb0c170ea24e9161b7babc67a2ec667"
   },
   "source_status_at_hash": {
     "line": {
@@ -187,7 +187,7 @@
       },
       "text": "status: approved   # by the operator, 2026-11-13, in a host session (\"approve all your plans and suggestions and go\"). The approval was given to the plan this spec carries out (workstream 1, hooks opt-in, read-only at start, a summary and handoff at the end) BEFORE this text was written; the operator has not read the text. What goes beyond that plan is listed in §10."
     },
-    "sha256": "8a3024dae1cfa96eeefeabce69be33f068cd869c6bf4865fc4d8fdcea6c7d6da",
+    "sha256": "61974d7c7e11c0037947b8a8196230353bb0c170ea24e9161b7babc67a2ec667",
     "word": "approved"
   },
   "spec": {
@@ -202,10 +202,10 @@
   "summary": {
     "kind": "quote",
     "span": {
-      "end": 2244,
+      "end": 2389,
       "end_line": 26,
       "line": 26,
-      "start": 1812
+      "start": 1957
     },
     "text": "Today everything that makes a host session a Delphi session depends on the host's model remembering to do it: look at the specs, know the roster, notice `@name`, leave a summary. This spec moves the parts that need no judgement into three hooks, so the model starts each session already knowing who is on the team, what the project's specs say and what the last session left, and so `@name` works without a skill having to match it."
   }
