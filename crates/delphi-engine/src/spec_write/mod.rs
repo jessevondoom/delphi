@@ -103,6 +103,15 @@ fn mission_of(path: &str) -> Option<&str> {
     path.strip_prefix("missions/").and_then(|r| r.split('/').next())
 }
 
+/// The one way a governed file is published: take the destination's per-path lock (waiting until `deadline`), then write it
+/// create-exclusive (rule 5). The lock is part of this call, not a duty of its callers, so no caller can publish without it; each
+/// call stages its bytes in a private temporary file ([`rooted::create_exclusive`]).
+#[allow(clippy::too_many_arguments)] // the one publication API: the lock, the record and the hook are all its own
+pub(crate) fn publish(store: &Store, project: &str, root: &std::path::Path, rel: &str, bytes: &[u8], deadline: Option<Instant>, record: impl FnOnce() -> Result<(), String>, between: rooted::Between) -> Result<(), rooted::WriteError> {
+    let _lock = store.lock(project, rel, deadline).map_err(|e| rooted::WriteError::Io(format!("the per-path lock could not be taken: {}", e)))?;
+    rooted::create_exclusive(root, rel, bytes, deadline, record, between)
+}
+
 /// Validate and write one file (rules 3, 5, 6 and 9). Refusals are plain sentences for the tool's result.
 pub fn propose(store: &Store, policy: &PolicySnapshot, b: &Binding, path: &str, content: &str, kind: &Kind, deadline: Option<Instant>) -> Result<Written, String> {
     propose_with(store, policy, b, path, content, kind, deadline, None)
@@ -142,8 +151,9 @@ pub(crate) fn propose_with(store: &Store, policy: &PolicySnapshot, b: &Binding, 
         }
         _ => {}
     }
-    let _lock = store.lock(&b.project, path, deadline).map_err(|e| format!("the per-path lock could not be taken: {}", e))?;
     if *kind == Kind::Revision {
+        // The revised file's lock keeps its bytes still while they are read; the staged file's own lock is taken by [`publish`].
+        let _lock = store.lock(&b.project, path, deadline).map_err(|e| format!("the per-path lock could not be taken: {}", e))?;
         return revise(store, policy, b, path, content, deadline, between);
     }
     if !policy.allows(path) {
@@ -167,7 +177,7 @@ pub(crate) fn propose_with(store: &Store, policy: &PolicySnapshot, b: &Binding, 
         policy: policy.hash().into(),
         at: now(),
     };
-    rooted::create_exclusive(&b.project_root, path, content.as_bytes(), deadline, || store.append(&rec).map_err(|e| e.to_string()), between).map_err(|e| e.to_string())?;
+    publish(store, &b.project, &b.project_root, path, content.as_bytes(), deadline, || store.append(&rec).map_err(|e| e.to_string()), between).map_err(|e| e.to_string())?;
     Ok(Written { path: path.into(), sha256: digest, tier: record::TIER, generation: None, base_sha256: None })
 }
 
@@ -204,8 +214,6 @@ fn revise(store: &Store, policy: &PolicySnapshot, b: &Binding, path: &str, conte
         if bytes.len() > validate::MAX_BYTES {
             return Err(format!("the revision with its header is {} bytes, over the limit of {} (512 KiB)", bytes.len(), validate::MAX_BYTES));
         }
-        // The staged name's own lock, so its temporary file is this writer's alone.
-        let _staged_lock = store.lock(&b.project, &staged, deadline).map_err(|e| format!("the per-path lock could not be taken: {}", e))?;
         let digest = sha256(bytes.as_bytes());
         let rec = Record {
             project: b.project.clone(),
@@ -221,7 +229,7 @@ fn revise(store: &Store, policy: &PolicySnapshot, b: &Binding, path: &str, conte
             policy: policy.hash().into(),
             at: now(),
         };
-        match rooted::create_exclusive(&b.project_root, &staged, bytes.as_bytes(), deadline, || store.append(&rec).map_err(|e| e.to_string()), between) {
+        match publish(store, &b.project, &b.project_root, &staged, bytes.as_bytes(), deadline, || store.append(&rec).map_err(|e| e.to_string()), between) {
             Ok(()) => return Ok(Written { path: staged, sha256: digest, tier: record::TIER, generation: Some(n), base_sha256: Some(base_sha) }),
             Err(rooted::WriteError::Exists) => continue, // another revision took this generation: take the next
             Err(e) => return Err(e.to_string()),

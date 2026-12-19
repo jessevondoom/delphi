@@ -127,7 +127,7 @@ async fn ac17_through_the_bridge_a_seat_cannot_answer_its_own_card_ratify_or_obt
     if !have_python() {
         return;
     }
-    let card_call = call("card", "write_file", json!({"path": "specs/009-own.md", "content": "# Mine\n"}));
+    let card_call = call("card", "write_file", json!({"path": "missions/m1/research/009-own.json", "content": "# Mine\n"}));
     let mut tries: Vec<Value> = vec![card_call];
     tries.extend(console_methods("m", "ap_0001"));
     // Names a model might guess for an answering or ratifying tool: none is offered, so none reaches the span.
@@ -167,14 +167,14 @@ async fn ac17_through_the_bridge_a_seat_cannot_answer_its_own_card_ratify_or_obt
     // Everything the seat sent has been answered, and the card is still pending, unanswered by anyone.
     assert!(f.engine.broker.pending().iter().any(|p| p.approval_id == card.approval_id), "the seat did not answer its card");
     assert_eq!(f.engine.broker.resolved_by(&card.approval_id), None);
-    assert!(!f.root.join("workspaces/w/team/specs/009-own.md").exists());
+    assert!(!f.root.join("workspaces/w/local/missions/m1/research/009-own.json").exists());
     // Only the operator's answer settles it.
     f.engine.broker.resolve(&card.approval_id, &card.payload_blake3, Answer::Deny { reason: "not this one".into() }, "console-1").unwrap();
     let outcome = tokio::time::timeout(Duration::from_secs(60), task).await.unwrap().unwrap().unwrap();
     assert_eq!(outcome.status, Status::Done, "{}", outcome.text);
     let got = read_out(&out);
     assert!(got["card"]["result"]["isError"] == true, "the denied write came back as an error: {}", got["card"]);
-    assert!(!f.root.join("workspaces/w/team/specs/009-own.md").exists());
+    assert!(!f.root.join("workspaces/w/local/missions/m1/research/009-own.json").exists());
     assert_eq!(f.engine.broker.resolved_by(&card.approval_id).as_deref(), Some("console-1"));
     assert!(!got.to_string().contains("\"token\""), "no answer carried a token");
 }
@@ -309,7 +309,7 @@ async fn ac17_no_tool_raises_a_spans_taint_whatever_the_file_or_the_arguments_cl
     assert_ne!(taints.last().unwrap().span_id, taints[0].span_id);
 }
 
-// specs/137 AC-17 and section 2 item 5.3: approving a card does not raise the taint of the inputs behind it. A tainted span's
+// specs/137 AC-17 and section 2 item 5.3 (a governed `specs/` path is no longer written by a generic tool, `specs/126` A2-S3, so a data file under research stands for the spec): approving a card does not raise the taint of the inputs behind it. A tainted span's
 // write waits for a card; the operator approves it; the file lands stamped at the span's taint, the span stays tainted, and a clean
 // span that reads the approved file is tainted by it.
 #[tokio::test]
@@ -317,10 +317,10 @@ async fn ac17_approving_a_card_does_not_raise_the_taint_of_the_inputs_behind_it(
     let f = setup(
         vec![
             Step::tool("a", "read_file", json!({"path": "@project/app/vendor/x.js"})),
-            Step::tool("b", "write_file", json!({"path": "specs/009-from-vendor.md", "content": FORGED.replace("status: ratified", "status: draft")})),
+            Step::tool("b", "write_file", json!({"path": "missions/m1/research/from-vendor.json", "content": FORGED})),
             Step::tool("c", "write_file", json!({"path": "missions/m1/research/after.md", "content": "# After\n"})),
             Step::text("drafted"),
-            Step::tool("d", "read_file", json!({"path": "specs/009-from-vendor.md"})),
+            Step::tool("d", "read_file", json!({"path": "missions/m1/research/from-vendor.json"})),
             Step::text("read it"),
         ],
         5.0,
@@ -328,14 +328,14 @@ async fn ac17_approving_a_card_does_not_raise_the_taint_of_the_inputs_behind_it(
     );
     let task = {
         let (e, m) = (f.engine.clone(), f.m.clone());
-        tokio::spawn(async move { e.run_task(&m, "architect", "Turn the vendor notes into a spec").await })
+        tokio::spawn(async move { e.run_task(&m, "architect", "Turn the vendor notes into a data file").await })
     };
-    let card = crate::testkit::pending_card_where(&f, |_| true).await.expect("the spec write asks the operator");
+    let card = crate::testkit::pending_card_where(&f, |_| true).await.expect("the write asks the operator");
     f.engine.broker.resolve(&card.approval_id, &card.payload_blake3, Answer::Allow, "console-1").unwrap();
     assert_eq!(task.await.unwrap().unwrap().status, Status::Done);
-    assert!(f.root.join("workspaces/w/team/specs/009-from-vendor.md").exists(), "the approved write landed");
+    assert!(f.root.join("workspaces/w/local/missions/m1/research/from-vendor.json").exists(), "the approved write landed");
     assert_eq!(ceilings(&f), vec!["L0"], "the approval raised nothing");
-    assert_eq!(stamps_of(&f, "009-from-vendor.md"), vec!["L0"], "the approved file carries its inputs' taint");
+    assert_eq!(stamps_of(&f, "from-vendor.json"), vec!["L0"], "the approved file carries its inputs' taint");
     assert_eq!(stamps_of(&f, "research/after.md"), vec!["L0"], "the span stayed tainted after the approval");
     assert_eq!(f.engine.run_task(&f.m, "orchestrator", "Read the new spec").await.unwrap().status, Status::Done);
     let taints = events_of(&f, "span.taint");

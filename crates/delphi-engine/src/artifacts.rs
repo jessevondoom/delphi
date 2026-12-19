@@ -1156,7 +1156,7 @@ mod tests {
         let mut f = fx(&["missions/**"]);
         f.span.observe_input(Tier::L0);
         let mut args = page_args();
-        // A governed spec path is no artifact folder: only `write_file` writes there, through the validator (`specs/126` §15 rule 7).
+        // A governed spec path is no artifact folder: no artifact tool writes there (`specs/126` §15 rule 7).
         args["path"] = json!("missions/m1/specs/report.html");
         let (r, _) = run_tool(&mut f, "write_html", args.clone());
         assert!(r.is_error && r.content.contains("propose_spec"), "{}", r.content);
