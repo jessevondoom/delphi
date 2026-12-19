@@ -726,7 +726,7 @@
   "schema_version": 1,
   "source": {
     "path": "specs/135-the-forge-first-cut-slice-claims-a-finisher-and-a-cross-family-review-that-runs-the-tests.md",
-    "sha256": "a62e5b81b773e706dceb414397b9eb5efffc42abb9d29fdbffa2a43add55fcff"
+    "sha256": "e7444bc9f3e32ea236bb22261a70812fdc611f1bf6a0bbaee51e89f76cf77917"
   },
   "source_status_at_hash": {
     "line": {
@@ -739,7 +739,7 @@
       },
       "text": "status: approved   # by the operator, 2026-11-20, IN ADVANCE, in a host session (\"build F0 to F2 then we can try F4?\"), said of a plan shown to them in that session (F0 slice claims, F1 a deterministic finisher, F2 a cross-family reviewer that can run the tests, F3 deferred, F4 a replay experiment). This text was written afterwards by an architect agent from that plan and the code; the operator has not read it line by line. No Council has read it. Open decisions (section 11) take their recommendations unless the operator says otherwise. F4 spends the operator's tokens and runs only on the operator's yes for it."
     },
-    "sha256": "a62e5b81b773e706dceb414397b9eb5efffc42abb9d29fdbffa2a43add55fcff",
+    "sha256": "e7444bc9f3e32ea236bb22261a70812fdc611f1bf6a0bbaee51e89f76cf77917",
     "word": "approved"
   },
   "spec": {
