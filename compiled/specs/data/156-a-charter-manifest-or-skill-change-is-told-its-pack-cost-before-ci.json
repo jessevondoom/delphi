@@ -4,73 +4,73 @@
   "outline": [
     {
       "level": 1,
-      "line": 14,
+      "line": 15,
       "number": null,
       "title": "Spec 156: Pack cost before CI"
     },
     {
       "level": 2,
-      "line": 18,
+      "line": 19,
       "number": "1",
       "title": "Scope and problem"
     },
     {
       "level": 2,
-      "line": 39,
+      "line": 40,
       "number": "2",
       "title": "Non-goals"
     },
     {
       "level": 2,
-      "line": 46,
+      "line": 47,
       "number": "3",
       "title": "Design"
     },
     {
       "level": 2,
-      "line": 68,
+      "line": 69,
       "number": "4",
       "title": "Simpler alternative considered"
     },
     {
       "level": 2,
-      "line": 72,
+      "line": 73,
       "number": "5",
       "title": "Options considered and review"
     },
     {
       "level": 3,
-      "line": 99,
+      "line": 100,
       "number": "5.1",
       "title": "The transition"
     },
     {
       "level": 2,
-      "line": 103,
+      "line": 104,
       "number": "6",
       "title": "Acceptance criteria"
     },
     {
       "level": 2,
-      "line": 117,
+      "line": 118,
       "number": "7",
       "title": "Verification Plan"
     },
     {
       "level": 2,
-      "line": 127,
+      "line": 128,
       "number": "8",
       "title": "Slices"
     },
     {
       "level": 2,
-      "line": 138,
+      "line": 139,
       "number": "9",
       "title": "Open decisions"
     },
     {
       "level": 2,
-      "line": 145,
+      "line": 146,
       "number": "10",
       "title": "Not verified"
     }
@@ -78,21 +78,21 @@
   "schema_version": 1,
   "source": {
     "path": "specs/156-a-charter-manifest-or-skill-change-is-told-its-pack-cost-before-ci.md",
-    "sha256": "b464c7006d491a3e79e78ce093cdc459404b11eccb896add3c6fa47c3ecc080b"
+    "sha256": "ffc8e04581b3d4ae4e794e89bffd0c39246ba64a339ae1ccb715653d7a2e65c7"
   },
   "source_status_at_hash": {
     "line": {
       "kind": "quote",
       "span": {
-        "end": 253,
+        "end": 288,
         "end_line": 6,
         "line": 6,
         "start": 240
       },
-      "text": "status: draft"
+      "text": "status: approved   # by the operator, 2026-12-19"
     },
-    "sha256": "b464c7006d491a3e79e78ce093cdc459404b11eccb896add3c6fa47c3ecc080b",
-    "word": "draft"
+    "sha256": "ffc8e04581b3d4ae4e794e89bffd0c39246ba64a339ae1ccb715653d7a2e65c7",
+    "word": "approved"
   },
   "spec": {
     "group": "hosts-and-mcp",
@@ -106,10 +106,10 @@
   "summary": {
     "kind": "quote",
     "span": {
-      "end": 1230,
-      "end_line": 20,
-      "line": 20,
-      "start": 976
+      "end": 1587,
+      "end_line": 21,
+      "line": 21,
+      "start": 1333
     },
     "text": "Scope: one way to measure what each role's pack costs, read by both the existing size test and a new read-only command, and a report of the change a branch makes before it reaches CI. The bounds themselves do not change, and only the operator raises one."
   }

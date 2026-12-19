@@ -3,8 +3,9 @@ id: spec-156-pack-cost-report
 title: "156: A charter, manifest or skill change is told its pack cost before CI: one measure, a report for any workspace, and a line in the finish step"
 author: architect
 timestamp: "2026-12-19T00:00:00Z"
-status: draft
-reviewed_by: []   # no Council, Panel or cross-family read yet
+status: approved   # by the operator, 2026-12-19
+approved_by: operator (approved 2026-12-19, PR #1339, at 32a56d7a8, "approve 099-A1 at 90c42c7d3, 105-A11 at b77c7e440, 155 at 36deb6bb0 and 156 at 32a56d7a8")
+reviewed_by: [red-team]   # cross-family red-team reads t_0006 and t_0010 (Copilot, gpt-6.2-sol); no Council or Panel
 source_type: internal_generated
 confidence: medium   # every code fact below was read at main a6c80e813; the time a base-ref measure takes is not measured
 source_mission: 2026-12-19-host-lessons
@@ -13,7 +14,7 @@ tags: [packs, sizes, charter, skills, manifests, forge, finish, ci, tooling]
 
 # Spec 156: Pack cost before CI
 
-> **Status: draft.** Nothing here may be built before the operator approves it. §3 item 3 applies to every Delphi install, and item 4 to any repository with Delphi's layout; items 1, 2, 5 and 6 concern Delphi's own repository, where the pack sizes are pinned by a test. Revised after one cross-family red-team read (§5).
+> **Status: approved** by the operator on 2026-12-19 (PR #1339, at 32a56d7a8), in their words: "approve 099-A1 at 90c42c7d3, 105-A11 at b77c7e440, 155 at 36deb6bb0 and 156 at 32a56d7a8". §3 item 3 applies to every Delphi install, and item 4 to any repository with Delphi's layout; items 1, 2, 5 and 6 concern Delphi's own repository, where the pack sizes are pinned by a test. Revised after one cross-family red-team read (§5).
 
 ## 1. Scope and problem
 
