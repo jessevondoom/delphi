@@ -12,6 +12,30 @@ use serde_json::{json, Value};
 
 /// A pack larger than this is refused rather than cut: a cut pack could lose the governance text or a rule's tail.
 const MAX_PACK: usize = 256 * 1024;
+
+/// What the team card insertion adds before the card's own text (spec 106 §16.1 item 2: the heading counts against the card block).
+const CARD_HEADING: &str = "\n## Team capability card (generated)\n";
+/// The base pack's cap: §11 G1 item 3's 26 KiB for the orchestrator's compact pack, measured before the card block is inserted.
+pub const BASE_PACK_CAP: usize = 26_624;
+/// The card block's budget: its heading, delimiters, separators and rows.
+pub const CARD_BLOCK_MAX: usize = 4_096;
+/// The whole pack's budget, base plus card block.
+pub const WHOLE_PACK_MAX: usize = 30_720;
+
+/// The faults of the three budgets of spec 106 §16.1 (items 1 to 3), each judged on its own so that neither part borrows the other's room.
+pub fn card_budget_faults(base: usize, block: usize, whole: usize) -> Vec<String> {
+    let mut f = Vec::new();
+    if base > BASE_PACK_CAP {
+        f.push(format!("the base pack is {base} bytes, over {BASE_PACK_CAP}"));
+    }
+    if block > CARD_BLOCK_MAX {
+        f.push(format!("the card block is {block} bytes, over {CARD_BLOCK_MAX}"));
+    }
+    if whole > WHOLE_PACK_MAX {
+        f.push(format!("the whole pack is {whole} bytes, over {WHOLE_PACK_MAX}"));
+    }
+    f
+}
 /// A skill body larger than this is cut, with a note.
 const MAX_SKILL: usize = 64 * 1024;
 const MAX_NAME: usize = 64;
@@ -566,6 +590,42 @@ impl Packs {
         }
     }
 
+    /// The team capability card (spec 106 §16, A5): one row per servable role, generated from the ratified manifests, the theme and
+    /// GOVERNANCE by [`crate::mcp_hosts::team_card`]. Served only in the orchestrator's pack.
+    pub fn team_card(&self) -> Result<String, String> {
+        let theme = self.ratified_theme_resolver();
+        let mut manifests = Vec::new();
+        for r in self.roles()?.into_iter().filter(|r| r.servable) {
+            manifests.push((r.id.clone(), AgentManifest::parse(&self.role_text(&r.id)?).map_err(|e| e.to_string())?));
+        }
+        let roles: Vec<crate::mcp_hosts::CardRole> = manifests.iter().map(|(id, manifest)| crate::mcp_hosts::CardRole { id, manifest }).collect();
+        Ok(crate::mcp_hosts::team_card(&roles, &self.charter()?.0, &theme, crate::mcp_hosts::AGENT_HOSTS))
+    }
+
+    /// The themed names for the card (spec 106 §16.1 item 6): the active theme's pack only when its text is the one the operator ratified
+    /// (its hash is the lock's), else the default pack's names. An edited or unratified theme file never reaches the card.
+    fn ratified_theme_resolver(&self) -> delphi_core::theme_names::ThemeResolver {
+        let (name, text) = self.theme_pack();
+        let logical = format!("themes/{name}/theme.md");
+        let lock = read_lock(&self.ws.dir.join("local/ratified.lock")).unwrap_or_default();
+        let matches_lock = !text.trim().is_empty() && lock.get(&logical).is_some_and(|h| *h == hash(text.as_bytes()));
+        // The pack read is the operator's home copy first; when that is not what was ratified, the workspace's own ratified copy
+        // (verified against the lock) is the theme, and only when neither is does the built-in theme answer.
+        // The name is checked as `persona::theme_pack` checks it before it is a path, and must have a lock entry before a file is opened.
+        let safe = name.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_');
+        let ratified = if matches_lock {
+            Some(text)
+        } else if safe && !name.is_empty() && lock.contains_key(&logical) {
+            self.ws.ratified_workspace(&logical).ok().filter(|t| !t.trim().is_empty())
+        } else {
+            None
+        };
+        match ratified {
+            Some(t) => delphi_core::theme_names::ThemeResolver::from_theme_text(&t),
+            None => delphi_core::theme_names::ThemeResolver::default(),
+        }
+    }
+
     /// The role's default `use` for a host's searches while it is adopted (`specs/109` §13.1 item 1), from the ratified manifest.
     pub fn search_use(&self, role: &str) -> Result<crate::host_labels::Use, String> {
         AgentManifest::parse(&self.role_text(role)?).map(|m| m.search_use).map_err(|e| e.to_string())
@@ -598,6 +658,16 @@ impl Packs {
     /// The pack for `role` at `detail`, with the header's adapter line for `host` (a host ID of [`crate::mcp_hosts::HOSTS`], or `None`
     /// for a client Delphi cannot name). The host changes only the header, never the body, so `pack_hash` does not depend on it.
     pub fn pack_for(&self, role: &str, include_profile: bool, detail: Detail, host: Option<&str>) -> Result<String, String> {
+        self.render_pack(role, include_profile, detail, host, role == "orchestrator")
+    }
+
+    /// The pack as [`Packs::pack_for`] renders it before the team card block is inserted (spec 106 §16.1 item 1): the orchestrator's pack
+    /// without the card. For every other role it is the pack itself.
+    pub fn base_pack_for(&self, role: &str, include_profile: bool, detail: Detail, host: Option<&str>) -> Result<String, String> {
+        self.render_pack(role, include_profile, detail, host, false)
+    }
+
+    fn render_pack(&self, role: &str, include_profile: bool, detail: Detail, host: Option<&str>, with_card: bool) -> Result<String, String> {
         let text = self.role_text(role)?;
         let (fm, _) = split_frontmatter(&text);
         if !Packs::servable(&fm) {
@@ -679,6 +749,10 @@ impl Packs {
         }
         if !skill_index.is_empty() {
             body.push_str(&format!("\n## Skills this role uses (load one with get_skill)\n{}\n", skill_index));
+        }
+
+        if with_card {
+            body.push_str(&format!("{CARD_HEADING}{}", self.team_card()?));
         }
 
         let mut scopes: Vec<String> = snap.loaded.iter().map(|l| l.scope.clone()).collect();

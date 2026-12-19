@@ -58,6 +58,9 @@ pub fn split_frontmatter(text: &str) -> (Option<Value>, &str) {
     (None, text)
 }
 
+/// The longest `dispatch_when` a manifest may give, in characters (`specs/106` §16 item 1).
+pub const DISPATCH_WHEN_MAX: usize = 100;
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct AgentManifest {
     pub id: String,
@@ -78,6 +81,10 @@ pub struct AgentManifest {
     /// The role's one working clause for the persona slot (`specs/001` §6G.1 item 1), the same in every theme; `None` when the manifest
     /// gives none. Read only when `[theme] persona` is on.
     pub persona_core: Option<String>,
+    /// The manifest's `role:` line: the role's purpose in a phrase (empty when absent).
+    pub purpose: String,
+    /// The manifest's one-line `dispatch_when` (spec 106 §16, A5), read by the team capability card; `None` when it gives none.
+    pub dispatch_when: Option<String>,
     /// The instruction body (everything after the frontmatter), with the `inside-only` marker lines removed and what they
     /// surround kept: what Delphi's own agents read (`specs/106` §11 G1).
     pub body: String,
@@ -126,6 +133,19 @@ impl AgentManifest {
             body: strip_inside_only_markers(body).trim().to_string(),
             host_body: body.trim().to_string(),
             persona_core: fm.get("persona_core").and_then(|v| v.as_str()).map(|s| s.trim().to_string()).filter(|s| !s.is_empty()),
+            purpose: fm.get("role").and_then(|v| v.as_str()).map(|s| s.trim().to_string()).unwrap_or_default(),
+            dispatch_when: match fm.get("dispatch_when") {
+                None => None,
+                Some(v) => {
+                    let raw = v.as_str().ok_or_else(|| LoadError::Invalid("`dispatch_when` is not a string".into()))?;
+                    // The decoded value is checked before it is trimmed, so an escaped newline or a padded 101st character is refused.
+                    if raw.chars().count() > DISPATCH_WHEN_MAX || raw.chars().any(|c| c.is_control() || c == '\u{2028}' || c == '\u{2029}') {
+                        return Err(LoadError::Invalid(format!("`dispatch_when` is one line of at most {DISPATCH_WHEN_MAX} characters")));
+                    }
+                    let t = raw.trim();
+                    Some(t.to_string()).filter(|t| !t.is_empty())
+                }
+            },
         })
     }
 
@@ -498,7 +518,14 @@ pub(crate) mod tests {
         assert_eq!(markers(shipped), 12, "six marked blocks");
         assert_eq!(markers(before), 0);
         // The manifest with its marker lines stripped is the base manifest, byte for byte.
-        assert_eq!(strip_inside_only_markers(shipped), before);
+        // Spec 106 §16 (A5) added one `dispatch_when:` frontmatter field afterwards. Exactly that one validated line is exempt; every
+        // other byte is the frozen manifest's.
+        let dispatch = AgentManifest::parse(shipped).unwrap().dispatch_when.expect("the orchestrator gives a dispatch_when");
+        let line = shipped.lines().find(|l| l.starts_with("dispatch_when:")).unwrap();
+        assert_eq!(shipped.lines().filter(|l| l.starts_with("dispatch_when:")).count(), 1);
+        assert!(dispatch.chars().count() <= DISPATCH_WHEN_MAX && !dispatch.contains('\n') && line.contains(&dispatch));
+        let without_dispatch = strip_inside_only_markers(shipped).replacen(&format!("{line}\n"), "", 1);
+        assert_eq!(without_dispatch, before);
         // What the daemon's own prompt assembly reads (`body`, used for the IPR) is the body before the change; the host's copy keeps the markers.
         let (now, then) = (AgentManifest::parse(shipped).unwrap(), AgentManifest::parse(before).unwrap());
         assert_eq!(now.body, then.body);
@@ -673,5 +700,21 @@ pub(crate) mod tests {
         let s = ws.load_snapshot("architect").unwrap();
         let profile = s.lessons.split("## operator profile (summary)\n").nth(1).unwrap();
         assert!(profile.len() <= PROFILE_SUMMARY_BYTES + 1, "{}", profile.len());
+    }
+
+    // Spec 106 §16 item 1: the runtime parser keeps `dispatch_when` to one line of at most 100 characters.
+    #[test]
+    fn dispatch_when_is_one_line_of_at_most_a_hundred_characters() {
+        let with = |v: &str| AgentManifest::parse(&format!("---\nid: x\ndispatch_when: {v}\n---\n"));
+        let n = |k: usize| format!("\"{}\"", "a".repeat(k));
+        assert_eq!(with(&n(100)).unwrap().dispatch_when.unwrap().len(), 100);
+        assert!(with(&n(101)).is_err(), "101 characters");
+        assert!(with("\"one\\ntwo\"").is_err(), "a newline in a double-quoted value");
+        assert!(with("|\n  one\n  two").is_err(), "a block scalar of two lines");
+        assert!(with("\"a\\u2028b\"").is_err(), "a line separator");
+        assert!(with(&format!("\"{} \"", "a".repeat(100))).is_err(), "100 characters and a trailing space is 101 before trimming");
+        assert!(with(&format!("\" {}\"", "a".repeat(99))).is_ok(), "99 characters and a leading space is 100");
+        assert!(with("\"ends with an escaped newline\\n\"").is_err(), "an escaped newline at the end is not trimmed away");
+        assert!(with("\"\\tx\"").is_err(), "an escaped tab");
     }
 }

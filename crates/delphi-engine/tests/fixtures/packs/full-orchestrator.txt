@@ -1,5 +1,5 @@
 # Delphi agent pack: orchestrator
-- pack_hash: a29ffa301e0b44a48e189cb03e86f561
+- pack_hash: c50e96a5862a0a6b1df5f608fd74de1f
 - delphi_version: {version}
 - locus: either
 - search_use: explore (the default `use` of search_kb and kb_retrieve while this role is adopted; a call's own `use` wins)
@@ -121,3 +121,24 @@ Use your host's own tool for each. If your host has none, say so and go on witho
 - lesson-promotion
 - delphi-attribution
 - cross-session-coordination
+
+## Team capability card (generated)
+<delphi-generated block="team-card">
+Written by Delphi from the ratified manifests; advice, never a permission. A dispatch is decided from its plan, not from this card.
+Every role's tools include: get_agent, get_skill, list_roles, list_skills, specs_status, specs_show, specs_list, search_project, search_memory, query_memory, kb_retrieve, search_kb.
+set1 = request_research, research_status, research_result, record_research, capture_source, record_finding, propose_kb_entry, propose_note, record_session_summary.
+Host mode, for most hosts then the exceptions: ro-enforced = read-only, the host's tool list or policy enforces it; ro-advice = read-only by instruction only; notes-advice = native Write stays, notes only by instruction; inherits = the session's tools; none = no worker file.
+role | name | purpose | may write | shell | tools beyond those | host mode | tier | counterweight | dispatch when | needs a card
+administrator | Hades | Workspace Administrator | missions/**/roadmap.md, missions/**/councils/** | no | - | ro-enforced; codex: ro-advice | workhorse | none listed | Workspace health, endpoints, connectors, project setup | no, read-only plan
+advocate | Prometheus | User Experience Advocate | missions/**/ux-audit.md, missions/**/personas.md | no | - | ro-enforced; codex: ro-advice | workhorse | none listed | Walk a feature as a user: access, friction, joy | no, read-only plan
+architect | Daedalus | Systems Architect | specs/**, missions/**/specs/**, missions/**/research/** | no | - | ro-enforced; codex: ro-advice | frontier | none listed | Design: a spec, a contract, a state machine, a trade-off | no, read-only plan
+assistant | Ganymede | Executive Assistant | missions/**/briefings.md, missions/**/digest.md | no | - | ro-enforced; codex: ro-advice | fast | none listed | Briefings, transcript actions, triage of what it is given | no, read-only plan
+builder | Hephaestus | Lead Engineer | @worktree/**, skills/custom/**/scripts/** | yes | - | inherits | workhorse | none listed | Code and tests in a worktree against an approved spec | depends on the plan; see the card
+investigator | Artemis | Precision Researcher | missions/**/research/** | yes | set1 | inherits | workhorse | none listed | A precise answer: bisect, benchmark, trace a bug, read a source | no, read-only plan
+orchestrator | Athena | Lead Orchestrator | missions/**, context/index.md, context/domains/** | no | route, session_brief | ro-enforced; codex: ro-advice | frontier | none listed | Route work, scale models, moderate a Council | no, read-only plan
+red-team | Ares | Red Team | missions/**/councils/**, missions/**/threat-models/** | no | request_research, research_status, research_result, propose_kb_entry, record_session_summary | ro-enforced; codex: ro-advice | frontier | none listed | Attack a spec, plan or PR before approval | no, read-only plan
+scout | Argos | Broad Discovery | missions/**/research/**, context/domains/** | no | set1 | ro-enforced; claude-code: notes-advice; codex: ro-advice | fast | none listed | Broad discovery: map a repo, literature or dependencies | no, read-only plan
+strategist | Odysseus | Long-Horizon Strategist | missions/**/roadmap.md, missions/**/councils/**, missions/**/strategy/** | no | request_research, research_status, research_result | ro-enforced; codex: ro-advice | frontier | none listed | Sequence work, audit scope, plan a roadmap | no, read-only plan
+validator | Horkos | Fact-Checker | none | no | - | ro-enforced; codex: ro-advice | workhorse | none listed | Check a claim or source before it enters the KB | no, read-only plan
+writer | Apollo | Documentation Architect | @worktree/README.md, @worktree/docs/**, @worktree/changelog.d/**, missions/**/reports/**, context/domains/** | no | propose_kb_page, handoff_put | none | workhorse | none listed | User-facing docs, changelogs, a synthesis of findings | always
+</delphi-generated>
