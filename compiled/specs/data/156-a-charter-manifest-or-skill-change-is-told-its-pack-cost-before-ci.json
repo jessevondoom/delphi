@@ -1,0 +1,110 @@
+{
+  "authoritative": false,
+  "generated_by": "delphi-spec-compile/1",
+  "outline": [
+    {
+      "level": 1,
+      "line": 14,
+      "number": null,
+      "title": "Spec 156: Pack cost before CI"
+    },
+    {
+      "level": 2,
+      "line": 18,
+      "number": "1",
+      "title": "Scope and problem"
+    },
+    {
+      "level": 2,
+      "line": 35,
+      "number": "2",
+      "title": "Non-goals"
+    },
+    {
+      "level": 2,
+      "line": 41,
+      "number": "3",
+      "title": "Design"
+    },
+    {
+      "level": 2,
+      "line": 49,
+      "number": "4",
+      "title": "Simpler alternative considered"
+    },
+    {
+      "level": 2,
+      "line": 53,
+      "number": "5",
+      "title": "Options considered"
+    },
+    {
+      "level": 2,
+      "line": 59,
+      "number": "6",
+      "title": "Acceptance criteria"
+    },
+    {
+      "level": 2,
+      "line": 70,
+      "number": "7",
+      "title": "Verification Plan"
+    },
+    {
+      "level": 2,
+      "line": 79,
+      "number": "8",
+      "title": "Slices"
+    },
+    {
+      "level": 2,
+      "line": 90,
+      "number": "9",
+      "title": "Open decisions"
+    },
+    {
+      "level": 2,
+      "line": 97,
+      "number": "10",
+      "title": "Not verified"
+    }
+  ],
+  "schema_version": 1,
+  "source": {
+    "path": "specs/156-a-charter-manifest-or-skill-change-is-told-its-pack-cost-before-ci.md",
+    "sha256": "66edd5ade33de4ac1013135a92f74ef268472487db9d9028d7a47bec9458c8f6"
+  },
+  "source_status_at_hash": {
+    "line": {
+      "kind": "quote",
+      "span": {
+        "end": 253,
+        "end_line": 6,
+        "line": 6,
+        "start": 240
+      },
+      "text": "status: draft"
+    },
+    "sha256": "66edd5ade33de4ac1013135a92f74ef268472487db9d9028d7a47bec9458c8f6",
+    "word": "draft"
+  },
+  "spec": {
+    "group": "hosts-and-mcp",
+    "number": "156",
+    "stem": "156-a-charter-manifest-or-skill-change-is-told-its-pack-cost-before-ci",
+    "superseded_by": null,
+    "supersedes": null,
+    "tier": 0,
+    "title": "156: A charter, manifest or skill change is told its pack cost before CI: one measure, a report for any workspace, and a line in the finish step"
+  },
+  "summary": {
+    "kind": "quote",
+    "span": {
+      "end": 1101,
+      "end_line": 20,
+      "line": 20,
+      "start": 881
+    },
+    "text": "Scope: one way to measure what each role's pack costs, read by both the existing size test and a new read-only command, and a report of the change a branch makes before it reaches CI. The bounds themselves do not change."
+  }
+}
