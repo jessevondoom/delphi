@@ -138,6 +138,9 @@ pub struct Settings {
     pub review_context_chars: usize,
     /// `[forge] pr_read_max_batches` (`specs/135` §20.6 item 3): the most seats one `ask_family` read of a diff runs (1 to 16).
     pub pr_read_max_batches: usize,
+    /// `[forge] ask_family_tools` (`specs/135` §21 item 2), ratified (`lock::PINNED_KEYS`): `none` turns an `ask_family` seat's read
+    /// tools off for the workspace; anything else keeps the default, `readonly`.
+    pub ask_family_tools: String,
     /// `[forge.tools.<harness>] read` (`specs/135` §14.7 rule 1): a carrier's read list for forge seats, when configured; the shipped
     /// default otherwise (`forge_tools::read_list`, which keeps only the carrier's known read tools).
     pub forge_tools: BTreeMap<String, Vec<String>>,
@@ -277,6 +280,7 @@ impl Default for Settings {
             review_diff_chars: crate::review_job::DEFAULT_DIFF_CHARS,
             review_context_chars: crate::review_job::DEFAULT_CONTEXT_CHARS,
             pr_read_max_batches: crate::review_job::DEFAULT_PR_READ_BATCHES,
+            ask_family_tools: "readonly".into(),
             forge_tools: Default::default(),
             thin_below: 3,
             recall_max: 3,
@@ -1747,7 +1751,9 @@ impl Engine {
                 };
                 match resolved {
                     // What a distill span reads has been through the redactor and the step 8 scan's masks first.
-                    Ok((text, tier)) => slices.push(ContextSlice { label: p.uri.clone(), tier: tier.as_str().into(), text: if handoff.distill.is_some() { self.secrets.redact(&crate::distill::mask(&self.ws.dir, &text)) } else { text } }),
+                    // `specs/135` §21 item 3 (A8-S1a): a tool-less seat's pointer excerpts (an `ask_family` or foreign Panel seat's, bound
+                    // for another provider) pass the redactor too.
+                    Ok((text, tier)) => slices.push(ContextSlice { label: p.uri.clone(), tier: tier.as_str().into(), text: if handoff.distill.is_some() { self.secrets.redact(&crate::distill::mask(&self.ws.dir, &text)) } else if sc.toolless { self.secrets.redact(&text) } else { text } }),
                     Err(e) => slices.push(ContextSlice { label: p.uri.clone(), tier: "unavailable".into(), text: format!("(could not be read: {})", e) }),
                 }
             }
