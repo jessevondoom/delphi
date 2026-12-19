@@ -34,55 +34,55 @@
     },
     {
       "level": 3,
-      "line": 62,
+      "line": 66,
       "number": "3.2",
       "title": "The brief says when the daemon is down"
     },
     {
       "level": 2,
-      "line": 70,
+      "line": 74,
       "number": "4",
       "title": "Authority"
     },
     {
       "level": 2,
-      "line": 76,
+      "line": 80,
       "number": "5",
       "title": "Simpler alternative considered"
     },
     {
       "level": 2,
-      "line": 80,
+      "line": 84,
       "number": "6",
       "title": "Options considered and review"
     },
     {
       "level": 2,
-      "line": 98,
+      "line": 111,
       "number": "7",
       "title": "Acceptance criteria"
     },
     {
       "level": 2,
-      "line": 115,
+      "line": 128,
       "number": "8",
       "title": "Verification Plan"
     },
     {
       "level": 2,
-      "line": 125,
+      "line": 138,
       "number": "9",
       "title": "Slices"
     },
     {
       "level": 2,
-      "line": 137,
+      "line": 150,
       "number": "10",
       "title": "Open decisions"
     },
     {
       "level": 2,
-      "line": 145,
+      "line": 158,
       "number": "11",
       "title": "Not verified"
     }
@@ -90,7 +90,7 @@
   "schema_version": 1,
   "source": {
     "path": "specs/155-the-daemon-starts-at-login-when-the-operator-turns-it-on-and-the-brief-says-when-it-is-down.md",
-    "sha256": "e035eda47e258e01407fe702b4aa638ec78ac5e071404c55e3a05752789a5605"
+    "sha256": "d3bd52f5c7a6cfc13899e087a72fdcffae8183ffe6282b5e14f301ed82619447"
   },
   "source_status_at_hash": {
     "line": {
@@ -103,7 +103,7 @@
       },
       "text": "status: draft"
     },
-    "sha256": "e035eda47e258e01407fe702b4aa638ec78ac5e071404c55e3a05752789a5605",
+    "sha256": "d3bd52f5c7a6cfc13899e087a72fdcffae8183ffe6282b5e14f301ed82619447",
     "word": "draft"
   },
   "spec": {
