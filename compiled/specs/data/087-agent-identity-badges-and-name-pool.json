@@ -286,67 +286,67 @@
     },
     {
       "level": 3,
-      "line": 437,
+      "line": 435,
       "number": "14.3",
       "title": "The rule"
     },
     {
       "level": 3,
-      "line": 488,
+      "line": 479,
       "number": "14.4",
       "title": "Noise control"
     },
     {
       "level": 3,
-      "line": 508,
+      "line": 496,
       "number": "14.5",
       "title": "What hosts can do"
     },
     {
       "level": 3,
-      "line": 538,
+      "line": 518,
       "number": "14.6",
       "title": "Authority (unchanged)"
     },
     {
       "level": 3,
-      "line": 546,
+      "line": 526,
       "number": "14.7",
       "title": "Where it is said"
     },
     {
       "level": 3,
-      "line": 565,
+      "line": 546,
       "number": "14.8",
       "title": "Options considered"
     },
     {
       "level": 3,
-      "line": 578,
+      "line": 554,
       "number": "14.9",
-      "title": "Pack budget"
+      "title": "Pack budget and merge order"
     },
     {
       "level": 3,
-      "line": 585,
+      "line": 565,
       "number": "14.10",
       "title": "Acceptance criteria (each with its test, spec 133)"
     },
     {
       "level": 3,
-      "line": 612,
+      "line": 585,
       "number": "14.11",
       "title": "Slices"
     },
     {
       "level": 3,
-      "line": 621,
+      "line": 594,
       "number": "14.12",
       "title": "Decisions for the operator"
     },
     {
       "level": 3,
-      "line": 631,
+      "line": 604,
       "number": "14.13",
       "title": "What is not verified"
     }
@@ -354,7 +354,7 @@
   "schema_version": 1,
   "source": {
     "path": "specs/087-agent-identity-badges-and-name-pool.md",
-    "sha256": "28cc7bb170ceb0a2e372f743f711f08386a8250a0708239c5f8647a61562977b"
+    "sha256": "aa4730a98b278fe6d6588f34d3d3c936633340d7abb89b9be68eeb7841fbcc53"
   },
   "source_status_at_hash": {
     "line": {
@@ -367,7 +367,7 @@
       },
       "text": "status: approved   # by the operator, 2026-11-06 (answers to OD-1 and OD-5 given; OD-2 to OD-4 take the recommendations, §10)"
     },
-    "sha256": "28cc7bb170ceb0a2e372f743f711f08386a8250a0708239c5f8647a61562977b",
+    "sha256": "aa4730a98b278fe6d6588f34d3d3c936633340d7abb89b9be68eeb7841fbcc53",
     "word": "approved"
   },
   "spec": {
