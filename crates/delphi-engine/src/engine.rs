@@ -3892,7 +3892,7 @@ impl Engine {
                 // Spec 103 M4: remember which mission this card belongs to (a card record names only its task), so the relay's card list and
                 // its answer find a mark kept under the mission. It records an id pair and nothing from the card.
                 crate::private_read::note_card_raised(&id, &who.m.id);
-                let mut p = raised.event_payload();
+                let mut p = self.broker.card(raised);
                 if let Some(prev) = &reraised_from {
                     p["reraised_from"] = json!(prev);
                 }
@@ -3909,7 +3909,12 @@ impl Engine {
                 Resolution::TimedOut => "timeout".to_string(),
                 _ => answered_by.unwrap_or_else(|| "console".to_string()),
             };
-            who.m.append(ev("approval.resolved", resolution.event_payload(&id, &by))).await?;
+            let mut resolved = resolution.event_payload(&id, &by);
+            // An answer that went through the approval gate carries its origin record (operator, client, origin, ids; no secret).
+            if let Some(origin) = self.broker.take_origin(&id) {
+                resolved["origin"] = origin;
+            }
+            who.m.append(ev("approval.resolved", resolved)).await?;
             if matches!(resolution, Resolution::Approved { .. }) {
                 crate::bundle_cited::emit(who.m, who.task_id, "approval").await?;
             }

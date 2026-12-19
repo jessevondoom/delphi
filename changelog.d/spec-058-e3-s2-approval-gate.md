@@ -1,0 +1,4 @@
+---
+section: Changed
+---
+- **App approvals go through an approval gate** (spec 058 §24.14 E3-6): an approving answer from the app must carry the card's instance and its plan hash, and the window's report of one press of the card's own button (`trusted`, `on_button`, `past_guard`). The renderer reports `trusted` and `on_button`; the app's bridge verifies only `past_guard`, so a native confirmation the daemon can verify is still to come. Every card the daemon sends now shows its plan hash, which covers the tool, pattern, tier, worktree, workspace and action the card displays. Denying is never gated. Terminal enforcement is not in this change: a terminal answer without an origin report takes the old path until the card-code slice makes the card code mandatory for every terminal allow, and `approval.relay_resolve` is not gated. Not run against a live app.
