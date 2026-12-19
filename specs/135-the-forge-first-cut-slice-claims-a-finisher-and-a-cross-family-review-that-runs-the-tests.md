@@ -2150,3 +2150,19 @@ All rows use real git with fixture repositories and a fake `gh`.
 - That `gh pr list --head` returns `mergeCommit` for squash and rebase merges, and that `--refmap=` stops updates through the configured refspecs. AC-A10-3 and AC-A10-9 decide.
 - That `GIT_OPTIONAL_LOCKS=0` keeps `git status` from rewriting the index on the installed git. AC-A10-8 decides.
 - That `statvfs` usage matches the figure the operator means by "85%" on APFS.
+
+**Erratum E1 (draft, 2026-12-18): stale build caches.** Input from the Copilot session's cleanup on 2026-12-18 (message 035 in the shared review folder): build caches whose worktree is gone held more disk than the worktrees themselves, about 19 GB of target directories under `~/.cache` and a 37 GB merge-tool cache. At this erratum's writing, four `~/.cache/delphi-target-*` directories held about 40 GB. 24.5's "no `target/` directories" stays for target directories inside worktrees, which go with the worktree; this erratum adds caches outside them.
+
+1. **What is reported.** `delphi forge clean` also lists every directory matching `[forge] cache_globs` (default `["~/.cache/delphi-target-*", "~/.cache/delphi-*-target"]`), with its size, as `remove-cache` or `keep-cache: <reason>`. Nothing outside those globs is ever listed. A merge-tool or other cache is listed only if the operator adds its glob.
+2. **`remove-cache` needs all of these.** Not modified for `[forge] cache_idle_hours` (default 24), measured as the newest mtime of any file in it, so a cache a build is filling is never stale. No live process of the user has its working directory or an open file inside it (`keep-cache: in use (<pid> <name>)`). No live build slot or heavy entry names it. It is a real directory, not a symlink, owned by the user, on the filesystem of its parent (`keep-cache: not a plain directory`). Any read that fails keeps it (`keep-cache: unreadable`).
+3. **The printed line**, run by the agent's host as for worktrees (24.4), never by Delphi:
+
+   ~~~
+   delphi forge clean --check-cache '<path>' && rm -rf -- '<path>'
+   ~~~
+
+   `--check-cache` is read-only, reruns item 2 on that one path, and exits 0 only when every rule holds. The moment between it and `rm` is the residual 24.4 already accepts.
+4. **Disk trigger.** The disk line and `above_limit` of 24.3 count the filesystems that hold listed caches. Under disk pressure the skill (24.5) acts on `remove-cache` rows on the pressured mount as well as `remove` rows.
+5. **JSON and config.** `--json` gains `caches [{path, bytes, verdict, reason, commands}]`. `cache_globs` (array of strings, each expanded from `~` only, no other expansion) and `cache_idle_hours` (integer, 1 to 720) go in the config schema and its docs.
+6. **Tests (AC-A10-14).** Against a fixture home: a stale target cache is `remove-cache` with its line; one modified 10 minutes ago, one with a process whose working directory is inside, one that is a symlink, and one named in a live slot are each `keep-cache` with their reason; a directory outside the globs is never listed; `--check-cache` exits 1 after a file inside is touched; the printed line removes only that directory. Tests: `stale_cache_is_listed`, `each_keep_cache_reason`, `outside_globs_never_listed`, `check_cache_rechecks`.
+7. **Hours.** A10-C1 grows by about 1 to 2 hours (to 4 to 7).
