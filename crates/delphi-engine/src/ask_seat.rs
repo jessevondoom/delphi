@@ -172,6 +172,7 @@ pub struct CopyStats {
     pub lines: u64,
     pub path_bytes: u64,
     pub max_path: u64,
+    pub files: u64,
 }
 
 impl CopyStats {
@@ -190,6 +191,7 @@ impl CopyStats {
                 if t.is_dir() {
                     stack.push(p);
                 } else if t.is_file() {
+                    s.files += 1;
                     if let Ok(b) = std::fs::read(&p) {
                         s.bytes += b.len() as u64;
                         s.lines += b.iter().filter(|c| **c == b'\n').count() as u64 + 1;
@@ -200,21 +202,56 @@ impl CopyStats {
         s
     }
 
-    /// The most bytes a read tool's result can hold (the tool-result bound, see the tracker's "Needs an erratum"): a `Read` of one file
-    /// its size with a line number on each line; a listing or a glob every path of the copy; a search every line with its path; an
-    /// unknown tool the whole copy as a search.
-    pub fn result_bound(&self, tool: &str, input: &Value) -> u64 {
-        let search = self.bytes + self.lines * (self.max_path + 12);
+    /// The most bytes a read tool's result can hold (the tool-result bound, see the tracker's "Needs an erratum"), measured on the part
+    /// of the copy at `root` the call names: a `Read` of one file its size with a line number on each line; a listing, a glob or a
+    /// search that lists files every path under the call's `path`; a search that shows lines every line under it with its path and a
+    /// number; a count every path with a number. A call whose path is missing, relative or outside the copy is bounded by the whole copy
+    /// (the gate refuses a path outside it anyway). Still a bound, never an estimate: each term is at least what the result can hold.
+    pub fn result_bound(root: &Path, tool: &str, input: &Value) -> u64 {
+        let canon_root = std::fs::canonicalize(root).unwrap_or_else(|_| root.to_path_buf());
+        let named = |key: &str| -> PathBuf {
+            input[key]
+                .as_str()
+                .map(Path::new)
+                .filter(|p| p.is_absolute())
+                .and_then(|p| std::fs::canonicalize(p).ok())
+                .filter(|p| p.starts_with(&canon_root))
+                .unwrap_or_else(|| canon_root.clone())
+        };
+        let search = |s: &CopyStats| s.bytes + s.lines * (s.max_path + 12);
         match tool {
             "Read" | "NotebookRead" => {
-                let path = input["file_path"].as_str().or_else(|| input["notebook_path"].as_str()).unwrap_or("");
-                match std::fs::read(path) {
-                    Ok(b) => b.len() as u64 + (b.iter().filter(|c| **c == b'\n').count() as u64 + 1) * 12,
-                    Err(_) => search,
+                let at = named(if input["file_path"].is_string() { "file_path" } else { "notebook_path" });
+                match std::fs::metadata(&at) {
+                    Ok(m) if m.is_file() => match std::fs::read(&at) {
+                        Ok(b) => b.len() as u64 + (b.iter().filter(|c| **c == b'\n').count() as u64 + 1) * 12,
+                        Err(_) => search(&CopyStats::of(&canon_root)),
+                    },
+                    _ => search(&CopyStats::of(&canon_root)),
                 }
             }
-            "Glob" | "LS" => self.path_bytes,
-            _ => search,
+            "Glob" | "LS" => CopyStats::of_path(&named("path")).path_bytes,
+            "Grep" => {
+                let s = CopyStats::of_path(&named("path"));
+                match input["output_mode"].as_str().unwrap_or("files_with_matches") {
+                    "files_with_matches" => s.path_bytes,
+                    "count" => s.path_bytes + s.files * 12,
+                    _ => search(&s),
+                }
+            }
+            _ => search(&CopyStats::of(&canon_root)),
+        }
+    }
+
+    /// [`CopyStats::of`] for a directory, or the one file at `p`.
+    pub fn of_path(p: &Path) -> CopyStats {
+        match std::fs::symlink_metadata(p) {
+            Ok(m) if m.is_file() => {
+                let b = std::fs::read(p).unwrap_or_default();
+                let plen = p.as_os_str().len() as u64 + 1;
+                CopyStats { bytes: b.len() as u64, lines: b.iter().filter(|c| **c == b'\n').count() as u64 + 1, path_bytes: plen, max_path: plen, files: 1 }
+            }
+            _ => CopyStats::of(p),
         }
     }
 }
@@ -230,7 +267,11 @@ pub struct AskSeat {
     pub order: Vec<String>,
     /// The staged copy, taken by the first launch only (decision 3b).
     read: Mutex<Option<PathBuf>>,
-    pub stats: CopyStats,
+    /// The staged copy's root, kept for the result bounds after the first launch has taken the copy.
+    pub root: Option<PathBuf>,
+    /// The pointers' bytes at the pinned commit (redacted), by logical path, taken when the copy was staged: a seat's excerpts are cut
+    /// from these, never from the live tree (§21 item 3).
+    pointers: Mutex<std::collections::BTreeMap<String, Vec<u8>>>,
     pub ledger: Arc<Ledger>,
     /// The pinned IDs of the ask's inputs (`{project, base, head, diff_hash}`), recorded in each attempt's receipt.
     pub pinned: Value,
@@ -242,8 +283,23 @@ impl AskSeat {
     pub fn new(family: &str, requested: crate::ask_inputs::Tools, order: Vec<String>, read: Option<PathBuf>, ledger: Arc<Ledger>, pinned: Value) -> Arc<AskSeat> {
         // A seat asked for `none` never reads, whatever copy it is handed.
         let read = read.filter(|_| requested == crate::ask_inputs::Tools::Readonly);
-        let stats = read.as_deref().map(CopyStats::of).unwrap_or_default();
-        Arc::new(AskSeat { family: family.into(), requested, order, read: Mutex::new(read), stats, ledger, pinned, launches: Mutex::new(Vec::new()) })
+        let root = read.clone();
+        Arc::new(AskSeat { family: family.into(), requested, order, read: Mutex::new(read), root, pointers: Mutex::new(Default::default()), ledger, pinned, launches: Mutex::new(Vec::new()) })
+    }
+
+    /// The bound of one read tool call's result, on the seat's copy (see [`CopyStats::result_bound`]); `0` with no copy.
+    pub fn result_bound(&self, tool: &str, input: &Value) -> u64 {
+        self.root.as_deref().map_or(0, |r| CopyStats::result_bound(r, tool, input))
+    }
+
+    /// Record the pointers' pinned bytes, by logical path (`@project/<name>/<rel>`).
+    pub fn pin_pointers(&self, pinned: std::collections::BTreeMap<String, Vec<u8>>) {
+        *self.pointers.lock().unwrap() = pinned;
+    }
+
+    /// The pinned bytes of the pointer at `logical` (without its line range), if it was staged.
+    pub fn pinned_pointer(&self, logical: &str) -> Option<Vec<u8>> {
+        self.pointers.lock().unwrap().get(logical).cloned()
     }
 
     /// Whether the first launch has not yet taken the copy (the span's plan then lists the read tools it may be given).
@@ -292,14 +348,10 @@ impl Drop for AskMark<'_> {
     }
 }
 
-/// A name reported by a CLI, for a message: control characters dropped, whitespace collapsed, at most `max` characters.
-fn clean(s: &str, max: usize) -> String {
-    s.chars().filter(|c| !c.is_control()).collect::<String>().split_whitespace().collect::<Vec<_>>().join(" ").chars().take(max).collect()
-}
-
 /// Why the MCP servers a reading Claude seat's CLI reported at init are not acceptable, or `None`: the launch keeps
-/// `--strict-mcp-config`, so only Delphi's bridge (or no server at all, when no bridge was given) may be there.
-pub fn mcp_problem(servers: Option<&[(String, String)]>, bridge_name: &str) -> Option<String> {
+/// `--strict-mcp-config`, so only Delphi's bridge (or no server at all, when no bridge was given) may be there. `clean` is the caller's
+/// text cleaner (control, bidirectional, zero-width and tag characters out; cut to a length).
+pub fn mcp_problem(servers: Option<&[(String, String)]>, bridge_name: &str, clean: &dyn Fn(&str, usize) -> String) -> Option<String> {
     let list = servers.unwrap_or(&[]);
     let others: Vec<String> = list.iter().filter(|(n, _)| n != bridge_name).map(|(n, _)| clean(n, 40)).collect();
     let bridges = list.len() - others.len();
@@ -337,7 +389,9 @@ impl Served {
 /// Decide the served family of an attempt: by the reported model through the family table, never by the CLI. A reported model of
 /// another family than asked, or of the caller's own, is `model_mismatch`; a reported model the table cannot map is `unverified`.
 /// With none reported: bound to the endpoint's family where single-family serving is established (the Claude CLI), else `unverified`.
-pub fn served(table: &crate::seat::FamilyTable, served_model: Option<&str>, carrier: &str, asked: &str, endpoint_family: Option<&str>, host_family: Option<&str>) -> Served {
+/// `clean` is the caller's text cleaner for the reported model id.
+#[allow(clippy::too_many_arguments)]
+pub fn served(table: &crate::seat::FamilyTable, served_model: Option<&str>, carrier: &str, asked: &str, endpoint_family: Option<&str>, host_family: Option<&str>, clean: &dyn Fn(&str, usize) -> String) -> Served {
     match served_model.filter(|m| !m.trim().is_empty()) {
         Some(m) => {
             let f = crate::seat::resolve(table, Some(m)).family;
@@ -412,8 +466,10 @@ pub fn pointer_targets(pointers: &Value, projects: &[(String, PathBuf)], project
 
 /// Stage the copy a seat reads (§21 item 3): first the `uncommitted` check of every pointer against commit `rev` (nothing is spent
 /// before it passes), then the tracked files of `rev` without the secret list, each through `clean` (the redactor), into `dest`.
+/// Returns the files copied and each pointer's bytes at `rev` (through `clean`, by its path in the project): the excerpts a seat is
+/// given are cut from these, so the live tree is never read again after the check.
 #[allow(clippy::too_many_arguments)]
-pub fn stage(w: &crate::worktree::Worktrees, inv: &crate::worktree::Investigation, rev: &str, dest: &Path, pointers: &[(String, PointerAt)], live_root: &Path, clean: &dyn Fn(Vec<u8>) -> Vec<u8>) -> Result<Vec<String>, String> {
+pub fn stage(w: &crate::worktree::Worktrees, inv: &crate::worktree::Investigation, rev: &str, dest: &Path, pointers: &[(String, PointerAt)], live_root: &Path, clean: &dyn Fn(Vec<u8>) -> Vec<u8>) -> Result<Staged, String> {
     let entries: Vec<PointerBytes> = pointers
         .iter()
         .filter_map(|(uri, at)| match at {
@@ -423,8 +479,27 @@ pub fn stage(w: &crate::worktree::Worktrees, inv: &crate::worktree::Investigatio
         })
         .collect();
     uncommitted(&entries)?;
+    let mut by_path: Vec<(String, Vec<u8>)> = Vec::new();
+    for (_, at) in pointers {
+        if let PointerAt::Copy(rel) = at {
+            if crate::ask_inputs::secret_listed(rel) || by_path.iter().any(|(r, _)| r == rel) {
+                continue;
+            }
+            if let Ok(Some(bytes)) = w.investigation_blob(inv, rev, rel) {
+                by_path.push((rel.clone(), clean(bytes)));
+            }
+        }
+    }
     std::fs::create_dir_all(dest).map_err(|e| format!("the copy could not be made: {e}. Nothing was spent"))?;
-    w.investigation_filtered_copy(inv, rev, dest, &|p| !crate::ask_inputs::secret_listed(p), clean).map_err(|e| format!("the copy could not be made: {e}. Nothing was spent"))
+    let files = w.investigation_filtered_copy(inv, rev, dest, &|p| !crate::ask_inputs::secret_listed(p), clean).map_err(|e| format!("the copy could not be made: {e}. Nothing was spent"))?;
+    Ok(Staged { files, pointers: by_path })
+}
+
+/// What [`stage`] made: the files copied, and each pointer's bytes at the pinned commit by its path in the project.
+#[derive(Debug, Default)]
+pub struct Staged {
+    pub files: Vec<String>,
+    pub pointers: Vec<(String, Vec<u8>)>,
 }
 
 /// A review's rubric in the staged copy (E1.1 items 1 and 3, E2 item 4): at `REVIEW.md` and `GOVERNANCE.md` the ratified copy, or no
@@ -518,20 +593,21 @@ mod tests {
         let t = table();
         let gpt = ("gpt-6-luna".to_string(), "openai".to_string());
         let claude_model = "claude-haiku-4.5".to_string();
-        let s = served(&t, Some(&claude_model), "copilot", &gpt.1, None, Some("claude"));
+        let cl = |x: &str, n: usize| x.chars().filter(|c| !c.is_control()).take(n).collect::<String>();
+        let s = served(&t, Some(&claude_model), "copilot", &gpt.1, None, Some("claude"), &cl);
         assert_eq!(s.status, "model_mismatch", "the caller's own family: {s:?}");
-        let s = served(&t, Some(&gpt.0), "copilot", "gemini", None, Some("claude"));
+        let s = served(&t, Some(&gpt.0), "copilot", "gemini", None, Some("claude"), &cl);
         assert_eq!(s.status, "model_mismatch", "another family than asked: {s:?}");
-        let s = served(&t, Some(&gpt.0), "copilot", &gpt.1, None, Some("claude"));
+        let s = served(&t, Some(&gpt.0), "copilot", &gpt.1, None, Some("claude"), &cl);
         assert!(s.credited() && s.served == "reported", "{s:?}");
         for carrier in ["copilot", "claude"] {
-            let s = served(&t, Some("brand-new-model-9"), carrier, &gpt.1, Some(&gpt.1), Some("gemini"));
+            let s = served(&t, Some("brand-new-model-9"), carrier, &gpt.1, Some(&gpt.1), Some("gemini"), &cl);
             assert_eq!((s.status, s.family.as_str()), ("unverified", UNVERIFIED), "{carrier}: {s:?}");
             assert!(!s.credited());
         }
-        let s = served(&t, None, "copilot", &gpt.1, Some(&gpt.1), Some("claude"));
+        let s = served(&t, None, "copilot", &gpt.1, Some(&gpt.1), Some("claude"), &cl);
         assert_eq!((s.status, s.served), ("unverified", "unreported"), "{s:?}");
-        let s = served(&t, None, "claude", "claude", Some("claude"), Some("openai"));
+        let s = served(&t, None, "claude", "claude", Some("claude"), Some("openai"), &cl);
         assert_eq!((s.status, s.served, s.family.as_str()), ("verified", "unreported", "claude"), "bound by the endpoint: {s:?}");
     }
 
@@ -539,11 +615,12 @@ mod tests {
     #[test]
     fn a_reading_claude_seat_accepts_only_the_bridge_at_init() {
         let b = crate::bridge::SERVER_NAME;
-        assert_eq!(mcp_problem(Some(&[]), b), None);
-        assert_eq!(mcp_problem(None, b), None);
-        assert_eq!(mcp_problem(Some(&[(b.into(), "connected".into())]), b), None);
-        assert!(mcp_problem(Some(&[(b.into(), "connected".into()), ("fixture".into(), "connected".into())]), b).unwrap().contains("fixture"));
-        assert!(mcp_problem(Some(&[(b.into(), "c".into()), (b.into(), "c".into())]), b).is_some());
+        let cl = |x: &str, n: usize| x.chars().take(n).collect::<String>();
+        assert_eq!(mcp_problem(Some(&[]), b, &cl), None);
+        assert_eq!(mcp_problem(None, b, &cl), None);
+        assert_eq!(mcp_problem(Some(&[(b.into(), "connected".into())]), b, &cl), None);
+        assert!(mcp_problem(Some(&[(b.into(), "connected".into()), ("fixture".into(), "connected".into())]), b, &cl).unwrap().contains("fixture"));
+        assert!(mcp_problem(Some(&[(b.into(), "c".into()), (b.into(), "c".into())]), b, &cl).is_some());
     }
 
     /// specs/135 AC-A8-16 (`uncommitted`): changed, missing and unreadable pointers refuse, naming the pointer; a match passes.
@@ -600,23 +677,42 @@ mod tests {
         assert!(!dest.exists(), "nothing was copied before the check passed");
         let clean_ptr = pointer_targets(&json!([{"uri": "src/b.rs"}, {"uri": "nowhere/x.rs"}]), &projects, "proj");
         assert_eq!(clean_ptr[1].1, PointerAt::Nothing);
+        std::fs::write(p.join("src/b.rs"), "committed b\n").unwrap();
         let written = stage(&w, &inv, &pinned, &dest, &clean_ptr, &p, &clean).unwrap();
-        assert!(written.contains(&"src/a.rs".to_string()));
+        assert!(written.files.contains(&"src/a.rs".to_string()));
         assert_eq!(std::fs::read_to_string(dest.join("src/a.rs")).unwrap(), "committed\n", "the pinned bytes");
+        assert_eq!(written.pointers, vec![("src/b.rs".to_string(), b"committed b\n".to_vec())], "each pointer's bytes at the pin, taken once");
         inv.remove();
     }
 
-    /// The bound of a read from the copy: a `Read` by the file, a listing by the copy's paths, a search by its lines.
+    /// specs/135 AC-A8-11 (P1 of the review of #1351): a read's bound is measured on the part of the copy the call names: a `Read` by
+    /// its file, a glob, a listing or a file search by the paths under its `path`, a search showing lines by those lines; a call naming
+    /// no path inside the copy is bounded by the whole copy. A narrow call in a large copy is not bounded by the whole copy.
     #[test]
-    fn a_result_bound_comes_from_the_copy() {
+    fn a_result_bound_comes_from_the_part_of_the_copy_the_call_names() {
         let d = tempfile::tempdir().unwrap();
-        std::fs::create_dir_all(d.path().join("src")).unwrap();
-        std::fs::write(d.path().join("src/a.rs"), "one\ntwo\n").unwrap();
-        let s = CopyStats::of(d.path());
-        assert_eq!(s.bytes, 8);
-        let f = d.path().join("src/a.rs").display().to_string();
-        assert_eq!(s.result_bound("Read", &json!({"file_path": f})), 8 + 3 * 12);
-        assert_eq!(s.result_bound("Glob", &json!({"pattern": "**"})), s.path_bytes);
-        assert!(s.result_bound("Grep", &json!({"pattern": "o"})) >= s.bytes);
+        let root = std::fs::canonicalize(d.path()).unwrap();
+        std::fs::create_dir_all(root.join("src")).unwrap();
+        std::fs::create_dir_all(root.join("big")).unwrap();
+        std::fs::write(root.join("src/a.rs"), "one\ntwo\n").unwrap();
+        for i in 0..50 {
+            std::fs::write(root.join(format!("big/f{i}.txt")), "x".repeat(10_000)).unwrap();
+        }
+        let whole = CopyStats::of(&root);
+        let src = CopyStats::of(&root.join("src"));
+        let f = root.join("src/a.rs").display().to_string();
+        let sp = root.join("src").display().to_string();
+        let rb = |tool: &str, input: Value| CopyStats::result_bound(&root, tool, &input);
+        assert_eq!(rb("Read", json!({"file_path": f})), 8 + 3 * 12);
+        assert_eq!(rb("Glob", json!({"pattern": "**", "path": sp})), src.path_bytes);
+        assert_eq!(rb("Grep", json!({"pattern": "o", "path": sp})), src.path_bytes, "files_with_matches, the default, lists paths");
+        assert_eq!(rb("Grep", json!({"pattern": "o", "path": sp, "output_mode": "count"})), src.path_bytes + src.files * 12);
+        let content = rb("Grep", json!({"pattern": "o", "path": sp, "output_mode": "content"}));
+        assert!(content >= src.bytes && content < whole.bytes / 10, "a content search of src/ is bounded by src/: {content}");
+        assert_eq!(rb("Grep", json!({"pattern": "o", "path": f})), CopyStats::of_path(Path::new(&f)).path_bytes, "a path naming one file");
+        assert_eq!(rb("Glob", json!({"pattern": "**"})), whole.path_bytes, "no path: the whole copy");
+        assert_eq!(rb("Glob", json!({"pattern": "**", "path": "/etc"})), whole.path_bytes, "outside the copy: the whole copy");
+        assert!(rb("Grep", json!({"pattern": "o", "output_mode": "content"})) >= whole.bytes);
     }
+
 }

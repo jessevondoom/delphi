@@ -1597,6 +1597,24 @@ pub fn read_pointer(ctx: &mut ToolCtx, uri: &str) -> Result<(String, Tier), Stri
         None => (uri, None),
     };
     let (bytes, byte_cut) = ctx.guard.read_file(path, MAX_READ_BYTES).map_err(|d| denied_in(ctx, d).content)?;
+    pointer_excerpt(ctx, path, range, bytes, byte_cut)
+}
+
+/// [`read_pointer`] cut from bytes already read (`specs/135` §21 item 3: an `ask_family` seat's excerpts come from the bytes at the
+/// pinned commit, taken when its copy was staged, never from the live tree). The tier is observed from these bytes as from a read.
+pub fn pinned_pointer(ctx: &mut ToolCtx, uri: &str, mut bytes: Vec<u8>) -> Result<(String, Tier), String> {
+    let (path, range) = match uri.split_once("#L") {
+        Some((p, r)) => (p, Some(r)),
+        None => (uri, None),
+    };
+    // The role's read check still applies to the path; only the bytes come from the pinned commit.
+    ctx.guard.check_policy(path, delphi_core::pathguard::Access::Read).map_err(|d| denied_in(ctx, d).content)?;
+    let byte_cut = bytes.len() > MAX_READ_BYTES;
+    bytes.truncate(MAX_READ_BYTES);
+    pointer_excerpt(ctx, path, range, bytes, byte_cut)
+}
+
+fn pointer_excerpt(ctx: &mut ToolCtx, path: &str, range: Option<&str>, bytes: Vec<u8>, byte_cut: bool) -> Result<(String, Tier), String> {
     if bytes.contains(&0) {
         return Err("binary file".into());
     }

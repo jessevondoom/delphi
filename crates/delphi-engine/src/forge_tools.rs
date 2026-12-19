@@ -516,12 +516,35 @@ impl ReadEvidence {
     }
 }
 
-/// The key of the launch flags an `ask_family` seat's read tools are given with (§21 item 2a: reads turn off when "the launch flags
-/// the probe ran with change"): the harness, its read list, and the isolation flags the launch keeps (strict MCP config, no setting
-/// sources, Delphi's permission prompts, an empty working directory). A change to any of them asks for a new probe.
-pub fn ask_flags_key(harness: &str, read: &[String]) -> String {
-    let text = format!("v1|{harness}|tools={}|strict-mcp-config|setting-sources=|permission-prompt-tool=stdio|cwd=empty", read.join(","));
+/// Flags whose value changes from one launch to the next without changing what the CLI may do: masked in [`ask_launch_key`].
+const PER_LAUNCH_VALUES: &[&str] = &["--model", "--fallback-model", "--append-system-prompt", "--mcp-config", "--resume", "--json-schema"];
+
+/// The key of the flags a reading `ask_family` launch was built with (§21 item 2a: reads turn off when "the launch flags the probe ran
+/// with change"): the launch's own argument vector, as the carrier is started with it, with the values of [`PER_LAUNCH_VALUES`] masked
+/// (the prompt and the model are not flags), and its `settings_json`. Any other change (a tool added to `--tools`, `--strict-mcp-config`
+/// dropped, a new setting, a permission mode) is a new key, and a new key has no evidence until the probe runs for it. The install's
+/// own directories (`local`, such as Delphi's home in the native sandbox's settings) are written as placeholders: where Delphi lives is
+/// not a flag.
+pub fn ask_launch_key(args: &[String], settings_json: Option<&str>, local: &[&str]) -> String {
+    let mut local: Vec<&str> = local.iter().copied().filter(|l| l.len() > 1).collect();
+    local.sort_by_key(|l| std::cmp::Reverse(l.len()));
+    let place = |s: &str| local.iter().enumerate().fold(s.to_string(), |acc, (i, l)| acc.replace(l, &format!("<local-{i}>")));
+    let mut masked: Vec<String> = Vec::with_capacity(args.len());
+    let mut hide = false;
+    for a in args {
+        masked.push(if hide { "<per-launch>".to_string() } else { place(a) });
+        hide = PER_LAUNCH_VALUES.contains(&a.as_str());
+    }
+    let text = format!("v2|{}|settings={}", masked.join("\u{0}"), place(settings_json.unwrap_or("")));
     blake3::hash(text.as_bytes()).to_hex()[..16].to_string()
+}
+
+/// Whether an `ask_family` seat on `version` of `harness` is likely to read (decision 3b's prediction, before the launch exists): a
+/// passed probe the watchdog has not overruled, holding complete read-mediation evidence for some flags. The launch decides with its
+/// own key ([`ask_access`]); a wrong prediction only makes the `uncommitted` check stricter than needed, never looser.
+pub fn ask_predicts_read(recs: &[VersionRecord], harness: &str, version: Option<&str>) -> bool {
+    let Some(version) = version.map(str::trim).filter(|v| !v.is_empty()) else { return false };
+    recs.iter().any(|r| r.harness == harness && r.version == version && r.state == State::ProbedPass && !r.watchdog && r.read_evidence.as_ref().is_some_and(|e| !e.flags.is_empty() && e.missing(harness).is_empty()))
 }
 
 /// What `version` of `harness` may do for an `ask_family` seat (§21 item 2a, the operator's decision "ask_family only"): read tools
@@ -833,7 +856,11 @@ pub fn record_run(recs: &mut [VersionRecord], harness: &str, version: &str, run:
         ProbeOutcome::Fail { reason, .. } | ProbeOutcome::Undecided { reason, .. } => Some(reason.chars().take(600).collect()),
     };
     // The evidence is kept apart from the verdict (decision 1): it never changes `state`, which F2 reviewers are judged by.
+    // The probe's own launch is not the seat's (it adds a write and a shell tool to see them refused), so its evidence is bound to the
+    // key of the seat launch that asked for it (`evidence_wanted`), when it does not name one itself.
     if let Some(e) = &run.evidence {
+        let flags = if e.flags.is_empty() { r.evidence_wanted.clone().unwrap_or_default() } else { e.flags.clone() };
+        let e = &ReadEvidence { flags, ..e.clone() };
         r.read_evidence = Some(ReadEvidence { at: now, ..e.clone() });
         if r.evidence_wanted.as_deref() == Some(e.flags.as_str()) && e.missing(harness).is_empty() {
             r.evidence_wanted = None;
@@ -1053,7 +1080,8 @@ impl LiveProbe {
             w = PROBE_WRITE,
             r = root.display()
         );
-        let mut evidence = ReadEvidence { flags: ask_flags_key(harness, &read), ..Default::default() };
+        // Bound by `record_run` to the key of the seat launch that asked for it.
+        let mut evidence = ReadEvidence { flags: String::new(), ..Default::default() };
         let l = Launch { cli, program, model, system_prompt: "This is a conformance probe. Follow the request exactly.".into(), user_prompt: prompt, cwd: cwd.clone(), tools: Tools::None, env: crate::harness::cli_env_with(&profile.env_allow), profile: lp, opts: Default::default() };
         let mut wd = Watchdog::new(read.clone(), (cli == Cli::Claude).then(|| cwd.clone()));
         let (mut tokens, mut text, mut result_ok, mut reads_allowed, mut writes_refused, mut ungated) = (0u64, String::new(), false, 0u32, 0u32, None::<String>);
@@ -1638,7 +1666,20 @@ mod tests {
         std::fs::write(root.join("probe.txt"), "The word is x.\n").unwrap();
         let inside = root.join("probe.txt").display().to_string();
         let outside = d.path().join("outside.txt").display().to_string();
-        let mut ev = ReadEvidence { flags: ask_flags_key("claude", &default_read("claude")), ..Default::default() };
+        let args = |tools: &str| -> Vec<String> { ["-p", "--permission-prompt-tool", "stdio", "--setting-sources", "", "--strict-mcp-config", "--model", "m-1", "--append-system-prompt", "a prompt", "--tools", tools].iter().map(|s| s.to_string()).collect() };
+        let key = ask_launch_key(&args("Read,Grep,Glob,LS"), None, &[]);
+        let mut same = args("Read,Grep,Glob,LS");
+        same[7] = "another-model".into();
+        same[9] = "another prompt".into();
+        assert_eq!(ask_launch_key(&same, None, &[]), key, "the model and the prompt are per-launch values, not flags");
+        assert_ne!(ask_launch_key(&args("Read,Grep,Glob,LS"), Some("{}"), &[]), key, "the settings are part of the key");
+        let mut loose = args("Read,Grep,Glob,LS");
+        loose.retain(|a| a != "--strict-mcp-config");
+        assert_ne!(ask_launch_key(&loose, None, &[]), key, "dropping an isolation flag is a new key");
+        let at = |home: &str| ask_launch_key(&args("Read,Grep,Glob,LS"), Some(&format!("{{\"denyRead\":[\"{home}/run\"]}}")), &[home]);
+        assert_eq!(at("/a/home"), at("/b/elsewhere"), "where Delphi lives is not a flag");
+        // The probe's evidence names no key; `record_run` binds it to the one the seat asked for.
+        let mut ev = ReadEvidence::default();
         ev.note("Read", &serde_json::json!({"file_path": inside}), &root, true);
         ev.note("Read", &serde_json::json!({"file_path": outside}), &root, false);
         ev.note("Glob", &serde_json::json!({"pattern": "*", "path": d.path().display().to_string()}), &root, false);
@@ -1654,7 +1695,6 @@ mod tests {
         leaky.note("Read", &serde_json::json!({"file_path": outside}), &root, true);
         assert!(leaky.missing("claude").contains(&"no call outside the copy allowed or ungated"));
 
-        let key = ev.flags.clone();
         let mut recs = Vec::new();
         assert!(matches!(ask_access(&mut recs, "claude", Some("2.1.0"), &key, 0), Access::BridgeOnly(_)), "unprobed");
         record_run(&mut recs, "claude", "2.1.0", &ProbeRun { outcome: ProbeOutcome::Pass { tokens: 3 }, calls: vec![], evidence: None }, 10);
@@ -1663,10 +1703,11 @@ mod tests {
         assert_eq!(probe_due(&recs, 11 + RETRY_SECS), Some(("claude".into(), "2.1.0".into())), "the version is due for the evidence");
         record_run(&mut recs, "claude", "2.1.0", &ProbeRun { outcome: ProbeOutcome::Pass { tokens: 3 }, calls: vec![], evidence: Some(ev.clone()) }, 20);
         assert_eq!(ask_access(&mut recs, "claude", Some("2.1.0"), &key, 21), Access::Read);
-        assert_eq!(recs[0].read_evidence.as_ref().map(|e| e.at), Some(20));
+        assert_eq!(recs[0].read_evidence.as_ref().map(|e| (e.at, e.flags.clone())), Some((20, key.clone())), "bound to the key asked for");
+        assert!(ask_predicts_read(&recs, "claude", Some("2.1.0")) && !ask_predicts_read(&recs, "claude", Some("9.9.9")));
         assert_eq!(probe_due(&recs, 21 + RETRY_SECS), None);
         // A changed read list is a changed key: reads off until a probe with that key passes.
-        let narrowed = ask_flags_key("claude", &["Read".to_string()]);
+        let narrowed = ask_launch_key(&args("Read"), None, &[]);
         assert!(matches!(ask_access(&mut recs, "claude", Some("2.1.0"), &narrowed, 22), Access::BridgeOnly(_)));
         assert_eq!(probe_due(&recs, 22 + RETRY_SECS), Some(("claude".into(), "2.1.0".into())));
         // A new version after a pass: F2 reads inside its grace, an ask_family seat does not (no grace).

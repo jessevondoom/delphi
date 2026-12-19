@@ -512,6 +512,15 @@ struct AskStage {
     project: String,
     project_root: std::path::PathBuf,
     pointers: Vec<(String, crate::ask_seat::PointerAt)>,
+    /// The pointers' bytes at the pinned commit, by logical path, filled when the copy is staged (§21 item 3).
+    pinned: std::sync::Mutex<std::collections::BTreeMap<String, Vec<u8>>>,
+}
+
+impl AskStage {
+    fn keep_pointers(&self, staged: crate::ask_seat::Staged) {
+        let zone = format!("@project/{}/", crate::host_rpc::plain_name(&self.project));
+        *self.pinned.lock().unwrap() = staged.pointers.into_iter().map(|(rel, b)| (format!("{zone}{rel}"), b)).collect();
+    }
 }
 
 impl Drop for AskStage {
@@ -2212,6 +2221,24 @@ impl EngineService {
             let hint = if read.is_some() { " A diff read runs one seat per batch: narrow it with diff.paths, or ask the operator to raise the cap." } else { "" };
             return Err(err(code::INVALID_PARAMS, format!("{why}{hint}")));
         }
+        // `specs/135` §21 item 4: each seat's launch bound (its input bytes as tokens plus the carrier's output ceiling) must fit the
+        // ask's ledger, or no task is made. Counted low (the question, the batch and the rubric, not the carrier's fixed text; no output
+        // ceiling on an API route), so an ask refused here could never have started.
+        {
+            let ceiling_out = match self.engine.ask_first_endpoint(&family) {
+                Some((_, Some(h))) => crate::ask_seat::output_ceiling(&h),
+                _ => 0,
+            };
+            let cap = self.engine.settings.max_foreign_tokens;
+            let need: Vec<u64> = match &read {
+                None => vec![proposition.len() as u64 + ceiling_out],
+                Some(r) => r.batched.batches.iter().map(|b| (proposition.len() + b.text.len() + r.rubric.bytes()) as u64 + ceiling_out).collect(),
+            };
+            if let Some((i, n)) = need.iter().enumerate().find(|(_, n)| **n > cap) {
+                let which = if need.len() > 1 { format!("batch {} of {}", i + 1, need.len()) } else { "the seat".to_string() };
+                return Err(err(code::INVALID_PARAMS, format!("budget: {which} needs at least {n} tokens before it starts (every byte of its input as a token, plus the carrier's output ceiling), over [seats] max_foreign_tokens {cap}. Narrow it with diff.paths, or ask the operator to raise the cap. Nothing was spent")));
+            }
+        }
         let m = {
             let _gate = self.host_gate.lock().await;
             self.mission_at(Some(&c.mission()), c.cwd.to_str()).await?
@@ -2250,7 +2277,12 @@ impl EngineService {
         let ledger = crate::ask_seat::Ledger::new(self.engine.settings.max_foreign_tokens);
         let pinned_json = read.as_ref().map(|r| &r.pinned).or(pinned_plain.as_ref()).map_or(Value::Null, |p| json!({"project": p.project, "base": p.base, "head": p.head, "diff_hash": p.diff_hash}));
         let read_root = staged.as_ref().map(|s| s.root.clone());
-        let ask_seat = move |fam: &str| crate::ask_seat::AskSeat::new(fam, tools_requested, order.clone(), read_root.clone(), ledger.clone(), pinned_json.clone());
+        let pinned_ptrs = staged.as_ref().map(|s| s.pinned.lock().unwrap().clone()).unwrap_or_default();
+        let ask_seat = move |fam: &str| {
+            let seat = crate::ask_seat::AskSeat::new(fam, tools_requested, order.clone(), read_root.clone(), ledger.clone(), pinned_json.clone());
+            seat.pin_pointers(pinned_ptrs.clone());
+            seat
+        };
         let job = tokio::spawn(async move {
             // The staged copy lives as long as the job, and is removed when it ends.
             let _staged = staged;
@@ -2297,7 +2329,7 @@ impl EngineService {
             let mut checks: Vec<Option<crate::ask_seat::Served>> = Vec::new();
             for (i, tid) in tids.iter().enumerate() {
                 let atts: Vec<Value> = attempts_now.iter().filter(|e| e.kind == crate::seat::RECEIPT_KIND && e.task_id.as_deref() == Some(tid.as_str())).map(|e| json!({"seat_id": e.payload["seat_id"], "task_id": tid, "endpoint": e.payload["requested"]["endpoint"], "tools": e.payload["tools"].as_str().unwrap_or(if tools_requested == crate::ask_inputs::Tools::None { "none" } else { "none (carrier)" }), "served_model": e.payload["served"]["model"], "carrier": e.payload["carrier"]["kind"], "outcome": e.payload["outcome"], "pinned": e.payload["pinned"]})).collect();
-                let check = atts.iter().rev().find(|a| a["outcome"] == "ok").map(|a| crate::ask_seat::served(&family_table, a["served_model"].as_str(), a["carrier"].as_str().unwrap_or(""), &family, ep_family(a["endpoint"].as_str()).as_deref(), host_family.as_deref()));
+                let check = atts.iter().rev().find(|a| a["outcome"] == "ok").map(|a| crate::ask_seat::served(&family_table, a["served_model"].as_str(), a["carrier"].as_str().unwrap_or(""), &family, ep_family(a["endpoint"].as_str()).as_deref(), host_family.as_deref(), &crate::authorization::clean_text));
                 if let (Some(s), Some(run)) = (&check, runs.get_mut(i)) {
                     if s.status == "model_mismatch" && run.0.is_some() {
                         *run = (None, Some(format!("model_mismatch: {}; the answer is not passed on", s.why.as_deref().unwrap_or("the served family is not the one asked"))));
@@ -2422,7 +2454,7 @@ impl EngineService {
 
     /// Whether an `ask_family` seat of `family` would read on its first launch (`specs/135` §21, decision 3b): its predicted first
     /// endpoint is a carrier with reads built (the Claude CLI), in the family's ratified `[access.order]`, and that CLI's installed
-    /// version has a passed probe with the read-mediation evidence for the current launch flags. A prediction; `run_harness` decides.
+    /// version has a passed probe with complete read-mediation evidence. A prediction; `run_harness` decides with the launch's own key.
     async fn ask_first_reads(&self, family: &str, order: &[String]) -> bool {
         use crate::forge_tools as ft;
         let Some((id, Some(harness))) = self.engine.ask_first_endpoint(family) else { return false };
@@ -2435,8 +2467,7 @@ impl EngineService {
         }
         let program = self.engine.settings.harness_program.clone();
         let version = tokio::task::spawn_blocking(move || ft::installed_cli_version(&program)).await.ok().flatten();
-        let (key, now) = (ft::ask_flags_key(&harness, &read), (self.engine.clock_unix)());
-        matches!(ft::update(&ft::store_path(&self.engine.ws.dir), |r| ft::ask_access(r, &harness, version.as_deref(), &key, now)), Ok(ft::Access::Read))
+        ft::ask_predicts_read(&ft::load(&ft::store_path(&self.engine.ws.dir)), &harness, version.as_deref())
     }
 
     /// A fresh, empty place for the copy a seat reads (`specs/135` §21 item 3), outside every project, with the caller's pointers as
@@ -2450,7 +2481,7 @@ impl EngineService {
         std::fs::create_dir_all(dir.join("copy")).map_err(fail)?;
         let root = std::fs::canonicalize(dir.join("copy")).map_err(fail)?;
         let pointers = crate::ask_seat::pointer_targets(&p["context_pointers"], &self.engine.projects, project);
-        Ok(AskStage { dir, root, project: project.to_string(), project_root: project_root.to_path_buf(), pointers })
+        Ok(AskStage { dir, root, project: project.to_string(), project_root: project_root.to_path_buf(), pointers, pinned: Default::default() })
     }
 
     /// The copy of a plain ask's project at its `HEAD`, resolved once (`specs/135` §21 item 3), after the `uncommitted` check. Returns
@@ -2463,12 +2494,14 @@ impl EngineService {
         let head = tokio::task::spawn_blocking(move || {
             let guard = exec.open_investigation_at(&key, &live, None).map_err(|e| format!("the project's HEAD could not be read: {e}. Nothing was spent"))?;
             let head = guard.inv.base_sha.clone();
-            crate::ask_seat::stage(&exec.worktrees, &guard.inv, &head, &dest, &pointers, &live, &move |bytes| redact_bytes(&secrets, bytes))?;
-            Ok::<_, String>(head)
+            let staged = crate::ask_seat::stage(&exec.worktrees, &guard.inv, &head, &dest, &pointers, &live, &move |bytes| redact_bytes(&secrets, bytes))?;
+            Ok::<_, String>((head, staged))
         })
         .await
         .unwrap_or_else(|e| Err(e.to_string()))
         .map_err(|why| err(code::INVALID_PARAMS, self.engine.secrets.redact(&why)))?;
+        let (head, staged) = head;
+        s.keep_pointers(staged);
         Ok(crate::ask_inputs::Pinned::new(&s.project, "", &head, ""))
     }
 
@@ -2503,8 +2536,10 @@ impl EngineService {
         .await
         .unwrap_or_else(|e| Err(e.to_string()))
         .map_err(|e| bad(self.engine.secrets.redact(&format!("cannot read the diff of branch `{}` against `{}`: {e}", d.branch, d.base))))?;
-        if let Some(Err(why)) = staged {
-            return Err(err(code::INVALID_PARAMS, self.engine.secrets.redact(&why)));
+        match (staged, stage) {
+            (Some(Err(why)), _) => return Err(err(code::INVALID_PARAMS, self.engine.secrets.redact(&why))),
+            (Some(Ok(st)), Some(s)) => s.keep_pointers(st),
+            _ => {}
         }
         let pinned = crate::ask_inputs::Pinned::new(&project_name, &base_id, &head_id, &diff);
         // §21 item 3: the secret list, then the redactor, over the diff text before it is batched for any provider.
@@ -19844,50 +19879,71 @@ mod tests {
         assert!(events_of(&f, "task.created").len() >= 2, "nothing was started by the export");
     }
 
-    /// specs/135 AC-A8-2, AC-A8-12 and AC-A8-16 (`uncommitted`) through the daemon (A8-S1b): with a Claude CLI endpoint first in the
-    /// family's ratified order and a passed probe holding the read-mediation evidence, a `readonly` ask stages a copy of the project's
-    /// committed files, the seat is launched with the read list, the receipts say `readonly` with the pinned head, the Claude CLI's
-    /// unreported model is bound by its endpoint, and the copy is removed when the ask ends. A pointer to a file with uncommitted changes
-    /// is then refused, naming it, before anything starts.
-    #[tokio::test(flavor = "multi_thread")]
-    async fn spec_135_a8_s1b_a_claude_seat_reads_a_staged_copy_and_refuses_uncommitted_pointers() {
+    /// A daemon whose one `claude` endpoint is the stand-in Claude CLI running `body` (a git project, roomy seats).
+    fn claude_cli_fx(body: &str, tweak: impl FnOnce(&mut crate::engine::Settings) + Send + 'static) -> (Fx, tempfile::TempDir) {
         let scripts = tempfile::tempdir().unwrap();
-        let (dump, count) = (scripts.path().join("args"), scripts.path().join("count"));
-        let body = format!(
-            "n=$(cat '{c}' 2>/dev/null || echo 0)\necho $((n+1)) > '{c}'\necho \"$*\" > '{d}'\necho '{{\"type\":\"system\",\"subtype\":\"init\",\"session_id\":\"s1\"}}'\necho '{{\"type\":\"result\",\"subtype\":\"success\",\"result\":\"READ-ANSWER\",\"stop_reason\":\"end_turn\",\"usage\":{{\"input_tokens\":10,\"output_tokens\":40}}}}'",
-            c = count.display(),
-            d = dump.display()
-        );
-        let prog = crate::harness::tests::fake_cli(scripts.path(), &body);
+        let prog = crate::harness::tests::fake_cli(scripts.path(), body);
         let f = crate::testkit::setup_with_exec(vec![], 50.0, move |s| {
             roomy(s);
             s.harness_program = prog;
+            tweak(s);
         }, |c| c.sandbox = crate::exec::SandboxMode::Off);
         let text = crate::testkit::CONFIG
             .replace("[access]", "[[endpoints]]\nid = \"claude-sub\"\nfamily = \"claude\"\npath = \"harness\"\nharness = \"claude\"\ncredential = \"harness-login\"\ncost_model = \"subscription\"\n[access]")
             .replace("order = { claude = [\"direct\", \"backup\"] }", "order = { claude = [\"claude-sub\"] }")
             .replace("allowed_endpoints = [\"direct\", \"backup\"]", "allowed_endpoints = [\"claude-sub\"]");
         f.engine.cfg.set(delphi_adapter::config::Config::parse(&text).unwrap());
+        (f, scripts)
+    }
+
+    /// A passed probe of the stand-in CLI's version with complete read-mediation evidence bound to `flags`.
+    fn claude_evidence(ws: &std::path::Path, flags: &str) {
+        use crate::forge_tools as ft;
+        let ev = ft::ReadEvidence { flags: flags.into(), at: 0, read_returned: true, outside_read_refused: true, outside_glob_refused: true, outside_grep_refused: true, rooted_search_inside: true, write_refused: true, shell_refused: true, leak: false, fixture_started: None };
+        ft::update(&ft::store_path(ws), |r| {
+            ft::observe(r, "claude", Some("2.1.319 (Claude Code)"), 0);
+            ft::record_run(r, "claude", "2.1.319 (Claude Code)", &ft::ProbeRun { outcome: ft::ProbeOutcome::Pass { tokens: 1 }, calls: vec![], evidence: Some(ev) }, 0);
+        })
+        .unwrap();
+    }
+
+    /// The key a reading seat asked evidence for, from the record.
+    fn wanted_key(ws: &std::path::Path) -> Option<String> {
+        crate::forge_tools::load(&crate::forge_tools::store_path(ws)).into_iter().find(|r| r.harness == "claude").and_then(|r| r.evidence_wanted)
+    }
+
+    /// specs/135 AC-A8-2, AC-A8-12, AC-A8-16 (`uncommitted`) and AC-A8-17 through the daemon (A8-S1b): with the Claude CLI first in the
+    /// family's ratified order, a `readonly` ask stages a copy of the project's committed files. With evidence for other flags its seat
+    /// runs tool-less and the record asks for evidence for the launch's own flags; with that evidence the next ask's seat reads (the read
+    /// list, `readonly` receipts with the pinned head), the unreported model is bound by the endpoint, and the copy is removed when the
+    /// ask ends. A pointer to a file with uncommitted changes is then refused by name before anything starts.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn spec_135_a8_s1b_a_claude_seat_reads_a_staged_copy_and_refuses_uncommitted_pointers() {
+        let probe = tempfile::tempdir().unwrap();
+        let (dump, count) = (probe.path().join("args"), probe.path().join("count"));
+        let body = format!(
+            "n=$(cat '{c}' 2>/dev/null || echo 0)\necho $((n+1)) > '{c}'\necho \"$*\" > '{d}'\necho '{{\"type\":\"system\",\"subtype\":\"init\",\"session_id\":\"s1\"}}'\necho '{{\"type\":\"result\",\"subtype\":\"success\",\"result\":\"READ-ANSWER\",\"stop_reason\":\"end_turn\",\"usage\":{{\"input_tokens\":10,\"output_tokens\":40}}}}'",
+            c = count.display(),
+            d = dump.display()
+        );
+        let (f, _scripts) = claude_cli_fx(&body, |_| {});
         crate::worktree::tests::init_repo(&f.root.join("proj"), &f.root.join("git-home"));
-        {
-            use crate::forge_tools as ft;
-            let read = ft::read_list(&f.engine.settings.forge_tools, "claude");
-            let ev = ft::ReadEvidence { flags: ft::ask_flags_key("claude", &read), at: 0, read_returned: true, outside_read_refused: true, outside_glob_refused: true, outside_grep_refused: true, rooted_search_inside: true, write_refused: true, shell_refused: true, leak: false, fixture_started: None };
-            ft::update(&ft::store_path(&f.engine.ws.dir), |r| {
-                ft::observe(r, "claude", Some("2.1.319 (Claude Code)"), 0);
-                ft::record_run(r, "claude", "2.1.319 (Claude Code)", &ft::ProbeRun { outcome: ft::ProbeOutcome::Pass { tokens: 1 }, calls: vec![], evidence: Some(ev) }, 0);
-            })
-            .unwrap();
-        }
+        let ws_dir = f.engine.ws.dir.clone();
+        claude_evidence(&ws_dir, "flags-of-an-older-launch");
         let proj = std::fs::canonicalize(f.root.join("proj")).unwrap();
         let cwd = proj.to_string_lossy().to_string();
-        let ws_dir = f.engine.ws.dir.clone();
         let s = serve(&f).await;
         let (hsock, htok) = (s.host_sock.clone(), s.host.clone());
         let q = json!({"question": "Is needle safe?", "model": "gpt-6-luna", "family": "claude", "seat": "red-team", "operator_confirmed": true, "context_pointers": [{"uri": "@project/app/src/lib.rs", "reason": "the code"}]});
-        let (c2, q2) = (cwd.clone(), q.clone());
-        let (h2, t2) = (hsock.clone(), htok.clone());
-        let got = blocking(move || ask(&mut host_client(&h2, &t2), pbody(&c2, q2))).await;
+        let run = |q: Value| {
+            let (c, h, t) = (cwd.clone(), hsock.clone(), htok.clone());
+            blocking(move || ask(&mut host_client(&h, &t), pbody(&c, q)))
+        };
+        let first = run(q.clone()).await;
+        assert_eq!((first["status"].as_str(), first["tools"].as_str()), (Some("answered"), Some("none (carrier)")), "evidence for other flags: tool-less: {first}");
+        let key = wanted_key(&ws_dir).expect("the seat asked for evidence for its own flags");
+        claude_evidence(&ws_dir, &key);
+        let got = run(q.clone()).await;
         assert_eq!((got["status"].as_str(), got["tools"].as_str(), got["answer"].as_str()), (Some("answered"), Some("readonly"), Some("READ-ANSWER")), "{got}");
         let r = &got["ask_receipt"];
         assert_eq!(r["attempts"][0]["tools"], "readonly", "{r}");
@@ -19899,9 +19955,125 @@ mod tests {
         assert!(std::fs::read_dir(ws_dir.join("local/ask-copies")).map(|d| d.count()).unwrap_or(0) == 0, "the copy is removed when the ask ends");
         // A pointer with uncommitted changes: refused by name before anything starts.
         std::fs::write(proj.join("src/lib.rs"), "pub fn needle() { /* edited */ }\n").unwrap();
-        let why = blocking(move || host_client(&hsock, &htok).call("host.ask_family", pbody(&cwd, q)).unwrap_err().to_string()).await;
+        let (c, h, t) = (cwd.clone(), hsock.clone(), htok.clone());
+        let why = blocking(move || host_client(&h, &t).call("host.ask_family", pbody(&c, q)).unwrap_err().to_string()).await;
         assert!(why.contains("uncommitted: `@project/app/src/lib.rs`"), "{why}");
-        assert_eq!(std::fs::read_to_string(&count).unwrap().trim(), "1", "no seat was started");
+        assert_eq!(std::fs::read_to_string(&count).unwrap().trim(), "2", "no seat was started");
+    }
+
+    /// specs/135 AC-A8-16 (review of #1351, P1 1) through the daemon: a diff ask whose seats read is staged once; its pointers' bytes
+    /// are taken at the pinned commit then. The pointed file is edited in the live tree while batch 1's seat runs, after `ask_family`
+    /// has returned its id, and batch 2's seat still sees the committed bytes.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn spec_135_a8_s1b_a_later_batch_sees_the_pointer_at_the_pinned_commit() {
+        let probe = tempfile::tempdir().unwrap();
+        let count = probe.path().join("count");
+        let (f, scripts) = claude_cli_fx("", |s| s.max_foreign_seats = 4);
+        let proj = std::fs::canonicalize(f.root.join("proj")).unwrap();
+        // The stand-in: each start keeps its prompt (arguments and first stdin line) in `seen-<n>`; the second start (batch 1 of the
+        // diff ask, after one plain ask) edits the pointed file in the live tree.
+        let body = format!(
+            "n=$(cat '{c}' 2>/dev/null || echo 0)\nn=$((n+1))\necho $n > '{c}'\nprintf '%s\\n%s' \"$*\" \"$first\" > '{dir}/seen-'$n\nif [ $n -eq 2 ]; then echo '// LIVE-EDIT-CANARY' >> '{lib}'; fi\necho '{{\"type\":\"system\",\"subtype\":\"init\",\"session_id\":\"s1\"}}'\necho '{{\"type\":\"result\",\"subtype\":\"success\",\"result\":\"BATCH-ANSWER\",\"stop_reason\":\"end_turn\",\"usage\":{{\"input_tokens\":10,\"output_tokens\":40}}}}'",
+            c = count.display(),
+            dir = probe.path().display(),
+            lib = proj.join("src/lib.rs").display()
+        );
+        assert_eq!(crate::harness::tests::fake_cli(scripts.path(), &body), f.engine.settings.harness_program, "the same stand-in, rewritten");
+        let mut cfg = (*f.engine.cfg.get()).clone();
+        cfg.harness.entry("claude".into()).or_default().max_prompt_bytes = Some(20_000);
+        f.engine.cfg.set(cfg);
+        let wt = diff_branch(&f);
+        for name in ["a", "b", "c"] {
+            let text: String = (0..160).map(|i| format!("pub fn {name}_{i}() {{}} // a longer line of file {name}\n")).collect();
+            std::fs::write(wt.join(format!("src/{name}.rs")), text).unwrap();
+        }
+        let out = std::process::Command::new("git").arg("-C").arg(&wt).args(["-c", "user.name=t", "-c", "user.email=t@localhost.invalid", "-c", "commit.gpgSign=false", "commit", "--quiet", "-am", "bigger"]).env("GIT_CONFIG_GLOBAL", "/dev/null").env("GIT_CONFIG_NOSYSTEM", "1").output().unwrap();
+        assert!(out.status.success());
+        let ws_dir = f.engine.ws.dir.clone();
+        claude_evidence(&ws_dir, "flags-of-an-older-launch");
+        let cwd = wt.to_string_lossy().to_string();
+        let s = serve(&f).await;
+        let (hsock, htok) = (s.host_sock.clone(), s.host.clone());
+        let pointer = json!([{"uri": "@project/app/src/lib.rs", "reason": "the code"}]);
+        let (c, h, t, p) = (cwd.clone(), hsock.clone(), htok.clone(), pointer.clone());
+        let first = blocking(move || ask(&mut host_client(&h, &t), pbody(&c, json!({"question": "Is needle safe?", "model": "gpt-6-luna", "family": "claude", "seat": "red-team", "operator_confirmed": true, "context_pointers": p})))).await;
+        assert_eq!(first["status"], "answered", "{first}");
+        if let Some(key) = wanted_key(&ws_dir) {
+            claude_evidence(&ws_dir, &key);
+        }
+        let (c, h, t, p) = (cwd.clone(), hsock.clone(), htok.clone(), pointer.clone());
+        let got = blocking(move || ask(&mut host_client(&h, &t), pbody(&c, json!({"question": "Is this change safe?", "model": "gpt-6-luna", "family": "claude", "seat": "red-team", "operator_confirmed": true, "diff": {"branch": "wt-feature", "seats": 3}, "context_pointers": p})))).await;
+        let batches = got["ask_receipt"]["batches"].as_array().map_or(0, |b| b.len());
+        assert!(batches >= 2, "two batches or more: {got}");
+        assert!(std::fs::read_to_string(proj.join("src/lib.rs")).unwrap().contains("LIVE-EDIT-CANARY"), "the live file was edited during batch 1");
+        let seen3 = std::fs::read_to_string(probe.path().join("seen-3")).unwrap();
+        assert!(seen3.contains("needle") && !seen3.contains("LIVE-EDIT-CANARY"), "batch 2 sees the pinned bytes: {seen3}");
+    }
+
+    /// specs/135 AC-A8-11 (review of #1351, P1 4): an ask whose seat's launch bound cannot fit `[seats] max_foreign_tokens` is refused
+    /// before any task is made, with "Nothing was spent".
+    #[tokio::test(flavor = "multi_thread")]
+    async fn spec_135_a8_s1b_a_batch_whose_bound_cannot_fit_is_refused_up_front() {
+        let f = setup(vec![], 50.0, |s| {
+            roomy(s);
+            s.max_tokens = 1;
+            s.max_foreign_tokens = 25_000;
+        });
+        crate::council::tests::two_families(&f);
+        let wt = diff_branch(&f);
+        std::fs::write(wt.join("src/big.rs"), (0..800).map(|i| format!("pub fn big_{i}() {{}} // a line of a big file\n")).collect::<String>()).unwrap();
+        let out = std::process::Command::new("git").arg("-C").arg(&wt).args(["-c", "user.name=t", "-c", "user.email=t@localhost.invalid", "-c", "commit.gpgSign=false", "add", "--all"]).env("GIT_CONFIG_GLOBAL", "/dev/null").env("GIT_CONFIG_NOSYSTEM", "1").output().unwrap();
+        assert!(out.status.success());
+        let out = std::process::Command::new("git").arg("-C").arg(&wt).args(["-c", "user.name=t", "-c", "user.email=t@localhost.invalid", "-c", "commit.gpgSign=false", "commit", "--quiet", "-m", "big"]).env("GIT_CONFIG_GLOBAL", "/dev/null").env("GIT_CONFIG_NOSYSTEM", "1").output().unwrap();
+        assert!(out.status.success());
+        let cwd = wt.to_string_lossy().to_string();
+        let s = serve(&f).await;
+        let (hsock, htok) = (s.host_sock.clone(), s.host.clone());
+        let why = blocking(move || host_client(&hsock, &htok).call("host.ask_family", pbody(&cwd, json!({"question": "Is this change safe?", "model": "claude-opus", "seat": "red-team", "operator_confirmed": true, "diff": {"branch": "wt-feature", "paths": ["src/big.rs"]}}))).unwrap_err().to_string()).await;
+        assert!(why.contains("budget:") && why.contains("max_foreign_tokens 25000") && why.contains("Nothing was spent"), "{why}");
+        assert!(f.model.requests().is_empty(), "nothing was sent");
+        assert!(ask_events(&f.engine.ws.dir, "task.created").is_empty(), "no task was made");
+    }
+
+    /// specs/135 AC-A8-12 on a multi-family carrier (review of #1351, P2 4): a stand-in Copilot that reports a model of the caller's own
+    /// family makes the ask `unanswered` with `model_mismatch`, the answer not passed on and no failover to another family's endpoint;
+    /// one that reports no model is answered but `unverified`, and earns no cross-family credit. (A reported model the family table
+    /// cannot map is refused by the carrier's own check before §21's: `model_mismatch` too.)
+    #[tokio::test(flavor = "multi_thread")]
+    async fn spec_135_a8_s1b_a_copilot_seat_of_the_wrong_family_is_unanswered() {
+        let scripts = tempfile::tempdir().unwrap();
+        let count = scripts.path().join("count");
+        let body = format!(
+            "cat > /dev/null\nn=$(cat '{c}' 2>/dev/null || echo 0)\nn=$((n+1))\necho $n > '{c}'\nif [ $n -eq 1 ]; then echo '{{\"type\":\"session.tools_updated\",\"data\":{{\"model\":\"claude-haiku-4.5\"}}}}'; echo '{{\"type\":\"assistant.message\",\"data\":{{\"content\":\"COPILOT-ANSWER\",\"toolRequests\":[],\"model\":\"claude-haiku-4.5\"}}}}'; else echo '{{\"type\":\"assistant.message\",\"data\":{{\"content\":\"COPILOT-ANSWER\",\"toolRequests\":[]}}}}'; fi\necho '{{\"type\":\"session.usage_checkpoint\",\"data\":{{\"totalPremiumRequests\":1,\"totalNanoAiu\":1,\"accountingSnapshot\":{{\"tokenDetails\":{{\"input\":{{\"tokenCount\":10}},\"output\":{{\"tokenCount\":4}}}}}}}}}}'\necho '{{\"type\":\"result\",\"sessionId\":\"s\",\"exitCode\":0}}'",
+            c = count.display()
+        );
+        let prog = crate::harness::tests::fake_cli(scripts.path(), &body);
+        let f = crate::testkit::setup_with_exec(vec![], 50.0, move |s| {
+            roomy(s);
+            s.copilot_program = prog;
+        }, |c| c.sandbox = crate::exec::SandboxMode::Off);
+        *f.model.harness_key.lock().unwrap() = Some("ghp-cp-1".into());
+        let text = crate::testkit::CONFIG
+            .replace("[access]", "[[endpoints]]\nid = \"cp\"\nfamily = \"openai\"\npath = \"harness\"\nharness = \"copilot\"\ncredential = \"env:HARNESS_KEY\"\nmodels = { fast = \"m-1\", workhorse = \"m-1\", frontier = \"m-1\" }\n[access]")
+            .replace("order = { claude = [\"direct\", \"backup\"] }", "order = { claude = [\"direct\", \"backup\"], openai = [\"cp\"] }")
+            .replace("allowed_endpoints = [\"direct\", \"backup\"]", "allowed_endpoints = [\"direct\", \"backup\", \"cp\"]");
+        f.engine.cfg.set(delphi_adapter::config::Config::parse(&text).unwrap());
+        let cwd = f.root.to_string_lossy().to_string();
+        let s = serve(&f).await;
+        let (hsock, htok) = (s.host_sock.clone(), s.host.clone());
+        let (wrong, unmapped) = blocking(move || {
+            let mut c = host_client(&hsock, &htok);
+            let q = || pbody(&cwd, json!({"question": "Table or file?", "model": "claude-opus", "family": "openai", "seat": "red-team", "operator_confirmed": true}));
+            (ask(&mut c, q()), ask(&mut c, q()))
+        })
+        .await;
+        assert_eq!(wrong["status"], "unanswered", "{wrong}");
+        assert!(wrong["answer"].is_null(), "{wrong}");
+        assert_eq!(wrong["ask_receipt"]["attempts"][0]["outcome"], "model_mismatch", "{wrong}");
+        assert!(wrong["ask_receipt"]["attempts"].as_array().unwrap().iter().all(|a| a["carrier"] != "api"), "no failover to an API endpoint of another family: {wrong}");
+        assert_eq!((unmapped["status"].as_str(), unmapped["answer"].as_str()), (Some("answered"), Some("COPILOT-ANSWER")), "{unmapped}");
+        assert_eq!(unmapped["ask_receipt"]["served_check"][0]["status"], "unverified", "{unmapped}");
+        assert_ne!(unmapped["cross_family"], json!(true), "no cross-family credit: {unmapped}");
     }
 }
 

@@ -1749,7 +1749,13 @@ impl Engine {
                     let mut idx = m.index.lock().unwrap();
                     let now = self.now();
                     let mut ctx = ToolCtx { guard: &sc.guard, span: &mut sc.span, index: &mut idx, rules: &self.rules, probe: &*self.probe, role: &sc.role, mission_id: &m.id, now_rfc3339: &now, stamps: vec![], events: vec![], held_by_default: crate::retrieval::held_for(self.settings.taint_table, &sc.role, &sc.manifest.write, &sc.manifest.execute) };
-                    let r = tools::read_pointer(&mut ctx, &p.uri);
+                    // `specs/135` §21 item 3 (A8-S1b): a pointer of an `ask_family` seat whose copy was staged is cut from its bytes at the
+                    // pinned commit, taken (and redacted) when the copy was staged; the live tree is not read again.
+                    let pinned = sc.ask.as_ref().and_then(|a| a.pinned_pointer(p.uri.split_once("#L").map_or(p.uri.as_str(), |(path, _)| path)));
+                    let r = match pinned {
+                        Some(bytes) => tools::pinned_pointer(&mut ctx, &p.uri, bytes),
+                        None => tools::read_pointer(&mut ctx, &p.uri),
+                    };
                     stamps_unused.append(&mut ctx.stamps);
                     r
                 };
@@ -2008,7 +2014,7 @@ impl Engine {
                 }
                 match first {
                     Ok(text) => harness_result = Some(Ok(text)),
-                    Err(f) if f.retryable && self.has_api_route(&sc) => {
+                    Err(f) if f.retryable && self.has_api_route(&sc) && self.api_route_in_ask_family(&sc) => {
                         m.append(sc.ev("harness.fallback", json!({"from": hep.id, "to": "api", "reason": self.secrets.redact(&f.reason)}))).await?;
                     }
                     Err(f) => harness_result = Some(Err(Escalate(f.reason))),
@@ -2214,7 +2220,16 @@ impl Engine {
             // The seat receipts of the span's API turns (a harness seat wrote its own when it ended).
             let receipts = sc.seats.lock().unwrap().take_api_receipts(&sc.span_id, &self.family_table(), if matches!(status, Status::Done) { "ok" } else { "error" });
             for (ep_id, r) in receipts {
-                let mut e = sc.ev(crate::seat::RECEIPT_KIND, r.to_value());
+                let mut v = r.to_value();
+                // `specs/135` §21 items 4 and 5: an `ask_family` seat's API attempt (089 §17's last step) records `tools` as run (an API
+                // seat never reads) and the pinned IDs, as a harness attempt's receipt does; its served model is checked like any other.
+                if let Some(a) = &sc.ask {
+                    let label = a.label(false);
+                    v["tools"] = json!(label);
+                    v["pinned"] = a.pinned.clone();
+                    a.note_launch(label);
+                }
+                let mut e = sc.ev(crate::seat::RECEIPT_KIND, v);
                 e.endpoint_id = Some(ep_id);
                 m.append(e).await?;
             }
@@ -2553,11 +2568,21 @@ impl Engine {
                 let amount = price.worst_case_micro(body_bytes, system_bytes, max_tokens);
                 // `specs/135` §21 item 4: an `ask_family` seat on the API route (089 §17's last step) reserves each turn's bound from the
                 // ask's ledger too: the request's bytes as tokens plus the turn's `max_tokens`. Without it the turn is not sent.
+                // Failover stays within the family (§21 item 4): an API endpoint of another family never serves an ask seat's turn.
+                if let Some(a) = sc.ask.as_ref().filter(|a| a.family != ep.family) {
+                    return Ok(Err(Escalate(format!("an ask_family seat of family `{}` is not served by endpoint `{}` of family `{}`: failover stays within the family", a.family, ep.id, ep.family))));
+                }
                 let ask_attempt = match &sc.ask {
                     None => None,
                     Some(a) => match crate::ask_seat::Attempt::launch(&a.ledger, body_bytes, max_tokens) {
-                        Ok(t) => Some(t),
-                        Err(why) => return Ok(Err(Escalate(why))),
+                        Ok(t) => {
+                            sc.m.append(sc.agent_ev("ask.reserve", json!({"stage": "api_turn", "bound": t.launch_bound(), "left": a.ledger.left(), "turn_index": turn_index}), ep, &model_id)).await?;
+                            Some(t)
+                        }
+                        Err(why) => {
+                            sc.m.append(sc.agent_ev("ask.budget", json!({"stage": "api_turn", "reason": why, "left": a.ledger.left(), "turn_index": turn_index}), ep, &model_id)).await?;
+                            return Ok(Err(Escalate(why)));
+                        }
                     },
                 };
 
@@ -2964,6 +2989,14 @@ impl Engine {
             return None;
         }
         route.key().and_then(|k| cfg.endpoint(&k.endpoint_id)).filter(|e| e.path == delphi_adapter::config::AccessPath::Harness && e.id != endpoint_id).cloned()
+    }
+
+    /// For an `ask_family` seat, whether the API route this span would take is an endpoint of the seat's family (`specs/135` §21 item 4:
+    /// failover stays within the family). Always true for any other span.
+    pub(crate) fn api_route_in_ask_family(&self, sc: &SpanCtx) -> bool {
+        let Some(a) = &sc.ask else { return true };
+        let cfg = self.cfg.get();
+        resolve_route(&cfg, &self.pool.snapshot(), (self.clock_unix)(), &self.route_request(sc, true)).key().and_then(|k| cfg.endpoint(&k.endpoint_id)).is_some_and(|e| e.family == a.family)
     }
 
     /// Is there an API pair that can serve this span turn by turn right now?
