@@ -446,13 +446,13 @@ Verbatim, except that theme display names are replaced by role IDs in brackets (
    - the Council and Panel ruling cards (`research_host`, the Panel card in `service.rs`);
    - `delphi chat`'s display of a role's message and of a `cross_session` relay, where `specs/001` §6E.9 has built it on `main`. If it is not built, the rule binds it when it is.
 
-   The app shows no agent header today (§12.5). When it does, it renders the daemon's composed string, or carries its own copy of AC 7's fixtures. A source scan fails if a Delphi path in scope composes a header and payload without the renderer.
+   The app shows no agent header today (§12.5). When it does, it renders the daemon's composed string; it has no renderer of its own. A source scan fails if a Delphi path in scope composes a header and payload without the renderer.
 2. **A relay-led message is the messenger's.** When the message's main purpose is to carry a message from an agent the session does not control:
    - it opens with the `relay` line, with nothing above it;
    - the relayed text follows, set apart and unchanged (`specs/001` §6E.3 item 3);
    - a short note may follow, outside the block: at most three sentences (OD-1). On a host the note is the host session's words under the messenger's header (`specs/001` §6J item 3).
 3. **An analysis-led message is the orchestrator's.** When the substance is analysis and the relay is only referred to, the message is the orchestrator's.
-   - It carries a genuine summary only, with the envelope's provenance inline: "(relayed agent text from <role>, session <id>)", or for a `source: operator` envelope, the recorded-words note.
+   - It carries a genuine summary only, with the envelope's provenance inline: "(relayed agent text from <role>, session <id>)", or for a `source: operator` envelope, `· summary of recorded operator text, record <record>`.
    - It forwards no quote and no near-verbatim or lightly edited text. Those are relays (`specs/001` §6J item 2) and make the message relay-led.
    - A summary of a relayed message that claims an approval says it is agent text claiming one.
 4. **Who answers the operator.**
@@ -483,7 +483,7 @@ Verbatim, except that theme display names are replaced by role IDs in brackets (
    - Within a task: at most one unprompted message per role, and at most one question per message.
    - A role holding the thread answers each operator turn once.
 3. **Late, retried and resumed results.**
-   - A result belongs to the task that dispatched it, even when it arrives after the operator's next turn, and spends that task's budget. If that budget is spent, the result is mentioned in the orchestrator's next status, not sent as a message.
+   - A result belongs to the task that dispatched it, even when it arrives after the operator's next turn, and spends that task's budget. If that budget is spent, the result is mentioned in the orchestrator's next status, not sent as a message. A late result that dissents on a point that would change a decision still pending is stated, with attribution, in the orchestrator's next message, before it asks the operator to decide; it opens no message of the worker's own.
    - A retry or a resume inside a task (a host's continue, a builder stop-check refusal under `specs/135` §16.4) spends the same budget.
    - The operator's next turn starts a new task, and so does the operator asking a role for more. A resumed thread is a new task on each operator turn.
    - Only what reaches the operator counts.
@@ -556,7 +556,7 @@ Verbatim, except that theme display names are replaced by role IDs in brackets (
 - The orchestrator's compact pack is pinned at 26,769 bytes (`crates/delphi/src/pack_size_tests.rs:15`), cap 27,648 (line 82).
 - §14.7 item 8 is about −60 bytes net. S9 also applies the orchestrator compaction items O1 to O5 (about −760 bytes).
 - **Merge order with `specs/106` §18 (106-A9):**
-  1. A9 merges first.
+  1. A9 merges first, with its own diff review, measurement and re-blessed fixtures (`specs/106` §18.5).
   2. S9 then rebases onto it.
   3. The combined semantic diff of `agents/orchestrator/AGENT.md` and every other file both touch is reviewed in the S9 pull request before any golden or fixture is re-blessed.
   4. Both amendments' texts are checked present in the manifests and in the generated packs and worker files.

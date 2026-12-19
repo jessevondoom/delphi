@@ -354,7 +354,7 @@
   "schema_version": 1,
   "source": {
     "path": "specs/087-agent-identity-badges-and-name-pool.md",
-    "sha256": "aa4730a98b278fe6d6588f34d3d3c936633340d7abb89b9be68eeb7841fbcc53"
+    "sha256": "ef423d156aee63380b15a0e0b2d3b5c077688e2f7ad0fb6173b53a73a577ed37"
   },
   "source_status_at_hash": {
     "line": {
@@ -367,7 +367,7 @@
       },
       "text": "status: approved   # by the operator, 2026-11-06 (answers to OD-1 and OD-5 given; OD-2 to OD-4 take the recommendations, §10)"
     },
-    "sha256": "aa4730a98b278fe6d6588f34d3d3c936633340d7abb89b9be68eeb7841fbcc53",
+    "sha256": "ef423d156aee63380b15a0e0b2d3b5c077688e2f7ad0fb6173b53a73a577ed37",
     "word": "approved"
   },
   "spec": {
