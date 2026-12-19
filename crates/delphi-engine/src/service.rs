@@ -2188,7 +2188,9 @@ impl EngineService {
         }
         // Spec 135 §21 (A8-S1b), decision 3b: the first endpoint is predicted before anything is spent. Only when it would read is a copy
         // staged for the seat and is every pointer checked against the pinned commit (`uncommitted`, E2 item 3).
-        let order: Vec<String> = self.engine.cfg.get().access.order.get(&family).cloned().unwrap_or_default();
+        // The family's endpoints in the ratified policy order (`Config::endpoints_for`: `[access] order` first, then the family's other
+        // allowed endpoints): the only ones the seat may be served by, failover included (§21 item 4).
+        let order: Vec<String> = self.engine.cfg.get().endpoints_for(&family).into_iter().map(|e| e.id.clone()).collect();
         let first_reads = tools_requested == crate::ask_inputs::Tools::Readonly && self.ask_first_reads(&family, &order).await;
         let staged = match (first_reads, crate::review_job::project_of(&self.engine.projects, &c.cwd)) {
             (true, Some((name, root))) => Some(self.ask_stage(&p, &name, &root)?),
@@ -19902,7 +19904,7 @@ mod tests {
         let ev = ft::ReadEvidence { flags: flags.into(), at: 0, read_returned: true, outside_read_refused: true, outside_glob_refused: true, outside_grep_refused: true, rooted_search_inside: true, write_refused: true, shell_refused: true, leak: false, fixture_started: None };
         ft::update(&ft::store_path(ws), |r| {
             ft::observe(r, "claude", Some("2.1.319 (Claude Code)"), 0);
-            ft::record_run(r, "claude", "2.1.319 (Claude Code)", &ft::ProbeRun { outcome: ft::ProbeOutcome::Pass { tokens: 1 }, calls: vec![], evidence: Some(ev) }, 0);
+            ft::record_run(r, "claude", "2.1.319 (Claude Code)", &ft::ProbeRun { outcome: ft::ProbeOutcome::Pass { tokens: 1 }, calls: vec![], evidence: Some(ev) }, 0, Some(flags));
         })
         .unwrap();
     }

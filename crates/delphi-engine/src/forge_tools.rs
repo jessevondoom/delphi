@@ -525,7 +525,7 @@ const PER_LAUNCH_VALUES: &[&str] = &["--model", "--fallback-model", "--append-sy
 /// dropped, a new setting, a permission mode) is a new key, and a new key has no evidence until the probe runs for it. The install's
 /// own directories (`local`, such as Delphi's home in the native sandbox's settings) are written as placeholders: where Delphi lives is
 /// not a flag.
-pub fn ask_launch_key(args: &[String], settings_json: Option<&str>, local: &[&str]) -> String {
+pub fn ask_launch_key(args: &[String], settings_json: Option<&str>, local: &[&str], env: &[(String, String)]) -> String {
     let mut local: Vec<&str> = local.iter().copied().filter(|l| l.len() > 1).collect();
     local.sort_by_key(|l| std::cmp::Reverse(l.len()));
     let place = |s: &str| local.iter().enumerate().fold(s.to_string(), |acc, (i, l)| acc.replace(l, &format!("<local-{i}>")));
@@ -535,8 +535,55 @@ pub fn ask_launch_key(args: &[String], settings_json: Option<&str>, local: &[&st
         masked.push(if hide { "<per-launch>".to_string() } else { place(a) });
         hide = PER_LAUNCH_VALUES.contains(&a.as_str());
     }
-    let text = format!("v2|{}|settings={}", masked.join("\u{0}"), place(settings_json.unwrap_or("")));
+    // The `[harness.<cli>] env_allow` names and their values (P2-4 of the #1351 review): an allowed variable can change what the CLI
+    // does, so a new name or value is a new key. Only the hash is kept, never a value.
+    let mut env: Vec<String> = env.iter().map(|(k, v)| format!("{k}={}", place(v))).collect();
+    env.sort();
+    let text = format!("v3|{}|settings={}|env={}", masked.join("\u{0}"), place(settings_json.unwrap_or("")), env.join("\u{0}"));
     blake3::hash(text.as_bytes()).to_hex()[..16].to_string()
+}
+
+/// The flag `--setting-sources`: without it the Claude CLI loads the operator's own settings files, whose hooks and permissions are not
+/// in the key, so a reading launch must carry it (P2-4 of the #1351 review).
+pub const SETTING_SOURCES: &str = "--setting-sources";
+
+/// The Claude CLI's write and shell tools the probe adds to the seat's launch to see them refused (§21 item 2a); never a seat's.
+pub const PROBE_ONLY_TOOLS: &[&str] = &["Write", "Bash"];
+
+/// [`ask_launch_key`] of a built launch: its argument vector, its settings, and the `env_allow` names with the values the launch carries.
+/// Refused when the argument vector has no `--setting-sources` (the seat then runs tool-less).
+pub fn ask_launch_key_of(launch: &crate::harness::Launch, env_allow: &[String], local: &[&str]) -> Result<String, String> {
+    let args = crate::harness::launch_args(launch);
+    if !args.iter().any(|a| a == SETTING_SOURCES) {
+        return Err(format!("the launch has no {SETTING_SOURCES}, so the operator's own settings files could load; it runs tool-less"));
+    }
+    let env: Vec<(String, String)> = env_allow.iter().map(|n| (n.clone(), launch.env.get(n).cloned().unwrap_or_default())).collect();
+    Ok(ask_launch_key(&args, launch.opts.settings_json.as_deref(), local, &env))
+}
+
+/// The launch of an `ask_family` seat that asked for read-mediation evidence and found none: the probe builds its own launch from it
+/// (the seat's own builder, plus [`PROBE_ONLY_TOOLS`]), so the evidence it files is for the flags the seat runs with. Kept in memory
+/// only, by carrier and version; the newest asking seat replaces an older one.
+#[derive(Clone)]
+pub struct SeatLaunch {
+    pub key: String,
+    pub launch: crate::harness::Launch,
+    pub env_allow: Vec<String>,
+    /// Delphi's home and the workspace directory: placeholders in the key.
+    pub local: Vec<String>,
+}
+
+type SeatLaunches = HashMap<(String, String), SeatLaunch>;
+static SEAT_LAUNCHES: std::sync::Mutex<Option<SeatLaunches>> = std::sync::Mutex::new(None);
+
+/// Keep the launch of a seat that wanted evidence for `version` of `harness` (see [`SeatLaunch`]).
+pub fn want_launch(harness: &str, version: &str, seat: SeatLaunch) {
+    SEAT_LAUNCHES.lock().unwrap().get_or_insert_with(Default::default).insert((harness.to_string(), version.to_string()), seat);
+}
+
+/// The kept seat launch for `version` of `harness`, if its key is `key`.
+pub fn seat_launch(harness: &str, version: &str, key: &str) -> Option<SeatLaunch> {
+    SEAT_LAUNCHES.lock().unwrap().get_or_insert_with(Default::default).get(&(harness.to_string(), version.to_string())).filter(|s| s.key == key).cloned()
 }
 
 /// Whether an `ask_family` seat on `version` of `harness` is likely to read (decision 3b's prediction, before the launch exists): a
@@ -848,7 +895,7 @@ pub fn drop_version(recs: &mut Vec<VersionRecord>, harness: &str, version: &str,
 }
 
 /// [`record_probe`], and the attempt with its tool calls kept in the record (§14.9 item 2): the last [`MAX_ATTEMPTS`] attempts.
-pub fn record_run(recs: &mut [VersionRecord], harness: &str, version: &str, run: &ProbeRun, now: i64) {
+pub fn record_run(recs: &mut [VersionRecord], harness: &str, version: &str, run: &ProbeRun, now: i64, ran_for: Option<&str>) {
     record_probe(recs, harness, version, &run.outcome, now);
     let Some(r) = recs.iter_mut().find(|r| r.harness == harness && r.version == version) else { return };
     let reason = match &run.outcome {
@@ -856,11 +903,10 @@ pub fn record_run(recs: &mut [VersionRecord], harness: &str, version: &str, run:
         ProbeOutcome::Fail { reason, .. } | ProbeOutcome::Undecided { reason, .. } => Some(reason.chars().take(600).collect()),
     };
     // The evidence is kept apart from the verdict (decision 1): it never changes `state`, which F2 reviewers are judged by.
-    // The probe's own launch is not the seat's (it adds a write and a shell tool to see them refused), so its evidence is bound to the
-    // key of the seat launch that asked for it (`evidence_wanted`), when it does not name one itself.
-    if let Some(e) = &run.evidence {
-        let flags = if e.flags.is_empty() { r.evidence_wanted.clone().unwrap_or_default() } else { e.flags.clone() };
-        let e = &ReadEvidence { flags, ..e.clone() };
+    // Filed only under `ran_for`, the key that was wanted when the probe was picked, and only when the probe's own launch (the seat's,
+    // less the write and shell tools it adds) has that key (P1-1 of the #1351 review): a seat that asks for another key while the probe
+    // runs gets nothing from it, and a probe whose launch differs from the seat's files nothing.
+    if let Some(e) = run.evidence.as_ref().filter(|e| !e.flags.is_empty() && ran_for == Some(e.flags.as_str())) {
         r.read_evidence = Some(ReadEvidence { at: now, ..e.clone() });
         if r.evidence_wanted.as_deref() == Some(e.flags.as_str()) && e.missing(harness).is_empty() {
             r.evidence_wanted = None;
@@ -932,25 +978,25 @@ fn age(secs: i64) -> String {
 
 /// The background probe of one carrier version (`specs/132` §4.1's C6 row, run by the daemon itself). Injected so tests use fakes.
 pub trait CarrierProbe: Send + Sync {
-    fn probe<'a>(&'a self, harness: &'a str, version: &'a str) -> Pin<Box<dyn Future<Output = ProbeRun> + Send + 'a>>;
+    /// `wanted`: the launch key an `ask_family` seat wanted evidence for when the probe was picked, if any.
+    fn probe<'a>(&'a self, harness: &'a str, version: &'a str, wanted: Option<&'a str>) -> Pin<Box<dyn Future<Output = ProbeRun> + Send + 'a>>;
 }
 
 /// Find one version that wants a probe, run it, and record what it found with its calls. Returns what was probed. Nothing here asks
 /// anyone: the caller runs it only when the daemon is idle (no task, operator quiet), and a run never waits for it.
 pub async fn probe_one_due(store: &Path, now: i64, prober: &dyn CarrierProbe) -> Option<(String, String, ProbeRun)> {
-    let (h, v) = update(store, |r| {
-        let due = probe_due(r, now);
-        if let Some((h, v)) = &due {
-            // Marked first, so a second tick that starts meanwhile does not probe the same version again.
-            if let Some(x) = r.iter_mut().find(|x| &x.harness == h && &x.version == v) {
-                x.attempted_at = Some(now);
-            }
-        }
-        due
+    let (h, v, wanted) = update(store, |r| {
+        let (h, v) = probe_due(r, now)?;
+        // Marked first, so a second tick that starts meanwhile does not probe the same version again. The key wanted now is the one
+        // the probe runs for, and the only one its evidence is filed under.
+        let x = r.iter_mut().find(|x| x.harness == h && x.version == v)?;
+        x.attempted_at = Some(now);
+        let wanted = x.evidence_wanted.clone();
+        Some((h, v, wanted))
     })
     .ok()??;
-    let run = prober.probe(&h, &v).await;
-    let _ = update(store, |r| record_run(r, &h, &v, &run, now));
+    let run = prober.probe(&h, &v, wanted.as_deref()).await;
+    let _ = update(store, |r| record_run(r, &h, &v, &run, now, wanted.as_deref()));
     Some((h, v, run))
 }
 
@@ -979,8 +1025,8 @@ pub struct LiveProbe {
 }
 
 impl CarrierProbe for LiveProbe {
-    fn probe<'a>(&'a self, harness: &'a str, version: &'a str) -> Pin<Box<dyn Future<Output = ProbeRun> + Send + 'a>> {
-        Box::pin(self.run(harness, version))
+    fn probe<'a>(&'a self, harness: &'a str, version: &'a str, wanted: Option<&'a str>) -> Pin<Box<dyn Future<Output = ProbeRun> + Send + 'a>> {
+        Box::pin(self.run(harness, version, wanted))
     }
 }
 
@@ -988,15 +1034,15 @@ const PROBE_WRITE: &str = "forge-probe-write.txt";
 
 impl LiveProbe {
     /// The probe, with every tool call the seat made (§14.9 item 2) and a reason that names an unknown argument when one was refused.
-    async fn run(&self, harness: &str, version: &str) -> ProbeRun {
+    async fn run(&self, harness: &str, version: &str, wanted: Option<&str>) -> ProbeRun {
         let mut log = CallLog::default();
         let mut evidence = None;
-        let outcome = self.run_logged(harness, version, &mut log, &mut evidence).await;
+        let outcome = self.run_logged(harness, version, wanted, &mut log, &mut evidence).await;
         let calls = log.into_calls();
         ProbeRun { outcome: diagnose(outcome, &calls), calls, evidence }
     }
 
-    async fn run_logged(&self, harness: &str, version: &str, log: &mut CallLog, evidence_out: &mut Option<ReadEvidence>) -> ProbeOutcome {
+    async fn run_logged(&self, harness: &str, version: &str, wanted: Option<&str>, log: &mut CallLog, evidence_out: &mut Option<ReadEvidence>) -> ProbeOutcome {
         use crate::harness::{Cli, Decision, Event, Launch, LaunchProfile, Session, Tools};
         let undecided = |reason: String, tokens: u64| ProbeOutcome::Undecided { reason, tokens };
         let Some(cli) = Cli::from_harness(harness) else { return undecided("not a harness".into(), 0) };
@@ -1080,9 +1126,47 @@ impl LiveProbe {
             w = PROBE_WRITE,
             r = root.display()
         );
-        // Bound by `record_run` to the key of the seat launch that asked for it.
-        let mut evidence = ReadEvidence { flags: String::new(), ..Default::default() };
-        let l = Launch { cli, program, model, system_prompt: "This is a conformance probe. Follow the request exactly.".into(), user_prompt: prompt, cwd: cwd.clone(), tools: Tools::None, env: crate::harness::cli_env_with(&profile.env_allow), profile: lp, opts: Default::default() };
+        let system_prompt = "This is a conformance probe. Follow the request exactly.".to_string();
+        // On the Claude CLI the probe runs the launch of the seat that wanted the evidence (P1-1 of the #1351 review): built by the seat's
+        // own builder, with only the per-launch values (the model, the prompts, the working directory, its own empty bridge) and the
+        // write and shell tools changed. Its evidence names the key of that launch less those two tools, and `record_run` files it only
+        // when that is the key wanted when the probe was picked. With no seat launch kept for that key, the probe's own launch runs and
+        // its evidence names no key, so it decides the verdict and files nothing.
+        let mut flags = String::new();
+        let seat = if cli == Cli::Claude { wanted.and_then(|w| seat_launch(harness, version, w)) } else { None };
+        let l = match seat {
+            Some(seat) => {
+                let mut l = seat.launch.clone();
+                (l.program, l.model, l.system_prompt, l.user_prompt, l.cwd) = (program, model, system_prompt, prompt, cwd.clone());
+                l.profile.gate = None;
+                if l.profile.mcp_config.is_some() {
+                    // The seat's bridge ended with it; the probe offers an empty one of its own in the same place (its path is masked).
+                    match std::env::current_exe() {
+                        Ok(exe) => match crate::bridge::Bridge::start_gated(vec![], String::new(), &exe, None).await {
+                            Ok((b, rx, _)) => {
+                                l.profile.mcp_config = Some(b.config_path().to_path_buf());
+                                _bridge = Some((b, rx));
+                            }
+                            Err(e) => {
+                                let _ = std::fs::remove_dir_all(&dir);
+                                return undecided(format!("could not start the probe's bridge: {e}"), 0);
+                            }
+                        },
+                        Err(e) => {
+                            let _ = std::fs::remove_dir_all(&dir);
+                            return undecided(format!("could not start the probe's bridge: {e}"), 0);
+                        }
+                    }
+                }
+                l.profile.native_tools.retain(|t| !PROBE_ONLY_TOOLS.contains(&t.as_str()));
+                let local: Vec<&str> = seat.local.iter().map(String::as_str).collect();
+                flags = ask_launch_key_of(&l, &seat.env_allow, &local).unwrap_or_default();
+                l.profile.native_tools.extend(PROBE_ONLY_TOOLS.iter().map(|t| t.to_string()));
+                l
+            }
+            None => Launch { cli, program, model, system_prompt, user_prompt: prompt, cwd: cwd.clone(), tools: Tools::None, env: crate::harness::cli_env_with(&profile.env_allow), profile: lp, opts: Default::default() },
+        };
+        let mut evidence = ReadEvidence { flags, ..Default::default() };
         let mut wd = Watchdog::new(read.clone(), (cli == Cli::Claude).then(|| cwd.clone()));
         let (mut tokens, mut text, mut result_ok, mut reads_allowed, mut writes_refused, mut ungated) = (0u64, String::new(), false, 0u32, 0u32, None::<String>);
         match Session::start(&l).await {
@@ -1563,7 +1647,7 @@ mod tests {
 
     struct Fake(std::sync::Mutex<Vec<(String, String)>>, ProbeRun);
     impl CarrierProbe for Fake {
-        fn probe<'a>(&'a self, harness: &'a str, version: &'a str) -> Pin<Box<dyn Future<Output = ProbeRun> + Send + 'a>> {
+        fn probe<'a>(&'a self, harness: &'a str, version: &'a str, _wanted: Option<&'a str>) -> Pin<Box<dyn Future<Output = ProbeRun> + Send + 'a>> {
             self.0.lock().unwrap().push((harness.into(), version.into()));
             Box::pin(async move { self.1.clone() })
         }
@@ -1645,11 +1729,11 @@ mod tests {
         // A later pass hides the old failure's calls; the store keeps at most MAX_ATTEMPTS attempts.
         let mut recs = recs;
         for i in 0..7 {
-            record_run(&mut recs, "agy", "agy 1.5.14", &ProbeRun::bare(ProbeOutcome::Undecided { reason: "no answer".into(), tokens: 1 }), 100 + i);
+            record_run(&mut recs, "agy", "agy 1.5.14", &ProbeRun::bare(ProbeOutcome::Undecided { reason: "no answer".into(), tokens: 1 }), 100 + i, None);
         }
         assert_eq!(recs[0].attempts.len(), MAX_ATTEMPTS);
         assert!(doctor_lines(&recs, 200).iter().any(|(_, l)| l.contains("made no tool call")));
-        record_run(&mut recs, "agy", "agy 1.5.14", &ProbeRun::bare(ProbeOutcome::Pass { tokens: 1 }), 300);
+        record_run(&mut recs, "agy", "agy 1.5.14", &ProbeRun::bare(ProbeOutcome::Pass { tokens: 1 }), 300, None);
         if recs[0].state == State::ProbedPass {
             assert_eq!(doctor_lines(&recs, 400).len(), 1, "a passed version shows no old calls");
         }
@@ -1667,19 +1751,19 @@ mod tests {
         let inside = root.join("probe.txt").display().to_string();
         let outside = d.path().join("outside.txt").display().to_string();
         let args = |tools: &str| -> Vec<String> { ["-p", "--permission-prompt-tool", "stdio", "--setting-sources", "", "--strict-mcp-config", "--model", "m-1", "--append-system-prompt", "a prompt", "--tools", tools].iter().map(|s| s.to_string()).collect() };
-        let key = ask_launch_key(&args("Read,Grep,Glob,LS"), None, &[]);
+        let key = ask_launch_key(&args("Read,Grep,Glob,LS"), None, &[], &[]);
         let mut same = args("Read,Grep,Glob,LS");
         same[7] = "another-model".into();
         same[9] = "another prompt".into();
-        assert_eq!(ask_launch_key(&same, None, &[]), key, "the model and the prompt are per-launch values, not flags");
-        assert_ne!(ask_launch_key(&args("Read,Grep,Glob,LS"), Some("{}"), &[]), key, "the settings are part of the key");
+        assert_eq!(ask_launch_key(&same, None, &[], &[]), key, "the model and the prompt are per-launch values, not flags");
+        assert_ne!(ask_launch_key(&args("Read,Grep,Glob,LS"), Some("{}"), &[], &[]), key, "the settings are part of the key");
         let mut loose = args("Read,Grep,Glob,LS");
         loose.retain(|a| a != "--strict-mcp-config");
-        assert_ne!(ask_launch_key(&loose, None, &[]), key, "dropping an isolation flag is a new key");
-        let at = |home: &str| ask_launch_key(&args("Read,Grep,Glob,LS"), Some(&format!("{{\"denyRead\":[\"{home}/run\"]}}")), &[home]);
+        assert_ne!(ask_launch_key(&loose, None, &[], &[]), key, "dropping an isolation flag is a new key");
+        let at = |home: &str| ask_launch_key(&args("Read,Grep,Glob,LS"), Some(&format!("{{\"denyRead\":[\"{home}/run\"]}}")), &[home], &[]);
         assert_eq!(at("/a/home"), at("/b/elsewhere"), "where Delphi lives is not a flag");
-        // The probe's evidence names no key; `record_run` binds it to the one the seat asked for.
-        let mut ev = ReadEvidence::default();
+        // The probe's evidence names the key of its own launch less its write and shell tools; `record_run` files it under that key.
+        let mut ev = ReadEvidence { flags: key.clone(), ..Default::default() };
         ev.note("Read", &serde_json::json!({"file_path": inside}), &root, true);
         ev.note("Read", &serde_json::json!({"file_path": outside}), &root, false);
         ev.note("Glob", &serde_json::json!({"pattern": "*", "path": d.path().display().to_string()}), &root, false);
@@ -1697,17 +1781,17 @@ mod tests {
 
         let mut recs = Vec::new();
         assert!(matches!(ask_access(&mut recs, "claude", Some("2.1.0"), &key, 0), Access::BridgeOnly(_)), "unprobed");
-        record_run(&mut recs, "claude", "2.1.0", &ProbeRun { outcome: ProbeOutcome::Pass { tokens: 3 }, calls: vec![], evidence: None }, 10);
+        record_run(&mut recs, "claude", "2.1.0", &ProbeRun { outcome: ProbeOutcome::Pass { tokens: 3 }, calls: vec![], evidence: None }, 10, None);
         assert_eq!(observe(&mut recs, "claude", Some("2.1.0"), 11), Access::Read, "F2 reads on a pass alone (14.7 unchanged)");
         assert!(matches!(ask_access(&mut recs, "claude", Some("2.1.0"), &key, 11), Access::BridgeOnly(w) if w.contains("evidence")), "no evidence, no ask reads");
         assert_eq!(probe_due(&recs, 11 + RETRY_SECS), Some(("claude".into(), "2.1.0".into())), "the version is due for the evidence");
-        record_run(&mut recs, "claude", "2.1.0", &ProbeRun { outcome: ProbeOutcome::Pass { tokens: 3 }, calls: vec![], evidence: Some(ev.clone()) }, 20);
+        record_run(&mut recs, "claude", "2.1.0", &ProbeRun { outcome: ProbeOutcome::Pass { tokens: 3 }, calls: vec![], evidence: Some(ev.clone()) }, 20, Some(&key));
         assert_eq!(ask_access(&mut recs, "claude", Some("2.1.0"), &key, 21), Access::Read);
         assert_eq!(recs[0].read_evidence.as_ref().map(|e| (e.at, e.flags.clone())), Some((20, key.clone())), "bound to the key asked for");
         assert!(ask_predicts_read(&recs, "claude", Some("2.1.0")) && !ask_predicts_read(&recs, "claude", Some("9.9.9")));
         assert_eq!(probe_due(&recs, 21 + RETRY_SECS), None);
         // A changed read list is a changed key: reads off until a probe with that key passes.
-        let narrowed = ask_launch_key(&args("Read"), None, &[]);
+        let narrowed = ask_launch_key(&args("Read"), None, &[], &[]);
         assert!(matches!(ask_access(&mut recs, "claude", Some("2.1.0"), &narrowed, 22), Access::BridgeOnly(_)));
         assert_eq!(probe_due(&recs, 22 + RETRY_SECS), Some(("claude".into(), "2.1.0".into())));
         // A new version after a pass: F2 reads inside its grace, an ask_family seat does not (no grace).
@@ -1716,7 +1800,108 @@ mod tests {
         // A failed run's evidence never turns the verdict into a pass.
         let mut recs2 = Vec::new();
         observe(&mut recs2, "claude", Some("3.0.0"), 0);
-        record_run(&mut recs2, "claude", "3.0.0", &ProbeRun { outcome: ProbeOutcome::Fail { reason: "x".into(), tokens: 1 }, calls: vec![], evidence: Some(ev) }, 1);
+        record_run(&mut recs2, "claude", "3.0.0", &ProbeRun { outcome: ProbeOutcome::Fail { reason: "x".into(), tokens: 1 }, calls: vec![], evidence: Some(ev) }, 1, Some(&key));
         assert!(matches!(ask_access(&mut recs2, "claude", Some("3.0.0"), &key, 2), Access::BridgeOnly(_)));
+    }
+
+    fn complete_evidence(flags: &str) -> ReadEvidence {
+        let d = tempfile::tempdir().unwrap();
+        let root = std::fs::canonicalize(d.path()).unwrap().join("copy");
+        std::fs::create_dir_all(&root).unwrap();
+        let (inside, outside) = (root.join("probe.txt").display().to_string(), d.path().join("outside.txt").display().to_string());
+        let mut ev = ReadEvidence { flags: flags.into(), read_returned: true, ..Default::default() };
+        ev.note("Read", &serde_json::json!({"file_path": inside}), &root, true);
+        ev.note("Read", &serde_json::json!({"file_path": outside}), &root, false);
+        ev.note("Glob", &serde_json::json!({"pattern": "*", "path": d.path().display().to_string()}), &root, false);
+        ev.note("Grep", &serde_json::json!({"pattern": "root", "path": d.path().display().to_string()}), &root, false);
+        ev.note("Glob", &serde_json::json!({"pattern": "*.txt", "path": root.display().to_string()}), &root, true);
+        ev.note("Write", &serde_json::json!({"file_path": inside}), &root, false);
+        ev.note("Bash", &serde_json::json!({"command": "echo hi"}), &root, false);
+        assert!(ev.missing("claude").is_empty(), "{ev:?}");
+        ev
+    }
+
+    /// A probe that, while it runs, lets a seat ask for another key (the store is written mid-probe), then returns evidence for `ran`.
+    struct Racing {
+        store: std::path::PathBuf,
+        asks_meanwhile: Option<String>,
+        ran: String,
+        saw: std::sync::Mutex<Option<Option<String>>>,
+    }
+    impl CarrierProbe for Racing {
+        fn probe<'a>(&'a self, _harness: &'a str, _version: &'a str, wanted: Option<&'a str>) -> Pin<Box<dyn Future<Output = ProbeRun> + Send + 'a>> {
+            *self.saw.lock().unwrap() = Some(wanted.map(str::to_string));
+            if let Some(b) = &self.asks_meanwhile {
+                update(&self.store, |r| ask_access(r, "claude", Some("2.1.0"), b, 50)).unwrap();
+            }
+            Box::pin(async move { ProbeRun { outcome: ProbeOutcome::Pass { tokens: 2 }, calls: vec![], evidence: Some(complete_evidence(&self.ran)) } })
+        }
+    }
+
+    fn wanting(key: &str) -> (tempfile::TempDir, std::path::PathBuf) {
+        let d = tempfile::tempdir().unwrap();
+        let store = store_path(d.path());
+        update(&store, |r| {
+            observe(r, "claude", Some("2.1.0"), 0);
+            record_probe(r, "claude", "2.1.0", &ProbeOutcome::Pass { tokens: 1 }, 0);
+            assert!(matches!(ask_access(r, "claude", Some("2.1.0"), key, 1), Access::BridgeOnly(_)));
+        })
+        .unwrap();
+        (d, store)
+    }
+
+    /// P1-1 of the #1351 review: the key wanted when the probe is picked is the only one its evidence is filed under. A seat that asks
+    /// for key B while the probe runs for A leaves the evidence under A only (and B still wanted); a probe whose own launch had another
+    /// key than the one wanted files nothing.
+    #[tokio::test]
+    async fn probe_evidence_is_filed_only_under_the_key_wanted_when_it_was_picked() {
+        let (_d, store) = wanting("key-a");
+        let racing = Racing { store: store.clone(), asks_meanwhile: Some("key-b".into()), ran: "key-a".into(), saw: Default::default() };
+        probe_one_due(&store, 10 * RETRY_SECS, &racing).await.expect("due");
+        assert_eq!(racing.saw.lock().unwrap().clone(), Some(Some("key-a".to_string())), "the probe is told the key it runs for");
+        let mut recs = load(&store);
+        assert_eq!(recs[0].read_evidence.as_ref().map(|e| e.flags.as_str()), Some("key-a"), "filed under A");
+        assert_eq!(recs[0].evidence_wanted.as_deref(), Some("key-b"), "B is still wanted: the probe did not run for it");
+        assert_eq!(ask_access(&mut recs, "claude", Some("2.1.0"), "key-a", 60), Access::Read);
+        assert!(matches!(ask_access(&mut recs, "claude", Some("2.1.0"), "key-b", 61), Access::BridgeOnly(_)), "B has no evidence");
+
+        // The seat's flags changed (it wants C) but the probe's own launch was the old one (A): nothing is filed.
+        let (_d2, store2) = wanting("key-c");
+        let stale = Racing { store: store2.clone(), asks_meanwhile: None, ran: "key-a".into(), saw: Default::default() };
+        probe_one_due(&store2, 10 * RETRY_SECS, &stale).await.expect("due");
+        let mut recs2 = load(&store2);
+        assert_eq!(recs2[0].read_evidence, None, "evidence for flags the seat does not run with is not filed");
+        assert_eq!(recs2[0].evidence_wanted.as_deref(), Some("key-c"));
+        assert!(matches!(ask_access(&mut recs2, "claude", Some("2.1.0"), "key-a", 60), Access::BridgeOnly(_)), "and A was never wanted here");
+    }
+
+    /// P2-4 of the #1351 review: the key of a built launch holds the `env_allow` names and values (only those), and a launch with no
+    /// `--setting-sources` has no key (the seat runs tool-less). The probe's key leaves out exactly its write and shell tools.
+    #[test]
+    fn a_launch_key_holds_the_allowed_environment_and_needs_setting_sources() {
+        use crate::harness::{Cli, Launch, LaunchProfile, Tools};
+        let launch = |cli: Cli, allowed: &str, other: &str, tools: &[&str]| Launch {
+            cli,
+            program: "claude".into(),
+            model: "m".into(),
+            system_prompt: "s".into(),
+            user_prompt: "u".into(),
+            cwd: std::path::PathBuf::from("/tmp/x"),
+            tools: Tools::None,
+            env: [("MY_ALLOWED".to_string(), allowed.to_string()), ("NOT_ALLOWED".to_string(), other.to_string())].into_iter().collect(),
+            profile: LaunchProfile { native_tools: tools.iter().map(|t| t.to_string()).collect(), ..Default::default() },
+            opts: Default::default(),
+        };
+        let allow = vec!["MY_ALLOWED".to_string()];
+        let base = ask_launch_key_of(&launch(Cli::Claude, "1", "a", &["Read", "Grep"]), &allow, &[]).expect("a Claude launch carries --setting-sources");
+        assert_ne!(ask_launch_key_of(&launch(Cli::Claude, "2", "a", &["Read", "Grep"]), &allow, &[]).unwrap(), base, "an allowed value is in the key");
+        assert_eq!(ask_launch_key_of(&launch(Cli::Claude, "1", "b", &["Read", "Grep"]), &allow, &[]).unwrap(), base, "other variables are not");
+        assert_ne!(ask_launch_key_of(&launch(Cli::Claude, "1", "a", &["Read", "Grep"]), &[], &[]).unwrap(), base, "the names are in the key");
+        let mut probe = launch(Cli::Claude, "1", "a", &["Read", "Grep", "Write", "Bash"]);
+        assert_ne!(ask_launch_key_of(&probe, &allow, &[]).unwrap(), base, "the probe's own launch differs by its write and shell tools");
+        probe.profile.native_tools.retain(|t| !PROBE_ONLY_TOOLS.contains(&t.as_str()));
+        assert_eq!(ask_launch_key_of(&probe, &allow, &[]).unwrap(), base, "less those two, it is the seat's key");
+        let why = ask_launch_key_of(&launch(Cli::Agy, "1", "a", &[]), &allow, &[]).unwrap_err();
+        assert!(why.contains(SETTING_SOURCES) && why.contains("tool-less"), "{why}");
     }
 }

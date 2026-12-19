@@ -273,7 +273,8 @@ impl Default for Settings {
             council_earlier_rulings: true,
             require_families: None,
             max_foreign_seats: 1,
-            max_foreign_tokens: 100_000,
+            // Erratum 135-A8-E3 (PR #1354, pending the operator's approval): 400,000, so a pinned-diff batch fits.
+            max_foreign_tokens: 400_000,
             spread_all: true,
             standing_foreign_tokens: 0,
             review_commands: None,
@@ -1751,10 +1752,14 @@ impl Engine {
                     let mut ctx = ToolCtx { guard: &sc.guard, span: &mut sc.span, index: &mut idx, rules: &self.rules, probe: &*self.probe, role: &sc.role, mission_id: &m.id, now_rfc3339: &now, stamps: vec![], events: vec![], held_by_default: crate::retrieval::held_for(self.settings.taint_table, &sc.role, &sc.manifest.write, &sc.manifest.execute) };
                     // `specs/135` §21 item 3 (A8-S1b): a pointer of an `ask_family` seat whose copy was staged is cut from its bytes at the
                     // pinned commit, taken (and redacted) when the copy was staged; the live tree is not read again.
-                    let pinned = sc.ask.as_ref().and_then(|a| a.pinned_pointer(p.uri.split_once("#L").map_or(p.uri.as_str(), |(path, _)| path)));
-                    let r = match pinned {
-                        Some(bytes) => tools::pinned_pointer(&mut ctx, &p.uri, bytes),
-                        None => tools::read_pointer(&mut ctx, &p.uri),
+                    // A seat with a staged copy never reads a pointer live: one missing from the pinned map (a secret-listed path, or one
+                    // not staged) is refused (P2-2 of the #1351 review).
+                    let logical = p.uri.split_once("#L").map_or(p.uri.as_str(), |(path, _)| path);
+                    let staged = sc.ask.as_ref().filter(|a| a.root.is_some());
+                    let r = match (sc.ask.as_ref().and_then(|a| a.pinned_pointer(logical)), staged) {
+                        (Some(bytes), _) => tools::pinned_pointer(&mut ctx, &p.uri, bytes),
+                        (None, Some(_)) => Err("this pointer was not taken at the pinned commit when the copy was staged, and a staged seat never reads the live tree".to_string()),
+                        (None, None) => tools::read_pointer(&mut ctx, &p.uri),
                     };
                     stamps_unused.append(&mut ctx.stamps);
                     r
@@ -2002,6 +2007,10 @@ impl Engine {
                             if let Some(model) = f.stalled.clone() {
                                 let left = self.seat_deadlines.lock().unwrap().get(&handoff.handoff_id).map(|d| d.saturating_duration_since(std::time::Instant::now()));
                                 let next = self.route_harness_after(&sc, &hep.id, &model);
+                                if next.is_none() && sc.ask.is_some() {
+                                    // 089 §17's next endpoint is taken only inside the family's ratified `[access.order]` (P1-2).
+                                    m.append(sc.ev("ask.refused", json!({"stage": "failover", "from": hep.id, "reason": "no other endpoint of the family's ratified [access.order] can take the stalled seat; another family's CLI is never started"}))).await?;
+                                }
                                 if let (Some(next), true) = (next, left.is_none_or(|l| l >= crate::harness_run::RETRY_MIN_REMAINING)) {
                                     self.pool.record_stall(&hep.id, &model, STALL_COOLDOWN_SECS);
                                     m.append(sc.ev("harness.fallback", json!({"from": hep.id, "to": next.id, "cause": "no_first_event", "attempt": 3, "cooldown_secs": STALL_COOLDOWN_SECS, "reason": self.secrets.redact(&f.reason).chars().take(200).collect::<String>()}))).await?;
@@ -2018,6 +2027,13 @@ impl Engine {
                         m.append(sc.ev("harness.fallback", json!({"from": hep.id, "to": "api", "reason": self.secrets.redact(&f.reason)}))).await?;
                     }
                     Err(f) => harness_result = Some(Err(Escalate(f.reason))),
+                }
+            } else if let Some(why) = if setup_error.is_none() && handoff.distill.is_none() { self.ask_foreign_harness(&sc) } else { None } {
+                // An `ask_family` seat whose route picks another family's CLI (P1-2 of the #1351 review): no CLI starts. The family's own
+                // API endpoint may still serve it; with none, the outcome says why.
+                m.append(sc.ev("ask.refused", json!({"stage": "route", "reason": why}))).await?;
+                if !(self.has_api_route(&sc) && self.api_route_in_ask_family(&sc)) {
+                    harness_result = Some(Err(Escalate(why)));
                 }
             }
             // A help task's span is capped in tokens on the API path too (`specs/062` §6.5 item 4); other spans keep their turn budget.
@@ -2569,8 +2585,8 @@ impl Engine {
                 // `specs/135` §21 item 4: an `ask_family` seat on the API route (089 §17's last step) reserves each turn's bound from the
                 // ask's ledger too: the request's bytes as tokens plus the turn's `max_tokens`. Without it the turn is not sent.
                 // Failover stays within the family (§21 item 4): an API endpoint of another family never serves an ask seat's turn.
-                if let Some(a) = sc.ask.as_ref().filter(|a| a.family != ep.family) {
-                    return Ok(Err(Escalate(format!("an ask_family seat of family `{}` is not served by endpoint `{}` of family `{}`: failover stays within the family", a.family, ep.id, ep.family))));
+                if let Some(a) = sc.ask.as_ref().filter(|a| !a.endpoint_ok(&ep.id)) {
+                    return Ok(Err(Escalate(ask_foreign_reason(a, ep))));
                 }
                 let ask_attempt = match &sc.ask {
                     None => None,
@@ -2968,13 +2984,25 @@ impl Engine {
     }
 
     /// The harness endpoint the resolver would use for this span now, if its pick is one (and needs no confirmation).
+    /// An `ask_family` seat is never routed to an endpoint outside its family's ratified `[access.order]` (`specs/135` §21 item 4; P1-2
+    /// of the #1351 review): [`Self::ask_foreign_harness`] says why when that is all the route had.
     pub(crate) fn route_harness(&self, sc: &SpanCtx) -> Option<Endpoint> {
+        self.route_harness_any(sc).filter(|e| sc.ask.as_ref().is_none_or(|a| a.endpoint_ok(&e.id)))
+    }
+
+    fn route_harness_any(&self, sc: &SpanCtx) -> Option<Endpoint> {
         let cfg = self.cfg.get();
         let route = resolve_route(&cfg, &self.pool.snapshot(), (self.clock_unix)(), &self.route_request(sc, false));
         if route.needs_confirmation() {
             return None;
         }
         route.key().and_then(|k| cfg.endpoint(&k.endpoint_id)).filter(|e| e.path == delphi_adapter::config::AccessPath::Harness).cloned()
+    }
+
+    /// For an `ask_family` seat whose route picks a harness endpoint outside its family's ratified `[access.order]`: why no CLI starts.
+    pub(crate) fn ask_foreign_harness(&self, sc: &SpanCtx) -> Option<String> {
+        let a = sc.ask.as_ref()?;
+        self.route_harness_any(sc).filter(|e| !a.endpoint_ok(&e.id)).map(|e| ask_foreign_reason(a, &e))
     }
 
     /// The harness endpoint this span would take if the pair `(endpoint_id, model_id)` were cooling down: the family's next endpoint in
@@ -2988,7 +3016,7 @@ impl Engine {
         if route.needs_confirmation() {
             return None;
         }
-        route.key().and_then(|k| cfg.endpoint(&k.endpoint_id)).filter(|e| e.path == delphi_adapter::config::AccessPath::Harness && e.id != endpoint_id).cloned()
+        route.key().and_then(|k| cfg.endpoint(&k.endpoint_id)).filter(|e| e.path == delphi_adapter::config::AccessPath::Harness && e.id != endpoint_id && sc.ask.as_ref().is_none_or(|a| a.endpoint_ok(&e.id))).cloned()
     }
 
     /// For an `ask_family` seat, whether the API route this span would take is an endpoint of the seat's family (`specs/135` §21 item 4:
@@ -2996,7 +3024,7 @@ impl Engine {
     pub(crate) fn api_route_in_ask_family(&self, sc: &SpanCtx) -> bool {
         let Some(a) = &sc.ask else { return true };
         let cfg = self.cfg.get();
-        resolve_route(&cfg, &self.pool.snapshot(), (self.clock_unix)(), &self.route_request(sc, true)).key().and_then(|k| cfg.endpoint(&k.endpoint_id)).is_some_and(|e| e.family == a.family)
+        resolve_route(&cfg, &self.pool.snapshot(), (self.clock_unix)(), &self.route_request(sc, true)).key().is_some_and(|k| a.endpoint_ok(&k.endpoint_id))
     }
 
     /// Is there an API pair that can serve this span turn by turn right now?
@@ -4212,6 +4240,12 @@ impl Engine {
         };
         Ok((Self::dispatch_result(target, &st, &out.text), Some((out.ceiling, st))))
     }
+}
+
+/// Why an `ask_family` seat is not served by `ep`: it is not one of the family's endpoints in the ratified `[access.order]` (`specs/135`
+/// §21 item 4: failover stays within the family).
+pub(crate) fn ask_foreign_reason(a: &crate::ask_seat::AskSeat, ep: &Endpoint) -> String {
+    format!("an ask_family seat of family `{}` is not served by endpoint `{}` (family `{}`): it is not one of the family's endpoints in the ratified [access.order], and failover stays within the family", a.family, ep.id, ep.family)
 }
 
 #[cfg(test)]

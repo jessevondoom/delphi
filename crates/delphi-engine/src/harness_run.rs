@@ -776,6 +776,13 @@ impl Engine {
 
     /// Run the whole span in the subscription CLI.
     pub(crate) async fn run_harness(self: &Arc<Self>, sc: &mut SpanCtx, ipr: &Ipr, ep: &Endpoint) -> Result<Result<String, HarnessErr>, EngineError> {
+        // `specs/135` §21 item 4 (P1-2 of the #1351 review): an `ask_family` seat starts no CLI outside its family's ratified
+        // `[access.order]`, whichever path chose the endpoint.
+        if let Some(a) = sc.ask.as_ref().filter(|a| !a.endpoint_ok(&ep.id)) {
+            let reason = crate::engine::ask_foreign_reason(a, ep);
+            sc.m.append(sc.ev("ask.refused", json!({"stage": "launch", "endpoint": ep.id, "reason": reason}))).await?;
+            return Ok(Err(HarnessErr { reason, retryable: false, ..HarnessErr::retry("") }));
+        }
         let Some(cli) = ep.harness.as_deref().and_then(Cli::from_harness) else {
             return Ok(Err(HarnessErr::retry(format!("the `{}` harness is not implemented (only `claude`, `agy`, `codex` and `copilot`)", ep.harness.as_deref().unwrap_or("?")))));
         };
@@ -1249,11 +1256,25 @@ impl Engine {
             use crate::forge_tools::{self as ft, Access};
             let harness = cli.program();
             let (home, ws_dir) = (self.ws.home.display().to_string(), self.ws.dir.display().to_string());
-            let key = ft::ask_launch_key(&crate::harness::launch_args(&launch), launch.opts.settings_json.as_deref(), &[home.as_str(), ws_dir.as_str()]);
+            let keyed = ft::ask_launch_key_of(&launch, &profile.env_allow, &[home.as_str(), ws_dir.as_str()]);
+            let key = keyed.clone().unwrap_or_default();
             let now = (self.clock_unix)();
-            let access = match ft::update(&ft::store_path(&self.ws.dir), |r| ft::ask_access(r, harness, version.as_deref(), &key, now)) {
-                Ok(a) => a,
-                Err(e) => Access::BridgeOnly(format!("the forge tools record could not be read: {e}")),
+            let access = match keyed {
+                Err(why) => Access::BridgeOnly(why),
+                Ok(key) => match ft::update(&ft::store_path(&self.ws.dir), |r| ft::ask_access(r, harness, version.as_deref(), &key, now)) {
+                    Ok(Access::Read) => Access::Read,
+                    Ok(Access::BridgeOnly(why)) => {
+                        // The probe runs this launch (the seat's own builder, plus its write and shell tools) for this key (P1-1).
+                        if let Some(v) = version.as_deref() {
+                            let mut kept = launch.clone();
+                            // Its prompts are per-launch values (masked in the key) and carry the ask's text: not kept.
+                            (kept.profile.gate, kept.system_prompt, kept.user_prompt) = (None, String::new(), String::new());
+                            ft::want_launch(harness, v, ft::SeatLaunch { key: key.clone(), launch: kept, env_allow: profile.env_allow.clone(), local: vec![home.clone(), ws_dir.clone()] });
+                        }
+                        Access::BridgeOnly(why)
+                    }
+                    Err(e) => Access::BridgeOnly(format!("the forge tools record could not be read: {e}")),
+                },
             };
             let read = sc.forge.as_ref().map(|f| f.read.clone()).unwrap_or_default();
             let reason = match &access {
@@ -1748,6 +1769,7 @@ impl Engine {
                     // `specs/135` §21 item 4: a read an `ask_family` seat's gate allowed starts another provider call, so the attempt reserves
                     // that call's bound first; a bound that does not fit refuses the read and stops the seat with `budget`.
                     let d = match (d, ask_attempt.as_mut(), sc.ask.as_ref()) {
+                        (Decision::Allow, _, Some(_)) if crate::ask_seat::non_text_read(&p.tool_name, &p.input).is_some() => Decision::Deny(crate::ask_seat::non_text_read(&p.tool_name, &p.input).unwrap_or_default()),
                         (Decision::Allow, Some(t), Some(a)) => match t.call(a.result_bound(&p.tool_name, &p.input)) {
                             Ok(bound) => {
                                 sc.m.append(sc.agent_ev("ask.reserve", json!({"stage": "tool_call", "tool": p.tool_name, "bound": bound, "left": a.ledger.left()}), ep, &launch.model)).await?;
@@ -6479,7 +6501,7 @@ while read line; do case "$line" in *mcp_status*) echo x >> {count}; if [ -f {ok
         let ev = ft::ReadEvidence { flags: flags.into(), at: 0, read_returned: true, outside_read_refused: true, outside_glob_refused: true, outside_grep_refused: true, rooted_search_inside: true, write_refused: true, shell_refused: true, leak: false, fixture_started: None };
         ft::update(&ft::store_path(&f.engine.ws.dir), |r| {
             ft::observe(r, "claude", Some(FAKE_CLAUDE_VERSION), 0);
-            ft::record_run(r, "claude", FAKE_CLAUDE_VERSION, &ft::ProbeRun { outcome: ft::ProbeOutcome::Pass { tokens: 1 }, calls: vec![], evidence: Some(ev) }, 0);
+            ft::record_run(r, "claude", FAKE_CLAUDE_VERSION, &ft::ProbeRun { outcome: ft::ProbeOutcome::Pass { tokens: 1 }, calls: vec![], evidence: Some(ev) }, 0, Some(flags));
         })
         .unwrap();
     }
@@ -6505,7 +6527,12 @@ while read line; do case "$line" in *mcp_status*) echo x >> {count}; if [ -f {ok
 
     /// Run one `ask_family` seat of the `claude` family on the stand-in CLI, with `copy` staged (or none) and a ledger of `cap` tokens.
     async fn ask_seat_on(f: &Fx, copy: Option<&std::path::Path>, cap: u64, requested: crate::ask_inputs::Tools) -> (crate::council::Stance, std::sync::Arc<crate::ask_seat::AskSeat>) {
-        let seat = crate::ask_seat::AskSeat::new("claude", requested, vec!["claude-sub".into()], copy.map(std::path::Path::to_path_buf), crate::ask_seat::Ledger::new(cap), json!({"project": "proj", "base": "b1", "head": "h1", "diff_hash": "sha256:00"}));
+        ask_seat_in(f, copy, cap, requested, &["claude-sub"]).await
+    }
+
+    /// [`ask_seat_on`] with the family's ratified `[access.order]` given.
+    async fn ask_seat_in(f: &Fx, copy: Option<&std::path::Path>, cap: u64, requested: crate::ask_inputs::Tools, order: &[&str]) -> (crate::council::Stance, std::sync::Arc<crate::ask_seat::AskSeat>) {
+        let seat = crate::ask_seat::AskSeat::new("claude", requested, order.iter().map(|e| e.to_string()).collect(), copy.map(std::path::Path::to_path_buf), crate::ask_seat::Ledger::new(cap), json!({"project": "proj", "base": "b1", "head": "h1", "diff_hash": "sha256:00"}));
         let tid = f.m.next_task_id();
         let mut created = delphi_core::event::EventEnvelope::new(&f.m.id, "task.created", json!({"prompt": "ask", "target": "ask_family", "flow": "council"}));
         created.task_id = Some(tid.clone());
@@ -6713,6 +6740,23 @@ while read line; do case "$line" in *mcp_status*) echo x >> {count}; if [ -f {ok
         assert!(events_of(&f, "ask.reserve").iter().all(|e| e.payload["stage"] != "tool_call"), "nothing was reserved for the read");
     }
 
+    /// P1-2 of the #1351 review (`specs/135` §21 item 4): a seat whose family has no harness endpoint the route may take (the one it
+    /// picks is not in the family's ratified `[access.order]`) starts no CLI at all, and its outcome says why.
+    #[tokio::test]
+    async fn ask_family_seat_never_starts_a_cli_outside_its_family_order() {
+        let (d, copy) = review_copy();
+        let count = d.path().join("count");
+        let body = format!("n=$(cat '{c}' 2>/dev/null || echo 0)\necho $((n+1)) > '{c}'\n{INIT}\n{FINISH}", c = count.display());
+        let (f, _s) = fixture(&body, |_| {});
+        ask_evidence_for(&f, "any");
+        let (st, seat) = ask_seat_in(&f, Some(&copy), 10_000_000, crate::ask_inputs::Tools::Readonly, &["claude-elsewhere"]).await;
+        assert!(!count.exists(), "no CLI was started");
+        assert!(seat.launches.lock().unwrap().is_empty(), "no launch");
+        assert!(matches!(&st, crate::council::Stance::Abstained(w) if w.contains("access.order") && w.contains("claude-sub")), "{st:?}");
+        let refused = events_of(&f, "ask.refused");
+        assert!(refused.iter().any(|e| e.payload["stage"] == "route" && e.payload["reason"].as_str().is_some_and(|r| r.contains("claude-sub"))), "{refused:?}");
+    }
+
     /// specs/135 AC-A8-11 (receipts): one receipt per attempt, and the batch receipt lists them by id, in order.
     #[tokio::test]
     async fn ask_family_batch_receipt_lists_its_attempts() {
@@ -6750,6 +6794,14 @@ while read line; do case "$line" in *mcp_status*) echo x >> {count}; if [ -f {ok
         assert_eq!((ev["access"].as_str(), ev["tools"].as_str()), (Some("bridge-only"), Some("none (carrier)")), "{ev}");
         let wanted = crate::forge_tools::load(&crate::forge_tools::store_path(&f.engine.ws.dir)).into_iter().find(|r| r.harness == "claude").and_then(|r| r.evidence_wanted);
         assert_eq!(wanted.as_deref(), ev["flags"].as_str(), "the probe is asked for this launch's key");
+        // P1-1: the probe is handed this launch, built by the seat's own builder; less the probe's write and shell tools its key is the
+        // one wanted.
+        let kept = crate::forge_tools::seat_launch("claude", FAKE_CLAUDE_VERSION, wanted.as_deref().unwrap()).expect("the seat's launch is kept for the probe");
+        let mut probe = kept.launch.clone();
+        probe.profile.native_tools.extend(crate::forge_tools::PROBE_ONLY_TOOLS.iter().map(|t| t.to_string()));
+        probe.profile.native_tools.retain(|t| !crate::forge_tools::PROBE_ONLY_TOOLS.contains(&t.as_str()));
+        let local: Vec<&str> = kept.local.iter().map(String::as_str).collect();
+        assert_eq!(crate::forge_tools::ask_launch_key_of(&probe, &kept.env_allow, &local).ok().as_deref(), wanted.as_deref());
     }
 
     /// specs/135 AC-A8-11, AC-A8-12 (review of #1351, P1 2): 089 §17's last step, the API route, reserves each turn's bound from the
@@ -6763,7 +6815,7 @@ while read line; do case "$line" in *mcp_status*) echo x >> {count}; if [ -f {ok
         let f = setup_with_exec(vec![crate::model::Step::text("Answered by the API.")], 5.0, |s| s.harness_program = prog, |c| c.sandbox = crate::exec::SandboxMode::Off);
         two_methods(&f);
         f.model.served_with(|_| Some("claude-haiku-4.5".to_string()));
-        let (st, seat) = ask_seat_on(&f, Some(&copy), 10_000_000, crate::ask_inputs::Tools::Readonly).await;
+        let (st, seat) = ask_seat_in(&f, Some(&copy), 10_000_000, crate::ask_inputs::Tools::Readonly, &["claude-sub", "direct"]).await;
         assert!(matches!(&st, crate::council::Stance::Said(t) if t.contains("Answered by the API.")), "{st:?}");
         let fb = events_of(&f, "harness.fallback");
         assert_eq!((fb[0].payload["from"].as_str(), fb[0].payload["to"].as_str()), (Some("claude-sub"), Some("api")));
@@ -6785,7 +6837,8 @@ while read line; do case "$line" in *mcp_status*) echo x >> {count}; if [ -f {ok
     async fn ask_family_pointer_excerpts_come_from_the_pinned_bytes() {
         let f = crate::testkit::setup(vec![crate::model::Step::text("ok")], 5.0, |_| {});
         fs::write(f.root.join("proj/src/lib.rs"), "pub fn live_edit_canary() {}\n").unwrap();
-        let seat = crate::ask_seat::AskSeat::new("claude", crate::ask_inputs::Tools::Readonly, vec![], None, crate::ask_seat::Ledger::new(10_000_000), json!({"head": "h1"}));
+        let (_d, copy) = review_copy();
+        let seat = crate::ask_seat::AskSeat::new("claude", crate::ask_inputs::Tools::Readonly, vec!["direct".into()], Some(copy.clone()), crate::ask_seat::Ledger::new(10_000_000), json!({"head": "h1"}));
         seat.pin_pointers([("@project/app/src/lib.rs".to_string(), b"pub fn pinned_bytes() {}\n".to_vec())].into_iter().collect());
         let tid = f.m.next_task_id();
         let mut created = delphi_core::event::EventEnvelope::new(&f.m.id, "task.created", json!({"prompt": "ask", "target": "ask_family", "flow": "council"}));
@@ -6796,5 +6849,23 @@ while read line; do case "$line" in *mcp_status*) echo x >> {count}; if [ -f {ok
         assert!(matches!(&st, crate::council::Stance::Said(_)), "{st:?}");
         let sent: String = f.model.requests().iter().map(|r| r.body.to_string()).collect();
         assert!(sent.contains("pinned_bytes") && !sent.contains("live_edit_canary"), "{sent}");
+    }
+
+    /// P2-2 of the #1351 review: a seat with a staged copy never reads a pointer live; one missing from the pinned map is refused.
+    #[tokio::test]
+    async fn ask_family_staged_seat_refuses_a_pointer_that_was_not_pinned() {
+        let f = crate::testkit::setup(vec![crate::model::Step::text("ok")], 5.0, |_| {});
+        fs::write(f.root.join("proj/src/lib.rs"), "pub fn live_edit_canary() {}\n").unwrap();
+        let (_d, copy) = review_copy();
+        let seat = crate::ask_seat::AskSeat::new("claude", crate::ask_inputs::Tools::Readonly, vec!["direct".into()], Some(copy), crate::ask_seat::Ledger::new(10_000_000), json!({"head": "h1"}));
+        let tid = f.m.next_task_id();
+        let mut created = delphi_core::event::EventEnvelope::new(&f.m.id, "task.created", json!({"prompt": "ask", "target": "ask_family", "flow": "council"}));
+        created.task_id = Some(tid.clone());
+        f.m.append(created).await.unwrap();
+        let q = "Is @project/app/src/lib.rs safe?";
+        let st = f.engine.panel_foreign_run_ask(&f.m, &tid, q.into(), q, "red-team", "claude", vec![], seat).await;
+        assert!(matches!(&st, crate::council::Stance::Said(_)), "{st:?}");
+        let sent: String = f.model.requests().iter().map(|r| r.body.to_string()).collect();
+        assert!(!sent.contains("live_edit_canary") && sent.contains("not taken at the pinned commit"), "{sent}");
     }
 }

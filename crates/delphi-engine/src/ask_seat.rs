@@ -256,6 +256,27 @@ impl CopyStats {
     }
 }
 
+/// File kinds the Claude CLI's `Read` does not return as text (it sends an image, a PDF's pages or a notebook's outputs as their own
+/// blocks), whose cost the byte bound does not cover.
+const NON_TEXT_EXTENSIONS: &[&str] = &["png", "jpg", "jpeg", "gif", "webp", "bmp", "tif", "tiff", "ico", "heic", "svgz", "pdf", "ipynb"];
+
+/// P2-5 of the #1351 review: a reading seat's `Read` (or `NotebookRead`) of a file that is not plain text (an image, a PDF, a notebook,
+/// or any file with a NUL byte in its first 8 KiB) is refused, with the reason; `None` for a text file, a missing one (the gate and the
+/// CLI answer that) and every other tool.
+pub fn non_text_read(tool: &str, input: &Value) -> Option<String> {
+    if !matches!(tool, "Read" | "NotebookRead") {
+        return None;
+    }
+    let path = input["file_path"].as_str().or_else(|| input["notebook_path"].as_str()).map(Path::new)?;
+    let ext = path.extension().and_then(|e| e.to_str()).map(str::to_ascii_lowercase).unwrap_or_default();
+    let binary = || {
+        use std::io::Read;
+        let mut head = [0u8; 8192];
+        std::fs::File::open(path).and_then(|mut f| f.read(&mut head)).is_ok_and(|n| head[..n].contains(&0))
+    };
+    (tool == "NotebookRead" || NON_TEXT_EXTENSIONS.contains(&ext.as_str()) || binary()).then(|| format!("denied by Delphi: {} is not a text file, and an ask_family seat reads text only (its cost could not be bounded)", path.display()))
+}
+
 /// The span's ask context (`specs/135` §21), registered under its handoff id while the seat runs.
 #[derive(Debug)]
 pub struct AskSeat {
@@ -715,4 +736,21 @@ mod tests {
         assert!(rb("Grep", json!({"pattern": "o", "output_mode": "content"})) >= whole.bytes);
     }
 
+
+    /// P2-5 of the #1351 review: a `Read` of an image, a PDF, a notebook or a binary file is refused; a text file is not.
+    #[test]
+    fn a_read_of_a_file_that_is_not_text_is_refused() {
+        let d = tempfile::tempdir().unwrap();
+        let (txt, png, bin) = (d.path().join("a.rs"), d.path().join("pic.PNG"), d.path().join("blob"));
+        std::fs::write(&txt, "fn main() {}\n").unwrap();
+        std::fs::write(&png, "not really").unwrap();
+        std::fs::write(&bin, [1u8, 0, 2]).unwrap();
+        let read = |p: &Path| non_text_read("Read", &serde_json::json!({"file_path": p.display().to_string()}));
+        assert_eq!(read(&txt), None);
+        assert!(read(&png).is_some_and(|w| w.contains("not a text file")));
+        assert!(read(&d.path().join("x.pdf")).is_some(), "by its name, even before it exists");
+        assert!(read(&bin).is_some(), "a NUL byte");
+        assert!(non_text_read("NotebookRead", &serde_json::json!({"notebook_path": txt.display().to_string()})).is_some());
+        assert_eq!(non_text_read("Grep", &serde_json::json!({"path": png.display().to_string()})), None);
+    }
 }
