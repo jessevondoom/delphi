@@ -424,6 +424,23 @@ pub fn user_proc(pid: i32, me: u32, files: bool) -> Result<Option<UserProc>, Str
     Ok(Some(UserProc { pid, name: info.comm, cwd, open }))
 }
 
+/// As the macOS `open_files`: `/proc/<pid>/fd`, `None` when it cannot be listed.
+#[cfg(target_os = "linux")]
+pub fn open_files(pid: i32) -> Option<Vec<PathBuf>> {
+    let d = std::fs::read_dir(format!("/proc/{}/fd", pid)).ok()?;
+    Some(d.flatten().filter_map(|f| std::fs::read_link(f.path()).ok()).filter(|p| p.is_absolute()).collect())
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "linux")))]
+pub fn open_files(_pid: i32) -> Option<Vec<PathBuf>> {
+    None
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "linux")))]
+pub fn user_proc(pid: i32, _me: u32, _files: bool) -> Result<Option<UserProc>, String> {
+    Err(format!("process {}: the process table cannot be read on this system", pid))
+}
+
 #[cfg(not(any(target_os = "macos", target_os = "linux")))]
 pub fn user_procs(_files: bool) -> Result<Vec<UserProc>, String> {
     Err("the process table cannot be read on this system".into())
@@ -502,7 +519,10 @@ pub fn disk_use(path: &Path) -> Result<(PathBuf, u32), String> {
     }
     let canon = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
     let mount = mount_points()?.into_iter().filter(|m| canon.starts_with(m)).max_by_key(|m| m.as_os_str().len()).unwrap_or_else(|| PathBuf::from("/"));
-    Ok((mount, percent_used(s.f_blocks as u64, s.f_bfree as u64, s.f_bavail as u64)))
+    // The field types differ by target (u64 on 64-bit Linux, u32 on some 32-bit ones).
+    #[allow(clippy::unnecessary_cast)]
+    let (blocks, free, avail) = (s.f_blocks as u64, s.f_bfree as u64, s.f_bavail as u64);
+    Ok((mount, percent_used(blocks, free, avail)))
 }
 
 #[cfg(not(any(target_os = "macos", target_os = "linux")))]
