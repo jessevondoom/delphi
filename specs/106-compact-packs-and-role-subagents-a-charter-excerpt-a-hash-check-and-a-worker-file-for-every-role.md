@@ -4,7 +4,7 @@ title: "106: Compact packs and role subagents: a charter excerpt, a hash check, 
 author: architect
 timestamp: 2026-11-13T00:00:00Z
 status: approved   # by the operator, 2026-11-13, in a host session ("approve all your plans and suggestions and go"). The approval was given to the plan this spec carries out (workstream 2: a deterministic governance digest with the full charter by reference, `pack_hash` in `list_roles`, fetch-if-changed, agent files for every role) BEFORE this text was written; the operator has not read the text.
-approved_by: "operator (2026-11-13, in advance, on the plan; erratum to §11 G1 item 3, 2026-12-12: \"approve a 106 erratum raising the orchestrator pack cap to 26 KiB\"; Erratum 2 to §11 G1 item 3 and §16.1, 2026-12-19, PR #1342, at 0f7a9bbd0: \"approve 106 erratum 2 at 0f7a9bbd0\"; 106-A9 approved 2026-12-19, PR #1353, at 83b68b565, \"approve … 106-A9 at 83b68b565, and skip A9b\" (an excerpt: one line approved several specs; the rest of it names the others))"
+approved_by: "operator (2026-11-13, in advance, on the plan; erratum to §11 G1 item 3, 2026-12-12: \"approve a 106 erratum raising the orchestrator pack cap to 26 KiB\"; Erratum 2 to §11 G1 item 3 and §16.1, 2026-12-19, PR #1342, at 0f7a9bbd0: \"approve 106 erratum 2 at 0f7a9bbd0\"; 106-A9 approved 2026-12-19, PR #1353, at 83b68b565, \"approve … 106-A9 at 83b68b565, and skip A9b\" (an excerpt: one line approved several specs; the rest of it names the others); Erratum 106-A9-E1 approved 2026-12-19, PR #1362, at a979eae43: \"approve 106-A9-E1 at a979eae43 and merge 1362\")"
 governed_by: "GOVERNANCE.md"
 review_rubric: "REVIEW.md"
 source_type: internal_generated
@@ -779,9 +779,9 @@ Only cut exact duplicate sentences, with no markers. That saves about 0.5 KB; X1
 - Where the 098 §13.2 test lives.
 - That `make_workspace` seeds from `agents/` (inferred from `workspace.rs:514-537`).
 
-### 18.10 Erratum 106-A9-E1 (draft): S1's estimate, AC 4's orchestrator bound, and X10's punctuation
+### 18.10 Erratum 106-A9-E1 (approved by the operator, 2026-12-19, PR #1362, at a979eae43: "approve 106-A9-E1 at a979eae43 and merge 1362"): S1's estimate, AC 4's orchestrator bound, and X10's punctuation
 
-**Status: draft.** Two facts found while building A9 (#1361, branch `build/106-a9-pack-compaction` at `2b3d2333e`). Not yet approved. No bound is raised and no authority changes.
+**Status: approved** (the operator, 2026-12-19, at a979eae43). Two facts found while building A9 (#1361, branch `build/106-a9-pack-compaction` at `2b3d2333e`). No bound is raised and no authority changes.
 - **Reviews.** Cross-family red-team reads t_0014, t_0015 and t_0016: changes, no P0 in any. t_0016's two remaining items (who checks the merge candidate; one canonical record) are folded in without a further read.
 - **Approval record.** E1's approval is its own. The session holding the operator's words records it in this heading and as a separate clause of the frontmatter's `approved_by`. A9's status line and its clause in `approved_by` do not change.
 - **What it replaces.** Exactly three passages of §18, given in items 1 to 3. Nothing else in §18 changes. That includes AC 4's other sentences: A9's re-measure and §9 update in its own pull request, and the re-measure from the combined tree in S9.
