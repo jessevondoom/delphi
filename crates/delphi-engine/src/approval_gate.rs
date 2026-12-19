@@ -9,6 +9,7 @@
 //! through the broker's bound check alone (spec 146 AC-1 and AC-3) until the raw-mode reader of part 2a; it sends no origin.
 
 use crate::approval::{Answer, Broker, Request, Resolution, ResolveError};
+use crate::approval_code::{Challenges, CodeRefusal};
 use crate::approval_input::*;
 use serde_json::{json, Value};
 use std::collections::HashMap;
@@ -40,6 +41,13 @@ pub struct Gate {
     chat: Option<SessionSecret>,
     uid: u32,
     origins: Mutex<HashMap<String, Value>>,
+    /// The card codes and the strike budget of every pending request (`specs/058` §26).
+    codes: Challenges,
+    /// Serialises attempts and challenges, so a correct attempt that races the third wrong one is decided in the order taken.
+    attempts: Mutex<()>,
+    /// Tests that cannot give a real peer process set this.
+    #[cfg(test)]
+    any_peer: std::sync::atomic::AtomicBool,
 }
 
 impl Gate {
@@ -49,7 +57,7 @@ impl Gate {
         let operator = std::env::var("USER").ok().filter(|u| !u.is_empty()).unwrap_or_else(|| "operator".into());
         let (app, chat) = (SessionSecret::generate(), SessionSecret::generate());
         // Without randomness a secret is absent and `authenticate` refuses: no card is answered through the gate.
-        Gate { ledger: Ledger::new(), auth: ClientAuth::new(uid, &operator, app.clone(), chat.clone()), app, chat, uid, origins: Mutex::new(HashMap::new()) }
+        Gate { ledger: Ledger::new(), auth: ClientAuth::new(uid, &operator, app.clone(), chat.clone()), app, chat, uid, origins: Mutex::new(HashMap::new()), codes: Challenges::new(), attempts: Mutex::new(()), #[cfg(test)] any_peer: std::sync::atomic::AtomicBool::new(false) }
     }
 
     /// Raise a card in the ledger: the card hash is its action's hash, and the card's workspace-and-mission key is made of the
@@ -65,10 +73,12 @@ impl Gate {
             instance: String::new(),
         };
         let _ = self.ledger.raise(card);
+        self.codes.raised(&r.approval_id);
     }
 
     pub(crate) fn withdraw(&self, id: &str) {
         self.ledger.withdraw(id);
+        self.codes.end(id);
     }
 
     /// Keep the audit record of the answer that is committing (called under the broker's lock).
@@ -94,6 +104,28 @@ impl Default for Gate {
     }
 }
 
+/// The daemon's own process id and the processes Delphi launched under it: a span, a host session, a tool. Delphi launches them as
+/// children of the daemon, so a peer that descends from the daemon is one of them (or something one of them started), and it is never
+/// sent a code (`specs/058` §26.3 item 3). A parent chain that cannot be read fails closed.
+fn not_launched_by_delphi(peer: Option<i32>) -> bool {
+    let me = std::process::id() as i32;
+    let Some(mut pid) = peer else { return false };
+    for _ in 0..64 {
+        if pid == me {
+            return false;
+        }
+        if pid <= 1 {
+            return true;
+        }
+        let out = std::process::Command::new("ps").args(["-o", "ppid=", "-p", &pid.to_string()]).output();
+        match out.ok().filter(|o| o.status.success()).and_then(|o| String::from_utf8(o.stdout).ok()).and_then(|t| t.trim().parse::<i32>().ok()) {
+            Some(parent) => pid = parent,
+            None => return false,
+        }
+    }
+    false
+}
+
 /// What the client says it answered: the card it rendered.
 pub struct Asked<'a> {
     pub workspace: &'a str,
@@ -101,6 +133,46 @@ pub struct Asked<'a> {
     pub hash: &'a str,
     pub plan_hash: &'a str,
     pub instance: &'a str,
+}
+
+/// The terminal's report with an `approval.challenge`: both stdin and stdout are the device of the `/dev/tty` it opened, and what it
+/// saw of a relay (variable names and parent process names only; never values).
+pub struct ChallengeReport {
+    pub own_tty: bool,
+    pub env: Vec<String>,
+    pub parents: Vec<String>,
+    pub ancestry_known: bool,
+}
+
+impl ChallengeReport {
+    pub fn of(r: &Value) -> ChallengeReport {
+        let names = |k: &str| r[k].as_array().map(|a| a.iter().filter_map(|x| x.as_str().map(String::from)).collect::<Vec<_>>());
+        let parents = names("parents");
+        ChallengeReport { own_tty: flag(r, "stdin_tty") && flag(r, "stdout_tty"), env: names("env").unwrap_or_default(), ancestry_known: parents.is_some(), parents: parents.unwrap_or_default() }
+    }
+}
+
+/// One `approval.attempt`: what the console rendered, the action it asks for, and the code it typed.
+pub struct Attempt<'a> {
+    pub workspace: &'a str,
+    pub id: &'a str,
+    pub card_hash: &'a str,
+    pub plan_hash: &'a str,
+    pub edit_hash: &'a str,
+    pub action: &'a str,
+    pub code: &'a str,
+}
+
+/// Why an attempt is refused: the reason the RPC reports.
+#[derive(Debug, PartialEq, Eq)]
+pub enum AttemptError {
+    Reason(&'static str),
+}
+
+impl From<CodeRefusal> for AttemptError {
+    fn from(r: CodeRefusal) -> Self {
+        AttemptError::Reason(r.reason())
+    }
 }
 
 #[derive(Debug)]
@@ -123,6 +195,12 @@ impl Broker {
     /// An approving answer through the gate. `kind` is the client the daemon's own channel check established. Refused answers leave
     /// the card pending; the broker's bound check still runs last, so a card answered or ended first reports who won.
     pub fn resolve_gated(&self, kind: ClientKind, form: Form, evidence: Option<Evidence>, a: &Asked<'_>, answer: Answer, by: &str) -> Result<Resolution, GateError> {
+        self.resolve_gated_with(kind, form, evidence, a, answer, by, None)
+    }
+
+    /// [`Broker::resolve_gated`] with more fields for the audit record (never a secret).
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn resolve_gated_with(&self, kind: ClientKind, form: Form, evidence: Option<Evidence>, a: &Asked<'_>, answer: Answer, by: &str, extra: Option<Value>) -> Result<Resolution, GateError> {
         let who = self.gate.who(kind, true).map_err(GateError::Refused)?;
         let s = Submission { workspace: a.workspace.into(), card_id: a.id.into(), card_hash: a.hash.into(), plan_hash: a.plan_hash.into(), instance: a.instance.into(), edit: None, form, evidence };
         // Run under the broker's lock after its own checks: the ledger's token is spent only for an answer that will commit, and the
@@ -137,9 +215,85 @@ impl Broker {
                 // E3-6 item 3 wants a confirmation minted in the Tauri side's trusted UI; that is not built). Only `past_guard` is the bridge's.
                 rec["renderer_claims"] = json!(["trusted", "on_button"]);
             }
+            if let (Some(Value::Object(more)), Some(obj)) = (&extra, rec.as_object_mut()) {
+                obj.extend(more.clone());
+            }
             Ok(rec)
         };
         self.resolve_with(a.workspace, a.id, a.hash, answer, by, Some(&mut step))
+    }
+
+    /// `approval.challenge`: the card code, for the console session that may hold it, or why none is sent (`no_terminal_evidence`).
+    /// The card must be pending, the report must show both ttys and no relay, the peer must not descend from a process Delphi launched,
+    /// and the request's budget and cap must allow it (`specs/058` §26.3 item 3). Nothing here is logged or put in an event.
+    pub fn challenge(&self, id: &str, session: u64, peer_pid: Option<i32>, report: &ChallengeReport) -> Result<String, CodeRefusal> {
+        let no = CodeRefusal::NoTerminalEvidence;
+        let probe = TtyProbe { own_tty: report.own_tty, after_card_and_guard: true, env_names: report.env.clone(), parent_names: report.parents.clone(), ancestry_known: report.ancestry_known, ..Default::default() };
+        if tty_evidence(&probe, true).is_err() || !self.peer_allowed(peer_pid) {
+            return Err(no);
+        }
+        let _order = self.gate.attempts.lock().unwrap();
+        let (Some(_), Some(instance)) = (self.get(id), self.gate.ledger.instance_of(id)) else { return Err(no) };
+        self.gate.codes.offer(id, &instance, session)
+    }
+
+    fn peer_allowed(&self, peer: Option<i32>) -> bool {
+        #[cfg(test)]
+        if self.gate.any_peer.load(std::sync::atomic::Ordering::SeqCst) {
+            return true;
+        }
+        not_launched_by_delphi(peer)
+    }
+
+    /// `approval.challenge_withdraw`: end the challenge for good, if `session` is the one that received it.
+    pub fn challenge_withdraw(&self, id: &str, session: u64) -> bool {
+        let _order = self.gate.attempts.lock().unwrap();
+        self.gate.codes.withdraw(id, session)
+    }
+
+    /// `approval.attempt`: one step in the broker's critical section (`specs/058` §26.3 item 4). The card must be pending, the session the
+    /// one that was challenged, the strikes unspent, the hashes the ones rendered, the deadline not passed and the action allowed for the
+    /// card; a refused action spends no strike. Then the code is compared in constant time (a mismatch spends a strike), and a match
+    /// resolves the card in the same step with `tty_card_code` evidence.
+    pub fn attempt(&self, session: u64, a: &Attempt<'_>, by: &str) -> Result<Resolution, AttemptError> {
+        let _order = self.gate.attempts.lock().unwrap();
+        let gone = AttemptError::Reason("card_resolved");
+        let (Some(card), Some(instance)) = (self.get(a.id), self.gate.ledger.instance_of(a.id)) else { return Err(gone) };
+        self.gate.codes.precheck(a.id, &instance, session)?;
+        if card.workspace != a.workspace {
+            return Err(AttemptError::Reason("wrong_workspace"));
+        }
+        if card.payload_blake3 != a.card_hash {
+            return Err(AttemptError::Reason("card_changed"));
+        }
+        if plan_hash_of(&card) != a.plan_hash {
+            return Err(AttemptError::Reason("plan_changed"));
+        }
+        if !a.edit_hash.is_empty() {
+            return Err(AttemptError::Reason("edit_mismatch"));
+        }
+        if self.deadline_passed(a.id) {
+            return Err(AttemptError::Reason("card_expired"));
+        }
+        let answer = match a.action {
+            "once" => Answer::Allow,
+            "similar" if card.similar_allowed() => Answer::AllowSimilar,
+            "session" if card.session_allowed() => Answer::AllowSession,
+            // Red, or a card whose `similar` or `session` would create an E4 standing-policy entry (not built: those go to the app)
+            "similar" | "session" => return Err(AttemptError::Reason("action_not_allowed")),
+            _ => return Err(AttemptError::Reason("unknown_action")),
+        };
+        self.gate.codes.compare(a.id, a.code)?;
+        let strikes = self.gate.codes.strikes(a.id);
+        let ev = Evidence { kind: OriginKind::TtyCardCode, pasted: false, inserted: false, paste_observed: false };
+        let asked = Asked { workspace: a.workspace, id: a.id, hash: a.card_hash, plan_hash: a.plan_hash, instance: &instance };
+        let extra = json!({"code_matched": true, "strikes": strikes, "action": a.action});
+        match self.resolve_gated_with(ClientKind::Chat, Form::BoundAction, Some(ev), &asked, answer, by, Some(extra)) {
+            Ok(r) => Ok(r),
+            Err(GateError::Resolve(ResolveError::Gone { .. })) => Err(gone),
+            Err(GateError::Resolve(_)) => Err(AttemptError::Reason("card_changed")),
+            Err(GateError::Refused(_)) => Err(AttemptError::Reason("no_terminal_evidence")),
+        }
     }
 
     /// The audit record of a card's gated answer (operator, client, origin, `paste_observed`, ids and hashes; no secret), once.
@@ -172,7 +326,6 @@ pub fn tty_evidence_of(o: &Value) -> Result<Evidence, NoEvidence> {
             ancestry_known: parents.is_some(),
             parent_names: parents.unwrap_or_default(),
             paste_observable: flag(o, "paste_observable"),
-            tolerate_cooked_line: false,
         },
         true,
     )
@@ -283,6 +436,126 @@ mod tests {
         assert!(b.resolve_gated(ClientKind::App, Form::BoundAction, button(), &asked(&fresh), Answer::Allow, "app:k").is_ok());
     }
 
+    fn console_report() -> ChallengeReport {
+        ChallengeReport::of(&json!({"stdin_tty": true, "stdout_tty": true, "env": ["PATH"], "parents": ["zsh"]}))
+    }
+
+    fn attempt_of<'a>(c: &'a Value, action: &'a str, code: &'a str) -> Attempt<'a> {
+        let a = asked(c);
+        Attempt { workspace: a.workspace, id: a.id, card_hash: a.hash, plan_hash: a.plan_hash, edit_hash: "", action, code }
+    }
+
+    fn reason(r: Result<Resolution, AttemptError>) -> &'static str {
+        match r {
+            Ok(_) => "ok",
+            Err(AttemptError::Reason(w)) => w,
+        }
+    }
+
+    fn open_peers(b: &Broker) {
+        b.gate.any_peer.store(true, std::sync::atomic::Ordering::SeqCst);
+    }
+
+    /// `specs/058` §26.3: the code is sent only to a console that shows no relay and whose peer is not Delphi's own; it is in no card.
+    #[tokio::test]
+    async fn a_code_goes_only_to_a_console_with_a_terminal_that_is_not_delphis_own() {
+        let b = Broker::new("ap_");
+        let r = card(&b, "t1");
+        let c = b.card(&r);
+        let id = &r.approval_id;
+        assert!(b.challenge(id, 1, None, &console_report()).is_err(), "an unknown peer fails closed");
+        open_peers(&b);
+        for bad in [json!({"stdin_tty": true, "stdout_tty": false, "env": [], "parents": []}), json!({"stdin_tty": true, "stdout_tty": true, "env": ["TMUX"], "parents": []}), json!({"stdin_tty": true, "stdout_tty": true, "env": ["SSH_TTY"], "parents": []}), json!({"stdin_tty": true, "stdout_tty": true, "env": [], "parents": ["sshd"]}), json!({"stdin_tty": true, "stdout_tty": true, "env": []})] {
+            assert!(b.challenge(id, 1, Some(1), &ChallengeReport::of(&bad)).is_err(), "{bad}");
+        }
+        assert!(b.challenge("ap_nope", 1, Some(1), &console_report()).is_err(), "no such card");
+        let code = b.challenge(id, 1, Some(1), &console_report()).unwrap();
+        assert_eq!(code.len(), 4);
+        assert!(!c.to_string().contains(&code) && !b.get(id).unwrap().event_payload().to_string().contains(&code), "the code is in no card");
+    }
+
+    #[tokio::test]
+    async fn a_correct_code_allows_and_is_audited_without_the_code() {
+        let b = Broker::new("ap_");
+        open_peers(&b);
+        let r = card(&b, "t1");
+        let c = b.card(&r);
+        let code = b.challenge(&r.approval_id, 7, Some(1), &console_report()).unwrap();
+        assert_eq!(reason(b.attempt(8, &attempt_of(&c, "once", &code), "console-8")), "wrong_session", "another session");
+        assert_eq!(reason(b.attempt(7, &attempt_of(&c, "once", &code.to_lowercase()), "console-7")), "ok", "case does not matter");
+        let o = b.take_origin(&r.approval_id).unwrap();
+        assert_eq!(o["origin"], "tty_card_code");
+        assert_eq!(o["code_matched"], true);
+        assert!(!o.to_string().contains(&code));
+        assert_eq!(reason(b.attempt(7, &attempt_of(&c, "once", &code), "console-7")), "card_resolved", "a second attempt finds the card gone");
+    }
+
+    #[tokio::test]
+    async fn three_wrong_codes_spend_the_budget_and_a_refused_action_spends_none() {
+        let b = Broker::new("ap_");
+        open_peers(&b);
+        let r = card(&b, "t1");
+        let c = b.card(&r);
+        let id = &r.approval_id;
+        let code = b.challenge(id, 7, Some(1), &console_report()).unwrap();
+        let wrong = if code == "2222" { "3333" } else { "2222" };
+        assert_eq!(reason(b.attempt(7, &attempt_of(&c, "bogus", wrong), "c")), "unknown_action");
+        assert_eq!(reason(b.attempt(7, &attempt_of(&c, "once", wrong), "c")), "card_code_mismatch");
+        assert_eq!(reason(b.attempt(7, &attempt_of(&c, "once", wrong), "c")), "card_code_mismatch");
+        // a reconnect is a new session: it is not the one that was challenged
+        assert_eq!(reason(b.attempt(9, &attempt_of(&c, "once", &code), "c")), "wrong_session");
+        assert_eq!(reason(b.attempt(7, &attempt_of(&c, "once", wrong), "c")), "card_code_mismatch");
+        assert_eq!(reason(b.attempt(7, &attempt_of(&c, "once", &code), "c")), "strikes_spent", "the right code after the third strike");
+        assert!(b.challenge(id, 9, Some(1), &console_report()).is_err(), "no new code once the budget is spent");
+        assert!(b.get(id).is_some(), "the card is still answerable in the app");
+        assert!(b.resolve_gated(ClientKind::App, Form::BoundAction, button(), &asked(&c), Answer::Allow, "app:k").is_ok());
+    }
+
+    #[tokio::test]
+    async fn similar_on_a_red_card_is_refused_before_the_code_is_compared() {
+        let b = Broker::new("ap_");
+        open_peers(&b);
+        let red = b.request(Request { tier: Tier::Red, ..b.get(&card(&b, "t3").approval_id).unwrap() });
+        let r = b.get(&red.approval_id).unwrap();
+        let c = b.card(&r);
+        let code = b.challenge(&r.approval_id, 7, Some(1), &console_report()).unwrap();
+        assert_eq!(reason(b.attempt(7, &attempt_of(&c, "similar", &code), "c")), "action_not_allowed");
+        assert_eq!(reason(b.attempt(7, &attempt_of(&c, "session", &code), "c")), "action_not_allowed");
+        assert_eq!(b.gate.codes.strikes(&r.approval_id), 0, "no strike for a refused action");
+        assert_eq!(reason(b.attempt(7, &attempt_of(&c, "once", &code), "c")), "ok");
+    }
+
+    #[tokio::test]
+    async fn a_withdrawn_challenge_ends_the_terminal_and_a_changed_plan_or_hash_is_refused() {
+        let b = Broker::new("ap_");
+        open_peers(&b);
+        let r = card(&b, "t1");
+        let c = b.card(&r);
+        let code = b.challenge(&r.approval_id, 7, Some(1), &console_report()).unwrap();
+        let mut a = attempt_of(&c, "once", &code);
+        a.plan_hash = "other";
+        assert_eq!(reason(b.attempt(7, &a, "c")), "plan_changed");
+        let mut a = attempt_of(&c, "once", &code);
+        a.card_hash = "other";
+        assert_eq!(reason(b.attempt(7, &a, "c")), "card_changed");
+        assert!(!b.challenge_withdraw(&r.approval_id, 8), "only the session that was challenged may withdraw");
+        assert!(b.challenge_withdraw(&r.approval_id, 7));
+        assert_eq!(reason(b.attempt(7, &attempt_of(&c, "once", &code), "c")), "no_terminal_evidence", "withdrawn for good");
+        assert!(b.challenge(&r.approval_id, 7, Some(1), &console_report()).is_err());
+        assert!(b.resolve_gated(ClientKind::App, Form::BoundAction, button(), &asked(&c), Answer::Allow, "app:k").is_ok(), "the app still can");
+    }
+
+    #[tokio::test]
+    async fn a_reissued_card_voids_the_code_of_the_earlier_one() {
+        let b = Broker::new("ap_");
+        open_peers(&b);
+        let r = card(&b, "t1");
+        let c = b.card(&r);
+        let code = b.challenge(&r.approval_id, 7, Some(1), &console_report()).unwrap();
+        b.gate.raise(&r, Duration::from_secs(120));
+        assert_eq!(reason(b.attempt(7, &attempt_of(&c, "once", &code), "c")), "card_replaced");
+    }
+
     #[tokio::test]
     async fn a_terminal_line_counts_only_when_its_reader_saw_every_part() {
         let b = Broker::new("ap_");
@@ -291,7 +564,7 @@ mod tests {
         let seen = |o: Value| tty_evidence_of(&o);
         let whole = json!({"own_tty": true, "after_guard": true, "pasted": false, "paste_observable": true, "env": ["PATH"], "parents": ["zsh"]});
         assert!(seen(whole.clone()).is_ok());
-        for (k, v) in [("own_tty", json!(false)), ("after_guard", json!(false)), ("pasted", json!(true)), ("paste_observable", json!(false)), ("parents", json!(null)), ("env", json!(["TMUX"])), ("parents", json!(["tmux"]))] {
+        for (k, v) in [("own_tty", json!(false)), ("after_guard", json!(false)), ("parents", json!(null)), ("env", json!(["TMUX"])), ("parents", json!(["tmux"]))] {
             let mut o = whole.clone();
             o[k] = v;
             assert!(seen(o).is_err(), "{k}");
@@ -300,8 +573,9 @@ mod tests {
         assert!(matches!(line(Err(NoEvidence::Pasted)), Err(GateError::Refused(Refusal::NoEvidence))));
         let wrong_client = b.resolve_gated(ClientKind::App, Form::Words, seen(whole.clone()).ok(), &asked(&c), Answer::Allow, "app:k");
         assert!(matches!(wrong_client, Err(GateError::Refused(Refusal::WrongClient))), "a terminal's evidence under the app's channel");
-        assert!(line(seen(whole)).is_ok());
-        assert_eq!(b.take_origin(&r.approval_id).unwrap()["client"], "chat");
+        // a terminal line is planning words with the standing of a pasted segment: it is never an answer (`specs/058` §26.3 item 7)
+        assert!(matches!(line(seen(whole)), Err(GateError::Refused(_))));
+        assert!(b.get(&r.approval_id).is_some());
     }
 
     #[tokio::test]

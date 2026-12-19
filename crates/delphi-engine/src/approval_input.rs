@@ -10,8 +10,8 @@
 //!   and can never answer it.
 //! - **Evidence** ([`Evidence`], [`tty_evidence`]): positive or absent. A terminal inside `tmux`, `screen`, a relay, with a paste,
 //!   a pipe or no TTY of its own has no evidence, and never claims `typed`.
-//! - **Forms** ([`admit`]): the bound card action takes `app_button` or `tty_key`; the words form takes an unpasted, uninserted
-//!   `app_composer` line or `tty_line`.
+//! - **Forms** ([`admit`]): the bound card action takes `app_button` or `tty_card_code`; the words form takes an unpasted, uninserted
+//!   `app_composer` line (a terminal `tty_line` is planning words, never an answer).
 //! - **The ledger** ([`Ledger`]): a card is pending with its hash, plan hash and deadline; [`Ledger::answer`] checks every item-5
 //!   condition under one lock and returns a [`Token`] binding operator, workspace, mission, card, hashes, a nonce and the deadline;
 //!   [`Ledger::consume`] spends it once and checks the plan hash again at the launch's start.
@@ -192,7 +192,8 @@ pub fn secret_leaks(secret: &SessionSecret, env: &[(String, String)], args: &[St
 pub enum OriginKind {
     AppButton,
     AppComposer,
-    TtyKey,
+    /// The card's 4-character code, confirmed by the daemon's own attempt path (`specs/058` §26.3). Replaces `tty_key`.
+    TtyCardCode,
     TtyLine,
 }
 
@@ -201,7 +202,7 @@ impl OriginKind {
         match self {
             OriginKind::AppButton => "app_button",
             OriginKind::AppComposer => "app_composer",
-            OriginKind::TtyKey => "tty_key",
+            OriginKind::TtyCardCode => "tty_card_code",
             OriginKind::TtyLine => "tty_line",
         }
     }
@@ -268,14 +269,11 @@ pub struct TtyProbe {
     pub ancestry_known: bool,
     /// The reader can see a paste (bracketed paste in raw mode). A cooked line read cannot, so it has no paste evidence either way.
     pub paste_observable: bool,
-    /// Accept a line whose paste cannot be observed (the plain line console's cooked read), recording `paste_observed: false`.
-    /// Interim, pre-existing behaviour until E3-S2 part 2 puts that console in raw mode with bracketed paste (§24.14 E3-6 item 3);
-    /// it is never set for a raw key (`tty_key`).
-    pub tolerate_cooked_line: bool,
 }
 
-const RELAY_ENV: [&str; 2] = ["TMUX", "STY"];
-const RELAY_PARENTS: [&str; 6] = ["tmux", "screen", "script", "expect", "byobu", "zellij"];
+/// A relay is detected by these variables (`specs/058` §26.3 item 1) or by one of these processes among the parents.
+const RELAY_ENV: [&str; 5] = ["TMUX", "STY", "SSH_CONNECTION", "SSH_CLIENT", "SSH_TTY"];
+const RELAY_PARENTS: [&str; 7] = ["tmux", "screen", "script", "expect", "byobu", "zellij", "sshd"];
 
 impl TtyProbe {
     /// A detected multiplexer or relay: `TMUX`, `STY`, a terminal-multiplexer parent, a `script` or `expect` parent.
@@ -303,8 +301,14 @@ pub enum NoEvidence {
     PasteUnobservable,
 }
 
-/// Terminal evidence (`tty_key` for a bound key, `tty_line` for a typed line), or why there is none.
+/// Terminal evidence for a typed line (`tty_line`, §26.3 item 1), or why there is none. A line is the operator's words for planning
+/// and never an answer, so whether a paste was seen does not decide it; what decides it is that the terminal is the one chat opened,
+/// that it was read in full, that nothing relays it and that the line was not typed while a card prompt waited. A bound key
+/// (`tty_key`) is withdrawn: a terminal allow is the card code (`approval.attempt`), never evidence in a line.
 pub fn tty_evidence(p: &TtyProbe, line: bool) -> Result<Evidence, NoEvidence> {
+    if !line {
+        return Err(NoEvidence::NotRawKey);
+    }
     if !p.own_tty {
         return Err(NoEvidence::NotOwnTty);
     }
@@ -314,22 +318,10 @@ pub fn tty_evidence(p: &TtyProbe, line: bool) -> Result<Evidence, NoEvidence> {
     if p.relayed() {
         return Err(NoEvidence::Relayed);
     }
-    if !p.paste_observable && !p.tolerate_cooked_line {
-        return Err(NoEvidence::PasteUnobservable);
-    }
-    if p.paste_marker {
-        return Err(NoEvidence::Pasted);
-    }
-    if !line && !p.paste_observable {
-        return Err(NoEvidence::PasteUnobservable);
-    }
-    if !line && !p.raw_key {
-        return Err(NoEvidence::NotRawKey);
-    }
     if !p.after_card_and_guard {
         return Err(NoEvidence::TooSoon);
     }
-    Ok(Evidence { kind: if line { OriginKind::TtyLine } else { OriginKind::TtyKey }, pasted: false, inserted: false, paste_observed: p.paste_observable })
+    Ok(Evidence { kind: OriginKind::TtyLine, pasted: p.paste_marker, inserted: false, paste_observed: p.paste_observable })
 }
 
 impl NoEvidence {
@@ -357,16 +349,16 @@ pub enum Form {
 }
 
 impl OriginKind {
-    /// A terminal origin (`tty_key` or `tty_line`).
+    /// A terminal origin (`tty_card_code` or `tty_line`).
     pub fn is_tty(self) -> bool {
-        matches!(self, OriginKind::TtyKey | OriginKind::TtyLine)
+        matches!(self, OriginKind::TtyCardCode | OriginKind::TtyLine)
     }
     /// Evidence belongs to one client: the app reports `app_*`, `delphi chat` reports `tty_*`. Anything else under that client's
     /// authentication is a claim it cannot make.
     pub fn fits(self, client: ClientKind) -> bool {
         match client {
             ClientKind::App => matches!(self, OriginKind::AppButton | OriginKind::AppComposer),
-            ClientKind::Chat => matches!(self, OriginKind::TtyKey | OriginKind::TtyLine),
+            ClientKind::Chat => matches!(self, OriginKind::TtyCardCode | OriginKind::TtyLine),
             ClientKind::Unsupported => false,
         }
     }
@@ -379,14 +371,11 @@ pub fn admit(form: Form, who: &Authenticated, ev: Option<Evidence>) -> Result<()
     if !e.kind.fits(who.kind) {
         return Err(Refusal::WrongClient);
     }
-    // strict sink: a terminal answer whose paste could not be observed is no evidence (the cooked-line tolerance is chat's alone)
-    if e.kind.is_tty() && !e.paste_observed {
-        return Err(Refusal::PasteUnobserved);
-    }
     let clean = !e.pasted && !e.inserted;
     let ok = match form {
-        Form::BoundAction => clean && matches!(e.kind, OriginKind::AppButton | OriginKind::TtyKey),
-        Form::Words => clean && matches!(e.kind, OriginKind::AppComposer | OriginKind::TtyLine),
+        Form::BoundAction => clean && matches!(e.kind, OriginKind::AppButton | OriginKind::TtyCardCode),
+        // At the terminal, "yes" and a typed line are not answers (§26.3 item 2); only the app's composer words answer.
+        Form::Words => clean && matches!(e.kind, OriginKind::AppComposer),
     };
     if ok {
         Ok(())
@@ -421,6 +410,8 @@ pub enum Refusal {
     WrongClient,
     /// A terminal answer whose reader could not observe a paste: refused at the ledger.
     PasteUnobserved,
+    /// `tty_key` evidence: withdrawn, a terminal allow is the card code (`specs/058` §26.3).
+    TtyKeyWithdrawn,
 }
 
 impl Refusal {
@@ -440,6 +431,7 @@ impl Refusal {
             Refusal::Consumed => "that approval was already used",
             Refusal::PlanChanged => "the plan changed after it was approved; nothing starts",
             Refusal::NoRandomness => "no randomness for an approval token; nothing was approved",
+            Refusal::TtyKeyWithdrawn => "a key is not an answer any more: type the card code, or approve in the Delphi app",
             Refusal::PasteUnobserved => "this terminal could not show whether the answer was pasted; approve in the Delphi app",
             Refusal::WrongClient => "this input's evidence does not belong to the client that sent it; approve in the Delphi app",
         }
@@ -654,7 +646,8 @@ pub enum LineOrigin {
 /// Classify a line.
 pub fn classify_line(who: &Result<Authenticated, Refusal>, ev: Option<Evidence>) -> LineOrigin {
     match (who, ev) {
-        (Ok(w), Some(e)) if e.kind.fits(w.kind) && !e.inserted && !(e.kind.is_tty() && !e.paste_observed) && matches!(e.kind, OriginKind::AppComposer | OriginKind::TtyLine) => LineOrigin::Words { pasted: e.pasted },
+        // a terminal line is read cooked, where a paste cannot be told from typing: it has the standing of a pasted segment
+        (Ok(w), Some(e)) if e.kind.fits(w.kind) && !e.inserted && matches!(e.kind, OriginKind::AppComposer | OriginKind::TtyLine) => LineOrigin::Words { pasted: e.pasted || e.kind == OriginKind::TtyLine },
         _ => LineOrigin::Unverified,
     }
 }
@@ -800,39 +793,27 @@ mod tests {
 
     #[test]
     fn terminal_evidence_is_positive_or_absent() {
-        let ok = TtyProbe { own_tty: true, raw_key: true, after_card_and_guard: true, ancestry_known: true, paste_observable: true, ..Default::default() };
-        assert_eq!(tty_evidence(&ok, false).unwrap().kind, OriginKind::TtyKey);
+        let ok = TtyProbe { own_tty: true, after_card_and_guard: true, ancestry_known: true, ..Default::default() };
         assert_eq!(tty_evidence(&ok, true).unwrap().kind, OriginKind::TtyLine);
-        assert_eq!(tty_evidence(&TtyProbe { own_tty: false, ..ok.clone() }, false), Err(NoEvidence::NotOwnTty));
-        assert_eq!(tty_evidence(&TtyProbe { paste_marker: true, ..ok.clone() }, false), Err(NoEvidence::Pasted));
+        // `tty_key` is withdrawn (058 §26.3): a key is never terminal evidence
+        assert_eq!(tty_evidence(&TtyProbe { raw_key: true, paste_observable: true, ..ok.clone() }, false), Err(NoEvidence::NotRawKey));
+        assert_eq!(tty_evidence(&TtyProbe { own_tty: false, ..ok.clone() }, true), Err(NoEvidence::NotOwnTty));
         assert_eq!(tty_evidence(&TtyProbe { after_card_and_guard: false, ..ok.clone() }, true), Err(NoEvidence::TooSoon));
-        // a bound key needs a verified raw-key event; a line read is not one, but is still a line
-        assert_eq!(tty_evidence(&TtyProbe { raw_key: false, ..ok.clone() }, false), Err(NoEvidence::NotRawKey));
-        assert_eq!(tty_evidence(&TtyProbe { raw_key: false, ..ok.clone() }, true).unwrap().kind, OriginKind::TtyLine);
-        // an ancestry that was not read in full is no evidence, whatever else is clean
-        for line in [false, true] {
-            let e = tty_evidence(&TtyProbe { ancestry_known: false, ..ok.clone() }, line);
-            assert_eq!(e, Err(NoEvidence::UnknownAncestry));
-        }
-        assert_eq!(tty_evidence(&TtyProbe { own_tty: true, raw_key: true, after_card_and_guard: true, ..Default::default() }, true), Err(NoEvidence::UnknownAncestry), "the default fails closed");
+        assert_eq!(tty_evidence(&TtyProbe { ancestry_known: false, ..ok.clone() }, true), Err(NoEvidence::UnknownAncestry));
+        assert_eq!(tty_evidence(&TtyProbe { own_tty: true, after_card_and_guard: true, ..Default::default() }, true), Err(NoEvidence::UnknownAncestry), "the default fails closed");
         assert!(NoEvidence::UnknownAncestry.say().contains(APPROVE_IN_APP));
-        // the plain line console's cooked line is tolerated for now (E3-S2 part 2 removes this), recorded as unobserved, never for a key
-        let cooked = TtyProbe { paste_observable: false, tolerate_cooked_line: true, ..ok.clone() };
-        assert!(!tty_evidence(&cooked, true).unwrap().paste_observed);
-        assert_eq!(tty_evidence(&cooked, false), Err(NoEvidence::PasteUnobservable), "a raw key is always observed");
-        assert!(tty_evidence(&ok, true).unwrap().paste_observed);
-        assert_eq!(tty_evidence(&TtyProbe { paste_marker: true, ..cooked }, true), Err(NoEvidence::Pasted));
-        // a reader that cannot see a paste gives no evidence; a seen paste, or a line not read after the guard, says to use the app
-        assert_eq!(tty_evidence(&TtyProbe { paste_observable: false, ..ok.clone() }, true), Err(NoEvidence::PasteUnobservable));
-        for n in [NoEvidence::PasteUnobservable, NoEvidence::Pasted, NoEvidence::TooSoon] {
+        // a cooked line's paste is unobservable; the line is still the operator's words for planning, recorded as unobserved
+        assert!(!tty_evidence(&ok, true).unwrap().paste_observed);
+        for n in [NoEvidence::Pasted, NoEvidence::TooSoon] {
             assert!(n.say().contains(APPROVE_IN_APP), "{n:?}");
         }
-        for env in ["TMUX", "STY"] {
+        // every relay signal of §26.3 item 1: the variables and the parents
+        for env in ["TMUX", "STY", "SSH_CONNECTION", "SSH_CLIENT", "SSH_TTY"] {
             let p = TtyProbe { env_names: vec![env.into()], ..ok.clone() };
-            assert_eq!(tty_evidence(&p, false), Err(NoEvidence::Relayed));
+            assert_eq!(tty_evidence(&p, true), Err(NoEvidence::Relayed), "{env}");
             assert!(NoEvidence::Relayed.say().contains(APPROVE_IN_APP));
         }
-        for parent in ["tmux", "/usr/bin/screen", "-script", "expect", "tmux-server"] {
+        for parent in ["tmux", "/usr/bin/screen", "-script", "expect", "tmux-server", "sshd", "sshd-session"] {
             assert_eq!(tty_evidence(&TtyProbe { parent_names: vec![parent.into()], ..ok.clone() }, true), Err(NoEvidence::Relayed), "{parent}");
         }
         assert!(tty_evidence(&TtyProbe { parent_names: vec!["zsh".into(), "Terminal".into(), "screenshot".into()], ..ok }, true).is_ok());
@@ -845,27 +826,27 @@ mod tests {
         let e = |kind, pasted, inserted| Some(Evidence { kind, pasted, inserted, paste_observed: true });
         use OriginKind::*;
         assert_eq!(admit(Form::BoundAction, &app, e(AppButton, false, false)), Ok(()));
-        assert_eq!(admit(Form::BoundAction, &chat, e(TtyKey, false, false)), Ok(()));
+        assert_eq!(admit(Form::BoundAction, &chat, e(TtyCardCode, false, false)), Ok(()));
         assert_eq!(admit(Form::BoundAction, &chat, e(TtyLine, false, false)), Err(Refusal::WrongForm));
-        assert_eq!(admit(Form::BoundAction, &chat, e(TtyKey, true, false)), Err(Refusal::PastedOrInserted), "a pasted key approves nothing");
+        assert_eq!(admit(Form::BoundAction, &chat, e(TtyCardCode, true, false)), Err(Refusal::PastedOrInserted));
         assert_eq!(admit(Form::Words, &app, e(AppComposer, false, false)), Ok(()));
-        assert_eq!(admit(Form::Words, &chat, e(TtyLine, false, false)), Ok(()));
+        // at the terminal "yes" and a typed line are not answers (058 §26.3 item 2)
+        assert_eq!(admit(Form::Words, &chat, e(TtyLine, false, false)), Err(Refusal::WrongForm));
         assert_eq!(admit(Form::Words, &app, e(AppComposer, true, false)), Err(Refusal::PastedOrInserted));
         assert_eq!(admit(Form::Words, &app, e(AppComposer, false, true)), Err(Refusal::PastedOrInserted));
         assert_eq!(admit(Form::Words, &app, e(AppButton, false, false)), Err(Refusal::WrongForm));
         assert_eq!(admit(Form::Words, &app, None), Err(Refusal::NoEvidence));
-        assert_eq!(admit(Form::BoundAction, &chat, None), Err(Refusal::NoEvidence), "a multiplexer has no evidence: neither form approves");
+        assert_eq!(admit(Form::BoundAction, &chat, None), Err(Refusal::NoEvidence));
         // evidence belongs to the client that sent it
         assert_eq!(admit(Form::Words, &app, e(TtyLine, false, false)), Err(Refusal::WrongClient), "tty evidence under app auth");
-        assert_eq!(admit(Form::BoundAction, &app, e(TtyKey, false, false)), Err(Refusal::WrongClient));
+        assert_eq!(admit(Form::BoundAction, &app, e(TtyCardCode, false, false)), Err(Refusal::WrongClient));
         assert_eq!(admit(Form::BoundAction, &chat, e(AppButton, false, false)), Err(Refusal::WrongClient), "app evidence under chat auth");
         assert_eq!(admit(Form::Words, &chat, e(AppComposer, false, false)), Err(Refusal::WrongClient));
-        // strict sinks: a terminal answer whose paste was not observed is refused, here and as words
-        let cooked = |kind| Some(Evidence { kind, pasted: false, inserted: false, paste_observed: false });
-        assert_eq!(admit(Form::Words, &chat, cooked(TtyLine)), Err(Refusal::PasteUnobserved));
-        assert_eq!(admit(Form::BoundAction, &chat, cooked(TtyKey)), Err(Refusal::PasteUnobserved));
-        assert_eq!(classify_line(&Ok(chat.clone()), cooked(TtyLine)), LineOrigin::Unverified, "an unobserved paste is no words");
-        assert!(Refusal::PasteUnobserved.say().contains(APPROVE_IN_APP));
+        // a terminal line is words with the standing of a pasted segment: it plans, it never authorizes
+        let line = Some(Evidence { kind: TtyLine, pasted: false, inserted: false, paste_observed: false });
+        assert_eq!(classify_line(&Ok(chat.clone()), line), LineOrigin::Words { pasted: true });
+        assert!(!classify_line(&Ok(chat.clone()), line).may_authorize());
+        assert!(classify_line(&Ok(chat.clone()), line).reaches_trusted_planner());
     }
 
     #[test]

@@ -758,6 +758,17 @@ pub fn command_stop(pf: crate::summary::Preflight, confirmed: bool, off_words: &
     }
 }
 
+/// An `approval.challenge` or `approval.attempt` refusal: forbidden, with the reason and the line that says where to approve. It never
+/// carries a code or the text typed.
+fn attempt_error(reason: &str) -> RpcError {
+    let say = match reason {
+        "tty_key_withdrawn" => crate::approval_input::Refusal::TtyKeyWithdrawn.say(),
+        "terminal_allow_needs_card_code" => "a terminal allows a card only by typing its card code; approve in the Delphi app",
+        _ => "this terminal cannot allow the card: approve in the Delphi app",
+    };
+    RpcError { code: code::FORBIDDEN, message: say.into(), data: Some(json!({"reason": reason})) }
+}
+
 fn need_console(ctx: &CallContext) -> Result<(), RpcError> {
     if ctx.scope == Scope::Console {
         Ok(())
@@ -5757,6 +5768,46 @@ impl EngineService {
         Ok(json!({"task_id": task_id, "mission_id": mid}))
     }
 
+    /// `approval.challenge {card_id, report}` (`specs/058` §26.3 item 3): the card code, for the console session that may hold it. The
+    /// reply is the only place the code goes: it is not an event, a snapshot, a log line or an error, and a refusal says only that the
+    /// card is app-only.
+    fn approval_challenge(&self, p: Value, ctx: CallContext) -> RpcOutcome {
+        need_console(&ctx)?;
+        let Some(id) = p["card_id"].as_str() else { return Err(err(code::INVALID_PARAMS, "`card_id` is required")) };
+        let report = crate::approval_gate::ChallengeReport::of(&p["report"]);
+        let peer = delphi_core::hub::peer_pid_of(ctx.client_id);
+        match self.engine.broker.challenge(id, ctx.client_id, peer, &report) {
+            Ok(c) => Ok(json!({"code": c})),
+            Err(r) => Err(attempt_error(r.reason())),
+        }
+    }
+
+    /// `approval.attempt {card_id, card_hash, plan_hash, edit_hash, action, code}` (§26.3 item 4): a typed code, checked in one step.
+    fn approval_attempt(&self, p: Value, ctx: CallContext) -> RpcOutcome {
+        need_console(&ctx)?;
+        let (Some(id), Some(card_hash), Some(plan_hash), Some(action), Some(code_text)) = (p["card_id"].as_str(), p["card_hash"].as_str(), p["plan_hash"].as_str(), p["action"].as_str(), p["code"].as_str()) else {
+            return Err(err(code::INVALID_PARAMS, "`card_id`, `card_hash`, `plan_hash`, `action` and `code` are required"));
+        };
+        let workspace = p["workspace"].as_str().map(String::from).unwrap_or_else(|| self.engine.broker.get(id).map(|r| r.workspace).unwrap_or_default());
+        let a = crate::approval_gate::Attempt { workspace: &workspace, id, card_hash, plan_hash, edit_hash: p["edit_hash"].as_str().unwrap_or(""), action, code: code_text };
+        let by = format!("console-{}", ctx.client_id);
+        match self.engine.broker.attempt(ctx.client_id, &a, &by) {
+            Ok(r) => Ok(r.event_payload(id, &by)),
+            Err(crate::approval_gate::AttemptError::Reason(why)) => Err(attempt_error(why)),
+        }
+    }
+
+    /// `approval.challenge_withdraw {card_id}`: end the challenge for good; the code then works for no one.
+    fn approval_challenge_withdraw(&self, p: Value, ctx: CallContext) -> RpcOutcome {
+        need_console(&ctx)?;
+        let Some(id) = p["card_id"].as_str() else { return Err(err(code::INVALID_PARAMS, "`card_id` is required")) };
+        if self.engine.broker.challenge_withdraw(id, ctx.client_id) {
+            Ok(json!({"withdrawn": true}))
+        } else {
+            Err(attempt_error("wrong_session"))
+        }
+    }
+
     fn approval_resolve(&self, p: Value, ctx: CallContext) -> RpcOutcome {
         need_console(&ctx)?;
         self.resolve_card(&p, &format!("console-{}", ctx.client_id), ClientKind::Chat)
@@ -5791,10 +5842,11 @@ impl EngineService {
         let gated = match (approving, client) {
             (false, _) => None,
             (true, ClientKind::App) => Some((Form::BoundAction, crate::approval_gate::app_evidence_of(p))),
-            (true, _) if p["origin"].is_object() => match crate::approval_gate::tty_evidence_of(&p["origin"]) {
-                Ok(ev) => Some((Form::Words, Some(ev))),
-                Err(why) => return Err(err(code::FORBIDDEN, why.say())),
-            },
+            // A terminal allow is the card code, through `approval.attempt` (`specs/058` §26.3): a `tty_key` is withdrawn, and a line, "yes"
+            // or any other origin report is not an answer.
+            (true, _) if p["origin"].is_object() => {
+                return Err(attempt_error(if p["origin"]["kind"].as_str() == Some("tty_key") { "tty_key_withdrawn" } else { "terminal_allow_needs_card_code" }));
+            }
             (true, _) => None,
         };
         let result = match gated {
@@ -7954,6 +8006,9 @@ impl Extension for ServiceExt {
                 "xenia.admin.decide" => svc.xenia_admin_decide(params, ctx).await,
                 "approval.list" => Ok(svc.pending_json_for(ctx.scope)),
                 "approval.resolve" => svc.approval_resolve(params, ctx),
+                "approval.challenge" => svc.approval_challenge(params, ctx),
+                "approval.attempt" => svc.approval_attempt(params, ctx),
+                "approval.challenge_withdraw" => svc.approval_challenge_withdraw(params, ctx),
                 "approval.relay_resolve" => svc.approval_relay_resolve(params, ctx),
                 "usage.get" => svc.usage_get(params).await,
                 "models.get" => svc.models_get(),

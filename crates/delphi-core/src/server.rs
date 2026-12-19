@@ -782,6 +782,7 @@ impl Daemon {
         // ── Authenticated phase.
         let queue = ClientQueue::new(self.cfg.queue_cap);
         let client_id = self.hub.attach(scope, queue.clone());
+        self.hub.note_peer(client_id, peer_pid);
         // The `hello` reply, with the seat when the console claimed it (`specs/136` §3.2 item 2). A refusal ends the connection.
         let seat_cut = Arc::new(Notify::new());
         let mut driver = None;

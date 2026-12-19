@@ -477,6 +477,11 @@ impl Broker {
         self.state.lock().unwrap().resolved.get(approval_id).map(|(_, by)| by.clone())
     }
 
+    /// Whether a pending card's deadline has passed (an answer then reports it timed out).
+    pub(crate) fn deadline_passed(&self, approval_id: &str) -> bool {
+        self.state.lock().unwrap().pending.get(approval_id).is_some_and(|p| tokio::time::Instant::now() >= p.deadline)
+    }
+
     pub fn get(&self, approval_id: &str) -> Option<Request> {
         self.state.lock().unwrap().pending.get(approval_id).map(|p| p.req.clone())
     }

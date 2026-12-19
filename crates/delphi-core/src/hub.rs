@@ -169,6 +169,13 @@ struct HubInner {
     relay_filter: Option<RelayFilter>,
 }
 
+static PEER_PIDS: std::sync::LazyLock<Mutex<std::collections::HashMap<u64, i32>>> = std::sync::LazyLock::new(|| Mutex::new(std::collections::HashMap::new()));
+
+/// The process id of a connected client's peer, from its socket credentials, or `None` when it is gone or unknown.
+pub fn peer_pid_of(client_id: u64) -> Option<i32> {
+    PEER_PIDS.lock().unwrap().get(&client_id).copied()
+}
+
 #[derive(Clone, Default)]
 pub struct Hub {
     inner: Arc<Mutex<HubInner>>,
@@ -177,6 +184,14 @@ pub struct Hub {
 impl Hub {
     pub fn new() -> Hub {
         Hub::default()
+    }
+
+    /// Remember the process id the daemon read from a client's socket credentials (the card-code challenge asks where a console
+    /// runs; `specs/058` §26.3 item 3). Forgotten when the client detaches.
+    pub fn note_peer(&self, id: u64, pid: Option<i32>) {
+        if let Some(pid) = pid {
+            PEER_PIDS.lock().unwrap().insert(id, pid);
+        }
     }
 
     pub fn attach(&self, scope: Scope, queue: Arc<ClientQueue>) -> u64 {
@@ -188,6 +203,7 @@ impl Hub {
     }
 
     pub fn detach(&self, id: u64) {
+        PEER_PIDS.lock().unwrap().remove(&id);
         if let Some(c) = self.inner.lock().unwrap().clients.remove(&id) {
             c.queue.close();
         }
