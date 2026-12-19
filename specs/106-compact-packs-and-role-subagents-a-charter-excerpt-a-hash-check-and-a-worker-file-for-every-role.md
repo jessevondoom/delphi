@@ -188,6 +188,8 @@ The operator asked on 2026-11-14 for approaches to the gaps left after the first
 
    **Erratum (operator, 2026-12-12): the bound is 26,624 bytes (26 KiB).** In the operator's words: "approve a 106 erratum raising the orchestrator pack cap to 26 KiB". Amendment 107-A2 (slice A2-M1) adds four orchestrator rules that measured the compact pack at 25,470 bytes in their tightest wording, against 24,576. The raise is for the orchestrator's compact pack only; no other role's bound changes. The size test asserts at most 26,624 bytes.
 
+   **Erratum 2 (draft, 2026-12-19): the bound is 27,648 bytes (27 KiB).** `specs/070`-A3's charter §1.3 sentence (PR #1329) adds 322 bytes to every role's charter excerpt. With it, the orchestrator's compact pack measures 26,769 bytes on `main` at `3f1ec1fa7`, 145 over 26,624. Measured without it: 26,447. Asked how to unblock #1329, the operator chose "Raise cap to 27 KiB (Recommended)" over trimming the orchestrator's manifest or shortening the approved sentence. This text is the erratum that choice asks for; it takes effect only on the operator's approval of it. The raise is for the orchestrator's compact pack only. The size test asserts at most 27,648 bytes, and the orchestrator's §9 pin moves to its measured 26,769. The other roles' pins are re-measured with the sentence applied (§9; `crates/delphi/src/pack_size_tests.rs`), which also fixes the writer's pin-plus-10% check that #1329 fails (20,031 against 19,831). The whole-pack bound of §16.1 item 3 rises by the same 1 KiB, so the card's room is unchanged (§16.1, Erratum 2 note).
+
 | Slice | Content | Hours |
 | :-- | :-- | --: |
 | G2 | the subagent-start hook, inlined packs for other hosts, `--check` staleness, one live run | 8-10 |
@@ -594,6 +596,8 @@ Shortening the "dispatch when" lines, the remedy item 4 names, recovers at most 
 1. **The base pack** is the orchestrator's compact pack as `Packs::pack_for` renders it before the card block is inserted. It is measured in UTF-8 bytes, before the MCP display line and any task passages are added. Every existing check on the compact pack applies to the base pack, unchanged: the 26 KiB cap of §11 G1 item 3 (26,624 bytes) and the measured-pin-plus-10-percent check of §9 (`crates/delphi/src/pack_size_tests.rs`). Neither is raised.
 2. **The card block** is everything the insertion adds: its heading, its delimiters, separators and rows. It is charged to the card and is at most 4 KiB (4,096 bytes), checked by the card's own test.
 3. **The whole pack**, base plus card block, is at most 30,720 bytes. Neither part can borrow the other's room, because items 1 and 2 bind each part separately.
+
+   **Erratum 2 note (draft, 2026-12-19).** With §11 G1 item 3's Erratum 2, the 26 KiB cap in item 1 reads 27 KiB (27,648 bytes), and the whole pack in item 3 is at most 31,744 bytes. The card's own 4 KiB bound (item 2) does not change. Without the second raise, the base pack at 26,769 plus a 3,808-byte card would leave 143 bytes under 30,720, and any later orchestrator rule would fail the whole-pack check instead of the base cap. The constants in slice 106-A5's code (`BASE_PACK_CAP`, `WHOLE_PACK_MAX`) follow these numbers, in whichever of the two pull requests merges second.
 4. **When a check fails:**
    - If the card is over its budget, its "dispatch when" text is shortened first.
    - If the base is over, the base check fails and base content is trimmed in its own change. Shortening the card never compensates for the base.
