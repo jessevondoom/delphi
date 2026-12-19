@@ -1,12 +1,12 @@
 //! `delphi forge ...` (spec 135): slice claims (F0), the finisher (F1) and the heavy-work register (A5-H1, `forge_heavy.rs`) and
-//! `forge status` (A5-V1, `forge_status.rs`). No
+//! `forge status` (A5-V1, `forge_status.rs`) and `forge clean` (A10-C1, `forge_clean.rs`). No
 //! daemon; a process only with `finish --gates` (F1b, `finisher_gates.rs`).
 
 use crate::slice_claims::{self, Out};
 use std::path::PathBuf;
 
 /// Flags that take a value, so a value is never read as a positional word.
-const VALUE_FLAGS: [&str; 11] = ["--repo", "--home", "--by", "--ttl", "--spec", "--slice", "--wait", "--section", "--expect", "--pid", "--tier"];
+const VALUE_FLAGS: [&str; 12] = ["--project", "--repo", "--home", "--by", "--ttl", "--spec", "--slice", "--wait", "--section", "--expect", "--pid", "--tier"];
 
 fn positionals(args: &[String]) -> Vec<String> {
     let mut out = Vec::new();
@@ -28,7 +28,7 @@ fn has(args: &[String], f: &str) -> bool {
 }
 
 pub fn usage() -> &'static str {
-    "usage: delphi forge claim <spec> <slice> [--by <holder>] [--ttl <dur>] [--take] [--local] [--repo <dir>] [--home <dir>]\n       delphi forge claim --spec-number [--by <holder>] [--ttl <dur>] [--local] [--repo <dir>] [--home <dir>]\n       delphi forge release <spec> <slice> [--by <holder>] [--local] [--repo <dir>] [--home <dir>]\n       delphi forge release --spec-number <NNN> [--by <holder>] [--repo <dir>]\n       delphi forge list [--all] [--json] [--sweep] [--local] [--repo <dir>] [--home <dir>]\n       delphi forge finish [--check] [--gates [--fast-only]] [--spec <spec> --slice <slice>] [--body] [--repo <dir>] [--home <dir>]\n       delphi forge tracker [--spec <spec>] [--repo <dir>]\n       delphi forge tracker migrate [--spec <spec> | --section <heading>] [--dry-run] [--repo <dir>]\n       delphi forge ready <PR> [--wait <dur>] [--repo <dir>]\n       delphi forge preflight <PR> [--json] [--repo <dir>] [--home <dir>]\n       delphi forge sync [<PR>] [--continue | --abort] [--push] [--json] [--repo <dir>] [--home <dir>]\n       delphi forge stops [--all] [--json] [--repo <dir>] [--home <dir>]\n       delphi forge heavy start <what> [--expect <dur>] [--pid <pid>] [--tier <1-5>] [--by <holder>] [--force] [--json] [--repo <dir>] [--home <dir>]\n       delphi forge heavy done [<id>] [--by <holder>] [--json] [--repo <dir>]\n       delphi forge status [--json] [--repo <dir>] [--home <dir>]"
+    "usage: delphi forge claim <spec> <slice> [--by <holder>] [--ttl <dur>] [--take] [--local] [--repo <dir>] [--home <dir>]\n       delphi forge claim --spec-number [--by <holder>] [--ttl <dur>] [--local] [--repo <dir>] [--home <dir>]\n       delphi forge release <spec> <slice> [--by <holder>] [--local] [--repo <dir>] [--home <dir>]\n       delphi forge release --spec-number <NNN> [--by <holder>] [--repo <dir>]\n       delphi forge list [--all] [--json] [--sweep] [--local] [--repo <dir>] [--home <dir>]\n       delphi forge finish [--check] [--gates [--fast-only]] [--spec <spec> --slice <slice>] [--body] [--repo <dir>] [--home <dir>]\n       delphi forge tracker [--spec <spec>] [--repo <dir>]\n       delphi forge tracker migrate [--spec <spec> | --section <heading>] [--dry-run] [--repo <dir>]\n       delphi forge ready <PR> [--wait <dur>] [--repo <dir>]\n       delphi forge preflight <PR> [--json] [--repo <dir>] [--home <dir>]\n       delphi forge sync [<PR>] [--continue | --abort] [--push] [--json] [--repo <dir>] [--home <dir>]\n       delphi forge stops [--all] [--json] [--repo <dir>] [--home <dir>]\n       delphi forge heavy start <what> [--expect <dur>] [--pid <pid>] [--tier <1-5>] [--by <holder>] [--force] [--json] [--repo <dir>] [--home <dir>]\n       delphi forge heavy done [<id>] [--by <holder>] [--json] [--repo <dir>]\n       delphi forge status [--json] [--repo <dir>] [--home <dir>]\n       delphi forge clean [--project <path>] [--json] [--home <dir>]\n       delphi forge clean --check <path> <tip> <branch>\n       delphi forge clean --check-cache <path>"
 }
 
 fn now() -> i64 {
@@ -118,6 +118,7 @@ pub fn exec(args: &[String]) -> Out {
             &crate::forge_heavy::RealMachine,
         ),
         Some("heavy") => heavy(rest, &pos, &repo, &home, by.as_deref(), &usage_err),
+        Some("clean") => clean(rest, &pos, &home, &usage_err),
         _ => usage_err("name a subcommand"),
     }
 }
@@ -163,6 +164,34 @@ fn heavy(rest: &[String], pos: &[String], repo: &std::path::Path, home: &std::pa
             h::done(&dir, id, &holder, json, now(), &m)
         }
         _ => usage_err("heavy takes start or done"),
+    }
+}
+
+/// `forge clean` (spec 135 §24, erratum E1): a report, or the read-only recheck of one worktree or cache. Deletes nothing.
+fn clean(rest: &[String], pos: &[String], home: &std::path::Path, usage_err: &dyn Fn(&str) -> Out) -> Out {
+    use crate::forge_clean as c;
+    let (check, check_cache) = (has(rest, "--check"), has(rest, "--check-cache"));
+    let project = match (check, check_cache, pos) {
+        (false, false, []) => crate::flag(rest, "--project").map(PathBuf::from).unwrap_or_else(|| PathBuf::from(".")),
+        (true, false, [path, _, _]) | (false, true, [path]) => PathBuf::from(path),
+        (true, true, _) => return usage_err("clean takes --check or --check-cache, not both"),
+        (true, false, _) => return usage_err("clean --check takes <path> <tip> <branch>"),
+        (false, true, _) => return usage_err("clean --check-cache takes one <path>"),
+        _ => return usage_err("clean takes no words; name the project with --project"),
+    };
+    let cfg_repo = if check_cache { PathBuf::from(".") } else { project.clone() };
+    let cfg = match c::config(home, &cfg_repo) {
+        Ok(cfg) => cfg,
+        Err(e) => return Out { code: 4, out: String::new(), err: format!("delphi forge clean: {}", e) },
+    };
+    let user_home = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("/"));
+    let machine_dir = crate::machine::machine_dir();
+    let req = c::Req { project: &project, home, machine_dir: &machine_dir, user_home: &user_home, cfg: &cfg, json: has(rest, "--json"), now: now() };
+    let mut runner = c::SystemRunner::default();
+    match pos {
+        [_, tip, branch] if check => c::check(&req, &project, tip, branch, &mut runner, &c::RealSys),
+        [_] if check_cache => c::check_cache(&req, &project, &c::RealSys),
+        _ => c::report(&req, &mut runner, &c::RealSys),
     }
 }
 
@@ -229,5 +258,9 @@ mod tests {
         }
         assert_eq!(exec(&v(&["heavy", "done", "a", "b"])).code, 2);
         assert_eq!(exec(&v(&["status", "x"])).code, 2);
+        assert_eq!(exec(&v(&["clean", "x"])).code, 2);
+        assert_eq!(exec(&v(&["clean", "--check", "/p", "t"])).code, 2);
+        assert_eq!(exec(&v(&["clean", "--check-cache"])).code, 2);
+        assert_eq!(exec(&v(&["clean", "--check", "--check-cache", "/p"])).code, 2);
     }
 }

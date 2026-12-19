@@ -1,0 +1,67 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://delphi.dev/schemas/forge-clean.schema.json",
+  "title": "delphi forge clean --json",
+  "description": "What `delphi forge clean --json` prints (specs/135 section 24.3 item 5 and erratum E1 item 5): the disk use per filesystem, the result of the one fetch, one row per worktree of the repository (`remove` or `keep` with its reason) and one row per directory under `[forge] cache_globs` (`remove-cache` or `keep-cache`). Each `remove` and `remove-cache` row carries the exact command for the agent's host to run; Delphi deletes nothing, and a row is a fact, not a permission (section 24.4). Implemented by `crates/delphi/src/forge_clean.rs`.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["disk", "fetch", "rows", "caches"],
+  "properties": {
+    "disk": {
+      "type": "array",
+      "description": "One entry per filesystem that holds a worktree, the common git directory or a listed cache.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["mount", "percent", "limit", "above_limit"],
+        "properties": {
+          "mount": { "type": "string" },
+          "percent": { "type": "integer", "minimum": 0, "maximum": 100, "description": "Used over used plus available, rounded up, as df shows it." },
+          "limit": { "type": "integer", "minimum": 50, "maximum": 99, "description": "[forge] disk_clean_percent." },
+          "above_limit": { "type": "boolean", "description": "percent is above limit on this mount: the skill cleans this mount's remove and remove-cache rows before building." }
+        }
+      }
+    },
+    "fetch": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["ok", "error"],
+      "properties": {
+        "ok": { "type": "boolean" },
+        "error": { "type": ["string", "null"], "description": "Why the fetch (or the read of the remote's HEAD) failed; then every worktree is kept and no command is printed." }
+      }
+    },
+    "rows": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["path", "branch", "mount", "verdict", "reason", "commands"],
+        "properties": {
+          "path": { "type": "string" },
+          "branch": { "type": ["string", "null"] },
+          "mount": { "type": ["string", "null"] },
+          "verdict": { "enum": ["remove", "keep"] },
+          "reason": { "type": ["string", "null"], "description": "The first rule of section 24.2 that failed; null for remove." },
+          "commands": { "type": "array", "maxItems": 1, "items": { "type": "string", "pattern": "^delphi forge clean --check '" }, "description": "For remove: `delphi forge clean --check '<path>' '<tip>' '<branch>' && git -C '<main checkout>' worktree remove --force '<path>'`. Empty for keep." }
+        }
+      }
+    },
+    "caches": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["path", "bytes", "mount", "verdict", "reason", "commands"],
+        "properties": {
+          "path": { "type": "string" },
+          "bytes": { "type": ["integer", "null"], "minimum": 0, "description": "Bytes on disk; null when it was not measured." },
+          "mount": { "type": ["string", "null"] },
+          "verdict": { "enum": ["remove-cache", "keep-cache"] },
+          "reason": { "type": ["string", "null"], "description": "The first rule of erratum E1 item 2 that failed; null for remove-cache." },
+          "commands": { "type": "array", "maxItems": 1, "items": { "type": "string", "pattern": "^delphi forge clean --check-cache '" }, "description": "For remove-cache: `delphi forge clean --check-cache '<path>' && rm -rf -- '<path>'`. Empty for keep-cache." }
+        }
+      }
+    }
+  }
+}
