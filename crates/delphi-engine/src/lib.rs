@@ -3,6 +3,7 @@
 //! `delphi-engine`: what runs inside the daemon: tools, approvals and the agent loop.
 
 pub mod agent_pool;
+pub mod ask_inputs;
 pub mod app_audit;
 pub mod app_cache;
 pub mod app_connect;
@@ -159,6 +160,7 @@ pub mod note_record;
 pub mod parity;
 pub mod plan;
 pub mod approval_input;
+pub mod approval_gate;
 pub mod talk_only;
 #[cfg(test)]
 mod talk_only_tests;
