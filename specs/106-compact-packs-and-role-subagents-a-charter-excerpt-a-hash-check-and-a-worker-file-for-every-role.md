@@ -4,7 +4,7 @@ title: "106: Compact packs and role subagents: a charter excerpt, a hash check, 
 author: architect
 timestamp: 2026-11-13T00:00:00Z
 status: approved   # by the operator, 2026-11-13, in a host session ("approve all your plans and suggestions and go"). The approval was given to the plan this spec carries out (workstream 2: a deterministic governance digest with the full charter by reference, `pack_hash` in `list_roles`, fetch-if-changed, agent files for every role) BEFORE this text was written; the operator has not read the text.
-approved_by: "operator (2026-11-13, in advance, on the plan; erratum to §11 G1 item 3, 2026-12-12: \"approve a 106 erratum raising the orchestrator pack cap to 26 KiB\"; Erratum 2 to §11 G1 item 3 and §16.1, 2026-12-19, PR #1342, at 0f7a9bbd0: \"approve 106 erratum 2 at 0f7a9bbd0\")"
+approved_by: "operator (2026-11-13, in advance, on the plan; erratum to §11 G1 item 3, 2026-12-12: \"approve a 106 erratum raising the orchestrator pack cap to 26 KiB\"; Erratum 2 to §11 G1 item 3 and §16.1, 2026-12-19, PR #1342, at 0f7a9bbd0: \"approve 106 erratum 2 at 0f7a9bbd0\"; 106-A9 approved 2026-12-19, PR #1353, at 83b68b565, \"approve 087-A3 at 425524276, 001-A11 at 0fb22d998 and 106-A9 at 83b68b565, and skip A9b\")"
 governed_by: "GOVERNANCE.md"
 review_rubric: "REVIEW.md"
 source_type: internal_generated
@@ -631,9 +631,9 @@ Shortening the "dispatch when" lines, the remedy item 4 names, recovers at most 
 
 The worker-file tool list gains `record_finding` for every role (spec 116 §5 items 2, 4, 10). Approved by the operator, 2026-12-16.
 
-## 18. Amendment 106-A9: compacting the role packs without losing a rule (draft, 2026-12-19; release 0.7.5)
+## 18. Amendment 106-A9: compacting the role packs without losing a rule (approved 2026-12-19; release 0.7.5)
 
-**Status: draft, revision 2.** Asked for by the operator on 2026-12-19, in a host session: "and check for compaction opportunities in the agent packs wthout losing context or capability", and, in the same session, "pull the pack compation into 0.7.5 because it fits and provides immediate benefit". Written by the architect.
+**Status: approved** by the operator on 2026-12-19 (PR #1353, at 83b68b565), in their words: "approve 087-A3 at 425524276, 001-A11 at 0fb22d998 and 106-A9 at 83b68b565, and skip A9b". Revision 2. A9b is not built (OD-1). Asked for by the operator on 2026-12-19, in a host session: "and check for compaction opportunities in the agent packs wthout losing context or capability", and, in the same session, "pull the pack compation into 0.7.5 because it fits and provides immediate benefit". Written by the architect.
 - **Reviews.** Cross-family red-team read t_0008: changes, no P0. Answered here. No Council has read it.
 - **Scope.** It edits governed manifests, and optionally adds one compact-pack filter in code (A9b, OD-1). It drops no rule (§18.4). `context/heuristics.md` is not edited.
 - **Out of scope:** orchestrator items O1-O5 (`specs/087` §14 S9).
@@ -765,7 +765,7 @@ The cross-family red-team read of this revision. Points to attack:
 
 ### 18.7 Decisions for the operator
 
-- **OD-1: build A9b?** Recommended: no. About 1.2 KB in all, for a new filter class and 2 h. Revisit if a second host-inert release rule appears.
+- **OD-1: build A9b?** Answered by the operator, 2026-12-19: "skip A9b". Recommended: no. About 1.2 KB in all, for a new filter class and 2 h. Revisit if a second host-inert release rule appears.
 
 ### 18.8 Simpler alternative considered
 
