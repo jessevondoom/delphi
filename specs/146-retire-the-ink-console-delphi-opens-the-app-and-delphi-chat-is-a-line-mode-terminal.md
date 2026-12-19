@@ -1234,3 +1234,40 @@ Revision 7 answered reads 6 and 7. Revision 8 answers reads 8 and 9:
 - the attempt carries its action, and a match resolves the card in one step (058 §26.3 item 4).
 
 Revision 9 answers read 10: a line holding the live code is never sent as chat, escaped or not (item 4, form 0); the prompt boundary is one flush of all unread input with a notice that claims nothing it can't observe (item 6); a replacement excludes every earlier code of the request (058 §26.3 item 5); the guarantee says "only by chance"; AC-A7-2 adds the scoped, malformed, escaped and replacement cases. Inventory row 66, raised by reads 8 and 10, came from `main`; `main` is merged in and it is no longer in this pull request's diff. Revision 10 answers read 11: form 0 is checked before every other rule, and `s 4KQ77` moves to the dropped cases (P0); ordinary chat is held while the code is live, so sending never reveals a match (form 6); replacements are capped (058 §26.3 item 5) and the bound restated; the flush runs once per challenge, fails closed, and the tests don't assert the notice. Revision 11 answers read 12, which found no P0: held chat is released only after the daemon confirms the challenge is over, and discarded otherwise (form 6, item 6, AC-A7-2); the cap gets its test (058 AC-A14-3). The receipted reads of revisions 9 and 10 got no answer from the daemon under a machine load near 87. Read 13, the red-team subagent on revision 11 at `3d74fd4b6`, found P0 0 · P1 0 and accepted; the operator's approval took effect then. The operator's approval ("1330 is approved", 2026-12-18) takes effect once a red-team read finds no P0.
+
+## 19. Amendment 146-A8: a terminal allow is "y" again; the card code is deferred (DRAFT, revision 4)
+
+**Status: draft.** It governs only once the operator approves it, and is paired with 058-A15 (058 §27), whose reasons (058 §27.1) and accepted risk (058 §27.2) it shares. Where §18 differs, this section governs once it is approved. §18's card code is deferred, not withdrawn (058 §27.3 item 6).
+
+### 19.1 The change
+
+1. **§2.2 item 1 stands unchanged.** `delphi chat` stays in line mode, reads cooked lines, and never writes bracketed-paste, cursor or erase sequences.
+2. **The prompt line.**
+   - Amber and other non-Red cards: `allow? y = allow  (a = similar, s = this session, d = details, Enter = deny, \ sends a line as chat)`.
+   - Red cards: `allow? y = allow  (d = details, Enter = deny, \ sends a line as chat)`.
+3. **What counts as an answer while a card's prompt is waiting**, sorted in this order before anything is sent:
+   1. **A line starting with `\`** is ordinary chat with the `\` removed.
+   2. **`y`, `yes` or `/y`** allows once, with `tty_confirm` evidence (058 §27.3 item 1).
+   3. **`a`, `s`, `/a` or `/s`** allows "similar" or "this session". On a Red card, or where the daemon refuses the scope (058 §27.3 item 2), `delphi chat` prints the refusal and the prompt again.
+   4. **`n`, `no`, an empty line, `d`, `/n`, `/d`** deny or show details.
+   5. **Any other line** is ordinary chat, sent as today. It doesn't answer the card, and the prompt is printed again.
+4. **The input boundary** is 058 §27.3 item 3: one reader serialised with the discards, prompt generations, and two discards (`delphi chat`'s own buffered input and the terminal's) at the prompt and at the end of the 300 ms focus guard, with `too soon: type y again` for an early answer.
+5. **Where the terminal has no evidence** (§18.2 item 7, unchanged in effect): with stdin not a terminal, no answer is sent at all. In tmux, screen or ssh, with stdout redirected, or when the daemon refuses `tty_confirm` (058 §27.3 items 2 and 4, for example `sandbox_off` or `scope_refused`), the card is printed with `approve in the Delphi app` and the reason, and deny and details still work. Scope refusals come from the daemon; `delphi chat`'s own hints are display only.
+6. **Superseded while this section governs:** §18.2 items 2 to 7 (the code, its prompt, grammar, strikes and boundary) and AC-A7-1 to AC-A7-5, the code's golden transcript and the walkthrough's code steps. They are suspended with 058 §26, not deleted.
+7. **Unchanged:** the meaning of allow, similar, session, deny and details; the default deny; the payload hash on the answer and the refusal of a changed action; "Red cards always ask the operator".
+
+### 19.2 Acceptance criteria
+
+- **AC-A8-1 (the answers).** The test is `spec_146_a8_a_card_is_allowed_with_y`, on a pseudo-terminal for stdin and stdout. `y`, `yes` and `/y` allow once with `tty_confirm`; on an Amber card `a`, `s`, `/a` and `/s` allow their scope; on a Red card `a` and `s` are refused and the card stays pending; `\yes` is sent as chat `yes` and answers nothing; `ok` is sent as chat and answers nothing; deny and details work as AC-3 says.
+- **AC-A8-2 (the input boundary).** The test is `spec_146_a8_early_input_is_never_an_answer`, with a controlled monotonic clock. Each of these allows nothing: a `y` line queued unread before the prompt; a `y` already in `delphi chat`'s own read buffer when the prompt is printed; a partial `y` typed before the prompt and finished after it; a `y` typed inside the guard and read after it; a failing `tcflush` at either discard (by the test seam); after a replacement card, a `y` read before the new prompt's second discard (it answers neither card); and a read started before the second discard whose result the test seam delivers only after it (the read itself isn't delayed). An idle terminal doesn't delay the second discard past 50 ms. A `y` typed after the guard's discard allows once.
+- **AC-A8-3 (no evidence).** The test is `spec_146_a8_no_evidence_means_no_terminal_allow`. With `TMUX`, `STY` or `SSH_TTY` set, a `script` parent, or stdout redirected, `y` allows nothing and the app line is printed; with stdin not a terminal, no RPC is sent. A daemon refusal of `sandbox_off` prints its reason and the app line.
+- **AC-1 and AC-3 carry forward**, with the allow forms of item 3. The golden transcript is updated for the new prompt.
+- **The screen-reader walkthrough** (VoiceOver, §12.3) passes when the operator, without looking, hears the card's action and scope and the prompt, and allows with `y`.
+
+### 19.3 Where the work goes (no new slice)
+
+The work is 058 E3-S2 part 2a, now *the terminal yes* (058 §27.3 item 8). The tests go in `crates/delphi/tests/chat_line.rs`. No raw-mode reader is built, and no gate path changes.
+
+### 19.4 Review
+
+Revision 4 adds the non-blocking reader and moves the test's delay to the result's delivery. Revision 3 adds the serialised reader and the delayed-read test (item 4, AC-A8-2), answering the confirming read of revision 2. Revision 2 answers the red-team read of revision 1 together with 058-A15 (058 §27.5): the two-discard boundary and generations (item 4, AC-A8-2), daemon-side scope refusal (item 5), and the explicit suspension of §18's code text (item 6).

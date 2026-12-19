@@ -505,12 +505,48 @@
       "line": 2046,
       "number": "26.5",
       "title": "Review"
+    },
+    {
+      "level": 2,
+      "line": 2060,
+      "number": "27",
+      "title": "Amendment 058-A15: a plain terminal \"yes\" allows a card; the card code is deferred (DRAFT, revision 4)"
+    },
+    {
+      "level": 3,
+      "line": 2064,
+      "number": "27.1",
+      "title": "Why"
+    },
+    {
+      "level": 3,
+      "line": 2073,
+      "number": "27.2",
+      "title": "What this accepts"
+    },
+    {
+      "level": 3,
+      "line": 2079,
+      "number": "27.3",
+      "title": "The change"
+    },
+    {
+      "level": 3,
+      "line": 2122,
+      "number": "27.4",
+      "title": "Acceptance criteria (058 side)"
+    },
+    {
+      "level": 3,
+      "line": 2138,
+      "number": "27.5",
+      "title": "Review"
     }
   ],
   "schema_version": 1,
   "source": {
     "path": "specs/058-project-scopes-scaffolding-and-promotion.md",
-    "sha256": "5f50350e25e0a8536cc9bfa84de6e0f060250914a6fd9afdbcd2b629cbff7320"
+    "sha256": "5af7e601c0f446374aab71ba26d9c7535f1cfceef235f238aaedf67df81373ca"
   },
   "source_status_at_hash": {
     "line": {
@@ -523,7 +559,7 @@
       },
       "text": "status: approved   # approved and ratified by the operator on 2026-10-30; this spec is the explicit authorization to amend the project-clean rule in 006"
     },
-    "sha256": "5f50350e25e0a8536cc9bfa84de6e0f060250914a6fd9afdbcd2b629cbff7320",
+    "sha256": "5af7e601c0f446374aab71ba26d9c7535f1cfceef235f238aaedf67df81373ca",
     "word": "approved"
   },
   "spec": {
