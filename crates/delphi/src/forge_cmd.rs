@@ -189,10 +189,9 @@ fn slot(rest: &[String], pos: &[String], repo: &std::path::Path, home: &std::pat
     let m = crate::forge_heavy::HostMachine { home: home.to_path_buf() };
     let dir = crate::machine::machine_dir();
     let json = has(rest, "--json");
-    let setup = match s::setup(home, repo, crate::machine::cores()) {
-        Ok(x) => x,
-        Err(e) => return usage_err(&e),
-    };
+    // The configuration is loaded only by the verbs that need it: take and status refuse a bad key (exit 2); renew falls
+    // back to the defaults with a note, since a renewal must not fail on a later config edit; release reads none.
+    let load_setup = || s::setup(home, repo, crate::machine::cores());
     let expect = match minutes(rest, "--expect") {
         Ok(x) => x.map(|v| v.div_ceil(60).min(u32::MAX as u64) as u32),
         Err(e) => return usage_err(&e),
@@ -212,14 +211,29 @@ fn slot(rest: &[String], pos: &[String], repo: &std::path::Path, home: &std::pat
             };
             let facts = slice_claims::git_facts(repo).ok();
             let label = by.map(str::to_string).or_else(|| facts.as_ref().and_then(|f| f.branch.clone())).filter(|b| crate::forge_heavy::valid_holder(b)).unwrap_or_else(|| "session".into());
+            let setup = match load_setup() {
+                Ok(x) => x,
+                Err(e) => return usage_err(&e),
+            };
             let r = s::TakeReq { dir: &dir, what, expect_min: expect, wait_secs: wait, tier, by: label, repo: facts.map(|f| f.common.display().to_string()), force: has(rest, "--force"), json, setup: &setup, now: now() };
             s::take(&r, &m, &mut |_, secs| std::thread::sleep(std::time::Duration::from_secs(secs)))
         }
-        Some("renew") if pos.len() <= 2 => s::renew(&dir, id(1), expect, json, &setup, now(), &m),
+        Some("renew") if pos.len() <= 2 => match load_setup() {
+            Ok(setup) => s::renew(&dir, id(1), expect, json, &setup, now(), &m),
+            Err(e) => {
+                let mut o = s::renew(&dir, id(1), expect, json, &s::Setup::auto(crate::machine::cores()), now(), &m);
+                o.err = format!("note: {}; the band was read with the default [forge] values\n{}", e, o.err);
+                o
+            }
+        },
         Some("release") if pos.len() <= 2 => s::release(&dir, id(1), json, now(), &m),
         Some("status") if pos.len() == 1 => {
             let cargo_home = std::env::var_os("CARGO_HOME").map(PathBuf::from).unwrap_or_else(|| std::env::var_os("HOME").map(PathBuf::from).unwrap_or_default().join(".cargo"));
             let repo_abs = std::fs::canonicalize(repo).unwrap_or_else(|_| repo.to_path_buf());
+            let setup = match load_setup() {
+                Ok(x) => x,
+                Err(e) => return usage_err(&e),
+            };
             s::status(&s::StatusReq { dir: &dir, repo: &repo_abs, cargo_home, env_jobs: std::env::var("CARGO_BUILD_JOBS").ok(), setup: &setup, json, now: now() }, &m)
         }
         _ => usage_err("slot takes take <what>, renew [<id>], release [<id>] or status"),

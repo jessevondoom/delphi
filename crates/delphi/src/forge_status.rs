@@ -47,7 +47,7 @@ fn tag(holder: &str) -> String {
     format!("[agent · {}]", holder)
 }
 
-fn valid_id(s: &str) -> bool {
+pub(crate) fn valid_id(s: &str) -> bool {
     (s.len() == 10 && s.starts_with("h_") && s[2..].bytes().all(|b| b.is_ascii_hexdigit())) || crate::forge_slots::valid_id(s)
 }
 

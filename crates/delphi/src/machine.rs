@@ -210,14 +210,14 @@ fn parse_proc_stat(s: &str) -> Option<ProcInfo> {
     Some(ProcInfo { ppid: rest.get(1)?.parse().ok()?, comm, start: rest.get(19)?.parse().ok()? })
 }
 
-/// True when `pid` runs (`kill(pid, 0)` succeeds or fails with `EPERM`) **and** started at `start`, so a reused PID never keeps
+/// True when `pid` can be read from the process table **and** started at `start`, so a reused PID never keeps
 /// a record alive (§19.2 item 6).
 pub fn pid_alive(pid: i32, start: u64) -> bool {
     if pid <= 0 {
         return false;
     }
-    let runs = unsafe { libc::kill(pid, 0) } == 0 || io::Error::last_os_error().raw_os_error() == Some(libc::EPERM);
-    runs && proc_info(pid).map(|p| p.start) == Some(start)
+    // The process table read with the same start time proves the process exists; no signal call is needed (not even signal 0).
+    proc_info(pid).map(|p| p.start) == Some(start)
 }
 
 /// The 1-, 5- and 15-minute load (`getloadavg`).
@@ -276,16 +276,26 @@ fn file_name(path: &str) -> String {
     Path::new(path).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()
 }
 
+/// A snapshot that could not be read, or that lacks this process itself, is a failure, never an empty table: a read that
+/// cannot see the processes must not drop entries or forget `seen` records.
+fn complete(snap: Snapshot) -> Result<Snapshot, String> {
+    if snap.procs.contains_key(&(std::process::id() as i32)) {
+        Ok(snap)
+    } else {
+        Err("the process table was read without this process in it (incomplete)".into())
+    }
+}
+
 /// The same-user process table (§23.2.3 item 4): `proc_listpids(PROC_UID_ONLY)`, then `proc_pidinfo(PROC_PIDTBSDINFO)` and
 /// `proc_pidpath` for each.
 #[cfg(target_os = "macos")]
-pub fn snapshot() -> Snapshot {
+pub fn snapshot() -> Result<Snapshot, String> {
     const PROC_UID_ONLY: u32 = 4;
     let uid = unsafe { libc::geteuid() };
     let mut snap = Snapshot::default();
     let n = unsafe { libc::proc_listpids(PROC_UID_ONLY, uid, std::ptr::null_mut(), 0) };
     if n <= 0 {
-        return snap;
+        return Err(format!("proc_listpids failed: {}", io::Error::last_os_error()));
     }
     let mut pids = vec![0i32; n as usize / std::mem::size_of::<i32>() + 64];
     let bytes = unsafe { libc::proc_listpids(PROC_UID_ONLY, uid, pids.as_mut_ptr() as *mut libc::c_void, (pids.len() * std::mem::size_of::<i32>()) as libc::c_int) };
@@ -306,19 +316,19 @@ pub fn snapshot() -> Snapshot {
             }
         }
     }
-    snap
+    complete(snap)
 }
 
 /// The same-user process table on Linux: `/proc/<pid>/stat` (parent, start time) and `/proc/<pid>/exe` of each process this user
 /// owns.
 #[cfg(target_os = "linux")]
-pub fn snapshot() -> Snapshot {
+pub fn snapshot() -> Result<Snapshot, String> {
     use std::os::unix::fs::MetadataExt;
     let uid = unsafe { libc::geteuid() };
     let mut snap = Snapshot::default();
     let hz = unsafe { libc::sysconf(libc::_SC_CLK_TCK) }.max(1) as u64;
     let btime = std::fs::read_to_string("/proc/stat").ok().and_then(|s| s.lines().find_map(|l| l.strip_prefix("btime ").and_then(|v| v.trim().parse::<i64>().ok())));
-    let Ok(dir) = std::fs::read_dir("/proc") else { return snap };
+    let dir = std::fs::read_dir("/proc").map_err(|e| format!("cannot read /proc: {}", e))?;
     for d in dir.flatten() {
         let Some(pid) = d.file_name().to_str().and_then(|s| s.parse::<i32>().ok()) else { continue };
         if d.metadata().ok().map(|m| m.uid()) != Some(uid) {
@@ -333,12 +343,12 @@ pub fn snapshot() -> Snapshot {
             Err(_) => {}
         }
     }
-    snap
+    complete(snap)
 }
 
 #[cfg(not(any(target_os = "macos", target_os = "linux")))]
-pub fn snapshot() -> Snapshot {
-    Snapshot::default()
+pub fn snapshot() -> Result<Snapshot, String> {
+    Err("the process table cannot be read on this platform".into())
 }
 
 #[cfg(test)]
@@ -349,12 +359,17 @@ mod tests {
     #[test]
     fn the_snapshot_holds_this_process_and_its_parent_with_executable_names() {
         // specs/135 AC-A9-7 (the read side): parent, start time and executable name, nothing else.
-        let s = snapshot();
+        let s = snapshot().expect("this user's process table is read");
         let me = std::process::id() as i32;
         let p = s.procs.get(&me).expect("this process is in its own user's snapshot");
         assert_eq!(p.start, proc_info(me).unwrap().start);
         assert!(!p.exe.is_empty() && !p.exe.contains('/'), "a file name, not a path: {:?}", p.exe);
         assert_eq!(p.ppid, proc_info(me).unwrap().ppid);
+        // specs/135 AC-A9-33: a process of another user is not in the snapshot (PID 1 belongs to root).
+        if unsafe { libc::geteuid() } != 0 {
+            assert!(!s.procs.contains_key(&1), "another user's process is ignored");
+        }
+        assert!(complete(Snapshot::default()).is_err(), "a snapshot without this process is a failure, not an empty table");
     }
 
     #[test]

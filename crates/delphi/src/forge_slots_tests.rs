@@ -15,13 +15,14 @@ pub struct M {
     pub daemons: Vec<(i32, i64)>,
     pub me: Cell<i32>,
     pub reads: RefCell<BTreeSet<&'static str>>,
+    pub fail_snapshot: Cell<bool>,
 }
 
 impl M {
     /// Two host sessions under PID 1: A (`claude` 100, its shell 101, this `delphi` 102), B (`claude` 200, 201, 202) and C
     /// (`copilot` 300, 301, 302).
     pub fn new() -> M {
-        let m = M { load: RefCell::new(Some([4.0, 4.0, 4.0])), procs: RefCell::new(HashMap::new()), unreadable: RefCell::new(vec![]), daemons: vec![], me: Cell::new(102), reads: RefCell::new(BTreeSet::new()) };
+        let m = M { load: RefCell::new(Some([4.0, 4.0, 4.0])), procs: RefCell::new(HashMap::new()), unreadable: RefCell::new(vec![]), daemons: vec![], me: Cell::new(102), reads: RefCell::new(BTreeSet::new()), fail_snapshot: Cell::new(false) };
         m.add(1, 0, "launchd", 1);
         for (root, exe) in [(100, "claude"), (200, "claude"), (300, "copilot")] {
             m.add(root, 1, exe, root as u64 / 10);
@@ -62,9 +63,12 @@ impl Machine for M {
     fn my_pid(&self) -> i32 {
         self.me.get()
     }
-    fn snapshot(&self) -> Snapshot {
+    fn snapshot(&self) -> Result<Snapshot, String> {
         self.reads.borrow_mut().insert("snapshot");
-        Snapshot { procs: self.procs.borrow().clone(), unreadable: self.unreadable.borrow().clone() }
+        if self.fail_snapshot.get() {
+            return Err("proc_listpids failed (faked)".into());
+        }
+        Ok(Snapshot { procs: self.procs.borrow().clone(), unreadable: self.unreadable.borrow().clone() })
     }
     fn daemons(&self) -> Vec<(i32, i64)> {
         self.reads.borrow_mut().insert("daemons");
@@ -413,7 +417,7 @@ fn heavy_start_goes_through_slot_admission() {
     let o = heavy(&m, 302, t2.path(), &s);
     assert_eq!(o.code, 1);
     assert!(o.err.contains("band api"), "{}", o.err);
-    let s20 = Setup { cfg: Config::from_text("[forge]\nheavy_start_load = 20", 8).unwrap(), legacy: vec![] };
+    let s20 = Setup { cfg: Config::from_text("[forge]\nheavy_start_load = 20", 8).unwrap(), legacy: vec![], legacy_note: None, legacy_unparsed: 0 };
     let o = heavy(&m, 302, t2.path(), &s20);
     assert_eq!(o.code, 0, "{}", o.err);
     assert!(o.out.contains("heavy_start_load is read as build_load"), "{}", o.out);
@@ -425,15 +429,15 @@ fn heavy_start_goes_through_slot_admission() {
 fn slot_owner_is_the_nearest_session_root() {
     // specs/135 AC-A9-30
     let mut m = M::new();
-    let o = owner_walk(&m.snapshot(), &[], 102).unwrap();
+    let o = owner_walk(&m.snapshot().unwrap(), &[], 102).unwrap();
     assert_eq!((o.pid, o.started, o.kind.as_str(), o.host.as_deref()), (100, 10, "host", Some("claude")));
     m.add(500, 1, "delphi", 1000);
     m.add(501, 500, "sh", 1001);
     m.add(502, 501, "delphi", 1002);
     m.daemons = vec![(500, 1001)];
-    let o = owner_walk(&m.snapshot(), &m.daemons, 502).unwrap();
+    let o = owner_walk(&m.snapshot().unwrap(), &m.daemons, 502).unwrap();
     assert_eq!((o.pid, o.kind.as_str(), o.host), (500, "daemon", None));
-    assert!(owner_walk(&m.snapshot(), &[(500, 5000)], 502).is_err(), "a daemon record of another start is no match");
+    assert!(owner_walk(&m.snapshot().unwrap(), &[(500, 5000)], 502).is_err(), "a daemon record of another start is no match");
 }
 
 #[test]
@@ -634,7 +638,7 @@ fn orphaned_test_binary_keeps_its_slot() {
     status_text(&m, t.path(), &s, late);
     assert_eq!(file(t.path()).entries.len(), 1);
     m.add(113, 112, "sh", 22);
-    let snap = m.snapshot();
+    let snap = m.snapshot().unwrap();
     let acct = account(&snap, &file(t.path()), &[]);
     assert!(acct.owner_of.contains_key(&113), "a child of the re-parented test binary counts too");
     m.kill(112);
@@ -751,7 +755,7 @@ fn seen_nested_cargo_becomes_top_level() {
 #[test]
 fn spare_capacity_still_admits() {
     // specs/135 AC-A9-34: build_slots 3, one root charged 2: one more take, or one more heavy start, then the next is refused.
-    let s3 = Setup { cfg: Config::from_text("[forge]\nbuild_slots = 3", 8).unwrap(), legacy: vec![] };
+    let s3 = Setup { cfg: Config::from_text("[forge]\nbuild_slots = 3", 8).unwrap(), legacy: vec![], legacy_note: None, legacy_unparsed: 0 };
     for heavy_first in [false, true] {
         let t = tempfile::tempdir().unwrap();
         let m = M::new();
@@ -832,15 +836,16 @@ fn renew_reports_band_change() {
 #[test]
 fn overlap_counts_unmatched_build_slots_lines() {
     // specs/135 AC-A9-34, E1 item 3: admission takes the deduplicated sum of entries and unmatched BUILD-SLOTS.md lines.
-    let lines = legacy_lines("# Build slots\n\ncopilot: 058 E3-S2 start 01:37\nclaude-code: 135 A9-L1 start 01:45\nnot a line\n");
-    assert_eq!(lines.len(), 2);
+    let (lines, bad) = legacy_lines("# Build slots\n\n- copilot: 058 E3-S2 start 01:37\nclaude-code: 135 A9-L1 start 01:45 (gates)\nnot a line\n");
+    assert_eq!((lines.len(), bad), (2, 1), "a leading `- ` and text after HH:MM are accepted; the heading is not counted");
+    assert_eq!(lines[1].slice, "135 A9-L1");
     let t = tempfile::tempdir().unwrap();
     let m = M::new();
-    let s = Setup { cfg: Config::auto(8), legacy: lines[..1].to_vec() };
+    let s = Setup { cfg: Config::auto(8), legacy: lines[..1].to_vec(), legacy_note: None, legacy_unparsed: 0 };
     id_of(&take_as(&m, 102, t.path(), "a", &s, NOW));
     assert_eq!(take_as(&m, 202, t.path(), "b", &s, NOW).code, 1, "one unmatched line, one slot, build_slots 2");
     let t2 = tempfile::tempdir().unwrap();
-    let s2 = Setup { cfg: Config::auto(8), legacy: lines[1..].to_vec() };
+    let s2 = Setup { cfg: Config::auto(8), legacy: lines[1..].to_vec(), legacy_note: None, legacy_unparsed: 0 };
     id_of(&take_as(&m, 102, t2.path(), "135 A9-L1 gates", &s2, NOW));
     assert_eq!(used(&m, t2.path(), &s2, NOW), 1, "a line matched by session and slice is counted once");
 }
@@ -912,7 +917,7 @@ fn nested_session_cargo_charged_once() {
     id_of(&take_as(&m, 152, t.path(), "inner", &s, NOW));
     m.add(160, 151, "cargo", 20);
     assert_eq!(used(&m, t.path(), &s, NOW), 1);
-    let acct = account(&m.snapshot(), &file(t.path()), &[]);
+    let acct = account(&m.snapshot().unwrap(), &file(t.path()), &[]);
     assert!(acct.builds((100, 10)).is_empty() && acct.builds((150, 15)) == vec![160]);
 }
 
@@ -922,7 +927,7 @@ fn finisher_children_are_the_finishers() {
     let t = tempfile::tempdir().unwrap();
     let (m, s) = (M::new(), Setup::auto(8));
     finisher_entry(t.path(), &m);
-    let acct = account(&m.snapshot(), &file(t.path()), &[]);
+    let acct = account(&m.snapshot().unwrap(), &file(t.path()), &[]);
     assert_eq!(acct.builds((700, 70)), vec![710]);
     assert!(acct.builds((100, 10)).is_empty());
     assert_eq!(used(&m, t.path(), &s, NOW), 1, "charged once");
@@ -951,7 +956,7 @@ fn nested_root_under_build_process_stops_the_walk() {
     m.add(152, 151, "delphi", 24);
     m.add(160, 151, "cargo", 25);
     id_of(&take_as(&m, 152, t.path(), "inner", &s, NOW));
-    let acct = account(&m.snapshot(), &file(t.path()), &[]);
+    let acct = account(&m.snapshot().unwrap(), &file(t.path()), &[]);
     assert_eq!(acct.builds((100, 10)), vec![110, 112]);
     assert_eq!(acct.builds((150, 22)), vec![160]);
     m.kill(110);
@@ -966,7 +971,7 @@ fn nested_root_under_build_process_stops_the_walk() {
 #[test]
 fn status_and_admission_share_one_capacity() {
     // specs/135 AC-A9-38: take's admission, heavy start's admission and status's capacity.used are one function's figure.
-    let s3 = Setup { cfg: Config::from_text("[forge]\nbuild_slots = 3", 8).unwrap(), legacy: vec![] };
+    let s3 = Setup { cfg: Config::from_text("[forge]\nbuild_slots = 3", 8).unwrap(), legacy: vec![], legacy_note: None, legacy_unparsed: 0 };
     let t = tempfile::tempdir().unwrap();
     let m = M::new();
     id_of(&take_as(&m, 102, t.path(), "a", &s3, NOW));
@@ -974,7 +979,7 @@ fn status_and_admission_share_one_capacity() {
     m.add(120, 101, "cargo", 21);
     let v = status_json(&m, t.path(), &s3, NOW);
     let f = file(t.path());
-    let snap = m.snapshot();
+    let snap = m.snapshot().unwrap();
     assert_eq!(v["capacity"]["used"].as_u64(), Some(capacity(&f, &account(&snap, &f, &[]), &snap, &s3).used as u64));
     assert_eq!(v["capacity"]["used"], 2);
     assert!(status_text(&m, t.path(), &s3, NOW).contains(", a snapshot"));
@@ -1022,7 +1027,7 @@ fn current_inner_root_beats_seen() {
     m.add(110, 101, "claude", 20);
     m.add(115, 110, "bash", 21);
     m.add(116, 115, "cargo", 22);
-    let acct = account(&m.snapshot(), &file(t.path()), &[]);
+    let acct = account(&m.snapshot().unwrap(), &file(t.path()), &[]);
     assert!(acct.builds((100, 10)).is_empty(), "{:?}", acct.owner_of);
     assert_eq!(acct.builds((110, 20)), vec![116]);
     assert_eq!(release(t.path(), None, false, NOW, &m).code, 0);
@@ -1034,6 +1039,158 @@ fn remembered_orphan_without_root_is_kept() {
     let t = tempfile::tempdir().unwrap();
     let (m, s) = (M::new(), Setup::auto(8));
     orphan_setup(t.path(), &m, &s);
-    let acct = account(&m.snapshot(), &file(t.path()), &[]);
+    let acct = account(&m.snapshot().unwrap(), &file(t.path()), &[]);
     assert_eq!(acct.builds((100, 10)), vec![112]);
+}
+
+// ------------------------------------------------------------------------------------------------ red-team read of #1345
+
+#[test]
+fn heavy_done_never_removes_another_sessions_slot() {
+    // specs/135 AC-A9-6, AC-A9-19 (red-team P1-1): `heavy done` refuses a slot (pointing to `slot release`), and an owned entry
+    // follows the root's ownership, never `--by`.
+    let t = tempfile::tempdir().unwrap();
+    let (m, s) = (M::new(), Setup::auto(8));
+    let a = id_of(&take_as(&m, 102, t.path(), "a", &s, NOW));
+    let before = fields(t.path());
+    m.me.set(202);
+    let o = forge_heavy::done(t.path(), Some(&a), "build/x", false, NOW, &m);
+    assert_eq!(o.code, 1);
+    assert!(o.err.contains("slot release"), "{}", o.err);
+    m.me.set(102);
+    assert_eq!(forge_heavy::done(t.path(), Some(&a), "build/x", false, NOW, &m).code, 1, "not even the owner: a slot is released, not done");
+    assert_eq!(fields(t.path()), before);
+    assert_eq!(heavy(&m, 102, t.path(), &s).code, 0);
+    let h = file(t.path()).entries.iter().find(|e| e.slot.is_none()).unwrap().id.clone();
+    m.me.set(202);
+    let o = forge_heavy::done(t.path(), Some(&h), "build/h", false, NOW, &m);
+    assert!(o.code == 1 && o.err.contains("not yours"), "{}", o.err);
+    m.me.set(102);
+    m.add(110, 101, "cargo", 20);
+    m.add(120, 101, "cargo", 21);
+    assert_eq!(forge_heavy::done(t.path(), Some(&h), "other", false, NOW, &m).code, 1, "the owner's two invocations need both entries");
+    m.kill(120);
+    assert_eq!(forge_heavy::done(t.path(), Some(&h), "other", false, NOW, &m).code, 0);
+}
+
+#[test]
+fn a_failed_snapshot_commits_nothing() {
+    // specs/135 AC-A9-6 (red-team P1-2): a process table that cannot be read is exit 4 and no housekeeping is written.
+    let t = tempfile::tempdir().unwrap();
+    let (m, s) = (M::new(), Setup::auto(8));
+    let a = id_of(&take_as(&m, 102, t.path(), "a", &s, NOW));
+    let bytes = std::fs::read(t.path().join("heavy.json")).unwrap();
+    m.fail_snapshot.set(true);
+    let o = take_as(&m, 202, t.path(), "b", &s, NOW + 3 * 3600);
+    assert!(o.code == 4 && o.err.contains("process table could not be read"), "{}", o.err);
+    let st = status(&StatusReq { dir: t.path(), repo: t.path(), cargo_home: t.path().join("c"), env_jobs: None, setup: &s, json: false, now: NOW + 3 * 3600 }, &m);
+    assert_eq!(st.code, 4);
+    assert_eq!(renew(t.path(), Some(&a), None, false, &s, NOW, &m).code, 4);
+    assert_eq!(release(t.path(), Some(&a), false, NOW, &m).code, 4);
+    assert_eq!(std::fs::read(t.path().join("heavy.json")).unwrap(), bytes, "the past-until entry was not dropped");
+}
+
+#[test]
+fn seen_record_is_kept_while_unreadable() {
+    // specs/135 AC-A9-33 (red-team P2-1): a remembered process that cannot be read at this pass is kept in `seen`.
+    let t = tempfile::tempdir().unwrap();
+    let (m, s) = (M::new(), Setup::auto(8));
+    orphan_setup(t.path(), &m, &s);
+    m.kill(112);
+    m.unreadable.borrow_mut().push((112, "delphi-1a2b3c".into(), "Operation not permitted".into()));
+    status_text(&m, t.path(), &s, NOW + 60);
+    assert!(file(t.path()).entries.iter().flat_map(|e| e.seen.iter()).any(|x| x.pid == 112));
+}
+
+#[test]
+fn legacy_file_config_and_one_to_one_matching() {
+    // specs/135 AC-A9-34, E1 item 3 (red-team P2-2, P2-3).
+    for bad in ["legacy_slots_file = \"rel/BUILD-SLOTS.md\"", "legacy_slots_file = 5"] {
+        assert!(Config::from_text(&format!("[forge]\n{bad}"), 8).is_err(), "{bad}");
+    }
+    let t = tempfile::tempdir().unwrap();
+    let ws = t.path().join("workspaces/default");
+    std::fs::create_dir_all(&ws).unwrap();
+    std::fs::write(ws.join("config.toml"), format!("[forge]\nlegacy_slots_file = \"{}\"\n", t.path().join("missing.md").display())).unwrap();
+    let s = setup(t.path(), t.path(), 8).unwrap();
+    assert!(s.legacy_note.as_deref().is_some_and(|n| n.contains("cannot be read")));
+    let m = M::new();
+    let dir = t.path().join("m");
+    assert!(take_as(&m, 102, &dir, "a", &s, NOW).err.contains("cannot be read"));
+    assert!(status_text(&m, &dir, &s, NOW).contains("cannot be read"));
+    let line = |slice: &str| Legacy { cli: "claude-code".into(), slice: slice.into() };
+    let one = Setup { cfg: Config::auto(8), legacy: vec![line("135 A9-L1"), line("135 A9-L1")], legacy_note: None, legacy_unparsed: 2 };
+    let t2 = tempfile::tempdir().unwrap();
+    id_of(&take_as(&m, 102, t2.path(), "135 A9-L1 gates", &one, NOW));
+    assert_eq!(used(&m, t2.path(), &one, NOW), 2, "one entry absorbs one line; the second line counts");
+    assert!(status_text(&m, t2.path(), &one, NOW).contains("2 non-blank lines could not be read"));
+    let short = Setup { cfg: Config::auto(8), legacy: vec![line("A9")], legacy_note: None, legacy_unparsed: 0 };
+    let t3 = tempfile::tempdir().unwrap();
+    id_of(&take_as(&m, 102, t3.path(), "A9 work", &short, NOW));
+    assert_eq!(used(&m, t3.path(), &short, NOW), 2, "a slice under 5 characters matches nothing");
+}
+
+#[test]
+fn status_drops_rows_failing_their_patterns() {
+    // specs/135 §16.2 item 5 (red-team P2-5): a row whose printed field fails its pattern is dropped and counted.
+    let t = tempfile::tempdir().unwrap();
+    let (m, s) = (M::new(), Setup::auto(8));
+    id_of(&take_as(&m, 102, t.path(), "a", &s, NOW));
+    let mut f = file(t.path());
+    let mut bad = f.entries[0].clone();
+    bad.id = "s-20251206-0546-beef".into();
+    bad.by = "evil <b>".into();
+    f.entries.push(bad);
+    std::fs::write(t.path().join("heavy.json"), serde_json::to_vec(&f).unwrap()).unwrap();
+    let o = status_text(&m, t.path(), &s, NOW);
+    assert!(o.contains("(1 lines dropped: unreadable)") && !o.contains("evil"), "{o}");
+    assert_eq!(status_json(&m, t.path(), &s, NOW)["dropped"], 1);
+}
+
+#[test]
+fn renew_of_a_dead_slot_is_refused() {
+    // specs/135 AC-A9-6 (red-team P2-8): a slot dropped as stale cannot be renewed; take again.
+    let t = tempfile::tempdir().unwrap();
+    let (m, s) = (M::new(), Setup::auto(8));
+    let a = id_of(&take_as(&m, 102, t.path(), "a", &s, NOW));
+    let o = renew(t.path(), Some(&a), None, false, &s, NOW + 2 * 3600, &m);
+    assert!(o.code == 1 && o.err.contains("take a slot again"), "{}", o.err);
+    assert!(file(t.path()).entries.is_empty());
+}
+
+#[test]
+fn two_sessions_under_one_launcher_shell() {
+    // specs/135 AC-A9-30 (red-team P2-8): two host sessions started from one shell are two owners.
+    let t = tempfile::tempdir().unwrap();
+    let (m, s) = (M::new(), Setup::auto(8));
+    m.add(50, 1, "zsh", 5);
+    for root in [400, 410] {
+        m.add(root, 50, "claude", root as u64 / 10);
+        m.add(root + 1, root, "bash", root as u64 / 10 + 1);
+        m.add(root + 2, root + 1, "delphi", root as u64 / 10 + 2);
+    }
+    let x = id_of(&take_as(&m, 402, t.path(), "x", &s, NOW));
+    let y = id_of(&take_as(&m, 412, t.path(), "y", &s, NOW));
+    m.me.set(402);
+    assert_eq!(renew(t.path(), Some(&y), None, false, &s, NOW, &m).code, 1);
+    m.me.set(412);
+    assert_eq!(release(t.path(), Some(&x), false, NOW, &m).code, 1);
+}
+
+#[test]
+fn unreadable_process_is_logged_once_without_arguments() {
+    // specs/135 AC-A9-33 (red-team P2-8): the error log gains `slot liveness: process <pid> <exe> unreadable: <error>`.
+    use delphi_core::elog::{self, Level, Logger};
+    let d = tempfile::tempdir().unwrap();
+    let mut st = elog::settings_with(d.path(), None, None);
+    st.level = Level::Warn;
+    elog::install(Logger::new(d.path(), "cli", "9.9.9", st));
+    let t = tempfile::tempdir().unwrap();
+    let (m, s) = (M::new(), Setup::auto(8));
+    // A PID and name no other test uses: the logger is process-wide and other tests read concurrently.
+    m.unreadable.borrow_mut().push((9431, "logprobe".into(), "Operation not permitted".into()));
+    let _ = take_as(&m, 102, t.path(), "a", &s, NOW);
+    let text = std::fs::read_to_string(d.path().join("logs").join(elog::FILE)).unwrap_or_default();
+    elog::uninstall();
+    assert_eq!(text.lines().filter(|l| l.contains("slot liveness: process 9431 logprobe unreadable: Operation not permitted")).count(), 1, "{text}");
 }

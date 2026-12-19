@@ -90,7 +90,6 @@ fn key(f: Option<&toml::Table>, k: &str) -> Result<Option<f64>, String> {
 
 impl Config {
     /// All keys `"auto"` on `cores` logical cores.
-    #[cfg(test)]
     pub fn auto(cores: usize) -> Config {
         Config::from_table(None, cores).unwrap_or_else(|_| unreachable!("the defaults are valid"))
     }
@@ -140,7 +139,11 @@ impl Config {
         if !(MIN_EXPECT_MIN..=forge_heavy::MAX_EXPECT_MIN).contains(&slot_expect_min.0) {
             return Err("[forge] slot_expect: from 10m to 4h".into());
         }
-        let legacy_slots_file = f.and_then(|f| f.get("legacy_slots_file")).and_then(|v| v.as_str()).map(PathBuf::from).filter(|p| p.is_absolute());
+        let legacy_slots_file = match f.and_then(|f| f.get("legacy_slots_file")) {
+            None => None,
+            Some(toml::Value::String(p)) if Path::new(p).is_absolute() => Some(PathBuf::from(p)),
+            Some(_) => return Err("[forge] legacy_slots_file: an absolute path, as a string".into()),
+        };
         Ok(Config { cores, build_slots: slots, build_load, host_only_load, build_jobs, slot_expect_min, legacy_slots_file, notes })
     }
 }
@@ -152,17 +155,36 @@ pub struct Legacy {
     pub slice: String,
 }
 
-/// The build lines of a `BUILD-SLOTS.md` text; every other line (headings, notes) is ignored.
-pub fn legacy_lines(text: &str) -> Vec<Legacy> {
-    text.lines()
-        .filter_map(|l| {
-            let (cli, rest) = l.trim().split_once(": ")?;
-            let (slice, time) = rest.rsplit_once(" start ")?;
-            let ok_cli = !cli.is_empty() && cli.len() <= 40 && cli.bytes().all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b));
-            let ok_time = time.trim().len() <= 5 && time.trim().split_once(':').is_some_and(|(h, m)| h.parse::<u8>().is_ok() && m.parse::<u8>().is_ok());
-            (ok_cli && ok_time && !slice.trim().is_empty()).then(|| Legacy { cli: cli.to_string(), slice: slice.trim().to_string() })
-        })
-        .collect()
+fn is_hhmm(t: &str) -> bool {
+    t.len() <= 5 && t.split_once(':').is_some_and(|(h, m)| h.len() <= 2 && m.len() == 2 && h.parse::<u8>().is_ok_and(|h| h < 24) && m.parse::<u8>().is_ok_and(|m| m < 60))
+}
+
+/// One build line: `[- ]<cli>: <slice> start HH:MM[ anything]`.
+fn legacy_line(l: &str) -> Option<Legacy> {
+    let l = l.strip_prefix("- ").unwrap_or(l);
+    let (cli, rest) = l.split_once(": ")?;
+    if cli.is_empty() || cli.len() > 40 || !cli.bytes().all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b)) {
+        return None;
+    }
+    let idx: Vec<usize> = rest.match_indices(" start ").map(|(i, _)| i).collect();
+    idx.into_iter().rev().find_map(|i| {
+        let slice = rest[..i].trim();
+        let ok = rest[i + 7..].split_whitespace().next().is_some_and(is_hhmm);
+        (ok && !slice.is_empty()).then(|| Legacy { cli: cli.to_string(), slice: slice.to_string() })
+    })
+}
+
+/// The build lines of a `BUILD-SLOTS.md` text, and how many other non-blank lines (headings `#` aside) could not be read.
+pub fn legacy_lines(text: &str) -> (Vec<Legacy>, usize) {
+    let mut v = Vec::new();
+    let mut bad = 0;
+    for l in text.lines().map(str::trim).filter(|l| !l.is_empty() && !l.starts_with('#')) {
+        match legacy_line(l) {
+            Some(x) => v.push(x),
+            None => bad += 1,
+        }
+    }
+    (v, bad)
 }
 
 /// What admission and status need besides the register: the configuration, the daemons' records and the legacy lines.
@@ -170,12 +192,15 @@ pub fn legacy_lines(text: &str) -> Vec<Legacy> {
 pub struct Setup {
     pub cfg: Config,
     pub legacy: Vec<Legacy>,
+    /// Set when the configured `legacy_slots_file` cannot be read (its lines are then not counted).
+    pub legacy_note: Option<String>,
+    /// Non-blank lines of that file that are not build lines.
+    pub legacy_unparsed: usize,
 }
 
 impl Setup {
-    #[cfg(test)]
     pub fn auto(cores: usize) -> Setup {
-        Setup { cfg: Config::auto(cores), legacy: Vec::new() }
+        Setup { cfg: Config::auto(cores), legacy: Vec::new(), legacy_note: None, legacy_unparsed: 0 }
     }
 }
 
@@ -183,8 +208,14 @@ impl Setup {
 pub fn setup(home: &Path, repo: &Path, cores: usize) -> Result<Setup, String> {
     let text = forge_heavy::config_text(home, repo).unwrap_or_default();
     let cfg = Config::from_text(&text, cores)?;
-    let legacy = cfg.legacy_slots_file.as_ref().and_then(|p| std::fs::read_to_string(p).ok()).map(|t| legacy_lines(&t)).unwrap_or_default();
-    Ok(Setup { cfg, legacy })
+    let (mut legacy, mut legacy_unparsed, mut legacy_note) = (Vec::new(), 0, None);
+    if let Some(p) = &cfg.legacy_slots_file {
+        match std::fs::read_to_string(p) {
+            Ok(t) => (legacy, legacy_unparsed) = legacy_lines(&t),
+            Err(e) => legacy_note = Some(format!("note: [forge] legacy_slots_file {} cannot be read ({}); its build lines are not counted", p.display(), e)),
+        }
+    }
+    Ok(Setup { cfg, legacy, legacy_note, legacy_unparsed })
 }
 
 // ------------------------------------------------------------------------------------------------------------------------- band
@@ -351,9 +382,20 @@ pub fn account(snap: &Snapshot, file: &File, daemons: &[(i32, i64)]) -> Acct {
             }
         }
     }
+    // A remembered process that cannot be read at this pass still counts for its entry's root (it is in `seen`), with its
+    // recorded top-level mark; nothing below it can be walked.
     let mut top: BTreeMap<Key, BTreeSet<i32>> = BTreeMap::new();
+    for e in &file.entries {
+        let Some(o) = &e.owner else { continue };
+        for s in e.seen.iter().filter(|s| snap.unreadable.iter().any(|u| u.0 == s.pid) && !snap.procs.contains_key(&s.pid)) {
+            owner_of.entry(s.pid).or_insert(o.key());
+            if s.top {
+                top.entry(o.key()).or_default().insert(s.pid);
+            }
+        }
+    }
     for (&pid, &r) in &owner_of {
-        let p = &snap.procs[&pid];
+        let Some(p) = snap.procs.get(&pid) else { continue };
         let nested = || {
             let mut cur = p.ppid;
             for _ in 0..WALK_MAX {
@@ -374,6 +416,36 @@ pub fn account(snap: &Snapshot, file: &File, daemons: &[(i32, i64)]) -> Acct {
     Acct { owner_of, top, unreadable: snap.unreadable.clone() }
 }
 
+/// Why an entry is stale (§23.2.3 item 4), or `None` while it is live: an owned entry is kept while a build process of its root
+/// lives, else dropped when its owner is dead or its `until` has passed; an anchor entry by §19.4's rule.
+fn stale_reason(e: &Entry, acct: &Acct, now: i64, m: &dyn Machine) -> Option<String> {
+    match &e.owner {
+        Some(o) if !acct.builds(o.key()).is_empty() => None,
+        Some(o) if !m.alive(o.pid, o.started) => Some(format!("owner {} {} not running", o.kind, o.pid)),
+        Some(_) if delphi_core::time::parse_rfc3339(&e.until).is_none_or(|u| u <= now) => Some("past its expected time".into()),
+        Some(_) => None,
+        None => forge_heavy::stale_why(e, now, m),
+    }
+}
+
+pub fn entry_is_stale(e: &Entry, acct: &Acct, now: i64, m: &dyn Machine) -> bool {
+    stale_reason(e, acct, now, m).is_some()
+}
+
+/// Why removing entry `i` of root `me` must wait (§23.2.3 item 8): it would leave the root with no entry while a build process
+/// lives, or with fewer entries than its top-level invocations.
+pub fn release_blocker(file: &File, acct: &Acct, snap: &Snapshot, me: Key, i: usize) -> Option<String> {
+    let left = file.entries.iter().filter(|e| e.owner.as_ref().is_some_and(|o| o.key() == me)).count().saturating_sub(1);
+    let builds = acct.builds(me);
+    let tops = acct.top.get(&me).map(|t| t.len()).unwrap_or(0);
+    if (left == 0 && !builds.is_empty()) || left < tops {
+        let p = acct.top.get(&me).and_then(|t| t.iter().next().copied()).or(builds.first().copied()).unwrap_or(0);
+        let exe = snap.procs.get(&p).map(|x| x.exe.clone()).unwrap_or_default();
+        return Some(format!("{} {}: process {} {} still runs under this session; wait for it to end and retry", if file.entries[i].slot == Some(true) { "slot" } else { "entry" }, file.entries[i].id, p, exe));
+    }
+    None
+}
+
 /// Housekeeping, committed on every read, refused or not (§23.2.3 item 4): drop stale entries (kept while a build process of
 /// their root lives), prune dead `seen` records, and record each attributed build process in its root's newest entry. Returns
 /// the `cleared` lines and whether anything changed. A refused command's own fields are never touched here.
@@ -381,13 +453,7 @@ pub fn housekeep(file: &mut File, acct: &Acct, snap: &Snapshot, now: i64, m: &dy
     let mut lines = Vec::new();
     let mut changed = false;
     file.entries.retain(|e| {
-        let why = match &e.owner {
-            Some(o) if !acct.builds(o.key()).is_empty() => None,
-            Some(o) if !m.alive(o.pid, o.started) => Some(format!("owner {} {} not running", o.kind, o.pid)),
-            Some(_) if delphi_core::time::parse_rfc3339(&e.until).is_none_or(|u| u <= now) => Some("past its expected time".into()),
-            Some(_) => None,
-            None => forge_heavy::stale_why(e, now, m),
-        };
+        let why = stale_reason(e, acct, now, m);
         match why {
             Some(why) => {
                 lines.push(if e.slot == Some(true) { format!("cleared stale slot {} ({})", e.id, why) } else { format!("cleared stale heavy entry {} of {} ({})", e.id, e.by, why) });
@@ -397,7 +463,8 @@ pub fn housekeep(file: &mut File, acct: &Acct, snap: &Snapshot, now: i64, m: &dy
             None => true,
         }
     });
-    let alive = |pid: i32, start: u64| snap.procs.get(&pid).is_some_and(|p| p.start == start);
+    // A record whose process cannot be read at this pass is kept, not pruned: it may still run.
+    let alive = |pid: i32, start: u64| snap.procs.get(&pid).is_some_and(|p| p.start == start) || snap.unreadable.iter().any(|u| u.0 == pid);
     for e in file.entries.iter_mut() {
         let before = e.seen.len();
         e.seen.retain(|s| alive(s.pid, s.start));
@@ -441,10 +508,10 @@ pub struct Capacity {
     pub legacy_unmatched: Vec<Legacy>,
 }
 
-/// An entry matches a legacy line by session and slice: the line's slice text is in the entry's `what`, and the line's CLI
-/// starts with the root's host name when that is known (`claude-code` and `claude`).
+/// An entry matches a legacy line by session and slice: the entry's root has a known host name the line's CLI starts with
+/// (`claude-code` and `claude`), and the line's slice text, at least 5 characters, is in the entry's `what`.
 fn legacy_matches(l: &Legacy, e: &Entry) -> bool {
-    e.what.to_lowercase().contains(&l.slice.to_lowercase()) && e.owner.as_ref().and_then(|o| o.host.as_deref()).is_none_or(|h| l.cli.starts_with(h))
+    l.slice.chars().count() >= 5 && e.owner.as_ref().and_then(|o| o.host.as_deref()).is_some_and(|h| l.cli.starts_with(h)) && e.what.to_lowercase().contains(&l.slice.to_lowercase())
 }
 
 pub fn capacity(file: &File, acct: &Acct, snap: &Snapshot, setup: &Setup) -> Capacity {
@@ -471,7 +538,20 @@ pub fn capacity(file: &File, acct: &Acct, snap: &Snapshot, setup: &Setup) -> Cap
             over.push((*k, kind_of(*k), tops, *e));
         }
     }
-    let legacy_unmatched: Vec<Legacy> = setup.legacy.iter().filter(|l| !file.entries.iter().any(|e| legacy_matches(l, e))).cloned().collect();
+    // One to one: an entry absorbs at most one line.
+    let mut absorbed = vec![false; file.entries.len()];
+    let legacy_unmatched: Vec<Legacy> = setup
+        .legacy
+        .iter()
+        .filter(|l| match file.entries.iter().enumerate().position(|(i, e)| !absorbed[i] && legacy_matches(l, e)) {
+            Some(i) => {
+                absorbed[i] = true;
+                false
+            }
+            None => true,
+        })
+        .cloned()
+        .collect();
     used += legacy_unmatched.len();
     Capacity { used: used as u32, slots: setup.cfg.build_slots.0, over, unreserved, legacy_unmatched }
 }
@@ -633,8 +713,18 @@ pub fn take(r: &TakeReq, m: &dyn Machine, sleep: &mut dyn FnMut(&dyn Machine, u6
                 Ok(o) => o,
                 Err(why) => return Ok((Err(Refusal::NoRoot(why)), false)),
             };
+            let mut id = new_id(now);
+            for _ in 0..16 {
+                if !file.entries.iter().any(|e| e.id == id) {
+                    break;
+                }
+                id = new_id(now);
+            }
+            if file.entries.iter().any(|e| e.id == id) {
+                return Err(format!("no free slot id after 16 tries ({} is taken)", id));
+            }
             let cand = Entry {
-                id: new_id(now),
+                id,
                 what: what.clone(),
                 by: r.by.clone(),
                 pid: owner.pid,
@@ -663,7 +753,7 @@ pub fn take(r: &TakeReq, m: &dyn Machine, sleep: &mut dyn FnMut(&dyn Machine, u6
                 let host = o.host.clone();
                 let eligible = work(host.as_deref(), None, b, ATTRIBUTION);
                 let mut err = err_pre.clone();
-                err.extend(r.setup.cfg.notes.iter().chain(notes.iter()).map(|n| format!("{}\n", n)));
+                err.extend(r.setup.cfg.notes.iter().chain(r.setup.legacy_note.iter()).chain(notes.iter()).map(|n| format!("{}\n", n)));
                 if eligible != "build" {
                     err.push_str(&format!("under the load-aware-scheduling skill this host builds no cargo here ({}): {}\n", host.as_deref().map(|h| format!("host {} has no passing attribution record", h)).unwrap_or_else(|| "no host CLI root".into()), b.work()));
                 }
@@ -761,13 +851,8 @@ pub fn release(dir: &Path, id: Option<&str>, json: bool, now: i64, m: &dyn Machi
         if file.entries[i].owner.as_ref().is_none_or(|o| o.key() != me) {
             return Ok((Err(format!("not yours: {} (another session's live entry; it clears itself once its owner and its build processes have ended)", forge_heavy::describe(&file.entries[i], now))), false));
         }
-        let left = file.entries.iter().filter(|e| e.owner.as_ref().is_some_and(|o| o.key() == me)).count() - 1;
-        let builds = acct.builds(me);
-        let tops = acct.top.get(&me).map(|t| t.len()).unwrap_or(0);
-        if (left == 0 && !builds.is_empty()) || left < tops {
-            let p = acct.top.get(&me).and_then(|t| t.iter().next().copied()).or(builds.first().copied()).unwrap_or(0);
-            let exe = snap.procs.get(&p).map(|x| x.exe.clone()).unwrap_or_default();
-            return Ok((Err(format!("slot {}: process {} {} still runs under this session; wait for it to end and retry", file.entries[i].id, p, exe)), false));
+        if let Some(why) = release_blocker(file, acct, snap, me, i) {
+            return Ok((Err(why), false));
         }
         Ok((Ok(Some(file.entries.remove(i))), true))
     });
@@ -869,7 +954,11 @@ pub fn status(r: &StatusReq, m: &dyn Machine) -> Out {
     let hint = jobs_hint(&cc, c.build_jobs.0);
     let other_hint = (cc.incremental.is_none() || cc.debug.is_none()).then(|| "hint: [build] incremental = false and [profile.dev] debug = 0 in cargo's configuration match AGENTS.md's CARGO_INCREMENTAL=0 and CARGO_PROFILE_DEV_DEBUG=0 (the operator's to set; Delphi does not write it)".to_string());
     let advisory = rows.iter().any(|(e, ..)| e.admitted != Some(true));
-    let err: String = c.notes.iter().chain(notes.iter()).map(|n| format!("{}\n", n)).collect();
+    // Printed fields pass their patterns, as forge status's rows do (§16.2 item 5); a row that fails is dropped and counted.
+    let shown = |e: &Entry| crate::forge_status::valid_id(&e.id) && forge_heavy::valid_holder(&e.by) && e.pid > 0 && delphi_core::time::parse_rfc3339(&e.started).is_some() && delphi_core::time::parse_rfc3339(&e.until).is_some() && (1..=forge_heavy::MAX_EXPECT_MIN).contains(&e.expect_min);
+    let dropped = rows.iter().filter(|(e, ..)| !shown(e)).count();
+    let rows: Vec<_> = rows.into_iter().filter(|(e, ..)| shown(e)).collect();
+    let err: String = c.notes.iter().chain(r.setup.legacy_note.iter()).chain(notes.iter()).map(|n| format!("{}\n", n)).collect();
     let at = hhmmss(r.now);
     if r.json {
         let l = |i: usize| load.map(|l| json!((l[i] * 100.0).round() / 100.0)).unwrap_or(Value::Null);
@@ -887,6 +976,9 @@ pub fn status(r: &StatusReq, m: &dyn Machine) -> Out {
             "legacy_unmatched": cap.legacy_unmatched.iter().map(|l| json!({"cli": l.cli, "slice": l.slice})).collect::<Vec<_>>(),
             "unreadable": unreadable,
             "cap_advisory": advisory,
+            "legacy_unparsed": r.setup.legacy_unparsed,
+            "legacy_note": r.setup.legacy_note,
+            "dropped": dropped,
             "cargo_jobs": cc.jobs,
             "cargo_jobs_hint": hint,
         });
@@ -917,6 +1009,15 @@ pub fn status(r: &StatusReq, m: &dyn Machine) -> Out {
     }
     for l in &cap.legacy_unmatched {
         out.push_str(&format!("BUILD-SLOTS.md: {}: {} (no matching entry; counted)\n", l.cli, l.slice));
+    }
+    if r.setup.legacy_unparsed > 0 {
+        out.push_str(&format!("BUILD-SLOTS.md: {} non-blank lines could not be read as `<cli>: <slice> start HH:MM` (not counted)\n", r.setup.legacy_unparsed));
+    }
+    if let Some(n) = &r.setup.legacy_note {
+        out.push_str(&format!("{}\n", n));
+    }
+    if dropped > 0 {
+        out.push_str(&format!("({} lines dropped: unreadable)\n", dropped));
     }
     if unreadable > 0 {
         out.push_str(&format!("{} processes could not be read (counted toward no slot)\n", unreadable));

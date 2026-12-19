@@ -68,9 +68,10 @@ pub trait Machine {
     fn proc_info(&self, pid: i32) -> Option<ProcInfo>;
     fn alive(&self, pid: i32, start: u64) -> bool;
     fn my_pid(&self) -> i32;
-    /// The same-user process table at one moment (§23.2.3 item 4); empty when it cannot be read.
-    fn snapshot(&self) -> machine::Snapshot {
-        machine::Snapshot::default()
+    /// The same-user process table at one moment (§23.2.3 item 4). An error when it cannot be read whole: a read then commits
+    /// nothing and exits 4. The default (fakes that predate the slots) is an empty table.
+    fn snapshot(&self) -> Result<machine::Snapshot, String> {
+        Ok(machine::Snapshot::default())
     }
     /// The daemons of this home, as their presence records give them: PID and start time in Unix seconds.
     fn daemons(&self) -> Vec<(i32, i64)> {
@@ -98,7 +99,7 @@ impl Machine for HostMachine {
     fn my_pid(&self) -> i32 {
         std::process::id() as i32
     }
-    fn snapshot(&self) -> machine::Snapshot {
+    fn snapshot(&self) -> Result<machine::Snapshot, String> {
         machine::snapshot()
     }
     fn daemons(&self) -> Vec<(i32, i64)> {
@@ -124,7 +125,7 @@ impl Machine for RealMachine {
     fn my_pid(&self) -> i32 {
         std::process::id() as i32
     }
-    fn snapshot(&self) -> machine::Snapshot {
+    fn snapshot(&self) -> Result<machine::Snapshot, String> {
         machine::snapshot()
     }
 }
@@ -198,7 +199,7 @@ pub(crate) fn with_register<T>(dir: &Path, now: i64, m: &dyn Machine, clear_afte
     machine::ensure_dir(dir)?;
     machine::with_lock(&lock_path(dir), || {
         let mut file = load(dir)?;
-        let snap = m.snapshot();
+        let snap = m.snapshot().map_err(|e| format!("the process table could not be read, so nothing was changed: {}", e))?;
         let acct = slots::account(&snap, &file, &m.daemons());
         for (pid, exe, e) in &acct.unreadable {
             delphi_core::elog::warn("forge", "slot_liveness", &format!("slot liveness: process {} {} unreadable: {}", pid, exe, e), serde_json::json!({}));
@@ -394,10 +395,12 @@ pub fn done(dir: &Path, id: Option<&str>, by: &str, json: bool, now: i64, m: &dy
         let (out, err) = print(json, None, None, &["no heavy work registered; nothing to remove".to_string()]);
         return Out { code: 0, out, err };
     }
-    let res = with_register(dir, now, m, true, |f, _, _, notes| {
+    let res = with_register(dir, now, m, true, |f, acct, snap, notes| {
+        let me = crate::forge_slots::owner_walk(snap, &m.daemons(), m.my_pid()).ok().map(|o| o.key());
         let pos = match id {
             Some(id) => f.entries.iter().position(|e| e.id == id),
-            None => f.entries.iter().rposition(|e| e.by == by),
+            // Without an id: the newest plain entry of this session (its root, or `by` on an anchor entry), never a slot.
+            None => f.entries.iter().rposition(|e| e.slot != Some(true) && e.owner.as_ref().map_or(e.by == by, |o| Some(o.key()) == me)),
         };
         let Some(i) = pos else {
             notes.push(match id {
@@ -407,8 +410,26 @@ pub fn done(dir: &Path, id: Option<&str>, by: &str, json: bool, now: i64, m: &dy
             return Ok((Ok(None), false));
         };
         let e = &f.entries[i];
-        if e.by != by && stale_why(e, now, m).is_none() {
-            return Ok((Err(format!("not yours: {} (a live entry of another holder; it clears itself when its process ends)", describe(e, now))), false));
+        if e.slot == Some(true) {
+            return Ok((Err(format!("{} is a build slot: release it with `delphi forge slot release {}` (heavy done never removes a slot)", e.id, e.id)), false));
+        }
+        match &e.owner {
+            // An entry with an owner (§23.2.1): ownership is the session root, as `slot release` decides it; `by` plays no part.
+            Some(o) => {
+                if !crate::forge_slots::entry_is_stale(e, acct, now, m) {
+                    if Some(o.key()) != me {
+                        return Ok((Err(format!("not yours: {} (another session's live entry; --by plays no part)", describe(e, now))), false));
+                    }
+                    if let Some(why) = crate::forge_slots::release_blocker(f, acct, snap, o.key(), i) {
+                        return Ok((Err(why), false));
+                    }
+                }
+            }
+            None => {
+                if e.by != by && stale_why(e, now, m).is_none() {
+                    return Ok((Err(format!("not yours: {} (a live entry of another holder; it clears itself when its process ends)", describe(e, now))), false));
+                }
+            }
         }
         Ok((Ok(Some(f.entries.remove(i))), true))
     });

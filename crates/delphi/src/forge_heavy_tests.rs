@@ -46,7 +46,7 @@ impl Machine for Fake {
 const NOW: i64 = 1_765_000_000;
 
 /// The §19.4 tests keep their 13 as `build_load` (§23.2.1) and room for every entry they record.
-pub static SETUP: std::sync::LazyLock<crate::forge_slots::Setup> = std::sync::LazyLock::new(|| crate::forge_slots::Setup { cfg: crate::forge_slots::Config::from_text("[forge]\nbuild_slots = 64\nbuild_load = 13\nhost_only_load = 30\n", 8).unwrap(), legacy: vec![] });
+pub static SETUP: std::sync::LazyLock<crate::forge_slots::Setup> = std::sync::LazyLock::new(|| crate::forge_slots::Setup { cfg: crate::forge_slots::Config::from_text("[forge]\nbuild_slots = 64\nbuild_load = 13\nhost_only_load = 30\n", 8).unwrap(), legacy: vec![], legacy_note: None, legacy_unparsed: 0 });
 
 fn req<'a>(dir: &'a Path, what: &'a str, pid: Option<i32>, by: &str, force: bool) -> StartReq<'a> {
     StartReq { dir, what, expect_min: 25, pid, by: by.into(), repo: Some("/r/.git".into()), force, json: false, thresholds: Thresholds::default(), now: NOW, tier: None, setup: &SETUP }

@@ -756,13 +756,20 @@ fn specs_135_ac_a5_6_the_skills_heavy_pattern_leaves_no_entry_behind() {
     std::fs::write(home.join("workspaces/default/config.toml"), "[forge]\nbuild_load = 1000\nhost_only_load = 1024\nbuild_slots = 1024\n").unwrap();
     let script = r#"
 sh -c 'sleep 1; exit "$0"' "$CODE" & pid=$!
-"$DELPHI" forge heavy start "cargo test --workspace" --pid "$pid" --expect 1m --home "$H" || { kill "$pid"; exit 1; }
-wait "$pid"; code=$?; "$DELPHI" forge heavy done; exit "$code"
+"$DELPHI" forge heavy start "cargo test --workspace" --pid "$pid" --expect 1m --by heavy-test --home "$H" || { kill "$pid"; exit 1; }
+wait "$pid"; code=$?; "$DELPHI" forge heavy done --by heavy-test; exit "$code"
 "#;
+    // The pattern runs detached (re-parented to PID 1), so its `delphi` resolves no session root and records §19.4's anchor
+    // entry, as on CI. Run under a host session, the entry would be owned by the session root, and `heavy done` would rightly
+    // wait for that session's build processes, the `cargo test` running this test among them (spec 135 §23.2.3 item 8).
+    let detached = r#"( sleep 1; /bin/sh -c "$SCRIPT" > "$OUT/out" 2> "$OUT/err"; echo $? > "$OUT/code.tmp"; mv "$OUT/code.tmp" "$OUT/code" ) & exit 0"#;
     for code in [0, 3] {
+        let outd = tempfile::tempdir().unwrap();
         let o = Command::new("/bin/sh")
             .arg("-c")
-            .arg(script)
+            .arg(detached)
+            .env("SCRIPT", script)
+            .env("OUT", outd.path())
             .env("DELPHI", DELPHI)
             .env("H", &home)
             .env("CODE", code.to_string())
@@ -774,9 +781,15 @@ wait "$pid"; code=$?; "$DELPHI" forge heavy done; exit "$code"
             .current_dir(t.path())
             .output()
             .unwrap();
-        let out = text(&o.stdout);
-        assert_eq!(o.status.code(), Some(code), "{out}{}", text(&o.stderr));
-        assert!(out.contains("starting heavy: cargo test --workspace, ~1 min (pid ") && out.contains("done heavy: cargo test --workspace ("), "{out}{}", text(&o.stderr));
+        assert!(o.status.success());
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
+        while !outd.path().join("code").exists() && std::time::Instant::now() < deadline {
+            std::thread::sleep(std::time::Duration::from_millis(100));
+        }
+        let got = std::fs::read_to_string(outd.path().join("code")).unwrap_or_default();
+        let (out, err) = (std::fs::read_to_string(outd.path().join("out")).unwrap_or_default(), std::fs::read_to_string(outd.path().join("err")).unwrap_or_default());
+        assert_eq!(got.trim(), code.to_string(), "{out}{err}");
+        assert!(out.contains("starting heavy: cargo test --workspace, ~1 min (pid ") && out.contains("done heavy: cargo test --workspace ("), "{out}{err}");
         let v: serde_json::Value = serde_json::from_slice(&std::fs::read(machine.join("heavy.json")).unwrap()).unwrap();
         assert_eq!(v["entries"].as_array().map(Vec::len), Some(0), "no entry is left behind: {v}");
     }
