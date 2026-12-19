@@ -4,7 +4,7 @@ title: "105: Session hooks for hosts: a brief at session start, mention routing 
 author: architect
 timestamp: 2026-11-13T00:00:00Z
 status: approved   # by the operator, 2026-11-13, in a host session ("approve all your plans and suggestions and go"). The approval was given to the plan this spec carries out (workstream 1, hooks opt-in, read-only at start, a summary and handoff at the end) BEFORE this text was written; the operator has not read the text. What goes beyond that plan is listed in §10.
-approved_by: operator (2026-11-13, in advance, on the plan; 105-A11 approved 2026-12-19, PR #1337, at b77c7e440, "approve 099-A1 at 90c42c7d3, 105-A11 at b77c7e440, 155 at 36deb6bb0 and 156 at 32a56d7a8")
+approved_by: operator (2026-11-13, in advance, on the plan; 105-A11 approved 2026-12-19, PR #1337, at b77c7e440, "approve … 105-A11 at b77c7e440, …" (an excerpt: one line approved several specs; the rest of it names the others))
 governed_by: "GOVERNANCE.md"
 review_rubric: "REVIEW.md"
 source_type: internal_generated
@@ -161,7 +161,7 @@ Add `record_finding` beside `record_session_summary` as a best-effort end-of-tas
 
 ## 15. Amendment 105-A11 (approved 2026-12-19): the end-of-turn and compaction events, and the adopted role after a compaction
 
-**Status: approved** by the operator on 2026-12-19 (PR #1337, at b77c7e440), in their words: "approve 099-A1 at 90c42c7d3, 105-A11 at b77c7e440, 155 at 36deb6bb0 and 156 at 32a56d7a8". The rest of spec 105, and amendment 105-A10 (§14), keep their approval. Nothing in this section takes effect until the operator approves it. An architect subagent drafted the role-line part on 2026-12-19 from lessons recorded by host sessions; the writer merged it with the two events below and checked every code citation at `main` a6c80e813, and revised it after a cross-family red-team read and a re-read (15.9). It applies to every Delphi install and every host Delphi writes a hooks file for.
+**Status: approved** by the operator on 2026-12-19 (PR #1337, at b77c7e440), in their words: "approve … 105-A11 at b77c7e440, …". The rest of spec 105, and amendment 105-A10 (§14), keep their approval. Nothing in this section takes effect until the operator approves it. An architect subagent drafted the role-line part on 2026-12-19 from lessons recorded by host sessions; the writer merged it with the two events below and checked every code citation at `main` a6c80e813, and revised it after a cross-family red-team read and a re-read (15.9). It applies to every Delphi install and every host Delphi writes a hooks file for.
 
 **Why 105 owns this.** Amendment 001-A9 (spec 001 §6H, approved by the operator on 2026-12-18; it records that each of its open decisions stands at its recommendation until the operator changes it) specified two hook events, `stop` and `pre-compact` (§6H.8 items 2 and 3), "subject to OD-16". OD-16 recommends moving them to a 105 amendment: hook events are 105's, the header rule is 087's, and messaging needs neither. This section is that amendment. It takes over §6H.8 items 2 and 3 and adds the adopted role to the compaction reprint. **001-A9 keeps only the unread pointer in a `session-start` with `source: compact`**: its slice H4 (§6H.14) shrinks to that pointer, and the `stop` and `pre-compact` halves of AC-H11 move here. Messages, presence, the store and the `messages` event stay 001-A9's, and nothing here changes them. Draft PR #1299 (erratum 001-A9-E1, open) also edits §6H.8; 15.3 says who owns what, whatever the merge order.
 
