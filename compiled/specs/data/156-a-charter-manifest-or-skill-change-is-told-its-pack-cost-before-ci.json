@@ -78,7 +78,7 @@
   "schema_version": 1,
   "source": {
     "path": "specs/156-a-charter-manifest-or-skill-change-is-told-its-pack-cost-before-ci.md",
-    "sha256": "ffc8e04581b3d4ae4e794e89bffd0c39246ba64a339ae1ccb715653d7a2e65c7"
+    "sha256": "ecd0e75fd99bd0498e183c461ee7a1be497399341925e6211920bd5a9ee24aa6"
   },
   "source_status_at_hash": {
     "line": {
@@ -91,7 +91,7 @@
       },
       "text": "status: approved   # by the operator, 2026-12-19"
     },
-    "sha256": "ffc8e04581b3d4ae4e794e89bffd0c39246ba64a339ae1ccb715653d7a2e65c7",
+    "sha256": "ecd0e75fd99bd0498e183c461ee7a1be497399341925e6211920bd5a9ee24aa6",
     "word": "approved"
   },
   "spec": {
@@ -106,10 +106,10 @@
   "summary": {
     "kind": "quote",
     "span": {
-      "end": 1587,
+      "end": 1579,
       "end_line": 21,
       "line": 21,
-      "start": 1333
+      "start": 1325
     },
     "text": "Scope: one way to measure what each role's pack costs, read by both the existing size test and a new read-only command, and a report of the change a branch makes before it reaches CI. The bounds themselves do not change, and only the operator raises one."
   }
