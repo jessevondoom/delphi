@@ -174,7 +174,7 @@
   "schema_version": 1,
   "source": {
     "path": "specs/126-close-sources-in-a-host-the-scout-and-assistant-reach-the-operators-connectors-and-search-by-closeness.md",
-    "sha256": "58e9482a2d9fb35544e05545041aad4ff251856f2061f3cbd9bace869e9e482e"
+    "sha256": "d80ebe73be44fbf6eaa925f655ab540cf12be3ae856a7ae6bcdf82b099cf4ef2"
   },
   "source_status_at_hash": {
     "line": {
@@ -187,7 +187,7 @@
       },
       "text": "status: approved   # by the operator, 2026-11-19, in a session after the draft pull request (#790) was shown: \"spec approved. merge 790\". The text was written from the operator's earlier words in the same session; the operator has not said they read it line by line. Open decisions OD-1 to OD-6 of section 12 take their recommendations unless the operator says otherwise. It takes effect when the pull request that carries it merges."
     },
-    "sha256": "58e9482a2d9fb35544e05545041aad4ff251856f2061f3cbd9bace869e9e482e",
+    "sha256": "d80ebe73be44fbf6eaa925f655ab540cf12be3ae856a7ae6bcdf82b099cf4ef2",
     "word": "approved"
   },
   "spec": {
