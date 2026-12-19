@@ -1914,9 +1914,10 @@ OD-A9-1, 5, 6, 7, 9, 10, 12 and 13 moved to §24, and their numbers are not reus
 **The reads.** The reads of 135-A9 (t_0050, t_0051, t_0052) read the earlier quarantine design. Then, of this section:
 - t_0054 read revision 1 (verdict "changes");
 - t_0060 read revision 2 (verdict "changes");
-- t_0062 read revision 3 (verdict "changes").
+- t_0062 read revision 3 (verdict "changes");
+- t_0067 read revision 4 (verdict "changes").
 
-Revision 4 needs a delta read, `request_review` with `since: t_0062`. It is required, and it is spent without asking (`AGENTS.md`).
+Revision 5 needs a delta read, `request_review` with `since: t_0067`. It is required, and it is spent without asking (`AGENTS.md`).
 
 The waiver and the approval are the operator's acts (§1.1). This draft writes neither, and no subagent writes `approved_by`, a waiver or a status flip (§20.3). No Council or Panel has read this. `specs/153`'s verifier does not judge this text (`specs/153` §1.2, §3.6).
 
@@ -1971,7 +1972,7 @@ Its estimate was 20 to 27 hours. t_0060 read revision 2.
 
 Its estimate was 24 to 33 hours. t_0062 read revision 3.
 
-**Revision 4 (2026-12-18)** answers t_0062:
+**Revision 4 (2026-12-18)** answered t_0062:
 - **P0, purge recovery skipped guards.**
   - The reservation is held by the entry's state across every purge phase, from `purging` through `unregistered`. `purger` names the process that may act on it now.
   - Recovery acts on a purge phase only when that `purger` is dead. The move and restore states still use the mover's `by`.
@@ -1992,7 +1993,45 @@ Its estimate was 24 to 33 hours. t_0062 read revision 3.
 - **P1, incomplete PR rows.** A row with the worktree's branch is a definite match, a definite non-match, or indeterminate. A null owner, repository name or `isCrossRepository` on such a row is indeterminate, and the worktree is kept. A row with a null branch makes the facts `missing` (24.4 item 2, AC-A10-35).
 - **P1, the fetch.** It now passes `--no-prune --no-prune-tags` with `--no-tags`, and sets every prune and tag-prune setting off. The ref snapshot is tested with `remote.origin.prune` and `remote.origin.pruneTags` enabled (AC-A10-24).
 
-The estimate is now about **25 to 34 hours** (24.12).
+Its estimate was 25 to 34 hours. t_0067 read revision 4.
+
+**Revision 5 (2026-12-18)** answers t_0067:
+- **P0, recovery after a partial tree delete.**
+  - When the entry directory is created, before the move, the manifest records its own device and inode (`entry_dev`, `entry_ino`).
+  - In every purge phase, `purging` to `unregistered`, recovery identifies the entry by these things only:
+    - that entry identity;
+    - the manifest;
+    - the repository's identity;
+    - the registration;
+    - the tree's root directory, by `src_dev` and `src_ino`, while it still exists.
+
+    It never reads `tree/.git` or any other file inside the tree, since the purge may already have removed them.
+  - A mismatch in a purge phase pauses the purge. `paused` is set to `identity mismatch (<what>)`, the phase and the reservation are kept, and the run exits 1.
+  - A purge phase never goes to `unrepaired`. `unrepaired` is now reached only from the move and restore states (24.8 item 2).
+  - Tested with a crash in `tree-deleting` after `tree/.git` is gone (AC-A10-36, next to AC-A10-34).
+- **P0, `merge cleanup` against the boundary.** Every removal in `merge cleanup` now asks `irreversible_allowed()`.
+  - **While the boundary refuses** (A10-G1 unratified, or the off-switch set), `merge cleanup` removes only a fully clean worktree: no tracked change, no untracked file and no ignored file, with its branch proven on main.
+    - That removal deletes no untracked data. It rests on spec 094 §3.3 alone, a separate authority.
+    - A worktree with an ignored or untracked file is kept and left to `forge clean`, which moves it to the trash.
+  - **Once the boundary allows,** `merge cleanup` may also remove a merged worktree on main together with its ignored files, under this section's exception.
+  - The A10-G1 sentence now names `delphi merge` and `delphi merge cleanup` (24.3 item 2, 24.9 item 9, 24.11 item 2, OD-A10-12).
+  - Tested with A10-G1 absent: a worktree with an ignored file survives `merge cleanup`, and a fully clean one is removed (AC-A10-37).
+- **P1, pointer forms.**
+  - Two link layouts are defined, absolute and relative. For each, the section states what the registration's `gitdir` and the tree's `.git` hold in their original and trash forms, and which forms each state accepts, before and after repair.
+  - Every repair pins the recorded layout.
+  - Any other layout is kept and never moved (24.8, "Link layouts").
+  - Tested, in both layouts, across a crash after the repair and before `repaired`, a half-done repair, and the restore's crash after its repair and before `unlocked` (AC-A10-38).
+- **P1, the fetch's write set.**
+  - **What it now turns off:**
+    - bundle URIs (`fetch.bundleURI=` and `transfer.bundleURI=false`);
+    - hooks (`core.hooksPath=/dev/null`, so no `reference-transaction` hook runs);
+    - commit-graph writes (`--no-write-commit-graph`);
+    - submodule recursion, automatic gc and automatic maintenance.
+  - **`remote.origin.fetch` is not overridden with `-c`.** A `-c` on that key adds a value to a key that takes several, rather than replacing the configured ones, and an empty refspec may be rejected. `--refmap=` is the override.
+  - **AC-A10-24 now covers more.** It sets `fetch.bundleURI` to a local bundle and checks that no `refs/bundles/*` ref and no bundle object appears. It also adds a hook and commit-graph and maintenance settings.
+  - **The git version is read first.** Every run reads it and reports it (24.9 item 2).
+
+The estimate is now about **28 to 38 hours** (24.12).
 
 **The operator's words**, in a host session on 2026-12-18, verbatim: "let's teach @[orchestrator] about the load aware scheduling as a skill, or ideally a part of the forge tools. clean any worktrees you can. it's worth teaching @[administrator] or the forge to clean merged worktrees in a given project too". The two mentions named the roles by their theme names; they are written here as role IDs, as lint requires.
 
@@ -2032,6 +2071,7 @@ Each worktree of the project gets exactly one of three outcomes:
   - it is active;
   - a live session is in it or holds it (24.7);
   - its facts are missing, incomplete or indeterminate, or a read about it failed (24.4 item 2, 24.5);
+  - its link layout is unsupported (24.8, "Link layouts"), for a move;
   - it is the main worktree.
 
 ### 24.3 Where it lives, and when it runs
@@ -2041,7 +2081,7 @@ Each worktree of the project gets exactly one of three outcomes:
    - It must read the forge's own state (claims, keys, slots) and live sessions, which `merge` does not know.
    - Its logic lives in `crates/delphi/src/forge_clean.rs`, outside `merge/**`, so later fixes to the cleaner merge in chat. The guards, the proof and the destructive boundary it relies on live in the shared module of item 2, which is gated.
    - It covers closed and detached worktrees, which `merge cleanup` deliberately never touches.
-2. **First, and mandatory: `merge cleanup` honours the shared guards (A10-C1m).**
+2. **First, and mandatory: `merge cleanup` honours the shared guards and the destructive boundary (A10-C1m).**
    - **The shared module.** A10-C1m adds `crates/delphi/src/worktree_guard.rs`, which holds:
      - the guards of 24.7;
      - the claim-lock scope (take, hold across the removal, release);
@@ -2054,8 +2094,15 @@ Each worktree of the project gets exactly one of three outcomes:
      - Any failed guard, missing or indeterminate fact, or failed proof keeps the worktree, with `kept: <reason>`, and leaves it to `forge clean`.
      - A claim made meanwhile waits for the lock. It lands before the removal, and the worktree is kept, or after it, and finds the path gone.
      - `merge cleanup`'s own spec-094 rules still apply on top: its dirty check, its process check, and the ancestry proof it needs before `git branch -D`.
+   - **Every removal also asks the destructive boundary, and the answer splits it** (24.9 item 9).
+     - **While the boundary refuses** (A10-G1 not ratified, or `clean_irreversible = false`), `merge cleanup` removes only a **fully clean** worktree whose branch is proven on main by the shared proof. Fully clean means that, under the claim lock and from fresh reads with the settings of 24.9 item 2, `git status --porcelain=v1 -z --untracked-files=all --ignored=traditional` shows nothing at all: no tracked change, no untracked file, and no ignored file.
+       - That removal deletes no untracked data, so GOVERNANCE §5.4 is not engaged.
+       - Its authority is spec 094 §3.3, which already removes a merged worktree at merge time. That authority is separate from this section's exception, and this section only narrows it with the guards and the proof.
+     - **Any other worktree is kept while the boundary refuses.** That is one holding an ignored file (`target/`, `.env`, anything else) or an untracked file. It gets `kept: ignored or untracked files; deletion awaits the GOVERNANCE §5.4 note (A10-G1)`, and is left to `forge clean`, which moves it to the trash (24.2).
+     - **Once the boundary allows,** `merge cleanup` may also remove a merged worktree on main whose only untracked content is ignored files. Those ignored files go with it. That is this section's exception (24.11 item 2), and the A10-G1 sentence names `delphi merge cleanup` for it (OD-A10-12). An untracked file that is not ignored still keeps the worktree, because the on-main proof fails.
+     - **Either way,** the removal goes through the shared module and runs `git worktree remove` **without `--force`**. The residual of 24.6 item 4 applies: a file written after the recheck can be lost.
    - **Mandatory, not deferrable.** These slices depend on A10-C1m and cannot merge before it: A10-C1, which needs the shared module and its boundary, and A10-C1h, the after-merge hook.
-   - **What it does not change.** A worktree that `merge cleanup` removes loses its ignored files, as in spec 094 today. This amendment makes that removal stricter. It does not bring it under this section's §5.4 exception (24.11 item 2).
+   - **What it changes.** Until A10-G1 is ratified, `merge cleanup` deletes strictly less than it does today: it deletes no worktree that holds an ignored file. `forge clean` moves those to the trash instead, where nothing is lost.
 3. **Then, at every merge: the after-merge hook (A10-C1h).** It needs A10-C1m and A10-C1 merged.
    - At the end of `merge::run`, once a `delphi merge` invocation (a pull request, `--all`, `--auto`, or a slice quote) has merged at least one pull request, and after the merge lane is released (§19.3 item 2), `merge::run` calls `forge_clean::after_merge(<repo>)` in-process.
      - **It runs only in the agent's own `delphi merge` process**, started as a host command from a host session. It never runs in the daemon's process. If `merge::run` ever runs in the daemon or in a Delphi seat, the hook runs the local dry run, and the destructive boundary refuses any irreversible step there in any case (24.9 item 9).
@@ -2067,7 +2114,7 @@ Each worktree of the project gets exactly one of three outcomes:
      - **Where it does not run.** `delphi merge --dry-run`, `merge queue`, `merge show` and the other read-only forms run no clean. Where a non-dry clean is refused (24.9 item 4), the local dry run runs instead.
    - **Why inside `merge::run`, and not in the dispatcher.** The call needs the list of merged pull requests and the point after `merge cleanup`, and both exist only inside `merge::run`. The call site is inside the gate and goes through the terminal. The cleaner decides nothing about what merges, which is what the merge gate protects (`specs/094` §20.4), and its result cannot change merge's outcome.
    - **Merges done elsewhere** (another machine, the GitHub web page) are caught at the next `delphi merge` on this machine, or by any run of `forge clean`.
-4. **The order, and what is left.** `merge cleanup` runs first, under the shared guards, and `forge clean` takes what is left. What remains open is only what the guards cannot see (24.6 item 4, 24.8 item 6).
+4. **The order, and what is left.** `merge cleanup` runs first, under the shared guards and the boundary, and `forge clean` takes what is left. What remains open is only what the guards cannot see (24.6 item 4, 24.8 item 6).
 5. **What it does not duplicate.**
    - It never deletes a remote branch.
    - It never uses `git branch -D`. That, with `merge cleanup`'s ancestry proof, stays in `merge cleanup` (spec 094 §3.3).
@@ -2091,15 +2138,25 @@ delphi forge clean --purge [--older-than <dur>] [<entry>…] [--dry-run] [--json
      2. `git ls-remote --heads origin` gives the heads that exist.
      3. One fetch, for the default branch and for those branches of the worktrees in scope that step 2 listed:
 
-        `git -c fetch.prune=false -c fetch.pruneTags=false -c remote.origin.prune=false -c remote.origin.pruneTags=false -c remote.origin.tagOpt= -c fetch.writeCommitGraph=false -c remote.origin.followRemoteHEAD=never fetch --no-tags --no-prune --no-prune-tags --no-write-fetch-head --no-recurse-submodules --no-auto-maintenance --refmap= origin +refs/heads/<default>:refs/remotes/origin/<default> [+refs/heads/<b>:refs/remotes/origin/<b> …]`
+        `git -c fetch.prune=false -c fetch.pruneTags=false -c remote.origin.prune=false -c remote.origin.pruneTags=false -c remote.origin.tagOpt= -c fetch.writeCommitGraph=false -c fetch.bundleURI= -c transfer.bundleURI=false -c fetch.recurseSubmodules=false -c submodule.recurse=false -c gc.auto=0 -c maintenance.auto=false -c core.hooksPath=/dev/null -c remote.origin.followRemoteHEAD=never fetch --no-tags --no-prune --no-prune-tags --no-write-fetch-head --no-write-commit-graph --no-recurse-submodules --no-auto-maintenance --refmap= origin +refs/heads/<default>:refs/remotes/origin/<default> [+refs/heads/<b>:refs/remotes/origin/<b> …]`
 
         with the settings of 24.9 item 2.
      4. One `gh pr list --repo <owner>/<name> --state all --limit 500 --json number,state,headRefName,headRefOid,headRepository,headRepositoryOwner,isCrossRepository,baseRefName,mergeCommit`. `--repo` is always passed, so `gh` never picks a repository from its own defaults or from another remote.
-   - **The fetch's write set, exactly.** It writes these, and nothing else:
+   - **The fetch's write set, exactly.** It writes these, and nothing else in the repository:
      - the destination refs of the named refspecs: `refs/remotes/origin/<default>`, and `refs/remotes/origin/<b>` for each listed branch, with their reflogs where `core.logAllRefUpdates` is on;
-     - new objects and packs in the object store.
-
-     So there is no tag, no `FETCH_HEAD`, no `refs/remotes/origin/HEAD` update, no pruned ref, and no other ref. `--refmap=` stops the configured `remote.origin.fetch` refspecs from updating other refs opportunistically. `--no-prune` and `--no-prune-tags`, with the settings forced off, stop every configured prune.
+     - new objects and packs in the object store, for those refs only.
+   - **What that excludes, and how.**
+     - **No tag**: `--no-tags`, with `remote.origin.tagOpt` emptied.
+     - **No `FETCH_HEAD`**: `--no-write-fetch-head`.
+     - **No `refs/remotes/origin/HEAD` update**: `followRemoteHEAD=never`.
+     - **No pruned ref**: `--no-prune` and `--no-prune-tags`, with every prune setting forced off.
+     - **No ref from the configured `remote.origin.fetch` refspecs**: `--refmap=`, which is git's documented override for them. They are not overridden with `-c remote.origin.fetch=`, because a `-c` adds a value to that key, which takes several values, rather than replacing the configured ones, and an empty refspec may be rejected. AC-A10-24 tests that `--refmap=` holds.
+     - **No `refs/bundles/*` ref and no bundle download**: `fetch.bundleURI` emptied and `transfer.bundleURI=false`.
+     - **No hook**: `core.hooksPath=/dev/null`, so neither `reference-transaction` nor any other hook runs.
+     - **No commit-graph write**: `--no-write-commit-graph` and `fetch.writeCommitGraph=false`.
+     - **No gc or maintenance**: `--no-auto-maintenance`, `gc.auto=0` and `maintenance.auto=false`.
+     - **No submodule fetch**: `--no-recurse-submodules`, with both recursion settings off.
+   - **Credential helpers are left as configured,** since the fetch must authenticate as the operator's git does. A helper such as `store` may write outside the repository (24.14).
    - **Why no prune of any ref.** Only branches that `ls-remote` lists are fetched, so nothing named is gone. A fetch of a deleted branch would fail. A stale `refs/remotes/origin/<b>` of a gone branch is left as it is.
    - **PR facts are `complete` only when** `origin` resolved, the default branch was read, both `ls-remote` calls, the fetch and the `gh` call succeeded, the list held fewer than 500 entries, and no row has a null or missing `headRefName`.
      - Otherwise they are `missing`, with the reason: `origin is not a GitHub repository`, `offline`, `default branch unknown`, `ls-remote failed`, `fetch failed`, `gh failed`, `list cap reached`, `pr row without head branch` or `not fetched: dry run`.
@@ -2118,7 +2175,8 @@ delphi forge clean --purge [--older-than <dur>] [<entry>…] [--dry-run] [--json
    - the tip;
    - the `git merge-base --is-ancestor` checks, where exit 0 means yes, exit 1 means no, and anything else means the read failed;
    - the in-progress markers;
-   - the lock.
+   - the lock;
+   - for a move, the link layout (24.8).
 
    A failed read makes that worktree `unreadable` (24.5).
 
@@ -2142,6 +2200,8 @@ Outcomes are judged only with `complete` facts (24.4 item 2), and the guards of 
 | `missing` | registered, but its directory is gone (`prunable` in `git worktree list --porcelain`) | Never touched: no `remove` and no `prune`. Listed, with the hint that `git worktree repair <new path>` reattaches a worktree moved by hand. |
 
 For a squash or rebase merge, `mergeCommit` is the commit GitHub wrote on the base branch. A tip equal to `headRefOid`, plus that commit reachable from `origin/<default>`, is the proof that the worktree's committed work is on main.
+
+A worktree whose outcome is **trash** but whose link layout is unsupported is kept instead (24.8, "Link layouts").
 
 ### 24.6 Work on main, and the delete
 
@@ -2168,7 +2228,7 @@ For a squash or rebase merge, `mergeCommit` is the commit GitHub wrote on the ba
    - a writer outside what the guards can see: another user, a process whose working directory is elsewhere but which writes into the worktree by path, or a session on another home;
    - a session that enters the worktree after step 2's recheck.
 
-   Either can lose what it writes while `git worktree remove` runs. The guards stay, and ownership that cannot be established keeps the worktree (24.7 item 3). A process that is already inside at the recheck is seen and keeps the worktree (AC-A10-25). The operator's decision accepts the rest, for work already on main.
+   Either can lose what it writes while `git worktree remove` runs. The guards stay, and ownership that cannot be established keeps the worktree (24.7 item 3). A process that is already inside at the recheck is seen and keeps the worktree (AC-A10-25). The operator's decision accepts the rest, for work already on main. The same residual applies to `merge cleanup`'s removals (24.3 item 2).
 5. **An interrupted delete.**
    - If the tree is partly deleted and still registered, the next run sees tracked files deleted. Its work is then not on main by item 1, and it goes to the trash, never deleted further by a run.
    - If the directory is gone but the registration is left, the class is `missing`, and it is left untouched (24.5).
@@ -2202,28 +2262,78 @@ The operator's rule that a clean never removes another session's active worktree
 
 The trash is `$DELPHI_HOME/forge/trash/`, created with mode 0700. Each entry is `<trash>/<entry>/`, holding `manifest.json` and, once moved, `tree/`. `<entry>` is `<UTC timestamp>-<worktree directory name>`, tamed, with `-<n>` added on a clash. The entry directory is created exclusively.
 
+##### Link layouts
+
+A linked worktree is tied to its repository by two pointer files:
+- **the tree's `.git` file**, `gitdir: <p>`, naming the administrative directory `<common_git_dir>/worktrees/<worktree_id>`;
+- **the registration's `gitdir` file**, in that administrative directory, naming `<worktree>/.git`.
+
+Git writes them in one of two layouts. The move supports exactly these two:
+- **Absolute.** Both paths are absolute. The repository does not set `extensions.relativeWorktrees`, and `worktree.useRelativePaths` is not true.
+- **Relative.** Both paths are relative. The `.git` file's path is relative to the worktree directory, and the `gitdir` file's path to the administrative directory. The repository sets `extensions.relativeWorktrees`. Git 2.48 or later writes this layout with `worktree.useRelativePaths=true` (as remembered). It is supported only where the installed git is 2.48 or later.
+
+**Anything else is unsupported, and such a worktree is never moved.** It is kept with `kept: unsupported link layout (<what>)`. That covers:
+- a mixed layout, one file absolute and one relative;
+- either file unreadable or unparseable;
+- `.git` that is a directory or a symlink;
+- a pointer that resolves to another administrative directory or another worktree;
+- repository settings that disagree with the files;
+- a relative layout on an older git.
+
+The delete of 24.6 does not depend on the layout, since `git worktree remove` handles both.
+
+**How a pointer is compared.** The path in the file is resolved first:
+1. against the directory that holds the file, lexically, removing `.` and `..`;
+2. then to the real path of its longest existing prefix, so that `/var` and `/private/var` on macOS compare equal.
+
+A pointer written in the other layout's form is a mismatch, even when it resolves to the right place.
+
+**The two forms of each pointer.** At `intended` the manifest records:
+- `link_layout`;
+- `admin_dir`, the administrative directory's canonical path;
+- `admin_gitdir_original`, the canonical `<original_path>/.git`;
+- `admin_gitdir_trash`, the canonical `<trash>/<entry>/tree/.git`;
+- `tree_dotgit_original`, the exact bytes of the tree's `.git` file.
+
+From these:
+- **The registration's `gitdir` is in original form** when it is written in `link_layout`'s form and resolves to `admin_gitdir_original`. It is **in trash form** when it resolves to `admin_gitdir_trash`.
+- **The tree's `.git` is in original form** when its bytes equal `tree_dotgit_original`. It is **in trash form** when, written in `link_layout`'s form and resolved against `<trash>/<entry>/tree`, it names `admin_dir`.
+- **In the absolute layout,** the two forms of the tree's `.git` are the same bytes, since the administrative directory does not move. In the relative layout they differ, and a repair rewrites the file.
+
+**Every repair pins the layout.** Each `git worktree repair` that this section runs passes `-c worktree.useRelativePaths=true` for a relative entry and `-c worktree.useRelativePaths=false` for an absolute one. So git writes the recorded layout whatever the repository's configuration says.
+
+The forms each state accepts are in the table of item 2.
+
 ##### Moving a worktree to the trash
 
 Each move runs this sequence, one worktree at a time. A move is reversible, so it does not need the destructive boundary's ratification, but it never runs in a seat or the daemon (24.9 item 4). The size is measured before step 1 (24.9 item 1). **Every state is written to the manifest, atomically, before the step it names is relied on.**
 
-0. **Same filesystem, or no move.** When the trash's device (`st_dev`) differs from the worktree's, the worktree is kept with `kept: trash is on another filesystem`. Nothing is ever copied and then deleted. The dry run checks the device too, and says so once.
+0. **Same filesystem and a supported link layout, or no move.**
+   - When the trash's device (`st_dev`) differs from the worktree's, the worktree is kept with `kept: trash is on another filesystem`. Nothing is ever copied and then deleted.
+   - When its link layout is unsupported ("Link layouts" above), the worktree is kept with `kept: unsupported link layout (<what>)`.
+   - The dry run checks both, and says so.
 1. **Take the claim lock** (24.6 item 2). It is held for steps 2 to 6.
-2. **Write intent and identity first.** The manifest is written with `state: intended`. It records, before anything changes:
+2. **Create the entry, and write intent and identity first.** The entry directory is created exclusively, with mode 0700. The manifest is written with `state: intended`. It records, before anything changes:
    - the `lock_reason` it is about to use, `delphi-forge-trash <entry> <pid>:<start>`, which is this transaction's identity;
    - the repository's identity: `common_git_dir` with `repo_dev` and `repo_ino`;
-   - `worktree_id`;
+   - `worktree_id` and `admin_dir`;
+   - **the entry identity:** `entry_dev` and `entry_ino`, from `lstat` of `<trash>/<entry>`. Recovery uses it in the purge phases, when the tree may be partly or wholly gone;
    - **the source identity:** `src_dev` and `src_ino`, from `lstat` of the worktree directory. A rename within one filesystem keeps them, so they identify the tree at either path;
-   - **the expected git pointers:** `admin_gitdir_original`, the content of `<common_git_dir>/worktrees/<worktree_id>/gitdir`, naming `<original_path>/.git`; `admin_gitdir_trash`, the same file's expected content after the repair, naming `<trash>/<entry>/tree/.git`; and `tree_dotgit`, the content of the worktree's own `.git` file, naming the administrative directory.
+   - **the link layout and the expected pointers:** `link_layout`, `admin_gitdir_original`, `admin_gitdir_trash` and `tree_dotgit_original` ("Link layouts" above).
 3. **Lock the registration** with `git worktree lock --reason "<lock_reason>" <path>`, then read the list to verify the lock and its exact reason. Then set `state: locked`.
    - If git refuses because the worktree is already locked, it is kept with `kept: locked`, and the manifest and the entry are removed.
    - The lock stays on while the entry is in the trash, so `git worktree prune`, `merge cleanup` and another clean, which all honour git's lock, leave it alone.
-4. **Recheck** the guards of 24.7 and the class, from fresh reads. The tip must still equal the tip its class was judged on. If any check fails: `git worktree unlock <path>`, verify it is unlocked, remove the manifest and the entry, release the claim lock, and keep the worktree with that reason.
-5. **Move.** One exclusive rename moves `<path>` to `<trash>/<entry>/tree`, so it never replaces anything: `renamex_np` with `RENAME_EXCL` on macOS, `renameat2` with `RENAME_NOREPLACE` on Linux. Then verify that `lstat` of `tree/` gives `src_dev` and `src_ino`, and set `state: moved`.
+4. **Recheck** the guards of 24.7, the class and the link layout, from fresh reads. The tip must still equal the tip its class was judged on. If any check fails: `git worktree unlock <path>`, verify it is unlocked, remove the manifest and the entry, release the claim lock, and keep the worktree with that reason.
+5. **Move.** One exclusive rename moves `<path>` to `<trash>/<entry>/tree`, so it never replaces anything: `renamex_np` with `RENAME_EXCL` on macOS, `renameat2` with `RENAME_NOREPLACE` on Linux. Then verify that `lstat` of `tree/` gives `src_dev` and `src_ino`, and that `<trash>/<entry>` still gives `entry_dev` and `entry_ino`. Then set `state: moved`.
    - **If the rename fails** (`EXDEV` included): unlock, verify it is unlocked, then remove the manifest and the entry. The worktree is kept with the error.
-6. **Point git at the new path** with `git -C <main worktree> worktree repair <trash>/<entry>/tree`. Then read the list, and the administrative `gitdir`. They must show the registration of `worktree_id` at the new path, its `gitdir` equal to `admin_gitdir_trash`, locked with exactly `<lock_reason>`. Then set `state: repaired`, which is the resting state, shown as "in the trash", and release the claim lock.
+6. **Point git at the new path** with `git -c worktree.useRelativePaths=<per link_layout> -C <main worktree> worktree repair <trash>/<entry>/tree`. Then read the list, the registration's `gitdir` and the tree's `.git`. They must show the registration of `worktree_id` at the new path, both pointers in trash form, locked with exactly `<lock_reason>`. Then set `state: repaired`, which is the resting state, shown as "in the trash", and release the claim lock.
    - The registration keeps its administrative directory (the worktree's `HEAD`, index and per-worktree refs), its lock and its branch, and now names the trash path.
-   - **If the list does not show that, and the original path is still free:** the tree is renamed back and repaired. Once the list shows the original path, it is unlocked. Once the list shows it unlocked, the manifest and the entry are removed. The worktree is kept with `kept: repair failed`.
-   - **If the list does not show that, and the original path is taken:** set `state: unrepaired` and exit 1. Recovery and `--restore` deal with the entry.
+   - **If the list and pointers do not show that, and the original path is still free:**
+     1. The tree is renamed back and repaired, with the layout pinned.
+     2. Once the list shows the original path and both pointers are in original form, it is unlocked.
+     3. Once the list shows it unlocked, the manifest and the entry are removed.
+     4. The worktree is kept with `kept: repair failed`.
+   - **If they do not show that, and the original path is taken:** set `state: unrepaired` and exit 1. Recovery and `--restore` deal with the entry.
 
 **Why the registration is kept, not dropped** (OD-A10-6). Git can drop a registration whose directory is gone. But that loses the index and the per-worktree refs, makes a restore rebuild the worktree, and deletes any directory re-created at the old path. Kept, repaired to the trash path and locked, the move is whole, and a restore is a rename back. The cost: `git worktree list` shows trash entries, and each trashed branch stays checked out in the trash until it is purged or restored.
 
@@ -2238,17 +2348,18 @@ Each move runs this sequence, one worktree at a time. A move is reversible, so i
 - `state`, one of:
   - the move and restore states: `intended`, `locked`, `moved`, `repaired`, `restoring`, `unlocked`;
   - the purge phases: `purging`, `tree-deleting`, `tree-deleted`, `unregistering`, `unregistered`;
-  - `unrepaired`;
+  - `unrepaired`, reached only from a move or restore state;
 - `lock_reason`;
 - identity, all written at `intended`:
   - `common_git_dir` with `repo_dev` and `repo_ino`;
-  - `worktree_id`;
+  - `worktree_id` and `admin_dir`;
+  - `entry_dev` and `entry_ino`;
   - `src_dev` and `src_ino`;
-  - `admin_gitdir_original`, `admin_gitdir_trash` and `tree_dotgit`;
+  - `link_layout`, `admin_gitdir_original`, `admin_gitdir_trash` and `tree_dotgit_original`;
 - `original_path`, `branch`, `tip`, `class`, and `pr` (`number`, `state`, `headRefOid`, `baseRefName`, `mergeCommit`, or null);
 - `why` (the class and its evidence, one line), `bytes`, `moved_at`, and `by` (the moving run's `<pid>:<start>`);
 - `purger`: the `<pid>:<start>` of the run that holds the purge reservation now, or null while a purge is paused;
-- `paused`: the guard that paused a purge, or null;
+- `paused`: the guard or identity mismatch that paused a purge, or null;
 - `ignored`: up to 20 ignored top-level paths with their sizes, from `git status --ignored=traditional`. It is for the report only, and no decision reads it.
 
 Schema: `schemas/forge-clean-trash.schema.json`. **The manifest is removed last, and only after the git state it describes has been verified** by reading `git worktree list --porcelain`.
@@ -2259,35 +2370,54 @@ Every run except `--trash` and the dry runs first recovers entries, under the cl
 - for the move and restore states (`intended` to `unlocked`), the mover's `by`. Recovery acts only when `by` is dead;
 - for the purge phases (`purging` to `unregistered`), the current `purger`. Recovery acts only when `purger` is dead or null. The original mover's `by` plays no part.
 
-**Identity first.** Before any step, recovery checks, as far as the state says they still exist:
-- `common_git_dir` exists with `repo_dev` and `repo_ino`;
-- the registration's administrative directory, `<common_git_dir>/worktrees/<worktree_id>`, exists, and its `gitdir` is one that the state accepts (the table below);
-- the tree, at whichever path the state accepts, has `src_dev` and `src_ino`, and its `.git` file equals `tree_dotgit`.
+**Identity first.** Before any step, recovery checks the entry's identity. What it checks depends on the state.
 
-**On any mismatch, recovery stops.** The entry is set to `unrepaired: identity mismatch (<what>)` and listed, and nothing else is done. So a replacement directory at either path, a re-created repository, or a registration reused for another worktree is never touched.
+- **In the move and restore states** (`intended` to `unlocked`), it checks these, as far as the state says they still exist:
+  - `<trash>/<entry>` has `entry_dev` and `entry_ino`;
+  - `common_git_dir` exists with `repo_dev` and `repo_ino`;
+  - the administrative directory exists, and its `gitdir` is in a form the state accepts (the table below);
+  - the tree, at whichever path the state accepts, has `src_dev` and `src_ino`, and its `.git` file is in a form the state accepts.
 
-| State | Accepted tree location | Accepted registration `gitdir` |
-| :-- | :-- | :-- |
-| `intended` | the original path | `admin_gitdir_original` |
-| `locked` | the original path; or the trash path (a crash after the rename, before `moved`) | `admin_gitdir_original` |
-| `moved` | the trash path | `admin_gitdir_original` (repair not yet run), or `admin_gitdir_trash` (repair ran, before `repaired`) |
-| `repaired` | the trash path | `admin_gitdir_trash` |
-| `restoring` | the trash path, or the original path | `admin_gitdir_trash` or `admin_gitdir_original` |
-| `unlocked` | the original path | `admin_gitdir_original` |
-| `purging` | the trash path, whole | `admin_gitdir_trash` |
-| `tree-deleting` | the trash path, partial, or absent | `admin_gitdir_trash` |
-| `tree-deleted` | absent | `admin_gitdir_trash` |
-| `unregistering` | absent | `admin_gitdir_trash`, or no registration (removed before the crash) |
-| `unregistered` | absent | no registration |
+  **On any mismatch, recovery stops.** The entry is set to `unrepaired: identity mismatch (<what>)` and listed, and nothing else is done. So a replacement directory at either path, a re-created repository, or a registration reused for another worktree is never touched.
+
+- **In the purge phases** (`purging` to `unregistered`), recovery never reads `tree/.git`, or any other file inside the tree, because the purge may already have removed it. It checks only these:
+  - the manifest is readable and version 1, and `<trash>/<entry>`, opened with `O_NOFOLLOW | O_DIRECTORY`, has `entry_dev` and `entry_ino`;
+  - `common_git_dir` exists with `repo_dev` and `repo_ino`;
+  - the registration of `worktree_id` is as the state accepts. Where the table accepts it, it is present with its `gitdir` in trash form and locked with exactly `lock_reason` (or unlocked, in `unregistering`). Otherwise it is absent;
+  - `<entry>/tree`, if it exists, opened relative to the entry's handle with `O_NOFOLLOW | O_DIRECTORY`, has `src_dev` and `src_ino`. Its contents are not read. An absent tree is accepted from `tree-deleting` on; in `purging` the tree must be present.
+
+  **On any mismatch in a purge phase, the purge is paused, never sent to `unrepaired`.**
+  - `purger` is set to null and `paused` to `identity mismatch (<what>)`.
+  - The phase and the reservation are kept, and nothing more is deleted.
+  - The entry is listed as `purge paused: identity mismatch (<what>)`, and the run exits 1.
+  - `forge claim`, `--restore` and other purgers still refuse it (item 6).
+  - A later run resumes it only when the identity and every guard pass again. No run releases the reservation; clearing a lasting mismatch is the operator's, by hand.
+  - So a crash in `tree-deleting` after `tree/.git` is gone stays in the reserved purge phase, whatever the identity check shows (AC-A10-36).
+
+| State | Accepted tree location | Accepted registration `gitdir` | Accepted tree `.git` |
+| :-- | :-- | :-- | :-- |
+| `intended` | the original path | original form | original form |
+| `locked` | the original path; or the trash path (a crash after the rename, before `moved`) | original form | original form |
+| `moved` | the trash path | original form or trash form (repair not run, partly run, or run before `repaired`) | original form or trash form |
+| `repaired` | the trash path | trash form | trash form |
+| `restoring` | the trash path, or the original path | original form or trash form | original form or trash form |
+| `unlocked` | the original path | original form | original form |
+| `purging` | the trash path, its root by `src_dev` and `src_ino` | trash form | not read |
+| `tree-deleting` | the trash path, its root by `src_dev` and `src_ino`, partial; or absent | trash form | not read |
+| `tree-deleted` | absent | trash form | not read |
+| `unregistering` | absent | trash form, or no registration (removed before the crash) | not read |
+| `unregistered` | absent | no registration | not read |
 
 **Other rules:**
-- **Its own lock only.** A registration is unlocked only when its lock reason equals the manifest's `lock_reason` exactly. A lock with any other reason (another run, a person, another tool) is never unlocked. That entry is set to `unrepaired`, listed, and left alone.
-- **Idempotent.** Each step first checks whether it is already done: already locked with its own reason, already at the path, already unlocked, already removed. If so, it moves on. A recovery interrupted at any point can run again.
+- **Its own lock only.** A registration is unlocked only when its lock reason equals the manifest's `lock_reason` exactly. A lock with any other reason (another run, a person, another tool) is never unlocked. That entry is set to `unrepaired` in a move or restore state, or its purge is paused in a purge phase (above), and it is listed and left alone.
+- **Idempotent.** Each step first checks whether it is already done: already locked with its own reason, already at the path, pointers already in the target form, already unlocked, already removed. If so, it moves on. A recovery interrupted at any point can run again.
+- **Every repair pins the layout** ("Link layouts").
 - **Exempt from the remote facts.** Recovery reads no remote fact and decides nothing about main. It acts only on its own manifest, the identities, the tree's location and `git worktree list --porcelain`. So it runs even when the PR facts are `missing`.
-- **Its own local reads must succeed.** These are the manifest, the list, the identities and the two paths. If any of them fails, the entry is left exactly as it is, listed, and the run exits 1 (AC-A10-26).
+- **Its own local reads must succeed.** These are the manifest, the list, the identities and the two paths. If any of them fails, the entry is left exactly as it is, listed, and the run exits 1 (AC-A10-26). An entry in a purge phase therefore stays reserved.
 - **Resuming a purge phase is guarded and bounded.**
   - Under the claim lock, recovery first takes the reservation over by writing itself as `purger`. The entry never leaves the reserved range of states while it does.
-  - It then rechecks **every** guard of 24.7, for the tree, the entry's original path and its branch: claims, keys, slots, processes inside, and ownership.
+  - It checks the purge-phase identity (above).
+  - It rechecks **every** guard of 24.7, for the tree, the entry's original path and its branch: claims, keys, slots, processes inside, and ownership.
   - It asks the destructive boundary (24.9 item 9).
   - If any of these fails, it sets `purger` to null and `paused` to the reason, keeps the phase and the reservation, deletes nothing more, and lists `purge paused: <reason>`. A later run resumes the entry only when all pass.
 - **A paused or reserved entry stays reserved.** `forge claim`, `--restore` and other purgers still refuse it (item 6).
@@ -2295,24 +2425,25 @@ Every run except `--trash` and the dry runs first recovers entries, under the cl
 | State found | Recovery |
 | :-- | :-- |
 | `intended` or `locked`, tree at the original path | If the registration is locked with its own reason, unlock it and verify. Then remove the manifest and the entry. The worktree is judged again at the next run. |
-| `locked` or `moved`, tree at the trash path | Repair to the trash path. Verify the registration's `gitdir` equals `admin_gitdir_trash` and it is locked with its own reason. Then set `repaired`. If that cannot be verified, set `unrepaired`. |
+| `locked` or `moved`, tree at the trash path | Repair to the trash path, layout pinned. Verify that both pointers are in trash form and that the registration is locked with its own reason. Then set `repaired`. If that cannot be verified, set `unrepaired`. |
 | `repaired` | Nothing: the resting state. |
-| `restoring`, tree at the trash path | Repair to the trash path, verify its own lock, and set back to `repaired`. |
-| `restoring`, tree at the original path | Repair to the original path and verify. Unlock (own reason only) and verify. Set `unlocked`, then remove the manifest and the entry. |
-| `unlocked` | Verify it is registered at the original path and unlocked, then remove the manifest and the entry. |
-| `purging`, purger dead or null | Nothing was deleted yet: set back to `repaired`, under the lock. The reservation lapses, and a later purge judges the entry again from the start. |
-| `tree-deleting` | Take over, recheck every guard and the boundary (above), then resume the tree's delete (item 6, step 3) and set `tree-deleted`. |
-| `tree-deleted` | Take over, recheck, then continue from `unregistering` (item 6, step 4). |
-| `unregistering` | Take over and recheck. If the registration of `worktree_id` is still there, with `gitdir` equal to `admin_gitdir_trash`, and either unlocked or locked with its own reason: unlock (own reason only), then `git worktree remove`, and verify it is gone. If it is already gone, go on. Then set `unregistered`. Anything else: `unrepaired`. |
-| `unregistered` | Take over and recheck. `git branch -d` (never `-D`), then remove the manifest and the entry. |
-| any state, tree or registration not where the table accepts | `unrepaired`: listed, exit 1, nothing changed. |
+| `restoring`, tree at the trash path | Repair to the trash path, layout pinned, verify both pointers in trash form and its own lock, and set back to `repaired`. |
+| `restoring`, tree at the original path | Repair to the original path, layout pinned, and verify both pointers in original form. Unlock (own reason only) and verify. Set `unlocked`, then remove the manifest and the entry. |
+| `unlocked` | Verify it is registered at the original path, with both pointers in original form, and unlocked. Then remove the manifest and the entry. |
+| `purging`, purger dead or null | Check the purge-phase identity. Nothing was deleted yet: set back to `repaired`, under the lock. The reservation lapses, and a later purge judges the entry again from the start. On a mismatch: paused, still reserved. |
+| `tree-deleting` | Take over, check identity, recheck every guard and the boundary (above), then resume the tree's delete (item 6, step 3) and set `tree-deleted`. |
+| `tree-deleted` | Take over, check identity and recheck, then continue from `unregistering` (item 6, step 4). |
+| `unregistering` | Take over, check identity and recheck. If the registration of `worktree_id` is still there, with its `gitdir` in trash form, and either unlocked or locked with its own reason: unlock (own reason only), then `git worktree remove`, and verify it is gone. If it is already gone, go on. Then set `unregistered`. Anything else: paused, still reserved. |
+| `unregistered` | Take over, check identity and recheck. `git branch -d` (never `-D`), then remove the manifest and the entry. |
+| a move or restore state, tree or a pointer not where the table accepts | `unrepaired`: listed, exit 1, nothing changed. |
+| a purge phase, the entry, tree or registration not where the table accepts | Paused with the reservation kept: listed, exit 1, nothing deleted. Never `unrepaired`. |
 
 ##### 3. Restore
 
 `delphi forge clean --restore <entry>` runs under the claim lock, on a `repaired` entry, or on an `unrepaired` one once the operator has cleared what made it so. It is refused, exit 1, if the entry is reserved for a purge (any state from `purging` to `unregistered`, paused or not), or if the original path exists. Otherwise:
-1. Set `state: restoring`.
+1. Check that `<trash>/<entry>` has `entry_dev` and `entry_ino`. Set `state: restoring`.
 2. Rename the tree back, exclusively, as in step 5 of the move, and verify `src_dev` and `src_ino`.
-3. Run `git worktree repair <original path>`, and read the list to verify that the `gitdir` equals `admin_gitdir_original`.
+3. Run `git -c worktree.useRelativePaths=<per link_layout> worktree repair <original path>`, and verify that the registration's `gitdir` and the tree's `.git` are both in original form.
 4. Run `git worktree unlock` (own reason only), and read the list to verify. Set `state: unlocked`.
 5. Remove the manifest, then the entry directory.
 6. Print `restored <path> (<branch>)`.
@@ -2324,11 +2455,12 @@ These are the kill points in the tests:
   - after each state write (`intended`, `locked`, `moved`, `repaired`);
   - after the git lock;
   - after the rename and before `moved` is written;
-  - after the repair.
-- **The restore:** after each state write (`restoring`, `unlocked`), after the rename back, after the repair, and after the unlock.
+  - after the repair and before `repaired` is written, in both link layouts;
+  - with only one of the two pointers rewritten (simulated by the test).
+- **The restore:** after each state write (`restoring`, `unlocked`), after the rename back, after the repair and before `unlocked` (in both link layouts), and after the unlock.
 - **The purge:**
   - after each phase write (`purging`, `tree-deleting`, `tree-deleted`, `unregistering`, `unregistered`);
-  - partway through the tree's delete;
+  - partway through the tree's delete, including just after `tree/.git` is removed, and just after the tree's root is removed and before `tree-deleted`;
   - after the unlock, and before the registration's removal;
   - after the registration's removal;
   - after `git branch -d`.
@@ -2337,8 +2469,8 @@ After each one, the next run reaches one of five consistent states:
 - the worktree at its original path, registered and unlocked, with its entry gone;
 - the entry `repaired`, registered at the trash path, locked with its own reason;
 - the purge completed: tree, registration and entry gone;
-- the purge paused, still reserved, with its reason listed;
-- `unrepaired`, listed, exit 1.
+- the purge paused, still reserved, with its reason listed (an identity mismatch exits 1);
+- `unrepaired`, listed, exit 1, only from a move or restore state.
 
 No tracked file of a tree that is not being purged is lost (AC-A10-17).
 
@@ -2384,10 +2516,10 @@ Three things purge, all under the same reservation and per-entry rule. **All thr
 - **The reservation, and the checks under it.** Per entry, under the claim lock, nothing of the entry is deleted unless every one of these holds:
   - the destructive boundary allows it (24.9 item 9);
   - the manifest is readable, version 1, and its state is `repaired`. An entry in a purge phase is recovery's (item 2) when its `purger` is dead or null, and is skipped while its `purger` lives;
-  - the identity check of item 2 passes;
+  - the identity check of item 2 for `repaired` passes, both pointers in trash form included;
   - `moved_at` is not in the future, and it is older than `trash_keep` for the aged purge, or at least `--older-than` on demand; the disk-pressure purge checks no age;
   - `<entry>/tree` is a real directory, not a symlink, on the trash's device;
-  - `git worktree list --porcelain` shows the registration of `worktree_id` at `<entry>/tree`, with `gitdir` equal to `admin_gitdir_trash`, locked with exactly the manifest's `lock_reason`;
+  - `git worktree list --porcelain` shows the registration of `worktree_id` at `<entry>/tree`, with its `gitdir` in trash form, locked with exactly the manifest's `lock_reason`;
   - every guard of 24.7 holds for the tree, and for the entry's original path and branch: no live claim, key or slot on either, no live process inside the tree, and ownership is not unknown.
 
   When all hold, the state is set to `purging` with `purger`, under the same lock. That is the **exclusive reservation**. It is held by the entry's state through every purge phase, until `unregistered` ends it, or until recovery lapses a `purging` whose purger died before anything was deleted. While it holds:
@@ -2398,29 +2530,34 @@ Three things purge, all under the same reservation and per-entry rule. **All thr
   1. Under the claim lock: the reservation above (`purging`).
   2. Just before deletion, under the claim lock: recheck every guard of 24.7 (as in the reservation), the tree's identity, and the boundary. If any fails, set the entry back to `repaired` and skip it. Otherwise set `tree-deleting`.
   3. Outside the claim lock, delete the tree with Delphi's own recursive delete. The reservation still holds.
-     - It opens `<entry>/tree` with `O_NOFOLLOW | O_DIRECTORY` and checks the handle's device and inode against `src_dev` and `src_ino`.
-     - It removes entries relative to that handle (`unlinkat`), never following a symlink and never crossing a device.
+     - It opens `<trash>/<entry>` with `O_NOFOLLOW | O_DIRECTORY` and checks the handle against `entry_dev` and `entry_ino`.
+     - It opens `tree` relative to that handle, with the same flags, and checks it against `src_dev` and `src_ino`.
+     - It removes entries relative to the tree's handle (`unlinkat`), never following a symlink and never crossing a device.
      - It removes the root last.
      - It then verifies that `<entry>/tree` no longer exists, and sets `tree-deleted`.
   4. Under the claim lock:
      - ask the boundary again;
-     - set `unregistering`, and check the registration's identity (item 2);
+     - set `unregistering`, and check the purge-phase identity (item 2);
      - `git worktree unlock` (own reason only), then `git worktree remove <trash path>` on the now-missing path, which drops git's administrative directory only;
      - verify the registration is gone, and set `unregistered`.
-  5. `git branch -d -- <branch>`, **never `-D`**, with the pointer line of 24.6 item 2 when it refuses. Then delete the manifest, then the entry directory.
+  5. `git branch -d -- <branch>`, **never `-D`**, with the pointer line of 24.6 item 2 when it refuses. Then delete the manifest, then the entry directory, relative to the trash directory, after checking its identity again.
 - **The residual, stated plainly.** A writer outside Delphi's view can lose what it writes into a trash path being purged: another user, a process writing into the tree by path without its working directory there, or a session on another home. The guards and the reservation cover sessions on this home. Ownership that cannot be established means the entry is skipped, or its purge paused (24.7 item 3).
 - **The report.** Each purge prints `purged <entry> (<size>, moved <date>: <why>)`, and the summary adds `purged <size> in <k> entries`. Paused purges are listed with their reason. `--purge --dry-run`, and a dry run's purge preview, list what would be purged and change nothing.
 
 ### 24.9 Report, dry run, seats and exit codes
 
 1. **The size** is measured before a delete or a move: `st_blocks × 512` over the tree, without following symlinks or crossing devices.
-2. **Every git call of `forge clean`, in every mode,** runs with these settings:
+2. **Every git call of `forge clean`, and of the shared module in `merge cleanup`, in every mode,** runs with these settings:
    - `GIT_OPTIONAL_LOCKS=0`, so `git status` does not refresh and rewrite the index;
    - `GIT_NO_LAZY_FETCH=1`, so a partial clone does not fetch missing objects. A call that needs one fails, and that worktree is `unreadable`: kept, never moved;
    - `-c core.fsmonitor=false`;
    - `-c core.untrackedCache=false`.
 
-   **Git versions.** `GIT_NO_LAZY_FETCH` needs git 2.45. With an older git, a repository with `extensions.partialClone` set is refused, exit 4, `partial clone needs git 2.45 or later`. `git worktree repair`, `--no-write-fetch-head` and `--no-auto-maintenance` need git 2.29. With an older git, every run except the dry runs and `--trash` is refused, exit 4.
+   **Git versions.** Every run reads `git version` first, reports it (`--json`, `git`), and applies these rules:
+   - `GIT_NO_LAZY_FETCH` needs git 2.45. With an older git, a repository with `extensions.partialClone` set is refused, exit 4, `partial clone needs git 2.45 or later`.
+   - `git worktree repair`, `--no-write-fetch-head` and `--no-auto-maintenance` need git 2.29. With an older git, every run except the dry runs and `--trash` is refused, exit 4.
+   - The relative link layout needs git 2.48. With an older git, such a worktree is unsupported and kept (24.8, "Link layouts").
+   - Settings that an older git does not know, such as `fetch.bundleURI`, do nothing there, and AC-A10-24 checks the ref set either way.
 3. **The two previews.**
    - **`--dry-run` reads only local state and writes nothing.**
      - It runs no `git fetch`, no `ls-remote` and no `gh`, and contacts no remote.
@@ -2428,7 +2565,7 @@ Three things purge, all under the same reservation and per-entry rule. **All thr
      - Its PR facts are `missing (not fetched: dry run)`, so every worktree is kept.
      - A tip that is an ancestor of the local `origin/<default>` is shown as `would delete or trash after --refresh`.
      - Entries past `trash_keep` are shown as `would purge`. When the disk is above `trash_disk_limit`, the entries the disk-pressure purge would take are shown as `would purge for disk pressure`.
-     - It also shows the boundary's verdict.
+     - It also shows the boundary's verdict, and each unsupported link layout.
    - **`--dry-run --refresh` is a fetch preview that writes.** It runs the remote reads of 24.4 item 2, and so writes exactly the fetch's write set listed there. Then it reports what a real run would delete, trash, purge and keep. It deletes, moves, purges and recovers nothing. It is never described as read-only.
    - A run without `--dry-run` always refreshes. **No prompt and no `--yes`** (the parity rule), `--purge` included.
 4. **Inside a Delphi seat** (`inside_an_agent_seat`, `DELPHI_SEAT`), **or in the daemon process** (`delphi __core`), only `--dry-run` without `--refresh`, `--purge --dry-run` and `--trash` run.
@@ -2439,20 +2576,24 @@ Three things purge, all under the same reservation and per-entry rule. **All thr
 5. **The report.**
    - One line per worktree: deleted, moved to the trash, would delete or move, kept with its reason, or listed. One line per purged or paused entry.
    - Then `deleted <size> in <d> worktrees; moved <size> in <k> to the trash; purged <size> in <p> entries; kept <m>; listed <j>`, and the trash line (24.8 item 5). When the disk-pressure purge ran, its line (24.8 item 6) follows.
-   - `--json` gives `{project, facts, irreversible: {allowed, reason}, worktrees: [{path, branch, class, pr, action, reason, bytes, entry}], deleted_bytes, moved_bytes, purged: [{entry, bytes}], paused: [{entry, reason}], trash: {entries, bytes, keep}, disk: {used_percent, limit, freed_bytes, still_above, error}}`, with a schema in `schemas/forge-clean.schema.json`.
+   - `--json` gives `{project, git, facts, irreversible: {allowed, reason}, worktrees: [{path, branch, class, pr, action, reason, bytes, entry}], deleted_bytes, moved_bytes, purged: [{entry, bytes}], paused: [{entry, reason}], trash: {entries, bytes, keep}, disk: {used_percent, limit, freed_bytes, still_above, error}}`, with a schema in `schemas/forge-clean.schema.json`.
    - Paths and branch names are printed through `xenia_terminal::tame`.
 6. **No `--force`, no `-D`, no prune.**
    - `git worktree prune` is never run, and `git fetch` never prunes (24.4 item 2).
    - A registration whose directory is gone (class `missing`) is left as it is.
-   - `git worktree remove` is run only in two places: on a worktree being deleted under 24.6 item 2, without `--force`; and on a trash path the purge has already emptied.
+   - `git worktree remove` is run only in three places, each without `--force`:
+     - on a worktree being deleted under 24.6 item 2;
+     - on a worktree `merge cleanup` removes under 24.3 item 2;
+     - on a trash path the purge has already emptied.
 7. **Exit codes:**
-   - 0, keeps, skipped entries and paused purges included;
-   - 1: a delete, move, purge, recovery or restore step failed, a restore was refused, or an entry is `unrepaired`;
+   - 0: keeps, skipped entries and paused purges included, except a purge paused on an identity mismatch;
+   - 1: a delete, move, purge, recovery or restore step failed; a restore was refused; an entry is `unrepaired`; or a purge is paused on an identity mismatch;
    - 2: usage, or refused in a seat or the daemon;
    - 4: git too old, or git, the store or a manifest unreadable.
 8. **Process start sites.** `forge clean`'s `git` and `gh` calls are new start sites in `crates/delphi/tests/spawn_sites.toml`, class `operator-cli`. That file is not in `merge-gates.toml` (§23.3 item 4). The clean after a merge calls `forge_clean` in-process and adds no site.
 9. **The destructive boundary: ratification is a hard prerequisite.** `irreversible_allowed()`, in the gated shared module (24.3 item 2), is asked before every irreversible step:
    - each delete (24.6 item 2, at the recheck);
+   - each removal by `merge cleanup` (24.3 item 2). When the boundary refuses, `merge cleanup` removes only a fully clean worktree proven on main, on spec 094 §3.3's separate authority;
    - each purge reservation, the check before `tree-deleting`, and the step before `unregistering` (24.8 item 6);
    - each resumption of a purge phase by recovery (24.8 item 2).
 
@@ -2466,6 +2607,7 @@ Three things purge, all under the same reservation and per-entry rule. **All thr
 
    **When it refuses:**
    - a worktree that would be deleted is moved to the trash instead, with `moved: <reason>`;
+   - `merge cleanup` keeps every worktree that holds an ignored or untracked file (24.3 item 2);
    - no purge reserves, deletes, or resumes a phase. An entry in a purge phase stays reserved and is listed;
    - `--purge` exits 2 with the reason;
    - the report says why;
@@ -2484,16 +2626,22 @@ The `workspace-administration` skill gains the same pointer. The catalog, the wo
 ### 24.11 Authority
 
 1. **Coordination, not authority** (§19.6, `specs/011` §13.3). A claim, a slot or a reservation read here is a guard only, and grants nothing.
-2. **Deletion rests on the operator's decisions of 2026-12-18, through a ratified charter note that the code checks.** Two things here are irreversible deletion of untracked data, which GOVERNANCE §5.4 lists among actions that ask: a delete removes the ignored files of a worktree whose work is on main (24.6 item 3), and a purge removes a trash entry whole (24.8 item 6).
-   - **The path they authorize, and the only one.** An agent session, or the operator, runs `delphi forge clean` (or `delphi merge`, whose hook calls it) as a host command, which the host judges like any other command. That is the agent path.
+2. **Deletion rests on the operator's decisions of 2026-12-18, through a ratified charter note that the code checks.** Three things here are irreversible deletion of untracked data, which GOVERNANCE §5.4 lists among actions that ask:
+   - a delete removes the ignored files of a worktree whose work is on main (24.6 item 3);
+   - `merge cleanup`, once the boundary allows, removes the ignored files of such a worktree (24.3 item 2);
+   - a purge removes a trash entry whole (24.8 item 6).
+
+   - **The path they authorize, and the only one.** An agent session, or the operator, runs `delphi forge clean`, `delphi merge` (whose hook calls it), or `delphi merge cleanup`, as a host command, which the host judges like any other command. That is the agent path.
      - The decisions grant no daemon-mediated authority and no new grant of any kind.
      - **No Delphi seat and no daemon path deletes on this exception.** The destructive boundary refuses both (24.9 item 9).
-   - **How it is recorded, and enforced.** A one-line ratified charter note in GOVERNANCE §5.4 names this exception (A10-G1, OD-A10-12). The destructive boundary checks the ratified, lock-verified copy for that sentence before every irreversible step. Without it, nothing is deleted or purged, whatever the configuration says.
-   - **The delete** rests on the operator's "clean on every merge. once everything is on main we don't need to be precious about it" and their answer "Yes, delete everything" to "Does that cover deleting those ignored files too?". It is bounded to worktrees in class `merged` or `merged-by-ancestry` whose tracked work is on main and which hold no untracked file that is not ignored, under the guards of 24.7.
+   - **How it is recorded, and enforced.** A one-line ratified charter note in GOVERNANCE §5.4 names this exception (A10-G1, OD-A10-12). The destructive boundary checks the ratified, lock-verified copy for that sentence before every irreversible step. Without it, nothing is deleted or purged under this exception, whatever the configuration says.
+   - **The delete** rests on the operator's "clean on every merge. once everything is on main we don't need to be precious about it" and their answer "Yes, delete everything" to "Does that cover deleting those ignored files too?". It is bounded to worktrees in class `merged` or `merged-by-ancestry` whose tracked work is on main and which hold no untracked file that is not ignored, under the guards of 24.7. The same decision, and the same bound, cover `merge cleanup`'s removal of such a worktree with its ignored files.
    - **The aged purge** rests on the operator's answer "Agents after N days" to "Who empties the trash?", with "make the delete default 2 days". It is the operator's ratified exception under §5.4 for this one action only. It is bounded to entries older than `trash_keep`, each reserved, guarded and verified before anything is deleted (24.8 item 6). The exception covers this purge, the on-demand purge and the disk-pressure purge below, and no other deletion or agent action.
    - **The on-demand purge** rests on the operator's "and let's make sure we can purge on demand please? busy build sprints need it". It runs under the same exception and the same reservation and checks, by the operator or by an agent session. The operator confirmed that agents may run it: "perfect. yeah ideally agents can interact with it."
    - **The disk-pressure purge** rests on the operator's words of 2026-12-18 recorded above ("… an agent could automatically purge the oldest remaining files to get below the threshold automatically"). It runs under the same exception, purges only trash entries, oldest first, each reserved and checked before deletion, and at most the whole eligible trash.
-   - **Not covered.** `merge cleanup`'s own removal of a merged worktree, which takes its ignored files with it, is spec 094's existing behaviour. This amendment makes it stricter (24.3 item 2) but does not cover it.
+   - **`merge cleanup`'s removals, split.**
+     - **A fully clean worktree proven on main** (no tracked change, no untracked file, no ignored file) is removed on spec 094 §3.3's existing authority alone. That removal deletes no untracked data and does not engage §5.4. This section neither grants nor relies on it; it only adds the guards and the proof.
+     - **A merged worktree on main that holds ignored files** is removed only when the destructive boundary allows it, on this exception (24.3 item 2). While the boundary refuses, it is kept, and `forge clean` moves it to the trash.
    - **No prompt and no card is added for agents** (the parity rule).
 3. **It never widens reach.**
    - No remote branch is deleted, and no remote is written.
@@ -2501,78 +2649,78 @@ The `workspace-administration` skill gains the same pointer. The catalog, the wo
    - No file outside the named project's worktrees and this home's trash is deleted or moved. The fetch writes only the refs and objects of 24.4 item 2.
    - Nothing runs inside a Delphi seat or the daemon but the local dry runs and `--trash`, which write nothing and contact no remote.
 4. **Merge gates.**
-   - **A10-C1m is gate-path:** `merge/**`, the new shared module with the destructive boundary, and its line in `merge-gates.toml`. The operator merges it at a terminal, first.
+   - **A10-C1m is gate-path:** `merge/**`, the new shared module with the destructive boundary, `merge cleanup`'s split, and the module's line in `merge-gates.toml`. The operator merges it at a terminal, first.
    - **A10-C1h is gate-path** (`merge/**`), and the operator merges it at a terminal, after A10-C1m and A10-C1.
    - **A10-G1 changes GOVERNANCE.md:** Red-tier, ratified by the operator at a terminal (GOVERNANCE §5.7).
    - **A10-C1 and A10-C2** touch no gate path, and merge on the operator's words in chat. A10-C1 changes `forge claim`'s check (24.8 item 6) and uses the shared module without changing it.
 
 ### 24.12 Slices
 
-The order is: S0, then C1m, then C1, then C1h and C2. G1 may come at any time after S0. Deletion and purging begin only when C1 has merged and G1 is ratified (24.9 item 9).
+The order is: S0, then C1m, then C1, then C1h and C2. G1 may come at any time after S0. Deletion and purging begin only when C1 has merged and G1 is ratified (24.9 item 9). Until G1 is ratified, `merge cleanup` removes only fully clean worktrees (24.3 item 2).
 
 | Slice | Criteria closed | Files | Hours (est.) | Depends on | Blocked by |
 | :-- | :-- | :-- | --: | :-- | :-- |
 | A10-S0 | AC-A10-1 | this section, `compiled/`; no tracker file | under 1 | none | the operator's approving words, with the waiver (Status paragraph) |
-| A10-C1m | AC-A10-27, AC-A10-31 (the boundary) | `crates/delphi/src/worktree_guard.rs` (new: the guards of 24.7, the claim-lock scope, the facts reader of 24.4 item 2 with its row classification, the on-main proof of 24.6 item 1, and `irreversible_allowed()` with its ratified-copy check and authority checks) and its tests; `crates/delphi/src/merge/cleanup.rs` (uses it, holds the claim lock through removal); `merge-gates.toml` (lists the module); tracker `135/A10-C1m.md` | 6-8 | A10-S0 | **gate-path:** the operator at a terminal (24.11 item 4). Mandatory and first. |
-| A10-C1 | AC-A10-2 to AC-A10-9, AC-A10-11 to AC-A10-19, AC-A10-21 to AC-A10-26, AC-A10-28 to AC-A10-32 (the cleaner's side), AC-A10-34, AC-A10-35 | `crates/delphi/src/forge_clean.rs` and `forge_clean_tests.rs` (new): classes, the delete, the move with its intent and identity, the manifest states and phases, identity-bound and guarded recovery, `--restore`, `--trash`, the reservation, the aged, on-demand and disk-pressure purges, the calls to the boundary, the seat and daemon refusals, and `after_merge` for A10-C1h to call; `forge claim`'s check of the reservation (§4.3); `machine.rs` (process working directories; filesystem usage); `forge_cmd.rs` and `main.rs` (`CMDS`); the `trash_keep`, `trash_disk_limit` and `clean_irreversible` keys in the four config files; `schemas/forge-clean.schema.json`, `schemas/forge-clean-trash.schema.json`; `crates/delphi/tests/spawn_sites.toml`; `docs/reference/`; tracker `135/A10-C1.md` | 17-22 | A10-C1m | none (merges in chat, 24.11 item 4) |
+| A10-C1m | AC-A10-27, AC-A10-31 (the boundary), AC-A10-37 | `crates/delphi/src/worktree_guard.rs` (new) and its tests. The module holds the guards of 24.7, the claim-lock scope, the facts reader of 24.4 item 2 with its row classification, the on-main proof of 24.6 item 1, and `irreversible_allowed()` with its ratified-copy check and authority checks. `crates/delphi/src/merge/cleanup.rs` uses it, holds the claim lock through removal, and splits its removal by the boundary: only fully clean worktrees while it refuses, never `--force`. `merge-gates.toml` lists the module. Tracker `135/A10-C1m.md`. | 7-9 | A10-S0 | **gate-path:** the operator at a terminal (24.11 item 4). Mandatory and first. |
+| A10-C1 | AC-A10-2 to AC-A10-9, AC-A10-11 to AC-A10-19, AC-A10-21 to AC-A10-26, AC-A10-28 to AC-A10-32 (the cleaner's side), AC-A10-34, AC-A10-35, AC-A10-36, AC-A10-38 | **New** `crates/delphi/src/forge_clean.rs` and `forge_clean_tests.rs`:<br>• classes, and the delete;<br>• the move, with its entry and source identity and its link layouts with pinned repairs;<br>• the manifest states and phases;<br>• identity-bound, guarded recovery, with purge-phase pauses;<br>• `--restore`, `--trash` and the reservation;<br>• the aged, on-demand and disk-pressure purges, and the calls to the boundary;<br>• the seat and daemon refusals;<br>• the fetch's full set of settings and flags, and the git version read;<br>• `after_merge`, for A10-C1h to call.<br>**Changed:**<br>• `forge claim`'s check of the reservation (§4.3);<br>• `machine.rs`, for process working directories and filesystem usage;<br>• `forge_cmd.rs` and `main.rs` (`CMDS`);<br>• the `trash_keep`, `trash_disk_limit` and `clean_irreversible` keys, in the four config files;<br>• `schemas/forge-clean.schema.json` and `schemas/forge-clean-trash.schema.json`;<br>• `crates/delphi/tests/spawn_sites.toml`;<br>• `docs/reference/`;<br>• tracker `135/A10-C1.md`. | 19-25 | A10-C1m | none (merges in chat, 24.11 item 4) |
 | A10-C1h | AC-A10-20 | `crates/delphi/src/merge/` (the call at the end of `merge::run`) and its tests; tracker `135/A10-C1h.md` | 1-2 | A10-C1m, A10-C1 | **gate-path:** the operator at a terminal |
 | A10-C2 | AC-A10-10 | `agents/administrator/AGENT.md`, `skills/workspace-administration/SKILL.md`, the catalog, the worker files, the pack goldens; tracker `135/A10-C2.md` | under 1 | A10-C1 | none |
 | A10-G1 | AC-A10-33 | `GOVERNANCE.md` §5.4 (the one sentence of OD-A10-12), its ratified copy and lock; tracker `135/A10-G1.md` | under 1 | A10-S0 | **Red-tier:** the operator ratifies at a terminal |
 
-Total about **25 to 34 hours**: A10-C1 17 to 22, A10-C1m 6 to 8, A10-C1h 1 to 2, and S0, C2 and G1 under 1 each. Revision 3 was 24 to 33.
+Total about **28 to 38 hours**: A10-C1 19 to 25, A10-C1m 7 to 9, A10-C1h 1 to 2, and S0, C2 and G1 under 1 each. Revision 4 was 25 to 34.
 
-Revision 4 adds:
-- the destructive boundary with its ratified-copy check (A10-C1m);
-- the guarded, takeover recovery of purge phases;
-- the move's intent identity and pointer table;
-- PR row classification;
-- the explicit prune flags.
-
-It drops A10-E1.
+Revision 5 adds:
+- the entry identity and purge-phase pauses in recovery (A10-C1);
+- `merge cleanup`'s split under the boundary (A10-C1m);
+- the two link layouts with pinned repairs (A10-C1);
+- the fetch's wider set of settings and flags, the git version read and their test (A10-C1).
 
 C1 and C2 may be one same-spec bundle. A10-C1m, A10-C1h and A10-G1 are each their own pull request, because each needs a terminal. C1 is the risky one: it deletes, moves and purges, behind the boundary.
 
 ### 24.13 Acceptance criteria and tests
 
-Unless a row says otherwise, the deleting and purging rows run with a ratified copy of GOVERNANCE.md that holds the A10-G1 sentence (a fixture), and with `clean_irreversible` at its default.
+Unless a row says otherwise, the deleting and purging rows run with a ratified copy of GOVERNANCE.md that holds the A10-G1 sentence (a fixture), and with `clean_irreversible` at its default. Rows that use real git with the relative link layout need git 2.48 or later. Where the installed git is older, those cases are reported as not run, and A10-C1's tracker records one passing run of them before it merges.
 
 | AC | Criterion | Test |
 | :-- | :-- | :-- |
 | AC-A10-1 | `delphi specs compile`, `delphi lint --repo .`, and the `spec_refs` and `compiled_specs` tests pass with this section. | existing tests |
 | AC-A10-2 | With real git and a fake `gh`, a `merged` worktree is removed outright when its work is on main: its PR's `baseRefName` is the default and its `mergeCommit` is reachable from `origin/<default>`. The worktree holds ignored `target/`, `.env` and `data.db`. Its registration is gone, every ignored file is gone, no trash entry is made, `git branch -d` was tried (never `-D`), and the size is reported. | `clean_removes_a_merged_worktree_on_main` |
-| AC-A10-3 | A `merged` worktree with an untracked file that is not ignored, or an uncommitted tracked change, or an unpushed commit, is moved to `<trash>/<entry>/tree` with a `repaired` manifest. The manifest recorded `src_dev`, `src_ino`, `repo_dev`, `repo_ino`, `admin_gitdir_original`, `admin_gitdir_trash` and `tree_dotgit` at `intended`. Its registration names the new path and is locked with the manifest's `lock_reason`, its branch is untouched, and `git worktree prune` is never called. | `clean_moves_a_merged_worktree_with_untracked_files_to_the_trash` |
+| AC-A10-3 | A `merged` worktree with an untracked file that is not ignored, or an uncommitted tracked change, or an unpushed commit, is moved to `<trash>/<entry>/tree` with a `repaired` manifest. The manifest recorded `entry_dev`, `entry_ino`, `src_dev`, `src_ino`, `repo_dev`, `repo_ino`, `admin_dir`, `link_layout`, `admin_gitdir_original`, `admin_gitdir_trash` and `tree_dotgit_original` at `intended`. Its registration names the new path, both pointers are in trash form, it is locked with the manifest's `lock_reason`, its branch is untouched, and `git worktree prune` is never called. | `clean_moves_a_merged_worktree_with_untracked_files_to_the_trash` |
 | AC-A10-4 | Each of these is kept, with its reason, and neither deleted nor moved: a rebase in progress, a locked worktree, a live slice claim, a live key, a live slot or heavy entry, a live process whose working directory is inside, a working directory that cannot be read (ownership unknown), a trash on another filesystem (moves only), and the main worktree. | `clean_keeps_each_unsafe_worktree` (one case per reason) |
 | AC-A10-5 | A squash-merged branch whose tip equals the PR's `headRefOid`, with the squash commit reachable from `origin/<default>`, counts as on main. A tip that moved after the PR is class `moved` and kept. | `clean_trusts_the_merged_head_not_a_moved_tip` |
 | AC-A10-6 | With `complete` facts, a `closed` worktree and a `detached` one are moved to the trash and never deleted, even when clean. | `clean_trashes_what_is_not_on_main` |
 | AC-A10-7 | **`--dry-run` without `--refresh` contacts nothing and writes nothing.** A recording runner shows no `fetch`, `ls-remote`, `gh`, `push`, `worktree lock` or `worktree remove` call, and every git call carries the settings of 24.9 item 2. With real git and worktrees whose files were touched: each worktree's `index` keeps its bytes and mtime, and no `index.lock` appears. The object directory, `refs/`, `packed-refs`, `FETCH_HEAD` (absent stays absent), `git worktree list` and the trash are unchanged, entries past `trash_keep` and a disk above `trash_disk_limit` included. No run reads stdin. **`--dry-run --refresh`** writes only the write set of 24.4 item 2 (checked in AC-A10-24) and deletes, moves and purges nothing. With a partial clone and a faked git older than 2.45, the run exits 4. | `clean_dry_run_is_local_and_writes_nothing`, `clean_dry_run_leaves_the_index_alone`, `clean_dry_run_refresh_moves_nothing`, `clean_never_prompts` |
-| AC-A10-8 | A recording runner shows, in every git call: no `--force`, no `-D`, no `push --delete`, no `worktree prune`, and no `fetch --prune`. It shows a `worktree remove` only of a worktree that passed 24.6 item 2's recheck, or of an emptied trash path. No file is copied. | `clean_never_forces_or_deletes_remote` |
+| AC-A10-8 | A recording runner shows, in every git call: no `--force`, no `-D`, no `push --delete`, no `worktree prune`, and no `fetch --prune`. It shows a `worktree remove` only of a worktree that passed 24.6 item 2's recheck, of one `merge cleanup` removed under 24.3 item 2, or of an emptied trash path. No file is copied. | `clean_never_forces_or_deletes_remote` |
 | AC-A10-9 | With `DELPHI_SEAT` set, and separately in a process marked as the daemon, these exit 2 and move, delete and purge nothing: a run without `--dry-run`, a run with `--dry-run --refresh`, `--restore`, and `--purge` without `--dry-run`. `--json` validates against `schemas/forge-clean.schema.json`. A hostile branch name with escape characters prints tamed. | `clean_refused_in_a_seat`, `clean_refused_in_the_daemon`, `clean_json_validates`, `clean_tames_names` |
 | AC-A10-10 | The administrator's pack contains the line of 24.10. The worker files and goldens match. | golden tests |
 | AC-A10-11 | The move loses nothing. A runner hook after the move's recheck (step 4) starts a process whose working directory is the worktree; after the move it writes a file and runs `git status` there. The file is in `<trash>/<entry>/tree`, `git status` works there and shows it, and `--restore` returns the worktree with it. A claim on this home taken before the claim lock keeps the worktree, for both a delete and a move (`live claim`). | `clean_race_loses_nothing`, `clean_keeps_a_worktree_claimed_before_the_lock` |
 | AC-A10-12 | Ignored files of every kind move with a trashed tree and come back. With real git, a worktree holding ignored `target/`, `ui/node_modules/`, `.env`, `data.db` and `scratch/target/report.md`, plus one untracked file that is not ignored, is moved. After `--restore`, every file is present byte for byte. | `clean_moves_every_ignored_file_and_restores_it` |
-| AC-A10-13 | With real git (no fake), each of these holds. If git behaves otherwise in any step, the test fails, A10-C1 stops for an amendment (GOVERNANCE §1.4), and no `--force` is added.<br>• Lock, rename and `git worktree repair <new path>` leave the registration at the new path, still locked, with its index and `HEAD`, and its `gitdir` equal to `admin_gitdir_trash`.<br>• `git branch -d` of its branch is refused while it is there.<br>• `git worktree remove` on an emptied, missing path removes only the administrative directory.<br>• A rename back plus `git worktree repair <original path>` restores it.<br>• `git worktree remove` without `--force` deletes a worktree with ignored files only, and refuses one with an untracked file that is not ignored.<br>• A rename within one filesystem keeps the directory's device and inode. | `git_repairs_a_locked_moved_worktree`, `git_removes_a_missing_registration`, `git_remove_takes_ignored_and_refuses_untracked`, `rename_keeps_identity` |
+| AC-A10-13 | With real git (no fake), each of these holds. If git behaves otherwise in any step, the test fails, A10-C1 stops for an amendment (GOVERNANCE §1.4), and no `--force` is added.<br>• Lock, rename and `git worktree repair <new path>` leave the registration at the new path, still locked, with its index and `HEAD`, and both pointers in trash form.<br>• `git branch -d` of its branch is refused while it is there.<br>• `git worktree remove` on an emptied, missing path removes only the administrative directory.<br>• A rename back plus `git worktree repair <original path>` restores it.<br>• `git worktree remove` without `--force` deletes a worktree with ignored files only, and refuses one with an untracked file that is not ignored.<br>• A rename within one filesystem keeps the directory's device and inode. | `git_repairs_a_locked_moved_worktree`, `git_removes_a_missing_registration`, `git_remove_takes_ignored_and_refuses_untracked`, `rename_keeps_identity` |
 | AC-A10-14 | With a fake `gh` and faked `origin` URLs, `gh` is always called with `--repo <owner>/<name>` resolved from `origin`, and an `origin` that is not a GitHub URL gives `missing`. A fork's PR with the worktree's branch name is ignored. When `gh`, either `ls-remote` or the fetch fails, or exactly 500 PRs are returned, every worktree is kept with the reason: no worktree is deleted or moved, and no registration is touched except by recovery (AC-A10-26) or by a purge of a trash entry under its own checks. | `clean_matches_prs_by_origin_repository`, `clean_keeps_on_missing_evidence` |
 | AC-A10-15 | A recording runner shows no `git worktree prune`. A registration whose directory is gone is listed as `missing` and left registered, locked or not, with complete or missing facts. | `clean_never_touches_a_missing_registration` |
 | AC-A10-16 | A faked rename that returns `EXDEV` keeps the worktree with `kept: trash is on another filesystem`, leaves it unlocked (verified before the manifest is removed), and the runner records no copy and no delete. The dry run reports the same from `st_dev`. | `clean_never_copies_across_devices` |
-| AC-A10-17 | Crash recovery. A move, a restore and a purge are each killed at every kill point of 24.8 item 4; then a fresh run recovers. Each time the end state is one of the five consistent states, and a second recovery run changes nothing further (idempotence). A purge killed at `purging` returns the entry to `repaired` with its tree whole. No tracked file of a tree that is not being purged is lost. A worktree locked by another holder, with a reason that differs from the manifest's `lock_reason` by one character, is never unlocked, and the entry becomes `unrepaired`. A manifest is never removed before the list shows the state it describes. | `clean_recovers_from_interruption_at_every_step`, `recovery_is_idempotent`, `recovery_acts_only_on_its_own_lock`, `dead_purger_reservation_lapses` |
+| AC-A10-17 | Crash recovery. A move, a restore and a purge are each killed at every kill point of 24.8 item 4; then a fresh run recovers. Each time the end state is one of the five consistent states, and a second recovery run changes nothing further (idempotence). A purge killed at `purging` returns the entry to `repaired` with its tree whole. No tracked file of a tree that is not being purged is lost. A worktree locked by another holder, with a reason that differs from the manifest's `lock_reason` by one character, is never unlocked: in a move or restore state the entry becomes `unrepaired`, and in a purge phase the purge is paused, still reserved. A manifest is never removed before the list shows the state it describes. | `clean_recovers_from_interruption_at_every_step`, `recovery_is_idempotent`, `recovery_acts_only_on_its_own_lock`, `dead_purger_reservation_lapses` |
 | AC-A10-18 | The aged purge. With a faked clock, an ordinary run without `--dry-run` purges a `repaired` entry moved more than `trash_keep` ago, with its registration locked by its own reason and no process inside. Its tree, registration and entry directory are gone, the branch is deleted by `-d` or kept with the pointer line, and the size is reported. An entry younger than `trash_keep` is untouched. Each of these is skipped and listed, and nothing of it is deleted: an unreadable manifest; a lock reason that differs by one character; a missing registration while the state is `repaired`; a tree that is a symlink or on another device; a live process inside; a live claim on the entry's branch; ownership unknown; a `moved_at` in the future; a repository that is gone. `trash_keep = "off"` purges nothing by age, a `trash_keep` below `1d` is refused at load, and the default is `2d`. `--purge --dry-run` changes nothing. The recursive delete does not follow a symlink inside the tree to a file outside it. | `aged_purge_by_an_ordinary_run`, `purge_verifies_before_deleting`, `trash_keep_config`, `purge_never_follows_symlinks` |
-| AC-A10-19 | `--restore <entry>` renames the tree back, repairs and unlocks the registration (each verified), passes through `unlocked`, and removes the entry. `git status` there matches what it was before the move, staged changes included. It is refused, exit 1, when the original path exists or the entry is reserved for a purge (paused or not), and exits 2 in a seat. | `clean_restore_returns_the_worktree` |
+| AC-A10-19 | `--restore <entry>` renames the tree back, repairs and unlocks the registration (each verified, both pointers in original form), passes through `unlocked`, and removes the entry. `git status` there matches what it was before the move, staged changes included. It is refused, exit 1, when the original path exists or the entry is reserved for a purge (paused or not), and exits 2 in a seat. | `clean_restore_returns_the_worktree` |
 | AC-A10-20 | (A10-C1h) After a fake `delphi merge` that merged one PR, `merge::run` calls `forge_clean::after_merge` for that repository after `merge cleanup` and after the lane is released. A failing clean leaves merge's exit code and output line unchanged. `merge --dry-run` runs no clean. In a seat, and in a process marked as the daemon, the local dry run runs and nothing is moved, deleted or purged. | `merge_runs_clean_after_merging`, `clean_after_merge_never_changes_the_merge`, `after_merge_never_mutates_in_the_daemon` |
 | AC-A10-21 | A verified no-PR branch whose tip is an ancestor of `origin/<default>` is deleted when its work is on main and its upstream is gone by `ls-remote`. It is moved to the trash when it has no upstream, or when the upstream still exists. | `clean_ancestor_needs_a_gone_upstream_to_delete` |
 | AC-A10-22 | "Merged" is not "on main". With real git and a fake `gh`, each of these is class `merged-off-main`, moved to the trash, and never deleted, even when clean with its tip equal to `headRefOid`: a PR merged into `release/1.0` (`baseRefName` not the default); a PR whose `mergeCommit` is not reachable from `origin/<default>` (the default rewritten after the merge). | `release_branch_merge_is_never_deleted`, `unreachable_merge_commit_is_never_deleted` |
 | AC-A10-23 | Fail closed. A worktree whose `git status` fails, whose `merge-base --is-ancestor` exits 128, or whose read needs a lazy fetch, is `unreadable`: kept. A definite match with any required field absent, or a `MERGED` match whose `mergeCommit` is null, makes the worktree `incomplete`: kept. Neither is moved or deleted. | `failed_read_keeps`, `incomplete_pr_fields_keep` |
-| AC-A10-24 | The refresh write set, exactly. The fixture has:<br>• real git and a remote with tags;<br>• `remote.origin.tagOpt=--tags`, `remote.origin.prune=true`, `remote.origin.pruneTags=true`, `fetch.prune=true` and `fetch.pruneTags=true`;<br>• `remote.origin.followRemoteHEAD` unset;<br>• an extra configured refspec `+refs/heads/*:refs/remotes/mirror/*`;<br>• a local tag absent from the remote;<br>• one worktree branch deleted on the remote.<br>A `git for-each-ref` snapshot (name and object) is taken before and after a run with `--dry-run --refresh` and a real run. The difference is a subset of the named destinations (`refs/remotes/origin/<default>` and the listed branches' refs): no new tag, no tag deleted (the local-only tag included), no `refs/remotes/mirror/*` change, no `refs/remotes/origin/HEAD` change, and no ref deleted (the stale `refs/remotes/origin/<gone>` included). No `FETCH_HEAD`, commit-graph or maintenance write appears. The recording runner shows `--no-tags`, `--no-prune`, `--no-prune-tags`, `--no-write-fetch-head`, `--refmap=`, `followRemoteHEAD=never`, and no branch that `ls-remote` did not list. | `refresh_writes_only_its_refs`, `refresh_ignores_tags_prune_and_other_refspecs` |
+| AC-A10-24 | The refresh write set, exactly. The fixture has:<br>• real git and a remote with tags;<br>• `remote.origin.tagOpt=--tags`, `remote.origin.prune=true`, `remote.origin.pruneTags=true`, `fetch.prune=true` and `fetch.pruneTags=true`;<br>• `remote.origin.followRemoteHEAD` unset;<br>• an extra configured refspec `+refs/heads/*:refs/remotes/mirror/*`;<br>• `fetch.bundleURI` set to a `file://` bundle that holds a commit absent from the remote;<br>• a `reference-transaction` hook that writes a marker file;<br>• `fetch.writeCommitGraph=true`, `gc.auto=1` and `maintenance.auto=true`;<br>• a local tag absent from the remote;<br>• one worktree branch deleted on the remote.<br>A `git for-each-ref` snapshot (name and object) of every ref namespace, `refs/bundles/*` included, is taken before and after a run with `--dry-run --refresh` and before and after a real run.<br>**The difference is a subset of the named destinations** (`refs/remotes/origin/<default>` and the listed branches' refs). So there is:<br>• no new tag and no tag deleted, the local-only tag included;<br>• no `refs/remotes/mirror/*` change;<br>• no `refs/remotes/origin/HEAD` change;<br>• no `refs/bundles/*` ref;<br>• no ref deleted, the stale `refs/remotes/origin/<gone>` included.<br>**And these hold too:**<br>• the bundle-only commit is not in the object store (`git cat-file -e` fails);<br>• the hook's marker file is absent;<br>• no `FETCH_HEAD`, commit-graph or maintenance write appears.<br>**The recording runner shows** `--no-tags`, `--no-prune`, `--no-prune-tags`, `--no-write-fetch-head`, `--no-write-commit-graph`, `--refmap=`, `followRemoteHEAD=never`, `fetch.bundleURI=`, `transfer.bundleURI=false` and `core.hooksPath=/dev/null`, and no branch that `ls-remote` did not list.<br>With a git that does not support `fetch.bundleURI`, the bundle case still runs and the same holds. The run's `--json` reports the git version. | `refresh_writes_only_its_refs`, `refresh_ignores_tags_prune_and_other_refspecs`, `refresh_writes_no_bundle_refs_and_runs_no_hook` |
 | AC-A10-25 | A late entrant on the delete path. A runner hook after the first classification, and before step 2's recheck of 24.6 item 2, starts a process whose working directory is the worktree. The recheck sees it: the worktree is kept with the process named, `git worktree remove` is not called, and nothing is deleted. | `delete_recheck_sees_a_late_entrant` |
 | AC-A10-26 | Recovery is exempt from the remote facts, and tested. With `gh` failing (facts `missing`), a run still recovers an entry left `moved` by a dead run to `repaired`, and deletes and moves no worktree. With `git worktree list` failing, recovery changes nothing, lists the entry, and exits 1. | `recovery_runs_without_remote_facts`, `recovery_needs_its_local_reads` |
 | AC-A10-27 | (A10-C1m) `merge cleanup` honours the shared guards. With real git and a fake `gh`, `delphi merge cleanup` keeps each of these with `kept: <reason>`: a merged, clean worktree with a live slice claim but no process inside; a live key; a live slot; a live process inside; ownership unknown; a release-branch merge (no on-main proof); a PR with a required field missing; an indeterminate row. A `forge claim` attempted while `merge cleanup` holds the lock for a removal waits, and then finds the path gone; it never sees a half-removed worktree. With the guards clear and the proof complete, `merge cleanup` removes the worktree by its own rules. The module is listed in `merge-gates.toml`. | `merge_cleanup_applies_every_guard`, `merge_cleanup_holds_the_claim_lock_through_removal`, `merge_cleanup_requires_the_on_main_proof` |
 | AC-A10-28 | Purge on demand. With a faked clock and `trash_keep` at `2d`, an agent session (stdin not a terminal, `DELPHI_SEAT` unset) runs `--purge`. Every `repaired` entry is purged, those younger than `trash_keep` included, and the report prints `freed <size> in <k> entries` with the sum of their sizes. `--purge --older-than 1h` purges only entries at least an hour old. Each of these is still skipped, listed, and left whole: an entry whose registration is missing, or registered at another path; an entry whose registration is unlocked, or locked with a reason that differs from the manifest's `lock_reason` by one character; an entry with a live process inside. With `DELPHI_SEAT` set, `--purge` exits 2 and deletes nothing. | `purge_on_demand_takes_young_entries`, `purge_on_demand_still_verifies`, `purge_on_demand_refused_in_a_seat` |
 | AC-A10-29 | Disk-pressure purge. With a faked usage reader, `trash_disk_limit` at 85 and usage at 90%, there are three `repaired` entries younger than `trash_keep`, and the reader shows 84% after the second purge. A run without `--dry-run` purges the oldest, then the next, by `moved_at`, and stops; the third remains. The report prints the freed size and the usage after. A live worktree in the same project (with a claim, with a process inside, or one that is only kept) is never touched, and no worktree outside the trash is deleted or moved because of pressure. An entry whose lock reason differs from its manifest's `lock_reason` by one character is skipped, listed and left whole, and the next oldest is purged in its place. With a reader whose usage never falls, every eligible entry is purged and no more, the run prints `disk still <p>% above 85%: trash has nothing more to purge`, stops, and exits 0. With a reader that fails after the first purge, the run prints `disk usage unreadable: …; disk-pressure purge stopped` and purges nothing more. `"off"` purges nothing for pressure, and a value outside 1 to 99 is refused at load. With `DELPHI_SEAT` set, nothing is purged. `--dry-run` lists what would go and deletes nothing. | `disk_pressure_purges_oldest_first`, `disk_pressure_stops_below_the_limit`, `disk_pressure_caps_at_the_eligible_trash`, `disk_pressure_stops_on_a_failed_measurement`, `disk_pressure_never_touches_a_live_worktree`, `disk_pressure_skips_a_mismatched_entry` |
 | AC-A10-30 | The reservation. With an entry in `purging` whose `purger` is live: `forge claim` of its branch, or of its original path, is refused with `refused: being purged`; `--restore` exits 1; a second purger skips it. The same refusals hold for an entry in `tree-deleting`, `tree-deleted`, `unregistering` and `unregistered`, and for a paused entry. A runner hook between `purging` and `tree-deleting` starts a process whose working directory is inside the tree: the check just before deletion sees it, the entry returns to `repaired` whole, and nothing is deleted. A claim taken on the entry's branch before the reservation makes the purge skip the entry. | `purge_reservation_blocks_claim_and_restore`, `reservation_spans_every_purge_phase`, `purge_rechecks_before_deleting`, `claimed_entry_is_not_purged` |
-| AC-A10-31 | (The boundary, A10-C1m and A10-C1.) Ratification is a hard prerequisite. With `clean_irreversible = true` and each of these: no ratified copy; a ratified copy without the A10-G1 sentence; the sentence only in the working copy of `GOVERNANCE.md`; a ratified copy whose lock check fails; a read of the ratified copy that fails. In each case nothing is deleted or purged: a worktree that would be deleted is moved to the trash with the reason; no purge reserves or deletes; a crashed purge in `tree-deleting` is not resumed and stays reserved; `--purge` exits 2. One error-log line `clean_irreversible ignored: GOVERNANCE §5.4 note not ratified` is written per run, and `--json` shows `irreversible.allowed: false` with the reason. With the sentence ratified and the key `false`, nothing is deleted. With the sentence ratified and the key at its default, deletes and purges run. Called directly with `DELPHI_SEAT` set, or in a process marked as the daemon, the boundary refuses even with the sentence ratified. | `unratified_flag_deletes_nothing`, `working_copy_sentence_is_not_ratification`, `operator_off_switch`, `boundary_refuses_seat_and_daemon` |
-| AC-A10-32 | Identity-bound recovery, for the move and the purge. These are checked:<br>• **A crash after the rename and before `moved`** (state `locked`, tree at the trash path): recovery accepts the tree by `src_dev` and `src_ino`, repairs, and reaches `repaired`.<br>• **The same crash, with the tree then replaced at the trash path** by a new directory (another inode): recovery stops with `unrepaired: identity mismatch (tree)`, and the new directory is untouched.<br>• **The same crash, with a new directory created at the original path** while the real tree is in the trash: recovery stops (both paths).<br>• **A purge killed after the unlock and before `git worktree remove`** (state `unregistering`): the next run finishes it. The registration of `worktree_id` is removed, the branch is deleted by `-d`, and the entry is gone.<br>• **A purge killed in `tree-deleting`, then a new directory created at `<entry>/tree`:** recovery stops, and the new directory and its files are untouched.<br>• **A repository re-created at `common_git_dir`,** or a registration whose `gitdir` is not one that its state accepts: recovery stops with the matching reason. | `move_recovery_accepts_its_own_tree`, `move_recovery_stops_on_a_replacement_tree`, `purge_recovers_after_unlock`, `replacement_tree_is_never_deleted`, `recovery_stops_on_repository_mismatch`, `recovery_stops_on_registration_mismatch` |
+| AC-A10-31 | (The boundary, A10-C1m and A10-C1.) Ratification is a hard prerequisite. With `clean_irreversible = true` and each of these: no ratified copy; a ratified copy without the A10-G1 sentence; the sentence only in the working copy of `GOVERNANCE.md`; a ratified copy whose lock check fails; a read of the ratified copy that fails. In each case nothing is deleted or purged under the exception: a worktree that would be deleted is moved to the trash with the reason; no purge reserves or deletes; a crashed purge in `tree-deleting` is not resumed and stays reserved; `--purge` exits 2. One error-log line `clean_irreversible ignored: GOVERNANCE §5.4 note not ratified` is written per run, and `--json` shows `irreversible.allowed: false` with the reason. With the sentence ratified and the key `false`, nothing is deleted. With the sentence ratified and the key at its default, deletes and purges run. Called directly with `DELPHI_SEAT` set, or in a process marked as the daemon, the boundary refuses even with the sentence ratified. | `unratified_flag_deletes_nothing`, `working_copy_sentence_is_not_ratification`, `operator_off_switch`, `boundary_refuses_seat_and_daemon` |
+| AC-A10-32 | Identity-bound recovery, for the move and the purge. These are checked:<br>• **A crash after the rename and before `moved`** (state `locked`, tree at the trash path): recovery accepts the tree by `src_dev` and `src_ino` and the tree's `.git` in original form, repairs, and reaches `repaired`.<br>• **The same crash, with the tree then replaced at the trash path** by a new directory (another inode): recovery stops with `unrepaired: identity mismatch (tree)`, and the new directory is untouched.<br>• **The same crash, with a new directory created at the original path** while the real tree is in the trash: recovery stops (both paths).<br>• **A purge killed after the unlock and before `git worktree remove`** (state `unregistering`): the next run finishes it. The registration of `worktree_id` is removed, the branch is deleted by `-d`, and the entry is gone.<br>• **A purge killed in `tree-deleting` after the tree's root was removed, then a new directory created at `<entry>/tree`:** recovery pauses the purge (`identity mismatch (tree)`), keeps it reserved, and leaves the new directory and its files untouched.<br>• **A repository re-created at `common_git_dir`,** or a registration whose `gitdir` is not in a form its state accepts: recovery stops with the matching reason. That is `unrepaired` in a move or restore state, and a paused, still reserved purge in a purge phase. | `move_recovery_accepts_its_own_tree`, `move_recovery_stops_on_a_replacement_tree`, `purge_recovers_after_unlock`, `replacement_tree_is_never_deleted`, `recovery_stops_on_repository_mismatch`, `recovery_stops_on_registration_mismatch` |
 | AC-A10-33 | (A10-G1) `GOVERNANCE.md` §5.4 contains the sentence of OD-A10-12 word for word, and the ratified copy and lock match it. The sentence compiled into the boundary equals it byte for byte. | governance ratification tests, `boundary_sentence_matches_the_charter` |
 | AC-A10-34 | Guarded takeover of a crashed purge. A purge is killed in `tree-deleting` with part of its tree deleted. Before the next run, each of these is set up in turn: a live key bound to the entry; a live slot whose owner's working directory is inside the tree; a live slice claim on the entry's branch, written directly to the store as an older binary would; a live process inside the tree. Each time, the next run takes the reservation over, sees the signal, sets `purger` to null and `paused` to that guard, deletes nothing more, and lists `purge paused: <guard>`. `--restore` and `forge claim` still refuse the entry. Once the signal ends, the following run resumes and completes the purge. A run while the original purger is still live does not touch the entry, whatever the mover's `by` says. | `crashed_purge_rechecks_every_guard`, `paused_purge_stays_reserved`, `recovery_uses_the_purgers_liveness` |
+| AC-A10-36 | Recovery after a partial tree delete. A purge is killed in `tree-deleting` just after Delphi's delete has removed `tree/.git` (a runner hook on that unlink) and some other files. The tree's root is still there.<br>• **With nothing else changed,** the next run identifies the entry by `entry_dev`, `entry_ino`, the manifest, the repository and the registration, and the tree's root by `src_dev` and `src_ino`. It resumes and completes the purge. A file-access hook shows that it never opens `tree/.git` or any other path inside the tree for identity.<br>• **Killed instead after the root itself is removed, and before `tree-deleted`:** the next run accepts the absent tree and completes.<br>• **With the identity changed** (the entry directory replaced by another directory of the same name, the tree's root replaced, the repository re-created at `common_git_dir`, or the registration's `gitdir` rewritten to another path), the next run:<br>  ◦ sets `purger` to null and `paused` to `identity mismatch (<what>)`;<br>  ◦ keeps the phase `tree-deleting`;<br>  ◦ deletes nothing, so every replacement file is still there byte for byte;<br>  ◦ lists `purge paused: identity mismatch (<what>)`, and exits 1.<br>• **In no case is the entry ever `unrepaired`,** and `forge claim` of its branch and `--restore` still refuse it.<br>• **Once the registration's `gitdir` is written back** (the test does so), the next run resumes and completes. | `crash_after_dotgit_removed_resumes_by_entry_identity`, `crash_after_root_removed_completes`, `purge_phase_mismatch_pauses_never_unrepaired`, `paused_mismatch_stays_reserved` |
 | AC-A10-35 | PR rows. With a fake `gh` and one worktree on branch `b`, each of these keeps the worktree as `incomplete` and moves nothing: a `MERGED` row for `b` with `headRepositoryOwner` null; with `headRepository` null; with `isCrossRepository` null. A row for `b` with `isCrossRepository: true` and a null owner is a definite non-match and is ignored. A row whose owner is present and differs is ignored. A row with a null `headRefName` makes the facts `missing (pr row without head branch)`, so every worktree is kept. | `null_matching_fields_keep`, `definite_non_match_is_ignored`, `row_without_branch_makes_facts_missing` |
+| AC-A10-37 | (A10-C1m) `merge cleanup` without A10-G1. The fixture has a ratified copy that lacks the A10-G1 sentence, `clean_irreversible` at its default, real git, a fake `gh`, and every guard clear. `delphi merge cleanup` is given four merged worktrees proven on main:<br>• one holding only an ignored `target/` with a file in it;<br>• one holding only an ignored `.env`;<br>• one holding an untracked file that is not ignored;<br>• one fully clean.<br>The first three survive: still registered, every file byte for byte, each with `kept: ignored or untracked files; deletion awaits the GOVERNANCE §5.4 note (A10-G1)` (the third may be kept by the on-main proof first). The fully clean one is removed, on spec 094's authority. The same holds with the sentence ratified and `clean_irreversible = false`. With the sentence ratified and the key at its default, the two ignored-file worktrees are removed and the untracked-file one is kept. A recording runner shows no `--force` in any case. Afterwards, with the sentence still absent, `forge clean` moves the kept worktrees to the trash and deletes nothing. | `merge_cleanup_keeps_ignored_files_without_ratification`, `merge_cleanup_removes_a_clean_worktree_on_094_authority`, `merge_cleanup_follows_the_boundary_once_ratified` |
+| AC-A10-38 | Link layouts. These are run with real git, for the absolute layout, and for the relative layout where the installed git supports it:<br>• **A move killed after the repair and before `repaired`** (state `moved`, both pointers in trash form) recovers to `repaired`, both pointers in trash form, and `git status` in the tree works.<br>• **A move killed with only one of the two pointer files rewritten** (the test writes the other back in original form) recovers to `repaired`.<br>• **A restore killed after its repair and before `unlocked`** (state `restoring`, tree at the original path, pointers in original form) recovers: the registration is unlocked, the entry is gone, and `git status` matches what it was before the move. The same restore killed after the rename back and before the repair also recovers.<br>• **Each repair carries the pinned layout.** A recording runner shows `worktree.useRelativePaths` matching `link_layout`. With the opposite value set in the repository's config, the files are still written in the recorded layout.<br>• **Unsupported layouts are kept,** with `kept: unsupported link layout (<what>)`, and no entry is made and nothing locked. The cases: one pointer absolute and one relative; `extensions.relativeWorktrees` set with absolute files; a `.git` that is a symlink or a directory; a `gitdir` that names another worktree.<br>• **Pointers compared through a symlinked temporary directory** (`/var` and `/private/var` on macOS) match. | `move_recovers_after_repair_absolute`, `move_recovers_after_repair_relative`, `move_recovers_half_repaired_pointers`, `restore_recovers_after_repair_both_layouts`, `repair_pins_the_layout`, `unsupported_layout_is_kept`, `pointers_compare_through_symlinked_tmp` |
 
 ### 24.14 Not verified
 
@@ -2582,21 +2730,39 @@ Unless a row says otherwise, the deleting and purging rows run with a ratified c
   - `git worktree remove` without `--force` deletes ignored files and refuses untracked files that are not ignored.
   - `git worktree prune` skips locked registrations.
   - `git branch -d` refuses a branch checked out in another worktree.
+- **Link layouts.** These are as remembered and were not run; AC-A10-38 decides them.
+  - Git 2.48 added `worktree.useRelativePaths` and `extensions.relativeWorktrees`.
+  - `git worktree repair` rewrites both pointer files.
+  - Repair honours a `-c worktree.useRelativePaths` given on the command line.
+  - In the absolute layout, repair leaves the tree's `.git` unchanged.
+  - How git canonicalises the paths it writes (for example `/private/var` on macOS) was not checked.
+
+  If repair does not honour the pinned setting, an erratum makes the relative layout unsupported, so such worktrees are kept and never moved.
 - **The constrained fetch.** These were not run, and AC-A10-24 decides them:
   - `--refmap=` (an empty refmap) disabling opportunistic updates;
   - `--no-prune-tags` being accepted as the negation of `--prune-tags`;
-  - `--no-write-fetch-head` and `--no-auto-maintenance` (git 2.29, as remembered);
+  - `--no-write-fetch-head` and `--no-auto-maintenance` (git 2.29, as remembered), and `--no-write-commit-graph`;
   - `remote.origin.followRemoteHEAD=never` stopping the update of `refs/remotes/origin/HEAD` (a recent git setting, as remembered), and an older git ignoring it harmlessly;
   - an empty `remote.origin.tagOpt` overriding a configured `--tags`;
+  - an empty `fetch.bundleURI` stopping any bundle download. As remembered, git either ignores it or treats it as a URI it fails to fetch, with a warning and no write. `transfer.bundleURI=false` is harmless either way;
+  - `core.hooksPath=/dev/null` stopping the `reference-transaction` hook;
+  - `-c remote.origin.fetch=` adding a value, which is why it is not used;
   - `git ls-remote --symref origin HEAD` reporting the default branch.
+- **Credential helpers.** A configured helper, such as `store`, may write credentials outside the repository after a successful fetch or `ls-remote`. They are left as the operator configured them, since the reads must authenticate as the operator's git does. This was not checked.
 - **The ratified-copy reader.** That `specs/070-A3` provides a reader of the ratified, lock-verified `GOVERNANCE.md` that the shared module can call was taken from the red-team read and not opened here. If it does not, A10-C1m reads `ratified.lock` (`specs/006` §3.1) itself, and an erratum names the reader.
 - **The seat and daemon markers.** Where `inside_an_agent_seat` and the daemon's own process marker are set, and that both are visible to the shared module when it is reached through `merge::run`, was not checked.
 - **`gh pr list --json` fields.** That `baseRefName` and `mergeCommit` (with `oid`) are available from `gh pr list`, and that `mergeCommit` is set for squash and rebase merges, was not checked. If `gh pr list` lacks one, every `MERGED` PR is `incomplete` and kept, until an erratum reads it another way. Whether `gh` ever returns a null `headRepositoryOwner` (for example for a deleted fork) was not checked; such a row is indeterminate and keeps the worktree.
-- **`merge cleanup` today.** Whether its "uncommitted changes" check counts untracked files was not checked. Whether its pull-request source can supply `baseRefName` and `mergeCommit` for the on-main proof was not checked; if it cannot, A10-C1m has it call the shared facts reader. How long it holds the claim lock across a removal of a large `target/` was not measured.
+- **`merge cleanup` today.** These were not checked:
+  - whether its "uncommitted changes" check counts untracked files;
+  - whether it passes `--force` to `git worktree remove`. A10-C1m routes its removal through the shared module without `--force` either way;
+  - whether its pull-request source can supply `baseRefName` and `mergeCommit` for the on-main proof. If it cannot, A10-C1m has it call the shared facts reader;
+  - how long it holds the claim lock across a removal of a large `target/`. This was not measured.
+
+  Until A10-G1 is ratified, it keeps every worktree with an ignored `target/`, so it removes fewer worktrees than today. How many fewer was not measured.
 - **`forge claim`'s code.** The file that holds the claim check that A10-C1 extends (24.8 item 6) was not identified.
 - **Process working directories as a guard.** Whether a host session keeps its process's working directory inside an entered worktree while idle was not checked. A delete loses only ignored files of work on main; a move loses nothing; a purge checks again just before deleting.
 - **One filesystem.** That `$DELPHI_HOME` and the worktrees share one filesystem on this machine was not checked. Where they do not, every move is kept (24.8, move step 0), and deletes are unaffected.
-- **Git versions.** `GIT_NO_LAZY_FETCH` is from git 2.45 and `GIT_OPTIONAL_LOCKS` from git 2.15, as remembered. The installed git's version was not checked.
+- **Git versions.** `GIT_NO_LAZY_FETCH` is from git 2.45, `GIT_OPTIONAL_LOCKS` from git 2.15 and relative worktrees from git 2.48, as remembered. The installed git's version was not checked; every run now reads and reports it.
 - **No session registers its worktree.** A presence row (001 §6H.2) has `host_pid`, `host_started` and `claim`, but no working directory or worktree (OD-A10-5).
 - **The claim lock.** Whether `delphi_core::lock::with_lock` blocks or fails while the claim lock is held was not checked. A delete, and now `merge cleanup`, hold it across one `git worktree remove`, which can take seconds on a large `target/`. A claim made meanwhile waits or retries.
 - **The PR list cap.** That `gh pr list --limit 500` covers every branch of a long-lived checkout was not checked. At 500 the facts are `missing` and everything is kept. A query per branch is left for an erratum.
@@ -2605,7 +2771,7 @@ Unless a row says otherwise, the deleting and purging rows run with a ratified c
   - If it does not fall, the disk-pressure purge goes on to the next oldest entry. It can purge the whole eligible trash without the measured usage falling below the limit. That is its cap, and the report says so.
   - Whether the trash and the build output that fills the disk share a filesystem was not checked either. Where they do not, the purge cannot relieve that disk.
   - That `statvfs` usage matches the figure the operator means by "85%" was not checked.
-- **The directory-handle delete.** That `openat` with `O_NOFOLLOW | O_DIRECTORY` and `unlinkat` relative to the handle behave as 24.8 item 6 needs on macOS was not run. AC-A10-18 and AC-A10-32 decide it.
+- **The directory-handle delete.** That `openat` with `O_NOFOLLOW | O_DIRECTORY` and `unlinkat` relative to the handle behave as 24.8 item 6 needs on macOS was not run. AC-A10-18, AC-A10-32 and AC-A10-36 decide it.
 
 ### 24.15 Open decisions for the operator (take the recommendation unless the operator says otherwise)
 
@@ -2640,14 +2806,14 @@ Unless a row says otherwise, the deleting and purging rows run with a ratified c
   - "Missing evidence wins" still holds at the run level, and a failed read, an indeterminate row or incomplete PR fields keep a worktree.
   - Alternative: keep revision 3's `--include-detached` flag, so detached worktrees are only listed by default.
 - **OD-A10-10. Approve as written?**
-  - Recommend yes, once a cross-family `red-team` delta read of revision 4 (`since: t_0062`) answers `accept`, or `changes` with no new P0, with the answers recorded.
+  - Recommend yes, once a cross-family `red-team` delta read of revision 5 (`since: t_0067`) answers `accept`, or `changes` with no new P0, with the answers recorded.
   - The approval is the operator's own words in `approved_by`, quoting an explicit waiver of the Council review and naming the reads as the review (Status paragraph). It comes after 135-A9's approval, by the operator's order.
-- **OD-A10-11. `merge cleanup` and the shared guards.** Answered by t_0060 (P0): A10-C1m is mandatory and first (24.3 item 2). No slice that deletes or purges, and no after-merge hook, merges before it.
+- **OD-A10-11. `merge cleanup` and the shared guards.** Answered by t_0060 (P0): A10-C1m is mandatory and first (24.3 item 2). No slice that deletes or purges, and no after-merge hook, merges before it. Following t_0067 (P0), every removal by `merge cleanup` also asks the destructive boundary. While the boundary refuses, it removes only fully clean worktrees, on spec 094's authority.
 - **OD-A10-12. How the §5.4 exception is recorded, and enforced.**
-  - The operator's decisions authorize the agent path only: an agent session running `delphi forge clean`, a host command the host judges. They do not authorize a daemon-mediated grant. No seat and no daemon path deletes on this exception.
-  - **Recommend:** a one-line ratified charter note in GOVERNANCE §5.4, in slice A10-G1, a terminal gate pull request (as with 001-A10's lines). The destructive boundary (24.9 item 9) checks the ratified, lock-verified copy for this exact sentence before every irreversible step, so nothing is deleted or purged until it is ratified. The sentence, to be added at the end of §5.4:
+  - The operator's decisions authorize the agent path only: an agent session running `delphi forge clean`, `delphi merge` or `delphi merge cleanup`, a host command the host judges. They do not authorize a daemon-mediated grant. No seat and no daemon path deletes on this exception.
+  - **Recommend:** a one-line ratified charter note in GOVERNANCE §5.4, in slice A10-G1, a terminal gate pull request (as with 001-A10's lines). The destructive boundary (24.9 item 9) checks the ratified, lock-verified copy for this exact sentence before every irreversible step, so nothing is deleted or purged under it until it is ratified. Revision 5 adds `delphi merge` and `delphi merge cleanup` to it, so that `merge cleanup`'s removal of ignored files is covered once it is ratified (24.3 item 2). The sentence, to be added at the end of §5.4:
 
-    > **Standing exception (ratified by the operator, 2026-12-18; `specs/135` §24):** an agent session may run `delphi forge clean` as a host command, which its host judges, to delete a worktree whose work is proven on main (its ignored files included) and to purge Delphi's own worktree trash by age, on demand or under disk pressure, each under that section's guards; no Delphi seat and no daemon path deletes on this exception.
+    > **Standing exception (ratified by the operator, 2026-12-18; `specs/135` §24):** an agent session may run `delphi forge clean`, `delphi merge` or `delphi merge cleanup` as a host command, which its host judges, to delete a worktree whose work is proven on main (its ignored files included) and to purge Delphi's own worktree trash by age, on demand or under disk pressure, each under that section's guards; no Delphi seat and no daemon path deletes on this exception.
 
   - Alternative: no charter note. The operator's approval of this amendment quotes the decisions as the exception, and the boundary checks only the key. This leaves a Tier 2 section standing against a Tier 1 rule, which t_0060 and t_0062 rejected.
 - **OD-A10-13. What the disk-pressure purge looks at.**
