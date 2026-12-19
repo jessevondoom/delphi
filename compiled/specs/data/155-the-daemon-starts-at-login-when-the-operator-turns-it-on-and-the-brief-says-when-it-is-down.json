@@ -1,0 +1,128 @@
+{
+  "authoritative": false,
+  "generated_by": "delphi-spec-compile/1",
+  "outline": [
+    {
+      "level": 1,
+      "line": 16,
+      "number": null,
+      "title": "Spec 155: The daemon starts at login when the operator turns it on"
+    },
+    {
+      "level": 2,
+      "line": 20,
+      "number": "1",
+      "title": "Scope and problem"
+    },
+    {
+      "level": 2,
+      "line": 36,
+      "number": "2",
+      "title": "Non-goals"
+    },
+    {
+      "level": 2,
+      "line": 42,
+      "number": "3",
+      "title": "Design"
+    },
+    {
+      "level": 3,
+      "line": 44,
+      "number": "3.1",
+      "title": "`delphi daemon login enable | disable | status [--workspace <name>] [--home <dir>]`"
+    },
+    {
+      "level": 3,
+      "line": 67,
+      "number": "3.2",
+      "title": "The brief says when the daemon is down"
+    },
+    {
+      "level": 2,
+      "line": 75,
+      "number": "4",
+      "title": "Authority"
+    },
+    {
+      "level": 2,
+      "line": 81,
+      "number": "5",
+      "title": "Simpler alternative considered"
+    },
+    {
+      "level": 2,
+      "line": 85,
+      "number": "6",
+      "title": "Options considered and review"
+    },
+    {
+      "level": 2,
+      "line": 112,
+      "number": "7",
+      "title": "Acceptance criteria"
+    },
+    {
+      "level": 2,
+      "line": 129,
+      "number": "8",
+      "title": "Verification Plan"
+    },
+    {
+      "level": 2,
+      "line": 139,
+      "number": "9",
+      "title": "Slices"
+    },
+    {
+      "level": 2,
+      "line": 151,
+      "number": "10",
+      "title": "Open decisions"
+    },
+    {
+      "level": 2,
+      "line": 159,
+      "number": "11",
+      "title": "Not verified"
+    }
+  ],
+  "schema_version": 1,
+  "source": {
+    "path": "specs/155-the-daemon-starts-at-login-when-the-operator-turns-it-on-and-the-brief-says-when-it-is-down.md",
+    "sha256": "bbe242fd9d0362aa64c1807c5daa9f8edc7ca4d70aecb8e69ef989be69699b35"
+  },
+  "source_status_at_hash": {
+    "line": {
+      "kind": "quote",
+      "span": {
+        "end": 253,
+        "end_line": 6,
+        "line": 6,
+        "start": 205
+      },
+      "text": "status: approved   # by the operator, 2026-12-19"
+    },
+    "sha256": "bbe242fd9d0362aa64c1807c5daa9f8edc7ca4d70aecb8e69ef989be69699b35",
+    "word": "approved"
+  },
+  "spec": {
+    "group": "install-and-lifecycle",
+    "number": "155",
+    "stem": "155-the-daemon-starts-at-login-when-the-operator-turns-it-on-and-the-brief-says-when-it-is-down",
+    "superseded_by": null,
+    "supersedes": null,
+    "tier": 0,
+    "title": "155: The daemon starts at login when the operator turns it on, and the session brief says when it is down"
+  },
+  "summary": {
+    "kind": "quote",
+    "span": {
+      "end": 1813,
+      "end_line": 22,
+      "line": 22,
+      "start": 1642
+    },
+    "text": "Scope: an opt-in login item that runs the existing starter, and one line in the session brief when no daemon runs. Nothing else about how a daemon starts or stops changes."
+  }
+}
