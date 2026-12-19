@@ -90,7 +90,7 @@
   "schema_version": 1,
   "source": {
     "path": "specs/155-the-daemon-starts-at-login-when-the-operator-turns-it-on-and-the-brief-says-when-it-is-down.md",
-    "sha256": "759b4b3c244dde49b793fdeb1cc21184d629a3b90a2f978e892dbf6eb3dc2df4"
+    "sha256": "fd4fe9a9c07f3fd07ae480dd077b5377d6e5cb0e47005dcf8622a9c7e4459c91"
   },
   "source_status_at_hash": {
     "line": {
@@ -103,7 +103,7 @@
       },
       "text": "status: approved   # by the operator, 2026-12-19"
     },
-    "sha256": "759b4b3c244dde49b793fdeb1cc21184d629a3b90a2f978e892dbf6eb3dc2df4",
+    "sha256": "fd4fe9a9c07f3fd07ae480dd077b5377d6e5cb0e47005dcf8622a9c7e4459c91",
     "word": "approved"
   },
   "spec": {
@@ -118,10 +118,10 @@
   "summary": {
     "kind": "quote",
     "span": {
-      "end": 1748,
+      "end": 1740,
       "end_line": 22,
       "line": 22,
-      "start": 1577
+      "start": 1569
     },
     "text": "Scope: an opt-in login item that runs the existing starter, and one line in the session brief when no daemon runs. Nothing else about how a daemon starts or stops changes."
   }
