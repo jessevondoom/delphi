@@ -24,6 +24,7 @@ tags: [spec, console, tui, app, control-plane, chat, ci, retirement]
 > **Amendment 146-A3 (§14) was approved by the operator on 2026-12-11:** "146-A3 is approved, but run the red team review to ensure there are no p0s". It reclasses rows 10, 22, 28, 29, 30, 41 and 43 (138b C1-C3) to `terminal` with named commands, so R1 no longer waits on C1-C3; 138b P4b and P6 go ahead.
 > **Amendment 146-A4 (§15) was approved by the operator on 2026-12-11** ("yes i approve 146-A4 and please do run red team passes"): row 9 (timers) is kept at a terminal (chat `/timer`, `delphi timers`); the app has no timers, and 138b P6 is narrowed to the restart banner.
 > **Amendment 146-A5 (§16) was approved by the operator on 2026-12-12** ("1139 and 1140 are approved, merge them. 1137 has conflicts — get it ready and i'll merge it"): row 12 is met by the app's in-place "Show all"; rows 40 and 53 are brought into the app by 138b's new slices P8 and P9 (138b-A7).
+> **Amendment 146-A7 (§18) is a draft** (2026-12-18), not yet approved: while an approval card waits, `delphi chat` reads in raw mode with bracketed paste on, so a terminal "yes" carries the paste evidence spec 058 E3-6 item 3 requires.
 
 ---
 
@@ -1100,3 +1101,85 @@ A cross-family red-team read (t_0008, openai gpt-6.2-sol, 2026-12-13) found **no
 | P2: row 69, per-card answers must keep action, scope and expiry | Stated, with rows 18, 19 and 22 |
 | P2: hints must reach a working command | The hint test parses against `CMDS`; G3's dependency on P4a is named |
 
+
+## 18. Amendment 146-A7 (draft, 2026-12-18): raw mode and bracketed paste while a card waits
+
+**Status: draft.** This is a proposal and not permission. It takes effect only when the operator approves it, after a cross-family red-team read (§18.6).
+- **Drafted** on 2026-12-18 by the orchestrator session, after the builder of spec 058 E3-S2 part 2 found that the two specs conflict.
+- **Scope.** As in §12 to §17, sections 1 to 11 are not edited. Where they differ, this section's text governs once it is approved.
+
+### 18.1 The conflict
+
+- **Spec 058 §24.14 E3-6 item 3** reads `tty_key` and `tty_line` evidence only when `delphi chat` reads the answer "from a TTY it opened itself, in raw mode, after the card was printed and past the focus guard, with no paste marker". A detected multiplexer or relay means no evidence.
+- **Spec 058 §24.16 (A12-E4)** records the operator keeping the terminal "yes".
+- **Detecting a paste** needs the terminal's bracketed-paste mode: `ESC[?2004h` turns it on and `ESC[?2004l` turns it off.
+- **§2.2 item 1 and AC-1 of this spec** forbid `delphi chat` from writing any bracketed-paste control sequence, and the line console reads cooked lines.
+
+So under 058 the terminal "yes" cannot carry evidence, and once approvals go through the ledger (058 E3-S2 part 2), `delphi chat` could no longer answer a card at all. AC-3 would then fail.
+
+### 18.2 The correction
+
+1. **Only while a card waits.** From the moment a card's prompt line is printed until the card is answered, withdrawn or times out, `delphi chat` reads its input as follows. At every other time, §2.2 item 1 stands unchanged.
+   - It reads from the TTY it opened itself (`/dev/tty`).
+   - The TTY is in raw (non-canonical, no echo) mode.
+   - Bracketed paste is on: it writes exactly `ESC[?2004h` once before the read, and `ESC[?2004l` once after it.
+2. **No other control sequence.** No cursor movement, erase, alternate screen, mouse reporting or colour is written because of this mode. Output stays append-only:
+   - `delphi chat` echoes printable characters itself.
+   - Enter ends the line.
+   - Backspace drops the last character and prints the shortened line again on a new line. It never moves the cursor back.
+   - Ctrl+C keeps its meaning from §2.2 item 3.
+3. **A paste is not an answer.** A line that contained a bracketed-paste marker is refused as an answer, whatever its text. The card's prompt line is printed again with one line saying `pasted text does not answer a card: type it`. The pasted text is not sent as a prompt either.
+4. **Always restored.** The TTY mode and `ESC[?2004l` are restored on every exit path the program can catch:
+   - an answer, a withdrawal or a timeout
+   - a read or write error
+   - an error return or a panic (an RAII guard)
+   - SIGINT, SIGTERM, SIGHUP and SIGTSTP. On SIGCONT it re-enters the mode only if the card still waits.
+   SIGKILL cannot be caught; this is stated, not hidden.
+5. **When no evidence is possible, `delphi chat` doesn't answer.** In each case below it prints the card and `approve in the Delphi app`, and the card takes its normal course (OD-4):
+   - Standard input or output is not a terminal (as today).
+   - `TERM` is unset or `dumb`.
+   - Raw mode or the write of `ESC[?2004h` fails.
+   - A multiplexer or relay is detected (058 E3-6 item 3: `TMUX`, `STY`, a multiplexer, `script` or `expect` parent).
+   `NO_COLOR` is a colour preference and does **not** turn this off.
+6. **Unchanged:**
+   - the answer letters and their meaning (§2.2 item 5)
+   - the 300 ms focus guard, measured from the prompt line
+   - the payload hash on the answer
+   - "Red cards always ask the operator"
+   - every rule of §2.2 except item 1's ban on the two bracketed-paste sequences, and item 1's "never rewrites a printed line", which item 2 here keeps
+
+**What it changes for the operator:** inside tmux or screen, a card is answered in the app, not in `delphi chat`. 058 E3-6 item 3 already says this; this amendment only makes 146 agree.
+
+### 18.3 Acceptance criteria
+
+- **AC-A7-1 (replaces AC-1's ban on bracketed paste).** On a terminal, through a session that sends a prompt, streams a reply, shows a card, answers it and leaves:
+  - The only ESC bytes in the output are `ESC[?2004h` and `ESC[?2004l`, each exactly once per waiting card, in that order and around that card's read.
+  - There is no bare carriage return.
+  - Test: `spec_146_ac_1_chat_writes_lines_only_and_never_moves_the_cursor`, changed to match.
+- **AC-A7-2 (paste refused).** In the pty test, sending `ESC[200~y\rESC[201~` at a waiting card:
+  - answers nothing and sends no `approval.resolve`
+  - prints the refusal line and the prompt again
+  - writes `ESC[?2004l` when the card is later answered by a typed `y`
+  - Test: `spec_146_a7_a_pasted_answer_is_refused`.
+- **AC-A7-3 (restored).** After SIGINT at a waiting card, and after a forced read error, the TTY is back in its saved mode and `ESC[?2004l` was written. Test: `spec_146_a7_mode_is_restored_on_every_caught_exit`.
+- **AC-A7-4 (no evidence, no answer).** Each case prints the card and `approve in the Delphi app`, writes no ESC byte and answers nothing:
+  - `TERM=dumb`
+  - `TMUX` set
+  - stdin not a terminal
+  - Test: `spec_146_a7_no_evidence_means_no_terminal_answer`.
+- **AC-3 still passes** with a typed `y` and Enter at a raw-mode prompt.
+
+### 18.4 Slices
+
+No new slice. The work is spec 058 E3-S2 part 2a (the raw-mode reader), which changes AC-1's test and adds the AC-A7 tests in `crates/delphi/tests/chat_line.rs`. No gate path changes.
+
+### 18.5 Options considered
+
+- **The plain console never answers a card.** It would always say "approve in the Delphi app". This keeps AC-1 as written, but it drops the terminal "yes" the operator kept (058 §24.16) and rewrites AC-3. Rejected.
+- **Keep cooked lines, with no paste evidence.** This contradicts 058 E3-6 item 3, and the ledger would refuse every terminal answer. Rejected.
+- **Spot a paste by timing** (a burst of bytes). That is a heuristic, not the positive evidence E3-6 asks for. Rejected.
+- **Chosen:** raw mode and bracketed paste, only while a card waits, append-only, restored on every caught exit.
+
+### 18.6 Review
+
+A cross-family red-team read is required before approval. Its result is recorded here.
