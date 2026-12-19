@@ -197,7 +197,7 @@ fn ac46_finish_body_renews_the_remote_claim_and_is_quiet_offline() {
     assert_eq!(claim(&req(&w.a, &w.ha, "I2", false, T0), false).code, 0);
     let before = remote_claim(&w.a, "135/I2").unwrap().claim.unwrap();
     let later = T0 + 600;
-    let finish = |now: i64| crate::finisher::finish_with(&crate::finisher::FinishReq { repo: &w.a, home: &w.ha, check: false, spec: None, slice: None, body: true, gates: false, fast_only: false, now }, &mut crate::finisher_gates::SystemRunner);
+    let finish = |now: i64| crate::finisher::finish_with(&crate::finisher::FinishReq { repo: &w.a, home: &w.ha, check: false, spec: None, slice: None, body: true, gates: false, fast_only: false, slot_wait_secs: 600, no_slot: false, now }, &mut crate::finisher_gates::SystemRunner);
     let o = finish(later);
     assert!(o.err.contains("on the remote: refs/delphi/claims/135/I2") && o.err.contains("(renewed)"), "{}", o.err);
     let after = remote_claim(&w.a, "135/I2").unwrap().claim.unwrap();
