@@ -4,7 +4,7 @@ title: "087: Agent identity: a distinct badge and light/dark color for every rol
 author: architect
 timestamp: 2026-11-06T12:00:00Z
 status: approved   # by the operator, 2026-11-06 (answers to OD-1 and OD-5 given; OD-2 to OD-4 take the recommendations, §10)
-approved_by: operator (2026-11-06; 087-A3 approved 2026-12-19, PR #1348, at 425524276, "approve 087-A3 at 425524276, 001-A11 at 0fb22d998 and 106-A9 at 83b68b565, and skip A9b")
+approved_by: operator (2026-11-06; 087-A3 approved 2026-12-19, PR #1348, at 425524276, "approve 087-A3 at 425524276, …" (an excerpt: one line approved several specs; the rest of it names the others))
 governed_by: "GOVERNANCE.md"
 review_rubric: "REVIEW.md"
 source_type: internal_generated
@@ -407,7 +407,7 @@ The format of the line is 087-A1 (§12.2).
 
 ## 14. Amendment 087-A3: one header per message, and roles that answer the operator themselves (2026-12-19)
 
-**Status: approved** by the operator on 2026-12-19 (PR #1348, at 425524276), in their words: "approve 087-A3 at 425524276, 001-A11 at 0fb22d998 and 106-A9 at 83b68b565, and skip A9b". Revision 3. Asked for by the operator on 2026-12-19, in a host session. Written by the architect.
+**Status: approved** by the operator on 2026-12-19 (PR #1348, at 425524276), in their words: "approve 087-A3 at 425524276, …". Revision 3. Asked for by the operator on 2026-12-19, in a host session. Written by the architect.
 - **Reviews.** Cross-family red-team reads t_0007 and t_0008: changes, no P0. Each P1 is answered here. No Council has read it.
 - **Scope.** Guidance text, one renderer rule where Delphi renders, and one advice-only hook. It changes no authority, gate or permission, and it refuses nothing.
 - **Activation.** The whole presentation change (§14.3, §14.4, §14.5 and every text of §14.7) takes effect together with `specs/001` §6J (`specs/001` §6J). S9 and S10 may be built only once both amendments are approved.
