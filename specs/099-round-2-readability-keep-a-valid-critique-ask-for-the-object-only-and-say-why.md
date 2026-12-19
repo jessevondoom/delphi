@@ -4,7 +4,7 @@ title: "099: Round 2 readability: keep a seat's valid critique, ignore Markdown 
 author: architect
 timestamp: 2026-11-10T00:00:00Z
 status: approved   # by the operator, 2026-11-10 ("build the round 2 fix first please yes") for the five-point fix the operator was shown, and again after it was merged and read ("approve spec 099 and spec 100", 2026-11-10).
-approved_by: operator (2026-11-10; 099-A1 approved 2026-12-19, PR #1336, at 90c42c7d3, "approve 099-A1 at 90c42c7d3, 105-A11 at b77c7e440, 155 at 36deb6bb0 and 156 at 32a56d7a8")
+approved_by: operator (2026-11-10; 099-A1 approved 2026-12-19, PR #1336, at 90c42c7d3, "approve 099-A1 at 90c42c7d3, …" (an excerpt: one line approved several specs; the rest of it names the others))
 governed_by: "GOVERNANCE.md"
 review_rubric: "REVIEW.md"
 source_type: internal_generated
@@ -130,7 +130,7 @@ No slice here is verified by a live run. The three Councils above are the eviden
 
 ## 8. Amendment 099-A1 (approved 2026-12-19): pointer windows a seat can act on
 
-**Status: approved** by the operator on 2026-12-19 (PR #1336, at 90c42c7d3), in their words: "approve 099-A1 at 90c42c7d3, 105-A11 at b77c7e440, 155 at 36deb6bb0 and 156 at 32a56d7a8". The rest of spec 099 keeps its approval of 2026-11-10; nothing in this section takes effect until the operator approves it. It amends §2 R3 item 2. An architect subagent drafted it on 2026-12-19 from lessons recorded by host sessions. The writer filed it, checked every code citation below at `main` a6c80e813, and revised it after a cross-family red-team read and a re-read (8.9). It applies to every Delphi install: the window, the notice and the pointer schema are the same everywhere.
+**Status: approved** by the operator on 2026-12-19 (PR #1336, at 90c42c7d3), in their words: "approve 099-A1 at 90c42c7d3, …". The rest of spec 099 keeps its approval of 2026-11-10; nothing in this section takes effect until the operator approves it. It amends §2 R3 item 2. An architect subagent drafted it on 2026-12-19 from lessons recorded by host sessions. The writer filed it, checked every code citation below at `main` a6c80e813, and revised it after a cross-family red-team read and a re-read (8.9). It applies to every Delphi install: the window, the notice and the pointer schema are the same everywhere.
 
 ### 8.1 Problem
 

@@ -156,7 +156,7 @@
   "schema_version": 1,
   "source": {
     "path": "specs/099-round-2-readability-keep-a-valid-critique-ask-for-the-object-only-and-say-why.md",
-    "sha256": "7f9434f6b3833d3ea6efc58e9e03f89fdc2f7ec19912c182d4c9b4400e0a724d"
+    "sha256": "08d2442fba53933a4dfa0dd46ac95b3c9516c107b222497fcfb16b56cc9c8f2a"
   },
   "source_status_at_hash": {
     "line": {
@@ -169,7 +169,7 @@
       },
       "text": "status: approved   # by the operator, 2026-11-10 (\"build the round 2 fix first please yes\") for the five-point fix the operator was shown, and again after it was merged and read (\"approve spec 099 and spec 100\", 2026-11-10)."
     },
-    "sha256": "7f9434f6b3833d3ea6efc58e9e03f89fdc2f7ec19912c182d4c9b4400e0a724d",
+    "sha256": "08d2442fba53933a4dfa0dd46ac95b3c9516c107b222497fcfb16b56cc9c8f2a",
     "word": "approved"
   },
   "spec": {
@@ -184,10 +184,10 @@
   "summary": {
     "kind": "quote",
     "span": {
-      "end": 1722,
+      "end": 1745,
       "end_line": 22,
       "line": 22,
-      "start": 1534
+      "start": 1557
     },
     "text": "A daemon Council escalates when a seat's Round 2 cannot be read. For the red-team seat it has happened every time it was raised lately, and the cause is the reader, not the seat's silence."
   }
