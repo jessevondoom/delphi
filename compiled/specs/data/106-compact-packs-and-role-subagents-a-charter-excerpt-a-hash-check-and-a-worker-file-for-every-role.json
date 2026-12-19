@@ -337,12 +337,72 @@
       "line": 630,
       "number": "17",
       "title": "Amendment 106-A8 (approved by the operator, 2026-12-16: \"1261 and 1262 are approved\"): `record_finding` for every role"
+    },
+    {
+      "level": 2,
+      "line": 634,
+      "number": "18",
+      "title": "Amendment 106-A9: compacting the role packs without losing a rule (draft, 2026-12-19; release 0.7.5)"
+    },
+    {
+      "level": 3,
+      "line": 642,
+      "number": "18.1",
+      "title": "Why"
+    },
+    {
+      "level": 3,
+      "line": 646,
+      "number": "18.2",
+      "title": "The changes"
+    },
+    {
+      "level": 3,
+      "line": 701,
+      "number": "18.3",
+      "title": "Net effect"
+    },
+    {
+      "level": 3,
+      "line": 705,
+      "number": "18.4",
+      "title": "Acceptance criteria (each with its test, spec 133)"
+    },
+    {
+      "level": 3,
+      "line": 743,
+      "number": "18.5",
+      "title": "Slices and merge order"
+    },
+    {
+      "level": 3,
+      "line": 757,
+      "number": "18.6",
+      "title": "Required review"
+    },
+    {
+      "level": 3,
+      "line": 766,
+      "number": "18.7",
+      "title": "Decisions for the operator"
+    },
+    {
+      "level": 3,
+      "line": 770,
+      "number": "18.8",
+      "title": "Simpler alternative considered"
+    },
+    {
+      "level": 3,
+      "line": 774,
+      "number": "18.9",
+      "title": "What is not verified"
     }
   ],
   "schema_version": 1,
   "source": {
     "path": "specs/106-compact-packs-and-role-subagents-a-charter-excerpt-a-hash-check-and-a-worker-file-for-every-role.md",
-    "sha256": "32231c40a90c0814b368e8a82e29fdceb6777c1904ae7f0d6fe056a5e0b473b8"
+    "sha256": "c6163d820e6f1c556fe2e52b98e972824fa287dfba9bb941beb6c0733e674cd9"
   },
   "source_status_at_hash": {
     "line": {
@@ -355,7 +415,7 @@
       },
       "text": "status: approved   # by the operator, 2026-11-13, in a host session (\"approve all your plans and suggestions and go\"). The approval was given to the plan this spec carries out (workstream 2: a deterministic governance digest with the full charter by reference, `pack_hash` in `list_roles`, fetch-if-changed, agent files for every role) BEFORE this text was written; the operator has not read the text."
     },
-    "sha256": "32231c40a90c0814b368e8a82e29fdceb6777c1904ae7f0d6fe056a5e0b473b8",
+    "sha256": "c6163d820e6f1c556fe2e52b98e972824fa287dfba9bb941beb6c0733e674cd9",
     "word": "approved"
   },
   "spec": {
