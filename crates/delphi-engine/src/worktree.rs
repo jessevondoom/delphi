@@ -645,6 +645,9 @@ impl Worktree {
     }
 }
 
+/// A diff read at pinned IDs ([`Worktrees::investigation_diff_pinned`]): the base ID, the head ID, the diff, and each file's paths.
+pub type PinnedDiff = (String, String, String, Vec<Vec<String>>);
+
 /// A throwaway copy of a project for an investigation (`specs/116` §8.1).
 ///
 /// It is a repository of its own, not a linked worktree of the project: the project's objects are fetched into it by the daemon,
@@ -764,7 +767,7 @@ impl Worktrees {
     /// `specs/135` §21 item 3 (A8-S1a): [`Worktrees::investigation_diff`] from commit IDs resolved once. Returns the base ID, the head
     /// ID, the diff `base_id...head_id`, and the paths of each file of that diff in its order, from `--name-status -z` on the same IDs
     /// and options (unquoted, whatever the name), so the secret list never depends on parsing a diff header.
-    pub fn investigation_diff_pinned(&self, inv: &Investigation, base: &str, branch: &str) -> Result<(String, String, String, Vec<Vec<String>>), GitError> {
+    pub fn investigation_diff_pinned(&self, inv: &Investigation, base: &str, branch: &str) -> Result<PinnedDiff, GitError> {
         for b in [base, branch] {
             if !valid_branch(b) {
                 return Err(GitError::Failed { args: "branch".into(), stderr: format!("`{}` is not a branch name Delphi accepts", b.chars().take(80).collect::<String>()) });
