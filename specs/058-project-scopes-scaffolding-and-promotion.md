@@ -1945,48 +1945,109 @@ Each test names its criterion (`specs/058 A13 AC-n`, per `specs/133` §2.1). Eac
 
 Revision 1 (`510a700c`): the `red-team` read (gpt-6.2-sol, cross-family to the Claude author), posted on #1308 by the `orchestrator` on the red-team's behalf: 2 P0, 3 P1, P2s. Revision 2 (`0319e5ab`) answered them and was re-read the same way: 2 P0, 2 P1. Revision 3 (this text) answers those: P0-1 by R6's single minimum and AC-A13-12a and 12b, P0-2 by R7's removal of the early-enable exception, P1-1 by R4 and OD-4 and AC-A13-5, P1-2 by AC-A13-2(d), AC-A13-3 and AC-A13-9a. It has not been re-read. Still required before approval: the red-team's read of revision 3 and the strategist's scope audit.
 
-## 26. Amendment 058-A14: a terminal allow is proven by a card code, not by paste markers (draft, 2026-12-18)
+## 26. Amendment 058-A14: a terminal allow is proven by a card code, not by paste markers (draft, 2026-12-18, revision 2)
 
-**Status: draft.** This is a proposal and not permission. It is paired with 146-A7 revision 6 (146 §18) on PR #1330, and the operator's approval of #1330 ("1330 is approved", 2026-12-18) takes effect once a receipted cross-family red-team read of both finds no P0. Sections before §26 are not edited. Where they differ, this section's text governs once it is approved.
+**Status: draft.** This is a proposal and not permission. It is paired with 146-A7 revision 7 (146 §18) on PR #1330. The operator's approval of #1330 ("1330 is approved", 2026-12-18) takes effect once a red-team read of both amendments finds no P0. Sections before §26 are not edited; where they differ, this section governs once it is approved.
 
 ### 26.1 Why
 
-§24.14, E3-6 item 3, accepts `tty_key` and `tty_line` evidence only from raw mode with no paste marker. Spec 146 §2.2 bans paste markers. Five red-team reads of a raw-mode design (146-A7 revisions 1 to 5) found that a terminal can't prove that it frames every paste, or that leftover input stays out of the shell. On 2026-12-18 the operator chose: "short code works. 4 characters, letters and numbers".
+§24.14, E3-6 item 3, accepts `tty_key` and `tty_line` evidence only from raw mode with no paste marker, but spec 146 §2.2 bans paste markers. Five red-team reads of a raw-mode design (146-A7 revisions 1 to 5) found that a terminal can't prove that it frames every paste, or that leftover input stays out of the shell. On 2026-12-18 the operator chose: "short code works. 4 characters, letters and numbers".
 
-### 26.2 The change
+### 26.2 What the code guarantees
 
-1. **E3-6 item 3, the terminal rule, is replaced.** `tty_line` evidence is a line that `delphi chat` read from a TTY it opened itself, in ordinary line mode, after the card was printed and past the focus guard. Four more conditions hold:
-   - the line contains the card's **card code**
-   - nothing is piped on stdin
-   - no multiplexer or relay is detected: `TMUX`, `STY`, `SSH_CONNECTION`, `SSH_CLIENT` or `SSH_TTY` set, or a multiplexer, `script`, `expect` or `sshd` process among the parents
-   - fewer than three wrong codes have been entered for that card
+The card code is drawn after the card exists, so text written before then, whether pasted, piped, scripted or injected by an agent, can't know it. A blind guess allows a card with a chance of at most 3 in 923,521 per strike budget (item 3).
 
-   **`tty_key`**, a single key at `Proceed? [Y/n]`, is withdrawn. A one-key allow can't carry a code. Denying needs no evidence.
-2. **The card code** is 4 characters from `23456789ABCDEFGHJKMNPQRSTUVWXYZ`, matched case-insensitively. How it is drawn, held and shown:
-   - **Drawn.** The daemon draws it from the operating system's secure random source when the card is created, and draws a new one when the card is replaced. It binds the code to the card id and the plan hash, and holds it in memory only.
-   - **Sent to one place.** It goes only to the `delphi chat` client that shows the card, on the operator's socket, as one field of the card frame. It is never written to any of these:
-     - the event log, the ledger, a transcript, `render_card` text stored anywhere, or a handoff
-     - an MCP result, a host-session view, a messenger or relay channel, or the app's card payload
+Possessing the code shows only that the line came after the code was shown on the operator's terminal. It doesn't prove who typed or pasted it. A process that can read the operator's screen and also write to its input is G-4's undetected process controlling terminal I/O (§24.16). That risk is accepted for ordinary E3-6 approvals only. It is not accepted for E4 trust decisions, standing-policy decisions, or any terminal-only gate. Pasted input that reaches the shell after `delphi chat` exits is out of scope.
 
-     The app doesn't use it: the app's own evidence is `app_button`.
-   - **Checked by the daemon.** It compares the code in constant time. The ledger records `code_matched: true` and the wrong-code count, never the code.
-   - **Three wrong codes for one card** end terminal allows for that card, so blind guessing gets three tries in 923,521.
-   - **When the terminal has no evidence** (item 1), the daemon sends that client the card without the code.
-3. **E3-6 item 4, what each form accepts, is changed.**
-   - **The bound card action** is accepted with `app_button` evidence, or with `tty_line` evidence on `y <code>`, `a <code>` or `s <code>` (146 §18.2 item 4).
-   - **The words form at the terminal** ("yes", "yes <role>") is accepted only with `tty_line` evidence. In other words, the line must carry the code.
-   - **The app composer is unchanged.**
-4. **Where the terminal has no evidence,** it prints the card without the code and "approve in the Delphi app". Deny and details still work there.
-5. **Threat model.** The code defeats every text written before the card existed: pasted, piped, scripted or agent-injected. A process that can both read the operator's screen and write to its input is G-4's undetected process controlling terminal I/O (§24.16). Accepting that risk applies to ordinary E3-6 approvals only. It is not extended to E4 trust decisions, standing-policy decisions or any terminal-only gate.
-6. **E3-S2 part 2a** becomes the card code: the daemon draws and checks it, and `delphi chat` shows it and reads it. No raw-mode reader is built. The acceptance criteria are in 146 §18.3, AC-A7-1 to AC-A7-5.
+### 26.3 The change
 
-### 26.3 Acceptance criteria (058 side)
+1. **A new origin, `tty_card_code`, replaces `tty_key` for card allows.** This changes three parts of E3-6:
+   - **Item 2's origin list** becomes `app_button`, `app_composer`, `tty_card_code` and `tty_line`. `tty_key` is withdrawn: a one-key allow can't carry a code.
+   - **Item 3's terminal bullet** is replaced by two forms of evidence:
+     - **`tty_card_code`:** the daemon itself confirmed, through the attempt path (item 4), a code it had sent through the challenge path (item 3) to that same console session.
+     - **`tty_line`:** a line that `delphi chat` read in ordinary line mode from a TTY it opened itself. Four more conditions hold: stdin and stdout are both that TTY's device; nothing is piped; no multiplexer or relay is detected; and no card prompt was waiting for that line. A relay counts as detected when `TMUX`, `STY`, `SSH_CONNECTION`, `SSH_CLIENT` or `SSH_TTY` is set, or a multiplexer, `script`, `expect` or `sshd` process is among the parents. A paste can't be told apart from typing, so `tty_line` carries the same standing as a `pasted` composer segment (item 6, second bullet): it counts as the operator's words for planning, but **never** as an answer, an edit's binding, a raising decision or a standing-entry match.
+   - **Item 6's first bullet and G-4 (b)** now read `tty_line` this way. Ordinary terminal chat stays as the operator's words for planning. A line that carries a card code is a card attempt (item 4): it never goes to the planner, and neither does its code.
+2. **Item 4, what each form accepts, is replaced.**
+   - **Allowing a card** (the bound card action, "similar" and "this session") is accepted only with `app_button` or `tty_card_code` evidence.
+   - **The terminal grammar for allowing** is the one in 146 §18.2 item 4: the code alone allows once, and `a` or `s` (or `/a`, `/s`) followed by the code allows "similar" or "this session". At the terminal, "yes", "go" and "yes <role>" are not answers.
+   - **The app composer's words form is unchanged.**
+   - **Denying and details** need an authenticated approval client (item 1) but no origin evidence. A `delphi chat` with piped stdin answers nothing (OD-4).
+3. **The challenge path: who may receive a code.**
+   - The code is never a field of `approval.requested`, a hub event, a snapshot, a subscription, `render_card` text, a card's details, the app's card payload, an MCP result or a host-session view.
+   - A `delphi chat` session gets the code only through `approval.challenge {card_id}`, a request on its own authenticated connection (item 1: peer credentials plus the console's per-session secret). Its report states that stdin and stdout are both the device of the `/dev/tty` it opened, and that no relay was detected.
+   - **The daemon sends the code only if all of these hold:**
+     - the card is pending and allowable from the terminal
+     - the peer's credentials match the console session's
+     - the peer process is not a descendant of any span or host session that Delphi launched; the daemon knows those process ids
+     - the console's report shows no relay
+     - the card's strike budget isn't spent
 
-- **AC-A14-1.** A ledger approval with `tty_line` evidence and no matching code is refused, with the reason `card_code_missing` or `card_code_mismatch`. One with `tty_key` evidence is refused with the reason `tty_key_withdrawn`.
-- **AC-A14-2.** After three wrong codes, the ledger refuses `tty_line` for that card even with the right code. `app_button` still works.
-- **AC-A14-3.** A replaced card has a new code, and the old code is refused for it.
-- **AC-A14-4.** The code appears in no persisted record and no MCP or host-session output; this is the test of 146 AC-A7-4.
+     Otherwise it answers `no_terminal_evidence`, and sends no code.
+   - The client writes the code only to the `/dev/tty` it opened, never to stdout, stderr, a log or the transcript. RPC tracing and error logs redact `approval.challenge` responses and `approval.attempt` requests.
+   - A spawned span is refused the operator socket by its sandbox (E3-S4). A process of the same user that Delphi didn't launch and can't see is G-4's residual risk (§26.2).
+4. **The attempt path: checking a code.** `approval.attempt {card_id, card_hash, plan_hash, edit_hash, code}` is checked in the broker's critical section, in one step: the card is pending, the hashes match what was rendered, the deadline hasn't passed, the session is the one that received the challenge, and the strike budget isn't spent. Then the code is compared in constant time.
+   - **A match** issues the one-use token of item 5, with `tty_card_code` evidence.
+   - **A mismatch** spends a strike. Only an allow form that carries a code can spend a strike. An allow form with no code, a line inside the focus guard, and input queued before the card was printed spend nothing.
+   - **The strike budget is three per card,** shared by every client and reconnect. It carries over to every replacement of the same request, so replacing a card doesn't reset it.
+   - **Once the budget is spent,** the terminal can't allow that card. Deny and details still work, and the app's `app_button` path doesn't depend on the terminal's strikes.
+   - **Concurrent attempts are serialised.** A correct attempt that races a third wrong one is decided in the order the broker takes them.
+5. **Drawing the code.**
+   - Four characters from the 31-character alphabet `23456789ABCDEFGHJKMNPQRSTUVWXYZ`, drawn from the operating system's secure random source by rejection sampling, so every value is equally likely.
+   - If the random source fails, the card is app-only.
+   - The code is bound to the card id, the card hash and the plan hash, and held in memory only.
+   - When a card is replaced, the old code becomes invalid and a new code is drawn, excluding the old one.
+   - Matching ignores case and spaces.
+   - The ledger records `code_matched` and the strike count, never the code.
+6. **Other E3-6 text, superseded:**
+   - **Item 7** now reads: allowing at the terminal is typing the card's 4-character code; denying is still one key or Enter, and the app is one click.
+   - **Item 8's `pasted` bullet** now reads: a code pasted before the card was shown, or a `yes`, approves nothing; the app button still works.
+   - **Item 8's `tmux` bullet** now reads: inside `tmux` or `screen` the card is printed without a code, no allow is accepted, and the app's button approves.
+   - **The first bullet of G-4's item 2** now reads: `tty_card_code` and `tty_line` are the terminal evidence; typing the card code approves from a terminal that `delphi chat` opened itself.
+7. **E4 is unchanged.** E4 item 18's terminal challenge for raising decisions (L1552) and AC-E4-10 keep their own code, their own 120-second validity and their no-paste-marker rule. They don't share this path.
+   - In cooked line mode, `delphi chat` can't show the absence of a paste marker. So until E4 is amended, the terminal has no verified path for a raising decision, and those decisions go to the app. That is E4 item 18's existing fallback, "where neither holds".
+8. **E3-S2 part 2a** becomes the card code. It covers:
+   - the challenge and attempt paths
+   - drawing the code and the strike budget
+   - the `tty_card_code` origin
+   - the change to `tty_line`
+   - 146's client side
 
-### 26.4 Review
+   E3-S2's "planner-words origin record" is met by `tty_line` and `app_composer`, as item 1 says.
 
-It is read together with 146-A7 revision 6, in one receipted cross-family read, recorded in 146 §18.6.
+### 26.4 Acceptance criteria (058 side)
+
+- **AC-A14-1 (attempt refusals).** An attempt is refused, with its reason, when:
+  - the code is wrong: `card_code_mismatch`
+  - the code is right but the plan hash differs: `plan_changed`
+  - the attempt arrives after the card was replaced: `card_replaced`
+  - the attempt comes from a session that didn't receive the challenge: `wrong_session`
+  - the strike budget is spent: `strikes_spent`
+
+  An approval with `tty_key` evidence is refused as `tty_key_withdrawn`.
+- **AC-A14-2 (one budget).** These run at the daemon boundary:
+  - three wrong attempts from two clients, with a reconnect between them, exhaust the budget
+  - a replacement card inherits the spent budget
+  - a correct attempt racing the third wrong one is decided by broker order
+  - `app_button` still approves
+  - deny and details still work
+- **AC-A14-3 (drawing).** The test seam forces a draw equal to the old code on replacement; a different code results. A failing random source gives `no_terminal_evidence`.
+- **AC-A14-4 (the challenge boundary).** No code is sent when:
+  - the peer is a descendant of a Delphi-launched span
+  - the session has no console secret
+  - the report shows `TMUX` or `SSH_TTY`
+  - stdout isn't the TTY's device
+
+  On the wire, these carry no code: `approval.requested`, a snapshot, a subscription, the app payload, MCP and a host-session capture. RPC traces and error logs from a failed attempt don't contain it either.
+- **AC-A14-5 (the planner).** A code attempt line never reaches the planner. An ordinary terminal line with `tty_line` evidence still counts as the operator's words for planning. A terminal "yes" answers nothing.
+
+### 26.5 Review
+
+The red-team read of revision 1, posted on #1330: request changes, P0 1 · P1 3 · P2 1. Its findings are answered here:
+
+| Finding | Answer |
+| :-- | :-- |
+| P0: who may receive the code is undefined | the private challenge path, eligibility checked before anything is sent, no code in any public frame (§26.3 items 3 and 4) |
+| P1: three strikes need one atomic daemon path | the attempt path, a per-request budget shared across clients, reconnects and replacements (item 4) |
+| P1: a fresh draw can repeat; three is only per card | rejection sampling, fail closed, the old code excluded, the budget carried over to replacements (items 4 and 5) |
+| P1: `tty_line` doing two jobs; stale clauses | the separate `tty_card_code` origin, `tty_line` kept for planning words, and items 2, 4, 6, 7 and 8 and G-4 superseded explicitly (items 1, 2 and 6); E4 kept separate (item 7) |
+| P2: the ACs conflate cases | 146 AC-A7-1 is split into silent pre-card input, mismatch and ineligible cases (146 §18.3) |
