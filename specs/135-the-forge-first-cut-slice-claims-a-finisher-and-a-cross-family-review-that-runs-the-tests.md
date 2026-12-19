@@ -4,7 +4,7 @@ title: "135: The forge, first cut: slice claims, a finisher, and a cross-family 
 author: architect
 timestamp: 2026-11-20T00:00:00Z
 status: approved   # by the operator, 2026-11-20, IN ADVANCE, in a host session ("build F0 to F2 then we can try F4?"), said of a plan shown to them in that session (F0 slice claims, F1 a deterministic finisher, F2 a cross-family reviewer that can run the tests, F3 deferred, F4 a replay experiment). This text was written afterwards by an architect agent from that plan and the code; the operator has not read it line by line. No Council has read it. Open decisions (section 11) take their recommendations unless the operator says otherwise. F4 spends the operator's tokens and runs only on the operator's yes for it.
-approved_by: operator (2026-11-20, in advance, on the plan; 135-A7 approved 2026-12-18, PR #1295, at 376604c2a, "approve 135-A7"; 135-A8 approved 2026-12-18, PR #1301, at 381d5fb4b7aa, "approve […] 135-A8 (#1301) […]"; 135-A8 erratum E1 approved 2026-12-18, PR #1331, at 108b796e9bbae9dc802673a3f476700c69105ff7, "approve 135-A8 erratum E1 at 108b796 with the Council waiver")
+approved_by: operator (2026-11-20, in advance, on the plan; 135-A7 approved 2026-12-18, PR #1295, at 376604c2a, "approve 135-A7"; 135-A8 approved 2026-12-18, PR #1301, at 381d5fb4b7aa, "approve […] 135-A8 (#1301) […]"; 135-A8 erratum E1 approved 2026-12-18, PR #1331, at 108b796e9bbae9dc802673a3f476700c69105ff7, "approve 135-A8 erratum E1 at 108b796 with the Council waiver"; 135-A9 approved 2026-12-18, PR #1326, at 6e06ae74c70a374c8db0f0aa4180fff64d87b8f1, "approve 135-A9 at 6e06ae7 with the Council waiver, accepting erratum E1")
 governed_by: "GOVERNANCE.md"
 review_rubric: "REVIEW.md"
 source_type: internal_generated
@@ -1517,9 +1517,9 @@ Total about **13 to 17 h**. K1 alone would have prevented the 2026-12-17 duplica
 
   Both need §22.3 item 1's split between acquire and renew, and a generation. They belong in their own amendment.
 
-## 23. Amendment 135-A9 (draft, 2026-12-18): load-aware build slots
+## 23. Amendment 135-A9 (approved 2026-12-18): load-aware build slots
 
-**Status: draft, revision 20.** An architect subagent drafted this on 2026-12-18 for the orchestrator session that holds the operator's turn. It is a proposal, not permission to build (§22.8): no slice `A9-*` may be claimed until the operator approves it. On 2026-12-18 the operator split the earlier 135-A9 in two, verbatim: "Split, approve L first (Recommended)". This section is the load part: the bands, the build slots, `forge finish --gates` taking a slot, and the load-aware-scheduling skill. The clean of merged worktrees is now §24, amendment 135-A10.
+**Status: approved, revision 20, at `6e06ae74c70a374c8db0f0aa4180fff64d87b8f1`.** `approved_by: operator (2026-12-18)  # on the operator's words, "approve 135-A9 at 6e06ae7 with the Council waiver, accepting erratum E1"`, recorded by the orchestrator session that holds the operator's turn (§20.3). Those words waive the Council review; the review is the cross-family `red-team` reads, the last full-coverage pair t_0080 and t_0081 with no P0. Erratum E1 (end of this section) is accepted by the same words and must be applied before slice A9-L1 is built. An architect subagent drafted this on 2026-12-18 for the orchestrator session that holds the operator's turn. On 2026-12-18 the operator split the earlier 135-A9 in two, verbatim: "Split, approve L first (Recommended)". This section is the load part: the bands, the build slots, `forge finish --gates` taking a slot, and the load-aware-scheduling skill. The clean of merged worktrees is now §24, amendment 135-A10.
 
 **Approval needs the operator's own words, including a waiver.** Spec 135 is above `specs/134`, so GOVERNANCE §1.3 asks that its review be cited. It names three ways: a Council record, a witnessed Panel record, or the operator's own waiver. On the review rule the operator answered, verbatim: "Waiver in my approval (Recommended)". So this amendment is approved only by the operator's own words in `approved_by`, quoting an explicit waiver of the Council review and naming the cross-family `red-team` reads as the review.
 
@@ -1983,6 +1983,12 @@ OD-A9-1, 5, 6, 7, 9, 10, 12 and 13 moved to §24, and their numbers are not reus
   - `AGENTS.md`'s gate block writes `CARGO_INCREMENTAL=0 CARGO_PROFILE_DEV_DEBUG=0` in front of `cargo test`. That is the operator's own instruction, not a form this amendment teaches, but it differs from the skill's bare rule.
   - Recommend: leave `AGENTS.md` untouched, and add no finisher route. Agents run its gate block by hand, after a successful `slot take`, each command as its own host command that the host judges. Those commands carry the operator's own prefix, which the host judges as the operator wrote it; the skill teaches no other form. The skill names `[build] incremental = false` and `[profile.dev] debug = 0` in cargo's configuration as the operator's way to make bare cargo match, if the operator later chooses to simplify `AGENTS.md` (that change is the operator's, in chat).
   - Rejected (t_0077, P0): pointing the gates at `cargo run … -- forge finish --gates`. A host judges the launcher, not the child `cargo test` commands, so a host that would ask about or deny a bare gate could have it run unseen; and `cargo run` may compile before the finisher takes its slot, so it is not reserve-before-launch.
+
+**Erratum E1 (accepted by the operator 2026-12-18 with the approval above; to be applied before A9-L1 is built).** The P1s of t_0080 and t_0081, at `6e06ae7`:
+1. **Exit 3 in the command contract.** Add renew's exit 3 (band not `build`) to the contract in 23.2.3 items 7 and 9: an owned, live slot still renews on exit 3. The finisher defers its next gate when the band rises. Every fallback (a refused take, a missing record, no session root, AC-A9-39's failed or ambiguous host) is band-dependent: above 30, only drafting from files already read. Test a band change between invocations, and a failed or ambiguous host above 30.
+2. **Current attribution first.** A process's current inner-root attribution takes precedence over an old `seen` record, for example after a remembered PID `exec`s a host CLI. Remembered orphans with no current root are kept. Test both cases.
+3. **Mixed-version admission.** Admission uses the deduplicated sum of register entries and unmatched `BUILD-SLOTS.md` lines. An entry matches a line by session and slice. This applies to `take` and `heavy start`. State the residual race with unlocked legacy writes.
+4. **P2: table cells.** Move the new test names in AC-A9-34 and AC-A9-37 back into their test cells.
 
 ## 24. Amendment 135-A10 (draft, 2026-12-18): cleaning merged worktrees
 
