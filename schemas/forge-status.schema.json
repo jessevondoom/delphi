@@ -18,6 +18,7 @@
         "fifteen": { "type": ["number", "null"], "description": "The 1-, 5- and 15-minute load; null when it cannot be read." },
         "cores": { "type": "integer", "minimum": 1 },
         "verdict": { "enum": ["room", "wait", "pause", "unknown"], "description": "room: the 5-minute load is under [forge] heavy_start_load; wait: at or over it (hold new heavy starts); pause: the 1- and the 5-minute load are over [forge] heavy_pause_load (hold new heavy starts; pause only your own build or clippy between steps, never a running cargo test); unknown: no load." },
+        "band": { "enum": ["build", "api", "host-only", "unknown"], "description": "The band of specs/135 section 23.2.2 from the 1-minute load: build (under [forge] build_load: a slot and cargo), api (no new cargo; the API queue), host-only (over [forge] host_only_load: drafting by host subagents only); unknown when a [forge] slot key is invalid. The verdict stays for one release (OD-A9-3)." },
         "start_load": { "type": "number" },
         "pause_load": { "type": "number" }
       }
@@ -42,7 +43,7 @@
         "additionalProperties": false,
         "required": ["id", "by", "pid", "what", "started", "expect_min", "until", "minutes"],
         "properties": {
-          "id": { "type": "string", "pattern": "^h_[0-9a-f]{8}$" },
+          "id": { "type": "string", "pattern": "^(h_[0-9a-f]{8}|s-[0-9]{8}-[0-9]{4}-[0-9a-f]{4})$", "description": "h_ for a heavy entry, s- for a build slot (specs/135 section 23.2.3)." },
           "by": { "type": "string", "pattern": "^[A-Za-z0-9._/-]{1,80}$" },
           "pid": { "type": "integer", "minimum": 1 },
           "what": { "type": "string", "maxLength": 80, "description": "Agent text (unverified): one line, no backticks." },

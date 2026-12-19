@@ -22,7 +22,7 @@ pub const WHAT_MAX: usize = 80;
 /// 4 fixes a measured problem, 5 new capability.
 pub const TIERS: std::ops::RangeInclusive<u8> = 1..=5;
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct Entry {
     pub id: String,
     /// Agent text (§19.6): printed as such, never read as an instruction.
@@ -38,6 +38,21 @@ pub struct Entry {
     /// The impact tier the session gave its work (§20.5, agent text about its own work): shown and sorted by, never read to decide.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tier: Option<u8>,
+    /// A build slot (§23.2.3 item 1); absent on a plain `heavy start` entry.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub slot: Option<bool>,
+    /// The session root (or finisher) that holds the entry (§23.2.3 item 3); absent on a §19.4 anchor entry.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub owner: Option<crate::forge_slots::Owner>,
+    /// The finisher's running child, for display only (§23.2.5).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub child: Option<crate::forge_slots::Child>,
+    /// Build processes reads attributed to this entry's root, remembered while they live (§23.2.3 item 4).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub seen: Vec<crate::forge_slots::Seen>,
+    /// Written by A9-L1 and later on every entry it records; an entry without it is an older writer's (§23.2.3 item 1).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub admitted: Option<bool>,
 }
 
 #[derive(Debug, Default, Serialize, Deserialize)]
@@ -53,9 +68,48 @@ pub trait Machine {
     fn proc_info(&self, pid: i32) -> Option<ProcInfo>;
     fn alive(&self, pid: i32, start: u64) -> bool;
     fn my_pid(&self) -> i32;
+    /// The same-user process table at one moment (§23.2.3 item 4); empty when it cannot be read.
+    fn snapshot(&self) -> machine::Snapshot {
+        machine::Snapshot::default()
+    }
+    /// The daemons of this home, as their presence records give them: PID and start time in Unix seconds.
+    fn daemons(&self) -> Vec<(i32, i64)> {
+        Vec::new()
+    }
 }
 
 pub struct RealMachine;
+
+/// The real machine with the daemons of one home (`<home>/run/*.json`, `delphi_core::presence`).
+pub struct HostMachine {
+    pub home: PathBuf,
+}
+
+impl Machine for HostMachine {
+    fn load(&self) -> Option<[f64; 3]> {
+        machine::loadavg()
+    }
+    fn proc_info(&self, pid: i32) -> Option<ProcInfo> {
+        machine::proc_info(pid)
+    }
+    fn alive(&self, pid: i32, start: u64) -> bool {
+        machine::pid_alive(pid, start)
+    }
+    fn my_pid(&self) -> i32 {
+        std::process::id() as i32
+    }
+    fn snapshot(&self) -> machine::Snapshot {
+        machine::snapshot()
+    }
+    fn daemons(&self) -> Vec<(i32, i64)> {
+        let Ok(dir) = std::fs::read_dir(self.home.join("run")) else { return Vec::new() };
+        dir.flatten()
+            .filter(|d| d.path().extension().is_some_and(|x| x == "json"))
+            .filter_map(|d| delphi_core::presence::read(&d.path()))
+            .filter_map(|p| delphi_core::time::parse_rfc3339(&p.started).map(|s| (p.pid as i32, s)))
+            .collect()
+    }
+}
 
 impl Machine for RealMachine {
     fn load(&self) -> Option<[f64; 3]> {
@@ -69,6 +123,9 @@ impl Machine for RealMachine {
     }
     fn my_pid(&self) -> i32 {
         std::process::id() as i32
+    }
+    fn snapshot(&self) -> machine::Snapshot {
+        machine::snapshot()
     }
 }
 
@@ -99,6 +156,11 @@ pub fn thresholds_from(config: &str) -> Thresholds {
 /// The thresholds of the workspace that serves `repo` (else the default workspace), read from its `config.toml`; the defaults
 /// when there is none.
 pub fn thresholds(home: &Path, repo: &Path) -> Thresholds {
+    config_text(home, repo).map(|t| thresholds_from(&t)).unwrap_or_default()
+}
+
+/// The text of the workspace config that serves `repo` (else the default workspace's), when there is one.
+pub fn config_text(home: &Path, repo: &Path) -> Option<String> {
     use crate::home::Resolve;
     let default = || home.join("workspaces").join(crate::start::DEFAULT_WORKSPACE).join("config.toml").exists().then(|| crate::start::DEFAULT_WORKSPACE.to_string());
     let name = match crate::home::resolve_workspace(home, repo, None) {
@@ -106,7 +168,7 @@ pub fn thresholds(home: &Path, repo: &Path) -> Thresholds {
         Resolve::NoneRegistered(_) | Resolve::NotInGitRepo => default(),
         Resolve::Ambiguous(_) | Resolve::NoSuchWorkspace(_) => None,
     };
-    name.and_then(|n| std::fs::read_to_string(home.join("workspaces").join(n).join("config.toml")).ok()).map(|t| thresholds_from(&t)).unwrap_or_default()
+    name.and_then(|n| std::fs::read_to_string(home.join("workspaces").join(n).join("config.toml")).ok())
 }
 
 fn file_path(dir: &Path) -> PathBuf {
@@ -127,22 +189,34 @@ fn load(dir: &Path) -> Result<File, String> {
     }
 }
 
-/// Run `f` on the register under the lock, saving it when anything changed. Stale entries are dropped before `f` runs, or
-/// after it when `clear_after` (so `done` can still name its own finished entry). Returns `f`'s value and the notes, the
+/// Run `f` on the register under the lock, saving it when anything changed. Each run takes one process snapshot and attributes
+/// build processes to roots (§23.2.3 item 4); housekeeping (stale entries, `seen`) runs before `f`, or after it when `clear_after`
+/// (so `done` can still name its own finished entry), and is saved even when `f` refuses. Returns `f`'s value and the notes, the
 /// `cleared stale` lines among them.
-fn with_register<T>(dir: &Path, now: i64, m: &dyn Machine, clear_after: bool, f: impl FnOnce(&mut File, &mut Vec<String>) -> Result<(T, bool), String>) -> Result<(T, Vec<String>), String> {
+pub(crate) fn with_register<T>(dir: &Path, now: i64, m: &dyn Machine, clear_after: bool, f: impl FnOnce(&mut File, &crate::forge_slots::Acct, &machine::Snapshot, &mut Vec<String>) -> Result<(T, bool), String>) -> Result<(T, Vec<String>), String> {
+    use crate::forge_slots as slots;
     machine::ensure_dir(dir)?;
     machine::with_lock(&lock_path(dir), || {
         let mut file = load(dir)?;
-        let mut notes = Vec::new();
-        let mut cleared = if clear_after { Vec::new() } else { clear_stale(&mut file, now, m) };
-        notes.extend(cleared.iter().cloned());
-        let (out, changed) = f(&mut file, &mut notes)?;
-        if clear_after {
-            cleared = clear_stale(&mut file, now, m);
-            notes.extend(cleared.iter().cloned());
+        let snap = m.snapshot();
+        let acct = slots::account(&snap, &file, &m.daemons());
+        for (pid, exe, e) in &acct.unreadable {
+            delphi_core::elog::warn("forge", "slot_liveness", &format!("slot liveness: process {} {} unreadable: {}", pid, exe, e), serde_json::json!({}));
         }
-        if changed || !cleared.is_empty() {
+        let mut notes = Vec::new();
+        let mut kept = false;
+        if !clear_after {
+            let (lines, c) = slots::housekeep(&mut file, &acct, &snap, now, m);
+            notes.extend(lines);
+            kept |= c;
+        }
+        let (out, changed) = f(&mut file, &acct, &snap, &mut notes)?;
+        if clear_after {
+            let (lines, c) = slots::housekeep(&mut file, &acct, &snap, now, m);
+            notes.extend(lines);
+            kept |= c;
+        }
+        if changed || kept {
             file.version = 1;
             let bytes = serde_json::to_vec_pretty(&file).map_err(|e| e.to_string())?;
             machine::write_private(&file_path(dir), &bytes)?;
@@ -152,7 +226,7 @@ fn with_register<T>(dir: &Path, now: i64, m: &dyn Machine, clear_after: bool, f:
     .map_err(|e| format!("cannot lock {}: {}", lock_path(dir).display(), e))?
 }
 
-fn stale_why(e: &Entry, now: i64, m: &dyn Machine) -> Option<String> {
+pub(crate) fn stale_why(e: &Entry, now: i64, m: &dyn Machine) -> Option<String> {
     if !m.alive(e.pid, e.pid_start) {
         Some(format!("pid {} not running", e.pid))
     } else if delphi_core::time::parse_rfc3339(&e.until).is_none_or(|u| u <= now) {
@@ -162,25 +236,12 @@ fn stale_why(e: &Entry, now: i64, m: &dyn Machine) -> Option<String> {
     }
 }
 
-/// Drop entries whose process is gone (start time included) or whose `until` has passed (§19.4 item 6).
-fn clear_stale(f: &mut File, now: i64, m: &dyn Machine) -> Vec<String> {
-    let mut lines = Vec::new();
-    f.entries.retain(|e| match stale_why(e, now, m) {
-        Some(why) => {
-            lines.push(format!("cleared stale heavy entry {} of {} ({})", e.id, e.by, why));
-            false
-        }
-        None => true,
-    });
-    lines
-}
-
 /// The live entries, stale ones cleared (and the `cleared stale` lines), for `forge status` (§19.5 item 4).
 pub fn live(dir: &Path, now: i64, m: &dyn Machine) -> Result<(Vec<Entry>, Vec<String>), String> {
     if !file_path(dir).exists() {
         return Ok((Vec::new(), Vec::new()));
     }
-    with_register(dir, now, m, false, |f, _| Ok((f.entries.clone(), false)))
+    with_register(dir, now, m, false, |f, _, _, _| Ok((f.entries.clone(), false)))
 }
 
 /// `what` as agent text: one line, no control characters, no backticks (it is printed fenced), at most 80 characters.
@@ -239,6 +300,8 @@ pub struct StartReq<'a> {
     pub now: i64,
     /// `--tier`: 1 to 5 (§20.5); anything else is refused, exit 2, before the register is read.
     pub tier: Option<u8>,
+    /// The slot configuration and legacy lines (§23.2.1): `heavy start` runs the slot admission.
+    pub setup: &'a crate::forge_slots::Setup,
 }
 
 fn fmt_time(s: i64) -> String {
@@ -280,29 +343,10 @@ pub fn start(r: &StartReq, m: &dyn Machine) -> Out {
             }
         }
     };
-    let load5 = m.load().map(|l| l[1]);
-    let res = with_register(r.dir, r.now, m, false, |f, notes| {
-        if let Some(l) = load5.filter(|l| *l >= r.thresholds.start) {
-            if !r.force {
-                let mut why = format!(
-                    "refused: the 5-minute load is {:.1}, at or over {} ([forge] heavy_start_load, the sessions' agreement); wait for it to fall rather than pass --force. This refuses only this session's record; it is advice made visible, not a permission.",
-                    l, r.thresholds.start
-                );
-                if f.entries.is_empty() {
-                    why.push_str("\nno heavy work is registered: the load is someone else's, or unregistered");
-                } else {
-                    why.push_str("\nlive heavy work:");
-                    for e in &f.entries {
-                        why.push_str(&format!("\n  {}", describe(e, r.now)));
-                    }
-                }
-                return Ok((Err(why), false));
-            }
-            notes.push(format!("started over the load agreement (load {:.1} ≥ {})", l, r.thresholds.start));
-            if l > r.thresholds.pause {
-                notes.push(format!("the load is over {} ([forge] heavy_pause_load): the agreement is to hold new heavy starts; pause only your own build or clippy between steps, never a running cargo test", r.thresholds.pause));
-            }
-        }
+    let load = m.load();
+    let res = with_register(r.dir, r.now, m, false, |f, acct, snap, notes| {
+        // The owner (§23.2.1): the session root when one resolves, else §19.4's anchor as before.
+        let owner = crate::forge_slots::owner_walk(snap, &m.daemons(), m.my_pid()).ok();
         let e = Entry {
             id: new_id(),
             what: what.clone(),
@@ -314,15 +358,28 @@ pub fn start(r: &StartReq, m: &dyn Machine) -> Out {
             expect_min: r.expect_min,
             until: fmt_time(r.now + 2 * 60 * r.expect_min as i64),
             tier: r.tier,
+            owner,
+            admitted: Some(true),
+            ..Entry::default()
         };
-        f.entries.push(e.clone());
-        Ok((Ok(e), true))
+        // From A9-L1 the same admission as `slot take` (§23.2.1, AC-A9-20): the band with both loads, and the capacity.
+        match crate::forge_slots::admit(f, acct, snap, r.setup, load, e.clone(), r.force, r.now, notes) {
+            Ok(_) => {
+                if r.force && load.is_some_and(|l| l[0] > r.thresholds.pause && l[1] > r.thresholds.pause) {
+                    notes.push(format!("the load is over {} ([forge] heavy_pause_load): the agreement is to hold new heavy starts; pause only your own build or clippy between steps, never a running cargo test", r.thresholds.pause));
+                }
+                Ok((Ok(e), true))
+            }
+            Err(why) => Ok((Err(format!("{}\nThis refuses only this session's record; it is advice made visible, not a permission; wait rather than pass --force.", why)), false)),
+        }
     });
     match res {
         Ok((Ok(e), notes)) => {
-            let load = load5.map(|l| format!("{:.1}", l)).unwrap_or_else(|| "unknown".into());
+            let load = load.map(|l| format!("{:.1}", l[1])).unwrap_or_else(|| "unknown".into());
             let announce = format!("starting heavy: {}, ~{} min (pid {}, load {})", e.what, e.expect_min, e.pid, load);
-            let (out, err) = print(r.json, Some(&e), Some(&announce), &notes);
+            let mut all = r.setup.cfg.notes.clone();
+            all.extend(notes);
+            let (out, err) = print(r.json, Some(&e), Some(&announce), &all);
             Out { code: 0, out, err }
         }
         Ok((Err(why), notes)) => Out { code: 1, out: String::new(), err: format!("{}{}", notes.iter().map(|n| format!("{}\n", n)).collect::<String>(), why) },
@@ -337,7 +394,7 @@ pub fn done(dir: &Path, id: Option<&str>, by: &str, json: bool, now: i64, m: &dy
         let (out, err) = print(json, None, None, &["no heavy work registered; nothing to remove".to_string()]);
         return Out { code: 0, out, err };
     }
-    let res = with_register(dir, now, m, true, |f, notes| {
+    let res = with_register(dir, now, m, true, |f, _, _, notes| {
         let pos = match id {
             Some(id) => f.entries.iter().position(|e| e.id == id),
             None => f.entries.iter().rposition(|e| e.by == by),

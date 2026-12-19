@@ -751,8 +751,9 @@ fn specs_135_ac_a5_6_the_skills_heavy_pattern_leaves_no_entry_behind() {
     let home = t.path().join("home");
     let machine = t.path().join("machine");
     std::fs::create_dir_all(home.join("workspaces/default")).unwrap();
-    // The thresholds are the workspace's: set high so the machine's real load never refuses the test.
-    std::fs::write(home.join("workspaces/default/config.toml"), "[forge]\nheavy_start_load = 1024\n").unwrap();
+    // The thresholds are the workspace's: set high so the machine's real load and builds never refuse the test (from spec 135
+    // §23.2.1, A9-L1, `heavy start` runs the slot admission: the band and the capacity).
+    std::fs::write(home.join("workspaces/default/config.toml"), "[forge]\nbuild_load = 1000\nhost_only_load = 1024\nbuild_slots = 1024\n").unwrap();
     let script = r#"
 sh -c 'sleep 1; exit "$0"' "$CODE" & pid=$!
 "$DELPHI" forge heavy start "cargo test --workspace" --pid "$pid" --expect 1m --home "$H" || { kill "$pid"; exit 1; }

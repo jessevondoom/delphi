@@ -2,7 +2,8 @@
 //! register (A5-H1), `forge status` (A5-V1) and the merge lane's non-blocking lock (A5-L1, `merge::lane`). Coordination between one operator's sessions, never authority (§19.6).
 //!
 //! Nothing here starts a process: a process's parent, name and start time are read with `proc_pidinfo` on macOS (the same
-//! `struct proc` fields `sysctl KERN_PROC_PID` gives) and from `/proc/<pid>/stat` on Linux.
+//! `struct proc` fields `sysctl KERN_PROC_PID` gives) and from `/proc/<pid>/stat` on Linux. The build slots (§23, A9-L1) read
+//! one same-user [`snapshot`] per register read, with executable names; never a process's arguments or environment.
 
 use std::io;
 use std::path::{Path, PathBuf};
@@ -250,10 +251,111 @@ pub fn nearest_non_shell_ancestor(pid: i32, info: &dyn Fn(i32) -> Option<ProcInf
     None
 }
 
+/// One process of this user in a [`Snapshot`] (spec 135 §23.2.3 item 4): its parent, start time and executable file name. Never
+/// its arguments or environment.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Proc {
+    pub ppid: i32,
+    /// The kernel's start time, as in [`ProcInfo::start`]: only compared with itself.
+    pub start: u64,
+    /// The file name of the executable (`proc_pidpath` on macOS, `/proc/<pid>/exe` on Linux); empty when it cannot be read.
+    pub exe: String,
+    /// The start time in Unix seconds, for the daemon's record (`None` when it cannot be worked out).
+    pub start_unix: Option<i64>,
+}
+
+/// The processes of this user at one moment, and those whose parent or start time could not be read (PID, executable name,
+/// error). Read-only: nothing is started, signalled or reniced.
+#[derive(Debug, Clone, Default)]
+pub struct Snapshot {
+    pub procs: std::collections::HashMap<i32, Proc>,
+    pub unreadable: Vec<(i32, String, String)>,
+}
+
+fn file_name(path: &str) -> String {
+    Path::new(path).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()
+}
+
+/// The same-user process table (§23.2.3 item 4): `proc_listpids(PROC_UID_ONLY)`, then `proc_pidinfo(PROC_PIDTBSDINFO)` and
+/// `proc_pidpath` for each.
+#[cfg(target_os = "macos")]
+pub fn snapshot() -> Snapshot {
+    const PROC_UID_ONLY: u32 = 4;
+    let uid = unsafe { libc::geteuid() };
+    let mut snap = Snapshot::default();
+    let n = unsafe { libc::proc_listpids(PROC_UID_ONLY, uid, std::ptr::null_mut(), 0) };
+    if n <= 0 {
+        return snap;
+    }
+    let mut pids = vec![0i32; n as usize / std::mem::size_of::<i32>() + 64];
+    let bytes = unsafe { libc::proc_listpids(PROC_UID_ONLY, uid, pids.as_mut_ptr() as *mut libc::c_void, (pids.len() * std::mem::size_of::<i32>()) as libc::c_int) };
+    pids.truncate(bytes.max(0) as usize / std::mem::size_of::<i32>());
+    for pid in pids.into_iter().filter(|p| *p > 0) {
+        let mut buf = vec![0u8; libc::PROC_PIDPATHINFO_MAXSIZE as usize];
+        let len = unsafe { libc::proc_pidpath(pid, buf.as_mut_ptr() as *mut libc::c_void, buf.len() as u32) };
+        let exe = if len > 0 { file_name(&String::from_utf8_lossy(&buf[..len as usize])) } else { String::new() };
+        let mut info: libc::proc_bsdinfo = unsafe { std::mem::zeroed() };
+        let size = std::mem::size_of::<libc::proc_bsdinfo>() as libc::c_int;
+        let got = unsafe { libc::proc_pidinfo(pid, libc::PROC_PIDTBSDINFO, 0, &mut info as *mut _ as *mut libc::c_void, size) };
+        if got == size {
+            snap.procs.insert(pid, Proc { ppid: info.pbi_ppid as i32, start: info.pbi_start_tvsec, exe, start_unix: Some(info.pbi_start_tvsec as i64) });
+        } else {
+            let e = io::Error::last_os_error();
+            if e.raw_os_error() != Some(libc::ESRCH) {
+                snap.unreadable.push((pid, exe, e.to_string()));
+            }
+        }
+    }
+    snap
+}
+
+/// The same-user process table on Linux: `/proc/<pid>/stat` (parent, start time) and `/proc/<pid>/exe` of each process this user
+/// owns.
+#[cfg(target_os = "linux")]
+pub fn snapshot() -> Snapshot {
+    use std::os::unix::fs::MetadataExt;
+    let uid = unsafe { libc::geteuid() };
+    let mut snap = Snapshot::default();
+    let hz = unsafe { libc::sysconf(libc::_SC_CLK_TCK) }.max(1) as u64;
+    let btime = std::fs::read_to_string("/proc/stat").ok().and_then(|s| s.lines().find_map(|l| l.strip_prefix("btime ").and_then(|v| v.trim().parse::<i64>().ok())));
+    let Ok(dir) = std::fs::read_dir("/proc") else { return snap };
+    for d in dir.flatten() {
+        let Some(pid) = d.file_name().to_str().and_then(|s| s.parse::<i32>().ok()) else { continue };
+        if d.metadata().ok().map(|m| m.uid()) != Some(uid) {
+            continue;
+        }
+        let exe = std::fs::read_link(format!("/proc/{}/exe", pid)).map(|p| file_name(&p.to_string_lossy())).unwrap_or_default();
+        match std::fs::read_to_string(format!("/proc/{}/stat", pid)).map_err(|e| e.to_string()).and_then(|s| parse_proc_stat(&s).ok_or_else(|| "unparsable stat".into())) {
+            Ok(i) => {
+                snap.procs.insert(pid, Proc { ppid: i.ppid, start: i.start, exe, start_unix: btime.map(|b| b + (i.start / hz) as i64) });
+            }
+            Err(e) if Path::new(&format!("/proc/{}", pid)).exists() => snap.unreadable.push((pid, exe, e)),
+            Err(_) => {}
+        }
+    }
+    snap
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "linux")))]
+pub fn snapshot() -> Snapshot {
+    Snapshot::default()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use std::collections::HashMap;
+
+    #[test]
+    fn the_snapshot_holds_this_process_and_its_parent_with_executable_names() {
+        // specs/135 AC-A9-7 (the read side): parent, start time and executable name, nothing else.
+        let s = snapshot();
+        let me = std::process::id() as i32;
+        let p = s.procs.get(&me).expect("this process is in its own user's snapshot");
+        assert_eq!(p.start, proc_info(me).unwrap().start);
+        assert!(!p.exe.is_empty() && !p.exe.contains('/'), "a file name, not a path: {:?}", p.exe);
+        assert_eq!(p.ppid, proc_info(me).unwrap().ppid);
+    }
 
     #[test]
     fn this_process_is_alive_only_with_its_own_start_time() {

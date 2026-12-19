@@ -45,8 +45,11 @@ impl Machine for Fake {
 
 const NOW: i64 = 1_765_000_000;
 
+/// The §19.4 tests keep their 13 as `build_load` (§23.2.1) and room for every entry they record.
+pub static SETUP: std::sync::LazyLock<crate::forge_slots::Setup> = std::sync::LazyLock::new(|| crate::forge_slots::Setup { cfg: crate::forge_slots::Config::from_text("[forge]\nbuild_slots = 64\nbuild_load = 13\nhost_only_load = 30\n", 8).unwrap(), legacy: vec![] });
+
 fn req<'a>(dir: &'a Path, what: &'a str, pid: Option<i32>, by: &str, force: bool) -> StartReq<'a> {
-    StartReq { dir, what, expect_min: 25, pid, by: by.into(), repo: Some("/r/.git".into()), force, json: false, thresholds: Thresholds::default(), now: NOW, tier: None }
+    StartReq { dir, what, expect_min: 25, pid, by: by.into(), repo: Some("/r/.git".into()), force, json: false, thresholds: Thresholds::default(), now: NOW, tier: None, setup: &SETUP }
 }
 
 fn entries(dir: &Path) -> Vec<Entry> {
@@ -89,7 +92,7 @@ fn ac_a5_4_a_high_load_refuses_naming_the_live_work_and_force_records_with_a_war
     assert_eq!(start(&at, &m).code, 1, "at the threshold is refused too");
     let f = start(&req(t.path(), "cargo clippy", None, "build/b", true), &m);
     assert_eq!(f.code, 0, "{}", f.err);
-    assert!(f.out.contains("started over the load agreement (load 13.0 ≥ 13)"), "{}", f.out);
+    assert!(f.out.contains("recorded over the slot admission with --force (band api (load 13.0/13.0"), "{}", f.out);
     assert_eq!(entries(t.path()).len(), 2);
 }
 
