@@ -1075,9 +1075,9 @@ Total about 50-69 hours. The gated-tool list, the daemon's stamping input and th
 
 ## 6J. Amendment 001-A11 (draft, 2026-12-19): one header per message; a role's result is shown in its own voice
 
-**Status: draft, revision 2.** The companion of `specs/087` §14 (087-A3), asked for by the operator on 2026-12-19 in a host session. The quotes are in 087 §14.1.
+**Status: draft, revision 2.** The companion of `specs/087` §14 (`specs/087` §14), asked for by the operator on 2026-12-19 in a host session. The quotes are in `specs/087` §14.1.
 - **Reviews.** Cross-family red-team read t_0008: changes, no P0. Answered here. No Council has read it.
-- **Activation.** It takes effect together with 087-A3 as one presentation change: neither applies without the other.
+- **Activation.** It takes effect together with `specs/087` §14 as one presentation change: neither applies without the other.
 - **Scope.** It changes display rules and guidance text, and one renderer rule where Delphi renders (item 5). No envelope field, hash, route, delivery rule or authority changes.
 
 ### 6J.1 Every insertion and replacement
@@ -1107,8 +1107,8 @@ Total about 50-69 hours. The gated-tool list, the daemon's stamping input and th
 
 ### 6J.3 Acceptance criteria
 
-1. Item 6 to item 9's texts equal `specs/087` §14.7 (087-A3 S9 ACs 1, 2, 5 and 6).
-2. The renderer of item 4 passes 087-A3 S9 AC 7 on every in-scope path.
+1. Item 6 to item 9's texts equal `specs/087` §14.7 (`specs/087` §14 S9 ACs 1, 2, 5 and 6).
+2. The renderer of item 4 passes `specs/087` §14 S9 AC 7 on every in-scope path.
 3. **The three paraphrase cases** are in the `delphi-attribution` skill's example set as guidance (`specs/087` §14.7 item 6), checked by `delphi check skill` and a test asserting each case's text is present:
    - a lightly edited quote is shown as a relay;
    - a genuine summary carries inline provenance;
