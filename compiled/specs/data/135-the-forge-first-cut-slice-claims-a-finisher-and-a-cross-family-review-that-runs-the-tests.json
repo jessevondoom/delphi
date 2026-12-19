@@ -721,12 +721,168 @@
       "line": 1509,
       "number": "22.14",
       "title": "What is not verified, and follow-ups"
+    },
+    {
+      "level": 2,
+      "line": 1520,
+      "number": "23",
+      "title": "Amendment 135-A9 (approved 2026-12-18): load-aware build slots"
+    },
+    {
+      "level": 3,
+      "line": 1642,
+      "number": "23.1",
+      "title": "Why"
+    },
+    {
+      "level": 3,
+      "line": 1655,
+      "number": "23.2",
+      "title": "Bands, slots and the job count"
+    },
+    {
+      "level": 4,
+      "line": 1657,
+      "number": "23.2.1",
+      "title": "Configuration (`[forge]`), with defaults from the core count"
+    },
+    {
+      "level": 4,
+      "line": 1680,
+      "number": "23.2.2",
+      "title": "The band"
+    },
+    {
+      "level": 4,
+      "line": 1696,
+      "number": "23.2.3",
+      "title": "`delphi forge slot take | renew | release | status`"
+    },
+    {
+      "level": 4,
+      "line": 1775,
+      "number": "23.2.4",
+      "title": "The recipe: take, run bare cargo, release"
+    },
+    {
+      "level": 4,
+      "line": 1797,
+      "number": "23.2.5",
+      "title": "`forge finish --gates` takes a slot"
+    },
+    {
+      "level": 4,
+      "line": 1817,
+      "number": "23.2.6",
+      "title": "It never stops or signals another process"
+    },
+    {
+      "level": 4,
+      "line": 1823,
+      "number": "23.2.7",
+      "title": "The skill: `skills/load-aware-scheduling/SKILL.md` (A9-L3)"
+    },
+    {
+      "level": 3,
+      "line": 1870,
+      "number": "23.3",
+      "title": "Authority"
+    },
+    {
+      "level": 3,
+      "line": 1888,
+      "number": "23.4",
+      "title": "Slices"
+    },
+    {
+      "level": 3,
+      "line": 1899,
+      "number": "23.5",
+      "title": "Acceptance criteria and tests"
+    },
+    {
+      "level": 3,
+      "line": 1929,
+      "number": "23.6",
+      "title": "Not verified"
+    },
+    {
+      "level": 3,
+      "line": 1951,
+      "number": "23.7",
+      "title": "Open decisions for the operator (take the recommendation unless the operator says otherwise)"
+    },
+    {
+      "level": 2,
+      "line": 1993,
+      "number": "24",
+      "title": "Amendment 135-A10 (approved 2026-12-18): cleaning merged worktrees"
+    },
+    {
+      "level": 3,
+      "line": 2005,
+      "number": "24.1",
+      "title": "The design in three parts"
+    },
+    {
+      "level": 3,
+      "line": 2011,
+      "number": "24.2",
+      "title": "The rule: remove or keep"
+    },
+    {
+      "level": 3,
+      "line": 2042,
+      "number": "24.3",
+      "title": "The command"
+    },
+    {
+      "level": 3,
+      "line": 2062,
+      "number": "24.4",
+      "title": "Who deletes, and on what authority"
+    },
+    {
+      "level": 3,
+      "line": 2074,
+      "number": "24.5",
+      "title": "The skill"
+    },
+    {
+      "level": 3,
+      "line": 2086,
+      "number": "24.6",
+      "title": "`delphi merge cleanup`"
+    },
+    {
+      "level": 3,
+      "line": 2090,
+      "number": "24.7",
+      "title": "Superseded decisions"
+    },
+    {
+      "level": 3,
+      "line": 2102,
+      "number": "24.8",
+      "title": "Slices"
+    },
+    {
+      "level": 3,
+      "line": 2109,
+      "number": "24.9",
+      "title": "Acceptance criteria and tests"
+    },
+    {
+      "level": 3,
+      "line": 2130,
+      "number": "24.10",
+      "title": "Not verified"
     }
   ],
   "schema_version": 1,
   "source": {
     "path": "specs/135-the-forge-first-cut-slice-claims-a-finisher-and-a-cross-family-review-that-runs-the-tests.md",
-    "sha256": "579112795988e4a561af6b1fa1c1a73877713d95eae69a8bcfcfff39d2cbda9f"
+    "sha256": "562c20272cab042971210caef9df8c03a1053664d7d1f069ca95bb9df885c08c"
   },
   "source_status_at_hash": {
     "line": {
@@ -739,7 +895,7 @@
       },
       "text": "status: approved   # by the operator, 2026-11-20, IN ADVANCE, in a host session (\"build F0 to F2 then we can try F4?\"), said of a plan shown to them in that session (F0 slice claims, F1 a deterministic finisher, F2 a cross-family reviewer that can run the tests, F3 deferred, F4 a replay experiment). This text was written afterwards by an architect agent from that plan and the code; the operator has not read it line by line. No Council has read it. Open decisions (section 11) take their recommendations unless the operator says otherwise. F4 spends the operator's tokens and runs only on the operator's yes for it."
     },
-    "sha256": "579112795988e4a561af6b1fa1c1a73877713d95eae69a8bcfcfff39d2cbda9f",
+    "sha256": "562c20272cab042971210caef9df8c03a1053664d7d1f069ca95bb9df885c08c",
     "word": "approved"
   },
   "spec": {
@@ -754,10 +910,10 @@
   "summary": {
     "kind": "quote",
     "span": {
-      "end": 7896,
+      "end": 8228,
       "end_line": 33,
       "line": 33,
-      "start": 7578
+      "start": 7910
     },
     "text": "The idea discussed with the operator was a \"forge\": a host calls Delphi with an approved slice and gets a pull request back, built by seats of several model families. Read against what actually goes wrong, most of the value is not in many writers. It is in four recurring failures, three of which need no model at all:"
   }
