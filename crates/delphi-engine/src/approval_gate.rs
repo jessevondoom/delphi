@@ -233,7 +233,7 @@ mod tests {
         a.plan_hash = "other";
         assert!(refused(button(), &a), "a plan that changed since it was shown");
         assert!(b.get(&r.approval_id).is_some(), "every refusal left the card pending");
-        assert!(matches!(b.resolve_gated(ClientKind::App, Form::BoundAction, button(), &asked(&c), Answer::Allow, "app:k"), Ok(_)), "and the real press still works");
+        assert!(b.resolve_gated(ClientKind::App, Form::BoundAction, button(), &asked(&c), Answer::Allow, "app:k").is_ok(), "and the real press still works");
     }
 
     #[tokio::test]
