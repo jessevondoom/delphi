@@ -4,7 +4,7 @@ title: "058: Project scopes, scaffolding, indexes and promotion to shared memory
 author: architect
 timestamp: 2026-10-30T00:00:00Z
 status: approved   # approved and ratified by the operator on 2026-10-30; this spec is the explicit authorization to amend the project-clean rule in 006
-approved_by: operator (2026-10-30)   # amendment 058-A11 (§23): operator 2026-12-05, "i approve the spec/concept"; "merge 983"; "yeah go with B"; amendment 058-A12 (§24, revision 3b): operator 2026-12-15, "yes to both of your recommendations and 058-A12 is approved now. S1 can ship first."; erratum 058-A12-E5 (§24.18): operator 2026-12-18, "approve 058-A12-E5"; amendment 058-A13 (§25, revision 3): operator 2026-12-18, "approve 058-A13 once it has no p0 issues", met by the red-team re-read of revision 3 (0 P0) at 5a3390941; amendment 058-A14 (§26, revision 6): operator 2026-12-18, "short code works. 4 characters, letters and numbers. 1330 is approved", read with its condition from 1317 (approved "once it has no p0 issues"); follow-up "leave off the \"y \" and just do the code it makes more sense"; met by the red-team read of revision 11 (0 P0, accept) at 3d74fd4b6
+approved_by: operator (2026-10-30)   # amendment 058-A11 (§23): operator 2026-12-05, "i approve the spec/concept"; "merge 983"; "yeah go with B"; amendment 058-A12 (§24, revision 3b): operator 2026-12-15, "yes to both of your recommendations and 058-A12 is approved now. S1 can ship first."; erratum 058-A12-E5 (§24.18): operator 2026-12-18, "approve 058-A12-E5"; amendment 058-A13 (§25, revision 3): operator 2026-12-18, "approve 058-A13 once it has no p0 issues", met by the red-team re-read of revision 3 (0 P0) at 5a3390941; amendment 058-A14 (§26, revision 6): operator 2026-12-18, "short code works. 4 characters, letters and numbers. 1330 is approved", read with its condition from 1317 (approved "once it has no p0 issues"); follow-up "leave off the \"y \" and just do the code it makes more sense"; met by the red-team read of revision 11 (0 P0, accept) at 3d74fd4b6; amendment 058-A15 (§27, revision 4): operator 2026-12-19, "approve 058-A15", after the red-team read of revision 4 (0 P0, accept)
 reviewed_by: [council:t_0012, council:t_0001]   # 058-A12: daemon Council t_0001 of session host-7c197921d47b8a0f on revision 1, record committed as missions/host-7c197921d47b8a0f/councils/001-follow-daedalus-project-layer-recommenda.md; plus the cross-family red-team read ask_family t_0002 (gemini-4-carbon-medium) on revision 2, folded in §24.8 (no committed record: specs/153 R1). Amendment 058-A11 only: daemon Council of session host-0d4e33d74b032f73, 2026-12-05, record committed as missions/2026-12-04-moved-projects-058-a11/councils/006-review-proposed-amendment-058-a11-23-of.md
 governed_by: "GOVERNANCE.md"
 review_rubric: "REVIEW.md"
@@ -2056,3 +2056,109 @@ The red-team read of revision 1, posted on #1330: request changes, P0 1 · P1 3 
 | P2: the ACs conflate cases | 146 AC-A7-1 is split into silent pre-card input, mismatch and ineligible cases (146 §18.3) |
 
 The confirming read of revision 2 (the red-team subagent on openai gpt-6.2-sol, not receipted) found P0 1 · P1 2 · P2 2. Revision 3 answers it: the attempt carries and binds its `action`, and a match resolves the card in the same step (item 4, AC-A14-2); the guarantee is narrowed to what a match shows, with the bound and its assumptions (§26.2). The P0 and P2s are answered in 146 §18 revision 8. The subagent's read of revision 5 found no P0; revision 6 adds the withdrawal (item 4), the cap test (AC-A14-3) and the pairing note. The red-team subagent's read of revision 4 asked for a stated limit on replacements; revision 5 caps a request at 8 codes (item 5, §26.2). Receipted read t_0006 of 146 revision 8 asked that a replacement exclude every earlier code of the request; revision 4 does (item 5).
+
+## 27. Amendment 058-A15: a plain terminal "yes" allows a card; the card code is deferred (approved 2026-12-19, revision 4)
+
+**Status: approved** by the operator on 2026-12-19 ("approve 058-A15"), after the red-team subagent's read of revision 4 (P0 0, P1 0, accept). Sections before §27 are not edited; where they differ, this section governs once it is approved. It is paired with 146-A8 (146 §19).
+
+### 27.1 Why
+
+§26 (A14) made a terminal allow need a card code (`tty_card_code`), and withdrew `tty_key`. The daemon side of the code (E3-S2 part 2a, #1357) was built, and its red-team read found a P0: the terminal evidence that gates who gets a code is reported by the client, so any same-user process that can reach the operator socket can claim it. The operator paused the card code on 2026-12-19, after asking whether the gate was "theater", and chose to restore a plain console "yes" ("2", 2026-12-19, answering: "1, app-only allowing for 0.7.5; 2, amend A14 to restore a plain console yes").
+
+The reasoning, which this amendment records:
+- **Against a sandboxed agent the boundary is the sandbox, not the terminal.** On 2026-12-19 the orchestrator tested the macOS profile live (`sandbox-exec`, the profile of `delphi-sandbox`, deny default, network off): every connection to a daemon socket under `~/.delphi/run/` was denied, and the kernel logged the denial; the same connections succeeded outside the sandbox. On Linux, bwrap `--unshare-all` binds only the worktree, scratch and system paths, so the run directory isn't visible. A span that can't reach the socket can't answer a card by any route, code or no code.
+- **Against an agent on the host, no terminal check holds.** A host agent (a Claude Code or Copilot session) runs as the operator, outside Delphi's sandbox, under its own host's permission prompts. It can already act directly; a card code doesn't change what it can do.
+- **So the card code adds friction for the operator without moving the boundary** while the sandbox holds. The case it would matter for, a Delphi-launched process running outside the sandbox, is closed instead by §27.3 item 4's home-wide taint.
+
+### 27.2 What this accepts
+
+The operator accepts that a terminal "yes" proves less than the app's button: `delphi chat` reports its own evidence, and the daemon can check the peer's credentials, its session secret and its process ancestry, but not what was typed or by whom. A same-user process that Delphi didn't launch, and that can find the console's session secret and reach the socket, can answer as the console. That is G-4's undetected process controlling terminal I/O (§24.16), the same residual risk A14 accepted. In cooked line mode `delphi chat` also can't tell a line pasted after the focus guard from a typed one; that is accepted too.
+
+**What a same-user process outside the sandbox can do.** No state that Delphi keeps in user space is protected from a process running as the operator outside the sandbox: it can rewrite the taint record (§27.3 item 4), the ledger or the home's files, read what the operator can read, and act directly, as a host agent can (the parity posture, `specs/137` §2). The taint therefore doesn't claim to bind such a process. What it does is stop Delphi itself from offering terminal allows once Delphi has launched something it can't contain, and it fails closed against everything short of deliberate forgery by that process: a crash, a restart, a missing or unreadable record, another workspace. Forgery of the record by an escaped same-user process is accepted as part of this residual risk, together with the app clear's untracked-escape case. As in A14, it is accepted for ordinary E3-6 approvals only, not for E4 trust or raising decisions, standing-policy entries, or any terminal-only gate. Those stay in the app.
+
+### 27.3 The change
+
+1. **A new origin, `tty_confirm`, is the terminal evidence for allowing a card.**
+   - Item 2's origin list (as A14 item 1 left it) becomes `app_button`, `app_composer`, `tty_confirm` and `tty_line`. `tty_key` stays withdrawn. `tty_card_code` is kept in the text as the deferred design (item 6) but isn't issued.
+   - **`tty_confirm`:** a line that `delphi chat` read, at a waiting card's prompt, in ordinary line mode from a TTY it opened itself, after the input boundary (item 3). stdin and stdout are both that TTY's device, nothing is piped, and no multiplexer or relay is detected, by A14 item 1's `tty_line` list (`TMUX`, `STY`, `SSH_CONNECTION`, `SSH_CLIENT`, `SSH_TTY`, or a multiplexer, `script`, `expect` or `sshd` parent).
+   - `tty_line` is unchanged from A14: it counts as the operator's words for planning, never as an answer.
+2. **What each form accepts (A14 item 2's first bullet is replaced).**
+   - **Allowing a card** (once, "similar" and "this session") is accepted with `app_button` or `tty_confirm` evidence.
+   - **The broker decides what `tty_confirm` may allow, not the client.** In its critical section it refuses, as `scope_refused` and with the card left pending, a `tty_confirm` allow whose action raises trust (an E4 raising decision), creates or matches a standing-policy entry, or answers a terminal-only gate; and "similar" or "this session" on a Red card, as today. The client's own classification of the card is display only.
+   - **A14's action binding stays (§26.3 item 4).** The allow carries its `action` (`once`, `similar` or `session`); the broker resolves the card and issues one token for that exact action in the same critical section, and the token is consumed once. A token presented for a different action is refused.
+   - Denying and details need an authenticated approval client (item 1 of E3-6) and no origin evidence. A `delphi chat` with piped stdin answers nothing (OD-4).
+   - The app composer's words form is unchanged.
+3. **The input boundary (146 §18.2 item 6, kept without the code).**
+   - **Each prompt has a generation.** A new card or a replacement card starts a new generation; `delphi chat` tags every line it reads with the generation current when the read completed, and an allow carries it. A line tagged with an older generation is never an answer.
+   - **One reader, serialised with the discards.** A single reader in `delphi chat` performs every terminal read and both discards, in one order; a discard happens only between reads. Its reads are non-blocking (it waits with `poll` and a timeout of at most 50 ms), so an idle terminal never stalls a discard. Each read is stamped with the discard count when it started, and a line from a read that started before a generation's second discard is never an answer, whenever it completes.
+   - **Two discards per generation.** Right after printing the prompt, and again when the 300 ms focus guard ends (by a monotonic clock), `delphi chat` discards both its own buffered, unread input (its reader's buffer and any partial line) and the terminal's, with `tcflush(TCIFLUSH)`. Only a line whose read completes after the second discard can be an answer, so input typed before the prompt or during the guard, complete or partial, can't become one. If either flush fails, that card can't be allowed from the terminal, and the app line is printed.
+   - A `y`, `yes`, `a` or `s` read before the second discard is dropped, and `delphi chat` prints `too soon: type y again`.
+   - When a card is replaced, the daemon checks the answer against the new card's hash and plan hash, and the client's generation rule means a `y` read before the new prompt's second discard answers neither card.
+4. **What the daemon checks before it accepts `tty_confirm`.** All of these hold, in the broker's critical section, together with E3-6 item 5's binding (card pending, card hash, plan hash, edit hash, deadline, workspace) and the one-use token:
+   - the peer's credentials match the console session's, and it presents that session's secret (E3-6 item 1);
+   - **the peer process is not a descendant of any span or host session that Delphi launched**; the daemon knows those process ids;
+   - **the home carries no unsandboxed-launch taint.** Before any Delphi daemon of this home launches a process outside the sandbox (`[exec] sandbox` off, the sandbox unavailable, or an approved unsandboxed command), it writes and fsyncs a taint record under the home's run directory, in the same critical section the broker uses to resolve cards, so no allow can be decided between the decision to launch and the record. The taint is home-wide, covering every workspace and daemon of the home; it survives the process's exit, reparenting and a daemon restart, since the daemon can't prove that every descendant is gone. While it exists, `tty_confirm` is refused as `sandbox_off`, the card prints the app line and the reason, and the app's button approves. If the taint record can't be read, the daemon treats it as set.
+     - **It is sticky in memory.** A daemon that has set or read the taint keeps it set in memory for its lifetime; editing or deleting the record doesn't clear it while that daemon runs. A daemon that starts and finds the record missing, unreadable or malformed treats it as set if its home has ever launched outside the sandbox (the ledger's launch records), and as absent only otherwise.
+     - **Containment is what clears it.** The taint records the machine's boot identifier (`kern.bootsessionuuid` on macOS, `/proc/sys/kernel/random/boot_id` on Linux). A reboot ends every process, so a taint from an earlier boot is cleared on read. That is the only clearing the daemon can verify.
+     - **The operator may also clear it in the app**, by an `app_button` action ("terminal approvals: re-enable") that is refused while any unsandboxed launch is in flight (decided but not yet exited) or any process Delphi launched outside the sandbox, or its tracked process group, is still alive. The card says, before the click, that a process that escaped tracking (by re-parenting or a new session) can't be ruled out, and that clearing accepts that. This is an operator risk decision of the same kind as §27.2, recorded in the ledger with the taint's reason; it is never offered at the terminal and never taken by an agent;
+   - the peer's process ancestry includes no span or host session that Delphi launched; this check is defence in depth, and the taint is the boundary, since ancestry misses reparented processes;
+   - the client's report shows no relay.
+
+   Otherwise the answer is refused with its reason, the card stays pending, and the app still approves.
+5. **The ledger records the origin.** An allow records `tty_confirm` (or `app_button`) with the binding fields; it never records the line's text beyond the answer form.
+6. **The card code is deferred, not withdrawn.** §26's design stays as written, and #1357 stays paused. If a future amendment reinstates it, that amendment decides whether `tty_confirm` retires. Until then these are suspended, not deleted:
+   - AC-A14-1 to AC-A14-4, and AC-A14-5's sentence "A terminal "yes" answers nothing" (its other sentences stand: a code-free ordinary line still counts as planning words, never as an answer);
+   - 146 AC-A7-1 to AC-A7-5, the code-specific golden transcript, and the VoiceOver walkthrough's code steps (146 §19.2 replaces them).
+
+   **Other text superseded while this section governs:**
+   - **E3-6 item 4's first bullet and A14 item 2's first and second bullets:** item 2 above, and the terminal grammar of 146 §19.1 item 3 in place of 146 §18.2 item 4's code grammar. At the terminal, `y`, `yes` and `/y` at a card's prompt are answers; "go" and "yes <role>" are not.
+   - **E3-6 item 7 (as A14 item 6 left it):** allowing at the terminal is `y` at the card's prompt; denying is still Enter, and the app is one click.
+   - **E3-6 item 8's `pasted` bullet (as A14 item 6 left it):** a `y` pasted or queued before the prompt's second discard approves nothing; a paste after it can't be told from typing (§27.2); the app button still works.
+   - **E3-6 item 8's `tmux` bullet:** inside `tmux`, `screen` or ssh, `y` allows nothing, and the app's button approves.
+   - **The first bullet of G-4's item 2 (as A14 item 6 left it):** `tty_confirm` and `tty_line` are the terminal evidence; `y` at a card's prompt approves from a terminal that `delphi chat` opened itself, while the home carries no taint.
+7. **E4 is unchanged.** Raising decisions keep E4 item 18 and AC-E4-10, and go to the app where the terminal has no verified path (A14 item 7).
+8. **Slices.** E3-S2 part 2a becomes *the terminal yes*: the `tty_confirm` origin, item 4's checks at the daemon boundary, the card answers through the ledger, and 146 §19's client side. Estimate 4 to 6 h, replacing part 2a's card-code estimate. #1259 (A12-S5 part 2) is still reworked onto E3-S2 and E3-S3; its `Proceed? [Y/n]` prompt becomes 146 §19's prompt.
+
+### 27.4 Acceptance criteria (058 side)
+
+- **AC-A15-1 (the daemon boundary).** At the daemon, over the real socket, a `tty_confirm` allow is refused, with its reason and the card left pending, when:
+  - the client isn't an authenticated console session (no secret, a wrong secret, or other peer credentials): `unsupported_client`
+  - the peer is a descendant of a Delphi-launched span: `span_descendant`
+  - the home carries the unsandboxed-launch taint, including after the tainting process has exited, after it was reparented away, after a daemon restart, from another workspace of the same home, and when the taint record is unreadable: `sandbox_off`
+  - the report shows a relay (`TMUX` or `SSH_TTY`): `no_terminal_evidence`
+  - the card hash or plan hash differs: `plan_changed`
+  - the card was replaced: `card_replaced`
+  - the action raises trust, creates or matches a standing-policy entry, or answers a terminal-only gate, whatever the client claims about the card; or "similar" or "this session" is asked for a Red card: `scope_refused`
+
+  A `tty_key` or `tty_card_code` origin is refused as `origin_not_issued`. A valid `tty_confirm` allow is accepted once; the second use of its token is refused, and a token issued for `once` presented for `session` is refused.
+- **AC-A15-4 (the taint is ordered).** With a test seam pausing between the taint write and the launch, a `tty_confirm` allow sent in that window is refused as `sandbox_off`; with the taint write failing, the launch doesn't happen. A same-boot clear of the taint by any path other than `app_button` is refused; deleting or rewriting the record while the daemon runs leaves `tty_confirm` refused; and a daemon restarted with the record deleted, in a home whose ledger shows an unsandboxed launch, still refuses it. An `app_button` clear is refused while a launch is paused in that window, and while the tracked unsandboxed process or its process group is alive, including after its tracked parent has exited; it is accepted once they have exited, and is recorded with its reason. A taint whose boot identifier differs from the current boot is cleared on read.
+- **AC-A15-2 (one winner).** A `tty_confirm` allow racing an `app_button` allow on the same card: one resolves it, the other gets `card_resolved`. Deny and details still work with no evidence.
+- **AC-A15-3 (the record).** The ledger entry for a terminal allow records `tty_confirm` and the binding fields, and an E4 raising decision is never accepted with `tty_confirm`.
+
+### 27.5 Review
+
+The red-team read of revision 1 (the red-team subagent on openai gpt-6.2-sol, not receipted): changes, P0 1 · P1 2 · P2 1. Revision 2 answers it:
+
+| Finding | Answer |
+| :-- | :-- |
+| P0: the sandbox guard is workspace-local and live-only; ancestry misses reparenting | a home-wide taint, written before any unsandboxed launch under the broker's lock, surviving exit, reparenting and restart, cleared only by `app_button`; ancestry kept as defence in depth (item 4, AC-A15-1, AC-A15-4) |
+| P1: `tcflush` doesn't clear client read-ahead; guard-window input read later | prompt generations, and two discards (client buffer and terminal) at the prompt and at the guard's end (item 3; 146 AC-A8-2) |
+| P1: scope refusal left to the client; action binding | the broker classifies and refuses; A14's action-bound token kept (item 2, AC-A15-1) |
+| P2: conflicting clauses left active | AC-A14-5's yes sentence, E3-6 items 7 and 8, G-4 and A7's code ACs suspended or superseded explicitly (item 6); the post-guard paste stated as accepted (§27.2) |
+
+The confirming read of revision 2: changes, P0 1 · P1 1 · P2 1. Revision 3 answers it:
+
+| Finding | Answer |
+| :-- | :-- |
+| P0: the app clear authenticates the operator but doesn't establish containment | a reboot clears the taint (the boot identifier); the app clear is refused while a launch is in flight or a tracked process or group is alive, and otherwise is an explicit, recorded operator acceptance that untracked escapes can't be ruled out (item 4, AC-A15-4) |
+| P1: a read in flight delivers pre-discard bytes after the discard | one reader serialised with the discards; reads stamped with the discard count at start (item 3; 146 AC-A8-2) |
+| P2: A14 item 2's second bullet still active | superseded with 146 §19.1 item 3's grammar (item 6) |
+
+The confirming read of revision 3: changes, P0 1 · P1 1; the P2 closed, and the app clear judged an honest risk override. Revision 4 answers it:
+
+| Finding | Answer |
+| :-- | :-- |
+| P0: the taint record isn't protected from the same-user process it constrains | stated as the limit of any user-space state under the parity posture (§27.2); the taint made sticky in the daemon's memory, and a missing or unreadable record read as set where the ledger shows an unsandboxed launch (item 4, AC-A15-4); forgery by an escaped same-user process accepted with the residual risk |
+| P1: an idle TTY could stall the second discard; the test's delay point | non-blocking reads with `poll` (item 3); the test delays delivery of a read's result, not the read (146 AC-A8-2) |
+
+The confirming read of revision 4 (the red-team subagent on openai gpt-6.2-sol): **accept**, P0 0 · P1 0 · P2 1 (editorial: AC-A15-4's "same-boot" wording, taken). It judged the stated residual an honest boundary for ordinary approvals that does not extend `tty_confirm` to E4, standing policy or terminal-only gates.
