@@ -12,21 +12,26 @@ const MEASURED: &[(&str, Option<usize>)] = &[
     // The earlier sizes (spec 106 P2, spec 109 Q6, G1, and spec 124 S2/S3 for six roles) are in git history; spec 106 §9's table
     // still shows the sizes before spec 124, and spec 134 amends no spec by text.
     // The orchestrator measured again for spec 107 A2-M1 (§10.2's four rules): 25,470 bytes, under the 26,624 bound below.
-    ("orchestrator", Some(25470)),
-    ("architect", Some(19559)),
+    ("orchestrator", Some(26769)),
+    // Every role measured again for `specs/070`-A3's charter §1.3 sentence (PR #1329; 322 bytes in every role's excerpt), with that
+    // sentence applied, so the pins hold after it merges (spec 106 §11 G1 item 3, Erratum 2).
+    ("architect", Some(21034)),
     // The builder measured again for spec 107-A4 D2 (§12.6 item 2, the bound commit and the `specs/**` sentence): 21,798 bytes; the
-    // merge, CI and pull request task stays under its J5 hold (59,379 of 59,392).
-    ("builder", Some(21798)),
-    ("scout", Some(20945)),
-    ("investigator", Some(21253)),
-    ("strategist", Some(22100)),
-    ("red-team", Some(20751)),
-    ("writer", Some(18029)),
+    // merge, CI and pull request task stays under its J5 hold (59,379 of 59,392; 58,943 since `agentic-ci-cd-strategy` dropped
+    // incident and measurement asides, kept in `specs/` and history, so charter §1.3's amendment fits).
+    ("builder", Some(22120)),
+    ("scout", Some(22762)),
+    ("investigator", Some(22712)),
+    ("strategist", Some(23509)),
+    // The red-team measured again for spec 001-A10 (§6I: the parity test, §2 item 4 and the §3 blind spot, carried whole in the compact
+    // pack, AC 001-A10-2): 25,506 bytes.
+    ("red-team", Some(26208)),
+    ("writer", Some(20031)),
     ("messenger", None),
-    ("validator", Some(19292)),
-    ("administrator", Some(20167)),
-    ("assistant", Some(20182)),
-    ("advocate", Some(20250)),
+    ("validator", Some(20717)),
+    ("administrator", Some(21576)),
+    ("assistant", Some(21591)),
+    ("advocate", Some(21659)),
 ];
 
 #[test]
@@ -74,13 +79,14 @@ fn every_release_roles_compact_pack_is_smaller_than_its_full_pack_and_within_its
     // Names only in a compact skill index, with the line that says where the descriptions are; the full pack's index is unchanged.
     assert!(orchestrator.contains("- task-decomposition\n") && !orchestrator.contains("- task-decomposition:") && orchestrator.contains("(`list_skills` gives each skill's description.)"));
     assert!(full.contains("- task-decomposition: ") && !full.contains("`list_skills` gives each"));
-    assert!(orchestrator.len() <= 26_624, "the orchestrator's base pack is {} bytes, over 26,624 (spec 106 §11 G1, §16.1 item 1)", orchestrator.len());
+    assert!(orchestrator.len() <= 27_648, "the orchestrator's base pack is {} bytes, over 27,648 (spec 106 §11 G1 item 3, §16.1 item 1, Erratum 2)", orchestrator.len());
 }
 
 // Spec 106 §14.6 (J5, AC-5): the builder's context budgets, on the repository's own files as `delphi init` seeds them.
 
 /// The builder's compact pack: its pin plus 10 percent. §14.6 wrote 19,318 (the pin of 17,562 then); the pin is `MEASURED`'s,
-/// 19,089 since `specs/134` grew the charter (bound 20,997), and 21,798 since spec 107-A4 D2 (bound 23,977).
+/// 19,089 since `specs/134` grew the charter (bound 20,997), 21,798 since spec 107-A4 D2 (bound 23,977), and 22,120 since
+/// `specs/070`-A3's charter §1.3 sentence (bound 24,332).
 fn builder_pack_bound() -> usize {
     let pin = MEASURED.iter().find(|(r, _)| *r == "builder").and_then(|(_, m)| *m).unwrap();
     pin + pin / 10
@@ -236,7 +242,7 @@ fn seeded_packs() -> (tempfile::TempDir, Packs) {
 }
 
 /// AC-106-A5-1, -3 and -5, as spec 106 §16.1 revises them: the base pack keeps its cap, the card block is at most 4,096 bytes, the whole pack
-/// at most 30,720; the card regenerates byte for byte; no other role's pack carries it.
+/// at most 31,744 (Erratum 2); the card regenerates byte for byte; no other role's pack carries it.
 #[test]
 fn the_orchestrators_pack_carries_the_team_card_within_budget_and_no_other_pack_does() {
     use delphi_engine::mcp_packs::card_budget_faults;
@@ -267,7 +273,7 @@ fn the_orchestrators_pack_carries_the_team_card_within_budget_and_no_other_pack_
 #[test]
 fn each_pack_budget_is_checked_on_its_own_at_the_limit_and_one_byte_over() {
     use delphi_engine::mcp_packs::{card_budget_faults as f, BASE_PACK_CAP as B, CARD_BLOCK_MAX as C, WHOLE_PACK_MAX as W};
-    assert_eq!((B, C, W), (26_624, 4_096, 30_720));
+    assert_eq!((B, C, W), (27_648, 4_096, 31_744));
     assert!(f(B, C, W).is_empty(), "each at its limit passes");
     assert_eq!(f(B + 1, 0, B + 1).len(), 1, "base one over");
     assert_eq!(f(B, C + 1, W).len(), 1, "block one over");

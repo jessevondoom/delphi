@@ -185,7 +185,7 @@ class = "git"
 
 [[site]]
 file = "crates/delphi/src/chat.rs"
-count = 1
+count = 2
 class = "operator-cli"
 
 # Slice claims on the remote (specs/135 section 14.11): the checkout's own git with the operator's configuration, to fetch, read and

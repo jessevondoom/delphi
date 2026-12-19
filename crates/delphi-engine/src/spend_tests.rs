@@ -375,6 +375,9 @@ fn the_reader_vfs_never_deletes_and_queries_needing_temp_storage_stay_in_memory(
 #[test]
 fn a_live_writer_in_another_process_does_not_disturb_the_snapshot() {
     // AC-S25 live writer: a separate process appends to the WAL while this one reads. Skipped when python3 is absent.
+    // The writer keeps writing until this test kills it (60 s at most, so an orphan ends): a writer that stopped on its own clock
+    // would close its connection, and the last connection's close checkpoints and deletes `-wal` and `-shm`. A later read then
+    // rightly answers `unreadable`, which failed this test on slow runners whose 20 reads outlasted a fixed 3 s writer.
     let Ok(py) = std::process::Command::new("python3").arg("--version").output() else { return };
     if !py.status.success() {
         return;
@@ -387,17 +390,27 @@ fn a_live_writer_in_another_process_does_not_disturb_the_snapshot() {
         c.execute('pragma wal_autocheckpoint=0')\n\
         c.executescript(sys.argv[2])\n\
         print('ready',flush=True)\n\
-        end=time.time()+3\n\
+        end=time.time()+60\n\
         while time.time()<end:\n\
         \tc.execute(\"insert into assistant_usage_events(session_id,model,initiator,request_multiplier,total_nano_aiu,created_at) values('s1','m','user',1.0,1,'2026-12-16T16:37:08.723Z')\")\n\
         \ttime.sleep(0.05)\n";
-    let mut child = std::process::Command::new("python3")
-        .args(["-c", script, db.to_str().unwrap(), USAGE_DDL])
-        .stdout(std::process::Stdio::piped())
-        .spawn()
-        .unwrap();
+    // Killed on every exit, a failed assertion included, so the writer never outlives the test.
+    struct Writer(std::process::Child);
+    impl Drop for Writer {
+        fn drop(&mut self) {
+            let _ = self.0.kill();
+            let _ = self.0.wait();
+        }
+    }
+    let mut child = Writer(
+        std::process::Command::new("python3")
+            .args(["-c", script, db.to_str().unwrap(), USAGE_DDL])
+            .stdout(std::process::Stdio::piped())
+            .spawn()
+            .unwrap(),
+    );
     let mut line = String::new();
-    std::io::BufRead::read_line(&mut std::io::BufReader::new(child.stdout.take().unwrap()), &mut line).unwrap();
+    std::io::BufRead::read_line(&mut std::io::BufReader::new(child.0.stdout.take().unwrap()), &mut line).unwrap();
     assert!(line.starts_with("ready"));
     let mut last = 0.0;
     for _ in 0..20 {
@@ -412,8 +425,7 @@ fn a_live_writer_in_another_process_does_not_disturb_the_snapshot() {
         }
         std::thread::sleep(Duration::from_millis(100));
     }
-    let _ = child.kill();
-    let _ = child.wait();
+    drop(child);
     assert!(last > 0.0, "the reader saw the writer's rows");
 }
 

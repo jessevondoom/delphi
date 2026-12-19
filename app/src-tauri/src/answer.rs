@@ -46,6 +46,11 @@ fn hash(v: &Value) -> Option<&str> {
     v.as_str().filter(|s| s.len() == 64 && s.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)))
 }
 
+/// An instance nonce or a plan hash as the daemon showed it: letters, digits and `_-:` only, at most 128.
+fn tag(v: &Value) -> Option<&str> {
+    v.as_str().filter(|s| !s.is_empty() && s.len() <= 128 && s.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-' | b':')))
+}
+
 /// What the operator typed as the reason, as one line: line ends and control characters become spaces, runs of space one space.
 /// `None` when it is not text or is longer than [`REASON_MAX`].
 fn reason(v: &Value) -> Option<String> {
@@ -155,6 +160,22 @@ pub fn params(arg: &Value) -> Option<Value> {
         "payload_blake3": hash(&arg["payload_blake3"])?,
         "decision": decision,
     });
+    // An approving answer carries the card's instance and plan hash, and the press's `isTrusted` (spec 058 §24.14 E3-6 items 2 and 3).
+    // The window's own claim is `trusted`; this bridge attests the other two: the press is on the card's button, and it comes after the
+    // focus guard, since the bridge spent a nonce at least its own 500 ms old before it called the daemon.
+    if decision != "deny" {
+        if let Some(i) = tag(&arg["instance"]) {
+            p["instance"] = json!(i);
+        }
+        if let Some(h) = tag(&arg["plan_hash"]) {
+            p["plan_hash"] = json!(h);
+        }
+        if arg["trusted"] == json!(true) {
+            p["trusted"] = json!("1");
+            p["on_button"] = json!("1");
+            p["past_guard"] = json!("1");
+        }
+    }
     match &arg["reason"] {
         Value::Null => {}
         v if decision == "deny" => {
@@ -213,6 +234,24 @@ mod tests {
 
     /// Red-team P3 #12: a number is drawn as the daemon's digits. JavaScript would make `12345678901234567891` into
     /// `12345678901234567000`; the bridge writes the field from the parsed value as the daemon hashed it.
+    #[test]
+    fn spec_058_e3_an_approval_carries_the_instance_the_plan_and_the_trusted_press_and_a_denial_none() {
+        let a = |d: &str, extra: Value| {
+            let mut v = json!({"approval_id": "ap_1", "workspace": "ws_test", "payload_blake3": H, "decision": d, "instance": "in_7", "plan_hash": H});
+            for (k, x) in extra.as_object().unwrap() {
+                v[k] = x.clone();
+            }
+            params(&v).unwrap()
+        };
+        let ok = a("allow", json!({"trusted": true}));
+        assert_eq!((ok["instance"].as_str(), ok["plan_hash"].as_str(), ok["trusted"].as_str(), ok["on_button"].as_str(), ok["past_guard"].as_str()), (Some("in_7"), Some(H), Some("1"), Some("1"), Some("1")));
+        let untrusted = a("allow", json!({"trusted": false}));
+        assert!(untrusted.get("trusted").is_none() && untrusted.get("on_button").is_none() && untrusted.get("past_guard").is_none());
+        let deny = a("deny", json!({"trusted": true}));
+        assert!(deny.get("instance").is_none() && deny.get("trusted").is_none());
+        assert!(a("allow", json!({"instance": "bad value!"})).get("instance").is_none());
+    }
+
     #[test]
     fn spec_138a_ac_5_the_cards_fields_are_the_daemons_text_numbers_included() {
         let list: Value = serde_json::from_str(r#"[{"approval_id": "ap_1", "payload": {"z": 12345678901234567891, "a": "rm  -rf\n", "m": {"b": 0.1, "a": [1, "x"]}, "n": -9007199254740993}}, {"approval_id": "ap_2", "payload": "whole"}, "not a card"]"#).unwrap();

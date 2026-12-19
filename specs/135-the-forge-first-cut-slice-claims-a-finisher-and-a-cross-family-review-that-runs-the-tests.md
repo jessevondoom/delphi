@@ -4,7 +4,7 @@ title: "135: The forge, first cut: slice claims, a finisher, and a cross-family 
 author: architect
 timestamp: 2026-11-20T00:00:00Z
 status: approved   # by the operator, 2026-11-20, IN ADVANCE, in a host session ("build F0 to F2 then we can try F4?"), said of a plan shown to them in that session (F0 slice claims, F1 a deterministic finisher, F2 a cross-family reviewer that can run the tests, F3 deferred, F4 a replay experiment). This text was written afterwards by an architect agent from that plan and the code; the operator has not read it line by line. No Council has read it. Open decisions (section 11) take their recommendations unless the operator says otherwise. F4 spends the operator's tokens and runs only on the operator's yes for it.
-approved_by: operator (2026-11-20, in advance, on the plan; 135-A7 approved 2026-12-18, PR #1295, at 376604c2a, "approve 135-A7"; 135-A8 approved 2026-12-18, PR #1301, at 381d5fb4b7aa, "approve […] 135-A8 (#1301) […]")
+approved_by: operator (2026-11-20, in advance, on the plan; 135-A7 approved 2026-12-18, PR #1295, at 376604c2a, "approve 135-A7"; 135-A8 approved 2026-12-18, PR #1301, at 381d5fb4b7aa, "approve […] 135-A8 (#1301) […]"; 135-A8 erratum E1 approved 2026-12-18, PR #1331, at 108b796e9bbae9dc802673a3f476700c69105ff7, "approve 135-A8 erratum E1 at 108b796 with the Council waiver"; 135-A9 approved 2026-12-18, PR #1326, at 6e06ae74c70a374c8db0f0aa4180fff64d87b8f1, "approve 135-A9 at 6e06ae7 with the Council waiver, accepting erratum E1"; 135-A10 approved 2026-12-18, PR #1326, at 03233a297e148d32bc706ff2c53aa1b0d57d0226, "approve 135-A10 at 03233a2 with the Council waiver, accepting the two parity residuals"; 135-A8 erratum E2 approved 2026-12-18, PR #1334, at 599bc868559298454b82f9884b7ece6331b64026, "approve 135-A8 erratum E2 at 599bc86 with the Council waiver"; 135-A10 erratum E1 approved 2026-12-19, PR #1335, at d850f7bc035d015d80bc22d094aef434328ea60c, "approve 135-A10 erratum E1 at d850f7b with the Council waiver, accepting the cache residual")
 governed_by: "GOVERNANCE.md"
 review_rubric: "REVIEW.md"
 source_type: internal_generated
@@ -1200,6 +1200,84 @@ This amendment depends on the draft amendment of spec 089 in PR #1300: without i
 - Copilot's confinement (the probe above, not run); Codex's (deferred).
 - Whether `ask_family` already fails over within a family today; `t_0004` suggests it does not.
 
+**Erratum E1 (approved 2026-12-18 by the operator, at 108b796, in the words "approve 135-A8 erratum E1 at 108b796 with the Council waiver"; Council review waived by those words; cross-family reads t_0084 to t_0089, the last with no P0, its P1 folded in at that head).** A builder stopped before writing code on A8-S1 because §21 leaves four things open. This erratum changes a rule in item 3 and the slice table; it is approved as above. Where it differs from the text above, it wins.
+
+**E1.1 Rubric copies: both copies are enforced, and drift is recorded, not refused (replaces the last two sentences of item 3's "Rubric copies").**
+1. *What the seat gets.* The copy's `REVIEW.md` and `GOVERNANCE.md` are the copies the workspace's ratified store holds for the registered project being read (GOVERNANCE §5.2, `[REV-SEC-04]`). They are never taken from the tree under review. This holds for a seat with reads and for a toolless one.
+2. *Both copies, and drift.* With `diff`, the ask is a PR review, so GOVERNANCE §5.2 applies in full: the base's own `REVIEW.md` and `GOVERNANCE.md`, read at the pinned base ID and never from the branch, are also given to the seat, as `base/REVIEW.md` and `base/GOVERNANCE.md`, and the brief says both rubrics are enforced, with the stricter rule winning where they differ. **Where the two cannot be applied together** (each requires a procedure the other forbids, so neither is simply stricter), the brief tells the seat to say so: its answer must carry a line `rubric_conflict: <file> <the two rules>`. Such an answer is still shown, but never counts as a required review; the receipt records `required_eligible: false (rubric conflict)`.
+   **Drift makes a review advisory, decided in code.** Because no code can decide whether two rules are compatible, and a seat may miss a conflict, the rule does not rest on the seat's marker: with any `rubric_drift` entry, the answer never counts as a required review, and the receipt records `required_eligible: false (rubric drift)`, whatever the seat says. It counts again once the drift is zero, which the operator brings about by ratifying the current files (GOVERNANCE §5.7) or by merging the ratified text. The ask itself still runs and is shown; only its standing as a required review is withheld. Whatever consumes a required review (the approval check, the F2 bundle check) reads `required_eligible` from the receipt, never from the answer's text.
+   **Reason precedence.** When drift is present, the receipt's reason is `rubric drift`; a seat's `rubric_conflict` line is kept as a diagnostic (`rubric_conflict_noted: true`) and adds no second reason. `rubric conflict` is the reason only when there is no drift.
+   **A receipt is bound to its rubric.** The receipt records `rubric_snapshot`: the SHA-256 of each ratified copy and each base copy given to the seat, and `none` where there was none, alongside the reviewed head and pinned base already recorded. Each consuming gate first resolves its own review target, independently of the receipt: the project, the review mode (`diff` for a PR review), the head and the base it requires now. It counts the receipt only if all four match the receipt's. A receipt without `diff` never satisfies a PR review, and one pinned to an older base does not match after the required base moves. Only then does the gate recompute the snapshot from the ratified store and from its own resolved base, at the moment it decides, and does not count the receipt when any hash differs, the field is missing, or the receipt is not one the daemon issued. A review eligible when issued is therefore not counted after the ratified rubric changes, even with the head and base unchanged. A difference between the two is therefore not a refusal: the receipt records `rubric_drift: [{file, lines}]`, where `lines` counts the added and removed lines of a unified diff between them, and the answer shows that drift to the host. Without `diff` there is no base and no PR review: only the ratified copies are the rubric, and the tree's own copies are ordinary files of the tree. The branch's own changes to these files still reach the seat only as fenced diff. Ground: GOVERNANCE §5.2 asks that both be enforced, not that they agree, and the ratified copies already differ from this repository (`REVIEW.md` by 4 lines, `GOVERNANCE.md` by 28), so a refusal would block every `ask_family` with `diff` here and make no read safer (the operator's parity principle, §21 Authority).
+3. *Other registered projects.* Each project gets its own ratified copies. Delphi's rubric is never put into another project's copy. A project with no ratified copy of a file has no rubric for that file: its tracked bytes reach the seat only as fenced, untrusted evidence, never at the rubric's path or as rules, in a seat with reads and in a toolless one alike. The brief says no ratified rubric is loaded, the receipt records `rubric: {REVIEW.md: ratified|none, GOVERNANCE.md: ratified|none}`, and an answer given with either at `none` never counts as a required review (the cross-family read before an approval, or the F2 review of a 4- or 5-slice bundle).
+4. *Missing base file, and a failed read.* If the base at the pinned base ID has no `REVIEW.md` or `GOVERNANCE.md` (git reports the path absent from that tree), that is not drift and not a conflict: there is no base copy to enforce, and the ratified copy is still loaded. A read that fails for any other reason (the base ID unresolvable, an object missing, an I/O error) is not absence: the ask is refused with `base_rubric_unreadable (<file>)`.
+4a. *One ratified file missing.* Each file is decided on its own. A project with a ratified `REVIEW.md` but no ratified `GOVERNANCE.md` (or the other way round) gets the one it has; the missing one is `none`, its tracked or base bytes reach the seat only as fenced evidence, and the base copy never stands in for it. With either file at `none`, the answer does not count as a required review.
+5. *Filtering applies to rubrics too.* Every rubric file bound for the provider, ratified or base, passes the same secret list and redactor as every other input (item 3). If filtering would change a rubric file's bytes, the ask is refused with `rubric_redacted (<file>)`, since a review under a silently cut rubric is not a review. The `rubric_conflict` refusal is removed.
+
+*Alternative:* refuse with `rubric_conflict` only when the ask is a required review (the cross-family red-team read before an approval, or the F2 review of a 4- or 5-slice bundle), and record drift on every other ask. The cost: required reads in this repository stay blocked until the operator ratifies the current files. Not recommended.
+
+**AC-A8-9 (rewritten).** In both modes the copy's `REVIEW.md` and `GOVERNANCE.md` equal the ratified copies while the branch changes them. With `diff`, `base/REVIEW.md` and `base/GOVERNANCE.md` equal the base's bytes at the pinned base ID while the branch changes them, and the brief names both as enforced. A base `REVIEW.md` that differs from the ratified copy by 4 lines gives `rubric_drift: [{file: "REVIEW.md", lines: 4}]` in the receipt and the answer, and the ask runs. A ratified file holding a planted secret is refused with `rubric_redacted`. A seat whose brief holds a fixture pair of incompatible rules answers with a `rubric_conflict` line, and its receipt shows `required_eligible: false (rubric conflict)` when there is no drift, and `(rubric drift)` with `rubric_conflict_noted: true` when there is. A fixture seat that returns an ordinary, marker-free answer under drifted rubrics gets `required_eligible: false (rubric drift)`, and the approval check and the F2 bundle check, run on that receipt, do not count it. A receipt eligible when issued is not counted by either gate after a ratified copy changes, with the head and base unchanged, nor when its `rubric_snapshot` is missing. Both gates also reject, each starting from a daemon-issued receipt that counts and changing one thing with the rubric hashes unchanged: the same receipt offered for another registered project; the same receipt after the reviewed head moves; a receipt for the right head pinned to a base the gate no longer requires; a receipt without `diff` offered for a PR review; a receipt with matching fields that the daemon did not issue; and any receipt while a rubric source cannot be read at decision time, which fails closed and is never taken as `none`. A base ID whose `REVIEW.md` object is missing is refused with `base_rubric_unreadable`, not treated as absent. A project with only a ratified `REVIEW.md` gets `GOVERNANCE.md: none`, no base copy at the rubric path, and `required_eligible: false`. Each case runs with a toolless seat and with one that reads. A base with no `GOVERNANCE.md` gives no drift entry. A second registered project with no ratified copies gets its tracked `REVIEW.md` only as fenced evidence, `rubric: none`, none of Delphi's rubric bytes, and an answer that does not count as a required review; a branch that adds an exemption to that file changes nothing the seat treats as a rule. Tests: `ask_family_copy_carries_the_ratified_rubric`, `ask_family_rubric_drift_is_recorded_not_refused`, `ask_family_other_project_gets_its_own_rubric_or_none`.
+
+**E1.2 Copilot starts at `none (carrier)` (corrects the slice row).** The row's "Copilot (its probe passed, #1312)" is wrong. #1312's verdict was "UNKNOWN → conditional". Its item 5 passes only if Delphi itself refuses a launch whose `COPILOT_HOME` is not the isolated directory Delphi made, and a Copilot hook that times out fails open. Nothing in the crates yet builds a Copilot `preToolUse` gate, an isolated `COPILOT_HOME` launch or an automated probe, and `forge_tools::carrier_problem("copilot")` treats Copilot as tool-less. So:
+- A8-S1 leaves every Copilot seat at `none (carrier)` and builds no Copilot reads.
+- A new slice, **A8-S3** (after A8-S1), builds the rest:
+  - Copilot's `preToolUse` hook, with its own deadline shorter than the CLI's hook timeout and an explicit `deny` when that deadline passes;
+  - a launch into an isolated `COPILOT_HOME` that holds only the bridge, which Delphi checks before launch and refuses if it fails;
+  - the hook's call to the daemon to reserve each provider call's bound (item 4), as agy's hook in `bridge.rs` does;
+  - the change to `carrier_problem`;
+  - the automated probe of AC-A8-3 and AC-A8-17 for Copilot.
+- **Fail closed without the hook's help.** A shorter deadline helps only when the hook runs and returns; a hung, crashed or missing hook, or an unreachable daemon, cannot emit `deny`. So A8-S3 passes only if a control that does not depend on the hook finishing stops an unapproved tool call on the installed Copilot version, and its probe shows that for a hung hook, a missing hook and a stopped daemon. If no such control exists, Copilot stays at `none (carrier)` and A8-S3 ends as a report.
+- Copilot reads turn on only when that probe passes for the installed version.
+- Whichever of A8-S2 and A8-S3 lands first builds the probe record of item 2a; the other adds its own carrier to it.
+
+**E1.3 Order inside A8-S1, and which acceptance criteria each part closes.**
+- *(a) Inputs and receipts, every seat still `none (carrier)`:* the filtered copy pinned at the commit (the secret list and the redactor on every input bound for the provider, and uncommitted pointers refused); the `tools` argument; `[forge] ask_family_tools`; the endpoint check against `[access.order]`; the rubric copies of E1.1; and receipts recording `tools` as run. Closes: AC-A8-4, -5, -8, the toolless cases of -9 (rewritten), -15, the pinning and `uncommitted` clauses of -16, the toolless clause of -1, and -14 for what it changes.
+- *(b) Claude reads:*
+  - `--tools` set to the read list, with an empty working directory;
+  - MCP isolation: `--strict-mcp-config` with a config holding only the bridge, plus the startup check of reported MCP servers (`mcp_server_problem`);
+  - failover within the family;
+  - the shared budget ledger;
+  - the served-family checks;
+  - the watchdog on `ask_family` seats;
+  - Claude's probe record under item 2a.
+
+  Closes: the read-enabled cases of AC-A8-9, which closes it, AC-A8-2, -11, -12, -13, the failover clause of -16, the Claude parts of -6, -7, -10 and -17, and -14.
+- *Left to A8-S2 (agy):* AC-A8-1 (probe clause), and the agy parts of -6, -7, -10 and -17. *Left to A8-S3 (Copilot):* AC-A8-3, and the Copilot parts of -6, -7, -10 and -17.
+- *Two PRs under one slice: not supported today.* The tracker file's `pr` is one integer (`schemas/tracker-slice.schema.json`, no other fields allowed). A `--by-slice` quote carries "each slice once" and refuses a slice that has already merged. Merge cleanup also releases the branch's claim. So a second PR for A8-S1 would be refused under the operator's current words.
+- *Recommendation:* split into **A8-S1a** (part a) and **A8-S1b** (part b), with S1b after S1a. This needs new merge words from the operator naming A8-S1a and A8-S1b. **Merge authority for every renamed or new slice is new:** neither the approval of E1 nor the operator's existing words "merge spec 135 A8-S1 and A8-S2" authorize A8-S1a, A8-S1b or A8-S3; each needs the operator's own words naming it (or words naming the PR numbers). The words "A8-S1 and A8-S2" do not cover them, and no session may read them as if they did.
+- *Alternative that keeps the current words:* one PR for A8-S1 with two commits, (a) then (b), each passing the gates. It is refused if the PR goes past the `--by-slice` limit of about 1,200 hand-written lines, which an 11-15 hour slice may.
+
+**E1.4 Hours (replaces the slice table).**
+
+| Slice | Work | Hours |
+| :-- | :-- | :-- |
+| A8-S1a | E1.3 (a): filtered pinned copy, `tools` and its config key, endpoint check, rubric copies (E1.1), receipts; every seat `none (carrier)` | 5-7 |
+| A8-S1b | E1.3 (b): Claude reads, MCP isolation, failover, budget ledger, served family, watchdog, Claude probe record | 6-8 |
+| A8-S3 | Copilot hook with its own deadline and deny, isolated `COPILOT_HOME`, budget call, `carrier_problem`, automated probe | 6-8 |
+
+A8-S2 (agy, 3-4 hours) is unchanged in the table above. A8-S1 drops from 15-21 to 11-15, and its row above is replaced by A8-S1a and A8-S1b once E1 is approved. A8-S3 costs more than the Copilot share it removes, because it carries probe work the old row took as done by #1312. The total goes from 18-25 to 20-27.
+
+**Not verified (E1).**
+- The drift line counts (4 and 28) and the ratified-store path: taken from the builder's report; I did not read them.
+- Where the ratified store keeps copies for a registered project other than Delphi, or whether it keeps any.
+- #1312's verdict and conditions, the `carrier_problem("copilot")` hard-coding, and agy's budget call in `bridge.rs`: taken from the brief; I read no code.
+- The `--by-slice` rules ("each slice once", the refusal of an already-merged slice, the line limit): read in `docs/guides/merging-core-changes.md`, not in the merge code.
+- Whether Copilot's hook timeout can be set, and how long it is by default.
+
+**Erratum E2 (approved 2026-12-18 by the operator, at 599bc86, in the words "approve 135-A8 erratum E2 at 599bc86 with the Council waiver"; Council review waived by those words; cross-family read t_0094, no P0, its P1s folded in at that head).** A builder stopped before code on A8-S1a over four points E1 left open. The operator chose an answer to each in a question dialog on 2026-12-18; the chosen options are quoted. Where E2 differs from E1, E2 wins.
+
+1. **Gate wiring is split from A8-S1a** (operator's choice: "Engine function now (Recommended)").
+   - A8-S1a builds the receipt-to-target match of E1.1 (project, mode, head, base, then `rubric_snapshot` recomputed against the gate's own resolved base, daemon issuance, fail closed on any unreadable source) as a tested function in `delphi-engine`, called by nothing yet. Its tests are the gate-time cases of AC-A8-9, run against that function.
+   - **A8-W1** (new slice, gate-changing, merged by the operator at a terminal): the F2 bundle check in `crates/delphi/src/merge/slices.rs` consumes that function for ask receipts. Until A8-W1 merges, F2 keeps judging `delphi-red-team-read:` markers as today.
+   - The approval check consumes it when spec 153 slice V0 (`spec_review::verify`) is built; that wiring belongs to V0 or a slice after it, not to 135-A8.
+   - Until those land, `required_eligible` and `rubric_snapshot` are recorded in receipts and shown to the host, and nothing yet enforces them. That is stated, not hidden: wherever they are shown before A8-W1, they are labelled `informational until A8-W1`. F2's legacy marker path is unchanged from today, neither weakened nor strengthened by E2; A8-W1's tests include one showing a plain-ask result cannot satisfy a required review through F2.
+2. **Whose rubric the ratified store holds** (operator's choice: "Workspace's home project (Recommended)"). The store keeps one `REVIEW.md` and one `GOVERNANCE.md` per workspace (`$DELPHI_HOME/workspaces/<ws>/local/ratified/`). They are the rubric of the workspace's home project only: the repository the workspace was created for (for the workspace `delphi`, the Delphi repository). Every other registered project is `rubric: none` for both files until it has ratified copies of its own, and E1.1 items 3 and 4a apply to it: `rubric: none` never qualifies an answer as a required review, and the home project's copies are never used as a fallback. No path for other projects' copies is defined here.
+3. **The `uncommitted` rule follows the tools as run** (operator's choice: "Tools as run (Recommended)"). Item 3's reads at the pinned commit, and the `uncommitted` refusal, apply when the seat actually runs with read tools, not when they are only requested. With every seat at `none (carrier)` in A8-S1a, toolless asks with pointers into a dirty tree or a folder outside git behave as today. The refusal starts with A8-S1b for Claude seats.
+4. **The rubric is sent only on reviews** (operator's choice: "Only on reviews (Recommended)"). The rubric files (ratified and base) go to a seat only when the ask is a review: `diff` is set, or the ask is marked as a required review. A plain question carries no rubric and records `rubric: not sent` in its receipt; such an answer never counts as a required review. This replaces E1.1 item 1's "this holds for a seat with reads and for a toolless one" for non-review asks.
+
+**Slices.** A8-S1a keeps its criteria except the wiring of item 1 above, which moves to A8-W1 (under 2 hours, needs A8-S1a). Merge authority for A8-W1 is new: no earlier words cover it, and it merges at a terminal.
+
+**AC-A8-9 additions.** A plain ask without `diff` carries no rubric bytes and records `rubric: not sent`; a second registered project gets `rubric: none` for both files while the workspace's home project gets `ratified`; a toolless ask with a pointer into a dirty tree is not refused in A8-S1a. Tests: `plain_ask_sends_no_rubric`, `only_the_home_project_has_the_ratified_rubric`, `toolless_ask_keeps_todays_pointer_rule`.
+
 ## 22. Amendment 135-A7 (approved 2026-12-18): claims on free task keys, for work that is not a slice
 
 **Status: approved** by the operator on 2026-12-18, verbatim: "approve 135-A7" (PR #1295, at `376604c2a`), after the cross-family `red-team` read (gpt-6.2-sol, Copilot CLI) of that head returned CLEAR. Recorded in the session that holds the operator's turn (135 §20.3). Its slices may be claimed and built (§22.8). An architect subagent drafted it on 2026-12-17 for the orchestrator session that holds the operator's turn. It was revised twice on 2026-12-18 after cross-family reads (Copilot CLI): round 1 was HOLD with six P1, one P2 and one P3; round 2 was HOLD with four P1 and one P2. Each revision preferred a narrower scope to new machinery. It follows item 1 of the send/inbox plan (`delphi-review/2026-12-17/PLAN-send-inbox.md` §1, outside the repository: notes, not a spec). No Council or Panel has read it. Spec 135 is above `specs/134`, so approval needs a `reviewed_by` that names a cross-family read, or the operator's own waiver quoted in this line (GOVERNANCE §1.3; `specs/153` §3.4). Spec 135 keeps its status and its original `approved_by`. Sections 1 to 20 are not edited; where this section changes how they behave, it says so. It takes section 21, the next amendment id 135-A7, slices `A7-*` and criteria `AC-A7-*`.
@@ -1453,3 +1531,638 @@ Total about **13 to 17 h**. K1 alone would have prevented the 2026-12-17 duplica
   - `claim_refs::claim`'s rollback after a remote refusal releases the local slice claim without checking it is still the one it made.
 
   Both need §22.3 item 1's split between acquire and renew, and a generation. They belong in their own amendment.
+
+## 23. Amendment 135-A9 (approved 2026-12-18): load-aware build slots
+
+**Status: approved, revision 20, at `6e06ae74c70a374c8db0f0aa4180fff64d87b8f1`.** `approved_by: operator (2026-12-18)  # on the operator's words, "approve 135-A9 at 6e06ae7 with the Council waiver, accepting erratum E1"`, recorded by the orchestrator session that holds the operator's turn (§20.3). Those words waive the Council review; the review is the cross-family `red-team` reads, the last full-coverage pair t_0080 and t_0081 with no P0. Erratum E1 (end of this section) is accepted by the same words and must be applied before slice A9-L1 is built. An architect subagent drafted this on 2026-12-18 for the orchestrator session that holds the operator's turn. On 2026-12-18 the operator split the earlier 135-A9 in two, verbatim: "Split, approve L first (Recommended)". This section is the load part: the bands, the build slots, `forge finish --gates` taking a slot, and the load-aware-scheduling skill. The clean of merged worktrees is now §24, amendment 135-A10.
+
+**Approval needs the operator's own words, including a waiver.** Spec 135 is above `specs/134`, so GOVERNANCE §1.3 asks that its review be cited. It names three ways: a Council record, a witnessed Panel record, or the operator's own waiver. On the review rule the operator answered, verbatim: "Waiver in my approval (Recommended)". So this amendment is approved only by the operator's own words in `approved_by`, quoting an explicit waiver of the Council review and naming the cross-family `red-team` reads as the review.
+
+Those reads are tied to the text they read, as `specs/153` §3.1 binds a read to a text:
+- t_0050 read revision 1;
+- t_0051 read revision 2;
+- t_0052 read revision 3;
+- t_0053 read revision 4 (verdict "changes");
+- t_0055 read revision 5 (verdict "changes");
+- t_0056 read revision 6 (verdict "changes");
+- t_0057 read revision 7 (verdict "changes");
+- t_0058 read revision 8 (verdict "changes");
+- t_0059 read revision 9 (verdict "changes");
+- t_0061 read revision 10 (verdict "changes");
+- t_0063 read revision 11 (verdict "changes", no P0);
+- t_0064 read revision 12 (verdict "changes", no P0);
+- t_0065 read revision 13 (verdict "changes", no P0); its four wording findings are answered in revision 14, recorded above;
+- t_0066 read revision 14 (verdict "changes", no P0);
+- t_0068 read revision 15 (verdict "changes", no P0);
+- t_0069 read revision 16 (verdict "changes", no P0);
+- t_0070 read revision 17 (verdict "changes", no P0);
+- t_0071 read revision 18, lines 1 to 400 only (verdict "changes", no P0); its two P1s are answered in erratum E1 on the pull request;
+- t_0077 read revision 18, lines 381 to 449 (verdict "changes", one P0, answered in revision 19);
+- t_0078 read revision 19, lines 1 to 400 (verdict "changes", no P0);
+- t_0079 read revision 19, lines 401 to 458 (verdict "changes", no P0);
+- revision 20 needs reads covering every line, by SHA and line range (`since: t_0079`). It is required, and it is spent without asking (`AGENTS.md`). An approval cites the read of the head it approves, with that read's full commit SHA, never an older one.
+
+The waiver and the approval are the operator's acts (§1.1). This draft writes neither, and no subagent writes `approved_by`, a waiver or a status flip (§20.3). No Council or Panel has read this. `specs/153`'s verifier does not judge this text (`specs/153` §1.2, §3.6).
+
+Spec 135 keeps its status and its original `approved_by`. Sections 1 to 22 are not edited; where this section changes how they behave, it says so. This section takes §23, the amendment id 135-A9, slices `A9-*`, criteria `AC-A9-*` and open decisions `OD-A9-*`. Ids that moved to §24, and ids retired by a revision, are not reused here (23.5, 23.7).
+
+**Revisions 1 to 3 (2026-12-18)**, as far as they concern this section:
+- **Revision 1** was read by t_0050 (OpenAI family, verdict "changes").
+- **Revision 2** answered t_0050:
+  - a slot's owner is read from the process tree, and `--by` became a label;
+  - `--no-slot` is refused in a seat;
+  - a live cargo child keeps its slot through expiry and signals;
+  - the cap is stated as advisory for older writers;
+  - `heavy start` goes through the same admission (OD-A9-3);
+  - `spawn_sites.toml` is not in `merge-gates.toml`, so the slices merge on the operator's words in chat.
+- **Revision 3** answered t_0051 (verdict "changes"):
+  - ownership is bound to a verified session root, compared by equality, not by ancestry, and fails closed (AC-A9-30);
+  - the finisher records its slot before spawning, and each cargo child carried a tag, so a re-parented child kept its slot (the tag is gone since revision 11; the child is now remembered in `seen`);
+  - a whole-build holder renews on a fixed cadence (AC-A9-31).
+
+**Revision 4 (2026-12-18)** did two things:
+- **It split the clean out to §24 (135-A10),** on the operator's words above. These moved:
+  - revision 3's Part C: old 23.3, and slices A9-C1 and A9-C2;
+  - AC-A9-11 to AC-A9-18 and AC-A9-22 to AC-A9-29;
+  - OD-A9-1, 5, 6, 7, 9, 10, 12 and 13;
+  - Part C's items under Not verified.
+
+  OD-A9-11 was answered by the operator's words.
+- **It answered t_0052's P1.** §19.4 item 2's recipe started cargo before registering it. The answer then was a wrapper, `delphi forge slot run -- cargo …` (old OD-A9-14), which revision 5 reversed.
+
+**Revisions 5 to 10 (2026-12-18), superseded by revision 11.** Revision 5 answered t_0053's P0 (a `delphi` wrapper would let a host rule that allows `delphi …` launder cargo past the host's own rule for cargo) by dropping the wrapper: the agent ran cargo itself, with `DELPHI_SLOT_ID` and `CARGO_BUILD_JOBS` written in front of it, and liveness followed that tag. Revision 5 also charged each extra top-level cargo against `build_slots`, set the 10-minute `--expect` floor and renewal at half of `--expect`, and left the agent's own cargo at normal niceness. Revisions 6 to 10 answered t_0055 to t_0059 by narrowing when the prefixed form could be used: a host parity record (AC-A9-35), then a record per subcommand with a hash of the host's cargo-related rules and `slot parity --check`, then an explicit exception for bare `cargo`. They also added a remembered `seen` list, untracked ids charged `max(1, k)`, and sticky top-level ancestry. What survives into revision 11: no wrapper (OD-A9-14), the `--expect` floor and renewal cadence, the `seen` list, `max(1, k)` charging, sticky top-level, the finisher's own slot, and `heavy start` admission.
+
+**Revision 11 (2026-12-18)** drops the environment tag. The red-team reads t_0055, t_0056, t_0057, t_0058, t_0059 and t_0061 each found that whether a host judges a prefixed command (`DELPHI_SLOT_ID=… CARGO_BUILD_JOBS=… cargo …`) the same as bare `cargo` can't be shown at the moment it is run: generic rules, rules changed mid-session, arguments and working directories all bear on it. Under the operator's parity principle (verbatim: "in general, if delphi security is more rigid than the CLI tooling we're running in it risks losing the operator entirely and defeating the point of the system since the tools they work in can simply work around us. there's no point in lowering our capabilities if the security is theater only"), the command Delphi teaches must never change the host's decision. So:
+- **Cargo is always literal bare `cargo …`.** Nothing goes in front of it: no assignment, wrapper or `export`. Its job count comes from cargo's own configuration: the operator is advised to set `[build] jobs = 3` in `~/.cargo/config.toml`. That is the operator's file; Delphi never writes it, and `slot status` prints a hint when it is unset (23.2.1, AC-A9-36). `CARGO_INCREMENTAL` and debug settings likewise belong in cargo's configuration or the operator's environment.
+- **`slot take` only records the reservation** for the session root (the owner walk of 23.2.3 item 3, unchanged) and prints the id and the `renew by` time.
+- **Liveness and charging follow ancestry, not a tag** (23.2.3 items 4 and 5). An entry's processes are the live `cargo` processes attributed to its owner's session root, their descendants, and the processes remembered in `seen`. A process seen once stays counted while it lives, even after it is re-parented to PID 1. A process never seen is a stated residual, caught only by the load band.
+- **One capacity figure.** Admission and `slot status` compute the same figure, and each one is a snapshot, not a reservation (AC-A9-38).
+- **Removed:** `--export`, `DELPHI_SLOT_ID`, the environment reads (`KERN_PROCARGS2`, `/proc/<pid>/environ`), untracked ids, the parity record, `slot parity --check`, AC-A9-35, and the bare-cargo exception (bare is now the only form). `forge finish --gates` keeps its own slot for its own children: it already starts cargo itself, predates this amendment, and is never taught as a route around the host.
+- **Kept:** the bands, the two queues, the skill (rewritten to the bare recipe), `heavy start` admission, the owner walk, renewal at half `--expect` with the 10-minute floor, release refused while the session's build processes live, and the retirement of `BUILD-SLOTS.md`.
+- **Criteria and decisions.** AC-A9-35 is retired and its number is not reused. AC-A9-36 to AC-A9-38 are new. OD-A9-16 is rewritten for ancestry charging, and OD-A9-17 is new.
+
+**Revision 12 (2026-12-18)** answers red-team read t_0063 (verdict "changes", no P0; it found the host-parity issue closed for standalone cargo):
+- **The finisher** is recommended only where the host already allows the same cargo directly; elsewhere the gates run as bare cargo under a slot, each judged by the host (23.2.7 item 4).
+- **No session root** now means API work only under this skill, not an uncharged build (23.2.4, 23.2.7, OD-A9-15).
+- **Attribution end to end.** Before A9-L3 ships the skill, A9-L1 records, for each supported launcher on this machine, a real run: `slot take`, then a bare `cargo` from the same host tool, and `slot status` attributing it to that root. A launcher whose cargo is not attributed is listed, and the skill sends it to API work (AC-A9-39).
+- **Housekeeping commits on every read**, refused commands included; a refused command never changes an entry's own fields (23.2.3 item 4, AC-A9-6).
+
+**Revision 13 (2026-12-18)** answers red-team read t_0064 (verdict "changes", no P0):
+- **Gates.** The skill teaches bare, host-judged gates under a slot by default and no longer recommends the finisher for running them (23.2.7 item 4).
+- **No session root** is API work under the skill everywhere: the Never list, 23.6 and OD-A9-15 now agree, and `host-only` is the same. What the host permits is distinguished from what the skill recommends.
+- **Build eligibility** requires a passing attribution record for the launcher and tool configuration; with none, API work even when `take` succeeds (23.2.4).
+- **One transaction contract.** Every successful register read commits `seen` and stale-entry housekeeping, even when the command is refused; a refusal changes no entry's own fields. AC-A9-6 and AC-A9-19 agree, and refused `release` is covered.
+
+**Revision 14 (2026-12-18)** answers red-team read t_0065 (verdict "changes", no P0, wording):
+- **Done when** names only bare cargo under a slot, and AC-A9-10 checks it (23.2.7 item 8).
+- **The band takes precedence** over the API queue; in `host-only` only drafting from files already read (23.2.7 item 3).
+- **The attribution record's match rule**: launcher name, version and shell mode; anything unmatched is API work (23.2.4, AC-A9-39).
+- **One housekeeping wording** in AC-A9-6 and AC-A9-19: `seen` and stale-entry housekeeping both commit on a refused read.
+
+**Revision 15 (2026-12-18)** answers red-team read t_0066 (verdict "changes", no P0):
+- **Launcher identity** is the root's executable path plus, for an interpreter such as `node`, its script path, with a version only where the install path carries one, read from the process table with no process started. Never the basename alone; a collision means no match and API work (23.2.4, AC-A9-32, AC-A9-39).
+- **AC-A9-6's test cell** is repaired.
+
+**Revision 16 (2026-12-18)** answers red-team read t_0068 (verdict "changes", no P0):
+- **The identity source is defined and the read contract matches it** (23.2.3 item 3a, 23.3 item 3, AC-A9-7): the root process only, its executable path, for an interpreter its one script path (the first argument naming an existing file), and an install generation (device, inode and modification time) that changes on an in-place upgrade. Nothing else of any process's arguments or environment is read.
+- **Automated identity cases** are in AC-A9-39 beside the real-host record: distinct scripts, a true collision, an in-place upgrade, an unreadable identity, an option that takes a value, and shell-mode isolation.
+
+**Revision 17 (2026-12-18)** answers red-team read t_0069 (verdict "changes", no P0) by removing the launcher-identity scheme of revisions 14 to 16. Each read of it (t_0066, t_0068, t_0069) found a new gap: argument parsing, interpreter roots, upgrade detection, and the row key. It guarded against under-counting, which is not a safety failure here: slots grant nothing, cargo is always judged by the host, and the load-average band still governs uncounted load. So the eligibility rule is back to the fixed host-CLI name and A9-L1's real attribution record per host CLI, with the residual (a host that changes its launch layout later) stated in AC-A9-39. No process argument is read (23.3 item 3, AC-A9-7).
+
+**Revision 18 (2026-12-18)** answers red-team read t_0070 (verdict "changes", no P0): the recipe, `take`'s output (AC-A9-32) and the record (AC-A9-39) now agree on one lookup, the host-CLI name with cargo run from the host's ordinary foreground shell tool; a name more than one host runs under is ambiguous and never passing, and generic interpreter names are never on the list; a stale sentence asking for a revision-14 read is removed.
+
+**Revision 19 (2026-12-18)** answers red-team read t_0077, the first read of this section's tail (lines 381 to 449; the tool had served only the first 400 lines to t_0063 to t_0071):
+- **P0, OD-A9-17.** The finisher route for `AGENTS.md`'s gates is withdrawn. Agents run the gate block by hand after a take, each command judged by the host; `cargo run … -- forge finish --gates` is rejected, because the host judges the launcher, not the children, and it may compile before admission.
+- **OD-A9-15** applies the band first; attribution failure never opens API work above 30.
+- **AC-A9-39** makes only the recorded foreground mode eligible.
+- **Erratum E1 of t_0071** is now in the text: the `host` field of `take`'s output (AC-A9-32), and the nested-host rule (23.2.4).
+- **OD-A9-8** requires reads that cover every line (files of at most 400 lines), each cited by SHA and line range, and disposition of every P0 and P1.
+
+**Revision 20 (2026-12-18)** answers t_0078 (lines 1 to 400) and t_0079 (lines 401 to 458), both "changes" with **no P0**:
+- **The band at every launch.** Each `renew` reports the band and exits 3 outside `build`; the recipe starts no cargo then, and refusals send the agent only to the work its band allows (23.2.4, 23.2.7, AC-A9-34).
+- **The descendant walk stops at an inner root**, so a nested host's cargo never keeps an outer slot (23.2.3 item 4, AC-A9-37).
+- **Mixed versions:** during the overlap, admission takes the stricter of the register and `BUILD-SLOTS.md` (23.2.7 item 7, AC-A9-34).
+- **The cargo hint** is labelled a partial diagnostic (23.2.1).
+- **OD-A9-8:** an unfixed P1 needs the operator's explicit acceptance at the pinned head; a rationale never clears a P0. **23.6** no longer implies API work above 30.
+
+Three reads in a row (t_0063, t_0064, t_0065) found no P0.
+
+This section's estimate is now about **9 to 15 hours**: the environment read, the parity record and its check, and the untracked ids are gone, and a process-table snapshot with nearest-root attribution is added.
+
+**The operator's words**, in a host session on 2026-12-18, verbatim: "let's teach @[orchestrator] about the load aware scheduling as a skill, or ideally a part of the forge tools. clean any worktrees you can. it's worth teaching @[administrator] or the forge to clean merged worktrees in a given project too".
+- The two mentions named the roles by their theme names; they are written here as role IDs, as lint requires.
+- The clean is taken up in §24.
+- Also the operator's parity rule of the same day: "only ask if the tool would have been blocked i do not want additional operator hassle". This amendment therefore adds **no prompt and no card**.
+
+### 23.1 Why
+
+Today the sessions follow a manual protocol. They read the 1-minute load on this 8-core machine and work in three bands:
+- under 12: cargo is allowed, in at most 2 slots machine-wide, each with `CARGO_BUILD_JOBS=3`;
+- 12 to 30: API work only;
+- over 30: host subagent drafting only.
+
+The protocol has four gaps:
+- **The slot file has no lock.** Sessions claim a slot by editing a shared file, `BUILD-SLOTS.md`, from two CLIs. A file edited by hand has no lock, and a slot outlives a session that dies.
+- **Daemon asks fail under load.** On 2026-12-18 the daemon's `ask_family` timed out at a 1-minute load above about 40.
+- **The register sets no limit.** The heavy-work register (§19.4) records who builds, but it has no capacity, reads the 5-minute load, and sets no job count.
+- **The recipe starts cargo before it registers.** Its one-run pattern (§19.4 item 2) starts cargo, then registers it, and kills it on a refusal.
+
+### 23.2 Bands, slots and the job count
+
+#### 23.2.1 Configuration (`[forge]`), with defaults from the core count
+
+`cores` is the logical core count (`hw.ncpu`, or `available_parallelism`), the same number the load average is measured against.
+
+| Key | Default | On 8 cores | Meaning |
+| :-- | :-- | --: | :-- |
+| `build_slots` | `max(1, cores / 4)` | 2 | Units of build capacity at once, machine-wide (23.2.3 item 5). |
+| `build_load` | `1.5 × cores` | 12 | Under this, the band is `build`. |
+| `host_only_load` | `3.75 × cores` | 30 | Over this, the band is `host-only`. |
+| `build_jobs` | `max(1, floor(0.75 × cores / build_slots))` | 3 | The job count each build should use, so all slots together use about 3/4 of the cores. The finisher sets it on its own children (23.2.5). For an agent's cargo it is the value recommended for `[build] jobs` in the operator's cargo configuration. |
+| `slot_expect` | `30m` (from `10m` to `4h`) | 30m | A slot's default expected time. It lapses at twice this (as §19.4 item 1), and its holder renews at half of it. |
+
+- **Values.** Each key takes a number or `"auto"`, and `"auto"` is the default. Values are checked: slots at least 1, jobs at least 1, `slot_expect` from 10 minutes to 4 hours, and `build_load < host_only_load`.
+- **Where the keys go.** `crates/delphi/config.example.toml`, `crates/delphi-adapter/src/config.rs`, `schemas/config.schema.json` and `docs/reference/config.md`.
+- **Where they show.** `delphi forge slot status` prints each value and whether it came from `auto` or from configuration.
+- **Cargo's own job count.** Delphi never sets the job count of an agent's cargo and never writes cargo's configuration. `slot status` reads, without writing, a **partial diagnostic** of the `build.jobs` value cargo might resolve from the `--repo` directory (it is not proof of what a later foreground cargo inherits; legacy `.cargo/config` files and the gate's own environment are not covered): `.cargo/config.toml` in it and its parents, then `$CARGO_HOME/config.toml` (default `~/.cargo/config.toml`), and `CARGO_BUILD_JOBS` in its own environment. When none sets it, `slot status` prints one line: `hint: cargo's build.jobs is unset; the operator may set [build] jobs = <build_jobs> in ~/.cargo/config.toml (Delphi does not write it)`. When it is set to another value, the hint names both values. `--json` carries `cargo_jobs` (the value, or `null`) and `cargo_jobs_hint`. The same applies to `[build] incremental = false` and `[profile.dev] debug = 0`, which the skill names as the cargo-configuration equivalents of `AGENTS.md`'s `CARGO_INCREMENTAL=0` and `CARGO_PROFILE_DEV_DEBUG=0` (OD-A9-17).
+- **The §19.4 keys, and `heavy start`.**
+  - From A9-L1, `heavy start` runs the same admission as `slot take` (the band, both loads and capacity, under the same lock), so the older verb cannot bypass the cap.
+  - It records a plain entry, with no `slot` field. This changes §19.4 item 3's check, and this section says so.
+  - When `heavy_start_load` is set and `build_load` is not, it is read as `build_load`, with a one-line deprecation note.
+  - `heavy_pause_load` and the status verdict words stay for one release (OD-A9-3).
+  - The skill stops teaching §19.4 item 2's pattern (23.2.7).
+
+#### 23.2.2 The band
+
+Bands are read from `getloadavg`, through `forge_heavy::Machine::load` (already a trait, faked in tests):
+
+| Band | When | What an agent does |
+| :-- | :-- | :-- |
+| `build` | 1-minute load under `build_load` | May take a slot and run cargo. Also works its API queue. |
+| `api` | from `build_load` to `host_only_load` | No new cargo. A running slot holder finishes: a running `cargo test` is never paused (§17, the skill). Works the API queue: reads, drafting, specs, `forge preflight`, merges through the lane (§19.3), CI watching (`delphi ci why`, `gh run watch`), daemon asks (`ask_family`, `request_review`). |
+| `host-only` | 1-minute load over `host_only_load` | No daemon asks: they time out (23.1). No merges and no cargo. Only drafting by host subagents, from files already read. |
+
+- **Taking a slot needs both the 1-minute and the 5-minute load under `build_load`.** A momentary dip in the 1-minute load does not start a build in a busy period. A move to a busier band takes effect at once (OD-A9-2).
+- **How the band is read.**
+  - `delphi forge slot status [--json]` prints the band, the three loads, the core count, the configured values, the capacity in use (23.2.3 item 5), the live entries and the cargo-configuration hint.
+  - `delphi forge status` (§19.5) gains the band in its load part, and `--json` gains `load.band`.
+  - Its verdict words (`room`, `wait`, `pause your own heavy work`) are kept for one release, then replaced by the band (OD-A9-3).
+
+#### 23.2.3 `delphi forge slot take | renew | release | status`
+
+~~~
+delphi forge slot take <what> [--expect <dur>] [--wait <dur>] [--tier <1-5>] [--by <label>] [--force] [--json] [--repo <dir>]
+delphi forge slot renew [<id>] [--expect <dur>] [--json]
+delphi forge slot release [<id>] [--json]
+delphi forge slot status [--json] [--repo <dir>]
+~~~
+
+A slot is a reservation for cargo invocations run one at a time, held by a session until it releases it. **No command here starts cargo, and none prints anything for cargo to carry.** The agent runs literal bare `cargo …` itself, as its own host command (23.2.4). `take` has no `--pid` and no `--export`: either is a usage error, exit 2, which points to the recipe of 23.2.4.
+
+1. **One store, the heavy-work register.**
+   - A slot is an entry in `<machine_dir>/heavy.json` (§19.2, §19.4) with an optional `slot: true`, an `owner`, an optional `child` and a `seen` list, under the same lock and atomic write.
+   - **Capacity counts every live entry**, slot or plain `heavy start`, as charged by item 5. Heavy work is heavy whichever command recorded it. So an older binary that rewrites the file and drops the new fields frees no capacity: the entry still counts.
+   - **Mixed versions: the cap is advisory for older writers.** A binary from before A9-L1 never checks `build_slots`. Its stale pass may also drop an entry by `until` while a process of that entry still runs. Until every session on the machine runs A9-L1 or later (23.2.7 item 7), the cap binds only the new binaries.
+     - A9-L1 writes `admitted: true` on every entry it records.
+     - When an entry lacks it, `slot status` prints `cap advisory: an older writer was seen`.
+   - `heavy.json` stays at version 1, and nothing migrates (the §22.10 lesson).
+2. **`take` checks, under the lock:**
+   - the band (23.2.2), and that the capacity in use, recomputed with the new entry included (item 5), is at most `build_slots`;
+   - **with both met:** it records the entry before it exits, and prints on standard output `slot <id> taken: <what>, ~<N> min, renew by HH:MM (owner <kind> <pid>, load <1-min>/<5-min>)`. With `--json`, the object carries `id`, `until`, `renew_by` and `owner`. It prints no variable and no command to run.
+   - **otherwise:** refused, exit 1, naming the band and each live entry, as `heavy start` does. Nothing is recorded;
+   - `--wait <dur>` polls every 10 s up to that time before refusing (default 0; at most 30 min);
+   - `--force` records anyway, with the warning line of §19.4 item 3. The skill teaches agents never to use it.
+3. **Who holds it: the owner.** An entry records `owner: {pid, started, kind}`. The `kind` is one of:
+   - **`host` or `daemon`, for `slot take`: the session root.**
+     - The session root is the nearest ancestor of the `delphi` process that is a known host CLI or the Delphi daemon.
+     - A host CLI is a process whose executable's file name is on a fixed list in code. The list starts as `claude`, `copilot`, `agy` and `codex`, and A9-L1 completes it from its record of the names the hosts run under on this machine (23.6). The name is read with `proc_pidpath` on macOS and `/proc/<pid>/exe` on Linux, never from the process's arguments.
+     - The daemon is the process whose PID and start time equal those the daemon of this home records.
+     - The walk reads the PID, the parent PID and the start time at each step.
+     - **It is unambiguous, or nothing is recorded.** The walk fails in three cases: a step cannot be read; a step started after its child (a reused PID); or the walk reaches PID 1 without a match. Then `slot take` and `renew` are refused, exit 1, with `no session root: <reason>` (OD-A9-15).
+     - Everything under one root is one owner: the subagents and tool shells of one host session share its slots, and the daemon arbitrates among its own seats.
+     - A session nested in another (a host CLI started from another session's shell) has its own root, the nearer one, and is a different owner.
+   - **`finisher`, for `forge finish --gates` (23.2.5).** The finisher is its own owner. It needs no session root; when one resolves, it is recorded for display only.
+   - **`heavy start` (23.2.1)** records its owner by the same walk when a root resolves, and otherwise §19.4's anchor, as today.
+   - **`--by` is a label.** It is printed in status lines and never compared, and no decision reads it.
+4. **Liveness: ancestry from the session root.**
+   - **One snapshot per read.** Each read under the lock takes one snapshot of the processes of the same user: PID, parent PID, start time and executable name (`proc_listpids` and `proc_pidinfo` with `proc_pidpath` on macOS; `/proc/<pid>/stat` and `/proc/<pid>/exe` on Linux). No process's arguments or environment are read.
+   - **Each process has at most one root.** From a process, the walk goes up through its parents to the nearest ancestor that is the owner of a live `finisher` entry, a known host CLI, or the daemon, with the same tests as item 3. That ancestor is the process's root. A process with no such ancestor has no root.
+   - **A root's build processes** are, at that read:
+     - each live process named `cargo` whose root is that root;
+     - each live descendant of such a `cargo`, whatever its executable (`rustc`, build scripts, linkers, test binaries), **stopping at any process that is itself a root** (item 3): a host CLI started by a build process, and everything under it, belongs to that inner root, never to the outer slot;
+     - each live process in the `seen` list of the root's entries (same PID and same start time);
+     - each live descendant of such a remembered process, with the same stop at an inner root.
+   - **Observed processes are remembered.** Each read records, in the `seen` list of the root's newest live entry, the PID, the start time and whether it was a top-level invocation (item 5) of every build process it attributes to a root that holds an entry. **Housekeeping commits on every read, refused or not:** adding to `seen` and pruning dead records are written even when the command itself is refused (a refused `renew` or `release`), because such a read may be the only one that sees a child before it is orphaned. A refused command never changes any entry's `owner`, `until`, `what` or `expect`. A recorded process stays counted while a process with that PID and that start time lives: after its parent exits and it is re-parented to PID 1, after its owner dies, and in later CLI runs. A different start time is a reused PID and counts as dead. Dead records are pruned at each read. A root with no live entry has nowhere to remember, so its build processes are counted at that read only (item 5).
+   - **A process whose parent or start time cannot be read,** and that is not in `seen`, is attributed to no root. It keeps no entry live and takes no capacity, so it blocks no one. Each read pass logs it once to the error log (`specs/039`) as `slot liveness: process <pid> <executable name> unreadable: <error>`, never with its arguments. `slot status` prints how many processes it could not read.
+   - **A live build process keeps its root's entries, whenever it started.** While any build process of the root lives, neither `until`, nor a signal handler drops the root's entries, and `slot status` marks an entry past `until` as `expired, still running`.
+   - **Otherwise** an entry is dropped, with `cleared stale slot <id>` printed, at any read under the lock: either when its owner is dead, or when its `until` has passed. An owner that renews (item 7) moves `until`, so `until` never drops an entry whose live owner keeps renewing.
+   - **The entry's `child`** (set by the finisher, 23.2.5) is recorded for display only.
+   - A dead session frees its slot at the next read by anyone, once the last of its build processes has ended.
+   - **The residual.** These are counted by no entry, only by the load band:
+     - a build process that leaves its root's tree before any read sees it, for example one re-parented to PID 1 when its parent exits first, or one started detached;
+     - a cargo whose nearest ancestor is no root: the operator's own terminal, or a host that resolves no root (OD-A9-15).
+     
+     The skill forbids detaching cargo (23.2.7 item 4).
+   - **Ancestry grants nothing.** A process attributed to a slot only keeps that slot busy longer: this is coordination (23.3 item 1).
+5. **Charging: one cargo invocation at a time per slot.**
+   - **What counts as an invocation.** A top-level invocation of a root is one of its build processes whose executable is `cargo` and that has no other build process of the same root as an ancestor at that read. A `cargo` started inside another build process is part of that invocation while it stays below it: the toolchain `cargo` under a rustup proxy, the `cargo` that `cargo clippy` starts through `cargo-clippy`, or a test that runs cargo.
+   - **Top-level is sticky.** Ancestry is checked again at each read. A nested `cargo` whose enclosing build process has exited, and which a read saw before, is still a build process (it is in `seen`) and now has no build-process ancestor, so it becomes top-level. Once recorded as top-level in `seen`, it stays so while the same PID and start time live.
+   - **The charge, per root.** For each root with `e` live entries (slot or plain `heavy start`) and `k` live top-level invocations, the charge is `max(e, k)`. With one entry, that is `max(1, k)`. A root with no entry but with live top-level invocations is charged `k`, counted at that read only and remembered nowhere; `slot status` shows it as `unreserved: session <kind> <pid> runs <k> cargo invocations with no slot`. An entry whose owner is not a root (a `heavy start` entry on §19.4's anchor) is charged 1. The capacity in use is the sum.
+   - **Admission.** A new `take` or `heavy start` is admitted only when the capacity in use, recomputed with the new entry included, is at most `build_slots`. So with `build_slots` 3 and one root charged 2, one more is admitted. A root already running `k` invocations under fewer entries may take an entry that adds no charge, which only makes its load honest.
+   - **One figure, one function.** `take`, `heavy start`, `renew`'s warning, and `slot status` all compute the capacity in use with the same function over the same kind of snapshot (AC-A9-38).
+   - **A snapshot, not a reservation.** Only a recorded entry reserves anything. The figure is true at the moment of the read: a cargo started after it is seen at the next read. `slot status` says so in its capacity line (`capacity <used>/<slots> at HH:MM:SS, a snapshot`).
+   - **Status shows excess.** When `k > e`, `slot status` prints `over: session <kind> <pid> runs <k> cargo invocations under <e> slot(s)`, and `renew` prints the same line as a warning.
+   - **The residual.** Nothing runs at the moment cargo starts, so an owner can briefly run more cargo than its slots allow. It is seen at the next read, and its extra runs use capacity (OD-A9-16). Two invocations in one target directory also wait for each other on cargo's own build-directory lock.
+6. **Owned by the caller** means one of two things:
+   - for a `host` or `daemon` entry, the caller's walk (item 3) resolves to the entry's `owner`, by PID and start time;
+   - for a `finisher` entry, the caller is that process.
+
+   Ancestry alone is not ownership. An outer session whose process is an ancestor of a nested session's root does not own the nested session's slot, nor the reverse. A walk that fails owns nothing. `--by` plays no part.
+7. **`renew`** moves `until`, optionally with a new `--expect`, only while the entry is live and owned by the caller.
+   - Otherwise it is refused, exit 1, and no entry's own fields change; the read's `seen` and stale-entry housekeeping still commits (item 4). A renew never takes a slot.
+   - **The cadence follows the lease.** An entry lapses at `2 × expect`. Its holder renews at `expect / 2` (`renew by`, item 2), and before each cargo invocation. Since `--expect` is at least 10 minutes, a renewal is due at most every 5 minutes at the shortest lease, and a renewal is never later than three quarters of the time before lapse.
+   - The finisher renews its own entry (23.2.5).
+8. **`release`** removes the caller's own entry by `<id>`, or its newest one.
+   - Another owner's entry is refused, exit 1, while item 4 keeps it live. An entry that item 4 would drop may be removed by anyone.
+   - A release is refused when it would leave the root with no entry while any of its build processes lives, or with fewer entries than its top-level invocations: `slot <id>: process <pid> <executable name> still runs under this session`. With one entry, that means: refused while any build process of the session lives.
+9. **Exit codes:** 0 ok; 1 refused; 2 usage (a bad `--tier` or `--wait`, an `--expect` outside 10 min to 4 h, `--pid` or `--export`); 4 a malformed file, named and left untouched.
+
+#### 23.2.4 The recipe: take, run bare cargo, release
+
+**The slot is reserved before cargo exists, and cargo is exactly what the agent would run without Delphi.** The take records the entry and nothing more. Cargo is the agent's own host command, written as literal bare `cargo …`, so the host's own permission rules judge it exactly as they would without Delphi (23.3 item 3).
+
+1. **Take.** `delphi forge slot take "<what>" --wait 10m` prints, for example, `slot s-20261218-1432-ab12 taken: test delphi, ~30 min, renew by 14:47 (owner host 4120, load 6.1/7.3)`. If it is refused, the agent starts nothing and works its API queue (23.2.7 item 3).
+2. **Run cargo as its own command, literally bare:** for example `cargo test --workspace --locked`.
+   - Nothing goes in front of `cargo`: no assignment, `export`, `env`, wrapper, script or `eval`. It is not chained to the take in one shell command, and it takes no `-j`.
+   - Its job count, incremental setting and debug level come from cargo's own configuration (23.2.1), which is the operator's.
+   - It runs in the foreground of the host's shell tool, never detached, so its processes stay in the session's tree, where item 4 of 23.2.3 attributes them.
+3. **One cargo invocation at a time under one slot** (23.2.3 item 5). Renew by the printed `renew by` time and before each invocation. **Each renew reports the current band;** when it is not `build`, `renew` keeps the slot but exits 3 with `band <band>: start no cargo`, and the agent starts no further cargo until a renew exits 0, working only what that band allows. If a renew is refused because the entry is gone, take again before the next cargo. A take refused or waiting (`--wait`) likewise sends the agent only to the work its current band allows.
+4. **Release.** `delphi forge slot release <id>`, once the last invocation and its processes have ended. A release while they live is refused (23.2.3 item 8); wait and retry.
+
+**What admission guarantees:** a cargo started by this recipe starts after an admitted entry exists. Its processes are charged to that entry at every read while they stay in the session's tree or are remembered in `seen`.
+
+**What it does not guarantee:**
+- A cargo started without a take is charged only as `unreserved`, at reads while it lives, and reserves nothing.
+- A build process never seen before it leaves the tree is counted only by the load band.
+
+**Build eligibility.** Under this skill an agent builds, with cargo run from its host's ordinary foreground shell tool, only when the host-CLI name `slot take` prints is one A9-L1's attribution record lists as passing (AC-A9-39), and that name is the agent's own host CLI. An agent whose own host differs from the reported one (an unsupported host nested under a passing one) keeps to the work its band allows, without building. With the record missing or failed, it keeps to API work even when `slot take` succeeds, because its cargo might not be charged to the reservation.
+
+**No session root.** Where `slot take` answers `no session root`, the agent reports it and runs no build under this skill until its host's layout is supported; the band decides what other work is open, (an erratum adding its executable name). This is advice; the host still decides what the agent may run (OD-A9-15).
+
+#### 23.2.5 `forge finish --gates` takes a slot
+
+1. **Before the first gate**, and before it spawns any cargo process, `finish --gates` takes a slot as its own owner: `owner: {pid, started, kind: finisher}`, `what` = `gates <branch>`, expect `25m`. It needs no session root (23.2.3 item 3).
+   - It waits up to `--slot-wait <dur>`, default 10 min, printing once `waiting for a build slot (<used>/<n> in use: …; band <band>)`.
+   - If no slot frees, it is refused, exit 1, and **no gate runs**. `--body` records `gates: not run (no build slot)`.
+2. **Liveness follows ancestry, and the child is remembered at once.**
+   - The finisher is the root of its own children (23.2.3 item 4): a cargo it spawns is attributed to its entry, not to the host session above it, and is charged once.
+   - Right after each spawn, under the lock, it sets the entry's `child` (for display) and records the child's PID and start time in `seen` as a top-level invocation. From then on, a killed finisher whose cargo child survives keeps its slot until that child and its descendants have ended, even under `SIGKILL`, which runs no handler.
+   - **The residual.** A finisher killed between a spawn and that record leaves an unseen child, counted only by the load band.
+   - The finisher runs its gates one after another, so its slot carries one invocation at a time (23.2.3 item 5).
+   - **Renewal.** A thread of the finisher renews the entry every `min(5 min, expect / 2)` (5 min at `25m`) and at each step boundary, so the slot cannot expire between steps. A finisher that hangs holds its slot while it lives. `slot status` shows each entry's age, and the operator may stop it.
+3. **What the gates get.** The finisher starts its own cargo children, as it does today, and sets in their environment `CARGO_BUILD_JOBS=<build_jobs>`, with `AGENTS.md`'s `CARGO_INCREMENTAL=0` and `CARGO_PROFILE_DEV_DEBUG=0`. These are set in the spawn, not taught as a command form. Niceness 19 is set for the finisher's own children only, before they run (`setpriority` in `pre_exec`).
+   - **No new process start site.** `spawn_sites.toml` keeps its existing `operator-cli` entries (§14.4); only the environment and the niceness change.
+4. **Release.** The slot is released after the last gate, on success or failure, once no build process of its entry lives.
+   - The handler for `SIGINT` and `SIGTERM` releases it only when no build process of its entry lives. Otherwise it leaves the entry, and the first read after the last of them ends drops it.
+   - The handler signals no process.
+5. **`--no-slot`** skips the slot, for the operator's own terminal. It prints `gates run without a build slot`.
+   - Inside a Delphi seat (`inside_an_agent_seat`) it is refused, exit 2, and no gate runs.
+   - A host session's shell is not a seat, so there it is coordination, not a control. The skill teaches agents never to use it.
+
+#### 23.2.6 It never stops or signals another process
+
+- **Signals.** No command of this amendment sends a signal to, renices, or stops any process. The one exception: the finisher sets niceness on its own children before they run (23.2.5 item 3).
+- **Other holders' slots.** `slot release` of another holder's live slot is refused. A full machine is answered by waiting, not by freeing someone else's slot.
+- **The lesson behind this.** On 2026-11-21 a `pkill -f` matching the shared cargo command line killed other sessions' gate runs. The skill's rule stays: stop only PIDs you started, never by pattern.
+
+#### 23.2.7 The skill: `skills/load-aware-scheduling/SKILL.md` (A9-L3)
+
+Frontmatter: `authorized_agents: [orchestrator, builder, investigator]` (OD-A9-4), `required_permissions: [read:all]`. Outline:
+
+1. **When to use.** At the start of a session that builds or coordinates builds, and before every cargo run.
+2. **Read the band.** Run `delphi forge slot status --json` before each step. The three bands and what each allows, as in 23.2.2. If it prints the cargo-configuration hint (23.2.1), tell the operator once, quoting it; never edit cargo's configuration yourself.
+3. **Two queues per session.**
+   - The **build queue**: the slices that need cargo, in the tier order of §20.2.
+   - The **API queue**: everything else. Fill it ahead: the next slices' reads (`delphi specs show <spec> --for <slice>`), their plans and test lists, preflight, reviews to request, merges awaiting the operator's words, CI to watch.
+   - When no slot is free or the band is not `build`, work the API queue, so that when a slot frees the next build starts with its plan ready. **The band takes precedence over the queue:** in `api` the whole API queue is open; in `host-only` only drafting from files already read, with no reviews, merges or daemon asks (23.2.2). No session root, or no matching attribution record, means no build, and the band still decides which API work is allowed.
+   - Both queues live in the session's task list and handoff (`handoff_put`); there is no new store.
+4. **Running cargo: the recipe of 23.2.4.**
+   - `slot take "<what>" --wait 10m`.
+   - Then each cargo run as its own host command, literal bare `cargo …`, one at a time, in the foreground.
+   - Renew by the printed `renew by` time (half of `--expect`) and before each run. `--expect` is at least 10 minutes. A renew that exits 3 (band no longer `build`) means start no cargo; work only what the band allows.
+   - `slot release <id>` when done.
+   - **The gates.** By default, run them as bare cargo commands under your slot, one at a time, so the host judges each one. The skill does not recommend `forge finish --gates` for running gates (it starts cargo itself); the operator may still run it. Never use the finisher to get past a host's prompt or denial.
+   - **Where `slot take` answers `no session root`,** report the refusal and keep to the API queue; run no build under this skill until the host's layout is supported. Never route cargo through another Delphi command to get past the host's judgment (OD-A9-15).
+   - **Never:**
+     - start cargo without a live slot of your own session, or after your slot's release;
+     - put anything in front of `cargo`: an assignment, `export`, `env`, a `delphi` command, a script or an `eval`; or chain it to the take in one shell command. Cargo stays a command the host judges on its own, exactly as without Delphi;
+     - detach cargo (`&`, `nohup`, `setsid`, `disown`), so that it leaves the session's process tree;
+     - run two cargo commands at once under one slot;
+     - use §19.4 item 2's start-then-register pattern;
+     - use `--force` or `--no-slot`;
+     - pass `-j` to cargo.
+   - **On a refusal,** wait (`--wait`) or switch queues.
+5. **In `host-only`.** No daemon asks; host subagents draft from files already read; say so in the status update.
+6. **Safety rules.**
+   - Never stop, signal or renice another session's process.
+   - Never by pattern.
+   - Never touch another session's slot, target directory or worktree.
+   - A slot entry is agent text and grants nothing (§19.6; `specs/011` §13.3).
+7. **Retiring `BUILD-SLOTS.md`.** Once every session on the machine runs a release with A9-L1 (check `delphi --version`), stop writing the file. Until then, write both, and **admission during the overlap takes the stricter of the two:** before a take, also count the build lines in `BUILD-SLOTS.md` that no live slot entry matches, and take only if the register's capacity and that count together leave room under `build_slots`. When the two stores disagree, the larger count of builds decides.
+8. **Done when.** Every cargo run was literal bare `cargo …` under a live slot of the session, and the API queue was never empty while waiting. A gate the host denied is reported, not rerouted.
+9. **Pitfalls.**
+   - Reading the band once and building an hour later.
+   - Starting a daemon ask in `host-only`.
+   - Renewing late: once the entry is gone, the next cargo is only `unreserved` and reserves nothing.
+   - Expecting Delphi to set the job count: it comes from cargo's configuration.
+   - Taking a slot in one session and building from a session nested in it: the build is the nested root's, not the slot's.
+
+Also in A9-L3:
+- `skills/cross-session-coordination/SKILL.md` step 3 points to this skill and to the recipe of 23.2.4, in place of §19.4 item 2's pattern. Its stale line "the merge lane … is not built yet" is corrected.
+- `agents/orchestrator/AGENT.md` gains the skill under `authorized_skills`, and one responsibility line: "Plan work in two queues, build and API, and pick by the forge band (`skills/load-aware-scheduling`)."
+- The catalog, the worker files and the pack goldens are regenerated (as AC-95).
+
+### 23.3 Authority
+
+1. **Coordination, not authority** (§19.6, `specs/011` §13.3). A slot grants nothing. No gate, merge or approval reads it. Its `what` is agent text.
+2. **No new prompt and no new card** (the parity rule).
+3. **It never widens reach, and never narrows it either.**
+   - **No command of this amendment starts cargo for an agent.** `slot take` records an entry and prints its id and `renew by` time; it prints nothing for cargo to carry.
+   - **The taught command is the host's own case.** The agent's cargo is literal bare `cargo …`, the form the host already has rules for, so the host allows, asks about or blocks it exactly as it would without Delphi (t_0053, t_0055 to t_0059, t_0061). Delphi adds no form whose judgment could differ.
+   - **Admission comes first** because the recipe takes before it runs cargo. It is coordination: a cargo run without a take is not stopped, only charged as `unreserved` (23.2.3 item 5).
+   - **The finisher's reach is unchanged.** `forge finish --gates` already starts cargo as a child of a `delphi` command (§14.4, F1b), so on a host a rule that allows `delphi forge finish --gates` allows those gates. This amendment adds a slot, an environment and niceness to them, and no new reach. It is never taught as a way around a host that asks about or blocks cargo. Whether that existing form meets host parity is outside this amendment (23.6).
+   - **Reading the process table is read-only.** It reads PIDs, parent PIDs, start times and executable names of the same user's processes, never their arguments or environment.
+   - **No process is signalled** (23.2.6).
+   - **Cargo's configuration is the operator's.** Delphi reads it for the hint and never writes it.
+4. **Not in `merge-gates.toml`.**
+   - This amendment does not touch `merge/**`.
+   - `spawn_sites.toml` is not a gate path: on `main` its header says that spawn sites "merge on the operator's words in chat" (narrowed by `specs/094` §20.4), and §20.6 item 6 agrees. §14.4's "gate file" predates that narrowing; it is a Deviations item for §14.4, not edited here.
+   - A9-L1 adds no process start site. A9-L2 changes only the environment and the niceness of the existing gate commands.
+   - All three slices merge on the operator's words in chat.
+
+### 23.4 Slices
+
+| Slice | Criteria closed | Files | Hours (est.) | Depends on | Blocked by |
+| :-- | :-- | :-- | --: | :-- | :-- |
+| A9-S0 | AC-A9-1 | this section, `compiled/`; no tracker file | under 1 | none | the operator's approving words, with the waiver (Status paragraph) |
+| A9-L1 | AC-A9-2 to AC-A9-7, AC-A9-9 (the L1 part), AC-A9-19, AC-A9-20, AC-A9-30, AC-A9-31 (the slot side), AC-A9-32 to AC-A9-34, AC-A9-36 to AC-A9-39 | first, a read-only record, in the tracker entry, of the executable names the hosts in use run under on this machine and whether their shell commands (foreground and background) stay descendants of the session process (23.6); it fills the fixed list; `crates/delphi/src/forge_slots.rs` and `forge_slots_tests.rs` (new: `take`, `renew`, `release`, `status`, the charge, `seen`, the cargo-configuration hint); `forge_heavy.rs` (optional `slot`, `owner`, `child`, `seen`, `admitted`; `heavy start` through the slot admission); `machine.rs` (the same-user process-table snapshot with parent PIDs, start times and executable names; the session-root walk; nearest-root attribution; the unreadable log line); `forge_status.rs` (band); `forge_cmd.rs`; `main.rs` (`CMDS`); the `[forge]` keys of 23.2.1 in the four config files; `schemas/forge-status.schema.json`; `docs/reference/`; tracker `135/A9-L1.md` | 6-8 | A9-S0 | none (merges in chat, 23.3 item 4) |
+| A9-L2 | AC-A9-8, AC-A9-9 (the L2 part), AC-A9-21, AC-A9-31 (the finisher side) | the F1b gate runner (`finisher.rs` or its gates module): the slot before the spawn, the child recorded in `seen` right after it, the renewal thread at `min(5 min, expect / 2)`; its tests, `--slot-wait` and `--no-slot` in `CMDS`, `docs/reference/`; tracker `135/A9-L2.md` | 2-4 | A9-L1 | none (merges in chat) |
+| A9-L3 | AC-A9-10 (after the A9-L1 attribution record, below) | `skills/load-aware-scheduling/SKILL.md` (new), `skills/cross-session-coordination/SKILL.md`, `agents/orchestrator/AGENT.md`, `skills/CATALOG.md`, `docs/reference/catalog.md`, the worker files, the pack goldens; tracker `135/A9-L3.md` | 1-2 | A9-L1 | none |
+
+Total about **9 to 15 hours**: A9-L1 to A9-L3 take 9 to 14, and A9-S0 under 1. Revision 10 was 12 to 18. Revision 11 drops the environment read of every same-user process, the untracked ids, the `--export` output, the parity record and `slot parity --check`, and the tag in the finisher's children (about 4 to 5 hours). It adds the parent-PID snapshot with nearest-root attribution, the per-root charge and the cargo-configuration hint (about 1 to 2). L1, L2 and L3 may be one same-spec bundle under the bundle rule. L1 goes first in it. A9-L3 no longer waits on a parity record.
+
+### 23.5 Acceptance criteria and tests
+
+AC-A9-11 to AC-A9-18 and AC-A9-22 to AC-A9-29 moved to §24 as `AC-A10-*`. AC-A9-35 (the host parity record and `slot parity --check`) is removed by revision 11. None of these numbers is reused here. The remaining numbers are kept as they were, so the reads already cited still point at the same criteria; new criteria take AC-A9-36 onward.
+
+| AC | Criterion | Test |
+| :-- | :-- | :-- |
+| AC-A9-1 | `delphi specs compile`, `delphi lint --repo .`, and the `spec_refs` and `compiled_specs` tests pass with this section. | existing tests |
+| AC-A9-2 | With `"auto"`, 2, 4, 8 and 16 cores give slots 1/1/2/4, build load 3/6/12/24, host-only load 7.5/15/30/60 and jobs 1/3/3/3. Explicit values win. `build_load >= host_only_load`, and a `slot_expect` under 10 min or over 4 h, are refused at load. | `slot_defaults_follow_the_core_count` |
+| AC-A9-3 | With faked loads, the band is `build`, `api` or `host-only` at the boundaries. A slot is refused when only the 1-minute load is under `build_load`. | `band_is_read_from_the_one_minute_load`, `slot_take_needs_both_loads_under_build_load` |
+| AC-A9-4 | With 2 slots, a third `take` by a third session is refused (exit 1), naming both holders and the band. A plain `heavy start` entry counts toward capacity. When two threads take the last slot at once, exactly one wins. | `slot_take_refuses_past_capacity`, `heavy_entries_count_toward_slots`, `slot_take_race_has_one_winner` |
+| AC-A9-5 | With a faked process table: a slot is cleared at the next read when its owner is dead or reused (another start time) and no build process of its root lives. One past `until` with no build process is cleared. One past `until` while a `cargo` descendant of its root lives is kept and marked `expired, still running`. A `cargo` whose nearest root is another session keeps nothing of this slot. An older binary's rewrite that drops `slot` still counts the entry, and `slot status` prints `cap advisory`. | `dead_holder_frees_its_slot`, `expired_slot_with_live_descendant_is_kept`, `other_roots_cargo_keeps_nothing`, `dropped_slot_field_still_counts` |
+| AC-A9-6 | `renew` of one's own live slot moves `until`. `renew` of another owner's slot, or of a dead one, is refused and leaves every entry's `owner`, `until`, `what` and `expect` unchanged; only `seen` and stale-entry housekeeping may be written (a refused `renew` that sees a child and finds an unrelated stale entry commits both, and changes no surviving entry's `owner`, `until`, `what` or `expect`), and a test shows a child first seen by a refused `renew` stays counted after its parent exits. `release` of another owner's live slot is refused. `release` of one's only slot while a build process of the session lives is refused, and succeeds after it ends. A `--by` naming the other holder changes none of this. The same holds for a refused `release`: a child first seen by it stays counted after its parent exits. | `slot_renew_and_release_only_by_owner`, `release_refused_while_descendants_live`, `refused_release_commits_seen`, `refused_renew_commits_both_housekeeping_kinds` |
+| AC-A9-7 | No forge slot code path sends a signal or renices a process. A fake process table records no `kill`, `setpriority` or stop call from `slot take`, `renew`, `release` or `status`. The finisher's only `setpriority` is in its own children's `pre_exec`. No slot code path reads another process's arguments or environment. No read of any process's arguments or environment occurs; a test with a faked process table records the reads. | `slots_never_signal_another_process`, `slots_read_no_environment` |
+| AC-A9-8 | `finish --gates` with no free slot waits for `--slot-wait`, then exits 1 and runs no gate. With a slot, each cargo child sees `CARGO_BUILD_JOBS=<jobs>`, and no `DELPHI_SLOT_ID`. The child is in the entry's `seen` before the next gate starts. The slot is released on success and on failure. On `SIGTERM` while the child runs, the entry stays until the child and its descendants have ended. | `finish_gates_takes_a_slot_and_sets_jobs`, `finish_gates_records_child_in_seen`, `finish_gates_without_a_slot_runs_no_gate` |
+| AC-A9-9 | `spawn_sites.toml` is unchanged by A9-L1 and by A9-L2: no slot verb starts a process. | `spawn_sites` test |
+| AC-A9-10 | `delphi check skill skills/load-aware-scheduling` passes. The orchestrator's pack lists it. The skill teaches the recipe of 23.2.4, the `expect / 2` cadence, the 10-minute floor, the no-detach rule, build eligibility by attribution record, bare gates by default and the no-root case (API work), and names no wrapper. Every cargo command it renders, compared as a string, begins with `cargo ` (literal bare cargo, nothing in front). It contains no `DELPHI_SLOT_ID`, no `--export` and no `CARGO_BUILD_JOBS=` assignment. It names `[build] jobs` in cargo's configuration as the operator's to set. The catalog, worker files and goldens match (as AC-95). The skill's completion rule (item 8) names only bare cargo under a slot, never the finisher; the check compares it as a string. | `check skill`, docs and golden tests, `skill_renders_only_bare_cargo` |
+| AC-A9-19 | A second session that passes the first session's holder as `--by` cannot `renew` or `release` the first session's slot: each is refused (exit 1; no entry's own fields change, and only `seen` and stale-entry housekeeping is written). `slot take --pid <p>` and `slot take --export` are usage errors (exit 2) that name the recipe, and record nothing. | `second_session_cannot_take_over_a_slot`, `slot_take_has_no_pid_or_export` |
+| AC-A9-20 | `heavy start` past `build_slots`, or outside the `build` band, is refused under the same admission as `slot take`. `heavy_start_load` without `build_load` is read as `build_load`, with the deprecation note. | `heavy_start_goes_through_slot_admission` |
+| AC-A9-21 | When `finish --gates` is killed by `SIGKILL` after it recorded a running cargo child in `seen`, the slot stays live while the child (re-parented to PID 1) or any of its descendants lives, and the next read then clears it. `finish --gates --no-slot` with `DELPHI_SEAT` set exits 2 and runs no gate. | `killed_finisher_keeps_the_slot_for_its_child`, `no_slot_refused_in_a_seat` |
+| AC-A9-30 | With a faked process table, the walk resolves the nearest executable on the fixed list, or the daemon by its recorded PID and start time. Two sessions under one launcher shell, and a session nested in another's shell, resolve different roots. Neither can `renew` or `release` the other's slot, although one root is an ancestor of the other. A walk with an unreadable step, a reused PID, or no match before PID 1 refuses `slot take` and `renew` (exit 1, `no session root`) and records nothing. | `slot_owner_is_the_nearest_session_root`, `nested_sessions_are_different_owners`, `no_root_fails_closed` |
+| AC-A9-31 | Renewal against the lease. `take --expect 9m` and `--expect 5h` exit 2. `take --expect 20m` prints `renew by` 10 minutes ahead, and `until` 40 minutes ahead. A holder that renews at `expect / 2` with the faked clock is never dropped by `until`. One past `until`, not renewed, with no build process, is dropped. The hand-off: a faked finisher records its slot, spawns a faked cargo, records it in `seen`, and is killed; the cargo is re-parented to PID 1. The slot is kept while that cargo, or a `rustc` it started, lives, and cleared after. A finisher's entry held across two gates, with the faked clock moved past the first `until` between them, is still live because the finisher renewed it every `min(5 min, expect / 2)`. | `expect_floor_and_renew_by`, `renewing_owner_never_expires`, `slot_survives_the_spawn_handoff`, `finisher_renews_between_gates` |
+| AC-A9-32 | Reserve before launch. With a full machine, or a band other than `build`, `slot take` exits 1 and records nothing. With room, the entry is in `heavy.json` before the command exits, standard output is the one `slot <id> taken: …, renew by HH:MM …` line, and `--json` carries `id`, `until`, `renew_by` and `owner`. Neither form prints a variable assignment. With `DELPHI_SEAT` set, `take` behaves the same: it is coordination, and starts nothing. A late launch: with the entry past `until` but not yet cleared, a cargo descendant of the root keeps it, marked `expired, still running`. With the entry already cleared, the same cargo is charged as `unreserved` (one unit) at each read while it lives, and nothing is refused or stopped. A successful take's output names the host CLI its root resolved to: the text line ends `host <name>`, and `--json` has `"host": "<name>"`, or `null` for a daemon or finisher root. A test checks both forms give the same key AC-A9-39 matches on, and that an unsupported host nested under a passing one is sent to non-build work. | `slot_take_refusal_records_nothing`, `slot_take_prints_no_assignment`, `late_launch_keeps_uncleared_entry`, `late_launch_after_clear_is_unreserved` |
+| AC-A9-33 | Liveness by ancestry and `seen`. A faked owner dies while a faked test binary (executable `delphi-1a2b3c`, not `cargo` or `rustc`), a descendant of the slot's cargo and seen by an earlier read, is re-parented to PID 1. The slot stays live while it lives, and the next read after it ends clears it. A fresh CLI run still counts it from `seen`. A process with that PID and another start time does not count. A child of the re-parented test binary counts too. A test binary re-parented before any read saw it counts toward no slot (the stated residual), and the test asserts this. A process of another user is ignored. A process whose parent or start time cannot be read, and that is not in `seen`, keeps no slot and takes no capacity: with one other slot held and `build_slots` 2, a `take` succeeds. The log gains one line naming its PID and executable name, without arguments, and `slot status` counts one unreadable process. | `orphaned_test_binary_keeps_its_slot`, `seen_survives_a_fresh_run`, `seen_pid_reuse_is_dead`, `unseen_orphan_is_the_residual`, `unreadable_process_blocks_nothing` |
+| AC-A9-34 | Charging. With `build_slots` 2 and one session holding one slot, two concurrent faked top-level `cargo` descendants of its root charge 2: a `take` by another session is refused (exit 1). `slot status` prints the `over:` line, and `renew` prints it as a warning. When one of the two ends, the next `take` succeeds. A `cargo` under `cargo-clippy` under `cargo`, a toolchain `cargo` under a rustup-proxy `cargo`, and a `cargo` started by a test binary under the slot's cargo each count as the same invocation. A nested cargo seen before its enclosing process exits is charged as top-level after the exit, and stays so. With `build_slots` 3 and one root charged 2, one more `take` and one more `heavy start` are each admitted in turn, and the next is refused. A root with no entry running one top-level cargo is charged 1 as `unreserved`. A session already charged 2 under one entry may take a second entry, and the capacity in use stays 2. A band change between two gates: the second renew exits 3 and the recipe starts no cargo; during a `take --wait`, a band change keeps the take waiting. Overlap: one `BUILD-SLOTS.md` build line with no matching entry, `build_slots` 2 and one live slot, and a take is refused. | `two_cargo_runs_under_one_slot_use_two`, `nested_cargo_is_one_invocation`, `seen_nested_cargo_becomes_top_level`, `spare_capacity_still_admits`, `unreserved_cargo_is_charged`, `second_entry_regularises_charge` |, `renew_reports_band_change`, `overlap_counts_unmatched_build_slots_lines`
+| AC-A9-35 | Removed by revision 11 (host parity record and `slot parity --check`); not reused. | none |
+| AC-A9-36 | Cargo's configuration. With no `build.jobs` in the faked cargo configuration chain and no `CARGO_BUILD_JOBS` in the environment, `slot status` prints the hint naming `[build] jobs = <build_jobs>` and `~/.cargo/config.toml`, and `--json` carries `cargo_jobs: null`. With `jobs` set to `build_jobs`, there is no hint. With another value, the hint names both. No slot command writes, creates or locks any cargo configuration file. | `status_hints_when_cargo_jobs_unset`, `slots_never_write_cargo_config` |
+| AC-A9-37 | Nearest-root attribution. A cargo under a host session nested in another session's shell is attributed to the nested root only, and charged once. A cargo spawned by a live finisher is attributed to the finisher's entry, not to the host session above it, and charged once. A cargo whose ancestors include no root (the operator's own terminal) is attributed to no root and charged nothing. A host CLI launched by an outer build process (a test that starts a session) and its cargo are attributed to the inner root only; the inner cargo does not keep the outer slot live, and the outer slot can be released once its own build ends. | `nested_session_cargo_charged_once`, `finisher_children_are_the_finishers`, `rootless_cargo_is_uncharged` |, `nested_root_under_build_process_stops_the_walk`
+| AC-A9-38 | One figure. On the same faked process table and register, `slot take`'s admission, `heavy start`'s admission and `slot status --json`'s `capacity.used` agree, computed by one function. `slot status` labels the figure a snapshot with its time. | `status_and_admission_share_one_capacity` |
+| AC-A9-39 | Attribution end to end, recorded by A9-L1 in its tracker before A9-L3 ships: for each supported host CLI on the fixed list (Claude Code, Copilot CLI, agy, Codex where installed), a real `slot take` followed by a bare `cargo check` from the same host tool, in its ordinary foreground shell tool, is shown by `slot status` under that session's root while it runs. A host CLI where it is not is listed as failing, and the skill sends it to API work. **Residual, stated:** a host that changes how it launches commands after the record (an upgrade, a background or helper mode) may leave its cargo unattributed. The slot is advisory and grants nothing, so the effect is under-counted load, which the load-average band still governs; A9-L1's record is refreshed by an erratum when a host's layout is known to change. **Shared names are unsupported.** A name on the fixed list that more than one host on this machine runs under (two hosts both seen as `node`, say) is listed as ambiguous, never as passing, whatever any one run shows; the skill sends every host under that name to API work. Generic interpreter names (`node`, `python3`, `bun`, `deno`) are never added to the fixed list. A test gives one passing and one failing host sharing a name, and the name resolves to API work. **Only the recorded mode is eligible.** A record qualifies the ordinary foreground shell tool only; any background, helper or other launch mode of a host is ineligible for building under the skill until its own row passes, and an unexpected layout change stays a stated residual. | recorded check on real hosts, `shared_name_is_ambiguous` |
+
+### 23.6 Not verified
+
+- **The real process layouts of the host CLIs and of the daemon.** Ancestry is now the whole mechanism, so these matter more than before. None was checked:
+  - which executable each host runs as on this machine (Copilot CLI and an npm-installed Claude Code may run as `node`; a native `claude` or `codex` binary matches; `agy`'s process name is unknown). A9-L1 records them first;
+  - whether each host's shell tool starts its commands, foreground and background, as descendants of the session process, or through a helper, a re-parented shell or a detached process group;
+  - whether a host that times out or cancels a command kills its tree, or leaves orphans re-parented to PID 1 before any read sees them;
+  - whether the daemon's seats run as descendants of the daemon;
+  - where the daemon records its PID and start time for the root match (A9-L1 uses the record the daemon already writes, or adds one).
+
+  A host whose layout matches no rule resolves no root (23.2.3 item 3). It cannot take a slot and runs no build under this skill; which other work it may do is decided by the band (OD-A9-15). The host still decides what it may run; the skill only recommends. Adding a name is an erratum.
+- **Reading the process table on macOS.** That `proc_listpids`, `proc_pidinfo` (`PROC_PIDTBSDINFO`, for the parent PID and the start time) and `proc_pidpath` return those fields for every process of the same user, without extra entitlements, was not run here. Hardened or SIP-protected processes may refuse; `cargo`, `rustc` and test binaries are not expected to be among them. On Linux, `/proc/<pid>/stat` and `/proc/<pid>/exe` were not run here either. The cost of one snapshot per read under the lock, and the size of `seen` during a full workspace build (many `rustc` processes), were not measured.
+- **Cargo's own job count.** That `[build] jobs` in `~/.cargo/config.toml` gives the same effect as `CARGO_BUILD_JOBS`, and that `[build] incremental = false` and `[profile.dev] debug = 0` in cargo's configuration match `AGENTS.md`'s `CARGO_INCREMENTAL=0` and `CARGO_PROFILE_DEV_DEBUG=0`, follow cargo's documented configuration, but were not checked here. Whether the operator's cargo configuration holds them today was not read.
+- **Rustup proxies.** Whether the `cargo` in `~/.cargo/bin` runs the toolchain's `cargo` as a child or replaces itself with it was not checked; either way it is one invocation (23.2.3 item 5).
+- **Test harnesses that detach.** Whether tests in this workspace start children with `setsid`, a double fork or another detaching pattern, which would leave the session's tree before a read, was not checked (23.2.3 item 4, the residual).
+- **Cargo's build-directory lock.** That two cargo invocations in one target directory wait for each other was not checked here (23.2.3 item 5).
+- **The finisher and host parity.** Whether `forge finish --gates`, which starts cargo from inside a `delphi` command (§14.4, F1b), lets cargo past a host rule that asks for cargo was not checked. It predates this amendment, which does not change it (23.3 item 3).
+- **§19.4 item 2's pattern.** Re-read for revision 4: it starts cargo in the background, then registers it, and kills it on a refusal.
+- **`BUILD-SLOTS.md`** is a shared file outside the repository, one line per slot (`<cli>: <slice> start HH:MM`). Its retirement (23.2.7 item 7) names it by that format.
+- **The finisher's gate runner.** The file that holds F1b's gate runner was not identified.
+- **The 1-minute load at which daemon asks fail** on machines other than this one. 30 on 8 cores comes from one day's observation (about 40 failed).
+- **`build_jobs`.** That 3/4 of the cores keeps the 1-minute load under `build_load` with both slots busy.
+
+### 23.7 Open decisions for the operator (take the recommendation unless the operator says otherwise)
+
+OD-A9-1, 5, 6, 7, 9, 10, 12 and 13 moved to §24, and their numbers are not reused here.
+
+- **OD-A9-2. Starting a build needs both loads under the threshold.**
+  - Recommend: both the 1-minute and the 5-minute load under `build_load` to take a slot, and the 1-minute load alone for the band.
+  - Alternative: the 1-minute load only, as the manual protocol does. It starts builds in a lull and flaps.
+- **OD-A9-3. The §19.4 keys, verdicts and `heavy start`.**
+  - Recommend: from A9-L1, `heavy start` goes through the slot admission (23.2.1), so the cap has no bypass. `heavy_start_load` is read as `build_load` when that is unset, with a deprecation note. `heavy_pause_load` and the status verdict words stay one release, then an erratum removes them.
+  - Alternative: leave `heavy start` on its 5-minute check for a release. The cap is then advisory for it too.
+- **OD-A9-4. Who gets the skill.**
+  - Recommend the `orchestrator`, `builder` and `investigator`: the roles that run cargo or plan it.
+  - Alternative: the `orchestrator` only, as the operator named.
+- **OD-A9-8. Approve as written?**
+  - Recommend yes, once cross-family `red-team` reads of the head being approved cover **every line** of this section (the tool serves at most 400 lines per file, so long sections are read in files of at most 400 lines), each cited with the full commit SHA and the line range it read, answer `accept` or `changes` with no P0, and every P0 and P1 raised is disposed of: fixed in the text, or, for a P1 only, explicitly accepted by the operator at the pinned head. A recorded rationale never clears a P0.
+  - The approval is the operator's own words in `approved_by`, quoting an explicit waiver of the Council review and naming the reads as the review (Status paragraph).
+- **OD-A9-11. Split the clean into its own amendment.** Answered by the operator, verbatim: "Split, approve L first (Recommended)". The clean is §24 (135-A10).
+- **OD-A9-14. A wrapper that starts cargo: reversed in revision 5; no tag since revision 11.**
+  - Revision 4 recommended `delphi forge slot run -- cargo …`. t_0053 (P0) showed that a host rule allowing `delphi …` would then allow cargo that the host asks about or blocks.
+  - Revisions 5 to 10 replaced it with a tag written in front of cargo; t_0055 to t_0059 and t_0061 showed that the host's judgment of that form can't be shown equal to bare `cargo`.
+  - Now recommended: no wrapper and no tag. The agent takes a slot, then runs literal bare `cargo …` as a command the host judges exactly as without Delphi (23.2.4). §19.4's OQ-A5-4, which rejected a wrapper, stands.
+  - What is given up: niceness 19 for the agent's cargo, the job count set by Delphi (it now comes from cargo's configuration), enforcement of one invocation per slot at launch, and the tie of an orphan never seen to its slot (OD-A9-16).
+  - Alternative: keep `slot run`, and accept that a host rule allowing `delphi forge slot run` allows cargo.
+- **OD-A9-15. A host whose session root does not resolve.**
+  - Recommend failing closed, as revision 3 does. A9-L1 first records the real executable names of the hosts on this machine and fills the list. A host still unmatched takes no slot and runs no build under this skill until an erratum adds its name. **The band decides first:** attribution failure only rules out building; it never makes API work eligible above 30, where only drafting from files already read is open (`host-only`). This is the skill's recommendation, not a restriction on what the host permits.
+  - Alternative: a `lease` owner for such a host, kept live only by `until`, and renewable or releasable by anyone who presents its id. With no tag and no root, its processes would not be attributed at all, so it would reserve capacity without measuring it, and it weakens the ownership answer to t_0051.
+- **OD-A9-16. Charging by ancestry, detected rather than enforced.**
+  - Recommend the per-root charge of 23.2.3 item 5. Each session root is charged `max(e, k)` for its `e` live entries and `k` live top-level cargo invocations, found by nearest-root attribution and the remembered `seen` list. A root with no entry is charged `k` as `unreserved`, as a snapshot. So admission sees the session's real builds, including a late launch after its entry lapsed, and status flags excess. Nothing runs at the moment cargo starts. A build process never seen before it leaves the tree is counted only by the load band.
+  - Alternative A: charge entries only, `max(1, k)` per entry, and leave a cargo of a root with no entry uncharged. It is a little simpler, but a launch after its entry lapsed, or a cargo run without a take, is then invisible to admission.
+  - Alternative B: restore a tag on the build's processes, which would tie an unseen orphan to its slot. Rejected: the tag is what made the taught command differ from bare `cargo` (t_0055 to t_0059, t_0061).
+  - Alternative C: the rule taught by the skill only, with no count. An owner could then run several cargo invocations under one slot, unseen by admission.
+- **OD-A9-17. `AGENTS.md`'s gate commands.**
+  - `AGENTS.md`'s gate block writes `CARGO_INCREMENTAL=0 CARGO_PROFILE_DEV_DEBUG=0` in front of `cargo test`. That is the operator's own instruction, not a form this amendment teaches, but it differs from the skill's bare rule.
+  - Recommend: leave `AGENTS.md` untouched, and add no finisher route. Agents run its gate block by hand, after a successful `slot take`, each command as its own host command that the host judges. Those commands carry the operator's own prefix, which the host judges as the operator wrote it; the skill teaches no other form. The skill names `[build] incremental = false` and `[profile.dev] debug = 0` in cargo's configuration as the operator's way to make bare cargo match, if the operator later chooses to simplify `AGENTS.md` (that change is the operator's, in chat).
+  - Rejected (t_0077, P0): pointing the gates at `cargo run … -- forge finish --gates`. A host judges the launcher, not the child `cargo test` commands, so a host that would ask about or deny a bare gate could have it run unseen; and `cargo run` may compile before the finisher takes its slot, so it is not reserve-before-launch.
+
+**Erratum E1 (accepted by the operator 2026-12-18 with the approval above; to be applied before A9-L1 is built).** The P1s of t_0080 and t_0081, at `6e06ae7`:
+1. **Exit 3 in the command contract.** Add renew's exit 3 (band not `build`) to the contract in 23.2.3 items 7 and 9: an owned, live slot still renews on exit 3. The finisher defers its next gate when the band rises. Every fallback (a refused take, a missing record, no session root, AC-A9-39's failed or ambiguous host) is band-dependent: above 30, only drafting from files already read. Test a band change between invocations, and a failed or ambiguous host above 30.
+2. **Current attribution first.** A process's current inner-root attribution takes precedence over an old `seen` record, for example after a remembered PID `exec`s a host CLI. Remembered orphans with no current root are kept. Test both cases.
+3. **Mixed-version admission.** Admission uses the deduplicated sum of register entries and unmatched `BUILD-SLOTS.md` lines. An entry matches a line by session and slice. This applies to `take` and `heavy start`. State the residual race with unlocked legacy writes.
+4. **P2: table cells.** Move the new test names in AC-A9-34 and AC-A9-37 back into their test cells.
+
+## 24. Amendment 135-A10 (approved 2026-12-18): cleaning merged worktrees
+
+**Status: approved, revision 12, at `03233a297e148d32bc706ff2c53aa1b0d57d0226`.** `approved_by: operator (2026-12-18)  # on the operator's words, "approve 135-A10 at 03233a2 with the Council waiver, accepting the two parity residuals"`, recorded by the orchestrator session that holds the operator's turn (§20.3). Those words waive the Council review; the review is the cross-family `red-team` reads t_0090 to t_0093. The two residuals accepted are those of 24.3 item 4 and 24.4: the moment between `--check` and the delete, and filter drivers and transport helpers configured in the repository. Earlier status: Revision 8 was a complete rewrite that answers the operator's words below; revision 12 answers t_0093's fixable points (replace refs and grafts, nested repositories, the remote's `HEAD` re-resolved, the guarantee about configured commands made exact) and leaves two to the operator as parity residuals (24.4); revision 11 answered t_0092 (a mount at the root kept, no branch deletion on this path, the remote's current OID checked, filters and transports named as a parity residual); revision 10 answered t_0091 (each printed line runs the read-only `delphi forge clean --check` first and deletes the branch only after the worktree; no checkout-configured command runs during reads; nested mounts kept). Revision 9 answered t_0090 (a recheck bound into each printed line, submodules kept, the report non-authorizing, the default branch verified, maintenance off in the fetch, disk per mount). An architect subagent wrote it on 2026-12-18 for the orchestrator session that holds the operator's turn. Until that approval it was a proposal, not permission to build (§22.8). The approval is the operator's own words in `approved_by`, quoting an explicit waiver of the Council review and naming the cross-family `red-team` read as the review (GOVERNANCE §1.3; the operator's answer, verbatim: "Waiver in my approval (Recommended)"). The drafting subagent wrote no approval, no waiver and no status flip (§20.3).
+
+**The reads.** The reads t_0054 to t_0083 covered revisions 1 to 7, the deleting design (a trash, a ledger, crash recovery, a GOVERNANCE §5.4 boundary). None of those parts is left, so those reads are superseded. One new cross-family `red-team` read of this revision is required before approval, in files of at most 400 lines (the tool serves at most 400 lines per file). It is spent without asking (`AGENTS.md`).
+
+**Where it comes from.** This was Part C of 135-A9, split out on the operator's words, verbatim: "Split, approve L first (Recommended)". The original request, verbatim: "clean any worktrees you can. it's worth teaching @[administrator] or the forge to clean merged worktrees in a given project too" (the mention named a role by its theme name; it is written here as the role ID).
+
+**Why it was rewritten.** Revision 7 was 1,058 lines and 33 to 44 hours. The operator, verbatim, 2026-12-18: "it's 33-44h of work to clean up unused worktrees? i'm constantly typing "clean up any worktrees" and it just gets done, but automating it is that much work and this much concern? why?" Then: "i don't want a safety net just keep the disk clean. so yes please do revise". The draft had grown because Delphi itself deleted, unattended. That needed a §5.4 exception, a boundary, a trash, a ledger and crash recovery. This revision follows the operator's parity rule, verbatim: "if delphi security is more rigid than the CLI tooling we're running in it risks losing the operator entirely … there's no point in lowering our capabilities if the security is theater only". 135-A9 revision 11 made the same move for cargo.
+
+Spec 135 keeps its status and its original `approved_by`. Sections 1 to 23 are not edited.
+
+### 24.1 The design in three parts
+
+1. **`delphi forge clean` only reports.** It deletes nothing and writes nothing in any repository except the one fetch of 24.3. For each worktree it prints `remove` or `keep: <reason>`, and for each `remove` it prints the exact commands.
+2. **The agent's host runs those commands** as the agent's own host commands, which its host judges, as when the operator types "clean up any worktrees".
+3. **A skill** tells agents when to run it: after each merge, on demand, and when the disk is above `[forge] disk_clean_percent`.
+
+### 24.2 The rule: remove or keep
+
+A worktree is `remove` only when all of these hold. Otherwise it is `keep`, with the first failing reason.
+
+| Check | Keep reason when it fails |
+| :-- | :-- |
+| Its work is on `origin/<default>` (below). | `not on origin/main (<why>)` |
+| No uncommitted tracked change: `git status --porcelain=v1 -z` shows no tracked entry. | `uncommitted tracked change` |
+| No hidden tracked change: `git ls-files -v -z` shows no lowercase tag (assume-unchanged) and no `S` (skip-worktree). The flag alone decides, because `--force` would delete an edit that `git status` does not show. | `hidden tracked change (<path>)` |
+| No live forge claim (§4.3) on its path or branch, no live key (§22.4) bound to it, no live slot or heavy entry (§19.4, §23.2.3) whose owner's working directory is inside it. | `live claim`, `live key`, `live slot` |
+| No live process of the same user has its working directory inside it. The line names the PID and process name, never arguments. | `process inside (<pid> <name>)` |
+| It is not the main checkout and not the current directory of the `delphi` process. | `main checkout`, `current directory` |
+| It has a branch, is not locked, has no rebase, merge, cherry-pick or bisect in progress, and its directory exists. | `detached`, `locked`, `operation in progress`, `directory missing` |
+| No mount point is at its root or below it (from the mount table, and the root's `st_dev` equals its parent directory's), so the recursive delete stays on the filesystem that holds its parent. | `mount at or below root` |
+| No nested repository or worktree link lies below it: no `.git` file or directory below its root, ignored or not. | `nested repository` |
+| It has no populated submodule (`git submodule status --recursive` lists none initialised; a failed listing keeps it). A submodule's own edits are invisible to the superproject's status and index, so a populated one keeps the worktree. | `populated submodule` |
+| Every store and process table above could be read. | `ownership unknown (<what>)` |
+| Its path and branch hold no control character, so the printed command is exact. | `unprintable path` |
+
+**Untracked and ignored files do not block removal.** The operator decided earlier, verbatim: "Yes, delete everything".
+
+**Work on origin/main.** `<default>` is the branch the remote names now: `git ls-remote --symref origin HEAD`, read in the same run as the fetch. If that fails, or the local `refs/remotes/origin/HEAD` names another branch, every worktree is kept with `default branch uncertain`. Either proof is enough:
+- **A merged pull request.** `gh pr list --repo <owner>/<name> --head <branch> --state merged --json number,headRefOid,baseRefName,mergeCommit,isCrossRepository` returns a row where all of these hold:
+  - `isCrossRepository` is `false`;
+  - `baseRefName` is `<default>`;
+  - `mergeCommit.oid` is reachable from `origin/<default>`;
+  - the tip equals `headRefOid`, or the tip is an ancestor of `origin/<default>`.
+
+  `<owner>/<name>` and the host come from `git remote get-url origin`, and `gh` is called with `--repo <host>/<owner>/<name>`, so the lookup is bound to that remote's host. A remote that is not a GitHub URL, a null field, or a `gh` failure fails this proof.
+- **Pushed and gone.** No pull request exists, the tip is an ancestor of `origin/<default>`, and the branch's configured upstream is absent from `git ls-remote --heads origin`. A branch with no upstream is kept: it cannot be told apart from a new worktree.
+
+### 24.3 The command
+
+~~~
+delphi forge clean [--project <path>] [--json]
+~~~
+
+1. **The project.** `--project` takes a checkout or any of its worktrees (default: the current directory's repository). Every worktree in `git worktree list --porcelain` is judged. No other repository is touched.
+2. **The fetch, first.** `git -c core.hooksPath=/dev/null -c maintenance.auto=false -c gc.auto=0 -c fetch.writeCommitGraph=false fetch --no-auto-maintenance --no-auto-gc --no-write-commit-graph --no-tags --no-prune --no-write-fetch-head --no-recurse-submodules --refmap= origin +refs/heads/<default>:refs/remotes/origin/<default>`. It writes only that ref, its reflog and new objects, and nothing outside `refs/remotes/origin/*`; no maintenance, gc or commit-graph write runs. A shallow repository (`git rev-parse --is-shallow-repository`) keeps every worktree with `shallow repository`. The command is therefore a fetch plus a report, not read-only; it never changes a worktree or a local branch. **If the fetch fails,** the report says `fetch failed: <error>`, every worktree is `keep: fetch failed`, and no command is printed. Inside a sandbox that has no network, this is what happens.
+3. **Reads.** Every git read runs with `GIT_OPTIONAL_LOCKS=0`, so `git status` does not rewrite the index, and with `-c core.fsmonitor=false -c core.hooksPath=/dev/null -c credential.helper= ` and `GIT_TERMINAL_PROMPT=0`, and with `GIT_NO_REPLACE_OBJECTS=1` and a refusal of grafted history (`info/grafts` present keeps every worktree with `grafted history`), so the ancestry proof reads the real commit graph. Fsmonitor, hooks and credential helpers are disabled; filter drivers and transport helpers are not, as 24.4 states. Every git exit status is checked; a non-zero one is a failed read, never empty output. A read that fails keeps that worktree with `unreadable (<read>)`.
+4. **The report.** The first line gives disk use: `disk: <p>% used on <mount> (limit <n>%)`. Here `<p>` comes from `statvfs`, one line per filesystem that holds a worktree or the common git directory, each row naming its mount, and `<n>` is `[forge] disk_clean_percent`. `above_limit` is per mount. Then one row per worktree, then the commands for every `remove` row, in order, single-quoted:
+
+   ~~~
+   delphi forge clean --check '<path>' '<tip>' '<branch>' && git -C '<main checkout>' worktree remove --force '<path>'
+   ~~~
+
+   One line per `remove` row, bound to what was inspected. `--check` is read-only and deletes nothing. It reruns every rule of 24.2 on that one worktree, including claims, keys, slots, processes, submodules and nested mounts, and also requires the tip and branch to equal those printed, and the remote's `HEAD`, re-resolved with `git ls-remote --symref origin HEAD`, to name the same `<default>` at the same OID as the local `origin/<default>` used for the proof; a rewound or moved remote, or a failed lookup, fails the check. It exits 0 only when all hold, and 1 on any change, any failed read or any error (a failed `git` command is never taken as empty output). So the delete runs only if it passes at that moment. **No branch is deleted on this path:** a branch costs no disk space, and `delphi merge cleanup <n>` removes merged branches with spec 094's proof. `--force` is needed because of the ignored and untracked files, and it is safe only because `--check` passed just before. What remains is the moment between `--check` and the delete: a claim, a process or a mount that appears in it is not seen. That is accepted with the late process of 24.4, as the same gap exists when the operator asks by hand.
+5. **`--json`** prints the same data (`--check` prints no data, only its exit status and one line naming the rule that failed): `disk [{mount, percent, limit, above_limit}]`, each row's `mount`, `fetch {ok, error}`, and `rows [{path, branch, verdict, reason, commands}]`. It is validated against `schemas/forge-clean.schema.json`.
+6. **Exit codes.** For `--check`: 0 when every rule holds, 1 otherwise. For the report: 0 once a report is printed, including when every worktree is kept. 4 when the repository or `git worktree list` cannot be read; then no command is printed.
+7. **Processes.** It starts `git` and `gh` only, recorded in `crates/delphi/tests/spawn_sites.toml`. It signals nothing and never reads stdin.
+
+### 24.4 Who deletes, and on what authority
+
+The agent's host runs the printed commands as the agent's own host commands, and its host judges them. Delphi grants nothing and runs no delete. So there is no GOVERNANCE §5.4 exception, no boundary, no trash, no ledger, no crash recovery and no charter change. §5.4 governs what Delphi's own paths do, and this amendment adds no Delphi path that deletes.
+
+**Filters and transports, by the parity rule.** A filter driver or a transport helper configured in the repository runs whenever any agent or the operator runs `git status` or `git fetch` there, and every agent already does so many times a session. `forge clean` adds no new way for such a program to run, so it does not try to block one, which git does not let a caller do in general anyway. This is accepted under the operator's parity rule quoted above and named here as a residual; the fetch uses `origin`'s configured URL only, and fsmonitor, hooks and credential helpers stay disabled where git allows it (24.3 item 3).
+
+**The report authorizes nothing.** A `remove` row is a fact, not a permission. The printed lines are run only from a host shell the agent's host already lets it use and judges (Claude Code's Bash, Copilot's shell, agy's shell), exactly as when the operator asks by hand. A Delphi seat, a bridge worker or any path that runs through Delphi's tool gate never runs them on the report's word: there they stay subject to the gate's own decision (GOVERNANCE §5.4, §5.5), and the skill says so. Taint rules are unchanged.
+
+Two residuals are accepted, by the operator's "i don't want a safety net just keep the disk clean":
+- **A crash during a delete** leaves what plain git leaves: a partly deleted tree, or a stale registration that `git worktree prune` clears. The next report keeps it (`unreadable` or `directory missing`), and the operator or an agent clears it by hand.
+- **A process that enters the worktree after the report** can lose what it writes. This is the same residual as when the operator asks by hand.
+
+### 24.5 The skill
+
+A new section, "Cleaning merged worktrees", goes in `skills/worktree-isolation/SKILL.md`. That skill already creates and prunes worktrees, and any role, the administrator included, can load it. It tells agents to:
+- run `delphi forge clean` after each of their merges, then run the printed commands. The operator, verbatim: "clean on every merge. once everything is on main we don't need to be precious about it";
+- run it on demand, when the operator asks for a clean;
+- run it before taking a build slot (§23), and when its disk line shows usage above the limit (`above_limit: true`), run the printed commands before building. The operator, verbatim: "if the disk is above a configurable limit for space — let's call it 85% for now — that an agent could automatically purge…";
+- run the printed lines only from its host's own shell, never through a Delphi tool or seat, and straight after the report;
+- under disk pressure, act only on `remove` rows on the mount that is above the limit;
+- delete only worktrees the report marks `remove`, and touch nothing else: no `target/` directories, no other projects, no `keep` rows, no `git worktree prune`.
+
+`[forge] disk_clean_percent` is an integer from 50 to 99, default 85. A value outside that range is refused when the configuration loads.
+
+### 24.6 `delphi merge cleanup`
+
+Spec 094's worktree removal in `delphi merge cleanup` (§3.3, `crates/delphi/src/merge/cleanup.rs`) stays exactly as it is. This amendment does not widen it, does not call it, and touches no path under `crates/delphi/src/merge/` or `merge-gates.toml`. Revision 3's finding that it does not read forge claims (t_0060) is out of scope here. It is no worse than today.
+
+### 24.7 Superseded decisions
+
+| The operator's earlier words (verbatim) | Disposition |
+| :-- | :-- |
+| "Agents after N days" (who empties the trash) | Dropped: there is no trash. |
+| "make the delete default 2 days" (`trash_keep`) | Dropped, superseded by "i don't want a safety net". |
+| "and let's make sure we can purge on demand please? busy build sprints need it" (`--purge`) | Becomes running `delphi forge clean` on demand (24.5). |
+| "…an agent could automatically purge the oldest remaining files to get below the threshold automatically" (`trash_disk_limit`) | Becomes `[forge] disk_clean_percent`, which triggers a clean (24.5). Nothing is ordered oldest first, since only `remove` rows go. |
+| "Yes, delete everything"; "clean on every merge…" | Kept (24.2, 24.5). |
+
+`clean_irreversible`, the A10-G1 charter note, the shared gated module and the after-merge hook in `merge::run` are dropped with the trash. Old open decisions OD-A10-1 to OD-A10-14 are withdrawn.
+
+### 24.8 Slices
+
+| Slice | Criteria closed | Files | Hours (est.) | Depends on | Blocked by |
+| :-- | :-- | :-- | --: | :-- | :-- |
+| A10-S0 | AC-A10-1 | this section, `compiled/`; no tracker file | under 1 | none | the operator's approving words, with the waiver (Status) |
+| A10-C1 | AC-A10-2 to AC-A10-13 | **New** `crates/delphi/src/forge_clean.rs` with its tests. **Changed:** `forge_cmd.rs`, `main.rs` (`CMDS`), `machine.rs` (process working directories, `statvfs`), `spawn_sites.toml`, `disk_clean_percent` in `config.example.toml`, `delphi-adapter/src/config.rs`, `schemas/config.schema.json` and `docs/reference/config.md`; `schemas/forge-clean.schema.json`; `skills/worktree-isolation/SKILL.md`, the catalog, worker files and pack goldens; regenerated `docs/reference/`; tracker `135/A10-C1.md` | 3-5 | A10-S0 | none: no gate path, so it merges on the operator's words in chat |
+
+### 24.9 Acceptance criteria and tests
+
+All rows use real git with fixture repositories and a fake `gh`.
+
+| AC | Criterion | Test |
+| :-- | :-- | :-- |
+| AC-A10-1 | `delphi specs compile`, `delphi lint --repo .`, and the `spec_refs` and `compiled_specs` tests pass with this section. | existing tests |
+| AC-A10-2 | A squash-merged worktree whose tip equals `headRefOid`, with the merge commit on `origin/main`, holding ignored `target/` and `.env` and an untracked `notes.txt`, is `remove`, with exactly the two commands of 24.3 item 4. The test then runs them: the directory and registration are gone, ignored files included. | `remove_takes_ignored_and_untracked`, `printed_commands_remove_the_worktree` |
+| AC-A10-3 | A merge-commit merge, and a no-PR branch whose upstream was deleted, are `remove`. A no-PR branch that is an ancestor of `origin/main` with no upstream (a new worktree) is `keep: not on origin/main`. | `merge_commit_and_gone_upstream_remove`, `fresh_branch_is_kept` |
+| AC-A10-4 | Not on main, one case each, all kept: an open PR, a closed PR, commits after the merged PR not on main, a PR into `release/1.0`, a fork's PR (`isCrossRepository: true`), a row with a null field. | `not_on_main_keeps` (one case each) |
+| AC-A10-5 | One case per remaining keep reason of 24.2, each kept with its reason and no command printed: uncommitted change, live claim, key, slot, process inside, main checkout, current directory, detached, locked, operation in progress, directory missing, ownership unknown, unprintable path. | `each_keep_reason` (one case each) |
+| AC-A10-6b | Between report and execution, one case each: a tracked edit, a moved tip, a switched branch, a claim taken, a submodule initialised and edited, an index made unreadable. In each, `--check` exits 1, and the printed line removes no worktree and deletes no branch. A worktree with a mount point below it, and one whose root is itself a mount point, are each `keep: mount at or below root`. A remote rewound after the fetch, and a remote whose `HEAD` moved to `trunk` with `main` unchanged, each make `--check` exit 1. A worktree holding an ignored nested clone is `keep: nested repository`. A replace ref that makes the tip look merged does not make it `remove`. The printed line holds no `branch -d`. A checkout whose `core.fsmonitor` names a script that writes a marker leaves no marker after a report or a `--check`. A worktree with an initialised submodule holding an edit, with `submodule.<name>.ignore=all`, is `keep: populated submodule`. A remote whose default branch moved from `main` to `trunk` while the local `origin/HEAD` still names `main` keeps every worktree with `default branch uncertain`. | `printed_line_rechecks` (one case each), `mount_at_or_below_root_keeps`, `rewound_remote_fails_check`, `moved_remote_head_fails_check`, `nested_repository_keeps`, `replace_refs_ignored`, `fsmonitor_never_runs`, `populated_submodule_keeps`, `moved_default_keeps` |
+| AC-A10-6 | Hidden flags: an edited file marked assume-unchanged, one marked skip-worktree, and a flag with no edit. `git status` is clean for all three, and each is `keep: hidden tracked change (<path>)`. | `assume_unchanged_keeps`, `skip_worktree_keeps`, `flag_without_edit_keeps` |
+| AC-A10-7 | A failed fetch (unreachable remote) keeps every worktree with `fetch failed`, prints no command, and exits 0. A failing `gh` keeps every worktree that needs the PR proof. | `failed_fetch_keeps_everything`, `failed_gh_keeps` |
+| AC-A10-8 | The report writes nothing. Snapshots (path, type, size, content hash) of every file under the common git directory and every worktree, taken before and after a run, differ only in `refs/remotes/origin/<default>`, its reflog, and new files under `objects/`. Each worktree's `index` keeps its bytes and mtime. A recording runner shows no `worktree remove`, `prune` or `lock`, no `branch`, no `update-index`, and `GIT_OPTIONAL_LOCKS=0` on every read. | `report_writes_nothing`, `report_runs_no_mutating_git` |
+| AC-A10-9 | The fetch's write set. With `remote.origin.prune=true`, `tagOpt=--tags`, an extra refspec `+refs/heads/*:refs/remotes/mirror/*` and a `reference-transaction` hook, `maintenance.auto=true`, `gc.auto=1` and `fetch.writeCommitGraph=true`, no `objects/info/commit-graph*` or maintenance lock appears, a `for-each-ref` snapshot changes only `refs/remotes/origin/<default>`, no tag is added or removed, and the hook's marker file is absent. | `fetch_writes_only_origin_default` |
+| AC-A10-10 | `--json` validates against `schemas/forge-clean.schema.json` and carries the same rows and commands as the text. A branch name with quotes or escape characters prints tamed, and its command is quoted exactly. | `clean_json_validates`, `clean_quotes_and_tames` |
+| AC-A10-11 | With a faked `statvfs` and worktrees on two mounts, one disk line per mount appears and `above_limit` follows `disk_clean_percent` per mount. The default is 85, and 49 or 100 is refused at load. | `disk_line_and_limit`, `disk_clean_percent_config` |
+| AC-A10-12 | `skills/worktree-isolation/SKILL.md` has the section of 24.5, naming the merge, on-demand and disk triggers, "only `remove` rows", "only from the host's own shell, never through a Delphi tool or seat", and the per-mount rule. The catalog, worker files and pack goldens match. | golden tests |
+| AC-A10-13 | `docs/reference/cli.md`, `delphi.1`, `catalog.md` and `config.md` are regenerated. `merge cleanup`'s existing tests pass unchanged, and the slice's diff touches no path under `crates/delphi/src/merge/` (recorded in the tracker). | `cargo test -p delphi --test docs`, existing merge tests |
+
+### 24.10 Not verified
+
+- That `git worktree remove --force` deletes ignored files in every layout (relative worktree links, a nested ignored `.git`, read-only files). AC-A10-2 tests one layout.
+- How the process check is done on macOS: `proc_pidinfo(PROC_PIDVNODEPATHINFO)` in process, or `lsof -d cwd`, which would add a spawn site. Also whether `machine.rs` already has a reader. If it does not, A10-C1 takes 1 to 2 more hours.
+- The check's cost: one process-table scan, plus one `gh` call per branch, for tens of worktrees. Not measured.
+- That `gh pr list --head` returns `mergeCommit` for squash and rebase merges, and that `--refmap=` stops updates through the configured refspecs. AC-A10-3 and AC-A10-9 decide.
+- That `GIT_OPTIONAL_LOCKS=0` keeps `git status` from rewriting the index on the installed git. AC-A10-8 decides.
+- That `statvfs` usage matches the figure the operator means by "85%" on APFS.
+
+**Erratum E1 (approved 2026-12-19 by the operator, at d850f7b, in the words "approve 135-A10 erratum E1 at d850f7b with the Council waiver, accepting the cache residual"; Council review waived by those words; revised after cross-family reads t_0095, t_0001 and t_0002; the accepted residual is the tagged-cache one stated in item 2): stale build caches.** Input from the Copilot session's cleanup on 2026-12-18 (message 035 in the shared review folder): build caches whose worktree is gone held more disk than the worktrees themselves, about 19 GB of target directories under `~/.cache` and a 37 GB merge-tool cache. At this erratum's writing, four `~/.cache/delphi-target-*` directories held about 40 GB. 24.5's "no `target/` directories" stays for target directories inside worktrees, which go with the worktree; this erratum adds caches outside them.
+
+1. **What is reported.** `delphi forge clean` also lists every directory matching `[forge] cache_globs` (default `["~/.cache/delphi-target-*", "~/.cache/delphi-*-target"]`), with its size, as `remove-cache` or `keep-cache: <reason>`. Nothing outside those globs is ever listed. A merge-tool or other cache is listed only if the operator adds its glob.
+2. **`remove-cache` needs all of these.** Not modified for `[forge] cache_idle_hours` (default 24), measured as the newest mtime of any file or directory in it, its root included, so a cache a build is filling is never stale. A build idle between writes for longer than that and holding no file open is not covered; builds under §23 hold a slot that names their target directory, which keeps it. No live process of the user has its working directory or an open file inside it (`keep-cache: in use (<pid> <name>)`). No live build slot or heavy entry names it. It is a real directory owned by the user, and neither it nor any ancestor is a symlink (`keep-cache: not a plain directory`). No mount point is at it or below it, the same rule as 24.2 (`keep-cache: mount at or below root`). Its path matches a glob of the current configuration (`keep-cache: outside globs`). **It proves it is a cache:** its root holds a `CACHEDIR.TAG` file whose first line is the standard signature `Signature: 8a477f597d28d172789f06886806bc55`, which cargo writes into every target directory (`keep-cache: no cache tag`). The tag must be a regular file, not a symlink or FIFO, opened with `O_NOFOLLOW | O_NONBLOCK` and read for at most 64 bytes. **By definition, a tagged directory under the operator's cache globs is disposable:** the globs name Delphi's build-cache locations, and nothing kept there is a backup. Copying something irreplaceable into such a directory is a residual accepted under the parity rule, the same as keeping it in a worktree's `target/`. A directory without the tag is reported, never given a removal line, so a broad glob cannot turn a checkout or backup into a candidate. Any read that fails keeps it (`keep-cache: unreadable`).
+3. **The printed line**, run by the agent's host as for worktrees (24.4), never by Delphi:
+
+   ~~~
+   delphi forge clean --check-cache '<path>' && rm -rf -- '<path>'
+   ~~~
+
+   `--check-cache` is read-only, reruns item 2 on that one path, glob membership against the configuration read at that moment included, and exits 0 only when every rule holds. The moment between it and `rm` is the residual 24.4 already accepts. Paths are printed with the same exact quoting as 24.3, so a quote or control character in a path cannot break the line (a path with a control character is `keep-cache: unprintable path`).
+4. **Disk trigger.** The disk line and `above_limit` of 24.3 count the filesystems that hold listed caches. Under disk pressure the skill (24.5) acts on `remove-cache` rows on the pressured mount as well as `remove` rows.
+5. **JSON and config.** `--json` gains `caches [{path, bytes, verdict, reason, commands}]`. `cache_globs` (array of strings, each expanded from `~` only, no other expansion; read from the operator's `config.toml` only, never from a project's files, so a checkout cannot widen it) and `cache_idle_hours` (integer, 1 to 720) go in the config schema and its docs.
+6. **Tests (AC-A10-14).** Against a fixture home: a stale target cache is `remove-cache` with its line; one modified 10 minutes ago, one with a process whose working directory is inside, one that is a symlink, and one named in a live slot are each `keep-cache` with their reason; a directory outside the globs is never listed; `--check-cache` exits 1 after a file inside is touched, for a path outside the globs, and after its glob is removed from the configuration; a cache reached through a symlinked ancestor and one with a mount below it are kept; a directory matching a glob but without `CACHEDIR.TAG` is `keep-cache: no cache tag`, as is one whose `CACHEDIR.TAG` is a symlink or a FIFO (the scan does not hang); a cache whose newest change is a file moved in or removed a minute ago is kept; a path holding an apostrophe prints a line that removes exactly it; the printed line removes only that directory. Tests: `stale_cache_is_listed`, `each_keep_cache_reason`, `outside_globs_never_listed`, `check_cache_rechecks`.
+7. **Hours.** A10-C1 grows by about 1 to 2 hours (to 4 to 7).

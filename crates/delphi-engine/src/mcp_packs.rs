@@ -15,12 +15,12 @@ const MAX_PACK: usize = 256 * 1024;
 
 /// What the team card insertion adds before the card's own text (spec 106 §16.1 item 2: the heading counts against the card block).
 const CARD_HEADING: &str = "\n## Team capability card (generated)\n";
-/// The base pack's cap: §11 G1 item 3's 26 KiB for the orchestrator's compact pack, measured before the card block is inserted.
-pub const BASE_PACK_CAP: usize = 26_624;
+/// The base pack's cap: §11 G1 item 3's cap (27,648 bytes since Erratum 2) for the orchestrator's compact pack, measured before the card block is inserted.
+pub const BASE_PACK_CAP: usize = 27_648;
 /// The card block's budget: its heading, delimiters, separators and rows.
 pub const CARD_BLOCK_MAX: usize = 4_096;
 /// The whole pack's budget, base plus card block.
-pub const WHOLE_PACK_MAX: usize = 30_720;
+pub const WHOLE_PACK_MAX: usize = 31_744;
 
 /// The faults of the three budgets of spec 106 §16.1 (items 1 to 3), each judged on its own so that neither part borrows the other's room.
 pub fn card_budget_faults(base: usize, block: usize, whole: usize) -> Vec<String> {
@@ -808,7 +808,7 @@ impl Packs {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::workspace::tests::make_workspace;
     use std::fs;
@@ -1263,5 +1263,37 @@ mod tests {
         fs::write(p.ws.dir.join("base/skills/tdd-execution/SKILL.md"), "changed").unwrap();
         assert!(p.skill("tdd-execution").unwrap_err().contains("does not match its lock entry"));
         assert!(p.skills().unwrap().is_empty());
+    }
+
+    /// The red-team's parity test (`specs/001` §6I, 001-A10), verbatim from its manifest: §2 item 4 and the §3 "Security theater" blind
+    /// spot. Shared with the seat-brief test in `council.rs`.
+    pub(crate) fn red_team_parity_texts() -> [String; 2] {
+        let m = include_str!("../../../agents/red-team/AGENT.md");
+        let cut = |from: &str, to: &str| -> String {
+            let i = m.find(from).unwrap_or_else(|| panic!("the red-team manifest lacks {from}"));
+            let j = m[i..].find(to).unwrap_or_else(|| panic!("the red-team manifest lacks {to} after {from}")) + i;
+            m[i..j].trim_end().to_string()
+        };
+        [cut("4. **The parity test (no security theater", "\n## 3."), cut("- **Security theater:**", "\n## 4.")]
+    }
+
+    /// The phrases `specs/001` §6I AC 001-A10-1 names.
+    pub(crate) const RED_TEAM_PARITY_PHRASES: [&str; 8] = ["GOVERNANCE §5.13", "effective policy", "never replaces an effective host denial", "Unknown is not permission", "§5.4", "rejects legitimate work", "is not a gate", "is withdrawn"];
+
+    // `specs/001` §6I AC 001-A10-2: `get_agent` for the red-team carries the parity test (§2 item 4 and the §3 blind spot) whole, at both
+    // details: neither text is marked inside-only, so the compact pack does not drop it.
+    #[test]
+    fn red_team_pack_carries_the_parity_test() {
+        let (_t, p) = fixture();
+        let compact = p.pack_for("red-team", false, Detail::Compact, Some("claude-code")).unwrap();
+        let full = p.pack_for("red-team", false, Detail::Full, Some("claude-code")).unwrap();
+        for (detail, pack) in [("compact", &compact), ("full", &full)] {
+            for text in red_team_parity_texts() {
+                assert!(text.len() > 200 && pack.contains(&text), "the {detail} pack lacks, whole: {text}");
+            }
+            for phrase in RED_TEAM_PARITY_PHRASES {
+                assert!(pack.contains(phrase), "the {detail} pack lacks `{phrase}`");
+            }
+        }
     }
 }
