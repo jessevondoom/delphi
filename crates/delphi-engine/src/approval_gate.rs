@@ -15,10 +15,17 @@ use std::collections::HashMap;
 use std::sync::Mutex;
 use std::time::Instant;
 
-/// The plan hash of the plan a card renders: a dispatch card's own `plan_hash` (E3-1), and for any other card its action, whose hash
-/// is the card hash, so a plan that changed between render and answer is refused either way.
+/// The plan hash of the plan a card renders: a dispatch card's own `plan_hash` (E3-1), and for any other card a hash of the
+/// security-relevant fields the card displays (the tool, the pattern, the tier, the worktree, the workspace and the action's hash),
+/// each length-delimited by JSON, so a change to anything the operator was shown is a different plan. The agent's own summary is
+/// displayed but is not security-relevant: it is not bound. (For a broker card the action that runs is the request object itself,
+/// so the check at launch (`Ledger::consume`) re-derives this hash from it; a dispatch plan is re-evaluated at its own launch, E3-1.)
 pub fn plan_hash_of(r: &Request) -> String {
-    r.payload["plan_hash"].as_str().filter(|h| !h.is_empty()).map(String::from).unwrap_or_else(|| r.payload_blake3.clone())
+    if let Some(h) = r.payload["plan_hash"].as_str().filter(|h| !h.is_empty()) {
+        return h.to_string();
+    }
+    let fields = [r.tool.as_str(), r.pattern.as_str(), &format!("{:?}", r.tier), r.worktree.as_deref().unwrap_or(""), r.workspace.as_str(), r.payload_blake3.as_str()];
+    hash_text(&serde_json::to_string(&fields).unwrap_or_default())
 }
 
 /// The ledger, the clients' authentication and the audit records of answers that went through it.
@@ -115,9 +122,22 @@ impl Broker {
         let now = Instant::now();
         let token = self.gate.ledger.answer(&who, &s, now).map_err(GateError::Refused)?;
         self.gate.ledger.consume(&token, &plan_hash_of(&card), now).map_err(GateError::Refused)?;
-        let r = self.resolve_bound(a.workspace, a.id, a.hash, answer, by).map_err(GateError::Resolve)?;
-        self.gate.origins.lock().unwrap().insert(a.id.into(), Ledger::record(&token));
-        Ok(r)
+        // The audit record is stored before the answer commits, so the waiter that wakes on the commit always finds it (an answer that
+        // then loses its race takes the record back).
+        let mut rec = Ledger::record(&token);
+        if kind == ClientKind::App {
+            // What the daemon cannot check itself: the window's `trusted` and `on_button` are the renderer's own report (§24.14 E3-6
+            // item 3 wants a confirmation minted in the Tauri side's trusted UI; that is not built). Only `past_guard` is the bridge's.
+            rec["renderer_claims"] = json!(["trusted", "on_button"]);
+        }
+        self.gate.origins.lock().unwrap().insert(a.id.into(), rec);
+        match self.resolve_bound(a.workspace, a.id, a.hash, answer, by) {
+            Ok(r) => Ok(r),
+            Err(e) => {
+                self.gate.origins.lock().unwrap().remove(a.id);
+                Err(GateError::Resolve(e))
+            }
+        }
     }
 
     /// The audit record of a card's gated answer (operator, client, origin, `paste_observed`, ids and hashes; no secret), once.
@@ -196,7 +216,19 @@ mod tests {
         let b = Broker::new("ap_");
         let r = card(&b, "t1");
         let shown = b.card(&r);
-        assert_eq!(shown["plan_hash"], json!(r.payload_blake3), "a card with no plan of its own binds its action");
+        assert_eq!(shown["plan_hash"], json!(plan_hash_of(&r)));
+        // every displayed security-relevant field is bound; the agent's own summary is not
+        for (what, changed) in [
+            ("tool", Request { tool: "shell".into(), ..r.clone() }),
+            ("pattern", Request { pattern: "write_file y".into(), ..r.clone() }),
+            ("tier", Request { tier: Tier::Red, ..r.clone() }),
+            ("worktree", Request { worktree: Some("/w".into()), ..r.clone() }),
+            ("workspace", Request { workspace: "ws_other".into(), ..r.clone() }),
+            ("action", Request { payload_blake3: "ff".into(), ..r.clone() }),
+        ] {
+            assert_ne!(plan_hash_of(&changed), plan_hash_of(&r), "{what}");
+        }
+        assert_eq!(plan_hash_of(&Request { summary: "other words".into(), ..r.clone() }), plan_hash_of(&r), "the summary is the agent's words");
         assert!(shown["instance"].as_str().is_some_and(|i| i.len() == 32));
         let dispatch = Request { payload: json!({"tool": "dispatch_agent", "plan_hash": "ph1"}), ..r };
         assert_eq!(plan_hash_of(&dispatch), "ph1", "a dispatch card binds the plan it shows");

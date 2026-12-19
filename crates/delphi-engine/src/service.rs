@@ -5694,9 +5694,14 @@ impl EngineService {
     /// answers, the same refusals and the same bound check for either, so an app answer is exactly a console answer with another `by`.
     ///
     /// `specs/058` §24.14 E3-6: an approving answer from the app must carry the renderer's evidence (`trusted`, `on_button`,
-    /// `past_guard`) and the card's `instance` and `plan_hash`, and goes through the approval gate. From a console it goes through the
-    /// gate when it carries an `origin` report (an inline `delphi chat`); the plain line console sends none, its reader cannot see a
-    /// paste, and it answers through the bound check alone until part 2a (spec 146 AC-1 and AC-3). A denial is never gated.
+    /// `past_guard`) and the card's `instance` and `plan_hash`, and goes through the approval gate. **Known gaps (part 2a and later):**
+    /// - A console approval is gated only when it carries an `origin` report, so an absent `origin` takes the legacy `resolve_bound`
+    ///   branch: **terminal enforcement is not in this change.** Part 2a (spec 058 §26, spec 146 §18) makes the `tty_card_code` origin
+    ///   mandatory for every terminal allow and closes that branch.
+    /// - The app's `trusted` and `on_button` are the renderer's report; the bridge attests only `past_guard`. A one-use confirmation
+    ///   minted in the Tauri side's trusted UI and verified by the daemon is not built.
+    /// - `approval.relay_resolve` (below) can allow a non-Red card through `resolve_bound` without the gate.
+    /// A denial is never gated.
     pub(crate) fn resolve_card(&self, p: &Value, by: &str, client: ClientKind) -> RpcOutcome {
         // Bound to the card, its workspace and the exact action shown (`specs/137` AC-20).
         let (Some(id), Some(hash), Some(ws)) = (p["approval_id"].as_str(), p["payload_blake3"].as_str(), p["workspace"].as_str()) else {
@@ -5742,6 +5747,10 @@ impl EngineService {
     /// "allow similar"), and **cannot allow a Red card**, whatever the channel, so a stolen mailbox or chat
     /// account can deny anything but approve only what the operator already treats as routine. The answer is
     /// still bound to the payload hash and still loses to an earlier answer or a timeout.
+    ///
+    /// **Known gap** (`specs/058` §24.14 E3-6, not closed by the approval gate): an allow through this method commits through
+    /// `resolve_bound` without the ledger, so it carries no origin evidence, no instance and no plan hash. Its limits above (non-Red,
+    /// no merge, no withheld card, step-up for Red) are its only guard until the relay is routed through the gate.
     fn approval_relay_resolve(&self, p: Value, ctx: CallContext) -> RpcOutcome {
         if ctx.scope != Scope::Relay {
             return Err(err(code::FORBIDDEN, "this method is for the relay scope; the console uses approval.resolve"));
