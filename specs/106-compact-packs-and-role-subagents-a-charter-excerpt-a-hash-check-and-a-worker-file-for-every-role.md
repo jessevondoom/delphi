@@ -782,7 +782,7 @@ Only cut exact duplicate sentences, with no markers. That saves about 0.5 KB; X1
 ### 18.10 Erratum 106-A9-E1 (draft): S1's estimate, AC 4's orchestrator bound, and X10's punctuation
 
 **Status: draft.** Two facts found while building A9 (#1361, branch `build/106-a9-pack-compaction` at `2b3d2333e`). Not yet approved. No bound is raised and no authority changes.
-- **Reviews.** Cross-family red-team read t_0014: changes, no P0. Answered in this revision. The approval needs this revision's read to come back with no P0.
+- **Reviews.** Cross-family red-team reads t_0014 and t_0015: changes, no P0. Answered in this revision. The approval needs this revision's read to come back with no P0.
 - **Approval record.** E1's approval is its own. The session holding the operator's words records it in this heading and as a separate clause of the frontmatter's `approved_by`. A9's status line and its clause in `approved_by` do not change.
 - **What it replaces.** Exactly three passages of §18, given in items 1 to 3. Nothing else in §18 changes. That includes AC 4's other sentences: A9's re-measure and §9 update in its own pull request, and the re-measure from the combined tree in S9.
 
@@ -793,9 +793,19 @@ Only cut exact duplicate sentences, with no markers. That saves about 0.5 KB; X1
    "Every compact pack except the orchestrator's is ≤ its pre-A9 size. The orchestrator's base pack is ≤ 27,556 bytes, its post-A9 measured size, which allows S1's measured delta and nothing more. The change that drops item 11's "once built" lowers this bound to the size it then measures (27,545 expected). The pin-plus-10% check of §9 and the checks of §16.1 (the base cap of 27,648, the card's 4,096, the whole pack's 31,744) still apply, each on its own and unchanged."
 
    **S9 (`specs/087` §14 S9).** S9 also edits the orchestrator's manifest. Its merge depends on these conditions:
-   - **Measure first.** S9's pull request measures the orchestrator's base pack on the rebased combined tree, and states S9's own delta against the post-A9 size, apart from A9's.
-   - **Over the base cap.** If the combined base pack is over 27,648 bytes, S9 does not merge. A separate change that trims the base lands first (§16.1 item 4). The card is never shortened to make room, and no pin or bound is moved to get past the failure.
-   - **Within the cap but over the post-A9 size.** S9 may move AC 4's orchestrator bound to its measured combined size, never above 27,648, and only with its own delta reported as above.
+   - **The operative bound.** The operative bound is AC 4's orchestrator bound as it stands on `main` when S9 is rebased: 27,556, or lower where a later change has lowered it.
+     - Two kinds of change can lower it: one that drops item 11's "once built", and one that trims the base pack.
+     - Each such change records its own before and after measurement and its new bound in its own pull request. S9 does not count it, as a saving or as growth.
+   - **Paired measurements.** S9's pull request measures the orchestrator's base pack twice, on its final rebased tree:
+     - (a) with S9's approved edits;
+     - (b) on the same tree with only S9's approved edits reverted.
+     - S9's delta is (a) − (b). No other figure counts as S9's delta: not one against 27,556 and not one against an earlier tree.
+   - **No inherited excess.** If (b) is over the operative bound, S9 does not merge. Growth S9 did not make needs its own trim, or its own approved change, on `main` first. S9 cannot approve it as its own.
+   - **Over the base cap.** If (a) is over 27,648 bytes, S9 does not merge. A separate change that trims the base lands first (§16.1 item 4). The card is never shortened to make room, and no pin or bound is moved to get past the failure.
+   - **Within the cap but over the operative bound.** If (b) is within the operative bound and (a) is over it but within 27,648, then (a) becomes AC 4's orchestrator bound. This erratum, once approved, is the authority for that move; no further change to `specs/106` is needed.
+     - **Where it is recorded:** S9's tracker file (`missions/2026-10-23-foundational-design/tracker/087/S9.md`) records (a), (b), the delta, the operative bound it replaces and the commit measured. The size test's orchestrator constant is set to (a), with a comment naming this item and that tracker file.
+     - **In §9:** the next change to `specs/106` copies these into §9 as their own row, "AC 4 orchestrator bound, set by S9 under 106-A9-E1". The routine re-measure of §9's table neither creates that row nor changes it.
+   - **Within the operative bound.** If (a) is within the operative bound, the bound does not move. The tracker still records (a), (b) and the delta.
 
 3. **X10's replacement string.** In §18.2 X10, the replacement reads: "; it follows the Scout's rule." becomes " (charter §4.3, `[H-004]`)." Applied word for word, the approved string left this line in `agents/validator/AGENT.md` (line 48):
 
@@ -803,7 +813,7 @@ Only cut exact duplicate sentences, with no markers. That saves about 0.5 KB; X1
 
    Corrected, the line ends "…the most taint-exposed role after the Scout (charter §4.3, `[H-004]`)." AC-106-A9-2's validator strings are unaffected.
 
-4. **Who applies it, and in what order.** The builder applies it, under `Implements-Spec: specs/106-…`, never in S9's pull request (`specs/087`; one spec per pull request).
+4. **Who applies it, and in what order.** The builder applies it, under `Implements-Spec: specs/106-…`, never in S9's pull request (`specs/087`; one spec per pull request). The one exception is item 2's S9 block: S9's pull request records its paired measurement and sets the size test's orchestrator constant, as that block says, and changes no text in `specs/106`.
    - **If #1361 is still open:** E1 is approved before #1361 merges with anything that relies on it (the orchestrator check at 27,556, the corrected X10). #1361 then carries both.
    - **If #1361 has merged:** a follow-up pull request (slice A9-E1, tracker file `missions/2026-10-23-foundational-design/tracker/106/A9-E1.md`) lands before S9. It does three things:
      - sets the orchestrator check to 27,556;
