@@ -1,0 +1,272 @@
+//! The daemon's gate on a broker card's approving answer (`specs/058` §24.14 E3-6 items 1, 2, 4 and 5; slice E3-S2 part 2b).
+//!
+//! The [`Broker`] holds a [`Gate`]. Every card it raises is also raised in the gate's [`Ledger`], which issues the card's instance nonce
+//! and binds the plan hash. An approving answer from the app or an inline `delphi chat` goes through [`Broker::resolve_gated`]: the
+//! client is authenticated, its origin evidence admits the form, the card, hashes, instance and deadline are checked, a token is
+//! issued and consumed once with the plan hash read again, and only then does the broker's own bound check commit the answer.
+//!
+//! Denying is never gated: any supported client can say no. The plain line console, whose reader cannot see a paste, still answers
+//! through the broker's bound check alone (spec 146 AC-1 and AC-3) until the raw-mode reader of part 2a; it sends no origin.
+
+use crate::approval::{Answer, Broker, Request, Resolution, ResolveError};
+use crate::approval_input::*;
+use serde_json::{json, Value};
+use std::collections::HashMap;
+use std::sync::Mutex;
+use std::time::Instant;
+
+/// The plan hash of the plan a card renders: a dispatch card's own `plan_hash` (E3-1), and for any other card its action, whose hash
+/// is the card hash, so a plan that changed between render and answer is refused either way.
+pub fn plan_hash_of(r: &Request) -> String {
+    r.payload["plan_hash"].as_str().filter(|h| !h.is_empty()).map(String::from).unwrap_or_else(|| r.payload_blake3.clone())
+}
+
+/// The ledger, the clients' authentication and the audit records of answers that went through it.
+pub struct Gate {
+    ledger: Ledger,
+    auth: ClientAuth,
+    app: Option<SessionSecret>,
+    chat: Option<SessionSecret>,
+    uid: u32,
+    origins: Mutex<HashMap<String, Value>>,
+}
+
+impl Gate {
+    pub fn new() -> Gate {
+        // SAFETY: `getuid` takes no arguments and cannot fail.
+        let uid = unsafe { libc::getuid() };
+        let operator = std::env::var("USER").ok().filter(|u| !u.is_empty()).unwrap_or_else(|| "operator".into());
+        let (app, chat) = (SessionSecret::generate(), SessionSecret::generate());
+        // Without randomness a secret is absent and `authenticate` refuses: no card is answered through the gate.
+        Gate { ledger: Ledger::new(), auth: ClientAuth::new(uid, &operator, app.clone(), chat.clone()), app, chat, uid, origins: Mutex::new(HashMap::new()) }
+    }
+
+    /// Raise a card in the ledger: the card hash is its action's hash, and the card's workspace-and-mission key is made of the
+    /// mission and the card, so cards of one mission do not replace each other.
+    pub(crate) fn raise(&self, r: &Request, timeout: std::time::Duration) {
+        let card = PendingCard {
+            card_id: r.approval_id.clone(),
+            card_hash: r.payload_blake3.clone(),
+            plan_hash: plan_hash_of(r),
+            workspace: r.workspace.clone(),
+            mission: format!("{}#{}", r.mission_id, r.approval_id),
+            deadline: Instant::now() + timeout,
+            instance: String::new(),
+        };
+        let _ = self.ledger.raise(card);
+    }
+
+    pub(crate) fn withdraw(&self, id: &str) {
+        self.ledger.withdraw(id);
+    }
+
+    /// The daemon vouches for a client whose own channel it has already checked (the app's paired key with `answer`, the console's
+    /// scope on the daemon socket) by presenting that kind's session secret, which never leaves the daemon.
+    fn who(&self, kind: ClientKind, holds_answer: bool) -> Result<Authenticated, Refusal> {
+        let secret = match kind {
+            ClientKind::App => &self.app,
+            ClientKind::Chat => &self.chat,
+            ClientKind::Unsupported => &None,
+        };
+        self.auth.authenticate(&Connection { kind, peer_uid: self.uid, secret: secret.as_ref().map(|s| s.reveal()).unwrap_or(""), holds_answer })
+    }
+}
+
+impl Default for Gate {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+/// What the client says it answered: the card it rendered.
+pub struct Asked<'a> {
+    pub workspace: &'a str,
+    pub id: &'a str,
+    pub hash: &'a str,
+    pub plan_hash: &'a str,
+    pub instance: &'a str,
+}
+
+#[derive(Debug)]
+pub enum GateError {
+    Refused(Refusal),
+    Resolve(ResolveError),
+}
+
+impl Broker {
+    /// A card as a client is shown it: the event payload plus the plan hash and the instance nonce an answer must echo.
+    pub fn card(&self, r: &Request) -> Value {
+        let mut v = r.event_payload();
+        v["plan_hash"] = json!(plan_hash_of(r));
+        if let Some(i) = self.gate.ledger.instance_of(&r.approval_id) {
+            v["instance"] = json!(i);
+        }
+        v
+    }
+
+    /// An approving answer through the gate. `kind` is the client the daemon's own channel check established. Refused answers leave
+    /// the card pending; the broker's bound check still runs last, so a card answered or ended first reports who won.
+    pub fn resolve_gated(&self, kind: ClientKind, form: Form, evidence: Option<Evidence>, a: &Asked<'_>, answer: Answer, by: &str) -> Result<Resolution, GateError> {
+        let who = self.gate.who(kind, true).map_err(GateError::Refused)?;
+        let Some(card) = self.get(a.id).filter(|_| !self.bound_fails(a.workspace, a.id, a.hash)) else {
+            return self.resolve_bound(a.workspace, a.id, a.hash, answer, by).map_err(GateError::Resolve);
+        };
+        let s = Submission { workspace: a.workspace.into(), card_id: a.id.into(), card_hash: a.hash.into(), plan_hash: a.plan_hash.into(), instance: a.instance.into(), edit: None, form, evidence };
+        let now = Instant::now();
+        let token = self.gate.ledger.answer(&who, &s, now).map_err(GateError::Refused)?;
+        self.gate.ledger.consume(&token, &plan_hash_of(&card), now).map_err(GateError::Refused)?;
+        let r = self.resolve_bound(a.workspace, a.id, a.hash, answer, by).map_err(GateError::Resolve)?;
+        self.gate.origins.lock().unwrap().insert(a.id.into(), Ledger::record(&token));
+        Ok(r)
+    }
+
+    /// The audit record of a card's gated answer (operator, client, origin, `paste_observed`, ids and hashes; no secret), once.
+    pub fn take_origin(&self, id: &str) -> Option<Value> {
+        self.gate.origins.lock().unwrap().remove(id)
+    }
+}
+
+fn flag(p: &Value, k: &str) -> bool {
+    p[k].as_str() == Some("1") || p[k].as_bool() == Some(true)
+}
+
+/// The app's report of one button press (every parameter of `app.approval_resolve` is a string, so a flag is `"1"`): `trusted` is the
+/// renderer's `isTrusted`, `on_button` that it was the card's own button, `past_guard` that the focus guard had passed.
+pub fn app_evidence_of(p: &Value) -> Option<Evidence> {
+    app_evidence(&AppInput { is_trusted: flag(p, "trusted"), on_card_button: flag(p, "on_button"), after_focus_guard: flag(p, "past_guard"), from_key_events: false, pasted: false, inserted: false })
+}
+
+/// `delphi chat`'s report of one typed line: what its reader observed. The cooked tolerance is never taken from the wire.
+pub fn tty_evidence_of(o: &Value) -> Result<Evidence, NoEvidence> {
+    let names = |k: &str| o[k].as_array().map(|a| a.iter().filter_map(|x| x.as_str().map(String::from)).collect::<Vec<_>>());
+    let parents = names("parents");
+    tty_evidence(
+        &TtyProbe {
+            own_tty: flag(o, "own_tty"),
+            raw_key: false,
+            after_card_and_guard: flag(o, "after_guard"),
+            paste_marker: flag(o, "pasted"),
+            env_names: names("env").unwrap_or_default(),
+            ancestry_known: parents.is_some(),
+            parent_names: parents.unwrap_or_default(),
+            paste_observable: flag(o, "paste_observable"),
+            tolerate_cooked_line: false,
+        },
+        true,
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::approval::{Tier, Request};
+    use std::sync::Arc;
+    use std::time::Duration;
+
+    fn card(b: &Arc<Broker>, task: &str) -> Request {
+        let w = b.request(Request {
+            approval_id: String::new(),
+            mission_id: "m1".into(),
+            task_id: task.into(),
+            span_id: "s".into(),
+            role: "builder".into(),
+            tier: Tier::Amber,
+            tool: "write_file".into(),
+            pattern: "write_file x".into(),
+            worktree: None,
+            summary: "s".into(),
+            payload: json!({"path": "x"}),
+            payload_blake3: String::new(),
+            timeout: Duration::from_secs(60),
+            workspace: String::new(),
+        });
+        b.get(&w.approval_id).unwrap()
+    }
+
+    fn asked<'a>(c: &'a Value) -> Asked<'a> {
+        Asked { workspace: c["workspace"].as_str().unwrap(), id: c["approval_id"].as_str().unwrap(), hash: c["payload_blake3"].as_str().unwrap(), plan_hash: c["plan_hash"].as_str().unwrap(), instance: c["instance"].as_str().unwrap() }
+    }
+
+    fn button() -> Option<Evidence> {
+        app_evidence_of(&json!({"trusted": "1", "on_button": "1", "past_guard": "1"}))
+    }
+
+    #[tokio::test]
+    async fn the_shown_card_carries_its_plan_hash_and_a_fresh_instance() {
+        let b = Broker::new("ap_");
+        let r = card(&b, "t1");
+        let shown = b.card(&r);
+        assert_eq!(shown["plan_hash"], json!(r.payload_blake3), "a card with no plan of its own binds its action");
+        assert!(shown["instance"].as_str().is_some_and(|i| i.len() == 32));
+        let dispatch = Request { payload: json!({"tool": "dispatch_agent", "plan_hash": "ph1"}), ..r };
+        assert_eq!(plan_hash_of(&dispatch), "ph1", "a dispatch card binds the plan it shows");
+    }
+
+    #[tokio::test]
+    async fn an_app_press_with_evidence_approves_once_and_records_its_origin() {
+        let b = Broker::new("ap_");
+        let r = card(&b, "t1");
+        let c = b.card(&r);
+        let ok = b.resolve_gated(ClientKind::App, Form::BoundAction, button(), &asked(&c), Answer::Allow, "app:k");
+        assert!(matches!(ok, Ok(Resolution::Approved { .. })), "{ok:?}");
+        let o = b.take_origin(&r.approval_id).expect("the audit record");
+        assert_eq!((o["client"].as_str(), o["origin"].as_str(), o["paste_observed"].as_bool()), (Some("app"), Some("app_button"), Some(true)));
+        assert!(o.to_string().find("secret").is_none());
+        assert!(b.take_origin(&r.approval_id).is_none(), "the record is taken once");
+        let again = b.resolve_gated(ClientKind::App, Form::BoundAction, button(), &asked(&c), Answer::Allow, "app:k");
+        assert!(matches!(again, Err(GateError::Resolve(ResolveError::Gone { .. }))), "a second answer finds the card gone: {again:?}");
+    }
+
+    #[tokio::test]
+    async fn no_evidence_a_wrong_instance_or_a_wrong_plan_leaves_the_card_pending() {
+        let b = Broker::new("ap_");
+        let r = card(&b, "t1");
+        let c = b.card(&r);
+        let refused = |ev, a: &Asked<'_>| matches!(b.resolve_gated(ClientKind::App, Form::BoundAction, ev, a, Answer::Allow, "app:k"), Err(GateError::Refused(_)));
+        assert!(refused(None, &asked(&c)), "no evidence");
+        assert!(refused(app_evidence_of(&json!({"trusted": "0", "on_button": "1", "past_guard": "1"})), &asked(&c)), "a synthetic click is not trusted");
+        assert!(refused(app_evidence_of(&json!({"trusted": "1", "on_button": "1", "past_guard": "0"})), &asked(&c)), "inside the focus guard");
+        let mut a = asked(&c);
+        a.instance = "00000000000000000000000000000000";
+        assert!(refused(button(), &a), "an instance of another raising");
+        let mut a = asked(&c);
+        a.plan_hash = "other";
+        assert!(refused(button(), &a), "a plan that changed since it was shown");
+        assert!(b.get(&r.approval_id).is_some(), "every refusal left the card pending");
+        assert!(matches!(b.resolve_gated(ClientKind::App, Form::BoundAction, button(), &asked(&c), Answer::Allow, "app:k"), Ok(_)), "and the real press still works");
+    }
+
+    #[tokio::test]
+    async fn a_reissued_card_voids_the_answer_captured_against_the_earlier_one() {
+        let b = Broker::new("ap_");
+        let r = card(&b, "t1");
+        let old = b.card(&r);
+        // The same id and hashes raised again (what a re-raise after the park window does): a new instance.
+        b.gate.raise(&r, Duration::from_secs(120));
+        let refused = b.resolve_gated(ClientKind::App, Form::BoundAction, button(), &asked(&old), Answer::Allow, "app:k");
+        assert!(matches!(refused, Err(GateError::Refused(Refusal::Stale))), "{refused:?}");
+        let fresh = b.card(&r);
+        assert!(b.resolve_gated(ClientKind::App, Form::BoundAction, button(), &asked(&fresh), Answer::Allow, "app:k").is_ok());
+    }
+
+    #[tokio::test]
+    async fn a_terminal_line_counts_only_when_its_reader_saw_every_part() {
+        let b = Broker::new("ap_");
+        let r = card(&b, "t1");
+        let c = b.card(&r);
+        let seen = |o: Value| tty_evidence_of(&o);
+        let whole = json!({"own_tty": true, "after_guard": true, "pasted": false, "paste_observable": true, "env": ["PATH"], "parents": ["zsh"]});
+        assert!(seen(whole.clone()).is_ok());
+        for (k, v) in [("own_tty", json!(false)), ("after_guard", json!(false)), ("pasted", json!(true)), ("paste_observable", json!(false)), ("parents", json!(null)), ("env", json!(["TMUX"])), ("parents", json!(["tmux"]))] {
+            let mut o = whole.clone();
+            o[k] = v;
+            assert!(seen(o).is_err(), "{k}");
+        }
+        let line = |ev: Result<Evidence, NoEvidence>| b.resolve_gated(ClientKind::Chat, Form::Words, ev.ok(), &asked(&c), Answer::Allow, "console-1");
+        assert!(matches!(line(Err(NoEvidence::Pasted)), Err(GateError::Refused(Refusal::NoEvidence))));
+        let wrong_client = b.resolve_gated(ClientKind::App, Form::Words, seen(whole.clone()).ok(), &asked(&c), Answer::Allow, "app:k");
+        assert!(matches!(wrong_client, Err(GateError::Refused(Refusal::WrongClient))), "a terminal's evidence under the app's channel");
+        assert!(line(seen(whole)).is_ok());
+        assert_eq!(b.take_origin(&r.approval_id).unwrap()["client"], "chat");
+    }
+}

@@ -245,6 +245,8 @@ pub struct Broker {
     prefix: String,
     /// The workspace this broker raises cards in ([`workspace_id`]).
     workspace: String,
+    /// The ledger and the clients' authentication behind an approving answer (`specs/058` §24.14 E3-6).
+    pub(crate) gate: crate::approval_gate::Gate,
 }
 
 /// Waits for the operator's answer (or the timeout).
@@ -275,13 +277,13 @@ impl Broker {
     /// Its cards belong to `workspace` (a [`workspace_id`]).
     pub fn new_unique(workspace: &str) -> Arc<Broker> {
         let tag = delphi_core::server::random_token().map(|t| t[..8].to_string()).unwrap_or_else(|_| "00000000".into());
-        Arc::new(Broker { state: Mutex::new(State::default()), prefix: format!("ap_{}_", tag), workspace: workspace.to_string() })
+        Arc::new(Broker { state: Mutex::new(State::default()), prefix: format!("ap_{}_", tag), workspace: workspace.to_string(), gate: Default::default() })
     }
 
     /// A broker for unit tests: fixed id prefix, workspace `ws_test`.
     #[cfg(test)]
     pub fn new(id_prefix: &str) -> Arc<Broker> {
-        Arc::new(Broker { state: Mutex::new(State::default()), prefix: id_prefix.to_string(), workspace: "ws_test".into() })
+        Arc::new(Broker { state: Mutex::new(State::default()), prefix: id_prefix.to_string(), workspace: "ws_test".into(), gate: Default::default() })
     }
 
     /// The workspace this broker's cards belong to.
@@ -367,6 +369,7 @@ impl Broker {
             let deadline = tokio::time::Instant::now() + req.timeout;
             st.pending.insert(req.approval_id.clone(), Pending { req: req.clone(), tx, deadline });
         }
+        self.gate.raise(&req, req.timeout);
         let (me, id, timeout) = (self.clone(), req.approval_id.clone(), req.timeout);
         tokio::spawn(async move {
             tokio::time::sleep(timeout).await;
@@ -376,6 +379,7 @@ impl Broker {
     }
 
     fn expire(&self, approval_id: &str) {
+        self.gate.withdraw(approval_id);
         let mut st = self.state.lock().unwrap();
         if let Some(p) = st.pending.remove(approval_id) {
             st.resolved.insert(approval_id.to_string(), (Resolution::TimedOut, "timeout".into()));
@@ -395,6 +399,13 @@ impl Broker {
     /// approves; it is refused when the card has expired or was already answered (`Gone`), belongs to another
     /// workspace, or shows another action than the one the answer approves. Under one lock, so of two concurrent
     /// answers exactly one commits. `by` identifies the answering console for the others to see.
+    /// Whether the pending card is not the one asked about (another workspace or action) or is past its deadline: the bound check
+    /// then reports it, so the gate never turns these into a refusal about evidence.
+    pub(crate) fn bound_fails(&self, workspace: &str, id: &str, hash: &str) -> bool {
+        let st = self.state.lock().unwrap();
+        st.pending.get(id).is_some_and(|p| p.req.workspace != workspace || p.req.payload_blake3 != hash || tokio::time::Instant::now() >= p.deadline)
+    }
+
     pub fn resolve_bound(&self, workspace: &str, approval_id: &str, payload_blake3: &str, answer: Answer, by: &str) -> Result<Resolution, ResolveError> {
         let mut st = self.state.lock().unwrap();
         let Some(p) = st.pending.get(approval_id) else {
@@ -435,6 +446,7 @@ impl Broker {
         };
         st.resolved.insert(approval_id.to_string(), (resolution.clone(), by.to_string()));
         let _ = p.tx.send(resolution.clone());
+        self.gate.withdraw(approval_id);
         Ok(resolution)
     }
 
