@@ -1476,12 +1476,12 @@ pub(crate) fn identity(logical: &str, opened: &delphi_core::pathguard::Opened) -
     (zone, key)
 }
 
-/// The key a write is stamped under: the identity of the file now at the path (`identity`), or, when it could not be established (the
-/// file was replaced between the write and the check), the policy key, which a read of that file then misses and reads at `L0`.
-pub(crate) fn stamp_key(logical: &str, opened: &delphi_core::pathguard::Opened) -> (Zone, String) {
+/// The key a write is stamped under: the identity of the file written (`identity`). A write whose identity is unresolved has no key:
+/// the caller refuses it rather than stamp a guessed one.
+pub(crate) fn stamp_key(logical: &str, opened: &delphi_core::pathguard::Opened) -> Option<(Zone, String)> {
     match identity(logical, opened) {
-        (zone, Some(key)) => (zone, key),
-        (zone, None) => (zone, zone_of(logical).1),
+        (zone, Some(key)) => Some((zone, key)),
+        (_, None) => None,
     }
 }
 
@@ -1608,24 +1608,15 @@ fn project_root(ctx: &ToolCtx, logical: &str) -> Option<std::path::PathBuf> {
 
 /// Tier of the exact content just read; also lowers the span's ceiling if it is external input.
 ///
-/// The file's identity is taken from a descriptor the guard opens now (`Guard::read_file_opened`) and counts only when that descriptor
-/// holds the bytes just read; a file replaced since, or one whose identity cannot be established in a stamped zone, has none of its
-/// stamps or marks looked up with certainty, so it reads at `L0`, never at the zone's origin default.
-pub(crate) fn observe(ctx: &mut ToolCtx, logical: &str, bytes: &[u8]) -> Tier {
+/// The file's identity is the one the guard took from the very descriptor it read (`Guard::read_file_opened`); there is no second
+/// open. A file whose identity could not be established (a partial read, a deleted or moved file, a path that is not that file), in a
+/// stamped zone, has none of its stamps or marks looked up with certainty, so it reads at `L0`, never at the zone's origin default.
+pub(crate) fn observe(ctx: &mut ToolCtx, logical: &str, bytes: &[u8], opened: &delphi_core::pathguard::Opened) -> Tier {
     // A stored connector result is someone else's content, whatever the file's hash says (`specs/010` §5.1).
     if delphi_core::pathguard::canonical(logical).map(|c| c.to_lowercase().starts_with("@payload/")).unwrap_or_else(|_| logical.starts_with("@payload/")) {
         ctx.span.observe_input_from(Tier::L0, logical);
         return Tier::L0;
     }
-    let opened = match ctx.guard.read_file_opened(logical, bytes.len() + 1) {
-        Ok((b, _, o)) if b.len() >= bytes.len() && b[..bytes.len()] == *bytes => o,
-        _ => delphi_core::pathguard::Opened { rel: None },
-    };
-    observe_opened(ctx, logical, bytes, &opened)
-}
-
-/// [`observe`] with the identity of the descriptor already in hand.
-pub(crate) fn observe_opened(ctx: &mut ToolCtx, logical: &str, bytes: &[u8], opened: &delphi_core::pathguard::Opened) -> Tier {
     let (zone, key) = identity(logical, opened);
     let Some(rel) = key else {
         ctx.span.observe_input_from(Tier::L0, logical);
@@ -1656,11 +1647,11 @@ pub fn read_pointer(ctx: &mut ToolCtx, uri: &str) -> Result<(String, Tier), Stri
         Some((p, r)) => (p, Some(r)),
         None => (uri, None),
     };
-    let (bytes, byte_cut) = ctx.guard.read_file(path, MAX_READ_BYTES).map_err(|d| denied_in(ctx, d).content)?;
+    let (bytes, byte_cut, opened) = ctx.guard.read_file_opened(path, MAX_READ_BYTES).map_err(|d| denied_in(ctx, d).content)?;
     if bytes.contains(&0) {
         return Err("binary file".into());
     }
-    let tier = observe(ctx, path, &bytes);
+    let tier = observe(ctx, path, &bytes, &opened);
     let text = String::from_utf8_lossy(&bytes);
     let lines: Vec<&str> = text.lines().collect();
     // `line_cut`: the 400-line window, not the caller's own range, stopped short of what was asked for (spec 099 R3).
@@ -1714,11 +1705,11 @@ fn is_document(head: &[u8], path: &str) -> bool {
 /// converters receive bytes, never a path.
 fn read_document(ctx: &mut ToolCtx, path: &str, req: &delphi_docs::Request) -> ToolResult {
     let limits = delphi_docs::Limits::default();
-    let (bytes, truncated) = match ctx.guard.read_file(path, limits.max_input) {
+    let (bytes, truncated, opened) = match ctx.guard.read_file_opened(path, limits.max_input) {
         Ok(r) => r,
         Err(d) => return denied_in(ctx, d),
     };
-    let tier = observe(ctx, path, &bytes);
+    let tier = observe(ctx, path, &bytes, &opened);
     if truncated {
         return ToolResult::err(format!("{} is larger than {} bytes; documents that large are not read", path, limits.max_input));
     }
@@ -1766,11 +1757,11 @@ fn skill_section_path(path: &str) -> Option<(&str, &str)> {
 
 /// One section of a skill, read through the same guard as the whole file and cut by the same code as `get_skill`'s `section`.
 fn read_skill_section(ctx: &mut ToolCtx, file: &str, heading: &str) -> ToolResult {
-    let (bytes, _) = match ctx.guard.read_file(file, MAX_READ_BYTES) {
+    let (bytes, _, opened) = match ctx.guard.read_file_opened(file, MAX_READ_BYTES) {
         Ok(r) => r,
         Err(d) => return denied_in(ctx, d),
     };
-    let tier = observe(ctx, file, &bytes);
+    let tier = observe(ctx, file, &bytes, &opened);
     match crate::skill_index::section(&String::from_utf8_lossy(&bytes), heading) {
         Ok(text) => ToolResult::ok(format!("[{}#{} · tier {} · one section: its title, \"When to use\" and the section]\n{}\n", file, heading.trim(), tier_note(tier), text)),
         Err(e) => ToolResult::err(format!("{}: {}", file, e)),
@@ -1785,14 +1776,14 @@ fn read_file(ctx: &mut ToolCtx, args: &Value) -> ToolResult {
     if let Some((file, heading)) = skill_section_path(path) {
         return read_skill_section(ctx, file, heading);
     }
-    let (bytes, truncated) = match ctx.guard.read_file(path, MAX_READ_BYTES) {
+    let (bytes, truncated, opened) = match ctx.guard.read_file_opened(path, MAX_READ_BYTES) {
         Ok(r) => r,
         Err(d) => return denied_in(ctx, d),
     };
     if bytes.contains(&0) || is_document(&bytes, path) {
         return read_document(ctx, path, &delphi_docs::Request::default());
     }
-    let tier = observe(ctx, path, &bytes);
+    let tier = observe(ctx, path, &bytes, &opened);
     let text = String::from_utf8_lossy(&bytes);
     let lines: Vec<&str> = text.lines().collect();
     let total = lines.len();
@@ -1841,7 +1832,7 @@ fn check(ctx: &mut ToolCtx, args: &Value) -> ToolResult {
     if !crate::checks::TEXT_KINDS.contains(&kind) {
         return ToolResult::err(format!("unknown check `{}` (one of: {})", kind, crate::checks::TEXT_KINDS.join(", ")));
     }
-    let (bytes, truncated) = match ctx.guard.read_file(path, MAX_READ_BYTES) {
+    let (bytes, truncated, opened) = match ctx.guard.read_file_opened(path, MAX_READ_BYTES) {
         Ok(r) => r,
         Err(d) => return denied_in(ctx, d),
     };
@@ -1851,7 +1842,7 @@ fn check(ctx: &mut ToolCtx, args: &Value) -> ToolResult {
     if truncated {
         return ToolResult::err(format!("file is larger than {} KB; a check judges the whole file", MAX_READ_BYTES / 1024));
     }
-    observe(ctx, path, &bytes);
+    observe(ctx, path, &bytes, &opened);
     let text = String::from_utf8_lossy(&bytes);
     // A linked spec counts as existing when this role can read it.
     match crate::checks::check_text(kind, &text, &|p| ctx.guard.read_file(p, 1).is_ok()) {
@@ -1873,7 +1864,7 @@ fn search(ctx: &mut ToolCtx, args: &Value) -> ToolResult {
     let mut results: Vec<String> = Vec::new();
     let mut stack = vec![(root.trim_end_matches('/').to_string(), 0usize)];
     let (mut files, mut bytes_read, mut truncated) = (0usize, 0usize, false);
-    let mut contributing: Vec<(String, Vec<u8>)> = Vec::new();
+    let mut contributing: Vec<(String, Vec<u8>, delphi_core::pathguard::Opened)> = Vec::new();
     'walk: while let Some((dir, depth)) = stack.pop() {
         let entries = match ctx.guard.list(&dir) {
             Ok(e) => e,
@@ -1893,7 +1884,7 @@ fn search(ctx: &mut ToolCtx, args: &Value) -> ToolResult {
                         truncated = true;
                         break 'walk;
                     }
-                    let Ok((bytes, _)) = ctx.guard.read_file(&child, MAX_SEARCH_FILE_BYTES) else { continue };
+                    let Ok((bytes, _, opened)) = ctx.guard.read_file_opened(&child, MAX_SEARCH_FILE_BYTES) else { continue };
                     files += 1;
                     bytes_read += bytes.len();
                     if bytes.contains(&0) {
@@ -1912,7 +1903,7 @@ fn search(ctx: &mut ToolCtx, args: &Value) -> ToolResult {
                         }
                     }
                     if hit {
-                        contributing.push((child, bytes));
+                        contributing.push((child, bytes, opened));
                     }
                 }
                 _ => {}
@@ -1921,8 +1912,8 @@ fn search(ctx: &mut ToolCtx, args: &Value) -> ToolResult {
     }
     // Only files that contributed matches entered the span's context, so only they can lower its ceiling.
     let mut lowest = Tier::L5;
-    for (path, bytes) in &contributing {
-        lowest = lowest.min(observe(ctx, path, bytes));
+    for (path, bytes, opened) in &contributing {
+        lowest = lowest.min(observe(ctx, path, bytes, opened));
     }
     let mut out = format!("[search /{}/ in {} · {} files scanned · {} matches{} · lowest tier among matching files: {}]\n", pattern, root, files, results.len(), if truncated { " (truncated)" } else { "" }, lowest);
     for r in results {
@@ -2012,7 +2003,7 @@ fn write_file(ctx: &mut ToolCtx, args: &Value) -> ToolResult {
                 // What the span wrote as notes is at most generated content, never more trusted than its writer (`specs/064` §6.3).
                 tier = tier.min(Tier::L3);
             }
-            let (zone, rel) = stamp_key(path, &opened);
+            let Some((zone, rel)) = stamp_key(path, &opened) else { return ToolResult::err(format!("{path}: its identity could not be established after the write; it is not stamped")) };
             let hash = blake3::hash(final_content.as_bytes()).to_hex().to_string();
             // A copy of a marked file keeps its mark (`specs/145` 145-A2): the index says the tier it was stamped at.
             let tier = ctx.index.stamp(zone, &rel, &hash, tier);
@@ -3173,7 +3164,7 @@ mod tests {
         let mut ctx = tool_ctx(&guard, &mut span, &mut index, &rules);
         let r = run(&mut ctx, "read_file", &json!({"path": "missions/m1/Sub/Notes.md"}));
         fs::set_permissions(folder.join("Sub"), fs::Permissions::from_mode(0o755)).unwrap();
-        assert!(r.is_error || r.content.lines().next().unwrap().contains("tier L0 "), "{}", r.content);
+        assert!(r.is_error, "a directory the guard cannot open is refused, one fixed outcome: {}", r.content);
     }
 
     /// `specs/116` §5 (review of #1322): when the identity cannot be established, a file in a stamped zone reads at `L0`, never at the
@@ -3190,11 +3181,38 @@ mod tests {
         let mut span = Span::root("sp9");
         let mut ctx = tool_ctx(&guard, &mut span, &mut index, &rules);
         let none = delphi_core::pathguard::Opened { rel: None };
-        assert_eq!(observe_opened(&mut ctx, "missions/m1/notes.md", b"plain notes\n", &none), Tier::L0, "unresolved: the lowest tier");
-        // The file is not what was read (it was replaced): the descriptor opened now does not hold those bytes, so it is unresolved.
-        assert_eq!(observe(&mut ctx, "missions/m1/notes.md", b"what was read before the swap\n"), Tier::L0);
-        // Read and identified together, it reads at the default its path has.
-        assert_eq!(observe(&mut ctx, "missions/m1/notes.md", b"plain notes\n"), Tier::L3);
+        assert_eq!(observe(&mut ctx, "missions/m1/notes.md", b"plain notes\n", &none), Tier::L0, "unresolved: the lowest tier");
+        // Read and identified through one descriptor, it reads at the default its path has.
+        let (bytes, _, opened) = guard.read_file_opened("missions/m1/notes.md", 1 << 20).unwrap();
+        assert_eq!(observe(&mut ctx, "missions/m1/notes.md", &bytes, &opened), Tier::L3);
+        // A partial read has no identity.
+        let (_, cut, opened) = guard.read_file_opened("missions/m1/notes.md", 4).unwrap();
+        assert!(cut && opened.rel.is_none());
+    }
+
+    /// `specs/116` §5 (review of #1322): a twin with the same bytes, swapped in at the path after the file was opened, is not the file
+    /// that was read: the identity is the descriptor's, and the path no longer names it, so the read is at `L0`, never the twin's `L3`.
+    #[test]
+    fn spec_116_a_twin_file_with_identical_bytes_swapped_in_reads_at_l0() {
+        let pa = "a".repeat(32);
+        let (_t, ws, guard) = finding_ws(&[("m1", &pa), ("m3", &pa)]);
+        let rules = OriginRules::with_defaults();
+        let file = ws.join("local/sessions/m1/notes.md");
+        fs::write(&file, "plain notes\n").unwrap();
+        let hash = blake3::hash(b"plain notes\n").to_hex().to_string();
+        let mut index = Index::new();
+        index.stamp(Zone::Local, "missions/m1/notes.md", &hash, Tier::L0);
+        let held = guard.check("missions/m1/notes.md", delphi_core::pathguard::Access::Read).unwrap();
+        let (bytes, _) = held.read(1 << 20).unwrap();
+        // The twin: the same bytes in another inode, renamed over the path.
+        let twin = ws.join("local/sessions/m1/twin.tmp");
+        fs::write(&twin, "plain notes\n").unwrap();
+        fs::rename(&twin, &file).unwrap();
+        let opened = held.opened();
+        assert_eq!(opened.rel, None, "the path is no longer the file that was opened");
+        let mut span = Span::root("sp9");
+        let mut ctx = tool_ctx(&guard, &mut span, &mut index, &rules);
+        assert_eq!(observe(&mut ctx, "missions/m1/notes.md", &bytes, &opened), Tier::L0);
     }
 
     /// `specs/116` §5 (review of #1322): the key follows the descriptor that was opened, not the caller's spelling of the path.
@@ -3204,7 +3222,8 @@ mod tests {
         assert_eq!(identity("missions/m1/other.md", &opened), (Zone::Local, Some("missions/m1/Real.md".to_string())));
         let none = delphi_core::pathguard::Opened { rel: None };
         assert_eq!(identity("missions/m1/other.md", &none).1, None);
-        assert_eq!(stamp_key("missions/m1/other.md", &none), zone_of("missions/m1/other.md"));
+        assert_eq!(stamp_key("missions/m1/other.md", &none), None, "no key is guessed for a write");
+        assert_eq!(stamp_key("missions/m1/other.md", &opened), Some((Zone::Local, "missions/m1/Real.md".to_string())));
     }
 
     /// `specs/116` §5 (review of #1322): a symlinked component never raises a tier: the guard refuses the walk, so nothing is read
