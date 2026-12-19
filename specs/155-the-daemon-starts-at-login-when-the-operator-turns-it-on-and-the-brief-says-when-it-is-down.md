@@ -10,12 +10,12 @@ source_type: internal_generated
 confidence: medium   # every code fact below was read at main a6c80e813; nothing was run, and no login item has been tried on a real login
 source_mission: 2026-12-19-host-lessons
 tags: [daemon, starter, login, launchd, systemd, brief, hooks, doctor]
-amends: "specs/137 §4.2 and AC-11: the rule that nothing is written to ~/Library/LaunchAgents is scoped to the per-start job; one login item, written only by an explicit operator command, is allowed beside it. This changes an approved spec and needs the operator's approval (OD-1)."
+amends: "specs/137 §4.2 and AC-11: the rule that nothing is written to ~/Library/LaunchAgents is scoped to the per-start job; one login item, written only by an explicit operator command, is allowed beside it. This changes an approved spec; the operator approved it on 2026-12-19 (OD-1): \"approve 155's amendment to spec 137 (OD-1)\"."
 ---
 
 # Spec 155: The daemon starts at login when the operator turns it on
 
-> **Status: approved** by the operator on 2026-12-19 (PR #1338, at 36deb6bb0), in their words: "approve 099-A1 at 90c42c7d3, 105-A11 at b77c7e440, 155 at 36deb6bb0 and 156 at 32a56d7a8". It amends spec 137 §4.2 and AC-11 (approved 2026-12-01), which needs the operator's approval as a spec change in its own right (OD-1). It applies to every Delphi install on macOS and Linux.
+> **Status: approved** by the operator on 2026-12-19 (PR #1338, at 36deb6bb0), in their words: "approve 099-A1 at 90c42c7d3, 105-A11 at b77c7e440, 155 at 36deb6bb0 and 156 at 32a56d7a8". It amends spec 137 §4.2 and AC-11 (approved 2026-12-01), which the operator approved as a spec change in its own right on 2026-12-19 (OD-1): "approve 155's amendment to spec 137 (OD-1)". It applies to every Delphi install on macOS and Linux.
 
 ## 1. Scope and problem
 
@@ -152,7 +152,7 @@ S3 does not depend on S1 or S2 and may be built first once this spec is approved
 
 | # | Decision | Recommendation | Reversible |
 | :-- | :-- | :-- | :-- |
-| OD-1 | Amend 137 §4.2 and AC-11 to scope "nothing in `~/Library/LaunchAgents`" to per-start jobs, allowing one opt-in login item | yes; needs the operator's approval as a spec change | yes |
+| OD-1 | Amend 137 §4.2 and AC-11 to scope "nothing in `~/Library/LaunchAgents`" to per-start jobs, allowing one opt-in login item | yes; needs the operator's approval as a spec change | yes **Approved by the operator, 2026-12-19: "approve 155's amendment to spec 137 (OD-1)".** |
 | OD-2 | Restart after a crash (`KeepAlive` on an unsuccessful exit) | no, not in this spec | yes |
 | OD-3 | Let the app offer `enable` behind its own confirm button | later, under spec 120's grants | yes |
 
