@@ -357,7 +357,7 @@ The audit found the scout's defect (O-1) in more roles: a read-only worker's `to
 - **AC-A2-9:** a pull request that adds a ledger line itself is refused. An approved spec whose bytes differ from its base-pinned or ledger hash fails lint and the gate. The ledger and pin are read from the base branch, never the head. The legacy pin covers every spec approved when it is built.
 - *(Superseded by the in-force AC-A2-10 under rule 8, spec 058 §24.16.)* **AC-A2-10:** the merge is refused when the result's change to the spec differs from `diff_sha256`, the base differs from `base_sha256`, or the proposal differs from `proposal_sha256`. A base that changed since review needs a new entry. Two amendments to one spec need two entries.
 - **AC-A2-11:** every file the tool writes has an `external_untrusted` record written and flushed before the file exists; a file with no record, or with a mismatched one, is untrusted in retrieval, indexing and `delphi specs compile`.
-- **AC-A2-12:** the drift test of rule 12 passes on `main`, and fails when a fixture adds `Write` to the strategist's file, adds a worktree glob to the architect's manifest, lists `propose_spec` for the builder, removes the inheriting files' denial, or adds a generic write grant that overlaps a governed glob.
+- *(The overlap clause is superseded by AC-A3-1 under §16, A3, if approved.)* **AC-A2-12:** the drift test of rule 12 passes on `main`, and fails when a fixture adds `Write` to the strategist's file, adds a worktree glob to the architect's manifest, lists `propose_spec` for the builder, removes the inheriting files' denial, or adds a generic write grant that overlaps a governed glob.
 - **AC-A2-13:** the reach report shows the read-only line for a host that carries no Delphi tools or cannot bind the capability.
 
 **Slices (one per pull request; estimate 20 to 28 hours). Order: A2-S1, A2-S3, A2-S4, then A2-S2, then A2-S5. No `propose_spec` is reachable by any worker or span before A2-S1, A2-S3 and A2-S4 have merged.**
@@ -377,18 +377,23 @@ The audit found the scout's defect (O-1) in more roles: a read-only worker's `to
 
 **Why.** A2 rule 7 requires every generic write grant to be disjoint from the governed globs `specs/**` and `missions/**/specs/**`, the architect's `propose_spec` authority apart. The grant glob syntax has no exclusion, and a mission may be named `specs`, so `missions/*/<anything>` also meets `missions/**/specs/**`. 19 manifest grants across 11 roles cannot be made disjoint (the orchestrator's `missions/**`; `missions/**/councils/**` for the administrator, red-team and strategist; and others). They are listed in the overlap table of `spec_write/gate_tests.rs` in #1325.
 
-**Change.** Rule 7's second bullet and the overlap clause of AC-A2-8 are replaced by this. A generic write grant may overlap a governed glob only when all four hold:
+**Change.** Effective on approval, only the overlap clauses of rule 7's second bullet, rule 12's drift bullet, AC-A2-8 and AC-A2-12 are replaced by this; their other clauses (denial through the validator, no in-place rewrite of an approved spec, the other drift fixtures) stand. A generic write grant may overlap a governed glob only when all four hold:
 
-- (a) **Listed.** It is a row of one reviewed overlap table in code, naming the role, the grant and the reason.
-- (b) **Proven denied.** Every row has a test showing that the runtime guard denies a witness path in the intersection to every generic write tool. Witnesses are built as bytes and validated against the runtime matcher.
-- (c) **Unlisted fails.** Any overlap not in the table fails the drift gate (rule 12), so adding a row is a reviewed change in a pull request.
+- (a) **Listed.** It is a row of one reviewed overlap table in code. A row is keyed by role, grant source (manifest, worker file or cardless grant), grant glob and governed glob, and carries a reason.
+- (b) **Proven denied.** Every row has a witness path in the intersection, built as bytes and validated against both runtime patterns, and a test showing that the runtime guard denies it to every generic write tool.
+- (c) **Unlisted fails.** The reviewed rows must equal the computed intersections exactly: a missing, stale, duplicate or invalid row fails the drift gate (rule 12), so adding a row is a reviewed change in a pull request.
 - (d) **The guard holds regardless of grants.** Every generic write tool is denied every governed path whatever the grants say. The architect's `specs/**` glob is exercised only through `propose_spec` and the validator.
 
-**Acceptance.**
-- **AC-A3-1:** the table is the only source of permitted overlaps. A fixture that adds an unlisted overlap fails the drift test, and a listed row whose witness is not denied fails its test.
-- **AC-A3-2:** with every grant at its widest, every generic write tool is denied a path in each governed glob.
+Rows are drift exceptions only. Runtime authorization never consults the table, so a row grants nothing.
 
-**Cost.** Safety rests on the guard, not on disjointness: a guard bug could be reached through a broad grant, which disjoint grants would not have reached. (b) and AC-A3-2 test the guard directly to offset that.
+A **generic write tool** is every operation Delphi dispatches that can directly or indirectly change a file at a governed destination, except the A2-validated `propose_spec` route. The production dispatcher classifies every route as a generic write tool or a non-writer; an unclassified route fails CI, so a new handler cannot escape (b) or AC-A3-2.
+
+**Acceptance.**
+- **AC-A3-1:** the table is the only source of permitted overlaps, and it equals the computed intersections (role, grant source, grant glob, governed glob), cardless grants included. A fixture that adds an unlisted overlap fails the drift test; a missing, stale, duplicate or reasonless row fails; a listed row whose witness does not match both patterns or is not denied fails its test.
+- **AC-A3-2:** every generic write tool is exercised through the production dispatcher with valid inputs and every grant at its widest. It is denied a path in each governed glob, the governed file is unchanged afterwards, and a non-governed positive control on the same tool succeeds.
+- **AC-A3-3:** a dispatcher route not classified as a generic write tool or a non-writer fails CI.
+
+**Cost.** Safety rests on the guard, not on disjointness: a guard bug could be reached through a broad grant, which disjoint grants would not have reached. AC-A3-2 and AC-A3-3 test the guard on every writer through dispatch to offset that; the witness tests of (b) are regression checks, not a proof of all-path denial.
 
 **Later, not built now.** Exclusion syntax in grants (for example `missions/**` except `**/specs/**`) is the preferred cleanup for a later release; it would let the grants become disjoint and the table shrink.
 
