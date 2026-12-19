@@ -390,7 +390,7 @@
       "level": 2,
       "line": 1105,
       "number": "18",
-      "title": "Amendment 146-A7 (draft, 2026-12-18, revision 11): a terminal allow is the card code"
+      "title": "Amendment 146-A7 (approved 2026-12-18, revision 11): a terminal allow is the card code"
     },
     {
       "level": 3,
@@ -432,7 +432,7 @@
   "schema_version": 1,
   "source": {
     "path": "specs/146-retire-the-ink-console-delphi-opens-the-app-and-delphi-chat-is-a-line-mode-terminal.md",
-    "sha256": "8f2d8cdc9de5d75bc7513411a9f8c370d173bcac3ee409b915a4be129b781c21"
+    "sha256": "6448b2a28c67985d14b4b9f22d431a429dccc8cb187e8f910c3972b335201101"
   },
   "source_status_at_hash": {
     "line": {
@@ -445,7 +445,7 @@
       },
       "text": "status: approved"
     },
-    "sha256": "8f2d8cdc9de5d75bc7513411a9f8c370d173bcac3ee409b915a4be129b781c21",
+    "sha256": "6448b2a28c67985d14b4b9f22d431a429dccc8cb187e8f910c3972b335201101",
     "word": "approved"
   },
   "spec": {
@@ -460,10 +460,10 @@
   "summary": {
     "kind": "quote",
     "span": {
-      "end": 5112,
+      "end": 5523,
       "end_line": 33,
       "line": 33,
-      "start": 4813
+      "start": 5224
     },
     "text": "The operator's words (2026-12-05): \"when the app is ready to be a control plane i think we should remove the TUI entirely to save compilation and testing steps and reduce the potential for conflicts. we shift the \"delphi\" command to launch the app, with \"delphi chat\" still as a terminal interface.\""
   }
