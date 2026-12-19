@@ -127,6 +127,10 @@ pub fn settings_from(root: &toml::Value) -> Settings {
         if let Some(n) = fg.get("pr_read_max_batches").and_then(|v| v.as_integer()).filter(|v| (1..=16).contains(v)) {
             s.pr_read_max_batches = n as usize;
         }
+        // §21 item 2 (A8-S1a): pinned (`lock::PINNED_KEYS`), so this is the ratified copy's value; only `none` changes the default.
+        if fg.get("ask_family_tools").and_then(|v| v.as_str()) == Some("none") {
+            s.ask_family_tools = "none".into();
+        }
         // §14.7 rule 1: `[forge.tools.<harness>] read`, a list of names; `forge_tools::read_list` keeps only the carrier's read tools,
         // so a list can narrow or turn off (`[]`) a carrier's read tools, never widen them. A value of the wrong shape is ignored.
         if let Some(t) = fg.get("tools").and_then(|v| v.as_table()) {
@@ -1150,6 +1154,10 @@ mod tests {
         for bad in ["0", "17", "\"8\""] {
             assert_eq!(settings_from(&toml::from_str(&format!("[forge]\npr_read_max_batches = {bad}\n")).unwrap()).pr_read_max_batches, 4, "{bad}");
         }
+        // specs/135 AC-A8-5: `[forge] ask_family_tools`, `readonly` by default; only `none` changes it.
+        assert_eq!((d.ask_family_tools.as_str(), settings_from(&toml::from_str("[forge]\nask_family_tools = \"none\"\n").unwrap()).ask_family_tools.as_str()), ("readonly", "none"));
+        assert_eq!(settings_from(&toml::from_str("[forge]\nask_family_tools = \"write\"\n").unwrap()).ask_family_tools, "readonly");
+        assert!(delphi_core::lock::PINNED_KEYS.contains(&("forge", "ask_family_tools")), "ratified: read from the ratified copy only");
         for bad in ["review_commands = [[]]", "review_commands = [\"cargo test\"]", "review_commands = [[1]]", "review_diff_chars = 10", "review_diff_chars = 9000000"] {
             let s = settings_from(&toml::from_str(&format!("[forge]\n{bad}\n")).unwrap());
             assert_eq!((s.review_commands, s.review_diff_chars), (None, 40_000), "{bad}");
