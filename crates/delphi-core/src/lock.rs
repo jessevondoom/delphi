@@ -50,8 +50,9 @@ pub const CONFIG_COPY: &str = "config.access.toml";
 /// Single keys of an otherwise live table that are trusted only from the ratified copy, like the blocks above. `[seats] spread` is
 /// here because it decides how many model families a Council seats (`specs/132` §5.4 item 2): a local edit, or an agent's, must not
 /// narrow a Council to two families. `[routing] max_cost_class` is here because it decides whether a model over 1x may serve a role
-/// (`specs/056` §10.5): a local edit, or an agent's, must not lift or change it. A config without either key hashes exactly as before.
-pub const PINNED_KEYS: [(&str, &str); 2] = [("seats", "spread"), ("routing", "max_cost_class")];
+/// (`specs/056` §10.5): a local edit, or an agent's, must not lift or change it. `[forge] ask_family_tools` is here because `specs/135`
+/// §21 item 2 makes it a ratified setting: a local edit must not turn reads on or off. A config without these keys hashes as before.
+pub const PINNED_KEYS: [(&str, &str); 3] = [("seats", "spread"), ("routing", "max_cost_class"), ("forge", "ask_family_tools")];
 
 pub fn access_blocks(config: &str) -> String {
     let v: toml::Value = toml::from_str(config).unwrap_or(toml::Value::Table(Default::default()));

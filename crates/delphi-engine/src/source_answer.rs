@@ -74,6 +74,11 @@ impl EngineService {
             _ => {}
         }
         let _one = ANSWER.lock().await;
+        // `specs/098` §22.2 item 2: in list mode a source card's answer is refused whole and writes nothing, a card raised in cards mode
+        // and answered after the switch included. The mode is checked here, as the answer is committed.
+        if self.engine.settings.triage_mode == crate::source_triage::Mode::List {
+            return bad(crate::source_triage::LIST_MODE);
+        }
         // The card's mission comes from the daemon's own record of the card, never from the request alone: an id for a mission that
         // does not hold this card is refused before any mission is opened, so an answer cannot create one.
         let state = crate::source_triage::State::load(&self.engine.ws.dir);

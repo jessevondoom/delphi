@@ -127,6 +127,10 @@ pub fn settings_from(root: &toml::Value) -> Settings {
         if let Some(n) = fg.get("pr_read_max_batches").and_then(|v| v.as_integer()).filter(|v| (1..=16).contains(v)) {
             s.pr_read_max_batches = n as usize;
         }
+        // §21 item 2 (A8-S1a): pinned (`lock::PINNED_KEYS`), so this is the ratified copy's value; only `none` changes the default.
+        if fg.get("ask_family_tools").and_then(|v| v.as_str()) == Some("none") {
+            s.ask_family_tools = "none".into();
+        }
         // §14.7 rule 1: `[forge.tools.<harness>] read`, a list of names; `forge_tools::read_list` keeps only the carrier's read tools,
         // so a list can narrow or turn off (`[]`) a carrier's read tools, never widen them. A value of the wrong shape is ignored.
         if let Some(t) = fg.get("tools").and_then(|v| v.as_table()) {
@@ -164,6 +168,10 @@ pub fn settings_from(root: &toml::Value) -> Settings {
     }
     if let Some(n) = research_int("triage_snooze_days") {
         s.triage.snooze_days = n.min(365);
+    }
+    // `specs/098` §22.2: "list" or "cards"; anything else keeps the default, the list.
+    if let Some(m) = root.get("research").and_then(|r| r.get("triage")).and_then(|v| v.as_str()).and_then(crate::source_triage::Mode::parse) {
+        s.triage_mode = m;
     }
     // `specs/114` §3 item 3: when a new question continues a topic Delphi has. A share of the question's content words (above 0, at
     // most 1) and a retrieval score (0 to 1); anything else keeps the default.
@@ -1146,6 +1154,15 @@ mod tests {
         for bad in ["0", "17", "\"8\""] {
             assert_eq!(settings_from(&toml::from_str(&format!("[forge]\npr_read_max_batches = {bad}\n")).unwrap()).pr_read_max_batches, 4, "{bad}");
         }
+        // specs/135 AC-A8-5: `[forge] ask_family_tools`, `readonly` by default; only `none` changes it.
+        assert_eq!((d.ask_family_tools.as_str(), settings_from(&toml::from_str("[forge]\nask_family_tools = \"none\"\n").unwrap()).ask_family_tools.as_str()), ("readonly", "none"));
+        let errs = delphi_adapter::config::Config::parse("[forge]\nask_family_tools = \"write\"\n").err().unwrap_or_default();
+        assert!(errs.iter().any(|e| e.contains("[forge] ask_family_tools")), "a value other than readonly or none is refused at load: {errs:?}");
+        for ok in ["none", "readonly"] {
+            let errs = delphi_adapter::config::Config::parse(&format!("[forge]\nask_family_tools = \"{ok}\"\n")).err().unwrap_or_default();
+            assert!(!errs.iter().any(|e| e.contains("ask_family_tools")), "{ok}: {errs:?}");
+        }
+        assert!(delphi_core::lock::PINNED_KEYS.contains(&("forge", "ask_family_tools")), "ratified: read from the ratified copy only");
         for bad in ["review_commands = [[]]", "review_commands = [\"cargo test\"]", "review_commands = [[1]]", "review_diff_chars = 10", "review_diff_chars = 9000000"] {
             let s = settings_from(&toml::from_str(&format!("[forge]\n{bad}\n")).unwrap());
             assert_eq!((s.review_commands, s.review_diff_chars), (None, 40_000), "{bad}");
@@ -1171,6 +1188,11 @@ mod tests {
         let t = settings_from(&toml::from_str("[research]\ntriage_min_runs = 4\ntriage_min_claims = 9\ntriage_snooze_days = 900\n").unwrap()).triage;
         assert_eq!((t.min_runs, t.min_claims, t.snooze_days), (4, 9, 365));
         assert_eq!(settings_from(&toml::from_str("[research]\ntriage_min_runs = 0\ntriage_min_claims = \"x\"\n").unwrap()).triage, Default::default());
+        // `[research] triage` (specs/098 §22.2): the list by default; "cards" restores the cards; anything else keeps the list.
+        use crate::source_triage::Mode;
+        assert_eq!(settings_from(&toml::from_str("").unwrap()).triage_mode, Mode::List);
+        assert_eq!(settings_from(&toml::from_str("[research]\ntriage = \"cards\"\n").unwrap()).triage_mode, Mode::Cards);
+        assert_eq!(settings_from(&toml::from_str("[research]\ntriage = \"Cards\"\n").unwrap()).triage_mode, Mode::List);
         // `[research] thin_below` (specs/098 §7.5 item 4): default 3, a positive integer, capped at 50; anything else keeps the default.
         assert_eq!(settings_from(&toml::from_str("").unwrap()).thin_below, 3);
         assert_eq!(settings_from(&toml::from_str("[research]\nthin_below = 5\n").unwrap()).thin_below, 5);
@@ -1289,6 +1311,23 @@ mod tests {
         assert_eq!(read(w.path(), "[seats]\nmax_foreign_seats = 2\n"), (false, 2), "nor does removing it");
         let none = tempfile::tempdir().unwrap();
         assert_eq!(read(none.path(), "[seats]\nspread = \"two\"\n"), (true, 1), "with nothing ratified a live \"two\" does not narrow a Council");
+    }
+
+    // specs/135 AC-A8-5: `[forge] ask_family_tools` counts only from the ratified copy; a live edit changes nothing.
+    #[test]
+    fn ask_family_tools_counts_only_from_the_ratified_copy() {
+        let w = tempfile::tempdir().unwrap();
+        let blocks = access_blocks("[forge]\nask_family_tools = \"none\"\n");
+        fs::create_dir_all(w.path().join("local/ratified")).unwrap();
+        let mut l = lock::LockFile::default();
+        l.files.insert(crate::ratify::CONFIG_KEY.into(), hash(blocks.as_bytes()));
+        lock::write(&w.path().join("local/ratified.lock"), &l).unwrap();
+        fs::write(w.path().join("local/ratified").join(crate::ratify::CONFIG_COPY), &blocks).unwrap();
+        let read = |dir: &Path, live: &str| settings_from(&toml::from_str(&effective_config(dir, live).unwrap().0).unwrap()).ask_family_tools;
+        assert_eq!(read(w.path(), "[forge]\nask_family_tools = \"readonly\"\n"), "none", "the ratified value, not the live edit");
+        assert_eq!(read(w.path(), ""), "none");
+        let none = tempfile::tempdir().unwrap();
+        assert_eq!(read(none.path(), "[forge]\nask_family_tools = \"none\"\n"), "readonly", "an unratified live value counts for nothing");
     }
 
     // specs/056 §10.5 test 3: a live edit of `[routing] max_cost_class` changes nothing until it is ratified; the rest of `[routing]`

@@ -1287,24 +1287,32 @@ pub fn pre_tool(ws_dir: &Path, input: &Input, host: &str, cwd: &Path) -> Option<
     Some(text)
 }
 
-/// Claude Code's answer to a `WebFetch` of a host the operator rejected, or of anything while the operator's list does not parse
-/// (`specs/098` §20.11 F2, OD-7): a `deny` with the reason. `None` lets the fetch through untouched, to the host's own approvals.
-/// Read from the Delphi home, live, not from a workspace: it holds with no workspace and with the hooks switched off.
+/// Claude Code's answer to a `WebFetch` of a host the operator rejected (`specs/098` §20.11 F2, §22.1): a `deny` with the reason.
+/// With a list that does not parse or cannot be read, only the hosts the last list that parsed rejected are denied, and every fetch
+/// only when that list is lost too (OD-A3-1). `None` lets the fetch through untouched, to the host's own approvals: never `allow`,
+/// never `ask`. Read from the Delphi home, live, not from a workspace: it holds with no workspace and with the hooks switched off.
 pub fn web_fetch_block(home: &Path, input: &Input) -> Option<String> {
     if input.tool_name.as_deref() != Some("WebFetch") {
         return None;
     }
-    let reason = crate::operator_sources::url_refusal_reason(home, input.url.as_deref().unwrap_or(""))?;
+    let reason = crate::operator_sources::host_fetch_refusal_reason(home, input.url.as_deref().unwrap_or(""))?;
     Some(json!({"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny", "permissionDecisionReason": reason}}).to_string())
 }
 
 /// The brief's advisory line naming the hosts the operator rejected (`specs/098` §20.11 F2), for hosts whose hooks are not shown to
-/// reach the model. It names at most [`ADVISORY_HOSTS`]; an unreadable list says so instead.
+/// reach the model. It names at most [`ADVISORY_HOSTS`]. A broken list says what is wrong, the hosts still refused and how to repair
+/// it, or, with the last good list lost too, that every web fetch is denied (§22.1 item 4); a missing list says nothing.
 fn rejected_hosts_line(home: &Path) -> Option<String> {
-    match crate::operator_sources::blocked_hosts(home) {
-        Err(_) => Some("Advisory: the operator's source list does not parse; do not fetch from the web until it is fixed.".to_string()),
-        Ok(hosts) if hosts.is_empty() => None,
-        Ok(hosts) => {
+    use crate::operator_sources::Standing;
+    match crate::operator_sources::standing(home) {
+        Standing::Missing => None,
+        Standing::Broken { why, last_good: Some(l) } => Some(crate::operator_sources::recoverable_line(home, &why, &l.blocked_hosts(), ADVISORY_HOSTS)),
+        Standing::Broken { why, last_good: None } => Some(crate::operator_sources::both_lost_line(home, &why)),
+        Standing::Good(l) => {
+            let hosts = l.blocked_hosts();
+            if hosts.is_empty() {
+                return None;
+            }
             let more = hosts.len().saturating_sub(ADVISORY_HOSTS);
             let named = hosts.iter().take(ADVISORY_HOSTS).map(String::as_str).collect::<Vec<_>>().join(", ");
             let tail = if more > 0 { format!(", and {more} more (`delphi sources`)") } else { String::new() };
@@ -1454,6 +1462,177 @@ mod tests {
         assert!(l.contains("do not fetch them with any tool: h00.example, ") && l.contains("h19.example, and 3 more (`delphi sources`).") && !l.contains("h20.example"), "{l}");
         std::fs::write(crate::operator_sources::file(&home), "[[source]\nnot toml").unwrap();
         assert!(line(&brief(&dir, &dir, None, N)).unwrap().contains("does not parse"));
+    }
+
+    // ---- `specs/098` §22.1 (amendment 098-A3 Part F): a broken list denies only hosts already rejected ----
+
+    fn op_home() -> tempfile::TempDir {
+        let home = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(home.path().join("operator")).unwrap();
+        home
+    }
+
+    fn put_list(home: &Path, text: &str) {
+        std::fs::write(crate::operator_sources::file(home), text).unwrap();
+    }
+
+    fn rejecting(hosts: &[&str]) -> String {
+        hosts.iter().map(|h| format!("[[source]]\nhost = \"{h}\"\nreuse = \"full\"\nblock = true\n")).collect()
+    }
+
+    /// Read the list as the hook does, so a clean parse is recorded in the last-good snapshot.
+    fn seen(home: &Path) {
+        let _ = crate::operator_sources::standing(home);
+    }
+
+    fn fetch(home: &Path, url: &str) -> Option<String> {
+        web_fetch_block(home, &Input::parse(&json!({"tool_name": "WebFetch", "tool_input": {"url": url, "prompt": "p"}})))
+    }
+
+    fn reason(out: &str) -> String {
+        let v: serde_json::Value = serde_json::from_str(out).unwrap();
+        assert_eq!(v["hookSpecificOutput"]["permissionDecision"], "deny", "{out}");
+        v["hookSpecificOutput"]["permissionDecisionReason"].as_str().unwrap().to_string()
+    }
+
+    /// Make the operator's file unreadable: no read permission, or, where the tests run as a user who reads it anyway, a directory.
+    fn make_unreadable(home: &Path) {
+        use std::os::unix::fs::PermissionsExt;
+        let f = crate::operator_sources::file(home);
+        std::fs::write(&f, "# unreadable\n").unwrap();
+        std::fs::set_permissions(&f, std::fs::Permissions::from_mode(0o000)).unwrap();
+        if std::fs::read(&f).is_ok() {
+            std::fs::remove_file(&f).unwrap();
+            std::fs::create_dir(&f).unwrap();
+        }
+    }
+
+    const BROKEN: &str = "[[source]]\nhost = \"a.example\"\n[[source]\nnot toml";
+
+    /// AC 098-A3-1.
+    #[test]
+    fn unparseable_list_passes_an_unrejected_host_with_no_decision() {
+        let home = op_home();
+        put_list(home.path(), &rejecting(&["a.example"]));
+        seen(home.path());
+        put_list(home.path(), BROKEN);
+        for url in ["https://b.example/", "https://aa.example/x", "https://a.example.org/"] {
+            assert_eq!(fetch(home.path(), url), None, "no decision: never allow, never ask: {url}");
+        }
+    }
+
+    /// AC 098-A3-2.
+    #[test]
+    fn unparseable_list_still_denies_a_host_rejected_in_the_last_good_list() {
+        let home = op_home();
+        put_list(home.path(), &rejecting(&["a.example"]));
+        seen(home.path());
+        put_list(home.path(), BROKEN);
+        for url in ["https://a.example/", "https://deep.www.a.example/p?q"] {
+            assert_eq!(reason(&fetch(home.path(), url).expect("denied")), "denied by Delphi: the operator rejected this host; `delphi sources unblock a.example` reverses it", "{url}");
+        }
+    }
+
+    /// AC 098-A3-3.
+    #[test]
+    fn unparseable_list_passes_a_host_unblocked_before_it_broke() {
+        let home = op_home();
+        put_list(home.path(), &rejecting(&["x.example", "y.example"]));
+        seen(home.path());
+        put_list(home.path(), &rejecting(&["y.example"]));
+        seen(home.path());
+        put_list(home.path(), BROKEN);
+        assert_eq!(fetch(home.path(), "https://x.example/"), None, "unblocked before it broke");
+        assert!(reason(&fetch(home.path(), "https://y.example/").unwrap()).contains("unblock y.example"));
+    }
+
+    /// AC 098-A3-4.
+    #[test]
+    fn unreadable_is_broken_and_missing_suspends() {
+        let home = op_home();
+        let h = home.path();
+        put_list(h, &rejecting(&["x.example"]));
+        seen(h);
+        let snap = std::fs::read_to_string(crate::operator_sources::snapshot_file(h)).unwrap();
+        // Unreadable: as unparseable, with its own advisory.
+        make_unreadable(h);
+        assert!(fetch(h, "https://x.example/").is_some() && fetch(h, "https://b.example/").is_none());
+        let l = rejected_hosts_line(h).unwrap();
+        assert!(l.contains(") cannot be read (") && l.contains("Fix its permissions.") && l.contains(": x.example."), "{l}");
+        let f = crate::operator_sources::file(h);
+        if f.is_dir() {
+            std::fs::remove_dir(&f).unwrap();
+        } else {
+            std::fs::remove_file(&f).unwrap();
+        }
+        // Missing: an empty list, no advisory, the snapshot as it was.
+        assert_eq!(fetch(h, "https://x.example/"), None);
+        assert_eq!(rejected_hosts_line(h), None);
+        assert_eq!(std::fs::read_to_string(crate::operator_sources::snapshot_file(h)).unwrap(), snap);
+        // Reject, delete, write a broken file: denied again.
+        put_list(h, BROKEN);
+        assert!(fetch(h, "https://x.example/").is_some());
+        // Reject, delete, write a list that parses without it: it passes, and keeps passing once the file breaks.
+        std::fs::remove_file(&f).unwrap();
+        put_list(h, &rejecting(&["other.example"]));
+        assert_eq!(fetch(h, "https://x.example/"), None);
+        put_list(h, BROKEN);
+        assert_eq!(fetch(h, "https://x.example/"), None);
+        assert!(fetch(h, "https://other.example/").is_some());
+    }
+
+    /// AC 098-A3-7a.
+    #[test]
+    fn rejected_hosts_line_on_a_recoverable_list_names_the_last_good_rejects() {
+        let home = op_home();
+        let h = home.path();
+        put_list(h, &rejecting(&["x.example", "y.example"]));
+        seen(h);
+        put_list(h, BROKEN);
+        let l = rejected_hosts_line(h).unwrap();
+        let path = crate::operator_sources::file(h).display().to_string();
+        assert!(l.starts_with(&format!("Advisory: the operator's source list ({path}) does not parse (3:")), "{l}");
+        assert!(l.contains("hosts rejected in the last list that parsed are still refused: x.example, y.example. Fix the file in an editor."), "{l}");
+        assert!(!l.contains("do not fetch") && !l.contains("every web fetch"), "{l}");
+        make_unreadable(h);
+        let l = rejected_hosts_line(h).unwrap();
+        assert!(l.contains(") cannot be read (") && l.contains("still refused: x.example, y.example. Fix its permissions."), "{l}");
+        assert!(!l.contains("do not fetch"), "{l}");
+    }
+
+    /// AC 098-A3-7b.
+    #[test]
+    fn rejected_hosts_line_when_both_are_lost_states_the_denial_and_repair() {
+        let home = op_home();
+        let h = home.path();
+        let path = crate::operator_sources::file(h).display().to_string();
+        let want = |broken: &str| format!("Denied by Delphi: the operator's source list ({path}) {broken} and no earlier list that parsed can be read or is known to be current, so every web fetch is denied until it is fixed. Fix the file in an editor, or move it aside (no file is an empty list).");
+        // Missing snapshot.
+        put_list(h, BROKEN);
+        assert_eq!(rejected_hosts_line(h).unwrap(), want("does not parse"));
+        assert_eq!(reason(&fetch(h, "https://b.example/").unwrap()), want("does not parse"), "the hook says the same");
+        // A snapshot marked stale.
+        put_list(h, &rejecting(&["x.example"]));
+        seen(h);
+        put_list(h, BROKEN);
+        assert!(rejected_hosts_line(h).unwrap().starts_with("Advisory:"));
+        std::fs::write(crate::operator_sources::stale_file(h), "x").unwrap();
+        assert_eq!(rejected_hosts_line(h).unwrap(), want("does not parse"));
+        make_unreadable(h);
+        assert_eq!(rejected_hosts_line(h).unwrap(), want("cannot be read"));
+        assert_eq!(reason(&fetch(h, "https://x.example/").unwrap()), want("cannot be read"));
+    }
+
+    /// AC 098-A3-7c.
+    #[test]
+    fn rejected_hosts_line_is_silent_for_a_missing_list() {
+        let home = op_home();
+        let h = home.path();
+        assert_eq!(rejected_hosts_line(h), None, "never a list");
+        put_list(h, &rejecting(&["x.example"]));
+        seen(h);
+        std::fs::remove_file(crate::operator_sources::file(h)).unwrap();
+        assert_eq!(rejected_hosts_line(h), None, "a snapshot on disk does not make a missing list speak");
     }
 
     #[test]
