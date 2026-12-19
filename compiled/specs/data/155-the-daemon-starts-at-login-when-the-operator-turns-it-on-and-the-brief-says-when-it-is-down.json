@@ -16,73 +16,73 @@
     },
     {
       "level": 2,
-      "line": 33,
+      "line": 35,
       "number": "2",
       "title": "Non-goals"
     },
     {
       "level": 2,
-      "line": 39,
+      "line": 41,
       "number": "3",
       "title": "Design"
     },
     {
       "level": 3,
-      "line": 41,
+      "line": 43,
       "number": "3.1",
       "title": "`delphi daemon login enable | disable | status [--workspace <name>] [--home <dir>]`"
     },
     {
       "level": 3,
-      "line": 54,
+      "line": 62,
       "number": "3.2",
       "title": "The brief says when the daemon is down"
     },
     {
       "level": 2,
-      "line": 60,
+      "line": 70,
       "number": "4",
       "title": "Authority"
     },
     {
       "level": 2,
-      "line": 66,
+      "line": 76,
       "number": "5",
       "title": "Simpler alternative considered"
     },
     {
       "level": 2,
-      "line": 70,
+      "line": 80,
       "number": "6",
-      "title": "Options considered"
+      "title": "Options considered and review"
     },
     {
       "level": 2,
-      "line": 76,
+      "line": 98,
       "number": "7",
       "title": "Acceptance criteria"
     },
     {
       "level": 2,
-      "line": 89,
+      "line": 115,
       "number": "8",
       "title": "Verification Plan"
     },
     {
       "level": 2,
-      "line": 99,
+      "line": 125,
       "number": "9",
       "title": "Slices"
     },
     {
       "level": 2,
-      "line": 111,
+      "line": 137,
       "number": "10",
       "title": "Open decisions"
     },
     {
       "level": 2,
-      "line": 119,
+      "line": 145,
       "number": "11",
       "title": "Not verified"
     }
@@ -90,7 +90,7 @@
   "schema_version": 1,
   "source": {
     "path": "specs/155-the-daemon-starts-at-login-when-the-operator-turns-it-on-and-the-brief-says-when-it-is-down.md",
-    "sha256": "4c0ba8ce8540567dd62f89e8809ff18087814c3ec1dc5de99b06d8449b6ef0bb"
+    "sha256": "e035eda47e258e01407fe702b4aa638ec78ac5e071404c55e3a05752789a5605"
   },
   "source_status_at_hash": {
     "line": {
@@ -103,7 +103,7 @@
       },
       "text": "status: draft"
     },
-    "sha256": "4c0ba8ce8540567dd62f89e8809ff18087814c3ec1dc5de99b06d8449b6ef0bb",
+    "sha256": "e035eda47e258e01407fe702b4aa638ec78ac5e071404c55e3a05752789a5605",
     "word": "draft"
   },
   "spec": {
