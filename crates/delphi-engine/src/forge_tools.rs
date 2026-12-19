@@ -292,6 +292,12 @@ pub struct Watchdog {
     pending: HashMap<String, String>,
     allowed_ids: HashSet<String>,
     allowed_names: HashMap<String, u32>,
+    /// Every call id the stream reported, Delphi's own and the gated ones (`specs/089` §20 E1: a result for an id never seen is lost).
+    seen: HashSet<String>,
+    /// The watchdog stopped the run: a call ran without passing the gate.
+    fired: bool,
+    /// Results for a call the stream never reported, counted for a carrier whose gate sees every call (agy, `cwd` `None`).
+    lost: u32,
 }
 
 impl Watchdog {
@@ -301,6 +307,7 @@ impl Watchdog {
 
     /// A tool call in the stream (before it runs).
     pub fn saw_use(&mut self, id: &str, name: &str, input: &Value) {
+        self.seen.insert(id.to_string());
         if is_delphi_own(name) {
             return;
         }
@@ -327,7 +334,12 @@ impl Watchdog {
 
     /// A call's result arrived. `Some(reason)` when it ran without passing the gate.
     pub fn ran(&mut self, id: &str, is_error: bool) -> Option<String> {
-        let name = self.pending.remove(id)?;
+        let Some(name) = self.pending.remove(id) else {
+            if self.cwd.is_none() && !self.seen.contains(id) {
+                self.lost += 1;
+            }
+            return None;
+        };
         let passed = self.allowed_ids.remove(id)
             || match self.allowed_names.get_mut(&name) {
                 Some(n) if *n > 0 => {
@@ -336,7 +348,24 @@ impl Watchdog {
                 }
                 _ => false,
             };
-        (!passed && !is_error).then(|| format!("the seat's own tool `{}` ran although Delphi's gate never allowed it", name.chars().take(80).collect::<String>()))
+        let why = (!passed && !is_error).then(|| format!("the seat's own tool `{}` ran although Delphi's gate never allowed it", name.chars().take(80).collect::<String>()));
+        self.fired |= why.is_some();
+        why
+    }
+
+    /// The run ended (`specs/089` §20 E1, the final acknowledgement): `Ok` only when the watchdog never fired, no gated call is still
+    /// waiting for its result, and no result arrived for a call it never saw.
+    pub fn finish(&self) -> Result<(), String> {
+        if self.fired {
+            return Err("the watchdog fired during the run".into());
+        }
+        if !self.pending.is_empty() {
+            return Err(format!("{} gated call(s) had no result when the run ended", self.pending.len()));
+        }
+        if self.lost > 0 {
+            return Err(format!("{} result(s) arrived for a call the watchdog never saw", self.lost));
+        }
+        Ok(())
     }
 }
 
@@ -1109,6 +1138,34 @@ mod tests {
         assert_eq!(a.ran("1", false), None);
         a.saw_use("2", "view_file", &json!({}));
         assert!(a.ran("2", false).is_some(), "one allowance covers one call");
+        assert!(a.finish().unwrap_err().contains("fired"), "a watchdog that fired never acknowledges the final report");
+    }
+
+    /// `specs/089` §20 E1: on agy (whose gate sees every call) a result for a call the stream never reported is lost, and the final
+    /// acknowledgement is refused. Delphi's own calls are seen too, so their results are not lost. On Claude nothing is counted lost.
+    #[test]
+    fn the_watchdog_counts_a_result_it_never_saw_as_lost() {
+        let mut a = Watchdog::new(default_read("agy"), None);
+        a.saw_use("1", "mcp_delphibridge_b_kb_search", &json!({}));
+        assert_eq!(a.ran("1", false), None);
+        assert_eq!(a.finish(), Ok(()));
+        assert_eq!(a.ran("9", false), None, "a lost result does not fire the watchdog by itself");
+        assert!(a.finish().unwrap_err().contains("never saw"));
+        let cwd = tempfile::tempdir().unwrap();
+        let mut c = Watchdog::new(default_read("claude"), Some(cwd.path().to_path_buf()));
+        assert_eq!(c.ran("9", false), None);
+        assert_eq!(c.finish(), Ok(()));
+    }
+
+    /// `specs/089` §20 E1: the final acknowledgement needs every gated call's result.
+    #[test]
+    fn the_watchdog_finish_needs_no_pending_call() {
+        let mut a = Watchdog::new(default_read("agy"), None);
+        a.saw_use("1", "view_file", &json!({}));
+        a.gate_decided("view_file", None, true);
+        assert!(a.finish().unwrap_err().contains("no result"));
+        assert_eq!(a.ran("1", false), None);
+        assert_eq!(a.finish(), Ok(()));
     }
 
     /// Review item 2: the Claude CLI lists or searches its own empty working directory without asking; a call whose paths all lie there
