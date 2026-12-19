@@ -1694,4 +1694,55 @@ mod tests {
         big_svg["path"] = json!("big.svg");
         assert!(!run_tool(&mut f, "write_diagram", big_svg).0.is_error);
     }
+
+    /// `specs/126` §16, AC-A3-2: every generic write tool, run through the production dispatcher (`Registry::run`) with valid inputs and
+    /// every grant at its widest (`**`), is denied a path in each governed glob (the refusal names `propose_spec`), the governed file
+    /// is byte for byte what it was, and the same tool writes a non-governed path (the positive control, so the inputs are valid).
+    #[test]
+    fn ac_a3_2_every_generic_write_tool_is_denied_a_governed_path_and_writes_a_permitted_one() {
+        let mut f = fx(&["**"]);
+        let mut with_path = |mut v: Value, p: &str| {
+            v["path"] = json!(p);
+            v
+        };
+        let cases: Vec<(&str, &str, Value)> = vec![
+            ("write_file", "md", json!({"content": "# T\n"})),
+            ("write_archive", "zip", json!({"members": ["@project/app/src/lib.rs"]})),
+            ("write_html", "html", page_args()),
+            ("write_report", "html", report_args(None)),
+            ("write_deck", "html", deck_args(None)),
+            ("write_chart", "svg", chart_args()),
+            ("write_sheet", "xlsx", sheet_args()),
+            ("write_diagram", "svg", diagram_args()),
+        ];
+        let named: Vec<&str> = cases.iter().map(|c| c.0).collect();
+        assert_eq!(named, crate::tools::GENERIC_WRITERS, "every generic writer is exercised, in the class list's order");
+        for dir in ["team/specs", "local/missions/m1/specs", "local/missions/specs", "local/missions/m1/sub/specs"] {
+            fs::create_dir_all(f.root.join(dir)).unwrap();
+        }
+        for (tool, ext, args) in cases {
+            // A path in each governed glob: `specs/**`, and `missions/**/specs/**` at three depths (one a mission called `specs`).
+            for (logical, physical) in [
+                (format!("specs/a3-{tool}.{ext}"), format!("team/specs/a3-{tool}.{ext}")),
+                (format!("missions/m1/specs/a3-{tool}.{ext}"), format!("local/missions/m1/specs/a3-{tool}.{ext}")),
+                (format!("missions/specs/a3-{tool}.{ext}"), format!("local/missions/specs/a3-{tool}.{ext}")),
+                (format!("missions/m1/sub/specs/a3-{tool}.{ext}"), format!("local/missions/m1/sub/specs/a3-{tool}.{ext}")),
+            ] {
+                let file = f.root.join(&physical);
+                fs::write(&file, b"ORIGINAL").unwrap();
+                let (r, stamps) = run_tool(&mut f, tool, with_path(args.clone(), &logical));
+                assert!(r.is_error && r.content.contains("propose_spec"), "{tool} at {logical}: {}", r.content);
+                assert!(stamps.is_empty(), "{tool} at {logical}: nothing was stamped");
+                assert_eq!(fs::read(&file).unwrap(), b"ORIGINAL", "{tool} at {logical}: the governed file is unchanged");
+                let dir = file.parent().unwrap();
+                assert_eq!(fs::read_dir(dir).unwrap().count(), fs::read_dir(dir).unwrap().filter(|e| e.as_ref().unwrap().path() == file).count(), "{tool} at {logical}: nothing else appeared beside it");
+                fs::remove_file(&file).unwrap();
+            }
+            // The positive control: the same tool, the same inputs, a permitted path.
+            let ok = if tool == "write_file" { format!("missions/m1/a3-control.{ext}") } else { format!("missions/m1/artifacts/a3-control.{ext}") };
+            let (r, _) = run_tool(&mut f, tool, with_path(args.clone(), &ok));
+            assert!(!r.is_error, "{tool} at {ok} (the positive control): {}", r.content);
+            assert!(f.root.join("local").join(&ok).exists(), "{tool} wrote {ok}");
+        }
+    }
 }

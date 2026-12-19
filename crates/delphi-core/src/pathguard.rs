@@ -41,6 +41,7 @@ pub enum Denied {
 }
 
 /// Physical roots of one workspace (`specs/006` §3.1).
+#[derive(Clone)]
 pub struct Zones {
     pub local: PathBuf,
     pub team: PathBuf,
@@ -268,6 +269,13 @@ pub fn glob_match(glob: &str, path: &str) -> bool {
 }
 
 impl Guard {
+    /// The same guard with no write capability at all: no write glob, so no write to any file (scratch included; `in_scope` grants
+    /// scratch writes only to a guard that holds a write glob). A route that is classed as a non-writer (`specs/126` §16, AC-A3-3) runs
+    /// with this, so a writer mislabeled as a non-writer is refused at the capability, not only by its label.
+    pub fn read_only(&self) -> Guard {
+        Guard { zones: self.zones.clone(), role: self.role.clone(), read_globs: self.read_globs.clone(), write_globs: Vec::new(), protected: self.protected.clone() }
+    }
+
     /// Does the role's own scope allow `access` to this case-folded path? Any role that may write at all may write
     /// scratch notes (`specs/064` §6).
     fn in_scope(&self, key: &str, access: Access) -> bool {

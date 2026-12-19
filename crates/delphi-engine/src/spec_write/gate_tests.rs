@@ -1,37 +1,53 @@
-//! Tests of `specs/126` §15 slice A2-S3: rule 7 and AC-A2-8. The one gate for governed writes, and the overlap check.
+//! Tests of `specs/126` §15 slice A2-S3 and amendment A3 (§16): rule 7, AC-A2-8 and AC-A3-1. The one gate for governed writes, and the
+//! reviewed overlap table with its drift test. The dispatcher tests are AC-A3-2 (`artifacts.rs`) and AC-A3-3 (`tools.rs`).
 
 use super::overlap::{confirmed, globs_overlap, grant_overlaps, overlap_witness};
 use super::*;
 use delphi_core::pathguard::{Access, Denied, Guard, Zones};
 use std::fs;
 
-/// Every manifest `write` glob that overlaps a governed glob, reviewed. The overlap is exact (a path both match, see `overlap.rs`), and
-/// it is wide: the manifests name a mission folder as `missions/**/research/**`, and `**` can also stand for `m/specs`, so each of
-/// these reaches a governed path at some depth (`missions/m/specs/research/x`, or a mission called `specs`). That is not a hole: the
-/// guard denies the governed path whatever the grant says, and [`every_accepted_overlap_is_denied_by_the_guard`] proves it for the
-/// witness of each row. A new overlap, in a manifest or in a fixture, is in no row and fails the check until it is reviewed. The
-/// architect's two governed globs are exercised only through `propose_spec` and its validator. Narrowing the mission grants to
-/// `missions/*/<folder>/**` would empty the second half of this table; that is a manifest change the operator ratifies.
-const ACCEPTED: [(&str, &str); 19] = [
-    ("architect", "specs/**"),
-    ("architect", "missions/**/specs/**"),
-    ("architect", "missions/**/research/**"),
-    ("orchestrator", "missions/**"),
-    ("administrator", "missions/**/roadmap.md"),
-    ("administrator", "missions/**/councils/**"),
-    ("advocate", "missions/**/ux-audit.md"),
-    ("advocate", "missions/**/personas.md"),
-    ("assistant", "missions/**/briefings.md"),
-    ("assistant", "missions/**/digest.md"),
-    ("investigator", "missions/**/research/**"),
-    ("messenger", "missions/**/comms/**"),
-    ("red-team", "missions/**/councils/**"),
-    ("red-team", "missions/**/threat-models/**"),
-    ("scout", "missions/**/research/**"),
-    ("strategist", "missions/**/roadmap.md"),
-    ("strategist", "missions/**/councils/**"),
-    ("strategist", "missions/**/strategy/**"),
-    ("writer", "missions/**/reports/**"),
+/// The reviewed overlap table of `specs/126` §16 (amendment A3, rule 7, AC-A3-1): every generic write grant that overlaps a governed
+/// glob, keyed by `(role, grant source, grant glob, governed glob)`, with the reason it is harmless. The rows must equal the
+/// intersections computed from the manifests and from the cardless grants ([`computed`]): a missing, stale, duplicate or reasonless row
+/// fails [`problems`]. A row grants nothing: authorization never consults it, and the guard denies every governed path whatever the
+/// grants say (§16 (d), proven for every row by [`every_row_s_witness_is_denied_by_the_guard`] and, through the dispatcher, by
+/// `ac_a3_2_…` in `artifacts.rs`). Adding a row is a reviewed change in a pull request. Grant sources: `manifest` (a manifest `write`
+/// glob) and `cardless` (a parity row `write:*` of spec 058 §24.16 item 6, read as the globs of [`cardless_globs`]). A worker file
+/// carries no glob: its write tools are checked by the drift test of rule 12, and a role's write globs reach it only from the manifest.
+const REVIEWED: [(&str, &str, &str, &str, &str); 33] = [
+    ("architect", "manifest", "specs/**", "specs/**", "the architect's own governed glob: exercised only through propose_spec and the validator (§16 (d))"),
+    ("architect", "manifest", "missions/**/specs/**", "missions/**/specs/**", "the architect's own governed glob: exercised only through propose_spec and the validator (§16 (d))"),
+    ("architect", "manifest", "missions/**/research/**", "missions/**/specs/**", "`**` can stand for `m/specs` or a mission called `specs`, so the grant reaches a governed path; the guard denies the governed path whatever the grant (§16 (d))"),
+    ("orchestrator", "manifest", "missions/**", "missions/**/specs/**", "the mission root reaches `missions/<m>/specs/**`; the guard denies the governed part whatever the grant (§16 (d))"),
+    ("administrator", "manifest", "missions/**/roadmap.md", "missions/**/specs/**", "`**` can stand for `m/specs` or a mission called `specs`, so the grant reaches a governed path; the guard denies the governed path whatever the grant (§16 (d))"),
+    ("administrator", "manifest", "missions/**/councils/**", "missions/**/specs/**", "`**` can stand for `m/specs` or a mission called `specs`, so the grant reaches a governed path; the guard denies the governed path whatever the grant (§16 (d))"),
+    ("advocate", "manifest", "missions/**/ux-audit.md", "missions/**/specs/**", "`**` can stand for `m/specs` or a mission called `specs`, so the grant reaches a governed path; the guard denies the governed path whatever the grant (§16 (d))"),
+    ("advocate", "manifest", "missions/**/personas.md", "missions/**/specs/**", "`**` can stand for `m/specs` or a mission called `specs`, so the grant reaches a governed path; the guard denies the governed path whatever the grant (§16 (d))"),
+    ("assistant", "manifest", "missions/**/briefings.md", "missions/**/specs/**", "`**` can stand for `m/specs` or a mission called `specs`, so the grant reaches a governed path; the guard denies the governed path whatever the grant (§16 (d))"),
+    ("assistant", "manifest", "missions/**/digest.md", "missions/**/specs/**", "`**` can stand for `m/specs` or a mission called `specs`, so the grant reaches a governed path; the guard denies the governed path whatever the grant (§16 (d))"),
+    ("investigator", "manifest", "missions/**/research/**", "missions/**/specs/**", "`**` can stand for `m/specs` or a mission called `specs`, so the grant reaches a governed path; the guard denies the governed path whatever the grant (§16 (d))"),
+    ("messenger", "manifest", "missions/**/comms/**", "missions/**/specs/**", "`**` can stand for `m/specs` or a mission called `specs`, so the grant reaches a governed path; the guard denies the governed path whatever the grant (§16 (d))"),
+    ("red-team", "manifest", "missions/**/councils/**", "missions/**/specs/**", "`**` can stand for `m/specs` or a mission called `specs`, so the grant reaches a governed path; the guard denies the governed path whatever the grant (§16 (d))"),
+    ("red-team", "manifest", "missions/**/threat-models/**", "missions/**/specs/**", "`**` can stand for `m/specs` or a mission called `specs`, so the grant reaches a governed path; the guard denies the governed path whatever the grant (§16 (d))"),
+    ("scout", "manifest", "missions/**/research/**", "missions/**/specs/**", "`**` can stand for `m/specs` or a mission called `specs`, so the grant reaches a governed path; the guard denies the governed path whatever the grant (§16 (d))"),
+    ("strategist", "manifest", "missions/**/roadmap.md", "missions/**/specs/**", "`**` can stand for `m/specs` or a mission called `specs`, so the grant reaches a governed path; the guard denies the governed path whatever the grant (§16 (d))"),
+    ("strategist", "manifest", "missions/**/councils/**", "missions/**/specs/**", "`**` can stand for `m/specs` or a mission called `specs`, so the grant reaches a governed path; the guard denies the governed path whatever the grant (§16 (d))"),
+    ("strategist", "manifest", "missions/**/strategy/**", "missions/**/specs/**", "`**` can stand for `m/specs` or a mission called `specs`, so the grant reaches a governed path; the guard denies the governed path whatever the grant (§16 (d))"),
+    ("writer", "manifest", "missions/**/reports/**", "missions/**/specs/**", "`**` can stand for `m/specs` or a mission called `specs`, so the grant reaches a governed path; the guard denies the governed path whatever the grant (§16 (d))"),
+    ("administrator", "cardless", "missions/**", "missions/**/specs/**", "`write:note` (any role) reaches `missions/**`, which reaches `missions/<m>/specs/**`; the guard denies the governed part whatever the grant (§16 (d))"),
+    ("advocate", "cardless", "missions/**", "missions/**/specs/**", "`write:note` (any role) reaches `missions/**`, which reaches `missions/<m>/specs/**`; the guard denies the governed part whatever the grant (§16 (d))"),
+    ("architect", "cardless", "missions/**", "missions/**/specs/**", "`write:note` (any role) reaches `missions/**`, which reaches `missions/<m>/specs/**`; the guard denies the governed part whatever the grant (§16 (d))"),
+    ("assistant", "cardless", "missions/**", "missions/**/specs/**", "`write:note` (any role) reaches `missions/**`, which reaches `missions/<m>/specs/**`; the guard denies the governed part whatever the grant (§16 (d))"),
+    ("builder", "cardless", "missions/**", "missions/**/specs/**", "`write:note` (any role) reaches `missions/**`, which reaches `missions/<m>/specs/**`; the guard denies the governed part whatever the grant (§16 (d))"),
+    ("investigator", "cardless", "missions/**", "missions/**/specs/**", "`write:note` (any role) reaches `missions/**`, which reaches `missions/<m>/specs/**`; the guard denies the governed part whatever the grant (§16 (d))"),
+    ("messenger", "cardless", "missions/**", "missions/**/specs/**", "`write:note` (any role) reaches `missions/**`, which reaches `missions/<m>/specs/**`; the guard denies the governed part whatever the grant (§16 (d))"),
+    ("orchestrator", "cardless", "missions/**", "missions/**/specs/**", "`write:note` (any role) reaches `missions/**`, which reaches `missions/<m>/specs/**`; the guard denies the governed part whatever the grant (§16 (d))"),
+    ("red-team", "cardless", "missions/**", "missions/**/specs/**", "`write:note` (any role) reaches `missions/**`, which reaches `missions/<m>/specs/**`; the guard denies the governed part whatever the grant (§16 (d))"),
+    ("scout", "cardless", "missions/**", "missions/**/specs/**", "`write:note` (any role) reaches `missions/**`, which reaches `missions/<m>/specs/**`; the guard denies the governed part whatever the grant (§16 (d))"),
+    ("strategist", "cardless", "missions/**", "missions/**/specs/**", "`write:note` (any role) reaches `missions/**`, which reaches `missions/<m>/specs/**`; the guard denies the governed part whatever the grant (§16 (d))"),
+    ("writer", "cardless", "missions/**", "missions/**/specs/**", "`write:note` (any role) reaches `missions/**`, which reaches `missions/<m>/specs/**`; the guard denies the governed part whatever the grant (§16 (d))"),
+    ("architect", "cardless", "specs/**", "specs/**", "`write:governed` is the architect's own governed glob: exercised only through propose_spec and the validator (§16 (d))"),
+    ("architect", "cardless", "missions/**/specs/**", "missions/**/specs/**", "`write:governed` is the architect's own governed glob: exercised only through propose_spec and the validator (§16 (d))"),
 ];
 
 fn guard_in(ws: &std::path::Path, role: &str, write: &[&str]) -> Guard {
@@ -209,69 +225,173 @@ fn repo_manifests() -> Vec<crate::workspace::AgentManifest> {
     out
 }
 
-/// Every overlap of the manifests' write globs, as `role: grant overlaps governed (witness)`, that is in no row of [`ACCEPTED`].
-fn unreviewed(manifests: &[crate::workspace::AgentManifest]) -> Vec<String> {
-    let mut bad = Vec::new();
-    for m in manifests {
+/// The globs a cardless `write:*` parity row stands for. An unmapped `write:` row fails [`computed`]: a new cardless write grant must
+/// say which globs it reaches before the drift test passes.
+fn cardless_globs(grant: &str) -> Option<&'static [&'static str]> {
+    match grant {
+        "write:note" => Some(&["missions/**", "context/**"]),
+        "write:worktree" => Some(&["@worktree/**"]),
+        "write:governed" => Some(&["specs/**", "missions/**/specs/**"]),
+        _ => None,
+    }
+}
+
+type Key = (String, &'static str, String, String);
+
+/// Every `(role, source, grant, governed)` intersection of the manifests' write globs and of the cardless write grants, with a witness
+/// path (bytes) that both patterns match. A role with no manifest write glob holds no write capability, so no cardless grant reaches
+/// for it. An unmapped cardless row or an unreadable grant is a problem, not a skip.
+fn computed(ms: &[crate::workspace::AgentManifest], bad: &mut Vec<String>) -> Vec<(Key, Vec<u8>)> {
+    let mut out = Vec::new();
+    for m in ms {
         for o in grant_overlaps(&m.write) {
-            if !ACCEPTED.iter().any(|(role, glob)| *role == m.id && *glob == o.grant) {
-                bad.push(format!("{}: `{}` overlaps `{}` (at `{}`)", m.id, o.grant, o.governed, String::from_utf8_lossy(&o.witness)));
+            if !o.confirmed {
+                bad.push(format!("invalid: {} `{}` vs `{}`: the witness {:?} is not accepted by the runtime matcher for both patterns", m.id, o.grant, o.governed, o.witness));
+            }
+            out.push(((m.id.clone(), "manifest", o.grant, o.governed.to_string()), o.witness));
+        }
+        if m.write.is_empty() {
+            continue;
+        }
+        for row in crate::parity::rows().iter().filter(|r| r.grant.starts_with("write:")) {
+            let applies = match row.roles {
+                crate::parity::Roles::Any => true,
+                crate::parity::Roles::Only(rs) => rs.contains(&m.id.as_str()),
+            };
+            if !applies {
+                continue;
+            }
+            let Some(globs) = cardless_globs(row.grant) else {
+                bad.push(format!("invalid: the cardless grant `{}` is not mapped to globs", row.grant));
+                continue;
+            };
+            let globs: Vec<String> = globs.iter().map(|g| g.to_string()).collect();
+            for o in grant_overlaps(&globs) {
+                if !o.confirmed {
+                    bad.push(format!("invalid: {} cardless `{}` vs `{}`: the witness {:?} is not accepted for both patterns", m.id, o.grant, o.governed, o.witness));
+                }
+                out.push(((m.id.clone(), "cardless", o.grant, o.governed.to_string()), o.witness));
             }
         }
     }
+    out
+}
+
+/// What fails the drift gate: a computed intersection with no row (missing), a row with no computed intersection (stale), a row listed
+/// twice, a row with no reason, or a witness that the runtime matcher does not accept for both patterns.
+fn problems(reviewed: &[(&str, &str, &str, &str, &str)], ms: &[crate::workspace::AgentManifest]) -> Vec<String> {
+    let mut bad = Vec::new();
+    let comp = computed(ms, &mut bad);
+    let mut seen = std::collections::HashSet::new();
+    for (role, source, grant, gov, why) in reviewed {
+        if !seen.insert((*role, *source, *grant, *gov)) {
+            bad.push(format!("duplicate: {role} {source} `{grant}` vs `{gov}`"));
+        }
+        if why.trim().len() < 20 {
+            bad.push(format!("reasonless: {role} {source} `{grant}` vs `{gov}`"));
+        }
+        if !comp.iter().any(|((r, s, g, v), _)| r == role && s == source && g == grant && v == gov) {
+            bad.push(format!("stale: {role} {source} `{grant}` vs `{gov}` is no intersection"));
+        }
+    }
+    for ((r, s, g, v), w) in &comp {
+        if !reviewed.iter().any(|(rr, ss, gg, vv, _)| rr == r && ss == s && gg == g && vv == v) {
+            bad.push(format!("missing: {r} {s} `{g}` overlaps `{v}` (at `{}`)", String::from_utf8_lossy(w)));
+        }
+    }
+    bad.sort();
+    bad.dedup();
     bad
 }
 
 #[test]
-fn ac_a2_8_no_role_s_generic_write_grant_overlaps_the_governed_globs_unreviewed() {
+fn ac_a3_1_the_reviewed_rows_equal_the_computed_intersections() {
     let ms = repo_manifests();
-    assert_eq!(unreviewed(&ms), Vec::<String>::new());
-    // The table is exact: every row is a grant its role holds that overlaps a governed glob.
-    for (role, glob) in ACCEPTED.iter() {
-        let m = ms.iter().find(|m| m.id == *role).unwrap_or_else(|| panic!("no role {role}"));
-        assert!(m.write.iter().any(|g| g == glob), "{role} no longer holds `{glob}`: remove the row");
-        assert!(!grant_overlaps(&[glob.to_string()]).is_empty(), "`{glob}` no longer overlaps a governed glob: remove the row");
-    }
-}
-
-/// The reason a reviewed overlap is harmless is checked, not assumed: for the witness of every overlap, a guard holding exactly the
-/// role's write grants refuses the write as governed, to every write tool.
-#[test]
-fn every_accepted_overlap_is_denied_by_the_guard() {
-    let t = tempfile::tempdir().unwrap();
-    let mut n = 0;
-    for m in repo_manifests() {
-        let globs: Vec<&str> = m.write.iter().map(String::as_str).collect();
-        let g = guard_in(t.path(), &m.id, &globs);
-        for o in grant_overlaps(&m.write) {
-            n += 1;
-            assert!(o.confirmed, "{}: `{}`: the witness {:?} is not accepted by the runtime matcher", m.id, o.grant, o.witness);
-            let w = std::str::from_utf8(&o.witness).unwrap();
-            assert!(is_governed_denied(g.check_policy(w, Access::Write)), "{}: `{}` at `{w}` is not denied as governed", m.id, o.grant);
-            assert!(matches!(g.write_atomic(w, b"x"), Err(Denied::Governed(_))), "{}: write_atomic at `{w}`", m.id);
-        }
-    }
-    assert!(n == ACCEPTED.len(), "the overlaps were found ({n})");
+    assert_eq!(problems(&REVIEWED, &ms), Vec::<String>::new());
+    let mut bad = vec![];
+    let mut comp: Vec<Key> = computed(&ms, &mut bad).into_iter().map(|c| c.0).collect();
+    comp.sort();
+    comp.dedup();
+    assert_eq!((comp.len(), REVIEWED.len(), bad.len()), (33, 33, 0), "one row for each computed intersection");
+    // Both sources are in play: cardless grants are included, and a role with no write grant has no row.
+    assert!(comp.iter().any(|k| k.1 == "cardless") && comp.iter().any(|k| k.1 == "manifest"));
+    assert!(!comp.iter().any(|k| k.0 == "validator"));
 }
 
 #[test]
-fn ac_a2_8_a_fixture_that_adds_an_overlapping_grant_fails_the_check() {
+fn ac_a3_1_a_fixture_that_adds_an_unlisted_overlap_fails_the_drift_test() {
     for extra in ["specs/**", "missions/**/specs/**", "missions/**", "**", "missions/*/specs/amendments/*", "missions/*/*/specs/x.md", "*", "sp*/**", "missions/**/briefings-new.md"] {
         for role in ["strategist", "builder", "scout", "investigator", "writer", "validator"] {
             let mut ms = repo_manifests();
             ms.iter_mut().find(|m| m.id == role).unwrap().write.push(extra.into());
-            let bad = unreviewed(&ms);
-            let again = ACCEPTED.iter().any(|(r, g)| *r == role && *g == extra);
-            assert!(again || bad.iter().any(|b| b.starts_with(&format!("{role}:"))), "{role} + {extra} must fail: {bad:?}");
+            let already = REVIEWED.iter().any(|(r, s, g, _, _)| *r == role && *s == "manifest" && *g == extra);
+            let bad = problems(&REVIEWED, &ms);
+            assert!(already || bad.iter().any(|b| b.starts_with("missing:") && b.contains(&format!(": {role} "))), "{role} + {extra} must fail: {bad:?}");
         }
     }
-    // A grant that is disjoint does not, and one that is no glob at all does.
+    // A disjoint grant does not, and a grant that is no glob at all does.
     let mut ms = repo_manifests();
     ms.iter_mut().find(|m| m.id == "strategist").unwrap().write.push("docs/**".into());
-    assert!(unreviewed(&ms).is_empty());
+    assert!(problems(&REVIEWED, &ms).is_empty());
     for odd in ["", "missions//specs", "a\0b"] {
         let mut ms = repo_manifests();
         ms.iter_mut().find(|m| m.id == "builder").unwrap().write.push(odd.into());
-        assert!(unreviewed(&ms).iter().any(|b| b.starts_with("builder:")), "`{odd}` is rejected");
+        assert!(problems(&REVIEWED, &ms).iter().any(|b| b.contains(": builder ")), "`{odd}` is rejected");
     }
+    // The cardless grants are included: a role that had no write grant and is given one holds `write:note`, whose `missions/**` overlaps.
+    let mut ms = repo_manifests();
+    ms.iter_mut().find(|m| m.id == "validator").unwrap().write.push("docs/**".into());
+    let bad = problems(&REVIEWED, &ms);
+    assert!(bad.iter().any(|b| b.starts_with("missing: validator cardless `missions/**`")), "{bad:?}");
+}
+
+#[test]
+fn ac_a3_1_a_stale_duplicate_or_reasonless_row_fails() {
+    let ms = repo_manifests();
+    // Stale: a grant is removed from its manifest; its row remains.
+    let mut less = repo_manifests();
+    less.iter_mut().find(|m| m.id == "strategist").unwrap().write.retain(|g| g != "missions/**/strategy/**");
+    let bad = problems(&REVIEWED, &less);
+    assert!(bad.iter().any(|b| b.starts_with("stale: strategist manifest `missions/**/strategy/**`")), "{bad:?}");
+    // Stale: a row for a pair that never intersects, and a row whose governed glob is the wrong one.
+    let extra = [REVIEWED.as_slice(), &[("builder", "manifest", "@worktree/**", "specs/**", "a row for a pair that never intersects")]].concat();
+    assert!(problems(&extra, &ms).iter().any(|b| b.starts_with("stale: builder")));
+    let mut wrong = REVIEWED.to_vec();
+    wrong[3].3 = "specs/**";
+    let bad = problems(&wrong, &ms);
+    assert!(bad.iter().any(|b| b.starts_with("stale: orchestrator")) && bad.iter().any(|b| b.starts_with("missing: orchestrator")), "{bad:?}");
+    // Duplicate, and reasonless.
+    let dup = [REVIEWED.as_slice(), &[REVIEWED[0]]].concat();
+    assert!(problems(&dup, &ms).iter().any(|b| b.starts_with("duplicate:")));
+    let mut mute = REVIEWED.to_vec();
+    mute[5].4 = "";
+    assert!(problems(&mute, &ms).iter().any(|b| b.starts_with("reasonless: administrator")));
+    // A row that is missing.
+    assert!(problems(&REVIEWED[1..], &ms).iter().any(|b| b.starts_with("missing: architect manifest `specs/**`")));
+}
+
+/// §16 (b): every row has a witness path built as bytes and accepted by the runtime matcher for both patterns, and the runtime guard,
+/// holding exactly that role's grants (its manifest globs and the cardless globs), denies the witness as governed to every guard
+/// entry point. (The tools above the guard are proven by `ac_a3_2_…` in `artifacts.rs`.)
+#[test]
+fn every_row_s_witness_is_denied_by_the_guard() {
+    let t = tempfile::tempdir().unwrap();
+    let ms = repo_manifests();
+    let mut bad = vec![];
+    let comp = computed(&ms, &mut bad);
+    assert!(bad.is_empty() && comp.len() == REVIEWED.len(), "{bad:?}");
+    for ((role, source, grant, governed), witness) in comp {
+        assert!(confirmed(&grant, &governed, &witness), "{role} {grant} vs {governed}: {witness:?}");
+        let w = std::str::from_utf8(&witness).unwrap();
+        // The guard holds the grant the row names, and (for the role) the whole of its manifest write globs and the cardless globs.
+        let m = ms.iter().find(|m| m.id == role).unwrap();
+        let mut globs: Vec<&str> = m.write.iter().map(String::as_str).collect();
+        globs.extend(["missions/**", "context/**"]);
+        globs.push(grant.as_str());
+        let g = guard_in(t.path(), &role, &globs);
+        assert!(is_governed_denied(g.check_policy(w, Access::Write)), "{role} {source} `{grant}` at `{w}`: check_policy");
+        assert!(matches!(g.check(w, Access::Write), Err(Denied::Governed(_))), "{role} {source} `{grant}` at `{w}`: check");
+        assert!(matches!(g.write_atomic(w, b"x"), Err(Denied::Governed(_))), "{role} {source} `{grant}` at `{w}`: write_atomic");
+    }
+    assert!(!t.path().join("team").exists() && !t.path().join("local").exists(), "nothing was written");
 }

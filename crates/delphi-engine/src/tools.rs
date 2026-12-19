@@ -368,11 +368,70 @@ impl Registry {
         }
     }
 
+    /// Run a registered tool. The route's class (`specs/126` §16, AC-A3-3) decides the capability it gets: a generic writer runs with the
+    /// role's guard; a non-writer runs with a guard that has no write capability for any file; `propose_spec` is not run here (it has its
+    /// own validated route); a route in no class is refused, so a new handler cannot be reached before it is classified.
     pub fn run(&self, ctx: &mut ToolCtx, tool: &str, args: &Value) -> ToolResult {
-        match self.get(tool).map(|s| s.exec) {
-            Some(ToolExec::Local(f)) => f(ctx, args),
-            None => ToolResult::err(format!("unknown tool `{}`", tool)),
+        let Some(ToolExec::Local(f)) = self.get(tool).map(|s| s.exec) else {
+            return ToolResult::err(format!("unknown tool `{}`", tool));
+        };
+        match route_class(tool) {
+            Some(RouteClass::GenericWriter) => f(ctx, args),
+            Some(RouteClass::NonWriter) => {
+                let read_only = ctx.guard.read_only();
+                let mut c = ToolCtx {
+                    guard: &read_only,
+                    span: &mut *ctx.span,
+                    index: &mut *ctx.index,
+                    rules: ctx.rules,
+                    probe: ctx.probe,
+                    role: ctx.role,
+                    mission_id: ctx.mission_id,
+                    now_rfc3339: ctx.now_rfc3339,
+                    stamps: std::mem::take(&mut ctx.stamps),
+                    events: std::mem::take(&mut ctx.events),
+                    held_by_default: ctx.held_by_default,
+                };
+                let r = f(&mut c, args);
+                (ctx.stamps, ctx.events) = (c.stamps, c.events);
+                r
+            }
+            Some(RouteClass::ProposeSpec) => ToolResult::err(format!("`{tool}` is not run by the generic registry: it goes through the validator and the rooted writer")),
+            None => ToolResult::err(format!("`{tool}` is a route that no class holds (generic writer, `propose_spec`, non-writer): it is refused until it is classified (specs/126 §16, AC-A3-3)")),
         }
+    }
+}
+
+/// The class of a dispatcher route (`specs/126` §16, AC-A3-3). Every route is in exactly one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RouteClass {
+    /// A tool that can change a file the role's write grant reaches: it holds the role's write capability, and the one gate
+    /// (`pathguard`) refuses a governed destination to it.
+    GenericWriter,
+    /// The A2-validated route: the validator and the rooted writer, nothing else.
+    ProposeSpec,
+    /// A tool that changes no file through a guard: it is run with a guard that has no write capability.
+    NonWriter,
+}
+
+/// The generic write tools: each can change a file at a path its caller names.
+pub const GENERIC_WRITERS: [&str; 8] = ["write_file", "write_archive", "write_html", "write_chart", "write_report", "write_deck", "write_sheet", "write_diagram"];
+/// The A2-validated route.
+pub const PROPOSE_SPEC_ROUTES: [&str; 1] = ["propose_spec"];
+/// The registered routes that change no file through a guard. A connector tool (`<connector>.<tool>`) is one too: it runs in the
+/// connector host, behind the engine's connector gate, and is handed no guard capability.
+pub const NON_WRITERS: [&str; 23] = [
+    "read_file", "read_doc", "list_dir", "search", "check", "name_thread", "raise_decision", "record_change", "note", "suggest_rule", "kb_search", "recall_memory", "xenia_search", "xenia_help", "external_available",
+    "request_research", "inspect_system", "propose_admin_action", "request_test_authorization", "record_finding", "flag_wrong", "ratify_fact", "validate_claims",
+];
+
+/// The class of `tool`, or `None` when no class holds it (or more than one does, which a test forbids).
+pub fn route_class(tool: &str) -> Option<RouteClass> {
+    let hits = [(GENERIC_WRITERS.contains(&tool), RouteClass::GenericWriter), (PROPOSE_SPEC_ROUTES.contains(&tool), RouteClass::ProposeSpec), (NON_WRITERS.contains(&tool) || tool.contains('.'), RouteClass::NonWriter)];
+    let mut found = hits.iter().filter(|(h, _)| *h).map(|(_, c)| *c);
+    match (found.next(), found.next()) {
+        (Some(c), None) => Some(c),
+        _ => None,
     }
 }
 
@@ -3957,5 +4016,94 @@ tools = { search = "read" }
         }));
         assert!(r_spam.is_error);
         assert!(r_spam.content.contains("only one administrative action card may be proposed per task turn"));
+    }
+
+    // ---- specs/126 §16, AC-A3-3: every route is in exactly one class, and the class is the capability.
+
+    fn route_spec(name: &str, exec: fn(&mut ToolCtx, &Value) -> ToolResult) -> ToolSpec {
+        ToolSpec { def: ToolDef { name: name.into(), description: "x".into(), input_schema: json!({"type": "object"}) }, requires_write_scope: false, classify: classify_read, exec: ToolExec::Local(exec) }
+    }
+
+    /// A handler that writes the file it is told to, through the guard it is handed.
+    fn writes_through_the_guard(ctx: &mut ToolCtx, args: &Value) -> ToolResult {
+        match ctx.guard.write_atomic(args["path"].as_str().unwrap_or("missions/m1/x.md"), b"x") {
+            Ok(_) => ToolResult::ok("written".to_string()),
+            Err(d) => ToolResult::err(format!("{d:?}")),
+        }
+    }
+
+    #[test]
+    fn ac_a3_3_every_route_of_the_production_registry_is_in_exactly_one_class() {
+        let reg = Registry::builtin().with_validator(delphi_adapter::config::ValidatorMode::Advisory);
+        let routes: Vec<String> = reg.defs(true).into_iter().map(|d| d.name).collect();
+        assert!(routes.len() >= 30, "the production registry was read ({})", routes.len());
+        for r in &routes {
+            let holds = [GENERIC_WRITERS.contains(&r.as_str()), PROPOSE_SPEC_ROUTES.contains(&r.as_str()), NON_WRITERS.contains(&r.as_str()) || r.contains('.')];
+            assert_eq!(holds.iter().filter(|h| **h).count(), 1, "`{r}` must be in exactly one class: {holds:?}");
+            assert!(route_class(r).is_some(), "{r}");
+        }
+        // The lists hold no stale name: each is a registered route (`propose_spec` is the one route not registered yet).
+        for n in GENERIC_WRITERS.iter().chain(NON_WRITERS.iter()) {
+            assert!(routes.iter().any(|r| r == n), "`{n}` is in a class but is not a registered route");
+        }
+        // No name is in two lists.
+        for n in GENERIC_WRITERS.iter().chain(PROPOSE_SPEC_ROUTES.iter()).chain(NON_WRITERS.iter()) {
+            let c = GENERIC_WRITERS.iter().chain(PROPOSE_SPEC_ROUTES.iter()).chain(NON_WRITERS.iter()).filter(|m| *m == n).count();
+            assert_eq!(c, 1, "`{n}` is listed more than once");
+        }
+        // The engine's own gate for a write is the writers' list: the registered tools that need a write scope are exactly the writers.
+        let mut needs: Vec<String> = reg.specs.iter().filter(|s| s.requires_write_scope).map(|s| s.def.name.clone()).collect();
+        needs.sort();
+        let mut writers: Vec<String> = GENERIC_WRITERS.iter().map(|s| s.to_string()).collect();
+        writers.sort();
+        assert_eq!(needs, writers, "a tool that needs a write scope is a generic writer, and the other way round");
+    }
+
+    #[test]
+    fn ac_a3_3_a_route_in_no_class_is_refused_and_a_name_in_two_classes_is_not_a_class() {
+        let mut f = fx(&["**"]);
+        let mut reg = Registry::builtin();
+        reg.register(route_spec("brand_new_route", writes_through_the_guard));
+        assert_eq!(route_class("brand_new_route"), None);
+        let mut ctx = ToolCtx { guard: &f.guard, span: &mut f.span, index: &mut f.index, rules: &f.rules, probe: &AssumeClean, role: "architect", mission_id: "m1", now_rfc3339: "t", stamps: vec![], events: vec![], held_by_default: false };
+        let r = reg.run(&mut ctx, "brand_new_route", &json!({"path": "missions/m1/x.md"}));
+        assert!(r.is_error && r.content.contains("no class holds"), "{}", r.content);
+        assert!(!f.root.join("local/missions/m1/x.md").exists(), "nothing was written");
+        assert_eq!(route_class("propose_spec"), Some(RouteClass::ProposeSpec));
+        assert_eq!(route_class("write_file"), Some(RouteClass::GenericWriter));
+        assert_eq!(route_class("slack.search"), Some(RouteClass::NonWriter));
+    }
+
+    #[test]
+    fn ac_a3_3_a_writer_labeled_a_non_writer_is_refused_at_the_capability_not_the_label() {
+        let mut f = fx(&["**"]);
+        // The same handler, under a writer's name (it writes) and under a non-writer's name (the guard it is handed holds no write
+        // capability, so the write fails there, for a governed path and for any other).
+        let mut reg = Registry::default();
+        reg.register(route_spec("write_file", writes_through_the_guard));
+        reg.register(route_spec("note", writes_through_the_guard));
+        for path in ["missions/m1/x.md", "scratch/y.md", "missions/m1/research/z.json", "specs/001-x.md", "missions/m1/specs/a.md"] {
+            let mut ctx = ToolCtx { guard: &f.guard, span: &mut f.span, index: &mut f.index, rules: &f.rules, probe: &AssumeClean, role: "architect", mission_id: "m1", now_rfc3339: "t", stamps: vec![], events: vec![], held_by_default: false };
+            let as_writer = reg.run(&mut ctx, "write_file", &json!({"path": path}));
+            let as_non_writer = reg.run(&mut ctx, "note", &json!({"path": path}));
+            let governed = path.starts_with("specs/") || path.contains("/specs/");
+            assert_eq!(as_writer.is_error, governed, "{path} as a writer: {}", as_writer.content);
+            assert!(as_non_writer.is_error, "{path} as a non-writer was written: {}", as_non_writer.content);
+        }
+        assert!(f.root.join("local/missions/m1/x.md").exists(), "the positive control wrote");
+        assert!(f.root.join("local/missions/m1/research/z.json").exists());
+        assert!(!f.root.join("local/missions/m1/specs").exists() && !f.root.join("team/specs/001-x.md").exists());
+    }
+
+    #[test]
+    fn ac_a3_3_a_read_only_guard_has_no_write_capability_for_any_file() {
+        let f = fx(&["**"]);
+        let ro = f.guard.read_only();
+        assert!(ro.write_globs.is_empty() && ro.read_globs == f.guard.read_globs);
+        for p in ["missions/m1/x.md", "scratch/a.md", "context/domains/a.md", "specs/x.md", "@worktree/a"] {
+            assert!(ro.check_policy(p, delphi_core::pathguard::Access::Write).is_err(), "{p}");
+            assert!(ro.write_atomic(p, b"x").is_err(), "{p}");
+        }
+        assert!(ro.check_policy("missions/m1/research/a.md", delphi_core::pathguard::Access::Read).is_ok());
     }
 }

@@ -1,5 +1,6 @@
-//! The overlap check of `specs/126` §15 rule 7 (AC-A2-8): no role's generic write grant may overlap the governed globs, because a
-//! general write tool must not be able to write a governed path.
+//! The overlap check of `specs/126` §15 rule 7 as amended by A3 (§16, AC-A3-1): a generic write grant that overlaps a governed glob is
+//! found here and must be a reviewed row (`gate_tests.rs`), because the guard, not disjointness, keeps a general write tool off a
+//! governed path.
 //!
 //! Overlap is decided from the structure of the two globs, under the runtime matcher's own rules (`pathguard::glob_match`: `*` and
 //! `?` inside one segment, `**` for any run of whole segments, case folded), by a search over pairs of positions. The search is

@@ -7824,6 +7824,7 @@ mod tests {
             ratified,
         );
         assert_eq!(f.engine.settings.taint_table, delphi_core::provenance::TaintTable::Ratified);
+        let before_index = std::fs::read_to_string(f.root.join("workspaces/w/team/context/index.md")).ok();
         let task = { let e = f.engine.clone(); let m = f.m.clone(); tokio::spawn(async move { e.run_task(&m, "orchestrator", "Plan from the vendored file").await }) };
         let card = wait_for_card(&f).await;
         assert_eq!((card.tool.as_str(), card.tier), ("dispatch_agent", ApprovalTier::Red));
@@ -7831,7 +7832,8 @@ mod tests {
         assert_eq!(task.await.unwrap().unwrap().status, Status::Done);
         let last = f.model.requests().last().unwrap().body["messages"].to_string();
         assert!(last.contains("provenance gate"), "the tainted write is refused: {last}");
-        assert!(notices(&f).is_empty() && !f.root.join("workspaces/w/local/context/index.md").exists());
+        // `context/` lives under `team/`; the file is compared with what it held before, so a write is caught even when the tool says it was denied.
+        assert!(notices(&f).is_empty() && std::fs::read_to_string(f.root.join("workspaces/w/team/context/index.md")).ok() == before_index, "team/context/index.md is unchanged");
     }
 
     /// AC-10, a child's result (switch on): a clean parent that reads the report of a child at L0 is at L0, and its next write is marked.
