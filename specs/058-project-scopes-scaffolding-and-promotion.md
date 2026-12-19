@@ -1945,7 +1945,7 @@ Each test names its criterion (`specs/058 A13 AC-n`, per `specs/133` §2.1). Eac
 
 Revision 1 (`510a700c`): the `red-team` read (gpt-6.2-sol, cross-family to the Claude author), posted on #1308 by the `orchestrator` on the red-team's behalf: 2 P0, 3 P1, P2s. Revision 2 (`0319e5ab`) answered them and was re-read the same way: 2 P0, 2 P1. Revision 3 (this text) answers those: P0-1 by R6's single minimum and AC-A13-12a and 12b, P0-2 by R7's removal of the early-enable exception, P1-1 by R4 and OD-4 and AC-A13-5, P1-2 by AC-A13-2(d), AC-A13-3 and AC-A13-9a. It has not been re-read. Still required before approval: the red-team's read of revision 3 and the strategist's scope audit.
 
-## 26. Amendment 058-A14: a terminal allow is proven by a card code, not by paste markers (draft, 2026-12-18, revision 2)
+## 26. Amendment 058-A14: a terminal allow is proven by a card code, not by paste markers (draft, 2026-12-18, revision 3)
 
 **Status: draft.** This is a proposal and not permission. It is paired with 146-A7 revision 7 (146 §18) on PR #1330. The operator's approval of #1330 ("1330 is approved", 2026-12-18) takes effect once a red-team read of both amendments finds no P0. Sections before §26 are not edited; where they differ, this section governs once it is approved.
 
@@ -1955,9 +1955,9 @@ Revision 1 (`510a700c`): the `red-team` read (gpt-6.2-sol, cross-family to the C
 
 ### 26.2 What the code guarantees
 
-The card code is drawn after the card exists, so text written before then, whether pasted, piped, scripted or injected by an agent, can't know it. A blind guess allows a card with a chance of at most 3 in 923,521 per strike budget (item 3).
+The card code is drawn after the card exists, so text written before then, whether pasted, piped, scripted or injected by an agent, can't know it. A first code has 923,521 equally likely values, and a replacement 923,520 (it excludes the code it replaces). With three strikes per request (item 4), a blind guesser allows one request with a chance of at most 3 in 923,520. That bound assumes the guesser learns nothing from a mismatch except that it was wrong, and it is per request: the risk adds up across independent requests.
 
-Possessing the code shows only that the line came after the code was shown on the operator's terminal. It doesn't prove who typed or pasted it. A process that can read the operator's screen and also write to its input is G-4's undetected process controlling terminal I/O (§24.16). That risk is accepted for ordinary E3-6 approvals only. It is not accepted for E4 trust decisions, standing-policy decisions, or any terminal-only gate. Pasted input that reaches the shell after `delphi chat` exits is out of scope.
+A match shows only that whoever sent the line knew the code. It doesn't prove the code was displayed, when the line was typed, or who typed or pasted it. A process that can read the operator's screen and also write to its input is G-4's undetected process controlling terminal I/O (§24.16). That risk is accepted for ordinary E3-6 approvals only. It is not accepted for E4 trust decisions, standing-policy decisions, or any terminal-only gate. Pasted input that reaches the shell after `delphi chat` exits is out of scope.
 
 ### 26.3 The change
 
@@ -1985,8 +1985,8 @@ Possessing the code shows only that the line came after the code was shown on th
      Otherwise it answers `no_terminal_evidence`, and sends no code.
    - The client writes the code only to the `/dev/tty` it opened, never to stdout, stderr, a log or the transcript. RPC tracing and error logs redact `approval.challenge` responses and `approval.attempt` requests.
    - A spawned span is refused the operator socket by its sandbox (E3-S4). A process of the same user that Delphi didn't launch and can't see is G-4's residual risk (§26.2).
-4. **The attempt path: checking a code.** `approval.attempt {card_id, card_hash, plan_hash, edit_hash, code}` is checked in the broker's critical section, in one step: the card is pending, the hashes match what was rendered, the deadline hasn't passed, the session is the one that received the challenge, and the strike budget isn't spent. Then the code is compared in constant time.
-   - **A match** issues the one-use token of item 5, with `tty_card_code` evidence.
+4. **The attempt path: checking a code.** `approval.attempt {card_id, card_hash, plan_hash, edit_hash, action, code}` is checked in the broker's critical section, in one step. `action` is `once`, `similar` or `session`. The step checks that the card is pending, the hashes match what was rendered, the deadline hasn't passed, the session is the one that received the challenge, the strike budget isn't spent, and the action is allowed for the card: `similar` and `session` are refused for Red, as today, and refused for any card where they would create an E4 standing-policy entry, which goes to the app. A refused action is answered before the code is compared and spends no strike. Then the code is compared in constant time.
+   - **A match** resolves the card in the same critical section and issues the one-use token of item 5, with `tty_card_code` evidence. The token binds the `action` with the other fields of item 5. A later attempt on the same card, right or wrong, is refused as `card_resolved` and spends nothing.
    - **A mismatch** spends a strike. Only an allow form that carries a code can spend a strike. An allow form with no code, a line inside the focus guard, and input queued before the card was printed spend nothing.
    - **The strike budget is three per card,** shared by every client and reconnect. It carries over to every replacement of the same request, so replacing a card doesn't reset it.
    - **Once the budget is spent,** the terminal can't allow that card. Deny and details still work, and the app's `app_button` path doesn't depend on the terminal's strikes.
@@ -2024,7 +2024,9 @@ Possessing the code shows only that the line came after the code was shown on th
   - the strike budget is spent: `strikes_spent`
 
   An approval with `tty_key` evidence is refused as `tty_key_withdrawn`.
-- **AC-A14-2 (one budget).** These run at the daemon boundary:
+- **AC-A14-2 (one budget, one winner).** These run at the daemon boundary:
+  - two correct attempts race; one resolves the card and the other gets `card_resolved`
+  - an attempt whose `action` differs from the one the token is later presented for is refused; `similar` on a Red card is refused before the code is compared, with no strike
   - three wrong attempts from two clients, with a reconnect between them, exhaust the budget
   - a replacement card inherits the spent budget
   - a correct attempt racing the third wrong one is decided by broker order
@@ -2051,3 +2053,5 @@ The red-team read of revision 1, posted on #1330: request changes, P0 1 · P1 3 
 | P1: a fresh draw can repeat; three is only per card | rejection sampling, fail closed, the old code excluded, the budget carried over to replacements (items 4 and 5) |
 | P1: `tty_line` doing two jobs; stale clauses | the separate `tty_card_code` origin, `tty_line` kept for planning words, and items 2, 4, 6, 7 and 8 and G-4 superseded explicitly (items 1, 2 and 6); E4 kept separate (item 7) |
 | P2: the ACs conflate cases | 146 AC-A7-1 is split into silent pre-card input, mismatch and ineligible cases (146 §18.3) |
+
+The confirming read of revision 2 (the red-team subagent on openai gpt-6.2-sol, not receipted) found P0 1 · P1 2 · P2 2. Revision 3 answers it: the attempt carries and binds its `action`, and a match resolves the card in the same step (item 4, AC-A14-2); the guarantee is narrowed to what a match shows, with the bound and its assumptions (§26.2). The P0 and P2s are answered in 146 §18 revision 8.

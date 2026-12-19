@@ -24,7 +24,7 @@ tags: [spec, console, tui, app, control-plane, chat, ci, retirement]
 > **Amendment 146-A3 (§14) was approved by the operator on 2026-12-11:** "146-A3 is approved, but run the red team review to ensure there are no p0s". It reclasses rows 10, 22, 28, 29, 30, 41 and 43 (138b C1-C3) to `terminal` with named commands, so R1 no longer waits on C1-C3; 138b P4b and P6 go ahead.
 > **Amendment 146-A4 (§15) was approved by the operator on 2026-12-11** ("yes i approve 146-A4 and please do run red team passes"): row 9 (timers) is kept at a terminal (chat `/timer`, `delphi timers`); the app has no timers, and 138b P6 is narrowed to the restart banner.
 > **Amendment 146-A5 (§16) was approved by the operator on 2026-12-12** ("1139 and 1140 are approved, merge them. 1137 has conflicts — get it ready and i'll merge it"): row 12 is met by the app's in-place "Show all"; rows 40 and 53 are brought into the app by 138b's new slices P8 and P9 (138b-A7).
-> **Amendment 146-A7 (§18) is a draft** (2026-12-18, revision 7), not yet approved: a card that `delphi chat` can allow carries a 4-character code, and typing the code allows it. The console stays in line mode with no paste markers. It pairs with 058-A14.
+> **Amendment 146-A7 (§18) is a draft** (2026-12-18, revision 8), not yet approved: a card that `delphi chat` can allow carries a 4-character code, and typing the code allows it. The console stays in line mode with no paste markers. It pairs with 058-A14.
 
 ---
 
@@ -1102,7 +1102,7 @@ A cross-family red-team read (t_0008, openai gpt-6.2-sol, 2026-12-13) found **no
 | P2: hints must reach a working command | The hint test parses against `CMDS`; G3's dependency on P4a is named |
 
 
-## 18. Amendment 146-A7 (draft, 2026-12-18, revision 7): a terminal allow is the card code
+## 18. Amendment 146-A7 (draft, 2026-12-18, revision 8): a terminal allow is the card code
 
 **Status: draft.** This is a proposal and not permission. It takes effect only when the operator approves it, after a cross-family red-team read (§18.6).
 - **Drafted** on 2026-12-18 by the orchestrator session, after the builder of spec 058 E3-S2 part 2 found that the two specs conflict.
@@ -1117,7 +1117,7 @@ A cross-family red-team read (t_0008, openai gpt-6.2-sol, 2026-12-13) found **no
 
 So under 058 as written the terminal "yes" could not carry evidence, and once approvals go through the ledger (058 E3-S2 part 2), `delphi chat` could no longer allow a card at all. AC-3 would then fail. Amendment 058-A14 (058 §26) resolves the conflict on 058's side.
 
-### 18.2 The correction (revision 7: typing the card code allows)
+### 18.2 The correction (revisions 7 and 8: typing the card code allows)
 
 Revisions 1 to 5 tried to prove a terminal "yes" was typed by using raw mode and bracketed paste. Five red-team reads found that a terminal can't prove either of two things: that it frames every paste, and that leftover pasted input can't reach the shell after `delphi chat` exits. On 2026-12-18 the operator chose a different design: "short code works. 4 characters, letters and numbers". Revision 7 also takes the operator's follow-up: "leave off the "y " and just do the code it makes more sense".
 
@@ -1126,19 +1126,26 @@ Revisions 1 to 5 tried to prove a terminal "yes" was typed by using raw mode and
    - The daemon draws, holds and checks the code (058 §26.3 items 3 to 5). `delphi chat` asks for it with `approval.challenge` on its own authenticated connection, after the card is printed. It is never in `render_card`'s text, the card's details or any shared event.
    - `delphi chat` writes the code only to the `/dev/tty` it opened, never to stdout or stderr when either is redirected, and never to its logs or transcript.
 3. **The prompt line names the code.**
-   - Amber and other non-Red cards: `allow? type 4KQ7 to allow  (a 4KQ7 = similar, s 4KQ7 = this session, d = details, Enter = deny)`.
-   - Red cards: `allow? type 4KQ7 to allow  (d = details, Enter = deny)`.
+   - Amber and other non-Red cards: `allow? type 4KQ7 to allow  (a 4KQ7 = similar, s 4KQ7 = this session, d = details, Enter = deny, \ sends a line as chat)`.
+   - Red cards: `allow? type 4KQ7 to allow  (d = details, Enter = deny, \ sends a line as chat)`.
    - The code is also printed spaced out, on its own line, for a screen reader: `code: 4 K Q 7`.
-4. **What counts as an answer while a card's prompt is waiting.** Spaces inside a line are ignored when matching a code, and case doesn't matter, so `4kq7` and `4 K Q 7` are the same.
-   - **The code alone allows once.** A line that is the code, and nothing else, allows the card.
-   - **`a` or `s`, then the code,** allows "similar" or "this session" on an Amber card. The slash forms `/a <code>` and `/s <code>` work too. On a Red card they are refused, as today.
-   - **Denying and details need no code:** `n`, `no`, an empty line, `d`, and the slash forms `/n /d`.
-   - **A code attempt** is a line of exactly 4 alphabet characters (after spaces are removed), or `a`, `s`, `/a` or `/s` followed by anything. A wrong attempt spends one strike (item 5) and prints `that code doesn't match this card (n strikes left): type the 4 characters shown`, then the prompt again.
-   - **`y`, `yes`, `/y`** are not answers and spend no strike. They print `type the card's code to allow it`, and the prompt again.
-   - **Any other line** is handled as an ordinary line, as §2.2 item 5 says today, and the prompt is printed again. It spends no strike.
-5. **Three strikes per card.** The daemon counts them across every client, reconnect and replacement of the same request (058 §26.3 item 4). After the third, `delphi chat` prints `too many wrong codes: approve this card in the Delphi app`, and the card can't be allowed from the terminal. Deny and details still work, and so does the app.
-6. **Input that was already waiting.** Lines that `delphi chat` had buffered before the card's prompt was printed, and any line inside the 300 ms focus guard, are not answers and spend no strike. They are handled as ordinary lines, as §2.2 item 5 already says for the focus guard, and the prompt is printed again. When a card is replaced, its old code stops working and the new card's prompt is printed; a line typed against the old prompt is checked against the new card and, if wrong, spends a strike, since the budget is shared.
-7. **Where the terminal has no evidence** (058 §26.3 item 3: a relay or multiplexer, ssh, a redirected stdin or stdout, or a refused challenge), `delphi chat` prints the card with no code, followed by `approve in the Delphi app, or run delphi chat directly in a terminal (not inside tmux, screen or ssh)`. Deny and details still work there. The card takes its normal course (OD-4).
+4. **What counts as an answer while a card's prompt is waiting.** `delphi chat` sorts each line it reads, in this order, before anything is sent anywhere. "Code-shaped" means exactly 4 characters of the alphabet once spaces are removed, matched without regard to case, so `4kq7` and `4 K Q 7` are the same.
+   1. **A line starting with `\`** is ordinary chat with the `\` removed. It is the escape for sending a short word such as `NEXT` while a card waits.
+   2. **A code-shaped line** is a code attempt for allowing once. `A BCD` is this form, not a scoped one.
+   3. **`a`, `s`, `/a` or `/s`, a space, then a code-shaped rest** is a code attempt for "similar" or "this session". A Red card, or a card where the scope isn't allowed (058 §26.3 item 4), refuses it with no strike and no comparison.
+   4. **`n`, `no`, an empty line, `d`, `/n`, `/d`** deny or show details, with no code.
+   5. **`y`, `yes` or `/y`, alone or followed by anything,** isn't an answer and spends no strike. `delphi chat` prints `type the card's code to allow it`, and the prompt again. The line is dropped, never sent as chat, since it may hold the code.
+   6. **Any other line** is ordinary chat, as §2.2 item 5 says today, and the prompt is printed again. `a moment` is this form.
+
+   A code attempt goes only to `approval.attempt` (058 §26.3 item 4), never to the planner, the transcript or a log. A wrong one spends one strike (item 5) and prints `that code doesn't match this card (n strikes left): type the 4 characters shown`, then the prompt again. While a card waits, a short chat word that happens to be code-shaped is read as an attempt; the prompt line says so with `(\ sends a line as chat)`.
+5. **Three strikes per card.** The daemon counts them across every client, reconnect and replacement of the same request, and decides a last-strike race in its own order (058 §26.3 item 4). After the third, `delphi chat` prints `too many wrong codes: approve this card in the Delphi app`, and the card can't be allowed from the terminal. Deny and details still work, and so does the app.
+6. **The input boundary.** A line counts as typed against the prompt only if `delphi chat` reads it after printing the prompt and after the 300 ms focus guard. That shows when the line was read, not when typing began.
+   - **When it prints a prompt,** `delphi chat` first reads every complete line already waiting and handles it as pre-card input. It then discards any partial line still in the terminal's line buffer (`tcflush(TCIFLUSH)`) and prints `(discarded unfinished input)` if there was one.
+   - **Pre-card input and lines inside the guard** are never answers and spend no strike. A code-shaped or allow-shaped line (forms 2, 3 and 5) among them is dropped: it isn't sent, stored or logged, and `delphi chat` prints `too soon: type the code again`. Other lines are ordinary chat.
+   - **When a card is replaced,** its old code stops working and the new card's prompt is printed through the same boundary. A line read after the new prompt is checked against the new card and, if wrong, spends a strike, since the budget is shared.
+7. **Where the terminal has no evidence.**
+   - **stdin isn't a terminal** (piped or redirected): `delphi chat` prints the card with no code and sends no answer at all, deny included (OD-4; 058 §26.3 item 2). The card takes its normal course.
+   - **An interactive terminal without evidence** (058 §26.3 item 3: a relay or multiplexer, ssh, a redirected stdout, or a refused challenge): `delphi chat` prints the card with no code, followed by `approve in the Delphi app, or run delphi chat directly in a terminal (not inside tmux, screen or ssh)`. Deny and details still work.
 8. **Unchanged:**
    - the meaning of allow, similar, session, deny and details
    - the default deny
@@ -1146,7 +1153,7 @@ Revisions 1 to 5 tried to prove a terminal "yes" was typed by using raw mode and
    - "Red cards always ask the operator"
    - every rule of §2.2 except item 5's prompt text and its allow forms
 
-**What the code guarantees.** It is drawn after the card exists, so text written before then can't know it: a pasted "yes", a piped or scripted line, or text an agent prepared or injected. A guess allows a card with a chance of at most 3 in 923,521. The code doesn't prove who typed it. A process that can read the operator's screen and also write to its input is G-4's undetected process controlling terminal I/O (058 §24.16), accepted for ordinary E3-6 approvals only, not for E4 trust decisions, standing-policy decisions or any terminal-only gate. A detected multiplexer gives no code, because a multiplexer can expose the screen to another process, for example through `tmux capture-pane`.
+**What the code guarantees.** It is drawn after the card exists, so text written before then can't know it: a pasted "yes", a piped or scripted line, or text an agent prepared or injected. A blind guess allows one request with a chance of at most 3 in 923,520, per request (058 §26.2). A match doesn't prove the code was displayed, when the line was typed, or who typed it. A process that can read the operator's screen and also write to its input is G-4's undetected process controlling terminal I/O (058 §24.16), accepted for ordinary E3-6 approvals only, not for E4 trust decisions, standing-policy decisions or any terminal-only gate. A detected multiplexer gives no code, because a multiplexer can expose the screen to another process, for example through `tmux capture-pane`.
 
 **What it changes for the operator:**
 - To allow a card at the terminal, type the 4-character code shown. Denying is still Enter.
@@ -1156,18 +1163,25 @@ Revisions 1 to 5 tried to prove a terminal "yes" was typed by using raw mode and
 ### 18.3 Acceptance criteria
 
 - **AC-1 is unchanged.** `spec_146_ac_1_chat_writes_lines_only_and_never_moves_the_cursor` still checks that no bracketed-paste, cursor or erase sequence is written, with a card shown and answered.
-- **AC-A7-1 (the code allows; nothing else does).** The test is `spec_146_a7_a_card_is_allowed_only_with_its_code`, with a card whose code is fixed by a test seam at `4KQ7`.
-  - **These allow,** each recording `tty_card_code` evidence: `4KQ7`, `4kq7`, ` 4 K Q 7 `; and on an Amber card, `a 4KQ7`, `s 4kq7`, `/a 4KQ7` and `/s 4 K Q 7`.
-  - **Not answers, no strike, the hint line and the prompt again:** `y`, `yes`, `/y`, `y 4KQ7`.
-  - **Wrong attempts, one strike each, the mismatch line and the prompt again:** `4KQ8`, `a 4KQ`, `s 4KQ77`.
-  - **Silent, no strike, handled as ordinary lines:** a `4KQ7` buffered before the prompt was printed, and one sent inside the focus guard.
-  - **On a Red card,** `a 4KQ7` and `s 4KQ7` are refused, as today.
-- **AC-A7-2 (deny and details need no code).** `n`, `no`, an empty line, `/n`, `d` and `/d` work as AC-3 says today, including after three strikes.
-- **AC-A7-3 (three strikes).** The test is `spec_146_a7_three_wrong_codes_end_terminal_allows_for_the_card`. After three wrong codes, `4KQ7` allows nothing and the app line is printed; Enter still denies. A different, later card takes its own code.
-- **AC-A7-4 (the code stays private).** The test is `spec_146_a7_the_card_code_is_not_in_any_record`. A card is shown and allowed, with stdout and stderr redirected to files. Its code is then searched for in: the daemon's event log and the ledger entry; the transcript; stdout and stderr; the client's and the daemon's logs with RPC tracing on; the MCP card summary; the app's card payload; and the host session's view. It appears in none of them. It appears only on the test's pseudo-terminal.
-- **AC-A7-5 (no evidence, no code).** The test is `spec_146_a7_no_evidence_means_no_code_and_no_allow`. In each case, the card is printed without the code, the app line follows, and the code the daemon holds allows nothing. The cases: `TMUX` set; `STY` set; `SSH_TTY` set; a `script` parent with no variable set; stdin not a terminal; stdout redirected.
+- **AC-A7-1 (the code allows; nothing else does).** The test is `spec_146_a7_a_card_is_allowed_only_with_its_code`. It runs on a pseudo-terminal for stdin and stdout, with the code fixed by a test seam at `4KQ7`.
+  - **These allow,** each recording `tty_card_code` evidence and the matching action: `4KQ7`, `4kq7`, ` 4 K Q 7 `, `A BCD` when the code is `ABCD`; and on an Amber card, `a 4KQ7`, `s 4kq7`, `/a 4KQ7` and `/s 4 K Q 7`.
+  - **Not answers, no strike, the hint and the prompt again, nothing sent:** `y`, `yes`, `/y`, `y 4KQ7`.
+  - **Wrong attempts, one strike each, the mismatch line and the prompt again:** `4KQ8`, `NEXT`, `a 4KQ8`.
+  - **Ordinary chat, no strike:** `\NEXT` (sent as `NEXT`), `a moment`, `s 4KQ77`.
+  - **On a Red card,** `a 4KQ7` and `s 4KQ7` are refused with no strike.
+- **AC-A7-2 (the input boundary).** The test is `spec_146_a7_early_input_is_never_an_answer`. In each case, no attempt or answer is sent, no strike is spent, and the code-shaped line is in no chat message, transcript or log:
+  - a `4KQ7` line queued unread before the prompt is printed
+  - a partial `4KQ` typed before the prompt and finished with `7` and Enter after it (the partial is discarded, the notice printed)
+  - a `4KQ7` read inside the focus guard (the `too soon` line is printed)
+  - a `y 4KQ7` read inside the focus guard
+- **AC-A7-3 (deny, details and strikes).** The test is `spec_146_a7_three_wrong_codes_end_terminal_allows_for_the_card`. `n`, `no`, an empty line, `/n`, `d` and `/d` work as AC-3 says today. After three wrong codes, `4KQ7` allows nothing and the app line is printed; Enter still denies. A different, later card takes its own code. The cross-client, reconnect, replacement and race cases are 058 AC-A14-2, at the daemon.
+- **AC-A7-4 (the code stays private).** The test is `spec_146_a7_the_card_code_is_not_in_any_record`. On a pseudo-terminal for stdin and stdout, with stderr redirected to a file and RPC tracing on, a card gets a guarded `4KQ7`, a wrong code, `y 4KQ7`, and then its code. The code is searched for in: the daemon's event log and the ledger entry; the transcript; the stderr file; the client's and the daemon's logs; the MCP card summary; the app's card payload; and the host session's view. It appears in none of them, only on the pseudo-terminal.
+- **AC-A7-5 (no evidence, no code).** The test is `spec_146_a7_no_evidence_means_no_code_and_no_allow`. In each case the card is printed without the code, and the code the daemon holds allows nothing.
+  - On an interactive terminal, with the app line printed and deny still working: `TMUX` set; `STY` set; `SSH_TTY` set; a `script` parent with no variable set; stdout redirected to a file (the file doesn't contain the code).
+  - stdin not a terminal: no RPC is sent at all, `n` included.
 - **AC-3 carries forward** with the allow forms of item 4. The payload hash still binds the answer, and a changed action is still refused.
-- **The transcript is pinned.** A golden transcript covers a `yes` hint, a wrong code, a re-prompt and an allow. It gets one named screen-reader walkthrough (VoiceOver), recorded as a check in the parity ledger (§12.3).
+- **The transcript is pinned.** A golden transcript, marked synthetic and using the test seam's fixed code, covers a `yes` hint, a wrong code, a re-prompt and an allow.
+- **The screen-reader walkthrough** (VoiceOver), recorded as a check in the parity ledger (§12.3), passes when the operator, without looking at the screen: hears the card's action and scope and all four characters of the code; enters the code as spoken, with spaces; hears the mismatch line after a wrong code and the strikes left; and allows the card on the next try.
 
 ### 18.4 Slices
 
@@ -1196,5 +1210,16 @@ No raw-mode reader is built. No gate path changes.
 | 5 | revision 5, `547d16cdb` | changes, P0 2 · P1 4; receipted, `ask_family` t_0003 (openai, gpt-6.2-sol, cross-family) |
 | 6 | revision 6, `b7257c944`, 146 only | changes, P0 0 · P1 4 · P2 2; receipted, `ask_family` t_0004 (openai, gpt-6.2-sol, cross-family) |
 | 7 | revision 6 with 058-A14 | changes, P0 1 · P1 3 · P2 1; the red-team subagent on openai gpt-6.2-sol, not receipted |
+| 8 | revision 7, `30b1f4c37`, 146 only | changes, P0 1 (058-A14 not in the batch: an evidence gap, not a bypass) · P1 4 · P2 2; receipted, `ask_family` t_0005 (openai, gpt-6.2-sol, cross-family) |
+| 9 | revision 7 with 058-A14 revision 2 | changes, P0 1 · P1 2 · P2 2; the red-team subagent on openai gpt-6.2-sol, not receipted |
 
-Revision 7 answers reads 6 and 7: the private challenge path (P0), queued input and focus-guard lines (item 6), the strike contract and lockout (item 5, 058 §26.3 item 4), redirected output and logs (item 2, AC-A7-4), spoken codes with spaces (item 4), §18.1 marked as the earlier state, and "allow" in place of "answer". A receipted cross-family read of revision 7, together with 058-A14, is required. The operator's approval ("1330 is approved", 2026-12-18) takes effect once that read finds no P0.
+Revision 7 answered reads 6 and 7. Revision 8 answers reads 8 and 9:
+- guarded and early code-shaped input is dropped, never routed as chat (P0, items 4 and 6, AC-A7-2);
+- one parsing order with a `\` chat escape, narrow scoped attempts, and `A BCD` pinned (item 4);
+- a defined input boundary, with the unfinished line discarded and no claim about when typing began (item 6);
+- piped stdin sends no answer at all, deny included (item 7, OD-4);
+- the privacy test runs on a pseudo-terminal, with stdout redirection kept as a negative case (AC-A7-4, AC-A7-5);
+- the walkthrough has a pass condition, and the `y 4KQ7` hint is in the grammar;
+- the attempt carries its action, and a match resolves the card in one step (058 §26.3 item 4).
+
+Inventory row 66, raised by read 8, is not in this pull request's diff; it is on `main`. A receipted cross-family read of revision 8 is required. The operator's approval ("1330 is approved", 2026-12-18) takes effect once a red-team read finds no P0.
