@@ -602,7 +602,7 @@ fn hhmmss(t: i64) -> String {
     format!("{}:{:02}", hhmm(t), l.rem_euclid(60))
 }
 
-fn new_id(now: i64) -> String {
+pub(crate) fn new_id(now: i64) -> String {
     let mut b = [0u8; 2];
     use std::io::Read;
     if std::fs::File::open("/dev/urandom").and_then(|mut f| f.read_exact(&mut b)).is_err() {

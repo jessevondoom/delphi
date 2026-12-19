@@ -80,6 +80,10 @@ pub struct FinishReq<'a> {
     pub gates: bool,
     /// Stop after the fast tier when it passes (§14.12); implies `gates`.
     pub fast_only: bool,
+    /// How long `--gates` waits for a build slot, and for the build band before a deferred gate (spec 135 §23.2.5, E1 item 1).
+    pub slot_wait_secs: u64,
+    /// `--no-slot`: run the gates without a build slot (the operator's own terminal; refused inside a seat, §23.2.5 item 5).
+    pub no_slot: bool,
     pub now: i64,
 }
 
@@ -255,6 +259,10 @@ pub fn finish(r: &FinishReq) -> Out {
 
 /// [`finish`] with the gates' process start given (a fake in the tests).
 pub fn finish_with(r: &FinishReq, runner: &mut dyn crate::finisher_gates::Runner) -> Out {
+    // `--no-slot` inside a Delphi seat (spec 135 §23.2.5 item 5): refused before anything is written or run.
+    if r.gates && r.no_slot && crate::xenia_terminal::inside_an_agent_seat() {
+        return Out { code: 2, out: String::new(), err: "delphi forge finish: --no-slot is refused inside a Delphi seat (spec 135 §23.2.5 item 5); no gate ran".into() };
+    }
     let facts = match slice_claims::git_facts(r.repo) {
         Ok(f) => f,
         Err(e) => return Out { code: 2, out: String::new(), err: e },
@@ -379,13 +387,32 @@ pub fn finish_with(r: &FinishReq, runner: &mut dyn crate::finisher_gates::Runner
     } else if r.gates {
         // A fast tier first (§14.12): the crates the change reaches, then the full gates unless --fast-only.
         let exe = std::env::current_exe().unwrap_or_else(|_| "delphi".into());
-        // The commit the gates run on, read before they start (spec 135 §16.5).
-        let before = crate::finisher_gates::head_state(repo, runner);
-        let tiered = crate::finisher_gates::run_tiered(repo, &exe, runner, r.fast_only);
-        out.push_str(&crate::finisher_gates::report_tiered(&tiered));
-        out.push_str(&format!("{}\n", receipt_line(r.home, &facts, before, &tiered, r.now)));
-        gate_failed = !tiered.passed();
-        gates = Some(crate::finisher_gates::checked_lines_tiered(&tiered, &exe, repo));
+        // The commit the gates run on, read before they start (spec 135 §16.5), then the tiers; under a build slot unless --no-slot.
+        let run = |runner: &mut dyn crate::finisher_gates::Runner| {
+            let before = crate::finisher_gates::head_state(repo, runner);
+            let tiered = crate::finisher_gates::run_tiered(repo, &exe, runner, r.fast_only);
+            (before, tiered)
+        };
+        let ran = if r.no_slot {
+            out.push_str("gates run without a build slot\n");
+            Ok(run(runner))
+        } else {
+            let branch = facts.branch.clone().unwrap_or_else(|| "detached".into());
+            gates_under_slot(r, repo, &branch, runner, &mut err, run)
+        };
+        match ran {
+            Ok((before, tiered)) => {
+                out.push_str(&crate::finisher_gates::report_tiered(&tiered));
+                out.push_str(&format!("{}\n", receipt_line(r.home, &facts, before, &tiered, r.now)));
+                gate_failed = !tiered.passed();
+                gates = Some(crate::finisher_gates::checked_lines_tiered(&tiered, &exe, repo));
+            }
+            Err(why) => {
+                out.push_str(&format!("gates: not run ({})\n", why));
+                gate_failed = true;
+                gates = Some(GATES.iter().map(|g| format!("- [ ] `{}` (not run: {})\n", g, why)).collect());
+            }
+        }
     } else {
         out.push_str("gates (not run by the finisher; run them before you commit, or pass --gates):\n");
         for g in GATES {
@@ -415,6 +442,39 @@ pub fn finish_with(r: &FinishReq, runner: &mut dyn crate::finisher_gates::Runner
     }
     let code = if failed { 4 } else if finding || gate_failed { 1 } else { 0 };
     Out { code, out, err }
+}
+
+/// The gates under the finisher's own build slot (spec 135 §23.2.5): take it before any cargo process (waiting up to
+/// `--slot-wait`), run with each cargo child recorded and the slot renewed by a thread and at each step boundary, then release.
+/// `Err` names why no gate ran (`no build slot`, an invalid `[forge]` key); the details go to `err`.
+fn gates_under_slot<T>(r: &FinishReq, repo: &Path, branch: &str, runner: &mut dyn crate::finisher_gates::Runner, err: &mut String, run: impl FnOnce(&mut dyn crate::finisher_gates::Runner) -> T) -> Result<T, String> {
+    use crate::finisher_slot as fs;
+    let setup = crate::forge_slots::setup(r.home, repo, crate::machine::cores()).map_err(|e| {
+        err.push_str(&format!("error: {}\n", e));
+        "an invalid [forge] key".to_string()
+    })?;
+    let m = crate::forge_heavy::HostMachine { home: r.home.to_path_buf() };
+    let dir = crate::machine::machine_dir();
+    let clock = || std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0);
+    let mut sleep = |s: u64| std::thread::sleep(std::time::Duration::from_secs(s));
+    let by = if crate::forge_heavy::valid_holder(branch) { branch.to_string() } else { "finisher".into() };
+    let args = fs::TakeArgs { dir: &dir, what: crate::forge_heavy::clean_what(&format!("gates {}", branch)), by, repo: Some(repo.display().to_string()), wait_secs: r.slot_wait_secs, setup: &setup };
+    let mut notes = Vec::new();
+    let slot = fs::take(&args, &m, &clock, &mut sleep, &mut notes);
+    err.extend(notes.iter().map(|n| format!("{}\n", n)));
+    let slot = slot.map_err(|why| {
+        err.push_str(&format!("{}\n", why));
+        "no build slot".to_string()
+    })?;
+    err.push_str(&format!("slot {} taken for the gates (owner finisher {})\n", slot.id, slot.owner.pid));
+    let mut hook = fs::Hook { slot: &slot, m: &m, setup: &setup, clock: &clock, sleep: &mut sleep, wait_secs: r.slot_wait_secs, notes: Vec::new() };
+    let out = fs::with_renewer(&slot, &m, &clock, || run(&mut crate::finisher_gates::Slotted { inner: runner, hook: &mut hook, halt: None }));
+    err.extend(hook.notes.iter().map(|n| format!("{}\n", n)));
+    match slot.release(&m, clock()) {
+        Ok(line) => err.push_str(&format!("{}\n", line)),
+        Err(e) => err.push_str(&format!("note: slot {} was not released ({}); it clears itself once this finisher and its build processes have ended\n", slot.id, e)),
+    }
+    Ok(out)
 }
 
 /// Write the gate receipt of a run (spec 135 §16.5) and say so in one line. Nothing is written without a branch or a `HEAD`.
@@ -644,7 +704,7 @@ mod tests {
         let f = t.path().join(tracker::DIR).join("140/E.md");
         fs::create_dir_all(f.parent().unwrap()).unwrap();
         fs::write(&f, "---\nstate: built\ndate: 2026-11-26\ntitle: the warm-up\n---\n").unwrap();
-        let finish = || finish_with(&FinishReq { repo: t.path(), home: home.path(), check: false, spec: Some("140"), slice: Some("E"), body: true, gates: false, fast_only: false, now: 1_795_000_000 }, &mut crate::finisher_gates::SystemRunner);
+        let finish = || finish_with(&FinishReq { repo: t.path(), home: home.path(), check: false, spec: Some("140"), slice: Some("E"), body: true, gates: false, fast_only: false, slot_wait_secs: 600, no_slot: false, now: 1_795_000_000 }, &mut crate::finisher_gates::SystemRunner);
         let o = finish();
         assert!(o.code != 0 && o.out.contains("retrieval: a retrieval change without a before-and-after run"), "{} / {}", o.out, o.err);
         assert!(o.err.contains("finding: this branch changes retrieval (crates/delphi-engine/src/retrieval.rs)"), "{}", o.err);

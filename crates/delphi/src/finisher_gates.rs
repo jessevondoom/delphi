@@ -36,6 +36,17 @@ pub trait Runner {
     fn has_nextest(&mut self, _repo: &Path) -> bool {
         false
     }
+    /// Run a cargo child of a build slot (spec 135 §23.2.5): `env` added to its environment, niceness 19 set before it runs,
+    /// and `spawned` called with its PID right after the spawn, before it is waited on. When `spawned` fails the child is still
+    /// waited on (never signalled) and the run is reported failed with the reason. A runner that does not override this (the
+    /// older tests' fakes) runs `cmd` as [`Runner::run`] does.
+    fn run_child(&mut self, repo: &Path, cmd: &GateCmd, _env: &[(String, String)], _spawned: &mut dyn FnMut(u32) -> Result<(), String>) -> Ran {
+        self.run(repo, cmd)
+    }
+    /// Why no further cargo child may start (a build slot's band or record, §23.2.5), once that is so; `None` otherwise.
+    fn halted(&self) -> Option<String> {
+        None
+    }
 }
 
 /// The operator's own process, in the checkout, its output read after it ends (and its start printed to standard error,
@@ -44,31 +55,122 @@ pub struct SystemRunner;
 
 impl Runner for SystemRunner {
     fn run(&mut self, repo: &Path, cmd: &GateCmd) -> Ran {
-        eprintln!("running: {}", shown(cmd));
-        // Standard output and error go to one file, so the last lines keep their order.
-        // A fresh name, never the clock's (spec 125, R7), created exclusively.
-        let (log, file) = match delphi_core::tempname::create_file(&std::env::temp_dir(), "delphi-forge-gate", ".log") {
-            Ok(made) => made,
-            Err(e) => return Ran { started: false, ok: false, output: format!("cannot create a gate log in {}: {}", std::env::temp_dir().display(), e) },
-        };
-        let err_file = match file.try_clone() {
-            Ok(f) => f,
-            Err(e) => return Ran { started: false, ok: false, output: format!("cannot open the gate log {}: {}", log.display(), e) },
-        };
-        let status = std::process::Command::new(&cmd.program).args(&cmd.args).envs(cmd.env.iter().copied()).current_dir(repo).stdin(std::process::Stdio::null()).stdout(file).stderr(err_file).status();
-        let output = String::from_utf8_lossy(&std::fs::read(&log).unwrap_or_default()).into_owned();
-        let _ = std::fs::remove_file(&log);
-        match status {
-            Ok(s) => Ran { started: true, ok: s.success(), output },
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ran { started: false, ok: false, output: format!("{}`{}` was not found (is it on PATH?), so this gate did not run: it FAILED, it did not pass", output, cmd.program.display()) },
-            Err(e) => Ran { started: false, ok: false, output: format!("{}cannot start `{}`: {}; this gate did not run: it FAILED, it did not pass", output, cmd.program.display(), e) },
-        }
+        system_run(repo, cmd, &[], false, &mut |_| Ok(()))
     }
 
     /// Asked through [`Runner::run`], the one place this file starts a process.
     fn has_nextest(&mut self, repo: &Path) -> bool {
         let r = self.run(repo, &GateCmd { program: "cargo".into(), args: strs(&["nextest", "--version"]), env: Vec::new() });
         r.started && r.ok
+    }
+
+    fn run_child(&mut self, repo: &Path, cmd: &GateCmd, env: &[(String, String)], spawned: &mut dyn FnMut(u32) -> Result<(), String>) -> Ran {
+        system_run(repo, cmd, env, true, spawned)
+    }
+}
+
+/// The one process start of this file: `cmd` in `repo`, its output to a fresh log read after it ends. With `nice`, niceness 19
+/// is set in the child before it runs (its own priority only; no other process is touched). `spawned` gets the child's PID
+/// right after the spawn.
+fn system_run(repo: &Path, cmd: &GateCmd, extra: &[(String, String)], nice: bool, spawned: &mut dyn FnMut(u32) -> Result<(), String>) -> Ran {
+    eprintln!("running: {}", shown(cmd));
+    // Standard output and error go to one file, so the last lines keep their order.
+    // A fresh name, never the clock's (spec 125, R7), created exclusively.
+    let (log, file) = match delphi_core::tempname::create_file(&std::env::temp_dir(), "delphi-forge-gate", ".log") {
+        Ok(made) => made,
+        Err(e) => return Ran { started: false, ok: false, output: format!("cannot create a gate log in {}: {}", std::env::temp_dir().display(), e) },
+    };
+    let err_file = match file.try_clone() {
+        Ok(f) => f,
+        Err(e) => return Ran { started: false, ok: false, output: format!("cannot open the gate log {}: {}", log.display(), e) },
+    };
+    let mut command = std::process::Command::new(&cmd.program);
+    command.args(&cmd.args).envs(cmd.env.iter().copied()).envs(extra.iter().map(|(k, v)| (k.as_str(), v.as_str()))).current_dir(repo).stdin(std::process::Stdio::null()).stdout(file).stderr(err_file);
+    #[cfg(unix)]
+    if nice {
+        use std::os::unix::process::CommandExt;
+        // SAFETY: setpriority is async-signal-safe and touches only the child itself (who 0) before it execs.
+        unsafe {
+            command.pre_exec(|| {
+                libc::setpriority(libc::PRIO_PROCESS as _, 0, 19);
+                Ok(())
+            });
+        }
+    }
+    #[cfg(not(unix))]
+    let _ = nice;
+    let mut record_err = None;
+    let status = command.spawn().and_then(|mut child| {
+        if let Err(e) = spawned(child.id()) {
+            record_err = Some(e);
+        }
+        child.wait()
+    });
+    let mut output = String::from_utf8_lossy(&std::fs::read(&log).unwrap_or_default()).into_owned();
+    let _ = std::fs::remove_file(&log);
+    if let Some(e) = record_err {
+        output.push_str(&format!("\nthe build slot could not record this process ({}); a failed record never passes", e));
+        return Ran { started: true, ok: false, output };
+    }
+    match status {
+        Ok(s) => Ran { started: true, ok: s.success(), output },
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ran { started: false, ok: false, output: format!("{}`{}` was not found (is it on PATH?), so this gate did not run: it FAILED, it did not pass", output, cmd.program.display()) },
+        Err(e) => Ran { started: false, ok: false, output: format!("{}cannot start `{}`: {}; this gate did not run: it FAILED, it did not pass", output, cmd.program.display(), e) },
+    }
+}
+
+/// What a build slot does around each cargo child of the gates (spec 135 §23.2.5; `finisher_slot.rs`).
+pub trait SpawnHook {
+    /// At the step boundary before a cargo child: renew, and wait out a band other than `build` (E1 item 1). `Err(why)` when
+    /// the child must not start (`band api`, a lost slot).
+    fn before_cargo(&mut self) -> Result<(), String>;
+    /// The variables the child's environment gets (`CARGO_BUILD_JOBS` and the lean ones).
+    fn env(&self) -> Vec<(String, String)>;
+    /// Right after the spawn: record the child in the entry's `seen`.
+    fn spawned(&mut self, pid: u32) -> Result<(), String>;
+}
+
+/// A runner whose cargo children run under a build slot: each passes [`SpawnHook::before_cargo`] first, gets the hook's
+/// environment and niceness, and is recorded right after its spawn. Once a child may not start, or one could not be recorded,
+/// no further cargo child starts ([`Runner::halted`]). Other programs (git, the lint) run as the inner runner runs them.
+pub struct Slotted<'a, 'r> {
+    pub inner: &'a mut (dyn Runner + 'r),
+    pub hook: &'a mut (dyn SpawnHook + 'a),
+    pub halt: Option<String>,
+}
+
+impl Runner for Slotted<'_, '_> {
+    fn run(&mut self, repo: &Path, cmd: &GateCmd) -> Ran {
+        if cmd.program != Path::new("cargo") {
+            return self.inner.run(repo, cmd);
+        }
+        if let Some(h) = &self.halt {
+            return Ran { started: false, ok: false, output: format!("not run ({})", h) };
+        }
+        if let Err(why) = self.hook.before_cargo() {
+            self.halt = Some(why.clone());
+            return Ran { started: false, ok: false, output: format!("not run ({})", why) };
+        }
+        let env = self.hook.env();
+        let hook = &mut *self.hook;
+        let mut failed = None;
+        let ran = self.inner.run_child(repo, cmd, &env, &mut |pid| {
+            let r = hook.spawned(pid);
+            if let Err(e) = &r {
+                failed = Some(e.clone());
+            }
+            r
+        });
+        if let Some(e) = failed {
+            self.halt = Some(format!("the build slot could not record a gate's process: {}", e));
+        }
+        ran
+    }
+    fn has_nextest(&mut self, repo: &Path) -> bool {
+        self.inner.has_nextest(repo)
+    }
+    fn halted(&self) -> Option<String> {
+        self.halt.clone()
     }
 }
 
@@ -185,6 +287,8 @@ pub enum State {
     Failed { tail: String },
     /// Not run, because an earlier gate failed.
     NotRun,
+    /// Not run, because the build slot held it back (spec 135 §23.2.5, E1 item 1): `band <band>`, or a lost or unrecorded slot.
+    Held { why: String },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -255,12 +359,19 @@ fn run_cmds(repo: &Path, runner: &mut dyn Runner, cmds: Vec<GateCmd>, nextest: b
     let mut stopped = false;
     for (i, cmd) in cmds.into_iter().enumerate() {
         let shown = shown(&cmd);
+        if let Some(why) = runner.halted() {
+            out.push(GateResult { shown, state: State::Held { why }, flaky: Vec::new() });
+            continue;
+        }
         if stopped {
             out.push(GateResult { shown, state: State::NotRun, flaky: Vec::new() });
             continue;
         }
         let first = runner.run(repo, &cmd);
-        let (state, flaky) = if nextest && i == 0 {
+        let held = if first.started { None } else { runner.halted() };
+        let (state, flaky) = if let Some(why) = held {
+            (State::Held { why }, Vec::new())
+        } else if nextest && i == 0 {
             // nextest has already retried each failing test once: a pass is a pass (its flaky tests named), a failure is final.
             if first.started && first.ok { (State::Passed, nextest_flaky(&first.output)) } else { (State::Failed { tail: tail(&first.output) }, Vec::new()) }
         } else if first.started && first.ok {
@@ -270,7 +381,7 @@ fn run_cmds(repo: &Path, runner: &mut dyn Runner, cmds: Vec<GateCmd>, nextest: b
         } else {
             (State::Failed { tail: tail(&first.output) }, Vec::new())
         };
-        stopped = matches!(state, State::Failed { .. });
+        stopped = matches!(state, State::Failed { .. } | State::Held { .. });
         out.push(GateResult { shown, state, flaky });
     }
     out
@@ -446,6 +557,7 @@ pub fn report(results: &[GateResult]) -> String {
                 }
             }
             State::NotRun => s.push_str(&format!("  {}/{} not run (an earlier gate failed): {}\n", i + 1, results.len(), r.shown)),
+            State::Held { why } => s.push_str(&format!("  {}/{} not run ({}): {}\n", i + 1, results.len(), why, r.shown)),
         }
     }
     s
@@ -460,6 +572,7 @@ pub fn checked_lines(results: &[GateResult]) -> String {
             State::Passed => format!("- [x] `{}` (flaky, passed on a rerun: {})", r.shown, r.flaky.iter().map(|n| format!("`{}`", n)).collect::<Vec<_>>().join(", ")),
             State::Failed { .. } => format!("- [ ] `{}` (FAILED)", r.shown),
             State::NotRun => format!("- [ ] `{}` (not run: an earlier gate failed)", r.shown),
+            State::Held { why } => format!("- [ ] `{}` (not run: {})", r.shown, why),
         };
         s.push_str(&line);
         s.push('\n');

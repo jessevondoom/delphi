@@ -742,6 +742,32 @@ fn specs_136_ac_7_delphi_workspaces_lists_the_home_and_writes_nothing() {
     assert!(text(&o.stderr).contains("unknown option `--all`"), "{}", text(&o.stderr));
 }
 
+/// specs/135 AC-A9-21 (the seat part): `forge finish --gates --no-slot` inside a Delphi seat exits 2, runs no gate, and writes
+/// nothing: no register in the machine directory, no file in the checkout.
+#[test]
+fn no_slot_refused_in_a_seat() {
+    let t = tempfile::tempdir().unwrap();
+    let (home, machine, repo) = (t.path().join("home"), t.path().join("machine"), t.path().join("repo"));
+    std::fs::create_dir_all(&home).unwrap();
+    std::fs::create_dir_all(&repo).unwrap();
+    let o = Command::new(DELPHI)
+        .args(["forge", "finish", "--gates", "--no-slot", "--repo"])
+        .arg(&repo)
+        .arg("--home")
+        .arg(&home)
+        .env("DELPHI_SEAT", "1")
+        .env("DELPHI_MACHINE_DIR", &machine)
+        .env_remove("DELPHI_WORKSPACE")
+        .stdin(Stdio::null())
+        .current_dir(t.path())
+        .output()
+        .unwrap();
+    assert_eq!(o.status.code(), Some(2), "{}", text(&o.stderr));
+    assert!(text(&o.stderr).contains("--no-slot is refused inside a Delphi seat") && text(&o.stdout).is_empty(), "{}", text(&o.stderr));
+    assert!(!machine.exists(), "no register was touched");
+    assert!(std::fs::read_dir(&repo).unwrap().next().is_none(), "nothing was written in the checkout");
+}
+
 /// specs/135 AC-A5-6 and AC-A5-7: the skill's three-line pattern (§19.4 item 2), run in a shell against a short process, leaves
 /// no heavy entry behind on success or on failure and keeps the heavy process's exit code; the register is in
 /// `$DELPHI_MACHINE_DIR`, never in `--home` or `$HOME`.
