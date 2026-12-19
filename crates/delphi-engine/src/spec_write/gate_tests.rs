@@ -1,6 +1,6 @@
 //! Tests of `specs/126` §15 slice A2-S3: rule 7 and AC-A2-8. The one gate for governed writes, and the overlap check.
 
-use super::overlap::{globs_overlap, grant_overlaps, overlap_witness};
+use super::overlap::{confirmed, globs_overlap, grant_overlaps, overlap_witness};
 use super::*;
 use delphi_core::pathguard::{Access, Denied, Guard, Zones};
 use std::fs;
@@ -153,10 +153,43 @@ fn the_overlap_search_agrees_with_the_runtime_matcher_on_every_small_path() {
                 assert!(found.is_some(), "{a} vs {b}: a small path matches both and the search found none");
             }
             if let Some(w) = found {
-                assert!(glob_match(a, &w) && glob_match(b, &w), "{a} vs {b}: the witness `{w}` does not match both");
+                assert!(confirmed(a, b, &w), "{a} vs {b}: the witness {w:?} is not accepted by the runtime matcher for both");
             }
         }
     }
+}
+
+/// The same agreement beyond ASCII: a `?` is one byte in the runtime matcher, so it cannot stand for a multibyte character, and a
+/// literal multibyte character is its bytes. Every witness the search returns is checked against the runtime matcher, and every
+/// overlap a small non-ASCII path shows is found.
+#[test]
+fn the_overlap_search_agrees_with_the_runtime_matcher_beyond_ascii() {
+    use delphi_core::pathguard::glob_match;
+    let atoms = ["é", "x", "日本", "specs", "a.md"];
+    let mut paths = vec![];
+    for n in 1..=3usize {
+        let mut level: Vec<Vec<&str>> = vec![vec![]];
+        for _ in 0..n {
+            level = level.into_iter().flat_map(|p| atoms.iter().map(move |a| p.iter().copied().chain([*a]).collect())).collect();
+        }
+        paths.extend(level.into_iter().map(|p| p.join("/")));
+    }
+    let globs = ["é/**", "*/x", "?/x", "??/x", "???/x", "日*/**", "**/é", "*é*/**", "?é", "é?", "specs/**", "**/日本/**", "*", "??", "??/**", "日本/*"];
+    for a in globs {
+        for b in globs {
+            let brute = paths.iter().any(|p| glob_match(a, p) && glob_match(b, p));
+            let found = overlap_witness(a, b);
+            if brute {
+                assert!(found.is_some(), "{a} vs {b}: a small path matches both and the search found none");
+            }
+            if let Some(w) = found {
+                assert!(confirmed(a, b, &w), "{a} vs {b}: the witness {w:?} is not accepted by the runtime matcher for both");
+            }
+        }
+    }
+    // `?` is one byte: it matches no part of a two-byte character alone, so the witness for `?/x` is one ASCII byte.
+    assert!(!glob_match("?/x", "é/x") && glob_match("??/x", "é/x"));
+    assert_eq!(overlap_witness("?/x", "*/x").as_deref(), Some(&b"x/x"[..]));
 }
 
 fn repo_manifests() -> Vec<crate::workspace::AgentManifest> {
@@ -182,7 +215,7 @@ fn unreviewed(manifests: &[crate::workspace::AgentManifest]) -> Vec<String> {
     for m in manifests {
         for o in grant_overlaps(&m.write) {
             if !ACCEPTED.iter().any(|(role, glob)| *role == m.id && *glob == o.grant) {
-                bad.push(format!("{}: `{}` overlaps `{}` (at `{}`)", m.id, o.grant, o.governed, o.witness));
+                bad.push(format!("{}: `{}` overlaps `{}` (at `{}`)", m.id, o.grant, o.governed, String::from_utf8_lossy(&o.witness)));
             }
         }
     }
@@ -212,8 +245,10 @@ fn every_accepted_overlap_is_denied_by_the_guard() {
         let g = guard_in(t.path(), &m.id, &globs);
         for o in grant_overlaps(&m.write) {
             n += 1;
-            assert!(is_governed_denied(g.check_policy(&o.witness, Access::Write)), "{}: `{}` at `{}` is not denied as governed", m.id, o.grant, o.witness);
-            assert!(matches!(g.write_atomic(&o.witness, b"x"), Err(Denied::Governed(_))), "{}: write_atomic at `{}`", m.id, o.witness);
+            assert!(o.confirmed, "{}: `{}`: the witness {:?} is not accepted by the runtime matcher", m.id, o.grant, o.witness);
+            let w = std::str::from_utf8(&o.witness).unwrap();
+            assert!(is_governed_denied(g.check_policy(w, Access::Write)), "{}: `{}` at `{w}` is not denied as governed", m.id, o.grant);
+            assert!(matches!(g.write_atomic(w, b"x"), Err(Denied::Governed(_))), "{}: write_atomic at `{w}`", m.id);
         }
     }
     assert!(n == ACCEPTED.len(), "the overlaps were found ({n})");

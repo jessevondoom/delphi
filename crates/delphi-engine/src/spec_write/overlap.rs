@@ -6,7 +6,7 @@
 //! exact: two globs overlap if and only if some path matches both, and the search returns such a path. It samples nothing, so an
 //! intersection at a depth nobody thought of is found. A grant that cannot be read as a glob is rejected, not passed.
 
-use delphi_core::pathguard::GOVERNED_GLOBS;
+use delphi_core::pathguard::{glob_match, GOVERNED_GLOBS};
 use std::collections::HashMap;
 
 /// A role's manifest `write` glob that overlaps a governed glob, and which one, with a path both match.
@@ -14,19 +14,22 @@ use std::collections::HashMap;
 pub struct Overlap {
     pub grant: String,
     pub governed: String,
-    /// A logical path the grant and the governed glob both match (empty for a grant that is not a glob at all).
-    pub witness: String,
+    /// The bytes of a path the grant and the governed glob both match (empty for a grant that is not a glob at all).
+    pub witness: Vec<u8>,
+    /// The witness is UTF-8 and the runtime matcher accepts it for both globs. An overlap that is not confirmed still fails the
+    /// check: the search found it, and the code cannot prove the two globs disjoint.
+    pub confirmed: bool,
 }
 
 /// Two segment patterns matched together: a non-empty string both match, or `None`. `took` says a character is already consumed.
 struct Seg<'a> {
     a: &'a [u8],
     b: &'a [u8],
-    memo: HashMap<(usize, usize, bool), Option<String>>,
+    memo: HashMap<(usize, usize, bool), Option<Vec<u8>>>,
 }
 
 impl Seg<'_> {
-    fn go(&mut self, i: usize, j: usize, took: bool) -> Option<String> {
+    fn go(&mut self, i: usize, j: usize, took: bool) -> Option<Vec<u8>> {
         if let Some(r) = self.memo.get(&(i, j, took)) {
             return r.clone();
         }
@@ -36,14 +39,17 @@ impl Seg<'_> {
     }
 
     /// `c` consumed, then the rest from `(i, j)`.
-    fn eat(&mut self, c: u8, i: usize, j: usize) -> Option<String> {
-        self.go(i, j, true).map(|rest| format!("{}{}", if c == b'?' { 'x' } else { c as char }, rest))
+    fn eat(&mut self, c: u8, i: usize, j: usize) -> Option<Vec<u8>> {
+        self.go(i, j, true).map(|mut rest| {
+            rest.insert(0, if c == b'?' { b'x' } else { c });
+            rest
+        })
     }
 
-    fn step(&mut self, i: usize, j: usize, took: bool) -> Option<String> {
+    fn step(&mut self, i: usize, j: usize, took: bool) -> Option<Vec<u8>> {
         let (x, y) = (self.a.get(i).copied(), self.b.get(j).copied());
         match (x, y) {
-            (None, None) => took.then(String::new),
+            (None, None) => took.then(Vec::new),
             (Some(b'*'), Some(b'*')) => self.go(i + 1, j, took).or_else(|| self.go(i, j + 1, took)).or_else(|| if took { None } else { self.eat(b'x', i, j) }),
             (Some(b'*'), None) => self.go(i + 1, j, took),
             (None, Some(b'*')) => self.go(i, j + 1, took),
@@ -55,7 +61,7 @@ impl Seg<'_> {
     }
 }
 
-fn seg_witness(a: &str, b: &str) -> Option<String> {
+fn seg_witness(a: &str, b: &str) -> Option<Vec<u8>> {
     Seg { a: a.as_bytes(), b: b.as_bytes(), memo: HashMap::new() }.go(0, 0, false)
 }
 
@@ -63,11 +69,11 @@ fn seg_witness(a: &str, b: &str) -> Option<String> {
 struct Paths<'a> {
     g: &'a [&'a str],
     p: &'a [&'a str],
-    memo: HashMap<(usize, usize), Option<Vec<String>>>,
+    memo: HashMap<(usize, usize), Option<Vec<Vec<u8>>>>,
 }
 
 impl Paths<'_> {
-    fn go(&mut self, i: usize, j: usize) -> Option<Vec<String>> {
+    fn go(&mut self, i: usize, j: usize) -> Option<Vec<Vec<u8>>> {
         if let Some(r) = self.memo.get(&(i, j)) {
             return r.clone();
         }
@@ -77,7 +83,7 @@ impl Paths<'_> {
     }
 
     /// `seg` is the next segment of the path, then the rest from `(i, j)`.
-    fn then(&mut self, seg: Option<String>, i: usize, j: usize) -> Option<Vec<String>> {
+    fn then(&mut self, seg: Option<Vec<u8>>, i: usize, j: usize) -> Option<Vec<Vec<u8>>> {
         let seg = seg?;
         self.go(i, j).map(|mut rest| {
             rest.insert(0, seg);
@@ -85,7 +91,7 @@ impl Paths<'_> {
         })
     }
 
-    fn step(&mut self, i: usize, j: usize) -> Option<Vec<String>> {
+    fn step(&mut self, i: usize, j: usize) -> Option<Vec<Vec<u8>>> {
         match (self.g.get(i).copied(), self.p.get(j).copied()) {
             (None, None) => Some(vec![]),
             (Some("**"), Some("**")) => self.go(i + 1, j).or_else(|| self.go(i, j + 1)),
@@ -99,12 +105,18 @@ impl Paths<'_> {
     }
 }
 
-/// A path that both globs match, or `None` when they are disjoint. Both are case folded, as the guard folds a path before it
-/// matches.
-pub fn overlap_witness(a: &str, b: &str) -> Option<String> {
+/// The bytes of a path that both globs match, or `None` when they are disjoint. Both are case folded, as the guard folds a path
+/// before it matches. The search works on bytes (a `?` stands for one byte, a literal multibyte character for its bytes), so a
+/// witness is bytes: it is a path only when they are UTF-8, and [`confirmed`] asks the runtime matcher itself.
+pub fn overlap_witness(a: &str, b: &str) -> Option<Vec<u8>> {
     let (a, b) = (a.to_lowercase(), b.to_lowercase());
     let (g, p): (Vec<&str>, Vec<&str>) = (a.split('/').collect(), b.split('/').collect());
-    Paths { g: &g, p: &p, memo: HashMap::new() }.go(0, 0).map(|segs| segs.join("/"))
+    Paths { g: &g, p: &p, memo: HashMap::new() }.go(0, 0).map(|segs| segs.join(&b'/'))
+}
+
+/// Whether `witness` is UTF-8 and `pathguard::glob_match`, the runtime matcher, accepts it for both globs (case folded).
+pub fn confirmed(a: &str, b: &str, witness: &[u8]) -> bool {
+    std::str::from_utf8(witness).is_ok_and(|w| glob_match(&a.to_lowercase(), w) && glob_match(&b.to_lowercase(), w))
 }
 
 /// Whether the two globs can match one path.
@@ -125,9 +137,10 @@ pub fn grant_overlaps(write_globs: &[String]) -> Vec<Overlap> {
     for g in write_globs {
         for gov in GOVERNED_GLOBS {
             if !well_formed(g) {
-                out.push(Overlap { grant: g.clone(), governed: gov.to_string(), witness: String::new() });
+                out.push(Overlap { grant: g.clone(), governed: gov.to_string(), witness: Vec::new(), confirmed: false });
             } else if let Some(w) = overlap_witness(g, gov) {
-                out.push(Overlap { grant: g.clone(), governed: gov.to_string(), witness: w });
+                let confirmed = confirmed(g, gov, &w);
+                out.push(Overlap { grant: g.clone(), governed: gov.to_string(), witness: w, confirmed });
             }
         }
     }

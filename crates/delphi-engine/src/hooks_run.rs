@@ -66,7 +66,7 @@ mod tests {
         let out = f.engine.run_task(&f.m, "architect", "Draft a spec").await.unwrap();
         assert_eq!(out.status, Status::Done);
         assert!(f.engine.broker.pending().is_empty() && events_of(&f, "approval.requested").is_empty(), "no card: the operator was not even asked");
-        assert!(!f.root.join("workspaces/w/local/missions/m1/research/009-hook.md").exists());
+        assert!(!f.root.join("workspaces/w/local/missions/m1/research/009-hook.json").exists());
         let told = f.model.requests()[1].body["messages"].to_string();
         assert!(told.contains("blocked by the hook `no-specs`") && told.contains("specs are written by hand here"), "{}", told);
         let ev = events_of(&f, "hook.denied");

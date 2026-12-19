@@ -88,9 +88,10 @@ pub(super) fn create_exclusive(root: &Path, rel: &str, bytes: &[u8], deadline: O
     record().map_err(WriteError::Record)?;
     let dirfd = r.dir.as_raw_fd();
     // A private temporary name per call (process, then a counter), made with O_EXCL: it is never a name another writer holds, and
-    // a file a crashed writer left is never reused or removed here.
+    // a file a crashed writer left is never reused or removed here. It is short and does not carry the target's name, so a long
+    // target name cannot push it past the file-name limit.
     static CALLS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-    let tmpc = CString::new(format!(".{}.{}-{}.delphi-spec-tmp", r.name, std::process::id(), CALLS.fetch_add(1, std::sync::atomic::Ordering::Relaxed))).map_err(|_| WriteError::Io("nul in name".into()))?;
+    let tmpc = CString::new(format!(".dsw-{}-{}.tmp", std::process::id(), CALLS.fetch_add(1, std::sync::atomic::Ordering::Relaxed))).map_err(|_| WriteError::Io("nul in name".into()))?;
     let namec = CString::new(r.name.as_bytes()).map_err(|_| WriteError::Io("nul in name".into()))?;
     // SAFETY: openat on a directory descriptor this function holds, with a NUL-terminated name.
     let fd = unsafe { libc::openat(dirfd, tmpc.as_ptr(), libc::O_WRONLY | libc::O_CREAT | libc::O_EXCL | libc::O_NOFOLLOW | libc::O_CLOEXEC, 0o644 as libc::c_uint) };

@@ -40,7 +40,7 @@ impl Fx {
         self.b.project_root.join(rel)
     }
     fn leftovers(&self, dir: &str) -> Vec<String> {
-        fs::read_dir(self.file(dir)).map(|rd| rd.filter_map(|e| e.ok()?.file_name().into_string().ok()).filter(|n| n.contains("delphi-spec-tmp")).collect()).unwrap_or_default()
+        fs::read_dir(self.file(dir)).map(|rd| rd.filter_map(|e| e.ok()?.file_name().into_string().ok()).filter(|n| n.starts_with(".dsw-")).collect()).unwrap_or_default()
     }
 }
 
@@ -249,10 +249,10 @@ fn ac_a2_5_a_timeout_leaves_no_partial_file() {
 fn ac_a2_5_a_file_a_crashed_writer_left_neither_blocks_nor_is_shared_with_the_next_writer() {
     let f = fx();
     // A crashed writer's temporary file stays where it is: each call stages in a private name of its own.
-    fs::write(f.file("specs/.999-x.md.delphi-spec-tmp"), "half").unwrap();
+    fs::write(f.file("specs/.dsw-0-0.tmp"), "half").unwrap();
     f.put("specs/999-x.md", &draft("t"), &Kind::NewSpec).unwrap();
     assert_eq!(fs::read_to_string(f.file("specs/999-x.md")).unwrap(), draft("t"));
-    assert_eq!(fs::read_to_string(f.file("specs/.999-x.md.delphi-spec-tmp")).unwrap(), "half", "another writer's file is not touched");
+    assert_eq!(fs::read_to_string(f.file("specs/.dsw-0-0.tmp")).unwrap(), "half", "another writer's file is not touched");
 }
 
 #[test]

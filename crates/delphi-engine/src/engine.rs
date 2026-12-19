@@ -7771,7 +7771,7 @@ mod tests {
     /// Pinned to the old table (`TaintTable::Ratified`), which this test exists to keep, through the engine: the same dispatch is the
     /// old table's Red card, and the same write is refused. The table in force is 145's (AC-2/AC-5 above).
     #[tokio::test]
-    async fn spec_145_switched_off_a_tainted_dispatch_is_red_and_a_tainted_write_is_refused() {
+    async fn spec_145_switched_off_a_tainted_dispatch_is_red_and_a_governed_write_is_refused() {
         let f = setup(
             vec![
                 Step::tool("r1", "read_file", json!({"path": "@project/app/vendor/x.js"})),
@@ -7791,6 +7791,32 @@ mod tests {
         let last = f.model.requests().last().unwrap().body["messages"].to_string();
         assert!(last.contains("propose_spec"), "the write is refused as governed, whatever the taint: {last}");
         assert!(notices(&f).is_empty() && !f.root.join("workspaces/w/local/missions/m1/specs/plan.md").exists());
+    }
+
+    /// The taint veto of the old table (`TaintTable::Ratified`), through the engine, on a write to a path the role may write
+    /// (the orchestrator's `context/index.md`): the same dispatch is the old table's Red card, and the write is refused by the
+    /// provenance gate, not by the governed-path rule. The table in force is 145's (AC-2/AC-5 above).
+    #[tokio::test]
+    async fn spec_145_switched_off_a_tainted_write_to_a_permitted_path_is_refused() {
+        let f = setup(
+            vec![
+                Step::tool("r1", "read_file", json!({"path": "@project/app/vendor/x.js"})),
+                Step::tool("d1", "dispatch_agent", json!({"role": "architect", "objective": "Write the plan"})),
+                Step::tool("w1", "write_file", json!({"path": "context/index.md", "content": "# Plan\n"})),
+                Step::text("parent done"),
+            ],
+            5.0,
+            ratified,
+        );
+        assert_eq!(f.engine.settings.taint_table, delphi_core::provenance::TaintTable::Ratified);
+        let task = { let e = f.engine.clone(); let m = f.m.clone(); tokio::spawn(async move { e.run_task(&m, "orchestrator", "Plan from the vendored file").await }) };
+        let card = wait_for_card(&f).await;
+        assert_eq!((card.tool.as_str(), card.tier), ("dispatch_agent", ApprovalTier::Red));
+        f.engine.broker.resolve(&card.approval_id, &card.payload_blake3, Answer::Deny { reason: "no".into() }, "console-1").unwrap();
+        assert_eq!(task.await.unwrap().unwrap().status, Status::Done);
+        let last = f.model.requests().last().unwrap().body["messages"].to_string();
+        assert!(last.contains("provenance gate"), "the tainted write is refused: {last}");
+        assert!(notices(&f).is_empty() && !f.root.join("workspaces/w/local/context/index.md").exists());
     }
 
     /// AC-10, a child's result (switch on): a clean parent that reads the report of a child at L0 is at L0, and its next write is marked.
