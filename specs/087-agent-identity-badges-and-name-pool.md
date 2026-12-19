@@ -410,7 +410,7 @@ The format of the line is 087-A1 (§12.2).
 **Status: draft, revision 3.** Asked for by the operator on 2026-12-19, in a host session. Written by the architect.
 - **Reviews.** Cross-family red-team reads t_0007 and t_0008: changes, no P0. Each P1 is answered here. No Council has read it.
 - **Scope.** Guidance text, one renderer rule where Delphi renders, and one advice-only hook. It changes no authority, gate or permission, and it refuses nothing.
-- **Activation.** The whole presentation change (§14.3, §14.4, §14.5 and every text of §14.7) takes effect together with `specs/001` §6J (001-A11). S9 and S10 may be built only once both amendments are approved.
+- **Activation.** The whole presentation change (§14.3, §14.4, §14.5 and every text of §14.7) takes effect together with `specs/001` §6J (`specs/001` §6J). S9 and S10 may be built only once both amendments are approved.
 - **It supersedes, where they differ:** §12.2 item 5's last sentence; §13.2 item 2's last sentence; §13.2 item 3's second bullet.
 
 ### 14.1 The operator's words
@@ -555,7 +555,7 @@ Verbatim, except that theme display names are replaced by role IDs in brackets (
 
 - The orchestrator's compact pack is pinned at 26,769 bytes (`crates/delphi/src/pack_size_tests.rs:15`), cap 27,648 (line 82).
 - §14.7 item 8 is about −60 bytes net. S9 also applies the orchestrator compaction items O1 to O5 (about −760 bytes).
-- **Merge order with `specs/106` §18 (106-A9):**
+- **Merge order with `specs/106` §18 (`specs/106` §18):**
   1. A9 merges first, with its own diff review, measurement and re-blessed fixtures (`specs/106` §18.5).
   2. S9 then rebases onto it.
   3. The combined semantic diff of `agents/orchestrator/AGENT.md` and every other file both touch is reviewed in the S9 pull request before any golden or fixture is re-blessed.
@@ -589,7 +589,7 @@ Verbatim, except that theme display names are replaced by role IDs in brackets (
 | S9 | The texts of §14.7; the shared renderer and its escaping on every in-scope path (§14.3 item 1a) with AC 7's fixtures and source scan; O1-O5; regenerated files; combined-tree re-measure; fixture re-bless after the diff review; tests | 7 | 0.7.5 |
 | S10 | The probe first; then the exact-type predicate, plugin hooks file, `host_output`, `Input` parse of `subagent_type`, ACs 9-12. Text only (about 1 h) if the probe fails | 3.5 | 0.7.5 |
 
-Both are built only once 087-A3 and 001-A11 are approved. Required: the cross-family red-team read of this revision together with §6J.
+Both are built only once 087-A3 and `specs/001` §6J are approved. Required: the cross-family red-team read of this revision together with §6J.
 
 ### 14.12 Decisions for the operator
 
