@@ -19,6 +19,8 @@ Third red-team hold (same branch): a supersession or operator-retirement rewrite
 
 Fourth red-team hold (same branch): the tier a rewrite keeps is the effective tier of the bytes it replaced (`Index::tier_of`, with the workspace record's cap), not the bare mission stamp; `finding_record::retire` and `consolidate::act` return the hash they consumed and the bytes they wrote, and those are what is stamped (no second read). The stamp key keeps the guard's original casing for every zone prefix, `context/` and `specs/` included; folding is for policy matching only.
 
+Fifth red-team hold (same branch): the guard folds the mission prefix and maps it to `sessions/`, so `zone_of` collapses every spelling of `missions/` to one provenance key and keeps case only in the components after it; the other prefixes are opened as spelled and keep their case in the key.
+
 Named follow-ups, deferred on purpose:
 
 - **Host supersession role bound by the daemon.** A host's `supersedes` is gated on the role the host reports, as on main; spec 116 §5 item 4 and AC-17 keep that. The follow-up is a role the daemon binds to a host session, and `supersedes` honoured only for that.

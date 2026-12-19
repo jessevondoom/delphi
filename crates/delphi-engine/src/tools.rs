@@ -1440,7 +1440,12 @@ pub(crate) fn zone_of(logical: &str) -> (Zone, String) {
     if let Some(rest) = strip_ci(&l, "@bundle/") {
         return (Zone::Bundle, rest.to_string());
     }
-    for p in ["missions/", "memory/", "scratch/", "summaries/"] {
+    // The guard folds the `missions/` prefix and maps it to the literal `sessions/` (or the legacy `missions/`) before it opens anything, so
+    // every spelling of that prefix is one logical name and one key; only the components after it are opened as spelled.
+    if let Some(rest) = strip_ci(&l, "missions/") {
+        return (Zone::Local, format!("missions/{rest}"));
+    }
+    for p in ["memory/", "scratch/", "summaries/"] {
         if strip_ci(&l, p).is_some() {
             return (Zone::Local, l);
         }
@@ -2987,7 +2992,7 @@ mod tests {
         }
         // A zone prefix in another case is still the same zone (policy folds case), so it never falls to the release default; the stamp
         // key keeps the spelling the guard opens, so it names its own file and misses the lowercase file's stamp.
-        for (sp, key) in [("Missions/m1/findings/x.md", "Missions/m1/findings/x.md"), ("MISSIONS/m1/./findings/x.md", "MISSIONS/m1/findings/x.md"), ("./Missions//m1/findings/x.md", "Missions/m1/findings/x.md")] {
+        for (sp, key) in [("Missions/m1/findings/x.md", "missions/m1/findings/x.md"), ("MISSIONS/m1/./findings/x.md", "missions/m1/findings/x.md"), ("./Missions//m1/findings/x.md", "missions/m1/findings/x.md")] {
             assert_eq!(zone_of(sp), (Zone::Local, key.to_string()), "{sp}");
             assert_eq!(index.tier_of(Zone::Local, &zone_of(sp).1, "00", &rules, true), Tier::L0, "{sp}");
         }
@@ -3057,6 +3062,28 @@ mod tests {
         assert_eq!(old.tier, Tier::L0, "{:?}", ctx.stamps);
     }
 
+    /// `specs/116` §5 (review of #1322): the guard folds the mission prefix and maps it to `sessions/`, so every accepted spelling of it
+    /// opens the same file and is one provenance key: an ordinary mission file marked L0 reads at L0 under each.
+    #[test]
+    fn spec_116_an_ordinary_mission_file_marked_l0_reads_at_l0_under_every_mission_prefix_spelling() {
+        let pa = "a".repeat(32);
+        let (_t, ws, guard) = finding_ws(&[("m1", &pa), ("m3", &pa)]);
+        let rules = OriginRules::with_defaults();
+        fs::create_dir_all(ws.join("local/sessions/m1")).unwrap();
+        fs::write(ws.join("local/sessions/m1/notes.md"), "plain notes\n").unwrap();
+        let hash = blake3::hash(b"plain notes\n").to_hex().to_string();
+        let mut index = Index::new();
+        let (zone, key) = zone_of("missions/m1/notes.md");
+        index.stamp(zone, &key, &hash, Tier::L0);
+        for sp in ["missions/m1/notes.md", "Missions/m1/notes.md", "MISSIONS/m1/notes.md", "./Missions//m1/./notes.md"] {
+            let mut span = Span::root("sp9");
+            let mut ctx = ToolCtx { guard: &guard, span: &mut span, index: &mut index, rules: &rules, probe: &AssumeClean, role: "builder", mission_id: "m3", now_rfc3339: "t", stamps: vec![], events: vec![], held_by_default: false };
+            let r = run(&mut ctx, "read_file", &json!({"path": sp}));
+            assert!(!r.is_error, "{sp}: {}", r.content);
+            assert!(r.content.lines().next().unwrap().contains("tier L0 "), "{sp}: {}", r.content);
+        }
+    }
+
     /// Policy folds case (a zone prefix, a glob), but a stamp is keyed on the path as the guard opens it, spelled as it was: two
     /// case-variant paths are two files on a case-sensitive disk and carry their own stamps, never one.
     #[test]
@@ -3064,7 +3091,7 @@ mod tests {
         let rules = OriginRules::with_defaults();
         let mut index = Index::new();
         let (lower, upper) = (zone_of("missions/m1/findings/a.md"), zone_of("Missions/m1/Findings/A.md"));
-        assert_eq!((lower.1.as_str(), upper.1.as_str()), ("missions/m1/findings/a.md", "Missions/m1/Findings/A.md"), "the whole key is as spelled: policy folds case, the stamp key does not");
+        assert_eq!((lower.1.as_str(), upper.1.as_str()), ("missions/m1/findings/a.md", "missions/m1/Findings/A.md"), "the guard folds the mission prefix to one name; the components it opens keep their case");
         // The same for the `context/` and `specs/` prefixes: two spellings are two keys, the same zone.
         for (a, b, z) in [("context/x.md", "Context/x.md", Zone::Team), ("specs/001.md", "SPECS/001.md", Zone::Team), ("memory/n.md", "Memory/n.md", Zone::Local)] {
             let (ka, kb) = (zone_of(a), zone_of(b));
