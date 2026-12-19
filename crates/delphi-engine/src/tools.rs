@@ -1458,54 +1458,31 @@ pub(crate) fn zone_of(logical: &str) -> (Zone, String) {
     (Zone::Release, l)
 }
 
-/// The provenance identity of the file a logical path opens: its zone and a key that is one for the file, whatever case the caller
-/// spelled it in. [`zone_of`] is the policy key (zone prefixes folded, the rest as spelled); on a case-insensitive volume `M1/Notes.md`
-/// and `m1/notes.md` open one file, so a key taken from the spelling would miss the stamp made under the other. For a file that exists
-/// the key is its on-disk spelling, found component by component: a name the directory lists as spelled is kept, and one that is not
-/// listed but opens (a case-insensitive volume) is the one listed name that matches it without regard to case. A file that does not
-/// exist yet, a path outside the stamped zones, and a name with no single match keep [`zone_of`]'s key.
-pub(crate) fn identity(guard: &delphi_core::pathguard::Guard, logical: &str) -> (Zone, String) {
+/// The provenance identity of a file the guard opened: its zone and a key taken from the descriptor the guard opened, relativised to the
+/// zone root (`Opened`), never from the caller's spelling or from a second walk of the path. [`zone_of`] is the policy classification
+/// (zone prefixes folded); the key is the volume's own spelling, so two spellings a case-insensitive volume opens as one file are one
+/// key. The mission folder is keyed under its logical name (`missions/…`), as it is stamped. `None` when the identity of a file in a
+/// stamped zone (local, team, worktree) could not be established: the caller must not fall back to the spelled key or to a default,
+/// since either could miss the file's stamp. Zones whose tiers are computed by their own rules keep [`zone_of`]'s key.
+pub(crate) fn identity(logical: &str, opened: &delphi_core::pathguard::Opened) -> (Zone, Option<String>) {
     let (zone, rel) = zone_of(logical);
-    let local = &guard.zones.local;
-    let (root, prefix, inner): (std::path::PathBuf, &str, String) = match zone {
-        Zone::Local => match rel.strip_prefix("missions/") {
-            Some(rest) => {
-                let id = rest.split('/').next().unwrap_or("");
-                let legacy = !id.is_empty() && local.join("missions").join(id).exists();
-                (local.join(if legacy { "missions" } else { "sessions" }), "missions/", rest.to_string())
-            }
-            None => (local.clone(), "", rel.clone()),
-        },
-        Zone::Team => (guard.zones.team.clone(), "", rel.clone()),
-        Zone::Worktree => match &guard.zones.worktree {
-            Some(w) => (w.clone(), "", rel.clone()),
-            None => return (zone, rel),
-        },
-        _ => return (zone, rel),
-    };
-    let mut dir = root;
-    let mut key: Vec<String> = Vec::new();
-    for seg in inner.split('/').filter(|c| !c.is_empty()) {
-        if std::fs::symlink_metadata(dir.join(seg)).is_err() {
-            return (zone, rel);
-        }
-        let names: Vec<String> = match std::fs::read_dir(&dir) {
-            Ok(rd) => rd.filter_map(|e| e.ok()).filter_map(|e| e.file_name().into_string().ok()).collect(),
-            Err(_) => return (zone, rel),
-        };
-        let name = if names.iter().any(|n| n == seg) {
-            seg.to_string()
-        } else {
-            let hits: Vec<&String> = names.iter().filter(|n| n.to_lowercase() == seg.to_lowercase()).collect();
-            match hits.as_slice() {
-                [one] => (*one).clone(),
-                _ => return (zone, rel),
-            }
-        };
-        dir = dir.join(&name);
-        key.push(name);
+    if !delphi_core::provenance_record::covers(zone) {
+        return (zone, Some(rel));
     }
-    (zone, format!("{prefix}{}", key.join("/")))
+    let key = opened.rel.as_ref().map(|r| match (zone, r.strip_prefix("sessions/")) {
+        (Zone::Local, Some(rest)) => format!("missions/{rest}"),
+        _ => r.clone(),
+    });
+    (zone, key)
+}
+
+/// The key a write is stamped under: the identity of the file now at the path (`identity`), or, when it could not be established (the
+/// file was replaced between the write and the check), the policy key, which a read of that file then misses and reads at `L0`.
+pub(crate) fn stamp_key(logical: &str, opened: &delphi_core::pathguard::Opened) -> (Zone, String) {
+    match identity(logical, opened) {
+        (zone, Some(key)) => (zone, key),
+        (zone, None) => (zone, zone_of(logical).1),
+    }
 }
 
 /// Whether a worktree path (relative to the worktree) is one the host runs outside the sandbox: the merge flow's table
@@ -1630,13 +1607,30 @@ fn project_root(ctx: &ToolCtx, logical: &str) -> Option<std::path::PathBuf> {
 }
 
 /// Tier of the exact content just read; also lowers the span's ceiling if it is external input.
+///
+/// The file's identity is taken from a descriptor the guard opens now (`Guard::read_file_opened`) and counts only when that descriptor
+/// holds the bytes just read; a file replaced since, or one whose identity cannot be established in a stamped zone, has none of its
+/// stamps or marks looked up with certainty, so it reads at `L0`, never at the zone's origin default.
 pub(crate) fn observe(ctx: &mut ToolCtx, logical: &str, bytes: &[u8]) -> Tier {
     // A stored connector result is someone else's content, whatever the file's hash says (`specs/010` §5.1).
     if delphi_core::pathguard::canonical(logical).map(|c| c.to_lowercase().starts_with("@payload/")).unwrap_or_else(|_| logical.starts_with("@payload/")) {
         ctx.span.observe_input_from(Tier::L0, logical);
         return Tier::L0;
     }
-    let (zone, rel) = identity(ctx.guard, logical);
+    let opened = match ctx.guard.read_file_opened(logical, bytes.len() + 1) {
+        Ok((b, _, o)) if b.len() >= bytes.len() && b[..bytes.len()] == *bytes => o,
+        _ => delphi_core::pathguard::Opened { rel: None },
+    };
+    observe_opened(ctx, logical, bytes, &opened)
+}
+
+/// [`observe`] with the identity of the descriptor already in hand.
+pub(crate) fn observe_opened(ctx: &mut ToolCtx, logical: &str, bytes: &[u8], opened: &delphi_core::pathguard::Opened) -> Tier {
+    let (zone, key) = identity(logical, opened);
+    let Some(rel) = key else {
+        ctx.span.observe_input_from(Tier::L0, logical);
+        return Tier::L0;
+    };
     let hash = blake3::hash(bytes).to_hex().to_string();
     let clean = match (zone, project_root(ctx, logical)) {
         (Zone::Project, Some(root)) => ctx.probe.clean_at_base(&root, &rel),
@@ -2011,14 +2005,14 @@ fn write_file(ctx: &mut ToolCtx, args: &Value) -> ToolResult {
         Ok(c) => c,
         Err(r) => return r,
     };
-    match ctx.guard.write_atomic(path, final_content.as_bytes()) {
-        Ok(created) => {
+    match ctx.guard.write_atomic_opened(path, final_content.as_bytes()) {
+        Ok((created, opened)) => {
             let mut tier = ctx.span.output_tier(OutputCheck::Unverified);
             if is_notes_write(path) {
                 // What the span wrote as notes is at most generated content, never more trusted than its writer (`specs/064` §6.3).
                 tier = tier.min(Tier::L3);
             }
-            let (zone, rel) = identity(ctx.guard, path);
+            let (zone, rel) = stamp_key(path, &opened);
             let hash = blake3::hash(final_content.as_bytes()).to_hex().to_string();
             // A copy of a marked file keeps its mark (`specs/145` 145-A2): the index says the tier it was stamped at.
             let tier = ctx.index.stamp(zone, &rel, &hash, tier);
@@ -3134,8 +3128,18 @@ mod tests {
         }
     }
 
-    /// `specs/116` §5 (review of #1322): the provenance key is the file's on-disk spelling when it exists. On a case-insensitive volume
-    /// two spellings open one file and read at its stamp; on a case-sensitive one they are two files and two keys.
+    /// The identity the guard reached for `sp`, or `None` when it opened nothing.
+    fn key_of(guard: &Guard, sp: &str) -> Option<String> {
+        let (_, _, opened) = guard.read_file_opened(sp, 1 << 20).ok()?;
+        identity(sp, &opened).1
+    }
+
+    fn tool_ctx<'a>(guard: &'a Guard, span: &'a mut Span, index: &'a mut Index, rules: &'a OriginRules) -> ToolCtx<'a> {
+        ToolCtx { guard, span, index, rules, probe: &AssumeClean, role: "builder", mission_id: "m3", now_rfc3339: "t", stamps: vec![], events: vec![], held_by_default: false }
+    }
+
+    /// `specs/116` §5 (review of #1322): the provenance key is taken from the descriptor the guard opened, as the volume spells it. On a
+    /// case-insensitive volume two spellings open one file and read at its stamp; on a case-sensitive one they are two files.
     #[test]
     fn spec_116_a_file_reads_at_its_stamp_under_any_spelling_the_volume_opens_as_one_file() {
         let pa = "a".repeat(32);
@@ -3146,27 +3150,80 @@ mod tests {
         fs::write(folder.join("Sub/Notes.md"), "plain notes\n").unwrap();
         let insensitive = folder.join("sub/notes.md").exists();
         let hash = blake3::hash(b"plain notes\n").to_hex().to_string();
-        let (zone, key) = identity(&guard, "missions/m1/Sub/Notes.md");
-        assert_eq!(key, "missions/m1/Sub/Notes.md", "the on-disk spelling");
+        let key = key_of(&guard, "missions/m1/Sub/Notes.md").expect("an existing file has an identity");
+        assert_eq!(key, "missions/m1/Sub/Notes.md", "the volume's spelling, under the mission's logical name");
         let mut index = Index::new();
-        index.stamp(zone, &key, &hash, Tier::L0);
-        let read = |index: &mut Index, sp: &str| {
-            let mut span = Span::root("sp9");
-            let mut ctx = ToolCtx { guard: &guard, span: &mut span, index, rules: &rules, probe: &AssumeClean, role: "builder", mission_id: "m3", now_rfc3339: "t", stamps: vec![], events: vec![], held_by_default: false };
-            run(&mut ctx, "read_file", &json!({"path": sp}))
-        };
+        index.stamp(Zone::Local, &key, &hash, Tier::L0);
         for sp in ["missions/m1/Sub/Notes.md", "missions/m1/sub/notes.md", "Missions/M1/SUB/NOTES.md"] {
-            let exact = sp == "missions/m1/Sub/Notes.md";
-            let r = read(&mut index, sp);
-            if exact || insensitive {
+            let mut span = Span::root("sp9");
+            let mut ctx = tool_ctx(&guard, &mut span, &mut index, &rules);
+            let r = run(&mut ctx, "read_file", &json!({"path": sp}));
+            if sp == "missions/m1/Sub/Notes.md" || insensitive {
                 assert!(!r.is_error, "{sp}: {}", r.content);
                 assert!(r.content.lines().next().unwrap().contains("tier L0 "), "{sp}: one file, one key: {}", r.content);
-                assert_eq!(identity(&guard, sp).1, key, "{sp}");
+                assert_eq!(key_of(&guard, sp), Some(key.clone()), "{sp}");
             } else {
                 assert!(r.is_error, "{sp}: on a case-sensitive volume this is another file, and there is none: {}", r.content);
-                assert_ne!(identity(&guard, sp).1, key, "{sp}: a separate key");
             }
         }
+        // A directory that cannot be listed cannot be walked by the guard, so nothing is read there at all, never at a default tier.
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(folder.join("Sub"), fs::Permissions::from_mode(0o111)).unwrap();
+        let mut span = Span::root("sp9");
+        let mut ctx = tool_ctx(&guard, &mut span, &mut index, &rules);
+        let r = run(&mut ctx, "read_file", &json!({"path": "missions/m1/Sub/Notes.md"}));
+        fs::set_permissions(folder.join("Sub"), fs::Permissions::from_mode(0o755)).unwrap();
+        assert!(r.is_error || r.content.lines().next().unwrap().contains("tier L0 "), "{}", r.content);
+    }
+
+    /// `specs/116` §5 (review of #1322): when the identity cannot be established, a file in a stamped zone reads at `L0`, never at the
+    /// `L3` its path would default to.
+    #[test]
+    fn spec_116_an_unresolved_identity_reads_at_l0_never_the_origin_default() {
+        let pa = "a".repeat(32);
+        let (_t, ws, guard) = finding_ws(&[("m1", &pa), ("m3", &pa)]);
+        let rules = OriginRules::with_defaults();
+        fs::write(ws.join("local/sessions/m1/notes.md"), "plain notes\n").unwrap();
+        let hash = blake3::hash(b"plain notes\n").to_hex().to_string();
+        let mut index = Index::new();
+        assert_eq!(index.tier_of(Zone::Local, "missions/m1/notes.md", &hash, &rules, true), Tier::L3, "the path's own default");
+        let mut span = Span::root("sp9");
+        let mut ctx = tool_ctx(&guard, &mut span, &mut index, &rules);
+        let none = delphi_core::pathguard::Opened { rel: None };
+        assert_eq!(observe_opened(&mut ctx, "missions/m1/notes.md", b"plain notes\n", &none), Tier::L0, "unresolved: the lowest tier");
+        // The file is not what was read (it was replaced): the descriptor opened now does not hold those bytes, so it is unresolved.
+        assert_eq!(observe(&mut ctx, "missions/m1/notes.md", b"what was read before the swap\n"), Tier::L0);
+        // Read and identified together, it reads at the default its path has.
+        assert_eq!(observe(&mut ctx, "missions/m1/notes.md", b"plain notes\n"), Tier::L3);
+    }
+
+    /// `specs/116` §5 (review of #1322): the key follows the descriptor that was opened, not the caller's spelling of the path.
+    #[test]
+    fn spec_116_the_key_follows_what_was_opened_not_the_spelling() {
+        let opened = delphi_core::pathguard::Opened { rel: Some("sessions/m1/Real.md".to_string()) };
+        assert_eq!(identity("missions/m1/other.md", &opened), (Zone::Local, Some("missions/m1/Real.md".to_string())));
+        let none = delphi_core::pathguard::Opened { rel: None };
+        assert_eq!(identity("missions/m1/other.md", &none).1, None);
+        assert_eq!(stamp_key("missions/m1/other.md", &none), zone_of("missions/m1/other.md"));
+    }
+
+    /// `specs/116` §5 (review of #1322): a symlinked component never raises a tier: the guard refuses the walk, so nothing is read
+    /// through the link, and there is no identity for it.
+    #[test]
+    fn spec_116_a_symlinked_component_does_not_raise_the_tier() {
+        let pa = "a".repeat(32);
+        let (_t, ws, guard) = finding_ws(&[("m1", &pa), ("m2", &pa), ("m3", &pa)]);
+        let rules = OriginRules::with_defaults();
+        fs::write(ws.join("local/sessions/m2/notes.md"), "plain notes\n").unwrap();
+        std::os::unix::fs::symlink("../m2", ws.join("local/sessions/m1/link")).unwrap();
+        let hash = blake3::hash(b"plain notes\n").to_hex().to_string();
+        let mut index = Index::new();
+        index.stamp(Zone::Local, "missions/m2/notes.md", &hash, Tier::L0);
+        let mut span = Span::root("sp9");
+        let mut ctx = tool_ctx(&guard, &mut span, &mut index, &rules);
+        let r = run(&mut ctx, "read_file", &json!({"path": "missions/m1/link/notes.md"}));
+        assert!(r.is_error || r.content.lines().next().unwrap().contains("tier L0 "), "{}", r.content);
+        assert_eq!(key_of(&guard, "missions/m1/link/notes.md"), None, "no identity through a link");
     }
 
     /// Policy folds case (a zone prefix, a glob), but a stamp is keyed on the path as the guard opens it, spelled as it was: two

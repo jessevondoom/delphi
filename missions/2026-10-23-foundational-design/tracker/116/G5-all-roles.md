@@ -23,6 +23,8 @@ Fifth red-team hold (same branch): the guard folds the mission prefix and maps i
 
 Sixth red-team hold (same branch): reads and writes key a file's stamp by its on-disk spelling (`tools::identity`, found component by component under the guard's zone root), so two spellings a case-insensitive volume opens as one file are one key; a file that does not exist yet keeps `zone_of`'s key. The test detects the volume's case behaviour and asserts the other branch on a case-sensitive one.
 
+Seventh red-team hold (same branch): the key now comes from the descriptor the guard opened (`pathguard::Opened`: `fcntl(F_GETPATH)` on macOS, `/proc/self/fd/N` on Linux), relativised to the zone root, rather than from a separate path walk; `identity` no longer lists directories. When the identity cannot be established (no descriptor path, a file that is not what was read, a non-UTF8 name) a file in a stamped zone reads at `L0`, never the origin default (`observe_opened`). A write is stamped under the identity of what is at the path after the write (`write_atomic_opened`), falling back to the policy key (which a read then misses and reads at `L0`). A symlinked component is refused by the guard, so there is no identity through it. Findings the daemon itself writes keep their canonical key. Not yet bound to the very same fd: the read tools identify the file by a second open that must hold the bytes just read.
+
 Named follow-ups, deferred on purpose:
 
 - **Host supersession role bound by the daemon.** A host's `supersedes` is gated on the role the host reports, as on main; spec 116 §5 item 4 and AC-17 keep that. The follow-up is a role the daemon binds to a host session, and `supersedes` honoured only for that.

@@ -467,13 +467,13 @@ pub fn write_artifact(ctx: &mut ToolCtx, target: &Target, bytes: &[u8], tool: &s
     if let Err(e) = held_check(ctx.guard, &[(resolved.to_string(), bytes.to_vec())]) {
         return e;
     }
-    let created = match ctx.guard.write_atomic(resolved, bytes) {
+    let (created, opened) = match ctx.guard.write_atomic_opened(resolved, bytes) {
         Ok(c) => c,
         Err(d) => return denied(d),
     };
     let tier = ctx.span.output_tier(OutputCheck::Unverified);
     let hash = blake3::hash(bytes).to_hex().to_string();
-    let (zone, rel) = crate::tools::identity(ctx.guard, resolved);
+    let (zone, rel) = crate::tools::stamp_key(resolved, &opened);
     // A copy of a marked file keeps its mark (`specs/145` 145-A2): the index says the tier it was stamped at.
     let tier = ctx.index.stamp(zone, &rel, &hash, tier);
     ctx.stamps.push(Stamp { zone, path: rel, blake3: hash.clone(), tier });
@@ -510,11 +510,12 @@ pub fn write_artifact(ctx: &mut ToolCtx, target: &Target, bytes: &[u8], tool: &s
         Ok(s) => s,
         Err(e) => return ToolResult::err(format!("the artifact was written but its provenance record could not be: {}", e)),
     };
-    if let Err(d) = ctx.guard.write_atomic(side, sidecar.as_bytes()) {
-        return denied(d);
-    }
+    let sopened = match ctx.guard.write_atomic_opened(side, sidecar.as_bytes()) {
+        Ok((_, o)) => o,
+        Err(d) => return denied(d),
+    };
     let shash = blake3::hash(sidecar.as_bytes()).to_hex().to_string();
-    let (szone, srel) = crate::tools::identity(ctx.guard, side);
+    let (szone, srel) = crate::tools::stamp_key(side, &sopened);
     let stier = ctx.index.stamp(szone, &srel, &shash, tier);
     ctx.stamps.push(Stamp { zone: szone, path: srel, blake3: shash, tier: stier });
     ToolResult::ok(format!("{}; provenance record: {}", head, side))

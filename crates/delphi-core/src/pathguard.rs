@@ -71,6 +71,38 @@ pub struct Resolved {
     pub dir: OwnedFd,
     pub name: String,
     pub file: Option<OwnedFd>,
+    /// The zone root this resolution walked from (as the guard mapped it).
+    pub root: PathBuf,
+}
+
+/// Which file a guarded open reached, by the descriptor the guard opened (never by a second walk of the path): its path relative to the
+/// zone root, as the volume spells it. `rel` is `None` when it cannot be established (no descriptor, no path for it, a path outside the
+/// root, a name that is not UTF-8): the caller treats that file's identity as unresolved and reads it at the lowest tier.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Opened {
+    pub rel: Option<String>,
+}
+
+/// The path of an open descriptor, from the kernel: `fcntl(F_GETPATH)` on macOS, `/proc/self/fd/N` on Linux.
+fn fd_path(fd: RawFd) -> Option<PathBuf> {
+    #[cfg(target_os = "macos")]
+    {
+        let mut buf = vec![0u8; libc::PATH_MAX as usize + 1];
+        if unsafe { libc::fcntl(fd, libc::F_GETPATH, buf.as_mut_ptr()) } != 0 {
+            return None;
+        }
+        let n = buf.iter().position(|b| *b == 0)?;
+        Some(PathBuf::from(std::ffi::OsStr::from_bytes(&buf[..n])))
+    }
+    #[cfg(target_os = "linux")]
+    {
+        std::fs::read_link(format!("/proc/self/fd/{fd}")).ok()
+    }
+    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
+    {
+        let _ = fd;
+        None
+    }
 }
 
 fn segments(key: &str) -> impl Iterator<Item = &str> {
@@ -414,6 +446,26 @@ impl Guard {
         r.read(max).map_err(|e| Denied::Io(e.to_string()))
     }
 
+    /// As [`Guard::read_file`], with the identity of the descriptor it read.
+    pub fn read_file_opened(&self, logical: &str, max: usize) -> Result<(Vec<u8>, bool, Opened), Denied> {
+        let r = self.check(logical, Access::Read)?;
+        let (bytes, cut) = r.read(max).map_err(|e| Denied::Io(e.to_string()))?;
+        Ok((bytes, cut, r.opened()))
+    }
+
+    /// As [`Guard::write_atomic`], with the identity of the file now at the target: opened again through the same guarded walk, and
+    /// `rel: None` when it does not hold the bytes just written (it was replaced in between), so the caller keys no stamp by it.
+    pub fn write_atomic_opened(&self, logical: &str, bytes: &[u8]) -> Result<(bool, Opened), Denied> {
+        let created = self.write_atomic(logical, bytes)?;
+        let (root, inner) = self.plan(logical, Access::Write, false)?;
+        let opened = resolve_nofollow(&root, &inner, Access::Write, &self.protected)
+            .ok()
+            .filter(|r| r.read(bytes.len() + 1).map(|(b, _)| b == bytes).unwrap_or(false))
+            .map(|r| r.opened())
+            .unwrap_or(Opened { rel: None });
+        Ok((created, opened))
+    }
+
     /// Create or replace a file atomically: write a temp file in the target directory (creating missing
     /// parents), fsync it, rename it over the target, fsync the directory. Every guard check applies.
     /// Returns whether the file was newly created.
@@ -520,6 +572,22 @@ fn list_fd(fd: RawFd) -> Result<Vec<DirEntry>, Denied> {
 }
 
 impl Resolved {
+    /// The identity of the file this resolution opened: its descriptor's path, relative to the canonical zone root.
+    pub fn opened(&self) -> Opened {
+        use std::os::fd::AsRawFd;
+        let rel = (|| {
+            let real = fd_path(self.file.as_ref()?.as_raw_fd())?;
+            let root = std::fs::canonicalize(&self.root).ok()?;
+            let rel = real.strip_prefix(&root).ok()?;
+            let parts: Vec<&str> = rel.components().map(|c| match c {
+                std::path::Component::Normal(n) => n.to_str(),
+                _ => None,
+            }).collect::<Option<Vec<_>>>()?;
+            (!parts.is_empty()).then(|| parts.join("/"))
+        })();
+        Opened { rel }
+    }
+
     /// Read the opened file (at most `max` bytes; `truncated` reports whether more existed).
     pub fn read(&self, max: usize) -> std::io::Result<(Vec<u8>, bool)> {
         use std::io::Read;
@@ -608,7 +676,7 @@ pub fn resolve_nofollow_opts(root: &Path, inner: &str, access: Access, protected
         Err(Denied::NotFound) if access == Access::Write => None,
         Err(e) => return Err(e),
     };
-    Ok(Resolved { dir, name: last.to_string(), file })
+    Ok(Resolved { dir, name: last.to_string(), file, root: root.to_path_buf() })
 }
 
 #[cfg(test)]
