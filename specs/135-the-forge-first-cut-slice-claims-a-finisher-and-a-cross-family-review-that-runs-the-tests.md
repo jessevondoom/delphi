@@ -1464,7 +1464,8 @@ Those reads are tied to the text they read, as `specs/153` §3.1 binds a read to
 - t_0050 read revision 1;
 - t_0051 read revision 2;
 - t_0052 read revision 3;
-- revision 4 needs a delta read, `request_review` with `since: t_0052`. It is required, and it is spent without asking (`AGENTS.md`).
+- t_0053 read revision 4 (verdict "changes");
+- revision 5 needs a delta read, `request_review` with `since: t_0053`. It is required, and it is spent without asking (`AGENTS.md`).
 
 The waiver and the approval are the operator's acts (§1.1). This draft writes neither, and no subagent writes `approved_by`, a waiver or a status flip (§20.3). No Council or Panel has read this. `specs/153`'s verifier does not judge this text (`specs/153` §1.2, §3.6).
 
@@ -1482,28 +1483,47 @@ Spec 135 keeps its status and its original `approved_by`. Sections 1 to 22 are n
 - **Revision 3** answered t_0051 (verdict "changes"):
   - ownership is bound to a verified session root, compared by equality, not by ancestry, and fails closed (AC-A9-30);
   - the finisher records its slot before spawning, and each cargo child carries `DELPHI_SLOT_ID`, so a re-parented child keeps its slot;
-  - a whole-build holder renews at least every `slot_expect / 2`, and the finisher every 5 minutes (AC-A9-31).
+  - a whole-build holder renews on a fixed cadence (AC-A9-31).
 
-**Revision 4 (2026-12-18).** This revision does two things.
+**Revision 4 (2026-12-18)** did two things:
+- **It split the clean out to §24 (135-A10),** on the operator's words above. These moved:
+  - revision 3's Part C: old 23.3, and slices A9-C1 and A9-C2;
+  - AC-A9-11 to AC-A9-18 and AC-A9-22 to AC-A9-29;
+  - OD-A9-1, 5, 6, 7, 9, 10, 12 and 13;
+  - Part C's items under Not verified.
 
-**1. The split, on the operator's words above.** These moved to §24 (135-A10), rebuilt there on the operator's answer on the trash:
-- revision 3's Part C: old 23.3, slices A9-C1 and A9-C2;
-- AC-A9-11 to AC-A9-18 and AC-A9-22 to AC-A9-29;
-- OD-A9-1, 5, 6, 7, 9, 10, 12 and 13;
-- Part C's Not verified items.
+  OD-A9-11 was answered by the operator's words.
+- **It answered t_0052's P1.** §19.4 item 2's recipe started cargo before registering it. A refused registration therefore left an unadmitted build running until the `kill`, and orphaned compilers carried no tag. The answer was `delphi forge slot run -- cargo …`, a wrapper that took the slot and then started cargo with the tag (old OD-A9-14). It also removed `slot take --pid`.
 
-The authority section (23.3) keeps only its load parts. OD-A9-11 is answered by the operator's words.
+**Revision 5 (2026-12-18)** answers t_0053 (verdict "changes"):
+- **P0, host permission parity.**
+  - **The finding.** A host that allows `delphi …` but asks before, or blocks, `cargo` would let `slot run -- cargo` launder cargo past the host's own rule.
+  - **The answer: the wrapper is dropped.**
+    - The agent takes a slot with `delphi forge slot take <what> --export`, which prints `export DELPHI_SLOT_ID=… CARGO_BUILD_JOBS=…` (23.2.3 item 2).
+    - The agent then runs `cargo …` itself, as its own visible host command, with those two variables written in front of it.
+    - Then it runs `slot release`.
+  - **What still holds.** Cargo is always its own command, and the host judges it. Admission still comes before cargo, because the take comes first: a refused take prints no variables (23.2.4).
+  - **What else changes.** No command of this amendment starts cargo for an agent, and A9-L1 adds no process start site. OD-A9-14 is reversed: there is no wrapper, and §19.4's OQ-A5-4, which rejected one, stands.
+- **P1, one reservation and several builds.** A slot admits one cargo invocation at a time (23.2.3 item 5).
+  - Each tagged top-level `cargo` process is counted under the lock, and every invocation beyond the first is charged against `build_slots`. So no other build is admitted while it runs, and `slot status` flags it.
+  - Enforcement at the moment cargo starts is impossible without a wrapper; that residual is named (OD-A9-16).
+  - Tested with two concurrent cargo runs under one slot from one owner (AC-A9-34).
+- **P1, renewal versus the lease.**
+  - `--expect` below 10 minutes (or above 4 hours) is a usage error.
+  - A holder renews at half of its effective `--expect`, which `take` prints as `renew by HH:MM`.
+  - The finisher renews every `min(5 min, expect / 2)`.
+  - The skill teaches the same cadence (23.2.3 item 7, 23.2.5, 23.2.7; AC-A9-31).
+- **P1, liveness.** A slot covers every process of the same user whose environment carries its `DELPHI_SLOT_ID`: cargo, rustc, build scripts, test binaries, whatever the executable (23.2.3 item 4).
+  - A process whose environment can't be read counts toward no slot, so it blocks no one, and the reason is logged.
+  - Revision 4's rule that counted a descendant `cargo` or `rustc` of the owner is dropped: the tag is the rule.
+  - The residual is stated: an untagged build started outside the recipe is not counted.
+  - Tested with an orphaned test binary that keeps its slot, and with an unrelated, unreadable cargo that blocks nothing (AC-A9-33).
+- **Also:**
+  - The agent's own cargo no longer runs at niceness 19; the finisher's gates still do.
+  - A host whose session root does not resolve now has only `forge finish --gates` for cargo (OD-A9-15). A9-L1 therefore starts by recording the real executable names of the hosts on this machine.
+  - `forge finish --gates` already starts cargo from inside a `delphi` command. That form predates this amendment and is named in 23.3 and 23.6.
 
-**2. The answer to t_0052's finding on this part, P1: the one-run recipe.**
-- **The finding.** §19.4 item 2's pattern, which revision 3's skill taught with `slot take --pid`, launches cargo before the take. A refused take leaves an unadmitted build running until the `kill`. A `rustc` orphaned from that build carries no `DELPHI_SLOT_ID`, so it holds no slot.
-- **The answer: reserve before launch.** A new `delphi forge slot run -- cargo …` (23.2.4) does the whole sequence. It takes the slot, spawns cargo with `DELPHI_SLOT_ID` and `CARGO_BUILD_JOBS` set at spawn, renews, waits and releases. The agent's recipe is one command.
-- **What else changes:**
-  - `slot take --pid` is removed. The one-run form is `slot run`. The whole-build form takes its slot before any cargo starts, and runs its cargo through `slot run --slot <id>`.
-  - AC-A9-9 and AC-A9-19 are rewritten, and AC-A9-32 and AC-A9-33 are new.
-  - OD-A9-14 is new: `slot run` reverses §19.4's OQ-A5-4, which rejected a wrapper.
-  - The real process layouts of the host CLIs and of the daemon are now listed as not verified (23.6).
-
-t_0052's other findings concern the clean and are answered in §24. The estimate for this section is about 13 to 19 hours: revision 3's Part L was 11 to 16, and `slot run` is added. Because this revision changes the text t_0052 read, a delta read (`since: t_0052`) is needed before approval.
+This section's estimate is now about **12 to 18 hours**: the wrapper is gone, and the environment read and the invocation count are added. Revision 5 changes the text t_0053 read, so a delta read (`since: t_0053`) is needed before approval.
 
 **The operator's words**, in a host session on 2026-12-18, verbatim: "let's teach @[orchestrator] about the load aware scheduling as a skill, or ideally a part of the forge tools. clean any worktrees you can. it's worth teaching @[administrator] or the forge to clean merged worktrees in a given project too".
 - The two mentions named the roles by their theme names; they are written here as role IDs, as lint requires.
@@ -1531,13 +1551,13 @@ The protocol has four gaps:
 
 | Key | Default | On 8 cores | Meaning |
 | :-- | :-- | --: | :-- |
-| `build_slots` | `max(1, cores / 4)` | 2 | Cargo runs allowed at once, machine-wide. |
+| `build_slots` | `max(1, cores / 4)` | 2 | Cargo invocations allowed at once, machine-wide. |
 | `build_load` | `1.5 × cores` | 12 | Under this, the band is `build`. |
 | `host_only_load` | `3.75 × cores` | 30 | Over this, the band is `host-only`. |
 | `build_jobs` | `max(1, floor(0.75 × cores / build_slots))` | 3 | `CARGO_BUILD_JOBS` for each slot, so all slots together use about 3/4 of the cores. |
-| `slot_expect` | `30m` (at most `4h`) | 30m | A slot's default expected time; it lapses at twice this (as §19.4 item 1). |
+| `slot_expect` | `30m` (from `10m` to `4h`) | 30m | A slot's default expected time. It lapses at twice this (as §19.4 item 1), and its holder renews at half of it. |
 
-- **Values.** Each key takes a number or `"auto"`, and `"auto"` is the default. Values are checked: slots at least 1, jobs at least 1, and `build_load < host_only_load`.
+- **Values.** Each key takes a number or `"auto"`, and `"auto"` is the default. Values are checked: slots at least 1, jobs at least 1, `slot_expect` from 10 minutes to 4 hours, and `build_load < host_only_load`.
 - **Where the keys go.** `crates/delphi/config.example.toml`, `crates/delphi-adapter/src/config.rs`, `schemas/config.schema.json` and `docs/reference/config.md`.
 - **Where they show.** `delphi forge slot status` prints each value and whether it came from `auto` or from configuration.
 - **The §19.4 keys, and `heavy start`.**
@@ -1566,118 +1586,97 @@ Bands are read from `getloadavg`, through `forge_heavy::Machine::load` (already 
 #### 23.2.3 `delphi forge slot take | renew | release | status`
 
 ```
-delphi forge slot take <what> [--expect <dur>] [--wait <dur>] [--tier <1-5>] [--by <label>] [--force] [--json] [--repo <dir>]
+delphi forge slot take <what> [--expect <dur>] [--wait <dur>] [--tier <1-5>] [--by <label>] [--export] [--force] [--json] [--repo <dir>]
 delphi forge slot renew [<id>] [--expect <dur>] [--json]
 delphi forge slot release [<id>] [--json]
 delphi forge slot status [--json]
 ```
 
-`slot take` reserves a **whole-build** slot, held across several cargo runs. A single cargo run uses `slot run` (23.2.4). `take` has no `--pid`. Passing one is a usage error, exit 2, which points to `slot run`.
+A slot is a reservation for cargo invocations run one at a time, held by a session until it releases it. **No command here starts cargo.** The agent runs cargo itself, as its own host command, with the slot's variables (23.2.4). `take` has no `--pid`. Passing one is a usage error, exit 2, which points to the recipe of 23.2.4.
 
 1. **One store, the heavy-work register.**
    - A slot is an entry in `<machine_dir>/heavy.json` (§19.2, §19.4) with an optional `slot: true` and `jobs: <n>`, under the same lock and atomic write.
-   - **Capacity counts every live entry**, slot or plain `heavy start`. Heavy work is heavy whichever command recorded it. So an older binary that rewrites the file and drops the new fields frees no capacity: the entry still counts.
-   - **Mixed versions: the cap is advisory for older writers.** A binary from before A9-L1 never checks `build_slots`, and its stale pass may drop an entry by `until` while that entry's child still runs. Until every session on the machine runs A9-L1 or later (23.2.7 item 7), the cap binds only the new binaries.
+   - **Capacity counts every live entry**, slot or plain `heavy start`, plus the extra invocations of item 5. Heavy work is heavy whichever command recorded it. So an older binary that rewrites the file and drops the new fields frees no capacity: the entry still counts.
+   - **Mixed versions: the cap is advisory for older writers.** A binary from before A9-L1 never checks `build_slots`. Its stale pass may also drop an entry by `until` while a process of that entry still runs. Until every session on the machine runs A9-L1 or later (23.2.7 item 7), the cap binds only the new binaries.
      - A9-L1 writes `admitted: true` on every entry it records.
      - When an entry lacks it, `slot status` prints `cap advisory: an older writer was seen`.
    - `heavy.json` stays at version 1, and nothing migrates (the §22.10 lesson).
 2. **`take` checks, under the lock:**
-   - the band (23.2.2), and that the live entries number fewer than `build_slots`;
-   - **with both met:** it records the entry and prints `slot <id> taken: <what>, jobs <n>, ~<N> min (owner <kind> <pid>, load <1-min>/<5-min>)`, then the cargo command form to use: `delphi forge slot run --slot <id> -- cargo …` (23.2.4);
-   - **otherwise:** refused, exit 1, naming the band and each live entry, as `heavy start` does;
+   - the band (23.2.2), and that the capacity in use (item 1) is below `build_slots`;
+   - **with both met:** it records the entry. It prints `slot <id> taken: <what>, jobs <n>, ~<N> min, renew by HH:MM (owner <kind> <pid>, load <1-min>/<5-min>)`.
+     - With `--export`, standard output is exactly one line, `export DELPHI_SLOT_ID=<id> CARGO_BUILD_JOBS=<n>`, and the line above goes to standard error.
+     - With `--json`, the object carries `id`, `jobs`, `until` and `renew_by`.
+   - **otherwise:** refused, exit 1, naming the band and each live entry, as `heavy start` does. **A refusal prints nothing on standard output**, so no variable exists to start a build with;
    - `--wait <dur>` polls every 10 s up to that time before refusing (default 0; at most 30 min);
    - `--force` records anyway, with the warning line of §19.4 item 3. The skill teaches agents never to use it.
 3. **Who holds it: the owner.** An entry records `owner: {pid, started, kind}`. The `kind` is one of:
    - **`host` or `daemon`, for `slot take`: the session root.**
      - The session root is the nearest ancestor of the `delphi` process that is a known host CLI or the Delphi daemon.
-     - A host CLI is a process whose executable's file name is `claude`, `copilot`, `agy` or `codex`. The name is read with `proc_pidpath` on macOS and `/proc/<pid>/exe` on Linux, never from its arguments.
+     - A host CLI is a process whose executable's file name is on a fixed list in code. The list starts as `claude`, `copilot`, `agy` and `codex`, and A9-L1 completes it from its record of the names the hosts run under on this machine (23.6). The name is read with `proc_pidpath` on macOS and `/proc/<pid>/exe` on Linux, never from the process's arguments.
      - The daemon is the process whose PID and start time equal those the daemon of this home records.
      - The walk reads the PID, the parent PID and the start time at each step.
-     - **It is unambiguous, or nothing is recorded.** The walk fails in three cases: a step cannot be read; a step started after its child (a reused PID); or the walk reaches PID 1 without a match. Then `slot take` and `renew` are refused, exit 1, with `no session root: <reason>`.
-     - The list of names is fixed in code. A host that runs under another name (for example `node`) resolves no root until an erratum adds the name (23.6).
+     - **It is unambiguous, or nothing is recorded.** The walk fails in three cases: a step cannot be read; a step started after its child (a reused PID); or the walk reaches PID 1 without a match. Then `slot take` and `renew` are refused, exit 1, with `no session root: <reason>` (OD-A9-15).
      - Everything under one root is one owner: the subagents and tool shells of one host session share its slots, and the daemon arbitrates among its own seats.
      - A session nested in another (a host CLI started from another session's shell) has its own root, the nearer one, and is a different owner.
-   - **`runner`, for `slot run` (23.2.4).** The `slot run` process is its own owner. It needs no session root; when one resolves, it is recorded for display only.
    - **`finisher`, for `forge finish --gates` (23.2.5).** The finisher is its own owner. It needs no session root; when one resolves, it is recorded for display only.
    - **`heavy start` (23.2.1)** records its owner by the same walk when a root resolves, and otherwise §19.4's anchor, as today.
    - **`--by` is a label.** It is printed in status lines and never compared, and no decision reads it.
-4. **Released only when nothing of it lives.** Every read under the lock drops an entry, and prints `cleared stale slot <id>`, only on these terms. Every PID is checked with its start time, so a reused PID counts as dead.
-   - **The entry's processes** are three kinds:
-     - its `child` (set by `slot run` and the finisher);
-     - every descendant of its owner whose executable is `cargo` or `rustc`;
-     - every process of the same user whose executable is `cargo` or `rustc` and whose environment holds `DELPHI_SLOT_ID=<id>`.
-   - **Why the third kind.** A child whose owner died is re-parented, so it is no longer a descendant, and only its id ties it to the slot.
-     - The environment is read with `sysctl(KERN_PROCARGS2)` on macOS and `/proc/<pid>/environ` on Linux.
-     - Only that one variable is compared, and nothing read is printed or stored.
-     - A `cargo` or `rustc` whose environment cannot be read counts as one of the entry's processes, so the slot is kept until it ends.
-   - **A live process of the entry keeps it, whatever else happens.** Neither `until`, nor a release, nor a signal handler drops it.
-   - **Otherwise** the entry is dropped when its owner is dead, or when its `until` has passed. An owner that renews (item 6) moves `until`, so `until` never drops an entry whose live owner keeps renewing.
-   - A dead session frees its slot at the next read by anyone, once its last cargo process has ended.
+4. **Liveness: the tag.** An entry's processes are every process of the same user whose environment holds `DELPHI_SLOT_ID=<id>`, whatever its executable: `cargo`, `rustc`, build scripts, test binaries. Each PID is checked with its start time, so a reused PID counts as dead.
+   - **How it is read.** The environment is read with `sysctl(KERN_PROCARGS2)` on macOS and `/proc/<pid>/environ` on Linux. Only that one variable is compared, and nothing else that is read is printed or stored.
+   - **A process whose environment cannot be read counts toward no slot.** It keeps no entry live and takes no capacity, so it blocks no one. Each read pass logs it once to the error log (`specs/039`) as `slot liveness: environment of <pid> <executable name> unreadable: <error>`, never with its arguments. `slot status` prints how many processes it could not read.
+   - **A live process carrying the id keeps the entry, whatever else happens.** Neither `until`, nor a release, nor a signal handler drops it. This covers a child re-parented after its owner died: it is no longer a descendant of anything, and only its id ties it to the slot.
+   - **Otherwise** the entry is dropped, with `cleared stale slot <id>` printed, at any read under the lock: either when its owner is dead, or when its `until` has passed. An owner that renews (item 7) moves `until`, so `until` never drops an entry whose live owner keeps renewing.
+   - **The entry's `child`** (set by the finisher, 23.2.5) is recorded for display only. Liveness reads the tag.
+   - A dead session frees its slot at the next read by anyone, once the last process carrying its id has ended.
+   - **The residual.** A build that carries no tag is counted by no slot: a cargo started outside the recipe, or a process started with a cleared environment. The skill forbids the first. The second is kept live only while a tagged parent lives.
    - **The id grants nothing.** A process that carries another session's `DELPHI_SLOT_ID` only keeps that slot busy longer: this is coordination (23.3 item 1).
-5. **Owned by the caller** means one of two things:
+5. **One cargo invocation at a time.** A slot admits one cargo invocation at a time.
+   - **What counts as an invocation.** A top-level invocation is a live process whose executable is `cargo`, which carries the slot's id, and whose parent does not carry the same id. A `cargo` that another tagged process started, as `cargo clippy` does through `cargo-clippy`, is part of the same invocation.
+   - **The count is taken at every read under the lock.** An entry with `k` top-level invocations uses `max(1, k)` of `build_slots` (item 1). A second concurrent cargo under one slot therefore takes the capacity of a second slot, and no new `take` or `heavy start` is admitted while it runs.
+   - **Status shows it.** `slot status` prints `over: slot <id> runs <k> cargo invocations at once; one is allowed`, and `renew` prints the same line as a warning.
+   - **The residual.** Nothing runs at the moment cargo starts, so an owner can briefly run more cargo than its slots allow. It cannot do so unseen, and no other build is admitted meanwhile (OD-A9-16). Two invocations in one target directory also wait for each other on cargo's own build-directory lock.
+6. **Owned by the caller** means one of two things:
    - for a `host` or `daemon` entry, the caller's walk (item 3) resolves to the entry's `owner`, by PID and start time;
-   - for a `runner` or `finisher` entry, the caller is that process.
+   - for a `finisher` entry, the caller is that process.
 
    Ancestry alone is not ownership. An outer session whose process is an ancestor of a nested session's root does not own the nested session's slot, nor the reverse. A walk that fails owns nothing. `--by` plays no part.
-6. **`renew`** moves `until` (a new `--expect`), only while the entry is live and owned by the caller.
+7. **`renew`** moves `until`, optionally with a new `--expect`, only while the entry is live and owned by the caller.
    - Otherwise it is refused, exit 1, and the file is unchanged. A renew never takes a slot.
-   - A whole-build holder renews before each cargo run and at least every `slot_expect / 2` (15 min by default). Since an entry lapses at twice its expected time, `until` never passes while the holder works.
-   - `slot run --slot <id>` renews the slot while its cargo runs (23.2.4 item 7). `slot run` and the finisher renew their own entries.
-7. **`release`** removes the caller's own entry by `<id>`, or its newest one.
+   - **The cadence follows the lease.** An entry lapses at `2 × expect`. Its holder renews at `expect / 2` (`renew by`, item 2), and before each cargo invocation. Since `--expect` is at least 10 minutes, a renewal is due at most every 5 minutes at the shortest lease, and a renewal is never later than three quarters of the time before lapse.
+   - The finisher renews its own entry (23.2.5).
+8. **`release`** removes the caller's own entry by `<id>`, or its newest one.
    - Another owner's entry is refused, exit 1, while item 4 keeps it live. An entry that item 4 would drop may be removed by anyone.
-   - A release while any of the entry's processes (item 4) lives is refused too: `slot <id>: its cargo process <pid> still runs`.
-8. **Exit codes:** 0 ok; 1 refused; 2 usage (a bad `--tier`, `--expect` or `--wait`, or `--pid`); 4 a malformed file, named and left untouched.
+   - A release while any process carrying the id lives is refused too: `slot <id>: process <pid> <executable name> still carries it`.
+9. **Exit codes:** 0 ok; 1 refused; 2 usage (a bad `--tier` or `--wait`, an `--expect` outside 10 min to 4 h, or `--pid`); 4 a malformed file, named and left untouched.
 
-#### 23.2.4 `delphi forge slot run`: reserve, then launch
+#### 23.2.4 The recipe: take, run cargo yourself, release
 
-```
-delphi forge slot run [--what <text>] [--expect <dur>] [--wait <dur>] [--slot <id>] [--json] -- cargo <args…>
-```
+**The slot is reserved before cargo exists.** The agent takes it first, and only a successful take prints the variables the build needs. **Cargo is always the agent's own command,** judged by the host's own permission rules like any other command (23.3 item 3).
 
-One command for an agent: it takes a slot, starts cargo inside it, and gives the slot back. **The slot is reserved before cargo exists**, so a refusal starts nothing, and every process of the build carries the slot's id from its first instruction.
+1. **Take.** `delphi forge slot take "<what>" --wait 10m --export` prints, for example, `export DELPHI_SLOT_ID=s-20261218-1432-ab12 CARGO_BUILD_JOBS=3`. If it is refused, the agent starts nothing and works its API queue (23.2.7 item 3).
+2. **Run cargo as its own command, with the two values written out in front of it.** For example: `DELPHI_SLOT_ID=s-20261218-1432-ab12 CARGO_BUILD_JOBS=3 CARGO_INCREMENTAL=0 CARGO_PROFILE_DEV_DEBUG=0 cargo test --workspace --locked`.
+   - The values are written into each cargo command because a host's shell calls do not keep environment between them. So no `export` is left behind in the shell, and no `eval` or script wraps cargo.
+   - Every process of the build inherits `DELPHI_SLOT_ID` from its first instruction, so an orphaned compiler or test binary keeps the slot (23.2.3 item 4).
+3. **One cargo invocation at a time under one slot** (23.2.3 item 5). Renew by the printed `renew by` time and before each invocation.
+4. **Release.** `delphi forge slot release <id>`, once the last invocation has ended. A release while a tagged process lives is refused (23.2.3 item 8); wait and retry.
 
-1. **Cargo only.** The first word after `--` must resolve, by the same `PATH` lookup `std::process::Command` uses, to an executable whose file name is `cargo` (the rustup proxy included). Anything else is refused, exit 2, `slot run runs cargo only`.
-   - The arguments are passed as they are, never through a shell.
-   - `slot run` is not a general command runner, and it gives cargo no reach the caller lacks (23.3 item 3).
-2. **Admission first.** Without `--slot`, it runs the admission of `slot take` (23.2.3 item 2: the band, both loads and capacity, under the lock, with `--wait`). It records the entry with `owner: {pid, started, kind: runner}` for the `slot run` process itself. `what` defaults to the cargo arguments, flattened and cut to 80 characters.
-   - **If admission refuses**, it prints the refusal, exits 1, and **spawns nothing**.
-3. **Then the spawn.** Cargo is started with these settings:
-   - the caller's environment, plus `DELPHI_SLOT_ID=<id>` and `CARGO_BUILD_JOBS=<build_jobs>`. Either replaces an inherited value, and the start line says so when it did;
-   - niceness 19, set in `pre_exec` (`setpriority`) for this child only;
-   - the caller's process group and standard streams.
-
-   The child inherits `DELPHI_SLOT_ID`, so every `rustc` it starts carries it too (23.2.3 item 4). After the spawn, the entry's `child` is set, under the lock, to the child's PID and start time.
-4. **Renewal.** A thread renews the entry every 5 minutes while the child lives.
-5. **The end.** When the child exits, `slot run` releases the entry once none of its processes (23.2.3 item 4) lives.
-   - A `rustc` left orphaned and still running keeps the slot, and the first read after it ends drops the entry.
-   - It exits with the child's exit code, or 128 plus the signal number when the child died by a signal.
-   - It prints `slot <id> released: <what> (<M> min)`.
-6. **Signals.**
-   - **`SIGINT` and `SIGTERM`** sent to `slot run` are forwarded, the same signal, to its own direct child only, checked by PID and start time. It then keeps waiting, and item 5 applies.
-   - **`SIGKILL`** runs no handler. The child is re-parented and keeps the slot by its id until it and its `rustc` processes end (AC-A9-33).
-   - `slot run` signals no other process (23.2.6).
-7. **`--slot <id>`: inside a whole-build slot.** It runs cargo under a slot the caller already owns (23.2.3 item 5), taken with `slot take`.
-   - No admission and no new entry.
-   - It refuses (exit 1) a slot that is not live or not the caller's.
-   - It sets the same environment and niceness, renews the slot while the child runs, and does not release it: its owner does.
-8. **Inside a Delphi seat** (`inside_an_agent_seat`), it is refused, exit 2. A seat must not gain a way to start cargo through a `delphi` verb that its own sandbox would not give it.
-9. **The JSON form.** With `--json`, a final line is printed: `{slot, refused, child: {pid, exit}, minutes}`.
-10. **A new process start site.** This is the one new site of this amendment: `slot run`'s spawn of cargo, in `crates/delphi/tests/spawn_sites.toml`, class `operator-cli` (23.3 item 4).
+What admission guarantees: no build is started by the recipe without an admitted entry. What it does not: a cargo started without the recipe, which no slot counts (23.2.3 item 4).
 
 #### 23.2.5 `forge finish --gates` takes a slot
 
-1. **Before the first gate**, and before it spawns any cargo process, `finish --gates` takes a slot as a whole-build holder that is its own owner: `owner: {pid, started, kind: finisher}`, `what` = `gates <branch>`, expect `25m`. It needs no session root (23.2.3 item 3).
+1. **Before the first gate**, and before it spawns any cargo process, `finish --gates` takes a slot as its own owner: `owner: {pid, started, kind: finisher}`, `what` = `gates <branch>`, expect `25m`. It needs no session root (23.2.3 item 3).
    - It waits up to `--slot-wait <dur>`, default 10 min, printing once `waiting for a build slot (<k>/<n> held: …; band <band>)`.
    - If no slot frees, it is refused, exit 1, and **no gate runs**. `--body` records `gates: not run (no build slot)`.
-2. **Liveness follows the cargo processes, from before they exist.**
+2. **Liveness follows the tag, from before the processes exist.**
    - Each cargo child is spawned with `DELPHI_SLOT_ID=<id>` in its environment. From the moment it starts it is one of the entry's processes (23.2.3 item 4): even before its PID is recorded, and even if the finisher dies first and the child is re-parented.
-   - After the spawn, the entry's `child` is set, under the lock, to that child's PID and start time.
-   - A killed finisher whose cargo child survives keeps its slot until the child and its `rustc` processes end, even under `SIGKILL`, which runs no handler.
-   - **Renewal.** A thread of the finisher renews the entry every 5 minutes and at each step boundary, so the slot cannot expire between steps. A finisher that hangs holds its slot while it lives. `slot status` shows each entry's age, and the operator may stop it.
+   - After the spawn, the entry's `child` is set under the lock, for display.
+   - A killed finisher whose cargo child survives keeps its slot until no process carrying the id lives, even under `SIGKILL`, which runs no handler.
+   - The finisher runs its gates one after another, so its slot carries one invocation at a time (23.2.3 item 5).
+   - **Renewal.** A thread of the finisher renews the entry every `min(5 min, expect / 2)` (5 min at `25m`) and at each step boundary, so the slot cannot expire between steps. A finisher that hangs holds its slot while it lives. `slot status` shows each entry's age, and the operator may stop it.
 3. **What the gates get.** Each cargo child runs with `CARGO_BUILD_JOBS=<build_jobs>` in its environment, in addition to `AGENTS.md`'s `CARGO_INCREMENTAL=0` and `CARGO_PROFILE_DEV_DEBUG=0`. Niceness 19 is set for the finisher's own children only, before they run (`setpriority` in `pre_exec`).
    - **No new process start site.** `spawn_sites.toml` keeps its existing `operator-cli` entries (§14.4); only the environment and the niceness change.
-4. **Release.** The slot is released after the last gate, on success or failure, once none of its processes lives.
-   - The handler for `SIGINT` and `SIGTERM` releases it only when none of the entry's processes (23.2.3 item 4) lives. Otherwise it leaves the entry, and the first read after the last of them ends drops it.
+4. **Release.** The slot is released after the last gate, on success or failure, once no process carrying its id lives.
+   - The handler for `SIGINT` and `SIGTERM` releases it only when no process carrying the id lives. Otherwise it leaves the entry, and the first read after the last of them ends drops it.
    - The handler signals no process.
 5. **`--no-slot`** skips the slot, for the operator's own terminal. It prints `gates run without a build slot`.
    - Inside a Delphi seat (`inside_an_agent_seat`) it is refused, exit 2, and no gate runs.
@@ -1685,7 +1684,7 @@ One command for an agent: it takes a slot, starts cargo inside it, and gives the
 
 #### 23.2.6 It never stops or signals another process
 
-- **Signals.** No command of this amendment sends a signal, renices or stops any process except its own direct children: the finisher's (23.2.5) and `slot run`'s forwarding to its own child (23.2.4 item 6).
+- **Signals.** No command of this amendment sends a signal to, renices, or stops any process. The one exception: the finisher sets niceness on its own children before they run (23.2.5 item 3).
 - **Other holders' slots.** `slot release` of another holder's live slot is refused. A full machine is answered by waiting, not by freeing someone else's slot.
 - **The lesson behind this.** On 2026-11-21 a `pkill -f` matching the shared cargo command line killed other sessions' gate runs. The skill's rule stays: stop only PIDs you started, never by pattern.
 
@@ -1700,18 +1699,17 @@ Frontmatter: `authorized_agents: [orchestrator, builder, investigator]` (OD-A9-4
    - The **API queue**: everything else. Fill it ahead: the next slices' reads (`delphi specs show <spec> --for <slice>`), their plans and test lists, preflight, reviews to request, merges awaiting the operator's words, CI to watch.
    - When no slot is free or the band is not `build`, work the API queue, so that when a slot frees the next build starts with its plan ready.
    - Both queues live in the session's task list and handoff (`handoff_put`); there is no new store.
-4. **Running cargo: one command.**
-   - **The one-run form.** For example: `CARGO_INCREMENTAL=0 CARGO_PROFILE_DEV_DEBUG=0 delphi forge slot run --what "<slice> gates" --wait 10m -- cargo test --workspace --locked`. It reserves first, sets `CARGO_BUILD_JOBS` and `DELPHI_SLOT_ID` itself, and returns cargo's exit code.
-   - **The whole-build form**, for several runs in a row:
-     - `slot take <what>`;
-     - then each cargo run as `slot run --slot <id> -- cargo …`;
-     - renew at least every 15 minutes between runs;
-     - `slot release` when done.
-
-     It needs a session root. Where `slot take` answers `no session root`, use the one-run form and report the refusal.
+4. **Running cargo: the recipe of 23.2.4.**
+   - `slot take "<what>" --wait 10m --export`.
+   - Then each cargo run as its own command, with `DELPHI_SLOT_ID=<id> CARGO_BUILD_JOBS=<n>` written in front, one at a time.
+   - Renew by the printed `renew by` time (half of `--expect`) and before each run. `--expect` is at least 10 minutes.
+   - `slot release <id>` when done.
    - **The gates.** `forge finish --gates` takes its own slot.
+   - **Where `slot take` answers `no session root`,** run cargo only through `forge finish --gates`, and report the refusal (OD-A9-15).
    - **Never:**
-     - start cargo outside `slot run` or `finish --gates`;
+     - start cargo without a slot's variables, or with a slot's variables after its release;
+     - run two cargo commands at once under one slot;
+     - wrap cargo in a `delphi` command, a script or an `eval`, or chain it to the take in one shell command: cargo stays a command the host judges on its own;
      - use §19.4 item 2's start-then-register pattern;
      - use `--force` or `--no-slot`;
      - pass `-j` to cargo.
@@ -1723,14 +1721,15 @@ Frontmatter: `authorized_agents: [orchestrator, builder, investigator]` (OD-A9-4
    - Never touch another session's slot, target directory or worktree.
    - A slot entry is agent text and grants nothing (§19.6; `specs/011` §13.3).
 7. **Retiring `BUILD-SLOTS.md`.** Once every session on the machine runs a release with A9-L1 (check `delphi --version`), stop writing the file. Until then, write both.
-8. **Done when.** Every cargo run went through `slot run` or `finish --gates`, and the API queue was never empty while waiting.
+8. **Done when.** Every cargo run carried a live slot's variables or went through `finish --gates`, and the API queue was never empty while waiting.
 9. **Pitfalls.**
    - Reading the band once and building an hour later.
    - Starting a daemon ask in `host-only`.
-   - Exporting `DELPHI_SLOT_ID` by hand: environment does not persist between a host's shell calls, and a hand-set id is not a reservation.
+   - Inventing an id or reusing a released one: a tag with no live entry reserves nothing.
+   - Expecting an `export` from one shell call to reach the next.
 
 Also in A9-L3:
-- `skills/cross-session-coordination/SKILL.md` step 3 points to this skill and to `slot run`, in place of §19.4 item 2's pattern. Its stale line "the merge lane … is not built yet" is corrected.
+- `skills/cross-session-coordination/SKILL.md` step 3 points to this skill and to the recipe of 23.2.4, in place of §19.4 item 2's pattern. Its stale line "the merge lane … is not built yet" is corrected.
 - `agents/orchestrator/AGENT.md` gains the skill under `authorized_skills`, and one responsibility line: "Plan work in two queues, build and API, and pick by the forge band (`skills/load-aware-scheduling`)."
 - The catalog, the worker files and the pack goldens are regenerated (as AC-95).
 
@@ -1739,14 +1738,13 @@ Also in A9-L3:
 1. **Coordination, not authority** (§19.6, `specs/011` §13.3). A slot grants nothing. No gate, merge or approval reads it. Its `what` is agent text.
 2. **No new prompt and no new card** (the parity rule).
 3. **It never widens reach.**
-   - **`slot run` starts only `cargo`**, as a child of the caller, with the caller's environment and in the caller's sandbox, adding only `DELPHI_SLOT_ID`, `CARGO_BUILD_JOBS` and niceness 19.
-   - **It is refused inside a Delphi seat** (23.2.4 item 8).
-   - **On a host,** a permission rule that allows `delphi forge slot run` thereby allows cargo. This is named in the skill and in `docs/reference/` (OD-A9-14).
-   - **No process is signalled** except a command's own direct child (23.2.6).
+   - **No command of this amendment starts cargo for an agent.** `slot take` records an entry and prints two variables. The agent's cargo is its own host command, allowed, asked about or blocked by the host's own rules (t_0053 P0). Admission comes first, because only a successful take yields the variables.
+   - **The finisher's reach is unchanged.** `forge finish --gates` already starts cargo as a child of a `delphi` command (§14.4, F1b), so on a host a rule that allows `delphi forge finish --gates` allows those gates. This amendment adds a slot, an environment and niceness to them, and no new reach. Whether that existing form meets host parity is outside this amendment (23.6).
+   - **No process is signalled** (23.2.6).
 4. **Not in `merge-gates.toml`.**
    - This amendment does not touch `merge/**`.
    - `spawn_sites.toml` is not a gate path: on `main` its header says that spawn sites "merge on the operator's words in chat" (narrowed by `specs/094` §20.4), and §20.6 item 6 agrees. §14.4's "gate file" predates that narrowing; it is a Deviations item for §14.4, not edited here.
-   - A9-L1 adds one site (23.2.4 item 10). A9-L2 changes only the environment and the niceness of the existing gate commands.
+   - A9-L1 adds no process start site. A9-L2 changes only the environment and the niceness of the existing gate commands.
    - All three slices merge on the operator's words in chat.
 
 ### 23.4 Slices
@@ -1754,11 +1752,11 @@ Also in A9-L3:
 | Slice | Criteria closed | Files | Hours (est.) | Depends on | Blocked by |
 | :-- | :-- | :-- | --: | :-- | :-- |
 | A9-S0 | AC-A9-1 | this section, `compiled/`; no tracker file | under 1 | none | the operator's approving words, with the waiver (Status paragraph) |
-| A9-L1 | AC-A9-2 to AC-A9-7, AC-A9-9 (the L1 site), AC-A9-19, AC-A9-20, AC-A9-30, AC-A9-31 (the slot side), AC-A9-32, AC-A9-33 | `crates/delphi/src/forge_slots.rs` and `forge_slots_tests.rs` (new; `slot run` included); `forge_heavy.rs` (optional `slot`, `jobs`, `owner`, `child`, `admitted`; `heavy start` through the slot admission); `machine.rs` (the session-root walk with executable names, descendants by name, `DELPHI_SLOT_ID` read from a process environment); `forge_status.rs` (band); `forge_cmd.rs`; `main.rs` (`CMDS`); the `[forge]` keys of 23.2.1 in the four config files; `schemas/forge-status.schema.json`; `crates/delphi/tests/spawn_sites.toml`; `docs/reference/`; tracker `135/A9-L1.md` | 9-11 | A9-S0 | none (merges in chat, 23.3 item 4) |
-| A9-L2 | AC-A9-8, AC-A9-9 (no L2 site), AC-A9-21, AC-A9-31 (the finisher side) | the F1b gate runner (`finisher.rs` or its gates module): the slot before the spawn, `DELPHI_SLOT_ID` in each child, the renewal thread; its tests, `--slot-wait` and `--no-slot` in `CMDS`, `docs/reference/`; tracker `135/A9-L2.md` | 3-5 | A9-L1 | none (merges in chat) |
+| A9-L1 | AC-A9-2 to AC-A9-7, AC-A9-9 (the L1 part), AC-A9-19, AC-A9-20, AC-A9-30, AC-A9-31 (the slot side), AC-A9-32, AC-A9-33, AC-A9-34 | first, a read-only record of the executable names the hosts in use run under on this machine (23.6), which fills the fixed list; `crates/delphi/src/forge_slots.rs` and `forge_slots_tests.rs` (new; `take --export`, the invocation count); `forge_heavy.rs` (optional `slot`, `jobs`, `owner`, `child`, `admitted`; `heavy start` through the slot admission); `machine.rs` (the session-root walk with executable names, parent PIDs, `DELPHI_SLOT_ID` read from the environment of every process of the same user, the unreadable log line); `forge_status.rs` (band); `forge_cmd.rs`; `main.rs` (`CMDS`); the `[forge]` keys of 23.2.1 in the four config files; `schemas/forge-status.schema.json`; `docs/reference/`; tracker `135/A9-L1.md` | 8-10 | A9-S0 | none (merges in chat, 23.3 item 4) |
+| A9-L2 | AC-A9-8, AC-A9-9 (the L2 part), AC-A9-21, AC-A9-31 (the finisher side) | the F1b gate runner (`finisher.rs` or its gates module): the slot before the spawn, `DELPHI_SLOT_ID` in each child, the renewal thread at `min(5 min, expect / 2)`; its tests, `--slot-wait` and `--no-slot` in `CMDS`, `docs/reference/`; tracker `135/A9-L2.md` | 3-5 | A9-L1 | none (merges in chat) |
 | A9-L3 | AC-A9-10 | `skills/load-aware-scheduling/SKILL.md` (new), `skills/cross-session-coordination/SKILL.md`, `agents/orchestrator/AGENT.md`, `skills/CATALOG.md`, `docs/reference/catalog.md`, the worker files, the pack goldens; tracker `135/A9-L3.md` | 1-2 | A9-L1 | none |
 
-Total about **13 to 19 hours**: A9-L1 to A9-L3 take 13 to 18, and A9-S0 under 1. Revision 3's Part L was 11 to 16; `slot run` adds about 2. L1, L2 and L3 may be one same-spec bundle under the bundle rule. L1 goes first in it.
+Total about **12 to 18 hours**: A9-L1 to A9-L3 take 12 to 17, and A9-S0 under 1. Revision 4 was 13 to 19. Revision 5 drops the wrapper (about 2 hours) and adds the environment read of every same-user process, the invocation count and the `--expect` floor (about 1). L1, L2 and L3 may be one same-spec bundle under the bundle rule. L1 goes first in it.
 
 ### 23.5 Acceptance criteria and tests
 
@@ -1767,37 +1765,39 @@ AC-A9-11 to AC-A9-18 and AC-A9-22 to AC-A9-29 moved to §24 as `AC-A10-*`, and t
 | AC | Criterion | Test |
 | :-- | :-- | :-- |
 | AC-A9-1 | `delphi specs compile`, `delphi lint --repo .`, and the `spec_refs` and `compiled_specs` tests pass with this section. | existing tests |
-| AC-A9-2 | With `"auto"`, 2, 4, 8 and 16 cores give slots 1/1/2/4, build load 3/6/12/24, host-only load 7.5/15/30/60 and jobs 1/3/3/3. Explicit values win. `build_load >= host_only_load` is refused at load. | `slot_defaults_follow_the_core_count` |
+| AC-A9-2 | With `"auto"`, 2, 4, 8 and 16 cores give slots 1/1/2/4, build load 3/6/12/24, host-only load 7.5/15/30/60 and jobs 1/3/3/3. Explicit values win. `build_load >= host_only_load`, and a `slot_expect` under 10 min or over 4 h, are refused at load. | `slot_defaults_follow_the_core_count` |
 | AC-A9-3 | With faked loads, the band is `build`, `api` or `host-only` at the boundaries. A slot is refused when only the 1-minute load is under `build_load`. | `band_is_read_from_the_one_minute_load`, `slot_take_needs_both_loads_under_build_load` |
 | AC-A9-4 | With 2 slots, a third `take` is refused (exit 1), naming both holders and the band. A plain `heavy start` entry counts toward capacity. When two threads take the last slot at once, exactly one wins. | `slot_take_refuses_past_capacity`, `heavy_entries_count_toward_slots`, `slot_take_race_has_one_winner` |
-| AC-A9-5 | A slot is cleared at the next read when its owner is dead or reused (another start time) and none of its processes lives. One past `until` with no live process is cleared. One past `until` whose child lives, or, for a whole-build entry, a descendant `cargo` of whose owner lives, is kept. An older binary's rewrite that drops `slot` still counts the entry, and `slot status` prints `cap advisory`. | `dead_holder_frees_its_slot`, `expired_slot_with_live_child_is_kept`, `dropped_slot_field_still_counts` |
-| AC-A9-6 | `renew` of one's own live slot moves `until`. `renew` of another owner's slot, or of a dead one, is refused and leaves the file byte for byte unchanged. `release` of another owner's live slot, or of one's own while its child lives, is refused. A `--by` naming the other holder changes none of this. | `slot_renew_and_release_only_by_owner` |
-| AC-A9-7 | No forge slot code path sends a signal except `slot run`'s forwarding to its own child. A fake process table records no `kill`, `setpriority` or stop call for any PID but the command's own child. | `slots_never_signal_another_process` |
-| AC-A9-8 | `finish --gates` with no free slot waits for `--slot-wait`, then exits 1 and runs no gate. With a slot, each cargo child sees `CARGO_BUILD_JOBS=<jobs>`, the entry's `child` follows the child, and the slot is released on success and on failure. On `SIGTERM` while the child runs, the entry stays until the child exits. | `finish_gates_takes_a_slot_and_sets_jobs`, `finish_gates_without_a_slot_runs_no_gate` |
-| AC-A9-9 | `spawn_sites.toml` gains exactly one site from A9-L1, `slot run`'s spawn of cargo (class `operator-cli`), and none from A9-L2. | `spawn_sites` test |
-| AC-A9-10 | `delphi check skill skills/load-aware-scheduling` passes. The orchestrator's pack lists it. The catalog, worker files and goldens match (as AC-95). | `check skill`, docs and golden tests |
-| AC-A9-19 | A second session that passes the first session's holder as `--by` cannot `renew`, `release` or `slot run --slot` the first session's slot: each is refused (exit 1, file unchanged). `slot take --pid <p>` is a usage error (exit 2) that names `slot run`. | `second_session_cannot_take_over_a_slot`, `slot_take_has_no_pid` |
+| AC-A9-5 | With a faked process table and faked environments: a slot is cleared at the next read when its owner is dead or reused (another start time) and no process carries its id. One past `until` with no tagged process is cleared. One past `until` while a process carrying its id lives is kept. An untagged `cargo` that is a descendant of the owner keeps nothing. An older binary's rewrite that drops `slot` still counts the entry, and `slot status` prints `cap advisory`. | `dead_holder_frees_its_slot`, `expired_slot_with_tagged_process_is_kept`, `untagged_descendant_keeps_nothing`, `dropped_slot_field_still_counts` |
+| AC-A9-6 | `renew` of one's own live slot moves `until`. `renew` of another owner's slot, or of a dead one, is refused and leaves the file byte for byte unchanged. `release` of another owner's live slot, or of one's own while a process carrying its id lives, is refused. A `--by` naming the other holder changes none of this. | `slot_renew_and_release_only_by_owner` |
+| AC-A9-7 | No forge slot code path sends a signal or renices a process. A fake process table records no `kill`, `setpriority` or stop call from `slot take`, `renew`, `release` or `status`. The finisher's only `setpriority` is in its own children's `pre_exec`. | `slots_never_signal_another_process` |
+| AC-A9-8 | `finish --gates` with no free slot waits for `--slot-wait`, then exits 1 and runs no gate. With a slot, each cargo child sees `DELPHI_SLOT_ID=<id>` and `CARGO_BUILD_JOBS=<jobs>`, and the slot is released on success and on failure. On `SIGTERM` while the child runs, the entry stays until no process carries its id. | `finish_gates_takes_a_slot_and_sets_jobs`, `finish_gates_without_a_slot_runs_no_gate` |
+| AC-A9-9 | `spawn_sites.toml` is unchanged by A9-L1 and by A9-L2: no slot verb starts a process. | `spawn_sites` test |
+| AC-A9-10 | `delphi check skill skills/load-aware-scheduling` passes. The orchestrator's pack lists it. The skill teaches the recipe of 23.2.4, the `expect / 2` cadence and the 10-minute floor, and names no wrapper. The catalog, worker files and goldens match (as AC-95). | `check skill`, docs and golden tests |
+| AC-A9-19 | A second session that passes the first session's holder as `--by` cannot `renew` or `release` the first session's slot: each is refused (exit 1, file unchanged). `slot take --pid <p>` is a usage error (exit 2) that names the recipe. | `second_session_cannot_take_over_a_slot`, `slot_take_has_no_pid` |
 | AC-A9-20 | `heavy start` past `build_slots`, or outside the `build` band, is refused under the same admission as `slot take`. `heavy_start_load` without `build_load` is read as `build_load`, with the deprecation note. | `heavy_start_goes_through_slot_admission` |
-| AC-A9-21 | When `finish --gates` is killed by `SIGKILL` while a cargo child runs, the slot stays live until the child exits, and the next read then clears it. `finish --gates --no-slot` with `DELPHI_SEAT` set exits 2 and runs no gate. | `killed_finisher_keeps_the_slot_for_its_child`, `no_slot_refused_in_a_seat` |
-| AC-A9-30 | With a faked process table, the walk resolves the nearest `claude`, `copilot`, `agy` or `codex` executable, or the daemon by its recorded PID and start time. Two sessions under one launcher shell, and a session nested in another's shell, resolve different roots. Neither can `renew` or `release` the other's slot, although one root is an ancestor of the other. A walk with an unreadable step, a reused PID, or no match before PID 1 refuses `slot take` and `renew` (exit 1, `no session root`) and records nothing. | `slot_owner_is_the_nearest_session_root`, `nested_sessions_are_different_owners`, `no_root_fails_closed` |
-| AC-A9-31 | The hand-off. A faked finisher records its slot, spawns a faked cargo with `DELPHI_SLOT_ID`, and is killed before recording the child, which is re-parented to PID 1. The next read keeps the slot while the child, or a `rustc` with the same id, lives, and clears it after. A whole-build entry whose owner renews every `slot_expect / 2` is never dropped by `until`. One past `until`, not renewed, with no live process, is dropped. A finisher's entry held across two gates, with the faked clock moved past the first `until` between them, is still live because the finisher renewed it. | `slot_survives_the_spawn_handoff`, `renewing_owner_never_expires`, `finisher_renews_between_gates` |
-| AC-A9-32 | Reserve before launch. With a fake spawner and a full machine, or a band other than `build`, `slot run` exits 1, prints the refusal, and the spawner records **no spawn**. With room, the recorded order is: the entry written under the lock, then the spawn, then `child` set. The spawned environment holds `DELPHI_SLOT_ID=<id>` and `CARGO_BUILD_JOBS=<jobs>`, and niceness 19 is set in `pre_exec`. A first word after `--` that does not resolve to `cargo` exits 2 with no spawn. `DELPHI_SEAT` set exits 2 with no spawn. `--slot <id>` naming a slot that is not the caller's exits 1 with no spawn. | `slot_run_refusal_starts_no_cargo`, `slot_run_reserves_before_spawn`, `slot_run_runs_cargo_only`, `slot_run_refused_in_a_seat` |
-| AC-A9-33 | An orphaned compiler keeps its slot. A faked `slot run` is killed by `SIGKILL` while its faked cargo has a faked `rustc` child carrying the id. Both are re-parented to PID 1. The slot stays live while the `rustc` lives, and the next read after it ends clears it. A normal run exits with the child's code, or 128 plus the signal. `SIGTERM` to `slot run` is forwarded to its own child only. | `orphaned_compiler_keeps_its_slot`, `slot_run_passes_the_exit_code`, `slot_run_forwards_signals_to_its_own_child_only` |
+| AC-A9-21 | When `finish --gates` is killed by `SIGKILL` while a cargo child runs, the slot stays live until no process carries its id, and the next read then clears it. `finish --gates --no-slot` with `DELPHI_SEAT` set exits 2 and runs no gate. | `killed_finisher_keeps_the_slot_for_its_child`, `no_slot_refused_in_a_seat` |
+| AC-A9-30 | With a faked process table, the walk resolves the nearest executable on the fixed list, or the daemon by its recorded PID and start time. Two sessions under one launcher shell, and a session nested in another's shell, resolve different roots. Neither can `renew` or `release` the other's slot, although one root is an ancestor of the other. A walk with an unreadable step, a reused PID, or no match before PID 1 refuses `slot take` and `renew` (exit 1, `no session root`) and records nothing. | `slot_owner_is_the_nearest_session_root`, `nested_sessions_are_different_owners`, `no_root_fails_closed` |
+| AC-A9-31 | Renewal against the lease. `take --expect 9m` and `--expect 5h` exit 2. `take --expect 20m` prints `renew by` 10 minutes ahead, and `until` 40 minutes ahead. A holder that renews at `expect / 2` with the faked clock is never dropped by `until`. One past `until`, not renewed, with no tagged process, is dropped. The hand-off: a faked finisher records its slot, spawns a faked cargo carrying the id, and is killed before recording the child, which is re-parented to PID 1. The slot is kept while the child, or a `rustc` with the same id, lives, and cleared after. A finisher's entry held across two gates, with the faked clock moved past the first `until` between them, is still live because the finisher renewed it every `min(5 min, expect / 2)`. | `expect_floor_and_renew_by`, `renewing_owner_never_expires`, `slot_survives_the_spawn_handoff`, `finisher_renews_between_gates` |
+| AC-A9-32 | Reserve before launch. With a full machine, or a band other than `build`, `slot take --export` exits 1 and prints **nothing on standard output**. With room, standard output is exactly `export DELPHI_SLOT_ID=<id> CARGO_BUILD_JOBS=<jobs>\n`, the entry is in `heavy.json` before the command exits, and the human line is on standard error. With `DELPHI_SEAT` set, `take` behaves the same: it is coordination, and starts nothing. | `slot_take_refusal_exports_nothing`, `slot_take_export_is_one_line` |
+| AC-A9-33 | Liveness by the tag. A faked owner dies while a faked test binary (executable `delphi-1a2b3c`, not `cargo` or `rustc`) carrying the id is re-parented to PID 1. The slot stays live while it lives, and the next read after it ends clears it. A faked `cargo` of the same user whose environment read fails keeps no slot and takes no capacity: with one other slot held and `build_slots` 2, a `take` succeeds. The log gains one line naming its PID and executable name, without arguments, and `slot status` counts one unreadable process. | `orphaned_test_binary_keeps_its_slot`, `unreadable_cargo_blocks_nothing` |
+| AC-A9-34 | One cargo at a time. With `build_slots` 2 and one owner's slot live, two concurrent faked top-level `cargo` processes carrying its id use 2 of the capacity: a `take` by another session is refused (exit 1). `slot status` prints the `over:` line, and `renew` prints it as a warning. A `cargo` whose parent `cargo-clippy` carries the same id counts as the same invocation. When one of the two ends, the next `take` succeeds. | `two_cargo_runs_under_one_slot_use_two`, `nested_cargo_is_one_invocation` |
 
 ### 23.6 Not verified
 
 - **The real process layouts of the host CLIs and of the daemon.** None of these was checked:
-  - which executable each host runs as on this machine (Copilot CLI and an npm-installed Claude Code may run as `node`; a native `claude` or `codex` binary matches; `agy`'s process name is unknown);
+  - which executable each host runs as on this machine (Copilot CLI and an npm-installed Claude Code may run as `node`; a native `claude` or `codex` binary matches; `agy`'s process name is unknown). A9-L1 records them first;
   - whether each host's shell tool starts its commands as descendants of the session process, or through a helper or a re-parented shell;
   - whether the daemon's seats run as descendants of the daemon;
   - where the daemon records its PID and start time for the root match (A9-L1 uses the record the daemon already writes, or adds one).
 
-  A host whose layout matches no rule resolves no root (23.2.3 item 3). It can still build through `slot run` and `forge finish --gates`, which own their own slots, but not hold a whole-build slot. Adding a name is an erratum.
-- **Reading `DELPHI_SLOT_ID` from another process's environment** is expected to work with `sysctl(KERN_PROCARGS2)` for a process of the same user on macOS. Hardened or SIP-protected processes are the exception, and `cargo` and `rustc` are not among them. Not run here.
-- **Cargo's handling of the signal `slot run` forwards** (23.2.4 item 6) was not checked: whether cargo passes `SIGTERM` on to its `rustc` and test processes. Where it does not, they finish and hold the slot until they end, which is safe.
-- **What a host permission rule does with `delphi forge slot run -- cargo …`**, and whether a host's auto-mode check treats it as running cargo, was not checked (OD-A9-14).
-- **The rustup proxy.** Whether its `cargo` resolves by file name to `cargo` was not checked.
-- **§19.4 item 2's pattern.** Re-read for revision 4: it starts cargo in the background, then registers it, and kills it on a refusal. That is the basis of t_0052's P1.
+  A host whose layout matches no rule resolves no root (23.2.3 item 3). It can still build through `forge finish --gates`, which owns its own slot, but cannot take a slot for its own cargo (OD-A9-15). Adding a name is an erratum.
+- **How hosts judge a command with leading variable assignments.** Whether a host's permission rule for `cargo`, and its auto-mode check, matches `DELPHI_SLOT_ID=… CARGO_BUILD_JOBS=… cargo …` as cargo was not checked. If a host does not strip the assignments, a rule written for `cargo` may ask where it would not have asked. That makes the recipe stricter, never looser.
+- **Reading `DELPHI_SLOT_ID` from another process's environment** is expected to work with `sysctl(KERN_PROCARGS2)` for a process of the same user on macOS. Hardened or SIP-protected processes are the exception; `cargo`, `rustc` and test binaries are not expected to be among them. Not run here. The cost of reading every same-user process's environment at each read under the lock was not measured.
+- **Test harnesses that clear the environment.** Whether tests in this workspace start children with a cleared environment, which then carry no tag, was not checked (23.2.3 item 4, the residual).
+- **Cargo's build-directory lock.** That two cargo invocations in one target directory wait for each other was not checked here (23.2.3 item 5).
+- **The finisher and host parity.** Whether `forge finish --gates`, which starts cargo from inside a `delphi` command (§14.4, F1b), lets cargo past a host rule that asks for cargo was not checked. It predates this amendment, which does not change it (23.3 item 3).
+- **§19.4 item 2's pattern.** Re-read for revision 4: it starts cargo in the background, then registers it, and kills it on a refusal.
 - **`BUILD-SLOTS.md`** is a shared file outside the repository, one line per slot (`<cli>: <slice> start HH:MM`). Its retirement (23.2.7 item 7) names it by that format.
 - **The finisher's gate runner.** The file that holds F1b's gate runner was not identified.
 - **The 1-minute load at which daemon asks fail** on machines other than this one. 30 on 8 cores comes from one day's observation (about 40 failed).
@@ -1817,13 +1817,20 @@ OD-A9-1, 5, 6, 7, 9, 10, 12 and 13 moved to §24, and their numbers are not reus
   - Recommend the `orchestrator`, `builder` and `investigator`: the roles that run cargo or plan it.
   - Alternative: the `orchestrator` only, as the operator named.
 - **OD-A9-8. Approve as written?**
-  - Recommend yes, once a cross-family `red-team` delta read of revision 4 (`since: t_0052`) answers `accept`, or `changes` with no new P0, with the answers recorded.
+  - Recommend yes, once a cross-family `red-team` delta read of revision 5 (`since: t_0053`) answers `accept`, or `changes` with no new P0, with the answers recorded.
   - The approval is the operator's own words in `approved_by`, quoting an explicit waiver of the Council review and naming the reads as the review (Status paragraph).
 - **OD-A9-11. Split the clean into its own amendment.** Answered by the operator, verbatim: "Split, approve L first (Recommended)". The clean is §24 (135-A10).
-- **OD-A9-14. A wrapper that starts cargo.**
-  - Recommend `delphi forge slot run` (23.2.4). It reverses §19.4's OQ-A5-4, which rejected a wrapper because Delphi then starts the process. This is the only way to reserve before launch and to tag every process of the build at spawn, so a refusal starts nothing and an orphaned compiler keeps its slot (t_0052 P1).
-  - It is narrowed to `cargo`, refused in a seat, and adds no reach. On a host, though, a permission rule that allows `delphi forge slot run` thereby allows cargo.
-  - Alternative: keep §19.4's start-then-register pattern with `slot take --pid`, and accept an unadmitted build until the `kill` and untagged orphans.
+- **OD-A9-14. A wrapper that starts cargo: reversed in revision 5.**
+  - Revision 4 recommended `delphi forge slot run -- cargo …`. t_0053 (P0) showed that a host rule allowing `delphi …` would then allow cargo that the host asks about or blocks.
+  - Now recommended: no wrapper. The agent takes a slot with `--export` and runs cargo itself, with the slot's variables, as a command the host judges (23.2.4). §19.4's OQ-A5-4, which rejected a wrapper, stands.
+  - What is given up: niceness 19 for the agent's cargo, and enforcement of one invocation per slot at launch (OD-A9-16).
+  - Alternative: keep `slot run`, and accept that a host rule allowing `delphi forge slot run` allows cargo.
+- **OD-A9-15. A host whose session root does not resolve.**
+  - Recommend failing closed, as revision 3 does. A9-L1 first records the real executable names of the hosts on this machine and fills the list. A host still unmatched builds only through `forge finish --gates` until an erratum adds its name.
+  - Alternative: a `lease` owner for such a host, kept live only by `until` and by its tagged processes, and renewable or releasable by anyone who presents its id. That weakens the ownership answer to t_0051.
+- **OD-A9-16. One invocation per slot, detected rather than enforced.**
+  - Recommend counting and charging (23.2.3 item 5). Each extra top-level tagged cargo uses one more of `build_slots`, so admission sees the true load and status flags it. Without a wrapper, nothing runs at the moment cargo starts.
+  - Alternative: the rule taught by the skill only, with no count. An owner could then run several cargo invocations under one slot, unseen by admission.
 
 ## 24. Amendment 135-A10 (draft, 2026-12-18): cleaning merged worktrees
 
