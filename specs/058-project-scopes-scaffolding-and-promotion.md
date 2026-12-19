@@ -1945,7 +1945,7 @@ Each test names its criterion (`specs/058 A13 AC-n`, per `specs/133` §2.1). Eac
 
 Revision 1 (`510a700c`): the `red-team` read (gpt-6.2-sol, cross-family to the Claude author), posted on #1308 by the `orchestrator` on the red-team's behalf: 2 P0, 3 P1, P2s. Revision 2 (`0319e5ab`) answered them and was re-read the same way: 2 P0, 2 P1. Revision 3 (this text) answers those: P0-1 by R6's single minimum and AC-A13-12a and 12b, P0-2 by R7's removal of the early-enable exception, P1-1 by R4 and OD-4 and AC-A13-5, P1-2 by AC-A13-2(d), AC-A13-3 and AC-A13-9a. It has not been re-read. Still required before approval: the red-team's read of revision 3 and the strategist's scope audit.
 
-## 26. Amendment 058-A14: a terminal allow is proven by a card code, not by paste markers (draft, 2026-12-18, revision 4)
+## 26. Amendment 058-A14: a terminal allow is proven by a card code, not by paste markers (draft, 2026-12-18, revision 5)
 
 **Status: draft.** This is a proposal and not permission. It is paired with 146-A7 revision 7 (146 §18) on PR #1330. The operator's approval of #1330 ("1330 is approved", 2026-12-18) takes effect once a red-team read of both amendments finds no P0. Sections before §26 are not edited; where they differ, this section governs once it is approved.
 
@@ -1955,7 +1955,7 @@ Revision 1 (`510a700c`): the `red-team` read (gpt-6.2-sol, cross-family to the C
 
 ### 26.2 What the code guarantees
 
-The card code is drawn after the card exists, so text written before then, whether pasted, piped, scripted or injected by an agent, can match it only by chance. A first code has 923,521 equally likely values, and each replacement one fewer for every code already drawn for the request (item 5). With three strikes per request (item 4), a blind guesser allows one request with a chance of at most 3 in 923,520. That bound assumes the guesser learns nothing from a mismatch except that it was wrong, and it is per request: the risk adds up across independent requests.
+The card code is drawn after the card exists, so text written before then, whether pasted, piped, scripted or injected by an agent, can match it only by chance. A first code has 923,521 equally likely values, and each replacement one fewer for every code already drawn for the request (item 5). A request has at most 8 codes, so each draw has at least 923,513 values. With three strikes per request (item 4), a blind guesser, even one that knows every earlier code of the request, allows it with a chance of at most 3 in 923,513. That bound assumes the guesser learns nothing from a mismatch except that it was wrong, and it is per request: the risk adds up across independent requests.
 
 A match shows only that whoever sent the line knew the code. It doesn't prove the code was displayed, when the line was typed, or who typed or pasted it. A process that can read the operator's screen and also write to its input is G-4's undetected process controlling terminal I/O (§24.16). That risk is accepted for ordinary E3-6 approvals only. It is not accepted for E4 trust decisions, standing-policy decisions, or any terminal-only gate. Pasted input that reaches the shell after `delphi chat` exits is out of scope.
 
@@ -1995,7 +1995,7 @@ A match shows only that whoever sent the line knew the code. It doesn't prove th
    - Four characters from the 31-character alphabet `23456789ABCDEFGHJKMNPQRSTUVWXYZ`, drawn from the operating system's secure random source by rejection sampling, so every value is equally likely.
    - If the random source fails, the card is app-only.
    - The code is bound to the card id, the card hash and the plan hash, and held in memory only.
-   - When a card is replaced, the old code becomes invalid and a new code is drawn, excluding every code already drawn for that request, so input meant for an earlier card can't match a later one. The first code has 923,521 possible values; the n-th has 923,522 − n.
+   - When a card is replaced, the old code becomes invalid and a new code is drawn, excluding every code already drawn for that request, so input meant for an earlier card can't match a later one. The first code has 923,521 possible values; the n-th has 923,522 − n. A request gets at most 8 codes: after its 8th card, a further replacement is app-only at the terminal, with `no_terminal_evidence`.
    - Matching ignores case and spaces.
    - The ledger records `code_matched` and the strike count, never the code.
 6. **Other E3-6 text, superseded:**
@@ -2054,4 +2054,4 @@ The red-team read of revision 1, posted on #1330: request changes, P0 1 · P1 3 
 | P1: `tty_line` doing two jobs; stale clauses | the separate `tty_card_code` origin, `tty_line` kept for planning words, and items 2, 4, 6, 7 and 8 and G-4 superseded explicitly (items 1, 2 and 6); E4 kept separate (item 7) |
 | P2: the ACs conflate cases | 146 AC-A7-1 is split into silent pre-card input, mismatch and ineligible cases (146 §18.3) |
 
-The confirming read of revision 2 (the red-team subagent on openai gpt-6.2-sol, not receipted) found P0 1 · P1 2 · P2 2. Revision 3 answers it: the attempt carries and binds its `action`, and a match resolves the card in the same step (item 4, AC-A14-2); the guarantee is narrowed to what a match shows, with the bound and its assumptions (§26.2). The P0 and P2s are answered in 146 §18 revision 8. Receipted read t_0006 of 146 revision 8 asked that a replacement exclude every earlier code of the request; revision 4 does (item 5).
+The confirming read of revision 2 (the red-team subagent on openai gpt-6.2-sol, not receipted) found P0 1 · P1 2 · P2 2. Revision 3 answers it: the attempt carries and binds its `action`, and a match resolves the card in the same step (item 4, AC-A14-2); the guarantee is narrowed to what a match shows, with the bound and its assumptions (§26.2). The P0 and P2s are answered in 146 §18 revision 8. The red-team subagent's read of revision 4 asked for a stated limit on replacements; revision 5 caps a request at 8 codes (item 5, §26.2). Receipted read t_0006 of 146 revision 8 asked that a replacement exclude every earlier code of the request; revision 4 does (item 5).
