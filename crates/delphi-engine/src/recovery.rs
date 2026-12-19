@@ -42,6 +42,9 @@ pub struct SpanState {
     pub handoff: Option<HandoffEnvelope>,
     pub status: NodeStatus,
     pub ceiling: Tier,
+    /// Whether the span's start event recorded its ceiling; a log from before it was recorded has none, and `ceiling` is then a
+    /// default, not a reading (`specs/058` §24.15 item 4: a missing taint record counts as the lowest tier).
+    pub ceiling_recorded: bool,
     /// The span's section-tag nonce: restored so a resumed request is byte-identical to the one in flight.
     pub nonce: Option<String>,
     /// Complete turns only (assistant turns with their marker; user turns once every owed result exists).
@@ -60,7 +63,7 @@ pub struct SpanState {
 
 impl SpanState {
     fn new(span_id: &str, task_id: &str, role: &str, depth: u32, parent: &str, ceiling: Tier) -> SpanState {
-        SpanState { span_id: span_id.into(), task_id: task_id.into(), role: role.into(), depth, parent_span: parent.into(), handoff: None, status: NodeStatus::Running, ceiling, nonce: None, history: vec![], pending: vec![], known_results: BTreeMap::new(), interruptions: 0, dispatches: BTreeMap::new(), pool_slot: None }
+        SpanState { span_id: span_id.into(), task_id: task_id.into(), role: role.into(), depth, parent_span: parent.into(), handoff: None, status: NodeStatus::Running, ceiling, ceiling_recorded: true, nonce: None, history: vec![], pending: vec![], known_results: BTreeMap::new(), interruptions: 0, dispatches: BTreeMap::new(), pool_slot: None }
     }
 
     pub fn is_open(&self) -> bool {
@@ -133,6 +136,7 @@ pub fn rebuild_with(events: &[EventEnvelope], payload: &dyn Fn(&str) -> Option<S
             "dag.node.added" => {
                 let id = p["node_id"].as_str().unwrap_or("").to_string();
                 let mut st = SpanState::new(&id, e.task_id.as_deref().unwrap_or(""), p["role"].as_str().unwrap_or(""), p["depth"].as_u64().unwrap_or(0) as u32, p["parent"].as_str().unwrap_or(""), tier(&p["ceiling"]).unwrap_or(Tier::L5));
+                st.ceiling_recorded = tier(&p["ceiling"]).is_some();
                 st.nonce = p["nonce"].as_str().map(String::from);
                 st.pool_slot = e.pool_slot.clone();
                 if st.depth == 0 {

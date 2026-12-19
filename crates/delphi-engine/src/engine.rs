@@ -1927,6 +1927,11 @@ impl Engine {
                 reminder: Some(delphi_adapter::ipr::STANDING_LIMITS.to_string()),
                 nonce,
             };
+            // `specs/058` §24.15 item 4 (E4-S2 part 2a): the trusted planner's recorded input set, by class and tier, never the text.
+            if fresh && operator_turn && self.attended_turn(m, task_id, &sc.role, sc.depth) {
+                let rec = crate::planner_inputs::turn_record(&handoff.objective, &handoff.conversation, before, &ipr.context_slices);
+                m.append(sc.ev(crate::planner_inputs::EVENT, rec)).await?;
+            }
             // The API tool table is the plan's: a tool the plan does not name is not offered (E3-1 item 5).
             let defs = match &sc.plan {
                 Some(p) => p.launch(&p.hash()).map_err(|e| EngineError::Invalid(e.to_string()))?.defs(self.span_tool_defs(&sc).await?),
@@ -4001,6 +4006,36 @@ impl Engine {
 
     async fn exec_dispatch(self: &Arc<Self>, sc: &mut SpanCtx, call_id: &str, args: &Value, rec: &Option<Arc<Recovered>>) -> Result<tools::ToolResult, EngineError> {
         let (result, child) = self.dispatch_child(sc, call_id, args, rec).await?;
+        // `specs/058` §24.15 item 4, AC-E4-3 (E4-S2 part 2a): the trusted planner (the orchestrator's attended chat turn, and no other
+        // parent) gets a child's result as text only when the child's final ceiling is at or above the acting threshold. Otherwise
+        // the operator's display shows it, the planner gets Delphi's line, and the planner is not tainted by text it never saw.
+        if let Some((ceiling, status)) = &child {
+            if self.attended_turn(&sc.m, &sc.task_id, &sc.role, sc.depth) {
+                let role = args["role"].as_str().unwrap_or("agent").to_string();
+                let recorded = rec.as_ref().and_then(|r| r.spans.get(&sc.span_id).and_then(|p| p.dispatches.get(call_id)).and_then(|id| r.spans.get(id))).is_none_or(|c| c.ceiling_recorded);
+                let chars = result.content.chars().count();
+                match crate::planner_inputs::admit(&role, *ceiling, recorded) {
+                    crate::planner_inputs::Admission::Planner(tier) => {
+                        sc.m.append(sc.ev(crate::planner_inputs::ADMISSION, json!({"role": role, "final_tier": tier.as_str(), "admitted": true}))).await?;
+                        sc.m.append(sc.ev(crate::planner_inputs::EVENT, crate::planner_inputs::child_record(&role, tier, chars))).await?;
+                    }
+                    crate::planner_inputs::Admission::Display { tier, line } => {
+                        sc.m.append(sc.ev(crate::planner_inputs::ADMISSION, json!({"role": role, "final_tier": tier.as_str(), "admitted": false, "recorded": recorded}))).await?;
+                        let block = crate::planner_inputs::display_block(&role, tier, &result.content);
+                        {
+                            let mut replies = self.talk_replies.lock().unwrap();
+                            let entry = replies.entry(readonly_key(&sc.m.id, &sc.task_id)).or_insert((String::new(), tier));
+                            entry.0 = if entry.0.is_empty() { block } else { format!("{}\n\n{block}", entry.0) };
+                            entry.1 = entry.1.min(tier);
+                        }
+                        if let NodeStatus::Escalated(r) = status {
+                            sc.child_escalation = Some(format!("the dispatched `{role}` halted: {r}"));
+                        }
+                        return Ok(tools::ToolResult { content: line, is_error: false });
+                    }
+                }
+            }
+        }
         if let Some((ceiling, status)) = child {
             // What the child read is now in the parent's context: the parent inherits the child's taint.
             if sc.span.observe_input_from(ceiling, &format!("the result of the dispatched {}", args["role"].as_str().unwrap_or("agent"))) {

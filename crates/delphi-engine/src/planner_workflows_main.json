@@ -1,0 +1,27 @@
+{
+  "revision": "1e23800a9",
+  "command": "PLANNER_WORKFLOWS_RECORD=<file> cargo test -p delphi-engine --lib planner_workflows (this file's tests, copied onto main at the revision)",
+  "recorded": "2026-12-19",
+  "workflows": {
+    "w2_send_to_architect": {
+      "reached": true,
+      "steps": 1
+    },
+    "w3_inbox_for_strategist": {
+      "reached": true,
+      "steps": 1
+    },
+    "w4_council": {
+      "reached": true,
+      "steps": 1
+    },
+    "w5_relay": {
+      "reached": true,
+      "steps": 1
+    },
+    "w6_research_typed_url": {
+      "reached": true,
+      "steps": 1
+    }
+  }
+}
