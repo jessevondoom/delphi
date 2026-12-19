@@ -344,10 +344,11 @@ pub struct Retired {
     pub preimage_blake3: String,
 }
 
-/// The tier a rewrite keeps: the verified stamp of the bytes it replaced, at most `L3`; `L0` when those bytes had no stamp. A rewrite never
-/// raises a tier, and a file's own `source_type` is its writer's word, not a stamp.
-pub fn carried(verified: Option<Tier>) -> Tier {
-    verified.unwrap_or(Tier::L0).min(Tier::L3)
+/// The tier a rewrite keeps: the effective tier of the bytes it replaced, as a read of them would report it (their exact-hash stamp, or
+/// the origin default, held at or below the workspace record's cap), at most `L3`. A rewrite never raises a tier, and a file's own
+/// `source_type` is its writer's word, not a stamp.
+pub fn carried(index: &delphi_core::provenance::Index, rules: &delphi_core::provenance::OriginRules, old: &Retired) -> Tier {
+    index.tier_of(delphi_core::provenance::Zone::Local, &old.rel_path, &old.preimage_blake3, rules, true).min(Tier::L3)
 }
 
 /// Whether `path` and every directory between the sessions folder and it is a plain entry: no symlink anywhere on the way. A
@@ -585,8 +586,8 @@ pub fn store(ws_dir: &Path, f: &Finding, meta: &Meta) -> Result<Stored, String> 
 /// The operator accepted a consolidation proposal (`specs/116` §6 item 2): the finding at `earlier` (an id or a path) is superseded by
 /// the one at `later`, as `supersedes` would have done: both must be active findings of the same project, and the later must not be
 /// stored at a lower tier than the earlier. The earlier file stays and links forward.
-pub fn retire(ws_dir: &Path, earlier: &str, later: &str) -> Result<(), String> {
-    let read = |reference: &str| -> Result<(String, PathBuf, serde_yaml::Mapping, String), String> {
+pub fn retire(ws_dir: &Path, earlier: &str, later: &str) -> Result<Retired, String> {
+    let read = |reference: &str| -> Result<(String, PathBuf, serde_yaml::Mapping, String, String), String> {
         let (mission, slug) = named(reference).ok_or_else(|| format!("`{reference}` is not a finding"))?;
         let path = delphi_core::sessions::dir(ws_dir, &mission).join("findings").join(format!("{slug}.md"));
         if !plain_chain(ws_dir, &mission, &path) {
@@ -594,10 +595,11 @@ pub fn retire(ws_dir: &Path, earlier: &str, later: &str) -> Result<(), String> {
         }
         let text = std::fs::symlink_metadata(&path).ok().filter(|m| m.is_file()).and_then(|_| std::fs::read_to_string(&path).ok()).ok_or_else(|| format!("there is no finding `{reference}`"))?;
         let (map, body) = split(&text).ok_or_else(|| format!("`{reference}` is not a finding"))?;
-        Ok((format!("{mission}/{slug}"), path, map, body.to_string()))
+        let hash = blake3::hash(text.as_bytes()).to_hex().to_string();
+        Ok((format!("{mission}/{slug}"), path, map, body.to_string(), hash))
     };
-    let (old_id, old_path, mut old, body) = read(earlier)?;
-    let (new_id, _, new, _) = read(later)?;
+    let (old_id, old_path, mut old, body, preimage_blake3) = read(earlier)?;
+    let (new_id, _, new, _, _) = read(later)?;
     let get = |m: &serde_yaml::Mapping, k: &str| m.get(serde_yaml::Value::String(k.into())).and_then(|v| v.as_str()).unwrap_or("").to_string();
     if get(&old, "kind") != "finding" || get(&new, "kind") != "finding" || get(&old, "status") != "active" || get(&new, "status") != "active" {
         return Err("both must be active findings".into());
@@ -611,22 +613,10 @@ pub fn retire(ws_dir: &Path, earlier: &str, later: &str) -> Result<(), String> {
     }
     old.insert(serde_yaml::Value::String("status".into()), serde_yaml::Value::String("superseded".into()));
     old.insert(serde_yaml::Value::String("superseded_by".into()), serde_yaml::Value::String(new_id));
-    write_atomic(&old_path, &join(old, &body)?)
-}
-
-/// The finding at `reference` as it reads on disk now, with the hash of those bytes as `preimage_blake3`. The operator's retirement
-/// ([`retire`]) is read before it runs (its hash names the bytes whose verified stamp the rewrite carries) and after (the bytes to stamp).
-/// `None` when the file is not a plain finding file.
-pub fn read_finding(ws_dir: &Path, reference: &str) -> Option<Retired> {
-    let (mission, slug) = named(reference)?;
-    let path = delphi_core::sessions::dir(ws_dir, &mission).join("findings").join(format!("{slug}.md"));
-    if !plain_chain(ws_dir, &mission, &path) {
-        return None;
-    }
-    let text = std::fs::symlink_metadata(&path).ok().filter(|m| m.is_file()).and_then(|_| std::fs::read_to_string(&path).ok())?;
-    split(&text)?;
-    let preimage_blake3 = blake3::hash(text.as_bytes()).to_hex().to_string();
-    Some(Retired { rel_path: format!("missions/{mission}/findings/{slug}.md"), text, preimage_blake3 })
+    let rewritten = join(old, &body)?;
+    write_atomic(&old_path, &rewritten)?;
+    // The hash of the bytes this call consumed and the bytes it wrote, so the caller stamps exactly those and takes no second read.
+    Ok(Retired { rel_path: format!("missions/{}.md", old_id.replacen('/', "/findings/", 1)), text: rewritten, preimage_blake3 })
 }
 
 /// `specs/121` §4: a stored finding takes the handling traits of what it names and of its source evidence, and notes what its span
@@ -754,7 +744,7 @@ fn record_finding(ctx: &mut ToolCtx, args: &Value) -> ToolResult {
     // (an exact-hash stamp), at most `L3`, and `L0` when those had none. A rewrite never raises a tier.
     if let Some(old) = &stored.retired {
         let h = blake3::hash(old.text.as_bytes()).to_hex().to_string();
-        let keep = carried(ctx.index.lookup(delphi_core::provenance::Zone::Local, &old.rel_path, &old.preimage_blake3));
+        let keep = carried(ctx.index, ctx.rules, old);
         let t = ctx.index.stamp(delphi_core::provenance::Zone::Local, &old.rel_path, &h, keep);
         ctx.stamps.push(crate::tools::Stamp { zone: delphi_core::provenance::Zone::Local, path: old.rel_path.clone(), blake3: h, tier: t });
     }
@@ -886,14 +876,19 @@ mod tests {
         let mut again = sample();
         again["question"] = json!("Is the reset in the pool?");
         let second = store(&ws, &finding(again).unwrap(), &meta("m1", Tier::L5)).unwrap();
-        retire(&ws, &first.id, &second.id).unwrap();
-        let target = read_finding(&ws, &first.id).unwrap();
+        let target = retire(&ws, &first.id, &second.id).unwrap();
+        assert_eq!(target.preimage_blake3, blake3::hash(first.text.as_bytes()).to_hex().to_string(), "the hash of the bytes it consumed");
         assert_eq!(target.rel_path, first.rel_path);
         let on_disk = std::fs::read_to_string(ws.join("local/sessions/m1/findings/why-does-the-retry-ladder-stall-at-rung-three.md")).unwrap();
         assert!(target.text == on_disk && on_disk.contains("status: superseded"), "{on_disk}");
-        assert!(read_finding(&ws, "m1/no-such-finding").is_none() && read_finding(&ws, "../m1/x").is_none());
+        assert!(retire(&ws, "m1/no-such-finding", &second.id).is_err() && retire(&ws, "../m1/x", &second.id).is_err());
         // What a rewrite keeps is the verified stamp of the bytes it replaced, never the file's own word: none, and `L0`; and never above `L3`.
-        assert_eq!((carried(None), carried(Some(Tier::L2)), carried(Some(Tier::L5))), (Tier::L0, Tier::L2, Tier::L3));
+        let rules = delphi_core::provenance::OriginRules::with_defaults();
+        let mut idx = delphi_core::provenance::Index::new();
+        let pre = Retired { rel_path: first.rel_path.clone(), text: String::new(), preimage_blake3: "ab".repeat(32) };
+        assert_eq!(carried(&idx, &rules, &pre), Tier::L0, "no stamp: the findings glob reads at L0");
+        idx.stamp(delphi_core::provenance::Zone::Local, &pre.rel_path, &pre.preimage_blake3, Tier::L2);
+        assert_eq!(carried(&idx, &rules, &pre), Tier::L2);
     }
 
     #[test]

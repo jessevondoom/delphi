@@ -1441,13 +1441,13 @@ pub(crate) fn zone_of(logical: &str) -> (Zone, String) {
         return (Zone::Bundle, rest.to_string());
     }
     for p in ["missions/", "memory/", "scratch/", "summaries/"] {
-        if let Some(rest) = strip_ci(&l, p) {
-            return (Zone::Local, format!("{p}{rest}"));
+        if strip_ci(&l, p).is_some() {
+            return (Zone::Local, l);
         }
     }
     for p in ["specs/", "context/"] {
-        if let Some(rest) = strip_ci(&l, p) {
-            return (Zone::Team, format!("{p}{rest}"));
+        if strip_ci(&l, p).is_some() {
+            return (Zone::Team, l);
         }
     }
     (Zone::Release, l)
@@ -2985,9 +2985,10 @@ mod tests {
             let (line, ceiling) = read_tier(&mut Index::new(), sp);
             assert!(line.contains("tier L0 ") && ceiling == Tier::L0, "{sp}: with none: {line}");
         }
-        // A zone prefix in another case is still the same zone (the guard folds case), so it never falls to the release default.
-        for sp in ["Missions/m1/findings/x.md", "MISSIONS/m1/./findings/x.md", "./Missions//m1/findings/x.md"] {
-            assert_eq!(zone_of(sp), (Zone::Local, "missions/m1/findings/x.md".to_string()), "{sp}");
+        // A zone prefix in another case is still the same zone (policy folds case), so it never falls to the release default; the stamp
+        // key keeps the spelling the guard opens, so it names its own file and misses the lowercase file's stamp.
+        for (sp, key) in [("Missions/m1/findings/x.md", "Missions/m1/findings/x.md"), ("MISSIONS/m1/./findings/x.md", "MISSIONS/m1/findings/x.md"), ("./Missions//m1/findings/x.md", "Missions/m1/findings/x.md")] {
+            assert_eq!(zone_of(sp), (Zone::Local, key.to_string()), "{sp}");
             assert_eq!(index.tier_of(Zone::Local, &zone_of(sp).1, "00", &rules, true), Tier::L0, "{sp}");
         }
     }
@@ -3027,6 +3028,35 @@ mod tests {
         assert!(line.contains("tier L0 "), "the rewrite did not raise it: {line}");
     }
 
+    /// `specs/116` §5 (review of #1322): the tier a rewrite keeps is the effective tier of the bytes it replaced, which includes the
+    /// workspace record's cap: bytes this mission stamped at L3 but the record holds at L0 are rewritten at L0.
+    #[test]
+    fn spec_116_a_rewrite_of_bytes_the_workspace_caps_keeps_the_cap_not_the_missions_stamp() {
+        let pa = "a".repeat(32);
+        let (_t, ws, guard) = finding_ws(&[("m1", &pa), ("m3", &pa)]);
+        let rules = OriginRules::with_defaults();
+        let dir = ws.join("local/sessions/m1/findings");
+        fs::create_dir_all(&dir).unwrap();
+        let text = "---\nkind: finding\nstatus: active\nsource_type: internal_generated\nauthor: investigator\n---\n# Capped\n\nA finding.\n";
+        fs::write(dir.join("capped.md"), text).unwrap();
+        let path = "missions/m1/findings/capped.md";
+        let hash = blake3::hash(text.as_bytes()).to_hex().to_string();
+        let mut index = Index::new();
+        assert_eq!(index.stamp(Zone::Local, path, &hash, Tier::L3), Tier::L3, "this mission's own stamp");
+        let record = delphi_core::provenance_record::Record::open(&ws);
+        record.note(Zone::Local, path, &hash, Tier::L0);
+        index.attach(std::sync::Arc::new(record));
+        assert_eq!(index.tier_of(Zone::Local, path, &hash, &rules, true), Tier::L0, "a read of these bytes is capped");
+        let mut f = ladder_finding();
+        f["supersedes"] = json!("m1/capped");
+        let mut span = Span::root("sp1");
+        let mut ctx = ToolCtx { guard: &guard, span: &mut span, index: &mut index, rules: &rules, probe: &AssumeClean, role: "investigator", mission_id: "m3", now_rfc3339: "2026-11-14T00:00:00Z", stamps: vec![], events: vec![], held_by_default: false };
+        let r = run(&mut ctx, "record_finding", &f);
+        assert!(!r.is_error, "{}", r.content);
+        let old = ctx.stamps.iter().find(|s| s.path == path).expect("the rewritten file is stamped");
+        assert_eq!(old.tier, Tier::L0, "{:?}", ctx.stamps);
+    }
+
     /// Policy folds case (a zone prefix, a glob), but a stamp is keyed on the path as the guard opens it, spelled as it was: two
     /// case-variant paths are two files on a case-sensitive disk and carry their own stamps, never one.
     #[test]
@@ -3034,7 +3064,12 @@ mod tests {
         let rules = OriginRules::with_defaults();
         let mut index = Index::new();
         let (lower, upper) = (zone_of("missions/m1/findings/a.md"), zone_of("Missions/m1/Findings/A.md"));
-        assert_eq!((lower.1.as_str(), upper.1.as_str()), ("missions/m1/findings/a.md", "missions/m1/Findings/A.md"), "the zone prefix is the guard's; the rest is as spelled");
+        assert_eq!((lower.1.as_str(), upper.1.as_str()), ("missions/m1/findings/a.md", "Missions/m1/Findings/A.md"), "the whole key is as spelled: policy folds case, the stamp key does not");
+        // The same for the `context/` and `specs/` prefixes: two spellings are two keys, the same zone.
+        for (a, b, z) in [("context/x.md", "Context/x.md", Zone::Team), ("specs/001.md", "SPECS/001.md", Zone::Team), ("memory/n.md", "Memory/n.md", Zone::Local)] {
+            let (ka, kb) = (zone_of(a), zone_of(b));
+            assert!(ka.0 == z && kb.0 == z && ka.1 == a && kb.1 == b && ka.1 != kb.1, "{a} / {b}");
+        }
         index.stamp(lower.0, &lower.1, "h1", Tier::L2);
         index.stamp(upper.0, &upper.1, "h1", Tier::L1);
         assert_eq!(index.tier_of(lower.0, &lower.1, "h1", &rules, true), Tier::L2);

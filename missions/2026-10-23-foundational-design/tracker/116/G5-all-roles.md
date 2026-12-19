@@ -17,6 +17,8 @@ Second red-team hold (same branch): provenance classifies and looks up the one n
 
 Third red-team hold (same branch): a supersession or operator-retirement rewrite is stamped at the verified stamp of the exact bytes it replaced (at most `L3`, and `L0` when there was none), never at the file's own `source_type`; a stamp is keyed on the path as the guard opens it, spelled as it was, while zone and glob policy fold case.
 
+Fourth red-team hold (same branch): the tier a rewrite keeps is the effective tier of the bytes it replaced (`Index::tier_of`, with the workspace record's cap), not the bare mission stamp; `finding_record::retire` and `consolidate::act` return the hash they consumed and the bytes they wrote, and those are what is stamped (no second read). The stamp key keeps the guard's original casing for every zone prefix, `context/` and `specs/` included; folding is for policy matching only.
+
 Named follow-ups, deferred on purpose:
 
 - **Host supersession role bound by the daemon.** A host's `supersedes` is gated on the role the host reports, as on main; spec 116 §5 item 4 and AC-17 keep that. The follow-up is a role the daemon binds to a host session, and `supersedes` honoured only for that.

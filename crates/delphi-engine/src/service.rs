@@ -975,7 +975,7 @@ impl EngineService {
                 let h = blake3::hash(old.text.as_bytes()).to_hex().to_string();
                 let t = {
                     let mut idx = m.index.lock().unwrap();
-                    let keep = fr::carried(idx.lookup(Zone::Local, &old.rel_path, &old.preimage_blake3));
+                    let keep = fr::carried(&idx, &self.engine.rules, old);
                     idx.stamp(Zone::Local, &old.rel_path, &h, keep)
                 };
                 m.append(EventEnvelope::new(&m.id, "provenance.stamp", Index::stamp_payload(Zone::Local, &old.rel_path, &h, t))).await.map_err(engine_err)?;
@@ -5528,19 +5528,16 @@ impl EngineService {
                 // An accepted retirement rewrites the older finding. Its new bytes are stamped at the tier the bytes it replaced were verified
                 // at (an exact-hash stamp this mission holds), at most `L3`, and `L0` when there is none: a rewrite never raises a tier, and the
                 // file's own `source_type` is not a stamp (`specs/116` §5).
-                let retiring = (action == "accept" && c.kind == crate::consolidate::Kind::Superseded).then(|| c.items.first().and_then(|r| crate::finding_record::read_finding(&self.engine.ws.dir, r)).map(|pre| (pre, c.items[0].clone()))).flatten();
                 let done = crate::consolidate::act(&self.engine.ws.dir, c, action, &now);
-                if let (true, Some((pre, reference))) = (done.is_ok(), retiring) {
-                    if let Some(old) = crate::finding_record::read_finding(&self.engine.ws.dir, &reference) {
-                        use delphi_core::provenance::{Index, Zone};
-                        let h = blake3::hash(old.text.as_bytes()).to_hex().to_string();
-                        let t = {
-                            let mut idx = m.index.lock().unwrap();
-                            let keep = crate::finding_record::carried(idx.lookup(Zone::Local, &pre.rel_path, &pre.preimage_blake3));
-                            idx.stamp(Zone::Local, &old.rel_path, &h, keep)
-                        };
-                        m.append(EventEnvelope::new(&m.id, "provenance.stamp", Index::stamp_payload(Zone::Local, &old.rel_path, &h, t))).await.map_err(engine_err)?;
-                    }
+                if let Some(old) = done.as_ref().ok().and_then(|d| d.retired.as_ref()) {
+                    use delphi_core::provenance::{Index, Zone};
+                    let h = blake3::hash(old.text.as_bytes()).to_hex().to_string();
+                    let t = {
+                        let mut idx = m.index.lock().unwrap();
+                        let keep = crate::finding_record::carried(&idx, &self.engine.rules, old);
+                        idx.stamp(Zone::Local, &old.rel_path, &h, keep)
+                    };
+                    m.append(EventEnvelope::new(&m.id, "provenance.stamp", Index::stamp_payload(Zone::Local, &old.rel_path, &h, t))).await.map_err(engine_err)?;
                 }
                 done.map(|_| vec![EventEnvelope::new(&m.id, "learn.digested", json!({"id": c.id, "action": action}))])
             }
