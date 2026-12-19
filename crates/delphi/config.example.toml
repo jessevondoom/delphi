@@ -170,9 +170,17 @@ per_watch_max_wakes_per_day = 10
 # counts. One that started and showed no result is `tests_run: false`, `reason: "setup"`.
 # review_diff_chars = 40000          # the most diff the reviewer is shown (1000 to 200000); whole files past it are left out and named
 # pr_read_max_batches = 4           # ask_family with `diff`: the most batches (one seat each) a branch's diff is split into (1 to 16); the rest is listed in `cut` (specs/135 section 20.6)
+# ask_family_tools = "readonly"     # an ask_family seat's read tools (specs/135 section 21): "none" turns them off for every seat; ratified like [access] (a local edit counts after /ratify). Recorded as run: until a carrier passes its read probe every seat runs `none (carrier)`
 # review_context_chars = 12000       # call sites and what the reviewer asks to see in Round 0, found in the copy (0 to 100000; 0 turns both off)
 # stop_check = true                 # a builder subagent that stops with its claimed slice unfinished is refused once (specs/135 section 16.4); false turns it off. Read at each stop
-# heavy_start_load = 13             # `delphi forge heavy start` is refused at a 5-minute load at or over this (specs/135 section 19.4; 1 to 1024); --force records anyway
+# heavy_start_load = 13             # deprecated: read as build_load when that is unset (specs/135 section 23.2.1)
+# Load-aware build slots (specs/135 section 23): `delphi forge slot take|renew|release|status`; `heavy start` runs the same admission.
+# build_slots = "auto"              # build capacity at once, machine-wide: max(1, cores / 4)
+# build_load = "auto"               # under this 1-minute load the band is build (1.5 x cores); a slot needs the 1- and 5-minute load under it
+# host_only_load = "auto"           # over this the band is host-only (3.75 x cores); between the two, api (no new cargo)
+# build_jobs = "auto"               # max(1, floor(0.75 x cores / build_slots)); recommended for [build] jobs in ~/.cargo/config.toml (Delphi never writes it)
+# slot_expect = "30m"               # a slot's default expected time (10m to 4h); it lapses at twice this, renew at half
+# legacy_slots_file = "/abs/path/BUILD-SLOTS.md"   # the overlap's hand-kept file: unmatched build lines count toward capacity (unset: not read)
 # heavy_pause_load = 20             # over this (1- and 5-minute load) hold new heavy starts; pause your own build or clippy between steps, never a running cargo test (1 to 1024)
 # The reviewer's own read tools on the copy (specs/135 section 14.7), per CLI. Unset: the defaults below. A list can only pick from the
 # CLI's read tools (anything else is dropped); [] turns them off. Each call is checked by Delphi's gate (on the list, every path inside the
