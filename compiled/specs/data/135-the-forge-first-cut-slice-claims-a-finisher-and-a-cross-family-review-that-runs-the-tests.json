@@ -634,247 +634,247 @@
     },
     {
       "level": 2,
-      "line": 1281,
+      "line": 1289,
       "number": "22",
       "title": "Amendment 135-A7 (approved 2026-12-18): claims on free task keys, for work that is not a slice"
     },
     {
       "level": 3,
-      "line": 1287,
+      "line": 1295,
       "number": "22.1",
       "title": "Why"
     },
     {
       "level": 3,
-      "line": 1293,
+      "line": 1301,
       "number": "22.2",
       "title": "The key"
     },
     {
       "level": 3,
-      "line": 1318,
+      "line": 1326,
       "number": "22.3",
       "title": "Who holds a key: advisory ownership, nothing secret"
     },
     {
       "level": 3,
-      "line": 1343,
+      "line": 1351,
       "number": "22.4",
       "title": "The store, and what each command does with a key"
     },
     {
       "level": 3,
-      "line": 1358,
+      "line": 1366,
       "number": "22.5",
       "title": "The session brief and §6H's presence (A7-K2)"
     },
     {
       "level": 3,
-      "line": 1382,
+      "line": 1390,
       "number": "22.6",
       "title": "Across machines: not in this amendment"
     },
     {
       "level": 3,
-      "line": 1391,
+      "line": 1399,
       "number": "22.7",
       "title": "Authority: a claim approves, merges and authorizes nothing"
     },
     {
       "level": 3,
-      "line": 1399,
+      "line": 1407,
       "number": "22.8",
       "title": "Amendment slices need their amendment's approval"
     },
     {
       "level": 3,
-      "line": 1416,
+      "line": 1424,
       "number": "22.9",
       "title": "Dependents: spec 001 amendment 001-A9 §6H (approved 2026-12-18, #1293)"
     },
     {
       "level": 3,
-      "line": 1429,
+      "line": 1437,
       "number": "22.10",
       "title": "Simpler alternatives considered"
     },
     {
       "level": 3,
-      "line": 1436,
+      "line": 1444,
       "number": "22.11",
       "title": "Slices"
     },
     {
       "level": 3,
-      "line": 1446,
+      "line": 1454,
       "number": "22.12",
       "title": "Acceptance criteria and tests"
     },
     {
       "level": 3,
-      "line": 1517,
+      "line": 1525,
       "number": "22.13",
       "title": "Open questions (recommendations)"
     },
     {
       "level": 3,
-      "line": 1524,
+      "line": 1532,
       "number": "22.14",
       "title": "What is not verified, and follow-ups"
     },
     {
       "level": 2,
-      "line": 1535,
+      "line": 1543,
       "number": "23",
       "title": "Amendment 135-A9 (approved 2026-12-18): load-aware build slots"
     },
     {
       "level": 3,
-      "line": 1657,
+      "line": 1665,
       "number": "23.1",
       "title": "Why"
     },
     {
       "level": 3,
-      "line": 1670,
+      "line": 1678,
       "number": "23.2",
       "title": "Bands, slots and the job count"
     },
     {
       "level": 4,
-      "line": 1672,
+      "line": 1680,
       "number": "23.2.1",
       "title": "Configuration (`[forge]`), with defaults from the core count"
     },
     {
       "level": 4,
-      "line": 1695,
+      "line": 1703,
       "number": "23.2.2",
       "title": "The band"
     },
     {
       "level": 4,
-      "line": 1711,
+      "line": 1719,
       "number": "23.2.3",
       "title": "`delphi forge slot take | renew | release | status`"
     },
     {
       "level": 4,
-      "line": 1790,
+      "line": 1798,
       "number": "23.2.4",
       "title": "The recipe: take, run bare cargo, release"
     },
     {
       "level": 4,
-      "line": 1812,
+      "line": 1820,
       "number": "23.2.5",
       "title": "`forge finish --gates` takes a slot"
     },
     {
       "level": 4,
-      "line": 1832,
+      "line": 1840,
       "number": "23.2.6",
       "title": "It never stops or signals another process"
     },
     {
       "level": 4,
-      "line": 1838,
+      "line": 1846,
       "number": "23.2.7",
       "title": "The skill: `skills/load-aware-scheduling/SKILL.md` (A9-L3)"
     },
     {
       "level": 3,
-      "line": 1885,
+      "line": 1893,
       "number": "23.3",
       "title": "Authority"
     },
     {
       "level": 3,
-      "line": 1903,
+      "line": 1911,
       "number": "23.4",
       "title": "Slices"
     },
     {
       "level": 3,
-      "line": 1914,
+      "line": 1922,
       "number": "23.5",
       "title": "Acceptance criteria and tests"
     },
     {
       "level": 3,
-      "line": 1944,
+      "line": 1952,
       "number": "23.6",
       "title": "Not verified"
     },
     {
       "level": 3,
-      "line": 1966,
+      "line": 1974,
       "number": "23.7",
       "title": "Open decisions for the operator (take the recommendation unless the operator says otherwise)"
     },
     {
       "level": 2,
-      "line": 2008,
+      "line": 2016,
       "number": "24",
       "title": "Amendment 135-A10 (approved 2026-12-18): cleaning merged worktrees"
     },
     {
       "level": 3,
-      "line": 2020,
+      "line": 2028,
       "number": "24.1",
       "title": "The design in three parts"
     },
     {
       "level": 3,
-      "line": 2026,
+      "line": 2034,
       "number": "24.2",
       "title": "The rule: remove or keep"
     },
     {
       "level": 3,
-      "line": 2057,
+      "line": 2065,
       "number": "24.3",
       "title": "The command"
     },
     {
       "level": 3,
-      "line": 2077,
+      "line": 2085,
       "number": "24.4",
       "title": "Who deletes, and on what authority"
     },
     {
       "level": 3,
-      "line": 2089,
+      "line": 2097,
       "number": "24.5",
       "title": "The skill"
     },
     {
       "level": 3,
-      "line": 2101,
+      "line": 2109,
       "number": "24.6",
       "title": "`delphi merge cleanup`"
     },
     {
       "level": 3,
-      "line": 2105,
+      "line": 2113,
       "number": "24.7",
       "title": "Superseded decisions"
     },
     {
       "level": 3,
-      "line": 2117,
+      "line": 2125,
       "number": "24.8",
       "title": "Slices"
     },
     {
       "level": 3,
-      "line": 2124,
+      "line": 2132,
       "number": "24.9",
       "title": "Acceptance criteria and tests"
     },
     {
       "level": 3,
-      "line": 2145,
+      "line": 2153,
       "number": "24.10",
       "title": "Not verified"
     }
@@ -882,7 +882,7 @@
   "schema_version": 1,
   "source": {
     "path": "specs/135-the-forge-first-cut-slice-claims-a-finisher-and-a-cross-family-review-that-runs-the-tests.md",
-    "sha256": "630be72b946b9884370affe3d4c879d3d49d60461e08419660dfdb8650b94ddb"
+    "sha256": "cbc20ce334cdf169edeba6622462125ba94e957f231cf485605384fb47a8e771"
   },
   "source_status_at_hash": {
     "line": {
@@ -895,7 +895,7 @@
       },
       "text": "status: approved   # by the operator, 2026-11-20, IN ADVANCE, in a host session (\"build F0 to F2 then we can try F4?\"), said of a plan shown to them in that session (F0 slice claims, F1 a deterministic finisher, F2 a cross-family reviewer that can run the tests, F3 deferred, F4 a replay experiment). This text was written afterwards by an architect agent from that plan and the code; the operator has not read it line by line. No Council has read it. Open decisions (section 11) take their recommendations unless the operator says otherwise. F4 spends the operator's tokens and runs only on the operator's yes for it."
     },
-    "sha256": "630be72b946b9884370affe3d4c879d3d49d60461e08419660dfdb8650b94ddb",
+    "sha256": "cbc20ce334cdf169edeba6622462125ba94e957f231cf485605384fb47a8e771",
     "word": "approved"
   },
   "spec": {
