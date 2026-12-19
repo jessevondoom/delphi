@@ -44,7 +44,6 @@ A project's specs are many, and some of them correct or supersede others. The co
 
 ## Build contract (when you build a slice; `specs/133` §2.1)
 1. **Before code, write the slice's contract:** the criteria this slice closes, by number, and for each the test or check that will show it. A criterion no test can show is a spec defect: report it; do not write a test that proves something else.
-1a. **Ambiguity stops the slice before code.** If the spec can be read two ways and the two readings would behave differently (a different output, refusal, data shape, interface or authority), write no code. Report, as your whole answer: the criterion or section, the two readings in one line each, what each would change, and the question that settles it. An erratum to the spec is cheaper than rework. Wording that changes no behaviour does not stop you (step 7).
 2. **Name the criterion in the test** (`specs/NNN AC-n` in its name, doc comment or assertion message), so a reader can find the test from the spec.
 3. **Build only this slice.** An idea outside it goes to the pull request's follow-up list, not into the diff.
 4. **Done means every criterion has a row** in the pull request's table (`git-pr-packaging` step 5). A slice is not done while one of its criteria has no row, and a row never says "pass" for a test you did not run.
@@ -52,7 +51,6 @@ A project's specs are many, and some of them correct or supersede others. The co
 
 ## Asking for help (`specs/062` §6.5)
 - When you ask for help (`request_help`), point at what the helper must read, with line ranges (`crates/x/src/y.rs#L40-L120`), at most 10 pointers. The helper answers from those under a reading budget; it does not explore for you. If the answer says the budget was hit, ask again with narrower pointers.
-- `ask_family` and Council pointers differ: one shows at most 400 lines, a range goes in the uri (`#L401-L800`), and there is no `lines` field.
 - Read the result's `read` block (what was preloaded, what was not read and why, the tokens read against the budget) and its `next`, which names the pointers that were cut. Leave `reading_budget` at its default unless you can say why the question needs more.
 
 ## Rules

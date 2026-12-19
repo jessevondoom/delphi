@@ -49,7 +49,7 @@ No shell? Call the `check` tool with `kind: handoff` and the envelope's path; it
 ## Pointers for a daemon seat (`ask_family`, `request_council`, `council_open`)
 - One pointer shows at most **400 lines** (and 256 KiB), starting at the range in its URI. A range goes **in the uri**: `specs/098-x.md#L401-L800`. There is no `lines` field: a pointer takes `uri` and `reason` only, and any other key is dropped without a word.
 - A file longer than 400 lines takes several ranged pointers, in 400-line windows (`#L1-L400`, `#L401-L800`, ...), up to 10 pointers a call. Point at the windows that matter, not at the whole file.
-- A seat run through `ask_family` has no tools: it cannot read past its window, whatever the excerpt's last line says. The answer does not yet say when a pointer was cut by its window (draft `specs/099` §8 proposes it), so pass the ranges yourself for any file longer than 400 lines.
+- A seat run through `ask_family` has no tools: it cannot read past its window, whatever the excerpt's last line says. The answer does not yet say when a pointer was cut by its window (a draft amendment to `specs/099` proposes it), so pass the ranges yourself for any file longer than 400 lines.
 - `request_help` is different: with no range it reads the first 200 lines, and its answer's `read` block says what was cut.
 
 ## Briefing a model outside Delphi
