@@ -10,7 +10,7 @@
 //!   tier (a binary cannot carry the front matter `write_file` embeds), and the file is stamped in the
 //!   provenance index at the span's ceiling, so an artifact built from untrusted input stays untrusted.
 
-use crate::tools::{denied, observe, str_arg, with_provenance_header, ActionKind, Classified, Stamp, ToolCtx, ToolError, ToolExec, ToolResult, ToolSpec, ToolTier};
+use crate::tools::{denied, observe, str_arg, with_provenance_header, ActionKind, Classified, ToolCtx, ToolError, ToolExec, ToolResult, ToolSpec, ToolTier};
 use delphi_adapter::claude::ToolDef;
 use delphi_docs::{chart, diagram, htmlkinds, htmlpage, sheetwriter};
 use delphi_core::pathguard::{Access, Guard, Opened};
@@ -470,16 +470,18 @@ pub fn write_artifact(ctx: &mut ToolCtx, target: &Target, bytes: &[u8], tool: &s
     if let Err(e) = held_check(ctx.guard, &[(resolved.to_string(), bytes.to_vec())]) {
         return e;
     }
+    let tier = ctx.span.output_tier(OutputCheck::Unverified);
+    let hash = blake3::hash(bytes).to_hex().to_string();
+    // A copy of a marked file keeps its mark (`specs/145` 145-A2): the index says the tier it was stamped at. Stamped before the
+    // bytes are published, so they are never visible without a mark.
+    let pre = crate::tools::stamp_before(ctx, resolved, bytes, tier);
     let (created, opened) = match ctx.guard.write_atomic_opened(resolved, bytes) {
         Ok(c) => c,
         Err(d) => return denied(d),
     };
-    let tier = ctx.span.output_tier(OutputCheck::Unverified);
-    let hash = blake3::hash(bytes).to_hex().to_string();
-    let Some((zone, rel)) = crate::tools::stamp_key(resolved, &opened) else { return ToolResult::err(format!("{resolved}: its identity could not be established after the write; it is not stamped")) };
-    // A copy of a marked file keeps its mark (`specs/145` 145-A2): the index says the tier it was stamped at.
-    let tier = ctx.index.stamp(zone, &rel, &hash, tier);
-    ctx.stamps.push(Stamp { zone, path: rel, blake3: hash.clone(), tier });
+    let Some(tier) = crate::tools::stamp_after(ctx, resolved, &opened, &pre) else {
+        return ToolResult::err(format!("{resolved}: its identity could not be established after the write; it is stamped by its bytes only"));
+    };
     // `specs/145` §2.2 item 1: one notice for the write (its provenance record is part of it), when the span is marked.
     if let Some(notice) = crate::tools::taint_notice(ctx.span, resolved) {
         ctx.events.push((crate::tools::TAINT_NOTICE.into(), notice));
@@ -513,14 +515,14 @@ pub fn write_artifact(ctx: &mut ToolCtx, target: &Target, bytes: &[u8], tool: &s
         Ok(s) => s,
         Err(e) => return ToolResult::err(format!("the artifact was written but its provenance record could not be: {}", e)),
     };
+    let spre = crate::tools::stamp_before(ctx, side, sidecar.as_bytes(), tier);
     let sopened = match ctx.guard.write_atomic_opened(side, sidecar.as_bytes()) {
         Ok((_, o)) => o,
         Err(d) => return denied(d),
     };
-    let shash = blake3::hash(sidecar.as_bytes()).to_hex().to_string();
-    let Some((szone, srel)) = crate::tools::stamp_key(side, &sopened) else { return ToolResult::err(format!("{side}: its identity could not be established after the write; it is not stamped")) };
-    let stier = ctx.index.stamp(szone, &srel, &shash, tier);
-    ctx.stamps.push(Stamp { zone: szone, path: srel, blake3: shash, tier: stier });
+    if crate::tools::stamp_after(ctx, side, &sopened, &spre).is_none() {
+        return ToolResult::err(format!("{side}: its identity could not be established after the write; it is stamped by its bytes only"));
+    }
     ToolResult::ok(format!("{}; provenance record: {}", head, side))
 }
 
@@ -885,7 +887,7 @@ pub fn specs() -> Vec<ToolSpec> {
 mod tests {
     use super::*;
     use crate::probe::AssumeClean;
-    use crate::tools::Registry;
+    use crate::tools::{Registry, Stamp};
     use delphi_core::pathguard::Zones;
     use delphi_core::provenance::{Index, OriginRules, Span, Tier};
     use std::collections::HashSet;

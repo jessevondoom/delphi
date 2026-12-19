@@ -225,6 +225,12 @@ impl Index {
     /// Frontmatter is never consulted.
     pub fn tier_of(&self, zone: Zone, path: &str, blake3: &str, rules: &OriginRules, clean_at_base: bool) -> Tier {
         let tier = self.lookup(zone, path, blake3).unwrap_or_else(|| origin_default(zone, path, rules, clean_at_base));
+        // A file keeps the mark its bytes carry wherever they now sit (a rename within the zone drops the path's stamp but not the
+        // content's): `specs/145` 145-A2's copy rule, applied on read. It only ever lowers.
+        let tier = match self.content_mark(zone, blake3) {
+            Some(m) => tier.min(m),
+            None => tier,
+        };
         match self.record.as_ref().and_then(|r| r.mark(zone, path, blake3).cap()) {
             Some(cap) => tier.min(cap),
             None => tier,

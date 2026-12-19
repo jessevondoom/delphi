@@ -1485,6 +1485,37 @@ pub(crate) fn stamp_key(logical: &str, opened: &delphi_core::pathguard::Opened) 
     }
 }
 
+/// A stamp made before the bytes are published: under the policy key, with the write's own tier. The bytes then never exist without
+/// a mark, and the content mark (`Index::tier_of`) carries it to wherever they end up, even if the write is not verified.
+pub(crate) struct Prestamp {
+    zone: Zone,
+    key: String,
+    hash: String,
+    tier: Tier,
+}
+
+/// Stamp `bytes` about to be written at `logical`; returns what to hand to [`stamp_after`].
+pub(crate) fn stamp_before(ctx: &mut ToolCtx, logical: &str, bytes: &[u8], tier: Tier) -> Prestamp {
+    let (zone, key) = zone_of(logical);
+    let hash = blake3::hash(bytes).to_hex().to_string();
+    let tier = ctx.index.stamp(zone, &key, &hash, tier);
+    Prestamp { zone, key, hash, tier }
+}
+
+/// Stamp the written file under the identity of what was opened, unless that is the key already stamped; its tier. `None` when the
+/// identity is unresolved (the pre-write stamp and its content mark still hold).
+pub(crate) fn stamp_after(ctx: &mut ToolCtx, logical: &str, opened: &delphi_core::pathguard::Opened, pre: &Prestamp) -> Option<Tier> {
+    // The pre-write stamp is logged once the bytes are published (a refused write logs none), whether or not the identity resolves.
+    ctx.stamps.push(Stamp { zone: pre.zone, path: pre.key.clone(), blake3: pre.hash.clone(), tier: pre.tier });
+    let (zone, key) = stamp_key(logical, opened)?;
+    if zone == pre.zone && key == pre.key {
+        return Some(pre.tier);
+    }
+    let tier = ctx.index.stamp(zone, &key, &pre.hash, pre.tier);
+    ctx.stamps.push(Stamp { zone, path: key, blake3: pre.hash.clone(), tier });
+    Some(tier)
+}
+
 /// Whether a worktree path (relative to the worktree) is one the host runs outside the sandbox: the merge flow's table
 /// ([`crate::worktree::is_host_exec`], GOVERNANCE §5.5), also matched case-folded, since a folded path names the same file on a
 /// case-insensitive disk (`.GitHub/workflows/x.yml` is `.github/workflows/x.yml` there).
@@ -1996,18 +2027,18 @@ fn write_file(ctx: &mut ToolCtx, args: &Value) -> ToolResult {
         Ok(c) => c,
         Err(r) => return r,
     };
+    let mut tier = ctx.span.output_tier(OutputCheck::Unverified);
+    if is_notes_write(path) {
+        // What the span wrote as notes is at most generated content, never more trusted than its writer (`specs/064` §6.3).
+        tier = tier.min(Tier::L3);
+    }
+    // A copy of a marked file keeps its mark (`specs/145` 145-A2): the index says the tier it was stamped at.
+    let pre = stamp_before(ctx, path, final_content.as_bytes(), tier);
     match ctx.guard.write_atomic_opened(path, final_content.as_bytes()) {
         Ok((created, opened)) => {
-            let mut tier = ctx.span.output_tier(OutputCheck::Unverified);
-            if is_notes_write(path) {
-                // What the span wrote as notes is at most generated content, never more trusted than its writer (`specs/064` §6.3).
-                tier = tier.min(Tier::L3);
-            }
-            let Some((zone, rel)) = stamp_key(path, &opened) else { return ToolResult::err(format!("{path}: its identity could not be established after the write; it is not stamped")) };
-            let hash = blake3::hash(final_content.as_bytes()).to_hex().to_string();
-            // A copy of a marked file keeps its mark (`specs/145` 145-A2): the index says the tier it was stamped at.
-            let tier = ctx.index.stamp(zone, &rel, &hash, tier);
-            ctx.stamps.push(Stamp { zone, path: rel, blake3: hash, tier });
+            let Some(tier) = stamp_after(ctx, path, &opened, &pre) else {
+                return ToolResult::err(format!("{path}: its identity could not be established after the write; it is stamped by its bytes only"));
+            };
             if let Some(notice) = taint_notice(ctx.span, path) {
                 ctx.events.push((TAINT_NOTICE.into(), notice));
             }
@@ -3164,7 +3195,17 @@ mod tests {
         let mut ctx = tool_ctx(&guard, &mut span, &mut index, &rules);
         let r = run(&mut ctx, "read_file", &json!({"path": "missions/m1/Sub/Notes.md"}));
         fs::set_permissions(folder.join("Sub"), fs::Permissions::from_mode(0o755)).unwrap();
-        assert!(r.is_error, "a directory the guard cannot open is refused, one fixed outcome: {}", r.content);
+        // Root (or any process with the capability) reads through a 0o111 directory: then the guard can open it, and there is no
+        // refusal to assert; the identity checks above still hold.
+        let privileged = fs::read_dir(folder.join("Sub")).is_ok() && {
+            fs::set_permissions(folder.join("Sub"), fs::Permissions::from_mode(0o111)).unwrap();
+            let open = fs::read_dir(folder.join("Sub")).is_ok();
+            fs::set_permissions(folder.join("Sub"), fs::Permissions::from_mode(0o755)).unwrap();
+            open
+        };
+        if !privileged {
+            assert!(r.is_error, "a directory the guard cannot open is refused, one fixed outcome: {}", r.content);
+        }
     }
 
     /// `specs/116` §5 (review of #1322): when the identity cannot be established, a file in a stamped zone reads at `L0`, never at the
@@ -3215,6 +3256,49 @@ mod tests {
         assert_eq!(observe(&mut ctx, "missions/m1/notes.md", &bytes, &opened), Tier::L0);
     }
 
+    /// `specs/116` §5 (review of #1322), extending spec 145-A2's copy rule to reads: a stamped file moved within the zone keeps its mark
+    /// (its bytes carry it), a file whose bytes differ is unaffected, and bytes published by a write that could not be verified still
+    /// read at the tier they were stamped at, wherever they sit.
+    #[test]
+    fn spec_116_a_mark_follows_the_bytes_on_a_rename_and_after_an_unverified_write() {
+        let pa = "a".repeat(32);
+        let (_t, ws, guard) = finding_ws(&[("m1", &pa), ("m3", &pa)]);
+        let rules = OriginRules::with_defaults();
+        let dir = ws.join("local/sessions/m1");
+        fs::write(dir.join("a.md"), "marked notes\n").unwrap();
+        fs::write(dir.join("other.md"), "different notes\n").unwrap();
+        let mut index = Index::new();
+        index.stamp(Zone::Local, "missions/m1/a.md", &blake3::hash(b"marked notes\n").to_hex().to_string(), Tier::L0);
+        let tier_of = |index: &mut Index, p: &str| {
+            let mut span = Span::root("sp9");
+            let mut ctx = tool_ctx(&guard, &mut span, index, &rules);
+            let r = run(&mut ctx, "read_file", &json!({"path": p}));
+            assert!(!r.is_error, "{p}: {}", r.content);
+            r.content.lines().next().unwrap().to_string()
+        };
+        assert!(tier_of(&mut index, "missions/m1/a.md").contains("tier L0 "));
+        // Moved within the zone: the path's stamp is gone, the bytes' mark is not.
+        fs::rename(dir.join("a.md"), dir.join("moved.md")).unwrap();
+        assert!(tier_of(&mut index, "missions/m1/moved.md").contains("tier L0 "), "a rename keeps the mark");
+        // Different bytes are unaffected: they read at the default their path has.
+        assert!(tier_of(&mut index, "missions/m1/other.md").contains("tier L3 "), "unmarked bytes keep their own tier");
+
+        // A write that cannot be verified (the target is replaced right after the rename) has already been stamped, so what is
+        // published reads at the write's own tier wherever it sits.
+        let body = b"written at L0\n";
+        let pre = stamp_before(&mut tool_ctx(&guard, &mut Span::root("sp9"), &mut index, &rules), "missions/m1/research/w.md", body, Tier::L0);
+        let swap = dir.join("research/w.md");
+        let failed = guard.write_atomic_opened_with("missions/m1/research/w.md", body, &|| {
+            fs::remove_file(&swap).unwrap();
+            fs::write(&swap, body).unwrap();
+        });
+        assert!(failed.is_err(), "the write is refused when the target is not the file written");
+        drop(pre);
+        assert!(tier_of(&mut index, "missions/m1/research/w.md").contains("tier L0 "), "published bytes keep the write's stamp");
+        fs::rename(&swap, dir.join("research/w2.md")).unwrap();
+        assert!(tier_of(&mut index, "missions/m1/research/w2.md").contains("tier L0 "));
+    }
+
     /// `specs/116` §5 (review of #1322): the key follows the descriptor that was opened, not the caller's spelling of the path.
     #[test]
     fn spec_116_the_key_follows_what_was_opened_not_the_spelling() {
@@ -3258,10 +3342,10 @@ mod tests {
             let (ka, kb) = (zone_of(a), zone_of(b));
             assert!(ka.0 == z && kb.0 == z && ka.1 == a && kb.1 == b && ka.1 != kb.1, "{a} / {b}");
         }
-        index.stamp(lower.0, &lower.1, "h1", Tier::L2);
-        index.stamp(upper.0, &upper.1, "h1", Tier::L1);
-        assert_eq!(index.tier_of(lower.0, &lower.1, "h1", &rules, true), Tier::L2);
-        assert_eq!(index.tier_of(upper.0, &upper.1, "h1", &rules, true), Tier::L1);
+        index.stamp(lower.0, &lower.1, "h1", Tier::L3);
+        index.stamp(upper.0, &upper.1, "h2", Tier::L2);
+        assert_eq!(index.tier_of(lower.0, &lower.1, "h1", &rules, true), Tier::L3);
+        assert_eq!(index.tier_of(upper.0, &upper.1, "h2", &rules, true), Tier::L2);
         // No stamp for a spelling: the folded glob still holds it at the lowest tier.
         let other = zone_of("MISSIONS/m1/FINDINGS/a.md");
         assert_eq!(index.tier_of(other.0, &other.1, "h1", &rules, true), Tier::L0);

@@ -459,8 +459,16 @@ impl Guard {
     /// the target must still be that very file (same device and inode) when the rename is done. When it is not (something replaced the
     /// target after the rename), the write is refused, so no stamp is ever keyed by a guess.
     pub fn write_atomic_opened(&self, logical: &str, bytes: &[u8]) -> Result<(bool, Opened), Denied> {
+        self.write_atomic_opened_with(logical, bytes, &|| {})
+    }
+
+    /// [`Guard::write_atomic_opened`], running `after_rename` once the bytes are published and before they are verified (a seam for
+    /// tests that replace the target at that moment).
+    #[doc(hidden)]
+    pub fn write_atomic_opened_with(&self, logical: &str, bytes: &[u8], after_rename: &dyn Fn()) -> Result<(bool, Opened), Denied> {
         use std::os::fd::AsRawFd;
         let (created, file, dir, name, root) = self.write_atomic_keep(logical, bytes)?;
+        after_rename();
         let rel = rel_of_fd(file.as_raw_fd(), &root);
         let same = fd_ino(file.as_raw_fd()).is_some() && fd_ino(file.as_raw_fd()) == path_ino(dir.as_raw_fd(), &name);
         if !same || rel.is_none() {
