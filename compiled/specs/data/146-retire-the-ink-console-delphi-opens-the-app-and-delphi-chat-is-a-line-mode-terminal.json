@@ -390,7 +390,7 @@
       "level": 2,
       "line": 1105,
       "number": "18",
-      "title": "Amendment 146-A7 (draft, 2026-12-18, revision 8): a terminal allow is the card code"
+      "title": "Amendment 146-A7 (draft, 2026-12-18, revision 9): a terminal allow is the card code"
     },
     {
       "level": 3,
@@ -402,29 +402,29 @@
       "level": 3,
       "line": 1120,
       "number": "18.2",
-      "title": "The correction (revisions 7 and 8: typing the card code allows)"
+      "title": "The correction (revisions 7 to 9: typing the card code allows)"
     },
     {
       "level": 3,
-      "line": 1163,
+      "line": 1164,
       "number": "18.3",
       "title": "Acceptance criteria"
     },
     {
       "level": 3,
-      "line": 1186,
+      "line": 1191,
       "number": "18.4",
       "title": "Slices"
     },
     {
       "level": 3,
-      "line": 1195,
+      "line": 1200,
       "number": "18.5",
       "title": "Options considered"
     },
     {
       "level": 3,
-      "line": 1204,
+      "line": 1209,
       "number": "18.6",
       "title": "Review"
     }
@@ -432,7 +432,7 @@
   "schema_version": 1,
   "source": {
     "path": "specs/146-retire-the-ink-console-delphi-opens-the-app-and-delphi-chat-is-a-line-mode-terminal.md",
-    "sha256": "f70c2c1969ec1303a9b5d25f59be4d164d7f89d9c8c54c14f7103b5372532721"
+    "sha256": "51921777e1bb0f3da3a1031446175145b955cb2259cecb927d8ddfc3c1124704"
   },
   "source_status_at_hash": {
     "line": {
@@ -445,7 +445,7 @@
       },
       "text": "status: approved"
     },
-    "sha256": "f70c2c1969ec1303a9b5d25f59be4d164d7f89d9c8c54c14f7103b5372532721",
+    "sha256": "51921777e1bb0f3da3a1031446175145b955cb2259cecb927d8ddfc3c1124704",
     "word": "approved"
   },
   "spec": {

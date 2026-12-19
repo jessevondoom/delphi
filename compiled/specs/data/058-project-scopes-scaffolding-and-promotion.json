@@ -474,7 +474,7 @@
       "level": 2,
       "line": 1948,
       "number": "26",
-      "title": "Amendment 058-A14: a terminal allow is proven by a card code, not by paste markers (draft, 2026-12-18, revision 3)"
+      "title": "Amendment 058-A14: a terminal allow is proven by a card code, not by paste markers (draft, 2026-12-18, revision 4)"
     },
     {
       "level": 3,
@@ -510,7 +510,7 @@
   "schema_version": 1,
   "source": {
     "path": "specs/058-project-scopes-scaffolding-and-promotion.md",
-    "sha256": "8a57dd167bc8c4b6dd7280a4465c18df369d073587f1a6d2184ac5addc3ab99e"
+    "sha256": "0804c0af0fd1b3ff123d6eed8b05feab38196acfe02791df01470614d92069e5"
   },
   "source_status_at_hash": {
     "line": {
@@ -523,7 +523,7 @@
       },
       "text": "status: approved   # approved and ratified by the operator on 2026-10-30; this spec is the explicit authorization to amend the project-clean rule in 006"
     },
-    "sha256": "8a57dd167bc8c4b6dd7280a4465c18df369d073587f1a6d2184ac5addc3ab99e",
+    "sha256": "0804c0af0fd1b3ff123d6eed8b05feab38196acfe02791df01470614d92069e5",
     "word": "approved"
   },
   "spec": {
