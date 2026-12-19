@@ -97,7 +97,7 @@ test('spec 138a AC-5 answer and control commands are called only from Card.tsx a
   // K2), which sends only what `fetchAnswerArg` built from the card, the choice, the ticks and the nonce.
   const card = all.find((f) => f.name === 'screens/Card.tsx')!.text;
   assert.equal([...card.matchAll(/\bbridge\.answer\(/g)].length, 3);
-  assert.match(card, /const send = \(d: Decision\) => \{[\s\S]{0,200}guard\.current\?\.accepts\(\) \|\| !nonce[\s\S]{0,200}bridge\.answer\(answerArg\(card, d, reason, nonce\)\)/);
+  assert.match(card, /const send = \(d: Decision, trusted = false\) => \{[\s\S]{0,200}guard\.current\?\.accepts\(\) \|\| !nonce[\s\S]{0,200}bridge\.answer\(answerArg\(card, d, reason, nonce, trusted\)\)/);
   assert.match(card, /const sendSource = \(choice: SourceChoice\) => \{[\s\S]{0,200}guard\.current\?\.accepts\(\) \|\| !nonce[\s\S]{0,120}const arg = sourceAnswerArg\(card, choice, kind, nonce\);\s*if \(!arg\) return;[\s\S]{0,300}bridge\.answer\(arg\)/);
   assert.equal([...card.matchAll(/\bsendSource\b/g)].length, 2, 'defined once and handed to the source card body once');
   assert.match(card, /const sendFetch = \(choice: FetchChoice\) => \{[\s\S]{0,200}guard\.current\?\.accepts\(\) \|\| !nonce[\s\S]{0,120}const arg = fetchAnswerArg\(card, choice, ticked, nonce\);\s*if \(!arg\) return;[\s\S]{0,300}bridge\.answer\(arg\)/);
