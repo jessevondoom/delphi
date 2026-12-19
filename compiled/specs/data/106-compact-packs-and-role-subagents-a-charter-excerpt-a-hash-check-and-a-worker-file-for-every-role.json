@@ -346,61 +346,61 @@
     },
     {
       "level": 3,
-      "line": 642,
+      "line": 643,
       "number": "18.1",
       "title": "Why"
     },
     {
       "level": 3,
-      "line": 646,
+      "line": 647,
       "number": "18.2",
       "title": "The changes"
     },
     {
       "level": 3,
-      "line": 701,
+      "line": 702,
       "number": "18.3",
       "title": "Net effect"
     },
     {
       "level": 3,
-      "line": 705,
+      "line": 706,
       "number": "18.4",
       "title": "Acceptance criteria (each with its test, spec 133)"
     },
     {
       "level": 3,
-      "line": 743,
+      "line": 744,
       "number": "18.5",
       "title": "Slices and merge order"
     },
     {
       "level": 3,
-      "line": 757,
+      "line": 758,
       "number": "18.6",
       "title": "Required review"
     },
     {
       "level": 3,
-      "line": 766,
+      "line": 767,
       "number": "18.7",
       "title": "Decisions for the operator"
     },
     {
       "level": 3,
-      "line": 770,
+      "line": 771,
       "number": "18.8",
       "title": "Simpler alternative considered"
     },
     {
       "level": 3,
-      "line": 774,
+      "line": 775,
       "number": "18.9",
       "title": "What is not verified"
     },
     {
       "level": 3,
-      "line": 781,
+      "line": 782,
       "number": "18.10",
       "title": "Erratum 106-A9-E1 (draft): the orchestrator's size bound in AC 4, and X10's punctuation"
     }
@@ -408,7 +408,7 @@
   "schema_version": 1,
   "source": {
     "path": "specs/106-compact-packs-and-role-subagents-a-charter-excerpt-a-hash-check-and-a-worker-file-for-every-role.md",
-    "sha256": "975991dc8e6d77ad4c2c0b333af377afe2834b5cf0aef2bd602f3365fa3f0b38"
+    "sha256": "b80006ac1bf426194f8451cc44932991ff68d933e02f2adbffbcfeaf56a0d01a"
   },
   "source_status_at_hash": {
     "line": {
@@ -421,7 +421,7 @@
       },
       "text": "status: approved   # by the operator, 2026-11-13, in a host session (\"approve all your plans and suggestions and go\"). The approval was given to the plan this spec carries out (workstream 2: a deterministic governance digest with the full charter by reference, `pack_hash` in `list_roles`, fetch-if-changed, agent files for every role) BEFORE this text was written; the operator has not read the text."
     },
-    "sha256": "975991dc8e6d77ad4c2c0b333af377afe2834b5cf0aef2bd602f3365fa3f0b38",
+    "sha256": "b80006ac1bf426194f8451cc44932991ff68d933e02f2adbffbcfeaf56a0d01a",
     "word": "approved"
   },
   "spec": {
