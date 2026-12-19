@@ -1945,9 +1945,9 @@ Each test names its criterion (`specs/058 A13 AC-n`, per `specs/133` §2.1). Eac
 
 Revision 1 (`510a700c`): the `red-team` read (gpt-6.2-sol, cross-family to the Claude author), posted on #1308 by the `orchestrator` on the red-team's behalf: 2 P0, 3 P1, P2s. Revision 2 (`0319e5ab`) answered them and was re-read the same way: 2 P0, 2 P1. Revision 3 (this text) answers those: P0-1 by R6's single minimum and AC-A13-12a and 12b, P0-2 by R7's removal of the early-enable exception, P1-1 by R4 and OD-4 and AC-A13-5, P1-2 by AC-A13-2(d), AC-A13-3 and AC-A13-9a. It has not been re-read. Still required before approval: the red-team's read of revision 3 and the strategist's scope audit.
 
-## 26. Amendment 058-A14: a terminal allow is proven by a card code, not by paste markers (draft, 2026-12-18, revision 5)
+## 26. Amendment 058-A14: a terminal allow is proven by a card code, not by paste markers (draft, 2026-12-18, revision 6)
 
-**Status: draft.** This is a proposal and not permission. It is paired with 146-A7 revision 7 (146 §18) on PR #1330. The operator's approval of #1330 ("1330 is approved", 2026-12-18) takes effect once a red-team read of both amendments finds no P0. Sections before §26 are not edited; where they differ, this section governs once it is approved.
+**Status: draft.** This is a proposal and not permission. It is paired with 146-A7 revision 11 (146 §18) on PR #1330. The operator's approval of #1330 ("1330 is approved", 2026-12-18) takes effect once a red-team read of both amendments finds no P0. Sections before §26 are not edited; where they differ, this section governs once it is approved.
 
 ### 26.1 Why
 
@@ -1989,6 +1989,7 @@ A match shows only that whoever sent the line knew the code. It doesn't prove th
    - **A match** resolves the card in the same critical section and issues the one-use token of item 5, with `tty_card_code` evidence. The token binds the `action` with the other fields of item 5. A later attempt on the same card, right or wrong, is refused as `card_resolved` and spends nothing.
    - **A mismatch** spends a strike. Only an allow form that carries a code can spend a strike. An allow form with no code, a line inside the focus guard, and input queued before the card was printed spend nothing.
    - **The strike budget is three per card,** shared by every client and reconnect. It carries over to every replacement of the same request, so replacing a card doesn't reset it.
+   - **`approval.challenge_withdraw {card_id}`** from the session that received the challenge ends it for good: the code stops working for every client, and the daemon acknowledges. The terminal can't allow that card after that; the app still can.
    - **Once the budget is spent,** the terminal can't allow that card. Deny and details still work, and the app's `app_button` path doesn't depend on the terminal's strikes.
    - **Concurrent attempts are serialised.** A correct attempt that races a third wrong one is decided in the order the broker takes them.
 5. **Drawing the code.**
@@ -2032,7 +2033,7 @@ A match shows only that whoever sent the line knew the code. It doesn't prove th
   - a correct attempt racing the third wrong one is decided by broker order
   - `app_button` still approves
   - deny and details still work
-- **AC-A14-3 (drawing).** The test seam forces a replacement draw equal to each earlier code of the request in turn; a different code results each time. A failing random source gives `no_terminal_evidence`.
+- **AC-A14-3 (drawing).** The test seam forces a replacement draw equal to each earlier code of the request in turn; a different code results each time. After a request's 8th code, its next replacement gets `no_terminal_evidence` from `approval.challenge`, any `approval.attempt` on it is refused, and `app_button` still approves it. After `approval.challenge_withdraw` is acknowledged, the right code is refused. A failing random source gives `no_terminal_evidence`.
 - **AC-A14-4 (the challenge boundary).** No code is sent when:
   - the peer is a descendant of a Delphi-launched span
   - the session has no console secret
@@ -2054,4 +2055,4 @@ The red-team read of revision 1, posted on #1330: request changes, P0 1 · P1 3 
 | P1: `tty_line` doing two jobs; stale clauses | the separate `tty_card_code` origin, `tty_line` kept for planning words, and items 2, 4, 6, 7 and 8 and G-4 superseded explicitly (items 1, 2 and 6); E4 kept separate (item 7) |
 | P2: the ACs conflate cases | 146 AC-A7-1 is split into silent pre-card input, mismatch and ineligible cases (146 §18.3) |
 
-The confirming read of revision 2 (the red-team subagent on openai gpt-6.2-sol, not receipted) found P0 1 · P1 2 · P2 2. Revision 3 answers it: the attempt carries and binds its `action`, and a match resolves the card in the same step (item 4, AC-A14-2); the guarantee is narrowed to what a match shows, with the bound and its assumptions (§26.2). The P0 and P2s are answered in 146 §18 revision 8. The red-team subagent's read of revision 4 asked for a stated limit on replacements; revision 5 caps a request at 8 codes (item 5, §26.2). Receipted read t_0006 of 146 revision 8 asked that a replacement exclude every earlier code of the request; revision 4 does (item 5).
+The confirming read of revision 2 (the red-team subagent on openai gpt-6.2-sol, not receipted) found P0 1 · P1 2 · P2 2. Revision 3 answers it: the attempt carries and binds its `action`, and a match resolves the card in the same step (item 4, AC-A14-2); the guarantee is narrowed to what a match shows, with the bound and its assumptions (§26.2). The P0 and P2s are answered in 146 §18 revision 8. The subagent's read of revision 5 found no P0; revision 6 adds the withdrawal (item 4), the cap test (AC-A14-3) and the pairing note. The red-team subagent's read of revision 4 asked for a stated limit on replacements; revision 5 caps a request at 8 codes (item 5, §26.2). Receipted read t_0006 of 146 revision 8 asked that a replacement exclude every earlier code of the request; revision 4 does (item 5).

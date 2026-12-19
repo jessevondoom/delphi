@@ -24,7 +24,7 @@ tags: [spec, console, tui, app, control-plane, chat, ci, retirement]
 > **Amendment 146-A3 (§14) was approved by the operator on 2026-12-11:** "146-A3 is approved, but run the red team review to ensure there are no p0s". It reclasses rows 10, 22, 28, 29, 30, 41 and 43 (138b C1-C3) to `terminal` with named commands, so R1 no longer waits on C1-C3; 138b P4b and P6 go ahead.
 > **Amendment 146-A4 (§15) was approved by the operator on 2026-12-11** ("yes i approve 146-A4 and please do run red team passes"): row 9 (timers) is kept at a terminal (chat `/timer`, `delphi timers`); the app has no timers, and 138b P6 is narrowed to the restart banner.
 > **Amendment 146-A5 (§16) was approved by the operator on 2026-12-12** ("1139 and 1140 are approved, merge them. 1137 has conflicts — get it ready and i'll merge it"): row 12 is met by the app's in-place "Show all"; rows 40 and 53 are brought into the app by 138b's new slices P8 and P9 (138b-A7).
-> **Amendment 146-A7 (§18) is a draft** (2026-12-18, revision 10), not yet approved: a card that `delphi chat` can allow carries a 4-character code, and typing the code allows it. The console stays in line mode with no paste markers. It pairs with 058-A14.
+> **Amendment 146-A7 (§18) is a draft** (2026-12-18, revision 11), not yet approved: a card that `delphi chat` can allow carries a 4-character code, and typing the code allows it. The console stays in line mode with no paste markers. It pairs with 058-A14.
 
 ---
 
@@ -1102,7 +1102,7 @@ A cross-family red-team read (t_0008, openai gpt-6.2-sol, 2026-12-13) found **no
 | P2: hints must reach a working command | The hint test parses against `CMDS`; G3's dependency on P4a is named |
 
 
-## 18. Amendment 146-A7 (draft, 2026-12-18, revision 10): a terminal allow is the card code
+## 18. Amendment 146-A7 (draft, 2026-12-18, revision 11): a terminal allow is the card code
 
 **Status: draft.** This is a proposal and not permission. It takes effect only when the operator approves it, after a cross-family red-team read (§18.6).
 - **Drafted** on 2026-12-18 by the orchestrator session, after the builder of spec 058 E3-S2 part 2 found that the two specs conflict.
@@ -1117,7 +1117,7 @@ A cross-family red-team read (t_0008, openai gpt-6.2-sol, 2026-12-13) found **no
 
 So under 058 as written the terminal "yes" could not carry evidence, and once approvals go through the ledger (058 E3-S2 part 2), `delphi chat` could no longer allow a card at all. AC-3 would then fail. Amendment 058-A14 (058 §26) resolves the conflict on 058's side.
 
-### 18.2 The correction (revisions 7 to 10: typing the card code allows)
+### 18.2 The correction (revisions 7 to 11: typing the card code allows)
 
 Revisions 1 to 5 tried to prove a terminal "yes" was typed by using raw mode and bracketed paste. Five red-team reads found that a terminal can't prove either of two things: that it frames every paste, and that leftover pasted input can't reach the shell after `delphi chat` exits. On 2026-12-18 the operator chose a different design: "short code works. 4 characters, letters and numbers". Revision 7 also takes the operator's follow-up: "leave off the "y " and just do the code it makes more sense".
 
@@ -1136,12 +1136,12 @@ Revisions 1 to 5 tried to prove a terminal "yes" was typed by using raw mode and
    3. **`a`, `s`, `/a` or `/s`, a space, then a code-shaped rest** is a code attempt for "similar" or "this session". A Red card, or a card where the scope isn't allowed (058 §26.3 item 4), refuses it with no strike and no comparison.
    4. **`n`, `no`, an empty line, `d`, `/n`, `/d`** deny or show details, with no code.
    5. **`y`, `yes` or `/y`, alone or followed by anything,** isn't an answer and spends no strike. `delphi chat` prints `type the card's code to allow it`, and the prompt again. The line is dropped, never sent as chat, since it may hold the code.
-   6. **Any other line** is ordinary chat, but it is **held**, not sent, while the card's code is live. `delphi chat` prints `(held until this card is answered)` and the prompt again. When the card is resolved, expires, is answered in the app, or can no longer be allowed from the terminal, the held lines are sent in order. So whether a line is sent never depends on the code while the code can still allow the card. `a moment` is this form.
+   6. **Any other line** is ordinary chat, but it is **held**, not sent, while the card's code is live. `delphi chat` prints `(held until this card is answered)` and the prompt again. Held lines are sent in order only after the daemon confirms the challenge is over for good: the card is resolved, expires or is answered in the app, its strikes are spent, or the daemon acknowledges `approval.challenge_withdraw` (058 §26.3 item 4). If `delphi chat` fails locally (a failed flush) or loses the connection without that confirmation, it discards the held lines and says so, rather than sending them. Escaped (`\`) lines are held and released by the same rule. So whether a line is sent never depends on the code while the code can still allow the card. `a moment` is this form.
 
    A code attempt goes only to `approval.attempt` (058 §26.3 item 4), never to the planner, the transcript or a log. A wrong one spends one strike (item 5) and prints `that code doesn't match this card (n strikes left): type the 4 characters shown`, then the prompt again. While a card waits, a short chat word that happens to be code-shaped is read as an attempt; the prompt line says so with `(\ sends a line as chat)`.
 5. **Three strikes per card.** The daemon counts them across every client, reconnect and replacement of the same request, and decides a last-strike race in its own order (058 §26.3 item 4). After the third, `delphi chat` prints `too many wrong codes: approve this card in the Delphi app`, and the card can't be allowed from the terminal. Deny and details still work, and so does the app.
 6. **The input boundary.** A line counts as typed against the prompt only if `delphi chat` reads it after printing the prompt and after the 300 ms focus guard. That shows when the line was read, not when typing began.
-   - **Once for each new or replacement challenge,** right after writing the prompt, `delphi chat` discards all terminal input it hasn't read yet, complete lines and an unfinished line alike, with `tcflush(TCIFLUSH)`. If the flush fails, the terminal can't allow that card, and the app line is printed. If `FIONREAD` reported unread bytes just before, it prints `(input typed before this card may have been discarded)`; the notice is a courtesy, and the tests check the discard, not the notice. Lines it had already read are handled as pre-card input. Input that arrives between the check and the flush may be discarded without the notice; nothing discarded is ever an answer.
+   - **Once for each new or replacement challenge,** right after writing the prompt, `delphi chat` discards all terminal input it hasn't read yet, complete lines and an unfinished line alike, with `tcflush(TCIFLUSH)`. If the flush fails, `delphi chat` sends `approval.challenge_withdraw`, the terminal can't allow that card, and the app line is printed. If `FIONREAD` reported unread bytes just before, it prints `(input typed before this card may have been discarded)`; the notice is a courtesy, and the tests check the discard, not the notice. Lines it had already read are handled as pre-card input. Input that arrives between the check and the flush may be discarded without the notice; nothing discarded is ever an answer.
    - **Pre-card input and lines inside the guard** are never answers and spend no strike. A line of forms 0, 2, 3 or 5 among them is dropped: it isn't sent, stored or logged, and `delphi chat` prints `too soon: type the code again`. Other lines are held, as form 6 says.
    - **When a card is replaced,** its old code stops working and the new card's prompt is printed through the same boundary. A line read after the new prompt is checked against the new card and, if wrong, spends a strike, since the budget is shared.
 7. **Where the terminal has no evidence.**
@@ -1174,7 +1174,8 @@ Revisions 1 to 5 tried to prove a terminal "yes" was typed by using raw mode and
 - **AC-A7-2 (the input boundary).** The test is `spec_146_a7_early_input_is_never_an_answer`. In each case, no attempt or answer is sent, no strike is spent, and the code-shaped line is in no chat message, transcript or log:
   - a `4KQ7` line queued unread before the prompt is printed
   - a partial `4KQ` typed before the prompt and finished with `7` and Enter after it (the partial is discarded; the notice isn't asserted)
-  - a failing `tcflush` (by the test seam): the card can't be allowed from the terminal
+  - a failing `tcflush` (by the test seam): the card can't be allowed from the terminal, and held lines are sent only after the daemon acknowledges the withdrawal
+  - a dropped connection with lines held: they are discarded, not sent
   - a `4KQ7` read inside the focus guard (the `too soon` line is printed)
   - a `y 4KQ7` read inside the focus guard
   - an `a 4KQ7` read inside the focus guard
@@ -1219,6 +1220,7 @@ No raw-mode reader is built. No gate path changes.
 | 7 | revision 6 with 058-A14 | changes, P0 1 · P1 3 · P2 1; the red-team subagent on openai gpt-6.2-sol, not receipted |
 | 8 | revision 7, `30b1f4c37`, 146 only | changes, P0 1 (058-A14 not in the batch: an evidence gap, not a bypass) · P1 4 · P2 2; receipted, `ask_family` t_0005 (openai, gpt-6.2-sol, cross-family) |
 | 9 | revision 7 with 058-A14 revision 2 | changes, P0 1 · P1 2 · P2 2; the red-team subagent on openai gpt-6.2-sol, not receipted |
+| 12 | revision 10 with 058-A14 revision 5, `f6c5317db` | changes, P0 0 · P1 1 · P2 1; the red-team subagent on openai gpt-6.2-sol, not receipted |
 | 11 | revision 9 with 058-A14 revision 4, `e1b1bf440` | changes, P0 1 · P1 2 · P2 1; the red-team subagent on openai gpt-6.2-sol, not receipted |
 | 10 | revision 8, `a064b8d48`, 146 only | changes, P0 1 (058-A14's excerpt pointer wasn't on the branch: an evidence gap) · P1 3 · P2 1; receipted, `ask_family` t_0006 (openai, gpt-6.2-sol, cross-family) |
 
@@ -1231,4 +1233,4 @@ Revision 7 answered reads 6 and 7. Revision 8 answers reads 8 and 9:
 - the walkthrough has a pass condition, and the `y 4KQ7` hint is in the grammar;
 - the attempt carries its action, and a match resolves the card in one step (058 §26.3 item 4).
 
-Revision 9 answers read 10: a line holding the live code is never sent as chat, escaped or not (item 4, form 0); the prompt boundary is one flush of all unread input with a notice that claims nothing it can't observe (item 6); a replacement excludes every earlier code of the request (058 §26.3 item 5); the guarantee says "only by chance"; AC-A7-2 adds the scoped, malformed, escaped and replacement cases. Inventory row 66, raised by reads 8 and 10, came from `main`; `main` is merged in and it is no longer in this pull request's diff. Revision 10 answers read 11: form 0 is checked before every other rule, and `s 4KQ77` moves to the dropped cases (P0); ordinary chat is held while the code is live, so sending never reveals a match (form 6); replacements are capped (058 §26.3 item 5) and the bound restated; the flush runs once per challenge, fails closed, and the tests don't assert the notice. A receipted cross-family read of revision 10, with 058-A14, is required. The operator's approval ("1330 is approved", 2026-12-18) takes effect once a red-team read finds no P0.
+Revision 9 answers read 10: a line holding the live code is never sent as chat, escaped or not (item 4, form 0); the prompt boundary is one flush of all unread input with a notice that claims nothing it can't observe (item 6); a replacement excludes every earlier code of the request (058 §26.3 item 5); the guarantee says "only by chance"; AC-A7-2 adds the scoped, malformed, escaped and replacement cases. Inventory row 66, raised by reads 8 and 10, came from `main`; `main` is merged in and it is no longer in this pull request's diff. Revision 10 answers read 11: form 0 is checked before every other rule, and `s 4KQ77` moves to the dropped cases (P0); ordinary chat is held while the code is live, so sending never reveals a match (form 6); replacements are capped (058 §26.3 item 5) and the bound restated; the flush runs once per challenge, fails closed, and the tests don't assert the notice. Revision 11 answers read 12, which found no P0: held chat is released only after the daemon confirms the challenge is over, and discarded otherwise (form 6, item 6, AC-A7-2); the cap gets its test (058 AC-A14-3). The receipted reads of revisions 9 and 10 got no answer from the daemon under a machine load near 87. The operator's approval ("1330 is approved", 2026-12-18) takes effect once a red-team read finds no P0.
