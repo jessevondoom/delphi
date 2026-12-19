@@ -407,6 +407,36 @@
     {
       "level": 2,
       "line": 1076,
+      "number": null,
+      "title": "6J. Amendment 001-A11 (approved 2026-12-19): one header per message; a role's result is shown in its own voice"
+    },
+    {
+      "level": 3,
+      "line": 1083,
+      "number": null,
+      "title": "6J.1 Every insertion and replacement"
+    },
+    {
+      "level": 3,
+      "line": 1099,
+      "number": null,
+      "title": "6J.2 Unchanged"
+    },
+    {
+      "level": 3,
+      "line": 1108,
+      "number": null,
+      "title": "6J.3 Acceptance criteria"
+    },
+    {
+      "level": 3,
+      "line": 1121,
+      "number": null,
+      "title": "6J.4 Slice"
+    },
+    {
+      "level": 2,
+      "line": 1125,
       "number": "7",
       "title": "Verification Plan"
     }
@@ -414,7 +444,7 @@
   "schema_version": 1,
   "source": {
     "path": "specs/001-governance-and-manifests.md",
-    "sha256": "c5e22c88e7281957741619e81516923b4432c7bd1bcc58f8b0dc5b150afccd9d"
+    "sha256": "f429211a0adf4eab513bc070b1f22f8c6288c1e3938560e43fa80f2c580e4f55"
   },
   "source_status_at_hash": {
     "line": {
@@ -427,7 +457,7 @@
       },
       "text": "status: approved   # by the operator, 2026-10-23, after Council 002"
     },
-    "sha256": "c5e22c88e7281957741619e81516923b4432c7bd1bcc58f8b0dc5b150afccd9d",
+    "sha256": "f429211a0adf4eab513bc070b1f22f8c6288c1e3938560e43fa80f2c580e4f55",
     "word": "approved"
   },
   "spec": {
@@ -442,10 +472,10 @@
   "summary": {
     "kind": "quote",
     "span": {
-      "end": 3059,
+      "end": 3231,
       "end_line": 36,
       "line": 31,
-      "start": 2568
+      "start": 2740
     },
     "text": "This specification defines the machine-validated schemas and runtime contracts that enforce [GOVERNANCE.md](../GOVERNANCE.md):\n1. Declarative **Agent Manifest Schema** (`agents/<role>/AGENT.md`).\n2. Progressive-Disclosure **Skill Package Schema** (`skills/<skill>/SKILL.md` + `scripts/`).\n3. Inter-Agent **Structured Handoff Envelope** (`HandoffEnvelope`).\n4. Knowledge Base & Memory **Provenance / Information Flow Control (IFC) Frontmatter**.\n5. **Canonical Role IDs & Theme Packs** (§6)."
   }
