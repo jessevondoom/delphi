@@ -1447,13 +1447,13 @@ fn the_decision_inbox_approves_one_card_bound_to_its_payload_and_shift_tab_chang
     assert!(!e.ws.join("team/specs/009-e2e.md").exists(), "nothing is written before the answer");
     std::thread::sleep(Duration::from_millis(400)); // the guard, from when the detail opened
     c.type_keys("1");
-    c.wait_for("Nothing needs you");
-    c.type_keys("\x1b");
-    c.wait_for("Drafted specs/009-e2e.md.");
-    assert!(std::fs::read_to_string(e.ws.join("team/specs/009-e2e.md")).unwrap().contains("# E2E spec"));
-    // The reply can appear a frame before the status line settles, so wait for it rather than assert on one snapshot.
-    c.wait_for("delphi v");
-    assert_eq!(c.ctrl_c_out(), 0);
+    // Spec 058 §27 (A15): the frozen full-screen console sends a plain console allow, which the daemon no longer takes (a terminal yes is
+    // a `tty_confirm` from `delphi chat`, and the frozen ui gets no such path). It shows the daemon's refusal, which points to the app,
+    // and the card stays pending: nothing is written.
+    c.wait_for("approve in the Delphi app");
+    std::thread::sleep(Duration::from_millis(300));
+    assert!(!e.ws.join("team/specs/009-e2e.md").exists(), "a refused allow writes nothing");
+    let _ = c.ctrl_c_out();
     let _ = Command::new(DELPHI).args(["daemon", "stop", "--workspace", "e2e", "--home"]).arg(&e.home).env("DELPHI_E2E_KEY", KEY).output();
 }
 
