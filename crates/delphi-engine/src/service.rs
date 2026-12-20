@@ -6324,6 +6324,7 @@ impl EngineService {
         let m = self.mission(p["mission_id"].as_str()).await?;
         let usd = p["usd"].as_f64().filter(|u| u.is_finite() && *u > 0.0 && *u <= 10_000.0).ok_or_else(|| err(code::INVALID_PARAMS, "`usd` must be a number above 0 and at most 10000"))?;
         let cap = delphi_core::budget::usd_to_micro(usd);
+        let _held = crate::settings_run::SETTINGS_WRITE.lock().await;
         m.append(EventEnvelope::new(&m.id, "budget.cap", json!({"cap": cap, "usd": usd, "by": format!("console-{}", ctx.client_id)}))).await.map_err(engine_err)?;
         Ok(Self::budget_json(&m))
     }

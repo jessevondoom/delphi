@@ -159,6 +159,8 @@ pub mod coverage;
 pub mod harness_opts;
 pub mod native_sandbox;
 pub mod note_record;
+#[cfg(test)]
+mod planner_e6_tests;
 pub mod planner_inputs;
 #[cfg(test)]
 mod planner_inputs_tests;

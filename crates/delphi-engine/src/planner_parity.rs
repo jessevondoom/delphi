@@ -1,10 +1,12 @@
-//! The parity gate's tool table (`specs/058` §24.15 item 20(a), slice E4-S2 part 2a, AC-E4-16).
+//! The parity gate's tool table (`specs/058` §24.15 item 20(a), slice E4-S2 part 2a, AC-E4-16), kept by erratum E6 (§24.19.2 item 5)
+//! as a regression against `main` with no new narrowing.
 //!
-//! Every tool the orchestrator's attended chat turn holds on `main` (pinned below, which already carries E2) and after E4 on this
+//! Every tool the orchestrator's attended chat turn holds on `main` (pinned below, which already carries E2) and after E6 on this
 //! branch, in the test workspace's configuration (no connectors, no worktree, no grant). A difference between the two columns must
 //! carry a trace to §24.13 rule 1 or to a numbered narrowing of item 20; `planner_parity_tests` fails on an untraced difference and
 //! on any drift between the live turn and the `branch` column, and on any drift between the `main` column and the tool set recorded on
-//! `main` (`planner_workflows_main.json`). Part 2a changes no tool.
+//! `main` (`planner_workflows_main.json`). Neither 2a nor E6-S1 changes a tool; E6-S1 changes what two of them do below the
+//! acting threshold, traced in their rows.
 
 /// The `main` revision the `main` column was read at.
 pub const MAIN_REVISION: &str = "1e23800a9";
@@ -15,7 +17,7 @@ pub struct Row {
     pub tool: &'static str,
     /// Held on `main`.
     pub main: bool,
-    /// Held after E2 and E4 on this branch.
+    /// Held after E2, E4 and E6 on this branch.
     pub branch: bool,
     /// Why the columns differ (§24.13 rule 1 or item 20's narrowing number), or a note; empty when nothing differs.
     pub trace: &'static str,
@@ -54,9 +56,9 @@ pub const ROWS: &[Row] = &[
     Row { tool: "flag_wrong", main: true, branch: true, trace: "" },
     Row { tool: "ratify_fact", main: true, branch: true, trace: "" },
     Row { tool: "validate_claims", main: true, branch: true, trace: "" },
-    Row { tool: "dispatch_agent", main: true, branch: true, trace: "" },
-    Row { tool: "timer", main: true, branch: true, trace: "" },
-    Row { tool: "change_setting", main: true, branch: true, trace: "" },
+    Row { tool: "dispatch_agent", main: true, branch: true, trace: "held; after a child's result the turn's ceiling drops and the next dispatch starts there (§24.19 rules 2 and 5)" },
+    Row { tool: "timer", main: true, branch: true, trace: "held; set and cancel refused below the acting threshold (§24.19 rule 4(a))" },
+    Row { tool: "change_setting", main: true, branch: true, trace: "held; below the acting threshold a widening, mixed or unclassifiable change is refused whole (§24.19 rule 4(b))" },
     Row { tool: "read_untrusted", main: true, branch: true, trace: "added by E2 (§24.13 rule 1, A12-S5); held on main and here" },
 ];
 
@@ -67,7 +69,7 @@ pub fn untraced() -> Vec<&'static str> {
 
 /// The table as Markdown, for the pull request.
 pub fn markdown() -> String {
-    let mut out = format!("| Tool | main (`{MAIN_REVISION}`) | after E2 and E4 | Trace |\n| :-- | :-- | :-- | :-- |\n");
+    let mut out = format!("| Tool | main (`{MAIN_REVISION}`) | after E2, E4 and E6 | Trace |\n| :-- | :-- | :-- | :-- |\n");
     for r in ROWS {
         let yes = |b: bool| if b { "yes" } else { "no" };
         out.push_str(&format!("| `{}` | {} | {} | {} |\n", r.tool, yes(r.main), yes(r.branch), if r.trace.is_empty() { "same" } else { r.trace }));
