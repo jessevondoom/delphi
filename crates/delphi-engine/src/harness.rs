@@ -1833,7 +1833,9 @@ pub struct Session {
     /// The last few KB of the CLI's stderr, kept only while the error log is on (`specs/039`) or for a single call (`specs/143` C1: its
     /// error line is reported, redacted); the CLI's stderr is otherwise discarded.
     stderr_tail: std::sync::Arc<std::sync::Mutex<Vec<u8>>>,
-    stderr_task: Option<tokio::task::JoinHandle<()>>,
+    /// The stderr reader and what marks this child as launched by Delphi, boxed together so a `Session` (copied many times in the
+    /// nested frames of a dispatching seat) is no larger than before the hold existed.
+    tail: Box<Tail>,
     /// The app-server transport's writer: replies and the handshake go through it (it owns the child's stdin).
     out: Option<mpsc::Sender<String>>,
     cli: Cli,
@@ -1843,6 +1845,42 @@ pub struct Session {
     quiet: std::sync::Arc<std::sync::atomic::AtomicU64>,
     /// This process's own `mcp_status` server report taken before the objective was sent (empty when it took none).
     pub reported: Vec<ReportedServer>,
+}
+
+struct Tail {
+    stderr_task: Option<tokio::task::JoinHandle<()>>,
+    /// The launched-process registry's entry (the span-descendant check), for the child's whole life.
+    _launched: delphi_sandbox::launched::Launched,
+}
+
+/// A host CLI is a process Delphi starts outside the sandbox: its launch is recorded in the home, written and fsynced, before it spawns
+/// (nothing starts if that cannot be written), and its group right after (`specs/058` §28.2). Out of line so the nested starts of a
+/// dispatching seat carry only its result, not its locals.
+#[inline(never)]
+fn spawn_recorded(l: &Launch, cmd: &mut tokio::process::Command, recorded_exe: &Option<(String, crate::plan::FileId)>) -> Result<(tokio::process::Child, delphi_sandbox::launched::Launched, i32), String> {
+    let launch = crate::taint::launch_in_process(&format!("[harness] a {:?} host CLI was started outside the sandbox", l.cli))?;
+    let mut child = cmd.spawn().map_err(|e| format!("cannot start `{}`: {}", l.program, e))?;
+    // From here the launch is never abandoned: the group is published first, and every later refusal stops the whole group, which
+    // stays in the record until it has exited (the check prunes only a group that is gone).
+    let pgid = child.id().unwrap_or(0) as i32;
+    let stop = |child: &mut tokio::process::Child| {
+        if pgid > 0 {
+            // SAFETY: killpg signals the group this launch just created.
+            unsafe { libc::killpg(pgid, libc::SIGKILL) };
+        }
+        let _ = child.start_kill();
+    };
+    if let Err(why) = launch.track(pgid) {
+        stop(&mut child);
+        return Err(format!("{LAUNCH_CHECK_FAILED}: the host CLI's process group could not be recorded in the home, so it was stopped: {why}"));
+    }
+    if let Some((p, id)) = recorded_exe {
+        if let Some(why) = crate::plan::exe_stat_drift(p, *id) {
+            stop(&mut child);
+            return Err(format!("{LAUNCH_CHECK_FAILED}: the Claude executable changed while it started: {why}"));
+        }
+    }
+    Ok((child, delphi_sandbox::launched::register(pgid), pgid))
 }
 
 /// Count one complete stdout line toward [`Session::quiet_lines`]: a line that gave an event resets the count, one that gave none adds to it.
@@ -1936,14 +1974,7 @@ impl Session {
                 return Err(format!("{LAUNCH_CHECK_FAILED}: the Claude executable is not the one the plan was evaluated against: {why}"));
             }
         }
-        let mut child = cmd.spawn().map_err(|e| format!("cannot start `{}`: {}", l.program, e))?;
-        if let Some((p, id)) = &recorded_exe {
-            if let Some(why) = crate::plan::exe_stat_drift(p, *id) {
-                let _ = child.start_kill();
-                return Err(format!("{LAUNCH_CHECK_FAILED}: the Claude executable changed while it started: {why}"));
-            }
-        }
-        let pgid = child.id().unwrap_or(0) as i32;
+        let (mut child, launched, pgid) = spawn_recorded(l, &mut cmd, &recorded_exe)?;
         let mut stdin = child.stdin.take().ok_or("no stdin")?;
         let stdout = child.stdout.take().ok_or("no stdout")?;
         // A bounded tail only: a CLI that talks forever on stderr costs a 4 KB buffer, not the disk.
@@ -2013,7 +2044,7 @@ impl Session {
                         }
                     }
                 });
-                return Ok(Session { child, stdin: None, rx, pgid, exited: false, stderr_tail, stderr_task, out: Some(out_tx), cli: l.cli, idle_killed: false, quiet, reported: vec![] });
+                return Ok(Session { child, stdin: None, rx, pgid, exited: false, stderr_tail, tail: Box::new(Tail { stderr_task, _launched: launched }), out: Some(out_tx), cli: l.cli, idle_killed: false, quiet, reported: vec![] });
             }
             let mut parser = CodexAppServer::new(&format!("{}\n\n{}\n", l.system_prompt, l.user_prompt), &l.model, &l.cwd, l.opts.effort.clone());
             let (out_tx, mut out_rx) = mpsc::channel::<String>(16);
@@ -2053,7 +2084,7 @@ impl Session {
                     }
                 }
             });
-            return Ok(Session { child, stdin: None, rx, pgid, exited: false, stderr_tail, stderr_task, out: Some(out_tx), cli: l.cli, idle_killed: false, quiet, reported: vec![] });
+            return Ok(Session { child, stdin: None, rx, pgid, exited: false, stderr_tail, tail: Box::new(Tail { stderr_task, _launched: launched }), out: Some(out_tx), cli: l.cli, idle_killed: false, quiet, reported: vec![] });
         }
         let lines_seen = quiet.clone();
         tokio::spawn(async move {
@@ -2088,7 +2119,7 @@ impl Session {
         let mut reported = settled.detail.clone();
         // Discovery: this process's own settled report is the result; nothing is sent.
         if l.profile.preflight {
-            return Ok(Session { child, stdin: Some(stdin), rx, pgid, exited: false, stderr_tail, stderr_task, out: None, cli: l.cli, idle_killed: false, quiet, reported });
+            return Ok(Session { child, stdin: Some(stdin), rx, pgid, exited: false, stderr_tail, tail: Box::new(Tail { stderr_task, _launched: launched }), out: None, cli: l.cli, idle_killed: false, quiet, reported });
         }
         // §24.16 item 6: the objective is withheld until this launch's own proof and report are in. `system/init` cannot come first (the
         // CLI emits it only after a first user message), so the proof is this process's own `hook_response` carrying the launch's nonce,
@@ -2122,14 +2153,14 @@ impl Session {
         };
         // `codex exec` and `copilot` read their prompt to the end of stdin, so the input closes with the one turn.
         let stdin = if !open || matches!(cli, Cli::Codex | Cli::Copilot) { None } else { Some(stdin) };
-        Ok(Session { child, stdin, rx, pgid, exited: false, stderr_tail, stderr_task, out: None, cli: l.cli, idle_killed: false, quiet, reported })
+        Ok(Session { child, stdin, rx, pgid, exited: false, stderr_tail, tail: Box::new(Tail { stderr_task, _launched: launched }), out: None, cli: l.cli, idle_killed: false, quiet, reported })
     }
 
     /// The tail of the CLI's stderr (empty unless the error log was on when it started, or it is a single call). Raw: the caller
     /// redacts it.
     pub async fn stderr_tail(&mut self) -> String {
         // The pipe closes when the process (group) is gone; give the reader a moment to take the last bytes.
-        if let Some(h) = self.stderr_task.take() {
+        if let Some(h) = self.tail.stderr_task.take() {
             let _ = tokio::time::timeout(Duration::from_millis(300), h).await;
         }
         self.stderr_tail.lock().map(|t| String::from_utf8_lossy(&t).into_owned()).unwrap_or_default()
@@ -2478,6 +2509,65 @@ pub(crate) mod tests {
             }
         }
         assert!(got, "the line after the bad one was read");
+    }
+
+    /// `specs/058` §28: a host CLI is an unsandboxed launch. It is recorded before it spawns, its process group right after, and the
+    /// terminal yes is refused while that group is alive and back once it has exited.
+    #[tokio::test]
+    async fn a_host_cli_is_recorded_before_it_spawns_and_refuses_the_terminal_yes_only_while_it_lives() {
+        let _one = RECORDED.lock().await;
+        let home = tempfile::tempdir().unwrap();
+        let taint = crate::taint::Taint::open(home.path());
+        let _registered = crate::taint::register(&taint);
+        let d = tempfile::tempdir().unwrap();
+        let prog = fake_cli(d.path(), "sleep 30");
+        let mut s = Session::start(&launch(prog, d.path())).await.unwrap();
+        let rec: Value = serde_json::from_str(&std::fs::read_to_string(taint.record_path()).unwrap()).unwrap();
+        assert!(rec["groups"].as_array().unwrap().iter().any(|g| g["pgid"].as_i64() == Some(s.pgid as i64)), "the child's process group is in the record: {rec}");
+        assert_eq!(rec["pending"].as_array().unwrap().len(), 0, "{rec}");
+        assert!(taint.check().is_err(), "the child is alive");
+        s.kill().await;
+        drop(s);
+        for _ in 0..200 {
+            if taint.check().is_ok() {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(25)).await;
+        }
+        assert!(taint.check().is_ok(), "exited: nothing left to refuse");
+        let ledger = std::fs::read_to_string(taint.launches_path()).unwrap();
+        assert!(ledger.contains("\"launch\"") && ledger.contains("\"group\""), "{ledger}");
+    }
+
+    /// Launches are recorded in every registered home of the process, so the tests that read a home's record run one at a time.
+    static RECORDED: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
+    // The executable drifted after the spawn: the whole group is stopped, and it is recorded (never abandoned) until it is gone.
+    #[tokio::test]
+    async fn drift_after_spawn_stops_the_whole_group_and_never_abandons_the_launch() {
+        let _one = RECORDED.lock().await;
+        let home = tempfile::tempdir().unwrap();
+        let taint = crate::taint::Taint::open(home.path());
+        let _registered = crate::taint::register(&taint);
+        let d = tempfile::tempdir().unwrap();
+        let prog = fake_cli(d.path(), "sleep 30 & wait");
+        let l = launch(prog.clone(), d.path());
+        let mut cmd = tokio::process::Command::new(&prog);
+        cmd.process_group(0).current_dir(d.path());
+        let drifted = Some((prog, crate::plan::FileId::default()));
+        let err = spawn_recorded(&l, &mut cmd, &drifted).expect_err("drift refuses the launch");
+        assert!(err.contains("changed while it started"), "{err}");
+        let rec: Value = serde_json::from_str(&std::fs::read_to_string(taint.record_path()).unwrap()).unwrap();
+        assert!(!rec["groups"].as_array().unwrap().is_empty() || taint.check().is_ok(), "the group was published before the refusal: {rec}");
+        let ledger = std::fs::read_to_string(taint.launches_path()).unwrap();
+        assert!(ledger.contains("\"group\"") && !ledger.contains("abandoned"), "{ledger}");
+        for _ in 0..200 {
+            if taint.check().is_ok() {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(25)).await;
+        }
+        assert!(taint.check().is_ok(), "every member of the group is gone");
     }
 
     // 2026-12-01: agy refused a model it no longer offers and exited before reading the prompt; writing a large prompt then

@@ -823,13 +823,22 @@ pub fn build_with_model(home: &Path, ws_dir: &Path, hub: Hub, model: Option<Arc<
     // Spec 103 M3: what a relay and a mailbox are sent passes the daemon's filter first, so agent-written text of a task that read a private
     // entry never reaches them. A task that read nothing private is sent exactly what it always was.
     crate::private_read::install_relay_filter(&hub, ws_dir);
+    // The home's record of unsandboxed launches (`specs/058` §28): the broker checks it before a terminal allow, and a launch outside the
+    // sandbox is recorded in it before it runs.
+    let broker = Broker::new_unique(&crate::approval::workspace_id(ws_dir));
+    let exec = Arc::new(crate::exec::ExecEnv::new(ws_dir, crate::exec::ExecConfig::from_root(&root, &std::env::var_os("HOME").map(PathBuf::from).unwrap_or_default()), delphi_sandbox::Sandbox::detect().ok()));
+    exec.set_taint(Some(broker.attach_taint(home)));
+    // every host CLI this daemon starts outside the sandbox taints this home before it spawns, for as long as the daemon lives
+    if let Some(t) = broker.taint() {
+        crate::taint::register_for_life(&t);
+    }
     let engine = Arc::new(Engine {
         research_ask: Default::default(),
         validator: Default::default(),
         ws: WorkspacePaths { home: home.to_path_buf(), dir: ws_dir.to_path_buf() },
         cfg,
         hub,
-        broker: Broker::new_unique(&crate::approval::workspace_id(ws_dir)),
+        broker,
         model,
         secrets,
         job_failures: Default::default(),
@@ -848,7 +857,7 @@ pub fn build_with_model(home: &Path, ws_dir: &Path, hub: Hub, model: Option<Arc<
         rules,
         clock: Arc::new(now_rfc3339),
         tools: Arc::new(crate::tools::Registry::builtin().with_validator(delphi_adapter::config::ValidatorMode::Advisory)),
-        exec: Arc::new(crate::exec::ExecEnv::new(ws_dir, crate::exec::ExecConfig::from_root(&root, &std::env::var_os("HOME").map(PathBuf::from).unwrap_or_default()), delphi_sandbox::Sandbox::detect().ok())),
+        exec,
         injected: Default::default(),
         seat_deadlines: Default::default(),
         ratify_previews: Default::default(),

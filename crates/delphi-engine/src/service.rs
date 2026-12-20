@@ -6,7 +6,7 @@
 
 use crate::approval::{Answer, Mode, ResolveError};
 use crate::approval_gate::{Asked, GateError};
-use crate::approval_input::{ClientKind, Form};
+use crate::approval_input::{ClientKind, Form, Refusal};
 use crate::engine::{Engine, RecoveryPlan};
 use crate::mission::{EngineError, MissionState};
 use delphi_core::event::EventEnvelope;
@@ -83,6 +83,9 @@ pub struct EngineService {
     /// Handles to stop the tasks in `running` (`task.cancel`).
     /// By (mission, task): task ids repeat across missions (`t_0001` in each), so the mission is part of the key (`specs/138a` AC-17).
     aborts: Mutex<HashMap<RunKey, tokio::task::AbortHandle>>,
+    /// The console connection that started each run through this daemon (`task.submit`, `build.start`, `council.start`,
+    /// `bundle.distill`), by (mission, task): only that connection may pin a `run_policy` for it (`approval.pin_run_policy`).
+    starters: Mutex<HashMap<RunKey, u64>>,
     /// Handles to stop the Councils and help requests a host session raised (`host.cancel_job`, `specs/098` §19), by (mission, task).
     /// Task ids repeat across missions, so the mission is part of the key.
     host_aborts: Mutex<HashMap<(String, String), tokio::task::AbortHandle>>,
@@ -844,7 +847,7 @@ impl EngineService {
         let _ = engine.research_ask.set(tx);
         // One queue for every research run, under the one limits table (`specs/112` §4 item 6).
         let research_queue = crate::research_jobs::Jobs::with_limits(&engine.settings.research_limits);
-        let svc = Arc::new(EngineService { engine, aborts: Mutex::new(HashMap::new()), host_aborts: Mutex::new(HashMap::new()), default_mission: default_mission.to_string(), missions: Mutex::new(HashMap::new()), running: Arc::new(Mutex::new(HashMap::new())), notices: Mutex::new(Vec::new()), open_gate: tokio::sync::Mutex::new(()), host_gate: tokio::sync::Mutex::new(()), #[cfg(test)]
+        let svc = Arc::new(EngineService { engine, aborts: Mutex::new(HashMap::new()), starters: Mutex::new(HashMap::new()), host_aborts: Mutex::new(HashMap::new()), default_mission: default_mission.to_string(), missions: Mutex::new(HashMap::new()), running: Arc::new(Mutex::new(HashMap::new())), notices: Mutex::new(Vec::new()), open_gate: tokio::sync::Mutex::new(()), host_gate: tokio::sync::Mutex::new(()), #[cfg(test)]
             reconcile_pause: Mutex::new(None),
             shown: Mutex::new(crate::host_shown::Tally::default()), helps: Arc::new(Mutex::new(HashMap::new())), asks: Arc::new(Mutex::new(HashMap::new())), recovery: Mutex::new(HashMap::new()), bundle_exe: Mutex::new(None), attest: Mutex::new(HashMap::new()), admin_card: Mutex::new(None), research: Mutex::new(None), briefs: Arc::new(Mutex::new(Briefs::default())), acquire_checked: Mutex::new(0), last_operator: Default::default(), background_checked: Default::default(), background_running: Default::default(), topics_checked: Default::default(), topics_running: Default::default(), summaries_checked: Default::default(), summaries_running: Default::default(), merge_checked: Default::default(), merge_offset: Mutex::new(None), retrieval_checked: Default::default(), eval_checked: Default::default(), research_jobs: research_queue, app_asked: Default::default(), update: Default::default(),
             #[cfg(test)]
@@ -5977,8 +5980,139 @@ impl EngineService {
         Ok(json!({"task_id": task_id, "mission_id": mid}))
     }
 
+    /// `approval.session`: this console connection's secret, for the `tty_confirm` allows it sends (`specs/058` §27.3 item 4). It is
+    /// per connection and goes to no one else; the daemon forgets it when the connection detaches.
+    fn approval_session(&self, ctx: CallContext) -> RpcOutcome {
+        need_console(&ctx)?;
+        let hub = self.engine.hub.clone();
+        let secret = self.engine.broker.console_session(ctx.client_id, |id| hub.peer_of(id).is_some()).ok_or_else(|| err(code::INTERNAL, "no randomness for a session secret"))?;
+        Ok(json!({"secret": secret}))
+    }
+
+    /// Remember which console connection started the run a start call answered for (its mission and task), and pass the answer on.
+    /// Entries of connections that are gone are dropped.
+    fn note_starter(&self, client_id: u64, r: RpcOutcome) -> RpcOutcome {
+        if let Ok(v) = &r {
+            if let (Some(m), Some(t)) = (v["mission_id"].as_str(), v["task_id"].as_str()) {
+                let hub = self.engine.hub.clone();
+                let mut st = self.starters.lock().unwrap();
+                st.retain(|_, c| hub.peer_of(*c).is_some());
+                st.insert((m.to_string(), t.to_string()), client_id);
+            }
+        }
+        r
+    }
+
+    /// `approval.pin_run_policy`: a headless run pins the Amber rules it allows and its task, once, on its connection, before it answers
+    /// a card; its `run_policy` allows are then matched by the daemon against the exact pending card (`Broker::resolve_run_policy`).
+    fn approval_pin_run_policy(&self, p: Value, ctx: CallContext) -> RpcOutcome {
+        need_console(&ctx)?;
+        let (mission_id, task_id) = (p["mission_id"].as_str().unwrap_or("").to_string(), p["task_id"].as_str().unwrap_or("").to_string());
+        // the daemon's own identity of the run: this workspace, a mission it has open, and the task: never the client's word for the
+        // workspace, and the same task id of another mission is another run
+        if mission_id.is_empty() || !self.missions.lock().unwrap().contains_key(&mission_id) {
+            return Err(err(code::INVALID_PARAMS, "a policy is pinned to a mission this daemon has open"));
+        }
+        // only the connection that started the run may choose its rules: a console cannot pin a policy for a run it did not start
+        if self.starters.lock().unwrap().get(&(mission_id.clone(), task_id.clone())) != Some(&ctx.client_id) {
+            return Err(Self::refused(Refusal::ScopeRefused));
+        }
+        let mut rules = Vec::new();
+        for r in p["rules"].as_array().into_iter().flatten().take(256) {
+            let Some(tool) = r["tool"].as_str().filter(|t| !t.is_empty()) else { return Err(err(code::INVALID_PARAMS, "every rule needs a `tool`")) };
+            rules.push((tool.to_string(), r["pattern"].as_str().map(String::from)));
+        }
+        let digest = crate::approval_gate::run_digest(&rules);
+        if p["digest"].as_str().is_some_and(|d| d != digest) {
+            return Err(err(code::INVALID_PARAMS, "the policy digest is not the digest of its rules"));
+        }
+        let run_id = crate::approval_input::random_hex(16).ok_or_else(|| err(code::INTERNAL, "no randomness for a run identity"))?;
+        let workspace = self.engine.broker.workspace().to_string();
+        let hub = self.engine.hub.clone();
+        let pin = crate::approval_gate::RunPin { run_id: run_id.clone(), workspace: workspace.clone(), mission_id: mission_id.clone(), task_id: task_id.clone(), digest: digest.clone(), rules };
+        self.engine.broker.pin_run_policy(ctx.client_id, pin, |id| hub.peer_of(id).is_some()).map_err(|e| err(code::INVALID_PARAMS, e))?;
+        Ok(json!({"pinned": true, "run_id": run_id, "workspace": workspace, "mission_id": mission_id, "task_id": task_id, "digest": digest}))
+    }
+
+    /// A refusal as the client gets it: FORBIDDEN, its words, and its stable reason code (`specs/058` §27.3 item 6).
+    fn refused(r: Refusal) -> RpcError {
+        RpcError { code: code::FORBIDDEN, message: r.say().to_string(), data: Some(json!({"reason": r.code()})) }
+    }
+
+    /// An allow from `delphi chat` with an `origin` report: `tty_confirm` is the only terminal origin that answers a card.
+    fn resolve_tty_confirm(&self, p: &Value, ctx: CallContext) -> RpcOutcome {
+        let (Some(id), Some(hash), Some(ws)) = (p["approval_id"].as_str(), p["payload_blake3"].as_str(), p["workspace"].as_str()) else {
+            return Err(err(code::INVALID_PARAMS, "`approval_id`, `workspace` and `payload_blake3` are required"));
+        };
+        let (answer, action) = match p["decision"].as_str() {
+            Some("allow") => (Answer::Allow, "once"),
+            Some("allow_similar") => (Answer::AllowSimilar, "similar"),
+            Some("allow_session") => (Answer::AllowSession, "session"),
+            _ => return Err(err(code::INVALID_PARAMS, "`decision` must be allow, allow_similar or allow_session")),
+        };
+        // the allow's typed `action` is required at ingress, before anything resolves, and must be the decision it carries: a missing
+        // or different one is no allow for that action
+        if p["action"].as_str() != Some(action) {
+            return Err(Self::refused(Refusal::ActionMismatch));
+        }
+        let o = &p["origin"];
+        let ev = crate::approval_gate::tty_confirm_evidence_of(o).ok();
+        let asked = Asked { workspace: ws, id, hash, plan_hash: p["plan_hash"].as_str().unwrap_or(""), instance: p["instance"].as_str().unwrap_or("") };
+        let by = format!("console-{}", ctx.client_id);
+        let peer = self.engine.hub.peer_of(ctx.client_id);
+        match self.engine.broker.resolve_tty_confirm(ctx.client_id, peer, o["secret"].as_str().unwrap_or(""), ev, &asked, answer, &by) {
+            Ok(r) => Ok(r.event_payload(id, &by)),
+            Err(GateError::Refused(r)) => Err(Self::refused(r)),
+            Err(GateError::Resolve(e)) => Err(Self::resolve_error(id, e)),
+        }
+    }
+
+    /// `delphi run --on-card policy:<file>`'s allow of one Amber card (`run_policy`, see `Broker::resolve_run_policy`).
+    fn resolve_run_policy(&self, p: &Value, ctx: CallContext) -> RpcOutcome {
+        let (Some(id), Some(hash), Some(ws)) = (p["approval_id"].as_str(), p["payload_blake3"].as_str(), p["workspace"].as_str()) else {
+            return Err(err(code::INVALID_PARAMS, "`approval_id`, `workspace` and `payload_blake3` are required"));
+        };
+        // a policy allow is the plain once-only allow, said so: a missing or another `action` is refused before anything resolves
+        if p["action"].as_str() != Some("once") {
+            return Err(Self::refused(Refusal::ActionMismatch));
+        }
+        // the card as the run observed it (its plan hash and instance), and the run identity and policy digest the daemon issued
+        let asked = Asked { workspace: ws, id, hash, plan_hash: p["plan_hash"].as_str().unwrap_or(""), instance: p["instance"].as_str().unwrap_or("") };
+        let by = format!("console-{}", ctx.client_id);
+        let peer = self.engine.hub.peer_of(ctx.client_id);
+        let run = (p["run_id"].as_str().unwrap_or(""), p["policy_digest"].as_str().unwrap_or(""));
+        match self.engine.broker.resolve_run_policy(ctx.client_id, peer, p["origin"]["secret"].as_str().unwrap_or(""), run, &asked, &by) {
+            Ok(r) => Ok(r.event_payload(id, &by)),
+            Err(GateError::Refused(r)) => Err(Self::refused(r)),
+            Err(GateError::Resolve(e)) => Err(Self::resolve_error(id, e)),
+        }
+    }
+
+    fn resolve_error(id: &str, e: ResolveError) -> RpcError {
+        match e {
+            ResolveError::Gone { resolution, by } => RpcError {
+                code: code::NOT_FOUND,
+                message: format!("{}", ResolveError::Gone { resolution: resolution.clone(), by: by.clone() }),
+                data: Some(json!({"reason": "card_resolved", "by": by, "resolution": resolution.map(|r| r.event_payload(id, "")) })),
+            },
+            ResolveError::SimilarNotAllowedForRed => RpcError { code: code::FORBIDDEN, message: e.to_string(), data: Some(json!({"reason": "scope_refused"})) },
+            ResolveError::PayloadMismatch => RpcError { code: code::INVALID_PARAMS, message: e.to_string(), data: Some(json!({"reason": "plan_changed"})) },
+            e => err(code::INVALID_PARAMS, e.to_string()),
+        }
+    }
+
     fn approval_resolve(&self, p: Value, ctx: CallContext) -> RpcOutcome {
         need_console(&ctx)?;
+        let approving_decision = matches!(p["decision"].as_str(), Some("allow" | "allow_similar" | "allow_session"));
+        match p["origin"]["kind"].as_str() {
+            Some("tty_confirm") => return self.resolve_tty_confirm(&p, ctx),
+            Some("run_policy") if p["decision"].as_str() == Some("allow") => return self.resolve_run_policy(&p, ctx),
+            // `tty_key` is withdrawn and `tty_card_code` is deferred: no terminal origin but `tty_confirm` is issued (§27.3 item 1)
+            Some(_) if approving_decision => return Err(Self::refused(Refusal::OriginNotIssued)),
+            // every console allow arrives as `tty_confirm`: an allow with no origin has no terminal evidence and takes no legacy path
+            None if approving_decision => return Err(Self::refused(Refusal::NoEvidence)),
+            _ => {}
+        }
         self.resolve_card(&p, &format!("console-{}", ctx.client_id), ClientKind::Chat)
     }
 
@@ -5987,9 +6121,7 @@ impl EngineService {
     ///
     /// `specs/058` §24.14 E3-6: an approving answer from the app must carry the renderer's evidence (`trusted`, `on_button`,
     /// `past_guard`) and the card's `instance` and `plan_hash`, and goes through the approval gate. **Known gaps (part 2a and later):**
-    /// - A console approval is gated only when it carries an `origin` report, so an absent `origin` takes the legacy `resolve_bound`
-    ///   branch: **terminal enforcement is not in this change.** Part 2a (spec 058 §26, spec 146 §18) makes the `tty_card_code` origin
-    ///   mandatory for every terminal allow and closes that branch.
+    /// - A console approval is a `tty_confirm` or it is refused (`approval_resolve`); no legacy `tty_line` or origin-less allow remains.
     /// - The app's `trusted` and `on_button` are the renderer's report; the bridge attests only `past_guard`. A one-use confirmation
     ///   minted in the Tauri side's trusted UI and verified by the daemon is not built.
     /// - `approval.relay_resolve` (below) can allow a non-Red card through `resolve_bound` without the gate.
@@ -6008,14 +6140,19 @@ impl EngineService {
             _ => return Err(err(code::INVALID_PARAMS, "`decision` must be allow, allow_similar, allow_session or deny")),
         };
         let approving = !matches!(answer, Answer::Deny { .. });
+        // An approving answer from a console never takes this path: it is a `tty_confirm` (see `approval_resolve`), so there is no
+        // legacy `tty_line` or origin-less allow here. The app's carries the renderer's evidence, and its typed `action` is required (the
+        // bridge sends it) and must be the decision's own.
+        if approving && client != ClientKind::App {
+            return Err(Self::refused(Refusal::OriginNotIssued));
+        }
+        if approving && p["action"].as_str() != Some(match answer { Answer::AllowSimilar => "similar", Answer::AllowSession => "session", _ => "once" }) {
+            return Err(Self::refused(Refusal::ActionMismatch));
+        }
         let gated = match (approving, client) {
             (false, _) => None,
             (true, ClientKind::App) => Some((Form::BoundAction, crate::approval_gate::app_evidence_of(p))),
-            (true, _) if p["origin"].is_object() => match crate::approval_gate::tty_evidence_of(&p["origin"]) {
-                Ok(ev) => Some((Form::Words, Some(ev))),
-                Err(why) => return Err(err(code::FORBIDDEN, why.say())),
-            },
-            (true, _) => None,
+            (true, _) => return Err(Self::refused(Refusal::OriginNotIssued)),
         };
         let result = match gated {
             None => self.engine.broker.resolve_bound(ws, id, hash, answer, by),
@@ -6023,15 +6160,14 @@ impl EngineService {
                 let asked = Asked { workspace: ws, id, hash, plan_hash: p["plan_hash"].as_str().unwrap_or(""), instance: p["instance"].as_str().unwrap_or("") };
                 match self.engine.broker.resolve_gated(client, form, ev, &asked, answer, by) {
                     Ok(r) => Ok(r),
-                    Err(GateError::Refused(r)) => return Err(err(code::FORBIDDEN, r.say())),
+                    Err(GateError::Refused(r)) => return Err(Self::refused(r)),
                     Err(GateError::Resolve(e)) => Err(e),
                 }
             }
         };
         match result {
             Ok(r) => Ok(r.event_payload(id, by)),
-            Err(ResolveError::Gone { resolution, by }) => Err(RpcError { code: code::NOT_FOUND, message: format!("{}", ResolveError::Gone { resolution: resolution.clone(), by: by.clone() }), data: Some(json!({"by": by, "resolution": resolution.map(|r| r.event_payload(id, "")) })) }),
-            Err(e) => Err(err(code::INVALID_PARAMS, e.to_string())),
+            Err(e) => Err(Self::resolve_error(id, e)),
         }
     }
 
@@ -6093,7 +6229,23 @@ impl EngineService {
         let clean = |v: &Value, max: usize| -> String { v.as_str().unwrap_or("").chars().take(max).map(|c| if c.is_ascii_alphanumeric() || "@._:+-".contains(c) { c } else { '_' }).collect() };
         let by = format!("relay:{}:{}{}", clean(&p["channel"], 24), clean(&p["sender"], 80), if stepped_up { "+totp" } else { "" });
         let answer = if allow { Answer::Allow } else { Answer::Deny { reason: p["reason"].as_str().unwrap_or("").chars().take(500).collect() } };
-        match self.engine.broker.resolve_bound(ws, id, hash, answer, &by) {
+        // An allow is re-checked under the broker's lock against the card as it is then: a relay never allows what only the app or the
+        // terminal may (trust raises, standing policy, terminal-only gates), the earlier reads above notwithstanding.
+        let result = if allow {
+            let (dir, red_ok) = (self.engine.ws.dir.clone(), stepped_up);
+            let asked = Asked { workspace: ws, id, hash, plan_hash: "", instance: "" };
+            let refuse = move |r: &crate::approval::Request| {
+                (r.tier == crate::approval::Tier::Red && !red_ok) || crate::merge_class::console_only(&r.tool, &r.payload).is_some() || crate::private_read::card_withheld(&dir, &r.approval_id, &r.task_id)
+            };
+            match self.engine.broker.resolve_relay_allow(&asked, &by, &refuse) {
+                Ok(r) => Ok(r),
+                Err(GateError::Refused(r)) => return Err(Self::refused(r)),
+                Err(GateError::Resolve(e)) => Err(e),
+            }
+        } else {
+            self.engine.broker.resolve_bound(ws, id, hash, answer, &by)
+        };
+        match result {
             Ok(r) => Ok(r.event_payload(id, &by)),
             Err(ResolveError::Gone { resolution, by: who }) => Err(RpcError { code: code::NOT_FOUND, message: format!("{}", ResolveError::Gone { resolution: resolution.clone(), by: who.clone() }), data: Some(json!({"by": who, "resolution": resolution.map(|r| r.event_payload(id, "")) })) }),
             Err(e) => Err(err(code::INVALID_PARAMS, e.to_string())),
@@ -8043,7 +8195,7 @@ impl Extension for ServiceExt {
                     need_console(&ctx)?;
                     Ok(json!({"paused": true}))
                 })(),
-                "task.submit" => svc.task_submit(params, ctx).await,
+                "task.submit" => { let c = ctx.client_id; let r = svc.task_submit(params, ctx).await; svc.note_starter(c, r) }
                 "session.new" => svc.session_new(params, ctx).await,
                 "session.context" => svc.session_context(params, ctx).await,
                 "session.solo" => svc.session_solo(params, ctx).await,
@@ -8058,7 +8210,7 @@ impl Extension for ServiceExt {
                 "timer.list" => Ok(svc.timers_json()),
                 "timer.set" => svc.timer_set(params, ctx).await,
                 "timer.cancel" => svc.timer_cancel(params, ctx).await,
-                "build.start" => svc.build_start(params, ctx).await,
+                "build.start" => { let c = ctx.client_id; let r = svc.build_start(params, ctx).await; svc.note_starter(c, r) }
                 "build.merge" => svc.build_merge(params, ctx).await,
                 "research.start" => svc.research_start(params, ctx).await,
                 "research.continue" => svc.research_continue(params, ctx).await,
@@ -8155,8 +8307,8 @@ impl Extension for ServiceExt {
                 "digest.act" => svc.digest_act(params, ctx).await,
                 "library.acquire" => svc.library_acquire(ctx).await,
                 "decisions.review" => svc.decisions_review(params, ctx).await,
-                "council.start" => svc.council_start(params, ctx).await,
-                "bundle.distill" => svc.distill_start(params, ctx).await,
+                "council.start" => { let c = ctx.client_id; let r = svc.council_start(params, ctx).await; svc.note_starter(c, r) }
+                "bundle.distill" => { let c = ctx.client_id; let r = svc.distill_start(params, ctx).await; svc.note_starter(c, r) }
                 "private_read.status" => svc.private_read_status(ctx).await,
                 "private_read.clear" => svc.private_read_clear(params, ctx).await,
                 "kb.search" => svc.kb_search(params).await,
@@ -8174,6 +8326,8 @@ impl Extension for ServiceExt {
                 "xenia.admin.decide" => svc.xenia_admin_decide(params, ctx).await,
                 "approval.list" => Ok(svc.pending_json_for(ctx.scope)),
                 "approval.resolve" => svc.approval_resolve(params, ctx),
+                "approval.session" => svc.approval_session(ctx),
+                "approval.pin_run_policy" => svc.approval_pin_run_policy(params, ctx),
                 "approval.relay_resolve" => svc.approval_relay_resolve(params, ctx),
                 "usage.get" => svc.usage_get(params).await,
                 "models.get" => svc.models_get(),
@@ -13181,6 +13335,7 @@ mod tests {
         let hashes: Vec<String> = ids.iter().map(|i| hash(i)).collect();
         let (r_sock, r_tok, c_sock, c_tok) = (s.relay_sock.clone(), s.relay.clone(), s.sock.clone(), s.console.clone());
         let (ids_in, ws_dir) = (ids.clone(), f.engine.ws.dir.clone());
+        let card1 = f.engine.broker.card(&f.engine.broker.get(&ids[1]).unwrap());
         let wsid = f.engine.broker.workspace().to_string();
         blocking(move || {
             let ids = ids_in;
@@ -13209,7 +13364,11 @@ mod tests {
             assert_eq!(rpc_code(call(&mut r, 0, "allow")), Some(code::FORBIDDEN), "a card whose details were withheld stays for the console");
             // deny is open for both cards; the console can still allow
             assert!(call(&mut r, 0, "deny").is_ok());
-            let allowed_at_console = c.call("approval.resolve", json!({"approval_id": ids[1], "workspace": wsid, "payload_blake3": hashes[1], "decision": "allow"}));
+            let allowed_at_console = {
+                let _l = TTY_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+                let secret = session_secret(&mut c);
+                c.call("approval.resolve", tty_params(&card1, &secret, "allow", json!({})))
+            };
             assert!(allowed_at_console.is_ok(), "the console allows what a relay could not: {allowed_at_console:?}");
         })
         .await;
@@ -14583,13 +14742,16 @@ mod tests {
             };
             let (id, hash) = (card["approval_id"].as_str().unwrap().to_string(), card["payload_blake3"].as_str().unwrap().to_string());
             assert_eq!((card["tier"].as_str(), card["tool"].as_str()), (Some("amber"), Some("write_file")));
-            let wrong = rpc_code(c1.call("approval.resolve", json!({"approval_id": id, "workspace": card["workspace"], "payload_blake3": "00ff", "decision": "allow"})));
+            // every console allow is a `tty_confirm` (Ares P0-1): this connection's own secret, the card's binding fields
+            let _l = TTY_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+            let secret = session_secret(&mut c1);
+            let wrong = rpc_code(c1.call("approval.resolve", tty_params(&card, &secret, "allow", json!({"payload_blake3": "00ff"}))));
             // specs/137 AC-20: the answer names the card's workspace; none, or another one, is refused and the card waits on.
             assert!(card["workspace"].as_str().is_some_and(|w| w.starts_with("ws_")), "the card names its workspace: {card}");
-            let no_ws = rpc_code(c1.call("approval.resolve", json!({"approval_id": id, "payload_blake3": hash, "decision": "allow"})));
-            let other_ws = rpc_code(c1.call("approval.resolve", json!({"approval_id": id, "workspace": "ws_0000000000000000", "payload_blake3": hash, "decision": "allow"})));
+            let no_ws = rpc_code(c1.call("approval.resolve", tty_params(&card, &secret, "allow", json!({"workspace": null}))));
+            let other_ws = rpc_code(c1.call("approval.resolve", tty_params(&card, &secret, "allow", json!({"workspace": "ws_0000000000000000"}))));
             assert_eq!((no_ws, other_ws), (Some(code::INVALID_PARAMS), Some(code::INVALID_PARAMS)), "specs/137 AC-20: an answer for no or another workspace is refused");
-            let a = c1.call("approval.resolve", json!({"approval_id": id, "workspace": card["workspace"], "payload_blake3": hash, "decision": "allow"}));
+            let a = c1.call("approval.resolve", tty_params(&card, &secret, "allow", json!({})));
             let b = c2.call("approval.resolve", json!({"approval_id": id, "workspace": card["workspace"], "payload_blake3": hash, "decision": "deny"}));
             let final_text = loop {
                 let n = c1.next_notification().unwrap();
@@ -17124,6 +17286,17 @@ mod tests {
     /// An answer as the app sends one: an approval carries the card's instance and plan hash and a trusted press on the button (the
     /// bridge's guard has passed), unless the test already put its own evidence in.
     async fn app_answers(svc: &Arc<EngineService>, mut p: Value) -> RpcOutcome {
+        if p.get("action").is_none() {
+            let action = match p["decision"].as_str() {
+                Some("allow") => Some("once"),
+                Some("allow_similar") => Some("similar"),
+                Some("allow_session") => Some("session"),
+                _ => None,
+            };
+            if let Some(a) = action {
+                p["action"] = json!(a);
+            }
+        }
         let live = p["approval_id"].as_str().and_then(|id| svc.engine.broker.get(id)).map(|r| svc.engine.broker.card(&r));
         if let (Some(card), true, None) = (live, p["decision"] != "deny", p.get("trusted")) {
             p["instance"] = card["instance"].clone();
@@ -17157,6 +17330,31 @@ mod tests {
         assert!(f.engine.broker.get(&id).is_some(), "still pending");
         let denied = app_answers(&svc, answer(&id, &ws, &hash, "deny")).await.unwrap();
         assert_eq!(denied["resolution"].as_str(), Some("denied"));
+    }
+
+    /// Red-team read P2: the app's typed `action` is required on the wire, before anything resolves, and must be the decision's own.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn spec_058_ac_a15_an_app_approval_without_its_typed_action_is_refused() {
+        use crate::approval::Tier as T;
+        let f = setup(vec![], 5.0, |_| {});
+        let svc = EngineService::new(f.engine.clone(), "m1");
+        svc.adopt(f.m.clone());
+        app_key_holds(&f, &["read", "answer"]);
+        let (_w, id, hash, ws) = raise(&f, T::Amber, "write_file", "write_file specs/**", json!({"path": "specs/009-a.md"}), Duration::from_secs(60));
+        let card = f.engine.broker.card(&f.engine.broker.get(&id).unwrap());
+        let mut p = answer(&id, &ws, &hash, "allow");
+        p["instance"] = card["instance"].clone();
+        p["plan_hash"] = card["plan_hash"].clone();
+        for k in ["trusted", "on_button", "past_guard"] {
+            p[k] = json!("1");
+        }
+        let missing = svc.app_act(APP_KEY, "app.approval_resolve", p.clone()).await.unwrap().unwrap_err();
+        assert_eq!((missing.code, missing.data.unwrap()["reason"].as_str().map(String::from)), (code::FORBIDDEN, Some("scope_refused".into())), "no action");
+        p["action"] = json!("session");
+        assert!(svc.app_act(APP_KEY, "app.approval_resolve", p.clone()).await.unwrap().is_err(), "another decision's action");
+        assert!(f.engine.broker.get(&id).is_some(), "still pending");
+        p["action"] = json!("once");
+        assert_eq!(svc.app_act(APP_KEY, "app.approval_resolve", p).await.unwrap().unwrap()["resolution"], "approved");
     }
 
     /// AC-3: an app answer goes through `resolve_bound` as a console answer does: refused for another workspace, a changed action, a card
@@ -17599,7 +17797,10 @@ mod tests {
             let app = app_answers(&svc, answer(&id, &ws, &hash, decision)).await;
             assert_eq!(app.is_ok(), offered, "{tier:?} {tool} {decision}");
             if !offered {
-                assert_eq!(svc.approval_resolve(answer(&id, &ws, &hash, decision), console).unwrap_err().message, app.unwrap_err().message, "the same refusal as the console's");
+                // The console now refuses every allow that is not a `tty_confirm` (spec 058 A15), so its message differs from the app's;
+                // both are refusals and the card stays pending.
+                assert!(app.is_err());
+                assert!(svc.approval_resolve(answer(&id, &ws, &hash, decision), console).is_err(), "the console refuses it too");
             }
         }
     }
@@ -20042,6 +20243,488 @@ mod tests {
         let console = svc.extension().call("app.export", json!({"scope": "mission"}), CallContext { scope: Scope::Console, client_id: 3 }).await.unwrap();
         assert_eq!(console.unwrap_err().code, code::FORBIDDEN, "the app scope's alone");
         assert!(events_of(&f, "task.created").len() >= 2, "nothing was started by the export");
+    }
+
+    // ── specs/058 §27 (A15): the terminal yes at the daemon boundary ─────────────────────────────────────────────────────────────────
+
+    /// The launched-process registry is process-wide, so the tests that register the test process itself take turns.
+    static TTY_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+    /// A card raised as a task raises one, as a client is shown it.
+    fn tty_card(f: &Fx, tier: crate::approval::Tier, tool: &str, payload: Value) -> (crate::approval::Waiting, Value) {
+        let (w, id, _, _) = raise(f, tier, tool, tool, payload, Duration::from_secs(120));
+        let card = f.engine.broker.card(&f.engine.broker.get(&id).unwrap());
+        (w, card)
+    }
+
+    /// `approval.resolve` params for a `tty_confirm` allow of `card`, with `patch` laid over them (an `origin` patch is merged into it).
+    fn tty_params(card: &Value, secret: &str, decision: &str, patch: Value) -> Value {
+        let action = match decision {
+            "allow_similar" => "similar",
+            "allow_session" => "session",
+            _ => "once",
+        };
+        let mut p = json!({"approval_id": card["approval_id"], "workspace": card["workspace"], "payload_blake3": card["payload_blake3"], "plan_hash": card["plan_hash"], "instance": card["instance"], "decision": decision, "action": action,
+            "origin": {"kind": "tty_confirm", "secret": secret, "own_tty": true, "after_guard": true, "paste_observable": false, "env": ["PATH"], "parents": ["zsh"]}});
+        for (k, v) in patch.as_object().unwrap() {
+            match (k.as_str(), v.as_object()) {
+                ("origin", Some(o)) => o.iter().for_each(|(ok, ov)| p["origin"][ok] = ov.clone()),
+                _ => p[k] = v.clone(),
+            }
+        }
+        p
+    }
+
+    /// The code and the daemon's reason code of a refusal.
+    fn why(r: Result<Value, ClientError>) -> (Option<i64>, Option<String>) {
+        match r {
+            Err(ClientError::Rpc { code, data, .. }) => (Some(code), data.and_then(|d| d["reason"].as_str().map(String::from))),
+            _ => (None, None),
+        }
+    }
+
+    fn console(sock: &std::path::Path, token: &str) -> Client {
+        let mut c = Client::connect(sock).unwrap();
+        c.set_read_timeout(Some(Duration::from_secs(10))).unwrap();
+        c.hello(token).unwrap();
+        c
+    }
+
+    /// A new console connection with its session secret, recorded as the starter of the runs `runs` names (mission, task), as if it had
+    /// started them with `task.submit`.
+    fn starter(svc: &EngineService, engine: &Engine, sock: &std::path::Path, token: &str, runs: &[(&str, &str)]) -> (Client, String) {
+        let before = engine.broker.session_ids();
+        let mut c = console(sock, token);
+        let secret = session_secret(&mut c);
+        let id = engine.broker.session_ids().into_iter().find(|i| !before.contains(i)).expect("the new connection's session");
+        for (m, t) in runs {
+            svc.starters.lock().unwrap().insert((m.to_string(), t.to_string()), id);
+        }
+        (c, secret)
+    }
+
+    fn session_secret(c: &mut Client) -> String {
+        c.call("approval.session", json!({})).unwrap()["secret"].as_str().unwrap().to_string()
+    }
+
+    /// AC-A15-1 and AC-A15-3: over the real socket every refusal gives its reason and leaves the card pending; one valid allow is
+    /// accepted once, and recorded as `tty_confirm` with its binding fields; an E4 raising decision is never accepted with it.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn spec_058_ac_a15_1_a_tty_confirm_allow_is_refused_with_its_reason_and_the_card_stays_pending() {
+        use crate::approval::Tier as T;
+        let f = setup(vec![], 5.0, |_| {});
+        let s = serve(&f).await;
+        let (w, card) = tty_card(&f, T::Amber, "write_file", json!({"path": "a.md"}));
+        let (_t, trust_card) = tty_card(&f, T::Amber, "raise_trust", json!({"name": "x"}));
+        let (_s, standing_card) = tty_card(&f, T::Amber, "write_file", json!({"standing_policy": true}));
+        let (_r, red_card) = tty_card(&f, T::Red, "merge", json!({"pr": 1}));
+        let (engine, sock, token) = (f.engine.clone(), s.sock.clone(), s.console.clone());
+        let c0 = card.clone();
+        blocking(move || {
+            let _l = TTY_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+            let card = c0;
+            let mut c = console(&sock, &token);
+            let secret = session_secret(&mut c);
+            let other = session_secret(&mut console(&sock, &token));
+            assert_ne!(secret, other, "each connection has its own secret");
+            let cid = |c: &Value| c["approval_id"].as_str().unwrap().to_string();
+            let refused = |c: &mut Client, p: Value, want: &str, still: &str| {
+                let (code, reason) = why(c.call("approval.resolve", p));
+                let ok_codes = if want == "plan_changed" { vec![code::INVALID_PARAMS, code::FORBIDDEN] } else { vec![code::FORBIDDEN] };
+                assert!(code.is_some_and(|c| ok_codes.contains(&c)) && reason.as_deref() == Some(want), "{want}: {code:?} {reason:?}");
+                assert!(engine.broker.get(still).is_some(), "{want}: the card stays pending");
+            };
+            let id = cid(&card);
+            // not an authenticated console session
+            refused(&mut c, tty_params(&card, "", "allow", json!({})), "unsupported_client", &id);
+            refused(&mut c, tty_params(&card, "wrong", "allow", json!({})), "unsupported_client", &id);
+            refused(&mut c, tty_params(&card, &other, "allow", json!({})), "unsupported_client", &id);
+            // a descendant of a span Delphi launched
+            {
+                let _span = delphi_sandbox::launched::register(std::process::id() as i32);
+                refused(&mut c, tty_params(&card, &secret, "allow", json!({})), "span_descendant", &id);
+            }
+            // a relay, or a terminal that is not its own
+            for env in [json!(["TMUX"]), json!(["SSH_TTY"]), json!(["SSH_CONNECTION"])] {
+                refused(&mut c, tty_params(&card, &secret, "allow", json!({"origin": {"env": env}})), "no_terminal_evidence", &id);
+            }
+            refused(&mut c, tty_params(&card, &secret, "allow", json!({"origin": {"parents": ["sshd"]}})), "no_terminal_evidence", &id);
+            refused(&mut c, tty_params(&card, &secret, "allow", json!({"origin": {"own_tty": false}})), "no_terminal_evidence", &id);
+            // the card or the plan changed, or the card was replaced
+            refused(&mut c, tty_params(&card, &secret, "allow", json!({"plan_hash": "00"})), "plan_changed", &id);
+            refused(&mut c, tty_params(&card, &secret, "allow", json!({"payload_blake3": "00".repeat(32)})), "plan_changed", &id);
+            refused(&mut c, tty_params(&card, &secret, "allow", json!({"instance": "00000000000000000000000000000000"})), "card_replaced", &id);
+            // what a terminal yes may not cover, whatever the client says of the card
+            refused(&mut c, tty_params(&trust_card, &secret, "allow", json!({"origin": {"classified": "routine"}, "classified": "routine"})), "scope_refused", &cid(&trust_card));
+            refused(&mut c, tty_params(&standing_card, &secret, "allow", json!({})), "scope_refused", &cid(&standing_card));
+            refused(&mut c, tty_params(&red_card, &secret, "allow_similar", json!({})), "scope_refused", &cid(&red_card));
+            refused(&mut c, tty_params(&red_card, &secret, "allow_session", json!({})), "scope_refused", &cid(&red_card));
+            refused(&mut c, tty_params(&card, &secret, "allow", json!({"action": "session"})), "scope_refused", &id);
+            // an origin a terminal does not issue
+            for kind in ["tty_key", "tty_card_code", "something_else"] {
+                refused(&mut c, tty_params(&card, &secret, "allow", json!({"origin": {"kind": kind}})), "origin_not_issued", &id);
+            }
+            // a valid allow is accepted once; a second is refused because the card is resolved
+            let ok = c.call("approval.resolve", tty_params(&card, &secret, "allow", json!({"action": "once"}))).unwrap();
+            assert_eq!(ok["resolution"], "approved");
+            let (code, reason) = why(c.call("approval.resolve", tty_params(&card, &secret, "allow", json!({}))));
+            assert_eq!((code, reason.as_deref()), (Some(code::NOT_FOUND), Some("card_resolved")));
+            // AC-A15-3: the ledger's record of the terminal allow
+            let rec = engine.broker.take_origin(&id).expect("the audit record");
+            assert_eq!((rec["origin"].as_str(), rec["client"].as_str(), rec["action"].as_str(), rec["paste_observed"].as_bool()), (Some("tty_confirm"), Some("chat"), Some("once"), Some(false)));
+            for k in ["card_id", "card_hash", "plan_hash", "instance", "workspace", "nonce", "operator"] {
+                assert!(rec[k].as_str().is_some_and(|v| !v.is_empty()), "{k}");
+            }
+            assert!(!rec.to_string().contains(&secret), "no secret in the record");
+            for raising in [&trust_card, &standing_card] {
+                assert!(engine.broker.get(&cid(raising)).is_some(), "a raising or standing decision was never accepted with tty_confirm");
+                assert!(engine.broker.take_origin(&cid(raising)).is_none());
+            }
+        })
+        .await;
+        assert!(matches!(w.wait().await, crate::approval::Resolution::Approved { similar: false }));
+    }
+
+    /// AC-A15-2: a terminal allow and an app allow racing on one card: one resolves it, the other gets `card_resolved`. A denial needs no evidence.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn spec_058_ac_a15_2_a_tty_confirm_and_an_app_button_race_for_one_card() {
+        use crate::approval::Tier as T;
+        let f = setup(vec![], 5.0, |_| {});
+        let s = serve(&f).await;
+        let svc = EngineService::new(f.engine.clone(), "m1");
+        svc.adopt(f.m.clone());
+        app_key_holds(&f, &["read", "answer"]);
+        let (sock, token) = (s.sock.clone(), s.console.clone());
+        for _ in 0..8 {
+            let (w, card) = tty_card(&f, T::Amber, "write_file", json!({"path": "a.md"}));
+            let (sock, token, c2) = (sock.clone(), token.clone(), card.clone());
+            let tty = blocking(move || {
+                let _l = TTY_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+                let mut c = console(&sock, &token);
+                let secret = session_secret(&mut c);
+                why(c.call("approval.resolve", tty_params(&c2, &secret, "allow", json!({})))).1.or(Some("won".into()))
+            });
+            let app_p = answer(card["approval_id"].as_str().unwrap(), card["workspace"].as_str().unwrap(), card["payload_blake3"].as_str().unwrap(), "allow");
+            let (tty, app_r) = tokio::join!(tty, app_answers(&svc, app_p));
+            let app_reason = app_r.as_ref().err().and_then(|e| e.data.as_ref()).and_then(|d| d["reason"].as_str().map(String::from));
+            let (tty_won, app_won) = (tty.as_deref() == Some("won"), app_r.is_ok());
+            assert!(tty_won ^ app_won, "exactly one answer resolves the card: tty {tty:?}, app {app_r:?}");
+            let loser = if tty_won { app_reason } else { tty };
+            assert_eq!(loser.as_deref(), Some("card_resolved"));
+            assert!(matches!(w.wait().await, crate::approval::Resolution::Approved { .. }));
+        }
+        // denying needs an authenticated client and no evidence
+        let (w, card) = tty_card(&f, T::Amber, "write_file", json!({"path": "b.md"}));
+        blocking(move || {
+            let mut c = console(&sock, &token);
+            c.call("approval.resolve", json!({"approval_id": card["approval_id"], "workspace": card["workspace"], "payload_blake3": card["payload_blake3"], "decision": "deny"})).unwrap();
+        })
+        .await;
+        assert!(matches!(w.wait().await, crate::approval::Resolution::Denied { .. }));
+    }
+
+    /// AC-A16-1 (`specs/058` §28): the terminal yes is refused (`sandbox_off`) only while a launch outside the sandbox is in flight or a
+    /// group it recorded is alive, and works again, with no reboot and no clear, once it has exited. An operator `!` line counts while
+    /// it runs. A lost record is rebuilt from the ledger.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn spec_058_ac_a16_1_the_terminal_yes_is_refused_only_while_an_unsandboxed_launch_is_live() {
+        use crate::approval::Tier as T;
+        use std::os::unix::process::CommandExt;
+        let f = setup(vec![], 5.0, |_| {});
+        let s = serve(&f).await;
+        let taint = f.engine.broker.taint().expect("the engine attaches the home's taint");
+        let (sock, token) = (s.sock.clone(), s.console.clone());
+        let tty = |card: Value| {
+            let (sock, token) = (sock.clone(), token.clone());
+            blocking(move || {
+                let _l = TTY_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+                let mut c = console(&sock, &token);
+                let secret = session_secret(&mut c);
+                why(c.call("approval.resolve", tty_params(&card, &secret, "allow", json!({}))))
+            })
+        };
+        let card = |path: &str| tty_card(&f, T::Amber, "write_file", json!({ "path": path }));
+        // a write that fails: the launch does not happen, and the terminal yes is not refused for it
+        taint.fail_writes(true);
+        assert!(taint.begin_launch("[exec] sandbox is off").is_err(), "the launch is not decided when its record cannot be written");
+        taint.fail_writes(false);
+        let (w, c1) = card("a.md");
+        assert!(tty(c1).await.1.is_none(), "nothing is live");
+        assert!(matches!(w.wait().await, crate::approval::Resolution::Approved { .. }));
+        // a launch paused between its record and its child
+        let (paused_tx, paused_rx) = std::sync::mpsc::channel::<()>();
+        let (go_tx, go_rx) = std::sync::mpsc::channel::<()>();
+        let go_rx = Arc::new(std::sync::Mutex::new(go_rx));
+        taint.set_seam(Some(Arc::new(move || {
+            paused_tx.send(()).unwrap();
+            let _ = go_rx.lock().unwrap().recv();
+        })));
+        let t2 = taint.clone();
+        let launch = std::thread::spawn(move || {
+            t2.begin_launch("[exec] sandbox is off: `make` ran outside it").map(|g| {
+                // a leader that exits at once, leaving a member of its group running
+                let mut child = std::process::Command::new("/bin/sh").args(["-c", "sleep 30 >/dev/null 2>&1 & echo $!"]).process_group(0).stdout(std::process::Stdio::piped()).spawn().unwrap();
+                g.track(child.id() as i32).unwrap();
+                let mut out = String::new();
+                std::io::Read::read_to_string(child.stdout.as_mut().unwrap(), &mut out).unwrap();
+                let _ = child.wait();
+                (child.id() as i32, out.trim().parse::<i32>().unwrap())
+            })
+        });
+        paused_rx.recv_timeout(Duration::from_secs(10)).expect("the launch paused after its record");
+        let (w2, c2) = card("b.md");
+        assert_eq!(tty(c2.clone()).await.1.as_deref(), Some("sandbox_off"), "an allow sent in the window");
+        go_tx.send(()).unwrap();
+        let (pgid, member) = launch.join().unwrap().unwrap();
+        taint.set_seam(None);
+        // another daemon of the same home sees it, and the leader's exit does not end it: its member is alive
+        let other = crate::approval::Broker::new_unique("ws_other");
+        assert!(other.attach_taint(&f.engine.ws.home).check().is_err(), "another daemon of the home");
+        assert_eq!(tty(c2.clone()).await.1.as_deref(), Some("sandbox_off"), "a group member outlived its leader");
+        // a restarted daemon with the record deleted still refuses (rebuilt from the ledger), and with the ledger unreadable too
+        std::fs::remove_file(taint.record_path()).unwrap();
+        assert!(crate::taint::Taint::open(&f.engine.ws.home).check().is_err(), "a lost record is not a clean home");
+        // every process of the group exits: the terminal yes is back, no reboot, no clear
+        unsafe { libc::kill(member, libc::SIGKILL) };
+        for _ in 0..200 {
+            if unsafe { libc::killpg(pgid, 0) } != 0 {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(25)).await;
+        }
+        assert!(tty(c2).await.1.is_none(), "exited: accepted");
+        assert!(matches!(w2.wait().await, crate::approval::Resolution::Approved { .. }));
+        // an operator `!` line counts while it runs, and not after
+        let (exec, dir) = (f.engine.exec.clone(), f.engine.ws.dir.clone());
+        let bang = tokio::task::spawn_blocking(move || exec.run_operator("sleep 2", &dir, None));
+        for _ in 0..200 {
+            if taint.check().is_err() {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(25)).await;
+        }
+        let (w3, c3) = card("c.md");
+        assert_eq!(tty(c3.clone()).await.1.as_deref(), Some("sandbox_off"), "the `!` line is running");
+        bang.await.unwrap().expect("the line ran");
+        assert!(tty(c3).await.1.is_none(), "the `!` line has exited");
+        assert!(matches!(w3.wait().await, crate::approval::Resolution::Approved { .. }));
+    }
+
+    /// Ares P0-1: every console allow arrives as `tty_confirm`. An allow with no origin, or with the legacy `tty_line` origin, is refused
+    /// and leaves the card pending; a denial and a `tty_confirm` allow are unchanged.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn spec_058_ac_a15_a_console_allow_without_tty_confirm_is_refused_and_a_deny_still_works() {
+        use crate::approval::Tier as T;
+        let f = setup(vec![], 5.0, |_| {});
+        let s = serve(&f).await;
+        let (w, card) = tty_card(&f, T::Amber, "write_file", json!({"path": "a.md"}));
+        let (engine, sock, token) = (f.engine.clone(), s.sock.clone(), s.console.clone());
+        blocking(move || {
+            let mut c = console(&sock, &token);
+            let id = card["approval_id"].as_str().unwrap().to_string();
+            let bare = |decision: &str| json!({"approval_id": card["approval_id"], "workspace": card["workspace"], "payload_blake3": card["payload_blake3"], "plan_hash": card["plan_hash"], "instance": card["instance"], "decision": decision});
+            for decision in ["allow", "allow_similar", "allow_session"] {
+                let (code, reason) = why(c.call("approval.resolve", bare(decision)));
+                assert_eq!((code, reason.as_deref()), (Some(code::FORBIDDEN), Some("no_terminal_evidence")), "{decision} with no origin");
+                let mut legacy = bare(decision);
+                legacy["origin"] = json!({"kind": "tty_line", "own_tty": true, "after_guard": true, "paste_observable": false, "pasted": false, "env": ["PATH"], "parents": ["zsh"]});
+                let (code, reason) = why(c.call("approval.resolve", legacy));
+                assert_eq!((code, reason.as_deref()), (Some(code::FORBIDDEN), Some("origin_not_issued")), "{decision} with a tty_line origin");
+            }
+            assert!(engine.broker.get(&id).is_some(), "the card stays pending");
+            // a denial needs no origin
+            c.call("approval.resolve", json!({"approval_id": card["approval_id"], "workspace": card["workspace"], "payload_blake3": card["payload_blake3"], "decision": "deny"})).unwrap();
+        })
+        .await;
+        assert!(matches!(w.wait().await, crate::approval::Resolution::Denied { .. }));
+    }
+
+    /// Ares P1-4 and P2-5: a typed `action` is required before anything resolves, and a similar or session allow is bound, consumed and
+    /// recorded as itself (not as `once`).
+    #[tokio::test(flavor = "multi_thread")]
+    async fn spec_058_ac_a15_a_the_typed_action_is_required_and_the_recorded_action_is_the_real_one() {
+        use crate::approval::Tier as T;
+        let f = setup(vec![], 5.0, |_| {});
+        let s = serve(&f).await;
+        let (w, card) = tty_card(&f, T::Amber, "write_file", json!({"path": "a.md"}));
+        let (engine, sock, token) = (f.engine.clone(), s.sock.clone(), s.console.clone());
+        blocking(move || {
+            let _l = TTY_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+            let mut c = console(&sock, &token);
+            let secret = session_secret(&mut c);
+            let id = card["approval_id"].as_str().unwrap().to_string();
+            let mut missing = tty_params(&card, &secret, "allow_similar", json!({}));
+            missing.as_object_mut().unwrap().remove("action");
+            let (code, reason) = why(c.call("approval.resolve", missing));
+            assert_eq!((code, reason.as_deref()), (Some(code::FORBIDDEN), Some("scope_refused")), "no action: refused before resolving");
+            let (_, reason) = why(c.call("approval.resolve", tty_params(&card, &secret, "allow_similar", json!({"action": "once"}))));
+            assert_eq!(reason.as_deref(), Some("scope_refused"), "an action that is not the decision's");
+            assert!(engine.broker.get(&id).is_some(), "the card stays pending");
+            let ok = c.call("approval.resolve", tty_params(&card, &secret, "allow_similar", json!({}))).unwrap();
+            assert_eq!(ok["resolution"], "approved");
+            let rec = engine.broker.take_origin(&id).expect("the audit record");
+            assert_eq!(rec["action"], "similar", "bound, consumed and logged as the action taken");
+        })
+        .await;
+        assert!(matches!(w.wait().await, crate::approval::Resolution::Approved { similar: true }));
+    }
+
+    /// Red-team read P1: `delphi run --on-card policy:` pins its policy in the daemon on its connection (once), and the daemon matches
+    /// each `run_policy` allow to the exact pending card: this run's task, Amber, a pinned rule's tool and pattern, once only. Nothing
+    /// pinned, a card of another task, an unlisted tool, a Red card, a trust raise, a similar or session allow, no secret and a launched
+    /// descendant are refused (`scope_refused`, `unsupported_client`, `origin_not_issued`, `span_descendant`) and the card stays pending.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn spec_058_ac_a15_a_run_policy_allow_is_matched_by_the_daemon_to_the_pinned_policy_and_the_exact_card() {
+        use crate::approval::Tier as T;
+        let f = setup(vec![], 5.0, |_| {});
+        let s = serve(&f).await;
+        let (w, card) = tty_card(&f, T::Amber, "write_file", json!({"path": "a.md"}));
+        let (_u, unlisted) = tty_card(&f, T::Amber, "run_command", json!({"argv": ["ls"]}));
+        let (_t, trust_card) = tty_card(&f, T::Amber, concat!("raise", "_trust"), json!({"name": "x"}));
+        let (_r, red_card) = tty_card(&f, T::Red, "write_file", json!({"path": "b.md"}));
+        let (engine, sock, token, svc) = (f.engine.clone(), s.sock.clone(), s.console.clone(), s.svc.clone());
+        blocking(move || {
+            let _l = TTY_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+            // the connection that started the mission's `t_other`
+            let (mut c, secret) = starter(&svc, &engine, &sock, &token, &[("m1", "t_other")]);
+            // the run identity and the policy digest the daemon issued at the pin, echoed with the card as observed
+            let issued: std::cell::RefCell<Option<Value>> = std::cell::RefCell::new(None);
+            let params = |card: &Value, secret: &str, decision: &str| {
+                let mut p = json!({"approval_id": card["approval_id"], "workspace": card["workspace"], "payload_blake3": card["payload_blake3"], "plan_hash": card["plan_hash"], "instance": card["instance"], "decision": decision, "action": "once", "origin": {"kind": "run_policy", "secret": secret}});
+                if let Some(r) = issued.borrow().as_ref() {
+                    p["run_id"] = r["run_id"].clone();
+                    p["policy_digest"] = r["digest"].clone();
+                }
+                p
+            };
+            let refused = |c: &mut Client, p: Value, want: &str, still: &Value| {
+                let (code, reason) = why(c.call("approval.resolve", p));
+                assert!(code.is_some() && reason.as_deref() == Some(want), "{want}: {code:?} {reason:?}");
+                assert!(engine.broker.get(still["approval_id"].as_str().unwrap()).is_some(), "{want}: the card stays pending");
+            };
+            refused(&mut c, params(&card, &secret, "allow"), "scope_refused", &card); // nothing pinned yet
+            let rules = json!([{"tool": "write_file", "pattern": "write_file"}, {"tool": concat!("raise", "_trust")}]);
+            let pin = |c: &mut Client, mission: &str, task: &str| c.call("approval.pin_run_policy", json!({"mission_id": mission, "task_id": task, "rules": rules}));
+            assert!(pin(&mut c, "m1", "").is_err(), "a policy is pinned to a task");
+            assert!(pin(&mut c, "no-such-mission", "t_0001").is_err(), "a policy is pinned to a mission the daemon has open");
+            // only the connection that started a run may pin its policy: this one started `t_other`, not `t_0001`, and nobody started
+            // `t_never`
+            for task in ["t_0001", "t_never"] {
+                let (code, reason) = why(pin(&mut c, "m1", task));
+                assert!(code.is_some() && reason.as_deref() == Some("scope_refused"), "{task}: {code:?} {reason:?}");
+            }
+            // another mission's task of the same id is another run: a run of mission m2 whose task is also `t_0001` is issued its own
+            // identity, and the card of mission m1 task t_0001 is refused to it
+            {
+                let (mut m2, secret_m2) = starter(&svc, &engine, &sock, &token, &[("m2", "t_0001")]);
+                m2.call("mission.open", json!({"mission_id": "m2"})).unwrap();
+                let run_m2 = pin(&mut m2, "m2", "t_0001").unwrap();
+                assert_eq!((run_m2["mission_id"].as_str(), run_m2["task_id"].as_str()), (Some("m2"), Some("t_0001")));
+                *issued.borrow_mut() = Some(run_m2);
+                refused(&mut m2, params(&card, &secret_m2, "allow"), "scope_refused", &card);
+                *issued.borrow_mut() = None;
+            }
+            let other = pin(&mut c, "m1", "t_other").unwrap();
+            *issued.borrow_mut() = Some(other);
+            refused(&mut c, params(&card, &secret, "allow"), "scope_refused", &card); // the card is of another task than the pinned one
+            // a second connection started this run, and pins its mission and task
+            let (mut c2, secret2) = starter(&svc, &engine, &sock, &token, &[("m1", "t_0001")]);
+            let run2 = pin(&mut c2, "m1", "t_0001").unwrap();
+            assert!(run2["workspace"] == card["workspace"], "the daemon names the workspace");
+            assert!(pin(&mut c2, "m1", "t_0001").is_err(), "pinned once");
+            *issued.borrow_mut() = None;
+            refused(&mut c2, params(&card, &secret2, "allow"), "scope_refused", &card); // no run id echoed
+            // a run id issued to another connection is no identity here
+            *issued.borrow_mut() = Some(run2.clone());
+            refused(&mut c, params(&card, &secret, "allow"), "scope_refused", &card);
+            let mut c = c2;
+            let secret = secret2;
+            let mut no_action = params(&card, &secret, "allow");
+            no_action.as_object_mut().unwrap().remove("action");
+            refused(&mut c, no_action, "scope_refused", &card); // a policy allow says `once`
+            let mut stale = params(&card, &secret, "allow");
+            stale["policy_digest"] = json!("0".repeat(64));
+            refused(&mut c, stale, "scope_refused", &card); // another policy's digest
+            let mut wrong_plan = params(&card, &secret, "allow");
+            wrong_plan["plan_hash"] = json!("another plan");
+            refused(&mut c, wrong_plan, "plan_changed", &card); // not the card as observed
+            let mut wrong_instance = params(&card, &secret, "allow");
+            wrong_instance["instance"] = json!("");
+            refused(&mut c, wrong_instance, "scope_refused", &card);
+            // a stale instance (another raising of the card) is refused by the ledger as the daemon forwards it, and the card stays pending
+            let mut stale_instance = params(&card, &secret, "allow");
+            stale_instance["instance"] = json!("a-previous-raising");
+            let (code, reason) = why(c.call("approval.resolve", stale_instance));
+            assert!(code.is_some() && reason.as_deref() == Some("card_replaced"), "{code:?} {reason:?}");
+            assert!(engine.broker.get(card["approval_id"].as_str().unwrap()).is_some(), "the card stays pending");
+            refused(&mut c, params(&card, "", "allow"), "unsupported_client", &card);
+            refused(&mut c, params(&card, &secret, "allow_similar"), "origin_not_issued", &card);
+            refused(&mut c, params(&card, &secret, "allow_session"), "origin_not_issued", &card);
+            refused(&mut c, params(&unlisted, &secret, "allow"), "scope_refused", &unlisted);
+            refused(&mut c, params(&red_card, &secret, "allow"), "scope_refused", &red_card);
+            refused(&mut c, params(&trust_card, &secret, "allow"), "scope_refused", &trust_card);
+            {
+                let _span = delphi_sandbox::launched::register(std::process::id() as i32);
+                refused(&mut c, params(&card, &secret, "allow"), "span_descendant", &card);
+            }
+            let ok = c.call("approval.resolve", params(&card, &secret, "allow")).unwrap();
+            assert_eq!(ok["resolution"], "approved");
+            let rec = engine.broker.take_origin(card["approval_id"].as_str().unwrap()).expect("the audit record");
+            assert_eq!((rec["origin"].as_str(), rec["action"].as_str()), (Some("run_policy"), Some("once")));
+            assert!(!rec.to_string().contains(&secret));
+            // AC-A16-2: a second answer to the same card is refused
+            let (code, reason) = why(c.call("approval.resolve", params(&card, &secret, "allow")));
+            assert!(code.is_some() && reason.as_deref() == Some("card_resolved"), "{code:?} {reason:?}");
+        })
+        .await;
+        assert!(matches!(w.wait().await, crate::approval::Resolution::Approved { similar: false }));
+    }
+
+    /// Red-team read P1 (relay): a relay's allow is checked under the broker's lock against the card as it is: a non-Red card that only
+    /// the app or the terminal may allow (a trust raise) is refused `scope_refused` and stays pending; a plain Amber card is allowed.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn spec_058_ac_a15_a_relay_cannot_allow_a_card_the_terminal_may_not() {
+        use crate::approval::Tier as T;
+        let f = setup(vec![], 5.0, |_| {});
+        let (_t, trust_card) = tty_card(&f, T::Amber, concat!("raise", "_trust"), json!({"name": "x"}));
+        let (w, plain) = tty_card(&f, T::Amber, "write_file", json!({"path": "a.md"}));
+        let by = "relay:email:me";
+        for (card, ok) in [(&trust_card, false), (&plain, true)] {
+            let asked = Asked { workspace: card["workspace"].as_str().unwrap(), id: card["approval_id"].as_str().unwrap(), hash: card["payload_blake3"].as_str().unwrap(), plan_hash: "", instance: "" };
+            let r = f.engine.broker.resolve_relay_allow(&asked, by, &|_| false);
+            assert_eq!(r.is_ok(), ok, "{card}");
+            if !ok {
+                assert!(matches!(r, Err(GateError::Refused(Refusal::ScopeRefused))));
+                assert!(f.engine.broker.get(asked.id).is_some(), "the card stays pending");
+            }
+        }
+        assert!(matches!(w.wait().await, crate::approval::Resolution::Approved { similar: false }));
+    }
+
+    /// Red-team round 5: starter ownership through the real start RPCs (no seeded map): only the console connection that called
+    /// `task.submit` (or `council.start`) may pin that run's policy; another connection is refused `scope_refused`.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn spec_058_ac_a15_a_only_the_connection_that_started_a_run_may_pin_its_policy() {
+        let f = setup(vec![Step::text("done"), Step::text("done")], 5.0, |_| {});
+        let s = serve(&f).await;
+        let (sock, token) = (s.sock.clone(), s.console.clone());
+        blocking(move || {
+            let _l = TTY_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+            let mut other = console(&sock, &token);
+            let rules = json!([{"tool": "write_file"}]);
+            for (method, params) in [("task.submit", json!({"prompt": "hi"})), ("council.start", json!({"proposition": "should we?"}))] {
+                // a policy is pinned once per connection: each start has its own connection
+                let mut starter_c = console(&sock, &token);
+                let run = starter_c.call(method, params).unwrap();
+                let (m, t) = (run["mission_id"].as_str().unwrap().to_string(), run["task_id"].as_str().unwrap().to_string());
+                let pin = |c: &mut Client| c.call("approval.pin_run_policy", json!({"mission_id": m, "task_id": t, "rules": rules}));
+                let (code, reason) = why(pin(&mut other));
+                assert!(code.is_some() && reason.as_deref() == Some("scope_refused"), "{method}: {code:?} {reason:?}");
+                let issued = pin(&mut starter_c).unwrap_or_else(|e| panic!("{method}: the starter may pin: {e:?}"));
+                assert_eq!(issued["task_id"].as_str(), Some(t.as_str()), "{method}");
+            }
+        })
+        .await;
     }
 
     /// A daemon whose one `claude` endpoint is the stand-in Claude CLI running `body` (a git project, roomy seats).
