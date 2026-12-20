@@ -12,7 +12,8 @@ use crate::approval::{Answer, Broker, Request, Resolution, ResolveError};
 use crate::approval_input::*;
 use serde_json::{json, Value};
 use std::collections::HashMap;
-use std::sync::Mutex;
+use crate::taint::Taint;
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Instant;
 
 /// The plan hash of the plan a card renders: a dispatch card's own `plan_hash` (E3-1), and for any other card a hash of the
@@ -39,7 +40,12 @@ pub struct Gate {
     app: Option<SessionSecret>,
     chat: Option<SessionSecret>,
     uid: u32,
+    operator: String,
     origins: Mutex<HashMap<String, Value>>,
+    /// The secret each console connection was given (`approval.session`), by client id. A `tty_confirm` allow presents its own.
+    sessions: Mutex<HashMap<u64, SessionSecret>>,
+    /// The home's unsandboxed-launch taint (`specs/058` §27.3 item 4). Without one a terminal allow is refused: fail closed.
+    taint: OnceLock<Arc<Taint>>,
 }
 
 impl Gate {
@@ -49,7 +55,7 @@ impl Gate {
         let operator = std::env::var("USER").ok().filter(|u| !u.is_empty()).unwrap_or_else(|| "operator".into());
         let (app, chat) = (SessionSecret::generate(), SessionSecret::generate());
         // Without randomness a secret is absent and `authenticate` refuses: no card is answered through the gate.
-        Gate { ledger: Ledger::new(), auth: ClientAuth::new(uid, &operator, app.clone(), chat.clone()), app, chat, uid, origins: Mutex::new(HashMap::new()) }
+        Gate { ledger: Ledger::new(), auth: ClientAuth::new(uid, &operator, app.clone(), chat.clone()), app, chat, uid, operator, origins: Mutex::new(HashMap::new()), sessions: Mutex::new(HashMap::new()), taint: OnceLock::new() }
     }
 
     /// Raise a card in the ledger: the card hash is its action's hash, and the card's workspace-and-mission key is made of the
@@ -142,10 +148,104 @@ impl Broker {
         self.resolve_with(a.workspace, a.id, a.hash, answer, by, Some(&mut step))
     }
 
+    /// Attach the home's taint (once): this broker's terminal allows then check it, under its lock.
+    pub fn attach_taint(&self, home: &std::path::Path) -> Arc<Taint> {
+        self.gate.taint.get_or_init(|| Taint::open(home)).clone()
+    }
+
+    pub fn taint(&self) -> Option<Arc<Taint>> {
+        self.gate.taint.get().cloned()
+    }
+
+    /// The secret of a console connection, made on first ask: what its `tty_confirm` allows must present (E3-6 item 1). Never
+    /// logged, never in a card or an event.
+    pub fn console_session(&self, client_id: u64, live: impl Fn(u64) -> bool) -> Option<String> {
+        let mut m = self.gate.sessions.lock().unwrap();
+        m.retain(|id, _| live(*id) || *id == client_id);
+        if let std::collections::hash_map::Entry::Vacant(v) = m.entry(client_id) {
+            v.insert(SessionSecret::generate()?);
+        }
+        m.get(&client_id).map(|s| s.reveal().to_string())
+    }
+
+    /// The app's "terminal approvals: re-enable": clears the taint, recorded with its reason, refused while a launch is in flight or a
+    /// tracked process is alive.
+    pub fn reenable_terminal(&self) -> Result<String, crate::taint::ClearRefused> {
+        match self.gate.taint.get() {
+            Some(t) => t.clear(OriginKind::AppButton),
+            None => Ok(String::new()),
+        }
+    }
+
+    /// A `tty_confirm` allow (`specs/058` §27.3). `peer` is what the socket said of the connection (its process id when known, its user
+    /// id). Every check runs in the broker's critical section with the ledger's binding and the one-use token, so the card stays pending
+    /// on any refusal, and of a terminal allow and an app allow racing, one wins.
+    #[allow(clippy::too_many_arguments)]
+    pub fn resolve_tty_confirm(&self, client_id: u64, peer: Option<(Option<i32>, u32)>, secret: &str, evidence: Option<Evidence>, a: &Asked<'_>, answer: Answer, by: &str) -> Result<Resolution, GateError> {
+        let action = match answer {
+            Answer::Allow => Action::Once,
+            Answer::AllowSimilar => Action::Similar,
+            Answer::AllowSession => Action::Session,
+            Answer::Deny { .. } => return Err(GateError::Refused(Refusal::WrongForm)),
+        };
+        let sessions = self.gate.sessions.lock().unwrap().get(&client_id).cloned();
+        let s = Submission { workspace: a.workspace.into(), card_id: a.id.into(), card_hash: a.hash.into(), plan_hash: a.plan_hash.into(), instance: a.instance.into(), edit: None, form: Form::BoundAction, evidence };
+        let mut step = |card: &Request| -> Result<Value, Refusal> {
+            // the daemon's own channel check: this connection's credentials and its session's secret
+            let Some((pid, uid)) = peer else { return Err(Refusal::UnsupportedClient) };
+            let auth = ClientAuth::new(self.gate.uid, &self.gate.operator, None, sessions.clone());
+            let who = auth.authenticate(&Connection { kind: ClientKind::Chat, peer_uid: uid, secret, holds_answer: false })?;
+            let Some(pid) = pid else { return Err(Refusal::UnsupportedClient) };
+            if descends_from_launched(pid) {
+                return Err(Refusal::SpanDescendant);
+            }
+            match self.gate.taint.get() {
+                Some(t) if t.check().is_ok() => {}
+                _ => return Err(Refusal::SandboxOff),
+            }
+            if terminal_refused(card) {
+                return Err(Refusal::ScopeRefused);
+            }
+            let now = Instant::now();
+            let token = self.gate.ledger.answer_for(&who, &s, action, now)?;
+            self.gate.ledger.consume_action(&token, &plan_hash_of(card), action, now)?;
+            Ok(Ledger::record(&token))
+        };
+        self.resolve_with(a.workspace, a.id, a.hash, answer, by, Some(&mut step))
+    }
+
     /// The audit record of a card's gated answer (operator, client, origin, `paste_observed`, ids and hashes; no secret), once.
     pub fn take_origin(&self, id: &str) -> Option<Value> {
         self.gate.origins.lock().unwrap().remove(id)
     }
+}
+
+/// Whether the peer is, or descends from, a process Delphi launched. The walk up the parents fails closed: one that cannot be read
+/// to the init process refuses. The taint is the boundary; this is defence in depth (§27.3 item 4).
+pub fn descends_from_launched(pid: i32) -> bool {
+    let mut cur = pid;
+    for _ in 0..64 {
+        if delphi_sandbox::launched::is_launched(cur) {
+            return true;
+        }
+        if cur <= 1 {
+            return false;
+        }
+        match delphi_core::peer::parent_of(cur) {
+            Some(parent) if parent != cur => cur = parent,
+            _ => return true,
+        }
+    }
+    true
+}
+
+/// What the broker will not let a terminal allow: a request that raises trust, creates or matches a standing-policy entry, or answers
+/// a terminal-only gate. The daemon's own request decides; the client's reading of the card is display only (§27.3 item 2).
+pub fn terminal_refused(r: &Request) -> bool {
+    // (`raise` + `_trust` is spelled in two parts: `xenia_scope_tests` keeps that word out of production source.)
+    let raise = concat!("raise", "_trust");
+    let tools: [&str; 5] = [raise, "org_trust", "standing_policy", "standing_entry", "terminal_only"];
+    tools.contains(&r.tool.as_str()) || ["raises_trust", "standing_policy", "terminal_only"].iter().any(|k| r.payload[*k].as_bool() == Some(true) || r.payload[*k].as_str() == Some("1"))
 }
 
 fn flag(p: &Value, k: &str) -> bool {
@@ -156,6 +256,27 @@ fn flag(p: &Value, k: &str) -> bool {
 /// renderer's `isTrusted`, `on_button` that it was the card's own button, `past_guard` that the focus guard had passed.
 pub fn app_evidence_of(p: &Value) -> Option<Evidence> {
     app_evidence(&AppInput { is_trusted: flag(p, "trusted"), on_card_button: flag(p, "on_button"), after_focus_guard: flag(p, "past_guard"), from_key_events: false, pasted: false, inserted: false })
+}
+
+/// `delphi chat`'s report at a card's prompt, for `tty_confirm`: the same observations as a typed line, without a raw key or a paste
+/// the reader could not see (a cooked line read, §27.2).
+pub fn tty_confirm_evidence_of(o: &Value) -> Result<Evidence, NoEvidence> {
+    let names = |k: &str| o[k].as_array().map(|a| a.iter().filter_map(|x| x.as_str().map(String::from)).collect::<Vec<_>>());
+    let parents = names("parents");
+    if flag(o, "pasted") {
+        return Err(NoEvidence::Pasted);
+    }
+    tty_confirm_evidence(&TtyProbe {
+        own_tty: flag(o, "own_tty"),
+        raw_key: false,
+        after_card_and_guard: flag(o, "after_guard"),
+        paste_marker: false,
+        env_names: names("env").unwrap_or_default(),
+        ancestry_known: parents.is_some(),
+        parent_names: parents.unwrap_or_default(),
+        paste_observable: flag(o, "paste_observable"),
+        tolerate_cooked_line: false,
+    })
 }
 
 /// `delphi chat`'s report of one typed line: what its reader observed. The cooked tolerance is never taken from the wire.

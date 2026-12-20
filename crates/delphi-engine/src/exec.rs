@@ -512,6 +512,8 @@ pub struct ExecEnv {
     live: Mutex<HashMap<String, Worktree>>,
     /// The investigation copies that belong to a running span (`specs/116` §8.1); any other is a leftover and is swept.
     investigating: Arc<Mutex<HashSet<String>>>,
+    /// The home's unsandboxed-launch taint: set, and written, before a command runs outside the sandbox (`specs/058` §27.3 item 4).
+    taint: std::sync::OnceLock<Arc<crate::taint::Taint>>,
 }
 
 /// An investigation copy and its scratch space, for as long as its span runs. Dropping it deletes both, however the span ended
@@ -538,7 +540,14 @@ const INVESTIGATION_DENY: [&str; 7] = ["git push*", "git fetch*", "git pull*", "
 impl ExecEnv {
     /// `ws_dir` is the workspace home; worktrees live in `<ws>/worktrees`, scratch space in `<ws>/scratch`.
     pub fn new(ws_dir: &Path, cfg: ExecConfig, sandbox: Option<Sandbox>) -> ExecEnv {
-        ExecEnv { sandbox, cfg, worktrees: Worktrees::new(&ws_dir.join("worktrees")), scratch_root: ws_dir.join("scratch"), live: Mutex::new(HashMap::new()), investigating: Default::default() }
+        ExecEnv { sandbox, cfg, worktrees: Worktrees::new(&ws_dir.join("worktrees")), scratch_root: ws_dir.join("scratch"), live: Mutex::new(HashMap::new()), investigating: Default::default(), taint: Default::default() }
+    }
+
+    /// Give this environment the home's taint (once): a command it runs outside the sandbox then records it first.
+    pub fn set_taint(&self, t: Option<Arc<crate::taint::Taint>>) {
+        if let Some(t) = t {
+            let _ = self.taint.set(t);
+        }
     }
 
     /// The worktree that goes by `key` (a [`crate::worktree::task_key`]): already known, or re-adopted after a restart, or created
@@ -865,7 +874,21 @@ impl ExecEnv {
         let before = snapshot(&wt.path);
         let started = std::time::Instant::now();
         let opts = RunOptions { timeout: timeout.unwrap_or(self.cfg.timeout).min(self.cfg.timeout), max_output_bytes: self.cfg.max_output_bytes, quota: vec![(scratch.clone(), self.cfg.scratch_quota_bytes)], kill_over_quota: false };
-        let outcome = run_bounded(cmd, &opts).map_err(|e| ExecError::Io(format!("could not start `{}`: {}", argv[0], e)))?;
+        // Decide the launch and write the taint in one step, before anything starts; if it cannot be written nothing starts.
+        let launch = match (sandbox.is_none(), self.taint.get()) {
+            (true, Some(t)) => Some(t.begin_launch(&format!("[exec] sandbox is off: `{}` ran outside it", argv[0])).map_err(ExecError::Io)?),
+            _ => None,
+        };
+        let outcome = match &launch {
+            // the process group of what starts is tracked, so a clear waits for it to be gone
+            Some(l) => {
+                let t = l.taint();
+                delphi_sandbox::launched::while_spawning(move |pgid| t.track(pgid), || run_bounded(cmd, &opts))
+            }
+            None => run_bounded(cmd, &opts),
+        }
+        .map_err(|e| ExecError::Io(format!("could not start `{}`: {}", argv[0], e)))?;
+        drop(launch);
         let tampered = guard.map(|g| g.restore()).unwrap_or_default();
         let after = snapshot(&wt.path);
         Ok(CommandReport { outcome, sandboxed: sandbox.is_some(), tampered, changed: changed(&before, &after), elapsed: started.elapsed() })

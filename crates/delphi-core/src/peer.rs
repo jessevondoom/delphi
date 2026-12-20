@@ -38,9 +38,41 @@ pub fn controlling_tty(_pid: i32) -> Option<u64> {
     None
 }
 
+/// The parent of a process, or `None` when it is gone or cannot be read (`specs/058` §27.3 item 4: the span-descendant check).
+#[cfg(target_os = "macos")]
+pub fn parent_of(pid: i32) -> Option<i32> {
+    // PROC_PIDT_SHORTBSDINFO (13) is readable for root-owned ancestors such as `login`, which the full bsdinfo is not.
+    // Its layout starts `{ pbsi_pid: u32, pbsi_ppid: u32, .. }` and is 64 bytes.
+    let mut buf = [0u32; 16];
+    let n = unsafe { libc::proc_pidinfo(pid, 13, 0, buf.as_mut_ptr() as *mut libc::c_void, 64) };
+    (n == 64 && buf[0] == pid as u32).then_some(buf[1] as i32)
+}
+
+#[cfg(target_os = "linux")]
+pub fn parent_of(pid: i32) -> Option<i32> {
+    let stat = std::fs::read_to_string(format!("/proc/{}/stat", pid)).ok()?;
+    stat.rsplit_once(')')?.1.split_whitespace().nth(1)?.parse().ok()
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "linux")))]
+pub fn parent_of(_pid: i32) -> Option<i32> {
+    None
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_whole_ancestry_of_this_process_can_be_read() {
+        let mut cur = std::process::id() as i32;
+        for _ in 0..64 {
+            if cur <= 1 {
+                return;
+            }
+            cur = parent_of(cur).unwrap_or_else(|| panic!("no parent readable for {cur}"));
+        }
+    }
 
     #[test]
     fn nonexistent_pid_has_no_tty() {

@@ -1939,6 +1939,8 @@ impl Session {
             }
         }
         let pgid = child.id().unwrap_or(0) as i32;
+        // A seat is a span Delphi launched: its descendants may not answer a card as the console (`specs/058` §27.3 item 4).
+        let _launched = delphi_sandbox::launched::register(pgid);
         let mut stdin = child.stdin.take().ok_or("no stdin")?;
         let stdout = child.stdout.take().ok_or("no stdout")?;
         // A bounded tail only: a CLI that talks forever on stderr costs a 4 KB buffer, not the disk.
