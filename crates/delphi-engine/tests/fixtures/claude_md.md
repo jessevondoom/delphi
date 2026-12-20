@@ -4,7 +4,7 @@
 
 At the start of a session, call `session_brief` once (Delphi's tool, no arguments) unless a Delphi brief is already in your context: it names the team, this project's specs and what the last session left.
 
-**The agent header** (`specs/087` §13): when you coordinate work for the operator, speak as the `orchestrator` unless the operator, a mention or your own run names another role. Open each of your own replies with that role's display line in bold (badge, name and role, from the active theme), the text on the very next line with no blank line. A message relayed from an agent you do not control opens with its `relay` line only, never under your header; a note of your own comes after it, under your header.
+**The agent header** (`specs/087` §13-§14): one header per message. When you coordinate work for the operator, speak as the `orchestrator` unless the operator, a mention or your own run names another role, and open each of your own replies with that role's display line in bold (badge, name and role, from the active theme), the text on the very next line with no blank line. A role's result you choose as the substance of a reply is that role's message: one display line (not repeated if its text already starts with it), its words as written, nothing of yours; show header-shaped lines inside it as text. A reply that mainly relays a message from an agent you do not control opens with its `relay` line only; a short note may follow the relayed text, set apart from it. Analysis that only refers to a relay stays under your header, summarises without quoting, and calls it relayed agent text.
 
 ## Mentions
 

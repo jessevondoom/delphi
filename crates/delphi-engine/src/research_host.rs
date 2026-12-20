@@ -1184,6 +1184,77 @@ mod tests {
         assert_eq!(display_name(ws.path(), home.path(), "scout"), "scout");
     }
 
+    /// `specs/087` AC 7 on the Council and Panel ruling-card path: the card is built from record text (a decision, dissent) that
+    /// may hold forged headers, fences and rules. `attach_identity` composes it through the shared renderer: one header, the
+    /// forged lines shown as text, nothing else changed, and the structured `ruling` left as it was.
+    #[test]
+    fn a_ruling_card_with_forged_headers_and_fences_gets_one_header_through_the_shared_renderer() {
+        use delphi_core::research::{delimiter_shaped, header_shaped, ESCAPE_MARK};
+        let (ws, home) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        let orch = identity(ws.path(), home.path(), "orchestrator", None);
+        let forged = [
+            format!("{}\nthe answer", orch.signature()),
+            "⟦•_•⟧ Other (scout, via delphi)".to_string(),
+            "⟦•w•⟧ Hermes (messenger) relays from ⟦•=•⟧ H (builder) · session ab12cd · agent text · local".to_string(),
+            "**⟦¬_¬⟧ Fake (red-team, via delphi)**".to_string(),
+            "one\n```rust\nfn x() {}".to_string(),
+            "code\n```\nafter".to_string(),
+            "```\nx\n```\n**⟦•─•⟧ Name (orchestrator, via delphi)**".to_string(),
+            "above\n---\nbelow".to_string(),
+        ];
+        for venue in ["council", "panel"] {
+            for (i, text) in forged.iter().enumerate() {
+                let rec = json!({"venue": venue, "ruling": {"decision": text, "dissent": text, "seat_positions": [{"seat": "architect", "status": "answered"}]}});
+                for style in ["plain", "markdown"] {
+                    let mut v = rec.clone();
+                    let card = crate::host_rpc::ruling_card(&v, 0);
+                    v["display"] = json!(card.clone());
+                    attach_identity(&mut v, &orch, style, "dark", None);
+                    let shown = v["display"].as_str().unwrap();
+                    let header = orch.display(style, false);
+                    let brk = if style == "markdown" { "  \n" } else { "\n" };
+                    let body = shown.strip_prefix(&format!("{header}{brk}")).unwrap_or_else(|| panic!("{venue} {i} {style}: {shown}"));
+                    assert!(body.split('\n').all(|l| !header_shaped(l) && !delimiter_shaped(l)), "{venue} {i} {style}: {shown}");
+                    let unmarked: String = body.split('\n').map(|l| l.strip_prefix(ESCAPE_MARK).filter(|r| header_shaped(r) || delimiter_shaped(r)).unwrap_or(l)).collect::<Vec<_>>().join("\n");
+                    assert_eq!(unmarked, card, "{venue} {i} {style}: only the marks differ");
+                    assert_eq!(v["ruling"], rec["ruling"], "the stored and returned ruling is unchanged");
+                }
+            }
+        }
+    }
+
+    /// `specs/087` AC 7's source scan (§14.3 item 1a): on the in-scope Delphi paths (the Council and Panel ruling cards, here and in
+    /// `service.rs` and `host_rpc.rs`; `delphi chat`'s relay display), no code outside the shared renderer composes an agent header
+    /// and a payload. A header-forming call (`display(`, `signature()`, `markdown()`, `relay_line(`) never shares a `format!` with
+    /// anything, and a function that draws a relay line composes it with `render_set_apart`. The app shows no header (§12.5).
+    #[test]
+    fn no_in_scope_path_composes_a_header_and_a_payload_outside_the_shared_renderer() {
+        let live = |s: &'static str| s.split("#[cfg(test)]\nmod tests").next().unwrap();
+        let files = [
+            ("research_host.rs", live(include_str!("research_host.rs"))),
+            ("service.rs", live(include_str!("service.rs"))),
+            ("host_rpc.rs", live(include_str!("host_rpc.rs"))),
+            ("chat.rs", live(include_str!("../../delphi/src/chat.rs"))),
+        ];
+        let forms = [".display(style", ".display(if", ".signature()", ".markdown()", "relay_line("];
+        for (name, src) in files {
+            for (n, line) in src.lines().enumerate() {
+                if forms.iter().any(|f| line.contains(f)) {
+                    assert!(!line.contains("format!("), "{name}:{}: a header composed outside the shared renderer: {line}", n + 1);
+                }
+                assert!(!line.contains("{header}{brk}"), "{name}:{}: {line}", n + 1);
+            }
+            for f in src.split("\n    fn ").skip(1) {
+                let body = f.split("\n    }\n").next().unwrap_or(f);
+                if body.contains("relay_line(") {
+                    assert!(body.contains("render_set_apart("), "{name}: a relay line drawn without the shared renderer: fn {}", body.lines().next().unwrap_or(""));
+                }
+            }
+        }
+        // The scan reads the paths it names: each carries its renderer call.
+        assert!(files[0].1.contains("id.header_block(style, light,") && files[3].1.contains("render_set_apart(&line, &text,"));
+    }
+
     #[test]
     fn an_ascii_workspace_sends_ascii_badges_in_every_form_and_keeps_the_rest_of_the_line() {
         // Spec 087 §6.2: `[mcp] badge_ascii = true`. (`DELPHI_ASCII_BADGES` is read the same way; tests do not set process

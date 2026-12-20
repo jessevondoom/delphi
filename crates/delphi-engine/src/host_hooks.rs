@@ -719,7 +719,7 @@ pub fn inlined_states(dirs: &[PathBuf], current: &dyn Fn(&str) -> Option<String>
 pub fn identity_preamble(packs: &Packs, ws_dir: &Path, role: &str, host: &str) -> String {
     let markdown = crate::host_rpc::gate(ws_dir).is_ok_and(|c| c.badge_style.as_str() == "markdown");
     let who = packs.identity(role, Some(host)).display(if markdown { "markdown" } else { "plain" }, false);
-    format!("You are {who}. Show that line before what you write as this role, so the operator can tell who is speaking.")
+    crate::host_guidance::identity_preamble_line(&who)
 }
 
 // ---- Spec 106 §12 G6: who is speaking, for a host's status line ----

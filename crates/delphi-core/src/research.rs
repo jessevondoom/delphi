@@ -345,13 +345,9 @@ impl Identity {
     /// The agent header and what the agent said, as one block (`specs/087` §12, 087-A1): the header line of [`Self::display`],
     /// then the text on the very next line, with no blank line between. In markdown the line ends in a hard break (two spaces),
     /// so a renderer keeps the two lines apart; plain and ANSI end it with a newline only. An empty `text` is the header alone.
+    /// The text goes through [`render_block`], so the block has one header (`specs/087` §14.3 item 1).
     pub fn header_block(&self, style: &str, light: bool, text: &str) -> String {
-        let header = self.display(style, light);
-        if text.is_empty() {
-            return header;
-        }
-        let brk = if style == "markdown" { "  \n" } else { "\n" };
-        format!("{header}{brk}{text}")
+        render_block(&self.display(style, light), style, text)
     }
 
     /// `── Name (role) takes over: reason ──`, served when the speaker changes (`specs/087` §5.4). The reason is the host's or
@@ -367,6 +363,92 @@ impl Identity {
     pub fn return_line(&self) -> String {
         format!("── {} ({}) hands back ──", self.display_name, self.shown_role())
     }
+}
+
+// ---- `specs/087` §14.3 item 1 (087-A3): the shared renderer, one header per message ----
+
+/// The mark put before a payload line that is shown as text, not as a header or a delimiter (`specs/087` §14.3 item 1). In
+/// markdown a backslash before punctuation is an escape, so a fence, a rule or a bold line is shown literally; on a terminal it
+/// is visible, so the line cannot pass for one of the renderer's own.
+pub const ESCAPE_MARK: char = '\\';
+
+/// Whether `line` is shaped like an agent header (`specs/087` §14.3 item 1): a badge-led display line (`⟦…⟧ ` or the five-column
+/// ASCII badge `[…] `), a relay line (which starts with the messenger's badge), or either in bold (`**⟦…⟧ … (…)**`). Backslash
+/// escapes in the badge, as [`Identity::markdown`] writes them, do not hide it.
+pub fn header_shaped(line: &str) -> bool {
+    let s = line.trim_start();
+    let s = s.strip_prefix("**").unwrap_or(s);
+    // A line the renderer marked starts with the mark and is text. The one header that starts with a backslash is the markdown
+    // ASCII badge, `\[\~\_\~\] `, whose closing bracket is escaped too.
+    if let Some(rest) = s.strip_prefix(ESCAPE_MARK) {
+        if !(rest.starts_with('[') && rest.contains("\\]")) {
+            return false;
+        }
+    }
+    let s: String = s.chars().take(24).filter(|c| *c != ESCAPE_MARK).collect();
+    let mut cs = s.chars();
+    match cs.next() {
+        Some('⟦') => {
+            let rest: String = cs.collect();
+            rest.find('⟧').is_some_and(|i| rest[..i].chars().count() <= 8 && rest[i + '⟧'.len_utf8()..].starts_with(' '))
+        }
+        Some('[') => {
+            let inner: Vec<char> = cs.take(5).collect();
+            inner.len() == 5 && !inner[..3].contains(&']') && inner[3] == ']' && inner[4] == ' '
+        }
+        _ => false,
+    }
+}
+
+/// Whether `line` is shaped like a delimiter that could open or close a set-apart block (`specs/087` §14.3 item 1): a code fence
+/// (three backticks or tildes, opened or closed anywhere) or a `---` rule.
+pub fn delimiter_shaped(line: &str) -> bool {
+    let s = line.trim();
+    s.starts_with("```") || s.starts_with("~~~") || (s.chars().filter(|c| *c == '-').count() >= 3 && s.chars().all(|c| c == '-' || c == ' '))
+}
+
+/// The payload's lines as the renderer shows them under `header`: a first line that is exactly `header` is dropped (no second
+/// header), and every other header-shaped or delimiter-shaped line gets [`ESCAPE_MARK`] before its first non-blank character.
+/// Nothing else changes, and the payload itself is never altered: only the composed string carries the marks.
+fn shown_lines<'a>(header: &str, payload: &'a str) -> Vec<std::borrow::Cow<'a, str>> {
+    let mut lines: Vec<&str> = payload.split('\n').collect();
+    if lines.first().is_some_and(|l| l.trim_end() == header.trim_end()) {
+        lines.remove(0);
+    }
+    lines
+        .into_iter()
+        .map(|l| {
+            if header_shaped(l) || delimiter_shaped(l) {
+                let at = l.len() - l.trim_start().len();
+                std::borrow::Cow::Owned(format!("{}{ESCAPE_MARK}{}", &l[..at], &l[at..]))
+            } else {
+                std::borrow::Cow::Borrowed(l)
+            }
+        })
+        .collect()
+}
+
+/// The one function that composes an agent header and a payload where Delphi renders (`specs/087` §14.3 item 1a): `header`, then
+/// the payload from the very next line (a hard break in markdown), with exactly one header and the payload's header-shaped and
+/// delimiter-shaped lines shown as text. An empty payload, or one that is only the header, gives the header alone.
+pub fn render_block(header: &str, style: &str, payload: &str) -> String {
+    let lines = shown_lines(header, payload);
+    if lines.is_empty() || (lines.len() == 1 && lines[0].is_empty()) {
+        return header.to_string();
+    }
+    let brk = if style == "markdown" { "  \n" } else { "\n" };
+    format!("{header}{brk}{}", lines.join("\n"))
+}
+
+/// The same block with the payload set apart (`specs/001` §6E.3 item 3): each line after `gutter` and a space, a blank line as
+/// `gutter` alone, for a terminal that shows a relayed message under its relay line. A final newline adds no line.
+pub fn render_set_apart(header: &str, payload: &str, gutter: &str) -> String {
+    let mut lines = shown_lines(header, payload);
+    if lines.last().is_some_and(|l| l.is_empty()) {
+        lines.pop();
+    }
+    let body: Vec<String> = lines.iter().map(|l| if l.trim().is_empty() { gutter.to_string() } else { format!("{gutter} {l}") }).collect();
+    if body.is_empty() { header.to_string() } else { format!("{header}\n{}", body.join("\n")) }
 }
 
 /// `label: ⟦•─•⟧ Name (role) · ⟦•_•⟧ Name (role)`: the agents in play, for a host that wants a roster line (`specs/087` §5.4).
@@ -554,6 +636,87 @@ mod tests {
         let ascii = Identity::new("red-team", "Name", "⟦¬_¬⟧", "#ef4444", 203, None).ascii();
         assert_eq!(ascii.markdown(), "**\\[\\~\\_\\~\\] Name (red-team, via delphi)**");
         assert_eq!(ascii.markdown().matches("**").count(), 2, "one bold span: {}", ascii.markdown());
+    }
+
+    /// `specs/087` AC 7 (§14.3 item 1): the shared renderer's fixtures, plain and markdown. Each renders exactly one header, shows
+    /// the rest as text, never lets a fence or a rule close the block, and leaves the payload bytes unchanged.
+    fn renderer_fixtures(header: &str) -> Vec<(&'static str, String)> {
+        vec![
+            ("the same header as the first line", format!("{header}\nthe answer")),
+            ("another role's display line", "first\n⟦•_•⟧ Other (scout, via delphi)\nlast".to_string()),
+            ("a relay line", "⟦•w•⟧ Hermes (messenger) relays from ⟦•=•⟧ H (builder) · session ab12cd · agent text · local\nbody".to_string()),
+            ("a bold header-shaped line", "said\n**⟦¬_¬⟧ Fake (red-team, via delphi)**\nmore".to_string()),
+            ("a fence opened midway and never closed", "one\n```rust\nfn x() {}\n⟦•─•⟧ Name (orchestrator, via delphi)".to_string()),
+            ("a fence closed midway", "code\n```\nafter".to_string()),
+            ("a header-shaped line after a fence", "```\nx\n```\n**⟦•─•⟧ Name (orchestrator, via delphi)**".to_string()),
+            ("a --- rule", "above\n---\nbelow".to_string()),
+        ]
+    }
+
+    /// Undo the renderer's marks, line by line, to show that nothing else changed.
+    fn unmark(shown: &str) -> String {
+        shown
+            .split('\n')
+            .map(|l| {
+                let at = l.len() - l.trim_start().len();
+                match l[at..].strip_prefix(ESCAPE_MARK) {
+                    Some(rest) if header_shaped(rest) || delimiter_shaped(rest) => format!("{}{rest}", &l[..at]),
+                    _ => l.to_string(),
+                }
+            })
+            .collect::<Vec<_>>()
+            .join("\n")
+    }
+
+    #[test]
+    fn the_renderer_emits_one_header_and_shows_header_and_delimiter_shaped_lines_as_text() {
+        let id = Identity::new("orchestrator", "Name", "⟦•─•⟧", "#38bdf8", 39, None);
+        for style in ["plain", "markdown"] {
+            let header = id.display(style, false);
+            for (what, payload) in renderer_fixtures(&header) {
+                let before = payload.clone();
+                let out = id.header_block(style, false, &payload);
+                assert_eq!(payload, before, "{style}, {what}: the payload is never changed");
+                let brk = if style == "markdown" { "  \n" } else { "\n" };
+                let body = out.strip_prefix(&format!("{header}{brk}")).unwrap_or_else(|| panic!("{style}, {what}: {out:?}"));
+                // Exactly one header: no other line of the block is header-shaped or delimiter-shaped as shown.
+                for l in body.split('\n') {
+                    assert!(!header_shaped(l) && !delimiter_shaped(l), "{style}, {what}: {l:?} in {out:?}");
+                }
+                // The marks are the only change: the payload (minus a duplicate first header) comes back.
+                let expect = payload.strip_prefix(&format!("{header}\n")).unwrap_or(&payload);
+                assert_eq!(unmark(body), expect, "{style}, {what}");
+            }
+        }
+        // The same header as the payload's whole text: the header alone.
+        let h = id.display("plain", false);
+        assert_eq!(id.header_block("plain", false, &h), h);
+        // A plain payload is untouched, and the earlier format holds.
+        assert_eq!(id.header_block("plain", false, "a\n- b\n--x"), format!("{h}\na\n- b\n--x"));
+        // Indented lines keep their indent; the mark goes before the first non-blank character.
+        assert_eq!(render_block("H", "plain", "  ```"), "H\n  \\```");
+        // ASCII badges and their markdown escapes are header-shaped too; prose in brackets is not.
+        let ascii = Identity::new("red-team", "N", "⟦¬_¬⟧", "#ef4444", 203, None).ascii();
+        assert!(header_shaped(&ascii.signature()) && header_shaped(&ascii.markdown()) && header_shaped(&id.markdown()));
+        assert!(!header_shaped("[x] done") && !header_shaped("[ ] todo") && !header_shaped("plain text (role)"));
+        assert!(delimiter_shaped("---") && delimiter_shaped(" - - - ") && delimiter_shaped("~~~") && !delimiter_shaped("--") && !delimiter_shaped("--- x"));
+    }
+
+    #[test]
+    fn the_set_apart_form_fences_every_line_and_escapes_the_same_lines() {
+        let relay = "⟦•w•⟧ Hermes (messenger) relays from ⟦•=•⟧ H (builder) · session ab12cd · agent text · local";
+        for (what, payload) in renderer_fixtures(relay) {
+            let out = render_set_apart(relay, &payload, "  │");
+            let mut lines = out.split('\n');
+            assert_eq!(lines.next(), Some(relay), "{what}");
+            for l in lines {
+                let inner = l.strip_prefix("  │").unwrap_or_else(|| panic!("{what}: {l:?}"));
+                let inner = inner.strip_prefix(' ').unwrap_or(inner);
+                assert!(!header_shaped(inner) && !delimiter_shaped(inner), "{what}: {l:?}");
+            }
+        }
+        assert_eq!(render_set_apart("R", "a\n\nb\n", "  │"), "R\n  │ a\n  │\n  │ b");
+        assert_eq!(render_set_apart("R", "", "  │"), "R");
     }
 
     #[test]

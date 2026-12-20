@@ -13,8 +13,9 @@ const MEASURED: &[(&str, Option<usize>)] = &[
     // still shows the sizes before spec 124, and spec 134 amends no spec by text.
     // The orchestrator measured again for spec 107 A2-M1 (§10.2's four rules): 25,470 bytes, under the 26,624 bound below.
     // Every role measured again for `specs/106`-A9 (§18: X1's inside-only ladder clauses, X2, X10, S1), on main `1e23800a9` plus A9;
-    // the sizes before A9 are `PRE_A9` below.
-    ("orchestrator", Some(27556)),
+    // the sizes before A9 are `PRE_A9` below. The orchestrator measured again for `specs/087` §14 S9 (087-A3, §14.7 item 8) on the
+    // combined tree (main `ec4ebe78f`, A9 and E1 merged, plus S9): 27,555 bytes, 27,556 with S9's edits reverted.
+    ("orchestrator", Some(27555)),
     // Every role measured again for `specs/070`-A3's charter §1.3 sentence (PR #1329; 322 bytes in every role's excerpt), with that
     // sentence applied, so the pins hold after it merges (spec 106 §11 G1 item 3, Erratum 2).
     ("architect", Some(21402)),
@@ -57,6 +58,9 @@ const PRE_A9: &[(&str, usize)] = &[
 /// orchestrator's post-A9 measured base pack, 27,556 bytes (27,465 before A9, +91 for S1's item 8, measured at `2b3d2333e` on main
 /// `1e23800a9`). A change that moves it (the item-11 drop, a trim, or `specs/087` §14 S9) updates this constant and this comment in its
 /// own pull request. The pin-plus-10% check of §9 and the §16.1 checks (base cap 27,648, card 4,096, whole pack 31,744) stay separate.
+/// `specs/087` §14 S9 measured on its final rebased tree (main `ec4ebe78f` plus S9): (a) 27,555 with S9's edits, (b) 27,556 with only
+/// S9's edits reverted, delta −1. (a) is within this bound, so under §18.10 item 2 the bound does not move; the figures are in
+/// `missions/2026-10-23-foundational-design/tracker/087/S9.md`.
 const ORCHESTRATOR_A9_BOUND: usize = 27_556;
 
 /// `specs/106 AC-106-A9-4`, as 106-A9-E1 §18.10 item 2 rewords it: every compact pack except the orchestrator's is at most its pre-A9
@@ -465,4 +469,17 @@ fn every_compact_pack_keeps_its_safety_text_after_the_compaction() {
     check("red-team", &compact("red-team"), &["The charter invariants always hold"]);
     check("orchestrator", &compact("orchestrator"), &["Nothing below `internal_empirical` can be promoted"]);
     assert!(missing.is_empty(), "kept safety text missing from a compact pack (spec 106 §18.4 item 3): {}", missing.join("; "));
+}
+
+/// `specs/087` §14.10 AC 8 (087-A3 S9): the orchestrator's packs carry §14.7 item 8's one-header rule and no longer the line that had
+/// it pass a specialist's answer on in its own voice.
+#[test]
+fn the_orchestrators_packs_say_one_header_per_message() {
+    let (_t, packs) = seeded_packs();
+    for detail in [Detail::Compact, Detail::Full] {
+        let pack = packs.base_pack_for("orchestrator", false, detail, Some("claude-code")).unwrap();
+        assert!(pack.contains("**One header per message** (`specs/087` §14)"), "{detail:?}");
+        assert!(!pack.contains("Pass its answer on under its display line"), "{detail:?}");
+        assert!(pack.contains("A relayed message is the messenger's to show") && pack.contains("keeping material dissent (§14.4)"), "{detail:?}");
+    }
 }

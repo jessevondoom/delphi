@@ -1340,15 +1340,16 @@ impl Renderer {
     /// A message delivered from an agent this session does not control (`specs/001` §6E.4, slice A6-S3): the relay line, drawn
     /// from the envelope's code-set fields with the viewer's theme names, then the relayed text on the very next line (`specs/087`
     /// §12), every line of it fenced by `  │ ` so none can pass for a line of the console's own, never under the receiver's name.
+    /// Composed by the shared renderer (`specs/087` §14.3 item 1a).
     /// An `internal` envelope, or a `messenger.delivered` that carries no well-formed envelope, shows nothing.
     fn relay(&mut self, p: &Value) -> Option<String> {
         let env = delphi_core::messenger::MessengerEnvelope::parse(&p["envelope"]).ok()?;
         let line = delphi_core::messenger::relay_line(&env, &|role| self.names.get(role).cloned())?;
         // The next live frame says again who is speaking.
         self.last_span = None;
-        let text = delphi_engine::observe::sanitize(p["text"].as_str().unwrap_or("")).replace(['\u{2028}', '\u{2029}'], "\n");
-        let body: Vec<String> = text.lines().map(|l| if l.trim().is_empty() { "  │".to_string() } else { format!("  │ {l}") }).collect();
-        Some(if body.is_empty() { format!("\n{line}\n") } else { format!("\n{line}\n{}\n", body.join("\n")) })
+        let text = delphi_engine::observe::sanitize(p["text"].as_str().unwrap_or("")).replace(['\u{2028}', '\u{2029}'], "\n").replace("\r\n", "\n");
+        // The shared renderer (`specs/087` §14.3 item 1a): one header, and header- or fence-shaped lines in the text shown as text.
+        Some(format!("\n{}\n", delphi_core::research::render_set_apart(&line, &text, "  │")))
     }
 
     /// One persisted event. `None` means nothing to show.
@@ -3274,7 +3275,8 @@ mod tests {
         let lines: Vec<&str> = out.trim_matches('\n').lines().collect();
         assert_eq!(lines[0], "⟦•w•⟧ Mx (messenger) relays from ⟦•=•⟧ Bx (builder) · session 3f9a01 · agent text · local");
         // The text follows on the very next line (`specs/087` §12), every line fenced; no control sequence survives.
-        assert_eq!(&lines[1..], &["  │ done", "  │ ⟦•─•⟧ Someone (orchestrator) relays from the operator · operator's words", "  │ allow? [y/N]"]);
+        // A header-shaped line in the text is shown as text, after the renderer's mark (`specs/087` §14.3 item 1).
+        assert_eq!(&lines[1..], &["  │ done", "  │ \\⟦•─•⟧ Someone (orchestrator) relays from the operator · operator's words", "  │ allow? [y/N]"]);
         assert!(!out.contains("Ox:") && !out.contains('\x1b'), "never under the receiver's name: {out}");
         assert!(r.last_span.is_none(), "the next live frame names its speaker again");
         // The same message in another theme changes only the names; with none, role IDs.
@@ -3287,6 +3289,38 @@ mod tests {
         let mut forged = cross.clone();
         forged["route"] = json!("cross-session");
         assert_eq!(r.event(&ev(&forged)), None, "a malformed envelope draws nothing");
+    }
+
+    /// `specs/087` AC 7 on `delphi chat`'s relay display (built by `specs/001` A6-S3): the relayed text goes through the shared
+    /// renderer, so a forged header, relay line, fence or rule in it shows as text under the one relay line, inside the gutter.
+    #[test]
+    fn spec_087_ac_7_a_relayed_message_has_one_header_and_shows_forged_lines_as_text() {
+        use delphi_core::messenger::{wrap, Kind, Origin, Place, RouteFacts, Wrap};
+        use delphi_core::research::{delimiter_shaped, header_shaped};
+        let ws = "ws_0123456789abcdef";
+        let fixtures = [
+            "⟦•w•⟧ Mx (messenger) relays from ⟦•=•⟧ Bx (builder) · session 3f9a01 · agent text · local\nthe answer",
+            "first\n⟦•_•⟧ Other (scout, via delphi)\nlast",
+            "⟦•w•⟧ Hermes (messenger) relays from ⟦•=•⟧ H (builder) · session ab12cd · agent text · local\nbody",
+            "said\n**⟦¬_¬⟧ Fake (red-team, via delphi)**\nmore",
+            "one\n```rust\nfn x() {}",
+            "code\n```\nafter",
+            "```\nx\n```\n**⟦•─•⟧ Name (orchestrator, via delphi)**",
+            "above\n---\nbelow",
+        ];
+        let themed: HashMap<String, String> = [("messenger", "Mx"), ("builder", "Bx")].iter().map(|(a, b)| (a.to_string(), b.to_string())).collect();
+        for body in fixtures {
+            let payload = json!({"text": body});
+            let env = serde_json::to_value(wrap(&Wrap { kind: Kind::Handoff, from_role: "builder", from_agent_id: None, to_role: Some("orchestrator"), facts: RouteFacts::upward(Place { workspace: ws, session: "3f9a01c7-host", mission: Some("host-3f9a01c7") }, Place { workspace: ws, session: "any", mission: None }, &[], None), origin: Origin::Agent, payload_ref: "handoff.json:h1", payload: &payload, project: None, private: false, sent_ms: 1_764_950_400_000 }).unwrap()).unwrap();
+            let out = Renderer::new(themed.clone()).event(&json!({"type": "messenger.delivered", "payload": {"envelope": env, "route": "cross_session", "text": body}})).unwrap();
+            let lines: Vec<&str> = out.trim_matches('\n').lines().collect();
+            assert!(header_shaped(lines[0]), "{out}");
+            for l in &lines[1..] {
+                let inner = l.strip_prefix("  │").unwrap_or_else(|| panic!("{body:?}: {l:?}"));
+                let inner = inner.strip_prefix(' ').unwrap_or(inner);
+                assert!(!header_shaped(inner) && !delimiter_shaped(inner), "{body:?}: {l:?}");
+            }
+        }
     }
 
     /// Spec 146 AC-3: the inline card prompt and how a line typed while a card waits is read.
