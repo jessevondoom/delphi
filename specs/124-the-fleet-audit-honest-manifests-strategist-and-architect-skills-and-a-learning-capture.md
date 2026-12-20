@@ -343,3 +343,95 @@ The tests of 20.3, run in the workspace gate; then, on the next spec the archite
 ### 20.6 Not verified
 
 Whether the check changes outcomes: it measures that the section exists, not the quality of the reasoning in it.
+
+## 21. Amendment 124-A2 (approved 2026-12-20): the larger rethink, the strategist, and recurring patterns
+
+**Status: approved, revision 2b, at `811f8d26bbc32955a44357576f3f3d3f8946fc71`.** `approved_by: operator (2026-12-20)  # on the operator's words, "approve 124-A2 at 811f8d26b with the Council waiver"`, recorded by the orchestrator session that holds the operator's turn (`specs/135` §20.3). Those words waive the Council review; the review is the cross-family `red-team` reads t_0043 (revision 1) and t_0044 (revision 2), neither with a P0; revision 2a folds t_0044's three partly-closed items and revision 2b adds the operator's scope. It extends §20 (124-A1) and §5 (capture). Drafted by the architect on 2026-12-20 (scribe: the orchestrator), on the operator's words, verbatim with the theme names replaced by role IDs: "while [the architect] should always consider alternate approaches a fourth read that still contains any p0s or a sixth read with any open items should trigger a larger "challenge the premise" rethink. it doesn't mean he has to propose a new path — staying the course is perfectly acceptable — but at that point i'd like him to consider a larger rethink. on those premise challenging rethinks he can should cosider consulting [the strategist] who can provide alternative strategies and even radical rethinking of the problem. this is meant to ensure adherence to goals and better quality, not directional thrashing. so we need to learn from patterns that resurface often. make this a rule in your memory and in the delphi core." Spec 124 is above `specs/134`, so approval needs a cross-family `red-team` read (`specs/153`), plus a Council record, a witnessed Panel record or the operator's waiver (GOVERNANCE §1.3). If this amendment is approved before A1-S1 merges, A2-S1 builds on A1-S1's text.
+
+**Revision 2 (2026-12-20)** answers t_0043 (no P0): thresholds count at or after 4 and 6 over one ordered read list (21.1 items 1 and 2); a carried-forward finding ledger (item 3); one larger rethink per count (item 4); a restart needs the operator's explicit decision (item 5); full walkthrough histories (AC-A2-3); pattern matching defined (21.3 item 2); "rare" and "earlier" labelled as hypotheses (21.5, 21.9).
+
+**Revision 2a** answers t_0044 (three partly-closed items): an earned rethink carried across a restart belongs to its own count (21.1 item 5); a confirmed closure must be current (21.1 item 3); walkthrough case H8 (AC-A2-3).
+
+**Revision 2b** (scribe, on the operator's words of 2026-12-20, verbatim: ""confirmation closes an item only if it reads the latest revision" should only count for specs. i'd like PRs to be mergable by slice or preemptively by number still"): 21.4 states the scope. The read list, the ledger and its closure rule cover review reads of specs and amendments only, never pull requests or merges.
+
+### 21.1 The trigger
+
+1. **The read list.** A read is a round as defined in §20.1 item 5: one completed review of one revision by one reviewer of record. The count is one ordered list of completed reads of the same spec or amendment, across its revisions, keyed by revision and reviewer of record, in order of completion.
+   - A retry or duplicate with the same key is the same read.
+   - Parallel reads of one revision by different reviewers are separate reads.
+   - A Council counts as one read, whatever its internal rounds or seats.
+2. **The larger rethink fires** at the first of:
+   - the first read numbered 4 or higher after which a P0 is open;
+   - the first read numbered 6 or higher after which any item is open.
+3. **The finding ledger.** Open items come from a ledger carried forward from read to read, not from what the latest reviewer reported. An item (P0, P1 or P2) is open from the read that raises it until a later read confirms it closed, or the operator agrees to its rejection or deferral. A reviewer that does not mention an item does not close it. A confirmation closes an item only if it reads a revision at or after the latest revision that raised or carried the item, and no newer read shows the item still open.
+4. **One larger rethink per count.** The first trigger uses up both thresholds for that count: a P0 still open at read 6 after a rethink at read 4 does not fire again. Later reads fall under §20's area trigger. When §20's trigger and this one fire on the same read, one record covers both. A further larger rethink comes only on the operator's request or after a restart.
+5. **A restart needs the operator's explicit decision**, tied to a material change of scope or premise. A new revision number, title or relabelling alone restarts nothing. On a restart, only the numbering starts again: the ledger's open items, the review gates and any trigger earned but not yet run carry forward. A carried trigger belongs to the count that earned it: running it does not use up the new count's larger rethink. The status line records the old count, the new count and the reason, as in "reads 1-10 on revisions 1-6c; count restarted at revision 7 by the operator's words, a replacement premise".
+6. **Who counts.**
+   - The `orchestrator`, which runs the reads, keeps the read list and the finding ledger per spec or amendment. When a trigger fires, it says so in its message to the operator and in the architect's brief: the read number, the trigger, and the open items.
+   - The architect also checks the count when it revises, and runs the rethink if the trigger has fired, whether or not it was told.
+
+### 21.2 What the larger rethink requires
+
+1. **Re-derive from the goals.** §20's premise check tests one design area. The larger rethink re-derives the problem from the project's goals (`README.md`, the operator's stated purpose, the spec's own objectives), then asks whether this spec, as scoped, is still the right answer to it. Every core assumption gets a verdict with a reason or evidence. At least one alternative is considered that changes the spec's scope or the problem framing, not only a mechanism.
+2. **Staying the course is an acceptable outcome.** It must be argued (why the goals are still served and why the open items are fixable) and recorded. It changes no item's status in the ledger and no review gate: an open P0 stays open, and §20's P0 stop still holds.
+3. **Guards against thrashing.**
+   - A change of direction goes to the operator before any revision is written (`spec-authoring`). The architect never switches direction on its own.
+   - One rethink record per trigger.
+   - Within one count there is only one larger rethink (21.1 item 4), so a persistent finding never has to be argued again with new evidence.
+   - The aim is adherence to the goals and quality, not a new design for every read.
+4. **The `strategist` (optional).** The architect considers consulting the `strategist` for alternative strategies or a radical rethink: a `delphi:strategist` subagent in a host, or `request_help` inside Delphi. The architect records whether it consulted and why. The `strategist`'s answer is advice and approves nothing.
+5. **The record.** A "Larger rethink" subsection under the spec's "Options considered", with these fields:
+   - **Trigger:** `open P0 at read <n>` (n of 4 or more) or `open items at read <n>` (n of 6 or more), plus `§20 also` when both fired;
+   - **Reads:** the count and the read ids;
+   - **Goals re-derived:** one paragraph;
+   - **Assumptions:** each with a verdict and a reason or evidence;
+   - **Alternative:** with what it changes and drops;
+   - **Strategist consulted:** yes or no, and why;
+   - **Outcome:** stay the course, or a proposed direction change with the operator's answer once given;
+   - **Pattern:** one sentence naming the mechanism that went wrong, or `none`.
+
+### 21.3 Learning from recurring patterns
+
+1. **Record the pattern.** When §20's trigger or §21.1's trigger fires, the architect ends that task's work with one `record_finding` (`specs/116` §5) whose `role_note` reads `recurring pattern: <pattern>`, pointing at the spec's rethink record. An example of a pattern: "per-caller scopes inside a host session are theater".
+2. **Stage a lesson when a pattern resurfaces.** Two patterns match when they name the same mechanism, known by what it does rather than by its wording (the test §20.1 item 5 uses for a design area). A paraphrase matches; a pattern that sounds alike but concerns another mechanism does not. `Pattern: none` records nothing to match and stages nothing. When the pattern matches one recorded for an earlier spec, the architect also stages one note through §5's capture: inside Delphi, the `note` tool with `kind: pitfall`; in a host, `Note to stage: <the sentence>`. The operator decides whether it becomes a lesson (§5 item 3). Nothing ratifies it automatically.
+3. **Read before drafting.** Every premise check, §20's and this one, starts by reading the architect's lessons (in its pack) and the earlier `recurring pattern:` findings for the area. The check names any that apply.
+
+### 21.4 Authority
+
+Counts, triggers, rethink records, findings and staged notes are advice. They approve, merge and block nothing. They change no Council round or seat cap and no review requirement. §20's P0 stop is unchanged.
+
+**Scope.** 21.1 to 21.3 (the read list, the finding ledger and its closure rule, the triggers) apply only to review reads of specs and amendments. They never apply to pull requests: a pull request still merges on the operator's slice words or, ahead of time, on its number (`specs/094`, `AGENTS.md`). No finding in this ledger, and no read of a later revision, holds back or reopens a merge.
+
+### 21.5 Premise check of this amendment
+
+- *Do read counts signal premise trouble?* A hypothesis from one case: spec 157 took ten reads on revisions 1 to 6c before its premise was challenged, and §20's area trigger would not have caught findings spread across areas.
+- *Is a larger rethink costly?* Hypothesis: it is rare (an open P0 at read 4 or later, or anything open at read 6 or later), and it may conclude in one paragraph to stay the course.
+- *Alternative:* no new trigger, relying on §20 alone. It costs nothing, but it misses scattered findings and never asks whether the spec's scope still serves the goals. Rejected.
+- *Alternative:* make consulting the `strategist` mandatory. Rejected, because the operator said "should consider", and a mandatory seat adds a step to every trigger.
+
+### 21.6 Acceptance criteria and tests
+
+| AC | Criterion | Test |
+| :-- | :-- | :-- |
+| AC-A2-1 | Publication: `agents/architect/AGENT.md`, `agents/orchestrator/AGENT.md` and `skills/spec-authoring/SKILL.md` carry 21.1 to 21.3 as built; generated worker files, packs and the catalog are regenerated | text goldens; `cargo test -p delphi --test docs` |
+| AC-A2-2 | `delphi check spec` warns when a "Larger rethink" subsection lacks any field of 21.2 item 5. It stays a warning | `spec_check::tests::larger_rethink_fields` |
+| AC-A2-3 | **Walkthrough.** A human reviewer applies the rule as built on A2-S1's branch to these histories. For each read they record the expected count, the open ledger items, any trigger and the gate outcome in the slice's tracker file. (H1) **Late first P0:** reads 1-4 raise only P1s, each closed by the next read; read 5 raises P0-a. Fires at read 5; P0-a open; the P0 stop holds. (H2) **Omitted P0:** read 2 raises P0-b; reads 3 and 4, by another reviewer, do not mention it. P0-b is still open, so it fires at read 4. (H3) **Persistent P0:** H2 continued, with the rethink at read 4 staying the course; P0-b is still open at reads 5 and 6. No second larger rethink; the P0 stop holds. (H4) **Duplicate and parallel:** revision 3 is read by reviewer X, then by X again as a retry, and in parallel by reviewer Y. That is two reads, X and Y, in order of completion. (H5) **Restart:** first, a relabelled "new design" without the operator's decision continues the numbering. Then, with the operator's explicit restart for a changed premise, numbering starts at 1, the open P0-c and an earned but unrun trigger carry forward, and the status line records both counts and the reason. (H6) **Stay the course with an open P0:** the ledger is unchanged, the P0 stop holds, and approval stays blocked by the existing gates. (H7) **§20 and §21 on the same read:** one record, `Trigger` with `§20 also`. (H8) **No P0 at read 6:** only a P2 (or only a P1) is open in the ledger at read 6. The larger rethink fires; no gate changes, and the P0 stop is not engaged | the tracker record, reviewed in the slice's pull request |
+| AC-A2-4 | **The lesson record.** In the walkthrough, case (1) ends with a `record_finding` whose `role_note` begins `recurring pattern:` and points at the rethink record; a second case naming the same pattern in other words for another spec yields a staged note; a case naming a similar-sounding pattern about another mechanism, and a case recording `Pattern: none`, yield none | the tracker record, with the finding id and the note |
+
+### 21.7 Slice
+
+| Slice | Work | ACs | Hours |
+| :-- | :-- | :-- | --: |
+| A2-S1 | architect, orchestrator and skill text; check warning; regenerated files; walkthrough | AC-A2-1 to AC-A2-4 | 4-6 |
+
+### 21.8 Verification Plan
+
+- The text goldens and the check test run in the workspace gate.
+- The walkthrough and the lesson record are reviewed in the slice's pull request.
+- After release, the first live trigger is noted in the tracker: the spec, the read, the outcome and whether the `strategist` was consulted.
+
+### 21.9 Not verified
+
+- Two hypotheses, not findings: that larger rethinks are rare, and that these counts catch premise trouble earlier than §20 alone (spec 157 is the only case). Both are tracked in the tracker by counting larger rethinks per spec and rethinks after a restart, and by noting whether each changed the decision.
+- Whether earlier `recurring pattern:` findings can be found reliably by area with the project's search tools.
+- Whether the rule changes outcomes: the check measures that fields exist, not the quality of the reasoning.
