@@ -346,26 +346,28 @@ Whether the check changes outcomes: it measures that the section exists, not the
 
 ### 20.7 Erratum 124-A1-E1 (draft, 2026-12-20): the architect's §3 text goes to the skill; AGENT.md carries one line
 
-**Status: draft.** Drafted by the architect (scribe: the orchestrator) after A1-S1's build was blocked. Not in force until the operator approves it.
+**Status: draft, revision 2.** Drafted by the architect (scribe: the orchestrator) after A1-S1's build was blocked; revision 2 answers the cross-family `red-team` read t_0049 (changes; no P0; two P1s, one P2). Not in force until the operator approves it.
 
 The build of A1-S1 found that §20.4's `agents/architect/AGENT.md` §3 text makes the architect's compact pack 22,275 bytes. That is over the 21,517 that `specs/106` AC-106-A9-4 allows (`home::pack_size_tests::no_compact_pack_grew_with_the_a9_compaction`). The pack was 21,402 bytes before, so about 115 bytes are free. The compact pack carries all of AGENT.md §3; it carries no skill. This erratum moves the rule and drops no rule (`specs/106`-A9: "without losing a rule").
 
-1. **AGENT.md.** §20.4's AGENT.md §3 text is replaced by one bullet, the last in §3, word for word (107 bytes with its newline):
+1. **AGENT.md.** §20.4's AGENT.md §3 text is replaced by one bullet, the last in §3, word for word (166 bytes with its newline):
 
    ```
-   - **Defending a premise nobody tested:** run `spec-authoring`'s premise check before drafting or revising.
+   - **Defending a premise nobody tested:** run `spec-authoring`'s premise check, and its larger rethink at `specs/124` §21's read counts, before drafting or revising.
    ```
+
+   To make room, §3's first bullet reads "an architect will over-build, or solve a requirement that shouldn't exist." in place of "an architect will build a ten-layer abstraction for a hundred-line problem, or an elaborate solution to a requirement that shouldn't exist." (65 bytes fewer). That clause is illustration; the bullet's label and its counterweight, which carry the rule, are unchanged. Expected pack: 21,402 − 65 + 166 = 21,503, against the cap of 21,517.
 2. **The skill.** §20.4's failure mode and counterweight go into `skills/spec-authoring/SKILL.md` word for word, as §20.4 gives them. The skill is the only place the full rule lives.
-3. **124-A2 (§21).** A2-S1 adds no bullet to `agents/architect/AGENT.md`. The "Larger rethink" text of A2-S1's build goes into `skills/spec-authoring/SKILL.md` word for word, next to the premise check; the line in item 1 reaches it through the skill. This item is §21's erratum too (124-A2-E1).
-4. **The orchestrator.** A2's paragraph for `agents/orchestrator/AGENT.md` stands as written only if the orchestrator's compact base pack stays at or under `ORCHESTRATOR_A9_BOUND` (27,556; it is 27,555 now). If the paragraph would grow the pack past it, A2-S1 makes it a one-line pointer to `spec-authoring` and trims an equal number of bytes of non-rule text in the same pull request, naming each cut and showing that no rule is lost. If it can do neither, A2-S1 stops and reports; it does not move the bound.
-5. **Acceptance.** AC-A1-1 now reads: AGENT.md §3 holds item 1's line word for word and none of §20.4's longer text; `spec-authoring` holds §20.4's counterweight word for word; the architect's compact pack holds the line; `no_compact_pack_grew_with_the_a9_compaction` passes. AC-A2-1 changes the same way for the architect: the rethink text is word for word in the skill and absent from the architect's AGENT.md.
-6. **Pins.** The builder measures the architect's compact pack and updates the `MEASURED` architect entry (21,402), with a comment naming this erratum. `PRE_A9` and the A9 bound do not move.
+3. **124-A2 (§21).** A2-S1 adds no bullet to `agents/architect/AGENT.md`. The "Larger rethink" text of A2-S1's build goes into `skills/spec-authoring/SKILL.md` word for word, next to the premise check; the line in item 1 names it. This item is §21's erratum too (124-A2-E1).
+4. **The orchestrator.** A2's paragraph for `agents/orchestrator/AGENT.md` stands as written only if the orchestrator's compact base pack stays at or under `ORCHESTRATOR_A9_BOUND` (27,556; it is 27,555 now). The orchestrator does not hold `spec-authoring` (its `authorized_skills`), so a pointer to that skill is not enough there. If the paragraph would grow the pack past the bound, A2-S1 keeps the paragraph's guidance in the orchestrator's file and, in the same pull request, cuts at least as many bytes of verified non-rule text from that file's compact-pack text, naming each cut and showing that no rule is lost. Otherwise A2-S1 stops and reports. It does not move the bound, and it does not add a skill to the manifest.
+5. **Acceptance.** AC-A1-1 now reads: AGENT.md §3 holds item 1's line word for word and none of §20.4's longer text; `spec-authoring` holds §20.4's counterweight word for word; the architect's compact pack holds the line; `no_compact_pack_grew_with_the_a9_compaction` passes. AC-A2-1 changes the same way for the architect: the rethink text is word for word in the skill and absent from the architect's AGENT.md. **Delivery (A1-S1 and A2-S1):** a test on a freshly seeded workspace shows that (a) the architect's compact `get_agent` pack lists `spec-authoring` in its skill index; (b) the generated `delphi:architect` worker file can load it (`get_skill` is on its tool list); (c) `get_skill spec-authoring`, by section, returns the premise check and the larger rethink whole; and (d) a daemon seat of the architect has `spec-authoring` in its `skills` section. If any of these cannot hold, the operative text stays in AGENT.md within the cap, made room for by cuts of verified non-rule text, or the slice stops.
+6. **Pins.** 21,402 is the architect's old `MEASURED` figure, from before A1. A1-S1 records the final generated byte count of the architect's compact pack, and A2-S1 those of the architect's and the orchestrator's, in the tracker and the commit message. Each updates `MEASURED` with a comment naming this erratum. `PRE_A9` (architect 21,517) and `ORCHESTRATOR_A9_BOUND` (27,556) do not move. `no_compact_pack_grew_with_the_a9_compaction` reads only those two, so refreshing `MEASURED` cannot let a pack one byte over them pass.
 
 This erratum changes where text lives, not what any rule says or who may do what.
 
-**Premise check.** *Alternatives:* trim the illustrative clause in §3 (about 120 bytes, no rule in it): kept as the fallback if the measured pack is still over; raise spec 106's cap: rejected, it amends AC-106-A9-4, needs its own review and would hold 0.7.5. *Pattern:* none.
+**Premise check.** *Alternatives:* a pointer naming only the premise check, with no trim (t_0049: it leaves the larger rethink unnamed): rejected; raise spec 106's cap: rejected, it amends AC-106-A9-4, needs its own review and would hold 0.7.5. *Pattern:* none.
 
-**Not verified:** the line's byte count in the built pack (counted by hand; A1-S1 measures it); whether the pack builder rewrites markdown.
+**Not verified:** the generated pack's byte count (the line and the trim were measured with `wc -c`, the pack was not; A1-S1 measures it); whether the pack builder rewrites markdown; the worker file's tool list.
 
 ## 21. Amendment 124-A2 (approved 2026-12-20): the larger rethink, the strategist, and recurring patterns
 
