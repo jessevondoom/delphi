@@ -426,7 +426,7 @@
       "level": 3,
       "line": 1844,
       "number": "24.19",
-      "title": "Erratum 058-A12-E6 (DRAFT): the orchestrator reads untrusted material as labelled data and takes its taint; the gate is on authority, not on reading (2026-12-20)"
+      "title": "Erratum 058-A12-E6 (APPROVED 2026-12-20, revision 3b): the orchestrator reads untrusted material as labelled data and takes its taint; the gate is on authority, not on reading (2026-12-20)"
     },
     {
       "level": 4,
@@ -642,7 +642,7 @@
   "schema_version": 1,
   "source": {
     "path": "specs/058-project-scopes-scaffolding-and-promotion.md",
-    "sha256": "7945d41f5b5153f3c2d7ae25d79d1f5d7a89403d7f45082412af64742ace066b"
+    "sha256": "b1967b953534753fb4a8d671ee4c46b29fba1b7e9566ff84516e5393daf586c7"
   },
   "source_status_at_hash": {
     "line": {
@@ -655,7 +655,7 @@
       },
       "text": "status: approved   # approved and ratified by the operator on 2026-10-30; this spec is the explicit authorization to amend the project-clean rule in 006"
     },
-    "sha256": "7945d41f5b5153f3c2d7ae25d79d1f5d7a89403d7f45082412af64742ace066b",
+    "sha256": "b1967b953534753fb4a8d671ee4c46b29fba1b7e9566ff84516e5393daf586c7",
     "word": "approved"
   },
   "spec": {
