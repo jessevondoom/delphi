@@ -10,115 +10,115 @@
     },
     {
       "level": 2,
-      "line": 22,
+      "line": 32,
       "number": "1",
       "title": "Scope and objectives"
     },
     {
       "level": 3,
-      "line": 37,
+      "line": 47,
       "number": "1.1",
       "title": "Non-goals"
     },
     {
       "level": 3,
-      "line": 45,
+      "line": 55,
       "number": "1.2",
       "title": "Principles"
     },
     {
       "level": 3,
-      "line": 52,
+      "line": 62,
       "number": "1.3",
       "title": "Options considered"
     },
     {
       "level": 3,
-      "line": 79,
+      "line": 89,
       "number": "1.4",
       "title": "Simpler alternative considered"
     },
     {
       "level": 2,
-      "line": 85,
+      "line": 95,
       "number": "2",
       "title": "O: turn origin at the prompt hook (amends `specs/105` §4)"
     },
     {
       "level": 2,
-      "line": 114,
+      "line": 126,
       "number": "3",
       "title": "A: authorship when a role cannot write"
     },
     {
       "level": 2,
-      "line": 125,
+      "line": 137,
       "number": "4",
       "title": "R: read-only roles read like the session (amends `specs/106` §4 item 4, `specs/126` §3)"
     },
     {
       "level": 2,
-      "line": 145,
+      "line": 176,
       "number": "5",
       "title": "V: version skew, reported only (extends `specs/074` §12)"
     },
     {
       "level": 2,
-      "line": 152,
+      "line": 183,
       "number": "6",
       "title": "N: notifications and spec-read telemetry (amends `specs/087` §14.5)"
     },
     {
       "level": 2,
-      "line": 157,
+      "line": 188,
       "number": "7",
       "title": "What is dropped, and why"
     },
     {
       "level": 2,
-      "line": 183,
+      "line": 214,
       "number": "8",
       "title": "Authority and trust"
     },
     {
       "level": 2,
-      "line": 190,
+      "line": 221,
       "number": "9",
       "title": "Acceptance criteria (each with its test, `specs/133`)"
     },
     {
       "level": 2,
-      "line": 212,
+      "line": 243,
       "number": "10",
       "title": "Verification Plan"
     },
     {
       "level": 2,
-      "line": 220,
+      "line": 251,
       "number": "11",
       "title": "Slices"
     },
     {
       "level": 2,
-      "line": 233,
+      "line": 264,
       "number": "12",
       "title": "Required review"
     },
     {
       "level": 2,
-      "line": 239,
+      "line": 270,
       "number": "13",
       "title": "Decisions for the operator"
     },
     {
       "level": 2,
-      "line": 250,
+      "line": 281,
       "number": "14",
       "title": "What is not verified"
     },
     {
       "level": 2,
-      "line": 260,
+      "line": 293,
       "number": "15",
       "title": "Later, if misattribution recurs"
     }
@@ -126,7 +126,7 @@
   "schema_version": 1,
   "source": {
     "path": "specs/157-host-sessions-turn-origin-role-read-floors-worktree-reads-version-skew-and-one-build-slot.md",
-    "sha256": "0aa8de630e411183c7e89a316dd3eb6a75975015f16efe5bfeb6eae89074149e"
+    "sha256": "2857f4d4025c6bccd0af4e92b30351c49513c923ba5a052a366ffee759567c84"
   },
   "source_status_at_hash": {
     "line": {
@@ -139,7 +139,7 @@
       },
       "text": "status: draft"
     },
-    "sha256": "0aa8de630e411183c7e89a316dd3eb6a75975015f16efe5bfeb6eae89074149e",
+    "sha256": "2857f4d4025c6bccd0af4e92b30351c49513c923ba5a052a366ffee759567c84",
     "word": "draft"
   },
   "spec": {
@@ -154,10 +154,10 @@
   "summary": {
     "kind": "quote",
     "span": {
-      "end": 3076,
-      "end_line": 24,
-      "line": 24,
-      "start": 2803
+      "end": 3734,
+      "end_line": 34,
+      "line": 34,
+      "start": 3461
     },
     "text": "**The operator's words (2026-12-19, verbatim):** \"yeah draft a spec and make sure to inly include instructions relevant to all instances, not just this one\". Every rule here holds for any Delphi install and any host CLI. Host names appear only in mapping rows and examples."
   }
