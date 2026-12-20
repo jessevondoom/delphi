@@ -1843,7 +1843,7 @@ the findings object is delivered to the triage span only; the trusted planner's 
 
 ### 24.19 Erratum 058-A12-E6 (DRAFT): the orchestrator reads untrusted material as labelled data and takes its taint; the gate is on authority, not on reading (2026-12-20)
 
-**Status: draft, revision 3a.** Revision 3a answers t_0047, read 3 of E6 under spec 124 §21 (changes; no new P0; P0-2, P1-b and the P2 closed; P0-1, P1-1 and P1-a partly closed; one new P1). Revision 3 answered t_0046, read 2 of E6 under spec 124 §21 (changes; no new P0; two new P1s and one P2; t_0045's P0-1, P0-2 and P1-1 partly closed). Revision 2 answered t_0045, read 1 (changes; P0 2 · P1 3 · P2 1). Not in force. Nothing here may be built before a cross-family `red-team` read clears it and the operator approves it, with a Council or the operator's waiver (GOVERNANCE §1.3).
+**Status: draft, revision 3b.** Revision 3b (scribe, the orchestrator) folds t_0048, read 4 of E6 (changes; no P0; every earlier item closed; one new P1, compare and commit on one settings revision, and one P2, a `builder` case). Revision 3a answers t_0047, read 3 of E6 under spec 124 §21 (changes; no new P0; P0-2, P1-b and the P2 closed; P0-1, P1-1 and P1-a partly closed; one new P1). Revision 3 answered t_0046, read 2 of E6 under spec 124 §21 (changes; no new P0; two new P1s and one P2; t_0045's P0-1, P0-2 and P1-1 partly closed). Revision 2 answered t_0045, read 1 (changes; P0 2 · P1 3 · P2 1). Not in force. Nothing here may be built before a cross-family `red-team` read clears it and the operator approves it, with a Council or the operator's waiver (GOVERNANCE §1.3).
 
 **The operator's words (2026-12-20, verbatim; the role's theme name is written as "[the architect]", as the lint requires):**
 1. "have we considered sanitizing as a first step? how would @[the architect] rethink this approach for maximum capability and minimal friction"
@@ -1953,6 +1953,7 @@ The operator said "E5". §24.18 already holds 058-A12-E5 (approved 2026-12-18), 
      - Below the threshold, it applies the change only if it can establish that no key widens authority.
      - A change with any widening key, any key it can't classify, or any value it can't compare is refused whole, and nothing changes.
      - A change that widens nothing applies, marked with the turn's tier.
+     - The classification and the commit use the same settings revision. If the settings change between them, the daemon classifies again against the new revision, or refuses the whole update.
    - (c) **A plan launched from the turn starts at `min(plan tier, turn ceiling)`** (rule 5). `standing_matches` in `plan.rs` refuses any plan whose start tier is below the acting threshold, in addition to its existing conditions. So E4 item 7 never lets a standing entry waive the card of a plan launched from a tainted turn.
      - The plan doesn't record `source_ceiling` for this. In `Plan::build`, `source_ceiling` marks E4's restricted paths, and `e4_ineligible` would strip the child's write, shell and delegation grants, which rule 5 keeps.
      - `main` holds no standing entry (E4-S4 is unbuilt; the E3-S1 tracker says "the table has no standing-entry input"). The bar is in place for when entries exist.
@@ -2012,7 +2013,8 @@ E6-S1 touches no `specs/` path, and no path in `merge-gates.toml` is expected; t
   - a narrowing setting applies, marked with the turn's tier;
   - a mixed update (one narrowing key and one widening key) is refused whole, and so is an update with a key the daemon can't classify; in both cases the settings are byte-identical before and after;
   - `decide`, given a `Standing` whose grant-set hash matches a plan launched from the turn (start tier `L2`, no `source_ceiling`, empty `trust_deps`, known lineage), returns `Card`, not `Standing`; the same plan at `L3` returns `Standing`;
-  - a `writer` plan launched from the turn keeps `write:worktree` (no grant is stripped as on E4's restricted path).
+  - a settings revision committed between the classification and the commit of a tainted update (a cap that narrowed the old value but widens the new one) makes the update be classified again or refused whole, never applied against the old classification;
+  - a `writer` plan launched from the turn keeps `write:worktree`, and a `builder` plan keeps its shell and delegation grants (no grant is stripped as on E4's restricted path).
 
   The same calls in a turn at or above the threshold behave as on `main`. (S3, if built: the card shows the exact change and what it widens; a timer created at `L0` runs at `L0` or lower.)
 - **AC-E6-8 (S1).** Rule 7's compliant-model test passes for every listed attempt. The live-model run is attached to the pull request.
