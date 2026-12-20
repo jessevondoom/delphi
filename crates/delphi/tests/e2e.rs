@@ -378,7 +378,6 @@ fn walkdir_files(root: &Path) -> Vec<PathBuf> {
 }
 
 #[test]
-#[ignore = "spec 058 E3-S2 PR B: the chat client sends the tty_confirm allow; until then a console allow is refused"]
 fn a_draft_spec_waits_for_the_operator_and_the_focus_guard_and_binding_hold() {
     let m = mock(vec![reply_tool("w1", "write_file", json!({"path": "specs/009-e2e.md", "content": "# E2E spec\nbody"})), reply_text("Drafted specs/009-e2e.md.")]);
     let e = setup(m.port);
@@ -395,7 +394,7 @@ fn a_draft_spec_waits_for_the_operator_and_the_focus_guard_and_binding_hold() {
     s.wait_for("write specs/009-e2e.md");
     // Answering at once is ignored by the focus guard; the file does not exist.
     s.type_keys("/y\r");
-    s.wait_for("ignored: the card appeared");
+    s.wait_for("too soon: type y again");
     assert!(!e.ws.join("team/specs/009-e2e.md").exists());
     std::thread::sleep(Duration::from_millis(400));
     s.type_keys("/d\r");
