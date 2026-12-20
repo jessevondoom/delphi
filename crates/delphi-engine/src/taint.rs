@@ -46,6 +46,12 @@ pub fn boot_id() -> String {
     }
 }
 
+/// Whether any process of the group `pgid` is still there (test seam: tests reap a group and wait for it to be gone).
+#[doc(hidden)]
+pub fn group_alive(pgid: i32) -> bool {
+    Group { pgid, start: None }.alive()
+}
+
 /// A process group of an unsandboxed launch, with the start time of its leader so a reused id is not taken for it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct Group {
@@ -810,9 +816,50 @@ mod tests {
         let stale = Taint::open_on(d.path(), "b".into());
         drop(stale.begin_launch("off again").unwrap());
         assert_eq!(b.clear(OriginKind::AppButton), Err(ClearRefused::Alive), "a stale writer did not erase the group");
-        child.kill().unwrap();
+        // reap the group, not only its leader, and wait for it to be gone before the one clear
+        unsafe { libc::killpg(child.id() as i32, libc::SIGKILL) };
         child.wait().unwrap();
         drop(g);
+        for _ in 0..200 {
+            if !group_alive(child.id() as i32) {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(25));
+        }
+        assert_eq!(b.clear(OriginKind::AppButton).unwrap(), "off");
+    }
+
+    /// A member of the group in its own process outlives the leader: the leader exiting does not free the clear.
+    #[test]
+    fn spec_058_ac_a15_a_a_group_member_that_outlives_the_leader_still_blocks_the_clear() {
+        let d = tempfile::tempdir().unwrap();
+        let (a, b) = (Taint::open_on(d.path(), "b".into()), Taint::open_on(d.path(), "b".into()));
+        let g = a.begin_launch("off").unwrap();
+        let member = d.path().join("member.pid");
+        let mut cmd = std::process::Command::new("sh");
+        cmd.arg("-c").arg(format!("sleep 30 >/dev/null 2>&1 & echo $! > '{}'; exit 0", member.display()));
+        std::os::unix::process::CommandExt::process_group(&mut cmd, 0);
+        g.gated(&mut cmd).unwrap();
+        let mut leader = cmd.spawn().unwrap();
+        g.settled().unwrap();
+        let pgid = leader.id() as i32;
+        leader.wait().unwrap();
+        drop(g);
+        let pid: i32 = loop {
+            if let Some(n) = std::fs::read_to_string(&member).ok().and_then(|t| t.trim().parse().ok()) {
+                break n;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        };
+        assert!(group_alive(pgid), "the member {pid} keeps the group alive after the leader exited");
+        assert_eq!(b.clear(OriginKind::AppButton), Err(ClearRefused::Alive), "the leader is gone, the member is not");
+        unsafe { libc::killpg(pgid, libc::SIGKILL) };
+        for _ in 0..200 {
+            if !group_alive(pgid) {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(25));
+        }
         assert_eq!(b.clear(OriginKind::AppButton).unwrap(), "off");
     }
 

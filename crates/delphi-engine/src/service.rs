@@ -20706,6 +20706,32 @@ mod tests {
         assert!(matches!(w.wait().await, crate::approval::Resolution::Approved { similar: false }));
     }
 
+    /// Red-team round 5: starter ownership through the real start RPCs (no seeded map): only the console connection that called
+    /// `task.submit` (or `council.start`) may pin that run's policy; another connection is refused `scope_refused`.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn spec_058_ac_a15_a_only_the_connection_that_started_a_run_may_pin_its_policy() {
+        let f = setup(vec![Step::text("done"), Step::text("done")], 5.0, |_| {});
+        let s = serve(&f).await;
+        let (sock, token) = (s.sock.clone(), s.console.clone());
+        blocking(move || {
+            let _l = TTY_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+            let mut other = console(&sock, &token);
+            let rules = json!([{"tool": "write_file"}]);
+            for (method, params) in [("task.submit", json!({"prompt": "hi"})), ("council.start", json!({"proposition": "should we?"}))] {
+                // a policy is pinned once per connection: each start has its own connection
+                let mut starter_c = console(&sock, &token);
+                let run = starter_c.call(method, params).unwrap();
+                let (m, t) = (run["mission_id"].as_str().unwrap().to_string(), run["task_id"].as_str().unwrap().to_string());
+                let pin = |c: &mut Client| c.call("approval.pin_run_policy", json!({"mission_id": m, "task_id": t, "rules": rules}));
+                let (code, reason) = why(pin(&mut other));
+                assert!(code.is_some() && reason.as_deref() == Some("scope_refused"), "{method}: {code:?} {reason:?}");
+                let issued = pin(&mut starter_c).unwrap_or_else(|e| panic!("{method}: the starter may pin: {e:?}"));
+                assert_eq!(issued["task_id"].as_str(), Some(t.as_str()), "{method}");
+            }
+        })
+        .await;
+    }
+
     /// Red-team read P0 (cross-daemon): two brokers on one home; a launch recorded by one is seen by the other's clear, which is
     /// refused until the group is published and gone; a stale daemon's launch does not erase a live group (see `taint.rs`).
     #[tokio::test(flavor = "multi_thread")]
@@ -20722,18 +20748,24 @@ mod tests {
         let mut child = cmd.spawn().unwrap();
         g.settled().unwrap();
         assert_eq!(tb.clear(crate::approval_input::OriginKind::AppButton), Err(crate::taint::ClearRefused::Alive));
-        child.kill().unwrap();
+        // reap the group, not only the leader: a group is gone when no process of it answers, polled separately from the clear
+        let pgid = child.id() as i32;
+        unsafe { libc::killpg(pgid, libc::SIGKILL) };
         child.wait().unwrap();
         drop(g);
-        let mut cleared = tb.clear(crate::approval_input::OriginKind::AppButton);
-        for _ in 0..100 {
-            if cleared.is_ok() {
+        let mut gone = false;
+        for _ in 0..200 {
+            if !crate::taint::group_alive(pgid) {
+                gone = true;
                 break;
             }
-            std::thread::sleep(std::time::Duration::from_millis(50));
-            cleared = tb.clear(crate::approval_input::OriginKind::AppButton);
+            std::thread::sleep(std::time::Duration::from_millis(25));
         }
-        assert!(cleared.is_ok(), "{cleared:?}");
+        assert!(gone, "the group {pgid} is reaped");
+        let reason = tb.clear(crate::approval_input::OriginKind::AppButton).expect("cleared once, with no retry");
+        let ledger = std::fs::read_to_string(ta.launches_path()).unwrap();
+        let last: Value = serde_json::from_str(ledger.lines().last().unwrap()).unwrap();
+        assert_eq!((last["event"].as_str(), last["by"].as_str(), last["reason"].as_str()), (Some("cleared"), Some("app_button"), Some(reason.as_str())), "{last}");
     }
 
     /// A daemon whose one `claude` endpoint is the stand-in Claude CLI running `body` (a git project, roomy seats).
