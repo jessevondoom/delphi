@@ -1403,6 +1403,11 @@ pub fn single_call_token_var(cli: Cli) -> Option<&'static str> {
     }
 }
 
+/// The argument vector `l` is started with (`specs/135` §21 item 2a keys a reading `ask_family` launch's evidence on it).
+pub(crate) fn launch_args(l: &Launch) -> Vec<String> {
+    args(l)
+}
+
 fn args(l: &Launch) -> Vec<String> {
     if l.profile.single_call {
         return match l.cli {

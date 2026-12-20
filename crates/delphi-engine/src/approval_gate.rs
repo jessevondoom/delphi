@@ -54,8 +54,26 @@ pub struct Gate {
 /// The policy a headless run pinned: its task, and the Amber rules it allows (`tool`, and a `pattern` where `*` matches any run).
 #[derive(Debug, Clone)]
 pub struct RunPin {
+    /// The run identity the daemon issued at the pin: what each `run_policy` answer must echo.
+    pub run_id: String,
+    pub workspace: String,
+    pub mission_id: String,
     pub task_id: String,
+    /// The digest of the pinned rules ([`run_digest`]): each answer must carry it.
+    pub digest: String,
     pub rules: Vec<(String, Option<String>)>,
+}
+
+/// The digest of a policy's rules, in the order given: what a run pins and what each of its answers carries.
+pub fn run_digest(rules: &[(String, Option<String>)]) -> String {
+    let mut h = blake3::Hasher::new();
+    for (tool, pattern) in rules {
+        for part in [tool.as_str(), pattern.as_deref().unwrap_or("\u{0}*")] {
+            h.update(&(part.len() as u64).to_le_bytes());
+            h.update(part.as_bytes());
+        }
+    }
+    h.finalize().to_hex().to_string()
 }
 
 fn glob(pat: &str, text: &str) -> bool {
@@ -80,7 +98,7 @@ fn glob(pat: &str, text: &str) -> bool {
 
 impl RunPin {
     fn allows(&self, card: &Request) -> bool {
-        card.task_id == self.task_id && self.rules.iter().any(|(tool, pattern)| *tool == card.tool && pattern.as_deref().map(|p| glob(p, &card.pattern)).unwrap_or(true))
+        card.workspace == self.workspace && card.mission_id == self.mission_id && card.task_id == self.task_id && self.rules.iter().any(|(tool, pattern)| *tool == card.tool && pattern.as_deref().map(|p| glob(p, &card.pattern)).unwrap_or(true))
     }
 }
 
@@ -283,7 +301,7 @@ impl Broker {
     /// merge, and matched by one of the pinned rules. Everything else of the gate holds: this connection's session secret, a peer that
     /// does not descend from a process Delphi launched, the plain `allow` only (one use), and the card's own plan hash and instance
     /// (the daemon's, since the run binds by payload hash alone). Recorded in the ledger as `run_policy`.
-    pub fn resolve_run_policy(&self, client_id: u64, peer: Option<(Option<i32>, u32)>, secret: &str, a: &Asked<'_>, by: &str) -> Result<Resolution, GateError> {
+    pub fn resolve_run_policy(&self, client_id: u64, peer: Option<(Option<i32>, u32)>, secret: &str, run: (&str, &str), a: &Asked<'_>, by: &str) -> Result<Resolution, GateError> {
         let sessions = self.gate.sessions.lock().unwrap().get(&client_id).cloned();
         let pin = self.gate.pins.lock().unwrap().get(&client_id).cloned();
         let evidence = Some(Evidence { kind: OriginKind::RunPolicy, pasted: false, inserted: false, paste_observed: true });
@@ -295,12 +313,13 @@ impl Broker {
             if descends_from_launched(pid) {
                 return Err(Refusal::SpanDescendant);
             }
-            let pinned = pin.as_ref().is_some_and(|p| p.allows(card));
+            // the run identity the daemon issued, the policy digest, and the card as observed (its plan hash and instance) must all be echoed
+            let pinned = pin.as_ref().is_some_and(|p| p.run_id == run.0 && p.digest == run.1 && !a.instance.is_empty() && p.allows(card));
             if !pinned || card.tier != crate::approval::Tier::Amber || terminal_refused(card) || crate::merge_class::console_only(&card.tool, &card.payload).is_some() {
                 return Err(Refusal::ScopeRefused);
             }
             let instance = self.gate.ledger.instance_of(&card.approval_id).unwrap_or_default();
-            let s = Submission { workspace: a.workspace.into(), card_id: a.id.into(), card_hash: a.hash.into(), plan_hash: plan_hash_of(card), instance, edit: None, form: Form::BoundAction, evidence };
+            let s = Submission { workspace: a.workspace.into(), card_id: a.id.into(), card_hash: a.hash.into(), plan_hash: a.plan_hash.into(), instance, edit: None, form: Form::BoundAction, evidence };
             let now = Instant::now();
             let token = self.gate.ledger.answer_for(&who, &s, Action::Once, now)?;
             self.gate.ledger.consume_action(&token, &plan_hash_of(card), Action::Once, now)?;

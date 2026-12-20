@@ -47,7 +47,7 @@ fn ct_eq(a: &str, b: &str) -> bool {
 }
 
 /// `n` random bytes as hex, from the operating system. `None` when it cannot be had (then nothing is issued).
-fn random_hex(n: usize) -> Option<String> {
+pub(crate) fn random_hex(n: usize) -> Option<String> {
     let mut buf = vec![0u8; n.min(256)];
     #[cfg(unix)]
     {

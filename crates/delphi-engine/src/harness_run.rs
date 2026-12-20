@@ -774,8 +774,42 @@ impl Engine {
         Ok((sc.child_escalation.take(), refused))
     }
 
+    /// `specs/135` §21 item 2a: whether a built reading `ask_family` launch keeps its read tools, by its own key; with no evidence for
+    /// the key, the launch is kept for the background probe (P1-1 of the #1351 review). Returns the access and the key (empty when the
+    /// launch has none).
+    fn ask_launch_access(&self, launch: &Launch, env_allow: &[String], harness: &str, version: Option<&str>, endpoint: &str) -> (crate::forge_tools::Access, String) {
+        use crate::forge_tools::{self as ft, Access};
+        let (home, ws_dir) = (self.ws.home.display().to_string(), self.ws.dir.display().to_string());
+        let key = match ft::ask_launch_key_of(launch, env_allow, &[home.as_str(), ws_dir.as_str()], endpoint) {
+            Ok(k) => k,
+            Err(why) => return (Access::BridgeOnly(why), String::new()),
+        };
+        let now = (self.clock_unix)();
+        let access = match ft::update(&ft::store_path(&self.ws.dir), |r| ft::ask_access(r, harness, version, &key, now)) {
+            Ok(Access::Read) => Access::Read,
+            Ok(Access::BridgeOnly(why)) => {
+                // The probe runs this launch (the seat's own builder, plus its write and shell tools) for this key.
+                if let Some(v) = version {
+                    let mut kept = launch.clone();
+                    // Its prompts are per-launch values (masked in the key) and carry the ask's text: not kept.
+                    (kept.profile.gate, kept.system_prompt, kept.user_prompt) = (None, String::new(), String::new());
+                    ft::want_launch(harness, v, ft::SeatLaunch { key: key.clone(), launch: kept, env_allow: env_allow.to_vec(), ws: ws_dir.clone(), local: vec![home, ws_dir], endpoint: endpoint.to_string() });
+                }
+                Access::BridgeOnly(why)
+            }
+            Err(e) => Access::BridgeOnly(format!("the forge tools record could not be read: {e}")),
+        };
+        (access, key)
+    }
+
     /// Run the whole span in the subscription CLI.
     pub(crate) async fn run_harness(self: &Arc<Self>, sc: &mut SpanCtx, ipr: &Ipr, ep: &Endpoint) -> Result<Result<String, HarnessErr>, EngineError> {
+        // `specs/135` §21 item 4 (P1-2 of the #1351 review): an `ask_family` seat starts no CLI outside its family's ratified
+        // endpoint list (`Config::endpoints_for`), whichever path chose the endpoint.
+        if let Some(reason) = sc.ask.as_ref().filter(|a| !a.endpoint_ok(&ep.id)).map(|a| crate::engine::ask_foreign_reason(a, ep)) {
+            Box::pin(sc.m.append(sc.ev("ask.refused", crate::engine::ask_refused("launch", &ep.id, &reason)))).await?;
+            return Ok(Err(HarnessErr { reason, retryable: false, ..HarnessErr::retry("") }));
+        }
         let Some(cli) = ep.harness.as_deref().and_then(Cli::from_harness) else {
             return Ok(Err(HarnessErr::retry(format!("the `{}` harness is not implemented (only `claude`, `agy`, `codex` and `copilot`)", ep.harness.as_deref().unwrap_or("?")))));
         };
@@ -971,6 +1005,41 @@ impl Engine {
             sc.m.append(sc.ev("forge.tools", json!({"harness": harness, "version": version, "access": access.label(), "read": if access == Access::Read { read.clone() } else { vec![] }, "reason": reason}))).await?;
             if access == Access::Read {
                 sc.forge = Some(ft::ForgeSeat { root, read, harness: harness.into(), version: version.unwrap_or_default() });
+            }
+        }
+        // An `ask_family` seat (`specs/135` §21, A8-S1b): its CLI's own read tools on the staged copy, on this launch only when it is the
+        // seat's first (every retry and failover runs tool-less, decision 3b), on a carrier with reads built (the Claude CLI), on an
+        // endpoint in the family's ratified endpoint list (`Config::endpoints_for`), and with a passed probe holding the read-mediation evidence for the
+        // current launch flags (no grace). Anything else runs `none (carrier)`. The gate, the path checks and the watchdog are the forge
+        // reader's (§14.7).
+        let mut ask_pending: Option<Option<String>> = None;
+        if let Some(ask) = sc.ask.clone().filter(|_| sc.forge_read.is_none()) {
+            if let Some(root) = ask.take_read().filter(|_| !builder && !granted) {
+                use crate::forge_tools::{self as ft, Access};
+                let harness = cli.program();
+                let read = ft::read_list(&self.settings.forge_tools, harness);
+                let access = if !crate::ask_inputs::carrier_reads_ready(harness) {
+                    Access::BridgeOnly(format!("{harness} has no reads built for ask_family seats (spec 135 section 21)"))
+                } else if !ask.endpoint_ok(&ep.id) {
+                    Access::BridgeOnly(format!("endpoint `{}` is not in the family's ratified endpoint list ([access] order, then the family's other allowed endpoints)", ep.id))
+                } else if read.is_empty() {
+                    Access::BridgeOnly(format!("[forge.tools.{harness}] read is empty"))
+                } else if !ft::copy_is_closed(&root) {
+                    Access::BridgeOnly("the staged copy has a symbolic link that leads out of it (or could not be checked)".into())
+                } else {
+                    let version = {
+                        let p = program.clone();
+                        tokio::task::spawn_blocking(move || ft::installed_cli_version(&p)).await.ok().flatten()
+                    };
+                    // The launch is built as a reader; its own built flags are then checked against the probe's evidence below,
+                    // before anything starts (§21 item 2a). Without that evidence it is built again, tool-less.
+                    sc.forge = Some(ft::ForgeSeat { root, read: read.clone(), harness: harness.into(), version: version.clone().unwrap_or_default() });
+                    ask_pending = Some(version);
+                    Access::Read
+                };
+                if let Access::BridgeOnly(w) = &access {
+                    sc.m.append(sc.ev("forge.tools", json!({"seat": "ask_family", "harness": harness, "version": Value::Null, "access": access.label(), "read": Vec::<String>::new(), "reason": w, "tools": ask.label(false)}))).await?;
+                }
             }
         }
         // A granted run never auto-approves: a CLI that ignored `--tools ""` could otherwise run a native Bash before the stream monitor sees it.
@@ -1201,7 +1270,34 @@ impl Engine {
             }
         };
         let user_prompt = format!("{}{}", sent.first_user_text(), retry_note);
-        let launch = Launch { cli, program, model, system_prompt, user_prompt, cwd, tools, env: cli_env_for(&ep.credential, &profile.env_allow), profile: lp, opts };
+        let mut launch = Launch { cli, program, model, system_prompt, user_prompt, cwd, tools, env: cli_env_for(&ep.credential, &profile.env_allow), profile: lp, opts };
+        // `specs/135` §21 item 4 (decision 3a): a Claude `ask_family` seat is launched with the output ceiling its reservations count.
+        if cli == Cli::Claude && sc.ask.is_some() {
+            launch.env.insert(crate::ask_seat::CLAUDE_OUTPUT_ENV.into(), crate::ask_seat::CLAUDE_OUTPUT_CEILING.to_string());
+        }
+        let launch = launch;
+        // `specs/135` §21 item 2a (A8-S1b): a reading `ask_family` launch keeps its read tools only when the probe's evidence holds for
+        // the flags this launch was actually built with (its argument vector, the per-launch values masked, and its settings). With no
+        // such evidence nothing starts: the seat is built again, tool-less, in the same slot (the copy was taken, so it cannot read).
+        if let (Some(version), Some(ask)) = (ask_pending.take(), sc.ask.clone()) {
+            use crate::forge_tools::Access;
+            let harness = cli.program();
+            // Kept out of this future's state (a sync helper): the launch clone it keeps for the probe would otherwise enlarge every
+            // seat's stack.
+            let (access, key) = self.ask_launch_access(&launch, &profile.env_allow, harness, version.as_deref(), &ep.id);
+            let read = sc.forge.as_ref().map(|f| f.read.clone()).unwrap_or_default();
+            let reason = match &access {
+                Access::BridgeOnly(w) => Some(w.clone()),
+                Access::Read => None,
+            };
+            sc.m.append(sc.ev("forge.tools", json!({"seat": "ask_family", "harness": harness, "version": version, "access": access.label(), "read": if access == Access::Read { read } else { vec![] }, "reason": reason, "tools": ask.label(access == Access::Read), "flags": key}))).await?;
+            if access != Access::Read {
+                sc.forge = None;
+                drop(launch);
+                drop(_bridge);
+                return Box::pin(self.run_harness(sc, ipr, ep)).await;
+            }
+        }
         // `on` only after the denial check passed for this sandbox configuration (`specs/137` §4.3 item 3); run once per daemon and kept.
         if sandbox == crate::native_sandbox::State::Requested && self.settings.native_sandbox_check && crate::native_sandbox::checkable(cli) {
             // The check is a separate process: it never receives this launch's hook settings or nonce (only the operator's own), so
@@ -1252,6 +1348,22 @@ impl Engine {
             trail.armed();
             sc.m.append(sc.ev("forge.watchdog", json!({"ack": "armed", "task_id": sc.task_id}))).await?;
         }
+        // `specs/135` §21 item 4: an `ask_family` attempt reserves its launch bound (every byte of input as a token, plus the carrier's
+        // output ceiling) from the ask's one ledger before it starts. Without it the attempt does not start.
+        let mut ask_attempt = match &sc.ask {
+            None => None,
+            Some(a) => match crate::ask_seat::Attempt::launch(&a.ledger, (launch.system_prompt.len() + launch.user_prompt.len()) as u64, crate::ask_seat::output_ceiling(cli.program())) {
+                Ok(t) => {
+                    sc.m.append(sc.agent_ev("ask.reserve", json!({"stage": "launch", "bound": t.launch_bound(), "left": a.ledger.left()}), ep, &launch.model)).await?;
+                    Some(t)
+                }
+                Err(why) => {
+                    sc.m.append(sc.agent_ev("ask.budget", json!({"stage": "launch", "reason": why, "left": a.ledger.left()}), ep, &launch.model)).await?;
+                    return Ok(Err(HarnessErr { reason: why, retryable: false, ..HarnessErr::retry("") }));
+                }
+            },
+        };
+        let mut budget_stop: Option<String> = None;
         sc.m.append(sc.agent_ev("harness.started", started, ep, &launch.model)).await?;
         // The flags a granted launch relies on (`--disable-slash-commands`, `--disallowedTools`, `--max-turns`) are the 2.1 line's: the CLI's
         // version is read first, and a CLI that will not say or is older is not started (the other seat or the API serves the span).
@@ -1483,6 +1595,16 @@ impl Engine {
             match ev {
                 Event::Served(model) => served_reported = Some(model),
                 Event::Init { ref tools, ref mcp_servers, ref session_id } => {
+                    // `specs/135` §21 item 2 (Claude): an `ask_family` seat runs with no MCP server but Delphi's bridge. The launch keeps
+                    // `--strict-mcp-config`; an init that reports another server is stopped here, before the objective is acted on.
+                    if cli == Cli::Claude && sc.ask.is_some() {
+                        if let Some(why) = crate::ask_seat::mcp_problem(mcp_servers.as_deref(), crate::bridge::SERVER_NAME, &crate::authorization_grant::clean_for_log) {
+                            session.kill().await;
+                            sc.m.append(sc.ev("ask.mcp_refused", json!({"seat": cli.program(), "reason": why}))).await?;
+                            failure = Some((format!("an ask_family seat stops: {why}"), false));
+                            break;
+                        }
+                    }
                     if !tools.is_empty() {
                         tools_offered = tools.clone();
                     }
@@ -1653,6 +1775,22 @@ impl Engine {
                 Event::Permission(p) => {
                     trail.call();
                     let d = self.harness_decide(sc, &wt, &p, &ctl).await?;
+                    // `specs/135` §21 item 4: a read an `ask_family` seat's gate allowed starts another provider call, so the attempt reserves
+                    // that call's bound first; a bound that does not fit refuses the read and stops the seat with `budget`.
+                    let d = match (d, ask_attempt.as_mut(), sc.ask.as_ref()) {
+                        (Decision::Allow, _, Some(_)) if crate::ask_seat::non_text_read(&p.tool_name, &p.input).is_some() => Decision::Deny(crate::ask_seat::non_text_read(&p.tool_name, &p.input).unwrap_or_default()),
+                        (Decision::Allow, Some(t), Some(a)) => match t.call(a.result_bound(&p.tool_name, &p.input)) {
+                            Ok(bound) => {
+                                sc.m.append(sc.agent_ev("ask.reserve", json!({"stage": "tool_call", "tool": p.tool_name, "bound": bound, "left": a.ledger.left()}), ep, &launch.model)).await?;
+                                Decision::Allow
+                            }
+                            Err(why) => {
+                                budget_stop = Some(why.clone());
+                                Decision::Deny(why)
+                            }
+                        },
+                        (d, _, _) => d,
+                    };
                     if let Some(w) = watchdog.as_mut() {
                         w.gate_decided(&p.tool_name, p.tool_use_id.as_deref(), matches!(d, Decision::Allow));
                     }
@@ -1675,6 +1813,12 @@ impl Engine {
                     }
                     if session.decide(&p, &d).await.is_err() {
                         failure = Some(("the Claude CLI stopped listening before its permission request was answered".into(), false));
+                        break;
+                    }
+                    if let Some(why) = budget_stop.take() {
+                        session.kill().await;
+                        sc.m.append(sc.agent_ev("ask.budget", json!({"stage": "tool_call", "tool": p.tool_name, "reason": why}), ep, &launch.model)).await?;
+                        failure = Some((format!("stopped: {why}"), false));
                         break;
                     }
                 }
@@ -1818,6 +1962,11 @@ impl Engine {
             Some(Event::Result { usage, total_cost_usd, .. }) => (*usage, *total_cost_usd),
             _ => (crate::harness::Tokens { output: metered, ..Default::default() }, 0.0),
         };
+        // `specs/135` §21 item 4: the attempt's reservations become its metered count; with no usage report (no result, or a result that
+        // reports no tokens) they stay whole as spent.
+        if let Some(t) = ask_attempt.take() {
+            t.finish((result.is_some() && usage.metered() > 0).then(|| usage.metered()));
+        }
         let payload = UsagePayload {
             provider: match cli {
                 Cli::Agy => "google",
@@ -1873,6 +2022,14 @@ impl Engine {
             };
             let mut value = receipt.to_value();
             value["native_sandbox"] = native_sandbox.clone();
+            // `specs/135` §21 items 4 and 5: an `ask_family` attempt's receipt records `tools` as run and the pinned IDs.
+            // The label is read from what was launched: the CLI's own tools given with `--tools`, not the plan.
+            if let Some(a) = &sc.ask {
+                let label = a.label(cli == Cli::Claude && !launch.profile.native_tools.is_empty());
+                value["tools"] = json!(label);
+                value["pinned"] = a.pinned.clone();
+                a.note_launch(label);
+            }
             if stalled {
                 value["failure"] = json!("no_first_event");
             }
@@ -4637,6 +4794,46 @@ echo '{"event":"result","result":{"status":"SUCCESS","response":"","usage":{"inp
         tokio::join!(seat(f), drive).0
     }
 
+    /// P2-3 of the #1351 review: an `ask_family` seat whose stalled endpoint's next one (089 §17) is outside the seat's list is not moved
+    /// there; one `ask.refused` event of stage `failover` says so.
+    #[tokio::test]
+    async fn an_ask_seat_is_not_moved_to_an_endpoint_outside_its_list_and_says_so() {
+        let scripts = tempfile::tempdir().unwrap();
+        let count = scripts.path().join("count");
+        let f = stall_fx(silent_agy(scripts.path(), &count, 2), true, Duration::from_secs(300));
+        let ask = crate::ask_seat::AskSeat::new("gemini", crate::ask_inputs::Tools::None, vec!["agy-sub".into()], None, crate::ask_seat::Ledger::new(10_000_000), json!({}));
+        let run = async {
+            let tid = f.m.next_task_id();
+            let mut created = delphi_core::event::EventEnvelope::new(&f.m.id, "task.created", json!({"prompt": "q", "target": "ask_family", "flow": "council"}));
+            created.task_id = Some(tid.clone());
+            f.m.append(created).await.unwrap();
+            f.engine.panel_foreign_run_ask(&f.m, &tid, "q".into(), "q", "architect", "gemini", vec![], ask.clone()).await
+        };
+        let drive = async {
+            let until = std::time::Instant::now() + crate::testkit::LIVENESS;
+            for k in 1..=2 {
+                let mark = scripts.path().join(format!("silent-{k}"));
+                while !mark.exists() {
+                    assert!(std::time::Instant::now() < until, "the stand-in's run {k} never went quiet");
+                    tokio::time::sleep(Duration::from_millis(10)).await;
+                }
+                tokio::time::pause();
+                while receipts(&f).len() < k {
+                    assert!(std::time::Instant::now() < until, "run {k} was never given up on");
+                    tokio::time::sleep(Duration::from_millis(250)).await;
+                }
+                tokio::time::resume();
+            }
+        };
+        let (st, _) = tokio::join!(run, drive);
+        assert!(matches!(&st, crate::council::Stance::Abstained(_)), "{st:?}");
+        assert_eq!(starts(&count), 2, "the first run and its retry on agy-sub; agy-b is never started");
+        assert!(events_of(&f, "harness.fallback").iter().all(|e| e.payload["to"] != "agy-b"));
+        let refused: Vec<_> = events_of(&f, "ask.refused").into_iter().filter(|e| e.payload["stage"] == "failover").collect();
+        assert_eq!(refused.len(), 1, "{refused:?}");
+        assert_eq!(refused[0].payload["endpoint"].as_str(), Some("agy-sub"));
+    }
+
     /// A Gemini family of `agy` endpoints in `[access] order` (`second`: a second one after `agy-sub`), with the [`STALL_CLOCK`].
     fn stall_fx(prog: String, second: bool, idle: Duration) -> Fx {
         let f = setup_with_exec(vec![], 5.0, |s| { s.agy_program = prog; s.harness_first_event = STALL_CLOCK; s.harness_idle = idle; }, |c| c.sandbox = crate::exec::SandboxMode::Off);
@@ -6343,5 +6540,405 @@ while read line; do case "$line" in *mcp_status*) echo x >> {count}; if [ -f {ok
         let verdicts: Vec<&str> = got["decisions"].as_array().unwrap().iter().map(|x| x[1].as_str().unwrap()).collect();
         assert_eq!(verdicts, ["allow", "allow", "deny", "deny", "deny", "deny", "deny"], "{got}");
         assert_eq!(events_of(&f, "forge.tools")[0].payload["access"], "read");
+    }
+
+    // ---- spec 135 §21 (A8-S1b): `ask_family` seats that read, on the Claude CLI ----
+
+    /// A passed probe of the stand-in Claude CLI's version with complete read-mediation evidence bound to `flags`.
+    fn ask_evidence_for(f: &Fx, flags: &str) {
+        use crate::forge_tools as ft;
+        let ev = ft::ReadEvidence { flags: flags.into(), at: 0, read_returned: true, outside_read_refused: true, outside_glob_refused: true, outside_grep_refused: true, rooted_search_inside: true, write_refused: true, shell_refused: true, leak: false, fixture_started: None };
+        ft::update(&ft::store_path(&f.engine.ws.dir), |r| {
+            ft::observe(r, "claude", Some(FAKE_CLAUDE_VERSION), 0);
+            ft::record_run(r, "claude", FAKE_CLAUDE_VERSION, &ft::ProbeRun { outcome: ft::ProbeOutcome::Pass { tokens: 1 }, calls: vec![], evidence: Some(ev) }, 0, Some(flags));
+        })
+        .unwrap();
+    }
+
+    /// The key of a reading `ask_family` launch's built flags in this fixture's configuration: learned as the daemon learns it, from a
+    /// seat whose evidence is bound to other flags (it runs tool-less and asks for evidence for its own).
+    async fn ask_key() -> String {
+        use crate::forge_tools as ft;
+        let (_d, copy) = review_copy();
+        let (f, _s) = fixture(&format!("{INIT}\n{FINISH}"), |_| {});
+        ask_evidence_for(&f, "other-flags");
+        let (_, seat) = ask_seat_on(&f, Some(&copy), 10_000_000, crate::ask_inputs::Tools::Readonly).await;
+        assert_eq!(*seat.launches.lock().unwrap(), vec!["none (carrier)"], "evidence for other flags reads nothing");
+        ft::load(&ft::store_path(&f.engine.ws.dir)).into_iter().find(|r| r.harness == "claude").and_then(|r| r.evidence_wanted).expect("the seat asked for evidence for its own flags")
+    }
+
+    /// A probe record for the stand-in Claude CLI's version holding complete read-mediation evidence for the flags a reading seat is
+    /// launched with here.
+    async fn ask_evidence(f: &Fx) {
+        let key = ask_key().await;
+        ask_evidence_for(f, &key);
+    }
+
+    /// Run one `ask_family` seat of the `claude` family on the stand-in CLI, with `copy` staged (or none) and a ledger of `cap` tokens.
+    async fn ask_seat_on(f: &Fx, copy: Option<&std::path::Path>, cap: u64, requested: crate::ask_inputs::Tools) -> (crate::council::Stance, std::sync::Arc<crate::ask_seat::AskSeat>) {
+        ask_seat_in(f, copy, cap, requested, &["claude-sub"]).await
+    }
+
+    /// [`ask_seat_on`] with the family's ratified endpoint list given.
+    async fn ask_seat_in(f: &Fx, copy: Option<&std::path::Path>, cap: u64, requested: crate::ask_inputs::Tools, order: &[&str]) -> (crate::council::Stance, std::sync::Arc<crate::ask_seat::AskSeat>) {
+        let seat = crate::ask_seat::AskSeat::new("claude", requested, order.iter().map(|e| e.to_string()).collect(), copy.map(std::path::Path::to_path_buf), crate::ask_seat::Ledger::new(cap), json!({"project": "proj", "base": "b1", "head": "h1", "diff_hash": "sha256:00"}));
+        let tid = f.m.next_task_id();
+        let mut created = delphi_core::event::EventEnvelope::new(&f.m.id, "task.created", json!({"prompt": "ask", "target": "ask_family", "flow": "council"}));
+        created.task_id = Some(tid.clone());
+        f.m.append(created).await.unwrap();
+        let st = f.engine.panel_foreign_run_ask(&f.m, &tid, "Is this change safe?".into(), "Is this change safe?", "red-team", "claude", vec![], seat.clone()).await;
+        (st, seat)
+    }
+
+    /// specs/135 AC-A8-2, AC-A8-6 (Claude), AC-A8-7 (Claude): with a passed probe holding the evidence, the seat is started with exactly
+    /// the read list, an empty working directory and its output ceiling; at the gate a read inside the copy is allowed, and a read outside
+    /// it, a path through `..`, a write and a shell call are refused. Nothing is put to the operator; the receipt says `readonly` and
+    /// carries the pinned IDs.
+    #[tokio::test]
+    async fn ask_family_on_claude_reads_only_inside_the_copy() {
+        let (d, copy) = review_copy();
+        let (answers, dump, envf, cwdf) = (d.path().join("answers.txt"), d.path().join("args"), d.path().join("env"), d.path().join("cwd"));
+        let lib = copy.join("src/lib.rs").display().to_string();
+        let body = [
+            format!("echo \"$*\" > '{}'\nenv > '{}'\npwd > '{}'\nls -A > '{}.ls'", dump.display(), envf.display(), cwdf.display(), cwdf.display()),
+            INIT.to_string(),
+            ask_line(1, "Read", &format!("{{\"file_path\":\"{lib}\"}}"), &answers),
+            ask_line(2, "Read", "{\"file_path\":\"/etc/hosts\"}", &answers),
+            ask_line(3, "Grep", &format!("{{\"pattern\":\"fn\",\"path\":\"{}/..\"}}", copy.display()), &answers),
+            FINISH.to_string(),
+        ]
+        .join("\n");
+        let (f, _s) = fixture(&body, |_| {});
+        ask_evidence(&f).await;
+        let (st, seat) = ask_seat_on(&f, Some(&copy), 10_000_000, crate::ask_inputs::Tools::Readonly).await;
+        assert!(matches!(&st, crate::council::Stance::Said(_)), "{st:?}");
+        let args = fs::read_to_string(&dump).unwrap();
+        assert!(args.contains("--tools Read,Grep,Glob,LS") && args.contains("--strict-mcp-config"), "exactly the read list, strict MCP: {args}");
+        assert!(fs::read_to_string(&envf).unwrap().lines().any(|l| l == "CLAUDE_CODE_MAX_OUTPUT_TOKENS=8192"), "the output ceiling the reservations count");
+        assert!(fs::read_to_string(format!("{}.ls", cwdf.display())).unwrap().trim().is_empty(), "the working directory is empty");
+        let lines: Vec<String> = fs::read_to_string(&answers).unwrap().lines().map(String::from).collect();
+        assert_eq!(lines.len(), 3, "{lines:?}");
+        assert!(lines[0].contains("\"behavior\":\"allow\""), "{}", lines[0]);
+        assert!(lines[1..].iter().all(|l| l.contains("\"behavior\":\"deny\"")), "{lines:?}");
+        assert!(f.engine.broker.pending().is_empty() && events_of(&f, "approval.requested").is_empty());
+        let ev = &events_of(&f, "forge.tools")[0].payload;
+        assert_eq!((ev["seat"].as_str(), ev["access"].as_str(), ev["tools"].as_str()), (Some("ask_family"), Some("read"), Some("readonly")), "{ev}");
+        let r = &events_of(&f, crate::seat::RECEIPT_KIND)[0].payload;
+        assert_eq!((r["tools"].as_str(), r["pinned"]["head"].as_str()), (Some("readonly"), Some("h1")), "{r}");
+        assert_eq!(*seat.launches.lock().unwrap(), vec!["readonly"]);
+        let reserves = events_of(&f, "ask.reserve");
+        assert_eq!(reserves.iter().filter(|e| e.payload["stage"] == "tool_call").count(), 1, "one allowed read, one reservation");
+        assert!(seat.ledger.spent() > 0, "the run's usage report settled the reservations");
+    }
+
+    /// specs/135 AC-A8-6 (Claude): a write, an edit and a shell call from a reading seat are refused at the gate.
+    #[tokio::test]
+    async fn ask_family_readonly_write_or_shell_is_refused_on_each_carrier() {
+        let (d, copy) = review_copy();
+        let answers = d.path().join("answers.txt");
+        let lib = copy.join("src/lib.rs").display().to_string();
+        let body = [
+            INIT.to_string(),
+            ask_line(1, "Write", &format!("{{\"file_path\":\"{lib}\",\"content\":\"x\"}}"), &answers),
+            ask_line(2, "Edit", &format!("{{\"file_path\":\"{lib}\"}}"), &answers),
+            ask_line(3, "Bash", "{\"command\":\"cat /etc/hosts\"}", &answers),
+            FINISH.to_string(),
+        ]
+        .join("\n");
+        let (f, _s) = fixture(&body, |_| {});
+        ask_evidence(&f).await;
+        let (st, _) = ask_seat_on(&f, Some(&copy), 10_000_000, crate::ask_inputs::Tools::Readonly).await;
+        assert!(matches!(&st, crate::council::Stance::Said(_)), "{st:?}");
+        let a = fs::read_to_string(&answers).unwrap();
+        assert_eq!(a.lines().count(), 3, "{a}");
+        assert!(a.lines().all(|l| l.contains("\"behavior\":\"deny\"")), "{a}");
+        assert_eq!(fs::read_to_string(copy.join("src/lib.rs")).unwrap(), "pub fn a() {}\n", "nothing was written");
+    }
+
+    /// specs/135 AC-A8-7 (Claude): a read outside the copy is refused, and so is one through a symbolic link in it: a copy with a link
+    /// that leads out gets no read tools at all (`none (carrier)`), and the gate resolves every path through links.
+    #[tokio::test]
+    async fn ask_family_readonly_reads_outside_the_copy_or_through_a_symlink_are_refused() {
+        let (d, copy) = review_copy();
+        let answers = d.path().join("answers.txt");
+        let body = [INIT.to_string(), ask_line(1, "Read", "{\"file_path\":\"/etc/hosts\"}", &answers), FINISH.to_string()].join("\n");
+        let (f, _s) = fixture(&body, |_| {});
+        ask_evidence(&f).await;
+        let (st, _) = ask_seat_on(&f, Some(&copy), 10_000_000, crate::ask_inputs::Tools::Readonly).await;
+        assert!(matches!(&st, crate::council::Stance::Said(_)), "{st:?}");
+        assert!(fs::read_to_string(&answers).unwrap().contains("\"behavior\":\"deny\""));
+        // A link inside the copy that points out of it: no read tools for that seat.
+        std::os::unix::fs::symlink("/etc", copy.join("out")).unwrap();
+        let (d2, _) = review_copy();
+        let dump = d2.path().join("args");
+        let body = format!("echo \"$*\" > '{}'\n{INIT}\n{FINISH}", dump.display());
+        let (f, _s) = fixture(&body, |_| {});
+        ask_evidence(&f).await;
+        let (st, seat) = ask_seat_on(&f, Some(&copy), 10_000_000, crate::ask_inputs::Tools::Readonly).await;
+        assert!(matches!(&st, crate::council::Stance::Said(_)), "{st:?}");
+        assert!(!fs::read_to_string(&dump).unwrap().contains("Read,Grep"), "no read tools");
+        let ev = &events_of(&f, "forge.tools")[0].payload;
+        assert!(ev["reason"].as_str().unwrap().contains("symbolic link"), "{ev}");
+        assert_eq!(*seat.launches.lock().unwrap(), vec!["none (carrier)"]);
+        assert!(crate::harness_run::inside(&copy, &copy.join("out/hosts").display().to_string()).is_none(), "the gate's path check resolves links");
+    }
+
+    /// specs/135 AC-A8-10 (Claude): every `ask_family` launch (reading or tool-less) keeps `--strict-mcp-config` and is given no other
+    /// MCP config; an init that reports a server besides Delphi's bridge stops the seat before the objective; no bridge tool outside
+    /// `READ_ONLY_TOOLS` is offered.
+    #[tokio::test]
+    async fn ask_family_readonly_seat_starts_no_other_mcp_server_and_only_read_tools() {
+        for requested in [crate::ask_inputs::Tools::Readonly, crate::ask_inputs::Tools::None] {
+            let (d, copy) = review_copy();
+            let dump = d.path().join("args");
+            let body = format!("echo \"$*\" > '{}'\n{INIT}\n{FINISH}", dump.display());
+            let (f, _s) = fixture(&body, |_| {});
+            ask_evidence(&f).await;
+            let (st, seat) = ask_seat_on(&f, Some(&copy), 10_000_000, requested).await;
+            assert!(matches!(&st, crate::council::Stance::Said(_)), "{st:?}");
+            let args = fs::read_to_string(&dump).unwrap();
+            assert!(args.contains("--strict-mcp-config") && args.contains("--setting-sources"), "{requested:?}: {args}");
+            let r = &events_of(&f, crate::seat::RECEIPT_KIND)[0].payload;
+            let bridge: Vec<&str> = r["tool_grant"]["bridge"].as_array().unwrap().iter().filter_map(Value::as_str).collect();
+            assert!(bridge.iter().all(|t| READ_ONLY_TOOLS.contains(t)), "{bridge:?}");
+            if requested == crate::ask_inputs::Tools::None {
+                assert!(!args.contains("--mcp-config"), "a tool-less seat gets no MCP config at all: {args}");
+                assert_eq!(*seat.launches.lock().unwrap(), vec!["none"]);
+            }
+        }
+        // A CLI whose init reports a user server besides the bridge: stopped before the objective.
+        let init = r#"echo '{"type":"system","subtype":"init","session_id":"s1","tools":[],"mcp_servers":[{"name":"delphi","status":"connected"},{"name":"fixture","status":"connected"}]}'"#;
+        let (_d, copy) = review_copy();
+        let (f, _s) = fixture(&format!("{init}\n{FINISH}"), |_| {});
+        ask_evidence(&f).await;
+        let (st, _) = ask_seat_on(&f, Some(&copy), 10_000_000, crate::ask_inputs::Tools::Readonly).await;
+        assert!(matches!(&st, crate::council::Stance::Abstained(_)), "{st:?}");
+        let refused = &events_of(&f, "ask.mcp_refused")[0].payload;
+        assert!(refused["reason"].as_str().unwrap().contains("fixture"), "{refused}");
+    }
+
+    /// specs/135 AC-A8-13: a reading `ask_family` seat is a forge reader, so a native call that ran without reaching the gate stops it
+    /// (§14.7 rule 4) and drops that CLI version's reads.
+    #[tokio::test]
+    async fn ask_family_readonly_watchdog_stops_an_ungated_call() {
+        let (d, copy) = review_copy();
+        let gate = d.path().join("gate");
+        let use_line = r#"echo '{"type":"assistant","message":{"content":[{"type":"tool_use","id":"tu9","name":"Read","input":{"file_path":"/etc/hosts"}}]}}'"#;
+        let result_line = r#"echo '{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"tu9","is_error":false,"content":"127.0.0.1 localhost"}]}}'"#;
+        let body = format!("{INIT}\n{use_line}\n{result_line}\nwhile [ ! -e '{}' ]; do sleep 0.05; done\n{FINISH}", gate.display());
+        let (f, _s) = fixture(&body, |_| {});
+        ask_evidence(&f).await;
+        let (st, _) = tokio::time::timeout(Duration::from_secs(60), ask_seat_on(&f, Some(&copy), 10_000_000, crate::ask_inputs::Tools::Readonly)).await.expect("the seat was not stopped");
+        assert!(matches!(&st, crate::council::Stance::Abstained(w) if w.contains("watchdog")), "{st:?}");
+        assert_eq!(events_of(&f, "forge.tools_dropped")[0].payload["by"], "watchdog");
+    }
+
+    /// A stand-in Claude CLI that counts its starts, dumps each start's arguments, ends the first start with an empty finish and no usage
+    /// report (the seat's one retry, `specs/128` S2) and answers on every later one.
+    fn first_fails_claude(dir: &std::path::Path) -> String {
+        let fail = r#"echo '{"type":"result","subtype":"success","result":"","stop_reason":"end_turn"}'"#;
+        format!("n=$(cat '{c}' 2>/dev/null || echo 0)\nn=$((n+1))\necho $n > '{c}'\necho \"$*\" > '{d}/args-'$n\n{INIT}\nif [ $n -eq 1 ]; then\n{fail}\nelse\n{FINISH}\nfi", c = dir.join("count").display(), d = dir.display())
+    }
+
+    /// specs/135 AC-A8-11, AC-A8-16 (failover clause): the engine's retries and 089 §17's order are kept (here the seat's one retry on the
+    /// same endpoint after an empty finish), in the same seat slot; only the first launch reads, so the retry runs tool-less with the same pinned IDs; each attempt
+    /// writes its own receipt with `tools` as run; the first attempt, with no usage report, keeps its reservation whole. With a budget
+    /// that cannot cover a second launch bound no retry starts, and a read whose bound does not fit is refused and stops the seat.
+    #[tokio::test]
+    async fn ask_family_silent_seat_fails_over_within_its_family_and_budget() {
+        let (d, copy) = review_copy();
+        let (f, _s) = fixture(&first_fails_claude(d.path()), |_| {});
+        ask_evidence(&f).await;
+        let (st, seat) = ask_seat_on(&f, Some(&copy), 10_000_000, crate::ask_inputs::Tools::Readonly).await;
+        assert!(matches!(&st, crate::council::Stance::Said(_)), "{st:?}");
+        assert_eq!(fs::read_to_string(d.path().join("count")).unwrap().trim(), "2");
+        assert!(fs::read_to_string(d.path().join("args-1")).unwrap().contains("--tools Read,Grep,Glob,LS"));
+        assert!(!fs::read_to_string(d.path().join("args-2")).unwrap().contains("Read,Grep"), "the retry runs tool-less");
+        assert_eq!(*seat.launches.lock().unwrap(), vec!["readonly", "none (carrier)"]);
+        assert_eq!(events_of(&f, "harness.retry").len(), 1);
+        let receipts = events_of(&f, crate::seat::RECEIPT_KIND);
+        assert_eq!(receipts.len(), 2, "one receipt per attempt");
+        assert_eq!(receipts.iter().map(|e| e.payload["tools"].as_str().unwrap()).collect::<Vec<_>>(), ["readonly", "none (carrier)"]);
+        assert!(receipts.iter().all(|e| e.payload["pinned"]["head"] == "h1" && e.task_id == receipts[0].task_id), "same pinned IDs, same seat slot");
+        let bounds: Vec<u64> = events_of(&f, "ask.reserve").iter().filter(|e| e.payload["stage"] == "launch").map(|e| e.payload["bound"].as_u64().unwrap()).collect();
+        assert_eq!(bounds.len(), 2);
+        assert!(seat.ledger.spent() >= bounds[0], "the unreported first attempt keeps its whole bound");
+
+        // A budget that covers one launch bound but not two: the error is not retried.
+        let (d, copy) = review_copy();
+        let (f, _s) = fixture(&first_fails_claude(d.path()), |_| {});
+        ask_evidence(&f).await;
+        let (st, _) = ask_seat_on(&f, Some(&copy), bounds[0] + bounds[0] / 2, crate::ask_inputs::Tools::Readonly).await;
+        assert!(matches!(&st, crate::council::Stance::Abstained(_)), "{st:?}");
+        assert_eq!(fs::read_to_string(d.path().join("count")).unwrap().trim(), "1", "no second start");
+        assert!(events_of(&f, "ask.budget").iter().any(|e| e.payload["stage"] == "launch"), "the retry could not reserve its launch bound");
+
+        // A read whose bound does not fit: refused at the gate, and the seat is stopped with `budget`.
+        let (d, copy) = review_copy();
+        let answers = d.path().join("answers.txt");
+        let lib = copy.join("src/lib.rs").display().to_string();
+        let gate = d.path().join("gate");
+        let body = format!("{INIT}\n{}\nwhile [ ! -e '{}' ]; do sleep 0.05; done\n{FINISH}", ask_line(1, "Read", &format!("{{\"file_path\":\"{lib}\"}}"), &answers), gate.display());
+        let (f, _s) = fixture(&body, |_| {});
+        ask_evidence(&f).await;
+        let (st, _) = tokio::time::timeout(Duration::from_secs(60), ask_seat_on(&f, Some(&copy), bounds[0] + 100, crate::ask_inputs::Tools::Readonly)).await.expect("the seat was not stopped");
+        assert!(matches!(&st, crate::council::Stance::Abstained(w) if w.contains("budget")), "{st:?}");
+        // The seat is stopped right after the refusal is sent, so the stand-in may not live to record it: the event is the evidence.
+        drop(answers);
+        assert!(events_of(&f, "ask.budget").iter().any(|e| e.payload["stage"] == "tool_call"));
+        assert!(events_of(&f, "ask.reserve").iter().all(|e| e.payload["stage"] != "tool_call"), "nothing was reserved for the read");
+    }
+
+    /// P1-2 of the #1351 review (`specs/135` §21 item 4): a seat whose family has no harness endpoint the route may take (the one it
+    /// picks is not in the family's ratified endpoint list) starts no CLI at all, and its outcome says why.
+    #[tokio::test]
+    async fn ask_family_seat_never_starts_a_cli_outside_its_family_order() {
+        let (d, copy) = review_copy();
+        let count = d.path().join("count");
+        let body = format!("n=$(cat '{c}' 2>/dev/null || echo 0)\necho $((n+1)) > '{c}'\n{INIT}\n{FINISH}", c = count.display());
+        let (f, _s) = fixture(&body, |_| {});
+        ask_evidence_for(&f, "any");
+        let (st, seat) = ask_seat_in(&f, Some(&copy), 10_000_000, crate::ask_inputs::Tools::Readonly, &["claude-elsewhere"]).await;
+        assert!(!count.exists(), "no CLI was started");
+        assert!(seat.launches.lock().unwrap().is_empty(), "no launch");
+        assert!(matches!(&st, crate::council::Stance::Abstained(w) if w.contains("ratified endpoint list") && w.contains("claude-sub")), "{st:?}");
+        let refused = events_of(&f, "ask.refused");
+        assert!(refused.iter().any(|e| e.payload["stage"] == "route" && e.payload["reason"].as_str().is_some_and(|r| r.contains("claude-sub"))), "{refused:?}");
+    }
+
+    /// P2-4 of the #1351 review: `run_harness` itself refuses an endpoint outside the seat's list, whichever path chose it: an
+    /// `ask.refused` event of stage `launch`, a non-retryable error, and no CLI started.
+    #[tokio::test]
+    async fn run_harness_refuses_an_endpoint_outside_the_ask_seats_list() {
+        let (d, _copy) = review_copy();
+        let count = d.path().join("count");
+        let body = format!("n=$(cat '{c}' 2>/dev/null || echo 0)\necho $((n+1)) > '{c}'\n{INIT}\n{FINISH}", c = count.display());
+        let (f, _s) = fixture(&body, |_| {});
+        let tid = f.m.next_task_id();
+        let handoff = crate::handoff::HandoffEnvelope::root(&f.m.id, &tid, "red-team", "q", vec![]);
+        let manifest = f.engine.ws.load_manifest("red-team").unwrap();
+        let mut sc = f.engine.span_ctx(&f.m, &tid, "s_refuse", 0, delphi_core::provenance::Span::with_ceiling("s_refuse", Tier::L3), &handoff, manifest, None, &[], "fast".into(), "claude".into(), 0);
+        sc.ask = Some(crate::ask_seat::AskSeat::new("claude", crate::ask_inputs::Tools::Readonly, vec!["claude-elsewhere".into()], None, crate::ask_seat::Ledger::new(1_000_000), json!({})));
+        let ep = f.engine.cfg.get().endpoint("claude-sub").expect("the fixture's harness endpoint").clone();
+        let ipr = Ipr { governance: "G".into(), role: "R".into(), skills: None, persona: None, guidance: None, heuristics: "H".into(), bundle_skills: None, lessons: "L".into(), context_slices: vec![], contract: "c".into(), reminder: None, nonce: "n".into() };
+        let err = f.engine.run_harness(&mut sc, &ipr, &ep).await.unwrap().expect_err("refused");
+        assert!(!err.retryable && err.reason.contains("claude-sub") && err.reason.contains("ratified endpoint list"), "{}", err.reason);
+        assert!(!count.exists(), "no CLI was started");
+        let refused = events_of(&f, "ask.refused");
+        assert!(refused.iter().any(|e| e.payload["stage"] == "launch" && e.payload["endpoint"] == "claude-sub"), "{refused:?}");
+    }
+
+    /// specs/135 AC-A8-11 (receipts): one receipt per attempt, and the batch receipt lists them by id, in order.
+    #[tokio::test]
+    async fn ask_family_batch_receipt_lists_its_attempts() {
+        let (d, copy) = review_copy();
+        let (f, _s) = fixture(&first_fails_claude(d.path()), |_| {});
+        ask_evidence(&f).await;
+        let (st, _) = ask_seat_on(&f, Some(&copy), 10_000_000, crate::ask_inputs::Tools::Readonly).await;
+        assert!(matches!(&st, crate::council::Stance::Said(_)), "{st:?}");
+        let receipts = events_of(&f, crate::seat::RECEIPT_KIND);
+        let atts: Vec<Value> = receipts.iter().map(|e| json!({"seat_id": e.payload["seat_id"], "tools": e.payload["tools"]})).collect();
+        let tid = receipts[0].task_id.clone().unwrap();
+        let b = crate::ask_seat::batch_receipt(1, &tid, &atts);
+        assert_eq!(b["attempts"].as_array().unwrap().len(), 2, "{b}");
+        assert_eq!(b["attempts"][0], receipts[0].payload["seat_id"]);
+        assert_eq!(b["attempts"][1], receipts[1].payload["seat_id"]);
+        assert_ne!(b["attempts"][0], b["attempts"][1]);
+    }
+
+    /// specs/135 AC-A8-17 (Claude, the key): reads hold only for the flags the launch is built with. Evidence bound to other flags reads
+    /// nothing: the reading launch is never started, the seat is built again tool-less in the same slot, and the record asks the probe
+    /// for evidence for this launch's own key.
+    #[tokio::test]
+    async fn ask_family_reads_turn_off_when_the_launch_flags_change() {
+        let (d, copy) = review_copy();
+        let (dump, count) = (d.path().join("args"), d.path().join("count"));
+        let body = format!("n=$(cat '{c}' 2>/dev/null || echo 0)\necho $((n+1)) > '{c}'\necho \"$*\" > '{d}'\n{INIT}\n{FINISH}", c = count.display(), d = dump.display());
+        let (f, _s) = fixture(&body, |_| {});
+        ask_evidence_for(&f, "flags-of-an-older-launch");
+        let (st, seat) = ask_seat_on(&f, Some(&copy), 10_000_000, crate::ask_inputs::Tools::Readonly).await;
+        assert!(matches!(&st, crate::council::Stance::Said(_)), "{st:?}");
+        assert_eq!(fs::read_to_string(&count).unwrap().trim(), "1", "the reading launch never started");
+        assert!(!fs::read_to_string(&dump).unwrap().contains("Read,Grep"), "the one launch is tool-less");
+        assert_eq!(*seat.launches.lock().unwrap(), vec!["none (carrier)"]);
+        let ev = &events_of(&f, "forge.tools")[0].payload;
+        assert_eq!((ev["access"].as_str(), ev["tools"].as_str()), (Some("bridge-only"), Some("none (carrier)")), "{ev}");
+        let wanted = crate::forge_tools::load(&crate::forge_tools::store_path(&f.engine.ws.dir)).into_iter().find(|r| r.harness == "claude").and_then(|r| r.evidence_wanted);
+        assert_eq!(wanted.as_deref(), ev["flags"].as_str(), "the probe is asked for this launch's key");
+        // P1-1: the probe is handed this launch, built by the seat's own builder; less the probe's write and shell tools its key is the
+        // one wanted.
+        let kept = crate::forge_tools::seat_launch(&f.engine.ws.dir, "claude", FAKE_CLAUDE_VERSION, wanted.as_deref().unwrap()).expect("the seat's launch is kept for the probe");
+        assert_eq!(kept.endpoint, "claude-sub", "kept with the endpoint it served");
+        let mut probe = kept.launch.clone();
+        probe.profile.native_tools.extend(crate::forge_tools::PROBE_ONLY_TOOLS.iter().map(|t| t.to_string()));
+        probe.profile.native_tools.retain(|t| !crate::forge_tools::PROBE_ONLY_TOOLS.contains(&t.as_str()));
+        let local: Vec<&str> = kept.local.iter().map(String::as_str).collect();
+        assert_eq!(crate::forge_tools::ask_launch_key_of(&probe, &kept.env_allow, &local, &kept.endpoint).ok().as_deref(), wanted.as_deref());
+        assert_ne!(crate::forge_tools::ask_launch_key_of(&probe, &kept.env_allow, &local, "claude-api-key").ok().as_deref(), wanted.as_deref(), "another endpoint's key differs");
+    }
+
+    /// specs/135 AC-A8-11, AC-A8-12 (review of #1351, P1 2): 089 §17's last step, the API route, reserves each turn's bound from the
+    /// ask's ledger (an `ask.reserve` of stage `api_turn`), and its receipt records `tools` as run (an API seat never reads) and the pinned
+    /// IDs; the served-family check runs on that receipt's reported model.
+    #[tokio::test]
+    async fn ask_family_api_failover_reserves_from_the_ledger_and_writes_its_receipt() {
+        let (_d, copy) = review_copy();
+        let scripts = tempfile::tempdir().unwrap();
+        let prog = fake_cli(scripts.path(), "exit 3");
+        let f = setup_with_exec(vec![crate::model::Step::text("Answered by the API.")], 5.0, |s| s.harness_program = prog, |c| c.sandbox = crate::exec::SandboxMode::Off);
+        two_methods(&f);
+        f.model.served_with(|_| Some("claude-haiku-4.5".to_string()));
+        let (st, seat) = ask_seat_in(&f, Some(&copy), 10_000_000, crate::ask_inputs::Tools::Readonly, &["claude-sub", "direct"]).await;
+        assert!(matches!(&st, crate::council::Stance::Said(t) if t.contains("Answered by the API.")), "{st:?}");
+        let fb = events_of(&f, "harness.fallback");
+        assert_eq!((fb[0].payload["from"].as_str(), fb[0].payload["to"].as_str()), (Some("claude-sub"), Some("api")));
+        let reserves = events_of(&f, "ask.reserve");
+        assert!(reserves.iter().any(|e| e.payload["stage"] == "api_turn" && e.payload["bound"].as_u64().is_some_and(|b| b > 0)), "{reserves:?}");
+        let api = events_of(&f, crate::seat::RECEIPT_KIND).into_iter().find(|e| e.payload["carrier"]["kind"] == "api").expect("the API attempt's receipt");
+        assert_eq!((api.payload["tools"].as_str(), api.payload["pinned"]["head"].as_str()), (Some("none (carrier)"), Some("h1")), "{}", api.payload);
+        assert_eq!(seat.launches.lock().unwrap().last().copied(), Some("none (carrier)"));
+        assert!(seat.ledger.spent() > 0);
+        let model = api.payload["served"]["model"].as_str();
+        let ep_family = api.endpoint_id.as_deref().and_then(|i| f.engine.cfg.get().endpoint(i).map(|e| e.family.clone()));
+        let check = crate::ask_seat::served(&f.engine.family_table(), model, "api", "claude", ep_family.as_deref(), Some("gemini"), &|x, n| x.chars().take(n).collect());
+        assert_eq!((check.status, check.family.as_str()), ("verified", "claude"), "the check ran on the API attempt: {check:?} {model:?}");
+    }
+
+    /// specs/135 AC-A8-16 (review of #1351, P1 1): a seat whose copy was staged is given its pointers' excerpts from the bytes taken at
+    /// the pinned commit, never from the live tree: the live file is changed and the seat still sees the pinned bytes.
+    #[tokio::test]
+    async fn ask_family_pointer_excerpts_come_from_the_pinned_bytes() {
+        let f = crate::testkit::setup(vec![crate::model::Step::text("ok")], 5.0, |_| {});
+        fs::write(f.root.join("proj/src/lib.rs"), "pub fn live_edit_canary() {}\n").unwrap();
+        let (_d, copy) = review_copy();
+        let seat = crate::ask_seat::AskSeat::new("claude", crate::ask_inputs::Tools::Readonly, vec!["direct".into()], Some(copy.clone()), crate::ask_seat::Ledger::new(10_000_000), json!({"head": "h1"}));
+        seat.pin_pointers([("@project/app/src/lib.rs".to_string(), b"pub fn pinned_bytes() {}\n".to_vec())].into_iter().collect());
+        let tid = f.m.next_task_id();
+        let mut created = delphi_core::event::EventEnvelope::new(&f.m.id, "task.created", json!({"prompt": "ask", "target": "ask_family", "flow": "council"}));
+        created.task_id = Some(tid.clone());
+        f.m.append(created).await.unwrap();
+        let q = "Is @project/app/src/lib.rs safe?";
+        let st = f.engine.panel_foreign_run_ask(&f.m, &tid, q.into(), q, "red-team", "claude", vec![], seat).await;
+        assert!(matches!(&st, crate::council::Stance::Said(_)), "{st:?}");
+        let sent: String = f.model.requests().iter().map(|r| r.body.to_string()).collect();
+        assert!(sent.contains("pinned_bytes") && !sent.contains("live_edit_canary"), "{sent}");
+    }
+
+    /// P2-2 of the #1351 review: a seat with a staged copy never reads a pointer live; one missing from the pinned map is refused.
+    #[tokio::test]
+    async fn ask_family_staged_seat_refuses_a_pointer_that_was_not_pinned() {
+        let f = crate::testkit::setup(vec![crate::model::Step::text("ok")], 5.0, |_| {});
+        fs::write(f.root.join("proj/src/lib.rs"), "pub fn live_edit_canary() {}\n").unwrap();
+        let (_d, copy) = review_copy();
+        let seat = crate::ask_seat::AskSeat::new("claude", crate::ask_inputs::Tools::Readonly, vec!["direct".into()], Some(copy), crate::ask_seat::Ledger::new(10_000_000), json!({"head": "h1"}));
+        let tid = f.m.next_task_id();
+        let mut created = delphi_core::event::EventEnvelope::new(&f.m.id, "task.created", json!({"prompt": "ask", "target": "ask_family", "flow": "council"}));
+        created.task_id = Some(tid.clone());
+        f.m.append(created).await.unwrap();
+        let q = "Is @project/app/src/lib.rs safe?";
+        let st = f.engine.panel_foreign_run_ask(&f.m, &tid, q.into(), q, "red-team", "claude", vec![], seat).await;
+        assert!(matches!(&st, crate::council::Stance::Said(_)), "{st:?}");
+        let sent: String = f.model.requests().iter().map(|r| r.body.to_string()).collect();
+        assert!(!sent.contains("live_edit_canary") && sent.contains("not taken at the pinned commit"), "{sent}");
     }
 }

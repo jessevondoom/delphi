@@ -164,14 +164,18 @@ impl LaunchGuard {
 
     /// Publishes a group to this launch's record, setting the launch's phase; a group that cannot be published is killed (it has run
     /// nothing, being held by the gate).
-    fn publisher(&self) -> impl Fn(i32) + Send + Sync + 'static {
+    fn publisher(&self) -> impl Fn(i32) -> bool + Send + Sync + 'static {
         let (taint, id, phase) = (self.taint.clone(), self.id.clone(), self.phase.clone());
         move |pgid: i32| match taint.publish(&id, pgid) {
-            Ok(()) => *phase.lock().unwrap() = Phase::Published,
+            Ok(()) => {
+                *phase.lock().unwrap() = Phase::Published;
+                true
+            }
             Err(_) => {
+                // the child is never released: the gate is told to deny, and it fails to start (no kill is relied on, and none sent: a
+                // child killed in the gate would look to `spawn` like one that started)
                 *phase.lock().unwrap() = Phase::Stuck;
-                // SAFETY: SIGKILL to the group of a child that has run nothing.
-                unsafe { libc::killpg(pgid, libc::SIGKILL) };
+                false
             }
         }
     }
@@ -186,6 +190,8 @@ impl LaunchGuard {
                 Phase::Pending => {}
             }
             if std::time::Instant::now() >= until {
+                // uncertain (the child may yet be held): the pending entry stays, so no clear, until a reboot
+                *self.phase.lock().unwrap() = Phase::Stuck;
                 return Err("the process group was never published".into());
             }
             std::thread::sleep(std::time::Duration::from_millis(2));
@@ -259,11 +265,21 @@ pub struct SpawnGate {
 static NEXT_GATE: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
 
 impl SpawnGate {
+    /// A channel of this launch alone: its path carries a random nonce and is created exclusively, so a crashed launch's leftover (or a
+    /// reused process id) can never be the channel of another.
     fn new(dir: &Path) -> std::io::Result<SpawnGate> {
+        use std::os::unix::fs::OpenOptionsExt;
         std::fs::create_dir_all(dir)?;
-        let path = dir.join(format!("spawn-gate-{}-{}", std::process::id(), NEXT_GATE.fetch_add(1, Ordering::SeqCst)));
-        let file = std::fs::OpenOptions::new().create(true).truncate(true).write(true).open(&path)?;
+        let nonce = crate::approval_input::random_hex(16).ok_or_else(|| std::io::Error::other("no randomness for a gate nonce"))?;
+        let path = dir.join(format!("spawn-gate-{}-{nonce}", std::process::id()));
+        let file = std::fs::OpenOptions::new().create_new(true).read(true).write(true).mode(0o600).open(&path)?;
         Ok(SpawnGate { file, path })
+    }
+
+    /// The gate's path (for the tests that act as the child).
+    #[doc(hidden)]
+    pub fn path(&self) -> &Path {
+        &self.path
     }
 
     /// Make `cmd`'s child wait, before it runs its program, until [`SpawnGate::release`].
@@ -284,18 +300,29 @@ impl SpawnGate {
                 libc::write(fd, pid.as_ptr().cast(), pid.len());
                 // wait for the release byte (a held lock would be inherited by this very child, so the gate is polled); a child never
                 // released within a minute fails to start rather than run unpublished
+                // `1` releases; anything else never does: `2` is the parent's denial (its publication failed), a gate file with no name
+                // left (the parent is gone or dropped the channel) is a closed channel, and a minute without a release is a denial too
                 let mut b = 0u8;
                 let mut waited = 0u32;
-                while libc::pread(fd, (&mut b as *mut u8).cast(), 1, 4) != 1 || b != 1 {
-                    if waited >= 60_000 {
+                loop {
+                    if libc::pread(fd, (&mut b as *mut u8).cast(), 1, 4) == 1 {
+                        if b == 1 {
+                            libc::close(fd);
+                            return Ok(());
+                        }
+                        if b == 2 {
+                            libc::close(fd);
+                            return Err(std::io::Error::from_raw_os_error(libc::EACCES));
+                        }
+                    }
+                    let mut st: libc::stat = std::mem::zeroed();
+                    if libc::fstat(fd, &mut st) != 0 || st.st_nlink == 0 || waited >= 60_000 {
                         libc::close(fd);
-                        return Err(std::io::Error::from_raw_os_error(libc::ETIMEDOUT));
+                        return Err(std::io::Error::from_raw_os_error(if waited >= 60_000 { libc::ETIMEDOUT } else { libc::EPIPE }));
                     }
                     libc::usleep(1000);
                     waited += 1;
                 }
-                libc::close(fd);
-                Ok(())
             });
         }
     }
@@ -303,14 +330,18 @@ impl SpawnGate {
     /// Watch for the held child's process id (it writes it before waiting), call `on_pid` with it, then let it run. A child that never
     /// arrives (the spawn failed) is given up on after 30 s and not released. The spawn call does not return until the exec, so this
     /// runs on its own thread.
-    pub fn watch(self: Arc<Self>, on_pid: impl FnOnce(i32) + Send + 'static) {
+    pub fn watch(self: Arc<Self>, on_pid: impl FnOnce(i32) -> bool + Send + 'static) {
         std::thread::spawn(move || {
             let until = std::time::Instant::now() + std::time::Duration::from_secs(30);
             while std::time::Instant::now() < until {
                 if let Ok(b) = std::fs::read(&self.path) {
                     if b.len() >= 4 {
-                        on_pid(i32::from_ne_bytes([b[0], b[1], b[2], b[3]]));
-                        self.release();
+                        // released only once the group is durably published; otherwise the child is told it is denied
+                        if on_pid(i32::from_ne_bytes([b[0], b[1], b[2], b[3]])) {
+                            self.release();
+                        } else {
+                            self.deny();
+                        }
                         return;
                     }
                 }
@@ -323,6 +354,12 @@ impl SpawnGate {
     pub fn release(&self) {
         use std::os::unix::fs::FileExt;
         let _ = self.file.write_at(&[1], 4);
+    }
+
+    /// Tell the child it is denied: it fails to start and runs nothing.
+    pub fn deny(&self) {
+        use std::os::unix::fs::FileExt;
+        let _ = self.file.write_at(&[2], 4);
     }
 }
 
@@ -346,7 +383,8 @@ impl ProcessLaunch {
         if let Some(g) = &self.gate {
             g.arm(cmd);
             let publishers: Vec<_> = self.guards.iter().map(|l| l.publisher()).collect();
-            g.clone().watch(move |pid| publishers.iter().for_each(|p| p(pid)));
+            // every home's record must hold the group (all publishers run) before the child is released
+            g.clone().watch(move |pid| publishers.iter().map(|p| p(pid)).collect::<Vec<bool>>().into_iter().all(|ok| ok));
         }
     }
 
@@ -835,5 +873,73 @@ mod tests {
         assert_eq!(allow.join().unwrap(), "decided", "the allow decided before the record");
         launch.join().unwrap().unwrap();
         assert!(t.decide(|s| s).is_err(), "an allow after the record sees the taint");
+    }
+    /// A real child process through the gate: held until its group is published, and only then does its program run; the record holds
+    /// its group before the first instruction of the program.
+    #[test]
+    fn spec_058_ac_a15_a_child_process_runs_only_after_its_group_is_published() {
+        let d = tempfile::tempdir().unwrap();
+        let t = Taint::open_on(d.path(), "b".into());
+        let g = t.begin_launch("off").unwrap();
+        let (marker, seen) = (d.path().join("ran"), d.path().join("seen-in-record"));
+        let record = t.record_path().to_path_buf();
+        // the program itself reads the record: its own group must already be in it
+        let mut cmd = std::process::Command::new("sh");
+        cmd.arg("-c").arg(format!("grep -q '\"pgid\"' '{}' && touch '{}'; touch '{}'", record.display(), seen.display(), marker.display()));
+        std::os::unix::process::CommandExt::process_group(&mut cmd, 0);
+        g.gated(&mut cmd).unwrap();
+        let mut child = cmd.spawn().unwrap();
+        g.settled().unwrap();
+        child.wait().unwrap();
+        assert!(marker.exists(), "the released child ran");
+        assert!(seen.exists(), "its group was in the record before its program ran: {}", std::fs::read_to_string(&record).unwrap_or_default());
+        drop(g);
+        assert_eq!(t.clear(OriginKind::AppButton).map(|_| ()), Ok(()), "a published, exited group no longer blocks the clear");
+    }
+
+    /// A publication that fails never releases the child: it is denied (the channel's answer, not a kill), runs nothing, and the pending
+    /// entry stays so no daemon clears the taint.
+    #[test]
+    fn spec_058_ac_a15_a_child_is_never_released_when_its_publication_fails() {
+        use std::os::unix::fs::PermissionsExt;
+        let d = tempfile::tempdir().unwrap();
+        let t = Taint::open_on(d.path(), "b".into());
+        let g = t.begin_launch("off").unwrap();
+        let marker = d.path().join("ran");
+        let mut cmd = std::process::Command::new("sh");
+        cmd.arg("-c").arg(format!("touch '{}'", marker.display()));
+        std::os::unix::process::CommandExt::process_group(&mut cmd, 0);
+        g.gated(&mut cmd).unwrap();
+        // the record can no longer be written: the group cannot be published
+        let run = t.record_path().parent().unwrap().to_path_buf();
+        std::fs::set_permissions(&run, std::fs::Permissions::from_mode(0o500)).unwrap();
+        let spawned = cmd.spawn();
+        let settled = g.settled();
+        std::fs::set_permissions(&run, std::fs::Permissions::from_mode(0o700)).unwrap();
+        assert!(spawned.is_err(), "the denied child never starts its program: {settled:?} {:?}", std::fs::read_to_string(t.record_path()));
+        assert!(settled.is_err());
+        assert!(!marker.exists(), "nothing ran");
+        drop(g);
+        assert_eq!(t.clear(OriginKind::AppButton), Err(ClearRefused::Pending), "the pending entry stays");
+    }
+
+    /// A channel that closes (its file is gone) denies the child; and two gates never share a path.
+    #[test]
+    fn spec_058_ac_a15_a_closed_channel_denies_the_child_and_each_launch_has_its_own() {
+        let d = tempfile::tempdir().unwrap();
+        let t = Taint::open_on(d.path(), "b".into());
+        let (a, b) = (t.spawn_gate().unwrap(), t.spawn_gate().unwrap());
+        assert_ne!(a.path(), b.path());
+        let mut cmd = std::process::Command::new("true");
+        a.arm(&mut cmd);
+        let gate_path = a.path().to_path_buf();
+        let handle = std::thread::spawn(move || cmd.spawn().map(|_| ()));
+        // the held child writes its pid, then the parent drops the channel without a release
+        let until = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        while std::fs::metadata(&gate_path).map(|m| m.len()).unwrap_or(0) < 4 && std::time::Instant::now() < until {
+            std::thread::sleep(std::time::Duration::from_millis(2));
+        }
+        drop(a);
+        assert!(handle.join().unwrap().is_err(), "a closed channel is a denial");
     }
 }
