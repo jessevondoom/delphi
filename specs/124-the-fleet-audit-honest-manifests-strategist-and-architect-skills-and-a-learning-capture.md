@@ -280,3 +280,158 @@ S11 (commit 928d7185) also changed the query planner, which §14 did not say; th
 **The two planner changes of S11** (`crates/delphi-engine/src/research_plan.rs`), now in the text: (1) a sentence-ending full stop is trimmed before a word is checked as a private name, so the last word of a sentence stays in the query (the privacy rules that this trim weakened are [`specs/066`](066-mcp-research-endpoint-and-role-identity.md) §5-6 and are fixed apart); (2) a question over 200 characters is cut where a sentence ends only when that keeps at least half of what fits **and the kept part holds a `?`**, so a cut never keeps the background and drops the ask; otherwise it is cut at the last word that fits. An abbreviation (`vs.`, `Dr.`, `etc.` and a short fixed list) ends no sentence.
 
 **Smaller corrections in the same pull request:** a fetch refused for want of https is `not_https` in `why` (it was `other`); `leads_unread` counts every address not fetched, past the 40 that `host_leads` lists; `budget` also counts the check's own budget running out, and at `deep` its `next` asks for a narrower question instead of a deeper run; a page-reading reply that is not a claim list counts as `scout_call_failed`, not `no_claims_on_pages`; and the plain words no longer say pages were fetched when they were read from the library, that the question was "searched as one query" (the fixed plan sends up to three), or that sources were read when none were.
+
+## 20. Amendment 124-A1 (approved 2026-12-20): the premise check
+
+**Status: approved, revision 3a, at `c1997117c`.** `approved_by: operator (2026-12-20)  # on the operator's words, "approve 124-A1 at c1997117c with the Council waiver"`, recorded by the orchestrator session that holds the operator's turn (`specs/135` §20.3). Those words waive the Council review; the review is the cross-family `red-team` reads t_0037, t_0039 and t_0041, the last with no new P0 or P1 and its one partly-closed alignment finding fixed by the scribe in revision 3a. It extends §7, and the stop rule that `skills/spec-authoring/SKILL.md` gained under `specs/135` (commit `9e48b618b`, "When review rounds keep finding new P0s"). Drafted by the architect on 2026-12-20 (scribe: the orchestrator), on the operator's words, verbatim: "also teach [the architect] to use this thinking pattern regularly. challenging the premise and comparing to an alternate path will keep quality strong, even when we don't change direction." (the theme name is replaced by the role, as the canonical-names lint requires) Spec 124 is below `specs/134`, but this amendment is held to the same review as a newer spec: a cross-family `red-team` read (`specs/153`), plus a Council record, a witnessed Panel record or the operator's waiver (GOVERNANCE §1.3).
+
+**Revision 2 (2026-12-20)** answers t_0037: the hold is bounded to the affected design, with a round, a new finding and a design area defined (20.1 items 4 and 5); a premise check must give reasons, and a reviewer walkthrough is added (20.1 item 2, AC-A1-4); the warning's cutoff is named (20.2).
+
+**Revision 3 (2026-12-20)** answers t_0039: the skill text carries the definitions inline, matching AC-A1-2; "Done when" asks for a reason per assumption; AC-A1-4 runs on the built text, and its first case keeps an editorial fix inside the held area.
+
+**Why.** Spec 157 grew through eight cross-family reads, each finding new P1s in one area, before anyone asked whether the area's premise held. The existing stop rule in `spec-authoring` counts only P0s, so it never fired.
+
+### 20.1 The rule
+
+1. **When.** The premise check runs:
+   - before drafting a spec, a revision that changes the design, or a major design;
+   - again when three review rounds in a row each find new P0 or P1 issues in the same area.
+2. **What.**
+   - (a) Name the design's core assumptions, and test each one: does it buy real capability or real protection, or is it theater, given what the host or environment already lets the same actor do (`specs/137` §2)?
+   - (b) Write at least one genuinely different path, with its cost and what it drops.
+   - (c) Say why the chosen path wins, or switch to the other.
+
+   For each assumption, the check gives a reason or evidence for its verdict (an observation, a cited spec or a test), never a bare label. The alternate path says what it changes and what it drops.
+3. **Where it is recorded.** A **Premise check** subsection under "Options considered", even when the direction does not change. It is in addition to the three options of §7 item 1 and the simpler-alternative rule, never in place of either.
+4. **The hold is bounded.** On the trigger of item 1, the architect writes no further revision that changes the affected design area until the premise check is done and recorded. Editorial fixes, and fixes outside that area, proceed. If the check changes direction, the design question goes to the operator first, as `spec-authoring` already says. The P0 stop of `spec-authoring` (added under `specs/135`) is unchanged, and so are the Council's round and seat caps. This rule adds a hold and removes none.
+5. **Definitions.**
+   - A **round** is one complete review of one revision by one reviewer of record: a cross-family read, a Council or a Panel.
+   - A **new finding** is a P0 or P1 not raised in substance by an earlier round on the same design. Restating an open finding is not new.
+   - The **same design area** is the same mechanism, known by what it does, not by its section number or name. Renaming, renumbering, moving or splitting the text does not reset the count. Where the reviewer and the architect disagree on whether two findings share an area, they share it.
+
+### 20.2 Check
+
+`delphi check spec` warns when a spec numbered 158 or above has an "Options considered" section without a "Premise check" subsection. It stays a warning, and this amendment never makes it an error. §7 item 3's rule for a missing "Options considered" section is unchanged.
+
+### 20.3 Acceptance criteria and tests
+
+| AC | Criterion | Test |
+| :-- | :-- | :-- |
+| AC-A1-1 | `agents/architect/AGENT.md` §3 and `skills/spec-authoring/SKILL.md` carry the rule of 20.1; generated worker files, packs and the catalog are regenerated | pack and worker-file goldens, `cargo test -p delphi --test docs` |
+| AC-A1-2 | Publication only: the built skill section carries the trigger, the bounded hold and the definitions of 20.1 items 4 and 5 word for word | text golden on the skill section |
+| AC-A1-3 | `delphi check spec` warns on a spec numbered 158 or above whose "Options considered" lacks "Premise check"; it is silent for specs numbered 157 or below and for a spec that has it; the warning never fails the check; §7's missing-section result is unchanged | `spec_check::tests::premise_check_warning` |
+| AC-A1-4 | **Reviewer walkthrough.** A human reviewer applies the rule as built on A1-S1's branch (the skill and agent text, not this section) to three cases and records each outcome in the slice's tracker file: (1) three rounds, each with a new P1 on the same mechanism, one under a renamed section: a design change to that mechanism is held, while an editorial fix inside it and a fix in another area both proceed; (2) three rounds with new P1s in three different areas: no trigger; (3) a third round with new P0s in untouched places: the existing P0 stop applies. The reviewer also checks one recorded premise check for a reason or evidence per assumption, and for what the alternate path changes and drops. Quality is the reviewer's judgement; lint stays structural | the tracker record, reviewed in the slice's pull request |
+
+### 20.4 Slice
+
+| Slice | Work | ACs | Hours |
+| :-- | :-- | :-- | --: |
+| A1-S1 | agent and skill text, regenerated files, check warning, reviewer walkthrough, tests | AC-A1-1 to AC-A1-4 | 3-5 |
+
+The text the slice puts in place (the architect's draft, to be applied as written):
+
+- `agents/architect/AGENT.md` §3, a new failure mode and counterweight after the line ending "never cite a review that did not happen, and never set `status: approved`.": **Defending a premise nobody tested** (an architect answers review findings by adding guards to the design it already has). **Counterweight (premise check):** before drafting a spec or a major design, before a revision that changes its design, and again when three review rounds in a row each find new P0 or P1 issues in the same design area (then hold revisions of that area until the check is recorded; 124 §20.1 items 4 and 5), name the design's core assumptions and test each: does it buy real capability or real protection, or is it theater, given what the host or environment already lets the same actor do? Then write at least one genuinely different path, with its cost and what it drops, and say why the chosen path wins, or switch to it. Record both under "Premise check" in "Options considered", even when the direction does not change (`spec-authoring`).
+- `skills/spec-authoring/SKILL.md`:
+  - a step "5a. **Premise check first.**" before "Options considered", with the same rule;
+  - the section "When review rounds keep finding new P0s" becomes "When review rounds keep finding new issues", and its first item reads: "1. **Count the rounds on one draft.** A **round** is one complete review of one revision by one reviewer of record: a cross-family read, a Council or a Panel. A **new finding** is a P0 or P1 not raised in substance by an earlier round on the same design. Restating an open finding is not new. The **same design area** is the same mechanism, known by what it does, not by its section number or name. Renaming, renumbering, moving or splitting the text does not reset the count. Where the reviewer and the architect disagree on whether two findings share an area, they share it. If three rounds in a row each find new P0 or P1 issues in the same design area, hold revisions of that area (editorial fixes and other areas proceed) and run the premise check again. If a third round finds new P0s in places earlier rounds did not touch, stop adding guards, as before.";
+  - "Done when" adds a "Premise check" that gives, for each core assumption, its verdict with a reason or evidence (never a bare label), and a genuinely different path with what it changes and what it drops.
+
+### 20.5 Verification Plan
+
+The tests of 20.3, run in the workspace gate; then, on the next spec the architect drafts, a check that its "Options considered" carries a "Premise check" naming at least one assumption judged and one different path.
+
+### 20.6 Not verified
+
+Whether the check changes outcomes: it measures that the section exists, not the quality of the reasoning in it.
+
+## 21. Amendment 124-A2 (approved 2026-12-20): the larger rethink, the strategist, and recurring patterns
+
+**Status: approved, revision 2b, at `811f8d26bbc32955a44357576f3f3d3f8946fc71`.** `approved_by: operator (2026-12-20)  # on the operator's words, "approve 124-A2 at 811f8d26b with the Council waiver"`, recorded by the orchestrator session that holds the operator's turn (`specs/135` §20.3). Those words waive the Council review; the review is the cross-family `red-team` reads t_0043 (revision 1) and t_0044 (revision 2), neither with a P0; revision 2a folds t_0044's three partly-closed items and revision 2b adds the operator's scope. It extends §20 (124-A1) and §5 (capture). Drafted by the architect on 2026-12-20 (scribe: the orchestrator), on the operator's words, verbatim with the theme names replaced by role IDs: "while [the architect] should always consider alternate approaches a fourth read that still contains any p0s or a sixth read with any open items should trigger a larger "challenge the premise" rethink. it doesn't mean he has to propose a new path — staying the course is perfectly acceptable — but at that point i'd like him to consider a larger rethink. on those premise challenging rethinks he can should cosider consulting [the strategist] who can provide alternative strategies and even radical rethinking of the problem. this is meant to ensure adherence to goals and better quality, not directional thrashing. so we need to learn from patterns that resurface often. make this a rule in your memory and in the delphi core." Spec 124 is above `specs/134`, so approval needs a cross-family `red-team` read (`specs/153`), plus a Council record, a witnessed Panel record or the operator's waiver (GOVERNANCE §1.3). If this amendment is approved before A1-S1 merges, A2-S1 builds on A1-S1's text.
+
+**Revision 2 (2026-12-20)** answers t_0043 (no P0): thresholds count at or after 4 and 6 over one ordered read list (21.1 items 1 and 2); a carried-forward finding ledger (item 3); one larger rethink per count (item 4); a restart needs the operator's explicit decision (item 5); full walkthrough histories (AC-A2-3); pattern matching defined (21.3 item 2); "rare" and "earlier" labelled as hypotheses (21.5, 21.9).
+
+**Revision 2a** answers t_0044 (three partly-closed items): an earned rethink carried across a restart belongs to its own count (21.1 item 5); a confirmed closure must be current (21.1 item 3); walkthrough case H8 (AC-A2-3).
+
+**Revision 2b** (scribe, on the operator's words of 2026-12-20, verbatim: ""confirmation closes an item only if it reads the latest revision" should only count for specs. i'd like PRs to be mergable by slice or preemptively by number still"): 21.4 states the scope. The read list, the ledger and its closure rule cover review reads of specs and amendments only, never pull requests or merges.
+
+### 21.1 The trigger
+
+1. **The read list.** A read is a round as defined in §20.1 item 5: one completed review of one revision by one reviewer of record. The count is one ordered list of completed reads of the same spec or amendment, across its revisions, keyed by revision and reviewer of record, in order of completion.
+   - A retry or duplicate with the same key is the same read.
+   - Parallel reads of one revision by different reviewers are separate reads.
+   - A Council counts as one read, whatever its internal rounds or seats.
+2. **The larger rethink fires** at the first of:
+   - the first read numbered 4 or higher after which a P0 is open;
+   - the first read numbered 6 or higher after which any item is open.
+3. **The finding ledger.** Open items come from a ledger carried forward from read to read, not from what the latest reviewer reported. An item (P0, P1 or P2) is open from the read that raises it until a later read confirms it closed, or the operator agrees to its rejection or deferral. A reviewer that does not mention an item does not close it. A confirmation closes an item only if it reads a revision at or after the latest revision that raised or carried the item, and no newer read shows the item still open.
+4. **One larger rethink per count.** The first trigger uses up both thresholds for that count: a P0 still open at read 6 after a rethink at read 4 does not fire again. Later reads fall under §20's area trigger. When §20's trigger and this one fire on the same read, one record covers both. A further larger rethink comes only on the operator's request or after a restart.
+5. **A restart needs the operator's explicit decision**, tied to a material change of scope or premise. A new revision number, title or relabelling alone restarts nothing. On a restart, only the numbering starts again: the ledger's open items, the review gates and any trigger earned but not yet run carry forward. A carried trigger belongs to the count that earned it: running it does not use up the new count's larger rethink. The status line records the old count, the new count and the reason, as in "reads 1-10 on revisions 1-6c; count restarted at revision 7 by the operator's words, a replacement premise".
+6. **Who counts.**
+   - The `orchestrator`, which runs the reads, keeps the read list and the finding ledger per spec or amendment. When a trigger fires, it says so in its message to the operator and in the architect's brief: the read number, the trigger, and the open items.
+   - The architect also checks the count when it revises, and runs the rethink if the trigger has fired, whether or not it was told.
+
+### 21.2 What the larger rethink requires
+
+1. **Re-derive from the goals.** §20's premise check tests one design area. The larger rethink re-derives the problem from the project's goals (`README.md`, the operator's stated purpose, the spec's own objectives), then asks whether this spec, as scoped, is still the right answer to it. Every core assumption gets a verdict with a reason or evidence. At least one alternative is considered that changes the spec's scope or the problem framing, not only a mechanism.
+2. **Staying the course is an acceptable outcome.** It must be argued (why the goals are still served and why the open items are fixable) and recorded. It changes no item's status in the ledger and no review gate: an open P0 stays open, and §20's P0 stop still holds.
+3. **Guards against thrashing.**
+   - A change of direction goes to the operator before any revision is written (`spec-authoring`). The architect never switches direction on its own.
+   - One rethink record per trigger.
+   - Within one count there is only one larger rethink (21.1 item 4), so a persistent finding never has to be argued again with new evidence.
+   - The aim is adherence to the goals and quality, not a new design for every read.
+4. **The `strategist` (optional).** The architect considers consulting the `strategist` for alternative strategies or a radical rethink: a `delphi:strategist` subagent in a host, or `request_help` inside Delphi. The architect records whether it consulted and why. The `strategist`'s answer is advice and approves nothing.
+5. **The record.** A "Larger rethink" subsection under the spec's "Options considered", with these fields:
+   - **Trigger:** `open P0 at read <n>` (n of 4 or more) or `open items at read <n>` (n of 6 or more), plus `§20 also` when both fired;
+   - **Reads:** the count and the read ids;
+   - **Goals re-derived:** one paragraph;
+   - **Assumptions:** each with a verdict and a reason or evidence;
+   - **Alternative:** with what it changes and drops;
+   - **Strategist consulted:** yes or no, and why;
+   - **Outcome:** stay the course, or a proposed direction change with the operator's answer once given;
+   - **Pattern:** one sentence naming the mechanism that went wrong, or `none`.
+
+### 21.3 Learning from recurring patterns
+
+1. **Record the pattern.** When §20's trigger or §21.1's trigger fires, the architect ends that task's work with one `record_finding` (`specs/116` §5) whose `role_note` reads `recurring pattern: <pattern>`, pointing at the spec's rethink record. An example of a pattern: "per-caller scopes inside a host session are theater".
+2. **Stage a lesson when a pattern resurfaces.** Two patterns match when they name the same mechanism, known by what it does rather than by its wording (the test §20.1 item 5 uses for a design area). A paraphrase matches; a pattern that sounds alike but concerns another mechanism does not. `Pattern: none` records nothing to match and stages nothing. When the pattern matches one recorded for an earlier spec, the architect also stages one note through §5's capture: inside Delphi, the `note` tool with `kind: pitfall`; in a host, `Note to stage: <the sentence>`. The operator decides whether it becomes a lesson (§5 item 3). Nothing ratifies it automatically.
+3. **Read before drafting.** Every premise check, §20's and this one, starts by reading the architect's lessons (in its pack) and the earlier `recurring pattern:` findings for the area. The check names any that apply.
+
+### 21.4 Authority
+
+Counts, triggers, rethink records, findings and staged notes are advice. They approve, merge and block nothing. They change no Council round or seat cap and no review requirement. §20's P0 stop is unchanged.
+
+**Scope.** 21.1 to 21.3 (the read list, the finding ledger and its closure rule, the triggers) apply only to review reads of specs and amendments. They never apply to pull requests: a pull request still merges on the operator's slice words or, ahead of time, on its number (`specs/094`, `AGENTS.md`). No finding in this ledger, and no read of a later revision, holds back or reopens a merge.
+
+### 21.5 Premise check of this amendment
+
+- *Do read counts signal premise trouble?* A hypothesis from one case: spec 157 took ten reads on revisions 1 to 6c before its premise was challenged, and §20's area trigger would not have caught findings spread across areas.
+- *Is a larger rethink costly?* Hypothesis: it is rare (an open P0 at read 4 or later, or anything open at read 6 or later), and it may conclude in one paragraph to stay the course.
+- *Alternative:* no new trigger, relying on §20 alone. It costs nothing, but it misses scattered findings and never asks whether the spec's scope still serves the goals. Rejected.
+- *Alternative:* make consulting the `strategist` mandatory. Rejected, because the operator said "should consider", and a mandatory seat adds a step to every trigger.
+
+### 21.6 Acceptance criteria and tests
+
+| AC | Criterion | Test |
+| :-- | :-- | :-- |
+| AC-A2-1 | Publication: `agents/architect/AGENT.md`, `agents/orchestrator/AGENT.md` and `skills/spec-authoring/SKILL.md` carry 21.1 to 21.3 as built; generated worker files, packs and the catalog are regenerated | text goldens; `cargo test -p delphi --test docs` |
+| AC-A2-2 | `delphi check spec` warns when a "Larger rethink" subsection lacks any field of 21.2 item 5. It stays a warning | `spec_check::tests::larger_rethink_fields` |
+| AC-A2-3 | **Walkthrough.** A human reviewer applies the rule as built on A2-S1's branch to these histories. For each read they record the expected count, the open ledger items, any trigger and the gate outcome in the slice's tracker file. (H1) **Late first P0:** reads 1-4 raise only P1s, each closed by the next read; read 5 raises P0-a. Fires at read 5; P0-a open; the P0 stop holds. (H2) **Omitted P0:** read 2 raises P0-b; reads 3 and 4, by another reviewer, do not mention it. P0-b is still open, so it fires at read 4. (H3) **Persistent P0:** H2 continued, with the rethink at read 4 staying the course; P0-b is still open at reads 5 and 6. No second larger rethink; the P0 stop holds. (H4) **Duplicate and parallel:** revision 3 is read by reviewer X, then by X again as a retry, and in parallel by reviewer Y. That is two reads, X and Y, in order of completion. (H5) **Restart:** first, a relabelled "new design" without the operator's decision continues the numbering. Then, with the operator's explicit restart for a changed premise, numbering starts at 1, the open P0-c and an earned but unrun trigger carry forward, and the status line records both counts and the reason. (H6) **Stay the course with an open P0:** the ledger is unchanged, the P0 stop holds, and approval stays blocked by the existing gates. (H7) **§20 and §21 on the same read:** one record, `Trigger` with `§20 also`. (H8) **No P0 at read 6:** only a P2 (or only a P1) is open in the ledger at read 6. The larger rethink fires; no gate changes, and the P0 stop is not engaged | the tracker record, reviewed in the slice's pull request |
+| AC-A2-4 | **The lesson record.** In the walkthrough, case (1) ends with a `record_finding` whose `role_note` begins `recurring pattern:` and points at the rethink record; a second case naming the same pattern in other words for another spec yields a staged note; a case naming a similar-sounding pattern about another mechanism, and a case recording `Pattern: none`, yield none | the tracker record, with the finding id and the note |
+
+### 21.7 Slice
+
+| Slice | Work | ACs | Hours |
+| :-- | :-- | :-- | --: |
+| A2-S1 | architect, orchestrator and skill text; check warning; regenerated files; walkthrough | AC-A2-1 to AC-A2-4 | 4-6 |
+
+### 21.8 Verification Plan
+
+- The text goldens and the check test run in the workspace gate.
+- The walkthrough and the lesson record are reviewed in the slice's pull request.
+- After release, the first live trigger is noted in the tracker: the spec, the read, the outcome and whether the `strategist` was consulted.
+
+### 21.9 Not verified
+
+- Two hypotheses, not findings: that larger rethinks are rare, and that these counts catch premise trouble earlier than §20 alone (spec 157 is the only case). Both are tracked in the tracker by counting larger rethinks per spec and rethinks after a restart, and by noting whether each changed the decision.
+- Whether earlier `recurring pattern:` findings can be found reliably by area with the project's search tools.
+- Whether the rule changes outcomes: the check measures that fields exist, not the quality of the reasoning.

@@ -132,7 +132,9 @@ pub fn rebuild_with(events: &[EventEnvelope], payload: &dyn Fn(&str) -> Option<S
             }
             "dag.node.added" => {
                 let id = p["node_id"].as_str().unwrap_or("").to_string();
-                let mut st = SpanState::new(&id, e.task_id.as_deref().unwrap_or(""), p["role"].as_str().unwrap_or(""), p["depth"].as_u64().unwrap_or(0) as u32, p["parent"].as_str().unwrap_or(""), tier(&p["ceiling"]).unwrap_or(Tier::L5));
+                // A start event with no ceiling (a log from before it was recorded) is read as the lowest tier, never as trusted
+                // (`specs/058` §24.15 item 4: a missing taint record counts as the lowest tier).
+                let mut st = SpanState::new(&id, e.task_id.as_deref().unwrap_or(""), p["role"].as_str().unwrap_or(""), p["depth"].as_u64().unwrap_or(0) as u32, p["parent"].as_str().unwrap_or(""), tier(&p["ceiling"]).unwrap_or(Tier::L0));
                 st.nonce = p["nonce"].as_str().map(String::from);
                 st.pool_slot = e.pool_slot.clone();
                 if st.depth == 0 {

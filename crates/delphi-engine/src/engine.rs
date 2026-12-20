@@ -1519,6 +1519,14 @@ impl Engine {
                 out.ceiling = out.ceiling.min(ceiling);
                 Ok(out)
             }
+            // The task failed after the reader answered or a child reported to the display only (`specs/058` §24.15 item 4): what
+            // the operator was to read is kept in the log at its tier, not dropped with the task.
+            (Err(e), Some((reply, ceiling))) => {
+                let mut kept = EventEnvelope::new(&m.id, crate::planner_inputs::UNDELIVERED, json!({"text": reply, "tier": ceiling.as_str()}));
+                kept.task_id = Some(task_id.clone());
+                m.append(kept).await?;
+                Err(e)
+            }
             (other, _) => other,
         };
         self.broker.end_task(&m.id, &task_id);
@@ -1721,6 +1729,9 @@ impl Engine {
             let mut stamps_unused = Vec::new();
             // What lowered the ceiling, for the `span.taint` event below: a library claim opened here, or another pointer.
             let mut claim_lowered = false;
+            // `specs/058` §24.15 item 4: the trusted planner (the orchestrator's attended chat turn). Its pointers are read on a scratch
+            // span; what it is then given lowers its span below (`planner_inputs::withhold`), and the rest is held for the reader.
+            let planner = fresh && handoff.parent_span_id == "operator" && self.attended_turn(m, task_id, &sc.role, sc.depth);
             for p in &handoff.context_pointers {
                 // A library claim opens in a tainted, read-only span: its text is someone's statement, never trusted.
                 if p.uri.starts_with(crate::library::claims::POINTER_PREFIX) && sc.readonly {
@@ -1755,7 +1766,9 @@ impl Engine {
                 let resolved = {
                     let mut idx = m.index.lock().unwrap();
                     let now = self.now();
-                    let mut ctx = ToolCtx { guard: &sc.guard, span: &mut sc.span, index: &mut idx, rules: &self.rules, probe: &*self.probe, role: &sc.role, mission_id: &m.id, now_rfc3339: &now, stamps: vec![], events: vec![], held_by_default: crate::retrieval::held_for(self.settings.taint_table, &sc.role, &sc.manifest.write, &sc.manifest.execute) };
+                    let mut scratch = sc.span.clone();
+                    let span = if planner { &mut scratch } else { &mut sc.span };
+                    let mut ctx = ToolCtx { guard: &sc.guard, span, index: &mut idx, rules: &self.rules, probe: &*self.probe, role: &sc.role, mission_id: &m.id, now_rfc3339: &now, stamps: vec![], events: vec![], held_by_default: crate::retrieval::held_for(self.settings.taint_table, &sc.role, &sc.manifest.write, &sc.manifest.execute) };
                     // `specs/135` §21 item 3 (A8-S1b): a pointer of an `ask_family` seat whose copy was staged is cut from its bytes at the
                     // pinned commit, taken (and redacted) when the copy was staged; the live tree is not read again.
                     // A seat with a staged copy never reads a pointer live: one missing from the pinned map (a secret-listed path, or one
@@ -1882,8 +1895,13 @@ impl Engine {
                 }
             }
             // The operator's answers to decisions that were raised: told once to the role that raised them and once to the orchestrator.
-            if let Some((ids, text)) = m.replay().ok().and_then(|events| crate::decision_raised::undelivered(&events, &sc.role)) {
-                slices.push(ContextSlice { label: "@runtime/decision-answers".into(), tier: "L5".into(), text });
+            if let Some((ids, text, own)) = m.replay().ok().and_then(|events| crate::decision_raised::undelivered_split(&events, &sc.role)) {
+                if planner {
+                    slices.push(ContextSlice { label: "@runtime/decision-answers".into(), tier: "L5".into(), text: own });
+                    slices.push(ContextSlice { label: crate::planner_inputs::DECISION_TITLES.into(), tier: "L5".into(), text });
+                } else {
+                    slices.push(ContextSlice { label: "@runtime/decision-answers".into(), tier: "L5".into(), text });
+                }
                 for id in ids {
                     m.append(sc.ev("decision.delivered", json!({"id": id, "to": sc.role}))).await?;
                 }
@@ -1905,6 +1923,21 @@ impl Engine {
                     let ec = &self.exec.cfg;
                     slices.push(ContextSlice { label: "@runtime/workspace".into(), tier: "L3".into(), text: crate::loopctl::workspace_slice(w, ec.test_command.as_deref(), ec.check_command.as_deref(), &std::env::var("PATH").unwrap_or_default()) });
                 }
+            }
+            // `specs/058` §24.15 item 4 (E4-S2 part 2a): the trusted planner is given the closed list only; the rest becomes Delphi
+            // pointers held for the talk-only reader, and the turn's recorded input set names each input by class and tier.
+            if planner {
+                let plan = crate::planner_inputs::withhold(&handoff.conversation, before, std::mem::take(&mut slices));
+                for s in &plan.slices {
+                    if let Some(t) = delphi_core::provenance::Tier::parse(&s.tier) {
+                        sc.span.observe_input(t);
+                    }
+                }
+                if let Some(hold) = self.talk_holds.lock().unwrap().get_mut(&readonly_key(&m.id, task_id)) {
+                    hold.held.extend(plan.held.into_iter().map(|w| crate::turn_retrieval::Held { id: w.id, tier: w.tier, text: w.text, hit: None }));
+                }
+                slices = plan.slices;
+                m.append(sc.ev(crate::planner_inputs::EVENT, plan.record)).await?;
             }
             if sc.span.ceiling() != before {
                 m.append(sc.ev("span.taint", json!({"ceiling": sc.span.ceiling().as_str(), "cause": if claim_lowered { "library claim" } else { "context pointers" }}))).await?;
@@ -4098,20 +4131,48 @@ impl Engine {
 
     async fn exec_dispatch(self: &Arc<Self>, sc: &mut SpanCtx, call_id: &str, args: &Value, rec: &Option<Arc<Recovered>>) -> Result<tools::ToolResult, EngineError> {
         let (result, child) = self.dispatch_child(sc, call_id, args, rec).await?;
-        if let Some((ceiling, status)) = child {
+        // `specs/058` §24.15 item 4, AC-E4-3 (E4-S2 part 2a): the trusted planner (the orchestrator's attended chat turn, and no other
+        // parent) gets a child's result as text only when the child's final ceiling is at or above the acting threshold. Otherwise
+        // the operator's display shows it, the planner gets Delphi's line, and the planner is not tainted by text it never saw. A
+        // resumed child whose start recorded no ceiling is read as `L0` (`recovery`), so it never counts as trusted.
+        if let Some((ceiling, status, role)) = &child {
+            if self.attended_turn(&sc.m, &sc.task_id, &sc.role, sc.depth) {
+                match crate::planner_inputs::admit(role, *ceiling) {
+                    crate::planner_inputs::Admission::Planner(tier) => {
+                        sc.m.append(sc.ev(crate::planner_inputs::ADMISSION, json!({"role": role, "final_tier": tier.as_str(), "admitted": true}))).await?;
+                        sc.m.append(sc.ev(crate::planner_inputs::EVENT, crate::planner_inputs::child_record(role, tier))).await?;
+                    }
+                    crate::planner_inputs::Admission::Display { tier, line } => {
+                        sc.m.append(sc.ev(crate::planner_inputs::ADMISSION, json!({"role": role, "final_tier": tier.as_str(), "admitted": false}))).await?;
+                        let block = crate::planner_inputs::display_block(role, tier, &result.content);
+                        {
+                            let mut replies = self.talk_replies.lock().unwrap();
+                            let entry = replies.entry(readonly_key(&sc.m.id, &sc.task_id)).or_insert((String::new(), tier));
+                            entry.0 = if entry.0.is_empty() { block } else { format!("{}\n\n{block}", entry.0) };
+                            entry.1 = entry.1.min(tier);
+                        }
+                        if let NodeStatus::Escalated(r) = status {
+                            sc.child_escalation = Some(format!("the dispatched `{role}` halted: {r}"));
+                        }
+                        return Ok(tools::ToolResult { content: line, is_error: false });
+                    }
+                }
+            }
+        }
+        if let Some((ceiling, status, role)) = child {
             // What the child read is now in the parent's context: the parent inherits the child's taint.
-            if sc.span.observe_input_from(ceiling, &format!("the result of the dispatched {}", args["role"].as_str().unwrap_or("agent"))) {
+            if sc.span.observe_input_from(ceiling, &format!("the result of the dispatched {role}")) {
                 sc.m.append(sc.ev("span.taint", json!({"ceiling": sc.span.ceiling().as_str(), "cause": "dispatch result"}))).await?;
             }
             if let NodeStatus::Escalated(r) = status {
-                sc.child_escalation = Some(format!("the dispatched `{}` halted: {}", args["role"].as_str().unwrap_or("agent"), r));
+                sc.child_escalation = Some(format!("the dispatched `{role}` halted: {r}"));
             }
         }
         Ok(result)
     }
 
     /// Run (or recover) the child; returns its report and, if a child ran, its final ceiling and status.
-    async fn dispatch_child(self: &Arc<Self>, sc: &mut SpanCtx, call_id: &str, args: &Value, rec: &Option<Arc<Recovered>>) -> Result<(tools::ToolResult, Option<(delphi_core::provenance::Tier, NodeStatus)>), EngineError> {
+    async fn dispatch_child(self: &Arc<Self>, sc: &mut SpanCtx, call_id: &str, args: &Value, rec: &Option<Arc<Recovered>>) -> Result<(tools::ToolResult, Option<(delphi_core::provenance::Tier, NodeStatus, String)>), EngineError> {
         // Resuming: this call may already have a child (finished, or still running when the daemon stopped).
         if let Some(rec) = rec {
             if let Some(child) = rec.spans.get(&sc.span_id).and_then(|p| p.dispatches.get(call_id)).and_then(|id| rec.spans.get(id)) {
@@ -4122,9 +4183,9 @@ impl Engine {
                             Status::Done => NodeStatus::Done,
                             Status::Escalated(r) => NodeStatus::Escalated(r.clone()),
                         };
-                        Ok((Self::dispatch_result(&child.role, &st, &out.text), Some((out.ceiling, st))))
+                        Ok((Self::dispatch_result(&child.role, &st, &out.text), Some((out.ceiling, st, child.role.clone()))))
                     }
-                    done => Ok((Self::dispatch_result(&child.role, done, &child.last_text()), Some((child.ceiling, done.clone())))),
+                    done => Ok((Self::dispatch_result(&child.role, done, &child.last_text()), Some((child.ceiling, done.clone(), child.role.clone())))),
                 };
             }
         }
@@ -4270,7 +4331,7 @@ impl Engine {
             Status::Done => NodeStatus::Done,
             Status::Escalated(r) => NodeStatus::Escalated(r.clone()),
         };
-        Ok((Self::dispatch_result(target, &st, &out.text), Some((out.ceiling, st))))
+        Ok((Self::dispatch_result(target, &st, &out.text), Some((out.ceiling, st, role.to_string()))))
     }
 }
 

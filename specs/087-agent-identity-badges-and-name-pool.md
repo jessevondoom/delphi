@@ -603,7 +603,7 @@ Both are built only once 087-A3 and `specs/001` §6J are approved. Required: the
 
 ### 14.13 What is not verified
 
-- S10's probe: field origin and delivery.
+- S10's probe: field origin and delivery. **Run 2026-12-20** (Claude Code 2.1.353, 3 model calls; record `dev/host-probe/087-s10-post-tool-probe.json`): the real `PostToolUse` input carried `tool_name` `Agent` and `tool_input.subagent_type` `delphi:scout`, and the hook's `additionalContext` reached the main model. Both shown, so S10 registers the hook (matcher `Agent`).
 - Whether `delphi chat`'s relay display is on `main` (§6E.9).
 - Whether host models follow the guidance (§5.5).
 - Whether the noise bounds hold in practice.

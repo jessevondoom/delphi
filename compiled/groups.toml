@@ -215,3 +215,4 @@ order = 9
 "154-a-testers-first-step-install-without-gh-answers-that-say-what-to-do" = "install-and-lifecycle"
 "155-the-daemon-starts-at-login-when-the-operator-turns-it-on-and-the-brief-says-when-it-is-down" = "install-and-lifecycle"
 "156-a-charter-manifest-or-skill-change-is-told-its-pack-cost-before-ci" = "hosts-and-mcp"
+"157-host-sessions-turn-origin-role-read-floors-worktree-reads-version-skew-and-one-build-slot" = "hosts-and-mcp"

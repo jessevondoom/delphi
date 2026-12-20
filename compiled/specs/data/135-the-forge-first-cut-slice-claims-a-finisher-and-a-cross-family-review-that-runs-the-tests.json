@@ -877,12 +877,60 @@
       "line": 2153,
       "number": "24.10",
       "title": "Not verified"
+    },
+    {
+      "level": 2,
+      "line": 2178,
+      "number": "25",
+      "title": "Amendment 135-A11 (approved 2026-12-20): retiring `BUILD-SLOTS.md`; the register is the only count"
+    },
+    {
+      "level": 3,
+      "line": 2188,
+      "number": "25.1",
+      "title": "Why"
+    },
+    {
+      "level": 3,
+      "line": 2192,
+      "number": "25.2",
+      "title": "The rule"
+    },
+    {
+      "level": 3,
+      "line": 2214,
+      "number": "25.3",
+      "title": "Authority"
+    },
+    {
+      "level": 3,
+      "line": 2218,
+      "number": "25.4",
+      "title": "Acceptance criteria and tests (spec 133)"
+    },
+    {
+      "level": 3,
+      "line": 2229,
+      "number": "25.5",
+      "title": "Slice"
+    },
+    {
+      "level": 3,
+      "line": 2237,
+      "number": "25.6",
+      "title": "Decisions"
+    },
+    {
+      "level": 3,
+      "line": 2242,
+      "number": "25.7",
+      "title": "Not verified"
     }
   ],
   "schema_version": 1,
   "source": {
     "path": "specs/135-the-forge-first-cut-slice-claims-a-finisher-and-a-cross-family-review-that-runs-the-tests.md",
-    "sha256": "6ceec7125596510b7023f6e0b50b9073f198f69a02c6df0534bd05f634d5646a"
+    "sha256": "30a22e44eca9dac5e5066b3686efa46fc2e214ab7bee4e46329ad065378288af"
   },
   "source_status_at_hash": {
     "line": {
@@ -895,7 +943,7 @@
       },
       "text": "status: approved   # by the operator, 2026-11-20, IN ADVANCE, in a host session (\"build F0 to F2 then we can try F4?\"), said of a plan shown to them in that session (F0 slice claims, F1 a deterministic finisher, F2 a cross-family reviewer that can run the tests, F3 deferred, F4 a replay experiment). This text was written afterwards by an architect agent from that plan and the code; the operator has not read it line by line. No Council has read it. Open decisions (section 11) take their recommendations unless the operator says otherwise. F4 spends the operator's tokens and runs only on the operator's yes for it."
     },
-    "sha256": "6ceec7125596510b7023f6e0b50b9073f198f69a02c6df0534bd05f634d5646a",
+    "sha256": "30a22e44eca9dac5e5066b3686efa46fc2e214ab7bee4e46329ad065378288af",
     "word": "approved"
   },
   "spec": {
