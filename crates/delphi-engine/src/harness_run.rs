@@ -5122,8 +5122,20 @@ echo '{{"type":"assistant","message":{{"content":[{{"type":"text","text":"Reques
         assert_eq!((seats.len(), seats[0].endpoint_id.as_str(), seats[0].bridge, seats[0].tools.as_slice()), (1, "claude-sub", true, &["mcp__delphi__timer".to_string()][..]));
     }
 
-    #[tokio::test]
-    async fn dispatch_agent_runs_a_child_through_the_bridge_and_its_report_comes_back_to_the_calling_cli() {
+    /// The stack this test's thread gets. The test nests two `drive` levels on one thread (orchestrator, bridge, `exec_tool`,
+    /// `exec_dispatch`, the child's `drive`), as a daemon worker does. Measured 2026-12-20 by bisecting `RUST_MIN_STACK`: an
+    /// unoptimised build needs 2048 KiB on main and 2112 KiB with spec 058 E4-S2a, past libtest's 2 MiB default; a release build
+    /// needs 256 KiB on both. The daemon runs tasks on tokio's multi-thread workers at the 2 MiB default (`core_main.rs`, no
+    /// `thread_stack_size`), so production has about 8x margin, and only this unoptimised test thread was short.
+    const NESTED_DISPATCH_TEST_STACK: usize = 8 << 20;
+
+    #[test]
+    fn dispatch_agent_runs_a_child_through_the_bridge_and_its_report_comes_back_to_the_calling_cli() {
+        let run = || tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap().block_on(dispatch_agent_through_the_bridge());
+        std::thread::Builder::new().name("nested-dispatch".into()).stack_size(NESTED_DISPATCH_TEST_STACK).spawn(run).unwrap().join().unwrap();
+    }
+
+    async fn dispatch_agent_through_the_bridge() {
         if !have_python() {
             return;
         }
