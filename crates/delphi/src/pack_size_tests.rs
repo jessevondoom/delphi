@@ -30,7 +30,8 @@ const MEASURED: &[(&str, Option<usize>)] = &[
     ("red-team", Some(26474)),
     ("writer", Some(20457)),
     ("messenger", None),
-    ("validator", Some(21142)),
+    // 21,141 since 106-A9-E1 §18.10 item 3 dropped X10's stray semicolon (21,142 with A9 as first built).
+    ("validator", Some(21141)),
     ("administrator", Some(21666)),
     ("assistant", Some(21681)),
     ("advocate", Some(21749)),
@@ -52,16 +53,21 @@ const PRE_A9: &[(&str, usize)] = &[
     ("advocate", 22085),
 ];
 
-/// `specs/106 AC-106-A9-4`: no compact pack grew with A9, and the orchestrator's stays at most 27,648 bytes. The orchestrator is the one
-/// exception to "at most its pre-A9 size": S1 adds the host's `search_kb` to its item 8 (§18.2, "about -70 bytes") and A9 cuts nothing
-/// else from its pack, so its bound is the 27,648 of the same criterion.
+/// AC 4's orchestrator bound: the canonical record of it on `main` (`specs/106` 106-A9-E1 §18.10 item 2). Set by 106-A9 (#1361) to the
+/// orchestrator's post-A9 measured base pack, 27,556 bytes (27,465 before A9, +91 for S1's item 8, measured at `2b3d2333e` on main
+/// `1e23800a9`). A change that moves it (the item-11 drop, a trim, or `specs/087` §14 S9) updates this constant and this comment in its
+/// own pull request. The pin-plus-10% check of §9 and the §16.1 checks (base cap 27,648, card 4,096, whole pack 31,744) stay separate.
+const ORCHESTRATOR_A9_BOUND: usize = 27_556;
+
+/// `specs/106 AC-106-A9-4`, as 106-A9-E1 §18.10 item 2 rewords it: every compact pack except the orchestrator's is at most its pre-A9
+/// size, and the orchestrator's base pack is at most `ORCHESTRATOR_A9_BOUND`.
 #[test]
 fn no_compact_pack_grew_with_the_a9_compaction() {
     let (_t, packs) = seeded_packs();
     for (role, before) in PRE_A9 {
         let now = packs.base_pack_for(role, false, Detail::Compact, Some("claude-code")).unwrap().len();
         if *role == "orchestrator" {
-            assert!(now <= 27_648, "the orchestrator's compact pack is {now} bytes, over 27,648");
+            assert!(now <= ORCHESTRATOR_A9_BOUND, "the orchestrator's compact pack is {now} bytes, over its AC 4 bound {ORCHESTRATOR_A9_BOUND} (106-A9-E1 §18.10 item 2)");
         } else {
             assert!(now <= *before, "{role}: the compact pack is {now} bytes, over its pre-A9 {before}");
         }
