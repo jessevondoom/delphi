@@ -4,6 +4,7 @@
 
 pub mod agent_pool;
 pub mod ask_inputs;
+pub mod ask_seat;
 pub mod app_audit;
 pub mod app_cache;
 pub mod app_connect;

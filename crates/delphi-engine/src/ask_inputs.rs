@@ -63,11 +63,11 @@ impl Tools {
     }
 }
 
-/// Whether `carrier` has passed its read probe for its installed version (§21 item 2a). In A8-S1a none has: agy waits on A8-S2,
-/// Claude on A8-S1b, Copilot on A8-S3 (E1.2), Codex is deferred; an API seat has no native reads.
+/// Whether Delphi has built reads for `carrier`'s `ask_family` seats (§21 item 2): the Claude CLI since A8-S1b. agy waits on A8-S2,
+/// Copilot on A8-S3 (E1.2), Codex is deferred; an API seat has no native reads. A carrier listed here still reads only with a passed
+/// probe for its installed version and launch flags (`forge_tools::ask_access`, decided at each launch by `run_harness`).
 pub fn carrier_reads_ready(carrier: &str) -> bool {
-    let _ = carrier;
-    false
+    carrier == "claude"
 }
 
 /// Whether `endpoint` is one of `family`'s endpoints in the ratified `[access.order]`, the scope of the disclosure consent (§21 item 2).
@@ -447,8 +447,8 @@ mod tests {
         }
     }
 
-    /// specs/135 AC-A8-1 (tool-less clause), AC-A8-3 (tool-less clause, E1.2), AC-A8-4: in A8-S1a no carrier has passed its read probe,
-    /// so agy, Copilot, Codex and Claude all run `none (carrier)` for a `readonly` request, and say so.
+    /// specs/135 AC-A8-1 (tool-less clause), AC-A8-3 (tool-less clause, E1.2), AC-A8-4: agy, Copilot and Codex have no reads built,
+    /// so they run `none (carrier)` for a `readonly` request, and say so (Claude reads after its probe, A8-S1b).
     #[test]
     fn ask_family_on_agy_reads_only_after_its_probe() {
         assert_eq!(tools_as_run(Tools::Readonly, Some("agy"), true), "none (carrier)");
@@ -461,7 +461,7 @@ mod tests {
 
     #[test]
     fn ask_family_on_codex_stays_toolless_and_says_so() {
-        for c in ["codex", "claude", "api"] {
+        for c in ["codex", "api"] {
             assert_eq!(tools_as_run(Tools::Readonly, Some(c), true), "none (carrier)", "{c}");
         }
         assert_eq!(tools_as_run(Tools::Readonly, None, true), "none (carrier)");

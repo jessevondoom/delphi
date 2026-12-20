@@ -2600,7 +2600,8 @@ impl Config {
         let mut out: Vec<&Endpoint> = Vec::new();
         for id in self.access.order.get(family).into_iter().flatten() {
             if let Some(e) = self.endpoint(id) {
-                if allowed.contains(id) && !out.iter().any(|o| o.id == e.id) {
+                // The family is checked here too, not only by `validate`: an `order` entry naming another family's endpoint never joins it.
+                if e.family == family && allowed.contains(id) && !out.iter().any(|o| o.id == e.id) {
                     out.push(e);
                 }
             }
@@ -3128,6 +3129,16 @@ allowed_endpoints = ["corp-gateway", "bedrock-us"]
         assert!(!c.is_allowed("direct"));
         let ids: Vec<&str> = c.endpoints_for("claude").iter().map(|e| e.id.as_str()).collect();
         assert_eq!(ids, vec!["corp-gateway", "bedrock-us"], "policy order, and `direct` is outside the pin");
+    }
+
+    /// `endpoints_for` checks the family itself (P2-2 of the #1351 review): an `order` entry naming another family's endpoint, which
+    /// `validate` would refuse, still never joins the family's list.
+    #[test]
+    fn an_order_entry_of_another_family_never_joins_its_list() {
+        let mut c = Config::parse(SAMPLE).unwrap();
+        c.access.order.insert("gemini".into(), vec!["corp-gateway".into()]);
+        assert!(c.endpoints_for("gemini").is_empty(), "a claude endpoint is not a gemini one");
+        assert!(c.endpoints_for("claude").iter().any(|e| e.id == "corp-gateway"));
     }
 
     #[test]

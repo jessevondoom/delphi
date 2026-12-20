@@ -764,7 +764,7 @@ pub(crate) fn resolve_pointer(uri: &str, projects: &[(String, PathBuf)]) -> Stri
 }
 
 /// A project's folder name reduced to letters, digits, `-`, `_` and `.`, as the denial text does.
-fn plain_name(n: &str) -> String {
+pub(crate) fn plain_name(n: &str) -> String {
     n.chars().filter(|c| c.is_alphanumeric() || matches!(c, '-' | '_' | '.')).take(64).collect()
 }
 

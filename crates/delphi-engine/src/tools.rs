@@ -1670,6 +1670,12 @@ fn project_root(ctx: &ToolCtx, logical: &str) -> Option<std::path::PathBuf> {
 /// open. A file whose identity could not be established (a partial read, a deleted or moved file, a path that is not that file), in a
 /// stamped zone, has none of its stamps or marks looked up with certainty, so it reads at `L0`, never at the zone's origin default.
 pub(crate) fn observe(ctx: &mut ToolCtx, logical: &str, bytes: &[u8], opened: &delphi_core::pathguard::Opened) -> Tier {
+    observe_with(ctx, logical, bytes, opened, None)
+}
+
+/// [`observe`], with a project file's `clean` given by the caller (`Some`) instead of asked of the live tree: bytes that did not come
+/// from the live tree (a pinned excerpt) say for themselves whether they are the committed file.
+fn observe_with(ctx: &mut ToolCtx, logical: &str, bytes: &[u8], opened: &delphi_core::pathguard::Opened, clean_given: Option<bool>) -> Tier {
     // A stored connector result is someone else's content, whatever the file's hash says (`specs/010` §5.1).
     if delphi_core::pathguard::canonical(logical).map(|c| c.to_lowercase().starts_with("@payload/")).unwrap_or_else(|_| logical.starts_with("@payload/")) {
         ctx.span.observe_input_from(Tier::L0, logical);
@@ -1681,8 +1687,9 @@ pub(crate) fn observe(ctx: &mut ToolCtx, logical: &str, bytes: &[u8], opened: &d
         return Tier::L0;
     };
     let hash = blake3::hash(bytes).to_hex().to_string();
-    let clean = match (zone, project_root(ctx, logical)) {
-        (Zone::Project, Some(root)) => ctx.probe.clean_at_base(&root, &rel),
+    let clean = match (zone, project_root(ctx, logical), clean_given) {
+        (Zone::Project, _, Some(c)) => c,
+        (Zone::Project, Some(root), None) => ctx.probe.clean_at_base(&root, &rel),
         _ => true,
     };
     let tier = ctx.index.tier_of(zone, &rel, &hash, ctx.rules, clean);
@@ -1706,10 +1713,35 @@ pub fn read_pointer(ctx: &mut ToolCtx, uri: &str) -> Result<(String, Tier), Stri
         None => (uri, None),
     };
     let (bytes, byte_cut, opened) = ctx.guard.read_file_opened(path, MAX_READ_BYTES).map_err(|d| denied_in(ctx, d).content)?;
+    pointer_excerpt(ctx, path, range, bytes, byte_cut, &opened, None)
+}
+
+/// [`read_pointer`] cut from bytes already read (`specs/135` §21 item 3: an `ask_family` seat's excerpts come from the bytes at the
+/// pinned commit `pinned_rev`, taken when its copy was staged, never from the live tree). No descriptor reached a file, so in a zone
+/// the provenance record covers the identity is unresolved and the bytes are observed at the lowest tier; a project-zone pointer is
+/// tiered as any project read is (`zone_of`, then `tier_of`), clean only when the pinned commit is the live `HEAD` and the live file is
+/// unchanged from it (review of #1351, P2-b), never from the live tree's state alone.
+pub fn pinned_pointer(ctx: &mut ToolCtx, uri: &str, mut bytes: Vec<u8>, pinned_rev: Option<&str>) -> Result<(String, Tier), String> {
+    let (path, range) = match uri.split_once("#L") {
+        Some((p, r)) => (p, Some(r)),
+        None => (uri, None),
+    };
+    // The role's read check still applies to the path; only the bytes come from the pinned commit.
+    ctx.guard.check_policy(path, delphi_core::pathguard::Access::Read).map_err(|d| denied_in(ctx, d).content)?;
+    let byte_cut = bytes.len() > MAX_READ_BYTES;
+    bytes.truncate(MAX_READ_BYTES);
+    let clean = match (zone_of(path), project_root(ctx, path)) {
+        ((Zone::Project, rel), Some(root)) => pinned_rev.is_some_and(|r| ctx.probe.live_head(&root).as_deref() == Some(r)) && ctx.probe.clean_at_base(&root, &rel),
+        _ => false,
+    };
+    pointer_excerpt(ctx, path, range, bytes, byte_cut, &delphi_core::pathguard::Opened { rel: None }, Some(clean))
+}
+
+fn pointer_excerpt(ctx: &mut ToolCtx, path: &str, range: Option<&str>, bytes: Vec<u8>, byte_cut: bool, opened: &delphi_core::pathguard::Opened, clean_given: Option<bool>) -> Result<(String, Tier), String> {
     if bytes.contains(&0) {
         return Err("binary file".into());
     }
-    let tier = observe(ctx, path, &bytes, &opened);
+    let tier = observe_with(ctx, path, &bytes, opened, clean_given);
     let text = String::from_utf8_lossy(&bytes);
     let lines: Vec<&str> = text.lines().collect();
     // `line_cut`: the 400-line window, not the caller's own range, stopped short of what was asked for (spec 099 R3).
