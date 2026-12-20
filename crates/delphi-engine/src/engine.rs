@@ -273,7 +273,7 @@ impl Default for Settings {
             council_earlier_rulings: true,
             require_families: None,
             max_foreign_seats: 1,
-            // Erratum 135-A8-E3 (PR #1354, pending the operator's approval): 400,000, so a pinned-diff batch fits.
+            // Erratum 135-A8-E3, approved by the operator and merged as #1354: 400,000, so a pinned-diff batch fits.
             max_foreign_tokens: 400_000,
             spread_all: true,
             standing_foreign_tokens: 0,
@@ -1763,7 +1763,7 @@ impl Engine {
                     let logical = p.uri.split_once("#L").map_or(p.uri.as_str(), |(path, _)| path);
                     let staged = sc.ask.as_ref().filter(|a| a.root.is_some());
                     let r = match (sc.ask.as_ref().and_then(|a| a.pinned_pointer(logical)), staged) {
-                        (Some(bytes), _) => tools::pinned_pointer(&mut ctx, &p.uri, bytes),
+                        (Some(bytes), _) => tools::pinned_pointer(&mut ctx, &p.uri, bytes, sc.ask.as_ref().and_then(|a| a.pinned["head"].as_str())),
                         (None, Some(_)) => Err("this pointer was not taken at the pinned commit when the copy was staged, and a staged seat never reads the live tree".to_string()),
                         (None, None) => tools::read_pointer(&mut ctx, &p.uri),
                     };

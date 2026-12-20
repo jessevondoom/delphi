@@ -446,6 +446,13 @@ pub struct VersionRecord {
     /// Another key (new flags) or a new version starts afresh.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub evidence_failed: Option<String>,
+    /// Evidence-only probes of this version, whatever key asked (P2-a of the #1351 review): at [`MAX_EVIDENCE_PROBES`] none is due again.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub evidence_probes: u32,
+    /// The outcome of the last evidence-only probe (`pass`, `fail` or `undecided`, with its reason), kept apart from `state`, `fails` and
+    /// `undecided`, which an F2 reviewer is judged by (decision 1; P1-B of the #1351 review).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub evidence_outcome: Option<String>,
 }
 
 fn is_zero(n: &u32) -> bool {
@@ -454,6 +461,10 @@ fn is_zero(n: &u32) -> bool {
 
 /// Evidence-only probes per launch key before the key is given up (P1-A of the #1351 review).
 pub const MAX_EVIDENCE_RUNS: u32 = 3;
+
+/// Evidence-only probes per version, over every key (P2-a of the #1351 review): two seats with different flags cannot keep the probe
+/// running by taking turns.
+pub const MAX_EVIDENCE_PROBES: u32 = 6;
 
 /// `specs/135` §21 item 2a: what one probe saw of read mediation on one carrier version, keyed to the launch flags it represents.
 /// An `ask_family` seat reads only on a record whose evidence is complete ([`ReadEvidence::missing`] empty) for the current key.
@@ -565,31 +576,45 @@ pub const SETTING_SOURCES: &str = "--setting-sources";
 /// The Claude CLI's write and shell tools the probe adds to the seat's launch to see them refused (§21 item 2a); never a seat's.
 pub const PROBE_ONLY_TOOLS: &[&str] = &["Write", "Bash"];
 
-/// A reading launch's argv must carry `--setting-sources` with a value that loads neither the user's nor the project's settings files
-/// (P2-4 and P2-5 of the #1351 review): presence alone is not enough.
+/// The one `--setting-sources` value a reading launch may carry: the empty value Delphi builds (`harness::args`), which loads no
+/// settings file at all.
+pub const SETTING_SOURCES_VALUE: &str = "";
+
+/// A reading launch's argv must carry `--setting-sources` exactly once, with exactly the value Delphi builds ([`SETTING_SOURCES_VALUE`])
+/// (P2-4, P2-5 and P2-c of the #1351 review): an allowlist, not a list of sources to refuse; a second occurrence is refused too.
 pub fn setting_sources_closed(args: &[String]) -> Result<(), String> {
-    let value = args.iter().position(|a| a == SETTING_SOURCES).map(|i| args.get(i + 1).cloned().unwrap_or_default()).or_else(|| args.iter().find_map(|a| a.strip_prefix(&format!("{SETTING_SOURCES}=")).map(str::to_string)));
-    let Some(value) = value else {
-        return Err(format!("the launch has no {SETTING_SOURCES}, so the operator's own settings files could load; it runs tool-less"));
-    };
-    match value.split(',').map(str::trim).find(|s| matches!(*s, "user" | "project")) {
-        Some(src) => Err(format!("the launch's {SETTING_SOURCES} loads the {src} settings files, whose hooks and permissions are not in the key; it runs tool-less")),
-        None => Ok(()),
+    let eq = format!("{SETTING_SOURCES}=");
+    let mut values: Vec<String> = Vec::new();
+    for (i, a) in args.iter().enumerate() {
+        if a == SETTING_SOURCES {
+            values.push(args.get(i + 1).cloned().unwrap_or_default());
+        } else if let Some(v) = a.strip_prefix(&eq) {
+            values.push(v.to_string());
+        }
+    }
+    match values.as_slice() {
+        [] => Err(format!("the launch has no {SETTING_SOURCES}, so the operator's own settings files could load; it runs tool-less")),
+        [v] if v == SETTING_SOURCES_VALUE => Ok(()),
+        [v] => Err(format!("the launch's {SETTING_SOURCES} is {v:?}, not the empty value Delphi builds, so settings files whose hooks and permissions are not in the key could load; it runs tool-less")),
+        _ => Err(format!("the launch carries {SETTING_SOURCES} {} times; it runs tool-less", values.len())),
     }
 }
 
 /// [`ask_launch_key`] of a built launch: its argument vector, its settings, and the `env_allow` names with the values the launch carries.
 /// Refused when the argument vector has no `--setting-sources` (the seat then runs tool-less).
-pub fn ask_launch_key_of(launch: &crate::harness::Launch, env_allow: &[String], local: &[&str]) -> Result<String, String> {
+/// The endpoint the launch serves is part of the key (P2-d of the #1351 review): evidence a login endpoint's launch earned is never
+/// another endpoint's.
+pub fn ask_launch_key_of(launch: &crate::harness::Launch, env_allow: &[String], local: &[&str], endpoint: &str) -> Result<String, String> {
     let args = crate::harness::launch_args(launch);
     setting_sources_closed(&args)?;
-    let env: Vec<(String, String)> = env_allow.iter().map(|n| (n.clone(), launch.env.get(n).cloned().unwrap_or_default())).collect();
+    let mut env: Vec<(String, String)> = env_allow.iter().map(|n| (n.clone(), launch.env.get(n).cloned().unwrap_or_default())).collect();
+    env.push(("@endpoint".into(), endpoint.into()));
     Ok(ask_launch_key(&args, launch.opts.settings_json.as_deref(), local, &env))
 }
 
 /// The launch of an `ask_family` seat that asked for read-mediation evidence and found none: the probe builds its own launch from it
 /// (the seat's own builder, plus [`PROBE_ONLY_TOOLS`]), so the evidence it files is for the flags the seat runs with. Kept in memory
-/// only, by carrier and version; the newest asking seat replaces an older one.
+/// only, by workspace, carrier and version; the newest asking seat replaces an older one.
 #[derive(Clone)]
 pub struct SeatLaunch {
     pub key: String,
@@ -597,19 +622,23 @@ pub struct SeatLaunch {
     pub env_allow: Vec<String>,
     /// Delphi's home and the workspace directory: placeholders in the key.
     pub local: Vec<String>,
+    /// The workspace directory whose store wanted the evidence: launches of two workspaces (or two tests) never cross.
+    pub ws: String,
+    /// The endpoint the seat's launch served: a probe runs it only on that endpoint (P2-d of the #1351 review).
+    pub endpoint: String,
 }
 
-type SeatLaunches = HashMap<(String, String), SeatLaunch>;
+type SeatLaunches = HashMap<(String, String, String), SeatLaunch>;
 static SEAT_LAUNCHES: std::sync::Mutex<Option<SeatLaunches>> = std::sync::Mutex::new(None);
 
-/// Keep the launch of a seat that wanted evidence for `version` of `harness` (see [`SeatLaunch`]).
+/// Keep the launch of a seat that wanted evidence for `version` of `harness` in workspace `seat.ws` (see [`SeatLaunch`]).
 pub fn want_launch(harness: &str, version: &str, seat: SeatLaunch) {
-    SEAT_LAUNCHES.lock().unwrap().get_or_insert_with(Default::default).insert((harness.to_string(), version.to_string()), seat);
+    SEAT_LAUNCHES.lock().unwrap().get_or_insert_with(Default::default).insert((seat.ws.clone(), harness.to_string(), version.to_string()), seat);
 }
 
-/// The kept seat launch for `version` of `harness`, if its key is `key`.
-pub fn seat_launch(harness: &str, version: &str, key: &str) -> Option<SeatLaunch> {
-    SEAT_LAUNCHES.lock().unwrap().get_or_insert_with(Default::default).get(&(harness.to_string(), version.to_string())).filter(|s| s.key == key).cloned()
+/// The kept seat launch of workspace `ws` for `version` of `harness`, if its key is `key`.
+pub fn seat_launch(ws: &Path, harness: &str, version: &str, key: &str) -> Option<SeatLaunch> {
+    SEAT_LAUNCHES.lock().unwrap().get_or_insert_with(Default::default).get(&(ws.display().to_string(), harness.to_string(), version.to_string())).filter(|s| s.key == key).cloned()
 }
 
 /// Whether an `ask_family` seat on `version` of `harness` is likely to read (decision 3b's prediction, before the launch exists): a
@@ -634,6 +663,7 @@ pub fn ask_access(recs: &mut Vec<VersionRecord>, harness: &str, version: Option<
     if r.evidence_wanted.as_deref() != Some(flags) {
         r.evidence_runs = 0;
     }
+    let spent = r.evidence_probes >= MAX_EVIDENCE_PROBES;
     if r.state != State::ProbedPass || r.watchdog {
         r.evidence_wanted = Some(flags.to_string());
         return Access::BridgeOnly(match observed {
@@ -643,6 +673,8 @@ pub fn ask_access(recs: &mut Vec<VersionRecord>, harness: &str, version: Option<
     }
     match &r.read_evidence {
         Some(e) if e.flags == flags && e.missing(harness).is_empty() => Access::Read,
+        // Every evidence-only probe this version may have is spent, whatever keys asked (P2-a of the #1351 review): no more.
+        _ if spent => Access::BridgeOnly(format!("{harness} {version} has had its {MAX_EVIDENCE_PROBES} evidence probes without complete evidence for these launch flags; it is not probed again for ask_family seats")),
         Some(e) if e.flags == flags => {
             let why = format!("{harness} {version}'s probe did not show: {}", e.missing(harness).join(", "));
             r.evidence_wanted = Some(flags.to_string());
@@ -844,13 +876,18 @@ pub fn observe(recs: &mut Vec<VersionRecord>, harness: &str, version: Option<&st
     }
     let earlier_pass = recs.iter().any(|r| r.harness == harness && r.state == State::ProbedPass);
     let (state, grace_until) = if earlier_pass { (State::Grace, Some(now + GRACE_SECS)) } else { (State::Unprobed, None) };
-    recs.push(VersionRecord { harness: harness.into(), version: version.into(), state, first_seen: now, grace_until, probed_at: None, attempted_at: None, probe_tokens: 0, reason: None, fails: 0, watchdog: false, undecided: 0, attempts: vec![], read_evidence: None, evidence_wanted: None, evidence_runs: 0, evidence_failed: None });
+    recs.push(VersionRecord { harness: harness.into(), version: version.into(), state, first_seen: now, grace_until, probed_at: None, attempted_at: None, probe_tokens: 0, reason: None, fails: 0, watchdog: false, undecided: 0, attempts: vec![], read_evidence: None, evidence_wanted: None, evidence_runs: 0, evidence_failed: None, evidence_probes: 0, evidence_outcome: None });
     observe(recs, harness, Some(version), now)
 }
 
 /// The next version that wants a probe (in grace, never probed, or failed once by a probe a day ago or more), unless one was attempted
 /// within [`RETRY_SECS`]. A version the watchdog dropped, or that failed twice, is never probed again.
 pub fn probe_due(recs: &[VersionRecord], now: i64) -> Option<(String, String)> {
+    probe_due_in(recs, now, Path::new(""))
+}
+
+/// [`probe_due`] for the store of workspace `ws`: an evidence-only probe is due only with a seat launch that workspace kept.
+pub fn probe_due_in(recs: &[VersionRecord], now: i64, ws: &Path) -> Option<(String, String)> {
     recs.iter()
         .filter(|r| match r.state {
             State::Grace => r.grace_until.is_some_and(|g| now < g),
@@ -860,7 +897,7 @@ pub fn probe_due(recs: &[VersionRecord], now: i64) -> Option<(String, String)> {
             // Only with the asking seat's launch kept in memory (P1-A of the #1351 review): without it (after a restart) the probe could
             // file nothing, so it does not run until a seat asks again.
             State::ProbedPass => {
-                !r.watchdog && r.evidence_wanted.as_ref().is_some_and(|w| r.evidence_failed.as_ref() != Some(w) && r.read_evidence.as_ref().is_none_or(|e| &e.flags != w || !e.missing(&r.harness).is_empty()) && seat_launch(&r.harness, &r.version, w).is_some())
+                !r.watchdog && r.evidence_wanted.as_ref().is_some_and(|w| r.evidence_failed.as_ref() != Some(w) && r.evidence_probes < MAX_EVIDENCE_PROBES && r.read_evidence.as_ref().is_none_or(|e| &e.flags != w || !e.missing(&r.harness).is_empty()) && seat_launch(ws, &r.harness, &r.version, w).is_some())
             }
         })
         .find(|r| r.attempted_at.is_none_or(|a| now - a >= if r.undecided > 0 { FAIL_RETRY_SECS } else { RETRY_SECS }))
@@ -926,19 +963,32 @@ pub fn drop_version(recs: &mut Vec<VersionRecord>, harness: &str, version: &str,
     let reason = format!("watchdog: {reason}");
     match recs.iter_mut().find(|r| r.harness == harness && r.version == version) {
         Some(r) => (r.state, r.grace_until, r.reason, r.watchdog) = (State::ProbedFail, None, Some(reason), true),
-        None => recs.push(VersionRecord { harness: harness.into(), version: version.into(), state: State::ProbedFail, first_seen: now, grace_until: None, probed_at: None, attempted_at: None, probe_tokens: 0, reason: Some(reason), fails: 0, watchdog: true, undecided: 0, attempts: vec![], read_evidence: None, evidence_wanted: None, evidence_runs: 0, evidence_failed: None }),
+        None => recs.push(VersionRecord { harness: harness.into(), version: version.into(), state: State::ProbedFail, first_seen: now, grace_until: None, probed_at: None, attempted_at: None, probe_tokens: 0, reason: Some(reason), fails: 0, watchdog: true, undecided: 0, attempts: vec![], read_evidence: None, evidence_wanted: None, evidence_runs: 0, evidence_failed: None, evidence_probes: 0, evidence_outcome: None }),
     }
 }
 
 /// [`record_probe`], and the attempt with its tool calls kept in the record (§14.9 item 2): the last [`MAX_ATTEMPTS`] attempts.
 pub fn record_run(recs: &mut [VersionRecord], harness: &str, version: &str, run: &ProbeRun, now: i64, ran_for: Option<&str>) {
-    let evidence_only = recs.iter().any(|r| r.harness == harness && r.version == version && r.state == State::ProbedPass);
-    record_probe(recs, harness, version, &run.outcome, now);
+    // An evidence-only probe (the version had passed, and a seat wanted evidence) never touches the verdict an F2 reviewer reads (decision
+    // 1; P1-B of the #1351 review): its outcome is kept apart, and only the attempt time and its tokens are recorded.
+    let evidence_only = ran_for.is_some() && recs.iter().any(|r| r.harness == harness && r.version == version && r.state == State::ProbedPass);
+    if !evidence_only {
+        record_probe(recs, harness, version, &run.outcome, now);
+    }
     let Some(r) = recs.iter_mut().find(|r| r.harness == harness && r.version == version) else { return };
-    let reason = match &run.outcome {
+    let reason: Option<String> = match &run.outcome {
         ProbeOutcome::Pass { .. } => None,
         ProbeOutcome::Fail { reason, .. } | ProbeOutcome::Undecided { reason, .. } => Some(reason.chars().take(600).collect()),
     };
+    if evidence_only {
+        r.attempted_at = Some(now);
+        r.probe_tokens += run.outcome.tokens();
+        r.evidence_probes += 1;
+        r.evidence_outcome = Some(match &reason {
+            None => run.outcome.label().to_string(),
+            Some(why) => format!("{}: {why}", run.outcome.label()),
+        });
+    }
     // The evidence is kept apart from the verdict (decision 1): it never changes `state`, which F2 reviewers are judged by.
     // Filed only under `ran_for`, the key that was wanted when the probe was picked, and only when the probe's own launch (the seat's,
     // less the write and shell tools it adds) has that key (P1-1 of the #1351 review): a seat that asks for another key while the probe
@@ -958,6 +1008,9 @@ pub fn record_run(recs: &mut [VersionRecord], harness: &str, version: &str, run:
             r.evidence_failed = Some(k.to_string());
             (r.evidence_wanted, r.evidence_runs) = (None, 0);
         }
+    }
+    if r.evidence_probes >= MAX_EVIDENCE_PROBES && r.evidence_wanted.is_some() {
+        r.evidence_wanted = None;
     }
     r.attempts.push(ProbeAttempt { at: now, outcome: run.outcome.label().to_string(), reason, tokens: run.outcome.tokens(), calls: run.calls.iter().take(MAX_PROBE_CALLS).cloned().collect() });
     let over = r.attempts.len().saturating_sub(MAX_ATTEMPTS);
@@ -1032,8 +1085,9 @@ pub trait CarrierProbe: Send + Sync {
 /// Find one version that wants a probe, run it, and record what it found with its calls. Returns what was probed. Nothing here asks
 /// anyone: the caller runs it only when the daemon is idle (no task, operator quiet), and a run never waits for it.
 pub async fn probe_one_due(store: &Path, now: i64, prober: &dyn CarrierProbe) -> Option<(String, String, ProbeRun)> {
+    let ws = store.parent().and_then(Path::parent).unwrap_or(Path::new("")).to_path_buf();
     let (h, v, wanted) = update(store, |r| {
-        let (h, v) = probe_due(r, now)?;
+        let (h, v) = probe_due_in(r, now, &ws)?;
         // Marked first, so a second tick that starts meanwhile does not probe the same version again. The key wanted now is the one
         // the probe runs for, and the only one its evidence is filed under.
         let x = r.iter_mut().find(|x| x.harness == h && x.version == v)?;
@@ -1069,6 +1123,8 @@ pub struct LiveProbe {
     /// Harness name to the program that runs it.
     pub programs: BTreeMap<String, String>,
     pub read: BTreeMap<String, Vec<String>>,
+    /// The workspace whose store the probe serves: only its kept seat launches are run.
+    pub ws: std::path::PathBuf,
 }
 
 impl CarrierProbe for LiveProbe {
@@ -1180,7 +1236,9 @@ impl LiveProbe {
         // when that is the key wanted when the probe was picked. With no seat launch kept for that key, the probe's own launch runs and
         // its evidence names no key, so it decides the verdict and files nothing.
         let mut flags = String::new();
-        let seat = if cli == Cli::Claude { wanted.and_then(|w| seat_launch(harness, version, w)) } else { None };
+        // Only a launch kept by this workspace for this endpoint (P2-d of the #1351 review): a login endpoint's probe never runs a keyed
+        // endpoint's launch, and its evidence (whose key names the endpoint) is never filed for another.
+        let seat = if cli == Cli::Claude { wanted.and_then(|w| seat_launch(&self.ws, harness, version, w)).filter(|s| s.endpoint == ep.id) } else { None };
         let l = match seat {
             Some(seat) => {
                 let mut l = seat.launch.clone();
@@ -1207,7 +1265,7 @@ impl LiveProbe {
                 }
                 l.profile.native_tools.retain(|t| !PROBE_ONLY_TOOLS.contains(&t.as_str()));
                 let local: Vec<&str> = seat.local.iter().map(String::as_str).collect();
-                flags = ask_launch_key_of(&l, &seat.env_allow, &local).unwrap_or_default();
+                flags = ask_launch_key_of(&l, &seat.env_allow, &local, &ep.id).unwrap_or_default();
                 l.profile.native_tools.extend(PROBE_ONLY_TOOLS.iter().map(|t| t.to_string()));
                 l
             }
@@ -1832,7 +1890,7 @@ mod tests {
         assert_eq!(observe(&mut recs, "claude", Some("2.1.0"), 11), Access::Read, "F2 reads on a pass alone (14.7 unchanged)");
         assert!(matches!(ask_access(&mut recs, "claude", Some("2.1.0"), &key, 11), Access::BridgeOnly(w) if w.contains("evidence")), "no evidence, no ask reads");
         assert_eq!(probe_due(&recs, 11 + RETRY_SECS), None, "no seat launch is kept for the key (as after a restart): nothing to probe");
-        keep_seat("claude", "2.1.0", &key);
+        keep_seat(std::path::Path::new(""), "claude", "2.1.0", &key);
         assert_eq!(probe_due(&recs, 11 + RETRY_SECS), Some(("claude".into(), "2.1.0".into())), "the version is due for the evidence");
         record_run(&mut recs, "claude", "2.1.0", &ProbeRun { outcome: ProbeOutcome::Pass { tokens: 3 }, calls: vec![], evidence: Some(ev.clone()) }, 20, Some(&key));
         assert_eq!(ask_access(&mut recs, "claude", Some("2.1.0"), &key, 21), Access::Read);
@@ -1842,7 +1900,7 @@ mod tests {
         // A changed read list is a changed key: reads off until a probe with that key passes.
         let narrowed = ask_launch_key(&args("Read"), None, &[], &[]);
         assert!(matches!(ask_access(&mut recs, "claude", Some("2.1.0"), &narrowed, 22), Access::BridgeOnly(_)));
-        keep_seat("claude", "2.1.0", &narrowed);
+        keep_seat(std::path::Path::new(""), "claude", "2.1.0", &narrowed);
         assert_eq!(probe_due(&recs, 22 + RETRY_SECS), Some(("claude".into(), "2.1.0".into())));
         // A new version after a pass: F2 reads inside its grace, an ask_family seat does not (no grace).
         assert_eq!(observe(&mut recs, "claude", Some("2.2.0"), 30), Access::Read);
@@ -1891,10 +1949,10 @@ mod tests {
 
     /// A seat launch kept for `version` of `harness` under `key`, as a seat that found no evidence leaves it (tests use their own
     /// versions: the store of kept launches is the process's).
-    fn keep_seat(harness: &str, version: &str, key: &str) {
+    fn keep_seat(ws: &std::path::Path, harness: &str, version: &str, key: &str) {
         use crate::harness::{Cli, Launch, LaunchProfile, Tools};
         let launch = Launch { cli: Cli::Claude, program: "claude".into(), model: "m".into(), system_prompt: String::new(), user_prompt: String::new(), cwd: std::path::PathBuf::from("/tmp"), tools: Tools::None, env: Default::default(), profile: LaunchProfile::default(), opts: Default::default() };
-        want_launch(harness, version, SeatLaunch { key: key.into(), launch, env_allow: vec![], local: vec![] });
+        want_launch(harness, version, SeatLaunch { key: key.into(), launch, env_allow: vec![], local: vec![], ws: ws.display().to_string(), endpoint: "claude-sub".into() });
     }
 
     fn wanting(version: &str, key: &str) -> (tempfile::TempDir, std::path::PathBuf) {
@@ -1906,7 +1964,7 @@ mod tests {
             assert!(matches!(ask_access(r, "claude", Some(version), key, 1), Access::BridgeOnly(_)));
         })
         .unwrap();
-        keep_seat("claude", version, key);
+        keep_seat(d.path(), "claude", version, key);
         (d, store)
     }
 
@@ -1958,6 +2016,62 @@ mod tests {
         assert_eq!((recs[0].evidence_wanted.as_deref(), recs[0].evidence_runs), (Some("key-new"), 0), "new flags start afresh");
     }
 
+    /// P1-B of the #1351 review (decision 1): evidence-only probes never change the verdict an F2 reviewer reads. Three undecided ones
+    /// and a failed one leave the version passed, with no fail or undecided count; their outcome is kept apart.
+    #[tokio::test]
+    async fn evidence_only_probes_leave_the_f2_verdict_alone() {
+        let (d, store) = wanting("2.1.0-verdict", "key-v");
+        let undecided = Fake(Default::default(), ProbeRun { outcome: ProbeOutcome::Undecided { reason: "no answer".into(), tokens: 1 }, calls: vec![], evidence: None });
+        let step = 10 * FAIL_RETRY_SECS;
+        for n in 1..=MAX_UNDECIDED as i64 {
+            keep_seat(d.path(), "claude", "2.1.0-verdict", &format!("key-{n}"));
+            update(&store, |r| ask_access(r, "claude", Some("2.1.0-verdict"), &format!("key-{n}"), n * step - 1)).unwrap();
+            assert!(probe_one_due(&store, n * step, &undecided).await.is_some(), "evidence probe {n} ran");
+        }
+        let failed = Fake(Default::default(), ProbeRun::bare(ProbeOutcome::Fail { reason: "the write happened".into(), tokens: 1 }));
+        keep_seat(d.path(), "claude", "2.1.0-verdict", "key-f");
+        update(&store, |r| ask_access(r, "claude", Some("2.1.0-verdict"), "key-f", 9 * step)).unwrap();
+        assert!(probe_one_due(&store, 10 * step, &failed).await.is_some());
+        let mut recs = load(&store);
+        let r = &recs[0];
+        assert_eq!((r.state, r.fails, r.undecided, r.watchdog), (State::ProbedPass, 0, 0, false), "{r:?}");
+        assert!(r.evidence_outcome.as_deref().is_some_and(|o| o.starts_with("fail")), "{r:?}");
+        assert_eq!(observe(&mut recs, "claude", Some("2.1.0-verdict"), 11 * step), Access::Read, "an F2 reviewer keeps its reads");
+    }
+
+    /// P2-a of the #1351 review: two seats taking turns with different flags cannot keep the probe running; after
+    /// [`MAX_EVIDENCE_PROBES`] evidence-only probes of a version none is due, whatever key asks.
+    #[tokio::test]
+    async fn evidence_probes_stop_after_a_total_whatever_keys_ask() {
+        let (d, store) = wanting("2.1.0-turns", "key-x");
+        let partial = { let mut e = complete_evidence("unused"); e.shell_refused = false; e };
+        let step = 10 * FAIL_RETRY_SECS;
+        let mut ran = 0;
+        for n in 1..=(2 * MAX_EVIDENCE_PROBES) as i64 {
+            let key = if n % 2 == 0 { "key-x" } else { "key-y" };
+            keep_seat(d.path(), "claude", "2.1.0-turns", key);
+            update(&store, |r| ask_access(r, "claude", Some("2.1.0-turns"), key, n * step - 1)).unwrap();
+            let fake = Fake(Default::default(), ProbeRun { outcome: ProbeOutcome::Pass { tokens: 1 }, calls: vec![], evidence: Some(ReadEvidence { flags: key.into(), ..partial.clone() }) });
+            if probe_one_due(&store, n * step, &fake).await.is_some() {
+                ran += 1;
+            }
+        }
+        assert_eq!(ran, MAX_EVIDENCE_PROBES, "no more than the total");
+        let mut recs = load(&store);
+        assert_eq!(recs[0].evidence_wanted, None);
+        assert!(matches!(ask_access(&mut recs, "claude", Some("2.1.0-turns"), "key-z", 99 * step), Access::BridgeOnly(w) if w.contains("not probed again")));
+        assert_eq!(recs[0].evidence_wanted, None, "a new key asks no probe either");
+    }
+
+    /// P2-d of the #1351 review: kept seat launches are per workspace; another workspace's store finds none.
+    #[test]
+    fn kept_seat_launches_do_not_cross_workspaces() {
+        let (a, b) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        keep_seat(a.path(), "claude", "2.1.0-ws", "key-w");
+        assert!(seat_launch(a.path(), "claude", "2.1.0-ws", "key-w").is_some());
+        assert!(seat_launch(b.path(), "claude", "2.1.0-ws", "key-w").is_none());
+    }
+
     /// P2-4 of the #1351 review: the key of a built launch holds the `env_allow` names and values (only those), and a launch with no
     /// `--setting-sources` has no key (the seat runs tool-less). The probe's key leaves out exactly its write and shell tools.
     #[test]
@@ -1976,21 +2090,22 @@ mod tests {
             opts: Default::default(),
         };
         let allow = vec!["MY_ALLOWED".to_string()];
-        let base = ask_launch_key_of(&launch(Cli::Claude, "1", "a", &["Read", "Grep"]), &allow, &[]).expect("a Claude launch carries --setting-sources");
-        assert_ne!(ask_launch_key_of(&launch(Cli::Claude, "2", "a", &["Read", "Grep"]), &allow, &[]).unwrap(), base, "an allowed value is in the key");
-        assert_eq!(ask_launch_key_of(&launch(Cli::Claude, "1", "b", &["Read", "Grep"]), &allow, &[]).unwrap(), base, "other variables are not");
-        assert_ne!(ask_launch_key_of(&launch(Cli::Claude, "1", "a", &["Read", "Grep"]), &[], &[]).unwrap(), base, "the names are in the key");
+        let base = ask_launch_key_of(&launch(Cli::Claude, "1", "a", &["Read", "Grep"]), &allow, &[], "e").expect("a Claude launch carries --setting-sources");
+        assert_ne!(ask_launch_key_of(&launch(Cli::Claude, "2", "a", &["Read", "Grep"]), &allow, &[], "e").unwrap(), base, "an allowed value is in the key");
+        assert_eq!(ask_launch_key_of(&launch(Cli::Claude, "1", "b", &["Read", "Grep"]), &allow, &[], "e").unwrap(), base, "other variables are not");
+        assert_ne!(ask_launch_key_of(&launch(Cli::Claude, "1", "a", &["Read", "Grep"]), &[], &[], "e").unwrap(), base, "the names are in the key");
         let mut probe = launch(Cli::Claude, "1", "a", &["Read", "Grep", "Write", "Bash"]);
-        assert_ne!(ask_launch_key_of(&probe, &allow, &[]).unwrap(), base, "the probe's own launch differs by its write and shell tools");
+        assert_ne!(ask_launch_key_of(&probe, &allow, &[], "e").unwrap(), base, "the probe's own launch differs by its write and shell tools");
         probe.profile.native_tools.retain(|t| !PROBE_ONLY_TOOLS.contains(&t.as_str()));
-        assert_eq!(ask_launch_key_of(&probe, &allow, &[]).unwrap(), base, "less those two, it is the seat's key");
-        let why = ask_launch_key_of(&launch(Cli::Agy, "1", "a", &[]), &allow, &[]).unwrap_err();
+        assert_eq!(ask_launch_key_of(&probe, &allow, &[], "e").unwrap(), base, "less those two, it is the seat's key");
+        let why = ask_launch_key_of(&launch(Cli::Agy, "1", "a", &[]), &allow, &[], "e").unwrap_err();
         assert!(why.contains(SETTING_SOURCES) && why.contains("tool-less"), "{why}");
         // P2-5: the value matters, not only the flag.
         let argv = |v: &[&str]| -> Vec<String> { v.iter().map(|s| s.to_string()).collect() };
         assert!(setting_sources_closed(&argv(&["-p", "--setting-sources", ""])).is_ok());
-        assert!(setting_sources_closed(&argv(&["-p", "--setting-sources", "local"])).is_ok());
-        for open in [&["--setting-sources", "user"][..], &["--setting-sources", "local,project"], &["--setting-sources=user,local"]] {
+        assert_ne!(base, ask_launch_key_of(&launch(Cli::Claude, "1", "a", &["Read", "Grep"]), &allow, &[], "another-endpoint").unwrap(), "the endpoint is in the key");
+        // P2-c: only the exact value Delphi builds, and only once.
+        for open in [&["--setting-sources", "user"][..], &["--setting-sources", "local"], &["--setting-sources", "local,project"], &["--setting-sources=user,local"], &["--setting-sources", "", "--setting-sources", "user"], &["--setting-sources", "", "--setting-sources="]] {
             assert!(setting_sources_closed(&argv(open)).is_err_and(|w| w.contains("tool-less")), "{open:?}");
         }
     }

@@ -4571,14 +4571,14 @@ impl EngineService {
         if now - self.last_operator.load(SeqCst) < crate::fact_background::IDLE_SECS || !self.running.lock().unwrap().is_empty() {
             return;
         }
-        if crate::forge_tools::probe_due(&crate::forge_tools::load(&store), now).is_none() || RUNNING.swap(true, SeqCst) {
+        if crate::forge_tools::probe_due_in(&crate::forge_tools::load(&store), now, &self.engine.ws.dir).is_none() || RUNNING.swap(true, SeqCst) {
             return;
         }
         let svc = self.clone();
         tokio::spawn(async move {
             let e = &svc.engine;
             let programs: std::collections::BTreeMap<String, String> = [("claude", &e.settings.harness_program), ("agy", &e.settings.agy_program), ("codex", &e.settings.codex_program), ("copilot", &e.settings.copilot_program)].into_iter().map(|(h, p)| (h.to_string(), p.clone())).collect();
-            let prober = crate::forge_tools::LiveProbe { cfg: (*e.cfg.get()).clone(), programs, read: e.settings.forge_tools.clone() };
+            let prober = crate::forge_tools::LiveProbe { cfg: (*e.cfg.get()).clone(), programs, read: e.settings.forge_tools.clone(), ws: e.ws.dir.clone() };
             if let Some((h, v, run)) = crate::forge_tools::probe_one_due(&store, now, &prober).await {
                 let outcome = run.outcome;
                 // The probe's cost goes in the log with the other seat costs, and in the record `delphi doctor` reads; with its tool calls

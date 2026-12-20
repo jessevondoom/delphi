@@ -777,10 +777,10 @@ impl Engine {
     /// `specs/135` §21 item 2a: whether a built reading `ask_family` launch keeps its read tools, by its own key; with no evidence for
     /// the key, the launch is kept for the background probe (P1-1 of the #1351 review). Returns the access and the key (empty when the
     /// launch has none).
-    fn ask_launch_access(&self, launch: &Launch, env_allow: &[String], harness: &str, version: Option<&str>) -> (crate::forge_tools::Access, String) {
+    fn ask_launch_access(&self, launch: &Launch, env_allow: &[String], harness: &str, version: Option<&str>, endpoint: &str) -> (crate::forge_tools::Access, String) {
         use crate::forge_tools::{self as ft, Access};
         let (home, ws_dir) = (self.ws.home.display().to_string(), self.ws.dir.display().to_string());
-        let key = match ft::ask_launch_key_of(launch, env_allow, &[home.as_str(), ws_dir.as_str()]) {
+        let key = match ft::ask_launch_key_of(launch, env_allow, &[home.as_str(), ws_dir.as_str()], endpoint) {
             Ok(k) => k,
             Err(why) => return (Access::BridgeOnly(why), String::new()),
         };
@@ -793,7 +793,7 @@ impl Engine {
                     let mut kept = launch.clone();
                     // Its prompts are per-launch values (masked in the key) and carry the ask's text: not kept.
                     (kept.profile.gate, kept.system_prompt, kept.user_prompt) = (None, String::new(), String::new());
-                    ft::want_launch(harness, v, ft::SeatLaunch { key: key.clone(), launch: kept, env_allow: env_allow.to_vec(), local: vec![home, ws_dir] });
+                    ft::want_launch(harness, v, ft::SeatLaunch { key: key.clone(), launch: kept, env_allow: env_allow.to_vec(), ws: ws_dir.clone(), local: vec![home, ws_dir], endpoint: endpoint.to_string() });
                 }
                 Access::BridgeOnly(why)
             }
@@ -1284,7 +1284,7 @@ impl Engine {
             let harness = cli.program();
             // Kept out of this future's state (a sync helper): the launch clone it keeps for the probe would otherwise enlarge every
             // seat's stack.
-            let (access, key) = self.ask_launch_access(&launch, &profile.env_allow, harness, version.as_deref());
+            let (access, key) = self.ask_launch_access(&launch, &profile.env_allow, harness, version.as_deref(), &ep.id);
             let read = sc.forge.as_ref().map(|f| f.read.clone()).unwrap_or_default();
             let reason = match &access {
                 Access::BridgeOnly(w) => Some(w.clone()),
@@ -6867,12 +6867,14 @@ while read line; do case "$line" in *mcp_status*) echo x >> {count}; if [ -f {ok
         assert_eq!(wanted.as_deref(), ev["flags"].as_str(), "the probe is asked for this launch's key");
         // P1-1: the probe is handed this launch, built by the seat's own builder; less the probe's write and shell tools its key is the
         // one wanted.
-        let kept = crate::forge_tools::seat_launch("claude", FAKE_CLAUDE_VERSION, wanted.as_deref().unwrap()).expect("the seat's launch is kept for the probe");
+        let kept = crate::forge_tools::seat_launch(&f.engine.ws.dir, "claude", FAKE_CLAUDE_VERSION, wanted.as_deref().unwrap()).expect("the seat's launch is kept for the probe");
+        assert_eq!(kept.endpoint, "claude-sub", "kept with the endpoint it served");
         let mut probe = kept.launch.clone();
         probe.profile.native_tools.extend(crate::forge_tools::PROBE_ONLY_TOOLS.iter().map(|t| t.to_string()));
         probe.profile.native_tools.retain(|t| !crate::forge_tools::PROBE_ONLY_TOOLS.contains(&t.as_str()));
         let local: Vec<&str> = kept.local.iter().map(String::as_str).collect();
-        assert_eq!(crate::forge_tools::ask_launch_key_of(&probe, &kept.env_allow, &local).ok().as_deref(), wanted.as_deref());
+        assert_eq!(crate::forge_tools::ask_launch_key_of(&probe, &kept.env_allow, &local, &kept.endpoint).ok().as_deref(), wanted.as_deref());
+        assert_ne!(crate::forge_tools::ask_launch_key_of(&probe, &kept.env_allow, &local, "claude-api-key").ok().as_deref(), wanted.as_deref(), "another endpoint's key differs");
     }
 
     /// specs/135 AC-A8-11, AC-A8-12 (review of #1351, P1 2): 089 §17's last step, the API route, reserves each turn's bound from the
