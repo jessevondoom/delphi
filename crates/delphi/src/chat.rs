@@ -1190,6 +1190,18 @@ impl Screen {
         out
     }
 
+    /// The card being answered, shown whole again under a new generation with its focus guard counting from `now`; `None` when no card waits.
+    pub fn reshow(&mut self, now: Instant) -> Option<String> {
+        self.generation += 1;
+        let generation = self.generation;
+        let card = self.cards.front_mut()?;
+        card.rendered_at = now;
+        card.generation = generation;
+        self.arm = (self.prompts && !self.inline).then_some(generation);
+        let card = card.clone();
+        Some(self.show(&card))
+    }
+
     /// Card `id` was answered (here or by another client). `None` when it was not waiting here. When it was the one being answered,
     /// the next is shown whole, with the focus guard counting from now; when none is left, the held stream is printed.
     pub fn resolved(&mut self, id: &str, now: Instant) -> Option<String> {
@@ -1828,8 +1840,29 @@ fn say_checked(s: &str) -> bool {
     if let Some(tx) = SINK.lock().unwrap().as_ref() {
         return tx.send(Out::Text(clean)).is_ok();
     }
+    // Rust's stdout swallows EBADF, so the write goes to descriptor 1 itself; what it buffered earlier goes out first, in order.
     let mut out = std::io::stdout().lock();
-    out.write_all(clean.as_bytes()).and_then(|_| out.flush()).is_ok()
+    out.flush().is_ok() && write_all_fd(1, clean.as_bytes())
+}
+
+/// Every byte of `bytes` written to `fd`, or `false` on the first error (an unwritable descriptor is an error, not a success).
+fn write_all_fd(fd: i32, mut bytes: &[u8]) -> bool {
+    while !bytes.is_empty() {
+        // SAFETY: the pointer and length are those of a live slice.
+        let n = unsafe { libc::write(fd, bytes.as_ptr().cast(), bytes.len()) };
+        if n < 0 {
+            match std::io::Error::last_os_error().kind() {
+                std::io::ErrorKind::Interrupted => continue,
+                std::io::ErrorKind::WouldBlock => std::thread::sleep(Duration::from_millis(1)),
+                _ => return false,
+            }
+        } else if n == 0 {
+            return false;
+        } else {
+            bytes = &bytes[n as usize..];
+        }
+    }
+    true
 }
 
 /// Standard input and standard output are one terminal device: both are terminals with the same device number, so what is printed is
@@ -2555,11 +2588,9 @@ pub fn run(home: &Path, ws_dir: &Path, mission: Option<String>, names: HashMap<S
             },
         );
         let _ = session.shared.reader.set(reader);
-        // A card shown before the reader started gets its discards now.
-        let screen = session.shared.screen.lock().unwrap();
-        if let (Some(c), Some(r)) = (screen.current().map(|c| c.generation), session.shared.reader.get()) {
-            r.arm(c);
-        }
+        // A card shown before the reader started was never armed. It is shown again under a new generation, and that generation
+        // arms only once its card and prompt are written and flushed (`Shared::print`).
+        session.shared.print(|s| s.reshow(Instant::now()));
     } else {
         let lines = tx.clone();
         std::thread::spawn(move || {
@@ -3609,6 +3640,30 @@ mod tests {
         assert!(answer_refusal(&card, Decision::Allow, true, read_before).unwrap().contains("ignored"));
         assert!(answer_refusal(&card, Decision::Deny, true, shown + Duration::from_millis(100)).is_some());
         assert_eq!(answer_refusal(&card, Decision::Allow, true, shown + FOCUS_GUARD), None);
+    }
+
+    #[test]
+    fn a_write_to_an_unwritable_descriptor_is_an_error() {
+        use std::os::fd::AsRawFd;
+        let ro = std::fs::File::open("/dev/null").unwrap();
+        assert!(!write_all_fd(ro.as_raw_fd(), b"allow? y = allow\n"), "a read-only descriptor takes no write");
+        assert!(!write_all_fd(-1, b"x"), "a closed descriptor takes no write");
+        let rw = std::fs::OpenOptions::new().write(true).open("/dev/null").unwrap();
+        assert!(write_all_fd(rw.as_raw_fd(), b"x"));
+    }
+
+    #[test]
+    fn a_card_shown_again_arms_only_when_it_is_printed() {
+        let mut s = Screen::new(true, false);
+        let t0 = Instant::now();
+        let first = s.card(card_of("amber", t0), t0);
+        assert!(!first.is_empty() && s.arm.take().is_some(), "a shown card asks to be armed");
+        let again = s.reshow(t0 + Duration::from_secs(1)).unwrap();
+        assert!(again.contains("allow? y = allow"), "the card and its prompt come again");
+        let g = s.current().unwrap().generation;
+        assert_eq!(s.arm, Some(g), "the new generation waits for its flush, and no earlier one stays armed");
+        assert!(g > 1);
+        assert!(Screen::new(true, false).reshow(t0).is_none(), "no card, nothing to arm");
     }
 
     #[test]
