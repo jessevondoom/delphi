@@ -10,31 +10,31 @@
     },
     {
       "level": 2,
-      "line": 20,
+      "line": 21,
       "number": "1",
       "title": "Scope and objectives"
     },
     {
       "level": 3,
-      "line": 38,
+      "line": 37,
       "number": "1.1",
       "title": "Non-goals"
     },
     {
       "level": 3,
-      "line": 45,
+      "line": 44,
       "number": "1.2",
       "title": "Options considered"
     },
     {
       "level": 3,
-      "line": 63,
+      "line": 62,
       "number": "1.3",
       "title": "Simpler alternative considered"
     },
     {
       "level": 2,
-      "line": 67,
+      "line": 66,
       "number": "2",
       "title": "Principles"
     },
@@ -46,79 +46,79 @@
     },
     {
       "level": 2,
-      "line": 101,
+      "line": 87,
       "number": "4",
       "title": "A: authorship when a role cannot write"
     },
     {
       "level": 2,
-      "line": 119,
+      "line": 103,
       "number": "5",
       "title": "F: a read-only tool floor per role (amends `specs/106` §4 item 4, `specs/126` §3)"
     },
     {
       "level": 2,
-      "line": 146,
+      "line": 121,
       "number": "6",
-      "title": "P: reads resolve in the caller's worktree (amends `specs/135` §20.6, §21 item 3)"
+      "title": "P: reads resolve in the caller's own worktree (amends `specs/135` §20.6, §21 item 3)"
     },
     {
       "level": 2,
-      "line": 159,
+      "line": 135,
       "number": "7",
       "title": "V: version skew (extends `specs/074` §12)"
     },
     {
       "level": 2,
-      "line": 173,
+      "line": 151,
       "number": "8",
       "title": "B: one build-slot register (amends `specs/135` §23)"
     },
     {
       "level": 2,
-      "line": 182,
+      "line": 159,
       "number": "9",
-      "title": "N: notifications and counted spec reads (amends `specs/087` §14.5)"
+      "title": "N: notifications and spec-read telemetry (amends `specs/087` §14.5)"
     },
     {
       "level": 2,
-      "line": 187,
+      "line": 164,
       "number": "10",
       "title": "Authority and trust"
     },
     {
       "level": 2,
-      "line": 195,
+      "line": 171,
       "number": "11",
       "title": "Acceptance criteria (each with its test, `specs/133`)"
     },
     {
       "level": 2,
-      "line": 215,
+      "line": 198,
       "number": "12",
       "title": "Verification Plan"
     },
     {
       "level": 2,
-      "line": 222,
+      "line": 206,
       "number": "13",
       "title": "Slices"
     },
     {
       "level": 2,
-      "line": 238,
+      "line": 222,
       "number": "14",
       "title": "Required review"
     },
     {
       "level": 2,
-      "line": 243,
+      "line": 227,
       "number": "15",
       "title": "Decisions for the operator"
     },
     {
       "level": 2,
-      "line": 255,
+      "line": 239,
       "number": "16",
       "title": "What is not verified"
     }
@@ -126,7 +126,7 @@
   "schema_version": 1,
   "source": {
     "path": "specs/157-host-sessions-turn-origin-role-read-floors-worktree-reads-version-skew-and-one-build-slot.md",
-    "sha256": "1ed69cc7092f80b5dedc21bd58e2fbf5a57b85815e7d0e3347ceb9f69be8adc2"
+    "sha256": "1a4a15302cb71114235dc1b351f8f0d5beab3906f016d1c5d7a0f9af2cbd28ae"
   },
   "source_status_at_hash": {
     "line": {
@@ -139,7 +139,7 @@
       },
       "text": "status: draft"
     },
-    "sha256": "1ed69cc7092f80b5dedc21bd58e2fbf5a57b85815e7d0e3347ceb9f69be8adc2",
+    "sha256": "1a4a15302cb71114235dc1b351f8f0d5beab3906f016d1c5d7a0f9af2cbd28ae",
     "word": "draft"
   },
   "spec": {
@@ -154,11 +154,11 @@
   "summary": {
     "kind": "quote",
     "span": {
-      "end": 1776,
-      "end_line": 22,
-      "line": 22,
-      "start": 1430
+      "end": 2171,
+      "end_line": 23,
+      "line": 23,
+      "start": 1895
     },
-    "text": "**The operator's words (2026-12-19, verbatim):** \"yeah draft a spec and make sure to inly include instructions relevant to all instances, not just this one\". So every rule below has to hold for any Delphi install and any host CLI: Claude Code, Copilot CLI, agy, Codex and any host added later. Host names appear only in mapping rows and examples."
+    "text": "**The operator's words (2026-12-19, verbatim):** \"yeah draft a spec and make sure to inly include instructions relevant to all instances, not just this one\". So every rule here holds for any Delphi install and any host CLI. Host names appear only in mapping rows and examples."
   }
 }
