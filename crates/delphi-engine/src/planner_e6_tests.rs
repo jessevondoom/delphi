@@ -241,6 +241,60 @@ async fn ac_e6_6_a_revision_between_classification_and_commit_is_classified_agai
     assert!(events_of(&f, "setting.changed").is_empty());
 }
 
+/// specs/058 AC-E6-6 (red-team read t-054, P1 1): an honouring writer that arrives between the classification and the commit (the
+/// operator setting the same role's tier from the console) waits for the commit. The tainted change commits against the revision it was
+/// classified on, and the operator's write lands after it: never a commit under a decision made on an older revision.
+#[tokio::test(flavor = "multi_thread")]
+async fn ac_e6_6_a_concurrent_writer_waits_for_the_classified_commit() {
+    let _one = one_at_a_time().await;
+    let f = setup(with(child_reads(Some(VENDOR)), vec![Step::tool("s1", "change_setting", json!({"key": "role_tier.architect", "value": "workhorse", "quote": SAY})), Step::text("ok")]), 5.0, |_| {});
+    let ws = f.engine.ws.dir.clone();
+    let mut o = crate::settings_store::load(&ws);
+    o.role_tier.insert("architect".into(), "frontier".into());
+    crate::settings_store::save(&ws, &o).unwrap();
+    let writer: Arc<std::sync::Mutex<Option<tokio::task::JoinHandle<()>>>> = Default::default();
+    let (e, m, slot) = (f.engine.clone(), f.m.clone(), writer.clone());
+    seam::set(
+        &ws,
+        seam::Act::BetweenSetting(Arc::new(move || {
+            let (e, m) = (e.clone(), m.clone());
+            *slot.lock().unwrap() = Some(tokio::spawn(async move {
+                let fast = crate::settings_store::Setting::RoleTier { role: "architect".into(), tier: Some("fast".into()) };
+                e.apply_setting(&m, &fast, "operator", None, "", None).await.unwrap();
+            }));
+        })),
+    );
+    attended(&f, SAY).await;
+    let handle = writer.lock().unwrap().take().expect("the writer started");
+    handle.await.unwrap();
+    let changed: Vec<(String, Value)> = events_of(&f, "setting.changed").into_iter().map(|e| (e.payload["new"].as_str().unwrap_or("").to_string(), e.payload["tier"].clone())).collect();
+    assert_eq!(changed, vec![("workhorse".to_string(), json!("L0")), ("fast".to_string(), Value::Null)], "the classified commit first, then the operator's write");
+    assert_eq!(crate::settings_store::load(&ws).role_tier["architect"], "fast");
+}
+
+/// specs/058 AC-E6-6 (red-team read t-054, P1 2): an attended turn below the threshold, interrupted and resumed after a restart, still
+/// refuses a timer: its policy scope is on record (`task.created` `attended`), not only in the daemon's memory.
+#[tokio::test(flavor = "multi_thread")]
+async fn ac_e6_6_a_resumed_attended_turn_still_refuses_a_timer() {
+    let _one = one_at_a_time().await;
+    let f = setup(with(child_reads(Some(VENDOR)), vec![Step::Hang]), 5.0, |_| {});
+    let task = spawn_attended(&f, "have the architect read it");
+    for _ in 0..2000 {
+        if f.model.requests().len() == 4 {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    }
+    task.abort();
+    let _ = task.await;
+    assert_eq!(events_of(&f, "task.created")[0].payload["attended"], true, "the scope is on record");
+    let f2 = f.restart(vec![Step::tool("t1", "timer", json!({"action": "set", "in_secs": 600, "note": "n"})), Step::text("ok")]);
+    let plan = f2.engine.recover_mission(&f2.m).await.unwrap().unwrap();
+    f2.engine.resume_task(&f2.m, &plan.rec, "t_0001").await.unwrap();
+    assert!(f2.engine.timers.pending().is_empty() && events_of(&f2, "timer.set").is_empty(), "no timer after the restart");
+    assert!(bodies(&f2).last().unwrap().contains(TAINTED_LINE));
+}
+
 /// specs/058 AC-E6-6: at or above the threshold the same calls behave as on `main`: at `L5` a quoted change applies, unmarked. (At `L3`
 /// and `L4` the call takes `main`'s unchanged suggestion branch; the test workspace has no source at those tiers.)
 #[tokio::test(flavor = "multi_thread")]

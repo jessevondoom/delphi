@@ -1499,6 +1499,10 @@ impl Engine {
             let readonly = self.readonly_tasks.lock().unwrap().contains(&readonly_key(&m.id, &task_id));
             let ceiling = parent.as_ref().map(|p| p.ceiling()).unwrap_or(delphi_core::provenance::Tier::L5);
             let mut created = EventEnvelope::new(&m.id, "task.created", json!({"prompt": prompt, "target": target, "bundle_agent": bundle_agent, "source": if operator_task { "operator" } else if readonly { "host" } else if from_handoff { "handoff" } else { "timer" }, "ceiling": ceiling.as_str(), "readonly": readonly}));
+            // `specs/058` §24.19 rule 4: the attended chat turn's policy scope is on record, so a turn resumed after a restart keeps it.
+            if self.attended_tasks.lock().unwrap().contains(&readonly_key(&m.id, &task_id)) {
+                created.payload["attended"] = json!(true);
+            }
             if let Some(by) = &by {
                 created.payload["by"] = json!(by);
             }
@@ -4086,7 +4090,7 @@ impl Engine {
         let at = |t: i64| delphi_core::time::format_unix_millis(t, 0).replace(".000Z", "Z");
         // `specs/058` §24.19 rule 4(a): the orchestrator's attended chat turn below the acting threshold neither creates nor changes a
         // timer. Other spans keep `main`'s rule: the timer carries the ceiling it was set at.
-        if matches!(args["action"].as_str(), Some("set" | "cancel")) && sc.span.ceiling() < crate::session::ACTING_THRESHOLD && self.attended_turn(&sc.m, &sc.task_id, &sc.role, sc.depth) {
+        if matches!(args["action"].as_str(), Some("set" | "cancel")) && sc.span.ceiling() < crate::session::ACTING_THRESHOLD && self.rule4_scope(sc) {
             return Ok(tool_result_error(crate::planner_inputs::tainted_refusal("a timer", sc.span.ceiling())));
         }
         match args["action"].as_str() {
@@ -4162,6 +4166,22 @@ impl Engine {
             go.notified().await;
         }
         Ok(tools::ToolResult { content: crate::planner_inputs::labelled(&role, ceiling, &result.content), is_error: result.is_error })
+    }
+
+    /// Whether `specs/058` §24.19 rule 4 governs this span: the orchestrator's attended chat turn, including one resumed after a restart
+    /// (the in-memory mark is gone, so the `attended` its `task.created` recorded decides). A depth-0 orchestrator span whose log cannot be
+    /// read is treated as in scope: its scope cannot be verified, so it fails closed.
+    pub(crate) fn rule4_scope(&self, sc: &SpanCtx) -> bool {
+        if self.attended_turn(&sc.m, &sc.task_id, &sc.role, sc.depth) {
+            return true;
+        }
+        if sc.depth != 0 || sc.role != "orchestrator" {
+            return false;
+        }
+        match sc.m.replay() {
+            Ok(events) => events.iter().any(|e| e.kind == "task.created" && e.task_id.as_deref() == Some(sc.task_id.as_str()) && e.payload["attended"] == true),
+            Err(_) => true,
+        }
     }
 
     /// The trusted planner's admission records: the turn's lowered ceiling first, then the admission and the input record.

@@ -12,6 +12,11 @@ use delphi_core::provenance::Tier;
 use serde_json::{json, Value};
 use std::sync::Arc;
 
+/// Held by every settings writer (`Engine::apply_setting`, `change_setting`, the console's `budget.set`) for the whole of its write, and by
+/// `change_setting` from its classification to its commit (`specs/058` §24.19 rule 4(b)), so no write lands between a decision and the
+/// change it decided.
+pub(crate) static SETTINGS_WRITE: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
 /// How many times the orchestrator raises one role to one tier, in a mission, before Delphi suggests making it the role's default.
 pub const RAISES_BEFORE_A_SUGGESTION: usize = 3;
 
@@ -51,6 +56,7 @@ impl Engine {
     /// Make one change and log it. `by` is `operator` (their command), `prompt` (asked for in their words, verified) or `suggestion` (they
     /// accepted one); `suggestion` names the suggestion that was accepted.
     pub async fn apply_setting(&self, m: &Arc<MissionState>, s: &Setting, by: &str, quote: Option<&str>, reason: &str, suggestion: Option<&str>) -> Result<Applied, String> {
+        let _held = SETTINGS_WRITE.lock().await;
         self.apply_setting_at(m, s, by, quote, reason, suggestion, None).await
     }
 
@@ -146,7 +152,7 @@ impl Engine {
             raw.push((c["key"].as_str().unwrap_or("").to_string(), value(&c["value"])));
         }
         // Rule 4(b) is the attended chat turn's (the scope of §24.19); every other span keeps `main`'s rule below.
-        let tainted = sc.span.ceiling() < crate::session::ACTING_THRESHOLD && self.attended_turn(&sc.m, &sc.task_id, &sc.role, sc.depth);
+        let tainted = sc.span.ceiling() < crate::session::ACTING_THRESHOLD && self.rule4_scope(sc);
         let refused = || tool_result_error(crate::planner_inputs::tainted_refusal("a setting that widens authority, or one Delphi cannot classify", sc.span.ceiling()));
         if raw.is_empty() || raw.iter().any(|(k, v)| k.is_empty() || v.is_none()) {
             return Ok(if tainted { refused() } else { tool_result_error(format!("change_setting needs `key` and `value`. Settable: {}", settings_store::SETTABLE)) });
@@ -159,9 +165,16 @@ impl Engine {
                 Err(e) => return Ok(tool_result_error(e)),
             }
         }
-        if tainted && !self.widens_nothing(&sc.m, &settings) {
-            return Ok(refused());
-        }
+        // Held from the classification to the commit: every settings writer honours it.
+        let held = SETTINGS_WRITE.lock().await;
+        let decided = if tainted {
+            match self.widens_nothing(&sc.m, &settings) {
+                Some(rev) => Some(rev),
+                None => return Ok(refused()),
+            }
+        } else {
+            None
+        };
         let quote = args["quote"].as_str().unwrap_or("").trim();
         let reason = args["reason"].as_str().unwrap_or("");
         let m = &sc.m;
@@ -169,6 +182,10 @@ impl Engine {
         let prompt = events.iter().find(|e| e.kind == "task.created" && e.task_id.as_deref() == Some(sc.task_id.as_str()) && e.payload["source"] == "operator").and_then(|e| e.payload["prompt"].as_str()).unwrap_or("");
         let quoted = sc.depth == 0 && !quote.is_empty() && quoted_from(prompt, quote);
         if quoted && (tainted || sc.span.ceiling() == Tier::L5) {
+            // Compare-and-set: the revision the change was classified against must still be the one it is written to.
+            if decided.as_ref().is_some_and(|rev| *rev != self.settings_revision(m)) {
+                return Ok(refused());
+            }
             let tier = tainted.then(|| sc.span.ceiling());
             let mut said = Vec::new();
             for s in &settings {
@@ -177,8 +194,10 @@ impl Engine {
                     Err(e) => return Ok(tool_result_error(e)),
                 }
             }
+            drop(held);
             return Ok(ToolResult { content: format!("{} (Tell the operator exactly this.)", said.join(" ")), is_error: false });
         }
+        drop(held);
         let why = if quote.is_empty() { "you did not quote the operator's words, so it is only a suggestion" } else if sc.depth != 0 { "only the operator's own task can change a setting; this one was dispatched" } else if sc.span.ceiling() != Tier::L5 && !tainted { "something untrusted has been read in this task, so a setting cannot be changed from it" } else { "the quote is not in the operator's message" };
         let by = if quote.is_empty() { "model" } else { "prompt" };
         let mut ids = Vec::new();
@@ -199,12 +218,13 @@ impl Engine {
         (settings_store::load(&self.ws.dir), m.budget.lock().unwrap().cap_micro(), *self.pace.lock().unwrap())
     }
 
-    /// `specs/058` §24.19 rule 4(b): does the whole change widen nothing against one settings revision? Classified, then compared with the
-    /// revision again just before the commit; a revision that changed in between is classified again, and a second change refuses.
-    fn widens_nothing(&self, m: &MissionState, settings: &[Setting]) -> bool {
+    /// `specs/058` §24.19 rule 4(b): does the whole change widen nothing against one settings revision? Returns the revision it decided
+    /// against, which the caller compares again at its commit. A revision that changed after the first classification is classified
+    /// again; a second change refuses. Called with [`SETTINGS_WRITE`] held, so only a writer that skips it can move the revision.
+    fn widens_nothing(&self, m: &MissionState, settings: &[Setting]) -> Option<Revision> {
         let mut rev = self.settings_revision(m);
         if !settings.iter().all(|s| self.widens(s, &rev) == Some(false)) {
-            return false;
+            return None;
         }
         #[cfg(test)]
         if let Some(crate::planner_inputs::seam::Act::BetweenSetting(f)) = crate::planner_inputs::seam::take(&self.ws.dir) {
@@ -213,14 +233,14 @@ impl Engine {
         for _ in 0..2 {
             let now = self.settings_revision(m);
             if now == rev {
-                return true;
+                return Some(rev);
             }
             if !settings.iter().all(|s| self.widens(s, &now) == Some(false)) {
-                return false;
+                return None;
             }
             rev = now;
         }
-        false
+        None
     }
 
     /// Whether one change widens what work may do or spend, against `rev`; `None` when the values cannot be compared. Raising the budget
