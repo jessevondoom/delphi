@@ -344,9 +344,9 @@ The tests of 20.3, run in the workspace gate; then, on the next spec the archite
 
 Whether the check changes outcomes: it measures that the section exists, not the quality of the reasoning in it.
 
-### 20.7 Erratum 124-A1-E1 (draft, 2026-12-20): the architect's §3 text goes to the skill; AGENT.md carries one line
+### 20.7 Erratum 124-A1-E1 (approved 2026-12-20, revision 2): the architect's §3 text goes to the skill; AGENT.md carries one line
 
-**Status: draft, revision 2.** Drafted by the architect (scribe: the orchestrator) after A1-S1's build was blocked; revision 2 answers the cross-family `red-team` read t_0049 (changes; no P0; two P1s, one P2). Not in force until the operator approves it.
+**Status: approved, revision 2, at `8669ba7cd2012960c6b1734c6a47c8239dadb47a`.** `approved_by: operator (2026-12-20)  # on the operator's words, "approve 124-A1-E1 at 8669ba7cd with the Council waiver"`, recorded by the orchestrator session that holds the operator's turn (`specs/135` §20.3). Those words waive the Council review; the review is the cross-family `red-team` read t_0049 (no P0), answered by revision 2. Drafted by the architect (scribe: the orchestrator) after A1-S1's build was blocked; revision 2 answers the cross-family `red-team` read t_0049 (changes; no P0; two P1s, one P2).
 
 The build of A1-S1 found that §20.4's `agents/architect/AGENT.md` §3 text makes the architect's compact pack 22,275 bytes. That is over the 21,517 that `specs/106` AC-106-A9-4 allows (`home::pack_size_tests::no_compact_pack_grew_with_the_a9_compaction`). The pack was 21,402 bytes before, so about 115 bytes are free. The compact pack carries all of AGENT.md §3; it carries no skill. This erratum moves the rule and drops no rule (`specs/106`-A9: "without losing a rule").
 
