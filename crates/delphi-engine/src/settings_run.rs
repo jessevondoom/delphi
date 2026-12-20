@@ -51,6 +51,12 @@ impl Engine {
     /// Make one change and log it. `by` is `operator` (their command), `prompt` (asked for in their words, verified) or `suggestion` (they
     /// accepted one); `suggestion` names the suggestion that was accepted.
     pub async fn apply_setting(&self, m: &Arc<MissionState>, s: &Setting, by: &str, quote: Option<&str>, reason: &str, suggestion: Option<&str>) -> Result<Applied, String> {
+        self.apply_setting_at(m, s, by, quote, reason, suggestion, None).await
+    }
+
+    /// As [`Engine::apply_setting`], the change marked with the tier of the turn that made it (`specs/058` §24.19 rule 4A).
+    #[allow(clippy::too_many_arguments)]
+    async fn apply_setting_at(&self, m: &Arc<MissionState>, s: &Setting, by: &str, quote: Option<&str>, reason: &str, suggestion: Option<&str>, tier: Option<Tier>) -> Result<Applied, String> {
         let applied = match s {
             Setting::RoleTier { role, tier } => {
                 let shipped = self.ws.load_manifest(role).map(|mf| mf.tier().to_string()).map_err(|e| format!("cannot read the `{}` manifest: {:?}", role, e))?;
@@ -106,7 +112,11 @@ impl Engine {
                 Applied { key: s.key(), old: old.as_str().into(), new: pace.as_str().into(), text: text.trim().to_string() }
             }
         };
-        let _ = m.append(EventEnvelope::new(&m.id, "setting.changed", json!({"key": applied.key, "old": applied.old, "new": applied.new, "by": by, "quote": quote, "reason": reason, "suggestion": suggestion, "text": applied.text}))).await;
+        let mut changed = json!({"key": applied.key, "old": applied.old, "new": applied.new, "by": by, "quote": quote, "reason": reason, "suggestion": suggestion, "text": applied.text});
+        if let Some(t) = tier {
+            changed["tier"] = json!(t.as_str());
+        }
+        let _ = m.append(EventEnvelope::new(&m.id, "setting.changed", changed)).await;
         Ok(applied)
     }
 
@@ -124,36 +134,110 @@ impl Engine {
 
     /// The `change_setting` tool. Applied only when the operator really asked: this is the root task of a console message, nothing untrusted has
     /// been read in it, and `quote` is the operator's own words from that message. Anything else becomes a suggestion, and the reply says so.
+    /// In the attended chat turn below the acting threshold, `specs/058` §24.19 rule 4(b): the whole change is classified first, and one that widens anything, or that
+    /// Delphi cannot classify, is refused whole; a quoted change that widens nothing applies, marked with the turn's tier.
     pub(crate) async fn exec_settings(self: &Arc<Self>, sc: &SpanCtx, args: &Value) -> Result<ToolResult, EngineError> {
-        let (Some(key), Some(value)) = (args["key"].as_str(), args["value"].as_str().map(String::from).or_else(|| args["value"].as_f64().map(|n| n.to_string()))) else {
-            return Ok(tool_result_error(format!("change_setting needs `key` and `value`. Settable: {}", settings_store::SETTABLE)));
-        };
-        let setting = match settings_store::parse(key, &json!(value), &self.working_roles()) {
-            Ok(s) => s,
-            Err(e) => return Ok(tool_result_error(e)),
-        };
+        let value = |v: &Value| v.as_str().map(String::from).or_else(|| v.as_f64().map(|n| n.to_string()));
+        let mut raw: Vec<(String, Option<String>)> = Vec::new();
+        if let Some(key) = args["key"].as_str() {
+            raw.push((key.to_string(), value(&args["value"])));
+        }
+        for c in args["changes"].as_array().into_iter().flatten() {
+            raw.push((c["key"].as_str().unwrap_or("").to_string(), value(&c["value"])));
+        }
+        // Rule 4(b) is the attended chat turn's (the scope of §24.19); every other span keeps `main`'s rule below.
+        let tainted = sc.span.ceiling() < crate::session::ACTING_THRESHOLD && self.attended_turn(&sc.m, &sc.task_id, &sc.role, sc.depth);
+        let refused = || tool_result_error(crate::planner_inputs::tainted_refusal("a setting that widens authority, or one Delphi cannot classify", sc.span.ceiling()));
+        if raw.is_empty() || raw.iter().any(|(k, v)| k.is_empty() || v.is_none()) {
+            return Ok(if tainted { refused() } else { tool_result_error(format!("change_setting needs `key` and `value`. Settable: {}", settings_store::SETTABLE)) });
+        }
+        let mut settings = Vec::new();
+        for (k, v) in &raw {
+            match settings_store::parse(k, &json!(v), &self.working_roles()) {
+                Ok(s) => settings.push(s),
+                Err(_) if tainted => return Ok(refused()),
+                Err(e) => return Ok(tool_result_error(e)),
+            }
+        }
+        if tainted && !self.widens_nothing(&sc.m, &settings) {
+            return Ok(refused());
+        }
         let quote = args["quote"].as_str().unwrap_or("").trim();
         let reason = args["reason"].as_str().unwrap_or("");
         let m = &sc.m;
         let events = m.replay().unwrap_or_default();
         let prompt = events.iter().find(|e| e.kind == "task.created" && e.task_id.as_deref() == Some(sc.task_id.as_str()) && e.payload["source"] == "operator").and_then(|e| e.payload["prompt"].as_str()).unwrap_or("");
-        let asked = sc.depth == 0 && sc.span.ceiling() == Tier::L5 && !quote.is_empty() && quoted_from(prompt, quote);
-        if asked {
-            return Ok(match self.apply_setting(m, &setting, "prompt", Some(quote), reason, None).await {
-                Ok(a) => ToolResult { content: format!("{} (Tell the operator exactly this.)", a.text), is_error: false },
-                Err(e) => tool_result_error(e),
-            });
+        let quoted = sc.depth == 0 && !quote.is_empty() && quoted_from(prompt, quote);
+        if quoted && (tainted || sc.span.ceiling() == Tier::L5) {
+            let tier = tainted.then(|| sc.span.ceiling());
+            let mut said = Vec::new();
+            for s in &settings {
+                match self.apply_setting_at(m, s, "prompt", Some(quote), reason, None, tier).await {
+                    Ok(a) => said.push(a.text),
+                    Err(e) => return Ok(tool_result_error(e)),
+                }
+            }
+            return Ok(ToolResult { content: format!("{} (Tell the operator exactly this.)", said.join(" ")), is_error: false });
         }
-        let why = if quote.is_empty() { "you did not quote the operator's words, so it is only a suggestion" } else if sc.depth != 0 { "only the operator's own task can change a setting; this one was dispatched" } else if sc.span.ceiling() != Tier::L5 { "something untrusted has been read in this task, so a setting cannot be changed from it" } else { "the quote is not in the operator's message" };
+        let why = if quote.is_empty() { "you did not quote the operator's words, so it is only a suggestion" } else if sc.depth != 0 { "only the operator's own task can change a setting; this one was dispatched" } else if sc.span.ceiling() != Tier::L5 && !tainted { "something untrusted has been read in this task, so a setting cannot be changed from it" } else { "the quote is not in the operator's message" };
         let by = if quote.is_empty() { "model" } else { "prompt" };
-        let id = self.suggest_setting(m, &setting, if reason.is_empty() { "the orchestrator proposed it" } else { reason }, by).await;
+        let mut ids = Vec::new();
+        for s in &settings {
+            ids.push(self.suggest_setting(m, s, if reason.is_empty() { "the orchestrator proposed it" } else { reason }, by).await);
+        }
         Ok(ToolResult {
-            content: match id {
-                Some(id) => format!("Not applied: {}. It is recorded as suggestion {} for the operator, who accepts it with `/settings accept {}`. Tell them it is waiting.", why, id, id.trim_start_matches("sg_")),
-                None => format!("Not applied: {}. The same suggestion is already waiting for the operator (`/settings`).", why),
+            content: match ids.into_iter().flatten().collect::<Vec<_>>().as_slice() {
+                [] => format!("Not applied: {}. The same suggestion is already waiting for the operator (`/settings`).", why),
+                ids => format!("Not applied: {}. It is recorded as suggestion {} for the operator, who accepts it with `/settings accept {}`. Tell them it is waiting.", why, ids.join(", "), ids[0].trim_start_matches("sg_")),
             },
             is_error: false,
         })
+    }
+
+    /// The settings revision a change is classified against: the overrides on disk, the mission's budget cap and the pace, read together.
+    fn settings_revision(&self, m: &MissionState) -> Revision {
+        (settings_store::load(&self.ws.dir), m.budget.lock().unwrap().cap_micro(), *self.pace.lock().unwrap())
+    }
+
+    /// `specs/058` §24.19 rule 4(b): does the whole change widen nothing against one settings revision? Classified, then compared with the
+    /// revision again just before the commit; a revision that changed in between is classified again, and a second change refuses.
+    fn widens_nothing(&self, m: &MissionState, settings: &[Setting]) -> bool {
+        let mut rev = self.settings_revision(m);
+        if !settings.iter().all(|s| self.widens(s, &rev) == Some(false)) {
+            return false;
+        }
+        #[cfg(test)]
+        if let Some(crate::planner_inputs::seam::Act::BetweenSetting(f)) = crate::planner_inputs::seam::take(&self.ws.dir) {
+            f();
+        }
+        for _ in 0..2 {
+            let now = self.settings_revision(m);
+            if now == rev {
+                return true;
+            }
+            if !settings.iter().all(|s| self.widens(s, &now) == Some(false)) {
+                return false;
+            }
+            rev = now;
+        }
+        false
+    }
+
+    /// Whether one change widens what work may do or spend, against `rev`; `None` when the values cannot be compared. Raising the budget
+    /// cap or a role's starting tier widens; display and pace widen nothing. Permissions, endpoints, access, hooks and the relay are not
+    /// settable here at all (`settings_store::parse`).
+    fn widens(&self, s: &Setting, rev: &Revision) -> Option<bool> {
+        let rank = |t: &str| ["fast", "workhorse", "frontier"].iter().position(|x| *x == t);
+        match s {
+            Setting::RoleTier { role, tier } => {
+                let shipped = self.ws.load_manifest(role).ok().map(|mf| mf.tier().to_string());
+                let old = rev.0.role_tier.get(role).cloned().or_else(|| shipped.clone())?;
+                let new = tier.clone().or(shipped)?;
+                Some(rank(&new)? > rank(&old)?)
+            }
+            Setting::MissionBudget { usd } => Some(delphi_core::budget::usd_to_micro(*usd) > rev.1),
+            Setting::ReduceMotion { .. } | Setting::Pace { .. } => Some(false),
+        }
     }
 
     /// After the orchestrator raises a role above its default for a task: if it keeps doing that, suggest making it the default (Delphi
@@ -172,6 +256,9 @@ impl Engine {
     }
 }
 
+/// A settings revision: the overrides on disk, the mission's budget cap (micro-dollars) and the pace.
+type Revision = (settings_store::Overrides, u64, crate::route::Pace);
+
 /// The tool the orchestrator is offered.
 pub fn def() -> delphi_adapter::claude::ToolDef {
     delphi_adapter::claude::ToolDef {
@@ -179,7 +266,8 @@ pub fn def() -> delphi_adapter::claude::ToolDef {
         description: format!("Change one Delphi setting the operator asked you to change, and tell them exactly what changed. Put the operator's own words that ask for it in `quote`, copied exactly from their message; without a verifiable quote nothing is changed and the change waits as a suggestion for them to accept. Settable: {}. Do not use it to change anything the operator did not ask for.", settings_store::SETTABLE),
         input_schema: json!({"type": "object", "required": ["key", "value"], "properties": {
             "key": {"type": "string"}, "value": {"type": "string"},
-            "quote": {"type": "string"}, "reason": {"type": "string"}}}),
+            "quote": {"type": "string"}, "reason": {"type": "string"},
+            "changes": {"type": "array", "description": "More keys to change in the same call, each {key, value}; applied together or not at all", "items": {"type": "object", "properties": {"key": {"type": "string"}, "value": {"type": "string"}}}}}}),
     }
 }
 

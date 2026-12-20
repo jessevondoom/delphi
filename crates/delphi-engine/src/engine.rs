@@ -664,6 +664,8 @@ pub(crate) struct SpanCtx {
     pub(crate) ask: Option<std::sync::Arc<crate::ask_seat::AskSeat>>,
     /// This span belongs to a host-originated task: no writes, no commands, no timers, no settings, no connectors.
     pub(crate) readonly: bool,
+    /// The span's lowered ceiling could not be put on record (`specs/058` §24.19 rule 2): every further effect is denied.
+    pub(crate) ceiling_unverified: bool,
     /// A harness was already tried for this span (and failed for a reason that is not a spent quota, so the pool does not know).
     pub(crate) harness_tried: std::sync::atomic::AtomicBool,
     /// The Claude seat (endpoint id) the harness is being tried on, so the connector evidence and the "gate not verified" fallback are
@@ -775,7 +777,7 @@ impl Engine {
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn span_ctx(&self, m: &Arc<MissionState>, task_id: &str, span_id: &str, depth: u32, span: Span, handoff: &HandoffEnvelope, manifest: AgentManifest, bundle_agent: Option<crate::bundle_load::LoadedAgent>, history: &[Turn], tier: String, family: String, thinking: u32) -> SpanCtx {
         let seat_readonly = self.readonly_handoffs.lock().unwrap().contains(&readonly_key(&m.id, &handoff.handoff_id));
-        SpanCtx { served_tier: Mutex::new(None), m: m.clone(), task_id: task_id.to_string(), span_id: span_id.to_string(), role: handoff.target_agent.clone(), guard: self.guard_for(&manifest), manifest, span: span.under(self.settings.taint_table), depth, tier, family, thinking, child_escalation: None, content_ref: None, last_key: Mutex::new(None), parked: Mutex::new(None), blocked_since: Mutex::new(None), avoid_families: handoff.routing_directive.avoid_families.clone(), said_homogeneous: Mutex::new(false), harness_tried: std::sync::atomic::AtomicBool::new(false), connector_seat: Mutex::new(None), toolless: self.toolless.lock().unwrap().contains(&handoff.handoff_id), forge_read: self.forge_reads.lock().unwrap().get(&handoff.handoff_id).cloned(), forge: None, ask: self.ask_seats.lock().unwrap().get(&handoff.handoff_id).cloned(), readonly: self.readonly_tasks.lock().unwrap().contains(&readonly_key(&m.id, task_id)) || seat_readonly, output_schema: self.schemas.lock().unwrap().get(&handoff.handoff_id).cloned(), json_retry: None, half_budget: false, bundle_agent, streak: Default::default(), lp: crate::loopctl::SpanLoop::from_history(history), seats: Default::default(), council_seat: false, task: handoff.task_text(), read_noted: false, investigate_in: None, investigation: None, plan: None }
+        SpanCtx { served_tier: Mutex::new(None), m: m.clone(), task_id: task_id.to_string(), span_id: span_id.to_string(), role: handoff.target_agent.clone(), guard: self.guard_for(&manifest), manifest, span: span.under(self.settings.taint_table), depth, tier, family, thinking, child_escalation: None, content_ref: None, last_key: Mutex::new(None), parked: Mutex::new(None), blocked_since: Mutex::new(None), avoid_families: handoff.routing_directive.avoid_families.clone(), said_homogeneous: Mutex::new(false), harness_tried: std::sync::atomic::AtomicBool::new(false), connector_seat: Mutex::new(None), toolless: self.toolless.lock().unwrap().contains(&handoff.handoff_id), forge_read: self.forge_reads.lock().unwrap().get(&handoff.handoff_id).cloned(), forge: None, ask: self.ask_seats.lock().unwrap().get(&handoff.handoff_id).cloned(), readonly: self.readonly_tasks.lock().unwrap().contains(&readonly_key(&m.id, task_id)) || seat_readonly, output_schema: self.schemas.lock().unwrap().get(&handoff.handoff_id).cloned(), json_retry: None, half_budget: false, bundle_agent, streak: Default::default(), lp: crate::loopctl::SpanLoop::from_history(history), seats: Default::default(), council_seat: false, task: handoff.task_text(), read_noted: false, ceiling_unverified: false, investigate_in: None, investigation: None, plan: None }
     }
 
     /// The CLI's own tools a carrier could give this span: the ceiling of what a launch may hold natively. A Builder's is the standard set of
@@ -1518,14 +1520,6 @@ impl Engine {
                 out.text = if out.text.trim().is_empty() { reply } else { format!("{}\n\n{reply}", out.text) };
                 out.ceiling = out.ceiling.min(ceiling);
                 Ok(out)
-            }
-            // The task failed after the reader answered or a child reported to the display only (`specs/058` §24.15 item 4): what
-            // the operator was to read is kept in the log at its tier, not dropped with the task.
-            (Err(e), Some((reply, ceiling))) => {
-                let mut kept = EventEnvelope::new(&m.id, crate::planner_inputs::UNDELIVERED, json!({"text": reply, "tier": ceiling.as_str()}));
-                kept.task_id = Some(task_id.clone());
-                m.append(kept).await?;
-                Err(e)
             }
             (other, _) => other,
         };
@@ -3302,6 +3296,11 @@ impl Engine {
     /// that has read a `noted` entry (text a host or the web left in the knowledge base) is refused every tool, `dispatch` included, for
     /// the rest of the span; the check is on the result of every tool, so a path added later is covered without being named here.
     pub(crate) async fn exec_tool(self: &Arc<Self>, sc: &mut SpanCtx, call_id: &str, name: &str, args: &Value, rec: &Option<Arc<Recovered>>) -> Result<tools::ToolResult, EngineError> {
+        // `specs/058` §24.19 rule 2: every effect is checked against the span's ceiling when it starts (below, and in each tool's own
+        // gate); one whose ceiling could not be recorded and verified is denied, whatever tier was last recorded.
+        if sc.ceiling_unverified {
+            return Ok(tool_result_error(crate::planner_inputs::UNVERIFIED));
+        }
         if sc.read_noted {
             return Ok(tool_result_error(crate::host_noted::READ_REFUSAL));
         }
@@ -4085,6 +4084,11 @@ impl Engine {
         use crate::timers::{relative, NewTimer};
         let now = (self.clock_unix)();
         let at = |t: i64| delphi_core::time::format_unix_millis(t, 0).replace(".000Z", "Z");
+        // `specs/058` §24.19 rule 4(a): the orchestrator's attended chat turn below the acting threshold neither creates nor changes a
+        // timer. Other spans keep `main`'s rule: the timer carries the ceiling it was set at.
+        if matches!(args["action"].as_str(), Some("set" | "cancel")) && sc.span.ceiling() < crate::session::ACTING_THRESHOLD && self.attended_turn(&sc.m, &sc.task_id, &sc.role, sc.depth) {
+            return Ok(tool_result_error(crate::planner_inputs::tainted_refusal("a timer", sc.span.ceiling())));
+        }
         match args["action"].as_str() {
             Some("set") => {
                 let at_unix = match args["at"].as_str() {
@@ -4131,44 +4135,47 @@ impl Engine {
 
     async fn exec_dispatch(self: &Arc<Self>, sc: &mut SpanCtx, call_id: &str, args: &Value, rec: &Option<Arc<Recovered>>) -> Result<tools::ToolResult, EngineError> {
         let (result, child) = self.dispatch_child(sc, call_id, args, rec).await?;
-        // `specs/058` §24.15 item 4, AC-E4-3 (E4-S2 part 2a): the trusted planner (the orchestrator's attended chat turn, and no other
-        // parent) gets a child's result as text only when the child's final ceiling is at or above the acting threshold. Otherwise
-        // the operator's display shows it, the planner gets Delphi's line, and the planner is not tainted by text it never saw. A
-        // resumed child whose start recorded no ceiling is read as `L0` (`recovery`), so it never counts as trusted.
-        if let Some((ceiling, status, role)) = &child {
-            if self.attended_turn(&sc.m, &sc.task_id, &sc.role, sc.depth) {
-                match crate::planner_inputs::admit(role, *ceiling) {
-                    crate::planner_inputs::Admission::Planner(tier) => {
-                        sc.m.append(sc.ev(crate::planner_inputs::ADMISSION, json!({"role": role, "final_tier": tier.as_str(), "admitted": true}))).await?;
-                        sc.m.append(sc.ev(crate::planner_inputs::EVENT, crate::planner_inputs::child_record(role, tier))).await?;
-                    }
-                    crate::planner_inputs::Admission::Display { tier, line } => {
-                        sc.m.append(sc.ev(crate::planner_inputs::ADMISSION, json!({"role": role, "final_tier": tier.as_str(), "admitted": false}))).await?;
-                        let block = crate::planner_inputs::display_block(role, tier, &result.content);
-                        {
-                            let mut replies = self.talk_replies.lock().unwrap();
-                            let entry = replies.entry(readonly_key(&sc.m.id, &sc.task_id)).or_insert((String::new(), tier));
-                            entry.0 = if entry.0.is_empty() { block } else { format!("{}\n\n{block}", entry.0) };
-                            entry.1 = entry.1.min(tier);
-                        }
-                        if let NodeStatus::Escalated(r) = status {
-                            sc.child_escalation = Some(format!("the dispatched `{role}` halted: {r}"));
-                        }
-                        return Ok(tools::ToolResult { content: line, is_error: false });
-                    }
-                }
-            }
+        let Some((ceiling, status, role)) = child else { return Ok(result) };
+        if let NodeStatus::Escalated(r) = &status {
+            sc.child_escalation = Some(format!("the dispatched `{role}` halted: {r}"));
         }
-        if let Some((ceiling, status, role)) = child {
-            // What the child read is now in the parent's context: the parent inherits the child's taint.
-            if sc.span.observe_input_from(ceiling, &format!("the result of the dispatched {role}")) {
+        // What the child read is now in the parent's context: the parent inherits the child's taint. A resumed child whose start
+        // recorded no ceiling is read as `L0` (`recovery`).
+        let lowered = sc.span.observe_input_from(ceiling, &format!("the result of the dispatched {role}"));
+        if !self.attended_turn(&sc.m, &sc.task_id, &sc.role, sc.depth) {
+            if lowered {
                 sc.m.append(sc.ev("span.taint", json!({"ceiling": sc.span.ceiling().as_str(), "cause": "dispatch result"}))).await?;
             }
-            if let NodeStatus::Escalated(r) = status {
-                sc.child_escalation = Some(format!("the dispatched `{role}` halted: {r}"));
-            }
+            return Ok(result);
         }
-        Ok(result)
+        // `specs/058` §24.19 rules 1 and 2 (E6-S1): the trusted planner gets the result as labelled data at whatever tier, and the
+        // lowered ceiling is on record before the text is returned, so before it is in any request. If the record cannot be written,
+        // the text is not delivered and every further effect of the turn is denied (`exec_tool`).
+        if let Err(e) = self.record_admission(sc, &role, ceiling, lowered).await {
+            sc.ceiling_unverified = true;
+            delphi_core::elog::warn("engine", "planner_admission", &e.to_string(), json!({"mission": sc.m.id, "task": sc.task_id, "role": role}));
+            return Ok(tool_result_error(crate::planner_inputs::NOT_DELIVERED));
+        }
+        #[cfg(test)]
+        if let Some(crate::planner_inputs::seam::Act::Pause(reached, go)) = crate::planner_inputs::seam::peek(&self.ws.dir) {
+            reached.notify_one();
+            go.notified().await;
+        }
+        Ok(tools::ToolResult { content: crate::planner_inputs::labelled(&role, ceiling, &result.content), is_error: result.is_error })
+    }
+
+    /// The trusted planner's admission records: the turn's lowered ceiling first, then the admission and the input record.
+    async fn record_admission(&self, sc: &SpanCtx, role: &str, tier: delphi_core::provenance::Tier, lowered: bool) -> Result<(), EngineError> {
+        #[cfg(test)]
+        if matches!(crate::planner_inputs::seam::peek(&self.ws.dir), Some(crate::planner_inputs::seam::Act::FailRecord)) {
+            return Err(EngineError::Invalid("the ceiling record could not be written (test seam)".into()));
+        }
+        if lowered {
+            sc.m.append(sc.ev("span.taint", json!({"ceiling": sc.span.ceiling().as_str(), "cause": "dispatch result"}))).await?;
+        }
+        sc.m.append(sc.ev(crate::planner_inputs::ADMISSION, crate::planner_inputs::admission(role, tier))).await?;
+        sc.m.append(sc.ev(crate::planner_inputs::EVENT, crate::planner_inputs::child_record(role, tier))).await?;
+        Ok(())
     }
 
     /// Run (or recover) the child; returns its report and, if a child ran, its final ceiling and status.
