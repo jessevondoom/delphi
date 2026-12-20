@@ -499,11 +499,19 @@ pub fn apply_locked(home: &Path, ws_dir: &Path, id: &str, expected_blake3: &str)
 /// file, the ratified copy and the pin are written together. A file with unratified edits is refused, so ratifying one
 /// rule never blesses another edit nobody reviewed (`specs/004` §2.1, no lost updates).
 pub fn edit_pinned(home: &Path, ws_dir: &Path, scope: Scope, logical: &str, edit: impl FnOnce(Option<&str>) -> Result<String, String>) -> Result<String, RatifyError> {
+    let [live, ..] = pinned_files(home, ws_dir, scope, logical);
+    edit_pinned_at(home, ws_dir, scope, logical, &live, edit)
+}
+
+/// The files [`edit_pinned`] writes for `logical`, in the order it writes them: the live file, its ratified copy and the scope's
+/// `ratified.lock` (what a `/retro` batch reads first so it can put them back, `specs/138b` §19.16 item 2).
+pub fn pinned_files(home: &Path, ws_dir: &Path, scope: Scope, logical: &str) -> [PathBuf; 3] {
+    let l = layout(home, ws_dir, scope);
     let live = live_files(home, ws_dir, scope).get(logical).cloned().unwrap_or_else(|| match scope {
         Scope::Workspace => ws_dir.join("local").join(logical),
         Scope::Operator => home.join("operator").join(logical),
     });
-    edit_pinned_at(home, ws_dir, scope, logical, &live, edit)
+    [live, l.ratified.join(logical), l.lock]
 }
 
 /// Is `logical` a file the scope pins, and so one a ratification can change (`specs/138b` §19.9 item 1)? An approved spec is pinned too,
