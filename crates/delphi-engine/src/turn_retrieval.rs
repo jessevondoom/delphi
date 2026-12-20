@@ -146,8 +146,9 @@ pub struct Held {
     pub id: String,
     pub tier: Tier,
     pub text: String,
-    /// The indexed hit, for what giving its text marks (`handling`, `shared_research`).
-    pub hit: Hit,
+    /// The indexed hit, for what giving its text marks (`handling`, `shared_research`); `None` for a slice the planner's turn
+    /// withheld (`planner_inputs::withhold`), which marks nothing.
+    pub hit: Option<Hit>,
 }
 
 /// Why a turn was given nothing when every permit is taken.
@@ -298,7 +299,7 @@ pub fn turn(home: &Path, db: &Path, mission: &str, prompt: &str, role: &str, bud
             pointed += 1;
             let private = h.zone == "staged" && ws.is_none_or(|ws| staged_private(ws, &h.rel_path));
             if let Some((_, t)) = reader.as_ref().and_then(|k| k.chunk_content(&h.rel_path, h.start_line)).filter(|_| !private) {
-                held.push(Held { id: delphi_id(&h.rel_path), tier: tier_of(&h.source_type), text: t.split_whitespace().collect::<Vec<_>>().join(" "), hit: h.clone() });
+                held.push(Held { id: delphi_id(&h.rel_path), tier: tier_of(&h.source_type), text: t.split_whitespace().collect::<Vec<_>>().join(" "), hit: Some(h.clone()) });
             }
         }
     }
