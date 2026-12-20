@@ -195,62 +195,68 @@
       "title": "Not verified"
     },
     {
-      "level": 2,
+      "level": 3,
       "line": 347,
+      "number": "20.7",
+      "title": "Erratum 124-A1-E1 (draft, 2026-12-20): the architect's §3 text goes to the skill; AGENT.md carries one line"
+    },
+    {
+      "level": 2,
+      "line": 370,
       "number": "21",
       "title": "Amendment 124-A2 (approved 2026-12-20): the larger rethink, the strategist, and recurring patterns"
     },
     {
       "level": 3,
-      "line": 357,
+      "line": 382,
       "number": "21.1",
       "title": "The trigger"
     },
     {
       "level": 3,
-      "line": 373,
+      "line": 398,
       "number": "21.2",
       "title": "What the larger rethink requires"
     },
     {
       "level": 3,
-      "line": 393,
+      "line": 418,
       "number": "21.3",
       "title": "Learning from recurring patterns"
     },
     {
       "level": 3,
-      "line": 399,
+      "line": 424,
       "number": "21.4",
       "title": "Authority"
     },
     {
       "level": 3,
-      "line": 405,
+      "line": 430,
       "number": "21.5",
       "title": "Premise check of this amendment"
     },
     {
       "level": 3,
-      "line": 412,
+      "line": 437,
       "number": "21.6",
       "title": "Acceptance criteria and tests"
     },
     {
       "level": 3,
-      "line": 421,
+      "line": 446,
       "number": "21.7",
       "title": "Slice"
     },
     {
       "level": 3,
-      "line": 427,
+      "line": 452,
       "number": "21.8",
       "title": "Verification Plan"
     },
     {
       "level": 3,
-      "line": 433,
+      "line": 458,
       "number": "21.9",
       "title": "Not verified"
     }
@@ -258,7 +264,7 @@
   "schema_version": 1,
   "source": {
     "path": "specs/124-the-fleet-audit-honest-manifests-strategist-and-architect-skills-and-a-learning-capture.md",
-    "sha256": "f9703c208657540c5bd94033253ca22fa5dc6a7d4c2815f30be92e5afe34ebe2"
+    "sha256": "1e44c00841416eadc2bf1bdbdcfc9649f5731ba6986bd8bf78cd6b20042ca320"
   },
   "source_status_at_hash": {
     "line": {
@@ -271,7 +277,7 @@
       },
       "text": "status: approved   # by the operator, 2026-11-17, in a session, after seeing the build plan and this draft being written: \"i saw your drafting of the steps for 124 so i'll approve it when ready. if it's based on this conversation consider it approved and run hard at it\". Earlier the same day they answered the three questions: \"1. repo-wide. include the first set of recommendations too. 2. go with your pick. 3. no. now go\". The text was written from that conversation; the operator has not read it line by line. Open questions OD-1 to OD-4 of section 12 take their recommendations unless the operator says otherwise. It takes effect when the operator merges the pull request that carries it."
     },
-    "sha256": "f9703c208657540c5bd94033253ca22fa5dc6a7d4c2815f30be92e5afe34ebe2",
+    "sha256": "1e44c00841416eadc2bf1bdbdcfc9649f5731ba6986bd8bf78cd6b20042ca320",
     "word": "approved"
   },
   "spec": {
