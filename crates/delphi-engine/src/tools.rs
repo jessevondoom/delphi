@@ -1935,7 +1935,7 @@ fn check(ctx: &mut ToolCtx, args: &Value) -> ToolResult {
     observe(ctx, path, &bytes, &opened);
     let text = String::from_utf8_lossy(&bytes);
     // A linked spec counts as existing when this role can read it.
-    match crate::checks::check_text(kind, &text, &|p| ctx.guard.read_file(p, 1).is_ok()) {
+    match crate::checks::check_text_at(kind, path, &text, &|p| ctx.guard.read_file(p, 1).is_ok()) {
         Ok(o) => ToolResult::ok(o.render(kind, path)),
         Err(e) => ToolResult::err(e),
     }

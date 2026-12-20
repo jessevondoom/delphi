@@ -18,7 +18,9 @@ const MEASURED: &[(&str, Option<usize>)] = &[
     ("orchestrator", Some(27555)),
     // Every role measured again for `specs/070`-A3's charter §1.3 sentence (PR #1329; 322 bytes in every role's excerpt), with that
     // sentence applied, so the pins hold after it merges (spec 106 §11 G1 item 3, Erratum 2).
-    ("architect", Some(21402)),
+    // The architect measured again for `specs/124` erratum 124-A1-E1 (§20.7 item 6: one premise-check line in §3, its first bullet
+    // shortened): 21,503 bytes, under its `PRE_A9` 21,517, which does not move.
+    ("architect", Some(21503)),
     // The builder measured again for spec 107-A4 D2 (§12.6 item 2, the bound commit and the `specs/**` sentence): 21,798 bytes; the
     // merge, CI and pull request task stays under its J5 hold (59,379 of 59,392; 58,943 since `agentic-ci-cd-strategy` dropped
     // incident and measurement asides, kept in `specs/` and history, so charter §1.3's amendment fits).
@@ -482,4 +484,31 @@ fn the_orchestrators_packs_say_one_header_per_message() {
         assert!(!pack.contains("Pass its answer on under its display line"), "{detail:?}");
         assert!(pack.contains("A relayed message is the messenger's to show") && pack.contains("keeping material dissent (§14.4)"), "{detail:?}");
     }
+}
+
+/// Spec 124 erratum 124-A1-E1 (§20.7 items 1 and 5): the architect's charter carries one line pointing to `spec-authoring`, and the
+/// full premise-check rule lives in the skill. On a freshly seeded workspace: the architect's compact pack holds the line and lists
+/// `spec-authoring` in its skill index (delivery (a)), and `get_skill spec-authoring` by section returns the premise check whole
+/// (delivery (c); 124-A2-S1 extends this to the larger rethink). The size bound is `no_compact_pack_grew_with_the_a9_compaction`.
+#[test]
+fn the_premise_check_reaches_the_architect_through_spec_authoring() {
+    let (_t, packs) = seeded_packs();
+    let line = "- **Defending a premise nobody tested:** run `spec-authoring`'s premise check, and its larger rethink at `specs/124` §21's read counts, before drafting or revising.";
+    let compact = packs.base_pack_for("architect", false, Detail::Compact, Some("claude-code")).unwrap();
+    assert!(compact.contains(line), "the compact pack does not hold §20.7's line");
+    assert!(compact.lines().any(|l| l == "- spec-authoring" || l.starts_with("- spec-authoring ")), "the compact skill index does not list spec-authoring");
+    assert!(!compact.contains("**Counterweight (premise check):**"), "the longer text belongs to the skill only");
+    let steps = packs.skill_part("spec-authoring", Some("Steps")).unwrap();
+    let start = steps.find("5a. **Premise check first.**").expect("step 5a in the Steps section");
+    let step = &steps[start..steps[start..].find("\n6. ").map(|i| i + start).expect("step 6 follows")];
+    for whole in [
+        "**Counterweight (premise check):** before drafting a spec or a major design",
+        "Record both under \"Premise check\" in \"Options considered\", even when the direction does not change (`spec-authoring`).",
+        "never a bare label",
+        "This rule adds a hold and removes none.",
+    ] {
+        assert!(step.contains(whole), "the premise check served by section lacks: {whole}");
+    }
+    let rounds = packs.skill_part("spec-authoring", Some("When review rounds keep finding new issues")).unwrap();
+    assert!(rounds.contains("A **round** is one complete review of one revision by one reviewer of record"));
 }
