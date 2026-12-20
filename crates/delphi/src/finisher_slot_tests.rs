@@ -345,7 +345,7 @@ fn cargo_run_launcher_is_not_charged_beside_its_finisher() {
     let t = tempfile::tempdir().unwrap();
     let m = M::new();
     let cfg = slots::Config::from_text("[forge]\nbuild_slots = 1\n", 8).unwrap();
-    let setup = Setup { cfg, legacy: Vec::new(), legacy_note: None, legacy_unparsed: 0 };
+    let setup = Setup { cfg };
     // claude 100 → bash 101 → cargo 400 (`cargo run`) → delphi 500 (the finisher).
     m.add(400, 101, "cargo", 40);
     m.reparent(500, 400);

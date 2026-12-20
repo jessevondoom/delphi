@@ -8,6 +8,10 @@ use std::cell::{Cell, RefCell};
 
 const NOW: i64 = 1_765_000_000;
 
+fn absent() -> crate::forge_slots_legacy::Report {
+    crate::forge_slots_legacy::Report::Absent
+}
+
 pub struct M {
     pub load: RefCell<Option<[f64; 3]>>,
     pub procs: RefCell<HashMap<i32, Proc>>,
@@ -96,14 +100,14 @@ fn file(dir: &Path) -> File {
 
 fn status_json(m: &M, dir: &Path, s: &Setup, now: i64) -> Value {
     let t = tempfile::tempdir().unwrap();
-    let o = status(&StatusReq { dir, repo: t.path(), cargo_home: t.path().join("cargo"), env_jobs: None, setup: s, json: true, now }, m);
+    let o = status(&StatusReq { dir, repo: t.path(), cargo_home: t.path().join("cargo"), env_jobs: None, setup: s, json: true, now, legacy: &absent }, m);
     assert_eq!(o.code, 0, "{}", o.err);
     serde_json::from_str(&o.out).unwrap()
 }
 
 fn status_text(m: &M, dir: &Path, s: &Setup, now: i64) -> String {
     let t = tempfile::tempdir().unwrap();
-    status(&StatusReq { dir, repo: t.path(), cargo_home: t.path().join("cargo"), env_jobs: None, setup: s, json: false, now }, m).out
+    status(&StatusReq { dir, repo: t.path(), cargo_home: t.path().join("cargo"), env_jobs: None, setup: s, json: false, now, legacy: &absent }, m).out
 }
 
 fn used(m: &M, dir: &Path, s: &Setup, now: i64) -> u64 {
@@ -417,7 +421,7 @@ fn heavy_start_goes_through_slot_admission() {
     let o = heavy(&m, 302, t2.path(), &s);
     assert_eq!(o.code, 1);
     assert!(o.err.contains("band api"), "{}", o.err);
-    let s20 = Setup { cfg: Config::from_text("[forge]\nheavy_start_load = 20", 8).unwrap(), legacy: vec![], legacy_note: None, legacy_unparsed: 0 };
+    let s20 = Setup { cfg: Config::from_text("[forge]\nheavy_start_load = 20", 8).unwrap() };
     let o = heavy(&m, 302, t2.path(), &s20);
     assert_eq!(o.code, 0, "{}", o.err);
     assert!(o.out.contains("heavy_start_load is read as build_load"), "{}", o.out);
@@ -755,7 +759,7 @@ fn seen_nested_cargo_becomes_top_level() {
 #[test]
 fn spare_capacity_still_admits() {
     // specs/135 AC-A9-34: build_slots 3, one root charged 2: one more take, or one more heavy start, then the next is refused.
-    let s3 = Setup { cfg: Config::from_text("[forge]\nbuild_slots = 3", 8).unwrap(), legacy: vec![], legacy_note: None, legacy_unparsed: 0 };
+    let s3 = Setup { cfg: Config::from_text("[forge]\nbuild_slots = 3", 8).unwrap() };
     for heavy_first in [false, true] {
         let t = tempfile::tempdir().unwrap();
         let m = M::new();
@@ -833,23 +837,6 @@ fn renew_reports_band_change() {
     assert_eq!(o.code, 0, "{}", o.err);
 }
 
-#[test]
-fn overlap_counts_unmatched_build_slots_lines() {
-    // specs/135 AC-A9-34, E1 item 3: admission takes the deduplicated sum of entries and unmatched BUILD-SLOTS.md lines.
-    let (lines, bad) = legacy_lines("# Build slots\n\n- copilot: 058 E3-S2 start 01:37\nclaude-code: 135 A9-L1 start 01:45 (gates)\nnot a line\n");
-    assert_eq!((lines.len(), bad), (2, 1), "a leading `- ` and text after HH:MM are accepted; the heading is not counted");
-    assert_eq!(lines[1].slice, "135 A9-L1");
-    let t = tempfile::tempdir().unwrap();
-    let m = M::new();
-    let s = Setup { cfg: Config::auto(8), legacy: lines[..1].to_vec(), legacy_note: None, legacy_unparsed: 0 };
-    id_of(&take_as(&m, 102, t.path(), "a", &s, NOW));
-    assert_eq!(take_as(&m, 202, t.path(), "b", &s, NOW).code, 1, "one unmatched line, one slot, build_slots 2");
-    let t2 = tempfile::tempdir().unwrap();
-    let s2 = Setup { cfg: Config::auto(8), legacy: lines[1..].to_vec(), legacy_note: None, legacy_unparsed: 0 };
-    id_of(&take_as(&m, 102, t2.path(), "135 A9-L1 gates", &s2, NOW));
-    assert_eq!(used(&m, t2.path(), &s2, NOW), 1, "a line matched by session and slice is counted once");
-}
-
 // --------------------------------------------------------------------------------------------------------------- AC-A9-36
 
 #[test]
@@ -861,7 +848,7 @@ fn status_hints_when_cargo_jobs_unset() {
     let ch = t.path().join("cargo");
     std::fs::create_dir_all(&repo).unwrap();
     std::fs::create_dir_all(&ch).unwrap();
-    let run = |env: Option<&str>| -> Value { serde_json::from_str(&status(&StatusReq { dir: &t.path().join("m"), repo: &repo, cargo_home: ch.clone(), env_jobs: env.map(str::to_string), setup: &s, json: true, now: NOW }, &m).out).unwrap() };
+    let run = |env: Option<&str>| -> Value { serde_json::from_str(&status(&StatusReq { dir: &t.path().join("m"), repo: &repo, cargo_home: ch.clone(), env_jobs: env.map(str::to_string), setup: &s, json: true, now: NOW, legacy: &absent }, &m).out).unwrap() };
     let v = run(None);
     assert!(v["cargo_jobs"].is_null());
     let h = v["cargo_jobs_hint"].as_str().unwrap();
@@ -898,7 +885,7 @@ fn slots_never_write_cargo_config() {
     let before = list();
     let dir = t.path().join("m");
     let a = id_of(&take_as(&m, 102, &dir, "a", &s, NOW));
-    status(&StatusReq { dir: &dir, repo: &repo, cargo_home: ch.clone(), env_jobs: None, setup: &s, json: false, now: NOW }, &m);
+    status(&StatusReq { dir: &dir, repo: &repo, cargo_home: ch.clone(), env_jobs: None, setup: &s, json: false, now: NOW, legacy: &absent }, &m);
     renew(&dir, Some(&a), None, false, &s, NOW, &m);
     release(&dir, Some(&a), false, NOW, &m);
     assert_eq!(list(), before);
@@ -971,7 +958,7 @@ fn nested_root_under_build_process_stops_the_walk() {
 #[test]
 fn status_and_admission_share_one_capacity() {
     // specs/135 AC-A9-38: take's admission, heavy start's admission and status's capacity.used are one function's figure.
-    let s3 = Setup { cfg: Config::from_text("[forge]\nbuild_slots = 3", 8).unwrap(), legacy: vec![], legacy_note: None, legacy_unparsed: 0 };
+    let s3 = Setup { cfg: Config::from_text("[forge]\nbuild_slots = 3", 8).unwrap() };
     let t = tempfile::tempdir().unwrap();
     let m = M::new();
     id_of(&take_as(&m, 102, t.path(), "a", &s3, NOW));
@@ -1083,7 +1070,7 @@ fn a_failed_snapshot_commits_nothing() {
     m.fail_snapshot.set(true);
     let o = take_as(&m, 202, t.path(), "b", &s, NOW + 3 * 3600);
     assert!(o.code == 4 && o.err.contains("process table could not be read"), "{}", o.err);
-    let st = status(&StatusReq { dir: t.path(), repo: t.path(), cargo_home: t.path().join("c"), env_jobs: None, setup: &s, json: false, now: NOW + 3 * 3600 }, &m);
+    let st = status(&StatusReq { dir: t.path(), repo: t.path(), cargo_home: t.path().join("c"), env_jobs: None, setup: &s, json: false, now: NOW + 3 * 3600, legacy: &absent }, &m);
     assert_eq!(st.code, 4);
     assert_eq!(renew(t.path(), Some(&a), None, false, &s, NOW, &m).code, 4);
     assert_eq!(release(t.path(), Some(&a), false, NOW, &m).code, 4);
@@ -1100,34 +1087,6 @@ fn seen_record_is_kept_while_unreadable() {
     m.unreadable.borrow_mut().push((112, "delphi-1a2b3c".into(), "Operation not permitted".into()));
     status_text(&m, t.path(), &s, NOW + 60);
     assert!(file(t.path()).entries.iter().flat_map(|e| e.seen.iter()).any(|x| x.pid == 112));
-}
-
-#[test]
-fn legacy_file_config_and_one_to_one_matching() {
-    // specs/135 AC-A9-34, E1 item 3 (red-team P2-2, P2-3).
-    for bad in ["legacy_slots_file = \"rel/BUILD-SLOTS.md\"", "legacy_slots_file = 5"] {
-        assert!(Config::from_text(&format!("[forge]\n{bad}"), 8).is_err(), "{bad}");
-    }
-    let t = tempfile::tempdir().unwrap();
-    let ws = t.path().join("workspaces/default");
-    std::fs::create_dir_all(&ws).unwrap();
-    std::fs::write(ws.join("config.toml"), format!("[forge]\nlegacy_slots_file = \"{}\"\n", t.path().join("missing.md").display())).unwrap();
-    let s = setup(t.path(), t.path(), 8).unwrap();
-    assert!(s.legacy_note.as_deref().is_some_and(|n| n.contains("cannot be read")));
-    let m = M::new();
-    let dir = t.path().join("m");
-    assert!(take_as(&m, 102, &dir, "a", &s, NOW).err.contains("cannot be read"));
-    assert!(status_text(&m, &dir, &s, NOW).contains("cannot be read"));
-    let line = |slice: &str| Legacy { cli: "claude-code".into(), slice: slice.into() };
-    let one = Setup { cfg: Config::auto(8), legacy: vec![line("135 A9-L1"), line("135 A9-L1")], legacy_note: None, legacy_unparsed: 2 };
-    let t2 = tempfile::tempdir().unwrap();
-    id_of(&take_as(&m, 102, t2.path(), "135 A9-L1 gates", &one, NOW));
-    assert_eq!(used(&m, t2.path(), &one, NOW), 2, "one entry absorbs one line; the second line counts");
-    assert!(status_text(&m, t2.path(), &one, NOW).contains("2 non-blank lines could not be read"));
-    let short = Setup { cfg: Config::auto(8), legacy: vec![line("A9")], legacy_note: None, legacy_unparsed: 0 };
-    let t3 = tempfile::tempdir().unwrap();
-    id_of(&take_as(&m, 102, t3.path(), "A9 work", &short, NOW));
-    assert_eq!(used(&m, t3.path(), &short, NOW), 2, "a slice under 5 characters matches nothing");
 }
 
 #[test]
@@ -1193,4 +1152,357 @@ fn unreadable_process_is_logged_once_without_arguments() {
     let text = std::fs::read_to_string(d.path().join("logs").join(elog::FILE)).unwrap_or_default();
     elog::uninstall();
     assert_eq!(text.lines().filter(|l| l.contains("slot liveness: process 9431 logprobe unreadable: Operation not permitted")).count(), 1, "{text}");
+}
+
+// ------------------------------------------------------------------------------------------- 135-A11 (§25): AC-A11-1 to AC-A11-6
+
+mod a11 {
+    use super::*;
+    use crate::forge_slots_legacy::{self as legacy, LegacyFs, Probe, Report};
+    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+    use std::sync::Arc;
+    use std::time::{Duration, Instant};
+
+    /// HH:MM local, `mins` minutes before `now`.
+    fn ago(now: i64, mins: i64) -> String {
+        let local = now + delphi_core::time::local_offset_secs(now) - mins * 60;
+        let m = (local.rem_euclid(86_400)) / 60;
+        format!("{:02}:{:02}", m / 60, m % 60)
+    }
+
+    /// Two live lines and one lapsed (expect 30m: lapsed at 60 min), a heading and a line that is not a build line.
+    fn two_live(now: i64) -> String {
+        format!("# Build slots\n- claude-code: 135 A11-S1 start {}\ncopilot: 058 E3-S2 start {}\n- agy: 099 S1 start {}\nnot a build line\n", ago(now, 5), ago(now, 40), ago(now, 75))
+    }
+
+    /// A workspace whose config names `file` as the legacy file, at `build_slots`.
+    fn ws_with(file: &Path, slots: u32) -> (tempfile::TempDir, Setup) {
+        let t = tempfile::tempdir().unwrap();
+        let ws = t.path().join("workspaces/default");
+        std::fs::create_dir_all(&ws).unwrap();
+        std::fs::write(ws.join("config.toml"), format!("[forge]\nbuild_slots = {}\nlegacy_slots_file = \"{}\"\n", slots, file.display())).unwrap();
+        let s = setup(t.path(), t.path(), 8).unwrap();
+        (t, s)
+    }
+
+    fn quiet(o: &Out) {
+        for w in ["legacy", "BUILD-SLOTS"] {
+            assert!(!o.out.contains(w) && !o.err.contains(w), "admission mentions the legacy file: {}{}", o.out, o.err);
+        }
+    }
+
+    fn finisher_take(m: &M, me: i32, dir: &Path, s: &Setup) -> Result<crate::finisher_slot::FinisherSlot, String> {
+        m.me.set(me);
+        let a = crate::finisher_slot::TakeArgs { dir, what: "gates build/x".into(), by: "build/x".into(), repo: None, wait_secs: 0, setup: s };
+        crate::finisher_slot::take(&a, m, &|| NOW, &mut |_| {}, &mut Vec::new())
+    }
+
+    #[test]
+    fn register_is_the_only_count() {
+        // specs/135 AC-A11-1: three live legacy lines at capacity 1 are not counted, never read, never mentioned by admission.
+        let lf = tempfile::tempdir().unwrap();
+        let file_path = lf.path().join("BUILD-SLOTS.md");
+        std::fs::write(&file_path, format!("{}- claude: 1 x start {}\n", two_live(NOW), ago(NOW, 1))).unwrap();
+        let (_t, s) = ws_with(&file_path, 1);
+        assert_eq!(s.cfg.build_slots.0, 1);
+        assert_eq!(legacy::live_count(&std::fs::read_to_string(&file_path).unwrap(), NOW, 30), 3);
+        let m = M::new();
+        let before = legacy::probes_on_this_thread();
+        // slot take: admitted with no entry; refused with one live entry.
+        let d = tempfile::tempdir().unwrap();
+        let o = take_as(&m, 102, d.path(), "a", &s, NOW);
+        quiet(&o);
+        id_of(&o);
+        let o = take_as(&m, 202, d.path(), "b", &s, NOW);
+        assert_eq!(o.code, 1, "{}", o.err);
+        quiet(&o);
+        let mut tr = treq(d.path(), "b", &s, NOW);
+        tr.json = true;
+        m.me.set(202);
+        quiet(&take(&tr, &m, &mut |_, _| {}));
+        // heavy start: the same.
+        let d = tempfile::tempdir().unwrap();
+        let o = heavy(&m, 102, d.path(), &s);
+        assert_eq!(o.code, 0, "{}", o.err);
+        quiet(&o);
+        let o = heavy(&m, 202, d.path(), &s);
+        assert_eq!(o.code, 1);
+        quiet(&o);
+        // The finisher's slot (every gated build takes it): the same.
+        let d = tempfile::tempdir().unwrap();
+        m.add(400, 101, "delphi", 50);
+        m.add(500, 201, "delphi", 51);
+        let slot = finisher_take(&m, 400, d.path(), &s).unwrap();
+        let e = finisher_take(&m, 500, d.path(), &s).unwrap_err();
+        assert!(!e.contains("legacy") && !e.contains("BUILD-SLOTS"), "{e}");
+        slot.release(&m, NOW).unwrap();
+        // renew and release name nothing either.
+        let d = tempfile::tempdir().unwrap();
+        let id = id_of(&take_as(&m, 102, d.path(), "a", &s, NOW));
+        m.me.set(102);
+        quiet(&renew(d.path(), Some(&id), None, false, &s, NOW + 60, &m));
+        quiet(&release(d.path(), Some(&id), false, NOW + 60, &m));
+        assert_eq!(legacy::probes_on_this_thread(), before, "admission never asks for the legacy report");
+    }
+
+    #[test]
+    fn unreserved_cargo_fills_capacity() {
+        // specs/135 AC-A11-1: no register entry, but another root's live cargo (charged `unreserved`) fills capacity 1.
+        let lf = tempfile::tempdir().unwrap();
+        let (_t, s) = ws_with(&lf.path().join("BUILD-SLOTS.md"), 1);
+        let (m, d) = (M::new(), tempfile::tempdir().unwrap());
+        m.add(210, 201, "cargo", 30);
+        let o = take_as(&m, 102, d.path(), "a", &s, NOW);
+        assert_eq!(o.code, 1, "{}", o.out);
+        assert!(o.err.contains("no build slot free: 1 of 1 in use"), "{}", o.err);
+        quiet(&o);
+        assert!(!d.path().join("heavy.json").exists() || file(d.path()).entries.is_empty(), "nothing recorded");
+    }
+
+    fn status_with(m: &M, dir: &Path, s: &Setup, json: bool, rep: &dyn Fn() -> Report) -> Out {
+        let t = tempfile::tempdir().unwrap();
+        status(&StatusReq { dir, repo: t.path(), cargo_home: t.path().join("cargo"), env_jobs: None, setup: s, json, now: NOW, legacy: rep }, m)
+    }
+
+    fn doctor_lines(rep: &Report) -> Vec<(crate::report::Level, String)> {
+        let mut r = crate::report::Report::default();
+        crate::doctor::legacy_slots_line(rep, &mut r);
+        r.findings.into_iter().map(|f| (f.level, f.message)).collect()
+    }
+
+    #[test]
+    fn legacy_file_reported_not_counted() {
+        // specs/135 AC-A11-2: status (text and JSON) and doctor report; four cases are distinct; admission says nothing.
+        let lf = tempfile::tempdir().unwrap();
+        let path = lf.path().join("BUILD-SLOTS.md");
+        let probe = Probe::default();
+        let rep = |p: &Path| probe.report(Some(p), Arc::new(legacy::RealFs), legacy::DEADLINE * 20, NOW, 30);
+        let (m, d) = (M::new(), tempfile::tempdir().unwrap());
+        let s = Setup::auto(8);
+        // Two live lines, one lapsed.
+        std::fs::write(&path, two_live(NOW)).unwrap();
+        let r2 = rep(&path);
+        assert_eq!(r2, Report::Lines(2));
+        let want = "legacy: 2 live lines, not counted: move to delphi forge slot take";
+        assert!(status_with(&m, d.path(), &s, false, &|| r2.clone()).out.contains(want));
+        let v: Value = serde_json::from_str(&status_with(&m, d.path(), &s, true, &|| r2.clone()).out).unwrap();
+        assert_eq!((v["legacy_lines"].clone(), v["legacy_counted"].clone()), (json!(2), json!(false)));
+        assert!(v.get("legacy_error").is_none());
+        assert_eq!(v["capacity"]["used"], 0, "not counted");
+        assert_eq!(doctor_lines(&r2), vec![(crate::report::Level::Warn, want.to_string())]);
+        // No file: nothing shown, no legacy fields.
+        let r0 = rep(&lf.path().join("none.md"));
+        assert_eq!(r0, Report::Absent);
+        assert_eq!(probe.report(None, Arc::new(legacy::RealFs), legacy::DEADLINE, NOW, 30), Report::Absent);
+        assert!(!status_with(&m, d.path(), &s, false, &|| r0.clone()).out.contains("legacy"));
+        let v: Value = serde_json::from_str(&status_with(&m, d.path(), &s, true, &|| r0.clone()).out).unwrap();
+        assert!(v.as_object().unwrap().keys().all(|k| !k.starts_with("legacy")), "{v}");
+        assert!(doctor_lines(&r0).is_empty());
+        // A readable file with no live lines.
+        std::fs::write(&path, format!("# Build slots\n- agy: 099 S1 start {}\n", ago(NOW, 90))).unwrap();
+        let rz = rep(&path);
+        assert_eq!(rz, Report::Lines(0));
+        assert!(status_with(&m, d.path(), &s, false, &|| rz.clone()).out.contains("legacy: 0 live lines, not counted: move to delphi forge slot take"));
+        let v: Value = serde_json::from_str(&status_with(&m, d.path(), &s, true, &|| rz.clone()).out).unwrap();
+        assert_eq!((v["legacy_lines"].clone(), v["legacy_counted"].clone()), (json!(0), json!(false)));
+        assert_eq!(doctor_lines(&rz)[0].0, crate::report::Level::Ok);
+        // An unreadable file.
+        std::fs::write(&path, vec![0xffu8, 0xfe, 0x00]).unwrap();
+        let ru = rep(&path);
+        assert!(matches!(&ru, Report::Unreadable(_)), "{ru:?}");
+        let v: Value = serde_json::from_str(&status_with(&m, d.path(), &s, true, &|| ru.clone()).out).unwrap();
+        assert_eq!((v["legacy_lines"].clone(), v["legacy_counted"].clone()), (Value::Null, json!(false)));
+        assert!(v["legacy_error"].as_str().is_some_and(|e| !e.is_empty()));
+        assert!(status_with(&m, d.path(), &s, false, &|| ru.clone()).out.contains("legacy: unreadable (not UTF-8), not counted"));
+        assert_eq!(doctor_lines(&ru)[0].0, crate::report::Level::Warn);
+        // Admission output, text and JSON, on a configured file with live lines, mentions none of it.
+        std::fs::write(&path, two_live(NOW)).unwrap();
+        let (_t, sc) = ws_with(&path, 2);
+        let mut tr = treq(d.path(), "a", &sc, NOW);
+        for json in [false, true] {
+            tr.json = json;
+            m.me.set(if json { 202 } else { 102 });
+            let o = take(&tr, &m, &mut |_, _| {});
+            assert_eq!(o.code, 0, "{}", o.err);
+            quiet(&o);
+        }
+    }
+
+    /// A fake filesystem: a fixed answer, after a delay or never; counts calls and reads in flight, and records whether its
+    /// reader thread held or asked for the register lock.
+    struct Fake {
+        answer: Option<Result<Vec<u8>, String>>,
+        delay: Option<Duration>,
+        calls: AtomicUsize,
+        now: AtomicUsize,
+        max: AtomicUsize,
+        locked: AtomicBool,
+    }
+
+    impl Fake {
+        fn new(answer: Option<Result<Vec<u8>, String>>, delay: Option<Duration>) -> Arc<Fake> {
+            Arc::new(Fake { answer, delay, calls: AtomicUsize::new(0), now: AtomicUsize::new(0), max: AtomicUsize::new(0), locked: AtomicBool::new(false) })
+        }
+    }
+
+    impl LegacyFs for Fake {
+        fn read(&self, _path: &Path) -> Option<Result<Vec<u8>, String>> {
+            self.calls.fetch_add(1, Ordering::SeqCst);
+            let n = self.now.fetch_add(1, Ordering::SeqCst) + 1;
+            self.max.fetch_max(n, Ordering::SeqCst);
+            if crate::forge_heavy::register_lock_held() || crate::forge_heavy::register_lock_asks() > 0 {
+                self.locked.store(true, Ordering::SeqCst);
+            }
+            match self.delay {
+                Some(d) => std::thread::sleep(d),
+                None => loop {
+                    std::thread::park();
+                },
+            }
+            self.now.fetch_sub(1, Ordering::SeqCst);
+            self.answer.clone()
+        }
+    }
+
+    #[test]
+    fn legacy_reads_bounded_and_unlocked() {
+        // specs/135 AC-A11-3
+        let t = tempfile::tempdir().unwrap();
+        let probe = Probe::default();
+        let real = |p: &Path| probe.report(Some(p), Arc::new(legacy::RealFs), legacy::DEADLINE * 20, NOW, 30);
+        let line = |r: &Report| r.line().unwrap();
+        // A symlink to a readable file.
+        let target = t.path().join("real.md");
+        std::fs::write(&target, two_live(NOW)).unwrap();
+        let link = t.path().join("link.md");
+        std::os::unix::fs::symlink(&target, &link).unwrap();
+        assert_eq!(line(&real(&link)), "legacy: unreadable (a symbolic link), not counted");
+        // A FIFO with no writer: refused from its metadata, never opened, so the read does not hang.
+        let fifo = t.path().join("fifo.md");
+        let c = std::ffi::CString::new(fifo.to_str().unwrap()).unwrap();
+        assert_eq!(unsafe { libc::mkfifo(c.as_ptr(), 0o600) }, 0);
+        let at = Instant::now();
+        assert_eq!(line(&real(&fifo)), "legacy: unreadable (not a regular file), not counted");
+        assert!(at.elapsed() < Duration::from_secs(1));
+        // Over 64 KiB.
+        let big = t.path().join("big.md");
+        std::fs::write(&big, vec![b'#'; legacy::MAX_BYTES + 1]).unwrap();
+        assert_eq!(line(&real(&big)), "legacy: unreadable (over 64 KiB), not counted");
+        std::fs::write(&big, vec![b'#'; legacy::MAX_BYTES]).unwrap();
+        assert_eq!(real(&big), Report::Lines(0), "exactly 64 KiB is read");
+        // A read slower than 50 ms (a fake filesystem).
+        let slow = Fake::new(Some(Ok(two_live(NOW).into_bytes())), Some(Duration::from_millis(200)));
+        let p2 = Probe::default();
+        assert_eq!(line(&p2.report(Some(&target), slow.clone(), legacy::DEADLINE, NOW, 30)), "legacy: unreadable (timeout), not counted");
+        // The register lock held by another thread: the probe, called directly, finishes within its deadline and never takes
+        // or waits on the lock (the spy: this thread's lock asks, and the reader thread's).
+        let dir = t.path().join("m");
+        crate::machine::ensure_dir(&dir).unwrap();
+        let (held_tx, held_rx) = std::sync::mpsc::channel();
+        let (done_tx, done_rx) = std::sync::mpsc::channel::<()>();
+        let lock = dir.join("heavy.lock");
+        let holder = std::thread::spawn(move || {
+            crate::machine::with_lock(&lock, || {
+                held_tx.send(()).unwrap();
+                let _ = done_rx.recv();
+            })
+            .unwrap()
+        });
+        held_rx.recv().unwrap();
+        let asks = crate::forge_heavy::register_lock_asks();
+        let quick = Fake::new(Some(Ok(two_live(NOW).into_bytes())), Some(Duration::from_millis(1)));
+        let p3 = Probe::default();
+        let at = Instant::now();
+        assert_eq!(p3.report(Some(&target), quick.clone(), legacy::DEADLINE, NOW, 30), Report::Lines(2));
+        assert!(at.elapsed() < legacy::DEADLINE + Duration::from_millis(20), "{:?}", at.elapsed());
+        let at = Instant::now();
+        assert_eq!(real(&target), Report::Lines(2));
+        assert!(at.elapsed() < legacy::DEADLINE + Duration::from_millis(20), "{:?}", at.elapsed());
+        assert_eq!(crate::forge_heavy::register_lock_asks(), asks, "the probe never asks for the register lock");
+        assert!(!quick.locked.load(Ordering::SeqCst), "the reader never holds or asks for the register lock");
+        done_tx.send(()).unwrap();
+        holder.join().unwrap();
+        // The caller-side assertion: called while this thread holds the register lock, the probe fails at entry.
+        let m = M::new();
+        let p4 = Probe::default();
+        let target2 = target.clone();
+        let caught = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            let _ = crate::forge_heavy::with_register(&dir, NOW, &m, false, |_, _, _, _| Ok((p4.report(Some(&target2), Arc::new(legacy::RealFs), legacy::DEADLINE, NOW, 30), false)));
+        }));
+        let msg = caught.expect_err("the probe asserts its caller holds no register lock");
+        let msg = msg.downcast_ref::<&str>().map(|s| s.to_string()).or_else(|| msg.downcast_ref::<String>().cloned()).unwrap_or_default();
+        assert!(msg.contains("while holding the register lock"), "{msg}");
+        assert!(!crate::forge_heavy::register_lock_held(), "the depth unwinds with the panic");
+    }
+
+    #[test]
+    fn never_writes_legacy_file() {
+        // specs/135 AC-A11-4: the file's bytes, inode and modification time are unchanged by every verb that admits or reports.
+        use std::os::unix::fs::MetadataExt;
+        let lf = tempfile::tempdir().unwrap();
+        let path = lf.path().join("BUILD-SLOTS.md");
+        std::fs::write(&path, two_live(NOW)).unwrap();
+        let stamp = || {
+            let md = std::fs::symlink_metadata(&path).unwrap();
+            (std::fs::read(&path).unwrap(), md.ino(), md.mtime(), md.mtime_nsec(), md.mode())
+        };
+        let before = stamp();
+        let (_t, s) = ws_with(&path, 2);
+        let (m, d) = (M::new(), tempfile::tempdir().unwrap());
+        let id = id_of(&take_as(&m, 102, d.path(), "a", &s, NOW));
+        m.me.set(102);
+        assert_eq!(renew(d.path(), Some(&id), None, false, &s, NOW + 60, &m).code, 0);
+        assert_eq!(release(d.path(), Some(&id), false, NOW + 60, &m).code, 0);
+        assert_eq!(heavy(&m, 102, d.path(), &s).code, 0);
+        m.add(400, 101, "delphi", 50);
+        let slot = finisher_take(&m, 400, d.path(), &s).unwrap();
+        m.add(410, 400, "cargo", 52);
+        slot.record_child(410, &m, NOW).unwrap();
+        slot.renew(&m, NOW + 30).unwrap();
+        m.kill(410);
+        slot.release(&m, NOW + 60).unwrap();
+        let rep = || legacy::report(&s.cfg, NOW);
+        assert_eq!(rep(), Report::Lines(2));
+        status_with(&m, d.path(), &s, false, &rep);
+        status_with(&m, d.path(), &s, true, &rep);
+        crate::doctor::legacy_slots_line(&rep(), &mut crate::report::Report::default());
+        assert_eq!(stamp(), before, "no verb writes, edits or deletes BUILD-SLOTS.md");
+    }
+
+    #[test]
+    fn legacy_report_deadline() {
+        // specs/135 AC-A11-6: a read that never returns; ten reports in one process each return within 50 ms + 20 ms with the
+        // timeout line, one read is ever in flight, and slot take succeeds meanwhile without touching the fake.
+        let lf = tempfile::tempdir().unwrap();
+        let path = lf.path().join("BUILD-SLOTS.md");
+        std::fs::write(&path, two_live(NOW)).unwrap();
+        let hung = Fake::new(Some(Ok(Vec::new())), None);
+        let probe = Probe::default();
+        let bound = legacy::DEADLINE + Duration::from_millis(20);
+        let (m, d) = (M::new(), tempfile::tempdir().unwrap());
+        let s = Setup::auto(8);
+        let timeout = "legacy: unreadable (timeout), not counted";
+        for i in 0..10 {
+            let at = Instant::now();
+            let r = probe.report(Some(&path), hung.clone(), legacy::DEADLINE, NOW, 30);
+            assert!(at.elapsed() < bound, "report {i} took {:?}", at.elapsed());
+            assert_eq!(r.line().as_deref(), Some(timeout));
+            // The report paths with that report: slot status (text and JSON) and doctor.
+            let rr = r.clone();
+            assert!(status_with(&m, d.path(), &s, false, &|| rr.clone()).out.contains(timeout));
+            let v: Value = serde_json::from_str(&status_with(&m, d.path(), &s, true, &|| rr.clone()).out).unwrap();
+            assert_eq!((v["legacy_lines"].clone(), v["legacy_error"].clone()), (Value::Null, json!("timeout")));
+            assert_eq!(doctor_lines(&r), vec![(crate::report::Level::Warn, timeout.to_string())]);
+        }
+        // Through status itself: the probe runs inside the report path, outside the lock, and returns at the deadline.
+        let at = Instant::now();
+        let o = status_with(&m, d.path(), &s, false, &|| probe.report(Some(&path), hung.clone(), legacy::DEADLINE, NOW, 30));
+        assert!(o.out.contains(timeout));
+        assert!(at.elapsed() < Duration::from_secs(2), "{:?}", at.elapsed());
+        assert_eq!(hung.calls.load(Ordering::SeqCst), 1, "later reports start no second read");
+        assert_eq!(hung.max.load(Ordering::SeqCst), 1, "at most one read in flight");
+        let (_t, sc) = ws_with(&path, 2);
+        id_of(&take_as(&m, 102, d.path(), "a", &sc, NOW));
+        assert_eq!(hung.calls.load(Ordering::SeqCst), 1, "slot take never touches the fake");
+    }
 }

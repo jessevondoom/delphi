@@ -268,7 +268,9 @@ fn slot(rest: &[String], pos: &[String], repo: &std::path::Path, home: &std::pat
                 Ok(x) => x,
                 Err(e) => return usage_err(&e),
             };
-            s::status(&s::StatusReq { dir: &dir, repo: &repo_abs, cargo_home, env_jobs: std::env::var("CARGO_BUILD_JOBS").ok(), setup: &setup, json, now: now() }, &m)
+            let at = now();
+            let legacy = || crate::forge_slots_legacy::report(&setup.cfg, at);
+            s::status(&s::StatusReq { dir: &dir, repo: &repo_abs, cargo_home, env_jobs: std::env::var("CARGO_BUILD_JOBS").ok(), setup: &setup, json, now: at, legacy: &legacy }, &m)
         }
         _ => usage_err("slot takes take <what>, renew [<id>], release [<id>] or status"),
     }

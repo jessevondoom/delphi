@@ -180,7 +180,7 @@ per_watch_max_wakes_per_day = 10
 # host_only_load = "auto"           # over this the band is host-only (3.75 x cores); between the two, api (no new cargo)
 # build_jobs = "auto"               # max(1, floor(0.75 x cores / build_slots)); recommended for [build] jobs in ~/.cargo/config.toml (Delphi never writes it)
 # slot_expect = "30m"               # a slot's default expected time (10m to 4h); it lapses at twice this, renew at half
-# legacy_slots_file = "/abs/path/BUILD-SLOTS.md"   # the overlap's hand-kept file: unmatched build lines count toward capacity (unset: not read)
+# legacy_slots_file = "/abs/path/BUILD-SLOTS.md"   # a retired hand-kept file: reported by slot status and doctor, never counted or written (unset: not read)
 # heavy_pause_load = 20             # over this (1- and 5-minute load) hold new heavy starts; pause your own build or clippy between steps, never a running cargo test (1 to 1024)
 # delphi forge clean (specs/135 section 24 and its erratum E1) reports merged worktrees and stale build caches and prints the commands
 # for your host to run; Delphi deletes nothing. Read from this file only, never from a project's files.

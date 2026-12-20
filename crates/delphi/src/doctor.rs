@@ -225,6 +225,8 @@ pub fn run(home: &Path, ws: &Workspace, opts: &Options) -> Report {
     check_standing_consent(&ws.dir, &mut r);
     // Forge seats' read tools per carrier version (specs/135 section 14.7): probed, in grace, or bridge-only and why.
     check_forge_tools(&ws.dir, now_unix, &mut r);
+    // A hand-kept BUILD-SLOTS.md (specs/135 §25.2 item 3): reported, never counted or written.
+    check_legacy_slots(&cfg, now_unix, &mut r);
     // 25. The daemon's environment (specs/137 §4.1): its PATH, the recorded harness paths, the named credentials this terminal lacks.
     crate::doctor_daemon_env::check(&ws.dir, &cfg, &delphi_core::daemon_env::launcher_env(), &mut r);
 
@@ -1287,6 +1289,23 @@ fn check_forge_tools(ws_dir: &Path, now: i64, r: &mut Report) {
         if let Some(why) = ft::carrier_problem(h) {
             r.push(Level::Ok, CHECK, "", format!("{h}: bridge-only by design; {why}"));
         }
+    }
+}
+
+/// `specs/135` §25.2 item 3: when `[forge] legacy_slots_file` names a `BUILD-SLOTS.md` that is present, one line says how many
+/// live build lines it holds and that admission does not count them (the register is the only count). Nothing with no file.
+fn check_legacy_slots(cfg_text: &str, now: i64, r: &mut Report) {
+    let Ok(c) = crate::forge_slots::Config::from_text(cfg_text, crate::machine::cores()) else { return };
+    legacy_slots_line(&crate::forge_slots_legacy::report(&c, now), r);
+}
+
+pub(crate) fn legacy_slots_line(rep: &crate::forge_slots_legacy::Report, r: &mut Report) {
+    use crate::forge_slots_legacy::Report as L;
+    const CHECK: &str = "11 forge slots";
+    match (rep, rep.line()) {
+        (L::Lines(0), Some(line)) => r.push(Level::Ok, CHECK, "BUILD-SLOTS.md", line),
+        (_, Some(line)) => r.warn(CHECK, "BUILD-SLOTS.md", line),
+        (_, None) => {}
     }
 }
 

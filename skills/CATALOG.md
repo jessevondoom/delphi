@@ -100,6 +100,7 @@ The seven kinds that judge one document (`dag`, `handoff`, `provenance`, `rules`
 | `primary-source-verification` | Fact-checks specific claims, benchmarks, or APIs against primary sources. | instructions |
 | `hypothesis-flipping` | Inverts axioms and formulates contrarian test hypotheses when debugging dead-ends. | instructions |
 | `failure-mode-audit` | Audits a script or code path (installer, updater, migration) for failure modes and the state each leaves (`specs/107` §12.6). | instructions |
+| `load-aware-scheduling` | Runs cargo only under a build slot of the session (`delphi forge slot take`), works an API queue while no slot is free or the band is not `build`; the register is the only record, and a hand-kept `BUILD-SLOTS.md` is never written (`specs/135` §23, §25). The orchestrator and builder gain it with A9-L3. | `delphi forge slot` |
 
 ### 5. **Scout** (Broad Scout & Landscape Cartographer)
 | Skill | Purpose | Backing |
