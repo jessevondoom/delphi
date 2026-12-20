@@ -1845,7 +1845,8 @@ fn say_checked(s: &str) -> bool {
     out.flush().is_ok() && write_all_fd(1, clean.as_bytes())
 }
 
-/// Every byte of `bytes` written to `fd`, or `false` on the first error (an unwritable descriptor is an error, not a success).
+/// Every byte of `bytes` written to `fd`, or `false` on the first error (an unwritable descriptor is an error, not a success). A
+/// descriptor that would block is an error too: the caller holds locks, and a card that was not fully written stays unarmed.
 fn write_all_fd(fd: i32, mut bytes: &[u8]) -> bool {
     while !bytes.is_empty() {
         // SAFETY: the pointer and length are those of a live slice.
@@ -1853,7 +1854,6 @@ fn write_all_fd(fd: i32, mut bytes: &[u8]) -> bool {
         if n < 0 {
             match std::io::Error::last_os_error().kind() {
                 std::io::ErrorKind::Interrupted => continue,
-                std::io::ErrorKind::WouldBlock => std::thread::sleep(Duration::from_millis(1)),
                 _ => return false,
             }
         } else if n == 0 {
@@ -3640,6 +3640,24 @@ mod tests {
         assert!(answer_refusal(&card, Decision::Allow, true, read_before).unwrap().contains("ignored"));
         assert!(answer_refusal(&card, Decision::Deny, true, shown + Duration::from_millis(100)).is_some());
         assert_eq!(answer_refusal(&card, Decision::Allow, true, shown + FOCUS_GUARD), None);
+    }
+
+    #[test]
+    fn a_write_that_would_block_fails_instead_of_waiting() {
+        let mut p = [0; 2];
+        // SAFETY: plain libc calls on a pipe this test opens and closes.
+        unsafe {
+            assert_eq!(libc::pipe(p.as_mut_ptr()), 0);
+            libc::fcntl(p[1], libc::F_SETFL, libc::O_NONBLOCK);
+        }
+        let t = Instant::now();
+        assert!(!write_all_fd(p[1], &vec![b'x'; 4 << 20]), "a full non-blocking pipe is not a flushed prompt");
+        assert!(t.elapsed() < Duration::from_secs(5), "and it does not wait");
+        // SAFETY: closing the two ends opened above.
+        unsafe {
+            libc::close(p[0]);
+            libc::close(p[1]);
+        }
     }
 
     #[test]
