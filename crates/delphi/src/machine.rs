@@ -251,6 +251,296 @@ pub fn nearest_non_shell_ancestor(pid: i32, info: &dyn Fn(i32) -> Option<ProcInf
     None
 }
 
+/// A process of this user as `forge clean` (spec 135 §24.2, erratum E1) sees it: its name, its working directory and, when
+/// asked, the paths of its open files. Never its arguments or environment.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UserProc {
+    pub pid: i32,
+    pub name: String,
+    pub cwd: PathBuf,
+    pub open: Vec<PathBuf>,
+}
+
+/// Every live process of this user (zombies left out), with its working directory and, with `files`, its open files' paths.
+/// `Err` names a process that runs but whose working directory cannot be read, or a process table that cannot be listed: the
+/// caller then knows nothing about who is inside a directory.
+#[cfg(target_os = "macos")]
+pub fn user_procs(files: bool) -> Result<Vec<UserProc>, String> {
+    // SAFETY: proc_listallpids with a null buffer returns the count; then it fills at most `cap` PIDs.
+    let n = unsafe { libc::proc_listallpids(std::ptr::null_mut(), 0) };
+    if n <= 0 {
+        return Err("the process table cannot be listed".into());
+    }
+    let cap = n as usize + 256;
+    let mut pids = vec![0i32; cap];
+    let got = unsafe { libc::proc_listallpids(pids.as_mut_ptr() as *mut libc::c_void, (cap * 4) as libc::c_int) };
+    if got <= 0 {
+        return Err("the process table cannot be listed".into());
+    }
+    pids.truncate((got as usize).min(cap));
+    let me = unsafe { libc::geteuid() };
+    let mut out = Vec::new();
+    for pid in pids.into_iter().filter(|p| *p > 0) {
+        if let Some(p) = user_proc(pid, me, files)? {
+            out.push(p);
+        }
+    }
+    Ok(out)
+}
+
+/// One process, if it belongs to `me`, is live and not a zombie: `Ok(None)` when it is not ours or ended meanwhile, `Err` when it
+/// runs but its working directory (or, with `files`, its descriptor table) cannot be read.
+#[cfg(target_os = "macos")]
+pub fn user_proc(pid: i32, me: u32, files: bool) -> Result<Option<UserProc>, String> {
+    let mut info: libc::proc_bsdinfo = unsafe { std::mem::zeroed() };
+    let size = std::mem::size_of::<libc::proc_bsdinfo>() as libc::c_int;
+    if unsafe { libc::proc_pidinfo(pid, libc::PROC_PIDTBSDINFO, 0, &mut info as *mut _ as *mut libc::c_void, size) } != size {
+        return Ok(None); // gone, or not ours to read
+    }
+    if info.pbi_uid != me || info.pbi_status == libc::SZOMB {
+        return Ok(None);
+    }
+    let name: Vec<u8> = info.pbi_comm.iter().take_while(|c| **c != 0).map(|c| *c as u8).collect();
+    let name = String::from_utf8_lossy(&name).into_owned();
+    let mut v: libc::proc_vnodepathinfo = unsafe { std::mem::zeroed() };
+    let vsize = std::mem::size_of::<libc::proc_vnodepathinfo>() as libc::c_int;
+    if unsafe { libc::proc_pidinfo(pid, libc::PROC_PIDVNODEPATHINFO, 0, &mut v as *mut _ as *mut libc::c_void, vsize) } != vsize {
+        return if proc_info(pid).is_none() { Ok(None) } else { Err(format!("process {} {}", pid, name)) };
+    }
+    let open = if files {
+        match open_files(pid) {
+            Some(o) => o,
+            None if proc_info(pid).is_none() => return Ok(None), // it ended meanwhile
+            None => return Err(format!("open files of process {} {}", pid, name)),
+        }
+    } else {
+        Vec::new()
+    };
+    Ok(Some(UserProc { pid, name, cwd: vnode_path(&v.pvi_cdir), open }))
+}
+
+/// `struct proc_fileinfo` and `struct vnode_fdinfowithpath` of `<sys/proc_info.h>`, which `libc` does not carry.
+#[cfg(target_os = "macos")]
+#[repr(C)]
+struct ProcFileInfo {
+    fi_openflags: u32,
+    fi_status: u32,
+    fi_offset: i64,
+    fi_type: i32,
+    fi_guardflags: u32,
+}
+
+#[cfg(target_os = "macos")]
+#[repr(C)]
+struct VnodeFdInfoWithPath {
+    pfi: ProcFileInfo,
+    pvip: libc::vnode_info_path,
+}
+
+#[cfg(target_os = "macos")]
+const PROC_PIDFDVNODEPATHINFO: libc::c_int = 2;
+
+#[cfg(target_os = "macos")]
+fn vnode_path(p: &libc::vnode_info_path) -> PathBuf {
+    use std::os::unix::ffi::OsStrExt;
+    // SAFETY: vip_path is MAXPATHLEN (1024) contiguous bytes holding a NUL-terminated path.
+    let bytes: &[u8] = unsafe { std::slice::from_raw_parts(p.vip_path.as_ptr() as *const u8, 1024) };
+    let end = bytes.iter().position(|b| *b == 0).unwrap_or(bytes.len());
+    PathBuf::from(std::ffi::OsStr::from_bytes(&bytes[..end]))
+}
+
+/// The paths of the files `pid` holds open, or `None` when its descriptor table cannot be read (spec 135 §24 erratum E1 item 2:
+/// a failed read is never "no open files"). A descriptor that closes between the listing and its own read is skipped.
+#[cfg(target_os = "macos")]
+pub fn open_files(pid: i32) -> Option<Vec<PathBuf>> {
+    let fd_size = std::mem::size_of::<libc::proc_fdinfo>();
+    let bytes = unsafe { libc::proc_pidinfo(pid, libc::PROC_PIDLISTFDS, 0, std::ptr::null_mut(), 0) };
+    if bytes <= 0 {
+        return None;
+    }
+    let cap = bytes as usize / fd_size + 32;
+    let mut fds: Vec<libc::proc_fdinfo> = (0..cap).map(|_| libc::proc_fdinfo { proc_fd: 0, proc_fdtype: 0 }).collect();
+    let got = unsafe { libc::proc_pidinfo(pid, libc::PROC_PIDLISTFDS, 0, fds.as_mut_ptr() as *mut libc::c_void, (cap * fd_size) as libc::c_int) };
+    if got <= 0 {
+        return None;
+    }
+    fds.truncate((got as usize / fd_size).min(cap));
+    let mut out = Vec::new();
+    for fd in fds.iter().filter(|f| f.proc_fdtype == libc::PROX_FDTYPE_VNODE as u32) {
+        let mut w: VnodeFdInfoWithPath = unsafe { std::mem::zeroed() };
+        let size = std::mem::size_of::<VnodeFdInfoWithPath>() as libc::c_int;
+        if unsafe { libc::proc_pidfdinfo(pid, fd.proc_fd, PROC_PIDFDVNODEPATHINFO, &mut w as *mut _ as *mut libc::c_void, size) } == size {
+            let p = vnode_path(&w.pvip);
+            if !p.as_os_str().is_empty() {
+                out.push(p);
+            }
+        }
+    }
+    Some(out)
+}
+
+#[cfg(target_os = "linux")]
+pub fn user_procs(files: bool) -> Result<Vec<UserProc>, String> {
+    let me = unsafe { libc::geteuid() };
+    let dir = std::fs::read_dir("/proc").map_err(|e| format!("the process table cannot be listed ({})", e))?;
+    let mut out = Vec::new();
+    for e in dir.flatten() {
+        let Some(pid) = e.file_name().to_str().and_then(|s| s.parse::<i32>().ok()) else { continue };
+        if let Some(p) = user_proc(pid, me, files)? {
+            out.push(p);
+        }
+    }
+    Ok(out)
+}
+
+/// As the macOS `user_proc`, from `/proc/<pid>`. A process of this user that is not dumpable (the `systemd --user` manager, for
+/// one) has a `cwd` link this user cannot read: that is `Err`, and `forge clean` then keeps everything (a failed read keeps).
+#[cfg(target_os = "linux")]
+pub fn user_proc(pid: i32, me: u32, files: bool) -> Result<Option<UserProc>, String> {
+    use std::os::unix::fs::MetadataExt;
+    let base = PathBuf::from(format!("/proc/{}", pid));
+    let Ok(m) = std::fs::metadata(&base) else { return Ok(None) };
+    if m.uid() != me {
+        return Ok(None);
+    }
+    let Some(info) = proc_info(pid) else { return Ok(None) };
+    let stat = std::fs::read_to_string(base.join("stat")).unwrap_or_default();
+    if stat.rsplit(')').next().map(|r| r.trim_start().starts_with('Z')).unwrap_or(false) {
+        return Ok(None);
+    }
+    let cwd = match std::fs::read_link(base.join("cwd")) {
+        Ok(c) => c,
+        Err(_) if proc_info(pid).is_none() => return Ok(None),
+        Err(_) => return Err(format!("process {} {}", pid, info.comm)),
+    };
+    let open = if files {
+        match open_files(pid) {
+            Some(o) => o,
+            None if proc_info(pid).is_none() => return Ok(None),
+            None => return Err(format!("open files of process {} {}", pid, info.comm)),
+        }
+    } else {
+        Vec::new()
+    };
+    Ok(Some(UserProc { pid, name: info.comm, cwd, open }))
+}
+
+/// As the macOS `open_files`: `/proc/<pid>/fd`, `None` when it cannot be listed.
+#[cfg(target_os = "linux")]
+pub fn open_files(pid: i32) -> Option<Vec<PathBuf>> {
+    let d = std::fs::read_dir(format!("/proc/{}/fd", pid)).ok()?;
+    Some(d.flatten().filter_map(|f| std::fs::read_link(f.path()).ok()).filter(|p| p.is_absolute()).collect())
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "linux")))]
+pub fn open_files(_pid: i32) -> Option<Vec<PathBuf>> {
+    None
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "linux")))]
+pub fn user_proc(pid: i32, _me: u32, _files: bool) -> Result<Option<UserProc>, String> {
+    Err(format!("process {}: the process table cannot be read on this system", pid))
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "linux")))]
+pub fn user_procs(_files: bool) -> Result<Vec<UserProc>, String> {
+    Err("the process table cannot be read on this system".into())
+}
+
+/// Every mount point of the mount table (`getmntinfo` on macOS, `/proc/self/mountinfo` on Linux).
+#[cfg(target_os = "macos")]
+pub fn mount_points() -> Result<Vec<PathBuf>, String> {
+    let mut buf: *mut libc::statfs = std::ptr::null_mut();
+    // SAFETY: getmntinfo points `buf` at a static array of `n` entries owned by libc.
+    let n = unsafe { libc::getmntinfo(&mut buf, libc::MNT_NOWAIT) };
+    if n <= 0 || buf.is_null() {
+        return Err("the mount table cannot be read".into());
+    }
+    let all = unsafe { std::slice::from_raw_parts(buf, n as usize) };
+    Ok(all.iter().map(|s| c_path(&s.f_mntonname)).collect())
+}
+
+#[cfg(target_os = "macos")]
+fn c_path(raw: &[libc::c_char]) -> PathBuf {
+    use std::os::unix::ffi::OsStrExt;
+    let b: Vec<u8> = raw.iter().take_while(|c| **c != 0).map(|c| *c as u8).collect();
+    PathBuf::from(std::ffi::OsStr::from_bytes(&b))
+}
+
+#[cfg(target_os = "linux")]
+pub fn mount_points() -> Result<Vec<PathBuf>, String> {
+    let t = std::fs::read_to_string("/proc/self/mountinfo").map_err(|e| format!("the mount table cannot be read ({})", e))?;
+    Ok(t.lines().filter_map(|l| l.split(' ').nth(4)).map(|m| PathBuf::from(unescape_mount(m))).collect())
+}
+
+/// `/proc/self/mountinfo` writes a space, tab, newline and backslash as an octal escape (`\040`).
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+fn unescape_mount(s: &str) -> String {
+    let b = s.as_bytes();
+    let mut out = Vec::with_capacity(b.len());
+    let mut i = 0;
+    while i < b.len() {
+        if b[i] == b'\\' && i + 3 < b.len() && b[i + 1..i + 4].iter().all(|c| (b'0'..=b'7').contains(c)) {
+            out.push((b[i + 1] - b'0') * 64 + (b[i + 2] - b'0') * 8 + (b[i + 3] - b'0'));
+            i += 4;
+        } else {
+            out.push(b[i]);
+            i += 1;
+        }
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "linux")))]
+pub fn mount_points() -> Result<Vec<PathBuf>, String> {
+    Err("the mount table cannot be read on this system".into())
+}
+
+/// The filesystem holding `path`: its mount point and the share of its space in use, in whole percent rounded up, as `df` shows
+/// it (used over used plus available to this user). From `statfs` on macOS (which also names the mount) and `statvfs` with the
+/// mount table on Linux.
+#[cfg(target_os = "macos")]
+pub fn disk_use(path: &Path) -> Result<(PathBuf, u32), String> {
+    use std::os::unix::ffi::OsStrExt;
+    let c = std::ffi::CString::new(path.as_os_str().as_bytes()).map_err(|_| format!("{}: a NUL in the path", path.display()))?;
+    let mut s: libc::statfs = unsafe { std::mem::zeroed() };
+    if unsafe { libc::statfs(c.as_ptr(), &mut s) } != 0 {
+        return Err(format!("{}: {}", path.display(), io::Error::last_os_error()));
+    }
+    Ok((c_path(&s.f_mntonname), percent_used(s.f_blocks, s.f_bfree, s.f_bavail)))
+}
+
+#[cfg(target_os = "linux")]
+pub fn disk_use(path: &Path) -> Result<(PathBuf, u32), String> {
+    use std::os::unix::ffi::OsStrExt;
+    let c = std::ffi::CString::new(path.as_os_str().as_bytes()).map_err(|_| format!("{}: a NUL in the path", path.display()))?;
+    let mut s: libc::statvfs = unsafe { std::mem::zeroed() };
+    if unsafe { libc::statvfs(c.as_ptr(), &mut s) } != 0 {
+        return Err(format!("{}: {}", path.display(), io::Error::last_os_error()));
+    }
+    let canon = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+    let mount = mount_points()?.into_iter().filter(|m| canon.starts_with(m)).max_by_key(|m| m.as_os_str().len()).unwrap_or_else(|| PathBuf::from("/"));
+    // The field types differ by target (u64 on 64-bit Linux, u32 on some 32-bit ones).
+    #[allow(clippy::unnecessary_cast)]
+    let (blocks, free, avail) = (s.f_blocks as u64, s.f_bfree as u64, s.f_bavail as u64);
+    Ok((mount, percent_used(blocks, free, avail)))
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "linux")))]
+pub fn disk_use(path: &Path) -> Result<(PathBuf, u32), String> {
+    Err(format!("{}: disk use cannot be read on this system", path.display()))
+}
+
+/// `df`'s capacity: used over (used + available), rounded up.
+pub fn percent_used(blocks: u64, free: u64, avail: u64) -> u32 {
+    let used = blocks.saturating_sub(free);
+    let total = used + avail;
+    if total == 0 {
+        return 0;
+    }
+    (used.saturating_mul(100).div_ceil(total)).min(100) as u32
+}
+
 /// One process of this user in a [`Snapshot`] (spec 135 §23.2.3 item 4): its parent, start time and executable file name. Never
 /// its arguments or environment.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -355,6 +645,49 @@ pub fn snapshot() -> Result<Snapshot, String> {
 mod tests {
     use super::*;
     use std::collections::HashMap;
+
+    /// specs/135 §24.10 (the process check): a child's working directory, and a file this process holds open, are read from the
+    /// process table (`proc_pidinfo` on macOS, `/proc` on Linux), with no process started for it.
+    #[test]
+    fn user_procs_see_working_directories_and_open_files() {
+        let t = tempfile::tempdir().unwrap();
+        let dir = std::fs::canonicalize(t.path()).unwrap();
+        let mut c = std::process::Command::new("sleep").arg("30").current_dir(&dir).spawn().unwrap();
+        let held = std::fs::File::create(dir.join("held")).unwrap();
+        // Read per process, so one unreadable process elsewhere on the machine (a non-dumpable `systemd --user`) cannot fail it.
+        let me_uid = unsafe { libc::geteuid() };
+        let child = user_proc(c.id() as i32, me_uid, true);
+        let mine = user_proc(std::process::id() as i32, me_uid, true);
+        c.kill().unwrap();
+        c.wait().unwrap();
+        let child = child.expect("the child can be read").expect("the child is ours");
+        assert_eq!((child.name.as_str(), child.cwd.as_path()), ("sleep", dir.as_path()));
+        let me = mine.expect("this process can be read").expect("this process is ours");
+        assert!(me.open.iter().any(|f| f.starts_with(&dir)), "{:?}", me.open);
+        assert_eq!(user_proc(std::process::id() as i32, me_uid.wrapping_add(1), false), Ok(None), "another user's process is not listed");
+        drop(held);
+    }
+
+    /// specs/135 erratum E1 item 2 (red-team P1-1): a descriptor table that cannot be read is `None`, never an empty list. PID 1
+    /// belongs to root, so a non-root test cannot read it; this process's own table reads.
+    #[test]
+    fn an_unreadable_descriptor_table_is_not_an_empty_one() {
+        if unsafe { libc::geteuid() } != 0 {
+            assert_eq!(open_files(1), None, "another user's descriptors cannot be read");
+        }
+        assert!(open_files(std::process::id() as i32).is_some_and(|o| !o.is_empty()));
+        assert_eq!(open_files(-5), None);
+    }
+
+    #[test]
+    fn mounts_and_disk_use_are_read() {
+        assert!(mount_points().unwrap().contains(&PathBuf::from("/")));
+        let t = tempfile::tempdir().unwrap();
+        let (mount, pct) = disk_use(t.path()).unwrap();
+        assert!(mount.is_absolute() && pct <= 100);
+        assert_eq!((percent_used(100, 40, 40), percent_used(100, 100, 100), percent_used(0, 0, 0), percent_used(3, 1, 1)), (60, 0, 0, 67));
+        assert_eq!(unescape_mount("/a\\040b"), "/a\\040b".replace("\\040", " "));
+    }
 
     #[test]
     fn the_snapshot_holds_this_process_and_its_parent_with_executable_names() {
