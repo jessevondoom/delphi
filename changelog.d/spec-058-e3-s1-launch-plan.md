@@ -1,0 +1,4 @@
+---
+section: Security
+---
+- **Every child launch is bound to a plan, and Claude account connectors pass through a gate hook** (spec 058 §24.14 E3-1, slice E3-S1): a dispatched role's tools, carrier flags, hook policy and connectors come from one plan whose hash the dispatch card carries, and the launch is refused if the plan changed. Claude harness seats launch with an explicit `--tools` list and strict MCP config. Your Claude account's connectors reach a seat only through a `PreToolUse` gate hook bound to verified connector identities for the exact CLI executable and version; when Delphi cannot prove the hook loaded, or another `PreToolUse` hook could reach those tools, the seat is retried with the connectors withheld. Whether the real CLI blocks a call when the hook exits 2 is not verified.

@@ -1,0 +1,4 @@
+---
+section: Changed
+---
+- **A setting applied from the app is committed through a durable journal** (spec 138b-A9 §20.5, slice A9-W0): the apply takes the registry and ratify locks, checks again that the change is still the one you approved, and writes `config.toml`, the ratified copy and `ratified.lock` through `local/ratify.commit.json` with an ordered rollback. When the outcome cannot be known the app is told `ratify_indeterminate` and offers no retry; the daemon settles it, or refuses to start while only you can, and `delphi doctor --fix` offers a `RatifyJournal` remedy. Every other writer of `config.toml` (`delphi ratify`, `update`, `bridge setup`, `hook on|off`, `relink`, `/mcp`) honours the same journal, and `delphi hook on|off` now refuses a symlinked `config.toml`. Faults were injected through a shim only; no real power loss or EIO, and not on Windows.

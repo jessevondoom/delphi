@@ -1,0 +1,4 @@
+---
+section: Security
+---
+- **The orchestrator's chat turn reads untrusted text through a separate, toolless reader** (spec 058 §24.2 R4 and R5, slice A12-S5 part 1 of 4): on an attended chat turn from the app or `delphi chat`, text below `L3` reaches the orchestrator only as pointers, and it alone gets a new tool, `read_untrusted(ids, question)`. That starts one toolless single call (spec 143), whose answer goes to you at the tier of what it read; the orchestrator gets only Delphi's words about what was read. The reader may dispatch up to three roles: one that only reads starts at the reader's tier with no card, any other waits for a Red `dispatch_agent` card. It needs a zero-tool route (a direct API endpoint, or `claude` or `copilot` with `delphi bridge setup`); without one nothing is read and `talk_only.unavailable` is logged. Not run live.

@@ -1,0 +1,4 @@
+---
+section: Changed
+---
+- **An `ask_family` seat on the Claude CLI can read the code it reviews** (spec 135 §21, slice A8-S1b): once a background probe of that Claude CLI version has recorded the evidence, the first endpoint of the family's ratified order launches with `Read`, `Grep`, `Glob` and `LS` on a staged copy of the committed files at a pinned commit, with the secret list removed and the bytes redacted; writes, shell calls and reads outside the copy are refused, and retries and failovers run toolless. One budget ledger covers the whole ask, and a seat served by another family's model is left unanswered (`model_mismatch`) instead of returned with a mark. At the default `max_foreign_tokens = 100000`, a diff batch near the default size is now refused with `budget` where it ran before. Copilot and agy seats stay toolless, and the probe steps were not run on a real Claude CLI.
