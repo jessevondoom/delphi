@@ -6132,12 +6132,6 @@ impl EngineService {
         let (Some(id), Some(hash), Some(ws)) = (p["approval_id"].as_str(), p["payload_blake3"].as_str(), p["workspace"].as_str()) else {
             return Err(err(code::INVALID_PARAMS, "`approval_id`, `workspace` and `payload_blake3` are required"));
         };
-        // "Terminal approvals: re-enable" (§27.3 item 4) is **not offered in this build**: an app press that clears the home's taint
-        // needs an informed, bound confirmation (the warning text, the home and the taint generation, one use) that is not built, so
-        // the only clear is a reboot. `Taint::clear` stays for the daemon's own tests and that confirmation's later home.
-        if client == ClientKind::App && p["decision"].as_str() == Some("reenable_terminal") {
-            return Err(RpcError { code: code::FORBIDDEN, message: "terminal approvals return only at reboot: an app press does not clear the unsandboxed-launch taint in this build".into(), data: Some(json!({"reason": "sandbox_off"})) });
-        }
         let answer = match p["decision"].as_str() {
             Some("allow") => Answer::Allow,
             Some("allow_similar") => Answer::AllowSimilar,
@@ -20429,16 +20423,15 @@ mod tests {
         assert!(matches!(w.wait().await, crate::approval::Resolution::Denied { .. }));
     }
 
-    /// AC-A15-4: the taint is written before the launch and holds the terminal yes off until `app_button` clears it.
+    /// AC-A16-1 (`specs/058` §28): the terminal yes is refused (`sandbox_off`) only while a launch outside the sandbox is in flight or a
+    /// group it recorded is alive, and works again, with no reboot and no clear, once it has exited. An operator `!` line counts while
+    /// it runs. A lost record is rebuilt from the ledger.
     #[tokio::test(flavor = "multi_thread")]
-    async fn spec_058_ac_a15_4_the_taint_is_ordered_sticky_and_cleared_only_by_the_app() {
+    async fn spec_058_ac_a16_1_the_terminal_yes_is_refused_only_while_an_unsandboxed_launch_is_live() {
         use crate::approval::Tier as T;
         use std::os::unix::process::CommandExt;
         let f = setup(vec![], 5.0, |_| {});
         let s = serve(&f).await;
-        let svc = EngineService::new(f.engine.clone(), "m1");
-        svc.adopt(f.m.clone());
-        app_key_holds(&f, &["read", "answer"]);
         let taint = f.engine.broker.taint().expect("the engine attaches the home's taint");
         let (sock, token) = (s.sock.clone(), s.console.clone());
         let tty = |card: Value| {
@@ -20450,14 +20443,15 @@ mod tests {
                 why(c.call("approval.resolve", tty_params(&card, &secret, "allow", json!({}))))
             })
         };
-        let (_w, card) = tty_card(&f, T::Amber, "write_file", json!({"path": "a.md"}));
-        // a write that fails: the launch does not happen, and the home stays tainted
+        let card = |path: &str| tty_card(&f, T::Amber, "write_file", json!({ "path": path }));
+        // a write that fails: the launch does not happen, and the terminal yes is not refused for it
         taint.fail_writes(true);
-        assert!(taint.begin_launch("[exec] sandbox is off").is_err(), "the launch is not decided when the taint cannot be written");
+        assert!(taint.begin_launch("[exec] sandbox is off").is_err(), "the launch is not decided when its record cannot be written");
         taint.fail_writes(false);
-        assert_eq!(tty(card.clone()).await.1.as_deref(), Some("sandbox_off"));
-        assert!(taint.clear(crate::approval_input::OriginKind::AppButton).is_ok(), "a failed write left nothing in flight, so the app may clear it");
-        // a launch paused between its record and its start
+        let (w, c1) = card("a.md");
+        assert!(tty(c1).await.1.is_none(), "nothing is live");
+        assert!(matches!(w.wait().await, crate::approval::Resolution::Approved { .. }));
+        // a launch paused between its record and its child
         let (paused_tx, paused_rx) = std::sync::mpsc::channel::<()>();
         let (go_tx, go_rx) = std::sync::mpsc::channel::<()>();
         let go_rx = Arc::new(std::sync::Mutex::new(go_rx));
@@ -20466,46 +20460,54 @@ mod tests {
             let _ = go_rx.lock().unwrap().recv();
         })));
         let t2 = taint.clone();
-        let launch = std::thread::spawn(move || t2.begin_launch("[exec] sandbox is off: `make` ran outside it").map(|g| {
-            let mut child = std::process::Command::new("/bin/sh").args(["-c", "sleep 30 >/dev/null & echo $!"]).process_group(0).stdout(std::process::Stdio::piped()).spawn().unwrap();
-            g.track(child.id() as i32).unwrap();
-            let mut out = String::new();
-            std::io::Read::read_to_string(child.stdout.as_mut().unwrap(), &mut out).unwrap();
-            let _ = child.wait();
-            (g, out.trim().parse::<i32>().unwrap())
-        }));
+        let launch = std::thread::spawn(move || {
+            t2.begin_launch("[exec] sandbox is off: `make` ran outside it").map(|g| {
+                // a leader that exits at once, leaving a member of its group running
+                let mut child = std::process::Command::new("/bin/sh").args(["-c", "sleep 30 >/dev/null 2>&1 & echo $!"]).process_group(0).stdout(std::process::Stdio::piped()).spawn().unwrap();
+                g.track(child.id() as i32).unwrap();
+                let mut out = String::new();
+                std::io::Read::read_to_string(child.stdout.as_mut().unwrap(), &mut out).unwrap();
+                let _ = child.wait();
+                (child.id() as i32, out.trim().parse::<i32>().unwrap())
+            })
+        });
         paused_rx.recv_timeout(Duration::from_secs(10)).expect("the launch paused after its record");
-        let (_w2, card2) = tty_card(&f, T::Amber, "write_file", json!({"path": "b.md"}));
-        assert_eq!(tty(card2.clone()).await.1.as_deref(), Some("sandbox_off"), "an allow sent in the window");
-        assert_eq!(taint.clear(crate::approval_input::OriginKind::AppButton), Err(crate::taint::ClearRefused::InFlight), "no clear while a launch is in flight");
+        let (w2, c2) = card("b.md");
+        assert_eq!(tty(c2.clone()).await.1.as_deref(), Some("sandbox_off"), "an allow sent in the window");
         go_tx.send(()).unwrap();
-        let (guard, sleeper) = launch.join().unwrap().unwrap();
+        let (pgid, member) = launch.join().unwrap().unwrap();
         taint.set_seam(None);
-        // deleting or rewriting the record changes nothing while the daemon runs; no other path clears it
+        // another daemon of the same home sees it, and the leader's exit does not end it: its member is alive
+        let other = crate::approval::Broker::new_unique("ws_other");
+        assert!(other.attach_taint(&f.engine.ws.home).check().is_err(), "another daemon of the home");
+        assert_eq!(tty(c2.clone()).await.1.as_deref(), Some("sandbox_off"), "a group member outlived its leader");
+        // a restarted daemon with the record deleted still refuses (rebuilt from the ledger), and with the ledger unreadable too
         std::fs::remove_file(taint.record_path()).unwrap();
-        assert_eq!(tty(card2.clone()).await.1.as_deref(), Some("sandbox_off"));
-        std::fs::write(taint.record_path(), "{\"state\":\"clear\"}").unwrap();
-        assert_eq!(tty(card2.clone()).await.1.as_deref(), Some("sandbox_off"));
-        assert_eq!(taint.clear(crate::approval_input::OriginKind::TtyConfirm), Err(crate::taint::ClearRefused::NotApp));
-        // the app's press does not clear it in this build: terminal approvals return only at reboot, whatever is alive
-        drop(guard);
-        let reenable = |p: Value| svc.app_act(APP_KEY, "app.approval_resolve", p);
-        let mut press = answer("none", "none", "none", "reenable_terminal");
-        for k in ["trusted", "on_button", "past_guard"] {
-            press[k] = json!("1");
+        assert!(crate::taint::Taint::open(&f.engine.ws.home).check().is_err(), "a lost record is not a clean home");
+        // every process of the group exits: the terminal yes is back, no reboot, no clear
+        unsafe { libc::kill(member, libc::SIGKILL) };
+        for _ in 0..200 {
+            if unsafe { libc::killpg(pgid, 0) } != 0 {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(25)).await;
         }
-        let refused = reenable(press.clone()).await.expect("an answer method").unwrap_err();
-        assert_eq!((refused.code, refused.data.unwrap()["reason"].as_str().map(String::from)), (code::FORBIDDEN, Some("sandbox_off".into())));
-        unsafe { libc::kill(sleeper, libc::SIGKILL) };
-        tokio::time::sleep(Duration::from_millis(200)).await;
-        assert!(reenable(press).await.expect("an answer method").is_err(), "not even after every process of the launch has exited");
-        assert_eq!(tty(card2).await.1.as_deref(), Some("sandbox_off"), "terminal approvals stay off until the reboot");
-        // a daemon restarted with the record deleted, in a home whose ledger shows a launch, still refuses
-        std::fs::remove_file(taint.record_path()).ok();
-        std::fs::write(f.engine.ws.home.join("ledger/unsandboxed-launches.jsonl"), "{\"event\":\"launch\"}\n").unwrap();
-        let restarted = crate::approval::Broker::new_unique("ws_restart");
-        restarted.attach_taint(&f.engine.ws.home);
-        assert!(restarted.taint().unwrap().check().is_err());
+        assert!(tty(c2).await.1.is_none(), "exited: accepted");
+        assert!(matches!(w2.wait().await, crate::approval::Resolution::Approved { .. }));
+        // an operator `!` line counts while it runs, and not after
+        let (exec, dir) = (f.engine.exec.clone(), f.engine.ws.dir.clone());
+        let bang = tokio::task::spawn_blocking(move || exec.run_operator("sleep 2", &dir, None));
+        for _ in 0..200 {
+            if taint.check().is_err() {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(25)).await;
+        }
+        let (w3, c3) = card("c.md");
+        assert_eq!(tty(c3.clone()).await.1.as_deref(), Some("sandbox_off"), "the `!` line is running");
+        bang.await.unwrap().expect("the line ran");
+        assert!(tty(c3).await.1.is_none(), "the `!` line has exited");
+        assert!(matches!(w3.wait().await, crate::approval::Resolution::Approved { .. }));
     }
 
     /// Ares P0-1: every console allow arrives as `tty_confirm`. An allow with no origin, or with the legacy `tty_line` origin, is refused
@@ -20565,19 +20567,6 @@ mod tests {
         })
         .await;
         assert!(matches!(w.wait().await, crate::approval::Resolution::Approved { similar: true }));
-    }
-
-    /// Ares P0-2: the operator's `!` line runs outside the sandbox and taints the home before it starts.
-    #[tokio::test(flavor = "multi_thread")]
-    async fn spec_058_ac_a15_a_the_operators_bang_line_taints_the_home() {
-        let f = setup(vec![], 5.0, |_| {});
-        let taint = f.engine.broker.taint().expect("the engine attaches the home's taint");
-        assert!(taint.check().is_ok());
-        let (exec, dir) = (f.engine.exec.clone(), f.engine.ws.dir.clone());
-        tokio::task::spawn_blocking(move || exec.run_operator("true", &dir, None)).await.unwrap().expect("the line ran");
-        assert!(taint.check().is_err(), "a console's authentication is not a human keystroke: the home is tainted");
-        let reason = taint.clear(crate::approval_input::OriginKind::AppButton).expect("exited, so the app may clear it");
-        assert!(reason.contains("operator"), "{reason}");
     }
 
     /// Red-team read P1: `delphi run --on-card policy:` pins its policy in the daemon on its connection (once), and the daemon matches
@@ -20683,6 +20672,9 @@ mod tests {
             let rec = engine.broker.take_origin(card["approval_id"].as_str().unwrap()).expect("the audit record");
             assert_eq!((rec["origin"].as_str(), rec["action"].as_str()), (Some("run_policy"), Some("once")));
             assert!(!rec.to_string().contains(&secret));
+            // AC-A16-2: a second answer to the same card is refused
+            let (code, reason) = why(c.call("approval.resolve", params(&card, &secret, "allow")));
+            assert!(code.is_some() && reason.as_deref() == Some("card_resolved"), "{code:?} {reason:?}");
         })
         .await;
         assert!(matches!(w.wait().await, crate::approval::Resolution::Approved { similar: false }));
@@ -20733,42 +20725,6 @@ mod tests {
             }
         })
         .await;
-    }
-
-    /// Red-team read P0 (cross-daemon): two brokers on one home; a launch recorded by one is seen by the other's clear, which is
-    /// refused until the group is published and gone; a stale daemon's launch does not erase a live group (see `taint.rs`).
-    #[tokio::test(flavor = "multi_thread")]
-    async fn spec_058_ac_a15_a_launch_in_one_daemon_blocks_the_clear_in_another() {
-        let home = tempfile::tempdir().unwrap();
-        let (a, b) = (crate::approval::Broker::new_unique("ws_a"), crate::approval::Broker::new_unique("ws_b"));
-        let (ta, tb) = (a.attach_taint(home.path()), b.attach_taint(home.path()));
-        let g = ta.begin_launch("[exec] sandbox is off: `make`").unwrap();
-        assert_eq!(tb.clear(crate::approval_input::OriginKind::AppButton), Err(crate::taint::ClearRefused::Pending), "the other daemon's launch is pending in the shared record");
-        let mut cmd = std::process::Command::new("sleep");
-        std::os::unix::process::CommandExt::process_group(&mut cmd, 0);
-        cmd.arg("30");
-        g.gated(&mut cmd).unwrap();
-        let mut child = cmd.spawn().unwrap();
-        g.settled().unwrap();
-        assert_eq!(tb.clear(crate::approval_input::OriginKind::AppButton), Err(crate::taint::ClearRefused::Alive));
-        // reap the group, not only the leader: a group is gone when no process of it answers, polled separately from the clear
-        let pgid = child.id() as i32;
-        unsafe { libc::killpg(pgid, libc::SIGKILL) };
-        child.wait().unwrap();
-        drop(g);
-        let mut gone = false;
-        for _ in 0..200 {
-            if !crate::taint::group_alive(pgid) {
-                gone = true;
-                break;
-            }
-            std::thread::sleep(std::time::Duration::from_millis(25));
-        }
-        assert!(gone, "the group {pgid} is reaped");
-        let reason = tb.clear(crate::approval_input::OriginKind::AppButton).expect("cleared once, with no retry");
-        let ledger = std::fs::read_to_string(ta.launches_path()).unwrap();
-        let last: Value = serde_json::from_str(ledger.lines().last().unwrap()).unwrap();
-        assert_eq!((last["event"].as_str(), last["by"].as_str(), last["reason"].as_str()), (Some("cleared"), Some("app_button"), Some(reason.as_str())), "{last}");
     }
 
     /// A daemon whose one `claude` endpoint is the stand-in Claude CLI running `body` (a git project, roomy seats).

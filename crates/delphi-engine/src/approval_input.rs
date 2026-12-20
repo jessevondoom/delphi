@@ -494,7 +494,7 @@ impl Refusal {
             Refusal::PasteUnobserved => "this terminal could not show whether the answer was pasted; approve in the Delphi app",
             Refusal::WrongClient => "this input's evidence does not belong to the client that sent it; approve in the Delphi app",
             Refusal::SpanDescendant => "this client runs inside a span Delphi launched; approve in the Delphi app",
-            Refusal::SandboxOff => "Delphi launched something outside the sandbox, so a terminal yes is off until you reboot this machine; the app cannot turn it back on",
+            Refusal::SandboxOff => "something Delphi launched outside the sandbox is still running, so a terminal yes is off until it exits; approve in the Delphi app",
             Refusal::ScopeRefused => "a terminal yes does not cover this; approve in the Delphi app",
             Refusal::OriginNotIssued => "that origin is not one a terminal issues; approve in the Delphi app",
             Refusal::ActionMismatch => "the approval was for another action; nothing starts",

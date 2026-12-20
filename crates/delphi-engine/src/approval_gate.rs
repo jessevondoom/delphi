@@ -47,7 +47,7 @@ pub struct Gate {
     /// The policy a headless run pinned on its connection (`approval.pin_run_policy`), once, by client id: what a `run_policy` allow is
     /// matched against.
     pins: Mutex<HashMap<u64, RunPin>>,
-    /// The home's unsandboxed-launch taint (`specs/058` §27.3 item 4). Without one a terminal allow is refused: fail closed.
+    /// The home's record of unsandboxed launches (`specs/058` §28). Without one a terminal allow is refused: fail closed.
     taint: OnceLock<Arc<Taint>>,
 }
 

@@ -512,7 +512,7 @@ pub struct ExecEnv {
     live: Mutex<HashMap<String, Worktree>>,
     /// The investigation copies that belong to a running span (`specs/116` §8.1); any other is a leftover and is swept.
     investigating: Arc<Mutex<HashSet<String>>>,
-    /// The home's unsandboxed-launch taint: set, and written, before a command runs outside the sandbox (`specs/058` §27.3 item 4).
+    /// The home's record of unsandboxed launches: written before a command runs outside the sandbox, its group right after (`specs/058` §28).
     taint: std::sync::OnceLock<Arc<crate::taint::Taint>>,
 }
 
@@ -836,6 +836,29 @@ impl ExecEnv {
         ["/bin/bash", "/usr/bin/bash", "/usr/local/bin/bash", "/opt/homebrew/bin/bash"].into_iter().find(|p| Path::new(p).exists()).unwrap_or("/bin/sh")
     }
 
+    /// Run an unsandboxed command: the launch is recorded in the home before anything starts (nothing starts if it cannot be), and its
+    /// process group right after the spawn; a group that cannot be recorded is killed. Blocking.
+    fn run_recorded(&self, why: &str, cmd: std::process::Command, opts: &RunOptions, what: &str) -> Result<RunOutcome, ExecError> {
+        let start = |e: std::io::Error| ExecError::Io(format!("could not start {what}: {e}"));
+        let Some(t) = self.taint.get() else { return run_bounded(cmd, opts).map_err(start) };
+        let launch = Arc::new(t.begin_launch(why).map_err(ExecError::Io)?);
+        let recorded = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let (l, r) = (launch.clone(), recorded.clone());
+        let outcome = delphi_sandbox::launched::while_spawning(
+            move |pgid| match l.track(pgid) {
+                Ok(()) => r.store(true, std::sync::atomic::Ordering::SeqCst),
+                // SAFETY: a plain kill of the group this thread just started.
+                Err(_) => drop(unsafe { libc::killpg(pgid, libc::SIGKILL) }),
+            },
+            || run_bounded(cmd, opts),
+        )
+        .map_err(start)?;
+        if !recorded.load(std::sync::atomic::Ordering::SeqCst) {
+            return Err(ExecError::Io(format!("the process group of {what} could not be recorded in the home, so it was stopped")));
+        }
+        Ok(outcome)
+    }
+
     /// The operator's own `!` line (`specs/061` §6): run in `cwd` by the operator's shell, never sandboxed, with only an
     /// environment allowlist taken from the daemon's own. Deny rules are the caller's check. Blocking.
     pub fn run_operator(&self, line: &str, cwd: &Path, timeout: Option<Duration>) -> Result<CommandReport, ExecError> {
@@ -847,24 +870,9 @@ impl ExecEnv {
         cmd.current_dir(cwd);
         let started = std::time::Instant::now();
         let opts = RunOptions { timeout: timeout.unwrap_or(self.cfg.timeout).min(self.cfg.timeout), max_output_bytes: self.cfg.max_output_bytes, quota: vec![], kill_over_quota: false };
-        // The operator's line runs outside the sandbox, and a console's authentication is not a human keystroke: it taints the home like
-        // any unsandboxed launch, before it starts, and nothing starts if that cannot be written (`specs/058` §27.3 item 4).
-        let launch = match self.taint.get() {
-            Some(t) => Some(t.begin_launch("[exec] the operator's `!` line ran outside the sandbox").map_err(ExecError::Io)?),
-            None => None,
-        };
-        let gated = match &launch {
-            Some(l) => {
-                l.gated(&mut cmd).map_err(ExecError::Io)?;
-                true
-            }
-            None => false,
-        };
-        let outcome = run_bounded(cmd, &opts).map_err(|e| ExecError::Io(format!("could not start the shell: {}", e)))?;
-        if let (true, Some(l)) = (gated, &launch) {
-            l.settled().map_err(ExecError::Io)?;
-        }
-        drop(launch);
+        // The operator's line runs outside the sandbox: its launch is recorded before it starts, its group right after, and the terminal
+        // yes is refused only while it runs (`specs/058` §28.2 item 2).
+        let outcome = self.run_recorded("[exec] the operator's `!` line ran outside the sandbox", cmd, &opts, "the shell")?;
         Ok(CommandReport { outcome, sandboxed: false, tampered: vec![], changed: vec![], elapsed: started.elapsed() })
     }
 
@@ -891,24 +899,11 @@ impl ExecEnv {
         let before = snapshot(&wt.path);
         let started = std::time::Instant::now();
         let opts = RunOptions { timeout: timeout.unwrap_or(self.cfg.timeout).min(self.cfg.timeout), max_output_bytes: self.cfg.max_output_bytes, quota: vec![(scratch.clone(), self.cfg.scratch_quota_bytes)], kill_over_quota: false };
-        // Decide the launch and write the taint in one step, before anything starts; if it cannot be written nothing starts.
-        let launch = match (sandbox.is_none(), self.taint.get()) {
-            (true, Some(t)) => Some(t.begin_launch(&format!("[exec] sandbox is off: `{}` ran outside it", argv[0])).map_err(ExecError::Io)?),
-            _ => None,
+        let outcome = if sandbox.is_none() {
+            self.run_recorded(&format!("[exec] sandbox is off: `{}` ran outside it", argv[0]), cmd, &opts, &format!("`{}`", argv[0]))?
+        } else {
+            run_bounded(cmd, &opts).map_err(|e| ExecError::Io(format!("could not start `{}`: {}", argv[0], e)))?
         };
-        let gated = match &launch {
-            // the child is held before its program runs until its group is published; a clear waits for it to be gone
-            Some(l) => {
-                l.gated(&mut cmd).map_err(ExecError::Io)?;
-                true
-            }
-            None => false,
-        };
-        let outcome = run_bounded(cmd, &opts).map_err(|e| ExecError::Io(format!("could not start `{}`: {}", argv[0], e)))?;
-        if let (true, Some(l)) = (gated, &launch) {
-            l.settled().map_err(ExecError::Io)?;
-        }
-        drop(launch);
         let tampered = guard.map(|g| g.restore()).unwrap_or_default();
         let after = snapshot(&wt.path);
         Ok(CommandReport { outcome, sandboxed: sandbox.is_some(), tampered, changed: changed(&before, &after), elapsed: started.elapsed() })

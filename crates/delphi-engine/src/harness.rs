@@ -1849,31 +1849,16 @@ pub struct Session {
 
 struct Tail {
     stderr_task: Option<tokio::task::JoinHandle<()>>,
-    /// The home's taint (in flight, its group tracked) and the launched-process registry's entry, for the child's whole life: they
-    /// drop with the session, not when startup returns.
-    _held: Box<Held>,
+    /// The launched-process registry's entry (the span-descendant check), for the child's whole life.
+    _launched: delphi_sandbox::launched::Launched,
 }
 
-struct Held {
-    _launch: Option<crate::taint::ProcessLaunch>,
-    _launched: Option<delphi_sandbox::launched::Launched>,
-}
-
-/// A host CLI is a process Delphi starts outside the sandbox: the home is tainted, written and fsynced, before it spawns, and nothing
-/// starts if that cannot be written (`specs/058` §27.3 item 4). The child is held before its program runs until its group is published
-/// in the home's record. Kept out of `Session::start` so the nested starts of a dispatching seat do not each carry its locals.
-#[inline(never)]
-fn taint_and_arm(cli: Cli, cmd: &mut std::process::Command) -> Result<crate::taint::ProcessLaunch, String> {
-    let launch = crate::taint::launch_in_process(&format!("[harness] a {:?} host CLI was started outside the sandbox", cli))?;
-    launch.arm(cmd);
-    Ok(launch)
-}
-
-/// Taints, spawns, re-checks the recorded executable and publishes the group, in one out-of-line step: the nested starts of a
+/// A host CLI is a process Delphi starts outside the sandbox: its launch is recorded in the home, written and fsynced, before it spawns
+/// (nothing starts if that cannot be written), and its group right after (`specs/058` §28.2). Out of line so the nested starts of a
 /// dispatching seat carry only its result, not its locals.
 #[inline(never)]
-fn spawn_held(l: &Launch, cmd: &mut tokio::process::Command, recorded_exe: &Option<(String, crate::plan::FileId)>) -> Result<(tokio::process::Child, Box<Held>, i32), String> {
-    let launch = taint_and_arm(l.cli, cmd.as_std_mut())?;
+fn spawn_recorded(l: &Launch, cmd: &mut tokio::process::Command, recorded_exe: &Option<(String, crate::plan::FileId)>) -> Result<(tokio::process::Child, delphi_sandbox::launched::Launched, i32), String> {
+    let launch = crate::taint::launch_in_process(&format!("[harness] a {:?} host CLI was started outside the sandbox", l.cli))?;
     let mut child = cmd.spawn().map_err(|e| format!("cannot start `{}`: {}", l.program, e))?;
     if let Some((p, id)) = recorded_exe {
         if let Some(why) = crate::plan::exe_stat_drift(p, *id) {
@@ -1882,20 +1867,11 @@ fn spawn_held(l: &Launch, cmd: &mut tokio::process::Command, recorded_exe: &Opti
         }
     }
     let pgid = child.id().unwrap_or(0) as i32;
-    let held = settle_launch(launch, &mut child, pgid)?;
-    Ok((child, held, pgid))
-}
-
-/// A seat is a span Delphi launched: its descendants may not answer a card as the console (`specs/058` §27.3 item 4), and its group is
-/// published (a clear waits for it) before the child runs and stays tracked for as long as the session lives. A group that cannot be
-/// published was killed before it has run.
-#[inline(never)]
-fn settle_launch(launch: crate::taint::ProcessLaunch, child: &mut tokio::process::Child, pgid: i32) -> Result<Box<Held>, String> {
-    if let Err(why) = launch.settled() {
+    if let Err(why) = launch.track(pgid) {
         let _ = child.start_kill();
-        return Err(format!("{LAUNCH_CHECK_FAILED}: the host CLI's process group could not be recorded in the taint record, so it was not let run: {why}"));
+        return Err(format!("{LAUNCH_CHECK_FAILED}: the host CLI's process group could not be recorded in the home, so it was stopped: {why}"));
     }
-    Ok(Box::new(Held { _launch: Some(launch), _launched: Some(delphi_sandbox::launched::register(pgid)) }))
+    Ok((child, delphi_sandbox::launched::register(pgid), pgid))
 }
 
 /// Count one complete stdout line toward [`Session::quiet_lines`]: a line that gave an event resets the count, one that gave none adds to it.
@@ -1989,7 +1965,7 @@ impl Session {
                 return Err(format!("{LAUNCH_CHECK_FAILED}: the Claude executable is not the one the plan was evaluated against: {why}"));
             }
         }
-        let (mut child, held, pgid) = spawn_held(l, &mut cmd, &recorded_exe)?;
+        let (mut child, launched, pgid) = spawn_recorded(l, &mut cmd, &recorded_exe)?;
         let mut stdin = child.stdin.take().ok_or("no stdin")?;
         let stdout = child.stdout.take().ok_or("no stdout")?;
         // A bounded tail only: a CLI that talks forever on stderr costs a 4 KB buffer, not the disk.
@@ -2059,7 +2035,7 @@ impl Session {
                         }
                     }
                 });
-                return Ok(Session { child, stdin: None, rx, pgid, exited: false, stderr_tail, tail: Box::new(Tail { stderr_task, _held: held }), out: Some(out_tx), cli: l.cli, idle_killed: false, quiet, reported: vec![] });
+                return Ok(Session { child, stdin: None, rx, pgid, exited: false, stderr_tail, tail: Box::new(Tail { stderr_task, _launched: launched }), out: Some(out_tx), cli: l.cli, idle_killed: false, quiet, reported: vec![] });
             }
             let mut parser = CodexAppServer::new(&format!("{}\n\n{}\n", l.system_prompt, l.user_prompt), &l.model, &l.cwd, l.opts.effort.clone());
             let (out_tx, mut out_rx) = mpsc::channel::<String>(16);
@@ -2099,7 +2075,7 @@ impl Session {
                     }
                 }
             });
-            return Ok(Session { child, stdin: None, rx, pgid, exited: false, stderr_tail, tail: Box::new(Tail { stderr_task, _held: held }), out: Some(out_tx), cli: l.cli, idle_killed: false, quiet, reported: vec![] });
+            return Ok(Session { child, stdin: None, rx, pgid, exited: false, stderr_tail, tail: Box::new(Tail { stderr_task, _launched: launched }), out: Some(out_tx), cli: l.cli, idle_killed: false, quiet, reported: vec![] });
         }
         let lines_seen = quiet.clone();
         tokio::spawn(async move {
@@ -2134,7 +2110,7 @@ impl Session {
         let mut reported = settled.detail.clone();
         // Discovery: this process's own settled report is the result; nothing is sent.
         if l.profile.preflight {
-            return Ok(Session { child, stdin: Some(stdin), rx, pgid, exited: false, stderr_tail, tail: Box::new(Tail { stderr_task, _held: held }), out: None, cli: l.cli, idle_killed: false, quiet, reported });
+            return Ok(Session { child, stdin: Some(stdin), rx, pgid, exited: false, stderr_tail, tail: Box::new(Tail { stderr_task, _launched: launched }), out: None, cli: l.cli, idle_killed: false, quiet, reported });
         }
         // §24.16 item 6: the objective is withheld until this launch's own proof and report are in. `system/init` cannot come first (the
         // CLI emits it only after a first user message), so the proof is this process's own `hook_response` carrying the launch's nonce,
@@ -2168,7 +2144,7 @@ impl Session {
         };
         // `codex exec` and `copilot` read their prompt to the end of stdin, so the input closes with the one turn.
         let stdin = if !open || matches!(cli, Cli::Codex | Cli::Copilot) { None } else { Some(stdin) };
-        Ok(Session { child, stdin, rx, pgid, exited: false, stderr_tail, tail: Box::new(Tail { stderr_task, _held: held }), out: None, cli: l.cli, idle_killed: false, quiet, reported })
+        Ok(Session { child, stdin, rx, pgid, exited: false, stderr_tail, tail: Box::new(Tail { stderr_task, _launched: launched }), out: None, cli: l.cli, idle_killed: false, quiet, reported })
     }
 
     /// The tail of the CLI's stderr (empty unless the error log was on when it started, or it is a single call). Raw: the caller
@@ -2526,10 +2502,10 @@ pub(crate) mod tests {
         assert!(got, "the line after the bad one was read");
     }
 
-    /// `specs/058` §27.3 item 4: a host CLI is an unsandboxed launch. The home's taint is written before it spawns, its process group is
-    /// recorded, and the session holds it (a clear is refused) for the child's whole life, not only while startup runs.
+    /// `specs/058` §28: a host CLI is an unsandboxed launch. It is recorded before it spawns, its process group right after, and the
+    /// terminal yes is refused while that group is alive and back once it has exited.
     #[tokio::test]
-    async fn a_host_cli_taints_the_home_before_it_spawns_and_stays_tracked_while_its_session_lives() {
+    async fn a_host_cli_is_recorded_before_it_spawns_and_refuses_the_terminal_yes_only_while_it_lives() {
         let home = tempfile::tempdir().unwrap();
         let taint = crate::taint::Taint::open(home.path());
         let _registered = crate::taint::register(&taint);
@@ -2537,16 +2513,20 @@ pub(crate) mod tests {
         let prog = fake_cli(d.path(), "sleep 30");
         let mut s = Session::start(&launch(prog, d.path())).await.unwrap();
         let rec: Value = serde_json::from_str(&std::fs::read_to_string(taint.record_path()).unwrap()).unwrap();
-        assert_eq!(rec["state"], "set");
-        assert!(rec["reason"].as_str().unwrap().starts_with("[harness]"), "{rec}");
         assert!(rec["groups"].as_array().unwrap().iter().any(|g| g["pgid"].as_i64() == Some(s.pgid as i64)), "the child's process group is in the record: {rec}");
-        assert!(taint.check().is_err());
-        // startup has returned; the child is alive and the session holds the launch
-        assert_eq!(taint.clear(crate::approval_input::OriginKind::AppButton), Err(crate::taint::ClearRefused::InFlight));
+        assert_eq!(rec["pending"].as_array().unwrap().len(), 0, "{rec}");
+        assert!(taint.check().is_err(), "the child is alive");
         s.kill().await;
         drop(s);
+        for _ in 0..200 {
+            if taint.check().is_ok() {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(25)).await;
+        }
+        assert!(taint.check().is_ok(), "exited: nothing left to refuse");
         let ledger = std::fs::read_to_string(taint.launches_path()).unwrap();
-        assert!(ledger.contains("\"launch\""), "{ledger}");
+        assert!(ledger.contains("\"launch\"") && ledger.contains("\"group\""), "{ledger}");
     }
 
     // 2026-12-01: agy refused a model it no longer offers and exited before reading the prompt; writing a large prompt then
