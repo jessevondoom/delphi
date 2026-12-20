@@ -285,6 +285,8 @@ S11 (commit 928d7185) also changed the query planner, which §14 did not say; th
 
 **Status: draft.** Nothing here takes effect until the operator approves it. It extends §7, and the stop rule that `skills/spec-authoring/SKILL.md` gained under `specs/135` (commit `9e48b618b`, "When review rounds keep finding new P0s"). Drafted by the architect on 2026-12-20 (scribe: the orchestrator), on the operator's words, verbatim: "also teach [the architect] to use this thinking pattern regularly. challenging the premise and comparing to an alternate path will keep quality strong, even when we don't change direction." (the theme name is replaced by the role, as the canonical-names lint requires) Spec 124 is below `specs/134`, but this amendment is held to the same review as a newer spec: a cross-family `red-team` read (`specs/153`), plus a Council record, a witnessed Panel record or the operator's waiver (GOVERNANCE §1.3).
 
+**Revision 2 (2026-12-20)** answers t_0037: the hold is bounded to the affected design, with a round, a new finding and a design area defined (20.1 items 4 and 5); a premise check must give reasons, and a reviewer walkthrough is added (20.1 item 2, AC-A1-4); the warning's cutoff is named (20.2).
+
 **Why.** Spec 157 grew through eight cross-family reads, each finding new P1s in one area, before anyone asked whether the area's premise held. The existing stop rule in `spec-authoring` counts only P0s, so it never fired.
 
 ### 20.1 The rule
@@ -296,33 +298,40 @@ S11 (commit 928d7185) also changed the query planner, which §14 did not say; th
    - (a) Name the design's core assumptions, and test each one: does it buy real capability or real protection, or is it theater, given what the host or environment already lets the same actor do (`specs/137` §2)?
    - (b) Write at least one genuinely different path, with its cost and what it drops.
    - (c) Say why the chosen path wins, or switch to the other.
+
+   For each assumption, the check gives a reason or evidence for its verdict (an observation, a cited spec or a test), never a bare label. The alternate path says what it changes and what it drops.
 3. **Where it is recorded.** A **Premise check** subsection under "Options considered", even when the direction does not change. It is in addition to the three options of §7 item 1 and the simpler-alternative rule, never in place of either.
-4. **The trigger stops revision.** On the trigger of item 1, the architect writes no further revision until the premise check is done. If it changes direction, the design question goes to the operator first, as `spec-authoring` already says.
+4. **The hold is bounded.** On the trigger of item 1, the architect writes no further revision that changes the affected design area until the premise check is done and recorded. Editorial fixes, and fixes outside that area, proceed. If the check changes direction, the design question goes to the operator first, as `spec-authoring` already says. The P0 stop of `spec-authoring` (added under `specs/135`) is unchanged, and so are the Council's round and seat caps. This rule adds a hold and removes none.
+5. **Definitions.**
+   - A **round** is one complete review of one revision by one reviewer of record: a cross-family read, a Council or a Panel.
+   - A **new finding** is a P0 or P1 not raised in substance by an earlier round on the same design. Restating an open finding is not new.
+   - The **same design area** is the same mechanism, known by what it does, not by its section number or name. Renaming, renumbering, moving or splitting the text does not reset the count. Where the reviewer and the architect disagree on whether two findings share an area, they share it.
 
 ### 20.2 Check
 
-`delphi check spec` warns when a spec numbered above this amendment has an "Options considered" section without a "Premise check" subsection. It is a warning only.
+`delphi check spec` warns when a spec numbered 158 or above has an "Options considered" section without a "Premise check" subsection. It stays a warning, and this amendment never makes it an error. §7 item 3's rule for a missing "Options considered" section is unchanged.
 
 ### 20.3 Acceptance criteria and tests
 
 | AC | Criterion | Test |
 | :-- | :-- | :-- |
 | AC-A1-1 | `agents/architect/AGENT.md` §3 and `skills/spec-authoring/SKILL.md` carry the rule of 20.1; generated worker files, packs and the catalog are regenerated | pack and worker-file goldens, `cargo test -p delphi --test docs` |
-| AC-A1-2 | The skill's stop rule fires on three rounds of new P0 or P1 issues in the same area | text golden on the skill section |
-| AC-A1-3 | `delphi check spec` warns on a new spec whose "Options considered" lacks "Premise check", and is silent for older specs and for a spec that has it | `spec_check::tests::premise_check_warning` |
+| AC-A1-2 | Publication only: the built skill section carries the trigger, the bounded hold and the definitions of 20.1 items 4 and 5 word for word | text golden on the skill section |
+| AC-A1-3 | `delphi check spec` warns on a spec numbered 158 or above whose "Options considered" lacks "Premise check"; it is silent for specs numbered 157 or below and for a spec that has it; the warning never fails the check; §7's missing-section result is unchanged | `spec_check::tests::premise_check_warning` |
+| AC-A1-4 | **Reviewer walkthrough.** A human reviewer applies the built rule to three cases and records each outcome in the slice's tracker file: (1) three rounds, each with a new P1 on the same mechanism, one under a renamed section: the hold applies to that mechanism, and an editorial fix elsewhere proceeds; (2) three rounds with new P1s in three different areas: no trigger; (3) a third round with new P0s in untouched places: the existing P0 stop applies. The reviewer also checks one recorded premise check for a reason or evidence per assumption, and for what the alternate path changes and drops. Quality is the reviewer's judgement; lint stays structural | the tracker record, reviewed in the slice's pull request |
 
 ### 20.4 Slice
 
 | Slice | Work | ACs | Hours |
 | :-- | :-- | :-- | --: |
-| A1-S1 | agent and skill text, regenerated files, check warning, tests | AC-A1-1 to AC-A1-3 | 2-4 |
+| A1-S1 | agent and skill text, regenerated files, check warning, reviewer walkthrough, tests | AC-A1-1 to AC-A1-4 | 3-5 |
 
 The text the slice puts in place (the architect's draft, to be applied as written):
 
-- `agents/architect/AGENT.md` §3, a new failure mode and counterweight after the line ending "never cite a review that did not happen, and never set `status: approved`.": **Defending a premise nobody tested** (an architect answers review findings by adding guards to the design it already has). **Counterweight (premise check):** before drafting or revising a spec or a major design, and again when three review rounds in a row each find new P0 or P1 issues in the same area, name the design's core assumptions and test each: does it buy real capability or real protection, or is it theater, given what the host or environment already lets the same actor do? Then write at least one genuinely different path, with its cost and what it drops, and say why the chosen path wins, or switch to it. Record both under "Premise check" in "Options considered", even when the direction does not change (`spec-authoring`).
+- `agents/architect/AGENT.md` §3, a new failure mode and counterweight after the line ending "never cite a review that did not happen, and never set `status: approved`.": **Defending a premise nobody tested** (an architect answers review findings by adding guards to the design it already has). **Counterweight (premise check):** before drafting a spec or a major design, before a revision that changes its design, and again when three review rounds in a row each find new P0 or P1 issues in the same design area (then hold revisions of that area until the check is recorded; 124 §20.1 items 4 and 5), name the design's core assumptions and test each: does it buy real capability or real protection, or is it theater, given what the host or environment already lets the same actor do? Then write at least one genuinely different path, with its cost and what it drops, and say why the chosen path wins, or switch to it. Record both under "Premise check" in "Options considered", even when the direction does not change (`spec-authoring`).
 - `skills/spec-authoring/SKILL.md`:
   - a step "5a. **Premise check first.**" before "Options considered", with the same rule;
-  - the section "When review rounds keep finding new P0s" becomes "When review rounds keep finding new issues", and its first item fires on three rounds in a row of new P0 or P1 issues in the same area, or a third round of new P0s anywhere, and says to run the premise check again;
+  - the section "When review rounds keep finding new P0s" becomes "When review rounds keep finding new issues", and its first item reads: "1. **Count the rounds on one draft.** A round, a new finding and a design area are defined in 124 §20.1 item 5. If three rounds in a row each find new P0 or P1 issues in the same design area, hold revisions of that area (editorial fixes and other areas proceed) and run the premise check again. If a third round finds new P0s in places earlier rounds did not touch, stop adding guards, as before.";
   - "Done when" adds a "Premise check" that tests each core assumption and names a genuinely different path.
 
 ### 20.5 Verification Plan
