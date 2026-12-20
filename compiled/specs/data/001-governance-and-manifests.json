@@ -406,49 +406,49 @@
     },
     {
       "level": 3,
-      "line": 1219,
+      "line": 1220,
       "number": null,
       "title": "6H.17 Keeping trust despite messaging (draft, 2026-12-18; not built under this erratum)"
     },
     {
       "level": 2,
-      "line": 1280,
+      "line": 1281,
       "number": null,
       "title": "6I. Amendment 001-A10 (approved 2026-12-18): the parity test is a core trait of the red-team"
     },
     {
       "level": 2,
-      "line": 1335,
+      "line": 1336,
       "number": null,
       "title": "6J. Amendment 001-A11 (approved 2026-12-19): one header per message; a role's result is shown in its own voice"
     },
     {
       "level": 3,
-      "line": 1342,
+      "line": 1343,
       "number": null,
       "title": "6J.1 Every insertion and replacement"
     },
     {
       "level": 3,
-      "line": 1358,
+      "line": 1359,
       "number": null,
       "title": "6J.2 Unchanged"
     },
     {
       "level": 3,
-      "line": 1367,
+      "line": 1368,
       "number": null,
       "title": "6J.3 Acceptance criteria"
     },
     {
       "level": 3,
-      "line": 1380,
+      "line": 1381,
       "number": null,
       "title": "6J.4 Slice"
     },
     {
       "level": 2,
-      "line": 1384,
+      "line": 1385,
       "number": "7",
       "title": "Verification Plan"
     }
@@ -456,7 +456,7 @@
   "schema_version": 1,
   "source": {
     "path": "specs/001-governance-and-manifests.md",
-    "sha256": "d3b6478755e08938deb28a78d04797c9b80aa57c7a14b186bd51f6264f9fdf10"
+    "sha256": "e47ade8e5fb1f52792e7cb19a03eeef4173dfea2e458633a34a5ce4dd7b3ae87"
   },
   "source_status_at_hash": {
     "line": {
@@ -469,7 +469,7 @@
       },
       "text": "status: approved   # by the operator, 2026-10-23, after Council 002"
     },
-    "sha256": "d3b6478755e08938deb28a78d04797c9b80aa57c7a14b186bd51f6264f9fdf10",
+    "sha256": "e47ade8e5fb1f52792e7cb19a03eeef4173dfea2e458633a34a5ce4dd7b3ae87",
     "word": "approved"
   },
   "spec": {
