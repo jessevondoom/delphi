@@ -151,12 +151,54 @@
       "line": 276,
       "number": "19",
       "title": "Amendment (2026-11-21, from the Stage 0 review of S11): the `empty` words tell the truth, and the two planner changes"
+    },
+    {
+      "level": 2,
+      "line": 284,
+      "number": "20",
+      "title": "Amendment 124-A1 (draft): the premise check"
+    },
+    {
+      "level": 3,
+      "line": 290,
+      "number": "20.1",
+      "title": "The rule"
+    },
+    {
+      "level": 3,
+      "line": 302,
+      "number": "20.2",
+      "title": "Check"
+    },
+    {
+      "level": 3,
+      "line": 306,
+      "number": "20.3",
+      "title": "Acceptance criteria and tests"
+    },
+    {
+      "level": 3,
+      "line": 314,
+      "number": "20.4",
+      "title": "Slice"
+    },
+    {
+      "level": 3,
+      "line": 328,
+      "number": "20.5",
+      "title": "Verification Plan"
+    },
+    {
+      "level": 3,
+      "line": 332,
+      "number": "20.6",
+      "title": "Not verified"
     }
   ],
   "schema_version": 1,
   "source": {
     "path": "specs/124-the-fleet-audit-honest-manifests-strategist-and-architect-skills-and-a-learning-capture.md",
-    "sha256": "49bf60e351cd0bc3b8006024207066e681914deb46f80f1c26bf32d9cdf8143f"
+    "sha256": "a17a8b7f29c4f32449822eefdbd78195e10dc02abe3b6cd743915ab6b82b72c3"
   },
   "source_status_at_hash": {
     "line": {
@@ -169,7 +211,7 @@
       },
       "text": "status: approved   # by the operator, 2026-11-17, in a session, after seeing the build plan and this draft being written: \"i saw your drafting of the steps for 124 so i'll approve it when ready. if it's based on this conversation consider it approved and run hard at it\". Earlier the same day they answered the three questions: \"1. repo-wide. include the first set of recommendations too. 2. go with your pick. 3. no. now go\". The text was written from that conversation; the operator has not read it line by line. Open questions OD-1 to OD-4 of section 12 take their recommendations unless the operator says otherwise. It takes effect when the operator merges the pull request that carries it."
     },
-    "sha256": "49bf60e351cd0bc3b8006024207066e681914deb46f80f1c26bf32d9cdf8143f",
+    "sha256": "a17a8b7f29c4f32449822eefdbd78195e10dc02abe3b6cd743915ab6b82b72c3",
     "word": "approved"
   },
   "spec": {
