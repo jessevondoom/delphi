@@ -853,14 +853,17 @@ impl ExecEnv {
             Some(t) => Some(t.begin_launch("[exec] the operator's `!` line ran outside the sandbox").map_err(ExecError::Io)?),
             None => None,
         };
-        let outcome = match &launch {
+        let gated = match &launch {
             Some(l) => {
-                let t = l.taint();
-                delphi_sandbox::launched::while_spawning(move |pgid| t.track(pgid), || run_bounded(cmd, &opts))
+                l.gated(&mut cmd).map_err(ExecError::Io)?;
+                true
             }
-            None => run_bounded(cmd, &opts),
+            None => false,
+        };
+        let outcome = run_bounded(cmd, &opts).map_err(|e| ExecError::Io(format!("could not start the shell: {}", e)))?;
+        if let (true, Some(l)) = (gated, &launch) {
+            l.settled().map_err(ExecError::Io)?;
         }
-        .map_err(|e| ExecError::Io(format!("could not start the shell: {}", e)))?;
         drop(launch);
         Ok(CommandReport { outcome, sandboxed: false, tampered: vec![], changed: vec![], elapsed: started.elapsed() })
     }
@@ -893,15 +896,18 @@ impl ExecEnv {
             (true, Some(t)) => Some(t.begin_launch(&format!("[exec] sandbox is off: `{}` ran outside it", argv[0])).map_err(ExecError::Io)?),
             _ => None,
         };
-        let outcome = match &launch {
-            // the process group of what starts is tracked, so a clear waits for it to be gone
+        let gated = match &launch {
+            // the child is held before its program runs until its group is published; a clear waits for it to be gone
             Some(l) => {
-                let t = l.taint();
-                delphi_sandbox::launched::while_spawning(move |pgid| t.track(pgid), || run_bounded(cmd, &opts))
+                l.gated(&mut cmd).map_err(ExecError::Io)?;
+                true
             }
-            None => run_bounded(cmd, &opts),
+            None => false,
+        };
+        let outcome = run_bounded(cmd, &opts).map_err(|e| ExecError::Io(format!("could not start `{}`: {}", argv[0], e)))?;
+        if let (true, Some(l)) = (gated, &launch) {
+            l.settled().map_err(ExecError::Io)?;
         }
-        .map_err(|e| ExecError::Io(format!("could not start `{}`: {}", argv[0], e)))?;
         drop(launch);
         let tampered = guard.map(|g| g.restore()).unwrap_or_default();
         let after = snapshot(&wt.path);

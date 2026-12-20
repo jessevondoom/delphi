@@ -196,6 +196,9 @@ pub enum OriginKind {
     TtyLine,
     /// `[y/N]` at the terminal: a bound action typed in `delphi chat`, vouched by the daemon's own checks (`specs/058` §27).
     TtyConfirm,
+    /// `delphi run --on-card policy:<file>`: the headless run's own policy answered an Amber card of its own throwaway daemon. It is not
+    /// a human's keystroke and never claims to be; it is accepted only for a plain `allow` of a non-Red card (`specs/058` §27, 092).
+    RunPolicy,
 }
 
 impl OriginKind {
@@ -206,6 +209,7 @@ impl OriginKind {
             OriginKind::TtyKey => "tty_key",
             OriginKind::TtyLine => "tty_line",
             OriginKind::TtyConfirm => "tty_confirm",
+            OriginKind::RunPolicy => "run_policy",
         }
     }
 }
@@ -387,7 +391,7 @@ impl OriginKind {
     pub fn fits(self, client: ClientKind) -> bool {
         match client {
             ClientKind::App => matches!(self, OriginKind::AppButton | OriginKind::AppComposer),
-            ClientKind::Chat => matches!(self, OriginKind::TtyKey | OriginKind::TtyLine | OriginKind::TtyConfirm),
+            ClientKind::Chat => matches!(self, OriginKind::TtyKey | OriginKind::TtyLine | OriginKind::TtyConfirm | OriginKind::RunPolicy),
             ClientKind::Unsupported => false,
         }
     }
@@ -406,7 +410,7 @@ pub fn admit(form: Form, who: &Authenticated, ev: Option<Evidence>) -> Result<()
     }
     let clean = !e.pasted && !e.inserted;
     let ok = match form {
-        Form::BoundAction => clean && matches!(e.kind, OriginKind::AppButton | OriginKind::TtyKey | OriginKind::TtyConfirm),
+        Form::BoundAction => clean && matches!(e.kind, OriginKind::AppButton | OriginKind::TtyKey | OriginKind::TtyConfirm | OriginKind::RunPolicy),
         Form::Words => clean && matches!(e.kind, OriginKind::AppComposer | OriginKind::TtyLine),
     };
     if ok {

@@ -72,9 +72,26 @@ impl Group {
 
 enum Rec {
     Missing,
-    Set(String, Vec<Group>),
+    Set(Disk),
     Clear,
     Unreadable,
+}
+
+/// A launch decided and recorded but whose process group is not yet published: its owner daemon, and the launch's id. A clear is
+/// refused while any stands, whoever owns it, so a launch of another daemon of the home cannot be raced by a clear.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Pending {
+    id: String,
+    owner: i32,
+}
+
+/// What the shared record says: the reason, the published groups and the launches not yet published. Every change reads it afresh under
+/// the home lock and merges into it, so a stale writer cannot erase what another daemon recorded.
+#[derive(Debug, Clone, Default)]
+struct Disk {
+    reason: String,
+    groups: Vec<Group>,
+    pending: Vec<Pending>,
 }
 
 #[derive(Default)]
@@ -82,8 +99,7 @@ struct St {
     set: bool,
     reason: String,
     inflight: usize,
-    groups: Vec<Group>,
-    /// A tracked group could not be written to the record: no clear while this stands.
+    /// A launch's group could not be recorded: no clear while this stands.
     unpersisted: bool,
 }
 
@@ -94,6 +110,8 @@ pub enum ClearRefused {
     NotApp,
     /// A launch is decided and not yet exited.
     InFlight,
+    /// A launch (of any daemon of the home) is recorded and its process group is not yet published, or could not be.
+    Pending,
     /// A process Delphi launched outside the sandbox, or its group, is still alive.
     Alive,
     /// The record, its audit line or the lock could not be written: nothing is cleared.
@@ -116,15 +134,71 @@ impl std::fmt::Debug for Taint {
     }
 }
 
-/// A decided unsandboxed launch, in flight until this is dropped (when its process group is tracked or the launch failed).
+#[derive(PartialEq, Eq, Clone, Copy)]
+enum Phase {
+    Pending,
+    Published,
+    Stuck,
+}
+
+/// A decided unsandboxed launch, in flight until this is dropped. Its record carries a pending entry until its process group is
+/// published; a guard dropped before that (the spawn failed) removes the entry, and one whose publication failed leaves it, which
+/// blocks every clear.
 pub struct LaunchGuard {
     taint: Arc<Taint>,
+    id: String,
+    phase: Arc<Mutex<Phase>>,
 }
 
 impl LaunchGuard {
-    /// Track a process group the launch started: from now on a clear is refused while it is alive, however long the child lives.
-    pub fn track(&self, pgid: i32) {
-        self.taint.track(pgid);
+    /// Hold `cmd`'s child before its program runs until its group is published (verified) to this launch's record, by a watcher thread
+    /// (the spawn call does not return until the exec, so the caller cannot publish in between). Spawn, then call [`Self::settled`]: a
+    /// group that cannot be published is killed having run nothing, and leaves the pending entry (no clear).
+    pub fn gated(&self, cmd: &mut std::process::Command) -> Result<(), String> {
+        let gate = Arc::new(self.taint.spawn_gate()?);
+        gate.arm(cmd);
+        let publish = self.publisher();
+        gate.watch(publish);
+        Ok(())
+    }
+
+    /// Publishes a group to this launch's record, setting the launch's phase; a group that cannot be published is killed (it has run
+    /// nothing, being held by the gate).
+    fn publisher(&self) -> impl Fn(i32) + Send + Sync + 'static {
+        let (taint, id, phase) = (self.taint.clone(), self.id.clone(), self.phase.clone());
+        move |pgid: i32| match taint.publish(&id, pgid) {
+            Ok(()) => *phase.lock().unwrap() = Phase::Published,
+            Err(_) => {
+                *phase.lock().unwrap() = Phase::Stuck;
+                // SAFETY: SIGKILL to the group of a child that has run nothing.
+                unsafe { libc::killpg(pgid, libc::SIGKILL) };
+            }
+        }
+    }
+
+    /// After the spawn: wait (briefly) for the watcher's publication; `Err` if the group could not be recorded (it was killed).
+    pub fn settled(&self) -> Result<(), String> {
+        let until = std::time::Instant::now() + std::time::Duration::from_secs(30);
+        loop {
+            match *self.phase.lock().unwrap() {
+                Phase::Published => return Ok(()),
+                Phase::Stuck => return Err("the process group could not be recorded in the taint record".into()),
+                Phase::Pending => {}
+            }
+            if std::time::Instant::now() >= until {
+                return Err("the process group was never published".into());
+            }
+            std::thread::sleep(std::time::Duration::from_millis(2));
+        }
+    }
+
+    /// Publish the verified identity of the process group the launch started, before the child runs (the spawn gate holds it): from
+    /// now on a clear is refused while it is alive, however long the child lives. An `Err` means the group could not be recorded or
+    /// verified: the caller must kill it.
+    pub fn track(&self, pgid: i32) -> Result<(), String> {
+        let r = self.taint.publish(&self.id, pgid);
+        *self.phase.lock().unwrap() = if r.is_ok() { Phase::Published } else { Phase::Stuck };
+        r
     }
 
     pub fn taint(&self) -> Arc<Taint> {
@@ -134,6 +208,10 @@ impl LaunchGuard {
 
 impl Drop for LaunchGuard {
     fn drop(&mut self) {
+        if *self.phase.lock().unwrap() == Phase::Pending {
+            // the spawn failed: nothing runs, so the pending entry goes
+            let _ = self.taint.locked(|st| self.taint.mutate(st, |d| d.pending.retain(|p| p.id != self.id)));
+        }
         let mut st = self.taint.st.lock().unwrap();
         st.inflight = st.inflight.saturating_sub(1);
     }
@@ -168,17 +246,114 @@ pub fn register_for_life(t: &Arc<Taint>) {
     std::mem::forget(register(t));
 }
 
+/// A child held between its fork and its exec until its process group is recorded in the home's record. The child writes its pid into
+/// the gate's file and polls it for a release byte, which a watcher on the parent's side writes once the group is published; so a
+/// process Delphi starts outside the sandbox runs no instruction of its program before the group that holds it is published (the
+/// descriptor-closing `plain_command` closes inherited descriptors, so the gate is a path; a held `flock` would be inherited by the
+/// held child itself). The file is removed when this drops.
+pub struct SpawnGate {
+    file: std::fs::File,
+    path: PathBuf,
+}
+
+static NEXT_GATE: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+
+impl SpawnGate {
+    fn new(dir: &Path) -> std::io::Result<SpawnGate> {
+        std::fs::create_dir_all(dir)?;
+        let path = dir.join(format!("spawn-gate-{}-{}", std::process::id(), NEXT_GATE.fetch_add(1, Ordering::SeqCst)));
+        let file = std::fs::OpenOptions::new().create(true).truncate(true).write(true).open(&path)?;
+        Ok(SpawnGate { file, path })
+    }
+
+    /// Make `cmd`'s child wait, before it runs its program, until [`SpawnGate::release`].
+    pub fn arm(&self, cmd: &mut std::process::Command) {
+        use std::os::unix::ffi::OsStrExt;
+        use std::os::unix::process::CommandExt;
+        let path = std::ffi::CString::new(self.path.as_os_str().as_bytes()).expect("a gate path has no NUL");
+        // SAFETY: only async-signal-safe calls (open, write, getpid, flock, close) between the fork and the exec; the path is built
+        // beforehand.
+        unsafe {
+            cmd.pre_exec(move || {
+                let fd = libc::open(path.as_ptr(), libc::O_RDWR | libc::O_CLOEXEC);
+                if fd < 0 {
+                    return Err(std::io::Error::last_os_error());
+                }
+                // tell the parent who is held (the spawn call itself does not return until the exec, which the gate delays)
+                let pid = libc::getpid().to_ne_bytes();
+                libc::write(fd, pid.as_ptr().cast(), pid.len());
+                // wait for the release byte (a held lock would be inherited by this very child, so the gate is polled); a child never
+                // released within a minute fails to start rather than run unpublished
+                let mut b = 0u8;
+                let mut waited = 0u32;
+                while libc::pread(fd, (&mut b as *mut u8).cast(), 1, 4) != 1 || b != 1 {
+                    if waited >= 60_000 {
+                        libc::close(fd);
+                        return Err(std::io::Error::from_raw_os_error(libc::ETIMEDOUT));
+                    }
+                    libc::usleep(1000);
+                    waited += 1;
+                }
+                libc::close(fd);
+                Ok(())
+            });
+        }
+    }
+
+    /// Watch for the held child's process id (it writes it before waiting), call `on_pid` with it, then let it run. A child that never
+    /// arrives (the spawn failed) is given up on after 30 s and not released. The spawn call does not return until the exec, so this
+    /// runs on its own thread.
+    pub fn watch(self: Arc<Self>, on_pid: impl FnOnce(i32) + Send + 'static) {
+        std::thread::spawn(move || {
+            let until = std::time::Instant::now() + std::time::Duration::from_secs(30);
+            while std::time::Instant::now() < until {
+                if let Ok(b) = std::fs::read(&self.path) {
+                    if b.len() >= 4 {
+                        on_pid(i32::from_ne_bytes([b[0], b[1], b[2], b[3]]));
+                        self.release();
+                        return;
+                    }
+                }
+                std::thread::sleep(std::time::Duration::from_millis(2));
+            }
+        });
+    }
+
+    /// Let the child run (its group is published).
+    pub fn release(&self) {
+        use std::os::unix::fs::FileExt;
+        let _ = self.file.write_at(&[1], 4);
+    }
+}
+
+impl Drop for SpawnGate {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.path);
+    }
+}
+
 /// Launches decided for one process Delphi starts outside the sandbox, in flight until dropped (the process's owner holds it for the
-/// process's whole life), with its process group tracked.
+/// process's whole life), with its process group published before the child runs.
 pub struct ProcessLaunch {
     guards: Vec<LaunchGuard>,
+    gate: Option<Arc<SpawnGate>>,
 }
 
 impl ProcessLaunch {
-    pub fn track(&self, pgid: i32) {
-        for g in &self.guards {
-            g.track(pgid);
+    /// Hold the child before its program runs until its group is published to every home's record (a watcher does that, since the
+    /// spawn call does not return until the exec). Call on the command before it is spawned, then [`ProcessLaunch::settled`] after.
+    pub fn arm(&self, cmd: &mut std::process::Command) {
+        if let Some(g) = &self.gate {
+            g.arm(cmd);
+            let publishers: Vec<_> = self.guards.iter().map(|l| l.publisher()).collect();
+            g.clone().watch(move |pid| publishers.iter().for_each(|p| p(pid)));
         }
+    }
+
+    /// After the spawn: `Err` if any home's record could not take the group, so the caller must treat the child as killed (it has run
+    /// nothing) and the pending entries stay, blocking every clear.
+    pub fn settled(&self) -> Result<(), String> {
+        self.guards.iter().try_for_each(|g| g.settled())
     }
 }
 
@@ -187,10 +362,14 @@ impl ProcessLaunch {
 pub fn launch_in_process(why: &str) -> Result<ProcessLaunch, String> {
     let live: Vec<Arc<Taint>> = REGISTERED.lock().unwrap().iter().filter_map(|(_, w)| w.upgrade()).collect();
     let mut guards = Vec::new();
+    let mut gate = None;
     for t in live {
         guards.push(t.begin_launch(why)?);
+        if gate.is_none() {
+            gate = Some(Arc::new(t.spawn_gate()?));
+        }
     }
-    Ok(ProcessLaunch { guards })
+    Ok(ProcessLaunch { guards, gate })
 }
 
 /// The held `flock` of the home's taint lock; released when dropped.
@@ -255,10 +434,9 @@ impl Taint {
     /// that cannot be read, or a ledger that shows a launch (or cannot be read) where the record is missing.
     fn sync_from_disk(&self, st: &mut St) {
         match self.read() {
-            Rec::Set(r, groups) => {
+            Rec::Set(d) => {
                 st.set = true;
-                st.reason = r;
-                st.groups = groups;
+                st.reason = d.reason;
             }
             Rec::Unreadable => {
                 st.set = true;
@@ -296,7 +474,8 @@ impl Taint {
                     Rec::Clear
                 } else {
                     let groups = v["groups"].as_array().into_iter().flatten().filter_map(|g| Some(Group { pgid: g["pgid"].as_i64()? as i32, start: g["start"].as_u64() })).collect();
-                    Rec::Set(v["reason"].as_str().unwrap_or("an unsandboxed launch").to_string(), groups)
+                    let pending = v["pending"].as_array().into_iter().flatten().filter_map(|p| Some(Pending { id: p["id"].as_str()?.to_string(), owner: p["owner"].as_i64()? as i32 })).collect();
+                    Rec::Set(Disk { reason: v["reason"].as_str().unwrap_or("an unsandboxed launch").to_string(), groups, pending })
                 }
             }
             _ => Rec::Unreadable,
@@ -317,8 +496,35 @@ impl Taint {
         std::fs::File::open(dir)?.sync_all()
     }
 
-    fn write_set(&self, st: &St) -> std::io::Result<()> {
-        self.write_record(&json!({"state": "set", "boot": self.boot, "reason": st.reason, "at": now(), "groups": st.groups.iter().map(Group::json).collect::<Vec<_>>()}))
+    fn write_set(&self, d: &Disk) -> std::io::Result<()> {
+        self.write_record(&json!({"state": "set", "boot": self.boot, "reason": d.reason, "at": now(), "groups": d.groups.iter().map(Group::json).collect::<Vec<_>>(), "pending": d.pending.iter().map(|p| json!({"id": p.id, "owner": p.owner})).collect::<Vec<_>>()}))
+    }
+
+    /// Read the record afresh (under the home lock), let `f` change it, and write it back: another daemon's groups and pending launches
+    /// are merged, never overwritten. A record that cannot be read is an error (fail closed), not an empty one to write over. `why` is
+    /// the reason a fresh record takes when there is none (missing, cleared, or of another boot).
+    fn mutate_why(&self, st: &mut St, why: &str, f: impl FnOnce(&mut Disk)) -> std::io::Result<()> {
+        let mut d = match self.read() {
+            Rec::Set(d) => d,
+            Rec::Missing | Rec::Clear => Disk { reason: if st.reason.is_empty() { why.to_string() } else { st.reason.clone() }, ..Disk::default() },
+            Rec::Unreadable => return Err(std::io::Error::other("the taint record cannot be read, so it is not overwritten")),
+        };
+        f(&mut d);
+        self.write_set(&d)?;
+        st.set = true;
+        if st.reason.is_empty() {
+            st.reason = d.reason;
+        }
+        Ok(())
+    }
+
+    fn mutate(&self, st: &mut St, f: impl FnOnce(&mut Disk)) -> std::io::Result<()> {
+        self.mutate_why(st, "an unsandboxed launch", f)
+    }
+
+    /// A gate that holds an unsandboxed child before it runs until its group is published (see [`SpawnGate`]).
+    pub fn spawn_gate(&self) -> Result<SpawnGate, String> {
+        SpawnGate::new(self.lock_path.parent().expect("a lock has a directory")).map_err(|e| format!("the spawn gate could not be made, so nothing starts: {e}"))
     }
 
     fn append_launch(&self, line: &Value) -> std::io::Result<()> {
@@ -358,11 +564,15 @@ impl Taint {
     /// Decide an unsandboxed launch: write and fsync the ledger line and the record, and set the taint, in one step under the home-wide
     /// lock. When either write fails (or the lock can't be taken) the taint is set anyway and the launch must not happen.
     pub fn begin_launch(self: &Arc<Self>, why: &str) -> Result<LaunchGuard, String> {
+        let id = format!("{}-{}", std::process::id(), NEXT_GATE.fetch_add(1, Ordering::SeqCst));
+        let owner = std::process::id() as i32;
         let wrote = self.locked(|st| {
             let line = json!({"event": "launch", "boot": self.boot, "reason": why, "at": now()});
             st.set = true;
             st.reason = why.to_string();
-            let wrote = self.append_launch(&line).and_then(|_| self.write_set(st));
+            // the launch is recorded as pending, merged into whatever the other daemons of the home recorded, and fsynced, before
+            // anything is spawned: a clear by any daemon now sees it
+            let wrote = self.append_launch(&line).and_then(|_| self.mutate_why(st, why, |d| d.pending.push(Pending { id: id.clone(), owner })));
             if wrote.is_ok() {
                 st.inflight += 1;
             }
@@ -374,22 +584,41 @@ impl Taint {
         if let Some(f) = seam {
             f();
         }
-        Ok(LaunchGuard { taint: self.clone() })
+        Ok(LaunchGuard { taint: self.clone(), id, phase: Arc::new(Mutex::new(Phase::Pending)) })
     }
 
-    /// Track a process group of an unsandboxed launch, in memory and in the record: a clear is refused while it is alive, also after a
-    /// restart. A group that could not be recorded blocks every clear.
-    pub fn track(&self, pgid: i32) {
-        let _ = self.locked(|st| {
-            st.groups.push(Group::of(pgid));
-            if self.write_set(st).is_err() {
+    /// Publish a launch's process group in the shared record, with its leader's start time, merged with the other daemons' entries:
+    /// the pending entry becomes the group. The identity must be verifiable (a start time that can be read): otherwise, or when the
+    /// write fails, the pending entry stays and blocks every clear, and this is an error.
+    fn publish(&self, id: &str, pgid: i32) -> Result<(), String> {
+        let group = Group::of(pgid);
+        let r = self.locked(|st| {
+            if group.start.is_none() {
+                st.unpersisted = true;
+                return Err("the process group's identity could not be read".to_string());
+            }
+            let r = self.mutate(st, |d| {
+                d.pending.retain(|p| p.id != id);
+                if !d.groups.contains(&group) {
+                    d.groups.push(group.clone());
+                }
+            });
+            if r.is_err() {
                 st.unpersisted = true;
             }
+            r.map_err(|e| e.to_string())
         });
+        match r {
+            Ok(r) => r,
+            Err(e) => {
+                self.st.lock().unwrap().unpersisted = true;
+                Err(e)
+            }
+        }
     }
 
-    /// Clear the taint, which only an `app_button` action may do, while no launch is in flight and no tracked process group (this
-    /// daemon's, or one a daemon of this home recorded) is alive. The audit line is written first and must succeed.
+    /// Clear the taint, which only an `app_button` action may do, while no launch is in flight, none is recorded and unpublished (by
+    /// any daemon of the home), and no published process group is alive. The audit line is written first and must succeed.
     /// Returns the taint's reason, which the caller records with the clear.
     pub fn clear(&self, origin: OriginKind) -> Result<String, ClearRefused> {
         if origin != OriginKind::AppButton {
@@ -399,21 +628,18 @@ impl Taint {
             if st.inflight > 0 {
                 return Err(ClearRefused::InFlight);
             }
-            if let Rec::Set(_, theirs) = self.read() {
-                for g in theirs {
-                    if !st.groups.contains(&g) {
-                        st.groups.push(g);
-                    }
-                }
+            let disk = match self.read() {
+                Rec::Set(d) => d,
+                Rec::Unreadable => return Err(ClearRefused::Io("the taint record cannot be read, so it is not cleared".into())),
+                Rec::Missing | Rec::Clear => Disk { reason: st.reason.clone(), ..Disk::default() },
+            };
+            if !disk.pending.is_empty() || st.unpersisted {
+                return Err(ClearRefused::Pending);
             }
-            st.groups.retain(Group::alive);
-            if !st.groups.is_empty() {
+            if disk.groups.iter().any(Group::alive) {
                 return Err(ClearRefused::Alive);
             }
-            if st.unpersisted {
-                return Err(ClearRefused::Io("a launched process group could not be recorded, so it cannot be ruled out".into()));
-            }
-            let reason = st.reason.clone();
+            let reason = disk.reason.clone();
             self.append_launch(&json!({"event": "cleared", "by": "app_button", "boot": self.boot, "reason": reason, "at": now()})).map_err(|e| ClearRefused::Io(format!("the audit line could not be written: {e}")))?;
             self.write_record(&json!({"state": "clear", "boot": self.boot, "cleared_by": "app_button", "reason": reason, "at": now()})).map_err(|e| ClearRefused::Io(e.to_string()))?;
             st.set = false;
@@ -464,10 +690,9 @@ mod tests {
         assert!(t.check().is_err(), "nor does rewriting it");
         assert_eq!(t.clear(OriginKind::TtyConfirm), Err(ClearRefused::NotApp));
         assert_eq!(t.clear(OriginKind::AppButton), Err(ClearRefused::InFlight));
-        g.track(i32::MAX - 5);
+        g.track(i32::MAX - 5).expect_err("a group whose identity cannot be read is not published");
         drop(g);
-        assert_eq!(t.clear(OriginKind::AppButton).unwrap(), "[exec] sandbox is off");
-        assert!(t.check().is_ok());
+        assert_eq!(t.clear(OriginKind::AppButton), Err(ClearRefused::Pending), "an unpublished launch blocks the clear");
     }
 
     #[test]
@@ -516,9 +741,33 @@ mod tests {
         let (a, b) = (Taint::open_on(d.path(), "b".into()), Taint::open_on(d.path(), "b".into()));
         let g = a.begin_launch("off").unwrap();
         assert!(b.check().is_err());
-        g.track(unsafe { libc::getpgrp() });
+        g.track(unsafe { libc::getpgrp() }).unwrap();
         drop(g);
         assert_eq!(a.clear(OriginKind::AppButton), Err(ClearRefused::Alive), "the test's own group is alive");
+    }
+
+    #[test]
+    fn spec_058_ac_a15_a_launch_in_one_daemon_blocks_a_clear_by_another_until_its_group_is_published_and_gone() {
+        let d = tempfile::tempdir().unwrap();
+        let (a, b) = (Taint::open_on(d.path(), "b".into()), Taint::open_on(d.path(), "b".into()));
+        let g = a.begin_launch("off").unwrap();
+        assert_eq!(b.clear(OriginKind::AppButton), Err(ClearRefused::Pending), "the pending launch is in the shared record");
+        // a real child, held by the gate until its group is published
+        let mut cmd = std::process::Command::new("sleep");
+        cmd.arg("30");
+        std::os::unix::process::CommandExt::process_group(&mut cmd, 0);
+        g.gated(&mut cmd).unwrap();
+        let mut child = cmd.spawn().unwrap();
+        g.settled().unwrap();
+        assert_eq!(b.clear(OriginKind::AppButton), Err(ClearRefused::Alive), "the published group is alive");
+        // a stale daemon's launch merges into the record: it does not erase the live group
+        let stale = Taint::open_on(d.path(), "b".into());
+        drop(stale.begin_launch("off again").unwrap());
+        assert_eq!(b.clear(OriginKind::AppButton), Err(ClearRefused::Alive), "a stale writer did not erase the group");
+        child.kill().unwrap();
+        child.wait().unwrap();
+        drop(g);
+        assert_eq!(b.clear(OriginKind::AppButton).unwrap(), "off");
     }
 
     #[test]
@@ -526,7 +775,7 @@ mod tests {
         let d = tempfile::tempdir().unwrap();
         let first = Taint::open_on(d.path(), "b".into());
         let g = first.begin_launch("off").unwrap();
-        g.track(unsafe { libc::getpgrp() });
+        g.track(unsafe { libc::getpgrp() }).unwrap();
         drop(g);
         drop(first);
         let second = Taint::open_on(d.path(), "b".into());

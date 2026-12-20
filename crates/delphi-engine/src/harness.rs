@@ -1942,6 +1942,8 @@ impl Session {
         // A host CLI is a process Delphi starts outside the sandbox: the home is tainted, written and fsynced, before it spawns, and
         // nothing starts if that cannot be written (`specs/058` §27.3 item 4).
         let launch = crate::taint::launch_in_process(&format!("[harness] a {:?} host CLI was started outside the sandbox", l.cli))?;
+        // The child is held before its program runs until its group is published in the home's record (below).
+        launch.arm(cmd.as_std_mut());
         let mut child = cmd.spawn().map_err(|e| format!("cannot start `{}`: {}", l.program, e))?;
         if let Some((p, id)) = &recorded_exe {
             if let Some(why) = crate::plan::exe_stat_drift(p, *id) {
@@ -1951,8 +1953,12 @@ impl Session {
         }
         let pgid = child.id().unwrap_or(0) as i32;
         // A seat is a span Delphi launched: its descendants may not answer a card as the console (`specs/058` §27.3 item 4), and its
-        // group stays tracked (a clear waits for it) for as long as the session lives.
-        launch.track(pgid);
+        // group is published (a clear waits for it) before the child runs and stays tracked for as long as the session lives. A group
+        // that cannot be published was killed before it has run.
+        if let Err(why) = launch.settled() {
+            let _ = child.start_kill();
+            return Err(format!("{LAUNCH_CHECK_FAILED}: the host CLI's process group could not be recorded in the taint record, so it was not let run: {why}"));
+        }
         let held = Held { _launch: Some(launch), _launched: Some(delphi_sandbox::launched::register(pgid)) };
         let mut stdin = child.stdin.take().ok_or("no stdin")?;
         let stdout = child.stdout.take().ok_or("no stdout")?;

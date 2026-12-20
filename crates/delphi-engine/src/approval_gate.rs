@@ -44,8 +44,44 @@ pub struct Gate {
     origins: Mutex<HashMap<String, Value>>,
     /// The secret each console connection was given (`approval.session`), by client id. A `tty_confirm` allow presents its own.
     sessions: Mutex<HashMap<u64, SessionSecret>>,
+    /// The policy a headless run pinned on its connection (`approval.pin_run_policy`), once, by client id: what a `run_policy` allow is
+    /// matched against.
+    pins: Mutex<HashMap<u64, RunPin>>,
     /// The home's unsandboxed-launch taint (`specs/058` §27.3 item 4). Without one a terminal allow is refused: fail closed.
     taint: OnceLock<Arc<Taint>>,
+}
+
+/// The policy a headless run pinned: its task, and the Amber rules it allows (`tool`, and a `pattern` where `*` matches any run).
+#[derive(Debug, Clone)]
+pub struct RunPin {
+    pub task_id: String,
+    pub rules: Vec<(String, Option<String>)>,
+}
+
+fn glob(pat: &str, text: &str) -> bool {
+    let parts: Vec<&str> = pat.split('*').collect();
+    if parts.len() == 1 {
+        return pat == text;
+    }
+    let mut rest = text;
+    for (i, part) in parts.iter().enumerate() {
+        if i == 0 {
+            let Some(r) = rest.strip_prefix(part) else { return false };
+            rest = r;
+        } else if i == parts.len() - 1 {
+            return rest.ends_with(part);
+        } else {
+            let Some(at) = rest.find(part) else { return false };
+            rest = &rest[at + part.len()..];
+        }
+    }
+    true
+}
+
+impl RunPin {
+    fn allows(&self, card: &Request) -> bool {
+        card.task_id == self.task_id && self.rules.iter().any(|(tool, pattern)| *tool == card.tool && pattern.as_deref().map(|p| glob(p, &card.pattern)).unwrap_or(true))
+    }
 }
 
 impl Gate {
@@ -55,7 +91,7 @@ impl Gate {
         let operator = std::env::var("USER").ok().filter(|u| !u.is_empty()).unwrap_or_else(|| "operator".into());
         let (app, chat) = (SessionSecret::generate(), SessionSecret::generate());
         // Without randomness a secret is absent and `authenticate` refuses: no card is answered through the gate.
-        Gate { ledger: Ledger::new(), auth: ClientAuth::new(uid, &operator, app.clone(), chat.clone()), app, chat, uid, operator, origins: Mutex::new(HashMap::new()), sessions: Mutex::new(HashMap::new()), taint: OnceLock::new() }
+        Gate { ledger: Ledger::new(), auth: ClientAuth::new(uid, &operator, app.clone(), chat.clone()), app, chat, uid, operator, origins: Mutex::new(HashMap::new()), sessions: Mutex::new(HashMap::new()), pins: Mutex::new(HashMap::new()), taint: OnceLock::new() }
     }
 
     /// Raise a card in the ledger: the card hash is its action's hash, and the card's workspace-and-mission key is made of the
@@ -173,13 +209,19 @@ impl Broker {
         m.get(&client_id).map(|s| s.reveal().to_string())
     }
 
-    /// The app's "terminal approvals: re-enable": clears the taint, recorded with its reason, refused while a launch is in flight or a
-    /// tracked process is alive.
-    pub fn reenable_terminal(&self) -> Result<String, crate::taint::ClearRefused> {
-        match self.gate.taint.get() {
-            Some(t) => t.clear(OriginKind::AppButton),
-            None => Ok(String::new()),
+    /// A headless run's policy, pinned once on its connection before any card is answered: its task and its Amber rules. A second pin,
+    /// or an empty task, is refused, so what a `run_policy` allow is matched against cannot change under a running task.
+    pub fn pin_run_policy(&self, client_id: u64, pin: RunPin, live: impl Fn(u64) -> bool) -> Result<(), &'static str> {
+        if pin.task_id.is_empty() {
+            return Err("a policy is pinned to a task");
         }
+        let mut m = self.gate.pins.lock().unwrap();
+        m.retain(|id, _| live(*id) || *id == client_id);
+        if m.contains_key(&client_id) {
+            return Err("this connection's policy is already pinned");
+        }
+        m.insert(client_id, pin);
+        Ok(())
     }
 
     /// A `tty_confirm` allow (`specs/058` §27.3). `peer` is what the socket said of the connection (its process id when known, its user
@@ -220,6 +262,51 @@ impl Broker {
         // unsandboxed launch's record or wholly after it (and then sees the taint). Without a taint nothing is allowed.
         let Some(t) = self.gate.taint.get() else { return self.resolve_with(a.workspace, a.id, a.hash, answer, by, Some(&mut |_: &Request| Err(Refusal::SandboxOff))) };
         t.decide(|state| self.resolve_with(a.workspace, a.id, a.hash, answer, by, Some(&mut |card: &Request| step(card, &state))))
+    }
+
+    /// A relay's `allow`, checked under the broker's lock against the card as it is then (not as it was read earlier): `terminal_refused`
+    /// cards (trust raises, standing policy, terminal-only gates) are never allowed by a relay, and `refuse` (the caller's own checks:
+    /// merge, withheld details, Red without step-up) must pass. A non-Red tier alone does not make a card relay-eligible.
+    pub fn resolve_relay_allow(&self, a: &Asked<'_>, by: &str, refuse: &dyn Fn(&Request) -> bool) -> Result<Resolution, GateError> {
+        let mut step = |card: &Request| -> Result<Value, Refusal> {
+            if terminal_refused(card) || refuse(card) {
+                return Err(Refusal::ScopeRefused);
+            }
+            Ok(json!({"origin": "relay", "by": by}))
+        };
+        self.resolve_with(a.workspace, a.id, a.hash, Answer::Allow, by, Some(&mut step))
+    }
+
+    /// A `run_policy` allow (`delphi run --on-card policy:<file>`): the headless run's pinned policy, not a keystroke, so it takes no
+    /// taint check. The daemon evaluates it: the connection must have pinned its policy (`pin_run_policy`), and the exact pending card
+    /// must be of that run's task, **Amber**, not `terminal_refused` (no trust raise, standing policy or terminal-only gate), not a
+    /// merge, and matched by one of the pinned rules. Everything else of the gate holds: this connection's session secret, a peer that
+    /// does not descend from a process Delphi launched, the plain `allow` only (one use), and the card's own plan hash and instance
+    /// (the daemon's, since the run binds by payload hash alone). Recorded in the ledger as `run_policy`.
+    pub fn resolve_run_policy(&self, client_id: u64, peer: Option<(Option<i32>, u32)>, secret: &str, a: &Asked<'_>, by: &str) -> Result<Resolution, GateError> {
+        let sessions = self.gate.sessions.lock().unwrap().get(&client_id).cloned();
+        let pin = self.gate.pins.lock().unwrap().get(&client_id).cloned();
+        let evidence = Some(Evidence { kind: OriginKind::RunPolicy, pasted: false, inserted: false, paste_observed: true });
+        let step = |card: &Request| -> Result<Value, Refusal> {
+            let Some((pid, uid)) = peer else { return Err(Refusal::UnsupportedClient) };
+            let auth = ClientAuth::new(self.gate.uid, &self.gate.operator, None, sessions.clone());
+            let who = auth.authenticate(&Connection { kind: ClientKind::Chat, peer_uid: uid, secret, holds_answer: false })?;
+            let Some(pid) = pid else { return Err(Refusal::UnsupportedClient) };
+            if descends_from_launched(pid) {
+                return Err(Refusal::SpanDescendant);
+            }
+            let pinned = pin.as_ref().is_some_and(|p| p.allows(card));
+            if !pinned || card.tier != crate::approval::Tier::Amber || terminal_refused(card) || crate::merge_class::console_only(&card.tool, &card.payload).is_some() {
+                return Err(Refusal::ScopeRefused);
+            }
+            let instance = self.gate.ledger.instance_of(&card.approval_id).unwrap_or_default();
+            let s = Submission { workspace: a.workspace.into(), card_id: a.id.into(), card_hash: a.hash.into(), plan_hash: plan_hash_of(card), instance, edit: None, form: Form::BoundAction, evidence };
+            let now = Instant::now();
+            let token = self.gate.ledger.answer_for(&who, &s, Action::Once, now)?;
+            self.gate.ledger.consume_action(&token, &plan_hash_of(card), Action::Once, now)?;
+            Ok(Ledger::record(&token))
+        };
+        self.resolve_with(a.workspace, a.id, a.hash, Answer::Allow, by, Some(&mut |card: &Request| step(card)))
     }
 
     /// The audit record of a card's gated answer (operator, client, origin, `paste_observed`, ids and hashes; no secret), once.

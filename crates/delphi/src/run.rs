@@ -623,6 +623,16 @@ fn drive(attached: &mut delphi_core::spawn::Attached, opts: &Opts, started: Inst
         }
     };
     let mut sum = Summary { task_id: Some(task_id.clone()), mission_id: mission_id.clone(), ..Default::default() };
+    // A policy is pinned in the daemon, on this connection, before any card is answered: the daemon matches each allow to the exact
+    // pending card (this task's, Amber, not terminal-only) and refuses what the pin does not cover.
+    if let OnCard::Policy(p) = &opts.on_card {
+        let rules: Vec<Value> = p.allow.iter().map(|r| json!({"tool": r.tool, "pattern": r.pattern})).collect();
+        if let Err(e) = cmd.call("approval.pin_run_policy", json!({"task_id": task_id, "rules": rules})) {
+            say_err(&format!("the policy could not be pinned in the daemon, so no card is allowed: {}", rpc(&e)));
+            let _ = cmd.call("task.cancel", json!({"task_id": task_id}));
+            return EXIT_INFRA;
+        }
+    }
     let deadline = opts.timeout.map(|t| started + t);
     let mut timed_out = false;
     let mut lost = false;
@@ -656,11 +666,33 @@ fn drive(attached: &mut delphi_core::spawn::Attached, opts: &Opts, started: Inst
             match decide(&opts.on_card, card) {
                 Some((decision, reason)) => {
                     sum.card(card, decision, &reason);
-                    if let Err(err) = cmd.call("approval.resolve", json!({"approval_id": card["approval_id"], "workspace": card["workspace"], "payload_blake3": card["payload_blake3"], "decision": decision, "reason": reason})) {
-                        // A card that already timed out or was answered elsewhere is not an error for this run.
+                    let mut params = json!({"approval_id": card["approval_id"], "workspace": card["workspace"], "payload_blake3": card["payload_blake3"], "decision": decision, "reason": reason});
+                    // A policy allow is a `run_policy` answer (spec 058 §27: no console allow takes any other origin than the terminal's):
+                    // this connection's own session secret, on the connection that sends the allow.
+                    if decision == "allow" {
+                        match cmd.call("approval.session", json!({})) {
+                            Ok(s) => params["origin"] = json!({"kind": "run_policy", "secret": s["secret"]}),
+                            Err(_) => {
+                                lost = true;
+                                break;
+                            }
+                        }
+                    }
+                    if let Err(err) = cmd.call("approval.resolve", params) {
+                        // A card that already timed out or was answered elsewhere is not an error for this run; a refused allow is
+                        // surfaced, and the card is denied so the run ends instead of waiting on it.
                         if !matches!(err, ClientError::Rpc { .. }) {
                             lost = true;
                             break;
+                        }
+                        if decision == "allow" {
+                            let gone = matches!(&err, ClientError::Rpc { data: Some(d), .. } if d["reason"] == "card_resolved");
+                            if !gone {
+                                say_err(&format!("the daemon refused the policy's allow of {} ({}): {}", card["summary"].as_str().unwrap_or("a card"), card["approval_id"].as_str().unwrap_or("?"), rpc(&err)));
+                                sum.denied_non_merge = true;
+                                let deny = json!({"approval_id": card["approval_id"], "workspace": card["workspace"], "payload_blake3": card["payload_blake3"], "decision": "deny", "reason": "headless run: the daemon refused the policy's allow"});
+                                let _ = cmd.call("approval.resolve", deny);
+                            }
                         }
                     }
                 }
