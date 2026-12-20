@@ -2181,6 +2181,8 @@ All rows use real git with fixture repositories and a fake `gh`.
 
 **Revision 4 (2026-12-20)** replaces revisions 1 to 3, which counted the legacy file (reads t_0026, t_0028 and t_0030). It retires the file instead. Matching, remembered lines, file rewrites and lock stalls no longer arise, because nothing in the legacy file is counted.
 
+**Revision 5 (2026-12-20)** answers t_0032 (no P0): the report never delays admission (25.2 item 4); one release activates everything, with no later-release alternative (items 2 and 6, OD-A11-1); the residual says builds can exceed `build_slots` (item 5); the JSON for an unreadable file is given (item 3).
+
 ### 25.1 Why
 
 During the overlap of §23.2.7 item 7, sessions keep two slot records: the register and the hand-edited `BUILD-SLOTS.md`. Counting the hand-edited file safely needs identity matching, memory of deleted lines, change detection and lock rules, and three cross-family reads found a new gap in each attempt. The register already records every managed build, under a lock and with ownership by session root (§23.2.3). The simpler design is to stop relying on the legacy file.
@@ -2188,23 +2190,24 @@ During the overlap of §23.2.7 item 7, sessions keep two slot records: the regis
 ### 25.2 The rule
 
 1. **The register is the only count.** Every managed admission counts only live register entries, with §23's charging unchanged, including live cargo of a session root with no entry, charged as `unreserved` (§23.2.3 item 5). That covers `slot take`, `heavy start`, the finisher's own slot and every Delphi command that starts a gated build.
-2. **Retirement, brought forward.** From the release that carries slice A11-S1, or a later one the operator names (OD-A11-1), sessions stop writing `BUILD-SLOTS.md`. This is §23.2.7 item 7's retirement, brought forward from "once every session runs a release with A9-L1" to that release, and declared by the operator's approval of this section. The `load-aware-scheduling` skill drops its step for writing the legacy file.
+2. **Retirement, brought forward.** In the release that carries slice A11-S1, and only there, sessions stop writing `BUILD-SLOTS.md`. All of this section's behaviour switches on together in that release: register-only admission, the report, the warning, the skill text and the end of legacy writes. No configuration, flag or later date splits them. Before that release, §23 stands as written, so no Delphi release runs a mixture of the two rules (OD-A11-1). This is §23.2.7 item 7's retirement, brought forward from "once every session runs a release with A9-L1" to that release, and declared by the operator's approval of this section. The `load-aware-scheduling` skill drops its step for writing the legacy file.
 3. **A legacy file is reported, never counted and never written.** While a `BUILD-SLOTS.md` file is present:
    - `slot status`, the forge block of the session-start brief (§16.2) and `delphi doctor` show `legacy: <n> live lines, not counted: move to delphi forge slot take`, where a live line is one §23.2.7's parser recognises as a build line and that has not lapsed (§19.4 item 1, or `slot_expect` when the line gives none);
-   - `--json` carries `legacy_lines` (a number) and `legacy_counted: false`;
-   - a managed admission prints that same line as a warning and is never refused because of it (OD-A11-2);
+   - `--json` always carries `legacy_counted: false`. `legacy_lines` is a number for a readable file (0 when it holds no live lines). For an unreadable file it is `null`, with `legacy_error: "<reason>"`. With no file present, there are no legacy fields at all;
+   - a managed admission prints that same line as a warning on stderr, never on stdout or in its `--json` result, and is never refused or delayed because of it (item 4, OD-A11-2);
    - no Delphi command writes, edits or deletes the file.
 4. **Bounded reads, outside the lock.** The file is read only for the report.
    - It is read only if it is a regular file, opened without following links and without blocking.
    - At most 64 KiB is read, within 50 ms.
    - It is never read while the register lock is held, so a slow or hostile file cannot stall admission.
+   - **Best effort at admission.** Neither admission nor its response waits for the read past the 50 ms deadline. The read runs detached from admission, or is skipped. A read still running at the deadline is abandoned for that admission, which proceeds without the warning. At most one read is in flight per process: while one is in flight, a further admission skips the read rather than start another, so reads that never return cannot pile up. `slot status`, the brief and doctor use the same deadline and show `legacy: unreadable (timeout), not counted`.
    - A file that fails any of these checks is shown as `legacy: unreadable (<reason>), not counted`.
-5. **Stated residual, accepted by the operator as the price of retiring the file.** A session still on an older release, writing only the legacy file, is not counted by admission. Its cargo is still charged as `unreserved` wherever §23.2.3 attributes it to a session root. Otherwise only the load band (§23.2.2) sees it. The report of item 3 makes such a session visible.
-6. **Supersession.** From the retirement of item 2, two rules are superseded:
+5. **Stated residual, accepted by the operator as the price of retiring the file.** A session still on an older release, writing only the legacy file, is not counted by admission. Its cargo is still charged as `unreserved` wherever §23.2.3 attributes it to a session root. Otherwise only the load band (§23.2.2) sees it. The report of item 3 shows that legacy lines are present, not that an old session is live: a line may be stale, or written by hand. While a legacy-only session's cargo is not attributed, the machine can run more builds than `build_slots`. The load band (§23.2.2) slows starts under load, but it is not a slot count.
+6. **Supersession.** In the release of item 2, and together with everything else in this section, two rules are superseded:
    - §23 Erratum E1 item 3's deduplicated sum of register entries and unmatched legacy lines;
    - §23.2.7 item 7's "write both" and "the larger count of builds decides".
 
-   Unchanged: §23 Erratum E1 items 1, 2 and 4, and every other part of §23. Before the retirement, §23 stands as written.
+   Unchanged: §23 Erratum E1 items 1, 2 and 4, and every other part of §23. Before that release, §23 stands as written, in full.
 
 ### 25.3 Authority
 
@@ -2214,26 +2217,28 @@ A slot grants nothing (§23.3). The report is information, read by no gate, merg
 
 | AC | Criterion | Test |
 | :-- | :-- | :-- |
-| AC-A11-1 | **Register only:** at capacity 1 with no register entry and a legacy file holding three live lines, `slot take` succeeds and prints the legacy warning; with one live entry it is refused; `heavy start`, the finisher's slot and a gated build behave the same | `forge_slot::tests::register_is_the_only_count` |
-| AC-A11-2 | **Report:** `slot status`, the brief's forge block and `delphi doctor` show `legacy: 2 live lines, not counted: move to delphi forge slot take` for a file with two live lines and one lapsed line; `--json` has `legacy_lines: 2` and `legacy_counted: false`; with no file, nothing is shown | `forge_slot::tests::legacy_file_reported_not_counted` |
+| AC-A11-1 | **Register only:** at capacity 1 with no register entry and a legacy file holding three live lines, `slot take` succeeds and prints the legacy warning; with one live entry it is refused; `heavy start`, the finisher's slot and a gated build behave the same; with no register entry but live cargo attributed to another session root that fills capacity (charged `unreserved`), `slot take` is refused | `forge_slot::tests::register_is_the_only_count`, `forge_slot::tests::unreserved_cargo_fills_capacity` |
+| AC-A11-2 | **Report:** `slot status`, the brief's forge block and `delphi doctor` show `legacy: 2 live lines, not counted: move to delphi forge slot take` for a file with two live lines and one lapsed line; `--json` has `legacy_lines: 2` and `legacy_counted: false`. Three further cases are distinct: no file (nothing shown, no legacy fields); a readable file with no live lines (`legacy: 0 live lines, not counted: …`, `legacy_lines: 0`); an unreadable file (`legacy_lines: null`, `legacy_error` set). The admission warning appears on stderr and never in stdout or `--json` | `forge_slot::tests::legacy_file_reported_not_counted` |
 | AC-A11-3 | **Bounded reads:** a symlink, a FIFO (the read does not hang), a file over 64 KiB and a read slower than 50 ms (a fake filesystem) each show `legacy: unreadable (<reason>), not counted`; with the register lock held by another thread, the report completes and the read is never made under the lock (a lock spy) | `forge_slot::tests::legacy_reads_bounded_and_unlocked` |
 | AC-A11-4 | **No writes:** a write spy records no write, edit or delete of `BUILD-SLOTS.md` from `slot take`, `renew`, `release`, `heavy start`, the finisher or any gated start | `forge_slot::tests::never_writes_legacy_file` |
 | AC-A11-5 | **Skill:** `skills/load-aware-scheduling/SKILL.md` no longer teaches writing `BUILD-SLOTS.md` and names `slot take` as the only record; the catalog, worker files and pack goldens are regenerated | golden tests, `cargo test -p delphi --test docs` |
+| AC-A11-6 | **Never delays admission:** with a fake filesystem whose read never returns, `slot take` returns within the 50 ms deadline plus 20 ms, without the warning; ten further admissions in a row each return within the same bound; a second admission started while the first read is still pending proceeds; at most one read is ever in flight (a counter on the fake) | `forge_slot::tests::legacy_read_never_delays_admission` |
 
 ### 25.5 Slice
 
 | Slice | Work | ACs | Hours |
 | :-- | :-- | :-- | --: |
-| A11-S1 | register-only admission for every gated start, the legacy report and warning, bounded unlocked reads, skill text, tests | AC-A11-1 to AC-A11-5 | 2-4 |
+| A11-S1 | register-only admission for every gated start, the legacy report and best-effort warning, bounded unlocked reads with at most one in flight, skill text, tests | AC-A11-1 to AC-A11-6 | 3-5 |
 
 ### 25.6 Decisions
 
-- **OD-A11-1. When the retirement takes effect.** Recommend: in the release that carries A11-S1, declared by the operator's approval of this section. Alternative: a later release the operator names, with §23 standing as written until then.
+- **OD-A11-1. When the retirement takes effect.** Proposed, with no alternative: in the release that carries A11-S1, all at once, declared by the operator's approval of this section (25.2 item 2). The later-release alternative is dropped because it allowed a release in which the two rules could be mixed. Reopen if A11-S1 must ship before the operator wants the file retired; then hold the whole slice, never part of it.
 - **OD-A11-2. Warn at admission.** Recommend: yes, one line, never a refusal. Alternative: report only in `slot status`, the brief and doctor.
 
 ### 25.7 Not verified
 
 - Whether any session on the machine still runs a release that writes only the legacy file (the residual of 25.2 item 5).
+- Whether every supported platform lets a blocked read be abandoned without leaking more than the one detached reader of 25.2 item 4 (for example a FIFO, or a hung network mount).
 - How often §23.2.3's attribution charges such a session's cargo as `unreserved`.
 - The exact build-line format §23.2.7's parser recognises, which only the report needs.
 - Scribe's note (2026-12-20): `skills/load-aware-scheduling/SKILL.md` is not on `main` yet; slice A9-L3 (§23.2.7) creates it. If A11-S1 lands first, AC-A11-5 applies to the skill text A9-L3 writes.
