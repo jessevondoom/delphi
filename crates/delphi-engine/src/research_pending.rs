@@ -37,6 +37,10 @@ pub struct Item {
     pub url: String,
     pub class: String,
     pub retrieved: String,
+    /// The blake3 of the bytes the fields above were read from (`specs/138b` §2.3 C3: one read, so the hash binds what is shown). Not
+    /// sent where the item is serialized; the app's list carries it as `content_blake3`.
+    #[serde(skip)]
+    pub content_blake3: String,
 }
 
 /// `host/slug.md`, exactly: a validated host and a slug of lowercase letters, digits and dashes.
@@ -84,8 +88,10 @@ pub fn list(ws: &Path, held: &Held) -> Vec<Item> {
             if !valid_rel(&rel) || !plain_file(&path) {
                 continue;
             }
-            let text = std::fs::read_to_string(&path).unwrap_or_default();
-            out.push(Item { title: front_value(&text, "title"), url: front_value(&text, "source_url"), class: front_value(&text, "source_class"), retrieved: front_value(&text, "retrieved"), rel });
+            let bytes = std::fs::read(&path).unwrap_or_default();
+            let content_blake3 = blake3::hash(&bytes).to_hex().to_string();
+            let text = String::from_utf8(bytes).unwrap_or_default();
+            out.push(Item { title: front_value(&text, "title"), url: front_value(&text, "source_url"), class: front_value(&text, "source_class"), retrieved: front_value(&text, "retrieved"), rel, content_blake3 });
             if out.len() >= MAX_LISTED {
                 return out;
             }

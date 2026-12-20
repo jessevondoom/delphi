@@ -6,7 +6,8 @@
 //! - **Accept** (`app.retro_accept`, `review`): bound by the daemon's hash of the rule drawn, into the scope the rule was proposed for or
 //!   `workspace`, never wider (AC-13). It takes one rule, or a batch (`specs/138b` §19.16 item 2, "a `/retro` batch is applied whole or not
 //!   at all"): every member is checked first (it is still waiting, its hash, its scope and what blocks it), and nothing is applied when any
-//!   fails. Then each goes through the console's own path, `retro_settle`, `by: app:<key name>`.
+//!   fails. Then every member's rule is written, and a write that fails puts back every rules file the batch wrote
+//!   ([`crate::retro::accept_all`]); only then is each recorded as the console records it, `by: app:<key name>`.
 //! - **Reject** (`app.retro_reject {ref}`), **unteach** (`app.lesson_unteach {role, id}`) and **teach** (`app.lesson_teach {role, text}`):
 //!   the console's paths (`retro_settle`, [`crate::teach::unteach`], [`crate::teach::teach_typed`]), with the app's key as the channel.
 //!
@@ -109,8 +110,9 @@ impl EngineService {
 
     /// `app.retro_accept {ref, content_blake3, scope?}` or `{batch: [...]}` (`specs/138b` §2.3 C2 item 1, §19.16 item 2; `review`). Every
     /// member is checked before anything is written: still waiting (a promotion is refused), the hash of the rule drawn, the scope (the
-    /// proposed one or `workspace`), and nothing that blocks it. One that fails refuses the whole call and nothing is applied. Then each
-    /// is settled through the console's path, in order. Returns the refs settled, for the record.
+    /// proposed one or `workspace`), and nothing that blocks it. One that fails refuses the whole call and nothing is applied. Then the
+    /// rules are written as one unit ([`crate::retro::accept_all`]) and each recorded through the console's path, in order. Returns the
+    /// refs settled, for the record.
     pub(super) async fn retro_accept_for_app(&self, p: &Value, by: &str) -> (Value, RpcOutcome) {
         let asked: Vec<Value> = match (&p["batch"], p.get("ref")) {
             (Value::Array(a), None) if !a.is_empty() && a.len() <= BATCH_MAX && p.as_object().is_some_and(|o| o.len() == 1) => a.clone(),
@@ -160,15 +162,38 @@ impl EngineService {
             Ok(Err(e)) => return (ids, Err(err(code::INVALID_PARAMS, format!("{e}; nothing was accepted")))),
             Err(e) => return (ids, Err(err(-32000, e.to_string()))),
         };
+        // Whole or not at all (`specs/138b` §19.16 item 2): every mission is opened before anything is written; then every member's rule
+        // is written, and a write that fails now (a later member repeating an earlier one, a file edited by hand in between) puts back
+        // every rules file the batch wrote.
+        let mut missions = Vec::new();
+        for f in &found {
+            match self.mission(Some(&f.mission)).await {
+                Ok(m) => missions.push(m),
+                Err(e) => return (ids, Err(err(e.code, format!("{}; nothing was accepted", e.message)))),
+            }
+        }
+        let (home, ws, batch) = (self.engine.ws.home.clone(), self.engine.ws.dir.clone(), found.clone());
+        let (done, undo) = match tokio::task::spawn_blocking(move || crate::retro::accept_all(&home, &ws, &batch)).await {
+            Ok(Ok(d)) => d,
+            Ok(Err(e)) => return (ids, Err(err(code::INVALID_PARAMS, format!("{e}; nothing was accepted")))),
+            Err(e) => return (ids, Err(err(-32000, e.to_string()))),
+        };
         let mut settled = Vec::new();
-        for f in found {
+        for ((f, m), d) in found.into_iter().zip(missions).zip(done) {
             let reference = f.reference();
-            match self.retro_settle(f, true, by).await {
+            match self.retro_record(&m, f, Some(d), by).await {
                 Ok(v) => settled.push(v),
-                // Checked a moment ago; a write that fails now (a file edited by hand in between) stops the batch where it is, and says
-                // which were accepted.
-                Err(e) if settled.is_empty() => return (ids, Err(e)),
-                Err(e) => return (ids, Err(err(e.code, format!("{} was not accepted ({}); accepted before it: {}", reference, e.message, settled.iter().filter_map(|v| v["ref"].as_str()).collect::<Vec<_>>().join(", "))))),
+                // Nothing recorded yet: the rules files go back, and nothing was accepted.
+                Err(e) if settled.is_empty() => {
+                    let (home, ws) = (self.engine.ws.home.clone(), self.engine.ws.dir.clone());
+                    let undone = tokio::task::spawn_blocking(move || undo.restore(&home, &ws)).await.map_err(|e| e.to_string()).and_then(|r| r);
+                    return (ids, Err(err(e.code, match undone {
+                        Ok(()) => format!("recording {} failed ({}); nothing was accepted", reference, e.message),
+                        Err(u) => format!("recording {} failed ({}), and putting the rules files back failed ({u})", reference, e.message),
+                    })));
+                }
+                // Every rule is written; a record that fails after others were appended is named, with the ones recorded.
+                Err(e) => return (ids, Err(err(e.code, format!("every rule was written, but recording {} failed ({}); recorded before it: {}", reference, e.message, settled.iter().filter_map(|v| v["ref"].as_str()).collect::<Vec<_>>().join(", "))))),
             }
         }
         (ids, Ok(json!({"accepted": settled})))
@@ -264,9 +289,10 @@ impl EngineService {
             crate::research_pending::list(&ws, &held)
                 .into_iter()
                 .map(|i| {
-                    let hash = crate::research_pending::entry_blake3(&ws, &held, &i.rel).unwrap_or_default();
+                    // The hash and the preview come from one read of the entry (`research_pending::list`), so a ratify bound to it binds
+                    // what was shown.
                     let host = i.rel.split('/').next().unwrap_or("").to_string();
-                    json!({"entry_id": entry_id(&i.rel), "source": {"host": host, "url": i.url, "class": i.class, "retrieved": i.retrieved}, "taint": "external_untrusted", "summary": i.title, "content_blake3": hash})
+                    json!({"entry_id": entry_id(&i.rel), "source": {"host": host, "url": i.url, "class": i.class, "retrieved": i.retrieved}, "taint": "external_untrusted", "summary": i.title, "content_blake3": i.content_blake3})
                 })
                 .collect::<Vec<_>>()
         })
@@ -504,6 +530,53 @@ pub(super) mod tests {
         assert!(heuristics(&f).contains("Pin the toolchain") && heuristics(&f).contains("Run the linter"));
     }
 
+    /// Every file a rules write touches, as bytes (`None` when absent): the workspace's and the operator's.
+    fn rules_files(f: &Fx) -> Vec<Option<Vec<u8>>> {
+        let (home, ws) = (&f.engine.ws.home, &f.engine.ws.dir);
+        [crate::ratify::Scope::Workspace, crate::ratify::Scope::Operator].into_iter().flat_map(|s| crate::ratify::pinned_files(home, ws, s, "heuristics.md")).map(|p| std::fs::read(p).ok()).collect()
+    }
+
+    /// `specs/138b` §19.16 item 2 (red-team t_0050 P0): a member that passes the check but fails at its write, after an earlier member was
+    /// written, leaves no rule accepted and no record: every rules file is put back, and the reply says nothing was accepted. (Run as
+    /// root, the read-only folder does not stop the write.)
+    #[tokio::test(flavor = "multi_thread")]
+    async fn spec_138b_c2_a_batch_whose_second_write_fails_accepts_nothing() {
+        let f = setup(vec![], 5.0, |_| {});
+        propose(&f, "Pin the toolchain in CI images.", "workspace").await;
+        propose(&f, "Pin the toolchain version in every CI image before the build starts and caches warm.", "workspace").await;
+        propose(&f, "Pin the toolchain version in every CI image before the build starts and caches warm always.", "workspace").await;
+        propose(&f, "Prefer rg over grep.", "operator").await;
+        let svc = service(&f);
+        key_holds(&f, &["review", "private"]);
+        let listed = read(&svc, "app.rules_list", Scope::App).await.unwrap();
+        let m = |t: &str| { let r = rule(&listed, t); json!({"ref": r["ref"], "content_blake3": r["content_blake3"]}) };
+        let untouched = rules_files(&f);
+        // 1. The second repeats the first: each passes the check alone, and the second's write is refused once the first is written.
+        let dup = act(&svc, "app.retro_accept", json!({"batch": [m("Pin the toolchain version in every CI image before the build starts and caches warm."), m("Pin the toolchain version in every CI image before the build starts and caches warm always.")]})).await.unwrap_err();
+        assert!(dup.message.contains("was not accepted") && dup.message.contains("nothing was accepted") && !dup.message.contains("putting"), "{}", dup.message);
+        assert_eq!(rules_files(&f), untouched, "the first member's write is put back");
+        // 2. The second's ratified copy cannot be written (its folder is read-only), after its live file and the workspace's whole
+        // write: all of it is put back.
+        use std::os::unix::fs::PermissionsExt;
+        let ratified = f.engine.ws.home.join("operator/ratified");
+        std::fs::create_dir_all(&ratified).unwrap();
+        // The fixture pins the operator's copy without a live file; serve it as ratified, so only the folder stands in the way.
+        if let Ok(b) = std::fs::read(ratified.join("heuristics.md")) {
+            std::fs::write(f.engine.ws.home.join("operator/heuristics.md"), b).unwrap();
+        }
+        let before = rules_files(&f);
+        std::fs::set_permissions(&ratified, std::fs::Permissions::from_mode(0o555)).unwrap();
+        let io = act(&svc, "app.retro_accept", json!({"batch": [m("Pin the toolchain in CI images."), m("Prefer rg over grep.")]})).await.unwrap_err();
+        assert!(io.message.contains("nothing was accepted") && io.message.contains("denied") && !io.message.contains("putting"), "{}", io.message);
+        assert_eq!(rules_files(&f), before, "every rules file is as it was");
+        assert!(events_of(&f, "learn.proposal_resolved").is_empty() && events_of(&f, "provenance.stamp").is_empty(), "no record");
+        assert_eq!(read(&svc, "app.rules_list", Scope::App).await.unwrap()["rules"].as_array().unwrap().len(), 4, "all still waiting");
+        std::fs::set_permissions(&ratified, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let ok = act(&svc, "app.retro_accept", json!({"batch": [m("Pin the toolchain in CI images."), m("Prefer rg over grep.")]})).await.unwrap();
+        assert_eq!(ok["accepted"].as_array().unwrap().len(), 2);
+        assert!(heuristics(&f).contains("Pin the toolchain in CI images") && events_of(&f, "learn.proposal_resolved").len() == 2);
+    }
+
     /// `specs/138b` AC-13 and C2 items 2-3: a typed lesson is stored as typed, accepted at once in the workspace scope and recorded with the
     /// key as its channel; it is listed with its history; unteach takes it out through `delphi learn unteach`'s path. AC-1: a key without
     /// `review` is refused both, and one that loses `review` between two calls is refused at the second.
@@ -591,6 +664,28 @@ pub(super) mod tests {
         assert!(!text.contains("MARK-c3") && !text.contains("a-page.md"), "{text}");
         key_holds(&f, &["private"]);
         assert_eq!(act(&svc, "app.pending_pass", json!({})).await.unwrap_err().code, code::FORBIDDEN, "AC-1: `review` only");
+    }
+
+    /// `specs/138b` §2.3 C3 item 2 (red-team t_0050 P1): the listed hash is of the bytes the listed preview was read from, so an entry
+    /// changed after the list (its title too) is refused at the old hash, and the new hash lists the new title.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn spec_138b_c3_the_listed_hash_binds_the_listed_preview() {
+        let f = setup(vec![], 5.0, |_| {});
+        let a = held(&f, "example.org/a-page.md", "Shown title");
+        let shown = std::fs::read(&a).unwrap();
+        let svc = service(&f);
+        key_holds(&f, &["review", "private", "ratify"]);
+        async fn first(svc: &Arc<EngineService>) -> Value {
+            svc.extension().call("app.pending_list", json!({}), CallContext { scope: Scope::App, client_id: 7 }).await.expect("handled").unwrap()["items"][0].clone()
+        }
+        let it = first(&svc).await;
+        assert_eq!((it["summary"].as_str(), it["content_blake3"].as_str()), (Some("Shown title"), Some(blake3::hash(&shown).to_hex().as_str())));
+        held(&f, "example.org/a-page.md", "Swapped title");
+        let refused = act(&svc, "app.pending_ratify", json!({"entry_id": it["entry_id"], "content_blake3": it["content_blake3"]})).await.unwrap_err();
+        assert!(refused.message.contains("changed"), "{}", refused.message);
+        assert!(a.exists(), "nothing moved");
+        let now = first(&svc).await;
+        assert_eq!((now["summary"].as_str(), now["content_blake3"].as_str()), (Some("Swapped title"), Some(blake3::hash(&std::fs::read(&a).unwrap()).to_hex().as_str())));
     }
 
     /// `specs/138b` AC-13 (C3 item 1): a provisional decision is kept or reverted bound by its payload hash, under `review` only, through

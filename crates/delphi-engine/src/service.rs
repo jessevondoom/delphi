@@ -7395,10 +7395,21 @@ impl EngineService {
     async fn retro_settle(&self, found: crate::learn::LiveProposal, accept: bool, by: &str) -> RpcOutcome {
         let (home, ws) = (self.engine.ws.home.clone(), self.engine.ws.dir.clone());
         let m = self.mission(Some(&found.mission)).await?;
-        let mut detail = json!({"by": by});
-        if accept {
+        let done = if accept {
             let f = found.clone();
-            let done = tokio::task::spawn_blocking(move || crate::retro::accept(&home, &ws, &f)).await.map_err(|e| err(-32000, e.to_string()))?.map_err(|e| err(code::INVALID_PARAMS, e))?;
+            Some(tokio::task::spawn_blocking(move || crate::retro::accept(&home, &ws, &f)).await.map_err(|e| err(-32000, e.to_string()))?.map_err(|e| err(code::INVALID_PARAMS, e))?)
+        } else {
+            None
+        };
+        self.retro_record(&m, found, done, by).await
+    }
+
+    /// [`Self::retro_settle`]'s records once the rules file is written (`done`, for an accept) or not (a reject): the L5 stamp of an
+    /// accepted rule and `learn.proposal_resolved`. The app's batch writes every member's rule first, then records each (`app_review`).
+    async fn retro_record(&self, m: &Arc<MissionState>, found: crate::learn::LiveProposal, done: Option<crate::retro::Accepted>, by: &str) -> RpcOutcome {
+        let accept = done.is_some();
+        let mut detail = json!({"by": by});
+        if let Some(done) = done {
             detail = json!({"by": by, "scope": found.scope, "file": done.file, "pin": done.pin, "retired": done.retired.iter().map(|(id, text)| json!({"id": id, "text": text})).collect::<Vec<_>>()});
             let (zone, path) = if found.scope == "operator" { (delphi_core::provenance::Zone::Local, "heuristics.md".to_string()) } else { crate::tools::zone_of("heuristics.md") };
             m.append(EventEnvelope::new(&m.id, "provenance.stamp", delphi_core::provenance::Index::stamp_payload(zone, &path, &done.pin, delphi_core::provenance::Tier::L5))).await.map_err(engine_err)?;
