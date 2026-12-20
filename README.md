@@ -1,3 +1,10 @@
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/brand/delphi-lockup-dark.svg">
+    <img src="docs/assets/brand/delphi-lockup-light.svg" alt="Delphi" width="320">
+  </picture>
+</p>
+
 <p align="center"><img src="specs/assets/agents.svg" alt="Six of Delphi's agents: orchestrator, builder, architect, red-team, strategist and scout" width="100%"></p>
 
 # Delphi

@@ -1,3 +1,10 @@
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/brand/delphi-lockup-dark.svg">
+    <img src="assets/brand/delphi-lockup-light.svg" alt="Delphi" width="320">
+  </picture>
+</p>
+
 # Delphi documentation
 
 Delphi is a team of AI agents for research, strategy and product work. The agents work together, keep memory and context between sessions, run in the desktop app, the terminal and inside other agent tools, grow a knowledge base with its sources, and ask before they act. The [README](../README.md) is the tour; these pages are for doing things.
