@@ -828,6 +828,10 @@ pub fn build_with_model(home: &Path, ws_dir: &Path, hub: Hub, model: Option<Arc<
     let broker = Broker::new_unique(&crate::approval::workspace_id(ws_dir));
     let exec = Arc::new(crate::exec::ExecEnv::new(ws_dir, crate::exec::ExecConfig::from_root(&root, &std::env::var_os("HOME").map(PathBuf::from).unwrap_or_default()), delphi_sandbox::Sandbox::detect().ok()));
     exec.set_taint(Some(broker.attach_taint(home)));
+    // every host CLI this daemon starts outside the sandbox taints this home before it spawns, for as long as the daemon lives
+    if let Some(t) = broker.taint() {
+        crate::taint::register_for_life(&t);
+    }
     let engine = Arc::new(Engine {
         research_ask: Default::default(),
         validator: Default::default(),

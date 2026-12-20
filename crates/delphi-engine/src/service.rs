@@ -5812,8 +5812,9 @@ impl EngineService {
             Some("allow_session") => (Answer::AllowSession, "session"),
             _ => return Err(err(code::INVALID_PARAMS, "`decision` must be allow, allow_similar or allow_session")),
         };
-        // the allow's action must be the decision it carries, or it is no allow for that action
-        if p["action"].as_str().is_some_and(|a| a != action) {
+        // the allow's typed `action` is required at ingress, before anything resolves, and must be the decision it carries: a missing
+        // or different one is no allow for that action
+        if p["action"].as_str() != Some(action) {
             return Err(Self::refused(Refusal::ActionMismatch));
         }
         let o = &p["origin"];
@@ -5843,10 +5844,13 @@ impl EngineService {
 
     fn approval_resolve(&self, p: Value, ctx: CallContext) -> RpcOutcome {
         need_console(&ctx)?;
+        let approving_decision = matches!(p["decision"].as_str(), Some("allow" | "allow_similar" | "allow_session"));
         match p["origin"]["kind"].as_str() {
             Some("tty_confirm") => return self.resolve_tty_confirm(&p, ctx),
             // `tty_key` is withdrawn and `tty_card_code` is deferred: no terminal origin but `tty_confirm` is issued (§27.3 item 1)
-            Some(_) if p["decision"].as_str() != Some("deny") => return Err(Self::refused(Refusal::OriginNotIssued)),
+            Some(_) if approving_decision => return Err(Self::refused(Refusal::OriginNotIssued)),
+            // every console allow arrives as `tty_confirm`: an allow with no origin has no terminal evidence and takes no legacy path
+            None if approving_decision => return Err(Self::refused(Refusal::NoEvidence)),
             _ => {}
         }
         self.resolve_card(&p, &format!("console-{}", ctx.client_id), ClientKind::Chat)
@@ -5857,9 +5861,7 @@ impl EngineService {
     ///
     /// `specs/058` §24.14 E3-6: an approving answer from the app must carry the renderer's evidence (`trusted`, `on_button`,
     /// `past_guard`) and the card's `instance` and `plan_hash`, and goes through the approval gate. **Known gaps (part 2a and later):**
-    /// - A console approval is gated only when it carries an `origin` report, so an absent `origin` takes the legacy `resolve_bound`
-    ///   branch: **terminal enforcement is not in this change.** Part 2a (spec 058 §26, spec 146 §18) makes the `tty_card_code` origin
-    ///   mandatory for every terminal allow and closes that branch.
+    /// - A console approval is a `tty_confirm` or it is refused (`approval_resolve`); no legacy `tty_line` or origin-less allow remains.
     /// - The app's `trusted` and `on_button` are the renderer's report; the bridge attests only `past_guard`. A one-use confirmation
     ///   minted in the Tauri side's trusted UI and verified by the daemon is not built.
     /// - `approval.relay_resolve` (below) can allow a non-Red card through `resolve_bound` without the gate.
@@ -5892,14 +5894,19 @@ impl EngineService {
             _ => return Err(err(code::INVALID_PARAMS, "`decision` must be allow, allow_similar, allow_session or deny")),
         };
         let approving = !matches!(answer, Answer::Deny { .. });
+        // An approving answer from a console never takes this path: it is a `tty_confirm` (see `approval_resolve`), so there is no
+        // legacy `tty_line` or origin-less allow here. The app's carries the renderer's evidence, and a typed `action`, when it sends
+        // one, must be the decision's own.
+        if approving && client != ClientKind::App {
+            return Err(Self::refused(Refusal::OriginNotIssued));
+        }
+        if approving && p["action"].as_str().is_some_and(|a| a != match answer { Answer::AllowSimilar => "similar", Answer::AllowSession => "session", _ => "once" }) {
+            return Err(Self::refused(Refusal::ActionMismatch));
+        }
         let gated = match (approving, client) {
             (false, _) => None,
             (true, ClientKind::App) => Some((Form::BoundAction, crate::approval_gate::app_evidence_of(p))),
-            (true, _) if p["origin"].is_object() => match crate::approval_gate::tty_evidence_of(&p["origin"]) {
-                Ok(ev) => Some((Form::Words, Some(ev))),
-                Err(why) => return Err(err(code::FORBIDDEN, why.say())),
-            },
-            (true, _) => None,
+            (true, _) => return Err(Self::refused(Refusal::OriginNotIssued)),
         };
         let result = match gated {
             None => self.engine.broker.resolve_bound(ws, id, hash, answer, by),
@@ -13062,6 +13069,7 @@ mod tests {
         let hashes: Vec<String> = ids.iter().map(|i| hash(i)).collect();
         let (r_sock, r_tok, c_sock, c_tok) = (s.relay_sock.clone(), s.relay.clone(), s.sock.clone(), s.console.clone());
         let (ids_in, ws_dir) = (ids.clone(), f.engine.ws.dir.clone());
+        let card1 = f.engine.broker.card(&f.engine.broker.get(&ids[1]).unwrap());
         let wsid = f.engine.broker.workspace().to_string();
         blocking(move || {
             let ids = ids_in;
@@ -13090,7 +13098,11 @@ mod tests {
             assert_eq!(rpc_code(call(&mut r, 0, "allow")), Some(code::FORBIDDEN), "a card whose details were withheld stays for the console");
             // deny is open for both cards; the console can still allow
             assert!(call(&mut r, 0, "deny").is_ok());
-            let allowed_at_console = c.call("approval.resolve", json!({"approval_id": ids[1], "workspace": wsid, "payload_blake3": hashes[1], "decision": "allow"}));
+            let allowed_at_console = {
+                let _l = TTY_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+                let secret = session_secret(&mut c);
+                c.call("approval.resolve", tty_params(&card1, &secret, "allow", json!({})))
+            };
             assert!(allowed_at_console.is_ok(), "the console allows what a relay could not: {allowed_at_console:?}");
         })
         .await;
@@ -14464,13 +14476,16 @@ mod tests {
             };
             let (id, hash) = (card["approval_id"].as_str().unwrap().to_string(), card["payload_blake3"].as_str().unwrap().to_string());
             assert_eq!((card["tier"].as_str(), card["tool"].as_str()), (Some("amber"), Some("write_file")));
-            let wrong = rpc_code(c1.call("approval.resolve", json!({"approval_id": id, "workspace": card["workspace"], "payload_blake3": "00ff", "decision": "allow"})));
+            // every console allow is a `tty_confirm` (Ares P0-1): this connection's own secret, the card's binding fields
+            let _l = TTY_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+            let secret = session_secret(&mut c1);
+            let wrong = rpc_code(c1.call("approval.resolve", tty_params(&card, &secret, "allow", json!({"payload_blake3": "00ff"}))));
             // specs/137 AC-20: the answer names the card's workspace; none, or another one, is refused and the card waits on.
             assert!(card["workspace"].as_str().is_some_and(|w| w.starts_with("ws_")), "the card names its workspace: {card}");
-            let no_ws = rpc_code(c1.call("approval.resolve", json!({"approval_id": id, "payload_blake3": hash, "decision": "allow"})));
-            let other_ws = rpc_code(c1.call("approval.resolve", json!({"approval_id": id, "workspace": "ws_0000000000000000", "payload_blake3": hash, "decision": "allow"})));
+            let no_ws = rpc_code(c1.call("approval.resolve", tty_params(&card, &secret, "allow", json!({"workspace": null}))));
+            let other_ws = rpc_code(c1.call("approval.resolve", tty_params(&card, &secret, "allow", json!({"workspace": "ws_0000000000000000"}))));
             assert_eq!((no_ws, other_ws), (Some(code::INVALID_PARAMS), Some(code::INVALID_PARAMS)), "specs/137 AC-20: an answer for no or another workspace is refused");
-            let a = c1.call("approval.resolve", json!({"approval_id": id, "workspace": card["workspace"], "payload_blake3": hash, "decision": "allow"}));
+            let a = c1.call("approval.resolve", tty_params(&card, &secret, "allow", json!({})));
             let b = c2.call("approval.resolve", json!({"approval_id": id, "workspace": card["workspace"], "payload_blake3": hash, "decision": "deny"}));
             let final_text = loop {
                 let n = c1.next_notification().unwrap();
@@ -17477,7 +17492,10 @@ mod tests {
             let app = app_answers(&svc, answer(&id, &ws, &hash, decision)).await;
             assert_eq!(app.is_ok(), offered, "{tier:?} {tool} {decision}");
             if !offered {
-                assert_eq!(svc.approval_resolve(answer(&id, &ws, &hash, decision), console).unwrap_err().message, app.unwrap_err().message, "the same refusal as the console's");
+                // The console now refuses every allow that is not a `tty_confirm` (spec 058 A15), so its message differs from the app's;
+                // both are refusals and the card stays pending.
+                assert!(app.is_err());
+                assert!(svc.approval_resolve(answer(&id, &ws, &hash, decision), console).is_err(), "the console refuses it too");
             }
         }
     }
@@ -19936,7 +19954,12 @@ mod tests {
 
     /// `approval.resolve` params for a `tty_confirm` allow of `card`, with `patch` laid over them (an `origin` patch is merged into it).
     fn tty_params(card: &Value, secret: &str, decision: &str, patch: Value) -> Value {
-        let mut p = json!({"approval_id": card["approval_id"], "workspace": card["workspace"], "payload_blake3": card["payload_blake3"], "plan_hash": card["plan_hash"], "instance": card["instance"], "decision": decision,
+        let action = match decision {
+            "allow_similar" => "similar",
+            "allow_session" => "session",
+            _ => "once",
+        };
+        let mut p = json!({"approval_id": card["approval_id"], "workspace": card["workspace"], "payload_blake3": card["payload_blake3"], "plan_hash": card["plan_hash"], "instance": card["instance"], "decision": decision, "action": action,
             "origin": {"kind": "tty_confirm", "secret": secret, "own_tty": true, "after_guard": true, "paste_observable": false, "env": ["PATH"], "parents": ["zsh"]}});
         for (k, v) in patch.as_object().unwrap() {
             match (k.as_str(), v.as_object()) {
@@ -20173,6 +20196,78 @@ mod tests {
         let restarted = crate::approval::Broker::new_unique("ws_restart");
         restarted.attach_taint(&f.engine.ws.home);
         assert!(restarted.taint().unwrap().check().is_err());
+    }
+
+    /// Ares P0-1: every console allow arrives as `tty_confirm`. An allow with no origin, or with the legacy `tty_line` origin, is refused
+    /// and leaves the card pending; a denial and a `tty_confirm` allow are unchanged.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn spec_058_ac_a15_a_console_allow_without_tty_confirm_is_refused_and_a_deny_still_works() {
+        use crate::approval::Tier as T;
+        let f = setup(vec![], 5.0, |_| {});
+        let s = serve(&f).await;
+        let (w, card) = tty_card(&f, T::Amber, "write_file", json!({"path": "a.md"}));
+        let (engine, sock, token) = (f.engine.clone(), s.sock.clone(), s.console.clone());
+        blocking(move || {
+            let mut c = console(&sock, &token);
+            let id = card["approval_id"].as_str().unwrap().to_string();
+            let bare = |decision: &str| json!({"approval_id": card["approval_id"], "workspace": card["workspace"], "payload_blake3": card["payload_blake3"], "plan_hash": card["plan_hash"], "instance": card["instance"], "decision": decision});
+            for decision in ["allow", "allow_similar", "allow_session"] {
+                let (code, reason) = why(c.call("approval.resolve", bare(decision)));
+                assert_eq!((code, reason.as_deref()), (Some(code::FORBIDDEN), Some("no_terminal_evidence")), "{decision} with no origin");
+                let mut legacy = bare(decision);
+                legacy["origin"] = json!({"kind": "tty_line", "own_tty": true, "after_guard": true, "paste_observable": false, "pasted": false, "env": ["PATH"], "parents": ["zsh"]});
+                let (code, reason) = why(c.call("approval.resolve", legacy));
+                assert_eq!((code, reason.as_deref()), (Some(code::FORBIDDEN), Some("origin_not_issued")), "{decision} with a tty_line origin");
+            }
+            assert!(engine.broker.get(&id).is_some(), "the card stays pending");
+            // a denial needs no origin
+            c.call("approval.resolve", json!({"approval_id": card["approval_id"], "workspace": card["workspace"], "payload_blake3": card["payload_blake3"], "decision": "deny"})).unwrap();
+        })
+        .await;
+        assert!(matches!(w.wait().await, crate::approval::Resolution::Denied { .. }));
+    }
+
+    /// Ares P1-4 and P2-5: a typed `action` is required before anything resolves, and a similar or session allow is bound, consumed and
+    /// recorded as itself (not as `once`).
+    #[tokio::test(flavor = "multi_thread")]
+    async fn spec_058_ac_a15_a_the_typed_action_is_required_and_the_recorded_action_is_the_real_one() {
+        use crate::approval::Tier as T;
+        let f = setup(vec![], 5.0, |_| {});
+        let s = serve(&f).await;
+        let (w, card) = tty_card(&f, T::Amber, "write_file", json!({"path": "a.md"}));
+        let (engine, sock, token) = (f.engine.clone(), s.sock.clone(), s.console.clone());
+        blocking(move || {
+            let _l = TTY_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+            let mut c = console(&sock, &token);
+            let secret = session_secret(&mut c);
+            let id = card["approval_id"].as_str().unwrap().to_string();
+            let mut missing = tty_params(&card, &secret, "allow_similar", json!({}));
+            missing.as_object_mut().unwrap().remove("action");
+            let (code, reason) = why(c.call("approval.resolve", missing));
+            assert_eq!((code, reason.as_deref()), (Some(code::FORBIDDEN), Some("scope_refused")), "no action: refused before resolving");
+            let (_, reason) = why(c.call("approval.resolve", tty_params(&card, &secret, "allow_similar", json!({"action": "once"}))));
+            assert_eq!(reason.as_deref(), Some("scope_refused"), "an action that is not the decision's");
+            assert!(engine.broker.get(&id).is_some(), "the card stays pending");
+            let ok = c.call("approval.resolve", tty_params(&card, &secret, "allow_similar", json!({}))).unwrap();
+            assert_eq!(ok["resolution"], "approved");
+            let rec = engine.broker.take_origin(&id).expect("the audit record");
+            assert_eq!(rec["action"], "similar", "bound, consumed and logged as the action taken");
+        })
+        .await;
+        assert!(matches!(w.wait().await, crate::approval::Resolution::Approved { similar: true }));
+    }
+
+    /// Ares P0-2: the operator's `!` line runs outside the sandbox and taints the home before it starts.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn spec_058_ac_a15_a_the_operators_bang_line_taints_the_home() {
+        let f = setup(vec![], 5.0, |_| {});
+        let taint = f.engine.broker.taint().expect("the engine attaches the home's taint");
+        assert!(taint.check().is_ok());
+        let (exec, dir) = (f.engine.exec.clone(), f.engine.ws.dir.clone());
+        tokio::task::spawn_blocking(move || exec.run_operator("true", &dir, None)).await.unwrap().expect("the line ran");
+        assert!(taint.check().is_err(), "a console's authentication is not a human keystroke: the home is tainted");
+        let reason = taint.clear(crate::approval_input::OriginKind::AppButton).expect("exited, so the app may clear it");
+        assert!(reason.contains("operator"), "{reason}");
     }
 }
 

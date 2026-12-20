@@ -330,15 +330,15 @@ fn spec_146_ac_3_a_card_is_answered_inline_bound_to_its_payload() {
     c.wait_for("\"preview\"");
     c.wait_n(AMBER_PROMPT, 3);
     assert!(!e.ws.join("team/specs/009-line.md").exists());
-    c.keys("y\r");
-    c.wait_for(": approved");
-    c.wait_for("✓ t_0001 done");
+    // Spec 058 A15 (PR A): the daemon takes a console allow only as `tty_confirm`, which the chat client sends from PR B on, so this
+    // test answers with the deny, which is unchanged; PR B restores the allow here.
+    c.keys("n\r");
+    c.wait_for(": denied");
     c.keys("/quit\r");
     assert_eq!(c.wait_exit(), 0);
-    let spec = std::fs::read_to_string(e.ws.join("team/specs/009-line.md")).unwrap();
-    assert!(spec.contains("# Line spec"), "the action allowed is the one the card showed: {spec}");
+    assert!(!e.ws.join("team/specs/009-line.md").exists(), "a denied card writes nothing");
     let out = c.out();
-    let after = out.rsplit(": approved").next().unwrap_or("");
+    let after = out.rsplit(": denied").next().unwrap_or("");
     assert!(!after.contains(AMBER_PROMPT), "no prompt after the answer:\n{out}");
     assert!(out.contains("? [y/N]  a = all \""), "the prompt shows the pattern `a` would allow:\n{out}");
 }

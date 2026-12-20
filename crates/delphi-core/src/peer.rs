@@ -59,6 +59,28 @@ pub fn parent_of(_pid: i32) -> Option<i32> {
     None
 }
 
+/// When a process started (a value that differs between two processes that held the same id), or `None` when unreadable. A recorded
+/// process group is told from a later holder of its id by this.
+#[cfg(target_os = "macos")]
+pub fn start_time(pid: i32) -> Option<u64> {
+    // SAFETY: an all-zero proc_bsdinfo is a valid value; proc_pidinfo writes at most its size.
+    let mut info: libc::proc_bsdinfo = unsafe { std::mem::zeroed() };
+    let size = std::mem::size_of::<libc::proc_bsdinfo>() as libc::c_int;
+    let n = unsafe { libc::proc_pidinfo(pid, libc::PROC_PIDTBSDINFO, 0, (&mut info as *mut libc::proc_bsdinfo).cast(), size) };
+    (n == size).then_some(info.pbi_start_tvsec * 1_000_000 + info.pbi_start_tvusec)
+}
+
+#[cfg(target_os = "linux")]
+pub fn start_time(pid: i32) -> Option<u64> {
+    let stat = std::fs::read_to_string(format!("/proc/{}/stat", pid)).ok()?;
+    stat.rsplit_once(')')?.1.split_whitespace().nth(19)?.parse().ok()
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "linux")))]
+pub fn start_time(_pid: i32) -> Option<u64> {
+    None
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

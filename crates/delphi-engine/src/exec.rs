@@ -847,7 +847,21 @@ impl ExecEnv {
         cmd.current_dir(cwd);
         let started = std::time::Instant::now();
         let opts = RunOptions { timeout: timeout.unwrap_or(self.cfg.timeout).min(self.cfg.timeout), max_output_bytes: self.cfg.max_output_bytes, quota: vec![], kill_over_quota: false };
-        let outcome = run_bounded(cmd, &opts).map_err(|e| ExecError::Io(format!("could not start the shell: {}", e)))?;
+        // The operator's line runs outside the sandbox, and a console's authentication is not a human keystroke: it taints the home like
+        // any unsandboxed launch, before it starts, and nothing starts if that cannot be written (`specs/058` §27.3 item 4).
+        let launch = match self.taint.get() {
+            Some(t) => Some(t.begin_launch("[exec] the operator's `!` line ran outside the sandbox").map_err(ExecError::Io)?),
+            None => None,
+        };
+        let outcome = match &launch {
+            Some(l) => {
+                let t = l.taint();
+                delphi_sandbox::launched::while_spawning(move |pgid| t.track(pgid), || run_bounded(cmd, &opts))
+            }
+            None => run_bounded(cmd, &opts),
+        }
+        .map_err(|e| ExecError::Io(format!("could not start the shell: {}", e)))?;
+        drop(launch);
         Ok(CommandReport { outcome, sandboxed: false, tampered: vec![], changed: vec![], elapsed: started.elapsed() })
     }
 

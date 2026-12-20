@@ -133,10 +133,15 @@ impl Broker {
         let s = Submission { workspace: a.workspace.into(), card_id: a.id.into(), card_hash: a.hash.into(), plan_hash: a.plan_hash.into(), instance: a.instance.into(), edit: None, form, evidence };
         // Run under the broker's lock after its own checks: the ledger's token is spent only for an answer that will commit, and the
         // audit record is stored with the winning resolution (a refused answer leaves the card pending; a loser leaves no record).
+        let action = match answer {
+            Answer::AllowSimilar => Action::Similar,
+            Answer::AllowSession => Action::Session,
+            _ => Action::Once,
+        };
         let mut step = |card: &Request| -> Result<Value, Refusal> {
             let now = Instant::now();
-            let token = self.gate.ledger.answer(&who, &s, now)?;
-            self.gate.ledger.consume(&token, &plan_hash_of(card), now)?;
+            let token = self.gate.ledger.answer_for(&who, &s, action, now)?;
+            self.gate.ledger.consume_action(&token, &plan_hash_of(card), action, now)?;
             let mut rec = Ledger::record(&token);
             if kind == ClientKind::App {
                 // What the daemon cannot check itself: the window's `trusted` and `on_button` are the renderer's own report (§24.14
@@ -190,7 +195,7 @@ impl Broker {
         };
         let sessions = self.gate.sessions.lock().unwrap().get(&client_id).cloned();
         let s = Submission { workspace: a.workspace.into(), card_id: a.id.into(), card_hash: a.hash.into(), plan_hash: a.plan_hash.into(), instance: a.instance.into(), edit: None, form: Form::BoundAction, evidence };
-        let mut step = |card: &Request| -> Result<Value, Refusal> {
+        let step = |card: &Request, taint: &Result<(), String>| -> Result<Value, Refusal> {
             // the daemon's own channel check: this connection's credentials and its session's secret
             let Some((pid, uid)) = peer else { return Err(Refusal::UnsupportedClient) };
             let auth = ClientAuth::new(self.gate.uid, &self.gate.operator, None, sessions.clone());
@@ -199,9 +204,9 @@ impl Broker {
             if descends_from_launched(pid) {
                 return Err(Refusal::SpanDescendant);
             }
-            match self.gate.taint.get() {
-                Some(t) if t.check().is_ok() => {}
-                _ => return Err(Refusal::SandboxOff),
+            // the taint's state as read under the home-wide lock, which this whole decision holds
+            if taint.is_err() {
+                return Err(Refusal::SandboxOff);
             }
             if terminal_refused(card) {
                 return Err(Refusal::ScopeRefused);
@@ -211,7 +216,10 @@ impl Broker {
             self.gate.ledger.consume_action(&token, &plan_hash_of(card), action, now)?;
             Ok(Ledger::record(&token))
         };
-        self.resolve_with(a.workspace, a.id, a.hash, answer, by, Some(&mut step))
+        // The launch, the allow and the clear are one home-wide critical section: the allow is decided and committed wholly before an
+        // unsandboxed launch's record or wholly after it (and then sees the taint). Without a taint nothing is allowed.
+        let Some(t) = self.gate.taint.get() else { return self.resolve_with(a.workspace, a.id, a.hash, answer, by, Some(&mut |_: &Request| Err(Refusal::SandboxOff))) };
+        t.decide(|state| self.resolve_with(a.workspace, a.id, a.hash, answer, by, Some(&mut |card: &Request| step(card, &state))))
     }
 
     /// The audit record of a card's gated answer (operator, client, origin, `paste_observed`, ids and hashes; no secret), once.
